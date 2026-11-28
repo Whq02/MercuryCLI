@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { fakeCommand } from '../dap/fakeCommand.ts'
@@ -135,6 +135,44 @@ section('(4) ruff probe honesty + version floor (PATH-controlled shims)')
     process.env.PATH = savedPath
     ruff._resetRuffProbeCacheForTesting()
     rmSync(shims, { recursive: true, force: true })
+  }
+}
+
+section("(4b) a ruff in the project's own environment, with none on PATH")
+{
+  const { runWithCwdOverride } = await import('../../src/platform/files/cwd.js')
+  const arena = mkdtempSync(join(tmpdir(), 'ruff-venv-'))
+  const project = join(arena, 'project')
+  const bare = join(arena, 'bare')
+  const emptyPath = join(arena, 'empty-path')
+  const onPathDir = join(arena, 'on-path')
+  mkdirSync(bare)
+  mkdirSync(emptyPath)
+  const inVenv = fakeCommand(join(project, 'venv', process.platform === 'win32' ? 'Scripts' : 'bin'), 'ruff', 'ruff 0.8.1\n', arena)
+  const savedPath = process.env.PATH
+  delete process.env.VIRTUAL_ENV
+  delete process.env.CONDA_PREFIX
+  try {
+    process.env.PATH = emptyPath
+    ruff._resetRuffProbeCacheForTesting()
+    const found = await runWithCwdOverride(project, () => ruff.primeRuffProbe())
+    check("venv/bin/ruff and no ruff on PATH ⇒ available with the venv's path and version", found.available && found.ruffPath === inVenv && found.version === '0.8.1', JSON.stringify(found) + ` — probeRuff in src/integrations/lsp/ruffLane.ts must find ${inVenv} through pythonEnvironmentInterpreters (src/integrations/ide/pythonProject.ts) when PATH holds no ruff`)
+    const row = runWithCwdOverride(project, () => ruff.builtinRuffServer())['mercury-ruff']
+    check("the lane registers the venv's ruff as `ruff server`", row?.command === inVenv && row.args?.join(' ') === 'server' && row.workspaceFolder === project, JSON.stringify(row ?? null).slice(0, 200) + ' — builtinRuffServer in src/integrations/lsp/ruffLane.ts must register the ruff its probe found, rooted at the project')
+
+    const absent = runWithCwdOverride(bare, () => ruff.probeRuff())
+    check('no venv and no ruff on PATH ⇒ unavailable, the reason naming both places and the install', !absent.available && (absent.reason ?? '').includes("no ruff in the project's environment or on PATH (install: "), JSON.stringify(absent) + ' — the reason of probeRuff in src/integrations/lsp/ruffLane.ts must name both places it looked')
+
+    const onPath = fakeCommand(onPathDir, 'ruff', 'ruff 0.9.2\n', arena)
+    process.env.PATH = onPathDir
+    ruff._resetRuffProbeCacheForTesting()
+    const kept = await runWithCwdOverride(project, () => ruff.primeRuffProbe())
+    check('a ruff on PATH still answers as in 1.1.1, the venv one beside it', kept.available && kept.ruffPath === onPath && kept.version === '0.9.2', JSON.stringify(kept) + ' — probeRuff in src/integrations/lsp/ruffLane.ts must keep the PATH ruff first: a setup that works on 1.1.1 is not moved to another ruff')
+  } finally {
+    process.env.PATH = savedPath
+    restore('VIRTUAL_ENV', 'CONDA_PREFIX')
+    ruff._resetRuffProbeCacheForTesting()
+    rmSync(arena, { recursive: true, force: true })
   }
 }
 

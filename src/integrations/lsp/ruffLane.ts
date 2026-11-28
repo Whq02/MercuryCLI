@@ -1,11 +1,13 @@
 
 import { execFile } from 'node:child_process'
+import { dirname, join } from 'node:path'
 import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
 import { getCwd } from '../../platform/files/cwd.js'
+import { resolveProgramInPath } from '../../platform/host-os/programs.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { languageServerEnv } from '../../platform/processes/subprocessEnv.js'
 import { whichSync } from '../../platform/processes/which.js'
-import { findPythonProjectRoot } from '../ide/pythonProject.js'
+import { findPythonProjectRoot, pythonEnvironmentInterpreters } from '../ide/pythonProject.js'
 import { mercuryLspEnabled } from './mercuryLsp.js'
 import type { ScopedLspServerConfig } from './types.js'
 
@@ -84,11 +86,15 @@ function readVersion(bin: string): VersionResult | null {
 }
 
 export function probeRuff(): RuffProbe {
-  const bin = whichSync('ruff')
+  const bin =
+    whichSync('ruff') ??
+    pythonEnvironmentInterpreters(findPythonProjectRoot(getCwd()).root)
+      .map(interpreter => resolveProgramInPath(join(dirname(interpreter.command), 'ruff'), ''))
+      .find(beside => beside !== null)
   if (!bin) {
     return {
       available: false,
-      reason: 'no ruff on PATH (install: brew install ruff · pipx install ruff · uv tool install ruff) — lint/fix/format for Python stays off',
+      reason: "no ruff in the project's environment or on PATH (install: brew install ruff · pipx install ruff · uv tool install ruff) — lint/fix/format for Python stays off",
     }
   }
   const version = readVersion(bin)
