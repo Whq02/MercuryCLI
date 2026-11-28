@@ -129,4 +129,77 @@ section('§6 a screenshot step inside a sequence sets the frame as a screenshot 
   check("the next act's own capture keeps the frame and scale that step chose", act.outcome === 'succeeded' && framed(act.result) === 'display' && size(act.result) === size(inSequence.result), `${size(inSequence.result)} → ${size(act.result)}: ${act.result}`)
 }
 
+const second = { index: 1, id: 'side', originX: 1440, originY: 0, width: 1920, height: 1080, scale: 1, primary: false }
+const stage = (displays: unknown[], cursor: { x: number; y: number }, front: Record<string, unknown> = app) => {
+  writeFileSync(scene, JSON.stringify({
+    displays: [{ index: 0, id: 'frame', originX: 0, originY: 0, width: 1440, height: 900, scale: 2, primary: true }, ...displays],
+    frontmost: front,
+    cursor,
+    lines: ['a line of the terminal'],
+    tree: [{ role: 'AXWindow', title: front.title, frame: front.bounds, children: [
+      { role: 'AXButton', title: 'Search', frame: { x: 140, y: 150, width: 80, height: 24 } },
+      { role: 'AXTextArea', value: 'a line of the terminal', focused: true, frame: { x: 140, y: 200, width: 600, height: 300 } },
+    ] }],
+  }))
+  resetDesktopDriverForTest()
+  const staged = resolveDesktopDriver()
+  if (staged.state !== 'ok') throw new Error(staged.note)
+  return staged.driver
+}
+
+section('§7 the display kept is the one the last screenshot showed, wherever the pointer stands')
+{
+  stage([second], { x: 30, y: 30 })
+  const shown = await call({ action: 'screenshot', full: true })
+  check('with two displays and the pointer on the first, a full screenshot shows the first', shown.outcome === 'succeeded' && shown.result.includes('display 0 (1440×900 px of 1440×900 pt)'), shown.result)
+  stage([second], { x: 2000, y: 400 })
+  const act = await call({ action: 'key', key: 'Tab', capture: true })
+  check("the pointer then stands on the second display: a key's own capture still shows the first, with no frame changed", act.outcome === 'succeeded' && act.result.includes('display 0 (1440×900 px of 1440×900 pt)') && !act.result.includes('frame changed'), `${act.result} — the frame keeps the display the capture took: chooseFrame in src/integrations/desktop/desktopSession.ts`)
+  const seq = await call({ action: 'sequence', steps: [{ action: 'key', key: 'Tab' }] })
+  check("a sequence's closing capture the same", seq.outcome === 'succeeded' && seq.result.includes('display 0 (1440×900 px of 1440×900 pt)'), seq.result)
+}
+
+section('§8 a kept display that is no longer attached is let go: the capture is the front window, as on 1.1.1')
+{
+  stage([second], { x: 30, y: 30 })
+  const side = await call({ action: 'screenshot', display: 1 })
+  check('a screenshot of the second display by its index', side.outcome === 'succeeded' && side.result.includes('display 1 (1920×1080 px of 1920×1080 pt)'), side.result)
+  stage([], { x: 30, y: 30 })
+  const waited = await call({ action: 'wait', until: { role: 'AXButton', name: 'Search' }, durationMs: 300 })
+  check('that display is unplugged: a wait that found its control says so and succeeds, with the front window for its picture', waited.outcome === 'succeeded' && waited.result.includes('wait found AXButton "Search"') && framed(waited.result) === 'window', `${waited.result} — a kept display that is gone is let go: takeScreenshot in src/tools/computer/call/shot.ts`)
+  stage([second], { x: 30, y: 30 })
+  const back = await call({ action: 'key', key: 'Tab', capture: true })
+  check('the display is plugged in again: the frame stays the window it fell back to', back.outcome === 'succeeded' && framed(back.result) === 'window', back.result)
+}
+
+section('§9 a plain screenshot returns to the front window even when it answers in text')
+{
+  stage([], { x: 30, y: 30 })
+  await call({ action: 'screenshot', full: true })
+  const terminal = { identity: 'com.apple.Terminal', name: 'Terminal', pid: 701, title: 'zsh', windowId: 't1', bounds: { x: 100, y: 100, width: 800, height: 500 } }
+  stage([], { x: 30, y: 30 }, terminal)
+  const text = await call({ action: 'screenshot' })
+  check('with a terminal in front a plain screenshot answers in text, with no picture', text.outcome === 'succeeded' && text.result.includes('a line of the terminal') && text.screen === undefined, text.result)
+  const act = await call({ action: 'key', key: 'Tab', capture: true })
+  check("the next key's own capture is the terminal's window", act.outcome === 'succeeded' && framed(act.result) === 'window' && size(act.result) === '800×500', `${act.result} — the choice is the call's, whatever comes back: computerCall in src/tools/computer/call/call.ts`)
+}
+
+section('§10 the settle is judged on the window the act went to, whatever frame the capture keeps')
+{
+  const { getImageProcessor } = await import('../../src/platform/images/imageProcessor.ts')
+  const sharp = await getImageProcessor()
+  const driver = stage([], { x: 30, y: 30 }) as unknown as { capture: (...args: unknown[]) => Promise<{ ok: true; value: { png: Buffer; width: number; height: number } }> }
+  await call({ action: 'screenshot', full: true })
+  const original = driver.capture.bind(driver)
+  const still = await original(0, base.abortController.signal)
+  const frames = await Promise.all([10, 240].map(shade => sharp(still.value.png).composite([{ input: { create: { width: 200, height: 60, channels: 3, background: { r: shade, g: shade, b: shade } } }, left: still.value.width - 220, top: still.value.height - 80 }]).png().toBuffer()))
+  let reads = 0
+  driver.capture = async (...args: unknown[]) => {
+    const answer = await original(...args)
+    return { ...answer, value: { ...answer.value, png: frames[reads++ % 2]! } }
+  }
+  const act = await call({ action: 'key', key: 'Tab', capture: true })
+  check('something moves on the display outside the front window: a key with capture:true settles on its second frame, the window having stood still', act.outcome === 'succeeded' && framed(act.result) === 'display' && reads === 2, `${reads} frames taken · ${act.result} — an act with no point of its own settles on the front window: takeScreenshot in src/tools/computer/call/shot.ts`)
+}
+
 finish('prove-computer-capture-frame')

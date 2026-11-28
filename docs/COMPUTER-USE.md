@@ -112,7 +112,8 @@ With `capture: true`, `scale`, `full` and `display` describe that capture.
 Left unset, the capture after an act, a `wait`, a `focusApp` or a `sequence`
 keeps the frame and the scale of the last `screenshot` (the whole display, a
 display by its index, or the front window), so coordinates read from that
-picture still apply; a `region` screenshot does not change them. A plain
+picture still apply; a `region` screenshot does not change them, and a display
+that has since been detached is let go for the front window. A plain
 `screenshot` returns to the front window, and `full: false` does so for one
 capture.
 

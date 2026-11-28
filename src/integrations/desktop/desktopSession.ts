@@ -47,9 +47,7 @@ interface DesktopTurnHome {
   app: DesktopJudgedApp
 }
 
-interface DesktopFrame {
-  region?: unknown
-  full?: boolean
+export interface DesktopFrame {
   display?: number
   scale?: number
 }
@@ -145,11 +143,11 @@ export function setScreen(owner: OwnerKey, map: ScreenMap): void {
   ownerStates.get(owner).screen = map
 }
 
-export function chooseFrame(owner: OwnerKey, shot: DesktopFrame): void {
-  if (shot.region === undefined) ownerStates.get(owner).frame = { full: shot.full === true, display: shot.display, scale: shot.scale }
+export function chooseFrame(owner: OwnerKey, shot: { region?: unknown; scale?: number } | null, screen?: ScreenMap): void {
+  if (shot === null || shot.region === undefined) ownerStates.get(owner).frame = shot === null ? null : { display: screen === undefined || screen.region === true ? undefined : screen.display, scale: shot.scale }
 }
 
-export function keptFrame(owner: OwnerKey, capture: DesktopFrame): DesktopFrame | null {
+export function keptFrame(owner: OwnerKey, capture: { region?: unknown; full?: boolean }): DesktopFrame | null {
   return capture.region !== undefined || capture.full !== undefined ? null : ownerStates.peek(owner)?.frame ?? null
 }
 
