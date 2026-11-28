@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { nodeBinPath } from '../lib/nodeBin.ts'
@@ -57,6 +57,23 @@ try {
     gone.status === 0 && !existsSync(versions) && gone.stdout.includes(`removed: ${versions}`),
     `exit ${gone.status}; left in the versions folder: ${existsSync(versions) ? readdirSync(versions).join(', ') : 'nothing'}; it said: ${gone.stdout.trim().split('\n')[0] ?? ''}`,
     'what a removal owns is listed by layoutMembers in src/platform/update-channel/installLayout.ts',
+  )
+
+  run(launcher, ['install', '--allow-unsigned'])
+  run(nodeBinPath(), [join(versions, VERSION, 'verify-artifact.mjs'), '--launcher'])
+  const theUsers = ['provenance-noted-kept.txt', 'provenance-noted-mine.txt', 'provenance-noted-.txt']
+  mkdirSync(join(versions, 'provenance-noted-kept.txt'))
+  writeFileSync(join(versions, 'provenance-noted-kept.txt', 'keep.md'), 'kept\n')
+  writeFileSync(join(versions, 'provenance-noted-mine.txt'), 'mine\n')
+  writeFileSync(join(versions, 'provenance-noted-.txt'), 'mine too\n')
+  const stood = existsSync(marker)
+  const beside = run(launcher, ['install', '--uninstall'])
+  const left = existsSync(versions) ? readdirSync(versions).sort() : []
+  check(
+    'only the launcher\'s own marker is the removal\'s: a file or a folder of the user\'s whose name merely begins the same way is left as found, and the report says so',
+    stood && beside.status === 0 && JSON.stringify(left) === JSON.stringify([...theUsers].sort()) && existsSync(join(versions, 'provenance-noted-kept.txt', 'keep.md')) && beside.stdout.includes('(its other files were left as found)'),
+    `the marker stood before: ${stood}; exit ${beside.status}; left: ${left.join(', ') || 'nothing'}; it said: ${beside.stdout.trim().split('\n')[0] ?? ''}`,
+    'layoutMembers in src/platform/update-channel/installLayout.ts owns a regular file named provenance-noted-<a version>.txt and nothing else of that name',
   )
 } finally {
   removeScratch(SCRATCH)

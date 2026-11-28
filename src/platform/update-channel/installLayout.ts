@@ -8,6 +8,7 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -37,7 +38,7 @@ import { checkVendoredRuntime, payloadVendoredRuntime, readRuntimeRecord } from 
 import { checkVendoredPython, payloadVendoredPython, readPythonRecord } from './vendoredPython.js'
 import { payloadDigestOf } from './payloadDigest.js'
 import { nixInstallRoot } from './nixInstallRoot.js'
-import { isProvenanceNoticeMarker } from './provenanceNotice.js'
+import { provenanceNoticeVersion } from './provenanceNotice.js'
 import { passedOver } from '../errors/passedOver.js'
 import { hostEnv } from '../environment/hostEnv.js'
 import { sleepSync } from '../async/timers.js'
@@ -1017,6 +1018,11 @@ export interface UninstallDeps {
 const LAYOUT_FILES = new Set(['current.txt', 'previous.txt', 'last-install.json', 'last-update.json'])
 const LAYOUT_RESIDUE = /^(?:\.update\.lock|\.download-\d+|\.staging-.+-\d+|\.replaced-.+-\d+|(?:current|previous)\.txt\.tmp\.\d+)$/
 
+function isOwnProvenanceMarker(versionsDir: string, entry: string): boolean {
+  const version = provenanceNoticeVersion(entry)
+  return version !== null && parsePrivateVersion(version) !== null && lstatSync(join(versionsDir, entry), { throwIfNoEntry: false })?.isFile() === true
+}
+
 function layoutMembers(versionsDir: string): { members: string[]; marked: boolean } {
   const members: string[] = []
   let marked = false
@@ -1024,7 +1030,7 @@ function layoutMembers(versionsDir: string): { members: string[]; marked: boolea
     if (LAYOUT_FILES.has(entry)) {
       marked = true
       members.push(entry)
-    } else if (LAYOUT_RESIDUE.test(entry) || isProvenanceNoticeMarker(entry)) {
+    } else if (LAYOUT_RESIDUE.test(entry) || isOwnProvenanceMarker(versionsDir, entry)) {
       members.push(entry)
     } else if (parsePrivateVersion(entry) !== null) {
       const dir = join(versionsDir, entry)

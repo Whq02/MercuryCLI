@@ -3,8 +3,8 @@ import { basename, dirname, join } from 'node:path'
 
 const PROVENANCE_NOTICE_MARKER_PREFIX = 'provenance-noted-'
 
-export function isProvenanceNoticeMarker(name: string): boolean {
-  return name.startsWith(PROVENANCE_NOTICE_MARKER_PREFIX) && name.endsWith('.txt')
+export function provenanceNoticeVersion(name: string): string | null {
+  return name.startsWith(PROVENANCE_NOTICE_MARKER_PREFIX) && name.endsWith('.txt') ? name.slice(PROVENANCE_NOTICE_MARKER_PREFIX.length, -'.txt'.length) : null
 }
 
 export function realpathSafe(p: string): string {
