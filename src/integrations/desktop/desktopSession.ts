@@ -10,6 +10,7 @@ import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import { registerOwnerScopedStore } from '../../engine/run-owner/ownerLifecycle.js'
 import { OwnerScopedStore } from '../../engine/run-owner/ownerScopedStore.js'
 import { COMPUTER_TOOL_NAME } from './toolName.js'
+import type { DesktopApplication } from './driver.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 export { COMPUTER_TOOL_NAME }
@@ -38,6 +39,7 @@ interface DesktopCheckedAct {
   app: DesktopJudgedApp
   viaGrant: boolean
   asked: boolean
+  front?: DesktopApplication
 }
 
 interface DesktopTurnHome {
@@ -77,8 +79,8 @@ export function approvedAppList(owner: OwnerKey): string[] {
   return [...(ownerStates.peek(owner)?.approvedApps.keys() ?? [])]
 }
 
-export function noteCheckedActApp(owner: OwnerKey, action: string, app: DesktopJudgedApp, viaGrant = false): void {
-  ownerStates.get(owner).checkedActApp = { action, app: { identity: app.identity, name: app.name }, viaGrant, asked: false }
+export function noteCheckedActApp(owner: OwnerKey, action: string, app: DesktopJudgedApp, viaGrant = false, front?: DesktopApplication): void {
+  ownerStates.get(owner).checkedActApp = { action, app: { identity: app.identity, name: app.name }, viaGrant, asked: false, front }
 }
 
 export function markCheckedActAsked(owner: OwnerKey): void {

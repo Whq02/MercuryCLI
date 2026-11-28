@@ -7,9 +7,10 @@ import {
   setDrivingApp,
 } from '../../../integrations/desktop/desktopSession.js'
 import { claimDesktop, desktopClaimBusyNote } from '../../../integrations/desktop/desktopClaim.js'
+import type { DesktopApplication } from '../../../integrations/desktop/driver.js'
 import { sameWindow, settledObservation, stateWord, treeObservation, verificationWords } from '../fastRoad.js'
 import { OPERATOR_TYPING_REFUSAL, operatorIsTyping, waitForOperatorPause } from '../operatorPause.js'
-import { SETTLE_CAP_MS, SETTLE_DEFAULT_MS, clamp } from '../call/schema.js'
+import { ACT_ACTIONS, type Input, SETTLE_CAP_MS, SETTLE_DEFAULT_MS, clamp } from '../call/schema.js'
 import {
   type ActPlan,
   challengeRoad,
@@ -24,8 +25,12 @@ import { factsLine, interruptedAfterActText, interruptedText } from '../call/wor
 import type { Shot } from '../call/shot.js'
 import type { ComputerAnswer, RoadNeeds } from './needs.js'
 
-export async function actRoad({ run, input, context, owner, signal, toolUseId, driver, canUseTool, parentAssistantMessage, takeShot, adoptShot, finish, ComputerTool }: RoadNeeds, plan: ActPlan, challengeAnswered: boolean, checked: ReturnType<typeof consumeCheckedAct>, judged: DesktopJudgedApp | null, viaGrant: boolean, inSequence = false): Promise<ComputerAnswer> {
-  let front = await driver.frontmostApplication()
+export function factsOwed(step: Input): boolean {
+  return ACT_ACTIONS.has(step.action) && !step.verify && step.capture !== true
+}
+
+export async function actRoad({ run, input, context, owner, signal, toolUseId, driver, canUseTool, parentAssistantMessage, takeShot, adoptShot, finish, ComputerTool }: RoadNeeds, plan: ActPlan, challengeAnswered: boolean, checked: ReturnType<typeof consumeCheckedAct>, judged: DesktopJudgedApp | null, viaGrant: boolean, inSequence = false, known?: DesktopApplication): Promise<ComputerAnswer> {
+  let front = known !== undefined ? { ok: true as const, value: known } : await driver.frontmostApplication()
   if (!front.ok) {
     run.result = faultText(input.action, front.error)
     run.outcome = 'failed'
@@ -50,7 +55,7 @@ export async function actRoad({ run, input, context, owner, signal, toolUseId, d
     return finish()
   }
   for (let pass = 0; ; pass++) {
-    let atAct = await driver.frontmostApplication()
+    let atAct = pass === 0 && known !== undefined ? front : await driver.frontmostApplication()
     const afterCard = pass > 0 && atAct.ok ? await frontAfterCard(driver, { app: live, asked: true }, atAct.value, signal) : null
     if (afterCard !== null) {
       atAct = { ok: true, value: afterCard.front }
@@ -126,7 +131,7 @@ export async function actRoad({ run, input, context, owner, signal, toolUseId, d
   run.outcome = 'succeeded'
   if (input.label) act.words += ` · ${input.label}`
   const settleMs = clamp(input.settleMs ?? SETTLE_DEFAULT_MS, 0, SETTLE_CAP_MS)
-  if (inSequence && !input.verify && input.capture !== true) {
+  if (inSequence && factsOwed(input)) {
     if (settleMs > 0) await sleep(settleMs, signal)
     if (signal.aborted) {
       await driver.releaseAll()
@@ -134,7 +139,7 @@ export async function actRoad({ run, input, context, owner, signal, toolUseId, d
       run.outcome = 'failed'
       return finish()
     }
-    run.result = `${act.words} · ${await factsLine(driver, screenOf(owner))}`
+    run.result = act.words
     return finish()
   }
   const deadline = Date.now() + settleMs

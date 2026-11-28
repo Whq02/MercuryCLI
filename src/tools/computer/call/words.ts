@@ -1,5 +1,6 @@
 import type { OwnerKey } from '../../../engine/run-owner/ownerKey.js'
 import {
+  type DesktopAnswer,
   type DesktopApplication,
   type DesktopDriver,
   type DesktopTree,
@@ -45,8 +46,8 @@ async function cursorWords(driver: DesktopDriver, map: ScreenMap | null): Promis
   return `cursor (${at.x}, ${at.y}) pt${at.display !== null ? ` on display ${at.display}` : ''}`
 }
 
-async function frontmostWords(driver: DesktopDriver): Promise<string> {
-  const front = await driver.frontmostApplication()
+async function frontmostWords(driver: DesktopDriver, known?: DesktopAnswer<DesktopApplication>): Promise<string> {
+  const front = known ?? (await driver.frontmostApplication())
   if (!front.ok) return `frontmost unknown (${front.error.note})`
   return `frontmost ${applicationWords(front.value)}`
 }
@@ -118,6 +119,6 @@ export function fieldsWords(app: DesktopApplication, tree: DesktopOutline, walk:
   return lines.join('\n')
 }
 
-export async function factsLine(driver: DesktopDriver, map: ScreenMap | null): Promise<string> {
-  return `${await cursorWords(driver, map)} · ${await frontmostWords(driver)}`
+export async function factsLine(driver: DesktopDriver, map: ScreenMap | null, front?: DesktopAnswer<DesktopApplication>): Promise<string> {
+  return `${await cursorWords(driver, map)} · ${await frontmostWords(driver, front)}`
 }
