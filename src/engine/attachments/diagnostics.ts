@@ -4,7 +4,12 @@ import { pullWrittenFiles } from '../../integrations/lsp/publishedDiagnostics.js
 import { ownerFromToolUseContext } from '../run-owner/resolveOwner.js'
 import type { OwnerKey } from '../run-owner/ownerKey.js'
 import { toolMatchesName, type ToolUseContext } from '../../tools/kit/tool.js'
+import { AST_EDIT_TOOL_NAME } from '../../tools/ast-edit/prompt.js'
+import { CHANGESET_TOOL_NAME } from '../../tools/change-set/ChangeSetTool.js'
 import { BASH_TOOL_NAME } from '../../tools/kit/names/bash.js'
+import { EDIT_TOOL_NAME } from '../../tools/kit/names/edit.js'
+import { LSP_TOOL_NAMES } from '../../tools/kit/names/lsp.js'
+import { WRITE_TOOL_NAME } from '../../tools/kit/names/write.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { toError } from '../../platform/errors/errors.js'
 import { logError } from '../../platform/logs/errorLog.js'
@@ -86,7 +91,8 @@ export async function deliverAfterRevalidation(
 }
 
 export async function getLSPDiagnosticAttachments(context: ToolUseContext): Promise<Attachment[]> {
-  if (!context.options.tools.some(tool => toolMatchesName(tool, BASH_TOOL_NAME))) return []
+  const fixers = [BASH_TOOL_NAME, EDIT_TOOL_NAME, WRITE_TOOL_NAME, CHANGESET_TOOL_NAME, AST_EDIT_TOOL_NAME, ...LSP_TOOL_NAMES.filter(name => name !== 'LspRead' && name !== 'LspRequest')]
+  if (!context.options.tools.some(tool => fixers.some(name => toolMatchesName(tool, name)))) return []
   logForDebugging('LSP Diagnostics: getLSPDiagnosticAttachments called')
   const owner = ownerFromToolUseContext(context)
   const manager = await managerIfAny()
