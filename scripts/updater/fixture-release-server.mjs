@@ -67,6 +67,15 @@ function startFixtureReleaseServer(opts) {
       return sendJson(res, 404, { message: 'Not Found' })
     }
 
+    if (segments.length === 4 && segments[2] === 'releases' && segments[3] === 'latest') {
+      const file = join(fixtures, 'releases.json')
+      const releases = visibility === 'public' && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
+      const latest = releases.findLast(r => r.draft !== true && r.prerelease !== true)
+      if (latest === undefined) return sendJson(res, 404, { message: 'Not Found' })
+      res.writeHead(302, { location: `http://${req.headers.host}/${segments[0]}/${segments[1]}/releases/tag/${latest.tag_name}` })
+      return res.end()
+    }
+
     if (segments.length === 6 && segments[2] === 'releases' && segments[3] === 'download') {
       const tag = segments[4]
       const name = segments[5]

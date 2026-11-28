@@ -30,6 +30,7 @@ prove-splash-ship.ts
 prove-gitbash-resolution.ts
 prove-update-journey.ts
 prove-anonymous-channel.ts
+prove-update-outside-the-request-limit.ts
 prove-artifact-signing.ts
 prove-signed-archive.ts
 prove-verifier-bundle.ts
