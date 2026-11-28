@@ -203,6 +203,8 @@ interface FixtureServerOptions {
   rateLimit?: boolean
   rateResetSeconds?: number
   skipSums?: boolean
+  latestTag?: string
+  latestNeverAnswers?: boolean
 }
 
 interface FixtureServer {
@@ -220,6 +222,8 @@ export function spawnFixtureReleaseServer(opts: FixtureServerOptions): Promise<F
       FIXTURE_RATE_LIMIT: opts.rateLimit ? '1' : '0',
       FIXTURE_RATE_RESET_S: String(opts.rateResetSeconds ?? 1500),
       FIXTURE_SKIP_SUMS: opts.skipSums ? '1' : '0',
+      ...(opts.latestTag === undefined ? {} : { FIXTURE_LATEST_TAG: opts.latestTag }),
+      FIXTURE_LATEST_HANGS: opts.latestNeverAnswers ? '1' : '0',
     },
   })
   return new Promise<FixtureServer>((resolve, reject) => {

@@ -163,29 +163,25 @@ console.log('\n§2 the real drives plan')
         `missing: ${missing.join(' ') || 'none'}; planned twice: ${twice.join(' ') || 'none'}`,
       )
       check('no suite outside the pty class is in the drives plan', foreign.length === 0, foreign.join(' '))
-      const localDrives = readdirSync(SCRIPTS).filter(d => d.endsWith('-drives') && existsSync(join(SCRIPTS, d, 'run-all.sh')))
-      check('every local *-drives suite is in the hosted drives plan', localDrives.every(d => planned.get(d) === 1), localDrives.filter(d => planned.get(d) !== 1).join(' '))
       const localPlan = (...flags: string[]): string[] => {
         const result = spawnSync('bash', ['scripts/run-all-suites.sh', ...flags, '--plan-only'], { cwd: ROOT, env, encoding: 'utf8' })
         if (result.status !== 0) throw new Error(`local ${flags.join(' ')} plan exited ${result.status}: ${result.stderr}`)
         return result.stdout.trim().split('\n').filter(Boolean)
       }
-      const releaseDrives = localPlan('--class', 'release').filter(d => localDrives.includes(d))
-      check('the local release plan contains no local drive suite', releaseDrives.length === 0, `in the release plan: ${releaseDrives.join(' ')} — is_drive_suite in scripts/run-all-suites.sh must read every *-drives suite as a drive`)
+      const byClass = 'the suite loop in scripts/run-all-suites.sh must defer a suite by its # gate-class line (pty is a drive), as scripts/gate/ci-shard.sh does'
       const drivesPlan = localPlan('--class', 'drives')
-      const strays = drivesPlan.filter(d => !localDrives.includes(d))
-      const absent = localDrives.filter(d => !drivesPlan.includes(d))
+      const strays = drivesPlan.filter(d => !pty.includes(d))
+      const absent = pty.filter(d => !drivesPlan.includes(d))
       const repeated = drivesPlan.filter((d, i) => drivesPlan.indexOf(d) !== i)
       check(
-        'the local drives plan is exactly the drive-suffixed suites',
+        `the local drives plan is exactly the ${pty.length} pty suites of the hosted drives plan`,
         strays.length === 0 && absent.length === 0 && repeated.length === 0,
-        `${[strays.length > 0 ? `in the drives plan without the suffix: ${strays.join(' ')}` : '', absent.length > 0 ? `drive-suffixed and not in the drives plan: ${absent.join(' ')}` : '', repeated.length > 0 ? `in the drives plan twice: ${repeated.join(' ')}` : ''].filter(Boolean).join(' · ')} — is_drive_suite in scripts/run-all-suites.sh must match *-drives and nothing else`,
+        `${[strays.length > 0 ? `in the local drives plan and not pty: ${strays.join(' ')}` : '', absent.length > 0 ? `pty and not in the local drives plan: ${absent.join(' ')}` : '', repeated.length > 0 ? `in the local drives plan twice: ${repeated.join(' ')}` : ''].filter(Boolean).join(' · ')} — ${byClass}`,
       )
-      const terminalSuites = pty.filter(d => !localDrives.includes(d)).sort()
-      const plannedTerminal = localPlan('--only-class', 'pty').sort()
-      const plannedNonPty = localPlan('--without-class', 'pty').sort()
-      check(`the local --only-class pty reading plans exactly the ${terminalSuites.length} non-drive pty suites`, plannedTerminal.join(',') === terminalSuites.join(','), plannedTerminal.join(' '))
-      check('the local non-pty, terminal-pty and drives plans partition the local estate without overlap', [...plannedNonPty, ...plannedTerminal].sort().join(',') === localPlan('--class', 'release').sort().join(','))
+      const releasePlan = localPlan('--class', 'release')
+      const releasePty = releasePlan.filter(d => pty.includes(d))
+      check('the local release plan contains no pty suite', releasePty.length === 0, `in the release plan: ${releasePty.join(' ')} — ${byClass}`)
+      check('the local release and drives plans partition the local estate without overlap', [...releasePlan, ...drivesPlan].sort().join(',') === localPlan('--class', 'all').sort().join(','))
       const strayDarwin = darwin.filter(s => !darwinList.has(s))
       check('the darwin lane holds only suites the straggler list names', strayDarwin.length === 0, strayDarwin.join(' '))
       const thin = buckets.flat().filter(r => r.budget < 2 * (r.seed ?? 30))

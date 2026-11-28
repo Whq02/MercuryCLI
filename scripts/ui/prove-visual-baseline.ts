@@ -3,6 +3,7 @@
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
 import { spawnSync } from 'node:child_process'
+import { SESSIONS_STOP } from '../lib/bootFace.ts'
 
 const FULL = process.env.UI_RENDER === '1'
 const SPOTS = [
@@ -131,15 +132,15 @@ const fixHint = (ok: boolean, text: string): string => (ok ? '' : ' — ' + text
   console.log(`  [${restingNamed ? 'PASS' : 'FAIL'}] the resting row names no checkout, so the canonical spelling leaves it as captured${fixHint(restingNamed, 'fix canonicalizeCheckoutRows in scripts/ui/visualBaseline.ts')}`)
   if (!restingNamed) fail = 1
 
-  const hintMac = 'shift + ↵ for a new line · ⇧← concourse'.padEnd(120)
-  const hintLinux = 'shift + ↵ for a new line · shift+← concourse'.padEnd(120)
-  const countsMac = '1 session on · 0 monitors here · 0 crewmates here' + ' '.repeat(20) + '⇧← concourse'
-  const countsLinux = '1 session on · 0 monitors here · 0 crewmates here' + ' '.repeat(15) + 'shift+← concourse'
+  const hintMac = `shift + ↵ for a new line · ⇧← ${SESSIONS_STOP}`.padEnd(120)
+  const hintLinux = `shift + ↵ for a new line · shift+← ${SESSIONS_STOP}`.padEnd(120)
+  const countsMac = '1 session on · 0 monitors here · 0 crewmates here' + ' '.repeat(20) + `⇧← ${SESSIONS_STOP}`
+  const countsLinux = '1 session on · 0 monitors here · 0 crewmates here' + ' '.repeat(15) + `shift+← ${SESSIONS_STOP}`
   const concourseSame = rowOf(hintMac, DEFAULT_MASKS) === rowOf(hintLinux, DEFAULT_MASKS) && rowOf(countsMac, DEFAULT_MASKS) === rowOf(countsLinux, DEFAULT_MASKS)
   const concourseKeepsWords = rowOf(hintLinux, DEFAULT_MASKS).startsWith('shift + ↵ for a new line ·') && rowOf(countsLinux, DEFAULT_MASKS).startsWith('1 session on · 0 monitors here · 0 crewmates here')
   console.log(`  [${concourseSame && concourseKeepsWords ? 'PASS' : 'FAIL'}] the composer hint row and the compact count row canonicalize across the concourse hint's host spellings (⇧← · shift+←) and keep their words — ${JSON.stringify(rowOf(hintLinux, DEFAULT_MASKS))} · ${JSON.stringify(rowOf(countsLinux, DEFAULT_MASKS))}${fixHint(concourseSame && concourseKeepsWords, 'fix the concourse-hint masks in DEFAULT_MASKS in scripts/ui/visualBaseline.ts')}`)
   if (!(concourseSame && concourseKeepsWords)) fail = 1
-  const withoutConcourseMask = DEFAULT_MASKS.filter(m => !m.includes('← concourse'))
+  const withoutConcourseMask = DEFAULT_MASKS.filter(m => !m.includes(`← ${SESSIONS_STOP}`))
   const concourseDiverged = rowOf(hintMac, withoutConcourseMask) !== rowOf(hintLinux, withoutConcourseMask)
   console.log(`  [${concourseDiverged ? 'PASS' : 'FAIL'}] without the concourse hint's mask the two hosts diverge on that row (no mask read the composer's hint) — the reason the old vocabulary was false`)
   if (!concourseDiverged) fail = 1
@@ -170,11 +171,11 @@ const fixHint = (ok: boolean, text: string): string => (ok ? '' : ' — ' + text
   }
   const oneRow = (text: string) => ({ schema: 1, cols: text.length, rows: 1, text: [text], styles: [[]] })
   const canon = (text: string, masks: string[]): string => neutralizeGrid(oneRow(text), masks).text[0]
-  const mac60 = countRow(60, '⇧← concourse')
-  const linux60 = countRow(60, 'shift+← concourse')
-  const mac80 = countRow(80, '⇧← concourse')
-  const linux80 = countRow(80, 'shift+← concourse')
-  const mac62 = countRow(62, '⇧← concourse')
+  const mac60 = countRow(60, `⇧← ${SESSIONS_STOP}`)
+  const linux60 = countRow(60, `shift+← ${SESSIONS_STOP}`)
+  const mac80 = countRow(80, `⇧← ${SESSIONS_STOP}`)
+  const linux80 = countRow(80, `shift+← ${SESSIONS_STOP}`)
+  const mac62 = countRow(62, `⇧← ${SESSIONS_STOP}`)
   const squeezed = mac62.startsWith('1 session on · 0 monitors here · 0 crewmates here') && mac60.startsWith('S:1 · M:0 · C:0') && linux60.startsWith('S:1 · M:0 · C:0')
   console.log(`  [${squeezed ? 'PASS' : 'FAIL'}] at 62 columns the count row keeps its words under the glyph; at 60 it drops to its short form under either hint (the product's own budget: the words take 49 cells beside the glyph hint's 13) — ${JSON.stringify([mac62.trim(), mac60.trim(), linux60.trim()])}${fixHint(squeezed, 'fix compactWorkSummaryText in src/screen/tasks/useFocusedWork.ts, or this proof if its budget changed')}`)
   if (!squeezed) fail = 1
@@ -182,11 +183,11 @@ const fixHint = (ok: boolean, text: string): string => (ok ? '' : ' — ' + text
   console.log(`  [${rowMasked ? 'PASS' : 'FAIL'}] the squeezed count row canonicalizes across the hosts as one row${fixHint(rowMasked, 'fix the count-row mask in DEFAULT_MASKS in scripts/ui/visualBaseline.ts')}`)
   if (!rowMasked) fail = 1
   const wide = canon(mac80, DEFAULT_MASKS)
-  const wideKept = wide === canon(linux80, DEFAULT_MASKS) && wide.includes('1 session on · 0 monitors here · 0 crewmates here') && !wide.includes('concourse')
+  const wideKept = wide === canon(linux80, DEFAULT_MASKS) && wide.includes('1 session on · 0 monitors here · 0 crewmates here') && !wide.includes(`← ${SESSIONS_STOP}`)
   console.log(`  [${wideKept ? 'PASS' : 'FAIL'}] at 80 columns the count row keeps its words on both hosts and only the hint is masked — ${wide.trim()}${fixHint(wideKept, 'fix the count-row and concourse masks in DEFAULT_MASKS in scripts/ui/visualBaseline.ts')}`)
   if (!wideKept) fail = 1
   const withoutRowMask = DEFAULT_MASKS.filter(m => !m.includes('sessions? on'))
-  const linux62 = countRow(62, 'shift+← concourse')
+  const linux62 = countRow(62, `shift+← ${SESSIONS_STOP}`)
   const diverged = canon(mac62, withoutRowMask) !== canon(linux62, withoutRowMask)
   console.log(`  [${diverged ? 'PASS' : 'FAIL'}] without the count row's mask the two hosts diverge at 62 columns (the hint's span mask cannot restore the words the spelling squeezed) — the reason the old vocabulary was false`)
   if (!diverged) fail = 1

@@ -22,6 +22,16 @@ const spies = [
 try {
   assert.deepEqual(await getLSPDiagnosticAttachments({ options: { tools: [] } } as never), [], 'getLSPDiagnosticAttachments in src/engine/attachments/diagnostics.ts must return nothing when the Bash tool is not in the tool list')
   assert.deepEqual(events, [], 'getLSPDiagnosticAttachments in src/engine/attachments/diagnostics.ts must not refresh or read diagnostics before the Bash tool gate passes')
+  for (const reader of ['Read', 'LspRead', 'LspRequest']) {
+    assert.deepEqual(await getLSPDiagnosticAttachments({ options: { tools: [{ name: reader }] } } as never), [], `getLSPDiagnosticAttachments in src/engine/attachments/diagnostics.ts must return nothing to a seat that holds ${reader} alone: it can neither run a command nor write a file`)
+    assert.deepEqual(events, [], `getLSPDiagnosticAttachments in src/engine/attachments/diagnostics.ts must not refresh or read diagnostics for a seat that holds ${reader} alone`)
+  }
+  for (const writer of ['Edit', 'Write', 'ChangeSet', 'AstEdit', 'LspRename', 'LspMoveSymbol', 'LspMoveFile', 'LspCodeAction', 'LspFormat']) {
+    assert.deepEqual(await getLSPDiagnosticAttachments({ options: { tools: [{ name: writer }] } } as never), [{ type: 'diagnostics', files: [], isNew: true }], `the gate of getLSPDiagnosticAttachments in src/engine/attachments/diagnostics.ts must pass for a seat that holds ${writer} and no Bash: it can fix what the diagnostics report`)
+    assert.deepEqual(events, ['refresh', 'read'], `src/engine/attachments/diagnostics.ts must refresh open documents, then read, for a seat that holds ${writer} and no Bash`)
+    events.length = 0
+    pending = [{ files: [] }]
+  }
   assert.deepEqual(await getLSPDiagnosticAttachments({ options: { tools: [{ name: BASH_TOOL_NAME }] } } as never), [{ type: 'diagnostics', files: [], isNew: true }], 'getLSPDiagnosticAttachments in src/engine/attachments/diagnostics.ts must still deliver the pending diagnostics row when the document refresh throws')
   assert.deepEqual(events, ['refresh', 'read'], 'src/engine/attachments/diagnostics.ts must refresh open documents first, then read, in that order')
   events.length = 0

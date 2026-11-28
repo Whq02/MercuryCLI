@@ -73,6 +73,7 @@ if (!JS_ROAD) {
   check('anthropic: 3000 px per side for a request with more than 20 images (the vision page, read 2026-11-02), above every tier\'s native long edge', A.manyImages?.threshold === 20 && A.manyImages.maxSidePx === 3000 && A.manyImages.maxSidePx > A.nativeLongEdgePx.highResolution)
   check('anthropic: 10 MB base64 per image on the Claude API', A.maxBase64Bytes === 10 * MiB)
   check('anthropic: 1568 px standard tier · 2576 px high-resolution tier', A.nativeLongEdgePx.standard === 1568 && A.nativeLongEdgePx.highResolution === 2576)
+  check('anthropic: and 1,568 patches of 28 px on the standard tier · 4,784 on the high-resolution tier', A.nativePatches?.patchPx === 28 && A.nativePatches.standard === 1568 && A.nativePatches.highResolution === 4784, JSON.stringify(A.nativePatches))
   check('anthropic: tool results are validated, not downscaled', A.toolResultRejectsAboveNative === true)
   check('anthropic: up to 600 images per request, 128 MB request', A.maxImagesPerRequest === 600 && A.maxRequestBytes === 128 * MiB)
   check('anthropic: the vision page is cited', A.doc === 'https://platform.claude.com/docs/en/build-with-claude/vision')
@@ -98,6 +99,22 @@ if (!JS_ROAD) {
   check('claude-haiku-4-5-20251001 → standard', resizer.anthropicResolutionTier('claude-haiku-4-5-20251001') === 'standard')
   check('claude-3-5-sonnet-20241022 → standard', resizer.anthropicResolutionTier('claude-3-5-sonnet-20241022') === 'standard')
   check('an alias without a generation → standard (the conservative clamp)', resizer.anthropicResolutionTier('opus') === 'standard')
+  const TIERS: Record<string, 'standard' | 'highResolution'> = {
+    haiku35: 'standard', haiku45: 'standard', haiku55: 'highResolution',
+    sonnet35: 'standard', sonnet37: 'standard', sonnet40: 'standard', sonnet45: 'standard', sonnet46: 'standard', sonnet5: 'highResolution', sonnet55: 'highResolution',
+    opus40: 'standard', opus41: 'standard', opus45: 'standard', opus46: 'standard', opus47: 'highResolution', opus48: 'highResolution', opus5: 'highResolution', opus55: 'highResolution',
+    fable5: 'highResolution', fable51: 'highResolution', fable52: 'highResolution', mythos5: 'highResolution', mythos51: 'highResolution', mythos52: 'highResolution',
+  }
+  const { ALL_MODEL_CONFIGS } = await import('../../src/models/facts/builtInModelTable.ts')
+  const misread: string[] = []
+  for (const [key, config] of Object.entries(ALL_MODEL_CONFIGS)) {
+    const tier = TIERS[key]
+    if (tier === undefined) misread.push(`${key} (${config.firstParty}) has no row in this proof's table: add it with the tier the vision page gives it`)
+    else for (const id of [config.firstParty, `${config.firstParty}[1m]`, `${config.firstParty}@20260101`, `us.anthropic.${config.firstParty}-v1:0`, `anthropic.${config.firstParty}-v1:0`]) {
+      if (resizer.anthropicResolutionTier(id) !== tier) misread.push(`${id} reads ${resizer.anthropicResolutionTier(id)}, its model is ${tier}`)
+    }
+  }
+  check("every Claude id the registry knows reads its model's own tier (4.7 and later: high resolution), dated, with a context mark, and behind a gateway's prefix", misread.length === 0, `${misread.slice(0, 6).join('; ')}${misread.length > 6 ? ` … ${misread.length} in all` : ''}`)
 }
 
 section('§3 shrink, never refuse')
@@ -122,12 +139,13 @@ section('§3 shrink, never refuse')
   const fewOut = await resize(flat, flat.length, 'png', { limits: A, imagesInRequest: 20 })
   check('at 20 images the same bytes, so the twenty-first image never re-sizes an earlier one', fewOut.buffer.equals(manyOut.buffer) && (await dims(fewOut.buffer)).width === 3000)
 
+  const patchesOf = (size: { width: number; height: number }): number => Math.ceil(size.width / 28) * Math.ceil(size.height / 28)
   const toolHigh = await resize(flat, flat.length, 'png', { limits: A, role: 'tool-result', model: 'claude-sonnet-5' })
   const toolHighDims = await dims(toolHigh.buffer)
-  check('a tool result clamps to the high-resolution tier long edge (2576)', Math.max(toolHighDims.width, toolHighDims.height) <= 2576 && toolHighDims.width > 2500, `${toolHighDims.width}x${toolHighDims.height}`)
+  check('a tool result is fitted to both limits of the high-resolution tier (2576 px, 4,784 patches) and keeps what they allow', Math.max(toolHighDims.width, toolHighDims.height) <= 2576 && patchesOf(toolHighDims) <= 4784 && patchesOf(toolHighDims) >= 4784 * 0.97, `${toolHighDims.width}x${toolHighDims.height}, ${patchesOf(toolHighDims)} patches`)
   const toolStd = await resize(flat, flat.length, 'png', { limits: A, role: 'tool-result', model: 'claude-sonnet-4-5' })
   const toolStdDims = await dims(toolStd.buffer)
-  check('…and to the standard tier long edge (1568) for a standard model', Math.max(toolStdDims.width, toolStdDims.height) <= 1568 && toolStdDims.width > 1500, `${toolStdDims.width}x${toolStdDims.height}`)
+  check('…and to both limits of the standard tier (1568 px, 1,568 patches) for a standard model', Math.max(toolStdDims.width, toolStdDims.height) <= 1568 && patchesOf(toolStdDims) <= 1568 && patchesOf(toolStdDims) >= 1568 * 0.97, `${toolStdDims.width}x${toolStdDims.height}, ${patchesOf(toolStdDims)} patches`)
 
   check('the noisy 4000x3000 PNG really is over the 10 MB base64 ceiling', base64Len(noise.length) > A.maxBase64Bytes, `${noise.length} bytes`)
   const noiseOut = await resize(noise, noise.length, 'png', { limits: A })

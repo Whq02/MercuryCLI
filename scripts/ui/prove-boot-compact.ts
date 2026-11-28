@@ -8,11 +8,11 @@ import {
 } from '../computer/computerDriveKit.ts'
 import { captureEngineEntry, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
-import { BOOT_FACE_READY, paintsBootFaceReady } from '../lib/bootFace.ts'
+import { BOOT_FACE_READY, paintsBootFaceReady, TO_SESSIONS } from '../lib/bootFace.ts'
 import { createSplashCore } from '../../assets/splash/splash-core.mjs'
 
 const REFUSAL = /needs \d+ rows|this window is|needs at least|terminal too small|too small for|resize to continue/i
-const CONCOURSE_HINT = '⇧→ concourse'
+const CONCOURSE_HINT = TO_SESSIONS
 const { keyHintLabel } = await import('../../src/screen/widgets/keyHintLabel.ts')
 const CONCOURSE_HINT_HOST = keyHintLabel(CONCOURSE_HINT)
 const HINT_ROW = '↵ start   ↑↓ choose'
@@ -50,7 +50,7 @@ const APPROVED_80x21 = [
   "        │ ↵ start   ↑↓ choose                                          │",
   "        ╰──────────────────────────────────────────────────────────────╯",
   "",
-  "                                                                  ⇧→ concourse",
+  ' '.repeat(78 - CONCOURSE_HINT.length) + CONCOURSE_HINT,
 ]
 const APPROVED_80x14 = [
   "        ╭──────────────────────────────────────────────────────────────╮",
@@ -66,7 +66,7 @@ const APPROVED_80x14 = [
   "        │   Sessions · Projects · 5 repos · pick a session             │",
   "        │ ↵ start   ↑↓ choose                                          │",
   "        ╰──────────────────────────────────────────────────────────────╯",
-  "                                                                  ⇧→ concourse",
+  ' '.repeat(78 - CONCOURSE_HINT.length) + CONCOURSE_HINT,
 ]
 
 const MOCK_ROWS = [
@@ -172,7 +172,7 @@ for (const [cols, rows] of sizes) {
     check(`${cols}x${rows}: the drive stayed on loopback`, nonLoopback(netlines(leg.netlog)).length === 0, 'the drive reached a non-loopback host; keep the session on the mock server of startLeg. Hosts: ' + nonLoopback(netlines(leg.netlog)).join(' | '))
     const compact = cols < 100 || rows < 26
     if (compact) {
-      check(`${cols}x${rows}: the concourse key-map sits bottom-right`, bottomRight(boot, cols, rows), `the last row must hold the concourse key-map flush right (composeCompactFace in assets/splash/splash-core.mjs); last row: ${boot[rows - 1] ?? ''}`)
+      check(`${cols}x${rows}: the key-map sits bottom-right and names the stop ${CONCOURSE_HINT_HOST}`, bottomRight(boot, cols, rows), `the last row must hold the strip's key-map flush right (composeCompactFace in assets/splash/splash-core.mjs) in the strip's own word for the stop (STOP_NAMES in src/screen/routes/surfaceRoute.ts; the proofs' copy is SESSIONS_STOP in scripts/lib/bootFace.ts); last row: ${boot[rows - 1] ?? ''}`)
       check(`${cols}x${rows}: the ready hint row is on the face`, boot.some(l => l.includes(LIVE_HINT_ROW)), 'the compact Boot face lost its ready hint row; check the hint segments src/screen/boot-face/splash/face.tsx passes to composeCompactFace in assets/splash/splash-core.mjs')
     }
     if (cols === 80 && rows === 21) {
@@ -189,7 +189,7 @@ for (const [cols, rows] of sizes) {
       check('40x10: the banner gives way and the 36-wide frame keeps all rows and the caret on screen', !boot.some(l => l.includes('██▄██')) && boot[0] === topBorder(36, 2) && boot.some(liveInFrameHint) && boot.some(l => l.includes('❯ New Session')), 'the 40x10 compact frame is wrong in the live face; fix composeCompactFace in assets/splash/splash-core.mjs. Boot frame is printed above')
     }
     if (!compact) {
-      check(`${cols}x${rows}: the full-size face is untouched (its own ready line, its key-map at the left, no compact frame)`, paintsBootFaceReady(joined(boot)) && (boot[rows - 1] ?? '').startsWith('  ' + CONCOURSE_HINT_HOST) && !boot.some(liveInFrameHint), 'the full-size Boot face (100x26 and up) must not use the compact frame or lose its left-aligned key-map; check the size gate in src/screen/boot-face/splash/face.tsx. Boot frame is printed above')
+      check(`${cols}x${rows}: the full-size face is untouched (its own ready line, its key-map at the left, no compact frame)`, paintsBootFaceReady(joined(boot)) && (boot[rows - 1] ?? '').startsWith('  ' + CONCOURSE_HINT_HOST) && !boot.some(liveInFrameHint), `the full-size Boot face (100x26 and up) must not use the compact frame or lose its left-aligned key-map, which names the stop ${CONCOURSE_HINT_HOST} (STOP_NAMES in src/screen/routes/surfaceRoute.ts); check the size gate in src/screen/boot-face/splash/face.tsx. Boot frame is printed above`)
     }
   } finally {
     await endLeg(leg)

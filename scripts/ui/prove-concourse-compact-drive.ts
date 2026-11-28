@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { vshotBudgetMs } from '../lib/captureDriver.ts'
-import { BOOT_FACE_READY, paintsBootFaceReady } from '../lib/bootFace.ts'
+import { BACK_TO_SESSIONS, BOOT_FACE_READY, paintsBootFaceReady } from '../lib/bootFace.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const ESC = '\x1b'
@@ -260,7 +260,7 @@ console.log('§3a 80×21 — two stacked frames (the live view on top), the key 
   check('80×21: ⇧→ brings the board back', listTopOf(back) > 0)
   const fresh = markOf('split', 'new')
   const composerAt = rowOf(fresh, 'Type a prompt')
-  check('80×21: n opens the new-session door, a new chat with its composer and the way back to the board', composerAt > 0 && rowOf(fresh, '⇧← concourse') > composerAt && listTopOf(fresh) < 0, `composer ${composerAt} · the way back ${rowOf(fresh, '⇧← concourse')} · the list ${listTopOf(fresh)} · ${fresh.slice(-2).join(' | ')}`)
+  check('80×21: n opens the new-session door, a new chat with its composer and the way back to the board', composerAt > 0 && rowOf(fresh, BACK_TO_SESSIONS) > composerAt && listTopOf(fresh) < 0, `composer ${composerAt} · the way back ${rowOf(fresh, BACK_TO_SESSIONS)} · the list ${listTopOf(fresh)} · ${fresh.slice(-2).join(' | ')}`)
 }
 
 console.log('§3d 80×21 — a door row selected: the composer takes words, ↵ answers with the note above it')

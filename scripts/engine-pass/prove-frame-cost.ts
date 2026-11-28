@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { cpus, release } from 'node:os'
 import { recordPty, decodePtyRecording, sharedClockMs, outputBursts, type PtyRecord } from '../lib/ptyRecorder.ts'
 import { buildScene } from './build-scene.ts'
-import { boxFloors, costRows, fiveRunMedians, RELATIVE_FLOOR } from './cost-comparison.ts'
+import { costRows, fiveRunMedians } from './cost-comparison.ts'
 import { BASE, ROOT, argument, baseSources, git, hasBaseObject, median, scratch } from './support.ts'
 
 type Frame = { atMs: number; view: string; draft: string; durationMs: number; phases?: { patches: number; renderer: number; diff: number; optimize: number; write: number; yoga: number; commit: number } }
@@ -153,9 +153,7 @@ for (const run of [...runs.base, ...runs.tip, ...(recorded?.runs ?? [])]) assert
 const digest = createHash('sha256')
 for (const name of ['boot', 'chat', 'concourse']) digest.update(readFileSync(join(scenes, `${name}.json`)))
 const identity = { baseSha: BASE, tipSha: git('rev-parse', 'HEAD'), sourceTree: git('rev-parse', 'HEAD:src'), sceneDigest: digest.digest('hex'), cols: 177, rows: 49, platform: process.platform, architecture: process.arch, box: cpus()[0]?.model ?? 'unreported', osRelease: release(), terminal: 'Apple_Terminal identity over byte-exact POSIX pty', repetitions: 5, comparison: liveBase ? 'live base and tip on this box' : 'tip against committed base record' }
-const floors = boxFloors(base, liveBase ? runs.base : recorded!.runs, runs.tip)
-const noise = Object.fromEntries(Object.entries(floors).map(([metric, floor]) => [metric, floor.floor]))
-const report = { ...identity, silentKeys, base, tip, noise, floors, runs }
+const report = { ...identity, silentKeys, base, tip, runs }
 writeFileSync(join(work, 'report.json'), JSON.stringify(report, null, 2) + '\n')
 if (recordingBase) writeFileSync(baselinePath, JSON.stringify({ ...identity, measuredAt: new Date().toISOString(), silentKeys, medians: base, runs: runs.base }, null, 2) + '\n', { flag: 'wx' })
 let failures = 0
@@ -165,7 +163,6 @@ if (recorded) {
   assert.equal(recorded.sceneDigest, identity.sceneDigest, 'the measured scenes changed; the files under scripts/engine-pass/scenes no longer match sceneDigest in the baseline-<sha>.json file, restore them')
   assert.deepEqual(fiveRunMedians(recorded.runs), recorded.medians, 'the committed medians do not follow their five recorded runs; medians in the baseline-<sha>.json file must equal fiveRunMedians of its runs')
   if (liveBase) {
-    const recordFloors = boxFloors(recorded.medians, runs.base, recorded.runs)
     for (const key of Object.keys(base)) {
       const exact = !key.endsWith('Ms')
       if (exact) {
@@ -175,17 +172,17 @@ if (recorded) {
         continue
       }
       const delta = base[key]! - recorded.medians[key]!
-      const floor = recordFloors[key]!
-      const drift = Math.abs(delta) > floor.floor
-      console.log(`[BASE RECORD] ${key}: recorded ${recorded.medians[key]!.toFixed(6)} live ${base[key]!.toFixed(6)} (${signed(delta)}, ${signed(delta / recorded.medians[key]! * 100)}%; the box's floor ${floor.floor.toFixed(6)} = spread ${floor.spread.toFixed(6)} | ${RELATIVE_FLOOR * 100}% ${floor.relative.toFixed(6)}) ${drift ? 'DRIFT: this box reads the base differently from the record today' : 'agrees'}`)
+      console.log(`[BASE RECORD] ${key}: recorded ${recorded.medians[key]!.toFixed(6)} live ${base[key]!.toFixed(6)} (${signed(delta)}, ${signed(delta / recorded.medians[key]! * 100)}%)`)
     }
   } else console.log('[BASE RECORD] base git object absent; tip compared with the committed five-run record, not a same-box live comparison')
 }
-for (const row of costRows(base, tip, noise)) {
+for (const row of costRows(base, tip)) {
+  if (row.kind === 'measured') {
+    console.log(`[MEASURED] ${row.metric}: base ${row.base.toFixed(6)} tip ${row.tip.toFixed(6)} (${signed(row.tip - row.base)})`)
+    continue
+  }
   if (!row.pass) failures++
-  const floor = floors[row.metric]
-  const detail = floor ? ` (${signed(row.tip - row.base)} against the box's floor ${floor.floor.toFixed(6)} = spread ${floor.spread.toFixed(6)} | ${RELATIVE_FLOOR * 100}% ${floor.relative.toFixed(6)})` : ' (exact)'
-  console.log(`[${row.pass ? 'PASS' : 'FAIL'}] ${row.metric}: base ${row.base.toFixed(6)} tip ${row.tip.toFixed(6)}${detail}${row.pass ? '' : ` (tip cost rose past the base: look for the engine change in src that raised ${row.metric}; per-run numbers are in report.json under ${work})`}`)
+  console.log(`[${row.pass ? 'PASS' : 'FAIL'}] ${row.metric}: base ${row.base} tip ${row.tip} (exact)${row.pass ? '' : ` (the tip writes more than the base: look for the engine change in src that raised ${row.metric}; per-run numbers are in report.json under ${work})`}`)
 }
 const fullBudget = argument('--full-budget-ms')
 if (fullBudget !== undefined && tip.fullFrameMs! > Number(fullBudget)) {

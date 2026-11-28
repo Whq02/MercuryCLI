@@ -12,7 +12,8 @@ import { PROJECT_CONFIG_DIR_NAMES } from '../../platform/settings/projectConfig.
 import { getProjectsDir } from '../../sessions/transcripts/paths.js'
 import { historyHead } from '../../sessions/transcripts/historyParts.js'
 import { compareSessionRecency, isAuthFailureHuskText, readSessionLastUsedMsCachedSync, RECENCY_CLOCK_SLACK_MS } from '../../sessions/transcripts/sessionIndex.js'
-import { getProjectDir, validateUuid } from '../../sessions/transcripts/sessionStoragePortable.js'
+import { getProjectDir } from '../../sessions/transcripts/sessionStoragePortable.js'
+import { isSessionFileName } from '../../../assets/splash/splash-core.mjs'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { foldPathCase } from '../../platform/host-os/paths.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
@@ -164,7 +165,7 @@ function readStoreDirFacts(store: string, skip: string | null, opts: { rankByUse
   const card = names.includes(PROJECT_CARD_FILE) ? readProjectCard(store) : null
   const candidates: Array<{ file: string; mtime: number; size: number }> = []
   for (const f of names) {
-    if (!isSessionFile(f) || f === skip) continue
+    if (!isSessionFileName(f) || f === skip) continue
     try {
       const st = statSync(join(store, f))
       candidates.push({ file: join(store, f), mtime: st.mtimeMs, size: st.size })
@@ -214,10 +215,6 @@ function readStoreDirFacts(store: string, skip: string | null, opts: { rankByUse
   return { card, newest: picked }
 }
 
-function isSessionFile(file: string): boolean {
-  return file.endsWith('.jsonl') && validateUuid(sessionIdOf(file)) !== null
-}
-
 function sessionIdOf(file: string): string {
   const fname = basename(file)
   return fname.endsWith('.jsonl') ? fname.slice(0, -'.jsonl'.length) : fname
@@ -258,7 +255,7 @@ export function projectChatCount(projectDir: string, opts: { excludeSessionId?: 
   }
   let n = 0
   for (const f of names) {
-    if (!isSessionFile(f) || f === skip) continue
+    if (!isSessionFileName(f) || f === skip) continue
     try {
       if (statSync(join(home, f)).size > 0) n++
     } catch (error) {
@@ -286,7 +283,7 @@ export function parkedSessionsOf(
   }
   const candidates: Array<{ file: string; mtime: number; size: number }> = []
   for (const f of names) {
-    if (!isSessionFile(f) || f === skip) continue
+    if (!isSessionFileName(f) || f === skip) continue
     try {
       const st = statSync(join(home, f))
       if (st.size > 0 && st.mtimeMs + RECENCY_CLOCK_SLACK_MS >= since) candidates.push({ file: join(home, f), mtime: st.mtimeMs, size: st.size })

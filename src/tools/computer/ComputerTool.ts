@@ -162,7 +162,7 @@ export const ComputerTool = buildTool({
     if (ruled === 'deny') {
       return denied(ruleSentence(`Driving ${app.name} (${app.identity})`, 'deny', ruleFor(permissionContext, content)!), `${content} carries a deny rule`)
     }
-    noteCheckedActApp(owner, input.action, { identity: app.identity, name: app.name })
+    noteCheckedActApp(owner, input.action, { identity: app.identity, name: app.name }, false, front.value)
     const asked = (decision: PermissionDecision): PermissionDecision => {
       if (decision.behavior === 'ask') markCheckedActAsked(owner)
       return decision
@@ -171,14 +171,14 @@ export const ComputerTool = buildTool({
       if (input.captcha !== true || !ACT_ACTIONS.has(input.action)) return { behavior: 'allow' as const, updatedInput: input }
       const verdict = challengeVerdict(input, app, context)
       if (verdict.verdict === 'deny') return denied(`Computer ${input.action} not done: ${verdict.text}`, 'captcha carries a deny rule')
-      noteCheckedActApp(owner, challengeAction(input.action), { identity: app.identity, name: app.name }, viaGrant)
+      noteCheckedActApp(owner, challengeAction(input.action), { identity: app.identity, name: app.name }, viaGrant, front.value)
       return verdict.verdict === 'allow' ? { behavior: 'allow' as const, updatedInput: input } : asked(verdict.decision)
     }
     if (ruled === 'allow' || (ruled === null && appApproved(owner, app.identity))) return challenge(false)
     const access = resolveComputerAccess(savedComputerAccess(), permissionContext !== undefined && modeBypassesPermissions(permissionContext.mode))
     const opened = access.value === 'full' || (access.value === 'permissive' && home.identity === app.identity)
     if (ruled === null && (opened || readComputerGrant(String(getSessionId())) !== null)) {
-      noteCheckedActApp(owner, input.action, { identity: app.identity, name: app.name }, true)
+      noteCheckedActApp(owner, input.action, { identity: app.identity, name: app.name }, true, front.value)
       return challenge(true)
     }
     return asked({

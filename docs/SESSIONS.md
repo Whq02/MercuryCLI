@@ -63,7 +63,7 @@ nothing when there is no chat open). The chat joins the strip the moment a sessi
 New Session, `Enter` on a board row, or a resume) and leaves it when the last chat
 closes. Every move lands on the nearest screen that exists in that
 direction, and the dim key-map row on the home screen and on the board names
-only the moves that exist: `"⇧→ concourse"` on a fresh boot, `"⇧→ chat"` once a
+only the moves that exist: `"⇧→ sessions"` on a fresh boot, `"⇧→ chat"` once a
 session is focused, `"⇧→ no chat open"` when nothing lies to the right,
 repainted the instant a screen appears or vanishes. On the board, `Esc` returns
 to the focused chat while one exists (and to the home screen when none does,
@@ -1019,7 +1019,7 @@ hints (`? for shortcuts · ctrl+x p commands + files`) step aside and
 return when it clears, so a receipt (such as the model id resolved by
 `/defaultprovider`) stays readable at 80 columns. On a
 narrow window the session counts step aside the same way, the notice is truncated
-to fit with an ellipsis, and the back hint (`⇧← concourse`) stays at the
+to fit with an ellipsis, and the back hint (`⇧← sessions`) stays at the
 row's right end; `context.wayBack: false` in `settings.json` gives the notice
 the full row instead. The composer never shifts position for a notice.
 

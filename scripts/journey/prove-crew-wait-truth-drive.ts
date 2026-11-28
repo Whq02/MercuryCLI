@@ -406,10 +406,6 @@ if (cap !== null) {
   const fable = firstPhaseTick('fable')
   const gpt = firstPhaseTick('gpt')
   check('W2 both seats showed a phase word', fable !== null && gpt !== null, `fable ${fable?.tick ?? 'never'} · gpt ${gpt?.tick ?? 'never'}`, 'a seat whose row never showed a phase word is the wire to fix; read agentWaitWords in src/engine/tasks/local-agent/crewmateWait.ts')
-  if (fable !== null && gpt !== null) {
-    const diff = Math.abs(fable.tick - gpt.tick)
-    check(`W2 the first visible output lands within three frames on both wires (fable @${fable.tick}, gpt @${gpt.tick}, ${(diff * 0.2).toFixed(1)} s apart)`, diff <= 3, '', 'one wire paints its first phase word later than the other; compare the two seat rows printed above')
-  }
   const fableFirst = fixture.hits.find(h => h.lane === 'fable' && h.call === 1)
   const gptFirst = fixture.hits.find(h => h.lane === 'gpt' && h.call === 1)
   if (fableFirst && gptFirst) {

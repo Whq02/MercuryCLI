@@ -1,7 +1,7 @@
 import type { CanUseToolFn, Tool, ToolEffect, ToolEffectOutcome, ToolUseContext } from '../../kit/tool.js'
 import type { OwnerKey } from '../../../engine/run-owner/ownerKey.js'
 import type { PermissionDecision } from '../../../permissions/rules/permissions.js'
-import type { DesktopBounds, DesktopDriver } from '../../../integrations/desktop/driver.js'
+import type { DesktopApplication, DesktopBounds, DesktopDriver } from '../../../integrations/desktop/driver.js'
 import type { AssistantMessage } from '../../../engine/message-shapes/message.js'
 import type { ScreenMap } from '../screenMap.js'
 import type { Input, Output } from '../call/schema.js'
@@ -42,6 +42,6 @@ export interface RoadNeeds {
   adoptShot: (shot: Extract<Shot, { ok: true }>) => void
   shotLines: Set<string>
   finish: () => ComputerAnswer
-  runStep: (step: Input) => Promise<ComputerAnswer>
+  runStep: (step: Input, front?: DesktopApplication) => Promise<ComputerAnswer>
   ComputerTool: ComputerDoor
 }

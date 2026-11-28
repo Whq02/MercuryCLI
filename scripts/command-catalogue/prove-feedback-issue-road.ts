@@ -390,7 +390,7 @@ if (!existsSync(BIN)) {
   const reviewFlat = review.split('\n').map(l => l.replace(/^[│ ]+|[│ ]+$/g, '')).join(' ')
   check('B4 the review frame names the repository, the road and the one yes', review.includes(`will be filed as a new issue in ${PUBLIC_HOME} through your own gh`) && review.includes('enter to file it · esc to keep the draft only'))
   check('B4 the review frame shows the body itself (the form headings)', review.includes('### Version') && review.includes('### Steps to reproduce'))
-  check('B4 the review frame says the transcript stays local', review.includes('is not sent'))
+  check('B4 the review frame says the transcript stays local', reviewFlat.includes('is not sent'))
   const windowOf = (frame: string): number | null => {
     const m = /lines (\d+)–(\d+) of (\d+)/.exec(frame)
     return m ? Number(m[1]) : null

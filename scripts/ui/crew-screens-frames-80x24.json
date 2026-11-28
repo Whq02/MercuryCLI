@@ -23,7 +23,7 @@
   "",
   "",
   "",
-  "                                                                  ⇧→ concourse"
+  "                                                                   ⇧→ sessions"
  ],
  "model-picker": [
   "",
@@ -49,7 +49,7 @@
   "",
   "",
   "",
-  "                                                                  ⇧→ concourse"
+  "                                                                   ⇧→ sessions"
  ],
  "crew-empty": [
   "  ▄▄▄▄▄▄▄▄▄   ✶ Mercury · ready · Opus 5.5 · effort high · ctx —",
@@ -75,7 +75,7 @@
   "╭──────────────────────────────────────────────────────────────────────────────╮",
   "│❯ Type a prompt, or / for commands                                            │",
   "╰──────────────────────────────────────────────────────────────────────────────╯",
-  "1 session on · 0 monitors here · 0 crewmates here                   ⇧← concourse"
+  "1 session on · 0 monitors here · 0 crewmates here                    ⇧← sessions"
  ],
  "chat": [
   "  ▄▄▄▄▄▄▄▄▄   ✶ Mercury · ready · Opus 5.5 · effort high · ctx —",
@@ -101,7 +101,7 @@
   "╭──────────────────────────────────────────────────────────────────────────────╮",
   "│❯ Type a prompt, or / for commands                                            │",
   "╰──────────────────────────────────────────────────────────────────────────────╯",
-  "1 session on · 0 monitors here · 0 crewmates here                   ⇧← concourse"
+  "1 session on · 0 monitors here · 0 crewmates here                    ⇧← sessions"
  ],
  "help": [
   "  ▄▄▄▄▄▄▄▄▄   ✶ Mercury · ready · Opus 5.5 · effort high · ctx —",
@@ -113,8 +113,8 @@
   "╭──────────────────────────────────────────────────────────────────────────────╮",
   "│❯ Type a prompt, or / for commands                                            │",
   "╰──────────────────────────────────────────────────────────────────────────────╯",
-  "1 session on · 0 monitors here · 0 crewmates here                   ⇧← concourse",
-  "! for shell mode               ⇧← concourse",
+  "1 session on · 0 monitors here · 0 crewmates here                    ⇧← sessions",
+  "! for shell mode               ⇧← sessions",
   "/ for commands                 ctrl + x p for command palette",
   "@ for file paths               ctrl + x f to open a file",
   "double tap esc to clear input  ctrl + x g to search contents",
@@ -153,7 +153,7 @@
   "╭──────────────────────────────────────────────────────────────────────────────╮",
   "│❯ Type a prompt, or / for commands                                            │",
   "╰──────────────────────────────────────────────────────────────────────────────╯",
-  "1 session on · 0 monitors here · 1 crewmate here   esc interrupts · ⇧← concourse"
+  "1 session on · 0 monitors here · 1 crewmate here    esc interrupts · ⇧← sessions"
  ],
  "crew-two": [
   "  ▄▄▄▄▄▄▄▄▄   ✶ Mercury · Opus 5.5 · effort high · ctx 0%",
@@ -179,7 +179,7 @@
   "╭──────────────────────────────────────────────────────────────────────────────╮",
   "│❯ Type a prompt, or / for commands                                            │",
   "╰──────────────────────────────────────────────────────────────────────────────╯",
-  "1 session on · 0 monitors here · 1 crewmate here                    ⇧← concourse"
+  "1 session on · 0 monitors here · 1 crewmate here                     ⇧← sessions"
  ],
  "crew-settled": [
   "  ▄▄▄▄▄▄▄▄▄   ✶ Mercury · Opus 5.5 · effort high · ctx 0%",
@@ -205,7 +205,7 @@
   "╭──────────────────────────────────────────────────────────────────────────────╮",
   "│❯ Type a prompt, or / for commands                                            │",
   "╰──────────────────────────────────────────────────────────────────────────────╯",
-  "1 session on · 0 monitors here · 1 crewmate here                    ⇧← concourse"
+  "1 session on · 0 monitors here · 1 crewmate here                     ⇧← sessions"
  ],
  "view-panel": [
   "  ▄▄▄▄▄▄▄▄▄   ✶ Mercury · ready · viewing fjord · Opus 5.5 · effort high · ctx …",
@@ -231,7 +231,7 @@
   "╭──────────────────────────────────────────────────────────────────────────────╮",
   "│❯ Type a prompt, or / for commands                                            │",
   "╰──────────────────────────────────────────────────────────────────────────────╯",
-  "1 session on · 0 monitors here · 1 crewmate here                    ⇧← concourse"
+  "1 session on · 0 monitors here · 1 crewmate here                     ⇧← sessions"
  ],
  "runs": [
   "  ▄▄▄▄▄▄▄▄▄   ✶ Mercury · Opus 5.5 · effort high · ctx 0%",

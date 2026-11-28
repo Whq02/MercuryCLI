@@ -21,7 +21,7 @@ import { getScratchpadDir } from '../../../permissions/rules/filesystem.js'
 import { RECOVERED_NOTE, isDriverTimeout, relayNamedFailure } from './failures.js'
 import { type LiveSession, MISS_LOOK_MS, deepTextOf, failedNavigationWords, pageWhere, preview, targetSurface, titleAndLayerNote } from './page.js'
 import { downloadWords } from './downloads.js'
-import { errorPageSettled, markAct, settleAfterAct } from './settle.js'
+import { errorPageSettled, markAct, navigationLanded, settleAfterAct } from './settle.js'
 import { actOriginGate, selectorMissWords } from './targets.js'
 import type { OpDone, OpRun } from './ops.js'
 import type { OwnerKey } from '../../../engine/run-owner/ownerKey.js'
@@ -90,6 +90,7 @@ export async function openOp({ input, owner, tab, context, sessionAtEntry, crash
   s.nav.seen = s.nav.seq
   const ringMark = s.consoleRing.length
   const openMarks = markAct(s)
+  const navDeadline = Math.min(Math.max(input.timeoutMs ?? 30_000, 1000), NAVIGATION_CAP_MS)
   let response: Awaited<ReturnType<typeof s.page.goto>>
   try {
     response = await firstNavigation(
@@ -98,7 +99,7 @@ export async function openOp({ input, owner, tab, context, sessionAtEntry, crash
       () =>
         s.page.goto(input.url!, {
           waitUntil: input.waitUntil ?? 'load',
-          timeout: Math.min(Math.max(input.timeoutMs ?? 30_000, 1000), NAVIGATION_CAP_MS),
+          timeout: navDeadline,
           signal: signalFor(s),
         }),
       signalFor(s),
@@ -124,14 +125,20 @@ export async function openOp({ input, owner, tab, context, sessionAtEntry, crash
   }
   s.touched = false
   approveWebOrigin(owner, input.url!)
-  const landed = originOf(s.page.url())
   const status = response === null ? null : response.status()
   const statusBit =
     status === null ? '' : status >= 400 ? ` — HTTP ${status} ${response!.statusText()}` : ` [${status}]`
-  const textLen = await s.page
-    .$eval('body', deepTextOf)
-    .then(text => text.trim().length)
-    .catch(passedOverAs(null))
+  const bodyChars = (): Promise<number | null> =>
+    s.page
+      .$eval('body', deepTextOf)
+      .then(text => text.trim().length)
+      .catch(passedOverAs(null))
+  const early = await bodyChars()
+  const textLen =
+    early === null || s.navWatch.pendingUrl !== null
+      ? await navigationLanded(s, openMarks.at + navDeadline, input.waitUntil === 'domcontentloaded', signalFor(s)).then(bodyChars)
+      : early
+  const landed = originOf(s.page.url())
   const errs = s.consoleRing.slice(ringMark).filter(e => e.kind === 'pageerror').length
   const census =
     textLen === null

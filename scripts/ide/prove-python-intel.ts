@@ -157,8 +157,8 @@ try {
     } else {
       check(
         'no ruff ⇒ the PRECISE refusal names the checked server + the remedy',
-        out.effect.outcome === 'no-change' && out.result.includes('mercury-pyright') && out.result.includes('ruff'),
-        out.result.split('\n')[0] + ' — the formatDocument case of runMercuryLspOp (src/tools/lsp/mercuryOps.ts) must refuse as no-change naming mercury-pyright and the ruff remedy',
+        out.effect.outcome === 'no-change' && out.result.includes('mercury-pyright') && out.result.includes("install ruff (the mercury-ruff companion advertises formatting and import organisation once the binary is in the project's environment or on PATH)"),
+        out.result + ' — the refusal of the format family in src/tools/lsp/mercury-ops/format.ts must name mercury-pyright and both places a ruff is looked for',
       )
       console.log('  [NOTE — machine] ruff not installed: the live ruff format/organize legs did not run here;')
       console.log('  the refusal contract (the honest arm) is what this machine proves. Install ruff to run the other arm.')

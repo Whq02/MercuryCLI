@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 
 import { z } from 'zod/v4'
@@ -5,6 +6,7 @@ import { z } from 'zod/v4'
 import { buildTool, type ToolUseContext } from '../kit/tool.js'
 import { anchorPatchEnabled } from '../engines/change-transaction/anchorPatch.js'
 import { fileGeneration, recordSeenLines } from '../engines/change-transaction/seenLines.js'
+import { staleEditRecoveryEnabled } from '../engines/change-transaction/stalePatchRecovery.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { structurePolyglotEnabled } from '../engines/structure/contracts.js'
 import { resolveGrammarEngineDir } from '../../platform/grammars/grammarFacility.js'
@@ -283,16 +285,21 @@ export const AstSearchTool = buildTool({
     }
     lines.push(...trailer)
 
-    if (anchorPatchEnabled()) {
+    if (anchorPatchEnabled() || staleEditRecoveryEnabled()) {
       try {
         const owner = ownerFromToolUseContext(context)
-        const generations = new Map<string, string | null>()
+        const files = new Map<string, { generation: string; lines: string[] } | null>()
         for (const m of window) {
-          if (!generations.has(m.abs)) generations.set(m.abs, fileGeneration(m.abs))
-          const generation = generations.get(m.abs)
-          if (generation == null) continue
-          const shownLines = Math.min(m.endLine - m.startLine + 1, 4)
-          recordSeenLines(owner, m.abs, generation, m.startLine, shownLines)
+          if (!files.has(m.abs)) {
+            const generation = fileGeneration(m.abs)
+            files.set(m.abs, generation === null ? null : { generation, lines: readFileSync(m.abs, 'utf8').split('\n') })
+          }
+          const file = files.get(m.abs)
+          if (file == null) continue
+          const rows = renderMatch(m)
+          for (let i = 0; i < Math.min(m.endLine - m.startLine + 1, 4); i++) {
+            if (anchorPatchEnabled() || rows[1 + i]?.trim() === file.lines[m.startLine - 1 + i]?.trim()) recordSeenLines(owner, m.abs, file.generation, m.startLine + i, 1)
+          }
         }
       } catch (error) {
         passedOver(error)

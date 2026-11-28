@@ -18,6 +18,7 @@ prove-computer-long-page.ts
 prove-computer-outline-size.ts
 prove-computer-outline.ts
 prove-computer-page-note.ts
+prove-computer-picture-budget.ts
 prove-computer-read-focus.ts
 prove-computer-readiness.ts
 prove-computer-refusals.ts

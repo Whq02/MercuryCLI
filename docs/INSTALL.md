@@ -88,14 +88,14 @@ installation in place through Mercury's own update channel.
 when it is newer than the installed release; it does not downgrade a newer
 installation unless you set `MERCURYCLI_PIN=1`. This also applies when using mise.
 
-`--check` reads the same release list for every installation method and tells
+`--check` reads the same releases for every installation method and tells
 you how to update yours. When an update is available, the home screen shows
 `vX.Y.Z available · mercury update` once in its bottom-right corner, and the
 chat shows the same notice until you update. Set `MERCURY_UPDATE_NOTICE=0` to
 hide both.
 
-Install and update requests fetch the public release list and archives
-anonymously. You can run them without an account or token. If an anonymous
+Install and update requests read the repository's newest-release page, its
+public release list and the archives anonymously. You can run them without an account or token. If an anonymous
 request is refused, Mercury consults a signed-in GitHub CLI (`gh`).
 
 After an update, Mercury checks whether the command on your PATH points to

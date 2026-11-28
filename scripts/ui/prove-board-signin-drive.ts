@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
-import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { BOOT_FACE_READY, TO_SESSIONS } from '../lib/bootFace.ts'
 import { keyHintLabel } from '../../src/screen/widgets/keyHintLabel.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
@@ -194,7 +194,7 @@ try {
         check(`${id}: the completed sign-in returned to the picker that opened it, on the board (its legend's esc key beneath the picker)`, returned.includes('Mercury · model') && (returned.includes('esc focused chat') || returned.includes('esc boot face')), excerpt(returned))
         check(`${id}: the returned picker lists the new family's live rows`, returned.includes(FIXTURE_MODEL), returned.split('\n').filter(l => l.includes('GEMINI') || l.includes('Gemini')).join('\n'))
       } else {
-        const beneath = kind === 'face' ? returned.includes(keyHintLabel('⇧→ concourse')) : returned.includes('esc focused chat') || returned.includes('esc boot face')
+        const beneath = kind === 'face' ? returned.includes(keyHintLabel(TO_SESSIONS)) : returned.includes('esc focused chat') || returned.includes('esc boot face')
         check(`${id}: escape returned to the picker that opened it, ${kind === 'face' ? 'on the face' : "on the board (its legend's esc key beneath the picker)"}`, returned.includes('Mercury · model') && beneath, excerpt(returned))
       }
       keepFrames()

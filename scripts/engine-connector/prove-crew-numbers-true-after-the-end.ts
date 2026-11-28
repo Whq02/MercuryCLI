@@ -172,8 +172,7 @@ try {
       flatBoard.includes('bg-scout') &&
         flatBoard.includes('landed') &&
         flatBoard.includes(tokensLabel) &&
-        flatBoard.includes('12s') &&
-        !flatBoard.includes('42s') &&
+        flatBoard.includes('ran 12s') &&
         !flatBoard.includes('0 tool uses'),
       flatBoard.slice(0, 350),
     )

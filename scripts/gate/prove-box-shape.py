@@ -67,7 +67,7 @@ with tempfile.TemporaryDirectory(prefix='box-shape-') as work:
     (suite / 'run-all.sh').write_text('#!/usr/bin/env bash\n# gate-class: pty\nprintf "%s/%s" "$MERCURY_GATE_PTY_MAX" "$VSHOT_SLOTS" > "' + str(result) + '"\n')
     env = {k: v for k, v in os.environ.items() if not k.startswith('MERCURY_GATE_')}
     env.update(MERCURY_GATE_SUITES_DIR=str(suite.parent), MERCURY_GATE_VERDICT_FILE=str(work / 'verdict.json'), MERCURY_GATE_PTY_MAX='8', VSHOT_SLOTS='1', MERCURY_GATE_CORES='4')
-    run = subprocess.run(['bash', str(scripts / 'run-all-suites.sh')], env=env, cwd=ROOT, capture_output=True, text=True)
+    run = subprocess.run(['bash', str(scripts / 'run-all-suites.sh'), '--class', 'drives'], env=env, cwd=ROOT, capture_output=True, text=True)
     pair = result.read_text() if result.exists() else 'absent'
     if run.returncode != 0 or pair != '8/8':
         print('[FAIL] the suite receives the paired 8/8 capture shape: rc=%s pair=%s' % (run.returncode, pair))

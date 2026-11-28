@@ -32,6 +32,8 @@ type Part = { type: string; text?: string; source?: { type: string; media_type: 
 type Result = { tool_use_id: string; type: 'tool_result'; content: Part[] }
 
 const EDGE = ANTHROPIC_IMAGE_LIMITS.nativeLongEdgePx.standard
+const PATCHES = ANTHROPIC_IMAGE_LIMITS.nativePatches
+if (PATCHES === null) throw new Error('ANTHROPIC_IMAGE_LIMITS.nativePatches is null — a tool result is fitted to the tier patch counts in src/models/roads/mediaLimits.ts')
 const standardTier = { limits: ANTHROPIC_IMAGE_LIMITS, model: 'claude-sonnet-4-5' }
 const png = (width: number, height: number, rgb: { r: number; g: number; b: number }): Promise<Buffer> =>
   sharp({ create: { width, height, channels: 3, background: rgb } }).png().toBuffer()
@@ -49,7 +51,12 @@ const longEdge = (part: Part | undefined): number => {
   const size = sizeOf(part)
   return size === null ? Number.NaN : Math.max(size.width, size.height)
 }
-const atEdge = (part: Part | undefined): boolean => Math.abs(longEdge(part) - EDGE) <= 1
+const fitted = (part: Part | undefined): boolean => {
+  const size = sizeOf(part)
+  if (size === null) return false
+  const count = Math.ceil(size.width / PATCHES.patchPx) * Math.ceil(size.height / PATCHES.patchPx)
+  return Math.max(size.width, size.height) <= EDGE && count <= PATCHES.standard && count >= PATCHES.standard * 0.97
+}
 const NOTE = /^\[Image (\d+) of (\d+): (original dimensions: (\d+)x(\d+), displayed at: (\d+)x(\d+), multiply any coordinates you read off this image by [\d.]+ to map them onto the original)\]$/
 type Note = { index: number; count: number; tail: string; original: string; delivered: string }
 const parseNote = (text: string | undefined): Note | null => {
@@ -77,7 +84,7 @@ section('§1 one image over the tool-result long edge gains one note with both p
   const block = result('t1', textPart('screenshot captured'), imagePart(big))
   await resizer.clampToolResultImageBlocks(block, standardTier)
   const delivered = images(block)[0]
-  check(`the image is clamped to the ${EDGE} px long edge`, atEdge(delivered), sizeWords(sizeOf(delivered)))
+  check(`the image is fitted to the standard tier's two limits, ${EDGE} px and ${PATCHES.standard} patches of ${PATCHES.patchPx} px`, fitted(delivered), sizeWords(sizeOf(delivered)))
   check('the result gains exactly one text part', texts(block).length === 2, `text parts after the clamp: ${texts(block).length} — ${shape(block)}`)
   check('the text part the tool wrote is untouched', texts(block)[0] === 'screenshot captured', shape(block))
   const note = parseNote(texts(block)[1])
@@ -143,7 +150,7 @@ section('§5 the roads that already speak are not double-noted')
   const readBlock = ReadTool.mapToolResultToToolResultBlockParam(read as never, 't5r') as unknown as Result
   check('the Read road maps its image alone and speaks in its own meta message', readBlock.content.length === 1 && readBlock.content[0]?.type === 'image' && readWords.startsWith('[Image: source: '), `${shape(readBlock)} / ${readWords}`)
   await resizer.clampToolResultImageBlocks(readBlock, standardTier)
-  check(`the Read result over the long edge is clamped to ${EDGE} px and gains the one note`, atEdge(images(readBlock)[0]) && texts(readBlock).length === 1, shape(readBlock))
+  check(`the Read result over the limits is fitted to ${EDGE} px and ${PATCHES.standard} patches and gains the one note`, fitted(images(readBlock)[0]) && texts(readBlock).length === 1, shape(readBlock))
   check('across the Read words and the result the pixel sizes are stated once', countOf('original dimensions:', [readWords, ...texts(readBlock)]) === 1, `${readWords} + ${shape(readBlock)}`)
 
   const smallPath = join(fixtures, 'small.png')
@@ -187,12 +194,46 @@ section('§6 the MCP converter shrinks before the block is minted and says so in
   check('an MCP image under every cap gains nothing', under.content.length === 2 && images(under)[0]?.source?.data === small.toString('base64'), shape(under))
 }
 
+section("§7 through the engine a tool's picture is fitted by the model of the call, not of the session")
+{
+  const { registerBootDoors } = await import('../../src/boot/doors/registerDoors.ts')
+  const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
+  const { setEngineModelOverride } = await import('../../src/boot/process-state/processState.ts')
+  const { runToolUse } = await import('../../src/engine/tool-dispatch/toolExecution.ts')
+  const { createContentReplacementState } = await import('../../src/engine/tool-dispatch/toolResultStorage.ts')
+  const { createAssistantMessage } = await import('../../src/engine/messages/messages.ts')
+  const { getDefaultAppState } = await import('../../src/screen/app-state/AppStateStore.ts')
+  const { createFileStateCacheWithSizeLimit } = await import('../../src/platform/files/fileStateCache.ts')
+  const { z } = await import('zod')
+  registerBootDoors()
+  enableConfigs()
+  setEngineModelOverride('claude-sonnet-4-6')
+  const wide = await png(1470, 925, { r: 40, g: 90, b: 160 })
+  const tool = { name: 'FixturePicture', inputSchema: z.object({}), maxResultSizeChars: 100_000, isReadOnly: () => true, isConcurrencySafe: () => true, isEnabled: () => true, call: async () => ({ data: wide }), mapToolResultToToolResultBlockParam: (data: Buffer, id: string) => result(id, textPart('captured'), imagePart(data)) }
+  const delivered = async (model: string): Promise<Result | undefined> => {
+    let app = getDefaultAppState()
+    const id = `toolu_${model}`
+    const context = { options: { engineModel: model, tools: [tool], mcpClients: [], mcpResources: {}, commands: [], agentDefinitions: { activeAgents: [], allAgents: [] }, isNonInteractiveSession: true }, abortController: new AbortController(), readFileState: createFileStateCacheWithSizeLimit(100), contentReplacementState: createContentReplacementState(), messages: [], getAppState: () => app, setAppState: (update: (state: typeof app) => typeof app) => { app = update(app) }, setResponseLength: () => {}, setInProgressToolUseIDs: () => {} }
+    const assistant = createAssistantMessage({ content: [{ type: 'tool_use', id, name: tool.name, input: {} }] as never })
+    const blocks: Result[] = []
+    for await (const update of runToolUse({ type: 'tool_use', id, name: tool.name, input: {} } as never, assistant as never, (async (_tool: unknown, input: unknown) => ({ behavior: 'allow', updatedInput: input })) as never, context as never)) {
+      const content = (update as { message?: { message?: { content?: unknown } } }).message?.message?.content
+      if (Array.isArray(content)) blocks.push(...(content as Result[]).filter(block => block.tool_use_id === id))
+    }
+    return blocks[0]
+  }
+  const other = await delivered('claude-sonnet-5')
+  check("a call on claude-sonnet-5 in a session on claude-sonnet-4-6: its 1470x925 picture is inside its own tier's limits, so it goes whole and gains no note", other !== undefined && sizeWords(sizeOf(images(other)[0])) === '1470x925' && texts(other).length === 1, `${other ? shape(other) : 'no result'} — the engine's clamp takes the context's model: runToolUse in src/engine/tool-dispatch/toolExecution.ts`)
+  const own = await delivered('claude-sonnet-4-6')
+  check("a call on the session's own model: the same picture is fitted to that tier and says so", own !== undefined && fitted(images(own)[0]) && texts(own).length === 2, own ? shape(own) : 'no result')
+  setEngineModelOverride(undefined)
+}
 if (JS_ROAD) {
   console.log(failures === 0 ? '\n✅ [js-road] the note holds on the JavaScript road' : `\n❌ [js-road] ${failures} failure(s)`)
   process.exit(failures === 0 ? 0 : 1)
 }
 
-section('§7 the JavaScript road, in a child process with the road forced')
+section('§8 the JavaScript road, in a child process with the road forced')
 {
   const child = spawnSync(process.execPath, ['run', import.meta.path, '--javascript-road'], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, MERCURY_IMAGE_PROCESSOR: 'javascript' } })
   process.stdout.write(child.stdout)

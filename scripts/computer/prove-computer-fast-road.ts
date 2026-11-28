@@ -149,7 +149,7 @@ section('a url wait reads the address the browser shows, with or without its sch
 }
 
 section('region captures preserve the global point mapping')
-const opening = await withScreenshot(ComputerTool as never, context, 'region-opening')
+const opening = await withScreenshot(ComputerTool as never, context, 'region-opening', { action: 'screenshot', full: true, scale: 1 })
 context = opening.context
 const region = { x: 100, y: 80, width: 120, height: 60 }
 const cropped = await withScreenshot(ComputerTool as never, context, 'region-crop', { action: 'screenshot', region })

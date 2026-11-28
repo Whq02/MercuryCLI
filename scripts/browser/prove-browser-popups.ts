@@ -17,6 +17,7 @@ interface Seen {
   cookie: string
 }
 const seen: Seen[] = []
+const dataHeld: http.ServerResponse[] = []
 const handler =
   (other: string) =>
   (req: http.IncomingMessage, res: http.ServerResponse): void => {
@@ -35,6 +36,10 @@ const handler =
         language: String(req.headers['accept-language'] ?? ''),
         cookie: String(req.headers.cookie ?? ''),
       })
+      if (url.pathname === '/bg-data') {
+        dataHeld.push(res)
+        return
+      }
       if (url.pathname === '/dl') {
         res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="payload.bin"' })
         res.end('0123456789')
@@ -43,6 +48,14 @@ const handler =
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...(url.pathname === '/opener' ? { 'set-cookie': 'sid=popups-27291; Path=/' } : {}) })
       if (url.pathname === '/detect') {
         res.end(detectionHtml(req.headers, hostTz))
+        return
+      }
+      if (url.pathname === '/bg-hydrate') {
+        res.end(`<!doctype html><title>hydrating</title><p id="state">Loading…</p><script>fetch('/bg-data').then(() => { document.title = 'data arrived'; requestAnimationFrame(() => { document.getElementById('state').textContent = 'HYDRATED' + '-OK' }) })</script>`)
+        return
+      }
+      if (url.pathname === '/frames-work') {
+        res.end(`<!doctype html><title>work</title><p id="state">idle</p><button id="start" onclick="let left = 90; const step = () => { left -= 1; document.getElementById('state').textContent = left <= 0 ? 'WORK' + '-DONE' : 'working ' + left; if (left > 0) requestAnimationFrame(step) }; requestAnimationFrame(step)">start</button>`)
         return
       }
       if (url.pathname === '/closer') {
@@ -58,6 +71,7 @@ const handler =
 <a id="cross" target="_blank" href="${other}/popped?via=cross">cross</a>
 <a id="probe" target="_blank" href="/detect">probe</a>
 <a id="dl" target="_blank" href="/dl">dl</a>
+<a id="hydrate" target="_blank" href="/bg-hydrate">hydrate</a>
 <button id="closer" onclick="window.open('/closer', '_blank')">closer</button>
 <button id="late" onclick="setTimeout(() => window.open('/popped?via=late', '_blank'), 1500)">late</button>
 <form id="f" target="_blank" method="post" action="/popped?via=form"><input id="q" name="q" value="posted-once"><button id="submit">go</button></form>`)
@@ -224,6 +238,43 @@ section('S8 what watching for new tabs costs a launch')
   } finally {
     Connection.prototype._rawSend = send
   }
+}
+
+section('S9 a tab that another tab has covered goes on painting, and a read of one tab moves no other')
+{
+  await run({ op: 'open', url: `${A.origin}/opener` })
+  const covered = async (): Promise<{ tab: string; cover: string }> => {
+    await run({ op: 'click', selector: '#hydrate' })
+    const tab = names().at(-1) ?? 'no tab'
+    const cover = await run({ op: 'open', tab: 'cover', url: `${A.origin}/popped?via=cover` })
+    for (const waiting of dataHeld.splice(0)) waiting.end('data')
+    await inTab(tab, page => page.waitForFunction(() => document.title === 'data arrived', { polling: 50, timeout: 5000 }))
+    return { tab, cover: cover.outcome }
+  }
+  const first = await covered()
+  await inTab(first.tab, page => page.waitForFunction(() => document.getElementById('state')?.textContent !== 'Loading…', { polling: 50, timeout: 3000 }))
+  const read = await run({ op: 'extract', tab: first.tab, mode: 'text' })
+  check('[B1] a kept tab that another tab covers before its data arrives mounts its page all the same, and an extract reads it', first.tab === 'popup' && first.cover === 'succeeded' && read.outcome !== 'failed' && read.result.includes('HYDRATED-OK') && !read.result.includes('Loading…'), `${first.tab}, cover ${first.cover}: ${read.result}`)
+  const next = await covered()
+  const waited = await run({ op: 'waitFor', tab: next.tab, text: 'HYDRATED-OK', timeoutMs: 3000 })
+  check('[B1] waitFor on a tab that is behind sees its text arrive', next.tab === 'popup-2' && next.cover === 'succeeded' && waited.outcome === 'succeeded' && waited.result.includes('present after'), `${next.tab}, cover ${next.cover}: ${waited.result}`)
+  await run({ op: 'open', tab: 'work', url: `${A.origin}/frames-work` })
+  await run({ op: 'open', tab: 'ref', url: `${A.origin}/popped?via=ref` })
+  await run({ op: 'click', tab: 'work', selector: '#start' })
+  let raised = 0
+  for (const tab of ['work', 'ref']) {
+    const page = pageOf(lead, tab)
+    const forward = page.bringToFront.bind(page)
+    page.bringToFront = async () => {
+      raised += 1
+      return forward()
+    }
+  }
+  const beside = await run({ op: 'extract', tab: 'ref', mode: 'text' })
+  const besideWait = await run({ op: 'waitFor', tab: 'ref', selector: '#method' })
+  await inTab('work', page => page.waitForFunction(() => document.getElementById('state')?.textContent === 'WORK-DONE', { polling: 50, timeout: 5000 }))
+  const worked = await run({ op: 'extract', tab: 'work', mode: 'text' })
+  check('[B1] a read of one tab brings no tab forward, and the tab that was working in front finishes its ninety frames', beside.result.includes('GET') && besideWait.outcome === 'succeeded' && raised === 0 && worked.result.includes('WORK-DONE'), `raised ${raised} · ${besideWait.result} · ${worked.result}`)
 }
 
 await finish('prove-browser-popups', [lead, second])

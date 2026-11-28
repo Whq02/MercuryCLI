@@ -1,4 +1,6 @@
-import type { FoldMetadata, Message, RenderableMessage, SystemCrewChatMessage, TurnReceiptMessage } from '../../engine/message-shapes/message.js'
+import type { FoldMetadata, FoldedPromptMessage, Message, RenderableMessage, SystemCrewChatMessage, TurnReceiptMessage } from '../../engine/message-shapes/message.js'
+import { operatorTextOf } from '../../engine/compaction-window/operatorMessages.js'
+import { isTurnCutText } from '../../engine/message-shapes/turnCut.js'
 import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
 import { SYNTHETIC_MODEL } from '../../engine/message-shapes/factories.js'
 import { deriveUUID } from '../../engine/message-shapes/identity.js'
@@ -320,6 +322,40 @@ export function foldWorkOf(messages: readonly LooseMessage[]): FoldMetadata['wor
   return messages.find(m => m.type === 'system' && m.subtype === 'compact_boundary')?.compactMetadata?.work
 }
 
+type FoldReceipt = NonNullable<FoldMetadata['work']>['receipts'][number]
+
+function rowsWithin(m: LooseMessage): LooseMessage[] {
+  return [m, ...(m.messages ?? []), ...(m.results ?? [])]
+}
+
+function foldedPromptOf(opener: Message): FoldReceipt['prompt'] {
+  const text = operatorTextOf(opener)
+  return text === null || isTurnCutText(text) ? undefined : { timestamp: opener.timestamp, text }
+}
+
+export function injectFoldedPrompts(messages: RenderableMessage[]): RenderableMessage[] {
+  const carried = new Map<string, FoldedPromptMessage>()
+  let shown: Set<string | undefined> | undefined
+  for (const receipt of foldWorkOf(messages)?.receipts ?? []) {
+    if (receipt.prompt === undefined) continue
+    shown ??= new Set(messages.flatMap(m => rowsWithin(m).map(row => row.uuid)))
+    if (shown.has(receipt.anchorUuid) || shown.has(deriveUUID(receipt.anchorUuid as Message['uuid'], 0))) continue
+    const row: FoldedPromptMessage = { type: 'folded_prompt', uuid: `${receipt.anchorUuid}-folded-prompt`, ...receipt.prompt }
+    carried.set(receipt.beforeUuid, row)
+    carried.set(deriveUUID(receipt.beforeUuid as Message['uuid'], receipt.blockIndex ?? 0), row)
+  }
+  if (carried.size === 0) return messages
+  const out: RenderableMessage[] = []
+  let behindFoldLine = false
+  for (const m of messages) {
+    const prompt = behindFoldLine ? rowsWithin(m).map(row => (row.uuid === undefined ? undefined : carried.get(row.uuid))).find(row => row !== undefined) : undefined
+    if (prompt !== undefined && !out.includes(prompt)) out.push(prompt)
+    out.push(m)
+    behindFoldLine ||= m.type === 'system' && m.subtype === 'compact_boundary'
+  }
+  return out
+}
+
 function countMessage(m: LooseMessage, t: Tally, tempRoot: string): void {
   if (m.type === 'assistant') countToolUses(m, t)
   else if (m.type === 'user') countResult(m, t, tempRoot)
@@ -425,11 +461,11 @@ export function foldedTurnReceipts(
   kept: Message[],
   summaryUuid: string,
   tempRoot: string,
-): NonNullable<FoldMetadata['work']>['receipts'] {
-  type Receipt = NonNullable<FoldMetadata['work']>['receipts'][number]
+): FoldReceipt[] {
   const keptByUuid = new Map(kept.map(m => [m.uuid, m]))
-  const receipts = new Map<string, Receipt>()
-  const retain = (receipt: Receipt): void => {
+  const carried = new Map((foldWorkOf(messages)?.receipts ?? []).map(receipt => [receipt.anchorUuid, receipt.prompt]))
+  const receipts = new Map<string, FoldReceipt>()
+  const retain = (receipt: FoldReceipt): void => {
     const key = `${receipt.beforeUuid}:${receipt.blockIndex ?? 0}`
     const prior = receipts.get(key)
     if (prior === undefined) receipts.set(key, receipt)
@@ -437,7 +473,8 @@ export function foldedTurnReceipts(
   }
   let start = 0
   walkTurnReceipts(messages, tempRoot, (counts, anchorUuid, end) => {
-    const surviving = messages.slice(start, end).flatMap(m => keptByUuid.has(m.uuid) ? [keptByUuid.get(m.uuid)!] : [])
+    const turn = messages.slice(start, end)
+    const surviving = turn.flatMap(m => keptByUuid.has(m.uuid) ? [keptByUuid.get(m.uuid)!] : [])
     start = end
     if (surviving.length === 0 && !(kept.length === 0 && end === messages.length)) return
     const retained = emptyTally()
@@ -456,7 +493,9 @@ export function foldedTurnReceipts(
       target = { beforeUuid: m.uuid, ...(blockIndex > 0 ? { blockIndex } : {}) }
       break
     }
-    if (target || kept.length === 0) retain({ ...(target ?? { beforeUuid: summaryUuid }), anchorUuid, counts: missing })
+    const opener = turn.find(m => m.uuid === anchorUuid)
+    const prompt = opener === undefined ? carried.get(anchorUuid) : keptByUuid.has(opener.uuid) ? undefined : foldedPromptOf(opener)
+    if (target || kept.length === 0) retain({ ...(target ?? { beforeUuid: summaryUuid }), anchorUuid, counts: missing, ...(target && prompt ? { prompt } : {}) })
   })
   return [...receipts.values()]
 }

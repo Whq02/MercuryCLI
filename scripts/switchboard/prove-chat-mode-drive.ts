@@ -29,7 +29,7 @@ if (!existsSync(BIN)) {
 const { seedFirstRun } = await import('../lib/firstRunSeed.ts')
 const { resolveCaptureDriver } = await import('../lib/captureDriver.ts')
 const { startFixtureApi } = await import('../lib/fixtureApi.ts')
-const { BOOT_FACE_READY, paintsBootFaceReady } = await import('../lib/bootFace.ts')
+const { BOOT_FACE_READY, paintsBootFaceReady, TO_SESSIONS } = await import('../lib/bootFace.ts')
 const { readSessionWorkers } = await import('../../src/daemon/concourse-workers/concourseWorkers.ts')
 
 let failures = 0
@@ -202,7 +202,7 @@ const g = (needle: string, data: string, extra: Send = {}): Send => ({ atTick: 9
 const { keyHintLabel } = await import('../../src/screen/widgets/keyHintLabel.ts')
 const FACE_NO_CHAT = keyHintLabel('⇧→ no chat open')
 const FACE_TO_CHAT = keyHintLabel('⇧→ chat')
-const FACE_TO_CONCOURSE = keyHintLabel('⇧→ concourse')
+const FACE_TO_CONCOURSE = keyHintLabel(TO_SESSIONS)
 const hintRows = (text: string): string => text.split('\n').filter(l => /Concourse|⇧|shift\+|live view/i.test(l)).join(' | ')
 const isFace = (text: string): boolean => text.includes('New Session') && paintsBootFaceReady(text)
 const isChat = (text: string): boolean => text.includes(COMPOSER) && !paintsBootFaceReady(text)
