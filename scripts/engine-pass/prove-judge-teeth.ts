@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { boxFloors, costRows, fiveRunMedians, RELATIVE_FLOOR, timingNoise, trimmedSpread } from './cost-comparison.ts'
+import { costRows, fiveRunMedians } from './cost-comparison.ts'
 
 const runs = [5, 1, 4, 2, 3].map(ms => ({ metrics: { timeMs: ms, bytes: 100 } }))
 assert.deepEqual(fiveRunMedians(runs), { bytes: 100, timeMs: 3 })
@@ -10,42 +10,12 @@ assert.throws(() => fiveRunMedians(runs.map((run, index) => index ? run : { metr
 for (const value of [NaN, Infinity, -1]) {
   assert.throws(() => fiveRunMedians(runs.map((run, index) => index ? run : { metrics: { timeMs: value, bytes: 100 } })), /invalid measured/)
 }
-assert.ok(costRows({ bytes: 100, timeMs: 3 }, { bytes: 100, timeMs: 3 }).every(row => row.pass), 'equal metrics must pass costRows in scripts/engine-pass/cost-comparison.ts')
-assert.ok(costRows({ bytes: 100, timeMs: 3 }, { bytes: 99, timeMs: 2 }).every(row => row.pass), 'improved metrics must pass costRows in scripts/engine-pass/cost-comparison.ts')
-assert.equal(costRows({ bytes: 100 }, { bytes: 101 })[0]!.pass, false)
-assert.equal(costRows({ timeMs: 3 }, { timeMs: 3.0000001 })[0]!.pass, false)
+const judged = (base: Record<string, number>, tip: Record<string, number>): Array<[string, boolean | 'measured']> => costRows(base, tip).map(row => [row.metric, row.kind === 'exact' ? row.pass : 'measured'])
+assert.deepEqual(judged({ bytes: 100, timeMs: 3 }, { bytes: 100, timeMs: 3 }), [['bytes', true], ['timeMs', 'measured']], 'an equal byte count must pass costRows in scripts/engine-pass/cost-comparison.ts')
+assert.deepEqual(judged({ bytes: 100, timeMs: 3 }, { bytes: 99, timeMs: 2 }), [['bytes', true], ['timeMs', 'measured']], 'a smaller byte count must pass costRows in scripts/engine-pass/cost-comparison.ts')
+assert.deepEqual(judged({ bytes: 100 }, { bytes: 101 }), [['bytes', false]], 'one byte more must fail costRows in scripts/engine-pass/cost-comparison.ts')
+assert.deepEqual(judged({ timeMs: 3 }, { timeMs: 300 }), [['timeMs', 'measured']], 'a time is measured and never judged by costRows in scripts/engine-pass/cost-comparison.ts')
 assert.throws(() => costRows({ bytes: 100, timeMs: 3 }, { bytes: 100 }), /same metrics/)
 assert.throws(() => costRows({}, {}), /empty/)
 assert.throws(() => costRows({ bytes: 100 }, { bytes: NaN }), /invalid comparison/)
-
-assert.equal(trimmedSpread([5, 1, 4, 2, 3]), 2)
-assert.equal(trimmedSpread([3, 3, 3, 3, 3]), 0)
-assert.equal(trimmedSpread([1, 2, 3, 4, 100]), 2)
-assert.throws(() => trimmedSpread([1, 2, 3]), /five runs/)
-const steady = [3, 3, 3, 3, 3].map(ms => ({ metrics: { timeMs: ms, bytes: 100 } }))
-assert.deepEqual(timingNoise(steady, steady), { timeMs: 0 })
-assert.deepEqual(timingNoise(runs, steady), { timeMs: 2 })
-assert.deepEqual(timingNoise(steady, runs), { timeMs: 2 })
-assert.equal(costRows({ timeMs: 3 }, { timeMs: 3.0000001 }, timingNoise(steady, steady))[0]!.pass, false)
-assert.equal(costRows({ timeMs: 3 }, { timeMs: 5 }, { timeMs: 2 })[0]!.pass, true)
-assert.equal(costRows({ timeMs: 3 }, { timeMs: 5.0000001 }, { timeMs: 2 })[0]!.pass, false)
-assert.equal(costRows({ bytes: 100 }, { bytes: 101 }, { bytes: 50 })[0]!.pass, false)
-assert.equal(costRows({ bytes: 100 }, { bytes: 101 }, { bytes: 50 })[0]!.floor, 0)
-assert.throws(() => costRows({ timeMs: 3 }, { timeMs: 3 }, { timeMs: -1 }), /noise floor/)
-
-assert.equal(RELATIVE_FLOOR, 0.15)
-const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-9
-const steadyFloor = boxFloors({ timeMs: 3, bytes: 100 }, steady, steady)
-assert.ok(Object.keys(steadyFloor).join() === 'timeMs' && steadyFloor.timeMs!.spread === 0 && near(steadyFloor.timeMs!.relative, 0.45) && near(steadyFloor.timeMs!.floor, 0.45), `steadyFloor mismatch in scripts/engine-pass/cost-comparison.ts: ${JSON.stringify(steadyFloor)}`)
-const spreadFloor = boxFloors({ timeMs: 3, bytes: 100 }, runs, steady)
-assert.ok(spreadFloor.timeMs!.spread === 2 && near(spreadFloor.timeMs!.relative, 0.45) && spreadFloor.timeMs!.floor === 2, `spreadFloor mismatch in scripts/engine-pass/cost-comparison.ts: ${JSON.stringify(spreadFloor)}`)
-assert.deepEqual(boxFloors({ timeMs: 0, bytes: 100 }, steady, steady), { timeMs: { spread: 0, relative: 0, floor: 0 } })
-assert.throws(() => boxFloors({ bytes: 100 }, steady, steady), /base reading/)
-const quiet = [0.44, 0.46, 0.45, 0.46, 0.45].map(ms => ({ metrics: { timeMs: ms, bytes: 100 } }))
-const quietFloor = boxFloors({ timeMs: 0.45, bytes: 100 }, quiet, quiet)
-assert.ok(near(quietFloor.timeMs!.spread, 0.01) && near(quietFloor.timeMs!.floor, 0.0675), `quietFloor mismatch in scripts/engine-pass/cost-comparison.ts: ${JSON.stringify(quietFloor)}`)
-const tenPercent = costRows({ timeMs: 0.45, bytes: 100 }, { timeMs: 0.495, bytes: 100 }, { timeMs: quietFloor.timeMs!.floor })
-assert.deepEqual(tenPercent.map(row => [row.metric, row.pass]), [['bytes', true], ['timeMs', true]])
-assert.equal(costRows({ timeMs: 0.45 }, { timeMs: 0.52 }, { timeMs: quietFloor.timeMs!.floor })[0]!.pass, false)
-assert.equal(costRows({ timeMs: 0.45, bytes: 100 }, { timeMs: 0.495, bytes: 101 }, { timeMs: 1 })[0]!.pass, false)
-console.log('[PASS] judge teeth: five complete runs, equal metric sets, finite readings; a byte count never gets a floor and refuses a one-byte increase; a time is refused beyond the box\'s floor — the larger side\'s five-run trimmed spread (the instrument\'s own measured noise, 0 when the runs agree) or 15% of the base reading, whichever is larger — and an arbitrarily small increase refuses at a zero floor')
+console.log('[PASS] judge teeth: five complete runs, equal metric sets, finite readings; a byte count refuses a one-byte increase; a time is measured and never judged')
