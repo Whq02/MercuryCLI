@@ -48,7 +48,7 @@ interface DesktopTurnHome {
 }
 
 export interface DesktopFrame {
-  display?: number
+  displayId?: string
   scale?: number
 }
 
@@ -144,7 +144,7 @@ export function setScreen(owner: OwnerKey, map: ScreenMap): void {
 }
 
 export function chooseFrame(owner: OwnerKey, shot: { region?: unknown; scale?: number } | null, screen?: ScreenMap): void {
-  if (shot === null || shot.region === undefined) ownerStates.get(owner).frame = shot === null ? null : { display: screen === undefined || screen.region === true ? undefined : screen.display, scale: shot.scale }
+  if (shot === null || shot.region === undefined) ownerStates.get(owner).frame = shot === null ? null : { displayId: screen === undefined || screen.region === true ? undefined : screen.displayId, scale: shot.scale }
 }
 
 export function keptFrame(owner: OwnerKey, capture: { region?: unknown; full?: boolean }): DesktopFrame | null {

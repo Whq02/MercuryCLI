@@ -97,10 +97,11 @@ export async function takeScreenshot(
     const frame = framePixel(map, context.messages ?? [], region.x, region.y, sameMessage)
     if (!frame.ok) return { ok: false, aborted: false, text: frame.text }
   }
-  const gone = kept?.display !== undefined && !list.some(display => display.index === kept.display)
+  const held = kept?.displayId === undefined ? undefined : list.find(display => display.id === kept.displayId)
+  const gone = kept?.displayId !== undefined && held === undefined
   if (gone) chooseFrame(owner, null)
   const frame = gone ? null : kept
-  const asked = wanted ?? frame?.display
+  const asked = wanted ?? held?.index
   const front = region === undefined && asked === undefined && !full ? await driver.frontmostApplication() : null
   if (front && (!front.ok || !front.value.bounds)) return { ok: false, aborted: false, text: 'screenshot failed: the front window frame is unavailable — use full:true for the display' }
   let index = region !== undefined ? map?.display : asked
@@ -125,7 +126,7 @@ export async function takeScreenshot(
   }
   let captured: Awaited<ReturnType<typeof settledCapture>>
   try {
-    const acted = observe === undefined && settleMs > 0 && frame?.display !== undefined ? await driver.frontmostApplication() : null
+    const acted = observe === undefined && settleMs > 0 && held !== undefined ? await driver.frontmostApplication() : null
     captured = await settledCapture(driver, display, signal, settleMs, region, map, observe ?? (acted?.ok ? acted.value.bounds ?? undefined : undefined), window)
     if (front?.ok) {
       const after = await driver.frontmostApplication()

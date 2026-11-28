@@ -129,10 +129,12 @@ section('§6 a screenshot step inside a sequence sets the frame as a screenshot 
   check("the next act's own capture keeps the frame and scale that step chose", act.outcome === 'succeeded' && framed(act.result) === 'display' && size(act.result) === size(inSequence.result), `${size(inSequence.result)} → ${size(act.result)}: ${act.result}`)
 }
 
+const first = { index: 0, id: 'frame', originX: 0, originY: 0, width: 1440, height: 900, scale: 2, primary: true }
 const second = { index: 1, id: 'side', originX: 1440, originY: 0, width: 1920, height: 1080, scale: 1, primary: false }
+const third = { index: 2, id: 'third', originX: 3360, originY: 0, width: 1280, height: 1024, scale: 1, primary: false }
 const stage = (displays: unknown[], cursor: { x: number; y: number }, front: Record<string, unknown> = app) => {
   writeFileSync(scene, JSON.stringify({
-    displays: [{ index: 0, id: 'frame', originX: 0, originY: 0, width: 1440, height: 900, scale: 2, primary: true }, ...displays],
+    displays,
     frontmost: front,
     cursor,
     lines: ['a line of the terminal'],
@@ -149,10 +151,10 @@ const stage = (displays: unknown[], cursor: { x: number; y: number }, front: Rec
 
 section('§7 the display kept is the one the last screenshot showed, wherever the pointer stands')
 {
-  stage([second], { x: 30, y: 30 })
+  stage([first, second], { x: 30, y: 30 })
   const shown = await call({ action: 'screenshot', full: true })
   check('with two displays and the pointer on the first, a full screenshot shows the first', shown.outcome === 'succeeded' && shown.result.includes('display 0 (1440×900 px of 1440×900 pt)'), shown.result)
-  stage([second], { x: 2000, y: 400 })
+  stage([first, second], { x: 2000, y: 400 })
   const act = await call({ action: 'key', key: 'Tab', capture: true })
   check("the pointer then stands on the second display: a key's own capture still shows the first, with no frame changed", act.outcome === 'succeeded' && act.result.includes('display 0 (1440×900 px of 1440×900 pt)') && !act.result.includes('frame changed'), `${act.result} — the frame keeps the display the capture took: chooseFrame in src/integrations/desktop/desktopSession.ts`)
   const seq = await call({ action: 'sequence', steps: [{ action: 'key', key: 'Tab' }] })
@@ -161,23 +163,43 @@ section('§7 the display kept is the one the last screenshot showed, wherever th
 
 section('§8 a kept display that is no longer attached is let go: the capture is the front window, as on 1.1.1')
 {
-  stage([second], { x: 30, y: 30 })
-  const side = await call({ action: 'screenshot', display: 1 })
-  check('a screenshot of the second display by its index', side.outcome === 'succeeded' && side.result.includes('display 1 (1920×1080 px of 1920×1080 pt)'), side.result)
-  stage([], { x: 30, y: 30 })
+  stage([first, second], { x: 30, y: 30 })
+  const side = await call({ action: 'screenshot', display: 1, scale: 0.25 })
+  check('a screenshot of the second display by its index, at scale 0.25', side.outcome === 'succeeded' && side.result.includes('display 1 (480×270 px of 1920×1080 pt)'), side.result)
+  stage([first], { x: 30, y: 30 })
   const waited = await call({ action: 'wait', until: { role: 'AXButton', name: 'Search' }, durationMs: 300 })
   check('that display is unplugged: a wait that found its control says so and succeeds, with the front window for its picture', waited.outcome === 'succeeded' && waited.result.includes('wait found AXButton "Search"') && framed(waited.result) === 'window', `${waited.result} — a kept display that is gone is let go: takeScreenshot in src/tools/computer/call/shot.ts`)
-  stage([second], { x: 30, y: 30 })
+  check("…at the window's own default scale: the scale kept with the display goes with it", size(waited.result) === '900×600', `${size(waited.result)} — the frame is let go whole: takeScreenshot in src/tools/computer/call/shot.ts`)
+  stage([first, second], { x: 30, y: 30 })
   const back = await call({ action: 'key', key: 'Tab', capture: true })
   check('the display is plugged in again: the frame stays the window it fell back to', back.outcome === 'succeeded' && framed(back.result) === 'window', back.result)
 }
 
+section('§8b the display is kept by its id: when the system renumbers the displays the capture stays on the same screen')
+{
+  const shown = '(1920×1080 px of 1920×1080 pt)'
+  stage([first, second, third], { x: 30, y: 30 })
+  const middle = await call({ action: 'screenshot', display: 1 })
+  check('three displays: a screenshot of the middle one by its index', middle.outcome === 'succeeded' && middle.result.includes(`display 1 ${shown}`), middle.result)
+  const onward = [{ ...second, index: 0, originX: 0, primary: true }, { ...third, index: 1, originX: 1920 }]
+  stage(onward, { x: 30, y: 30 })
+  const act = await call({ action: 'key', key: 'Tab', capture: true })
+  check("the first display is unplugged and the middle one is now number 0: a key's own capture shows that same screen, not the one that took its number", act.outcome === 'succeeded' && act.result.includes(`display 0 ${shown}`), `${act.result} — the kept frame holds the display's id and finds its index at each capture: takeScreenshot in src/tools/computer/call/shot.ts`)
+  stage([first, second, third], { x: 30, y: 30 })
+  const last = await call({ action: 'screenshot', display: 2 })
+  stage(onward, { x: 30, y: 30 })
+  const moved = await call({ action: 'key', key: 'Tab', capture: true })
+  check('the last of three kept, the first unplugged: its number is gone and the screen is still there, so the capture is that screen under its new number', last.outcome === 'succeeded' && moved.outcome === 'succeeded' && moved.result.includes('display 1 (1280×1024 px of 1280×1024 pt)'), moved.result)
+  stage([first], { x: 30, y: 30 })
+  await call({ action: 'screenshot' })
+}
+
 section('§9 a plain screenshot returns to the front window even when it answers in text')
 {
-  stage([], { x: 30, y: 30 })
+  stage([first], { x: 30, y: 30 })
   await call({ action: 'screenshot', full: true })
   const terminal = { identity: 'com.apple.Terminal', name: 'Terminal', pid: 701, title: 'zsh', windowId: 't1', bounds: { x: 100, y: 100, width: 800, height: 500 } }
-  stage([], { x: 30, y: 30 }, terminal)
+  stage([first], { x: 30, y: 30 }, terminal)
   const text = await call({ action: 'screenshot' })
   check('with a terminal in front a plain screenshot answers in text, with no picture', text.outcome === 'succeeded' && text.result.includes('a line of the terminal') && text.screen === undefined, text.result)
   const act = await call({ action: 'key', key: 'Tab', capture: true })
@@ -188,7 +210,7 @@ section('§10 the settle is judged on the window the act went to, whatever frame
 {
   const { getImageProcessor } = await import('../../src/platform/images/imageProcessor.ts')
   const sharp = await getImageProcessor()
-  const driver = stage([], { x: 30, y: 30 }) as unknown as { capture: (...args: unknown[]) => Promise<{ ok: true; value: { png: Buffer; width: number; height: number } }> }
+  const driver = stage([first], { x: 30, y: 30 }) as unknown as { capture: (...args: unknown[]) => Promise<{ ok: true; value: { png: Buffer; width: number; height: number } }> }
   await call({ action: 'screenshot', full: true })
   const original = driver.capture.bind(driver)
   const still = await original(0, base.abortController.signal)
