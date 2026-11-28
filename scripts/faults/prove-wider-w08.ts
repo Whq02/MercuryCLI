@@ -132,7 +132,8 @@ async function w08_1_sedUncompilablePatternFallsBackToRealSed(): Promise<void> {
       }
       const frame = stripAnsi(instance.lastFrame() ?? '')
       check('w08-1: card does not claim "The pattern did not match any content"', !frame.includes('The pattern did not match any content'), frame.slice(0, 300))
-      check('w08-1: card explains the pattern could not be previewed', frame.includes('could not be previewed'), frame.slice(0, 300))
+      const cardWords = frame.split('\n').map(line => line.replace(/^[│ ]+|[│ ]+$/g, '')).join(' ')
+      check('w08-1: card explains the pattern could not be previewed', cardWords.includes('could not be previewed'), frame.slice(0, 300))
       stdinStream.write('\r')
       for (let i = 0; i < 12; i++) {
         flushPendingSyncWork()

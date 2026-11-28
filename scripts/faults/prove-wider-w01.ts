@@ -87,6 +87,8 @@ async function memoryStatsText(): Promise<string> {
   return reply
 }
 
+const CENTRE_COLUMNS = 200 + 2 * scratch.length
+
 async function renderMemoryCentre(): Promise<string> {
   const el = React.createElement(
     AppStateProvider as never,
@@ -96,12 +98,12 @@ async function renderMemoryCentre(): Promise<string> {
       {},
       React.createElement(
         Box,
-        { flexDirection: 'column', width: 200, height: 32 },
-        React.createElement(MemoryCentreView, { onClose: () => {}, width: 196, rowBudget: 30 }),
+        { flexDirection: 'column', width: CENTRE_COLUMNS, height: 32 },
+        React.createElement(MemoryCentreView, { onClose: () => {}, width: CENTRE_COLUMNS - 4, rowBudget: 30 }),
       ),
     ),
   )
-  const m = await mountOffscreen(el, 200, 32)
+  const m = await mountOffscreen(el, CENTRE_COLUMNS, 32)
   await waitFor(() => m.screen().includes('facts and decisions'), 4000)
   await settle(100)
   const text = m.lines().map(l => l.trim()).join(' ')
