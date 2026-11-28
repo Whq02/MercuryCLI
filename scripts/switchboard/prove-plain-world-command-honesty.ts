@@ -130,9 +130,9 @@ const joined = screens.map(s => s.rows.join('\n')).join('\n@@@\n')
 
 check(
   '§1 the honest plain-world sentence paints (the router speaks)',
-  /opens a Session Concourse surface/.test(joined) && /off in this boot/.test(joined),
+  /opens a Session Manager surface/.test(joined) && /the Session Manager is off/.test(joined) && /in this boot \(--chat\)/.test(joined),
   '',
-  'typing a Concourse-only command such as /crew in a plain-world boot must paint the sentence built in src/engine/user-input/processSlashCommand.tsx (the The /name command opens a Session Concourse surface line)',
+  'typing a Concourse-only command such as /crew in a plain-world boot must paint the sentence built in src/engine/user-input/processSlashCommand.tsx (the The /name command opens a Session Manager surface line)',
 )
 check('§2 POISON: the headless-form refusal never paints', !/no headless form/.test(joined), '', 'the plain-world /crew must not paint the headless-form refusal: see the branch order in src/engine/user-input/processSlashCommand.tsx')
 const projectsDir = join(configDir, 'projects')
@@ -148,7 +148,7 @@ if (existsSync(projectsDir)) {
 check('§3 a transcript exists (the seeded turn persisted)', transcriptBytes.includes('hello plain world'), '', 'the first typed turn was not written under projects/ in the scratch config folder: the drive never reached the first reply, read the drive file')
 check(
   '§3 NO transcript byte carries the gated command or a refusal sentence',
-  !transcriptBytes.includes('/crew') && !transcriptBytes.includes('no headless form') && !transcriptBytes.includes('Session Concourse surface'),
+  !transcriptBytes.includes('/crew') && !transcriptBytes.includes('no headless form') && !transcriptBytes.includes('Session Manager surface'),
   '',
   'the gated /crew line and the router reply must not be written to the transcript: see the plain-world branch in src/engine/user-input/processSlashCommand.tsx',
 )

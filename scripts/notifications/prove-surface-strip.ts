@@ -346,9 +346,9 @@ t.section('§7 — the world is honest about itself: the why, the way back, one 
   const both = { concourseEnabled: false, chatBoot: true }
   t.check('the fleet world has no why and no sentence', route.plainWorldWhyOf(fleet) === null && route.concourseOffSentenceOf(fleet) === null)
   t.check("--chat with the switch on: why = '--chat'; the way back is a plain boot (the switch is already on)", route.plainWorldWhyOf(chat) === '--chat' && route.concourseWayBackOf(chat) === 'a plain `mercury` boot has it')
-  t.check("the switch off: why = 'concourse off'; the way back is --concourse-on or /config", route.plainWorldWhyOf(off) === 'concourse off' && route.concourseWayBackOf(off) === '`mercury --concourse-on` or /config turns it back')
-  t.check('--chat over a saved off is no contradiction: the plain world, the why names both, the way back is the switch', route.chatOnlyBootOf(both) === true && route.plainWorldWhyOf(both) === '--chat · concourse off' && route.concourseWayBackOf(both) === '`mercury --concourse-on` or /config turns it back')
-  t.check('the sentence composes the why and the way back', route.concourseOffSentenceOf(chat) === 'the Session Concourse is off in this boot (--chat) — a plain `mercury` boot has it' && route.concourseOffSentenceOf(off) === 'the Session Concourse is off in this boot (concourse off) — `mercury --concourse-on` or /config turns it back')
+  t.check("the switch off: why = 'Session Manager off'; the way back is --concourse-on or /config", route.plainWorldWhyOf(off) === 'Session Manager off' && route.concourseWayBackOf(off) === '`mercury --concourse-on` or /config turns it back')
+  t.check('--chat over a saved off is no contradiction: the plain world, the why names both, the way back is the switch', route.chatOnlyBootOf(both) === true && route.plainWorldWhyOf(both) === '--chat · Session Manager off' && route.concourseWayBackOf(both) === '`mercury --concourse-on` or /config turns it back')
+  t.check('the sentence composes the why and the way back', route.concourseOffSentenceOf(chat) === 'the Session Manager is off in this boot (--chat) — a plain `mercury` boot has it' && route.concourseOffSentenceOf(off) === 'the Session Manager is off in this boot (Session Manager off) — `mercury --concourse-on` or /config turns it back')
   t.check('--chat beside --concourse-on: this boot plain by the mark (menu ⇄ chat), the switch on for the next', route.chatOnlyBootOf(chat) === true && route.stripStops({ ...chat, chatPresent: true }).join(',') === 'boot-settings,repl')
 }
 

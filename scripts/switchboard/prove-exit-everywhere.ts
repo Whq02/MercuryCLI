@@ -182,7 +182,7 @@ console.log('leg E — the reduced stage (--concourse-off: the face, then the li
   delete env.MERCURY_CONCOURSE
   const c = capture('E-reduced', ['node', BIN, '--concourse-off'], [
     { data: 'o', requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 4 },
-    { data: CTRL_C, requireAwait: true, awaitText: 'the concourse is off', awaitSettleTicks: 3 },
+    { data: CTRL_C, requireAwait: true, awaitText: 'the Session Manager is off', awaitSettleTicks: 3 },
     ...armThenExit,
   ], { cols: 120, rows: 40, total: 150, env })
   const armed = c.marks.get('armed') ?? []

@@ -34,7 +34,7 @@ t.section('§C — the shortcuts tab: ctrl+x c\'s label per world, the triple un
   const { EVERYDAY } = await import('../../src/screen/help/ShortcutsTab.tsx')
   const row = EVERYDAY.rows.find(r => r.action === 'app:openSurfaceSwitcher')
   t.check('the row keeps its registry triple (action · context · fallback)', row !== undefined && row.context === 'Global' && row.fallback === 'ctrl+x c')
-  t.check('the row carries both labels: the board in the fleet world, the live view (and that the concourse is off) in the plain world', row?.label === 'session concourse — every surface, one board' && row?.plainLabel === 'live view of your sessions — the concourse is off in this boot')
+  t.check('the row carries both labels: the board in the fleet world, the live view (and that the concourse is off) in the plain world', row?.label === 'session manager — every surface, one board' && row?.plainLabel === 'live view of your sessions — the session manager is off in this boot')
   t.check('only the concourse row has a plain-world label', EVERYDAY.rows.filter(r => r.plainLabel !== undefined).length === 1)
 }
 
@@ -49,9 +49,9 @@ t.section('§E — the boot face per twin: no row in --chat; the live-view door 
 {
   const { concourseRowCtx } = await import('../../src/screen/boot-face/BootSplashScreen.tsx')
   t.check('the fleet world names the live board (and its live count)', concourseRowCtx({ live: true, why: null, liveCount: 0 }) === 'the live board' && concourseRowCtx({ live: true, why: null, liveCount: 3 }) === 'the live board · 3 live')
-  t.check('the saved switch off: "live view only — concourse off" (the bytes the strip drive\'s S5 and the one-door drive\'s L4b pin)', concourseRowCtx({ live: true, why: 'concourse off', liveCount: 0 }) === 'live view only — concourse off')
-  t.check('an unregistered surface dims with its reason', concourseRowCtx({ live: false, why: null, liveCount: 0 }) === 'unregistered in this build' && concourseRowCtx({ live: false, why: 'concourse off', liveCount: 0 }) === 'unregistered in this build')
-  t.check('POISON absent: the switch-off world never says "the live board"', !concourseRowCtx({ live: true, why: 'concourse off', liveCount: 2 }).includes('the live board'))
+  t.check('the saved switch off: "live view only — Session Manager off" (the bytes the strip drive\'s S5 and the one-door drive\'s L4b pin)', concourseRowCtx({ live: true, why: 'Session Manager off', liveCount: 0 }) === 'live view only — Session Manager off')
+  t.check('an unregistered surface dims with its reason', concourseRowCtx({ live: false, why: null, liveCount: 0 }) === 'unregistered in this build' && concourseRowCtx({ live: false, why: 'Session Manager off', liveCount: 0 }) === 'unregistered in this build')
+  t.check('POISON absent: the switch-off world never says "the live board"', !concourseRowCtx({ live: true, why: 'Session Manager off', liveCount: 2 }).includes('the live board'))
   const { faceKeyMapHintOf } = await import('../../src/screen/boot-face/BootSplashScreen.tsx')
   t.check('the m phrase rides beside a strip hint, stands alone when the strip has no move, and is absent with the setting off', faceKeyMapHintOf('⇧→ concourse', true) === '⇧→ concourse · m to select model-default' && faceKeyMapHintOf('', true) === 'm to select model-default' && faceKeyMapHintOf('⇧→ concourse', false) === '⇧→ concourse' && faceKeyMapHintOf('', false) === '')
   const { assembleCardRows } = await import('../../assets/splash/splash-core.mjs')
