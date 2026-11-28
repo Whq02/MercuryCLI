@@ -144,8 +144,9 @@ left untouched and refused). Pass `--json` on any verb for JSON output.
 ## `mercury update`
 
 `mercury update` (alias `upgrade`) reads the configured repository's GitHub Releases over one
-of two roads: anonymously over HTTPS (no account, no sign-in, no token, the
-same lookup the install script performs), or through your
+of two roads: anonymously over HTTPS (no account, no sign-in, no token: the
+repository's newest-release page first, its release list when that page does
+not settle it), or through your
 signed-in GitHub CLI (`gh`), consulted only when the anonymous request is refused (a
 private channel or an exhausted anonymous rate limit). GitHub's anonymous request limit is reported in one
 line with its reset time in minutes; every answer names the road that read
