@@ -1,9 +1,9 @@
 import React, {
   useContext,
-  useState,
+  useRef,
   useSyncExternalStore,
 } from 'react'
-import { useClaim, useTimer } from '../effects/effects.js'
+import { useClaim } from '../effects/effects.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { Box, Text } from '../themedRenderer.js'
 import { stringWidth } from '../renderer/stringWidth.js'
@@ -19,8 +19,8 @@ import {
 import type { Theme } from '../theme/theme.js'
 import { isEnvTruthy } from '../../platform/environment/envUtils.js'
 import { GLYPH, truncateToWidth } from '../theme/glyphs.js'
-import { sampleSpinnerVerb } from './spinnerVerbs.js'
-import { WAITING_VERB } from '../cockpit/toolVerb.js'
+import { sampleSpinnerVerb, spinnerVerbTags } from './spinnerVerbs.js'
+import { WAITING_VERB, type ToolKind } from '../cockpit/toolVerb.js'
 import { WorkCapsuleContext } from '../widgets/WorkCapsule.js'
 import { useNowTick } from '../widgets/components.js'
 import { SpinnerAnimationRow } from './SpinnerAnimationRow.js'
@@ -30,7 +30,6 @@ import type { LiveTurnFactsV1 } from '../../engine/connector/seatLive.js'
 import { TaskList } from '../tasks/TaskList.js'
 import type { SpinnerMode } from './spinnerMode.js'
 import { useFocusedMission } from '../tasks/useFocusedWork.js'
-import { startInterval, stopInterval } from '../../platform/async/timers.js'
 const WHIMSY_ROTATE_MS = 15_000
 const LONG_TURN_TIP_MS = 30 * 60 * 1000
 const LONG_TURN_TIP =
@@ -61,6 +60,7 @@ export type SpinnerWithVerbProps = {
   activeToolCount: number
   activeToolLabel?: string | null
   waitingOnCrewmates?: boolean
+  lastToolKind?: ToolKind
   leaderIsIdle?: boolean
   compact?: boolean
   compactWarning?: boolean
@@ -98,6 +98,7 @@ export function SpinnerWithVerb({
   activeToolCount,
   activeToolLabel = null,
   waitingOnCrewmates = false,
+  lastToolKind,
   compact = false,
   compactWarning = false,
 }: SpinnerWithVerbProps): React.ReactNode {
@@ -127,16 +128,6 @@ export function SpinnerWithVerb({
     }
   }, [mode])
 
-  const [verb, setVerb] = useState(() => sampleSpinnerVerb())
-  useTimer(() => {
-    const timer = startInterval(() => {
-      setVerb(sampleSpinnerVerb())
-    }, WHIMSY_ROTATE_MS)
-    return () => {
-      stopInterval(timer)
-    }
-  }, [])
-
   useNowTick(1000)
   const wallNow = Date.now()
   const ongoingPauseMs =
@@ -154,14 +145,21 @@ export function SpinnerWithVerb({
             ongoingPauseMs,
         )
 
-  const rawMessage =
+  const label =
     overrideMessage && overrideMessage !== ''
       ? overrideMessage
       : hasActiveTools && activeToolLabel
         ? activeToolLabel
         : waitingOnCrewmates
           ? WAITING_VERB
-          : verb
+          : null
+  const rotation = Math.floor(elapsedMs / WHIMSY_ROTATE_MS)
+  const drawn = useRef({ rotation, verbs: new Map<string, string>() })
+  if (drawn.current.rotation !== rotation) drawn.current = { rotation, verbs: new Map() }
+  const tags = spinnerVerbTags(mode, elapsedMs, lastToolKind)
+  const moment = tags.join(' ')
+  const rawMessage = label ?? drawn.current.verbs.get(moment) ?? sampleSpinnerVerb(undefined, undefined, tags)
+  if (label === null) drawn.current.verbs.set(moment, rawMessage)
   const message =
     still || rawMessage.endsWith('…') ? rawMessage : `${rawMessage}…`
 

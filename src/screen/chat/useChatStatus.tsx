@@ -18,7 +18,7 @@ import { getTipToShowOnSpinner, recordShownTip } from '../tips/tipScheduler.js';
 import { useAppState } from '../app-state/AppState.js';
 import type { AppState } from '../app-state/AppStateStore.js';
 import type { Message, ProgressMessage, UserMessage } from '../../engine/message-shapes/message.js';
-import { activeToolVerb } from '../cockpit/toolVerb.js';
+import { activeToolVerb, lastToolKind } from '../cockpit/toolVerb.js';
 import { publishTurnSignals, turnEndedInError } from '../cockpit/turnSignals.js';
 import type { FileStateCache } from '../../platform/files/fileStateCache.js';
 import { extractTag, getUserMessageText } from '../../engine/messages/messages.js';
@@ -378,6 +378,7 @@ export function useChatStatusStrip({
         activeToolCount={viewInProgressToolUseIDs.size}
         activeToolLabel={activeToolVerb(messages, viewInProgressToolUseIDs)}
         waitingOnCrewmates={seatLive.phase === 'waiting'}
+        lastToolKind={lastToolKind(messages)}
         leaderIsIdle={!isLoading}
       />
     ) : spinnerSlotReserved ? <StreamingHoldRow loadingStartTimeRef={seatStartTimeRef} totalPausedMsRef={seatPausedMsRef} pauseStartTimeRef={seatPauseStartRef} responseLengthRef={responseLengthRef} outputTokensRef={outputTokensRef} liveTurnFactsRef={liveTurnFactsRef} /> : null}

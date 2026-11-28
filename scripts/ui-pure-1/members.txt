@@ -89,6 +89,7 @@ prove-crew-view-enter-compact.ts
 prove-crew-view-mouse.ts
 prove-hip-vocab.ts
 prove-desert-verbs-cadence.ts
+prove-spinner-verbs-fit-the-moment.ts
 prove-wrap-plain.ts
 scripts/ui-pure-1/prove-filtered-picker-first-match.ts
 prove-boot-detail-pane-fits.ts
