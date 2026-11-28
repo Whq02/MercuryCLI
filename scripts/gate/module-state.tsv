@@ -3141,6 +3141,7 @@ src/platform/health/sections/auth.ts	PROVIDER_AUTH_PRESENTATION	process	module	L
 src/platform/host-os/files.ts	DIR_FSYNC_UNSUPPORTED_CODES	process	module	Load-time lookup with no local writer
 src/platform/host-os/files.ts	HELD_FILE_PATIENT_RETRY_DELAYS_MS	process	module	load-time data; no local writer
 src/platform/host-os/files.ts	HELD_FILE_RETRY_DELAYS_MS	process	module	Load-time list with no local writer
+src/platform/host-os/loginShell.ts	BASH_LOGIN_FILES	process	module	load-time data; no local writer
 src/platform/host-os/preventSleep.ts	cleanupRegistered	process	module	one-time latch registering caffeinate shutdown via registerCleanup
 src/platform/host-os/preventSleep.ts	helper	process	module	process-wide caffeinate ChildProcess handle killed on refcount 0 or cleanup
 src/platform/host-os/preventSleep.ts	referenceCount	process	module	process-wide refcount of active turns keeping macOS caffeinate alive
@@ -3624,7 +3625,6 @@ src/platform/update-channel/installLayout.ts	LAYOUT_FILES	process	module	Load-ti
 src/platform/update-channel/installLayout.ts	POINTER_SWAP_RETRY_DELAYS_MS	process	module	Load-time list with no local writer
 src/platform/update-channel/installLayout.ts	UNINSTALL_AFTER_EXIT_SCRIPT	process	module	Load-time definition shared by all callers
 src/platform/update-channel/installLayout.ts	faultCounts	test	module	fault-injection budget counter gated on MERCURY_UPDATE_FAULT for update recovery tests
-src/platform/update-channel/installPath.ts	BASH_LOGIN_FILES	process	module	Load-time list with no local writer
 src/platform/update-channel/installPath.ts	WIN32_READ_USER_PATH_PS1	process	module	Load-time definition shared by all callers
 src/platform/update-channel/installPath.ts	WIN32_WRITE_USER_PATH_PS1	process	module	Load-time definition shared by all callers
 src/platform/update-channel/installProvenance.ts	memoized	process	module	once-per-process memo of installation provenance for current executable

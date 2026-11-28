@@ -11,6 +11,7 @@ import { isNpmWrapperCommand, resolveInstallProvenance } from './installProvenan
 import { passedOver } from '../errors/passedOver.js'
 import { hostEnv } from '../environment/hostEnv.js'
 import { stripExtendedLengthPrefixForPlatform } from '../host-os/paths.js'
+import { BASH_LOGIN_FILES } from '../host-os/loginShell.js'
 
 export const PATH_SENTINEL = 'mercury-managed-path'
 const MADE_FILE_MARK = 'mercury-made-this-file'
@@ -247,8 +248,6 @@ function zshStartupDirWithNote(io: Pick<PathEntryIo, 'env' | 'home' | 'zshDotDir
 export function zshStartupDir(io: Pick<PathEntryIo, 'env' | 'home' | 'zshDotDir'>): string {
   return zshStartupDirWithNote(io).dir
 }
-
-const BASH_LOGIN_FILES = ['.bash_profile', '.bash_login', '.profile']
 
 function decidePosix(roots: LayoutRoots, io: PathEntryIo): Decision {
   const dir = roots.binDir
