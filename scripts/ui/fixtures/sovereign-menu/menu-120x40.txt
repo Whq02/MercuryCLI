@@ -33,7 +33,7 @@
    │   Blender dev lanes                              default (off) │   Saved      1 set
    │   Aseprite dev lanes                             default (off) │   Harness    helm
    │   Cap failover posture                         default (offer) │
-   │   Session Concourse at boot                      default (off) │   Mercury    Opus 5
+   │   Session Manager at boot                        default (off) │   Mercury    Opus 5
    │ … 4 more below                                                 │   Critter    Octopus
    ╰────────────────────────────────────────────────────────────────╯   Dir        orchard-src
     applies to new sessions

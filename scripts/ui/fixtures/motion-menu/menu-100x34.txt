@@ -22,7 +22,7 @@
     Blender dev lanes               default (off)
     Aseprite dev lanes              default (off)
     Cap failover posture            default (offer)
-    Session Concourse at boot       default (off)
+    Session Manager at boot         default (off)
     Seats                           6 · this machine's reading
   performance
   ❯ Motion                          auto · full
