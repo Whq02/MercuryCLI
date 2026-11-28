@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
-import { BOOT_FACE_READY, paintsBootFaceReady } from '../lib/bootFace.ts'
+import { BOOT_FACE_READY, SESSIONS_STOP, paintsBootFaceReady } from '../lib/bootFace.ts'
 import { keyHintLabel } from '../../src/screen/widgets/keyHintLabel.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
@@ -282,7 +282,7 @@ section('§3 the face outside --chat: the same door — m menu gone from the hin
   check('the drive delivered every send (exit 0)', c.status === 0, `exit ${c.status}`)
   const face = c.marks.get('face') ?? []
   check('the hint row reads >_     ↵     ↑↓, m menu gone', trimmedRow(face, '>_     ↵') === CHAT_HINT, trimmedRow(face, '>_     ↵'))
-  check('the bottom row names the concourse and m', trimmedRow(face, SHIFT_ARROW) === `${SHIFT_ARROW} concourse · ${PHRASE}`, trimmedRow(face, SHIFT_ARROW))
+  check('the bottom row names the concourse and m', trimmedRow(face, SHIFT_ARROW) === `${SHIFT_ARROW} ${SESSIONS_STOP} · ${PHRASE}`, trimmedRow(face, SHIFT_ARROW))
   check('m opens the picker over the face', (c.marks.get('picker') ?? []).some(l => l.includes('Mercury · model')))
 }
 
@@ -350,12 +350,12 @@ section('§6 a fresh home with no sign-in: the bottom row stands at the height w
   const at49 = tight.marks.get('face') ?? []
   check('177×49: the status line reads Model no sign-in yet and Dir:', rowWith(at49, 'Model no sign-in yet') !== '' && rowWith(at49, 'Model no sign-in yet').includes('Dir:'), rowWith(at49, 'Model'))
   check('177×49: the card has five rows (no Continue row on a fresh home; Profiles under Boot Menu)', cardRows(at49) === 5, `${cardRows(at49)} rows`)
-  check('177×49: the bottom row names the concourse and m', (at49[48] ?? '').trim() === `${SHIFT_ARROW} concourse · ${PHRASE}`, JSON.stringify((at49[48] ?? '').trim()))
+  check('177×49: the bottom row names the concourse and m', (at49[48] ?? '').trim() === `${SHIFT_ARROW} ${SESSIONS_STOP} · ${PHRASE}`, JSON.stringify((at49[48] ?? '').trim()))
   check('177×49: the block ends above the bottom row', !(at49[48] ?? '').includes('Model ') && at49.some((l, i) => i < 48 && l.includes('Model no sign-in yet')), (at49[48] ?? '').trim())
   const wide = capture('fresh-51', seededHome('fresh-51'), [], faceSends, { total: 200, ready: [CHAT_HINT], env: noSignIn })
   check('178×51: the drive delivered every send (exit 0)', wide.status === 0, `exit ${wide.status}`)
   const at51 = wide.marks.get('face') ?? []
-  check('178×51: the bottom row names the concourse and m', (at51[50] ?? '').trim() === `${SHIFT_ARROW} concourse · ${PHRASE}`, JSON.stringify((at51[50] ?? '').trim()))
+  check('178×51: the bottom row names the concourse and m', (at51[50] ?? '').trim() === `${SHIFT_ARROW} ${SESSIONS_STOP} · ${PHRASE}`, JSON.stringify((at51[50] ?? '').trim()))
   check('178×51: the block fits cleanly above the bottom row with its five-row card and unboxed status line', at51.some(l => l.includes('▀')) && cardRows(at51) === 5 && at51.some((l, i) => i < 50 && l.includes('Model no sign-in yet')), `rows ${cardRows(at51)}`)
 }
 
