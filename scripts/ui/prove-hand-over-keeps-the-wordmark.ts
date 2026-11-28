@@ -143,8 +143,8 @@ try {
     const product = isAuthFailureHusk(file, statSync(file).size)
     check(`a husk is one thing to the splash and to the home screen: ${name}`, core.isHuskTranscript?.(text) === product, `the home screen says ${product}, the splash says ${core.isHuskTranscript?.(text)}; ${FIX}`)
   }
-  const names = [`${randomUUID()}.jsonl`, `${randomUUID()}.receipts.jsonl`, 'notes.jsonl', `${randomUUID()}.json`]
-  check('a session file is one thing to the splash and to the home screen: only a session id with .jsonl', JSON.stringify(names.map(name => core.isSessionFileName?.(name))) === JSON.stringify([true, false, false, false]), `isSessionFileName in assets/splash/splash-core.mjs answered ${JSON.stringify(names.map(name => core.isSessionFileName?.(name)))} for ${names.join(' ')}`)
+  const names = [`${randomUUID()}.jsonl`, `${randomUUID()}.receipts.jsonl`, 'notes.jsonl', `${randomUUID()}.json`, `${randomUUID()}.JSONL`]
+  check('a session file is one thing to the splash and to the home screen: only a session id with .jsonl, the ending in lower case', JSON.stringify(names.map(name => core.isSessionFileName?.(name))) === JSON.stringify([true, false, false, false, false]), `isSessionFileName in assets/splash/splash-core.mjs answered ${JSON.stringify(names.map(name => core.isSessionFileName?.(name)))} for ${names.join(' ')}`)
   for (const scene of [signedIn, signedOut]) check(`every launch of ${scene.leg.tag} stayed on loopback`, nonLoopback(netlines(scene.leg.netlog)).length === 0, 'a launch reached a host that is not loopback: ' + nonLoopback(netlines(scene.leg.netlog)).join(' | '))
 } finally {
   for (const scene of [signedIn, signedOut]) {
