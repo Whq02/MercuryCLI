@@ -2,7 +2,7 @@ import { rebuildSeenLinesFromTranscript } from '../../tools/engines/change-trans
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { mainOwnerOfSession, processMainOwner } from '../../engine/run-owner/resolveOwner.js'
 import type { UUID } from 'crypto'
-import { relative } from 'node:path'
+import { basename, relative } from 'node:path'
 
 import { addInvokedSkill, getEngineModelOverride } from '../../boot/process-state/processState.js'
 import { rehydrateScreenshots } from '../../integrations/desktop/screenshotRetention.js'
@@ -56,6 +56,7 @@ import {
 } from '../transcripts/sessionStorage.js'
 import { PERSISTED_OUTPUT_TAG } from '../../engine/tool-dispatch/toolResultStorage.js'
 import { asSessionId, type SessionId } from '../transcripts/ids.js'
+import { validateUuid } from '../../platform/primitives/uuid.js'
 
 
 export type TurnInterruptionState =
@@ -533,7 +534,7 @@ async function walkTranscriptFile(path: string): Promise<WalkedTranscript> {
   const sessionId = last.sessionId as UUID
   return {
     messages: removeExtraFields(rows),
-    sessionId,
+    sessionId: validateUuid(basename(path, '.jsonl')) ?? sessionId,
     facts: resumeFactsOf(loaded, sessionId, rows),
   }
 }
