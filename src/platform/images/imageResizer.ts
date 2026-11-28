@@ -199,20 +199,18 @@ async function attempt(
 }
 
 function fitDimensions(width: number, height: number, caps: Caps): { width: number; height: number } | null {
+  const patches = caps.patches
+  const over = (size: { width: number; height: number }): boolean => patches !== null && patchCountOf(size.width, size.height, patches.patchPx) > patches.count
   let scale = 1
   if (caps.sidePx !== null) scale = Math.min(scale, caps.sidePx / Math.max(width, height))
   if (caps.longEdgePx !== null) scale = Math.min(scale, caps.longEdgePx / Math.max(width, height))
-  if (caps.patches !== null && patchCountOf(width, height, caps.patches.patchPx) > caps.patches.count) {
-    scale = Math.min(scale, Math.sqrt((caps.patches.patchPx * caps.patches.patchPx * caps.patches.count) / (width * height)))
-  }
-  if (scale >= 1) return null
+  if (patches !== null && over({ width, height })) scale = Math.min(scale, Math.sqrt((patches.patchPx * patches.patchPx * patches.count) / (width * height)))
+  if (scale >= 1 && !over({ width, height })) return null
   const at = (factor: number): { width: number; height: number } => ({ width: Math.max(1, Math.round(width * factor)), height: Math.max(1, Math.round(height * factor)) })
   let target = at(scale)
-  if (caps.patches !== null) {
-    while (patchCountOf(target.width, target.height, caps.patches.patchPx) > caps.patches.count && (target.width > 1 || target.height > 1)) {
-      scale *= 0.995
-      target = at(scale)
-    }
+  while (over(target) && (target.width > 1 || target.height > 1)) {
+    scale *= 0.995
+    target = at(scale)
   }
   return target
 }
