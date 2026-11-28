@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 
 import { z } from 'zod/v4'
@@ -287,13 +288,17 @@ export const AstSearchTool = buildTool({
     if (anchorPatchEnabled() || staleEditRecoveryEnabled()) {
       try {
         const owner = ownerFromToolUseContext(context)
-        const generations = new Map<string, string | null>()
+        const files = new Map<string, { generation: string; lines: string[] } | null>()
         for (const m of window) {
-          if (!generations.has(m.abs)) generations.set(m.abs, fileGeneration(m.abs))
-          const generation = generations.get(m.abs)
-          if (generation == null) continue
+          if (!files.has(m.abs)) {
+            const generation = fileGeneration(m.abs)
+            files.set(m.abs, generation === null ? null : { generation, lines: readFileSync(m.abs, 'utf8').split('\n') })
+          }
+          const file = files.get(m.abs)
+          if (file == null) continue
           const shownLines = Math.min(m.endLine - m.startLine + 1, 4)
-          recordSeenLines(owner, m.abs, generation, m.startLine, shownLines)
+          const cuts = renderMatch(m).slice(1, 1 + shownLines).flatMap((row, i) => (row.trim() === file.lines[m.startLine - 1 + i]?.trim() ? [] : [{ line: m.startLine + i, visibleChars: 0 }]))
+          recordSeenLines(owner, m.abs, file.generation, m.startLine, shownLines, cuts)
         }
       } catch (error) {
         passedOver(error)
