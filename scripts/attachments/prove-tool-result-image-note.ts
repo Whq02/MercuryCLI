@@ -32,6 +32,8 @@ type Part = { type: string; text?: string; source?: { type: string; media_type: 
 type Result = { tool_use_id: string; type: 'tool_result'; content: Part[] }
 
 const EDGE = ANTHROPIC_IMAGE_LIMITS.nativeLongEdgePx.standard
+const PATCHES = ANTHROPIC_IMAGE_LIMITS.nativePatches
+if (PATCHES === null) throw new Error('ANTHROPIC_IMAGE_LIMITS.nativePatches is null — a tool result is fitted to the tier patch counts in src/models/roads/mediaLimits.ts')
 const standardTier = { limits: ANTHROPIC_IMAGE_LIMITS, model: 'claude-sonnet-4-5' }
 const png = (width: number, height: number, rgb: { r: number; g: number; b: number }): Promise<Buffer> =>
   sharp({ create: { width, height, channels: 3, background: rgb } }).png().toBuffer()
@@ -49,7 +51,12 @@ const longEdge = (part: Part | undefined): number => {
   const size = sizeOf(part)
   return size === null ? Number.NaN : Math.max(size.width, size.height)
 }
-const atEdge = (part: Part | undefined): boolean => Math.abs(longEdge(part) - EDGE) <= 1
+const fitted = (part: Part | undefined): boolean => {
+  const size = sizeOf(part)
+  if (size === null) return false
+  const count = Math.ceil(size.width / PATCHES.patchPx) * Math.ceil(size.height / PATCHES.patchPx)
+  return Math.max(size.width, size.height) <= EDGE && count <= PATCHES.standard && count >= PATCHES.standard * 0.97
+}
 const NOTE = /^\[Image (\d+) of (\d+): (original dimensions: (\d+)x(\d+), displayed at: (\d+)x(\d+), multiply any coordinates you read off this image by [\d.]+ to map them onto the original)\]$/
 type Note = { index: number; count: number; tail: string; original: string; delivered: string }
 const parseNote = (text: string | undefined): Note | null => {
@@ -77,7 +84,7 @@ section('§1 one image over the tool-result long edge gains one note with both p
   const block = result('t1', textPart('screenshot captured'), imagePart(big))
   await resizer.clampToolResultImageBlocks(block, standardTier)
   const delivered = images(block)[0]
-  check(`the image is clamped to the ${EDGE} px long edge`, atEdge(delivered), sizeWords(sizeOf(delivered)))
+  check(`the image is fitted to the standard tier's two limits, ${EDGE} px and ${PATCHES.standard} patches of ${PATCHES.patchPx} px`, fitted(delivered), sizeWords(sizeOf(delivered)))
   check('the result gains exactly one text part', texts(block).length === 2, `text parts after the clamp: ${texts(block).length} — ${shape(block)}`)
   check('the text part the tool wrote is untouched', texts(block)[0] === 'screenshot captured', shape(block))
   const note = parseNote(texts(block)[1])
@@ -143,7 +150,7 @@ section('§5 the roads that already speak are not double-noted')
   const readBlock = ReadTool.mapToolResultToToolResultBlockParam(read as never, 't5r') as unknown as Result
   check('the Read road maps its image alone and speaks in its own meta message', readBlock.content.length === 1 && readBlock.content[0]?.type === 'image' && readWords.startsWith('[Image: source: '), `${shape(readBlock)} / ${readWords}`)
   await resizer.clampToolResultImageBlocks(readBlock, standardTier)
-  check(`the Read result over the long edge is clamped to ${EDGE} px and gains the one note`, atEdge(images(readBlock)[0]) && texts(readBlock).length === 1, shape(readBlock))
+  check(`the Read result over the limits is fitted to ${EDGE} px and ${PATCHES.standard} patches and gains the one note`, fitted(images(readBlock)[0]) && texts(readBlock).length === 1, shape(readBlock))
   check('across the Read words and the result the pixel sizes are stated once', countOf('original dimensions:', [readWords, ...texts(readBlock)]) === 1, `${readWords} + ${shape(readBlock)}`)
 
   const smallPath = join(fixtures, 'small.png')

@@ -8,6 +8,7 @@ export interface ImageLimits {
   maxBase64Bytes: number | null
   maxPatchesPerImage: { patchPx: number; count: number } | null
   nativeLongEdgePx: { standard: number; highResolution: number }
+  nativePatches: { patchPx: number; standard: number; highResolution: number } | null
   toolResultRejectsAboveNative: boolean
   maxImagesPerRequest: number
   maxRequestBytes: number
@@ -23,6 +24,7 @@ export const ANTHROPIC_IMAGE_LIMITS: ImageLimits = {
   maxBase64Bytes: 10 * MiB,
   maxPatchesPerImage: null,
   nativeLongEdgePx: { standard: 1568, highResolution: 2576 },
+  nativePatches: { patchPx: 28, standard: 1568, highResolution: 4784 },
   toolResultRejectsAboveNative: true,
   maxImagesPerRequest: 600,
   maxRequestBytes: 128 * MiB,
@@ -36,6 +38,7 @@ export const OPENAI_IMAGE_LIMITS: ImageLimits = {
   maxBase64Bytes: null,
   maxPatchesPerImage: { patchPx: 32, count: 30_000 },
   nativeLongEdgePx: { standard: 2048, highResolution: 2048 },
+  nativePatches: null,
   toolResultRejectsAboveNative: false,
   maxImagesPerRequest: 1500,
   maxRequestBytes: 512 * MiB,
@@ -49,6 +52,7 @@ export const GEMINI_IMAGE_LIMITS: ImageLimits = {
   maxBase64Bytes: 20 * MiB,
   maxPatchesPerImage: null,
   nativeLongEdgePx: { standard: 768, highResolution: 768 },
+  nativePatches: null,
   toolResultRejectsAboveNative: false,
   maxImagesPerRequest: 3600,
   maxRequestBytes: 20 * MiB,
@@ -62,6 +66,7 @@ export const GENERIC_IMAGE_LIMITS: ImageLimits = {
   maxBase64Bytes: 5 * MiB,
   maxPatchesPerImage: null,
   nativeLongEdgePx: { standard: 1568, highResolution: 1568 },
+  nativePatches: null,
   toolResultRejectsAboveNative: true,
   maxImagesPerRequest: 100,
   maxRequestBytes: 32 * MiB,

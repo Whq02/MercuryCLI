@@ -130,12 +130,14 @@ async function resolveCaps(options: ResizeOptions | undefined): Promise<Caps> {
   const limits = options?.limits ?? imageLimitsForModel(model)
   const sidePx = requestImageSidePx(limits, options?.imagesInRequest ?? 0)
   let longEdgePx: number | null = null
+  let patches = limits.maxPatchesPerImage
   if (options?.role === 'tool-result' && limits.toolResultRejectsAboveNative) {
     const tier = limits.family === 'anthropic' ? anthropicResolutionTier(model) : 'standard'
     longEdgePx = limits.nativeLongEdgePx[tier]
+    if (limits.nativePatches !== null) patches = { patchPx: limits.nativePatches.patchPx, count: limits.nativePatches[tier] }
   }
   const base64Ceiling = limits.maxBase64Bytes ?? limits.maxRequestBytes
-  return { limits, sidePx, longEdgePx, patches: limits.maxPatchesPerImage, rawBytes: Math.floor((base64Ceiling / 4) * 3) }
+  return { limits, sidePx, longEdgePx, patches, rawBytes: Math.floor((base64Ceiling / 4) * 3) }
 }
 
 
