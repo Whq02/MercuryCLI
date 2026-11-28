@@ -6,6 +6,7 @@ import {
 } from '../../models/roads/mediaLimits.js'
 import type { CallModelRoute } from '../../models/facts/providerRoute.js'
 import { providerCapabilities } from '../../models/facts/capabilityRegistry.js'
+import { parseFirstPartyGeneration } from '../../models/facts/builtInModelTable.js'
 import { getImageProcessor, imageProcessorState, type SharpFunction } from './imageProcessor.js'
 import { imageDimensionsFromHeader } from './imageProcessorJs.js'
 import type { Base64ImageSource, ImageBlockParam } from '../../engine/message-shapes/wire.js'
@@ -64,10 +65,7 @@ export function imageLimitsForModel(model: string | undefined, route?: CallModel
 }
 
 export function anthropicResolutionTier(model: string | undefined): 'standard' | 'highResolution' {
-  const match = /^claude-(?:[a-z]+-)*(\d+)(?:[-.](\d+))?/.exec(model ?? '')
-  if (match === null) return 'standard'
-  const major = Number(match[1])
-  const minor = match[2] === undefined ? 0 : Number(match[2])
+  const [major = 0, minor = 0] = (model === undefined ? null : parseFirstPartyGeneration(model))?.generation.split('-').map(Number) ?? []
   return major > 4 || (major === 4 && minor >= 7) ? 'highResolution' : 'standard'
 }
 
