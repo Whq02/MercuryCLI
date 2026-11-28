@@ -110,3 +110,10 @@ export async function bringTabToFront(session: Session): Promise<void> {
   if (!painting && typeof session.page.bringToFront === 'function') await session.page.bringToFront().catch(passedOverAs(undefined))
   hold.front = session
 }
+
+export async function bringTabToRead(session: Session): Promise<void> {
+  const hold = holdOf(session)
+  if (hold.attached !== null || hold.front === session) return
+  await bringTabToFront(session)
+  await withDeadline(session.page.evaluate(() => new Promise(painted => requestAnimationFrame(painted))).catch(passedOverAs(undefined)), 1000, () => undefined, { unref: true })
+}

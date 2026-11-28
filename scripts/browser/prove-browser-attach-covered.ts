@@ -159,6 +159,11 @@ try {
     const fallback = await run({ op: 'click', tab: other, selector: '#go', timeoutMs: DEADLINE })
     unknownCommand.name = ''
     check('the click lands, with the tab brought to the front once', kept(fallback) && alive(fallback) && raises() === 1 && (await onShow.title()) === 'onshow clicked 1', `${fallback.ms}ms ${fallback.result} · Page.bringToFront sent ${raises()} time(s)`)
+    const focusAsks = (): number => sent.filter(method => method === 'Emulation.setFocusEmulationEnabled').length
+    const asksBefore = focusAsks()
+    await permission({ op: 'extract', tab })
+    const readBehind = await run({ op: 'extract', tab, mode: 'text' })
+    check('[B1] a read of the tab behind it leaves the user’s browser as it stands: nothing is raised and no page is asked to take the focus', readBehind.outcome !== 'failed' && readBehind.result.startsWith(`[${tab}] extract text (body)`) && raises() === 1 && focusAsks() === asksBefore, `${readBehind.result.split('\n')[0]} · Page.bringToFront sent ${raises()} time(s) · focus asked ${focusAsks() - asksBefore} more time(s)`)
 
     section('S6 a tab Mercury opens there is added behind the tab on show, and is driven where it stands')
     const joinedBrowser: { opensBehind: boolean } = sessions.attachedBrowser(ownerOf(lead))

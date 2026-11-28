@@ -8,7 +8,7 @@ export { beginBrowserActivity, setBrowserLaunchDriverForProof, disposeBrowserOwn
 export { resolveHostLanguages, resolveNavigatorPlatform, pageKitOf } from './session/stealth.js'
 export { presentToFrames, sessionOfFrame } from './session/births.js'
 export { browserProfileDirForOrigin, ensureBrowserSession, closeBrowserSession, closeBrowserSessionDetailed } from './session/launch.js'
-export { firstNavigation, popupInFlight, popupsSettled, bringTabToFront } from './session/navigation.js'
+export { firstNavigation, popupInFlight, popupsSettled, bringTabToFront, bringTabToRead } from './session/navigation.js'
 export { attachBrowserSession, parseAttachEndpoint, refreshAttachedTabs } from './session/attach.js'
 export { forgetClicked } from './session/wiring.js'
 
