@@ -14,7 +14,7 @@ delete process.env.MERCURY_ANCHOR_PATCH
 const { planAppend, findSection, planSectionEdit } = await import('../../src/tools/edit/sectionEdit.ts')
 const { planHunks, formatHunkOutcomes } = await import('../../src/tools/engines/change-transaction/hunks.ts')
 const { mintFileAnchor } = await import('../../src/tools/engines/change-transaction/snapshotAnchor.ts')
-const { fileGeneration, recordSeenLines, _resetSeenLinesForTesting } = await import('../../src/tools/engines/change-transaction/seenLines.ts')
+const { columnCutsOf, fileGeneration, recordSeenLines, _resetSeenLinesForTesting } = await import('../../src/tools/engines/change-transaction/seenLines.ts')
 const { processMainOwner } = await import('../../src/engine/run-owner/resolveOwner.ts')
 const { EditTool } = await import('../../src/tools/edit/EditTool.ts')
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
@@ -265,10 +265,18 @@ section('K. read knowledge keyed to content')
     const partlyContext = makeContext()
     const partlyFound = await AstSearchTool.call({ path: partly, pattern: scene.pattern }, partlyContext as never)
     const partlyEdit = await edit({ file_path: partly, old_string: scene.unprinted, new_string: 'changed()', ...(scene.all ? { replace_all: true } : {}) }, partlyContext)
-    check(`K19 a line AstSearch printed only in part is not read: an Edit of ${scene.name} is refused as a clipped line is, and writes nothing`,
-      !partlyFound.data.text.includes(scene.unprinted) && !partlyEdit.ok && partlyEdit.error.startsWith('Line 2 was clipped; Read(') && readFileSync(partly, 'utf8') === partlyBody,
-      `${partlyEdit.ok ? 'the edit landed' : partlyEdit.error} — the call of src/tools/ast-search/AstSearchTool.ts must tell the ledger a line it printed in part as a cut (recordSeenLines in src/tools/engines/change-transaction/seenLines.ts), as src/tools/grep/GrepTool.ts tells a line it omitted`)
+    check(`K19 a line AstSearch printed only in part is not read and not marked: an Edit of ${scene.name} is refused in 1.1.1's own words for an unread file, and writes nothing`,
+      !partlyFound.data.text.includes(scene.unprinted) && !partlyEdit.ok && partlyEdit.error.startsWith('Read the file before editing it') && columnCutsOf(processMainOwner(), partly, fileGeneration(partly)).length === 0 && readFileSync(partly, 'utf8') === partlyBody,
+      `${partlyEdit.ok ? 'the edit landed' : partlyEdit.error} — the call of src/tools/ast-search/AstSearchTool.ts must leave a line it printed in part out of the ledger: neither read nor cut`)
   }
+  process.env.MERCURY_ANCHOR_PATCH = '1'
+  const switched = join(fixtures, 'partly-printed-switch.ts')
+  writeFileSync(switched, 'const a = 1\nconst lead = 0; wanted(2)\nconst c = 3\n')
+  const switchedContext = makeContext()
+  await AstSearchTool.call({ path: switched, pattern: 'wanted($V)' }, switchedContext as never)
+  const switchedEdit = await edit({ file_path: switched, old_string: 'const lead = 0', new_string: 'const lead = 1' }, switchedContext)
+  delete process.env.MERCURY_ANCHOR_PATCH
+  check('K23 under MERCURY_ANCHOR_PATCH=1 a line AstSearch printed in part counts as read, as on 1.1.1', switchedEdit.ok && readFileSync(switched, 'utf8').includes('const lead = 1'), `${switchedEdit.ok ? 'not written' : switchedEdit.error} — with anchorPatchEnabled() the call of src/tools/ast-search/AstSearchTool.ts records every line it shows, as 1.1.1 does under that switch`)
   const wholeLines = join(fixtures, 'whole-lines.ts')
   writeFileSync(wholeLines, 'function greet() {\n  const word = "hi"\n  return word\n}\n')
   const wholeContext = makeContext()
@@ -282,6 +290,13 @@ section('K. read knowledge keyed to content')
   await AstSearchTool.call({ path: knownLine, pattern: 'wanted($V)' }, knownContext as never)
   const knownEdit = await edit({ file_path: knownLine, old_string: 'const lead = 0', new_string: 'const lead = 1' }, knownContext)
   check('K21 a line Grep showed whole stays read when AstSearch then prints part of it', knownEdit.ok && readFileSync(knownLine, 'utf8').includes('const lead = 1'), `${knownEdit.ok ? 'not written' : knownEdit.error} — a cut told by src/tools/ast-search/AstSearchTool.ts must never take back a line the ledger already holds (recordSeenLines in src/tools/engines/change-transaction/seenLines.ts)`)
+  const heldByRead = join(fixtures, 'held-by-a-recorded-read.ts')
+  writeFileSync(heldByRead, 'const a = 1\n  wanted(2);\nconst c = 3\n')
+  const heldContext = makeContext()
+  primeRead(heldContext, heldByRead)
+  await AstSearchTool.call({ path: heldByRead, pattern: 'wanted($V)' }, heldContext as never)
+  const heldEdit = await edit({ file_path: heldByRead, old_string: 'wanted(2);', new_string: 'wanted(3);' }, heldContext)
+  check('K22 a line held by a recorded read alone (no ledger line, as AstEdit leaves a file) stays read when AstSearch prints part of it', heldEdit.ok && readFileSync(heldByRead, 'utf8').includes('wanted(3);'), `${heldEdit.ok ? 'not written' : heldEdit.error} — the call of src/tools/ast-search/AstSearchTool.ts may only add lines to the ledger; a line it printed in part is left as it found it, never told as a cut`)
   const repeated = join(fixtures, 'repeated.ts')
   const repeatedBody = 'needle\nnot shown\nneedle\n'
   writeFileSync(repeated, repeatedBody)

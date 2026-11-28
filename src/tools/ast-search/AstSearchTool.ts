@@ -296,9 +296,10 @@ export const AstSearchTool = buildTool({
           }
           const file = files.get(m.abs)
           if (file == null) continue
-          const shownLines = Math.min(m.endLine - m.startLine + 1, 4)
-          const cuts = renderMatch(m).slice(1, 1 + shownLines).flatMap((row, i) => (row.trim() === file.lines[m.startLine - 1 + i]?.trim() ? [] : [{ line: m.startLine + i, visibleChars: 0 }]))
-          recordSeenLines(owner, m.abs, file.generation, m.startLine, shownLines, cuts)
+          const rows = renderMatch(m)
+          for (let i = 0; i < Math.min(m.endLine - m.startLine + 1, 4); i++) {
+            if (anchorPatchEnabled() || rows[1 + i]?.trim() === file.lines[m.startLine - 1 + i]?.trim()) recordSeenLines(owner, m.abs, file.generation, m.startLine + i, 1)
+          }
         }
       } catch (error) {
         passedOver(error)
