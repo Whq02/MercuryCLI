@@ -76,7 +76,7 @@ const sends = [
   { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 3, awaitSettleTicks: 2, data: '\r' },
   { requireAwait: true, awaitText: 'Type a prompt', minTick: 5, awaitSettleTicks: 3, data: '/context' },
   { requireAwait: true, awaitText: '/context', awaitSettleTicks: 1, data: '\r' },
-  { requireAwait: true, awaitText: 'counting the context window', awaitSettleTicks: 1, mark: 'card', data: '' },
+  { requireAwait: true, awaitText: 'counting the context window', mark: 'card', data: '' },
 ]
 const cfgPath = join(SCRATCH, 'cfg.json')
 const outPath = join(SCRATCH, 'grid.json')
