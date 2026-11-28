@@ -10,8 +10,10 @@ import type { DesktopApplication, DesktopBounds, DesktopTree } from '../../../in
 import {
   type DesktopJudgedApp,
   approveApp,
+  chooseFrame,
   consumeCheckedAct,
   desktopPostureRefusal,
+  keptFrame,
   noteTurnHome,
   peekCheckedActApp,
   screenOf,
@@ -73,8 +75,9 @@ export async function computerCall(ComputerTool: ComputerDoor, input: Input, con
     const permissions = await driver.permissions()
     if (permissions.ok) rememberDesktopPermissions(permissions.value)
   }
+  const kept = input.action === 'screenshot' ? null : keptFrame(owner, input)
   const takeShot = (wanted: number | undefined, label: string | undefined, settleMs = 0, observe?: DesktopBounds): Promise<Shot> =>
-    takeScreenshot(owner, driver, context, toolUseId, wanted, label, signal, input.region, settleMs, observe, input.full, input.scale, true, sameMessage)
+    takeScreenshot(owner, driver, context, toolUseId, wanted ?? kept?.display, label, signal, input.region, settleMs, observe, input.full ?? kept?.full, input.scale ?? kept?.scale, true, sameMessage)
   const shotLines = new Set<string>()
   const omittedShots: Array<{ line: string; imagePath: string }> = []
   let activeShotLine: string | undefined
@@ -146,6 +149,7 @@ export async function computerCall(ComputerTool: ComputerDoor, input: Input, con
           break
         }
         adoptShot(shot)
+        chooseFrame(owner, input)
         run.result = shot.line
         run.outcome = 'succeeded'
         break
