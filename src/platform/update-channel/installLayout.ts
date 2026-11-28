@@ -37,6 +37,7 @@ import { checkVendoredRuntime, payloadVendoredRuntime, readRuntimeRecord } from 
 import { checkVendoredPython, payloadVendoredPython, readPythonRecord } from './vendoredPython.js'
 import { payloadDigestOf } from './payloadDigest.js'
 import { nixInstallRoot } from './nixInstallRoot.js'
+import { isProvenanceNoticeMarker } from './provenanceNotice.js'
 import { passedOver } from '../errors/passedOver.js'
 import { hostEnv } from '../environment/hostEnv.js'
 import { sleepSync } from '../async/timers.js'
@@ -1023,7 +1024,7 @@ function layoutMembers(versionsDir: string): { members: string[]; marked: boolea
     if (LAYOUT_FILES.has(entry)) {
       marked = true
       members.push(entry)
-    } else if (LAYOUT_RESIDUE.test(entry)) {
+    } else if (LAYOUT_RESIDUE.test(entry) || isProvenanceNoticeMarker(entry)) {
       members.push(entry)
     } else if (parsePrivateVersion(entry) !== null) {
       const dir = join(versionsDir, entry)
