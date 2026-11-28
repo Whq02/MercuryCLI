@@ -6,7 +6,7 @@ import puppeteerPkg from 'puppeteer-core/package.json' with { type: 'json' }
 import { beginTransfer, moveTransfer } from '../browserTransfers.js'
 import { sleep } from '../../../platform/async/sleep.js'
 import { type ConsoleEntry, CONSOLE_RING_CAP, CONSOLE_ENTRY_CAP, POPUP_NOTES_KEPT, type DownloadNotice, isBrowserErrorPage, type Wiring, type Hold, type AttachedBrowser, type Session, type OwnerBrowserState, type PagePresented } from './shapes.js'
-import { closeChild, closeHoldNetwork, sweepDownloads, sessionHolds, sessionWirings, holdOf, originOf, tabClosed } from './owners.js'
+import { closeChild, closeHoldNetwork, sweepDownloads, sessionHolds, sessionWirings, holdOf, originOf, tabClosed, takeFront } from './owners.js'
 import { pageKits } from './stealth.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 
@@ -331,7 +331,7 @@ export function listenPage(state: OwnerBrowserState, session: Session, wiring: W
         born.handover()
         listenPage(state, kept, born.wiring)
         hold.tabs.add(kept)
-        hold.front = kept
+        takeFront(hold, kept)
         state.tabs.set(name, kept)
         state.ended.delete(name)
         born.wiring.capture('popup', `opened by ${session.actOp} on tab ${session.tab}`)

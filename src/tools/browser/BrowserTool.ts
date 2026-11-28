@@ -10,7 +10,6 @@ import {
   activeSession,
   beginBrowserActivity,
   bringTabToFront,
-  bringTabToRead,
   browserSessionCap,
   pageKitOf,
   sessionAttached,
@@ -232,10 +231,7 @@ ${cap === null ? '' : `Cap: ${cap} child browsers per session plus a reserved le
     const crashedAtEntry = sessionAtEntry?.crashed === true
     try {
       if (sessionAtEntry !== null && ACT_OPS.has(input.op)) acting(sessionAtEntry)
-      if (sessionAtEntry !== null && !crashedAtEntry) {
-        if (FRONT_OPS.has(input.op)) await bringTabToFront(sessionAtEntry)
-        else if (input.op === 'extract' || input.op === 'waitFor') await bringTabToRead(sessionAtEntry)
-      }
+      if (sessionAtEntry !== null && !crashedAtEntry && FRONT_OPS.has(input.op)) await bringTabToFront(sessionAtEntry)
       const moved = sessionAtEntry !== null && !crashedAtEntry && ATTACHED_ASK_OPS.has(input.op) && sentByEmulation(input) === null && sessionAttached(sessionAtEntry) ? await actOriginGate(owner, sessionAtEntry, input) : null
       const answer = moved !== null ? { result: moved, outcome: 'failed' as const } : runOp({
         input,

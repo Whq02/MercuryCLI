@@ -10,7 +10,7 @@ import { parseOwnerKey, type OwnerKey } from '../../../engine/run-owner/ownerKey
 import { launchFailure } from '../browserLibraries.js'
 import { driverNodeGate, resolveBrowser, type BrowserResolution } from '../browserResolver.js'
 import { MAIN_TAB, type Wiring, type Hold, type Session, type OwnerBrowserState, BROWSER_PROTOCOL_TIMEOUT_MS, EXITED, MOVE_FAILED, RESTARTED, type EnsureSessionRefusal, type EnsureBrowserSessionOptions, type PageIdentity, type PagePresented, type PageKit } from './shapes.js'
-import { clearIdleLease, armIdleLease, type CloseOutcome, tempProfileDirOf, tempProfiles, closeChild, closePage, endHold, holdOf, type LaunchDriver, launchDriverForProof, ownerStates, installExitHook, browserSessionCap, liveBrowserSessionCensus, originOf, closeHoldNetwork, noteEnded, endDownloads, sweepDownloads, holdGone, reapDeadHolds, leaveHold } from './owners.js'
+import { clearIdleLease, armIdleLease, type CloseOutcome, tempProfileDirOf, tempProfiles, closeChild, closePage, endHold, holdOf, type LaunchDriver, launchDriverForProof, ownerStates, installExitHook, browserSessionCap, liveBrowserSessionCensus, originOf, closeHoldNetwork, noteEnded, endDownloads, sweepDownloads, holdGone, reapDeadHolds, leaveHold, takeFront } from './owners.js'
 import { resolveHostLanguages, resolveNavigatorPlatform, resolveHostTimeZone, pageKits, prepareDocuments } from './stealth.js'
 import { newWiring, listenProtocol, listenDownloads, targetIdOf, tabSession, listenPage, armAttachedPage } from './wiring.js'
 import { watchFrames, watchBirths } from './births.js'
@@ -467,7 +467,7 @@ async function placeTab(
       state.holds.add(hold)
     }
     hold.tabs.add(session)
-    if (hold.attached === null) hold.front = session
+    if (hold.attached === null) takeFront(hold, session)
     state.tabs.set(tab, session)
     state.ended.delete(tab)
     landed = session

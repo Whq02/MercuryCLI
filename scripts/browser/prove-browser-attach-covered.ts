@@ -164,6 +164,8 @@ try {
     await permission({ op: 'extract', tab })
     const readBehind = await run({ op: 'extract', tab, mode: 'text' })
     check('[B1] a read of the tab behind it leaves the user’s browser as it stands: nothing is raised and no page is asked to take the focus', readBehind.outcome !== 'failed' && readBehind.result.startsWith(`[${tab}] extract text (body)`) && raises() === 1 && focusAsks() === asksBefore, `${readBehind.result.split('\n')[0]} · Page.bringToFront sent ${raises()} time(s) · focus asked ${focusAsks() - asksBefore} more time(s)`)
+    const actBehind = await run({ op: 'click', tab, selector: '#go', timeoutMs: DEADLINE })
+    check('[B1] an act on it asks that one page to paint and no other: the tab it leaves is the user’s, and is left alone', kept(actBehind) && alive(actBehind) && raises() === 1 && focusAsks() === asksBefore + 1, `${actBehind.result} · focus asked ${focusAsks() - asksBefore} time(s)`)
 
     section('S6 a tab Mercury opens there is added behind the tab on show, and is driven where it stands')
     const joinedBrowser: { opensBehind: boolean } = sessions.attachedBrowser(ownerOf(lead))
