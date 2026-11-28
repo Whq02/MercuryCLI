@@ -5,6 +5,7 @@ import { z } from 'zod/v4'
 import { buildTool, type ToolUseContext } from '../kit/tool.js'
 import { anchorPatchEnabled } from '../engines/change-transaction/anchorPatch.js'
 import { fileGeneration, recordSeenLines } from '../engines/change-transaction/seenLines.js'
+import { staleEditRecoveryEnabled } from '../engines/change-transaction/stalePatchRecovery.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { structurePolyglotEnabled } from '../engines/structure/contracts.js'
 import { resolveGrammarEngineDir } from '../../platform/grammars/grammarFacility.js'
@@ -283,7 +284,7 @@ export const AstSearchTool = buildTool({
     }
     lines.push(...trailer)
 
-    if (anchorPatchEnabled()) {
+    if (anchorPatchEnabled() || staleEditRecoveryEnabled()) {
       try {
         const owner = ownerFromToolUseContext(context)
         const generations = new Map<string, string | null>()

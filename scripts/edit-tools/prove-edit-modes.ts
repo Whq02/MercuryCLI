@@ -9,6 +9,7 @@ process.env.MERCURY_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'edit-modes-home-'))
 process.env.MERCURY_BARE = '1'
 delete process.env.MERCURY_EDIT_HUNKS
 delete process.env.MERCURY_CHANGE_RECEIPTS
+delete process.env.MERCURY_ANCHOR_PATCH
 
 const { planAppend, findSection, planSectionEdit } = await import('../../src/tools/edit/sectionEdit.ts')
 const { planHunks, formatHunkOutcomes } = await import('../../src/tools/engines/change-transaction/hunks.ts')
@@ -243,6 +244,14 @@ section('K. read knowledge keyed to content')
     const changed = await edit({ file_path: searched, old_string: 'const b = 2', new_string: 'const b = 21' }, ctx)
     check('K10 current Grep evidence works with or without an obsolete Read', changed.ok && readFileSync(searched, 'utf8').includes('const b = 21'), changed.ok ? '' : changed.error)
   }
+  const { AstSearchTool } = await import('../../src/tools/ast-search/AstSearchTool.ts')
+  const syntaxSearched = join(fixtures, 'syntax-searched.ts')
+  writeFileSync(syntaxSearched, body)
+  const syntaxContext = makeContext()
+  const syntaxFound = await AstSearchTool.call({ path: syntaxSearched, pattern: 'const b = $V' }, syntaxContext as never)
+  check('K17 single-file AstSearch actually displays the current line', syntaxFound.data.text.includes('const b = 2'), syntaxFound.data.text)
+  const syntaxChanged = await edit({ file_path: syntaxSearched, old_string: 'const b = 2', new_string: 'const b = 21' }, syntaxContext)
+  check('K18 current AstSearch evidence works as Grep evidence does: the Edit of the shown line lands with no Read', syntaxChanged.ok && readFileSync(syntaxSearched, 'utf8').includes('const b = 21'), `${syntaxChanged.ok ? 'not written' : syntaxChanged.error} — the call of src/tools/ast-search/AstSearchTool.ts must record the lines it shows under the condition src/tools/grep/GrepTool.ts records its own`)
   const repeated = join(fixtures, 'repeated.ts')
   const repeatedBody = 'needle\nnot shown\nneedle\n'
   writeFileSync(repeated, repeatedBody)
