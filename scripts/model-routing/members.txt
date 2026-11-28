@@ -21,6 +21,7 @@ prove-openai-auth-persistence.ts
 prove-openai-callmodel.ts
 prove-openai-dispatch-keeps-served-word.ts
 prove-openai-live-provenance.ts
+prove-openai-session-affinity.ts
 prove-openai-session-default.ts
 prove-openai-system-text-slot.ts
 prove-output-ceiling.ts
