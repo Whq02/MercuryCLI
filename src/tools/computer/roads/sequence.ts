@@ -75,7 +75,8 @@ export async function sequenceRoad({ run, input, context, owner, signal, toolUse
       return finish()
     }
     if (decision.behavior !== 'allow') {
-      run.result = `sequence ${completed}/${steps.length} completed · ${'message' in decision ? decision.message : 'permission not granted'}; nothing further done${lines.length ? `\n${lines.join('\n')}` : ''}`
+      const [refusal, ...notes] = ('message' in decision ? decision.message : 'permission not granted').split('\n')
+      run.result = [`sequence ${completed}/${steps.length} completed · ${refusal}; nothing further done`, ...notes, ...lines].join('\n')
       run.outcome = 'failed'
       return finish()
     }

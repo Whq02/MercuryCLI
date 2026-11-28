@@ -177,6 +177,14 @@ section('E1: a sequence asks which application is in front once a step and once 
 
   reset()
   frontNow = browser
+  afterFirstKey = terminal
+  driver.ownTerminalApplication = async () => ({ ok: true, value: { ...terminal, tty: '/dev/ttys001' } })
+  const byTty = await runTyped({ action: 'sequence', steps: [{ action: 'key', key: 'Enter' }, { action: 'type', text: 'hello' }], capture: false, settleMs: 0 })
+  driver.ownTerminalApplication = async (...args) => { counts.own++; return origOwn(...args) }
+  check("the same where the terminal's window is told by its tty: the refusal's sentence ends before the tty line, which keeps a line of its own", byTty.outcome === 'failed' && byTty.result === ['sequence 1/2 completed · type refused: the application in front is the terminal running this session — a keystroke there would land in this conversation; switch to the target application first; nothing further done', 'Window ownership checked by tty.', `key Enter · ${facts(terminal)}`].join('\n') && counts.typed === 0, `${byTty.result} — the closing words join the refusal's first line: sequenceRoad in src/tools/computer/roads/sequence.ts`)
+
+  reset()
+  frontNow = browser
   afterFirstKey = editor
   const denyEditor = toolContext({ deny: ['Computer(app:com.example.Editor)'] })
   const tookFront = await runTyped(twoKeys, denyEditor)
