@@ -42,7 +42,7 @@ try {
     const cfg = scenario('resume-2turn', cols, rows)
     const out = join(home, `${tag}.json`)
     const config = `${out}.cfg.json`
-    writeFileSync(config, JSON.stringify({ ...cfg, sends: [{ awaitText: 'Type a prompt', requireAwait: true, awaitSettleTicks: 6, data: '' }], readyText: 'Type a prompt', total: 160, out }))
+    writeFileSync(config, JSON.stringify({ ...cfg, sends: [{ awaitText: 'Type a prompt', awaitPattern: '^(?![\\s\\S]*the runner is starting)', requireAwait: true, awaitSettleTicks: 6, data: '' }], readyText: 'Type a prompt', total: 160, out }))
     const result = spawnSync('/usr/bin/python3', [join(import.meta.dir, 'vshot.py'), config], {
       encoding: 'utf8', timeout: vshotBudgetMs(180_000), env: { ...process.env, MERCURY_AWAY_SUMMARY: '0' },
     })
