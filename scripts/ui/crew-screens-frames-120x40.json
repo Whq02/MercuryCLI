@@ -39,7 +39,7 @@
   "                                           Model Opus 5.5   Dir: fixture-cwd",
   "",
   "",
-  "  ⇧→ concourse · m to select model-default"
+  "  ⇧→ sessions · m to select model-default"
  ],
  "model-picker": [
   "",
@@ -81,7 +81,7 @@
   "",
   "",
   "",
-  "  ⇧→ concourse · m to select model-default"
+  "  ⇧→ sessions · m to select model-default"
  ],
  "crew-empty": [
   "workbench               ╭──────────────────────────────────────────────────────────────────────────────────────────────╮",
@@ -191,7 +191,7 @@
   "╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮",
   "│❯ Type a prompt, or / for commands                                                                                    │",
   "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
-  "! for shell mode  double tap esc to clear input  ⇧← concourse",
+  "! for shell mode  double tap esc to clear input  ⇧← sessions",
   "/ for commands    shift + tab to cycle the mode  ctrl + x p for command palette",
   "@ for file paths  ctrl + o for the transcript    ctrl + x f to open a file",
   "                  ctrl + t to toggle tasks       ctrl + x g to search contents",

@@ -9,6 +9,7 @@ import {
   printFrame, productNode, requireCaptureDriver, ROOT, scratch, section, startLeg,
 } from '../computer/computerDriveKit.ts'
 import { captureEngineEntry, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { SESSIONS_STOP } from '../lib/bootFace.ts'
 import { encodeSeedTranscript } from '../lib/seedTranscript.ts'
 
 const arg = (name: string): string | undefined => {
@@ -29,7 +30,7 @@ const WHERE_FACE = 'fix the session-start face in src/screen/fullscreen-layout/M
 const WHERE_PAINT = 'fix the frame writer in src/screen/renderer/frame-writer.ts or src/screen/renderer/root/screen-session.ts'
 const WHERE_STATUS = 'fix the status row, whose back hint is built in src/screen/chat/SwitchboardTagBar.tsx'
 const VOLATILE = [/\b\d{1,2}:\d{2}(?::\d{2})?\b/g]
-const COUNTS_ROW = /^\d+ sessions? on · .*(⇧← concourse|shift\+← concourse)$/
+const COUNTS_ROW = new RegExp(`^\\d+ sessions? on · .*(⇧← ${SESSIONS_STOP}|shift\\+← ${SESSIONS_STOP})$`)
 const mask = (row: string): string => (COUNTS_ROW.test(row) ? row.replace(COUNTS_ROW, '⟪live counts⟫ $1') : VOLATILE.reduce((s, re) => s.replace(re, m => '·'.repeat(m.length)), row))
 const trimmed = (grid: Array<Array<{ c: string }>>): string[] => grid.map(r => r.map(c => c.c).join('').replace(/\s+$/, ''))
 const untrimmed = (grid: Array<Array<{ c: string }>>): string[] => grid.map(r => r.map(c => c.c).join(''))

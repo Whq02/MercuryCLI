@@ -271,7 +271,7 @@ export function stripMove(at: SurfaceKind, dir: StripDirection, present: readonl
   return { to: null, hint: chatMissingAhead ? NO_CHAT_HINT : null }
 }
 
-const STOP_NAMES: Readonly<Record<StripStop, string>> = { 'boot-settings': 'boot face', concourse: 'concourse', repl: 'chat' }
+const STOP_NAMES: Readonly<Record<StripStop, string>> = { 'boot-settings': 'boot face', concourse: 'sessions', repl: 'chat' }
 
 export function stripKeyMapHintOf(at: SurfaceKind, present: readonly StripStop[]): string {
   const parts: string[] = []

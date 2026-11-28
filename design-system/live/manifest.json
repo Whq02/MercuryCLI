@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "generator": "scripts/ui/generate-visual-baseline.ts",
-  "sourceSha": "49a733fea033ccf9c99d1acaf7773bb503b37c2e",
-  "buildDigest": "9175a8c4360bd4d3bda83b729652c780535d4aec",
+  "sourceSha": "c18fb447a7b5297495f01eac52e8f9b7bafa7e7f",
+  "buildDigest": "d36726079a2ca211fd42e78f5e5e18affdc24f3a",
   "descoped": [
     "mouse on/off: identical static grids — pointer semantics live in the interaction journeys (S4–S6)",
     "provider screens: covered by the agent-dispatch journey provers, not the static baseline",
@@ -44,8 +44,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -80,8 +80,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -116,8 +116,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -152,8 +152,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -188,8 +188,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -224,8 +224,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -260,8 +260,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -296,8 +296,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -332,8 +332,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -368,8 +368,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -404,8 +404,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -440,8 +440,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -476,8 +476,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -512,16 +512,16 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
     },
     {
       "id": "frame--60x18--dark--truecolor--full",
-      "sourceSha": "df83a8d1a7a2b085deb5b488763c297e06a39c5a",
-      "buildDigest": "960060dd009f81497335667d7259b52211b6eabc",
+      "sourceSha": "c18fb447a7b5297495f01eac52e8f9b7bafa7e7f",
+      "buildDigest": "d36726079a2ca211fd42e78f5e5e18affdc24f3a",
       "scenario": "frame",
       "cols": 60,
       "rows": 18,
@@ -548,16 +548,16 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
     },
     {
       "id": "frame--80x24--dark--truecolor--full",
-      "sourceSha": "df83a8d1a7a2b085deb5b488763c297e06a39c5a",
-      "buildDigest": "960060dd009f81497335667d7259b52211b6eabc",
+      "sourceSha": "c18fb447a7b5297495f01eac52e8f9b7bafa7e7f",
+      "buildDigest": "d36726079a2ca211fd42e78f5e5e18affdc24f3a",
       "scenario": "frame",
       "cols": 80,
       "rows": 24,
@@ -584,16 +584,16 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
     },
     {
       "id": "frame--97x30--dark--truecolor--full",
-      "sourceSha": "df83a8d1a7a2b085deb5b488763c297e06a39c5a",
-      "buildDigest": "960060dd009f81497335667d7259b52211b6eabc",
+      "sourceSha": "c18fb447a7b5297495f01eac52e8f9b7bafa7e7f",
+      "buildDigest": "d36726079a2ca211fd42e78f5e5e18affdc24f3a",
       "scenario": "frame",
       "cols": 97,
       "rows": 30,
@@ -620,16 +620,16 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
     },
     {
       "id": "frame--99x30--dark--truecolor--full",
-      "sourceSha": "df83a8d1a7a2b085deb5b488763c297e06a39c5a",
-      "buildDigest": "960060dd009f81497335667d7259b52211b6eabc",
+      "sourceSha": "c18fb447a7b5297495f01eac52e8f9b7bafa7e7f",
+      "buildDigest": "d36726079a2ca211fd42e78f5e5e18affdc24f3a",
       "scenario": "frame",
       "cols": 99,
       "rows": 30,
@@ -656,16 +656,16 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
     },
     {
       "id": "help--120x40--dark--truecolor--full",
-      "sourceSha": "140708c216b758e1629d98cf6bc4b1b987c78398",
-      "buildDigest": "a3e5abe0e38da22dfbe7c3741c2ded541d340623",
+      "sourceSha": "c18fb447a7b5297495f01eac52e8f9b7bafa7e7f",
+      "buildDigest": "3c2892afe537a64f0ef6d583ee77925655de15f8",
       "scenario": "help",
       "cols": 120,
       "rows": 40,
@@ -692,8 +692,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -728,8 +728,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -764,8 +764,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -800,8 +800,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -836,8 +836,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -872,8 +872,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -908,8 +908,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -944,8 +944,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -980,8 +980,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -1016,8 +1016,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -1052,8 +1052,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -1088,16 +1088,16 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
     },
     {
       "id": "resume-2turn--60x18--dark--truecolor--full",
-      "sourceSha": "df83a8d1a7a2b085deb5b488763c297e06a39c5a",
-      "buildDigest": "960060dd009f81497335667d7259b52211b6eabc",
+      "sourceSha": "c18fb447a7b5297495f01eac52e8f9b7bafa7e7f",
+      "buildDigest": "d36726079a2ca211fd42e78f5e5e18affdc24f3a",
       "scenario": "resume-2turn",
       "cols": 60,
       "rows": 18,
@@ -1124,16 +1124,16 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
     },
     {
       "id": "resume-2turn--80x24--dark--truecolor--full",
-      "sourceSha": "df83a8d1a7a2b085deb5b488763c297e06a39c5a",
-      "buildDigest": "960060dd009f81497335667d7259b52211b6eabc",
+      "sourceSha": "c18fb447a7b5297495f01eac52e8f9b7bafa7e7f",
+      "buildDigest": "d36726079a2ca211fd42e78f5e5e18affdc24f3a",
       "scenario": "resume-2turn",
       "cols": 80,
       "rows": 24,
@@ -1160,16 +1160,16 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
     },
     {
       "id": "resume-2turn--97x30--dark--truecolor--full",
-      "sourceSha": "df83a8d1a7a2b085deb5b488763c297e06a39c5a",
-      "buildDigest": "960060dd009f81497335667d7259b52211b6eabc",
+      "sourceSha": "c18fb447a7b5297495f01eac52e8f9b7bafa7e7f",
+      "buildDigest": "d36726079a2ca211fd42e78f5e5e18affdc24f3a",
       "scenario": "resume-2turn",
       "cols": 97,
       "rows": 30,
@@ -1196,16 +1196,16 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
     },
     {
       "id": "resume-2turn--99x30--dark--truecolor--full",
-      "sourceSha": "df83a8d1a7a2b085deb5b488763c297e06a39c5a",
-      "buildDigest": "960060dd009f81497335667d7259b52211b6eabc",
+      "sourceSha": "c18fb447a7b5297495f01eac52e8f9b7bafa7e7f",
+      "buildDigest": "d36726079a2ca211fd42e78f5e5e18affdc24f3a",
       "scenario": "resume-2turn",
       "cols": 99,
       "rows": 30,
@@ -1232,8 +1232,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -1268,8 +1268,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]
@@ -1304,8 +1304,8 @@
         "row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back",
         "row:^ ready · .+ {2,}(?:⇧|shift\\+)← back",
         "row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back",
-        " *(?:⇧|shift\\+)← concourse *",
-        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$",
+        " *(?:⇧|shift\\+)← sessions *",
+        "row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← sessions *$",
         "(?<= · effort [^·]+ · ctx \\S+ · )\\S.*",
         "row:gate [✓◓✕·]"
       ]

@@ -525,6 +525,16 @@ export function withProfilesRow(rows, boxed) {
   return boxed(more) ? more : rows
 }
 
+export function isSessionFileName(name) {
+  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jsonl$/i.test(name)
+}
+
+export function isHuskTranscript(text) {
+  if (text.startsWith('{"annotations":{"historyPart":1,')) return false
+  const outputs = text.split('\n').filter(line => line.includes('"kind":"output"'))
+  return outputs.length > 0 && outputs.every(line => line.includes('"error":"authentication_failed"'))
+}
+
 export function bootMenuMicro(cols, rowsAvail) {
   return rowsAvail < 10 || cols < 48
 }

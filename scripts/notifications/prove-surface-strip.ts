@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checker } from '../engine-durability/harness.ts'
+import { BACK_TO_SESSIONS, TO_SESSIONS } from '../lib/bootFace.ts'
 
 const SCRATCH = mkdtempSync(join(tmpdir(), 'surface-strip-'))
 process.env.MERCURY_CONFIG_DIR = join(SCRATCH, 'home')
@@ -55,14 +56,14 @@ const TABLE: Row[] = [
     facts: F(true, false, false),
     stops: ['boot-settings', 'concourse'],
     moves: TWO_STOPS,
-    hints: { 'boot-settings': '⇧→ concourse', concourse: '⇧← boot face · ⇧→ no chat open', repl: '⇧← concourse' },
+    hints: { 'boot-settings': TO_SESSIONS, concourse: '⇧← boot face · ⇧→ no chat open', repl: BACK_TO_SESSIONS },
   },
   {
     label: 'a session focused — switch on · not --chat · chat',
     facts: F(true, false, true),
     stops: ['boot-settings', 'concourse', 'repl'],
     moves: THREE_STOPS,
-    hints: { 'boot-settings': '⇧→ concourse', concourse: '⇧← boot face · ⇧→ chat', repl: '⇧← concourse' },
+    hints: { 'boot-settings': TO_SESSIONS, concourse: '⇧← boot face · ⇧→ chat', repl: BACK_TO_SESSIONS },
   },
   {
     label: '--chat born at boot — switch on · --chat · chat',
@@ -179,7 +180,7 @@ t.section('§3 — the live strip: a bare boot has two stops; the chat stop appe
   route.registerChatPresence(presence.seam)
   route.initializeSurfaceRoute({ kind: 'boot-settings' })
   t.check('a fresh boot: the present stops are the menu and the concourse', JSON.stringify(route.presentStripStops()) === JSON.stringify(['boot-settings', 'concourse']))
-  t.check('the face\'s key-map row names the concourse alone', route.stripKeyMapHint() === keyHintLabel('⇧→ concourse'), route.stripKeyMapHint())
+  t.check('the face\'s key-map row names the concourse alone', route.stripKeyMapHint() === keyHintLabel(TO_SESSIONS), route.stripKeyMapHint())
   const r1 = route.cycleSurface(-1)
   t.check('⇧→ from the menu lands the concourse', r1.ok && r1.moved && kind() === 'concourse', JSON.stringify(r1))
   const gen = route.surfaceGeneration()
@@ -212,7 +213,7 @@ t.section('§3 — the live strip: a bare boot has two stops; the chat stop appe
   t.check('⇧→ from the concourse enters the focused chat (a HOME commit)', r7.ok && r7.moved && kind() === 'repl' && route.lastSurfaceTransition().verb === 'HOME' && route.activeReturnToken() === null)
   const r8 = route.cycleSurface(-1)
   t.check('⇧→ from the chat: the strip\'s end, silent', r8.ok && !r8.moved && r8.hint === null && kind() === 'repl')
-  t.check('the chat\'s row names the concourse', route.stripKeyMapHint() === keyHintLabel('⇧← concourse'))
+  t.check('the chat\'s row names the concourse', route.stripKeyMapHint() === keyHintLabel(BACK_TO_SESSIONS))
   const r9 = route.cycleSurface(1)
   t.check('⇧← from the chat is the board', r9.ok && r9.moved && kind() === 'concourse')
   const r10 = route.cycleSurface(1)

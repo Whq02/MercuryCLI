@@ -34,7 +34,7 @@ if (!existsSync(BIN)) {
 const { seedFirstRun } = await import('../lib/firstRunSeed.ts')
 const { resolveCaptureDriver, vshotBudgetMs } = await import('../lib/captureDriver.ts')
 const { startFixtureApi } = await import('../lib/fixtureApi.ts')
-const { BOOT_FACE_READY } = await import('../lib/bootFace.ts')
+const { BOOT_FACE_READY, SESSIONS_STOP } = await import('../lib/bootFace.ts')
 const { daemonControlRpc } = await import('../../src/daemon/control/controlSocket.ts')
 const paths = await import('../../src/sessions/transcripts/paths.ts')
 
@@ -321,7 +321,7 @@ const r = await capture({
     g('↑↓', ARROW_DOWN, { awaitPattern: BOOT_FACE_READY }),
     { afterPrevTicks: 2, data: '\r' },
     g('revives it', '', { mark: 'continued', awaitSettleTicks: 3 }),
-    g('← concourse', '', { mark: 'at-80x21', awaitStableTicks: 2 }),
+    g(`← ${SESSIONS_STOP}`, '', { mark: 'at-80x21', awaitStableTicks: 2 }),
     g('\n❯ Type a prompt', '', { mark: 'at-80x14', awaitStableTicks: 2 }),
     g('│❯ Type a prompt', '', { mark: 'at-82x17', awaitStableTicks: 2 }),
     { afterPrevTicks: 60, data: '', mark: 'settled' },
