@@ -31,14 +31,15 @@ pass smaller `depth` or `limit` values; larger values clamp to those caps with
 a note in the result. `find` accepts the same target and
 returns matching numbered rows without an image. `ref: 7` on a mouse action
 uses row `[7]` of a `tree` or `find` of the same window, the latest or an
-earlier one. A reference names the element it was read as, not its place, and
-is checked again before input. An element whose own text is the only one of its
-kind in the window is acted on wherever it now stands. One with look-alikes,
-with no text of its own, or in a window too long to be read whole is acted on
-where it stood: by a reference of the latest read unless both its own text and
-the text around it have changed, by an earlier one only while every text of the
-window reads as it did. Otherwise the reference is refused and asks for a fresh
-read; it never acts on another element. `root: 7` or `root: { role: "AXApplicationDialog", name: "Settings" }`
+earlier one. A reference stands for a place in that window and is checked again
+before input. One from the latest read acts while the tree still holds its
+element at that place, and is refused when both that element's own text and the
+text around it have changed. One from an earlier read acts where its element is
+the only one of its kind in the window, at that read and now, and still stands
+at its place; with look-alikes, with no text of its own, or in a window too
+long to be read whole, it acts only while every text of the window reads as it
+did. What is typed into a field does not change the field's own text. A refused
+reference asks for a fresh read. `root: 7` or `root: { role: "AXApplicationDialog", name: "Settings" }`
 limits a tree or find read to that subtree; an ambiguous root takes `nth` the
 same way a target does.
 

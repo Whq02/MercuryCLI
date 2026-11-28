@@ -159,7 +159,7 @@ export const modelInputSchema = lazySchema(() => {
     depth: f.depth.describe(`Tree depth (default ${TREE_DEPTH_DEFAULT}, clamped at ${TREE_DEPTH_CAP}; targets default to cap).`),
     limit: f.limit.describe(`Tree rows (default ${TREE_LIMIT_DEFAULT}, clamped at ${TREE_LIMIT_CAP}; targets default to cap).`),
     target: f.target.describe('Exact role/name, substring text; unique match, or 1-based nth.'),
-    ref: f.ref.describe('Node id from a tree/find of this window; refused once it is gone or could be another element; alternative to target or x/y.'),
+    ref: f.ref.describe('Node id from a tree/find of this window (may go stale as the window changes); alternative to target or x/y.'),
     root: f.root.describe('Tree root: ref or target.'),
     all: f.all.describe('Include hidden nodes.'),
     points: f.points.describe('Include node pixel coordinates.'),

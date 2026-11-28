@@ -195,38 +195,22 @@ function hashOf(value: unknown): string {
 }
 
 function nameOf(element: DesktopTreeElement): string | null {
-  const name = hasText(element.title) || FIELD_ROLES.test(element.role) ? element.title : element.value
-  return hasText(name) ? JSON.stringify([element.role, name]) : null
+  return hasText(element.title) || FIELD_ROLES.test(element.role) ? element.title : element.value
 }
 
-function textsOf(tree: DesktopTree): string {
-  return hashOf(tree.elements.flatMap(element => [element.title, element.value].filter(hasText)))
+function textsOf(tree: DesktopTree, skip = -1): string {
+  return hashOf(tree.elements.flatMap((element, index) => [element.title, index === skip ? null : element.value].filter(hasText)))
 }
 
-const PAGE_ROW = /^AX(?:Application|Window|WebArea)\b/
+type TreeRefRow = { key: string; counts: number[]; around: string; beside: string; name: string | null; texts: string }
 
-function containersOf(tree: DesktopTree, index: number): string {
-  const above: Array<[string, string | null]> = []
-  for (let at = index - 1, depth = tree.elements[index]!.depth; at >= 0 && depth > 0; at--) {
-    const element = tree.elements[at]!
-    if (element.depth >= depth) continue
-    depth = element.depth
-    if (!PAGE_ROW.test(element.role)) above.push([element.role, element.title])
-  }
-  return hashOf(above)
-}
-
-type TreeRefRow = { key: string; counts: number[]; around: string; beside: string; name: string | null; alone: string | null; texts: string }
-
-function treeRefRows(tree: DesktopTree): (index: number) => TreeRefRow {
-  const paths = elementPaths(tree)
+function treeRefRows(tree: DesktopTree, paths = elementPaths(tree)): (index: number) => TreeRefRow {
   const texts = textsOf(tree)
-  const named = new Map<string | null, number>()
-  for (const element of tree.elements) named.set(nameOf(element), (named.get(nameOf(element)) ?? 0) + 1)
   return index => {
-    const name = nameOf(tree.elements[index]!)
+    const element = tree.elements[index]!
+    const field = FIELD_ROLES.test(element.role)
     const near = textsNear(tree, index)
-    return { key: paths[index]!.path, counts: paths[index]!.counts(), around: hashOf([tree.elements[index]!.value, ...near]), beside: hashOf(near), name, alone: !tree.truncated && name !== null && named.get(name) === 1 ? containersOf(tree, index) : null, texts }
+    return { key: paths[index]!.path, counts: paths[index]!.counts(), around: hashOf([field ? null : element.value, ...near]), beside: hashOf(near), name: nameOf(element), texts: field ? textsOf(tree, index) : texts }
   }
 }
 
@@ -284,17 +268,13 @@ function refRows(owner: OwnerKey, app: DesktopApplication, tree: DesktopTree, re
   const keys = state?.window === windowKey(app) ? state.refs.get(ref) : undefined
   if (state === undefined || !keys?.length) return null
   const paths = elementPaths(tree)
-  const texts = ref < state.read ? textsOf(tree) : null
+  const now = treeRefRows(tree, paths)
+  const latest = ref >= state.read
   const rows = keys.map(entry => {
-    const named = entry.alone !== null && !tree.truncated ? tree.elements.flatMap((element, index) => (nameOf(element) === entry.name ? [index] : [])) : []
-    if (named.length === 1 && containersOf(tree, named[0]!) === entry.alone) return { indices: named, changed: false }
     const placed = paths.flatMap((row, index) => row.path === entry.key && row.counts().join(',') === entry.counts.join(',') ? [index] : [])
-    if (texts !== null) return { indices: texts === entry.texts ? placed : [], changed: false }
-    const changed = placed.some(index => {
-      const near = textsNear(tree, index)
-      return (tree.truncated && hashOf([tree.elements[index]!.value, ...near]) !== entry.around) || (nameOf(tree.elements[index]!) !== entry.name && hashOf(near) !== entry.beside)
-    })
-    return { indices: placed, changed }
+    const stood = placed.map(now)
+    if (latest) return { indices: placed, changed: stood.some(row => (tree.truncated && row.around !== entry.around) || (row.name !== entry.name && row.beside !== entry.beside)) }
+    return { indices: stood.every(row => row.texts === entry.texts) ? placed : [], changed: false }
   })
   return { matches: rows.map(row => row.indices), changed: rows.some(row => row.changed) }
 }

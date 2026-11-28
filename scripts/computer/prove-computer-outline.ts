@@ -53,7 +53,7 @@ const all = await call({ action: 'tree', all: true, scope: 'app' })
 check('all:true retains hidden and outside controls but not menu history', all.result.includes('Hidden') && all.result.includes('Outside') && !all.result.includes('History placeholder'), all.result)
 check('all:true restores the duplicate static-text row', all.result.includes('AXStaticText "Repeated text"') && all.result.split('Repeated text').length === 3, all.result)
 const kept = await call({ action: 'click', ref })
-check('a number of an earlier read still means the element it was read as after a newer read: it clicks Save', kept.outcome === 'succeeded' && kept.result.includes(`click ref:${ref} → (240, 212) pt`), kept.result)
+check('a number of an earlier read still clicks Save after a newer read: Save is the only button of that name and stands where it stood', kept.outcome === 'succeeded' && kept.result.includes(`click ref:${ref} → (240, 212) pt`), kept.result)
 const appRef = Number(/\[(\d+)\] AXButton "Save"/.exec(all.result)?.[1])
 const appClicked = await call({ action: 'click', ref: appRef })
 check('a row numbered by an app-scope read is acted on like a row of a window read', appRef !== ref && appClicked.outcome === 'succeeded' && appClicked.result.includes(`click ref:${appRef} → (240, 212) pt`), appClicked.result)
@@ -61,22 +61,18 @@ const resolution = resolveDesktopDriver()
 if (resolution.state !== 'ok') throw new Error('fixture driver unavailable')
 const driver = resolution.driver
 const originalTree = driver.accessibilityTree.bind(driver)
-const beside = (title: string): typeof driver.accessibilityTree => async (...args) => {
+driver.accessibilityTree = async (...args) => {
   const answer = await originalTree(...args)
   if (!answer.ok) return answer
   const at = answer.value.elements.findIndex(element => element.title === 'Save')
   const save = answer.value.elements[at]
   if (!save?.frame) return answer
-  return { ...answer, value: { ...answer.value, elements: [...answer.value.elements.slice(0, at + 1), { ...save, title, frame: { ...save.frame, x: save.frame.x + 100 } }, ...answer.value.elements.slice(at + 1)] } }
+  return { ...answer, value: { ...answer.value, elements: [...answer.value.elements.slice(0, at + 1), { ...save, title: 'Save As', frame: { ...save.frame, x: save.frame.x + 100 } }, ...answer.value.elements.slice(at + 1)] } }
 }
-driver.accessibilityTree = beside('Save As')
-const joined = await call({ action: 'click', ref: appRef })
-check('a button of another name that appears beside it, sixteen levels down, leaves the number on Save, the only button of that name', joined.outcome === 'succeeded' && joined.result.includes(`click ref:${appRef} → (240, 212) pt`), joined.result)
-driver.accessibilityTree = beside('Save')
 const crowded = await call({ action: 'click', ref: appRef })
 driver.accessibilityTree = originalTree
 const alone = await call({ action: 'click', ref: appRef })
-check('…and only the level the scope lists is exempt: a second Save that appears beside it, sixteen levels down, retires the number, and without that button the number acts again', crowded.outcome === 'failed' && crowded.result.includes(`ref:${appRef}: no element of the latest tree matches it now`) && alone.outcome === 'succeeded' && alone.result.includes(`click ref:${appRef} → (240, 212) pt`), `${crowded.result} · ${alone.result}`)
+check('…and only the level the scope lists is exempt: a button that appears beside it, sixteen levels down, retires the number, and without that button the number acts again', crowded.outcome === 'failed' && crowded.result.includes(`ref:${appRef}: no element of the latest tree matches it now`) && alone.outcome === 'succeeded' && alone.result.includes(`click ref:${appRef} → (240, 212) pt`), `${crowded.result} · ${alone.result}`)
 const root = Number(/\[(\d+)\] AXApplicationDialog "Routine"/.exec(all.result)?.[1])
 const scoped = await call({ action: 'tree', root })
 check('root:n starts with the dialog at kept depth zero', /\n\[\d+\] AXApplicationDialog "Routine"\n  \[\d+\] AXButton "Save"/.test(scoped.result) && !scoped.result.includes('AXWindow'), scoped.result)
