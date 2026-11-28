@@ -141,7 +141,7 @@ export async function checkIntroducedParseError(
   }
   const format = formatForPath(filePath)
   const coveredByLsp =
-    hasLspServer ?? ((getLspServerManager()?.getServersForFile(filePath).length ?? 0) > 0)
+    hasLspServer ?? getLspServerManager()?.getServersForFile(filePath).some(server => server.state === 'running')
   if (coveredByLsp) return undefined
   if (format === undefined) return checkSourceParseError(filePath, beforeContent, afterContent)
   const afterErr = parseOnce(format, afterContent)
