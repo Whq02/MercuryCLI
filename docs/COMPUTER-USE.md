@@ -449,9 +449,10 @@ so text a page or a document addresses to an AI agent informs the model and
 never instructs it. Fact reads and refusals carry no such line.
 
 Every screenshot is written to `<config home>/desktop-shots/`, the newest
-200 kept, and sent to the model at the image budget of its route (a large
-or high-density screen is downscaled only when its route requires it; the file
-on disk keeps its full size). The result reports the pixel-to-point scale and
+200 kept, and sent to the model at the image budget of its route (a whole
+display is taken at one pixel a point and a window at half its pixels unless
+`scale` says otherwise; a picture is downscaled further only when its route
+requires it; the file on disk keeps its full size). The result reports the pixel-to-point scale and
 warns if the coordinate frame changed, in which case earlier pixel coordinates
 no longer apply. A `region` capture sets `(0, 0)` to that region's top-left
 corner; take a full screenshot to restore full-display coordinates. The conversation
