@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { SESSIONS_STOP } from '../lib/bootFace.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const GENERATOR = join(ROOT, 'scripts/ui/generate-visual-baseline.ts')
@@ -35,7 +36,7 @@ if (law && settle && cockpit && needlesOf) {
   const narrow = cockpit(60, 100)
   const both = cockpit(150, 100)
   check('a wide cockpit is ready when the composer and the rail scan have landed', wide.join('|') === 'Type a prompt|recent|○ ', wide.join('|') + ' — fix cockpitReadyText in scripts/ui/visualBaseline.ts')
-  check('a narrow cockpit is ready when the composer and the late count row have landed (the host-neutral word of that row)', narrow.join('|') === 'Type a prompt|concourse', narrow.join('|') + ' — fix cockpitReadyText in scripts/ui/visualBaseline.ts')
+  check('a narrow cockpit is ready when the composer and the late count row have landed (the host-neutral end of the hint on that row)', narrow.join('|') === `Type a prompt|← ${SESSIONS_STOP}`, narrow.join('|') + ' — fix cockpitReadyText in scripts/ui/visualBaseline.ts')
   check('a both-rails cockpit waits on the needles of a wide one: no cell of the second rail is a readiness needle', both.join('|') === 'Type a prompt|recent|○ ', both.join('|') + ' — fix cockpitReadyText in scripts/ui/visualBaseline.ts')
 
   const frame = settle({ argv: ['node', 'x'], sends: [], total: 45, cols: 120, rows: 40 }, wide, wide)
