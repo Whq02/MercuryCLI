@@ -18,7 +18,7 @@ import {
   targetSurface,
   viewportWords,
 } from './page.js'
-import { firstRequestWords } from './settle.js'
+import { firstRequestWords, navigationLanded } from './settle.js'
 import { actDeadline, resolveActTarget, resolveReadTarget } from './targets.js'
 import type { OpDone, OpRun } from './ops.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
@@ -35,9 +35,13 @@ export async function extractOp(s: LiveSession, { input, owner, signalFor }: OpR
   let outcome: ToolEffectOutcome = 'no-change'
   const root = input.selector ? await resolveReadTarget(s, input.selector, actDeadline(input), signalFor(s), input.frame) : null
   if ((input.mode ?? 'text') === 'text') {
+    const body = (): Promise<string> => targetSurface(s, input.frame).$eval('body', deepTextOf)
     const text = root
       ? await root.evaluate(deepTextOf)
-      : await targetSurface(s, input.frame).$eval('body', deepTextOf)
+      : await body().catch(error => {
+          passedOver(error)
+          return navigationLanded(s, Date.now() + actDeadline(input), true, signalFor(s)).then(body)
+        })
     result = capExtract(`extract text (${scope}) at ${where}`, `${frameListing(owner, s)}\n${text}`, input.offset ?? 0)
   } else {
     const surface = targetSurface(s, input.frame) as Page | (Frame & Pick<Page, 'accessibility'>)
