@@ -35,7 +35,6 @@ if [ -n "$WITHOUT_CLASS" ] && [ -n "$ONLY_CLASS" ]; then
   printf '%s\n' '--without-class and --only-class split one plan into two halves; give one of them' >&2
   exit 2
 fi
-is_drive_suite() { case "$1" in *-drives) return 0 ;; *) return 1 ;; esac; }
 suite_class() {
   local c
   c=$(sed -n 's/^# gate-class:[[:space:]]*//p' "$SUITES_DIR/$1/run-all.sh" 2>/dev/null | head -1 | tr -d '[:space:]')
@@ -115,11 +114,11 @@ for runner in "$SUITES_DIR"/*/run-all.sh; do
   dom=$(basename "$(dirname "$runner")")
   in_want "$dom" || continue
   if [ "${#want[@]}" -eq 0 ]; then
-    if { [ "$CLASS" = release ] && is_drive_suite "$dom"; } || { [ "$CLASS" = drives ] && ! is_drive_suite "$dom"; }; then
+    _cls=$(suite_class "$dom")
+    if { [ "$CLASS" = release ] && [ "$_cls" = pty ]; } || { [ "$CLASS" = drives ] && [ "$_cls" != pty ]; }; then
       deferred+=("$dom")
       continue
     fi
-    _cls=$(suite_class "$dom")
     if { [ -n "$WITHOUT_CLASS" ] && [ "$_cls" = "$WITHOUT_CLASS" ]; } || { [ -n "$ONLY_CLASS" ] && [ "$_cls" != "$ONLY_CLASS" ]; }; then
       deferred+=("$dom")
       continue

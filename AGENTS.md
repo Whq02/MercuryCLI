@@ -30,7 +30,7 @@ Config and sessions live in `~/.mercury` (or `MERCURY_CONFIG_DIR`); the build ne
 bun run typecheck                  # strict; zero new diagnostics
 bash scripts/<suite>/run-all.sh    # one suite under scripts/
 bun run verify                     # every non-drive suite, pooled; exit 0 is green
-bash scripts/run-drives.sh         # drive suites (*-drives), run once
+bash scripts/run-drives.sh         # drive suites (gate-class: pty), run once
 bun run artifact:smoke             # isolated built-bundle smoke check
 ```
 

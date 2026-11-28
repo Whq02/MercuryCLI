@@ -32,7 +32,7 @@ gate() {
       -u MERCURY_GATE_BUILD_CMD -u MERCURY_GATE_NO_PREBUILD -u MERCURY_GATE_SEED_FILE -u MERCURY_GATE_DIST_MANIFEST \
       -u MERCURY_GATE_JOBS -u MERCURY_GATE_PTY_MAX -u MERCURY_GATE_DIST_CACHE -u MERCURY_GATE_PREBUILT \
       MERCURY_GATE_SUITES_DIR="$work/suites" MERCURY_GATE_VERDICT_FILE="$verdict" ${pins[@]+"${pins[@]}"} \
-      bash scripts/run-all-suites.sh ${args[@]+"${args[@]}"}
+      bash scripts/run-all-suites.sh --class all ${args[@]+"${args[@]}"}
   ) 2>&1
 }
 
