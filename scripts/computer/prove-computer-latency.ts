@@ -181,6 +181,13 @@ section('E1: a sequence asks which application is in front once a step and once 
   const denyEditor = toolContext({ deny: ['Computer(app:com.example.Editor)'] })
   const tookFront = await runTyped(twoKeys, denyEditor)
   check('an application that comes to the front by itself after a step: that step\'s line names it and the next step\'s permission judges it, not the one before', tookFront.outcome === 'failed' && tookFront.result.startsWith('sequence 1/2 completed · Driving Editor (com.example.Editor) is denied by the rule Computer(app:com.example.Editor)') && tookFront.result.endsWith(`; nothing further done\nkey Enter · ${facts(editor)}`) && counts.keyTaps === 1, `${JSON.stringify(counts)}\n${tookFront.result}`)
+
+  reset()
+  frontNow = browser
+  afterFirstKey = editor
+  const asksNothing = (async () => ({ behavior: 'allow' as const })) as never
+  const unjudged = await runTyped({ action: 'sequence', steps: [{ action: 'key', key: 'Enter' }, { action: 'type', text: 'secret words' }], capture: false, settleMs: 0 }, denyEditor, asksNothing)
+  check('a door that answers allow and never asks the tool: each step is still judged by the tool itself, so an application a deny rule names gets nothing typed', unjudged.outcome === 'failed' && unjudged.result.startsWith('sequence 1/2 completed · Driving Editor (com.example.Editor) is denied by the rule Computer(app:com.example.Editor)') && unjudged.result.endsWith(`; nothing further done\nkey Enter · ${facts(editor)}`) && counts.keyTaps === 1 && counts.typed === 0, `${JSON.stringify(counts)}\n${unjudged.result}`)
   forgetDesktopOwner(ownerOf(denyEditor))
 
   reset()

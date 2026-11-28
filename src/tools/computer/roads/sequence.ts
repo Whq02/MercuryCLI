@@ -4,7 +4,7 @@ import type { PermissionDecisionReason } from '../../../permissions/rules/permis
 import { appApproved, peekCheckedActApp, screenOf } from '../../../integrations/desktop/desktopSession.js'
 import type { DesktopAnswer, DesktopApplication } from '../../../integrations/desktop/driver.js'
 import { type DesktopObservation, STATE_LINE, observationChanged, readObservation, stateWord, treeObservation } from '../fastRoad.js'
-import { ACT_ACTIONS, type Input, SCREENSHOT_SUPERSEDED, SCREENSHOT_UNSEEN, definitelyTakesImage, permissionAction, usesScreenshotPixels } from '../call/schema.js'
+import { ACT_ACTIONS, ASK_ACTIONS, type Input, SCREENSHOT_SUPERSEDED, SCREENSHOT_UNSEEN, definitelyTakesImage, permissionAction, usesScreenshotPixels } from '../call/schema.js'
 import { frontAfterCard } from '../call/plan.js'
 import { factsLine, interruptedAfterActText, interruptedText } from '../call/words.js'
 import { takeScreenshot } from '../call/shot.js'
@@ -61,7 +61,11 @@ export async function sequenceRoad({ run, input, context, owner, signal, toolUse
       return finish()
     }
     const held = peekCheckedActApp(owner)
-    const decision = canUseTool && parentAssistantMessage ? await canUseTool(ComputerTool, step, context, parentAssistantMessage, toolUseId) : await ComputerTool.checkPermissions(step, context)
+    let decision = canUseTool && parentAssistantMessage ? await canUseTool(ComputerTool, step, context, parentAssistantMessage, toolUseId) : await ComputerTool.checkPermissions(step, context)
+    if (decision.behavior === 'allow' && peekCheckedActApp(owner) === held && ASK_ACTIONS.has(permissionAction(step))) {
+      const verdict = await ComputerTool.checkPermissions(step, context)
+      if (verdict.behavior === 'deny') decision = verdict
+    }
     const judged = peekCheckedActApp(owner)
     const check = judged !== null && judged !== held ? judged : null
     await settle(check?.front ? { ok: true, value: check.front } : undefined)
