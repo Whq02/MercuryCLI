@@ -25,7 +25,8 @@ mkdirSync(join(home, '.mercury'), { recursive: true })
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: OLD }
 
 const { keyIdOf, signArchive } = await import('../../src/platform/update-channel/artifactSigning.js')
-const { performUpdate } = await import('../../src/platform/update-channel/updateService.js')
+const { checkForUpdate, performUpdate } = await import('../../src/platform/update-channel/updateService.js')
+const { runQuietUpdateCheck } = await import('../../src/platform/update-channel/quietUpdateNotice.js')
 
 const pair = generateKeyPairSync('ed25519')
 const publicKeySpkiB64 = pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64')
@@ -126,6 +127,39 @@ try {
     seedInstalled(OLD)
     const record = mercury(['update', '--check', '--json'], github.url).json
     check('a newer release is judged by its own listing, which here names no signature file: removed', record.state === 'update-available' && (record.archiveSignature as { state?: string } | undefined)?.state === 'removed' && requestsIn(log).some(spendsTheLimit), `${JSON.stringify(record).slice(0, 400)} · ${requestsIn(log).join(' | ')}`)
+    await github.close()
+  }
+
+  console.log('── a redirect that names no readable tag ──')
+  {
+    const github = await spawnFixtureReleaseServer({ fixtures: released, latestTag: '%E0%A4%A' })
+    seedInstalled(OLD)
+    const said = mercury(['update', '--check'], github.url)
+    check('it is no answer: the listing judges as before', said.code === 0 && said.all.includes(`update available: v${NEW} (installed: ${OLD})`), said.all.slice(0, 400))
+    await github.close()
+  }
+
+  console.log('── releases/latest never answers and the listing does ──')
+  {
+    const github = await spawnFixtureReleaseServer({ fixtures: released, latestNeverAnswers: true })
+    seedInstalled(OLD)
+    const began = Date.now()
+    const said = mercury(['update', '--check'], github.url)
+    const took = Date.now() - began
+    check('mercury update --check leaves that page after its own short bound and answers from the listing, inside 20 s', said.code === 0 && said.all.includes(`update available: v${NEW} (installed: ${OLD})`) && took < 20_000, `${took} ms · ${said.all.slice(0, 300)}`)
+    Object.assign(process.env, { MERCURY_UPDATE_API_BASE_URL: github.url, MERCURY_GH_CMD: ABSENT_GH })
+    delete process.env.MERCURY_UPDATE_CHANNEL_REPO
+    const told: string[] = []
+    const noticed = await runQuietUpdateCheck({
+      check: () => checkForUpdate({ versionsDir, binDir: join(SCRATCH, 'bin'), shimPath: join(SCRATCH, 'bin', 'mercury'), isWindows: IS_WIN }, () => {}),
+      readCache: () => null,
+      writeCache: () => {},
+      notify: text => told.push(text),
+      now: Date.now,
+      runningVersion: OLD,
+      installedVersion: OLD,
+    })
+    check('the once-a-day notice still tells of the update inside its own bound', noticed === 'notified' && told.join() === `v${NEW} available — mercury update`, `${noticed} · ${told.join(' | ')}`)
     await github.close()
   }
 

@@ -14,6 +14,7 @@ import { passedOver } from '../errors/passedOver.js'
 const DEFAULT_API_BASE_URL = 'https://api.github.com'
 const DEFAULT_WEB_BASE_URL = 'https://github.com'
 const LISTING_SILENCE_MS = 30_000
+const LATEST_SILENCE_MS = 5_000
 const DOWNLOAD_SILENCE_MS = 90_000
 const MAX_LISTING_BYTES = 20 * 1024 * 1024
 
@@ -278,7 +279,7 @@ async function latestFullRelease(slug: string): Promise<ReturnType<typeof releas
   const releases = `${channelWebBaseUrl()}/${slug}/releases`
   let got: { response: Response; deadline: InactivityDeadline }
   try {
-    got = await anonymousGet(`${releases}/latest`, { seam: 'newest release lookup', advice: 'check your network and rerun `mercury update`', limitMs: LISTING_SILENCE_MS, accept: '*/*', redirect: 'manual' })
+    got = await anonymousGet(`${releases}/latest`, { seam: 'newest release lookup', advice: 'check your network and rerun `mercury update`', limitMs: LATEST_SILENCE_MS, accept: '*/*', redirect: 'manual' })
   } catch (error) {
     passedOver(error)
     return null
@@ -286,7 +287,7 @@ async function latestFullRelease(slug: string): Promise<ReturnType<typeof releas
   got.deadline.cancel()
   discardBody(got.response)
   const tag = /\/releases\/tag\/([^/?#]+)$/.exec(got.response.headers.get('location') ?? '')?.[1]
-  const latest = tag === undefined ? null : releaseByItsTag(decodeURIComponent(tag), `${releases}/download`)
+  const latest = tag === undefined ? null : releaseByItsTag(tag, `${releases}/download`)
   return latest !== null && latest.version.label === '' ? latest : null
 }
 

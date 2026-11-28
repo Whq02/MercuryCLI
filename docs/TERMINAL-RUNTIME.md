@@ -244,12 +244,13 @@ The activation law:
 Every refusal leaves the active installation untouched and names its
 recovery. Output lines never carry GitHub access material.
 
-A once-a-day update notice performs the same
-release-list read after the first screen paint, stays silent on network errors, and
+A once-a-day update notice performs the same lookup after the first screen
+paint (the repository's newest-release page first, its release list when that
+page does not settle it or has not answered in five seconds), stays silent on network errors, and
 shows one notice (`"vX.Y.Z available — mercury update"`) that clears
 automatically once the installed version overtakes it.
 The notice names a release newer than the running
-build: the listing is compared against the managed install's
+build: the release found is compared against the managed install's
 pointer, and a build running ahead of its pointer shows nothing. The home screen reads the same cache and shows
 `"vX.Y.Z available · mercury update"` in its bottom-right corner
 once per newer release: the cache records the version shown on the home screen,
