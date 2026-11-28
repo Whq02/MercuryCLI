@@ -18,7 +18,7 @@ export function createHyperlink(
   return `${OSC8_START}${url}${OSC8_END}${text}${OSC8_START}${OSC8_END}`
 }
 
-export function linkifyCodeUrls(text: string): string {
+function linkified(text: string, wrap: (url: string, shown: string) => string): string {
   if (!supportsHyperlinks() || !text.includes('http') || text.includes(OSC8_START)) return text
   const escapes = ansiRegex()
   const offsets: number[] = []
@@ -42,6 +42,14 @@ export function linkifyCodeUrls(text: string): string {
     if (url === 'http://' || url === 'https://') continue
     inserts.push({ start: offsets[match.index]!, end: offsets[match.index + url.length - 1]! + 1, url })
   }
-  for (const { start, end, url } of inserts.reverse()) text = text.slice(0, start) + OSC8_START + url + OSC8_END + text.slice(start, end) + OSC8_START + OSC8_END + text.slice(end)
+  for (const { start, end, url } of inserts.reverse()) text = text.slice(0, start) + wrap(url, text.slice(start, end)) + text.slice(end)
   return text
+}
+
+export function linkifyCodeUrls(text: string): string {
+  return linkified(text, (url, shown) => OSC8_START + url + OSC8_END + shown + OSC8_START + OSC8_END)
+}
+
+export function linkifyUrls(text: string): string {
+  return linkified(text, (url, shown) => createHyperlink(url, shown))
 }

@@ -357,6 +357,9 @@ add('isTurnCutText', 'pair', () => CUT_ROWS.map(t => M.isTurnCutText(t)));
 add('createSyntheticUserCaveatMessage', 'basic', () =>
   snapSafe(() => M.createSyntheticUserCaveatMessage('caveat body' as never)),
 );
+add('createCommandAnswerMessage', 'basic', () =>
+  snapSafe(() => M.createCommandAnswerMessage('<local-command-stdout>usage: /foo <name></local-command-stdout>')),
+);
 add('createModelSwitchBreadcrumbs', 'basic', () =>
   snapSafe(() => M.createModelSwitchBreadcrumbs('opus' as never, 'sonnet' as never)),
 );

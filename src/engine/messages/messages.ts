@@ -27,6 +27,7 @@ export { deriveShortMessageId, deriveUUID } from '../message-shapes/identity.js'
 export {
   createAssistantAPIErrorMessage,
   createAssistantMessage,
+  createCommandAnswerMessage,
   createModelSwitchBreadcrumbs,
   createProgressMessage,
   createSyntheticUserCaveatMessage,

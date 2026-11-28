@@ -183,7 +183,7 @@ export function createCloseUsageMessage(input: { closeState: Rows.SystemCloseUsa
 }
 
 export function createCommandInputMessage(content: string): Rows.SystemLocalCommandMessage {
-  return systemRow('local_command', { level: 'info', content })
+  return systemRow('local_command', { level: 'info', content, asWritten: true })
 }
 
 export function createScheduledTaskFireMessage(content: string): Rows.SystemScheduledTaskFireMessage {

@@ -32,6 +32,7 @@ import {
 } from '../attachments/attachments.js'
 import { isFullscreenEnvEnabled } from '../../screen/fullscreen-layout/fullscreen.js'
 import {
+  createCommandAnswerMessage,
   createCommandInputMessage,
   createSyntheticUserCaveatMessage,
   createSystemMessage,
@@ -344,7 +345,7 @@ async function executePromptCommand(
     return {
       messages: [
         echoed,
-        createUserMessage({ content: stderrWrapped(String(error)) }),
+        createCommandAnswerMessage(stderrWrapped(String(error))),
       ],
       shouldStartTurn: false,
     }
@@ -436,7 +437,7 @@ async function runForkedPromptCommand(
   } catch (error) {
     logError(error)
     return {
-      messages: [echoed, createUserMessage({ content: stderrWrapped(String(error)) })],
+      messages: [echoed, createCommandAnswerMessage(stderrWrapped(String(error)))],
       shouldStartTurn: false,
     }
   }
@@ -663,9 +664,7 @@ async function runLocalJsxCommand(
       finish({
         messages: [
           echoed,
-          createUserMessage({
-            content: stdoutWrapped(resultText ?? NO_CONTENT_MESSAGE),
-          }),
+          createCommandAnswerMessage(stdoutWrapped(resultText ?? NO_CONTENT_MESSAGE)),
           ...metaMessages,
         ],
         ...forwarded,

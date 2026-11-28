@@ -6,6 +6,10 @@ import { earlierReleasesCount } from '../../boot/releaseNotes.js'
 import { ctrlOToExpandHint } from './ctrlOToExpandHint.js'
 import { Markdown } from './Markdown.js'
 import { MessageResponse } from '../../tools/kit/MessageResponse.js'
+import { linkifyUrls } from '../../platform/text/hyperlink.js'
+import { stripTerminalControls } from '../../platform/text/strings.js'
+import { color } from '../theme/color.js'
+import { useTheme } from '../theme/ThemeProvider.js'
 
 const CLOUD_LAUNCH_LEAD = /^([◇◆]) /
 
@@ -54,8 +58,20 @@ function foldedEarlierReleases(text: string, verbose: boolean): Folded {
   return { shown: lines.slice(0, at).join('\n').trimEnd(), fold: `${lines[at]!.trim()} ${ctrlOToExpandHint()}` }
 }
 
-function FoldedMarkdown({ shown, fold }: Folded): React.ReactNode {
-  const body = <Markdown literalBackslashes>{shown}</Markdown>
+const CODE_SPAN = /(`[^`\n]+`)/
+
+function Written({ children }: { children: string }): React.ReactNode {
+  const [theme] = useTheme()
+  const parts = stripTerminalControls(children).split(CODE_SPAN)
+  return (
+    <Text color="text" wrap="wrap">
+      {parts.map((part, index) => (index % 2 === 1 ? color('info', theme)(part.slice(1, -1)) : linkifyUrls(part))).join('')}
+    </Text>
+  )
+}
+
+function FoldedAnswer({ shown, fold, asWritten }: Folded & { asWritten: boolean }): React.ReactNode {
+  const body = asWritten ? <Written>{shown}</Written> : <Markdown literalBackslashes>{shown}</Markdown>
   return (
     <MessageResponse>
       {fold === null ? (
@@ -70,14 +86,14 @@ function FoldedMarkdown({ shown, fold }: Folded): React.ReactNode {
   )
 }
 
-function Stream({ text, verbose }: { text: string; verbose: boolean }): React.ReactNode {
+function Stream({ text, verbose, asWritten }: { text: string; verbose: boolean; asWritten: boolean }): React.ReactNode {
   const notice = noticeOf(text)
-  return notice ? <CloudLaunchNotice {...notice} /> : <FoldedMarkdown {...foldedEarlierReleases(text, verbose)} />
+  return notice ? <CloudLaunchNotice {...notice} /> : <FoldedAnswer {...foldedEarlierReleases(text, verbose)} asWritten={asWritten} />
 }
 
 const taggedText = (content: string, tag: string): string => (extractTag(content, tag) ?? '').trim()
 
-export function UserLocalCommandOutputMessage({ content, verbose = false }: { content: string; verbose?: boolean }): React.ReactNode {
+export function UserLocalCommandOutputMessage({ content, verbose = false, asWritten = false }: { content: string; verbose?: boolean; asWritten?: boolean }): React.ReactNode {
   const streams = [LOCAL_COMMAND_STDOUT_TAG, LOCAL_COMMAND_STDERR_TAG].map(tag => taggedText(content, tag)).filter(text => text !== '')
   if (streams.length === 0) {
     return (
@@ -89,7 +105,7 @@ export function UserLocalCommandOutputMessage({ content, verbose = false }: { co
   return (
     <Box flexDirection="column">
       {streams.map((text, index) => (
-        <Stream key={index} text={text} verbose={verbose} />
+        <Stream key={index} text={text} verbose={verbose} asWritten={asWritten} />
       ))}
     </Box>
   )
