@@ -30,9 +30,15 @@ are resolved afresh before the act at depth 32 and 2000 elements unless you
 pass smaller `depth` or `limit` values; larger values clamp to those caps with
 a note in the result. `find` accepts the same target and
 returns matching numbered rows without an image. `ref: 7` on a mouse action
-uses row `[7]` from the latest `tree` or `find`. References are checked again
-before input; a missing element or a new tree read makes the old reference
-unusable. `root: 7` or `root: { role: "AXApplicationDialog", name: "Settings" }`
+uses row `[7]` of a `tree` or `find` of the same window, the latest or an
+earlier one. A reference names the element it was read as, not its place, and
+is checked again before input. An element whose own text is the only one of its
+kind in the window is acted on wherever it now stands. One with look-alikes,
+with no text of its own, or in a window too long to be read whole is acted on
+where it stood: by a reference of the latest read unless both its own text and
+the text around it have changed, by an earlier one only while every text of the
+window reads as it did. Otherwise the reference is refused and asks for a fresh
+read; it never acts on another element. `root: 7` or `root: { role: "AXApplicationDialog", name: "Settings" }`
 limits a tree or find read to that subtree; an ambiguous root takes `nth` the
 same way a target does.
 
@@ -71,10 +77,10 @@ sliders and progress bars are exempt from the strip rule. A human-verification
 checkbox below the fold is a challenge like a visible one: the captcha rule
 applies before any scroll. `tree`, `find` and `read` address such an element
 without scrolling. Two identical siblings (two “Review” buttons squashed to the
-same strip) keep separate `ref`s; once the list has changed (a row scrolled into
-view, a row added or removed anywhere above it) a `ref` asks for a fresh `find`
-instead of acting on whatever moved into its place; a `find` that matches
-nothing leaves the refs you hold in place. A `drag` names both ends as targets
+same strip) keep separate `ref`s; once their list has changed (a row scrolled
+into view, a row added or removed anywhere above them) such a `ref` asks for a
+fresh `find` instead of acting on whatever moved into its place; a `find` that
+matches nothing leaves the refs you hold in place. A `drag` names both ends as targets
 when either is scrolled out of view; a pixel end would be stale after the
 scroll.
 

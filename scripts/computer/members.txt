@@ -21,6 +21,7 @@ prove-computer-page-note.ts
 prove-computer-picture-budget.ts
 prove-computer-read-focus.ts
 prove-computer-readiness.ts
+prove-computer-refs-across-reads.ts
 prove-computer-refusals.ts
 prove-computer-retention.ts
 prove-computer-root-and-label.ts
