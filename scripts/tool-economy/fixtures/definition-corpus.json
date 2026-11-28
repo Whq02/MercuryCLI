@@ -1,5 +1,5 @@
 {
-  "base": "9297256f279122c40a30f32994a8c3754c299ecd",
+  "base": "2ae850265a015df3f42b083f5e91b0d601f748e8",
   "model": "gpt-6-astra",
   "definitions": [
     {
@@ -3303,7 +3303,7 @@
             "additionalProperties": false
           },
           "ref": {
-            "description": "Node id from a tree/find of this window; refused once it is gone or could be another element; alternative to target or x/y.",
+            "description": "Node id from a tree/find of this window (may go stale as the window changes); alternative to target or x/y.",
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991
