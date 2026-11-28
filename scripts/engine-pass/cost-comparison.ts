@@ -14,50 +14,17 @@ export function fiveRunMedians(runs: ReadonlyArray<Run>): Record<string, number>
   return Object.fromEntries(keys.map(key => [key, median(runs.map(run => run.metrics[key]!))]))
 }
 
-const isTiming = (metric: string): boolean => metric.endsWith('Ms')
+type CostRow =
+  | { kind: 'exact'; metric: string; base: number; tip: number; pass: boolean }
+  | { kind: 'measured'; metric: string; base: number; tip: number }
 
-export function trimmedSpread(values: readonly number[]): number {
-  assert.equal(values.length, 5, 'the spread is read over five runs')
-  const sorted = values.toSorted((a, b) => a - b)
-  return sorted[3]! - sorted[1]!
-}
-
-export function timingNoise(...sides: ReadonlyArray<ReadonlyArray<Run>>): Record<string, number> {
-  const noise: Record<string, number> = {}
-  for (const side of sides) {
-    const medians = fiveRunMedians(side)
-    for (const metric of Object.keys(medians)) {
-      if (!isTiming(metric)) continue
-      const spread = trimmedSpread(side.map(run => run.metrics[metric]!))
-      noise[metric] = Math.max(noise[metric] ?? 0, spread)
-    }
-  }
-  return noise
-}
-
-export const RELATIVE_FLOOR = 0.15
-
-export function boxFloors(base: Record<string, number>, ...sides: ReadonlyArray<ReadonlyArray<Run>>): Record<string, { spread: number; relative: number; floor: number }> {
-  const noise = timingNoise(...sides)
-  const floors: Record<string, { spread: number; relative: number; floor: number }> = {}
-  for (const metric of Object.keys(noise)) {
-    const reading = base[metric]
-    assert.ok(reading !== undefined && Number.isFinite(reading) && reading >= 0, 'a base reading is required for every timing floor')
-    const relative = RELATIVE_FLOOR * reading
-    floors[metric] = { spread: noise[metric]!, relative, floor: Math.max(noise[metric]!, relative) }
-  }
-  return floors
-}
-
-export function costRows(base: Record<string, number>, tip: Record<string, number>, noise: Record<string, number> = {}): Array<{ metric: string; base: number; tip: number; floor: number; pass: boolean }> {
+export function costRows(base: Record<string, number>, tip: Record<string, number>): CostRow[] {
   assert.deepEqual(Object.keys(tip).sort(), Object.keys(base).sort(), 'base and tip must measure the same metrics')
   assert.ok(Object.keys(base).length > 0, 'no empty comparison')
-  return Object.keys(base).sort().map(metric => {
+  return Object.keys(base).sort().map((metric): CostRow => {
     const before = base[metric]!
     const after = tip[metric]!
     assert.ok(Number.isFinite(before) && before >= 0 && Number.isFinite(after) && after >= 0, 'invalid comparison value')
-    const floor = isTiming(metric) ? noise[metric] ?? 0 : 0
-    assert.ok(Number.isFinite(floor) && floor >= 0, 'invalid noise floor')
-    return { metric, base: before, tip: after, floor, pass: after <= before + floor }
+    return metric.endsWith('Ms') ? { kind: 'measured', metric, base: before, tip: after } : { kind: 'exact', metric, base: before, tip: after, pass: after <= before }
   })
 }
