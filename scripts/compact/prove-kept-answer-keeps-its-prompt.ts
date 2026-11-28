@@ -22,7 +22,8 @@ const { countOperatorTurns } = await import('../../src/engine/message-shapes/ope
 const { foldedWorkOf } = await import('../../src/engine/compaction/foldConversation.ts')
 const { createAssistantMessage, createUserInterruptionMessage, createUserMessage } = await import('../../src/engine/message-shapes/factories.ts')
 const { createFoldBoundaryMessage } = await import('../../src/engine/message-shapes/systemMessages.ts')
-const { deriveTranscriptRows } = await import('../../src/screen/concourse/workerTranscriptFold.ts')
+const { deriveTranscriptRows, foldWorkerRecord, mergeFoldedMessages } = await import('../../src/screen/concourse/workerTranscriptFold.ts')
+const { openWorkerTranscript } = await import('../../src/screen/concourse-model/workerTranscript.ts')
 const { isNavigableMessage } = await import('../../src/screen/messages/messageActions.tsx')
 const { formatClock } = await import('../../src/engine/message-shapes/replyAddress.ts')
 
@@ -40,7 +41,8 @@ const j = (value: unknown): string => JSON.stringify(value)
 
 type Receipt = NonNullable<FoldMetadata['work']>['receipts'][number] & { prompt?: { timestamp: string; text: string } }
 type Composed = RenderableMessage | { type: 'folded_prompt'; uuid: string; timestamp: string; text: string }
-type Reading = { loaded: Message[]; shown: Message[]; composed: Composed[]; mirrored: Composed[]; frame: string; plan: string; prompts: Receipt[] }
+type Reading = { file: string; loaded: Message[]; shown: Message[]; composed: Composed[]; frame: string; plan: string; prompts: Receipt[] }
+const MIRROR_CAP = 500
 
 function textOf(row: Composed | Message): string {
   if (row.type === 'folded_prompt') return row.text
@@ -53,6 +55,22 @@ const squashed = (frame: string): string[] => frame.split('\n').filter(line => l
 const once = (frame: string, words: string): boolean => frame.split(words).length === 2
 const sorted = (rows: readonly Message[]): string => j(rows.map(row => row.uuid).sort())
 const others = (rows: readonly Composed[]): string => j(rows.filter(row => row.type !== 'folded_prompt').map(row => (row.type === 'turn_receipt' ? row : [row.type, row.uuid])))
+
+function mirrorListOf(file: string, cap: number): Message[] {
+  let list: Message[] = []
+  let seq = 0
+  openWorkerTranscript(file, (records, rewound) => {
+    function* folded(): Generator<Message> {
+      for (const record of records) {
+        const message = foldWorkerRecord(record, `attach-e${seq++}`)
+        if (message !== null) yield message
+      }
+    }
+    list = mergeFoldedMessages(rewound ? [] : list, folded(), cap)
+  }, cap)
+  return list
+}
+const mirrorOf = (file: string, cap: number): Composed[] => deriveTranscriptRows(mirrorListOf(file, cap), []).collapsed as Composed[]
 
 function kept(file: string, label: string): string {
   const dir = join(home, 'marks', label)
@@ -81,7 +99,7 @@ async function read(file: string, sid: string): Promise<Reading> {
   const resumed = await loadConversationForResume(sid, file)
   const boundary = loaded.find(row => row.type === 'system' && row.subtype === 'compact_boundary')
   const receipts = (boundary?.type === 'system' && boundary.subtype === 'compact_boundary' ? boundary.compactMetadata.work?.receipts ?? [] : []) as Receipt[]
-  return { loaded, shown, composed, mirrored: deriveTranscriptRows(shown, []).collapsed as Composed[], frame: await frameOf(shown, 100), plan: j(requestConversationPlan(resumed?.messages ?? [], [], 'anthropic').messages.map(row => [row.type, row.message.content])), prompts: receipts.filter(receipt => receipt.prompt !== undefined) }
+  return { file, loaded, shown, composed, frame: await frameOf(shown, 100), plan: j(requestConversationPlan(resumed?.messages ?? [], [], 'anthropic').messages.map(row => [row.type, row.message.content])), prompts: receipts.filter(receipt => receipt.prompt !== undefined) }
 }
 
 type Mark = { now: Reading; before: Reading }
@@ -106,7 +124,11 @@ function paintedOnce(label: string, mark: Mark, prompt: string, firstKept: strin
   const clock = formatClock(now.prompts[0]?.prompt?.timestamp)
   check(`${label}: the prompt's line carries the clock of the moment it was sent, as a prompt's row does`, clock !== null && (frame.split('\n').find(line => line.includes(`❯ ${prompt}`)) ?? '').includes(`${clock} `), `the clock ${String(clock)}; the line ${j(frame.split('\n').find(line => line.includes(`❯ ${prompt}`)) ?? null)}`)
   check(`${label}: nothing else on the screen moves: every other row, every receipt whole and every other painted line are what a fold line without the prompt gives`, others(now.composed) === others(before.composed) && j(squashed(frame).filter(line => !line.includes(`❯ ${prompt}`))) === j(squashed(before.frame)), `${now.composed.length} rows against ${before.composed.length}`)
-  check(`${label}: the Session Manager's mirror of the session composes the same one row`, j(now.mirrored.filter(each => each.type === 'folded_prompt')) === j(row) && row.length === 1, shape(now.mirrored.slice(0, 6)))
+  const whole = mirrorListOf(now.file, MIRROR_CAP)
+  const mirrored = mirrorOf(now.file, MIRROR_CAP)
+  check(`${label}: the Session Manager's mirror reads the whole file, so it holds the turn's own prompt and lays no second one`, mirrored.filter(each => textOf(each) === prompt).length === 1 && !mirrored.some(each => each.type === 'folded_prompt') && whole.some(each => each.type === 'system' && each.subtype === 'compact_boundary'), shape(mirrored.filter(each => textOf(each) === prompt || each.type === 'folded_prompt')))
+  const cut = mirrorOf(now.file, whole.length - whole.findIndex(each => textOf(each) === prompt) - 1)
+  check(`${label}: the mirror's list cut by its cap inside that turn lays none either: there the kept rows stand before the fold line, in the middle of the turn`, !cut.some(each => each.type === 'folded_prompt' || textOf(each) === prompt) && cut.some(each => each.type === 'system' && each.subtype === 'compact_boundary'), shape(cut.slice(0, 8)))
   check(`${label}: the row is the painter's alone: the screen's row list holds the loaded rows and no other, its count of operator turns and the request a resume builds are what they were, and the cursor that edits and rewinds cannot land on it`, sorted(now.shown) === sorted(now.loaded) && countOperatorTurns(now.shown) === countOperatorTurns(before.shown) && !now.shown.some(each => textOf(each) === prompt) && now.plan === before.plan && now.plan.length > 2 && row.every(each => !isNavigableMessage(each as RenderableMessage)), `${countOperatorTurns(now.shown)} operator turns against ${countOperatorTurns(before.shown)}; the plans ${now.plan === before.plan ? 'agree' : 'differ'}`)
   check(`${label}: a fold line without the prompt (as 1.1.0 and 1.1.1 write it) paints as it did: no prompt row`, !before.composed.some(each => each.type === 'folded_prompt') && !before.frame.includes(`❯ ${prompt}`) && before.frame.includes(firstKept), shape(before.composed.slice(0, 6)))
   if (receiptWords !== undefined) check(`${label}: the turn's receipt reads the same with the prompt above it`, once(frame, receiptWords) && once(before.frame, receiptWords), `${frame.split(receiptWords).length - 1} in the frame, ${before.frame.split(receiptWords).length - 1} without the prompt`)
@@ -158,6 +180,12 @@ try {
     }
     check('a turn that began before an earlier fold keeps the prompt that fold stamped', j(promptsOf(earlier({ timestamp: p1.timestamp, text: 'FIRST-PROMPT' }), [a1, p2, a2])) === j([{ timestamp: p1.timestamp, text: 'FIRST-PROMPT' }]), j(promptsOf(earlier({ timestamp: p1.timestamp, text: 'FIRST-PROMPT' }), [a1, p2, a2])))
     check('and carries none where that fold stamped none (a fold 1.1.1 made): nothing is invented', promptsOf(earlier(undefined), [a1, p2, a2]).length === 0, j(promptsOf(earlier(undefined), [a1, p2, a2])))
+    const line = stamped(createFoldBoundaryMessage('manual', 50_000), 5)
+    line.compactMetadata.work = { receipts: [{ beforeUuid: a2.uuid, anchorUuid: p2.uuid, counts: zero, prompt: { timestamp: p2.timestamp, text: 'SECOND-PROMPT' } } as Receipt], recap: { turns: 0, toolCounts: [], files: [], toolFailures: 0, failedToolUseIds: [] } }
+    const laid = async (rows: Message[]): Promise<string[]> => ((await composedRowsOf(rows)).collapsed as Composed[]).filter(row => row.type !== 'turn_receipt').map(row => `${row.type}:${textOf(row)}`)
+    check('control: a list that begins at the fold line gets the row directly above the first kept row', j((await laid([line, summaryRow, a2])).slice(-2)) === j(['folded_prompt:SECOND-PROMPT', 'assistant:SECOND-REPLY']), j(await laid([line, summaryRow, a2])))
+    check('a list that also holds the rows from before the fold line gets none: the prompt is there in its own row', !(await laid([p1, a1, p2, line, summaryRow, a2])).some(row => row.startsWith('folded_prompt')), j(await laid([p1, a1, p2, line, summaryRow, a2])))
+    check('a list that holds the kept row before the fold line gets none: that row is not the head of what the fold kept there', !(await laid([a2, line, summaryRow])).some(row => row.startsWith('folded_prompt')), j(await laid([a2, line, summaryRow])))
   }
 } finally {
   removeScratch(home)

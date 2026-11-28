@@ -335,18 +335,23 @@ function foldedPromptOf(opener: Message): FoldReceipt['prompt'] {
 
 export function injectFoldedPrompts(messages: RenderableMessage[]): RenderableMessage[] {
   const carried = new Map<string, FoldedPromptMessage>()
+  let shown: Set<string | undefined> | undefined
   for (const receipt of foldWorkOf(messages)?.receipts ?? []) {
     if (receipt.prompt === undefined) continue
+    shown ??= new Set(messages.flatMap(m => rowsWithin(m).map(row => row.uuid)))
+    if (shown.has(receipt.anchorUuid) || shown.has(deriveUUID(receipt.anchorUuid as Message['uuid'], 0))) continue
     const row: FoldedPromptMessage = { type: 'folded_prompt', uuid: `${receipt.anchorUuid}-folded-prompt`, ...receipt.prompt }
     carried.set(receipt.beforeUuid, row)
     carried.set(deriveUUID(receipt.beforeUuid as Message['uuid'], receipt.blockIndex ?? 0), row)
   }
   if (carried.size === 0) return messages
   const out: RenderableMessage[] = []
+  let behindFoldLine = false
   for (const m of messages) {
-    const prompt = rowsWithin(m).map(row => (row.uuid === undefined ? undefined : carried.get(row.uuid))).find(row => row !== undefined)
+    const prompt = behindFoldLine ? rowsWithin(m).map(row => (row.uuid === undefined ? undefined : carried.get(row.uuid))).find(row => row !== undefined) : undefined
     if (prompt !== undefined && !out.includes(prompt)) out.push(prompt)
     out.push(m)
+    behindFoldLine ||= m.type === 'system' && m.subtype === 'compact_boundary'
   }
   return out
 }
