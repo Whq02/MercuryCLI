@@ -144,18 +144,20 @@ export function buildBehaviourContract(parts: PromptParts): BehaviourContract {
 
 export type ContractRenderFamily = 'anthropic' | 'openai' | 'generic'
 
+function sectionsFor(contract: BehaviourContract, family: ContractRenderFamily): BehaviourSection[] {
+  return contract.sections.filter(
+    section =>
+      section.scope === 'all' ||
+      (section.scope === 'anthropic-only' && family === 'anthropic') ||
+      (section.scope === 'openai-only' && family === 'openai'),
+  )
+}
+
 export function renderContractSections(
   contract: BehaviourContract,
   family: ContractRenderFamily,
 ): string[] {
-  return contract.sections
-    .filter(
-      section =>
-        section.scope === 'all' ||
-        (section.scope === 'anthropic-only' && family === 'anthropic') ||
-        (section.scope === 'openai-only' && family === 'openai'),
-    )
-    .map(section => section.text)
+  return sectionsFor(contract, family).map(section => section.text)
 }
 
 export function renderAnthropicSections(contract: BehaviourContract): string[] {
@@ -164,6 +166,12 @@ export function renderAnthropicSections(contract: BehaviourContract): string[] {
 
 export function renderOpenaiInstructions(contract: BehaviourContract): string {
   return renderContractSections(contract, 'openai').join('\n\n')
+}
+
+export function renderOpenaiSystemText(contract: BehaviourContract): { reusable: string; turn: string } {
+  const sections = sectionsFor(contract, 'openai')
+  const render = (turn: boolean): string => sections.filter(section => (section.cacheClass === 'turn') === turn).map(section => section.text).join('\n\n')
+  return { reusable: render(false), turn: render(true) }
 }
 
 export function renderGenericInstructions(contract: BehaviourContract): string {

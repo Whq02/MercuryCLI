@@ -341,6 +341,7 @@ export function mapMessagesToOpenaiInput(
 interface BuildOpenaiRequestInput {
   model: string
   instructions?: string
+  developer?: string
   messages: readonly BridgeMessage[]
   tools?: readonly ApiShapedTool[]
   reasoningEffort?: string
@@ -374,10 +375,13 @@ export function buildOpenaiResponsesRequest(
   const searchTools = i.toolSearch ? [OPENAI_TOOL_SEARCH_TOOL] : []
   const composed = [...functionTools, ...hostedTools, ...searchTools]
   const tools = composed.length > 0 ? composed : undefined
-  const input = mapMessagesToOpenaiInput(i.messages, {
+  const turns = mapMessagesToOpenaiInput(i.messages, {
     imagesSupported: i.imagesSupported !== false,
     pdfSupported: i.pdfSupported === true,
   })
+  const input: OpenaiInputItem[] = i.developer && i.developer.trim() !== ''
+    ? [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: wellFormed(i.developer) }] }, ...turns]
+    : turns
   return {
     model: i.model,
     ...(i.instructions && i.instructions.trim() !== ''
