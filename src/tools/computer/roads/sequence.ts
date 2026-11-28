@@ -1,13 +1,15 @@
 import { isTerminalApplication, readTerminalText } from '../terminalText.js'
 import { WEB_CONTENT_NOTICE } from '../../shell/webContent.js'
-import type { PermissionDecision } from '../../../permissions/rules/permissions.js'
+import type { PermissionDecisionReason } from '../../../permissions/rules/permissions.js'
 import { appApproved, peekCheckedActApp, screenOf } from '../../../integrations/desktop/desktopSession.js'
+import type { DesktopAnswer, DesktopApplication } from '../../../integrations/desktop/driver.js'
 import { type DesktopObservation, STATE_LINE, observationChanged, readObservation, stateWord, treeObservation } from '../fastRoad.js'
-import { ACT_ACTIONS, type Input, SCREENSHOT_SUPERSEDED, SCREENSHOT_UNSEEN, definitelyTakesImage, permissionAction, usesScreenshotPixels } from '../call/schema.js'
+import { ACT_ACTIONS, ASK_ACTIONS, type Input, SCREENSHOT_SUPERSEDED, SCREENSHOT_UNSEEN, definitelyTakesImage, permissionAction, usesScreenshotPixels } from '../call/schema.js'
 import { frontAfterCard } from '../call/plan.js'
-import { interruptedAfterActText, interruptedText } from '../call/words.js'
+import { factsLine, interruptedAfterActText, interruptedText } from '../call/words.js'
 import { takeScreenshot } from '../call/shot.js'
 import type { ScreenMap } from '../screenMap.js'
+import { factsOwed } from './act.js'
 import type { ComputerAnswer, RoadNeeds } from './needs.js'
 
 async function preflightUnseenScreenshot(driver: RoadNeeds['driver'], input: Input, steps: Input[]): Promise<Input | null> {
@@ -27,7 +29,14 @@ export async function sequenceRoad({ run, input, context, owner, signal, toolUse
     run.outcome = 'failed'
     return finish()
   }
+  const unasked: ReadonlySet<PermissionDecisionReason['type'] | undefined> = new Set([undefined, 'mode', 'rule', 'bypassedAsk'])
   const lines: string[] = []
+  let owed: string | null = null
+  const settle = async (front?: DesktopAnswer<DesktopApplication>): Promise<void> => {
+    if (owed === null) return
+    lines.push(`${owed} · ${await factsLine(driver, screenOf(owner), front)}`)
+    owed = null
+  }
   let completed = 0
   let afterState = ''
   let anyChanged = false
@@ -40,34 +49,41 @@ export async function sequenceRoad({ run, input, context, owner, signal, toolUse
   for (const step of steps) {
     if (signal.aborted) {
       await driver.releaseAll()
+      await settle()
       run.result = `sequence ${completed}/${steps.length} completed · ${interruptedText('sequence')}${lines.length ? `\n${lines.join('\n')}` : ''}`
       run.outcome = 'failed'
       return finish()
     }
     if (shotInSequence && usesScreenshotPixels(step)) {
+      await settle()
       run.result = `sequence ${completed}/${steps.length} completed · ${step.action} refused: ${SCREENSHOT_UNSEEN}; nothing further done\n${lines.join('\n')}`
       run.outcome = 'failed'
       return finish()
     }
-    let decision: PermissionDecision = await ComputerTool.checkPermissions(step, context)
-    if (decision.behavior !== 'deny') {
-      if (!canUseTool || !parentAssistantMessage) {
-        run.result = `sequence ${completed}/${steps.length} completed · a permission host is required for ${step.action}; run that act separately`
-        run.outcome = 'failed'
-        return finish()
-      }
-      decision = await canUseTool(ComputerTool, step, context, parentAssistantMessage, toolUseId)
+    const held = peekCheckedActApp(owner)
+    let decision = canUseTool && parentAssistantMessage ? await canUseTool(ComputerTool, step, context, parentAssistantMessage, toolUseId) : await ComputerTool.checkPermissions(step, context)
+    if (decision.behavior === 'allow' && peekCheckedActApp(owner) === held && ASK_ACTIONS.has(permissionAction(step))) {
+      const verdict = await ComputerTool.checkPermissions(step, context)
+      if (verdict.behavior === 'deny') decision = verdict
+    }
+    const judged = peekCheckedActApp(owner)
+    const check = judged !== null && judged !== held ? judged : null
+    await settle(check?.front ? { ok: true, value: check.front } : undefined)
+    if ((!canUseTool || !parentAssistantMessage) && decision.behavior !== 'deny') {
+      run.result = `sequence ${completed}/${steps.length} completed · a permission host is required for ${step.action}; run that act separately`
+      run.outcome = 'failed'
+      return finish()
     }
     if (decision.behavior !== 'allow') {
       run.result = `sequence ${completed}/${steps.length} completed · ${'message' in decision ? decision.message : 'permission not granted'}; nothing further done${lines.length ? `\n${lines.join('\n')}` : ''}`
       run.outcome = 'failed'
       return finish()
     }
-    const judged = peekCheckedActApp(owner)
     const reads = ACT_ACTIONS.has(step.action) || permissionAction(step) === 'tree'
     const last = completed === steps.length - 1
+    let known = check !== null && !check.asked && unasked.has(decision.decisionReason?.type) ? check.front : undefined
     if (firstBefore === null) {
-      let front = await driver.frontmostApplication()
+      let front = known !== undefined ? { ok: true as const, value: known } : await driver.frontmostApplication()
       const back = front.ok && reads && judged !== null && judged.action === step.action ? await frontAfterCard(driver, judged, front.value, signal) : null
       if (back !== null) {
         front = { ok: true, value: back.front }
@@ -76,6 +92,7 @@ export async function sequenceRoad({ run, input, context, owner, signal, toolUse
       mayRead = reads || (front.ok && (appApproved(owner, front.value.identity) || readable.has(front.value.identity)))
       firstBefore = front.ok ? { app: front.value } : {}
       if (mayRead && front.ok) firstBefore = await readObservation(driver, signal, false, front.value.identity, front.value)
+      known = firstBefore.app
     } else if (!mayRead && reads) {
       mayRead = true
     }
@@ -105,13 +122,16 @@ export async function sequenceRoad({ run, input, context, owner, signal, toolUse
       completed++
       continue
     }
-    const answer = await runStep(ACT_ACTIONS.has(step.action) ? { ...step, capture: false, settleMs: last ? input.settleMs : 0 } : step.action === 'wait' || step.action === 'focusApp' ? { ...step, capture: false } : step)
+    const ran: Input = ACT_ACTIONS.has(step.action) ? { ...step, capture: false, settleMs: last ? input.settleMs : 0 } : step.action === 'wait' || step.action === 'focusApp' ? { ...step, capture: false } : step
+    const answer = await runStep(ran, known)
     const stepLines = answer.data.result.split('\n').filter(line => line !== WEB_CONTENT_NOTICE)
     run.contentShown ||= stepLines.length !== answer.data.result.split('\n').length
     afterState = stepLines.find(line => STATE_LINE.test(line)) ?? ''
     anyChanged ||= afterState.startsWith('changed · ')
     anyScrolled ||= stepLines.some(line => line.includes('scrolled into view first'))
-    lines.push(stepLines.filter(line => !STATE_LINE.test(line)).join('\n'))
+    const said = stepLines.filter(line => !STATE_LINE.test(line)).join('\n')
+    if (answer.data.outcome === 'succeeded' && factsOwed(ran)) owed = said
+    else lines.push(said)
     if (answer.data.outcome !== 'succeeded') {
       run.result = `sequence ${completed}/${steps.length} completed\n${lines.join('\n')}`
       run.outcome = 'failed'
@@ -121,7 +141,10 @@ export async function sequenceRoad({ run, input, context, owner, signal, toolUse
     completed++
   }
   run.outcome = 'succeeded'
-  if (input.capture !== false && steps.at(-1)?.action !== 'screenshot') {
+  const captures = input.capture !== false && steps.at(-1)?.action !== 'screenshot'
+  const closing = owed === null ? undefined : await driver.frontmostApplication()
+  await settle(closing)
+  if (captures) {
     const shot = await takeScreenshot(owner, driver, context, toolUseId, undefined, input.label, signal, input.region, 0, undefined, input.full, input.scale, false, sameMessage, lastShotScreen)
     if (shot.ok) {
       adoptShot(shot)
@@ -134,7 +157,7 @@ export async function sequenceRoad({ run, input, context, owner, signal, toolUse
   }
   if (!signal.aborted) {
     const before = firstBefore ?? {}
-    const front = await driver.frontmostApplication()
+    const front = closing === undefined || captures ? await driver.frontmostApplication() : closing
     const after = mayRead && front.ok ? await readObservation(driver, signal, false, before.app?.identity ?? front.value.identity, front.value) : front.ok ? { app: front.value } : {}
     afterState = `${stateWord(before, after, anyChanged || observationChanged(before, after, !anyScrolled))} · ${treeObservation(after)}`
   }
