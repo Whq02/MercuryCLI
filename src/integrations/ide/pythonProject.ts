@@ -15,7 +15,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { venvPythonPath } from '../../platform/host-os/programs.js'
 
-type PythonEnvKind = 'explicit' | 'active-venv' | 'conda' | 'project-venv' | 'system'
+export type PythonEnvKind = 'explicit' | 'active-venv' | 'conda' | 'project-venv' | 'system'
 
 interface PythonInterpreterSelection {
   state: 'ok'

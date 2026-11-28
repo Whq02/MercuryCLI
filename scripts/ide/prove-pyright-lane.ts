@@ -29,7 +29,7 @@ function restore(...keys: string[]): void {
 
 const pyright = await import('../../src/integrations/lsp/pyrightLane.js')
 const ruff = await import('../../src/integrations/lsp/ruffLane.js')
-const { getMercuryLspServerSources } = await import('../../src/integrations/lsp/builtinServers.js')
+const { builtinImplementationInfo, getMercuryLspServerSources } = await import('../../src/integrations/lsp/builtinServers.js')
 const { getFlagSpec } = await import('../../src/platform/substrate/flagRegistry.js')
 
 console.log('============================================================')
@@ -159,6 +159,8 @@ section("(4b) a ruff in the project's own environment, with none on PATH")
     check("venv/bin/ruff and no ruff on PATH ⇒ available with the venv's path and version", found.available && found.ruffPath === inVenv && found.version === '0.8.1', JSON.stringify(found) + ` — probeRuff in src/integrations/lsp/ruffLane.ts must find ${inVenv} through pythonEnvironmentInterpreters (src/integrations/ide/pythonProject.ts) when PATH holds no ruff`)
     const row = runWithCwdOverride(project, () => ruff.builtinRuffServer())['mercury-ruff']
     check("the lane registers the venv's ruff as `ruff server`", row?.command === inVenv && row.args?.join(' ') === 'server' && row.workspaceFolder === project, JSON.stringify(row ?? null).slice(0, 200) + ' — builtinRuffServer in src/integrations/lsp/ruffLane.ts must register the ruff its probe found, rooted at the project')
+    const fromVenv = runWithCwdOverride(project, () => builtinImplementationInfo('mercury-ruff'))
+    check("the server status says the venv's ruff came from the project's venv", fromVenv?.source === 'project-venv' && fromVenv.version === '0.8.1', JSON.stringify(fromVenv) + ' — builtinImplementationInfo in src/integrations/lsp/builtinServers.ts must answer the source probeRuff found the ruff by (src/integrations/lsp/ruffLane.ts)')
 
     const absent = runWithCwdOverride(bare, () => ruff.probeRuff())
     check('no venv and no ruff on PATH ⇒ unavailable, the reason naming both places and the install', !absent.available && (absent.reason ?? '').includes("no ruff in the project's environment or on PATH (install: "), JSON.stringify(absent) + ' — the reason of probeRuff in src/integrations/lsp/ruffLane.ts must name both places it looked')
@@ -167,7 +169,8 @@ section("(4b) a ruff in the project's own environment, with none on PATH")
     process.env.PATH = onPathDir
     ruff._resetRuffProbeCacheForTesting()
     const kept = await runWithCwdOverride(project, () => ruff.primeRuffProbe())
-    check('a ruff on PATH still answers as in 1.1.1, the venv one beside it', kept.available && kept.ruffPath === onPath && kept.version === '0.9.2', JSON.stringify(kept) + ' — probeRuff in src/integrations/lsp/ruffLane.ts must keep the PATH ruff first: a setup that works on 1.1.1 is not moved to another ruff')
+    const fromPath = runWithCwdOverride(project, () => builtinImplementationInfo('mercury-ruff'))
+    check('a ruff on PATH still answers as in 1.1.1, the venv one beside it', kept.available && kept.ruffPath === onPath && kept.version === '0.9.2' && fromPath?.source === 'path', JSON.stringify(kept) + ' — probeRuff in src/integrations/lsp/ruffLane.ts must keep the PATH ruff first: a setup that works on 1.1.1 is not moved to another ruff')
   } finally {
     process.env.PATH = savedPath
     restore('VIRTUAL_ENV', 'CONDA_PREFIX')

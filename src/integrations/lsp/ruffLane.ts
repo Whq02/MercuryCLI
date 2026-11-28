@@ -7,7 +7,7 @@ import { resolveProgramInPath } from '../../platform/host-os/programs.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { languageServerEnv } from '../../platform/processes/subprocessEnv.js'
 import { whichSync } from '../../platform/processes/which.js'
-import { findPythonProjectRoot, pythonEnvironmentInterpreters } from '../ide/pythonProject.js'
+import { findPythonProjectRoot, pythonEnvironmentInterpreters, type PythonEnvKind } from '../ide/pythonProject.js'
 import { mercuryLspEnabled } from './mercuryLsp.js'
 import type { ScopedLspServerConfig } from './types.js'
 
@@ -18,6 +18,7 @@ const RUFF_SERVER_FLOOR: [number, number, number] = [0, 5, 3]
 interface RuffProbe {
   available: boolean
   ruffPath?: string
+  source?: PythonEnvKind | 'path'
   version?: string
   reason?: string
   probing?: true
@@ -85,30 +86,36 @@ function readVersion(bin: string): VersionResult | null {
   return entry.result
 }
 
+function findRuff(): Required<Pick<RuffProbe, 'ruffPath' | 'source'>> | null {
+  const onPath = whichSync('ruff')
+  if (onPath) return { ruffPath: onPath, source: 'path' }
+  for (const { command, envKind } of pythonEnvironmentInterpreters(findPythonProjectRoot(getCwd()).root)) {
+    const beside = resolveProgramInPath(join(dirname(command), 'ruff'), '')
+    if (beside) return { ruffPath: beside, source: envKind }
+  }
+  return null
+}
+
 export function probeRuff(): RuffProbe {
-  const bin =
-    whichSync('ruff') ??
-    pythonEnvironmentInterpreters(findPythonProjectRoot(getCwd()).root)
-      .map(interpreter => resolveProgramInPath(join(dirname(interpreter.command), 'ruff'), ''))
-      .find(beside => beside !== null)
-  if (!bin) {
+  const found = findRuff()
+  if (!found) {
     return {
       available: false,
       reason: "no ruff in the project's environment or on PATH (install: brew install ruff · pipx install ruff · uv tool install ruff) — lint/fix/format for Python stays off",
     }
   }
-  const version = readVersion(bin)
-  if (version === null) return { available: true, ruffPath: bin, probing: true }
-  if (!version.ok) return { available: false, ruffPath: bin, reason: version.reason }
+  const version = readVersion(found.ruffPath)
+  if (version === null) return { available: true, ...found, probing: true }
+  if (!version.ok) return { available: false, ...found, reason: version.reason }
   if (!versionAtLeast(version.version, RUFF_SERVER_FLOOR)) {
     return {
       available: false,
-      ruffPath: bin,
+      ...found,
       version: version.version,
       reason: `ruff ${version.version} predates \`ruff server\` (needs ≥${RUFF_SERVER_FLOOR.join('.')}) — upgrade ruff`,
     }
   }
-  return { available: true, ruffPath: bin, version: version.version }
+  return { available: true, ...found, version: version.version }
 }
 
 export async function primeRuffProbe(): Promise<RuffProbe> {

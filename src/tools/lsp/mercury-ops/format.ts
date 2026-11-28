@@ -59,7 +59,7 @@ async function resolveFormatOwner(
   const extension = extname(env.absolutePath).toLowerCase()
   const pythonRemedy =
     extension === '.py' || extension === '.pyi'
-      ? '\nFor Python, install ruff (the mercury-ruff companion advertises formatting and import organisation once the binary is on PATH).'
+      ? "\nFor Python, install ruff (the mercury-ruff companion advertises formatting and import organisation once the binary is in the project's environment or on PATH)."
       : ''
   return {
     refusal: `No claimant can ${want} this file:\n${reports.map(line => `  ${line}`).join('\n')}${pythonRemedy}`,
