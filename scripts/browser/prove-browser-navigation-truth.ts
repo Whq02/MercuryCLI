@@ -74,6 +74,15 @@ const html = (res: http.ServerResponse, status: number, body: string): void => {
 const routes = (url: string, res: http.ServerResponse): void => {
   if (url === '/two') return html(res, 200, '<title>truth-two</title><body><p>the second page</p></body>')
   if (url === '/five') return html(res, 500, '<title>truth-five</title><body><p>the server fell over</p></body>')
+  if (url === '/redir-load') return html(res, 200, `<title>checking</title><body><p>checking</p><script>addEventListener('load', () => location.replace('/final'))</script></body>`)
+  if (url.startsWith('/redir-out?')) return html(res, 200, `<title>checking</title><body><script>addEventListener('load', () => location.replace(${JSON.stringify(decodeURIComponent(url.slice('/redir-out?'.length)))}))</script></body>`)
+  if (url === '/links') return html(res, 200, '<title>links</title><body><a id="slow" href="/final">slow</a></body>')
+  if (url === '/final') {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+    res.write('<!doctype html><html><head><meta charset="utf-8">')
+    setTimeout(() => res.end('<title>Final</title></head><body><p>ready</p></body></html>'), 300)
+    return
+  }
   return html(res, 200, '<title>truth-one</title><body><h1>Truth One</h1><p>the first page</p></body>')
 }
 
@@ -123,6 +132,24 @@ hint = 'openOp and reloadOp in src/tools/browser/ops/navigateOps.ts must name th
   check('open names HTTP 500 in words', five.result.includes('HTTP 500'), five.result)
   const reload = await run({ op: 'reload' })
   check('reload names HTTP 500 in words', reload.result.includes('HTTP 500') && reload.result.includes('truth-five'), reload.result)
+}
+
+console.log('§3b a page that sends the browser on as it loads: open answers for the page it came to rest on, and a read waits for a body that is on its way')
+hint = 'openOp in src/tools/browser/ops/navigateOps.ts must wait for a navigation the page started as it loaded (navigationLanded in src/tools/browser/ops/settle.ts) before it reads the title and the body, and extractOp in src/tools/browser/ops/readOps.ts must read the body again once the page has landed when its first read fails'
+{
+  const opened = await run({ op: 'open', url: `${A}/redir-load` })
+  const read = await run({ op: 'extract', mode: 'text' })
+  check('[B2] open names the page the redirect landed on, with its title and its count of body text', opened.outcome === 'succeeded' && opened.result.startsWith(`open: ${A}/final [200] — Final (`) && opened.result.includes('\n  page: 5 chars of body text'), opened.result)
+  check('[B2] and the extract right behind it reads that page', read.outcome !== 'failed' && read.result === `extract text (body) at ${A}/final — 5 chars\nready`, read.result)
+  await run({ op: 'open', url: `${A}/links` })
+  const clicked = await run({ op: 'click', selector: '#slow' })
+  const behind = await run({ op: 'extract', mode: 'text' })
+  check('[B2] an extract of a page whose body has not arrived yet waits for it', clicked.result.includes(`navigated to ${A}/final`) && behind.outcome !== 'failed' && behind.result.endsWith('\nready'), `${clicked.result} | ${behind.result}`)
+  const b = await serve(0, routes)
+  const B = `http://127.0.0.1:${b.port}`
+  const crossed = await run({ op: 'open', url: `${A}/redir-out?${encodeURIComponent(`${B}/final`)}` })
+  check('[B2] a page that sends the browser on to another origin: open names that page and says the redirect crossed origins', crossed.outcome === 'succeeded' && crossed.result.startsWith(`open: ${B}/final [200] — Final (`) && crossed.result.includes(`\n  note: landed on ${B} (a redirect crossed origins — acts there will ask)`) && crossed.result.includes('\n  page: 5 chars of body text'), crossed.result)
+  await kill(b)
 }
 
 console.log('§4 back onto a dead server is the same failure')

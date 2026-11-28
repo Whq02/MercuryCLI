@@ -387,6 +387,13 @@ export function holdOf(session: Session): Hold {
   return sessionHolds.get(session)!
 }
 
+export function takeFront(hold: Hold, session: Session): void {
+  const covered = hold.front
+  hold.front = session
+  if (hold.attached !== null || covered === null || covered === session || typeof covered.page.emulateFocusedPage !== 'function') return
+  void covered.page.emulateFocusedPage(true).catch(passedOverAs(undefined))
+}
+
 export async function leaveHold(state: OwnerBrowserState, session: Session, moved = false): Promise<CloseOutcome> {
   const hold = holdOf(session)
   session.left = true
