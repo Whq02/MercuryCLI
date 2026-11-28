@@ -6,7 +6,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rea
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
-import { adoptGroundFamily, createSplashCore, emitCells, HEADSTD, WORD, MENU, MODEL_NAMES, GROUND, assembleCardRows, withProfilesRow, fmtAge, ACCENT_FAMILIES, DEFAULT_CRITTER, accentFamilyKeyOf, glowPhaseAt, glowSettled, GLOW_TICK_MS, WORD_W, cpWidth, MARK_RE, truecolorFingerprintOf, TRUECOLOR_QUERY, truecolorEchoOf, truecolorAskableOf, splashTierOf } from './splash-core.mjs'
+import { adoptGroundFamily, createSplashCore, emitCells, HEADSTD, WORD, MENU, MODEL_NAMES, GROUND, assembleCardRows, withProfilesRow, fmtAge, ACCENT_FAMILIES, DEFAULT_CRITTER, accentFamilyKeyOf, glowPhaseAt, glowSettled, GLOW_TICK_MS, WORD_W, cpWidth, MARK_RE, truecolorFingerprintOf, TRUECOLOR_QUERY, truecolorEchoOf, truecolorAskableOf, splashTierOf, isSessionFileName, isHuskTranscript } from './splash-core.mjs'
 
 const out = process.stdout
 
@@ -628,6 +628,13 @@ const projectDisplayName = dir => {
   return base || dir
 }
 
+const HUSK_WALK = 4
+const HUSK_MAX_BYTES = 64 * 1024
+function isHusk({ file, size }) {
+  if (size > HUSK_MAX_BYTES) return false
+  try { return isHuskTranscript(readHead(file, HUSK_MAX_BYTES)) } catch { return false }
+}
+
 function scanRecentProjects() {
   try {
     const root = join(CONFIG_HOME, 'projects')
@@ -647,26 +654,24 @@ function scanRecentProjects() {
           }
         } catch { }
       }
-      let newest = 0
-      let newestFile = null
+      const sessions = []
       for (const f of names) {
-        if (!f.endsWith('.jsonl')) continue
+        if (!isSessionFileName(f)) continue
         try {
           const st = statSync(join(dir, f))
-          if (st.mtimeMs > newest) {
-            newest = st.mtimeMs
-            newestFile = join(dir, f)
-          }
+          sessions.push({ file: join(dir, f), mtime: st.mtimeMs, size: st.size })
         } catch { }
       }
-      if (!newestFile) continue
-      perDir.push({ file: newestFile, mtime: Math.max(newest, card ? card.firstChatAt : 0), card })
+      sessions.sort((a, b) => b.mtime - a.mtime)
+      const kept = sessions.slice(0, HUSK_WALK).find(s => !isHusk(s)) ?? sessions[HUSK_WALK]
+      if (!kept) continue
+      perDir.push({ file: kept.file, mtime: Math.max(kept.mtime, card ? card.firstChatAt : 0), card })
     }
     perDir.sort((a, b) => b.mtime - a.mtime)
     const seen = []
     for (const e of perDir.slice(0, 32)) {
       let cwd = e.card ? e.card.dir : null
-      if (!cwd && e.file) {
+      if (!cwd) {
         try {
           const head = readHead(e.file)
           const m = /"cwd"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(head)
@@ -704,8 +709,6 @@ function scanRecentProjects() {
 }
 const recentSeen = scanRecentProjects()
 const recentLast = recentSeen[0] || null
-const recentProject =
-  recentSeen.find(s => s.dir !== process.cwd() && (!recentLast || s.dir !== recentLast.dir)) || null
 const cwdProject = recentSeen.find(s => s.dir === process.cwd()) || null
 
 let modelLabelCached = null

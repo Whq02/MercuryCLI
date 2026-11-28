@@ -26,6 +26,7 @@ CORE = str(REPO / 'assets' / 'splash' / 'splash-core.mjs')
 failures = 0
 
 EMPTY_HOME = tempfile.mkdtemp(prefix='splash-proof-home-empty.')
+SESSION_FILE = '00000000-0000-4000-8000-00000000a001.jsonl'
 
 
 def make_populated_home():
@@ -35,7 +36,7 @@ def make_populated_home():
         os.makedirs(cwd, exist_ok=True)
         pdir = os.path.join(home, 'projects', slug)
         os.makedirs(pdir, exist_ok=True)
-        with open(os.path.join(pdir, 'session.jsonl'), 'w') as f:
+        with open(os.path.join(pdir, SESSION_FILE), 'w') as f:
             f.write(json.dumps({'cwd': cwd}) + '\n')
     return home
 
@@ -374,7 +375,7 @@ projdir = tempfile.mkdtemp(prefix='splash-card-proj-')
 try:
     enc = projdir.replace('/', '-')
     os.makedirs(os.path.join(home2, 'projects', enc), exist_ok=True)
-    with open(os.path.join(home2, 'projects', enc, 'aaaa.jsonl'), 'w') as f:
+    with open(os.path.join(home2, 'projects', enc, SESSION_FILE), 'w') as f:
         f.write(json.dumps({'cwd': projdir, 'sessionId': 'aaaa', 'type': 'user'}) + '\n')
     env2 = {'MERCURY_HOME': home2, 'MERCURY_REDUCED_MOTION': '1', **INLINE}
     raw = run_pty(120, 50, env2)
@@ -484,7 +485,7 @@ home4 = tempfile.mkdtemp(prefix='splash-projects-home-')
 projA = tempfile.mkdtemp(prefix='splash-repo-alpha-')
 projB = tempfile.mkdtemp(prefix='splash-repo-beta-')
 try:
-    for i, (p, sid) in enumerate([(projA, 'aaaa'), (projB, 'bbbb')]):
+    for i, (p, sid) in enumerate([(projA, '00000000-0000-4000-8000-00000000aaaa'), (projB, '00000000-0000-4000-8000-00000000bbbb')]):
         enc = p.replace('/', '-')
         d = os.path.join(home4, 'projects', enc)
         os.makedirs(d, exist_ok=True)
@@ -1165,7 +1166,7 @@ def two_repo_home():
         os.makedirs(cwd, exist_ok=True)
         pdir = os.path.join(home, 'projects', slug)
         os.makedirs(pdir, exist_ok=True)
-        sess = os.path.join(pdir, 'session.jsonl')
+        sess = os.path.join(pdir, SESSION_FILE)
         with open(sess, 'w') as f:
             f.write(json.dumps({'cwd': cwd}) + '\n')
         t = time.time() - age_s
