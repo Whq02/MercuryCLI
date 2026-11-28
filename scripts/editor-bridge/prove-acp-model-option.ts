@@ -84,6 +84,7 @@ type ConfigOption = { id: string; category?: string; type?: string; currentValue
 type Harness = {
   agent: InstanceType<typeof acp.ClientContext>
   optionUpdates: Array<{ sessionId: string; configOptions: ConfigOption[] }>
+  said: string[]
   close: () => Promise<void>
 }
 
@@ -107,11 +108,13 @@ function harness(): Harness {
   })
   servers.push(server)
   const optionUpdates: Harness['optionUpdates'] = []
+  const said: string[] = []
   const conn = acp
     .client({ name: 'headless-harness' })
     .onNotification('session/update', ctx => {
       const update = ctx.params.update
       if (update.sessionUpdate === 'config_option_update') optionUpdates.push({ sessionId: String(ctx.params.sessionId), configOptions: update.configOptions as ConfigOption[] })
+      if (update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text') said.push(update.content.text)
     })
     .onRequest('session/request_permission', ctx => {
       const allow = ctx.params.options.find(option => option.kind === 'allow_once' || option.kind === 'allow_always')
@@ -121,6 +124,7 @@ function harness(): Harness {
   return {
     agent: conn.agent,
     optionUpdates,
+    said,
     close: async () => {
       conn.close()
       server.stdin!.end()
@@ -180,7 +184,7 @@ section(
 
 section(
   '§3 the harness\'s model step: a requested "<provider>/<model>" resolves to one of the values, session/set_config_option sets it, and the next prompt runs on it',
-  'the session/set_config_option handler in src/integrations/acp/server/sessionRequests.ts and setSessionModel in src/integrations/acp/server/modes.ts',
+  'the session/set_config_option handler in src/integrations/acp/server/sessionRequests.ts, setSessionModel in src/integrations/acp/server/modes.ts, and the command_output row in onRowOf in src/integrations/acp/childSession.ts',
 )
 const chosen = values.find(value => value !== offered?.currentValue) ?? ''
 {
@@ -194,6 +198,7 @@ const chosen = values.find(value => value !== offered?.currentValue) ?? ''
   check('a config_option_update carries the new value', await until(() => h.optionUpdates.some(update => update.sessionId === sessionId && modelOptionOf(update.configOptions)?.currentValue === chosen), 15_000), j(h.optionUpdates.length))
   const turn = await prompt(h, sessionId, 'MODEL-LEG-TWO say hi')
   check('the next prompt asks the provider for the chosen model', turn.stopReason === 'end_turn' && modelAskedFor('MODEL-LEG-TWO') === chosen, `${modelAskedFor('MODEL-LEG-TWO')} against ${chosen}`)
+  check('the change reached the client as the option alone: the agent said its two replies and nothing between them', j(h.said) === j(['first leg', 'second leg']), j(h.said))
 }
 
 section(

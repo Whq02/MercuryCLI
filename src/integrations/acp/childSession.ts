@@ -379,6 +379,7 @@ function onRowOf(this: MercuryChildSession, row: LooseRow): void {
       return
     }
     case 'command_output': {
+      if (row.command === '/model') return
       if (tagged === null && typeof row.text === 'string' && row.text !== '') this.handlers.onAssistantText(row.text)
       return
     }
