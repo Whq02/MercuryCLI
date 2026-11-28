@@ -127,32 +127,32 @@ else
   bad "a misspelt word is not refused (rc=$rc)" "$out"
 fi
 
-mk_suite pty-red pty ": >'$work/ran/pty-red'; echo pty-red-err >&2; exit 3"
-mk_suite pty-green pty ": >'$work/ran/pty-green'; exit 0"
+mk_suite pure-red pure ": >'$work/ran/pure-red'; echo pure-red-err >&2; exit 3"
+mk_suite pure-green pure ": >'$work/ran/pure-green'; exit 0"
 mk_suite z-drives pty ": >'$work/ran/z-drives'; exit 0"
-printf 'pty-red\t9\npty-green\t1\nzz-red\t9\naa-green\t1\nz-drives\t1\n' >"$work/seed.tsv"
+printf 'pure-red\t9\npure-green\t1\nzz-red\t9\naa-green\t1\nz-drives\t1\n' >"$work/seed.tsv"
 
 fresh
-plan_pty=$(runner MERCURY_GATE_JOBS=1 --only-class pty --plan-only); prc=$?
-plan_rel=$(runner MERCURY_GATE_JOBS=1 --without-class pty --plan-only); rrc=$?
-out_pty=$(gate MERCURY_GATE_JOBS=1 MERCURY_GATE_VERDICT_FILE="$work/verdict.json" bash scripts/run-all-suites.sh --only-class pty --keep-going); orc=$?
+plan_pure=$(runner MERCURY_GATE_JOBS=1 --only-class pure --plan-only); prc=$?
+plan_rest=$(runner MERCURY_GATE_JOBS=1 --without-class pure --plan-only); rrc=$?
+out_pure=$(gate MERCURY_GATE_JOBS=1 MERCURY_GATE_VERDICT_FILE="$work/verdict.json" bash scripts/run-all-suites.sh --only-class pure --keep-going); orc=$?
 bad_cls=$(runner MERCURY_GATE_JOBS=1 --only-class bogus --plan-only); brc1=$?
-both_cls=$(runner MERCURY_GATE_JOBS=1 --only-class pty --without-class cpu --plan-only); brc2=$?
+both_cls=$(runner MERCURY_GATE_JOBS=1 --only-class pure --without-class cpu --plan-only); brc2=$?
 if [ "$prc" = "0" ] && [ "$rrc" = "0" ] && [ "$orc" = "1" ] && [ "$brc1" = "2" ] && [ "$brc2" = "2" ] \
-   && [ "$plan_pty" = "$(printf 'pty-green\npty-red')" ] \
-   && [ "$plan_rel" = "$(printf 'aa-green\nzz-red')" ] \
-   && [ -e "$work/ran/pty-red" ] && [ -e "$work/ran/pty-green" ] \
+   && [ "$plan_pure" = "$(printf 'pure-green\npure-red')" ] \
+   && [ "$plan_rest" = "$(printf 'aa-green\nzz-red')" ] \
+   && [ -e "$work/ran/pure-red" ] && [ -e "$work/ran/pure-green" ] \
    && [ ! -e "$work/ran/aa-green" ] && [ ! -e "$work/ran/zz-red" ] && [ ! -e "$work/ran/z-drives" ] \
    && [ ! -e "$work/verdict.json" ] \
-   && [ "$(last "$out_pty" 2)" = "suites asked 2 · ran 2 · not launched 0" ] \
-   && has "$(last "$out_pty" 1)" '^❌ 1/2 RED: pty-red  ·  [0-9]+s total$'; then
-  ok "--only-class pty plans and runs the non-drive pty suites alone, keeps going with the count line, leaves verdict.json untouched, and refuses bad filters"
+   && [ "$(last "$out_pure" 2)" = "suites asked 2 · ran 2 · not launched 0" ] \
+   && has "$(last "$out_pure" 1)" '^❌ 1/2 RED: pure-red  ·  [0-9]+s total$'; then
+  ok "--only-class pure plans and runs one class of the release plan alone, the pty suite in neither half, keeps going with the count line, leaves verdict.json untouched, and refuses bad filters"
 else
-  bad "--only-class pty reading broke (prc=$prc rrc=$rrc orc=$orc brc=$brc1/$brc2)" "$plan_pty
+  bad "--only-class pure reading broke (prc=$prc rrc=$rrc orc=$orc brc=$brc1/$brc2)" "$plan_pure
 ---
-$plan_rel
+$plan_rest
 ---
-$out_pty"
+$out_pure"
 fi
 
 exit "$fail"
