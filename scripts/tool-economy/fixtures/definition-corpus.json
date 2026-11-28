@@ -1,5 +1,5 @@
 {
-  "base": "ad7a4fc40e9933ffa84c28d0d318ba8dee1e19d0",
+  "base": "9297256f279122c40a30f32994a8c3754c299ecd",
   "model": "gpt-6-astra",
   "definitions": [
     {
@@ -3257,7 +3257,7 @@
             "type": "boolean"
           },
           "full": {
-            "description": "Capture display instead of front window (including capture:true).",
+            "description": "Capture display instead of front window (including capture:true); later captures keep the last screenshot's frame and scale unless set.",
             "type": "boolean"
           },
           "pixels": {
