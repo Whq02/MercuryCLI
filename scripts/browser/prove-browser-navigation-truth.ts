@@ -76,7 +76,23 @@ const html = (res: http.ServerResponse, status: number, body: string): void => {
   res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
   res.end(body)
 }
+const neverAnswered: http.ServerResponse[] = []
 const routes = (url: string, res: http.ServerResponse): void => {
+  if (url === '/never') {
+    neverAnswered.push(res)
+    return
+  }
+  if (url === '/head-only') {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+    res.flushHeaders()
+    neverAnswered.push(res)
+    return
+  }
+  if (url === '/sent-on') return html(res, 200, `<title>sent on</title><body><p>before</p><script>addEventListener('load', () => location.replace('/never'))</script></body>`)
+  if (url === '/late-whole') {
+    setTimeout(() => html(res, 200, '<title>late whole</title><body><p>late and whole</p></body>'), 600)
+    return
+  }
   if (url === '/two') return html(res, 200, '<title>truth-two</title><body><p>the second page</p></body>')
   if (url === '/five') return html(res, 500, '<title>truth-five</title><body><p>the server fell over</p></body>')
   if (url === '/redir-load') return html(res, 200, `<title>checking</title><body><p>checking</p><script>addEventListener('load', () => location.replace('/final'))</script></body>`)
@@ -169,6 +185,36 @@ hint = 'track in src/integrations/browser/metadataProxy.ts must add its close li
   const grew = after.map(socket => socket.listenerCount('close') - (before.get(socket) ?? 0))
   check('the scene: the twelve rode the sockets the proxy already held to the site, and opened no other', before.size > 0 && after.length > 0 && after.every(socket => before.has(socket)), `${before.size} before, ${after.length} after, ${after.filter(socket => !before.has(socket)).length} new`)
   check('[leak] no socket gained a close listener over the twelve navigations', grew.every(more => more === 0), `close listeners before ${[...before.values()].join(',')}; gained over the twelve ${grew.join(',')}`)
+}
+
+console.log('§3d a tab on its way to an address that does not arrive: open and a bare extract answer at their own deadlines and say what they waited for')
+hint = 'openOp in src/tools/browser/ops/navigateOps.ts and extractOp in src/tools/browser/ops/readOps.ts must give a read up at their own deadline while the tab is still navigating (unlessNavigating in src/tools/browser/ops/settle.ts) and answer with navigatingWords from src/tools/browser/ops/page.ts; openOp must also bound the driver’s goto, which waits without end for the response of a navigation the page started as it loaded'
+{
+  const inside = async (input: ToolInput, bound: number): Promise<{ result: string; outcome: string; ms: number }> => {
+    const began = Date.now()
+    const answer = await Promise.race([run(input), new Promise<null>(done => setTimeout(() => done(null), bound))])
+    return answer === null ? { result: `no answer within ${bound} ms`, outcome: 'none', ms: bound } : { ...answer, ms: Date.now() - began }
+  }
+  const sentOn = await inside({ op: 'open', tab: 'onward', url: `${A}/sent-on`, timeoutMs: 1500 }, 9000)
+  check('[deadline] open of a page that sends itself on, as it loads, to an address that never answers: it answers at its own 1500 ms, failed, naming the address it waited for', sentOn.outcome === 'failed' && sentOn.ms < 4000 && sentOn.result.startsWith(`[onward] open failed: ${A}/sent-on loaded and is now navigating to ${A}/never, which had not arrived when the 1500ms deadline passed`), `${sentOn.ms}ms ${sentOn.result}`)
+  await inside({ op: 'open', tab: 'late', url: `${A}/two` }, 9000)
+  const leave = (to: string): Promise<void> | undefined => activeSession(OWNER, 'late')?.page.evaluate(target => { setTimeout(() => { location.href = target }, 0) }, to)
+  await leave('/head-only')
+  await new Promise(done => setTimeout(done, 400))
+  const text = await inside({ op: 'extract', tab: 'late', mode: 'text', timeoutMs: 1000 }, 8000)
+  check('[deadline] a bare extract of a tab whose next page has sent its headers and no body: it answers at its own 1000 ms, failed, naming the address it waited for', text.outcome === 'failed' && text.ms < 3000 && text.result.startsWith(`[late] extract failed: the page is navigating to ${A}/head-only, which had not arrived when the 1000ms deadline passed`), `${text.ms}ms ${text.result}`)
+  const tree = await inside({ op: 'extract', tab: 'late', mode: 'tree', timeoutMs: 1000 }, 8000)
+  check('[deadline] and so does a bare extract of its tree', tree.outcome === 'failed' && tree.ms < 3000 && tree.result.startsWith(`[late] extract failed: the page is navigating to ${A}/head-only`), `${tree.ms}ms ${tree.result}`)
+  const reloaded = await inside({ op: 'reload', tab: 'late' }, 8000)
+  const reread = await inside({ op: 'extract', tab: 'late', mode: 'text' }, 8000)
+  check('the answer’s own advice holds: reload drops that navigation and the page it was on reads again', text.result.includes(`op:"reload" drops that navigation and loads ${A}/two again`) && reloaded.outcome === 'succeeded' && reread.result.endsWith('the second page'), `${text.result} | ${reloaded.result} | ${reread.result}`)
+  await leave('/late-whole')
+  await new Promise(done => setTimeout(done, 150))
+  const landing = await inside({ op: 'extract', tab: 'late', mode: 'text', timeoutMs: 5000 }, 9000)
+  check('a bare extract made while the tab is on its way to a page that does arrive, inside the deadline, still returns that page', landing.outcome !== 'failed' && landing.result === `[late] extract text (body) at ${A}/two — 14 chars\nlate and whole`, `${landing.ms}ms ${landing.result}`)
+  for (const waiting of neverAnswered.splice(0)) waiting.destroy()
+  await inside({ op: 'close', tab: 'onward' }, 8000)
+  await inside({ op: 'close', tab: 'late' }, 8000)
 }
 
 console.log('§4 back onto a dead server is the same failure')

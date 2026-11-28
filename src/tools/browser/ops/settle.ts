@@ -39,11 +39,17 @@ const LANDED_STEP_MS = 50
 
 export async function navigationLanded(s: LiveSession, until: number, parsed: boolean, signal: AbortSignal): Promise<void> {
   await navigationQuiet(s, until, () => s.navWatch.pendingUrl !== null, signal)
+  if (s.navWatch.pendingUrl !== null) return
   await s.page
     .waitForFunction(early => document.readyState === 'complete' || (early && document.readyState === 'interactive'), { timeout: Math.max(1, until - Date.now()), polling: LANDED_STEP_MS, signal }, parsed)
     .catch(error => {
       if (!isDriverTimeout(error)) throw error
     })
+}
+
+export async function unlessNavigating<T>(s: LiveSession, until: number, reading: Promise<T>): Promise<{ value: T } | null> {
+  const read = reading.then(value => ({ value }))
+  return (await withDeadline(read, Math.max(0, until - Date.now()), () => null, { unref: true })) ?? (s.navWatch.pendingUrl === null ? read : null)
 }
 
 export async function settleAfterAct(s: LiveSession, deadline: number, marks: ActMarks): Promise<void> {

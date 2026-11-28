@@ -373,6 +373,10 @@ export function failedNavigationWords(op: string, s: LiveSession, wanted: string
   }`
 }
 
+export function navigatingWords(s: LiveSession, deadline: number): string {
+  return `navigating to ${s.navWatch.pendingUrl}, which had not arrived when the ${deadline}ms deadline passed — a page answers no read until its navigation ends (op:"reload" drops that navigation and loads ${s.page.url()} again; op:"open" goes elsewhere)`
+}
+
 export function viewportWords(s: LiveSession): string {
   const vp = s.page.viewport()
   if (vp === null && sessionAttached(s)) return 'viewport: the browser window\'s own size'
