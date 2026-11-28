@@ -5,7 +5,6 @@ import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
 import type { Message } from '../../src/engine/message-shapes/message.ts'
 import type { SerializedMessage } from '../../src/sessions/transcripts/transcriptEntries.ts'
-import type { TwoFoldMark } from './twoFoldScene.ts'
 
 const home = realpathSync(mkdtempSync(join(tmpdir(), 'kept-commands-')))
 Object.assign(globalThis, { MACRO: { VERSION: '1.0.0' } })
@@ -17,7 +16,7 @@ delete process.env.MERCURY_TURN_RECEIPT
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
 const state = await import('../../src/boot/process-state/processState.ts')
-const { KEPT_COMMAND, answer, ask, driveTwoFolds, frameOf, screenRowsOf } = await import('./twoFoldScene.ts')
+const { KEPT_COMMAND, TWO_FOLDS, answer, ask, driveFoldScene, frameOf, screenRowsOf } = await import('./foldScenes.ts')
 const { placeLocalCommandRows } = await import('../../src/engine/connector/localCommandRows.ts')
 const { loadConversationForResume } = await import('../../src/sessions/resume/conversationRecovery.ts')
 const { _resetTranscriptReaderForTesting } = await import('../../src/sessions/transcripts/transcriptReader.ts')
@@ -59,12 +58,12 @@ const shape = (rows: readonly Message[]): string => j(rows.map(nameOf))
 const at = (rows: readonly Message[], name: string, nth = 0): number => rows.map((row, index) => (nameOf(row) === name ? index : -1)).filter(index => index >= 0)[nth] ?? -1
 
 type Reading = { loaded: SerializedMessage[]; shown: Message[]; file: string; sid: string }
-const readings = new Map<TwoFoldMark, Reading>()
-const frames = new Map<TwoFoldMark, string>()
+const readings = new Map<string, Reading>()
+const frames = new Map<string, string>()
 
 try {
   section('one session through the built runner: thirteen prompts, a command with its answer on each side of the first fold, /compact twice')
-  await driveTwoFolds(home, async (mark, file, sid) => {
+  await driveFoldScene(home, TWO_FOLDS, async (mark, file, sid) => {
     readings.set(mark, { ...(await screenRowsOf(file, sid)), file, sid })
     if (mark !== 'before the second fold') frames.set(mark, await frameOf(readings.get(mark)!.shown, 100))
   })

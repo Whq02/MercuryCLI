@@ -25,6 +25,7 @@ import { MessageMetaProvider, ReplyAddress, replyAddressLine } from './Transcrip
 import { SystemTextMessage } from './SystemTextMessage.js'
 import { TurnReceiptRow } from './TurnReceiptRow.js'
 import { UserImageMessage } from './UserImageMessage.js'
+import { UserPromptMessage } from './UserPromptMessage.js'
 import { UserTextMessage } from './UserTextMessage.js'
 import { UserToolResultMessage } from './user-tool-result/UserToolResultMessage.js'
 import { MessageModel } from './MessageModel.js'
@@ -306,6 +307,8 @@ function MessageInner(props: Props): React.ReactNode {
     )
   } else if (message.type === 'turn_receipt') {
     body = <TurnReceiptRow message={message} />
+  } else if (message.type === 'folded_prompt') {
+    body = <UserPromptMessage addMargin={addMargin} param={{ type: 'text', text: message.text }} />
   } else if (message.type === 'grouped_tool_use') {
     body = (
       <GroupedToolUseContent

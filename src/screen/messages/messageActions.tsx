@@ -25,6 +25,7 @@ type NavigableType =
   | 'system'
   | 'attachment'
   | 'turn_receipt'
+  | 'folded_prompt'
 
 type NavigableMessage = RenderableMessage
 
