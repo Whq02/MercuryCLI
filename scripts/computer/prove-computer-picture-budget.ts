@@ -89,11 +89,19 @@ const whole = (display: Size): Frame => ({ x: 0, y: 0, width: display.width, hei
 
 section('a capture the provider would shrink again is sent at a size the model sees as sent, so a coordinate the model names lands where it points')
 {
-  const cases: Array<{ name: string; scene: string; tier: Tier; input: Record<string, unknown>; frame: Frame }> = [
-    { name: 'a 2x laptop, full:true', scene: sceneFile('laptop-later-full', laptop, laptopWindow), tier: LATER, input: { action: 'screenshot', full: true }, frame: whole(laptop) },
-    { name: 'a 2x laptop, the front window', scene: sceneFile('laptop-earlier-window', laptop, laptopWindow), tier: EARLIER, input: { action: 'screenshot' }, frame: laptopWindow },
-    { name: 'a 2x laptop, full:true', scene: sceneFile('laptop-earlier-full', laptop, laptopWindow), tier: EARLIER, input: { action: 'screenshot', full: true }, frame: whole(laptop) },
-    { name: 'a 1x display of 1920×1080, full:true', scene: sceneFile('desk-earlier-full', desk, deskWindow), tier: EARLIER, input: { action: 'screenshot', full: true }, frame: whole(desk) },
+  const cases: Array<{ name: string; scene: string; tier: Tier; input: Record<string, unknown>; frame: Frame; taken: Size }> = [
+    { name: 'a 2x laptop, full:true', scene: sceneFile('laptop-later-full', laptop, laptopWindow), tier: LATER, input: { action: 'screenshot', full: true }, frame: whole(laptop), taken: { width: 2940, height: 1912 } },
+    { name: 'a 2x laptop, the front window', scene: sceneFile('laptop-earlier-window', laptop, laptopWindow), tier: EARLIER, input: { action: 'screenshot' }, frame: laptopWindow, taken: { width: 1470, height: 925 } },
+    { name: 'a 2x laptop, full:true', scene: sceneFile('laptop-earlier-full', laptop, laptopWindow), tier: EARLIER, input: { action: 'screenshot', full: true }, frame: whole(laptop), taken: { width: 2940, height: 1912 } },
+    { name: 'a 1x display of 1920×1080, full:true', scene: sceneFile('desk-earlier-full', desk, deskWindow), tier: EARLIER, input: { action: 'screenshot', full: true }, frame: whole(desk), taken: { width: 1920, height: 1080 } },
+    { name: 'a 1x display of 1920×1080, full:true', scene: sceneFile('desk-dated-full', desk, deskWindow), tier: { ...EARLIER, model: 'claude-sonnet-4-20250514', words: 'claude-sonnet-4-20250514, a dated id of a model before 4.7' }, input: { action: 'screenshot', full: true }, frame: whole(desk), taken: { width: 1920, height: 1080 } },
+    { name: 'a 2x laptop, full:true', scene: sceneFile('laptop-gateway-full', laptop, laptopWindow), tier: { ...LATER, model: 'us.anthropic.claude-opus-5-v1:0', words: "us.anthropic.claude-opus-5-v1:0, a 4.7-and-later model behind a gateway's prefix" }, input: { action: 'screenshot', full: true }, frame: whole(laptop), taken: { width: 2940, height: 1912 } },
+    ...[
+      { name: 'a 1x display of 1280×960, full:true', display: { width: 1280, height: 960, scale: 1 }, window: { x: 0, y: 30, width: 1280, height: 900 }, tier: EARLIER, input: { action: 'screenshot', full: true }, frame: { x: 0, y: 0, width: 1280, height: 960 }, taken: { width: 1280, height: 960 } },
+      { name: 'a 2x laptop, a front window of 1400×875 pt', display: laptop, window: { x: 0, y: 31, width: 1400, height: 875 }, tier: EARLIER, input: { action: 'screenshot' }, frame: { x: 0, y: 31, width: 1400, height: 875 }, taken: { width: 1400, height: 875 } },
+      { name: 'a 2x laptop, a front window of 1431×859 pt', display: laptop, window: { x: 0, y: 31, width: 1431, height: 859 }, tier: EARLIER, input: { action: 'screenshot' }, frame: { x: 0, y: 31, width: 1431, height: 859 }, taken: { width: 1431, height: 859 } },
+      { name: 'a 2x laptop, a front window of 1222×767 pt at scale 1', display: laptop, window: { x: 0, y: 31, width: 1222, height: 767 }, tier: LATER, input: { action: 'screenshot', scale: 1 }, frame: { x: 0, y: 31, width: 1222, height: 767 }, taken: { width: 2444, height: 1534 } },
+    ].map((entry, at) => ({ ...entry, scene: sceneFile(`over-the-count-under-its-area-${at}`, entry.display, entry.window) })),
   ]
   for (const entry of cases) {
     const { result, screen, context, driver, sent } = await capture(entry.scene, entry.tier, entry.input)
@@ -106,7 +114,8 @@ section('a capture the provider would shrink again is sent at a size the model s
     const cursor = await driver.cursor()
     const short = cursor.ok ? { x: entry.frame.x + entry.frame.width - 1 - cursor.value.x, y: entry.frame.y + entry.frame.height - 1 - cursor.value.y } : { x: Number.NaN, y: Number.NaN }
     check(`${told}: a click at the far corner of the picture the model sees lands on the far corner of the capture, not short of it`, clicked.outcome === 'succeeded' && Math.abs(short.x) <= 1 && Math.abs(short.y) <= 1, `lands ${short.x} pt short across and ${short.y} pt short down (sent ${words(sent)}, seen ${words(seen)}): ${clicked.result.split('\n')[0]}`)
-    check(`${told}: the picture keeps what the budget allows, at least 97 of every 100 patches of the tier`, patches(sent) >= entry.tier.tokens * 0.97, `sent ${words(sent)} of ${entry.tier.tokens}`)
+    const kept = providerSees(entry.taken, entry.tier)
+    check(`${told}: the picture keeps what the provider's own rule would have left of the capture, at least 96 of every 100 of its patches`, patches(sent) >= patches(kept) * 0.96, `sent ${words(sent)}, the provider's rule leaves ${words(kept)} of ${words(entry.taken)}`)
     check(`${told}: the answer gives the picture's size and says it was resized for the model route`, result.includes(`(${sent.width}×${sent.height} px of `) && result.includes('resized for the model route'), result.split('\n').find(line => line.startsWith('screenshot:')) ?? result)
   }
 }

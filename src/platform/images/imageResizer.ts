@@ -6,6 +6,7 @@ import {
 } from '../../models/roads/mediaLimits.js'
 import type { CallModelRoute } from '../../models/facts/providerRoute.js'
 import { providerCapabilities } from '../../models/facts/capabilityRegistry.js'
+import { parseFirstPartyGeneration } from '../../models/facts/builtInModelTable.js'
 import { getImageProcessor, imageProcessorState, type SharpFunction } from './imageProcessor.js'
 import { imageDimensionsFromHeader } from './imageProcessorJs.js'
 import type { Base64ImageSource, ImageBlockParam } from '../../engine/message-shapes/wire.js'
@@ -64,10 +65,7 @@ export function imageLimitsForModel(model: string | undefined, route?: CallModel
 }
 
 export function anthropicResolutionTier(model: string | undefined): 'standard' | 'highResolution' {
-  const match = /^claude-(?:[a-z]+-)*(\d+)(?:[-.](\d+))?/.exec(model ?? '')
-  if (match === null) return 'standard'
-  const major = Number(match[1])
-  const minor = match[2] === undefined ? 0 : Number(match[2])
+  const [major = 0, minor = 0] = (model === undefined ? null : parseFirstPartyGeneration(model))?.generation.split('-').map(Number) ?? []
   return major > 4 || (major === 4 && minor >= 7) ? 'highResolution' : 'standard'
 }
 
@@ -199,20 +197,18 @@ async function attempt(
 }
 
 function fitDimensions(width: number, height: number, caps: Caps): { width: number; height: number } | null {
+  const patches = caps.patches
+  const over = (size: { width: number; height: number }): boolean => patches !== null && patchCountOf(size.width, size.height, patches.patchPx) > patches.count
   let scale = 1
   if (caps.sidePx !== null) scale = Math.min(scale, caps.sidePx / Math.max(width, height))
   if (caps.longEdgePx !== null) scale = Math.min(scale, caps.longEdgePx / Math.max(width, height))
-  if (caps.patches !== null && patchCountOf(width, height, caps.patches.patchPx) > caps.patches.count) {
-    scale = Math.min(scale, Math.sqrt((caps.patches.patchPx * caps.patches.patchPx * caps.patches.count) / (width * height)))
-  }
-  if (scale >= 1) return null
+  if (patches !== null && over({ width, height })) scale = Math.min(scale, Math.sqrt((patches.patchPx * patches.patchPx * patches.count) / (width * height)))
+  if (scale >= 1 && !over({ width, height })) return null
   const at = (factor: number): { width: number; height: number } => ({ width: Math.max(1, Math.round(width * factor)), height: Math.max(1, Math.round(height * factor)) })
   let target = at(scale)
-  if (caps.patches !== null) {
-    while (patchCountOf(target.width, target.height, caps.patches.patchPx) > caps.patches.count && (target.width > 1 || target.height > 1)) {
-      scale *= 0.995
-      target = at(scale)
-    }
+  while (over(target) && (target.width > 1 || target.height > 1)) {
+    scale *= 0.995
+    target = at(scale)
   }
   return target
 }
