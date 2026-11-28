@@ -22,11 +22,12 @@ export function serializeTextResult(file: TextFile, data: object): string {
     file.memoryUpdatedAt !== undefined
       ? `(memory file — last updated ${new Date(file.memoryUpdatedAt).toISOString()})\n`
       : ''
-  const capNote = file.overCap === undefined ? '' : `${overCapWords(file)}\n`
-  const numbered = resultOutlineBodies.get(data) ?? numberedWindow(file, resultLineAnchors.has(data))
+  const outline = resultOutlineBodies.get(data)
+  const capNote = file.overCap === undefined ? '' : `${overCapWords(file, outline !== undefined)}\n`
+  const numbered = outline ?? numberedWindow(file, resultLineAnchors.has(data))
   const anchorSuffix = file.anchor !== undefined ? `\n(anchor: ${file.anchor})` : ''
   const profileHint = !resultWithoutProfileHint.has(data) && /\.(?:cpuprofile|sample\.txt)$/i.test(file.filePath) ? `\nProfile summary: Read(file_path: ${JSON.stringify(`${file.filePath}#read?view=profile`)}).` : ''
-  return `${resolvedNote}${prefix}${capNote}${numbered}${conflictMark(file.content)}${cutMark(file)}${anchorSuffix}${queryHint}${profileHint}`
+  return `${resolvedNote}${prefix}${capNote}${numbered}${conflictMark(file.content)}${cutMark(file, outline !== undefined)}${anchorSuffix}${queryHint}${profileHint}`
 }
 
 export function unresolvedConflictBlocks(content: string): number {

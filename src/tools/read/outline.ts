@@ -40,6 +40,10 @@ type ElidedSpan = { startLine: number; endLine: number }
 
 const outlineCache = new Map<string, string>()
 
+export function outlineReach(filePath: string): { lines: number; bytes: number } | null {
+  return languageForFile(filePath) === null ? null : { lines: OUTLINE_MAX_LINES, bytes: OUTLINE_MAX_BYTES }
+}
+
 function rememberOutline(key: string, value: string): string {
   if (outlineCache.has(key)) outlineCache.delete(key)
   outlineCache.set(key, value)
