@@ -93,6 +93,7 @@ export type FoldMetadata = {
       blockIndex?: number
       anchorUuid: string
       counts: TurnReceiptCounts
+      prompt?: { timestamp: string; text: string }
     }>
     recap: {
       turns: number
@@ -710,6 +711,13 @@ export type TurnReceiptMessage = {
   }
 }
 
+export type FoldedPromptMessage = {
+  type: 'folded_prompt'
+  uuid: string
+  timestamp: string
+  text: string
+}
+
 export type RenderableMessage =
   | NormalizedAssistantMessage
   | NormalizedUserMessage
@@ -718,6 +726,7 @@ export type RenderableMessage =
   | GroupedToolUseMessage
   | CollapsedReadSearchGroup
   | TurnReceiptMessage
+  | FoldedPromptMessage
 
 export type StreamEvent = {
   type: 'stream_event'

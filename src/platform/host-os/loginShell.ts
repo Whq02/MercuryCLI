@@ -29,6 +29,8 @@ export function snapshotAliasPipelineFilter(platform: Platform = getPlatform()):
   return platform === 'windows' ? ' | grep -v winpty' : ''
 }
 
+export const BASH_LOGIN_FILES = ['.bash_profile', '.bash_login', '.profile'] as const
+
 export function isHostPosixBash(origin: string, platform: Platform = getPlatform()): boolean {
   return origin !== 'engine' && platform !== 'windows'
 }

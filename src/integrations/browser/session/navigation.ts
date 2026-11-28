@@ -1,5 +1,5 @@
 import { POPUP_SETTLE_MS, FIRST_NAVIGATION_SILENCE_MS, FIRST_NAVIGATION_STARTS, type Session } from './shapes.js'
-import { holdOf } from './owners.js'
+import { holdOf, takeFront } from './owners.js'
 import { pageKits } from './stealth.js'
 import { abortReason } from './launch.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
@@ -108,5 +108,5 @@ export async function bringTabToFront(session: Session): Promise<void> {
   if (hold.front === session) return
   const painting = hold.attached !== null && (await session.page.emulateFocusedPage(true).then(() => true, passedOverAs(false)))
   if (!painting && typeof session.page.bringToFront === 'function') await session.page.bringToFront().catch(passedOverAs(undefined))
-  hold.front = session
+  takeFront(hold, session)
 }

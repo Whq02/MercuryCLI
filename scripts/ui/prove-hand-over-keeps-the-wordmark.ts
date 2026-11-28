@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import stripAnsi from 'strip-ansi'
 import {
@@ -16,20 +17,35 @@ const WORDMARK_ROWS = 3
 const SIZES: ReadonlyArray<[number, number]> = [[80, 24], [80, 25], [100, 30]]
 const SETTLE_MS = 400
 const WAIT_MS = 30_000
-const FIX = 'the launcher splash and the home screen must compose the same card rows: the splash lists what it can continue in scanRecentProjects (assets/splash/mercury-splash.mjs), the home screen in scanBootCardFacts (src/screen/boot-face/bootCardFacts.ts), and both place the wordmark by placeBlock in assets/splash/splash-core.mjs'
+const REFUSED = 'choose a model · /model'
+const SESSION_FILE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jsonl$/i
+const FIX = 'the launcher splash and the home screen must compose the same card rows: the splash lists what it can continue in scanRecentProjects (assets/splash/mercury-splash.mjs), the home screen in scanBootCardFacts (src/screen/boot-face/bootCardFacts.ts); both count a session file by isSessionFileName and pass over a husk by one law (isHuskTranscript in assets/splash/splash-core.mjs for the splash, isAuthFailureHusk in bootCardFacts.ts for the home screen), and both place the wordmark by placeBlock in assets/splash/splash-core.mjs'
 
 const driver = requireCaptureDriver('hand-over-keeps-the-wordmark')
 const sleep = (ms: number): Promise<void> => new Promise(done => setTimeout(done, ms))
 const outputText = (records: readonly PtyRecord[]): string =>
   stripAnsi(Buffer.concat(records.filter(row => row.direction === 'output').map(row => row.bytes)).toString('utf8'))
 
-const launchEnv = (leg: Leg): NodeJS.ProcessEnv => childEnv(leg, { HOME: join(scratch, 'user'), MERCURY_DESKTOP_DRIVER: 'none' })
+type Scene = { leg: Leg; env: NodeJS.ProcessEnv }
 
-async function launch(leg: Leg, tag: string, cols: number, rows: number, keys: string, until: string): Promise<{ records: PtyRecord[]; seen: boolean }> {
+async function sceneOf(tag: string, extra: Record<string, string | undefined> = {}): Promise<Scene> {
+  const leg = await startLeg(tag, [{ kind: 'text', text: 'Finished.' }], null, cwd)
+  return { leg, env: childEnv(leg, { HOME: join(scratch, 'user'), MERCURY_DESKTOP_DRIVER: 'none', ...extra }) }
+}
+
+function storeOf(scene: Scene): { dir: string; card: boolean; sessions: string[] } {
+  const projects = join(scene.leg.home, 'projects')
+  const name = existsSync(projects) ? readdirSync(projects)[0] : undefined
+  if (name === undefined) return { dir: projects, card: false, sessions: [] }
+  const held = readdirSync(join(projects, name))
+  return { dir: join(projects, name), card: held.includes('project.json'), sessions: held.filter(file => SESSION_FILE.test(file)) }
+}
+
+async function launch(scene: Scene, tag: string, cols: number, rows: number, steps: ReadonlyArray<[keys: string, until: string]>, written: () => boolean = () => true): Promise<{ records: PtyRecord[]; seen: boolean }> {
   const pty = recordPty({
     argv: [productNode(), DIST],
-    cwd: leg.cwd,
-    env: launchEnv(leg),
+    cwd: scene.leg.cwd,
+    env: scene.env,
     cols,
     rows,
     path: join(scratch, `${tag}.pty`),
@@ -44,11 +60,14 @@ async function launch(leg: Leg, tag: string, cols: number, rows: number, keys: s
   }
   let seen = await sees(FACE_READY)
   await sleep(SETTLE_MS)
-  if (seen && keys !== '') {
+  for (const [keys, until] of steps) {
+    if (!seen) break
     pty.send(keys)
     seen = await sees(until)
     await sleep(SETTLE_MS)
   }
+  const deadline = Date.now() + WAIT_MS
+  while (seen && !written() && Date.now() < deadline) await sleep(100)
   await pty.close()
   return { records: pty.records, seen }
 }
@@ -78,9 +97,9 @@ function handOverOf(tag: string, records: readonly PtyRecord[], cols: number, ro
 
 const rowsOf = (mark: Wordmark | null): string => (mark === null ? 'no wordmark' : `rows ${mark.top + 1} to ${mark.top + WORDMARK_ROWS}`)
 
-async function sizesHold(leg: Leg, scene: string, tag: string): Promise<void> {
+async function sizesHold(at: Scene, scene: string, tag: string): Promise<void> {
   for (const [cols, rows] of SIZES) {
-    const run = await launch(leg, `${tag}-${cols}x${rows}`, cols, rows, '', '')
+    const run = await launch(at, `${tag}-${cols}x${rows}`, cols, rows, [])
     const { held, home, heldRows, homeRows } = handOverOf(`${tag}-${cols}x${rows}`, run.records, cols, rows)
     const still = held !== null && home !== null && held.top === home.top && held.lines.join('\n') === home.lines.join('\n')
     if (!still) {
@@ -94,15 +113,43 @@ async function sizesHold(leg: Leg, scene: string, tag: string): Promise<void> {
 const cwd = join(scratch, 'proj')
 mkdirSync(cwd, { recursive: true })
 mkdirSync(join(scratch, 'user'), { recursive: true })
-const leg = await startLeg('hand-over', [{ kind: 'text', text: 'Finished.' }], null, cwd)
+const core: { isSessionFileName?: (name: string) => boolean; isHuskTranscript?: (text: string) => boolean } = await import('../../assets/splash/splash-core.mjs')
+const { isAuthFailureHusk } = await import('../../src/screen/boot-face/bootCardFacts.ts')
+const signedIn = await sceneOf('hand-over')
+const signedOut = await sceneOf('hand-over-refused', { ANTHROPIC_API_KEY: undefined })
 try {
-  await sizesHold(leg, 'a fresh home', 'fresh')
-  const session = await launch(leg, 'new-session', 100, 30, '\r', ADMITTED)
+  await sizesHold(signedIn, 'a fresh home', 'fresh')
+  const session = await launch(signedIn, 'new-session', 100, 30, [['\r', ADMITTED]], () => storeOf(signedIn).card)
   check('↵ on New Session opens a session, which is left without a prompt', session.seen, `the home screen or the session's prompt line never painted; the last of the screen: ${outputText(session.records).slice(-300)}`)
-  await sizesHold(leg, 'after a session left without a prompt', 'left')
-  check('every launch stayed on loopback', nonLoopback(netlines(leg.netlog)).length === 0, 'a launch reached a host that is not loopback: ' + nonLoopback(netlines(leg.netlog)).join(' | '))
+  const left = storeOf(signedIn)
+  check('that home holds the project\'s card and no session file', left.card && left.sessions.length === 0, `the scene is not the one this check is for (the card is written by catalogFirstChat in src/screen/boot-face/bootCardFacts.ts when a session is born): ${left.dir} holds card ${left.card}, session files ${left.sessions.join(' ')}`)
+  await sizesHold(signedIn, 'after a session left without a prompt', 'left')
+  writeFileSync(join(left.dir, `${randomUUID()}.receipts.jsonl`), `${JSON.stringify({ at: new Date().toISOString(), by: 'daemon', kind: 'machine-floor', summary: 'parked after 0s · 0 prompts · 0 replies' })}\n`)
+  await sizesHold(signedIn, 'a card and a session\'s receipts, no session file', 'receipts')
+
+  const refused = await launch(signedOut, 'refused', 100, 30, [['\r', ADMITTED], ['hello\r', REFUSED]], () => storeOf(signedOut).sessions.length > 0)
+  const husk = storeOf(signedOut)
+  const huskFile = join(husk.dir, husk.sessions[0] ?? 'none')
+  check('signed out, a prompt is refused for want of a model, and the home holds that one session file, which the home screen passes over as a husk', refused.seen && husk.sessions.length === 1 && isAuthFailureHusk(huskFile, statSync(huskFile).size), `the scene is not the one this check is for: ${husk.dir} holds ${husk.sessions.join(' ')}; the last of the screen: ${outputText(refused.records).slice(-300)}`)
+  await sizesHold(signedOut, 'after a prompt refused for want of a model', 'refused')
+
+  const huskText = existsSync(huskFile) ? readFileSync(huskFile, 'utf8') : ''
+  const answered = `${JSON.stringify({ payload: { kind: 'output', content: [{ kind: 'text', text: 'done' }] } })}\n`
+  const sealed = `${JSON.stringify({ annotations: { historyPart: 1, before: 1, carry: 0, boundary: 'b' }, payload: { kind: 'session-meta', metaKind: 'mercury-transcript-header' } })}\n`
+  const table: ReadonlyArray<[name: string, text: string]> = [['the refused transcript', huskText], ['one answered output after it', huskText + answered], ['no output at all', '{}\n'], ['the refused transcript behind sealed history', sealed + huskText]]
+  for (const [name, text] of table) {
+    const file = join(scratch, `${randomUUID()}.jsonl`)
+    writeFileSync(file, text)
+    const product = isAuthFailureHusk(file, statSync(file).size)
+    check(`a husk is one thing to the splash and to the home screen: ${name}`, core.isHuskTranscript?.(text) === product, `the home screen says ${product}, the splash says ${core.isHuskTranscript?.(text)}; ${FIX}`)
+  }
+  const names = [`${randomUUID()}.jsonl`, `${randomUUID()}.receipts.jsonl`, 'notes.jsonl', `${randomUUID()}.json`, `${randomUUID()}.JSONL`]
+  check('a session file is one thing to the splash and to the home screen: only a session id with .jsonl, the ending in lower case', JSON.stringify(names.map(name => core.isSessionFileName?.(name))) === JSON.stringify([true, false, false, false, false]), `isSessionFileName in assets/splash/splash-core.mjs answered ${JSON.stringify(names.map(name => core.isSessionFileName?.(name)))} for ${names.join(' ')}`)
+  for (const scene of [signedIn, signedOut]) check(`every launch of ${scene.leg.tag} stayed on loopback`, nonLoopback(netlines(scene.leg.netlog)).length === 0, 'a launch reached a host that is not loopback: ' + nonLoopback(netlines(scene.leg.netlog)).join(' | '))
 } finally {
-  spawnSync(productNode(), [DIST, 'daemon', 'stop'], { env: launchEnv(leg), cwd, timeout: 30_000, stdio: 'pipe' })
-  await endLeg(leg)
+  for (const scene of [signedIn, signedOut]) {
+    spawnSync(productNode(), [DIST, 'daemon', 'stop'], { env: scene.env, cwd, timeout: 30_000, stdio: 'pipe' })
+    await endLeg(scene.leg)
+  }
 }
 finish('hand-over-keeps-the-wordmark')

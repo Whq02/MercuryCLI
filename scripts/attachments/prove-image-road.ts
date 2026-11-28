@@ -99,6 +99,22 @@ if (!JS_ROAD) {
   check('claude-haiku-4-5-20251001 → standard', resizer.anthropicResolutionTier('claude-haiku-4-5-20251001') === 'standard')
   check('claude-3-5-sonnet-20241022 → standard', resizer.anthropicResolutionTier('claude-3-5-sonnet-20241022') === 'standard')
   check('an alias without a generation → standard (the conservative clamp)', resizer.anthropicResolutionTier('opus') === 'standard')
+  const TIERS: Record<string, 'standard' | 'highResolution'> = {
+    haiku35: 'standard', haiku45: 'standard', haiku55: 'highResolution',
+    sonnet35: 'standard', sonnet37: 'standard', sonnet40: 'standard', sonnet45: 'standard', sonnet46: 'standard', sonnet5: 'highResolution', sonnet55: 'highResolution',
+    opus40: 'standard', opus41: 'standard', opus45: 'standard', opus46: 'standard', opus47: 'highResolution', opus48: 'highResolution', opus5: 'highResolution', opus55: 'highResolution',
+    fable5: 'highResolution', fable51: 'highResolution', fable52: 'highResolution', mythos5: 'highResolution', mythos51: 'highResolution', mythos52: 'highResolution',
+  }
+  const { ALL_MODEL_CONFIGS } = await import('../../src/models/facts/builtInModelTable.ts')
+  const misread: string[] = []
+  for (const [key, config] of Object.entries(ALL_MODEL_CONFIGS)) {
+    const tier = TIERS[key]
+    if (tier === undefined) misread.push(`${key} (${config.firstParty}) has no row in this proof's table: add it with the tier the vision page gives it`)
+    else for (const id of [config.firstParty, `${config.firstParty}[1m]`, `${config.firstParty}@20260101`, `us.anthropic.${config.firstParty}-v1:0`, `anthropic.${config.firstParty}-v1:0`]) {
+      if (resizer.anthropicResolutionTier(id) !== tier) misread.push(`${id} reads ${resizer.anthropicResolutionTier(id)}, its model is ${tier}`)
+    }
+  }
+  check("every Claude id the registry knows reads its model's own tier (4.7 and later: high resolution), dated, with a context mark, and behind a gateway's prefix", misread.length === 0, `${misread.slice(0, 6).join('; ')}${misread.length > 6 ? ` … ${misread.length} in all` : ''}`)
 }
 
 section('§3 shrink, never refuse')

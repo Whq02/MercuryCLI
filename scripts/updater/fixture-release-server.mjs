@@ -19,6 +19,8 @@ function startFixtureReleaseServer(opts) {
   const rateLimit = opts.rateLimit === true
   const rateResetSeconds = Number.isFinite(opts.rateResetSeconds) ? opts.rateResetSeconds : 1500
   const skipSums = opts.skipSums === true
+  const latestTag = opts.latestTag ?? null
+  const latestNeverAnswers = opts.latestNeverAnswers === true
 
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
@@ -65,6 +67,16 @@ function startFixtureReleaseServer(opts) {
         return sendJson(res, 200, projected, { 'x-ratelimit-limit': '60', 'x-ratelimit-remaining': '59' })
       }
       return sendJson(res, 404, { message: 'Not Found' })
+    }
+
+    if (segments.length === 4 && segments[2] === 'releases' && segments[3] === 'latest') {
+      if (latestNeverAnswers) return
+      const file = join(fixtures, 'releases.json')
+      const releases = visibility === 'public' && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
+      const latest = latestTag ?? releases.findLast(r => r.draft !== true && r.prerelease !== true)?.tag_name
+      if (latest === undefined) return sendJson(res, 404, { message: 'Not Found' })
+      res.writeHead(302, { location: `http://${req.headers.host}/${segments[0]}/${segments[1]}/releases/tag/${latest}` })
+      return res.end()
     }
 
     if (segments.length === 6 && segments[2] === 'releases' && segments[3] === 'download') {
@@ -120,6 +132,8 @@ if (invokedDirectly) {
     rateLimit: process.env.FIXTURE_RATE_LIMIT === '1',
     rateResetSeconds: Number(process.env.FIXTURE_RATE_RESET_S ?? 1500),
     skipSums: process.env.FIXTURE_SKIP_SUMS === '1',
+    latestTag: process.env.FIXTURE_LATEST_TAG,
+    latestNeverAnswers: process.env.FIXTURE_LATEST_HANGS === '1',
   })
   console.log(started.url)
 }

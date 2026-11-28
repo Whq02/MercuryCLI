@@ -204,15 +204,17 @@ function MessageRowInner({
   const isGroupish =
     message.type === 'grouped_tool_use' ||
     message.type === 'collapsed_read_search'
+  const isDisplayOnly =
+    message.type === 'turn_receipt' || message.type === 'folded_prompt'
   const singleToolId =
-    isGroupish || message.type === 'turn_receipt'
+    isGroupish || isDisplayOnly
       ? null
       : getToolUseID(message)
 
   useEphemeralProgressVersion(singleToolId !== null ? [singleToolId] : [])
 
   let progressMessagesForMessage: ProgressMessage[] = EMPTY_PROGRESS
-  if (!isGroupish && message.type !== 'turn_receipt' && singleToolId !== null) {
+  if (!isGroupish && !isDisplayOnly && singleToolId !== null) {
     const recorded = getProgressMessagesFromLookup(message, lookups)
     const ephemeral = getEphemeralProgressFrame(singleToolId)
     progressMessagesForMessage =
@@ -261,8 +263,7 @@ function MessageRowInner({
   const siblingToolUseIDs =
     message.type === 'grouped_tool_use'
       ? getSiblingToolUseIDsFromLookup(message.displayMessage, lookups)
-      : message.type === 'collapsed_read_search' ||
-          message.type === 'turn_receipt'
+      : message.type === 'collapsed_read_search' || isDisplayOnly
         ? EMPTY_IDS
         : getSiblingToolUseIDsFromLookup(message, lookups)
 

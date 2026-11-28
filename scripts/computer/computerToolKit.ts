@@ -1,5 +1,5 @@
 import './computerProofKit.ts'
-import { getEmptyToolPermissionContext, type ToolPermissionContext, type ToolUseContext } from '../../src/tools/kit/tool.ts'
+import { type CanUseToolFn, getEmptyToolPermissionContext, type ToolPermissionContext, type ToolUseContext } from '../../src/tools/kit/tool.ts'
 import { createAssistantMessage, createUserMessage } from '../../src/engine/messages/messages.ts'
 import { ownerFromToolUseContext } from '../../src/engine/run-owner/resolveOwner.ts'
 import { setIsInteractive } from '../../src/boot/process-state/processState.ts'
@@ -67,7 +67,12 @@ export function toolResultTurn(block: unknown): Message {
   return createUserMessage({ content: [block] as never }) as Message
 }
 
-export const allowEverything = (async () => ({ behavior: 'allow' as const })) as never
+const answersYes: CanUseToolFn = async (tool, input, context, _turn, _toolUseId, forced) => {
+  const verdict = forced ?? (await tool.checkPermissions(input, context))
+  return verdict.behavior === 'deny' ? verdict : { behavior: 'allow' }
+}
+
+export const allowEverything = answersYes as never
 
 interface ScreenshotInContext {
   context: ToolUseContext

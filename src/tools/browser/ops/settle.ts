@@ -10,6 +10,7 @@ import {
 } from '../../../integrations/browser/browserSession.js'
 import { emulationActive, emulationSummary, inheritEmulation } from '../../../integrations/browser/browserEmulation.js'
 import type { OwnerKey } from '../../../engine/run-owner/ownerKey.js'
+import { isDriverTimeout } from './failures.js'
 import { type LiveSession, pageWhere } from './page.js'
 import { downloadWords } from './downloads.js'
 import { withDeadline } from '../../../platform/async/deadline.js'
@@ -28,6 +29,23 @@ export function markAct(s: LiveSession): ActMarks {
   return { at: Date.now(), ringMark: s.consoleRing.length, popups: s.popups.count, downloads: s.downloads.count, url: s.page.url() }
 }
 
+async function navigationQuiet(s: LiveSession, until: number, busy: () => boolean, signal?: AbortSignal): Promise<void> {
+  while (busy() && Date.now() < until) {
+    await withDeadline(new Promise<void>(wake => s.navWatch.waiters.push(wake)), Math.max(0, until - Date.now()), () => {}, { signal, unref: true })
+  }
+}
+
+const LANDED_STEP_MS = 50
+
+export async function navigationLanded(s: LiveSession, until: number, parsed: boolean, signal: AbortSignal): Promise<void> {
+  await navigationQuiet(s, until, () => s.navWatch.pendingUrl !== null, signal)
+  await s.page
+    .waitForFunction(early => document.readyState === 'complete' || (early && document.readyState === 'interactive'), { timeout: Math.max(1, until - Date.now()), polling: LANDED_STEP_MS, signal }, parsed)
+    .catch(error => {
+      if (!isDriverTimeout(error)) throw error
+    })
+}
+
 export async function settleAfterAct(s: LiveSession, deadline: number, marks: ActMarks): Promise<void> {
   if (s.popups.count === marks.popups && !popupInFlight(s)) {
     await withDeadline(
@@ -41,10 +59,7 @@ export async function settleAfterAct(s: LiveSession, deadline: number, marks: Ac
     )
   }
   await popupsSettled(s)
-  const until = Date.now() + deadline
-  while ((s.navWatch.pendingUrl !== null || s.navWatch.frames > 0) && Date.now() < until) {
-    await withDeadline(new Promise<void>(wake => s.navWatch.waiters.push(wake)), Math.max(0, until - Date.now()), () => {}, { unref: true })
-  }
+  await navigationQuiet(s, Date.now() + deadline, () => s.navWatch.pendingUrl !== null || s.navWatch.frames > 0)
   if (s.navWatch.abortedAt >= marks.at && s.downloads.count === marks.downloads) {
     await withDeadline(new Promise<void>(wake => s.downloads.waiters.push(wake)), 1000, () => {}, { unref: true })
   }

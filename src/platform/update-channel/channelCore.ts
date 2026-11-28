@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { RELEASE_TARGETS, archiveNameFor, releaseTargetFor } from './releaseTarget.js'
 import { isOneOf } from '../primitives/isOneOf.js'
 
-interface PrivateVersion {
+export interface PrivateVersion {
   major: number
   minor: number
   patch: number
@@ -72,6 +72,17 @@ export function projectReleases(raw: unknown): ChannelRelease[] | null {
     })
   }
   return releases
+}
+
+export function releaseByItsTag(tag: string, downloadRoot: string): { version: PrivateVersion; release: ChannelRelease } | null {
+  const version = parsePrivateTag(tag)
+  if (version === null) return null
+  const archives = RELEASE_TARGETS.map(target => archiveNameFor(formatPrivateVersion(version), target))
+  const assetNames = [...archives, ...archives.map(name => `${name}.sig`), CHECKSUM_MANIFEST_NAME]
+  return {
+    version,
+    release: { tagName: tag, isDraft: false, assetNames, assetUrls: Object.fromEntries(assetNames.map(name => [name, `${downloadRoot}/${tag}/${name}`])) },
+  }
 }
 
 export type ArchiveSignatureListing = { state: 'listed'; name: string; url: string | null } | { state: 'removed'; name: string } | { state: 'before-signing' }

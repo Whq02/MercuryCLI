@@ -9,7 +9,7 @@ import type { StreamingToolUse } from './streamToScreen.js'
 import { applyGrouping } from '../messages/groupToolUses.js'
 import { collapseReadSearchGroups } from '../messages/collapseReadSearch.js'
 import { foldShellNotices } from './foldShellNotices.js'
-import { injectTurnReceipts } from '../cockpit/turnReceipt.js'
+import { injectFoldedPrompts, injectTurnReceipts } from '../cockpit/turnReceipt.js'
 import { getMercuryTempDir } from '../../permissions/rules/filesystem.js'
 import { isNullRenderingAttachment, isNullRenderingSystemRow } from '../messages/nullRenderingAttachments.js'
 
@@ -221,7 +221,7 @@ export function composeTranscript(input: {
     tools,
     verbose,
   ).messages as RenderableMessage[]
-  collapsed = injectTurnReceipts(collapsed, getMercuryTempDir())
+  collapsed = injectTurnReceipts(injectFoldedPrompts(collapsed), getMercuryTempDir())
   collapsed = collapseReadSearchGroups(
     collapsed as Parameters<typeof collapseReadSearchGroups>[0],
     tools,

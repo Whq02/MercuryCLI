@@ -1,10 +1,15 @@
 import type { Message } from '../message-shapes/message.js'
 import { COMMAND_MESSAGE_TAG, COMMAND_NAME_TAG, LOCAL_COMMAND_CAVEAT_TAG, LOCAL_COMMAND_STDERR_TAG, LOCAL_COMMAND_STDOUT_TAG } from '../message-shapes/messageTags.js'
+import { OPERATOR_MESSAGES_ATTACHMENT_TYPE } from '../compaction-window/operatorMessages.js'
 
 function textOf(row: Message | undefined): string {
   if (row?.type === 'user' && typeof row.message.content === 'string') return row.message.content
   if (row?.type === 'system' && row.subtype === 'local_command') return row.content
   return ''
+}
+
+function foldHeadRow(row: Message): boolean {
+  return (row.type === 'user' && row.isCompactSummary === true) || (row.type === 'attachment' && row.attachment.type === OPERATOR_MESSAGES_ATTACHMENT_TYPE)
 }
 
 export function placeLocalCommandRows(rows: readonly Message[]): readonly Message[] {
@@ -28,8 +33,9 @@ export function placeLocalCommandRows(rows: readonly Message[]): readonly Messag
       } else placed.push(group)
       i += count - 1
     } else {
+      const underHeader = floor === placed.length
       placed.push({ at, rows: [first] })
-      if (first.type === 'system' && first.subtype === 'compact_boundary') floor = placed.length
+      if ((first.type === 'system' && first.subtype === 'compact_boundary') || (underHeader && foldHeadRow(first))) floor = placed.length
     }
   }
   return moved ? placed.flatMap(entry => entry.rows) : rows

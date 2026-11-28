@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { SESSIONS_STOP } from '../lib/bootFace.ts'
 
 export type ColorMode = 'truecolor' | '256' | 'ansi' | 'none'
 export type Motion = 'full' | 'reduced'
@@ -65,8 +66,8 @@ export const DEFAULT_MASKS = [
   'row:^ ?\\S+ · \\S+ +(?:⇧|shift\\+)← back',
   'row:^ ready · .+ {2,}(?:⇧|shift\\+)← back',
   'row: {2,}\\S+(?: ⌥ \\S+)? {2}(?:[^·]+ · )?(?:⇧|shift\\+)← back',
-  ' *(?:⇧|shift\\+)← concourse *',
-  'row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← concourse *$',
+  ` *(?:⇧|shift\\+)← ${SESSIONS_STOP} *`,
+  `row:^(?:\\d+ sessions? on · \\d+ monitors? here · \\d+ crewmates? here {1,5}|S:\\d+ · M:\\d+ · C:\\d+(?: …)? *)(?:⇧|shift\\+)← ${SESSIONS_STOP} *$`,
   '(?<= · effort [^·]+ · ctx \\S+ · )\\S.*',
   'row:gate [✓◓✕·]',
 ]
@@ -357,7 +358,7 @@ export const SETTLE_LAW = { tickMs: 200, stillTicks: 8, ceilingTicks: 300 } as c
 
 export const COMPOSER_NEEDLE = 'Type a prompt'
 export const RAIL_SCAN_NEEDLES = ['recent', '○ '] as const
-export const NARROW_COUNT_NEEDLE = 'concourse'
+export const NARROW_COUNT_NEEDLE = `← ${SESSIONS_STOP}`
 
 export function cockpitReadyText(cols: number, wideMinCols: number): string[] {
   return cols < wideMinCols ? [COMPOSER_NEEDLE, NARROW_COUNT_NEEDLE] : [COMPOSER_NEEDLE, ...RAIL_SCAN_NEEDLES]

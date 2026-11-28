@@ -15,7 +15,7 @@ import {
 import { applyGrouping } from '../messages/groupToolUses.js'
 import { collapseReadSearchGroups } from '../messages/collapseReadSearch.js'
 import { foldShellNotices } from '../messages-list/foldShellNotices.js'
-import { injectTurnReceipts } from '../cockpit/turnReceipt.js'
+import { injectFoldedPrompts, injectTurnReceipts } from '../cockpit/turnReceipt.js'
 import { getMercuryTempDir } from '../../permissions/rules/filesystem.js'
 import {
   isNullRenderingAttachment,
@@ -263,7 +263,7 @@ export function deriveTranscriptRows(
   }
   const { messages: grouped } = applyGrouping(prepared, tools, false)
   const collapsed = foldShellNotices(
-    collapseReadSearchGroups(injectTurnReceipts(grouped, getMercuryTempDir()), tools, inProgress),
+    collapseReadSearchGroups(injectTurnReceipts(injectFoldedPrompts(grouped), getMercuryTempDir()), tools, inProgress),
     false,
   )
   return { collapsed, lookups, inProgress }

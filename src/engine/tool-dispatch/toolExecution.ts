@@ -805,7 +805,7 @@ async function runAdmittedCall(needs: ToolCallNeeds): Promise<void> {
     }
     const mapped = tool.mapToolResultToToolResultBlockParam(answered.data, toolUseID)
     try {
-      await clampToolResultImageBlocks(mapped)
+      await clampToolResultImageBlocks(mapped, { model: toolUseContext.options.engineModel })
     } catch (error) {
       logError(error)
     }

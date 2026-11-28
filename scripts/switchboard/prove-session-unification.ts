@@ -16,7 +16,7 @@ import {
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
-import { BOOT_FACE_READY, paintsBootFaceReady } from '../lib/bootFace.ts'
+import { BOOT_FACE_READY, paintsBootFaceReady, TO_SESSIONS } from '../lib/bootFace.ts'
 
 const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'mercury-unify-')))
 const TEMPLATE = join(SCRATCH, 'home-template')
@@ -481,7 +481,7 @@ for (const [cols, rows] of [
 }
 
 const FACE_ROWS = ['New Session', 'Logins/Keys', 'Session Manager', 'Boot Menu']
-const KEY_MAP = keyHintLabel('⇧→ concourse')
+const KEY_MAP = keyHintLabel(TO_SESSIONS)
 function assertFace(id: string, r: DriveResult, opts: { births?: boolean } = {}): void {
   for (const row of FACE_ROWS) check(`${id}: the face carries '${row}'`, r.text.includes(row))
   check(`${id}: the ready line keeps its canon bytes`, paintsBootFaceReady(r.text))

@@ -127,7 +127,7 @@ export async function takeScreenshot(
     return { ok: false, aborted: signal.aborted, text: `screenshot failed: ${error instanceof Error ? error.message : String(error)}` }
   }
   const capture = captured.capture
-  const factor = requestedScale ?? (window ? 0.5 : 1)
+  const factor = requestedScale ?? (window ? 0.5 : region ? 1 : Number((1 / display.scale).toFixed(4)))
   const sharp = await getImageProcessor()
   const scaled = factor === 1 ? capture.png : await sharp(capture.png).resize(Math.max(1, Math.round(capture.width * factor)), Math.max(1, Math.round(capture.height * factor)), { fit: 'fill' }).png().toBuffer()
   const dimensions = imageDimensionsFromHeader(scaled)

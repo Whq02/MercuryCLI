@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { dirname, join } from 'node:path'
 import { check as recordCheck, childEnv, DIST, endLeg, FACE_READY, finish, joined, netlines, nonLoopback, printFrame, productNode, requireCaptureDriver, ROOT, scratch, startLeg } from '../computer/computerDriveKit.ts'
 import { captureEngineEntry, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { TO_SESSIONS } from '../lib/bootFace.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 
 const FACE_LINE_FAIL_HINT =
@@ -14,7 +15,7 @@ const check = (label: string, cond: boolean, detail = ''): void => {
 
 const { keyHintLabel } = await import('../../src/screen/widgets/keyHintLabel.ts')
 const { faceKeyMapHintOf } = await import('../../src/screen/boot-face/BootSplashScreen.tsx')
-const HINT = keyHintLabel('⇧→ concourse')
+const HINT = keyHintLabel(TO_SESSIONS)
 const FULL_HINT = faceKeyMapHintOf(HINT, true)
 const REFUSAL = /needs \d+ rows|this window is|needs at least|terminal too small|too small for|resize to continue/i
 

@@ -23,6 +23,7 @@ prove-install-path-new-terminal.ts
 prove-update-cleanup-eperm.ts
 prove-update-prune-live-version.ts
 prove-install-dry-run-writes-nothing.ts
+prove-install-report-and-removal.ts
 prove-version-contract.ts
 prove-release-workflow.ts
 prove-never-public.ts
@@ -30,6 +31,7 @@ prove-splash-ship.ts
 prove-gitbash-resolution.ts
 prove-update-journey.ts
 prove-anonymous-channel.ts
+prove-update-outside-the-request-limit.ts
 prove-artifact-signing.ts
 prove-signed-archive.ts
 prove-verifier-bundle.ts

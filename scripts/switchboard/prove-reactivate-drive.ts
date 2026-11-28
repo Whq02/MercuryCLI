@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
-import { BOOT_FACE_READY, paintsBootFaceReady } from '../lib/bootFace.ts'
+import { BOOT_FACE_READY, paintsBootFaceReady, TO_SESSIONS } from '../lib/bootFace.ts'
 
 const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'mercury-reactivate-')))
 const TEMPLATE = join(SCRATCH, 'home-template')
@@ -55,7 +55,7 @@ const gFace = (data: string, extra: Send = {}): Send => g('↑↓', data, { awai
 const COMPOSER = 'Type a prompt'
 const BOARD = 'needs you · '
 const EMPTY_BOARD = 'no sessions yet'
-const FACE_TO_CONCOURSE = keyHintLabel('⇧→ concourse')
+const FACE_TO_CONCOURSE = keyHintLabel(TO_SESSIONS)
 const FACE_TO_CHAT = keyHintLabel('⇧→ chat')
 const SHIFT_LEFT = '\x1b[1;2D'
 const SHIFT_RIGHT = '\x1b[1;2C'

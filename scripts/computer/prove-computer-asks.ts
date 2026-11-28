@@ -205,7 +205,7 @@ section('§4b the terminal that asked is not a drift: the answered card brought 
   {
     const scene = await terminalTakes('card-then-terminal-sequence')
     let cards = 0
-    const cardInTerminal = (async () => { cards += 1; terminalInFront(scene.driver); return { behavior: 'allow' as const } }) as never
+    const cardInTerminal = (async (_tool: unknown, input: unknown) => { await ComputerTool.checkPermissions(input as never, scene.context); cards += 1; terminalInFront(scene.driver); return { behavior: 'allow' as const } }) as never
     const ran = resultOf(await ComputerTool.call({ action: 'sequence', steps: [{ action: 'click', x: 100, y: 100 }], capture: false } as never, scene.context, cardInTerminal, toolUseTurn('toolu_back_sequence', 'Computer', { action: 'sequence', steps: [{ action: 'click', x: 100, y: 100 }], capture: false })))
     check('the first step asked once through the host', cards === 1 && ran.outcome === 'succeeded', ran.result)
     check('a one-step sequence after the card brings TextEdit back before its first observation: the state line reads unchanged, as the single click does', scene.activations() === 1 && /\nunchanged · now: window "Untitled"/.test(ran.result) && ran.result.includes(BACK), ran.result)

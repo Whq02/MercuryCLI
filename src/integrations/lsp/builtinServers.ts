@@ -200,8 +200,8 @@ export function builtinImplementationInfo(name: string): { source: string; versi
   }
   if (name === MERCURY_RUFF_SERVER_NAME) {
     const p = probeRuff()
-    if (!p.available) return null
-    return { source: 'path', ...(p.version ? { version: p.version } : {}) }
+    if (!p.available || !p.source) return null
+    return { source: p.source, ...(p.version ? { version: p.version } : {}) }
   }
   if (name === MERCURY_CLANGD_SERVER_NAME) {
     const p = probeBuiltinClangd()

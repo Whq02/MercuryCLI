@@ -260,6 +260,8 @@ export interface CardFacts {
   sessionsCtx?: string
 }
 export function assembleCardRows(facts: CardFacts): Array<SplashCardRow & { key: string }>
+export function isSessionFileName(name: string): boolean
+export function isHuskTranscript(text: string): boolean
 export function bootMenuMicro(cols: number, rowsAvail: number): boolean
 export function bootMenuAsks(cols: number, rowsAvail: number, asking: string): boolean
 export function withProfilesRow(rows: Array<SplashCardRow & { key: string }>, boxed: (rows: Array<SplashCardRow & { key: string }>) => boolean): Array<SplashCardRow & { key: string }>

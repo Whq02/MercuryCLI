@@ -249,6 +249,46 @@ section('P5. New errors are compared against the whole existing set, independent
   check('in-memory parsing did not read or create a source file', !existsSync(file))
 }
 
+section('P5b. A language server configured for the file that is not running does not silence the parse check; a running one still does')
+{
+  const lifecycle = await import('../../src/integrations/lsp/serverManagerLifecycle.ts')
+  process.env.MERCURY_LSP_SERVERS = JSON.stringify({
+    'never-starts': { command: join(scratch, 'no-such-server'), extensionToLanguage: { '.ts': 'typescript' } },
+    runs: { command: process.execPath, args: [join(repo, 'scripts/lsp/fixtures/fake-lsp-server.mjs')], extensionToLanguage: { '.tsx': 'typescriptreact' }, shutdownTimeout: 1500 },
+  })
+  delete process.env.MERCURY_BARE
+  lifecycle.initializeLspServerManager()
+  process.env.MERCURY_BARE = '1'
+  await lifecycle.waitForInitialization()
+  const manager = lifecycle.getLspServerManager()
+  const states = (path: string): string => JSON.stringify((manager?.getServersForFile(path) ?? []).map(server => [server.name, server.state]))
+  try {
+    _resetSeenLinesForTesting()
+    const ctx = makeContext()
+    const good = 'export function greet() {\n  return 1;\n}\n'
+    const broken = 'export function greet() {\n  return 1;\n\n'
+    const down = join(fixtures, 'server-down.ts')
+    const written = await run(WriteTool, { file_path: down, content: good }, ctx, 'down-good')
+    const edited = await run(EditTool, { file_path: down, old_string: '\n}\n', new_string: '\n\n' }, ctx, 'down-bad')
+    const claimants = manager?.getServersForFile(down) ?? []
+    check('the scene: the configured server claims the file, failed to start, and no claimant of the file is running',
+      claimants.some(server => server.name === 'env:never-starts' && server.state === 'error') && claimants.every(server => server.state !== 'running'), states(down))
+    check('the Edit that broke the file says so in its answer',
+      written.ok && edited.ok && !edited.isError && edited.text.includes('TypeScript parse error at line 2: missing } (the edit introduced it)') && readFileSync(down, 'utf8') === broken, JSON.stringify(edited))
+    const direct = await parseCheckModule.checkIntroducedParseError(down, good, broken)
+    check('checkIntroducedParseError with hasLspServer omitted reports it',
+      typeof direct === 'string' && direct.includes('TypeScript parse error at line 2') && direct.includes('(the edit introduced it)'), String(direct))
+    const up = join(fixtures, 'server-up.tsx')
+    await manager?.ensureServerStarted(up)
+    check('the control scene: a claimant of the second file is running', (manager?.getServersForFile(up) ?? []).some(server => server.name === 'env:runs' && server.state === 'running'), states(up))
+    check('a claimant that is running still silences the in-process check: the server is the one voice',
+      await parseCheckModule.checkIntroducedParseError(up, good, broken) === undefined)
+  } finally {
+    await lifecycle.shutdownLspServerManager()
+    delete process.env.MERCURY_LSP_SERVERS
+  }
+}
+
 section('P6. An unavailable grammar is silence, never a refused edit or write')
 {
   const empty = join(scratch, 'empty-engine')

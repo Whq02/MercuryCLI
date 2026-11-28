@@ -14,6 +14,7 @@ import { pathExists } from '../../files/file.js'
 import { getFsImplementation } from '../../files/fsOperations.js'
 import { logError } from '../../logs/errorLog.js'
 import {
+  BASH_LOGIN_FILES,
   argv0EnvAssignmentBody,
   carriesBashLoginExports,
   isHostPosixBash,
@@ -658,6 +659,7 @@ export async function createAndSaveSnapshot(
     const userHome = homedir()
     const configFile = join(userHome, profile.file)
     const hasConfigFile = await pathExists(configFile)
+    const hasLoginFile = async (): Promise<boolean> => (await Promise.all(BASH_LOGIN_FILES.map(name => pathExists(join(userHome, name))))).includes(true)
     const snapshotFilePath = join(
       snapshotDir,
       `snapshot-${profile.kind}-${Date.now()}-${randomSnapshotSuffix()}.sh`,
@@ -672,7 +674,7 @@ export async function createAndSaveSnapshot(
     const captureScript = buildCaptureScript({
       snapshotFilePath,
       configFile: hasConfigFile ? configFile : null,
-      collectDefinitions: hostBash || hasConfigFile,
+      collectDefinitions: hostBash || hasConfigFile || (!isEngine && (await hasLoginFile())),
       readBack: isEngine,
       checkPrograms: hostBash,
       pathValue,
