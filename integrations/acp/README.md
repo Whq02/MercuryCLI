@@ -42,6 +42,16 @@ Any ACP v1 client works the same way: launch the command, speak NDJSON
 JSON-RPC over stdio. The VS Code extension in `integrations/vscode` is one
 such client.
 
+## With nobody present
+
+A client that runs Mercury unattended needs no `authenticate` call: a
+provider key in the environment Mercury is started with (`ANTHROPIC_API_KEY`,
+`OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY` or another
+provider's own variable) admits `session/new`. The model is the `model`
+config option. A permission request carries an `allow_once` option; a
+question the client cannot present as a form is answered as not answered and
+the turn goes on. `session/prompt` answers when the turn ends.
+
 ## Capability matrix (as implemented)
 
 | Surface | Status |
@@ -66,6 +76,7 @@ such client.
 | elicitation/create · elicitation/complete | MCP questions reach editors that advertise elicitation; without it the question is answered cancel |
 | session/set_mode | uses the session's advertised modes; a refused selection returns the runner's reason; Sovereign asks for consent |
 | session/set_config_option (`permission-mode` selector, category `mode`) | yes |
+| session/new · session/load `configOptions`: the `model` selector (category `model`) · session/set_config_option (`model`) | the models this home can run today, as `/model` lists them; `currentValue` is the session's model (a loaded session's is the one it last ran), and a `config_option_update` follows when a turn starts on another; setting it applies from the next request; a value the option does not list is refused (-32602) and changes nothing |
 | _mercury/editor_context (client → agent notification: active file, selection, open files, diagnostics, workspace roots — rides the next prompt as an attached resource) | yes (extension notification) |
 | _mercury/workbench (incl. the versioned attention + relationship wire) · _mercury/artifacts · _mercury/artifact · _mercury/crew · _mercury/run | yes (extension methods — the VS Code bridge's read surface) |
 | fs/terminal client capabilities (`fs.readTextFile` · `fs.writeTextFile` · `terminal`) | read at `initialize` and passed to the runner; forwards `fs/read_text_file`, `fs/write_text_file`, and `terminal/create` · `output` · `wait_for_exit` · `kill` · `release` to editors that advertise them (otherwise Mercury executes locally) |

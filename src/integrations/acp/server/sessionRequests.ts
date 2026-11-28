@@ -6,13 +6,15 @@ import { listedSessionName, readListedSessions } from '../../../sessions/transcr
 import { getProjectDir } from '../../../sessions/transcripts/paths.js'
 import { loadTranscriptFile } from '../../../sessions/transcripts/loading.js'
 import { withoutRetractedReplies } from '../../../engine/connector/midTurnText.js'
+import { restoreConversationModel } from '../../../sessions/resume/sessionRestore.js'
+import { validateUuid } from '../../../platform/primitives/uuid.js'
 import { join } from 'node:path'
 import { MERCURY_VERSION } from '../../../platform/product/product.js'
 import { existsSync } from 'node:fs'
 import type { TurnEndDetail } from '../childSession.js'
 import { isFlowGateEnabled } from '../../../permissions/rules/permissionSetup.js'
 import { acpAuthMethods, acpAuthRequiredError, acpAuthenticate, acpClientAuthFacts, acpSignInRequired } from '../acpSignIn.js'
-import { refuse, permissionModesOffered, readSavedMode, modesFor, configOptionsFor, setSessionMode } from './modes.js'
+import { refuse, permissionModesOffered, readSavedMode, modesFor, configOptionsFor, setSessionMode, modelsOffered, setSessionModel } from './modes.js'
 import { stopReasonOf } from './toolWire.js'
 import { editorContextOf, editorContextResource } from './editorContext.js'
 import { sessionLineOf, replayUpdatesOf } from './replay.js'
@@ -54,7 +56,7 @@ export function sessionRequests(app: AgentApp, server: AcpServerState, opts: Acp
     .onRequest('session/new', async ctx => {
       await requireSignIn()
       const sessionId = randomUUID()
-      attachSession(server, ctx.client, {
+      const state = attachSession(server, ctx.client, {
         cwd: ctx.params.cwd,
         acpSessionId: sessionId,
         mcpServers: ctx.params.mcpServers,
@@ -62,7 +64,7 @@ export function sessionRequests(app: AgentApp, server: AcpServerState, opts: Acp
       return {
         sessionId,
         modes: modesFor('default'),
-        configOptions: configOptionsFor('default'),
+        configOptions: configOptionsFor('default', state.modelId),
       }
     })
     .onRequest('session/load', async ctx => {
@@ -70,10 +72,8 @@ export function sessionRequests(app: AgentApp, server: AcpServerState, opts: Acp
       const requested = ctx.params.sessionId
       const pending = pendingLoads.get(requested)
       if (pending) return pending
-      if (sessions.has(requested)) {
-        const modeId = sessions.get(requested)!.modeId
-        return { modes: modesFor(modeId), configOptions: configOptionsFor(modeId) }
-      }
+      const attached = sessions.get(requested)
+      if (attached) return { modes: modesFor(attached.modeId), configOptions: configOptionsFor(attached.modeId, attached.modelId) }
       const loading = (async () => {
         const transcriptPath = join(getProjectDir(ctx.params.cwd), `${requested}.jsonl`)
         const savedMode = await readSavedMode(ctx.params.cwd, requested)
@@ -81,7 +81,7 @@ export function sessionRequests(app: AgentApp, server: AcpServerState, opts: Acp
         if (!hasTranscript && savedMode === undefined) {
           throw new Error(`unknown session '${requested}' — no transcript or saved mode exists for it here`)
         }
-        const { messages } = await loadTranscriptFile(transcriptPath)
+        const { messages, sessionModels } = await loadTranscriptFile(transcriptPath)
         if (server.transportClosed) throw new Error('the ACP connection closed during session/load')
         let modeId = savedMode
         if (modeId === undefined) {
@@ -96,15 +96,19 @@ export function sessionRequests(app: AgentApp, server: AcpServerState, opts: Acp
           process.stderr.write(`[acp] saved permission mode '${modeId}' is not resumed here — resuming in the default mode\n`)
           modeId = 'default'
         }
-        attachSession(server, ctx.client, {
+        const line = sessionLineOf(messages)
+        const sessionUuid = validateUuid(requested)
+        const recordedModel = restoreConversationModel({ messages: line, ...(sessionUuid !== null ? { model: sessionModels.get(sessionUuid) } : {}) })
+        const state = attachSession(server, ctx.client, {
           cwd: ctx.params.cwd,
           acpSessionId: requested,
           ...(hasTranscript ? { resumeSessionId: requested } : {}),
           modeId,
+          ...(recordedModel !== null ? { modelId: recordedModel } : {}),
           mcpServers: ctx.params.mcpServers,
         })
         try {
-          for (const update of replayUpdatesOf(withoutRetractedReplies(sessionLineOf(messages)))) {
+          for (const update of replayUpdatesOf(withoutRetractedReplies(line))) {
             await ctx.client.notify(methods.client.session.update, {
               sessionId: requested,
               update,
@@ -113,7 +117,7 @@ export function sessionRequests(app: AgentApp, server: AcpServerState, opts: Acp
         } catch (e) {
           process.stderr.write(`[acp] session/load replay skipped: ${e instanceof Error ? e.message : String(e)}\n`)
         }
-        return { modes: modesFor(modeId), configOptions: configOptionsFor(modeId) }
+        return { modes: modesFor(modeId), configOptions: configOptionsFor(modeId, state.modelId) }
       })()
       pendingLoads.set(requested, loading)
       try {
@@ -194,15 +198,22 @@ export function sessionRequests(app: AgentApp, server: AcpServerState, opts: Acp
     .onRequest('session/set_config_option', async ctx => {
       const state = sessions.get(ctx.params.sessionId)
       if (!state) throw new Error(`unknown session '${ctx.params.sessionId}'`)
-      if (ctx.params.configId !== 'permission-mode') {
-        throw new Error(`unknown config option '${ctx.params.configId}' — options: permission-mode`)
-      }
       const value = ctx.params.value
+      if (ctx.params.configId === 'model') {
+        if (typeof value !== 'string' || !modelsOffered(state.modelId).some(model => model.value === value)) {
+          refuse(`unknown model value '${String(value)}' — values: those the session's model option lists`)
+        }
+        await setSessionModel(ctx.client, ctx.params.sessionId, state, value)
+        return { configOptions: configOptionsFor(state.modeId, state.modelId) }
+      }
+      if (ctx.params.configId !== 'permission-mode') {
+        throw new Error(`unknown config option '${ctx.params.configId}' — options: permission-mode, model`)
+      }
       if (typeof value !== 'string' || !permissionModesOffered().some(m => m.id === value)) {
         refuse(`unknown permission-mode value '${String(value)}' — values: ${permissionModesOffered().map(m => m.id).join(', ')}`)
       }
       await setSessionMode(ctx.client, ctx.params.sessionId, state, value)
-      return { configOptions: configOptionsFor(value) }
+      return { configOptions: configOptionsFor(value, state.modelId) }
     })
     .onRequest('session/close', async ctx => {
       const state = sessions.get(ctx.params.sessionId)

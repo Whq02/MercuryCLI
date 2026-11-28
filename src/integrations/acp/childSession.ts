@@ -6,6 +6,7 @@ import { MERCURY_VERSION } from '../../platform/product/product.js'
 import type { LooseRow } from '../../engine/rows/read.js'
 import type { ElicitationAnswer, ElicitationRequestParams, ParamsOf, PermissionAnswer, PermissionRequestParams, ResultOf } from '../../daemon/runner-wire/methods.js'
 import { createPeer, PeerClosed, type Peer } from '../../daemon/runner-wire/peer.js'
+import { SESSION_VERBS } from '../../daemon/runner-wire/sessionVerbs.js'
 import type { RpcError } from '../../daemon/runner-wire/errors.js'
 import { flagEnv, flagPair, flagSpellings } from '../../platform/substrate/flagRegistry.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
@@ -29,6 +30,7 @@ interface ChildEventHandlers {
   onToolResult: (toolUseId: string, isError: boolean, content?: string) => void
   onToolProgress?: (parentToolUseId: string, text: string) => void
   onMode?: (mode: string) => void
+  onModel?: (model: string) => void
   onTurnEnd: (outcome: 'success' | 'error' | 'cancelled', detail: TurnEndDetail) => void
   onUsage?: (
     lastRoundTrip: Record<string, unknown>,
@@ -300,12 +302,21 @@ export class MercuryChildSession {
     })
   }
 
-  async setPermissionMode(mode: string): Promise<void> {
+  private async ready(lost: string): Promise<void> {
     if (this.protocolFailure) throw this.protocolFailure
-    if (this.dead || this.closedByUs) throw new Error('the session child is gone — the mode was not changed')
+    if (this.dead || this.closedByUs) throw new Error(`the session child is gone — ${lost}`)
     await this.initialized
     if (this.protocolFailure) throw this.protocolFailure
+  }
+
+  async setPermissionMode(mode: string): Promise<void> {
+    await this.ready('the mode was not changed')
     await this.peer.request('session/set_mode', { mode })
+  }
+
+  async setModel(model: string): Promise<string> {
+    await this.ready('the model was not changed')
+    return (await this.peer.request(SESSION_VERBS.setModel.runner.name, { model })).model
   }
 
   close(graceMs = 1_500, exitMs = IDLE_EXIT_MS): Promise<void> {
@@ -405,6 +416,7 @@ function onRowOf(this: MercuryChildSession, row: LooseRow): void {
     }
     case 'turn': {
       if (tagged !== null || row.state !== 'started') return
+      if (typeof row.model === 'string') this.handlers.onModel?.(row.model)
       this.turnOpen = true
       this.queuedPromptId = null
       if (this.interruptWhenTurnOpens) {

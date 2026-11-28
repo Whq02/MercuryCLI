@@ -9,6 +9,8 @@ import { isSovereignDisabled } from '../../../permissions/rules/permissionSetup.
 import { PERMISSION_MODES as MODE_WORDS, type PermissionMode } from '../../../permissions/rules/permissions.js'
 import { permissionModeTitle } from '../../../permissions/rules/permissionMode.js'
 import { MODE_GLOSS } from '../../../platform/settings/validationTips.js'
+import { getModelOptions, isProviderActionRow } from '../../../models/catalogue/modelOptions.js'
+import { renderModelName } from '../../../models/catalogue/engineModel.js'
 import { permissionAskWire, permissionAllowedOf } from './asks.js'
 import type { AcpSessionState } from './state.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
@@ -56,7 +58,14 @@ export const modesFor = (modeId: string) => ({
   })),
 })
 
-export const configOptionsFor = (modeId: string) => [
+export function modelsOffered(current: string): Array<{ value: string; name: string }> {
+  const rows = getModelOptions()
+    .filter(option => !option.unavailable && !isProviderActionRow(option.value))
+    .map(option => ({ value: option.value, name: option.label }))
+  return rows.some(row => row.value === current) ? rows : [{ value: current, name: renderModelName(current) }, ...rows]
+}
+
+export const configOptionsFor = (modeId: string, modelId: string) => [
   {
     id: 'permission-mode',
     name: 'Permission mode',
@@ -70,17 +79,32 @@ export const configOptionsFor = (modeId: string) => [
       description: m.description,
     })),
   },
+  {
+    id: 'model',
+    name: 'Model',
+    description: 'The model this session runs',
+    category: 'model' as const,
+    type: 'select' as const,
+    currentValue: modelId,
+    options: modelsOffered(modelId),
+  },
 ]
 
-const notifyModeChanged = (ctx: AgentContext, sessionId: string, modeId: string): void => {
+const notifyConfigOptions = (ctx: AgentContext, sessionId: string, state: AcpSessionState): void => {
   void ctx.notify(methods.client.session.update, {
     sessionId,
-    update: { sessionUpdate: 'current_mode_update', currentModeId: modeId },
+    update: { sessionUpdate: 'config_option_update', configOptions: configOptionsFor(state.modeId, state.modelId) },
   })
-  void ctx.notify(methods.client.session.update, {
-    sessionId,
-    update: { sessionUpdate: 'config_option_update', configOptions: configOptionsFor(modeId) },
-  })
+}
+
+export const noteSessionModel = (ctx: AgentContext, sessionId: string, state: AcpSessionState, modelId: string): void => {
+  if (modelId === state.modelId) return
+  state.modelId = modelId
+  notifyConfigOptions(ctx, sessionId, state)
+}
+
+export const setSessionModel = async (ctx: AgentContext, sessionId: string, state: AcpSessionState, modelId: string): Promise<void> => {
+  noteSessionModel(ctx, sessionId, state, await state.child.setModel(modelId).catch((error: unknown) => refuse(error instanceof Error ? error.message : String(error))))
 }
 
 export const setSessionMode = (ctx: AgentContext, sessionId: string, state: AcpSessionState, modeId: string): Promise<void> => {
@@ -94,7 +118,11 @@ export const setSessionMode = (ctx: AgentContext, sessionId: string, state: AcpS
     }
     await state.child.setPermissionMode(modeId).catch((error: unknown) => refuse(error instanceof Error ? error.message : String(error)))
     state.modeId = modeId
-    notifyModeChanged(ctx, sessionId, modeId)
+    void ctx.notify(methods.client.session.update, {
+      sessionId,
+      update: { sessionUpdate: 'current_mode_update', currentModeId: modeId },
+    })
+    notifyConfigOptions(ctx, sessionId, state)
     await savedModeStore(state.modePath).write({ permissionMode: modeId === 'sovereign' ? 'default' : modeId })
   })
   state.modeChanges = change

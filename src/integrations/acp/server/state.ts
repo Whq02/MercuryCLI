@@ -10,6 +10,7 @@ export interface AcpSessionState {
   modeId: string
   modePath: string
   modeChanges: Promise<void>
+  modelId: string
   turnResolve: ((outcome: 'success' | 'error' | 'cancelled', detail?: TurnEndDetail) => void) | null
   cancelled: boolean
   promptAbort: AbortController | null
