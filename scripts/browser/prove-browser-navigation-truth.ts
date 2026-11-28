@@ -16,6 +16,11 @@ function check(label: string, ok: boolean, detail = ''): void {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && said ? ` — ${said}` : ''}`)
 }
 
+const leakWarnings: string[] = []
+process.on('warning', warning => {
+  if (warning.name === 'MaxListenersExceededWarning') leakWarnings.push(warning.message)
+})
+
 const { resolveBrowser } = await import('../../src/integrations/browser/browserResolver.ts')
 const { BrowserTool } = await import('../../src/tools/browser/BrowserTool.ts')
 const { activeSession } = await import('../../src/integrations/browser/browserSession.ts')
@@ -77,6 +82,7 @@ const routes = (url: string, res: http.ServerResponse): void => {
   if (url === '/redir-load') return html(res, 200, `<title>checking</title><body><p>checking</p><script>addEventListener('load', () => location.replace('/final'))</script></body>`)
   if (url.startsWith('/redir-out?')) return html(res, 200, `<title>checking</title><body><script>addEventListener('load', () => location.replace(${JSON.stringify(decodeURIComponent(url.slice('/redir-out?'.length)))}))</script></body>`)
   if (url === '/links') return html(res, 200, '<title>links</title><body><a id="slow" href="/final">slow</a></body>')
+  if (url.startsWith('/kept')) return html(res, 200, '<!doctype html><link rel="icon" href="data:,"><title>kept</title><body><p>kept</p></body>')
   if (url === '/final') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
     res.write('<!doctype html><html><head><meta charset="utf-8">')
@@ -150,6 +156,19 @@ hint = 'openOp in src/tools/browser/ops/navigateOps.ts must wait for a navigatio
   const crossed = await run({ op: 'open', url: `${A}/redir-out?${encodeURIComponent(`${B}/final`)}` })
   check('[B2] a page that sends the browser on to another origin: open names that page and says the redirect crossed origins', crossed.outcome === 'succeeded' && crossed.result.startsWith(`open: ${B}/final [200] — Final (`) && crossed.result.includes(`\n  note: landed on ${B} (a redirect crossed origins — acts there will ask)`) && crossed.result.includes('\n  page: 5 chars of body text'), crossed.result)
   await kill(b)
+}
+
+console.log('§3c twelve navigations of one site leave the proxy’s socket to it with the close listeners it had')
+hint = 'track in src/integrations/browser/metadataProxy.ts must add its close listener once a socket; a request that is handed a socket it already tracks adds none'
+{
+  const toSite = () => [http.globalAgent.sockets, http.globalAgent.freeSockets].flatMap(held => Object.entries(held).flatMap(([name, sockets]) => (name.includes(`:${PORT}:`) ? (sockets ?? []) : [])))
+  await run({ op: 'open', url: `${A}/kept` })
+  const before = new Map(toSite().map(socket => [socket, socket.listenerCount('close')]))
+  for (let i = 1; i <= 12; i++) await run({ op: 'open', url: `${A}/kept?${i}` })
+  const after = toSite()
+  const grew = after.map(socket => socket.listenerCount('close') - (before.get(socket) ?? 0))
+  check('the scene: the twelve rode the sockets the proxy already held to the site, and opened no other', before.size > 0 && after.length > 0 && after.every(socket => before.has(socket)), `${before.size} before, ${after.length} after, ${after.filter(socket => !before.has(socket)).length} new`)
+  check('[leak] no socket gained a close listener over the twelve navigations', grew.every(more => more === 0), `close listeners before ${[...before.values()].join(',')}; gained over the twelve ${grew.join(',')}`)
 }
 
 console.log('§4 back onto a dead server is the same failure')
@@ -395,6 +414,9 @@ hint = 'the exit-time temp profile removal in src/integrations/browser/session/o
     }
   }
 }
+
+hint = 'track in src/integrations/browser/metadataProxy.ts must add its close listener once a socket; a request that is handed a socket it already tracks adds none'
+check('[leak] in all of the above no emitter of this process was warned of a listener leak', leakWarnings.length === 0, leakWarnings.join(' | '))
 
 console.log(`\n${checks} checks, ${failures} failures`)
 if (failures > 0) {
