@@ -749,7 +749,7 @@ function playInChild(name: string, round: number, at: number): Promise<string[]>
   return new Promise((done, refuse) => {
     const child = spawn(process.execPath, [...process.execArgv, import.meta.path, '--scene', name, '--out', `${stem}.json`], {
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, MERCURY_CONFIG_DIR: home },
+      env: { ...process.env, HOME: dirname(scratch), MERCURY_CONFIG_DIR: home },
     })
     let said = ''
     child.stderr!.on('data', chunk => {
