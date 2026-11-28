@@ -659,7 +659,7 @@ function scanRecentProjects() {
           }
         } catch { }
       }
-      if (!newestFile && !card) continue
+      if (!newestFile) continue
       perDir.push({ file: newestFile, mtime: Math.max(newest, card ? card.firstChatAt : 0), card })
     }
     perDir.sort((a, b) => b.mtime - a.mtime)
