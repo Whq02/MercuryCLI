@@ -7,12 +7,14 @@ import { flagEnv } from '../substrate/flagRegistry.js'
 import { armInactivityDeadline, isDeadlineExceeded, type InactivityDeadline } from '../async/deadline.js'
 import { isLoopbackUrl, isProofShapeRun, proofShapeReason } from '../../models/roads/privacyLevel.js'
 import { getApiFetch, getProxyFetchOptions } from '../network/proxy.js'
-import { projectReleases, rateLimitResetMinutes, resolveChannelRepo, type ChannelRelease } from './channelCore.js'
+import { comparePrivateVersions, projectReleases, rateLimitResetMinutes, releaseByItsTag, resolveChannelRepo, type ChannelRelease, type PrivateVersion } from './channelCore.js'
 import { downloadReleaseAssets, ghRepoAccess, ghSignIn, listReleases as ghListReleases, type DownloadResult } from './ghRelease.js'
 import { passedOver } from '../errors/passedOver.js'
 
 const DEFAULT_API_BASE_URL = 'https://api.github.com'
+const DEFAULT_WEB_BASE_URL = 'https://github.com'
 const LISTING_SILENCE_MS = 30_000
+const LATEST_SILENCE_MS = 5_000
 const DOWNLOAD_SILENCE_MS = 90_000
 const MAX_LISTING_BYTES = 20 * 1024 * 1024
 
@@ -28,10 +30,13 @@ export function channelRepoSlug(): string {
   return channelRepo().slug
 }
 
-function channelApiBaseUrl(): string {
+function pinnedChannelBaseUrl(): string | null {
   const pinned = flagEnv('MERCURY_UPDATE_API_BASE_URL')?.trim()
-  return (pinned && /^https?:\/\//.test(pinned) ? pinned : DEFAULT_API_BASE_URL).replace(/\/+$/, '')
+  return pinned && /^https?:\/\//.test(pinned) ? pinned.replace(/\/+$/, '') : null
 }
+
+const channelApiBaseUrl = (): string => pinnedChannelBaseUrl() ?? DEFAULT_API_BASE_URL
+const channelWebBaseUrl = (): string => pinnedChannelBaseUrl() ?? DEFAULT_WEB_BASE_URL
 
 
 export type ChannelRoadName = 'gh' | 'anonymous'
@@ -140,6 +145,7 @@ interface AnonymousGet {
   advice: string
   limitMs: number
   accept: string
+  redirect: 'follow' | 'manual'
 }
 
 function anonymousRoadFenced(url: string): boolean {
@@ -157,7 +163,7 @@ async function anonymousGet(url: string, opts: AnonymousGet): Promise<{ response
   })
   try {
     const response = await deadline.within(
-      getApiFetch()(url, { method: 'GET', headers: anonymousHeaders(opts.accept), redirect: 'follow', signal: controller.signal, ...getProxyFetchOptions() } as RequestInit),
+      getApiFetch()(url, { method: 'GET', headers: anonymousHeaders(opts.accept), redirect: opts.redirect, signal: controller.signal, ...getProxyFetchOptions() } as RequestInit),
     )
     deadline.touch()
     return { response, deadline }
@@ -194,7 +200,7 @@ async function anonymousListReleases(slug: string, road: Extract<ChannelRoad, { 
   const url = `${channelApiBaseUrl()}/repos/${slug}/releases?per_page=50`
   let got: { response: Response; deadline: InactivityDeadline }
   try {
-    got = await anonymousGet(url, { seam: 'release listing', advice: 'check your network and rerun `mercury update`', limitMs: LISTING_SILENCE_MS, accept: 'application/vnd.github+json' })
+    got = await anonymousGet(url, { seam: 'release listing', advice: 'check your network and rerun `mercury update`', limitMs: LISTING_SILENCE_MS, accept: 'application/vnd.github+json', redirect: 'follow' })
   } catch (error) {
     return { state: 'refused', access: unreachable('release listing', error) }
   }
@@ -248,7 +254,7 @@ async function ghChannelAccess(slug: string): Promise<ChannelAccess> {
 async function anonymousChannelAccess(slug: string, road: Extract<ChannelRoad, { road: 'anonymous' }>): Promise<ChannelAccess> {
   let got: { response: Response; deadline: InactivityDeadline }
   try {
-    got = await anonymousGet(`${channelApiBaseUrl()}/repos/${slug}`, { seam: 'channel probe', advice: 'check your network', limitMs: LISTING_SILENCE_MS, accept: 'application/vnd.github+json' })
+    got = await anonymousGet(`${channelApiBaseUrl()}/repos/${slug}`, { seam: 'channel probe', advice: 'check your network', limitMs: LISTING_SILENCE_MS, accept: 'application/vnd.github+json', redirect: 'follow' })
   } catch (error) {
     return unreachable('channel probe', error)
   }
@@ -269,8 +275,31 @@ async function anonymousChannelAccess(slug: string, road: Extract<ChannelRoad, {
 
 type ChannelListing = { state: 'ok'; road: ChannelRoadName; releases: ChannelRelease[] } | { state: 'refused'; access: ChannelAccessRefusal }
 
-export async function listChannelReleases(slug: string): Promise<ChannelListing> {
+async function latestFullRelease(slug: string): Promise<ReturnType<typeof releaseByItsTag>> {
+  const releases = `${channelWebBaseUrl()}/${slug}/releases`
+  let got: { response: Response; deadline: InactivityDeadline }
+  try {
+    got = await anonymousGet(`${releases}/latest`, { seam: 'newest release lookup', advice: 'check your network and rerun `mercury update`', limitMs: LATEST_SILENCE_MS, accept: '*/*', redirect: 'manual' })
+  } catch (error) {
+    passedOver(error)
+    return null
+  }
+  got.deadline.cancel()
+  discardBody(got.response)
+  const tag = /\/releases\/tag\/([^/?#]+)$/.exec(got.response.headers.get('location') ?? '')?.[1]
+  const latest = tag === undefined ? null : releaseByItsTag(tag, `${releases}/download`)
+  return latest !== null && latest.version.label === '' ? latest : null
+}
+
+export async function listChannelReleases(slug: string, installed: PrivateVersion): Promise<ChannelListing> {
   const road = await resolveChannelRoad()
+  const latest = road.road === 'anonymous' && installed.label === '' ? await latestFullRelease(slug) : null
+  if (latest !== null && comparePrivateVersions(latest.version, installed) <= 0) return { state: 'ok', road: 'anonymous', releases: [latest.release] }
+  const listed = await listReleaseRecords(slug, road)
+  return listed.state === 'refused' && latest !== null ? { state: 'ok', road: 'anonymous', releases: [latest.release] } : listed
+}
+
+async function listReleaseRecords(slug: string, road: ChannelRoad): Promise<ChannelListing> {
   if (road.road === 'anonymous') {
     const listed = await anonymousListReleases(slug, road)
     if (listed.state === 'ok') return { state: 'ok', road: 'anonymous', releases: listed.releases }
@@ -312,7 +341,7 @@ async function anonymousDownloadAsset(asset: ChannelAsset, destDir: string): Pro
   }
   let got: { response: Response; deadline: InactivityDeadline }
   try {
-    got = await anonymousGet(asset.url, { seam: `download of ${asset.name}`, advice: 'check your network and rerun `mercury update`', limitMs: DOWNLOAD_SILENCE_MS, accept: 'application/octet-stream' })
+    got = await anonymousGet(asset.url, { seam: `download of ${asset.name}`, advice: 'check your network and rerun `mercury update`', limitMs: DOWNLOAD_SILENCE_MS, accept: 'application/octet-stream', redirect: 'follow' })
   } catch (error) {
     const why = isDeadlineExceeded(error) ? error.message : `GitHub could not be reached: ${describeFetchError(error)}`
     return { state: 'failed', note: `download of ${asset.name} failed: ${why}`, remedy: 'check your network and rerun `mercury update` — nothing was activated' }

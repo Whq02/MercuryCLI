@@ -217,7 +217,7 @@ export async function checkForUpdate(roots: LayoutRoots, progress: Progress): Pr
   const installedParsed = parsePrivateVersion(installed.version)
   if (!installedParsed) return { state: 'invalid-installed-version', installed: installed.version }
 
-  const listed = await listChannelReleases(slug)
+  const listed = await listChannelReleases(slug, installedParsed)
   if (listed.state !== 'ok') return { state: 'access-unavailable', access: listed.access }
   const selection: ReleaseSelection = selectRelease(listed.releases, installedParsed, process.platform, process.arch)
   switch (selection.state) {

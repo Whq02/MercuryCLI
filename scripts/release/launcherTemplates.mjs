@@ -757,9 +757,9 @@ export function updatingDoc(p, version) {
   return `# Updating Mercury
 
 Mercury ${version} updates from the Mercury repository's public GitHub
-Releases. The release list and the archive are read anonymously over HTTPS —
-no account, no sign-in, no token — the same lookup the install one-liner
-performs. When the GitHub CLI (\`gh\`) is installed and signed in, the same
+Releases. The repository's newest-release page, its release list and the
+archive are read anonymously over HTTPS — no account, no sign-in, no token.
+When the GitHub CLI (\`gh\`) is installed and signed in, the same
 reads go through it instead (GitHub's limit for a signed-in CLI sits far above
 the anonymous per-address one); gh is never required. There is no background
 auto-update. Mercury never prints or stores GitHub credentials; \`gh\` holds

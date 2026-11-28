@@ -62,6 +62,7 @@ prove-cd-dot-is-current.ts
 prove-shell-result-redaction.ts
 prove-git-rules-in-git-context.ts
 prove-which-exit-one-is-a-result.ts
+prove-windows-login-functions-reach-the-tool.ts
 prove-which-missing-count.ts
 prove-plain-tool-result.ts
 prove-timeout-result-carries-output.ts

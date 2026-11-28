@@ -35,17 +35,19 @@ process.env.MERCURY_UPDATE_API_BASE_URL = `http://127.0.0.1:${(github.address() 
 
 try {
   const { channelRepoSlug, listChannelReleases } = await import('../../src/platform/update-channel/channelTransport.ts')
+  const { parsePrivateVersion } = await import('../../src/platform/update-channel/channelCore.ts')
   const { getFlagSpec } = await import('../../src/platform/substrate/flagRegistry.ts')
-  const listed = await listChannelReleases(channelRepoSlug())
-  const ask = asks[0]
-  const own = Object.keys(ask?.headers ?? {}).filter(name => !TRANSPORT.test(name)).sort()
+  const installed = parsePrivateVersion(VERSION)
+  if (installed === null) throw new Error(`${VERSION} is not a channel version`)
+  const listed = await listChannelReleases(channelRepoSlug(), installed)
+  const own = asks.map(ask => Object.keys(ask.headers).filter(name => !TRANSPORT.test(name)).sort())
   const summary = getFlagSpec(FLAG)?.summary ?? ''
   const where = `the summary in the ${FLAG} row of the flag registry names what anonymousHeaders in src/platform/update-channel/channelTransport.ts sends`
 
-  console.log('the update check: what the request carries, and what its flag says it carries')
-  check('the release list is read once, anonymously', listed.state === 'ok' && asks.length === 1 && ask?.url === `/repos/${channelRepoSlug()}/releases?per_page=50`, JSON.stringify({ listed: listed.state, asks: asks.map(one => one.url) }))
-  check('the request names Mercury and its version', ask?.headers['user-agent'] === `mercury/${VERSION}`, JSON.stringify(ask?.headers))
-  check('the request carries no sign-in and nothing else of its own making', JSON.stringify(own) === JSON.stringify(NAMED) && ask?.headers.authorization === undefined && ask?.headers.cookie === undefined, JSON.stringify(own))
+  console.log('the update check: what each request carries, and what its flag says it carries')
+  check('the newest-release redirect, then the release list, are each read once, anonymously', listed.state === 'ok' && JSON.stringify(asks.map(ask => ask.url)) === JSON.stringify([`/${channelRepoSlug()}/releases/latest`, `/repos/${channelRepoSlug()}/releases?per_page=50`]), JSON.stringify({ listed: listed.state, asks: asks.map(one => one.url) }))
+  check('each request names Mercury and its version', asks.every(ask => ask.headers['user-agent'] === `mercury/${VERSION}`), JSON.stringify(asks.map(ask => ask.headers)))
+  check('each request carries no sign-in and nothing else of its own making', own.every(names => JSON.stringify(names) === JSON.stringify(NAMED)) && asks.every(ask => ask.headers.authorization === undefined && ask.headers.cookie === undefined), JSON.stringify(own))
   check('the flag says the request carries user-agent: mercury/<version>', summary.includes('user-agent: mercury/<version>'), where)
 } finally {
   github.close()
