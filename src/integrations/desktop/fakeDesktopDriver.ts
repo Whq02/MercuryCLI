@@ -76,6 +76,7 @@ export interface FakeScene {
   ownTerminal: DesktopApplication | null
   permissions: DesktopPermissions
   tree: FakeTreeNode[]
+  keyboardIdle?: boolean
 }
 
 const FAKE_DRIVER_VERSION = 'fixture'
@@ -246,6 +247,7 @@ function fakeSceneProblem(value: unknown): string | null {
   }
   if (value.noise !== undefined && typeof value.noise !== 'boolean') return 'noise must be true or false'
   if (value.spanning !== undefined && typeof value.spanning !== 'boolean') return 'spanning must be true or false'
+  if (value.keyboardIdle !== undefined && typeof value.keyboardIdle !== 'boolean') return 'keyboardIdle must be true or false'
   if (value.switches !== undefined) {
     if (!Array.isArray(value.switches)) return 'switches must be a list'
     for (let i = 0; i < value.switches.length; i++) {
@@ -312,6 +314,7 @@ function sceneFrom(value: Record<string, unknown>): FakeScene {
   if (Array.isArray(value.lines)) base.lines = [...(value.lines as string[])]
   if (typeof value.noise === 'boolean') base.noise = value.noise
   if (typeof value.spanning === 'boolean') base.spanning = value.spanning
+  if (typeof value.keyboardIdle === 'boolean') base.keyboardIdle = value.keyboardIdle
   if (Array.isArray(value.switches)) {
     base.switches = (value.switches as Array<Record<string, unknown>>).map(s => ({ afterActs: s.afterActs as number, frontmost: applicationFrom(s.frontmost as Record<string, unknown>) }))
   }
@@ -496,6 +499,10 @@ export class FakeDesktopDriver implements DesktopDriver {
   private typingInto: FakeTreeNode | null = null
   private selectedAll = false
   closed = false
+  private lastKeyAt = performance.now() - 60_000
+  readonly ownKeyTimes: number[] = []
+  readonly operatorKeyTimes: number[] = []
+  onOwnKey: ((at: number) => void) | null = null
 
   constructor(scene: FakeScene, log: string | null) {
     this.scene = structuredClone(scene)
@@ -508,7 +515,22 @@ export class FakeDesktopDriver implements DesktopDriver {
   }
 
   async keyboardIdleMs(): Promise<number | null> {
-    return null
+    return this.scene.keyboardIdle === true ? performance.now() - this.lastKeyAt : null
+  }
+
+  pressOperatorKey(): number {
+    const at = performance.now()
+    this.lastKeyAt = at
+    this.operatorKeyTimes.push(at)
+    return at
+  }
+
+  private ownKey(): void {
+    if (this.scene.keyboardIdle !== true) return
+    const at = performance.now()
+    this.lastKeyAt = at
+    this.ownKeyTimes.push(at)
+    this.onOwnKey?.(at)
   }
   async permissions(): Promise<DesktopAnswer<DesktopPermissions>> {
     return answer({ ...this.scene.permissions })
@@ -661,6 +683,7 @@ export class FakeDesktopDriver implements DesktopDriver {
     for (const modifier of modifiers) if (!MODIFIERS.includes(modifier)) return refusal(inputError(`no such modifier: ${String(modifier)}`))
     return this.act('keyTap', { key, modifiers: [...modifiers] }, signal, () => {
       if (this.typingInto !== null && key === 'a' && modifiers.length === 1 && modifiers[0] === selectAllModifier()) this.selectedAll = true
+      this.ownKey()
       return { act: 'keyTap', at: null, completedAt: Date.now() }
     })
   }
@@ -670,6 +693,7 @@ export class FakeDesktopDriver implements DesktopDriver {
     if (problem !== null) return refusal(problem)
     return this.act('keyDown', { key }, signal, () => {
       if (!this.heldKeys.includes(key)) this.heldKeys.push(key)
+      this.ownKey()
       return { act: 'keyDown', at: null, completedAt: Date.now() }
     })
   }
@@ -679,6 +703,7 @@ export class FakeDesktopDriver implements DesktopDriver {
     if (problem !== null) return refusal(problem)
     return this.act('keyUp', { key }, signal, () => {
       this.heldKeys = this.heldKeys.filter(k => k !== key)
+      this.ownKey()
       return { act: 'keyUp', at: null, completedAt: Date.now() }
     })
   }
@@ -696,7 +721,16 @@ export class FakeDesktopDriver implements DesktopDriver {
         this.selectedAll = false
       }
       return { act: 'type', at: null, completedAt: Date.now() }
-    })
+    }, () => this.typeKeys(text, gapMs))
+  }
+
+  private async typeKeys(text: string, gapMs: number): Promise<void> {
+    if (this.scene.keyboardIdle !== true) return
+    const chars = [...text]
+    for (let i = 0; i < chars.length; i++) {
+      this.ownKey()
+      if (gapMs > 0 && i + 1 < chars.length) await new Promise<void>(done => startTimeout(done, gapMs))
+    }
   }
 
   async held(): Promise<DesktopAnswer<DesktopHeld>> {
@@ -731,13 +765,14 @@ export class FakeDesktopDriver implements DesktopDriver {
     return null
   }
 
-  private async act(kind: FakeActKind, detail: Record<string, unknown>, signal: AbortSignal, body: () => DesktopActReceipt): Promise<DesktopAnswer<DesktopActReceipt>> {
+  private async act(kind: FakeActKind, detail: Record<string, unknown>, signal: AbortSignal, body: () => DesktopActReceipt, during?: () => Promise<void>): Promise<DesktopAnswer<DesktopActReceipt>> {
     const gate = this.actGate()
     if (gate !== null) return refusal(gate)
     if ((await this.hold(signal)) === 'aborted') {
       this.record(kind, 'aborted', detail)
       return desktopAbortedAnswer()
     }
+    if (during !== undefined) await during()
     const receipt = body()
     if (SCENE_ACTS.has(kind)) this.sceneActs += 1
     this.record(kind, 'done', detail)

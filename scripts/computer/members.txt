@@ -15,6 +15,7 @@ prove-computer-grants.ts
 prove-computer-interrupt.ts
 prove-computer-latency.ts
 prove-computer-long-page.ts
+prove-computer-operator-pause.ts
 prove-computer-outline-size.ts
 prove-computer-outline.ts
 prove-computer-page-note.ts

@@ -9,7 +9,7 @@ import {
 import { claimDesktop, desktopClaimBusyNote } from '../../../integrations/desktop/desktopClaim.js'
 import type { DesktopApplication } from '../../../integrations/desktop/driver.js'
 import { sameWindow, settledObservation, stateWord, treeObservation, verificationWords } from '../fastRoad.js'
-import { OPERATOR_TYPING_REFUSAL, operatorIsTyping, waitForOperatorPause } from '../operatorPause.js'
+import { OPERATOR_TYPING_REFUSAL, operatorIsTyping, waitForOperatorPause, withOwnKeyPosts } from '../operatorPause.js'
 import { ACT_ACTIONS, type Input, SETTLE_CAP_MS, SETTLE_DEFAULT_MS, clamp } from '../call/schema.js'
 import {
   type ActPlan,
@@ -66,7 +66,7 @@ export async function actRoad({ run, input, context, owner, signal, toolUseId, d
       run.outcome = 'failed'
       return finish()
     }
-    if (!(await waitForOperatorPause(driver, signal))) {
+    if (!(await waitForOperatorPause(driver, signal, toolUseId))) {
       if (signal.aborted) await driver.releaseAll()
       run.result = signal.aborted ? interruptedText(input.action) : `${input.action} refused: ${OPERATOR_TYPING_REFUSAL}`
       run.outcome = 'failed'
@@ -88,7 +88,7 @@ export async function actRoad({ run, input, context, owner, signal, toolUseId, d
     }
     break
   }
-  if (await operatorIsTyping(driver)) {
+  if (await operatorIsTyping(driver, toolUseId)) {
     run.result = `${input.action} refused: ${OPERATOR_TYPING_REFUSAL}`
     run.outcome = 'failed'
     return finish()
@@ -116,7 +116,7 @@ export async function actRoad({ run, input, context, owner, signal, toolUseId, d
   }
   let act: ActWords
   try {
-    act = await performAct(driver, input, plan, ready.value, signal)
+    act = await performAct(withOwnKeyPosts(driver, toolUseId), input, plan, ready.value, signal)
   } catch (err) {
     await driver.releaseAll()
     throw err
