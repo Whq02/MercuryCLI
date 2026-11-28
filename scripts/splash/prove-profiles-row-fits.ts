@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { assembleCardRows, createSplashCore, withProfilesRow } from '../../assets/splash/splash-core.mjs'
+import { TO_SESSIONS } from '../lib/bootFace.ts'
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 const { bootSplashCompositionOf } = await import('../../src/screen/boot-face/splash/face.tsx')
 
@@ -20,10 +21,10 @@ const full = (cols: number) => (rows: number, list: Row[]): Painted => {
   return { lines: face.lines, boxed: face.cardShown }
 }
 const compact = (cols: number) => (rows: number, list: Row[]): Painted => {
-  const face = core.composeCompactFace(cols, rows, { cardRows: bare(list), cardSel: 0, hintSegments: [{ key: '>_', label: '', tone: 'faint' }, { key: '↵', label: '', tone: 'ivory' }, { key: '↑↓', label: '', tone: 'faint' }], keyMap: '⇧→ concourse', stripLines: strip, pointer: '❯' })
+  const face = core.composeCompactFace(cols, rows, { cardRows: bare(list), cardSel: 0, hintSegments: [{ key: '>_', label: '', tone: 'faint' }, { key: '↵', label: '', tone: 'ivory' }, { key: '↑↓', label: '', tone: 'faint' }], keyMap: TO_SESSIONS, stripLines: strip, pointer: '❯' })
   return { lines: face.lines, boxed: face.framed }
 }
-const KEYS = '⇧→ concourse'
+const KEYS = TO_SESSIONS
 const product = (cols: number, isCompact: boolean) => (rows: number, list: Row[]): Painted => {
   const face = bootSplashCompositionOf({ isCompact, composedRows: list, selectedIndex: 0, core, columns: cols, rows, modelDefaultDoor: false, stripHint: KEYS, wordGlow: null, bottomRowWithNotice: () => null, updateLine: null, chips: { model: 'Opus 5.5', dir: 'proj' }, plainWhy: null, keyMapHint: KEYS })
   return { lines: face.placed, boxed: face.boxed }

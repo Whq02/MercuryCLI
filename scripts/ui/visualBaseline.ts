@@ -358,7 +358,7 @@ export const SETTLE_LAW = { tickMs: 200, stillTicks: 8, ceilingTicks: 300 } as c
 
 export const COMPOSER_NEEDLE = 'Type a prompt'
 export const RAIL_SCAN_NEEDLES = ['recent', '○ '] as const
-export const NARROW_COUNT_NEEDLE = 'concourse'
+export const NARROW_COUNT_NEEDLE = `← ${SESSIONS_STOP}`
 
 export function cockpitReadyText(cols: number, wideMinCols: number): string[] {
   return cols < wideMinCols ? [COMPOSER_NEEDLE, NARROW_COUNT_NEEDLE] : [COMPOSER_NEEDLE, ...RAIL_SCAN_NEEDLES]
