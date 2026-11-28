@@ -34,12 +34,10 @@ uses row `[7]` of a `tree` or `find` of the same window, the latest or an
 earlier one. A reference stands for a place in that window and is checked again
 before input. One from the latest read acts while the tree still holds its
 element at that place, and is refused when both that element's own text and the
-text around it have changed. One from an earlier read acts where its element is
-the only one of its kind in the window, at that read and now, and still stands
-at its place; with look-alikes, with no text of its own, or in a window too
-long to be read whole, it acts only while every text of the window reads as it
-did. What is typed into a field does not change the field's own text. A refused
-reference asks for a fresh read. `root: 7` or `root: { role: "AXApplicationDialog", name: "Settings" }`
+text around it have changed. One from an earlier read acts only while every
+title and value of the window reads as it did at that read. What is typed into
+a field does not count against that field's own reference. A refused reference
+asks for a fresh read. `root: 7` or `root: { role: "AXApplicationDialog", name: "Settings" }`
 limits a tree or find read to that subtree; an ambiguous root takes `nth` the
 same way a target does.
 
