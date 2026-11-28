@@ -120,6 +120,11 @@ type Editor = {
   close: () => Promise<void>
 }
 const modelOf = (options: readonly ConfigOption[] | null | undefined): ConfigOption | undefined => (options ?? []).find(option => option.id === 'model')
+const setOption = (e: Editor, sessionId: string, configId: string, value: string): Promise<{ options: ConfigOption[]; refusal: string }> =>
+  e.agent.request('session/set_config_option', { sessionId, configId, value }).then(
+    (answer: { configOptions?: ConfigOption[] | null }) => ({ options: answer.configOptions ?? [], refusal: '' }),
+    (error: unknown) => ({ options: [], refusal: j(error) }),
+  )
 
 async function editor(kind: 'offers' | 'silent' | 'dies'): Promise<Editor> {
   const toServer = new PassThrough()
@@ -156,10 +161,10 @@ section(
   const option = modelOf(first.value.configOptions as ConfigOption[])
   check('the first session/new holds its answer until its runner has started', first.ms >= HOLD_MS - 200, `${first.ms} ms against a runner that answers after ${HOLD_MS} ms`)
   check('its model option is the runner\'s own: the model it said, the two models it listed', option?.currentValue === 'stub-one' && j(option.options) === j([{ value: 'stub-one', name: 'Stub One' }, { value: 'stub-two', name: 'Stub Two' }]), j(option))
-  const mode = await e.agent.request('session/set_config_option', { sessionId: first.value.sessionId, configId: 'permission-mode', value: 'implement' })
-  check('a mode change answers both options', j((mode.configOptions as ConfigOption[]).map(o => [o.id, o.currentValue])) === j([['permission-mode', 'implement'], ['model', 'stub-one']]), j(mode.configOptions))
-  const set = await e.agent.request('session/set_config_option', { sessionId: first.value.sessionId, configId: 'model', value: 'stub-two' })
-  check('a model set goes to the runner and its answer is the option\'s new value', modelOf(set.configOptions as ConfigOption[])?.currentValue === 'stub-two', j(set.configOptions))
+  const mode = await setOption(e, first.value.sessionId, 'permission-mode', 'implement')
+  check('a mode change answers both options', j(mode.options.map(o => [o.id, o.currentValue])) === j([['permission-mode', 'implement'], ['model', 'stub-one']]), j(mode.options.map(o => [o.id, o.currentValue])) + mode.refusal)
+  const set = await setOption(e, first.value.sessionId, 'model', 'stub-two')
+  check('a model set goes to the runner and its answer is the option\'s new value', modelOf(set.options)?.currentValue === 'stub-two', j(modelOf(set.options)?.currentValue) + set.refusal)
   writeFileSync(modelFile, 'stub-two\n')
   const second = await timed(e.agent.request('session/new', { cwd: project, mcpServers: [] }))
   const remembered = modelOf(second.value.configOptions as ConfigOption[])
@@ -183,10 +188,7 @@ section(
   check('no model option is answered', j((first.value.configOptions as ConfigOption[]).map(o => o.id)) === j(['permission-mode']), j(first.value.configOptions))
   const second = await timed(e.agent.request('session/new', { cwd: project, mcpServers: [] }))
   check('the next session/new answers at once, with no model option', second.ms < HOLD_MS / 2 && j((second.value.configOptions as ConfigOption[]).map(o => o.id)) === j(['permission-mode']), `${second.ms} ms ${j(second.value.configOptions)}`)
-  let refusal = ''
-  await e.agent.request('session/set_config_option', { sessionId: first.value.sessionId, configId: 'model', value: 'stub-two' }).catch((error: unknown) => {
-    refusal = j(error)
-  })
+  const { refusal } = await setOption(e, first.value.sessionId, 'model', 'stub-two')
   check('a model set is an unknown option there, and names the one option', refusal.includes('options: permission-mode') && !refusal.includes('permission-mode, model'), refusal)
   await e.close()
 }
