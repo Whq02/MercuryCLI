@@ -526,7 +526,7 @@ export function withProfilesRow(rows, boxed) {
 }
 
 export function isSessionFileName(name) {
-  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jsonl$/i.test(name)
+  return name.endsWith('.jsonl') && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(name.slice(0, -6))
 }
 
 export function isHuskTranscript(text) {
