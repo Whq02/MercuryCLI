@@ -424,7 +424,10 @@ add('createApiMetricsMessage', 'basic', () =>
   snapSafe(() => M.createApiMetricsMessage({ ttftMs: 320, otps: 41.5, turnDurationMs: 2200, toolCount: 3 })),
 );
 add('createCommandInputMessage', 'basic', () =>
-  snapSafe(() => M.createCommandInputMessage('/foo' as never, 'args' as never)),
+  snapSafe(() => M.createCommandInputMessage('/foo')),
+);
+add('createCommandInputMessage', 'markdown', () =>
+  snapSafe(() => M.createCommandInputMessage('<local-command-stdout>## Context Usage</local-command-stdout>', true)),
 );
 add('createFoldBoundaryMessage', 'basic', () =>
   snapSafe(() =>

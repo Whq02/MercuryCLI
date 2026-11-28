@@ -781,7 +781,7 @@ async function runLocalCommand(
     }
     const text = result.value
     return {
-      messages: [echoed, createCommandInputMessage(stdoutWrapped(text))],
+      messages: [echoed, createCommandInputMessage(stdoutWrapped(text), result.markdown === true)],
       shouldStartTurn: false,
       resultText: text,
     }

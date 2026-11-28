@@ -23538,6 +23538,15 @@
   "type": "system",
   "uuid": "«u1»"
  },
+ "createCommandInputMessage/markdown": {
+  "content": "<local-command-stdout>## Context Usage</local-command-stdout>",
+  "isMeta": false,
+  "level": "info",
+  "subtype": "local_command",
+  "timestamp": "«ts»",
+  "type": "system",
+  "uuid": "«u1»"
+ },
  "createFoldBoundaryMessage/basic": {
   "compactMetadata": {
    "preTokens": 1000,

@@ -114,7 +114,7 @@ type FoldHandoff = {
 }
 
 export type LocalCommandResult =
-  | { type: 'text'; value: string }
+  | { type: 'text'; value: string; markdown?: true }
   | { type: 'compact'; foldHandoff: FoldHandoff; displayText?: string }
   | { type: 'skip' }
 

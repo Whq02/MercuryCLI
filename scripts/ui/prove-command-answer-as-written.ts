@@ -30,6 +30,7 @@ const { CHANNEL_USAGE, runChannelCommand } = await import('../../src/crew/crewma
 const { runSwarmchatCommand } = await import('../../src/commands/swarmchat/swarmchat.ts')
 const { earlierReleasesLine } = await import('../../src/boot/releaseNotes.ts')
 const { ctrlOToExpandHint } = await import('../../src/screen/messages/ctrlOToExpandHint.ts')
+const { contextNonInteractive } = await import('../../src/commands/context/index.ts')
 
 enableConfigs()
 const h = React.createElement
@@ -51,6 +52,10 @@ const textOf = (row: Row): string => (row.type === 'user' && typeof row.message.
 const answerOf = (rows: readonly Row[]): Row | undefined => rows.find(row => textOf(row).startsWith('<local-command-std'))
 const unmarked = (text: string): UserMessage => createUserMessage({ content: text })
 const asProductWrote = (text: string): UserMessage => ({ ...createUserMessage({ content: text }), asWritten: true })
+const withoutMark = (row: Row): Row => {
+  const { asWritten: _mark, ...rest } = { asWritten: undefined, ...row }
+  return rest
+}
 
 type Frame = { raw: string; lines: string[] }
 const frameOf = async (node: React.ReactNode, columns: number): Promise<Frame> => {
@@ -95,6 +100,17 @@ const written: Array<[road: string, row: Row | undefined]> = [
 for (const [road, row] of written) {
   check(`${road}: its answer row carries asWritten`, row !== undefined && marked(row), `${row === undefined ? 'the road wrote no answer row' : `the row: ${j(row).slice(0, 200)}`} — ${HELPER}; the road's writer must go through one of the two`)
 }
+{
+  const scriptRun = { messages: [], getAppState: () => getDefaultAppState(), options: { engineModel: 'claude-sonnet-5', tools: [], agentDefinitions: { activeAgents: [], allAgents: [] }, commands: [contextNonInteractive] } } as ProcessUserInputContext
+  const answer = answerOf((await processSlashCommand('/context', [], [], scriptRun, () => {})).messages)
+  const text = answer === undefined ? '' : textOf(answer)
+  check('/context in a run with no screen answers in Markdown on purpose: its row carries no member', answer !== undefined && text.includes('## Context Usage') && !('asWritten' in answer), `${answer === undefined ? 'the command wrote no answer row' : j(answer).slice(0, 220)} — a local command whose text is Markdown says markdown: true (src/commands/context/contextHeadless.ts) and runLocalCommand in src/engine/user-input/processSlashCommand.tsx hands that to createCommandInputMessage`)
+  for (const columns of [80, 120]) {
+    const row = answer === undefined ? { raw: '', lines: [] } : await paint(answer, columns)
+    const today = answer === undefined ? { raw: 'no row', lines: [] } : await paint(withoutMark(answer), columns)
+    check(`at ${columns} columns that answer is painted as Markdown, cell for cell as a row nobody marked: its heading stands without its marks`, has(row, 'Context Usage') && !has(row, '## Context Usage') && !has(row, '**Model:**') && row.raw === today.raw, `${j(row.lines.slice(0, 4))} — ${PAINTER}`)
+  }
+}
 check('a user row nobody marked carries no member: a forked skill\'s reply (createUserMessage with the stdout tags) and a typed prompt', !marked(unmarked(out('a **reply**'))) && !marked(unmarked('a prompt')) && !('asWritten' in unmarked(out('a reply'))), `${j(unmarked(out('a reply')))} — only ${HELPER}`)
 
 console.log('\n§2 the member reaches the painter and no further: normalised rows and a transcript keep it, a request never holds it')
@@ -111,13 +127,9 @@ console.log('\n§2 the member reaches the painter and no further: normalised row
     return recordToEntry(record)
   })
   check('a transcript record written from a marked row reads back marked (the user row and the system row)', back.length === 3 && back.every(entry => entry.asWritten === true), `${j(back.map(entry => entry.asWritten))} — entryToRecord and recordToEntry in src/sessions/fabric/entryCodec.ts keep a row's other members; asWritten must stay a plain member of the row`)
-  const strip = (row: Row): Row => {
-    const { asWritten: _mark, ...rest } = { asWritten: undefined, ...row }
-    return rest
-  }
   const turn: Row[] = [createUserMessage({ content: 'a prompt' }), ...rows]
   const sent = j(normalizeMessagesForAPI(turn))
-  check('the request built from a conversation with marked answers is the request built without the mark, and holds no such member', sent === j(normalizeMessagesForAPI(turn.map(strip))) && !sent.includes('asWritten'), `${sent.includes('asWritten') ? 'the member is in the request' : 'the two requests differ'} — no model-facing code may read asWritten: src/engine/messages/apiPlan.ts`)
+  check('the request built from a conversation with marked answers is the request built without the mark, and holds no such member', sent === j(normalizeMessagesForAPI(turn.map(withoutMark))) && !sent.includes('asWritten'), `${sent.includes('asWritten') ? 'the member is in the request' : 'the two requests differ'} — no model-facing code may read asWritten: src/engine/messages/apiPlan.ts`)
 }
 
 console.log('\n§3 the mounted row — a marked answer is painted as it was written')
