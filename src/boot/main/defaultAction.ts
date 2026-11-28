@@ -212,7 +212,7 @@ export async function defaultAction(inputPromptArg: string | undefined, opts: Ro
     setConcourseEnabled(lastSwitch === '--concourse-on')
   }
   if (opts.coordinatorOff === true || opts.coordinatorOn === true) {
-    process.stderr.write('The Concourse coordinator has been removed, so --coordinator-on and --coordinator-off change nothing: n on the board starts a session.\n')
+    process.stderr.write('The Session Manager coordinator has been removed, so --coordinator-on and --coordinator-off change nothing: n on the board starts a session.\n')
   }
 
   if (!isNonInteractiveSession) {

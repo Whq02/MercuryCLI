@@ -48,8 +48,8 @@ export function configFoldRows({ config, tokens, boolValue, writeGlobal, recordT
   const world = stripFacts()
   items.push({
     id: 'concourse',
-    label: 'Session concourse',
-    searchText: 'session concourse live view concourse-off chat plain world',
+    label: 'Session Manager',
+    searchText: 'session manager session concourse live view concourse-off chat plain world',
     kind: 'boolean',
     setByYou: config.concourseEnabled === false,
     value: world.chatBoot ? (
@@ -66,7 +66,7 @@ export function configFoldRows({ config, tokens, boolValue, writeGlobal, recordT
     change: () => {
       const next = config.concourseEnabled === false
       writeGlobal(c => ({ ...c, concourseEnabled: next }))
-      recordToggle('concourse', `set the session concourse to ${next ? 'on' : 'off (live view only)'}`)
+      recordToggle('concourse', `set the Session Manager to ${next ? 'on' : 'off (live view only)'}`)
     },
   })
   return items

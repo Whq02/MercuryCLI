@@ -8,7 +8,7 @@ Mercury CLI(mercury-cli.ai, npm 패키지 `mercury-tech-cli`)는 macOS, Linux, W
 
 에이전트는 파일을 읽고 수정하며, 셸 명령을 실행하고, 테스트와 디버거를 단계별로 진행하고, 결과를 확인합니다. 모델 제공자, 모델, 에이전트에게 허용할 작업 범위는 사용자가 선택합니다:
 
-- **멀티 세션 Concourse와 격리된 워크트리:** Session Concourse(`/concourse`)에서 여러 세션을 나란히 실행하고, 병렬 작업을 교차 제공자 crewmate(크루메이트, `Crewmate`)에게 격리된 `git worktree` 체크아웃과 프로젝트 파일 리스를 사용해 위임합니다. 병렬 에이전트끼리 서로 덮어쓰지 않도록 하기 위해서입니다.
+- **멀티 세션 Session Manager와 격리된 워크트리:** Session Manager(`/concourse`)에서 여러 세션을 나란히 실행하고, 병렬 작업을 교차 제공자 crewmate(크루메이트, `Crewmate`)에게 격리된 `git worktree` 체크아웃과 프로젝트 파일 리스를 사용해 위임합니다. 병렬 에이전트끼리 서로 덮어쓰지 않도록 하기 위해서입니다.
 - **모델 제공자 22개, `/llmhost`와 `/localsetup`:** 22개 제공자(OpenAI, Anthropic, Google Gemini, DeepSeek, Moonshot/Kimi, Z.AI/GLM, OpenRouter, Hugging Face, xAI/Grok, Meta/Muse, Mistral, Nous Portal, OpenCode Zen, Qwen, MiniMax, Together AI, Cohere, Groq, Cerebras, Fireworks AI, Melious AI, OrcaRouter)에 모두 동시에 로그인해 둘 수 있으며, 채팅 중에도 제공자와 모델을 바꿀 수 있습니다. `/llmhost`를 열면 모델을 고르고, 양자화, `conversations × context` 분할, 사고(thinking) 수준을 확인한 뒤, 임대한 GPU(Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda 또는 DigitalOcean), 사용자의 컴퓨터(`mercury host`), 또는 기존 서버에서 실행할 수 있습니다. `/tensorfold`로 TensorFold에서 로컬 모델을 실행하거나([docs/TENSORFOLD.md](../TENSORFOLD.md)), `/localsetup`을 실행하여 LM Studio, vLLM, llama.cpp와 함께 Ollama를 설치하거나 연결할 수 있습니다.
 - **Mneme 하이브리드 RAG 프로젝트 메모리:** 기기 내에서 실행되는 118 MB BGE 시맨틱 임베딩 모델(`bge-base-en-v1.5`)을 사용하며, BM25 단어 순위와 인용 추적, 원문 그대로의 고정 규칙(pinned rules), 브랜치를 인식하는 시작 컨텍스트, 쓰기 시점의 모순 검사, 세션 인계 노트, 그리고 `/memory page` 브라우저 그래프를 제공합니다.
 - **컴파일러, AST, DAP 디버깅 도구:** LSP 코드 인텔리전스와 미리보기로 확인하는 리팩터링(`LspRead`, `LspRename`, `LspMoveSymbol`, `LspMoveFile`, `LspCodeAction`, `LspFormat`), 57개 언어를 지원하는 tree-sitter AST 구조 검색과 재작성(`AstSearch`, `AstEdit`), 실패하는 Python, Node, Go, Rust 테스트를 단계별로 따라가는 내장 Debug Adapter Protocol(`Debug`) 디버거(`debugpy`, `js-debug`, `lldb`, `gdb`, `dlv`), 그리고 지속되는 Python 및 JavaScript `Eval` 셀을 제공합니다.
@@ -175,7 +175,7 @@ echo 'export PATH="$HOME/.mercury/bin:$PATH"' >> ~/.zshrc
 - **Health Check** 설치 상태를 점검합니다.
 - **Saturn Scheduler** 세션을 예약합니다. [docs/SATURN.md](../SATURN.md)를 참조합니다.
 - **Logins** 제공자 계정을 연결합니다.
-- **Session Concourse** 현재 프로젝트의 세션 목록을 엽니다.
+- **Session Manager** 현재 프로젝트의 세션 목록을 엽니다.
 - **Sessions · Projects** 세션이나 저장소를 선택할 수 있습니다.
 
 메뉴 항목은 홈 화면 위에 열리며, `Esc`를 누르면 선택했던 항목으로 돌아갑니다. 세션 목록은 별도의 화면에 열리며, `Shift+→`로도 열 수 있습니다. 프롬프트 인수, `--continue` 또는 `--resume`을 사용하면 채팅으로 바로 이동합니다.
@@ -186,7 +186,7 @@ Boot Menu의 Performance 섹션에는 Motion 설정이 있으며, 값은 `auto`,
 
 Agents 아래의 Crewmates 스위치는 새 세션이 Crewmate 도구를 받을지 결정합니다. 스위치를 끄면 이 도구가 제거되며, 그 유형의 작업을 생성하려고 하면 같은 설명이 돌아옵니다. 세션 안에서는 `/crewmates on|off`로 다음 턴 경계에서 설정을 바꿀 수 있습니다.
 
-## 일상 작업 흐름: Session Concourse, git 워크트리, crewmate
+## 일상 작업 흐름: Session Manager, git 워크트리, crewmate
 
 ### 세션 시작과 워크트리 격리
 
@@ -208,7 +208,7 @@ New Session에서 `Enter`를 누르면 기본 모델로 현재 폴더에 세션�
 
 모든 채팅을 닫으면 홈 화면으로 돌아갑니다. 세션 목록 없이 홈 화면과 채팅만 쓰려면 `--chat`을 사용합니다. `--concourse-off`는 이 설정을 이후 실행에도 저장하며, `--concourse-on` 또는 `/config`로 다시 켤 수 있습니다.
 
-### Session Concourse에서 세션 관리하기
+### Session Manager에서 세션 관리하기
 
 홈 화면에서 `/concourse` 또는 `Shift+→`로 세션 목록을 엽니다. 목록에는 먼저 현재 프로젝트에서 실행 중인 세션이 나타나고, 그다음 실행 중이 아닌 저장된 채팅이 최신순으로 나타납니다.
 

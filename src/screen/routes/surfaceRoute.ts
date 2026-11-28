@@ -317,11 +317,11 @@ export function chatOnlyBoot(): boolean {
   return chatOnlyBootOf({ concourseEnabled: concourseEnabled(), chatBoot })
 }
 
-export type PlainWorldWhy = '--chat' | 'concourse off' | '--chat · concourse off'
+export type PlainWorldWhy = '--chat' | 'Session Manager off' | '--chat · Session Manager off'
 export function plainWorldWhyOf(facts: Pick<StripFacts, 'concourseEnabled' | 'chatBoot'>): PlainWorldWhy | null {
-  if (facts.chatBoot && !facts.concourseEnabled) return '--chat · concourse off'
+  if (facts.chatBoot && !facts.concourseEnabled) return '--chat · Session Manager off'
   if (facts.chatBoot) return '--chat'
-  if (!facts.concourseEnabled) return 'concourse off'
+  if (!facts.concourseEnabled) return 'Session Manager off'
   return null
 }
 export function plainWorldWhy(): PlainWorldWhy | null {
@@ -331,7 +331,7 @@ export function plainWorldWhy(): PlainWorldWhy | null {
 export function concourseOffSentenceOf(facts: Pick<StripFacts, 'concourseEnabled' | 'chatBoot'>): string | null {
   const why = plainWorldWhyOf(facts)
   if (why === null) return null
-  return `the Session Concourse is off in this boot (${why}) — ${concourseWayBackOf(facts)}`
+  return `the Session Manager is off in this boot (${why}) — ${concourseWayBackOf(facts)}`
 }
 export function concourseOffSentence(): string | null {
   return concourseOffSentenceOf({ concourseEnabled: concourseEnabled(), chatBoot })

@@ -50,7 +50,7 @@ export function submitSessionScheduleEdit(edit: ScheduleOpRequestV1): ScheduleSu
     return {
       road: 'refused',
       reason:
-        'this run has no session record — schedules live on concourse sessions (the daemon applies them); a bare headless run can arm a process-local wake instead',
+        'this run has no session record — schedules live on Session Manager sessions (the daemon applies them); a bare headless run can arm a process-local wake instead',
     }
   }
   if (pendingEdits.length >= PENDING_SCHEDULE_EDIT_CAP) {

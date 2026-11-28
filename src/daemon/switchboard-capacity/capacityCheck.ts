@@ -431,7 +431,7 @@ export function seatCeilingValueWords(facts: SeatCeilingFacts = seatCeilingFacts
 
 export function seatCostWarning(facts: SeatCeilingFacts = seatCeilingFacts()): string | null {
   if (facts.seats <= facts.reading) return null
-  return `above ${facts.readingSentence} — each seat is a model call and, in the concourse, a runner process of about ${Math.round(SEAT_COST_BYTES.runner / MB)} MB; past the reading the machine may swap`
+  return `above ${facts.readingSentence} — each seat is a model call and, in the Session Manager, a runner process of about ${Math.round(SEAT_COST_BYTES.runner / MB)} MB; past the reading the machine may swap`
 }
 
 export function seatCeilingDetailLines(facts: SeatCeilingFacts = seatCeilingFacts()): string[] {

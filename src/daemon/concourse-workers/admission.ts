@@ -26,7 +26,7 @@ export function seatHoldersWords(live: readonly WorkspaceClaim[], ceiling: numbe
 }
 
 export const SEAT_FREEING_MOVES: readonly ConcourseMoveV1[] = [
-  { verb: 'pause-holder', label: 'stop or park a live session on the Session Concourse to free a seat' },
+  { verb: 'pause-holder', label: 'stop or park a live session in the Session Manager to free a seat' },
   { verb: 'retry', label: 'or raise the ceiling: /seats N in a chat, the Seats row of the Boot Menu or of /config' },
 ]
 

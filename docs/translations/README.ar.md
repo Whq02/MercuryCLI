@@ -10,7 +10,7 @@ Mercury CLI (mercury-cli.ai، وحزمة npm باسم `mercury-tech-cli`) يُش
 
 يقرأ الوكيل الملفات ويعدّلها، ويشغّل أوامر shell، وينتقل خطوة بخطوة عبر الاختبارات ومصحّحات الأخطاء، ويتحقق من النتائج. أنت تختار مزوّد النموذج والنموذج نفسه، وما يُسمح للوكيل بفعله:
 
-- **Concourse متعدد الجلسات و worktrees معزولة:** شغّل عدة جلسات جنبًا إلى جنب على Session Concourse (`/concourse`)، وفوّض العمل المتوازي إلى Crewmates عبر المزوّدين (`Crewmate`) داخل نسخ `git worktree` معزولة، مع حجوزات ملفات المشروع (project file leases) حتى لا تكتب الوكلاء المتوازية فوق عمل بعضها.
+- **Session Manager متعدد الجلسات و worktrees معزولة:** شغّل عدة جلسات جنبًا إلى جنب على Session Manager (`/concourse`)، وفوّض العمل المتوازي إلى Crewmates عبر المزوّدين (`Crewmate`) داخل نسخ `git worktree` معزولة، مع حجوزات ملفات المشروع (project file leases) حتى لا تكتب الوكلاء المتوازية فوق عمل بعضها.
 - **22 مزوّدًا للنماذج، و `/llmhost` و `/localsetup`:** أبقِ المزوّدين الاثنين والعشرين جميعهم مسجّلين الدخول في وقت واحد (OpenAI، Anthropic، Google Gemini، DeepSeek، Moonshot/Kimi، Z.AI/GLM، OpenRouter، Hugging Face، xAI/Grok، Meta/Muse، Mistral، Nous Portal، OpenCode Zen، Qwen، MiniMax، Together AI، Cohere، Groq، Cerebras، Fireworks AI، Melious AI، OrcaRouter)، وبدّل بين المزوّدين والنماذج أثناء المحادثة. افتح `/llmhost` لاختيار نموذج، وفحص خيارات التكميم (quantization)، وتقسيم `conversations × context`، ومستوى التفكير، وتشغيله على وحدة GPU مستأجرة (Runpod، Vast.ai، Lambda، Hugging Face Inference Endpoints، Hyperstack، Verda أو DigitalOcean)، أو على حاسوبك الخاص (`mercury host`)، أو على خادم موجود. أو شغّل نموذجًا محليًا على TensorFold عبر `/tensorfold` ([docs/TENSORFOLD.md](../TENSORFOLD.md))، أو شغّل `/localsetup` لتثبيت Ollama أو توصيله جنبًا إلى جنب مع LM Studio و vLLM و llama.cpp.
 - **ذاكرة المشروع الهجينة RAG في Mneme:** تعتمد على نموذج تضمين دلالي BGE بحجم 118 MB يعمل على الجهاز (`bge-base-en-v1.5`)، مع ترتيب الكلمات بخوارزمية BM25 وتتبّع الاستشهادات، وقواعد مثبّتة بنصّها الحرفي، وسياق بدء يراعي الفرع الحالي، وفحوص التناقض عند الكتابة، وملاحظات تسليم الجلسات، والرسم البياني في المتصفح عبر `/memory page`.
 - **أدوات المُصرِّف (Compiler) والشجرة النحوية (AST) وتصحيح DAP:** تربط ذكاء الشيفرة عبر LSP وإعادة الهيكلة المعاينة مسبقًا (`LspRead`، `LspRename`، `LspMoveSymbol`، `LspMoveFile`، `LspCodeAction`، `LspFormat`)، والبحث وإعادة الكتابة بالشجرة النحوية (AST) لـ 57 لغة عبر tree-sitter (`AstSearch`، `AstEdit`)، ومُصحّح أخطاء مدمجًا بواسطة Debug Adapter Protocol (`Debug`) (`debugpy`، `js-debug`، `lldb`، `gdb`، `dlv`) للدخول خطوة بخطوة إلى اختبارات Python و Node و Go و Rust الفاشلة، وخلايا `Eval` دائمة لـ Python و JavaScript.
@@ -193,7 +193,7 @@ echo 'export PATH="$HOME/.mercury/bin:$PATH"' >> ~/.zshrc
 - **Health Check** يفحص التثبيت.
 - **Saturn Scheduler** يجدول الجلسات. راجع [docs/SATURN.md](../SATURN.md).
 - **Logins** يربط حسابات المزوّدين.
-- **Session Concourse** يفتح قائمة جلسات المشروع الحالي.
+- **Session Manager** يفتح قائمة جلسات المشروع الحالي.
 - **Sessions · Projects** يتيح لك اختيار جلسة أو مستودع.
 
 تفتح عناصر القائمة فوق الشاشة الرئيسية، ويعيدك `Esc` إلى العنصر الذي اخترته. وتفتح قائمة الجلسات شاشة منفصلة، ويمكن الوصول إليها أيضًا بـ `Shift+→`. ويأخذك وسيط prompt، أو `--continue` أو `--resume`، مباشرةً إلى المحادثة.
@@ -204,7 +204,7 @@ echo 'export PATH="$HOME/.mercury/bin:$PATH"' >> ~/.zshrc
 
 ضمن Agents، يحدّد المفتاح Crewmates ما إذا كانت الجلسات الجديدة تحصل على أداة Crewmate. وإيقاف المفتاح يُزيل الأداة، ومحاولات بدء ذلك النوع من العمل تُعيد الشرح نفسه. وداخل الجلسة، يغيّر `/crewmates on|off` الإعداد عند حدّ الدور التالي.
 
-## الحلقة اليومية: Session Concourse و git worktrees و Crewmates
+## الحلقة اليومية: Session Manager و git worktrees و Crewmates
 
 ### بدء الجلسة وعزل worktrees
 
@@ -226,7 +226,7 @@ echo 'export PATH="$HOME/.mercury/bin:$PATH"' >> ~/.zshrc
 
 إغلاق كل المحادثات يعيدك إلى الشاشة الرئيسية. استخدم `--chat` للشاشة الرئيسية والمحادثة فقط، دون قائمة الجلسات. ويحفظ `--concourse-off` هذا التفضيل للتشغيلات المقبلة، ويعيده `--concourse-on` أو `/config` إلى التفعيل.
 
-### إدارة الجلسات في Session Concourse
+### إدارة الجلسات في Session Manager
 
 افتح قائمة الجلسات بـ `/concourse` أو بـ `Shift+→` من الشاشة الرئيسية. تعرض أولًا جلسات المشروع الحالي قيد التشغيل، ثم المحادثات المحفوظة غير الجارية، من الأحدث إلى الأقدم.
 

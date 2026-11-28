@@ -29,7 +29,7 @@ export function bornSession(req: BirthRequest): Promise<BirthOutcome> {
 }
 
 export const SEAT_WAIT_MS = 20_000
-export const SEAT_LEVERS = 'stop or park a session on the Session Concourse, or /seats N raises the ceiling'
+export const SEAT_LEVERS = 'stop or park a session in the Session Manager, or /seats N raises the ceiling'
 
 function seatReasonParts(reply: Record<string, unknown>): { head: string; tail: string } {
   const reason = String(reply.error ?? 'every seat is taken')

@@ -119,7 +119,7 @@ export function formatSkillLoadingMetadata(
 export function unavailableCommandLine(real: Command, args = ''): string {
   const name = getCommandName(real)
   if (commandOffInPlainWorld(real)) {
-    return `The /${name} command opens a Session Concourse surface — ${concourseOffSentence() ?? 'the Session Concourse is off in this boot'}.`
+    return `The /${name} command opens a Session Manager surface — ${concourseOffSentence() ?? 'the Session Manager is off in this boot'}.`
   }
   if (real.name === samples.name && !isCommandEnabled(real)) {
     return SAMPLES_OFF_SENTENCE

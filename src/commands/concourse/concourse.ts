@@ -7,7 +7,7 @@ export const call: LocalCommandCall = async () => {
     return {
       type: 'text',
       value:
-        'The Session Concourse needs the fullscreen surface (MERCURY_FULLSCREEN=0 boots). Boot with the Concourse policy set, or from a fullscreen session run /concourse.',
+        'The Session Manager needs the fullscreen surface (MERCURY_FULLSCREEN=0 boots). Boot with the Session Manager policy set, or from a fullscreen session run /concourse.',
     }
   }
   const res = enterConcourse()
@@ -16,12 +16,12 @@ export const call: LocalCommandCall = async () => {
       type: 'text',
       value:
         res.code === 'already-current'
-          ? 'The Session Concourse is already open.'
-          : `The Session Concourse is unavailable — ${res.reason}`,
+          ? 'The Session Manager is already open.'
+          : `The Session Manager is unavailable — ${res.reason}`,
     }
   }
   return {
     type: 'text',
-    value: 'Session Concourse opened — esc returns to the root chat.',
+    value: 'Session Manager opened — esc returns to the root chat.',
   }
 }
