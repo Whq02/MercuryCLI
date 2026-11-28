@@ -4,11 +4,10 @@ import type {
 } from '@agentclientprotocol/sdk'
 import { listTasks, getTasksDir } from '../../../engine/task-framework/tasks.js'
 import { existsSync } from 'node:fs'
-import { MercuryChildSession } from '../childSession.js'
+import { MercuryChildSession, type ModelOffer } from '../childSession.js'
 import { isSovereignDisabled } from '../../../permissions/rules/permissionSetup.js'
 import { questionFormOf } from '../questionForm.js'
-import { noteSessionModel, savedModePath } from './modes.js'
-import { getEngineModel } from '../../../models/catalogue/engineModel.js'
+import { savedModePath } from './modes.js'
 import { permissionAskWire, permissionAnswerOf, elicitationWire, elicitationAnswerOf } from './asks.js'
 import { toolKindOf, toolLocationsOf, toolDiffsOf, toolOutputContentOf, acpMcpServersToConfig, planEntriesOf, usageWireOf } from './toolWire.js'
 import type { AcpServerState, AcpSessionState } from './state.js'
@@ -124,7 +123,7 @@ export function attachSession(
     acpSessionId: string
     resumeSessionId?: string
     modeId?: string
-    modelId?: string
+    offer: ModelOffer | null
     mcpServers?: unknown
   },
 ): AcpSessionState {
@@ -223,7 +222,6 @@ export function attachSession(
           update: { sessionUpdate: 'current_mode_update', currentModeId: modeId },
         })
       },
-      onModel: modelId => noteSessionModel(ctx, acpSessionId, state, modelId),
       onToolResult: (toolUseId, isError, output) => {
         const content = toolOutputContentOf(output)
         void ctx.notify(methods.client.session.update, {
@@ -313,7 +311,7 @@ export function attachSession(
     modeId: args.modeId ?? 'default',
     modePath: savedModePath(args.cwd, acpSessionId),
     modeChanges: Promise.resolve(),
-    modelId: args.modelId ?? getEngineModel(),
+    offer: args.offer,
     turnResolve: null,
     cancelled: false,
     promptAbort: null,

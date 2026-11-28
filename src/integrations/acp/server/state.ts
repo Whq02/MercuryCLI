@@ -1,4 +1,4 @@
-import type { MercuryChildSession, TurnEndDetail } from '../childSession.js'
+import type { MercuryChildSession, ModelOffer, TurnEndDetail } from '../childSession.js'
 import { selfScriptPath } from '../../../daemon/control/daemonBuild.js'
 import type { AcpClientAuthFacts, AcpSignInRoads } from '../acpSignIn.js'
 import type { EditorContextWire } from './editorContext.js'
@@ -10,7 +10,7 @@ export interface AcpSessionState {
   modeId: string
   modePath: string
   modeChanges: Promise<void>
-  modelId: string
+  offer: ModelOffer | null
   turnResolve: ((outcome: 'success' | 'error' | 'cancelled', detail?: TurnEndDetail) => void) | null
   cancelled: boolean
   promptAbort: AbortController | null
@@ -38,6 +38,7 @@ export interface AcpServerState {
   clientFsWriteTextFile: boolean
   clientTerminal: boolean
   authFacts: AcpClientAuthFacts
+  runnerModels: { known: false } | { known: true; models: ModelOffer['models'] | null; freshModel: string | null }
   readonly entry: { node: string; script: string }
   readonly pendingLoads: Map<string, Promise<{
     modes: ReturnType<typeof modesFor>
@@ -56,6 +57,7 @@ export function makeAcpServerState(opts: AcpServerOptions): AcpServerState {
     clientFsWriteTextFile: false,
     clientTerminal: false,
     authFacts: { terminalAuth: false, urlElicitation: false },
+    runnerModels: { known: false },
     entry: opts.entry ?? { node: process.execPath, script: selfScriptPath() },
     pendingLoads: new Map(),
   }

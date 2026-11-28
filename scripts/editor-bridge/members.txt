@@ -10,6 +10,7 @@ prove-acp-protocol-refusal.ts
 prove-acp-question-form.ts
 prove-acp-run-door.ts
 prove-acp-saved-mode.ts
+prove-acp-server-asks-nothing.ts
 prove-acp-server.ts
 prove-acp-tool-wire.ts
 prove-acp-withdrawn-ask.ts

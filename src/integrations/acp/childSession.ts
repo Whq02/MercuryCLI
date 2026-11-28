@@ -22,6 +22,13 @@ export interface TurnEndDetail {
 
 export type ToolAsk = PermissionRequestParams
 
+export interface ModelOffer {
+  model: string
+  models: Array<{ value: string; name: string }>
+}
+
+export type RunnerStart = { answered: false } | { answered: true; offer: ModelOffer | null }
+
 interface ChildEventHandlers {
   onInit: (mercurySessionId: string) => void
   onAssistantText: (text: string) => void
@@ -30,7 +37,6 @@ interface ChildEventHandlers {
   onToolResult: (toolUseId: string, isError: boolean, content?: string) => void
   onToolProgress?: (parentToolUseId: string, text: string) => void
   onMode?: (mode: string) => void
-  onModel?: (model: string) => void
   onTurnEnd: (outcome: 'success' | 'error' | 'cancelled', detail: TurnEndDetail) => void
   onUsage?: (
     lastRoundTrip: Record<string, unknown>,
@@ -102,6 +108,7 @@ export class MercuryChildSession {
   readonly cwd: string
   readonly peer: Peer
   readonly initialized: Promise<string | null>
+  readonly started: Promise<RunnerStart>
   mercurySessionId: string | null = null
   readonly handlers: ChildEventHandlers
   private closedByUs = false
@@ -202,23 +209,28 @@ export class MercuryChildSession {
       if (!this.handlers.onTerminalRelease) throw new Error('terminal/release is not supported by this ACP client')
       return this.handlers.onTerminalRelease(params, ctx.signal)
     })
-    this.initialized = this.peer
-      .request(
-        'initialize',
-        {
-          protocol: 1,
-          host: { name: 'mercury-acp', version: MERCURY_VERSION },
-          capabilities: {
-            holds_asks: true,
-            elicitation: opts.elicitation === true,
-            partial_rows: false,
-            ...(opts.fsReadTextFile === true ? { fs_read_text_file: true } : {}),
-            ...(opts.fsWriteTextFile === true ? { fs_write_text_file: true } : {}),
-            ...(opts.terminal === true ? { terminal: true } : {}),
-          },
+    const answer = this.peer.request(
+      'initialize',
+      {
+        protocol: 1,
+        host: { name: 'mercury-acp', version: MERCURY_VERSION },
+        capabilities: {
+          holds_asks: true,
+          elicitation: opts.elicitation === true,
+          partial_rows: false,
+          ...(opts.fsReadTextFile === true ? { fs_read_text_file: true } : {}),
+          ...(opts.fsWriteTextFile === true ? { fs_write_text_file: true } : {}),
+          ...(opts.terminal === true ? { terminal: true } : {}),
+          models: true,
         },
-        { deadlineMs: INITIALIZE_DEADLINE_MS },
-      )
+      },
+      { deadlineMs: INITIALIZE_DEADLINE_MS },
+    )
+    this.started = answer.then(
+      result => ({ answered: true as const, offer: result.model !== undefined && result.models !== undefined ? { model: result.model, models: result.models } : null }),
+      () => ({ answered: false as const }),
+    )
+    this.initialized = answer
       .then(result => {
         if (typeof result.session_id === 'string' && !this.mercurySessionId) {
           this.mercurySessionId = result.session_id
@@ -417,7 +429,6 @@ function onRowOf(this: MercuryChildSession, row: LooseRow): void {
     }
     case 'turn': {
       if (tagged !== null || row.state !== 'started') return
-      if (typeof row.model === 'string') this.handlers.onModel?.(row.model)
       this.turnOpen = true
       this.queuedPromptId = null
       if (this.interruptWhenTurnOpens) {

@@ -158,7 +158,7 @@ const init = await h.agent.request('initialize', {
 
 section(
   '§1 a headless client (no terminal sign-in, no elicitation), a home never opened before, a key only in the environment: session/new opens without authenticate and offers the model as a config option',
-  'configOptionsFor and modelsOffered in src/integrations/acp/server/modes.ts, and the session/new handler in src/integrations/acp/server/sessionRequests.ts',
+  'configOptionsFor in src/integrations/acp/server/modes.ts, settleModelOffer in src/integrations/acp/server/sessionRequests.ts, and the runner\'s initialize answer in src/daemon/runner/boot/openWireDoor.ts',
 )
 const created = await h.agent.request('session/new', { cwd: projDir, mcpServers: [] })
 const sessionId = created.sessionId
@@ -174,7 +174,7 @@ check('the permission-mode option stands as before, first in the list', firstOpt
 
 section(
   '§2 currentValue is the session\'s own model: the first prompt asks the provider for exactly that model',
-  'the modelId an AcpSessionState starts with in src/integrations/acp/server/attach.ts',
+  'the model the runner says on its initialize answer in src/daemon/runner/boot/openWireDoor.ts',
 )
 {
   const turn = await prompt(h, sessionId, 'MODEL-LEG-ONE say hi')
@@ -218,7 +218,7 @@ await h.close()
 
 section(
   '§5 the session loaded again by another connection: the answer carries the model the session ran last, and the next prompt runs on it',
-  'the recorded model the session/load handler hands attachSession in src/integrations/acp/server/sessionRequests.ts',
+  'the session/load handler in src/integrations/acp/server/sessionRequests.ts (a server\'s first session waits for its runner, whose initialize answer names the model it resumed on)',
 )
 {
   const again = harness()
@@ -234,8 +234,8 @@ section(
 }
 
 section(
-  '§6 the saved model changes while the server stands (a /model pick in a terminal session writes it): the next session\'s own model reaches the client, by the answer or by a config_option_update at its first turn',
-  'the turn row\'s model in onRowOf in src/integrations/acp/childSession.ts and noteSessionModel in src/integrations/acp/server/modes.ts',
+  '§6 the saved model changes while the server stands (a /model pick in a terminal session writes it): the next session answers at once from what the last runner said, and its own runner\'s model reaches the client as a config_option_update',
+  'adoptRunnerStart in src/integrations/acp/server/modes.ts and settleModelOffer in src/integrations/acp/server/sessionRequests.ts',
 )
 {
   const other = values.find(value => value !== offered?.currentValue && value !== chosen) ?? ''
@@ -249,7 +249,7 @@ section(
   console.log(`  (session/new answered ${j(first?.currentValue)}; the saved model is ${other})`)
   const turn = await prompt(standing, fresh.sessionId, 'MODEL-LEG-FIVE say hi')
   check('the turn ran on the saved model', other !== '' && turn.stopReason === 'end_turn' && modelAskedFor('MODEL-LEG-FIVE') === other, `${modelAskedFor('MODEL-LEG-FIVE')} against ${other}`)
-  check('the client holds that model', first?.currentValue === other || standing.optionUpdates.some(update => update.sessionId === fresh.sessionId && modelOptionOf(update.configOptions)?.currentValue === other), `answer ${j(first?.currentValue)}, updates ${j(standing.optionUpdates.map(update => modelOptionOf(update.configOptions)?.currentValue))}`)
+  check('a config_option_update told the client that model', standing.optionUpdates.some(update => update.sessionId === fresh.sessionId && modelOptionOf(update.configOptions)?.currentValue === other), `answer ${j(first?.currentValue)}, updates ${j(standing.optionUpdates.map(update => modelOptionOf(update.configOptions)?.currentValue))}`)
   await standing.agent.request('session/close', { sessionId: fresh.sessionId })
   await standing.close()
 }
