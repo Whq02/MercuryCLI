@@ -11,14 +11,14 @@ export const OPERATOR_TYPING_REFUSAL = 'the operator is typing — nothing done;
 let idleUnread: string | null = null
 
 interface OwnKeyPost {
-  scope: string
-  startedAt: number
-  endedAt: number
+  readAt: number
+  until: number
   quietBefore: number
-  lengthMs: number
 }
 
-let ownKeyPost: OwnKeyPost | null = null
+export interface OwnKeys {
+  last: OwnKeyPost | null
+}
 
 interface IdleReading {
   idle: number | null
@@ -31,7 +31,7 @@ async function readIdle(driver: DesktopDriver): Promise<IdleReading> {
   let idle: number | null = null
   try {
     const value = await driver.keyboardIdleMs?.() ?? null
-    idle = typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+    idle = value !== null && Number.isFinite(value) && value >= 0 ? value : null
     idleUnread = null
   } catch (error) {
     const reason = errorMessage(error)
@@ -41,25 +41,20 @@ async function readIdle(driver: DesktopDriver): Promise<IdleReading> {
   return { idle, before, after: performance.now() }
 }
 
-function operatorQuietMs(reading: IdleReading, scope: string | undefined): number | null {
-  const { idle } = reading
-  if (idle === null) return null
-  const own = ownKeyPost
-  if (own === null || !scope || own.scope !== scope) return idle
-  if (reading.before - idle > own.endedAt) return idle
-  if (reading.after - idle < own.startedAt) return idle
-  return own.quietBefore + (reading.before - own.startedAt)
+function operatorQuietMs({ idle, before, after }: IdleReading, own: OwnKeyPost | null): number | null {
+  if (idle === null || own === null || after - idle > own.until) return idle
+  return own.quietBefore + (before - own.readAt)
 }
 
-export async function operatorIsTyping(driver: DesktopDriver, scope?: string): Promise<boolean> {
-  const quiet = operatorQuietMs(await readIdle(driver), scope)
+export async function operatorIsTyping(driver: DesktopDriver, ownKeys?: OwnKeys): Promise<boolean> {
+  const quiet = operatorQuietMs(await readIdle(driver), ownKeys?.last ?? null)
   return isTypingActive() || (quiet !== null && quiet < OPERATOR_QUIET_MS)
 }
 
-export async function waitForOperatorPause(driver: DesktopDriver, signal: AbortSignal, scope?: string): Promise<boolean> {
+export async function waitForOperatorPause(driver: DesktopDriver, signal: AbortSignal, ownKeys?: OwnKeys): Promise<boolean> {
   return pollUntil(
     async () => {
-      const typing = await operatorIsTyping(driver, scope)
+      const typing = await operatorIsTyping(driver, ownKeys)
       return signal.aborted ? false : typing ? undefined : true
     },
     left => Math.min(100, left),
@@ -69,46 +64,13 @@ export async function waitForOperatorPause(driver: DesktopDriver, signal: AbortS
   )
 }
 
-async function postOwnKeys<T>(driver: DesktopDriver, scope: string, backToBack: boolean, post: () => Promise<T>): Promise<T> {
-  const before = await readIdle(driver)
-  const quietBefore = operatorQuietMs(before, scope)
-  const postedFrom = performance.now()
-  try {
-    return await post()
-  } finally {
-    const length = performance.now() - postedFrom
-    let landed: number | null = null
-    if (backToBack && quietBefore !== null) {
-      for (const until = performance.now() + length; landed === null; ) {
-        const reading = await readIdle(driver)
-        if (reading.idle !== null && reading.after - reading.idle >= postedFrom) landed = reading.after - reading.idle
-        else if (reading.idle === null || performance.now() >= until) break
-        else await new Promise(done => setTimeout(done, 1))
-      }
-    }
-    ownKeyPost = landed === null || quietBefore === null ? null : { scope, startedAt: before.before, endedAt: landed + length, quietBefore, lengthMs: length }
-  }
-}
-
-const KEY_POSTS: ReadonlySet<PropertyKey> = new Set(['keyTap', 'typeText', 'keyDown', 'keyUp'])
-
-export function withOwnKeyPosts(driver: DesktopDriver, scope: string): DesktopDriver {
-  if (!scope || typeof driver.keyboardIdleMs !== 'function') return driver
-  return new Proxy(driver, {
-    get(target, key) {
-      const value: unknown = Reflect.get(target, key, target)
-      if (typeof value !== 'function') return value
-      if (KEY_POSTS.has(key)) {
-        return (...args: unknown[]) => {
-          const backToBack = key !== 'typeText' || [...String(args[0] ?? '')].length <= 1
-          return postOwnKeys(target, scope, backToBack, () => (value as (...a: unknown[]) => Promise<unknown>).apply(target, args))
-        }
-      }
-      return (value as (...a: unknown[]) => unknown).bind(target)
-    },
-  })
-}
-
-export function ownKeyPostForProof(): Readonly<OwnKeyPost> | null {
-  return ownKeyPost
+export async function postOwnKeys<T>(driver: DesktopDriver, ownKeys: OwnKeys, oneKeyPost: boolean, post: () => Promise<T>): Promise<T> {
+  const reading = oneKeyPost ? await readIdle(driver) : null
+  const quietBefore = reading === null ? null : operatorQuietMs(reading, ownKeys.last)
+  const started = performance.now()
+  if (ownKeys.last !== null) ownKeys.last.until = Math.min(ownKeys.last.until, started)
+  const answer = await post()
+  const posted = performance.now()
+  if (reading !== null && quietBefore !== null) ownKeys.last = { readAt: reading.after, until: posted + (posted - started), quietBefore }
+  return answer
 }
