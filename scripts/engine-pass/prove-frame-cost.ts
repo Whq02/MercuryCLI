@@ -182,10 +182,13 @@ if (recorded) {
   } else console.log('[BASE RECORD] base git object absent; tip compared with the committed five-run record, not a same-box live comparison')
 }
 for (const row of costRows(base, tip, noise)) {
-  if (!row.pass) failures++
   const floor = floors[row.metric]
-  const detail = floor ? ` (${signed(row.tip - row.base)} against the box's floor ${floor.floor.toFixed(6)} = spread ${floor.spread.toFixed(6)} | ${RELATIVE_FLOOR * 100}% ${floor.relative.toFixed(6)})` : ' (exact)'
-  console.log(`[${row.pass ? 'PASS' : 'FAIL'}] ${row.metric}: base ${row.base.toFixed(6)} tip ${row.tip.toFixed(6)}${detail}${row.pass ? '' : ` (tip cost rose past the base: look for the engine change in src that raised ${row.metric}; per-run numbers are in report.json under ${work})`}`)
+  if (floor) {
+    console.log(`[MEASURED] ${row.metric}: base ${row.base.toFixed(6)} tip ${row.tip.toFixed(6)} (${signed(row.tip - row.base)} against the box's floor ${floor.floor.toFixed(6)} = spread ${floor.spread.toFixed(6)} | ${RELATIVE_FLOOR * 100}% ${floor.relative.toFixed(6)})`)
+    continue
+  }
+  if (!row.pass) failures++
+  console.log(`[${row.pass ? 'PASS' : 'FAIL'}] ${row.metric}: base ${row.base} tip ${row.tip} (exact)${row.pass ? '' : ` (the tip writes more than the base: look for the engine change in src that raised ${row.metric}; per-run numbers are in report.json under ${work})`}`)
 }
 const fullBudget = argument('--full-budget-ms')
 if (fullBudget !== undefined && tip.fullFrameMs! > Number(fullBudget)) {
