@@ -64,6 +64,7 @@ export type SpinnerWithVerbProps = {
   leaderIsIdle?: boolean
   compact?: boolean
   compactWarning?: boolean
+  hideTail?: boolean
 }
 
 export function nextPendingTask<T extends { id: string; status: string; blockedBy?: readonly string[] }>(tasks: readonly T[]): T | undefined {
@@ -100,6 +101,7 @@ export function SpinnerWithVerb({
   waitingOnCrewmates = false,
   compact = false,
   compactWarning = false,
+  hideTail = false,
 }: SpinnerWithVerbProps): React.ReactNode {
   const { columns } = useTerminalSize()
   const inWorkCapsule = useContext(WorkCapsuleContext)
@@ -265,25 +267,27 @@ export function SpinnerWithVerb({
     />
   )
 
-  const nextTask = nextPendingTask(mission)
+  const nextTask = hideTail ? undefined : nextPendingTask(mission)
   let tail: React.ReactNode = null
-  if (expandedView === 'tasks' && mission.length > 0) {
-    tail = <TaskList tasks={mission} />
-  } else if (nextTask) {
-    tail = (
-      <Text dimColor wrap="truncate-end">
-        next: {nextTask.subject}
-      </Text>
-    )
-  } else if (!still) {
-    const effectiveTip =
-      elapsedMs > LONG_TURN_TIP_MS && !tipsDisabled ? LONG_TURN_TIP : spinnerTip
-    if (effectiveTip) {
+  if (!hideTail) {
+    if (expandedView === 'tasks' && mission.length > 0) {
+      tail = <TaskList tasks={mission} />
+    } else if (nextTask) {
       tail = (
-        <Text dimColor wrap="wrap">
-          {effectiveTip}
+        <Text dimColor wrap="truncate-end">
+          next: {nextTask.subject}
         </Text>
       )
+    } else if (!still) {
+      const effectiveTip =
+        elapsedMs > LONG_TURN_TIP_MS && !tipsDisabled ? LONG_TURN_TIP : spinnerTip
+      if (effectiveTip) {
+        tail = (
+          <Text dimColor wrap="wrap">
+            {effectiveTip}
+          </Text>
+        )
+      }
     }
   }
 

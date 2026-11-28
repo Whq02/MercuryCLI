@@ -1,4 +1,5 @@
 prove-crew-look-frames.ts
+prove-crewmate-status-row.ts
 prove-list-covers-viewport.tsx
 prove-notice-row-paint.ts
 prove-recording-draws.ts

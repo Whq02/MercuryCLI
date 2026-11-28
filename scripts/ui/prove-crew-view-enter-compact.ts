@@ -295,7 +295,10 @@ for (const [cols, rows, zen] of [[64, 20, false], [80, 24, false], [100, 30, tru
       const y = scene.lines().findIndex(line => line.includes(`viewing ${name}`))
       const x = scene.lines()[y]?.indexOf(`viewing ${name}`) ?? -1
       const before = stops.length
-      if (x >= 0) scene.push(`\x1b[<0;${x + 1};${y + 1}M\x1b[<0;${x + 1};${y + 1}m`)
+      if (x >= 0) {
+        await sleep(550)
+        scene.push(`\x1b[<0;${x + 1};${y + 1}M\x1b[<0;${x + 1};${y + 1}m`)
+      }
       check(`one compact click on viewing ${name} returns without stopping`, x >= 0 && await until(() => viewing() === undefined, 3500) && stops.length === before, `x=${x} y=${y} viewing=${viewing()}`)
     }
   }
