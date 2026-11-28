@@ -67,14 +67,14 @@ function runVersionProbe(bin: string): Promise<VersionResult> {
   })
 }
 
-function readVersion(bin: string): VersionResult | null {
+function readVersion(bin: string, mayStart: boolean): VersionResult | null {
   let entry = versionCache.get(bin)
   if (!entry) {
     entry = { at: 0, result: null, inflight: null }
     versionCache.set(bin, entry)
   }
   const stale = entry.result === null || Date.now() - entry.at >= VERSION_TTL_MS
-  if (stale && entry.inflight === null) {
+  if (mayStart && stale && entry.inflight === null) {
     const owner = entry
     owner.inflight = runVersionProbe(bin).then(result => {
       owner.result = result
@@ -96,7 +96,7 @@ function findRuff(): Required<Pick<RuffProbe, 'ruffPath' | 'source'>> | null {
   return null
 }
 
-export function probeRuff(): RuffProbe {
+export function probeRuff(mayRunProjectProgram = true): RuffProbe {
   const found = findRuff()
   if (!found) {
     return {
@@ -104,7 +104,7 @@ export function probeRuff(): RuffProbe {
       reason: "no ruff in the project's environment or on PATH (install: brew install ruff · pipx install ruff · uv tool install ruff) — lint/fix/format for Python stays off",
     }
   }
-  const version = readVersion(found.ruffPath)
+  const version = readVersion(found.ruffPath, mayRunProjectProgram || found.source === 'path')
   if (version === null) return { available: true, ...found, probing: true }
   if (!version.ok) return { available: false, ...found, reason: version.reason }
   if (!versionAtLeast(version.version, RUFF_SERVER_FLOOR)) {
@@ -132,7 +132,7 @@ export function _resetRuffProbeCacheForTesting(): void {
 
 export function builtinRuffServer(): Record<string, ScopedLspServerConfig> {
   if (!mercuryLspEnabled() || !flagEnabled('MERCURY_LSP_PYTHON')) return {}
-  const probe = probeRuff()
+  const probe = probeRuff(false)
   if (!probe.available || !probe.ruffPath) {
     logForDebugging(`[LSP BUILTIN] mercury-ruff unavailable: ${probe.reason ?? 'unknown'}`)
     return {}
