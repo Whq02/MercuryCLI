@@ -9,11 +9,12 @@ process.env.MERCURY_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'edit-modes-home-'))
 process.env.MERCURY_BARE = '1'
 delete process.env.MERCURY_EDIT_HUNKS
 delete process.env.MERCURY_CHANGE_RECEIPTS
+delete process.env.MERCURY_ANCHOR_PATCH
 
 const { planAppend, findSection, planSectionEdit } = await import('../../src/tools/edit/sectionEdit.ts')
 const { planHunks, formatHunkOutcomes } = await import('../../src/tools/engines/change-transaction/hunks.ts')
 const { mintFileAnchor } = await import('../../src/tools/engines/change-transaction/snapshotAnchor.ts')
-const { fileGeneration, recordSeenLines, _resetSeenLinesForTesting } = await import('../../src/tools/engines/change-transaction/seenLines.ts')
+const { columnCutsOf, fileGeneration, recordSeenLines, _resetSeenLinesForTesting } = await import('../../src/tools/engines/change-transaction/seenLines.ts')
 const { processMainOwner } = await import('../../src/engine/run-owner/resolveOwner.ts')
 const { EditTool } = await import('../../src/tools/edit/EditTool.ts')
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
@@ -243,6 +244,59 @@ section('K. read knowledge keyed to content')
     const changed = await edit({ file_path: searched, old_string: 'const b = 2', new_string: 'const b = 21' }, ctx)
     check('K10 current Grep evidence works with or without an obsolete Read', changed.ok && readFileSync(searched, 'utf8').includes('const b = 21'), changed.ok ? '' : changed.error)
   }
+  const { AstSearchTool } = await import('../../src/tools/ast-search/AstSearchTool.ts')
+  const syntaxSearched = join(fixtures, 'syntax-searched.ts')
+  writeFileSync(syntaxSearched, body)
+  const syntaxContext = makeContext()
+  const syntaxFound = await AstSearchTool.call({ path: syntaxSearched, pattern: 'const b = $V' }, syntaxContext as never)
+  check('K17 single-file AstSearch actually displays the current line', syntaxFound.data.text.includes('const b = 2'), syntaxFound.data.text)
+  const syntaxChanged = await edit({ file_path: syntaxSearched, old_string: 'const b = 2', new_string: 'const b = 21' }, syntaxContext)
+  check('K18 current AstSearch evidence works as Grep evidence does: the Edit of the shown line lands with no Read', syntaxChanged.ok && readFileSync(syntaxSearched, 'utf8').includes('const b = 21'), `${syntaxChanged.ok ? 'not written' : syntaxChanged.error} — the call of src/tools/ast-search/AstSearchTool.ts must record the lines it shows under the condition src/tools/grep/GrepTool.ts records its own`)
+  const partScenes: Array<{ name: string; line: string; pattern: string; unprinted: string; all?: true }> = [
+    { name: 'a statement after the match on its line', line: `const b = "${'x'.repeat(100)}"; const TAILMARK = 9`, pattern: 'const b = $V', unprinted: 'const TAILMARK = 9' },
+    { name: 'the tail of a match line cut at its 160th character', line: `const b = "${'x'.repeat(300)}"; const TAILMARK = 9`, pattern: 'const b = $V', unprinted: 'const TAILMARK = 9' },
+    { name: 'the part of the line before a match that begins mid-line', line: 'const lead = 0; wanted(2); const TAILMARK = 9', pattern: 'wanted($V)', unprinted: 'const lead = 0' },
+    { name: 'every occurrence of a text beyond the cut, by replace_all', line: `const b = "${'x'.repeat(200)}"; flag(1); flag(1)`, pattern: 'const b = $V', unprinted: 'flag(1)', all: true },
+  ]
+  for (const [index, scene] of partScenes.entries()) {
+    const partly = join(fixtures, `partly-printed-${index}.ts`)
+    const partlyBody = `const a = 1\n${scene.line}\nconst c = 3\n`
+    writeFileSync(partly, partlyBody)
+    const partlyContext = makeContext()
+    const partlyFound = await AstSearchTool.call({ path: partly, pattern: scene.pattern }, partlyContext as never)
+    const partlyEdit = await edit({ file_path: partly, old_string: scene.unprinted, new_string: 'changed()', ...(scene.all ? { replace_all: true } : {}) }, partlyContext)
+    check(`K19 a line AstSearch printed only in part is not read and not marked: an Edit of ${scene.name} is refused in 1.1.1's own words for an unread file, and writes nothing`,
+      !partlyFound.data.text.includes(scene.unprinted) && !partlyEdit.ok && partlyEdit.error.startsWith('Read the file before editing it') && columnCutsOf(processMainOwner(), partly, fileGeneration(partly)).length === 0 && readFileSync(partly, 'utf8') === partlyBody,
+      `${partlyEdit.ok ? 'the edit landed' : partlyEdit.error} — the call of src/tools/ast-search/AstSearchTool.ts must leave a line it printed in part out of the ledger: neither read nor cut`)
+  }
+  process.env.MERCURY_ANCHOR_PATCH = '1'
+  const switched = join(fixtures, 'partly-printed-switch.ts')
+  writeFileSync(switched, 'const a = 1\nconst lead = 0; wanted(2)\nconst c = 3\n')
+  const switchedContext = makeContext()
+  await AstSearchTool.call({ path: switched, pattern: 'wanted($V)' }, switchedContext as never)
+  const switchedEdit = await edit({ file_path: switched, old_string: 'const lead = 0', new_string: 'const lead = 1' }, switchedContext)
+  delete process.env.MERCURY_ANCHOR_PATCH
+  check('K23 under MERCURY_ANCHOR_PATCH=1 a line AstSearch printed in part counts as read, as on 1.1.1', switchedEdit.ok && readFileSync(switched, 'utf8').includes('const lead = 1'), `${switchedEdit.ok ? 'not written' : switchedEdit.error} — with anchorPatchEnabled() the call of src/tools/ast-search/AstSearchTool.ts records every line it shows, as 1.1.1 does under that switch`)
+  const wholeLines = join(fixtures, 'whole-lines.ts')
+  writeFileSync(wholeLines, 'function greet() {\n  const word = "hi"\n  return word\n}\n')
+  const wholeContext = makeContext()
+  await AstSearchTool.call({ path: wholeLines, pattern: 'function greet() { $$$BODY }' }, wholeContext as never)
+  const wholeEdit = await edit({ file_path: wholeLines, old_string: '  return word', new_string: '  return word + "!"' }, wholeContext)
+  check('K20 every line of a match AstSearch printed whole is read: an Edit of its third line lands with no Read', wholeEdit.ok && readFileSync(wholeLines, 'utf8').includes('return word + "!"'), wholeEdit.ok ? '' : wholeEdit.error)
+  const knownLine = join(fixtures, 'known-then-partly.ts')
+  writeFileSync(knownLine, 'const a = 1\nconst lead = 0; wanted(2)\nconst c = 3\n')
+  const knownContext = makeContext()
+  await GrepTool.call({ path: knownLine, pattern: 'wanted', output_mode: 'content' }, knownContext as never)
+  await AstSearchTool.call({ path: knownLine, pattern: 'wanted($V)' }, knownContext as never)
+  const knownEdit = await edit({ file_path: knownLine, old_string: 'const lead = 0', new_string: 'const lead = 1' }, knownContext)
+  check('K21 a line Grep showed whole stays read when AstSearch then prints part of it', knownEdit.ok && readFileSync(knownLine, 'utf8').includes('const lead = 1'), `${knownEdit.ok ? 'not written' : knownEdit.error} — a cut told by src/tools/ast-search/AstSearchTool.ts must never take back a line the ledger already holds (recordSeenLines in src/tools/engines/change-transaction/seenLines.ts)`)
+  const heldByRead = join(fixtures, 'held-by-a-recorded-read.ts')
+  writeFileSync(heldByRead, 'const a = 1\n  wanted(2);\nconst c = 3\n')
+  const heldContext = makeContext()
+  primeRead(heldContext, heldByRead)
+  await AstSearchTool.call({ path: heldByRead, pattern: 'wanted($V)' }, heldContext as never)
+  const heldEdit = await edit({ file_path: heldByRead, old_string: 'wanted(2);', new_string: 'wanted(3);' }, heldContext)
+  check('K22 a line held by a recorded read alone (no ledger line, as AstEdit leaves a file) stays read when AstSearch prints part of it', heldEdit.ok && readFileSync(heldByRead, 'utf8').includes('wanted(3);'), `${heldEdit.ok ? 'not written' : heldEdit.error} — the call of src/tools/ast-search/AstSearchTool.ts may only add lines to the ledger; a line it printed in part is left as it found it, never told as a cut`)
   const repeated = join(fixtures, 'repeated.ts')
   const repeatedBody = 'needle\nnot shown\nneedle\n'
   writeFileSync(repeated, repeatedBody)

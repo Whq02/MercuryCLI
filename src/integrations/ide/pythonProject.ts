@@ -15,7 +15,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { venvPythonPath } from '../../platform/host-os/programs.js'
 
-type PythonEnvKind = 'explicit' | 'active-venv' | 'conda' | 'project-venv' | 'system'
+export type PythonEnvKind = 'explicit' | 'active-venv' | 'conda' | 'project-venv' | 'system'
 
 interface PythonInterpreterSelection {
   state: 'ok'
@@ -163,11 +163,6 @@ function probeInterpreter(command: string): InterpreterProbe {
   }
 }
 
-function venvPython(prefix: string): string {
-  return venvPythonPath(prefix)
-}
-
-
 let selectionCache: { at: number; key: string; result: PythonInterpreterResult } | null = null
 
 function selectionKey(root: string): string {
@@ -184,6 +179,20 @@ export function _resetPythonProjectForTesting(): void {
   selectionCache = null
 }
 
+type InterpreterCandidate = { command: string; envKind: PythonEnvKind; source: string }
+
+export function pythonEnvironmentInterpreters(root: string): InterpreterCandidate[] {
+  const { VIRTUAL_ENV, CONDA_PREFIX } = hostEnv()
+  const candidates: InterpreterCandidate[] = []
+  if (VIRTUAL_ENV) candidates.push({ command: venvPythonPath(VIRTUAL_ENV), envKind: 'active-venv', source: `$VIRTUAL_ENV (${VIRTUAL_ENV})` })
+  if (CONDA_PREFIX) candidates.push({ command: venvPythonPath(CONDA_PREFIX), envKind: 'conda', source: `$CONDA_PREFIX (${CONDA_PREFIX})` })
+  for (const name of ['.venv', 'venv'] as const) {
+    const envDir = path.join(root, name)
+    if (existsSync(envDir)) candidates.push({ command: venvPythonPath(envDir), envKind: 'project-venv', source: `project ${name}/` })
+  }
+  return candidates
+}
+
 export function selectPythonInterpreter(from: string = getCwd()): PythonInterpreterResult {
   const { root } = findPythonProjectRoot(from)
   const key = selectionKey(root)
@@ -191,31 +200,12 @@ export function selectPythonInterpreter(from: string = getCwd()): PythonInterpre
     return selectionCache.result
   }
 
-  const candidates: Array<{ command: string; envKind: PythonEnvKind; source: string }> = []
+  const candidates: InterpreterCandidate[] = []
   const pin = flagEnv('MERCURY_PYTHON')
   if (pin && pin !== '') {
     candidates.push({ command: pin, envKind: 'explicit', source: 'MERCURY_PYTHON pin' })
   } else {
-    if (hostEnv().VIRTUAL_ENV) {
-      candidates.push({
-        command: venvPython(hostEnv().VIRTUAL_ENV!),
-        envKind: 'active-venv',
-        source: `$VIRTUAL_ENV (${hostEnv().VIRTUAL_ENV!})`,
-      })
-    }
-    if (hostEnv().CONDA_PREFIX) {
-      candidates.push({
-        command: venvPython(hostEnv().CONDA_PREFIX!),
-        envKind: 'conda',
-        source: `$CONDA_PREFIX (${hostEnv().CONDA_PREFIX!})`,
-      })
-    }
-    for (const name of ['.venv', 'venv'] as const) {
-      const envDir = path.join(root, name)
-      if (existsSync(envDir)) {
-        candidates.push({ command: venvPython(envDir), envKind: 'project-venv', source: `project ${name}/` })
-      }
-    }
+    candidates.push(...pythonEnvironmentInterpreters(root))
     candidates.push({ command: 'python3', envKind: 'system', source: 'python3 on PATH' })
     candidates.push({ command: 'python', envKind: 'system', source: 'python on PATH' })
   }

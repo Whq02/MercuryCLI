@@ -22,6 +22,7 @@ prove-launch-profiles.ts
 prove-launch-routes.ts
 prove-native-debug.ts
 prove-notebook-edit-in-place.ts
+prove-project-ruff-waits-for-a-tool.ts
 prove-pyright-lane.ts
 prove-pyright-vendor.ts
 prove-pytest-collect-teardown.ts

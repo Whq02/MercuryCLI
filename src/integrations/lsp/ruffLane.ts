@@ -1,11 +1,13 @@
 
 import { execFile } from 'node:child_process'
+import { dirname, join } from 'node:path'
 import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
 import { getCwd } from '../../platform/files/cwd.js'
+import { resolveProgramInPath } from '../../platform/host-os/programs.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { languageServerEnv } from '../../platform/processes/subprocessEnv.js'
 import { whichSync } from '../../platform/processes/which.js'
-import { findPythonProjectRoot } from '../ide/pythonProject.js'
+import { findPythonProjectRoot, pythonEnvironmentInterpreters, type PythonEnvKind } from '../ide/pythonProject.js'
 import { mercuryLspEnabled } from './mercuryLsp.js'
 import type { ScopedLspServerConfig } from './types.js'
 
@@ -16,6 +18,7 @@ const RUFF_SERVER_FLOOR: [number, number, number] = [0, 5, 3]
 interface RuffProbe {
   available: boolean
   ruffPath?: string
+  source?: PythonEnvKind | 'path'
   version?: string
   reason?: string
   probing?: true
@@ -64,14 +67,14 @@ function runVersionProbe(bin: string): Promise<VersionResult> {
   })
 }
 
-function readVersion(bin: string): VersionResult | null {
+function readVersion(bin: string, mayStart: boolean): VersionResult | null {
   let entry = versionCache.get(bin)
   if (!entry) {
     entry = { at: 0, result: null, inflight: null }
     versionCache.set(bin, entry)
   }
   const stale = entry.result === null || Date.now() - entry.at >= VERSION_TTL_MS
-  if (stale && entry.inflight === null) {
+  if (mayStart && stale && entry.inflight === null) {
     const owner = entry
     owner.inflight = runVersionProbe(bin).then(result => {
       owner.result = result
@@ -83,26 +86,36 @@ function readVersion(bin: string): VersionResult | null {
   return entry.result
 }
 
-export function probeRuff(): RuffProbe {
-  const bin = whichSync('ruff')
-  if (!bin) {
+function findRuff(): Required<Pick<RuffProbe, 'ruffPath' | 'source'>> | null {
+  const onPath = whichSync('ruff')
+  if (onPath) return { ruffPath: onPath, source: 'path' }
+  for (const { command, envKind } of pythonEnvironmentInterpreters(findPythonProjectRoot(getCwd()).root)) {
+    const beside = resolveProgramInPath(join(dirname(command), 'ruff'), '')
+    if (beside) return { ruffPath: beside, source: envKind }
+  }
+  return null
+}
+
+export function probeRuff(mayRunProjectProgram = true): RuffProbe {
+  const found = findRuff()
+  if (!found) {
     return {
       available: false,
-      reason: 'no ruff on PATH (install: brew install ruff · pipx install ruff · uv tool install ruff) — lint/fix/format for Python stays off',
+      reason: "no ruff in the project's environment or on PATH (install: brew install ruff · pipx install ruff · uv tool install ruff) — lint/fix/format for Python stays off",
     }
   }
-  const version = readVersion(bin)
-  if (version === null) return { available: true, ruffPath: bin, probing: true }
-  if (!version.ok) return { available: false, ruffPath: bin, reason: version.reason }
+  const version = readVersion(found.ruffPath, mayRunProjectProgram || found.source === 'path')
+  if (version === null) return { available: true, ...found, probing: true }
+  if (!version.ok) return { available: false, ...found, reason: version.reason }
   if (!versionAtLeast(version.version, RUFF_SERVER_FLOOR)) {
     return {
       available: false,
-      ruffPath: bin,
+      ...found,
       version: version.version,
       reason: `ruff ${version.version} predates \`ruff server\` (needs ≥${RUFF_SERVER_FLOOR.join('.')}) — upgrade ruff`,
     }
   }
-  return { available: true, ruffPath: bin, version: version.version }
+  return { available: true, ...found, version: version.version }
 }
 
 export async function primeRuffProbe(): Promise<RuffProbe> {
@@ -119,7 +132,7 @@ export function _resetRuffProbeCacheForTesting(): void {
 
 export function builtinRuffServer(): Record<string, ScopedLspServerConfig> {
   if (!mercuryLspEnabled() || !flagEnabled('MERCURY_LSP_PYTHON')) return {}
-  const probe = probeRuff()
+  const probe = probeRuff(false)
   if (!probe.available || !probe.ruffPath) {
     logForDebugging(`[LSP BUILTIN] mercury-ruff unavailable: ${probe.reason ?? 'unknown'}`)
     return {}
