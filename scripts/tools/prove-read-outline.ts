@@ -394,12 +394,25 @@ section('O3. A large source file: the outline reaches the whole file, and an out
     wideNext === null ? 'no continuation to follow' : wideNext.ok ? wideNext.text.slice(0, 300) : wideNext.error,
   )
 
+  const longPath = join(fixtures, 'long.py')
+  writeFileSync(longPath, ['import os', ...steps(1800, 1)].join('\n') + '\n')
+  const longOutline = await runRead({ file_path: longPath, outline: true })
+  const longRows = longOutline.ok ? withoutTrailingReminders(longOutline.text).split('\n') : []
+  const longNote = /^Outline \(\d+ tokens\) exceeds maximum allowed tokens \(25000\): lines 1-(\d+) of 7201 are outlined below; Read\(outline: true, offset: (\d+), limit: (\d+)\) continues from there/.exec(longRows[0] ?? '')
+  const longNext = longNote === null ? null : await runRead({ file_path: longPath, outline: true, offset: Number(longNote[2]), limit: Number(longNote[3]) })
+  const longNextRows = longNext !== null && longNext.ok ? withoutTrailingReminders(longNext.text).split('\n').filter(row => /^\d+\t/.test(row)) : []
+  check(
+    'O3i a window of an outline never ends inside a declaration it elided: where the first row that did not fit is an elided body, the window ends before that declaration\'s header',
+    longNote !== null && !/^\d+\tdef /.test(longRows.at(-2) ?? '') && longNext !== null && longNext.ok && new RegExp(`^${Number(longNote[1]) + 1}\\tdef step_\\d{4}\\(value\\):$`).test(longNextRows[0] ?? '') && /\[elided body lines /.test(longNextRows[1] ?? '') && !longNextRows.some(row => row.includes('value = value + ')),
+    `the window's last row: ${longRows.at(-2) ?? 'none'} ¦ the continuing Read's first rows: ${longNextRows.slice(0, 3).join(' ⏎ ') || (longNext !== null && !longNext.ok ? longNext.error : 'none')}`,
+  )
+
   const farPath = join(fixtures, 'far.py')
   writeFileSync(farPath, Array.from({ length: 21_000 }, (_, i) => `n${i} = 0`).join('\n') + '\n')
   const farOutline = await runRead({ file_path: farPath, outline: true })
   const farBare = await runRead({ file_path: farPath })
   check(
-    'O3i past the outline\'s reach (21,000 lines) nothing moves: outline: true reads the first 2,000 lines plain, as a Read with no outline does',
+    'O3j past the outline\'s reach (21,000 lines) nothing moves: outline: true reads the first 2,000 lines plain, as a Read with no outline does',
     farOutline.ok && farOutline.text.includes('2000\tn1999 = 0') && farBare.ok &&
       [farOutline, farBare].every(read => read.ok && tail(read.text, 2).split('\n')[0] === '[lines 1-2000 of 21000 — Read(offset: 2001, limit: 2000) continues from there]'),
     [farOutline, farBare].map(read => (read.ok ? tail(read.text, 2) : read.error)).join(' ¦ '),
@@ -409,7 +422,7 @@ section('O3. A large source file: the outline reaches the whole file, and an out
   const hugeOutline = await runRead({ file_path: hugePath, outline: true })
   const hugeBare = await runRead({ file_path: hugePath })
   check(
-    'O3j past the outline\'s 2 MB both are refused for size, the outline Read naming its own bound',
+    'O3k past the outline\'s 2 MB both are refused for size, the outline Read naming its own bound',
     !hugeOutline.ok && hugeOutline.error.includes('exceeds the maximum allowed size (2MB) for a Read without a limit.') && !hugeBare.ok && hugeBare.error.includes('exceeds the maximum allowed size (256KB) for a Read without a limit.'),
     [hugeOutline, hugeBare].map(read => (read.ok ? tail(read.text, 2) : read.error.slice(0, 160))).join(' ¦ '),
   )

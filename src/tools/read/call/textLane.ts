@@ -14,7 +14,7 @@ import { isMnemeFile } from '../../../sessions/memory-shapes/memoryFileDetection
 import { FileTooLargeError, readFileInRange, type ReadFileRangeResult } from '../../../platform/files/readFileInRange.js'
 import { openRegularFileSync } from '../regularFile.js'
 import type { FileReadingLimits } from './fileReadLimits.js'
-import { buildOutlineNumberedWindow, outlineReach } from '../outline.js'
+import { buildOutlineNumberedWindow, outlineBreak, outlineReach, outlineThrough } from '../outline.js'
 import { MAX_LINES_TO_READ } from '../../kit/names/read.js'
 import type { Input, OverCapNote, Output, LaneResult } from './schema.js'
 import { resultLineAnchors, resultOutlineBodies, notifyFileReadListeners } from './results.js'
@@ -101,17 +101,17 @@ export async function readTextLane(
   const totalLines = realLineTotal(range)
   let shown = shownWindow(range, lineOffset)
   const anchored = lineAnchorsEnabled() && input.line_anchors === true
-  let outlineBody =
+  const outline =
     input.outline === true
       ? await buildOutlineNumberedWindow(resolvedPath, shown.content, lineOffset + 1, shown.count, totalLines, anchored)
       : null
-  if (reach !== null && outlineBody === null) return readTextLane(resolvedPath, keyPath, input, ext, context, declared, ownRead, reserve, null)
+  if (reach !== null && outline === null) return readTextLane(resolvedPath, keyPath, input, ext, context, declared, ownRead, reserve, null)
+  let outlineBody = outline?.body ?? null
   const rendered = outlineBody ?? numberedReadContent(shown.content, lineOffset + 1, anchored, input.lossless)
   const tokens = await tokensOverCap(rendered, ext, limits.maxTokens, limits.room !== true)
   if (tokens !== undefined) {
     if (input.lossless) throw new Error(`Lossless read exceeds the ${limits.maxTokens}-token budget; narrow the range (a single line cannot be split).`)
-    const rows = outlineBody?.split('\n')
-    const window = firstWindowUnderCap(range, shown.count, totalLines, rendered, lineOffset, resolvedPath, ext, limits, tokens, rows && (fit => (fit < rows.length ? Number.parseInt(rows[fit]!, 10) - 1 - lineOffset : shown.count)))
+    const window = firstWindowUnderCap(range, shown.count, totalLines, rendered, lineOffset, resolvedPath, ext, limits, tokens, outline === null ? undefined : rows => (outlineBreak(outline, rows) ?? lineOffset + shown.count) - lineOffset)
     if (!ownRead || window === null) {
       const next = { offset: lineOffset + 1, limit: window?.shown.lineCount ?? 1 }
       throw new MaxFileReadTokenExceededError(
@@ -124,7 +124,7 @@ export async function readTextLane(
     range = window.shown
     shown = { content: range.content, count: range.lineCount }
     overCap = window.note
-    if (rows) outlineBody = rows.filter(row => Number.parseInt(row, 10) <= lineOffset + shown.count).join('\n')
+    if (outline !== null) outlineBody = outlineThrough(outline, lineOffset + shown.count)
   }
 
   const coveredWholeFile =
