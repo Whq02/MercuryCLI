@@ -37,6 +37,7 @@ prove-first-run-sign-in-window.ts
 prove-gemini-plan-drive.ts
 prove-goal-interactive-drive.ts
 prove-gpt6-astra-crew-drive.ts
+prove-hand-over-keeps-the-wordmark.ts
 prove-health-deep-rerun.ts
 prove-help-overlay-rows.ts
 prove-hook-wait-drive.ts
