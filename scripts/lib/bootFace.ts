@@ -1,4 +1,7 @@
 export const BOOT_FACE_READY = '>_\\s*↵(\\s*m\\s*menu)?\\s*↑↓'
+export const SESSIONS_STOP = 'sessions'
+export const TO_SESSIONS = `⇧→ ${SESSIONS_STOP}`
+export const BACK_TO_SESSIONS = `⇧← ${SESSIONS_STOP}`
 
 const BOOT_FACE_PASS_DELAY_MS = 900
 

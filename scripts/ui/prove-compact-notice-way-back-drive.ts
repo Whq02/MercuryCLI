@@ -4,6 +4,7 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { check, childEnv, DIST, endLeg, FACE_READY, finish, netlines, nonLoopback, printFrame, productNode, requireCaptureDriver, ROOT, scratch, startLeg } from '../computer/computerDriveKit.ts'
 import { captureEngineEntry, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { BACK_TO_SESSIONS } from '../lib/bootFace.ts'
 import { keyHintLabel } from '../../src/screen/widgets/keyHintLabel.ts'
 import { stringWidth } from '../../src/screen/renderer/stringWidth.ts'
 import { MODEL_PICKER_EXIT_WORDS } from '../../src/models/facts/modelPickerFooter.ts'
@@ -14,7 +15,7 @@ type Mark = { label: string; atTick: number; cols: number; rows: number; grid: G
 type Leg = Awaited<ReturnType<typeof startLeg>>
 
 const driver = requireCaptureDriver('compact-notice-way-back')
-const WAY_BACK = keyHintLabel('⇧← concourse')
+const WAY_BACK = keyHintLabel(BACK_TO_SESSIONS)
 const IDLE_COUNTS = '1 session on · 0 monitors here · 0 crewmates here'
 const NOTICE_HEAD = 'Set model to'
 const textRows = (grid: Grid): string[] => grid.map(row => row.map(c => c.c).join(''))

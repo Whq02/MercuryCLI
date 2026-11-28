@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checker } from '../engine-durability/harness.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { TO_SESSIONS } from '../lib/bootFace.ts'
 
 const scratch = mkdtempSync(join(tmpdir(), 'mercury-key-hint-labels-'))
 process.env.MERCURY_CONFIG_DIR = scratch
@@ -27,7 +28,7 @@ const AUTHORED: ReadonlyArray<string> = [
   '⇧↵/⌃j',
   '⇧tab previous',
   '⇧← back',
-  '⇧→ concourse',
+  TO_SESSIONS,
   '⌥←→ flip · /sessions',
   'Empty prompt: ⌥←→ flips sessions.',
   '↵ send · ⇧↵ newline · tab panes',

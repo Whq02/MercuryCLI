@@ -8,7 +8,7 @@ import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { keyHintLabel } from '../../src/screen/widgets/keyHintLabel.ts'
 import { vshotBudgetMs } from '../lib/captureDriver.ts'
 import { compactGrid, DEFAULT_MASKS, firstDivergence, type StoredGrid } from '../ui/visualBaseline.ts'
-import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { BACK_TO_SESSIONS, BOOT_FACE_READY } from '../lib/bootFace.ts'
 
 const ROOT = resolve(import.meta.dir, '../..')
 const argAfter = (flag: string): string | undefined => {
@@ -342,7 +342,7 @@ try {
   }
   console.log('§12 /critter opens the picker with the four-row list and one live sprite, at 178 and at 60 columns')
   const pickerWide = await capture('picker-178x51', homeFor('picker-178'), 178, 51, [onReady('/critter\r', 'landing')], 'Session theme')
-  const pickerNarrow = await capture('picker-60x40', homeFor('picker-60'), 60, 40, [{ requireAwait: true, awaitText: keyHintLabel('⇧← concourse'), awaitSettleTicks: 6, data: '/critter\r', mark: 'landing' }], 'Session theme')
+  const pickerNarrow = await capture('picker-60x40', homeFor('picker-60'), 60, 40, [{ requireAwait: true, awaitText: keyHintLabel(BACK_TO_SESSIONS), awaitSettleTicks: 6, data: '/critter\r', mark: 'landing' }], 'Session theme')
   for (const [cols, shot] of [[178, pickerWide], [60, pickerNarrow]] as const) {
     const lines = text(shot.grid)
     const rows = ['[1] crab', '[2] octopus', '[3] jellyfish', '[4] clam'].map(name => lines.findIndex(line => line.includes(name)))

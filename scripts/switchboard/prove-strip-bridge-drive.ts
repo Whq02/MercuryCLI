@@ -47,13 +47,13 @@ if (driver.kind !== 'posix-pty') {
 
 seedFirstRun(TEMPLATE, [CWD])
 
-const { BOOT_FACE_READY, paintsBootFaceReady } = await import('../lib/bootFace.ts')
+const { BOOT_FACE_READY, paintsBootFaceReady, TO_SESSIONS } = await import('../lib/bootFace.ts')
 const { keyHintLabel } = await import('../../src/screen/widgets/keyHintLabel.ts')
 const COMPOSER = 'Type a prompt'
 const BOARD = 'needs you · '
 const EMPTY_BOARD = 'no sessions yet'
 const TAG = keyHintLabel('⇧← back')
-const FACE_TO_CONCOURSE = keyHintLabel('⇧→ concourse')
+const FACE_TO_CONCOURSE = keyHintLabel(TO_SESSIONS)
 const FACE_TO_CHAT = keyHintLabel('⇧→ chat')
 const FACE_NO_CHAT = keyHintLabel('⇧→ no chat open')
 const hintRows = (text: string): string => text.split('\n').filter(l => /⇧|shift\+/.test(l)).join(' | ')

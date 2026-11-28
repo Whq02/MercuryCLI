@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
-import { BOOT_FACE_READY, paintsBootFaceReady } from '../lib/bootFace.ts'
+import { BOOT_FACE_READY, paintsBootFaceReady, TO_SESSIONS } from '../lib/bootFace.ts'
 
 const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'mercury-onedoor-')))
 const TEMPLATE = join(SCRATCH, 'home-template')
@@ -49,7 +49,7 @@ if (driver.kind !== 'posix-pty') {
 seedFirstRun(TEMPLATE, [CWD])
 
 const { keyHintLabel } = await import('../../src/screen/widgets/keyHintLabel.ts')
-const FACE_TO_CONCOURSE = keyHintLabel('⇧→ concourse')
+const FACE_TO_CONCOURSE = keyHintLabel(TO_SESSIONS)
 const FACE_NO_CHAT = keyHintLabel('⇧→ no chat open')
 const COMPOSER = 'Type a prompt'
 const WARM_TICKS = 25

@@ -4,6 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ADMITTED, check, childEnv, DIST, endLeg, FACE_READY, finish, joined, printFrame, productNode, requireCaptureDriver, ROOT, scratch, startLeg } from '../computer/computerDriveKit.ts'
 import { captureEngineEntry, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { TO_SESSIONS } from '../lib/bootFace.ts'
 
 const argOf = (name: string): string | undefined => process.argv.slice(2).find(a => a.startsWith(`${name}=`))?.slice(name.length + 1)
 const dist = argOf('--dist') ?? DIST
@@ -13,7 +14,7 @@ const sizeList = (argOf('--sizes') ?? '80x21,111x35,120x40').split(',').map(s =>
 const stage = argOf('--stage') === 'chat' ? 'chat' : 'card'
 const poison = process.argv.includes('--poison')
 const HOME_READY = stage === 'chat' ? ADMITTED : FACE_READY
-const HOME_ONLY = stage === 'chat' ? ADMITTED : '⇧→ concourse'
+const HOME_ONLY = stage === 'chat' ? ADMITTED : TO_SESSIONS
 const extraEnv: Record<string, string | undefined> = {
   MERCURY_DESKTOP_DRIVER: 'none',
   TERM: 'xterm-256color',
