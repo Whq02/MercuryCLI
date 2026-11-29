@@ -194,15 +194,30 @@ interface ProbeEntry<K extends ProbeKey> {
   value: FactValue[K] | undefined
   dirty: boolean
   inflight: Promise<FactValue[K] | undefined> | null
+  inflightKeepFloor: boolean
+  queued: { mode: UntrackedMode; keepFloor: boolean; run: Promise<FactValue[K] | undefined> } | null
   restir: boolean
   computedAt: number
   notBefore: number
   secondLookAt: number
   failures: number
+  seq: number
 }
 
 function newEntry<K extends ProbeKey>(): ProbeEntry<K> {
-  return { value: undefined, dirty: true, inflight: null, restir: false, computedAt: 0, notBefore: 0, secondLookAt: 0, failures: 0 }
+  return {
+    value: undefined,
+    dirty: true,
+    inflight: null,
+    inflightKeepFloor: false,
+    queued: null,
+    restir: false,
+    computedAt: 0,
+    notBefore: 0,
+    secondLookAt: 0,
+    failures: 0,
+    seq: 0,
+  }
 }
 
 type ProbeEntries = { [K in ProbeKey]: ProbeEntry<K> }
@@ -261,10 +276,12 @@ function recordProbeFault<K extends ProbeKey>(key: K, entry: ProbeEntry<K>, faul
   logForDebugging(`[git] ${probeNotice}`, { level: 'warn' })
 }
 
-function compute<K extends ProbeKey>(key: K, mode: UntrackedMode): Promise<FactValue[K] | undefined> {
+function compute<K extends ProbeKey>(key: K, mode: UntrackedMode, keepFloor = false): Promise<FactValue[K] | undefined> {
   const entry = probeEntries[key] as ProbeEntry<K>
   entry.dirty = false
   entry.restir = false
+  entry.inflightKeepFloor = keepFloor
+  const seq = ++entry.seq
   const run = (async (): Promise<FactValue[K] | undefined> => {
     let outcome: { value: FactValue[K] | null; fault: string | null }
     try {
@@ -272,6 +289,7 @@ function compute<K extends ProbeKey>(key: K, mode: UntrackedMode): Promise<FactV
     } catch (e) {
       outcome = { value: null, fault: e instanceof Error ? e.message : String(e) }
     }
+    if (probeEntries[key] !== entry || entry.seq !== seq) return entry.value
     entry.computedAt = Date.now()
     if (outcome.fault !== null || outcome.value === null) {
       recordProbeFault(key, entry, outcome.fault ?? 'exec-failure')
@@ -279,12 +297,16 @@ function compute<K extends ProbeKey>(key: K, mode: UntrackedMode): Promise<FactV
     }
     entry.value = outcome.value
     entry.failures = 0
-    entry.notBefore = entry.computedAt + PROBE_FLOOR_MS
+    if (!keepFloor) entry.notBefore = entry.computedAt + PROBE_FLOOR_MS
     return outcome.value
   })()
   entry.inflight = run
   void run.then(() => {
-    if (entry.inflight === run) entry.inflight = null
+    if (entry.inflight === run) {
+      entry.inflight = null
+      entry.inflightKeepFloor = false
+    }
+    if (probeEntries[key] !== entry) return
     if (entry.restir) {
       entry.restir = false
       entry.dirty = true
@@ -298,15 +320,36 @@ function compute<K extends ProbeKey>(key: K, mode: UntrackedMode): Promise<FactV
   return run
 }
 
-async function readFact<K extends ProbeKey>(key: K, opts?: { fresh?: boolean; mode?: UntrackedMode }): Promise<FactValue[K]> {
+async function readFact<K extends ProbeKey>(key: K, opts?: { fresh?: boolean; mode?: UntrackedMode; keepFloor?: boolean }): Promise<FactValue[K]> {
   ensureSignalArmed()
   const entry = probeEntries[key] as ProbeEntry<K>
   const mode = opts?.mode ?? 'normal'
   if (opts?.fresh) {
-    if (entry.inflight !== null) await entry.inflight
-    return (await compute(key, mode)) ?? entry.value ?? FACT_DEFAULTS[key]
+    const keepFloor = opts.keepFloor === true
+    if (entry.inflight === null) {
+      return (await compute(key, mode, keepFloor)) ?? entry.value ?? FACT_DEFAULTS[key]
+    }
+    if (entry.queued !== null) {
+      if (mode === 'all') entry.queued.mode = 'all'
+      if (!keepFloor) entry.queued.keepFloor = false
+      return (await entry.queued.run) ?? entry.value ?? FACT_DEFAULTS[key]
+    }
+    const slot: { mode: UntrackedMode; keepFloor: boolean; run: Promise<FactValue[K] | undefined> } = {
+      mode,
+      keepFloor,
+      run: Promise.resolve(undefined),
+    }
+    slot.run = entry.inflight.then(() => {
+      if (entry.queued === slot) entry.queued = null
+      return compute(key, slot.mode, slot.keepFloor)
+    })
+    entry.queued = slot
+    return (await slot.run) ?? entry.value ?? FACT_DEFAULTS[key]
   }
-  if (entry.inflight !== null) return (await entry.inflight) ?? entry.value ?? FACT_DEFAULTS[key]
+  if (entry.inflight !== null) {
+    if (entry.value !== undefined && entry.inflightKeepFloor) return entry.value
+    return (await entry.inflight) ?? entry.value ?? FACT_DEFAULTS[key]
+  }
   if (entry.value !== undefined && (!entry.dirty || Date.now() < entry.notBefore)) return entry.value
   if (entry.value === undefined && entry.failures > 0 && Date.now() < entry.notBefore) return FACT_DEFAULTS[key]
   return (await compute(key, mode)) ?? entry.value ?? FACT_DEFAULTS[key]
@@ -445,29 +488,33 @@ function sameState(a: GitRepoState, b: GitRepoState): boolean {
   )
 }
 
-export async function getGitState(options?: { untrackedFiles?: 'all' | 'normal'; fresh?: boolean }): Promise<GitRepoState | null> {
-  const fresh = options?.fresh === true
-  const mode: UntrackedMode = options?.untrackedFiles ?? (fresh ? 'all' : 'normal')
-  const [commitHash, branchName, remoteUrl, worktreeCount, upstream, isClean] = await Promise.all([
+export async function getGitState(options?: { untrackedFiles?: 'all' | 'normal'; fresh?: boolean; keepFloor?: boolean }): Promise<GitRepoState | null> {
+  const [commitHash, branchName] = await Promise.all([
     getHead(),
     getBranch(),
-    getRemoteUrl(),
-    getWorktreeCount(),
-    readFact('upstream', { fresh }),
-    readFact('clean', { fresh, mode }),
   ])
   if (!commitHash && (!branchName || branchName === 'HEAD')) {
     lastSnapshot = null
     return null
   }
+  const fresh = options?.fresh === true
+  const keepFloor = options?.keepFloor === true
+  const mode: UntrackedMode = options?.untrackedFiles ?? (fresh ? 'all' : 'normal')
+  const [remoteUrl, worktreeCount, upstream, isClean] = await Promise.all([
+    getRemoteUrl(),
+    getWorktreeCount(),
+    readFact('upstream', { fresh, keepFloor }),
+    readFact('clean', { fresh, mode, keepFloor }),
+  ])
+  const latestUpstream = probeEntries.upstream.value ?? upstream
   const next: GitRepoState = {
     commitHash,
     branchName,
     remoteUrl,
-    isHeadOnRemote: upstream.hasUpstream,
-    isClean,
+    isHeadOnRemote: latestUpstream.hasUpstream,
+    isClean: probeEntries.clean.value ?? isClean,
     worktreeCount,
-    unpushedCount: upstream.unpushed,
+    unpushedCount: latestUpstream.unpushed,
   }
   if (lastSnapshot && sameState(lastSnapshot, next)) return lastSnapshot
   lastSnapshot = Object.freeze(next)

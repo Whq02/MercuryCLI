@@ -1,7 +1,8 @@
-import React, { useCallback, useSyncExternalStore } from 'react'
+import React, { useRef, useSyncExternalStore } from 'react'
 import { Box, Text } from '../../themedRenderer.js'
 import { pokeVitals, useVitals } from '../../app-state/vitalsBus.js'
-import { useLoad } from '../../effects/effects.js'
+import { serialCoalescer, type SerialCoalescer } from '../../workbench/serialCoalescer.js'
+import { useLoad, useMount } from '../../effects/effects.js'
 import { useCompactWorkCounts, compactWorkSummaryText } from '../useFocusedWork.js'
 import { countOperatorTurns } from '../../../engine/message-shapes/operatorTurns.js'
 import { formatSessionCost } from '../../../models/roads/spendSpelling.js'
@@ -14,28 +15,40 @@ import { getGitState } from '../../../platform/git/git.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { KeyValueGrid, SectionHeader, type KVRow } from '../../widgets/components.js'
 import { getFocusedSessionConnector, subscribeThroughFocused } from '../../../engine/connector/focusedConnector.js'
+const subscribeFocusedModel = subscribeThroughFocused((connector, listener) => connector.subscribeModel(listener))
+
+function focusedFileCounterStamp(): string {
+  const current = getFocusedSessionConnector().usage()
+  return `${current.totalLinesAdded}:${current.totalLinesRemoved}`
+}
 
 export function CompactSessionOverview(): React.ReactNode {
   const counts = useCompactWorkCounts()
   const snapshot = useVitals(s => s.sessions)
   const refreshedAt = useVitals(s => s.refreshedAt)
   const git = useVitals(s => s.git)
-  const subscribeModel = useCallback(
-    (listener: () => void) =>
-      subscribeThroughFocused((focused, notify) => focused.subscribeModel(notify))(listener),
-    [],
-  )
-  const fileCounterStamp = (): string => {
-    const current = getFocusedSessionConnector().usage()
-    return `${current.totalLinesAdded}:${current.totalLinesRemoved}`
-  }
-  const fileCounters = useSyncExternalStore(subscribeModel, fileCounterStamp, fileCounterStamp)
-  useLoad(signal => {
-    void getGitState({ untrackedFiles: 'normal', fresh: true })
-      .then(() => {
-        if (!signal.aborted) pokeVitals()
-      })
-      .catch(passedOver)
+  const fileCounters = useSyncExternalStore(subscribeFocusedModel, focusedFileCounterStamp, focusedFileCounterStamp)
+  const laneRef = useRef<SerialCoalescer | null>(null)
+  useMount(() => {
+    let alive = true
+    const lane = serialCoalescer(async () => {
+      try {
+        await getGitState({ untrackedFiles: 'normal', fresh: true, keepFloor: true })
+      } catch (error) {
+        passedOver(error)
+        return
+      }
+      if (alive) pokeVitals()
+    }, 'panel-git')
+    laneRef.current = lane
+    return () => {
+      alive = false
+      laneRef.current = null
+      lane.release()
+    }
+  })
+  useLoad(() => {
+    laneRef.current?.poke()
   }, [fileCounters])
   const connector = getFocusedSessionConnector()
   const records = connector.records()
