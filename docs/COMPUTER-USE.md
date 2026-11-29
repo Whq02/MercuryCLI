@@ -124,13 +124,15 @@ that has since been detached is let go for the front window. A plain
 `screenshot` returns to the front window, and `full: false` does so for one
 capture.
 
-A read (`screenshot`, `tree`, `find`, `fields`, `read`, `wait`, `cursor`,
-`displays`, `frontmost`) given a parameter it has no use for, such as `capture`,
-`label`, `settleMs` or a tree `depth` on a read that walks no tree, runs without
-it and names what it ignored on the last line of its answer
+A read sent on its own (`screenshot`, `tree`, `find`, `fields`, `read`, `wait`,
+`cursor`, `displays`, `frontmost`) given a parameter it has no use for, such as
+`capture`, `label`, `settleMs` or a tree `depth` on a read that walks no tree,
+runs without it and names what it ignored on the last line of its answer
 (`ignored: capture, label — this tree does not use them`). A parameter that says
 what to read (a `target` on `tree`) is refused, and so is any parameter an act
-does not take, before anything reaches the screen.
+does not take, before anything reaches the screen. As a step of a `sequence`, a
+`tree`, `find`, `fields`, `read` or `wait` given `capture`, `region`, `scale` or
+`settleMs` is refused instead: those belong on the sequence.
 
 Passing `verify: true` on an act compares the tree and front window before and
 after the action, reports whether a change was observed (or if the result is
@@ -242,14 +244,17 @@ sequence was allowed in, so that line names the focused control instead of
 A `screenshot` step inside a sequence is an image the model has not seen when
 the next step runs, so a sequence with a pixel-coordinate step (`x` and `y`,
 `toX` and `toY`, a `region`, or a `scroll` with no point, which takes the centre
-of the last screenshot) after a screenshot step is refused up front
-before any step runs;
+of the last screenshot) after a screenshot step is refused: before any step
+runs, except that where a plain screenshot step (no `full`, `pixels`, `display`
+or `region`) follows other steps, those steps have run by the time the pixel
+step is refused;
 take the screenshot alone, read it, then act. Targets and refs stay fine after
 a screenshot step. Set `capture: false` on the sequence to keep the interaction
 image-free. Set
-`capture`, `region` and `settleMs` on the sequence itself; steps do not take
-them, except that a `screenshot` step takes its own `region`, `scale`, `full`
-and `pixels`.
+`capture`, `region`, `scale` and `settleMs` on the sequence itself: a step
+other than a `screenshot` step is refused when given one of them, a
+`screenshot` step takes its own `region`, `scale`, `full` and `pixels`, and a
+`wait` step takes no `label`.
 Nested sequences are refused.
 
 `find`, `read` and `wait` with `until` read the tree and therefore ask like `tree`.
