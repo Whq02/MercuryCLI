@@ -235,9 +235,10 @@ async function anonymousListReleases(slug: string, road: Extract<ChannelRoad, { 
   }
 }
 
-export async function checkChannelAccess(slug: string): Promise<ChannelAccess> {
+export async function checkChannelAccess(slug: string, installed: PrivateVersion | null): Promise<ChannelAccess> {
   const road = await resolveChannelRoad()
   if (road.road === 'gh') return ghChannelAccess(slug)
+  if (installed !== null && (await latestFullRelease(slug, installed)) !== null) return { state: 'ok', road: 'anonymous' }
   const probed = await anonymousChannelAccess(slug, road)
   if (probed.state === 'ok') return probed
   const retry = await roadAfterRefusal(road, probed)
@@ -275,7 +276,8 @@ async function anonymousChannelAccess(slug: string, road: Extract<ChannelRoad, {
 
 type ChannelListing = { state: 'ok'; road: ChannelRoadName; releases: ChannelRelease[] } | { state: 'refused'; access: ChannelAccessRefusal }
 
-async function latestFullRelease(slug: string): Promise<ReturnType<typeof releaseByItsTag>> {
+async function latestFullRelease(slug: string, installed: PrivateVersion): Promise<ReturnType<typeof releaseByItsTag>> {
+  if (installed.label !== '') return null
   const releases = `${channelWebBaseUrl()}/${slug}/releases`
   let got: { response: Response; deadline: InactivityDeadline }
   try {
@@ -293,7 +295,7 @@ async function latestFullRelease(slug: string): Promise<ReturnType<typeof releas
 
 export async function listChannelReleases(slug: string, installed: PrivateVersion): Promise<ChannelListing> {
   const road = await resolveChannelRoad()
-  const latest = road.road === 'anonymous' && installed.label === '' ? await latestFullRelease(slug) : null
+  const latest = road.road === 'anonymous' ? await latestFullRelease(slug, installed) : null
   if (latest !== null && comparePrivateVersions(latest.version, installed) <= 0) return { state: 'ok', road: 'anonymous', releases: [latest.release] }
   const listed = await listReleaseRecords(slug, road)
   return listed.state === 'refused' && latest !== null ? { state: 'ok', road: 'anonymous', releases: [latest.release] } : listed

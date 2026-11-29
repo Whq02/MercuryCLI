@@ -184,6 +184,9 @@ function application(raw: DesktopAddonApplication, identity: string): DesktopApp
   }
 }
 
+const WEB_PENDING_MS = 6_000
+const WEB_ASKS = 2
+
 function pageStillEmpty(elements: readonly { depth: number; role: string }[], depthLimit: number): boolean {
   const areas = elements.flatMap((element, index) => (element.role.startsWith('AXWebArea') ? [index] : []))
   return areas.length > 0 && areas.every(index => elements[index]!.depth < depthLimit && (elements[index + 1]?.depth ?? -1) <= elements[index]!.depth)
@@ -312,7 +315,7 @@ function queryAnswer(stdout: string): DesktopQueryAnswer | null {
 class NativeDesktopDriver implements DesktopDriver {
   private closed = false
   private grantsRequested = false
-  readonly webRequests = new Map<string, number>()
+  readonly webRequests = new Map<string, { at: number; asks: number; page: boolean }>()
   readonly pageWindows = new Set<string>()
   readonly pageApplications = new Set<string>()
 
@@ -616,7 +619,8 @@ async function nativeAccessibilityTree(this: NativeDesktopDriver, app: DesktopAp
   const refusal = inputRefusal(permissions.value)
   if (refusal !== null) return this.refuseAndRequestGrants(refusal)
   const requestKey = `${app.identity}:${app.pid}`
-  const requestWeb = !limits.observation && !this.webRequests.has(requestKey)
+  const asked = this.webRequests.get(requestKey)
+  const requestWeb = !limits.observation && app.webEngine === true && (asked === undefined || (!asked.page && asked.asks < WEB_ASKS && Date.now() - asked.at >= WEB_PENDING_MS))
   const scope = limits.scope ?? 'app'
   let raw: DesktopAddonTree
   try {
@@ -641,7 +645,7 @@ async function nativeAccessibilityTree(this: NativeDesktopDriver, app: DesktopAp
           signal.addEventListener('abort', onAbort, { once: true })
         })
       : this.addon.accessibilityTree(app.pid, limits.depth, limits.count, scope, requestWeb, limits.observation)
-    if (requestWeb && raw.webAccessibility === true) this.webRequests.set(requestKey, Date.now())
+    if (requestWeb) this.webRequests.set(requestKey, { at: Date.now(), asks: (asked?.asks ?? 0) + 1, page: false })
   } catch (error) {
     return fail(classifyThrown(error))
   }
@@ -656,7 +660,10 @@ async function nativeAccessibilityTree(this: NativeDesktopDriver, app: DesktopAp
     elements.push({ depth: e.depth, role: e.role, title: typeof e.title === 'string' && e.title !== '' ? e.title : null, value: typeof e.value === 'string' && e.value !== '' ? e.value : null, frame, ...(typeof e.focused === 'boolean' ? { focused: e.focused } : {}), ...(typeof e.offscreen === 'boolean' ? { offscreen: e.offscreen } : {}) })
   }
   const stated = raw.webContent === 'available' && pageStillEmpty(raw.elements, limits.depth) ? 'pending' : raw.webContent
-  const webContent = stated === 'absent' && Date.now() - (this.webRequests.get(requestKey) ?? 0) < 2000 ? 'pending' : stated
+  const request = this.webRequests.get(requestKey)
+  if (request !== undefined && stated === 'available') this.webRequests.set(requestKey, { at: request.at, asks: 0, page: true })
+  if (request !== undefined && (stated === 'absent' || stated === 'pending')) this.webRequests.set(requestKey, { ...request, page: false })
+  const webContent = stated === 'absent' && Date.now() - (this.webRequests.get(requestKey)?.at ?? 0) < WEB_PENDING_MS ? 'pending' : stated
   const windowKey = raw.scope === 'window' && typeof raw.windowId === 'string' && raw.windowId !== '' ? `${requestKey}:${raw.windowId}` : null
   if (webContent === 'available' && (raw.scope === 'window' || raw.scope === 'app')) {
     this.pageApplications.add(requestKey)

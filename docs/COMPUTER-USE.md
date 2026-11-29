@@ -30,9 +30,13 @@ are resolved afresh before the act at depth 32 and 2000 elements unless you
 pass smaller `depth` or `limit` values; larger values clamp to those caps with
 a note in the result. `find` accepts the same target and
 returns matching numbered rows without an image. `ref: 7` on a mouse action
-uses row `[7]` from the latest `tree` or `find`. References are checked again
-before input; a missing element or a new tree read makes the old reference
-unusable. `root: 7` or `root: { role: "AXApplicationDialog", name: "Settings" }`
+uses row `[7]` of a `tree` or `find` of the same window, the latest or an
+earlier one. A reference stands for a place in that window and is checked again
+before input. One from the latest read acts while the tree still holds its
+element at that place, and is refused when both that element's own text and the
+text around it have changed. One from an earlier read acts only while every
+title and value of the window reads as it did at that read. A refused reference
+asks for a fresh read. `root: 7` or `root: { role: "AXApplicationDialog", name: "Settings" }`
 limits a tree or find read to that subtree; an ambiguous root takes `nth` the
 same way a target does.
 
@@ -71,17 +75,21 @@ sliders and progress bars are exempt from the strip rule. A human-verification
 checkbox below the fold is a challenge like a visible one: the captcha rule
 applies before any scroll. `tree`, `find` and `read` address such an element
 without scrolling. Two identical siblings (two “Review” buttons squashed to the
-same strip) keep separate `ref`s; once the list has changed (a row scrolled into
-view, a row added or removed anywhere above it) a `ref` asks for a fresh `find`
-instead of acting on whatever moved into its place; a `find` that matches
-nothing leaves the refs you hold in place. A `drag` names both ends as targets
+same strip) keep separate `ref`s; once their list has changed (a row scrolled
+into view, a row added or removed anywhere above them) such a `ref` asks for a
+fresh `find` instead of acting on whatever moved into its place; a `find` that
+matches nothing leaves the refs you hold in place. A `drag` names both ends as targets
 when either is scrolled out of view; a pixel end would be stale after the
 scroll.
 
 On macOS, `tree`, `find` and `wait` with `until` use the focused window by
 default. `scope: "app"` includes the other windows, with the focused window
-first, but omits hidden menu entries. The driver requests web-content accessibility on the application;
-a browser may take about two seconds to expose its page after the first read.
+first, but omits hidden menu entries. The driver requests web-content accessibility
+of an application whose bundle holds a web engine (a browser, or an application
+built on one) and of no other, at the first read of its tree and once more when
+a read six seconds later still finds no page. A browser may take about two
+seconds to expose its page after the request, and three to five on Windows,
+where the read itself is the request.
 A result says when page content is still starting or unavailable. Use a longer
 `wait` with `until` while it starts; use a screenshot when no page tree is exposed.
 An incomplete tree never establishes that a target is unique or absent.
@@ -104,6 +112,13 @@ use `wait` with `until` to wait for a specific control. Intermediate frames are 
 `capture: false` skips the capture, and any act, a captured sequence and a
 `wait` accept an optional `label` that names the saved image.
 With `capture: true`, `scale`, `full` and `display` describe that capture.
+Left unset, the capture after an act, a `wait`, a `focusApp` or a `sequence`
+keeps the frame and the scale of the last `screenshot` (the whole display, a
+display by its index, or the front window), so coordinates read from that
+picture still apply; a `region` screenshot does not change them, and a display
+that has since been detached is let go for the front window. A plain
+`screenshot` returns to the front window, and `full: false` does so for one
+capture.
 
 Passing `verify: true` on an act compares the tree and front window before and
 after the action, reports whether a change was observed (or if the result is
@@ -170,9 +185,11 @@ it returns a screenshot after the switch settles (`settleMs`, default 300 ms).
 Both are macOS reads today; on other platforms they say so.
 
 A screenshot, or the screenshot after an act, can take
-`region: { x, y, width, height }` in pixels of the last screenshot. The saved
-and transmitted image contains only that rectangle; its top-left becomes
-`(0, 0)` for subsequent pixel actions. Mercury captures the full display locally
+`region: { x, y, width, height }` in pixels of the last screenshot that was not
+itself a region, so several regions of one picture need no picture between
+them. The saved and transmitted image contains only that rectangle; its
+top-left becomes `(0, 0)` for subsequent pixel actions, and its line names the
+picture it was cut from. Mercury captures the full display locally
 and crops the image before saving and sending it, which reduces image size
 without changing display capture time.
 

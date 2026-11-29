@@ -39,9 +39,9 @@ createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line', line =
 `,
 )
 if (process.platform === 'win32') {
-  writeFileSync(join(binDir, 'devin.cmd'), `@echo off\r\n"${process.execPath}" "${peerPath}" %*\r\n`)
+  writeFileSync(join(binDir, 'goose.cmd'), `@echo off\r\n"${process.execPath}" "${peerPath}" %*\r\n`)
 } else {
-  const shim = join(binDir, 'devin')
+  const shim = join(binDir, 'goose')
   writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${peerPath}" "$@"\n`)
   chmodSync(shim, 0o755)
 }
@@ -100,7 +100,7 @@ async function attach(name: string, sessionId: string): Promise<Peer> {
   writeFileSync(stdinFile, '')
   process.env.PEER_STDIN = stdinFile
   process.env.PEER_SESSION = sessionId
-  const out = await say('attach devin')
+  const out = await say('attach goose')
   return {
     seatId: /seat (seat-[a-f0-9]{12})/.exec(out)?.[1] ?? '',
     stdinFile,

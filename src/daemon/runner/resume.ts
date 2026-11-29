@@ -124,7 +124,8 @@ export async function loadInitialMessages(
     let loaded: LoadedConversation
     try {
       const listings = await listProjectSessions()
-      const latest = listings[0]
+      const head = listings[0]
+      const latest = head?.lastUsedAt === undefined ? head : listings.filter(listing => listing.lastUsedAt === head.lastUsedAt).sort((a, b) => a.created.getTime() - b.created.getTime())[0]
       const latestId = latest ? sessionIdOfListing(latest) : undefined
       if (!latest || !latestId) {
         return fail('No conversation found to continue')

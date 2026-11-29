@@ -18,10 +18,10 @@ const call: LocalCommandCall = async (args: string, context) => {
         value: `· attached ${seat.displayName} — seat ${seat.seatId} · agent ${seat.agentId} · ${seat.protocol} · ${seat.revision}`,
       }
     }
-    if (kind === 'opencode' || kind === 'goose' || kind === 'devin') {
+    if (kind === 'opencode' || kind === 'goose') {
       const { acpSeatTransport } = await import('../../crew/crewmates/adapters/acpProfile.js')
       const { getCwd } = await import('../../platform/files/cwd.js')
-      const display = kind === 'opencode' ? 'OpenCode' : kind === 'devin' ? 'Devin' : 'goose'
+      const display = kind === 'opencode' ? 'OpenCode' : 'goose'
       const getPermissionContext =
         typeof context?.getAppState === 'function'
           ? () => context.getAppState().toolPermissionContext
@@ -48,7 +48,7 @@ const call: LocalCommandCall = async (args: string, context) => {
     }
     return {
       type: 'text',
-      value: `/crew attach <codex|opencode|goose|devin> — '${kind ?? ''}' is not an attachable adapter`,
+      value: `/crew attach <codex|opencode|goose> — '${kind ?? ''}' is not an attachable adapter`,
     }
   }
 
@@ -141,7 +141,7 @@ const call: LocalCommandCall = async (args: string, context) => {
     const { capabilitiesOf } = await import('../../crew/crewmates/capabilities.js')
     const seats = listAttachedSeats()
     if (seats.length === 0) {
-      return { type: 'text', value: 'no attached external seats — /crew attach <codex|opencode|goose|devin>' }
+      return { type: 'text', value: 'no attached external seats — /crew attach <codex|opencode|goose>' }
     }
     const lines = seats.map(s => {
       const caps = capabilitiesOf(s.seatId)

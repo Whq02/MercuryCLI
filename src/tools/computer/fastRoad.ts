@@ -368,10 +368,10 @@ export function sameWindow(a: DesktopApplication, b: DesktopApplication): boolea
   return a.identity === b.identity && a.windowId === b.windowId && JSON.stringify(a.bounds) === JSON.stringify(b.bounds)
 }
 
-export function regionRefusal(region: CaptureRegion, map: ScreenMap | null): string | null {
+export function regionRefusal(region: CaptureRegion, map: ScreenMap | null, afterZoom = false): string | null {
   if (map === null) return 'region requires a screenshot first — its rectangle uses pixels of the last screenshot'
   if (![region.x, region.y, region.width, region.height].every(Number.isFinite) || region.x < 0 || region.y < 0 || region.width <= 0 || region.height <= 0 || region.x + region.width > map.imageWidth || region.y + region.height > map.imageHeight) {
-    return 'region is outside the last screenshot — use a positive rectangle inside its pixels'
+    return `region is outside the ${afterZoom ? `screenshot it zooms into (${map.imageWidth}×${map.imageHeight} px)` : 'last screenshot'} — use a positive rectangle inside its pixels`
   }
   return null
 }

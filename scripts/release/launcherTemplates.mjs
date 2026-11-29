@@ -653,10 +653,10 @@ channel.
   - **A \`ctrl+c\` → copy keybinding** with \`copyOnSelect: false\` swallows
     Mercury's cancel key while a selection persists — click to clear the
     selection, then Ctrl-C cancels normally.
-- **Your data:** configuration, sessions and login live in your Mercury home
+- **Your data:** your settings, sessions and login live in your Mercury home
   (\`~/.mercury\`, or whatever \`MERCURY_CONFIG_DIR\` names;
   \`%USERPROFILE%\\.mercury\` on Windows) — OUTSIDE the install. Updating,
-  rolling back and uninstalling never touch them.
+  rolling back and uninstalling change none of them.
 - **Report a problem with:** the output of \`mercury --version\` and
   \`mercury health --json\`, plus what you ran.
 - **Advanced controls:** the full cockpit (the Helm) appears in terminals
