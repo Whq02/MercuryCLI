@@ -214,7 +214,7 @@ hint = 'a call on a tab that is still navigating must give its read up at its ow
   await leave('/late-whole')
   await new Promise(done => setTimeout(done, 150))
   const landing = await inside({ op: 'extract', tab: 'late', mode: 'text', timeoutMs: 5000 }, 9000)
-  check('a bare extract made while the tab is on its way to a page that does arrive, inside the deadline, still returns that page', landing.outcome !== 'failed' && landing.result === `[late] extract text (body) at ${A}/two — 14 chars\nlate and whole`, `${landing.ms}ms ${landing.result}`)
+  check('a bare extract made while the tab is on its way to a page that does arrive, inside the deadline, returns that page under its own address', landing.outcome !== 'failed' && landing.result === `[late] extract text (body) at ${A}/late-whole — 14 chars\nlate and whole`, `${landing.ms}ms ${landing.result}`)
   await inside({ op: 'open', tab: 'late', url: `${A}/two` }, 9000)
   await leave('/later-whole')
   await new Promise(done => setTimeout(done, 100))

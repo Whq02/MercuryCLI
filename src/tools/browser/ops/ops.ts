@@ -17,7 +17,7 @@ import type { OwnerKey } from '../../../engine/run-owner/ownerKey.js'
 import { type Input, PRESS_KEYS, WAIT_CAP_MS, WAIT_DEFAULT_MS } from './schema.js'
 import { ATTACH_OP } from '../../../integrations/browser/browserWords.js'
 import { CRASH_OPEN_OPS, crashedWords, isDriverTimeout, noSessionWords } from './failures.js'
-import { type LiveSession, errorPageWords, pageWhere, preview, sendOrigin, targetSurface } from './page.js'
+import { type LiveSession, errorPageWords, preview, sendOrigin, targetSurface } from './page.js'
 import { transferWords } from './downloads.js'
 import { replacedSinceCheck } from './targets.js'
 import { takeCheckedUpload } from './upload.js'
@@ -255,8 +255,7 @@ export function runOp(run: OpRun): OpDone | Promise<OpDone> {
         break
       }
       const scope = input.selector ?? 'body'
-      const where = input.frame === undefined ? pageWhere(s) : targetSurface(s, input.frame).url()
-      return extractOp(s, run, scope, where)
+      return extractOp(s, run, scope)
     }
     case 'console': {
       const s = activeSession(owner, tab)
