@@ -10,16 +10,11 @@ export function isSessionIdPrefix(word: string): boolean {
   return SESSION_ID_PREFIX_REGEX.test(word)
 }
 
-type SessionIdPrefixResolution =
-  | { kind: 'none' }
-  | { kind: 'unique'; sessionId: UUID }
-  | { kind: 'ambiguous'; count: number }
-
 export async function resolveSessionIdPrefix(
   word: string,
   options?: { dirs?: readonly string[]; extraIds?: readonly (string | undefined)[] },
-): Promise<SessionIdPrefixResolution> {
-  if (!isSessionIdPrefix(word)) return { kind: 'none' }
+): Promise<UUID | null> {
+  if (!isSessionIdPrefix(word)) return null
   const needle = word.toLowerCase()
   const dirs = [...new Set(options?.dirs ?? [activeProjectDir()])]
   const seen = new Set<UUID>()
@@ -36,9 +31,7 @@ export async function resolveSessionIdPrefix(
       consider(file.sessionId)
     }
   }
-  if (matches.length === 0) return { kind: 'none' }
-  if (matches.length === 1) return { kind: 'unique', sessionId: matches[0]! }
-  return { kind: 'ambiguous', count: matches.length }
+  return matches.length === 1 ? matches[0]! : null
 }
 
 type ParsedSessionIdentifier = {
@@ -72,9 +65,9 @@ export async function resolveSessionIdentifier(
     resumeIdentifier,
     extraDirs.length > 0 ? { dirs: [...extraDirs, activeProjectDir()] } : undefined,
   )
-  if (resolved.kind !== 'unique') return null
+  if (resolved === null) return null
   return {
-    sessionId: resolved.sessionId,
+    sessionId: resolved,
     jsonlFile: null,
     isJsonlFile: false,
   }

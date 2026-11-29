@@ -265,6 +265,31 @@ try {
     '1234abcd',
   )
 
+  const ambigTitledA = 'beefcafe-1111-4000-8000-000000000001'
+  const ambigTitledB = 'beefcafe-2222-4000-8000-000000000002'
+  const ambigTitledOwner = '88888888-0000-4000-8000-000000000001'
+  writeSession(
+    store,
+    ambigTitledA,
+    project,
+    [{ userUuid: '00000000-0000-4000-8000-000000000701', assistantUuid: '00000000-0000-4000-8000-000000000702', prompt: 'BEEF_A_PROMPT', reply: 'BEEF_A_REPLY', at: '2026-11-29T10:04:10.000Z' }],
+    'BEEF_A_TITLE',
+  )
+  writeSession(
+    store,
+    ambigTitledB,
+    project,
+    [{ userUuid: '00000000-0000-4000-8000-000000000801', assistantUuid: '00000000-0000-4000-8000-000000000802', prompt: 'BEEF_B_PROMPT', reply: 'BEEF_B_REPLY', at: '2026-11-29T10:04:20.000Z' }],
+    'BEEF_B_TITLE',
+  )
+  writeSession(
+    store,
+    ambigTitledOwner,
+    project,
+    [{ userUuid: '00000000-0000-4000-8000-000000000901', assistantUuid: '00000000-0000-4000-8000-000000000902', prompt: 'BEEF_TITLED_PROMPT', reply: 'BEEF_TITLED_REPLY', at: '2026-11-29T10:04:30.000Z' }],
+    'beefcafe',
+  )
+
   const otherFolderId = 'feedface-1111-4000-8000-000000000001'
   writeSession(
     siblingStore,
@@ -348,6 +373,13 @@ try {
       'ambiguous 8-char prefix opens the chooser with the word as its search',
       ambigRes.resumed.length === 0 && ambigRes.chooser.length === 1 && ambigRes.chooser[0]!.initialSearchQuery === 'cafebabe',
       JSON.stringify(ambigRes),
+    )
+
+    const ambigTitleRes = await runInteractiveBoot('beefcafe')
+    check(
+      'word that begins two ids and is one session title resumes the titled session as today',
+      ambigTitleRes.resumed.length === 1 && ambigTitleRes.resumed[0]!.sessionId === ambigTitledOwner && ambigTitleRes.chooser.length === 0,
+      JSON.stringify(ambigTitleRes),
     )
 
     const noneRes = await runInteractiveBoot('00001111')
@@ -573,9 +605,16 @@ try {
 
     const slashAmbig = await runSlashSessions('cafebabe')
     check(
-      '/sessions <ambiguous 8-char prefix> does not resume either session and settles cleanly',
-      slashAmbig.resumed.length === 0 && slashAmbig.done.length === 1 && slashAmbig.screen.includes('2 sessions match "cafebabe"'),
+      '/sessions <ambiguous 8-char prefix> falls through to title search and settles as today',
+      slashAmbig.resumed.length === 0 && slashAmbig.done.length === 1 && slashAmbig.screen.includes('No session found matching "cafebabe"'),
       JSON.stringify({ resumed: slashAmbig.resumed, done: slashAmbig.done, screen: slashAmbig.screen.slice(0, 200) }),
+    )
+
+    const slashAmbigTitled = await runSlashSessions('beefcafe')
+    check(
+      '/sessions <word beginning two ids that matches one title> falls through to title search and resumes the titled session',
+      slashAmbigTitled.resumed.length === 1 && slashAmbigTitled.resumed[0] === ambigTitledOwner && slashAmbigTitled.done.length === 1,
+      JSON.stringify({ resumed: slashAmbigTitled.resumed, expected: ambigTitledOwner, done: slashAmbigTitled.done, screen: slashAmbigTitled.screen.slice(0, 200) }),
     )
 
     const slashShort = await runSlashSessions('deadbee')

@@ -340,21 +340,14 @@ async function routeBootJourney({ args, opts, root, appProps, chatProps, inputPr
     let resumeSessionId: string | undefined
     let directSessionId: UUID | null = null
     if (typeof resumeValue === 'string') {
-      directSessionId = validateUuid(resumeValue)
+      directSessionId = validateUuid(resumeValue) ?? (await resolveSessionIdPrefix(resumeValue))
       if (directSessionId === null) {
-        const prefix = await resolveSessionIdPrefix(resumeValue)
-        if (prefix.kind === 'unique') {
-          directSessionId = prefix.sessionId
-        } else if (prefix.kind === 'ambiguous') {
-          searchTerm = resumeValue
+        const matches = await searchSessionsByCustomTitle(resumeValue)
+        if (Array.isArray(matches) && matches.length === 1) {
+          resumeLog = matches[0] as ResumeLog
+          resumeSessionId = sessionIdOfListing(matches[0] as Parameters<typeof sessionIdOfListing>[0])
         } else {
-          const matches = await searchSessionsByCustomTitle(resumeValue)
-          if (Array.isArray(matches) && matches.length === 1) {
-            resumeLog = matches[0] as ResumeLog
-            resumeSessionId = sessionIdOfListing(matches[0] as Parameters<typeof sessionIdOfListing>[0])
-          } else {
-            searchTerm = resumeValue
-          }
+          searchTerm = resumeValue
         }
       }
     }

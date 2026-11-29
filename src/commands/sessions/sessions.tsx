@@ -198,20 +198,11 @@ function SessionsByArgument({
       try {
         const worktreePaths = await getWorktreePathsPortable(getOriginalCwd())
         const logs = await listRepoSessions(worktreePaths)
-        let uuid = validateUuid(argument)
-        if (uuid === null) {
-          const resolved = await resolveSessionIdPrefix(argument, {
+        const uuid =
+          validateUuid(argument) ??
+          (await resolveSessionIdPrefix(argument, {
             extraIds: logs.map(log => sessionIdOfListing(log)),
-          })
-          if (resolved.kind === 'unique') {
-            uuid = resolved.sessionId
-          } else if (resolved.kind === 'ambiguous') {
-            setCardMessage(
-              `${resolved.count} sessions match "${argument}" — run /sessions to pick a specific one.`,
-            )
-            return
-          }
-        }
+          }))
         if (uuid !== null) {
           const matches = logs.filter(log => sessionIdOfListing(log) === uuid)
           if (matches.length > 0) {
