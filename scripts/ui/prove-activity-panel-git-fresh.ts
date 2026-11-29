@@ -14,7 +14,10 @@ delete process.env.MERCURY_HOME
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
 process.env.MERCURY_DISABLE_NONESSENTIAL_TRAFFIC = '1'
 process.env.MERCURY_BOOT_PREFLIGHT = '0'
-
+process.env.HOME = home
+process.env.XDG_CONFIG_HOME = home
+process.env.GIT_CONFIG_GLOBAL = '/dev/null'
+process.env.GIT_CONFIG_SYSTEM = '/dev/null'
 const REAL_GIT = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
 const REPO = join(home, 'repo')
 const NON_REPO = join(home, 'not-a-repo')
@@ -37,6 +40,7 @@ my $ord = 0;
 if ($kind eq 'status') { $ord = 1; $ord++ while !mkdir("$dir/ord/$ord"); }
 my $nap = 0;
 $nap = first_line("$dir/slow-status") if $kind eq 'status' && -e "$dir/slow-status";
+$nap = first_line("$dir/slow-revlist") if $kind eq 'revlist' && -e "$dir/slow-revlist";
 if ($kind eq 'status' && -e "$dir/pair-mode") {
   open(my $p, '>', "$dir/pair/$$"); close $p;
   sleep(0.25);
@@ -45,6 +49,10 @@ if ($kind eq 'status' && -e "$dir/pair-mode") {
   $nap = ($pids[0] == $$) ? $long : $short;
 }
 note("start $kind#$ord nap=$nap $args");
+if ($kind eq 'status' && -e "$dir/kill-status") {
+  note("end $kind#$ord killed");
+  kill 'KILL', $$;
+}
 my $rc = system { $real } 'git', @ARGV; $rc = $rc >> 8;
 sleep($nap) if $nap > 0;
 note("end $kind#$ord rc=$rc");
@@ -118,7 +126,7 @@ const { App } = await import('../../src/boot/App.js')
 const { getDefaultAppState } = await import('../../src/screen/app-state/AppStateStore.js')
 const { CompactSessionOverview } = await import('../../src/screen/tasks/background-tasks/overview.js')
 const { getVitals, pokeVitals, subscribeVitals } = await import('../../src/screen/app-state/vitalsBus.js')
-const { getGitState } = await import('../../src/platform/git/git.js')
+const { _gitFactsForTesting, getGitState, gitProbeNote, markGitTreeSuspect, subscribeGitFacts } = await import('../../src/platform/git/git.js')
 const { regroundGitWatch } = await import('../../src/platform/git/gitFilesystem.js')
 const { NoSessionConnector } = await import('../../src/engine/connector/noSessionConnector.js')
 const { setFocusedSessionConnector, releaseFocusedSessionConnector } = await import('../../src/engine/connector/focusedConnector.js')
@@ -381,8 +389,101 @@ try {
     }
   }
 
+  git(REPO, 'add', '-A')
+  if (git(REPO, 'status', '--porcelain') !== '') git(REPO, 'commit', '-qm', 'clean before fault')
+  await settle(2200)
+  await waitIdle()
+  skew += 61_000
+  await getGitState({ untrackedFiles: 'normal' })
+  await waitIdle()
+  {
+    const floorBefore = _gitFactsForTesting().entries.clean.notBefore
+    markGitTreeSuspect('tree')
+    writeFileSync(join(SHIM_DIR, 'kill-status'), '1\n')
+    const panel = await mountPanel()
+    try {
+      await settle(600)
+      await waitIdle()
+    } finally {
+      rmSync(join(SHIM_DIR, 'kill-status'), { force: true })
+      panel.unmount()
+    }
+    const after = _gitFactsForTesting().entries.clean
+    check(
+      'faulted panel status leaves shared failures, floor, probe note, and stale mark intact',
+      after.failures === 0 && after.notBefore === floorBefore && gitProbeNote() === null && after.dirty === true,
+      `failures=${after.failures} notBeforeDelta=${after.notBefore - floorBefore} note=${gitProbeNote()} dirty=${after.dirty}`,
+    )
+  }
+
+  await settle(2200)
+  await waitIdle()
+  skew += 61_000
+  await getGitState({ untrackedFiles: 'normal' })
+  await waitIdle()
+  skew += 61_000
+  {
+    let told = 0
+    const untell = subscribeGitFacts(() => { told++ })
+    try {
+      writeFileSync(APP_FILE, 'staged-steal\n')
+      git(REPO, 'add', 'app.txt')
+      const panel = await mountPanel()
+      panel.unmount()
+      const updated = await waitFor(() => getVitals().git?.isClean === false && told >= 1, 4000)
+      await waitIdle()
+      check('panel opened and closed at once over staged change tells facts listeners and updates footer promptly', updated, `isClean=${getVitals().git?.isClean} told=${told}`)
+    } finally {
+      untell()
+    }
+  }
+
+  git(REPO, 'commit', '-qm', 'clean before reground')
+  await settle(2200)
+  await waitIdle()
+  skew += 61_000
+  await getGitState({ untrackedFiles: 'normal' })
+  await waitIdle()
+  {
+    writeFileSync(join(SHIM_DIR, 'slow-status'), '0.8\n')
+    try {
+      const p1 = getGitState({ untrackedFiles: 'normal', fresh: true, keepFloor: true })
+      await settle(100)
+      const p2 = getGitState({ untrackedFiles: 'normal', fresh: true, keepFloor: true })
+      await settle(100)
+      regroundGitWatch()
+      const f = getGitState({ untrackedFiles: 'normal' })
+      const [, , footerAfter] = await Promise.all([p1, p2, f])
+      await waitIdle()
+      check('reground during overlapping panel reads leaves footer answering clean on a clean tree', footerAfter?.isClean === true, JSON.stringify(footerAfter))
+    } finally {
+      rmSync(join(SHIM_DIR, 'slow-status'), { force: true })
+    }
+  }
+
+  {
+    const mercuryDir = join(REPO, '.mercury')
+    mkdirSync(mercuryDir, { recursive: true })
+    writeFileSync(join(mercuryDir, 'settings.local.json'), '{}\n')
+    const panel = await mountPanel()
+    try {
+      await waitFor(() => (repoLineOf(panel.lines()) ?? '').includes('master · clean · 0 unpushed'), 5000)
+      await waitIdle()
+      writeFileSync(join(SHIM_DIR, 'slow-revlist'), '1.5\n')
+      const healthRead = getGitState({ fresh: true })
+      await settle(350)
+      connector.bumpCounter()
+      const health = await healthRead
+      await waitIdle()
+      check('health fresh all-mode read still reports changed over untracked .mercury/ during panel normal read', health?.isClean === false, JSON.stringify(health))
+    } finally {
+      rmSync(join(SHIM_DIR, 'slow-revlist'), { force: true })
+      rmSync(mercuryDir, { recursive: true, force: true })
+      panel.unmount()
+    }
+  }
+
   process.chdir(NON_REPO)
-  bootstrap.setOriginalCwd(NON_REPO)
   bootstrap.setCwdState(NON_REPO)
   bootstrap.setProjectRoot(NON_REPO)
   regroundGitWatch()

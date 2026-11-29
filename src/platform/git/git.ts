@@ -192,6 +192,7 @@ const PROBE_KEYS: readonly ProbeKey[] = ['upstream', 'clean', 'lanes']
 
 interface ProbeEntry<K extends ProbeKey> {
   value: FactValue[K] | undefined
+  valueMode: UntrackedMode | null
   dirty: boolean
   inflight: Promise<FactValue[K] | undefined> | null
   inflightKeepFloor: boolean
@@ -201,12 +202,12 @@ interface ProbeEntry<K extends ProbeKey> {
   notBefore: number
   secondLookAt: number
   failures: number
-  seq: number
 }
 
 function newEntry<K extends ProbeKey>(): ProbeEntry<K> {
   return {
     value: undefined,
+    valueMode: null,
     dirty: true,
     inflight: null,
     inflightKeepFloor: false,
@@ -216,7 +217,6 @@ function newEntry<K extends ProbeKey>(): ProbeEntry<K> {
     notBefore: 0,
     secondLookAt: 0,
     failures: 0,
-    seq: 0,
   }
 }
 
@@ -278,10 +278,10 @@ function recordProbeFault<K extends ProbeKey>(key: K, entry: ProbeEntry<K>, faul
 
 function compute<K extends ProbeKey>(key: K, mode: UntrackedMode, keepFloor = false): Promise<FactValue[K] | undefined> {
   const entry = probeEntries[key] as ProbeEntry<K>
+  const wasDirty = entry.dirty
   entry.dirty = false
   entry.restir = false
   entry.inflightKeepFloor = keepFloor
-  const seq = ++entry.seq
   const run = (async (): Promise<FactValue[K] | undefined> => {
     let outcome: { value: FactValue[K] | null; fault: string | null }
     try {
@@ -289,13 +289,19 @@ function compute<K extends ProbeKey>(key: K, mode: UntrackedMode, keepFloor = fa
     } catch (e) {
       outcome = { value: null, fault: e instanceof Error ? e.message : String(e) }
     }
-    if (probeEntries[key] !== entry || entry.seq !== seq) return entry.value
-    entry.computedAt = Date.now()
+    if (probeEntries[key] !== entry) return entry.value ?? outcome.value ?? undefined
     if (outcome.fault !== null || outcome.value === null) {
+      if (keepFloor) {
+        if (wasDirty) entry.dirty = true
+        return entry.value
+      }
+      entry.computedAt = Date.now()
       recordProbeFault(key, entry, outcome.fault ?? 'exec-failure')
       return entry.value
     }
+    entry.computedAt = Date.now()
     entry.value = outcome.value
+    entry.valueMode = mode
     entry.failures = 0
     if (!keepFloor) entry.notBefore = entry.computedAt + PROBE_FLOOR_MS
     return outcome.value
@@ -341,6 +347,9 @@ async function readFact<K extends ProbeKey>(key: K, opts?: { fresh?: boolean; mo
     }
     slot.run = entry.inflight.then(() => {
       if (entry.queued === slot) entry.queued = null
+      if (probeEntries[key] !== entry || entry.inflight !== null) {
+        return readFact(key, { fresh: true, mode: slot.mode, keepFloor: slot.keepFloor })
+      }
       return compute(key, slot.mode, slot.keepFloor)
     })
     entry.queued = slot
@@ -421,11 +430,11 @@ async function recomputeDirty(): Promise<void> {
   await publishIfMoved()
 }
 
-async function publishIfMoved(): Promise<void> {
+async function publishIfMoved(options?: { untrackedFiles?: 'all' | 'normal'; fresh?: boolean; keepFloor?: boolean }): Promise<void> {
   const before = lastSnapshot
   const beforeVersion = snapshotVersion
   try {
-    await getGitState()
+    await getGitState(options)
   } catch (error) {
     passedOver(error)
     return
@@ -438,6 +447,10 @@ async function publishIfMoved(): Promise<void> {
       logForDebugging(`[git] facts listener threw (ignored): ${e}`)
     }
   }
+}
+
+export function refreshGitFacts(): Promise<void> {
+  return publishIfMoved({ untrackedFiles: 'normal', fresh: true, keepFloor: true })
 }
 
 export function subscribeGitFacts(listener: () => void): () => void {
@@ -507,12 +520,15 @@ export async function getGitState(options?: { untrackedFiles?: 'all' | 'normal';
     readFact('clean', { fresh, mode, keepFloor }),
   ])
   const latestUpstream = probeEntries.upstream.value ?? upstream
+  const latestClean = probeEntries.clean.value !== undefined && probeEntries.clean.valueMode === mode
+    ? probeEntries.clean.value
+    : isClean
   const next: GitRepoState = {
     commitHash,
     branchName,
     remoteUrl,
     isHeadOnRemote: latestUpstream.hasUpstream,
-    isClean: probeEntries.clean.value ?? isClean,
+    isClean: latestClean,
     worktreeCount,
     unpushedCount: latestUpstream.unpushed,
   }

@@ -1,6 +1,6 @@
 import React, { useRef, useSyncExternalStore } from 'react'
 import { Box, Text } from '../../themedRenderer.js'
-import { pokeVitals, useVitals } from '../../app-state/vitalsBus.js'
+import { useVitals } from '../../app-state/vitalsBus.js'
 import { serialCoalescer, type SerialCoalescer } from '../../workbench/serialCoalescer.js'
 import { useLoad, useMount } from '../../effects/effects.js'
 import { useCompactWorkCounts, compactWorkSummaryText } from '../useFocusedWork.js'
@@ -11,8 +11,7 @@ import { renderModelName } from '../../../models/catalogue/engineModel.js'
 import { hasSeatLive } from '../../../engine/connector/seatLive.js'
 import { statusLine } from '../../chat/SwitchboardTagBar.js'
 import { formatTokens } from '../../../platform/text/format.js'
-import { getGitState } from '../../../platform/git/git.js'
-import { passedOver } from '../../../platform/errors/passedOver.js'
+import { refreshGitFacts } from '../../../platform/git/git.js'
 import { KeyValueGrid, SectionHeader, type KVRow } from '../../widgets/components.js'
 import { getFocusedSessionConnector, subscribeThroughFocused } from '../../../engine/connector/focusedConnector.js'
 const subscribeFocusedModel = subscribeThroughFocused((connector, listener) => connector.subscribeModel(listener))
@@ -30,19 +29,9 @@ export function CompactSessionOverview(): React.ReactNode {
   const fileCounters = useSyncExternalStore(subscribeFocusedModel, focusedFileCounterStamp, focusedFileCounterStamp)
   const laneRef = useRef<SerialCoalescer | null>(null)
   useMount(() => {
-    let alive = true
-    const lane = serialCoalescer(async () => {
-      try {
-        await getGitState({ untrackedFiles: 'normal', fresh: true, keepFloor: true })
-      } catch (error) {
-        passedOver(error)
-        return
-      }
-      if (alive) pokeVitals()
-    }, 'panel-git')
+    const lane = serialCoalescer(refreshGitFacts, 'panel-git')
     laneRef.current = lane
     return () => {
-      alive = false
       laneRef.current = null
       lane.release()
     }
