@@ -385,6 +385,7 @@ function walkTurnReceipts(
   let preFoldTail: string | undefined
   let preFoldTurn = false
   let baselineUnknown = false
+  let behindFoldLine = false
   const settleDelta = (): number | undefined => {
     if (turnPrompt === undefined) return undefined
     const delta =
@@ -444,7 +445,7 @@ function walkTurnReceipts(
     const chat = chatRowOf(m)
     if (chat !== null && chat.turnId === undefined && firstIdle === undefined) firstIdle = index
     for (const row of [m, ...(m.messages ?? []), ...(m.results ?? [])]) {
-      const carry = row.uuid === undefined ? undefined : pending.get(row.uuid)
+      const carry = behindFoldLine && row.uuid !== undefined ? pending.get(row.uuid) : undefined
       if (!carry) continue
       addCounts(tally.counts, carry.counts, 1)
       anchorUuid = carry.anchorUuid
@@ -452,6 +453,7 @@ function walkTurnReceipts(
       pending.delete(deriveUUID(carry.beforeUuid as Message['uuid'], carry.blockIndex ?? 0))
     }
     countMessage(m, tally, tempRoot)
+    behindFoldLine ||= m.type === 'system' && m.subtype === 'compact_boundary'
   }
   settle(messages.length)
 }
