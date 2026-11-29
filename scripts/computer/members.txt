@@ -4,6 +4,7 @@ prove-computer-ambiguity.ts
 prove-computer-asks.ts
 prove-computer-browser-tree.ts
 prove-computer-captcha.ts
+prove-computer-capture-frame.ts
 prove-computer-cell-guards.ts
 prove-computer-censuses.ts
 prove-computer-claim.ts
@@ -23,6 +24,7 @@ prove-computer-page-note.ts
 prove-computer-picture-budget.ts
 prove-computer-read-focus.ts
 prove-computer-readiness.ts
+prove-computer-refs-across-reads.ts
 prove-computer-refusals.ts
 prove-computer-retention.ts
 prove-computer-root-and-label.ts

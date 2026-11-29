@@ -1,5 +1,5 @@
 {
-  "base": "1d5f12fdf834d68d468ea63bf55ea84d0c865f75",
+  "base": "2ae850265a015df3f42b083f5e91b0d601f748e8",
   "model": "gpt-6-astra",
   "definitions": [
     {
@@ -3257,7 +3257,7 @@
             "type": "boolean"
           },
           "full": {
-            "description": "Capture display instead of front window (including capture:true).",
+            "description": "Capture display instead of front window (including capture:true); later captures keep the last screenshot's frame and scale unless set.",
             "type": "boolean"
           },
           "pixels": {
@@ -3303,7 +3303,7 @@
             "additionalProperties": false
           },
           "ref": {
-            "description": "Node id from latest tree/find (stale once the list changes); alternative to target or x/y.",
+            "description": "Node id from a tree/find of this window (may go stale as the window changes); alternative to target or x/y.",
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991
