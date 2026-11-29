@@ -1,5 +1,6 @@
 import { getModelUsage } from '../../../boot/process-state/processState.js'
 import { getFocusedSessionConnector } from '../../../engine/connector/focusedConnector.js'
+import { noteUsageRecordChanged } from '../anthropic/anthropicLimits.js'
 import { declaredRouteOf } from '../routeLaw.js'
 import type { UsageFigureView, UsageRefreshIo, UsageWindowView } from '../providerUsage.js'
 import { usagePollTtlMs } from '../usageFreshness.js'
@@ -22,9 +23,7 @@ export function geminiPlanQuotaUnreportedWords(model: string): string {
 export function geminiPlanQuotaView(
   figures: readonly UsageFigureView[],
   session: { model?: string; effort?: string; usedModels: readonly string[] },
-  env: NodeJS.ProcessEnv = hostEnv(),
 ): GeminiPlanQuotaView {
-  void env
   const quotas = figures.filter(figure => figure.key.startsWith('plan-quota:'))
   const rows = new Set(quotas.map(figure => figure.key.slice('plan-quota:'.length).toLowerCase()))
   const rowOf = (model: string | undefined): string | undefined => {
@@ -54,6 +53,14 @@ export function geminiPlanQuotaView(
   }
   const others = quotas.filter(figure => !taken.has(figure.key))
   return { ...(active ? { active } : {}), ...(activeRow !== undefined && active ? { activeRow } : {}), used, others, unreported }
+}
+
+export function geminiPlanSessionWindows(
+  figures: readonly UsageFigureView[],
+  session: { model?: string; effort?: string; usedModels: readonly string[] },
+): UsageWindowView[] {
+  const view = geminiPlanQuotaView(figures, session)
+  return [...(view.active !== undefined ? [view.active] : []), ...view.used].flatMap(figure => geminiPlanQuotaMeter(figure)?.window ?? [])
 }
 
 export function geminiSessionModelUsage(): Readonly<Record<string, { lastUsedAtMs?: number }>> {
@@ -92,6 +99,7 @@ export async function refreshGeminiPlanQuota(io?: UsageRefreshIo): Promise<void>
     if (cached !== null && now() - attemptedAtMs < usagePollTtlMs()) return
   }
   await refreshGeminiCatalogue('plan', { force: true, env, now, ...(io?.fetchImpl !== undefined ? { fetchImpl: io.fetchImpl } : {}) })
+  noteUsageRecordChanged()
 }
 
 export function geminiPlanQuotaReadNote(snapshot: Pick<GeminiCatalogueSnapshot, 'lastError'> | null): string | undefined {

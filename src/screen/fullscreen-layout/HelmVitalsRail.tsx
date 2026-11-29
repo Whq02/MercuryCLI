@@ -35,6 +35,7 @@ import { buildVitalsModel, type VitalsInput, type VitalsRowSpec, type VitalsSect
 
 const subscribeFocusedRailModel = subscribeThroughFocused((connector, listener) => connector.subscribeModel(listener))
 const getFocusedRailModel = (): string => getFocusedSessionConnector().modelFacts().main
+const getFocusedRailEffort = (): string => getFocusedSessionConnector().modelFacts().effort ?? ''
 
 function VitalsRow({
   label,
@@ -104,6 +105,7 @@ function HelmVitalsRailImpl({ width, availRows }: { width: number; availRows?: n
   const cur = getHelmCursor('vitals')
   const { accent } = useSessionAccent()
   const sessionModel = useSyncExternalStore(subscribeFocusedRailModel, getFocusedRailModel, getFocusedRailModel)
+  const sessionEffort = useSyncExternalStore(subscribeFocusedRailModel, getFocusedRailEffort, getFocusedRailEffort)
   useSyncExternalStore(subscribeUsageRecord, getUsageRecordVersion, getUsageRecordVersion)
   useProviderUsageOnShow(true, sessionModel)
   const { primary: usage, others: otherUsages } = windowSourceUsages({ model: sessionModel })
@@ -119,6 +121,7 @@ function HelmVitalsRailImpl({ width, availRows }: { width: number; availRows?: n
     availRows,
     termRows,
     sessionModel,
+    sessionEffort,
     usage,
     otherUsages,
     workRoster,
