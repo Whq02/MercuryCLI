@@ -21,9 +21,7 @@ check('general carries its whole body and refuses blank text', parseChannelArgs(
 check('team and whisper take the first token as the target, with an optional @ and quotes for a name with spaces', JSON.stringify(parseChannelArgs('team', '@engine the row is wrong')) === JSON.stringify({ target: 'engine', text: 'the row is wrong' }) && JSON.stringify(parseChannelArgs('whisper', '"lists judge" check row 4')) === JSON.stringify({ target: 'lists judge', text: 'check row 4' }))
 check('the body keeps its internal whitespace and newlines', parseChannelArgs('whisper', 'alpha  two  spaces\nand a line')?.text === 'two  spaces\nand a line')
 check('the body keeps its tail too: only the separator after the target is taken', parseChannelArgs('whisper', 'Alpha first\nsecond  \n')?.text === 'first\nsecond  \n' && parseChannelArgs('team', '  engine  two words ')?.text === 'two words ')
-const { applyMarkdown } = await import('../../src/screen/messages/markdownText.ts')
-const painted = (text: string): string => applyMarkdown(text, 'dark', null, 100).replace(/\x1b\[[0-9;]*m/g, '')
-check('a target without words, or words without a target, answers the usage line, and the placeholders survive the screen\'s markdown', parseChannelArgs('whisper', 'alpha') === null && parseChannelArgs('team', '') === null && painted(CHANNEL_USAGE.whisper) === 'usage: /whisper <name> <text>' && painted(CHANNEL_USAGE.team) === 'usage: /team <name> <text>' && painted(CHANNEL_USAGE.general) === 'usage: /general <text>')
+check('a target without words, or words without a target, answers the usage line, and the line names its placeholders plainly (the screen paints a command\'s answer as written)', parseChannelArgs('whisper', 'alpha') === null && parseChannelArgs('team', '') === null && CHANNEL_USAGE.whisper === 'usage: /whisper <name> <text>' && CHANNEL_USAGE.team === 'usage: /team <name> <text>' && CHANNEL_USAGE.general === 'usage: /general <text>')
 
 console.log('§2 the target matrix in the store')
 where = 'change postOwner in src/crew/board/store/posting.ts (recipients, target resolution, refusals, retry key), enroll in src/crew/board/store/enrollment.ts (reserved owner name), or boundary in src/crew/board/store/reading.ts'
@@ -122,7 +120,7 @@ await seam.latchSwarmCrewmate('beta', 'Beta', false, 'engine')
   const refused = await runChannelCommand('team', 'parser nobody home')
   check('a refusal is a local line that names the candidates', refused.type === 'text' && refused.value === 'Name one team on the board. engine')
   const usage = await runChannelCommand('whisper', 'alpha')
-  check('bad grammar answers the usage line locally', usage.type === 'text' && painted(usage.value) === 'usage: /whisper <name> <text>')
+  check('bad grammar answers the usage line locally', usage.type === 'text' && usage.value === 'usage: /whisper <name> <text>')
 }
 {
   const { builtinCommands, sessionSeatCommandTable, commandSeat } = await import('../../src/commands/catalogue/commands.ts')

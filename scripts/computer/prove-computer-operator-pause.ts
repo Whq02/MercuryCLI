@@ -104,7 +104,7 @@ section('§1 no key of his: the next input goes at once (the saving)')
   const gaps = five.own.slice(1).map((at, i) => at - five.own[i]!)
   check('five keys in one sequence: each input after the first goes at once', five.answer.outcome === 'succeeded' && gaps.length === 4 && gaps.every(gap => gap < AT_ONCE), `${gaps.map(ms).join(' · ')} · ${five.answer.result.split('\n')[0]}`)
   check('and the idle is read 15 times: twice before each input as on 1.1.1, and once before each key is posted', idleReads === 15, `${idleReads} reads`)
-  console.log(`  one key post here takes ${postLengths[0]!.toFixed(1)} ms, its key reaches the idle reading ${LAG_MS} ms after it is posted, and a look at the front application takes ${FRONT_MS} ms (a MacBook Air: 9 to 19 ms, about 1.2 ms, about 80 ms)`)
+  console.log(`  one key post here takes ${postLengths[0]!.toFixed(1)} ms, its key reaches the idle reading ${LAG_MS} ms after it is posted, and a look at the front application takes ${FRONT_MS} ms (real hardware: 9 to 19 ms, about 1.2 ms, about 80 ms)`)
   await quietFor()
   const walk = await run(steps(key('cmd+l'), { action: 'type', text: 'localhost' }, key('Enter'), key('Tab'), key('PageDown')))
   const [chord, firstTyped] = walk.own

@@ -373,6 +373,12 @@ export function failedNavigationWords(op: string, s: LiveSession, wanted: string
   }`
 }
 
+export function navigatingWords(s: LiveSession, deadline: number, waits: 'the same call' | 'waitFor'): string {
+  return `navigating to ${s.navWatch.pendingUrl}, which had not arrived when the ${deadline}ms deadline passed — a page answers no read until its navigation ends (${
+    waits === 'waitFor' ? 'op:"waitFor" with a timeoutMs waits for it to land' : 'the same call with a longer timeoutMs waits for it'
+  }; op:"open" elsewhere leaves it for sure; op:"reload" loads ${s.page.url()} again, and a page that sends itself on each time it loads will do so again)`
+}
+
 export function viewportWords(s: LiveSession): string {
   const vp = s.page.viewport()
   if (vp === null && sessionAttached(s)) return 'viewport: the browser window\'s own size'

@@ -103,6 +103,7 @@ function renderSystemBody(
         param={{ type: 'text', text: message.content ?? '' }}
         verbose={props.verbose}
         isTranscriptMode={props.isTranscriptMode}
+        asWritten={message.asWritten === true}
       />
     )
   }
@@ -230,6 +231,7 @@ function renderUserBody(
           verbose={props.verbose}
           isTranscriptMode={props.isTranscriptMode}
           origin={message.origin}
+          asWritten={message.asWritten === true}
         />,
       )
     } else if (block.type === 'image') {

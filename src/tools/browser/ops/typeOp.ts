@@ -3,15 +3,17 @@ import type { ToolEffectOutcome } from '../../kit/tool.js'
 import { approveSecretPairing } from '../../../integrations/browser/browserSession.js'
 import { resolveBrowserSecret } from '../../../integrations/browser/browserSecrets.js'
 import { TEXT_INPUT_TYPES } from './schema.js'
-import { type LiveSession, pageWhere, targetOrigin, targetSurface } from './page.js'
+import { type LiveSession, navigatingWords, pageWhere, targetOrigin, targetSurface } from './page.js'
 import { actDeadline, actOriginGate, isDisabledTarget, probeEditableTarget, resolveActTarget } from './targets.js'
 import { humanTypeText } from './human.js'
+import { unlessNavigating } from './settle.js'
 import type { OpDone, OpRun } from './ops.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
 export async function typeOp(s: LiveSession, { input, owner, signalFor, holdSecret }: OpRun): Promise<OpDone> {
   let result: string
   let outcome: ToolEffectOutcome = 'no-change'
+  const until = Date.now() + actDeadline(input)
   const originGate = await actOriginGate(owner, s, input)
   if (originGate !== null) {
     result = originGate
@@ -121,7 +123,13 @@ export async function typeOp(s: LiveSession, { input, owner, signalFor, holdSecr
     }
     await requested.focus()
   }
-  const probe = await probeEditableTarget(s, requested, input.frame)
+  const probed = await unlessNavigating(s, until, probeEditableTarget(s, requested, input.frame))
+  if (probed === null) {
+    result = `type failed: the page is ${navigatingWords(s, actDeadline(input), 'waitFor')}; nothing typed`
+    outcome = 'failed'
+    return { result, outcome }
+  }
+  const probe = probed.value
   if (input.selector && (!probe || !probe.held)) {
     result = `type refused: focus did not land on ${targetName}${
       probe ? ` — ${probe.desc} holds focus instead` : ''

@@ -8,6 +8,7 @@ export const call: LocalCommandCall = async (args, _context) => {
     return {
       type: 'text',
       value: `${formatKills()}\n\nUsage: \`/unkill <tool>\` or \`/unkill <agent>:<tool>\` (the same token you killed).`,
+      markdown: true,
     }
   }
   const { agentType, toolName } = parseKillToken(arg)
@@ -18,5 +19,6 @@ export const call: LocalCommandCall = async (args, _context) => {
   return {
     type: 'text',
     value: `Restored \`${toolName}\` for ${scopeLabel(agentType)}.\n\n${formatKills()}`,
+    markdown: true,
   }
 }

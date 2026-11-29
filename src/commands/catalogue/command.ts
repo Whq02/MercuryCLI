@@ -114,7 +114,7 @@ type FoldHandoff = {
 }
 
 export type LocalCommandResult =
-  | { type: 'text'; value: string }
+  | { type: 'text'; value: string; markdown?: true }
   | { type: 'compact'; foldHandoff: FoldHandoff; displayText?: string }
   | { type: 'skip' }
 
@@ -126,6 +126,7 @@ type CommandDoneOptions = {
   shouldStartTurn?: boolean
   nextInput?: string
   submitNextInput?: boolean
+  markdown?: true
 }
 
 export type LocalJSXCommandOnDone = (result?: string, options?: CommandDoneOptions) => void

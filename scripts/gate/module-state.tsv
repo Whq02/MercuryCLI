@@ -4618,15 +4618,8 @@ src/screen/spinner/SpinnerGlyph.tsx	QUICKSILVER_SWING	process	module	Load-time l
 src/screen/spinner/glyphsAndColors.ts	FRAME_VOCABULARY	process	module	Load-time list with no local writer
 src/screen/spinner/glyphsAndColors.ts	parseCache	process	module	pure RGB color-string parse memo keyed by color string
 src/screen/spinner/spinnerHud.ts	HUD_ORDER	process	module	Load-time list with no local writer
-src/screen/spinner/spinnerVerbs.ts	MERCURY_DESERT_PHRASES	process	module	Load-time list with no local writer
-src/screen/spinner/spinnerVerbs.ts	MERCURY_DESERT_VERBS	process	module	Load-time list with no local writer
-src/screen/spinner/spinnerVerbs.ts	MERCURY_QUICKSILVER	process	module	Load-time list with no local writer
-src/screen/spinner/spinnerVerbs.ts	MERCURY_QUICKSILVER_CODE	process	module	Load-time list with no local writer
-src/screen/spinner/spinnerVerbs.ts	MERCURY_QUICKSILVER_FLOW	process	module	Load-time list with no local writer
-src/screen/spinner/spinnerVerbs.ts	QUICKSILVER_SET	process	module	Load-time list with no local writer
-src/screen/spinner/spinnerVerbs.ts	RECENT_PICKS	process	module	bounded (16) process UI ring buffer avoiding back-to-back identical spinner verbs
-src/screen/spinner/spinnerVerbs.ts	STOCK_VERBS	process	module	Load-time list with no local writer
-src/screen/spinner/spinnerVerbs.ts	quicksilverLookup	process	module	lazy one-time Set built from immutable QUICKSILVER_SET
+src/screen/spinner/spinnerVerbs.ts	RECENT_PICKS	process	module	bounded (48) process UI ring buffer keeping a spinner verb from coming again soon
+src/screen/spinner/spinnerVerbs.ts	verbData	process	module	the verbs data file cut into its lists once, at the first draw (lodash memoize); never written after
 src/screen/spinner/stripHeight.ts	turnLatch	process	module	single-TUI spinner strip height high-water latch per turn epoch
 src/screen/spinner/turnCompletionVerbs.ts	TURN_COMPLETION_VERBS	process	module	Load-time list with no local writer
 src/screen/status-notices/statusNoticeDefinitions.tsx	apiKeyConflictNotice	process	module	Load-time table with no local writer

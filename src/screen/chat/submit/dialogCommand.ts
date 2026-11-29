@@ -11,7 +11,7 @@ import { INERT_PROMPT_HELPERS, takeComposer, type SubmitDeps, type SubmitLine } 
 
 type DialogCommand = Extract<Command, { type: 'local-jsx' }>;
 type DialogSlot = { name: string; mounted: boolean };
-type DialogDoneOptions = { display?: 'skip' | 'system' | 'user'; nextInput?: string; submitNextInput?: boolean; shouldStartTurn?: boolean; metaMessages?: string[] };
+type DialogDoneOptions = { display?: 'skip' | 'system' | 'user'; nextInput?: string; submitNextInput?: boolean; shouldStartTurn?: boolean; metaMessages?: string[]; markdown?: true };
 
 export function queueBehindDialog(deps: SubmitDeps, line: SubmitLine, dialogName: string): boolean {
   const { addNotification, dialogInFlightRef, queuedDialogCommandsRef } = deps;
@@ -74,7 +74,7 @@ export function openDialogCommand(deps: SubmitDeps, line: SubmitLine, seatComman
     setToolJSX(null);
     if (result && doneOptions?.display !== 'skip') {
       const resultLines = result.split(/\r?\n/).filter(line => line.trim() !== '').length;
-      if (resultLines > 1) paintScreenCommandReceipt(dialogName, args, result, submittedAt);
+      if (resultLines > 1) paintScreenCommandReceipt(dialogName, args, result, submittedAt, doneOptions?.markdown === true);
       else addNotification({ key: `command-${seatCommand.name}`, text: result, priority: 'immediate' });
     }
     if (doneOptions?.shouldStartTurn === true) {

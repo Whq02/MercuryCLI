@@ -1,5 +1,6 @@
 
 import { pathTailLabel as tail } from '../fullscreen-layout/pathLabel.js'
+import { isTurnBoundary } from './turnReceipt.js'
 
 const MAX_DETAIL = 24
 export const WAITING_VERB = 'Waiting'
@@ -102,6 +103,61 @@ export function activeToolCall(
       ) {
         return { name: block.name, input: block.input as Record<string, unknown> | undefined }
       }
+    }
+  }
+  return undefined
+}
+
+export type ToolKind = 'reading' | 'editing' | 'shell' | 'web' | 'crew'
+
+function toolKindOf(toolName: string): ToolKind | undefined {
+  switch (toolName) {
+    case 'Read':
+    case 'Grep':
+    case 'Glob':
+    case 'AstSearch':
+    case 'LspRead':
+      return 'reading'
+    case 'Edit':
+    case 'Write':
+    case 'ChangeSet':
+    case 'AstEdit':
+    case 'NotebookEdit':
+    case 'LspRename':
+    case 'LspMoveFile':
+    case 'LspMoveSymbol':
+    case 'LspCodeAction':
+    case 'LspFormat':
+      return 'editing'
+    case 'Bash':
+    case 'PowerShell':
+    case 'Test':
+      return 'shell'
+    case 'WebFetch':
+    case 'WebSearch':
+    case 'ProviderSearch':
+    case 'Browser':
+      return 'web'
+    case 'Crewmate':
+    case 'ResumeCrewmate':
+    case 'SendMessage':
+    case 'CrewBoard':
+      return 'crew'
+    default:
+      return undefined
+  }
+}
+
+export function lastToolKind(messages: readonly unknown[]): ToolKind | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i] as LooseMessage
+    if (isTurnBoundary(m)) return undefined
+    if (m?.type !== 'assistant') continue
+    const content = m.message?.content
+    if (!Array.isArray(content)) continue
+    for (let b = content.length - 1; b >= 0; b--) {
+      const block = content[b] as LooseBlock
+      if (block?.type === 'tool_use' && typeof block.name === 'string') return toolKindOf(block.name)
     }
   }
   return undefined

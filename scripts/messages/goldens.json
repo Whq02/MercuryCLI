@@ -23325,6 +23325,25 @@
   "type": "user",
   "uuid": "«u1»"
  },
+ "createCommandAnswerMessage/basic": {
+  "asWritten": true,
+  "message": {
+   "content": "<local-command-stdout>usage: /foo <name></local-command-stdout>",
+   "role": "user"
+  },
+  "timestamp": "«ts»",
+  "type": "user",
+  "uuid": "«u1»"
+ },
+ "createCommandAnswerMessage/markdown": {
+  "message": {
+   "content": "<local-command-stdout>## Context Usage</local-command-stdout>",
+   "role": "user"
+  },
+  "timestamp": "«ts»",
+  "type": "user",
+  "uuid": "«u1»"
+ },
  "createModelSwitchBreadcrumbs/basic": [
   {
    "isMeta": true,
@@ -23348,6 +23367,7 @@
    "uuid": "«u2»"
   },
   {
+   "asWritten": true,
    "isVirtual": true,
    "message": {
     "content": "<local-command-stdout>Model now: sonnet</local-command-stdout>",
@@ -23518,7 +23538,17 @@
   "uuid": "«u1»"
  },
  "createCommandInputMessage/basic": {
+  "asWritten": true,
   "content": "/foo",
+  "isMeta": false,
+  "level": "info",
+  "subtype": "local_command",
+  "timestamp": "«ts»",
+  "type": "system",
+  "uuid": "«u1»"
+ },
+ "createCommandInputMessage/markdown": {
+  "content": "<local-command-stdout>## Context Usage</local-command-stdout>",
   "isMeta": false,
   "level": "info",
   "subtype": "local_command",

@@ -357,6 +357,12 @@ add('isTurnCutText', 'pair', () => CUT_ROWS.map(t => M.isTurnCutText(t)));
 add('createSyntheticUserCaveatMessage', 'basic', () =>
   snapSafe(() => M.createSyntheticUserCaveatMessage('caveat body' as never)),
 );
+add('createCommandAnswerMessage', 'basic', () =>
+  snapSafe(() => M.createCommandAnswerMessage('<local-command-stdout>usage: /foo <name></local-command-stdout>')),
+);
+add('createCommandAnswerMessage', 'markdown', () =>
+  snapSafe(() => M.createCommandAnswerMessage('<local-command-stdout>## Context Usage</local-command-stdout>', true)),
+);
 add('createModelSwitchBreadcrumbs', 'basic', () =>
   snapSafe(() => M.createModelSwitchBreadcrumbs('opus' as never, 'sonnet' as never)),
 );
@@ -421,7 +427,10 @@ add('createApiMetricsMessage', 'basic', () =>
   snapSafe(() => M.createApiMetricsMessage({ ttftMs: 320, otps: 41.5, turnDurationMs: 2200, toolCount: 3 })),
 );
 add('createCommandInputMessage', 'basic', () =>
-  snapSafe(() => M.createCommandInputMessage('/foo' as never, 'args' as never)),
+  snapSafe(() => M.createCommandInputMessage('/foo')),
+);
+add('createCommandInputMessage', 'markdown', () =>
+  snapSafe(() => M.createCommandInputMessage('<local-command-stdout>## Context Usage</local-command-stdout>', true)),
 );
 add('createFoldBoundaryMessage', 'basic', () =>
   snapSafe(() =>

@@ -144,6 +144,7 @@ function userBlockRows(parent: UserMessage, blocks: (ContentBlock | ContentBlock
       }),
       ...(parent.queued === true ? { queued: true } : {}),
       ...(parent.heldFor === 'compaction' ? { heldFor: 'compaction' } : {}),
+      ...(parent.asWritten === true ? { asWritten: true } : {}),
       uuid: uuidOfRow(parent, latched, index),
       sourceUuid: parent.uuid,
     } as NormalizedMessage)

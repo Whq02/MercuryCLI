@@ -45,6 +45,7 @@ type Props = {
   noticeSentAt?: string
   noticeDeliveredAt?: string
   origin?: unknown
+  asWritten?: boolean
 }
 
 export function UserTextMessage({
@@ -57,6 +58,7 @@ export function UserTextMessage({
   noticeSentAt,
   noticeDeliveredAt,
   origin,
+  asWritten = false,
 }: Props): React.ReactNode {
   const meta = useMessageMeta()
   const arrivedAt = meta?.queued ? null : noticeArrivalClock(noticeSentAt, noticeDeliveredAt)
@@ -101,7 +103,7 @@ export function UserTextMessage({
     param.text.startsWith('<local-command-stdout') ||
     param.text.startsWith('<local-command-stderr')
   ) {
-    return <UserLocalCommandOutputMessage content={param.text} verbose={verbose || isTranscriptMode === true} />
+    return <UserLocalCommandOutputMessage content={param.text} verbose={verbose || isTranscriptMode === true} asWritten={asWritten} />
   }
 
   const cut = turnCutOfText(param.text)

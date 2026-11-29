@@ -182,8 +182,8 @@ export function createCloseUsageMessage(input: { closeState: Rows.SystemCloseUsa
   return systemRow('close_usage', { closeState: input.closeState, ...(input.noteChars !== undefined ? { noteChars: input.noteChars } : {}), ...(input.usage !== undefined ? { usage: input.usage } : {}), ...(input.spent !== undefined ? { spent: input.spent } : {}) })
 }
 
-export function createCommandInputMessage(content: string): Rows.SystemLocalCommandMessage {
-  return systemRow('local_command', { level: 'info', content })
+export function createCommandInputMessage(content: string, markdown = false): Rows.SystemLocalCommandMessage {
+  return systemRow('local_command', { level: 'info', content, ...(markdown ? {} : { asWritten: true }) })
 }
 
 export function createScheduledTaskFireMessage(content: string): Rows.SystemScheduledTaskFireMessage {

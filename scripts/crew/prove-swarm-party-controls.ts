@@ -13,7 +13,7 @@ assert(suiteHome, 'run with a scratch MERCURY_CONFIG_DIR')
 process.env.MERCURY_CONFIG_DIR = mkdtempSync(join(suiteHome, 'controls-'))
 const { updateSettingsForSource } = await import('../../src/platform/settings/settings.ts')
 const tally = makeTally('swarm-party-controls')
-const USAGE = 'usage: /swarmchat [on|off|all|team \\<name\\>|main] — /swarmchat alone toggles board messages in the chat'
+const USAGE = 'usage: /swarmchat [on|off|all|team <name>|main] — /swarmchat alone toggles board messages in the chat'
 
 tally.section('§0 the grammar refuses bad syntax before it looks at any switch')
 for (const raw of ['bogus', 'team', 'all extra', 'team lists extra', 'main now', 'on extra', 'off extra', 'ALL', 'ON', 'OFF']) tally.check(`"/swarmchat ${raw}" answers the usage line`, runSwarmchatCommand(raw) === USAGE, runSwarmchatCommand(raw))

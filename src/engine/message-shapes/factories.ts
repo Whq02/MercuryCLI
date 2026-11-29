@@ -64,6 +64,11 @@ export function createSyntheticUserCaveatMessage(): UserMessage {
   return createUserMessage({ isMeta: true, content: tagged(LOCAL_COMMAND_CAVEAT_TAG, localCommandCaveat) })
 }
 
+export function createCommandAnswerMessage(content: string, markdown = false): UserMessage {
+  const row = createUserMessage({ content })
+  return markdown ? row : { ...row, asWritten: true }
+}
+
 export function formatCommandInputTags(commandName: string, args: string): string {
   const parts = [
     tagged(COMMAND_MESSAGE_TAG, commandName),
@@ -110,7 +115,7 @@ export function createModelSwitchBreadcrumbs(modelArg: string, resolvedDisplay: 
   const trail = [
     createSyntheticUserCaveatMessage(),
     createUserMessage({ content: formatCommandInputTags('model', modelArg) }),
-    createUserMessage({ content: tagged(LOCAL_COMMAND_STDOUT_TAG, modelSwitchStdoutText(resolvedDisplay, facts)) }),
+    createCommandAnswerMessage(tagged(LOCAL_COMMAND_STDOUT_TAG, modelSwitchStdoutText(resolvedDisplay, facts))),
   ]
   return trail.map(row => ({ ...row, isVirtual: true }))
 }

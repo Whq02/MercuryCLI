@@ -19,9 +19,9 @@ import { carryEmulation, emulationActive, emulationSummary } from '../../../inte
 import { ensureScratchpadDir } from '../../../platform/files/scratchpad.js'
 import { getScratchpadDir } from '../../../permissions/rules/filesystem.js'
 import { RECOVERED_NOTE, isDriverTimeout, relayNamedFailure } from './failures.js'
-import { type LiveSession, MISS_LOOK_MS, deepTextOf, failedNavigationWords, pageWhere, preview, targetSurface, titleAndLayerNote } from './page.js'
+import { type LiveSession, MISS_LOOK_MS, deepTextOf, failedNavigationWords, navigatingWords, pageWhere, preview, targetSurface, titleAndLayerNote } from './page.js'
 import { downloadWords } from './downloads.js'
-import { errorPageSettled, markAct, navigationLanded, settleAfterAct } from './settle.js'
+import { errorPageSettled, markAct, navigationLanded, settleAfterAct, unlessNavigating } from './settle.js'
 import { actOriginGate, selectorMissWords } from './targets.js'
 import type { OpDone, OpRun } from './ops.js'
 import type { OwnerKey } from '../../../engine/run-owner/ownerKey.js'
@@ -29,6 +29,8 @@ import type { Input } from './schema.js'
 import { withDeadline } from '../../../platform/async/deadline.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { sleep } from '../../../platform/async/sleep.js'
+
+const OWN_TIMEOUT_FIRST_MS = 100
 
 export async function openOp({ input, owner, tab, context, sessionAtEntry, crashedAtEntry, signalFor, acting }: OpRun): Promise<OpDone> {
   let result: string
@@ -97,11 +99,16 @@ export async function openOp({ input, owner, tab, context, sessionAtEntry, crash
       s,
       input.url!,
       () =>
-        s.page.goto(input.url!, {
-          waitUntil: input.waitUntil ?? 'load',
-          timeout: navDeadline,
-          signal: signalFor(s),
-        }),
+        withDeadline(
+          s.page.goto(input.url!, {
+            waitUntil: input.waitUntil ?? 'load',
+            timeout: navDeadline,
+            signal: signalFor(s),
+          }),
+          navDeadline + OWN_TIMEOUT_FIRST_MS,
+          () => null,
+          { unref: true },
+        ),
       signalFor(s),
     )
   } catch (err) {
@@ -133,11 +140,17 @@ export async function openOp({ input, owner, tab, context, sessionAtEntry, crash
       .$eval('body', deepTextOf)
       .then(text => text.trim().length)
       .catch(passedOverAs(null))
-  const early = await bodyChars()
-  const textLen =
-    early === null || s.navWatch.pendingUrl !== null
-      ? await navigationLanded(s, openMarks.at + navDeadline, input.waitUntil === 'domcontentloaded', signalFor(s)).then(bodyChars)
-      : early
+  const until = openMarks.at + navDeadline
+  const early = await unlessNavigating(s, until, bodyChars())
+  const moved = early === null || early.value === null || s.navWatch.pendingUrl !== null
+  if (moved) await navigationLanded(s, until, input.waitUntil === 'domcontentloaded', signalFor(s))
+  const read = !moved ? early : s.navWatch.pendingUrl === null ? await unlessNavigating(s, until, bodyChars()) : null
+  if (read === null) {
+    result = `open failed: ${input.url} loaded and is now ${navigatingWords(s, navDeadline, 'the same call')}`
+    outcome = 'failed'
+    return { result, outcome }
+  }
+  const textLen = read.value
   const landed = originOf(s.page.url())
   const errs = s.consoleRing.slice(ringMark).filter(e => e.kind === 'pageerror').length
   const census =
@@ -260,6 +273,14 @@ export async function waitForOp(s: LiveSession, { input, owner, signalFor }: OpR
         return { result, outcome }
       }
       result = `waitFor text "${preview(input.text)}": present after ${Date.now() - t0}ms at ${pageWhere(s)}`
+    } else if (s.navWatch.pendingUrl !== null) {
+      await navigationLanded(s, t0 + deadline, true, signalFor(s))
+      if (s.navWatch.pendingUrl !== null) {
+        result = `waitFor navigation failed: the page is ${navigatingWords(s, deadline, 'the same call')}`
+        outcome = 'failed'
+        return { result, outcome }
+      }
+      result = `waitFor navigation: landed ${s.page.url()} after ${Date.now() - t0}ms`
     } else if (s.nav.seq > s.nav.seen) {
       await s.page
         .waitForFunction(() => document.readyState !== 'loading', {
@@ -346,11 +367,20 @@ export async function reloadOp(s: LiveSession, { input, owner, crashedAtEntry, s
   }
   s.nav.seen = s.nav.seq
   const reloading = s.navFailure.last?.url ?? s.page.url()
-  const reloadResponse = await s.page.reload({
-    waitUntil: input.waitUntil ?? 'load',
-    timeout: Math.min(Math.max(input.timeoutMs ?? 30_000, 1000), NAVIGATION_CAP_MS),
-    signal: signalFor(s),
-  })
+  const reloadDeadline = Math.min(Math.max(input.timeoutMs ?? 30_000, 1000), NAVIGATION_CAP_MS)
+  let reloadResponse: Awaited<ReturnType<typeof s.page.reload>>
+  try {
+    reloadResponse = await s.page.reload({
+      waitUntil: input.waitUntil ?? 'load',
+      timeout: reloadDeadline,
+      signal: signalFor(s),
+    })
+  } catch (err) {
+    if (!isDriverTimeout(err) || s.nav.seq === s.nav.seen || s.navWatch.pendingUrl === null) throw err
+    result = `reload failed: ${s.page.url()} loaded and is now ${navigatingWords(s, reloadDeadline, 'waitFor')}`
+    outcome = 'failed'
+    return { result, outcome }
+  }
   if (isBrowserErrorPage(s.page.url())) {
     result = failedNavigationWords('reload', s, reloading)
     outcome = 'failed'
