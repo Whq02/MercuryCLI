@@ -454,6 +454,13 @@ console.log('── §7d a Windows uninstall run from the install it removes han
   const deferredLines = formatUninstallReport(inUse, deferred).split('\n')
   check('in use: the report says each goes once the command has ended',
     deferredLines[0] === `removed once this command has ended (this Mercury runs from it until then): the Mercury versions in ${inUse.versionsDir}` && deferredLines[1] === `removed once this command has ended: ${inUse.shimPath}` && deferredLines[2] === `removed once this command has ended: ${join(inUse.binDir, 'mercury')}`, deferredLines.join(' | '))
+  const beside = mkInUse('inuse-beside', true)
+  const mine = join(beside.versionsDir, 'notes.md')
+  writeFileSync(mine, 'a file of the user\'s\n')
+  const besideDeferred = uninstallLayout(beside, { runningFrom: join(beside.versionsDir, '9.9.0-beta.1'), removeAfterExit: () => true })
+  const besideLine = formatUninstallReport(beside, besideDeferred).split('\n')[0] ?? ''
+  check('in use, with a file of the user\'s beside the versions: the helper is not handed it, and the line says the other files are left as found (the removal at once says so; versionsDirLine in src/platform/update-channel/installLayout.ts)',
+    !besideDeferred.afterExit.includes(mine) && besideLine === `removed once this command has ended (this Mercury runs from it until then): the Mercury versions in ${beside.versionsDir} (its other files are left as found)`, besideLine)
   const noHelper = uninstallLayout(inUse, { runningFrom: home, removeAfterExit: () => false })
   check('in use and no helper could start: the launchers go at once and the versions are removed as far as they can be',
     noHelper.afterExit.length === 0 && noHelper.removedSetMembers.length === 2 && !existsSync(inUse.shimPath) && noHelper.removedVersionsDir && !existsSync(inUse.versionsDir))

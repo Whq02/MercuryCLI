@@ -18,6 +18,8 @@ import { classifyModelRoute, providerDisplayName } from '../../../models/roads/r
 import type { DesktopBounds, DesktopDriver, DesktopPoint } from '../../../integrations/desktop/driver.js'
 import {
   DESKTOP_SHOTS_KEEP,
+  type DesktopFrame,
+  chooseFrame,
   imageRefusedFor,
   noteScreenshot,
   pruneDesktopShots,
@@ -82,6 +84,7 @@ export async function takeScreenshot(
   publish = true,
   sameMessage: ReadonlySet<string> = new Set(),
   compareMap?: ScreenMap | null,
+  kept: DesktopFrame | null = null,
 ): Promise<Shot> {
   const displays = await driver.displays()
   if (!displays.ok) return { ok: false, aborted: false, text: faultText('screenshot', displays.error) }
@@ -94,9 +97,14 @@ export async function takeScreenshot(
     const frame = framePixel(map, context.messages ?? [], region.x, region.y, sameMessage)
     if (!frame.ok) return { ok: false, aborted: false, text: frame.text }
   }
-  const front = region === undefined && wanted === undefined && !full ? await driver.frontmostApplication() : null
+  const held = kept?.displayId === undefined ? undefined : list.find(display => display.id === kept.displayId)
+  const gone = kept?.displayId !== undefined && held === undefined
+  if (gone) chooseFrame(owner, null)
+  const frame = gone ? null : kept
+  const asked = wanted ?? held?.index
+  const front = region === undefined && asked === undefined && !full ? await driver.frontmostApplication() : null
   if (front && (!front.ok || !front.value.bounds)) return { ok: false, aborted: false, text: 'screenshot failed: the front window frame is unavailable — use full:true for the display' }
-  let index = region !== undefined ? map?.display : wanted
+  let index = region !== undefined ? map?.display : asked
   let window: DesktopBounds | undefined
   if (front?.ok && front.value.bounds) {
     const frames = list.map(display => ({ display, bounds: windowOnDisplay(front.value.bounds!, display) })).filter(frame => frame.bounds !== undefined).sort((a, b) => b.bounds!.width * b.bounds!.height - a.bounds!.width * a.bounds!.height)
@@ -118,7 +126,8 @@ export async function takeScreenshot(
   }
   let captured: Awaited<ReturnType<typeof settledCapture>>
   try {
-    captured = await settledCapture(driver, display, signal, settleMs, region, map, observe, window)
+    const acted = observe === undefined && settleMs > 0 && held !== undefined ? await driver.frontmostApplication() : null
+    captured = await settledCapture(driver, display, signal, settleMs, region, map, observe ?? (acted?.ok ? acted.value.bounds ?? undefined : undefined), window)
     if (front?.ok) {
       const after = await driver.frontmostApplication()
       if (!after.ok || !sameWindow(front.value, after.value)) return { ok: false, aborted: false, text: 'screenshot failed: the front window changed during capture — re-issue' }
@@ -127,7 +136,7 @@ export async function takeScreenshot(
     return { ok: false, aborted: signal.aborted, text: `screenshot failed: ${error instanceof Error ? error.message : String(error)}` }
   }
   const capture = captured.capture
-  const factor = requestedScale ?? (window ? 0.5 : region ? 1 : Number((1 / display.scale).toFixed(4)))
+  const factor = requestedScale ?? frame?.scale ?? (window ? 0.5 : region ? 1 : Number((1 / display.scale).toFixed(4)))
   const sharp = await getImageProcessor()
   const scaled = factor === 1 ? capture.png : await sharp(capture.png).resize(Math.max(1, Math.round(capture.width * factor)), Math.max(1, Math.round(capture.height * factor)), { fit: 'fill' }).png().toBuffer()
   const dimensions = imageDimensionsFromHeader(scaled)
