@@ -1,6 +1,7 @@
-import React from 'react'
+import React, { useCallback, useSyncExternalStore } from 'react'
 import { Box, Text } from '../../themedRenderer.js'
-import { useVitals } from '../../app-state/vitalsBus.js'
+import { pokeVitals, useVitals } from '../../app-state/vitalsBus.js'
+import { useLoad } from '../../effects/effects.js'
 import { useCompactWorkCounts, compactWorkSummaryText } from '../useFocusedWork.js'
 import { countOperatorTurns } from '../../../engine/message-shapes/operatorTurns.js'
 import { formatSessionCost } from '../../../models/roads/spendSpelling.js'
@@ -9,14 +10,33 @@ import { renderModelName } from '../../../models/catalogue/engineModel.js'
 import { hasSeatLive } from '../../../engine/connector/seatLive.js'
 import { statusLine } from '../../chat/SwitchboardTagBar.js'
 import { formatTokens } from '../../../platform/text/format.js'
+import { getGitState } from '../../../platform/git/git.js'
+import { passedOver } from '../../../platform/errors/passedOver.js'
 import { KeyValueGrid, SectionHeader, type KVRow } from '../../widgets/components.js'
-import { getFocusedSessionConnector } from '../../../engine/connector/focusedConnector.js'
+import { getFocusedSessionConnector, subscribeThroughFocused } from '../../../engine/connector/focusedConnector.js'
 
 export function CompactSessionOverview(): React.ReactNode {
   const counts = useCompactWorkCounts()
   const snapshot = useVitals(s => s.sessions)
   const refreshedAt = useVitals(s => s.refreshedAt)
   const git = useVitals(s => s.git)
+  const subscribeModel = useCallback(
+    (listener: () => void) =>
+      subscribeThroughFocused((focused, notify) => focused.subscribeModel(notify))(listener),
+    [],
+  )
+  const fileCounterStamp = (): string => {
+    const current = getFocusedSessionConnector().usage()
+    return `${current.totalLinesAdded}:${current.totalLinesRemoved}`
+  }
+  const fileCounters = useSyncExternalStore(subscribeModel, fileCounterStamp, fileCounterStamp)
+  useLoad(signal => {
+    void getGitState({ untrackedFiles: 'normal', fresh: true })
+      .then(() => {
+        if (!signal.aborted) pokeVitals()
+      })
+      .catch(passedOver)
+  }, [fileCounters])
   const connector = getFocusedSessionConnector()
   const records = connector.records()
   const model = connector.modelFacts()
