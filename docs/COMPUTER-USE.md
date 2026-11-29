@@ -257,6 +257,16 @@ driver. Other platforms and older packs without the optional idle read use the
 local composer signal; they do not claim to detect typing in another process or
 application.
 
+The quiet is the operator's. Inside a `sequence`, a key that one of its own
+`key` steps sent is not counted against it, so the step after a `key` step does
+not wait 1400 ms for Mercury's own key. Everything else is counted as before:
+the first input of every call, and any input after typed text, a held key or a
+click with a modifier. macOS reports one idle time for the whole keyboard, so a
+key the operator presses while Mercury's own key is being sent, or within the
+time that send took after it, cannot be told from Mercury's key and does not
+hold the next step (a few tens of milliseconds around that key). A key pressed
+any later holds the next input for the full 1400 ms.
+
 A challenge is your call, never a refusal. A reCAPTCHA, hCaptcha or
 Turnstile widget named in the accessibility tree is a note on `tree`, `find`
 and `read` results (“the page carries a captcha widget”) and never stops an
