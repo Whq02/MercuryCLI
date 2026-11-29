@@ -11,7 +11,7 @@ import { startFixtureApi } from '../lib/fixtureApi.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
-const SENTENCE = 'The Concourse coordinator has been removed, so --coordinator-on and --coordinator-off change nothing: n on the board starts a session.'
+const SENTENCE = 'The Session Manager coordinator has been removed, so --coordinator-on and --coordinator-off change nothing: n on the board starts a session.'
 const MODEL = 'claude-opus-4-8'
 const ANSWER = 'COORDINATOR-REMOVED-ANSWER'
 const KEYS = {

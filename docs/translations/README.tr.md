@@ -8,7 +8,7 @@ Web sitesi: [mercury-cli.ai](https://mercury-cli.ai) · Depo: [github.com/Whq02/
 
 Bir ajan dosyaları okur ve düzenler, shell komutları çalıştırır, testlerde ve hata ayıklayıcılarda adım adım ilerler ve sonuçları denetler. Model sağlayıcısını, modeli ve ajanın neler yapabileceğini siz seçersiniz:
 
-- **Çoklu oturum Concourse ve yalıtılmış worktree'ler:** Session Concourse'ta (`/concourse`) birden fazla oturumu yan yana çalıştırın ve paralel işleri farklı sağlayıcılardan crewmate'lere (`Crewmate`), yalıtılmış `git worktree` kopyalarında ve proje dosyası kiralamalarıyla (project file leases) devredin; böylece paralel ajanlar birbirlerinin dosyalarının üzerine yazmaz.
+- **Çoklu oturum Session Manager ve yalıtılmış worktree'ler:** Session Manager'de (`/concourse`) birden fazla oturumu yan yana çalıştırın ve paralel işleri farklı sağlayıcılardan crewmate'lere (`Crewmate`), yalıtılmış `git worktree` kopyalarında ve proje dosyası kiralamalarıyla (project file leases) devredin; böylece paralel ajanlar birbirlerinin dosyalarının üzerine yazmaz.
 - **22 model sağlayıcı, `/llmhost` ve `/localsetup`:** 22 sağlayıcının tamamında aynı anda oturum açık tutun (OpenAI, Anthropic, Google Gemini, DeepSeek, Moonshot/Kimi, Z.AI/GLM, OpenRouter, Hugging Face, xAI/Grok, Meta/Muse, Mistral, Nous Portal, OpenCode Zen, Qwen, MiniMax, Together AI, Cohere, Groq, Cerebras, Fireworks AI, Melious AI, OrcaRouter) ve sohbetin ortasında sağlayıcı ile modeli değiştirin. `/llmhost` komutunu açarak bir model seçin, quantization durumunu, `conversations × context` bölümünü ve düşünme (thinking) düzeyini inceleyin; modeli kiralık bir GPU'da (Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda veya DigitalOcean), kendi bilgisayarınızda (`mercury host`) ya da mevcut bir sunucuda çalıştırın. `/tensorfold` ile TensorFold üzerinde yerel bir model çalıştırın ([docs/TENSORFOLD.md](../TENSORFOLD.md)), ya da `/localsetup` komutuyla LM Studio, vLLM ve llama.cpp yanında Ollama'yı kurun veya bağlayın.
 - **Mneme hibrit RAG proje belleği:** cihaz üzerinde çalışan 118 MB'lık BGE semantic embedding modelini (`bge-base-en-v1.5`) kullanır; bunun yanında BM25 kelime sıralaması ve alıntı takibi, kelimesi kelimesine sabitlenmiş kurallar, dal farkındalıklı başlangıç bağlamı, yazma anında çelişki denetimleri, oturum devir notları ve `/memory page` tarayıcı grafiği bulunur.
 - **Derleyici, AST ve DAP hata ayıklama araçları:** LSP kod zekâsını ve önizlemeli yeniden düzenlemeleri (`LspRead`, `LspRename`, `LspMoveSymbol`, `LspMoveFile`, `LspCodeAction`, `LspFormat`), 57 dilli tree-sitter AST yapısal aramasını ve yeniden yazmayı (`AstSearch`, `AstEdit`), başarısız Python, Node, Go ve Rust testlerinin içine adım adım girmek için yerleşik bir Debug Adapter Protocol (`Debug`) hata ayıklayıcısını (`debugpy`, `js-debug`, `lldb`, `gdb`, `dlv`) ve kalıcı Python ile JavaScript `Eval` hücrelerini bağlar.
@@ -175,7 +175,7 @@ Normal bir etkileşimli başlatma ana ekranı açar. Ekranda on menü girdisi bu
 - **Health Check**, kurulumu denetler.
 - **Saturn Scheduler**, oturumları zamanlar. Bkz. [docs/SATURN.md](../SATURN.md).
 - **Logins**, sağlayıcı hesaplarını bağlar.
-- **Session Concourse**, geçerli projenin oturum listesini açar.
+- **Session Manager**, geçerli projenin oturum listesini açar.
 - **Sessions · Projects**, bir oturum veya depo seçmenizi sağlar.
 
 Menü girdileri ana ekranın üzerinde açılır ve `Esc`, seçtiğiniz girdiye geri döndürür. Oturum listesi ayrı bir ekranda açılır ve `Shift+→` ile de erişilebilir. Bir prompt argümanı, `--continue` veya `--resume` sizi doğrudan sohbete götürür.
@@ -186,7 +186,7 @@ Boot Menu'nün Performance bölümünde bir Motion ayarı bulunur: `auto`, `full
 
 Agents altındaki Crewmates anahtarı, yeni oturumların Crewmate aracını alıp almayacağını belirler. Anahtarı kapatmak aracı kaldırır; o türde iş başlatma girişimleri aynı açıklamayı döndürür. Bir oturum içinde `/crewmates on|off`, ayarı bir sonraki tur sınırında değiştirir.
 
-## Günlük döngü: Session Concourse, git worktree'ler ve crewmate'ler
+## Günlük döngü: Session Manager, git worktree'ler ve crewmate'ler
 
 ### Oturum başlatma ve worktree'leri yalıtma
 
@@ -208,7 +208,7 @@ Değişiklikleri `/diff` ile kaynak, dosya ve hunk bazında inceleyin. `! <comma
 
 Tüm sohbetleri kapatmak sizi ana ekrana döndürür. Oturum listesi olmadan yalnızca ana ekran ve sohbet için `--chat` kullanın. `--concourse-off` bu tercihi sonraki başlatmalar için kaydeder; `--concourse-on` veya `/config` bunu yeniden açar.
 
-### Session Concourse'ta oturumları yönetme
+### Session Manager'de oturumları yönetme
 
 Ana ekrandan `/concourse` veya `Shift+→` ile oturum listesini açın. Önce geçerli projenin çalışan oturumlarını, ardından çalışmayan kayıtlı sohbetleri, en yenisi önce olacak biçimde gösterir.
 

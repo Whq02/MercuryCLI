@@ -47,7 +47,7 @@ session's roster and every road that would spawn
 one from inside the session (the tool, a skill that forks,
 the fleet tools) answers one receipt:
 "crewmates are off for this session — /crewmates on, or the boot menu's Agents section".
-The concourse itself
+The Session Manager itself
 keeps launching sessions; the switch is per focused session.
 
 Inside a session, `/crewmates on|off` prints its
@@ -350,10 +350,7 @@ background run alike: the wait names a ceiling (at most an hour, the same as
 the session's own) and ends the moment the shells that crewmate launched
 settle, so the notice is read at that boundary and never after a full timer.
 `/crew` shows the directory with presence and external seat attach/detach.
-To use an installed ACP v1 agent, run `/crew attach opencode`, `/crew attach goose`, or
-`/crew attach devin`. For Devin, **Logins/Keys → Devin CLI (external agent)** opens the CLI’s
-own sign-in when `devin` is installed (when it is not, the row says so and opens
-nothing); Mercury does not store that credential or add a Devin model to `/model`.
+To use an installed ACP v1 agent, run `/crew attach opencode` or `/crew attach goose`.
 Send work with `/crew send <seat-id> <prompt>`, read the last reply with `/crew seats`,
 and interrupt it with `/crew cancel <seat-id>`. The agent runs its own tools; Mercury
 shows the permission requests it sends.
@@ -365,9 +362,9 @@ A saved conversation reopens with its recorded crewmate rows and work. An
 unknown stored crewmate type resumes as `mercury-crew`; the two built-in types
 and your custom definitions are the choices for a fresh launch.
 
-## The concourse
+## The Session Manager
 
-The Session Concourse (the board of the project you are in: the chosen
+The Session Manager (the board of the project you are in: the chosen
 session's live view beside the session list with its running sessions, its
 parked chats and `needs you`, switching into a row, the live tiles, the
 navigation strip that walks only the screens that exist, and how chats are

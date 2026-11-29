@@ -165,7 +165,7 @@ try {
     check(
       'a branch copy whose own sitting wrote only a notice under the copied reply: the session is still the branch\'s own, never its source\'s, and the conversation ends on the copied reply',
       seen !== null && seen.sessionId === branch.id && seen.lastTurn === scene.end && (seen.interruption ?? 'none') === 'none',
-      'walkTranscriptFile in src/sessions/resume/conversationRecovery.ts must answer with the session of the last row of the elected line: a resume writes into the file of the session it is told',
+      "walkTranscriptFile in src/sessions/resume/conversationRecovery.ts must answer with the session the file's name says: a resume writes into the file of the session it is told",
       j({ sessionId: seen?.sessionId, branch: branch.id, source: scene.sid, endsOnEnd: seen?.lastTurn === scene.end, interruption: seen?.interruption }),
     )
   }

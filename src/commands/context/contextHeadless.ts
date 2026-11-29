@@ -213,7 +213,7 @@ export function renderContextUsageMarkdown(data: ContextData): string {
 export async function call(
   _args: string,
   context: ToolUseContext,
-): Promise<{ type: 'text'; value: string }> {
+): Promise<{ type: 'text'; value: string; markdown: true }> {
   const rawDefs = context.options.agentDefinitions
   const agentDefinitions: AgentDefinitionsResult = {
     activeAgents: rawDefs.activeAgents,
@@ -246,5 +246,6 @@ export async function call(
   return {
     type: 'text',
     value: renderContextUsageMarkdown(data),
+    markdown: true,
   }
 }

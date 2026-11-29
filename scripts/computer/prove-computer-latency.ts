@@ -177,6 +177,21 @@ section('E1: a sequence asks which application is in front once a step and once 
 
   reset()
   frontNow = browser
+  afterFirstKey = terminal
+  driver.ownTerminalApplication = async () => ({ ok: true, value: { ...terminal, tty: '/dev/ttys001' } })
+  const byTty = await runTyped({ action: 'sequence', steps: [{ action: 'key', key: 'Enter' }, { action: 'type', text: 'hello' }], capture: false, settleMs: 0 })
+  driver.ownTerminalApplication = async (...args) => { counts.own++; return origOwn(...args) }
+  check("the same where the terminal's window is told by its tty: the refusal's sentence ends before the tty line, which keeps a line of its own", byTty.outcome === 'failed' && byTty.result === ['sequence 1/2 completed · type refused: the application in front is the terminal running this session — a keystroke there would land in this conversation; switch to the target application first; nothing further done', 'Window ownership checked by tty.', `key Enter · ${facts(terminal)}`].join('\n') && counts.typed === 0, `${byTty.result} — the closing words join the refusal's first line: sequenceRoad in src/tools/computer/roads/sequence.ts`)
+  reset()
+  frontNow = browser
+  const doorWords = 'Blocked by the review policy:\n- no typing into Notes\n- ask the owner first'
+  let asked = 0
+  const door = (async (_tool: unknown, input: unknown) => (++asked === 2 ? { behavior: 'deny', message: doorWords, decisionReason: { type: 'other', reason: doorWords } } : { behavior: 'allow', updatedInput: input })) as unknown as typeof allowEverything
+  const byDoor = await runTyped(twoKeys, context, door)
+  check("a refusal of several lines that are the door's own words stays whole, the closing words after its last line", byDoor.outcome === 'failed' && byDoor.result === [`sequence 1/2 completed · ${doorWords}; nothing further done`, `key Enter · ${facts(browser)}`].join('\n'), `${byDoor.result} — only the tool's own tty line is set after the closing words: sequenceRoad in src/tools/computer/roads/sequence.ts`)
+
+  reset()
+  frontNow = browser
   afterFirstKey = editor
   const denyEditor = toolContext({ deny: ['Computer(app:com.example.Editor)'] })
   const tookFront = await runTyped(twoKeys, denyEditor)

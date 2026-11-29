@@ -8,7 +8,7 @@ Mercury CLI（mercury-cli.ai，npm 包 `mercury-tech-cli`）在终端里运行 A
 
 智能体会读取和编辑文件、运行 shell 命令、逐步执行测试和调试器，并检查结果。你可以选择模型服务商、模型，以及允许智能体做哪些事：
 
-- **多会话 Concourse 与隔离的工作树：** 可以在 Session Concourse（`/concourse`）上并排运行多个会话，并把并行工作委派给跨服务商的 crewmate（`Crewmate`）。它们在隔离的 `git worktree` 检出副本中工作，并借助项目文件租约，让并行的智能体不会相互覆盖。
+- **多会话 Session Manager 与隔离的工作树：** 可以在 Session Manager（`/concourse`）上并排运行多个会话，并把并行工作委派给跨服务商的 crewmate（`Crewmate`）。它们在隔离的 `git worktree` 检出副本中工作，并借助项目文件租约，让并行的智能体不会相互覆盖。
 - **22 个模型服务商、`/llmhost` 与 `/localsetup`：** 可以同时保持全部 22 个服务商处于登录状态（OpenAI、Anthropic、Google Gemini、DeepSeek、Moonshot/Kimi、Z.AI/GLM、OpenRouter、Hugging Face、xAI/Grok、Meta/Muse、Mistral、Nous Portal、OpenCode Zen、Qwen、MiniMax、Together AI、Cohere、Groq、Cerebras、Fireworks AI、Melious AI、OrcaRouter），并在对话中切换服务商和模型。打开 `/llmhost` 即可选择模型、查看其量化方式、`conversations × context` 的划分方式和思考等级，然后在租用的 GPU（Runpod、Vast.ai、Lambda、Hugging Face Inference Endpoints、Hyperstack、Verda 或 DigitalOcean）上、在你自己的电脑（`mercury host`）上，或在已有的服务器上运行。也可以通过 `/tensorfold` 在 TensorFold 上运行本地模型（[docs/TENSORFOLD.md](../TENSORFOLD.md)），或运行 `/localsetup`，安装或连接 Ollama，与 LM Studio、vLLM 和 llama.cpp 并列使用。
 - **Mneme 混合 RAG 项目记忆：** 使用设备端的 118 MB BGE 语义嵌入模型（`bge-base-en-v1.5`），并包含 BM25 词语排序与引用追踪、逐字保留的置顶规则、感知分支的启动上下文、写入时的矛盾检查、会话交接笔记，以及 `/memory page` 浏览器图谱。
 - **编译器、AST 与 DAP 调试工具：** 接入 LSP 代码智能和可预览的重构（`LspRead`、`LspRename`、`LspMoveSymbol`、`LspMoveFile`、`LspCodeAction`、`LspFormat`），支持 57 种语言的 tree-sitter AST 结构化搜索与改写（`AstSearch`、`AstEdit`），并提供内置的 Debug Adapter Protocol（`Debug`）调试器（`debugpy`、`js-debug`、`lldb`、`gdb`、`dlv`），用于单步进入失败的 Python、Node、Go 和 Rust 测试，另有可持久化的 Python 与 JavaScript `Eval` 单元格。
@@ -175,7 +175,7 @@ echo 'export PATH="$HOME/.mercury/bin:$PATH"' >> ~/.zshrc
 - **Health Check** 检查安装状态。
 - **Saturn Scheduler** 用于调度会话。参见 [docs/SATURN.md](../SATURN.md)。
 - **Logins** 用于连接服务商账户。
-- **Session Concourse** 打开当前项目的会话列表。
+- **Session Manager** 打开当前项目的会话列表。
 - **Sessions · Projects** 让你选择会话或仓库。
 
 菜单项会覆盖在首页之上打开，按 `Esc` 可返回你刚才选择的菜单项。会话列表在单独的界面中打开，也可以按 `Shift+→` 打开。若带有提示词参数，或使用 `--continue` 或 `--resume`，则会直接进入对话。
@@ -186,7 +186,7 @@ Boot Menu 的 Performance 区域包含一项 Motion 设置：`auto`、`full`、`
 
 在 Agents 下，Crewmates 开关决定新会话能否获得 Crewmate 工具。关闭该开关会移除这一工具；尝试启动该类工作时，将返回相同的说明。在会话中，`/crewmates on|off` 会在下一个轮次边界更改设置。
 
-## 日常流程：Session Concourse、git 工作树与 crewmate
+## 日常流程：Session Manager、git 工作树与 crewmate
 
 ### 启动会话并隔离工作树
 
@@ -208,7 +208,7 @@ Boot Menu 的 Performance 区域包含一项 Motion 设置：`auto`、`full`、`
 
 关闭所有对话后会返回首页。使用 `--chat` 只显示首页和对话，不显示会话列表。`--concourse-off` 会把这一偏好保存下来，供之后的启动使用；`--concourse-on` 或 `/config` 可将其重新开启。
 
-### 在 Session Concourse 上管理会话
+### 在 Session Manager 上管理会话
 
 在首页上使用 `/concourse` 或 `Shift+→` 打开会话列表。列表会先显示当前项目中正在运行的会话，然后按从新到旧的顺序显示未在运行的已保存对话。
 

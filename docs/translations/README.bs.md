@@ -8,7 +8,7 @@ Web stranica: [mercury-cli.ai](https://mercury-cli.ai) · Repozitorij: [github.c
 
 Agent čita i uređuje datoteke, izvršava shell naredbe, korača kroz testove i debugere te provjerava rezultate. Vi birate dobavljača modela, model i to šta agent smije da radi:
 
-- **Više sesija u Session Concourse-u i izolovani worktree-ovi:** pokrenite više sesija jednu pored druge u Session Concourse-u (`/concourse`) i delegirajte paralelni rad crewmate-ovima od različitih dobavljača (`Crewmate`) u izolovanim `git worktree` kopijama, uz zakupe datoteka projekta (file leases) da se paralelni agenti međusobno ne bi prepisivali.
+- **Više sesija u Session Manager-u i izolovani worktree-ovi:** pokrenite više sesija jednu pored druge u Session Manager-u (`/concourse`) i delegirajte paralelni rad crewmate-ovima od različitih dobavljača (`Crewmate`) u izolovanim `git worktree` kopijama, uz zakupe datoteka projekta (file leases) da se paralelni agenti međusobno ne bi prepisivali.
 - **22 dobavljača modela, `/llmhost` i `/localsetup`:** držite svih 22 dobavljača prijavljeno istovremeno (OpenAI, Anthropic, Google Gemini, DeepSeek, Moonshot/Kimi, Z.AI/GLM, OpenRouter, Hugging Face, xAI/Grok, Meta/Muse, Mistral, Nous Portal, OpenCode Zen, Qwen, MiniMax, Together AI, Cohere, Groq, Cerebras, Fireworks AI, Melious AI, OrcaRouter) i mijenjajte dobavljača i model usred razgovora. Otvorite `/llmhost` da odaberete model, provjerite njegovu kvantizaciju, raspodjelu `conversations × context` i nivo razmišljanja, pa ga pokrenite na iznajmljenom GPU-u (Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda ili DigitalOcean), na vašem računaru (`mercury host`) ili na postojećem serveru. Pokrenite lokalni model na TensorFold-u uz `/tensorfold` ([docs/TENSORFOLD.md](../TENSORFOLD.md)), ili pokrenite `/localsetup` da instalirate Ollamu ili je povežete uz LM Studio, vLLM i llama.cpp.
 - **Mneme hibridna RAG memorija projekta:** koristi semantički embedding model BGE od 118 MB koji radi na uređaju (`bge-base-en-v1.5`), uz rangiranje riječi po BM25 i praćenje citata, doslovno zakačena pravila, početni kontekst svjestan grane, provjere proturječnosti u trenutku upisa, bilješke za predaju između sesija i graf u pregledniku (`/memory page`).
 - **Alati za kompajler, AST i DAP debugiranje:** povezuje LSP inteligenciju koda i refaktoriranje uz pregled (`LspRead`, `LspRename`, `LspMoveSymbol`, `LspMoveFile`, `LspCodeAction`, `LspFormat`), pretragu i prepisivanje strukture tree-sitter AST-a za 57 jezika (`AstSearch`, `AstEdit`), ugrađeni debugger Debug Adapter Protocol (`Debug`) (`debugpy`, `js-debug`, `lldb`, `gdb`, `dlv`) za korak-po-korak ulazak u neuspjele testove u Pythonu, Node-u, Go-u i Rust-u, te trajne `Eval` ćelije u Pythonu i JavaScriptu.
@@ -175,7 +175,7 @@ Uobičajeno interaktivno pokretanje otvara početni ekran. Ima deset stavki meni
 - **Health Check** provjerava instalaciju.
 - **Saturn Scheduler** zakazuje sesije. Pogledajte [docs/SATURN.md](../SATURN.md).
 - **Logins** povezuje naloge dobavljača.
-- **Session Concourse** otvara listu sesija tekućeg projekta.
+- **Session Manager** otvara listu sesija tekućeg projekta.
 - **Sessions · Projects** omogućava da odaberete sesiju ili repozitorij.
 
 Stavke menija otvaraju se preko početnog ekrana, a `Esc` vas vraća na stavku koju ste odabrali. Lista sesija otvara se na zasebnom ekranu, dostupnom i pomoću `Shift+→`. Argument prompta, `--continue` ili `--resume` vode vas direktno do razgovora.
@@ -186,7 +186,7 @@ Odjeljak Performance u Boot Menu-ju sadrži postavku Motion: `auto`, `full`, `re
 
 Pod Agents, prekidač Crewmates određuje da li nove sesije dobijaju alat Crewmate. Isključivanje prekidača uklanja taj alat; pokušaji pokretanja te vrste posla vraćaju isto objašnjenje. Unutar sesije, `/crewmates on|off` mijenja postavku na početku sljedeće ture (turn).
 
-## Svakodnevni tok: Session Concourse, git worktree-ovi i crewmate-ovi
+## Svakodnevni tok: Session Manager, git worktree-ovi i crewmate-ovi
 
 ### Pokretanje sesije i izolovanje worktree-ova
 
@@ -208,7 +208,7 @@ Pregledajte izmjene pomoću `/diff`, po izvoru, datoteci i hunku. `! <command>` 
 
 Zatvaranje svih razgovora vraća vas na početni ekran. Koristite `--chat` za samo početni ekran i razgovor, bez liste sesija. `--concourse-off` čuva tu postavku za buduća pokretanja; `--concourse-on` ili `/config` je ponovo uključuje.
 
-### Upravljanje sesijama u Session Concourse-u
+### Upravljanje sesijama u Session Manager-u
 
 Listu sesija otvorite pomoću `/concourse` ili `Shift+→` s početnog ekrana. Prvo prikazuje aktivne sesije tekućeg projekta, a zatim sačuvane razgovore koji nisu aktivni, od najnovijeg.
 

@@ -3,6 +3,7 @@ import { usePublish } from '../effects/effects.js';
 import { MercuryTurnRollup } from './MercuryTurnRollup.js';
 import type { ToolUseConfirm } from '../../permissions/cards/PermissionRequest.js';
 import { SpinnerWithVerb } from '../spinner/Spinner.js';
+import { CrewmateStatusRow } from '../spinner/CrewmateStatusRow.js';
 import { adoptSeatTurnStart } from '../spinner/seatClock.js';
 import { StreamingHoldRow } from '../spinner/StreamingHoldRow.js';
 import type { SpinnerMode } from '../spinner/spinnerMode.js';
@@ -18,7 +19,7 @@ import { getTipToShowOnSpinner, recordShownTip } from '../tips/tipScheduler.js';
 import { useAppState } from '../app-state/AppState.js';
 import type { AppState } from '../app-state/AppStateStore.js';
 import type { Message, ProgressMessage, UserMessage } from '../../engine/message-shapes/message.js';
-import { activeToolVerb } from '../cockpit/toolVerb.js';
+import { activeToolVerb, lastToolKind } from '../cockpit/toolVerb.js';
 import { publishTurnSignals, turnEndedInError } from '../cockpit/turnSignals.js';
 import type { FileStateCache } from '../../platform/files/fileStateCache.js';
 import { extractTag, getUserMessageText } from '../../engine/messages/messages.js';
@@ -27,6 +28,7 @@ import { crossProviderNote, settlePendingAtBoundary } from '../../models/catalog
 import type { FocusedInputDialog } from './focusedDialog.js';
 import type { ToolJSXState } from './useChatDialogs.js';
 import { passedOver } from '../../platform/errors/passedOver.js';
+import { useViewedCrewmate } from '../tasks/useCrewmateView.js';
 
 const getFocusedLiveResponseChars = (): number => {
   const connector = getFocusedSessionConnector();
@@ -304,6 +306,7 @@ export function useChatStatusStrip({
   seatPausedMsRef: React.RefObject<number>;
   seatPauseStartRef: React.RefObject<number | null>;
 }) {
+  const viewedCrewmate = useViewedCrewmate();
   const viewInProgressToolUseIDs = seatLive.inProgressToolUseIDs;
   const viewStreamMode: SpinnerMode =
     seatLive.phase === 'thinking' ? 'thinking' : seatLive.phase === 'tool' ? 'tool-use' : seatLive.phase === 'compacting' || seatLive.phase === 'waiting' ? 'requesting' : 'responding';
@@ -346,10 +349,12 @@ export function useChatStatusStrip({
     for (const id of viewInProgressToolUseIDs) if (!sleeping.has(id)) return false;
     return true;
   }, [viewInProgressToolUseIDs, messages]);
-  const spinnerSlotReserved = (!toolJSX || toolJSX.showSpinner === true) &&
-    toolUseConfirmQueue.length === 0 &&
-    (isLoading || isStopping || sendingSinceMs !== null) &&
-    !onlySleepToolActive;
+  const dialogAllowsSpinner = (!toolJSX || toolJSX.showSpinner === true) && toolUseConfirmQueue.length === 0;
+  const spinnerSlotReserved = viewedCrewmate !== null
+    ? dialogAllowsSpinner
+    : dialogAllowsSpinner &&
+      (isLoading || isStopping || sendingSinceMs !== null) &&
+      !onlySleepToolActive;
   const showSpinner = spinnerSlotReserved && (
     !textActive || streamingSuppressed
   );
@@ -357,9 +362,15 @@ export function useChatStatusStrip({
   const hookWaitKeys = useMemo(() => [...viewInProgressToolUseIDs], [viewInProgressToolUseIDs]);
   const compactSeatStatus = isCompact && hasSeatLive(focusedConnector) ? { ...focusedConnector.status(), wait: null } : null;
   const compactStatus = compactSeatStatus !== null && statusRowWarns(seatLive, compactSeatStatus) ? statusLine(seatLive, compactSeatStatus, null, true) : '';
-  const workingStatusStrip = <Box flexDirection="column">
+  const workingStatusStrip = viewedCrewmate !== null ? (
+    <Box flexDirection="column">
+      {spinnerSlotReserved ? (
+        <CrewmateStatusRow key={`crew:${viewedCrewmate.taskId}`} crewmate={viewedCrewmate} compact={isCompact} verbose={verbose} />
+      ) : null}
+    </Box>
+  ) : <Box flexDirection="column">
     {showSpinner || (isCompact && spinnerSlotReserved) ? (
-      <SpinnerWithVerb compact={isCompact} compactWarning={compactStatus !== '' && compactStatus !== 'ready'} mode={viewStreamMode}
+      <SpinnerWithVerb key="lead" compact={isCompact} compactWarning={compactStatus !== '' && compactStatus !== 'ready'} mode={viewStreamMode}
         loadingStartTimeRef={seatStartTimeRef}
         totalPausedMsRef={seatPausedMsRef}
         pauseStartTimeRef={seatPauseStartRef}
@@ -378,6 +389,7 @@ export function useChatStatusStrip({
         activeToolCount={viewInProgressToolUseIDs.size}
         activeToolLabel={activeToolVerb(messages, viewInProgressToolUseIDs)}
         waitingOnCrewmates={seatLive.phase === 'waiting'}
+        lastToolKind={lastToolKind(messages)}
         leaderIsIdle={!isLoading}
       />
     ) : spinnerSlotReserved ? <StreamingHoldRow loadingStartTimeRef={seatStartTimeRef} totalPausedMsRef={seatPausedMsRef} pauseStartTimeRef={seatPauseStartRef} responseLengthRef={responseLengthRef} outputTokensRef={outputTokensRef} liveTurnFactsRef={liveTurnFactsRef} /> : null}

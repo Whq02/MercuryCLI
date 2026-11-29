@@ -16,13 +16,13 @@ function ConcourseLockup(): React.ReactNode {
   if (ramp.length <= 1) {
     return (
       <Text bold color={t.info} wrap="truncate-end">
-        MERCURY — SESSION CONCOURSE
+        MERCURY — SESSION MANAGER
       </Text>
     )
   }
   return (
     <Text wrap="truncate-end">
-      {rampSegments('MERCURY — SESSION CONCOURSE', ramp).map((s, i) => (
+      {rampSegments('MERCURY — SESSION MANAGER', ramp).map((s, i) => (
         <Text key={i} bold color={s.color}>
           {s.text}
         </Text>
@@ -61,7 +61,7 @@ export function ConcourseAssemblingShell({ failing, onRetry }: { failing: boolea
           </>
         ) : (
           <>
-            <Text color={t.textSecondary}>assembling the concourse…</Text>
+            <Text color={t.textSecondary}>assembling the Session Manager…</Text>
             <Text color={t.textMuted}>{escLabel}</Text>
           </>
         )}

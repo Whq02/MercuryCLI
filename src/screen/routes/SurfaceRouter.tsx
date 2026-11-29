@@ -69,7 +69,7 @@ function SurfaceCrashCard({ kind }: { kind: string }): React.ReactElement {
   return (
     <Box flexDirection="column" flexGrow={1} alignItems="center" justifyContent="center" gap={1}>
       <Text color={FAINT}>
-        {GLYPH.warn} this screen ({kind}) could not be painted — everything beneath it is untouched
+        {GLYPH.warn} this screen ({kind === 'concourse' ? 'Session Manager' : kind}) could not be painted — everything beneath it is untouched
       </Text>
       <Text color={FAINT}>crash report: {crashReportDirDisplay()}</Text>
       <Text color={FAINT}>{moves}</Text>

@@ -142,7 +142,7 @@ export async function channelStatus(roots: LayoutRoots): Promise<ChannelStatus> 
     shimPath: roots.shimPath,
     runtime: runningRuntime(),
     channelRepo: slug,
-    access: await checkChannelAccess(slug),
+    access: await checkChannelAccess(slug, parsePrivateVersion(installedVersionTruth(roots).version)),
   }
 }
 

@@ -24,6 +24,7 @@ import { getSessionId } from '../../boot/process-state/processState.js'
 import { fireHooks } from '../../integrations/event-hooks/fire.js'
 import { hookRowsOfResult } from '../../integrations/event-hooks/rows.js'
 import {
+  createCommandAnswerMessage,
   createSystemMessage,
   createUserMessage,
   extractTextContent,
@@ -372,9 +373,7 @@ async function processUserInputBase(
           return {
             messages: [
               createUserMessage({ content: promptText }),
-              createUserMessage({
-                content: `<${LOCAL_COMMAND_STDOUT_TAG}>${refusal}</${LOCAL_COMMAND_STDOUT_TAG}>`,
-              }),
+              createCommandAnswerMessage(`<${LOCAL_COMMAND_STDOUT_TAG}>${refusal}</${LOCAL_COMMAND_STDOUT_TAG}>`),
             ],
             shouldStartTurn: false,
             resultText: refusal,

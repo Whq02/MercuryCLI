@@ -146,7 +146,7 @@ export function SessionWaitingRoom({
     <Box flexDirection="column" width="100%" height={rows} overflow="hidden">
       <Box height={1} flexShrink={0} flexDirection="row" overflow="hidden">
         <Text color={t.textMuted} wrap="truncate-end">
-          {' CONCOURSE ‹ '}
+          {' SESSION MANAGER ‹ '}
           <Text color={t.accent} bold>
             {title}
           </Text>
@@ -154,7 +154,7 @@ export function SessionWaitingRoom({
         </Text>
         <Box flexGrow={1} />
         <Box flexShrink={0}>
-          <Text color={t.textMuted}>{keyHintLabel('⇧← back to the concourse ')}</Text>
+          <Text color={t.textMuted}>{keyHintLabel('⇧← back to sessions ')}</Text>
         </Box>
       </Box>
       <Box flexDirection="column" flexGrow={1} paddingX={2} marginTop={1} overflow="hidden">
@@ -191,7 +191,7 @@ export function SessionWaitingRoom({
         {failed ? (
           <Box marginTop={1} flexShrink={0}>
             <Text color={t.failureText} wrap="truncate-end">
-              ✕ {record?.reason ?? 'the launch failed'} · {keyHintLabel('⇧← back to the concourse')}
+              ✕ {record?.reason ?? 'the launch failed'} · {keyHintLabel('⇧← back to sessions')}
             </Text>
           </Box>
         ) : null}

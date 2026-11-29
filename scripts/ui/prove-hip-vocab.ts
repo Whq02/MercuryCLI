@@ -52,16 +52,14 @@ check('empty string NOT quicksilver', !isQuicksilverLine(''))
 
 section('sampleSpinnerVerb — the fresh-pick contract (less deduped)')
 {
+  const cleanWithin = (draws: readonly string[], window: number): boolean => draws.every((d, i) => !draws.slice(Math.max(0, i - window), i).includes(d))
+  const wide = Array.from({ length: 120 }, (_, i) => `qsw-${i}`)
+  const wideDraws = Array.from({ length: 400 }, () => sampleSpinnerVerb(wide))
+  check('no repeat inside the 48-draw memory window (400 draws, pool 120)', cleanWithin(wideDraws, 48))
   const pool = Array.from({ length: 40 }, (_, i) => `qsv-${i}`)
-  const draws: string[] = []
-  for (let i = 0; i < 200; i++) draws.push(sampleSpinnerVerb(pool))
-  let windowClean = true
-  for (let i = 0; i < draws.length; i++) {
-    const recent = draws.slice(Math.max(0, i - 16), i)
-    if (recent.includes(draws[i]!)) windowClean = false
-  }
-  check('no repeat inside the 16-draw memory window (200 draws, pool 40)', windowClean)
-  check('every draw is a pool member', draws.every(d => pool.includes(d)))
+  const draws = Array.from({ length: 200 }, () => sampleSpinnerVerb(pool))
+  check('a pool smaller than twice the window keeps half of itself out: no repeat inside 20 draws (200 draws, pool 40)', cleanWithin(draws, 20))
+  check('every draw is a pool member', draws.every(d => pool.includes(d)) && wideDraws.every(d => wide.includes(d)))
   const pair = ['qsv-a', 'qsv-b']
   const pairDraws = Array.from({ length: 12 }, () => sampleSpinnerVerb(pair))
   check(

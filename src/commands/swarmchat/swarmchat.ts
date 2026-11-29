@@ -2,7 +2,7 @@ import type { LocalJSXCommandCall } from '../catalogue/command.js'
 import { getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js'
 import { swarmMasterEnabled, swarmSessionEnabled, swarmStore } from '../../crew/board/seam.js'
 
-const USAGE = 'usage: /swarmchat [on|off|all|team \\<name\\>|main] — /swarmchat alone toggles board messages in the chat'
+const USAGE = 'usage: /swarmchat [on|off|all|team <name>|main] — /swarmchat alone toggles board messages in the chat'
 
 export function runSwarmchatCommand(raw: string): string {
   const words = raw.trim().split(/\s+/).filter(Boolean)

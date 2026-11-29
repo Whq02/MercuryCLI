@@ -178,6 +178,7 @@ export type UserMessage = {
   isMeta?: true
   isVisibleInTranscriptOnly?: true
   isVirtual?: true
+  asWritten?: true
   queued?: true
   heldFor?: 'compaction'
   batchUuids?: string[]
@@ -478,6 +479,7 @@ export type SystemLocalCommandMessage = {
   content: string
   level: SystemMessageLevel
   isMeta?: boolean
+  asWritten?: true
   timestamp: string
   uuid: UUID
 }

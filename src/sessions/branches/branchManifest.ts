@@ -12,6 +12,7 @@ import { encodeTranscriptLine } from '../transcripts/vnext.js'
 import type { Entry } from '../transcripts/transcriptEntries.js'
 import { isENOENT } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { bringBackups } from '../../tools/engines/change-transaction/fileHistory.js'
 
 export interface BranchManifest {
   v: 1
@@ -114,6 +115,7 @@ export function createBranchSession(args: {
       branchSessionId,
     })
     appendFileSync(branchTranscriptPath, boundary.line)
+    completeBranchSession(branchTranscriptPath)
   } catch (e) {
     if (created) unlinkSync(branchTranscriptPath)
     return { ok: false, reason: `branch write failed: ${String(e)}` }
@@ -138,6 +140,43 @@ export function createBranchSession(args: {
     return { ok: false, reason: `manifest write failed: ${String(e)}` }
   }
   return { ok: true, manifest, branchTranscriptPath, manifestPath }
+}
+
+type StoredRecord = {
+  sessionId?: string
+  payload?: { kind?: string; metaKind?: string; fields?: Record<string, unknown> & { snapshot?: { trackedFileBackups?: Record<string, { backupFileName: string | null }> } } }
+}
+
+export function completeBranchSession(branchTranscriptPath: string): number {
+  const owedKinds = ['session-brief', 'session-brief-add', 'model', 'mode', 'custom-title', 'content-replacement', 'context-collapse-commit', 'context-collapse-snapshot']
+  const branchSessionId = basename(branchTranscriptPath, '.jsonl')
+  const facts = new Map<string, Array<Record<string, unknown>>>()
+  const backups = new Set<string>()
+  let parentSessionId: string | undefined
+  for (const row of historyLines(branchTranscriptPath, 0, Infinity, historyHead(branchTranscriptPath))) {
+    let record: StoredRecord
+    try {
+      record = JSON.parse(row.toString('utf8')) as StoredRecord
+    } catch (error) {
+      passedOver(error)
+      continue
+    }
+    const { sessionId, payload } = record
+    if (sessionId === undefined || payload === undefined) continue
+    if (payload.kind === 'input' || payload.kind === 'output') parentSessionId = sessionId
+    if (payload.kind !== 'session-meta' || payload.metaKind === undefined) continue
+    if (payload.metaKind === 'file-history-snapshot') {
+      for (const backup of Object.values(payload.fields?.snapshot?.trackedFileBackups ?? {})) if (backup.backupFileName !== null) backups.add(backup.backupFileName)
+    } else if (owedKinds.includes(payload.metaKind) && payload.fields?.agentId === undefined) {
+      facts.set(sessionId, [...(facts.get(sessionId) ?? []), { ...payload.fields, type: payload.metaKind }])
+    }
+  }
+  if (parentSessionId === undefined || parentSessionId === branchSessionId) return 0
+  bringBackups(backups, parentSessionId, branchSessionId)
+  const own = new Set((facts.get(branchSessionId) ?? []).map(entry => entry.type))
+  const owed = (facts.get(parentSessionId) ?? []).filter(entry => !own.has(entry.type))
+  for (const entry of owed) appendFileSync(branchTranscriptPath, encodeTranscriptLine(branchTranscriptPath, { ...entry, sessionId: branchSessionId }).line)
+  return owed.length
 }
 
 export function readBranchManifest(branchTranscriptPath: string): BranchManifest | null {

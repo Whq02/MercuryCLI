@@ -327,7 +327,7 @@ export async function clearFocusedSession(): Promise<{ ok: true; cleared: boolea
   const marked = await markSessionClearedRidingOut(oldSessionId)
   if (unparked !== null) {
     logForDebugging(`[clear] session ${oldSessionId} is still running after its park was asked: ${unparked}`, { level: 'warn' })
-    mintImmediateReceipt('the cleared session is still running — park it from the Session Concourse', 'warning')
+    mintImmediateReceipt('the cleared session is still running — park it from the Session Manager', 'warning')
   }
   if (!marked.ok) {
     logForDebugging(`[clear] the cleared mark of session ${oldSessionId} was not saved (${marked.kind}): ${marked.error}`, { level: 'warn' })

@@ -46,7 +46,7 @@ const ALLOW: Row[] = [
   { path: 'src/crew/board/party.ts', fragment: 'joined · team', why: "The joined row names the seat's board delivery label in the owner's words." },
   ...['/swarmchat shows board posts in the chat — all, one team, or only those that name main.', '/team <name> <text> posts to one team on the board.'].map(fragment => ({ path: 'src/screen/tips/tipRegistry.ts', fragment, why: 'The spinner tips name the owner channel command and the board delivery label.' })),
   { path: 'src/commands/swarmchat/index.ts', fragment: '[on|off|all|team <name>|main]', why: 'The channel filter uses a board delivery label.' },
-  ...['usage: /swarmchat [on|off|all|team \\<name\\>|main]', 'No team ', 'teams:', 'Swarm chat · team'].map(fragment => ({ path: 'src/commands/swarmchat/swarmchat.ts', fragment, why: 'The channel controls name a board label and its available choices.' })),
+  ...['usage: /swarmchat [on|off|all|team <name>|main]', 'No team ', 'teams:', 'Swarm chat · team'].map(fragment => ({ path: 'src/commands/swarmchat/swarmchat.ts', fragment, why: 'The channel controls name a board label and its available choices.' })),
   ...['@main wake me when seat <name-or-id> posts | about', 'team posts'].map(fragment => ({ path: 'src/crew/board/waits.ts', fragment, why: 'The declared-wait grammar names the seat\'s board delivery label.' })),
   { path: 'src/tools/', fragment: null, why: "a tool's prompt.ts is its instructions to the model, not a screen" },
   { path: 'src/tools/send-message/', fragment: null, why: 'SendMessage keeps working exactly as it does now: its schema, words and results are frozen' },

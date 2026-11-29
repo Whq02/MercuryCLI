@@ -206,10 +206,6 @@ try {
       ['code span with backslash path', 'run `C:\\a\\.b\\_c` now'],
       ['fenced code block with backslash path', '```\nC:\\a\\.b\\_c\n```'],
       ['Markdown table', '| Col A | Col B |\n| --- | --- |\n| one | **two** |'],
-      ['swarmchat usage', runSwarmchatCommand('bogus')],
-      ['channel usage general', CHANNEL_USAGE.general],
-      ['channel usage team', CHANNEL_USAGE.team],
-      ['channel usage whisper', CHANNEL_USAGE.whisper],
     ]
     for (const [label, md] of controls) {
       const cmdFrame = await paintElement(React.createElement(UserLocalCommandOutputMessage, { content: out(md) }), 120)
@@ -222,10 +218,13 @@ try {
     const fencedLines = await paint(out('```\nC:\\a\\.b\\_c\n```'), false, 120)
     check('fenced block keeps single backslashes (not doubled)', has(fencedLines, 'C:\\a\\.b\\_c') && !has(fencedLines, 'C:\\\\a'), j(fencedLines))
 
-    const swarmLines = await paint(out(runSwarmchatCommand('bogus')), false, 140)
-    check('/swarmchat usage paints <name> with no backslashes', has(swarmLines, 'team <name>|main') && !has(swarmLines, '\\<'), j(swarmLines))
-    const teamLines = await paint(out(CHANNEL_USAGE.team), false, 140)
-    check('/team usage paints <name> <text> with no backslashes', has(teamLines, 'usage: /team <name> <text>') && !has(teamLines, '\\<'), j(teamLines))
+    const asWritten = async (text: string): Promise<string[]> => (await paintElement(React.createElement(UserLocalCommandOutputMessage, { content: out(text), asWritten: true }), 140)).lines
+    const swarmLines = await asWritten(runSwarmchatCommand('bogus'))
+    check('/swarmchat usage, a row the product marks as its own, paints <name> with no backslashes', has(swarmLines, 'team <name>|main') && !has(swarmLines, '\\<'), j(swarmLines))
+    for (const channel of ['general', 'team', 'whisper'] as const) {
+      const lines = await asWritten(CHANNEL_USAGE[channel])
+      check(`/${channel} usage, a row the product marks as its own, paints its <placeholders> with no backslashes`, has(lines, CHANNEL_USAGE[channel]) && has(lines, '<text>') && !has(lines, '\\<'), j(lines))
+    }
 
     const modelText = 'path C:\\a\\.b\\_c\\(d)\\e.txt and \\*not bold\\* and \\\\server\\share\nline1\\\nline2'
     const assistantFrame = await paintElement(

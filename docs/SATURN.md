@@ -31,7 +31,7 @@ verbatim, the account it will fire on (an identity, never a token), held fires
 with their reasons, and the fired-late or missed receipt tail. Press `a` in
 `/schedule` to schedule a new session, or run `/schedule <what and when>` to schedule through the model.
 
-While a future fire stands, the session's row on the Session Concourse shows
+While a future fire stands, the session's row in the Session Manager shows
 it in the NOW cell (`next fire in 2h · `) beside whatever the session is
 doing. The side rail's `schedule` row
 shows what stands across every session: `2 scheduled · in 4m` while a real fire

@@ -13,7 +13,7 @@ export function performUiRouteAlias(kind: UiRouteAliasKind): RouteAliasOutcome {
       if (!isFullscreenEnvEnabled()) {
         return {
           handled: true,
-          note: 'The Session Concourse needs the fullscreen surface (MERCURY_FULLSCREEN=0 boots).',
+          note: 'The Session Manager needs the fullscreen surface (MERCURY_FULLSCREEN=0 boots).',
         }
       }
       const res = enterConcourse()
@@ -22,8 +22,8 @@ export function performUiRouteAlias(kind: UiRouteAliasKind): RouteAliasOutcome {
         handled: true,
         note:
           res.code === 'already-current'
-            ? 'The Session Concourse is already open.'
-            : `The Session Concourse is unavailable — ${res.reason}`,
+            ? 'The Session Manager is already open.'
+            : `The Session Manager is unavailable — ${res.reason}`,
       }
     }
   }

@@ -176,22 +176,45 @@ function elementPaths(tree: DesktopTree): Array<{ path: string; counts: () => nu
 }
 
 const AROUND_ROWS = 3
+const TREE_REFS_KEPT = 2_000
 
-function aroundOf(tree: DesktopTree, index: number): string {
-  const near = (step: number): string[][] => {
+function textsNear(tree: DesktopTree, index: number): string[][][] {
+  return [-1, 1].map(step => {
     const found: string[][] = []
     for (let at = index + step; at >= 0 && at < tree.elements.length && found.length < AROUND_ROWS; at += step) {
       const words = [tree.elements[at]!.title, tree.elements[at]!.value].filter(hasText)
       if (words.length) found.push(words)
     }
     return found
-  }
-  return createHash('sha256').update(JSON.stringify([tree.elements[index]!.value, near(-1), near(1)])).digest('hex')
+  })
 }
 
-const treeRefs = new OwnerScopedStore<{ next: number; window: string; refs: Map<number, Array<{ key: string; counts: number[]; around: string }>> }>({
+function hashOf(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex')
+}
+
+function nameOf(element: DesktopTreeElement): string | null {
+  return hasText(element.title) ? element.title : element.value
+}
+
+function textsOf(tree: DesktopTree): string {
+  return hashOf(tree.elements.flatMap(element => [element.title, element.value].filter(hasText)))
+}
+
+type TreeRefRow = { key: string; counts: number[]; around: string; beside: string; name: string | null; texts: string }
+
+function treeRefRows(tree: DesktopTree, paths = elementPaths(tree)): (index: number) => TreeRefRow {
+  const texts = textsOf(tree)
+  return index => {
+    const element = tree.elements[index]!
+    const near = textsNear(tree, index)
+    return { key: paths[index]!.path, counts: paths[index]!.counts(), around: hashOf([element.value, ...near]), beside: hashOf(near), name: nameOf(element), texts }
+  }
+}
+
+const treeRefs = new OwnerScopedStore<{ next: number; read: number; window: string; refs: Map<number, TreeRefRow[]> }>({
   name: 'computer-tree-refs',
-  create: () => ({ next: 1, window: '', refs: new Map() }),
+  create: () => ({ next: 1, read: 1, window: '', refs: new Map() }),
   dispose: state => { state.refs.clear() },
 })
 registerOwnerScopedStore(treeRefs)
@@ -200,39 +223,58 @@ function windowKey(app: DesktopApplication): string {
   return JSON.stringify([app.identity, app.pid, app.windowId, app.bounds])
 }
 
-export function rememberTreeRefs(owner: OwnerKey, app: DesktopApplication, tree: DesktopTree, outline: DesktopOutline): void {
-  const state = treeRefs.get(owner)
-  if (outline.elements.length === 0 && state.window === windowKey(app)) return
-  state.window = windowKey(app)
-  state.refs.clear()
-  const paths = elementPaths(tree)
-  for (const element of outline.elements) {
-    element.ref = state.next++
-    state.refs.set(element.ref, element.sourceIndices.map(index => ({ key: paths[index]!.path, counts: paths[index]!.counts(), around: aroundOf(tree, index) })))
-  }
-}
-
-export function addTreeRef(owner: OwnerKey, app: DesktopApplication, tree: DesktopTree, element: DesktopTreeElement): number | null {
-  const index = tree.elements.indexOf(element)
-  const row = elementPaths(tree)[index]
-  if (row === undefined) return null
+function treeRefsOf(owner: OwnerKey, app: DesktopApplication) {
   const state = treeRefs.get(owner)
   if (state.window !== windowKey(app)) {
     state.window = windowKey(app)
     state.refs.clear()
   }
+  return state
+}
+
+function keepRecentRefs(refs: Map<number, unknown>): void {
+  for (const ref of refs.keys()) {
+    if (refs.size <= TREE_REFS_KEPT) return
+    refs.delete(ref)
+  }
+}
+
+export function rememberTreeRefs(owner: OwnerKey, app: DesktopApplication, tree: DesktopTree, outline: DesktopOutline): void {
+  const state = treeRefsOf(owner, app)
+  if (outline.elements.length === 0) return
+  state.read = state.next
+  const row = treeRefRows(tree)
+  for (const element of outline.elements) {
+    element.ref = state.next++
+    state.refs.set(element.ref, element.sourceIndices.map(row))
+  }
+  keepRecentRefs(state.refs)
+}
+
+export function addTreeRef(owner: OwnerKey, app: DesktopApplication, tree: DesktopTree, element: DesktopTreeElement): number | null {
+  const index = tree.elements.indexOf(element)
+  if (index < 0) return null
+  const state = treeRefsOf(owner, app)
   const ref = state.next++
-  state.refs.set(ref, [{ key: row.path, counts: row.counts(), around: aroundOf(tree, index) }])
+  state.refs.set(ref, [treeRefRows(tree)(index)])
+  keepRecentRefs(state.refs)
   return ref
 }
 
 function refRows(owner: OwnerKey, app: DesktopApplication, tree: DesktopTree, ref: number): { matches: number[][]; changed: boolean } | null {
   const state = treeRefs.peek(owner)
   const keys = state?.window === windowKey(app) ? state.refs.get(ref) : undefined
-  if (!keys?.length) return null
+  if (state === undefined || !keys?.length) return null
   const paths = elementPaths(tree)
-  const matches = keys.map(entry => paths.flatMap((row, index) => row.path === entry.key && row.counts().join(',') === entry.counts.join(',') ? [index] : []))
-  return { matches, changed: tree.truncated && matches.some((indices, at) => indices.some(index => aroundOf(tree, index) !== keys[at]!.around)) }
+  const now = treeRefRows(tree, paths)
+  const latest = ref >= state.read
+  const rows = keys.map(entry => {
+    const placed = paths.flatMap((row, index) => row.path === entry.key && row.counts().join(',') === entry.counts.join(',') ? [index] : [])
+    const stood = placed.map(now)
+    if (latest) return { indices: placed, changed: stood.some(row => (tree.truncated && row.around !== entry.around) || (row.name !== entry.name && row.beside !== entry.beside)) }
+    return { indices: stood.every(row => row.texts === entry.texts) ? placed : [], changed: false }
+  })
+  return { matches: rows.map(row => row.indices), changed: rows.some(row => row.changed) }
 }
 
 export function treeRefChanged(owner: OwnerKey, app: DesktopApplication, tree: DesktopTree, ref: number): boolean {

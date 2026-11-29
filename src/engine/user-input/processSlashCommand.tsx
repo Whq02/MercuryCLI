@@ -32,6 +32,7 @@ import {
 } from '../attachments/attachments.js'
 import { isFullscreenEnvEnabled } from '../../screen/fullscreen-layout/fullscreen.js'
 import {
+  createCommandAnswerMessage,
   createCommandInputMessage,
   createSyntheticUserCaveatMessage,
   createSystemMessage,
@@ -119,7 +120,7 @@ export function formatSkillLoadingMetadata(
 export function unavailableCommandLine(real: Command, args = ''): string {
   const name = getCommandName(real)
   if (commandOffInPlainWorld(real)) {
-    return `The /${name} command opens a Session Concourse surface — ${concourseOffSentence() ?? 'the Session Concourse is off in this boot'}.`
+    return `The /${name} command opens a Session Manager surface — ${concourseOffSentence() ?? 'the Session Manager is off in this boot'}.`
   }
   if (real.name === samples.name && !isCommandEnabled(real)) {
     return SAMPLES_OFF_SENTENCE
@@ -344,7 +345,7 @@ async function executePromptCommand(
     return {
       messages: [
         echoed,
-        createUserMessage({ content: stderrWrapped(String(error)) }),
+        createCommandAnswerMessage(stderrWrapped(String(error))),
       ],
       shouldStartTurn: false,
     }
@@ -436,7 +437,7 @@ async function runForkedPromptCommand(
   } catch (error) {
     logError(error)
     return {
-      messages: [echoed, createUserMessage({ content: stderrWrapped(String(error)) })],
+      messages: [echoed, createCommandAnswerMessage(stderrWrapped(String(error)))],
       shouldStartTurn: false,
     }
   }
@@ -652,7 +653,7 @@ async function runLocalJsxCommand(
         finish({
           messages: [
             { ...createCommandInputMessage(echoed.message.content as string), uuid: echoed.uuid, timestamp: echoed.timestamp },
-            createCommandInputMessage(stdoutWrapped(resultText ?? NO_CONTENT_MESSAGE)),
+            createCommandInputMessage(stdoutWrapped(resultText ?? NO_CONTENT_MESSAGE), options?.markdown === true),
             ...metaMessages,
           ],
           ...forwarded,
@@ -663,9 +664,7 @@ async function runLocalJsxCommand(
       finish({
         messages: [
           echoed,
-          createUserMessage({
-            content: stdoutWrapped(resultText ?? NO_CONTENT_MESSAGE),
-          }),
+          createCommandAnswerMessage(stdoutWrapped(resultText ?? NO_CONTENT_MESSAGE), options?.markdown === true),
           ...metaMessages,
         ],
         ...forwarded,
@@ -782,7 +781,7 @@ async function runLocalCommand(
     }
     const text = result.value
     return {
-      messages: [echoed, createCommandInputMessage(stdoutWrapped(text))],
+      messages: [echoed, createCommandInputMessage(stdoutWrapped(text), result.markdown === true)],
       shouldStartTurn: false,
       resultText: text,
     }
