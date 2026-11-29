@@ -148,7 +148,7 @@ type StoredRecord = {
 }
 
 export function completeBranchSession(branchTranscriptPath: string): number {
-  const owedKinds = ['session-brief', 'session-brief-add', 'content-replacement', 'context-collapse-commit', 'context-collapse-snapshot']
+  const owedKinds = ['session-brief', 'session-brief-add', 'model', 'mode', 'custom-title', 'content-replacement', 'context-collapse-commit', 'context-collapse-snapshot']
   const branchSessionId = basename(branchTranscriptPath, '.jsonl')
   const facts = new Map<string, Array<Record<string, unknown>>>()
   const backups = new Set<string>()

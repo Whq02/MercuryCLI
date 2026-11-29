@@ -38,7 +38,7 @@ const { buildConcourseWorkerSpec } = await import('../../src/daemon/concourse-wo
 const { RUNNER_PROTOCOL } = await import('../../src/daemon/runner-wire/methods.ts')
 
 const HINT = "a session file answers by its path as the session its name says, and the run writes into that session's file: walkTranscriptFile in src/sessions/resume/conversationRecovery.ts, which adopt in src/daemon/runner/resume.ts switches to"
-const WHOLE = "a copy is made whole once: the saved files its points name are brought under its own id and the rows it is owed (its brief, content replacements) are written under its own id, by completeBranchSession in src/sessions/branches/branchManifest.ts, which createBranchSession calls at its making and loadConversationForResume (src/sessions/resume/conversationRecovery.ts) at the first opening of a copy nobody sat in"
+const WHOLE = "a copy is made whole once: the saved files its points name are brought under its own id and the rows it is owed (its brief, its model, mode and title, content replacements) are written under its own id, by completeBranchSession in src/sessions/branches/branchManifest.ts, which createBranchSession calls at its making and loadConversationForResume (src/sessions/resume/conversationRecovery.ts) at the first opening of a copy nobody sat in"
 const counts = { checks: 0, failures: 0 }
 function check(label: string, ok: boolean, detail = '', hint = HINT): void {
   counts.checks++
@@ -60,6 +60,9 @@ const FIRST = 'PARENT first prompt.'
 const SECOND = 'PARENT second prompt.'
 const reply = (n: number): string => `REPLY-${String(n).padStart(2, '0')}.`
 const BRIEF = 'ORIGIN-BRIEF-MARK stands in the brief.'
+const ORIGIN_MODEL = 'claude-sonnet-4-6'
+const ORIGIN_TITLE = 'ORIGIN-TITLE-MARK'
+const CARRIED = ['model', 'mode', 'custom-title']
 const tree = join(scratch, 'tree')
 const note = join(tree, 'note.txt')
 const keep = join(tree, 'keep.txt')
@@ -96,9 +99,9 @@ function saidOf(marker: string): string {
   if (request === undefined) return ''
   return (JSON.parse(request.raw) as { messages: Array<{ role: string; content: unknown }> }).messages.map(message => `${message.role}:${j(message.content).replace(/<system-reminder>.*?<\/system-reminder>/g, '')}`).join('\n')
 }
-function run(prompt: string, how: string[], from = cwd): Promise<Ran> {
+function run(prompt: string, how: string[], from = cwd, model: string | null = MODEL): Promise<Ran> {
   return new Promise(resolve => {
-    const child = spawn(node, [DIST, 'run', prompt, ...how, '--model', MODEL, '--format', 'json'], { cwd: from, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(node, [DIST, 'run', prompt, ...how, ...(model === null ? [] : ['--model', model]), '--format', 'json'], { cwd: from, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let stdout = ''
     let stderr = ''
     child.stdout.on('data', chunk => (stdout += String(chunk)))
@@ -165,14 +168,18 @@ const briefSent = (marker: string): boolean => {
   const request = api.messageRequests().findLast(entry => entry.raw.includes(marker))
   return request !== undefined && j((JSON.parse(request.raw) as { system?: unknown }).system).includes(BRIEF)
 }
-function seated(argv: string[], extra: Record<string, string | undefined> = {}): Host {
-  const host = hostRunner({ dist: DIST, node, cwd: tree, home: env.MERCURY_CONFIG_DIR, env: { ...env, ...extra }, argv: ['--model', MODEL, '--mode', 'sovereign', ...argv] })
+const modelSent = (marker: string): string => {
+  const request = api.messageRequests().findLast(entry => entry.raw.includes(marker))
+  return request === undefined ? 'no request' : String((JSON.parse(request.raw) as { model?: unknown }).model)
+}
+function seated(argv: string[], extra: Record<string, string | undefined> = {}, model = MODEL): Host {
+  const host = hostRunner({ dist: DIST, node, cwd: tree, home: env.MERCURY_CONFIG_DIR, env: { ...env, ...extra }, argv: ['--model', model, '--mode', 'sovereign', ...argv] })
   host.onAsk(() => ({ outcome: 'allow' }))
   return host
 }
-function worker(sessionId: string, resume: boolean, runnerArgv: string[] = []): Host {
-  const spec = buildConcourseWorkerSpec({ runnerId: 'concourse-w1', workspaceId: tree, modelKey: MODEL, sessionId, resume, runnerArgv })
-  return seated(['--host-brief-add', spec.appendSystemPrompt, ...(spec.extraArgv ?? [])], { ...spec.extraEnv, MERCURY_CONCOURSE_WORKER: '1' })
+function worker(sessionId: string, resume: boolean, runnerArgv: string[] = [], model = MODEL, title?: string): Host {
+  const spec = buildConcourseWorkerSpec({ runnerId: 'concourse-w1', workspaceId: tree, modelKey: model, sessionId, resume, runnerArgv, ...(title === undefined ? {} : { title }) })
+  return seated(['--host-brief-add', spec.appendSystemPrompt, ...(spec.extraArgv ?? [])], { ...spec.extraEnv, MERCURY_CONCOURSE_WORKER: '1' }, model)
 }
 async function turn(host: Host, prompt: string, id: string): Promise<Record<string, unknown>> {
   const from = host.rows.length
@@ -286,7 +293,7 @@ try {
     writeFileSync(keep, 'K0\n')
     const origin = randomUUID()
     const points = { first: randomUUID(), second: randomUUID(), third: randomUUID() }
-    const seat = worker(origin, false, ['--brief-add', BRIEF])
+    const seat = worker(origin, false, ['--brief-add', BRIEF], ORIGIN_MODEL, ORIGIN_TITLE)
     try {
       await seat.initialize({}, 90_000)
       for (const [id, words] of [[points.first, 'STEP-P1'], [points.second, 'STEP-P2'], [points.third, 'STEP-P3']] as const) {
@@ -306,9 +313,12 @@ try {
     const untouched = (): boolean => bytesOf(originFile) === originBytes && j(stored(origin)) === j(originStore)
     const left = (): string => `the parent's file ${bytesOf(originFile) === originBytes ? 'is unchanged' : 'CHANGED'}; its saved files ${j(stored(origin)) === j(originStore) ? 'are unchanged' : 'CHANGED'}`
     check("control: the parent's brief is in its system text, it saved its files at its prompts, and it left note.txt at its second write", briefSent('STEP-P3') && originStore.length >= 4 && noteNow() === 'TWO\n' && readFileSync(keep, 'utf8') === 'K1\n', `${originStore.length} saved files; note.txt ${j(noteNow())}; the brief sent: ${briefSent('STEP-P3')}`, WHOLE)
+    const recorded = CARRIED.filter(kind => ownRows(originFile, origin, kind) > 0)
+    check("control: the parent ran a model that is not the default and has a title, and its file records both under its id", modelSent('STEP-P3') === ORIGIN_MODEL && recorded.includes('model') && recorded.includes('custom-title') && holds(originFile, ORIGIN_TITLE), `its requests name ${modelSent('STEP-P3')}; its file records ${j(recorded)}`, WHOLE)
 
     let copy = await copyAt('fork', originFile, 'STEP-P3', tree)
     check("the copy as made holds, under its own id, the saved files its points name (each the parent's bytes) and the parent's brief once", stored(copy.id).length > 0 && stored(copy.id).every(blob => originStore.includes(blob)) && ownRows(copy.file, copy.id, 'session-brief-add') === 1, `${stored(copy.id).length} saved files under its id; ${ownRows(copy.file, copy.id, 'session-brief-add')} brief rows under its id`, WHOLE)
+    check("the copy as made holds, under its own id, the model, the mode and the title the parent recorded", recorded.length > 0 && j(CARRIED.filter(kind => ownRows(copy.file, copy.id, kind) > 0)) === j(recorded), `under its id: ${j(CARRIED.filter(kind => ownRows(copy.file, copy.id, kind) > 0))}; the parent recorded ${j(recorded)}`, WHOLE)
     let host = worker(copy.id, true)
     try {
       await host.initialize({}, 90_000)
@@ -358,16 +368,21 @@ try {
     restored(originProject, originSnapshot)
     copy = await copyAt('fork', originFile, 'STEP-P3', tree)
     const fresh = onward()
-    const ranFresh = await run(fresh, ['--resume', copy.id], tree)
+    const ranFresh = await run(fresh, ['--resume', copy.id], tree, null)
     check('a copy nobody sat in, by its id: it answers as itself with the brief in its system text', ranFresh.exit === 0 && ranFresh.session === copy.id && briefSent(fresh), `it answered ${j(ranFresh.session)}; the brief sent: ${briefSent(fresh)} ${ranFresh.stderr}`, WHOLE)
+    check("and, given no model, its request names the model the parent recorded: one answer by its id as by its file", modelSent(fresh) === ORIGIN_MODEL, `its request names ${modelSent(fresh)}`, WHOLE)
+    const byFile = onward()
+    await run(byFile, ['--resume', copy.file], tree, null)
+    check('the same copy by its file, given no model: the same model', modelSent(byFile) === ORIGIN_MODEL, `its request names ${modelSent(byFile)}`, WHOLE)
 
     restored(originProject, originSnapshot)
     const older: Copy = { id: randomUUID(), file: '' }
     older.file = join(originProject, `${older.id}.jsonl`)
     copyFileSync(originFile, older.file)
     const opened = onward()
-    const ranOlder = await run(opened, ['--resume', older.id], tree)
+    const ranOlder = await run(opened, ['--resume', older.id], tree, null)
     check('a copy made without them (the file copied plain under another id, as an older build left its copies), at its first opening by its id: the brief is there, written under its own id once', ranOlder.exit === 0 && ranOlder.session === older.id && briefSent(opened) && ownRows(older.file, older.id, 'session-brief-add') === 1, `it answered ${j(ranOlder.session)}; the brief sent: ${briefSent(opened)}; ${ownRows(older.file, older.id, 'session-brief-add')} brief rows under its id ${ranOlder.stderr}`, WHOLE)
+    check("and, given no model, that first opening names the model the parent recorded, with the parent's title under its own id", modelSent(opened) === ORIGIN_MODEL && ownRows(older.file, older.id, 'custom-title') > 0, `its request names ${modelSent(opened)}; ${ownRows(older.file, older.id, 'custom-title')} title rows under its id`, WHOLE)
     host = worker(older.id, true)
     try {
       await host.initialize({}, 90_000)
