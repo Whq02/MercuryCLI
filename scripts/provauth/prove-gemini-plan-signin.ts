@@ -614,7 +614,7 @@ try {
   check('a Gemini row on the same wire keeps its own shape: used_claude false, the thinking level, and the output ceiling is the roster\'s own (a caller\'s larger ask is clamped to it)', argonHit?.body?.model === 'gemini-4-argon' && (argonHit.body.request as Record<string, Record<string, string>>).labels.used_claude === 'false' && JSON.stringify(argonGen.thinkingConfig) === JSON.stringify({ thinkingLevel: 'MEDIUM' }) && argonGen.maxOutputTokens === 65536, JSON.stringify({ labels: (argonHit?.body?.request as Record<string, unknown>)?.labels, gen: argonGen }))
   const { streamGeminiContent: streamPlain } = await import('../../src/models/roads/gemini/geminiClient.ts')
   const planAuth = await accounts.resolveGeminiRequestAuth({ sourceKind: 'plan' })
-  for await (const _event of streamPlain({ apiKey: planAuth!.headers.authorization!.slice(7), url: `${assistBase}/v1internal:streamGenerateContent?alt=sse`, request: { model: 'gemini-3.5-flash-low', messages: [{ role: 'user', content: 'hi' }] } as never, messages: [], plan: { ...callModel.nextGeminiPlanEnvelope('project-fixture-123', 'gemini-3.5-flash-low'), bases: [assistBase], userAgent: planAuth!.headers['user-agent']! }, onTurn: () => {} })) void _event
+  for await (const _event of streamPlain({ apiKey: planAuth!.headers.authorization!.slice(7), url: `${assistBase}/v1internal:streamGenerateContent?alt=sse`, request: { model: 'gemini-3.5-flash-low', messages: [{ role: 'user', content: 'hi' }] } as never, messages: [], plan: { ...callModel.geminiPlanEnvelope('project-fixture-123', 'gemini-3.5-flash-low', 'proof-conversation', 2), bases: [assistBase], userAgent: planAuth!.headers['user-agent']! }, onTurn: () => {} })) void _event
   const noAskHit = requests.filter(r => r.host === 'assist' && r.path === '/v1internal:streamGenerateContent?alt=sse').at(-1)
   check('with no ceiling asked, the wire carries none — the generation config is Google\'s own default', ((noAskHit?.body?.request as Record<string, unknown>)?.generationConfig) === undefined, JSON.stringify((noAskHit?.body?.request as Record<string, unknown>)?.generationConfig))
   await driveRoad('gemini-3.5-flash-low', false)
@@ -659,7 +659,7 @@ try {
   const { streamGeminiContent } = await import('../../src/models/roads/gemini/geminiClient.ts')
   const auth = await accounts.resolveGeminiRequestAuth({ sourceKind: 'plan' })
   check('the request auth carries the bearer, the Antigravity User-Agent, the project and the two bases', auth?.plan?.projectId === 'project-fixture-123' && auth.headers['user-agent'] === contract.antigravityUserAgent() && auth.plan.bases.length === 1 && auth.plan.bases[0] === assistBase, JSON.stringify(auth?.plan))
-  const envelope = callModel.nextGeminiPlanEnvelope('project-fixture-123')
+  const envelope = callModel.geminiPlanEnvelope('project-fixture-123', '', 'proof-conversation', 2)
   const events: unknown[] = []
   for await (const event of streamGeminiContent({
     apiKey: auth!.headers.authorization!.slice(7),
@@ -687,7 +687,7 @@ try {
   const corpusTools = corpus.definitions.map(d => ({ type: 'function', function: { name: d.name, description: d.description, parameters: d.input_schema } }))
   const corpusEvents: Array<Record<string, unknown>> = []
   const corpusAuth = await accounts.resolveGeminiRequestAuth({ sourceKind: 'plan' })
-  for await (const event of streamGeminiContent({ apiKey: corpusAuth!.headers.authorization!.slice(7), url: `${assistBase}/v1internal:streamGenerateContent?alt=sse`, request: { model: 'gemini-4-argon', messages: [{ role: 'user', content: 'hello' }], tools: corpusTools } as never, messages: [], plan: { ...callModel.nextGeminiPlanEnvelope('project-fixture-123', 'gemini-4-argon'), bases: [assistBase], userAgent: corpusAuth!.headers['user-agent']! }, onTurn: () => {} })) corpusEvents.push(event as Record<string, unknown>)
+  for await (const event of streamGeminiContent({ apiKey: corpusAuth!.headers.authorization!.slice(7), url: `${assistBase}/v1internal:streamGenerateContent?alt=sse`, request: { model: 'gemini-4-argon', messages: [{ role: 'user', content: 'hello' }], tools: corpusTools } as never, messages: [], plan: { ...callModel.geminiPlanEnvelope('project-fixture-123', 'gemini-4-argon', 'proof-conversation', 2), bases: [assistBase], userAgent: corpusAuth!.headers['user-agent']! }, onTurn: () => {} })) corpusEvents.push(event as Record<string, unknown>)
   const corpusHit = requests.filter(r => r.host === 'assist' && r.path === '/v1internal:streamGenerateContent?alt=sse').at(-1)
   const sentDeclarations = (((corpusHit?.body?.request as Record<string, unknown>)?.tools as Array<Record<string, unknown>>)?.[0]?.functionDeclarations ?? []) as Array<Record<string, unknown>>
   const sentViolations = declarationViolations(corpusHit?.body)
@@ -826,7 +826,7 @@ try {
   const plainEvents = async (model: string, bases: string[]): Promise<Array<Record<string, unknown>>> => {
     const out: Array<Record<string, unknown>> = []
     const current = await accounts.resolveGeminiRequestAuth({ sourceKind: 'plan' })
-    for await (const event of streamGeminiContent({ apiKey: current!.headers.authorization!.slice(7), url: `${bases[0]}/v1internal:streamGenerateContent?alt=sse`, request: { model, messages: [{ role: 'user', content: 'hi' }] } as never, messages: [], plan: { ...callModel.nextGeminiPlanEnvelope('project-fixture-123'), bases, userAgent: current!.headers['user-agent']! }, onTurn: () => {} })) out.push(event as Record<string, unknown>)
+    for await (const event of streamGeminiContent({ apiKey: current!.headers.authorization!.slice(7), url: `${bases[0]}/v1internal:streamGenerateContent?alt=sse`, request: { model, messages: [{ role: 'user', content: 'hi' }] } as never, messages: [], plan: { ...callModel.geminiPlanEnvelope('project-fixture-123', '', 'proof-conversation', 2), bases, userAgent: current!.headers['user-agent']! }, onTurn: () => {} })) out.push(event as Record<string, unknown>)
     return out
   }
   const missing = await plainEvents('gemini-nope', [assistBase])
@@ -851,12 +851,12 @@ try {
   const served: string[] = []
   const current = await accounts.resolveGeminiRequestAuth({ sourceKind: 'plan' })
   const failover: Array<Record<string, unknown>> = []
-  for await (const event of streamGeminiContent({ apiKey: current!.headers.authorization!.slice(7), url: `${deadBase}/v1internal:streamGenerateContent?alt=sse`, request: { model: 'gemini-4-argon', messages: [{ role: 'user', content: 'hi' }] } as never, messages: [], plan: { ...callModel.nextGeminiPlanEnvelope('project-fixture-123'), bases: [deadBase, assistBase], userAgent: current!.headers['user-agent']!, onServedBy: base => served.push(base) }, onTurn: () => {} })) failover.push(event as Record<string, unknown>)
+  for await (const event of streamGeminiContent({ apiKey: current!.headers.authorization!.slice(7), url: `${deadBase}/v1internal:streamGenerateContent?alt=sse`, request: { model: 'gemini-4-argon', messages: [{ role: 'user', content: 'hi' }] } as never, messages: [], plan: { ...callModel.geminiPlanEnvelope('project-fixture-123', '', 'proof-conversation', 2), bases: [deadBase, assistBase], userAgent: current!.headers['user-agent']!, onServedBy: base => served.push(base) }, onTurn: () => {} })) failover.push(event as Record<string, unknown>)
   check('a dead first base fails over to the second within the request; the answer lands; the serving base is reported', failover.some(e => e.type === 'finish') && served.length === 1 && served[0] === assistBase, JSON.stringify({ served, types: failover.map(e => e.type) }))
   const remembered = callModel.orderedGeminiPlanBases('project-fixture-123', [deadBase, assistBase])
   check('the next request starts from the remembered good base', remembered[0] === deadBase || remembered[0] === assistBase)
   const bothDown: Array<Record<string, unknown>> = []
-  for await (const event of streamGeminiContent({ apiKey: current!.headers.authorization!.slice(7), url: `${deadBase}/v1internal:streamGenerateContent?alt=sse`, request: { model: 'gemini-4-argon', messages: [{ role: 'user', content: 'hi' }] } as never, messages: [], plan: { ...callModel.nextGeminiPlanEnvelope('project-fixture-123'), bases: [deadBase, sandboxBase], userAgent: current!.headers['user-agent']!, onServedBy: base => served.push(base) }, onTurn: () => {} })) bothDown.push(event as Record<string, unknown>)
+  for await (const event of streamGeminiContent({ apiKey: current!.headers.authorization!.slice(7), url: `${deadBase}/v1internal:streamGenerateContent?alt=sse`, request: { model: 'gemini-4-argon', messages: [{ role: 'user', content: 'hi' }] } as never, messages: [], plan: { ...callModel.geminiPlanEnvelope('project-fixture-123', '', 'proof-conversation', 2), bases: [deadBase, sandboxBase], userAgent: current!.headers['user-agent']!, onServedBy: base => served.push(base) }, onTurn: () => {} })) bothDown.push(event as Record<string, unknown>)
   const bothFault = bothDown.find(e => e.type === 'stream-fault') as { fault: { status?: number } } | undefined
   check('both bases refusing ends in one fault after one try each, never a loop', bothFault !== undefined && served.length === 1 && bothDown.filter(e => e.type === 'stream-fault').length === 1, JSON.stringify(bothDown))
 
