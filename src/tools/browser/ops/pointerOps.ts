@@ -10,7 +10,7 @@ import { humanClickPoint, humanMoveTo, pickTargetPoint } from './human.js'
 import { sendUpload } from './upload.js'
 import type { OpDone, OpRun } from './ops.js'
 import { withDeadline } from '../../../platform/async/deadline.js'
-import { passedOver } from '../../../platform/errors/passedOver.js'
+import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 
 export async function clickOp(s: LiveSession, { input, owner, signalFor }: OpRun): Promise<OpDone> {
   let result: string
@@ -110,14 +110,41 @@ export async function scrollOp(s: LiveSession, { input, owner, signalFor }: OpRu
   const until = Date.now() + actDeadline(input)
   const handle = input.selector ? await resolveActTarget(s, input.selector, actDeadline(input), signalFor(s), input.frame) : null
   const scroll = async (): Promise<number> => {
-    if (handle !== null) await handle.evaluate(el => (el as HTMLElement).scrollIntoView({ block: 'center', behavior: 'instant' }))
-    else await s.page.evaluate(delta => window.scrollBy({ top: delta, left: 0, behavior: 'instant' }), input.dy!)
-    await withDeadline(
-      s.page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))).catch(passedOver),
-      200,
-      () => {},
+    if (handle !== null) await handle.evaluate(el => (el as HTMLElement).scrollIntoView({ block: 'center' }))
+    else await s.page.evaluate(delta => window.scrollBy(0, delta), input.dy!)
+    const painted = await withDeadline(
+      s.page.evaluate(() => new Promise<boolean>(r => requestAnimationFrame(() => r(true)))).catch(passedOverAs(false)),
+      Math.min(200, Math.max(0, until - Date.now())),
+      () => false,
       { unref: true },
     )
+    if (painted) {
+      const bound = Math.min(3_000, Math.max(0, until - Date.now()))
+      await withDeadline(
+        s.page
+          .evaluate(
+            limit =>
+              new Promise<void>(done => {
+                const start = performance.now()
+                let prev = window.scrollY
+                let steady = 0
+                const step = (): void => {
+                  const now = window.scrollY
+                  steady = now === prev ? steady + 1 : 0
+                  prev = now
+                  if (steady >= 2 || performance.now() - start >= limit) done()
+                  else requestAnimationFrame(step)
+                }
+                requestAnimationFrame(step)
+              }),
+            bound,
+          )
+          .catch(passedOver),
+        bound,
+        () => {},
+        { unref: true },
+      )
+    }
     return s.page.evaluate(() => window.scrollY)
   }
   const scrolled = await unlessNavigating(s, until, scroll())
