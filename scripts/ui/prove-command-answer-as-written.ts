@@ -125,7 +125,7 @@ for (const [road, row] of written) {
   for (const columns of [80, 120]) {
     const row = answer === undefined ? { raw: '', lines: [] } : await paint(answer, columns)
     const today = answer === undefined ? { raw: 'no row', lines: [] } : await paint(withoutMark(answer), columns)
-    check(`at ${columns} columns that answer is painted as Markdown, cell for cell as a row nobody marked: its heading stands without its marks`, has(row, 'Context Usage') && !has(row, '## Context Usage') && !has(row, '**Model:**') && row.raw === today.raw, `${j(row.lines.slice(0, 4))} — ${PAINTER}`)
+    check(`at ${columns} columns that answer is painted as Markdown, cell for cell as a row nobody marked: its heading stands without its marks`, has(row, 'Context Usage') && !has(row, '## Context Usage') && !has(row, 'Model:**') && row.raw === today.raw, `${j(row.lines.slice(0, 4))} — ${PAINTER}`)
   }
 }
 check('a user row nobody marked carries no member: a forked skill\'s reply (createUserMessage with the stdout tags) and a typed prompt', !marked(unmarked(out('a **reply**'))) && !marked(unmarked('a prompt')) && !('asWritten' in unmarked(out('a reply'))), `${j(unmarked(out('a reply')))} — only ${HELPER}`)
@@ -313,7 +313,7 @@ console.log('\n§6 an answer that is Markdown on purpose, or that carries an age
     }
     const seat = await attachExternalSeat(transport, { displayName: 'Probe', dir: join(home, 'crew-store') })
     settled.hand?.({ clientMessageId: 'msg-1', status: 'completed', stopReason: 'end_turn', reply: '**Done.** The loader is `src/app/__init__.py`.\n\n## Next\n\n- run the suite\n\nsee [the diff](https://example.com/d) and *tests*', atMs: Date.now() })
-    await declared('/crew seats with a seat whose last reply is the agent\'s own Markdown (the screen road)', await byScreen('/crew seats'), frame => has(frame, 'reply: Done. The loader is src/app/__init__.py.') && !has(frame, '**Done.**') && !has(frame, '## Next') && !has(frame, '[the diff]') && lineAt4(frame, '- run the suite'), 'the seats answer of call in src/commands/crew/index.ts')
+    await declared('/crew seats with a seat whose last reply is the agent\'s own Markdown (the screen road)', await byScreen('/crew seats'), frame => has(frame, 'reply: Done. The loader is src/app/__init__.py.') && !has(frame, 'Done.**') && !has(frame, '## Next') && !has(frame, '[the diff]') && lineAt4(frame, '- run the suite'), 'the seats answer of call in src/commands/crew/index.ts')
     await detachExternalSeat(seat.seatId)
 
     const stood = { terminal: env.terminal, askpass: process.env.VSCODE_GIT_ASKPASS_MAIN, userHome: process.env.HOME }
