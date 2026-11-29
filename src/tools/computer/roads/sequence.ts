@@ -5,7 +5,7 @@ import { appApproved, chooseFrame, keptFrame, peekCheckedActApp, screenOf } from
 import type { DesktopAnswer, DesktopApplication } from '../../../integrations/desktop/driver.js'
 import { type DesktopObservation, STATE_LINE, observationChanged, readObservation, stateWord, treeObservation } from '../fastRoad.js'
 import { ACT_ACTIONS, ASK_ACTIONS, type Input, SCREENSHOT_SUPERSEDED, SCREENSHOT_UNSEEN, definitelyTakesImage, permissionAction, usesScreenshotPixels } from '../call/schema.js'
-import { frontAfterCard } from '../call/plan.js'
+import { TTY_CHECKED, frontAfterCard } from '../call/plan.js'
 import { factsLine, interruptedAfterActText, interruptedText } from '../call/words.js'
 import { takeScreenshot } from '../call/shot.js'
 import type { ScreenMap } from '../screenMap.js'
@@ -75,8 +75,9 @@ export async function sequenceRoad({ run, input, context, owner, signal, toolUse
       return finish()
     }
     if (decision.behavior !== 'allow') {
-      const [refusal, ...notes] = ('message' in decision ? decision.message : 'permission not granted').split('\n')
-      run.result = [`sequence ${completed}/${steps.length} completed · ${refusal}; nothing further done`, ...notes, ...lines].join('\n')
+      const message = 'message' in decision ? decision.message : 'permission not granted'
+      const note = message.endsWith(TTY_CHECKED) ? TTY_CHECKED : ''
+      run.result = [`sequence ${completed}/${steps.length} completed · ${message.slice(0, message.length - note.length)}; nothing further done${note}`, ...lines].join('\n')
       run.outcome = 'failed'
       return finish()
     }
