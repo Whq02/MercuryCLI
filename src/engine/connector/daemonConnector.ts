@@ -710,7 +710,11 @@ export class DaemonSessionConnector extends ConnectorOwnWork implements EngineCo
     wakeLive: () => this.livePart.wake(),
     openQuestion: () => this.openQuestion(),
     admissionPending: () => this.admissionPart.pending(),
-    sendDelivered: () => this.admissionPart.sendDelivered(),
+    sendDelivered: () => {
+      this.carrierPart.noteAlive()
+      this.admissionPart.sendDelivered()
+      this.recomputeLive()
+    },
     assertSeat: () => this.assertSeat(),
     rpc: req => this.rpc(req),
     chainRpc: req => this.chainRpc(req),
@@ -769,7 +773,7 @@ export class DaemonSessionConnector extends ConnectorOwnWork implements EngineCo
     factsTurnStartedAt: () => this.factsPart.read()?.turnStartedAt,
     streamIdleTimeoutMs: () => this.factsPart.streamIdleTimeoutMs(),
     model: () => this.modelFacts().effective,
-    anySendDelivered: () => this.sendsPart.anyDelivered(),
+    anySendDelivered: () => !this.carrierPart.gone() && this.sendsPart.anyDelivered(),
     redressQueuedSends: () => this.sendsPart.redressQueued(),
     transcriptLive: () => this.transcriptPart.live(),
     toolStartedAtMs: inProgress => this.transcriptPart.toolStartedAtMs(inProgress),

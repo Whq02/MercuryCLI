@@ -123,10 +123,23 @@ export function useChatSeatClock({
   const seatStartTimeRef = useRef(0);
   const seatPausedMsRef = useRef(0);
   const seatPauseStartRef = useRef<number | null>(null);
+  const enterTurnRef = useRef<{ enterMs: number; daemonStartMs: number | null } | null>(null);
+  if (!isLoading && sendingSinceMs === null) {
+    enterTurnRef.current = null;
+  } else if (!isLoading && sendingSinceMs !== null && enterTurnRef.current?.enterMs !== sendingSinceMs) {
+    enterTurnRef.current = { enterMs: sendingSinceMs, daemonStartMs: null };
+  }
+  let turnStart = isLoading || sendingSinceMs === null ? seatLive.turnStartedAtMs : sendingSinceMs;
+  if (isLoading && enterTurnRef.current !== null && turnStart !== null) {
+    if (enterTurnRef.current.daemonStartMs === null) enterTurnRef.current.daemonStartMs = turnStart;
+    if (turnStart >= enterTurnRef.current.enterMs && turnStart <= enterTurnRef.current.daemonStartMs) {
+      turnStart = enterTurnRef.current.enterMs;
+    }
+  }
   {
     const ledger = adoptSeatTurnStart(
       { startMs: seatStartTimeRef.current, pausedMs: seatPausedMsRef.current, pauseStartMs: seatPauseStartRef.current },
-      isLoading || sendingSinceMs === null ? seatLive.turnStartedAtMs : sendingSinceMs,
+      turnStart,
       Date.now(),
     );
     seatStartTimeRef.current = ledger.startMs;

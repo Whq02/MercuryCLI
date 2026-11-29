@@ -1,12 +1,13 @@
 import { mock } from 'bun:test'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { mountOffscreen, pinScratchHome, pinSourceRef, releaseScratchHome, settle, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
 import { encodeSeedTranscript } from '../lib/seedTranscript.ts'
 
 pinSourceRef()
 
-type ProofHooks = { controlRpc: (request: { op: string }) => Promise<Record<string, unknown>> }
+type ProofRpcRequest = { op: string; action?: string; prompt?: string; targetSessionId?: string }
+type ProofHooks = { controlRpc: (request: ProofRpcRequest) => Promise<Record<string, unknown>> }
 const hooks: ProofHooks = { controlRpc: async () => ({ ok: true, outcome: 'applied' }) }
 const HOME = pinScratchHome('enter-draws-the-spinner')
 for (const name of ['TYPESAFE_API_KEY', 'MERCURY_HOME', 'MERCURY_SEATS', 'MERCURY_CRITTER', 'MERCURY_EFFORT_LEVEL']) delete process.env[name]
@@ -28,16 +29,18 @@ mkdirSync(process.env.MERCURY_DAEMON_DIR, { recursive: true })
 mkdirSync(WORK, { recursive: true })
 process.chdir(WORK)
 
+let checks = 0
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
+  checks++
   if (!ok) failures++
-  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${[detail, 'change: the working row of the chat is drawn while a line is on its way to the session (useChatStatusStrip and useChatSeatClock in src/screen/chat/useChatStatus.tsx read sendingSinceMs from the focused connector, src/engine/connector/daemonConnector.ts over SendsPart in src/engine/connector/daemon/sends.ts)'].filter(Boolean).join(' | ')}`}`)
+  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${[detail, 'change: src/engine/connector/daemonConnector.ts (sendDelivered/anySendDelivered), src/engine/connector/daemon/carrier.ts (noteAlive), and src/screen/chat/useChatStatus.tsx (useChatSeatClock)'].filter(Boolean).join(' | ')}`}`)
 }
 
 const realEnsure = { ...(await import('../../src/daemon/switchboard/ensureDaemon.ts')) }
 mock.module('../../src/daemon/switchboard/ensureDaemon.ts', () => ({ ...realEnsure, ensureOwnedDaemon: async () => true }))
 const realControl = { ...(await import('../../src/daemon/control/controlSocket.ts')) }
-mock.module('../../src/daemon/control/controlSocket.ts', () => ({ ...realControl, daemonControlRpc: (request: { op: string }) => hooks.controlRpc(request) }))
+mock.module('../../src/daemon/control/controlSocket.ts', () => ({ ...realControl, daemonControlRpc: (request: ProofRpcRequest) => hooks.controlRpc(request) }))
 const React = await import('react')
 const h = React.createElement
 const { App } = await import('../../src/boot/App.tsx')
@@ -55,58 +58,78 @@ const pending = await import('../../src/screen/composer/input-core/pending-input
 const { getCommands } = await import('../../src/commands/catalogue/commands.ts')
 const { getProjectDir } = await import('../../src/sessions/transcripts/paths.ts')
 const { sessionFactsPath } = await import('../../src/engine/connector/seatProjections.ts')
+const { daemonStatePath } = realControl
 const { noSessionConnector } = await import('../../src/engine/connector/noSessionConnector.ts')
 const { getFocusedSessionConnector, releaseFocusedSessionConnector } = await import('../../src/engine/connector/focusedConnector.ts')
 const { focusResumedSession } = await import('../../src/daemon/switchboard/hopIntoSession.ts')
 const { SESSION_VERBS } = await import('../../src/daemon/runner-wire/sessionVerbs.ts')
 type SessionLiveV1 = import('../../src/engine/connector/seatLive.ts').SessionLiveV1
 type SendReceiptV1 = import('../../src/engine/connector/types.ts').SendReceiptV1
-type Focused = ReturnType<typeof getFocusedSessionConnector> & { live: () => SessionLiveV1; sendingSinceMs?: () => number | null }
+type SendWordsFn = (words: string, opts?: { metaFrom?: { command: string } }) => Promise<SendReceiptV1>
+type Focused = ReturnType<typeof getFocusedSessionConnector> & {
+  live: () => SessionLiveV1
+  status: () => { interrupting?: boolean }
+  sendingSinceMs?: () => number | null
+  sendWords: SendWordsFn
+}
 const focused = (): Focused => getFocusedSessionConnector() as Focused
 
 const commands = await getCommands(WORK)
 const project = getProjectDir(WORK)
 mkdirSync(project, { recursive: true })
-const WORKING_ROW = /… \((\d+)s/
-const workingRowOf = (m: Mounted): string => m.lines().find(line => WORKING_ROW.test(line)) ?? ''
+const STATUS_ROW = /[✶✸✹✺✷✻·●✢✳✽]\s+([^…]+)…\s*(?:·\s+\d+s|\((?:\d+s|↓))/
+const CLOCK_SEC = /(?:\(|·\s+)(\d+)s\b/
+const workingRowOf = (m: Mounted): string => m.lines().find(line => STATUS_ROW.test(line) && !line.includes('Mercury')) ?? ''
+const verbOf = (row: string): string | null => STATUS_ROW.exec(row)?.[1]?.trim() ?? null
+const secondsOf = (row: string): number | null => {
+  const m = CLOCK_SEC.exec(row)
+  return m === null ? null : Number(m[1])
+}
 const SEND = SESSION_VERBS.sendWords.daemon.op
+const CONTROL = SESSION_VERBS.sessionControl.daemon.op
 
-for (const [index, [cols, rows]] of ([[120, 40]] as const).entries()) {
-  const tag = `${cols}x${rows}`
-  const sid = `00000000-0000-4000-8000-00000000030${index + 1}`
+const writeDaemonState = (pid: number): void => {
+  writeFileSync(
+    daemonStatePath(),
+    JSON.stringify({ pid, version: '1.0.0', origin: 'transient', startedAt: Date.now(), dir: process.env.MERCURY_DAEMON_DIR, controlSock: join(process.env.MERCURY_DAEMON_DIR!, 'control.sock') }),
+  )
+}
+
+const seedSession = (sid: string, index: number): { transcript: string; facts: (atMs: number, busy: boolean, turnStartedAt?: number) => void } => {
   const transcript = join(project, `${sid}.jsonl`)
   writeFileSync(
     transcript,
     encodeSeedTranscript(
       [
-        { type: 'user', uuid: `00000000-0000-4000-8000-00000000031${index + 1}`, parentUuid: null, sessionId: sid, cwd: WORK, timestamp: '2026-06-19T12:00:00.000Z', message: { role: 'user', content: 'saved conversation' } },
-        { type: 'assistant', uuid: `00000000-0000-4000-8000-00000000032${index + 1}`, parentUuid: `00000000-0000-4000-8000-00000000031${index + 1}`, sessionId: sid, cwd: WORK, timestamp: '2026-06-19T12:00:01.000Z', message: { id: 'saved-reply', type: 'message', role: 'assistant', model: 'claude-sonnet-5', content: [{ type: 'text', text: 'saved answer' }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } },
+        { type: 'user', uuid: `00000000-0000-4000-8000-00000000031${index}`, parentUuid: null, sessionId: sid, cwd: WORK, timestamp: '2026-06-19T12:00:00.000Z', message: { role: 'user', content: 'saved conversation' } },
+        { type: 'assistant', uuid: `00000000-0000-4000-8000-00000000032${index}`, parentUuid: `00000000-0000-4000-8000-00000000031${index}`, sessionId: sid, cwd: WORK, timestamp: '2026-06-19T12:00:01.000Z', message: { id: 'saved-reply', type: 'message', role: 'assistant', model: 'claude-sonnet-5', content: [{ type: 'text', text: 'saved answer' }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } },
       ],
       sid,
     ),
   )
   const factsFile = sessionFactsPath(sid)
   mkdirSync(dirname(factsFile), { recursive: true })
-  const facts = (atMs: number, busy: boolean): void =>
+  const facts = (atMs: number, busy: boolean, turnStartedAt?: number): void =>
     writeFileSync(
       factsFile,
-      JSON.stringify({ schema: 1, sessionId: sid, atMs, model: { effective: 'claude-sonnet-5', setting: 'claude-sonnet-5' }, pendingModel: null, busy, usage: noSessionConnector().usage(), identity: { firstPartyApi: false, consoleBilling: false, claudeAiBilling: false, accountEmail: null }, skills: [], mcp: [], workspace: { cwd: WORK, originalCwd: WORK, projectRoot: WORK }, queue: [] }),
+      JSON.stringify({ schema: 1, sessionId: sid, atMs, model: { effective: 'claude-sonnet-5', setting: 'claude-sonnet-5' }, pendingModel: null, busy, ...(turnStartedAt !== undefined ? { turnStartedAt } : {}), queueReady: true, usage: noSessionConnector().usage(), identity: { firstPartyApi: false, consoleBilling: false, claudeAiBilling: false, accountEmail: null }, skills: [], mcp: [], workspace: { cwd: WORK, originalCwd: WORK, projectRoot: WORK }, queue: [] }),
     )
   writeFileSync(join(process.env.MERCURY_DAEMON_DIR!, 'concourse-workers.json'), JSON.stringify({ version: 1, workers: { 'concourse-w1': { schema: 1, runnerId: 'concourse-w1', sessionId: sid, workspaceId: WORK, isolation: 'shared', modelKey: 'claude-sonnet-5', spawnedAt: Date.now() - 5_000, lastLiveAt: Date.now() - 1_000 } } }))
-  facts(Date.now(), false)
+  return { transcript, facts }
+}
 
-  let answer!: (reply: Record<string, unknown>) => void
-  let held = new Promise<Record<string, unknown>>(resolve => { answer = resolve })
-  const holdNext = (): void => {
-    held = new Promise<Record<string, unknown>>(resolve => { answer = resolve })
+const sampleWindow = async (m: Mounted, durationMs: number, stepMs = 20): Promise<string[]> => {
+  const rows: string[] = []
+  const end = Date.now() + durationMs
+  while (Date.now() < end) {
+    rows.push(workingRowOf(m))
+    await settle(stepMs)
   }
-  const sent: string[] = []
-  hooks.controlRpc = async request => {
-    if (request.op !== SEND) return { ok: true, outcome: 'applied' }
-    sent.push(request.op)
-    return held
-  }
+  rows.push(workingRowOf(m))
+  return rows
+}
 
+const mountChat = (cols: number, rows: number): Promise<Mounted> => {
   releaseFocusedSessionConnector()
   route.initializeSurfaceRoute(route.ROOT_CHAT_ROUTE)
   resetChromeModeLatchForTests()
@@ -115,8 +138,35 @@ for (const [index, [cols, rows]] of ([[120, 40]] as const).entries()) {
   pending.edit('')
   pending.setMode('prompt')
   pending.setPastedContents({})
+  return mountOffscreen(h(App, { initialState: getDefaultAppState(), getFpsMetrics: () => undefined } as never, h(SurfaceRouter, null, h(Chat, { commands, initialTools: [] }))), cols, rows)
+}
 
-  const m = await mountOffscreen(h(App, { initialState: getDefaultAppState(), getFpsMetrics: () => undefined } as never, h(SurfaceRouter, null, h(Chat, { commands, initialTools: [] }))), cols, rows)
+for (const [index, [cols, rows]] of ([[80, 24], [120, 40]] as const).entries()) {
+  const tag = `${cols}x${rows}`
+  const sid = `00000000-0000-4000-8000-00000000030${index + 1}`
+  writeDaemonState(process.pid)
+  const { transcript, facts } = seedSession(sid, index + 1)
+  facts(Date.now(), false)
+
+  let answer!: (reply: Record<string, unknown>) => void
+  let held = new Promise<Record<string, unknown>>(resolve => { answer = resolve })
+  const holdNext = (): void => {
+    held = new Promise<Record<string, unknown>>(resolve => { answer = resolve })
+  }
+  let interruptOutcome: 'applied' | 'noop' = 'applied'
+  const sent: ProofRpcRequest[] = []
+  const interrupts: ProofRpcRequest[] = []
+  hooks.controlRpc = async request => {
+    if (request.op === CONTROL && request.action === 'interrupt') {
+      interrupts.push(request)
+      return { ok: true, outcome: interruptOutcome }
+    }
+    if (request.op !== SEND) return { ok: true, outcome: 'applied', liveHop: true }
+    sent.push(request)
+    return held
+  }
+
+  const m = await mountChat(cols, rows)
   try {
     const opened = await focusResumedSession(sid, transcript, { firstPaintMs: 10 })
     await opened.admitted
@@ -125,34 +175,184 @@ for (const [index, [cols, rows]] of ([[120, 40]] as const).entries()) {
     check(`${tag}: at rest no working row is drawn`, workingRowOf(m) === '' && focused().live().inFlight === false, `row ${JSON.stringify(workingRowOf(m))}`)
 
     const enterAt = Date.now()
-    const first = (getFocusedSessionConnector() as { sendWords: (words: string) => Promise<SendReceiptV1> }).sendWords('the first line')
+    const first = focused().sendWords('the first line')
     const asked = await waitFor(() => sent.length === 1, 5000)
     const drawn = await waitFor(() => workingRowOf(m) !== '', 3000)
-    const row = workingRowOf(m)
+    const firstRow = workingRowOf(m)
+    const firstVerb = verbOf(firstRow)
     check(`${tag}: the line is on its way and the session has not answered`, asked && focused().live().inFlight === false, `the send reached the control plane: ${asked}; inFlight ${focused().live().inFlight}`)
-    check(`${tag}: the working row is drawn while the line is on its way`, drawn, `no row reads “… (Ns” in:\n${m.lines().slice(-14).join('\n')}`)
-    check(`${tag}: its clock counts from the Enter`, drawn && Number(WORKING_ROW.exec(row)?.[1] ?? '99') <= 2, `row ${JSON.stringify(row)}, ${Date.now() - enterAt} ms after the Enter`)
+    check(`${tag}: the working row is drawn while the line is on its way`, drawn && firstVerb !== null, `row ${JSON.stringify(firstRow)}`)
+    const initialSec = secondsOf(firstRow)
+    check(`${tag}: its clock counts from the Enter`, drawn && (initialSec === null || initialSec <= 2), `row ${JSON.stringify(firstRow)}, ${Date.now() - enterAt} ms after the Enter`)
     const since = focused().sendingSinceMs?.() ?? null
     check(`${tag}: the connector says since when a line is on its way`, since !== null && since >= enterAt && since <= Date.now(), `sendingSinceMs ${since}, Enter at ${enterAt}`)
-    await waitFor(() => Number(WORKING_ROW.exec(workingRowOf(m))?.[1] ?? '0') >= 1, 4000)
-    const before = Number(WORKING_ROW.exec(workingRowOf(m))?.[1] ?? '-1')
+    await waitFor(() => (secondsOf(workingRowOf(m)) ?? -1) >= 1, 4000)
+    const before = secondsOf(workingRowOf(m)) ?? -1
 
     answer({ ok: true })
     await first
-    facts(Date.now(), true)
-    const running = await waitFor(() => focused().live().inFlight && workingRowOf(m) !== '', 3000)
-    const after = Number(WORKING_ROW.exec(workingRowOf(m))?.[1] ?? '-1')
-    check(`${tag}: once the session has it the row still stands and its clock runs on from the Enter`, running && before >= 1 && after >= before && (focused().sendingSinceMs?.() ?? null) === null, `${before}s while on its way, ${after}s once delivered: ${JSON.stringify(workingRowOf(m))}`)
+    const gapRows = await sampleWindow(m, 160)
+    const liveInGap = focused().live()
+    const gapKept = gapRows.every(r => r !== '' && verbOf(r) === firstVerb)
+    const gapClockKept = gapRows.every(r => {
+      const sec = secondsOf(r)
+      return sec !== null && sec >= before
+    })
+    check(
+      `${tag}: between delivered and first facts the row never vanishes, its first verb stands, and live reads inFlight/thinking`,
+      liveInGap.inFlight === true && liveInGap.phase === 'thinking' && (focused().sendingSinceMs?.() ?? null) === null && gapKept && gapClockKept,
+      `live=${JSON.stringify(liveInGap)} firstVerb=${JSON.stringify(firstVerb)} before=${before}s gapRows=${JSON.stringify([...new Set(gapRows)])}`,
+    )
 
-    facts(Date.now() + 1, false)
-    await waitFor(() => !focused().live().inFlight && workingRowOf(m) === '', 15_000)
+    const daemonStart = Date.now()
+    facts(daemonStart, true, daemonStart)
+    const afterRows = await sampleWindow(m, 180)
+    const afterRow = workingRowOf(m)
+    const after = secondsOf(afterRow) ?? -1
+    const afterKept = afterRows.every(r => r !== '' && verbOf(r) === firstVerb)
+    const afterClockKept = afterRows.every(r => {
+      const sec = secondsOf(r)
+      return sec !== null && sec >= before
+    })
+    check(
+      `${tag}: when daemon facts arrive with a later turnStartedAt the row stays mounted, the first verb stands, and the clock never steps back`,
+      focused().live().inFlight && before >= 1 && after >= before && afterKept && afterClockKept,
+      `firstVerb=${JSON.stringify(firstVerb)} before=${before}s after=${after}s rows=${JSON.stringify([...new Set(afterRows)])}`,
+    )
+
+    facts(Date.now() + 2, false)
+    const settledIdle = await waitFor(() => !focused().live().inFlight && workingRowOf(m) === '', 15_000)
+    check(`${tag}: once the turn finishes the working row leaves`, settledIdle, `inFlight=${focused().live().inFlight} row=${JSON.stringify(workingRowOf(m))}`)
+
     holdNext()
-    const second = (getFocusedSessionConnector() as { sendWords: (words: string) => Promise<SendReceiptV1> }).sendWords('the second line')
+    const refusedSend = focused().sendWords('the refused line')
     await waitFor(() => sent.length === 2 && workingRowOf(m) !== '', 3000)
     answer({ ok: false, error: 'the session did not take it' })
-    const receipt = await second
-    const gone = await waitFor(() => workingRowOf(m) === '', 3000)
-    check(`${tag}: a line the session refuses takes the working row away again`, receipt.state === 'refused' && gone && (focused().sendingSinceMs?.() ?? null) === null && focused().live().inFlight === false, `receipt ${JSON.stringify(receipt)} row ${JSON.stringify(workingRowOf(m))}`)
+    const refusedReceipt = await refusedSend
+    const refusedGone = await waitFor(() => workingRowOf(m) === '', 3000)
+    check(`${tag}: a line the session refuses takes the working row away again`, refusedReceipt.state === 'refused' && refusedGone && (focused().sendingSinceMs?.() ?? null) === null && focused().live().inFlight === false, `receipt ${JSON.stringify(refusedReceipt)} row ${JSON.stringify(workingRowOf(m))}`)
+
+    holdNext()
+    const goalClear = focused().sendWords('/goal clear', { metaFrom: { command: 'goal' } })
+    await waitFor(() => sent.length === 3, 3000)
+    answer({ ok: true })
+    await goalClear
+    facts(Date.now() + 5, false)
+    const goalIdle = await waitFor(() => !focused().live().inFlight && workingRowOf(m) === '', 5000)
+    check(`${tag}: a local command with no model call (/goal clear) returns to idle when idle facts arrive`, goalIdle, `inFlight=${focused().live().inFlight} row=${JSON.stringify(workingRowOf(m))}`)
+
+    const busyStart = Date.now()
+    facts(busyStart, true, busyStart)
+    await waitFor(() => focused().live().inFlight, 3000)
+    holdNext()
+    const queuedSend = focused().sendWords('queued behind running turn')
+    await waitFor(() => sent.length === 4, 3000)
+    answer({ ok: true })
+    const queuedReceipt = await queuedSend
+    facts(Date.now() + 5, false)
+    const queuedIdle = await waitFor(() => !focused().live().inFlight && workingRowOf(m) === '', 5000)
+    check(`${tag}: a send queued behind a running turn settles idle when that turn ends`, queuedReceipt.state === 'accepted' && queuedIdle, `receipt=${JSON.stringify(queuedReceipt)} inFlight=${focused().live().inFlight}`)
+
+    holdNext()
+    const pausedSend = focused().sendWords('line to a paused session')
+    await waitFor(() => sent.length === 5, 3000)
+    answer({ ok: false, heldReason: 'session-paused', error: 'session-paused: paused on provider limit' })
+    const pausedReceipt = await pausedSend
+    const pausedIdle = await waitFor(() => !focused().live().inFlight && workingRowOf(m) === '', 3000)
+    check(`${tag}: a send to a session paused on a provider limit settles idle with no stuck row`, pausedReceipt.state === 'refused' && pausedIdle, `receipt=${JSON.stringify(pausedReceipt)} inFlight=${focused().live().inFlight}`)
+
+    if (cols === 80) {
+      interruptOutcome = 'noop'
+      holdNext()
+      const noopTurn = focused().sendWords('turn for non-applied esc')
+      await waitFor(() => sent.length === 6, 3000)
+      answer({ ok: true })
+      await noopTurn
+      const escNoopSent = focused().interrupt()
+      await waitFor(() => interrupts.length === 1, 3000)
+      await settle(80)
+      const latchUndone = focused().status().interrupting === false
+      facts(Date.now() + 10, false)
+      const noopIdle = await waitFor(() => !focused().live().inFlight && workingRowOf(m) === '', 5000)
+      holdNext()
+      const nextAfterNoop = focused().sendWords('turn after non-applied esc')
+      await waitFor(() => sent.length === 7, 3000)
+      answer({ ok: true })
+      await nextAfterNoop
+      const nextBusy = focused().live().inFlight === true && interrupts.length === 1
+      facts(Date.now() + 15, false)
+      await waitFor(() => !focused().live().inFlight && workingRowOf(m) === '', 5000)
+      check(`${tag}: Esc in delivered->facts whose interrupt is not applied undoes cleanly with no stuck row and no double interrupt of the turn after`, escNoopSent && latchUndone && noopIdle && nextBusy, JSON.stringify({ escNoopSent, latchUndone, noopIdle, nextBusy, interrupts: interrupts.length }))
+
+      interruptOutcome = 'applied'
+      holdNext()
+      const appliedTurn = focused().sendWords('turn for applied esc')
+      await waitFor(() => sent.length === 8, 3000)
+      answer({ ok: true })
+      await appliedTurn
+      const escApplied = focused().interrupt()
+      await waitFor(() => interrupts.length === 2, 3000)
+      facts(Date.now() + 20, false)
+      const appliedIdle = await waitFor(() => !focused().live().inFlight && workingRowOf(m) === '', 5000)
+      check(`${tag}: Esc in delivered->facts interrupts the delivered turn and returns to idle`, escApplied && appliedIdle, JSON.stringify({ escApplied, appliedIdle, interrupts: interrupts.length }))
+
+      holdNext()
+      const firstOfTwo = focused().sendWords('first of two in gap')
+      await waitFor(() => sent.length === 9, 3000)
+      answer({ ok: true })
+      await firstOfTwo
+      holdNext()
+      const secondOfTwo = focused().sendWords('second of two in gap')
+      await waitFor(() => sent.length === 10, 3000)
+      answer({ ok: true })
+      const secondReceipt = await secondOfTwo
+      facts(Date.now() + 25, false)
+      const bothIdle = await waitFor(() => !focused().live().inFlight && workingRowOf(m) === '', 5000)
+      check(`${tag}: a second Enter in delivered->facts sends to the daemon and settles idle when the turn ends`, secondReceipt.state === 'accepted' && bothIdle, JSON.stringify({ secondReceipt, bothIdle }))
+    }
+  } finally {
+    m.unmount()
+    releaseFocusedSessionConnector()
+  }
+}
+
+for (const mode of ['dead-pid', 'clean-stop'] as const) {
+  const sid = mode === 'dead-pid' ? '00000000-0000-4000-8000-000000000308' : '00000000-0000-4000-8000-000000000309'
+  const idx = mode === 'dead-pid' ? 8 : 9
+  writeDaemonState(process.pid)
+  const { transcript, facts } = seedSession(sid, idx)
+  facts(Date.now() - 1000, false)
+  hooks.controlRpc = async () => ({ ok: true, outcome: 'applied', liveHop: true })
+  const m = await mountChat(80, 24)
+  try {
+    const opened = await focusResumedSession(sid, transcript, { firstPaintMs: 10 })
+    await opened.admitted
+    await waitFor(() => m.screen().includes('saved answer'), 5000)
+    await focused().sendWords(`send before ${mode}`)
+    const wentBusy = focused().live().inFlight === true
+    if (mode === 'dead-pid') writeDaemonState(999999)
+    else rmSync(daemonStatePath(), { force: true })
+    const cleared = await waitFor(() => !focused().live().inFlight && workingRowOf(m) === '', 12_000)
+    check(`80x24: daemon ${mode} between delivered and first facts clears busy and removes the working row`, wentBusy && cleared, `wentBusy=${wentBusy} inFlight=${focused().live().inFlight} row=${JSON.stringify(workingRowOf(m))}`)
+  } finally {
+    m.unmount()
+    releaseFocusedSessionConnector()
+  }
+}
+
+{
+  const sid = '00000000-0000-4000-8000-000000000307'
+  writeDaemonState(process.pid)
+  const { transcript, facts } = seedSession(sid, 7)
+  const startedAt = Date.now() - 8_000
+  facts(Date.now(), true, startedAt)
+  hooks.controlRpc = async () => ({ ok: true, outcome: 'applied', liveHop: true })
+  const m = await mountChat(80, 24)
+  try {
+    const opened = await focusResumedSession(sid, transcript, { firstPaintMs: 10 })
+    await opened.admitted
+    const painted = await waitFor(() => (secondsOf(workingRowOf(m)) ?? -1) >= 7, 5000)
+    check('80x24: a session attached to a turn already running (no Enter of its own) reads the daemon turn start', painted, `row=${JSON.stringify(workingRowOf(m))} screen=${JSON.stringify(m.lines().slice(-10))}`)
   } finally {
     m.unmount()
     releaseFocusedSessionConnector()
@@ -160,5 +360,5 @@ for (const [index, [cols, rows]] of ([[120, 40]] as const).entries()) {
 }
 
 await releaseScratchHome(HOME)
-console.log(failures === 0 ? '\nprove-enter-draws-the-spinner: all green' : `\nprove-enter-draws-the-spinner: ${failures} FAILURE(S)`)
+console.log(failures === 0 ? `\nprove-enter-draws-the-spinner: ${checks} checks, 0 failures` : `\nprove-enter-draws-the-spinner: ${checks} checks, ${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)

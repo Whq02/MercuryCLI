@@ -29,6 +29,10 @@ export class CarrierPart {
     return this.carrierGoneAtFactsMs !== null
   }
 
+  noteAlive(): void {
+    this.carrierSeen = true
+  }
+
   armBusyStall(): void {
     if (this.busyStallDeadline !== null) {
       this.busyStallDeadline.touch()
