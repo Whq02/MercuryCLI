@@ -143,7 +143,7 @@ section('§5 a tool running under its deadline = alive, whatever the stream’s 
     timestamp: stamp(240_000),
     message: { id: 'msg_tool', role: 'assistant', model: 'claude-opus-5', content: [{ type: 'tool_use', id: 'toolu_live_1', name: 'Bash', input: { command: 'sleep 1000' } }], stop_reason: 'tool_use' },
   })
-  facts({ streamIdleTimeoutMs: 4_000 })
+  facts({ streamIdleTimeoutMs: 4_000, turnStartedAt: Date.now() - 250_000 })
   tail({ lastEventAtMs: Date.now() - 60_000 })
   projections.publishSessionProgress({
     schema: 1,

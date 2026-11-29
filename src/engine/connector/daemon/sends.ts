@@ -31,10 +31,10 @@ function latestRecallableSend(sends: readonly SeatSend[]): RecallableSendV1 | nu
   return latest === null || latest.source === undefined ? null : { clientMessageId: latest.clientMessageId, text: latest.source.text }
 }
 
-function earliestPendingSend(sends: readonly SeatSend[]): number | null {
+function earliestSendInState(sends: readonly SeatSend[], state: 'pending' | 'delivered'): number | null {
   let since: number | null = null
   for (const s of sends) {
-    if (s.state === 'pending' && (since === null || s.sentAtMs < since)) since = s.sentAtMs
+    if (s.state === state && (since === null || s.sentAtMs < since)) since = s.sentAtMs
   }
   return since
 }
@@ -335,12 +335,12 @@ export class SendsPart {
     return placeDeliveredNotices(rows, this.deliveredNotices)
   }
 
-  anyDelivered(): boolean {
-    return this.sends.some(s => s.state === 'delivered')
+  deliveredSinceMs(): number | null {
+    return earliestSendInState(this.sends, 'delivered')
   }
 
   pendingSinceMs(): number | null {
-    return earliestPendingSend(this.sends)
+    return earliestSendInState(this.sends, 'pending')
   }
 
   redressQueued(): void {

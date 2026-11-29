@@ -57,7 +57,7 @@ saveGlobalConfig(config => ({ ...config, prStatusFooterEnabled: false, hasComple
 const pending = await import('../../src/screen/composer/input-core/pending-input.ts')
 const { getCommands } = await import('../../src/commands/catalogue/commands.ts')
 const { getProjectDir } = await import('../../src/sessions/transcripts/paths.ts')
-const { sessionFactsPath } = await import('../../src/engine/connector/seatProjections.ts')
+const { sessionFactsPath, publishSessionTail } = await import('../../src/engine/connector/seatProjections.ts')
 const { daemonStatePath } = realControl
 const { noSessionConnector } = await import('../../src/engine/connector/noSessionConnector.ts')
 const { getFocusedSessionConnector, releaseFocusedSessionConnector } = await import('../../src/engine/connector/focusedConnector.ts')
@@ -68,12 +68,11 @@ type SendReceiptV1 = import('../../src/engine/connector/types.ts').SendReceiptV1
 type SendWordsFn = (words: string, opts?: { metaFrom?: { command: string } }) => Promise<SendReceiptV1>
 type Focused = ReturnType<typeof getFocusedSessionConnector> & {
   live: () => SessionLiveV1
-  status: () => { interrupting?: boolean }
+  status: () => { interrupting?: boolean; quietMs: number | null; stuck: boolean; watchdogMs: number | null }
   sendingSinceMs?: () => number | null
   sendWords: SendWordsFn
 }
 const focused = (): Focused => getFocusedSessionConnector() as Focused
-
 const commands = await getCommands(WORK)
 const project = getProjectDir(WORK)
 mkdirSync(project, { recursive: true })
@@ -95,7 +94,7 @@ const writeDaemonState = (pid: number): void => {
   )
 }
 
-const seedSession = (sid: string, index: number): { transcript: string; facts: (atMs: number, busy: boolean, turnStartedAt?: number) => void } => {
+const seedSession = (sid: string, index: number): { transcript: string; facts: (atMs: number, busy: boolean, turnStartedAt?: number, streamIdleTimeoutMs?: number) => void } => {
   const transcript = join(project, `${sid}.jsonl`)
   writeFileSync(
     transcript,
@@ -109,10 +108,10 @@ const seedSession = (sid: string, index: number): { transcript: string; facts: (
   )
   const factsFile = sessionFactsPath(sid)
   mkdirSync(dirname(factsFile), { recursive: true })
-  const facts = (atMs: number, busy: boolean, turnStartedAt?: number): void =>
+  const facts = (atMs: number, busy: boolean, turnStartedAt?: number, streamIdleTimeoutMs?: number): void =>
     writeFileSync(
       factsFile,
-      JSON.stringify({ schema: 1, sessionId: sid, atMs, model: { effective: 'claude-sonnet-5', setting: 'claude-sonnet-5' }, pendingModel: null, busy, ...(turnStartedAt !== undefined ? { turnStartedAt } : {}), queueReady: true, usage: noSessionConnector().usage(), identity: { firstPartyApi: false, consoleBilling: false, claudeAiBilling: false, accountEmail: null }, skills: [], mcp: [], workspace: { cwd: WORK, originalCwd: WORK, projectRoot: WORK }, queue: [] }),
+      JSON.stringify({ schema: 1, sessionId: sid, atMs, model: { effective: 'claude-sonnet-5', setting: 'claude-sonnet-5' }, pendingModel: null, busy, ...(turnStartedAt !== undefined ? { turnStartedAt } : {}), ...(streamIdleTimeoutMs !== undefined ? { streamIdleTimeoutMs } : {}), queueReady: true, usage: noSessionConnector().usage(), identity: { firstPartyApi: false, consoleBilling: false, claudeAiBilling: false, accountEmail: null }, skills: [], mcp: [], workspace: { cwd: WORK, originalCwd: WORK, projectRoot: WORK }, queue: [] }),
     )
   writeFileSync(join(process.env.MERCURY_DAEMON_DIR!, 'concourse-workers.json'), JSON.stringify({ version: 1, workers: { 'concourse-w1': { schema: 1, runnerId: 'concourse-w1', sessionId: sid, workspaceId: WORK, isolation: 'shared', modelKey: 'claude-sonnet-5', spawnedAt: Date.now() - 5_000, lastLiveAt: Date.now() - 1_000 } } }))
   return { transcript, facts }
@@ -345,20 +344,105 @@ for (const mode of ['dead-pid', 'clean-stop'] as const) {
   writeDaemonState(process.pid)
   const { transcript, facts } = seedSession(sid, 7)
   const startedAt = Date.now() - 8_000
-  facts(Date.now(), true, startedAt)
+  facts(Date.now(), true, startedAt, 360_000)
+  publishSessionTail({ schema: 1, sessionId: sid, atMs: Date.now(), text: null, lastEventAtMs: Date.now() - 375_000 }, process.env.MERCURY_DAEMON_DIR!)
   hooks.controlRpc = async () => ({ ok: true, outcome: 'applied', liveHop: true })
   const m = await mountChat(80, 24)
   try {
     const opened = await focusResumedSession(sid, transcript, { firstPaintMs: 10 })
     await opened.admitted
     const painted = await waitFor(() => (secondsOf(workingRowOf(m)) ?? -1) >= 7, 5000)
+    await settle(120)
+    const attachedStatus = focused().status()
     check('80x24: a session attached to a turn already running (no Enter of its own) reads the daemon turn start', painted, `row=${JSON.stringify(workingRowOf(m))} screen=${JSON.stringify(m.lines().slice(-10))}`)
+    check(
+      '80x24: an attached session with a six-minute-old prior lastEventAtMs counts quiet time from the daemon turn start and never says stuck',
+      attachedStatus.stuck === false && attachedStatus.quietMs !== null && attachedStatus.quietMs < 15_000 && !m.screen().includes('the session may be stuck'),
+      JSON.stringify({ attachedStatus, row: workingRowOf(m) }),
+    )
+    const retryNow = Date.now()
+    publishSessionTail({ schema: 1, sessionId: sid, atMs: retryNow + 50, text: null, lastEventAtMs: retryNow - 375_000, wait: { kind: 'retry', attempt: 1, of: 6, reason: 'a 503', delayMs: 2_000, sinceMs: retryNow - 2_000 } }, process.env.MERCURY_DAEMON_DIR!)
+    await settle(150)
+    const retryStatus = focused().status()
+    const resumeNow = Date.now()
+    publishSessionTail({ schema: 1, sessionId: sid, atMs: resumeNow + 100, text: null, lastEventAtMs: resumeNow - 500 }, process.env.MERCURY_DAEMON_DIR!)
+    await settle(150)
+    const resumedStatus = focused().status()
+    check(
+      '80x24: a turn that waits on a retry and resumes never reads the old idle gap as silence or stuck',
+      retryStatus.stuck === false && retryStatus.quietMs !== null && retryStatus.quietMs < 15_000 && resumedStatus.stuck === false && resumedStatus.quietMs !== null && resumedStatus.quietMs < 5_000 && !m.screen().includes('the session may be stuck'),
+      JSON.stringify({ retryStatus, resumedStatus }),
+    )
   } finally {
     m.unmount()
     releaseFocusedSessionConnector()
   }
 }
 
+for (const [idx, [cols, rows]] of ([[80, 24], [120, 40]] as const).entries()) {
+  const tag = `${cols}x${rows}`
+  const sid = `00000000-0000-4000-8000-00000000031${idx + 1}`
+  writeDaemonState(process.pid)
+  const { transcript, facts } = seedSession(sid, idx + 11)
+  const WATCHDOG = 360_000
+  facts(Date.now() - 2_000, false, undefined, WATCHDOG)
+  publishSessionTail({ schema: 1, sessionId: sid, atMs: Date.now() - 1_000, text: null, lastEventAtMs: Date.now() - 375_000 }, process.env.MERCURY_DAEMON_DIR!)
+  hooks.controlRpc = async () => ({ ok: true, outcome: 'applied', liveHop: true })
+  const m = await mountChat(cols, rows)
+  try {
+    const opened = await focusResumedSession(sid, transcript, { firstPaintMs: 10 })
+    await opened.admitted
+    await waitFor(() => m.screen().includes('saved answer'), 5000)
+    await settle(150)
+
+    await focused().sendWords('after a six minute idle gap')
+    await waitFor(() => workingRowOf(m) !== '' || m.screen().includes('the session may be stuck'), 3000)
+    const preFactsScreens: string[] = []
+    const preFactsStatuses: Array<{ quietMs: number | null; stuck: boolean }> = []
+    for (let k = 0; k < 8; k++) {
+      preFactsScreens.push(m.screen())
+      const st = focused().status()
+      preFactsStatuses.push({ quietMs: st.quietMs, stuck: st.stuck })
+      await settle(20)
+    }
+    const preFactsClean = preFactsScreens.every(s => !s.includes('the session may be stuck')) && preFactsStatuses.every(st => st.stuck === false && st.quietMs !== null && st.quietMs < 10_000) && workingRowOf(m) !== ''
+    check(
+      `${tag}: after a six-minute idle gap, delivered send before facts never says stuck and counts quiet time from this turn`,
+      preFactsClean,
+      JSON.stringify({ statuses: preFactsStatuses.slice(0, 2), row: workingRowOf(m), stuckShown: preFactsScreens.some(s => s.includes('the session may be stuck')) }),
+    )
+
+    const daemonStart = Date.now()
+    facts(daemonStart, true, daemonStart, WATCHDOG)
+    const postFactsScreens: string[] = []
+    const postFactsStatuses: Array<{ quietMs: number | null; stuck: boolean }> = []
+    for (let k = 0; k < 8; k++) {
+      postFactsScreens.push(m.screen())
+      const st = focused().status()
+      postFactsStatuses.push({ quietMs: st.quietMs, stuck: st.stuck })
+      await settle(20)
+    }
+    const postFactsClean = postFactsScreens.every(s => !s.includes('the session may be stuck')) && postFactsStatuses.every(st => st.stuck === false && st.quietMs !== null && st.quietMs < 10_000) && workingRowOf(m) !== ''
+    check(
+      `${tag}: after a six-minute idle gap, after facts and before the first stream event the row never says stuck`,
+      postFactsClean,
+      JSON.stringify({ statuses: postFactsStatuses.slice(0, 2), row: workingRowOf(m), stuckShown: postFactsScreens.some(s => s.includes('the session may be stuck')) }),
+    )
+
+    const longNow = Date.now()
+    facts(longNow + 50, true, longNow - 375_000, WATCHDOG)
+    publishSessionTail({ schema: 1, sessionId: sid, atMs: longNow + 50, text: null, lastEventAtMs: longNow - 310_000 }, process.env.MERCURY_DAEMON_DIR!)
+    const realStuck = await waitFor(() => focused().status().stuck === true && m.screen().includes('the session may be stuck'), 4000)
+    check(
+      `${tag}: a turn genuinely silent past the warning time after its own start still says the session may be stuck`,
+      realStuck,
+      JSON.stringify({ status: focused().status(), screenTail: m.lines().slice(-6) }),
+    )
+  } finally {
+    m.unmount()
+    releaseFocusedSessionConnector()
+  }
+}
 await releaseScratchHome(HOME)
 console.log(failures === 0 ? `\nprove-enter-draws-the-spinner: ${checks} checks, 0 failures` : `\nprove-enter-draws-the-spinner: ${checks} checks, ${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)

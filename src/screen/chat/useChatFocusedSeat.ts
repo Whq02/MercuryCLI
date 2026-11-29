@@ -24,7 +24,9 @@ const getFocusedSendingSince = (): number | null => {
 };
 const getFocusedStatusKey = (): string => {
   const connector = getFocusedSessionConnector();
-  return hasSeatLive(connector) ? `${connector.status().interrupting ? 1 : 0}` : '0';
+  if (!hasSeatLive(connector)) return '0|0';
+  const s = connector.status();
+  return `${s.interrupting ? 1 : 0}|${s.stuck ? 1 : 0}`;
 };
 
 export function useChatFocusedSeat() {
@@ -33,7 +35,7 @@ export function useChatFocusedSeat() {
   const focusedEffectiveModel = useSyncExternalStore(subscribeFocusedModel, getFocusedEffectiveModel, getFocusedEffectiveModel);
   const textActive = useSyncExternalStore(subscribeFocusedTail, getFocusedTailActive, getFocusedTailActive);
   const interruptingKey = useSyncExternalStore(subscribeFocusedSeatLive, getFocusedStatusKey, getFocusedStatusKey);
-  const isStopping = interruptingKey === '1';
+  const isStopping = interruptingKey.startsWith('1');
   const sendingSinceMs = useSyncExternalStore(subscribeFocusedSeatLive, getFocusedSendingSince, getFocusedSendingSince);
   const focusedTail = hasSeatLive(focusedConnector) ? focusedConnector.tail() : null;
   const isLoading = seatLive.inFlight;

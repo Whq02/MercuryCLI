@@ -25,6 +25,7 @@ interface LiveNeeds {
   streamIdleTimeoutMs(): number | undefined
   model(): string
   anySendDelivered(): boolean
+  deliveredSendAtMs?(): number | null
   redressQueuedSends(): void
   transcriptLive(): SessionLiveV1
   toolStartedAtMs(inProgress: ReadonlySet<string>): number | null
@@ -95,6 +96,7 @@ function reconstructedProgressMessage(parentToolUseID: string, entry: SessionPro
 interface StatusClock {
   now: number
   lastEventAtMs: number | null
+  turnFloorAtMs: number | null
   wait: RequestWaitV1 | null
   waitCountsItsOwnAge(wait: Extract<RequestWaitV1, { kind: 'first-byte' }>): boolean
   streamIdleTimeoutMs(): number | undefined
@@ -111,7 +113,13 @@ function seatStatusOf(
   clock: StatusClock,
 ): SeatStatusV1 {
   const now = clock.now
-  const quietMs = live.inFlight && clock.lastEventAtMs !== null ? Math.max(0, now - clock.lastEventAtMs) : null
+  const quietSince =
+    clock.lastEventAtMs === null
+      ? null
+      : clock.turnFloorAtMs === null
+        ? clock.lastEventAtMs
+        : Math.max(clock.lastEventAtMs, clock.turnFloorAtMs)
+  const quietMs = live.inFlight && quietSince !== null ? Math.max(0, now - quietSince) : null
   const wait = clock.wait
   const waitAgeMs = wait !== null && wait.kind === 'first-byte' && clock.waitCountsItsOwnAge(wait) ? Math.max(0, now - wait.sinceMs) : undefined
   const watchdogMs =
@@ -437,6 +445,7 @@ export class LivePart {
     return seatStatusOf(seat, live, {
       now: Date.now(),
       lastEventAtMs: this.lastEventAtMs,
+      turnFloorAtMs: this.needs.factsTurnStartedAt() ?? live.turnStartedAtMs ?? this.needs.deliveredSendAtMs?.() ?? null,
       wait: live.inFlight ? this.liveWait : null,
       waitCountsItsOwnAge: wait => this.waitCountsItsOwnAge(wait),
       streamIdleTimeoutMs: () => this.needs.streamIdleTimeoutMs(),

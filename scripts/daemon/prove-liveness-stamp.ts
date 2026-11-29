@@ -176,6 +176,8 @@ console.log('\nL6 structural — no surface reads transcript growth as liveness'
   const stamped = seatLive.status(seat)
   check('the connector reads the seat’s stamp off the tail projection', stamped.quietMs === 5000 && stamped.phaseMs === 2000 && seatLive.live().phase === 'responding', JSON.stringify(stamped))
   const warnAt = streamIdleWarningMsOf(WATCHDOG)
+  grown = { ...IDLE_LIVE, inFlight: true, phase: 'thinking', turnStartedAtMs: clock - warnAt - 10_000 }
+  seatLive.recomputeLive()
   seatLive.takeTail(tailOf({ lastEventAtMs: clock - (warnAt - 1), streamBlock: 'text', blockSinceMs: clock }))
   const before = seatLive.status(seat).stuck
   clock += 1
