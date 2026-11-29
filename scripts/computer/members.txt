@@ -31,6 +31,7 @@ prove-computer-root-and-label.ts
 prove-computer-round-two.ts
 prove-computer-scale-mapping.ts
 prove-computer-schema.ts
+prove-computer-second-region.ts
 prove-computer-sequence-lines.ts
 prove-computer-settle-state.ts
 prove-computer-shapes.ts

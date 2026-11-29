@@ -84,8 +84,12 @@ scroll.
 
 On macOS, `tree`, `find` and `wait` with `until` use the focused window by
 default. `scope: "app"` includes the other windows, with the focused window
-first, but omits hidden menu entries. The driver requests web-content accessibility on the application;
-a browser may take about two seconds to expose its page after the first read.
+first, but omits hidden menu entries. The driver requests web-content accessibility
+of an application whose bundle holds a web engine (a browser, or an application
+built on one) and of no other, at the first read of its tree and once more when
+a read six seconds later still finds no page. A browser may take about two
+seconds to expose its page after the request, and three to five on Windows,
+where the read itself is the request.
 A result says when page content is still starting or unavailable. Use a longer
 `wait` with `until` while it starts; use a screenshot when no page tree is exposed.
 An incomplete tree never establishes that a target is unique or absent.
@@ -181,9 +185,11 @@ it returns a screenshot after the switch settles (`settleMs`, default 300 ms).
 Both are macOS reads today; on other platforms they say so.
 
 A screenshot, or the screenshot after an act, can take
-`region: { x, y, width, height }` in pixels of the last screenshot. The saved
-and transmitted image contains only that rectangle; its top-left becomes
-`(0, 0)` for subsequent pixel actions. Mercury captures the full display locally
+`region: { x, y, width, height }` in pixels of the last screenshot that was not
+itself a region, so several regions of one picture need no picture between
+them. The saved and transmitted image contains only that rectangle; its
+top-left becomes `(0, 0)` for subsequent pixel actions, and its line names the
+picture it was cut from. Mercury captures the full display locally
 and crops the image before saving and sending it, which reduces image size
 without changing display capture time.
 

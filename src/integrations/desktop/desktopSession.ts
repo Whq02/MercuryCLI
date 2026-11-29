@@ -27,6 +27,7 @@ export interface ScreenMap {
   imageHeight: number
   capturedAt: number
   region?: boolean
+  zoom?: boolean
 }
 
 export interface DesktopJudgedApp {
@@ -56,17 +57,19 @@ interface OwnerDesktopState {
   approvedApps: Map<string, string>
   checkedActApp: DesktopCheckedAct | null
   screen: ScreenMap | null
+  zoomed: ScreenMap | null
   home: DesktopTurnHome | null
   frame: DesktopFrame | null
 }
 
 const ownerStates = new OwnerScopedStore<OwnerDesktopState>({
   name: 'desktop-sessions',
-  create: () => ({ approvedApps: new Map(), checkedActApp: null, screen: null, home: null, frame: null }),
+  create: () => ({ approvedApps: new Map(), checkedActApp: null, screen: null, zoomed: null, home: null, frame: null }),
   dispose: state => {
     state.approvedApps.clear()
     state.checkedActApp = null
     state.screen = null
+    state.zoomed = null
     state.home = null
     state.frame = null
   },
@@ -139,8 +142,14 @@ export function screenOf(owner: OwnerKey): ScreenMap | null {
   return ownerStates.peek(owner)?.screen ?? null
 }
 
+export function zoomedScreenOf(owner: OwnerKey): ScreenMap | null {
+  return ownerStates.peek(owner)?.zoomed ?? null
+}
+
 export function setScreen(owner: OwnerKey, map: ScreenMap): void {
-  ownerStates.get(owner).screen = map
+  const state = ownerStates.get(owner)
+  state.screen = map
+  if (map.zoom !== true) state.zoomed = map
 }
 
 export function chooseFrame(owner: OwnerKey, shot: { region?: unknown; scale?: number } | null, screen?: ScreenMap): void {
@@ -172,6 +181,7 @@ export function screenshotPathForToolUse(toolUseId: string): string | null {
 export function rekeyScreenshot(owner: OwnerKey, from: string, to: string): boolean {
   const state = ownerStates.peek(owner)
   if (!state || state.screen === null || state.screen.toolUseId !== from) return false
+  if (state.zoomed !== null && state.zoomed.toolUseId === from) state.zoomed = { ...state.zoomed, toolUseId: to }
   state.screen = { ...state.screen, toolUseId: to }
   const path = screenshotRegistry.get(from)?.path
   if (path !== undefined) noteScreenshot(owner, to, path)
