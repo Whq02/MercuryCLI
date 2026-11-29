@@ -71,6 +71,7 @@ const handler = (req: http.IncomingMessage, res: http.ServerResponse): void => {
 <a id="escape" href="/file?seed=e&name=..%2F..%2Fescape.txt">escape</a>
 <button id="later" onclick="setTimeout(() => { location.href = '/file?seed=l&name=later.bin' }, 1500)">later</button>
 <button id="blob" onclick="const a = document.createElement('a'); a.href = window.URL.createObjectURL(new Blob(['made,by,the,page\\n'], { type: 'text/csv' })); a.download = 'made.csv'; a.click()">blob</button>
+<a id="data-dl" download="sample.md" href="data:text/markdown;charset=utf-8,${'a'.repeat(30_000)}">data</a>
 <iframe id="frame" src="/framed"></iframe>`)
 }
 const A = await serve(27295, handler)
@@ -172,6 +173,10 @@ section('S2 the right tab, the right frame, and names that cannot collide or esc
   check('a file the page itself generates is saved with its bytes, and named in the click’s answer or the next one', blob !== null && fileIs(blob.path, Buffer.from('made,by,the,page\n')) && `${made.result}${madeNext.result}`.includes(`suggested name made.csv, from blob:${A.origin}/`), `${made.result} | ${madeNext.result}`)
   const soughtBlob = await run({ op: 'download', selector: '#blob' })
   check('[M08] download with its selector names a generated file in the same answer', savedOf(soughtBlob) !== null && soughtBlob.result.startsWith(`click #blob at ${A.origin}/\n  note: `) && soughtBlob.result.includes('suggested name made.csv'), soughtBlob.result)
+  const dataDl = await run({ op: 'download', selector: '#data-dl', timeoutMs: 5000 })
+  const dataSaved = savedOf(dataDl)
+  const dataBytes = Buffer.from('a'.repeat(30_000))
+  check('[B4] a data: download saves the full payload and redacts the inline payload from its answer', dataDl.outcome === 'succeeded' && dataSaved !== null && fileIs(dataSaved.path, dataBytes) && dataDl.result.length < 1000 && dataDl.result.includes('from data:text/markdown;charset=utf-8,… [30000 chars]') && dataDl.result.includes(`sha256 ${sha(dataBytes)}`), `len=${dataDl.result.length} ${dataDl.result.slice(0, 240)}`)
 }
 
 section('S3 a slow export is followed, not replayed')
