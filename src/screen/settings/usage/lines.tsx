@@ -5,7 +5,7 @@ import type { RateLimit } from '../../../models/usage/anthropicUsageFetch.js'
 import { getEngineModel, renderModelName } from '../../../models/catalogue/engineModel.js'
 import type { ProviderFamilyId } from '../../../models/roads/providerAdapter.js'
 import { refreshProviderUsage, sessionSpendByModel, sessionSpendOfFacts, usageCarryWords, usageCreditsLine, usageForProvider, usageWindowReached, type ActiveSourceUsage, type ProviderSessionSpend, type UsageFigureView, type UsageWindowView, limitBindsWords } from '../../../models/roads/providerUsage.js'
-import { geminiLaneModelsByLastUse, geminiPlanQuotaView } from '../../../models/roads/gemini/geminiPlanQuota.js'
+import { GEMINI_PLAN_QUOTA_UNREPORTED, geminiLaneModelsByLastUse, geminiPlanQuotaView } from '../../../models/roads/gemini/geminiPlanQuota.js'
 import { focusedSessionModelFacts, getFocusedSessionConnector } from '../../../engine/connector/focusedConnector.js'
 import { providerIdentityLine, providerIdentitySentence } from '../../../models/roads/providerIdentityLine.js'
 import { usageSourceWords } from '../../../models/roads/usageFreshness.js'
@@ -236,7 +236,7 @@ function geminiPlanFiguresInOrder(figures: readonly UsageFigureView[]): UsageFig
   const ordered: UsageFigureView[] = figures.filter(figure => !figure.key.startsWith('plan-quota:'))
   if (view.active !== undefined) ordered.push({ ...view.active, label: `${view.active.label} (the session's model)` })
   for (const figure of view.used) ordered.push({ ...figure, label: `${figure.label} (used this session)` })
-  for (const entry of view.unreported) ordered.push({ key: `plan-quota-unreported:${entry.model}`, label: `${entry.model} (${entry.active ? "the session's model" : 'used this session'})`, value: 'no quota reported for', source: 'endpoint', freshForMs: 5 * 60 * 1000 })
+  for (const entry of view.unreported) ordered.push({ key: `plan-quota-unreported:${entry.model}`, label: `${entry.model} (${entry.active ? "the session's model" : 'used this session'})`, value: `${GEMINI_PLAN_QUOTA_UNREPORTED} for`, source: 'endpoint', freshForMs: 5 * 60 * 1000 })
   if (view.others.length > 0) ordered.push({ key: 'plan-quota-others', label: `other roster model${view.others.length === 1 ? '' : 's'}`, value: String(view.others.length), source: 'endpoint', freshForMs: 5 * 60 * 1000 })
   return ordered
 }
