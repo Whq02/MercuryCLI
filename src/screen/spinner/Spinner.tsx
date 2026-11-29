@@ -155,9 +155,9 @@ export function SpinnerWithVerb({
         : waitingOnCrewmates
           ? WAITING_VERB
           : null
-  const rotation = Math.floor(elapsedMs / WHIMSY_ROTATE_MS)
-  const drawn = useRef<{ rotation: number; verb: string } | null>(null)
-  if (label === null && drawn.current?.rotation !== rotation) drawn.current = { rotation, verb: sampleSpinnerVerb(undefined, undefined, spinnerVerbTags(mode, elapsedMs, lastToolKind)) }
+  const drawn = useRef<{ at: number; verb: string } | null>(null)
+  const stood = drawn.current === null ? WHIMSY_ROTATE_MS : elapsedMs - drawn.current.at
+  if (label === null && (stood < 0 || stood >= WHIMSY_ROTATE_MS)) drawn.current = { at: elapsedMs, verb: sampleSpinnerVerb(undefined, undefined, spinnerVerbTags(mode, elapsedMs, lastToolKind)) }
   const rawMessage = label ?? drawn.current?.verb ?? ''
   const message =
     still || rawMessage.endsWith('…') ? rawMessage : `${rawMessage}…`

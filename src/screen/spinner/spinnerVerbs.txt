@@ -1061,7 +1061,6 @@ Keen eye, steady hand
 Measure twice, move swift
 Clear sight, sure footing
 Cold head, hot forge
-Read the grain, follow it
 Eyes ahead, hands moving
 Quiet craft, sharp work
 Bright brass, oiled gears
@@ -1357,13 +1356,11 @@ Weigh first, strike second
 Sound the ground first
 Name the snag, then clear it
 Cut the noise, keep the bone
-Read the grain, then plane
 Zoom out, find the hinge
 See the whole, move one piece
 Test the ledge, then step
 Trust the math, check edges
 Pause the hand, run the proof
-Think in steel, not fog
 Follow wires, not rumors
 Doubt the easy answer
 Question the clean story
@@ -1376,7 +1373,6 @@ Find the fulcrum, then lift
 Look twice at the quiet part
 Check the join, not the paint
 Sight the line before the saw
-Think before the spark flies
 Verify the floor, then jump
 Hold two ideas, weigh both
 Three angles, one truth
@@ -1391,10 +1387,8 @@ Follow the real constraint
 Narrow the field, lock on
 Cull the weak hypothesis
 Let the false lead fade
-Wait for the clean angle
 Map the corner, then bank
 Check the blind spot first
-Read the room, pick the door
 Weigh the cost, not the gloss
 Sort signal from glare
 Press where the logic bends
@@ -1788,7 +1782,6 @@ Printout still steaming
 Copy snapping crisp
 Sentences falling clean
 Plain text at speed
-Write pipe singing
 Prose catching tailwind
 Ink flying off nib
 Signal blazing clear
@@ -1830,7 +1823,6 @@ Keep it brief, keep it real
 Say it once, say it clear
 Lean prose, high signal
 No hedges, plain facts
-Write it sharp, send it warm
 Open scroll, plain terms
 No detours, straight copy
 Flat truth, neat columns
@@ -2242,13 +2234,11 @@ Patch on the anvil
 Diff chalked and ready
 Command cued in the pipe
 Flags ordered crisp
-Edit squared on the block
 Hunk poised for the cut
 Shell primed at the gate
 Payload sealed for send
 Pipe clear for pressure
 Regex dialed to spec
-Glob honed to a point
 Change set on the jig
 Rewrite framed in chalk
 Tool call in the chute
@@ -2259,11 +2249,9 @@ Splice clamped tight
 One-liner on the wire
 Quotes paired and true
 Subshell staged to run
-Run command on the rails
 Filter stacked for sweep
 Query keyed for strike
 Target locked in scope
-Write queued to land
 Hunk lines trued up
 Patch steel warming up
 Flags trimmed for speed
@@ -2652,7 +2640,6 @@ Fresh prints on the ridge
 Sand clearing off the seam
 Grain showing true
 Matches still warm
-Glob list in hand
 Shape of the repo
 Lay of the codebase
 Grain of the source
@@ -3102,7 +3089,6 @@ Fresh lines on disk
 Patch on the bench
 Diff on the slab
 Hunk under the lamp
-Edit under the loupe
 Splice in the vise
 Sheet on the blotter
 Cast out of the sand
@@ -3141,7 +3127,6 @@ Blot the ink, read slow
 Set the square, eye gap
 Drop the bob, read true
 Pull the proof, scan close
-Edit landed, eyes narrow
 Fresh save, scan the wake
 Weld cooling, check root
 Page blotted, check margin
@@ -3157,7 +3142,6 @@ Gauge set to the kerf
 Lean back, read the diff
 Quiet bench, close review
 Fresh touch, fresh look
-Write once, read twice
 Touch light, inspect deep
 Change small, check wide
 Widow-spotting
@@ -3496,7 +3480,6 @@ Shell quiet, eyes on
 Smoke clearing, reading
 Exit code on the table
 Pipe drained, tail up
-Run back, taking stock
 Tests in, eyes down
 Stdout cool, reading it
 Stderr warm, sifting
@@ -3520,14 +3503,12 @@ Hot off the test bench
 Cooling on the anvil
 After the quench hiss
 Right after the bell
-Read the exit, trust steel
 No guessing, read stderr
 Exit first, log second
 Tail first, noise later
 Signal out of stderr
 Zero or not, eyes sharp
 Red or green, read close
-Read the trace, not luck
 Trust the log, check twice
 Every exit tells a tale
 Proof sheet on the desk

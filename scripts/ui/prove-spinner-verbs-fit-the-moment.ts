@@ -89,8 +89,15 @@ console.log('§1 the words — one data file, read through the product: the 699 
     return label === undefined ? [] : [label]
   })
   const stateWords = new Set([...toolLabels, toolVerb.WAITING_VERB ?? '', FOLD_ROW_HEAD, verbs.sampleSpinnerVerb([])].map(firstWord).filter(word => word !== ''))
-  const stateLike = TAGS.flatMap(tag => listOf(tag).filter(line => stateWords.has(firstWord(line))).map(line => `[${tag}] ${line}`))
-  check(`no line of a tagged list begins with a word the row uses for a state (the product's own: ${[...stateWords].sort().join(', ')})`, stateWords.size >= 8 && lists.size > 0 && stateLike.length === 0, `${stateLike.length} lines: ${some(stateLike)} — strike each in ${DATA}; the words are the first words of the labels toolVerbFor gives the product's tools (src/screen/cockpit/toolVerb.ts), of WAITING_VERB, of FOLD_ROW_HEAD (src/engine/compaction/foldStatus.ts) and of the pick's fallback verb`)
+  const plainForms = (word: string): string[] => {
+    if (!word.endsWith('ing') || word.length < 5) return [word]
+    const stem = word.slice(0, -3)
+    const doubled = stem.length > 2 && stem.at(-1) === stem.at(-2) && !'aeiou'.includes(stem.at(-1) ?? '')
+    return [word, stem, `${stem}e`, ...(doubled ? [stem.slice(0, -1)] : [])]
+  }
+  const stateForms = new Set([...stateWords].flatMap(plainForms))
+  const stateLike = TAGS.flatMap(tag => listOf(tag).filter(line => stateForms.has(firstWord(line))).map(line => `[${tag}] ${line}`))
+  check(`no line of a tagged list begins with a word the row uses for a state, in any plain form (the product's own: ${[...stateWords].sort().join(', ')}; each also without -ing, with a dropped e restored, with a doubled consonant undone)`, stateWords.size >= 8 && lists.size > 0 && stateLike.length === 0, `${stateLike.length} lines: ${some(stateLike)} — strike each in ${DATA}; the words are the first words of the labels toolVerbFor gives the product's tools (src/screen/cockpit/toolVerb.ts), of WAITING_VERB, of FOLD_ROW_HEAD (src/engine/compaction/foldStatus.ts) and of the pick's fallback verb, matched whole against a line's first word`)
   const stood: ReadonlyArray<readonly [what: string, pool: readonly string[], count: number, digest: string]> = [
     ['the desert verbs and their phrases', desertPool, 458, 'b187b32f0dc07af0ccbaba223ea821095c3baad9360eb6ff49a76417ce70048f'],
     ['the stock verbs', stockPool, 90, '637ff78c5e95ff2b40e91e0c4fdfe89dd452ca5c7b8324d86f9b0e1142fcd09a'],
@@ -235,8 +242,27 @@ console.log('\n§3 the mounted spinner — one verb a quarter minute of the turn
   screen.resize(spinner(afterRead, clock), 120, 8)
   const turned = await waitFor(() => verbOf(screen) !== null && verbOf(screen) !== first, 3000)
   const next = verbOf(screen)
-  check(`the row keeps its verb while its clock is inside one quarter minute (${String(first)}… then ${String(held)}…)`, first !== null && held === first, `${ROW} keeps one verb a quarter minute of the turn`)
-  check(`fifteen seconds on by the row's own clock it draws anew (${String(next)}…)`, turned, `still ${String(next)} — the rotation in ${ROW} follows the turn's elapsed time`)
+  check(`the row keeps its verb while fewer than fifteen seconds of its clock have passed since the draw (${String(first)}… then ${String(held)}…)`, first !== null && held === first, `${ROW} keeps one verb a quarter minute from its draw`)
+  check(`fifteen seconds of the row's own clock after the draw it draws anew (${String(next)}…)`, turned, `still ${String(next)} — ${ROW} counts the quarter minute from the draw`)
+
+  const late = ref(Date.now() - 14_800)
+  const lateScene: Scene = { mode: 'thinking' }
+  const lateRow = await mountOffscreen(spinner(lateScene, late), 120, 8)
+  await waitFor(() => verbOf(lateRow) !== null, 3000)
+  const lateFirst = verbOf(lateRow)
+  await pause(900)
+  lateRow.resize(spinner(lateScene, late), 120, 8)
+  await pause(80)
+  const pastTheMark = verbOf(lateRow)
+  late.current -= 11_000
+  lateRow.resize(spinner(lateScene, late), 120, 8)
+  await pause(80)
+  const twelveOn = verbOf(lateRow)
+  late.current -= 4_000
+  lateRow.resize(spinner(lateScene, late), 120, 8)
+  const lateTurned = await waitFor(() => verbOf(lateRow) !== null && verbOf(lateRow) !== lateFirst, 3000)
+  lateRow.unmount()
+  check(`a row mounted 14.8 s into a turn keeps its first verb a quarter minute: it stands past the turn's own 15 s mark and twelve seconds after its draw, and gives way after fifteen (${String(lateFirst)}…)`, lateFirst !== null && pastTheMark === lateFirst && twelveOn === lateFirst && lateTurned, `drawn ${String(lateFirst)}; a second on ${String(pastTheMark)}; twelve seconds on ${String(twelveOn)}; changed after fifteen: ${String(lateTurned)} — ${ROW} counts the quarter minute from the draw, as 1.1.1 does from the row's mount, not from the turn's clock`)
 
   const TICKS = 240
   const ownOfMoment = setOf('thinking', 'after-reading')
