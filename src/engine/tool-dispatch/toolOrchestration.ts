@@ -1,10 +1,10 @@
-import type { CanUseToolFn, ToolUseContext } from '../../tools/kit/tool.js'
+import { findToolByName, type CanUseToolFn, type ToolUseContext } from '../../tools/kit/tool.js'
 import type { AssistantMessage, Message } from '../message-shapes/message.js'
 import type { ToolUseBlock } from '../message-shapes/wire.js'
 import { all } from '../../platform/async/generators.js'
 import { logError } from '../../platform/logs/errorLog.js'
-import { runToolUse, type MessageUpdateLazy } from './toolExecution.js'
-import { closeRound } from './loopGuard.js'
+import { errorResultUpdate, runToolUse, type MessageUpdateLazy } from './toolExecution.js'
+import { closeRound, toolResultBlockOf } from './loopGuard.js'
 import { batchClaimOf, claimsCompatible, type BatchClaim } from './toolBatching.js'
 import type { EarlyStarts } from './earlyStarts.js'
 import { ownerFromToolUseContext } from '../run-owner/resolveOwner.js'
@@ -16,6 +16,7 @@ import { readRequestGauge } from '../run/requestGauge.js'
 import { tokenCountWithEstimation } from '../context-window/contextTokenCount.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { bindResultRoom, bindResultRoomRound, createResultRoom, resultRoomBudget, resultRoomFor, resultRoomForRound, type ResultRoom } from '../run/resultRoom.js'
+import { COMPUTER_TOOL_NAME } from '../../integrations/desktop/toolName.js'
 
 
 type MessageUpdate = {
@@ -28,6 +29,8 @@ const CONCURRENT_CALLS_CEILING = 10
 type ClaimedCall = { block: ToolUseBlock; ordinal: number; claim: BatchClaim }
 
 type CallBatch = { exclusive: boolean; calls: ClaimedCall[] }
+
+type FailedScreenCall = { id: string; action: string }
 
 function parentOf(block: ToolUseBlock, assistantMessages: readonly AssistantMessage[]): AssistantMessage | undefined {
   return assistantMessages.find(row => row.message.content.some(part => part.type === 'tool_use' && part.id === block.id))
@@ -64,6 +67,16 @@ function removeInProgress(context: ToolUseContext, id: string): void {
   } catch (error) {
     logError(error)
   }
+}
+
+function actionOf(block: ToolUseBlock): string {
+  const action = (block.input as { action?: unknown } | null)?.action
+  return typeof action === 'string' ? action : 'call'
+}
+
+function notRunUpdate(block: ToolUseBlock, failed: FailedScreenCall, parent: AssistantMessage): MessageUpdateLazy {
+  const words = `${block.name} was not run: Computer call ${failed.id} (${failed.action}) failed earlier in this message, and nothing after a failed Computer call runs. Look at the screen again before acting.`
+  return errorResultUpdate({ toolUseID: block.id, content: words, toolUseResult: `Error: ${words}`, sourceToolAssistantUUID: parent.uuid })
 }
 
 async function parkBeforeBlock(block: ToolUseBlock, context: ToolUseContext): Promise<void> {
@@ -123,17 +136,27 @@ export async function* runTools(
   const { signal } = toolUseContext.abortController
   openResultRoomForRound(roundID, assistantMessages, toolUseContext)
 
+  let failedScreenCall: FailedScreenCall | null = null
+
+  async function* runAfterPark(call: ClaimedCall, context: ToolUseContext): AsyncGenerator<MessageUpdateLazy, void> {
+    await parkBeforeBlock(call.block, context)
+    yield* runToolUse(call.block, parentOf(call.block, assistantMessages)!, gate, context, { id: roundID, ordinal: call.ordinal })
+  }
+
   async function* updatesOf(call: ClaimedCall, context: ToolUseContext): AsyncGenerator<MessageUpdateLazy, void> {
     const { block } = call
+    const adopted = early?.take(block.id)
+    if (adopted === undefined && failedScreenCall !== null && !signal.aborted) {
+      yield notRunUpdate(block, failedScreenCall, parentOf(block, assistantMessages)!)
+      return
+    }
+    const screen = findToolByName(context.options.tools, block.name)?.name === COMPUTER_TOOL_NAME
     addInProgress(context, block.id)
     try {
-      const adopted = early?.take(block.id)
-      if (adopted !== undefined) {
-        yield* adopted.updates
-        return
+      for await (const update of adopted?.updates ?? runAfterPark(call, context)) {
+        if (screen && failedScreenCall === null && !signal.aborted && toolResultBlockOf(update.message, block.id)?.is_error === true) failedScreenCall = { id: block.id, action: actionOf(block) }
+        yield update
       }
-      await parkBeforeBlock(block, context)
-      yield* runToolUse(block, parentOf(block, assistantMessages)!, gate, context, { id: roundID, ordinal: call.ordinal })
     } finally {
       removeInProgress(context, block.id)
     }
