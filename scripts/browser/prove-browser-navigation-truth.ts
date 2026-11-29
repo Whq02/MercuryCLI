@@ -1,5 +1,10 @@
 #!/usr/bin/env bun
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import http from 'node:http'
+import https from 'node:https'
+import net from 'node:net'
+import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 
 process.env.MERCURY_BROWSER ??= '1'
@@ -102,7 +107,6 @@ const routes = (url: string, res: http.ServerResponse): void => {
     res.end()
     return
   }
-  if (url === '/to-dead') return html(res, 200, `<title>going</title><body><p>going</p><script>addEventListener('load', () => location.replace('http://127.0.0.1:9/gone'))</script></body>`)
   if (url === '/five') return html(res, 500, '<title>truth-five</title><body><p>the server fell over</p></body>')
   if (url === '/redir-load') return html(res, 200, `<title>checking</title><body><p>checking</p><script>addEventListener('load', () => location.replace('/final'))</script></body>`)
   if (url.startsWith('/redir-out?')) return html(res, 200, `<title>checking</title><body><script>addEventListener('load', () => location.replace(${JSON.stringify(decodeURIComponent(url.slice('/redir-out?'.length)))}))</script></body>`)
@@ -185,8 +189,46 @@ hint = 'openOp in src/tools/browser/ops/navigateOps.ts must fail with failedNavi
   await run({ op: 'open', url: `${E}/two` })
   const back = await run({ op: 'back' })
   check('[B3] back onto it fails in the same words', back.outcome === 'failed' && back.result.startsWith(`back failed: net::ERR_HTTP_RESPONSE_CODE_FAILURE at ${E}/empty-429 — the browser shows its own error page`) && /the server answered (HTTP 429|an HTTP error status) with no page body$/.test(back.result), back.result)
-  const sentOn = await run({ op: 'open', url: `${E}/to-dead` })
-  check('[B3] a page that loads and sends the browser on to an address nothing answers at: open FAILS, naming that address and the error page', sentOn.outcome === 'failed' && sentOn.result.startsWith('open failed: net::ERR_') && sentOn.result.includes(' at http://127.0.0.1:9/gone — the browser shows its own error page (chrome-error://chromewebdata/), not the site; the server is down or refusing connections'), `${sentOn.outcome} · ${sentOn.result}`)
+  const dead = await serve(0, routes)
+  const deadUrl = `http://127.0.0.1:${dead.port}/gone`
+  await kill(dead)
+  const sentOn = await run({ op: 'open', url: `${E}/redir-out?${encodeURIComponent(deadUrl)}` })
+  check('[B3] a page that loads and sends the browser on to an address nothing answers at: open FAILS, naming that address and the error page', sentOn.outcome === 'failed' && sentOn.result === `open failed: net::ERR_CONNECTION_REFUSED at ${deadUrl} — the browser shows its own error page (chrome-error://chromewebdata/), not the site; the server is down or refusing connections`, `${sentOn.outcome} · ${sentOn.result}`)
+  const dropper = net.createServer(socket => socket.destroy())
+  await new Promise<void>(resolve => dropper.listen(0, '127.0.0.1', () => resolve()))
+  const dropUrl = `http://127.0.0.1:${(dropper.address() as { port: number }).port}/drop`
+  try {
+    const dropped = await run({ op: 'open', url: `${E}/redir-out?${encodeURIComponent(dropUrl)}` })
+    check('[B3-clause] a server that accepts and closes the connection ends at not the site, with no down-server clause', dropped.outcome === 'failed' && dropped.result === `open failed: net::ERR_CONNECTION_RESET at ${dropUrl} — the browser shows its own error page (chrome-error://chromewebdata/), not the site`, `${dropped.outcome} · ${dropped.result}`)
+  } finally {
+    await new Promise<void>(resolve => dropper.close(() => resolve()))
+  }
+  const tlsDir = mkdtempSync(join(tmpdir(), 'browser-nav-tls-'))
+  try {
+    const minted = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(tlsDir, 'key.pem'), '-out', join(tlsDir, 'cert.pem'), '-days', '2', '-subj', '/CN=127.0.0.1'], { encoding: 'utf8' })
+    if (minted.status === 0 && existsSync(join(tlsDir, 'cert.pem')) && existsSync(join(tlsDir, 'key.pem'))) {
+      const tlsServer = https.createServer({ key: readFileSync(join(tlsDir, 'key.pem')), cert: readFileSync(join(tlsDir, 'cert.pem')) }, (_req, res) => html(res, 200, '<title>tls</title><body><p>tls</p></body>'))
+      await new Promise<void>(resolve => tlsServer.listen(0, '127.0.0.1', () => resolve()))
+      const S = `https://127.0.0.1:${(tlsServer.address() as { port: number }).port}`
+      try {
+        const badCert = await run({ op: 'open', url: `${E}/redir-out?${encodeURIComponent(`${S}/`)}` })
+        check('[B3-clause] a load sent on to an untrusted certificate ends at not the site, with no down-server clause', badCert.outcome === 'failed' && badCert.result === `open failed: net::ERR_CERT_AUTHORITY_INVALID at ${S}/ — the browser shows its own error page (chrome-error://chromewebdata/), not the site`, `${badCert.outcome} · ${badCert.result}`)
+        const badCertReload = await run({ op: 'reload' })
+        check('[B3-clause] reload on that untrusted certificate ends at not the site too', badCertReload.outcome === 'failed' && badCertReload.result === `reload failed: net::ERR_CERT_AUTHORITY_INVALID at ${S}/ — the browser shows its own error page (chrome-error://chromewebdata/), not the site`, `${badCertReload.outcome} · ${badCertReload.result}`)
+        await run({ op: 'open', url: `${E}/two` })
+        const badCertBack = await run({ op: 'back' })
+        check('[B3-clause] back onto that untrusted certificate ends at not the site too', badCertBack.outcome === 'failed' && badCertBack.result === `back failed: net::ERR_CERT_AUTHORITY_INVALID at ${S}/ — the browser shows its own error page (chrome-error://chromewebdata/), not the site`, `${badCertBack.outcome} · ${badCertBack.result}`)
+      } finally {
+        tlsServer.closeAllConnections()
+        await new Promise<void>(resolve => tlsServer.close(() => resolve()))
+      }
+    } else {
+      const why = (minted.error?.message ?? minted.stderr ?? '').trim().split('\n').pop()?.slice(0, 160) ?? ''
+      console.log(`  [SKIP] untrusted certificate error page (three checks) — openssl minted no certificate here (${why || `exit ${minted.status}`})`)
+    }
+  } finally {
+    rmSync(tlsDir, { recursive: true, force: true })
+  }
   const plain = await run({ op: 'open', url: `${E}/two` })
   check('and the next open of a page that is there is the ordinary success', plain.outcome === 'succeeded' && plain.result.startsWith(`open: ${E}/two [200] — truth-two (`), plain.result)
   await kill(e)

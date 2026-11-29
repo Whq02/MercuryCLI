@@ -366,13 +366,15 @@ export function pageWhere(s: LiveSession): string {
 
 export function failedNavigationWords(op: string, s: LiveSession, wanted: string, status: number | null): string {
   const failed = s.navFailure.last
-  return `${op} failed: ${failed ? `${failed.errorText} at ${failed.url}` : `${wanted} did not load`} — the browser shows its own error page (${s.page.url()}), not the site; ${
+  const detail =
     failed?.errorText === 'net::ERR_INVALID_AUTH_CREDENTIALS'
-      ? 'the site asks for basic credentials (op:"viewport" with emulation.credentials sets them)'
+      ? '; the site asks for basic credentials (op:"viewport" with emulation.credentials sets them)'
       : failed?.errorText === 'net::ERR_HTTP_RESPONSE_CODE_FAILURE'
-        ? `the server answered ${status !== null && status >= 400 ? `HTTP ${status}` : 'an HTTP error status'} with no page body`
-        : 'the server is down or refusing connections'
-  }`
+        ? `; the server answered ${status !== null && status >= 400 ? `HTTP ${status}` : 'an HTTP error status'} with no page body`
+        : failed !== null && /^net::ERR_(?:CONNECTION_(?:REFUSED|TIMED_OUT)|ADDRESS_UNREACHABLE)$/.test(failed.errorText)
+          ? '; the server is down or refusing connections'
+          : ''
+  return `${op} failed: ${failed ? `${failed.errorText} at ${failed.url}` : `${wanted} did not load`} — the browser shows its own error page (${s.page.url()}), not the site${detail}`
 }
 
 export function navigatingWords(s: LiveSession, deadline: number, waits: 'the same call' | 'waitFor'): string {
