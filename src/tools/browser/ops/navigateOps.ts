@@ -150,6 +150,11 @@ export async function openOp({ input, owner, tab, context, sessionAtEntry, crash
     outcome = 'failed'
     return { result, outcome }
   }
+  if (isBrowserErrorPage(s.page.url())) {
+    result = failedNavigationWords('open', s, input.url!, status)
+    outcome = 'failed'
+    return { result, outcome }
+  }
   const textLen = read.value
   const landed = originOf(s.page.url())
   const errs = s.consoleRing.slice(ringMark).filter(e => e.kind === 'pageerror').length
@@ -337,7 +342,7 @@ export async function backOp(s: LiveSession, { input, owner, signalFor }: OpRun)
     return { result, outcome }
   }
   if (isBrowserErrorPage(after)) {
-    result = failedNavigationWords('back', s, 'the earlier page')
+    result = failedNavigationWords('back', s, 'the earlier page', response === null ? null : response.status())
     outcome = 'failed'
     return { result, outcome }
   }
@@ -382,7 +387,7 @@ export async function reloadOp(s: LiveSession, { input, owner, crashedAtEntry, s
     return { result, outcome }
   }
   if (isBrowserErrorPage(s.page.url())) {
-    result = failedNavigationWords('reload', s, reloading)
+    result = failedNavigationWords('reload', s, reloading, reloadResponse === null ? null : reloadResponse.status())
     outcome = 'failed'
     return { result, outcome }
   }

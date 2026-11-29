@@ -23,7 +23,7 @@ process.on('warning', warning => {
 
 const { resolveBrowser } = await import('../../src/integrations/browser/browserResolver.ts')
 const { BrowserTool } = await import('../../src/tools/browser/BrowserTool.ts')
-const { activeSession } = await import('../../src/integrations/browser/browserSession.ts')
+const { activeSession, originApproved } = await import('../../src/integrations/browser/browserSession.ts')
 const { processOwnerForLane } = await import('../../src/engine/run-owner/resolveOwner.ts')
 const OWNER = processOwnerForLane(null)
 type ToolInput = Parameters<typeof BrowserTool.call>[0]
@@ -97,6 +97,12 @@ const routes = (url: string, res: http.ServerResponse): void => {
   }
   if (url === '/form-never') return html(res, 200, '<title>form</title><body><form action="/never"><input id="q" name="q"></form></body>')
   if (url === '/two') return html(res, 200, '<title>truth-two</title><body><p>the second page</p></body>')
+  if (url === '/empty-200' || url === '/empty-429' || url === '/empty-503') {
+    res.writeHead(Number(url.slice(-3)), { 'content-length': '0' })
+    res.end()
+    return
+  }
+  if (url === '/to-dead') return html(res, 200, `<title>going</title><body><p>going</p><script>addEventListener('load', () => location.replace('http://127.0.0.1:9/gone'))</script></body>`)
   if (url === '/five') return html(res, 500, '<title>truth-five</title><body><p>the server fell over</p></body>')
   if (url === '/redir-load') return html(res, 200, `<title>checking</title><body><p>checking</p><script>addEventListener('load', () => location.replace('/final'))</script></body>`)
   if (url.startsWith('/redir-out?')) return html(res, 200, `<title>checking</title><body><script>addEventListener('load', () => location.replace(${JSON.stringify(decodeURIComponent(url.slice('/redir-out?'.length)))}))</script></body>`)
@@ -157,6 +163,33 @@ hint = 'openOp and reloadOp in src/tools/browser/ops/navigateOps.ts must name th
   check('open names HTTP 500 in words', five.result.includes('HTTP 500'), five.result)
   const reload = await run({ op: 'reload' })
   check('reload names HTTP 500 in words', reload.result.includes('HTTP 500') && reload.result.includes('truth-five'), reload.result)
+  check('[B3] and a 500 that sends a page is still that page: open succeeded on it', five.outcome === 'succeeded' && five.result.startsWith(`open: ${A}/five — HTTP 500`) && five.result.includes('truth-five'), `${five.outcome} · ${five.result}`)
+}
+
+console.log('§3a an error status with no page: the browser shows its own error page, and open says so as reload and back do')
+hint = 'openOp in src/tools/browser/ops/navigateOps.ts must fail with failedNavigationWords (src/tools/browser/ops/page.ts) when the tab ends on the browser’s own error page, and failedNavigationWords must say the server answered with an HTTP status and no page body when the failure is net::ERR_HTTP_RESPONSE_CODE_FAILURE'
+{
+  const e = await serve(0, routes)
+  const E = `http://127.0.0.1:${e.port}`
+  const opened = await run({ op: 'open', url: `${E}/empty-429` })
+  check('[B3] open of an address that answers 429 with no body FAILS, in the words reload and back use', opened.outcome === 'failed' && opened.result === `open failed: net::ERR_HTTP_RESPONSE_CODE_FAILURE at ${E}/empty-429 — the browser shows its own error page (chrome-error://chromewebdata/), not the site; the server answered HTTP 429 with no page body`, `${opened.outcome} · ${opened.result}`)
+  check('[B3] the origin it was sent to is approved all the same, as 1.1.1 left it: the retry asks nothing more', originApproved(OWNER, E), `approved ${originApproved(OWNER, E)}`)
+  const reloaded = await run({ op: 'reload' })
+  check('[B3] a reload of it says what the server answered, not that the server is down', reloaded.outcome === 'failed' && reloaded.result === `reload failed: net::ERR_HTTP_RESPONSE_CODE_FAILURE at ${E}/empty-429 — the browser shows its own error page (chrome-error://chromewebdata/), not the site; the server answered HTTP 429 with no page body`, reloaded.result)
+  const other = await run({ op: 'open', url: `${E}/empty-503` })
+  check('[B3] a 503 with no body the same, by its own number', other.outcome === 'failed' && other.result.endsWith('the server answered HTTP 503 with no page body') && other.result.includes(`${E}/empty-503`), other.result)
+  const blankOk = await run({ op: 'open', url: `${E}/empty-200` })
+  check('[B3] a 200 with no body is not an error page and stays a success', blankOk.outcome === 'succeeded' && blankOk.result.startsWith(`open: ${E}/empty-200 [200]`), `${blankOk.outcome} · ${blankOk.result}`)
+  await run({ op: 'open', url: `${E}/two` })
+  await run({ op: 'open', url: `${E}/empty-429` })
+  await run({ op: 'open', url: `${E}/two` })
+  const back = await run({ op: 'back' })
+  check('[B3] back onto it fails in the same words', back.outcome === 'failed' && back.result.startsWith(`back failed: net::ERR_HTTP_RESPONSE_CODE_FAILURE at ${E}/empty-429 — the browser shows its own error page`) && /the server answered (HTTP 429|an HTTP error status) with no page body$/.test(back.result), back.result)
+  const sentOn = await run({ op: 'open', url: `${E}/to-dead` })
+  check('[B3] a page that loads and sends the browser on to an address nothing answers at: open FAILS, naming that address and the error page', sentOn.outcome === 'failed' && sentOn.result.startsWith('open failed: net::ERR_') && sentOn.result.includes(' at http://127.0.0.1:9/gone — the browser shows its own error page (chrome-error://chromewebdata/), not the site; the server is down or refusing connections'), `${sentOn.outcome} · ${sentOn.result}`)
+  const plain = await run({ op: 'open', url: `${E}/two` })
+  check('and the next open of a page that is there is the ordinary success', plain.outcome === 'succeeded' && plain.result.startsWith(`open: ${E}/two [200] — truth-two (`), plain.result)
+  await kill(e)
 }
 
 console.log('§3b a page that sends the browser on as it loads: open answers for the page it came to rest on, and a read waits for a body that is on its way')
