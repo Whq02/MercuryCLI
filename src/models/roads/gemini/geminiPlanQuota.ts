@@ -23,9 +23,7 @@ export function geminiPlanQuotaUnreportedWords(model: string): string {
 export function geminiPlanQuotaView(
   figures: readonly UsageFigureView[],
   session: { model?: string; effort?: string; usedModels: readonly string[] },
-  env: NodeJS.ProcessEnv = hostEnv(),
 ): GeminiPlanQuotaView {
-  void env
   const quotas = figures.filter(figure => figure.key.startsWith('plan-quota:'))
   const rows = new Set(quotas.map(figure => figure.key.slice('plan-quota:'.length).toLowerCase()))
   const rowOf = (model: string | undefined): string | undefined => {
