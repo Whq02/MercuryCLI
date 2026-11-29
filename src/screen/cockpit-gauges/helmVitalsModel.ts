@@ -151,7 +151,7 @@ export function buildVitalsModel(input: VitalsInput): VitalsModel {
       const label = `usage:${w.key}`
       muted(`${label}:model`, w.label)
       if (w.state === 'live') usageRows.push({ kind: 'meter', key: label, window: '', value: w.usedPct, resetIn: meterTail(w, false), row: { kind: 'command', command: '/usage', label } })
-      else muted(label, GEMINI_PLAN_QUOTA_UNREPORTED)
+      else usageRows.push({ kind: 'empty', key: label, text: GEMINI_PLAN_QUOTA_UNREPORTED, row: { kind: 'command', command: '/usage', label } })
     }
   } else if (usage.shape === 'api-spend') {
     usageRows.push(spendRow)
