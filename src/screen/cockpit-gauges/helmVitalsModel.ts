@@ -9,6 +9,7 @@ import {
   type UsageWindowView,
 } from '../../models/roads/providerUsage.js'
 import { providerIdentityLine } from '../../models/roads/providerIdentityLine.js'
+import { geminiLaneModelsByLastUse, geminiPlanSessionWindows } from '../../models/roads/gemini/geminiPlanQuota.js'
 import { isLocalModelId } from '../../models/roads/local/localCatalogue.js'
 import { localWindowReasonTag } from '../../models/roads/local/localWindow.js'
 import { openrouterSlots } from '../../models/roads/accountSlots.js'
@@ -52,6 +53,7 @@ export type VitalsInput = {
   availRows: number | undefined
   termRows: number
   sessionModel: string
+  sessionEffort: string
   usage: ActiveSourceUsage
   otherUsages: readonly ActiveSourceUsage[]
   workRoster: WorkRosterV1
@@ -131,11 +133,18 @@ export function buildVitalsModel(input: VitalsInput): VitalsModel {
 
   const liveWindows = usage.windows.filter(w => w.state === 'live')
   const usageEmpty = usage.shape !== 'api-spend' && liveWindows.length === 0
+  const geminiWindows = usage.provider === 'gemini' ? geminiPlanSessionWindows(usage.figures ?? [], { model: input.sessionModel, effort: input.sessionEffort, usedModels: geminiLaneModelsByLastUse() }) : []
   muted('usage:source', usage.label)
   identityLine(usage, 'usage:account')
   appendOpenrouterSlots(usage, 'usage:slots')
   if (usage.provider === 'zai' && usage.absence !== undefined) {
     for (const [index, line] of wrapPlain(usage.absence, rowW - 2).entries()) muted(`usage:absence:${index}`, line, true)
+  } else if (geminiWindows.length > 0) {
+    for (const w of geminiWindows) {
+      const label = `usage:${w.key}`
+      muted(`${label}:model`, w.label)
+      usageRows.push({ kind: 'meter', key: label, window: '', value: w.usedPct, resetIn: meterTail(w, false), row: { kind: 'command', command: '/usage', label } })
+    }
   } else if (usage.shape === 'api-spend') {
     usageRows.push({
       kind: 'spend',
