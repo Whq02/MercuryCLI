@@ -274,4 +274,120 @@ section('§4 file on a page that already holds a dialog of its own (e.g. a modal
   asPlatform(hostPlatform)
   driver.accessibilityTree = originalTree
 }
+
+section('§5 file on macOS: the panel is read before any key, and Open is confirmed once the go-to sheet has closed')
+{
+  const readTree = driver.accessibilityTree.bind(driver)
+  const tapKey = driver.keyTap.bind(driver)
+  const typeKeys = driver.typeText.bind(driver)
+  const clickAt = driver.click.bind(driver)
+  type Opens = { kind: 'open' | 'save' | 'menu' | 'windows'; shell: string; underDialog: boolean; goToCloseMs: number; selectMs: number; glimpse: boolean }
+  type Panel = { up: boolean; shownAt: number; menu: boolean; goTo: boolean; closesAt: number; glimpsed: boolean; path: string; chosen: string; saved: boolean; lost: number; stray: string[] }
+  const openSheet: Opens = { kind: 'open', shell: 'AXSheet', underDialog: false, goToCloseMs: 0, selectMs: 600, glimpse: false }
+  const SAVE_FOCUS_MS = 200
+  const closedPanel = (): Panel => ({ up: false, shownAt: 0, menu: false, goTo: false, closesAt: 0, glimpsed: false, path: '', chosen: '', saved: false, lost: 0, stray: [] })
+  let opens = openSheet
+  let panel = closedPanel()
+  const row = (depth: number, role: string, extra: Partial<DesktopTreeElement> = {}): DesktopTreeElement => ({ depth, role, title: null, value: null, frame: null, ...extra })
+  const goToShown = () => panel.goTo && (panel.closesAt === 0 || Date.now() < panel.closesAt)
+  const pageHoldsFocus = () => opens.underDialog && !panel.goTo
+  const panelRows = (): DesktopTreeElement[] => {
+    if (opens.kind === 'windows') return [row(1, 'AXWindow (AXDialog)', { title: 'Open' }), row(2, 'AXComboBox', { title: 'File name:', value: panel.path || null, focused: true }), row(2, 'AXButton', { title: 'Open' }), row(2, 'AXButton', { title: 'Cancel' })]
+    const goTo = [row(1, 'AXSheet'), row(2, 'AXTextField', { value: panel.path || null, focused: true })]
+    if (goToShown()) return opens.underDialog ? [row(1, opens.shell), ...goTo.map(inner => ({ ...inner, depth: inner.depth + 1 }))] : goTo
+    if (opens.kind === 'save') return [row(1, opens.shell), row(2, 'AXSplitGroup'), row(3, 'AXTextField', { value: 'Untitled', focused: Date.now() - panel.shownAt >= SAVE_FOCUS_MS }), row(2, 'AXButton', { title: 'Cancel' }), row(2, 'AXButton', { title: 'Save' })]
+    return [row(1, opens.shell), row(2, 'AXSplitGroup'), row(3, 'AXSplitGroup'), row(4, 'AXBrowser'), row(5, 'AXScrollArea'), row(6, 'AXScrollArea'), row(7, 'AXList', { focused: !pageHoldsFocus() }), row(2, 'AXButton', { title: 'Cancel' }), row(2, 'AXButton', { title: 'Open' })]
+  }
+  const enter = (): void => {
+    const now = Date.now()
+    if (opens.kind === 'windows') {
+      panel.chosen = panel.path
+      panel.up = false
+    } else if (panel.goTo && panel.closesAt === 0) panel.closesAt = now + opens.goToCloseMs
+    else if (panel.goTo && now < panel.closesAt) panel.lost += 1
+    else if (opens.kind === 'save') {
+      panel.saved = true
+      panel.up = false
+    } else if (panel.goTo && now >= panel.closesAt + opens.selectMs) {
+      panel.chosen = panel.path
+      panel.up = false
+    } else panel.lost += 1
+  }
+  driver.click = async (at, button, count, signal) => {
+    const done = await clickAt(at, button, count, signal)
+    if (!done.ok || at.y !== 696) return done
+    if (opens.kind === 'menu') panel.menu = true
+    else {
+      panel.up = true
+      panel.shownAt = Date.now()
+    }
+    return done
+  }
+  driver.keyTap = async (key, modifiers, signal) => {
+    const done = await tapKey(key, modifiers, signal)
+    if (!done.ok) return done
+    const chord = [...modifiers, key].join('+')
+    if (!panel.up) {
+      panel.stray.push(chord)
+      panel.menu = false
+    } else if (chord === 'super+shift+g') panel.goTo = true
+    else if (key === 'enter') enter()
+    return done
+  }
+  driver.typeText = async (text, options, signal) => {
+    const done = await typeKeys(text, options, signal)
+    if (!done.ok) return done
+    if (panel.up && (opens.kind === 'windows' || (panel.goTo && panel.closesAt === 0))) panel.path += text
+    else {
+      panel.stray.push(text)
+      panel.menu = false
+    }
+    return done
+  }
+  driver.accessibilityTree = async (targetApp, limits, signal) => {
+    const answer = await readTree(targetApp, limits, signal)
+    if (!answer.ok) return answer
+    const page = answer.value.elements.map(element => (element.title === 'Why us' ? { ...element, focused: pageHoldsFocus() } : opens.underDialog && element.role === 'AXWindow' ? { ...element, role: 'AXWindow (AXDialog)' } : element))
+    if (panel.menu) page.splice(page.findIndex(element => element.role === 'AXWebArea') + 1, 0, row(3, 'AXGroup (AXApplicationDialog)', { title: 'Media' }), row(4, 'AXMenuItem', { title: 'Upload' }))
+    if (!panel.up) return { ...answer, value: { ...answer.value, elements: page } }
+    if (opens.glimpse && panel.closesAt > 0 && Date.now() >= panel.closesAt && !panel.glimpsed) {
+      panel.glimpsed = true
+      return { ...answer, value: { ...answer.value, elements: page } }
+    }
+    const rows = panelRows()
+    const focus = pageHoldsFocus() ? page.find(element => element.focused === true) : rows.find(element => element.focused === true)
+    const elements = opens.kind === 'windows' ? [...page, ...rows] : opens.underDialog ? [...page, ...rows.map(inner => ({ ...inner, depth: inner.depth + 1 }))] : [page[0]!, ...rows]
+    return { ...answer, value: { ...answer.value, elements, focused: focus ? { ...focus, depth: 0 } : null } }
+  }
+  const fileOn = async (platform: NodeJS.Platform, scene: Partial<Opens>, input: Record<string, unknown> = {}) => {
+    asPlatform(platform)
+    opens = { ...openSheet, ...scene }
+    panel = closedPanel()
+    driver.acts.length = 0
+    const answer = await call({ action: 'file', target: upload, path: resume, settleMs: 0, capture: false, ...input })
+    return { ...answer, keys: acts(0).join(','), panel }
+  }
+  const told = (answer: Awaited<ReturnType<typeof fileOn>>) => `${answer.outcome}: ${answer.result}\n${answer.keys}\nopened ${JSON.stringify(answer.panel.chosen)} · saved ${answer.panel.saved} · Enters lost ${answer.panel.lost} · keys the page took: ${answer.panel.stray.join(' | ') || 'none'}`
+  const menu = await fileOn('darwin', { kind: 'menu' }, { durationMs: 200 })
+  check('darwin: a button that opens a dialog of the page, not a native panel, gets no key: the answer says no file dialog opened and nothing was typed', menu.outcome === 'failed' && menu.result.includes('opened no file dialog within 200ms') && menu.result.includes('nothing typed') && menu.keys === 'click' && menu.panel.stray.length === 0, told(menu))
+  for (const [label, scene] of [
+    ['an Open sheet takes the go-to chord, the path and Enter, then one Enter more on Open once the file is selected', {}],
+    ['an Open panel in a window of its own is driven the same', { shell: 'AXWindow (AXDialog)' }],
+    ['an Open sheet read under a dialog window that was already up, whose own text box still holds the focus, is not taken for a panel that wants text', { underDialog: true }],
+    ['a read that shows only the page\'s window while the go-to sheet closes does not end the upload: Open still gets its Enter', { glimpse: true }],
+    ['a go-to sheet that takes 1.5 s to close gets no Enter while it stands: Open gets it after', { goToCloseMs: 1500, selectMs: 200 }],
+  ] as const) {
+    const answer = await fileOn('darwin', scene)
+    check(`darwin: ${label}`, answer.outcome === 'succeeded' && answer.result.includes('the dialog opened and closed') && answer.keys === 'click,keyTap super+shift+g,typeText,keyTap enter,keyTap enter' && answer.panel.chosen === resume && answer.panel.lost === 0 && answer.panel.stray.length === 0, told(answer))
+  }
+  const save = await fileOn('darwin', { kind: 'save' })
+  check('darwin: a Save panel gets no key, and the answer says it is no file-open dialog and nothing was typed', save.outcome === 'failed' && save.result.includes('not a file-open dialog') && save.result.includes('nothing typed') && save.keys === 'click' && !save.panel.saved, told(save))
+  const windows = await fileOn('win32', { kind: 'windows' })
+  check('win32: a dialog that starts in its File name box takes the path and one Enter, as on 1.1.1', windows.outcome === 'succeeded' && windows.result.includes('the dialog opened and closed') && windows.keys === 'click,typeText,keyTap enter' && windows.panel.chosen === resume && windows.panel.stray.length === 0, told(windows))
+  asPlatform(hostPlatform)
+  driver.accessibilityTree = readTree
+  driver.keyTap = tapKey
+  driver.typeText = typeKeys
+  driver.click = clickAt
+}
 finish('prove-computer-file-fill')

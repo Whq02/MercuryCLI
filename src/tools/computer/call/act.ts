@@ -8,10 +8,11 @@ import type {
   DesktopError,
   DesktopModifier,
   DesktopPoint,
+  DesktopTree,
 } from '../../../integrations/desktop/driver.js'
 import { isKeyChordRefusal, parseKeyChord } from '../keyChord.js'
 import { targetWords, withOrdinal } from '../fastRoad.js'
-import { dialogCounts } from '../waitCondition.js'
+import { dialogCounts, dialogKey } from '../waitCondition.js'
 import {
   FIELD_VALUE_CHARS,
   FILE_CLOSE_MS,
@@ -105,6 +106,15 @@ class ActRun {
     return null
   }
 
+  async tap(keys: string): Promise<boolean> {
+    const chord = parseKeyChord(keys)
+    if (isKeyChordRefusal(chord)) {
+      this.fault = { ok: false, aborted: false, text: `${this.action} failed: ${chord.reason}` }
+      return false
+    }
+    return (await this.step(this.driver.keyTap(chord.key, chord.modifiers, this.signal))) !== null
+  }
+
   async down(modifiers: readonly DesktopModifier[]): Promise<boolean> {
     for (const modifier of modifiers) {
       if ((await this.step(this.driver.keyDown(modifier, this.signal))) === null) return false
@@ -132,38 +142,62 @@ export function pointWords(point: DesktopPoint): string {
   return `(${point.x}, ${point.y}) pt`
 }
 
+const PANEL_ROLE = /^AXSheet\b|^AXWindow \(AX(?:System)?Dialog\)$/
+const TEXT_ENTRY_ROLE = /^AX(?:TextField|TextArea|ComboBox|SearchField)\b/
+
+type FileDialog = 'none' | 'open' | 'field'
+type DialogWait = FileDialog | 'unmet' | 'unread'
+
 function fileDialogKeys(path: string): Array<{ key: string } | { text: string }> {
   if (process.platform === 'win32') return [{ text: path }, { key: 'Enter' }]
   return [{ key: process.platform === 'darwin' ? 'cmd+shift+g' : 'ctrl+l' }, { text: path }, { key: 'Enter' }]
 }
 
-async function readDialogs(driver: DesktopDriver, signal: AbortSignal): Promise<Map<string, number> | null> {
+function panelRole(): RegExp | undefined {
+  return process.platform === 'darwin' ? PANEL_ROLE : undefined
+}
+
+async function readWindow(driver: DesktopDriver, signal: AbortSignal): Promise<DesktopTree | null> {
   const front = await driver.frontmostApplication()
   if (!front.ok) return null
   const tree = await driver.accessibilityTree(front.value, { depth: TREE_DEPTH_CAP, count: TREE_LIMIT_CAP, scope: 'window' }, signal)
-  if (!tree.ok) return null
-  return dialogCounts(tree.value)
+  return tree.ok ? tree.value : null
 }
 
-function hasNewDialog(current: ReadonlyMap<string, number>, baseline: ReadonlyMap<string, number>): boolean {
-  for (const [key, count] of current) {
-    if (count > (baseline.get(key) ?? 0)) return true
+function fileDialog(tree: DesktopTree, baseline: ReadonlyMap<string, number>): FileDialog {
+  const role = panelRole()
+  const counts = dialogCounts(tree, role)
+  const grew = (key: string): boolean => (counts.get(key) ?? 0) > (baseline.get(key) ?? 0)
+  if (![...counts.keys()].some(grew)) return 'none'
+  if (role === undefined) return 'open'
+  let panel: number | null = null
+  for (const element of tree.elements) {
+    if (panel !== null && element.depth <= panel) panel = null
+    if (panel === null && role.test(element.role) && grew(dialogKey(element))) panel = element.depth
+    else if (panel !== null && element.focused === true && TEXT_ENTRY_ROLE.test(element.role)) return 'field'
   }
-  return false
+  return 'open'
 }
 
-async function dialogOpen(driver: DesktopDriver, signal: AbortSignal, baseline: ReadonlyMap<string, number>): Promise<boolean | null> {
-  const current = await readDialogs(driver, signal)
-  return current === null ? null : hasNewDialog(current, baseline)
+function pathTaken(): (state: FileDialog) => boolean {
+  let ready = Date.now() + FILE_KEY_GAP_MS * 2
+  let last: FileDialog | null = null
+  return state => {
+    if (state === 'open' && last !== 'open') ready = Math.max(ready, Date.now() + FILE_KEY_GAP_MS)
+    const taken = state === 'none' ? last === 'none' : state === 'open' && Date.now() >= ready
+    last = state
+    return taken
+  }
 }
 
-async function awaitDialog(driver: DesktopDriver, signal: AbortSignal, open: boolean, deadline: number, baseline: ReadonlyMap<string, number>): Promise<'met' | 'unmet' | 'unread'> {
+async function awaitDialog(driver: DesktopDriver, signal: AbortSignal, wanted: (state: FileDialog) => boolean, deadline: number, baseline: ReadonlyMap<string, number>): Promise<DialogWait> {
   let read = false
-  return pollUntil<'met' | 'unmet' | 'unread', 'unmet' | 'unread', 'unmet' | 'unread'>(
+  return pollUntil<DialogWait, 'unmet' | 'unread', 'unmet' | 'unread'>(
     async () => {
-      const state = await dialogOpen(driver, signal, baseline)
+      const tree = await readWindow(driver, signal)
+      const state = tree === null ? null : fileDialog(tree, baseline)
       read ||= state !== null
-      if (state === open) return 'met'
+      if (state !== null && wanted(state)) return state
       if (signal.aborted) return read ? 'unmet' : 'unread'
       return undefined
     },
@@ -177,29 +211,32 @@ async function awaitDialog(driver: DesktopDriver, signal: AbortSignal, open: boo
 async function performFile(driver: DesktopDriver, input: Input, plan: ActPlan, signal: AbortSignal): Promise<ActWords> {
   const run = new ActRun(driver, 'file', signal)
   const path = input.path!
-  const before = (await readDialogs(driver, signal)) ?? (plan.beforeTree ? dialogCounts(plan.beforeTree) : new Map<string, number>())
+  const mac = process.platform === 'darwin'
+  const seen = (await readWindow(driver, signal)) ?? plan.beforeTree
+  const before = seen ? dialogCounts(seen, panelRole()) : new Map<string, number>()
   if (signal.aborted) return { ok: false, aborted: true, text: '' }
   if ((await run.step(driver.click(plan.point!, 'left', 1, signal))) === null) return run.failed()
   const pause = clamp(input.durationMs ?? FILE_DIALOG_MS, 0, WAIT_CAP_MS)
-  const opened = await awaitDialog(driver, signal, true, Date.now() + pause, before)
+  const up = (): Promise<DialogWait> => awaitDialog(driver, signal, state => state !== 'none', Date.now() + pause, before)
+  const gone = (state: FileDialog): boolean => state === 'none'
+  let opened = await up()
+  if (opened !== 'unread' && opened !== 'unmet') {
+    await sleep(FILE_KEY_GAP_MS, signal)
+    if (mac) opened = await up()
+  }
   if (opened === 'unread') return { ok: false, aborted: signal.aborted, text: `file failed: the window's tree could not be read, so whether ${startWords(input)} opened a file dialog is unknown — nothing typed; take a screenshot and drive the dialog with key and type` }
   if (opened === 'unmet') return { ok: false, aborted: signal.aborted, text: `file failed: ${startWords(input)} opened no file dialog within ${pause}ms — nothing typed; take a screenshot and re-issue` }
-  for (const step of fileDialogKeys(path)) {
-    await sleep(FILE_KEY_GAP_MS, signal)
-    if ('key' in step) {
-      const chord = parseKeyChord(step.key)
-      if (isKeyChordRefusal(chord)) return { ok: false, aborted: false, text: `file failed: ${chord.reason}` }
-      if ((await run.step(driver.keyTap(chord.key, chord.modifiers, signal))) === null) return run.failed()
-    } else if ((await run.step(driver.typeText(step.text, {}, signal))) === null) return run.failed()
+  if (opened === 'field') return { ok: false, aborted: false, text: `file failed: ${startWords(input)} opened a dialog whose focus is a text field (a Save panel or a form), not a file-open dialog — nothing typed; take a screenshot` }
+  for (const [at, step] of fileDialogKeys(path).entries()) {
+    if (at > 0) await sleep(FILE_KEY_GAP_MS, signal)
+    if ('key' in step ? !(await run.tap(step.key)) : (await run.step(driver.typeText(step.text, {}, signal))) === null) return run.failed()
   }
   const closed = Date.now() + FILE_CLOSE_MS
-  if ((await awaitDialog(driver, signal, false, Date.now() + FILE_KEY_GAP_MS * 2, before)) !== 'met') {
-    const enter = parseKeyChord('Enter')
-    if (!isKeyChordRefusal(enter) && (await run.step(driver.keyTap(enter.key, enter.modifiers, signal))) === null) return run.failed()
-  }
-  const gone = await awaitDialog(driver, signal, false, closed, before)
-  if (gone === 'unread') return { ok: false, aborted: signal.aborted, text: `file failed: the window's tree could not be read after ${path}, so whether the dialog closed is unknown — take a screenshot` }
-  if (gone === 'unmet') return { ok: false, aborted: signal.aborted, text: `file failed: the file dialog is still open after ${path} — it may not accept that path; take a screenshot` }
+  const taken = await awaitDialog(driver, signal, mac ? pathTaken() : gone, mac ? closed : Date.now() + FILE_KEY_GAP_MS * 2, before)
+  if ((mac ? taken === 'open' : taken !== 'none') && !(await run.tap('Enter'))) return run.failed()
+  const left = await awaitDialog(driver, signal, gone, closed, before)
+  if (left === 'unread') return { ok: false, aborted: signal.aborted, text: `file failed: the window's tree could not be read after ${path}, so whether the dialog closed is unknown — take a screenshot` }
+  if (left === 'unmet') return { ok: false, aborted: signal.aborted, text: `file failed: the file dialog is still open after ${path} — it may not accept that path; take a screenshot` }
   return { ok: true, words: `file ${startWords(input)} ← ${basename(path)} → ${pointWords(plan.point!)}${scrolledWords(plan)} · the dialog opened and closed` }
 }
 
