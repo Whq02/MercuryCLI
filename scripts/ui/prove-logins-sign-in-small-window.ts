@@ -873,7 +873,7 @@ try {
     const [one, two] = await Promise.all([lend === undefined ? null : lend(work, streams), lend === undefined ? null : lend(work, streams)])
     await settle(200)
     check(
-      "a lend whose work is done before it returns (the Devin row's) is over before the next begins: two calls in one turn run one after the other, never one inside the other, and the reader is on after both",
+      "a lend whose work is done before it returns is over before the next begins: two calls in one turn run one after the other, never one inside the other, and the reader is on after both",
       one !== null && two !== null && depths.join() === '1,1' && streams.stdin.listenerCount('readable') === readers && streams.stdin.isRaw === rawWas,
       `depths ${depths.join()} · readers ${readers} → ${streams.stdin.listenerCount('readable')} · raw ${String(rawWas)} → ${String(streams.stdin.isRaw)}`,
     )

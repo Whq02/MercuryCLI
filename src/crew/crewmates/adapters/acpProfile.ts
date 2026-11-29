@@ -19,7 +19,7 @@ import { getPathsForPermissionCheck } from '../../../platform/files/fsOperations
 import { localPath } from '../../../platform/files/path.js'
 import { nativePathToShell } from '../../../platform/host-os/paths.js'
 import { isRecord } from '../../../platform/primitives/isRecord.js'
-import { devinCliChildEnv, subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
+import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
 import {
   isExternalPermissionOptionKind,
   sanitizeExternalCardText,
@@ -50,7 +50,7 @@ const HANDSHAKE_TIMEOUT_MS = 20_000
 const SESSION_NEW_TIMEOUT_MS = 20_000
 const MAX_TURN_REPLY_INLINE_CHARS = 4_000
 const MAX_TURN_REPLY_OVERFLOW_CHARS = 524_288
-type AcpAdapterKind = 'opencode' | 'goose' | 'devin'
+type AcpAdapterKind = 'opencode' | 'goose'
 
 interface ActiveTurn {
   gen: number
@@ -585,8 +585,7 @@ function ensureChild(state: AcpClientState): { c: NdjsonChildLike; conn: ClientC
   if (state.child && state.conn) return { c: state.child, conn: state.conn, gen: state.childGen }
   const [cmd, ...args] = state.command
   const gen = ++state.childGen
-  const env = state.adapterKind === 'devin' ? devinCliChildEnv() : subprocessEnv()
-  const c = state.spawnImpl(cmd, args, { cwd: state.seatCwd, env })
+  const c = state.spawnImpl(cmd, args, { cwd: state.seatCwd, env: subprocessEnv() })
   const app = acpClientApp({ name: 'mercury' })
     .onRequest('session/request_permission', ctx =>
       handlePermissionRequest(state, c, gen, ctx.requestId, ctx.params, ctx.signal),
