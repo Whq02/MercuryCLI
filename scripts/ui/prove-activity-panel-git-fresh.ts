@@ -49,6 +49,14 @@ if ($kind eq 'status' && -e "$dir/pair-mode") {
   $nap = ($pids[0] == $$) ? $long : $short;
 }
 note("start $kind#$ord nap=$nap $args");
+if ($kind eq 'status' && -e "$dir/kill-status-once") {
+  my $hold = first_line("$dir/kill-status-once");
+  if (unlink("$dir/kill-status-once")) {
+    sleep($hold) if $hold > 0;
+    note("end $kind#$ord killed");
+    kill 'KILL', $$;
+  }
+}
 if ($kind eq 'status' && -e "$dir/kill-status") {
   note("end $kind#$ord killed");
   kill 'KILL', $$;
@@ -480,6 +488,62 @@ try {
       rmSync(join(SHIM_DIR, 'slow-revlist'), { force: true })
       rmSync(mercuryDir, { recursive: true, force: true })
       panel.unmount()
+    }
+  }
+
+  git(REPO, 'add', '-A')
+  if (git(REPO, 'status', '--porcelain') !== '') git(REPO, 'commit', '-qm', 'clean before swallow')
+  await settle(2200)
+  await waitIdle()
+  skew += 61_000
+  await getGitState({ untrackedFiles: 'normal' })
+  await waitIdle()
+  await waitFor(() => _gitFactsForTesting().entries.clean.dirty === false, 4000)
+  await settle(300)
+  skew += 61_000
+  {
+    let told = 0
+    const untell = subscribeGitFacts(() => { told++ })
+    try {
+      writeFileSync(APP_FILE, 'swallow-staged\n')
+      git(REPO, 'add', 'app.txt')
+      const marked = await waitFor(() => _gitFactsForTesting().entries.clean.dirty === true, 4000)
+      writeFileSync(join(SHIM_DIR, 'kill-status-once'), '0.9\n')
+      const m = markLog()
+      const panel = await mountPanel()
+      try {
+        await waitFor(() => logRows().slice(m).some(row => row.ev === 'end' && row.rest.includes('killed')), 5000)
+        await settle(100)
+      } finally {
+        panel.unmount()
+      }
+      const landed = await waitFor(() => getVitals().git?.isClean === false && told >= 1, 4000)
+      await waitIdle()
+      check('panel read faulting inside settle window re-arms recompute and notifies listeners promptly', marked && landed, `marked=${marked} isClean=${getVitals().git?.isClean} told=${told}`)
+    } finally {
+      rmSync(join(SHIM_DIR, 'kill-status-once'), { force: true })
+      untell()
+    }
+  }
+
+  git(REPO, 'commit', '-qm', 'clean before reground-health')
+  await settle(2200)
+  await waitIdle()
+  skew += 61_000
+  await getGitState({ untrackedFiles: 'normal' })
+  await waitIdle()
+  {
+    writeFileSync(APP_FILE, 'edited-across-reground\n')
+    writeFileSync(join(SHIM_DIR, 'slow-status'), '0.8\n')
+    try {
+      const healthRead = getGitState({ fresh: true })
+      await settle(200)
+      regroundGitWatch()
+      const health = await healthRead
+      await waitIdle()
+      check('fresh read in flight across a reground answers its own probe over the replaced entry', health?.isClean === false, JSON.stringify(health))
+    } finally {
+      rmSync(join(SHIM_DIR, 'slow-status'), { force: true })
     }
   }
 

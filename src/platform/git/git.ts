@@ -289,10 +289,13 @@ function compute<K extends ProbeKey>(key: K, mode: UntrackedMode, keepFloor = fa
     } catch (e) {
       outcome = { value: null, fault: e instanceof Error ? e.message : String(e) }
     }
-    if (probeEntries[key] !== entry) return entry.value ?? outcome.value ?? undefined
+    if (probeEntries[key] !== entry) return outcome.value ?? entry.value ?? undefined
     if (outcome.fault !== null || outcome.value === null) {
       if (keepFloor) {
-        if (wasDirty) entry.dirty = true
+        if (wasDirty) {
+          entry.dirty = true
+          scheduleRecompute()
+        }
         return entry.value
       }
       entry.computedAt = Date.now()
