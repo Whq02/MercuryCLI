@@ -11,6 +11,10 @@ import { pageKits } from './stealth.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 
 export const redactUrl = (url: string): string => {
+  if (/^data:/i.test(url)) {
+    const comma = url.indexOf(',')
+    if (comma !== -1 && comma < url.length - 1) return `${url.slice(0, comma + 1)}… [${url.length - comma - 1} chars]`
+  }
   const q = url.indexOf('?')
   return q === -1 ? url : `${url.slice(0, q)}?…`
 }

@@ -364,12 +364,14 @@ export function pageWhere(s: LiveSession): string {
   return isBrowserErrorPage(url) ? `${url} (${errorPageWords(s)})` : url
 }
 
-export function failedNavigationWords(op: string, s: LiveSession, wanted: string): string {
+export function failedNavigationWords(op: string, s: LiveSession, wanted: string, status: number | null): string {
   const failed = s.navFailure.last
   return `${op} failed: ${failed ? `${failed.errorText} at ${failed.url}` : `${wanted} did not load`} — the browser shows its own error page (${s.page.url()}), not the site; ${
     failed?.errorText === 'net::ERR_INVALID_AUTH_CREDENTIALS'
       ? 'the site asks for basic credentials (op:"viewport" with emulation.credentials sets them)'
-      : 'the server is down or refusing connections'
+      : failed?.errorText === 'net::ERR_HTTP_RESPONSE_CODE_FAILURE'
+        ? `the server answered ${status !== null && status >= 400 ? `HTTP ${status}` : 'an HTTP error status'} with no page body`
+        : 'the server is down or refusing connections'
   }`
 }
 

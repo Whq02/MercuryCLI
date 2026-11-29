@@ -145,6 +145,18 @@ const b = await serve((url, res) => {
 const c = await serve((_url, res) => html(res, '<title>gamma-landing</title><body><p>the gamma page</p></body>'))
 const a = await serve((url, res) => {
   if (url === '/two') return html(res, '<title>fixture-a-two</title><body><p>the second alpha page</p></body>')
+  if (url === '/smooth') {
+    return html(
+      res,
+      `<!doctype html><title>smooth-scroll</title><style>html{scroll-behavior:smooth}</style><body style="margin:0">
+<div style="height:1200px">top</div>
+<div id="reveal" style="visibility:hidden">REVEALED</div>
+<div style="height:2400px"></div>
+<div id="smooth-bottom">smooth bottom</div>
+<script>new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) document.getElementById('reveal').style.visibility = 'visible' }).observe(document.getElementById('reveal'))</script>
+</body>`,
+    )
+  }
   if (url === '/redir') {
     res.writeHead(302, { location: `http://127.0.0.1:${c.port}/land` })
     return res.end()
@@ -397,6 +409,14 @@ console.log('§7 scroll')
   const into = await run({ op: 'scroll', selector: '#bottom' })
   const y2 = await page().evaluate(() => window.scrollY)
   check('scroll to selector brings the target into view', into.outcome === 'succeeded' && y2 > y1, `${into.result} · scrollY=${y2}`)
+  await run({ op: 'open', url: `${A}/smooth` })
+  const smoothBy = await run({ op: 'scroll', dy: 1000 })
+  const revealed = await run({ op: 'extract', mode: 'text' })
+  check('[B6] scroll by dy on a smooth-scroll page settles before reporting scrollY and reveals intersection-observed text to the next extract', smoothBy.outcome === 'succeeded' && smoothBy.result.includes('scrollY now 1000') && revealed.result.includes('REVEALED'), `${smoothBy.result} | ${revealed.result.slice(0, 160)}`)
+  const smoothInto = await run({ op: 'scroll', selector: '#smooth-bottom' })
+  const y3 = Math.round(await page().evaluate(() => window.scrollY))
+  const reported = Number(/\(scrollY (\d+)\)/.exec(smoothInto.result)?.[1] ?? -1)
+  check('[B6] scroll to selector on a smooth-scroll page reports where it came to rest', smoothInto.outcome === 'succeeded' && reported > 1500 && Math.abs(reported - y3) <= 2, `${smoothInto.result} · actual=${y3}`)
 }
 
 console.log('§7b viewport / screenshot / extract pager')

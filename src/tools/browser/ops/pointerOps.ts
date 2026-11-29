@@ -9,6 +9,8 @@ import { actDeadline, actOriginGate, clickGate, clickGateWhenClear, heldFrameRef
 import { humanClickPoint, humanMoveTo, pickTargetPoint } from './human.js'
 import { sendUpload } from './upload.js'
 import type { OpDone, OpRun } from './ops.js'
+import { withDeadline } from '../../../platform/async/deadline.js'
+import { passedOver } from '../../../platform/errors/passedOver.js'
 
 export async function clickOp(s: LiveSession, { input, owner, signalFor }: OpRun): Promise<OpDone> {
   let result: string
@@ -108,11 +110,15 @@ export async function scrollOp(s: LiveSession, { input, owner, signalFor }: OpRu
   const until = Date.now() + actDeadline(input)
   const handle = input.selector ? await resolveActTarget(s, input.selector, actDeadline(input), signalFor(s), input.frame) : null
   const scroll = async (): Promise<number> => {
-    if (handle !== null) await handle.evaluate(el => (el as HTMLElement).scrollIntoView({ block: 'center' }))
-    return s.page.evaluate(delta => {
-      if (delta !== null) window.scrollBy(0, delta)
-      return window.scrollY
-    }, handle === null ? input.dy! : null)
+    if (handle !== null) await handle.evaluate(el => (el as HTMLElement).scrollIntoView({ block: 'center', behavior: 'instant' }))
+    else await s.page.evaluate(delta => window.scrollBy({ top: delta, left: 0, behavior: 'instant' }), input.dy!)
+    await withDeadline(
+      s.page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))).catch(passedOver),
+      200,
+      () => {},
+      { unref: true },
+    )
+    return s.page.evaluate(() => window.scrollY)
   }
   const scrolled = await unlessNavigating(s, until, scroll())
   if (scrolled === null) {

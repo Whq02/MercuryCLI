@@ -32,16 +32,20 @@ export async function statusOp({ input, owner }: OpRun): Promise<OpDone> {
   return { result, outcome }
 }
 
-export async function extractOp(s: LiveSession, { input, owner, signalFor }: OpRun, scope: string, where: string): Promise<OpDone> {
+export async function extractOp(s: LiveSession, { input, owner, signalFor }: OpRun, scope: string): Promise<OpDone> {
   let result: string
   let outcome: ToolEffectOutcome = 'no-change'
   const until = Date.now() + actDeadline(input)
+  let surface = targetSurface(s, input.frame)
   const root = input.selector ? await resolveReadTarget(s, input.selector, actDeadline(input), signalFor(s), input.frame) : null
   const text = (input.mode ?? 'text') === 'text'
-  const body = (): Promise<string> => targetSurface(s, input.frame).$eval('body', deepTextOf)
+  const body = (): Promise<string> => {
+    surface = targetSurface(s, input.frame)
+    return surface.$eval('body', deepTextOf)
+  }
   const tree = (): Promise<string> => {
-    const surface = targetSurface(s, input.frame) as Page | (Frame & Pick<Page, 'accessibility'>)
-    return surface.accessibility.snapshot({ includeIframes: !sessionAttached(s), ...(root ? { root } : {}) }).then(serializeAxTree)
+    surface = targetSurface(s, input.frame)
+    return (surface as Page | (Frame & Pick<Page, 'accessibility'>)).accessibility.snapshot({ includeIframes: !sessionAttached(s), ...(root ? { root } : {}) }).then(serializeAxTree)
   }
   const read = await unlessNavigating(
     s,
@@ -60,6 +64,7 @@ export async function extractOp(s: LiveSession, { input, owner, signalFor }: OpR
     outcome = 'failed'
     return { result, outcome }
   }
+  const where = input.frame === undefined ? pageWhere(s) : (root ? root.frame : surface).url()
   result = capExtract(`extract ${text ? 'text' : 'tree'} (${scope}) at ${where}`, `${frameListing(owner, s)}\n${read.value}`, input.offset ?? 0)
   return { result, outcome }
 }
