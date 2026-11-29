@@ -13,7 +13,9 @@ process.env.MERCURY_REDUCED_MOTION = '1'
 delete process.env.MERCURY_HOME
 delete process.env.MERCURY_HIP
 delete process.env.MERCURY_DESERT_VERBS
-writeFileSync(join(home, 'settings.json'), JSON.stringify({ activity: { verbs: { mode: 'append', verbs: [USER_VERB] } } }))
+const SETTINGS_FILE = join(home, 'settings.json')
+const APPENDED = { activity: { verbs: { mode: 'append', verbs: [USER_VERB] } } }
+writeFileSync(SETTINGS_FILE, JSON.stringify(APPENDED))
 
 type Verbs = typeof import('../../src/screen/spinner/spinnerVerbs.ts')
 type Tag = import('../../src/screen/spinner/spinnerVerbs.ts').SpinnerVerbTag
@@ -26,6 +28,9 @@ const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 const { setFocusedSessionConnector } = await import('../../src/engine/connector/focusedConnector.ts')
 const { noSessionConnector } = await import('../../src/engine/connector/noSessionConnector.ts')
 const { stringWidth } = await import('../../src/screen/renderer/stringWidth.ts')
+const { resetSettingsCache } = await import('../../src/platform/settings/settingsCache.ts')
+const { getAllBaseTools } = await import('../../src/tools/kit/toolList.ts')
+const { FOLD_ROW_HEAD } = await import('../../src/engine/compaction/foldStatus.ts')
 const verbs: Pick<Verbs, 'getSpinnerVerbs' | 'sampleSpinnerVerb'> & Partial<Verbs> = await import('../../src/screen/spinner/spinnerVerbs.ts')
 const toolVerb: Partial<typeof import('../../src/screen/cockpit/toolVerb.ts')> = await import('../../src/screen/cockpit/toolVerb.ts')
 
@@ -78,6 +83,14 @@ console.log('§1 the words — one data file, read through the product: the 699 
   check(`no line stands twice in the file (${all.length} lines)`, all.length > 699 && twice.length === 0, `standing twice: ${some(twice)} — keep one of each in ${DATA}`)
   const misfit = all.filter(line => stringWidth(line) < 4 || stringWidth(line) > 30 || /[.…]$/.test(line) || line !== line.trim())
   check('every line is 4 to 30 columns wide and ends in no full stop or ellipsis (the row adds its own)', all.length > 699 && misfit.length === 0, `not so: ${some(misfit)} — mend or strike each in ${DATA}`)
+  const firstWord = (text: string): string => (text.split(' ')[0] ?? '').toLowerCase()
+  const toolLabels = getAllBaseTools().flatMap(tool => {
+    const label = toolVerb.toolVerbFor?.(tool.name, undefined)
+    return label === undefined ? [] : [label]
+  })
+  const stateWords = new Set([...toolLabels, toolVerb.WAITING_VERB ?? '', FOLD_ROW_HEAD, verbs.sampleSpinnerVerb([])].map(firstWord).filter(word => word !== ''))
+  const stateLike = TAGS.flatMap(tag => listOf(tag).filter(line => stateWords.has(firstWord(line))).map(line => `[${tag}] ${line}`))
+  check(`no line of a tagged list begins with a word the row uses for a state (the product's own: ${[...stateWords].sort().join(', ')})`, stateWords.size >= 8 && lists.size > 0 && stateLike.length === 0, `${stateLike.length} lines: ${some(stateLike)} — strike each in ${DATA}; the words are the first words of the labels toolVerbFor gives the product's tools (src/screen/cockpit/toolVerb.ts), of WAITING_VERB, of FOLD_ROW_HEAD (src/engine/compaction/foldStatus.ts) and of the pick's fallback verb`)
   const stood: ReadonlyArray<readonly [what: string, pool: readonly string[], count: number, digest: string]> = [
     ['the desert verbs and their phrases', desertPool, 458, 'b187b32f0dc07af0ccbaba223ea821095c3baad9360eb6ff49a76417ce70048f'],
     ['the stock verbs', stockPool, 90, '637ff78c5e95ff2b40e91e0c4fdfe89dd452ca5c7b8324d86f9b0e1142fcd09a'],
@@ -154,7 +167,7 @@ const started = (scene: Scene): { current: number } => ref(Date.now() - (scene.e
 const rowOf = (screen: Mounted): string => screen.lines().find(line => line.includes('…')) ?? ''
 const verbOf = (screen: Mounted): string | null => /^\S+\s+(.+?)…/.exec(rowOf(screen))?.[1] ?? null
 
-console.log('\n§3 the mounted spinner — the verb follows the moment: its mode, the row\'s own clock, and the kind of the last tool this turn used')
+console.log('\n§3 the mounted spinner — one verb a quarter minute of the turn, drawn to fit the moment at the draw: its mode, the row\'s own clock, and the kind of the last tool this turn used')
 {
   const table: ReadonlyArray<readonly [toolName: string, kind: string | undefined]> = [
     ['Read', 'reading'], ['Grep', 'reading'], ['Glob', 'reading'], ['AstSearch', 'reading'], ['LspRead', 'reading'],
@@ -218,19 +231,74 @@ console.log('\n§3 the mounted spinner — the verb follows the moment: its mode
   screen.resize(spinner(afterRead, clock), 120, 8)
   await pause(80)
   const held = verbOf(screen)
-  screen.resize(spinner({ mode: 'responding', lastTool: 'Read' }, clock), 120, 8)
-  const moved = await waitFor(() => verbOf(screen) !== null && verbOf(screen) !== first, 3000)
-  const writing = verbOf(screen)
-  screen.resize(spinner(afterRead, clock), 120, 8)
-  const back = await waitFor(() => verbOf(screen) === first, 3000)
   clock.current -= 15_000
   screen.resize(spinner(afterRead, clock), 120, 8)
   const turned = await waitFor(() => verbOf(screen) !== null && verbOf(screen) !== first, 3000)
   const next = verbOf(screen)
+  check(`the row keeps its verb while its clock is inside one quarter minute (${String(first)}… then ${String(held)}…)`, first !== null && held === first, `${ROW} keeps one verb a quarter minute of the turn`)
+  check(`fifteen seconds on by the row's own clock it draws anew (${String(next)}…)`, turned, `still ${String(next)} — the rotation in ${ROW} follows the turn's elapsed time`)
+
+  const TICKS = 240
+  const ownOfMoment = setOf('thinking', 'after-reading')
+  const ticked: string[] = []
+  for (let tick = 0; tick < TICKS; tick++) {
+    const last = verbOf(screen)
+    clock.current = Date.now() - (tick % 2 === 0 ? 2_000 : 17_000)
+    screen.resize(spinner(afterRead, clock), 120, 8)
+    if (!(await waitFor(() => verbOf(screen) !== null && verbOf(screen) !== last, 3000))) break
+    ticked.push(verbOf(screen) ?? '')
+  }
   screen.unmount()
-  check(`one moment keeps its verb while the row's clock is inside one quarter minute (${String(first)}… then ${String(held)}…)`, first !== null && held === first, `the row remembers one verb a moment in ${ROW}`)
-  check(`another moment draws its own verb (${String(writing)}… while the model writes), and the first moment's verb is back when the moment is (${String(first)}…)`, moved && back, `writing: ${String(writing)}; back: ${String(back)} — ${ROW} keeps one verb for each moment of a quarter minute`)
-  check(`fifteen seconds on by the row's own clock the moment draws anew (${String(next)}…)`, turned, `still ${String(next)} — the rotation in ${ROW} follows the turn's elapsed time`)
+  const share = ticked.filter(verb => ownOfMoment.has(verb)).length / Math.max(1, ticked.length)
+  check(`across ${TICKS} quarter-minute ticks of a turn that thinks after a Read, ${(share * 100).toFixed(1)}% of the new verbs come from that moment's lists (two in three: 54% to 79%)`, ticked.length === TICKS && share >= 0.54 && share <= 0.79, `${ticked.length} ticks drew a new verb — at a tick ${ROW} draws with the tags of the moment, and ${PICK}`)
+
+  const rounds: ReadonlyArray<readonly [tool: string, label: string]> = [['Read', 'Reading notes.md'], ['Grep', 'Searching TODO'], ['Bash', 'Running bun test'], ['Edit', 'Editing notes.md'], ['WebFetch', 'Fetching example.com']]
+  const labels = new Set(rounds.map(([, label]) => label))
+  const turnOfFiveRounds = async (): Promise<string[]> => {
+    const at = ref(Date.now() - 2_000)
+    const row = await mountOffscreen(spinner({ mode: 'thinking' }, at), 120, 8)
+    const seen: string[] = []
+    const read = async (scene: Scene): Promise<void> => {
+      row.resize(spinner(scene, at), 120, 8)
+      await waitFor(() => verbOf(row) !== null && !labels.has(verbOf(row) ?? ''), 3000)
+      await pause(100)
+      seen.push(verbOf(row) ?? '')
+    }
+    let before: string | undefined
+    for (const [tool, label] of rounds) {
+      const after = before === undefined ? {} : { lastTool: before }
+      await read({ mode: 'thinking', ...after })
+      await read({ mode: 'responding', ...after })
+      row.resize(spinner({ mode: 'tool-use', hasActiveTools: true, activeToolLabel: label, lastTool: tool }, at), 120, 8)
+      await waitFor(() => rowOf(row).includes(label), 3000)
+      before = tool
+    }
+    await read({ mode: 'thinking', ...(before === undefined ? {} : { lastTool: before }) })
+    row.unmount()
+    return seen
+  }
+  const changesIn = (seen: readonly string[]): number => seen.filter((verb, at) => at > 0 && verb !== seen[at - 1]).length
+  const vocabularies: ReadonlyArray<readonly [what: string, env: Readonly<Record<string, string>>, settings?: object]> = [
+    ['the default vocabulary', {}],
+    ['MERCURY_HIP=0', { MERCURY_HIP: '0' }],
+    ['MERCURY_HIP=1', { MERCURY_HIP: '1' }],
+    ['MERCURY_DESERT_VERBS=0', { MERCURY_DESERT_VERBS: '0' }],
+    ['a list of the user\'s own in place of the built-in verbs', {}, { activity: { verbs: { mode: 'replace', verbs: ['Alpha-ing', 'Beta-ing', 'Gamma-ing', 'Delta-ing', 'Epsilon-ing', 'Zeta-ing'] } } }],
+  ]
+  for (const [what, env, settings] of vocabularies) {
+    Object.assign(process.env, env)
+    if (settings !== undefined) {
+      writeFileSync(SETTINGS_FILE, JSON.stringify(settings))
+      resetSettingsCache()
+    }
+    const seen = await turnOfFiveRounds()
+    for (const name of Object.keys(env)) delete process.env[name]
+    if (settings !== undefined) {
+      writeFileSync(SETTINGS_FILE, JSON.stringify(APPENDED))
+      resetSettingsCache()
+    }
+    check(`${what}: five tool rounds inside one quarter minute, the row's verb read ${seen.length} times between the tools' labels: one verb and no change, as on 1.1.1 (${seen[0] ?? ''}…)`, seen.length === 11 && seen.every(verb => verb !== '') && changesIn(seen) === 0, `${new Set(seen).size} verbs, ${changesIn(seen)} changes: ${seen.join(' → ')} — ${ROW} keeps one verb a quarter minute of the turn; a change of moment inside it draws nothing`)
+  }
 }
 
 console.log('\n§4 the row at 80 columns — the longest line of every list stands whole, in the full row and in the compact one')

@@ -154,12 +154,9 @@ export function SpinnerWithVerb({
           ? WAITING_VERB
           : null
   const rotation = Math.floor(elapsedMs / WHIMSY_ROTATE_MS)
-  const drawn = useRef({ rotation, verbs: new Map<string, string>() })
-  if (drawn.current.rotation !== rotation) drawn.current = { rotation, verbs: new Map() }
-  const tags = spinnerVerbTags(mode, elapsedMs, lastToolKind)
-  const moment = tags.join(' ')
-  const rawMessage = label ?? drawn.current.verbs.get(moment) ?? sampleSpinnerVerb(undefined, undefined, tags)
-  if (label === null) drawn.current.verbs.set(moment, rawMessage)
+  const drawn = useRef<{ rotation: number; verb: string } | null>(null)
+  if (label === null && drawn.current?.rotation !== rotation) drawn.current = { rotation, verb: sampleSpinnerVerb(undefined, undefined, spinnerVerbTags(mode, elapsedMs, lastToolKind)) }
+  const rawMessage = label ?? drawn.current?.verb ?? ''
   const message =
     still || rawMessage.endsWith('…') ? rawMessage : `${rawMessage}…`
 

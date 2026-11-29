@@ -781,7 +781,6 @@ Thermal-welling
 Vortex-spinning
 Starfield-wheeling
 Crossing the salt crust
-Reading the dune ridge
 Following the red strata
 Leaning into the gale
 Threading the slot wall
@@ -816,7 +815,6 @@ Stepping off the leagues
 Marking the dry well
 Clearing the qanat mouth
 Flagging the safe ford
-Reading the brass sextant
 Banking coals for night
 Tuning the heliograph
 Catching the trade wind
@@ -852,7 +850,6 @@ Holding cherry heat
 Working at lemon heat
 Checking the spark stream
 Pumping the forge fire
-Running a tight bead
 Sweating a brass joint
 Folding steel on steel
 Chasing fine silver
@@ -1093,7 +1090,6 @@ Grade-judging
 Oasis-verifying
 Vector-plotting
 Locking on the lodestar
-Reading the dune crest
 Checking true north
 Judging the crossing
 Ruling out a mirage
@@ -1101,7 +1097,6 @@ Estimating the grade
 Sizing up the canyon
 Gauging the headwind
 Finding the low saddle
-Reading the horizon line
 Picking the dry ford
 Fixing the azimuth
 Testing the water sign
@@ -1128,10 +1123,8 @@ Sensing the updraft turn
 Watching the anthill stir
 Studying the weathered joint
 Gauging the scree slope
-Waiting for the glare to dip
 Tracing the wind-cut seam
 Judging the jump across
-Reading the silence
 Eyes on the narrow pass
 Backtracking the labyrinth
 Pruning the mirage
@@ -1216,7 +1209,6 @@ Plotting the vanishing point
 Testing the loom tension
 Collimating the mirror
 Aligning the crosshair
-Reading the optical flat
 Balancing the gimbal
 Measuring the diagonal
 Checking the three-four-five
@@ -1432,7 +1424,6 @@ Testing the false bottom
 Decoding the star wheel
 Matching the broken shard
 Piecing the ostracon
-Reading the palimpsest
 Tracing the faded ink
 Holding vellum to the lamp
 Weighing the gambit
@@ -1453,7 +1444,6 @@ Comparing two manuscripts
 Tracing the scribe drift
 Turning the brass orrery
 Mapping the gear train
-Reading the gnomon line
 Working the magic square
 Balancing the equation
 Solving for the unknown
@@ -1464,11 +1454,9 @@ Untwisting the knot
 Finding the slack loop
 Tracing the braid back
 Decoding the signal flags
-Reading the mirror script
 Matching the keyway
 Sitting with the koan
 Pondering the omen
-Reading the bone cracks
 Sorting runes from noise
 Translating the cartouche
 Tracing the lineage
@@ -1510,7 +1498,6 @@ Testing the keystone idea
 Finding the pivot point
 Seeking the hidden axle
 Letting the fog lift
-Waiting on clear air
 Sorting fact from guess
 Weighing the quiet option
 Sizing up the real snag
@@ -1571,7 +1558,6 @@ Laying straight columns
 Entering the daybook
 Posting the caravan log
 Scribing the decree
-Writing out the fair copy
 Setting the colophon
 Glossing the margin
 Pressing cuneiform
@@ -1686,7 +1672,6 @@ Rune-emitting
 Snippet-fencing
 Text-streaming
 Code-highlighting
-Writing to stdout
 Flushing the line buffer
 Streaming live chunks
 Painting fresh glyphs
@@ -1695,10 +1680,8 @@ Wrapping to column width
 Rendering crisp markdown
 Dropping clean newlines
 Indenting the clean list
-Writing into the viewport
 Printing straight to glass
 Unbuffering the reply
-Writing out the snippet
 Laying out the markdown
 Rendering the fenced block
 Buffer draining steady
@@ -1731,7 +1714,6 @@ Highlighting the sandstone
 Tabulating the bazaar
 Rendering the sundial
 Outputting the oracle
-Writing out the strata
 Echoing across the playa
 Buffering the reply scroll
 Stringifying the sphinx
@@ -1905,19 +1887,16 @@ Speaking plainly
 Reporting back
 Getting it on the page
 Putting ink to page
-Writing out the steps
 Setting down the facts
 Laying out the details
 Walking through the why
 Giving the short version
 Giving the full rundown
-Writing out the takeaway
 Sharing the findings
 Calling out the specifics
 Showing the full picture
 Setting out the trade-offs
 Laying down the answer
-Writing up the notes
 Stating the plain facts
 Breaking it down cleanly
 Putting words on glass
@@ -2386,7 +2365,6 @@ Well-rim-inspecting
 Cistern-mark-gauging
 Tinaja-level-reading
 Herd-count-tallying
-Reading the spoor
 Sizing the hoofprints
 Tracing the sidewinder
 Dating the cold ashes
@@ -2456,7 +2434,6 @@ Checking the map legend
 Comparing two old charts
 Weighing the route book
 Sifting the caravan ledger
-Reading between the glyphs
 Matching the wax seals
 Following the red ink
 Studying the charcoal rubbing
@@ -2464,7 +2441,6 @@ Reconciling the waybills
 Poring over the vellum
 Absorbing the survey notes
 Tallying the oasis wells
-Reading the faded ochre
 Gauging the chart scale
 Decoding the merchant marks
 Mulling the border notes
@@ -2474,7 +2450,6 @@ Weighing the bazaar rolls
 Puzzling out the colophon
 Holding the map to light
 Spotting the amended ink
-Reading the astrolabe ring
 Checking the star tables
 Digesting the field sketch
 Taking in the whole chart
@@ -2506,10 +2481,8 @@ Unconformity-spotting
 Varnish-patina-dating
 Playa-core-logging
 Aquifer-depth-gauging
-Reading the rock face
 Tracing the quartz seam
 Weighing the core sample
-Reading the silt rings
 Checking the streak plate
 Studying the fault offset
 Sorting the drill cuttings
@@ -2517,11 +2490,9 @@ Following the copper stain
 Matching the strata bands
 Measuring the dip angle
 Poring over the core box
-Reading the cliff stripes
 Tracing the cinnabar vein
 Noting the fracture lines
 Weighing the assay report
-Reading the desert varnish
 Checking the limestone seam
 Studying the crystal cleavage
 Digesting the bore log
@@ -2544,7 +2515,6 @@ Unpacking the caravan log
 Parsing the desert logs
 Auditing the cistern
 Tracing the qanat lines
-Reading the mirage hex
 Mapping the wadi graph
 Dereferencing the cairn
 Decompiling the stele
@@ -2571,17 +2541,14 @@ Pattern-matching the sand
 Dowsing the callgraph
 Winnowing the search hits
 Combing the stack trace
-Reading the code strata
 Sighting the export cairns
 Weighing the type ore
 Sorting the AST gravel
 Tracing the header arroyo
 Mapping the codebase dunes
 Sounding the dependency well
-Reading the branch ripples
 Charting the route cairns
 Unpacking the byte saddle
-Reading the binary grain
 Weighing the module assay
 Puzzling the syntax ruins
 Cataloging the code relics
@@ -2621,7 +2588,6 @@ Unrolling the middleware
 Poring over the git blame
 Holding the call tree
 Piecing the files together
-Reading the parser grammar
 Checking the flag registry
 Absorbing the module layout
 Bloom-inspecting
@@ -2648,7 +2614,6 @@ Weave-counting
 Selvage-checking
 Hide-grading
 Pyrometer-reading
-Reading the wood grain
 Checking the temper blue
 Peering through the loupe
 Tracing the schematic
@@ -2656,18 +2621,14 @@ Decoding the punch mark
 Inspecting the weld bead
 Judging the steel ring
 Counting the thread pitch
-Reading the dial face
 Eyeing the silver mark
 Tracing the solder lines
-Reading the spark shower
 Eyeing the crucible glow
 Tracing the loom pattern
 Checking the kiln cones
 Inspecting the glaze craze
-Reading the plumb line
 Poring over the shop drawing
 Spotting the hairline crack
-Reading the lathe marks
 Comparing the two templates
 Pages open, eyes sharp
 Hits in, noise out
@@ -2720,7 +2681,6 @@ Page-collating
 Binding-examining
 Chasing the footnotes
 Comparing two editions
-Reading the fine print
 Flipping to the appendix
 Matching the index cards
 Weighing the marginal notes
@@ -2732,7 +2692,6 @@ Holding two folios open
 Tracing the citation chain
 Thumb-indexing the stacks
 Mulling the docket notes
-Reading the small-type note
 Piecing the loose annex
 Digesting the case file
 Unfolding the clipped note
@@ -2761,12 +2720,10 @@ Sorting the night sounds
 Placing the distant flare
 Taking in the night sky
 Holding the spyglass view
-Reading the semaphore flags
 Listening to the return
 Weighing the lookout notes
 Taking the compass fix
 Absorbing the wide sweep
-Reading the barometric dip
 Checking the meridian line
 Winnowing
 Assaying
@@ -2790,7 +2747,6 @@ Sorting what turned up
 Sifting the findings
 Chewing on the read
 Holding the line numbers
-Reading it twice
 Giving it a close read
 Checking every corner
 Stacking the clues
@@ -2831,22 +2787,17 @@ Proofing the new lines
 Following the edit ripple
 Weighing the new branch
 Comparing before and after
-Reading back the change
 Scanning for stray edits
 Squinting at the hunk
 Eyeing the edit footprint
-Reading the red and green
 Inspecting the hunk context
-Reading the fresh delta
 Double-checking the diff
 Eyeing the new control flow
-Reading the touched module
 Verifying the edit shape
 Inspecting the edit wake
 Checking the diff balance
 Eyeballing the diffstat
 Sanity-checking the patch
-Reading over the rewrite
 Scanning the fresh syntax
 Deburring
 Fettling
@@ -2892,7 +2843,6 @@ Tapping the fresh rivet
 Tapping the cooled mold
 Checking the weld bead
 Trimming the mold flash
-Running a thumb on the edge
 Testing the fresh temper
 Brushing off mill scale
 Sighting for heat warp
@@ -2925,7 +2875,6 @@ Sash-squaring
 Dry-fit checking
 Try-square checking
 Chisel-dust blowing
-Reading the spirit level
 Sighting down the plank
 Inspecting the lap joint
 Wiping off the glue bead
@@ -2969,7 +2918,6 @@ Eyeing the fresh imprint
 Holding the sheet to light
 Checking the plate register
 Louping the fresh engraving
-Reading back the ledger
 Inspecting the wax seal
 Scanning the wet galley
 Wiping the copper plate
@@ -3018,7 +2966,6 @@ Tugging the saddle lash
 Eyeing the leather welt
 Checking the sail seam
 Testing the fresh hitch
-Running a thumb on the seam
 Inspecting the patched canvas
 Testing the guyline tension
 Tucking in the loose strand
@@ -3059,7 +3006,6 @@ Testing the freshly set post
 Eyeing the curing plaster
 Testing the newly shod wheel
 Sweeping grit from the sill
-Reading the fresh boot tracks
 Checking the shade rig
 Quenching the diff
 Deburring the patch
@@ -3084,7 +3030,6 @@ Sanding down the splice
 Pressing the patch seam
 Tugging the new import
 Testing the code weld
-Reading the syntax grain
 Eyeing the edit temper
 Plumbing the fresh patch
 Feeling the hunk for burrs
@@ -3262,10 +3207,7 @@ Checking the reap record
 Tracing the abort reason
 Weighing the subshell echo
 Checking the command toll
-Reading the exit ledger
 Hearing the shell out
-Reading the return seal
-Reading the exit glyph
 Stdout-sifting
 Stderr-panning
 Scrollback-combing
@@ -3297,7 +3239,6 @@ Scanning the bottom lines
 Walking up the scrollback
 Splitting stdout from noise
 Pulling signal from stderr
-Reading past the carriage
 Digging through shell chatter
 Following the stderr trail
 Unrolling the shell print
@@ -3327,18 +3268,15 @@ Counting the green ticks
 Weighing the test verdict
 Comparing actual to expected
 Spotting a flaky spec
-Reading the harness report
 Checking the golden output
 Tallying the pass column
 Sorting the failing specs
 Counting the silent skips
 Checking the canary run
-Reading the smoke test
 Comparing left and right
 Scanning the dot trail
 Sifting the pending cases
 Checking the mock calls
-Reading the soak report
 Inspecting the shrunk case
 Checking the seed replay
 Picking apart the mismatch
@@ -3360,20 +3298,15 @@ Climbing the stack trace
 Following the error caret
 Sifting the build warnings
 Decoding the linker gripe
-Reading the typecheck wall
 Finding the guilty frame
-Reading the lint report
 Pinning the fault span
 Following the cause stack
-Reading the compiler scold
 Sorting warnings from errors
-Reading the build autopsy
 Untangling the generic wall
 Sifting the deprecation noise
 Decoding the mangled name
 Following the help footer
 Checking the borrow gripe
-Reading the syntax fault
 Checking the race report
 Inspecting the leak trace
 Tracing the signal frame
@@ -3392,25 +3325,19 @@ Spike-spotting
 Burn-measuring
 Weighing the bench delta
 Scanning the flamegraph
-Reading the peak memory
 Comparing user and sys
 Checking the cold-start lag
 Weighing the median run
-Reading the profile dump
 Checking the page faults
-Reading the io wait
 Checking the quantile spread
 Comparing against baseline
 Checking the lock contention
-Reading the jitter range
 Ranking the heavy frames
 Measuring the bundle weight
-Reading the counter dump
 Weighing the thermal drop
 Inspecting the queue depth
 Weighing the noise floor
 Checking the soak slope
-Reading the lap splits
 Echo-weighing
 Ash-sifting
 Dust-settling
@@ -3423,12 +3350,9 @@ Aftershock-timing
 Sandwake-reading
 Return-listening
 Canyon-listening
-Reading the canyon echo
 Watching the dust settle
 Poking the spent coals
-Reading the smoke signal
 Catching the mirror flash
-Reading the scorch marks
 Counting the flare replies
 Listening after the clap
 Inspecting the shot tracks
@@ -3437,37 +3361,24 @@ Timing the pebble drop
 Checking if the oasis held
 Seeing what the dust left
 Sifting the firepit ash
-Reading the heat wake
 Tracking the gallop dust
-Reading the thunder fade
 Counting the drum replies
-Reading the sand ripples
-Reading the dry wash mark
 Inspecting the flood line
 Measuring the flash wash
-Reading the trail sign
 Checking the snare line
-Reading the windfall
 Checking the storm wrack
 Sifting the flash-flood silt
 Testing the sunbaked brick
 Listening to the cracked pot
 Tapping the fired adobe
-Reading the charcoal ring
 Catching the far reply
 Measuring the echo lag
 Checking the drifted track
-Reading the blast cone
 Counting the bounced echoes
-Reading the scorch ring
 Inspecting the skid mark
 Gauging the trough refill
-Reading the sun-bake crack
-Reading the flashglass
 Listening for the thud
-Reading the ground tremor
 Checking the beacon glow
-Reading the test-fire ash
 Checking the blast sand
 Quench-listening
 Slag-skimming
@@ -3482,11 +3393,9 @@ Temper-eyeballing
 Tongs-cooling
 Chime-testing
 Listening to the quench
-Reading the temper blue
 Ringing the cooled blade
 Skimming the cooled slag
 Checking the rivet head
-Reading the spark tail
 Peering into the mold
 Breaking out the sand cast
 Measuring the shrinkage
@@ -3494,25 +3403,18 @@ Hearing the bell tone
 Testing the edge bite
 Checking for quench warp
 Tapping the brazed seam
-Reading the flux stain
 Inspecting the die strike
 Checking the hammer mark
 Watching the steam clear
-Waiting on the cool-down
 Raking the foundry ash
 Checking the tuyere glow
-Reading the crucible lip
 Inspecting the etched steel
-Reading the acid etch
 Testing if the file bites
 Sounding the hollow cast
 Listening for a hairline
-Reading the heat tint
 Testing the tensile pull
-Reading the bend coupon
 Inspecting the fracture face
 Checking the chatter marks
-Reading the stamp depth
 Gauge-reading
 Dial-checking
 Ticker-reading
@@ -3521,23 +3423,17 @@ Needle-reading
 Proof-checking
 Strip-reading
 Meniscus-eyeballing
-Reading the settled needle
 Checking the mercury column
-Reading the ticker tape
 Inspecting the seismograph
 Eyeballing the meniscus
 Measuring with calipers
-Reading the transit glass
 Unrolling the punch tape
 Checking the strip chart
 Checking the sight glass
 Watching the balance beam
-Reading the streak plate
 Checking the cupel dish
-Reading the echo sounder
 Hauling up the sounding lead
 Grepping the ash
-Reading the sandstorm wake
 Sifting the stdout dunes
 Panning the stderr wash
 Parsing the arroyo echo
@@ -3559,7 +3455,6 @@ Weighing the sandglass
 Tallying the test cairns
 Catching the stderr flare
 Scanning the scorch strata
-Reading the kiln stderr
 Filtering the sirocco
 Winnowing the haboob
 Tailing the flash flood
@@ -3578,7 +3473,6 @@ Scanning the salt-flat log
 Sifting the quartz grit
 Clocking the thunderclap
 Unwinding the stack canyon
-Reading the sand-blasted log
 Parsing the ember tally
 Diffing the ash trail
 Tracing the spark shower
@@ -3698,7 +3592,6 @@ Separating prose from tags
 Lifting prose off the wire
 Squeezing text from markup
 Digesting the page payload
-Reading between the tags
 Paring back the DOM
 Skimming tag broth
 Unlacing nested markup
@@ -3809,7 +3702,6 @@ MIME-type-sniffing
 Cache-age-checking
 Hop-counting
 Byte-stream-draining
-Reading HTTP headers
 Following a bounce chain
 Respecting Cache-Control
 Clocking Last-Modified
@@ -3837,13 +3729,11 @@ Slitting the HTTP envelope
 Tracing the proxy hop
 Unsealing the TLS stream
 Decoding raw wire frames
-Reading server clock drift
 RFC-digesting
 Errata-cross-checking
 Release-note-combing
 API-ref-skimming
 Version-matrix-reading
-Reading the upstream spec
 Skimming online API docs
 Poring over remote docs
 Comparing spec revisions
@@ -3913,7 +3803,6 @@ Discounting vendor spin
 Verifying the fetched quote
 Dating archived snapshots
 Questioning web benchmarks
-Reading past marketing haze
 Gauging web-claim age
 Untangling echoed threads
 Catching lookalike domains
@@ -3972,7 +3861,6 @@ Query-param-peeling
 UTM-stripping
 Clipping tracker params
 Jumping to the hash anchor
-Reading URL breadcrumbs
 Mapping outbound links
 Charting the fetched graph
 Stepping down a site tree
@@ -4013,11 +3901,9 @@ Post-bag-sorting
 Pigeon-note-unrolling
 Cablegram-sifting
 Breaking the courier wax
-Reading the heliograph log
 Flattening the carrier note
 Transcribing distant flashes
 Unfolding the wire bulletin
-Reading off the ticker tape
 Translating a ridge flash
 Combing the border post
 Weighing the courier news
@@ -4081,7 +3967,6 @@ Shucking the marketing shell
 Clearing call-to-action fog
 Leaving FAQ accordions shut
 Opening hidden details tags
-Reading past ellipsis cutoffs
 Wringing facts from web fluff
 Panning the page for nuggets
 Slicing away landing-page air
@@ -4438,21 +4323,17 @@ Pacing the whole pack
 Steadying the tandem
 Keeping all irons warm
 Tracking every wing
-Reading the crew board
 Tending every station
 Keeping the handoff warm
 Coordinating the spread
 Listening down the wire
 Holding the anchor end
-Reading distant dust
 Watching the far ridge
-Thinking while scouts run
 Eyes on every lane
 Listening for the bell
 Shoulders to the wheel
 Pulling on the same rope
 Moving on a shared beat
-Running in clean tandem
 Working in lockstep
 Fan out, fold back
 Divide work, hold thread
@@ -4478,7 +4359,6 @@ Clean split, tight join
 Sharp scouts, calm lead
 Fast wings, steady compass
 Three threads, one braid
-Running a tight spread
 Twin vectors, one target
 Open flanks, steady core
 Braiding parallel work
@@ -4737,7 +4617,6 @@ Soak-testing the sandglass
 Long-polling the horizon
 Checkpointing the crossing
 Streaming the trade ledger
-Compacting the sandstone
 Draining the deep cistern
 Buffering the long dry
 Throttling the noon glare
