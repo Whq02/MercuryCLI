@@ -2,7 +2,7 @@ import { rebuildSeenLinesFromTranscript } from '../../tools/engines/change-trans
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { mainOwnerOfSession, processMainOwner } from '../../engine/run-owner/resolveOwner.js'
 import type { UUID } from 'crypto'
-import { relative } from 'node:path'
+import { basename, relative } from 'node:path'
 
 import { addInvokedSkill, getEngineModelOverride } from '../../boot/process-state/processState.js'
 import { rehydrateScreenshots } from '../../integrations/desktop/screenshotRetention.js'
@@ -15,7 +15,8 @@ import { PERMISSION_MODES } from '../../permissions/rules/permissions.js'
 import { suppressNextSkillListing } from '../../engine/attachment-shapes/skillListing.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
-import { copyFileHistoryForResume } from '../../tools/engines/change-transaction/fileHistory.js'
+import { backupsStand, copyFileHistoryForResume } from '../../tools/engines/change-transaction/fileHistory.js'
+import { completeBranchSession } from '../branches/branchManifest.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { parseUserSpecifiedModel } from '../../models/catalogue/engineModel.js'
 import { mintImmediateReceipt } from '../../models/facts/seatReceipts.js'
@@ -56,6 +57,7 @@ import {
 } from '../transcripts/sessionStorage.js'
 import { PERSISTED_OUTPUT_TAG } from '../../engine/tool-dispatch/toolResultStorage.js'
 import { asSessionId, type SessionId } from '../transcripts/ids.js'
+import { validateUuid } from '../../platform/primitives/uuid.js'
 
 
 export type TurnInterruptionState =
@@ -533,7 +535,7 @@ async function walkTranscriptFile(path: string): Promise<WalkedTranscript> {
   const sessionId = last.sessionId as UUID
   return {
     messages: removeExtraFields(rows),
-    sessionId,
+    sessionId: validateUuid(basename(path, '.jsonl')) ?? sessionId,
     facts: resumeFactsOf(loaded, sessionId, rows),
   }
 }
@@ -582,7 +584,7 @@ export async function loadConversationForResume(
   sourceJsonlFile: string | undefined,
 ): Promise<ResumeResult | null> {
   try {
-    let rawMessages: Message[]
+    let rawMessages: SerializedMessage[]
     let sessionId: UUID | undefined
     let facts: ResumeFacts
     let fullPath: string | undefined
@@ -621,6 +623,12 @@ export async function loadConversationForResume(
       checkResumeConsistency(rawMessages)
       fullPath = hydrated.fullPath
       facts = listingFactsOf(hydrated)
+    }
+
+    const answered = sessionId
+    if (fullPath !== undefined && answered !== undefined && rawMessages.at(-1)?.sessionId !== answered) {
+      if (completeBranchSession(fullPath) > 0) return loadConversationForResume(source, sourceJsonlFile)
+      facts = { ...facts, fileHistorySnapshots: facts.fileHistorySnapshots?.filter(snapshot => backupsStand(snapshot, answered)) }
     }
 
     if (!hasConversationTurn(rawMessages)) return null
