@@ -619,6 +619,7 @@ export interface MethodParams {
     fs_read_text_file?: boolean
     fs_write_text_file?: boolean
     terminal?: boolean
+    models?: boolean
   }
   schema?: Record<string, unknown>
   file_checkpoints?: boolean
@@ -849,6 +850,11 @@ export interface MethodResults {
     capture: boolean
     source: 'interactive' | 'seat' | 'initialize' | 'setting' | 'headless'
   }
+  model?: string
+  models?: Array<{
+    value: string
+    name: string
+  }>
 }
   "session/claim": {
   session_id: string
@@ -1108,6 +1114,9 @@ export const METHODS: Record<MethodName, MethodSchema> = {
             },
             "terminal": {
               "type": "boolean"
+            },
+            "models": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -1184,6 +1193,27 @@ export const METHODS: Record<MethodName, MethodSchema> = {
             "capture",
             "source"
           ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "value",
+              "name"
+            ]
+          }
         }
       },
       "required": [

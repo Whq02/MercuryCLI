@@ -18,6 +18,8 @@ import { invalidParams } from '../../runner-wire/errors.js'
 import { getSessionId } from '../../../boot/process-state/processState.js'
 import { fileCheckpointsFact } from '../sessionFactsArm.js'
 import { runnerArmsOf } from '../runnerArms.js'
+import { runnableModels } from './catalogueModels.js'
+import { getEngineModel } from '../../../models/catalogue/engineModel.js'
 import type { BootMade, BootStep, RunnerPorts } from '../runnerPorts.js'
 
 function normalizeInputPrompt(
@@ -86,7 +88,11 @@ function run(ports: RunnerPorts): BootMade<'io' | 'wire' | 'bootSettled' | 'boot
         if (!compiled.ok) throw invalidParams(SESSION_VERBS.initialize.runner.name, [{ path: ['schema'], message: `not a JSON schema — ${compiled.error}` }])
         live.initializeJsonSchema = params.schema
       }
-      return initializeResultOf(live.awaitingSessionClaim ? null : String(getSessionId()), fileCheckpointsFact())
+      return initializeResultOf(
+        live.awaitingSessionClaim ? null : String(getSessionId()),
+        fileCheckpointsFact(),
+        params.capabilities.models === true ? { model: live.activeModel ?? getEngineModel(), models: runnableModels(ports.modelInfos) } : undefined,
+      )
     })
     bindRunnerMethods(peer, () => runnerArmsOf(ports))
   }

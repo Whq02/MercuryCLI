@@ -132,10 +132,15 @@ renameSync(tmpLink, current)
 check('the pointer now names the other build', realpathSync(pointerScript) === realpathSync(join(nextBuild, 'mercury.mjs')), `${realpathSync(pointerScript)} — the renameSync swap of the current link in section (2) of this proof did not land; check the runtime link setup at the top of this file`)
 
 section('(3) session/new spawns the build the server booted from')
+let children: string[] = []
+const watching = untilTrue(() => {
+  const started = childPids(server.pid!).map(pid => argvOf(pid)).filter(line => line.includes('mercury.mjs'))
+  if (started.length > 0) children = started
+  return started.length > 0
+}, 15_000)
 const created = await conn.agent.request('session/new', { cwd: projDir, mcpServers: [] })
 check('a session is created', typeof created.sessionId === 'string' && created.sessionId.length >= 8, `${String(created.sessionId)} — session/new must return a session id of at least 8 characters; look at src/integrations/acp/server/sessionRequests.ts`)
-const sawChild = await untilTrue(() => childPids(server.pid!).some(pid => argvOf(pid).includes('mercury.mjs')), 15_000)
-const children = childPids(server.pid!).map(pid => argvOf(pid)).filter(line => line.includes('mercury.mjs'))
+const sawChild = await watching
 check('a child session process is running under the server', sawChild && children.length > 0, `${JSON.stringify(children)} — session/new must spawn a child process running mercury.mjs under the server; look at the spawn in src/integrations/acp/childSession.ts`)
 check(
   "the child's script is the server's own build (the realpath the link named at boot)",
