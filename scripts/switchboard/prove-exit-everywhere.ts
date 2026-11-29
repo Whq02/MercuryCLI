@@ -153,12 +153,12 @@ console.log('leg C — the concourse under a card (the key atlas owns every key;
   const { home, fixturePath } = freshHome('card')
   const c = capture('C-card', ['node', BIN], [
     { data: '?', requireAwait: true, awaitText: 'last used', awaitSettleTicks: 4 },
-    { data: CTRL_C, requireAwait: true, awaitText: 'CONCOURSE — keys', awaitSettleTicks: 2 },
+    { data: CTRL_C, requireAwait: true, awaitText: 'SESSION MANAGER — keys', awaitSettleTicks: 2 },
     ...armThenExit,
   ], { cols: 120, rows: 40, total: 150, env: envFor(home, fixturePath) })
   const armed = c.marks.get('armed') ?? []
   check('C: the atlas stands AND the notice paints bottom-left (a modal never imprisons the exit)',
-    noticeBottomLeft(armed) && has(armed, 'CONCOURSE — keys'))
+    noticeBottomLeft(armed) && has(armed, 'SESSION MANAGER — keys'))
   check('C: the second press EXITS (endReason eof)', c.endReason === 'eof', c.endReason)
 }
 

@@ -120,16 +120,16 @@ async function openAtlasFor(
     const railHeaderRow = paneLegendIdx > 0 ? rightCell(beforeLines[paneLegendIdx - 1] ?? '') : ''
     const boardRailHeading = railHeaderRow.split(/\s*·\s*/)[0]?.trim() ?? ''
     mounted.push('?')
-    await waitFor(() => mounted.screen().includes('CONCOURSE — keys'), 5000)
+    await waitFor(() => mounted.screen().includes('SESSION MANAGER — keys'), 5000)
     const lines = mounted.lines()
     if (FRAMES !== undefined) {
       mkdirSync(FRAMES, { recursive: true })
       writeFileSync(join(FRAMES, `${tag}.txt`), lines.map(l => l.trimEnd()).join('\n') + '\n')
     }
-    const top = lines.findIndex(l => l.includes('CONCOURSE — keys'))
+    const top = lines.findIndex(l => l.includes('SESSION MANAGER — keys'))
     const bot = lines.findIndex((l, i) => i > top && l.includes('esc close'))
     const atlasLines = top >= 0 && bot >= top ? lines.slice(top, bot + 1) : []
-    const atlasLeft = (lines[top] ?? '').lastIndexOf('│', (lines[top] ?? '').indexOf('CONCOURSE — keys'))
+    const atlasLeft = (lines[top] ?? '').lastIndexOf('│', (lines[top] ?? '').indexOf('SESSION MANAGER — keys'))
     const atlasInner = (line: string): string => {
       const open = atlasLeft >= 0 ? line.indexOf('│', atlasLeft) : -1
       const close = open >= 0 ? line.indexOf('│', open + 1) : -1
@@ -139,7 +139,7 @@ async function openAtlasFor(
     const atlasRailTitle = atlasCells.find(c => c.endsWith('(rail)')) ?? ''
     const atlasListTitle = atlasCells.find(c => c.endsWith('(list)')) ?? ''
     mounted.push(KEY.esc)
-    await waitFor(() => !mounted.screen().includes('CONCOURSE — keys'), 5000)
+    await waitFor(() => !mounted.screen().includes('SESSION MANAGER — keys'), 5000)
     return { legend, atlasLines, screen: atlasLines.join('\n'), boardListHeading, boardRailHeading, atlasListTitle, atlasRailTitle }
   } finally {
     mounted.unmount()

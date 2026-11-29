@@ -1,5 +1,5 @@
 import { Box, Text } from '../../themedRenderer.js'
-import { concourseWayBack, plainWorldWhy } from '../../routes/surfaceRoute.js'
+import { concourseWayBack } from '../../routes/surfaceRoute.js'
 import { ROW_LINE_GLYPH_CELLS, rowLineLines } from '../rowLine.js'
 import { mayArmBoardModal } from '../boardModalOwner.js'
 import { InteractiveRow } from '../../widgets/InteractiveRow.js'
@@ -166,7 +166,7 @@ export function concourseFullTree({ snapshot, callbacks, degraded, controlNotes,
         groundPickerOpen={groundPickerOpen}
         thirdPaneNode={(rows, width) => (
           <Box flexDirection="column" height={rows} width={width} overflow="hidden" borderStyle={geo.constrained ? undefined : 'round'} borderColor={t.borderSubtle} paddingX={1}>
-            <Text color={t.textSecondary} wrap="truncate-end">{`live view — the Session Manager is off${(() => { const why = plainWorldWhy(); return why !== null && why !== 'Session Manager off' ? ` (${why})` : '' })()}`}</Text>
+            <Text color={t.textSecondary} wrap="truncate-end">live view — the Session Manager is off</Text>
             <Text color={t.textMuted} wrap="truncate-end">{`your sessions run and show here · ↵ enters one${keyMapHint.length > 0 ? ` · ${keyMapHint}` : ''}`}</Text>
             <Text color={t.textMuted} wrap="truncate-end">{concourseWayBack()}</Text>
           </Box>
