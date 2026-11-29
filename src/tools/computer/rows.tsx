@@ -5,6 +5,7 @@ import { FAINT } from '../../screen/theme/mercuryPalette.js'
 import { WithCardTone } from '../../screen/widgets/toolCardGrammar.js'
 import { Box, Text } from '../../screen/themedRenderer.js'
 import type { Input, Output } from './ComputerTool.js'
+import { scrollsAtCentre, settledInput } from './call/schema.js'
 import { targetWords } from './fastRoad.js'
 import { waitConditionWords } from './waitCondition.js'
 
@@ -14,8 +15,13 @@ export function userFacingName(): string {
 
 const clip = (text: string, cap: number): string => (text.length > cap ? `${text.slice(0, cap)}…` : text)
 
-export function renderToolUseMessage(input: Partial<Input>, _opts: { verbose: boolean }): React.ReactNode {
-  if (!input.action) return null
+function startWords(input: Input): string {
+  return input.target ? targetWords(input.target) : input.ref !== undefined ? `ref ${input.ref}` : `(${input.x}, ${input.y})`
+}
+
+export function renderToolUseMessage(given: Partial<Input>, _opts: { verbose: boolean }): React.ReactNode {
+  if (!given.action) return null
+  const { input } = settledInput({ ...given, action: given.action })
   const parts: string[] = [input.action]
   const modifiers = input.modifiers && input.modifiers.length > 0 ? ` +${input.modifiers.join('+')}` : ''
   switch (input.action) {
@@ -26,13 +32,13 @@ export function renderToolUseMessage(input: Partial<Input>, _opts: { verbose: bo
     case 'doubleClick':
     case 'rightClick':
     case 'move':
-      parts.push(`${input.target ? targetWords(input.target) : `(${input.x}, ${input.y})`}${modifiers}${input.count ? ` ×${input.count}` : ''}`)
+      parts.push(`${startWords(input)}${modifiers}${input.count ? ` ×${input.count}` : ''}`)
       break
     case 'drag':
-      parts.push(`${input.target ? targetWords(input.target) : `(${input.x}, ${input.y})`} → ${input.toTarget ? targetWords(input.toTarget) : `(${input.toX}, ${input.toY})`}${modifiers}`)
+      parts.push(`${startWords(input)} → ${input.toTarget ? targetWords(input.toTarget) : `(${input.toX}, ${input.toY})`}${modifiers}`)
       break
     case 'scroll':
-      parts.push(`${input.target ? targetWords(input.target) : `(${input.x}, ${input.y})`} by ${input.dx ?? 0}, ${input.dy ?? 0}${modifiers}`)
+      parts.push(`${scrollsAtCentre(input) ? 'the centre of the last screenshot' : startWords(input)} by ${input.dx ?? 0}, ${input.dy ?? 0}${modifiers}`)
       break
     case 'type':
       if (typeof input.text === 'string') parts.push(`"${clip(JSON.stringify(input.text).slice(1, -1), 30)}" (${input.text.length} chars)`)
@@ -61,7 +67,7 @@ export function renderToolUseMessage(input: Partial<Input>, _opts: { verbose: bo
       parts.push(`${input.steps?.length ?? 0} acts`)
       break
     case 'file':
-      parts.push(`${input.target ? targetWords(input.target) : input.ref !== undefined ? `ref ${input.ref}` : `(${input.x}, ${input.y})`} ← ${clip((input.path ?? '').split(/[\\/]/).pop() ?? '', 30)}`)
+      parts.push(`${startWords(input)} ← ${clip((input.path ?? '').split(/[\\/]/).pop() ?? '', 30)}`)
       break
     case 'fill':
       parts.push(`${input.target ? targetWords(input.target) : input.ref !== undefined ? `ref ${input.ref}` : ''} (${input.text?.length ?? 0} chars)`)

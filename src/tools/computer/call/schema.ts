@@ -134,9 +134,9 @@ const baseSchema = lazySchema(() =>
   }),
 )
 
-export type Input = z.infer<ReturnType<typeof baseSchema>> & { steps?: Input[] }
+export type Input = z.infer<ReturnType<typeof baseSchema>> & { role?: string; name?: string; steps?: Input[] }
 export type SchemaType = z.ZodType<Input>
-export const inputSchema = lazySchema((): SchemaType => baseSchema().extend({ steps: z.array(z.lazy(() => inputSchema())).optional() }))
+export const inputSchema = lazySchema((): SchemaType => baseSchema().extend({ role: z.string().optional(), name: z.string().optional(), steps: z.array(z.lazy(() => inputSchema())).optional() }))
 export const modelInputSchema = lazySchema(() => {
   const base = baseSchema()
   const step = base.extend({ action: z.enum(ACTIONS.filter(action => action !== 'sequence')) })
@@ -224,7 +224,46 @@ export function typesKeys(input: Input, plan: ActPlan): boolean {
 }
 
 export function usesScreenshotPixels(step: Input): boolean {
-  return (step.x !== undefined && step.y !== undefined) || (step.toX !== undefined && step.toY !== undefined) || step.region !== undefined
+  return (step.x !== undefined && step.y !== undefined) || (step.toX !== undefined && step.toY !== undefined) || step.region !== undefined || scrollsAtCentre(step)
+}
+
+export function scrollsAtCentre(input: Input): boolean {
+  return input.action === 'scroll' && input.x === undefined && input.y === undefined && input.target === undefined && input.ref === undefined
+}
+
+export function settledInput(given: Input): { input: Input; ignored: string[] } {
+  const action = given.action
+  const input: Input = { ...given }
+  const named = (['role', 'name', 'text'] as const).filter(key => given[key] !== undefined)
+  if (action === 'find' && named.length > 0 && named.every(key => given.target?.[key] === undefined || given.target[key] === given[key])) {
+    input.target = { ...given.target }
+    for (const key of named) {
+      input.target[key] = given[key]
+      delete input[key]
+    }
+  }
+  const ignored: string[] = []
+  if (!READ_ACTIONS.has(action) && !TREE_READS.has(action) && action !== 'read') return { input, ignored }
+  const taken = ACTION_FIELDS[action]
+  const walks = action !== 'screenshot' && !FACT_ACTIONS.has(action) && (action !== 'wait' || input.until !== undefined)
+  const waitCaptures = input.capture === true || (input.until !== undefined && input.capture !== false)
+  for (const field of ['capture', 'full', 'pixels', 'scale', 'label', 'settleMs', 'verify', 'clipboard', 'depth', 'limit', 'scope', 'all', 'points'] as const) {
+    if (input[field] === undefined) continue
+    const unused =
+      field === 'label' && action === 'wait' ? !waitCaptures
+      : field === 'clipboard' ? input.clipboard === false && !taken.includes(field)
+      : field === 'depth' || field === 'limit' ? !walks
+      : field === 'scope' || field === 'all' || field === 'points' ? !walks && !taken.includes(field)
+      : !taken.includes(field)
+    if (!unused) continue
+    delete input[field]
+    ignored.push(field)
+  }
+  return { input, ignored }
+}
+
+export function ignoredWords(action: string, ignored: readonly string[]): string {
+  return `ignored: ${ignored.join(', ')} — this ${action} does not use ${ignored.length === 1 ? 'it' : 'them'}${ignored.includes('settleMs') && action !== 'wait' ? '; wait is the action that waits' : ''}`
 }
 
 export function definitelyTakesImage(step: Input, sequence: Input): boolean {
@@ -274,10 +313,13 @@ function fieldRefusal(input: Input): string | null {
   return null
 }
 
-export function tableRefusal(input: Input): string | null {
+export function tableRefusal(given: Input, framed = false): string | null {
+  const input = settledInput(given).input
+  const action = input.action
+  const twice = action === 'find' ? (['role', 'name', 'text'] as const).find(key => input[key] !== undefined && input.target?.[key] !== undefined && input.target[key] !== input[key]) : undefined
+  if (twice !== undefined) return `find has ${twice} twice, in target and beside it, and the two differ — give it once`
   const stray = fieldRefusal(input)
   if (stray !== null) return stray
-  const action = input.action
   if (!TREE_READS.has(action) && action !== 'read' && input.target === undefined && input.ref === undefined && input.toTarget === undefined && input.until === undefined) {
     for (const field of ['depth', 'limit'] as const) if (input[field] !== undefined) return `${action} does not take ${field}`
   }
@@ -301,10 +343,7 @@ export function tableRefusal(input: Input): string | null {
   if (action === 'find' && input.target === undefined) return 'find requires target (role, name or text)'
   if (input.count !== undefined && ![1, 2, 3].includes(input.count)) return 'click count must be 1, 2 or 3'
   if (input.region !== undefined && input.display !== undefined) return 'region uses the last screenshot display — omit display'
-  if (input.label !== undefined) {
-    if (action === 'wait' && !(input.capture === true || (input.until !== undefined && input.capture !== false))) return 'wait takes label only with a capture'
-    if (action === 'sequence' && (input.capture === false || input.steps?.at(-1)?.action === 'screenshot')) return 'sequence takes label only for its final capture — put the label on the screenshot step, or drop capture: false'
-  }
+  if (input.label !== undefined && action === 'sequence' && (input.capture === false || input.steps?.at(-1)?.action === 'screenshot')) return 'sequence takes label only for its final capture — put the label on the screenshot step, or drop capture: false'
   if (action === 'sequence') {
     if (!input.steps?.length) return 'sequence requires nonempty steps'
     let sawDefiniteShot = false
@@ -313,13 +352,13 @@ export function tableRefusal(input: Input): string | null {
       if (!parsed.success || (!ACT_ACTIONS.has(parsed.data.action) && !['tree', 'find', 'fields', 'wait', 'screenshot', 'read', 'focusApp'].includes(parsed.data.action))) return `sequence step ${index + 1} must be an act, tree, find, fields, wait, screenshot, read or focusApp; no nested sequence`
       if (parsed.data.action !== 'screenshot' && (parsed.data.capture !== undefined || parsed.data.region !== undefined || parsed.data.settleMs !== undefined || parsed.data.scale !== undefined)) return `sequence step ${index + 1}: put capture, region, scale and settleMs on the sequence`
       if (parsed.data.action === 'wait' && parsed.data.label !== undefined) return `sequence step ${index + 1}: a wait step captures nothing — put the label on the sequence`
-      const refusal = tableRefusal(parsed.data)
+      const refusal = tableRefusal(parsed.data, framed)
       if (refusal !== null) return `sequence step ${index + 1}: ${refusal}`
       if (sawDefiniteShot && usesScreenshotPixels(parsed.data)) return `sequence step ${index + 1}: ${parsed.data.action} refused: ${SCREENSHOT_UNSEEN}`
       if (definitelyTakesImage(parsed.data, input)) sawDefiniteShot = true
     }
   }
-  if (POINT_ACTIONS.has(action) && input.target === undefined && input.ref === undefined && !(isNumber(input.x) && isNumber(input.y))) {
+  if (POINT_ACTIONS.has(action) && input.target === undefined && input.ref === undefined && !(isNumber(input.x) && isNumber(input.y)) && !(framed && scrollsAtCentre(input))) {
     return `${action} requires x and y (pixels of the last screenshot), or target from tree`
   }
   if (action === 'drag' && input.toTarget === undefined && !(isNumber(input.toX) && isNumber(input.toY))) {

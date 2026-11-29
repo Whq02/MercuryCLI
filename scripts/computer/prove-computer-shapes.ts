@@ -78,7 +78,7 @@ const unseenRegion = resultOf(await ComputerTool.call({ action: 'screenshot', re
 check('a region of that unseen screenshot is refused with the same words', unseenRegion.outcome === 'failed' && unseenRegion.result.includes('taken in this same message'), unseenRegion.result)
 const elsewhere = resultOf(await ComputerTool.call({ action: 'click', x: 10, y: 10, capture: false } as never, toolContext(), allowEverything, toolUseTurn('shapes-later-act', 'Computer', { action: 'click', x: 10, y: 10 }) as never))
 check('a screenshot that left the conversation keeps its own words', elsewhere.outcome === 'failed' && elsewhere.result.includes('no longer in the conversation') && !elsewhere.result.includes('same message'), elsewhere.result)
-section('E3: explicit pixels is accepted on capture-producing acts, focusApp and sequence while preserving terminal-text default and refusing non-capture paths')
+section('E3: explicit pixels is accepted on capture-producing acts, focusApp and sequence while preserving terminal-text default; an input with no capture refuses it, a read with none says it was not used')
 {
   type ComputerInput = import('../../src/tools/computer/ComputerTool.ts').Input
   const runTyped = async (input: ComputerInput) => {
@@ -116,16 +116,19 @@ section('E3: explicit pixels is accepted on capture-producing acts, focusApp and
     { action: 'focusApp', focusApp: { name: 'TextEdit' }, pixels: true },
     { action: 'focusApp', focusApp: { name: 'TextEdit' }, capture: false, pixels: true },
     { action: 'sequence', steps: [{ action: 'key', key: 'Enter' }], capture: false, pixels: true },
-    { action: 'find', target, pixels: true },
-    { action: 'read', target, pixels: true },
-    { action: 'frontmost', pixels: true },
   ]
   const capBeforeRefused = caps()
   for (const input of rejectedInputs) {
     const verdict = await ComputerTool.validateInput!(input, context)
     check(`${input.action} refuses pixels when capture is absent or suppressed`, verdict.result === false && verdict.message.includes('pixels'), JSON.stringify(verdict))
   }
-  check('no capture ran for refused pixels inputs', caps() === capBeforeRefused)
+  const reads: ComputerInput[] = [{ action: 'find', target, pixels: true }, { action: 'read', target, pixels: true }, { action: 'frontmost', pixels: true }]
+  for (const input of reads) {
+    const verdict = await ComputerTool.validateInput!(input, context)
+    const answer = await runTyped(input)
+    check(`${input.action}, a read that takes no picture, runs without pixels and its last line says so`, verdict.result === true && answer.outcome === 'succeeded' && answer.imagePath === undefined && answer.result.split('\n').at(-1) === `ignored: pixels — this ${input.action} does not use it`, `${JSON.stringify(verdict)}\n${answer.result}`)
+  }
+  check('no capture ran for the refused inputs or for those reads', caps() === capBeforeRefused)
 
   if (process.platform === 'darwin') {
     const termApp = { ...frontNow.value, identity: 'com.apple.Terminal', name: 'Terminal' }

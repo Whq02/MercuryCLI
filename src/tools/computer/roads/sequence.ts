@@ -4,7 +4,7 @@ import type { PermissionDecisionReason } from '../../../permissions/rules/permis
 import { appApproved, chooseFrame, keptFrame, peekCheckedActApp, screenOf } from '../../../integrations/desktop/desktopSession.js'
 import type { DesktopAnswer, DesktopApplication } from '../../../integrations/desktop/driver.js'
 import { type DesktopObservation, STATE_LINE, observationChanged, readObservation, stateWord, treeObservation } from '../fastRoad.js'
-import { ACT_ACTIONS, ASK_ACTIONS, type Input, SCREENSHOT_SUPERSEDED, SCREENSHOT_UNSEEN, definitelyTakesImage, permissionAction, usesScreenshotPixels } from '../call/schema.js'
+import { ACT_ACTIONS, ASK_ACTIONS, type Input, SCREENSHOT_SUPERSEDED, SCREENSHOT_UNSEEN, definitelyTakesImage, ignoredWords, permissionAction, settledInput, usesScreenshotPixels } from '../call/schema.js'
 import { TTY_CHECKED, frontAfterCard } from '../call/plan.js'
 import { factsLine, interruptedAfterActText, interruptedText } from '../call/words.js'
 import { takeScreenshot } from '../call/shot.js'
@@ -99,11 +99,12 @@ export async function sequenceRoad({ run, input, context, owner, signal, toolUse
       mayRead = true
     }
     if (step.action === 'screenshot') {
+      const { ignored } = settledInput(step)
       const front = await driver.frontmostApplication()
       if (front.ok && isTerminalApplication(front.value) && !(step.pixels ?? input.pixels) && !(step.full ?? input.full) && step.display === undefined && (step.region ?? input.region) === undefined) {
         for (let at = 0; at < lines.length; at++) if (shotLines.has(lines[at]!)) lines[at] = SCREENSHOT_SUPERSEDED
         chooseFrame(owner, { scale: step.scale ?? input.scale })
-        lines.push(await readTerminalText(driver, front.value, signal))
+        lines.push(await readTerminalText(driver, front.value, signal), ...(ignored.length ? [ignoredWords(step.action, ignored)] : []))
         run.contentShown = true
         run.imagePath = run.inlinePath = run.inlineMediaType = undefined
         run.screen = undefined
@@ -121,7 +122,7 @@ export async function sequenceRoad({ run, input, context, owner, signal, toolUse
       chooseFrame(owner, { region: step.region ?? input.region, scale: step.scale ?? input.scale }, shot.screen)
       lastShotScreen = shot.screen
       shotInSequence = true
-      lines.push(shot.line)
+      lines.push(shot.line, ...(ignored.length ? [ignoredWords(step.action, ignored)] : []))
       run.contentShown = true
       completed++
       continue
