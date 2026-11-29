@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { hostOsFamily } from '../../../platform/host-os/programs.js'
 import type { CompatChatRequest, CompatUsage } from '../openaicompat/compatChatClient.js'
 import { codeAssistSchema } from '../gemini/geminiCodec.js'
 import { devinWireCredential } from './devinAccounts.js'
@@ -22,10 +23,6 @@ const CACHE_CONTROL_EPHEMERAL = 1
 const STOP_MAX_TOKENS = 3
 const STOP_CONTENT_FILTER = 11
 
-function devinOs(platform: NodeJS.Platform): string {
-  return platform === 'darwin' ? 'darwin' : platform === 'win32' ? 'windows' : 'linux'
-}
-
 function uuidOf(seed: string): string {
   const hex = createHash('sha256').update(seed).digest('hex')
   const variant = ((parseInt(hex.charAt(16), 16) & 3) | 8).toString(16)
@@ -40,7 +37,7 @@ export function devinMetadata(token: string, identity: 'cli' | 'catalogue', plat
     protoString(2, version),
     protoString(3, devinWireCredential(token)),
     protoString(4, 'en'),
-    protoString(5, devinOs(platform)),
+    protoString(5, hostOsFamily(platform)),
     protoString(7, version),
     protoString(12, DEVIN_CLIENT),
     cli ? protoString(28, DEVIN_CLIENT) : protoPackedVarints(30, DEVIN_CATALOGUE_DISPLAYS),
