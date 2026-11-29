@@ -8,7 +8,7 @@ import { handoffTurn, startFixtureApi, type ScriptedTurn } from '../lib/fixtureA
 import { removeScratch } from '../lib/removeScratch.ts'
 import { stageInstall } from '../lib/stagedInstall.ts'
 
-const SCENES = ['saved', 'doors', 'declined', 'halfway', 'reader', 'strange', 'none'] as const
+const SCENES = ['saved', 'restart', 'doors', 'declined', 'halfway', 'reader', 'strange', 'none'] as const
 const MODES = ['default', 'implement', 'apollo'] as const
 const ROW = 'MERCURY_SKIP_PERMISSIONS'
 const [mode, userHome = '', ...rest] = process.argv.slice(2)
@@ -88,6 +88,29 @@ if (mode === '--computer') {
   process.exit(0)
 }
 
+if (mode === '--cycle') {
+  const [home = ''] = rest
+  process.env.MERCURY_CONFIG_DIR = home
+  Object.assign(globalThis, { MACRO: { VERSION: '1.0.0' } })
+  const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
+  const { applyBootMenuEnv } = await import('../../src/platform/substrate/startupMenu.ts')
+  const { cyclePermissionMode } = await import('../../src/permissions/rules/getNextPermissionMode.ts')
+  const { setIsInteractive } = await import('../../src/boot/process-state/processState.ts')
+  const { resolvePermissions } = await import('../../src/boot/main/sessionChoices.ts')
+  enableConfigs()
+  applyBootMenuEnv()
+  setIsInteractive(true)
+  let context = (await resolvePermissions({})).toolPermissionContext
+  const walked: string[] = [context.mode]
+  for (let press = 0; press < 6; press++) {
+    const step = cyclePermissionMode(context)
+    context = { ...step.context, mode: step.nextMode }
+    walked.push(step.nextMode)
+  }
+  console.log(JSON.stringify(walked))
+  process.exit(0)
+}
+
 if (mode === '--answer') {
   const [home = '', key = '', armed = ''] = rest
   process.env.MERCURY_CONFIG_DIR = home
@@ -120,11 +143,12 @@ const staged = stageInstall('source', userHome)
 process.argv[1] = staged.bundle
 const { createProfile, removeProfile } = await import('../../src/platform/profiles/profiles.ts')
 const { flagEnv } = await import('../../src/platform/substrate/flagRegistry.ts')
-const { bootEnvPath, readBootEnvChoicesStrict } = await import('../../src/platform/substrate/startupMenu.ts')
+const { bootEnvPath, readBootEnvChoicesStrict, writeBootEnvChoice } = await import('../../src/platform/substrate/startupMenu.ts')
 
 let failures = 0
 const FIX_CREATE = "fix createProfile in src/platform/profiles/profiles.ts: a home it makes takes Profile 1's saved Sovereign row (boot-env.json, by writeBootEnvChoice) and its guardrails.mode (settings.json), and nothing else of either file; a home that stood before is left as it is"
 const FIX_ARMS = "fix resolvePermissions in src/boot/main/sessionChoices.ts and the two readers that say it (src/integrations/desktop/computerAccess.ts, src/platform/health/sections/crew/crewmates.ts): a saved Sovereign row arms every start but mercury run, whether or not the launch warning was answered in that home, as on the released 1.1.1; nothing reads the consent record to arm"
+const FIX_RESTART = "a mode saved in a profile's own home is read at that profile's next start: the Sovereign row by applyBootMenuEnv (src/platform/substrate/startupMenu.ts) from its boot-env.json, the default mode by savedPermissionModeCandidate (src/permissions/rules/permissionSetup.ts) from its settings.json, and resolvePermissions (src/boot/main/sessionChoices.ts) starts from both; cyclePermissionMode (src/permissions/rules/getNextPermissionMode.ts) moves the running session and writes neither file"
 const FIX_DECLINE = "fix the No branch of src/boot/first-run/SovereignModeDialog.tsx: No, exit ends the process with code 1 and writes nothing, as on the released 1.1.1; the saved row stands and the warning is shown again at the next start in a terminal"
 const check = (label: string, ok: boolean, detail = '', fix = FIX_CREATE): void => {
   if (!ok) failures++
@@ -139,6 +163,11 @@ const as = (home: string, op = '', value = '', door: Door = 'terminal', own = ''
   return JSON.parse(ran.stdout.trim().split('\n').at(-1) ?? '{}') as Seen
 }
 const quiet = (home: string): Seen[] => [as(home, '', '', 'pipe'), as(home, '', '', 'demo'), as(home, '', '', 'test')]
+const cycle = (home: string): string[] => {
+  const ran = spawnSync(process.execPath, [import.meta.path, '--cycle', userHome, home], { encoding: 'utf8', env: process.env, timeout: 120_000 })
+  if (ran.status !== 0) throw new Error(`the mode cycle of the profile at ${home} could not be walked: ${ran.stderr.slice(-400)}`)
+  return JSON.parse(ran.stdout.trim().split('\n').at(-1) ?? '[]') as string[]
+}
 const computer = (home: string): string => spawnSync(process.execPath, [import.meta.path, '--computer', userHome, home], { encoding: 'utf8', env: process.env, timeout: 120_000 }).stdout.trim().split('\n').at(-1) ?? ''
 const FULL = 'access full (by sovereign mode)'
 const posture = (word: string): string => {
@@ -334,18 +363,65 @@ if (mode === 'strange') {
   check('profile 2 starts Default and is asked nothing', show(seen) === show({ row: null, mode: null, start: 'default', asks: false }), show(seen))
 }
 
+if (mode === 'restart') {
+  console.log('── what profile 2 saves holds across its restarts; the mode a running session cycles to (shift+tab) is never saved, in any profile ──')
+  const made = createProfile()
+  const fresh = existsSync(second) ? as(second) : null
+  check('profile 2 is made from a Profile 1 that has saved nothing: its marker alone, and it starts Default', made.ok && madeFiles(second) === show(['profile.json']) && show(fresh) === show({ row: null, mode: null, start: 'default', asks: false }), show([made, existsSync(second) ? madeFiles(second) : null, fresh]), FIX_RESTART)
+  const cycled = cycle(second)
+  check('with nothing saved, the session\'s own cycle (shift+tab) walks default → implement → apollo and on to Sovereign Mode', cycled[0] === 'default' && cycled[1] === 'implement' && cycled[2] === 'apollo' && cycled.includes('sovereign'), show(cycled), FIX_RESTART)
+  const afterCycle = as(second)
+  check('that cycle saved nothing: profile 2\'s home holds its marker alone, and its restart is Default with no warning', madeFiles(second) === show(['profile.json']) && show(afterCycle) === show(fresh), show([madeFiles(second), afterCycle]), FIX_RESTART)
+  const cycledOne = cycle(first)
+  const afterOne = as(first)
+  check('Profile 1 is the same: its cycle reaches Sovereign Mode, saves nothing, and its restart is Default', cycledOne.includes('sovereign') && facts(first) === show([null, null]) && show(afterOne) === show(fresh), show([cycledOne, facts(first), afterOne]), FIX_RESTART)
+
+  as(second, 'row', '1')
+  check('the Boot Menu\'s writer, run as profile 2, saves the Sovereign row in profile 2\'s home and nowhere else', show(savedRows(second)) === show({ [ROW]: '1' }) && !existsSync(bootEnvPath(first)), show([savedRows(second), existsSync(bootEnvPath(first))]), FIX_RESTART)
+  const armed = as(second)
+  check('restarted, profile 2 starts sovereign and is shown the launch warning', show(armed) === show({ row: '1', mode: null, start: 'sovereign', asks: true }), show(armed), FIX_RESTART)
+  const unasked = quiet(second)
+  check('and so does every start that shows no warning: a prompt with no terminal, the demo flag, a test environment', unasked.every(seen => seen.start === 'sovereign'), show(unasked), FIX_RESTART)
+  const read = posture('mercury2')
+  check('started through its own command, mercury2 health reads the row as armed and computer use as full by sovereign mode', read.startsWith(ARMED) && computer(second) === FULL, show([read, computer(second)]), FIX_RESTART)
+  const one = as(first)
+  const readOne = posture('mercury')
+  check('Profile 1 holds no row: it starts Default and mercury health reads sovereign mode off', show(one) === show({ row: null, mode: null, start: 'default', asks: false }) && readOne.startsWith(OFF), show([one, readOne]), FIX_RESTART)
+  as(second, 'consent')
+  const answered = as(second)
+  check('the warning answered once in profile 2, its next restart is sovereign and is not asked again', show(answered) === show({ row: '1', mode: null, start: 'sovereign', asks: false }), show(answered), FIX_RESTART)
+  const reaches = cycle(second)
+  check('started sovereign, the cycle leaves Sovereign Mode and comes back to it', reaches[0] === 'sovereign' && reaches[1] === 'default' && reaches.slice(1).includes('sovereign'), show(reaches), FIX_RESTART)
+
+  as(second, 'mode', 'implement')
+  const both = as(second)
+  check('/config\'s writer, run as profile 2, saves the default mode beside the row: the next restart reads both', show(both) === show({ row: '1', mode: 'implement', start: 'sovereign', asks: false }), show(both), FIX_RESTART)
+  as(second, 'row', '')
+  const saved = as(second)
+  check('with the row turned off in profile 2, its next restart is its saved default mode', show(saved) === show({ row: null, mode: 'implement', start: 'implement', asks: false }), show(saved), FIX_RESTART)
+  const held = facts(second)
+  const walked = cycle(second)
+  check('the cycle moves the running session off the saved mode and writes nothing: both files of profile 2 are byte for byte what they were', walked[0] === 'implement' && walked[1] === 'apollo' && facts(second) === held, show([walked, facts(second) === held]), FIX_RESTART)
+  const next = as(second)
+  check('so the restart after a cycled session is the saved mode again', show(next) === show(saved), show(next), FIX_RESTART)
+  check('nothing of this was written into Profile 1\'s home', facts(first) === show([null, null]), facts(first), FIX_RESTART)
+}
+
 if (mode === 'saved') {
   console.log('── Profile 1 has the Sovereign row and a default mode saved, and has answered the launch warning ──')
   as(first, 'row', '1')
   as(first, 'mode', 'implement')
+  const samples = writeBootEnvChoice('MERCURY_SAMPLES', '1')
   const one = as(first, 'consent')
   check('Profile 1 starts sovereign and is not asked again (the scene stands)', show(one) === show({ row: '1', mode: 'implement', start: 'sovereign', asks: false }), show(one))
+  check('Profile 1 holds a second saved Boot Menu row, Samples, written by the menu\'s writer (the scene stands)', samples.ok && savedRows(first)[ROW] === '1' && savedRows(first).MERCURY_SAMPLES === '1' && Object.keys(savedRows(first)).length === 2, show([samples, savedRows(first)]))
   const oneQuiet = quiet(first)
   check('and Profile 1 starts sovereign by every start that shows no warning (a prompt with no terminal, the demo flag, a test environment); its health reads the row as armed and computer use as full', oneQuiet.every(seen => seen.start === 'sovereign') && posture('mercury').startsWith(ARMED) && computer(first) === FULL, show([oneQuiet, posture('mercury'), computer(first)]), FIX_ARMS)
   const firstFacts = facts(first)
   const made = createProfile()
   check('create answers profile 2', made.ok && made.profile.home === second, show(made))
   check('the new home holds its marker and the two saved facts, and no other file', madeFiles(second) === show(['boot-env.json', 'profile.json', 'settings.json']), madeFiles(second))
+  check('of Profile 1\'s saved Boot Menu rows the new home holds the Sovereign row and no other', show(savedRows(second)) === show({ [ROW]: '1' }), show(savedRows(second)))
   check('the mode file private to the user as Mercury wrote it, holding the mode alone', existsSync(join(second, 'settings.json')) && (statSync(join(second, 'settings.json')).mode & 0o777) === 0o600 && readFileSync(join(second, 'settings.json'), 'utf8') === `${JSON.stringify({ guardrails: { mode: 'implement' } }, null, 2)}\n`, existsSync(join(second, 'settings.json')) ? readFileSync(join(second, 'settings.json'), 'utf8') : 'no file')
   check('Profile 1\'s two files are byte for byte what they were', facts(first) === firstFacts, facts(first))
   const two = as(second)
