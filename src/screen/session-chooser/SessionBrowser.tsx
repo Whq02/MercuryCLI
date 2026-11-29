@@ -30,6 +30,7 @@ import { logError } from '../../platform/logs/errorLog.js'
 import type { UUID } from 'crypto'
 import { sessionBrowserView } from './views.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { isSessionIdPrefix } from '../../sessions/resume/sessionIdentifier.js'
 
 export function commitListingRename(
   target: Pick<SessionListing, 'sessionId' | 'fullPath'>,
@@ -139,7 +140,8 @@ function matchesQuery(log: SessionListing, needle: string): boolean {
     displayTitle(log).toLowerCase().includes(needle) ||
     (log.gitBranch?.toLowerCase().includes(needle) ?? false) ||
     (log.tag?.toLowerCase().includes(needle) ?? false) ||
-    prDescriptor(log).toLowerCase().includes(needle)
+    prDescriptor(log).toLowerCase().includes(needle) ||
+    (isSessionIdPrefix(needle) && (log.sessionId?.toLowerCase().startsWith(needle) ?? false))
   )
 }
 

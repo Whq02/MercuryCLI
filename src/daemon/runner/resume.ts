@@ -24,7 +24,7 @@ import {
   resetSessionFilePointer,
   restoreSessionMetadata,
 } from 'src/sessions/transcripts/sessionStorage.js'
-import { parseSessionIdentifier } from 'src/sessions/resume/sessionIdentifier.js'
+import { resolveSessionIdentifier } from 'src/sessions/resume/sessionIdentifier.js'
 import { formatPrintsOutcomeRow, refusedOutcome } from './refusalEnvelope.js'
 import { jsonStringify } from '../../platform/logs/slowOperations.js'
 import type { ContentReplacementRecord } from '../../engine/tool-dispatch/toolResultStorage.js'
@@ -148,14 +148,14 @@ export async function loadInitialMessages(
 
   if (options.resume !== undefined && options.resume !== false) {
     const given = typeof options.resume === 'string' ? options.resume : ''
-    const parsed = parseSessionIdentifier(given)
+    const homePin = consumeSessionHomePin()
+    const parsed = await resolveSessionIdentifier(given, homePin !== null ? [homePin] : [])
     if (!parsed) {
       return fail(
         `${binaryName()} run --resume needs a session id (a UUID) or a .jsonl transcript path: ${jsonStringify(given)} is neither`,
         2,
       )
     }
-    const homePin = consumeSessionHomePin()
     let sourceFile = parsed.jsonlFile ?? undefined
     if (sourceFile === undefined && homePin !== null) {
       const pinnedPath = join(homePin, `${parsed.sessionId}.jsonl`)

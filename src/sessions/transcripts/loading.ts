@@ -1,10 +1,9 @@
 import type { UUID } from 'crypto'
 import { join } from 'path'
-import { getOriginalCwd, getSessionProjectDir } from '../../boot/process-state/processState.js'
 import { isENOENT } from '../../platform/errors/errors.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { emptyFoldState, type TranscriptFoldState } from './fold.js'
-import { getProjectDir } from './paths.js'
+import { activeProjectDir } from './paths.js'
 import { createTranscriptRows } from './rowGraph.js'
 import { computeResumeLeaves, readTranscript } from './transcriptReader.js'
 
@@ -91,8 +90,7 @@ export async function loadTranscriptFile(
 }
 
 export function sessionFilePath(sessionId: UUID): string {
-  const dir = getSessionProjectDir() ?? getProjectDir(getOriginalCwd())
-  return join(dir, `${sessionId}.jsonl`)
+  return join(activeProjectDir(), `${sessionId}.jsonl`)
 }
 
 export async function loadSessionFile(sessionId: UUID): Promise<TranscriptLoadResult> {
