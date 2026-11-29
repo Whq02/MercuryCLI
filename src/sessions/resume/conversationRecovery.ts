@@ -15,7 +15,8 @@ import { PERMISSION_MODES } from '../../permissions/rules/permissions.js'
 import { suppressNextSkillListing } from '../../engine/attachment-shapes/skillListing.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
-import { copyFileHistoryForResume } from '../../tools/engines/change-transaction/fileHistory.js'
+import { backupsStand, copyFileHistoryForResume } from '../../tools/engines/change-transaction/fileHistory.js'
+import { completeBranchSession } from '../branches/branchManifest.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { parseUserSpecifiedModel } from '../../models/catalogue/engineModel.js'
 import { mintImmediateReceipt } from '../../models/facts/seatReceipts.js'
@@ -583,7 +584,7 @@ export async function loadConversationForResume(
   sourceJsonlFile: string | undefined,
 ): Promise<ResumeResult | null> {
   try {
-    let rawMessages: Message[]
+    let rawMessages: SerializedMessage[]
     let sessionId: UUID | undefined
     let facts: ResumeFacts
     let fullPath: string | undefined
@@ -622,6 +623,12 @@ export async function loadConversationForResume(
       checkResumeConsistency(rawMessages)
       fullPath = hydrated.fullPath
       facts = listingFactsOf(hydrated)
+    }
+
+    const answered = sessionId
+    if (fullPath !== undefined && answered !== undefined && rawMessages.at(-1)?.sessionId !== answered) {
+      if (completeBranchSession(fullPath) > 0) return loadConversationForResume(source, sourceJsonlFile)
+      facts = { ...facts, fileHistorySnapshots: facts.fileHistorySnapshots?.filter(snapshot => backupsStand(snapshot, answered)) }
     }
 
     if (!hasConversationTurn(rawMessages)) return null

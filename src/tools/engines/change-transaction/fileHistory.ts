@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { UUID } from 'node:crypto'
-import type { Stats } from 'node:fs'
+import { constants, copyFileSync, existsSync, mkdirSync, type Stats } from 'node:fs'
 import { chmod, copyFile, link, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative } from 'node:path'
 
@@ -618,6 +618,21 @@ export function fileHistoryRestoreStateFromSnapshots(
     trackedFiles,
     snapshotSequence: migrated.length,
   })
+}
+
+export function bringBackups(names: Iterable<string>, from: string, to: string): void {
+  for (const name of names) {
+    try {
+      mkdirSync(backupDirectory(to), { recursive: true })
+      copyFileSync(backupPath(name, from), backupPath(name, to), constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
+    } catch (error) {
+      if (!isENOENT(error) && getErrnoCode(error) !== 'EEXIST') logError(error)
+    }
+  }
+}
+
+export function backupsStand(snapshot: FileHistorySnapshot, sessionId: string): boolean {
+  return Object.values(snapshot.trackedFileBackups).every(backup => backup.backupFileName === null || existsSync(backupPath(backup.backupFileName, sessionId)))
 }
 
 export async function copyFileHistoryForResume(log: SessionListing): Promise<void> {

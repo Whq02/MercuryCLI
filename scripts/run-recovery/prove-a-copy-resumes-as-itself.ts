@@ -3,7 +3,7 @@
 
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { distBuildInputs } from '../lib/distProvenance.ts'
@@ -35,13 +35,15 @@ const { createBranchSession } = await import('../../src/sessions/branches/branch
 const { transcriptMessageIndex } = await import('../../src/sessions/transcripts/materialize.ts')
 const { loadTranscriptFile } = await import('../../src/sessions/transcripts/sessionStorage.ts')
 const { buildConcourseWorkerSpec } = await import('../../src/daemon/concourse-workers/concourseWorkers.ts')
+const { RUNNER_PROTOCOL } = await import('../../src/daemon/runner-wire/methods.ts')
 
 const HINT = "a session file answers by its path as the session its name says, and the run writes into that session's file: walkTranscriptFile in src/sessions/resume/conversationRecovery.ts, which adopt in src/daemon/runner/resume.ts switches to"
+const WHOLE = "a copy is made whole once: the saved files its points name are brought under its own id and the rows it is owed (its brief, content replacements) are written under its own id, by completeBranchSession in src/sessions/branches/branchManifest.ts, which createBranchSession calls at its making and loadConversationForResume (src/sessions/resume/conversationRecovery.ts) at the first opening of a copy nobody sat in"
 const counts = { checks: 0, failures: 0 }
-function check(label: string, ok: boolean, detail = ''): void {
+function check(label: string, ok: boolean, detail = '', hint = HINT): void {
   counts.checks++
   if (!ok) counts.failures++
-  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail === '' ? '' : `${detail.slice(0, 600)}; `}${HINT}`}`)
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail === '' ? '' : `${detail.slice(0, 600)}; `}${hint}`}`)
 }
 function section(title: string): void {
   console.log(`\n${title}`)
@@ -57,7 +59,20 @@ const MODEL = 'claude-opus-4-8'
 const FIRST = 'PARENT first prompt.'
 const SECOND = 'PARENT second prompt.'
 const reply = (n: number): string => `REPLY-${String(n).padStart(2, '0')}.`
-const api = await startFixtureApi(Array.from({ length: 24 }, (_, n) => ({ kind: 'text' as const, text: reply(n + 1) })))
+const BRIEF = 'ORIGIN-BRIEF-MARK stands in the brief.'
+const tree = join(scratch, 'tree')
+const note = join(tree, 'note.txt')
+const keep = join(tree, 'keep.txt')
+const reads = (file: string, mark: string) => ({ kind: 'tool_use' as const, name: 'Read', input: { file_path: file }, whenBody: mark })
+const writes = (file: string, content: string, mark: string) => ({ kind: 'tool_use' as const, name: 'Write', input: { file_path: file, content }, whenBody: mark })
+const says = (text: string, mark: string) => ({ kind: 'text' as const, text, whenBody: mark })
+const api = await startFixtureApi([
+  reads(note, 'STEP-P1'), writes(note, 'ONE\n', 'STEP-P1'), reads(keep, 'STEP-P1'), writes(keep, 'K1\n', 'STEP-P1'), says('STEP-REPLY-01.', 'STEP-P1'),
+  writes(note, 'TWO\n', 'STEP-P2'), says('STEP-REPLY-02.', 'STEP-P2'),
+  says('STEP-REPLY-03.', 'STEP-P3'),
+  ...['STEP-C1', 'STEP-C2', 'STEP-C3', 'STEP-C4'].flatMap(mark => [reads(note, mark), writes(note, `${mark}\n`, mark), says('STEP-REPLY-COPY.', mark)]),
+  ...Array.from({ length: 60 }, (_, n) => ({ kind: 'text' as const, text: reply(n + 1) })),
+])
 const node = nodeBinPath()
 const env: Record<string, string> = {
   HOME: home,
@@ -121,19 +136,52 @@ let parentFile = ''
 let project = ''
 let asWritten = ''
 const snapshot = join(scratch, 'the-project-as-the-parent-left-it')
-function restored(): void {
-  rmSync(project, { recursive: true, force: true })
-  cpSync(snapshot, project, { recursive: true })
+function restored(dir = project, from = snapshot): void {
+  rmSync(dir, { recursive: true, force: true })
+  cpSync(from, dir, { recursive: true })
 }
-async function copyAt(kind: 'fork' | 'rewind'): Promise<Copy> {
-  const rows = [...(await loadTranscriptFile(parentFile)).messages.values()]
-  const chosen = rows.find(row => row.type === 'user' && j(row.message.content).includes(SECOND))
-  if (chosen === undefined) throw new Error(`the parent's record holds no row for ${SECOND}`)
-  const at = transcriptMessageIndex(parentFile, chosen.uuid)
-  const made = createBranchSession({ sourceTranscriptPath: parentFile, forkOrdinal: kind === 'fork' ? at + 1 : at, boundaryKind: kind, cwd, providerOrigin: MODEL })
+async function ordinalOf(kind: 'fork' | 'rewind' | 'end', source: string, words: string, where: string): Promise<number> {
+  if (kind === 'end') {
+    const past = createBranchSession({ sourceTranscriptPath: source, forkOrdinal: Number.MAX_SAFE_INTEGER, boundaryKind: 'fork', cwd: where, providerOrigin: MODEL })
+    return Number(/1\.\.(\d+)/.exec(past.ok ? '' : past.reason)?.[1] ?? 0)
+  }
+  const rows = [...(await loadTranscriptFile(source)).messages.values()]
+  const chosen = rows.find(row => row.type === 'user' && j(row.message.content).includes(words))
+  if (chosen === undefined) throw new Error(`the parent's record holds no row for ${words}`)
+  const at = transcriptMessageIndex(source, chosen.uuid)
+  return kind === 'fork' ? at + 1 : at
+}
+async function copyAt(kind: 'fork' | 'rewind' | 'end', source = parentFile, words = SECOND, where = cwd): Promise<Copy> {
+  const made = createBranchSession({ sourceTranscriptPath: source, forkOrdinal: await ordinalOf(kind, source, words, where), boundaryKind: kind === 'rewind' ? 'rewind' : 'fork', cwd: where, providerOrigin: MODEL })
   if (!made.ok) throw new Error(`the copy was not made: ${made.reason}`)
   return { id: made.manifest.branchSessionId, file: made.branchTranscriptPath }
 }
+type Host = ReturnType<typeof hostRunner>
+const sleep = (ms: number): Promise<void> => new Promise(done => setTimeout(done, ms))
+const store = (id: string): string => join(home, '.mercury', 'file-history', id)
+const stored = (id: string): string[] => (existsSync(store(id)) ? readdirSync(store(id)).sort().map(name => `${name}:${bytesOf(join(store(id), name)).slice(0, 12)}`) : [])
+const ownRows = (file: string, id: string, kind: string): number => readFileSync(file, 'utf8').split('\n').filter(line => line.includes(`"sessionId":"${id}"`) && line.includes(`"metaKind":"${kind}"`)).length
+const briefSent = (marker: string): boolean => {
+  const request = api.messageRequests().findLast(entry => entry.raw.includes(marker))
+  return request !== undefined && j((JSON.parse(request.raw) as { system?: unknown }).system).includes(BRIEF)
+}
+function seated(argv: string[], extra: Record<string, string | undefined> = {}): Host {
+  const host = hostRunner({ dist: DIST, node, cwd: tree, home: env.MERCURY_CONFIG_DIR, env: { ...env, ...extra }, argv: ['--model', MODEL, '--mode', 'sovereign', ...argv] })
+  host.onAsk(() => ({ outcome: 'allow' }))
+  return host
+}
+function worker(sessionId: string, resume: boolean, runnerArgv: string[] = []): Host {
+  const spec = buildConcourseWorkerSpec({ runnerId: 'concourse-w1', workspaceId: tree, modelKey: MODEL, sessionId, resume, runnerArgv })
+  return seated(['--host-brief-add', spec.appendSystemPrompt, ...(spec.extraArgv ?? [])], { ...spec.extraEnv, MERCURY_CONCOURSE_WORKER: '1' })
+}
+async function turn(host: Host, prompt: string, id: string): Promise<Record<string, unknown>> {
+  const from = host.rows.length
+  await host.prompt(prompt, { id })
+  return host.waitFor(`the outcome of ${prompt}`, row => row.type === 'outcome' && host.rows.indexOf(row) >= from, 120_000)
+}
+const rewound = (host: Host, id: string): Promise<{ outcome?: unknown; refusal?: unknown }> =>
+  host.request('session/rewind', { user_message_id: id, mode: 'code', dry_run: false }, 40_000).catch((error: unknown) => ({ outcome: String(error).slice(0, 200) }))
+const noteNow = (): string => readFileSync(note, 'utf8')
 function itsOwn(label: string, copy: Copy, ran: Ran, prompt: string): void {
   check(`${label}: the run answers the copy's own session id`, ran.exit === 0 && ran.session === copy.id, `exit ${ran.exit}; it answered ${ran.session === parent ? "the parent's id" : j(ran.session)} ${ran.stderr}`)
   check(`${label}: the parent's file is byte for byte as it was, and the new turn stands in the copy's file`, bytesOf(parentFile) === asWritten && holds(copy.file, prompt) && !holds(parentFile, prompt), `the parent's file ${bytesOf(parentFile) === asWritten ? 'is unchanged' : 'CHANGED'}; the new prompt is in the copy's file: ${holds(copy.file, prompt)}, in the parent's: ${holds(parentFile, prompt)}`)
@@ -229,6 +277,114 @@ try {
     const four = onward()
     const named = await run(four, ['--resume', join(elsewhere, 'kept.jsonl')])
     check("a file whose name is no session's id answers the session its rows carry, as before", named.exit === 0 && named.session === parent && bytesOf(parentFile) === asWritten, `it answered ${j(named.session)} ${named.stderr}`)
+  }
+
+  section('§6 a copy is whole: a parent that saved its files at each prompt and has a brief of its own; its copies by every door')
+  {
+    mkdirSync(tree)
+    writeFileSync(note, 'ZERO\n')
+    writeFileSync(keep, 'K0\n')
+    const origin = randomUUID()
+    const points = { first: randomUUID(), second: randomUUID(), third: randomUUID() }
+    const seat = worker(origin, false, ['--brief-add', BRIEF])
+    try {
+      await seat.initialize({}, 90_000)
+      for (const [id, words] of [[points.first, 'STEP-P1'], [points.second, 'STEP-P2'], [points.third, 'STEP-P3']] as const) {
+        await sleep(2_600)
+        await turn(seat, `ORIGIN prompt ${words}.`, id)
+      }
+    } finally {
+      await seat.stop(20_000).catch(() => null)
+    }
+    const originFile = fileOf(join(home, '.mercury', 'projects'), `${origin}.jsonl`) ?? ''
+    if (originFile === '') throw new Error('the hosted parent wrote no file')
+    const originProject = dirname(originFile)
+    const originSnapshot = join(scratch, 'the-project-as-the-origin-left-it')
+    cpSync(originProject, originSnapshot, { recursive: true })
+    const originBytes = bytesOf(originFile)
+    const originStore = stored(origin)
+    const untouched = (): boolean => bytesOf(originFile) === originBytes && j(stored(origin)) === j(originStore)
+    const left = (): string => `the parent's file ${bytesOf(originFile) === originBytes ? 'is unchanged' : 'CHANGED'}; its saved files ${j(stored(origin)) === j(originStore) ? 'are unchanged' : 'CHANGED'}`
+    check("control: the parent's brief is in its system text, it saved its files at its prompts, and it left note.txt at its second write", briefSent('STEP-P3') && originStore.length >= 4 && noteNow() === 'TWO\n' && readFileSync(keep, 'utf8') === 'K1\n', `${originStore.length} saved files; note.txt ${j(noteNow())}; the brief sent: ${briefSent('STEP-P3')}`, WHOLE)
+
+    let copy = await copyAt('fork', originFile, 'STEP-P3', tree)
+    check("the copy as made holds, under its own id, the saved files its points name (each the parent's bytes) and the parent's brief once", stored(copy.id).length > 0 && stored(copy.id).every(blob => originStore.includes(blob)) && ownRows(copy.file, copy.id, 'session-brief-add') === 1, `${stored(copy.id).length} saved files under its id; ${ownRows(copy.file, copy.id, 'session-brief-add')} brief rows under its id`, WHOLE)
+    let host = worker(copy.id, true)
+    try {
+      await host.initialize({}, 90_000)
+      const own = randomUUID()
+      const outcome = await turn(host, 'COPY prompt STEP-C1.', own)
+      check("the Session Manager's cold road: the copy answers as itself, the brief in its system text, and its turn writes the tree", outcome.session_id === copy.id && briefSent('STEP-C1') && noteNow() === 'STEP-C1\n', `it answered ${outcome.session_id === origin ? "the parent's id" : j(outcome.session_id)}; the brief sent: ${briefSent('STEP-C1')}; note.txt ${j(noteNow())}`, WHOLE)
+      const toOwn = await rewound(host, own)
+      check("by that road a rewind of code to the copy's OWN prompt restores the tree it had then", toOwn.outcome === 'applied' && noteNow() === 'TWO\n', `${j(toOwn).slice(0, 300)}; note.txt ${j(noteNow())}`, WHOLE)
+      const toSecond = await rewound(host, points.second)
+      check("and to a prompt of THE PARENT's restores the tree the parent had then", toSecond.outcome === 'applied' && noteNow() === 'ONE\n' && readFileSync(keep, 'utf8') === 'K1\n', `${j(toSecond).slice(0, 300)}; note.txt ${j(noteNow())}`, WHOLE)
+    } finally {
+      await host.stop(20_000).catch(() => null)
+    }
+    check("after those rewinds the parent's file and its saved files are byte for byte as they were", untouched(), left(), WHOLE)
+    host = worker(copy.id, true)
+    try {
+      await host.initialize({}, 90_000)
+      await turn(host, 'COPY prompt STEP-C2.', randomUUID())
+      check('the same copy opened a SECOND time by that road still has the brief', briefSent('STEP-C2'), `the brief sent: ${briefSent('STEP-C2')}`, WHOLE)
+    } finally {
+      await host.stop(20_000).catch(() => null)
+    }
+
+    restored(originProject, originSnapshot)
+    copy = await copyAt('fork', originFile, 'STEP-P3', tree)
+    host = seated(['--resume', copy.file])
+    try {
+      await host.peer.request('initialize', { protocol: RUNNER_PROTOCOL, host: { name: 'prove-a-copy-resumes-as-itself', version: '0' }, capabilities: { holds_asks: true, elicitation: false, partial_rows: false }, file_checkpoints: true }, { deadlineMs: 90_000 })
+      const before = noteNow()
+      const own = randomUUID()
+      await turn(host, 'COPY prompt STEP-C3.', own)
+      const wrote = noteNow()
+      const toOwn = await rewound(host, own)
+      const afterOwn = noteNow()
+      const toSecond = await rewound(host, points.second)
+      check("by its FILE, a hosted run that asks for file checkpoints: a rewind of code to the copy's own prompt and one to a prompt of the parent's both restore", wrote === 'STEP-C3\n' && toOwn.outcome === 'applied' && afterOwn === before && toSecond.outcome === 'applied' && noteNow() === 'ONE\n', `its turn left ${j(wrote)}; to its own prompt ${j(toOwn).slice(0, 200)} left ${j(afterOwn)} (before the turn: ${j(before)}); to the parent's ${j(toSecond).slice(0, 200)} left ${j(noteNow())}`, WHOLE)
+    } finally {
+      await host.stop(20_000).catch(() => null)
+    }
+    check("after those rewinds the parent's file and its saved files are byte for byte as they were", untouched(), left(), WHOLE)
+    const again = onward()
+    await run(again, ['--resume', copy.file], tree)
+    const byItsId = onward()
+    await run(byItsId, ['--resume', copy.id], tree)
+    check('the same copy by its file a SECOND time, and then by its id: the brief is in its system text both times', briefSent(again) && briefSent(byItsId), `by its file again: ${briefSent(again)}; by its id: ${briefSent(byItsId)}`, WHOLE)
+
+    restored(originProject, originSnapshot)
+    copy = await copyAt('fork', originFile, 'STEP-P3', tree)
+    const fresh = onward()
+    const ranFresh = await run(fresh, ['--resume', copy.id], tree)
+    check('a copy nobody sat in, by its id: it answers as itself with the brief in its system text', ranFresh.exit === 0 && ranFresh.session === copy.id && briefSent(fresh), `it answered ${j(ranFresh.session)}; the brief sent: ${briefSent(fresh)} ${ranFresh.stderr}`, WHOLE)
+
+    restored(originProject, originSnapshot)
+    const older: Copy = { id: randomUUID(), file: '' }
+    older.file = join(originProject, `${older.id}.jsonl`)
+    copyFileSync(originFile, older.file)
+    const opened = onward()
+    const ranOlder = await run(opened, ['--resume', older.id], tree)
+    check('a copy made without them (the file copied plain under another id, as an older build left its copies), at its first opening by its id: the brief is there, written under its own id once', ranOlder.exit === 0 && ranOlder.session === older.id && briefSent(opened) && ownRows(older.file, older.id, 'session-brief-add') === 1, `it answered ${j(ranOlder.session)}; the brief sent: ${briefSent(opened)}; ${ownRows(older.file, older.id, 'session-brief-add')} brief rows under its id ${ranOlder.stderr}`, WHOLE)
+    host = worker(older.id, true)
+    try {
+      await host.initialize({}, 90_000)
+      await turn(host, 'COPY prompt STEP-C4.', randomUUID())
+      const wrote = noteNow()
+      const back = await rewound(host, points.second)
+      check("and its points restore from its own store: after a turn of its own that writes the tree, a rewind of code to a prompt of the parent's", wrote === 'STEP-C4\n' && back.outcome === 'applied' && noteNow() === 'ONE\n', `its turn left ${j(wrote)}; ${j(back).slice(0, 300)}; note.txt ${j(noteNow())}`, WHOLE)
+    } finally {
+      await host.stop(20_000).catch(() => null)
+    }
+    check("after it the parent's file and its saved files are byte for byte as they were", untouched(), left(), WHOLE)
+
+    restored(originProject, originSnapshot)
+    copy = await copyAt('end', originFile, '', tree)
+    const tied = onward()
+    const ranTied = await run(tied, ['-c'], tree)
+    check("run -c beside a copy that ends on the parent's own last row and was written after it: the session last used is the parent, and it is continued", ranTied.exit === 0 && ranTied.session === origin && holds(originFile, tied) && !holds(copy.file, tied), `it answered ${ranTied.session === copy.id ? "the copy's id" : j(ranTied.session)}; the turn is in the parent's file: ${holds(originFile, tied)}, in the copy's: ${holds(copy.file, tied)} ${ranTied.stderr}`, 'at a tie on last use run -c continues the session that was made first, never a copy nobody has sat in: the continue branch of loadInitialMessages in src/daemon/runner/resume.ts')
   }
 } finally {
   await api.close()
