@@ -89,6 +89,7 @@ export function mixedFacts(): LoginsScreenFactsV1 {
     { family: presence('cerebras'), slots: [] },
     { family: presence('fireworks'), slots: [] },
     { family: presence('qwen'), slots: [] },
+    { family: presence('devin'), slots: [] },
   ]
   const usability: Record<ProviderId, ProviderUsability> = {
     anthropic: usable('anthropic', { credential: 'oauth', limit: 'allowed', usable: true, blockers: [] }),
@@ -115,6 +116,7 @@ export function mixedFacts(): LoginsScreenFactsV1 {
     cerebras: usable('cerebras'),
     fireworks: usable('fireworks'),
     qwen: usable('qwen'),
+    devin: usable('devin'),
   }
   return { groups, usability }
 }

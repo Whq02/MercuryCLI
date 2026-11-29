@@ -108,6 +108,7 @@ export function handlesFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlo
     setDraft('');
     if (h.leg === 'openai-browser') closeFlow();
     else if (h.leg === 'gemini-oauth' || h.leg === 'gemini-plan') openPick('gemini');
+    else if (h.leg === 'devin-browser' || h.leg === 'devin-headless') openPick('devin');
     else openPick('openrouter');
     return;
   }

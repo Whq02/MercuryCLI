@@ -43,6 +43,7 @@ import { isTogetherModelId, togetherDisplayPin, togetherEffortVocabulary, togeth
 import { isCohereModelId } from './pins/coherePins.js'
 import { isGroqModelId, groqDisplayPin, groqEffortVocabulary } from './pins/groqPins.js'
 import { isCerebrasModelId, cerebrasDisplayPin, cerebrasEffortVocabulary } from './pins/cerebrasPins.js'
+import { isDevinModelId } from './pins/devinPins.js'
 import { isFireworksModelId, fireworksDisplayPin, fireworksEffortVocabulary } from './pins/fireworksPins.js'
 import { isQwenModelId, qwenDefaultEffort, qwenDisplayPin, qwenEffortSteps } from './pins/qwenPins.js'
 import {
@@ -84,10 +85,13 @@ const cerebrasContextWindowFor = (id: string): number | undefined => providerCap
 const cerebrasOutputMaxFor = (model: string): number | undefined => providerCapabilities()?.cerebrasOutputMaxFor(model)
 const fireworksContextWindowFor = (id: string): number | undefined => providerCapabilities()?.fireworksContextWindowFor(id)
 const fireworksOutputMaxFor = (model: string): number | undefined => providerCapabilities()?.fireworksOutputMaxFor(model)
+const devinContextWindowFor = (id: string): number | undefined => providerCapabilities()?.devinContextWindowFor(id)
+const devinOutputMaxFor = (model: string): number | undefined => providerCapabilities()?.devinOutputMaxFor(model)
 const deepseekModelFacts = (normalizedId: string) => providerCapabilities()?.deepseekModelFacts(normalizedId)
 
 
 export function modelSupportsTemperature(model: string): boolean {
+  if (isDevinModelId(model)) return false
   if (isXaiModelId(model)) return xaiModelFacts(model)?.temperature === true
   if (isMetaModelId(model)) return metaDisplayPin(model) !== undefined
   if (isMistralModelId(model)) return true
@@ -105,7 +109,7 @@ export function modelSupportsTemperature(model: string): boolean {
 
 
 export function modelSupportsISP(model: string): boolean {
-  if (isOrcarouterModelId(model)) return false
+  if (isOrcarouterModelId(model) || isDevinModelId(model)) return false
   if (isXaiModelId(model)) return modelSupportsThinking(model)
   if (isMetaModelId(model)) return false
   if (isMistralModelId(model)) return false
@@ -115,6 +119,7 @@ export function modelSupportsISP(model: string): boolean {
 
 function baseModelSupportsThinking(model: string): boolean {
   if (isOrcarouterModelId(model)) return true
+  if (isDevinModelId(model)) return false
   if (isXaiModelId(model)) {
     const facts = xaiModelFacts(model)
     return facts?.reasoning ?? (facts?.efforts?.some(effort => effort !== 'none') === true)
@@ -146,7 +151,8 @@ export function modelSupportsAdaptiveThinking(model: string): boolean {
     isMeliousModelId(model) ||
     isCerebrasModelId(model) ||
     isFireworksModelId(model) ||
-    isQwenModelId(model)
+    isQwenModelId(model) ||
+    isDevinModelId(model)
   ) {
     return false
   }
@@ -336,6 +342,7 @@ type EffortVocabularyView =
         | 'cerebras'
         | 'fireworks'
         | 'qwen'
+        | 'devin'
         | 'choose-a-model'
       defaultEffort?: string
     }
@@ -454,6 +461,7 @@ function baseEffortVocabularyFor(model: string): EffortVocabularyView {
       ? { kind: 'provider', source: 'cerebras', vocabulary, thinkingGated: true, thinkingOffWire: thinkingOffWireEffort(vocabulary) }
       : { kind: 'none', source: 'cerebras' }
   }
+  if (route === 'devin') return { kind: 'none', source: 'devin' }
   if (route === 'fireworks') {
     const vocabulary = fireworksEffortVocabulary(model)
     return vocabulary.length > 0
@@ -870,6 +878,7 @@ function baseResolveContextWindow(
     if (isMeliousModelId(id)) return meliousContextWindowFor(id)
     if (isCerebrasModelId(id)) return cerebrasContextWindowFor(id)
     if (isFireworksModelId(id)) return fireworksContextWindowFor(id)
+    if (isDevinModelId(id)) return devinContextWindowFor(id)
     if (isQwenModelId(id)) return qwenModelFacts(id).contextWindow
     return undefined
   })()
@@ -949,6 +958,8 @@ function baseGetModelMaxOutputTokens(model: string): {
   if (cerebrasOut !== undefined) return statedOutputTokens(cerebrasOut)
   const fireworksOut = isFireworksModelId(model) ? fireworksOutputMaxFor(model) : undefined
   if (fireworksOut !== undefined) return statedOutputTokens(fireworksOut)
+  const devinOut = isDevinModelId(model) ? devinOutputMaxFor(model) : undefined
+  if (devinOut !== undefined) return statedOutputTokens(devinOut)
   const qwenOut = isQwenModelId(model) ? qwenModelFacts(model).outputMax : undefined
   if (qwenOut !== undefined) return statedOutputTokens(qwenOut)
   let upperLimit: number | undefined
@@ -1205,6 +1216,8 @@ function catalogueDeclaresImages(model: string, route: CallModelRoute): boolean 
       return cerebrasDisplayPin(model)?.images === true
     case 'fireworks':
       return fireworksDisplayPin(model)?.images === true
+    case 'devin':
+      return providerCapabilities()?.devinTakesImages(model) === true
     case 'qwen':
       return qwenDisplayPin(model)?.images === true
     case 'zai':

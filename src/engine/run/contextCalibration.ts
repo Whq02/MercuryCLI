@@ -24,6 +24,7 @@ export const CODEC_EPOCHS = Object.freeze({
   cerebras: 1,
   fireworks: 1,
   qwen: 1,
+  devin: 1,
 } as const)
 
 type CalibrationRoute = keyof typeof CODEC_EPOCHS

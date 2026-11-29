@@ -22,4 +22,5 @@ export const PROVIDER_MODEL_PAGES: Readonly<Record<string, string>> = {
   cerebras: 'https://inference-docs.cerebras.ai/models/overview',
   fireworks: 'https://fireworks.ai/models',
   qwen: 'https://www.alibabacloud.com/help/en/model-studio/models',
+  devin: 'https://docs.devin.ai/cli/models',
 }

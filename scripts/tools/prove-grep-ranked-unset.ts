@@ -108,12 +108,12 @@ const same = (a: Roads, b: Roads): string[] => [...routes.filter(route => a.road
 console.log(`unset: Grep's definition is the recorded one, byte for byte, on every road (recorded at ${stored.base.slice(0, 10)})`)
 const unset = await read()
 {
-  check('the recording covers twenty-four roads, the local one among them, and the MCP listing', routes.length === 24 && routes.includes('local') && routes.includes('anthropic') && stored.mcp.length > 0, `${routes.join(' ')} — the recording scripts/tools/fixtures/grep-definition-base.json lists the roads it was made on; a road added to or dropped from PROVIDER_ID_SPACES (src/models/roads/routeLaw.ts) needs a fresh recording from a committed tree with this script and --record`)
+  check('the recording covers twenty-five roads, the local one among them, and the MCP listing', routes.length === 25 && routes.includes('local') && routes.includes('anthropic') && stored.mcp.length > 0, `${routes.join(' ')} — the recording scripts/tools/fixtures/grep-definition-base.json lists the roads it was made on; a road added to or dropped from PROVIDER_ID_SPACES (src/models/roads/routeLaw.ts) needs a fresh recording from a committed tree with this script and --record`)
   check('every road of the product is in it', JSON.stringify(Object.keys(unset.roads)) === JSON.stringify(routes), `${Object.keys(unset.roads).join(' ')} — the roads of PROVIDER_ID_SPACES (src/models/roads/routeLaw.ts) differ from the recording scripts/tools/fixtures/grep-definition-base.json`)
   const moved = same(unset, stored)
   check('with the switch unset every road and the MCP listing send the recorded bytes', moved.length === 0, `${moved.join(', ')} — Grep's definition moved with the switch unset; keep src/tools/grep/prompt.ts and GrepTool.ts byte-identical when ${SWITCH} is not 1, or re-record with --record if the change is meant`)
   const offCorpus = routes.filter(route => route !== 'local' && stored.roads[route]!.definition !== corpusGrep)
-  check('on twenty-three roads those bytes are also the 61-definition corpus\'s own Grep entry, recorded apart from this proof', offCorpus.length === 0 && routes.length - 1 === 23, `${offCorpus.join(', ')} — these roads send a Grep definition that differs from the Grep entry of scripts/tool-economy/fixtures/definition-corpus.json`)
+  check('on twenty-four roads those bytes are also the 61-definition corpus\'s own Grep entry, recorded apart from this proof', offCorpus.length === 0 && routes.length - 1 === 24, `${offCorpus.join(', ')} — these roads send a Grep definition that differs from the Grep entry of scripts/tool-economy/fixtures/definition-corpus.json`)
   check('the local road sends its short form, which the recording holds', stored.roads.local!.definition !== corpusGrep && unset.roads.local!.definition === stored.roads.local!.definition && stored.roads.local!.definition.length < corpusGrep.length)
   check('nothing of the mode is in any of them', !JSON.stringify(unset).includes('ranked'))
 }
@@ -142,7 +142,7 @@ console.log('set to 1: Grep gains the mode and one sentence, and nothing else')
     }
     if (JSON.stringify(after) !== JSON.stringify(expected)) wrong.push(route)
   }
-  check('on twenty-three roads: the description plus one sentence, the enum plus "ranked", output_mode\'s text plus one clause, every other byte the same', wrong.filter(route => route !== 'local').length === 0, `${wrong.join(', ')} — with ${SWITCH}=1 the Grep definition on these roads differs from the recording by more than the ranked sentence, enum entry and output_mode clause; see src/tools/grep/prompt.ts`)
+  check('on twenty-four roads: the description plus one sentence, the enum plus "ranked", output_mode\'s text plus one clause, every other byte the same', wrong.filter(route => route !== 'local').length === 0, `${wrong.join(', ')} — with ${SWITCH}=1 the Grep definition on these roads differs from the recording by more than the ranked sentence, enum entry and output_mode clause; see src/tools/grep/prompt.ts`)
   check('on the local road: the enum plus "ranked" and no other byte (its short form names no mode)', !wrong.includes('local') && !set.roads.local!.definition.includes('plain words'), `${set.roads.local!.definition.slice(0, 200)} — the local road must gain only the enum entry; see src/tools/grep/prompt.ts`)
   const listed = JSON.parse(stored.mcp) as { description: string; inputSchema: Definition['input_schema']; outputSchema: { properties: Record<string, unknown> } }
   const expectedListing = structuredClone(listed)

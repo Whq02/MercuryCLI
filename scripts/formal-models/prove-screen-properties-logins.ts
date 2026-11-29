@@ -163,6 +163,7 @@ const PICK_GROUP_TITLE: Readonly<Record<string, string>> = {
   nous: 'Nous Portal',
   orcarouter: 'OrcaRouter',
   meta: 'Meta (Muse)',
+  devin: 'Devin',
 }
 
 const ALL_CATALOGUE = loginsCatalogue()

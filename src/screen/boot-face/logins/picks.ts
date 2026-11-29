@@ -73,6 +73,9 @@ export function openFlowOf(ctx: LoginsFlowContext, arm: LoginsArmV1): void {
     case 'openrouter':
       openPick('openrouter');
       return;
+    case 'devin':
+      openPick('devin');
+      return;
     case 'gemini':
       openPick('gemini');
       return;
@@ -103,6 +106,10 @@ export function resolvePickOf(ctx: LoginsFlowContext, pick: LoginsPickId, value:
     case 'orcarouter':
       if (value === 'key') setFlow({ kind: 'key', leg: 'orcarouter', note: null, storing: false });
       else startDeviceRun('orcarouter');
+      return;
+    case 'devin':
+      if (value === 'key') setFlow({ kind: 'key', leg: 'devin-key', note: null, storing: false });
+      else startHandlesRun(value === 'browser' ? 'devin-browser' : 'devin-headless');
       return;
     case 'meta':
       if ((value === 'key' || value === 'device') && metaConnectRowAction(liveMetaConnectFacts(), value) === 'activate') {

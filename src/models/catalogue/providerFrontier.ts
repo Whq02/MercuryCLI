@@ -80,6 +80,7 @@ export function providerFrontierFact(route: CallModelRoute): ProviderFrontierFac
       case 'orcarouter':
       case 'cerebras':
       case 'fireworks':
+      case 'devin':
         return undefined
       case 'minimax': {
         const { minimaxCatalogueRows } = require('../roads/minimax/minimaxCatalogue.js') as typeof import('../roads/minimax/minimaxCatalogue.js')

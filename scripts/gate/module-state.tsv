@@ -167,6 +167,7 @@ src/commands/model/picker/roads.ts	ANTHROPIC_SUBSCRIPTION_ROAD	process	module	Lo
 src/commands/model/picker/roads.ts	CEREBRAS_ROAD	process	module	Load-time table with no local writer
 src/commands/model/picker/roads.ts	COHERE_ROAD	process	module	Load-time table with no local writer
 src/commands/model/picker/roads.ts	DEEPSEEK_ROAD	process	module	Load-time table with no local writer
+src/commands/model/picker/roads.ts	DEVIN_ROAD	process	module	load-time data; no local writer
 src/commands/model/picker/roads.ts	FIREWORKS_ROAD	process	module	Load-time table with no local writer
 src/commands/model/picker/roads.ts	GEMINI_ROAD	process	module	Load-time table with no local writer
 src/commands/model/picker/roads.ts	GPT_ROAD	process	module	Load-time table with no local writer
@@ -2060,6 +2061,15 @@ src/models/roads/deferralWire.ts	OPENAI_FIRST_PARTY_HOSTS	process	module	Load-ti
 src/models/roads/deferralWire.ts	OPENAI_NATIVE_DEFERRAL_FLOOR	process	module	Load-time table with no local writer
 src/models/roads/deferralWire.ts	SELF_HOSTED_DIALECTS	process	module	Load-time lookup with no local writer
 src/models/roads/deferralWire.ts	SERVER_SEARCH_FORMS	process	module	Load-time lookup with no local writer
+src/models/roads/devin/devinAdapter.ts	devinProviderAdapter	process	module	load-time data; no local writer
+src/models/roads/devin/devinCallModel.ts	devinLaneProfile	process	module	load-time data; no local writer
+src/models/roads/devin/devinCatalogue.ts	cache	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity
+src/models/roads/devin/devinCatalogue.ts	inFlight	process	module	in-flight provider catalogue fetch deduplication keyed by credential/endpoint identity
+src/models/roads/devin/devinClient.ts	CONNECT_HTTP_STATUS	process	module	load-time data; no local writer
+src/models/roads/devin/devinCodec.ts	DEVIN_CATALOGUE_DISPLAYS	process	module	load-time data; no local writer
+src/models/roads/devin/devinCodec.ts	DEVIN_HIDDEN_DISPLAYS	process	module	load-time lookup; no local writer
+src/models/roads/devin/devinCodec.ts	DEVIN_IMAGE_BLIND_UIDS	process	module	load-time lookup; no local writer
+src/models/roads/devin/devinLogin.ts	DEVIN_CONNECT_ROWS	process	module	load-time data; no local writer
 src/models/roads/disabledProviders.ts	KNOWN_PROVIDERS	process	module	Load-time lookup with no local writer
 src/models/roads/emptyStreamRetry.ts	EMPTY_STREAM_CODES	process	module	Load-time lookup with no local writer
 src/models/roads/fireworks/fireworksAdapter.ts	fireworksProviderAdapter	process	module	Load-time table with no local writer
@@ -2351,6 +2361,7 @@ src/models/roads/primaryBackend.ts	cerebrasBackend	process	module	Load-time tabl
 src/models/roads/primaryBackend.ts	cohereBackend	process	module	Load-time table with no local writer
 src/models/roads/primaryBackend.ts	compatBackend	process	module	Load-time table with no local writer
 src/models/roads/primaryBackend.ts	deepseekBackend	process	module	Load-time table with no local writer
+src/models/roads/primaryBackend.ts	devinBackend	process	module	load-time data; no local writer
 src/models/roads/primaryBackend.ts	fireworksBackend	process	module	Load-time table with no local writer
 src/models/roads/primaryBackend.ts	geminiBackend	process	module	Load-time table with no local writer
 src/models/roads/primaryBackend.ts	groqBackend	process	module	Load-time table with no local writer

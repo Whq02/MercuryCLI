@@ -11,7 +11,7 @@ import { isModelFromDisabledProvider, isProviderDisabled } from './disabledProvi
 import { routeOfFamilyWord } from '../catalogue/modelFamilies.js'
 import { validateHuggingfaceModel, validateLocalModel, validateNousModel, validateOpenrouterModel, validateMoonshotModel, validateOpenaiModel } from './validate-model/catalogues.js'
 import { validateGeminiModel, validateZaiModel, validateOrcarouterModel, validateDeepseekModel, validateCompatModel } from './validate-model/credentials.js'
-import { validateXaiModel, validateMetaModel, validateMistralModel, validateZenModel, validateMinimaxModel, validateQwenModel, validateTogetherModel, validateCohereModel, validateGroqModel, validateMeliousModel, validateCerebrasModel, validateFireworksModel } from './validate-model/onDemandCatalogues.js'
+import { validateXaiModel, validateMetaModel, validateMistralModel, validateZenModel, validateMinimaxModel, validateQwenModel, validateTogetherModel, validateCohereModel, validateGroqModel, validateMeliousModel, validateCerebrasModel, validateDevinModel, validateFireworksModel } from './validate-model/onDemandCatalogues.js'
 import type { ValidateModelResult } from './validate-model/result.js'
 
 const validatedModels = new Set<string>()
@@ -40,7 +40,8 @@ async function validateNonAnthropicModel(
     | 'orcarouter'
     | 'cerebras'
     | 'fireworks'
-    | 'qwen',
+    | 'qwen'
+    | 'devin',
   trimmed: string,
 ): Promise<ValidateModelResult & { skipCache?: boolean }> {
   if (route !== 'openrouter') {
@@ -68,6 +69,7 @@ async function validateNonAnthropicModel(
   if (route === 'melious') return validateMeliousModel(trimmed)
   if (route === 'cerebras') return validateCerebrasModel(trimmed)
   if (route === 'fireworks') return validateFireworksModel(trimmed)
+  if (route === 'devin') return validateDevinModel(trimmed)
   if (route === 'deepseek') return validateDeepseekModel()
   if (route === 'openai-compat') return validateCompatModel(trimmed)
   return validateOpenaiModel(trimmed)

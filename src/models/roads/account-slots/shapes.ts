@@ -41,6 +41,8 @@ export type SlotRemoval =
   | { route: 'cerebras-stored-key' }
   | { route: 'fireworks-stored-key' }
   | { route: 'qwen-stored-key' }
+  | { route: 'devin-signin' }
+  | { route: 'devin-stored-key' }
   | { route: 'compat-stored-key'; endpoint?: string }
   | { route: 'huggingface-oauth' }
   | { route: 'huggingface-stored-key' }
@@ -143,6 +145,9 @@ export interface AccountSlotReads {
   fireworksStoredKey?: () => string | undefined
   qwenEnvKey?: () => string | undefined
   qwenStoredKey?: () => string | undefined
+  devinEnvKey?: () => string | undefined
+  devinSignIn?: () => import('../devin/devinAccounts.js').DevinSignIn | undefined
+  devinStoredKey?: () => string | undefined
   compatEnvKey?: () => string | undefined
   compatStoredKey?: () => string | undefined
   huggingfaceEnvKey?: () => string | undefined
@@ -186,6 +191,8 @@ export interface SlotRemovalOwners {
   clearStoredCerebrasKey?: () => void
   clearStoredFireworksKey?: () => void
   clearStoredQwenKey?: () => void
+  disconnectDevinSignIn?: () => void
+  clearStoredDevinKey?: () => void
   clearStoredCompatKey?: () => void
   disconnectHuggingfaceOauth?: () => void
   clearStoredHuggingfaceKey?: () => void

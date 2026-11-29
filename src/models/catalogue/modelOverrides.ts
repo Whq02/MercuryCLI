@@ -30,6 +30,10 @@ export function modelHasRecordedFacts(model: string): boolean {
     case 'orcarouter': return Boolean(require('../roads/orcarouter/orcarouterCatalogue.js').orcarouterListedModel(model))
     case 'cerebras': return Boolean(require('../facts/pins/cerebrasPins.js').cerebrasDisplayPin(model))
     case 'fireworks': return Boolean(require('../facts/pins/fireworksPins.js').fireworksDisplayPin(model))
+    case 'devin': {
+      const owner = require('../roads/devin/devinCatalogue.js') as typeof import('../roads/devin/devinCatalogue.js')
+      return Boolean(owner.devinListedModel(owner.getCachedDevinCatalogue(), model))
+    }
     default: {
       const route = declaredRouteOf(model)
       return route !== null && bareFamilyWordOfRoute(route)?.knownRow(model) !== undefined

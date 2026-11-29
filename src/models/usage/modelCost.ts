@@ -323,6 +323,7 @@ const PRICING_OWNERS: Record<CallModelRoute, PricingOwner> = {
   cerebras: model => recorded(engineTier(cerebrasDisplayPin(model))),
   fireworks: model => recorded(engineTier(fireworksDisplayPin(model))),
   qwen: (model, promptTokens) => qwenResolvedPricing(model, promptTokens),
+  devin: () => undefined,
 }
 
 export function resolveModelPricing(model: string, opts?: { promptTokens?: number; startedAtMs?: number }): ResolvedModelPricing {

@@ -36,7 +36,7 @@ export { type LoginFamilyFocus, type SignInCardFit, signInCardFit } from './flow
 const KNOWN_ENGINE_LEGS = new Set<string>([
   'anthropic', 'openai', 'openrouter', 'gemini', 'huggingface', 'moonshot', 'zai',
   'deepseek', 'xai', 'meta', 'mistral', 'nous', 'zen', 'minimax', 'together',
-  'cohere', 'groq', 'melious', 'orcarouter', 'cerebras', 'fireworks', 'qwen',
+  'cohere', 'groq', 'melious', 'orcarouter', 'cerebras', 'fireworks', 'qwen', 'devin',
 ])
 
 function toEngineLeg(value: string): EngineLeg | null {

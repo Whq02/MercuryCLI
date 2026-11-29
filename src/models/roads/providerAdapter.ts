@@ -24,6 +24,7 @@ export type ProviderFamilyId =
   | 'cerebras'
   | 'fireworks'
   | 'qwen'
+  | 'devin'
 export type ProviderModelClass =
   | 'opus'
   | 'sonnet'
@@ -49,6 +50,7 @@ export type ProviderModelClass =
   | 'cerebras'
   | 'fireworks'
   | 'qwen'
+  | 'devin'
 export type ProviderEffortLevel = 'high' | 'xhigh' | 'max'
 
 
@@ -59,6 +61,7 @@ export type ProviderTransport =
   | 'openrouter-chat-completions'
   | 'gemini-generate-content'
   | 'openai-compat-chat-completions'
+  | 'devin-connect'
 
 export const SPECIALIST_ROLES = [
   'advisor',

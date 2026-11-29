@@ -12,6 +12,7 @@ import { resolveGroqApiKey } from './groq/groqAccounts.js'
 import { resolveMeliousApiKey } from './melious/meliousAccounts.js'
 import { resolveOrcarouterApiKey } from './orcarouter/orcarouterAccounts.js'
 import { resolveCerebrasApiKey } from './cerebras/cerebrasAccounts.js'
+import { resolveDevinCredential } from './devin/devinAccounts.js'
 import { resolveFireworksApiKey } from './fireworks/fireworksAccounts.js'
 import { resolveQwenCredentialSnapshot } from './qwen/qwenAccounts.js'
 import { resolveGeminiAccount } from './gemini/geminiAccounts.js'
@@ -20,7 +21,7 @@ import { resolveOpenaiAccount } from './openai/openaiAccounts.js'
 import { resolveOpenrouterRequestAuth } from './openrouter/openrouterAccounts.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
-export type CatalogueFamily = 'anthropic' | 'huggingface' | 'openrouter' | 'gemini' | 'openai' | 'deepseek' | 'xai' | 'meta' | 'moonshot' | 'zai' | 'local' | 'mistral' | 'nous' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'orcarouter' | 'melious' | 'cerebras' | 'fireworks' | 'qwen' | 'openai-compat'
+export type CatalogueFamily = 'anthropic' | 'huggingface' | 'openrouter' | 'gemini' | 'openai' | 'deepseek' | 'xai' | 'meta' | 'moonshot' | 'zai' | 'local' | 'mistral' | 'nous' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'orcarouter' | 'melious' | 'cerebras' | 'fireworks' | 'qwen' | 'devin' | 'openai-compat'
 
 type CatalogueGateVerdict =
   | { allowed: true; exempt?: 'local-endpoint' }
@@ -54,6 +55,7 @@ const FAMILY_NAMES: Record<Exclude<CatalogueFamily, 'local'>, string> = {
   cerebras: 'Cerebras',
   fireworks: 'Fireworks',
   qwen: 'Qwen',
+  devin: 'Devin',
 }
 
 export function connectToBrowseReason(family: Exclude<CatalogueFamily, 'local'>): string {
@@ -118,6 +120,8 @@ function credentialPresent(family: Exclude<CatalogueFamily, 'local'>, env: NodeJ
       return resolveFireworksApiKey(env) !== undefined
     case 'qwen':
       return resolveQwenCredentialSnapshot(env) !== undefined
+    case 'devin':
+      return resolveDevinCredential(env) !== undefined
   }
 }
 

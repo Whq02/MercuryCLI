@@ -23,7 +23,7 @@ usage                   │ │   Sonnet 5.5          claude-sonnet-5-5         
                         │ │   GPT — sign in                                                                          │ │
                         │ │ ▾ OPENROUTER · connect OpenRouter to browse its models — /logins connects                │ │
                         │ │   OpenRouter — sign in                                                                   │ │
-                        │ │   ↓ 75 more                                                                              │ │
+                        │ │   ↓ 77 more                                                                              │ │
                         │ │ ▾ LOCAL MODELS · no local server · /localsetup sets one up                               │ │
                         │ │                                                                                          │ │
                         │ │ context —                                                                                │ │

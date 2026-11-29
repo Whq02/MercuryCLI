@@ -40,6 +40,7 @@ export type CacheLane =
   | 'orcarouter'
   | 'cerebras'
   | 'fireworks'
+  | 'devin'
 
 type PromptStateSnapshot = {
   system: ReadonlyArray<{ text: string; cache_control?: unknown }>

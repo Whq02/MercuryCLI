@@ -1,6 +1,6 @@
 # Engines: the provider estate
 
-Mercury runs models across 22 sign-in provider families plus local servers
+Mercury runs models across 23 sign-in provider families plus local servers
 and custom endpoints, with per-family credentials, model lists, usage meters
 and web tools.
 
@@ -43,6 +43,7 @@ arm.
 | `cerebras` | `cerebras/<model-id>` (qualified; text models only) | Cerebras |
 | `fireworks` | `fireworks/<model-id>` (qualified; text models only) | Fireworks |
 | `qwen` | `qwen-*`, `qwen4*`, `qwen3*`, `qwen2*`, `qwq-*`, `qvq-*`, alias `qwen` (QwenCloud and Alibaba Cloud Model Studio's own Qwen text models; the speech, image, video, embedding and rerank ids refuse here) | Qwen |
+| `devin` | `devin/<model>` (qualified; the model ids the signed-in account's own list names) | Devin |
 
 Display names have the same one-owner rule: every surface that names a
 family derives its label from it, and an unknown id shows itself. Persisted
@@ -622,6 +623,19 @@ are shown in the QwenCloud or Model Studio console. Sources read **2026-10-18**:
 [text generation models](https://www.alibabacloud.com/help/en/model-studio/text-generation-model)
 and [error codes](https://www.alibabacloud.com/help/en/model-studio/error-code).
 
+Devin connects through `/logins devin`: sign in with your Devin account on
+Devin's own sign-in page in the browser, paste the code Devin shows when no
+browser can call back, or paste an API token. `WINDSURF_API_KEY` takes
+precedence over a sign-in, and a sign-in over a stored token. Mercury keeps the
+credential for the profile; no Devin CLI is needed. Models use `devin/<model>`:
+the rows, their context windows and output ceilings come from the account's own
+model list, with the account's default first, and an id the list does not name
+is refused before any request. Turns draw the Devin plan; `/usage` shows the
+plan and its daily and weekly quota as Devin states them, and the session
+ledger counts tokens without a price. A refused credential asks for a new
+sign-in. Devin's [models page](https://docs.devin.ai/cli/models) was read
+**2026-11-29**.
+
 Moonshot's default, picker and specialist choices follow the account's live
 model list. An API key reads the platform list; a Kimi sign-in reads its
 region's coding list with the same credential used for chat. The newest
@@ -702,7 +716,8 @@ Three wire families serve the providers:
   rows and a custom Responses endpoint ride on their own transports), and Gemini
   through `streamGenerateContent` (used by Sign in with Google, your own OAuth
   client, and Gemini API keys under `x-goog-api-key`, preserving signed
-  `thought_signature` parts across tool rounds on every Gemini credential).
+  `thought_signature` parts across tool rounds on every Gemini credential),
+  and Devin through its own streamed ConnectRPC call.
 - **The OpenAI-compatible chat wire**: Moonshot/Kimi, DeepSeek, xAI's Grok
   models on an API key, Meta, Mistral, Nous Portal, OpenCode Zen (chat-completions rows),
   MiniMax, Together AI, Cohere, Groq, Melious AI, Cerebras, Fireworks AI, Qwen,
@@ -1015,6 +1030,7 @@ during setup:
 - **Meta (Muse):** Sign in with Meta (a Muse Code subscription, a device code in your browser) or a pay-as-you-go Model API key.
 - **Qwen:** a QwenCloud key (Token Plan or pay-as-you-go) or an Alibaba Cloud Model Studio key (pay-as-you-go, Token Plan or Coding Plan).
 - **MiniMax:** an Open Platform key or an M Plan API key.
+- **Devin:** sign in with your Devin account in the browser, or an API token (`/logins devin`, or `WINDSURF_API_KEY`).
 - **Mistral**, **Nous Portal**, **OpenCode Zen**, **Together AI**, **Cohere**, **Groq**, **Cerebras**, **Fireworks AI**, **Melious AI** and **OrcaRouter:** sign in or API key through `/logins`; any family's key can also come from a command named in `credentials.keyCommands.<family>`.
 
 Provider access remains subject to the provider's own terms and availability.

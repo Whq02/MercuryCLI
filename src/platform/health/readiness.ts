@@ -945,6 +945,7 @@ function backendRemedy(backendId: string): string | undefined {
   if (backendId === 'cerebras-chat') return 'add a Cerebras API key via /logins cerebras (or set CEREBRAS_API_KEY)'
   if (backendId === 'fireworks-chat') return 'add a Fireworks API key via /logins fireworks (or set FIREWORKS_API_KEY)'
   if (backendId === 'qwen-chat') return 'add a QwenCloud or Model Studio API key via /logins qwen (or set DASHSCOPE_API_KEY)'
+  if (backendId === 'devin-connect') return 'sign in to Devin via /logins devin (or set WINDSURF_API_KEY)'
   return undefined
 }
 
@@ -972,6 +973,7 @@ const BACKEND_ROUTE_PROBES: readonly string[] = [
   'cerebras/probe',
   'fireworks/probe',
   'qwen',
+  'devin/probe',
 ]
 
 function backendRecords(): ReadinessRecord[] {

@@ -265,6 +265,10 @@ const SEEDERS: Record<string, () => void> = {
   cerebras: () => secrets.writeStoredCerebrasApiKey('fixture-cerebras-key'),
   fireworks: () => secrets.writeStoredFireworksApiKey('fixture-fireworks-key'),
   qwen: () => secrets.writeStoredQwenApiKey('fixture-qwen-key', 'https://dashscope.aliyuncs.com/compatible-mode/v1'),
+  devin: () => {
+    secrets.writeStoredDevinApiKey('fixture-devin-key')
+    writeFileSync(join(home, '.devin-auth.json'), JSON.stringify({ version: 1, signIn: { token: 'fixture-devin-session-token', signedInAtMs: Date.now() } }))
+  },
 }
 
 console.log('============================================================')
@@ -343,6 +347,7 @@ try {
   check('Moonshot auth file tokens cleared', readJson('.moonshot-auth.json').tokens === undefined)
   check('xAI auth file tokens cleared', readJson('.xai-auth.json').tokens === undefined)
   check('Meta auth file Muse Code grant cleared', readJson('.meta-auth.json').museCode === undefined)
+  check('Devin auth file sign-in cleared', readJson('.devin-auth.json').signIn === undefined)
   check('Hugging Face auth file tokens cleared', readJson('.huggingface-auth.json').tokens === undefined)
   check('Nous auth file tokens cleared', readJson('.nous-auth.json').tokens === undefined)
   const globalCfg = readJson('.mercury.json')

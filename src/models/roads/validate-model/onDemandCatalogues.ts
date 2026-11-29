@@ -183,6 +183,18 @@ export async function validateCerebrasModel(trimmed: string): Promise<ValidateMo
   return { valid: true, skipCache: true }
 }
 
+export async function validateDevinModel(trimmed: string): Promise<ValidateModelResult & { skipCache?: boolean }> {
+  const { resolveDevinAccount } = await import('../devin/devinAccounts.js')
+  if (!resolveDevinAccount()) return { valid: false, error: 'Devin is unavailable — no sign-in or API key (/logins devin, or set WINDSURF_API_KEY).' }
+  const { readCatalogueIfPending } = await import('../catalogueOnDemand.js')
+  await readCatalogueIfPending('devin')
+  const { getCachedDevinCatalogue, devinListedModel } = await import('../devin/devinCatalogue.js')
+  const snapshot = getCachedDevinCatalogue()
+  if (snapshot?.credentialRefused) return { valid: false, error: snapshot.lastError + ' — /logins devin signs in again.' }
+  if (snapshot && snapshot.fetchedAtMs > 0 && !devinListedModel(snapshot, trimmed)) return { valid: false, error: 'Model "' + trimmed + '" is not listed by the available Devin catalogue.' }
+  return { valid: true, skipCache: true }
+}
+
 export async function validateFireworksModel(trimmed: string): Promise<ValidateModelResult & { skipCache?: boolean }> {
   const { resolveFireworksAccount } = await import('../fireworks/fireworksAccounts.js')
   if (!resolveFireworksAccount()) return { valid: false, error: 'Fireworks is unavailable — no API key (/logins fireworks, or set FIREWORKS_API_KEY).' }

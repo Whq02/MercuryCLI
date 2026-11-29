@@ -49,6 +49,10 @@ function currentCredential(family: string): Credential | undefined {
       case 'cerebras': return keyCredential(require('./cerebras/cerebrasAccounts.js').resolveCerebrasApiKey())
       case 'fireworks': return keyCredential(require('./fireworks/fireworksAccounts.js').resolveFireworksApiKey())
       case 'qwen': return keyCredential(require('./qwen/qwenAccounts.js').resolveQwenCredentialSnapshot())
+      case 'devin': {
+        const credential = (require('./devin/devinAccounts.js') as typeof import('./devin/devinAccounts.js')).resolveDevinCredential()
+        return credential === undefined || credential.source === 'env' ? undefined : { identity: credentialFingerprint(credential.token), key: credential.token, noun: credential.source === 'sign-in' ? 'sign-in' : 'key' }
+      }
       case 'zai': return keyCredential(require('./zai/zaiAccounts.js').resolveZaiDispatch())
       case 'local': return keyCredential(require('./local/localAccounts.js').resolveLocalApiKey())
       case 'openai-compat': {

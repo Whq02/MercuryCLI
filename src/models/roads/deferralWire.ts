@@ -43,6 +43,7 @@ export const DEFERRAL_WIRE_CAPABILITY: Readonly<Record<CallModelRoute, DeferralW
   cerebras: 'text',
   fireworks: 'text',
   qwen: 'text',
+  devin: 'text',
 }
 
 export interface DeferralWireReads {

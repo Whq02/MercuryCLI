@@ -283,7 +283,7 @@ function messageText(m: AssistantMessage): string {
 section('S1 · the family roster derives from the route law (never hand-copied)')
 
 const FAMILIES = ['anthropic', ...PROVIDER_ID_SPACES.map(space => space.route)] as const
-check('the route law declares twenty-four families including Anthropic', FAMILIES.length === 24, 'PROVIDER_ID_SPACES in src/models/roads/routeLaw.ts must list the 23 routes beside anthropic; got ' + FAMILIES.length)
+check('the route law declares twenty-five families including Anthropic', FAMILIES.length === 25, 'PROVIDER_ID_SPACES in src/models/roads/routeLaw.ts must list the 24 routes beside anthropic; got ' + FAMILIES.length)
 check(
   'every family has a display name of its own (no fallthrough spelling)',
   FAMILIES.every(f => providerDisplayName(f) !== f || f === 'local'),
@@ -315,6 +315,7 @@ const FAMILY_MODEL: Record<string, string> = {
   cerebras: 'cerebras/gpt-oss-120b',
   fireworks: 'fireworks/gpt-oss-120b',
   qwen: 'qwen3.8-max',
+  devin: 'devin/swe-1-6',
 }
 check('the journey matrix covers every declared family', FAMILIES.every(f => FAMILY_MODEL[f] !== undefined), 'add a model id to FAMILY_MODEL in this file for each route declared in src/models/roads/routeLaw.ts; missing ' + FAMILIES.filter(f => FAMILY_MODEL[f] === undefined).join(','))
 for (const f of FAMILIES) {

@@ -100,10 +100,13 @@ export interface ProviderCapabilities {
   meliousContextWindowFor(id: string): number | undefined
   cerebrasContextWindowFor(id: string): number | undefined
   fireworksContextWindowFor(id: string): number | undefined
+  devinContextWindowFor(id: string): number | undefined
   groqOutputMaxFor(model: string): number | undefined
   meliousOutputMaxFor(model: string): number | undefined
   cerebrasOutputMaxFor(model: string): number | undefined
   fireworksOutputMaxFor(model: string): number | undefined
+  devinOutputMaxFor(model: string): number | undefined
+  devinTakesImages(model: string): boolean
   carrierOutputMaxFor(route: 'openrouter' | 'nous' | 'gemini', normalizedId: string): number | undefined
   localVisionDeclared(model: string): boolean
   modelHasRecordedFacts(model: string): boolean

@@ -35,6 +35,7 @@ import { groqApiBase, resolveGroqApiKey } from '../../../models/roads/groq/groqA
 import { meliousApiBase, resolveMeliousApiKey } from '../../../models/roads/melious/meliousAccounts.js'
 import { getCachedCerebrasCatalogue, refreshCerebrasCatalogue, type CerebrasCatalogueSnapshot } from '../../../models/roads/cerebras/cerebrasCatalogue.js'
 import { cerebrasApiBase, resolveCerebrasApiKey } from '../../../models/roads/cerebras/cerebrasAccounts.js'
+import { devinCatalogueIdentity, getCachedDevinCatalogue, refreshDevinCatalogue, type DevinCatalogueSnapshot } from '../../../models/roads/devin/devinCatalogue.js'
 import { getCachedFireworksCatalogue, refreshFireworksCatalogue, type FireworksCatalogueSnapshot } from '../../../models/roads/fireworks/fireworksCatalogue.js'
 import { fireworksApiBase, resolveFireworksApiKey } from '../../../models/roads/fireworks/fireworksAccounts.js'
 import { getCachedQwenCatalogue, qwenCatalogueIdentity, refreshQwenCatalogue, type QwenCatalogueSnapshot } from '../../../models/roads/qwen/qwenCatalogue.js'
@@ -294,6 +295,15 @@ export const MELIOUS_ROAD: CatalogueRoad<MeliousCatalogueSnapshot> = {
   },
   cached: () => getCachedMeliousCatalogue(),
   refresh: () => refreshMeliousCatalogue({ force: true }),
+  populated: snapshot => snapshot.fetchedAtMs > 0,
+  failed: snapshot => snapshot.lastError !== undefined,
+  changed: (before, after) => !isDeepStrictEqual(before.models, after.models),
+}
+export const DEVIN_ROAD: CatalogueRoad<DevinCatalogueSnapshot> = {
+  family: 'Devin',
+  identity: () => devinCatalogueIdentity(),
+  cached: () => getCachedDevinCatalogue(),
+  refresh: () => refreshDevinCatalogue({ force: true }),
   populated: snapshot => snapshot.fetchedAtMs > 0,
   failed: snapshot => snapshot.lastError !== undefined,
   changed: (before, after) => !isDeepStrictEqual(before.models, after.models),

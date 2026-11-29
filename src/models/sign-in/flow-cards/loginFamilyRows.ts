@@ -26,6 +26,7 @@ export type LoginFamilyValue =
   | 'cerebras'
   | 'fireworks'
   | 'qwen'
+  | 'devin'
 
 export const TENSORFOLD_FAMILY_VALUE = 'tensorfold'
 
@@ -93,6 +94,7 @@ export function loginFamilyRows({ engineLegs, tensorfold }: { engineLegs: boolea
           { label: 'Cerebras — API key', value: 'cerebras' as const },
           { label: 'Fireworks — API key', value: 'fireworks' as const },
           { label: 'Qwen — QwenCloud or Model Studio API key', value: 'qwen' as const },
+          { label: 'Devin — browser sign-in or API key', value: 'devin' as const },
           { label: 'OpenCode Zen — API key', value: 'zen' as const },
           ...configuredCompatEndpoints().filter(endpoint => endpoint.named).map(endpoint => ({ label: `${endpoint.label} (${endpoint.name}) — ${cachedCompatCatalogue(endpoint)?.error || compatEndpointPodTerminated(endpoint) ? 'server is not answering · retry or remove in /model' : 'endpoint API key'}`, value: `compat/${endpoint.name}` as const })),
         ]
@@ -124,7 +126,7 @@ export const anthropicArmPickRows = [
   { label: 'Anthropic API key — usage-based billing', value: 'key' },
 ] as const
 
-export type KeyFamilyValue = Exclude<LoginFamilyValue, 'anthropic'>
+export type KeyFamilyValue = Exclude<LoginFamilyValue, 'anthropic' | 'devin'>
 
 export const KEY_PAGES: Record<KeyFamilyValue, string> = {
   openai: 'platform.openai.com/api-keys',
@@ -186,6 +188,7 @@ export function loginFamilyFocusFor(defaultProvider: string | undefined): LoginF
     case 'cerebras':
     case 'fireworks':
     case 'qwen':
+    case 'devin':
       return defaultProvider
     default:
       return undefined

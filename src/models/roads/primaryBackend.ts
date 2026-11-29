@@ -45,6 +45,8 @@ import { fireworksCallModel, fireworksLiveProofState } from './fireworks/firewor
 import { resolveFireworksApiKey } from './fireworks/fireworksAccounts.js'
 import { qwenCallModel, qwenLiveProofState } from './qwen/qwenCallModel.js'
 import { resolveQwenCredentialSnapshot } from './qwen/qwenAccounts.js'
+import { devinCallModel, devinLiveProofState } from './devin/devinCallModel.js'
+import { resolveDevinAccount } from './devin/devinAccounts.js'
 import { compatCallModel, compatSlotLiveProofState } from './openaicompat/compatCallModel.js'
 import { configuredCompatEndpoints } from './openaicompat/compatAccounts.js'
 import {
@@ -82,6 +84,7 @@ type PrimaryBackendId =
   | 'cerebras-chat'
   | 'fireworks-chat'
   | 'qwen-chat'
+  | 'devin-connect'
 
 interface AgentRuntimeRef {
   contractVersion: typeof APEX_BACKEND_CONTRACT_VERSION
@@ -111,6 +114,7 @@ interface AgentRuntimeRef {
     | 'cerebras'
     | 'fireworks'
     | 'qwen'
+    | 'devin'
   route: CallModelRoute | 'unrecognised' | 'absence'
   canonicalModel: string
   family:
@@ -134,6 +138,7 @@ interface AgentRuntimeRef {
     | { kind: 'cerebras' }
     | { kind: 'fireworks' }
     | { kind: 'qwen' }
+    | { kind: 'devin' }
     | { kind: 'unknown' }
     | { kind: 'nous' }
     | { kind: 'minimax' }
@@ -382,6 +387,18 @@ const qwenBackend: PrimaryAgentBackend = {
       : { state: 'configured', detail: 'key present · no live turn proven this session' }
   },
 }
+const devinBackend: PrimaryAgentBackend = {
+  id: 'devin-connect', provider: 'devin', label: 'Devin (Connect stream, in-process)',
+  callModel: devinCallModel,
+  readiness: (): BackendReadiness => {
+    const account = resolveDevinAccount()
+    if (!account) return { state: 'unavailable', reason: 'no Devin sign-in or API key (/logins devin, or WINDSURF_API_KEY)' }
+    const proof = devinLiveProofState()
+    return proof
+      ? { state: 'ready', detail: `live turn settled this session (${proof.model}) · ${account.label}` }
+      : { state: 'configured', detail: `${account.label} · no live turn proven this session` }
+  },
+}
 const compatBackend: PrimaryAgentBackend = {
   id: 'openai-compat-chat',
   provider: 'openai-compat',
@@ -520,6 +537,7 @@ const BACKENDS: Record<CallModelRoute, PrimaryAgentBackend> = {
   cerebras: cerebrasBackend,
   fireworks: fireworksBackend,
   qwen: qwenBackend,
+  devin: devinBackend,
 }
 
 export function resolvePrimaryAgentBackend(model: string | undefined): PrimaryAgentBackend | null {
@@ -590,6 +608,8 @@ export function describeAgentRuntimeRef(model: string | undefined): AgentRuntime
     family = { kind: 'fireworks' }
   } else if (route === 'qwen') {
     family = { kind: 'qwen' }
+  } else if (route === 'devin') {
+    family = { kind: 'devin' }
   } else {
     family = canonical.toLowerCase().includes('claude') ? { kind: 'claude' } : { kind: 'unknown' }
   }

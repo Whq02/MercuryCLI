@@ -35,6 +35,7 @@ import { orcarouterProviderAdapter } from './orcarouter/orcarouterAdapter.js'
 import { cerebrasProviderAdapter } from './cerebras/cerebrasAdapter.js'
 import { fireworksProviderAdapter } from './fireworks/fireworksAdapter.js'
 import { qwenProviderAdapter } from './qwen/qwenAdapter.js'
+import { devinProviderAdapter } from './devin/devinAdapter.js'
 import { catalogueEpoch } from './catalogueEpoch.js'
 import { isProviderDisabled, resolveDisabledProviders } from './disabledProviders.js'
 import { signInLedgerEpoch } from '../sign-in/account-ledger/signInLedger.js'
@@ -79,6 +80,7 @@ const PROVIDER_ADAPTERS: readonly ProviderAdapter[] = [
   cerebrasProviderAdapter,
   fireworksProviderAdapter,
   qwenProviderAdapter,
+  devinProviderAdapter,
 ]
 
 function classForCanonical(canonical: string): ProviderModelClass | null {
