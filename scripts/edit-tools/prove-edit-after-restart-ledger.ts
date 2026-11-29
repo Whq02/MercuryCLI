@@ -35,7 +35,7 @@ const j = (v: unknown): string => JSON.stringify(v)
 const fixtures = mkdtempSync(join(tmpdir(), 'edit-restart-ledger-fixture-'))
 type Ctx = { readFileState: Map<string, unknown> }
 function makeContext(): Ctx {
-  return { readFileState: new Map(), userModified: false, updateFileHistoryState: () => {}, dynamicSkillDirTriggers: new Set<string>(), nestedMemoryAttachmentTriggers: new Set<string>(), abortController: new AbortController(), getAppState: () => ({ toolPermissionContext: getEmptyToolPermissionContext() }) } as never as Ctx
+  return { readFileState: new Map(), userModified: false, updateFileHistoryState: () => {}, dynamicSkillDirTriggers: new Set<string>(), nestedMemoryAttachmentTriggers: new Set<string>(), abortController: new AbortController(), options: { tools: [] }, getAppState: () => ({ toolPermissionContext: getEmptyToolPermissionContext() }) } as never as Ctx
 }
 const PARENT = { uuid: '00000000-0000-0000-0000-000000000006', message: { id: 'msg_fixture' } }
 async function edit(input: Record<string, unknown>, ctx: Ctx): Promise<{ ok: boolean; words: string }> {

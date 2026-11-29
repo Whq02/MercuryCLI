@@ -154,7 +154,7 @@ export async function editFileCall(input: FileEditInput, context: ToolUseContext
   input = withoutReadPrefixes(input, freshContent)
   let sameCall: Extract<ReadKnowledge, { verdict: 'carry' }> | null = null
   if (fileExists && mode !== 'append') {
-    sameCall = sameCallKnowledge(context, input, mode, expandedPath, freshContent, far, currentMtimeMs)
+    sameCall = await sameCallKnowledge(context, input, mode, expandedPath, freshContent, far, currentMtimeMs)
   }
 
   let effectiveHunks = input.hunks as EditHunkInput[] | undefined

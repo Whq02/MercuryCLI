@@ -201,9 +201,9 @@ type RowScene = { id: string; seed: Record<string, string>; turns: (cwd: string)
 const ROW_SCENES: RowScene[] = [
   {
     id: 'error-row',
-    seed: { 'calc.py': 'def add(a, b):\n    return a + b\n' },
+    seed: { 'calc.py': 'def add(a, b):\n    return a + b\n\n\ndef plus(a, b):\n    return a + b\n' },
     turns: cwd => [
-      { kind: 'tool_use', preText: 'Editing without a read.\n', name: 'Edit', input: { file_path: join(cwd, 'calc.py'), old_string: 'return a + b', new_string: 'return a - b' } },
+      { kind: 'tool_use', preText: 'Editing without a read a line that stands twice.\n', name: 'Edit', input: { file_path: join(cwd, 'calc.py'), old_string: 'return a + b', new_string: 'return a - b' } },
       { kind: 'tool_use', preText: 'Reading it.\n', name: 'Read', input: { file_path: join(cwd, 'calc.py') } },
       { kind: 'tool_use', preText: 'Editing a line that is not there.\n', name: 'Edit', input: { file_path: join(cwd, 'calc.py'), old_string: 'return a * b', new_string: 'return a - b' } },
       { kind: 'text', text: 'Done.' },

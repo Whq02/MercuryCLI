@@ -70,6 +70,7 @@ function makeContext(agentId?: string): Ctx {
     dynamicSkillDirTriggers: new Set<string>(),
     nestedMemoryAttachmentTriggers: new Set<string>(),
     abortController: new AbortController(),
+    options: { tools: [] },
     getAppState: () => ({ toolPermissionContext: getEmptyToolPermissionContext() }),
   } as never as Ctx
 }

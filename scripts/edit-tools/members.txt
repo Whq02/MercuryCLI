@@ -30,6 +30,7 @@ prove-edit-schema-shapes.ts
 prove-edit-stale-default-path.ts
 prove-edit-tools-artifact.ts
 prove-edit-tools-benchmark.ts
+prove-edit-unread-lands-in-one-call.ts
 prove-edit-unread-refusal-no-anchor.ts
 prove-encoding-coherence.ts
 prove-field-findings-lossy-decode.ts

@@ -58,6 +58,7 @@ function makeContext(): Ctx {
     dynamicSkillDirTriggers: new Set<string>(),
     nestedMemoryAttachmentTriggers: new Set<string>(),
     abortController: new AbortController(),
+    options: { tools: [] },
     getAppState: () => ({ toolPermissionContext: getEmptyToolPermissionContext() }),
   } as never as Ctx
 }
@@ -214,6 +215,38 @@ section('G. a file never read refuses, changes on disk, and refuses again: no re
   check('G3 …and carries no line of the new state', !again.ok && numberedLines(again.message).length === 0 && !again.message.includes('const v31 = 31'), messageOf(again))
   const landed = await edit(input, makeContext())
   check('G4 a retry without a Read is refused too and writes nothing', !landed.ok && !contentOf(file).includes('const v20 = 2000'), messageOf(landed))
+}
+
+section('S. a seat whose Read of the file would run unasked: a file never read lands with its lines; a windowed read on record whose file date moved stays refused as changed')
+{
+  _resetSeenLinesForTesting()
+  const seat = (): Ctx =>
+    ({
+      readFileState: new Map<string, unknown>(),
+      userModified: false,
+      updateFileHistoryState: () => {},
+      dynamicSkillDirTriggers: new Set<string>(),
+      nestedMemoryAttachmentTriggers: new Set<string>(),
+      abortController: new AbortController(),
+      options: { tools: [ReadTool] },
+      getAppState: () => ({ toolPermissionContext: { ...getEmptyToolPermissionContext(), alwaysAllowRules: { session: [`Read(/${fixtures}/**)`] } }, sessionHooks: new Map() }),
+    }) as never as Ctx
+  const fresh = join(fixtures, 'free.ts')
+  writeFileSync(fresh, lines(30))
+  const landed = await editResult({ file_path: fresh, old_string: 'const v20 = 20', new_string: 'const v20 = 2000' }, seat())
+  check('S1 an exact edit of a file never read, its string standing once, lands in one call and carries lines 17-23 as read (RED on 1.1.1: the read law)', landed.ok && contentOf(fresh).includes('const v20 = 2000') && landed.text.includes('Line 20 did not count as read before this edit') && JSON.stringify(numberedLines(landed.text)) === JSON.stringify([17, 18, 19, 20, 21, 22, 23]), textOf(landed))
+  const twice = join(fixtures, 'free-twice.ts')
+  writeFileSync(twice, 'const same = 1\nconst other = 2\nconst same = 1\n')
+  const refused = await validate({ file_path: twice, old_string: 'const same = 1', new_string: 'const same = 9' }, seat())
+  check('S2 the same seat is refused by the read law where the string stands twice, with no count and no line', !refused.ok && refused.message.startsWith('Read the file before editing it — it exists and was not read in this session') && numberedLines(refused.message).length === 0 && !refused.message.includes('2 matches'), messageOf(refused))
+  const moved = join(fixtures, 'date-moved.ts')
+  writeFileSync(moved, lines(30))
+  const ctx = seat()
+  primeRead(ctx, moved, { offset: 1, limit: 3 })
+  const later = new Date(Date.now() + 120_000)
+  utimesSync(moved, later, later)
+  const stale = await edit({ file_path: moved, old_string: 'const v2 = 2', new_string: 'const v2 = 200' }, ctx)
+  check('S3 a line of a windowed read on record, with no ledger line and the file date moved, is refused as changed on disk and nothing is written, as on 1.1.1', !stale.ok && stale.message.startsWith('The file changed on disk after your last read') && contentOf(moved) === lines(30), messageOf(stale))
 }
 
 section('P. the probes that re-check knowledge after admission never carry')
