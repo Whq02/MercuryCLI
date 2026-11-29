@@ -10,23 +10,51 @@ export const OPERATOR_TYPING_REFUSAL = 'the operator is typing — nothing done;
 
 let idleUnread: string | null = null
 
-export async function operatorIsTyping(driver: DesktopDriver): Promise<boolean> {
+interface OwnKeyPost {
+  readAt: number
+  until: number
+  quietBefore: number
+}
+
+export interface OwnKeys {
+  last: OwnKeyPost | null
+}
+
+interface IdleReading {
+  idle: number | null
+  before: number
+  after: number
+}
+
+async function readIdle(driver: DesktopDriver): Promise<IdleReading> {
+  const before = performance.now()
   let idle: number | null = null
   try {
-    idle = await driver.keyboardIdleMs?.() ?? null
+    const value = await driver.keyboardIdleMs?.() ?? null
+    idle = value !== null && Number.isFinite(value) && value >= 0 ? value : null
     idleUnread = null
   } catch (error) {
     const reason = errorMessage(error)
     if (idleUnread !== reason) logForDebugging(`computer: the keyboard's idle time could not be read (${reason}), so only typing in this window holds an act`, { level: 'warn' })
     idleUnread = reason
   }
-  return isTypingActive() || (idle !== null && Number.isFinite(idle) && idle >= 0 && idle < OPERATOR_QUIET_MS)
+  return { idle, before, after: performance.now() }
 }
 
-export async function waitForOperatorPause(driver: DesktopDriver, signal: AbortSignal): Promise<boolean> {
+function operatorQuietMs({ idle, before, after }: IdleReading, own: OwnKeyPost | null): number | null {
+  if (idle === null || own === null || after - idle > own.until) return idle
+  return own.quietBefore + (before - own.readAt)
+}
+
+export async function operatorIsTyping(driver: DesktopDriver, ownKeys?: OwnKeys): Promise<boolean> {
+  const quiet = operatorQuietMs(await readIdle(driver), ownKeys?.last ?? null)
+  return isTypingActive() || (quiet !== null && quiet < OPERATOR_QUIET_MS)
+}
+
+export async function waitForOperatorPause(driver: DesktopDriver, signal: AbortSignal, ownKeys?: OwnKeys): Promise<boolean> {
   return pollUntil(
     async () => {
-      const typing = await operatorIsTyping(driver)
+      const typing = await operatorIsTyping(driver, ownKeys)
       return signal.aborted ? false : typing ? undefined : true
     },
     left => Math.min(100, left),
@@ -34,4 +62,15 @@ export async function waitForOperatorPause(driver: DesktopDriver, signal: AbortS
     () => false,
     { signal, onAbort: () => false },
   )
+}
+
+export async function postOwnKeys<T>(driver: DesktopDriver, ownKeys: OwnKeys, oneKeyPost: boolean, post: () => Promise<T>): Promise<T> {
+  const reading = oneKeyPost ? await readIdle(driver) : null
+  const quietBefore = reading === null ? null : operatorQuietMs(reading, ownKeys.last)
+  const started = performance.now()
+  if (ownKeys.last !== null) ownKeys.last.until = Math.min(ownKeys.last.until, started)
+  const answer = await post()
+  const posted = performance.now()
+  if (reading !== null && quietBefore !== null) ownKeys.last = { readAt: reading.after, until: posted + (posted - started), quietBefore }
+  return answer
 }

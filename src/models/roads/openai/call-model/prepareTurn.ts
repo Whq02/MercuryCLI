@@ -20,10 +20,10 @@ import { withToolReferenceTurnBoundary } from '../../../../engine/messages/apiVi
 import { applyStripTargetsToMessages, errorDrivenStripTargets } from '../../../../engine/messages/apiPlan.js'
 import type { ApiShapedTool } from '../../zai/zaiCodec.js'
 import {
-  renderOpenaiInstructions,
   resolveBehaviourContract,
   stableBehaviourDigest,
 } from '../../../../engine/system-prompt/behaviourContract.js'
+import { openaiSystemText } from '../openaiSystemText.js'
 import {
   resolveOpenaiAccount,
   resolveOpenaiRequestAuth,
@@ -184,7 +184,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
   const { imagesRide, bridge } = bridgeFittedMessages(fittedImages, options, modelId, candidate, settlementNotes)
 
   const contract = resolveBehaviourContract([...systemPrompt])
-  const renderedInstructions = renderOpenaiInstructions(contract)
+  const systemText = openaiSystemText(contract, modelId, auth.account.kind)
   const promptCacheKey = mintCacheDomainKey({
     providerScope: `openai:${auth.account.kind}`,
     servedModel: modelId,
@@ -197,7 +197,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
   const cacheSourceKind = auth.account.kind
   const buildRequest = (wireEffort: string | undefined) => fitWireImages({ ...buildOpenaiResponsesRequest({
     model: modelId,
-    instructions: renderedInstructions,
+    ...systemText,
     messages: bridge.rows,
     tools: apiTools,
     ...(wireEffort ? { reasoningEffort: wireEffort } : {}),
@@ -213,7 +213,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
   let request = buildRequest(profile.wireEffort)
 
   recordPromptState({
-    system: [{ text: request.instructions ?? '' }],
+    system: [{ text: systemText.developer ?? request.instructions ?? '' }],
     toolSchemas: apiTools,
     querySource: options.querySource,
     model: modelId,

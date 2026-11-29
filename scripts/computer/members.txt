@@ -5,6 +5,7 @@ prove-computer-asks.ts
 prove-computer-browser-tree.ts
 prove-computer-captcha.ts
 prove-computer-capture-frame.ts
+prove-computer-cell-guards.ts
 prove-computer-censuses.ts
 prove-computer-claim.ts
 prove-computer-eval-road.ts
@@ -16,6 +17,7 @@ prove-computer-grants.ts
 prove-computer-interrupt.ts
 prove-computer-latency.ts
 prove-computer-long-page.ts
+prove-computer-operator-pause.ts
 prove-computer-outline-size.ts
 prove-computer-outline.ts
 prove-computer-page-note.ts
