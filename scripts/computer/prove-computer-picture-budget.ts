@@ -63,12 +63,12 @@ function sceneFile(name: string, display: Size & { scale: number }, window: Fram
 
 let serial = 0
 
-async function capture(scene: string, tier: Tier, input: Record<string, unknown>) {
+async function capture(scene: string, model: string, input: Record<string, unknown>) {
   process.env.MERCURY_DESKTOP_FAKE_SCENE = scene
   resetDesktopDriverForTest()
   const resolution = resolveDesktopDriver()
   if (resolution.state !== 'ok') throw new Error(resolution.note)
-  const base = toolContext({ model: tier.model })
+  const base = toolContext({ model })
   session.forgetDesktopOwner(ownerOf(base))
   const id = `picture-${++serial}`
   const parent = toolUseTurn(id, 'Computer', input)
@@ -96,6 +96,7 @@ section('a capture the provider would shrink again is sent at a size the model s
     { name: 'a 2x laptop, full:true at its own default', scene: sceneFile('laptop-earlier-full-default', laptop, laptopWindow), tier: EARLIER, input: { action: 'screenshot', full: true }, frame: whole(laptop), taken: { width: 1470, height: 956 } },
     { name: 'a 1x display of 1920×1080, full:true', scene: sceneFile('desk-earlier-full', desk, deskWindow), tier: EARLIER, input: { action: 'screenshot', full: true }, frame: whole(desk), taken: { width: 1920, height: 1080 } },
     { name: 'a 1x display of 1920×1080, full:true', scene: sceneFile('desk-dated-full', desk, deskWindow), tier: { ...EARLIER, model: 'claude-sonnet-4-20250514', words: 'claude-sonnet-4-20250514, a dated id of a model before 4.7' }, input: { action: 'screenshot', full: true }, frame: whole(desk), taken: { width: 1920, height: 1080 } },
+    { name: 'a 1x display of 1920×1080, the front window', scene: sceneFile('desk-earlier-window', desk, deskWindow), tier: EARLIER, input: { action: 'screenshot' }, frame: deskWindow, taken: { width: 1920, height: 960 } },
     { name: 'a 2x laptop, full:true at scale 1', scene: sceneFile('laptop-gateway-full', laptop, laptopWindow), tier: { ...LATER, model: 'us.anthropic.claude-opus-5-v1:0', words: "us.anthropic.claude-opus-5-v1:0, a 4.7-and-later model behind a gateway's prefix" }, input: { action: 'screenshot', full: true, scale: 1 }, frame: whole(laptop), taken: { width: 2940, height: 1912 } },
     ...[
       { name: 'a 1x display of 1280×960, full:true', display: { width: 1280, height: 960, scale: 1 }, window: { x: 0, y: 30, width: 1280, height: 900 }, tier: EARLIER, input: { action: 'screenshot', full: true }, frame: { x: 0, y: 0, width: 1280, height: 960 }, taken: { width: 1280, height: 960 } },
@@ -105,7 +106,7 @@ section('a capture the provider would shrink again is sent at a size the model s
     ].map((entry, at) => ({ ...entry, scene: sceneFile(`over-the-count-under-its-area-${at}`, entry.display, entry.window) })),
   ]
   for (const entry of cases) {
-    const { result, screen, context, driver, sent } = await capture(entry.scene, entry.tier, entry.input)
+    const { result, screen, context, driver, sent } = await capture(entry.scene, entry.tier.model, entry.input)
     const seen = providerSees(sent, entry.tier)
     const told = `${entry.name}, ${entry.tier.words}`
     check(`${told}: the picture sent is inside both of the provider's limits, so the model sees it as sent`, fits(sent, entry.tier), `sent ${words(sent)}, the model sees ${words(seen)} — fit a tool result's picture to the tier's patch count as well as its long edge: resolveCaps in src/platform/images/imageResizer.ts, nativePatches in src/models/roads/mediaLimits.ts`)
@@ -126,36 +127,43 @@ section('a capture already inside both limits is sent as it was')
   const cases: Array<{ name: string; scene: string; tier: Tier; input: Record<string, unknown>; size: Size }> = [
     { name: 'a 2x laptop, the front window', scene: sceneFile('laptop-later-window', laptop, laptopWindow), tier: LATER, input: { action: 'screenshot' }, size: { width: 1470, height: 925 } },
     { name: 'a 1x display of 1920×1080, full:true', scene: sceneFile('desk-later-full', desk, deskWindow), tier: LATER, input: { action: 'screenshot', full: true }, size: { width: 1920, height: 1080 } },
-    { name: 'a 1x display of 1920×1080, the front window', scene: sceneFile('desk-earlier-window', desk, deskWindow), tier: EARLIER, input: { action: 'screenshot' }, size: { width: 960, height: 480 } },
     { name: 'a 2x display of 1920×1080 pt, full:true at scale 1', scene: sceneFile('four-k-later-full', { width: 1920, height: 1080, scale: 2 }, deskWindow), tier: LATER, input: { action: 'screenshot', full: true, scale: 1 }, size: { width: 2576, height: 1449 } },
   ]
   for (const entry of cases) {
-    const { sent } = await capture(entry.scene, entry.tier, entry.input)
+    const { sent } = await capture(entry.scene, entry.tier.model, entry.input)
     check(`${entry.name}, ${entry.tier.words}: ${entry.size.width}×${entry.size.height}, as on 1.1.1`, sent.width === entry.size.width && sent.height === entry.size.height && fits(sent, entry.tier), words(sent))
   }
 }
 
-section('a whole display is captured at one pixel a point unless a scale is given')
+section('a whole display or the front window is captured at one pixel a point unless a scale is given')
 {
   const half = 'at scale 0.5 · scale 1.000 px/pt (native fraction 0.5)'
-  const cases: Array<{ name: string; scene: string; input: Record<string, unknown>; size: Size; says: string }> = [
+  const one = 'at scale 1 · scale 1.000 px/pt (native fraction 1)'
+  const oneAndAHalf = { width: 1280, height: 720, scale: 1.5 }
+  const cases: Array<{ name: string; scene: string; input: Record<string, unknown>; size: Size; says: string; model?: string }> = [
     { name: 'a 2x laptop, full:true', scene: sceneFile('laptop-whole', laptop, laptopWindow), input: { action: 'screenshot', full: true }, size: { width: 1470, height: 956 }, says: half },
     { name: 'a 2x laptop, display:0', scene: sceneFile('laptop-named', laptop, laptopWindow), input: { action: 'screenshot', display: 0 }, size: { width: 1470, height: 956 }, says: half },
-    { name: 'a display of 1280×720 pt at 150%, full:true', scene: sceneFile('one-and-a-half', { width: 1280, height: 720, scale: 1.5 }, { x: 0, y: 30, width: 1280, height: 660 }), input: { action: 'screenshot', full: true }, size: { width: 1280, height: 720 }, says: 'at scale 0.6667 · scale 1.000 px/pt (native fraction 0.6667)' },
-    { name: 'a 1x display of 1920×1080, full:true', scene: sceneFile('desk-whole', desk, deskWindow), input: { action: 'screenshot', full: true }, size: { width: 1920, height: 1080 }, says: 'at scale 1 · scale 1.000 px/pt (native fraction 1)' },
+    { name: 'a display of 1280×720 pt at 150%, full:true', scene: sceneFile('one-and-a-half', oneAndAHalf, { x: 0, y: 30, width: 1280, height: 660 }), input: { action: 'screenshot', full: true }, size: { width: 1280, height: 720 }, says: 'at scale 0.6667 · scale 1.000 px/pt (native fraction 0.6667)' },
+    { name: 'a 1x display of 1920×1080, full:true', scene: sceneFile('desk-whole', desk, deskWindow), input: { action: 'screenshot', full: true }, size: { width: 1920, height: 1080 }, says: one },
     { name: 'a 2x laptop, full:true at scale 1', scene: sceneFile('laptop-every-pixel', laptop, laptopWindow), input: { action: 'screenshot', full: true, scale: 1 }, size: { width: 2377, height: 1546 }, says: 'at scale 1 · scale 1.617 px/pt (native fraction 1; resized for the model route)' },
+    { name: 'a 2x laptop, the front window', scene: sceneFile('laptop-window', laptop, laptopWindow), input: { action: 'screenshot' }, size: { width: 1470, height: 925 }, says: half },
+    { name: 'a 1x display of 1920×1080, the front window', scene: sceneFile('desk-window', desk, deskWindow), input: { action: 'screenshot' }, size: { width: 1920, height: 960 }, says: one },
+    { name: 'a 1x display of 1920×1080, the front window, a Gemini model', scene: sceneFile('desk-window-gemini', desk, deskWindow), input: { action: 'screenshot' }, size: { width: 1920, height: 960 }, says: one, model: 'gemini-4-carbon-high' },
+    { name: 'a 1x display of 1920×1080, the front window, a model before 4.7', scene: sceneFile('desk-window-earlier', desk, deskWindow), input: { action: 'screenshot' }, size: { width: 1568, height: 784 }, says: 'at scale 1 · scale 0.817 px/pt (native fraction 1; resized for the model route)', model: EARLIER.model },
+    { name: 'a display of 1280×720 pt at 150%, the front window', scene: sceneFile('one-and-a-half-window', oneAndAHalf, { x: 0, y: 30, width: 1280, height: 660 }), input: { action: 'screenshot' }, size: { width: 1280, height: 660 }, says: 'at scale 0.6667 · scale 1.000 px/pt (native fraction 0.6667)' },
+    { name: 'a 1x display of 1920×1080, the front window at scale 0.5', scene: sceneFile('desk-window-half', desk, deskWindow), input: { action: 'screenshot', scale: 0.5 }, size: { width: 960, height: 480 }, says: 'at scale 0.5 · scale 0.500 px/pt (native fraction 0.5)' },
   ]
   for (const entry of cases) {
-    const { result, screen, context, driver, sent } = await capture(entry.scene, LATER, entry.input)
+    const { result, screen, context, driver, sent } = await capture(entry.scene, entry.model ?? LATER.model, entry.input)
     const line = result.split('\n').find(row => row.startsWith('screenshot:')) ?? result
-    check(`${entry.name}: the picture is ${entry.size.width}×${entry.size.height} and its line says ${entry.says}`, sent.width === entry.size.width && sent.height === entry.size.height && line.includes(entry.says), `${words(sent)} · ${line}`)
+    check(`${entry.name}: the picture is ${entry.size.width}×${entry.size.height} and its line says ${entry.says}`, sent.width === entry.size.width && sent.height === entry.size.height && line.includes(entry.says), `${words(sent)} · ${line} — the default factor of a capture is chosen in takeScreenshot in src/tools/computer/call/shot.ts`)
     const point = { action: 'click', x: sent.width - 1, y: sent.height - 1, settleMs: 0 }
     const clicked = resultOf(await ComputerTool.call(point as never, context, allowEverything, toolUseTurn(`picture-${++serial}`, 'Computer', point) as never))
     const cursor = await driver.cursor()
-    const display = { width: screen.pointWidth, height: screen.pointHeight }
-    check(`${entry.name}: a click at the picture's far corner lands on the display's far corner`, clicked.outcome === 'succeeded' && cursor.ok && Math.abs(display.width - 1 - cursor.value.x) <= 1 && Math.abs(display.height - 1 - cursor.value.y) <= 1, `${cursor.ok ? `${cursor.value.x}, ${cursor.value.y}` : 'no cursor'} of ${display.width}×${display.height} pt: ${clicked.result.split('\n')[0]}`)
+    const corner = { x: screen.originX + screen.pointWidth - 1, y: screen.originY + screen.pointHeight - 1 }
+    check(`${entry.name}: a click at the picture's far corner lands on the far corner of what was captured`, clicked.outcome === 'succeeded' && cursor.ok && Math.abs(corner.x - cursor.value.x) <= 1 && Math.abs(corner.y - cursor.value.y) <= 1, `${cursor.ok ? `${cursor.value.x}, ${cursor.value.y}` : 'no cursor'} where (${corner.x}, ${corner.y}) pt is the corner: ${clicked.result.split('\n')[0]}`)
   }
-  const whole = await capture(sceneFile('laptop-then-region', laptop, laptopWindow), LATER, { action: 'screenshot', full: true })
+  const whole = await capture(sceneFile('laptop-then-region', laptop, laptopWindow), LATER.model, { action: 'screenshot', full: true })
   const part = { action: 'screenshot', region: { x: 100, y: 80, width: 120, height: 60 } }
   const cropped = resultOf(await ComputerTool.call(part as never, whole.context, allowEverything, toolUseTurn(`picture-${++serial}`, 'Computer', part) as never))
   check('a region of that picture is still taken at every pixel: 240×120 px of the 120×60 pt it names', cropped.outcome === 'succeeded' && cropped.result.includes('(240×120 px of 120×60 pt) at scale 1 · scale 2.000 px/pt (native fraction 1)'), cropped.result)

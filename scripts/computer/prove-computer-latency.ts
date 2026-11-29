@@ -59,7 +59,7 @@ const result = await call({ action: 'click', target: { name: 'Save' }, capture: 
 const elapsed = performance.now() - started
 check('settle reports the after-state without target-stability prose', result.outcome === 'succeeded' && result.result.includes('unchanged · now: window "Page"') && !result.result.includes('target region stable'), result.result)
 check('target settle uses two captures instead of the animation cap', reads === 2 && elapsed < 900, `${reads} captures, ${elapsed.toFixed(2)} ms`)
-check('local settling keeps the whole window at its default half scale', result.screen?.pointWidth === 400 && result.screen?.pointHeight === 300 && result.screen?.imageWidth === 200 && result.screen?.imageHeight === 150, JSON.stringify(result.screen))
+check('local settling keeps the whole window at its default of one pixel a point', result.screen?.pointWidth === 400 && result.screen?.pointHeight === 300 && result.screen?.imageWidth === 400 && result.screen?.imageHeight === 300, JSON.stringify(result.screen))
 rows.push({ operation: 'animated-target-settle', medianMs: +elapsed.toFixed(2), minMs: +elapsed.toFixed(2), maxMs: +elapsed.toFixed(2), samples: 1 })
 driver.capture = original
 
@@ -131,7 +131,7 @@ section('E1: a sequence asks which application is in front once a step and once 
   }
   driver.typeText = async (...args) => { counts.typed++; return origType(...args) }
   const facts = (app: DesktopApp, cursor = 'cursor (200, 160) pt on display 0') => `${cursor} · frontmost ${app.name} — ${app.title}`
-  const mapped = 'cursor (100, 80)'
+  const mapped = 'cursor (200, 160)'
   const twoKeys: ComputerInput = { action: 'sequence', steps: [{ action: 'key', key: 'Enter' }, { action: 'key', key: 'Tab' }], capture: false, settleMs: 0 }
 
   const seqInput: ComputerInput = {
