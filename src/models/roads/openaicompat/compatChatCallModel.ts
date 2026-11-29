@@ -94,7 +94,8 @@ export async function* compatChatCallModel(
     if (retries.attempt > 1) {
       if (profile.lane === 'openrouter' || profile.lane === 'huggingface' || profile.lane === 'gemini') {
         const { refreshProviderUsage } = await import('../providerUsage.js')
-        await refreshProviderUsage(profile.lane, { force: true, reason: 'operator' })
+        const usageRead = refreshProviderUsage(profile.lane, { force: true, reason: 'operator' })
+        if (profile.lane !== 'gemini') await usageRead
       }
       const refreshed = await profile.resolveCredential()
       if (refreshed) credential = refreshed

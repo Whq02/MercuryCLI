@@ -35,6 +35,7 @@ prove-first-byte-budget.ts
 prove-gemini-4-request.ts
 prove-gemini-family-refusal.ts
 prove-gemini-plan-shape.ts
+prove-gemini-plan-turns.ts
 prove-gemini-screenshot-byte-ceiling.ts
 prove-gemini-signed-parts.ts
 prove-gemini-stop-reason.ts

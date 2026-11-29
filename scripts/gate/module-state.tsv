@@ -2088,7 +2088,6 @@ src/models/roads/gemini/geminiAccounts.ts	refreshPlan	process	module	the locked-
 src/models/roads/gemini/geminiAdapter.ts	geminiProviderAdapter	process	module	Load-time table with no local writer
 src/models/roads/gemini/geminiCallModel.ts	geminiLaneProfile	process	module	Load-time table with no local writer
 src/models/roads/gemini/geminiCallModel.ts	planLastGoodBase	process	module	process-wide map of last working Code Assist base URL keyed by projectId
-src/models/roads/gemini/geminiCallModel.ts	planSession	process	module	Provider request identifiers and step counter initialized once for the process
 src/models/roads/gemini/geminiCatalogue.ts	EMPTY_LIVE_IDS	process	module	Load-time lookup with no local writer
 src/models/roads/gemini/geminiCatalogue.ts	GEMINI_XHIGH_ROW_EFFORTS	process	module	Load-time list with no local writer
 src/models/roads/gemini/geminiCatalogue.ts	catalogueCache	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity

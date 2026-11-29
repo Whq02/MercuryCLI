@@ -22,6 +22,8 @@ const { IMAGE_ELIDED_TEXT } = await import('../../src/engine/message-shapes/imag
 const retention = await import('../../src/integrations/desktop/screenshotRetention.ts')
 const desktop = await import('../../src/integrations/desktop/desktopSession.ts')
 const { processOwnerForLane } = await import('../../src/engine/run-owner/resolveOwner.ts')
+const { restoreSessionStateFromListing } = await import('../../src/sessions/resume/sessionRestore.ts')
+const { getLastApiCompletionTimestamp } = await import('../../src/boot/process-state/processState.ts')
 const { asSystemPrompt } = await import('../../src/engine/system-prompt/systemPromptType.ts')
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 import type { AssistantMessage, Message } from '../../src/engine/message-shapes/message.ts'
@@ -83,7 +85,7 @@ globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
   return new Response(`data: ${JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: `Thought ${round}: look again.`, thought: true }, { functionCall: { name: 'Computer', args: { action: 'screenshot' } }, thoughtSignature: `sig-${round}` }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 5 } })}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
 }) as typeof fetch
 
-type Scene = { turns: number; shotRawBytes: number; documentRawBytes?: number; zooms?: readonly number[] }
+type Scene = { turns: number; shotRawBytes: number | ((turn: number) => number); documentRawBytes?: number; zooms?: readonly number[]; resumed?: readonly Message[] }
 type Ran = { sent: Sent[]; history: Message[]; ids: string[]; refused: string | undefined; moved: number[]; firstMoved: number[] }
 async function session(scene: Scene): Promise<Ran> {
   sent = []
@@ -92,7 +94,7 @@ async function session(scene: Scene): Promise<Ran> {
   const opening = scene.documentRawBytes === undefined
     ? 'Drive the editor.'
     : [{ type: 'text', text: 'Drive the editor by this manual.' }, { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: Buffer.alloc(scene.documentRawBytes, 0x41).toString('base64') } }]
-  const history: Message[] = [user(opening)]
+  const history: Message[] = scene.resumed === undefined ? [user(opening)] : [...scene.resumed]
   const ids: string[] = []
   let refused: string | undefined
   for (let turn = 1; turn <= scene.turns && refused === undefined; turn++) {
@@ -109,7 +111,7 @@ async function session(scene: Scene): Promise<Ran> {
     desktop.noteScreenshot(owner, call.id, file)
     history.push(user([{ type: 'tool_result', tool_use_id: call.id, content: [
       { type: 'text', text: `screenshot: ${file} — display 1 (1600×1000 px of 1440×900 pt) · cursor (10, 10) · frontmost TextEdit` },
-      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: shot(turn, scene.shotRawBytes) } },
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: shot(turn, typeof scene.shotRawBytes === 'number' ? scene.shotRawBytes : scene.shotRawBytes(turn)) } },
     ] }]))
   }
   const firstMoved = sent.map((request, index) => (index === 0 ? -1 : sent[index - 1]!.contents.findIndex((hash, at) => request.contents[at] !== hash)))
@@ -163,6 +165,31 @@ try {
   const zoomBatch = zoomed.moved[0] ?? -1
   check('the batch falls after the third zoom', zoomed.refused === undefined && zoomBatch === 30 && zoomed.sent[30]!.retired === 26, zoomed.refused ?? `first rewrite at request ${zoomBatch + 1}, retired ${zoomed.sent.at(-1)?.retired}`)
   check('the full screenshot the zooms were cut from rides beside the newest three, and the conversation rightly says it is in view', zoomBatch !== -1 && zoomed.sent[zoomBatch]!.watched && zoomed.sent[zoomBatch]!.images === KEEP + 1 && desktop.zoomedScreenOf(owner)?.toolUseId === zoomed.ids[26] && retention.screenshotVisibleInContext(zoomed.history, zoomed.ids[26] ?? ''), zoomBatch === -1 ? 'no batch' : `request ${zoomBatch + 1}: ${zoomed.sent[zoomBatch]!.images} screenshots ride, the zoomed one ${zoomed.sent[zoomBatch]!.watched ? 'among them' : 'not among them'}`)
+  const stripped = retention.retireOlderScreenshots(zoomed.history, 0, 0, undefined, { coldPrefix: true })
+  const spared = zoomed.ids.filter(id => retention.screenshotVisibleInContext(stripped.messages, id))
+  check('a batch asked to keep none still spares the two screenshots acts are measured in: the zoom base and the newest', JSON.stringify(spared) === JSON.stringify([zoomed.ids[26], zoomed.ids[30]]), `spared ${spared.length}: turns ${spared.map(id => zoomed.ids.indexOf(id) + 1).join(', ')}`)
+
+  console.log('── (f) screenshots of 2 MiB each: the batches keep coming, each measured without what the last one retired ──')
+  const repeated = await session({ turns: 24, shotRawBytes: 1.5 * MiB })
+  console.log(`   ${said(repeated)}`)
+  check('four batches in 24 turns, at requests 9, 14, 19 and 24, each leaving the newest three', repeated.refused === undefined && JSON.stringify(repeated.moved.map(index => index + 1)) === JSON.stringify([9, 14, 19, 24]) && repeated.moved.every(index => repeated.sent[index]!.images === KEEP), repeated.refused ?? `rewrites at requests ${repeated.moved.map(index => index + 1).join(', ')}; images there ${repeated.moved.map(index => repeated.sent[index]!.images).join(', ')}`)
+  check('the wire fit never has to cut between them', repeated.sent.every(request => request.elided === 0) && peakOf(repeated) <= CEILING, `${repeated.sent.filter(request => request.elided > 0).length} requests carried the elision marker, peak ${peakOf(repeated)}`)
+
+  console.log('── (g) the room a batch would free leaves out the screenshot in use ──')
+  const based = await session({ turns: 7, shotRawBytes: turn => (turn === 3 ? 4.5 * MiB : 1.5 * MiB), zooms: [4, 5, 6, 7] })
+  console.log(`   ${said(based)}`)
+  check('a 6 MiB zoom base, three zooms and two older screenshots (16 MiB): retiring the two would leave 12 MiB, over half, so nothing is retired and all six ride', based.refused === undefined && based.sent.every(request => request.retired === 0) && based.sent.at(-1)?.images === 6, based.refused ?? `${based.sent.at(-1)?.images} ride, retired ${JSON.stringify(based.sent.map(request => request.retired))}`)
+
+  console.log('── (h) a session resumed two hours later, fourteen screenshots in it: cold once, then warm by its own replies ──')
+  const earlier = await session({ turns: 14, shotRawBytes: 96 * 1024 })
+  const stoppedAt = Date.now() - 2 * 3_600_000
+  const restored = earlier.history.map(row => ({ ...row, timestamp: new Date(stoppedAt).toISOString() }) as Message)
+  await restoreSessionStateFromListing({ messages: restored }, () => undefined)
+  const resumed = await session({ turns: 10, shotRawBytes: 96 * 1024, resumed: restored })
+  console.log(`   ${said(resumed)}`)
+  check('the restore reads the transcript\'s last reply as the last completion, two hours back, and no Gemini completion moves that stamp', getLastApiCompletionTimestamp() === stoppedAt && resumed.refused === undefined && resumed.sent.length === 10, `stamp ${getLastApiCompletionTimestamp()} against ${stoppedAt}; ${resumed.refused ?? `${resumed.sent.length} requests`}`)
+  check('the first request after the resume meets a cold prefix and retires the older screenshots once: three ride, eleven are named by file', resumed.sent[0]?.images === KEEP && resumed.sent[0]?.retired === 11, `${resumed.sent[0]?.images} ride, ${resumed.sent[0]?.retired} retired`)
+  check('from then on the prefix is warm by the conversation\'s own last reply: no request rewrites what was sent, no further screenshot is retired, and the view grows again to twelve', resumed.moved.length === 0 && resumed.sent.every(request => request.retired === 11) && resumed.sent.at(-1)?.images === 12, `${resumed.moved.length} of ${resumed.sent.length} requests rewrote sent content; retired ${JSON.stringify(resumed.sent.map(request => request.retired))}; ${resumed.sent.at(-1)?.images} in view at the end`)
 } finally {
   globalThis.fetch = realFetch
 }

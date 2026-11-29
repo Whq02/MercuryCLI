@@ -5,10 +5,10 @@ import {
   type CompatLaneProfile,
 } from '../openaicompat/compatChatCallModel.js'
 import { buildGeminiExtras } from '../openaicompat/compatWire.js'
-import { randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { geminiApiBase, resolveGeminiAccount, resolveGeminiRequestAuth } from './geminiAccounts.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
-import { geminiEffortVocabularyFor, geminiOutputTokenLimitFor, geminiPlanRosterKin, geminiPlanRosterKinWords, geminiPlanWireModel, refreshGeminiCatalogue, type GeminiPlanRosterKin } from './geminiCatalogue.js'
+import { geminiEffortVocabularyFor, geminiOutputTokenLimitFor, geminiPlanRosterKin, geminiPlanRosterKinWords, geminiPlanWireModel, getCachedGeminiCatalogue, refreshGeminiCatalogue, type GeminiPlanRosterKin } from './geminiCatalogue.js'
 import { geminiLaneModelsByLastUse } from './geminiPlanQuota.js'
 import { clearGeminiUsageLimit, recordGeminiRateHeaders } from './geminiUsageState.js'
 import type { CompatStreamEvent } from '../openaicompat/compatChatClient.js'
@@ -25,6 +25,8 @@ import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { withDeadline } from '../../../platform/async/deadline.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
 import { GEMINI_IMAGE_LIMITS } from '../mediaLimits.js'
+import { conversationEditKey } from '../../../engine/message-shapes/wireEdits.js'
+import { processOwnerForLane } from '../../../engine/run-owner/resolveOwner.js'
 
 function bearerFromAuthHeaders(headers: Record<string, string>): string | undefined {
   const auth = headers['authorization'] ?? headers['Authorization']
@@ -105,18 +107,21 @@ export function geminiPlanModelMissingWords(model: string, status: number | unde
   return `${API_ERROR_MESSAGE_PREFIX}: Google serves no model '${model}' to this Google sign-in${status === undefined ? '' : ` (HTTP ${status})`}${geminiPlanRosterKinWords(kin)} · /model lists the roster Google serves it; /logins → Sign in with Google reads the roster again if the plan changed.${wireSaid === undefined ? '' : ` The wire said: ${wireSaid}`}`
 }
 
-const planSession = { agentId: randomUUID(), trajectoryId: randomUUID(), sessionId: `-${Date.now()}${Math.floor(Math.random() * 1e6)}`, step: 1 }
 const planLastGoodBase = new Map<string, string>()
 
-export function nextGeminiPlanEnvelope(projectId: string, wireModel = ''): Omit<GeminiPlanWire, 'bases' | 'userAgent' | 'onServedBy'> {
-  planSession.step += 1
-  const step = planSession.step
+function planUuid(hex: string): string {
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
+
+export function geminiPlanEnvelope(projectId: string, wireModel: string, conversation: string, step: number): Omit<GeminiPlanWire, 'bases' | 'userAgent' | 'onServedBy'> {
+  const digest = createHash('sha256').update(conversation).digest('hex')
+  const trajectoryId = planUuid(digest.slice(32))
   const claude = String(geminiPlanServesClaude(wireModel))
   return {
     projectId,
-    requestId: `agent/${planSession.agentId}/${Date.now()}/${planSession.trajectoryId}/${step}`,
-    sessionId: planSession.sessionId,
-    labels: { last_step_index: String(step - 1), trajectory_id: planSession.trajectoryId, used_claude: claude, used_claude_conservative: claude },
+    requestId: `agent/${planUuid(digest)}/${Date.now()}/${trajectoryId}/${step}`,
+    sessionId: `-${BigInt(`0x${digest.slice(0, 15)}`)}`,
+    labels: { last_step_index: String(step - 1), trajectory_id: trajectoryId, used_claude: claude, used_claude_conservative: claude },
   }
 }
 
@@ -127,13 +132,13 @@ export function orderedGeminiPlanBases(projectId: string, bases: readonly string
 
 export function __resetGeminiPlanWireForTest(): void {
   planLastGoodBase.clear()
-  planSession.step = 1
 }
 
 async function* geminiPlanCallModel(params: CallModelParams): CallModelStream {
   const model = compatDispatchModelId(params.options.model)
   const effort = params.options.effortValue
   const wireOf = (id: string): string => geminiPlanWireModel(qualifiedWireId(id), typeof effort === 'string' ? effort : undefined)
+  const conversation = conversationEditKey(params.options.ownerKey ?? String(processOwnerForLane(params.options.agentId ?? null)), params.messages)
   let bearer: string | undefined
   let status: number | undefined
   let recovery: 'retried' | 'no-new-credential' | undefined
@@ -180,9 +185,10 @@ async function* geminiPlanCallModel(params: CallModelParams): CallModelStream {
     streamTransport: (options, messages) => {
       let turn: GeminiTurnItem | undefined
       attemptStartedAt = Date.now()
+      sentWire = options.request.model
       const project = projectId ?? ''
       const plan: GeminiPlanWire = {
-        ...nextGeminiPlanEnvelope(project, options.request.model),
+        ...geminiPlanEnvelope(project, options.request.model, conversation, options.request.messages.filter(row => row.role === 'assistant').length + 2),
         ...(plainTools ? { toolMode: 'AUTO' as const } : {}),
         bases,
         userAgent,
@@ -210,9 +216,12 @@ async function* geminiPlanCallModel(params: CallModelParams): CallModelStream {
         for await (const event of upstream) {
           if (event.type === 'stream-fault') {
             wireSaid = event.fault.message ? `${event.fault.code}: ${event.fault.message}` : event.fault.code
-            if (event.fault.status === 404 && answeredInSession()) {
-              yield { type: 'stream-fault', fault: { ...event.fault, retryable: true, busyLadder: true } }
-              continue
+            if (event.fault.status === 404) {
+              await rosterReadBounded(true, GEMINI_PLAN_ROSTER_REREAD_MS, params.signal)
+              if (wireOf(model) === sentWire && answeredInSession()) {
+                yield { type: 'stream-fault', fault: { ...event.fault, retryable: true, busyLadder: true } }
+                continue
+              }
             }
           }
           yield event
@@ -233,9 +242,11 @@ async function* geminiPlanCallModel(params: CallModelParams): CallModelStream {
   }
   let plainTools = false
   let attemptStartedAt = Date.now()
+  let sentWire = model
   const attempts: Array<'same' | 'plain'> = []
   const lastWire = (): { said: string | undefined; seen: number | undefined; elapsedMs: number } => ({ said: wireSaid, seen: status, elapsedMs: Date.now() - attemptStartedAt })
-  await rosterReadBounded(false, GEMINI_PLAN_ROSTER_WAIT_MS, params.signal)
+  const rosterRead = rosterReadBounded(false, GEMINI_PLAN_ROSTER_WAIT_MS, params.signal)
+  if (!getCachedGeminiCatalogue('plan')?.models.length) await rosterRead
   for (let attempt = 0; attempt < 3; attempt++) {
     status = undefined
     wireSaid = undefined
@@ -271,13 +282,9 @@ async function* geminiPlanCallModel(params: CallModelParams): CallModelStream {
           errorDetails: item.errorDetails,
         })
       } else if (item.type === 'assistant' && item.isApiErrorMessage && status === 404) {
-        if (attempt === 0) {
-          const before = wireOf(model)
-          await rosterReadBounded(true, GEMINI_PLAN_ROSTER_REREAD_MS, params.signal)
-          if (wireOf(model) !== before) {
-            rerun = true
-            break
-          }
+        if (attempt === 0 && wireOf(model) !== sentWire) {
+          rerun = true
+          break
         }
         yield createAssistantAPIErrorMessage({
           content: geminiPlanModelMissingWords(model, status, wireSaid),
