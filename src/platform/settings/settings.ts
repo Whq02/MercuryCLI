@@ -6,8 +6,10 @@ import { z } from 'zod/v4'
 
 import { getFlagSettingsInline, getFlagSettingsPath, getOriginalCwd } from '../../boot/process-state/processState.js'
 import { durableAtomicPublishSync, DurablePublishError } from '../substrate/durablePublish.js'
+import { flagEnv } from '../substrate/flagRegistry.js'
+import { realEnvPin } from '../substrate/startupMenu.js'
 import { logForDebugging } from '../logs/debugLog.js'
-import { getMercuryHome } from '../environment/envUtils.js'
+import { getMercuryHome, isEnvTruthy } from '../environment/envUtils.js'
 import { errorMessage, isENOENT } from '../errors/errors.js'
 import { readFileSync } from '../files/syncFileRead.js'
 import { addFileGlobRuleToGitignore } from '../git/gitignore.js'
@@ -76,7 +78,7 @@ function parseSettingsFileUncached(filePath: string): { settings: SettingsJson |
   }
 }
 
-function readSettingsFileUncached(filePath: string): { settings: SettingsJson | null; errors: ValidationError[] } {
+export function readSettingsFileUncached(filePath: string): { settings: SettingsJson | null; errors: ValidationError[] } {
   let raw: string
   try {
     raw = readFileSync(filePath)
@@ -514,6 +516,12 @@ export function hasSkipSovereignConsentPrompt(): boolean {
     if (settings?.guardrails?.sovereignConsentSeen === true) return true
   }
   return false
+}
+
+export function sovereignSwitchState(): 'off' | 'armed' | 'unanswered' {
+  if (!isEnvTruthy(flagEnv('MERCURY_SKIP_PERMISSIONS'))) return 'off'
+  if (realEnvPin('MERCURY_SKIP_PERMISSIONS') !== null) return 'armed'
+  return hasSkipSovereignConsentPrompt() ? 'armed' : 'unanswered'
 }
 
 export function getApolloPreflightQuestions(): number {

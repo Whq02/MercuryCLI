@@ -159,14 +159,17 @@ export async function renderAndRun(
   await gracefulShutdown(0)
 }
 
+export function setupScreensSkipped(): boolean {
+  return process.env.NODE_ENV === 'test' || Boolean(flagEnv('MERCURY_DEMO'))
+}
+
 export async function showSetupScreens(
   root: Root,
   permissionMode: InternalPermissionMode,
   allowDangerouslySkipPermissions: boolean,
   commands?: Command[],
 ): Promise<boolean> {
-  if (process.env.NODE_ENV === 'test') return false
-  if (flagEnv('MERCURY_DEMO')) return false
+  if (setupScreensSkipped()) return false
 
   let onboardingShown = false
 

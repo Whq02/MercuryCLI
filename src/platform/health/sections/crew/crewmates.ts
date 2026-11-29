@@ -8,10 +8,17 @@ export function permissionPostureCheck(): CheckSpec {
     label: 'Sovereign mode',
     run: async () => {
       const { getCurrentProjectConfig, getProjectPathForConfig } = await import('../../../config/projectConfig.js')
-      const { flagEnv } = await import('../../../substrate/flagRegistry.js')
-      const { isEnvTruthy } = await import('../../../environment/envUtils.js')
+      const { sovereignSwitchState } = await import('../../../settings/settings.js')
+      const savedSwitch = sovereignSwitchState()
+      if (savedSwitch === 'unanswered') {
+        return {
+          status: 'info',
+          evidence: "the Boot Menu's Sovereign mode row is saved, but its launch warning has not been accepted in this profile — the row arms nothing until that warning is answered",
+          fix: 'Start Mercury in a terminal in this profile and answer the warning: "Yes, I accept" turns sovereign mode on here, "No, exit" turns the row off.',
+        }
+      }
       const posture = getCurrentProjectConfig().permissionPosture
-      const envArmedNow = isEnvTruthy(flagEnv('MERCURY_SKIP_PERMISSIONS'))
+      const envArmedNow = savedSwitch === 'armed'
       const OFF = 'sovereign mode off — every permission question is asked (files, commands, the first act of the session for computer use)'
       if (!posture) {
         if (envArmedNow) {

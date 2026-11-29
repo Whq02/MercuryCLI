@@ -14,7 +14,7 @@
    │   C/C++ IDE lane (clangd)                         default (on) │   skips file, command, and computer use
    │ ❯ Sovereign mode                                            on │   prompts. Launch confirmation, root
    │ ▲ nothing asks or stops you — every action runs as you         │   notice, deny rules, and computer-use
-   │                                                                │   guards still apply; headless runs and
+   │                                                                │   guards still apply; `mercury run` and
    │ COMPUTER USE                                                   │   daemon workers ignore it.
    │   Computer use                                    default (on) │
    │   Access type                  default (full · sovereign mode) │   When on

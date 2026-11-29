@@ -314,8 +314,9 @@ answers, in this order:
   hours.
 - **`Enable sovereign mode to avoid further permissions by default`** turns
   sovereign mode on for this session and saves the Boot Menu's `Sovereign
-  mode` row, so no later session asks either, for anything, until you
-  turn the row off. Under sovereign mode the card never appears.
+  mode` row, so no later session asks either, for anything, once its launch
+  warning is accepted, until you turn the row off. Under sovereign mode the
+  card never appears.
 
 A grant lives with the session: a resume keeps it, a new session never
 inherits it, and it is never written into your settings. When a timed grant

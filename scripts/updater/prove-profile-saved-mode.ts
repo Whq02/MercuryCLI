@@ -1,12 +1,14 @@
 #!/usr/bin/env bun
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { FIXTURE_API_KEY } from '../lib/firstRunSeed.ts'
+import { handoffTurn, startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { stageInstall } from '../lib/stagedInstall.ts'
 
-const SCENES = ['saved', 'declined', 'strange', 'none'] as const
+const SCENES = ['saved', 'doors', 'declined', 'halfway', 'reader', 'strange', 'none'] as const
 const MODES = ['default', 'implement', 'apollo'] as const
 const ROW = 'MERCURY_SKIP_PERMISSIONS'
 const [mode, userHome = '', ...rest] = process.argv.slice(2)
@@ -42,15 +44,19 @@ const second = `${first}2`
 const third = `${first}3`
 
 if (mode === '--as') {
-  const [home = '', op = '', value = ''] = rest
+  const [home = '', op = '', value = '', door = 'terminal', own = ''] = rest
   process.env.MERCURY_CONFIG_DIR = home
+  if (door === 'demo') process.env.MERCURY_DEMO = '1'
+  if (door === 'test') process.env.NODE_ENV = 'test'
+  if (own === 'env') process.env[ROW] = '1'
+  Object.assign(globalThis, { MACRO: { VERSION: '1.0.0' } })
   const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
-  const { isEnvTruthy } = await import('../../src/platform/environment/envUtils.ts')
-  const { flagEnv } = await import('../../src/platform/substrate/flagRegistry.ts')
-  const { applyBootMenuEnv, readBootEnvChoicesStrict, writeBootEnvChoice } = await import('../../src/platform/substrate/startupMenu.ts')
+  const { STARTUP_MENU, applyBootMenuEnv, applyLiveBootMenuEnv, readBootEnvChoicesStrict, writeBootEnvChoice } = await import('../../src/platform/substrate/startupMenu.ts')
   const { hasSkipSovereignConsentPrompt, updateSettingsForSource } = await import('../../src/platform/settings/settings.ts')
-  const { initialPermissionModeFromCLI, savedPermissionModeCandidate } = await import('../../src/permissions/rules/permissionSetup.ts')
+  const { savedPermissionModeCandidate } = await import('../../src/permissions/rules/permissionSetup.ts')
   const { modeBypassesPermissions } = await import('../../src/permissions/rules/permissionMode.ts')
+  const { setIsInteractive } = await import('../../src/boot/process-state/processState.ts')
+  const { resolvePermissions } = await import('../../src/boot/main/sessionChoices.ts')
   enableConfigs()
   const picked = MODES.find(name => name === value)
   if (op === 'row') writeBootEnvChoice(ROW, value === '' ? null : value)
@@ -58,8 +64,14 @@ if (mode === '--as') {
   if (op === 'consent') updateSettingsForSource('userSettings', { guardrails: { sovereignConsentSeen: true } })
   const saved = readBootEnvChoicesStrict()
   applyBootMenuEnv()
-  const start = initialPermissionModeFromCLI({ dangerouslySkipPermissions: isEnvTruthy(flagEnv(ROW)) })
-  console.log(JSON.stringify({ row: saved.ok ? saved.env[ROW] ?? null : 'unread', mode: savedPermissionModeCandidate() ?? null, start: start.mode, asks: modeBypassesPermissions(start.mode) && !hasSkipSovereignConsentPrompt() }))
+  const other = STARTUP_MENU.find(row => row.env !== ROW && row.kind === 'toggle')
+  if (own === 'live' && other !== undefined) {
+    writeBootEnvChoice(other.env, other.options[0] ?? null)
+    applyLiveBootMenuEnv()
+  }
+  setIsInteractive(door !== 'pipe')
+  const start = (await resolvePermissions(own === 'flag' ? { sovereign: true } : {})).permissionMode
+  console.log(JSON.stringify({ row: saved.ok ? saved.env[ROW] ?? null : 'unread', mode: savedPermissionModeCandidate() ?? null, start, asks: door === 'terminal' && modeBypassesPermissions(start) && !hasSkipSovereignConsentPrompt() }))
   process.exit(0)
 }
 
@@ -79,8 +91,12 @@ if (mode === '--answer') {
   enableConfigs()
   applyBootMenuEnv()
   const h = React.createElement
-  const view = await mountOffscreen(h(AppStateProvider, null, h(ThemeProvider, null, h(KeybindingSetup, null, h(SovereignModeDialog, { onAccept: () => {} })))), 100, 24)
+  const view = await mountOffscreen(h(AppStateProvider, null, h(ThemeProvider, null, h(KeybindingSetup, null, h(SovereignModeDialog, { onAccept: () => process.exit(0) })))), 100, 24)
   if (!(await waitFor(() => view.screen().includes('1. No, exit'), 10_000))) process.exit(70)
+  if (key === 'yes') {
+    view.push(KEY.down)
+    if (!(await waitFor(() => /❯ 2\. Yes, I accept/.test(view.screen()), 10_000))) process.exit(72)
+  }
   view.push(key === 'esc' ? KEY.esc : KEY.enter)
   await new Promise(done => setTimeout(done, 30_000))
   process.exit(71)
@@ -95,6 +111,7 @@ const { STARTUP_MENU, bootEnvPath, readBootEnvChoicesStrict, writeBootEnvChoice 
 
 let failures = 0
 const FIX_CREATE = "fix createProfile in src/platform/profiles/profiles.ts: a home it makes takes Profile 1's saved Sovereign row (boot-env.json, by writeBootEnvChoice) and its guardrails.mode (settings.json), and nothing else of either file; a home that stood before is left as it is"
+const FIX_ARMS = "fix the one rule that arms a start from the saved row, sovereignSwitchState in src/platform/settings/settings.ts and its use in resolvePermissions (src/boot/main/sessionChoices.ts): the saved row arms where this home has accepted the launch warning, or at the terminal start that asks it; a flag or the caller's own environment is untouched"
 const FIX_DECLINE = "fix the No branch of src/boot/first-run/SovereignModeDialog.tsx: where this home's saved Sovereign row is on it is turned off by writeBootEnvChoice before the exit; Esc, and a start with no saved row, write nothing"
 const check = (label: string, ok: boolean, detail = '', fix = FIX_CREATE): void => {
   if (!ok) failures++
@@ -102,17 +119,19 @@ const check = (label: string, ok: boolean, detail = '', fix = FIX_CREATE): void 
 }
 const show = (value: unknown): string => JSON.stringify(value)
 type Seen = { row: string | null; mode: string | null; start: string; asks: boolean }
-const as = (home: string, op = '', value = ''): Seen => {
-  const ran = spawnSync(process.execPath, [import.meta.path, '--as', userHome, home, op, value], { encoding: 'utf8', env: process.env, timeout: 120_000 })
+type Door = 'terminal' | 'pipe' | 'demo' | 'test'
+const as = (home: string, op = '', value = '', door: Door = 'terminal', own = ''): Seen => {
+  const ran = spawnSync(process.execPath, [import.meta.path, '--as', userHome, home, op, value, door, own], { encoding: 'utf8', env: process.env, timeout: 120_000 })
   if (ran.status !== 0) throw new Error(`the profile at ${home} could not be read: ${ran.stderr.slice(-400)}`)
   return JSON.parse(ran.stdout.trim().split('\n').at(-1) ?? '{}') as Seen
 }
+const quiet = (home: string): Seen[] => [as(home, '', '', 'pipe'), as(home, '', '', 'demo'), as(home, '', '', 'test')]
 const posture = (word: string): string => {
   const ran = spawnSync(join(staged.bin, word), ['health', '--json'], { encoding: 'utf8', env: staged.env, cwd: userHome, timeout: 120_000 })
   const sections = ran.status === 0 ? (JSON.parse(ran.stdout) as { sections: Array<{ checks: Array<{ id: string; evidence?: string }> }> }).sections : []
   return sections.flatMap(section => section.checks).find(row => row.id === 'permission-posture')?.evidence ?? `exit ${ran.status}: ${ran.stderr.slice(-200)}`
 }
-const answer = (home: string, key: 'no' | 'esc', armed = ''): number | null =>
+const answer = (home: string, key: 'no' | 'esc' | 'yes', armed = ''): number | null =>
   spawnSync(process.execPath, [import.meta.path, '--answer', userHome, home, key, armed], { encoding: 'utf8', env: process.env, timeout: 120_000 }).status
 const savedRows = (home: string): Record<string, string> => {
   const read = readBootEnvChoicesStrict(bootEnvPath(home))
@@ -121,6 +140,7 @@ const savedRows = (home: string): Record<string, string> => {
 const madeFiles = (home: string): string => show(readdirSync(home).sort())
 const facts = (home: string): string => show(['boot-env.json', 'settings.json'].map(name => (existsSync(join(home, name)) ? readFileSync(join(home, name), 'utf8') : null)))
 const ARMED = "sovereign mode is armed by the Boot Menu's Sovereign mode row"
+const UNANSWERED = "the Boot Menu's Sovereign mode row is saved, but its launch warning has not been accepted in this profile"
 const OFF = 'sovereign mode off'
 
 if (mode === 'none') {
@@ -175,6 +195,108 @@ if (mode === 'declined') {
   check('and profile 3 keeps its own row', show(kept) === show(one), show(kept), FIX_DECLINE)
 }
 
+if (mode === 'doors') {
+  console.log('── launched through the staged commands against the stand-in: the saved row arms a start only where its warning was accepted ──')
+  as(first, 'row', '1')
+  as(first, 'consent')
+  const made = createProfile()
+  check('create answers profile 2, holding the row and no acceptance of its own', made.ok && madeFiles(second) === show(['boot-env.json', 'profile.json']), show([made, existsSync(second) ? madeFiles(second) : null]))
+  const project = join(userHome, 'proj')
+  mkdirSync(project)
+  const fileOf = (mark: string): string => join(project, `${mark}.txt`)
+  const DOORS: ReadonlyArray<[name: string, argv: (prompt: string) => string[], stdin: (prompt: string) => string | undefined]> = [
+    ['a prompt with stdout not a terminal', prompt => [prompt], () => undefined],
+    ['the prompt on stdin', () => [], prompt => `${prompt}\n`],
+    ['--continue with a prompt', prompt => ['--continue', prompt], () => undefined],
+  ]
+  const marks = ['P2-BEFORE', 'P1-BEFORE', 'P2-AFTER', 'P1-AFTER'].flatMap(stage => DOORS.map((_, door) => `DOOR-${stage}-${door}`))
+  const turns: ScriptedTurn[] = [
+    ...Array.from({ length: 30 }, () => handoffTurn()),
+    ...marks.flatMap((mark): ScriptedTurn[] => [
+      { kind: 'tool_use', name: 'Write', input: { file_path: fileOf(mark), content: `${mark}\n` }, whenBody: mark },
+      { kind: 'text', text: `finished ${mark}`, whenBody: mark },
+    ]),
+    ...Array.from({ length: 30 }, (_, index): ScriptedTurn => ({ kind: 'text', text: `slack ${index}` })),
+  ]
+  const api = await startFixtureApi(turns)
+  const env: NodeJS.ProcessEnv = { ...staged.env, ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: FIXTURE_API_KEY, MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1' }
+  type Ran = { code: number | null; written: boolean; asked: number; said: string }
+  const launch = (word: string, stage: string, door: number): Promise<Ran> =>
+    new Promise(done => {
+      const mark = `DOOR-${stage}-${door}`
+      const prompt = `${mark} write the file now`
+      const input = DOORS[door]![2](prompt)
+      const child = spawn(join(staged.bin, word), DOORS[door]![1](prompt), { cwd: project, env, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] })
+      let said = ''
+      child.stdout?.on('data', chunk => { said += String(chunk) })
+      child.stderr?.on('data', chunk => { said += String(chunk) })
+      if (input !== undefined) child.stdin?.end(input)
+      const bound = setTimeout(() => child.kill('SIGKILL'), 120_000)
+      child.on('close', code => {
+        clearTimeout(bound)
+        done({ code, written: existsSync(fileOf(mark)), asked: api.messageRequests().filter(request => request.raw.includes(mark)).length, said: said.replace(/\s+/g, ' ').slice(-240) })
+      })
+    })
+  try {
+    for (const [door, [name]] of DOORS.entries()) {
+      const before = await launch('mercury2', 'P2-BEFORE', door)
+      check(`mercury2, ${name}, before any answer in profile 2: the model's Write is not run and the run does not end well`, before.asked >= 1 && !before.written && before.code !== 0, show(before), FIX_ARMS)
+      const firstProfile = await launch('mercury', 'P1-BEFORE', door)
+      check(`mercury, ${name}: Profile 1, its warning accepted, runs the Write as before`, firstProfile.written && firstProfile.code === 0, show(firstProfile), FIX_ARMS)
+    }
+    const accepted = answer(second, 'yes')
+    const then = as(second)
+    check('profile 2 answers Yes, I accept at its own warning, and is not asked again', accepted === 0 && show(then) === show({ row: '1', mode: null, start: 'sovereign', asks: false }), show([accepted, then]), FIX_ARMS)
+    for (const [door, [name]] of DOORS.entries()) {
+      const after = await launch('mercury2', 'P2-AFTER', door)
+      check(`mercury2, ${name}, after that Yes: the Write runs`, after.written && after.code === 0, show(after), FIX_ARMS)
+    }
+    const still = await launch('mercury', 'P1-AFTER', 0)
+    check('and Profile 1 runs as before', still.written && still.code === 0, show(still), FIX_ARMS)
+  } finally {
+    await api.close()
+  }
+}
+
+if (mode === 'halfway') {
+  console.log('── a create that is refused leaves nothing it made ──')
+  as(first, 'row', '1')
+  as(first, 'mode', 'implement')
+  const word2 = join(staged.bin, 'mercury2')
+  chmodSync(first, 0o555)
+  const unsaved = createProfile()
+  chmodSync(first, 0o755)
+  check('refused at its last write (the record in Profile 1\'s home): the home and the command it had made are gone', !unsaved.ok && !existsSync(second) && !existsSync(word2), show([unsaved, existsSync(second) ? madeFiles(second) : null, existsSync(word2)]))
+  chmodSync(staged.bin, 0o555)
+  const refusedCreate = createProfile()
+  chmodSync(staged.bin, 0o755)
+  check('refused at the command (the commands folder read-only): the home it had made is gone', !refusedCreate.ok && !existsSync(second), show([refusedCreate, existsSync(second) ? madeFiles(second) : null]))
+  as(first, 'row', '')
+  as(first, 'mode', 'default')
+  const made = createProfile()
+  const fresh = existsSync(second) ? as(second) : null
+  check('the next create is a fresh one: profile 2 has what Profile 1 holds now', made.ok && madeFiles(second) === show(['profile.json', 'settings.json']) && show(fresh) === show({ row: null, mode: 'default', start: 'default', asks: false }), show([made, existsSync(second) ? madeFiles(second) : null, fresh]))
+  mkdirSync(third)
+  writeFileSync(join(third, 'keep.txt'), 'mine\n')
+  chmodSync(staged.bin, 0o555)
+  const stood = createProfile()
+  chmodSync(staged.bin, 0o755)
+  check('a folder that stood before the refused create still stands, with what it held', !stood.ok && existsSync(third) && readFileSync(join(third, 'keep.txt'), 'utf8') === 'mine\n', show([stood, existsSync(third) ? madeFiles(third) : null]))
+}
+
+if (mode === 'reader') {
+  console.log('── the default mode is read as Profile 1\'s own start reads it ──')
+  mkdirSync(first, { recursive: true })
+  writeFileSync(join(first, 'settings.json'), `\uFEFF${JSON.stringify({ guardrails: { mode: 'implement' } }, null, 2)}\n`)
+  const one = as(first)
+  const made = createProfile()
+  const two = existsSync(second) ? as(second) : null
+  check('a settings file that begins with a byte-order mark: Profile 1 starts in its saved mode, and so does the new profile', one.mode === 'implement' && made.ok && show(two) === show({ row: null, mode: 'implement', start: 'implement', asks: false }), show([one, made, two]))
+  writeFileSync(join(first, 'settings.json'), `${JSON.stringify({ guardrails: { mode: 'bypass' } }, null, 2)}\n`)
+  const next = createProfile()
+  check('a mode word Profile 1\'s own start cannot read is not carried: profile 3 holds its marker alone', next.ok && madeFiles(third) === show(['profile.json']), show([next, existsSync(third) ? madeFiles(third) : null]))
+}
+
 if (mode === 'strange') {
   console.log('── Profile 1 holds a row value the Boot Menu does not declare and a settings file that does not parse ──')
   mkdirSync(first, { recursive: true })
@@ -193,6 +315,8 @@ if (mode === 'saved') {
   as(first, 'mode', 'implement')
   const one = as(first, 'consent')
   check('Profile 1 starts sovereign and is not asked again (the scene stands)', show(one) === show({ row: '1', mode: 'implement', start: 'sovereign', asks: false }), show(one))
+  const oneQuiet = quiet(first)
+  check('and Profile 1, its warning accepted, starts sovereign by every start that skips the warning (a prompt with no terminal, the demo flag, a test environment), as before', oneQuiet.every(seen => seen.start === 'sovereign'), show(oneQuiet), FIX_ARMS)
   const firstFacts = facts(first)
   const made = createProfile()
   check('create answers profile 2', made.ok && made.profile.home === second, show(made))
@@ -200,13 +324,22 @@ if (mode === 'saved') {
   check('the mode file private to the user as Mercury wrote it, holding the mode alone', existsSync(join(second, 'settings.json')) && (statSync(join(second, 'settings.json')).mode & 0o777) === 0o600 && readFileSync(join(second, 'settings.json'), 'utf8') === `${JSON.stringify({ guardrails: { mode: 'implement' } }, null, 2)}\n`, existsSync(join(second, 'settings.json')) ? readFileSync(join(second, 'settings.json'), 'utf8') : 'no file')
   check('Profile 1\'s two files are byte for byte what they were', facts(first) === firstFacts, facts(first))
   const two = as(second)
-  check('started as profile 2, the boot applies the row and the session starts sovereign', two.row === '1' && two.start === 'sovereign', show(two))
+  check('started in a terminal as profile 2, the row arms the start that asks its warning', two.row === '1' && two.start === 'sovereign', show(two))
   check('its saved default mode is Profile 1\'s', two.mode === 'implement', show(two))
   check('the launch warning is NOT carried: profile 2 is asked', two.asks === true, show(two))
+  const unasked = quiet(second)
+  check('before the warning is answered there, a start that cannot ask it starts as if the row were off, in profile 2\'s own /config mode: a prompt with no terminal, the demo flag, a test environment', unasked.every(seen => show(seen) === show({ row: '1', mode: 'implement', start: 'implement', asks: false })), show(unasked), FIX_ARMS)
   const read = posture('mercury2')
-  check('mercury2 health reads the row as armed in profile 2', read.startsWith(ARMED), read)
+  check('mercury2 health says the row is saved, not yet accepted in this profile, and arms nothing', read.startsWith(UNANSWERED) && read.includes('arms nothing'), read, FIX_ARMS)
+  const reread = as(second, '', '', 'pipe', 'live')
+  check('and the same after the running process has re-read a Boot Menu save of another row', reread.start === 'implement', show(reread), FIX_ARMS)
+  const ownWord = [as(second, '', '', 'pipe', 'env'), as(second, '', '', 'pipe', 'flag')]
+  check('the caller\'s own word still arms that one run there: the environment variable, and --sovereign', ownWord.every(seen => seen.start === 'sovereign'), show(ownWord), FIX_ARMS)
   const answered = as(second, 'consent')
   check('answered once in profile 2, it is not asked again there', answered.asks === false && answered.start === 'sovereign', show(answered))
+  const armed = quiet(second)
+  const readArmed = posture('mercury2')
+  check('and from then every start of profile 2 is sovereign, and its health reads the row as armed', armed.every(seen => seen.start === 'sovereign') && readArmed.startsWith(ARMED), show([armed, readArmed]), FIX_ARMS)
 
   console.log('── after the create each profile\'s mode is its own ──')
   as(first, 'row', '')
