@@ -47,21 +47,28 @@ interface DesktopTurnHome {
   app: DesktopJudgedApp
 }
 
+export interface DesktopFrame {
+  displayId?: string
+  scale?: number
+}
+
 interface OwnerDesktopState {
   approvedApps: Map<string, string>
   checkedActApp: DesktopCheckedAct | null
   screen: ScreenMap | null
   home: DesktopTurnHome | null
+  frame: DesktopFrame | null
 }
 
 const ownerStates = new OwnerScopedStore<OwnerDesktopState>({
   name: 'desktop-sessions',
-  create: () => ({ approvedApps: new Map(), checkedActApp: null, screen: null, home: null }),
+  create: () => ({ approvedApps: new Map(), checkedActApp: null, screen: null, home: null, frame: null }),
   dispose: state => {
     state.approvedApps.clear()
     state.checkedActApp = null
     state.screen = null
     state.home = null
+    state.frame = null
   },
   retain: state => state.checkedActApp !== null,
 })
@@ -134,6 +141,14 @@ export function screenOf(owner: OwnerKey): ScreenMap | null {
 
 export function setScreen(owner: OwnerKey, map: ScreenMap): void {
   ownerStates.get(owner).screen = map
+}
+
+export function chooseFrame(owner: OwnerKey, shot: { region?: unknown; scale?: number } | null, screen?: ScreenMap): void {
+  if (shot === null || shot.region === undefined) ownerStates.get(owner).frame = shot === null ? null : { displayId: screen === undefined || screen.region === true ? undefined : screen.displayId, scale: shot.scale }
+}
+
+export function keptFrame(owner: OwnerKey, capture: { region?: unknown; full?: boolean }): DesktopFrame | null {
+  return capture.region !== undefined || capture.full !== undefined ? null : ownerStates.peek(owner)?.frame ?? null
 }
 
 const SCREENSHOT_REGISTRY_CAP = 2000

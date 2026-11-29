@@ -9,7 +9,7 @@ import {
 import { claimDesktop, desktopClaimBusyNote } from '../../../integrations/desktop/desktopClaim.js'
 import type { DesktopApplication } from '../../../integrations/desktop/driver.js'
 import { sameWindow, settledObservation, stateWord, treeObservation, verificationWords } from '../fastRoad.js'
-import { OPERATOR_TYPING_REFUSAL, operatorIsTyping, waitForOperatorPause } from '../operatorPause.js'
+import { OPERATOR_TYPING_REFUSAL, type OwnKeys, operatorIsTyping, postOwnKeys, waitForOperatorPause } from '../operatorPause.js'
 import { ACT_ACTIONS, type Input, SETTLE_CAP_MS, SETTLE_DEFAULT_MS, clamp } from '../call/schema.js'
 import {
   type ActPlan,
@@ -29,7 +29,7 @@ export function factsOwed(step: Input): boolean {
   return ACT_ACTIONS.has(step.action) && !step.verify && step.capture !== true
 }
 
-export async function actRoad({ run, input, context, owner, signal, toolUseId, driver, canUseTool, parentAssistantMessage, takeShot, adoptShot, finish, ComputerTool }: RoadNeeds, plan: ActPlan, challengeAnswered: boolean, checked: ReturnType<typeof consumeCheckedAct>, judged: DesktopJudgedApp | null, viaGrant: boolean, inSequence = false, known?: DesktopApplication): Promise<ComputerAnswer> {
+export async function actRoad({ run, input, context, owner, signal, toolUseId, driver, canUseTool, parentAssistantMessage, takeShot, adoptShot, finish, ComputerTool }: RoadNeeds, plan: ActPlan, challengeAnswered: boolean, checked: ReturnType<typeof consumeCheckedAct>, judged: DesktopJudgedApp | null, viaGrant: boolean, inSequence = false, known?: DesktopApplication, ownKeys?: OwnKeys): Promise<ComputerAnswer> {
   let front = known !== undefined ? { ok: true as const, value: known } : await driver.frontmostApplication()
   if (!front.ok) {
     run.result = faultText(input.action, front.error)
@@ -66,7 +66,7 @@ export async function actRoad({ run, input, context, owner, signal, toolUseId, d
       run.outcome = 'failed'
       return finish()
     }
-    if (!(await waitForOperatorPause(driver, signal))) {
+    if (!(await waitForOperatorPause(driver, signal, ownKeys))) {
       if (signal.aborted) await driver.releaseAll()
       run.result = signal.aborted ? interruptedText(input.action) : `${input.action} refused: ${OPERATOR_TYPING_REFUSAL}`
       run.outcome = 'failed'
@@ -88,7 +88,7 @@ export async function actRoad({ run, input, context, owner, signal, toolUseId, d
     }
     break
   }
-  if (await operatorIsTyping(driver)) {
+  if (await operatorIsTyping(driver, ownKeys)) {
     run.result = `${input.action} refused: ${OPERATOR_TYPING_REFUSAL}`
     run.outcome = 'failed'
     return finish()
@@ -114,9 +114,10 @@ export async function actRoad({ run, input, context, owner, signal, toolUseId, d
     run.outcome = 'failed'
     return finish()
   }
+  const perform = (): Promise<ActWords> => performAct(driver, input, plan, ready.value, signal)
   let act: ActWords
   try {
-    act = await performAct(driver, input, plan, ready.value, signal)
+    act = await (ownKeys === undefined ? perform() : postOwnKeys(driver, ownKeys, input.action === 'key', perform))
   } catch (err) {
     await driver.releaseAll()
     throw err

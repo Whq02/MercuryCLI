@@ -30,9 +30,13 @@ are resolved afresh before the act at depth 32 and 2000 elements unless you
 pass smaller `depth` or `limit` values; larger values clamp to those caps with
 a note in the result. `find` accepts the same target and
 returns matching numbered rows without an image. `ref: 7` on a mouse action
-uses row `[7]` from the latest `tree` or `find`. References are checked again
-before input; a missing element or a new tree read makes the old reference
-unusable. `root: 7` or `root: { role: "AXApplicationDialog", name: "Settings" }`
+uses row `[7]` of a `tree` or `find` of the same window, the latest or an
+earlier one. A reference stands for a place in that window and is checked again
+before input. One from the latest read acts while the tree still holds its
+element at that place, and is refused when both that element's own text and the
+text around it have changed. One from an earlier read acts only while every
+title and value of the window reads as it did at that read. A refused reference
+asks for a fresh read. `root: 7` or `root: { role: "AXApplicationDialog", name: "Settings" }`
 limits a tree or find read to that subtree; an ambiguous root takes `nth` the
 same way a target does.
 
@@ -71,10 +75,10 @@ sliders and progress bars are exempt from the strip rule. A human-verification
 checkbox below the fold is a challenge like a visible one: the captcha rule
 applies before any scroll. `tree`, `find` and `read` address such an element
 without scrolling. Two identical siblings (two “Review” buttons squashed to the
-same strip) keep separate `ref`s; once the list has changed (a row scrolled into
-view, a row added or removed anywhere above it) a `ref` asks for a fresh `find`
-instead of acting on whatever moved into its place; a `find` that matches
-nothing leaves the refs you hold in place. A `drag` names both ends as targets
+same strip) keep separate `ref`s; once their list has changed (a row scrolled
+into view, a row added or removed anywhere above them) such a `ref` asks for a
+fresh `find` instead of acting on whatever moved into its place; a `find` that
+matches nothing leaves the refs you hold in place. A `drag` names both ends as targets
 when either is scrolled out of view; a pixel end would be stale after the
 scroll.
 
@@ -104,6 +108,13 @@ use `wait` with `until` to wait for a specific control. Intermediate frames are 
 `capture: false` skips the capture, and any act, a captured sequence and a
 `wait` accept an optional `label` that names the saved image.
 With `capture: true`, `scale`, `full` and `display` describe that capture.
+Left unset, the capture after an act, a `wait`, a `focusApp` or a `sequence`
+keeps the frame and the scale of the last `screenshot` (the whole display, a
+display by its index, or the front window), so coordinates read from that
+picture still apply; a `region` screenshot does not change them, and a display
+that has since been detached is let go for the front window. A plain
+`screenshot` returns to the front window, and `full: false` does so for one
+capture.
 
 Passing `verify: true` on an act compares the tree and front window before and
 after the action, reports whether a change was observed (or if the result is
