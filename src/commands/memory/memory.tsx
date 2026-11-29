@@ -75,7 +75,7 @@ async function openInstructionFile(path: string, onDone: LocalJSXCommandOnDone):
       : editor
         ? `> $EDITOR is in effect: ${editor}`
         : '> Set $EDITOR or $VISUAL to choose the editor.'
-    onDone(`Opened ${relative}\n${editorNote}`, { display: 'system' })
+    onDone(`Opened ${relative}\n${editorNote}`, { display: 'system', markdown: true })
   } catch (error) {
     logError(error)
     onDone(`Error opening memory file: ${String(error)}`)

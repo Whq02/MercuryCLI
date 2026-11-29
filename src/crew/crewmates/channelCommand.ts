@@ -6,9 +6,9 @@ import { getFocusedSessionConnector, hasFocusedSession } from '../../engine/conn
 type ChannelKind = BoardPostRequestV1['channel']
 
 export const CHANNEL_USAGE: Record<ChannelKind, string> = {
-  general: 'usage: /general \\<text\\>',
-  team: 'usage: /team \\<name\\> \\<text\\>',
-  whisper: 'usage: /whisper \\<name\\> \\<text\\>',
+  general: 'usage: /general <text>',
+  team: 'usage: /team <name> <text>',
+  whisper: 'usage: /whisper <name> <text>',
 }
 
 const TARGET = /^@?(?:"([^"]*)"|'([^']*)'|(\S+))(?:\s+([\s\S]*))?$/

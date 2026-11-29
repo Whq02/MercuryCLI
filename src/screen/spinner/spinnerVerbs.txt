@@ -1,0 +1,4796 @@
+[desert]
+Scuttling
+Sunbaking
+Dune-running
+Mirage-testing
+Oasis-hopping
+Sidewinding
+Burrowing
+Wind-carving
+Sand-sifting
+Ridge-walking
+Shade-hunting
+Star-steering
+Cactus-counting
+Canyon-echoing
+Heat-shimmering
+Tumbleweeding
+Salt-flat-gliding
+Arroyo-tracing
+Basking
+Molting
+Dust-devilling
+Hot-footing
+Scree-skating
+Noon-crossing
+Mesa-topping
+Gulch-jumping
+Lizard-darting
+Thermal-climbing
+Sandstorm-threading
+Flint-striking
+Rim-skirting
+Glare-cutting
+Hawk-circling
+Ember-kicking
+Grit-grinding
+Salt-burnt
+Sand-slicked
+Cairn-sighting
+Wash-following
+Shale-splitting
+Updraft-riding
+Trail-scenting
+Crevice-probing
+Horizon-scanning
+Well-sounding
+Quartz-chipping
+Basin-ranging
+Kestrel-hovering
+Talus-stepping
+Spring-seeking
+Ledge-inching
+Whetstone-honing
+Dusk-pacing
+Bedrock-tapping
+Gully-scouting
+Dew-gathering
+Butte-rounding
+Tinder-shaving
+Haze-piercing
+Pebble-turning
+Crest-reaching
+Seed-winnowing
+Boulder-scaling
+Shadow-slipping
+Silt-panning
+Gale-bracing
+Track-studying
+Caravan-routing
+Well-rotating
+Cistern-filling
+Trough-draining
+Camp-striking
+Tent-pegging
+Rope-coiling
+Kiln-firing
+Pack-balancing
+Flare-watching
+Sandbag-stacking
+Granary-sealing
+Waterskin-topping
+Signal-mirroring
+Waypoint-marking
+Lantern-trimming
+Stake-driving
+Wadi-bridging
+Outpost-relieving
+Dune-shoring
+Tensorfolding
+Open-sourcing
+Flatlining
+Microsofting
+Dead-reckoning
+Pace-counting
+Azimuth-shooting
+Ripple-reading
+Barometer-tapping
+Spyglass-steadying
+Strata-logging
+Slot-squeezing
+Camel-hobbling
+Saddle-cinching
+Load-lashing
+Axle-greasing
+Canteen-rationing
+Water-caching
+Windlass-cranking
+Still-digging
+Tarp-rigging
+Fire-banking
+Boot-shaking
+Thorn-pulling
+Yak-shaving
+Bikeshedding
+Rubber-ducking
+Despaghettifying
+Spline-reticulating
+Turbo-encabulating
+Busy-waiting
+Bogosorting
+Cache-invalidating
+Thing-naming
+Fenceposting
+Div-centering
+Left-padding
+Vim-quitting
+Distro-hopping
+Thinkpadding
+Clippying
+Stack-overflowing
+Gradient-descending
+Netrunning
+Hallucinating
+Regex-regretting
+Semicolon-hunting
+Git-blaming
+Slipface-sliding
+Fennec-listening
+Wayfinding
+Abacus-clacking
+Slickrock-gripping
+Chuckwalla-wedging
+Switchbacking
+Qanat-clearing
+Haboob-outrunning
+Scorpion-glowing
+Compass-boxing
+Shaduf-swinging
+Saltating
+Creosote-wafting
+Contour-hugging
+Spoke-truing
+Virga-chasing
+Falcon-stooping
+Cholla-dodging
+Bellows-pumping
+Sandblasting
+Gazelle-pronking
+Moon-marching
+Scale-taring
+Hoodoo-sculpting
+Skink-swimming
+Triangulating
+Brazier-stoking
+Barchan-cresting
+Saguaro-pleating
+Lodestar-fixing
+Tally-notching
+Playa-skimming
+Antlion-trapping
+Crack-jamming
+Glass-annealing
+Monsoon-brewing
+Jackrabbit-zigging
+Map-folding
+Siphon-priming
+Gust-bucking
+Centipede-rippling
+Backsighting
+Loom-warping
+Night-marching
+Ocotillo-leafing
+Sextant-tilting
+Manifest-inking
+Chimneying
+Vulture-wheeling
+Astrolabe-dialing
+Rivet-peening
+Moon-silvering
+Coyote-loping
+Drift-correcting
+Coffee-roasting
+Grain-cascading
+Rattler-buzzing
+Spoor-trailing
+Cask-hooping
+Crosswind-tacking
+Beetle-trundling
+Hoodoo-weaving
+Coin-assaying
+Sunrise-gilding
+Packrat-hoarding
+Seep-dowsing
+Blade-quenching
+Sandstone-fluting
+Roadrunner-dashing
+Mile-eating
+Awning-unfurling
+Light-slanting
+Adder-shuffling
+Peak-bagging
+Winch-ratcheting
+Leeward-hunkering
+Meerkat-peering
+Reconnoitering
+Brass-burnishing
+Dawn-flushing
+Jerboa-bounding
+Overlanding
+Sluice-lifting
+Drift-plowing
+Stridulating
+Orienteering
+Signet-stamping
+Basalt-ringing
+Taproot-drilling
+Rappelling
+Copper-tinning
+Mica-glinting
+Frill-flaring
+Outriding
+Kettle-simmering
+Thunder-rumbling
+Tarantula-marching
+Bearing-taking
+Pannier-strapping
+Monolith-looming
+Lichen-greening
+Course-plotting
+Gourd-corking
+Sirocco-surging
+Sandgrouse-dipping
+Chart-unrolling
+Adobe-molding
+Blowout-scouring
+Spadefoot-waking
+Bezel-aligning
+Haggling
+Convecting
+Locust-whirring
+Needle-settling
+Bivouacking
+Refracting
+Moss-uncurling
+Zenith-clocking
+Indigo-dyeing
+Zenith-blazing
+Echolocating
+Route-blazing
+Canal-dredging
+Gypsum-crunching
+Caracal-pouncing
+Meridian-timing
+Bridle-buckling
+Daybreak-racing
+Moth-pollinating
+Distance-judging
+Clay-wedging
+Twilight-hushing
+Tongue-flicking
+Glint-catching
+Price-chalking
+Plume-billowing
+Cholla-bristling
+Plume-spotting
+Bedroll-airing
+Pass-funneling
+Termite-mounding
+Beacon-homing
+Fog-netting
+Scarp-hugging
+Quail-scurrying
+Skyline-sweeping
+Leather-tooling
+Crag-scrambling
+Cicada-pulsing
+Brink-peering
+Hoof-picking
+Gorge-howling
+Sagebrush-rustling
+Outcrop-perching
+Silk-unrolling
+Runoff-braiding
+Badger-tunneling
+Gait-matching
+Flatbread-baking
+Squall-dodging
+Wren-chattering
+Tinaja-locating
+Flume-caulking
+Midday-pulsing
+Tortoise-plodding
+Fork-choosing
+Papyrus-pressing
+Hardpan-treading
+Grid-pinning
+Crate-battening
+Bajada-striding
+Cricket-fiddling
+Survey-flagging
+Myrrh-grading
+Eddy-swirling
+Oryx-striding
+Cleft-stemming
+Guyline-tightening
+Overhang-ducking
+Hoopoe-fanning
+Piton-wedging
+Brine-skimming
+Alcove-cooling
+Agave-spiking
+Spur-mounting
+Harness-oiling
+Bolt-flashing
+Gecko-chirping
+Pitch-leading
+Sack-stitching
+Frost-lifting
+Wasp-patrolling
+Crux-unlocking
+Kindling-bundling
+Chill-settling
+Myrrh-beading
+Scarp-traversing
+Cord-splicing
+Erg-traversing
+Bighorn-clambering
+Crag-clambering
+Mule-shoeing
+Sky-wheeling
+Emu-drumming
+Hogback-straddling
+Bartering
+Furnace-braving
+Yucca-blooming
+Printf-debugging
+Yaml-indenting
+Compiler-appeasing
+Timezone-wrestling
+Cron-deciphering
+Rebase-surviving
+Tab-hoarding
+Capslock-remapping
+Dotfile-tweaking
+Backslash-doubling
+Prop-drilling
+Pixel-nudging
+Makefile-tabbing
+Monkey-patching
+Dns-propagating
+Footgun-holstering
+Linter-bargaining
+Lockfile-soothing
+Semver-debating
+Head-reattaching
+Reflog-diving
+Stash-rummaging
+Commit-squashing
+Submodule-taming
+Cors-negotiating
+Micro-optimizing
+Story-pointing
+Manpage-flipping
+Port-incrementing
+Localhost-poking
+Log-spelunking
+Build-babysitting
+Clock-mocking
+Bench-warming
+Linker-bribing
+Lifetime-juggling
+Type-coercing
+Nan-dodging
+Zero-indexing
+Kebab-casing
+Acronym-coining
+Impl-suffixing
+Crlf-stripping
+Leap-seconding
+Mojibake-decoding
+Prompt-ricing
+Pane-splitting
+History-grepping
+Shell-quoting
+Paren-closing
+Font-ligaturing
+Color-scheming
+Diff-squinting
+Cherry-picking
+Dogfooding
+Code-golfing
+Flag-plumbing
+Tree-shaking
+Zombie-reaping
+Bit-twiddling
+[desert-phrases]
+Parsing the dunes
+Hashing the oasis
+Compiling the mirage
+Encrypting the caravan
+Traversing the sandstorm
+Optimizing the pyramid
+Debugging the sphinx
+Reversing the hieroglyphs
+Fuzzing the nomad
+Injecting the scarab
+Exploiting the tomb
+Overflowing the Nile
+Obfuscating the pharaoh
+Tracing the trade routes
+Cracking the amulet
+Pwning the mummy
+Overclocking the sandglass
+Jailbreaking the labyrinth
+Ciphering the scrolls
+Shellcoding the djinn
+Bit-shifting the sundial
+Polymorphing the serpent
+Disassembling the ankh
+Hex-editing the sarcophagus
+Load-balancing the camel
+Caching the cistern
+Sandboxing the cobra
+Debouncing the jerboa
+Grepping the bazaar
+Linting the cartouche
+Diffing the strata
+Bisecting the canyon
+Cherry-picking the dates
+Tree-shaking the acacia
+Hydrating the wadi
+Pipelining the aqueduct
+Throttling the sirocco
+Buffering the haboob
+Transpiling the cuneiform
+Typechecking the tablets
+Memoizing the oracle
+Checkpointing the cairn
+Stashing the waterskin
+Tailing the jackal
+Pinging the outpost
+Polling the watchtower
+Forking the canal
+Pruning the saguaro
+Unpacking the saddlebag
+Proxying the vizier
+Symlinking the catacombs
+Benchmarking the gazelle
+Dispatching the falcon
+Compacting the adobe
+[stock]
+Thinking
+Working
+Considering
+Building
+Composing
+Drafting
+Weighing
+Checking
+Reading
+Tracing
+Digging
+Sorting
+Mapping
+Shaping
+Untangling
+Assembling
+Polishing
+Reviewing
+Testing
+Sketching
+Refining
+Connecting
+Balancing
+Measuring
+Arranging
+Distilling
+Focusing
+Combing
+Weaving
+Tuning
+Crafting
+Honing
+Reasoning
+Sifting
+Pondering
+Unpacking
+Gleaning
+Gauging
+Mending
+Charting
+Mulling
+Tidying
+Verifying
+Framing
+Tailoring
+Proofing
+Collating
+Brewing
+Threading
+Calibrating
+Writing
+Editing
+Revising
+Studying
+Solving
+Planning
+Outlining
+Inspecting
+Surveying
+Exploring
+Deciphering
+Discerning
+Clarifying
+Aligning
+Bridging
+Forging
+Carving
+Smoothing
+Tightening
+Deducing
+Reflecting
+Comparing
+Pinpointing
+Diagnosing
+Auditing
+Phrasing
+Designing
+Stitching
+Binding
+Blending
+Merging
+Layering
+Tallying
+Proving
+Appraising
+Simplifying
+Fathoming
+Uncovering
+Gathering
+Tracking
+[quicksilver]
+Quicksilver
+Molten
+White-hot
+Full tilt
+No brakes
+Sparks up
+Live wire
+Heat rising
+Straight through
+Zero drag
+Flat out
+Blue flame
+Hot iron
+Open throttle
+Clean strike
+Flash point
+Redlining
+Steel ringing
+Razor-edged
+Afterburner
+Spooling up
+On the anvil
+Hammer and tongs
+Quench hiss
+Plasma arc
+Overdrive
+On rails
+Carbide bite
+In the crucible
+Blast furnace
+Hollow-ground
+Peak torque
+All cylinders
+Bellows roaring
+Slipstream
+Needle pinned
+Drop-forged
+Lathe humming
+Passing lane
+Incandescent
+Revs surging
+Turbine thrum
+Foundry pour
+Case-hardened
+Spring-loaded
+Blistering
+High gear
+Pedal down
+Frictionless
+Supersonic
+Whipcrack
+Meteor streak
+Tungsten core
+Diamond-tipped
+Slicing air
+Shear force
+Cold-rolled
+[quicksilver-code]
+Shipping heat
+Diff on fire
+Green across
+Branch ablaze
+Bytes at speed
+Stack lit
+Cursor blur
+Compile and go
+Hot path
+Build glowing
+Keys smoking
+Pipe at pressure
+Patch in flight
+Shell at a sprint
+Loop at a boil
+Diff still warm
+Regex at a run
+Fans spinning up
+Branch at a gallop
+Klepping high-grade chrome
+JIT kicking in
+Flamegraph climbing
+Heatsink earning keep
+Binary on the anvil
+SIMD lanes blazing
+L1 cache sizzling
+Silicon pulling watts
+Clock pinned high
+Linker arcing bright
+Typecheck at a tear
+Kernel in top gear
+Bytecode in overdrive
+Cores on afterburner
+Sockets crackling live
+Codegen at full roar
+Toolchain revving up
+Ring buffer whirring
+Opcodes streaking by
+Bus wide open
+Bench needle surging
+Callgraph flaring up
+Tokens at full clip
+Source on the forge
+Packets skimming low
+Parser hitting stride
+Threads humming taut
+Thermals ramping steep
+Sandbox simmering
+Daemon in slipstream
+Syscalls whipping by
+Grep racing deep
+Lexer slicing swift
+AST catching air
+Fibers zipping free
+Router banking hard
+Stdout pouring hot
+Pointers flying true
+Registers stoked red
+Cycles hammering on
+Queue barreling ahead
+[quicksilver-flow]
+Talk less, ship more
+Heads down, wheels up
+One take, no rehearsal
+Fast hands, clean lines
+Momentum is the plan
+Straight line to done
+Eyes up, hands fast
+Nothing cools until it ships
+Two hands, one direction
+Every key pulling weight
+Fencing the wolves
+Chippin' in
+Never idle, never frantic
+All signal, no theater
+Look close, move once
+Calm pulse, brisk tempo
+Quick shift, no grind
+No ceremony, pure craft
+Spot the gap, thread it
+In the pocket, on the gas
+Smooth cadence, no stutter
+Cold start, instant pace
+True vector, no drift
+Clutch in, next gear
+Lean in, clip the apex
+High voltage, low chatter
+Short runway, steep climb
+No dead air, keep rolling
+Direct drive, no slip
+No fuss, just throughput
+Steady wrist, swift ink
+Firm grip, loose shoulders
+No preamble, right in
+Set the rhythm, eat miles
+[any]
+Skittering
+Scampering
+Swerving
+Crouching
+Slinking
+Uncoiling
+Scattering
+Pronghorn-bolting
+Ibex-edging
+Sandcat-stalking
+Addax-trekking
+Springbok-arcing
+Coachwhip-gliding
+Scarab-rolling
+Harvester-hauling
+Nighthawk-sweeping
+Swift-scything
+Courser-sprinting
+Onager-galloping
+Bobcat-sidling
+Jackal-trotting
+Ringtail-leaping
+Serval-springing
+Caracara-cruising
+Raven-soaring
+Owl-ghosting
+Whiptail-streaking
+Kingsnake-weaving
+Mamba-streaming
+Velvet-ant-bustling
+Desert-hare-veering
+Puma-prowling
+Kudu-hurdling
+Camel-ambling
+Ranging the red flats
+Spiraling on warm air
+Pacing the salt rim
+Hugging the cool shade
+Keeping low to rock
+Spotting from the crag
+Feathering the crosswind
+Catching morning lift
+Cutting across the wash
+Slipping between boulders
+Bounding over hardpan
+Skimming the alkali
+Crossing on padded paws
+Treading light on crust
+Darting between shadows
+Dune-singing
+Sand-creeping
+Wind-rippling
+Slipface-shearing
+Lee-drifting
+Crest-combing
+Erg-rolling
+Yardang-carving
+Ventifact-polishing
+Crust-heaving
+Salt-blooming
+Playa-cracking
+Pediment-sweeping
+Pinnacle-crowning
+Chasm-spanning
+Fissure-wedging
+Saddle-crossing
+Notch-threading
+Obsidian-flaking
+Rill-etching
+Dry-lightning-arcing
+Heat-wavering
+Mirage-bending
+Simoom-riding
+Thermal-welling
+Vortex-spinning
+Starfield-wheeling
+Crossing the salt crust
+Following the red strata
+Leaning into the gale
+Threading the slot wall
+Rounding the sandstone arch
+Tracing the dry riverbed
+Walking the shadow line
+Outpacing the dust wall
+Slicing through dry haze
+Breaking over the crest
+Sun-dialing
+Gnomon-casting
+Back-bearing
+Range-finding
+Milestone-tallying
+League-pacing
+Shadow-clocking
+Star-hopping
+Drift-logging
+Stirrup-adjusting
+Cairn-stacking
+Trail-breaking
+Switchback-gaining
+Aquifer-tracing
+Bazaar-threading
+Smoke-signaling
+Holding the north star
+Keeping the sun at back
+Sighting across two cairns
+Turning the sand clock
+Unrolling the trade map
+Stepping off the leagues
+Marking the dry well
+Clearing the qanat mouth
+Flagging the safe ford
+Banking coals for night
+Tuning the heliograph
+Catching the trade wind
+Smelting
+Annealing
+Tempering
+Brazing
+Soldering
+Swaging
+Amalgamating
+Quicksilver-pouring
+Crucible-skimming
+Bloom-hammering
+Tuyere-blasting
+Forge-welding
+Brine-hardening
+Straw-tempering
+Steel-bluing
+Pattern-welding
+Mercury-pooling
+Amalgam-silvering
+Glass-marvering
+Parison-blowing
+Spark-showering
+Drawing out hot steel
+Skimming the silver dross
+Watching the temper color
+Listening for the anvil ring
+Turning red iron on the horn
+Tilting the glowing ladle
+Coaxing a clean weld
+Holding cherry heat
+Working at lemon heat
+Checking the spark stream
+Pumping the forge fire
+Sweating a brass joint
+Folding steel on steel
+Chasing fine silver
+Quicksilver on glass
+Liquid mirror rising
+Anvil singing clear
+Alloy running bright
+Mortising
+Dovetailing
+Plane-shaving
+Adze-hewing
+Mallet-tapping
+Chisel-paring
+Blade-truing
+Bench-planing
+Escapement-tuning
+Mainspring-winding
+Pinion-cutting
+Pendulum-regulating
+Lens-figuring
+Prism-aligning
+Crosshair-bisecting
+Level-bubbling
+Spirit-leveling
+Shuttle-flying
+Warp-tensioning
+Lead-justifying
+Shaving a curl of cedar
+Checking the square twice
+Snapping a taut chalk line
+Feeling for zero backlash
+Squaring the reference face
+Sweeping the dial gauge
+Tapping the mortise tight
+Winding the brass spring
+Paring to the knife line
+Measuring to a hair
+Honing to a clean wire
+Cutting clean to the line
+Full bore
+Wide open
+Dead level
+Clean burn
+Zero slack
+Taut as wire
+Flywheel spinning
+Pistons drumming
+Gears meshing
+Sprocket biting
+Chips flying
+Sparks trailing
+Arc steady
+Heat-treated
+Plumb-true
+Dead-square
+Glass-smooth
+Full-stride
+Full steam
+Under power
+At cruise
+In the groove
+On the boil
+In fifth gear
+At full song
+Under full sail
+Skimming wake
+Cutting clean air
+Splitting the wind
+Drafting close
+Dynamo purring
+Pulse crisp
+Mercurial
+Voltaic
+Galvanic
+Moving like mercury
+Cache lines warm
+Prefetcher running ahead
+ALU churning bright
+Crystal oscillating true
+Quartz keeping the beat
+Die running cool and fast
+Heatpipes pulling hard
+Buffers turning over
+Sockets pulling steady
+Datagrams skimming low
+Handshake in rhythm
+Runqueue moving brisk
+Event loop turning
+Stack frames nimble
+Call stack humming
+Unroller opening up
+Vectorizer firing wide
+Runtime cruising smoothly
+VM spinning light
+Trie branching fast
+Graph walking deep
+State machine stepping
+Checksum rolling fast
+Cipher wheel turning
+Journal appending steady
+Cursor gliding across
+PTY streaming live
+Descriptors lined up
+Trampolining
+Currying
+Hoisting
+Monomorphizing
+Desugaring
+Interning
+Constant-folding
+Tail-calling
+Batching
+Preallocating
+Rehashing
+Overlapping
+Stringifying
+Linearizing
+Tombstoning
+Off-by-one-spotting
+Edge-casing
+Scope-narrowing
+Byte-aligning
+Bitmask-shifting
+Struct-packing
+Padding-shaving
+Header-slimming
+Race-fencing
+Deadlock-dodging
+Livelock-breaking
+Backoff-jittering
+RFC-consulting
+Spec-lawyering
+Corner-smoothing
+Invariant-holding
+Boundary-checking
+Guard-clausing
+Tail-recursing
+Epoch-bumping
+DST-untangling
+Grapheme-splitting
+BOM-peeling
+Newline-unifying
+Whitespace-sweeping
+Brace-balancing
+Bracket-pairing
+Quote-escaping
+Heredoc-closing
+Glob-resolving
+Hex-dumping
+Base64-peeking
+UUID-minting
+Config-tidying
+Env-scoping
+Arg-parsing
+ANSI-styling
+Box-drawing
+Scrollback-taming
+Keychord-binding
+Dep-pruning
+Version-pinning
+Tarball-unrolling
+Archive-sifting
+Hotspot-hunting
+Alloc-trimming
+Stream-chunking
+Iterator-zipping
+Generator-yielding
+Salting the playa
+Rebasing the meridian
+Serializing the papyrus
+Bundling the frankincense
+Minifying the obelisk
+Normalizing the equinox
+Mirroring the salt flat
+Routing the monsoon
+Multiplexing the heliograph
+Rate-limiting the gale
+Garbage-collecting the scree
+Reconciling the star chart
+Syncing the hourglass
+Polling the barometer
+Tracing the dry wash
+Sourcing the artesian well
+Loop-unrolling the scroll
+Interpolating the twilight
+Sampling the sandstone
+Journaling the crossing
+Decrypting the wind script
+Lexing the cliff face
+Linking the waystations
+Hot-reloading the lantern
+Prefetching the skyline
+Coalescing the quicksilver
+Marshaling the convoy
+Paging the almanac
+Diffing the shadow lines
+Mutexing the watering hole
+Broadcasting the signal fire
+Undervolting the noon sun
+Canarying the desert pass
+Benchmarking the roadrunner
+Compiling the ephemeris
+Decompiling the ruins
+Transpiling the glyphs
+Typechecking the ledger
+Sharp edge, light touch
+Quiet shop, red iron
+Keen eye, steady hand
+Measure twice, move swift
+Clear sight, sure footing
+Cold head, hot forge
+Eyes ahead, hands moving
+Quiet craft, sharp work
+Bright brass, oiled gears
+Open road, steady hum
+Hot metal, cool patience
+True north, brisk wind
+Hands in the work
+Mind on the edge
+Ear to the rail
+Heels down, eyes forward
+Keep the wheel turning
+Keep the iron moving
+Steady on the blade
+Hold the groove, stay loose
+Work the grain, not against
+Trust the plumb line
+Follow the silver thread
+Stay ahead of the heat
+Cut where the chalk falls
+Quick as liquid silver
+[thinking]
+Mirage-filtering
+Wind-reckoning
+Route-weighing
+Grade-judging
+Oasis-verifying
+Vector-plotting
+Locking on the lodestar
+Checking true north
+Judging the crossing
+Ruling out a mirage
+Estimating the grade
+Sizing up the canyon
+Gauging the headwind
+Finding the low saddle
+Picking the dry ford
+Fixing the azimuth
+Testing the water sign
+Calculating the water margin
+Eyeing the weather line
+Sorting spring from haze
+Weighing ridge against wash
+Weighing sand against stone
+Placing the next waypoint
+Ledge-sounding
+Coyote-sizing
+Jackal-pausing
+Viper-coiling
+Testing the salt crust
+Feeling for a cold draft
+Listening for runoff
+Pausing on the rimrock
+Watching the hawk thermal
+Minding the undercut bank
+Tracing the lizard sign
+Checking the rockfall line
+Tracing where the wash splits
+Sensing the updraft turn
+Watching the anthill stir
+Studying the weathered joint
+Gauging the scree slope
+Tracing the wind-cut seam
+Judging the jump across
+Eyes on the narrow pass
+Backtracking the labyrinth
+Pruning the mirage
+Simulating the flash flood
+Evaluating the astrolabe
+Decompiling the obelisk
+Graphing the wadis
+Short-circuiting the maze
+Toposorting the tombs
+Folding the meridian
+Reducing the canyon
+Partitioning the desert
+Heapifying the dunes
+Type-inferring the glyphs
+Verifying the star chart
+Fuzz-testing the compass
+Walking the ruin tree
+Pathfinding the salt pan
+A-starring the dunes
+Cycle-checking the aqueduct
+Null-checking the cistern
+Quantifying the sandglass
+Triangulating the obelisks
+Interpolating the cairns
+Optimizing the ridge trail
+Unifying the clay tablets
+Cross-checking the tally
+Profiling the camel gait
+Unwinding the desert stack
+Scoring the canyon routes
+Ranking the safe passes
+Checking the dune invariant
+Touchstone-testing
+Skimming the dross
+Judging the heat color
+Checking the fracture grain
+Zeroing the assay balance
+Weighing to the grain
+Quicksilver finding level
+Letting the melt clarify
+Gauging the crucible heat
+Checking the flux mix
+Judging the quench window
+Eyeing the quench bath
+Assaying the bullion
+Balancing the beam
+Checking the fulcrum
+Finding the melting point
+Listening to the furnace hum
+Weighing copper against tin
+Checking the mercury meniscus
+Watching the bead coalesce
+Holding heat at threshold
+Panning for true grain
+Distilling the amalgam
+Retorting the quicksilver
+Checking the draft angle
+Letting the scale settle
+Judging the forge draft
+Testing the iron cold
+Caliper-gauging
+Lens-focusing
+Escapement-timing
+Taper-checking
+Truing the straightedge
+Sighting down the board
+Centering the bubble
+Focusing the brass loupe
+Testing the plumb line
+Sighting along the string
+Laying out the mortise
+Stepping off the arc
+Finding the true center
+Counting the pinion teeth
+Timing the balance wheel
+Studying the gear ratio
+Sizing the keystone
+Gauging the camber
+Holding the tolerance
+Checking the scale ratio
+Plotting the vanishing point
+Testing the loom tension
+Collimating the mirror
+Aligning the crosshair
+Balancing the gimbal
+Measuring the diagonal
+Checking the three-four-five
+Gauging the spring tension
+Tracing the spline curve
+Checking the invariant
+Cornering the edge case
+Walking the call graph
+Tracing the causal chain
+Ruling out a cycle
+Weighing the tradeoff
+Untangling the state tree
+Tracking the data flow
+Proving the base case
+Guarding the loop bound
+Hunting the counterexample
+Mapping the state space
+Narrowing the search space
+Verifying the postcondition
+Following the control path
+Scanning for a race window
+Ordering the lock sequence
+Avoiding a deadlock
+Testing the boundary value
+Walking the type lattice
+Untangling ownership
+Mapping the failure modes
+Isolating the root cause
+Slicing the problem space
+Splitting the case analysis
+Holding the whole graph
+Simulating the state shift
+Stepping through the branch
+Mentally running the loop
+Dry-running the logic
+Minding the null branch
+Handling the empty case
+Auditing the index math
+Settling the tie-breaker
+Weighing time against space
+Bounding the worst case
+Ruling out starvation
+Modeling the retry path
+Mapping the fallback tree
+Proving idempotency
+Verifying the atomicity
+Tracing the side effects
+Containing the blast radius
+Minimizing the surface area
+Finding the clean seam
+Choosing the right boundary
+Loosening the coupling
+Collapsing the special cases
+Eliminating dead branches
+Pruning the decision tree
+Chasing the hidden dependency
+Mapping the ripple effect
+Verifying the wire contract
+Rehearsing the migration
+Mapping the error path
+Weighing two designs
+Comparing the abstractions
+Questioning the assumption
+Poking holes in the plan
+Stress-testing the premise
+Reversing the implication
+Closing the logic gap
+Finding the missing lemma
+Proving termination
+Confirming convergence
+Tracing the recursion depth
+Simplifying the expression
+Working the truth table
+Edge-case-probing
+Assumption-poking
+Off-by-one-dodging
+Whiteboard-staring
+Spec-weighing
+Option-pruning
+Corner-casing
+Mental-compiling
+Hand-simulating
+Desk-checking
+Table-tracing
+State-juggling
+Scope-trimming
+Complexity-budgeting
+Invariant-proving
+Heisenbug-stalking
+Race-tracing
+Livelock-dodging
+Unicode-minding
+Epsilon-picking
+Sentinel-picking
+Schema-mulling
+Contract-weighing
+Interface-shaping
+Boundary-drawing
+Dependency-untying
+Cycle-breaking
+Fan-out-mapping
+Bottleneck-sniffing
+Hotspot-eyeing
+Backoff-tuning
+Timeout-sizing
+Retry-scoping
+Fallback-plotting
+Rollback-planning
+Failure-modeling
+Chaos-simulating
+Threat-modeling
+Risk-bounding
+Pitfall-scouting
+Subtlety-mulling
+Scope-guarding
+Overkill-pruning
+Bloat-refusing
+Cleverness-resisting
+Simplicity-hunting
+Premise-challenging
+First-principling
+Root-causing
+Onion-peeling
+Rabbit-hole-sizing
+Side-quest-declining
+Napkin-mathing
+Back-of-envelope math
+Big-O-eyeballing
+Stack-depth-gauging
+Pointer-chasing
+Closure-untangling
+Callback-flattening
+Async-ordering
+Reentrancy-checking
+Split-brain-guarding
+Partition-reasoning
+Quorum-reckoning
+Precedence-checking
+Mutation-tracing
+Lazy-eval-tracing
+Check twice, commit once
+Find the seam, follow it
+Hold the map, pick a line
+Clear head, sharp angle
+Weigh first, strike second
+Sound the ground first
+Name the snag, then clear it
+Cut the noise, keep the bone
+Zoom out, find the hinge
+See the whole, move one piece
+Test the ledge, then step
+Trust the math, check edges
+Pause the hand, run the proof
+Follow wires, not rumors
+Doubt the easy answer
+Question the clean story
+Check shadows, not glare
+One clean cut beats ten
+Rule out fog, keep bedrock
+Hold tension, find the key
+No guessing, check the math
+Find the fulcrum, then lift
+Look twice at the quiet part
+Check the join, not the paint
+Sight the line before the saw
+Verify the floor, then jump
+Hold two ideas, weigh both
+Three angles, one truth
+Drop the decoy, take the root
+No leap without a landing
+Count the steps before moving
+Keep the crux in view
+Eyes on the load-bearing wall
+Find what holds, trust that
+Look past the loud symptom
+Follow the real constraint
+Narrow the field, lock on
+Cull the weak hypothesis
+Let the false lead fade
+Map the corner, then bank
+Check the blind spot first
+Weigh the cost, not the gloss
+Sort signal from glare
+Press where the logic bends
+Look for the silent failure
+Assume the edge will bite
+Plan for the cold path
+Keep the invariants close
+Walk the maze in the head
+Hold the shape, trim excess
+Before the cut, the chalk
+First the map, then the miles
+Unknotting the riddle
+Turning the cipher wheel
+Sliding the abacus beads
+Threading the labyrinth
+Following the red thread
+Weighing the feather
+Testing the cipher key
+Matching the wax seal
+Deciphering the margin note
+Puzzling out the inscription
+Lining up the dial rings
+Turning the puzzle box
+Working the tumblers
+Finding the hidden latch
+Testing the false bottom
+Decoding the star wheel
+Matching the broken shard
+Piecing the ostracon
+Tracing the faded ink
+Holding vellum to the lamp
+Weighing the gambit
+Guarding the back rank
+Sifting the alibis
+Checking the timeline
+Eliminating the impossible
+Ruling out the red herring
+Questioning the motive
+Pulling the loose string
+Connecting the chalk marks
+Pinning the clues together
+Reconciling the ledger
+Balancing the tallies
+Hunting the missing entry
+Auditing the seal marks
+Comparing two manuscripts
+Tracing the scribe drift
+Turning the brass orrery
+Mapping the gear train
+Working the magic square
+Balancing the equation
+Solving for the unknown
+Isolating the variable
+Proving by contradiction
+Back-chaining the proof
+Untwisting the knot
+Finding the slack loop
+Tracing the braid back
+Decoding the signal flags
+Matching the keyway
+Sitting with the koan
+Pondering the omen
+Sorting runes from noise
+Translating the cartouche
+Tracing the lineage
+Mapping the hidden chamber
+Inferring
+Reckoning
+Surmising
+Ruminating
+Cogitating
+Deliberating
+Contemplating
+Formulating
+Triaging
+Factoring
+Zeroing in
+Winnowing the chaff
+Letting the sediment clear
+Stripping to bedrock
+Cutting through the glare
+Boiling down the crux
+Distilling the essence
+Parting signal from static
+Holding the big picture
+Stepping back a pace
+Turning the problem over
+Rotating the puzzle
+Looking from the other rim
+Testing from the far side
+Drawing the clean line
+Finding the simplest cut
+Shaving off the excess
+Paring away the noise
+Shedding the dead weight
+Asking the sharper question
+Inverting the problem
+Working from first stone
+Checking the foundation
+Testing the keystone idea
+Finding the pivot point
+Seeking the hidden axle
+Letting the fog lift
+Sorting fact from guess
+Weighing the quiet option
+Sizing up the real snag
+Naming the actual blocker
+Following the faint wire
+Holding two truths at once
+Reconciling the clash
+Resolving the tension
+Centering on the crux
+Peeling back the veneer
+Sounding the deep water
+Gauging the undercurrent
+Sitting with the anomaly
+Minding the contradiction
+Respecting the odd clue
+Noticing what is missing
+Probing the quiet premise
+Sifting out the core
+Wind-tasting
+Dust-reading
+Tremor-sensing
+Track-aging
+Sun-sighting
+Shadow-gauging
+Measuring twice
+[responding]
+Inscribing
+Reed-inking
+Stylus-pressing
+Scroll-filling
+Ledger-inking
+Gall-dipping
+Slate-chalking
+Folio-penning
+Cartouche-carving
+Glyph-cutting
+Sandstone-etching
+Quill-scratching
+Inkpot-dipping
+Margin-noting
+Rubric-inking
+Colophon-signing
+Dispatch-penning
+Codex-filling
+Nib-gliding
+Calligraphing
+Illuminating
+Scribing the reply
+Inking the papyrus
+Penning the dispatch
+Ruling the ledger
+Dipping the reed pen
+Pouring black gall ink
+Scratching fine runes
+Carving clean letters
+Tracing crisp glyphs
+Laying straight columns
+Entering the daybook
+Posting the caravan log
+Scribing the decree
+Setting the colophon
+Glossing the margin
+Pressing cuneiform
+Fresh slate, sharp chalk
+Heliographing
+Mirror-flashing
+Smoke-puffing
+Horn-sounding
+Drum-beating
+Courier-sending
+Pigeon-loosing
+Heralding
+Proclaiming
+Broadcasting
+Calling across the canyon
+Flashing the brass mirror
+Sounding the brass horn
+Thumping the hide drum
+Flashing sun off brass
+Carrying word to camp
+Die-stamping
+Coin-striking
+Plate-etching
+Brass-engraving
+Mold-pouring
+Ingot-casting
+Medal-minting
+Punch-lettering
+Mercury-pouring
+Burin-cutting
+Minting the answer
+Pouring bright silver
+Casting molten type
+Striking clean brass
+Etching the bright plate
+Punching steel letters
+Casting the fresh slug
+Pressing the brass hallmark
+Streaming liquid metal
+Stamping the serial plate
+Quicksilver into the groove
+Molten silver hitting mold
+Burin curling bright brass
+Quicksilver down the channel
+Typesetting
+Letterpressing
+Galley-pulling
+Chase-locking
+Forme-inking
+Platen-pressing
+Quire-folding
+Proof-pulling
+Slug-setting
+Quoin-tightening
+Letter-spacing
+Line-justifying
+Page-imposing
+Broadsheet-printing
+Block-printing
+Pamphlet-stitching
+Rolling fresh black ink
+Inking the woodblock
+Kerning the display line
+Creasing the crisp folio
+Paginating the quire
+Hanging wet proofs to dry
+Sorting type into line
+Leading between the lines
+Binding fresh sheets tight
+Punching the ledger holes
+Press arm swinging down
+Ink roller spinning dark
+Black ink on cream stock
+Margins squared and ruled
+Sheets flying off the drum
+Brass rules framing prose
+Telegraphing
+Key-tapping
+Relay-pulsing
+Ticker-clacking
+Radio-keying
+Chime-striking
+Tapping the brass key
+Punching clean paper tape
+Unspooling the ticker strip
+Wiring the reply through
+Pulsing down the copper line
+Shooting the brass capsule
+Sending down the air tube
+Carrying clean tone
+Printing on narrow tape
+Spooling out the dispatch
+Tapping clean rhythm
+Modulating the bright carrier
+Firing the spark gap
+Ringing down the trunk
+Beaming on clean frequency
+Relay clacking steady
+Carrier holding clear tone
+Dots and dashes flying true
+Key down, line live
+Streaming
+Flushing
+Line-wrapping
+Block-formatting
+Bullet-listing
+Backtick-fencing
+Cursor-marching
+Caret-gliding
+Newline-dropping
+Rune-emitting
+Snippet-fencing
+Text-streaming
+Code-highlighting
+Flushing the line buffer
+Streaming live chunks
+Painting fresh glyphs
+Stepping the cursor across
+Wrapping to column width
+Rendering crisp markdown
+Dropping clean newlines
+Indenting the clean list
+Printing straight to glass
+Unbuffering the reply
+Laying out the markdown
+Rendering the fenced block
+Buffer draining steady
+Cursor sweeping line to line
+Stdout flowing clear
+Terminal scrolling smooth
+Markdown locking into shape
+Frame by frame onto screen
+Line buffer emptying live
+Streaming the oasis
+Draining the water clock
+Rendering the mirage
+Printing the sandstone
+Formatting the tablets
+Serializing the scroll
+Emitting the smoke plume
+Broadcasting the bazaar
+Echoing the dry gorge
+Wrapping the caravan log
+Encoding the papyrus
+Piping the sandstone gorge
+Exporting the ledger
+Spooling the parchment
+Publishing the decree
+Pushing the dispatch
+Marshaling the caravan
+Pretty-printing the runes
+Streaming the sandglass
+Highlighting the sandstone
+Tabulating the bazaar
+Rendering the sundial
+Outputting the oracle
+Echoing across the playa
+Buffering the reply scroll
+Stringifying the sphinx
+Formatting the obelisk
+Quoting the desert sage
+Templating the clay seal
+Fencing the cuneiform
+Laying out the star chart
+Paginating the codex
+Bulleting the caravan list
+Delivering the ink pouch
+Broadcasting from the mesa
+Pushing to the watchtower
+Flushing the qanat
+Unrolling the byte stream
+Inking the raw stdout
+Chiseling the markdown
+Engraving the code block
+Etching the byte stream
+Casting the output frame
+Minting the clean reply
+Stamping the response wax
+Pressing the live transcript
+Sealing the reply payload
+Calling down the stdout
+Beaming across the dunes
+Keying out the desert wire
+Spooling the brass tape
+Inking the terminal scroll
+Ruling the output table
+Carving the fenced snippet
+Pouring the reply stream
+Soldering the clean prose
+Burnishing the plain text
+Annealing the clean copy
+Tempering the answer text
+Gilding the markdown head
+Chalking the stdout slate
+Stitching the output folio
+Folding the byte dispatch
+Lighting the reply beacon
+Sounding the answer horn
+Releasing the reply hawk
+Flagging the clean output
+Typesetting the desert log
+Lettering the terminal sign
+Waxing the response scroll
+Pressing the stdout clay
+Streaming silver into text
+Casting bytes into prose
+Ink running hot
+Prose in slipstream
+Prose at full throttle
+Cursor laying track
+Output off the die
+Answer in flight
+Stream at full boil
+Copy coming off warm
+Caret burning bright
+Chunks streaking home
+Text on the straightaway
+Dispatch tearing downrange
+Markdown flowing live
+Prose pouring bright
+Output at full pressure
+Output in overdrive
+Buffer wide open
+Lines humming fast
+Words off the anvil
+Script flowing molten
+Printout still steaming
+Copy snapping crisp
+Sentences falling clean
+Plain text at speed
+Prose catching tailwind
+Ink flying off nib
+Signal blazing clear
+Heliograph firing crisp
+Courier riding hard
+Scroll unrolling fast
+Caret clipping along
+Reply off the forge
+Words struck in silver
+Live wire, clear answer
+Direct to glass
+Straight to stdout
+Live off the nib
+Hot off the platen
+Fresh off the key
+Straight from the pour
+Copy in full flow
+Prose in full flight
+Delivery at pace
+Plain words, clean order
+Sharp prose, zero filler
+Straight answer, wet ink
+Clean page, even hand
+Lead with the answer
+No throat-clearing
+Cut the windup, speak plain
+Say what matters, stop there
+One claim per sentence
+Crisp verbs, lean nouns
+Plain speech, cold iron
+Ink to paper, no detour
+Straight from nib to page
+Clear voice, steady tempo
+Every word earning rent
+Tight prose, open margins
+Speak straight, write true
+Answer first, notes after
+Keep it brief, keep it real
+Say it once, say it clear
+Lean prose, high signal
+No hedges, plain facts
+Open scroll, plain terms
+No detours, straight copy
+Flat truth, neat columns
+Fewer words, brighter point
+Clear point, clean break
+No smoke, clear signal
+Bold heads, lean paragraphs
+Crisp dispatch, no lag
+True copy, no varnish
+Clear stream, no static
+Bright prose, clean glass
+Clean slate, crisp words
+No flourish, clean type
+No fat in the prose
+Lead out front, proof behind
+Short burst, clear message
+Clear thread, clean prose
+Level voice, exact words
+Ink down, voice clear
+Cold type, straight talk
+Strong lead, lean prose
+Ink wet, point sharp
+Hard facts, cool ink
+Clean wire, plain message
+Answering
+Replying
+Explaining
+Reporting
+Narrating
+Summarizing
+Detailing
+Delivering
+Relaying
+Wordsmithing
+Voicing
+Typing back
+Jotting
+Scribing
+Footnoting
+Chronicling
+Headlining
+Paginating
+Briefing
+Dictating
+Transcribing
+Expounding
+Elucidating
+Spelling it out
+Putting it plainly
+Setting it forth
+Laying it out
+Walking through the steps
+Speaking plainly
+Reporting back
+Getting it on the page
+Putting ink to page
+Setting down the facts
+Laying out the details
+Walking through the why
+Giving the short version
+Giving the full rundown
+Sharing the findings
+Calling out the specifics
+Showing the full picture
+Setting out the trade-offs
+Laying down the answer
+Stating the plain facts
+Breaking it down cleanly
+Putting words on glass
+Filing the field report
+Giving the straight answer
+Setting it in black and white
+Putting it on the screen
+Setting lead type
+Pulling clean sheets
+Sounder-clicking
+Typebar-striking
+Closing the code fence
+Aligning the table pipes
+Pushing bytes to glass
+Fair hand, clean page
+[preparing]
+Flux-brushing
+Crucible-loading
+Billet-clamping
+Die-preheating
+Ingot-staging
+Sprue-cutting
+Coke-bedding
+Ladle-warming
+Swage-warming
+Solder-tinning
+Stock-chalking
+Steel-soaking
+Edge-dressing
+Center-punching
+Amalgam-mixing
+Ore-roasting
+Ember-feeding
+Grit-grading
+Tang-tapering
+Rivet-heating
+Chisel-keening
+File-chalking
+Shim-fitting
+Alloy-batching
+Mold-venting
+Pattern-dusting
+Quench-warming
+Tallow-swabbing
+Collet-seating
+Arbor-pressing
+Melt coming to pour
+Tongs on the bar
+Iron coming to yellow
+Ladle tilted, ready
+Torch tuned to neutral
+Brine stirred for the dip
+Sparks poised on the wheel
+Scribe line gleaming blue
+Anvil clear, hammer up
+Hunk-shaping
+Diff-drafting
+Anchor-pinning
+Splice-lining
+Indent-matching
+Cursor-parking
+Symbol-binding
+Guard-wrapping
+Branch-grafting
+Return-shaping
+Field-mapping
+Method-stubbing
+Route-binding
+Loop-bounding
+Syntax-nesting
+Scope-fencing
+Error-routing
+Change-batching
+Edit-penciling
+Callsite-stitching
+Test-scaffolding
+Spec-drafting
+Assert-framing
+Carving the hunk
+Marking the cut lines
+Locking the line range
+Scribing a clean delta
+Setting the splice points
+Tucking in the import
+Laying out the rewrite
+Closing every delimiter
+Mapping old lines to new
+Trimming the diff to bone
+Grafting the helper in
+Folding the helper clean
+Flag-stacking
+Arg-quoting
+Pipe-chaining
+Regex-tuning
+Env-exporting
+Heredoc-framing
+Path-resolving
+Root-anchoring
+Payload-packing
+Query-building
+Switch-flipping
+Subshell-boxing
+Shebang-capping
+Stderr-routing
+Stdout-teeing
+Pipeline-laying
+Command-forging
+Script-drafting
+Escape-guarding
+Backtick-taming
+Target-picking
+Probe-staging
+Call-assembling
+Depth-capping
+Limit-clamping
+Retry-budgeting
+Backoff-pacing
+Scratch-staging
+Composing the command
+Stringing the flags
+Splicing the stream stages
+Wiring stdin to stdout
+Escaping the wildcards
+Scoping the glob tight
+Setting the working dir
+Passing the clean env
+Lining up the invocation
+Drafting the one-liner
+Pinning the absolute path
+Folding stderr inline
+Anchoring the regex edges
+Shaping the grep filter
+Linking the pipe stages
+Trimming the match mask
+Bounding the run window
+Lumber-grading
+Kerf-marking
+Mortise-laying
+Tenon-marking
+Saw-setting
+Plane-tuning
+Blade-stropping
+Mortar-mixing
+Plaster-slaking
+Gesso-priming
+Template-tracing
+Needle-threading
+Bobbin-winding
+Awl-pricking
+Glass-scoring
+Course-stringing
+Footing-staking
+Trammel-swinging
+Compass-arcing
+Story-sticking
+Mallet-hefting
+Veneer-matching
+Knot-dodging
+Test-clamping
+Biscuit-slotting
+Snapping the chalk line
+Checking for square
+Setting the miter gauge
+Walking the brass dividers
+Honing the iron flat
+Sighting down the grain
+Waxing the linen thread
+Clamping the stop block
+Locking the rip fence
+Laying out the dovetails
+Pressing the crease flat
+Knife-walling the joint
+Pulling the string line taut
+Truing the reference edge
+Sweeping the bench clear
+Halter-knotting
+Girth-checking
+Stirrup-sizing
+Yoke-pinning
+Mat-rolling
+Canteen-filling
+Satchel-packing
+Pouch-stringing
+Spice-sealing
+Wick-soaking
+Torch-pitching
+Windbreak-staking
+Ridgepole-lifting
+Halyard-reeving
+Bowline-tying
+Route-chalking
+Pass-charting
+Well-priming
+Bucket-roping
+Sunshade-pitching
+Sundial-aligning
+Hourglass-turning
+Pack-trimming
+Cargo-manifesting
+Saddling up for the ridge
+Stoppering the clay jars
+Hitching the lead team
+Weighing the saddle load
+Priming the brass lamp
+Chocking the cart wheels
+Filling the travel flasks
+Whipping the rope ends
+Cinched tight for the pass
+Tallying the caravan gear
+Prepping the night lanterns
+Stacking the camel bales
+Setting the morning bearing
+Staging packs at the gate
+Balancing left and right
+Muffling the pack bells
+Quill-nibbing
+Pigment-mulling
+Vellum-pouncing
+Margin-pricking
+Galley-justifying
+Slug-casting
+Form-imposing
+Brayer-rolling
+Roller-inking
+Plate-grounding
+Plate-smoking
+Burin-sharpening
+Wax-sealing
+Nib-dipping
+Nib-slitting
+Blotter-laying
+Ledger-ruling
+Spine-gluing
+Endband-sewing
+Tympan-packing
+Makeready-shimming
+Punch-cutting
+Kerning-shaving
+Stencil-cutting
+Stone-graining
+Litho-gumming
+Grid-scribing
+Mylar-aligning
+Section-hatching
+French-curving
+Grinding the ink stick
+Locking the type chase
+Pointing the drafting lead
+Taping vellum to the board
+Burnishing the calfskin
+Setting the press gauge
+Setting sorts in the stick
+Spreading ink on the slab
+Spacing the brass quads
+Trimming a fresh reed pen
+Drawing the datum line
+Inking the ruling pen
+Tightening the lockup
+Dampening the cotton rag
+Waxing the etching rim
+Penciling the first draft
+Ruling the bleed marks
+Scoring the crisp fold
+Setting the scale bar
+Drafting the sandstone patch
+Staging the salt convoy
+Piping the oasis sluice
+Wiring the canyon relay
+Packing the camel payload
+Scaffolding the mudbrick
+Rigging the desert crane
+Queuing the falcon flight
+Anchoring the ridge hunk
+Wetting the scribe clay
+Marshaling the dune train
+Pinning the star azimuth
+Inking the wax cartouche
+Binding the reed bundle
+Zeroing the brass sextant
+Threading the desert loom
+Flagging the mesa trail
+Squaring the adobe form
+Batching the bazaar orders
+Clamping the sandstone slab
+Bundling the arroyo args
+Lining up the dune stakes
+Scoring the quartz vein
+Gating the canal lock
+Bracing the tent ridge
+Setting the oasis weir
+Cording the linen parcel
+Chaining the camel halters
+Nesting the brass weights
+Penciling the wadi bridge
+Assembling the camp tripod
+Weighting the shaduf arm
+Lacing the camel harness
+Matching the dune contour
+Coupling the water flumes
+Tacking the shade sail
+Oiling the brass caliper
+Plumbing the cistern drop
+Fluxing the nomad brazier
+Stoking the glass kiln
+Sifting the mortar sand
+Tempering the desert blade
+Calibrating the heliostat
+Staging the night watch
+Honing the obsidian blade
+Valve-cracking
+Pump-priming
+Air-purging
+Spindle-warming
+Nozzle-aiming
+Way-oiling
+Datum-probing
+Throttle-notching
+Plug-gapping
+Cam-indexing
+Gear-meshing
+Pinion-seating
+Pendulum-timing
+Hairspring-truing
+Jewel-oiling
+Compass-swinging
+Flue-drafting
+Ballast-trimming
+Capstan-rigging
+Seal-greasing
+Rotor-balancing
+Bleeding the hydraulic line
+Stepping through preflight
+Uncaging the brass gyro
+Raising a head of steam
+Winding the mainspring taut
+Poising the balance wheel
+Pressurizing the oil rail
+Warming the turbine bearings
+Indexing the tool carousel
+Spooling the flywheel up
+Gating the intake louver
+Patch on the anvil
+Diff chalked and ready
+Command cued in the pipe
+Flags ordered crisp
+Hunk poised for the cut
+Shell primed at the gate
+Payload sealed for send
+Pipe clear for pressure
+Regex dialed to spec
+Change set on the jig
+Rewrite framed in chalk
+Tool call in the chute
+Cursor set on the mark
+Suite queued on deck
+Guard clause penciled in
+Splice clamped tight
+One-liner on the wire
+Quotes paired and true
+Subshell staged to run
+Filter stacked for sweep
+Query keyed for strike
+Target locked in scope
+Hunk lines trued up
+Patch steel warming up
+Flags trimmed for speed
+Build call on the apron
+Delta cut to measure
+Workdir anchored fast
+Match pattern razor-set
+Spec sheet inked fresh
+Invocation lined up
+Runner idling at the line
+Escapes armored tight
+Heredoc buttoned up
+Shebang pinned on top
+Port bound for traffic
+Lock hand on the latch
+Macro primed to unfold
+Return path framed
+Branch graft seated
+Seam scored for splice
+Argv stacked in order
+Exit trap latched
+Cut list sharp and spare
+Measure twice, cut clean
+Chalk the mark, lift the saw
+Clamp the steel, eye the seam
+Zero the gauge, lock the stop
+Quote the args, aim the pipe
+Square the block, set the bit
+Clear the bench, lay the rule
+Cinch the pack, sight the rim
+Prime the line, crack the tap
+Flux the joint, warm the tip
+True the edge, clamp it flat
+Coil the rope, test the knot
+Pin the cloth, chalk the hem
+Clean flags, tight scope
+True anchor, minimal diff
+Tight hunks, zero waste
+Right tool, exact target
+Small patch, surgical line
+Hard clamp, light touch
+Level bed, true cut
+Taut line, straight stake
+First the jig, then the pass
+Check the path, lock the arg
+Set the depth, check the kerf
+Trim the scope, aim the grep
+Name the file, pin the range
+Stage the diff, keep it lean
+Hone the bevel, eye the grain
+Stake the peg, draw it taut
+Wax the thread, eye the seam
+Dip the nib, square the sheet
+Tighten the girth, mount up
+Fill the flask, cork it fast
+Bleed the line, read zero
+Wind the spring, set the beat
+Score the seam, poised hands
+Pin the cope, tilt the ladle
+File the burr, test the fit
+Exact path, no guesswork
+Guard the exit, pipe it clean
+Order the hunks, seal the set
+Stub the hook, wire the test
+Lay the pipe, open the sluice
+Pack light, lash tight
+Tools in hand, path clear
+Calm setup, crisp strike
+Plan on paper, hand on steel
+[after-reading]
+Spoor-reading
+Track-matching
+Print-dating
+Hoofprint-sizing
+Stride-measuring
+Scent-sorting
+Cairn-tallying
+Cold-ash-sifting
+Rut-gauging
+Scour-tracing
+Flood-mark-reading
+Mud-crack-decoding
+Quill-sorting
+Browse-line-gauging
+Sand-ripple-sizing
+Wind-vane-reading
+Talus-scar-tracing
+Rock-cairn-decoding
+Blaze-mark-sorting
+Trail-fork-weighing
+Cross-track-untangling
+Back-trail-piecing
+False-trail-ruling
+Night-sign-sifting
+Gully-wash-mapping
+Silt-fan-tracing
+Alluvial-sorting
+Well-rim-inspecting
+Cistern-mark-gauging
+Tinaja-level-reading
+Herd-count-tallying
+Sizing the hoofprints
+Tracing the sidewinder
+Dating the cold ashes
+Sifting the wash gravel
+Weighing the trail sign
+Piecing the crossed tracks
+Mapping the burrow network
+Gauging the wagon ruts
+Decoding the cairn stack
+Matching the split hooves
+Measuring the dune slip
+Following the faint drag
+Parsing the flood wrack
+Checking the lee-side drift
+Sorting the bone scatter
+Tallying the camel prints
+Judging track age
+Eyeing the wind-scour
+Studying the lizard trails
+Unraveling the jackal loop
+Counting the hearth stones
+Noting the bent sagebrush
+Comparing the two trails
+Deciphering the chalk blaze
+Placing the lost cairn
+Puzzling the sand-swirl
+Lining up the landmarks
+Connecting the dry seeps
+Taking in the salt flats
+Untangling the coyote weave
+Checking the ridge notches
+Weighing the dust settle
+Tracking the faded sign
+Taking stock of the trail
+Scroll-studying
+Ledger-reconciling
+Scale-bar-checking
+Glyph-matching
+Cartouche-reading
+Seal-inspecting
+Stamp-verifying
+Route-card-reading
+Contour-reading
+Isobar-tracing
+Grid-square-checking
+Sounding-chart-reading
+Star-chart-studying
+Ephemeris-checking
+Gazetteer-cross-checking
+Palimpsest-reading
+Rubbing-studying
+Stele-deciphering
+Ostracon-sorting
+Ink-fade-gauging
+Watermark-spotting
+Manifest-auditing
+Cargo-tally-checking
+Pass-list-scanning
+Road-book-mulling
+Milepost-tallying
+Survey-log-parsing
+Chain-book-reading
+Deed-line-tracing
+Boundary-reconciling
+Holding the scroll flat
+Checking the map legend
+Comparing two old charts
+Weighing the route book
+Sifting the caravan ledger
+Matching the wax seals
+Following the red ink
+Studying the charcoal rubbing
+Reconciling the waybills
+Poring over the vellum
+Absorbing the survey notes
+Tallying the oasis wells
+Gauging the chart scale
+Decoding the merchant marks
+Mulling the border notes
+Unfolding the route sheet
+Lining up the contour rings
+Weighing the bazaar rolls
+Puzzling out the colophon
+Holding the map to light
+Spotting the amended ink
+Checking the star tables
+Digesting the field sketch
+Taking in the whole chart
+Core-box-auditing
+Vein-tracing
+Seam-following
+Ore-grading
+Assay-weighing
+Bedding-plane-reading
+Strike-and-dip-gauging
+Fossil-dating
+Slate-cleavage-reading
+Quartz-banding-tracing
+Galena-weighing
+Agate-band-tracing
+Ochre-band-reading
+Limestone-sounding
+Basalt-fracture-reading
+Shale-layer-counting
+Breccia-sorting
+Placer-yield-weighing
+Touchstone-reading
+Streak-plate-checking
+Hardness-gauging
+Canyon-wall-reading
+Cliff-band-tracing
+Fold-axis-tracing
+Unconformity-spotting
+Varnish-patina-dating
+Playa-core-logging
+Aquifer-depth-gauging
+Tracing the quartz seam
+Weighing the core sample
+Checking the streak plate
+Studying the fault offset
+Sorting the drill cuttings
+Following the copper stain
+Matching the strata bands
+Measuring the dip angle
+Poring over the core box
+Tracing the cinnabar vein
+Noting the fracture lines
+Weighing the assay report
+Checking the limestone seam
+Studying the crystal cleavage
+Digesting the bore log
+Judging the flint fracture
+Sensing the water table
+Inspecting the granite face
+Cross-checking the core log
+Holding the ore to sun
+Tracing the ancient riverbed
+Indexing the dunes
+Lexing the sandstone
+Decoding the petroglyphs
+Inspecting the obelisk
+Resolving the oasis refs
+Walking the acacia tree
+Profiling the trade route
+Grepping the catacombs
+Diffing the dune ripples
+Unpacking the caravan log
+Parsing the desert logs
+Auditing the cistern
+Tracing the qanat lines
+Mapping the wadi graph
+Dereferencing the cairn
+Decompiling the stele
+Disassembling the sundial
+Demangling the glyphs
+Validating the waybill
+Interrogating the sphinx
+Querying the dry well
+Replaying the sand-log
+Unrolling the papyrus
+Traversing the barchan
+Enumerating the cairns
+Cross-referencing the oasis
+Backtracing the arroyo
+Stack-tracing the mesa
+Symbol-checking the ruins
+Type-inferring the runes
+Scope-checking the bazaar
+Import-tracing the spices
+Blame-checking the strata
+Reflog-reading the dunes
+Checksum-verifying the urn
+Pattern-matching the sand
+Dowsing the callgraph
+Winnowing the search hits
+Combing the stack trace
+Sighting the export cairns
+Weighing the type ore
+Sorting the AST gravel
+Tracing the header arroyo
+Mapping the codebase dunes
+Sounding the dependency well
+Charting the route cairns
+Unpacking the byte saddle
+Weighing the module assay
+Puzzling the syntax ruins
+Cataloging the code relics
+Spotting the logic mirage
+Unfurling the spec scroll
+Tracing the pointer spoor
+Unrolling the call chart
+Deciphering the code stele
+Callee-chasing
+Symbol-resolving
+Type-tracing
+Schema-digesting
+Export-auditing
+CFG-tracing
+Closure-peeking
+Mixin-unraveling
+Flag-inventorying
+Hook-tracing
+Pipeline-tracing
+Null-path-tracing
+Branch-counting
+Fallback-tracing
+Channel-mapping
+Async-flow-tracing
+Dotenv-checking
+Path-alias-resolving
+Diff-hunk-reading
+Following the imports
+Unpacking the barrel file
+Chasing the re-exports
+Peeling the wrappers
+Tracing the data flow
+Untangling the generics
+Noting the silent catch
+Mapping the route table
+Unrolling the middleware
+Poring over the git blame
+Holding the call tree
+Piecing the files together
+Checking the flag registry
+Absorbing the module layout
+Bloom-inspecting
+Seam-checking
+Micrometer-checking
+Tolerance-checking
+Runout-gauging
+Plumb-checking
+Kerf-measuring
+Burr-feeling
+Bezel-checking
+Facet-examining
+Melt-reading
+Crucible-peering
+Quench-checking
+File-test-reading
+Anvil-ring-judging
+Solder-joint-checking
+Pinout-checking
+Sight-glass-reading
+Template-matching
+Dovetail-eyeing
+Weave-counting
+Selvage-checking
+Hide-grading
+Pyrometer-reading
+Checking the temper blue
+Peering through the loupe
+Tracing the schematic
+Decoding the punch mark
+Inspecting the weld bead
+Judging the steel ring
+Counting the thread pitch
+Eyeing the silver mark
+Tracing the solder lines
+Eyeing the crucible glow
+Tracing the loom pattern
+Checking the kiln cones
+Inspecting the glaze craze
+Poring over the shop drawing
+Spotting the hairline crack
+Comparing the two templates
+Pages open, eyes sharp
+Hits in, noise out
+Source open, map forming
+Files open, ledger flat
+Cold read, warm trail
+Close read, quiet mind
+Under the loupe, line by line
+Sharp eye on the matches
+Holding the whole file
+Taking the full measure
+Eyes on the call chain
+Seeing past the wrapper
+Live trace in the source
+Chart spread, compass still
+Pages fanned, threads live
+Index open, cross-checking
+Facts first, lines open
+Evidence on the anvil
+Fresh prints on the ridge
+Sand clearing off the seam
+Grain showing true
+Matches still warm
+Shape of the repo
+Lay of the codebase
+Grain of the source
+Spine of the tree
+Quiet after the grep
+Still eyes, full read
+Index-tracing
+Headnote-reading
+Abstract-digesting
+Brief-digesting
+Fiche-reading
+Preface-reading
+Provenance-tracing
+Shelfmark-matching
+Catalog-comparing
+Annals-comparing
+Clause-comparing
+Precedent-weighing
+Transcript-reading
+Column-footing
+Logbook-studying
+Postscript-reading
+Scholia-deciphering
+Imprint-checking
+Page-collating
+Binding-examining
+Chasing the footnotes
+Comparing two editions
+Flipping to the appendix
+Matching the index cards
+Weighing the marginal notes
+Reconciling the daybook
+Combing the back files
+Sifting the old minutes
+Checking the variant lines
+Holding two folios open
+Tracing the citation chain
+Thumb-indexing the stacks
+Mulling the docket notes
+Piecing the loose annex
+Digesting the case file
+Unfolding the clipped note
+Signal-flag-reading
+Smoke-sign-gauging
+Parallax-gauging
+Azimuth-comparing
+Alidade-reading
+Shadow-angle-gauging
+Gnomon-checking
+Thermometer-reading
+Dust-haze-judging
+Heat-haze-filtering
+Skyline-studying
+Kestrel-eyeing
+Bobcat-studying
+Gecko-staring
+Scorpion-sensing
+Lookout-comparing
+Pennant-reading
+Decoding the mirror flash
+Weighing the dusk wind
+Piercing the horizon haze
+Studying the ridge line
+Sorting the night sounds
+Placing the distant flare
+Taking in the night sky
+Holding the spyglass view
+Listening to the return
+Weighing the lookout notes
+Taking the compass fix
+Absorbing the wide sweep
+Checking the meridian line
+Winnowing
+Assaying
+Sounding
+Plumbing
+Margin-marking
+Dog-earing
+Cross-indexing
+Fact-checking
+Re-reading
+Sleuthing
+Ferreting
+Taking it all in
+Piecing it together
+Tying the loose ends
+Following the thread
+Picking up the trail
+Getting the lay of it
+Finding the bearings
+Sorting what turned up
+Sifting the findings
+Chewing on the read
+Holding the line numbers
+Giving it a close read
+Checking every corner
+Stacking the clues
+Separating wheat from chaff
+Sifting signal from noise
+Digesting the matches
+Mulling the search trail
+Cataloging the clues
+Sketching the call map
+Piecing together the hits
+Drawing the mental map
+[after-editing]
+Diff-reading
+Hunk-eyeballing
+Patch-proofing
+Splice-vetting
+Indent-squaring
+Brace-pairing
+Caller-tracing
+Scope-sounding
+Syntax-combing
+Whitespace-eyeing
+Gutter-scanning
+Seam-inspecting
+Signature-matching
+Redline-reading
+Delta-sighting
+Stray-space hunting
+Typo-hunting
+Side-effect tracing
+Downstream-tracing
+Eyeballing the diff
+Walking the fresh hunk
+Tracing the touched lines
+Checking the diff edges
+Sizing up the edit
+Proofing the new lines
+Following the edit ripple
+Weighing the new branch
+Comparing before and after
+Scanning for stray edits
+Squinting at the hunk
+Eyeing the edit footprint
+Inspecting the hunk context
+Double-checking the diff
+Eyeing the new control flow
+Verifying the edit shape
+Inspecting the edit wake
+Checking the diff balance
+Eyeballing the diffstat
+Sanity-checking the patch
+Scanning the fresh syntax
+Deburring
+Fettling
+Quench-cooling
+Bead-eyeing
+Slag-chipping
+Burr-filing
+Temper-reading
+Bevel-sighting
+Casting-sounding
+Solder-wicking
+Braze-checking
+Edge-thumbing
+Tang-checking
+Oxide-wiping
+Ingot-sounding
+Seam-grinding
+Flash-trimming
+Sprue-clipping
+Swarf-sweeping
+Lapping
+Hone-checking
+Runout-checking
+Flatness-testing
+Hardness-testing
+Dross-skimming
+Spark-testing
+Ring-testing
+Bell-sounding
+Rivet-sighting
+Joint-sounding
+Pinion-checking
+Chamfer-feeling
+Weld-tapping
+Cooling the fresh weld
+Knocking off the scale
+Feeling for a burr
+Sighting down the blade
+Checking the quench line
+Brushing off iron filings
+Wiping down the solder
+Tapping the fresh rivet
+Tapping the cooled mold
+Checking the weld bead
+Trimming the mold flash
+Testing the fresh temper
+Brushing off mill scale
+Sighting for heat warp
+Tapping the anvil work
+Miking the fresh cut
+Blowing off lathe chips
+Lifting work from the quench
+Watching the quench steam
+Stropping the fresh edge
+Ringing the fresh casting
+Cleaning the flux crust
+Buffing off the quench oil
+Letting the iron settle
+Plumb-bobbing
+Bubble-eyeing
+Kerf-blowing
+Mortar-striking
+Bench-sweeping
+Shaving-sweeping
+Chalk-dusting
+Grain-reading
+Shim-tapping
+Batter-checking
+Arch-sighting
+Jamb-plumbing
+Dowel-flushing
+Splinter-checking
+Tearout-spotting
+Sash-squaring
+Dry-fit checking
+Try-square checking
+Chisel-dust blowing
+Sighting down the plank
+Inspecting the lap joint
+Wiping off the glue bead
+Laying the straightedge
+Feeling for a proud joint
+Tapping the fresh masonry
+Sighting the brick course
+Dusting the fresh carving
+Tapping the freshly set tile
+Sweeping off plane curls
+Tapping the keystone home
+Testing the dry-stone fit
+Testing the hinge swing
+Sighting the cornice
+Sounding the fresh flagstone
+Press-proofing
+Broadsheet-eyeing
+Matrix-checking
+Blotter-pressing
+Loupe-checking
+Imposition-checking
+Colophon-eyeing
+Errata-hunting
+Leading-eyeing
+Deckle-trimming
+Watermark-eyeing
+Vellum-blotting
+Codex-checking
+Quire-collating
+Foil-inspecting
+Type-proofing
+Proof-marking
+Parchment-drying
+Block-proofing
+Proofreading
+Blotting the wet ink
+Pulling a galley proof
+Dusting sand on wet ink
+Checking the press proof
+Eyeing the fresh imprint
+Holding the sheet to light
+Checking the plate register
+Louping the fresh engraving
+Inspecting the wax seal
+Scanning the wet galley
+Wiping the copper plate
+Letting the ink dry
+Watching for ink bleed
+Comparing proof to copy
+Hunting stray smudges
+Eyeing the type alignment
+Checking the woodcut pull
+Tallying the revised sheet
+Fanning the wet parchment
+Checking the crop marks
+Eyeballing the kerning pair
+Tracing the fresh rubric
+Checking the press bite
+Air-drying the fresh leaf
+Sweeping pounce off the leaf
+Seam-tugging
+Whip-checking
+Bight-checking
+Lash-checking
+Strap-tugging
+Snap-testing
+Eyelet-testing
+Lapel-pressing
+Weft-eyeing
+Eye-splice gauging
+Fray-trimming
+Tail-tucking
+Bobbin-checking
+Tension-testing
+Buckle-testing
+Cinch-testing
+Patch-pressing
+Snag-feeling
+Dart-pressing
+Cuff-squaring
+Loom-inspecting
+Snipping loose threads
+Pressing the seam flat
+Testing the rope splice
+Burnishing the cut hide
+Pulling the basting thread
+Smoothing the fresh darn
+Tugging the saddle lash
+Eyeing the leather welt
+Checking the sail seam
+Testing the fresh hitch
+Inspecting the patched canvas
+Testing the guyline tension
+Tucking in the loose strand
+Inspecting the mended tarp
+Rolling the splice underfoot
+Checking the bowline tail
+Berm-tamping
+Flume-checking
+Swale-sighting
+Dam-sounding
+Gate-testing
+Stake-tugging
+Blaze-sighting
+Dike-patrolling
+Parapet-eyeing
+Sand-smoothing
+Clay-curing
+Amphora-tapping
+Axle-testing
+Rubble-packing
+Canteen-checking
+Letting the dust settle
+Checking the canal lip
+Sighting the new cairn
+Eyeing the freshly dug trench
+Checking the sluice gate
+Inspecting the wadi bridge
+Tamping the fresh earthwork
+Testing the windbreak brace
+Peeking into the cooling kiln
+Checking for canal seepage
+Testing the newly shored bank
+Sighting down the new furrow
+Checking the hearth banking
+Tugging the fresh pack load
+Sighting the freshly cut pass
+Testing the freshly set post
+Eyeing the curing plaster
+Testing the newly shod wheel
+Sweeping grit from the sill
+Checking the shade rig
+Quenching the diff
+Deburring the patch
+Blotting the hunk
+Annealing the edit
+Fettling the module
+Burnishing the splice
+Stropping the handler
+Tamping the patch
+Louping the diff
+Sounding the fresh hunk
+Tapping the fresh seam
+Sweeping diff shavings
+Brushing off patch dust
+Cooling the fresh edit
+Squaring the changed block
+Squaring the syntax edge
+Wiping flux off the diff
+Trimming the patch flash
+Chipping slag off the edit
+Sanding down the splice
+Pressing the patch seam
+Tugging the new import
+Testing the code weld
+Eyeing the edit temper
+Plumbing the fresh patch
+Feeling the hunk for burrs
+Snipping stray code threads
+Fanning the wet diff
+Dusting pounce on the diff
+Pulling a diff proof
+Wax-sealing the patch
+Truing the fresh module
+Shimming the edge case
+Caulking the patch edge
+Sweeping swarf off the file
+Blowing sawdust off the AST
+Skimming dross off the diff
+Sounding the patched file
+Letting the patch cool
+Tempering the fresh edit
+Letting the diff cure
+Pacing the edited tree
+Wiping glue off the splice
+Diffing the parchment
+Diffing the fresh clay
+Linting the brickwork
+Deburring the cartouche
+Sighting the rune line
+Vetting the cuneiform
+Rechecking the sundial
+Auditing the fresh stitch
+Vetting the fresh cairn
+Reviewing the chisel cut
+Double-checking the forge
+Sanity-checking the weld
+Redlining the papyrus
+Proof-marking the scroll
+Proofing the hieroglyphs
+Eyeballing the aqueduct
+Scanning the sand script
+Tracing the gilded seam
+Inspecting the dune trace
+Ink still wet
+Weld still warm
+Patch still hot
+Seam still glowing
+Rosin smoke fading
+Quench steam rising
+Iron singing cool
+Sparks dying down
+Embers cooling
+Solder fillet setting
+Iron cooling slow
+Diff cooling off
+Hunk still steaming
+Fresh patch cooling
+Mortar setting up
+Wax firming up
+Slag crusting over
+Fresh cut cooling
+Off the anvil
+Fresh off the press
+Warm from the forge
+Still humming warm
+Steam off the steel
+Heat off the seam
+Glow fading to straw
+Blue creeping in
+Oil smoke clearing
+Forge dust settling
+Ink catching light
+Fresh lines on disk
+Patch on the bench
+Diff on the slab
+Hunk under the lamp
+Splice in the vise
+Sheet on the blotter
+Cast out of the sand
+Clay setting firm
+Lead cooling flat
+Quicksilver settling
+Mercury pooling still
+Ringing down to hush
+Hammer set aside
+Tongs laid down
+Nib wiped dry
+Brush rinsed out
+Trowel set down
+Calipers out
+Needles parked
+Keys cooling down
+Cursor at rest
+Buffer freshly saved
+Lines still settling
+Syntax settling in
+After the strike
+After the pour
+Anvil echo fading
+Crucible cooling
+Post-edit gaze
+Fresh ink sheen
+Haze off the patch
+Dust off the diff
+Step back, sight the line
+Ink wet, read it back
+Hammer down, eye the weld
+Pen down, check the tally
+Hands off, eyes on diff
+Hold to light, look twice
+Blot the ink, read slow
+Set the square, eye gap
+Drop the bob, read true
+Pull the proof, scan close
+Fresh save, scan the wake
+Weld cooling, check root
+Page blotted, check margin
+Hem turned, check the hang
+One pass over the diff
+Close eye on the seam
+Slow scan, sharp focus
+Cold eye on warm code
+Measure after the cut
+Trust hands, check lines
+Loupe up, glare down
+Gauge set to the kerf
+Lean back, read the diff
+Quiet bench, close review
+Fresh touch, fresh look
+Touch light, inspect deep
+Change small, check wide
+Widow-spotting
+Burr-hunting
+Lip-feeling
+Alias-checking
+Backtick-pairing
+Delimiter-checking
+Import-pruning
+Corner-case eyeing
+Null-path checking
+Bench-clearing
+Floor-sweeping
+Pocket-patting
+Dust-blowing
+Fuzz-picking
+Cinder-sweeping
+Washer-checking
+Bolt-counting
+Fastener-checking
+Spotting unused imports
+Snipping the loose ends
+Counting the tools back in
+Checking trailing newlines
+Checking the fallback branch
+Tracing the unwind path
+Brushing off stray crumbs
+Sweeping the work apron
+Checking for missed callers
+[after-shell]
+Exit-checking
+Status-reading
+Return-weighing
+Subshell-reaping
+Signal-sorting
+Errno-hunting
+Exit-sleuthing
+Verdict-weighing
+Post-run checking
+Post-run reckoning
+Catching the child status
+Sifting the trap output
+Examining the stop signal
+Measuring the return pulse
+Stamping the run receipt
+Checking the reap record
+Tracing the abort reason
+Weighing the subshell echo
+Checking the command toll
+Hearing the shell out
+Stdout-sifting
+Stderr-panning
+Scrollback-combing
+Pipe-draining
+Tail-skimming
+Buffer-emptying
+Chatter-filtering
+Noise-skimming
+Transcript-combing
+Console-skimming
+Flush-reading
+Teletype-reading
+Pty-draining
+Fd-listening
+Line-harvesting
+Color-peeling
+Banner-skipping
+Panning the stderr
+Unspooling the scrollback
+Stripping the color codes
+Skimming the tail lines
+Catching the final stdout
+Separating out and err
+Filtering the verbose dump
+Clearing the spinner dust
+Skimming past the banners
+Draining the child buffer
+Scanning the bottom lines
+Walking up the scrollback
+Splitting stdout from noise
+Pulling signal from stderr
+Digging through shell chatter
+Following the stderr trail
+Unrolling the shell print
+Skimming the build chatter
+Listening to an empty pipe
+Wiping off control chars
+Untangling wrapped lines
+Fishing clues from stdout
+Straining the command brew
+Clearing the console haze
+Sifting the carriage crush
+Weighing the quiet stdout
+Tasting the stream runoff
+Suite-tallying
+Spec-counting
+Assert-weighing
+Snapshot-eyeballing
+Harness-reading
+Scorecard-reading
+Skip-counting
+Red-sifting
+Canary-checking
+Smoke-reading
+Mismatch-hunting
+Tallying the test suite
+Counting the green ticks
+Weighing the test verdict
+Comparing actual to expected
+Spotting a flaky spec
+Checking the golden output
+Tallying the pass column
+Sorting the failing specs
+Counting the silent skips
+Checking the canary run
+Comparing left and right
+Scanning the dot trail
+Sifting the pending cases
+Checking the mock calls
+Inspecting the shrunk case
+Checking the seed replay
+Picking apart the mismatch
+Checking if the flake held
+Separating real from flaky
+Sifting the spec timings
+Isolating the first failure
+Traceback-climbing
+Stack-unwinding
+Warning-sifting
+Caret-following
+Backtrace-tracing
+Lint-triaging
+Span-locating
+Blame-tracing
+Symptom-sorting
+Cascade-trimming
+Climbing the stack trace
+Following the error caret
+Sifting the build warnings
+Decoding the linker gripe
+Finding the guilty frame
+Pinning the fault span
+Following the cause stack
+Sorting warnings from errors
+Untangling the generic wall
+Sifting the deprecation noise
+Decoding the mangled name
+Following the help footer
+Checking the borrow gripe
+Checking the race report
+Inspecting the leak trace
+Tracing the signal frame
+Finding the root diagnostic
+Cutting to the root error
+Walking down the backtrace
+Sifting the compiler chorus
+Timing-checking
+Flamegraph-reading
+Heap-auditing
+Profile-sifting
+Percentile-checking
+Throughput-weighing
+Stopwatch-reading
+Spike-spotting
+Burn-measuring
+Weighing the bench delta
+Scanning the flamegraph
+Comparing user and sys
+Checking the cold-start lag
+Weighing the median run
+Checking the page faults
+Checking the quantile spread
+Comparing against baseline
+Checking the lock contention
+Ranking the heavy frames
+Measuring the bundle weight
+Weighing the thermal drop
+Inspecting the queue depth
+Weighing the noise floor
+Checking the soak slope
+Echo-weighing
+Ash-sifting
+Dust-settling
+Plume-reading
+Flare-reading
+Afterglow-reading
+Rebound-timing
+Soot-inspecting
+Aftershock-timing
+Sandwake-reading
+Return-listening
+Canyon-listening
+Watching the dust settle
+Poking the spent coals
+Catching the mirror flash
+Counting the flare replies
+Listening after the clap
+Inspecting the shot tracks
+Checking the well splash
+Timing the pebble drop
+Checking if the oasis held
+Seeing what the dust left
+Sifting the firepit ash
+Tracking the gallop dust
+Counting the drum replies
+Inspecting the flood line
+Measuring the flash wash
+Checking the snare line
+Checking the storm wrack
+Sifting the flash-flood silt
+Testing the sunbaked brick
+Listening to the cracked pot
+Tapping the fired adobe
+Catching the far reply
+Measuring the echo lag
+Checking the drifted track
+Counting the bounced echoes
+Inspecting the skid mark
+Gauging the trough refill
+Listening for the thud
+Checking the beacon glow
+Checking the blast sand
+Quench-listening
+Slag-skimming
+Weld-checking
+Cast-inspecting
+Spark-reading
+Scale-brushing
+Anvil-listening
+Seam-testing
+Rivet-tapping
+Temper-eyeballing
+Tongs-cooling
+Chime-testing
+Listening to the quench
+Ringing the cooled blade
+Skimming the cooled slag
+Checking the rivet head
+Peering into the mold
+Breaking out the sand cast
+Measuring the shrinkage
+Hearing the bell tone
+Testing the edge bite
+Checking for quench warp
+Tapping the brazed seam
+Inspecting the die strike
+Checking the hammer mark
+Watching the steam clear
+Raking the foundry ash
+Checking the tuyere glow
+Inspecting the etched steel
+Testing if the file bites
+Sounding the hollow cast
+Listening for a hairline
+Testing the tensile pull
+Inspecting the fracture face
+Checking the chatter marks
+Gauge-reading
+Dial-checking
+Ticker-reading
+Vernier-reading
+Needle-reading
+Proof-checking
+Strip-reading
+Meniscus-eyeballing
+Checking the mercury column
+Inspecting the seismograph
+Eyeballing the meniscus
+Measuring with calipers
+Unrolling the punch tape
+Checking the strip chart
+Checking the sight glass
+Watching the balance beam
+Checking the cupel dish
+Hauling up the sounding lead
+Grepping the ash
+Sifting the stdout dunes
+Panning the stderr wash
+Parsing the arroyo echo
+Diffing the blast crater
+Auditing the campfire ash
+Tailing the quench steam
+Grepping the forge slag
+Unwinding the dust devil
+Tracing the ember trail
+Triaging the kiln cracks
+Reaping the subshell dust
+Draining the stdout wadi
+Stripping escapes off sand
+Profiling the roadrunner
+Clocking the sidewinder
+Demangling the hieroglyph
+Unpacking the anvil ring
+Weighing the sandglass
+Tallying the test cairns
+Catching the stderr flare
+Scanning the scorch strata
+Filtering the sirocco
+Winnowing the haboob
+Tailing the flash flood
+Raking the cinder bed
+Diffing the cooled cast
+Weighing the quench bath
+Decoding the mirror code
+Unspooling the desert tape
+Logging the shock ripple
+Checking the forge exit
+Weighing the echo tally
+Dredging the stderr wadi
+Combing the caldera ash
+Parsing the signal flare
+Scanning the salt-flat log
+Sifting the quartz grit
+Clocking the thunderclap
+Unwinding the stack canyon
+Parsing the ember tally
+Diffing the ash trail
+Tracing the spark shower
+Weighing the slag heap
+Tallying the forge sparks
+Sifting the furnace tail
+Auditing the test oasis
+Parsing the furnace slag
+Gauging the quench plume
+Tracking the test-run dust
+Sifting the sandstone dust
+Unrolling the shell scroll
+Weighing the brass tally
+Timing the kestrel dive
+Measuring the jackal pace
+Clocking the desert bench
+Sifting the badlands log
+Triaging the desert smoke
+Scanning the ember trace
+Shell quiet, eyes on
+Smoke clearing, reading
+Exit code on the table
+Pipe drained, tail up
+Tests in, eyes down
+Stdout cool, reading it
+Stderr warm, sifting
+Quench done, eyes on steel
+Sparks out, gauge steady
+Dust down, tracks clear
+Echo back, ears open
+Command back, tallying
+Prompt back, reading up
+Bench cool, numbers up
+Fans easing, logs open
+Pipe still, reading residue
+Tape stopped, decoding
+Trace up, climbing frames
+Scrollback warm, scanning
+Output fresh off the press
+Fresh off the shell
+Runner hush, tally up
+Stdout ink still wet
+Hot off the test bench
+Cooling on the anvil
+After the quench hiss
+Right after the bell
+No guessing, read stderr
+Exit first, log second
+Tail first, noise later
+Signal out of stderr
+Zero or not, eyes sharp
+Red or green, read close
+Trust the log, check twice
+Every exit tells a tale
+Proof sheet on the desk
+Scorecard still warm
+Ticker still warm
+Gauge settled, reading
+Kiln cracked open, peering
+Forge banked, checking steel
+Hearth cool, sifting ash
+Blast over, sand settling
+Return signal coming in
+Subshell done, tally up
+Child reaped, reading code
+Harness quiet, reading log
+Runner done, weighing red
+Linker answered, tracing
+Compiler answered back
+Typecheck answered, scanning
+Profile hot off the run
+Clock stopped, checking
+Splits in, eyeing p99
+Diff back from the suite
+Snapshot diff in focus
+Canary back from the shaft
+Dry run in, checking drift
+Soak run cool, tallying
+Watchdog still, reading
+Sanitizer spoke, reading
+Trace on the light table
+Stderr under the loupe
+Exit status in sharp focus
+Test log under the lamp
+Post-run pulse check
+[after-web]
+Markup-stripping
+Tag-peeling
+DOM-flattening
+HTML-deboning
+Snippet-carving
+Feed-gleaning
+Gzip-popping
+Brotli-cracking
+Chunk-stitching
+XML-untangling
+RSS-skimming
+Codeblock-lifting
+Pre-tag-rescuing
+Script-tag-dodging
+Page-tree-pruning
+Webpage-panning
+Hypertext-wringing
+Scraping markup husks
+Shucking the fetched page
+Sieving raw markup
+Prying angle brackets
+Milling raw markup
+Salvaging the article body
+Distilling raw HTML
+Decanting the response body
+Unrolling the page DOM
+Separating prose from tags
+Lifting prose off the wire
+Squeezing text from markup
+Digesting the page payload
+Paring back the DOM
+Skimming tag broth
+Unlacing nested markup
+Unfolding the web haul
+SERP-winnowing
+Snippet-panning
+Query-hit-sifting
+SEO-chaff-blowing
+Result-culling
+Page-two-diving
+Clickbait-dodging
+Keyword-chaff-shedding
+Unloading the search haul
+Panning the top ten hits
+Winnowing web results
+Culling thin search hits
+Weighing the top results
+Sorting the search catch
+Parting the search haze
+Dredging the search index
+Combing returned URLs
+Rifling the result pile
+Separating grain from SEO
+Sifting search-engine silt
+Skipping listicle gravel
+Shaving down noisy hits
+Triaging web results
+Grading the search yield
+Scanning result blurbs
+Digging below the ads
+Thinning the result herd
+Mining the search tail
+Sniffing out primary links
+Leaving content mills dry
+Bypassing scraper clones
+Picking live hits from ash
+Weeding out link farms
+Looking past sponsored hits
+Sampling the result stream
+Shaking off search spam
+Singling out the top hit
+Ranking hits by substance
+Picking ore from the SERP
+Sluicing the search stream
+Riddling the search gravel
+Holding results to the light
+Tapping domains for hollow
+Narrowing the search cone
+Sorting fresh from stale hits
+Bazaar-rumor-sifting
+Mirage-URL-sounding
+Oasis-cache-draining
+Caravan-feed-reading
+Sandstorm-HTML-sieving
+Cairn-URL-tallying
+Dune-SERP-combing
+Emptying the web caravan
+Separating web ore from grit
+Separating oasis from spam
+Winnowing bazaar gossip
+Turning fresh web tablets
+Panning the HTML arroyo
+Dredging the JSON wadi
+Checking the oracle URL
+Flicking salt off the page
+Spotting mirages in the SERP
+Brushing sand off the HTML
+Dusting grit off the feed
+Pulling water from the crawl
+Appraising the bazaar haul
+Desalting the fetched tide
+Tapping the remote cistern
+Following crawl footprints
+Chiseling sun-baked HTML
+Drinking from the web well
+Tracing silk-road URLs
+Checking outpost changelogs
+Skimming sun-bleached pages
+Unlacing the web saddlebag
+Poking oasis endpoints
+Boiling down the web brine
+Weighing the spider haul
+Shaking out sand-blown HTML
+Inspecting fetched tablets
+Clearing grit from the DOM
+Assaying the oasis page
+Shucking sun-dried JSON
+Digesting trade-post feeds
+Skimming heat off the wire
+Checking the mirage cache
+Filtering dust from URLs
+Unfolding desert web scrolls
+Sifting the salt-flat index
+Catching dew off the wire
+Weeding thorns from web hits
+Sluicing the HTML wash
+Grading the spider catch
+Tracing the far-outpost URL
+Prodding a SERP mirage
+Cracking sun-baked snippets
+Sounding the web well
+Sorting links from mirages
+Opening distant web feeds
+Header-inspecting
+Redirect-unwinding
+ETag-comparing
+MIME-type-sniffing
+Cache-age-checking
+Hop-counting
+Byte-stream-draining
+Following a bounce chain
+Respecting Cache-Control
+Clocking Last-Modified
+Emptying the fetch buffer
+Closing the fetch socket
+Counting redirect hops
+Parking on the final host
+Sizing up a 429 wall
+Pivoting past a dead host
+Peeking at server banners
+Dating the CDN edge hit
+Confirming host lineage
+Unbraiding CNAME trails
+Logging the proxy trail
+Locking the final URL
+Decoding auth challenges
+Heeding the robots hint
+Gauging payload heft
+Measuring fetched freshness
+Squeezing the HTTP frame
+Flushing the receive queue
+Auditing the fetch receipt
+Stamping the wire manifest
+Slitting the HTTP envelope
+Tracing the proxy hop
+Unsealing the TLS stream
+Decoding raw wire frames
+RFC-digesting
+Errata-cross-checking
+Release-note-combing
+API-ref-skimming
+Version-matrix-reading
+Skimming online API docs
+Poring over remote docs
+Comparing spec revisions
+Matching web docs to semver
+Digesting the vendor spec
+Sifting issue-tracker lore
+Weighing RFC MUST vs SHOULD
+Harvesting web-doc examples
+Cross-referencing the RFC
+Heeding maintainer replies
+Gleaning wiki footnotes
+Decoding the protocol spec
+Following the upstream guide
+Tracing OAuth flow docs
+Flipping remote man pages
+Skimming fetched preprints
+Studying the errata sheet
+Consulting the live handbook
+Spotting doc drift online
+Untangling versioned URLs
+Rifling troubleshooting FAQs
+Pulling online CLI reference
+Learning from web postmortems
+Digesting eng blog writeups
+Source-assaying
+Rumor-weighing
+Byline-checking
+Dateline-verifying
+Stale-page-sniffing
+Web-fact-panning
+Citation-vetting
+Source-triangulating
+Biting the foreign web coin
+Probing web-source purity
+Eyeballing the dateline
+Dating the fetched article
+Holding a web claim to fire
+Cross-checking two domains
+Winnowing fact from web hype
+Tracing a claim upstream
+Questioning a stale blog post
+Auditing cited web figures
+Smelling recycled web copy
+Sounding a domain for truth
+Weeding out zombie pages
+Clocking the archive date
+Sifting rumor from citation
+Snagging a broken citation
+Finding the root web post
+Vetting cited references
+Dating the upstream doc
+Uncovering cloned web posts
+Triangulating across sites
+Sorting primary from web echo
+Squaring claims with specs
+Scrubbing PR gloss off pages
+Holding domains to account
+Counting independent domains
+Mapping who linked whom
+Spotting circular citations
+Winnowing web hearsay
+Cross-examining web claims
+Cooling a hot web take
+Hunting the root citation
+Comparing three web takes
+Discounting vendor spin
+Verifying the fetched quote
+Dating archived snapshots
+Questioning web benchmarks
+Gauging web-claim age
+Untangling echoed threads
+Catching lookalike domains
+Weighing a second web source
+Noting stale edit dates
+Fresh off the wire
+Payload still warm
+HTML on the anvil
+Hot off the socket
+Headers still sizzling
+SERP on the forge
+Fetched and cooling
+Feed pouring hot
+Wire ringing clean
+All signal, no banner
+One fetch, pure ore
+Snippets under the hammer
+Response on the crucible
+Cache hit, no drag
+DOM pared to bone
+Quicksilver off the CDN
+Socket hot, signal crisp
+Crawl haul on the bench
+Fresh JSON on the block
+Fetched ink still wet
+Live feed, steady hand
+Hot response, cold eye
+Fetched fast, judged hard
+Wire cool, facts sharp
+Past the banner, onto facts
+Payload gauged on the fly
+Headers clocked, moving
+HTTP bytes in the vise
+New crawl, sharp edge
+URLs clamped in the jig
+Packets cooling down
+Edge cache pouring live
+Fast sift through hits
+Citations struck on steel
+Headers clipped tight
+Top hits on the scale
+Just fetched, zero lag
+Socket quiet, ore on deck
+Crawl dust still settling
+Hits banked, sifting hot
+Fetched stream glowing
+Wire cooled, kernel kept
+Href-harvesting
+Permalink-pinning
+Breadcrumb-tracing
+Sitemap-unrolling
+Backlink-following
+Anchor-jumping
+Fragment-seeking
+Query-param-peeling
+UTM-stripping
+Clipping tracker params
+Jumping to the hash anchor
+Mapping outbound links
+Charting the fetched graph
+Stepping down a site tree
+Stitching multi-page posts
+Untwisting short-URL hops
+Decoding opaque redirects
+Trailing outbound references
+Weaving linked pages together
+Bridging two fetched pages
+Stashing deep-link targets
+Skimming the see-also links
+Walking the site hierarchy
+Tracing a subdomain leap
+Counting hops to origin
+Rebasing fetched links
+Trimming tracking params
+Untangling query strings
+Unfolding nested sitemaps
+Sniffing out orphan pages
+Threading a web of footnotes
+Linking thread to source
+Tracing a quote to its URL
+Peeking at sibling URLs
+Comparing twin URL paths
+Braiding source URLs together
+Chasing a moved permalink
+Following a domain rename
+Catching a redirect loop
+Unrolling a crawl frontier
+Pruning dead crawl branches
+Sifting an index-of page
+Unspooling a citation web
+Heliograph-reading
+Dispatch-unsealing
+Telegraph-decoding
+Semaphore-logging
+Post-bag-sorting
+Pigeon-note-unrolling
+Cablegram-sifting
+Breaking the courier wax
+Flattening the carrier note
+Transcribing distant flashes
+Unfolding the wire bulletin
+Translating a ridge flash
+Combing the border post
+Weighing the courier news
+Digesting outpost bulletins
+Smoothing folded telegrams
+Decoding dots off the wire
+Unclipping the trade mail
+Checking the postmark date
+Sorting foreign broadsheets
+Skimming the port gazette
+Unsealing the trade packet
+Prying open the mail tube
+Pulling the wireless feed
+Tuning out shortwave hiss
+Sifting teletype ribbons
+Tearing off the wire sheet
+Cracking the cipher cable
+Inspecting the wax signet
+Sampling the overseas wire
+Poring over foreign press
+Weighing overseas bulletins
+Catching a heliograph flash
+Studying distant cables
+Unfolding foreign pamphlets
+Opening the courier dossier
+Extracting the cable gist
+Consulting distant tide logs
+Skimming the evening wire
+Reviewing relay transcripts
+Gleaning the carrier log
+Clearing static off the wire
+Cookie-wall-hurdling
+Navbar-trimming
+Footer-shedding
+Popup-dismissing
+Banner-peeling
+Overlay-clearing
+Boilerplate-shaving
+Stepping over cookie banners
+Pruning the site footer
+Skipping newsletter modals
+Flattening sidebar widgets
+Ignoring chat-bubble clutter
+Cutting past the recipe story
+Leaving comment sections cold
+Wiping away ad-slot shells
+Skimming past author bios
+Brushing off consent popups
+Weeding out sponsor boxes
+Closing subscribe prompts
+Brushing past badge clutter
+Shedding site-nav chrome
+Reducing a webpage to bones
+Boiling a page to three facts
+Parting the ad-tech thicket
+Tossing promo card clutter
+Silencing autoplay clutter
+Paring away page chrome
+Carving prose from web bloat
+Shucking the marketing shell
+Clearing call-to-action fog
+Leaving FAQ accordions shut
+Opening hidden details tags
+Wringing facts from web fluff
+Panning the page for nuggets
+Slicing away landing-page air
+Deflating buzzword copy
+Separating article from frame
+Leaving page furniture behind
+[crew]
+Outriders fanned out
+Scouts over the ridge
+Flankers on the dunes
+Riders on both flanks
+Point riders ahead
+Trail-breaking in pairs
+Split-column marching
+Pack train stretching
+Saddle-relaying
+Scout-fanning
+Forward scouts afield
+Couriers on the sand
+Vanguard cresting
+Caravan bells chiming
+Runners on the salt flat
+Outriders circling wide
+Mule train climbing
+Teamsters hauling in sync
+Tandem-hauling
+Oasis-scouting ahead
+Pathfinders out front
+Advance party moving
+Relay horses fresh
+Caravan-marshaling
+Caravan holding formation
+Riders combing the wash
+Scouts doubling back
+Drove moving as one
+Packstring winding
+Saddles creaking in file
+Pack train in echelon
+Caravan closing ranks
+Meerkats posting watch
+Sentries on the mound
+Harvester ants filing
+Colony-foraging
+Jackal pack flanking
+Coyotes hunting wide
+Wild dogs fanning out
+Hawk kettle rising
+Kettling on thermals
+Vultures riding drafts
+Waggle-dancing
+Scout bees reporting
+Swarm-scouting
+Ibex filing the ledge
+Oryx herd pacing
+Gazelles bounding abreast
+Doves wheeling the well
+Bats fanning from caves
+Wolves splitting the draw
+Pack-howling bearings
+Draft-riding in formation
+Thermal-sharing
+Cicada chorus pulsing
+Twin kestrels quartering
+Falcons running relay
+Eagles working both rims
+Crows posting lookouts
+Sentry-swapping
+Heliographs winking
+Mirrors trading flashes
+Beacons answering back
+Watchtowers blinking
+Ridge-to-ridge flashing
+Lanterns answering dusk
+Beacon-chaining
+Mirror-blinking
+Signal-drumming
+Brass horns answering
+Banner-signaling
+Cairn-coding
+Pigeon-dispatching
+Torch-passing at dusk
+Crag-to-crag calling
+Message-tubes racing
+Dispatches trickling in
+Reports fanning home
+Talking drums rolling
+Heliograph-chattering
+All posts on the wire
+Three anvils ringing
+Twin bellows pumping
+Striker and smith synced
+Sledges trading blows
+Crucible crew pouring
+Pour-gang in lockstep
+Tongs-to-tongs passing
+Hearth-crew stoking
+Foundry running full shift
+All hearths blazing
+Bellows alternating
+Hammer-chorus ringing
+Double-striking steel
+Cross-peening in rounds
+Ladle-bearers moving
+Ingot-passing down line
+Slag-skimming in pairs
+Tapping two furnaces
+Quench-line steaming
+Forge-hands rotating
+Apprentices pumping air
+Smiths trading heats
+Two irons in the fire
+Twin hearths drawing hard
+Sparks across four bays
+Bay-to-bay hammering
+Billet-passing warm
+Tilt-hammers trading beat
+Coppersmiths planishing
+Foundry floor alive
+Cast-house humming
+Furnace-gang charging
+Coke-shovels flying
+Swage-blocks ringing
+Forge-welding four hands
+Fullering in tandem
+Bell-founders skimming
+Tapping-bars ready
+Mint-presses striking
+Quicksilver stills humming
+Retorts running in banks
+Amalgam-vats turning
+Night-shift stoking bright
+Bellows-crew leaning in
+Strikers holding tempo
+Four hands on the tongs
+Survey party fanning out
+Field teams working grid
+Theodolites trading fixes
+Bearings crossing true
+Baseline-measuring crew
+Dune-crews logging drift
+Prospectors panning forks
+Core-drills biting abreast
+Map-tent buzzing
+Compasses cross-checking
+Sight-lines intersecting
+Tape-crews chaining flats
+Basecamp tracking teams
+Field-parties checking back
+Recon teams in the wash
+Ridge-party calling down
+Advance survey rolling
+Glassmen sweeping horizons
+Contour-crews walking lines
+Trackers fanning the basin
+Spoor-readers splitting up
+Guides cross-checking trails
+Explorers probing forks
+Scouts mapping side-draws
+Work-stealing
+Fork-joining
+Barrier-syncing
+Fan-out running
+Fanning in results
+Scatter-gathering
+Worker-pooling
+Quorum-holding
+Peer-gossiping
+Lease-handing
+Range-partitioning
+Task-sharding
+Lanes in lockstep
+Coroutines in tandem
+Actors trading mail
+Mailboxes filling fast
+Sidecars humming
+Daemons running flank
+Workers in the wings
+Background lanes hot
+Child procs turning
+Subshells in flight
+Parallel branches live
+Worktrees running wide
+Mutex-passing
+Semaphore-counting
+Rendezvous-holding
+Handoff-queuing
+Baton-passing locks
+Heartbeats pulsing
+Peers checking in
+Nodes trading state
+Consensus-forming
+Map-reducing
+Split-applying
+Batch-dispatching
+Pool-balancing
+Pipeline-staging
+Speculative-branching
+Gang-scheduling
+Green-threads weaving
+Fibers trading yields
+Futures racing abreast
+Async-joining peers
+Join-set ticking
+Wait-group counting
+Select-loop polling
+Multiplex-listening
+IPC channels buzzing
+Crossbar-switching
+Arbiter-granting slots
+Reader-locks holding
+Shard-leaders syncing
+Replicas catching up
+Cluster running wide
+Fleet-dispatching
+Swarm-coordinating
+Sharding the caravan
+Spawning the outriders
+Joining the scouts
+Awaiting the falcon
+Fanning out the riders
+Syncing the watchtowers
+Merging the dispatches
+Multiplexing the mirrors
+Gossiping across cairns
+Queuing the pack mules
+Broadcasting by mirror
+Forking the pack string
+Dispersing the lookouts
+Rejoining the flankers
+Leasing the waterholes
+Pooling the camels
+Striping the trade route
+Partitioning the dunes
+Locking the wellhead
+Routing the couriers
+Bridging the outposts
+Meshing the watchfires
+Pipelining the pack train
+Batching the dispatches
+Draining the courier bag
+Waking the waystations
+Heartbeating the convoy
+Yielding to the point
+Scheduling the drovers
+Chaining the camel train
+Tailing the outriders
+Streaming the heliograph
+Throttling the stampede
+Proxying the scout team
+Homing the kestrels
+Racing twin couriers
+Latching the oasis gate
+Arbitrating the wells
+Quorum at the firepit
+Consensus on the ridge
+Mutex at the cistern
+Branching the qanat
+Threading the bazaar
+Fork-joining the wadis
+Map-reducing the dunes
+Work-stealing the haul
+Barrier at the canyon
+Rendezvous at the cairn
+Handoff at the waypost
+Sidecar on the caravan
+Worker-pool at the well
+Watchdogs on the rim
+Fibers across the erg
+Hot-swapping pack mules
+Relays down the arroyo
+Peers across the basin
+Round-robin at the well
+Ring-bus around camp
+Daemon on the watchtower
+Failover to the flank
+Subprocs in the brush
+Actors at the bazaar
+Passing the baton
+Relay legs in motion
+Pulling stroke together
+Eight oars catching
+Coxswain calling stroke
+Blades dipping as one
+Rowers swinging clean
+Deckhands hauling sheets
+All hands on halyards
+Capstan-gang walking
+Heaving round together
+Shanty-timing pulls
+Bosun piping hands
+Changing the watch
+Helmsman and lookout
+Twin screws churning
+Tandem engines thrumming
+Paired turbines spooling
+Gear-train meshing
+Flywheels locked in step
+Pulleys sharing strain
+Block-and-tackle hauling
+Winches taking slack
+Rigging-crew belaying
+Linemen pulling wire
+Gandy-dancers lining rail
+Twin locomotives pulling
+Helper-engine pushing
+Bucket-brigade passing
+Hand-over-hand hoisting
+Rope-team belaying up
+Lead and second moving
+Tandem riders drafting
+Ground-crew marshaling
+Dock-crew warping lines
+Engine-room answering bell
+Stokers feeding boilers
+All hands on deck
+Shuttles flying both ways
+Loom-benches clacking
+Loom-hands tying warps
+Compositors setting type
+Press-crew rolling ink
+Proofers checking galleys
+Shipwrights planking ribs
+Caulkers driving oakum
+Two-man saw biting wood
+Masons laying courses
+Ropewalk crew twisting
+Sailmakers roping seams
+Ten hands, one seam
+Scouts out, ears open
+Wide net, tight knot
+Three benches, one pour
+Same beat, four lanes
+Wings spread, eyes locked
+Split load, shared pace
+Hub steady, spokes flying
+Crew afield, camp awake
+Riders out, lamp lit
+Synced from bench to bench
+Two trails, one bearing
+Every oar biting deep
+Side by side, full clip
+Calm helm, fast deck
+One rudder, six oars
+Shuttles out, warp taut
+Holding the center line
+Tending the shared weave
+Listening for check-ins
+Keeping the chorus tight
+Minding every outrider
+Weighing incoming notes
+Counting heads afield
+Balancing the benches
+Pacing the whole pack
+Steadying the tandem
+Keeping all irons warm
+Tracking every wing
+Tending every station
+Keeping the handoff warm
+Coordinating the spread
+Listening down the wire
+Holding the anchor end
+Watching the far ridge
+Eyes on every lane
+Listening for the bell
+Shoulders to the wheel
+Pulling on the same rope
+Moving on a shared beat
+Working in lockstep
+Fan out, fold back
+Divide work, hold thread
+Branch wide, land whole
+Every seat on the clock
+No seat left idle
+All benches under load
+Full crew under way
+Crew running in concert
+Mates working the flanks
+Partners on the wire
+Shared load, lighter pull
+Sharing the forge heat
+Many oars, straight wake
+All sails drawing wind
+Parallel hands at work
+Chorus of active tools
+Keeping cadence across
+Wide sweep, narrow focus
+Long reach, tight loop
+Fast relay, clean pass
+Clean split, tight join
+Sharp scouts, calm lead
+Fast wings, steady compass
+Three threads, one braid
+Twin vectors, one target
+Open flanks, steady core
+Braiding parallel work
+Weaving live returns
+Folding work in flight
+Gathering live threads
+Catching every relay
+Whole crew in full stride
+All eyes on the same star
+[long]
+Long-hauling
+Dune-trudging
+Horizon-chasing
+Caravan-pacing
+Camel-striding
+Scree-climbing
+Cairn-to-cairn
+Well-to-well
+Water-stretching
+Sledge-pulling
+Canteen-nursing
+Dune-after-dune
+Long-wayfaring
+Crossing the salt flats
+Deep in the erg
+Miles of hardpan
+Three ridges back
+Four wells out
+Out across the playa
+Rounding the long rim
+Tracing the long wash
+Keeping the trail
+Holding the caravan line
+Walking the salt pan
+Hauling through the heat
+Settled into the march
+Deep into the crossing
+Miles behind, miles ahead
+Two days from the well
+Long road through the dust
+Axles groaning steady
+Caravan bell tolling
+Heavy packs, steady gait
+Soft sand, steady boots
+Wide basin, steady pace
+Footprints filling behind
+Wagon ruts running deep
+Cairn markers ticking by
+Taking the long pass
+Climbing the long grade
+Breaking trail in sand
+Shouldering the long pack
+Towing the water cart
+Saving breath for the rise
+Sandglass-turning
+Sundial-watching
+Shadow-lengthening
+Gnomon-reading
+Clepsydra-dripping
+Pendulum-swinging
+Escapement-ticking
+Sun-arcing
+Night-spanning
+Chime-counting
+Hour-tolling
+Dusk-to-dawn
+Sunup to sundown
+Notching the candle
+Incense-clock smoldering
+Grains trickling down
+Sands still falling
+Flipping the glass again
+Second glass running
+Slow dusk settling
+Sun sliding west
+Amber light lengthening
+First stars surfacing
+Stars wheeling overhead
+Constellations drifting
+Pole star holding
+Night sky turning
+Full turn of the sky
+Midnight crossing
+Small hours ticking
+Before the false dawn
+Cold hour before daybreak
+Keeping the night watch
+Into the third watch
+Through the long watch
+Into the deep hours
+Lantern oil holding
+Campfire down to coals
+Embers glowing through night
+Watchfire kept alive
+Counting the long beats
+Metronome at largo
+Minutes stacking quiet
+Long hand moving on
+Stopwatch running steady
+Long split on the clock
+Root-sinking
+Mesquite-rooting
+Bristlecone-aging
+Creosote-ringing
+Saguaro-growing
+Agave-ripening
+Century-blooming
+Caliche-setting
+Strata-settling
+Bedrock-wearing
+Patina-deepening
+Dune-migrating
+Wind-polishing
+Ventifact-shaping
+Fossil-forming
+Barrel-cactus swelling
+Ironwood-hardening
+Deep taproot reaching
+Roots chasing the water table
+Carving rock drop by drop
+Wearing stone grain by grain
+Erosion taking its time
+Millimeter by millimeter
+Slow strata building
+Wind rounding the cobbles
+Canyon deepening slow
+Wash widening an inch
+Monolith outlasting dust
+Dunes creeping leeward
+Stalactite lengthening
+Mineral vein thickening
+Slow bloom after drought
+Condor riding a long thermal
+Vulture riding the high air
+Antline stretching far
+Desert tortoise tempo
+Horned lizard outwaiting sun
+Deep geology at work
+Geologic patience
+Slow tectonic grind
+Slow as ironwood
+Patient as sandstone
+Slow-annealing
+Heat-soaking
+Steel-tempering
+Charcoal-burning
+Clamp-firing
+Bisque-firing
+Forge-nursing
+Crucible-reducing
+Retort-distilling
+Alembic-dripping
+Quicksilver-refining
+Pack-carburizing
+Drawing the temper
+Holding cherry red
+Soaking at straw yellow
+Blue temper creeping
+Fourth heat in the forge
+Many heats to the edge
+Working the billet down
+Folding the steel again
+Stacking the forge welds
+Hammering through the scale
+Drawing the tang slow
+Feeding the long hearth
+Shoveling coke in rhythm
+Low fire, long burn
+Slow ramp to peak heat
+Overnight anneal
+Slow quench, deep core
+Crucible at dull orange
+Holding the melt even
+Tending the charcoal pit
+Furnace on a long shift
+Still pot condensing
+Drop by drop from the still
+Quicksilver beading slow
+Simmering down the pitch
+Curing in the smokehouse
+Slow pour, thick mold
+Tempered over hours
+Forged in slow heats
+Slow-cooling the ingot
+Lens-grinding
+Quarry-wedging
+Shuttle-throwing
+Weft-beating
+Tapestry-knotting
+Flax-retting
+Beam-adzing
+Pit-sawing
+Mortise-chopping
+Dovetail-paring
+Veneer-pressing
+Varnish-curing
+Quill-copying
+Plate-engraving
+Basket-coiling
+Hemp-twisting
+Row-by-row weaving
+Figuring the mirror blank
+Lapping to a flat
+Honing through the grits
+Working up the polish
+Strop-polishing slow
+Mallet and chisel work
+Hauling bucket after bucket
+Digging down to clay
+Trenching through caliche
+Turning the heavy quern
+Pushing the jointer plane
+Shaving curl after curl
+Augering through oak
+Sawing the straight kerf
+Soak-testing
+Burn-in running
+From-scratch compiling
+Long-polling
+Keepalive-ticking
+Heartbeat-keeping
+Laying down checkpoints
+Pass-after-pass
+Bootstrapping stage two
+Crawling the dep graph
+Graph-traversing
+Row-by-row scanning
+Full table scan
+Pipeline soaking warm
+Thermal equilibrium
+Fans in steady hum
+Base clock, long burn
+Uptime counter ticking
+Long-running process
+Worker staying the course
+Daemon on the night shift
+Cron job running long
+Batch job chewing on
+Walking the whole tree
+Chewing through the repo
+Tracing the long chain
+Slogging through legacy
+Working down the backlog
+Chewing down the worklist
+Fuzzing through the hours
+State-space searching
+Exhaustive checking
+Proof-searching
+Constraint-solving
+Converging pass by pass
+Hashing the whole archive
+Long tail of the build
+Deep in the build graph
+Backfilling the aquifer
+Soak-testing the sandglass
+Long-polling the horizon
+Checkpointing the crossing
+Streaming the trade ledger
+Draining the deep cistern
+Buffering the long dry
+Throttling the noon glare
+Paging through the badlands
+Iterating across the basin
+Traversing the whole mesa
+Vacuuming the dry lakebed
+Migrating the old dune
+Syncing the distant well
+Keepalive on the watchfire
+Heartbeating the outpost
+Calibrating the sundial
+Time-stamping the strata
+Journaling the dry march
+Committing mile by mile
+Cold-booting the kiln
+Warming the sandstone cache
+Tempering the call stack
+Soaking the build in coals
+Curing the release binary
+Seasoning the source tree
+Holding uptime in the heat
+Sustaining load on hardpan
+Full-scanning the badlands
+Chaining the mileposts
+Unrolling the desert loop
+Memoizing the long route
+Persisting through the dust
+Pathfinding across the erg
+Awaiting the desert rain
+Yielding to the long grade
+Ticking the iron chronometer
+Folding across the steppe
+Streaming past the cairns
+Logging the third watch
+Auditing the millennia
+Tracing the slow ember
+Shipping over the long pass
+Bootstrapping the oasis
+Decoding the rock strata
+Slow is smooth, smooth lasts
+Even breath, long stride
+No rush, no fade
+Brick by brick, row by row
+One foot, then the next
+One league at a time
+One pass, then the next
+Save the legs for the hill
+Pace for the full distance
+Built for the marathon
+Not a sprint, a crossing
+Long game, calm hands
+Quiet grit, no panic
+Low pulse, high mileage
+Cool head, long shift
+Hold the cadence, save breath
+No shortcuts, no slips
+Measure twice, walk far
+Stay loose, stay in it
+Eyes on the far ridge
+Let the minutes stack
+Patience is the shortcut
+Stamina over flash
+Grit beats haste
+Steady beats frantic
+Good iron takes heats
+Long roads reward pace
+Rushing breaks the edge
+Slow temper holds longest
+Long stroke, clean pull
+Even oars, long water
+Midrange hum, all day
+Set the pace and hold it
+Find the groove, stay there
+Second wind kicking in
+Past the early burn
+Into the steady miles
+Settling in for a stretch
+Dug in for the haul
+Playing the long board
+Working the deep vein
+Never breaking stride
+Clean line, long haul
+No drama, just miles
+Earn every inch
+Take the slow grade
+Lean into the climb
+Shoulder to the wheel
+Nose to the grindstone
+Hands on the plow
+Back into the harness
+Boots in the dust
+Sweat on the brow
+Salt on the collar
+Still in the saddle
+Still at the bench
+Outlasting the clock
+Zero rush, full focus
+Unrushed and relentless
+Deliberate every stroke
+Unhurried, unbroken
+Slow burn, even draw
+Low gear, steep grade
+Granny gear engaged
+Crawler gear biting
+Flywheel humming
+Iron inertia
+Diesel thrum
+Boiler at pressure
+Full head of steam
+Crankshaft turning even
+Millwheel turning
+Waterwheel groaning on
+Capstan turning slow
+Winch cable spooling in
+Worm-gear grinding
+Axles carrying tonnage
+Driveshaft spinning true
+Dynamo turning all night
+Generator on the long run
+Spindle turning slow
+Slow feed, deep cut
+Heavy roughing pass
+Stamp mill pounding
+Ore-crusher rumbling
+Rotary kiln turning
+Conveyor hauling ore
+Freight train climbing
+Locomotive on the grade
+Iron horse pulling long
+Heavy consist uphill
+Notch eight on the pass
+Tug pulling deadweight
+Towing heavy tonnage
+Steady knots into wind
+Long tack to windward
+Heavy iron, low revs
+Continuous-duty rated
+Rated for all-day load
+Built for sustained pull
+High torque, low RPM
+Deep keel, long swell
+Persisting
+Persevering
+Enduring
+Outlasting
+Weathering
+Plodding
+Trudging
+Soldiering
+Steadying
+Sustaining
+Steeping
+Maturing
+Seasoning
+Ripening
+Simmering
+Curing
+Mellowing
+Holding fast
+Holding the line
+Staying the course
+Keeping at it
+Seeing it through
+Bearing down
+Pressing on
+Pushing through
+Chipping away
+Working through it
+Taking the long view
+In it for the long haul
+Here for the long run
+Long-haul stamina
+Staying power
+Unflinching pace
+Tireless cadence
+Keeping the vigil
+Outwaiting the glare
+Respecting the distance
+Giving it the time
+Taking the time it needs
+Taking no shortcuts
+Refusing to rush
+Checking every rivet
+Leaving no stone unturned
+Plowing the deep furrow
+Tracking the long thread
+Unknotting the long tangle
+Peeling the hard layers
+Made for the long pull
+In the thick of it
+Sleeves rolled up
+On the long shift
+Third shift running
+Far from winded
+Fresh legs, long road

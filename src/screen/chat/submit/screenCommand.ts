@@ -40,7 +40,7 @@ export async function runLocalCommand({ addNotification, getToolUseContext, pain
     const module = await seatCommand.load();
     featureReached('command', seatCommand.name);
     const result = await module.call(await argsWithPastes(), context);
-    if (result.type === 'text' && result.value.trim() !== '') paintScreenCommandReceipt(getCommandName(seatCommand), args, result.value, submittedAt);
+    if (result.type === 'text' && result.value.trim() !== '') paintScreenCommandReceipt(getCommandName(seatCommand), args, result.value, submittedAt, result.markdown === true);
   } catch (error) {
     logForDebugging(`screen command /${seatCommand.name} failed: ${String(error)}`);
     addNotification({ key: `command-${seatCommand.name}`, text: `/${getCommandName(seatCommand)} failed — ${error instanceof Error ? error.message : String(error)}`, priority: 'high', color: 'error' as const, timeoutMs: RECEIPT_TIMEOUT_MS });

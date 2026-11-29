@@ -422,12 +422,12 @@ export const call: LocalJSXCommandCall = async (onDone, context) => {
     return null
   }
   if (terminal === null || !isSetupCapable(terminal)) {
-    onDone(unsupportedTerminalMessage(terminal))
+    onDone(unsupportedTerminalMessage(terminal), { markdown: true })
     return null
   }
   try {
     const message = await setupTerminal(context.options.theme)
-    onDone(message)
+    onDone(message, { markdown: true })
   } catch (error) {
     const paint = paintFor(context.options.theme)
     onDone(paint.fail(error instanceof Error ? error.message : String(error)))
