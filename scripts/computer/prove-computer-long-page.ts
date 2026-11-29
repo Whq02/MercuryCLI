@@ -3,9 +3,11 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { check, finish, scratchDir, section } from './computerProofKit.ts'
 import { allowEverything, ownerOf, resultOf, toolContext, toolUseTurn } from './computerToolKit.ts'
+import type { CanUseToolFn } from '../../src/tools/kit/tool.ts'
 
 const { ComputerTool } = await import('../../src/tools/computer/ComputerTool.ts')
 const { resolveDesktopDriver, resetDesktopDriverForTest } = await import('../../src/integrations/desktop/resolveDriver.ts')
+const { desktopAbortedAnswer } = await import('../../src/integrations/desktop/driver.ts')
 const session = await import('../../src/integrations/desktop/desktopSession.ts')
 const { addTreeRef } = await import('../../src/tools/computer/screenMap.ts')
 const { heldTargetWords } = await import('../../src/tools/computer/call/words.ts')
@@ -16,7 +18,10 @@ type Node = { role: string; title?: string; value?: string; frame?: Frame; focus
 const scratch = scratchDir('long-page')
 const bounds: Frame = { x: 0, y: 0, width: 1200, height: 800 }
 const POSTS = 100
+const VAST_POSTS = 450
 const WALK_CAP = 2000
+const REACH_CAP = 12000
+const REACH_DEPTH = 128
 
 const wrapped = (node: Node, levels: number): Node => (levels === 0 ? node : { role: 'AXGroup', frame: node.frame, children: [wrapped(node, levels - 1)] })
 const filler = (frame: Frame, count: number): Node[] => Array.from({ length: count }, () => ({ role: 'AXGroup', frame }))
@@ -47,12 +52,14 @@ function browserWindow(page: Node[]): Node[] {
   ] }]
 }
 
-const feed: Node[] = [
+const feedOf = (posts: number): Node[] => [
   { role: 'AXLink', title: 'Home', frame: { x: 40, y: 140, width: 120, height: 24 } },
   { role: 'AXLink', title: 'Explore', frame: { x: 40, y: 180, width: 120, height: 24 } },
-  ...Array.from({ length: POSTS }, (_, index) => post(index)),
+  ...Array.from({ length: posts }, (_, index) => post(index)),
   { role: 'AXLink', title: 'Release day draws a crowd', frame: { x: 950, y: 200, width: 220, height: 24 } },
 ]
+const feed = feedOf(POSTS)
+const vast = feedOf(VAST_POSTS)
 
 function sceneFile(name: string, tree: Node[], windowId = 'feed'): string {
   const path = join(scratch, `${name}.json`)
@@ -95,8 +102,8 @@ async function stage(scene: string) {
     }
   }
   show(scene)
-  const call = async (input: Record<string, unknown>) => resultOf(await ComputerTool.call(input as never, context, allowEverything, toolUseTurn(`long-page-${++serial}`, 'Computer', input) as never))
-  return { call, walks, clicks, drags, show, owner: ownerOf(context) }
+  const call = async (input: Record<string, unknown>, consent: CanUseToolFn = allowEverything) => resultOf(await ComputerTool.call(input as never, context, consent, toolUseTurn(`long-page-${++serial}`, 'Computer', input) as never))
+  return { call, walks, clicks, drags, show, owner: ownerOf(context), abort: () => context.abortController.abort() }
 }
 
 const refOf = (listing: string, words: string): number => Number(/\[(\d+)\]/.exec(listing.split('\n').find(line => line.includes(words)) ?? '')?.[1])
@@ -174,16 +181,111 @@ section('a walk that stopped at its own bound says which bound, in the walk\'s n
   check('a listing cut by the limit asked for keeps its sentence byte for byte, and there the advice works: the same read at a higher limit is whole', whole.walks.at(-1)?.truncated === false && last(cut.result) === 'truncated: the tree goes on past the limit of 5 elements or depth 12 — narrow with root or find, raise limit or depth to read more, or act on what is shown' && !raised.result.includes('truncated:'), `${last(cut.result)} | ${last(raised.result)}`)
 }
 
-section('by name on a cut walk: nothing is done on one match, and its ref is handed over; two matches and no match are refused as before')
+const CUT = '(the tree goes on past the 2000 elements a walk reads at most, unlisted ones included · walk: 2000 elements, depth 16, N ms)'
+const timed = (text: string): string => text.replace(/, \d+ ms/, ', N ms')
+const further = (walks: Array<{ count: number }>): number => walks.filter(walk => walk.count === REACH_CAP).length
+const ASIDE = 'the application did not answer'
+
+section('by name on a cut walk: the window is read once more, to depth 128 and 12000 elements, and the act is done when that read is whole and holds one match')
 {
-  const CUT = '(the tree goes on past the 2000 elements a walk reads at most, unlisted ones included · walk: 2000 elements, depth 16, N ms)'
-  const timed = (text: string): string => text.replace(/, \d+ ms/, ', N ms')
-  const page = await stage(sceneFile('feed-by-name', browserWindow(feed)))
+  const page = await stage(sceneFile('feed-reach', browserWindow(feed)))
+  const named = await page.call({ action: 'click', target: { role: 'AXButton', name: 'Like post 3' }, capture: false })
+  check('a click by a name that one row of the whole window answers is done, on that row', named.outcome === 'succeeded' && JSON.stringify(page.clicks) === JSON.stringify([{ x: 340, y: 483 }]), `${named.result} ${JSON.stringify(page.clicks)}`)
+  check('the scene is the one meant: the first walk came back cut at its 2000 elements, and one further walk, asked for depth 128 and 12000 elements, read the window whole', JSON.stringify(page.walks.filter(walk => walk.count >= WALK_CAP)) === JSON.stringify([{ count: WALK_CAP, depth: 32, elements: WALK_CAP, truncated: true }, { count: REACH_CAP, depth: REACH_DEPTH, elements: 3016, truncated: false }]), JSON.stringify(page.walks))
+  const beyond = await page.call({ action: 'click', target: { role: 'AXLink', text: 'Release day' }, capture: false })
+  check('a name that only a row past the first 2000 elements answers is clicked on that row', beyond.outcome === 'succeeded' && JSON.stringify(page.clicks) === JSON.stringify([{ x: 340, y: 483 }, { x: 1060, y: 212 }]), `${beyond.result} ${JSON.stringify(page.clicks)}`)
+  const many = await page.call({ action: 'click', target: { role: 'AXLink', text: 'Author 1' }, capture: false })
+  check('two or more matches are refused as on a whole walk, the candidates listed, and nothing is clicked', many.outcome === 'failed' && page.clicks.length === 2 && many.result.startsWith('click refused: AXLink text="Author 1": 11 matches (ambiguous) — choose target.nth (1-based)\n[1] AXLink "Author 1" ') && many.result.includes('[8] AXLink "Author 16"'), `${many.result} ${JSON.stringify(page.clicks)}`)
+  const first = await page.call({ action: 'click', target: { role: 'AXLink', text: 'Author 1', nth: 1 }, capture: false })
+  check('an nth among them is done on the row it names', first.outcome === 'succeeded' && JSON.stringify(page.clicks.slice(2)) === JSON.stringify([{ x: 370, y: 243 }]), `${first.result} ${JSON.stringify(page.clicks)}`)
+  const pulled = await page.call({ action: 'drag', target: { role: 'AXButton', name: 'Like post 2' }, toTarget: { role: 'AXButton', name: 'Like post 5' }, capture: false })
+  check('a drag with both ends by name is done from the one row to the other', pulled.outcome === 'succeeded' && JSON.stringify(page.drags) === JSON.stringify([{ from: { x: 340, y: 393 }, to: { x: 340, y: 663 } }]), `${pulled.result} ${JSON.stringify(page.drags)}`)
+  const asked = further(page.walks)
+  const listing = await page.call({ action: 'tree', depth: 32, limit: 500 })
+  const byRef = await page.call({ action: 'click', ref: refOf(listing.result, '"Like post 2"'), capture: false })
+  check('each of those five calls by name asked for one further walk, and a tree read and a click by ref ask for none', asked === 5 && byRef.outcome === 'succeeded' && further(page.walks) === asked, `${asked} ${further(page.walks)} ${byRef.result}`)
+  const below = await page.call({ action: 'click', target: { role: 'AXButton', name: 'Like post 90' }, capture: false })
+  check('a row past the first 2000 elements that lies below the view is scrolled into view and clicked there: the read after the scroll goes as far as the one that found the row', below.outcome === 'succeeded' && below.result.includes('scrolled into view first') && JSON.stringify(page.clicks.at(-1)) === JSON.stringify({ x: 340, y: 400 }) && further(page.walks) === asked + 2, `${below.result} ${JSON.stringify(page.clicks.at(-1))} ${further(page.walks)}`)
+  const twin = await stage(sceneFile('feed-twin', browserWindow([...feed, { role: 'AXButton', title: 'Like post 3', frame: { x: 950, y: 300, width: 60, height: 18 } }])))
+  const two = await twin.call({ action: 'click', target: { role: 'AXButton', name: 'Like post 3' }, capture: false })
+  check('a second match past the first 2000 elements is found: the click is refused as ambiguous with both rows listed, and nothing is clicked', two.outcome === 'failed' && twin.clicks.length === 0 && two.result === 'click refused: AXButton "Like post 3": 2 matches (ambiguous) — choose target.nth (1-based)\n[1] AXButton "Like post 3" (340,483)pt\n[2] AXButton "Like post 3" (980,309)pt', `${two.result} ${JSON.stringify(twin.clicks)}`)
+  const other = await twin.call({ action: 'click', target: { role: 'AXButton', name: 'Like post 3', nth: 2 }, capture: false })
+  check('nth: 2 then clicks the second of them', other.outcome === 'succeeded' && JSON.stringify(twin.clicks) === JSON.stringify([{ x: 980, y: 309 }]), `${other.result} ${JSON.stringify(twin.clicks)}`)
+  const deep = await stage(sceneFile('deep-by-name', [{ role: 'AXWindow', title: 'Feed - Browser', focused: true, frame: bounds, children: [
+    { role: 'AXButton', title: 'Reload', frame: { x: 90, y: 46, width: 28, height: 28 } },
+    wrapped({ role: 'AXButton', title: 'Far down', frame: { x: 300, y: 300, width: 80, height: 20 } }, 40),
+  ] }]))
+  const sunk = await deep.call({ action: 'click', target: { role: 'AXButton', name: 'Far down' }, capture: false })
+  check('a name that only a row deeper than depth 32 answers is clicked on that row: the first walk stopped at depth 32, the further one read the 44 elements whole', sunk.outcome === 'succeeded' && JSON.stringify(deep.clicks) === JSON.stringify([{ x: 340, y: 310 }]) && JSON.stringify(deep.walks.filter(walk => walk.count >= WALK_CAP)) === JSON.stringify([{ count: WALK_CAP, depth: 32, elements: 34, truncated: true }, { count: REACH_CAP, depth: REACH_DEPTH, elements: 44, truncated: false }]), `${sunk.result} ${JSON.stringify(deep.clicks)} ${JSON.stringify(deep.walks)}`)
+  const questions: string[] = []
+  const host: CanUseToolFn = async (_tool, _input, _context, _turn, _toolUseId, forced) => {
+    if (forced?.behavior === 'ask' && forced.message.includes('human-verification challenge')) questions.push(forced.message)
+    return { behavior: 'allow' }
+  }
+  const guarded = await stage(sceneFile('feed-challenge', browserWindow([...feed, { role: 'AXCheckBox', title: 'I\'m not a robot', frame: { x: 950, y: 400, width: 200, height: 30 } }])))
+  const tried = await guarded.call({ action: 'click', target: { role: 'AXCheckBox', name: 'I\'m not a robot' }, capture: false }, host)
+  check('a human-verification challenge that only the further walk reads is still the operator\'s question: the click by its name asks once, and is done on the yes', tried.outcome === 'succeeded' && questions.length === 1 && JSON.stringify(guarded.clicks) === JSON.stringify([{ x: 1050, y: 415 }]), `${tried.result} ${JSON.stringify(questions)} ${JSON.stringify(guarded.clicks)}`)
+}
+
+section('by name on a cut walk the further walk is trusted only when it is whole and agrees with the part walked; otherwise the answer is the one a cut walk always gave')
+{
+  const driverOf = () => {
+    const resolution = resolveDesktopDriver()
+    if (resolution.state !== 'ok') throw new Error(resolution.note)
+    return resolution.driver
+  }
+  const at = (y: number): Frame => ({ x: 300, y, width: 80, height: 20 })
+  const straddle = await stage(sceneFile('straddle', [{ role: 'AXWindow', title: 'Feed - Browser', focused: true, frame: bounds, children: [
+    { role: 'AXButton', title: 'Save', frame: at(100) },
+    wrapped({ role: 'AXButton', title: 'Save', frame: at(200) }, 40),
+    { role: 'AXButton', title: 'Save', frame: at(300) },
+  ] }]))
+  const driver = driverOf()
+  const read = driver.accessibilityTree.bind(driver)
+  driver.accessibilityTree = async (app, limits, signal) => {
+    const answer = await read(app, limits, signal)
+    return answer.ok && limits.count === REACH_CAP ? { ok: true, value: { ...answer.value, truncated: true, reason: 'the walk stopped after 6000 ms' } } : answer
+  }
+  const listed = await straddle.call({ action: 'click', target: { role: 'AXButton', name: 'Save' }, capture: false })
+  driver.accessibilityTree = read
+  const picked = await straddle.call({ action: 'click', target: { role: 'AXButton', name: 'Save', nth: 2 }, capture: false })
+  check('an nth read from a listing of the part walked never lands on a row that listing did not show: with a deeper row of the same name standing between the two listed, nth: 2 is not done and hands over the second row listed', listed.result === 'click refused: AXButton "Save": 2 matches (ambiguous) — choose target.nth (1-based)\n[1] AXButton "Save" (340,110)pt\n[2] AXButton "Save" (340,310)pt' && picked.outcome === 'failed' && straddle.clicks.length === 0 && further(straddle.walks) === 2 && /^click not done: AXButton "Save" nth=2: match 2 of 2 in the part walked .*\n\[\d+\] AXButton "Save" \(340,310\)pt$/.test(picked.result), `${listed.result} | ${picked.result} ${JSON.stringify(straddle.clicks)} ${further(straddle.walks)}`)
+  const frail = await stage(sceneFile('feed-frail', browserWindow(feed)))
+  const frailDriver = driverOf()
+  const frailRead = frailDriver.accessibilityTree.bind(frailDriver)
+  frailDriver.accessibilityTree = async (app, limits, signal) => (limits.count === REACH_CAP ? { ok: false, error: { kind: 'display', note: ASIDE } } : frailRead(app, limits, signal))
+  const kept = await frail.call({ action: 'click', target: { role: 'AXButton', name: 'Like post 3' }, capture: false })
+  check('a further walk that fails leaves the answer of the part walked, word for word', kept.outcome === 'failed' && frail.clicks.length === 0 && !kept.result.includes(ASIDE) && timed(kept.result).startsWith(`click not done: AXButton "Like post 3": 1 match in the part walked ${CUT}, so a second match further on is not ruled out — act on it by ref\n[`), kept.result)
+  const stopped = await stage(sceneFile('feed-stopped', browserWindow(feed)))
+  const stoppedDriver = driverOf()
+  const stoppedRead = stoppedDriver.accessibilityTree.bind(stoppedDriver)
+  stoppedDriver.accessibilityTree = async (app, limits, signal) => {
+    if (limits.count !== REACH_CAP) return stoppedRead(app, limits, signal)
+    stopped.abort()
+    return desktopAbortedAnswer()
+  }
+  const halted = await stopped.call({ action: 'click', target: { role: 'AXButton', name: 'Like post 3' }, capture: false })
+  check('an interrupt during the further walk ends the call as an interrupt during the first walk does, and nothing is clicked', halted.outcome === 'failed' && stopped.clicks.length === 0 && halted.result === 'click failed: the act was interrupted before it completed; every held key and button was released', `${halted.result} ${JSON.stringify(stopped.clicks)}`)
+  const timedOut = await stage(sceneFile('feed-timed-out', browserWindow(feed)))
+  const slowDriver = driverOf()
+  const slowRead = slowDriver.accessibilityTree.bind(slowDriver)
+  slowDriver.accessibilityTree = async (app, limits, signal) => {
+    const answer = await slowRead(app, limits, signal)
+    return answer.ok && limits.count === WALK_CAP ? { ok: true, value: { ...answer.value, reason: 'the walk stopped after 6000 ms' } } : answer
+  }
+  const slow = await timedOut.call({ action: 'click', target: { role: 'AXButton', name: 'Like post 3' }, capture: false })
+  check('a first walk that ran out of time is not followed by a further one', slow.outcome === 'failed' && timedOut.clicks.length === 0 && further(timedOut.walks) === 0 && timed(slow.result).startsWith('click not done: AXButton "Like post 3": 1 match in the part walked (the tree goes on past the walk stopped after 6000 ms · walk: 2000 elements, depth 16, N ms), so a second match further on is not ruled out — act on it by ref\n['), `${slow.result} ${further(timedOut.walks)}`)
+}
+
+section('by name on a page too long for the further walk too: nothing is done on one match, and its ref is handed over; two matches and no match are refused as before')
+{
+  const page = await stage(sceneFile('vast-by-name', browserWindow(vast)))
   const listing = await page.call({ action: 'tree', depth: 32, limit: 500 })
   const earlier = refOf(listing.result, '"Like post 2"')
   const named = await page.call({ action: 'click', target: { role: 'AXButton', name: 'Like post 3' }, capture: false })
   const handed = Number(/\n\[(\d+)\] AXButton "Like post 3" \(340,483\)pt$/.exec(named.result)?.[1])
   check('a click by a name that one row answers is not done, says why with the walk\'s numbers, and gives that row its ref', named.outcome === 'failed' && page.clicks.length === 0 && timed(named.result).startsWith(`click not done: AXButton "Like post 3": 1 match in the part walked ${CUT}, so a second match further on is not ruled out — act on it by ref\n[`) && Number.isInteger(handed), named.result)
+  check('the scene is the one meant: the further walk was asked for depth 128 and 12000 elements and came back cut too', JSON.stringify(page.walks.filter(walk => walk.count === REACH_CAP)) === JSON.stringify([{ count: REACH_CAP, depth: REACH_DEPTH, elements: REACH_CAP, truncated: true }]), JSON.stringify(page.walks))
   const byRef = await page.call({ action: 'click', ref: handed, capture: false })
   check('the next call acts on it by that ref', byRef.outcome === 'succeeded' && JSON.stringify(page.clicks) === JSON.stringify([{ x: 340, y: 483 }]), `${byRef.result} ${JSON.stringify(page.clicks)}`)
   const old = await page.call({ action: 'click', ref: earlier, capture: false })
@@ -200,7 +302,7 @@ section('by name on a cut walk: nothing is done on one match, and its ref is han
   check('a root given by name is answered the same way, and the tree under its ref lists the page', rooted.outcome === 'failed' && timed(rooted.result).startsWith(`tree not done: AXWebArea: 1 match in the part walked ${CUT}, so a second match further on is not ruled out — act on it by ref\n[`) && under.outcome === 'succeeded' && rowsOf(under.result).some(row => row.includes('"Like post 3"')), `${rooted.result} | ${under.result.slice(0, 200)}`)
   const short = await stage(sceneFile('short-by-name', browserWindow(feed.slice(0, 12))))
   const direct = await short.call({ action: 'click', target: { role: 'AXButton', name: 'Like post 3' }, capture: false })
-  check('on a walk that is whole a click by name acts at once, as before', short.walks.find(walk => walk.count === WALK_CAP)?.truncated === false && direct.outcome === 'succeeded' && JSON.stringify(short.clicks) === JSON.stringify([{ x: 340, y: 483 }]), `${direct.result} ${JSON.stringify(short.clicks)}`)
+  check('on a walk that is whole a click by name acts at once, as before, and asks for no further walk', short.walks.find(walk => walk.count === WALK_CAP)?.truncated === false && further(short.walks) === 0 && direct.outcome === 'succeeded' && JSON.stringify(short.clicks) === JSON.stringify([{ x: 340, y: 483 }]), `${direct.result} ${JSON.stringify(short.clicks)}`)
 }
 
 section('a ref on a cut walk acts only while the rows around it read as they did when the tree was read')
@@ -289,7 +391,7 @@ section('a drag\'s far end by name on a cut walk, and a ref handed over in anoth
   check('neither that refusal nor a ref asked for an element that is not in the tree, in another window, touches the refs the tree gave', stranger === null && stillThere.outcome === 'succeeded' && JSON.stringify(page.clicks.at(-1)) === JSON.stringify({ x: 340, y: 393 }), `${String(stranger)} | ${stillThere.result}`)
   const lone = attempt(() => heldTargetWords('click', page.owner, front.value, walked.value, { name: 'Like post 3' }, { element: copy, of: 1 }, { count: WALK_CAP, depth: 32, elements: WALK_CAP, deepest: 16, ms: 1 }, null))
   check('an answer that has no ref to hand over says so, and sends the model to the tree', lone === 'click refused: "Like post 3": 1 match in the part walked (the tree goes on past the 2000 elements a walk reads at most, unlisted ones included · walk: 2000 elements, depth 16, 1 ms), so a second match further on is not ruled out — read the tree and act on its row by ref', String(lone))
-  page.show(sceneFile('feed-other-window', browserWindow(feed), 'other'))
+  page.show(sceneFile('vast-other-window', browserWindow(vast), 'other'))
   const handedOver = await page.call({ action: 'click', target: { role: 'AXButton', name: 'Like post 3' }, capture: false })
   const fresh = Number(/\n\[(\d+)\] AXButton "Like post 3" /.exec(handedOver.result)?.[1])
   const old = await page.call({ action: 'click', ref: from, capture: false })

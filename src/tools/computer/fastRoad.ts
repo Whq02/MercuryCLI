@@ -52,6 +52,11 @@ export function targetMatches(tree: DesktopTree, target: ElementTarget): Desktop
   )
 }
 
+export function sameFirstMatches(part: DesktopTree, whole: DesktopTree, target: ElementTarget): boolean {
+  const seen = targetMatches(part, target)
+  return JSON.stringify(targetMatches(whole, target).slice(0, seen.length)) === JSON.stringify(seen)
+}
+
 export function candidateWords(elements: DesktopTreeElement[], map: ScreenMap | null, first = 1): string {
   return elements.map((element, index) => {
     const frame = element.frame

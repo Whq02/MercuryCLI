@@ -87,6 +87,8 @@ export const TREE_DEPTH_DEFAULT = 12
 export const TREE_DEPTH_CAP = 32
 export const TREE_LIMIT_DEFAULT = 400
 export const TREE_LIMIT_CAP = 2_000
+export const TREE_DEPTH_REACH = 128
+export const TREE_LIMIT_REACH = 12_000
 
 export function computerToolEnabled(): boolean {
   if (!flagEnabled('MERCURY_COMPUTER_USE')) return false
