@@ -348,8 +348,8 @@ export function menuRowValueLabel(row: MenuRow, saved: string | null, effectiveO
 
 export const BOOT_ENV_VERSION = 1
 
-export function bootEnvPath(): string {
-  return join(getMercuryHome(), 'boot-env.json')
+export function bootEnvPath(home: string = getMercuryHome()): string {
+  return join(home, 'boot-env.json')
 }
 
 export interface BootEnvApplyResult {
