@@ -254,9 +254,7 @@ async function performFill(driver: DesktopDriver, input: Input, plan: ActPlan, f
     if (set.set) return { ok: true, words: `fill ${startWords(input)} ← ${text.length} chars → ${valueWords(set.value)}${set.note ? ` · ${set.note}` : ''}${scrolledWords(plan)}` }
   }
   if ((await run.step(driver.click(plan.point!, 'left', 1, signal))) === null) return run.failed()
-  const all = parseKeyChord(process.platform === 'darwin' ? 'cmd+a' : 'ctrl+a')
-  if (isKeyChordRefusal(all)) return { ok: false, aborted: false, text: `fill failed: ${all.reason}` }
-  if ((await run.step(driver.keyTap(all.key, all.modifiers, signal))) === null) return run.failed()
+  if (!(await run.tap(process.platform === 'darwin' ? 'cmd+a' : 'ctrl+a'))) return run.failed()
   if ((await run.step(driver.typeText(text, {}, signal))) === null) return run.failed()
   let value: string | null = null
   if (driver.readElement) {
