@@ -404,7 +404,7 @@ section('O3. A large source file: the outline reaches the whole file, and an out
   check(
     'O3i a window of an outline never ends inside a declaration it elided: where the first row that did not fit is an elided body, the window ends before that declaration\'s header',
     longNote !== null && !/^\d+\tdef /.test(longRows.at(-2) ?? '') && longNext !== null && longNext.ok && new RegExp(`^${Number(longNote[1]) + 1}\\tdef step_\\d{4}\\(value\\):$`).test(longNextRows[0] ?? '') && /\[elided body lines /.test(longNextRows[1] ?? '') && !longNextRows.some(row => row.includes('value = value + ')),
-    `the window's last row: ${longRows.at(-2) ?? 'none'} ¦ the continuing Read's first rows: ${longNextRows.slice(0, 3).join(' ⏎ ') || (longNext !== null && !longNext.ok ? longNext.error : 'none')}`,
+    `the window's last row: ${longRows.at(-2) ?? 'none'} ¦ the continuing Read's first rows: ${longNextRows.slice(0, 3).join(' · ') || (longNext !== null && !longNext.ok ? longNext.error : 'none')}`,
   )
 
   const farPath = join(fixtures, 'far.py')
