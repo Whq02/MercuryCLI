@@ -2,7 +2,11 @@
 import * as React from 'react'
 import stripAnsi from 'strip-ansi'
 import { encodeSeedTranscript } from '../lib/seedTranscript.ts'
-import { pinScratchHome, releaseScratchHome } from '../lib/settingsPopupHarness.ts'
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+import { mountOffscreen, pinScratchHome, releaseScratchHome, waitFor } from '../lib/settingsPopupHarness.ts'
+import type { ExternalSeatTransport, SeatTurnSettlement } from '../../src/crew/crewmates/seatBridge.ts'
+import type { SubmitDeps, SubmitLine } from '../../src/screen/chat/submit/submitLine.ts'
 import type { Command } from '../../src/commands/catalogue/command.ts'
 import type { Message as Row, UserMessage } from '../../src/engine/message-shapes/message.ts'
 import type { ProcessUserInputContext } from '../../src/engine/user-input/processUserInput.ts'
@@ -17,7 +21,7 @@ const { enableConfigs } = await import('../../src/platform/config/globalConfig.t
 const { Message } = await import('../../src/screen/messages/Message.tsx')
 const { Markdown } = await import('../../src/screen/messages/Markdown.tsx')
 const { MessageResponse } = await import('../../src/tools/kit/MessageResponse.tsx')
-const { AppStateProvider } = await import('../../src/screen/app-state/AppState.tsx')
+const { AppStateProvider, useAppStateStore, useSetAppState } = await import('../../src/screen/app-state/AppState.tsx')
 const { getDefaultAppState } = await import('../../src/screen/app-state/AppStateStore.ts')
 const { renderToAnsiString } = await import('../../src/screen/renderer/staticRender.tsx')
 const { normalizeMessages } = await import('../../src/engine/message-shapes/normalize.ts')
@@ -31,6 +35,19 @@ const { runSwarmchatCommand } = await import('../../src/commands/swarmchat/swarm
 const { earlierReleasesLine } = await import('../../src/boot/releaseNotes.ts')
 const { ctrlOToExpandHint } = await import('../../src/screen/messages/ctrlOToExpandHint.ts')
 const { contextNonInteractive } = await import('../../src/commands/context/index.ts')
+const { kill, unkill } = await import('../../src/commands/kill/index.ts')
+const { default: keysetup } = await import('../../src/commands/keysetup/index.ts')
+const { default: crew } = await import('../../src/commands/crew/index.ts')
+const { env } = await import('../../src/platform/environment/env.ts')
+const { attachExternalSeat, detachExternalSeat } = await import('../../src/crew/crewmates/seatBridge.ts')
+const { App } = await import('../../src/boot/App.tsx')
+const { useNotifications } = await import('../../src/screen/notifications/notifications.tsx')
+const { useChatSubmitTools } = await import('../../src/screen/chat/useChatSubmit.ts')
+const { INERT_PROMPT_HELPERS } = await import('../../src/screen/chat/submit/submitLine.ts')
+const { readCommandArgs, runLocalCommand } = await import('../../src/screen/chat/submit/screenCommand.ts')
+const { openDialogCommand } = await import('../../src/screen/chat/submit/dialogCommand.ts')
+const { DaemonSessionConnector } = await import('../../src/engine/connector/daemonConnector.ts')
+const { setFocusedSessionConnector } = await import('../../src/engine/connector/focusedConnector.ts')
 
 enableConfigs()
 const h = React.createElement
@@ -210,6 +227,112 @@ console.log('\n§5 no command escapes for the painter: the four usage lines are 
     const frame = await paint(createCommandInputMessage(out(text)), 140)
     check(`${name}: its usage line holds no backslash and paints as written (${text.slice(0, 48)})`, text.startsWith('usage: ') && !text.includes('\\') && has(frame, text.slice(0, 40)) && /<\w+>/.test(frame.lines.join(' ')), `${j({ text, frame: frame.lines })} — write the line plain in src/crew/crewmates/channelCommand.ts and src/commands/swarmchat/swarmchat.ts`)
   }
+}
+
+console.log('\n§6 an answer that is Markdown on purpose, or that carries an agent\'s own reply, declares it: its row carries no member and is painted as on 1.1.1')
+{
+  const DOOR = 'the declaration is markdown: true, on a local command\'s result and on onDone\'s options (src/commands/catalogue/command.ts); it is heard by runLocalCommand and runLocalJsxCommand in src/engine/user-input/processSlashCommand.tsx, by runLocalCommand in src/screen/chat/submit/screenCommand.ts, by openDialogCommand in src/screen/chat/submit/dialogCommand.ts and by paintScreenCommandReceipt in src/screen/chat/useChatSubmit.ts'
+  const inner = (row: Row): string => textOf(row).replace(/^<local-command-std(?:out|err)>/, '').replace(/<\/local-command-std(?:out|err)>$/, '')
+  const markdownOf = async (text: string, columns: number): Promise<Frame> => frameOf(h(MessageResponse, { children: h(Markdown, { literalBackslashes: true, children: text }) }), columns)
+  const declared = async (what: string, row: Row | undefined, shows: (frame: Frame) => boolean, writer: string): Promise<void> => {
+    check(`${what}: its row carries no member`, row !== undefined && !('asWritten' in row), `${row === undefined ? 'the road wrote no answer row' : j(row).slice(0, 200)} — ${writer} declares markdown: true; ${DOOR}`)
+    for (const columns of [80, 120]) {
+      const frame = row === undefined ? { raw: '', lines: [] } : await paint(row, columns)
+      const control = row === undefined ? { raw: 'no row', lines: ['no row'] } : await markdownOf(inner(row), columns)
+      check(`${what}, ${columns} columns: painted as Markdown, line for line as 1.1.1's painter gives that text`, shows(frame) && j(frame.lines) === j(control.lines), `${j(frame.lines.slice(0, 6))} — ${writer} declares markdown: true; ${DOOR}`)
+    }
+  }
+  const lineAt4 = (frame: Frame, text: string): boolean => frame.lines.some(line => line === `    ${text}` || line === `  └ ${text}`)
+
+  const session = { options: { commands: [kill, unkill] } } as ProcessUserInputContext
+  const bySession = async (line: string): Promise<Row | undefined> => answerOf((await processSlashCommand(line, [], [], session, () => {})).messages)
+  const killed = await bySession('/kill Read')
+  check('/kill <tool> answers plainly and its row is marked: only an answer that carries the list declares', killed !== undefined && marked(killed), `${killed === undefined ? 'no answer row' : j(killed).slice(0, 160)} — ${HELPER}`)
+  await bySession('/kill reviewer:WebFetch')
+  await declared('/kill with capabilities killed (the session road)', await bySession('/kill'), frame => lineAt4(frame, '- Read · all agents') && lineAt4(frame, '- WebFetch · agent reviewer'), 'call in src/commands/kill/kill.ts')
+  await declared('/unkill <tool> with one still killed', await bySession('/unkill reviewer:WebFetch'), frame => has(frame, 'Restored WebFetch for agent reviewer.') && lineAt4(frame, '- Read · all agents'), 'call in src/commands/kill/unkill.ts')
+  await bySession('/unkill Read')
+
+  const DECLARED = 'Opened MERCURY.md\n> $EDITOR is in effect: vim'
+  const fixturesDeclaring: Command[] = [
+    { type: 'local-jsx', name: 'fx-md', description: 'fixture', load: async () => ({ call: async onDone => { onDone(DECLARED, { markdown: true }); return null } }) },
+    { type: 'local-jsx', name: 'fx-md-system', description: 'fixture', load: async () => ({ call: async onDone => { onDone(DECLARED, { display: 'system', markdown: true }); return null } }) },
+  ]
+  const declaring = { options: { commands: fixturesDeclaring } } as ProcessUserInputContext
+  for (const [name, kind] of [['fx-md', 'a user row'], ['fx-md-system', 'a system row']] as const) {
+    await declared(`onDone(text, { markdown: true }) on the session road (${kind})`, answerOf((await processSlashCommand(`/${name}`, [], [], declaring, () => {})).messages), frame => has(frame, '▎ $EDITOR is in effect: vim'), 'a command')
+  }
+
+  type SubmitTools = ReturnType<typeof useChatSubmitTools>
+  const held: { tools: SubmitTools | null } = { tools: null }
+  const Probe = (): null => {
+    const store = useAppStateStore()
+    const setAppState = useSetAppState()
+    const { addNotification, removeNotification } = useNotifications()
+    held.tools = useChatSubmitTools({
+      store, setAppState, addNotification, removeNotification, debug: false, mergedTools: [], themeName: 'dark', commandsRef: { current: [] },
+      apiKeyVerification: { status: 'valid', reverify: async () => {}, error: null }, paintScreenRow: () => {}, setToolJSX: () => {}, setShowRewindPicker: () => {}, setConversationId: () => {},
+    })
+    return null
+  }
+  const connector = new DaemonSessionConnector({ sessionId: randomUUID(), runnerId: 'fixture', title: 'fixture', projectLabel: 'fixture', workspaceId: 'fixture', home })
+  setFocusedSessionConnector(connector)
+  const chat = await mountOffscreen(h(App, { initialState: getDefaultAppState(), getFpsMetrics: () => undefined, children: h(Probe) }), 100, 8)
+  await waitFor(() => held.tools !== null, 4000)
+  const tools = held.tools
+  check('the chat\'s own submit tools mounted (the screen road is run through them)', tools !== null, 'useChatSubmitTools in src/screen/chat/useChatSubmit.ts did not mount under App')
+  if (tools !== null) {
+    const deps = { addNotification: () => {}, setInputValue: () => {}, setToolJSX: () => {}, getToolUseContext: tools.getToolUseContext, paintScreenCommandReceipt: tools.paintScreenCommandReceipt, dialogInFlightRef: { current: null }, onSubmitRef: { current: async () => {} }, drainQueuedDialogCommand: () => {} } as SubmitDeps
+    const lineOf = (text: string, seatCommand: Command): SubmitLine => ({ input: text, helpers: INERT_PROMPT_HELPERS, options: undefined, submittedAt: new Date().toISOString(), text, focusedNow: connector, seatMode: 'prompt', seatPastes: {}, seatCommand, seat: 'screen' })
+    const lastReceipt = (): Row | undefined => [...connector.records()].reverse().find(row => textOf(row).startsWith('<local-command-std'))
+    const byScreen = async (text: string): Promise<Row | undefined> => {
+      const line = lineOf(text, crew)
+      const before = connector.records().length
+      await runLocalCommand(deps, line, crew, readCommandArgs(line))
+      return connector.records().length > before ? lastReceipt() : undefined
+    }
+    const byDialog = async (text: string): Promise<Row | undefined> => {
+      const line = lineOf(text, keysetup)
+      const before = connector.records().length
+      const { context: dialogContext, onDone, mountDialog } = openDialogCommand(deps, line, keysetup, 'keysetup', readCommandArgs(line))
+      mountDialog(await (await keysetup.load()).call(onDone, dialogContext, ''))
+      return connector.records().length > before ? lastReceipt() : undefined
+    }
+
+    const noSeat = await byScreen('/crew seats')
+    check('/crew seats with no seat attached answers plainly: its row is marked and keeps its <placeholder>', noSeat !== undefined && marked(noSeat) && has(await paint(noSeat, 100), '/crew attach <codex|opencode|goose>'), `${noSeat === undefined ? 'no receipt row' : j(noSeat).slice(0, 200)} — ${HELPER}`)
+    const settled: { hand: ((settlement: Omit<SeatTurnSettlement, 'seatId'>) => void) | null } = { hand: null }
+    const transport: ExternalSeatTransport = {
+      adapterKind: 'probe-adapter', displayName: 'Probe', mercuryOwnsProcess: true,
+      handshake: async () => ({ protocol: 'probe@1', revision: 'probe-1', externalSessionId: 'ext-answers', declared: {} }),
+      onTurnSettled: listener => {
+        settled.hand = listener
+        return () => {}
+      },
+      detach: async () => {},
+    }
+    const seat = await attachExternalSeat(transport, { displayName: 'Probe', dir: join(home, 'crew-store') })
+    settled.hand?.({ clientMessageId: 'msg-1', status: 'completed', stopReason: 'end_turn', reply: '**Done.** The loader is `src/app/__init__.py`.\n\n## Next\n\n- run the suite\n\nsee [the diff](https://example.com/d) and *tests*', atMs: Date.now() })
+    await declared('/crew seats with a seat whose last reply is the agent\'s own Markdown (the screen road)', await byScreen('/crew seats'), frame => has(frame, 'reply: Done. The loader is src/app/__init__.py.') && !has(frame, '**Done.**') && !has(frame, '## Next') && !has(frame, '[the diff]') && lineAt4(frame, '- run the suite'), 'the seats answer of call in src/commands/crew/index.ts')
+    await detachExternalSeat(seat.seatId)
+
+    const stood = { terminal: env.terminal, askpass: process.env.VSCODE_GIT_ASKPASS_MAIN, userHome: process.env.HOME }
+    env.terminal = 'tmux'
+    await declared('/keysetup from a terminal it cannot set up (the dialog road)', await byDialog('/keysetup'), frame => has(frame, '/keysetup cannot run from tmux.') && lineAt4(frame, '1. Leave the multiplexer.') && lineAt4(frame, '- VSCode, Cursor, Windsurf, Zed'), 'onDone(unsupportedTerminalMessage(terminal), …) of call in src/commands/keysetup/keysetup.tsx')
+    env.terminal = 'vscode'
+    process.env.VSCODE_GIT_ASKPASS_MAIN = '/remote/.vscode-server/bin/askpass-main.js'
+    process.env.HOME = home
+    await declared('/keysetup\'s setup answer, the line the Apple Terminal answer leaves by (run here from a remote editor session, which writes nothing)', await byDialog('/keysetup'), frame => has(frame, 'Keybindings cannot be installed from a remote session') && lineAt4(frame, '1. Open the editor locally.'), 'onDone(message, …) of call in src/commands/keysetup/keysetup.tsx')
+    env.terminal = 'kitty'
+    const native = await byDialog('/keysetup')
+    check('/keysetup in a terminal that needs no setup answers in one plain line and paints no receipt row', native === undefined, `${native === undefined ? '' : j(native).slice(0, 160)} — a one-line answer is a notice (openDialogCommand in src/screen/chat/submit/dialogCommand.ts)`)
+    env.terminal = stood.terminal
+    if (stood.askpass === undefined) delete process.env.VSCODE_GIT_ASKPASS_MAIN
+    else process.env.VSCODE_GIT_ASKPASS_MAIN = stood.askpass
+    if (stood.userHome === undefined) delete process.env.HOME
+    else process.env.HOME = stood.userHome
+  }
+  chat.unmount()
 }
 
 await releaseScratchHome(home)

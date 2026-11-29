@@ -160,11 +160,11 @@ export function useChatSubmitTools({ store, setAppState, addNotification, remove
   }, [addNotification, removeNotification, setToolJSX]);
   resumeRef.current = resume;
 
-  const paintScreenCommandReceipt = useCallback((commandName: string, args: string, text: string, timestamp = new Date().toISOString()): void => {
+  const paintScreenCommandReceipt = useCallback((commandName: string, args: string, text: string, timestamp = new Date().toISOString(), markdown = false): void => {
     const focused = getFocusedSessionConnector();
     if (focused.addDisplayRow !== undefined) {
       focused.addDisplayRow({ ...createUserMessage({ content: formatCommandInputTags(commandName, args) }), timestamp });
-      focused.addDisplayRow(createCommandInputMessage(`<${LOCAL_COMMAND_STDOUT_TAG}>${text}</${LOCAL_COMMAND_STDOUT_TAG}>`));
+      focused.addDisplayRow(createCommandInputMessage(`<${LOCAL_COMMAND_STDOUT_TAG}>${text}</${LOCAL_COMMAND_STDOUT_TAG}>`, markdown));
       return;
     }
     addNotification({ key: `command-${commandName}`, text, priority: 'immediate', timeoutMs: RECEIPT_TIMEOUT_MS });

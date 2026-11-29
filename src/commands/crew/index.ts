@@ -168,7 +168,7 @@ const call: LocalCommandCall = async (args: string, context) => {
         : ''
       return `${s.seatId} — ${s.displayName} (${s.adapterKind}) · ${s.lifecycle} · ${s.revision}${stale}\n    supported: ${supported.join(', ') || '(none observed)'}${turnLine}`
     })
-    return { type: 'text', value: lines.join('\n') }
+    return { type: 'text', value: lines.join('\n'), markdown: true }
   }
 
   if (verb === 'activity') {

@@ -653,7 +653,7 @@ async function runLocalJsxCommand(
         finish({
           messages: [
             { ...createCommandInputMessage(echoed.message.content as string), uuid: echoed.uuid, timestamp: echoed.timestamp },
-            createCommandInputMessage(stdoutWrapped(resultText ?? NO_CONTENT_MESSAGE)),
+            createCommandInputMessage(stdoutWrapped(resultText ?? NO_CONTENT_MESSAGE), options?.markdown === true),
             ...metaMessages,
           ],
           ...forwarded,
@@ -664,7 +664,7 @@ async function runLocalJsxCommand(
       finish({
         messages: [
           echoed,
-          createCommandAnswerMessage(stdoutWrapped(resultText ?? NO_CONTENT_MESSAGE)),
+          createCommandAnswerMessage(stdoutWrapped(resultText ?? NO_CONTENT_MESSAGE), options?.markdown === true),
           ...metaMessages,
         ],
         ...forwarded,

@@ -64,8 +64,9 @@ export function createSyntheticUserCaveatMessage(): UserMessage {
   return createUserMessage({ isMeta: true, content: tagged(LOCAL_COMMAND_CAVEAT_TAG, localCommandCaveat) })
 }
 
-export function createCommandAnswerMessage(content: string): UserMessage {
-  return { ...createUserMessage({ content }), asWritten: true }
+export function createCommandAnswerMessage(content: string, markdown = false): UserMessage {
+  const row = createUserMessage({ content })
+  return markdown ? row : { ...row, asWritten: true }
 }
 
 export function formatCommandInputTags(commandName: string, args: string): string {

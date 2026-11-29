@@ -126,6 +126,7 @@ type CommandDoneOptions = {
   shouldStartTurn?: boolean
   nextInput?: string
   submitNextInput?: boolean
+  markdown?: true
 }
 
 export type LocalJSXCommandOnDone = (result?: string, options?: CommandDoneOptions) => void
