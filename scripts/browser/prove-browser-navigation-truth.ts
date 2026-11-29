@@ -89,10 +89,13 @@ const routes = (url: string, res: http.ServerResponse): void => {
     return
   }
   if (url === '/sent-on') return html(res, 200, `<title>sent on</title><body><p>before</p><script>addEventListener('load', () => location.replace('/never'))</script></body>`)
-  if (url === '/late-whole') {
-    setTimeout(() => html(res, 200, '<title>late whole</title><body><p>late and whole</p></body>'), 600)
+  if (url === '/sent-on-late') return html(res, 200, `<title>sent on late</title><body><p>before</p><script>addEventListener('load', () => location.replace('/later-whole'))</script></body>`)
+  if (url === '/sent-on-once') return html(res, 200, `<title>sent on once</title><body><p>once</p><script>addEventListener('load', () => { if (sessionStorage.getItem('went') === null) { sessionStorage.setItem('went', '1'); location.replace('/never') } })</script></body>`)
+  if (url === '/late-whole' || url === '/later-whole') {
+    setTimeout(() => html(res, 200, '<title>late whole</title><body><p>late and whole</p></body>'), url === '/late-whole' ? 600 : 1500)
     return
   }
+  if (url === '/form-never') return html(res, 200, '<title>form</title><body><form action="/never"><input id="q" name="q"></form></body>')
   if (url === '/two') return html(res, 200, '<title>truth-two</title><body><p>the second page</p></body>')
   if (url === '/five') return html(res, 500, '<title>truth-five</title><body><p>the server fell over</p></body>')
   if (url === '/redir-load') return html(res, 200, `<title>checking</title><body><p>checking</p><script>addEventListener('load', () => location.replace('/final'))</script></body>`)
@@ -188,7 +191,7 @@ hint = 'track in src/integrations/browser/metadataProxy.ts must add its close li
 }
 
 console.log('§3d a tab on its way to an address that does not arrive: open and a bare extract answer at their own deadlines and say what they waited for')
-hint = 'openOp in src/tools/browser/ops/navigateOps.ts and extractOp in src/tools/browser/ops/readOps.ts must give a read up at their own deadline while the tab is still navigating (unlessNavigating in src/tools/browser/ops/settle.ts) and answer with navigatingWords from src/tools/browser/ops/page.ts; openOp must also bound the driver’s goto, which waits without end for the response of a navigation the page started as it loaded'
+hint = 'a call on a tab that is still navigating must give its read up at its own deadline (unlessNavigating in src/tools/browser/ops/settle.ts) and answer with navigatingWords from src/tools/browser/ops/page.ts: openOp, reloadOp and the bare waitFor in src/tools/browser/ops/navigateOps.ts, extractOp and infoOp in readOps.ts, scrollOp in pointerOps.ts, typeOp in typeOp.ts; openOp must also bound the driver’s goto, which waits without end for the response of a navigation the page started as it loaded'
 {
   const inside = async (input: ToolInput, bound: number): Promise<{ result: string; outcome: string; ms: number }> => {
     const began = Date.now()
@@ -207,11 +210,50 @@ hint = 'openOp in src/tools/browser/ops/navigateOps.ts and extractOp in src/tool
   check('[deadline] and so does a bare extract of its tree', tree.outcome === 'failed' && tree.ms < 3000 && tree.result.startsWith(`[late] extract failed: the page is navigating to ${A}/head-only`), `${tree.ms}ms ${tree.result}`)
   const reloaded = await inside({ op: 'reload', tab: 'late' }, 8000)
   const reread = await inside({ op: 'extract', tab: 'late', mode: 'text' }, 8000)
-  check('the answer’s own advice holds: reload drops that navigation and the page it was on reads again', text.result.includes(`op:"reload" drops that navigation and loads ${A}/two again`) && reloaded.outcome === 'succeeded' && reread.result.endsWith('the second page'), `${text.result} | ${reloaded.result} | ${reread.result}`)
+  check('the answer says what a reload does there, and it is true: the page the tab was on is loaded again and reads', text.result.includes(`op:"reload" loads ${A}/two again, and a page that sends itself on each time it loads will do so again)`) && reloaded.outcome === 'succeeded' && reread.result.endsWith('the second page'), `${text.result} | ${reloaded.result} | ${reread.result}`)
   await leave('/late-whole')
   await new Promise(done => setTimeout(done, 150))
   const landing = await inside({ op: 'extract', tab: 'late', mode: 'text', timeoutMs: 5000 }, 9000)
   check('a bare extract made while the tab is on its way to a page that does arrive, inside the deadline, still returns that page', landing.outcome !== 'failed' && landing.result === `[late] extract text (body) at ${A}/two — 14 chars\nlate and whole`, `${landing.ms}ms ${landing.result}`)
+  await inside({ op: 'open', tab: 'late', url: `${A}/two` }, 9000)
+  await leave('/later-whole')
+  await new Promise(done => setTimeout(done, 100))
+  const tooSoon = await inside({ op: 'extract', tab: 'late', mode: 'text', timeoutMs: 1000 }, 8000)
+  const longer = await inside({ op: 'extract', tab: 'late', mode: 'text', timeoutMs: 2000 }, 8000)
+  check('[deadline-2] a bare extract of a tab whose next page arrives at one and a half deadlines fails at its deadline, says how to wait, and the same call given twice the time returns that page', tooSoon.outcome === 'failed' && tooSoon.ms < 2500 && tooSoon.result.includes('(the same call with a longer timeoutMs waits for it; op:"open" elsewhere leaves it for sure; op:"reload" loads ') && longer.outcome !== 'failed' && longer.result.endsWith('\nlate and whole'), `${tooSoon.ms}ms ${tooSoon.result} | ${longer.ms}ms ${longer.result}`)
+  const openSoon = await inside({ op: 'open', tab: 'onward', url: `${A}/sent-on-late`, timeoutMs: 1000 }, 9000)
+  const reloadSoon = await inside({ op: 'reload', tab: 'onward', timeoutMs: 1000 }, 9000)
+  const reloadLanded = await inside({ op: 'waitFor', tab: 'onward', timeoutMs: 3000 }, 9000)
+  check('[deadline-2] a reload of that page fails at its own deadline in the tool’s own words, says how to wait, and the waitFor it names lands on the page', reloadSoon.outcome === 'failed' && reloadSoon.ms < 2500 && reloadSoon.result.startsWith(`[onward] reload failed: ${A}/sent-on-late loaded and is now navigating to ${A}/later-whole, which had not arrived when the 1000ms deadline passed`) && reloadSoon.result.includes('(op:"waitFor" with a timeoutMs waits for it to land; op:"open" elsewhere leaves it for sure; op:"reload" loads ') && reloadLanded.outcome === 'succeeded' && reloadLanded.result.startsWith(`[onward] waitFor navigation: landed ${A}/later-whole after `), `${reloadSoon.ms}ms ${reloadSoon.result} | ${reloadLanded.ms}ms ${reloadLanded.result}`)
+  const openLonger = await inside({ op: 'open', tab: 'onward', url: `${A}/sent-on-late`, timeoutMs: 2000 }, 9000)
+  check('[deadline-2] open of a page that sends itself on to an address that arrives at one and a half deadlines fails at its deadline, says how to wait, and the same call given twice the time returns the page it lands on', openSoon.outcome === 'failed' && openSoon.ms < 2500 && openSoon.result.startsWith(`[onward] open failed: ${A}/sent-on-late loaded and is now navigating to ${A}/later-whole, which had not arrived when the 1000ms deadline passed`) && openSoon.result.includes('(the same call with a longer timeoutMs waits for it; op:"open" elsewhere leaves it for sure; op:"reload" loads ') && openLonger.outcome === 'succeeded' && openLonger.result.startsWith(`[onward] open: ${A}/later-whole [200] — late whole (`) && openLonger.result.includes('\n  page: 14 chars of body text'), `${openSoon.ms}ms ${openSoon.result} | ${openLonger.ms}ms ${openLonger.result}`)
+  await inside({ op: 'open', tab: 'onward', url: `${A}/sent-on`, timeoutMs: 1000 }, 9000)
+  const reloadedOn = await inside({ op: 'reload', tab: 'onward', timeoutMs: 1000 }, 9000)
+  check('[deadline-2] a reload of a page that sends itself on at every load to an address that never answers: the same, at its own deadline, and it says such a page will do so again', reloadedOn.outcome === 'failed' && reloadedOn.ms < 2500 && reloadedOn.result.startsWith(`[onward] reload failed: ${A}/sent-on loaded and is now navigating to ${A}/never, which had not arrived when the 1000ms deadline passed`) && reloadedOn.result.endsWith(`op:"reload" loads ${A}/sent-on again, and a page that sends itself on each time it loads will do so again)`) && !reloadedOn.result.includes('Navigation timeout'), `${reloadedOn.ms}ms ${reloadedOn.result}`)
+  const elsewhere = await inside({ op: 'open', tab: 'onward', url: `${A}/two` }, 9000)
+  check('[deadline-2] and open elsewhere leaves it for sure, as the answer says', elsewhere.outcome === 'succeeded' && elsewhere.ms < 3000 && elsewhere.result.startsWith(`[onward] open: ${A}/two [200] — truth-two (`), `${elsewhere.ms}ms ${elsewhere.result}`)
+  const once = await inside({ op: 'open', tab: 'onward', url: `${A}/sent-on-once`, timeoutMs: 1000 }, 9000)
+  const reloadedOnce = await inside({ op: 'reload', tab: 'onward', timeoutMs: 1000 }, 9000)
+  check('a reload of a page that sent itself on at its first load only is the first page at once, as before', once.outcome === 'failed' && reloadedOnce.outcome === 'succeeded' && reloadedOnce.ms < 900 && reloadedOnce.result === `[onward] reload: ${A}/sent-on-once [200] — sent on once`, `${once.result} | ${reloadedOnce.ms}ms ${reloadedOnce.result}`)
+  await inside({ op: 'open', tab: 'late', url: `${A}/two` }, 9000)
+  await leave('/never')
+  await new Promise(done => setTimeout(done, 300))
+  const info = await inside({ op: 'info', tab: 'late' }, 6000)
+  check('[deadline-2] info of a tab that is leaving answers with what it has: its address, and why the title is not read', info.outcome !== 'failed' && info.ms < 3000 && info.result.startsWith(`[late] url: ${A}/two\ntitle: not read — the page is navigating to ${A}/never, and a page answers no read until its navigation ends\norigin: `), `${info.ms}ms ${info.result}`)
+  const scrolled = await inside({ op: 'scroll', tab: 'late', dy: 40, timeoutMs: 1000 }, 6000)
+  check('[deadline-2] a scroll there answers at its own deadline, failed, naming the address', scrolled.outcome === 'failed' && scrolled.ms < 3000 && scrolled.result.startsWith(`[late] scroll failed: the page is navigating to ${A}/never, which had not arrived when the 1000ms deadline passed`), `${scrolled.ms}ms ${scrolled.result}`)
+  const typed = await inside({ op: 'type', tab: 'late', text: 'x', timeoutMs: 1000 }, 6000)
+  check('[deadline-2] typing into whatever holds the focus there answers at its own deadline, failed, with nothing typed', typed.outcome === 'failed' && typed.ms < 3000 && typed.result.startsWith(`[late] type failed: the page is navigating to ${A}/never`) && typed.result.endsWith('; nothing typed'), `${typed.ms}ms ${typed.result}`)
+  const waited = await inside({ op: 'waitFor', tab: 'late', timeoutMs: 1000 }, 6000)
+  check('[deadline-2] waitFor with neither selector nor text there says the page has not landed, not that it already had', waited.outcome === 'failed' && waited.ms < 3000 && waited.result.startsWith(`[late] waitFor navigation failed: the page is navigating to ${A}/never, which had not arrived when the 1000ms deadline passed`) && !waited.result.includes('already landed'), `${waited.ms}ms ${waited.result}`)
+  await inside({ op: 'open', tab: 'late', url: `${A}/two` }, 9000)
+  await leave('/late-whole')
+  await new Promise(done => setTimeout(done, 100))
+  const arrived = await inside({ op: 'waitFor', tab: 'late', timeoutMs: 4000 }, 9000)
+  check('[deadline-2] and where the page does arrive, that waitFor waits for it and says where it landed', arrived.outcome === 'succeeded' && arrived.result.startsWith(`[late] waitFor navigation: landed ${A}/late-whole after `), `${arrived.ms}ms ${arrived.result}`)
+  await inside({ op: 'open', tab: 'late', url: `${A}/form-never` }, 9000)
+  const submitted = await inside({ op: 'type', tab: 'late', selector: '#q', text: 'sent', enter: true, timeoutMs: 1000 }, 8000)
+  check('[deadline-2] text typed with Enter that sends the page to an address that never answers: the answer comes, and says what was typed', submitted.outcome === 'succeeded' && submitted.ms < 6000 && submitted.result.startsWith('[late] type: 4 chars into input#q + Enter'), `${submitted.ms}ms ${submitted.result}`)
   for (const waiting of neverAnswered.splice(0)) waiting.destroy()
   await inside({ op: 'close', tab: 'onward' }, 8000)
   await inside({ op: 'close', tab: 'late' }, 8000)

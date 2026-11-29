@@ -3,8 +3,8 @@ import type { ToolEffectOutcome, ToolUseContext } from '../../kit/tool.js'
 import type { UploadSource } from '../../../integrations/browser/browserUploads.js'
 import { ensureScratchpadDir } from '../../../platform/files/scratchpad.js'
 import type { ToolPermissionContext } from '../../../permissions/rules/permissions.js'
-import { type LiveSession, coveringLayerNote, pageWhere, targetOrigin } from './page.js'
-import { actConsequences, markAct, settleAfterAct } from './settle.js'
+import { type LiveSession, coveringLayerNote, navigatingWords, pageWhere, targetOrigin } from './page.js'
+import { actConsequences, markAct, settleAfterAct, unlessNavigating } from './settle.js'
 import { actDeadline, actOriginGate, clickGate, clickGateWhenClear, heldFrameRefusal, rememberClick, resolveActTarget, settleBoundingBox } from './targets.js'
 import { humanClickPoint, humanMoveTo, pickTargetPoint } from './human.js'
 import { sendUpload } from './upload.js'
@@ -105,18 +105,24 @@ export async function scrollOp(s: LiveSession, { input, owner, signalFor }: OpRu
     return { result, outcome }
   }
   s.nav.seen = s.nav.seq
-  if (input.selector) {
-    const handle = await resolveActTarget(s, input.selector, actDeadline(input), signalFor(s), input.frame)
-    await handle.evaluate(el => (el as HTMLElement).scrollIntoView({ block: 'center' }))
-    const yNow = await s.page.evaluate(() => window.scrollY)
-    result = `scroll: ${input.selector} into view (scrollY ${Math.round(yNow)}) at ${pageWhere(s)}`
-  } else {
-    const yNow = await s.page.evaluate(delta => {
-      window.scrollBy(0, delta)
+  const until = Date.now() + actDeadline(input)
+  const handle = input.selector ? await resolveActTarget(s, input.selector, actDeadline(input), signalFor(s), input.frame) : null
+  const scroll = async (): Promise<number> => {
+    if (handle !== null) await handle.evaluate(el => (el as HTMLElement).scrollIntoView({ block: 'center' }))
+    return s.page.evaluate(delta => {
+      if (delta !== null) window.scrollBy(0, delta)
       return window.scrollY
-    }, input.dy!)
-    result = `scroll: by ${input.dy} (scrollY now ${Math.round(yNow)}) at ${pageWhere(s)}`
+    }, handle === null ? input.dy! : null)
   }
+  const scrolled = await unlessNavigating(s, until, scroll())
+  if (scrolled === null) {
+    result = `scroll failed: the page is ${navigatingWords(s, actDeadline(input), 'waitFor')}`
+    outcome = 'failed'
+    return { result, outcome }
+  }
+  result = input.selector
+    ? `scroll: ${input.selector} into view (scrollY ${Math.round(scrolled.value)}) at ${pageWhere(s)}`
+    : `scroll: by ${input.dy} (scrollY now ${Math.round(scrolled.value)}) at ${pageWhere(s)}`
   outcome = 'succeeded'
   return { result, outcome }
 }

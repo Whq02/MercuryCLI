@@ -8,6 +8,7 @@ import { getEngineModel } from '../../../models/catalogue/engineModel.js'
 import { CONSOLE_RING_CAP, pageKitOf, sessionAttached } from '../../../integrations/browser/browserSession.js'
 import {
   type LiveSession,
+  MISS_LOOK_MS,
   capExtract,
   deepTextOf,
   frameListing,
@@ -55,7 +56,7 @@ export async function extractOp(s: LiveSession, { input, owner, signalFor }: OpR
           }),
   )
   if (read === null) {
-    result = `extract failed: the page is ${navigatingWords(s, actDeadline(input))}`
+    result = `extract failed: the page is ${navigatingWords(s, actDeadline(input), 'the same call')}`
     outcome = 'failed'
     return { result, outcome }
   }
@@ -82,9 +83,10 @@ export function consoleOp(s: LiveSession, { input }: OpRun): OpDone {
 export async function infoOp(s: LiveSession, origin: string, approval: string, active: string[]): Promise<OpDone> {
   let result: string
   let outcome: ToolEffectOutcome = 'no-change'
+  const title = await unlessNavigating(s, Date.now() + MISS_LOOK_MS, s.page.title())
   result = [
     `url: ${s.page.url()}`,
-    `title: ${await s.page.title()}`,
+    `title: ${title === null ? `not read — the page is navigating to ${s.navWatch.pendingUrl}, and a page answers no read until its navigation ends` : title.value}`,
     `origin: ${origin}${approval}`,
     viewportWords(s),
     ...(active.length > 0 ? ['emulation:', ...active.map(line => `  ${line}`)] : []),

@@ -146,7 +146,7 @@ export async function openOp({ input, owner, tab, context, sessionAtEntry, crash
   if (moved) await navigationLanded(s, until, input.waitUntil === 'domcontentloaded', signalFor(s))
   const read = !moved ? early : s.navWatch.pendingUrl === null ? await unlessNavigating(s, until, bodyChars()) : null
   if (read === null) {
-    result = `open failed: ${input.url} loaded and is now ${navigatingWords(s, navDeadline)}`
+    result = `open failed: ${input.url} loaded and is now ${navigatingWords(s, navDeadline, 'the same call')}`
     outcome = 'failed'
     return { result, outcome }
   }
@@ -273,6 +273,14 @@ export async function waitForOp(s: LiveSession, { input, owner, signalFor }: OpR
         return { result, outcome }
       }
       result = `waitFor text "${preview(input.text)}": present after ${Date.now() - t0}ms at ${pageWhere(s)}`
+    } else if (s.navWatch.pendingUrl !== null) {
+      await navigationLanded(s, t0 + deadline, true, signalFor(s))
+      if (s.navWatch.pendingUrl !== null) {
+        result = `waitFor navigation failed: the page is ${navigatingWords(s, deadline, 'the same call')}`
+        outcome = 'failed'
+        return { result, outcome }
+      }
+      result = `waitFor navigation: landed ${s.page.url()} after ${Date.now() - t0}ms`
     } else if (s.nav.seq > s.nav.seen) {
       await s.page
         .waitForFunction(() => document.readyState !== 'loading', {
@@ -359,11 +367,20 @@ export async function reloadOp(s: LiveSession, { input, owner, crashedAtEntry, s
   }
   s.nav.seen = s.nav.seq
   const reloading = s.navFailure.last?.url ?? s.page.url()
-  const reloadResponse = await s.page.reload({
-    waitUntil: input.waitUntil ?? 'load',
-    timeout: Math.min(Math.max(input.timeoutMs ?? 30_000, 1000), NAVIGATION_CAP_MS),
-    signal: signalFor(s),
-  })
+  const reloadDeadline = Math.min(Math.max(input.timeoutMs ?? 30_000, 1000), NAVIGATION_CAP_MS)
+  let reloadResponse: Awaited<ReturnType<typeof s.page.reload>>
+  try {
+    reloadResponse = await s.page.reload({
+      waitUntil: input.waitUntil ?? 'load',
+      timeout: reloadDeadline,
+      signal: signalFor(s),
+    })
+  } catch (err) {
+    if (!isDriverTimeout(err) || s.nav.seq === s.nav.seen || s.navWatch.pendingUrl === null) throw err
+    result = `reload failed: ${s.page.url()} loaded and is now ${navigatingWords(s, reloadDeadline, 'waitFor')}`
+    outcome = 'failed'
+    return { result, outcome }
+  }
   if (isBrowserErrorPage(s.page.url())) {
     result = failedNavigationWords('reload', s, reloading)
     outcome = 'failed'
