@@ -28,7 +28,9 @@ while its row still reads the same); an element without bounds refuses with a
 remedy. Targets, `find` and `wait` with `until`
 are resolved afresh before the act at depth 32 and 2000 elements unless you
 pass smaller `depth` or `limit` values; larger values clamp to those caps with
-a note in the result. `find` accepts the same target and
+a note in the result. `find` accepts the same target, also with its `text`,
+`role` or `name` written beside `target` (one of them given twice with two
+values is refused), and
 returns matching numbered rows without an image. `ref: 7` on a mouse action
 uses row `[7]` of a `tree` or `find` of the same window, the latest or an
 earlier one. A reference stands for a place in that window and is checked again
@@ -41,7 +43,9 @@ limits a tree or find read to that subtree; an ambiguous root takes `nth` the
 same way a target does.
 
 For example, `click` with `target: { role: "AXButton", name: "Save" }` clicks
-that control's centre. `move` hovers over a target; `scroll` scrolls at it;
+that control's centre. `move` hovers over a target; `scroll` scrolls at it, and
+with no target, `ref` or `x` and `y` it scrolls at the centre of the last
+screenshot, when there is one, and its first line says the pixel and the point;
 `drag` accepts a start target and a `toTarget` destination. Pixel coordinates
 remain available. `click` also accepts `count: 3` for a triple-click. A target
 scrolled out of view is recognised by three signs: a frame squashed to a strip
@@ -119,6 +123,14 @@ picture still apply; a `region` screenshot does not change them, and a display
 that has since been detached is let go for the front window. A plain
 `screenshot` returns to the front window, and `full: false` does so for one
 capture.
+
+A read (`screenshot`, `tree`, `find`, `fields`, `read`, `wait`, `cursor`,
+`displays`, `frontmost`) given a parameter it has no use for, such as `capture`,
+`label`, `settleMs` or a tree `depth` on a read that walks no tree, runs without
+it and names what it ignored on the last line of its answer
+(`ignored: capture, label — this tree does not use them`). A parameter that says
+what to read (a `target` on `tree`) is refused, and so is any parameter an act
+does not take, before anything reaches the screen.
 
 Passing `verify: true` on an act compares the tree and front window before and
 after the action, reports whether a change was observed (or if the result is
@@ -229,7 +241,8 @@ sequence was allowed in, so that line names the focused control instead of
 `focus not read`.
 A `screenshot` step inside a sequence is an image the model has not seen when
 the next step runs, so a sequence with a pixel-coordinate step (`x` and `y`,
-`toX` and `toY`, or a `region`) after a screenshot step is refused up front
+`toX` and `toY`, a `region`, or a `scroll` with no point, which takes the centre
+of the last screenshot) after a screenshot step is refused up front
 before any step runs;
 take the screenshot alone, read it, then act. Targets and refs stay fine after
 a screenshot step. Set `capture: false` on the sequence to keep the interaction

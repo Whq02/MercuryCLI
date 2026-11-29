@@ -34,7 +34,7 @@ export function renderToolUseMessage(given: Partial<Input>, _opts: { verbose: bo
       parts.push(`${input.target ? targetWords(input.target) : `(${input.x}, ${input.y})`} → ${input.toTarget ? targetWords(input.toTarget) : `(${input.toX}, ${input.toY})`}${modifiers}`)
       break
     case 'scroll':
-      parts.push(`${input.target ? targetWords(input.target) : scrollsAtCentre(input) ? 'the centre' : `(${input.x}, ${input.y})`} by ${input.dx ?? 0}, ${input.dy ?? 0}${modifiers}`)
+      parts.push(`${input.target ? targetWords(input.target) : input.ref !== undefined ? `ref ${input.ref}` : scrollsAtCentre(input) ? 'the centre of the last screenshot' : `(${input.x}, ${input.y})`} by ${input.dx ?? 0}, ${input.dy ?? 0}${modifiers}`)
       break
     case 'type':
       if (typeof input.text === 'string') parts.push(`"${clip(JSON.stringify(input.text).slice(1, -1), 30)}" (${input.text.length} chars)`)

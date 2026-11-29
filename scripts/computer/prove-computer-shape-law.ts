@@ -19,6 +19,7 @@ const session = await import('../../src/integrations/desktop/desktopSession.ts')
 type ToolUseContext = import('../../src/tools/kit/tool.ts').ToolUseContext
 type Message = import('../../src/engine/message-shapes/message.ts').Message
 type DesktopApplication = import('../../src/integrations/desktop/driver.ts').DesktopApplication
+type ScreenMap = import('../../src/integrations/desktop/desktopSession.ts').ScreenMap
 type Call = Record<string, unknown>
 
 const bounds = { x: 100, y: 100, width: 900, height: 600 }
@@ -248,6 +249,24 @@ section('(d) scroll with no point scrolls at the centre of the last screenshot a
   await ask({ action: 'screenshot' })
   const card = await ComputerTool.checkPermissions({ action: 'scroll', dy: 5 }, context)
   check('the card for a first act names where it will scroll', card.behavior === 'ask' && card.message.startsWith('Computer scroll by 0, 5 at the centre of the last screenshot in Notes (com.example.Notes) — the first act this session'), JSON.stringify(card).slice(0, 300))
+  const rows = ([{ action: 'scroll', dy: 5 }, { action: 'scroll', dx: -3, dy: 5, modifiers: ['Control'] }, { action: 'scroll', ref: 7, dy: 5 }, { action: 'scroll', x: 450, y: 300, dy: 5 }] as const).map(input => String(ComputerTool.renderToolUseMessage(input, { verbose: false })))
+  check('the tool\'s row, which the card paints over the application\'s name, names that place too; a scroll by a ref names its ref', rows.join(' | ') === 'scroll the centre of the last screenshot by 0, 5 | scroll the centre of the last screenshot by -3, 5 +Control | scroll ref 7 by 0, 5 | scroll (450, 300) by 0, 5' && rows.every(row => `  Computer ${row}`.length <= 80), rows.join(' | '))
+  const pictures: Array<[string, Call[], (picture: ScreenMap) => boolean]> = [
+    ['a picture whose pixels are not points (the whole display at scale 1)', [{ action: 'screenshot', full: true, scale: 1 }], picture => picture.region !== true && picture.imageWidth !== picture.pointWidth && picture.imageHeight !== picture.pointHeight],
+    ['a region zoom of the window\'s picture', [{ action: 'screenshot' }, { action: 'screenshot', region: { x: 100, y: 100, width: 300, height: 200 } }], picture => picture.region === true],
+  ]
+  for (const [name, shots, made] of pictures) {
+    for (const shot of shots) await ask(shot)
+    const picture = session.screenOf(ownerOf(context))
+    if (picture === null || !made(picture)) throw new Error(`the scene did not make ${name}: ${JSON.stringify(picture)}`)
+    const pixel = { x: Math.floor(picture.imageWidth / 2), y: Math.floor(picture.imageHeight / 2) }
+    const middle = { x: picture.originX + picture.pointWidth / 2, y: picture.originY + picture.pointHeight / 2 }
+    const told = await ask({ action: 'scroll', dy: 2, capture: false, settleMs: 0 })
+    const pointed = await ask({ action: 'scroll', x: pixel.x, y: pixel.y, dy: 2, capture: false, settleMs: 0 })
+    const said = /^scroll the centre of the last screenshot \((\d+), (\d+)\) by 0, 2 → \((-?\d+), (-?\d+)\) pt · /.exec(plain(told.text))
+    const saidPoint = said === null ? null : { x: Number(said[3]), y: Number(said[4]) }
+    check(`${name}: the pixel said is the middle of that picture, the point said is the point scrolled and the middle of the picture's rectangle on the screen, and the same scroll given that pixel scrolls there`, !told.refused && said !== null && saidPoint !== null && Number(said[1]) === pixel.x && Number(said[2]) === pixel.y && JSON.stringify(told.scrolledAt) === JSON.stringify(saidPoint) && Math.abs(saidPoint.x - middle.x) <= 1 && Math.abs(saidPoint.y - middle.y) <= 1 && JSON.stringify(pointed.scrolledAt) === JSON.stringify(saidPoint), `the picture ${picture.imageWidth}×${picture.imageHeight} px of ${picture.pointWidth}×${picture.pointHeight} pt at ${picture.originX},${picture.originY} · its middle pixel (${pixel.x}, ${pixel.y}), on the screen (${middle.x}, ${middle.y}) pt · scrolled at ${JSON.stringify(told.scrolledAt)} · the pixel form at ${JSON.stringify(pointed.scrolledAt)}\n${seen(told)}`)
+  }
 }
 
 section('(e) a sequence\'s full is its final capture\'s · (f) another tool\'s action names stay refused')
