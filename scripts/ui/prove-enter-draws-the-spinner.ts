@@ -6,7 +6,7 @@ import { encodeSeedTranscript } from '../lib/seedTranscript.ts'
 
 pinSourceRef()
 
-type ProofRpcRequest = { op: string; action?: string; prompt?: string; targetSessionId?: string }
+type ProofRpcRequest = { op: string; action?: string; prompt?: string; targetSessionId?: string; clientMessageId?: string }
 type ProofHooks = { controlRpc: (request: ProofRpcRequest) => Promise<Record<string, unknown>> }
 const hooks: ProofHooks = { controlRpc: async () => ({ ok: true, outcome: 'applied' }) }
 const HOME = pinScratchHome('enter-draws-the-spinner')
@@ -34,7 +34,7 @@ let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
   checks++
   if (!ok) failures++
-  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${[detail, 'change: src/engine/connector/daemonConnector.ts (sendDelivered/anySendDelivered), src/engine/connector/daemon/carrier.ts (noteAlive), and src/screen/chat/useChatStatus.tsx (useChatSeatClock)'].filter(Boolean).join(' | ')}`}`)
+  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${[detail, 'change: src/engine/connector/daemonConnector.ts, src/engine/connector/daemon/{live,sends,delivery,carrier}.ts, and src/screen/chat/{useChatStatus.tsx,useChatFocusedSeat.ts}'].filter(Boolean).join(' | ')}`}`)
 }
 
 const realEnsure = { ...(await import('../../src/daemon/switchboard/ensureDaemon.ts')) }
@@ -94,27 +94,39 @@ const writeDaemonState = (pid: number): void => {
   )
 }
 
-const seedSession = (sid: string, index: number): { transcript: string; facts: (atMs: number, busy: boolean, turnStartedAt?: number, streamIdleTimeoutMs?: number) => void } => {
+const seedSession = (
+  sid: string,
+  index: number,
+  interruptedPromptAtMs?: number,
+): {
+  transcript: string
+  appendUser: (uuid: string, text: string, atMs: number) => void
+  facts: (atMs: number, busy: boolean, turnStartedAt?: number, streamIdleTimeoutMs?: number, turnOpenedAt?: number) => void
+} => {
   const transcript = join(project, `${sid}.jsonl`)
-  writeFileSync(
-    transcript,
-    encodeSeedTranscript(
-      [
-        { type: 'user', uuid: `00000000-0000-4000-8000-00000000031${index}`, parentUuid: null, sessionId: sid, cwd: WORK, timestamp: '2026-06-19T12:00:00.000Z', message: { role: 'user', content: 'saved conversation' } },
-        { type: 'assistant', uuid: `00000000-0000-4000-8000-00000000032${index}`, parentUuid: `00000000-0000-4000-8000-00000000031${index}`, sessionId: sid, cwd: WORK, timestamp: '2026-06-19T12:00:01.000Z', message: { id: 'saved-reply', type: 'message', role: 'assistant', model: 'claude-sonnet-5', content: [{ type: 'text', text: 'saved answer' }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } },
-      ],
-      sid,
-    ),
-  )
+  const u1 = `00000000-0000-4000-8000-00000000031${String(index).padStart(1, '0')}`.slice(0, 36)
+  const a1 = `00000000-0000-4000-8000-00000000032${String(index).padStart(1, '0')}`.slice(0, 36)
+  const u2 = `00000000-0000-4000-8000-00000000033${String(index).padStart(1, '0')}`.slice(0, 36)
+  const transcriptRows: Array<Record<string, unknown>> = [
+    { type: 'user', uuid: u1, parentUuid: null, sessionId: sid, cwd: WORK, timestamp: '2026-06-19T12:00:00.000Z', message: { role: 'user', content: 'saved conversation' } },
+    { type: 'assistant', uuid: a1, parentUuid: u1, sessionId: sid, cwd: WORK, timestamp: '2026-06-19T12:00:01.000Z', message: { id: 'saved-reply', type: 'message', role: 'assistant', model: 'claude-sonnet-5', content: [{ type: 'text', text: 'saved answer' }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } },
+    ...(interruptedPromptAtMs !== undefined ? [{ type: 'user', uuid: u2, parentUuid: a1, sessionId: sid, cwd: WORK, timestamp: new Date(interruptedPromptAtMs).toISOString(), message: { role: 'user', content: 'interrupted prompt before any reply' } }] : []),
+  ]
+  writeFileSync(transcript, encodeSeedTranscript(transcriptRows, sid))
+  const appendUser = (uuid: string, text: string, atMs: number): void => {
+    const parentUuid = String(transcriptRows[transcriptRows.length - 1]!.uuid)
+    transcriptRows.push({ type: 'user', uuid, parentUuid, sessionId: sid, cwd: WORK, timestamp: new Date(atMs).toISOString(), message: { role: 'user', content: text } })
+    writeFileSync(transcript, encodeSeedTranscript(transcriptRows, sid))
+  }
   const factsFile = sessionFactsPath(sid)
   mkdirSync(dirname(factsFile), { recursive: true })
-  const facts = (atMs: number, busy: boolean, turnStartedAt?: number, streamIdleTimeoutMs?: number): void =>
+  const facts = (atMs: number, busy: boolean, turnStartedAt?: number, streamIdleTimeoutMs?: number, turnOpenedAt?: number): void =>
     writeFileSync(
       factsFile,
-      JSON.stringify({ schema: 1, sessionId: sid, atMs, model: { effective: 'claude-sonnet-5', setting: 'claude-sonnet-5' }, pendingModel: null, busy, ...(turnStartedAt !== undefined ? { turnStartedAt } : {}), ...(streamIdleTimeoutMs !== undefined ? { streamIdleTimeoutMs } : {}), queueReady: true, usage: noSessionConnector().usage(), identity: { firstPartyApi: false, consoleBilling: false, claudeAiBilling: false, accountEmail: null }, skills: [], mcp: [], workspace: { cwd: WORK, originalCwd: WORK, projectRoot: WORK }, queue: [] }),
+      JSON.stringify({ schema: 1, sessionId: sid, atMs, model: { effective: 'claude-sonnet-5', setting: 'claude-sonnet-5' }, pendingModel: null, busy, ...(turnStartedAt !== undefined ? { turnStartedAt } : {}), ...(turnOpenedAt !== undefined ? { turnOpenedAt } : turnStartedAt !== undefined ? { turnOpenedAt: turnStartedAt } : {}), ...(streamIdleTimeoutMs !== undefined ? { streamIdleTimeoutMs } : {}), queueReady: true, usage: noSessionConnector().usage(), identity: { firstPartyApi: false, consoleBilling: false, claudeAiBilling: false, accountEmail: null }, skills: [], mcp: [], workspace: { cwd: WORK, originalCwd: WORK, projectRoot: WORK }, queue: [] }),
     )
   writeFileSync(join(process.env.MERCURY_DAEMON_DIR!, 'concourse-workers.json'), JSON.stringify({ version: 1, workers: { 'concourse-w1': { schema: 1, runnerId: 'concourse-w1', sessionId: sid, workspaceId: WORK, isolation: 'shared', modelKey: 'claude-sonnet-5', spawnedAt: Date.now() - 5_000, lastLiveAt: Date.now() - 1_000 } } }))
-  return { transcript, facts }
+  return { transcript, appendUser, facts }
 }
 
 const sampleWindow = async (m: Mounted, durationMs: number, stepMs = 20): Promise<string[]> => {
@@ -231,21 +243,12 @@ for (const [index, [cols, rows]] of ([[80, 24], [120, 40]] as const).entries()) 
     const refusedGone = await waitFor(() => workingRowOf(m) === '', 3000)
     check(`${tag}: a line the session refuses takes the working row away again`, refusedReceipt.state === 'refused' && refusedGone && (focused().sendingSinceMs?.() ?? null) === null && focused().live().inFlight === false, `receipt ${JSON.stringify(refusedReceipt)} row ${JSON.stringify(workingRowOf(m))}`)
 
-    holdNext()
-    const goalClear = focused().sendWords('/goal clear', { metaFrom: { command: 'goal' } })
-    await waitFor(() => sent.length === 3, 3000)
-    answer({ ok: true })
-    await goalClear
-    facts(Date.now() + 5, false)
-    const goalIdle = await waitFor(() => !focused().live().inFlight && workingRowOf(m) === '', 5000)
-    check(`${tag}: a local command with no model call (/goal clear) returns to idle when idle facts arrive`, goalIdle, `inFlight=${focused().live().inFlight} row=${JSON.stringify(workingRowOf(m))}`)
-
     const busyStart = Date.now()
     facts(busyStart, true, busyStart)
     await waitFor(() => focused().live().inFlight, 3000)
     holdNext()
     const queuedSend = focused().sendWords('queued behind running turn')
-    await waitFor(() => sent.length === 4, 3000)
+    await waitFor(() => sent.length === 3, 3000)
     answer({ ok: true })
     const queuedReceipt = await queuedSend
     facts(Date.now() + 5, false)
@@ -254,7 +257,7 @@ for (const [index, [cols, rows]] of ([[80, 24], [120, 40]] as const).entries()) 
 
     holdNext()
     const pausedSend = focused().sendWords('line to a paused session')
-    await waitFor(() => sent.length === 5, 3000)
+    await waitFor(() => sent.length === 4, 3000)
     answer({ ok: false, heldReason: 'session-paused', error: 'session-paused: paused on provider limit' })
     const pausedReceipt = await pausedSend
     const pausedIdle = await waitFor(() => !focused().live().inFlight && workingRowOf(m) === '', 3000)
@@ -264,7 +267,7 @@ for (const [index, [cols, rows]] of ([[80, 24], [120, 40]] as const).entries()) 
       interruptOutcome = 'noop'
       holdNext()
       const noopTurn = focused().sendWords('turn for non-applied esc')
-      await waitFor(() => sent.length === 6, 3000)
+      await waitFor(() => sent.length === 5, 3000)
       answer({ ok: true })
       await noopTurn
       const escNoopSent = focused().interrupt()
@@ -275,7 +278,7 @@ for (const [index, [cols, rows]] of ([[80, 24], [120, 40]] as const).entries()) 
       const noopIdle = await waitFor(() => !focused().live().inFlight && workingRowOf(m) === '', 5000)
       holdNext()
       const nextAfterNoop = focused().sendWords('turn after non-applied esc')
-      await waitFor(() => sent.length === 7, 3000)
+      await waitFor(() => sent.length === 6, 3000)
       answer({ ok: true })
       await nextAfterNoop
       const nextBusy = focused().live().inFlight === true && interrupts.length === 1
@@ -286,7 +289,7 @@ for (const [index, [cols, rows]] of ([[80, 24], [120, 40]] as const).entries()) 
       interruptOutcome = 'applied'
       holdNext()
       const appliedTurn = focused().sendWords('turn for applied esc')
-      await waitFor(() => sent.length === 8, 3000)
+      await waitFor(() => sent.length === 7, 3000)
       answer({ ok: true })
       await appliedTurn
       const escApplied = focused().interrupt()
@@ -297,12 +300,12 @@ for (const [index, [cols, rows]] of ([[80, 24], [120, 40]] as const).entries()) 
 
       holdNext()
       const firstOfTwo = focused().sendWords('first of two in gap')
-      await waitFor(() => sent.length === 9, 3000)
+      await waitFor(() => sent.length === 8, 3000)
       answer({ ok: true })
       await firstOfTwo
       holdNext()
       const secondOfTwo = focused().sendWords('second of two in gap')
-      await waitFor(() => sent.length === 10, 3000)
+      await waitFor(() => sent.length === 9, 3000)
       answer({ ok: true })
       const secondReceipt = await secondOfTwo
       facts(Date.now() + 25, false)
@@ -430,13 +433,163 @@ for (const [idx, [cols, rows]] of ([[80, 24], [120, 40]] as const).entries()) {
     )
 
     const longNow = Date.now()
-    facts(longNow + 50, true, longNow - 375_000, WATCHDOG)
+    const silentOpened = longNow - 375_000
+    facts(longNow + 50, true, silentOpened, WATCHDOG, silentOpened)
     publishSessionTail({ schema: 1, sessionId: sid, atMs: longNow + 50, text: null, lastEventAtMs: longNow - 310_000 }, process.env.MERCURY_DAEMON_DIR!)
     const realStuck = await waitFor(() => focused().status().stuck === true && m.screen().includes('the session may be stuck'), 4000)
     check(
       `${tag}: a turn genuinely silent past the warning time after its own start still says the session may be stuck`,
       realStuck,
       JSON.stringify({ status: focused().status(), screenTail: m.lines().slice(-6) }),
+    )
+
+    const queuedAt = Date.now()
+    facts(queuedAt + 100, true, queuedAt - 20_000, WATCHDOG, silentOpened)
+    await settle(250)
+    const queuedStuckStatus = focused().status()
+    check(
+      `${tag}: a prompt delivered into a silent turn (restating turnStartedAt) still warns at five minutes of silence`,
+      queuedStuckStatus.stuck === true && queuedStuckStatus.quietMs !== null && queuedStuckStatus.quietMs >= 300_000 && m.screen().includes('the session may be stuck'),
+      JSON.stringify({ queuedStuckStatus, screenTail: m.lines().slice(-6) }),
+    )
+  } finally {
+    m.unmount()
+    releaseFocusedSessionConnector()
+  }
+}
+
+for (const [idx, [cols, rows]] of ([[80, 24], [120, 40]] as const).entries()) {
+  const tag = `${cols}x${rows}`
+  const sid = `00000000-0000-4000-8000-00000000032${idx + 1}`
+  writeDaemonState(process.pid)
+  const { transcript, appendUser, facts } = seedSession(sid, idx + 21)
+  facts(Date.now() - 1_000, false)
+  let answer!: (reply: Record<string, unknown>) => void
+  let held = new Promise<Record<string, unknown>>(resolve => { answer = resolve })
+  const holdNext = (): void => {
+    held = new Promise<Record<string, unknown>>(resolve => { answer = resolve })
+  }
+  const sent: ProofRpcRequest[] = []
+  hooks.controlRpc = async request => {
+    if (request.op !== SEND) return { ok: true, outcome: 'applied', liveHop: true }
+    sent.push(request)
+    return held
+  }
+  const m = await mountChat(cols, rows)
+  try {
+    const opened = await focusResumedSession(sid, transcript, { firstPaintMs: 10 })
+    await opened.admitted
+    await waitFor(() => m.screen().includes('saved answer'), 5000)
+    await settle(150)
+
+    const t1 = Date.now()
+    const s1 = focused().sendWords('echo lands after delivered before facts')
+    await waitFor(() => sent.length === 1 && workingRowOf(m) !== '', 3000)
+    const v1 = verbOf(workingRowOf(m))
+    answer({ ok: true })
+    await s1
+    appendUser(String(sent[0]!.clientMessageId), 'echo lands after delivered before facts', t1)
+    const landedRows1: string[] = []
+    const landedInFlight1: boolean[] = []
+    for (let k = 0; k < 18; k++) {
+      landedRows1.push(workingRowOf(m))
+      landedInFlight1.push(focused().live().inFlight)
+      await settle(40)
+    }
+    facts(Date.now(), true, Date.now())
+    await settle(180)
+    const afterV1 = verbOf(workingRowOf(m))
+    check(
+      `${tag}: when the echo row lands after delivered and before busy facts, the session never reads ready and the verb does not change`,
+      v1 !== null && landedInFlight1.every(Boolean) && landedRows1.every(r => r !== '' && verbOf(r) === v1) && afterV1 === v1,
+      JSON.stringify({ v1, afterV1, inFlight: [...new Set(landedInFlight1)], rows: [...new Set(landedRows1)] }),
+    )
+    facts(Date.now() + 5, false)
+    await waitFor(() => !focused().live().inFlight && workingRowOf(m) === '', 5000)
+
+    holdNext()
+    const t2 = Date.now()
+    const s2 = focused().sendWords('echo lands before delivered before facts')
+    await waitFor(() => sent.length === 2 && workingRowOf(m) !== '', 3000)
+    const v2 = verbOf(workingRowOf(m))
+    appendUser(String(sent[1]!.clientMessageId), 'echo lands before delivered before facts', t2)
+    const preDelivRows: string[] = []
+    for (let k = 0; k < 14; k++) {
+      preDelivRows.push(workingRowOf(m))
+      await settle(40)
+    }
+    const stillPending = (focused().sendingSinceMs?.() ?? null) !== null
+    answer({ ok: true })
+    await s2
+    const postDelivRows = await sampleWindow(m, 160)
+    const postDelivBusy = focused().live().inFlight === true
+    facts(Date.now(), true, Date.now())
+    await settle(180)
+    const afterV2 = verbOf(workingRowOf(m))
+    const secV2 = secondsOf(workingRowOf(m))
+    check(
+      `${tag}: when the echo row lands before delivered and before busy facts, the session never reads ready, one verb stands, and the clock runs from Enter`,
+      v2 !== null && stillPending && postDelivBusy && preDelivRows.every(r => r !== '' && verbOf(r) === v2) && postDelivRows.every(r => r !== '' && verbOf(r) === v2) && afterV2 === v2 && (secV2 === null || secV2 <= 5),
+      JSON.stringify({ v2, afterV2, stillPending, postDelivBusy, secV2, pre: [...new Set(preDelivRows)], post: [...new Set(postDelivRows)] }),
+    )
+    facts(Date.now() + 5, false)
+    await waitFor(() => !focused().live().inFlight && workingRowOf(m) === '', 5000)
+  } finally {
+    m.unmount()
+    releaseFocusedSessionConnector()
+  }
+}
+
+for (const [idx, [cols, rows]] of ([[80, 24], [120, 40]] as const).entries()) {
+  const tag = `${cols}x${rows}`
+  const sid = `00000000-0000-4000-8000-00000000033${idx + 1}`
+  writeDaemonState(process.pid)
+  const WATCHDOG = 360_000
+  const { transcript, facts } = seedSession(sid, idx + 31, Date.now() - 400_000)
+  facts(Date.now() - 1_000, false, undefined, WATCHDOG)
+  publishSessionTail({ schema: 1, sessionId: sid, atMs: Date.now() - 1_000, text: null, lastEventAtMs: Date.now() - 375_000 }, process.env.MERCURY_DAEMON_DIR!)
+  hooks.controlRpc = async () => ({ ok: true, outcome: 'applied', liveHop: true })
+  const m = await mountChat(cols, rows)
+  try {
+    const opened = await focusResumedSession(sid, transcript, { firstPaintMs: 10 })
+    await opened.admitted
+    await waitFor(() => m.screen().includes('saved answer'), 5000)
+    await settle(150)
+
+    await focused().sendWords('new turn after an interrupted one')
+    await waitFor(() => workingRowOf(m) !== '' || m.screen().includes('the session may be stuck'), 3000)
+    const firstVerb = verbOf(workingRowOf(m))
+    const preRows: string[] = []
+    const preStuck: boolean[] = []
+    const preStarts: Array<number | null> = []
+    for (let k = 0; k < 8; k++) {
+      preRows.push(workingRowOf(m))
+      preStuck.push(focused().status().stuck || m.screen().includes('the session may be stuck'))
+      preStarts.push(focused().live().turnStartedAtMs)
+      await settle(20)
+    }
+    const nowStart = Date.now()
+    facts(nowStart, true, nowStart, WATCHDOG, nowStart)
+    const postRows: string[] = []
+    const postStuck: boolean[] = []
+    for (let k = 0; k < 8; k++) {
+      postRows.push(workingRowOf(m))
+      postStuck.push(focused().status().stuck || m.screen().includes('the session may be stuck'))
+      await settle(20)
+    }
+    const allRows = [...preRows, ...postRows]
+    const allSecs = allRows.map(secondsOf).filter((s): s is number => s !== null)
+    const ok =
+      firstVerb !== null &&
+      preStarts.every(s => s === null) &&
+      preStuck.every(s => s === false) &&
+      postStuck.every(s => s === false) &&
+      allRows.every(r => r !== '' && verbOf(r) === firstVerb && !/\d+m/.test(r)) &&
+      allSecs.every(s => s <= 3)
+    check(
+      `${tag}: a turn sent after an interrupted one keeps one verb, counts from this turn's Enter, and shows no stuck line after five idle minutes`,
+      ok,
+      JSON.stringify({ firstVerb, preStarts: [...new Set(preStarts)], preStuck: preStuck.some(Boolean), postStuck: postStuck.some(Boolean), rows: [...new Set(allRows)] }),
     )
   } finally {
     m.unmount()

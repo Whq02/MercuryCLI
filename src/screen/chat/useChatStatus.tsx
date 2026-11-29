@@ -128,12 +128,18 @@ export function useChatSeatClock({
     enterTurnRef.current = null;
   } else if (!isLoading && sendingSinceMs !== null && enterTurnRef.current?.enterMs !== sendingSinceMs) {
     enterTurnRef.current = { enterMs: sendingSinceMs, daemonStartMs: null };
+  } else if (isLoading && seatLive.turnStartedAtMs === null && enterTurnRef.current === null) {
+    enterTurnRef.current = { enterMs: sendingSinceMs ?? Date.now(), daemonStartMs: null };
   }
   let turnStart = isLoading || sendingSinceMs === null ? seatLive.turnStartedAtMs : sendingSinceMs;
-  if (isLoading && enterTurnRef.current !== null && turnStart !== null) {
-    if (enterTurnRef.current.daemonStartMs === null) enterTurnRef.current.daemonStartMs = turnStart;
-    if (turnStart >= enterTurnRef.current.enterMs && turnStart <= enterTurnRef.current.daemonStartMs) {
+  if (isLoading && enterTurnRef.current !== null) {
+    if (turnStart === null) {
       turnStart = enterTurnRef.current.enterMs;
+    } else {
+      if (enterTurnRef.current.daemonStartMs === null) enterTurnRef.current.daemonStartMs = turnStart;
+      if (turnStart >= enterTurnRef.current.enterMs && turnStart <= enterTurnRef.current.daemonStartMs) {
+        turnStart = enterTurnRef.current.enterMs;
+      }
     }
   }
   {

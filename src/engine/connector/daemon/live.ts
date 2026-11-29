@@ -22,10 +22,10 @@ interface LiveNeeds {
   factsBusy(): boolean
   work(): WorkRowV1[]
   factsTurnStartedAt(): number | undefined
+  factsTurnOpenedAt(): number | undefined
   streamIdleTimeoutMs(): number | undefined
   model(): string
-  anySendDelivered(): boolean
-  deliveredSendAtMs?(): number | null
+  deliveredSendAtMs(): number | null
   redressQueuedSends(): void
   transcriptLive(): SessionLiveV1
   toolStartedAtMs(inProgress: ReadonlySet<string>): number | null
@@ -113,13 +113,10 @@ function seatStatusOf(
   clock: StatusClock,
 ): SeatStatusV1 {
   const now = clock.now
-  const quietSince =
-    clock.lastEventAtMs === null
-      ? null
-      : clock.turnFloorAtMs === null
-        ? clock.lastEventAtMs
-        : Math.max(clock.lastEventAtMs, clock.turnFloorAtMs)
-  const quietMs = live.inFlight && quietSince !== null ? Math.max(0, now - quietSince) : null
+  const quietMs =
+    live.inFlight && clock.lastEventAtMs !== null
+      ? Math.max(0, now - Math.max(clock.lastEventAtMs, clock.turnFloorAtMs ?? -Infinity))
+      : null
   const wait = clock.wait
   const waitAgeMs = wait !== null && wait.kind === 'first-byte' && clock.waitCountsItsOwnAge(wait) ? Math.max(0, now - wait.sinceMs) : undefined
   const watchdogMs =
@@ -334,9 +331,9 @@ export class LivePart {
     }
   }
 
-  recomputeLive(): void {
-    const sendInFlight = this.needs.anySendDelivered()
-    const inFlight = this.needs.factsBusy() || sendInFlight
+  recomputeLive(): boolean {
+    const factsBusy = this.needs.factsBusy()
+    const inFlight = factsBusy || this.needs.deliveredSendAtMs() !== null
     const streaming: SessionLiveV1['phase'] | null =
       this.streamBlock === 'thinking' ? 'thinking' : this.streamBlock !== null ? 'responding' : null
     const phase: SessionLiveV1['phase'] =
@@ -355,13 +352,14 @@ export class LivePart {
     const inProgressToolUseIDs = inFlight
       ? this.needs.transcriptLive().inProgressToolUseIDs
       : IDLE_LIVE.inProgressToolUseIDs
+    const turnStartedAtMs = factsBusy ? (this.needs.factsTurnStartedAt() ?? this.needs.transcriptLive().turnStartedAtMs ?? null) : null
     const prev = this.effectiveLive
     const changed =
       inFlight !== prev.inFlight ||
       phase !== prev.phase ||
       agentsWaiting !== prev.agentsWaiting ||
       waitingOnWords !== (prev.waitingOn !== undefined ? workChipLine(prev.waitingOn) : null) ||
-      this.needs.transcriptLive().turnStartedAtMs !== prev.turnStartedAtMs ||
+      turnStartedAtMs !== prev.turnStartedAtMs ||
       inProgressToolUseIDs.size !== prev.inProgressToolUseIDs.size ||
       [...inProgressToolUseIDs].some(id => !prev.inProgressToolUseIDs.has(id))
     let latchReleased = false
@@ -393,7 +391,7 @@ export class LivePart {
     const completionAdvanced = this.needs.stepTurnCompletion(inFlight)
     if (!changed && !completionAdvanced) {
       if (latchReleased) emitAll(this.liveListeners, 'live')
-      return
+      return latchReleased
     }
     this.effectiveLive = {
       inFlight,
@@ -401,9 +399,10 @@ export class LivePart {
       agentsWaiting,
       ...(waitingOn !== null && waitingOnWords !== null ? { waitingOn } : {}),
       inProgressToolUseIDs,
-      turnStartedAtMs: this.needs.factsTurnStartedAt() ?? this.needs.transcriptLive().turnStartedAtMs ?? null,
+      turnStartedAtMs,
     }
     emitAll(this.liveListeners, 'live')
+    return true
   }
 
   pressInterrupt(): { hard: boolean; undo: () => void } | null {
@@ -445,7 +444,7 @@ export class LivePart {
     return seatStatusOf(seat, live, {
       now: Date.now(),
       lastEventAtMs: this.lastEventAtMs,
-      turnFloorAtMs: this.needs.factsTurnStartedAt() ?? live.turnStartedAtMs ?? this.needs.deliveredSendAtMs?.() ?? null,
+      turnFloorAtMs: (this.needs.factsBusy() ? (this.needs.factsTurnOpenedAt() ?? this.needs.factsTurnStartedAt()) : undefined) ?? live.turnStartedAtMs ?? this.needs.deliveredSendAtMs() ?? null,
       wait: live.inFlight ? this.liveWait : null,
       waitCountsItsOwnAge: wait => this.waitCountsItsOwnAge(wait),
       streamIdleTimeoutMs: () => this.needs.streamIdleTimeoutMs(),

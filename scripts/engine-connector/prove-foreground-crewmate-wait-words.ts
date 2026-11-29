@@ -148,7 +148,7 @@ async function main(): Promise<void> {
   {
     const { LivePart } = await import(src('engine/connector/daemon/live.ts'))
     const phaseOver = (transcript: SessionLiveV1): string => {
-      const seatLive = new LivePart({ sessionId: () => 'proof', attached: () => false, factsBusy: () => true, work: () => [], factsTurnStartedAt: () => undefined, streamIdleTimeoutMs: () => undefined, model: () => 'the-model', anySendDelivered: () => false, redressQueuedSends: () => {}, toolStartedAtMs: () => null, tailHeld: () => false, clearTail: () => {}, tailInterrupted: () => {}, tailInterruptUndone: () => {}, foldStillRuns: () => true, setLiveFold: () => {}, dropRunningFoldAtIdle: () => {}, stepTurnCompletion: () => false, syncFeedCadence: () => {}, probeCarrier: () => {}, transcriptLive: () => transcript } as never)
+      const seatLive = new LivePart({ sessionId: () => 'proof', attached: () => false, factsBusy: () => true, work: () => [], factsTurnStartedAt: () => undefined, factsTurnOpenedAt: () => undefined, streamIdleTimeoutMs: () => undefined, model: () => 'the-model', deliveredSendAtMs: () => null, redressQueuedSends: () => {}, toolStartedAtMs: () => null, tailHeld: () => false, clearTail: () => {}, tailInterrupted: () => {}, tailInterruptUndone: () => {}, foldStillRuns: () => true, setLiveFold: () => {}, dropRunningFoldAtIdle: () => {}, stepTurnCompletion: () => false, syncFeedCadence: () => {}, probeCarrier: () => {}, transcriptLive: () => transcript } as never)
       seatLive.takeTail({ schema: 1, sessionId: 'proof', atMs: 1, text: null, stateWord: 'waiting-on-agents', waitingOnAgents: 1 } as never)
       return seatLive.live().phase
     }

@@ -20,10 +20,10 @@ function textOfUserRow(m: Message): string {
   return ''
 }
 
-function latestRecallableSend(sends: readonly SeatSend[]): RecallableSendV1 | null {
+function latestRecallableSend(sends: readonly SeatSend[], echoRows: ReadonlyMap<string, Message>): RecallableSendV1 | null {
   let latest: SeatSend | null = null
   for (const s of sends) {
-    if (s.state === 'taken' || s.withdrawing === true || s.source === undefined) continue
+    if (s.state === 'taken' || s.withdrawing === true || s.source === undefined || !echoRows.has(s.clientMessageId)) continue
     if (!UUID_SHAPE.test(s.clientMessageId)) continue
     if (s.source.text === '' && Object.keys(s.source.pastedContents).length === 0) continue
     if (latest === null || s.sentAtMs >= latest.sentAtMs) latest = s
@@ -43,6 +43,7 @@ interface SendsNeeds {
   sessionId(): string
   rows(): readonly Message[]
   paint(): void
+  factsBusy(): boolean
   folding(): boolean
   wakeLive(): void
   arrivalSeqFor(seenAtMs?: number): number
@@ -192,7 +193,7 @@ export class SendsPart {
   reconcileSends(): boolean {
     if (this.sends.length === 0) return false
     const now = Date.now()
-    const landed = new Set<string>()
+    const landed = new Set<string>(), expired = new Set<string>()
     const identityKeys = new Set(this.sends.filter(s => UUID_SHAPE.test(s.clientMessageId)).map(s => s.clientMessageId))
     for (let i = this.needs.rows().length - 1; i >= 0 && landed.size < identityKeys.size; i--) {
       const row = this.needs.rows()[i]!
@@ -212,7 +213,7 @@ export class SendsPart {
     for (const s of this.sends) {
       if (landed.has(s.clientMessageId)) continue
       if (now - s.sentAtMs > ECHO_RETIRE_MS && (s.state === 'delivered' || s.state === 'taken')) {
-        landed.add(s.clientMessageId)
+        expired.add(s.clientMessageId)
         continue
       }
       if (isNoticeKey(s.clientMessageId)) {
@@ -243,10 +244,12 @@ export class SendsPart {
         }
       }
     }
-    if (landed.size === 0) return false
-    connectorTrace({ ev: 'send-landed', sid: this.needs.sessionId(), count: landed.size })
-    this.sends = this.sends.filter(s => !landed.has(s.clientMessageId))
-    for (const id of landed) this.echoRows.delete(id)
+    let retired = 0
+    for (const id of [...landed, ...expired]) if (this.echoRows.delete(id)) retired++
+    const before = this.sends.length
+    this.sends = this.sends.filter(s => !expired.has(s.clientMessageId) && !(landed.has(s.clientMessageId) && (this.needs.factsBusy() || (s.state !== 'pending' && s.state !== 'delivered'))))
+    if (retired === 0 && this.sends.length === before) return false
+    connectorTrace({ ev: 'send-landed', sid: this.needs.sessionId(), count: Math.max(retired, before - this.sends.length) })
     if (this.sends.length === 0) this.textRetiredRowUuids.clear()
     return true
   }
@@ -288,7 +291,7 @@ export class SendsPart {
     return this.sends.find(s => s.clientMessageId === clientMessageId)
   }
   recallableSend(): RecallableSendV1 | null {
-    return latestRecallableSend(this.sends)
+    return latestRecallableSend(this.sends, this.echoRows)
   }
   markWithdrawing(clientMessageId: string, on: boolean): void {
     this.sends = this.sends.map(s => {

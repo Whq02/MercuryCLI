@@ -693,6 +693,7 @@ export class DaemonSessionConnector extends ConnectorOwnWork implements EngineCo
     sessionId: () => this.record.sessionId,
     rows: () => this.transcriptPart.rows(),
     paint: () => this.paint(),
+    factsBusy: () => this.factsPart.busy(),
     folding: () => this.liveStateWord === 'compacting',
     wakeLive: () => this.livePart.wake(),
     arrivalSeqFor: seenAtMs => this.tailPart.arrivalSeqFor(seenAtMs),
@@ -713,7 +714,7 @@ export class DaemonSessionConnector extends ConnectorOwnWork implements EngineCo
     sendDelivered: () => {
       this.carrierPart.noteAlive()
       this.admissionPart.sendDelivered()
-      this.recomputeLive()
+      if (!this.livePart.recomputeLive()) this.livePart.wake()
     },
     assertSeat: () => this.assertSeat(),
     rpc: req => this.rpc(req),
@@ -771,9 +772,9 @@ export class DaemonSessionConnector extends ConnectorOwnWork implements EngineCo
     factsBusy: () => this.factsPart.busy(),
     work: () => this.factsPart.read()?.work ?? [],
     factsTurnStartedAt: () => this.factsPart.read()?.turnStartedAt,
+    factsTurnOpenedAt: () => this.factsPart.read()?.turnOpenedAt,
     streamIdleTimeoutMs: () => this.factsPart.streamIdleTimeoutMs(),
     model: () => this.modelFacts().effective,
-    anySendDelivered: () => !this.carrierPart.gone() && this.sendsPart.deliveredSinceMs() !== null,
     deliveredSendAtMs: () => (this.carrierPart.gone() ? null : this.sendsPart.deliveredSinceMs()),
     redressQueuedSends: () => this.sendsPart.redressQueued(),
     transcriptLive: () => this.transcriptPart.live(),

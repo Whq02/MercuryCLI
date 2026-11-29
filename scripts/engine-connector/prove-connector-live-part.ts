@@ -48,6 +48,7 @@ type World = {
   busy: boolean
   work: WorkRowV1[]
   factsStart: number | undefined
+  factsOpened?: number | undefined
   idleMs: number | undefined
   model: string
   delivered: boolean
@@ -69,12 +70,13 @@ function part(over: Partial<World> = {}): { live: InstanceType<typeof LivePart>;
     factsBusy: () => world.busy,
     work: () => world.work,
     factsTurnStartedAt: () => world.factsStart,
+    factsTurnOpenedAt: () => world.factsOpened,
     streamIdleTimeoutMs: () => world.idleMs,
     model: () => {
       seen.models++
       return world.model
     },
-    anySendDelivered: () => world.delivered,
+    deliveredSendAtMs: () => (world.delivered ? clock : null),
     redressQueuedSends: () => void seen.redress++,
     transcriptLive: () => world.transcript,
     toolStartedAtMs: inProgress => {
