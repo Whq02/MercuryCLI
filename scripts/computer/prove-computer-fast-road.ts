@@ -158,8 +158,8 @@ check('crop origin maps through the previous screenshot scale', cropped.screen.o
 context = cropped.context
 const regionClick = await call({ action: 'click', x: 20, y: 20, capture: false })
 check('pixel fallback acts against the cropped screenshot', regionClick.outcome === 'succeeded', regionClick.result)
-const invalid = await call({ action: 'screenshot', region: { x: 110, y: 0, width: 30, height: 20 } })
-check('a crop outside the visible image refuses', invalid.outcome === 'failed' && invalid.result.includes('outside'), invalid.result)
+const invalid = await call({ action: 'screenshot', region: { x: Number(opening.screen.imageWidth) - 10, y: 0, width: 30, height: 20 } })
+check('a crop outside the picture it zooms into refuses', invalid.outcome === 'failed' && invalid.result.includes('outside'), invalid.result)
 
 section('a pixel step after a screenshot step in the same sequence is refused as unseen, and nothing is clicked')
 {

@@ -42,7 +42,7 @@ const onlyPrereleases = makeFixtures(join(SCRATCH, 'fixtures'), 'only-prerelease
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => {
   if (!ok) failures++
-  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail} — fix listChannelReleases or latestFullRelease in src/platform/update-channel/channelTransport.ts (the newest full release is read from the repository's releases/latest redirect first, the REST listing second)`}`)
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail} — fix listChannelReleases, checkChannelAccess or latestFullRelease in src/platform/update-channel/channelTransport.ts (the newest full release is read from the repository's releases/latest redirect first, the REST listing or probe second)`}`)
 }
 
 function seedInstalled(version: string): void {
@@ -101,6 +101,10 @@ try {
     check('the record names the release\'s own download address and its signature file', record.state === 'update-available' && record.assetUrl === `${github.url}/${slug}/releases/download/v${NEW}/${ASSET}` && (record.archiveSignature as { state?: string; name?: string } | undefined)?.name === `${ASSET}.sig`, JSON.stringify(record).slice(0, 400))
     const asked = requestsIn(log)
     check('the redirect of releases/latest was asked first, the REST listing second', asked[0] === `GET /${slug}/releases/latest` && asked[1] === `GET /repos/${slug}/releases?per_page=50`, asked.join(' | '))
+    const beforeStatus = requestsIn(log).length
+    const status = mercury(['update', '--status'], github.url)
+    const statusAsked = requestsIn(log).slice(beforeStatus)
+    check('mercury update --status agrees: channel access ok, read anonymously, by the redirect alone', status.code === 0 && status.all.includes('channel access:    ok (read anonymously — no sign-in needed)') && statusAsked.length === 1 && statusAsked[0] === `GET /${slug}/releases/latest`, `${status.all.split('\n').find(line => line.startsWith('channel access:')) ?? status.all.slice(0, 300)} · ${statusAsked.join(' | ')}`)
     if (IS_WIN) {
       console.log('  [SKIP] the update itself under the limit: the in-process update of this proof is the POSIX one')
       seedInstalled(NEW)
@@ -127,6 +131,9 @@ try {
     seedInstalled(OLD)
     const record = mercury(['update', '--check', '--json'], github.url).json
     check('a newer release is judged by its own listing, which here names no signature file: removed', record.state === 'update-available' && (record.archiveSignature as { state?: string } | undefined)?.state === 'removed' && requestsIn(log).some(spendsTheLimit), `${JSON.stringify(record).slice(0, 400)} · ${requestsIn(log).join(' | ')}`)
+    const beforeStatus = requestsIn(log).length
+    const status = mercury(['update', '--status'], github.url)
+    check('mercury update --status spends none of the sixty either', status.code === 0 && status.all.includes('channel access:    ok (read anonymously — no sign-in needed)') && !requestsIn(log).slice(beforeStatus).some(spendsTheLimit), `${status.all.split('\n').find(line => line.startsWith('channel access:')) ?? status.all.slice(0, 300)} · ${requestsIn(log).slice(beforeStatus).join(' | ')}`)
     await github.close()
   }
 
@@ -169,6 +176,14 @@ try {
     seedInstalled(OLD)
     const said = mercury(['update', '--check'], github.url)
     check('the limit\'s own sentence stands, with its reset in minutes', said.code === 1 && said.all.includes('anonymous request limit') && said.all.includes('resets in 9 minutes'), said.all.slice(0, 400))
+    const status = mercury(['update', '--status'], github.url)
+    check('and mercury update --status names the same state as the check: rate-limited', status.code === 0 && status.all.includes('channel access:    rate-limited') && status.all.includes('resets in 9 minutes'), status.all.split('\n').find(line => line.startsWith('channel access:')) ?? status.all.slice(0, 300))
+    seedInstalled(`${OLD}-beta.1`)
+    const logOfBeta = join(SCRATCH, 'beta.log')
+    const answering = await spawnFixtureReleaseServer({ fixtures: released, log: logOfBeta })
+    const beta = mercury(['update', '--status'], answering.url)
+    check('an install of a pre-release is not answered by the page of full releases: its status asks the REST probe as before', beta.code === 0 && beta.all.includes('channel access:    ok (read anonymously — no sign-in needed)') && requestsIn(logOfBeta).length === 1 && spendsTheLimit(requestsIn(logOfBeta)[0] ?? ''), `${beta.all.split('\n').find(line => line.startsWith('channel access:')) ?? beta.all.slice(0, 300)} · ${requestsIn(logOfBeta).join(' | ')}`)
+    await answering.close()
     await github.close()
   }
 } finally {

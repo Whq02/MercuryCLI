@@ -6,6 +6,7 @@ import { MERCURY_VERSION } from '../../platform/product/product.js'
 import type { LooseRow } from '../../engine/rows/read.js'
 import type { ElicitationAnswer, ElicitationRequestParams, ParamsOf, PermissionAnswer, PermissionRequestParams, ResultOf } from '../../daemon/runner-wire/methods.js'
 import { createPeer, PeerClosed, type Peer } from '../../daemon/runner-wire/peer.js'
+import { SESSION_VERBS } from '../../daemon/runner-wire/sessionVerbs.js'
 import type { RpcError } from '../../daemon/runner-wire/errors.js'
 import { flagEnv, flagPair, flagSpellings } from '../../platform/substrate/flagRegistry.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
@@ -20,6 +21,13 @@ export interface TurnEndDetail {
 }
 
 export type ToolAsk = PermissionRequestParams
+
+export interface ModelOffer {
+  model: string
+  models: Array<{ value: string; name: string }>
+}
+
+export type RunnerStart = { answered: false } | { answered: true; offer: ModelOffer | null }
 
 interface ChildEventHandlers {
   onInit: (mercurySessionId: string) => void
@@ -100,6 +108,7 @@ export class MercuryChildSession {
   readonly cwd: string
   readonly peer: Peer
   readonly initialized: Promise<string | null>
+  readonly started: Promise<RunnerStart>
   mercurySessionId: string | null = null
   readonly handlers: ChildEventHandlers
   private closedByUs = false
@@ -200,23 +209,28 @@ export class MercuryChildSession {
       if (!this.handlers.onTerminalRelease) throw new Error('terminal/release is not supported by this ACP client')
       return this.handlers.onTerminalRelease(params, ctx.signal)
     })
-    this.initialized = this.peer
-      .request(
-        'initialize',
-        {
-          protocol: 1,
-          host: { name: 'mercury-acp', version: MERCURY_VERSION },
-          capabilities: {
-            holds_asks: true,
-            elicitation: opts.elicitation === true,
-            partial_rows: false,
-            ...(opts.fsReadTextFile === true ? { fs_read_text_file: true } : {}),
-            ...(opts.fsWriteTextFile === true ? { fs_write_text_file: true } : {}),
-            ...(opts.terminal === true ? { terminal: true } : {}),
-          },
+    const answer = this.peer.request(
+      'initialize',
+      {
+        protocol: 1,
+        host: { name: 'mercury-acp', version: MERCURY_VERSION },
+        capabilities: {
+          holds_asks: true,
+          elicitation: opts.elicitation === true,
+          partial_rows: false,
+          ...(opts.fsReadTextFile === true ? { fs_read_text_file: true } : {}),
+          ...(opts.fsWriteTextFile === true ? { fs_write_text_file: true } : {}),
+          ...(opts.terminal === true ? { terminal: true } : {}),
+          models: true,
         },
-        { deadlineMs: INITIALIZE_DEADLINE_MS },
-      )
+      },
+      { deadlineMs: INITIALIZE_DEADLINE_MS },
+    )
+    this.started = answer.then(
+      result => ({ answered: true as const, offer: result.model !== undefined && result.models !== undefined ? { model: result.model, models: result.models } : null }),
+      () => ({ answered: false as const }),
+    )
+    this.initialized = answer
       .then(result => {
         if (typeof result.session_id === 'string' && !this.mercurySessionId) {
           this.mercurySessionId = result.session_id
@@ -300,12 +314,21 @@ export class MercuryChildSession {
     })
   }
 
-  async setPermissionMode(mode: string): Promise<void> {
+  private async ready(lost: string): Promise<void> {
     if (this.protocolFailure) throw this.protocolFailure
-    if (this.dead || this.closedByUs) throw new Error('the session child is gone — the mode was not changed')
+    if (this.dead || this.closedByUs) throw new Error(`the session child is gone — ${lost}`)
     await this.initialized
     if (this.protocolFailure) throw this.protocolFailure
+  }
+
+  async setPermissionMode(mode: string): Promise<void> {
+    await this.ready('the mode was not changed')
     await this.peer.request('session/set_mode', { mode })
+  }
+
+  async setModel(model: string): Promise<string> {
+    await this.ready('the model was not changed')
+    return (await this.peer.request(SESSION_VERBS.setModel.runner.name, { model })).model
   }
 
   close(graceMs = 1_500, exitMs = IDLE_EXIT_MS): Promise<void> {
@@ -368,6 +391,7 @@ function onRowOf(this: MercuryChildSession, row: LooseRow): void {
       return
     }
     case 'command_output': {
+      if (row.command === '/model') return
       if (tagged === null && typeof row.text === 'string' && row.text !== '') this.handlers.onAssistantText(row.text)
       return
     }

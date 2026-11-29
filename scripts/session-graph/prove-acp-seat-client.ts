@@ -60,9 +60,7 @@ record({
   event: 'started',
   argv: process.argv.slice(2),
   cwd: process.cwd(),
-  hasWindsurfKey: process.env.WINDSURF_API_KEY !== undefined,
   hasMercuryOauth: process.env.MERCURY_OAUTH_TOKEN !== undefined,
-  hasAnthropicKey: process.env.ANTHROPIC_API_KEY !== undefined,
 })
 
 let sessionSeq = 0
@@ -287,9 +285,7 @@ interface StubEntry {
   dir: 'in' | 'out' | 'meta'
   pid: number
   at: number
-  hasWindsurfKey?: boolean
   hasMercuryOauth?: boolean
-  hasAnthropicKey?: boolean
   msg?: {
     id?: string | number
     method?: string
@@ -444,16 +440,24 @@ let missingDeliveries = 0
 let invalidVersionsAccepted = 0
 
 try {
-  t.section('§1 — real /crew operator path: attach devin/opencode/goose, env isolation, send, activity, seats, detach')
+  t.section('§1 — real /crew operator path: attach opencode/goose, env isolation, send, activity, seats, detach')
   {
     bridge._resetSeatBridgeForTesting()
     caps._resetCapabilitiesForTesting()
     activity._resetActivityFeedForTesting()
     const { call } = await crewMod.default.load()
-    process.env.WINDSURF_API_KEY = 'synthetic-ambient-marker'
     process.env.MERCURY_OAUTH_TOKEN = 'synthetic-mercury-oauth-marker'
     try {
-      for (const [kind, label] of [['devin', 'Devin'], ['opencode', 'OpenCode'], ['goose', 'goose']] as const) {
+      const retiredLog = nextLog('crew-retired-kind')
+      setStubEnv({ log: retiredLog, scenario: 'quick-end', agentName: 'devin' })
+      const retiredRes = await call('attach devin', localCallContext)
+      const retiredText = retiredRes.type === 'text' ? retiredRes.value : ''
+      t.check(
+        '/crew attach devin, with a devin program on PATH, is an unknown adapter: the usage line names codex, opencode and goose, no child starts and no seat attaches',
+        retiredText === "/crew attach <codex|opencode|goose> — 'devin' is not an attachable adapter" && readStubLog(retiredLog).length === 0 && bridge.listAttachedSeats().length === 0,
+        `${retiredText} — remove the kind from the attach branch of src/commands/crew/index.ts and from AcpAdapterKind in src/crew/crewmates/adapters/acpProfile.ts`,
+      )
+      for (const [kind, label] of [['opencode', 'OpenCode'], ['goose', 'goose']] as const) {
         const log = nextLog(`crew-${kind}`)
         setStubEnv({ log, scenario: 'quick-end', agentName: kind })
         const attachRes = await call(`attach ${kind}`, localCallContext)
@@ -496,7 +500,7 @@ try {
               seatsText2.includes(`last turn [${settled[1]?.clientMessageId}]: completed (end_turn)`),
             JSON.stringify({ sendText, settled: settled.map(s => ({ id: s.clientMessageId, status: s.status, chars: s.replyChars })), seatsText2: seatsText2.slice(0, 300) }),
           )
-          if (kind === 'devin') {
+          if (kind === 'opencode') {
             await call(`send ${seat.seatId} overflow-turn`, localCallContext)
             await waitUntil(() => settled.length === 3, 4000)
             const overRes = await call('seats', localCallContext)
@@ -504,7 +508,7 @@ try {
             const overPath = settled[2]?.replyOverflowPath
             const savedFull = overPath && existsSync(overPath) ? readFileSync(overPath, 'utf8') : ''
             t.check(
-              'devin: >4000-char reply truncates inline with exact saved overflow pointer containing full tail',
+              'opencode: >4000-char reply truncates inline with exact saved overflow pointer containing full tail',
               settled[2]?.replyTruncated === true &&
                 overPath !== undefined &&
                 overText.includes('reply truncated') &&
@@ -519,12 +523,11 @@ try {
             | { fs?: { readTextFile?: boolean; writeTextFile?: boolean }; terminal?: boolean }
             | undefined
           t.check(
-            `${kind}: initialize advertises fs=false/terminal=false and scrubs Mercury OAuth${kind === 'devin' ? ' + WINDSURF_API_KEY + provider keys' : ''}`,
+            `${kind}: initialize advertises fs=false/terminal=false and scrubs Mercury OAuth`,
             initCaps?.fs?.readTextFile === false &&
               initCaps?.fs?.writeTextFile === false &&
               initCaps?.terminal === false &&
-              meta?.hasMercuryOauth === false &&
-              (kind !== 'devin' || (meta?.hasWindsurfKey === false && meta?.hasAnthropicKey === false)),
+              meta?.hasMercuryOauth === false,
             JSON.stringify({ initCaps, meta }),
           )
           unsub()
@@ -534,7 +537,6 @@ try {
         }
       }
     } finally {
-      delete process.env.WINDSURF_API_KEY
       delete process.env.MERCURY_OAUTH_TOKEN
     }
   }
@@ -573,8 +575,8 @@ try {
     const host = await mountCardHost(makePermissionContext('sovereign', []))
     try {
       const raceLog = nextLog('race-session-new')
-      setStubEnv({ log: raceLog, scenario: 'quick-end', agentName: 'devin', slowNewMs: 120 })
-      const raceSeat = await bridge.attachExternalSeat(acpSeatTransport('devin', 'Devin', { command: ['devin', 'acp'], cwd: seatCwd }), { dir })
+      setStubEnv({ log: raceLog, scenario: 'quick-end', agentName: 'goose', slowNewMs: 120 })
+      const raceSeat = await bridge.attachExternalSeat(acpSeatTransport('goose', 'goose', { command: ['goose', 'acp'], cwd: seatCwd }), { dir })
       const raceSettled: TurnSettlement[] = []
       const unsubRace = bridge.onSeatTurnSettled(raceSeat.seatId, s => raceSettled.push(s))
       const [r1, r2] = await Promise.all([
@@ -602,8 +604,8 @@ try {
       await bridge.detachExternalSeat(raceSeat.seatId)
 
       const noStopLog = nextLog('missing-stop-reason')
-      setStubEnv({ log: noStopLog, scenario: 'missing-stop-reason', agentName: 'devin' })
-      const noStopSeat = await bridge.attachExternalSeat(acpSeatTransport('devin', 'Devin', { command: ['devin', 'acp'], cwd: seatCwd }), { dir })
+      setStubEnv({ log: noStopLog, scenario: 'missing-stop-reason', agentName: 'goose' })
+      const noStopSeat = await bridge.attachExternalSeat(acpSeatTransport('goose', 'goose', { command: ['goose', 'acp'], cwd: seatCwd }), { dir })
       const noStopSettled: TurnSettlement[] = []
       const unsubNoStop = bridge.onSeatTurnSettled(noStopSeat.seatId, s => noStopSettled.push(s))
       await dispatch.dispatchToAgent({ clientMessageId: 'nostop-1', requestedAddress: { agentId: noStopSeat.agentId }, requestedDisposition: 'start-turn', instruction: 'empty result', attachments: [] }, { dir })
@@ -617,15 +619,15 @@ try {
       await bridge.detachExternalSeat(noStopSeat.seatId)
 
       activity._resetActivityFeedForTesting()
-      const log = nextLog('devin-full-turn')
-      setStubEnv({ log, scenario: 'full-turn', agentName: 'devin' })
-      const seat = await bridge.attachExternalSeat(acpSeatTransport('devin', 'Devin', { command: ['devin', 'acp'], cwd: seatCwd, getPermissionContext: host.getPermissionContext }), { dir })
+      const log = nextLog('goose-full-turn')
+      setStubEnv({ log, scenario: 'full-turn', agentName: 'goose' })
+      const seat = await bridge.attachExternalSeat(acpSeatTransport('goose', 'goose', { command: ['goose', 'acp'], cwd: seatCwd, getPermissionContext: host.getPermissionContext }), { dir })
       const settlements: TurnSettlement[] = []
       const unsub = bridge.onSeatTurnSettled(seat.seatId, s => settlements.push(s))
       const rec = await dispatch.dispatchToAgent({ clientMessageId: 'msg-full-1', requestedAddress: { agentId: seat.agentId }, requestedDisposition: 'start-turn', instruction: 'audit workspace', attachments: [] }, { dir })
       t.check('accepted dispatch returns started-turn BEFORE terminal completion', rec.state === 'delivered' && rec.disposition === 'started-turn' && settlements.length === 0)
       const shown = await waitUntil(() => host.screen().includes('Run opaque remote step'), 5000)
-      t.check('opaque ask opens sanitized Mercury card with trusted semantics badges even in sovereign mode', shown && !host.screen().includes('\u001b[31m') && host.screen().includes('Devin') && host.screen().includes('[allow once] Allow once') && host.screen().includes('[deny once] Deny once'))
+      t.check('opaque ask opens sanitized Mercury card with trusted semantics badges even in sovereign mode', shown && !host.screen().includes('\u001b[31m') && host.screen().includes('goose (goose)') && host.screen().includes('[allow once] Allow once') && host.screen().includes('[deny once] Deny once'))
       await settle(150)
       host.view.push(KEY.enter)
       await waitUntil(() => settlements.length === 1, 5000)
@@ -664,10 +666,10 @@ try {
       ctxGetter?: () => ReturnType<typeof makePermissionContext>,
     ) => {
       const log = nextLog(`perm-${scenario}`)
-      setStubEnv({ log, scenario, agentName: 'devin' })
+      setStubEnv({ log, scenario, agentName: 'goose' })
       const seat = await bridge.attachExternalSeat(
-        acpSeatTransport('devin', 'Devin', {
-          command: ['devin', 'acp'],
+        acpSeatTransport('goose', 'goose', {
+          command: ['goose', 'acp'],
           cwd: seatCwd,
           ...(ctxGetter ? { getPermissionContext: ctxGetter } : {}),
         }),
@@ -767,8 +769,8 @@ try {
     const host = await mountCardHost(makePermissionContext('default', []))
     try {
       const cLog = nextLog('cancel-mid-card')
-      setStubEnv({ log: cLog, scenario: 'hold-until-cancel', agentName: 'devin' })
-      const cSeat = await bridge.attachExternalSeat(acpSeatTransport('devin', 'Devin', { command: ['devin', 'acp'], cwd: seatCwd, getPermissionContext: host.getPermissionContext }), { dir })
+      setStubEnv({ log: cLog, scenario: 'hold-until-cancel', agentName: 'goose' })
+      const cSeat = await bridge.attachExternalSeat(acpSeatTransport('goose', 'goose', { command: ['goose', 'acp'], cwd: seatCwd, getPermissionContext: host.getPermissionContext }), { dir })
       const cSettled: TurnSettlement[] = []
       const unsubC = bridge.onSeatTurnSettled(cSeat.seatId, s => cSettled.push(s))
       await dispatch.dispatchToAgent({ clientMessageId: 'msg-c-1', requestedAddress: { agentId: cSeat.agentId }, requestedDisposition: 'start-turn', instruction: 'hold', attachments: [] }, { dir })
@@ -808,9 +810,9 @@ try {
       const logA = nextLog('conc-oc')
       setStubEnv({ log: logA, scenario: 'concurrent-ask', agentName: 'opencode', askId: 42 })
       const seatA = await bridge.attachExternalSeat(acpSeatTransport('opencode', 'OpenCode', { command: ['opencode', 'acp'], cwd: seatCwd, getPermissionContext: host.getPermissionContext }), { dir })
-      const logB = nextLog('conc-devin')
-      setStubEnv({ log: logB, scenario: 'concurrent-ask', agentName: 'devin', askId: 42 })
-      const seatB = await bridge.attachExternalSeat(acpSeatTransport('devin', 'Devin', { command: ['devin', 'acp'], cwd: seatCwd, getPermissionContext: host.getPermissionContext }), { dir })
+      const logB = nextLog('conc-goose')
+      setStubEnv({ log: logB, scenario: 'concurrent-ask', agentName: 'goose', askId: 42 })
+      const seatB = await bridge.attachExternalSeat(acpSeatTransport('goose', 'goose', { command: ['goose', 'acp'], cwd: seatCwd, getPermissionContext: host.getPermissionContext }), { dir })
       const sA: TurnSettlement[] = []
       const sB: TurnSettlement[] = []
       const uA = bridge.onSeatTurnSettled(seatA.seatId, s => sA.push(s))
@@ -822,7 +824,7 @@ try {
       host.view.push(KEY.enter)
       await waitUntil(() => sA.length === 1, 5000)
       t.check('concurrent seat A settles while seat B stays open (no cross-leak)', sA.length === 1 && sB.length === 0)
-      await waitUntil(() => host.screen().includes('Concurrent ask from devin'), 5000)
+      await waitUntil(() => host.screen().includes('Concurrent ask from goose'), 5000)
       await settle(150)
       host.view.push(KEY.down)
       await settle(80)
@@ -830,7 +832,7 @@ try {
       await waitUntil(() => sB.length === 1, 5000)
       const rA = readStubLog(logA).find(e => e.dir === 'in' && e.msg?.id === 42)
       const rB = readStubLog(logB).find(e => e.dir === 'in' && e.msg?.id === 42)
-      t.check('same ask id 42 on concurrent seats routes each reply strictly to its own child', JSON.stringify(rA?.msg?.result) === JSON.stringify({ outcome: { outcome: 'selected', optionId: 'allow-opencode' } }) && JSON.stringify(rB?.msg?.result) === JSON.stringify({ outcome: { outcome: 'selected', optionId: 'reject-devin' } }))
+      t.check('same ask id 42 on concurrent seats routes each reply strictly to its own child', JSON.stringify(rA?.msg?.result) === JSON.stringify({ outcome: { outcome: 'selected', optionId: 'allow-opencode' } }) && JSON.stringify(rB?.msg?.result) === JSON.stringify({ outcome: { outcome: 'selected', optionId: 'reject-goose' } }))
       uA()
       uB()
       await bridge.detachExternalSeat(seatA.seatId)
@@ -895,8 +897,8 @@ try {
       emitNative()
       await waitUntil(() => mixedHost.screen().includes('echo native-first'), 4000)
       const mLog = nextLog('mixed-ext')
-      setStubEnv({ log: mLog, scenario: 'opaque-ask', agentName: 'devin' })
-      const mSeat = await bridge.attachExternalSeat(acpSeatTransport('devin', 'Devin', { command: ['devin', 'acp'], cwd: seatCwd, getPermissionContext: mixedHost.getPermissionContext }), { dir })
+      setStubEnv({ log: mLog, scenario: 'opaque-ask', agentName: 'goose' })
+      const mSeat = await bridge.attachExternalSeat(acpSeatTransport('goose', 'goose', { command: ['goose', 'acp'], cwd: seatCwd, getPermissionContext: mixedHost.getPermissionContext }), { dir })
       const mSettled: TurnSettlement[] = []
       const uM = bridge.onSeatTurnSettled(mSeat.seatId, s => mSettled.push(s))
       await dispatch.dispatchToAgent({ clientMessageId: 'mixed-1', requestedAddress: { agentId: mSeat.agentId }, requestedDisposition: 'start-turn', instruction: 'behind native', attachments: [] }, { dir })
@@ -939,9 +941,9 @@ try {
       const dLogA = nextLog('deny-oc')
       setStubEnv({ log: dLogA, scenario: 'concurrent-ask', agentName: 'opencode', askId: 42 })
       const dSeatA = await bridge.attachExternalSeat(acpSeatTransport('opencode', 'OpenCode', { command: ['opencode', 'acp'], cwd: seatCwd, getPermissionContext: mixedHost.getPermissionContext }), { dir })
-      const dLogB = nextLog('deny-devin')
-      setStubEnv({ log: dLogB, scenario: 'concurrent-ask', agentName: 'devin', askId: 42 })
-      const dSeatB = await bridge.attachExternalSeat(acpSeatTransport('devin', 'Devin', { command: ['devin', 'acp'], cwd: seatCwd, getPermissionContext: mixedHost.getPermissionContext }), { dir })
+      const dLogB = nextLog('deny-goose')
+      setStubEnv({ log: dLogB, scenario: 'concurrent-ask', agentName: 'goose', askId: 42 })
+      const dSeatB = await bridge.attachExternalSeat(acpSeatTransport('goose', 'goose', { command: ['goose', 'acp'], cwd: seatCwd, getPermissionContext: mixedHost.getPermissionContext }), { dir })
       const dA: TurnSettlement[] = []
       const dB: TurnSettlement[] = []
       const uDA = bridge.onSeatTurnSettled(dSeatA.seatId, s => dA.push(s))
@@ -963,7 +965,7 @@ try {
       await settle(150)
       mixedHost.view.push(KEY.enter)
       await waitUntil(() => dA.length === 1, 5000)
-      const secondUp = await waitUntil(() => mixedHost.screen().includes('Concurrent ask from devin'), 5000)
+      const secondUp = await waitUntil(() => mixedHost.screen().includes('Concurrent ask from goose'), 5000)
       await settle(150)
       mixedHost.view.push(KEY.down)
       await settle(80)
@@ -973,7 +975,7 @@ try {
         'the two seats are then answered in the order they asked, each reply to its own child',
         secondUp &&
           JSON.stringify(repliesTo(dLogA, 42).map(e => e.msg?.result)) === JSON.stringify([{ outcome: { outcome: 'selected', optionId: 'allow-opencode' } }]) &&
-          JSON.stringify(repliesTo(dLogB, 42).map(e => e.msg?.result)) === JSON.stringify([{ outcome: { outcome: 'selected', optionId: 'reject-devin' } }]) &&
+          JSON.stringify(repliesTo(dLogB, 42).map(e => e.msg?.result)) === JSON.stringify([{ outcome: { outcome: 'selected', optionId: 'reject-goose' } }]) &&
           bridge.listExternalSeatAsks().length === 0,
         `A=${JSON.stringify(repliesTo(dLogA, 42).map(e => e.msg?.result))} B=${JSON.stringify(repliesTo(dLogB, 42).map(e => e.msg?.result))} waiting=${bridge.listExternalSeatAsks().length}`,
       )

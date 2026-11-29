@@ -45,8 +45,13 @@ if (refApi.outlineTree && refApi.rememberTreeRefs) {
   const byRef = await call({ action: 'read', ref: reference })
   check('read resolves the outline ref without inventing numbering', byRef.outcome === 'succeeded' && byRef.result.includes(long), byRef.result)
   refApi.rememberTreeRefs(owner, app, tree, refApi.outlineTree(tree, app.bounds))
+  const kept = await call({ action: 'read', ref: reference })
+  check("an earlier read's ref still reads its own element after a second read of the same window", kept.outcome === 'succeeded' && kept.result.includes(long), kept.result)
+  const heldTree = driver.accessibilityTree
+  driver.accessibilityTree = async () => ({ ok: true, value: { elements: [{ ...element, title: 'Callback URL' }], truncated: false, reason: null } })
   const stale = await call({ action: 'read', ref: reference })
-  check('a stale read ref returns no value', stale.outcome === 'failed' && !stale.result.includes(long), stale.result)
+  check('a stale read ref, its element gone from the window, returns no value', stale.outcome === 'failed' && !stale.result.includes(long), stale.result)
+  driver.accessibilityTree = heldTree
   const words = { elements: [{ ...element, role: 'AXStaticText', title: 'Hello', value: null }, { ...element, role: 'AXStaticText', title: 'world', value: null }], truncated: false, reason: null }
   const merged = refApi.outlineTree(words, app.bounds)
   refApi.rememberTreeRefs(owner, app, words, merged)

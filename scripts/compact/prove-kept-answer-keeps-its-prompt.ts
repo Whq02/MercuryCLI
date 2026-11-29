@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
 import type { FoldMetadata, Message, RenderableMessage } from '../../src/engine/message-shapes/message.ts'
 
@@ -14,7 +14,7 @@ delete process.env.MERCURY_TURN_RECEIPT
 
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
-const { FIRE_REPLY, FIRE_WORDS, LONG_TURN_PROMPT, LONG_TURN_REPLY, TWO_FOLDS, answer, ask, composedRowsOf, driveFoldScene, frameOf, longTurn, scheduledFire, screenRowsOf } = await import('./foldScenes.ts')
+const { FIRE_REPLY, FIRE_WORDS, LONG_TURN_PROMPT, LONG_TURN_REPLY, TWO_FOLDS, answer, ask, composedRowsOf, driveFoldScene, frameOf, keptCopy, longTurn, mirrorOf, scheduledFire, screenRowsOf } = await import('./foldScenes.ts')
 const { loadConversationForResume } = await import('../../src/sessions/resume/conversationRecovery.ts')
 const { _resetTranscriptReaderForTesting } = await import('../../src/sessions/transcripts/transcriptReader.ts')
 const { requestConversationPlan } = await import('../../src/engine/messages/apiPlan.ts')
@@ -22,8 +22,6 @@ const { countOperatorTurns } = await import('../../src/engine/message-shapes/ope
 const { foldedWorkOf } = await import('../../src/engine/compaction/foldConversation.ts')
 const { createAssistantMessage, createUserInterruptionMessage, createUserMessage } = await import('../../src/engine/message-shapes/factories.ts')
 const { createFoldBoundaryMessage } = await import('../../src/engine/message-shapes/systemMessages.ts')
-const { deriveTranscriptRows, foldWorkerRecord, mergeFoldedMessages } = await import('../../src/screen/concourse/workerTranscriptFold.ts')
-const { openWorkerTranscript } = await import('../../src/screen/concourse-model/workerTranscript.ts')
 const { isNavigableMessage } = await import('../../src/screen/messages/messageActions.tsx')
 const { formatClock } = await import('../../src/engine/message-shapes/replyAddress.ts')
 
@@ -42,7 +40,6 @@ const j = (value: unknown): string => JSON.stringify(value)
 type Receipt = NonNullable<FoldMetadata['work']>['receipts'][number] & { prompt?: { timestamp: string; text: string } }
 type Composed = RenderableMessage | { type: 'folded_prompt'; uuid: string; timestamp: string; text: string }
 type Reading = { file: string; loaded: Message[]; shown: Message[]; composed: Composed[]; frame: string; plan: string; prompts: Receipt[] }
-const MIRROR_CAP = 500
 
 function textOf(row: Composed | Message): string {
   if (row.type === 'folded_prompt') return row.text
@@ -56,30 +53,7 @@ const once = (frame: string, words: string): boolean => frame.split(words).lengt
 const sorted = (rows: readonly Message[]): string => j(rows.map(row => row.uuid).sort())
 const others = (rows: readonly Composed[]): string => j(rows.filter(row => row.type !== 'folded_prompt').map(row => (row.type === 'turn_receipt' ? row : [row.type, row.uuid])))
 
-function mirrorListOf(file: string, cap: number): Message[] {
-  let list: Message[] = []
-  let seq = 0
-  openWorkerTranscript(file, (records, rewound) => {
-    function* folded(): Generator<Message> {
-      for (const record of records) {
-        const message = foldWorkerRecord(record, `attach-e${seq++}`)
-        if (message !== null) yield message
-      }
-    }
-    list = mergeFoldedMessages(rewound ? [] : list, folded(), cap)
-  }, cap)
-  return list
-}
-const mirrorOf = (file: string, cap: number): Composed[] => deriveTranscriptRows(mirrorListOf(file, cap), []).collapsed as Composed[]
-
-function kept(file: string, label: string): string {
-  const dir = join(home, 'marks', label)
-  mkdirSync(dir, { recursive: true })
-  const parts = join(dirname(file), basename(file, '.jsonl'))
-  if (existsSync(parts)) cpSync(parts, join(dir, basename(file, '.jsonl')), { recursive: true })
-  cpSync(file, join(dir, basename(file)))
-  return join(dir, basename(file))
-}
+const kept = (file: string, label: string): string => keptCopy(home, file, label)
 
 function asWrittenBefore(file: string, label: string): string {
   const twin = kept(file, `${label} as 1.1.1 wrote it`)
@@ -113,7 +87,7 @@ async function scene<M extends string>(label: string, drive: Parameters<typeof d
   return marks
 }
 
-function paintedOnce(label: string, mark: Mark, prompt: string, firstKept: string, receiptWords?: string): void {
+async function paintedOnce(label: string, mark: Mark, prompt: string, firstKept: string, receiptWords?: string): Promise<void> {
   const { now, before } = mark
   const row = now.composed.filter(each => each.type === 'folded_prompt')
   const at = now.composed.findIndex(each => each.type === 'folded_prompt')
@@ -124,10 +98,10 @@ function paintedOnce(label: string, mark: Mark, prompt: string, firstKept: strin
   const clock = formatClock(now.prompts[0]?.prompt?.timestamp)
   check(`${label}: the prompt's line carries the clock of the moment it was sent, as a prompt's row does`, clock !== null && (frame.split('\n').find(line => line.includes(`❯ ${prompt}`)) ?? '').includes(`${clock} `), `the clock ${String(clock)}; the line ${j(frame.split('\n').find(line => line.includes(`❯ ${prompt}`)) ?? null)}`)
   check(`${label}: nothing else on the screen moves: every other row, every receipt whole and every other painted line are what a fold line without the prompt gives`, others(now.composed) === others(before.composed) && j(squashed(frame).filter(line => !line.includes(`❯ ${prompt}`))) === j(squashed(before.frame)), `${now.composed.length} rows against ${before.composed.length}`)
-  const whole = mirrorListOf(now.file, MIRROR_CAP)
-  const mirrored = mirrorOf(now.file, MIRROR_CAP)
+  const whole = (await mirrorOf(now.file)).list
+  const mirrored = (await mirrorOf(now.file)).collapsed as Composed[]
   check(`${label}: the Session Manager's mirror reads the whole file, so it holds the turn's own prompt and lays no second one`, mirrored.filter(each => textOf(each) === prompt).length === 1 && !mirrored.some(each => each.type === 'folded_prompt') && whole.some(each => each.type === 'system' && each.subtype === 'compact_boundary'), shape(mirrored.filter(each => textOf(each) === prompt || each.type === 'folded_prompt')))
-  const cut = mirrorOf(now.file, whole.length - whole.findIndex(each => textOf(each) === prompt) - 1)
+  const cut = (await mirrorOf(now.file, whole.length - whole.findIndex(each => textOf(each) === prompt) - 1)).collapsed as Composed[]
   check(`${label}: the mirror's list cut by its cap inside that turn lays none either: there the kept rows stand before the fold line, in the middle of the turn`, !cut.some(each => each.type === 'folded_prompt' || textOf(each) === prompt) && cut.some(each => each.type === 'system' && each.subtype === 'compact_boundary'), shape(cut.slice(0, 8)))
   check(`${label}: the row is the painter's alone: the screen's row list holds the loaded rows and no other, its count of operator turns and the request a resume builds are what they were, and the cursor that edits and rewinds cannot land on it`, sorted(now.shown) === sorted(now.loaded) && countOperatorTurns(now.shown) === countOperatorTurns(before.shown) && !now.shown.some(each => textOf(each) === prompt) && now.plan === before.plan && now.plan.length > 2 && row.every(each => !isNavigableMessage(each as RenderableMessage)), `${countOperatorTurns(now.shown)} operator turns against ${countOperatorTurns(before.shown)}; the plans ${now.plan === before.plan ? 'agree' : 'differ'}`)
   check(`${label}: a fold line without the prompt (as 1.1.0 and 1.1.1 write it) paints as it did: no prompt row`, !before.composed.some(each => each.type === 'folded_prompt') && !before.frame.includes(`❯ ${prompt}`) && before.frame.includes(firstKept), shape(before.composed.slice(0, 6)))
@@ -140,15 +114,15 @@ try {
   const first = plain.get('after the first fold')!
   const second = plain.get('after the second fold')!
   check('control: after the first fold the kept part begins with a reply, and no loaded row is its prompt', first.now.loaded[3]?.type === 'assistant' && textOf(first.now.loaded[3]!).startsWith(answer(2)) && !first.now.loaded.some(row => textOf(row) === ask(2)), shape(first.now.loaded.slice(0, 5)))
-  paintedOnce('after the first fold', first, ask(2), answer(2))
-  paintedOnce('after the second fold', second, ask(4), answer(4))
+  await paintedOnce('after the first fold', first, ask(2), answer(2))
+  await paintedOnce('after the second fold', second, ask(4), answer(4))
   check("after the second fold the first fold's prompt is painted no more", !second.now.frame.includes(ask(2)) && !second.now.frame.includes(answer(2)), `ask 02 at ${second.now.frame.indexOf(ask(2))}`)
   console.log(`FRAME after the first fold\n${first.now.frame}`)
 
   section('one long turn across two folds: the second fold carries the prompt the first one took')
   const long = await scene('long', longTurn(home))
-  paintedOnce('a turn of thirteen reads, after the first fold', long.get('after the first fold')!, LONG_TURN_PROMPT, LONG_TURN_REPLY, '13 reads')
-  paintedOnce('the same turn, after the second fold', long.get('after the second fold')!, LONG_TURN_PROMPT, LONG_TURN_REPLY, '13 reads')
+  await paintedOnce('a turn of thirteen reads, after the first fold', long.get('after the first fold')!, LONG_TURN_PROMPT, LONG_TURN_REPLY, '13 reads')
+  await paintedOnce('the same turn, after the second fold', long.get('after the second fold')!, LONG_TURN_PROMPT, LONG_TURN_REPLY, '13 reads')
   console.log(`FRAME of the long turn after the second fold\n${long.get('after the second fold')!.now.frame}`)
 
   section('a turn no operator opened: the screen is as it was, and never another turn\'s prompt')

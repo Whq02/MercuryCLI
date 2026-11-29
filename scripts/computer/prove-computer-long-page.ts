@@ -120,8 +120,10 @@ section('a ref names one element: an act by ref is not refused because the tree 
   check('find under a root given by ref answers the matches of that part', found.outcome === 'succeeded' && rowsOf(found.result).some(row => row.includes('"Like post 0"')) && !rowsOf(found.result).some(row => row.includes('"Reload"')), found.result.slice(0, 300))
   const stale = await long.call({ action: 'click', ref: 9999, capture: false })
   check('a ref the latest tree never gave is still refused, by its own sentence', stale.outcome === 'failed' && stale.result.includes('ref:9999: no element of the latest tree matches it now'), stale.result)
-  const gone = await long.call({ action: 'tree', root: refOf(again.result, 'AXWebArea "Feed"') })
-  check('a root ref an earlier listing gave and the latest one replaced keeps its sentence, word for word', gone.outcome === 'failed' && /^tree refused: ref:\d+: 0 matches in a truncated tree — read tree or take a screenshot$/.test(gone.result), gone.result)
+  const kept = await long.call({ action: 'tree', root: refOf(again.result, 'AXWebArea "Feed"') })
+  check('a root ref an earlier listing gave still roots the tree at its own element while the page reads as it did', kept.outcome === 'succeeded' && /\[\d+\] AXWebArea "Feed"/.test(kept.result) && rowsOf(kept.result).some(row => row.includes('"Like post 3"')) && !rowsOf(kept.result).some(row => row.includes('"Reload"')), kept.result.slice(0, 300))
+  const gone = await long.call({ action: 'tree', root: 9999 })
+  check('a root ref no listing gave keeps its sentence, word for word', gone.outcome === 'failed' && gone.result === 'tree refused: ref:9999: 0 matches in a truncated tree — read tree or take a screenshot', gone.result)
 }
 
 section('a walk that stopped at its own bound says which bound, in the walk\'s numbers, and advises only what can work')

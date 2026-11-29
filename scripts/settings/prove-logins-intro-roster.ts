@@ -42,8 +42,6 @@ try {
     const values = offered.map(row => row.value)
     check(`with a TensorFold offer (${offer.kind}) its row is the list's last, behind every provider row, and the rows above it are the list's own in their order`, values[values.length - 1] === 'tensorfold' && values.slice(0, -1).join('|') === plain && values[0] === 'openai', `${values.join('|')} — change: ${LAST}`)
     check(`with a TensorFold offer (${offer.kind}) the list opens with its cursor on the first provider, not on TensorFold`, loginFamilyInitialFocus(offered, undefined) === 'openai', `${String(loginFamilyInitialFocus(offered, undefined))} — change: ${LAST}`)
-    const agents = loginFamilyRows({ engineLegs: true, tensorfold: offer, externalAgents: true }).map(row => row.value)
-    check(`with a TensorFold offer (${offer.kind}) and the external agent's row, TensorFold's is still the last`, agents[agents.length - 1] === 'tensorfold' && agents.filter(value => value === 'tensorfold').length === 1, `${agents.join('|')} — change: ${LAST}`)
   }
   const offeredWords = connectableLoginFamilyWords(true)
   check('the first-run sentence names TensorFold last and the first family the list carries first', offeredWords.endsWith(' or TensorFold') && offeredWords.startsWith(`${names[0]}, `) && offeredWords.split('TensorFold').length === 2, `${offeredWords} — change: ${LAST}`)

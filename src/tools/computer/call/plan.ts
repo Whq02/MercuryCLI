@@ -85,6 +85,8 @@ async function backFromOwnTerminal(driver: DesktopDriver, judged: DesktopJudgedA
   return after.ok && after.value.identity === judged.identity ? after.value : null
 }
 
+export const TTY_CHECKED = '\nWindow ownership checked by tty.'
+
 export async function frontAfterCard(driver: DesktopDriver, checked: { app: DesktopJudgedApp; asked: boolean } | null, front: DesktopApplication, signal: AbortSignal): Promise<{ front: DesktopApplication; returned: string } | null> {
   if (checked === null || !checked.asked || checked.app.identity === front.identity) return null
   const back = await backFromOwnTerminal(driver, checked.app, front, signal)
@@ -376,7 +378,7 @@ export async function ownTerminalRefusal(
     }
     return null
   }
-  const windowCheck = windowKnown && own.value.tty ? '\nWindow ownership checked by tty.' : ''
+  const windowCheck = windowKnown && own.value.tty ? TTY_CHECKED : ''
   const unknownWindow = 'the terminal application running this session is in front, but its window identity is unknown — all windows of this application remain protected; switch to another application first'
   if (!windowKnown && typesKeys(input, plan)) {
     return `${action} refused: ${unknownWindow}`

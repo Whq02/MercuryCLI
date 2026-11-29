@@ -1116,7 +1116,7 @@ export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): U
   const pending = [...ownSet, ...ownMembers.map(member => join(roots.versionsDir, member))]
   const inUse = roots.isWindows && liesInside(roots.versionsDir, deps.runningFrom ?? runningPayloadDir(), true)
   if (inUse && pending.length > 0 && (deps.removeAfterExit ?? removeAfterExitOnWindows)(pending, roots.versionsDir)) {
-    return { removedVersionsDir: false, removedVersionMembers: [], leftVersionMembers: [], preservedVersionsDir: layout !== null, removedShim: false, removedSetMembers: [], leftSetMembers: [], afterExit: pending, preservedForeign, preservedConfigHome }
+    return { removedVersionsDir: false, removedVersionMembers: [], leftVersionMembers: [], preservedVersionsDir: layout !== null && dirMembers(roots.versionsDir).length > ownMembers.length, removedShim: false, removedSetMembers: [], leftSetMembers: [], afterExit: pending, preservedForeign, preservedConfigHome }
   }
   const removedSetMembers: string[] = []
   const leftSetMembers: string[] = []
@@ -1158,7 +1158,7 @@ export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): U
 
 function versionsDirLine(roots: LayoutRoots, report: UninstallReport): string {
   if (report.removedVersionsDir) return `removed: ${roots.versionsDir}`
-  if (report.afterExit.some(path => liesInside(roots.versionsDir, path, roots.isWindows))) return `removed once this command has ended (this Mercury runs from it until then): the Mercury versions in ${roots.versionsDir}`
+  if (report.afterExit.some(path => liesInside(roots.versionsDir, path, roots.isWindows))) return `removed once this command has ended (this Mercury runs from it until then): the Mercury versions in ${roots.versionsDir}${report.preservedVersionsDir ? ' (its other files are left as found)' : ''}`
   if (!report.preservedVersionsDir) return `nothing to remove at ${roots.versionsDir}`
   if (report.leftVersionMembers.length > 0) return `not removed whole (a file in it is still in use, or could not be deleted) — delete it yourself: ${report.leftVersionMembers.map(member => join(roots.versionsDir, member)).join(', ')}`
   if (report.removedVersionMembers.length > 0) return `removed: the Mercury versions and pointer files in ${roots.versionsDir} (its other files were left as found)`

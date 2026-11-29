@@ -39,6 +39,7 @@ import { GRANTS, SESSION_KINDS } from './nativeDriver.js'
 import { bundleWebEngine } from './webEngine.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
+import { sleep } from '../../platform/async/sleep.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 
 interface FakeTreeNode {
@@ -76,6 +77,7 @@ export interface FakeScene {
   ownTerminal: DesktopApplication | null
   permissions: DesktopPermissions
   tree: FakeTreeNode[]
+  keyLagMs?: number
 }
 
 const FAKE_DRIVER_VERSION = 'fixture'
@@ -246,6 +248,7 @@ function fakeSceneProblem(value: unknown): string | null {
   }
   if (value.noise !== undefined && typeof value.noise !== 'boolean') return 'noise must be true or false'
   if (value.spanning !== undefined && typeof value.spanning !== 'boolean') return 'spanning must be true or false'
+  if (value.keyLagMs !== undefined && (!finiteNumber(value.keyLagMs) || value.keyLagMs < 0)) return 'keyLagMs must be a number of milliseconds, zero or more'
   if (value.switches !== undefined) {
     if (!Array.isArray(value.switches)) return 'switches must be a list'
     for (let i = 0; i < value.switches.length; i++) {
@@ -312,6 +315,7 @@ function sceneFrom(value: Record<string, unknown>): FakeScene {
   if (Array.isArray(value.lines)) base.lines = [...(value.lines as string[])]
   if (typeof value.noise === 'boolean') base.noise = value.noise
   if (typeof value.spanning === 'boolean') base.spanning = value.spanning
+  if (finiteNumber(value.keyLagMs)) base.keyLagMs = value.keyLagMs
   if (Array.isArray(value.switches)) {
     base.switches = (value.switches as Array<Record<string, unknown>>).map(s => ({ afterActs: s.afterActs as number, frontmost: applicationFrom(s.frontmost as Record<string, unknown>) }))
   }
@@ -483,6 +487,41 @@ const buttonError = (button: DesktopButton): DesktopError | null => (BUTTONS.inc
 const keyError = (key: string): DesktopError | null => (isDesktopKey(key) ? null : inputError(`no such key: ${key}`))
 const selectAllModifier = (): DesktopModifier => (process.platform === 'darwin' ? 'super' : 'control')
 
+class FakeKeyboard {
+  readonly ownKeyTimes: number[] = []
+  readonly operatorKeyTimes: number[] = []
+  onOwnKey: (() => void) | null = null
+
+  constructor(private readonly scene: FakeScene) {}
+
+  idleMs(): number | null {
+    if (this.scene.keyLagMs === undefined) return null
+    const now = performance.now()
+    return now - Math.max(now - 60_000, ...this.ownKeyTimes.filter(at => at <= now), ...this.operatorKeyTimes)
+  }
+
+  pressOperatorKey(): number {
+    const at = performance.now()
+    this.operatorKeyTimes.push(at)
+    return at
+  }
+
+  post(): void {
+    if (this.scene.keyLagMs === undefined) return
+    this.ownKeyTimes.push(performance.now() + this.scene.keyLagMs)
+    this.onOwnKey?.()
+  }
+
+  async type(text: string, gapMs: number): Promise<void> {
+    if (this.scene.keyLagMs === undefined) return
+    const chars = [...text]
+    for (const [i] of chars.entries()) {
+      this.post()
+      if (gapMs > 0 && i + 1 < chars.length) await sleep(gapMs)
+    }
+  }
+}
+
 export class FakeDesktopDriver implements DesktopDriver {
   readonly kind = 'fake' as const
   readonly acts: FakeAct[] = []
@@ -496,9 +535,11 @@ export class FakeDesktopDriver implements DesktopDriver {
   private typingInto: FakeTreeNode | null = null
   private selectedAll = false
   closed = false
+  readonly keyboard: FakeKeyboard
 
   constructor(scene: FakeScene, log: string | null) {
     this.scene = structuredClone(scene)
+    this.keyboard = new FakeKeyboard(this.scene)
     this.logPath = log
     this.cursorAt = { ...this.scene.cursor }
   }
@@ -508,7 +549,7 @@ export class FakeDesktopDriver implements DesktopDriver {
   }
 
   async keyboardIdleMs(): Promise<number | null> {
-    return null
+    return this.keyboard.idleMs()
   }
   async permissions(): Promise<DesktopAnswer<DesktopPermissions>> {
     return answer({ ...this.scene.permissions })
@@ -661,6 +702,7 @@ export class FakeDesktopDriver implements DesktopDriver {
     for (const modifier of modifiers) if (!MODIFIERS.includes(modifier)) return refusal(inputError(`no such modifier: ${String(modifier)}`))
     return this.act('keyTap', { key, modifiers: [...modifiers] }, signal, () => {
       if (this.typingInto !== null && key === 'a' && modifiers.length === 1 && modifiers[0] === selectAllModifier()) this.selectedAll = true
+      this.keyboard.post()
       return { act: 'keyTap', at: null, completedAt: Date.now() }
     })
   }
@@ -670,6 +712,7 @@ export class FakeDesktopDriver implements DesktopDriver {
     if (problem !== null) return refusal(problem)
     return this.act('keyDown', { key }, signal, () => {
       if (!this.heldKeys.includes(key)) this.heldKeys.push(key)
+      this.keyboard.post()
       return { act: 'keyDown', at: null, completedAt: Date.now() }
     })
   }
@@ -679,6 +722,7 @@ export class FakeDesktopDriver implements DesktopDriver {
     if (problem !== null) return refusal(problem)
     return this.act('keyUp', { key }, signal, () => {
       this.heldKeys = this.heldKeys.filter(k => k !== key)
+      this.keyboard.post()
       return { act: 'keyUp', at: null, completedAt: Date.now() }
     })
   }
@@ -696,7 +740,7 @@ export class FakeDesktopDriver implements DesktopDriver {
         this.selectedAll = false
       }
       return { act: 'type', at: null, completedAt: Date.now() }
-    })
+    }, () => this.keyboard.type(text, gapMs))
   }
 
   async held(): Promise<DesktopAnswer<DesktopHeld>> {
@@ -731,13 +775,14 @@ export class FakeDesktopDriver implements DesktopDriver {
     return null
   }
 
-  private async act(kind: FakeActKind, detail: Record<string, unknown>, signal: AbortSignal, body: () => DesktopActReceipt): Promise<DesktopAnswer<DesktopActReceipt>> {
+  private async act(kind: FakeActKind, detail: Record<string, unknown>, signal: AbortSignal, body: () => DesktopActReceipt, during?: () => Promise<void>): Promise<DesktopAnswer<DesktopActReceipt>> {
     const gate = this.actGate()
     if (gate !== null) return refusal(gate)
     if ((await this.hold(signal)) === 'aborted') {
       this.record(kind, 'aborted', detail)
       return desktopAbortedAnswer()
     }
+    if (during !== undefined) await during()
     const receipt = body()
     if (SCENE_ACTS.has(kind)) this.sceneActs += 1
     this.record(kind, 'done', detail)

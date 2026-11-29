@@ -10,18 +10,22 @@ import type { DesktopApplication, DesktopBounds, DesktopTree } from '../../../in
 import {
   type DesktopJudgedApp,
   approveApp,
+  chooseFrame,
   consumeCheckedAct,
   desktopPostureRefusal,
+  keptFrame,
   noteTurnHome,
   peekCheckedActApp,
   screenOf,
   setScreen,
   turnKeyOf,
+  zoomedScreenOf,
 } from '../../../integrations/desktop/desktopSession.js'
 import { renewDesktopClaim } from '../../../integrations/desktop/desktopClaim.js'
 import type { AssistantMessage } from '../../../engine/message-shapes/message.js'
 import { regionRefusal, sameWindow } from '../fastRoad.js'
 import { waitConditionPassed, waitConditionWords } from '../waitCondition.js'
+import type { OwnKeys } from '../operatorPause.js'
 import {
   ACT_ACTIONS,
   type Input,
@@ -49,7 +53,7 @@ import { readRoad } from '../roads/read.js'
 import { treeRoad } from '../roads/tree.js'
 import { cursorRoad, displaysRoad, frontmostRoad } from '../roads/facts.js'
 
-export async function computerCall(ComputerTool: ComputerDoor, input: Input, context: ToolUseContext, canUseTool?: CanUseToolFn, parentAssistantMessage?: AssistantMessage, inSequence = false, front?: DesktopApplication): Promise<{ data: Output; effect: ToolEffect }> {
+export async function computerCall(ComputerTool: ComputerDoor, input: Input, context: ToolUseContext, canUseTool?: CanUseToolFn, parentAssistantMessage?: AssistantMessage, inSequence = false, front?: DesktopApplication, ownKeys?: OwnKeys): Promise<{ data: Output; effect: ToolEffect }> {
   const startedAt = Date.now()
   const owner = ownerFromToolUseContext((context ?? {}) as { owner?: OwnerKey; agentId?: string })
   const signal = context.abortController?.signal ?? new AbortController().signal
@@ -73,8 +77,9 @@ export async function computerCall(ComputerTool: ComputerDoor, input: Input, con
     const permissions = await driver.permissions()
     if (permissions.ok) rememberDesktopPermissions(permissions.value)
   }
+  const kept = input.action === 'screenshot' ? null : keptFrame(owner, input)
   const takeShot = (wanted: number | undefined, label: string | undefined, settleMs = 0, observe?: DesktopBounds): Promise<Shot> =>
-    takeScreenshot(owner, driver, context, toolUseId, wanted, label, signal, input.region, settleMs, observe, input.full, input.scale, true, sameMessage)
+    takeScreenshot(owner, driver, context, toolUseId, wanted, label, signal, input.region, settleMs, observe, input.full, input.scale, true, sameMessage, undefined, kept)
   const shotLines = new Set<string>()
   const omittedShots: Array<{ line: string; imagePath: string }> = []
   let activeShotLine: string | undefined
@@ -89,11 +94,12 @@ export async function computerCall(ComputerTool: ComputerDoor, input: Input, con
     activeShotLine = shot.line
     shotLines.add(shot.line)
   }
-  const runStep = (step: Input, front?: DesktopApplication): Promise<ComputerAnswer> => computerCall(ComputerTool, step, context, canUseTool, parentAssistantMessage, true, front)
+  const stepKeys: OwnKeys = { last: null }
+  const runStep = (step: Input, front?: DesktopApplication): Promise<ComputerAnswer> => computerCall(ComputerTool, step, context, canUseTool, parentAssistantMessage, true, front, stepKeys)
   const needs: RoadNeeds = { run, input, context, owner, signal, toolUseId, sameMessage, driver, canUseTool, parentAssistantMessage, takeShot, adoptShot, shotLines, finish, runStep, ComputerTool }
   try {
     const invalid = inSequence ? null : tableRefusal(input)
-    const badRegion = input.region === undefined ? null : regionRefusal(input.region, screenOf(owner))
+    const badRegion = input.region === undefined ? null : regionRefusal(input.region, zoomedScreenOf(owner), screenOf(owner)?.zoom === true)
     if (invalid !== null || badRegion !== null) {
       run.result = invalid ?? badRegion!
       run.outcome = 'failed'
@@ -128,13 +134,14 @@ export async function computerCall(ComputerTool: ComputerDoor, input: Input, con
       const checked = consumeCheckedAct(owner, challengeAnswered ? challengeAction(input.action) : input.action)
       const judged: DesktopJudgedApp | null = checked?.app ?? null
       const viaGrant = checked?.viaGrant === true
-      return await actRoad(needs, plan, challengeAnswered, checked, judged, viaGrant, inSequence, front)
+      return await actRoad(needs, plan, challengeAnswered, checked, judged, viaGrant, inSequence, front, ownKeys)
     }
     const turnFront = await driver.frontmostApplication()
     if (turnFront.ok) noteTurnHome(owner, turnKeyOf(context), { identity: turnFront.value.identity, name: turnFront.value.name })
     switch (input.action) {
       case 'screenshot': {
         if (turnFront.ok && isTerminalApplication(turnFront.value) && !input.pixels && !input.full && input.display === undefined && input.region === undefined) {
+          chooseFrame(owner, input)
           run.result = await readTerminalText(driver, turnFront.value, signal)
           run.outcome = 'succeeded'
           break
@@ -146,6 +153,7 @@ export async function computerCall(ComputerTool: ComputerDoor, input: Input, con
           break
         }
         adoptShot(shot)
+        chooseFrame(owner, input, shot.screen)
         run.result = shot.line
         run.outcome = 'succeeded'
         break

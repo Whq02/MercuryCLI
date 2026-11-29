@@ -4,7 +4,7 @@ import type {
 } from '@agentclientprotocol/sdk'
 import { listTasks, getTasksDir } from '../../../engine/task-framework/tasks.js'
 import { existsSync } from 'node:fs'
-import { MercuryChildSession } from '../childSession.js'
+import { MercuryChildSession, type ModelOffer } from '../childSession.js'
 import { isSovereignDisabled } from '../../../permissions/rules/permissionSetup.js'
 import { questionFormOf } from '../questionForm.js'
 import { savedModePath } from './modes.js'
@@ -15,6 +15,106 @@ import { passedOver } from '../../../platform/errors/passedOver.js'
 
 const TASK_PLAN_TOOLS = new Set(['TaskCreate', 'TaskUpdate'])
 
+type ChildHandlers = ConstructorParameters<typeof MercuryChildSession>[1]
+
+function editorDoors(server: AcpServerState, ctx: AgentContext, acpSessionId: string): Pick<ChildHandlers, 'onReadTextFile' | 'onWriteTextFile' | 'onTerminalCreate' | 'onTerminalOutput' | 'onTerminalWaitForExit' | 'onTerminalKill' | 'onTerminalRelease'> {
+  return {
+    onReadTextFile: async (params, withdrawn) => {
+      if (!server.clientFsReadTextFile) throw new Error('fs/read_text_file was not advertised by this ACP client')
+      const result = (await ctx.request(
+        methods.client.fs.readTextFile,
+        {
+          sessionId: acpSessionId,
+          path: params.path,
+          ...(params.line !== undefined ? { line: params.line } : {}),
+          ...(params.limit !== undefined ? { limit: params.limit } : {}),
+        },
+        { cancellationSignal: withdrawn },
+      )) as { content: string }
+      return { content: result.content }
+    },
+    onWriteTextFile: async (params, withdrawn) => {
+      if (!server.clientFsWriteTextFile) throw new Error('fs/write_text_file was not advertised by this ACP client')
+      await ctx.request(
+        methods.client.fs.writeTextFile,
+        {
+          sessionId: acpSessionId,
+          path: params.path,
+          content: params.content,
+        },
+        { cancellationSignal: withdrawn },
+      )
+      return {}
+    },
+    onTerminalCreate: async (params, withdrawn) => {
+      if (!server.clientTerminal) throw new Error('terminal was not advertised by this ACP client')
+      const result = (await ctx.request(
+        methods.client.terminal.create,
+        {
+          sessionId: acpSessionId,
+          command: params.command,
+          ...(params.args !== undefined ? { args: params.args } : {}),
+          ...(params.env !== undefined ? { env: params.env } : {}),
+          ...(params.cwd !== undefined ? { cwd: params.cwd } : {}),
+          ...(params.output_byte_limit !== undefined ? { outputByteLimit: params.output_byte_limit } : {}),
+        },
+        { cancellationSignal: withdrawn },
+      )) as { terminalId: string }
+      return { terminal_id: result.terminalId }
+    },
+    onTerminalOutput: async (params, withdrawn) => {
+      if (!server.clientTerminal) throw new Error('terminal was not advertised by this ACP client')
+      const result = (await ctx.request(
+        methods.client.terminal.output,
+        { sessionId: acpSessionId, terminalId: params.terminal_id },
+        { cancellationSignal: withdrawn },
+      )) as { output: string; truncated: boolean; exitStatus?: { exitCode?: number | null; signal?: string | null } | null }
+      return {
+        output: result.output,
+        truncated: result.truncated,
+        ...(result.exitStatus !== undefined && result.exitStatus !== null
+          ? {
+              exit_status: {
+                ...(result.exitStatus.exitCode !== undefined ? { exit_code: result.exitStatus.exitCode } : {}),
+                ...(result.exitStatus.signal !== undefined ? { signal: result.exitStatus.signal } : {}),
+              },
+            }
+          : {}),
+      }
+    },
+    onTerminalWaitForExit: async (params, withdrawn) => {
+      if (!server.clientTerminal) throw new Error('terminal was not advertised by this ACP client')
+      const result = (await ctx.request(
+        methods.client.terminal.waitForExit,
+        { sessionId: acpSessionId, terminalId: params.terminal_id },
+        { cancellationSignal: withdrawn },
+      )) as { exitCode?: number | null; signal?: string | null }
+      return {
+        ...(result.exitCode !== undefined ? { exit_code: result.exitCode } : {}),
+        ...(result.signal !== undefined ? { signal: result.signal } : {}),
+      }
+    },
+    onTerminalKill: async (params, withdrawn) => {
+      if (!server.clientTerminal) throw new Error('terminal was not advertised by this ACP client')
+      await ctx.request(
+        methods.client.terminal.kill,
+        { sessionId: acpSessionId, terminalId: params.terminal_id },
+        { cancellationSignal: withdrawn },
+      )
+      return {}
+    },
+    onTerminalRelease: async (params, withdrawn) => {
+      if (!server.clientTerminal) throw new Error('terminal was not advertised by this ACP client')
+      await ctx.request(
+        methods.client.terminal.release,
+        { sessionId: acpSessionId, terminalId: params.terminal_id },
+        { cancellationSignal: withdrawn },
+      )
+      return {}
+    },
+  }
+}
+
 export function attachSession(
   server: AcpServerState,
   ctx: AgentContext,
@@ -23,6 +123,7 @@ export function attachSession(
     acpSessionId: string
     resumeSessionId?: string
     modeId?: string
+    offer: ModelOffer | null
     mcpServers?: unknown
   },
 ): AcpSessionState {
@@ -188,99 +289,7 @@ export function attachSession(
       onElicitationComplete: (_server, elicitationId) => {
         void ctx.notify(methods.client.elicitation.complete, { sessionId: acpSessionId, elicitationId })
       },
-      onReadTextFile: async (params, withdrawn) => {
-        if (!server.clientFsReadTextFile) throw new Error('fs/read_text_file was not advertised by this ACP client')
-        const result = (await ctx.request(
-          methods.client.fs.readTextFile,
-          {
-            sessionId: acpSessionId,
-            path: params.path,
-            ...(params.line !== undefined ? { line: params.line } : {}),
-            ...(params.limit !== undefined ? { limit: params.limit } : {}),
-          },
-          { cancellationSignal: withdrawn },
-        )) as { content: string }
-        return { content: result.content }
-      },
-      onWriteTextFile: async (params, withdrawn) => {
-        if (!server.clientFsWriteTextFile) throw new Error('fs/write_text_file was not advertised by this ACP client')
-        await ctx.request(
-          methods.client.fs.writeTextFile,
-          {
-            sessionId: acpSessionId,
-            path: params.path,
-            content: params.content,
-          },
-          { cancellationSignal: withdrawn },
-        )
-        return {}
-      },
-      onTerminalCreate: async (params, withdrawn) => {
-        if (!server.clientTerminal) throw new Error('terminal was not advertised by this ACP client')
-        const result = (await ctx.request(
-          methods.client.terminal.create,
-          {
-            sessionId: acpSessionId,
-            command: params.command,
-            ...(params.args !== undefined ? { args: params.args } : {}),
-            ...(params.env !== undefined ? { env: params.env } : {}),
-            ...(params.cwd !== undefined ? { cwd: params.cwd } : {}),
-            ...(params.output_byte_limit !== undefined ? { outputByteLimit: params.output_byte_limit } : {}),
-          },
-          { cancellationSignal: withdrawn },
-        )) as { terminalId: string }
-        return { terminal_id: result.terminalId }
-      },
-      onTerminalOutput: async (params, withdrawn) => {
-        if (!server.clientTerminal) throw new Error('terminal was not advertised by this ACP client')
-        const result = (await ctx.request(
-          methods.client.terminal.output,
-          { sessionId: acpSessionId, terminalId: params.terminal_id },
-          { cancellationSignal: withdrawn },
-        )) as { output: string; truncated: boolean; exitStatus?: { exitCode?: number | null; signal?: string | null } | null }
-        return {
-          output: result.output,
-          truncated: result.truncated,
-          ...(result.exitStatus !== undefined && result.exitStatus !== null
-            ? {
-                exit_status: {
-                  ...(result.exitStatus.exitCode !== undefined ? { exit_code: result.exitStatus.exitCode } : {}),
-                  ...(result.exitStatus.signal !== undefined ? { signal: result.exitStatus.signal } : {}),
-                },
-              }
-            : {}),
-        }
-      },
-      onTerminalWaitForExit: async (params, withdrawn) => {
-        if (!server.clientTerminal) throw new Error('terminal was not advertised by this ACP client')
-        const result = (await ctx.request(
-          methods.client.terminal.waitForExit,
-          { sessionId: acpSessionId, terminalId: params.terminal_id },
-          { cancellationSignal: withdrawn },
-        )) as { exitCode?: number | null; signal?: string | null }
-        return {
-          ...(result.exitCode !== undefined ? { exit_code: result.exitCode } : {}),
-          ...(result.signal !== undefined ? { signal: result.signal } : {}),
-        }
-      },
-      onTerminalKill: async (params, withdrawn) => {
-        if (!server.clientTerminal) throw new Error('terminal was not advertised by this ACP client')
-        await ctx.request(
-          methods.client.terminal.kill,
-          { sessionId: acpSessionId, terminalId: params.terminal_id },
-          { cancellationSignal: withdrawn },
-        )
-        return {}
-      },
-      onTerminalRelease: async (params, withdrawn) => {
-        if (!server.clientTerminal) throw new Error('terminal was not advertised by this ACP client')
-        await ctx.request(
-          methods.client.terminal.release,
-          { sessionId: acpSessionId, terminalId: params.terminal_id },
-          { cancellationSignal: withdrawn },
-        )
-        return {}
-      },
+      ...editorDoors(server, ctx, acpSessionId),
       onExit: code => {
         if (state.turnResolve) {
           const resolveTurn = state.turnResolve
@@ -302,6 +311,7 @@ export function attachSession(
     modeId: args.modeId ?? 'default',
     modePath: savedModePath(args.cwd, acpSessionId),
     modeChanges: Promise.resolve(),
+    offer: args.offer,
     turnResolve: null,
     cancelled: false,
     promptAbort: null,

@@ -85,6 +85,7 @@ export const capabilitiesShape = (k: RunnerSchemaKit) =>
     fs_read_text_file: k.z.boolean().optional(),
     fs_write_text_file: k.z.boolean().optional(),
     terminal: k.z.boolean().optional(),
+    models: k.z.boolean().optional(),
   })
 
 export const fileCheckpointsFactShape = (k: RunnerSchemaKit) =>
@@ -108,6 +109,8 @@ const initializeResultShape = (k: RunnerSchemaKit) =>
     runner: k.z.object({ version: k.z.string(), pid: k.z.number().int() }),
     session_id: k.z.string().nullable(),
     file_checkpoints: fileCheckpointsFactShape(k).optional(),
+    model: k.z.string().optional(),
+    models: k.z.array(k.z.object({ value: k.z.string(), name: k.z.string() })).optional(),
   })
 
 const permissionRequestParamsShape = (k: RunnerSchemaKit) =>

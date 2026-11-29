@@ -1,3 +1,4 @@
+prove-a-copy-resumes-as-itself.ts
 prove-composed-reply-survives-esc.ts
 prove-continued-run-finds-its-scratchpad.ts
 prove-cut-off-turn-continuation.ts

@@ -1,5 +1,6 @@
 import { processOwnerForLane } from '../../../../engine/run-owner/resolveOwner.js'
 import { streamOpenaiResponsesRoad } from '../openaiClient.js'
+import { openaiConversationHeaders } from '../openaiConversation.js'
 import { openaiSocketRoadChosen } from '../openaiSocketTransport.js'
 import { coldPrefixOf, estimateRequestTokens, silentAfterHeadersWindowMs, streamIdleTimeoutMsForRoute } from '../../streamIdleBudget.js'
 import { getPublicModelDisplayName } from '../../../catalogue/engineModel.js'
@@ -34,7 +35,7 @@ export function openAttemptEvents(ctx: OpenaiAttemptCtx): AsyncIterable<OpenaiSt
     ctx._eventsForTesting ??
     streamOpenaiResponsesRoad({
       baseUrl: auth.baseUrl,
-      headers: auth.headers,
+      headers: { ...auth.headers, ...openaiConversationHeaders(auth.account.kind, options.agentId) },
       request,
       signal,
       ...(auth.account.kind === 'api-key' && openaiSocketRoadChosen()

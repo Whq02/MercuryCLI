@@ -1,5 +1,5 @@
 {
-  "base": "1d5f12fdf834d68d468ea63bf55ea84d0c865f75",
+  "base": "d80da7cfd633d7b17c5bf48d89025f8a4e6ac53b",
   "model": "gpt-6-astra",
   "definitions": [
     {
@@ -3257,7 +3257,7 @@
             "type": "boolean"
           },
           "full": {
-            "description": "Capture display instead of front window (including capture:true).",
+            "description": "Capture display instead of front window (including capture:true); later captures keep the last screenshot's frame and scale unless set.",
             "type": "boolean"
           },
           "pixels": {
@@ -3303,7 +3303,7 @@
             "additionalProperties": false
           },
           "ref": {
-            "description": "Node id from latest tree/find (stale once the list changes); alternative to target or x/y.",
+            "description": "Node id from a tree/find of this window (may go stale as the window changes); alternative to target or x/y.",
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991
@@ -3420,7 +3420,7 @@
             "type": "number"
           },
           "region": {
-            "description": "Capture box in last-screenshot pixels.",
+            "description": "Capture box in pixels of the last screenshot that was not a region.",
             "type": "object",
             "properties": {
               "x": {
