@@ -24,6 +24,7 @@ import { fitOutputTokensForRequest, outputFitWords } from '../../../engine/reque
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { withDeadline } from '../../../platform/async/deadline.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
+import { GEMINI_IMAGE_LIMITS } from '../mediaLimits.js'
 
 function bearerFromAuthHeaders(headers: Record<string, string>): string | undefined {
   const auth = headers['authorization'] ?? headers['Authorization']
@@ -54,6 +55,7 @@ export const geminiLaneProfile: CompatLaneProfile = {
   billingRemedy:
     'check the billing and quota of the Google Cloud project behind this key, then retry; /model picks another model meanwhile.',
   requestUrl: () => `${geminiApiBase()}/openai/chat/completions`,
+  requestByteCeiling: GEMINI_IMAGE_LIMITS.maxRequestBytes,
   wireModelId: modelId => modelId,
   buildExtras: args => {
     const vocabulary = geminiEffortVocabularyFor(args.wireModel)

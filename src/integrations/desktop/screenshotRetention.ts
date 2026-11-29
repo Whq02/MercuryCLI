@@ -13,6 +13,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 export const SCREENSHOT_KEEP_RECENT = 3
 export const SCREENSHOT_WIRE_HIGH_WATER = 12
 export const SCREENSHOT_WIRE_CEILING = 96
+const SCREENSHOT_WIRE_BYTES_SHARE = 0.75
 
 export function screenshotStubText(filePath: string): string {
   return `[screenshot not kept in the conversation file — the image is at ${filePath}; take a new screenshot before acting]`
@@ -160,6 +161,7 @@ interface RetiredScreenshots<M extends Message> {
 interface RetirementMoment {
   coldPrefix?: boolean
   now?: number
+  maxRequestBytes?: number
 }
 
 const retiredByConversation = new Map<string, Set<string>>()
@@ -185,6 +187,16 @@ export function prefixIsCold(messages: readonly Message[], now: number = Date.no
   return now - basis > TTL_MS[ttl]
 }
 
+function stringBytes(value: unknown): number {
+  if (typeof value === 'string') return Buffer.byteLength(value)
+  if (value === null || typeof value !== 'object') return 0
+  return Object.values(value).reduce((bytes: number, child) => bytes + stringBytes(child), 0)
+}
+
+function imageBytes(block: ToolResultBlockParam & { content: ResultBlock[] }): number {
+  return block.content.reduce((bytes, nested) => bytes + (nested.type === 'image' && nested.source.type === 'base64' ? nested.source.data.length : 0), 0)
+}
+
 export function retireOlderScreenshots<M extends Message>(
   messages: M[],
   keep: number = SCREENSHOT_KEEP_RECENT,
@@ -192,12 +204,12 @@ export function retireOlderScreenshots<M extends Message>(
   owner?: string,
   moment?: RetirementMoment,
 ): RetiredScreenshots<M> {
-  const live: Array<{ index: number; toolUseId: string }> = []
+  const live: Array<{ index: number; toolUseId: string; bytes: number }> = []
   messages.forEach((message, index) => {
     const blocks = userBlocks(message)
     if (blocks === null) return
     for (const block of blocks) {
-      if (isScreenshotResult(block)) live.push({ index, toolUseId: block.tool_use_id })
+      if (isScreenshotResult(block)) live.push({ index, toolUseId: block.tool_use_id, bytes: imageBytes(block) })
     }
   })
   const conversation = owner === undefined ? null : conversationEditKey(owner, messages)
@@ -207,8 +219,13 @@ export function retireOlderScreenshots<M extends Message>(
   const unretired = live.filter(entry => !held.has(entry.toolUseId))
   const cold = moment?.coldPrefix ?? prefixIsCold(messages, moment?.now)
   const ceilingReached = unretired.length > SCREENSHOT_WIRE_CEILING
+  const byteCeiling = moment?.maxRequestBytes
+  const sentBytes = (): number =>
+    messages.reduce((bytes, message) => bytes + (message.type === 'user' || message.type === 'assistant' ? stringBytes(message.message.content) : 0), 0) -
+    live.reduce((bytes, entry) => bytes + (held.has(entry.toolUseId) ? entry.bytes : 0), 0)
+  const bytesReached = byteCeiling !== undefined && unretired.length > Math.max(0, keep) && sentBytes() > byteCeiling * SCREENSHOT_WIRE_BYTES_SHARE
   const retiring = new Set(held)
-  if (live.length > Math.max(0, highWater) && (cold || ceilingReached)) {
+  if ((live.length > Math.max(0, highWater) && (cold || ceilingReached)) || bytesReached) {
     const retireCount = Math.max(0, live.length - Math.max(0, keep))
     for (const entry of live.slice(0, retireCount)) retiring.add(entry.toolUseId)
   }
