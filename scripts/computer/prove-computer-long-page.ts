@@ -275,6 +275,33 @@ section('by name on a cut walk the further walk is trusted only when it is whole
   }
   const slow = await timedOut.call({ action: 'click', target: { role: 'AXButton', name: 'Like post 3' }, capture: false })
   check('a first walk that ran out of time is not followed by a further one', slow.outcome === 'failed' && timedOut.clicks.length === 0 && further(timedOut.walks) === 0 && timed(slow.result).startsWith('click not done: AXButton "Like post 3": 1 match in the part walked (the tree goes on past the walk stopped after 6000 ms · walk: 2000 elements, depth 16, N ms), so a second match further on is not ruled out — act on it by ref\n['), `${slow.result} ${further(timedOut.walks)}`)
+  const far = await stage(sceneFile('straddle-far-end', [{ role: 'AXWindow', title: 'Feed - Browser', focused: true, frame: bounds, children: [
+    { role: 'AXButton', title: 'Save', frame: at(100) },
+    wrapped({ role: 'AXButton', title: 'Save', frame: at(200) }, 40),
+    { role: 'AXButton', title: 'Save', frame: at(300) },
+    { role: 'AXButton', title: 'Open', frame: at(400) },
+  ] }]))
+  const dragged = await far.call({ action: 'drag', target: { role: 'AXButton', name: 'Open' }, toTarget: { role: 'AXButton', name: 'Save', nth: 2 }, capture: false })
+  check('the far end of a drag is held to the same agreement: with the start agreeing and the far end\'s name straddled by a deeper row, nothing is dragged and the answer is the part walked\'s', dragged.outcome === 'failed' && far.drags.length === 0 && further(far.walks) === 1 && dragged.result.startsWith('drag not done: AXButton "Open": 1 match in the part walked '), `${dragged.result} ${JSON.stringify(far.drags)} ${further(far.walks)}`)
+  const heavy = await stage(sceneFile('feed-fill', browserWindow(feed)))
+  const heavyDriver = driverOf()
+  const sent: string[] = []
+  heavyDriver.setValue = async () => {
+    sent.push('setValue')
+    return { ok: false, error: { kind: 'defect', note: 'the element is no longer unique in a complete window tree — read tree again' } }
+  }
+  const type = heavyDriver.typeText.bind(heavyDriver)
+  heavyDriver.typeText = async (text, options, signal) => {
+    sent.push(`type ${text}`)
+    return type(text, options, signal)
+  }
+  const tap = heavyDriver.keyTap.bind(heavyDriver)
+  heavyDriver.keyTap = async (key, modifiers, signal) => {
+    sent.push(`key ${key}`)
+    return tap(key, modifiers, signal)
+  }
+  const filled = await heavy.call({ action: 'fill', target: { role: 'AXTextField', name: 'Address and search bar' }, text: 'x.example', capture: false })
+  check('fill by a name the further walk settled goes by keys, since a pack whose own lookup reads no further than the first walk (the Mac\'s) answers "no longer unique" there: a click on the field, select all, the text, and the value road is not tried', filled.outcome === 'succeeded' && JSON.stringify(heavy.clicks) === JSON.stringify([{ x: 530, y: 60 }]) && JSON.stringify(sent) === JSON.stringify(['key a', 'type x.example']) && filled.result.startsWith('fill AXTextField "Address and search bar" ← 9 chars by keystrokes → value not read back'), `${filled.result} ${JSON.stringify(heavy.clicks)} ${JSON.stringify(sent)}`)
 }
 
 section('by name on a page too long for the further walk too: nothing is done on one match, and its ref is handed over; two matches and no match are refused as before')
@@ -300,6 +327,10 @@ section('by name on a page too long for the further walk too: nothing is done on
   const area = Number(/\n\[(\d+)\] AXWebArea "Feed" /.exec(rooted.result)?.[1])
   const under = await page.call({ action: 'tree', root: area, limit: 500 })
   check('a root given by name is answered the same way, and the tree under its ref lists the page', rooted.outcome === 'failed' && timed(rooted.result).startsWith(`tree not done: AXWebArea: 1 match in the part walked ${CUT}, so a second match further on is not ruled out — act on it by ref\n[`) && under.outcome === 'succeeded' && rowsOf(under.result).some(row => row.includes('"Like post 3"')), `${rooted.result} | ${under.result.slice(0, 200)}`)
+  const lower = await page.call({ action: 'click', target: { role: 'AXButton', name: 'Like post 40' }, capture: false })
+  const walked = further(page.walks)
+  const reached = await page.call({ action: 'click', ref: Number(/\n\[(\d+)\] AXButton "Like post 40" /.exec(lower.result)?.[1]), capture: false })
+  check('a click by the ref of a row below the view scrolls it into view and reads the window again at the caps, as it always did: the read after a scroll goes further only where the further walk stood in', reached.outcome === 'succeeded' && reached.result.includes('scrolled into view first') && JSON.stringify(page.clicks.at(-1)) === JSON.stringify({ x: 340, y: 400 }) && further(page.walks) === walked, `${lower.result} | ${reached.result} ${further(page.walks)} ${walked}`)
   const short = await stage(sceneFile('short-by-name', browserWindow(feed.slice(0, 12))))
   const direct = await short.call({ action: 'click', target: { role: 'AXButton', name: 'Like post 3' }, capture: false })
   check('on a walk that is whole a click by name acts at once, as before, and asks for no further walk', short.walks.find(walk => walk.count === WALK_CAP)?.truncated === false && further(short.walks) === 0 && direct.outcome === 'succeeded' && JSON.stringify(short.clicks) === JSON.stringify([{ x: 340, y: 483 }]), `${direct.result} ${JSON.stringify(short.clicks)}`)
