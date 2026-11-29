@@ -44,10 +44,8 @@ the next critter
 (crab, octopus, jellyfish, clam, then round again) until you pick one with
 `/critter`, and with the permission mode the first profile has saved: the Boot
 Menu's Sovereign mode row and the default permission mode of `/config`. From
-then on each profile keeps its own. Sovereign mode's launch warning is asked
-once in the new profile, at its first start in a terminal, and the row arms
-nothing there until that warning is accepted; answering `No, exit` turns that
-profile's Sovereign mode row off. Removing a profile there deletes its command; its
+then on each profile keeps its own. Sovereign mode's launch warning is shown at
+the new profile's first start in a terminal. Removing a profile there deletes its command; its
 folder, logins included, stays on disk until you delete it. Each profile
 command carries a managed marker so updates can refresh it; remove that marker
 line to keep a hand edit.

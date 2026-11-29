@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import stripAnsi from 'strip-ansi'
@@ -48,11 +48,11 @@ process.argv[1] = staged.bundle
 const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
 const { createProfile } = await import('../../src/platform/profiles/profiles.ts')
 const { updateSettingsForSource } = await import('../../src/platform/settings/settings.ts')
-const { writeBootEnvChoice } = await import('../../src/platform/substrate/startupMenu.ts')
+const { bootEnvPath, writeBootEnvChoice } = await import('../../src/platform/substrate/startupMenu.ts')
 enableConfigs()
 
 let failures = 0
-const FIX = 'fix the one rule that arms a start from the saved row, sovereignSwitchState in src/platform/settings/settings.ts and its use in resolvePermissions (src/boot/main/sessionChoices.ts): under the demo flag no warning is asked, so a row whose warning was never accepted in that home arms nothing there'
+const FIX = 'fix resolvePermissions in src/boot/main/sessionChoices.ts and the No branch of src/boot/first-run/SovereignModeDialog.tsx: a saved Sovereign row arms a start under the demo flag whether or not the launch warning was answered in that home, and No, exit ends the start with code 1 and writes nothing, as on the released 1.1.1'
 const check = (label: string, ok: boolean, detail = ''): void => {
   if (!ok) failures++
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail} — ${FIX}`}`)
@@ -67,9 +67,10 @@ const COMPOSER = 'Type a prompt'
 const BAND = 'sovereign mode on'
 const WARNING = 'WARNING: Mercury running in Sovereign Mode'
 const ASKED = 'Do you want to'
+const ACCEPT = '❯ 2. Yes, I accept'
 const WAIT_MS = 40_000
 const fileOf = (mark: string): string => join(project, `${mark}.txt`)
-const MARKS = ['DEMO-P2-BEFORE', 'DEMO-P1-BEFORE', 'DEMO-P2-AFTER', 'DEMO-P1-AFTER']
+const MARKS = ['DEMO-P2-BEFORE', 'DEMO-P1-BEFORE', 'DEMO-P2-DECLINED', 'DEMO-P2-AFTER', 'DEMO-P1-AFTER']
 const turns: ScriptedTurn[] = [
   ...Array.from({ length: 20 }, () => handoffTurn()),
   ...MARKS.flatMap((mark): ScriptedTurn[] => [
@@ -135,7 +136,7 @@ const demo = (tag: string, word: string, mark: string): Promise<Seen> =>
   ])
 const told = (mark: string): number => api.messageRequests().filter(request => request.raw.includes(mark)).length
 
-console.log('── the demo flag in a terminal, through the staged commands: a saved row arms the start only where its warning was accepted ──')
+console.log('── in a terminal, through the staged commands: a home that holds the row starts as on the released 1.1.1, answered or not ──')
 try {
   const rowSaved = writeBootEnvChoice(ROW, '1')
   const accepted = updateSettingsForSource('userSettings', { guardrails: { sovereignConsentSeen: true } })
@@ -143,22 +144,30 @@ try {
   check('Profile 1 holds the row and its accepted warning, and profile 2 is made', rowSaved.ok && accepted.error === null && made.ok && made.profile.home === second, show([rowSaved, accepted.error, made]))
 
   const before = await demo('demo-profile2-before', 'mercury2', 'DEMO-P2-BEFORE')
-  check('mercury2 under the demo flag, before any answer in profile 2: the model asks for a Write, and it is not run unasked', told('DEMO-P2-BEFORE') >= 1 && !existsSync(fileOf('DEMO-P2-BEFORE')), show([told('DEMO-P2-BEFORE'), existsSync(fileOf('DEMO-P2-BEFORE')), before.text.slice(-300)]))
-  check('no sovereign band stands there, no warning was shown, and the Write is asked of the operator', !before.text.includes(BAND) && !before.text.includes(WARNING) && before.text.includes(ASKED), before.text.slice(-400))
+  check('mercury2 under the demo flag, before any answer in profile 2: the saved row arms it, the Write runs unasked under the sovereign band', existsSync(fileOf('DEMO-P2-BEFORE')) && before.text.includes(BAND) && !before.text.includes(ASKED), show([told('DEMO-P2-BEFORE'), existsSync(fileOf('DEMO-P2-BEFORE')), before.text.slice(-300)]))
   const firstBefore = await demo('demo-profile1-before', 'mercury', 'DEMO-P1-BEFORE')
-  check('mercury under the demo flag: Profile 1, its warning accepted, runs the Write unasked under the sovereign band, as before', existsSync(fileOf('DEMO-P1-BEFORE')) && firstBefore.text.includes(BAND), show([existsSync(fileOf('DEMO-P1-BEFORE')), firstBefore.text.slice(-300)]))
+  check('mercury under the demo flag: Profile 1, its warning accepted, runs the Write unasked under the sovereign band, the same', existsSync(fileOf('DEMO-P1-BEFORE')) && firstBefore.text.includes(BAND), show([existsSync(fileOf('DEMO-P1-BEFORE')), firstBefore.text.slice(-300)]))
 
+  const saved = readFileSync(bootEnvPath(second), 'utf8')
   const walk = await drive('first-start-profile2', 'mercury2', ptyEnv({}), [
     ['Choose your theme', '\r'],
     ['sign in · 2/4', 's'],
     ['guardrails · 3/4', '\r'],
     ['trust · 4/4', '\r'],
-    [WARNING, '\x1b[B'],
-    ['❯ 2. Yes, I accept', '\r'],
-    [FACE, ''],
+    [WARNING, '\r'],
   ])
   const order = ['Choose your theme', 'sign in · 2/4', 'guardrails · 3/4', 'trust · 4/4', WARNING].map(step => walk.text.indexOf(step))
-  check('profile 2\'s first start in a terminal walks theme, sign in, guardrails, trust, then asks the warning, and Yes, I accept reaches the home screen', order.every((found, index) => found >= 0 && (index === 0 || found > order[index - 1]!)) && walk.text.lastIndexOf(FACE) > order[4]!, show([order, walk.code, walk.text.slice(-200)]))
+  check('profile 2\'s first start in a terminal walks theme, sign in, guardrails, trust, then shows the warning; No, exit ends it with code 1 and the home screen is not reached', order.every((found, index) => found >= 0 && (index === 0 || found > order[index - 1]!)) && walk.code === 1 && walk.text.lastIndexOf(FACE) < order[4]!, show([order, walk.code, walk.text.slice(-200)]))
+  check('that No changed nothing: profile 2\'s saved row stands byte for byte and no acceptance is written', readFileSync(bootEnvPath(second), 'utf8') === saved && !(existsSync(join(second, 'settings.json')) && readFileSync(join(second, 'settings.json'), 'utf8').includes('sovereignConsentSeen')), show([readFileSync(bootEnvPath(second), 'utf8') === saved, existsSync(join(second, 'settings.json'))]))
+  const declined = await demo('demo-profile2-declined', 'mercury2', 'DEMO-P2-DECLINED')
+  check('after that No, mercury2 under the demo flag runs the Write unasked under the sovereign band, as before the answer', existsSync(fileOf('DEMO-P2-DECLINED')) && declined.text.includes(BAND), show([existsSync(fileOf('DEMO-P2-DECLINED')), declined.text.slice(-300)]))
+
+  const again = await drive('second-start-profile2', 'mercury2', ptyEnv({}), [
+    [WARNING, '\x1b[B'],
+    [ACCEPT, '\r'],
+    [FACE, ''],
+  ])
+  check('profile 2\'s next start in a terminal shows the warning again, and Yes, I accept reaches the home screen', again.text.includes(WARNING) && again.text.lastIndexOf(FACE) > again.text.indexOf(WARNING), show([again.code, again.text.slice(-200)]))
 
   const after = await demo('demo-profile2-after', 'mercury2', 'DEMO-P2-AFTER')
   check('after that Yes, mercury2 under the demo flag runs the Write unasked under the sovereign band', existsSync(fileOf('DEMO-P2-AFTER')) && after.text.includes(BAND), show([existsSync(fileOf('DEMO-P2-AFTER')), after.text.slice(-300)]))

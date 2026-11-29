@@ -319,11 +319,7 @@ Adjacent to workspace trust sits the Sovereign-mode consent:
 `guardrails.sovereignConsentSeen` is honoured from the user, flag, and policy
 settings sources. The two files that live in the folder, the project settings
 and the local settings, are deliberately excluded, so a hostile repository
-cannot pre-accept the Sovereign-mode consent dialog. The Boot Menu's saved
-`Sovereign mode` row arms a start only in a config home where that consent
-has been given: until then a start in a terminal asks it, and every other
-start runs as if the row were off. `--sovereign` and the environment variable
-are the caller's own word for one run and need no saved consent.
+cannot pre-accept the Sovereign-mode consent dialog.
 
 ## The permission-posture record
 

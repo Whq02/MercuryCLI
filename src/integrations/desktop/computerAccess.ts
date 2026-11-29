@@ -1,14 +1,14 @@
 import { getSessionSovereign } from '../../boot/process-state/processState.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { resolveComputerAccess, type ComputerAccessResolution } from '../../platform/substrate/startupMenu.js'
-import { sovereignSwitchState } from '../../platform/settings/settings.js'
+import { isEnvTruthy } from '../../platform/environment/envUtils.js'
 
 export function savedComputerAccess(): string | undefined {
   return flagEnv('MERCURY_COMPUTER_ACCESS')
 }
 
 function sovereignPostureNow(): boolean {
-  return getSessionSovereign() || sovereignSwitchState() === 'armed'
+  return getSessionSovereign() || isEnvTruthy(flagEnv('MERCURY_SKIP_PERMISSIONS'))
 }
 
 function computerAccessNow(sovereignOn: boolean = sovereignPostureNow()): ComputerAccessResolution {
