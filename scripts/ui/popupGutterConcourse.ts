@@ -30,7 +30,7 @@ export async function concoursePopupFrames({ sizes, wrap, mount, check, judge, s
     { name: 'concourse-default', title: 'Mercury · model', door: 'default' },
     { name: 'concourse-model', title: 'Mercury · model', door: 'model' },
     { name: 'concourse-effort', title: 'EFFORT', door: 'effort' },
-    { name: 'concourse-atlas', title: 'CONCOURSE — keys', door: 'atlas' },
+    { name: 'concourse-atlas', title: 'SESSION MANAGER — keys', door: 'atlas' },
     { name: 'concourse-capacity', title: 'FIRST BOOT', door: 'capacity' },
     { name: 'concourse-ground', title: 'REPO —', door: 'ground' },
     { name: 'concourse-trust', title: 'UNTRUSTED FOLDER', door: 'trust' },

@@ -240,10 +240,10 @@ if (runLeg('queued')) {
     const lines = capture('queued-enter', scratch, fixturePath, cols, rows, [{ ...settle, data: '\r' }], 'm queues a message')
     check(`${cols}×${rows}: ↵ on the queued row keeps the board`, has(lines, 'status & title') && has(lines, 'queued probe'))
     check(`${cols}×${rows}: the in-place line under the live view's message box — a disclaimer in the estate's voice, whole (the seat count and the m door both on the row)`, lines.some(l => /queued · \d+\/\d+ busy · m queues a message/.test(l)), lines.find(l => l.includes('queued ')) ?? '(no queued line)')
-    check(`${cols}×${rows}: the void screen did NOT open`, !has(lines, 'add a message — it delivers') && !has(lines, keyHintLabel('⇧← back to the concourse')))
+    check(`${cols}×${rows}: the void screen did NOT open`, !has(lines, 'add a message — it delivers') && !has(lines, keyHintLabel('⇧← back to sessions')))
   }
   const room = capture('queued-room', scratch, fixturePath, 120, 40, [{ ...settle, data: 'm' }], 'add a message — it delivers when the session starts')
-  check('m on the queued row opens the deliver-on-start room (the explicit door)', has(room, 'add a message — it delivers when the session starts') && has(room, keyHintLabel('⇧← back to the concourse')), room.filter(l => /add a message|back to the concourse|queued probe/.test(l)).map(l => l.trim().slice(0, 100)).join(' | ').slice(0, 300))
+  check('m on the queued row opens the deliver-on-start room (the explicit door)', has(room, 'add a message — it delivers when the session starts') && has(room, keyHintLabel('⇧← back to sessions')), room.filter(l => /add a message|back to sessions|queued probe/.test(l)).map(l => l.trim().slice(0, 100)).join(' | ').slice(0, 300))
   check('the room names the queued session', has(room, 'queued probe'))
   check('the list legend advertises m', lines120HasM(scratch, fixturePath))
 }

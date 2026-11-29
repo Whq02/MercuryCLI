@@ -47,7 +47,7 @@ session's roster and every road that would spawn
 one from inside the session (the tool, a skill that forks,
 the fleet tools) answers one receipt:
 "crewmates are off for this session — /crewmates on, or the boot menu's Agents section".
-The concourse itself
+The Session Manager itself
 keeps launching sessions; the switch is per focused session.
 
 Inside a session, `/crewmates on|off` prints its
@@ -362,9 +362,9 @@ A saved conversation reopens with its recorded crewmate rows and work. An
 unknown stored crewmate type resumes as `mercury-crew`; the two built-in types
 and your custom definitions are the choices for a fresh launch.
 
-## The concourse
+## The Session Manager
 
-The Session Concourse (the board of the project you are in: the chosen
+The Session Manager (the board of the project you are in: the chosen
 session's live view beside the session list with its running sessions, its
 parked chats and `needs you`, switching into a row, the live tiles, the
 navigation strip that walks only the screens that exist, and how chats are

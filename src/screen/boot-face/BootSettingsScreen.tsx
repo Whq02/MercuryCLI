@@ -290,7 +290,7 @@ export function BootSettingsScreen({
       ...(concourseLive && !chatBoot
         ? [{
             key: 'o',
-            hint: plainWorld ? 'open the live view' : 'open concourse',
+            hint: plainWorld ? 'open the live view' : 'open the Session Manager',
             run: (): null => {
               armBootSettingsLayerDeepLink();
               enterConcourse();

@@ -124,7 +124,7 @@ export function settingsMenuModel({ apply, backgroundLaunchOn, changed, chatBoot
     environment: bootEnvironment(mainModel, process.cwd(), dirTail),
     statusRight,
     glowWord: wordGlow,
-    legend: `↑↓ move · ${list.selectedRow && 'editor' in list.selectedRow ? '↵ open' : '↵ change · ⌫ default'} · a receipts${concourseLive && !chatBoot ? ` · o ${plainWorld ? 'live view' : 'concourse'}` : ''} · esc ${apply.phase === 'closed' ? 'back' : 'close receipts'}`,
+    legend: `↑↓ move · ${list.selectedRow && 'editor' in list.selectedRow ? '↵ open' : '↵ change · ⌫ default'} · a receipts${concourseLive && !chatBoot ? ` · o ${plainWorld ? 'live view' : 'sessions'}` : ''} · esc ${apply.phase === 'closed' ? 'back' : 'close receipts'}`,
     ...(apply.phase !== 'closed'
       ? {
           detailOverride:

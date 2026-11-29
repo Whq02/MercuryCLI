@@ -39,7 +39,7 @@ type Grid = { grid: { c: string }[][]; endReason?: string }
 const linesOf = (g: Grid): string[] => g.grid.map(r => r.map(c => c.c || ' ').join(''))
 const CRITTER_RUN = /[▀▄█]{7,}/
 const critterRows = (lines: string[]): number[] => lines.flatMap((l, i) => (CRITTER_RUN.test(l) ? [i] : []))
-const LOCKUP = 'SESSION CONCOURSE'
+const LOCKUP = 'SESSION MANAGER'
 const CRUMBS = ['BOOT ›', '› CONCOURSE ›', 'FOCUSED CHAT']
 const crumbRows = (lines: string[]): string[] => lines.filter(l => CRUMBS.some(c => l.includes(c))).map(l => l.trim())
 const panelTop = (row: string): boolean => /^[╭┏]/.test(row.trimStart())

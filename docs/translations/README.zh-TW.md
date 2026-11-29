@@ -8,7 +8,7 @@ Mercury CLI（mercury-cli.ai，npm 套件 `mercury-tech-cli`）在終端機中�
 
 代理人會讀取與編輯檔案、執行 shell 指令、逐步執行測試與偵錯器，並檢查結果。你可以選擇模型供應商、模型，以及允許代理人執行哪些操作：
 
-- **多工作階段 Concourse 與隔離的工作樹：** 可在 Session Concourse（`/concourse`）上並排執行多個工作階段，並將平行工作委派給跨供應商的 crewmate（`Crewmate`）。它們會在隔離的 `git worktree` 檢出副本中工作，並透過專案檔案租約，讓平行的代理人不會互相覆寫。
+- **多工作階段 Session Manager 與隔離的工作樹：** 可在 Session Manager（`/concourse`）上並排執行多個工作階段，並將平行工作委派給跨供應商的 crewmate（`Crewmate`）。它們會在隔離的 `git worktree` 檢出副本中工作，並透過專案檔案租約，讓平行的代理人不會互相覆寫。
 - **22 個模型供應商、`/llmhost` 與 `/localsetup`：** 可同時保持全部 22 個供應商都已登入（OpenAI、Anthropic、Google Gemini、DeepSeek、Moonshot/Kimi、Z.AI/GLM、OpenRouter、Hugging Face、xAI/Grok、Meta/Muse、Mistral、Nous Portal、OpenCode Zen、Qwen、MiniMax、Together AI、Cohere、Groq、Cerebras、Fireworks AI、Melious AI、OrcaRouter），並可在對話中切換供應商與模型。開啟 `/llmhost` 即可選擇模型、檢視其量化方式、`conversations × context` 的切分方式與思考層級，然後在租用的 GPU（Runpod、Vast.ai、Lambda、Hugging Face Inference Endpoints、Hyperstack、Verda 或 DigitalOcean）上、在你自己的電腦（`mercury host`）上，或在既有的伺服器上執行。也可以透過 `/tensorfold` 在 TensorFold 上執行本機模型（[docs/TENSORFOLD.md](../TENSORFOLD.md)），或執行 `/localsetup`，安裝或連接 Ollama，並與 LM Studio、vLLM 與 llama.cpp 並列使用。
 - **Mneme 混合 RAG 專案記憶：** 使用裝置端的 118 MB BGE 語意嵌入模型（`bge-base-en-v1.5`），並包含 BM25 詞彙排序與引用追蹤、逐字保留的釘選規則、感知分支的啟動上下文、寫入時的矛盾檢查、工作階段交接筆記，以及 `/memory page` 瀏覽器圖譜。
 - **編譯器、AST 與 DAP 偵錯工具：** 連接 LSP 程式碼智慧與可預覽的重構（`LspRead`、`LspRename`、`LspMoveSymbol`、`LspMoveFile`、`LspCodeAction`、`LspFormat`），支援 57 種語言的 tree-sitter AST 結構搜尋與改寫（`AstSearch`、`AstEdit`），並提供內建的 Debug Adapter Protocol（`Debug`）偵錯器（`debugpy`、`js-debug`、`lldb`、`gdb`、`dlv`），用於單步進入失敗的 Python、Node、Go 與 Rust 測試，另有可持續保存狀態的 Python 與 JavaScript `Eval` 儲存格。
@@ -175,7 +175,7 @@ echo 'export PATH="$HOME/.mercury/bin:$PATH"' >> ~/.zshrc
 - **Health Check** 檢查安裝狀態。
 - **Saturn Scheduler** 排程工作階段。參見 [docs/SATURN.md](../SATURN.md)。
 - **Logins** 連結供應商帳戶。
-- **Session Concourse** 開啟目前專案的工作階段清單。
+- **Session Manager** 開啟目前專案的工作階段清單。
 - **Sessions · Projects** 讓你選擇工作階段或儲存庫。
 
 選單項目會開在首頁上方，按 `Esc` 會返回你剛才選擇的項目。工作階段清單會在獨立畫面中開啟，也可以用 `Shift+→` 開啟。提示詞引數、`--continue` 或 `--resume` 會直接帶你進入對話。
@@ -186,7 +186,7 @@ Boot Menu 的 Performance 區段包含 Motion 設定：`auto`、`full`、`reduce
 
 在 Agents 下，Crewmates 開關決定新工作階段是否會取得 Crewmate 工具。關閉開關會移除這項工具；嘗試啟動該類工作時，會回傳相同的說明。在工作階段中，`/crewmates on|off` 會在下一個輪次邊界變更設定。
 
-## 日常流程：Session Concourse、git 工作樹與 crewmate
+## 日常流程：Session Manager、git 工作樹與 crewmate
 
 ### 啟動工作階段並隔離工作樹
 
@@ -208,7 +208,7 @@ Boot Menu 的 Performance 區段包含 Motion 設定：`auto`、`full`、`reduce
 
 關閉所有對話會返回首頁。使用 `--chat` 只顯示首頁與對話，不顯示工作階段清單。`--concourse-off` 會為之後的啟動保存此偏好；`--concourse-on` 或 `/config` 可將其重新開啟。
 
-### 在 Session Concourse 上管理工作階段
+### 在 Session Manager 上管理工作階段
 
 在首頁按 `/concourse` 或 `Shift+→` 即可開啟工作階段清單。清單會先顯示目前專案中正在執行的工作階段，接著依由新到舊的順序，顯示未在執行的已保存對話。
 

@@ -765,7 +765,7 @@ async function routeControlRequest(
     case SESSION_VERBS.sessionList.daemon.op: {
       if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
       if (!deps.concourseList) {
-        return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the session concourse' })
+        return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the Session Manager' })
       }
       return answer(sock, { ok: true, op: echoAliasedOp(requestedOp, SESSION_VERBS.sessionList.daemon), workers: deps.concourseList() })
     }
@@ -905,7 +905,7 @@ function answerKill(deps: ControlServerDeps, sock: net.Socket, raw: ControlReque
 function readSessionAdmit(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw, auth: string | undefined, op: string) {
   if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
   if (!deps.concourseAdmit) {
-    return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the session concourse' })
+    return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the Session Manager' })
   }
   if (raw.resumeSessionId !== undefined && validateUuid(raw.resumeSessionId) === null) {
     return answer(sock, { ok: false, code: 'EUNKNOWN', error: 'no live session record owns this id' })
@@ -994,7 +994,7 @@ async function answerSessionAdmit(deps: DepsWith<'concourseAdmit'>, sock: net.So
 function readConcourseWithdraw(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw, auth: string | undefined, op: string) {
   if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
   if (!deps.concourseWithdraw) {
-    return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the session concourse' })
+    return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the Session Manager' })
   }
   const clientMessageId = String(raw.clientMessageId ?? '')
   if (!clientMessageId) {
@@ -1011,7 +1011,7 @@ async function answerConcourseWithdraw(deps: DepsWith<'concourseWithdraw'>, sock
 function readConcourseWarm(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw, auth: string | undefined, op: string) {
   if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
   if (!deps.concourseWarm) {
-    return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the session concourse' })
+    return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the Session Manager' })
   }
   const warmWorkspaceDir = String(raw.workspaceDir ?? '')
   if (!warmWorkspaceDir) {
@@ -1040,7 +1040,7 @@ async function answerConcourseWarm(deps: DepsWith<'concourseWarm'>, sock: net.So
 function readSessionDispatch(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw, auth: string | undefined, op: string) {
   if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
   if (!deps.concourseDispatch) {
-    return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the session concourse' })
+    return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the Session Manager' })
   }
   const clientMessageId = String(raw.clientMessageId ?? '')
   const prompt = String(raw.prompt ?? '')
@@ -1125,7 +1125,7 @@ async function answerSessionDispatch(deps: DepsWith<'concourseDispatch'>, sock: 
 function readSessionControl(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw, auth: string | undefined, op: string) {
   if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
   if (!deps.concourseControl) {
-    return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the session concourse' })
+    return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the Session Manager' })
   }
   const action = isSessionControlAction(raw.action) ? raw.action : undefined
   const sessionId = String(raw.sessionId ?? '')
@@ -1263,7 +1263,7 @@ async function answerSessionControl(deps: DepsWith<'concourseControl'>, sock: ne
 function readSessionRewind(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw, auth: string | undefined, op: string) {
   if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
   if (!deps.sessionRewind) {
-    return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the session concourse' })
+    return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the Session Manager' })
   }
   const sessionId = String(raw.sessionId ?? '')
   const by = String(raw.by ?? '')
@@ -1293,7 +1293,7 @@ async function answerSessionRewind(deps: DepsWith<'sessionRewind'>, sock: net.So
 function answerSessionRelease(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw, auth: string | undefined, op: string, requestedOp: string | undefined): void {
   if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
   if (!deps.concourseRelease) {
-    return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the session concourse' })
+    return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the Session Manager' })
   }
   const runnerId = String(raw.runnerId ?? raw.workerId ?? '')
   if (!runnerId) {

@@ -8,7 +8,7 @@ Nettsted: [mercury-cli.ai](https://mercury-cli.ai) · Repository: [github.com/Wh
 
 En agent leser og redigerer filer, kjører shell-kommandoer, går gjennom tester og debuggere steg for steg, og sjekker resultatene. Du velger modelleverandøren, modellen og hva agenten har lov til å gjøre:
 
-- **Flere økter på Session Concourse og isolerte worktrees:** kjør flere økter side om side på Session Concourse (`/concourse`), og deleger parallelt arbeid til crewmates på tvers av leverandører (`Crewmate`) i isolerte `git worktree`-utsjekkinger med fil-leaser for prosjektet, slik at parallelle agenter ikke overskriver hverandre.
+- **Flere økter på Session Manager og isolerte worktrees:** kjør flere økter side om side på Session Manager (`/concourse`), og deleger parallelt arbeid til crewmates på tvers av leverandører (`Crewmate`) i isolerte `git worktree`-utsjekkinger med fil-leaser for prosjektet, slik at parallelle agenter ikke overskriver hverandre.
 - **22 modelleverandører, `/llmhost` og `/localsetup`:** hold alle 22 leverandører innlogget samtidig (OpenAI, Anthropic, Google Gemini, DeepSeek, Moonshot/Kimi, Z.AI/GLM, OpenRouter, Hugging Face, xAI/Grok, Meta/Muse, Mistral, Nous Portal, OpenCode Zen, Qwen, MiniMax, Together AI, Cohere, Groq, Cerebras, Fireworks AI, Melious AI, OrcaRouter), og bytt leverandør og modell midt i en chat. Åpne `/llmhost` for å velge en modell, sjekke kvantiseringen, fordelingen `conversations × context` og tenkenivået, og kjør den på en leid GPU (Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda eller DigitalOcean), på din egen datamaskin (`mercury host`) eller på en eksisterende server. Kjør en lokal modell på TensorFold med `/tensorfold` ([docs/TENSORFOLD.md](../TENSORFOLD.md)), eller kjør `/localsetup` for å installere eller koble til Ollama sammen med LM Studio, vLLM og llama.cpp.
 - **Mneme hybrid RAG-prosjekthukommelse:** bruker en semantisk embedding-modell, BGE (`bge-base-en-v1.5`), på 118 MB som kjører lokalt på enheten, sammen med BM25-ordrangering og sitatsporing, ordrette festede regler, branch-bevisst oppstartskontekst, motsigelseskontroll ved skriving, overleveringsnotater mellom økter og nettlesergrafen `/memory page`.
 - **Verktøy for kompilator, AST og DAP-debugging:** kobler LSP-kodeintelligens og refaktoreringer med forhåndsvisning (`LspRead`, `LspRename`, `LspMoveSymbol`, `LspMoveFile`, `LspCodeAction`, `LspFormat`), strukturelt søk og omskriving i AST for 57 språk basert på tree-sitter (`AstSearch`, `AstEdit`), en innebygd debugger etter Debug Adapter Protocol (`Debug`) (`debugpy`, `js-debug`, `lldb`, `gdb`, `dlv`) for å gå inn i feilende Python-, Node-, Go- og Rust-tester steg for steg, og vedvarende Python- og JavaScript-celler med `Eval`.
@@ -175,7 +175,7 @@ En vanlig interaktiv start åpner hjemskjermen. Den har ti menyoppføringer, der
 - **Health Check** sjekker installasjonen.
 - **Saturn Scheduler** planlegger økter. Se [docs/SATURN.md](../SATURN.md).
 - **Logins** kobler til leverandørkontoer.
-- **Session Concourse** åpner gjeldende prosjekts øktliste.
+- **Session Manager** åpner gjeldende prosjekts øktliste.
 - **Sessions · Projects** lar deg velge en økt eller et repository.
 
 Menyoppføringer åpnes over hjemskjermen, og `Esc` går tilbake til oppføringen du valgte. Øktlisten åpnes på en egen skjerm, også tilgjengelig med `Shift+→`. Et prompt-argument, `--continue` eller `--resume` tar deg direkte til chatten.
@@ -186,7 +186,7 @@ Performance-seksjonen i Boot Menu inneholder en Motion-innstilling: `auto`, `ful
 
 Under Agents avgjør bryteren Crewmates om nye økter får verktøyet Crewmate. Slår du av bryteren, fjernes verktøyet; forsøk på å starte den typen arbeid gir samme forklaring. Inne i en økt endrer `/crewmates on|off` innstillingen ved neste tur-grense.
 
-## Den daglige arbeidsflyten: Session Concourse, git-worktrees og crewmates
+## Den daglige arbeidsflyten: Session Manager, git-worktrees og crewmates
 
 ### Starte en økt og isolere worktrees
 
@@ -208,7 +208,7 @@ Gjennomgå endringer med `/diff`, etter kilde, fil og hunk. `! <command>` kjøre
 
 Når du lukker alle chatter, kommer du tilbake til hjemskjermen. Bruk `--chat` for bare hjemskjermen og chatten, uten øktlisten. `--concourse-off` lagrer den innstillingen for fremtidige oppstarter; `--concourse-on` eller `/config` slår den på igjen.
 
-### Administrere økter på Session Concourse
+### Administrere økter på Session Manager
 
 Åpne øktlisten med `/concourse` eller `Shift+→` fra hjemskjermen. Den viser først kjørende økter i gjeldende prosjekt, etterfulgt av lagrede chatter som ikke kjører, nyeste først.
 

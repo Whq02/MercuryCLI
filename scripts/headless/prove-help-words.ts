@@ -63,7 +63,7 @@ function glossAround(body: string, index: number): string | null {
 }
 type Term = { name: string; bare: RegExp; pages?: RegExp }
 const TERMS: Term[] = [
-  { name: 'concourse', bare: /\bconcourse\b/gi },
+  { name: 'Session Manager', bare: /\bSession Manager\b/g },
   { name: 'Boot face', bare: /\bboot face\b/gi },
   { name: 'strip', bare: /\bstrip\b/g },
   { name: 'at birth', bare: /\bat birth\b/g },

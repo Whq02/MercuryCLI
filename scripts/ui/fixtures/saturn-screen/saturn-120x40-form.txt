@@ -23,9 +23,9 @@
    │   Note                                                       — │   born-working: the opening mission is its
    ╰────────────────────────────────────────────────────────────────╯     first turn
 
-                                                                        at fire time the session appears on
-                                                                        the concourse, receipted "born by
-                                                                        schedule"
+                                                                        at fire time the session appears in
+                                                                        the Session Manager, receipted "born
+                                                                        by schedule"
 
 
                                                                         Schedules  5

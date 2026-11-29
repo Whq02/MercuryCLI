@@ -8,7 +8,7 @@ Mercury CLI (mercury-cli.ai, แพ็กเกจ npm `mercury-tech-cli`) ช�
 
 เอเจนต์อ่านและแก้ไขไฟล์ รันคำสั่ง shell ไล่ดูทีละขั้นผ่านการทดสอบและดีบักเกอร์ และตรวจสอบผลลัพธ์ คุณเป็นผู้เลือกผู้ให้บริการโมเดล โมเดล และสิ่งที่เอเจนต์ได้รับอนุญาตให้ทำ:
 
-- **Session Concourse แบบหลายเซสชันและ worktree แยกกัน:** รันหลายเซสชันควบคู่กันบน Session Concourse (`/concourse`) และมอบงานขนานให้ crewmates ข้ามผู้ให้บริการ (`Crewmate`) ใน checkout ของ `git worktree` ที่แยกกัน โดยใช้ lease ไฟล์ของโปรเจกต์ เพื่อไม่ให้เอเจนต์ที่ทำงานขนานเขียนทับกัน
+- **Session Manager แบบหลายเซสชันและ worktree แยกกัน:** รันหลายเซสชันควบคู่กันบน Session Manager (`/concourse`) และมอบงานขนานให้ crewmates ข้ามผู้ให้บริการ (`Crewmate`) ใน checkout ของ `git worktree` ที่แยกกัน โดยใช้ lease ไฟล์ของโปรเจกต์ เพื่อไม่ให้เอเจนต์ที่ทำงานขนานเขียนทับกัน
 - **ผู้ให้บริการโมเดล 22 ราย, `/llmhost` และ `/localsetup`:** ทำให้ผู้ให้บริการทั้ง 22 รายลงชื่อเข้าใช้ไว้พร้อมกันได้ (OpenAI, Anthropic, Google Gemini, DeepSeek, Moonshot/Kimi, Z.AI/GLM, OpenRouter, Hugging Face, xAI/Grok, Meta/Muse, Mistral, Nous Portal, OpenCode Zen, Qwen, MiniMax, Together AI, Cohere, Groq, Cerebras, Fireworks AI, Melious AI, OrcaRouter) และสลับผู้ให้บริการกับโมเดลได้กลางแชท เปิด `/llmhost` เพื่อเลือกโมเดล ตรวจสอบ quantization การแบ่ง `conversations × context` และระดับ thinking แล้วรันบน GPU ที่เช่า (Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda หรือ DigitalOcean) บนคอมพิวเตอร์ของคุณ (`mercury host`) หรือบนเซิร์ฟเวอร์ที่มีอยู่แล้ว รันโมเดลในเครื่องบน TensorFold ด้วย `/tensorfold` ([docs/TENSORFOLD.md](../TENSORFOLD.md)) หรือรัน `/localsetup` เพื่อติดตั้งหรือเชื่อมต่อ Ollama ควบคู่กับ LM Studio, vLLM และ llama.cpp
 - **หน่วยความจำโปรเจกต์แบบ hybrid RAG ของ Mneme:** ใช้โมเดล semantic embedding BGE 118 MB ที่รันบนอุปกรณ์ (`bge-base-en-v1.5`) ร่วมกับการจัดอันดับคำแบบ BM25 และการติดตาม citation กฎที่ปักหมุดซึ่งคงข้อความเดิมทุกตัวอักษร (pinned rules) บริบทตอนเริ่มต้นที่รับรู้ branch การตรวจความขัดแย้งตอนบันทึก โน้ตส่งต่อระหว่างเซสชัน และกราฟเบราว์เซอร์ `/memory page`
 - **เครื่องมือ compiler, AST และ DAP debugging:** เชื่อมต่อ LSP code intelligence และการ refactor แบบดูตัวอย่างก่อนนำไปใช้ (`LspRead`, `LspRename`, `LspMoveSymbol`, `LspMoveFile`, `LspCodeAction`, `LspFormat`) การค้นหาและเขียนโครงสร้าง AST ด้วย tree-sitter ใน 57 ภาษา (`AstSearch`, `AstEdit`) debugger แบบ Debug Adapter Protocol ในตัว (`Debug`) ผ่าน `debugpy`, `js-debug`, `lldb`, `gdb`, `dlv` สำหรับไล่เทสต์ Python, Node, Go และ Rust ที่ล้มเหลวทีละขั้น และ `Eval` cells ของ Python และ JavaScript ที่คงสถานะไว้ได้
@@ -175,7 +175,7 @@ echo 'export PATH="$HOME/.mercury/bin:$PATH"' >> ~/.zshrc
 - **Health Check** ตรวจสอบการติดตั้ง
 - **Saturn Scheduler** จัดตารางเซสชัน ดู [docs/SATURN.md](../SATURN.md)
 - **Logins** เชื่อมต่อบัญชีผู้ให้บริการ
-- **Session Concourse** เปิดรายการเซสชันของโปรเจกต์ปัจจุบัน
+- **Session Manager** เปิดรายการเซสชันของโปรเจกต์ปัจจุบัน
 - **Sessions · Projects** ให้คุณเลือกเซสชันหรือรีโพซิทอรี
 
 รายการเมนูจะเปิดทับหน้าจอหลัก และ `Esc` จะกลับไปยังรายการที่คุณเลือก รายการเซสชันจะเปิดบนหน้าจอแยกต่างหาก ซึ่งเข้าถึงได้ด้วย `Shift+→` เช่นกัน อาร์กิวเมนต์ prompt, `--continue` หรือ `--resume` จะพาคุณไปยังแชททันที
@@ -186,7 +186,7 @@ echo 'export PATH="$HOME/.mercury/bin:$PATH"' >> ~/.zshrc
 
 ภายใต้ Agents สวิตช์ Crewmates เป็นตัวกำหนดว่าเซสชันใหม่จะได้รับเครื่องมือ Crewmate หรือไม่ การปิดสวิตช์จะลบเครื่องมือนี้ออก และความพยายามสร้างงานประเภทนั้นจะได้คำอธิบายเดียวกันกลับมา ภายในเซสชัน `/crewmates on|off` จะเปลี่ยนการตั้งค่าที่ขอบเขตของเทิร์นถัดไป
 
-## วงจรการทำงานประจำวัน: Session Concourse, git worktrees และ crewmates
+## วงจรการทำงานประจำวัน: Session Manager, git worktrees และ crewmates
 
 ### การเริ่มเซสชันและการแยก worktree
 
@@ -208,7 +208,7 @@ echo 'export PATH="$HOME/.mercury/bin:$PATH"' >> ~/.zshrc
 
 การปิดแชททุกอันจะพาคุณกลับไปยังหน้าจอหลัก ใช้ `--chat` เพื่อให้มีเฉพาะหน้าจอหลักและแชท โดยไม่มีรายการเซสชัน `--concourse-off` จะบันทึกการตั้งค่านี้สำหรับการเปิดครั้งถัดไป และ `--concourse-on` หรือ `/config` จะเปิดกลับมา
 
-### การจัดการเซสชันบน Session Concourse
+### การจัดการเซสชันบน Session Manager
 
 เปิดรายการเซสชันด้วย `/concourse` หรือ `Shift+→` จากหน้าจอหลัก รายการจะแสดงเซสชันที่กำลังรันของโปรเจกต์ปัจจุบันก่อน ตามด้วยแชทที่บันทึกไว้ซึ่งไม่ได้รันอยู่ เรียงจากใหม่ไปเก่า
 

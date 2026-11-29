@@ -8,7 +8,7 @@ Mercury CLI（mercury-cli.ai、npm パッケージ `mercury-tech-cli`）は、ma
 
 エージェントはファイルを読み書きし、シェルコマンドを実行し、テストやデバッガーを一歩ずつ進めて、結果を確認します。モデルプロバイダー、モデル、エージェントに許可する操作の範囲は、自分で選べます：
 
-- **複数セッションの Concourse と分離されたワークツリー：** Session Concourse（`/concourse`）で複数のセッションを並べて実行でき、並列の作業は、プロバイダーをまたぐ crewmate（`Crewmate`）へ、分離された `git worktree` のチェックアウトとプロジェクトファイルのリースを使って委任できます。並列のエージェント同士がファイルを上書きし合わないようにするためです。
+- **複数セッションの Session Manager と分離されたワークツリー：** Session Manager（`/concourse`）で複数のセッションを並べて実行でき、並列の作業は、プロバイダーをまたぐ crewmate（`Crewmate`）へ、分離された `git worktree` のチェックアウトとプロジェクトファイルのリースを使って委任できます。並列のエージェント同士がファイルを上書きし合わないようにするためです。
 - **22 のモデルプロバイダー、`/llmhost` と `/localsetup`：** 22 のプロバイダー（OpenAI、Anthropic、Google Gemini、DeepSeek、Moonshot/Kimi、Z.AI/GLM、OpenRouter、Hugging Face、xAI/Grok、Meta/Muse、Mistral、Nous Portal、OpenCode Zen、Qwen、MiniMax、Together AI、Cohere、Groq、Cerebras、Fireworks AI、Melious AI、OrcaRouter）すべてに同時にサインインした状態を保ち、チャットの途中でプロバイダーやモデルを切り替えられます。`/llmhost` を開くと、モデルを選び、量子化方式、`conversations × context` の配分、思考レベルを確認できます。そして、レンタルした GPU（Runpod、Vast.ai、Lambda、Hugging Face Inference Endpoints、Hyperstack、Verda、DigitalOcean）、自分のコンピューター（`mercury host`）、または既存のサーバーで実行できます。`/tensorfold` で TensorFold 上のローカルモデルを実行したり（[docs/TENSORFOLD.md](../TENSORFOLD.md)）、`/localsetup` を実行して Ollama をインストールまたは接続し、LM Studio、vLLM、llama.cpp と並べて使ったりできます。
 - **Mneme ハイブリッド RAG のプロジェクトメモリ：** デバイス上で動作する 118 MB の BGE セマンティック埋め込みモデル（`bge-base-en-v1.5`）を使い、BM25 の単語ランキングと引用の追跡、原文のまま保持されるピン留めルール、ブランチを意識した起動時のコンテキスト、書き込み時の矛盾チェック、セッションの引き継ぎメモ、`/memory page` のブラウザーグラフを備えます。
 - **コンパイラー、AST、DAP のデバッグツール：** LSP によるコードインテリジェンスとプレビュー付きのリファクタリング（`LspRead`、`LspRename`、`LspMoveSymbol`、`LspMoveFile`、`LspCodeAction`、`LspFormat`）に接続し、57 言語対応の tree-sitter による AST の構造検索と書き換え（`AstSearch`、`AstEdit`）を使えます。組み込みの Debug Adapter Protocol デバッガー（`Debug`、`debugpy`、`js-debug`、`lldb`、`gdb`、`dlv`）は、失敗した Python、Node、Go、Rust のテストにステップ実行で入り込めます。永続化される Python と JavaScript の `Eval` セルも使えます。
@@ -175,7 +175,7 @@ echo 'export PATH="$HOME/.mercury/bin:$PATH"' >> ~/.zshrc
 - **Health Check** インストールを確認します。
 - **Saturn Scheduler** セッションをスケジュールします。[docs/SATURN.md](../SATURN.md) を参照してください。
 - **Logins** プロバイダーのアカウントに接続します。
-- **Session Concourse** 現在のプロジェクトのセッション一覧を開きます。
+- **Session Manager** 現在のプロジェクトのセッション一覧を開きます。
 - **Sessions · Projects** セッションまたはリポジトリを選べます。
 
 メニュー項目はホーム画面の上に開き、`Esc` で選択していた項目に戻ります。セッション一覧は別の画面で開き、`Shift+→` でも開けます。プロンプトの引数、`--continue`、`--resume` を指定すると、直接チャットに入ります。
@@ -186,7 +186,7 @@ Boot Menu の Performance セクションには Motion の設定があり、`aut
 
 Agents の下にある Crewmates のスイッチは、新しいセッションで Crewmate のツールを使えるかどうかを決めます。スイッチを切るとこのツールは削除され、その種類の作業を開始しようとすると同じ説明が返されます。セッション内では、`/crewmates on|off` で、次のターンの区切りから設定を変更できます。
 
-## 日常の作業の流れ: Session Concourse、git ワークツリー、crewmate
+## 日常の作業の流れ: Session Manager、git ワークツリー、crewmate
 
 ### セッションを開始し、ワークツリーを分離する
 
@@ -208,7 +208,7 @@ New Session で `Enter` を押すと、既定のモデルを使って現在の�
 
 すべてのチャットを閉じるとホーム画面に戻ります。セッション一覧を使わず、ホーム画面とチャットだけを表示するには `--chat` を使います。`--concourse-off` はその設定を今後の起動のために保存します。`--concourse-on` または `/config` で再びオンにできます。
 
-### Session Concourse でセッションを管理する
+### Session Manager でセッションを管理する
 
 ホーム画面から `/concourse` または `Shift+→` でセッション一覧を開きます。一覧ではまず現在のプロジェクトで実行中のセッションを表示し、その後に実行中でない保存済みのチャットを新しい順に並べます。
 
