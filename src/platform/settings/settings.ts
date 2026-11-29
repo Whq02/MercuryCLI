@@ -76,7 +76,7 @@ function parseSettingsFileUncached(filePath: string): { settings: SettingsJson |
   }
 }
 
-function readSettingsFileUncached(filePath: string): { settings: SettingsJson | null; errors: ValidationError[] } {
+export function readSettingsFileUncached(filePath: string): { settings: SettingsJson | null; errors: ValidationError[] } {
   let raw: string
   try {
     raw = readFileSync(filePath)

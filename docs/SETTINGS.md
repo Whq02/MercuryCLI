@@ -42,7 +42,10 @@ instruction files among them, are shared, and every profile reads your own
 `MERCURY.md` and `rules` folder from the first home. Each new profile starts on
 the next critter
 (crab, octopus, jellyfish, clam, then round again) until you pick one with
-`/critter`. Removing a profile there deletes its command; its
+`/critter`, and with the permission mode the first profile has saved: the Boot
+Menu's Sovereign mode row and the default permission mode of `/config`. From
+then on each profile keeps its own. Sovereign mode's launch warning is shown at
+the new profile's first start in a terminal. Removing a profile there deletes its command; its
 folder, logins included, stays on disk until you delete it. Each profile
 command carries a managed marker so updates can refresh it; remove that marker
 line to keep a hand edit.

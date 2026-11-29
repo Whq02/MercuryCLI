@@ -172,10 +172,10 @@ const binMode = statSync(staged.bin).mode
 chmodSync(staged.bin, 0o555)
 const broken = createProfile()
 chmodSync(staged.bin, binMode)
-check('a create that cannot write its command says so, and the home it made stays', !broken.ok && show(readdirSync(fifth)) === show(['profile.json']), show([broken, existsSync(fifth) ? readdirSync(fifth) : 'no folder']))
+check('a create that cannot write its command says so, and the home it made is gone with it', !broken.ok && !existsSync(fifth), show([broken, existsSync(fifth) ? readdirSync(fifth) : 'no folder']))
 const retried = createProfile()
 const handed = retried.ok ? await inheritSkills(retried.profile.home) : retried
-check('run again, create takes that home and the copy hands the skills on, off under it', retried.ok && retried.profile.home === fifth && show(handed) === show({ ok: true, skills: ['alpha', 'beta', 'zeta'] }) && tree(join(fifth, 'skills')) === firstSkills && show(kit(fifth, 'read', elsewhere).off) === ALL, show([retried, handed]))
+check('run again, create makes that home afresh and the copy hands the skills on, off under it', retried.ok && retried.profile.home === fifth && show(handed) === show({ ok: true, skills: ['alpha', 'beta', 'zeta'] }) && tree(join(fifth, 'skills')) === firstSkills && show(kit(fifth, 'read', elsewhere).off) === ALL, show([retried, handed]))
 check('and the backups folder of Profile 1, taken away before that copy, was not made again', !existsSync(join(first, 'backups')), backups())
 
 console.log('── a copy that fails ──')

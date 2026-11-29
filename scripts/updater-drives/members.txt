@@ -11,3 +11,4 @@ prove-gh-child-deadline.py
 prove-proof-boot-reaches-nothing.py
 prove-update-plain-command.ts
 prove-nix-ownership.ts
+prove-profile-saved-mode-drive.ts

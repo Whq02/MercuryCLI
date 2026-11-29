@@ -18,6 +18,7 @@ prove-profile-critter.ts
 prove-profile-browser-cache.ts
 prove-profile-instructions.ts
 prove-profile-skills.ts
+prove-profile-saved-mode.ts
 prove-profiles.ts
 prove-install-path-new-terminal.ts
 prove-update-cleanup-eperm.ts

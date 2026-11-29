@@ -8,8 +8,10 @@ import { passedOver } from '../errors/passedOver.js'
 import { foldPathCase, pathModuleFor, stripExtendedLengthPrefixForPlatform, toNativeSeparators } from '../host-os/paths.js'
 import { envPathDirs } from '../host-os/programs.js'
 import { logError } from '../logs/errorLog.js'
+import { readSettingsFileUncached } from '../settings/settings.js'
 import { publishAtomicSync } from '../substrate/fileStore.js'
-import { flagPair } from '../substrate/flagRegistry.js'
+import { flagEnv, flagPair } from '../substrate/flagRegistry.js'
+import { bootEnvPath, readBootEnvChoices, writeBootEnvChoice } from '../substrate/startupMenu.js'
 import { pathEntryEquals, readCurrentVersion, reconcileManagedShims, resolveLayoutRoots, runningPayloadDir, shimStatus, type LayoutRoots, type ShimSetOutcome } from '../update-channel/installLayout.js'
 import { resolveInstallProvenance } from '../update-channel/installProvenance.js'
 import { realpathSafe } from '../update-channel/provenanceNotice.js'
@@ -20,6 +22,8 @@ type ProfileRefusal = { ok: false; reason: string }
 const RECORD = 'profiles.json'
 const HOME_MARKER = 'profile.json'
 const COMMAND_MARKER = 'mercury-managed-profile'
+const SETTINGS = 'settings.json'
+const SOVEREIGN_ROW = 'MERCURY_SKIP_PERMISSIONS'
 const NOT_INSTALLED = 'Profiles need Mercury started through its installed `mercury` command, and this session was not: start it that way, then try again.'
 
 const recordShape = () => z.object({ profiles: z.array(z.object({ id: z.number().int().min(1), name: z.string().optional() })) })
@@ -225,7 +229,28 @@ export function reconcileManagedCommands(roots: LayoutRoots = resolveLayoutRoots
   return shims
 }
 
+function inheritSavedMode(first: string, home: string): void {
+  const row = flagEnv(SOVEREIGN_ROW, readBootEnvChoices(bootEnvPath(first)) ?? {})
+  if (row !== undefined) {
+    const kept = writeBootEnvChoice(SOVEREIGN_ROW, row, bootEnvPath(home))
+    if (!kept.ok) passedOver(new Error(kept.reason))
+  }
+  const mode = readSettingsFileUncached(join(first, SETTINGS)).settings?.guardrails?.mode
+  if (mode !== undefined) publishAtomicSync(join(home, SETTINGS), `${JSON.stringify({ guardrails: { mode } }, null, 2)}\n`, { mode: 0o600 })
+}
+
+function removeMadeHere(paths: readonly string[]): void {
+  for (const path of paths) {
+    try {
+      rmSync(path, { recursive: true, force: true })
+    } catch (error) {
+      passedOver(error)
+    }
+  }
+}
+
 export function createProfile(): { ok: true; profile: ProfileRow } | ProfileRefusal {
+  const madeHere: string[] = []
   try {
     const known = family()
     const found = install(known.first)
@@ -236,13 +261,23 @@ export function createProfile(): { ok: true; profile: ProfileRow } | ProfileRefu
     const files = commandFiles(found, id, home)
     const stranger = files.find(file => strange(file, id))
     if (stranger !== undefined) return refused(`The file ${stranger.path} is already there and is not this profile's command: move it away, then create the profile again.`)
+    const born = !existsSync(home)
     mkdirSync(home, { recursive: true, mode: 0o700 })
+    if (born) {
+      madeHere.push(home)
+      inheritSavedMode(known.first, home)
+    }
     publishAtomicSync(join(home, HOME_MARKER), `${JSON.stringify({ first: known.first, id })}\n`, { mode: 0o600 })
-    for (const file of files) publishAtomicSync(file.path, file.text, { mode: 0o755 })
+    for (const file of files) {
+      const fresh = !existsSync(file.path)
+      publishAtomicSync(file.path, file.text, { mode: 0o755 })
+      if (fresh) madeHere.push(file.path)
+    }
     const labels = [...known.labels, { id }]
     save(known.first, labels)
     return { ok: true, profile: rowOf({ ...known, labels }, found, id) }
   } catch (error) {
+    removeMadeHere(madeHere)
     return notDone('created', 'create')(error)
   }
 }

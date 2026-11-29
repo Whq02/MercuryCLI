@@ -107,7 +107,7 @@ export const STARTUP_MENU: readonly MenuRow[] = [
     warnWhenOn: 'nothing asks or stops you — every action runs as you',
     summary: 'no permission question is asked — not for files, commands, or computer use; you take the wheel',
     detail: {
-      controls: 'Standing consent for interactive boots: skips file, command, and computer use prompts. Launch confirmation, root notice, deny rules, and computer-use guards still apply; headless runs and daemon workers ignore it.',
+      controls: 'Standing consent for interactive boots: skips file, command, and computer use prompts. Launch confirmation, root notice, deny rules, and computer-use guards still apply; `mercury run` and daemon workers ignore it.',
       on: ['crimson banner; computer use included'],
       off: ['prompts asked; --sovereign still works'],
     },
@@ -348,8 +348,8 @@ export function menuRowValueLabel(row: MenuRow, saved: string | null, effectiveO
 
 export const BOOT_ENV_VERSION = 1
 
-export function bootEnvPath(): string {
-  return join(getMercuryHome(), 'boot-env.json')
+export function bootEnvPath(home: string = getMercuryHome()): string {
+  return join(home, 'boot-env.json')
 }
 
 export interface BootEnvApplyResult {
