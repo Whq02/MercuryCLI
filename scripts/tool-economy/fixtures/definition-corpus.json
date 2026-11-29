@@ -1,5 +1,5 @@
 {
-  "base": "2ae850265a015df3f42b083f5e91b0d601f748e8",
+  "base": "d80da7cfd633d7b17c5bf48d89025f8a4e6ac53b",
   "model": "gpt-6-astra",
   "definitions": [
     {
@@ -3420,7 +3420,7 @@
             "type": "number"
           },
           "region": {
-            "description": "Capture box in last-screenshot pixels.",
+            "description": "Capture box in pixels of the last screenshot that was not a region.",
             "type": "object",
             "properties": {
               "x": {
