@@ -116,8 +116,8 @@ plus one stable `mercury` shim in a conventional user-local bin directory
 (`~/.local/bin`, or `%LOCALAPPDATA%\Mercury\bin` on Windows)
 that resolves `current.txt` at every run. Updates and rollbacks switch the
 pointer file by atomic rename, leaving the shim unchanged; manual recovery is editing
-`current.txt`. Configuration and sessions live in the config home outside
-this root; install, update, rollback, and uninstall never touch them.
+`current.txt`. Your settings and sessions live in the config home outside
+this root; install, update, rollback, and uninstall change neither.
 
 Every payload carries its own Node runtime under `vendor/node`, and the
 manifest records it (version, platform, the archive digest, the shipped

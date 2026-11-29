@@ -52,7 +52,7 @@ where = 'change the function or constant this check names in src/screen/concours
   check('the frame bottom closes at the width', board.compactFrameBottom(28) === '╰──────────────────────────╯')
   check('the bold fork keeps the collapsed-palette shape grammar', board.compactFrameTop('sessions · 2', 28, board.compactFrameGlyphs(true)).startsWith('┏━sessions · 2 ━'))
   check('the titles are one owner', board.compactListTitle(2, '') === 'sessions · 2' && board.compactListTitle(1, ' oauth ') === 'sessions · 1 · /oauth' && board.compactLiveTitle({ title: 'mercury-beta6-lead', stateWord: 'running', ageLabel: '12m' }) === 'mercury-beta6-lead · running · 12m' && board.compactLiveTitle({ title: 'x', stateWord: 'parked', ageLabel: null }) === 'x · parked')
-  check('the board title counts running and finished from the rows, never a door', board.compactBoardTitle([{ state: 'working' }, { state: 'ready-to-review' }, { state: 'queued' }, { state: 'elsewhere', door: {} }]) === 'Session Concourse · 1 running · 1 finished')
+  check('the board title counts running and finished from the rows, never a door', board.compactBoardTitle([{ state: 'working' }, { state: 'ready-to-review' }, { state: 'queued' }, { state: 'elsewhere', door: {} }]) === 'Session Manager · 1 running · 1 finished')
   check('the split legends are the approved words', board.COMPACT_LIST_FOOT === '↑↓ pick · ↵ steer' && board.compactLiveFoot({ verbsFire: true }) === '⇥ list · x stop · p pause · esc board' && board.compactLiveFoot({ verbsFire: false }) === '⇥ list · esc board')
   check('the board foot carries every key at width and shortens to the three that matter', board.compactBoardFoot(76, { filtering: false, newSessionDoor: true }) === '↵ open · n new · / filter · ? keys · esc boot face' && board.compactBoardFoot(47, { filtering: false, newSessionDoor: true }) === '↵ open · n new · esc' && board.compactBoardFoot(9, { filtering: false, newSessionDoor: true }) === '↵ open')
   check('the opened foot says send with words held and enter without', board.compactOpenedFoot({ reduced: false, verbsFire: true, draftHeld: true }) === '↵ send · x stop · p pause · esc back' && board.compactOpenedFoot({ reduced: false, verbsFire: true, draftHeld: false }) === '↵ enter · x stop · p pause · esc back')
@@ -298,7 +298,7 @@ console.log('§3b 80×14 — too short to stack: one frame at a time; ↵ steers
 {
   const status = capture('short', 80, 14, [
     face,
-    { atTick: 999, awaitText: 'Session Concourse ·', minTick: 3, awaitSettleTicks: 3, requireAwait: true, data: DOWN, mark: 'board' },
+    { atTick: 999, awaitText: 'Session Manager ·', minTick: 3, awaitSettleTicks: 3, requireAwait: true, data: DOWN, mark: 'board' },
     { afterPrevTicks: 4, data: '\r', mark: 'down' },
     { afterPrevTicks: 4, data: 'hi there', mark: 'enter' },
     { afterPrevTicks: 5, data: '', mark: 'typed' },
@@ -306,7 +306,7 @@ console.log('§3b 80×14 — too short to stack: one frame at a time; ↵ steers
   check('80×14: the drive ran every send', status === 0)
   const board = markOf('short', 'board')
   for (const label of ['board', 'down', 'enter', 'typed']) printFrame(`80×14 ${label}`, markOf('short', label))
-  check('80×14: fourteen rows, the list frame alone, titled with the counts', board.length === 14 && board[0]?.startsWith('╭─Session Concourse · ') === true && board[13]?.startsWith('╰') === true && listTopOf(board) === -1, board[0])
+  check('80×14: fourteen rows, the list frame alone, titled with the counts', board.length === 14 && board[0]?.startsWith('╭─Session Manager · ') === true && board[13]?.startsWith('╰') === true && listTopOf(board) === -1, board[0])
   const down = markOf('short', 'down')
   check('80×14: ↓ moves the selection in the list frame', rowAt(down, 'Fix OAuth callback').startsWith('│ ❯ '), rowAt(down, 'Fix OAuth callback'))
   const enter = markOf('short', 'enter')
@@ -319,7 +319,7 @@ console.log('§3c 50×16 — under 60 columns the board stands alone; ↵ opens 
 {
   const status = capture('single', 50, 16, [
     face,
-    { atTick: 999, awaitText: 'Session Concourse ·', minTick: 3, awaitSettleTicks: 3, requireAwait: true, data: DOWN, mark: 'board' },
+    { atTick: 999, awaitText: 'Session Manager ·', minTick: 3, awaitSettleTicks: 3, requireAwait: true, data: DOWN, mark: 'board' },
     { afterPrevTicks: 4, data: '\r', mark: 'down' },
     { afterPrevTicks: 5, data: ESC, mark: 'opened' },
     { afterPrevTicks: 4, data: '', mark: 'back' },
@@ -327,7 +327,7 @@ console.log('§3c 50×16 — under 60 columns the board stands alone; ↵ opens 
   check('50×16: the drive ran every send', status === 0)
   const board = markOf('single', 'board')
   for (const label of ['board', 'down', 'opened', 'back']) printFrame(`50×16 ${label}`, markOf('single', label))
-  check('50×16: one frame across the width, titled with the counts', board.length === 16 && board[0] === '╭─Session Concourse · 3 running · 1 finished ────╮' && board[15] === '╰────────────────────────────────────────────────╯', board[0])
+  check('50×16: one frame across the width, titled with the counts', board.length === 16 && board[0] === '╭─Session Manager · 3 running · 1 finished ──────╮' && board[15] === '╰────────────────────────────────────────────────╯', board[0])
   check('50×16: rows carry glyph · name · state · age', /^│ ❯ . Audit billing receipts +ready +12m │$/.test(board[1] ?? '') && /^│   . Fix OAuth callback +working +07m │$/.test(board[2] ?? ''), `${board[1]} / ${board[2]}`)
   const inner50 = (text: string): string => `│${text.padEnd(48)}│`
   check('50×16: the foot shortened to the three keys that matter', board[14] === inner50(' ↵ open · n new · esc'), board[14])
@@ -338,7 +338,7 @@ console.log('§3c 50×16 — under 60 columns the board stands alone; ↵ opens 
   const opened = markOf('single', 'opened')
   check('50×16: ↵ opens the selected session in the same frame — its title, its rows, its composer, the opened foot', opened[0]?.startsWith('╭─Fix OAuth callback · working · 07m ') === true && has(opened, 'callback') && opened[11]?.startsWith('│ ╭') === true && opened[12]?.startsWith('│ │ ❯') === true && opened[14] === inner50(' ↵ enter · x stop · p pause · esc back'), `${opened[0]} / ${opened[14]}`)
   const back = markOf('single', 'back')
-  check('50×16: esc returns to the board', back[0] === '╭─Session Concourse · 3 running · 1 finished ────╮' && /^│ ❯ /.test(back[2] ?? ''), back[0])
+  check('50×16: esc returns to the board', back[0] === '╭─Session Manager · 3 running · 1 finished ──────╮' && /^│ ❯ /.test(back[2] ?? ''), back[0])
 }
 
 console.log(`  captures: ${OUT_DIR}`)

@@ -1247,7 +1247,7 @@ On the `/accounts` board each family's header carries the family name
 alone; the rows beneath it
 name each sign-in with its kind and identity, and a family with no limit
 shows how many sign-ins it holds beside its name. A sign-in row in either of
-the concourse's model pickers, or on the home screen, opens the
+the Session Manager's model pickers, or on the home screen, opens the
 Logins screen on that row's family; a completed sign-in, or escape,
 returns to the picker that opened it, which lists the new family's models.
 

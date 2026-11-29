@@ -71,7 +71,7 @@ export function CompactIdentityBand(): React.ReactNode {
   const landing = useSyncExternalStore(subscribeFocusedSessionConnector, getFocusedLanding, getFocusedLanding)
   const crew = useCrewmateIdentity()
   const setAppState = useSetAppStateMaybe()
-  const idle = compactBandIdle(crew?.live ?? inFlight, landing)
+  const idle = crew === null && compactBandIdle(inFlight, landing)
   const cwd = useFocusedWorkspaceCwd()
   const [git, setGit] = useState<Snapshot<{ data: GitData }> | null>(null)
   useLoad(signal => {

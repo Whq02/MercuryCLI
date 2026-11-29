@@ -64,6 +64,7 @@ export type SpinnerWithVerbProps = {
   leaderIsIdle?: boolean
   compact?: boolean
   compactWarning?: boolean
+  hideTail?: boolean
 }
 
 export function nextPendingTask<T extends { id: string; status: string; blockedBy?: readonly string[] }>(tasks: readonly T[]): T | undefined {
@@ -100,6 +101,7 @@ export function SpinnerWithVerb({
   waitingOnCrewmates = false,
   compact = false,
   compactWarning = false,
+  hideTail = false,
 }: SpinnerWithVerbProps): React.ReactNode {
   const { columns } = useTerminalSize()
   const inWorkCapsule = useContext(WorkCapsuleContext)
@@ -290,7 +292,7 @@ export function SpinnerWithVerb({
   return (
     <Box flexDirection="column" width="100%">
       {row}
-      {tail}
+      {hideTail ? null : tail}
     </Box>
   )
 }

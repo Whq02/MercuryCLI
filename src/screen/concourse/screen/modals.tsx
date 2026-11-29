@@ -170,7 +170,7 @@ export function ConcourseKeyAtlas({ cols, rows, chat, reducedStage = false, spli
     <FloatingPopup host={{ left: 0, top: 0, columns: cols, rows }} width={width} top={Math.floor((rows - height) / 2)} borderColor={t.info} paddingX={2}>
       <Box height={1} flexShrink={0}>
         <Text bold color={t.info} wrap="truncate-end">
-          CONCOURSE — keys
+          SESSION MANAGER — keys
         </Text>
       </Box>
       {shown.map((s, si) => (

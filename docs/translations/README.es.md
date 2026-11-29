@@ -8,7 +8,7 @@ Sitio web: [mercury-cli.ai](https://mercury-cli.ai) · Repositorio: [github.com/
 
 Un agente lee y edita archivos, ejecuta comandos de shell, recorre pruebas y depuradores paso a paso, y comprueba los resultados. Usted elige el proveedor del modelo, el modelo y lo que el agente tiene permitido hacer:
 
-- **Concourse multisesión y worktrees aislados:** ejecute varias sesiones a la vez en el Session Concourse (`/concourse`) y delegue trabajo en paralelo en crewmates de distintos proveedores (`Crewmate`), en copias de `git worktree` aisladas y con reservas de archivos del proyecto, para que los agentes en paralelo no se sobrescriban entre sí.
+- **Session Manager multisesión y worktrees aislados:** ejecute varias sesiones a la vez en el Session Manager (`/concourse`) y delegue trabajo en paralelo en crewmates de distintos proveedores (`Crewmate`), en copias de `git worktree` aisladas y con reservas de archivos del proyecto, para que los agentes en paralelo no se sobrescriban entre sí.
 - **23 proveedores de modelos, `/llmhost` y `/localsetup`:** mantenga los 23 proveedores con sesión iniciada a la vez (OpenAI, Anthropic, Google Gemini, DeepSeek, Moonshot/Kimi, Z.AI/GLM, OpenRouter, Hugging Face, xAI/Grok, Meta/Muse, Mistral, Nous Portal, OpenCode Zen, Qwen, MiniMax, Together AI, Cohere, Groq, Cerebras, Fireworks AI, Melious AI, OrcaRouter, Devin) y cambie de proveedor y de modelo durante el chat. Abra `/llmhost` para elegir un modelo, revisar su cuantización, la división `conversations × context` y el nivel de razonamiento, y ejecutarlo en una GPU alquilada (Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda o DigitalOcean), en su propio equipo (`mercury host`) o en un servidor existente. Ejecute un modelo local en TensorFold con `/tensorfold` ([docs/TENSORFOLD.md](../TENSORFOLD.md)), o ejecute `/localsetup` para instalar o conectar Ollama junto con LM Studio, vLLM y llama.cpp.
 - **Memoria de proyecto RAG híbrida Mneme:** usa un modelo de embeddings semánticos BGE de 118 MB que se ejecuta en el propio dispositivo (`bge-base-en-v1.5`), con ranking de palabras BM25, seguimiento de citas, reglas fijadas literales, contexto de inicio según la rama, comprobaciones de contradicciones al guardar, notas de traspaso entre sesiones y el grafo de navegador de `/memory page`.
 - **Herramientas de compilador, AST y depuración DAP:** conecta la inteligencia de código LSP y refactorizaciones con vista previa (`LspRead`, `LspRename`, `LspMoveSymbol`, `LspMoveFile`, `LspCodeAction`, `LspFormat`), búsqueda y reescritura estructural con AST en 57 lenguajes mediante tree-sitter (`AstSearch`, `AstEdit`), un depurador integrado de Debug Adapter Protocol (`Debug`) que usa `debugpy`, `js-debug`, `lldb`, `gdb` y `dlv` para avanzar paso a paso por pruebas fallidas de Python, Node, Go y Rust, y celdas `Eval` persistentes de Python y JavaScript.
@@ -175,7 +175,7 @@ Un inicio interactivo normal abre la pantalla de inicio. Tiene diez entradas de 
 - **Health Check** comprueba la instalación.
 - **Saturn Scheduler** programa sesiones. Consulte [docs/SATURN.md](../SATURN.md).
 - **Logins** conecta las cuentas de proveedor.
-- **Session Concourse** abre la lista de sesiones del proyecto actual.
+- **Session Manager** abre la lista de sesiones del proyecto actual.
 - **Sessions · Projects** le permite elegir una sesión o un repositorio.
 
 Las entradas de menú se abren sobre la pantalla de inicio, y `Esc` vuelve a la entrada seleccionada. La lista de sesiones se abre en una pantalla aparte, a la que también se llega con `Shift+→`. Un argumento de prompt, `--continue` o `--resume` le lleva directamente al chat.
@@ -186,7 +186,7 @@ La sección Performance del Boot Menu incluye un ajuste Motion: `auto`, `full`, 
 
 En Agents, el interruptor Crewmates determina si las sesiones nuevas reciben la herramienta Crewmate. Al desactivar el interruptor se quita la herramienta, y los intentos de lanzar ese tipo de trabajo devuelven la misma explicación. Dentro de una sesión, `/crewmates on|off` cambia el ajuste en el siguiente límite de turno.
 
-## El bucle diario: Session Concourse, worktrees de git y crewmates
+## El bucle diario: Session Manager, worktrees de git y crewmates
 
 ### Iniciar una sesión y aislar worktrees
 
@@ -208,7 +208,7 @@ Revise los cambios con `/diff`, por origen, archivo y hunk. `! <command>` ejecut
 
 Al cerrar todos los chats vuelve a la pantalla de inicio. Use `--chat` para tener solo la pantalla de inicio y el chat, sin la lista de sesiones. `--concourse-off` guarda esa preferencia para los siguientes inicios; `--concourse-on` o `/config` la vuelven a activar.
 
-### Gestionar sesiones en el Session Concourse
+### Gestionar sesiones en el Session Manager
 
 Abra la lista de sesiones con `/concourse` o con `Shift+→` desde la pantalla de inicio. Muestra primero las sesiones en ejecución del proyecto actual, seguidas de los chats guardados que no están en ejecución, del más reciente al más antiguo.
 

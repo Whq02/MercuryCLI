@@ -8,7 +8,7 @@ Trang web: [mercury-cli.ai](https://mercury-cli.ai) · Kho mã: [github.com/Whq0
 
 Một tác nhân đọc và sửa tệp, chạy lệnh shell, đi qua từng bước các bài kiểm thử và trình gỡ lỗi, rồi kiểm tra kết quả. Bạn chọn nhà cung cấp mô hình, mô hình và những việc tác nhân được phép làm:
 
-- **Nhiều phiên trên Session Concourse và worktree cách ly:** chạy nhiều phiên song song trên Session Concourse (`/concourse`), và giao việc song song cho các crewmate đa nhà cung cấp (`Crewmate`) trong các bản checkout `git worktree` cách ly, có lease tệp dự án để các tác nhân song song không ghi đè lên nhau.
+- **Nhiều phiên trên Session Manager và worktree cách ly:** chạy nhiều phiên song song trên Session Manager (`/concourse`), và giao việc song song cho các crewmate đa nhà cung cấp (`Crewmate`) trong các bản checkout `git worktree` cách ly, có lease tệp dự án để các tác nhân song song không ghi đè lên nhau.
 - **23 nhà cung cấp mô hình, `/llmhost` và `/localsetup`:** giữ đồng thời cả 23 nhà cung cấp (OpenAI, Anthropic, Google Gemini, DeepSeek, Moonshot/Kimi, Z.AI/GLM, OpenRouter, Hugging Face, xAI/Grok, Meta/Muse, Mistral, Nous Portal, OpenCode Zen, Qwen, MiniMax, Together AI, Cohere, Groq, Cerebras, Fireworks AI, Melious AI, OrcaRouter, Devin) ở trạng thái đã đăng nhập, và đổi nhà cung cấp cũng như mô hình ngay giữa cuộc trò chuyện. Mở `/llmhost` để chọn một mô hình, xem mức lượng tử hóa (quantization), cách chia `conversations × context` và mức thinking, rồi chạy mô hình trên GPU thuê (Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda hoặc DigitalOcean), trên máy của bạn (`mercury host`), hoặc trên một máy chủ có sẵn. Chạy một mô hình cục bộ trên TensorFold bằng `/tensorfold` ([docs/TENSORFOLD.md](../TENSORFOLD.md)), hoặc chạy `/localsetup` để cài đặt hoặc kết nối Ollama cùng với LM Studio, vLLM và llama.cpp.
 - **Bộ nhớ dự án Mneme RAG lai:** dùng một mô hình embedding ngữ nghĩa BGE 118 MB chạy trên thiết bị (`bge-base-en-v1.5`), kết hợp xếp hạng từ BM25 và theo dõi trích dẫn, các quy tắc đã ghim giữ nguyên văn (pinned rules), ngữ cảnh khởi động nhận biết nhánh, kiểm tra mâu thuẫn tại thời điểm ghi, ghi chú bàn giao giữa các phiên, và đồ thị trình duyệt `/memory page`.
 - **Trình biên dịch, AST và công cụ gỡ lỗi DAP:** kết nối trí tuệ mã LSP và các phép refactor có xem trước (`LspRead`, `LspRename`, `LspMoveSymbol`, `LspMoveFile`, `LspCodeAction`, `LspFormat`), tìm kiếm và viết lại cấu trúc bằng AST tree-sitter cho 57 ngôn ngữ (`AstSearch`, `AstEdit`), trình gỡ lỗi Debug Adapter Protocol tích hợp sẵn (`Debug`) dùng `debugpy`, `js-debug`, `lldb`, `gdb`, `dlv` để đi từng bước vào các bài kiểm thử Python, Node, Go và Rust đang lỗi, cùng các ô `Eval` Python và JavaScript được giữ lại giữa các lần chạy.
@@ -175,7 +175,7 @@ Một lần khởi chạy tương tác thông thường mở màn hình chính. 
 - **Health Check** kiểm tra bản cài đặt.
 - **Saturn Scheduler** lên lịch các phiên. Xem [docs/SATURN.md](../SATURN.md).
 - **Logins** kết nối các tài khoản nhà cung cấp.
-- **Session Concourse** mở danh sách phiên của dự án hiện tại.
+- **Session Manager** mở danh sách phiên của dự án hiện tại.
 - **Sessions · Projects** cho phép bạn chọn một phiên hoặc kho mã.
 
 Các mục menu mở chồng lên màn hình chính, và `Esc` đưa bạn về mục bạn đã chọn. Danh sách phiên mở trên một màn hình riêng, cũng có thể truy cập bằng `Shift+→`. Một đối số prompt, `--continue` hoặc `--resume` đưa bạn thẳng vào khung chat.
@@ -186,7 +186,7 @@ Phần Performance trong Boot Menu có thiết lập Motion: `auto`, `full`, `re
 
 Dưới Agents, công tắc Crewmates quyết định việc các phiên mới có nhận công cụ Crewmate hay không. Tắt công tắc sẽ gỡ công cụ này; mọi nỗ lực tạo loại công việc đó sẽ trả về cùng một giải thích. Trong một phiên, `/crewmates on|off` đổi thiết lập vào ranh giới lượt kế tiếp.
 
-## Vòng làm việc hằng ngày: Session Concourse, git worktree và crewmate
+## Vòng làm việc hằng ngày: Session Manager, git worktree và crewmate
 
 ### Bắt đầu phiên và cách ly worktree
 
@@ -208,7 +208,7 @@ Xem lại thay đổi bằng `/diff`, theo nguồn, tệp và hunk. `! <command>
 
 Đóng mọi chat sẽ đưa bạn về màn hình chính. Dùng `--chat` để chỉ có màn hình chính và chat, không có danh sách phiên. `--concourse-off` lưu tùy chọn này cho các lần khởi chạy sau; `--concourse-on` hoặc `/config` bật lại.
 
-### Quản lý phiên trên Session Concourse
+### Quản lý phiên trên Session Manager
 
 Mở danh sách phiên bằng `/concourse` hoặc `Shift+→` từ màn hình chính. Danh sách hiển thị trước các phiên đang chạy của dự án hiện tại, tiếp theo là các chat đã lưu nhưng không chạy, mới nhất trước.
 

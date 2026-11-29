@@ -417,9 +417,9 @@ Agents live for the next session · Profiles; inside a chat, use `/health`,
 `/schedule`, and `/sessions`) whether Mercury was started as
 `node dist\mercury.mjs` or through the `mercury` launcher of a release
 install. Starting with a prompt argument, `--continue`, or `--resume` goes
-straight into the chat. Inside the chat, shift+← walks back to the concourse
-and the home screen at any time; with `--chat` (or the concourse switched off)
-shift+← goes to the home screen directly.
+straight into the chat. Inside the chat, shift+← walks back to the Session
+Manager and the home screen at any time; with `--chat` (or the Session Manager
+switched off) shift+← goes to the home screen directly.
 
 A source build started this way paints the launch splash first (the
 circuit-trace animation before the home screen), just as a release

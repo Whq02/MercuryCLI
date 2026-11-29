@@ -8,7 +8,7 @@ Mercury CLI (mercury-cli.ai, npm প্যাকেজ `mercury-tech-cli`) আ�
 
 একটি এজেন্ট ফাইল পড়ে ও সম্পাদনা করে, shell কমান্ড চালায়, টেস্ট ও ডিবাগারে ধাপে ধাপে এগোয়, এবং ফলাফল যাচাই করে। আপনি বেছে নেন মডেল প্রদানকারী, মডেল, এবং এজেন্ট কী করতে পারবে:
 
-- **মাল্টি-সেশন Concourse ও আলাদা worktree:** Session Concourse-এ (`/concourse`) পাশাপাশি একাধিক সেশন চালান, এবং সমান্তরাল কাজ বিভিন্ন প্রদানকারীর crewmate-দের (`Crewmate`) হাতে দিন। তারা আলাদা `git worktree` চেকআউটে কাজ করে এবং প্রকল্পের ফাইল লিজ (project file leases) ব্যবহার করে, যাতে সমান্তরাল এজেন্টরা একে অপরের ফাইল ওভাররাইট না করে।
+- **মাল্টি-সেশন Session Manager ও আলাদা worktree:** Session Manager-এ (`/concourse`) পাশাপাশি একাধিক সেশন চালান, এবং সমান্তরাল কাজ বিভিন্ন প্রদানকারীর crewmate-দের (`Crewmate`) হাতে দিন। তারা আলাদা `git worktree` চেকআউটে কাজ করে এবং প্রকল্পের ফাইল লিজ (project file leases) ব্যবহার করে, যাতে সমান্তরাল এজেন্টরা একে অপরের ফাইল ওভাররাইট না করে।
 - **23টি মডেল প্রদানকারী, `/llmhost` ও `/localsetup`:** 23টি প্রদানকারীর সবগুলোতে একসঙ্গে সাইন ইন রাখুন (OpenAI, Anthropic, Google Gemini, DeepSeek, Moonshot/Kimi, Z.AI/GLM, OpenRouter, Hugging Face, xAI/Grok, Meta/Muse, Mistral, Nous Portal, OpenCode Zen, Qwen, MiniMax, Together AI, Cohere, Groq, Cerebras, Fireworks AI, Melious AI, OrcaRouter, Devin), এবং চ্যাটের মাঝখানেই প্রদানকারী ও মডেল বদলান। `/llmhost` খুলে একটি মডেল বেছে নিন, তার quantization, `conversations × context` ভাগ ও thinking লেভেল দেখুন, এবং সেটি ভাড়া করা GPU-তে (Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda বা DigitalOcean), আপনার নিজের কম্পিউটারে (`mercury host`), অথবা বিদ্যমান কোনো সার্ভারে চালান। `/tensorfold` দিয়ে TensorFold-এ একটি স্থানীয় মডেল চালান ([docs/TENSORFOLD.md](../TENSORFOLD.md)), অথবা `/localsetup` চালিয়ে LM Studio, vLLM ও llama.cpp-এর পাশাপাশি Ollama ইনস্টল বা সংযুক্ত করুন।
 - **Mneme হাইব্রিড RAG প্রকল্প মেমরি:** ডিভাইসে চলা 118 MB-এর BGE semantic embedding মডেল (`bge-base-en-v1.5`) ব্যবহার করে। সঙ্গে আছে BM25 শব্দ র‍্যাংকিং ও উদ্ধৃতি ট্র্যাকিং, হুবহু পিন করা নিয়ম, ব্রাঞ্চ-সচেতন শুরুর প্রসঙ্গ, লেখার সময় বিরোধ যাচাই, সেশনের হ্যান্ডঅফ নোট, এবং `/memory page` ব্রাউজার গ্রাফ।
 - **কম্পাইলার, AST ও DAP ডিবাগিং টুল:** LSP কোড ইন্টেলিজেন্স ও পূর্বরূপ-সহ রিফ্যাক্টর (`LspRead`, `LspRename`, `LspMoveSymbol`, `LspMoveFile`, `LspCodeAction`, `LspFormat`), 57 ভাষার tree-sitter AST কাঠামোগত সার্চ ও রিরাইট (`AstSearch`, `AstEdit`), অন্তর্নির্মিত Debug Adapter Protocol (`Debug`) ডিবাগার (`debugpy`, `js-debug`, `lldb`, `gdb`, `dlv`), যা ব্যর্থ Python, Node, Go ও Rust টেস্টের ভেতরে ধাপে ধাপে ঢুকতে দেয়, এবং স্থায়ী Python ও JavaScript `Eval` সেল।
@@ -175,7 +175,7 @@ runtime না থাকলে লঞ্চার একটি ত্রুট�
 - **Health Check** ইনস্টলেশন যাচাই করে।
 - **Saturn Scheduler** সেশন শিডিউল করে। দেখুন [docs/SATURN.md](../SATURN.md)।
 - **Logins** প্রদানকারীর অ্যাকাউন্ট সংযুক্ত করে।
-- **Session Concourse** বর্তমান প্রকল্পের সেশন তালিকা খোলে।
+- **Session Manager** বর্তমান প্রকল্পের সেশন তালিকা খোলে।
 - **Sessions · Projects** একটি সেশন বা রিপোজিটরি বেছে নিতে দেয়।
 
 মেনু এন্ট্রিগুলো হোম স্ক্রিনের ওপরে খোলে, এবং `Esc` আপনার বাছাই করা এন্ট্রিতে ফিরিয়ে আনে। সেশন তালিকা আলাদা একটি স্ক্রিনে খোলে, যা `Shift+→` দিয়েও পাওয়া যায়। একটি prompt আর্গুমেন্ট, `--continue` বা `--resume` সরাসরি চ্যাটে নিয়ে যায়।
@@ -186,7 +186,7 @@ Boot Menu-এর Performance বিভাগে একটি Motion সেটি
 
 Agents-এর অধীনে Crewmates সুইচ ঠিক করে নতুন সেশন Crewmate টুল পাবে কিনা। সুইচটি বন্ধ করলে টুলটি সরে যায়; সেই ধরনের কাজ শুরু করার চেষ্টা একই ব্যাখ্যা ফেরত দেয়। সেশনের ভেতরে `/crewmates on|off` পরের টার্ন-সীমায় সেটিং বদলায়।
 
-## দৈনন্দিন কাজের ধারা: Session Concourse, git worktree ও crewmate
+## দৈনন্দিন কাজের ধারা: Session Manager, git worktree ও crewmate
 
 ### সেশন শুরু ও worktree আলাদা রাখা
 
@@ -208,7 +208,7 @@ Agents-এর অধীনে Crewmates সুইচ ঠিক করে নত�
 
 সব চ্যাট বন্ধ করলে আপনি হোম স্ক্রিনে ফিরে যান। শুধু হোম স্ক্রিন ও চ্যাট দেখতে, সেশন তালিকা ছাড়া, `--chat` ব্যবহার করুন। `--concourse-off` এই পছন্দটি পরবর্তী চালানোর জন্য সংরক্ষণ করে; `--concourse-on` বা `/config` এটি আবার চালু করে।
 
-### Session Concourse-এ সেশন পরিচালনা
+### Session Manager-এ সেশন পরিচালনা
 
 হোম স্ক্রিন থেকে `/concourse` বা `Shift+→` দিয়ে সেশন তালিকা খুলুন। এতে প্রথমে বর্তমান প্রকল্পের চলমান সেশনগুলো দেখায়, তারপর চালু নেই এমন সংরক্ষিত চ্যাট, নতুনগুলো আগে।
 

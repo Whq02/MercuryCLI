@@ -407,7 +407,7 @@ export function saturnFormDetailLines(
   );
   lines.push(form.opening !== null ? 'born-working: the opening mission is its first turn' : 'born-waiting: it appears and waits');
   lines.push('');
-  lines.push(...wrapPlain('at fire time the session appears on the concourse, receipted "born by schedule"', DETAIL_W));
+  lines.push(...wrapPlain('at fire time the session appears in the Session Manager, receipted "born by schedule"', DETAIL_W));
   return lines;
 }
 

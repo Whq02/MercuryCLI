@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import React from 'react'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
@@ -114,16 +114,47 @@ export async function composedRowsOf(rows: readonly Message[]) {
   return composeTranscript({ normalized: normalizeMessages([...rows]).filter(isNotEmptyMessage), syntheticStreamingRows: [], verbose: false, fullscreen: true, isTranscriptMode: false, truncateTranscript: false, tools: [], inProgressToolUseIDs: new Set() })
 }
 
-export async function frameOf(rows: readonly Message[], columns: number): Promise<string> {
+export function keptCopy(home: string, file: string, label: string): string {
+  const dir = join(home, 'marks', label)
+  mkdirSync(dir, { recursive: true })
+  const parts = join(dirname(file), basename(file, '.jsonl'))
+  if (existsSync(parts)) cpSync(parts, join(dir, basename(file, '.jsonl')), { recursive: true })
+  cpSync(file, join(dir, basename(file)))
+  return join(dir, basename(file))
+}
+
+export async function mirrorOf(file: string, cap = 500) {
+  const { openWorkerTranscript } = await import('../../src/screen/concourse-model/workerTranscript.ts')
+  const { deriveTranscriptRows, foldWorkerRecord, mergeFoldedMessages } = await import('../../src/screen/concourse/workerTranscriptFold.ts')
+  let list: Message[] = []
+  let seq = 0
+  openWorkerTranscript(file, (records, rewound) => {
+    function* folded(): Generator<Message> {
+      for (const record of records) {
+        const message = foldWorkerRecord(record, `attach-e${seq++}`)
+        if (message !== null) yield message
+      }
+    }
+    list = mergeFoldedMessages(rewound ? [] : list, folded(), cap)
+  }, cap)
+  return { list, ...deriveTranscriptRows(list, []) }
+}
+
+type Composition = Pick<Awaited<ReturnType<typeof composedRowsOf>>, 'collapsed' | 'lookups'>
+
+export async function mounted(composition: Composition, columns: number): Promise<string> {
   const { renderToString } = await import('../../src/screen/renderer/staticRender.tsx')
   const { Box } = await import('../../src/screen/themedRenderer.ts')
   const { AppStateProvider } = await import('../../src/screen/app-state/AppState.tsx')
   const { MessageRow } = await import('../../src/screen/messages/MessageRow.tsx')
-  const composition = await composedRowsOf(rows)
   const body = React.createElement(Box, { flexDirection: 'column' }, ...composition.collapsed.map((message, index) => React.createElement(MessageRow, {
     key: message.uuid, message, isUserContinuation: false, hasContentAfter: index < composition.collapsed.length - 1, tools: [], verbose: false,
     inProgressToolUseIDs: new Set<string>(), streamingToolUseIDs: new Set<string>(), screen: 'prompt', canAnimate: false, lastThinkingBlockId: null, latestBashOutputUUID: null,
     columns, isLoading: false, lookups: composition.lookups,
   })))
   return stripVTControlCharacters(await renderToString(React.createElement(AppStateProvider, { children: body }), columns))
+}
+
+export async function frameOf(rows: readonly Message[], columns: number): Promise<string> {
+  return mounted(await composedRowsOf(rows), columns)
 }

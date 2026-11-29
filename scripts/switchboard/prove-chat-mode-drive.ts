@@ -323,7 +323,7 @@ console.log('P4 — --chat: /crewmates answers the sentence, /sessions opens, /c
       g(COMPOSER, '/crewmates', { awaitSettleTicks: 4 }),
       { afterPrevTicks: 3, data: '\r' },
       { afterPrevTicks: 2, data: '\r' },
-      g('opens a Session Concourse surface', '', { mark: 'party', awaitSettleTicks: 3 }),
+      g('opens a Session Manager surface', '', { mark: 'party', awaitSettleTicks: 3 }),
       { afterPrevTicks: 3, data: '/sessions' },
       { afterPrevTicks: 3, data: '\r' },
       g(MANAGER_FOOTER, '', { mark: 'sessions', awaitSettleTicks: 3 }),
@@ -342,11 +342,11 @@ console.log('P4 — --chat: /crewmates answers the sentence, /sessions opens, /c
   printFrame('p4 (after the three commands)', c.lines)
   const party = markText(c, 'party')
   const partyFlat = paneFlat(party)
-  check('P4 /crewmates typed in the plain world answers the router\'s sentence (off in this boot (--chat), a plain boot has it)', partyFlat.includes('The /crewmates command opens a Session Concourse surface') && partyFlat.includes('the Session Concourse is off in this boot (--chat)') && partyFlat.includes('a plain mercury boot has it.'), party.split('\n').filter(l => /crewmates|Concourse|this boot/i.test(l)).join(' | ').slice(0, 300))
+  check('P4 /crewmates typed in the plain world answers the router\'s sentence (off in this boot (--chat), a plain boot has it)', partyFlat.includes('The /crewmates command opens a Session Manager surface') && partyFlat.includes('the Session Manager is off in this boot (--chat)') && partyFlat.includes('a plain mercury boot has it.'), party.split('\n').filter(l => /crewmates|Session Manager|this boot/i.test(l)).join(' | ').slice(0, 300))
   check('P4 POISON absent: never "Unknown skill", never the generic enablement line, no crash', !c.text.includes('Unknown skill') && !c.text.includes('exists but is not enabled') && !c.text.includes('Mercury exited on an error'))
   check('P4 /sessions opens the session manager (the plain CLI\'s own — not gated with the concourse)', markText(c, 'sessions').includes(MANAGER_FOOTER), firstRows(markText(c, 'sessions')))
   const configFlat = paneFlat(markText(c, 'config'))
-  check('P4 /config carries the Session concourse row saying "off this boot (--chat)", and its note names the next plain boot', configFlat.includes('Session concourse') && configFlat.includes('off this boot (--chat)') && configFlat.includes('the switch governs the next plain `mercury` boot'), markText(c, 'config').split('\n').filter(l => /concourse|this boot/i.test(l)).join(' | ').slice(0, 300))
+  check('P4 /config, searched by the old words a user typed, carries the Session Manager row saying "off this boot (--chat)", and its note names the next plain boot', configFlat.includes('Session Manager') && configFlat.includes('off this boot (--chat)') && configFlat.includes('the switch governs the next plain `mercury` boot'), markText(c, 'config').split('\n').filter(l => /concourse|Session Manager|this boot/i.test(l)).join(' | ').slice(0, 300))
   check('P4 the chat is still the frame after the dialogs close (the composer is live on the post-esc frame itself)', markText(c, 'closed').includes(COMPOSER), firstRows(markText(c, 'closed')))
   reapHome(home)
 }

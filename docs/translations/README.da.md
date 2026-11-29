@@ -8,7 +8,7 @@ Websted: [mercury-cli.ai](https://mercury-cli.ai) · Repository: [github.com/Whq
 
 En agent læser og redigerer filer, kører shell-kommandoer, gennemgår tests og debuggere trin for trin og kontrollerer resultaterne. Du vælger modeludbyderen, modellen og hvad agenten må gøre:
 
-- **Multisession-Concourse og isolerede worktrees:** kør flere sessioner side om side på Session Concourse (`/concourse`), og delegér parallelt arbejde til crewmates på tværs af udbydere (`Crewmate`) i isolerede `git worktree`-checkouts med leases på projektfiler, så parallelle agenter ikke overskriver hinanden.
+- **Multisession-Concourse og isolerede worktrees:** kør flere sessioner side om side på Session Manager (`/concourse`), og delegér parallelt arbejde til crewmates på tværs af udbydere (`Crewmate`) i isolerede `git worktree`-checkouts med leases på projektfiler, så parallelle agenter ikke overskriver hinanden.
 - **23 modeludbydere, `/llmhost` og `/localsetup`:** hold alle 23 udbydere logget ind samtidig (OpenAI, Anthropic, Google Gemini, DeepSeek, Moonshot/Kimi, Z.AI/GLM, OpenRouter, Hugging Face, xAI/Grok, Meta/Muse, Mistral, Nous Portal, OpenCode Zen, Qwen, MiniMax, Together AI, Cohere, Groq, Cerebras, Fireworks AI, Melious AI, OrcaRouter, Devin), og skift udbyder og model midt i en chat. Åbn `/llmhost` for at vælge en model, kontrollere dens kvantisering, opdelingen `conversations × context` og thinking-niveauet og køre den på en lejet GPU (Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda eller DigitalOcean), på din egen computer (`mercury host`) eller på en eksisterende server. Kør en lokal model på TensorFold med `/tensorfold` ([docs/TENSORFOLD.md](../TENSORFOLD.md)), eller kør `/localsetup` for at installere eller forbinde Ollama sammen med LM Studio, vLLM og llama.cpp.
 - **Mneme hybrid RAG-projekthukommelse:** bruger en semantisk embedding-model på 118 MB, BGE (`bge-base-en-v1.5`), der kører lokalt på enheden, sammen med BM25-ordrangering og citatsporing, ordrette fastgjorte regler, branch-bevidst opstartskontekst, modsigelsestjek ved skrivning, overleveringsnoter mellem sessioner og browsergrafen `/memory page`.
 - **Værktøjer til compiler, AST og DAP-debugging:** forbinder LSP-kodeintelligens og refaktoreringer med forhåndsvisning (`LspRead`, `LspRename`, `LspMoveSymbol`, `LspMoveFile`, `LspCodeAction`, `LspFormat`), strukturel søgning og omskrivning i AST for 57 sprog med tree-sitter (`AstSearch`, `AstEdit`), en indbygget debugger efter Debug Adapter Protocol (`Debug`) (`debugpy`, `js-debug`, `lldb`, `gdb`, `dlv`) til at træde ind i fejlende Python-, Node-, Go- og Rust-tests, samt vedvarende Python- og JavaScript-celler med `Eval`.
@@ -175,7 +175,7 @@ En normal interaktiv start åbner startskærmen. Den har ti menupunkter, hvor Co
 - **Health Check** kontrollerer installationen.
 - **Saturn Scheduler** planlægger sessioner. Se [docs/SATURN.md](../SATURN.md).
 - **Logins** forbinder udbyderkonti.
-- **Session Concourse** åbner det aktuelle projekts sessionsliste.
+- **Session Manager** åbner det aktuelle projekts sessionsliste.
 - **Sessions · Projects** lader dig vælge en session eller et repository.
 
 Menupunkter åbner sig over startskærmen, og `Esc` fører dig tilbage til det punkt, du valgte. Sessionslisten åbnes på en separat skærm, som også kan nås med `Shift+→`. Et prompt-argument, `--continue` eller `--resume` fører dig direkte til chatten.
@@ -186,7 +186,7 @@ Boot Menu'ens sektion Performance indeholder indstillingen Motion: `auto`, `full
 
 Under Agents bestemmer kontakten Crewmates, om nye sessioner får værktøjet Crewmate. Når du slår kontakten fra, fjernes værktøjet; forsøg på at starte den slags arbejde giver den samme forklaring. Inde i en session ændrer `/crewmates on|off` indstillingen ved den næste turgrænse.
 
-## Den daglige arbejdsgang: Session Concourse, git-worktrees og crewmates
+## Den daglige arbejdsgang: Session Manager, git-worktrees og crewmates
 
 ### Start en session og isolér worktrees
 
@@ -208,7 +208,7 @@ Gennemgå ændringer med `/diff`, efter kilde, fil og hunk. `! <command>` kører
 
 Når du lukker alle chats, vender du tilbage til startskærmen. Brug `--chat` for kun startskærmen og chatten uden sessionslisten. `--concourse-off` gemmer den præference til kommende opstarter; `--concourse-on` eller `/config` slår den til igen.
 
-### Administration af sessioner på Session Concourse
+### Administration af sessioner på Session Manager
 
 Åbn sessionslisten med `/concourse` eller `Shift+→` fra startskærmen. Den viser først det aktuelle projekts kørende sessioner, efterfulgt af gemte chats, der ikke kører, nyeste først.
 

@@ -317,7 +317,7 @@ export function BootSplashScreen(): React.ReactNode {
         run: () => ((modelDefaultDoor ? setModelDefaultOpen(true) : setSettingsOpen(true)), null),
       },
       { key: 's', hint: 'menu', run: (): null => (setSettingsOpen(true), null) },
-      ...(chatBoot ? [] : [{ key: 'o', hint: 'concourse', run: (): null => (enterConcourse(), null) }]),
+      ...(chatBoot ? [] : [{ key: 'o', hint: 'sessions', run: (): null => (enterConcourse(), null) }]),
     ],
     unavailable: r => r.dim === true,
     reasonUnavailable: r => r.ctx,

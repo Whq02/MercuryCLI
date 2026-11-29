@@ -8,7 +8,7 @@ files · orchard     │ │ / Search settings…                               
   ↵ browse          │ │                                                                          │ │
                     │ │ › Auto-compact                      on                                   │ │
 usage               │ │   Auto-compact window               auto                                 │ │
-  spend —           │ │   Session concourse                 on                                   │ │
+  spend —           │ │   Session Manager                   on                                   │ │
   ctx — · —         │ │   Seats                             17 · this machine's reading          │ │
   health — run…     │ │   Tips                              on                                   │ │
                     │ │   Reduced motion                    off                                  │ │

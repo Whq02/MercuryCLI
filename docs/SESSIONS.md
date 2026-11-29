@@ -2,10 +2,10 @@
 
 A session owns its conversation, model, permission mode, workspace and
 running work, hosted by the background daemon across the home screen, chat and
-Session Concourse.
+Session Manager.
 
 The session is the unit; every screen is a view. It survives
-whatever screen is looking at it (the chat, the Session Concourse board, a
+whatever screen is looking at it (the chat, the Session Manager, a
 live tile and the home screen render sessions and never store their state).
 This page explains how sessions are started, focused, closed and resumed, how
 the folder you start in becomes a project, and the boot switches that shape
@@ -44,7 +44,7 @@ Pressing `m` on the home screen opens the default model and effort picker whenev
 **SAMPLES** (`Samples`), **AGENTS** (`Crewmates`, `Crewmates while
 backgrounded`, `JEV`), **MISCELLANEOUS** (`Launch animation`, `Godot language
 lanes`, `Godot control surface (VULCAN)`, `Unity dev lanes`, `Blender dev
-lanes`, `Aseprite dev lanes`, `Cap failover posture`, `Session Concourse at
+lanes`, `Aseprite dev lanes`, `Cap failover posture`, `Session Manager at
 boot`, `Seats`), and **PERFORMANCE** (`Motion`). The Boot Menu's Performance
 section includes a Motion setting: `auto`, `full`, `reduced` or `off`. It
 controls idle animation in the interface and is also available in `/config`. Browsing these screens does not create a chat. A chat opens when you choose New Session, Continue Last Session, or a session on the board.
@@ -57,7 +57,7 @@ opens the board when more than one session is live or one is waiting on you).
 ## The strip walks only the screens that exist
 
 `Shift+←` and `Shift+→` move between the screens that exist, and nothing
-else. A fresh boot has two: the home screen and the Session Concourse
+else. A fresh boot has two: the home screen and the Session Manager
 (`Shift+→` from the home screen opens the board, and `Shift+→` from the board moves
 nothing when there is no chat open). The chat joins the strip the moment a session is focused (`Enter` on
 New Session, `Enter` on a board row, or a resume) and leaves it when the last chat
@@ -100,7 +100,7 @@ that started it when that session ends in order), given the goal and its
 criteria, the
 turn's closing words, an itemised completion among them when the model wrote
 one (one numbered line per criterion naming its evidence, then the
-`<<<GOAL-MET>>>` line, elided on screen in the chat and concourse live tiles
+`<<<GOAL-MET>>>` line, elided on screen in the chat and Session Manager live tiles
 while kept in the transcript), the turn's tool calls and the verification
 record, never the conversation; it answers `met`, `not yet` or `impossible` with
 a one-line reason (an answer that is not exactly that JSON counts as `not yet`;
@@ -136,7 +136,7 @@ board in the project the board shows, focused at once.
 When every session slot is taken, the launch waits up to 20 seconds for one to free
 and starts automatically when it does; otherwise the home screen reports how many live
 sessions hold the slots and how to free one (stop or
-park a session on the Session Concourse, or raise the ceiling with `/seats N`),
+park a session in the Session Manager, or raise the ceiling with `/seats N`),
 and pressing `Enter` waits again.
 The board's door row (the empty board's entry, and the first row above the
 sessions once there are any) names the model and the effort the next
@@ -278,7 +278,7 @@ session yourself (a typed name outranks and outlives the generated title), and a
 bare `/title` asks the model to generate one again; `r` on a board row
 renames it there. The worker id appears only in the detail column and never as a
 session's title. `/rename <words>` names the session from the
-chat. The name lives in the terminal's title, on the concourse and in
+chat. The name lives in the terminal's title, in the Session Manager and in
 `/sessions`; the chat itself paints no title row.
 
 ## The focused chat
@@ -517,16 +517,16 @@ other mode), and a turn that ends on a question nobody could answer ends
 `blocked` with the question quoted on its outcome row, which is how a script
 tells stuck from done.
 
-The Session Concourse row of a headless session leads its NOW cell with the
+The Session Manager row of a headless session leads its NOW cell with the
 word `headless`; a session's own `mercury://seat` reference names its kind in
 its posture line. A session record that carries no kind runs as headless
 until the session is resumed from the screen.
 
-## The concourse shows the project you are in
+## The Session Manager shows the project you are in
 
 `/concourse`, the home screen's Session Manager row, or `Shift+→` from the
-home screen opens the Session Concourse: the control board for the project
-you are in, and its resume screen. On the first visit to the Session Concourse,
+home screen opens the Session Manager: the control board for the project
+you are in, and its resume screen. On the first visit to the Session Manager,
 a one-time `"FIRST BOOT — capacity check"` dialog asks whether to probe the
 machine's cores, available memory, and running agent CLIs to size how many
 parallel sessions fit (`"y run it once"` or `"n no probe — the machine's own
@@ -856,7 +856,7 @@ the current size and the limit in **State cleanup**. Pruned backups cannot be re
 ## `mercury --chat`
 
 Passing `--chat` opens only the home screen and the chat, without the Session
-Concourse board on the navigation strip or the Session Manager row on the
+Manager on the navigation strip or the Session Manager row on the
 home screen (New Session is the entry point). A `--chat` launch
 opens on the home screen like a bare launch, and pressing `Enter` on New Session starts the chat.
 From the chat, `Shift+←` returns to the home screen directly and `Shift+→` moves nothing;
@@ -866,15 +866,15 @@ no chat open"` otherwise, alongside the same `m to select model-default` shortcu
 
 ## `mercury --concourse-off`
 
-`--concourse-off` turns the Session Concourse off for this and every later
+`--concourse-off` turns the Session Manager off for this and every later
 launch through the saved `concourseEnabled` setting in the global config (absent
 reads as on), written only by this flag and the `/config` row "Session
-concourse", and never overwritten by visiting `/concourse`.
+Manager", and never overwritten by visiting `/concourse`.
 `--concourse-on` or that `/config` row turns it back on; with both flags on one
 command line, the later one wins.
 
 With it off, the navigation strip has only the home screen and
-the chat, with no concourse stop (`Shift+→` walks only screens that exist). The
+the chat, with no Session Manager stop (`Shift+→` walks only screens that exist). The
 live view of your sessions remains available through the
 home screen's Session Manager row or `/concourse`. It shows the rows and their tiles with `Enter` to open one and no composer or new-session tab.
 

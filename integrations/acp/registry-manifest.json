@@ -1,6 +1,7 @@
 {
   "$comment": "The ACP agent manifest for `mercury acp` — the same command every ACP client is configured with. Not submitted to a registry (publish: false); the fields describe the live entry point.",
   "name": "mercury",
+  "registryId": "mercury-cli",
   "displayName": "Mercury",
   "description": "Mercury — a terminal harness for software development, exposing its full session machinery over the Agent Client Protocol (v1)",
   "command": "mercury",

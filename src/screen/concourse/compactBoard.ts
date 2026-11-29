@@ -169,7 +169,7 @@ export function compactBoardTitle(rows: ReadonlyArray<{ state: string; door?: un
     if (RUNNING_STATES.has(r.state)) running += 1
     else if (FINISHED_STATES.has(r.state)) finished += 1
   }
-  return `Session Concourse · ${running} running · ${finished} finished`
+  return `Session Manager · ${running} running · ${finished} finished`
 }
 
 export const COMPACT_DOOR_NOTE = 'start a new chat to message here'

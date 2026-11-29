@@ -169,7 +169,7 @@ export const modelInputSchema = lazySchema(() => {
     toTarget: f.toTarget.describe('drag: destination target instead of toX/toY.'),
     until: f.until.describe('wait: text/title/url substring, role/name, dialog:true or focus role; gone waits for removal.'),
     count: f.count.describe('click: 1–3.'),
-    region: f.region.describe('Capture box in last-screenshot pixels.'),
+    region: f.region.describe('Capture box in pixels of the last screenshot that was not a region.'),
     scope: f.scope.describe('Tree scope: window (default); app adds its other windows.'),
     verify: f.verify.describe('Diff trees after act (reports change, not task success).'),
     captcha: f.captcha.describe('Ask operator before acting on a visible challenge.'),

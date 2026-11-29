@@ -8,7 +8,7 @@ Strona: [mercury-cli.ai](https://mercury-cli.ai) · Repozytorium: [github.com/Wh
 
 Agent czyta i edytuje pliki, uruchamia polecenia powłoki, przechodzi krok po kroku przez testy i debuggery, a następnie sprawdza wyniki. Ty wybierasz dostawcę modeli, model i to, co agent może robić:
 
-- **Wiele sesji w Session Concourse i izolowane worktree:** uruchamiaj kilka sesji obok siebie w Session Concourse (`/concourse`) i deleguj równoległą pracę crewmate'om od różnych dostawców (`Crewmate`) w izolowanych kopiach roboczych `git worktree`, z dzierżawami plików projektu, dzięki którym równolegli agenci nie nadpisują sobie nawzajem pracy.
+- **Wiele sesji w Session Manager i izolowane worktree:** uruchamiaj kilka sesji obok siebie w Session Manager (`/concourse`) i deleguj równoległą pracę crewmate'om od różnych dostawców (`Crewmate`) w izolowanych kopiach roboczych `git worktree`, z dzierżawami plików projektu, dzięki którym równolegli agenci nie nadpisują sobie nawzajem pracy.
 - **23 dostawców modeli, `/llmhost` i `/localsetup`:** utrzymuj wszystkich 23 dostawców zalogowanych jednocześnie (OpenAI, Anthropic, Google Gemini, DeepSeek, Moonshot/Kimi, Z.AI/GLM, OpenRouter, Hugging Face, xAI/Grok, Meta/Muse, Mistral, Nous Portal, OpenCode Zen, Qwen, MiniMax, Together AI, Cohere, Groq, Cerebras, Fireworks AI, Melious AI, OrcaRouter, Devin) i zmieniaj dostawcę oraz model w trakcie czatu. Otwórz `/llmhost`, aby wybrać model, sprawdzić jego kwantyzację, podział `conversations × context` i poziom myślenia, a następnie uruchomić go na wynajętym GPU (Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda lub DigitalOcean), na własnym komputerze (`mercury host`) albo na istniejącym serwerze. Uruchom lokalny model w TensorFold za pomocą `/tensorfold` ([docs/TENSORFOLD.md](../TENSORFOLD.md)), albo uruchom `/localsetup`, aby zainstalować Ollama lub podłączyć ją obok LM Studio, vLLM i llama.cpp.
 - **Pamięć projektu Mneme, hybrydowy RAG:** używa działającego lokalnie semantycznego modelu embeddingów BGE o rozmiarze 118 MB (`bge-base-en-v1.5`) z rankingiem słów BM25, śledzeniem cytowań, przypiętymi regułami zapisanymi dosłownie, kontekstem startowym zależnym od gałęzi, kontrolami sprzeczności w chwili zapisu, notatkami przekazania między sesjami oraz przeglądarką grafu `/memory page`.
 - **Narzędzia kompilatora, AST i debugowania DAP:** łączy inteligencję kodu LSP i refaktoryzacje z podglądem (`LspRead`, `LspRename`, `LspMoveSymbol`, `LspMoveFile`, `LspCodeAction`, `LspFormat`), wyszukiwanie i przepisywanie drzewa składni tree-sitter dla 57 języków (`AstSearch`, `AstEdit`), wbudowany debugger Debug Adapter Protocol (`Debug`) (`debugpy`, `js-debug`, `lldb`, `gdb`, `dlv`) do krokowego wchodzenia w nieudane testy w Pythonie, Node, Go i Rust oraz trwałe komórki `Eval` w Pythonie i JavaScripcie.
@@ -175,7 +175,7 @@ Zwykłe interaktywne uruchomienie otwiera ekran główny. Ma dziesięć pozycji 
 - **Health Check** sprawdza instalację.
 - **Saturn Scheduler** planuje sesje. Zobacz [docs/SATURN.md](../SATURN.md).
 - **Logins** łączy konta dostawców.
-- **Session Concourse** otwiera listę sesji bieżącego projektu.
+- **Session Manager** otwiera listę sesji bieżącego projektu.
 - **Sessions · Projects** pozwala wybrać sesję albo repozytorium.
 
 Pozycje menu otwierają się nad ekranem głównym, a `Esc` wraca do wybranej pozycji. Lista sesji otwiera się na osobnym ekranie, dostępnym także przez `Shift+→`. Argument promptu, `--continue` lub `--resume` prowadzi bezpośrednio do czatu.
@@ -186,7 +186,7 @@ Sekcja Performance w Boot Menu zawiera ustawienie Motion: `auto`, `full`, `reduc
 
 W sekcji Agents przełącznik Crewmates decyduje, czy nowe sesje dostają narzędzie Crewmate. Wyłączenie przełącznika usuwa to narzędzie; próby uruchomienia tego typu pracy zwracają to samo wyjaśnienie. W sesji `/crewmates on|off` zmienia to ustawienie na granicy następnej tury.
 
-## Codzienny rytm: Session Concourse, worktree git i crewmates
+## Codzienny rytm: Session Manager, worktree git i crewmates
 
 ### Rozpoczynanie sesji i izolowanie worktree
 
@@ -208,7 +208,7 @@ Zmiany przejrzysz poleceniem `/diff`, według źródła, pliku i hunka. `! <comm
 
 Zamknięcie wszystkich czatów przenosi na ekran główny. Użyj `--chat`, aby mieć tylko ekran główny i czat, bez listy sesji. `--concourse-off` zapisuje tę preferencję na przyszłe uruchomienia; `--concourse-on` lub `/config` ją ponownie włącza.
 
-### Zarządzanie sesjami w Session Concourse
+### Zarządzanie sesjami w Session Manager
 
 Listę sesji otwórz poleceniem `/concourse` albo `Shift+→` z ekranu głównego. Najpierw pokazuje działające sesje bieżącego projektu, a następnie zapisane czaty, które nie działają, od najnowszego.
 

@@ -28,7 +28,7 @@ delete process.env.MERCURY_HOME
 delete process.env.MERCURY_FAULT_INJECT
 delete process.env.MERCURY_CONCOURSE_WORKER
 
-const PLAIN = 'the cleared session is still running — park it from the Session Concourse'
+const PLAIN = 'the cleared session is still running — park it from the Session Manager'
 const HINT =
   'change: the park road in src/daemon/concourse-workers/park.ts (retireConcourseSession, parkConcourseSession) and its own retry of a refused save in src/daemon/concourse-workers/store.ts, the fence in src/daemon/runner-link/runnerQuiescence.ts, or the receipt of clearFocusedSession in src/daemon/switchboard/hopIntoSession.ts'
 let failures = 0

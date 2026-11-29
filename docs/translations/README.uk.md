@@ -8,7 +8,7 @@ Mercury CLI (mercury-cli.ai, npm-пакет `mercury-tech-cli`) запускає
 
 Агент читає і редагує файли, виконує shell-команди, покроково проходить тести та налагоджувачі й перевіряє результати. Ви обираєте провайдера моделей, саму модель і те, що агенту дозволено робити:
 
-- **Кілька сесій у Concourse та ізольовані worktrees:** запускайте кілька сесій поруч у Session Concourse (`/concourse`) і доручайте паралельну роботу crewmates (напарникам, `Crewmate`) від різних провайдерів в ізольованих робочих копіях `git worktree` з орендою файлів проєкту, щоб паралельні агенти не перезаписували роботу одне одного.
+- **Кілька сесій у Session Manager та ізольовані worktrees:** запускайте кілька сесій поруч у Session Manager (`/concourse`) і доручайте паралельну роботу crewmates (напарникам, `Crewmate`) від різних провайдерів в ізольованих робочих копіях `git worktree` з орендою файлів проєкту, щоб паралельні агенти не перезаписували роботу одне одного.
 - **23 провайдерів моделей, `/llmhost` і `/localsetup`:** тримайте всіх 23 провайдерів підключеними одночасно (OpenAI, Anthropic, Google Gemini, DeepSeek, Moonshot/Kimi, Z.AI/GLM, OpenRouter, Hugging Face, xAI/Grok, Meta/Muse, Mistral, Nous Portal, OpenCode Zen, Qwen, MiniMax, Together AI, Cohere, Groq, Cerebras, Fireworks AI, Melious AI, OrcaRouter, Devin) і перемикайте провайдерів та моделі прямо в чаті. Відкрийте `/llmhost`, щоб обрати модель, перевірити її квантизацію, розподіл `conversations × context` і рівень міркувань, а також запустити її на орендованому GPU (Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda або DigitalOcean), на власному комп’ютері (`mercury host`) або на наявному сервері. Запустіть локальну модель на TensorFold за допомогою `/tensorfold` ([docs/TENSORFOLD.md](../TENSORFOLD.md)), або виконайте `/localsetup`, щоб встановити чи підключити Ollama разом із LM Studio, vLLM і llama.cpp.
 - **Гібридна RAG-пам’ять проєкту Mneme:** використовує семантичну модель ембедингів BGE на 118 МБ, що працює на пристрої (`bge-base-en-v1.5`), ранжування слів за BM25, відстеження цитувань, закріплені правила дослівно, стартовий контекст з урахуванням гілки, перевірки суперечностей під час запису, нотатки передачі між сесіями та граф у браузері, що відкривається командою `/memory page`.
 - **Інструменти компілятора, AST і налагодження DAP:** підключає аналіз коду через LSP та рефакторинги з попереднім переглядом (`LspRead`, `LspRename`, `LspMoveSymbol`, `LspMoveFile`, `LspCodeAction`, `LspFormat`), структурний пошук і переписування за AST tree-sitter для 57 мов (`AstSearch`, `AstEdit`), вбудований налагоджувач за Debug Adapter Protocol (`Debug`) з адаптерами (`debugpy`, `js-debug`, `lldb`, `gdb`, `dlv`) для покрокового налагодження тестів, що падають, на Python, Node, Go і Rust, а також постійні комірки `Eval` на Python і JavaScript.
@@ -175,7 +175,7 @@ echo 'export PATH="$HOME/.mercury/bin:$PATH"' >> ~/.zshrc
 - **Health Check** перевіряє встановлення.
 - **Saturn Scheduler** планує сесії. Див. [docs/SATURN.md](../SATURN.md).
 - **Logins** підключає облікові записи провайдерів.
-- **Session Concourse** відкриває список сесій поточного проєкту.
+- **Session Manager** відкриває список сесій поточного проєкту.
 - **Sessions · Projects** дає змогу обрати сесію або репозиторій.
 
 Пункти меню відкриваються поверх головного екрана, а `Esc` повертає до обраного пункту. Список сесій відкривається на окремому екрані, його також можна відкрити через `Shift+→`. Аргумент із промптом, `--continue` або `--resume` одразу переводить до чату.
@@ -186,7 +186,7 @@ echo 'export PATH="$HOME/.mercury/bin:$PATH"' >> ~/.zshrc
 
 У розділі Agents перемикач Crewmates визначає, чи отримують нові сесії інструмент Crewmate. Вимкнення перемикача прибирає цей інструмент; спроби запустити роботу цього типу повертають те саме пояснення. У сесії `/crewmates on|off` змінює це налаштування з наступного ходу.
 
-## Щоденний цикл: Session Concourse, git worktrees і crewmates
+## Щоденний цикл: Session Manager, git worktrees і crewmates
 
 ### Запуск сесії та ізоляція worktrees
 
@@ -208,7 +208,7 @@ echo 'export PATH="$HOME/.mercury/bin:$PATH"' >> ~/.zshrc
 
 Закриття всіх чатів повертає вас на головний екран. Використовуйте `--chat`, щоб залишити лише головний екран і чат, без списку сесій. `--concourse-off` зберігає цей вибір для майбутніх запусків; `--concourse-on` або `/config` знову вмикає його.
 
-### Керування сесіями в Session Concourse
+### Керування сесіями в Session Manager
 
 Відкрийте список сесій командою `/concourse` або через `Shift+→` з головного екрана. Спершу показуються запущені сесії поточного проєкту, далі збережені чати, які не запущені, — від найновіших до старих.
 

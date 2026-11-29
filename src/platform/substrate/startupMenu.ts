@@ -163,11 +163,11 @@ export const STARTUP_MENU: readonly MenuRow[] = [
     options: ['0'],
     defaultLabel: 'on',
     applicationClass: 'live',
-    summary: 'whether a session may spawn crewmates — off removes the Crewmate tool from its roster and closes every spawn road; the concourse itself keeps launching sessions',
+    summary: 'whether a session may spawn crewmates — off removes the Crewmate tool from its roster and closes every spawn road; the Session Manager itself keeps launching sessions',
     detail: {
       controls: "The crewmates switch of the sessions born after this choice. On (the default): the Crewmate tool is in the roster and the model delegates as it does today. Off: the Crewmate tool is absent from the roster — the model never sees it — and every road that would spawn a crewmate from inside the session (the tool, a skill fork, the fleet tools) answers one receipt naming /crewmates and this menu. Inside a session, /crewmates on|off (or this row, opened there) flips it at the next turn boundary — the tool leaves or rejoins the roster, reasoning restarts on the next turn, and a spawn already running finishes.",
       on: ['the Crewmate tool is in the roster; skills and the fleet tools may spawn', 'a running session flips it any time with /crewmates off'],
-      off: ['no Crewmate tool in the roster; every spawn road answers "crewmates are off for this session"', 'the concourse still launches sessions and crew seats', 'flip it back inside a session with /crewmates on'],
+      off: ['no Crewmate tool in the roster; every spawn road answers "crewmates are off for this session"', 'the Session Manager still launches sessions and crew seats', 'flip it back inside a session with /crewmates on'],
     },
   },
   {
@@ -283,22 +283,22 @@ export const STARTUP_MENU: readonly MenuRow[] = [
   },
   {
     env: 'MERCURY_CONCOURSE',
-    label: 'Session Concourse at boot',
+    label: 'Session Manager at boot',
     group: 'miscellaneous',
     kind: 'enum',
     options: ['auto', 'always'],
     defaultLabel: 'off',
     summary:
-      'where a plain boot LANDS — the Concourse itself stays on either way: Off lands the Boot face · Auto lands the Concourse board when sessions are live or waiting · Always makes the board the boot home',
+      'where a plain boot LANDS — the Session Manager itself stays on either way: Off lands the Boot face · Auto lands the Session Manager when sessions are live or waiting · Always makes the board the boot home',
     detail: {
       controls:
-        'Sets where a boot lands (`--concourse-off` controls whether the Session Concourse is enabled). Off (default): a plain `mercury` launch lands on the Boot face, with the Concourse at shift+← and a face row away; a prompt argument or `--continue`/`--resume` goes straight to the chat, leaving existing background sessions untouched. Auto: lands on the Concourse board when more than one session is live or one is waiting on you, otherwise the Boot face. Always: the Concourse board is the boot home. Resolution reads one bounded records summary before the chat mounts, with no daemon call or fleet discovery.',
+        'Sets where a boot lands (`--concourse-off` controls whether the Session Manager is enabled). Off (default): a plain `mercury` launch lands on the Boot face, with the Session Manager at shift+← and a face row away; a prompt argument or `--continue`/`--resume` goes straight to the chat, leaving existing background sessions untouched. Auto: lands on the Session Manager when more than one session is live or one is waiting on you, otherwise the Boot face. Always: the Session Manager is the boot home. Resolution reads one bounded records summary before the chat mounts, with no daemon call or fleet discovery.',
       on: [
-        'auto: >1 live session or a waiting question boots into the Concourse board',
-        'always: every boot lands on the Concourse board (the chat one shift+→ away)',
+        'auto: >1 live session or a waiting question boots into the Session Manager',
+        'always: every boot lands on the Session Manager (the chat one shift+→ away)',
         'existing sessions are never cancelled, hidden or mutated by any choice',
       ],
-      off: ['plain launches land the Boot face; the Concourse stays on — shift+← from the chat (or its face row) opens the board'],
+      off: ['plain launches land the Boot face; the Session Manager stays on — shift+← from the chat (or its face row) opens the board'],
     },
   },
 ] as const
