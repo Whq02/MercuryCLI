@@ -69,7 +69,7 @@ const contextOf = (rules: Rules = {}): Context => {
   const checkpointed: string[] = []
   return {
     messages: [],
-    options: { engineModel: 'claude-opus-4-8' },
+    options: { engineModel: 'claude-opus-4-8', tools: [ReadTool] },
     readFileState: createFileStateCacheWithSizeLimit(100),
     nestedMemoryAttachmentTriggers: new Set<string>(),
     dynamicSkillDirTriggers: new Set<string>(),
@@ -77,7 +77,7 @@ const contextOf = (rules: Rules = {}): Context => {
     updateFileHistoryState: () => {
       checkpointed.push('a checkpoint was taken')
     },
-    getAppState: () => ({ toolPermissionContext: rulesOf(rules) }),
+    getAppState: () => ({ toolPermissionContext: rulesOf(rules), sessionHooks: new Map() }),
     checkpointed,
   } as never
 }
@@ -123,6 +123,9 @@ const namesIn = (path: string): string[] => (existsSync(path) && statSync(path).
 const anchorOf = (answer: string): string => /\(anchor: ((?:fa|ra):[^)\s]+)\)/.exec(answer)?.[1] ?? '<the read gave no anchor>'
 
 const SERVICE = '# service\n\nname: app\nport: 80\nhost: a\nport: 80\n\n## Checks\n\n- typecheck\n\n## Notes\n\nend\n'
+const READ_LAW = 'Read the file before editing it — it exists and was not read in this session'
+const FAR_CANARY = 'CANARY-FAR-111'
+const GUARDED = `name=prod\nregion=eu\ntoken=${FAR_CANARY}\nowner=ops\n`
 
 async function pair(
   name: string,
@@ -229,7 +232,7 @@ async function edits(world: RemoteWorld): Promise<void> {
 
   section(`${name} · what an edit is refused for, in the words a local file gets`)
   const unread = await pair(name, dir, twins, 'unread.yml', SERVICE, 'unread', () => ({ old_string: 'host: a', new_string: 'host: b' }))
-  check(`${name}: a file that was not read`, unread.same && unread.bytesSame && unread.there.said.startsWith('THROWN ') && textAt(join(dir, 'unread.yml')) === SERVICE, tell(unread))
+  check(`${name}: a file that was not read`, unread.same && unread.bytesSame && unread.there.said.startsWith(`THROWN ${READ_LAW}`) && textAt(join(dir, 'unread.yml')) === SERVICE, tell(unread))
   const inPage = await pair(name, dir, twins, 'in-page.yml', SERVICE, { offset: 3, limit: 4 }, () => ({ old_string: 'host: a', new_string: 'host: b' }))
   check(`${name}: lines 3 to 6 read, an edit inside them goes through`, inPage.same && inPage.bytesSame && inPage.there.said.startsWith('The file '), tell(inPage))
   const outOfPage = await pair(name, dir, twins, 'out-of-page.yml', SERVICE, { offset: 3, limit: 2 }, () => ({ old_string: '- typecheck', new_string: '- build' }))
@@ -336,6 +339,37 @@ async function edits(world: RemoteWorld): Promise<void> {
   const store = await edit({ file_path: remote(join(STORE, 'runtime', 'current', 'mercury.mjs')), append: 'x' }, contextOf({ allow: ['Edit(ssh://box/**)'] }))
   check(`${name}: Mercury's own runtime on this machine is refused through the host`, store.said.startsWith('THROWN ') && store.said.includes('is refused') && textAt(join(STORE, 'runtime', 'current', 'mercury.mjs')) === 'the runtime\n', store.said)
   rmSync(join(STORE, 'runtime'), { recursive: true, force: true })
+
+  section(`${name} · a file that was never read keeps the read law here, whatever a Read of it would be let to do`)
+  const secrets = join(world.remoteHome, 'secrets')
+  mkdirSync(secrets, { recursive: true })
+  const guardedFile = (file: string): string => {
+    writeFileSync(join(secrets, file), GUARDED)
+    return join(secrets, file)
+  }
+  const swap = { old_string: 'region=eu', new_string: 'region=us' }
+  const keptOut = (answer: Said, file: string): boolean => answer.said.startsWith(`THROWN ${READ_LAW}`) && !answer.said.includes(FAR_CANARY) && !/^\s*\d+\t/m.test(answer.said) && textAt(file) === GUARDED
+  const told = (answer: Said): string => `readRunsUnasked in src/tools/edit/call/readKnowledge.ts keeps a file on another machine to the read law · ${answer.said}`
+  const byHome: Rules = { mode: 'sovereign', deny: ['Read(ssh://box/~/secrets/**)'] }
+  const byPath: Rules = { mode: 'sovereign', deny: [`Read(ssh://box${secrets}/**)`] }
+  const open = guardedFile('open.conf')
+  const unruled = await edit({ file_path: remote(open), ...swap }, contextOf({ mode: 'sovereign' }))
+  check(`${name}: with no rule, in a seat whose Read of it would run unasked, the edit is refused as on 1.1.1 and carries no line`, keptOut(unruled, open), told(unruled))
+  const homeRuled = guardedFile('home-ruled.conf')
+  const absolute = await edit({ file_path: remote(homeRuled), ...swap }, contextOf(byHome))
+  check(`${name}: a Read deny rule written by the home folder, the edit by the absolute path: no line of the file`, keptOut(absolute, homeRuled), told(absolute))
+  const pathRuled = guardedFile('path-ruled.conf')
+  const homeward = await edit({ file_path: 'ssh://box/~/secrets/path-ruled.conf', ...swap }, contextOf(byPath))
+  check(`${name}: a Read deny rule written by the absolute path, the edit by the home folder: no line of the file`, keptOut(homeward, pathRuled), told(homeward))
+  const behindLink = guardedFile('behind-link.conf')
+  symlinkSync(behindLink, join(dir, 'door.conf'))
+  const throughLink = await edit({ file_path: remote(join(dir, 'door.conf')), ...swap }, contextOf(byPath))
+  check(`${name}: a Read deny rule on the file, the edit through a link on the remote machine: no line of the file`, keptOut(throughLink, behindLink), told(throughLink))
+  const allowed = guardedFile('under-allow.conf')
+  const underAllow = await edit({ file_path: remote(allowed), ...swap }, contextOf({ allow: ['Read(ssh://box/**)', 'Edit(ssh://box/**)'], deny: byHome.deny }))
+  check(`${name}: the same rule in the default mode under allow rules for the host: no line of the file`, keptOut(underAllow, allowed), told(underAllow))
+  const shown = await read(remote(homeRuled), contextOf(byHome))
+  check(`${name}: and a Read of that path in such a seat is refused by the rule`, shown.startsWith('THROWN ') && shown.includes('is denied by the rule Read(ssh://box/~/secrets/**)') && !shown.includes(FAR_CANARY), shown)
 }
 
 async function raced(world: RemoteWorld): Promise<void> {

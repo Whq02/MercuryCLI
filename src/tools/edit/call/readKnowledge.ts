@@ -8,6 +8,7 @@ import { columnCutsOf, losslessReadCall, fileGeneration, recordLinesWritten, rec
 import { checkAnchor, formatAnchorFailure } from '../../engines/change-transaction/snapshotAnchor.js'
 import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.js'
 import { needsPowerShellBom } from '../../../platform/files/file.js'
+import { isRemotePath } from '../../../platform/remote-file-target/target.js'
 import { plural } from '../../../platform/text/strings.js'
 import type { FileState } from '../../../platform/files/fileStateCache.js'
 import { MAX_LINES_TO_READ, READ_TOOL_NAME } from '../../kit/names/read.js'
@@ -378,6 +379,7 @@ export function readKnowledge(
 }
 
 async function readRunsUnasked(context: ToolUseContext, path: string): Promise<boolean> {
+  if (isRemotePath(path)) return false
   const read = findToolByName(context.options.tools, READ_TOOL_NAME)
   if (read === undefined) return false
   const { decision } = await decideToolPermission(read, { file_path: path }, context)

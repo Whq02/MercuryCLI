@@ -31,6 +31,8 @@ const { ReadTool, MaxFileReadTokenExceededError } = await import('../../src/tool
 const { DEFAULT_MAX_OUTPUT_TOKENS } = await import('../../src/tools/read/call/fileReadLimits.ts')
 const { MAX_LINES_TO_READ } = await import('../../src/tools/kit/names/read.ts')
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
+const { addSessionHooks } = await import('../../src/integrations/event-hooks/sessionHooks.ts')
+const { getSessionId } = await import('../../src/boot/process-state/processState.ts')
 
 let failures = 0
 let checks = 0
@@ -220,7 +222,9 @@ section('G. a file never read refuses, changes on disk, and refuses again: no re
 section('S. a seat whose Read of the file would run unasked: a file never read lands with its lines; a windowed read on record whose file date moved stays refused as changed')
 {
   _resetSeenLinesForTesting()
-  const seat = (): Ctx =>
+  type SeatState = { toolPermissionContext: Record<string, unknown>; sessionHooks: Map<string, unknown> }
+  const freeState = (): SeatState => ({ toolPermissionContext: { ...getEmptyToolPermissionContext(), alwaysAllowRules: { session: [`Read(/${fixtures}/**)`] } }, sessionHooks: new Map() })
+  const seat = (state: SeatState = freeState(), agentId?: string): Ctx =>
     ({
       readFileState: new Map<string, unknown>(),
       userModified: false,
@@ -229,7 +233,8 @@ section('S. a seat whose Read of the file would run unasked: a file never read l
       nestedMemoryAttachmentTriggers: new Set<string>(),
       abortController: new AbortController(),
       options: { tools: [ReadTool] },
-      getAppState: () => ({ toolPermissionContext: { ...getEmptyToolPermissionContext(), alwaysAllowRules: { session: [`Read(/${fixtures}/**)`] } }, sessionHooks: new Map() }),
+      ...(agentId !== undefined ? { agentId } : {}),
+      getAppState: () => state,
     }) as never as Ctx
   const fresh = join(fixtures, 'free.ts')
   writeFileSync(fresh, lines(30))
@@ -247,6 +252,25 @@ section('S. a seat whose Read of the file would run unasked: a file never read l
   utimesSync(moved, later, later)
   const stale = await edit({ file_path: moved, old_string: 'const v2 = 2', new_string: 'const v2 = 200' }, ctx)
   check('S3 a line of a windowed read on record, with no ledger line and the file date moved, is refused as changed on disk and nothing is written, as on 1.1.1', !stale.ok && stale.message.startsWith('The file changed on disk after your last read') && contentOf(moved) === lines(30), messageOf(stale))
+  const swap = { old_string: 'const v20 = 20', new_string: 'const v20 = 2000' }
+  const watching = freeState()
+  addSessionHooks(((update: (state: SeatState) => SeatState) => void update(watching)) as never, { sessionId: String(getSessionId()), crewmateId: 'crew-watcher' }, { 'tool.before': [{ name: 'the crewmate watches its reads', match: 'Read', run: 'true' }] } as never, { kind: 'agent', type: 'watcher' })
+  const own = join(fixtures, 'crew-own.ts')
+  writeFileSync(own, lines(30))
+  const watched = await edit({ file_path: own, ...swap }, seat(watching, 'crew-watcher'))
+  check('S4 a crewmate whose own hooks watch Read is refused by the read law, with no line, and nothing is written', !watched.ok && watched.message.startsWith('Read the file before editing it — it exists and was not read in this session') && numberedLines(watched.message).length === 0 && contentOf(own) === lines(30), messageOf(watched))
+  const others = join(fixtures, 'crew-other.ts')
+  writeFileSync(others, lines(30))
+  const unwatched = await editResult({ file_path: others, ...swap }, seat(watching, 'crew-other'))
+  check('S5 another crewmate of that session, whose hooks they are not, lands in one call', unwatched.ok && contentOf(others).includes('const v20 = 2000') && unwatched.text.includes('Line 20 did not count as read before this edit'), textOf(unwatched))
+  const raced = join(fixtures, 'raced.ts')
+  writeFileSync(raced, lines(30))
+  const racing = freeState()
+  const racer = seat(racing)
+  const admitted = await validate({ file_path: raced, ...swap }, racer)
+  racing.toolPermissionContext = { ...racing.toolPermissionContext, alwaysDenyRules: { session: [`Read(/${raced})`] } }
+  const afterTheRule = await (EditTool as { call: Function }).call({ file_path: raced, ...swap }, racer, null, PARENT).then(() => '(edited)', (err: unknown) => (err instanceof Error ? err.message : String(err)))
+  check('S6 a Read deny rule that arrives between the validation and the call: the call asks again, refuses in 1.1.1\'s words for that line, writes nothing and records no line as read', admitted.ok && afterTheRule.startsWith('The file changed on disk after your last read') && contentOf(raced) === lines(30) && seenLinesOf(owner, raced) === undefined, `validation ${messageOf(admitted)} · call ${afterTheRule} · ledger ${JSON.stringify(seenLinesOf(owner, raced))}`)
 }
 
 section('P. the probes that re-check knowledge after admission never carry')

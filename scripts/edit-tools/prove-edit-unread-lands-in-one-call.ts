@@ -57,7 +57,8 @@ const read = (label: string, file: string): Call => ({ label, name: 'Read', inpu
 const queue = (calls: Call[]) => (seen: Seen): Call | null => calls.find(call => !(call.label in seen)) ?? null
 
 const CANARY = { denied: 'CANARY-DENIED-111', asked: 'CANARY-ASKED-222', hooked: 'CANARY-HOOKED-333', watched: 'CANARY-WATCHED-444', audited: 'CANARY-AUDITED-555', outside: 'CANARY-OUTSIDE-666' }
-const guarded = (canary: string): string => `first=plain\nsecret=${canary}\nlast=plain\n`
+const guarded = (canary: string): string => `first=plain\nkeep=plain\nsecret=${canary}\nlast=plain\n`
+const beside = (label: string, file: string): Call => edit(label, file, 'keep=plain', 'keep=changed')
 
 const a = join(scratch, 'a')
 const aWork = join(a, 'work')
@@ -108,12 +109,12 @@ const aCalls: Call[] = [
   edit('absent', absent, 'NOT-IN-THE-FILE-AT-ALL', 'x'),
   edit('twice', twice, 'const t = 0', 'const t = 9'),
   { label: 'section', name: 'Edit', input: { file_path: notes, section: '## Notes', new_string: '## Notes\n\nnew words\n' } },
-  edit('denied', denied, `secret=${CANARY.denied}`, 'secret=x'),
-  edit('asked', asked, `secret=${CANARY.asked}`, 'secret=x'),
-  edit('hooked', hooked, `secret=${CANARY.hooked}`, 'secret=x'),
-  edit('watched', watched, `secret=${CANARY.watched}`, 'secret=x'),
-  edit('audited', audited, `secret=${CANARY.audited}`, 'secret=x'),
-  edit('outside', outside, `secret=${CANARY.outside}`, 'secret=x'),
+  beside('denied', denied),
+  beside('asked', asked),
+  beside('hooked', hooked),
+  beside('watched', watched),
+  beside('audited', audited),
+  beside('outside', outside),
 ]
 const aReads: Call[] = [read('readDenied', denied), read('readAsked', asked), read('readHooked', hooked), read('readWatched', watched), read('readAudited', audited)]
 const sceneA = await runScene('a', aWork, ['--mode', 'default', '--allowed-tools', 'Edit', '--config', aSettings], seen => {
@@ -147,6 +148,17 @@ const sceneB = await oneFileScene('b', ['--mode', 'default', '--allowed-tools', 
 const sceneNoRead = await oneFileScene('c', ['--mode', 'default', '--allowed-tools', 'Edit', '--toolset', 'Edit'])
 const sceneBlocked = await oneFileScene('e', ['--mode', 'default', '--allowed-tools', 'Edit', '--block-tools', 'Read'])
 const sceneCard = await oneFileScene('f', ['--mode', 'default'])
+const sceneKilled = await oneFileScene('k', ['--mode', 'default', '--allowed-tools', 'Edit'], () => ({ MERCURY_KILL: 'Read' }))
+
+const h = join(scratch, 'h')
+const hWork = join(h, 'work')
+mkdirSync(hWork, { recursive: true })
+const hApp = join(hWork, 'app.ts')
+writeFileSync(hApp, twelve('a'))
+const everyTool = join(h, 'tools-the-hook-saw')
+const hSettings = join(h, 'settings.json')
+writeFileSync(hSettings, JSON.stringify({ events: { hooks: { 'tool.after': [{ name: 'after every tool', run: `cat >> '${everyTool}'` }] } } }))
+const sceneAnyTool = await runScene('h', hWork, ['--mode', 'default', '--allowed-tools', 'Edit', '--config', hSettings], queue([edit('first', hApp, 'const a8 = 8', 'const a8 = 80'), read('read', hApp)]))
 
 const d = join(scratch, 'd')
 const dWork = join(d, 'work')
@@ -161,7 +173,7 @@ writeFileSync(dAsked, guarded(CANARY.asked))
 writeFileSync(dOut, twelve('o'))
 const dSettings = join(d, 'settings.json')
 writeFileSync(dSettings, JSON.stringify({ guardrails: { ask: ['Read(asked.txt)'] } }))
-const sceneD = await runScene('d', dWork, ['--config', dSettings], queue([edit('first', dApp, 'const a8 = 8', 'const a8 = 80'), edit('asked', dAsked, `secret=${CANARY.asked}`, 'secret=x'), edit('outside', dOut, 'const o8 = 8', 'const o8 = 80')]))
+const sceneD = await runScene('d', dWork, ['--config', dSettings], queue([edit('first', dApp, 'const a8 = 8', 'const a8 = 80'), beside('asked', dAsked), edit('outside', dOut, 'const o8 = 8', 'const o8 = 80')]))
 
 show('A: the first Edit of app.ts, never read', sceneA.seen.first)
 show('A: an old_string the unread file holds twice', sceneA.seen.twice)
@@ -191,7 +203,8 @@ check('B7 a file a tool.after hook on Read watches', refusedByTheLaw(sceneA.seen
 check('B8 a file a permission.decided hook on Read watches', refusedByTheLaw(sceneA.seen.audited, audited) && readFileSync(audited, 'utf8') === guarded(CANARY.audited), textOf(sceneA.seen.audited).slice(0, 400))
 check('B9 a file outside the project, whose Read would raise a card', refusedByTheLaw(sceneA.seen.outside, outside) && readFileSync(outside, 'utf8') === guarded(CANARY.outside), textOf(sceneA.seen.outside).slice(0, 400))
 check('B10 no refused Edit ran a hook that belongs to Read', !marksAfterTheEdits.before && !marksAfterTheEdits.decided, JSON.stringify(marksAfterTheEdits))
-check('B11 no line of a file a rule, a hook or the project boundary keeps from Read reached the model through Edit', [sceneA.seen.denied, sceneA.seen.asked, sceneA.seen.hooked, sceneA.seen.watched, sceneA.seen.audited, sceneA.seen.outside].every(r => r !== undefined && numberedRows(textOf(r)) === 0 && Object.values(CANARY).every(canary => !textOf(r).includes(canary))) && [CANARY.denied, CANARY.asked, CANARY.watched, CANARY.outside].every(canary => !sceneA.wire.includes(canary)), [CANARY.denied, CANARY.asked, CANARY.watched, CANARY.outside].filter(canary => sceneA.wire.includes(canary)).join(', '))
+check('B11 no line of a file a rule, a hook or the project boundary keeps from Read reached the model through Edit: each of those Edits names the line beside the secret, so one that landed would carry it', [sceneA.seen.denied, sceneA.seen.asked, sceneA.seen.hooked, sceneA.seen.watched, sceneA.seen.audited, sceneA.seen.outside].every(r => r !== undefined && numberedRows(textOf(r)) === 0 && Object.values(CANARY).every(canary => !textOf(r).includes(canary))) && [CANARY.denied, CANARY.asked, CANARY.watched, CANARY.outside].every(canary => !sceneA.wire.includes(canary)), [CANARY.denied, CANARY.asked, CANARY.watched, CANARY.outside].filter(canary => sceneA.wire.includes(canary)).join(', '))
+check('B12 a hook on every tool, written with no matcher, is a hook on Read: the refusal of 1.1.1, the file untouched', refusedByTheLaw(sceneAnyTool.seen.first, hApp) && readFileSync(hApp, 'utf8') === twelve('a'), textOf(sceneAnyTool.seen.first).slice(0, 400))
 
 tally.section('C. the roads kept from Read are real ones in this run')
 check('C1 a Read of the denied file is refused by its rule', sceneA.seen.readDenied !== undefined && sceneA.seen.readDenied.isError && /denied by the rule Read\(denied\.env\)/.test(textOf(sceneA.seen.readDenied)), textOf(sceneA.seen.readDenied).slice(0, 300))
@@ -200,6 +213,7 @@ check('C3 a Read of the hooked file runs the tool.before hook', sceneA.seen.read
 check('C4 a Read of the watched file answers what its tool.after hook wrote', sceneA.seen.readWatched !== undefined && textOf(sceneA.seen.readWatched).includes(REWRITTEN) && !textOf(sceneA.seen.readWatched).includes(CANARY.watched), textOf(sceneA.seen.readWatched).slice(0, 300))
 check('C5 a Read of the audited file runs the permission.decided hook', sceneA.seen.readAudited !== undefined && existsSync(decidedMark), textOf(sceneA.seen.readAudited).slice(0, 300))
 check('C6 the run settled', sceneA.exitCode === 0, `exit ${sceneA.exitCode}: ${sceneA.stderr.slice(-300)}`)
+check('C7 the hook with no matcher runs at the Read of that file, and the run settled', sceneAnyTool.seen.read !== undefined && existsSync(everyTool) && /"tool":\s*"Read"/.test(readFileSync(everyTool, 'utf8')) && sceneAnyTool.exitCode === 0, `exit ${sceneAnyTool.exitCode}: ${existsSync(everyTool) ? readFileSync(everyTool, 'utf8').slice(0, 300) : 'the hook wrote nothing'}`)
 
 tally.section('D. another session of the project is live: the refusal of 1.1.1, naming it')
 check('D1 the Edit is refused in 1.1.1\'s words with the live session named', refusedByTheLaw(sceneB.seen.first, sceneB.file, ` Another session of this project is live: ${OTHER_SID.slice(0, 8)} since ${new Date(OTHER_STARTED).toISOString()}.`), textOf(sceneB.seen.first).slice(0, 500))
@@ -208,6 +222,7 @@ check('D2 the file is untouched and the run settled', untouched(sceneB) && scene
 tally.section('E. a seat kept from Read: the refusal of 1.1.1')
 check('E1 a seat whose tool set holds Edit and no Read is refused in 1.1.1\'s words, the file untouched', refusedByTheLaw(sceneNoRead.seen.first, sceneNoRead.file) && untouched(sceneNoRead) && sceneNoRead.exitCode === 0, `exit ${sceneNoRead.exitCode}: ${textOf(sceneNoRead.seen.first).slice(0, 400)}`)
 check('E2 a session started with Read blocked is refused in 1.1.1\'s words, the file untouched', refusedByTheLaw(sceneBlocked.seen.first, sceneBlocked.file) && untouched(sceneBlocked) && sceneBlocked.exitCode === 0, `exit ${sceneBlocked.exitCode}: ${textOf(sceneBlocked.seen.first).slice(0, 400)}`)
+check('E3 a session whose kill switch names Read is refused in 1.1.1\'s words, the file untouched', refusedByTheLaw(sceneKilled.seen.first, sceneKilled.file) && untouched(sceneKilled) && sceneKilled.exitCode === 0, `exit ${sceneKilled.exitCode}: ${textOf(sceneKilled.seen.first).slice(0, 400)}`)
 
 tally.section('F. sovereign mode: what a Read would show unasked lands; an ask rule that only stood down for the mode still refuses')
 check('F1 the Edit of the unread project file lands in one call (RED on 1.1.1)', landed(sceneD.seen.first, dApp) && textOf(sceneD.seen.first).includes(carried) && readFileSync(dApp, 'utf8').includes('const a8 = 80'), textOf(sceneD.seen.first).slice(0, 300))
