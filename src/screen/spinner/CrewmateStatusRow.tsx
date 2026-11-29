@@ -5,7 +5,13 @@ import { useNowTick } from '../widgets/components.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import { GLYPH } from '../theme/glyphs.js'
 import type { CrewmateInView } from '../tasks/useCrewmateView.js'
-import { crewOperatorPauseParts, type CrewmateFacts } from '../../engine/connector/crewFacts.js'
+import {
+  CREW_ASK_WAIT_WORDS,
+  crewOperatorPauseParts,
+  crewPhaseWords,
+  crewStateLabel,
+  type CrewmateFacts,
+} from '../../engine/connector/crewFacts.js'
 import { IDLE_TURN_FACTS, type LiveTurnFactsV1 } from '../../engine/connector/seatLive.js'
 import { pauseCountdownWords } from '../../engine/tasks/local-agent/crewmatePause.js'
 import type { CrewmateWaitV1 } from '../../engine/tasks/local-agent/crewmateWait.js'
@@ -40,7 +46,7 @@ function crewmateTurnFacts(facts: CrewmateFacts | null): LiveTurnFactsV1 {
   }
 }
 
-function settledRowPresentation(
+function staticRowPresentation(
   facts: CrewmateFacts,
   operatorPaused: boolean,
   nowMs: number,
@@ -48,6 +54,18 @@ function settledRowPresentation(
 ): { glyph: string; color: string; label: string } {
   if (operatorPaused) {
     return { glyph: GLYPH.pending, color: tokens.warning, label: 'Paused by operator · p resumes' }
+  }
+  if (facts.running) {
+    if (facts.pendingAsks > 0) {
+      return { glyph: GLYPH.pending, color: tokens.warning, label: CREW_ASK_WAIT_WORDS }
+    }
+    if (facts.state === 'idle') {
+      return { glyph: GLYPH.pending, color: tokens.textMuted, label: crewStateLabel(facts) }
+    }
+    const waitWords = crewPhaseWords(facts, nowMs)
+    if (waitWords !== null) {
+      return { glyph: GLYPH.pending, color: tokens.warning, label: waitWords }
+    }
   }
   if (facts.state === 'paused') {
     const pause = facts.paused
@@ -77,7 +95,14 @@ export function CrewmateStatusRow({
 }): React.ReactNode {
   const facts = crewmate.facts
   const operatorPaused = facts !== null && crewOperatorPauseParts(facts) !== null
-  const working = facts === null || (facts.running && !operatorPaused)
+  const waitingOrIdle =
+    facts !== null &&
+    (operatorPaused ||
+      facts.state === 'idle' ||
+      facts.pendingAsks > 0 ||
+      facts.wait !== null ||
+      facts.phase?.phase === 'retry')
+  const working = facts === null || (facts.running && !waitingOrIdle)
   const inWorkCapsule = useContext(WorkCapsuleContext)
   const tokens = useMercuryTokens()
 
@@ -97,7 +122,7 @@ export function CrewmateStatusRow({
   const needsTick =
     !working &&
     facts !== null &&
-    (operatorPaused || (facts.state === 'paused' && facts.paused?.resumesAtMs !== undefined))
+    (facts.running || (facts.state === 'paused' && facts.paused?.resumesAtMs !== undefined))
   const now = useNowTick(needsTick ? 1000 : null)
 
   if (working) {
@@ -117,40 +142,28 @@ export function CrewmateStatusRow({
         verbose={verbose}
         hasActiveTools={false}
         activeToolCount={0}
-        activeToolLabel={null}
-        waitingOnCrewmates={false}
-        leaderIsIdle={false}
       />
     )
   }
 
-  const { glyph, color, label } = settledRowPresentation(facts, operatorPaused, now, tokens)
+  const { glyph, color, label } = staticRowPresentation(facts, operatorPaused, now, tokens)
   const elapsed = formatDuration(Math.max(0, (facts.endedAt ?? now) - facts.startedAt))
   const out = facts.tokens?.output ?? null
   const tokenText = out !== null && out > 0 ? `↓ ${formatTokens(out)}` : null
   const meta = tokenText !== null ? `${elapsed} · ${tokenText}` : elapsed
 
-  if (compact) {
-    return (
-      <Box height={1} width="100%">
-        <Text wrap="truncate-end">
-          <Text color={color}>
-            {glyph} {label}
-          </Text>
-          {meta !== '' ? <Text dimColor> · {meta}</Text> : null}
-        </Text>
-      </Box>
-    )
-  }
-
   return (
-    <Box height={1} width="100%" marginTop={inWorkCapsule ? 0 : 1}>
-      <Text wrap="truncate-end">
-        <Text color={color}>
+    <Box flexDirection="row" height={1} width="100%" marginTop={compact || inWorkCapsule ? 0 : 1}>
+      <Box flexShrink={1} minWidth={0}>
+        <Text color={color} wrap="truncate-end">
           {glyph} {label}
         </Text>
-        {meta !== '' ? <Text dimColor> ({meta})</Text> : null}
-      </Text>
+      </Box>
+      {meta !== '' ? (
+        <Box flexShrink={0}>
+          <Text dimColor>{compact ? ` · ${meta}` : ` (${meta})`}</Text>
+        </Box>
+      ) : null}
     </Box>
   )
 }

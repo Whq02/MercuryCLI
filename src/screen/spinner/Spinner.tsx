@@ -267,34 +267,32 @@ export function SpinnerWithVerb({
     />
   )
 
-  const nextTask = hideTail ? undefined : nextPendingTask(mission)
+  const nextTask = nextPendingTask(mission)
   let tail: React.ReactNode = null
-  if (!hideTail) {
-    if (expandedView === 'tasks' && mission.length > 0) {
-      tail = <TaskList tasks={mission} />
-    } else if (nextTask) {
+  if (expandedView === 'tasks' && mission.length > 0) {
+    tail = <TaskList tasks={mission} />
+  } else if (nextTask) {
+    tail = (
+      <Text dimColor wrap="truncate-end">
+        next: {nextTask.subject}
+      </Text>
+    )
+  } else if (!still) {
+    const effectiveTip =
+      elapsedMs > LONG_TURN_TIP_MS && !tipsDisabled ? LONG_TURN_TIP : spinnerTip
+    if (effectiveTip) {
       tail = (
-        <Text dimColor wrap="truncate-end">
-          next: {nextTask.subject}
+        <Text dimColor wrap="wrap">
+          {effectiveTip}
         </Text>
       )
-    } else if (!still) {
-      const effectiveTip =
-        elapsedMs > LONG_TURN_TIP_MS && !tipsDisabled ? LONG_TURN_TIP : spinnerTip
-      if (effectiveTip) {
-        tail = (
-          <Text dimColor wrap="wrap">
-            {effectiveTip}
-          </Text>
-        )
-      }
     }
   }
 
   return (
     <Box flexDirection="column" width="100%">
       {row}
-      {tail}
+      {hideTail ? null : tail}
     </Box>
   )
 }

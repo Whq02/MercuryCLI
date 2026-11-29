@@ -228,6 +228,55 @@ const rosterRows = [
     contextTokens: 4_000,
     stopReason: CREW_INTERRUPTED_BY_OPERATOR_WORDS,
   },
+  {
+    id: 'a-ivy',
+    agentId: 'a-ivy',
+    kind: 'agent' as const,
+    name: 'ivy',
+    status: 'running',
+    startTime: NOW - 300_000,
+    model: 'claude-sonnet-5',
+    effort: 'medium',
+    agentType: 'mercury-crew',
+    inputTokens: 8_000,
+    outputTokens: 700,
+    totalTokens: 8_700,
+    contextTokens: 8_000,
+    wait: 'waiting for your answer',
+    pendingAsks: 1,
+  },
+  {
+    id: 'a-jade',
+    agentId: 'a-jade',
+    kind: 'agent' as const,
+    name: 'jade',
+    status: 'running',
+    idle: true,
+    startTime: NOW - 900_000,
+    model: 'claude-sonnet-5',
+    effort: 'medium',
+    agentType: 'mercury-crew',
+    inputTokens: 5_000,
+    outputTokens: 400,
+    totalTokens: 5_400,
+    contextTokens: 5_000,
+  },
+  {
+    id: 'a-kite',
+    agentId: 'a-kite',
+    kind: 'agent' as const,
+    name: 'kite',
+    status: 'running',
+    startTime: NOW - 200_000,
+    model: 'claude-sonnet-5',
+    effort: 'medium',
+    agentType: 'mercury-crew',
+    inputTokens: 7_000,
+    outputTokens: 350,
+    totalTokens: 7_350,
+    contextTokens: 7_000,
+    phase: { phase: 'retry' as const, sinceMs: NOW - 4_000, budgetMs: 30_000, reason: 'the provider busy (HTTP 429)', attempt: 2, of: 5 },
+  },
 ]
 
 function seedCrewmate(name: string, text: string): void {
@@ -255,6 +304,9 @@ seedCrewmate('cedar', 'cedar output: verification complete, all 12 checks passed
 seedCrewmate('flint', 'flint output: exited with a tool error.')
 seedCrewmate('grove', 'grove output: stopped by the operator from the crew panel.')
 seedCrewmate('heron', 'heron output: interrupted on its own screen.')
+seedCrewmate('ivy', 'ivy output: asked the operator a question.')
+seedCrewmate('jade', 'jade output: parked until its next message.')
+seedCrewmate('kite', 'kite output: the provider asked it to wait.')
 
 const liveListeners = new Set<() => void>()
 let currentLive = {
@@ -498,6 +550,27 @@ try {
         )
         if (cols === 80) {
           check(`${tag}: ended crewmate ${taskId.slice(2)} compact header does not say ready`, !compactHeader(m).includes('ready'), compactHeader(m))
+        }
+      }
+
+      const waitAndIdleCases: Array<[string, string, string, string, RegExp, string]> = [
+        ['a-ivy', 'ivy output', 'waiting-ivy', '○ waiting for your answer', /5m \d+s/, '↓ 700'],
+        ['a-jade', 'jade output', 'idle-jade', '○ idle', /15m \d+s/, '↓ 400'],
+        ['a-kite', 'kite output', 'retry-kite', '○ retrying in 30 s', /3m 2\ds|3m 3\ds/, '↓ 350'],
+      ]
+      for (const [taskId, needle, frameTag, expectedHead, expectedClock, expectedTokens] of waitAndIdleCases) {
+        enterCrewmateView(taskId, storeRef.current!.setState)
+        await waitFor(() => m.screen().includes(needle), 6000)
+        await settle(250)
+        saveFrame(`${tag}-${frameTag}-lead-thinking`, m)
+        const waitBand = bandText(m, cols)
+        check(
+          `${tag}: non-working crewmate ${taskId.slice(2)} shows ${expectedHead} with its own clock & tokens, never Working… or lead's verb`,
+          waitBand.includes(expectedHead) && expectedClock.test(waitBand) && waitBand.includes(expectedTokens) && !waitBand.includes('Working') && !waitBand.includes('All signal, no theater') && !waitBand.includes('↓ 1.2k'),
+          waitBand,
+        )
+        if (cols === 80) {
+          check(`${tag}: non-working crewmate ${taskId.slice(2)} compact header does not say ready`, !compactHeader(m).includes('ready'), compactHeader(m))
         }
       }
 
