@@ -99,6 +99,7 @@ export interface CompatLaneProfile {
   wireModelId(modelId: string): string
   requestFitRefusal?(estimate: { requestBytes: number; estTokens: number; toolCount: number; wireModel: string }): string | undefined
   servedWindowTokens?(): number | undefined
+  requestByteCeiling?: number
   onResponseHeaders?(headers: Headers, status?: number): void
   onCredentialRefused?(fault: Pick<CompatFault, 'status' | 'code' | 'message'>): void
   extraHeaders?(): Record<string, string> | undefined

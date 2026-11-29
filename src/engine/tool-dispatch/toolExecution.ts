@@ -188,7 +188,7 @@ export function toolUseError(content: string): string {
   return `<tool_use_error>${content}</tool_use_error>`
 }
 
-function errorResultUpdate(args: {
+export function errorResultUpdate(args: {
   toolUseID: string
   content: string
   toolUseResult: unknown

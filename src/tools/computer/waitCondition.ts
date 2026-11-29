@@ -14,16 +14,18 @@ interface WaitCondition {
 }
 
 const DIALOG_ROLE = /\b(?:AXApplicationDialog|AXSystemDialog|AXSheet|AXDialog)\b/
-export function dialogCounts(tree: DesktopTree): Map<string, number> {
+export function dialogKey(element: { role: string; title: string | null }): string {
+  return JSON.stringify([element.role, element.title])
+}
+export function dialogCounts(tree: DesktopTree, role: RegExp = DIALOG_ROLE): Map<string, number> {
   const counts = new Map<string, number>()
-  const keyOf = (element: { role: string; title: string | null }): string => JSON.stringify([element.role, element.title])
   for (const element of tree.elements) {
-    if (!DIALOG_ROLE.test(element.role)) continue
-    const key = keyOf(element)
+    if (!role.test(element.role)) continue
+    const key = dialogKey(element)
     counts.set(key, (counts.get(key) ?? 0) + 1)
   }
-  if (tree.focused != null && DIALOG_ROLE.test(tree.focused.role)) {
-    const key = keyOf(tree.focused)
+  if (tree.focused != null && role.test(tree.focused.role)) {
+    const key = dialogKey(tree.focused)
     if (!counts.has(key)) counts.set(key, 1)
   }
   return counts

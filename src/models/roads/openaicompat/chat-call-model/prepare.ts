@@ -235,7 +235,7 @@ export async function prepareCompatTurn(
       return { refusal: apiErrorMessage(`${API_ERROR_MESSAGE_PREFIX}: ${refusal}`) }
     }
   }
-  const retiredScreenshots = retireOlderScreenshots(wireMessages, undefined, undefined, options.ownerKey ?? String(processOwnerForLane(options.agentId ?? null)))
+  const retiredScreenshots = retireOlderScreenshots(wireMessages, undefined, undefined, options.ownerKey ?? String(processOwnerForLane(options.agentId ?? null)), { maxRequestBytes: profile.requestByteCeiling })
   const retiredMessages =
     retiredScreenshots.firstEdited === -1
       ? retiredScreenshots.messages
