@@ -185,6 +185,7 @@ async function* geminiPlanCallModel(params: CallModelParams): CallModelStream {
     streamTransport: (options, messages) => {
       let turn: GeminiTurnItem | undefined
       attemptStartedAt = Date.now()
+      sentWire = options.request.model
       const project = projectId ?? ''
       const plan: GeminiPlanWire = {
         ...geminiPlanEnvelope(project, options.request.model, conversation, options.request.messages.filter(row => row.role === 'assistant').length + 2),
@@ -215,9 +216,12 @@ async function* geminiPlanCallModel(params: CallModelParams): CallModelStream {
         for await (const event of upstream) {
           if (event.type === 'stream-fault') {
             wireSaid = event.fault.message ? `${event.fault.code}: ${event.fault.message}` : event.fault.code
-            if (event.fault.status === 404 && answeredInSession()) {
-              yield { type: 'stream-fault', fault: { ...event.fault, retryable: true, busyLadder: true } }
-              continue
+            if (event.fault.status === 404) {
+              await rosterReadBounded(true, GEMINI_PLAN_ROSTER_REREAD_MS, params.signal)
+              if (wireOf(model) === sentWire && answeredInSession()) {
+                yield { type: 'stream-fault', fault: { ...event.fault, retryable: true, busyLadder: true } }
+                continue
+              }
             }
           }
           yield event
@@ -238,6 +242,7 @@ async function* geminiPlanCallModel(params: CallModelParams): CallModelStream {
   }
   let plainTools = false
   let attemptStartedAt = Date.now()
+  let sentWire = model
   const attempts: Array<'same' | 'plain'> = []
   const lastWire = (): { said: string | undefined; seen: number | undefined; elapsedMs: number } => ({ said: wireSaid, seen: status, elapsedMs: Date.now() - attemptStartedAt })
   const rosterRead = rosterReadBounded(false, GEMINI_PLAN_ROSTER_WAIT_MS, params.signal)
@@ -277,13 +282,9 @@ async function* geminiPlanCallModel(params: CallModelParams): CallModelStream {
           errorDetails: item.errorDetails,
         })
       } else if (item.type === 'assistant' && item.isApiErrorMessage && status === 404) {
-        if (attempt === 0) {
-          const before = wireOf(model)
-          await rosterReadBounded(true, GEMINI_PLAN_ROSTER_REREAD_MS, params.signal)
-          if (wireOf(model) !== before) {
-            rerun = true
-            break
-          }
+        if (attempt === 0 && wireOf(model) !== sentWire) {
+          rerun = true
+          break
         }
         yield createAssistantAPIErrorMessage({
           content: geminiPlanModelMissingWords(model, status, wireSaid),
