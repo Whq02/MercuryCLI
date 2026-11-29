@@ -8,17 +8,19 @@ import { getEngineModel } from '../../../models/catalogue/engineModel.js'
 import { CONSOLE_RING_CAP, pageKitOf, sessionAttached } from '../../../integrations/browser/browserSession.js'
 import {
   type LiveSession,
+  MISS_LOOK_MS,
   capExtract,
   deepTextOf,
   frameListing,
   localClock,
+  navigatingWords,
   pageWhere,
   serializeAxTree,
   statusReport,
   targetSurface,
   viewportWords,
 } from './page.js'
-import { firstRequestWords, navigationLanded } from './settle.js'
+import { firstRequestWords, navigationLanded, unlessNavigating } from './settle.js'
 import { actDeadline, resolveActTarget, resolveReadTarget } from './targets.js'
 import type { OpDone, OpRun } from './ops.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
@@ -33,21 +35,32 @@ export async function statusOp({ input, owner }: OpRun): Promise<OpDone> {
 export async function extractOp(s: LiveSession, { input, owner, signalFor }: OpRun, scope: string, where: string): Promise<OpDone> {
   let result: string
   let outcome: ToolEffectOutcome = 'no-change'
+  const until = Date.now() + actDeadline(input)
   const root = input.selector ? await resolveReadTarget(s, input.selector, actDeadline(input), signalFor(s), input.frame) : null
-  if ((input.mode ?? 'text') === 'text') {
-    const body = (): Promise<string> => targetSurface(s, input.frame).$eval('body', deepTextOf)
-    const text = root
-      ? await root.evaluate(deepTextOf)
-      : await body().catch(error => {
-          passedOver(error)
-          return navigationLanded(s, Date.now() + actDeadline(input), true, signalFor(s)).then(body)
-        })
-    result = capExtract(`extract text (${scope}) at ${where}`, `${frameListing(owner, s)}\n${text}`, input.offset ?? 0)
-  } else {
+  const text = (input.mode ?? 'text') === 'text'
+  const body = (): Promise<string> => targetSurface(s, input.frame).$eval('body', deepTextOf)
+  const tree = (): Promise<string> => {
     const surface = targetSurface(s, input.frame) as Page | (Frame & Pick<Page, 'accessibility'>)
-    const snapshot = await surface.accessibility.snapshot({ includeIframes: !sessionAttached(s), ...(root ? { root } : {}) })
-    result = capExtract(`extract tree (${scope}) at ${where}`, `${frameListing(owner, s)}\n${serializeAxTree(snapshot)}`, input.offset ?? 0)
+    return surface.accessibility.snapshot({ includeIframes: !sessionAttached(s), ...(root ? { root } : {}) }).then(serializeAxTree)
   }
+  const read = await unlessNavigating(
+    s,
+    until,
+    !text
+      ? tree()
+      : root
+        ? root.evaluate(deepTextOf)
+        : body().catch(error => {
+            passedOver(error)
+            return navigationLanded(s, until, true, signalFor(s)).then(body)
+          }),
+  )
+  if (read === null) {
+    result = `extract failed: the page is ${navigatingWords(s, actDeadline(input), 'the same call')}`
+    outcome = 'failed'
+    return { result, outcome }
+  }
+  result = capExtract(`extract ${text ? 'text' : 'tree'} (${scope}) at ${where}`, `${frameListing(owner, s)}\n${read.value}`, input.offset ?? 0)
   return { result, outcome }
 }
 
@@ -70,9 +83,10 @@ export function consoleOp(s: LiveSession, { input }: OpRun): OpDone {
 export async function infoOp(s: LiveSession, origin: string, approval: string, active: string[]): Promise<OpDone> {
   let result: string
   let outcome: ToolEffectOutcome = 'no-change'
+  const title = await unlessNavigating(s, Date.now() + MISS_LOOK_MS, s.page.title())
   result = [
     `url: ${s.page.url()}`,
-    `title: ${await s.page.title()}`,
+    `title: ${title === null ? `not read — the page is navigating to ${s.navWatch.pendingUrl}, and a page answers no read until its navigation ends` : title.value}`,
     `origin: ${origin}${approval}`,
     viewportWords(s),
     ...(active.length > 0 ? ['emulation:', ...active.map(line => `  ${line}`)] : []),
