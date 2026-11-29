@@ -4,6 +4,7 @@
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { withoutTrailingReminders } from '../lib/scriptedTurn.ts'
 
 process.env.MERCURY_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'read-outline-home-'))
 process.env.MERCURY_BARE = '1'
@@ -318,6 +319,112 @@ section('O2. Control: plain Read without outline is byte-identical, and plain Re
       !oneLineOutline.text.includes('[elided body line 2]') &&
       oneLineOutline.text.includes('[elided body lines 6-7]'),
     oneLineOutline.ok ? oneLineOutline.text : oneLineOutline.error,
+  )
+}
+
+section('O3. A large source file: the outline reaches the whole file, and an outline over the token cap is a first window of the outline')
+{
+  const tail = (text: string, n: number): string => withoutTrailingReminders(text).split('\n').slice(-n).join('\n')
+  const steps = (count: number, bodyLines: number): string[] =>
+    Array.from({ length: count }, (_, i) => [`def step_${String(i + 1).padStart(4, '0')}(value):`, ...Array.from({ length: bodyLines }, (_, k) => `    value = value + ${i + 1} * ${k + 1}`), '    return value', '']).flat()
+
+  const midPath = join(fixtures, 'mid.py')
+  writeFileSync(midPath, steps(500, 2).join('\n') + '\n')
+  const midOutline = await runRead({ file_path: midPath, outline: true })
+  check(
+    'O3a the outline of a 2,500-line Python file holds its last function at its own line, and no cut mark',
+    midOutline.ok && midOutline.text.includes('2496\tdef step_0500(value):') && midOutline.text.includes('[elided body lines 2497-2499]') && !midOutline.text.includes('[lines 1-') && (midOutline.data.file as { numLines: number }).numLines === 2500,
+    midOutline.ok ? tail(midOutline.text, 4) : midOutline.error,
+  )
+  const midBare = await runRead({ file_path: midPath })
+  const midLimit = await runRead({ file_path: midPath, limit: 2000 })
+  const midWindow = await runRead({ file_path: midPath, offset: 1, limit: 100 })
+  const midOutlineWindow = await runRead({ file_path: midPath, outline: true, limit: 2000 })
+  check(
+    'O3b a Read with no outline, a window the model chose and an outline of a window it chose keep their marks word for word',
+    midBare.ok && tail(midBare.text, 2).split('\n')[0] === '[lines 1-2000 of 2500 — Read(offset: 2001, limit: 500) continues from there]' &&
+      midLimit.ok && tail(midLimit.text, 2).split('\n')[0] === '[lines 1-2000 of 2500 — Read(offset: 2001, limit: 500) continues from there]' &&
+      midWindow.ok && tail(midWindow.text, 2).split('\n')[0] === '[lines 1-100 of 2500 — Read(offset: 101, limit: 100) continues from there]' &&
+      midOutlineWindow.ok && midOutlineWindow.text.includes('1996\tdef step_0400(value):') && !midOutlineWindow.text.includes('def step_0401(') && tail(midOutlineWindow.text, 1) === '[lines 1-2000 of 2500 — Read(offset: 2001, limit: 500) continues from there]',
+    [midBare, midLimit, midWindow, midOutlineWindow].map(read => (read.ok ? tail(read.text, 2) : read.error)).join(' ¦ '),
+  )
+
+  const bigPath = join(fixtures, 'big.py')
+  writeFileSync(bigPath, steps(450, 40).join('\n') + '\n')
+  const bigOutline = await runRead({ file_path: bigPath, outline: true })
+  check(
+    'O3c the outline of a Python file over 256 KB (19,350 lines) is returned whole: its last function at its own line, bodies elided',
+    bigOutline.ok && bigOutline.text.includes('19308\tdef step_0450(value):') && bigOutline.text.includes('[elided body lines 19309-19349]') && !bigOutline.text.includes('value = value + ') && !bigOutline.text.includes('[lines 1-'),
+    bigOutline.ok ? `${bigOutline.text.length} characters; ${tail(bigOutline.text, 3)}` : bigOutline.error,
+  )
+  const bigBare = await runRead({ file_path: bigPath })
+  check(
+    'O3d a Read of it with no outline is refused for its size in the words it had',
+    !bigBare.ok && bigBare.error === 'File content (519.2KB, 19350 lines) exceeds the maximum allowed size (256KB) for a Read without a limit. Pass offset and limit to read a slice — Read(offset: 1, limit: 100) reads the first 100 lines, Read(offset: 19251, limit: 100) the last 100 — or search for content instead of reading the whole file.',
+    bigBare.ok ? tail(bigBare.text, 2) : bigBare.error,
+  )
+
+  const widePath = join(fixtures, 'wide.py')
+  const wideArguments = Array.from({ length: 12 }, (_, k) => `argument_number_${k}: int = ${k}`).join(', ')
+  writeFileSync(widePath, Array.from({ length: 480 }, (_, i) => [`def handler_${String(i + 1).padStart(4, '0')}(${wideArguments}):`, `    total = ${i + 1}`, '    return total', '']).flat().join('\n') + '\n')
+  const wideOutline = await runRead({ file_path: widePath, outline: true })
+  const wideRows = wideOutline.ok ? withoutTrailingReminders(wideOutline.text).split('\n') : []
+  const capNote = /^Outline \((\d+) tokens\) exceeds maximum allowed tokens \(25000\): lines 1-(\d+) of 1920 are outlined below; Read\(outline: true, offset: (\d+), limit: (\d+)\) continues from there, or search for specific content instead of reading the whole file\.$/.exec(wideRows[0] ?? '')
+  const through = capNote === null ? 0 : Number(capNote[2])
+  const outlineRows = wideRows.slice(1, -1)
+  check(
+    'O3e an outline over the token cap comes back as the outline of a first window: the note names the lines outlined and the outline Read that continues',
+    capNote !== null && through > 0 && through < 1920 && Number(capNote[3]) === through + 1 && Number(capNote[4]) === Math.min(through, 1920 - through),
+    wideRows[0] ?? (wideOutline.ok ? '' : wideOutline.error),
+  )
+  check(
+    'O3f that window holds outline rows of those lines alone, no function body, and stays inside the cap',
+    capNote !== null && outlineRows.length > 0 && outlineRows.every(row => Number.parseInt(row, 10) >= 1 && Number.parseInt(row, 10) <= through) && outlineRows.some(row => row.includes('[elided body lines ')) && !outlineRows.some(row => row.includes('total = ')) && outlineRows.join('\n').length < 110_000,
+    `${outlineRows.length} rows, ${outlineRows.join('\n').length} characters, the last ${outlineRows.at(-1)?.slice(0, 80) ?? 'none'}`,
+  )
+  check(
+    'O3g its mark names the same outline Read',
+    capNote !== null && wideRows.at(-1) === `[lines 1-${through} of 1920 — Read(outline: true, offset: ${capNote[3]}, limit: ${capNote[4]}) continues from there]`,
+    wideRows.at(-1) ?? '',
+  )
+  const wideNext = capNote === null ? null : await runRead({ file_path: widePath, outline: true, offset: Number(capNote[3]), limit: Number(capNote[4]) })
+  check(
+    'O3h that Read continues the outline at the next line, a function header',
+    wideNext !== null && wideNext.ok && new RegExp(`^(?:Outline [^\\n]*\\n)?${through + 1}\\tdef handler_\\d{4}\\(`).test(wideNext.text) && wideNext.text.includes('[elided body lines '),
+    wideNext === null ? 'no continuation to follow' : wideNext.ok ? wideNext.text.slice(0, 300) : wideNext.error,
+  )
+
+  const longPath = join(fixtures, 'long.py')
+  writeFileSync(longPath, ['import os', ...steps(1800, 1)].join('\n') + '\n')
+  const longOutline = await runRead({ file_path: longPath, outline: true })
+  const longRows = longOutline.ok ? withoutTrailingReminders(longOutline.text).split('\n') : []
+  const longNote = /^Outline \(\d+ tokens\) exceeds maximum allowed tokens \(25000\): lines 1-(\d+) of 7201 are outlined below; Read\(outline: true, offset: (\d+), limit: (\d+)\) continues from there/.exec(longRows[0] ?? '')
+  const longNext = longNote === null ? null : await runRead({ file_path: longPath, outline: true, offset: Number(longNote[2]), limit: Number(longNote[3]) })
+  const longNextRows = longNext !== null && longNext.ok ? withoutTrailingReminders(longNext.text).split('\n').filter(row => /^\d+\t/.test(row)) : []
+  check(
+    'O3i a window of an outline never ends inside a declaration it elided: where the first row that did not fit is an elided body, the window ends before that declaration\'s header',
+    longNote !== null && !/^\d+\tdef /.test(longRows.at(-2) ?? '') && longNext !== null && longNext.ok && new RegExp(`^${Number(longNote[1]) + 1}\\tdef step_\\d{4}\\(value\\):$`).test(longNextRows[0] ?? '') && /\[elided body lines /.test(longNextRows[1] ?? '') && !longNextRows.some(row => row.includes('value = value + ')),
+    `the window's last row: ${longRows.at(-2) ?? 'none'} ¦ the continuing Read's first rows: ${longNextRows.slice(0, 3).join(' ⏎ ') || (longNext !== null && !longNext.ok ? longNext.error : 'none')}`,
+  )
+
+  const farPath = join(fixtures, 'far.py')
+  writeFileSync(farPath, Array.from({ length: 21_000 }, (_, i) => `n${i} = 0`).join('\n') + '\n')
+  const farOutline = await runRead({ file_path: farPath, outline: true })
+  const farBare = await runRead({ file_path: farPath })
+  check(
+    'O3j past the outline\'s reach (21,000 lines) nothing moves: outline: true reads the first 2,000 lines plain, as a Read with no outline does',
+    farOutline.ok && farOutline.text.includes('2000\tn1999 = 0') && farBare.ok &&
+      [farOutline, farBare].every(read => read.ok && tail(read.text, 2).split('\n')[0] === '[lines 1-2000 of 21000 — Read(offset: 2001, limit: 2000) continues from there]'),
+    [farOutline, farBare].map(read => (read.ok ? tail(read.text, 2) : read.error)).join(' ¦ '),
+  )
+  const hugePath = join(fixtures, 'huge.py')
+  writeFileSync(hugePath, Array.from({ length: 15_000 }, (_, i) => `value_${String(i).padStart(5, '0')} = "${'x'.repeat(130)}"`).join('\n') + '\n')
+  const hugeOutline = await runRead({ file_path: hugePath, outline: true })
+  const hugeBare = await runRead({ file_path: hugePath })
+  check(
+    'O3k past the outline\'s 2 MB both are refused for size, the outline Read naming its own bound',
+    !hugeOutline.ok && hugeOutline.error.includes('exceeds the maximum allowed size (2MB) for a Read without a limit.') && !hugeBare.ok && hugeBare.error.includes('exceeds the maximum allowed size (256KB) for a Read without a limit.'),
+    [hugeOutline, hugeBare].map(read => (read.ok ? tail(read.text, 2) : read.error.slice(0, 160))).join(' ¦ '),
   )
 }
 

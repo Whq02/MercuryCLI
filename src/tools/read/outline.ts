@@ -36,11 +36,28 @@ const BODY_NODE_TYPES = new Set([
   'body_statement',
 ])
 
-type ElidedSpan = { startLine: number; endLine: number }
+type ElidedSpan = { from: number; startLine: number; endLine: number }
 
-const outlineCache = new Map<string, string>()
+type Outline = { body: string; elided: Array<{ from: number; to: number }> }
 
-function rememberOutline(key: string, value: string): string {
+const outlineCache = new Map<string, Outline>()
+
+export function outlineReach(filePath: string): { lines: number; bytes: number } | null {
+  return languageForFile(filePath) === null ? null : { lines: OUTLINE_MAX_LINES, bytes: OUTLINE_MAX_BYTES }
+}
+
+export function outlineBreak(outline: Outline, rows: number): number | null {
+  const next = outline.body.split('\n')[rows]
+  if (next === undefined) return null
+  const line = Number.parseInt(next, 10)
+  return (outline.elided.find(span => span.from < line && line <= span.to)?.from ?? line) - 1
+}
+
+export function outlineThrough(outline: Outline, lastLine: number): string {
+  return outline.body.split('\n').filter(row => Number.parseInt(row, 10) <= lastLine).join('\n')
+}
+
+function rememberOutline(key: string, value: Outline): Outline {
   if (outlineCache.has(key)) outlineCache.delete(key)
   outlineCache.set(key, value)
   if (outlineCache.size > OUTLINE_CACHE_CAP) {
@@ -60,27 +77,28 @@ function collectElidedSpans(root: TSNode, languageName: string): ElidedSpan[] {
     if (FUNCTION_LIKE_TYPES.has(node.type)) {
       const body = node.namedChildren.find(child => BODY_NODE_TYPES.has(child.type))
       if (body) {
+        const from = node.startPosition.row + 1
         const bodyStartLine = body.startPosition.row + 1
         const bodyEndLine = body.endPosition.row + 1
         if (languageName === 'python') {
           const sigEndLine = Math.max(node.startPosition.row + 1, bodyStartLine - 1)
           const elideStart = Math.max(sigEndLine + 1, bodyStartLine)
           if (bodyEndLine > elideStart) {
-            raw.push({ startLine: elideStart, endLine: bodyEndLine })
+            raw.push({ from, startLine: elideStart, endLine: bodyEndLine })
             continue
           }
         } else if (languageName === 'ruby') {
           const elideStart = bodyStartLine
           const elideEnd = bodyEndLine
           if (elideEnd > elideStart) {
-            raw.push({ startLine: elideStart, endLine: elideEnd })
+            raw.push({ from, startLine: elideStart, endLine: elideEnd })
             continue
           }
         } else {
           const elideStart = bodyStartLine + 1
           const elideEnd = bodyEndLine - 1
           if (elideEnd > elideStart) {
-            raw.push({ startLine: elideStart, endLine: elideEnd })
+            raw.push({ from, startLine: elideStart, endLine: elideEnd })
             continue
           }
         }
@@ -98,6 +116,7 @@ function collectElidedSpans(root: TSNode, languageName: string): ElidedSpan[] {
     const last = merged[merged.length - 1]
     if (last && span.startLine <= last.endLine + 1) {
       if (span.endLine > last.endLine) last.endLine = span.endLine
+      if (span.from < last.from) last.from = span.from
     } else {
       merged.push({ ...span })
     }
@@ -122,7 +141,7 @@ export async function buildOutlineNumberedWindow(
   numLines: number,
   totalLines: number,
   anchored: boolean,
-): Promise<string | null> {
+): Promise<Outline | null> {
   if (content === '' || numLines <= 0) return null
   if (totalLines > OUTLINE_MAX_LINES || Buffer.byteLength(content, 'utf8') > OUTLINE_MAX_BYTES) {
     return null
@@ -148,7 +167,7 @@ export async function buildOutlineNumberedWindow(
   if (content.endsWith('\n') && lines.length === numLines + 1) lines.pop()
   if (spans.length === 0) {
     const plain = lines.map((line, idx) => formatLineRow(line, startLine + idx, anchored)).join('\n')
-    return rememberOutline(cacheKey, plain)
+    return rememberOutline(cacheKey, { body: plain, elided: [] })
   }
 
   const out: string[] = []
@@ -176,5 +195,8 @@ export async function buildOutlineNumberedWindow(
     out.push(formatLineRow(lines[i]!, startLine + i, anchored))
     i++
   }
-  return rememberOutline(cacheKey, out.join('\n'))
+  return rememberOutline(cacheKey, {
+    body: out.join('\n'),
+    elided: spans.map(span => ({ from: startLine + span.from - 1, to: startLine + span.endLine - 1 })),
+  })
 }

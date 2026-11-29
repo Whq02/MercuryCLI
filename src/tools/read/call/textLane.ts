@@ -14,7 +14,7 @@ import { isMnemeFile } from '../../../sessions/memory-shapes/memoryFileDetection
 import { FileTooLargeError, readFileInRange, type ReadFileRangeResult } from '../../../platform/files/readFileInRange.js'
 import { openRegularFileSync } from '../regularFile.js'
 import type { FileReadingLimits } from './fileReadLimits.js'
-import { buildOutlineNumberedWindow } from '../outline.js'
+import { buildOutlineNumberedWindow, outlineBreak, outlineReach, outlineThrough } from '../outline.js'
 import { MAX_LINES_TO_READ } from '../../kit/names/read.js'
 import type { Input, OverCapNote, Output, LaneResult } from './schema.js'
 import { resultLineAnchors, resultOutlineBodies, notifyFileReadListeners } from './results.js'
@@ -31,10 +31,12 @@ export async function readTextLane(
   declared: FileReadingLimits,
   ownRead = false,
   reserve: () => FileReadingLimits = () => declared,
+  reach = input.outline === true && input.limit === undefined && input.offset === undefined ? outlineReach(resolvedPath) : null,
 ): Promise<LaneResult> {
   const rawOffset = input.offset
   let lineOffset = rawOffset !== undefined && rawOffset > 0 ? rawOffset - 1 : 0
-  let maxLines = input.limit ?? MAX_LINES_TO_READ
+  let maxLines = input.limit ?? reach?.lines ?? MAX_LINES_TO_READ
+  const maxBytes = input.limit === undefined ? (reach?.bytes ?? declared.maxSizeBytes) : undefined
   const bom = Buffer.alloc(2)
   if (!isRemotePath(resolvedPath)) {
     try {
@@ -61,7 +63,6 @@ export async function readTextLane(
           maxLines = input.limit !== undefined ? Math.min(input.limit, tailCount) : tailCount
           return readRangeElsewhere(resolvedPath, lineOffset, maxLines, undefined, context.abortController.signal)
         }
-        const maxBytes = input.limit === undefined ? declared.maxSizeBytes : undefined
         return readRangeElsewhere(resolvedPath, lineOffset, maxLines, maxBytes, context.abortController.signal)
       })()
     : null
@@ -82,7 +83,6 @@ export async function readTextLane(
       range = await readFileInRange(resolvedPath, lineOffset, maxLines, undefined, context.abortController.signal)
     }
   } else {
-    const maxBytes = input.limit === undefined ? declared.maxSizeBytes : undefined
     try {
       range = await readFileInRange(
         resolvedPath,
@@ -101,15 +101,17 @@ export async function readTextLane(
   const totalLines = realLineTotal(range)
   let shown = shownWindow(range, lineOffset)
   const anchored = lineAnchorsEnabled() && input.line_anchors === true
-  const outlineBody =
+  const outline =
     input.outline === true
       ? await buildOutlineNumberedWindow(resolvedPath, shown.content, lineOffset + 1, shown.count, totalLines, anchored)
       : null
+  if (reach !== null && outline === null) return readTextLane(resolvedPath, keyPath, input, ext, context, declared, ownRead, reserve, null)
+  let outlineBody = outline?.body ?? null
   const rendered = outlineBody ?? numberedReadContent(shown.content, lineOffset + 1, anchored, input.lossless)
   const tokens = await tokensOverCap(rendered, ext, limits.maxTokens, limits.room !== true)
   if (tokens !== undefined) {
     if (input.lossless) throw new Error(`Lossless read exceeds the ${limits.maxTokens}-token budget; narrow the range (a single line cannot be split).`)
-    const window = firstWindowUnderCap(range, shown.count, totalLines, rendered, lineOffset, resolvedPath, ext, limits, tokens)
+    const window = firstWindowUnderCap(range, shown.count, totalLines, rendered, lineOffset, resolvedPath, ext, limits, tokens, outline === null ? undefined : rows => (outlineBreak(outline, rows) ?? lineOffset + shown.count) - lineOffset)
     if (!ownRead || window === null) {
       const next = { offset: lineOffset + 1, limit: window?.shown.lineCount ?? 1 }
       throw new MaxFileReadTokenExceededError(
@@ -122,6 +124,7 @@ export async function readTextLane(
     range = window.shown
     shown = { content: range.content, count: range.lineCount }
     overCap = window.note
+    if (outline !== null) outlineBody = outlineThrough(outline, lineOffset + shown.count)
   }
 
   const coveredWholeFile =

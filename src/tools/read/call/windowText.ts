@@ -3,8 +3,8 @@ import { addLineNumbers } from '../../../platform/files/file.js'
 import { RESULT_ROOM_WORDS } from '../../../engine/run/resultRoom.js'
 import type { OverCapNote, TextFile } from './schema.js'
 
-export function overCapNextWords(next: OverCapNote['next']): string {
-  return `Read(offset: ${next.offset}, limit: ${next.limit}) continues from there, or search for specific content instead of reading the whole file.`
+export function overCapNextWords(next: OverCapNote['next'], outlined = false): string {
+  return `Read(${outlined ? 'outline: true, ' : ''}offset: ${next.offset}, limit: ${next.limit}) continues from there, or search for specific content instead of reading the whole file.`
 }
 
 export const MAX_DISPLAY_LINE_CHARS = 2000
@@ -33,19 +33,20 @@ export function windowSpan(file: TextFile): string {
   return file.numLines === 1 ? `line ${file.startLine}` : `lines ${file.startLine}-${last}`
 }
 
-export function cutMark(file: TextFile): string {
+export function cutMark(file: TextFile, outlined = false): string {
   const last = file.startLine + file.numLines - 1
   if (file.startLine <= 1 && last >= file.totalLines) return ''
   if (last >= file.totalLines) return `\n[${windowSpan(file)} of ${file.totalLines} — the end of the file]`
   const limit = Math.min(file.numLines, file.totalLines - last)
-  return `\n[${windowSpan(file)} of ${file.totalLines} — Read(offset: ${last + 1}, limit: ${limit}) continues from there]`
+  return `\n[${windowSpan(file)} of ${file.totalLines} — Read(${outlined && file.overCap !== undefined ? 'outline: true, ' : ''}offset: ${last + 1}, limit: ${limit}) continues from there]`
 }
 
-export function overCapWords(file: TextFile): string {
+export function overCapWords(file: TextFile, outlined = false): string {
   const note = file.overCap!
-  const shown = `${windowSpan(file)} of ${file.totalLines} ${file.numLines === 1 ? 'is below and counts as read' : 'are below and count as read'}`
+  const below = outlined ? (file.numLines === 1 ? 'is outlined below' : 'are outlined below') : file.numLines === 1 ? 'is below and counts as read' : 'are below and count as read'
+  const shown = `${windowSpan(file)} of ${file.totalLines} ${below}`
   const cap = note.room === true
     ? `exceeds the room left in the context (${note.maxTokens} tokens — ${RESULT_ROOM_WORDS}; read in pieces)`
     : `exceeds maximum allowed tokens (${note.maxTokens})`
-  return `File content (${note.tokens} tokens) ${cap}: ${shown}; ${overCapNextWords(note.next)}`
+  return `${outlined ? 'Outline' : 'File content'} (${note.tokens} tokens) ${cap}: ${shown}; ${overCapNextWords(note.next, outlined)}`
 }

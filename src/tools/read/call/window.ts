@@ -33,6 +33,7 @@ export function firstWindowUnderCap(
   ext: string,
   limits: FileReadingLimits,
   tokenCount: number,
+  linesOf: (rows: number) => number = rows => rows,
 ): { shown: ReadFileRangeResult; note: OverCapNote } | null {
   const rough = roughTokenCountEstimationForFileType(rendered, ext)
   const density = rough > 0 ? Math.max(1, tokenCount / rough) : 1
@@ -50,7 +51,7 @@ export function firstWindowUnderCap(
   )
   const window = plan.windows[0]
   if (window === undefined || window.start !== startLine) return null
-  const count = window.end - window.start + 1
+  const count = linesOf(window.end - window.start + 1)
   if (count >= shownCount) return null
   const content = whole.content.split('\n').slice(0, count).join('\n')
   const shown: ReadFileRangeResult = {
@@ -59,12 +60,13 @@ export function firstWindowUnderCap(
     lineCount: count,
     readBytes: Buffer.byteLength(content, 'utf8'),
   }
-  const remaining = Math.max(1, totalLines - window.end)
+  const last = lineOffset + count
+  const remaining = Math.max(1, totalLines - last)
   const note: OverCapNote = {
     tokens: tokenCount,
     maxTokens: limits.maxTokens,
     next: {
-      offset: window.end + 1,
+      offset: last + 1,
       limit: Math.min(count, remaining),
     },
     ...(limits.room === true ? { room: true as const } : {}),
