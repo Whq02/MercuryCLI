@@ -6,14 +6,15 @@ import { cacheClockSnapshot } from '../../platform/cache-clock/cacheClock.js'
 import { TTL_MS } from '../../platform/cache-clock/cacheClockCore.js'
 import { detectImageFormatFromBuffer } from '../../platform/images/imageResizer.js'
 import { conversationEditKey, settleWireEdits, type WireEdit } from '../../engine/message-shapes/wireEdits.js'
-import { noteScreenshot, screenshotPathForToolUse } from './desktopSession.js'
+import { noteScreenshot, screenshotInUse, screenshotPathForToolUse } from './desktopSession.js'
 import { COMPUTER_TOOL_NAME } from './toolName.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 export const SCREENSHOT_KEEP_RECENT = 3
 export const SCREENSHOT_WIRE_HIGH_WATER = 12
 export const SCREENSHOT_WIRE_CEILING = 96
-const SCREENSHOT_WIRE_BYTES_SHARE = 0.75
+const SCREENSHOT_BYTES_HIGH_WATER = 0.75
+const SCREENSHOT_BYTES_LOW_WATER = 0.5
 
 export function screenshotStubText(filePath: string): string {
   return `[screenshot not kept in the conversation file — the image is at ${filePath}; take a new screenshot before acting]`
@@ -197,6 +198,10 @@ function imageBytes(block: ToolResultBlockParam & { content: ResultBlock[] }): n
   return block.content.reduce((bytes, nested) => bytes + (nested.type === 'image' && nested.source.type === 'base64' ? nested.source.data.length : 0), 0)
 }
 
+function batchFrees(sent: number, freed: number, ceiling: number): boolean {
+  return sent > ceiling * SCREENSHOT_BYTES_HIGH_WATER && sent - freed <= ceiling * SCREENSHOT_BYTES_LOW_WATER
+}
+
 export function retireOlderScreenshots<M extends Message>(
   messages: M[],
   keep: number = SCREENSHOT_KEEP_RECENT,
@@ -219,15 +224,15 @@ export function retireOlderScreenshots<M extends Message>(
   const unretired = live.filter(entry => !held.has(entry.toolUseId))
   const cold = moment?.coldPrefix ?? prefixIsCold(messages, moment?.now)
   const ceilingReached = unretired.length > SCREENSHOT_WIRE_CEILING
+  const batch = live.slice(0, Math.max(0, live.length - Math.max(0, keep))).filter(entry => !held.has(entry.toolUseId) && !screenshotInUse(entry.toolUseId))
   const byteCeiling = moment?.maxRequestBytes
   const sentBytes = (): number =>
     messages.reduce((bytes, message) => bytes + (message.type === 'user' || message.type === 'assistant' ? stringBytes(message.message.content) : 0), 0) -
     live.reduce((bytes, entry) => bytes + (held.has(entry.toolUseId) ? entry.bytes : 0), 0)
-  const bytesReached = byteCeiling !== undefined && unretired.length > Math.max(0, keep) && sentBytes() > byteCeiling * SCREENSHOT_WIRE_BYTES_SHARE
+  const bytesReached = byteCeiling !== undefined && batch.length > 0 && batchFrees(sentBytes(), batch.reduce((bytes, entry) => bytes + entry.bytes, 0), byteCeiling)
   const retiring = new Set(held)
   if ((live.length > Math.max(0, highWater) && (cold || ceilingReached)) || bytesReached) {
-    const retireCount = Math.max(0, live.length - Math.max(0, keep))
-    for (const entry of live.slice(0, retireCount)) retiring.add(entry.toolUseId)
+    for (const entry of batch) retiring.add(entry.toolUseId)
   }
   if (conversation !== null && retiring.size > 0) retiredByConversation.set(conversation, new Set(retiring))
   const retired = new Map<number, Set<string>>()

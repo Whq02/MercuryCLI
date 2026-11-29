@@ -178,6 +178,12 @@ export function screenshotPathForToolUse(toolUseId: string): string | null {
   return screenshotRegistry.get(toolUseId)?.path ?? null
 }
 
+export function screenshotInUse(toolUseId: string): boolean {
+  const owner = screenshotRegistry.get(toolUseId)?.owner
+  const state = owner ? ownerStates.peek(owner) : undefined
+  return state?.screen?.toolUseId === toolUseId || state?.zoomed?.toolUseId === toolUseId
+}
+
 export function rekeyScreenshot(owner: OwnerKey, from: string, to: string): boolean {
   const state = ownerStates.peek(owner)
   if (!state || state.screen === null || state.screen.toolUseId !== from) return false
