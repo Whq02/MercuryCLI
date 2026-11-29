@@ -19,6 +19,7 @@ import {
   screenOf,
   setScreen,
   turnKeyOf,
+  zoomedScreenOf,
 } from '../../../integrations/desktop/desktopSession.js'
 import { renewDesktopClaim } from '../../../integrations/desktop/desktopClaim.js'
 import type { AssistantMessage } from '../../../engine/message-shapes/message.js'
@@ -98,7 +99,7 @@ export async function computerCall(ComputerTool: ComputerDoor, input: Input, con
   const needs: RoadNeeds = { run, input, context, owner, signal, toolUseId, sameMessage, driver, canUseTool, parentAssistantMessage, takeShot, adoptShot, shotLines, finish, runStep, ComputerTool }
   try {
     const invalid = inSequence ? null : tableRefusal(input)
-    const badRegion = input.region === undefined ? null : regionRefusal(input.region, screenOf(owner))
+    const badRegion = input.region === undefined ? null : regionRefusal(input.region, zoomedScreenOf(owner), screenOf(owner)?.zoom === true)
     if (invalid !== null || badRegion !== null) {
       run.result = invalid ?? badRegion!
       run.outcome = 'failed'

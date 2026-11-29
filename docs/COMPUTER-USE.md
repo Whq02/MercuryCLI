@@ -186,9 +186,11 @@ it returns a screenshot after the switch settles (`settleMs`, default 300 ms).
 Both are macOS reads today; on other platforms they say so.
 
 A screenshot, or the screenshot after an act, can take
-`region: { x, y, width, height }` in pixels of the last screenshot. The saved
-and transmitted image contains only that rectangle; its top-left becomes
-`(0, 0)` for subsequent pixel actions. Mercury captures the full display locally
+`region: { x, y, width, height }` in pixels of the last screenshot that was not
+itself a region, so several regions of one picture need no picture between
+them. The saved and transmitted image contains only that rectangle; its
+top-left becomes `(0, 0)` for subsequent pixel actions, and its line names the
+picture it was cut from. Mercury captures the full display locally
 and crops the image before saving and sending it, which reduces image size
 without changing display capture time.
 
