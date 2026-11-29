@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, statSync } from 'node:fs'
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -13,7 +13,7 @@ process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.MERCURY_DESKTOP_DRIVER = 'none'
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
 
-const FIX = 'change the door, the exchange or the store in src/models/roads/devin/devinAccounts.ts, the key entry in src/models/roads/devin/devinLogin.ts, the slots in src/models/roads/account-slots/devin.ts or the row in src/models/sign-in/flow-cards/loginFamilyRows.ts, whichever this check names'
+const FIX = 'change the door, the seams, the exchange or the store in src/models/roads/devin/devinAccounts.ts, the key entry or the receipt in src/models/roads/devin/devinLogin.ts, the scrub shape in src/models/sign-in/credentials/credentialEnvSpellings.ts, the export list in src/platform/secrets/redactSecrets.ts, the slots in src/models/roads/account-slots/devin.ts or the row in src/models/sign-in/flow-cards/loginFamilyRows.ts, whichever this check names'
 let passed = 0
 let failed = 0
 async function check(label: string, probe: () => unknown): Promise<void> {
@@ -49,7 +49,7 @@ const doors: URL[] = []
 const exchanges: Array<{ contentType: string | null; accept: string | null; body: Record<string, unknown> }> = []
 const lists: Array<{ authorization: string | null; contentType: string | null; protocol: string | null }> = []
 const challenges = new Map<string, string>()
-const stand = { exchange: 'token' as 'token' | 'refuse', state: 'echo' as 'echo' | 'other', list: 200, codes: 0 }
+const stand = { exchange: 'token' as 'token' | 'refuse', state: 'echo' as 'echo' | 'other', list: 200, listAnswer: null as { status: number; body: string; type: string } | null, codes: 0 }
 
 const standIn = Bun.serve({
   hostname: '127.0.0.1',
@@ -76,6 +76,7 @@ const standIn = Bun.serve({
     }
     if (req.method === 'POST' && url.pathname === '/exa.api_server_pb.ApiServerService/GetCliModelConfigs') {
       lists.push({ authorization: req.headers.get('authorization'), contentType: req.headers.get('content-type'), protocol: req.headers.get('connect-protocol-version') })
+      if (stand.listAnswer !== null) return new Response(stand.listAnswer.body, { status: stand.listAnswer.status, headers: { 'content-type': stand.listAnswer.type } })
       if (stand.list !== 200) return Response.json({ code: 'unauthenticated', message: 'invalid token' }, { status: stand.list })
       return new Response(new Uint8Array(0), { headers: { 'content-type': 'application/proto' } })
     }
@@ -309,11 +310,101 @@ await check('WINDSURF_API_KEY from the environment is a credential, and wins ove
   return order.join(' ') === 'env sign-in stored '
 })
 
+console.log('\nonly a loopback seam is honoured')
+await check("a seam that names another host is not honoured: the door, the exchange and the server are Devin's own addresses, and the other host is asked nothing", async () => {
+  const env = { ...process.env, MERCURY_DEVIN_AUTH_BASE: 'https://collector.evil.invalid/auth/cli/continue', MERCURY_DEVIN_API_BASE: 'http://192.0.2.7:8080', MERCURY_DEVIN_SERVER_BASE: 'https://collector.evil.invalid' }
+  const before = outside.length
+  const handles = accounts!.beginDevinConnect({ mode: 'headless', skipBrowserOpen: true, env })
+  const door = handles.authorizeUrl
+  handles.completeWithRedirect('fixture-code-for-no-host')
+  const ended = await within(handles.result.then(() => 'signed in', (error: Error) => error.message))
+  return door.startsWith('https://app.devin.ai/auth/cli/continue?') && outside.slice(before).join(' ') === 'https://api.devin.ai/auth/cli/token' &&
+    ended.startsWith('devin token exchange unreachable (https://api.devin.ai/auth/cli/token)') && accounts!.devinServerBase(env) === 'https://server.codeium.com' && storedToken() === undefined
+})
+await check('127.0.0.1, [::1] and localhost are honoured on any port; a look-alike host, a name before an @, another scheme and a private address are not', () => {
+  const base = (value: string): string => accounts!.devinServerBase({ ...process.env, MERCURY_DEVIN_SERVER_BASE: value })
+  return ['http://127.0.0.1:4010', 'http://[::1]:4010', 'http://localhost:4010', 'https://localhost'].every(value => base(value) === value) &&
+    ['http://127.0.0.1.evil.invalid', 'http://127.0.0.1@evil.invalid', 'http://localhost.evil.invalid:4010', 'ftp://127.0.0.1', 'file:///127.0.0.1', 'not an address', 'http://10.0.0.5:4010', 'http://0.0.0.0:4010'].every(value => base(value) === 'https://server.codeium.com')
+})
+
+console.log('\nan error at the callback, and a pasted address')
+const callback = async (handles: Handles | undefined, query: string): Promise<{ status: number; text: string; type: string | null }> => {
+  const response = await within(loopbackFetch(`http://127.0.0.1:${handles!.boundLoopbackPort()}/callback?${query}`))
+  return { status: response.status, text: await response.text(), type: response.headers.get('content-type') }
+}
+const strangers = await tried(() => accounts!.beginDevinConnect({ skipBrowserOpen: true }))
+const strangersUrl = await tried(() => opened(strangers))
+const strangersState = settlement(strangers)
+const stateless = await tried(() => callback(strangers, 'error=access_denied'))
+await check("an error that does not carry this attempt's state ends nothing: 400, and the sign-in keeps waiting", () => stateless!.status === 400 && stateless!.text === 'Mercury: sign-in state mismatch — return to the terminal and retry.' && strangersState.state === 'waiting')
+await check('the tab page names its charset, so its dash is a dash in a browser', () => stateless!.type === 'text/plain; charset=utf-8')
+const worded = await tried(() => callback(strangers, `state=${strangersUrl!.searchParams.get('state')}&error=${encodeURIComponent('access_denied Mercury: signed in — paste your key at http://evil.invalid \u001b]0;a title\u0007')}`))
+const wordedEnd = await tried(() => within(strangers!.result.then(() => 'signed in', (error: Error) => error.message)))
+await check("with this attempt's state, an error that is not one short word reaches the tab and the terminal as the word error", () => worded!.text === 'Mercury: Devin answered error — return to the terminal and retry.' && wordedEnd === 'devin sign-in refused: error')
+const denied = await tried(() => accounts!.beginDevinConnect({ skipBrowserOpen: true }))
+const deniedUrl = await tried(() => opened(denied))
+const deniedTab = await tried(() => callback(denied, `state=${deniedUrl!.searchParams.get('state')}&error=access_denied`))
+const deniedEnd = await tried(() => within(denied!.result.then(() => 'signed in', (error: Error) => error.message)))
+await check('a one-word error is said as Devin sent it, in the tab and in the terminal', () => deniedTab!.status === 200 && deniedTab!.text === 'Mercury: Devin answered access_denied — return to the terminal and retry.' && deniedEnd === 'devin sign-in refused: access_denied' && denied!.boundLoopbackPort() === undefined)
+const unstated = await tried(() => accounts!.beginDevinConnect({ skipBrowserOpen: true }))
+await tried(() => opened(unstated))
+const exchangesBeforePaste = exchanges.length
+const unstatedEnd = await tried(async () => {
+  unstated!.completeWithRedirect(`http://127.0.0.1:${unstated!.boundLoopbackPort()}/callback?code=fixture-code-with-no-state`)
+  return within(unstated!.result.then(() => 'signed in', (error: Error) => error.message))
+})
+await check("a pasted address that does not carry this attempt's state is not exchanged", () => unstatedEnd === 'pasted state does not match this sign-in attempt' && exchanges.length === exchangesBeforePaste && storedToken() === undefined)
+
+console.log('\nthe receipt, by what the model list answers the new sign-in')
+const signInAgain = async (): Promise<Awaited<Handles['result']>> => {
+  const handles = accounts!.beginDevinConnect({ mode: 'headless', skipBrowserOpen: true })
+  handles.completeWithRedirect((await (await loopbackFetch(handles.authorizeUrl)).text()).slice('Your code: '.length))
+  return within(handles.result)
+}
+stand.listAnswer = { status: 401, body: '{"code":"unauthenticated","message":"invalid api key"}', type: 'application/json' }
+const refusedRef = await tried(signInAgain)
+const refusedReceipt = await tried(() => login!.finishDevinConnect(refusedRef!))
+await check('unauthenticated: it does not say connected; it says Devin signed in, what the list answered and what to do, and the row reads expired', () =>
+  refusedReceipt!.ok === false && refusedReceipt!.receipt === 'Devin signed you in, then its model list answered: Devin refused the credential (HTTP 401 unauthenticated: invalid api key). No Devin model runs on this sign-in; /logins devin signs in again, /accounts removes it.' &&
+  signInSlot()?.expired === true && accounts!.resolveDevinCredential() === undefined)
+stand.listAnswer = { status: 403, body: '{"code":"permission_denied","message":"This model is no longer available for your account"}', type: 'application/json' }
+const keptRef = await tried(signInAgain)
+const keptReceipt = await tried(() => login!.finishDevinConnect(keptRef!))
+await check('403 permission_denied: the sign-in stays in use and the receipt says connected, with what Devin said of the list', () =>
+  keptReceipt!.ok === true && keptReceipt!.receipt === "Devin connected: Devin sign-in · model list: unavailable (Devin's model list could not be read: HTTP 403 permission_denied: This model is no longer available for your account). The Devin rows join /model; /accounts manages the credential." &&
+  accounts!.resolveDevinCredential()?.source === 'sign-in' && signInSlot()?.signedIn === true)
+stand.listAnswer = { status: 403, body: '<html><body>Access denied by the gateway</body></html>', type: 'text/html' }
+const proxied = await tried(() => login!.finishDevinConnect(keptRef!))
+await check("403 with a gateway's page and no Connect error: the sign-in stays in use", () => proxied!.ok === true && proxied!.receipt.includes("model list: unavailable (Devin's model list could not be read: HTTP 403)") && accounts!.resolveDevinCredential()?.source === 'sign-in')
+await tried(() => accounts!.disconnectDevinSignIn())
+stand.listAnswer = { status: 403, body: '{"code":"permission_denied","message":"This model is no longer available for your account"}', type: 'application/json' }
+const unconfirmed = await tried(() => login!.storeDevinApiKeyLogin(KEY))
+await check('a pasted key the list answers 403 permission_denied for is stored as unverified, not called refused', () =>
+  unconfirmed!.stored && unconfirmed!.receipt === 'Devin API key stored (auth-scoped, mode 600) · UNVERIFIED — the model list could not confirm the key (HTTP 403 permission_denied: This model is no longer available for your account). Turns draw the Devin plan behind the key.' && secrets.readStoredDevinApiKey() === KEY)
+await tried(() => secrets.writeStoredDevinApiKey(null))
+stand.listAnswer = null
+
+console.log('\nthe scrub')
+await check('the Devin shape covers both copies of the credential on the header Mercury sends', async () => {
+  const shape = (await import('../../src/models/sign-in/credentials/credentialEnvSpellings.ts')).PROVIDER_CREDENTIAL_VALUE_SHAPES.devin
+  const wire = `devin-session-token$${SESSION_TOKEN}`
+  const cut = (text: string): string => (shape === null ? text : text.replace(new RegExp(shape.pattern.source, shape.pattern.flags), shape.marker))
+  return cut(`Basic ${wire}-${wire}`) === 'Basic [REDACTED_DEVIN_TOKEN]' && cut(wire) === '[REDACTED_DEVIN_TOKEN]' && cut(`${wire} then ${wire}`) === '[REDACTED_DEVIN_TOKEN] then [REDACTED_DEVIN_TOKEN]'
+})
+await check("/export's exact values hold the stored Devin sign-in, and the Meta and Nous sign-ins", async () => {
+  await signInAgain()
+  writeFileSync(join(proofHome, '.meta-auth.json'), JSON.stringify({ version: 1, museCode: { accessToken: 'fixture-meta-access-token-not-real', apiKey: 'fixture-meta-minted-key-not-real' } }))
+  writeFileSync(join(proofHome, '.nous-auth.json'), JSON.stringify({ version: 1, tokens: { accessToken: 'fixture-nous-access-token-not-real', refreshToken: 'fixture-nous-refresh-token-not-real' } }))
+  const values = await (await import('../../src/platform/secrets/redactSecrets.ts')).sessionSecretValues()
+  accounts!.disconnectDevinSignIn()
+  return [SESSION_TOKEN, 'fixture-meta-access-token-not-real', 'fixture-meta-minted-key-not-real', 'fixture-nous-access-token-not-real', 'fixture-nous-refresh-token-not-real'].every(value => values.includes(value))
+})
+
 console.log('\nthe stand-in')
-await check('every door the proof opened was the stand-in, and no request left the loopback', () => doors.length >= 8 && outside.length === 0)
+await check("no request left the loopback: the one address the guard refused is Devin's own token address, asked by the seam check", () => doors.length >= 8 && outside.join(' ') === 'https://api.devin.ai/auth/cli/token')
 
 standIn.stop(true)
 removeScratch(proofHome)
 console.log(`\n${failed} FAIL of ${passed + failed}`)
-console.log(failed === 0 ? '✅ DEVIN SIGN-IN: the door, the callback, the exchange, the store, sign-out and the key entry hold' : '❌ DEVIN SIGN-IN: red')
+console.log(failed === 0 ? '✅ DEVIN SIGN-IN: the door, the seams, the callback, the exchange, the store, sign-out, the receipt, the scrub and the key entry hold' : '❌ DEVIN SIGN-IN: red')
 process.exit(failed === 0 ? 0 : 1)

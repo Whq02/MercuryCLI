@@ -25,20 +25,42 @@ const CHAT_PATH = '/exa.api_server_pb.ApiServerService/GetChatMessage'
 export const DEVIN_CUT_STREAM_POLICY = 'stop'
 const UNARY_TIMEOUT_MS = 30_000
 
-const CONNECT_HTTP_STATUS: Readonly<Record<string, number>> = {
-  invalid_argument: 400,
-  unauthenticated: 401,
-  permission_denied: 403,
-  not_found: 404,
-  resource_exhausted: 429,
-  internal: 500,
-  unavailable: 503,
-  deadline_exceeded: 504,
+const CONNECT_CODES: Readonly<Record<string, { status: number; retried: boolean }>> = {
+  canceled: { status: 499, retried: false },
+  unknown: { status: 500, retried: true },
+  invalid_argument: { status: 400, retried: false },
+  deadline_exceeded: { status: 504, retried: true },
+  not_found: { status: 404, retried: false },
+  already_exists: { status: 409, retried: false },
+  permission_denied: { status: 403, retried: false },
+  resource_exhausted: { status: 429, retried: true },
+  failed_precondition: { status: 400, retried: false },
+  aborted: { status: 409, retried: true },
+  out_of_range: { status: 400, retried: false },
+  unimplemented: { status: 501, retried: false },
+  internal: { status: 500, retried: true },
+  unavailable: { status: 503, retried: true },
+  data_loss: { status: 500, retried: false },
+  unauthenticated: { status: 401, retried: false },
+}
+const CONNECT_UNAUTHENTICATED = 'unauthenticated'
+const SPENT_PLAN_WORDS = /\bquota\b[^.]{0,80}\b(?:exhausted|exceeded|used up|reached)\b|\b(?:out of|no|insufficient) (?:credits?|quota)\b/i
+
+export function devinRefusesCredential(code: string): boolean {
+  return code === `connect-${CONNECT_UNAUTHENTICATED}`
 }
 
-function connectFault(error: ConnectError, status: number): CompatFault {
-  const mapped = mapCompatHttpFailure(status, { message: error.message || error.code })
-  return { ...mapped, code: `connect-${error.code}`, ...(status === 401 ? { classification: 'authentication_failed' as const } : {}) }
+function connectFault(error: ConnectError, shell?: number): CompatFault {
+  const known = CONNECT_CODES[error.code] ?? { status: 500, retried: true }
+  const message = error.message || error.code
+  const spent = shell === 402 || ((error.code === 'failed_precondition' || error.code === 'resource_exhausted') && SPENT_PLAN_WORDS.test(message))
+  const classification = error.code === CONNECT_UNAUTHENTICATED ? 'authentication_failed' : spent ? 'billing_error' : error.code === 'permission_denied' ? 'invalid_request' : undefined
+  return { kind: 'api-error', code: `connect-${error.code}`, message, status: shell === 402 ? shell : known.status, retryable: known.retried && !spent, ...(classification ? { classification } : {}) }
+}
+
+function shellFault(status: number, headers: Headers): CompatFault {
+  const mapped = mapCompatHttpFailure(status, null, headers)
+  return status === 403 ? { ...mapped, classification: 'invalid_request' } : mapped
 }
 
 function devinHeaders(token: string, contentType: string): Record<string, string> {
@@ -54,6 +76,10 @@ function devinHeaders(token: string, contentType: string): Record<string, string
 export class DevinUnaryError extends Error {
   constructor(readonly status: number, readonly connect: ConnectError | undefined) {
     super(`HTTP ${status}${connect ? ` ${connect.code}${connect.message ? `: ${connect.message}` : ''}` : ''}`)
+  }
+
+  get refusesCredential(): boolean {
+    return this.connect?.code === CONNECT_UNAUTHENTICATED
   }
 }
 
@@ -133,7 +159,7 @@ export async function* streamDevinChat(options: DevinStreamOptions): AsyncGenera
     watchdog = createStreamIdleWatchdog({ timeoutMs: idleMs, silentAfterHeadersMs: response.ok ? options.silentAfterHeadersMs ?? null : null })
     if (!response.ok) {
       const refused = connectUnaryError(safe(await watchdog.guard(response.text())))
-      yield { type: 'stream-fault', fault: refused ? connectFault(refused, response.status) : mapCompatHttpFailure(response.status, null, response.headers) }
+      yield { type: 'stream-fault', fault: refused ? connectFault(refused, response.status) : shellFault(response.status, response.headers) }
       return
     }
     if (!response.body) {
@@ -160,7 +186,7 @@ export async function* streamDevinChat(options: DevinStreamOptions): AsyncGenera
         if (frame.endStream) {
           const refused = connectStreamError(frame.payload)
           if (refused) {
-            yield { type: 'stream-fault', fault: { ...connectFault({ ...refused, message: safe(refused.message) }, CONNECT_HTTP_STATUS[refused.code] ?? 500), inStream: true } }
+            yield { type: 'stream-fault', fault: { ...connectFault({ ...refused, message: safe(refused.message) }), inStream: true } }
             return
           }
           ended = true

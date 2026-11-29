@@ -221,9 +221,6 @@ export function loginFamilyNameOf(row: LoginFamilyRow): string {
   return row.label.split(' — ')[0]!
 }
 
-export function connectableLoginFamilyWords(tensorfold = false): string {
-  const names = [...loginFamilyRows({ engineLegs: true })
-    .filter(row => row.value !== 'openai' && row.value !== 'anthropic')
-    .map(loginFamilyNameOf), ...(tensorfold ? ['TensorFold'] : [])]
-  return `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`
+export function connectableLoginFamilyCount(tensorfold = false): number {
+  return loginFamilyRows({ engineLegs: true }).filter(row => row.value !== 'openai' && row.value !== 'anthropic').length + (tensorfold ? 1 : 0)
 }

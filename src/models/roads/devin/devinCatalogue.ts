@@ -11,7 +11,7 @@ const MODEL_CONFIGS_PATH = '/exa.api_server_pb.ApiServerService/GetCliModelConfi
 const USER_STATUS_PATH = '/exa.seat_management_pb.SeatManagementService/GetUserStatus'
 
 function refusedCredential(error: unknown): boolean {
-  return error instanceof DevinUnaryError && (error.status === 401 || error.status === 403)
+  return error instanceof DevinUnaryError && error.refusesCredential
 }
 
 function refusalWords(error: unknown): string {

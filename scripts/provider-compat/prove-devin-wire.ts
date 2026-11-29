@@ -18,7 +18,7 @@ for (const key of [...ALL_PROVIDER_CREDENTIAL_ENV_VARS, 'WINDSURF_API_KEY', 'DEV
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
 process.env.MERCURY_BUSY_RETRY_SCALE = '0.02'
 
-const FIX = "change Devin's road in src/models/roads/devin (devinCodec.ts for a field, devinFrames.ts for a frame, devinClient.ts for the stream, devinCatalogue.ts for the list, devinCallModel.ts for the turn) or the id space in src/models/roads/idSpaces.ts, whichever this check names"
+const FIX = "change Devin's road in src/models/roads/devin (devinCodec.ts for a field, devinFrames.ts for a frame, devinClient.ts for the stream and what a Connect code means, devinCatalogue.ts for the list, devinCallModel.ts for the turn and what marks a sign-in) or the id space in src/models/roads/idSpaces.ts, whichever this check names"
 let passed = 0
 let failed = 0
 async function check(label: string, probe: () => unknown): Promise<void> {
@@ -142,11 +142,14 @@ const STATUS = Buffer.concat([
 ])
 
 const KEY = 'proof-key-devin-wire-fixture-not-a-real-key'
-const SESSION_TOKEN = 'eyJmaXh0dXJl.ZGV2aW4td2lyZS1wcm9vZg.bm90LWEtcmVhbC10b2tlbg'
+const tokenOf = (n: number): string => `eyJmaXh0dXJl${n}.ZGV2aW4td2lyZS1wcm9vZg${n}.bm90LWEtcmVhbC10b2tlbg${n}`
 interface Call { path: string; contentType: string | null; protocol: string | null; authorization: string | null; flag: number; declared: number; carried: number; top: Seen[] }
 const unary: Call[] = []
 const chats: Call[] = []
-const stand = { chat: 'text' as 'text' | 'tools' | 'truncated' | 'auth' | 'trailer', list: 200 }
+interface Answer { status: number; body: string; type: string }
+const json = (status: number, code: string, message: string): Answer => ({ status, body: JSON.stringify({ code, message }), type: 'application/json' })
+const stand = { chat: 'text' as 'text' | 'tools' | 'truncated' | 'auth' | 'trailer', list: 200, minted: 0, refusal: null as Answer | null, ending: null as { code: string; message: string } | null, listAnswer: null as Answer | null, listDelayMs: 0 }
+const SESSION_TOKEN = (): string => tokenOf(stand.minted)
 
 function chatFrames(): Buffer[] {
   const usage = msg(7, num(2, 28), num(3, 103), num(4, 3), num(5, 4))
@@ -159,6 +162,7 @@ function chatFrames(): Buffer[] {
       frame(Buffer.from('{}'), 2),
     ]
   }
+  if (stand.ending !== null) return [frame(Buffer.from(JSON.stringify({ error: stand.ending })), 2)]
   if (stand.chat === 'truncated') return [frame(str(3, 'DEVIN-PARTIAL'))]
   if (stand.chat === 'trailer') return [frame(str(3, 'DEVIN-PARTIAL')), frame(Buffer.from(JSON.stringify({ error: { code: 'resource_exhausted', message: 'quota exhausted' } })), 2)]
   return [
@@ -176,12 +180,13 @@ const standIn = Bun.serve({
   port: 0,
   async fetch(req: Request) {
     const url = new URL(req.url)
-    if (req.method === 'POST' && url.pathname === '/auth/cli/token') return Response.json({ token: SESSION_TOKEN })
+    if (req.method === 'POST' && url.pathname === '/auth/cli/token') return Response.json({ token: tokenOf(++stand.minted) })
     if (req.method !== 'POST') return new Response('not a Devin address', { status: 404 })
     const body = Buffer.from(await req.arrayBuffer())
     const seen = { path: url.pathname, contentType: req.headers.get('content-type'), protocol: req.headers.get('connect-protocol-version'), authorization: req.headers.get('authorization') }
     if (url.pathname === '/exa.api_server_pb.ApiServerService/GetChatMessage') {
       chats.push({ ...seen, flag: body[0]!, declared: body.readUInt32BE(1), carried: body.length - 5, top: fields(body.subarray(5)) })
+      if (stand.refusal !== null) return new Response(stand.refusal.body, { status: stand.refusal.status, headers: { 'content-type': stand.refusal.type } })
       if (stand.chat === 'auth') return Response.json({ code: 'unauthenticated', message: 'invalid token' }, { status: 401 })
       const bytes = Buffer.concat(chatFrames())
       return new Response(new ReadableStream<Uint8Array>({
@@ -193,7 +198,11 @@ const standIn = Bun.serve({
     }
     unary.push({ ...seen, flag: 0, declared: body.length, carried: body.length, top: fields(body) })
     if (stand.list !== 200) return Response.json({ code: 'unauthenticated', message: 'invalid token' }, { status: stand.list })
-    if (url.pathname === '/exa.api_server_pb.ApiServerService/GetCliModelConfigs') return new Response(CATALOGUE, { headers: { 'content-type': 'application/proto' } })
+    if (url.pathname === '/exa.api_server_pb.ApiServerService/GetCliModelConfigs') {
+      if (stand.listDelayMs > 0) await new Promise(resolve => setTimeout(resolve, stand.listDelayMs))
+      if (stand.listAnswer !== null) return new Response(stand.listAnswer.body, { status: stand.listAnswer.status, headers: { 'content-type': stand.listAnswer.type } })
+      return new Response(CATALOGUE, { headers: { 'content-type': 'application/proto' } })
+    }
     if (url.pathname === '/exa.seat_management_pb.SeatManagementService/GetUserStatus') return new Response(gzipSync(STATUS), { headers: { 'content-type': 'application/proto' } })
     return new Response('not a Devin address', { status: 404 })
   },
@@ -387,12 +396,12 @@ await tried(async () => {
 const expiredTurn = await tried(() => run())
 await check("with a sign-in as the credential, the 401 marks that sign-in expired and the Logins row says so", () => {
   const slot = devinSlotsOwner!.devinSlots().find(candidate => candidate.id === 'devin:sign-in')
-  return chats.at(-1)!.authorization === `Basic devin-session-token$${SESSION_TOKEN}-devin-session-token$${SESSION_TOKEN}` && text(sub(chats.at(-1)!.top, 1), 3) === `devin-session-token$${SESSION_TOKEN}` &&
-    expiredTurn!.some(row => row.error === 'authentication_failed') && accounts!.readDevinSignIn()?.expiredMessage !== undefined && accounts!.resolveDevinCredential() === undefined && slot?.expired === true && !said(expiredTurn).includes(SESSION_TOKEN)
+  return chats.at(-1)!.authorization === `Basic devin-session-token$${SESSION_TOKEN()}-devin-session-token$${SESSION_TOKEN()}` && text(sub(chats.at(-1)!.top, 1), 3) === `devin-session-token$${SESSION_TOKEN()}` &&
+    expiredTurn!.some(row => row.error === 'authentication_failed') && accounts!.readDevinSignIn()?.expiredMessage !== undefined && accounts!.resolveDevinCredential() === undefined && slot?.expired === true && !said(expiredTurn).includes(SESSION_TOKEN())
 })
 const unsigned = await tried(() => run())
 console.log(`  ${unsigned === undefined ? '' : said(unsigned)}`)
-await check('with no credential left a turn sends nothing and names the door', () => chats.length === chatsBeforeRefusal + 2 && said(unsigned).includes('/logins devin'))
+await check("the next turn of that sign-in sends nothing and says it is expired, in the row's own words, not that none is detected", () => chats.length === chatsBeforeRefusal + 2 && said(unsigned) === "API Error: Devin sign-in expired — /logins devin signs in again. Model 'devin/claude-fixture-4' cannot run.")
 stand.chat = 'text'
 process.env.WINDSURF_API_KEY = `${KEY}-refused-on-the-list`
 stand.list = 401
@@ -401,6 +410,106 @@ console.log(`  ${listRefused === undefined ? '' : said(listRefused)}`)
 await check('a credential the model list refuses stops the turn before any request, with the same remedy', () =>
   chats.length === chatsBeforeRefusal + 2 && listRefused!.some(row => row.error === 'authentication_failed') && said(listRefused).includes('Devin refused the credential') && said(listRefused).includes('sign in again with /logins devin'))
 stand.list = 200
+process.env.WINDSURF_API_KEY = KEY
+
+console.log('\nan answer that is not about the credential leaves a sign-in in use')
+const refusals = await import('../../src/models/roads/signInRefusal.ts')
+delete process.env.WINDSURF_API_KEY
+const signIn = async (): Promise<void> => {
+  accounts!.disconnectDevinSignIn()
+  const handles = accounts!.beginDevinConnect({ mode: 'headless', skipBrowserOpen: true })
+  handles.completeWithRedirect('fixture-code')
+  await handles.result
+}
+const inUse = (): boolean => accounts!.resolveDevinCredential()?.source === 'sign-in' && accounts!.readDevinSignIn()?.expiredMessage === undefined && refusals.readSignInRefusal('devin') === undefined
+const NOT_THE_CREDENTIAL: Array<{ label: string; refusal?: Answer; ending?: { code: string; message: string }; requests: number; words: RegExp }> = [
+  { label: 'HTTP 401 permission_denied (a model the plan lacks)', refusal: json(401, 'permission_denied', 'This model is no longer available for your account'), requests: 1, words: /^API Error: Devin stream failed \(connect-permission_denied\) — This model is no longer available for your account$/ },
+  { label: 'HTTP 403 permission_denied (the tool-description gate)', refusal: json(403, 'permission_denied', 'Unable to process request due to an MCP configuration issue.'), requests: 1, words: /^API Error: Devin stream failed \(connect-permission_denied\) — Unable to process request due to an MCP configuration issue\.$/ },
+  { label: 'permission_denied in the end frame (a content block)', ending: { code: 'permission_denied', message: 'Your request was blocked by our content policy.' }, requests: 1, words: /^API Error: Devin stream failed \(connect-permission_denied\) — Your request was blocked by our content policy\.$/ },
+  { label: 'HTTP 401 around invalid_argument', refusal: json(401, 'invalid_argument', 'There is an issue with this request, please try a different model.'), requests: 1, words: /^API Error: Devin stream failed \(connect-invalid_argument\) — There is an issue with this request, please try a different model\.$/ },
+  { label: "HTTP 403 with a gateway's page and no Connect error", refusal: { status: 403, body: '<html><body>Access denied by the gateway</body></html>', type: 'text/html' }, requests: 1, words: /^API Error: Devin stream failed \(http-403\) — HTTP 403$/ },
+  { label: 'HTTP 401 with no Connect error', refusal: { status: 401, body: '', type: 'text/plain' }, requests: 1, words: /^API Error: Devin rejected the credential \(http-401: HTTP 401\) — sign in again with \/logins devin, or set a valid WINDSURF_API_KEY\.$/ },
+  { label: 'HTTP 401 around unavailable (a transient fault): retried as busy', refusal: json(401, 'unavailable', 'upstream capacity, please retry shortly'), requests: 7, words: /^API Error: Devin stayed busy through 6 retries over [^—]+ — Devin stream failed \(connect-unavailable\) — upstream capacity, please retry shortly$/ },
+]
+for (const scene of NOT_THE_CREDENTIAL) {
+  await tried(signIn)
+  await tried(() => catalogue!.refreshDevinCatalogue({ force: true }))
+  stand.refusal = scene.refusal ?? null
+  stand.ending = scene.ending ?? null
+  const before = chats.length
+  const rows = await tried(() => run())
+  const sent = chats.length - before
+  console.log(`  ${rows === undefined ? '' : said(rows)}`)
+  stand.refusal = null
+  stand.ending = null
+  const next = await tried(() => run())
+  await check(`${scene.label}: said as Devin said it, the sign-in stays in use, and the next turn is sent`, () => sent === scene.requests && scene.words.test(said(rows)) && inUse() && textOf(next) === 'DEVIN-FIXTURE-SETTLED' && said(next) === '')
+}
+await tried(signIn)
+await tried(() => catalogue!.refreshDevinCatalogue({ force: true }))
+stand.ending = { code: 'unauthenticated', message: 'invalid api key' }
+const endedUnauthenticated = await tried(() => run())
+stand.ending = null
+await check('unauthenticated in the end frame marks the sign-in, as on HTTP 401', () => endedUnauthenticated!.some(row => row.error === 'authentication_failed') && accounts!.readDevinSignIn()?.expiredMessage !== undefined && accounts!.resolveDevinCredential() === undefined)
+
+console.log('\nthe model list answers a sign-in at a turn')
+for (const [label, answer, words] of [
+  ['403 permission_denied', json(403, 'permission_denied', 'This model is no longer available for your account'), "Devin's model list could not be read: HTTP 403 permission_denied: This model is no longer available for your account"],
+  ["403 with a gateway's page", { status: 403, body: '<html><body>Access denied by the gateway</body></html>', type: 'text/html' }, "Devin's model list could not be read: HTTP 403"],
+] as Array<[string, Answer, string]>) {
+  await tried(signIn)
+  stand.listAnswer = answer
+  const before = chats.length
+  const rows = await tried(() => run())
+  const snapshot = catalogue!.getCachedDevinCatalogue()
+  stand.listAnswer = null
+  await check(`${label}: the sign-in stays in use and the turn is sent for Devin to answer, under the note that the list is unavailable`, () => chats.length === before + 1 && textOf(rows) === "Devin model list unavailable — the named id 'claude-fixture-4' is sent for Devin to decide.DEVIN-FIXTURE-SETTLED" && said(rows) === '' && inUse() && snapshot?.lastError === words && snapshot.credentialRefused === undefined)
+}
+await tried(signIn)
+stand.listAnswer = json(401, 'unauthenticated', 'invalid api key')
+const chatsBeforeListRefusal = chats.length
+const listRefusedSignIn = await tried(() => run())
+stand.listAnswer = null
+console.log(`  ${listRefusedSignIn === undefined ? '' : said(listRefusedSignIn)}`)
+await check('401 unauthenticated: the turn sends nothing and says what Devin refused and how to sign in again; the sign-in is marked', () =>
+  chats.length === chatsBeforeListRefusal && said(listRefusedSignIn) === 'API Error: Devin refused the credential (HTTP 401 unauthenticated: invalid api key) — sign in again with /logins devin, or set a valid WINDSURF_API_KEY.' &&
+  listRefusedSignIn!.some(row => row.error === 'authentication_failed') && accounts!.readDevinSignIn()?.expiredMessage === 'Devin refused the credential (HTTP 401 unauthenticated: invalid api key)')
+const afterListRefusal = await tried(() => run())
+await check('and the turn after that says the sign-in is expired', () => chats.length === chatsBeforeListRefusal && said(afterListRefusal) === "API Error: Devin sign-in expired — /logins devin signs in again. Model 'devin/claude-fixture-4' cannot run.")
+
+console.log('\na spent plan, and the codes Connect does not retry')
+const QUOTA = 'Your daily usage quota has been exhausted. Visit https://app.devin.ai/settings/usage'
+const PLAN_SENTENCE = `API Error: Devin reports the account out of credit (connect-failed_precondition: ${QUOTA}) — the Devin plan has no quota left for this model — check the plan at app.devin.ai, then retry; /model picks another model meanwhile.`
+for (const scene of [
+  { label: "failed_precondition with a quota's words in the end frame: the plan sentence at once", ending: { code: 'failed_precondition', message: QUOTA }, words: PLAN_SENTENCE, error: 'billing_error' },
+  { label: 'the same on HTTP 400: the plan sentence at once', refusal: json(400, 'failed_precondition', QUOTA), words: PLAN_SENTENCE, error: 'billing_error' },
+  { label: 'HTTP 402, whatever code it carries: the plan sentence at once', refusal: json(402, 'resource_exhausted', 'payment required'), words: 'API Error: Devin reports the account out of credit (connect-resource_exhausted: payment required) — the Devin plan has no quota left for this model — check the plan at app.devin.ai, then retry; /model picks another model meanwhile.', error: 'billing_error' },
+  { label: 'failed_precondition with other words: said once, not retried', ending: { code: 'failed_precondition', message: 'the cascade is closed' }, words: 'API Error: Devin stream failed (connect-failed_precondition) — the cascade is closed', error: 'invalid_request' },
+  { label: 'out_of_range: said once, not retried', ending: { code: 'out_of_range', message: 'the prompt is past the window' }, words: 'API Error: Devin stream failed (connect-out_of_range) — the prompt is past the window', error: 'invalid_request' },
+  { label: 'unimplemented: said once, not retried as busy', ending: { code: 'unimplemented', message: 'this model does not take tools' }, words: 'API Error: Devin stream failed (connect-unimplemented) — this model does not take tools', error: 'server_error' },
+] as Array<{ label: string; refusal?: Answer; ending?: { code: string; message: string }; words: string; error: string }>) {
+  await tried(signIn)
+  await tried(() => catalogue!.refreshDevinCatalogue({ force: true }))
+  stand.refusal = scene.refusal ?? null
+  stand.ending = scene.ending ?? null
+  const before = chats.length
+  const rows = await tried(() => run())
+  const sent = chats.length - before
+  stand.refusal = null
+  stand.ending = null
+  console.log(`  ${rows === undefined ? '' : said(rows)}`)
+  await check(scene.label, () => sent === 1 && said(rows) === scene.words && rows!.some(row => row.error === scene.error) && inUse())
+}
+
+console.log('\na model list that takes longer than five seconds')
+await tried(() => accounts!.disconnectDevinSignIn())
+process.env.WINDSURF_API_KEY = `${KEY}-slow-list`
+stand.listDelayMs = 5_500
+const slowStarted = Date.now()
+const slow = await tried(() => run(params('devin/swe-fixture')))
+stand.listDelayMs = 0
+await check("the turn waits for it and is sent with the list's facts: the model's output ceiling and its one call at a time", () =>
+  Date.now() - slowStarted >= 5_500 && textOf(slow) === 'DEVIN-FIXTURE-SETTLED' && one(sub(chats.at(-1)!.top, 8), 2) === 32_000 && one(chats.at(-1)!.top, 11) === 1 && text(chats.at(-1)!.top, 21) === 'swe-fixture')
 process.env.WINDSURF_API_KEY = KEY
 
 console.log('\nids the account does not list')

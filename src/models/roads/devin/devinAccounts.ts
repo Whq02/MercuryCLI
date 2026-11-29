@@ -19,18 +19,28 @@ const DEVIN_SERVER_BASE = 'https://server.codeium.com'
 const DEVIN_CALLBACK_PATH = '/callback'
 const DEVIN_SESSION_TOKEN_PREFIX = 'devin-session-token$'
 export const DEVIN_ENV_KEY = 'WINDSURF_API_KEY'
+export const DEVIN_SIGN_IN_EXPIRED_WORDS = 'sign-in expired — /logins devin signs in again'
 const LOGIN_EXCHANGE_TIMEOUT_MS = 15_000
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', '[::1]', 'localhost'])
+const TAB_PAGE = { 'content-type': 'text/plain; charset=utf-8' }
+
+function loopbackSeam(name: 'MERCURY_DEVIN_AUTH_BASE' | 'MERCURY_DEVIN_API_BASE' | 'MERCURY_DEVIN_SERVER_BASE', env: NodeJS.ProcessEnv): string | undefined {
+  const value = flagEnv(name, env)?.trim()
+  if (!value || !URL.canParse(value)) return undefined
+  const address = new URL(value)
+  return (address.protocol === 'http:' || address.protocol === 'https:') && LOOPBACK_HOSTS.has(address.hostname) ? value : undefined
+}
 
 function devinSignInPage(env: NodeJS.ProcessEnv): string {
-  return flagEnv('MERCURY_DEVIN_AUTH_BASE', env)?.trim() || DEVIN_SIGN_IN_PAGE
+  return loopbackSeam('MERCURY_DEVIN_AUTH_BASE', env) ?? DEVIN_SIGN_IN_PAGE
 }
 
 function devinApiBase(env: NodeJS.ProcessEnv): string {
-  return (flagEnv('MERCURY_DEVIN_API_BASE', env)?.trim() || DEVIN_API_BASE).replace(/\/+$/, '')
+  return (loopbackSeam('MERCURY_DEVIN_API_BASE', env) ?? DEVIN_API_BASE).replace(/\/+$/, '')
 }
 
 export function devinServerBase(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return (flagEnv('MERCURY_DEVIN_SERVER_BASE', env)?.trim() || DEVIN_SERVER_BASE).replace(/\/+$/, '')
+  return (loopbackSeam('MERCURY_DEVIN_SERVER_BASE', env) ?? DEVIN_SERVER_BASE).replace(/\/+$/, '')
 }
 
 const AUTH_FILE_NAME = '.devin-auth.json'
@@ -224,20 +234,20 @@ export function beginDevinConnect(opts?: {
 
   const finishFromListener = async (code: string, res: ServerResponse): Promise<void> => {
     if (done || exchangeInFlight) {
-      res.writeHead(409, { 'content-type': 'text/plain' }).end('Mercury: a sign-in exchange is already underway — return to the terminal.')
+      res.writeHead(409, TAB_PAGE).end('Mercury: a sign-in exchange is already underway — return to the terminal.')
       return
     }
     try {
       await signIn(code)
       done = true
-      res.writeHead(200, { 'content-type': 'text/plain' }).end('Mercury: Devin signed in. You can close this tab.')
+      res.writeHead(200, TAB_PAGE).end('Mercury: Devin signed in. You can close this tab.')
       closeListener()
     } catch (error) {
       if (done) {
-        res.writeHead(409, { 'content-type': 'text/plain' }).end('Mercury: Devin refused this authorization code and the sign-in already ended in the terminal — start again from /logins.')
+        res.writeHead(409, TAB_PAGE).end('Mercury: Devin refused this authorization code and the sign-in already ended in the terminal — start again from /logins.')
         return
       }
-      res.writeHead(400, { 'content-type': 'text/plain' }).end('Mercury: Devin refused this authorization code — the sign-in is still waiting; retry from the terminal or paste the redirected URL.')
+      res.writeHead(400, TAB_PAGE).end('Mercury: Devin refused this authorization code — the sign-in is still waiting; retry from the terminal or paste the redirected URL.')
       opts?.onListenerIssue?.(`a loopback code was refused (${error instanceof Error ? error.message : String(error)}) — still listening; the paste route also completes the sign-in`)
     }
   }
@@ -268,17 +278,18 @@ export function beginDevinConnect(opts?: {
         return
       }
       const refused = url.searchParams.get('error')
-      if (refused) {
-        res.writeHead(200, { 'content-type': 'text/plain' }).end(`Mercury: Devin answered ${refused} — return to the terminal and retry.`)
-        failTerminal(new Error(`devin sign-in refused: ${refused}`))
-        return
-      }
       const code = url.searchParams.get('code')
-      if (!code || url.searchParams.get('state') !== state) {
-        res.writeHead(400, { 'content-type': 'text/plain' }).end('Mercury: sign-in state mismatch — return to the terminal and retry.')
+      if (url.searchParams.get('state') !== state || !(refused || code)) {
+        res.writeHead(400, TAB_PAGE).end('Mercury: sign-in state mismatch — return to the terminal and retry.')
         return
       }
-      void finishFromListener(code, res)
+      if (refused) {
+        const word = /^\w{1,40}$/.test(refused) ? refused : 'error'
+        res.writeHead(200, TAB_PAGE).end(`Mercury: Devin answered ${word} — return to the terminal and retry.`)
+        failTerminal(new Error(`devin sign-in refused: ${word}`))
+        return
+      }
+      if (code) void finishFromListener(code, res)
     })
     server = listener
     listener.on('error', error => {
@@ -309,8 +320,7 @@ export function beginDevinConnect(opts?: {
         failTerminal(new Error('no authorization code found in the pasted value'))
         return
       }
-      const pastedState = redirected?.get('state')
-      if (pastedState && pastedState !== state) {
+      if (redirected && redirected.get('state') !== state) {
         failTerminal(new Error('pasted state does not match this sign-in attempt'))
         return
       }

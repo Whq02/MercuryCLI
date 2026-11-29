@@ -22,7 +22,7 @@ export async function storeDevinApiKeyLogin(key: string, io?: { fetchImpl?: type
     const models = await fetchDevinModels({ base: devinServerBase(env), token: key, ...(io?.fetchImpl ? { fetchImpl: io.fetchImpl } : {}) })
     note = `${models.length} ${models.length === 1 ? 'model' : 'models'} listed`
   } catch (error) {
-    if (error instanceof DevinUnaryError && (error.status === 401 || error.status === 403)) {
+    if (error instanceof DevinUnaryError && error.refusesCredential) {
       return { ok: false, stored: false, receipt: `Devin refused this key (HTTP ${error.status}) — nothing stored; sign in with the browser instead, or paste the current token.` }
     }
     note = `UNVERIFIED — the model list could not confirm the key (${safe(errorMessageWithCause(error))})`
@@ -38,10 +38,11 @@ export async function storeDevinApiKeyLogin(key: string, io?: { fetchImpl?: type
 
 export async function finishDevinConnect(
   ref: DevinAccountRef,
-  io?: { refreshCatalogue?: () => Promise<{ models: readonly unknown[]; lastError?: string } | null> },
-): Promise<{ ok: true; receipt: string }> {
+  io?: { refreshCatalogue?: () => Promise<{ models: readonly unknown[]; lastError?: string; credentialRefused?: true } | null> },
+): Promise<{ ok: boolean; receipt: string }> {
   const refresh = io?.refreshCatalogue ?? (() => refreshDevinCatalogue({ force: true }).catch(passedOverAs(null)))
   const snapshot = await refresh()
+  if (snapshot?.credentialRefused) return { ok: false, receipt: `Devin signed you in, then its model list answered: ${snapshot.lastError}. No Devin model runs on this sign-in; /logins devin signs in again, /accounts removes it.` }
   const catalogueNote = snapshot?.lastError
     ? ` · model list: unavailable (${snapshot.lastError})`
     : snapshot && snapshot.models.length > 0

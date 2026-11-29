@@ -59,7 +59,7 @@ export const PROVIDER_CREDENTIAL_VALUE_SHAPES: Record<CallModelRoute, Credential
   cerebras: null,
   fireworks: null,
   qwen: null,
-  devin: { pattern: /(?<![A-Za-z0-9"'])devin-session-token\$[A-Za-z0-9._-]{20,}/g, marker: '[REDACTED_DEVIN_TOKEN]' },
+  devin: { pattern: /(?<![A-Za-z0-9"'])devin-session-token\$[A-Za-z0-9._-]{20,}(?:\$[A-Za-z0-9._-]{20,})?/g, marker: '[REDACTED_DEVIN_TOKEN]' },
 }
 
 const REPOSITORY_HOST_TOKEN_SHAPE: NonNullable<CredentialValueShape> = {

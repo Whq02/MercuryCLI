@@ -2061,11 +2061,13 @@ src/models/roads/deferralWire.ts	OPENAI_FIRST_PARTY_HOSTS	process	module	Load-ti
 src/models/roads/deferralWire.ts	OPENAI_NATIVE_DEFERRAL_FLOOR	process	module	Load-time table with no local writer
 src/models/roads/deferralWire.ts	SELF_HOSTED_DIALECTS	process	module	Load-time lookup with no local writer
 src/models/roads/deferralWire.ts	SERVER_SEARCH_FORMS	process	module	Load-time lookup with no local writer
+src/models/roads/devin/devinAccounts.ts	LOOPBACK_HOSTS	process	module	load-time lookup; no local writer
+src/models/roads/devin/devinAccounts.ts	TAB_PAGE	process	module	load-time data; no local writer
 src/models/roads/devin/devinAdapter.ts	devinProviderAdapter	process	module	load-time data; no local writer
 src/models/roads/devin/devinCallModel.ts	devinLaneProfile	process	module	load-time data; no local writer
 src/models/roads/devin/devinCatalogue.ts	cache	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity
 src/models/roads/devin/devinCatalogue.ts	inFlight	process	module	in-flight provider catalogue fetch deduplication keyed by credential/endpoint identity
-src/models/roads/devin/devinClient.ts	CONNECT_HTTP_STATUS	process	module	load-time data; no local writer
+src/models/roads/devin/devinClient.ts	CONNECT_CODES	process	module	load-time data; no local writer
 src/models/roads/devin/devinCodec.ts	DEVIN_CATALOGUE_DISPLAYS	process	module	load-time data; no local writer
 src/models/roads/devin/devinCodec.ts	DEVIN_HIDDEN_DISPLAYS	process	module	load-time lookup; no local writer
 src/models/roads/devin/devinCodec.ts	DEVIN_IMAGE_BLIND_UIDS	process	module	load-time lookup; no local writer

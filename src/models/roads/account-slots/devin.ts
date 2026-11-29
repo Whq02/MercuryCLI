@@ -1,12 +1,10 @@
 import type { AccountSlot, AccountSlotReads } from './shapes.js'
-import { DEVIN_ENV_KEY, readDevinSignIn } from '../devin/devinAccounts.js'
+import { DEVIN_ENV_KEY, DEVIN_SIGN_IN_EXPIRED_WORDS, readDevinSignIn } from '../devin/devinAccounts.js'
 import { getCachedDevinCatalogue } from '../devin/devinCatalogue.js'
 import { readStoredDevinApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { readSignInRefusal, signInRefusalWords } from '../signInRefusal.js'
 import { keyLaneSlots, label } from './keyLane.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
-
-const DEVIN_SIGNIN_EXPIRED_NOTE = 'sign-in expired — /logins devin signs in again'
 
 export function devinSlots(reads: AccountSlotReads = {}): AccountSlot[] {
   const envKey = reads.devinEnvKey ? reads.devinEnvKey() : hostEnv()[DEVIN_ENV_KEY]?.trim() || undefined
@@ -34,7 +32,7 @@ export function devinSlots(reads: AccountSlotReads = {}): AccountSlot[] {
       envPinned: false,
       signedIn: usable,
       ...(!usable
-        ? { expired: true, stateNote: DEVIN_SIGNIN_EXPIRED_NOTE }
+        ? { expired: true, stateNote: DEVIN_SIGN_IN_EXPIRED_WORDS }
         : envKey
           ? { stateNote: 'shadowed — the environment variable wins' }
           : refusal !== undefined ? { stateNote: signInRefusalWords(refusal, 'devin') } : {}),

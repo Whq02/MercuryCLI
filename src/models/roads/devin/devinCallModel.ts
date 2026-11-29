@@ -7,12 +7,13 @@ import { compatChatCallModel, compatLaneLiveProofState, type CompatLaneProfile }
 import type { LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { getSessionId } from '../../../boot/process-state/processState.js'
-import { DEVIN_ENV_KEY, devinServerBase, markDevinSignInExpired, resolveDevinAccount, resolveDevinCredential } from './devinAccounts.js'
+import { DEVIN_ENV_KEY, DEVIN_SIGN_IN_EXPIRED_WORDS, devinServerBase, markDevinSignInExpired, readDevinSignIn, resolveDevinAccount, resolveDevinCredential } from './devinAccounts.js'
 import { devinListedModel, getCachedDevinCatalogue } from './devinCatalogue.js'
 import { devinWireId } from '../../facts/pins/devinPins.js'
-import { DEVIN_CUT_STREAM_POLICY, devinChatUrl, streamDevinChat } from './devinClient.js'
+import { DEVIN_CUT_STREAM_POLICY, devinChatUrl, devinRefusesCredential, streamDevinChat } from './devinClient.js'
 
 const DEVIN_OUTPUT_TOKENS = 64_000
+const DEVIN_LIST_BOUND_MS = 20_000
 const DEVIN_AUTH_REMEDY = `sign in again with /logins devin, or set a valid ${DEVIN_ENV_KEY}.`
 
 function buildDevinExtras(args: LaneExtrasArgs): Record<string, unknown> {
@@ -33,7 +34,8 @@ const devinLaneProfile: CompatLaneProfile = {
   },
   get credentialHint(): string {
     const failure = providerKeyCommandFailure('devin')
-    return failure ? `the configured ${failure.message} — no Devin credential detected.` : `no Devin sign-in or API key detected — /logins devin signs in; ${DEVIN_ENV_KEY} works too.`
+    if (failure) return `the configured ${failure.message} — no Devin credential detected.`
+    return readDevinSignIn()?.expiredMessage !== undefined ? `Devin ${DEVIN_SIGN_IN_EXPIRED_WORDS}.` : `no Devin sign-in or API key detected — /logins devin signs in; ${DEVIN_ENV_KEY} works too.`
   },
   authRemedy: DEVIN_AUTH_REMEDY,
   billingRemedy: 'the Devin plan has no quota left for this model — check the plan at app.devin.ai, then retry; /model picks another model meanwhile.',
@@ -43,9 +45,10 @@ const devinLaneProfile: CompatLaneProfile = {
   partialFaultPolicy: DEVIN_CUT_STREAM_POLICY,
   buildExtras: buildDevinExtras,
   outputCeiling: model => devinListedModel(getCachedDevinCatalogue(), model)?.maxOutputTokens || undefined,
+  recordsSignInRefusal: fault => devinRefusesCredential(fault.code),
   onCredentialRefused: fault => {
     const credential = resolveDevinCredential()
-    if (credential?.source === 'sign-in') markDevinSignInExpired(credential.token, `Devin refused the sign-in (${fault.message})`)
+    if (credential?.source === 'sign-in' && devinRefusesCredential(fault.code)) markDevinSignInExpired(credential.token, `Devin refused the sign-in (${fault.message})`)
   },
 }
 
@@ -60,20 +63,21 @@ export async function* devinCallModel(params: CallModelParams): CallModelStream 
     yield* compatChatCallModel(devinLaneProfile, params)
     return
   }
-  await readCatalogueIfPending('devin', { signal: params.signal })
+  await readCatalogueIfPending('devin', { signal: params.signal, boundMs: DEVIN_LIST_BOUND_MS })
   if (params.signal.aborted) return
   const snapshot = getCachedDevinCatalogue()
   const wire = devinWireId(params.options.model)
   const listed = devinListedModel(snapshot, wire)
-  const refusal = snapshot?.credentialRefused
-    ? `${snapshot.lastError} — ${DEVIN_AUTH_REMEDY}`
+  const refusedNow = account.kind === 'sign-in' ? readDevinSignIn()?.expiredMessage : snapshot?.credentialRefused ? snapshot.lastError : undefined
+  const refusal = refusedNow !== undefined
+    ? `${refusedNow} — ${DEVIN_AUTH_REMEDY}`
     : wire === ''
       ? `'${params.options.model.trim()}' names no model inside the devin/ namespace — /model lists the live Devin rows.`
       : snapshot && snapshot.fetchedAtMs > 0 && !listed
         ? modelNotOfferedByCatalogue(wire, account.label, snapshot.models.map(row => row.uid))
         : undefined
   if (refusal) {
-    yield createAssistantAPIErrorMessage({ content: `${API_ERROR_MESSAGE_PREFIX}: ${refusal}`, error: snapshot?.credentialRefused ? 'authentication_failed' : 'invalid_request' })
+    yield createAssistantAPIErrorMessage({ content: `${API_ERROR_MESSAGE_PREFIX}: ${refusal}`, error: refusedNow !== undefined ? 'authentication_failed' : 'invalid_request' })
     return
   }
   const cascadeId = `${getSessionId()}:${params.options.ownerKey ?? params.options.agentId ?? 'main'}`

@@ -212,13 +212,12 @@ export interface DevinModelConfig {
   contextWindow: number
   maxOutputTokens: number
   images: boolean
-  tools: boolean
   parallelToolCalls: boolean
   accountDefault: boolean
 }
 
 function decodeModelConfig(payload: Buffer): (DevinModelConfig & { shown: boolean }) | undefined {
-  const config = { uid: '', label: '', contextWindow: 0, maxOutputTokens: 0, images: false, tools: true, parallelToolCalls: false, accountDefault: false }
+  const config = { uid: '', label: '', contextWindow: 0, maxOutputTokens: 0, images: false, parallelToolCalls: false, accountDefault: false }
   let disabled = false
   let display = 0
   let harnesses = 0
@@ -238,14 +237,12 @@ function decodeModelConfig(payload: Buffer): (DevinModelConfig & { shown: boolea
         else if (info.field === 22) display = count(info)
         else if (info.field === 25) routes = count(info) !== 0
         else if (info.field === 6 && info.wire === 'bytes') {
-          const features = { images: false, tools: false, parallel: false }
+          const features = { images: false, parallel: false }
           for (const feature of protoFields(info.value)) {
             if (feature.field === 11) features.images = count(feature) !== 0
-            else if (feature.field === 12) features.tools = count(feature) !== 0
             else if (feature.field === 21) features.parallel = count(feature) !== 0
           }
           config.images = features.images
-          config.tools = features.tools
           config.parallelToolCalls = features.parallel
         }
       }
