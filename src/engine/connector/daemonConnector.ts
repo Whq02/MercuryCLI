@@ -693,6 +693,7 @@ export class DaemonSessionConnector extends ConnectorOwnWork implements EngineCo
     sessionId: () => this.record.sessionId,
     rows: () => this.transcriptPart.rows(),
     paint: () => this.paint(),
+    factsBusy: () => this.factsPart.busy(),
     folding: () => this.liveStateWord === 'compacting',
     wakeLive: () => this.livePart.wake(),
     arrivalSeqFor: seenAtMs => this.tailPart.arrivalSeqFor(seenAtMs),
@@ -710,7 +711,11 @@ export class DaemonSessionConnector extends ConnectorOwnWork implements EngineCo
     wakeLive: () => this.livePart.wake(),
     openQuestion: () => this.openQuestion(),
     admissionPending: () => this.admissionPart.pending(),
-    sendDelivered: () => this.admissionPart.sendDelivered(),
+    sendDelivered: () => {
+      this.carrierPart.noteAlive()
+      this.admissionPart.sendDelivered()
+      if (!this.livePart.recomputeLive()) this.livePart.wake()
+    },
     assertSeat: () => this.assertSeat(),
     rpc: req => this.rpc(req),
     chainRpc: req => this.chainRpc(req),
@@ -767,9 +772,10 @@ export class DaemonSessionConnector extends ConnectorOwnWork implements EngineCo
     factsBusy: () => this.factsPart.busy(),
     work: () => this.factsPart.read()?.work ?? [],
     factsTurnStartedAt: () => this.factsPart.read()?.turnStartedAt,
+    factsTurnOpenedAt: () => this.factsPart.read()?.turnOpenedAt,
     streamIdleTimeoutMs: () => this.factsPart.streamIdleTimeoutMs(),
     model: () => this.modelFacts().effective,
-    anySendDelivered: () => this.sendsPart.anyDelivered(),
+    deliveredSendAtMs: () => (this.carrierPart.gone() ? null : this.sendsPart.deliveredSinceMs()),
     redressQueuedSends: () => this.sendsPart.redressQueued(),
     transcriptLive: () => this.transcriptPart.live(),
     toolStartedAtMs: inProgress => this.transcriptPart.toolStartedAtMs(inProgress),

@@ -125,7 +125,7 @@ export class DeliveryPart {
       }
       this.retainedSend = state === 'held' || state === 'failed' ? { draftKey, id: clientMessageId, sentAtMs: send.sentAtMs } : null
       if (state === 'delivered') this.needs.sendDelivered()
-      this.needs.wakeLive()
+      else this.needs.wakeLive()
       if (state === 'delivered') {
         return this.accepted(opts.notesUnreadQuestion === true)
       }

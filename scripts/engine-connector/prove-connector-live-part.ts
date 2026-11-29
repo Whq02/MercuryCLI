@@ -48,6 +48,7 @@ type World = {
   busy: boolean
   work: WorkRowV1[]
   factsStart: number | undefined
+  factsOpened?: number | undefined
   idleMs: number | undefined
   model: string
   delivered: boolean
@@ -69,12 +70,13 @@ function part(over: Partial<World> = {}): { live: InstanceType<typeof LivePart>;
     factsBusy: () => world.busy,
     work: () => world.work,
     factsTurnStartedAt: () => world.factsStart,
+    factsTurnOpenedAt: () => world.factsOpened,
     streamIdleTimeoutMs: () => world.idleMs,
     model: () => {
       seen.models++
       return world.model
     },
-    anySendDelivered: () => world.delivered,
+    deliveredSendAtMs: () => (world.delivered ? clock : null),
     redressQueuedSends: () => void seen.redress++,
     transcriptLive: () => world.transcript,
     toolStartedAtMs: inProgress => {
@@ -332,6 +334,11 @@ section('§7 the status row: how long quiet, how long in this phase, and stuck o
   const stamped = live.status(shown)
   check("the quiet time is counted from the seat's stamp, the phase from where the block began", stamped.quietMs === 5000 && stamped.phaseMs === 2000, j(stamped))
   const warnAt = streamIdleWarningMsOf(WATCHDOG)
+  live.takeTail(says({ lastEventAtMs: clock - warnAt - 60_000, streamBlock: 'text', blockSinceMs: clock }))
+  const floored = live.status(shown)
+  check('a stamp older than this turn start counts quiet time from this turn start and never accuses', floored.quietMs === 60_000 && floored.stuck === false, j(floored))
+  world.transcript = turn('thinking', { turnStartedAtMs: clock - warnAt - 10_000 })
+  live.recomputeLive()
   live.takeTail(says({ lastEventAtMs: clock - (warnAt - 1), streamBlock: 'text', blockSinceMs: clock }))
   const justBefore = live.status(shown).stuck
   clock += 1

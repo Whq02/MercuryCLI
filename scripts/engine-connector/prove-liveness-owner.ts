@@ -143,7 +143,7 @@ section('§5 a tool running under its deadline = alive, whatever the stream’s 
     timestamp: stamp(240_000),
     message: { id: 'msg_tool', role: 'assistant', model: 'claude-opus-5', content: [{ type: 'tool_use', id: 'toolu_live_1', name: 'Bash', input: { command: 'sleep 1000' } }], stop_reason: 'tool_use' },
   })
-  facts({ streamIdleTimeoutMs: 4_000 })
+  facts({ streamIdleTimeoutMs: 4_000, turnStartedAt: Date.now() - 250_000 })
   tail({ lastEventAtMs: Date.now() - 60_000 })
   projections.publishSessionProgress({
     schema: 1,
@@ -227,7 +227,7 @@ section('§9 the liveness ticker runs only in flight and only while attached', '
 {
   const { LivePart } = await import('../../src/engine/connector/daemon/live.ts')
   const { IDLE_LIVE } = await import('../../src/engine/connector/seatLive.ts')
-  const liveWith = (over: Record<string, unknown> = {}): InstanceType<typeof LivePart> => new LivePart({ sessionId: () => 'proof', attached: () => false, factsBusy: () => true, work: () => [], factsTurnStartedAt: () => undefined, streamIdleTimeoutMs: () => undefined, model: () => 'the-model', anySendDelivered: () => false, redressQueuedSends: () => {}, transcriptLive: () => IDLE_LIVE, toolStartedAtMs: () => null, tailHeld: () => false, clearTail: () => {}, tailInterrupted: () => {}, tailInterruptUndone: () => {}, foldStillRuns: () => true, setLiveFold: () => {}, dropRunningFoldAtIdle: () => {}, stepTurnCompletion: () => false, syncFeedCadence: () => {}, probeCarrier: () => {}, ...over } as never)
+  const liveWith = (over: Record<string, unknown> = {}): InstanceType<typeof LivePart> => new LivePart({ sessionId: () => 'proof', attached: () => false, factsBusy: () => true, work: () => [], factsTurnStartedAt: () => undefined, factsTurnOpenedAt: () => undefined, streamIdleTimeoutMs: () => undefined, model: () => 'the-model', deliveredSendAtMs: () => null, redressQueuedSends: () => {}, transcriptLive: () => IDLE_LIVE, toolStartedAtMs: () => null, tailHeld: () => false, clearTail: () => {}, tailInterrupted: () => {}, tailInterruptUndone: () => {}, foldStillRuns: () => true, setLiveFold: () => {}, dropRunningFoldAtIdle: () => {}, stepTurnCompletion: () => false, syncFeedCadence: () => {}, probeCarrier: () => {}, ...over } as never)
   const tailOf = (says: Record<string, unknown>): never => ({ schema: 1, sessionId: 'proof', atMs: 1, text: null, ...says }) as never
   type Ticker = { ms: number; fire: () => void; cleared: boolean; unref: () => void }
   const tickers: Ticker[] = []
