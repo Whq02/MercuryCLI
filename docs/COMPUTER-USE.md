@@ -245,9 +245,12 @@ A `screenshot` step inside a sequence is an image the model has not seen when
 the next step runs, so a sequence with a pixel-coordinate step (`x` and `y`,
 `toX` and `toY`, a `region`, or a `scroll` with no point, which takes the centre
 of the last screenshot) after a screenshot step is refused: before any step
-runs, except that where a plain screenshot step (no `full`, `pixels`, `display`
-or `region`) follows other steps, those steps have run by the time the pixel
-step is refused;
+runs, except that where a plain screenshot step (no `full`, `pixels` or
+`region`, its own or the sequence's, and no `display` of its own) follows
+other steps, those steps have run by the time the pixel step is refused. On
+macOS, where a terminal application is in front, a plain screenshot step
+answers the terminal's text and takes no picture, so a pixel step after it is
+not refused and uses the picture already seen. Otherwise
 take the screenshot alone, read it, then act. Targets and refs stay fine after
 a screenshot step. Set `capture: false` on the sequence to keep the interaction
 image-free. Set
