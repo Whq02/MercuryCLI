@@ -28,16 +28,10 @@ export type LoginFamilyValue =
   | 'qwen'
 
 export const TENSORFOLD_FAMILY_VALUE = 'tensorfold'
-export const DEVIN_EXTERNAL_AGENT_VALUE = 'external/devin'
-export const DEVIN_EXTERNAL_AGENT_LABEL = 'Devin CLI (external agent) — own CLI sign-in'
 
 export interface LoginFamilyRow {
   label: string
-  value: LoginFamilyValue | `compat/${string}` | typeof TENSORFOLD_FAMILY_VALUE | typeof DEVIN_EXTERNAL_AGENT_VALUE
-}
-
-export function devinExternalAgentRow(): LoginFamilyRow {
-  return { label: DEVIN_EXTERNAL_AGENT_LABEL, value: DEVIN_EXTERNAL_AGENT_VALUE }
+  value: LoginFamilyValue | `compat/${string}` | typeof TENSORFOLD_FAMILY_VALUE
 }
 
 export type TensorFoldOffer =
@@ -65,7 +59,7 @@ export function tensorFoldFamilyRow(offer: TensorFoldOffer): LoginFamilyRow {
 export const META_LOGIN_FAMILY_LABEL = `Meta — ${META_SIGN_IN_ROADS}`
 export const ANTHROPIC_FAMILY_ROW_LABEL = 'Anthropic — Claude subscription or Console sign-in / API key'
 
-export function loginFamilyRows({ engineLegs, tensorfold, externalAgents }: { engineLegs: boolean; tensorfold?: TensorFoldOffer | null; externalAgents?: boolean }): LoginFamilyRow[] {
+export function loginFamilyRows({ engineLegs, tensorfold }: { engineLegs: boolean; tensorfold?: TensorFoldOffer | null }): LoginFamilyRow[] {
   const offered = tensorfold === undefined || tensorfold === null ? undefined : tensorFoldFamilyRow(tensorfold)
   return [
     ...(engineLegs
@@ -103,7 +97,6 @@ export function loginFamilyRows({ engineLegs, tensorfold, externalAgents }: { en
           ...configuredCompatEndpoints().filter(endpoint => endpoint.named).map(endpoint => ({ label: `${endpoint.label} (${endpoint.name}) — ${cachedCompatCatalogue(endpoint)?.error || compatEndpointPodTerminated(endpoint) ? 'server is not answering · retry or remove in /model' : 'endpoint API key'}`, value: `compat/${endpoint.name}` as const })),
         ]
       : []),
-    ...(externalAgents === true ? [devinExternalAgentRow()] : []),
     ...(offered !== undefined ? [offered] : []),
   ]
 }
