@@ -182,10 +182,9 @@ function lastAssistantTimestamp(messages: readonly Message[]): number | null {
 }
 
 export function prefixIsCold(messages: readonly Message[], now: number = Date.now()): boolean {
-  const basis = getLastApiCompletionTimestamp() ?? lastAssistantTimestamp(messages)
-  if (basis === null) return true
+  const lastCompletion = Math.max(getLastApiCompletionTimestamp() ?? -Infinity, lastAssistantTimestamp(messages) ?? -Infinity)
   const ttl = cacheClockSnapshot().ttl ?? '5m'
-  return now - basis > TTL_MS[ttl]
+  return now - lastCompletion > TTL_MS[ttl]
 }
 
 function stringBytes(value: unknown): number {
