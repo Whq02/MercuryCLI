@@ -3,6 +3,7 @@ import { createAssistantAPIErrorMessage } from '../../../engine/messages/message
 import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
 import { readCatalogueIfPending } from '../catalogueOnDemand.js'
 import { modelNotOfferedByCatalogue } from '../catalogueAdmission.js'
+import { signInExpiredOnKeyLine } from '../credentialWall.js'
 import { compatChatCallModel, compatLaneLiveProofState, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
 import type { LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
@@ -25,7 +26,9 @@ const devinLaneProfile: CompatLaneProfile = {
   providerLabel: 'Devin',
   resolveCredential: () => {
     const credential = resolveDevinCredential()
-    return credential ? { apiKey: credential.token } : undefined
+    if (!credential) return undefined
+    const onStoredKey = credential.source === 'stored' && readDevinSignIn()?.expiredMessage !== undefined
+    return { apiKey: credential.token, ...(onStoredKey ? { note: signInExpiredOnKeyLine('devin') } : {}) }
   },
   recoverCredential: async () => {
     if (!configuredProviderKeyCommand('devin')) return null

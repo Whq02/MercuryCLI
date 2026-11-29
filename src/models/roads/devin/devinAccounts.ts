@@ -28,7 +28,7 @@ function loopbackSeam(name: 'MERCURY_DEVIN_AUTH_BASE' | 'MERCURY_DEVIN_API_BASE'
   const value = flagEnv(name, env)?.trim()
   if (!value || !URL.canParse(value)) return undefined
   const address = new URL(value)
-  return (address.protocol === 'http:' || address.protocol === 'https:') && LOOPBACK_HOSTS.has(address.hostname) ? value : undefined
+  return (address.protocol === 'http:' || address.protocol === 'https:') && LOOPBACK_HOSTS.has(address.hostname) ? address.href : undefined
 }
 
 function devinSignInPage(env: NodeJS.ProcessEnv): string {

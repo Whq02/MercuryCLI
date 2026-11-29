@@ -326,6 +326,24 @@ await check('127.0.0.1, [::1] and localhost are honoured on any port; a look-ali
   return ['http://127.0.0.1:4010', 'http://[::1]:4010', 'http://localhost:4010', 'https://localhost'].every(value => base(value) === value) &&
     ['http://127.0.0.1.evil.invalid', 'http://127.0.0.1@evil.invalid', 'http://localhost.evil.invalid:4010', 'ftp://127.0.0.1', 'file:///127.0.0.1', 'not an address', 'http://10.0.0.5:4010', 'http://0.0.0.0:4010'].every(value => base(value) === 'https://server.codeium.com')
 })
+await check("a seam value with a backslash before an at-sign: the page the Mac's opener would be handed, the exchange's address and the server's are of this machine by RFC 3986's reading (the text between :// and the next /, ? or #, its port dropped), read here by hand and not by the parser that judged the value; none holds a backslash", async () => {
+  const { desktopOpenUrlCommand } = await import('../../src/platform/host-os/desktop.ts')
+  const host = (address: string): string => (/^https?:\/\/([^/?#]*)/.exec(address)?.[1] ?? '').replace(/:\d+$/, '')
+  const here = (address: string): boolean => !address.includes('\\') && ['127.0.0.1', '[::1]', 'localhost'].includes(host(address))
+  const handed: string[] = []
+  for (const value of ['http://127.0.0.1\\@evil.invalid:9/auth/cli/continue', 'http://localhost\\@evil.invalid/auth/cli/continue', 'http://[::1]\\@evil.invalid/auth/cli/continue', 'https://127.0.0.1\\@evil.invalid/auth/cli/continue', 'http://127.0.0.1:9\\@evil.invalid/auth/cli/continue']) {
+    const env = { ...process.env, MERCURY_DEVIN_AUTH_BASE: value, MERCURY_DEVIN_API_BASE: value, MERCURY_DEVIN_SERVER_BASE: value }
+    const asked: string[] = []
+    const handles = accounts!.beginDevinConnect({ mode: 'headless', skipBrowserOpen: true, env, fetchImpl: (async (input: RequestInfo | URL) => { asked.push(input instanceof Request ? input.url : String(input)); throw new Error('this check asks nothing') }) as typeof fetch })
+    const opener = desktopOpenUrlCommand(handles.authorizeUrl, '', 'darwin')
+    handles.completeWithRedirect('fixture-code-for-a-backslash')
+    await within(handles.result.then(() => undefined, () => undefined))
+    handed.push(...opener.args, ...asked, accounts!.devinServerBase(env))
+  }
+  const elsewhere = handed.filter(address => !here(address))
+  console.log(`  ${elsewhere.length} of ${handed.length} addresses are not of this machine by that reading${elsewhere.length > 0 ? `: ${elsewhere[0]!.slice(0, 60)}` : ''}`)
+  return handed.length === 15 && elsewhere.length === 0 && storedToken() === undefined
+})
 
 console.log('\nan error at the callback, and a pasted address')
 const callback = async (handles: Handles | undefined, query: string): Promise<{ status: number; text: string; type: string | null }> => {

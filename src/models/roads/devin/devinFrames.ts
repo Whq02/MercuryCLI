@@ -41,13 +41,14 @@ export class ConnectFrameReader {
 export interface ConnectError {
   code: string
   message: string
+  coded: boolean
 }
 
 function connectErrorOf(value: unknown): ConnectError | undefined {
   if (!isRecord(value)) return undefined
   const code = typeof value.code === 'string' ? value.code : ''
   const message = typeof value.message === 'string' ? value.message : ''
-  return code === '' && message === '' ? undefined : { code: code || 'unknown', message }
+  return code === '' && message === '' ? undefined : { code: code || 'unknown', message, coded: code !== '' }
 }
 
 export function connectStreamError(payload: Uint8Array): ConnectError | undefined {

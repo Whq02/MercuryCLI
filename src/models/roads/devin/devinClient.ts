@@ -1,6 +1,7 @@
 import { gunzipSync } from 'node:zlib'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { getProductUserAgent } from '../requestHeaders.js'
+import { classifyCredentialWall } from '../credentialWall.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { outageCauseOfFetchFailure } from '../../../engine/requests/reconnectLadder.js'
 import {
@@ -55,7 +56,9 @@ function connectFault(error: ConnectError, shell?: number): CompatFault {
   const message = error.message || error.code
   const spent = shell === 402 || ((error.code === 'failed_precondition' || error.code === 'resource_exhausted') && SPENT_PLAN_WORDS.test(message))
   const classification = error.code === CONNECT_UNAUTHENTICATED ? 'authentication_failed' : spent ? 'billing_error' : error.code === 'permission_denied' ? 'invalid_request' : undefined
-  return { kind: 'api-error', code: `connect-${error.code}`, message, status: shell === 402 ? shell : known.status, retryable: known.retried && !spent, ...(classification ? { classification } : {}) }
+  const status = shell === 402 ? shell : known.status
+  const saidExpiredUnmarked = error.code !== CONNECT_UNAUTHENTICATED && classifyCredentialWall(status, message) === 'sign-in'
+  return { kind: 'api-error', code: `connect-${error.code}`, message, ...(saidExpiredUnmarked ? {} : { status }), retryable: known.retried && !spent, ...(classification ? { classification } : {}) }
 }
 
 function shellFault(status: number, headers: Headers): CompatFault {
@@ -159,7 +162,7 @@ export async function* streamDevinChat(options: DevinStreamOptions): AsyncGenera
     watchdog = createStreamIdleWatchdog({ timeoutMs: idleMs, silentAfterHeadersMs: response.ok ? options.silentAfterHeadersMs ?? null : null })
     if (!response.ok) {
       const refused = connectUnaryError(safe(await watchdog.guard(response.text())))
-      yield { type: 'stream-fault', fault: refused ? connectFault(refused, response.status) : shellFault(response.status, response.headers) }
+      yield { type: 'stream-fault', fault: refused?.coded && refused.code in CONNECT_CODES ? connectFault(refused, response.status) : shellFault(response.status, response.headers) }
       return
     }
     if (!response.body) {
