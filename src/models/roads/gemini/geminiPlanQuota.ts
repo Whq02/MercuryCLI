@@ -16,8 +16,10 @@ export interface GeminiPlanQuotaView {
   unreported: Array<{ model: string; active: boolean }>
 }
 
+export const GEMINI_PLAN_QUOTA_UNREPORTED = 'no quota reported'
+
 export function geminiPlanQuotaUnreportedWords(model: string): string {
-  return `${model}: no quota reported for this model`
+  return `${model}: ${GEMINI_PLAN_QUOTA_UNREPORTED} for this model`
 }
 
 export function geminiPlanQuotaView(
@@ -60,7 +62,8 @@ export function geminiPlanSessionWindows(
   session: { model?: string; effort?: string; usedModels: readonly string[] },
 ): UsageWindowView[] {
   const view = geminiPlanQuotaView(figures, session)
-  return [...(view.active !== undefined ? [view.active] : []), ...view.used].flatMap(figure => geminiPlanQuotaMeter(figure)?.window ?? [])
+  const unreported = view.unreported.filter(entry => entry.active).map((entry): UsageWindowView => ({ key: `plan-quota-unreported:${entry.model}`, label: entry.model, state: 'unavailable' }))
+  return [...unreported, ...[...(view.active !== undefined ? [view.active] : []), ...view.used].flatMap(figure => geminiPlanQuotaMeter(figure)?.window ?? [])]
 }
 
 export function geminiSessionModelUsage(): Readonly<Record<string, { lastUsedAtMs?: number }>> {

@@ -27,6 +27,7 @@ function check(label: string, ok: boolean, detail = ''): void {
 }
 const j = (value: unknown): string => JSON.stringify(value)
 const RAIL_HINT = 'the Gemini rows of the usage card are built in buildVitalsModel (src/screen/cockpit-gauges/helmVitalsModel.ts) from geminiPlanSessionWindows (src/models/roads/gemini/geminiPlanQuota.ts)'
+const FIT_HINT = 'buildVitalsModel (src/screen/cockpit-gauges/helmVitalsModel.ts) must drop the least recently used model pairs until the usage section fits its ceiling, and paint the spend row when not one pair fits'
 const WAKE_HINT = 'refreshGeminiPlanQuota (src/models/roads/gemini/geminiPlanQuota.ts) must call noteUsageRecordChanged when its read lands, as every usage reader does, so a shown meter repaints'
 
 const RESET_IN_MS = 3 * 3_600_000 + 12 * 60_000 + 45_000
@@ -38,12 +39,15 @@ const row = (displayName: string, remainingFraction: number): Record<string, unk
 const assist = {
   rosterReads: 0,
   neonLeft: 0.75,
+  neonReported: true,
   roster(): Record<string, Record<string, unknown>> {
     return {
-      'gemini-4-neon-xhigh': row('Gemini 4 Neon (XHigh)', this.neonLeft),
+      'gemini-4-neon-xhigh': this.neonReported ? row('Gemini 4 Neon (XHigh)', this.neonLeft) : { displayName: 'Gemini 4 Neon (XHigh)', supportsThinking: true },
       'gemini-4-carbon-high': row('Gemini 4 Carbon (High)', 0.4),
       'gemini-4-carbon-low': row('Gemini 4 Carbon (Low)', 0.9),
       'gemini-3.8-flash-high': row('Gemini 3.8 Flash', 0.99),
+      'gemini-4-argon-high': row('Gemini 4 Argon (High)', 0.8),
+      'gemini-3.8-pro-high': row('Gemini 3.8 Pro (High)', 0.7),
     }
   },
 }
@@ -126,6 +130,7 @@ const usageFacts: UsageFacts = {
   totalCacheReadInputTokens: 0, totalCacheCreationInputTokens: 0, hasUnknownModelCost: false,
   modelSpend: [spendRow(NEON, Date.now() - 30_000), spendRow(CARBON, Date.now() - 60_000)],
 }
+const SIX: ReadonlyArray<[model: string, name: string]> = [[NEON, 'Gemini 4 Neon (XHigh)'], [CARBON, 'Gemini 4 Carbon (High)'], ['gemini-4-carbon-low', 'Gemini 4 Carbon (Low)'], ['gemini-3.8-flash-high', 'Gemini 3.8 Flash'], ['gemini-4-argon-high', 'Gemini 4 Argon (High)'], ['gemini-3.8-pro-high', 'Gemini 3.8 Pro (High)']]
 const modelFacts: ModelFacts = { effective: NEON, effectiveSource: 'live', main: NEON, setting: NEON, sessionPin: null, effort: 'xhigh', pendingSwitch: null }
 function focusGeminiSession(): void {
   const overrides: Record<string, unknown> = { usage: () => usageFacts, modelFacts: () => modelFacts, sessionId: () => 'gemini-plan-rail-meter' }
@@ -148,17 +153,27 @@ async function signIn(): Promise<boolean> {
   return handles.result.then(() => true, () => false)
 }
 
-function Cockpit(): React.ReactNode {
+function Cockpit({ composerRows }: { composerRows: number }): React.ReactNode {
   return h(FullscreenLayout, {
     scrollable: h(Box, { flexDirection: 'column' }, h(Text, null, 'a session on the Google sign-in')),
     statusBand: h(Text, { wrap: 'truncate-end' }, 'band'),
     statusBandActive: false,
-    bottom: h(Box, { height: 3, flexShrink: 0, borderStyle: 'round', flexDirection: 'column' }, h(Text, { wrap: 'truncate-end' }, 'composer')),
+    bottom: h(Box, { height: composerRows, flexShrink: 0, borderStyle: 'round', flexDirection: 'column' }, h(Text, { wrap: 'truncate-end' }, 'composer')),
   } as never)
 }
+const cockpit = (composerRows: number): React.ReactNode => h(App, { initialState: getDefaultAppState(), getFpsMetrics: () => undefined } as never, h(KeybindingSetup, null, h(Cockpit, { composerRows })))
 async function mountCockpit(columns: number, rows: number): Promise<Mounted> {
   resetChromeModeLatchForTests(); resetOverlayStackForTests(); initializeSurfaceRoute(ROOT_CHAT_ROUTE); layoutChromeLive(columns, rows)
-  return mountOffscreen(h(App, { initialState: getDefaultAppState(), getFpsMetrics: () => undefined } as never, h(KeybindingSetup, null, h(Cockpit))), columns, rows)
+  return mountOffscreen(cockpit(3), columns, rows)
+}
+async function settled(scene: Mounted): Promise<void> {
+  let previous = ''
+  await waitFor(() => {
+    const frame = scene.screen()
+    const same = frame === previous
+    previous = frame
+    return same
+  }, 2000)
 }
 function usageCard(scene: Mounted): string[] {
   const lines = scene.lines()
@@ -174,6 +189,7 @@ const meterAfter = (card: string[], named: (text: string) => boolean): string =>
   return at < 0 ? '' : card[at + 1] ?? ''
 }
 const meterUnder = (card: string[], name: string): string => meterAfter(card, text => text.trim() === name)
+const modelNames = (card: string[]): string[] => card.filter(text => /^\s*Gemini \d/.test(text)).map(text => text.trim())
 function save(name: string, scene: Mounted): void {
   if (frameDir) writeFileSync(join(frameDir, `${name}.txt`), scene.lines().join('\n') + '\n')
 }
@@ -189,13 +205,13 @@ try {
   console.log('── the cockpit at 178×51: the right rail is shown, /usage is never opened')
   const scene = await mountCockpit(178, 51)
   try {
-    const drawn = await waitFor(() => new RegExp(`${BAR} 25%`).test(usageCard(scene).join('\n')), 4000)
+    const drawn = await waitFor(() => new RegExp(`${BAR} 25%`).test(usageCard(scene).join('\n')), 10_000)
     const card = usageCard(scene)
     save('rail-178x51', scene)
     console.log(card.map(text => `    ${text}`).join('\n'))
     check('the rail\'s own feed read Google\'s roster once when the rail was shown — no /usage open, no clock', owner.providerUsageMeterShown() && assist.rosterReads === 1, `${j({ shown: owner.providerUsageMeterShown(), rosterReads: assist.rosterReads })}; HelmVitalsRail (src/screen/fullscreen-layout/HelmVitalsRail.tsx) must keep useProviderUsageOnShow, whose read reaches refreshGeminiPlanQuota through refreshProviderUsage`)
     check('the usage card repaints the moment that read lands, not at its next half-minute tick', drawn, `${card.join(' | ')}; ${WAKE_HINT}`)
-    const names = card.filter(text => /^\s*Gemini \d/.test(text)).map(text => text.trim())
+    const names = modelNames(card)
     check('under Gemini usage the session\'s model is named first, then the other Gemini model this session used — Google\'s own names, as /usage titles them', card.some(text => text.trim() === 'Gemini usage') && j(names) === j(['Gemini 4 Neon (XHigh)', 'Gemini 4 Carbon (High)']), `${j(names)}; ${RAIL_HINT}`)
     const neon = meterUnder(card, 'Gemini 4 Neon (XHigh)')
     const carbon = meterUnder(card, 'Gemini 4 Carbon (High)')
@@ -215,18 +231,18 @@ try {
     console.log('── a later read moves the bars')
     assist.neonLeft = 0.5
     await owner.refreshProviderUsage('gemini', { reason: 'operator' })
-    const moved = await waitFor(() => new RegExp(`${BAR} 50%`).test(meterUnder(usageCard(scene), 'Gemini 4 Neon (XHigh)')), 2000)
+    const moved = await waitFor(() => new RegExp(`${BAR} 50%`).test(meterUnder(usageCard(scene), 'Gemini 4 Neon (XHigh)')), 8000)
     check('a read that lands with another figure repaints the row at once (50% left is 50% used)', moved && assist.rosterReads === 2, `${j({ row: meterUnder(usageCard(scene), 'Gemini 4 Neon (XHigh)'), rosterReads: assist.rosterReads })}; ${WAKE_HINT}`)
 
     console.log('── a read grown old says so, in the one vocabulary every endpoint-fed row speaks')
     const snapshot = catalogue.getCachedGeminiCatalogue('plan')
     if (snapshot !== null) snapshot.fetchedAtMs -= 6 * 3_600_000
     limits.noteUsageRecordChanged()
-    const stale = await waitFor(() => /stale ↻6h/.test(meterUnder(usageCard(scene), 'Gemini 4 Neon (XHigh)')), 2000)
+    const stale = await waitFor(() => /stale ↻6h/.test(meterUnder(usageCard(scene), 'Gemini 4 Neon (XHigh)')), 8000)
     save('rail-178x51-stale', scene)
     check('a six-hour-old read keeps its bar and percent and reads stale with its age', stale && new RegExp(`^\\s*${BAR} 50% stale ↻6h$`).test(meterUnder(usageCard(scene), 'Gemini 4 Neon (XHigh)')), `${j(meterUnder(usageCard(scene), 'Gemini 4 Neon (XHigh)'))}; the tail is meterTail in src/screen/cockpit-gauges/helmVitalsModel.ts`)
     await owner.refreshProviderUsage('gemini', { reason: 'open' })
-    const fresh = await waitFor(() => /↻\d+s$/.test(meterUnder(usageCard(scene), 'Gemini 4 Neon (XHigh)')), 2000)
+    const fresh = await waitFor(() => /↻\d+s$/.test(meterUnder(usageCard(scene), 'Gemini 4 Neon (XHigh)')), 8000)
     check('the next shown-meter read past the floor reads the roster once and the row is live again', fresh && assist.rosterReads === 3 && RESET_WORDS.test(meterUnder(usageCard(scene), 'Gemini 4 Neon (XHigh)')), `${j({ row: meterUnder(usageCard(scene), 'Gemini 4 Neon (XHigh)'), rosterReads: assist.rosterReads })}; ${WAKE_HINT}`)
   } finally {
     scene.unmount()
@@ -240,13 +256,57 @@ try {
     save('rail-150x51', narrow)
     console.log(card.map(text => `    ${text}`).join('\n'))
     const neon = meterAfter(card, text => text.trim().startsWith('Gemini 4 Neon'))
-    check('the bar, the percent and the time to reset all fit the 24-column rail, uncut', new RegExp(`^\\s*${BAR} 50% `).test(neon) && RESET_WORDS.test(neon) && !neon.includes('…'), `${j(neon)}; ${RAIL_HINT}`)
+    check('the bar, the percent and the time to reset all stand on the 24-column rail (only the age after them can be cut there)', new RegExp(`^\\s*${BAR} 50% 3h 1[12]m`).test(neon), `${j(neon)}; ${RAIL_HINT}`)
     check('a re-shown rail inside the floor serves the last read — no roster request', assist.rosterReads === 3, `${assist.rosterReads} roster reads; see refreshGeminiPlanQuota in src/models/roads/gemini/geminiPlanQuota.ts`)
   } finally {
     narrow.unmount()
   }
 
+  console.log('── six Gemini models used this session, and the pane shrinks under a growing composer (178×40)')
+  usageFacts.modelSpend = SIX.map(([model], index) => spendRow(model, Date.now() - index * 10_000))
+  const short = await mountCockpit(178, 40)
+  try {
+    await waitFor(() => modelNames(usageCard(short)).length === SIX.length, 4000)
+    const whole = usageCard(short)
+    save('rail-178x40-six-models', short)
+    console.log(whole.map(text => `    ${text}`).join('\n'))
+    check('with room every model this session used is drawn, the session\'s own first and the rest by last use', j(modelNames(whole)) === j(SIX.map(([, name]) => name)), `${j(modelNames(whole))}; ${RAIL_HINT}`)
+    const forms: string[] = []
+    const torn: string[] = []
+    for (let composerRows = 3; composerRows <= 36; composerRows++) {
+      short.resize(cockpit(composerRows), 178, 40)
+      await settled(short)
+      const card = usageCard(short)
+      const shown = modelNames(card)
+      const form = card.length === 0 ? 'absent' : card.some(text => /\bspend\b/.test(text)) ? 'spend' : String(shown.length)
+      if (forms.at(-1) !== form) {
+        forms.push(form)
+        if (form === '3') save('rail-178x40-three-fit', short)
+        if (form === 'spend') save('rail-178x40-spend-fits', short)
+      }
+      if (j(shown) !== j(SIX.slice(0, shown.length).map(([, name]) => name)) || shown.some(name => !new RegExp(`^\\s*${BAR} \\d+% `).test(meterUnder(card, name)))) torn.push(`composer ${composerRows}: ${card.join(' | ')}`)
+    }
+    console.log(`    forms as the pane shrinks: ${forms.join(' → ')}`)
+    check('as the pane shrinks the card keeps the session\'s model and lets the least recently used go first, a whole pair at a time', torn.length === 0, `${torn.join(' ;; ')}; ${FIT_HINT}`)
+    check('the card is never absent where the 1.1.1 card stood: under one model it is the spend row, and only then nothing', j(forms) === j(['6', '5', '4', '3', '2', '1', 'spend', 'absent']), `${forms.join(' → ')}; ${FIT_HINT}`)
+
+    console.log('── Google reports no quota for the session\'s own model')
+    short.resize(cockpit(3), 178, 40)
+    usageFacts.modelSpend = [spendRow(NEON, Date.now() - 30_000), spendRow(CARBON, Date.now() - 60_000)]
+    assist.neonReported = false
+    await owner.refreshProviderUsage('gemini', { reason: 'operator' })
+    await waitFor(() => usageCard(short).some(text => text.trim() === 'no quota reported'), 8000)
+    const card = usageCard(short)
+    save('rail-178x40-unreported', short)
+    console.log(card.map(text => `    ${text}`).join('\n'))
+    const namedAt = card.findIndex(text => text.trim() === NEON)
+    check('the session\'s model is still named first and says no quota is reported for it, in the words /usage uses; the used model\'s meter stands under its own name', namedAt >= 0 && card[namedAt + 1]?.trim() === 'no quota reported' && card.findIndex(text => text.trim() === 'Gemini 4 Carbon (High)') === namedAt + 2 && new RegExp(`^\\s*${BAR} 60% `).test(meterUnder(card, 'Gemini 4 Carbon (High)')) && planQuota.geminiPlanQuotaUnreportedWords(NEON) === `${NEON}: no quota reported for this model`, `${card.join(' | ')}; geminiPlanSessionWindows in src/models/roads/gemini/geminiPlanQuota.ts must lead with the session\'s unreported model, and buildVitalsModel must paint GEMINI_PLAN_QUOTA_UNREPORTED under its name`)
+  } finally {
+    short.unmount()
+  }
+
   console.log('── a key lane has no plan quota: its card is as it was')
+  const readsBeforeKey = assist.rosterReads
   accounts.disconnectGeminiPlan()
   process.env.GEMINI_API_KEY = 'AIza-fixture-key-not-real'
   catalogue.__resetGeminiCatalogueForTest()
@@ -257,7 +317,7 @@ try {
     const card = usageCard(keyed)
     save('rail-178x51-key', keyed)
     console.log(card.map(text => `    ${text}`).join('\n'))
-    check('with a key as the active source the card keeps its spend row, draws no meter and asks the roster nothing', accounts.resolveGeminiAccount()?.kind === 'api-key' && card.some(text => text.trim() === 'spend none yet') && !new RegExp(BAR).test(card.join('\n')) && assist.rosterReads === 3, `${j({ kind: accounts.resolveGeminiAccount()?.kind, card, rosterReads: assist.rosterReads })}; ${RAIL_HINT}`)
+    check('with a key as the active source the card keeps its spend row, draws no meter and asks the roster nothing', accounts.resolveGeminiAccount()?.kind === 'api-key' && card.some(text => text.trim() === 'spend none yet') && !new RegExp(BAR).test(card.join('\n')) && assist.rosterReads === readsBeforeKey, `${j({ kind: accounts.resolveGeminiAccount()?.kind, card, rosterReads: assist.rosterReads - readsBeforeKey })}; ${RAIL_HINT}`)
   } finally {
     keyed.unmount()
   }

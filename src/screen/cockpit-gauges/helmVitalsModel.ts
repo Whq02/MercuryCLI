@@ -9,7 +9,7 @@ import {
   type UsageWindowView,
 } from '../../models/roads/providerUsage.js'
 import { providerIdentityLine } from '../../models/roads/providerIdentityLine.js'
-import { geminiLaneModelsByLastUse, geminiPlanSessionWindows } from '../../models/roads/gemini/geminiPlanQuota.js'
+import { GEMINI_PLAN_QUOTA_UNREPORTED, geminiLaneModelsByLastUse, geminiPlanSessionWindows } from '../../models/roads/gemini/geminiPlanQuota.js'
 import { isLocalModelId } from '../../models/roads/local/localCatalogue.js'
 import { localWindowReasonTag } from '../../models/roads/local/localWindow.js'
 import { openrouterSlots } from '../../models/roads/accountSlots.js'
@@ -134,24 +134,27 @@ export function buildVitalsModel(input: VitalsInput): VitalsModel {
   const liveWindows = usage.windows.filter(w => w.state === 'live')
   const usageEmpty = usage.shape !== 'api-spend' && liveWindows.length === 0
   const geminiWindows = usage.provider === 'gemini' ? geminiPlanSessionWindows(usage.figures ?? [], { model: input.sessionModel, effort: input.sessionEffort, usedModels: geminiLaneModelsByLastUse() }) : []
+  const spendRow: VitalsRowSpec = {
+    kind: 'spend',
+    key: 'usage:spend',
+    value: usage.spend.models > 0 ? `${formatLaneSpend(usage.spend)} session` : 'none yet',
+    row: { kind: 'command', command: '/usage', label: 'usage:spend' },
+  }
   muted('usage:source', usage.label)
   identityLine(usage, 'usage:account')
   appendOpenrouterSlots(usage, 'usage:slots')
+  const geminiAt = usageRows.length
   if (usage.provider === 'zai' && usage.absence !== undefined) {
     for (const [index, line] of wrapPlain(usage.absence, rowW - 2).entries()) muted(`usage:absence:${index}`, line, true)
   } else if (geminiWindows.length > 0) {
     for (const w of geminiWindows) {
       const label = `usage:${w.key}`
       muted(`${label}:model`, w.label)
-      usageRows.push({ kind: 'meter', key: label, window: '', value: w.usedPct, resetIn: meterTail(w, false), row: { kind: 'command', command: '/usage', label } })
+      if (w.state === 'live') usageRows.push({ kind: 'meter', key: label, window: '', value: w.usedPct, resetIn: meterTail(w, false), row: { kind: 'command', command: '/usage', label } })
+      else muted(label, GEMINI_PLAN_QUOTA_UNREPORTED)
     }
   } else if (usage.shape === 'api-spend') {
-    usageRows.push({
-      kind: 'spend',
-      key: 'usage:spend',
-      value: usage.spend.models > 0 ? `${formatLaneSpend(usage.spend)} session` : 'none yet',
-      row: { kind: 'command', command: '/usage', label: 'usage:spend' },
-    })
+    usageRows.push(spendRow)
   } else if (usageEmpty && usage.sourceKind === 'none') {
     usageRows.push({ kind: 'empty', key: 'usage:whynot', text: usage.whyNot ?? 'not connected' })
   } else if (usageEmpty && usage.absence) {
@@ -237,6 +240,9 @@ export function buildVitalsModel(input: VitalsInput): VitalsModel {
   const { availRows, termRows } = input
   const sectionRows = (children: number): number => children + RAIL_PANEL_CHROME
   const shedCeiling = availRows ?? termRows - CHROME_ROWS
+  for (let shown = geminiWindows.length; shown > 0 && sectionRows(usageRows.length) > shedCeiling; shown--) {
+    usageRows.splice(geminiAt + 2 * (shown - 1), 2, ...(shown === 1 ? [spendRow] : []))
+  }
   let spentRows = sectionRows(usageRows.length)
   const fitsSection = (children: number): boolean => spentRows + sectionRows(children) <= shedCeiling
   const healthShed = !fitsSection(healthRows.length)
