@@ -52,7 +52,7 @@ export function firstWindowUnderCap(
   const window = plan.windows[0]
   if (window === undefined || window.start !== startLine) return null
   const count = linesOf(window.end - window.start + 1)
-  if (!Number.isSafeInteger(count) || count <= 0 || count >= shownCount) return null
+  if (count >= shownCount) return null
   const content = whole.content.split('\n').slice(0, count).join('\n')
   const shown: ReadFileRangeResult = {
     ...whole,

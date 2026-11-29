@@ -1,4 +1,4 @@
-import { addAnchoredLineNumbers, formatLineAnchor } from '../../engines/change-transaction/lineAnchors.js'
+import { addAnchoredLineNumbers } from '../../engines/change-transaction/lineAnchors.js'
 import { addLineNumbers } from '../../../platform/files/file.js'
 import { RESULT_ROOM_WORDS } from '../../../engine/run/resultRoom.js'
 import type { OverCapNote, TextFile } from './schema.js'
@@ -23,9 +23,7 @@ export function numberedReadContent(content: string, startLine: number, anchored
 }
 
 export function numberedWindow(file: TextFile, anchored: boolean): string {
-  if (file.content === '' && file.numLines === 1) {
-    return anchored ? `${formatLineAnchor(file.startLine, '')}\t` : `${file.startLine}\t`
-  }
+  if (file.content === '' && file.numLines === 1) return `${file.startLine}\t`
   const numbered = numberedReadContent(file.content, file.startLine, anchored, file.lossless)
   const phantomPiece = file.content.endsWith('\n') && file.content.split('\n').length === file.numLines + 1
   return phantomPiece ? numbered.slice(0, numbered.lastIndexOf('\n')) : numbered

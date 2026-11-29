@@ -38,7 +38,7 @@ const BODY_NODE_TYPES = new Set([
 
 type ElidedSpan = { from: number; startLine: number; endLine: number }
 
-type Outline = { startLine: number; body: string; elided: Array<{ from: number; elideLine: number; to: number }> }
+type Outline = { body: string; elided: Array<{ from: number; elideLine: number; to: number }> }
 
 const outlineCache = new Map<string, Outline>()
 
@@ -70,13 +70,7 @@ export function outlineBreak(outline: Outline, rows: number): number | null {
     }
     return line - 1
   }
-  for (let i = rows - 1; i >= 0; i--) {
-    const line = rowLineNumber(allRows[i]!)
-    if (line === null) continue
-    const span = outline.elided.find(entry => entry.from < line && line <= entry.to)
-    return span === undefined ? line : span.to
-  }
-  return outline.startLine + rows - 1
+  return null
 }
 
 export function outlineThrough(outline: Outline, lastLine: number): string {
@@ -196,7 +190,7 @@ export async function buildOutlineNumberedWindow(
   if (content.endsWith('\n') && lines.length === numLines + 1) lines.pop()
   if (spans.length === 0) {
     const plain = lines.map((line, idx) => formatLineRow(line, startLine + idx, anchored)).join('\n')
-    return rememberOutline(cacheKey, { startLine, body: plain, elided: [] })
+    return rememberOutline(cacheKey, { body: plain, elided: [] })
   }
 
   const out: string[] = []
@@ -225,7 +219,6 @@ export async function buildOutlineNumberedWindow(
     i++
   }
   return rememberOutline(cacheKey, {
-    startLine,
     body: out.join('\n'),
     elided: spans.map(span => ({ from: startLine + span.from - 1, elideLine: startLine + span.startLine - 1, to: startLine + span.endLine - 1 })),
   })
