@@ -27,7 +27,7 @@ import { InteractiveRow } from '../../screen/widgets/InteractiveRow.js'
 import { useSessionAccent } from '../../screen/widgets/sessionAccent.js'
 import { useInteractiveList } from '../../screen/widgets/useInteractiveList.js'
 import { useMercuryTokens } from '../../screen/widgets/useMercuryTokens.js'
-import { connectableLoginFamilyWords, type TensorFoldOffer } from '../../models/sign-in/flow-cards/loginFamilyRows.js'
+import { connectableLoginFamilyCount, type TensorFoldOffer } from '../../models/sign-in/flow-cards/loginFamilyRows.js'
 import { useTensorFoldOffer } from '../../screen/tensorfold/tensorfoldFacts.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
@@ -65,7 +65,7 @@ const TERMINAL_WORDS = {
 }
 
 function signInIntro(tensorfold: boolean): string {
-  return `Use a Claude or OpenAI subscription, usage-based billing, or connect ${connectableLoginFamilyWords(tensorfold)}.`
+  return `Use a Claude or OpenAI subscription, usage-based billing, or connect one of the ${connectableLoginFamilyCount(tensorfold)} other providers listed below.`
 }
 
 export const SIGN_IN_WORDS = {

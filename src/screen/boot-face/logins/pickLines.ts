@@ -8,13 +8,15 @@ import { MISTRAL_ADMIN_KEY_PAGE } from '../../../models/roads/mistral/mistralUsa
 import { NOUS_CONNECT_ROWS } from '../../../models/roads/nous/nousLogin.js';
 import { ORCAROUTER_CONNECT_ROWS } from '../../../models/roads/orcarouter/orcarouterLogin.js';
 import { QWEN_KEY_KINDS_SHORT } from '../../../models/roads/qwen/qwenLogin.js';
+import { DEVIN_CONNECT_INTRO, DEVIN_CONNECT_ROWS } from '../../../models/roads/devin/devinLogin.js';
+import { DEVIN_ENV_KEY } from '../../../models/roads/devin/devinAccounts.js';
 import { GEMINI_CONNECT_INTRO, GEMINI_KEY_BILLING_NOTE, geminiConnectRows, geminiKeyLegLines, liveGeminiConnectFacts, type GeminiConnectFacts, type GeminiGuideOpenState } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
 import { wrapPlain } from '../BootHealthScreen.js';
 import { anthropicArmPickRows, keyPageLine, openaiArmPickRows } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
 import { DETAIL_W } from './facts.js';
 import { wrapClauses, maskedDraftLine, wrapHard } from './anthropicLines.js';
 
-export type LoginsPickId = 'anthropic' | 'openai' | 'zai' | 'moonshot' | 'huggingface' | 'kimi-region' | 'openrouter' | 'gemini' | 'xai' | 'nous' | 'orcarouter' | 'meta';
+export type LoginsPickId = 'anthropic' | 'openai' | 'zai' | 'moonshot' | 'huggingface' | 'kimi-region' | 'openrouter' | 'gemini' | 'xai' | 'nous' | 'orcarouter' | 'meta' | 'devin';
 export type FaceKeyLegId =
   | 'anthropic-key'
   | 'anthropic-workspace'
@@ -40,6 +42,7 @@ export type FaceKeyLegId =
   | 'melious'
   | 'orcarouter'
   | 'cerebras'
+  | 'devin-key'
   | 'fireworks'
   | 'qwen'
   | `compat/${string}`;
@@ -64,6 +67,8 @@ export function loginsPickOptions(
       return NOUS_CONNECT_ROWS;
     case 'orcarouter':
       return ORCAROUTER_CONNECT_ROWS;
+    case 'devin':
+      return DEVIN_CONNECT_ROWS;
     case 'meta':
       return metaPickOptions(metaFacts ?? liveMetaConnectFacts());
     case 'openrouter':
@@ -110,6 +115,8 @@ export function loginsPickPaneLines(pick: LoginsPickId, pickSel = 0): string[] {
         return 'Sign in with your Nous Portal account in the browser, or paste an API key. Either one bills the Portal credits or subscription behind it.';
       case 'orcarouter':
         return 'Sign in with your OrcaRouter account in the browser, or paste an API key. Requests bill OrcaRouter credits.';
+      case 'devin':
+        return DEVIN_CONNECT_INTRO;
       case 'meta':
         return 'Sign in with Meta for a Muse Code subscription (device code in your browser), or paste a pay-as-you-go Model API key.';
       case 'anthropic':
@@ -132,7 +139,7 @@ export function loginsPickPaneLines(pick: LoginsPickId, pickSel = 0): string[] {
   })();
   return [
     ...(body ? wrapPlain(body, DETAIL_W) : []),
-    ...(pick === 'kimi-region' || pick === 'anthropic' ? [] : wrapClauses(keyPageLine(pick), DETAIL_W)),
+    ...(pick === 'kimi-region' || pick === 'anthropic' || pick === 'devin' ? [] : wrapClauses(keyPageLine(pick), DETAIL_W)),
     '',
     pick === 'kimi-region' ? 'esc — back to the Kimi choice' : 'esc — back to the roster',
   ];
@@ -178,6 +185,8 @@ export function keyLegTitle(leg: FaceKeyLegId): string {
       return 'OrcaRouter API key';
     case 'cerebras':
       return 'Cerebras API key';
+    case 'devin-key':
+      return 'Devin API key';
     case 'fireworks':
       return 'Fireworks API key';
     case 'qwen':
@@ -233,6 +242,8 @@ export function keyLegStoreLine(leg: FaceKeyLegId): string {
       return 'Requests bill OrcaRouter credits. ORCAROUTER_API_KEY wins over the stored key.';
     case 'cerebras':
       return 'Checked on the model list first; stored auth-scoped (mode 600); CEREBRAS_API_KEY wins. Text models only.';
+    case 'devin-key':
+      return `Checked on the model list first; stored auth-scoped (mode 600); ${DEVIN_ENV_KEY} wins.`;
     case 'fireworks':
       return 'Checked on the model list first; stored auth-scoped (mode 600); FIREWORKS_API_KEY wins. Text models only.';
     case 'qwen':
@@ -289,6 +300,8 @@ export function keyLegGuardOpts(leg: FaceKeyLegId): { stores: string; looksLike?
       return { stores: 'an OrcaRouter API key' };
     case 'cerebras':
       return { stores: 'a Cerebras API key' };
+    case 'devin-key':
+      return { stores: 'a Devin API key' };
     case 'fireworks':
       return { stores: 'a Fireworks API key' };
     case 'qwen':

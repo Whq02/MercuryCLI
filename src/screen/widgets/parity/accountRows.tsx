@@ -74,7 +74,7 @@ export function renderAccountRow(
               : '↵ opens Logins (ChatGPT) · ⌫ clears'
           : slot.envPinned
             ? "the shell's — ⌫ explains"
-            : slot.removal.route === 'moonshot-oauth'
+            : slot.removal.route === 'moonshot-oauth' || slot.removal.route === 'devin-signin'
               ? '↵ names the route · ⌫ disconnects'
               : slot.removal.route === 'zai-stored-key' ||
                   slot.removal.route === 'moonshot-stored-key' ||
@@ -93,7 +93,8 @@ export function renderAccountRow(
                   slot.removal.route === 'orcarouter-stored-key' ||
                   slot.removal.route === 'cerebras-stored-key' ||
                   slot.removal.route === 'fireworks-stored-key' ||
-                  slot.removal.route === 'qwen-stored-key'
+                  slot.removal.route === 'qwen-stored-key' ||
+                  slot.removal.route === 'devin-stored-key'
                 ? '⌫ clears'
               : slot.removal.route === 'anthropic-managed-key'
                 ? '⌫ removes'

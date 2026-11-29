@@ -67,6 +67,7 @@ export async function sessionSecretValues(): Promise<string[]> {
   for (const file of [
     '.credentials.json', '.provider-secrets.json', '.openai-auth.json', '.openrouter-auth.json',
     '.gemini-auth.json', '.huggingface-auth.json', '.moonshot-auth.json', '.xai-auth.json',
+    '.meta-auth.json', '.nous-auth.json', '.devin-auth.json',
   ]) {
     let text: string
     try {

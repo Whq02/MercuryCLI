@@ -4,7 +4,7 @@ import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { withDeadline } from '../../platform/async/deadline.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 
-export const KEYED_CATALOGUE_FAMILIES = ['openai', 'openrouter', 'gemini', 'huggingface', 'moonshot', 'xai', 'meta', 'zai', 'mistral', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'orcarouter', 'melious', 'cerebras', 'fireworks', 'qwen', 'openai-compat'] as const
+export const KEYED_CATALOGUE_FAMILIES = ['openai', 'openrouter', 'gemini', 'huggingface', 'moonshot', 'xai', 'meta', 'zai', 'mistral', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'orcarouter', 'melious', 'cerebras', 'fireworks', 'qwen', 'devin', 'openai-compat'] as const
 export type KeyedCatalogueFamily = (typeof KEYED_CATALOGUE_FAMILIES)[number]
 
 export const CATALOGUE_READ_BOUND_MS = 5_000
@@ -135,6 +135,13 @@ async function readCatalogueBody(family: string, boundMs: number, force: boolean
         if (!catalogueTrafficVerdict('qwen').allowed) return false
         if (!force && !nothingUsable(getCachedQwenCatalogue())) return false
         await bounded(refreshQwenCatalogue({ force }), boundMs, signal)
+        return true
+      }
+      case 'devin': {
+        const { getCachedDevinCatalogue, refreshDevinCatalogue } = await import('./devin/devinCatalogue.js')
+        if (!catalogueTrafficVerdict('devin').allowed) return false
+        if (!force && !nothingUsable(getCachedDevinCatalogue())) return false
+        await bounded(refreshDevinCatalogue({ force }), boundMs, signal)
         return true
       }
       case 'moonshot': {

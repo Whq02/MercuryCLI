@@ -23,3 +23,4 @@ export type CallModelRoute =
   | 'cerebras'
   | 'fireworks'
   | 'qwen'
+  | 'devin'

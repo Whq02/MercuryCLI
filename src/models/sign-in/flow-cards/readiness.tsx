@@ -24,6 +24,7 @@ export const READINESS_ROWS: ReadonlyArray<{ id: ProviderId; label: string }> = 
   { id: 'cerebras', label: 'Cerebras' },
   { id: 'fireworks', label: 'Fireworks' },
   { id: 'qwen', label: 'Qwen' },
+  { id: 'devin', label: 'Devin' },
   { id: 'local', label: 'Local servers' },
   { id: 'openai-compat', label: 'OpenAI-compatible' },
   { id: 'nous', label: 'Nous Portal' },

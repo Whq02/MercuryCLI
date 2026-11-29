@@ -45,6 +45,7 @@ const PROVIDER_DISPLAY_NAMES: Record<CallModelRoute, string> = {
   cerebras: 'Cerebras',
   fireworks: 'Fireworks',
   qwen: 'Qwen',
+  devin: 'Devin',
 }
 
 export function providerDisplayName(route: string): string {

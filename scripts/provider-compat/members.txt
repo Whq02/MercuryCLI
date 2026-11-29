@@ -30,6 +30,7 @@ prove-deepseek-catalogue.ts
 prove-deepseek-effort-wire.ts
 prove-deepseek-live-provenance.ts
 prove-deepseek-wire-facts.ts
+prove-devin-wire.ts
 prove-dialect-shape-class.ts
 prove-empty-stream-retry-roads.ts
 prove-engine-drift-signals.ts

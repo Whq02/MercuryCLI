@@ -143,6 +143,13 @@ export interface QwenDiscovery {
   keyPresent: boolean
   keySource?: 'env' | 'stored' | 'signin'
 }
+export interface DevinDiscovery {
+  provider: 'devin'
+  probedAtMs: number
+  keyPresent: boolean
+  keySource?: 'env' | 'sign-in' | 'stored'
+}
+
 export interface CompatDiscovery {
   provider: 'openai-compat'
   probedAtMs: number
@@ -194,6 +201,7 @@ export type ProviderDiscovery =
   | MeliousDiscovery
   | OrcarouterDiscovery
   | CerebrasDiscovery
+  | DevinDiscovery
   | FireworksDiscovery
   | QwenDiscovery
 
@@ -395,6 +403,12 @@ function probeQwen(io: DiscoveryIo): QwenDiscovery {
   const key = resolveQwenCredentialSnapshot(io.env as NodeJS.ProcessEnv)
   return { provider: 'qwen', probedAtMs: io.now(), keyPresent: key !== undefined, ...(key ? { keySource: key.source } : {}) }
 }
+function probeDevin(io: DiscoveryIo): DevinDiscovery {
+  const { resolveDevinCredential } = require('./devin/devinAccounts.js') as typeof import('./devin/devinAccounts.js')
+  const credential = resolveDevinCredential(io.env as NodeJS.ProcessEnv)
+  return { provider: 'devin', probedAtMs: io.now(), keyPresent: credential !== undefined, ...(credential ? { keySource: credential.source } : {}) }
+}
+
 function probeZen(io: DiscoveryIo): ZenDiscovery {
   const { resolveZenApiKey } = require('./zen/zenAccounts.js') as typeof import('./zen/zenAccounts.js')
   const key = resolveZenApiKey(io.env as NodeJS.ProcessEnv)
@@ -574,7 +588,9 @@ export function refreshProviderDiscovery(
                                               ? probeFireworks(io)
                                               : id === 'qwen'
                                                 ? probeQwen(io)
-                                                : probeZai(io)
+                                                : id === 'devin'
+                                                  ? probeDevin(io)
+                                                  : probeZai(io)
       cache.set(id, record)
       return record
     } finally {

@@ -34,6 +34,8 @@ import { groqCatalogueEntries, groqCatalogueEntry } from '../../models/roads/gro
 import { meliousCatalogueEntries, meliousCatalogueEntry } from '../../models/roads/melious/meliousAdapter.js'
 import { orcarouterCatalogueEntries, orcarouterCatalogueEntry } from '../../models/roads/orcarouter/orcarouterAdapter.js'
 import { isCerebrasModelId } from '../../models/facts/pins/cerebrasPins.js'
+import { isDevinModelId } from '../../models/facts/pins/devinPins.js'
+import { devinCatalogueEntries, devinCatalogueEntry } from '../../models/roads/devin/devinAdapter.js'
 import { cerebrasCatalogueEntries, cerebrasCatalogueEntry } from '../../models/roads/cerebras/cerebrasAdapter.js'
 import { isFireworksModelId } from '../../models/facts/pins/fireworksPins.js'
 import { fireworksCatalogueEntries, fireworksCatalogueEntry } from '../../models/roads/fireworks/fireworksAdapter.js'
@@ -64,7 +66,7 @@ import {
 import { resolveOpenrouterAccount } from '../../models/roads/openrouter/openrouterAccounts.js'
 import { refreshOpenrouterCatalogue } from '../../models/roads/openrouter/openrouterCatalogue.js'
 
-export const ENGINE_DISPATCH_MODELS = ['gpt', 'glm', 'kimi', 'deepseek', 'grok', 'muse', 'compat', 'huggingface', 'local', 'gemini', 'openrouter', 'mistral', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'orcarouter', 'melious', 'cerebras', 'fireworks', 'qwen'] as const
+export const ENGINE_DISPATCH_MODELS = ['gpt', 'glm', 'kimi', 'deepseek', 'grok', 'muse', 'compat', 'huggingface', 'local', 'gemini', 'openrouter', 'mistral', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'orcarouter', 'melious', 'cerebras', 'fireworks', 'qwen', 'devin'] as const
 type EngineDispatchModel = (typeof ENGINE_DISPATCH_MODELS)[number]
 
 export function isEngineDispatchModel(v: unknown): v is EngineDispatchModel {
@@ -108,6 +110,7 @@ export function isExactEngineModelId(v: unknown): v is string {
     isOrcarouterModelId(v) ||
     isCerebrasModelId(v) ||
     isFireworksModelId(v) ||
+    isDevinModelId(v) ||
     isGoogleRosterModelId(v)
   )
 }
@@ -180,6 +183,7 @@ type EngineProvider =
   | 'cerebras'
   | 'fireworks'
   | 'qwen'
+  | 'devin'
 
 export interface EngineDispatch {
   backend: EngineProvider
@@ -210,6 +214,7 @@ const SIGN_IN_DOORS: Partial<Record<EngineProvider, string>> = {
   cerebras: '/logins cerebras',
   fireworks: '/logins fireworks',
   qwen: '/logins qwen',
+  devin: '/logins devin',
 }
 
 function providerUnavailableRefusal(provider: EngineProvider, reason: string | undefined): string {
@@ -437,6 +442,14 @@ async function resolveCerebrasClassDispatch(): Promise<EngineDispatch> {
   if (!head) throw new Error("The Cerebras text model list has not been read or serves no row — mercury://models names the available qualified ids; never switch to another provider on your own.")
   return { backend: 'cerebras', model: head.id, displayLabel: head.displayLabel }
 }
+async function resolveDevinClassDispatch(): Promise<EngineDispatch> {
+  const main = getEngineModel()
+  if (declaredRouteOf(main) === 'devin') return { backend: 'devin', model: main, displayLabel: devinCatalogueEntry(main)?.displayLabel ?? main }
+  if (!devinCatalogueEntries().length) await readCatalogueIfPending('devin')
+  const head = devinCatalogueEntries()[0]
+  if (!head) throw new Error("The Devin model list has not been read or serves no row — mercury://models names the available qualified ids; never switch to another provider on your own.")
+  return { backend: 'devin', model: head.id, displayLabel: head.displayLabel }
+}
 async function resolveFireworksClassDispatch(): Promise<EngineDispatch> {
   const main = getEngineModel()
   if (declaredRouteOf(main) === 'fireworks') return { backend: 'fireworks', model: main, displayLabel: fireworksCatalogueEntry(main)?.displayLabel ?? main }
@@ -602,6 +615,10 @@ export async function resolveEngineDispatch(
       await requireProviderAvailable('fireworks')
       return resolveFireworksClassDispatch()
     }
+    if (modelParam === 'devin') {
+      await requireProviderAvailable('devin')
+      return resolveDevinClassDispatch()
+    }
     await requireProviderAvailable('openai-compat')
     const first = compatSlotModelIds()[0]
     if (!first) {
@@ -711,6 +728,13 @@ export async function resolveEngineDispatch(
       const row = cerebrasCatalogueEntry(id)
       if (!row) throw new Error(`Cerebras model '${id}' is not on the available text list (${cerebrasCatalogueEntries().map(row => row.id).join(', ')}) — mercury://models lists it; never switch to another provider on your own.`)
       return { backend: 'cerebras', model: row.id, displayLabel: row.displayLabel }
+    }
+    if (isDevinModelId(id)) {
+      await requireProviderAvailable('devin')
+      if (!devinCatalogueEntry(id)) await readCatalogueIfPending('devin')
+      const row = devinCatalogueEntry(id)
+      if (!row) throw new Error(`Devin model '${id}' is not on the available list (${devinCatalogueEntries().map(row => row.id).join(', ')}) — mercury://models lists it; never switch to another provider on your own.`)
+      return { backend: 'devin', model: row.id, displayLabel: row.displayLabel }
     }
     if (isFireworksModelId(id)) {
       await requireProviderAvailable('fireworks')

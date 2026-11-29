@@ -40,8 +40,8 @@ section('§1 the family list derives from routeLaw')
 
 const declaredRoutes = PROVIDER_ID_SPACES.map(s => s.route)
 const FAMILIES = ['anthropic', ...declaredRoutes] as const
-check('the id-space table declares twenty-three non-anthropic families', declaredRoutes.length === 23, `${declaredRoutes.length}: the PROVIDER_ID_SPACES table in src/models/roads/routeLaw.ts and this proof's EXEMPLARS list must name the same families, so add or remove the family in both`)
-check('twenty-four families with the anthropic home lane', FAMILIES.length === 24, `${FAMILIES.join(',')}: the PROVIDER_ID_SPACES table in src/models/roads/routeLaw.ts changed its family count, so update this count and EXEMPLARS together`)
+check('the id-space table declares twenty-four non-anthropic families', declaredRoutes.length === 24, `${declaredRoutes.length}: the PROVIDER_ID_SPACES table in src/models/roads/routeLaw.ts and this proof's EXEMPLARS list must name the same families, so add or remove the family in both`)
+check('twenty-five families with the anthropic home lane', FAMILIES.length === 25, `${FAMILIES.join(',')}: the PROVIDER_ID_SPACES table in src/models/roads/routeLaw.ts changed its family count, so update this count and EXEMPLARS together`)
 check('no duplicate family ids', new Set(FAMILIES).size === FAMILIES.length)
 
 const EXEMPLARS: Record<string, string> = {
@@ -69,6 +69,7 @@ const EXEMPLARS: Record<string, string> = {
   cerebras: 'cerebras/gpt-oss-120b',
   fireworks: 'fireworks/accounts/fireworks/models/kimi-k3',
   qwen: 'qwen3.8-max',
+  devin: 'devin/swe-1-6',
 }
 for (const family of FAMILIES) {
   check(

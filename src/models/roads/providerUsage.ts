@@ -1133,6 +1133,10 @@ function deriveUsageForProvider(
     const { qwenUsageView } = require('./qwen/qwenUsageState.js') as typeof import('./qwen/qwenUsageState.js')
     return qwenUsageView(spend, reads?.laneCredentialed?.(provider))
   }
+  if (provider === 'devin') {
+    const { devinUsageView } = require('./devin/devinUsageState.js') as typeof import('./devin/devinUsageState.js')
+    return devinUsageView(spend, reads?.laneCredentialed?.(provider))
+  }
   if (provider === 'deepseek' || provider === 'openai-compat') return deepseekUsageView(provider, spend, reads)
 
   if (provider === 'unrecognised') {

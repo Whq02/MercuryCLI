@@ -151,6 +151,7 @@ const TEXT_ROUTE_MODELS: Record<string, string> = {
   cerebras: 'cerebras/llama-3.3-70b',
   fireworks: 'fireworks/accounts/fireworks/models/kimi-k2',
   qwen: 'qwen3-coder-plus',
+  devin: 'devin/swe-1-6',
 }
 const OPENAI_TEXT_MODEL = 'gpt-5.3-codex'
 

@@ -43,6 +43,7 @@ interface ProviderSecretsFile {
   fireworksApiKey?: string
   qwenApiKey?: string
   qwenKeyBase?: string
+  devinApiKey?: string
   braveSearchApiKey?: string
   tavilyApiKey?: string
   typesafeApiKey?: string
@@ -271,6 +272,7 @@ type StoredKeyField =
   | 'cerebrasApiKey'
   | 'fireworksApiKey'
   | 'qwenApiKey'
+  | 'devinApiKey'
   | 'braveSearchApiKey'
   | 'tavilyApiKey'
   | 'typesafeApiKey'
@@ -315,6 +317,7 @@ const KEY_FIELD_FAMILY: Partial<Record<StoredKeyField, string>> = {
   cerebrasApiKey: 'cerebras',
   fireworksApiKey: 'fireworks',
   qwenApiKey: 'qwen',
+  devinApiKey: 'devin',
 }
 
 function writeStoredKey(field: StoredKeyField, key: string | null): void {
@@ -332,6 +335,14 @@ export function readStoredOpenrouterApiKey(): string | undefined {
 
 export function writeStoredOpenrouterApiKey(key: string | null): void {
   writeStoredKey('openrouterApiKey', key)
+}
+
+export function readStoredDevinApiKey(): string | undefined {
+  return readStoredKey('devinApiKey')
+}
+
+export function writeStoredDevinApiKey(key: string | null): void {
+  writeStoredKey('devinApiKey', key)
 }
 
 export function readStoredGeminiApiKey(): string | undefined {
@@ -623,6 +634,7 @@ export function credentialEnvNames(): readonly string[] {
     'CEREBRAS_API_KEY',
     'FIREWORKS_API_KEY',
     'DASHSCOPE_API_KEY',
+    'WINDSURF_API_KEY',
     ...Object.keys(hostEnv()).filter(name => /^MERCURY_COMPAT_[A-Z0-9_]+_API_KEY$/.test(name)),
   ]
 }

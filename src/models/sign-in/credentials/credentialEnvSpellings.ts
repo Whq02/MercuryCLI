@@ -25,6 +25,7 @@ export const PROVIDER_CREDENTIAL_ENV_VARS: Record<CallModelRoute, readonly strin
   cerebras: ['CEREBRAS_API_KEY'],
   fireworks: ['FIREWORKS_API_KEY'],
   qwen: ['DASHSCOPE_API_KEY'],
+  devin: ['WINDSURF_API_KEY'],
 }
 
 export const ALL_PROVIDER_CREDENTIAL_ENV_VARS: readonly string[] = [
@@ -58,6 +59,7 @@ export const PROVIDER_CREDENTIAL_VALUE_SHAPES: Record<CallModelRoute, Credential
   cerebras: null,
   fireworks: null,
   qwen: null,
+  devin: { pattern: /(?<![A-Za-z0-9"'])devin-session-token\$[A-Za-z0-9._-]{20,}(?:\$[A-Za-z0-9._-]{20,})?/g, marker: '[REDACTED_DEVIN_TOKEN]' },
 }
 
 const REPOSITORY_HOST_TOKEN_SHAPE: NonNullable<CredentialValueShape> = {

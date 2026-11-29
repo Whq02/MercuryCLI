@@ -16,6 +16,7 @@ import { anthropicSlots } from './account-slots/anthropic.js'
 import { openaiSlots } from './account-slots/openai.js'
 import { zaiSlots } from './account-slots/zai.js'
 import { openrouterSlots } from './account-slots/openrouter.js'
+import { devinSlots } from './account-slots/devin.js'
 export { openrouterSlots } from './account-slots/openrouter.js'
 import { geminiSlots } from './account-slots/gemini.js'
 import { moonshotSlots } from './account-slots/moonshot.js'
@@ -76,6 +77,8 @@ export function deriveFamilySlotGroups(
                             ? fireworksSlots(reads)
                           : family.id === 'qwen'
                             ? qwenSlots(reads)
+                          : family.id === 'devin'
+                            ? devinSlots(reads)
                           : family.id === 'openai-compat'
                             ? compatSlots(reads)
                             : family.id === 'huggingface'

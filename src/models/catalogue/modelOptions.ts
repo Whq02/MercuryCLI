@@ -347,18 +347,19 @@ export const ORCAROUTER_MODEL_GROUP = 'Mercury — OrcaRouter models'
 export const CEREBRAS_MODEL_GROUP = 'Mercury — Cerebras models'
 export const FIREWORKS_MODEL_GROUP = 'Mercury — Fireworks models'
 export const QWEN_MODEL_GROUP = 'Mercury — Qwen models'
+export const DEVIN_MODEL_GROUP = 'Mercury — Devin models'
 
 export const KEY_CONNECT_PREFIX = '__mercury_connect__:'
-export function keyConnectValue(provider: 'zai' | 'moonshot' | 'deepseek' | 'xai' | 'meta' | 'compat' | 'mistral' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'orcarouter' | 'melious' | 'cerebras' | 'fireworks' | 'qwen'): string {
+export function keyConnectValue(provider: 'zai' | 'moonshot' | 'deepseek' | 'xai' | 'meta' | 'compat' | 'mistral' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'orcarouter' | 'melious' | 'cerebras' | 'fireworks' | 'qwen' | 'devin'): string {
   return `${KEY_CONNECT_PREFIX}${provider}`
 }
 export function parseKeyConnectValue(
   value: string,
-): 'zai' | 'moonshot' | 'deepseek' | 'xai' | 'meta' | 'compat' | 'mistral' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'orcarouter' | 'melious' | 'cerebras' | 'fireworks' | 'qwen' | `compat/${string}` | undefined {
+): 'zai' | 'moonshot' | 'deepseek' | 'xai' | 'meta' | 'compat' | 'mistral' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'orcarouter' | 'melious' | 'cerebras' | 'fireworks' | 'qwen' | 'devin' | `compat/${string}` | undefined {
   if (!value.startsWith(KEY_CONNECT_PREFIX)) return undefined
   const provider = value.slice(KEY_CONNECT_PREFIX.length)
   if (/^compat\/[a-z0-9-]{1,32}$/.test(provider)) return provider as `compat/${string}`
-  return provider === 'zai' || provider === 'moonshot' || provider === 'deepseek' || provider === 'xai' || provider === 'meta' || provider === 'compat' || provider === 'mistral' || provider === 'zen' || provider === 'minimax' || provider === 'together' || provider === 'cohere' || provider === 'groq' || provider === 'orcarouter' || provider === 'melious' || provider === 'cerebras' || provider === 'fireworks' || provider === 'qwen'
+  return provider === 'zai' || provider === 'moonshot' || provider === 'deepseek' || provider === 'xai' || provider === 'meta' || provider === 'compat' || provider === 'mistral' || provider === 'zen' || provider === 'minimax' || provider === 'together' || provider === 'cohere' || provider === 'groq' || provider === 'orcarouter' || provider === 'melious' || provider === 'cerebras' || provider === 'fireworks' || provider === 'qwen' || provider === 'devin'
     ? provider
     : undefined
 }
@@ -403,6 +404,7 @@ function providerOfModelOption(opt: ModelOption): string | undefined {
   if (opt.group === TOGETHER_MODEL_GROUP) return 'together'
   if (opt.group === COHERE_MODEL_GROUP) return 'cohere'
   if (opt.group === QWEN_MODEL_GROUP) return 'qwen'
+  if (opt.group === DEVIN_MODEL_GROUP) return 'devin'
   if (opt.group === OPENROUTER_MODEL_GROUP) return 'openrouter'
   if (opt.group === GEMINI_MODEL_GROUP) return 'gemini'
   if (opt.group === HUGGINGFACE_MODEL_GROUP) return 'huggingface'
@@ -538,7 +540,7 @@ export type KeyLaneListState =
   | { kind: 'pin' }
   | { kind: 'unread'; reading: boolean; error?: string }
 
-export function keyLaneListState(provider: 'zai' | 'moonshot' | 'deepseek' | 'xai' | 'meta' | 'mistral' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'orcarouter' | 'melious' | 'cerebras' | 'fireworks' | 'qwen'): KeyLaneListState {
+export function keyLaneListState(provider: 'zai' | 'moonshot' | 'deepseek' | 'xai' | 'meta' | 'mistral' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'orcarouter' | 'melious' | 'cerebras' | 'fireworks' | 'qwen' | 'devin'): KeyLaneListState {
   if (provider === 'qwen') {
     const owner = require('../roads/qwen/qwenCatalogue.js') as typeof import('../roads/qwen/qwenCatalogue.js')
     const { source } = owner.qwenCatalogueRows()
@@ -589,6 +591,15 @@ export function keyLaneListState(provider: 'zai' | 'moonshot' | 'deepseek' | 'xa
     const { catalogueTrafficVerdict } = require('../roads/catalogueGate.js') as typeof import('../roads/catalogueGate.js')
     const gate = catalogueTrafficVerdict('orcarouter')
     const error = !gate.allowed ? gate.reason : owner.getCachedOrcarouterCatalogue()?.lastError
+    return { kind: 'unread', reading: error === undefined, ...(error ? { error } : {}) }
+  }
+  if (provider === 'devin') {
+    const owner = require('../roads/devin/devinCatalogue.js') as typeof import('../roads/devin/devinCatalogue.js')
+    const { source } = owner.devinCatalogueRows()
+    if (source.kind === 'live') return { kind: 'live', count: source.count }
+    const { catalogueTrafficVerdict } = require('../roads/catalogueGate.js') as typeof import('../roads/catalogueGate.js')
+    const gate = catalogueTrafficVerdict('devin')
+    const error = !gate.allowed ? gate.reason : owner.getCachedDevinCatalogue()?.lastError
     return { kind: 'unread', reading: error === undefined, ...(error ? { error } : {}) }
   }
   if (provider === 'cerebras') {
@@ -687,6 +698,7 @@ export interface KeyLaneReads {
   cerebrasKeyPresent?(): boolean
   fireworksKeyPresent?(): boolean
   qwenKeyPresent?(): boolean
+  devinKeyPresent?(): boolean
   compat(): { label: string; models: string[]; keyPresent: boolean } | undefined
   namedCompat?(): ModelOption[]
 }
@@ -751,6 +763,10 @@ function liveKeyLaneReads(): KeyLaneReads {
       const { resolveFireworksApiKey } = require('../roads/fireworks/fireworksAccounts.js') as typeof import('../roads/fireworks/fireworksAccounts.js')
       return resolveFireworksApiKey() !== undefined
     },
+    devinKeyPresent: () => {
+      const { resolveDevinCredential } = require('../roads/devin/devinAccounts.js') as typeof import('../roads/devin/devinAccounts.js')
+      return resolveDevinCredential() !== undefined
+    },
     qwenKeyPresent: () => {
       const { resolveQwenCredentialSnapshot } = require('../roads/qwen/qwenAccounts.js') as typeof import('../roads/qwen/qwenAccounts.js')
       return resolveQwenCredentialSnapshot() !== undefined
@@ -775,7 +791,7 @@ function liveKeyLaneReads(): KeyLaneReads {
   }
 }
 
-export function keyLanePins(provider: 'zai' | 'moonshot' | 'deepseek' | 'xai' | 'meta' | 'mistral' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'orcarouter' | 'melious' | 'cerebras' | 'fireworks' | 'qwen'): KeyLanePin[] {
+export function keyLanePins(provider: 'zai' | 'moonshot' | 'deepseek' | 'xai' | 'meta' | 'mistral' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'orcarouter' | 'melious' | 'cerebras' | 'fireworks' | 'qwen' | 'devin'): KeyLanePin[] {
   if (provider === 'qwen') {
     const { qwenCatalogueRows } = require('../roads/qwen/qwenCatalogue.js') as typeof import('../roads/qwen/qwenCatalogue.js')
     const { qwenDisplayPin } = require('../facts/pins/qwenPins.js') as typeof import('../facts/pins/qwenPins.js')
@@ -808,6 +824,10 @@ export function keyLanePins(provider: 'zai' | 'moonshot' | 'deepseek' | 'xai' | 
   if (provider === 'orcarouter') {
     const { orcarouterCatalogueRows } = require('../roads/orcarouter/orcarouterCatalogue.js') as typeof import('../roads/orcarouter/orcarouterCatalogue.js')
     return orcarouterCatalogueRows().rows
+  }
+  if (provider === 'devin') {
+    const { devinCatalogueRows } = require('../roads/devin/devinCatalogue.js') as typeof import('../roads/devin/devinCatalogue.js')
+    return devinCatalogueRows().rows
   }
   if (provider === 'cerebras') {
     const { cerebrasCatalogueRows } = require('../roads/cerebras/cerebrasCatalogue.js') as typeof import('../roads/cerebras/cerebrasCatalogue.js')
@@ -1091,6 +1111,14 @@ export function keyLaneProviderRows(reads: KeyLaneReads = liveKeyLaneReads()): M
   } else {
     out.push(...keyLaneGroupRows({ group: QWEN_MODEL_GROUP, providerName: 'Qwen', connectValue: keyConnectValue('qwen'), connectHint: 'opens /logins qwen (a QwenCloud or Model Studio API key) — DASHSCOPE_API_KEY works too', keyPresent: qwenCredentialed, pins: qwenRows, listState: qwenState, engineWords: `the ${qwenConsole} text models` }))
   }
+  const devinRows = keyLanePins('devin')
+  const devinState = keyLaneListState('devin')
+  const devinCredentialed = reads.devinKeyPresent?.() ?? false
+  if (devinCredentialed && devinRows.length === 0 && devinState.kind === 'live') {
+    out.push({ value: keyConnectValue('devin'), label: 'Devin — no models listed', group: DEVIN_MODEL_GROUP, description: 'the live list serves no model — /logins devin signs in again', descriptionForModel: 'The Devin account returned an empty model list; no Devin model is selectable.' })
+  } else {
+    out.push(...keyLaneGroupRows({ group: DEVIN_MODEL_GROUP, providerName: 'Devin', connectValue: keyConnectValue('devin'), connectHint: 'opens /logins devin (WINDSURF_API_KEY works too)', connectLabel: 'sign in', keyPresent: devinCredentialed, pins: devinRows, listState: devinState, engineWords: "Devin's own model server" }))
+  }
   const compat = reads.compat()
   const namedCompat = reads.namedCompat?.() ?? []
   if (namedCompat.length > 0) out.push(...namedCompat)
@@ -1214,6 +1242,7 @@ export function getModelOptions(reads: ModelOptionReads = {}): ModelOption[] {
     CEREBRAS_MODEL_GROUP,
     FIREWORKS_MODEL_GROUP,
     QWEN_MODEL_GROUP,
+    DEVIN_MODEL_GROUP,
   ]
   const sectionRank = (opt: ModelOption): number => {
     const index = SECTION_ORDER.indexOf(opt.group ?? ANTHROPIC_MODEL_GROUP)

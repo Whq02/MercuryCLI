@@ -9,6 +9,8 @@ import { runHuggingfaceDeviceLogin } from '../../../models/roads/huggingface/hug
 import { beginOpenaiBrowserConnect, beginOpenaiDeviceConnect } from '../../../models/roads/openai/openaiAccounts.js';
 import { finishOpenrouterConnect, openrouterConnectFailedReceipt } from '../../../models/roads/openrouter/openrouterLogin.js';
 import { beginOpenrouterConnect } from '../../../models/roads/openrouter/openrouterAccounts.js';
+import { beginDevinConnect } from '../../../models/roads/devin/devinAccounts.js';
+import { devinConnectFailedReceipt, finishDevinConnect } from '../../../models/roads/devin/devinLogin.js';
 import { finishGeminiPlanConnect, finishGeminiOauthConnect, geminiConnectFailedReceipt } from '../../../models/roads/gemini/geminiLogin.js';
 import { beginGeminiPlanBrowserConnect, beginGeminiBrowserConnect, geminiOauthClientConfig } from '../../../models/roads/gemini/geminiAccounts.js';
 import { geminiGuideReturnStep, geminiGuideStep } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
@@ -149,7 +151,8 @@ export function startHandlesRunOf(ctx: LoginsFlowContext, leg: HandlesLegId): vo
     if (!live()) return;
     setFlow(f => (f?.kind === 'handles' ? { kind: 'handles', handles: { ...f.handles, authorizeUrl } } : f));
   };
-  const legFamily = leg === 'openai-browser' ? 'openai' : leg === 'gemini-oauth' || leg === 'gemini-plan' ? 'gemini' : 'openrouter';
+  const devinLeg = leg === 'devin-browser' || leg === 'devin-headless';
+  const legFamily = leg === 'openai-browser' ? 'openai' : leg === 'gemini-oauth' || leg === 'gemini-plan' ? 'gemini' : devinLeg ? 'devin' : 'openrouter';
   const onSettledAfterCancel = (): void => discloseLateSettle(lateSettleNotice(legFamily));
   const handles =
     leg === 'openai-browser'
@@ -158,7 +161,9 @@ export function startHandlesRunOf(ctx: LoginsFlowContext, leg: HandlesLegId): vo
         ? beginGeminiBrowserConnect({ onListenerIssue, onSettledAfterCancel })
         : leg === 'gemini-plan'
           ? beginGeminiPlanBrowserConnect({ onListenerIssue, onSettledAfterCancel })
-          : beginOpenrouterConnect({ mode: leg === 'openrouter-browser' ? 'browser' : 'headless', onListenerIssue, onAuthorizeUrl, onSettledAfterCancel });
+          : devinLeg
+            ? beginDevinConnect({ mode: leg === 'devin-browser' ? 'browser' : 'headless', onListenerIssue, onAuthorizeUrl, onSettledAfterCancel })
+            : beginOpenrouterConnect({ mode: leg === 'openrouter-browser' ? 'browser' : 'headless', onListenerIssue, onAuthorizeUrl, onSettledAfterCancel });
   handlesRef.current = { cancel: reason => handles.cancel(reason), completeWithRedirect: pasted => handles.completeWithRedirect(pasted) };
   setFlow({
     kind: 'handles',
@@ -191,6 +196,10 @@ export function startHandlesRunOf(ctx: LoginsFlowContext, leg: HandlesLegId): vo
         setDraft('');
         openGuideStep(back, 'walk', errorMessageWithCause(error));
       });
+  } else if (devinLeg) {
+    (handles.result as Promise<Parameters<typeof finishDevinConnect>[0]>)
+      .then(async ref => land(await finishDevinConnect(ref)))
+      .catch(error => land({ ok: false, receipt: devinConnectFailedReceipt(error) }));
   } else {
     (handles.result as Promise<Parameters<typeof finishOpenrouterConnect>[0]>)
       .then(async ref => land(await finishOpenrouterConnect(ref)))

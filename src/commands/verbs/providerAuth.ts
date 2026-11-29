@@ -7,6 +7,7 @@ import { configuredCompatEndpoints } from '../../models/roads/openaicompat/compa
 import { storeCompatApiKeyLogin } from '../../models/roads/openaicompat/compatLogin.js'
 import { providerDisplayName, PROVIDER_ID_SPACES } from '../../models/roads/routeLaw.js'
 import { storeCerebrasApiKeyLogin } from '../../models/roads/cerebras/cerebrasLogin.js'
+import { storeDevinApiKeyLogin } from '../../models/roads/devin/devinLogin.js'
 import { storeCohereApiKeyLogin } from '../../models/roads/cohere/cohereLogin.js'
 import { storeFireworksApiKeyLogin } from '../../models/roads/fireworks/fireworksLogin.js'
 import { storeGroqApiKeyLogin } from '../../models/roads/groq/groqLogin.js'
@@ -202,7 +203,7 @@ export async function providerAuthLogin(
   const label = normalized.startsWith('compat/')
     ? normalized
     : providerDisplayName(normalized)
-  const guide = !normalized.startsWith('compat') && normalized !== 'openai-compat'
+  const guide = normalized !== 'devin' && !normalized.startsWith('compat') && normalized !== 'openai-compat'
     ? `${keyPageLine(normalized as KeyFamilyValue)}\n`
     : ''
   const rawKey = io.key ?? opts.key ?? (await promptFn(`${guide}Enter ${label} API key: `))
@@ -282,6 +283,9 @@ export async function providerAuthLogin(
       break
     case 'qwen':
       outcome = await storeQwenApiKeyLogin(key)
+      break
+    case 'devin':
+      outcome = await storeDevinApiKeyLogin(key)
       break
     default:
       return finish(false, unknownAuthFamilyMessage(familyRaw), 1)

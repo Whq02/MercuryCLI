@@ -3,6 +3,7 @@ import { GEMINI_CLIENT_STORED_UNVERIFIED_NOTE } from '../../../models/roads/gemi
 import { geminiGuidePaneLines, geminiGuideStep, type GeminiGuideOpenState, GEMINI_PLAN_LEG_DETAIL, GEMINI_PLAN_LEG_TITLE } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
 import { wrapPlain } from '../BootHealthScreen.js';
 import { META_LOGIN_FAMILY_LABEL } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
+import { DEVIN_HEADLESS_WORDS } from '../../../models/roads/devin/devinLogin.js';
 import { clampText, DETAIL_W } from './facts.js';
 import { receiptPaneLines, signedInStatusWayOut, maskedDraftLine, anthropicFlowLegendOf, anthropicFlowStatusOf, anthropicFlowPaneLines, wrapHard } from './anthropicLines.js';
 import { keyPromptPaneLines, type FaceKeyLegId, type LoginsPickId, keyLegTitle, loginsPickPaneLines } from './pickLines.js';
@@ -66,7 +67,7 @@ export function deviceWaitPaneLines(d: DeviceWaitStateV1, nowMs: number, width =
 }
 
 
-export type HandlesLegId = 'openai-browser' | 'openrouter-browser' | 'openrouter-headless' | 'gemini-oauth' | 'gemini-plan';
+export type HandlesLegId = 'openai-browser' | 'openrouter-browser' | 'openrouter-headless' | 'gemini-oauth' | 'gemini-plan' | 'devin-browser' | 'devin-headless';
 
 export interface HandlesWaitStateV1 {
   leg: HandlesLegId;
@@ -82,9 +83,12 @@ export function handlesWaitPaneLines(h: HandlesWaitStateV1, draftLen: number, wi
     const words = 'Finishing sign-in…';
     return [...wrapPlain(words, width), '', 'esc cancels'];
   }
+  const headless = h.leg === 'openrouter-headless' || h.leg === 'devin-headless';
   const opening =
     h.leg === 'openrouter-headless'
       ? 'Open this URL on any signed-in browser; OpenRouter displays a code — paste it below.'
+      : h.leg === 'devin-headless'
+        ? DEVIN_HEADLESS_WORDS
       : h.leg === 'gemini-oauth'
         ? `${geminiGuideStep(6).title}: ${geminiGuideStep(6).detail}`
         : h.leg === 'gemini-plan'
@@ -95,9 +99,9 @@ export function handlesWaitPaneLines(h: HandlesWaitStateV1, draftLen: number, wi
     const wrapped = wrapPlain(h.listenerNote, width);
     lines.push(...(wrapped.length > 2 ? [...wrapped.slice(0, 1), wrapped[1]!.slice(0, width - 1) + '…'] : wrapped));
   }
-  lines.push(h.leg === 'openrouter-headless' ? 'URL:' : 'If nothing opened, visit:');
+  lines.push(headless ? 'URL:' : 'If nothing opened, visit:');
   lines.push(...wrapHard(h.authorizeUrl ?? '', width));
-  lines.push(maskedDraftLine(draftLen).replace('code:', h.leg === 'openrouter-headless' ? 'code:' : 'paste:'));
+  lines.push(maskedDraftLine(draftLen).replace('code:', headless ? 'code:' : 'paste:'));
   lines.push(handlesWaitWayOut(h, draftLen));
   return lines;
 }
@@ -239,6 +243,8 @@ export function loginsFlowStatusOf(pane: LoginsFlowPaneV1): string {
           return 'OpenRouter — three doors';
         case 'gemini':
           return 'Gemini — an API key or a Google account';
+        case 'devin':
+          return 'Devin — browser sign-in or API key';
       }
       break;
     case 'key':
@@ -254,7 +260,9 @@ export function loginsFlowStatusOf(pane: LoginsFlowPaneV1): string {
           ? 'waiting on the Google sign-in'
           : pane.handles.leg === 'openai-browser'
             ? 'waiting on the OpenAI sign-in'
-            : 'waiting on the OpenRouter sign-in';
+            : pane.handles.leg === 'devin-browser' || pane.handles.leg === 'devin-headless'
+              ? 'waiting on the Devin sign-in'
+              : 'waiting on the OpenRouter sign-in';
     case 'opdevice':
       return 'waiting on the OpenAI device code';
     case 'client':

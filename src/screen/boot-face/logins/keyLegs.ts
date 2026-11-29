@@ -17,6 +17,7 @@ import { storeGroqApiKeyLogin } from '../../../models/roads/groq/groqLogin.js';
 import { storeMeliousApiKeyLogin } from '../../../models/roads/melious/meliousLogin.js';
 import { storeOrcarouterApiKeyLogin } from '../../../models/roads/orcarouter/orcarouterLogin.js';
 import { storeCerebrasApiKeyLogin } from '../../../models/roads/cerebras/cerebrasLogin.js';
+import { storeDevinApiKeyLogin } from '../../../models/roads/devin/devinLogin.js';
 import { storeFireworksApiKeyLogin } from '../../../models/roads/fireworks/fireworksLogin.js';
 import { storeQwenApiKeyLogin } from '../../../models/roads/qwen/qwenLogin.js';
 import { storeMoonshotApiKeyLogin } from '../../../models/roads/moonshot/moonshotLogin.js';
@@ -94,6 +95,7 @@ export function submitKeyOf(ctx: LoginsFlowContext, leg: FaceKeyLegId, raw: stri
   else if (leg === 'melious') void storeMeliousApiKeyLogin(value).then(settle);
   else if (leg === 'orcarouter') void storeOrcarouterApiKeyLogin(value).then(settle);
   else if (leg === 'cerebras') void storeCerebrasApiKeyLogin(value).then(settle);
+  else if (leg === 'devin-key') void storeDevinApiKeyLogin(value).then(settle);
   else if (leg === 'fireworks') void storeFireworksApiKeyLogin(value).then(settle);
   else if (leg === 'qwen') void storeQwenApiKeyLogin(value).then(settle);
   else if (leg === 'moonshot-key')
@@ -121,6 +123,7 @@ export function keyEscapeOf(ctx: LoginsFlowContext, leg: FaceKeyLegId): void {
   else if (leg === 'moonshot-key') openPick('moonshot');
   else if (leg === 'hf-token') openPick('huggingface');
   else if (leg === 'openrouter-key') openPick('openrouter');
+  else if (leg === 'devin-key') openPick('devin');
   else if (leg === 'gemini-key') openPick('gemini');
   else if (leg === 'meta') openPick('meta');
   else closeFlow();

@@ -6,7 +6,7 @@ import { getModelOptions, isCatalogueDoorRow, isProviderActionRow, signInFamilyO
 import { nextBirthModel } from '../../../daemon/switchboard/bootBirthFacts.js'
 import { modelSupportsEffort, selectableEffortLevels } from '../../../models/effort/effort.js'
 import { useCatalogueEpoch } from '../../../screen/model-picker/useCatalogueEpoch.js'
-import { GPT_ROAD, OPENROUTER_ROAD, GEMINI_ROAD, ANTHROPIC_SUBSCRIPTION_ROAD, ANTHROPIC_KEY_ROAD, ANTHROPIC_BEARER_ROAD, NOUS_ROAD, HUGGINGFACE_ROAD, MOONSHOT_ROAD, DEEPSEEK_ROAD, ZAI_ROAD, XAI_ROAD, META_ROAD, MINIMAX_ROAD, TOGETHER_ROAD, COHERE_ROAD, GROQ_ROAD, MELIOUS_ROAD, CEREBRAS_ROAD, FIREWORKS_ROAD, QWEN_ROAD, MISTRAL_ROAD, LOCAL_ROAD, useCatalogueRefreshOnOpen } from './roads.js'
+import { GPT_ROAD, OPENROUTER_ROAD, GEMINI_ROAD, ANTHROPIC_SUBSCRIPTION_ROAD, ANTHROPIC_KEY_ROAD, ANTHROPIC_BEARER_ROAD, NOUS_ROAD, HUGGINGFACE_ROAD, MOONSHOT_ROAD, DEEPSEEK_ROAD, ZAI_ROAD, XAI_ROAD, META_ROAD, MINIMAX_ROAD, TOGETHER_ROAD, COHERE_ROAD, GROQ_ROAD, MELIOUS_ROAD, CEREBRAS_ROAD, FIREWORKS_ROAD, QWEN_ROAD, DEVIN_ROAD, MISTRAL_ROAD, LOCAL_ROAD, useCatalogueRefreshOnOpen } from './roads.js'
 import { providerHeadingsOf } from './headings.js'
 import { resolveCurrentRowId, modelChoiceOf, expandRowsOf, seatGroupOf, orderedModelChoices, noteModelUse, retryNamedCompatRow } from './rows.js'
 
@@ -51,6 +51,7 @@ export function MercurySessionModelPicker({
   useCatalogueRefreshOnOpen(CEREBRAS_ROAD, setNotice)
   useCatalogueRefreshOnOpen(FIREWORKS_ROAD, setNotice)
   useCatalogueRefreshOnOpen(QWEN_ROAD, setNotice)
+  useCatalogueRefreshOnOpen(DEVIN_ROAD, setNotice)
   useCatalogueRefreshOnOpen(LOCAL_ROAD, setNotice)
   useCatalogueRefreshOnOpen(ANTHROPIC_SUBSCRIPTION_ROAD, setNotice)
   useCatalogueRefreshOnOpen(ANTHROPIC_KEY_ROAD, setNotice)

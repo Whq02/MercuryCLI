@@ -58,6 +58,7 @@ function streamIdleSettingForRoute(route: string | null): 'streamIdleMs' | 'quie
     case 'cerebras':
     case 'fireworks':
     case 'qwen':
+    case 'devin':
       return 'quietStreamIdleMs'
     default:
       return null

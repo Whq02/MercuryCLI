@@ -9,8 +9,9 @@ import { resetUserCache } from '../../../platform/environment/user.js'
 import { revokeOAuthToken } from '../../sign-in/oauth/client.js'
 import type { AccountSlot, SlotRemovalOwners, AccountSlotKind } from './shapes.js'
 import { disconnectOpenaiSubscription, openaiAuthPathForDisplay, resolveOpenaiApiKey } from '../openai/openaiAccounts.js'
-import { writeStoredOpenaiApiKey, writeStoredZaiApiKey, writeStoredOpenrouterApiKey, writeStoredGeminiApiKey, writeStoredMoonshotApiKey, writeStoredMetaApiKey, writeStoredZenApiKey, writeStoredMinimaxApiKey, writeStoredTogetherApiKey, writeStoredCohereApiKey, writeStoredGroqApiKey, writeStoredMeliousApiKey, writeStoredOrcarouterApiKey, writeStoredCerebrasApiKey, writeStoredFireworksApiKey, writeStoredQwenApiKey, writeStoredDeepseekApiKey, writeStoredXaiApiKey, writeStoredXaiManagementApiKey, writeStoredNousApiKey, writeStoredCompatApiKey, writeStoredHuggingfaceApiKey, writeStoredLocalApiKey, writeStoredMistralApiKey, writeStoredMistralAdminApiKey, clearEveryStoredCompatKey, credentialFileUnwritten, probeCredentialJson, refuseUnreadSecretsStore, takeCredentialKeptAside } from '../../sign-in/account-ledger/providerSecrets.js'
+import { writeStoredOpenaiApiKey, writeStoredZaiApiKey, writeStoredOpenrouterApiKey, writeStoredGeminiApiKey, writeStoredMoonshotApiKey, writeStoredMetaApiKey, writeStoredZenApiKey, writeStoredMinimaxApiKey, writeStoredTogetherApiKey, writeStoredCohereApiKey, writeStoredGroqApiKey, writeStoredMeliousApiKey, writeStoredOrcarouterApiKey, writeStoredCerebrasApiKey, writeStoredDevinApiKey, writeStoredFireworksApiKey, writeStoredQwenApiKey, writeStoredDeepseekApiKey, writeStoredXaiApiKey, writeStoredXaiManagementApiKey, writeStoredNousApiKey, writeStoredCompatApiKey, writeStoredHuggingfaceApiKey, writeStoredLocalApiKey, writeStoredMistralApiKey, writeStoredMistralAdminApiKey, clearEveryStoredCompatKey, credentialFileUnwritten, probeCredentialJson, refuseUnreadSecretsStore, takeCredentialKeptAside } from '../../sign-in/account-ledger/providerSecrets.js'
 import { disconnectOpenrouterOauthKey, openrouterAuthPathForDisplay } from '../openrouter/openrouterAccounts.js'
+import { devinAuthPathForDisplay, disconnectDevinSignIn } from '../devin/devinAccounts.js'
 import { disconnectGeminiOauth, disconnectGeminiPlan, geminiAuthPathForDisplay } from '../gemini/geminiAccounts.js'
 import { disconnectMoonshotOauth, moonshotAuthPathForDisplay } from '../moonshot/moonshotAccounts.js'
 import { disconnectMetaMuseCode, metaAuthPathForDisplay } from '../meta/metaAccounts.js'
@@ -111,6 +112,7 @@ const ACCOUNT_FILE_SIGN_OUTS: Readonly<Record<string, { path: () => string; sign
   meta: { path: metaAuthPathForDisplay, signOuts: [disconnectMetaMuseCode] },
   openai: { path: openaiAuthPathForDisplay, signOuts: [disconnectOpenaiSubscription] },
   openrouter: { path: openrouterAuthPathForDisplay, signOuts: [disconnectOpenrouterOauthKey] },
+  devin: { path: devinAuthPathForDisplay, signOuts: [disconnectDevinSignIn] },
   xai: { path: xaiAuthPathForDisplay, signOuts: [clearStoredXaiSubscription] },
   nous: { path: nousAuthPathForDisplay, signOuts: [clearStoredNousSignin] },
 }
@@ -311,6 +313,12 @@ function routeSlotRemoval(
     case 'cerebras-stored-key':
       ;(owners.clearStoredCerebrasKey ?? (() => writeStoredCerebrasApiKey(null)))()
       return { note: 'stored Cerebras API key cleared from the auth-scoped store', mutated: true }
+    case 'devin-signin':
+      ;(owners.disconnectDevinSignIn ?? disconnectDevinSignIn)()
+      return { note: 'Devin sign-in dropped from this profile', mutated: true }
+    case 'devin-stored-key':
+      ;(owners.clearStoredDevinKey ?? (() => writeStoredDevinApiKey(null)))()
+      return { note: 'stored Devin API key cleared from the auth-scoped store', mutated: true }
     case 'fireworks-stored-key':
       ;(owners.clearStoredFireworksKey ?? (() => writeStoredFireworksApiKey(null)))()
       return { note: 'stored Fireworks API key cleared from the auth-scoped store', mutated: true }
@@ -387,6 +395,8 @@ export function signOutEveryEngineCredential(owners: SlotRemovalOwners = {}): st
     ['cerebras-stored-key', owners.clearStoredCerebrasKey ?? (() => writeStoredCerebrasApiKey(null))],
     ['fireworks-stored-key', owners.clearStoredFireworksKey ?? (() => writeStoredFireworksApiKey(null))],
     ['qwen-stored-key', owners.clearStoredQwenKey ?? (() => writeStoredQwenApiKey(null))],
+    ['devin-signin', owners.disconnectDevinSignIn ?? disconnectDevinSignIn],
+    ['devin-stored-key', owners.clearStoredDevinKey ?? (() => writeStoredDevinApiKey(null))],
     ['compat-stored-key', owners.clearStoredCompatKey ?? clearEveryStoredCompatKey],
     ['huggingface-oauth', owners.disconnectHuggingfaceOauth ?? disconnectHuggingfaceOauth],
     ['huggingface-stored-key', owners.clearStoredHuggingfaceKey ?? (() => writeStoredHuggingfaceApiKey(null))],

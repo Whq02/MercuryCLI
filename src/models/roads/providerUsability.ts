@@ -30,6 +30,7 @@ export type ProviderId =
   | 'cerebras'
   | 'fireworks'
   | 'qwen'
+  | 'devin'
 
 export interface ProviderUsability {
   provider: ProviderId | 'unrecognised'
@@ -72,6 +73,7 @@ export interface ProviderUsabilityReads {
   cerebrasKeyPresent?: () => boolean
   fireworksKeyPresent?: () => boolean
   qwenKeyPresent?: () => boolean
+  devinAccount?: () => { kind: 'sign-in' | 'api-key' } | undefined
   compatConfigured?: () => boolean
   compatAccount?: () => { kind: 'api-key' | 'keyless' } | undefined
   huggingfaceAccount?: () => { kind: 'oauth' | 'api-key' } | undefined
@@ -227,6 +229,10 @@ function liveProviderUsabilityReads(opts?: ProviderUsabilityReadOptions): Provid
     qwenKeyPresent: () => {
       const { resolveQwenAccount } = require('./qwen/qwenAccounts.js') as typeof import('./qwen/qwenAccounts.js')
       return resolveQwenAccount() !== undefined
+    },
+    devinAccount: () => {
+      const { resolveDevinAccount } = require('./devin/devinAccounts.js') as typeof import('./devin/devinAccounts.js')
+      return resolveDevinAccount()
     },
     deepseekKeyPresent: () => {
       const { resolveDeepseekApiKey } =
@@ -430,6 +436,8 @@ function resolveProviderUsabilityFrom(reads: ProviderUsabilityReads): Record<Pro
   const cerebras = keyLane('cerebras', reads.cerebrasKeyPresent?.() ?? false, 'no Cerebras API key — /logins cerebras (or CEREBRAS_API_KEY)')
   const fireworks = keyLane('fireworks', reads.fireworksKeyPresent?.() ?? false, 'no Fireworks API key — /logins fireworks (or FIREWORKS_API_KEY)')
   const qwen = keyLane('qwen', reads.qwenKeyPresent?.() ?? false, 'no QwenCloud or Model Studio API key — /logins qwen (or DASHSCOPE_API_KEY)')
+  const devinAccount = reads.devinAccount?.()
+  const devin = keyLane('devin', devinAccount !== undefined, 'no Devin sign-in or API key — /logins devin (or WINDSURF_API_KEY)', devinAccount?.kind === 'sign-in' ? 'oauth' : 'api-key')
   const deepseek = keyLane(
     'deepseek',
     reads.deepseekKeyPresent?.() ?? false,
@@ -549,6 +557,7 @@ function resolveProviderUsabilityFrom(reads: ProviderUsabilityReads): Record<Pro
     cerebras: applyLaneBilling(cerebras),
     fireworks: applyLaneBilling(fireworks),
     qwen: applyLaneBilling(qwen),
+    devin: applyLaneBilling(devin),
   }
 }
 

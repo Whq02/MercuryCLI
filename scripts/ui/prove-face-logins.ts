@@ -487,7 +487,7 @@ t.section('§4 — THE ROSTER LAYER (A3: one home, truthful chips, the boot-menu
   )
 
   const arms = loginsCatalogue()
-  t.check('the catalogue is the row owner’s twenty-two, engine legs offered', arms.length === 22 && arms.map(a => a.row.value).join(',') === 'openai,anthropic,openrouter,gemini,huggingface,moonshot,zai,deepseek,xai,meta,mistral,nous,minimax,together,cohere,groq,melious,orcarouter,cerebras,fireworks,qwen,zen')
+  t.check('the catalogue is the row owner’s twenty-three, engine legs offered', arms.length === 23 && arms.map(a => a.row.value).join(',') === 'openai,anthropic,openrouter,gemini,huggingface,moonshot,zai,deepseek,xai,meta,mistral,nous,minimax,together,cohere,groq,melious,orcarouter,cerebras,fireworks,qwen,devin,zen')
   const { loginFamilyInitialFocus, loginFamilyFocusFor } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.js')
   const signedOutRows = loginsSortedArms(signedOutFacts()).map(arm => arm.row)
   t.check('signed-out opening focus is the first displayed row', loginFamilyInitialFocus(signedOutRows, undefined) === signedOutRows[0]!.value && signedOutRows[0]!.value === 'openai')
@@ -508,17 +508,17 @@ t.section('§4 — THE ROSTER LAYER (A3: one home, truthful chips, the boot-menu
   t.check('the expired pane carries the typed blocker VERBATIM', loginsDetailLines(claudeArm, expired).join('\n').includes('the claude.ai sign-in has expired —\n/logins re-authenticates it'))
 
   const sorted = loginsSortedArms(facts)
-  t.check('signed-in rows float first, catalogue order within each class', sorted.map(a => a.row.value).join(',') === 'openai,anthropic,huggingface,moonshot,openrouter,gemini,zai,deepseek,xai,meta,mistral,nous,minimax,together,cohere,groq,melious,orcarouter,cerebras,fireworks,qwen,zen')
+  t.check('signed-in rows float first, catalogue order within each class', sorted.map(a => a.row.value).join(',') === 'openai,anthropic,huggingface,moonshot,openrouter,gemini,zai,deepseek,xai,meta,mistral,nous,minimax,together,cohere,groq,melious,orcarouter,cerebras,fireworks,qwen,devin,zen')
   const entry = loginsEntryOf(claudeArm, facts)
   t.check('an entry groups under its state class with the owner’s full row label', entry.group === 'signed in' && entry.label === 'Anthropic — Claude subscription or Console sign-in / API key' && entry.valueLabel === 'op@example.com')
 
-  t.check('the summary counts distinct families (22), signed and ready', JSON.stringify(loginsSummaryRows(facts).map(r => `${r.key}=${r.value}`)) === JSON.stringify(['Families=22', 'Signed in=4 of 22', 'Ready=4 lanes']))
-  t.check('the status line: signed of total · ready', loginsStatusLine(facts) === '4 of 22 families signed in · 4 ready')
+  t.check('the summary counts distinct families (23), signed and ready', JSON.stringify(loginsSummaryRows(facts).map(r => `${r.key}=${r.value}`)) === JSON.stringify(['Families=23', 'Signed in=4 of 23', 'Ready=4 lanes']))
+  t.check('the status line: signed of total · ready', loginsStatusLine(facts) === '4 of 23 families signed in · 4 ready')
   t.check('the signed-out world says so honestly (lanes can be ready without a sign-in)', loginsStatusLine(signedOutFacts()) === 'no family signed in yet · 0 ready without one')
   t.check('the legend names only the moves that exist (↵ joined with the first flow)', loginsLegendOf() === '↑↓ move · pgup/pgdn page · ↵ sign in · esc back')
 
   const wide = composeLogins(120, 40, { sel: 0 }).join('\n')
-  t.check('the wide frame carries the classes, the chips and the summary rows', ['signed in', 'available', 'op@example.com', 'not signed in', 'Families', 'Signed in  4 of 22', 'Anthropic — Claude subscription or Console sign-in / API key', 'Kimi (Moonshot) — device-code sign-in or API key', 'GLM (Z.AI) — API key (general or GLM Coding Plan)', 'xAI — Grok subscription sign-in or API key', 'Meta — Muse Code sign-in or API key', 'Mistral — API key', 'Nous Portal — sign-in or API key', 'MiniMax — API key or M Plan key', 'Together AI — API key', 'Cohere — API key', 'Groq — API key', '… 2 more below'].every(s => wide.includes(s)))
+  t.check('the wide frame carries the classes, the chips and the summary rows', ['signed in', 'available', 'op@example.com', 'not signed in', 'Families', 'Signed in  4 of 23', 'Anthropic — Claude subscription or Console sign-in / API key', 'Kimi (Moonshot) — device-code sign-in or API key', 'GLM (Z.AI) — API key (general or GLM Coding Plan)', 'xAI — Grok subscription sign-in or API key', 'Meta — Muse Code sign-in or API key', 'Mistral — API key', 'Nous Portal — sign-in or API key', 'MiniMax — API key or M Plan key', 'Together AI — API key', 'Cohere — API key', 'Groq — API key', '… 3 more below'].every(s => wide.includes(s)))
   const floor = composeLogins(64, 12, { sel: 0 }).join('\n')
   t.check('the 64×12 floor frame WARNS and keeps the way out', floor.includes('wants at least') && floor.includes('esc back'))
 

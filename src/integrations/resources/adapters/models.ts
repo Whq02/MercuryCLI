@@ -64,7 +64,7 @@ export interface KnownModelsReference {
   providers: KnownProviderPage[]
 }
 
-const SIGN_IN_FAMILIES = ['anthropic', 'openai', 'zai', 'moonshot', 'deepseek', 'xai', 'meta', 'mistral', 'gemini', 'openrouter', 'huggingface', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'orcarouter', 'melious', 'cerebras', 'fireworks', 'qwen'] as const
+const SIGN_IN_FAMILIES = ['anthropic', 'openai', 'zai', 'moonshot', 'deepseek', 'xai', 'meta', 'mistral', 'gemini', 'openrouter', 'huggingface', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'orcarouter', 'melious', 'cerebras', 'fireworks', 'qwen', 'devin'] as const
 
 function windowWords(tokens: number, local = false): string {
   if (local && tokens > 0 && tokens % 1024 === 0) return `${contextWindowLabel(tokens, null, false, true)} window`
@@ -115,6 +115,13 @@ async function listFactsOf(route: string, env: NodeJS.ProcessEnv = hostEnv()): P
       const { source } = meliousCatalogueRows(env)
       if (source.kind === 'live') return { kind: 'live', count: source.count, readAt: stamp(source.fetchedAtMs) }
       const error = getCachedMeliousCatalogue(env)?.lastError
+      return { kind: 'unread', ...(error !== undefined ? { error } : {}) }
+    }
+    case 'devin': {
+      const { devinCatalogueRows, getCachedDevinCatalogue } = await import('../../../models/roads/devin/devinCatalogue.js')
+      const { source } = devinCatalogueRows(env)
+      if (source.kind === 'live') return { kind: 'live', count: source.count, readAt: stamp(source.fetchedAtMs) }
+      const error = getCachedDevinCatalogue(env)?.lastError
       return { kind: 'unread', ...(error !== undefined ? { error } : {}) }
     }
     case 'orcarouter': {

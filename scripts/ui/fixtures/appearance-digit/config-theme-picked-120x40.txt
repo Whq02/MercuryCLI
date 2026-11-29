@@ -2,7 +2,7 @@ workbench               ╭─────────────────�
   no prompts yet        │                                                                                              │
                         │ ╭──────────────────────────────────────────────────────────────────────────────────────────╮ │
 next                    │ │ Mercury · config                                                                         │ │
-  /health               │ │ project · 84 settings · 2 set by you                                                     │ │
+  /health               │ │ project · 85 settings · 2 set by you                                                     │ │
   /memory               │ │                                                                                          │ │
   /goal                 │ │ / theme                                                                                  │ │
                         │ │                                                                                          │ │

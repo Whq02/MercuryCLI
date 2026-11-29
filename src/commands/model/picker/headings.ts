@@ -1,5 +1,5 @@
 import { resolveProviderUsability } from '../../../models/roads/providerUsability.js'
-import { ANTHROPIC_MODEL_GROUP, anthropicNotSignedInReason, COMPAT_MODEL_GROUP, DEEPSEEK_MODEL_GROUP, XAI_MODEL_GROUP, META_MODEL_GROUP, MISTRAL_MODEL_GROUP, ZEN_MODEL_GROUP, MINIMAX_MODEL_GROUP, TOGETHER_MODEL_GROUP, COHERE_MODEL_GROUP, GROQ_MODEL_GROUP, ORCAROUTER_MODEL_GROUP, MELIOUS_MODEL_GROUP, CEREBRAS_MODEL_GROUP, FIREWORKS_MODEL_GROUP, QWEN_MODEL_GROUP, getGptSeatAvailability, MOONSHOT_MODEL_GROUP, OPENAI_MODEL_GROUP, ZAI_MODEL_GROUP } from '../../../models/catalogue/modelOptions.js'
+import { ANTHROPIC_MODEL_GROUP, anthropicNotSignedInReason, COMPAT_MODEL_GROUP, DEEPSEEK_MODEL_GROUP, XAI_MODEL_GROUP, META_MODEL_GROUP, MISTRAL_MODEL_GROUP, ZEN_MODEL_GROUP, MINIMAX_MODEL_GROUP, TOGETHER_MODEL_GROUP, COHERE_MODEL_GROUP, GROQ_MODEL_GROUP, ORCAROUTER_MODEL_GROUP, MELIOUS_MODEL_GROUP, CEREBRAS_MODEL_GROUP, FIREWORKS_MODEL_GROUP, QWEN_MODEL_GROUP, DEVIN_MODEL_GROUP, getGptSeatAvailability, MOONSHOT_MODEL_GROUP, OPENAI_MODEL_GROUP, ZAI_MODEL_GROUP } from '../../../models/catalogue/modelOptions.js'
 import { OPENROUTER_MODEL_GROUP, getOpenrouterAvailability } from '../../../models/roads/openrouter/openrouterCatalogue.js'
 import { NOUS_MODEL_GROUP, getNousAvailability } from '../../../models/roads/nous/nousCatalogue.js'
 import { GEMINI_MODEL_GROUP, getGeminiAvailability } from '../../../models/roads/gemini/geminiCatalogue.js'
@@ -39,6 +39,7 @@ const MODEL_GROUP_FAMILIES: Record<string, string> = {
   [CEREBRAS_MODEL_GROUP]: 'cerebras',
   [FIREWORKS_MODEL_GROUP]: 'fireworks',
   [QWEN_MODEL_GROUP]: 'qwen',
+  [DEVIN_MODEL_GROUP]: 'devin',
   [COMPAT_MODEL_GROUP]: 'openai-compat',
   [MISTRAL_MODEL_GROUP]: 'mistral',
   [LOCAL_MODEL_GROUP]: 'local',
@@ -123,7 +124,7 @@ function buildProviderHeadings(): Record<string, ProviderHeading> {
   const doorsOf = (family: string): ProviderHeading['doors'] => (presences.has(family) && presences.get(family)!.credentialed === false ? [] : signedInDoorsOf(family, slotsOf(family), presences.get(family)?.identity))
   const gptAvailability = getGptSeatAvailability()
   const usability = resolveProviderUsability()
-  const keyLaneHeading = (family: 'zai' | 'moonshot' | 'deepseek' | 'xai' | 'meta' | 'mistral' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'orcarouter' | 'melious' | 'cerebras' | 'fireworks' | 'qwen'): ProviderHeading => {
+  const keyLaneHeading = (family: 'zai' | 'moonshot' | 'deepseek' | 'xai' | 'meta' | 'mistral' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'orcarouter' | 'melious' | 'cerebras' | 'fireworks' | 'qwen' | 'devin'): ProviderHeading => {
     const lane = usability[family]
     const doors = doorsOf(family)
     if (lane.credential === 'none') return { name: nameOf(family), doors: [], reason: lane.blockers[0] ?? 'not connected' }
@@ -171,6 +172,7 @@ function buildProviderHeadings(): Record<string, ProviderHeading> {
     [CEREBRAS_MODEL_GROUP]: keyLaneHeading('cerebras'),
     [FIREWORKS_MODEL_GROUP]: keyLaneHeading('fireworks'),
     [QWEN_MODEL_GROUP]: keyLaneHeading('qwen'),
+    [DEVIN_MODEL_GROUP]: keyLaneHeading('devin'),
     [OPENROUTER_MODEL_GROUP]:
       openrouterAvailability.state === 'ready'
         ? readyHeading('openrouter')

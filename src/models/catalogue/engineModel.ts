@@ -270,6 +270,10 @@ export function getPublicModelDisplayName(model: string): string | null {
     const { cerebrasDisplayPin } = require('../facts/pins/cerebrasPins.js') as typeof import('../facts/pins/cerebrasPins.js')
     return cerebrasDisplayPin(bare)?.displayName ?? null
   }
+  if (/^devin\//i.test(bare)) {
+    const { devinListedModel, getCachedDevinCatalogue } = require('../roads/devin/devinCatalogue.js') as typeof import('../roads/devin/devinCatalogue.js')
+    return devinListedModel(getCachedDevinCatalogue(), bare)?.label ?? null
+  }
   if (/^fireworks\//i.test(bare)) {
     const { fireworksDisplayPin } = require('../facts/pins/fireworksPins.js') as typeof import('../facts/pins/fireworksPins.js')
     return fireworksDisplayPin(bare)?.displayName ?? null

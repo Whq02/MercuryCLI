@@ -223,6 +223,18 @@ function createDefaultProviderCapabilities(): ProviderCapabilities {
       const { fireworksContextWindowFor } = require('./fireworks/fireworksCatalogue.js') as typeof import('./fireworks/fireworksCatalogue.js')
       return fireworksContextWindowFor(id)
     },
+    devinContextWindowFor(id: string) {
+      const { devinContextWindowFor } = require('./devin/devinCatalogue.js') as typeof import('./devin/devinCatalogue.js')
+      return devinContextWindowFor(id)
+    },
+    devinOutputMaxFor(model: string) {
+      const { devinOutputMaxFor } = require('./devin/devinCatalogue.js') as typeof import('./devin/devinCatalogue.js')
+      return devinOutputMaxFor(model)
+    },
+    devinTakesImages(model: string) {
+      const { devinTakesImages } = require('./devin/devinCatalogue.js') as typeof import('./devin/devinCatalogue.js')
+      return devinTakesImages(model)
+    },
     groqOutputMaxFor(model: string) {
       const { groqOutputMaxFor } = require('./groq/groqCatalogue.js') as typeof import('./groq/groqCatalogue.js')
       return groqOutputMaxFor(model)

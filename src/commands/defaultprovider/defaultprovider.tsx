@@ -82,6 +82,8 @@ export function parseDefaultProviderWord(token: string | undefined): string | un
       return 'fireworks'
     case 'qwen':
       return 'qwen'
+    case 'devin':
+      return 'devin'
     case 'local':
       return 'local'
     case 'compat':
@@ -173,7 +175,7 @@ export const call: LocalJSXCommandCall = async (onDone, _context, args) => {
     const family = parseDefaultProviderWord(token)
     if (family === undefined) {
       onDone(
-        `Unknown provider '${token}' — the vocabulary: anthropic · openai · openrouter · gemini · huggingface · moonshot · zai · deepseek · xai · meta · mistral · compat · local · nous · zen · minimax · together · cohere · groq · orcarouter · melious · cerebras · fireworks · qwen.`,
+        `Unknown provider '${token}' — the vocabulary: anthropic · openai · openrouter · gemini · huggingface · moonshot · zai · deepseek · xai · meta · mistral · compat · local · nous · zen · minimax · together · cohere · groq · orcarouter · melious · cerebras · fireworks · qwen · devin.`,
       )
       return null
     }
