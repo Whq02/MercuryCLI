@@ -42,6 +42,7 @@ export async function startMetadataProxy(onRefusal: (reason: string) => void, on
   }
   let closed = false
   const track = (socket: Socket): Socket => {
+    if (sockets.has(socket)) return socket
     sockets.add(socket)
     socket.once('close', () => sockets.delete(socket))
     return socket
