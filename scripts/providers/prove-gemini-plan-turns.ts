@@ -34,7 +34,10 @@ function check(label: string, ok: boolean, detail = ''): void {
 const j = (value: unknown): string => JSON.stringify(value)
 
 const model = 'gemini-4-neon-high'
-const ROSTER = { [model]: { displayName: 'Gemini 4 Neon (High)', supportsThinking: true, supportsImages: true, maxTokens: 1_048_576, maxOutputTokens: 65_536 } }
+const row = (displayName: string) => ({ displayName, supportsThinking: true, supportsImages: true, maxTokens: 1_048_576, maxOutputTokens: 65_536 })
+let roster: Record<string, unknown> = { [model]: row('Gemini 4 Neon (High)') }
+let rosterDelayMs = 0
+const log: Array<{ what: 'roster asked' | 'roster answered' | 'model request'; at: number }> = []
 type Sent = { sessionId: string; requestId: string; trajectory: string; step: string; contents: number }
 const sent: Sent[] = []
 const answer = { candidates: [{ content: { role: 'model', parts: [{ text: 'ok', thoughtSignature: 'sig-answer' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 2 } }
@@ -44,9 +47,16 @@ globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
   if (!/^https:\/\/(?:gemini|assist|manifest)\.fixture\.invalid\//.test(url)) throw new Error(`unpinned request ${url}`)
   if (url.endsWith('/token')) return Response.json({ access_token: 'ya29.plan-fixture', expires_in: 3600 })
   if (url.startsWith('https://manifest.fixture.invalid/')) return new Response('version: 2.36.0\n')
-  if (url.endsWith('/v1internal:fetchAvailableModels')) return Response.json({ models: ROSTER, imageGenerationModelIds: [], agentModelSorts: [] })
+  if (url.endsWith('/v1internal:fetchAvailableModels')) {
+    log.push({ what: 'roster asked', at: performance.now() })
+    const answered = roster
+    if (rosterDelayMs > 0) await new Promise(resolve => setTimeout(resolve, rosterDelayMs))
+    log.push({ what: 'roster answered', at: performance.now() })
+    return Response.json({ models: answered, imageGenerationModelIds: [], agentModelSorts: [] })
+  }
   if (!url.includes(':streamGenerateContent')) return Response.json({})
   const body = JSON.parse(String(init?.body ?? '{}')) as { requestId?: string; request?: { sessionId?: string; labels?: Record<string, string>; contents?: unknown[] } }
+  log.push({ what: 'model request', at: performance.now() })
   sent.push({ sessionId: String(body.request?.sessionId), requestId: String(body.requestId), trajectory: String(body.request?.labels?.trajectory_id), step: String(body.request?.labels?.last_step_index), contents: body.request?.contents?.length ?? 0 })
   return new Response(`data: ${JSON.stringify({ response: answer })}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
 }) as typeof fetch
@@ -66,6 +76,8 @@ async function send(messages: Message[], agentId?: string): Promise<{ wire: Sent
 }
 const agentOf = (requestId: string): string => requestId.split('/')[1] ?? ''
 const stepOf = (requestId: string): string => requestId.split('/')[4] ?? ''
+const order = (): string => log.map(entry => entry.what).join(' → ')
+const realNow = Date.now
 
 try {
   await catalogue.refreshGeminiCatalogue('plan', { force: true })
@@ -86,7 +98,28 @@ try {
   check('the step counts the conversation\'s own model turns: each conversation opens at step 2 after step 1, and its second turn is step 3 after step 2, whatever other conversations sent in between', j([one, two, oneAgain].map(row => [row.wire.step, stepOf(row.wire.requestId)])) === j([['1', '2'], ['1', '2'], ['2', '3']]), j([one.wire, two.wire, oneAgain.wire]))
   check('a crewmate\'s conversation has ids of its own and opens at its own first step', crew.wire.sessionId !== one.wire.sessionId && crew.wire.sessionId !== two.wire.sessionId && crew.wire.trajectory !== one.wire.trajectory && crew.wire.step === '1', j(crew.wire))
   check('the ids come from the conversation, not from its words: the same first sentence in a new conversation is a new session', sameWords.wire.sessionId !== one.wire.sessionId && sameWords.wire.step === '1', j([one.wire, sameWords.wire]))
+
+  console.log('── (b) a turn that already holds a roster does not wait for the next read of it ──')
+  hint = 'to fix, change what geminiPlanCallModel waits for before a call (the roster read at its head, src/models/roads/gemini/geminiCallModel.ts) or when a held roster counts as held (getCachedGeminiCatalogue, src/models/roads/gemini/geminiCatalogue.ts)'
+  Date.now = () => realNow() + 6 * 60_000
+  roster = { ...roster, 'gemini-4-argon-high': row('Gemini 4 Argon (High)') }
+  rosterDelayMs = 800
+  log.length = 0
+  const asked = performance.now()
+  await send([user('A turn six minutes after the roster was read.')])
+  const requestAfterMs = Math.round((log.find(entry => entry.what === 'model request')?.at ?? Infinity) - asked)
+  console.log(`   the roster held is six minutes old and Google takes ${rosterDelayMs} ms to answer the read: ${order()} · the model request left ${requestAfterMs} ms after the call began`)
+  check('the model request leaves while the roster read is still out', order() === 'roster asked → model request' || order() === 'roster asked → model request → roster answered', order())
+  await catalogue.refreshGeminiCatalogue('plan')
+  check('the read still lands: the roster the next turn reads is the one Google answered with', log.some(entry => entry.what === 'roster answered') && catalogue.getCachedGeminiCatalogue('plan')?.models.some(listed => listed.id === 'gemini-4-argon-high') === true, `${order()} · held: ${j(catalogue.getCachedGeminiCatalogue('plan')?.models.map(listed => listed.id))}`)
+  catalogue.__resetGeminiCatalogueForTest()
+  rosterDelayMs = 300
+  log.length = 0
+  await send([user('The first turn of a process that holds no roster.')])
+  check('with no roster held the turn waits for the read, as before: the wire id it sends comes from Google\'s roster', order() === 'roster asked → roster answered → model request', order())
+  rosterDelayMs = 0
 } finally {
+  Date.now = realNow
   globalThis.fetch = realFetch
 }
 console.log(`\n${passes} passed, ${failures} failed`)

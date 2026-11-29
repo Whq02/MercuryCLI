@@ -8,7 +8,7 @@ import { buildGeminiExtras } from '../openaicompat/compatWire.js'
 import { createHash } from 'node:crypto'
 import { geminiApiBase, resolveGeminiAccount, resolveGeminiRequestAuth } from './geminiAccounts.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
-import { geminiEffortVocabularyFor, geminiOutputTokenLimitFor, geminiPlanRosterKin, geminiPlanRosterKinWords, geminiPlanWireModel, refreshGeminiCatalogue, type GeminiPlanRosterKin } from './geminiCatalogue.js'
+import { geminiEffortVocabularyFor, geminiOutputTokenLimitFor, geminiPlanRosterKin, geminiPlanRosterKinWords, geminiPlanWireModel, getCachedGeminiCatalogue, refreshGeminiCatalogue, type GeminiPlanRosterKin } from './geminiCatalogue.js'
 import { geminiLaneModelsByLastUse } from './geminiPlanQuota.js'
 import { clearGeminiUsageLimit, recordGeminiRateHeaders } from './geminiUsageState.js'
 import type { CompatStreamEvent } from '../openaicompat/compatChatClient.js'
@@ -240,7 +240,8 @@ async function* geminiPlanCallModel(params: CallModelParams): CallModelStream {
   let attemptStartedAt = Date.now()
   const attempts: Array<'same' | 'plain'> = []
   const lastWire = (): { said: string | undefined; seen: number | undefined; elapsedMs: number } => ({ said: wireSaid, seen: status, elapsedMs: Date.now() - attemptStartedAt })
-  await rosterReadBounded(false, GEMINI_PLAN_ROSTER_WAIT_MS, params.signal)
+  const rosterRead = rosterReadBounded(false, GEMINI_PLAN_ROSTER_WAIT_MS, params.signal)
+  if (!getCachedGeminiCatalogue('plan')?.models.length) await rosterRead
   for (let attempt = 0; attempt < 3; attempt++) {
     status = undefined
     wireSaid = undefined
