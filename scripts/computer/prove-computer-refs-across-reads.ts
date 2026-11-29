@@ -122,7 +122,7 @@ section('§1 a ref older than a later read is no longer dead: it acts while ever
   check('…and after a whole tree read as well', again.outcome === 'succeeded' && again.landed === at(460, 560), again.told)
   show(sceneOf(['Alpha', 'Bravo', 'Charlie'], 'hello'))
   const typed = await click(box)
-  check("text typed into the box leaves its old ref on the box: a field's own value is no part of what its ref is held to", typed.outcome === 'succeeded' && typed.landed === at(460, 560), `${typed.told} — a field's own value is skipped: src/tools/computer/screenMap.ts, treeRefRows`)
+  check("text typed into the box retires the box's own old ref: a field's value is its own text, since by text a field typed into and another field in its place cannot be told apart", refused(typed, box, GONE), `${typed.told} — a field's own value counts: src/tools/computer/screenMap.ts, treeRefRows`)
   show(sceneOf(['Alpha', 'Bravo', 'Charlie']))
   const send = (await find({ role: 'AXButton', name: 'Send' }, SEND))[0]!
   await find({ role: 'AXTextArea', name: 'Message' }, BOX)
@@ -219,7 +219,7 @@ section('§3 a ref of the latest read acts as on 1.1.1 unless its own text and t
   check("text typed into a row's own field leaves the row's look-alike button on its ref, as on 1.1.1", edited.outcome === 'succeeded' && edited.landed === at(475, 112), edited.told)
 }
 
-section('§4 an older ref among look-alikes: every title and value counts, a neighbouring field included, the element\'s own field value aside')
+section('§4 an older ref among look-alikes: every title and value counts, a neighbouring field\'s and the element\'s own')
 {
   show(sceneOf(['Alpha', 'Bravo', 'Charlie']))
   const open = (await find({ role: 'AXButton', name: 'Open' }, OPEN))[1]!
@@ -246,7 +246,7 @@ section('§4 an older ref among look-alikes: every title and value counts, a nei
   await find({ role: 'AXButton', name: 'Submit' }, /\[(\d+)\] AXButton "Submit"/g)
   show(formOf(labels, ['Ada']))
   const itself = await click(early[0]!)
-  check('a field with no title, text typed into it and a read since: its old ref still clicks it', itself.outcome === 'succeeded' && itself.landed === at(270, 62), `${itself.told} — a field's own value is no part of what its ref is held to: src/tools/computer/screenMap.ts, treeRefRows`)
+  check('a field with no title, text typed into it and a read since: its old ref is refused', refused(itself, early[0]!, GONE), `${itself.told} — a field's own value counts: src/tools/computer/screenMap.ts, treeRefRows`)
   const beside = await click(early[1]!)
   check("…and the old ref of the field beside it is refused: a neighbour's value counts", beside.outcome === 'failed' && beside.first.includes(`ref:${early[1]}: ${GONE}`), beside.told)
   show(sceneOf(['Alpha', 'Bravo', 'Bravo', 'Delta']))
@@ -296,7 +296,42 @@ section('§5 on a cut walk: an older ref wants every text of the part walked as 
   const search = (await find({ role: 'AXTextField', name: 'Search' }, /\[(\d+)\] AXTextField "Search"/g))[0]!
   show(feedOf(['One', 'Two', 'Three'], [0, 0, 2100], 'cats'))
   const searched = await click(search)
-  check('a field on a cut walk, text typed into it: its ref of the latest read still clicks it', searched.outcome === 'succeeded' && searched.landed === at(160, 20), `${searched.told} — a field's own value is not its own text on a cut walk either: src/tools/computer/screenMap.ts, treeRefRows`)
+  check('a field on a cut walk, text typed into it: its ref of the latest read is refused with its reason, as on 1.1.1', refused(searched, search, CHANGED), `${searched.told} — on a cut walk a row is held to its own value and the texts around it: src/tools/computer/screenMap.ts, treeRefRows`)
+}
+
+section('§5b a column of eight cells, fields with no title: a cell that took another\'s place is never clicked by a cut walk\'s ref or by an earlier read\'s')
+{
+  const sheetOf = (values: string[], notes: number) => windowOf([
+    { role: 'AXGroup', title: 'Column A', frame: { x: 30, y: 50, width: 200, height: 260 }, children: values.map((value, nth) => ({ role: 'AXTextField', value, frame: { x: 40, y: 60 + 30 * nth, width: 120, height: 24 } })) },
+    { role: 'AXGroup', title: 'Notes', frame: { x: 300, y: 50, width: 480, height: 500 }, children: Array.from({ length: notes }, (_, nth) => ({ role: 'AXStaticText', value: `note ${nth}`, frame: { x: 310, y: 60, width: 400, height: 16 } })) },
+  ])
+  const CELL = /\[(\d+)\] AXTextField/g
+  const zeros = ['0', '0', '0', '0', '1', '1', '1', '1']
+  const scrolled = ['0', '0', '0', '1', '1', '1', '1', '1']
+  const fourth = async (before: string[], after: string[], notes: number, between: boolean) => {
+    show(sheetOf(before, notes))
+    const listed = await call({ action: 'find', target: { role: 'AXTextField' } })
+    const ref = refsOf(listed.result, CELL)[3]!
+    if (between) await call({ action: 'find', target: { role: 'AXStaticText', text: 'note 0' } })
+    show(sheetOf(after, notes))
+    return { ref, cut: listed.result.includes('truncated:'), answer: await click(ref) }
+  }
+  const moved = await fourth(zeros, scrolled, 2100, false)
+  check('a walk too long to be read whole; the column scrolls one row, so a cell holding 1 stands where the fourth (0) stood, the three texts either side reading as before: the fourth cell\'s ref of the latest read is refused, nothing clicked', moved.cut && refused(moved.answer, moved.ref, CHANGED), `${moved.answer.told} — on a cut walk a field's own value is counted, as on 1.1.1: src/tools/computer/screenMap.ts, treeRefRows`)
+  const both = await fourth(['0', '0', '0', '0', '1', '2', '3', '4'], ['0', '0', '0', '1', '2', '3', '4', '5'], 2100, false)
+  check('the same with a neighbour reading differently as well: refused', both.cut && refused(both.answer, both.ref, CHANGED), both.answer.told)
+  const typedInto = await fourth(zeros, ['0', '0', '0', '7', '1', '1', '1', '1'], 2100, false)
+  check('a cut walk, nothing scrolls, text typed into the fourth cell: refused too, for by text the two cannot be told apart', typedInto.cut && refused(typedInto.answer, typedInto.ref, CHANGED), typedInto.answer.told)
+  const wholeBoth = await fourth(['0', '0', '0', '0', '1', '2', '3', '4'], ['0', '0', '0', '1', '2', '3', '4', '5'], 1, false)
+  check('the walk whole, the latest read: the column scrolls one row and the cells below read differently, so the fourth cell\'s own value and the texts around it both changed: refused with its reason', !wholeBoth.cut && refused(wholeBoth.answer, wholeBoth.ref, CHANGED), `${wholeBoth.answer.told} — a field with no title is told by its value: src/tools/computer/screenMap.ts, nameOf`)
+  const wholeTyped = await fourth(zeros, ['0', '0', '0', '7', '1', '1', '1', '1'], 1, false)
+  check('the walk whole, the latest read, text typed into the fourth cell and nothing around it changed: its ref still clicks it, as on 1.1.1', wholeTyped.answer.outcome === 'succeeded' && wholeTyped.answer.landed === at(100, 162), wholeTyped.answer.told)
+  const wholeTwo = await fourth(zeros, ['0', '0', '0', '7', '8', '1', '1', '1'], 1, false)
+  check('…and its price: text typed into the fourth cell and into the one below it retires the fourth cell\'s ref of the latest read', refused(wholeTwo.answer, wholeTwo.ref, CHANGED), wholeTwo.answer.told)
+  const earlier = await fourth(zeros, scrolled, 1, true)
+  check('the walk whole and a read since; the column scrolls one row and every other title and value of the window reads as before: the earlier read\'s ref of the fourth cell is refused, nothing clicked', !earlier.cut && refused(earlier.answer, earlier.ref, GONE), `${earlier.answer.told} — an older ref is held to every title and value, its own included: src/tools/computer/screenMap.ts, treeRefRows`)
+  const earlierTyped = await fourth(zeros, ['0', '0', '0', '7', '1', '1', '1', '1'], 1, true)
+  check('…and its price: text typed into the fourth cell retires that cell\'s own earlier ref', !earlierTyped.cut && refused(earlierTyped.answer, earlierTyped.ref, GONE), earlierTyped.answer.told)
 }
 
 section('§6 refs belong to one window, and the newest 2,000 are kept')
