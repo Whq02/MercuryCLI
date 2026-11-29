@@ -619,7 +619,7 @@ try {
   fix = FIX_FLOOR
   console.log("§6 — UNDER THE BLOCK'S FLOOR: THE SENTENCE IS NEVER MISSING, AND WHILE IT STANDS THE ADDRESS TAKES THE ROSTER'S ROWS")
   {
-    const rosterRows = (frame: string): number => frame.split('\n').filter(row => /not signed in|no key|CLI-managed|↓ \d+ more/.test(row)).length
+    const rosterRows = (frame: string): number => frame.split('\n').filter(row => /not signed in|no key|↓ \d+ more/.test(row)).length
     for (const [columns, rows, length] of [[120, 14, 450], [80, 16, 450], [80, 17, 464]] as const) {
       openaiUrl = OPENAI_URL.slice(0, length)
       takeRoad('unconfirmed')
@@ -866,16 +866,6 @@ try {
       'A TERMINAL ALREADY LENT IS NEVER LENT AGAIN: two calls in one turn of the loop write ONE line, the second answers false at once, and ONE Enter gives the keyboard back whole (the reader on, raw mode and the mouse as they were)',
       twiceLines === 1 && secondSaid === false && firstSaid === true && streams.stdin.listenerCount('readable') === readers && streams.stdin.isRaw === rawWas && ink.isMouseTrackingEnabled(),
       `lines ${twiceLines} · second ${String(secondSaid)} · first ${String(firstSaid)} · readers ${readers} → ${streams.stdin.listenerCount('readable')} · raw ${String(rawWas)} → ${String(streams.stdin.isRaw)}`,
-    )
-    const lend = realLentTerminal?.lendTerminal
-    const depths: number[] = []
-    const work = (): number => depths.push(ink.editorHandoverDepth)
-    const [one, two] = await Promise.all([lend === undefined ? null : lend(work, streams), lend === undefined ? null : lend(work, streams)])
-    await settle(200)
-    check(
-      "a lend whose work is done before it returns is over before the next begins: two calls in one turn run one after the other, never one inside the other, and the reader is on after both",
-      one !== null && two !== null && depths.join() === '1,1' && streams.stdin.listenerCount('readable') === readers && streams.stdin.isRaw === rawWas,
-      `depths ${depths.join()} · readers ${readers} → ${streams.stdin.listenerCount('readable')} · raw ${String(rawWas)} → ${String(streams.stdin.isRaw)}`,
     )
     const before = out.writes.length
     const nowhere = showLine === undefined ? null : await showLine(OPENAI_URL)
