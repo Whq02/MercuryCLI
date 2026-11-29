@@ -157,6 +157,19 @@ const a = await serve((url, res) => {
 </body>`,
     )
   }
+  if (url === '/smooth-sections') {
+    const sections = Array.from({ length: 10 }, (_, i) => `<section class="lazy" data-i="${i}" style="height:800px"><p>sec ${i}</p></section>`).join('')
+    return html(
+      res,
+      `<!doctype html><title>smooth-sections</title><style>html{scroll-behavior:smooth}</style><body style="margin:0">${sections}<p id="sections-bottom">sections bottom</p><script>const io = new IntersectionObserver(entries => { for (const e of entries) if (e.isIntersecting && !e.target.dataset.seen) { e.target.dataset.seen = '1'; e.target.insertAdjacentHTML('beforeend', '<p>SECTION-' + e.target.dataset.i + '-SEEN</p>') } }); for (const s of document.querySelectorAll('.lazy')) io.observe(s)</script></body>`,
+    )
+  }
+  if (url === '/noraf') {
+    return html(
+      res,
+      `<!doctype html><title>no-raf</title><body style="margin:0"><div style="height:3000px">top</div><div id="noraf-bottom">noraf bottom</div><script>window.requestAnimationFrame = () => 0</script></body>`,
+    )
+  }
   if (url === '/redir') {
     res.writeHead(302, { location: `http://127.0.0.1:${c.port}/land` })
     return res.end()
@@ -417,6 +430,18 @@ console.log('§7 scroll')
   const y3 = Math.round(await page().evaluate(() => window.scrollY))
   const reported = Number(/\(scrollY (\d+)\)/.exec(smoothInto.result)?.[1] ?? -1)
   check('[B6] scroll to selector on a smooth-scroll page reports where it came to rest', smoothInto.outcome === 'succeeded' && reported > 1500 && Math.abs(reported - y3) <= 2, `${smoothInto.result} · actual=${y3}`)
+  await run({ op: 'open', url: `${A}/smooth-sections` })
+  const secInto = await run({ op: 'scroll', selector: '#sections-bottom' })
+  const secY = Math.round(await page().evaluate(() => window.scrollY))
+  const secReported = Number(/\(scrollY (\d+)\)/.exec(secInto.result)?.[1] ?? -1)
+  const secText = await run({ op: 'extract', mode: 'text' })
+  const seenCount = Array.from({ length: 10 }, (_, i) => secText.result.includes(`SECTION-${i}-SEEN`)).filter(Boolean).length
+  check('[B6-smooth] scroll to selector on a smooth-scroll page keeps the smooth pass so all 10 crossed sections reveal and scrollY is the settled place', secInto.outcome === 'succeeded' && seenCount === 10 && secReported > 5000 && Math.abs(secReported - secY) <= 2, `seen=${seenCount}/10 · ${secInto.result} · actual=${secY}`)
+  await run({ op: 'open', url: `${A}/noraf` })
+  const tNoraf = Date.now()
+  const norafBy = await run({ op: 'scroll', dy: 1000 })
+  const norafMs = Date.now() - tNoraf
+  check('[B6-smooth] scroll on a page whose requestAnimationFrame never calls back answers within the bound', norafBy.outcome === 'succeeded' && norafBy.result.includes('scrollY now 1000') && norafMs < 1000, `${norafMs}ms · ${norafBy.result}`)
 }
 
 console.log('§7b viewport / screenshot / extract pager')
