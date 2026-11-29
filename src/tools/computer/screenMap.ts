@@ -81,7 +81,6 @@ export function interactiveRole(role: string): boolean {
   return /^(AX)?(Button|Cell|CheckBox|ColorWell|ComboBox|DateField|DisclosureTriangle|DockItem|Incrementor|Link|MenuButton|MenuItem|OutlineRow|PopUpButton|RadioButton|Row|ScrollBar|SearchField|Slider|Splitter|Tab|TextArea|TextField|ToggleButton|TreeItem)(?:$| \()/i.test(role)
 }
 
-export const FIELD_ROLES = /^(AX)?(TextField|TextArea|SearchField|SecureTextField|ComboBox|PopUpButton|MenuButton|CheckBox|RadioButton|Slider|DateField|TimeField|Incrementor|ToggleButton)(?:$| \()/i
 function hasText(value: string | null): value is string {
   return value !== null && value.trim() !== ''
 }
@@ -195,11 +194,11 @@ function hashOf(value: unknown): string {
 }
 
 function nameOf(element: DesktopTreeElement): string | null {
-  return hasText(element.title) || FIELD_ROLES.test(element.role) ? element.title : element.value
+  return hasText(element.title) ? element.title : element.value
 }
 
-function textsOf(tree: DesktopTree, skip = -1): string {
-  return hashOf(tree.elements.flatMap((element, index) => [element.title, index === skip ? null : element.value].filter(hasText)))
+function textsOf(tree: DesktopTree): string {
+  return hashOf(tree.elements.flatMap(element => [element.title, element.value].filter(hasText)))
 }
 
 type TreeRefRow = { key: string; counts: number[]; around: string; beside: string; name: string | null; texts: string }
@@ -208,9 +207,8 @@ function treeRefRows(tree: DesktopTree, paths = elementPaths(tree)): (index: num
   const texts = textsOf(tree)
   return index => {
     const element = tree.elements[index]!
-    const field = FIELD_ROLES.test(element.role)
     const near = textsNear(tree, index)
-    return { key: paths[index]!.path, counts: paths[index]!.counts(), around: hashOf([field ? null : element.value, ...near]), beside: hashOf(near), name: nameOf(element), texts: field ? textsOf(tree, index) : texts }
+    return { key: paths[index]!.path, counts: paths[index]!.counts(), around: hashOf([element.value, ...near]), beside: hashOf(near), name: nameOf(element), texts }
   }
 }
 

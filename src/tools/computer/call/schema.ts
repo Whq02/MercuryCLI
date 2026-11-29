@@ -56,6 +56,7 @@ export const READ_ACTIONS: ReadonlySet<string> = new Set(['screenshot', 'wait', 
 export const FACT_ACTIONS: ReadonlySet<string> = new Set(['cursor', 'displays', 'frontmost'])
 const CONTENT_ACTIONS: ReadonlySet<string> = new Set(['screenshot', 'tree', 'find', 'read', 'fields'])
 export const TREE_READS: ReadonlySet<string> = new Set(['tree', 'find', 'fields'])
+export const FIELD_ROLES = /^(AX)?(TextField|TextArea|SearchField|SecureTextField|ComboBox|PopUpButton|MenuButton|CheckBox|RadioButton|Slider|DateField|TimeField|Incrementor|ToggleButton)(?:$| \()/i
 
 export function carriesScreenContent(input: Input, image: boolean): boolean {
   return image || CONTENT_ACTIONS.has(input.action) || (input.action === 'sequence' && (input.steps ?? []).some(step => CONTENT_ACTIONS.has(step.action)))
