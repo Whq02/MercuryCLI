@@ -251,6 +251,34 @@ section('(d) scroll with no point scrolls at the centre of the last screenshot a
   check('the card for a first act names where it will scroll', card.behavior === 'ask' && card.message.startsWith('Computer scroll by 0, 5 at the centre of the last screenshot in Notes (com.example.Notes) — the first act this session'), JSON.stringify(card).slice(0, 300))
   const rows = ([{ action: 'scroll', dy: 5 }, { action: 'scroll', dx: -3, dy: 5, modifiers: ['Control'] }, { action: 'scroll', ref: 7, dy: 5 }, { action: 'scroll', x: 450, y: 300, dy: 5 }] as const).map(input => String(ComputerTool.renderToolUseMessage(input, { verbose: false })))
   check('the tool\'s row, which the card paints over the application\'s name, names that place too; a scroll by a ref names its ref', rows.join(' | ') === 'scroll the centre of the last screenshot by 0, 5 | scroll the centre of the last screenshot by -3, 5 +Control | scroll ref 7 by 0, 5 | scroll (450, 300) by 0, 5' && rows.every(row => `  Computer ${row}`.length <= 80), rows.join(' | '))
+  const start = { pixel: { x: 10, y: 20 }, target: { target }, ref: { ref: 58 } }
+  const painted: Array<[Call, string]> = [
+    ...(['click', 'doubleClick', 'rightClick', 'move'] as const).flatMap((action): Array<[Call, string]> => [
+      [{ action, ...start.pixel }, `${action} (10, 20)`],
+      [{ action, ...start.target }, `${action} AXButton "Search"`],
+      [{ action, ...start.ref }, `${action} ref 58`],
+    ]),
+    [{ action: 'click', ...start.ref, count: 1 }, 'click ref 58 ×1'],
+    [{ action: 'click', ...start.pixel, count: 2, modifiers: ['Shift'] }, 'click (10, 20) +Shift ×2'],
+    [{ action: 'drag', ...start.pixel, toX: 30, toY: 40 }, 'drag (10, 20) → (30, 40)'],
+    [{ action: 'drag', ...start.target, toTarget: { name: 'Bin' } }, 'drag AXButton "Search" → "Bin"'],
+    [{ action: 'drag', ...start.ref, toTarget: { name: 'Bin' } }, 'drag ref 58 → "Bin"'],
+    [{ action: 'drag', ...start.ref, toX: 30, toY: 40 }, 'drag ref 58 → (30, 40)'],
+    [{ action: 'scroll', ...start.pixel, dy: 5 }, 'scroll (10, 20) by 0, 5'],
+    [{ action: 'scroll', ...start.target, dy: 5 }, 'scroll AXButton "Search" by 0, 5'],
+    [{ action: 'scroll', ...start.ref, dy: 5 }, 'scroll ref 58 by 0, 5'],
+    [{ action: 'scroll', dy: 5 }, 'scroll the centre of the last screenshot by 0, 5'],
+    [{ action: 'file', ...start.pixel, path: '/tmp/a.pdf' }, 'file (10, 20) ← a.pdf'],
+    [{ action: 'file', ...start.target, path: '/tmp/a.pdf' }, 'file AXButton "Search" ← a.pdf'],
+    [{ action: 'file', ...start.ref, path: '/tmp/a.pdf' }, 'file ref 58 ← a.pdf'],
+    [{ action: 'fill', ...start.target, text: 'a' }, 'fill AXButton "Search" (1 chars)'],
+    [{ action: 'fill', ...start.ref, text: 'a' }, 'fill ref 58 (1 chars)'],
+  ]
+  const wrong = painted.flatMap(([input, row]) => {
+    const said = String(ComputerTool.renderToolUseMessage(input, { verbose: false }))
+    return said === row && !said.includes('undefined') ? [] : [`${JSON.stringify(input)} paints ${JSON.stringify(said)}, not ${JSON.stringify(row)}`]
+  })
+  check(`every form of every pointer act's row (a pixel, a target, a ref, and for the scroll no point: ${painted.length} rows) paints its own start and none the word undefined`, wrong.length === 0, wrong.join(' · '))
   const pictures: Array<[string, Call[], (picture: ScreenMap) => boolean]> = [
     ['a picture whose pixels are not points (the whole display at scale 1)', [{ action: 'screenshot', full: true, scale: 1 }], picture => picture.region !== true && picture.imageWidth !== picture.pointWidth && picture.imageHeight !== picture.pointHeight],
     ['a region zoom of the window\'s picture', [{ action: 'screenshot' }, { action: 'screenshot', region: { x: 100, y: 100, width: 300, height: 200 } }], picture => picture.region === true],
