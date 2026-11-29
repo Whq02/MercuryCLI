@@ -37,6 +37,7 @@ const model = 'gemini-4-neon-high'
 const row = (displayName: string) => ({ displayName, supportsThinking: true, supportsImages: true, maxTokens: 1_048_576, maxOutputTokens: 65_536 })
 let roster: Record<string, unknown> = { [model]: row('Gemini 4 Neon (High)') }
 let rosterDelayMs = 0
+let refusals = 0
 const log: Array<{ what: 'roster asked' | 'roster answered' | 'model request'; at: number }> = []
 type Sent = { sessionId: string; requestId: string; trajectory: string; step: string; contents: number }
 const sent: Sent[] = []
@@ -58,6 +59,10 @@ globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
   const body = JSON.parse(String(init?.body ?? '{}')) as { requestId?: string; request?: { sessionId?: string; labels?: Record<string, string>; contents?: unknown[] } }
   log.push({ what: 'model request', at: performance.now() })
   sent.push({ sessionId: String(body.request?.sessionId), requestId: String(body.requestId), trajectory: String(body.request?.labels?.trajectory_id), step: String(body.request?.labels?.last_step_index), contents: body.request?.contents?.length ?? 0 })
+  if (refusals > 0) {
+    refusals -= 1
+    return Response.json({ error: { code: 500, message: 'Internal error encountered.', status: 'INTERNAL' } }, { status: 500 })
+  }
   return new Response(`data: ${JSON.stringify({ response: answer })}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
 }) as typeof fetch
 
@@ -117,6 +122,23 @@ try {
   log.length = 0
   await send([user('The first turn of a process that holds no roster.')])
   check('with no roster held the turn waits for the read, as before: the wire id it sends comes from Google\'s roster', order() === 'roster asked → roster answered → model request', order())
+  rosterDelayMs = 0
+
+  console.log('── (c) a retry does not wait for the usage read it starts ──')
+  hint = 'to fix, change what a retry waits for in compatChatCallModel (the usage read at the head of the retry loop, src/models/roads/openaicompat/compatChatCallModel.ts) or what that read fetches (refreshProviderUsage, src/models/roads/providerUsage.ts)'
+  roster = { ...roster, 'gemini-4-carbon-high': row('Gemini 4 Carbon (High)') }
+  rosterDelayMs = 1_500
+  refusals = 1
+  log.length = 0
+  const retried = await send([user('A turn Google refuses once.')])
+  const requests = log.filter(entry => entry.what === 'model request')
+  const retryAfterMs = Math.round((requests[1]?.at ?? Infinity) - (requests[0]?.at ?? 0))
+  console.log(`   Google answers the first request HTTP 500 and takes ${rosterDelayMs} ms over the usage read the retry starts: ${order()} · the retry left ${retryAfterMs} ms after the refused request`)
+  check('the turn is retried once and answered', requests.length === 2 && retried.minted.some(row => row.message.content.some(block => block.type === 'text' && block.text === 'ok')) && !retried.minted.some(row => row.isApiErrorMessage), j(retried.minted.map(row => row.message.content)))
+  const retryOrder = order()
+  check('the retry leaves while the usage read is still out', retryOrder === 'model request → roster asked → model request' || retryOrder === 'model request → roster asked → model request → roster answered', retryOrder)
+  await catalogue.refreshGeminiCatalogue('plan', { force: true })
+  check('the usage read still lands: the roster and quota the usage card reads are the ones Google answered with', log.some(entry => entry.what === 'roster answered') && catalogue.getCachedGeminiCatalogue('plan')?.models.some(listed => listed.id === 'gemini-4-carbon-high') === true, `${order()} · held: ${j(catalogue.getCachedGeminiCatalogue('plan')?.models.map(listed => listed.id))}`)
   rosterDelayMs = 0
 } finally {
   Date.now = realNow
