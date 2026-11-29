@@ -85,8 +85,12 @@ scroll.
 
 On macOS, `tree`, `find` and `wait` with `until` use the focused window by
 default. `scope: "app"` includes the other windows, with the focused window
-first, but omits hidden menu entries. The driver requests web-content accessibility on the application;
-a browser may take about two seconds to expose its page after the first read.
+first, but omits hidden menu entries. The driver requests web-content accessibility
+of an application whose bundle holds a web engine (a browser, or an application
+built on one) and of no other, at the first read of its tree and once more when
+a read six seconds later still finds no page. A browser may take about two
+seconds to expose its page after the request, and three to five on Windows,
+where the read itself is the request.
 A result says when page content is still starting or unavailable. Use a longer
 `wait` with `until` while it starts; use a screenshot when no page tree is exposed.
 An incomplete tree never establishes that a target is unique or absent.
