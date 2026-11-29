@@ -437,14 +437,14 @@ function walkTurnReceipts(
             : undefined
         if (prompt !== undefined) turnPrompt = prompt
       }
-    } else if ([m, ...(m.messages ?? []), ...(m.results ?? [])].some(row => row.uuid === preFoldTail)) {
+    } else if (rowsWithin(m).some(row => row.uuid === preFoldTail)) {
       preFoldTail = undefined
     }
     if (isReplyRow(m)) replied = true
     if (m.type === 'assistant' || m.type === 'grouped_tool_use') replyClosed = isReplyRow(m, true)
     const chat = chatRowOf(m)
     if (chat !== null && chat.turnId === undefined && firstIdle === undefined) firstIdle = index
-    for (const row of [m, ...(m.messages ?? []), ...(m.results ?? [])]) {
+    for (const row of rowsWithin(m)) {
       const carry = behindFoldLine && row.uuid !== undefined ? pending.get(row.uuid) : undefined
       if (!carry) continue
       addCounts(tally.counts, carry.counts, 1)
