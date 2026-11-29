@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { stageInstall } from '../lib/stagedInstall.ts'
 
-const SCENES = ['saved', 'strange', 'none'] as const
+const SCENES = ['saved', 'declined', 'strange', 'none'] as const
 const MODES = ['default', 'implement', 'apollo'] as const
 const ROW = 'MERCURY_SKIP_PERMISSIONS'
 const [mode, userHome = '', ...rest] = process.argv.slice(2)
@@ -63,15 +63,42 @@ if (mode === '--as') {
   process.exit(0)
 }
 
+if (mode === '--answer') {
+  const [home = '', key = '', armed = ''] = rest
+  process.env.MERCURY_CONFIG_DIR = home
+  if (armed === 'env') process.env[ROW] = '1'
+  Object.assign(globalThis, { MACRO: { VERSION: '1.0.0' } })
+  const React = await import('react')
+  const { KEY, mountOffscreen, waitFor } = await import('../lib/settingsPopupHarness.ts')
+  const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
+  const { applyBootMenuEnv } = await import('../../src/platform/substrate/startupMenu.ts')
+  const { AppStateProvider } = await import('../../src/screen/app-state/AppState.tsx')
+  const { ThemeProvider } = await import('../../src/screen/theme/ThemeProvider.tsx')
+  const { KeybindingSetup } = await import('../../src/screen/keys/KeybindingProviderSetup.tsx')
+  const { SovereignModeDialog } = await import('../../src/boot/first-run/SovereignModeDialog.tsx')
+  enableConfigs()
+  applyBootMenuEnv()
+  const h = React.createElement
+  const view = await mountOffscreen(h(AppStateProvider, null, h(ThemeProvider, null, h(KeybindingSetup, null, h(SovereignModeDialog, { onAccept: () => {} })))), 100, 24)
+  if (!(await waitFor(() => view.screen().includes('1. No, exit'), 10_000))) process.exit(70)
+  view.push(key === 'esc' ? KEY.esc : KEY.enter)
+  await new Promise(done => setTimeout(done, 30_000))
+  process.exit(71)
+}
+
 process.env.MERCURY_CONFIG_DIR = first
 const staged = stageInstall('source', userHome)
 process.argv[1] = staged.bundle
 const { createProfile, removeProfile } = await import('../../src/platform/profiles/profiles.ts')
+const { flagEnv } = await import('../../src/platform/substrate/flagRegistry.ts')
+const { STARTUP_MENU, bootEnvPath, readBootEnvChoicesStrict, writeBootEnvChoice } = await import('../../src/platform/substrate/startupMenu.ts')
 
 let failures = 0
-const check = (label: string, ok: boolean, detail = ''): void => {
+const FIX_CREATE = "fix createProfile in src/platform/profiles/profiles.ts: a home it makes takes Profile 1's saved Sovereign row (boot-env.json, by writeBootEnvChoice) and its guardrails.mode (settings.json), and nothing else of either file; a home that stood before is left as it is"
+const FIX_DECLINE = "fix the No branch of src/boot/first-run/SovereignModeDialog.tsx: where this home's saved Sovereign row is on it is turned off by writeBootEnvChoice before the exit; Esc, and a start with no saved row, write nothing"
+const check = (label: string, ok: boolean, detail = '', fix = FIX_CREATE): void => {
   if (!ok) failures++
-  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail} — fix createProfile in src/platform/profiles/profiles.ts: a home it makes takes Profile 1's saved Sovereign row (boot-env.json, by writeBootEnvChoice) and its guardrails.mode (settings.json), and nothing else of either file; a home that stood before is left as it is`}`)
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail} — ${fix}`}`)
 }
 const show = (value: unknown): string => JSON.stringify(value)
 type Seen = { row: string | null; mode: string | null; start: string; asks: boolean }
@@ -84,6 +111,12 @@ const posture = (word: string): string => {
   const ran = spawnSync(join(staged.bin, word), ['health', '--json'], { encoding: 'utf8', env: staged.env, cwd: userHome, timeout: 120_000 })
   const sections = ran.status === 0 ? (JSON.parse(ran.stdout) as { sections: Array<{ checks: Array<{ id: string; evidence?: string }> }> }).sections : []
   return sections.flatMap(section => section.checks).find(row => row.id === 'permission-posture')?.evidence ?? `exit ${ran.status}: ${ran.stderr.slice(-200)}`
+}
+const answer = (home: string, key: 'no' | 'esc', armed = ''): number | null =>
+  spawnSync(process.execPath, [import.meta.path, '--answer', userHome, home, key, armed], { encoding: 'utf8', env: process.env, timeout: 120_000 }).status
+const savedRows = (home: string): Record<string, string> => {
+  const read = readBootEnvChoicesStrict(bootEnvPath(home))
+  return read.ok ? read.env : { unread: read.reason }
 }
 const madeFiles = (home: string): string => show(readdirSync(home).sort())
 const facts = (home: string): string => show(['boot-env.json', 'settings.json'].map(name => (existsSync(join(home, name)) ? readFileSync(join(home, name), 'utf8') : null)))
@@ -100,6 +133,46 @@ if (mode === 'none') {
   check('started as that profile, the boot applies no saved row and the session starts Default, as Profile 1 does', show(seen) === show({ row: null, mode: null, start: 'default', asks: false }) && show(before) === show(seen), show([before, seen]))
   const read = posture('mercury2')
   check('mercury2 health reads sovereign mode off', read.startsWith(OFF), read)
+  const code = answer(second, 'no', 'env')
+  check('a start armed by the environment alone, answered No, exits with the code it has today and writes no saved row and no settings', code === 1 && !existsSync(bootEnvPath(second)) && !existsSync(join(second, 'settings.json')), show([code, madeFiles(second)]), FIX_DECLINE)
+}
+
+if (mode === 'declined') {
+  console.log('── the launch warning answered No turns that home\'s saved row off; Esc is no answer ──')
+  const one = as(first, 'row', '1')
+  check('Profile 1 has the row saved and has not answered the warning (the scene stands)', show(one) === show({ row: '1', mode: null, start: 'sovereign', asks: true }), show(one))
+  const made = [createProfile(), createProfile()]
+  check('two profiles are made, each with the row and each asked the warning', made.every(each => each.ok) && [second, third].every(home => show(as(home)) === show(one)), show([made, as(second), as(third)]))
+  const other = STARTUP_MENU.find(row => row.env !== ROW && row.kind === 'toggle')
+  const otherValue = other?.options[0]
+  const alsoSaved = other !== undefined && otherValue !== undefined && writeBootEnvChoice(other.env, otherValue, bootEnvPath(second)).ok
+  const firstFacts = facts(first)
+  const marker = readFileSync(join(second, 'profile.json'), 'utf8')
+  const declined = answer(second, 'no')
+  const secondNames = madeFiles(second)
+  const after = savedRows(second)
+  check('profile 2 answers No: the process exits with the code it has today', declined === 1, String(declined), FIX_DECLINE)
+  check('its saved row reads off by the menu\'s own reader, and another row it had saved stands', flagEnv(ROW, after) === undefined && alsoSaved && other !== undefined && flagEnv(other.env, after) === otherValue, show([alsoSaved, after]), FIX_DECLINE)
+  check('nothing else of that home moved: its marker byte for byte, no settings file written', readFileSync(join(second, 'profile.json'), 'utf8') === marker && !existsSync(join(second, 'settings.json')), secondNames, FIX_DECLINE)
+  const next = as(second)
+  check('its next start is Default and is not asked', show(next) === show({ row: null, mode: null, start: 'default', asks: false }), show(next), FIX_DECLINE)
+  const read = posture('mercury2')
+  check('mercury2 health reads sovereign mode off', read.startsWith(OFF), read, FIX_DECLINE)
+  check('Profile 1\'s two files are byte for byte what they were', facts(first) === firstFacts, facts(first), FIX_DECLINE)
+
+  const thirdSaved = readFileSync(bootEnvPath(third), 'utf8')
+  const escaped = answer(third, 'esc')
+  const thirdNames = madeFiles(third)
+  check('profile 3 presses Esc: the process exits with the code it has today and its saved file is byte for byte what it was', escaped === 0 && readFileSync(bootEnvPath(third), 'utf8') === thirdSaved, String(escaped), FIX_DECLINE)
+  check('the home that said No and the home that pressed Esc hold the same files', secondNames === thirdNames, show([secondNames, thirdNames]), FIX_DECLINE)
+  const again = as(third)
+  check('its next start is sovereign and is asked again', show(again) === show(one), show(again), FIX_DECLINE)
+
+  const firstDeclined = answer(first, 'no')
+  const firstNext = as(first)
+  check('Profile 1 answers No the same way: its row is off, its next start Default and not asked', firstDeclined === 1 && show(firstNext) === show({ row: null, mode: null, start: 'default', asks: false }), show([firstDeclined, firstNext]), FIX_DECLINE)
+  const kept = as(third)
+  check('and profile 3 keeps its own row', show(kept) === show(one), show(kept), FIX_DECLINE)
 }
 
 if (mode === 'strange') {

@@ -5,6 +5,12 @@ import { Select } from '../../screen/select/index.js'
 import { useMercuryTokens } from '../../screen/widgets/useMercuryTokens.js'
 import { updateSettingsForSource } from '../../platform/settings/settings.js'
 import { gracefulShutdownSync } from '../../platform/processes/gracefulShutdown.js'
+import { flagEnv } from '../../platform/substrate/flagRegistry.js'
+import { readBootEnvChoices, writeBootEnvChoice } from '../../platform/substrate/startupMenu.js'
+
+function turnSavedRowOff(): void {
+  if (flagEnv('MERCURY_SKIP_PERMISSIONS', readBootEnvChoices() ?? {}) !== undefined) writeBootEnvChoice('MERCURY_SKIP_PERMISSIONS', null)
+}
 
 export function SovereignModeDialog({
   onAccept,
@@ -49,6 +55,7 @@ export function SovereignModeDialog({
             updateSettingsForSource('userSettings', { guardrails: { sovereignConsentSeen: true } })
             onAccept()
           } else {
+            turnSavedRowOff()
             gracefulShutdownSync(1)
           }
         }}
