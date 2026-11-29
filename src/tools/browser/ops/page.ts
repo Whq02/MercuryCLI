@@ -364,23 +364,6 @@ export function pageWhere(s: LiveSession): string {
   return isBrowserErrorPage(url) ? `${url} (${errorPageWords(s)})` : url
 }
 
-function isConnectionDownError(code: string): boolean {
-  switch (code) {
-    case 'net::ERR_CONNECTION_REFUSED':
-    case 'net::ERR_CONNECTION_RESET':
-    case 'net::ERR_CONNECTION_ABORTED':
-    case 'net::ERR_CONNECTION_CLOSED':
-    case 'net::ERR_CONNECTION_TIMED_OUT':
-    case 'net::ERR_CONNECTION_FAILED':
-    case 'net::ERR_ADDRESS_UNREACHABLE':
-    case 'net::ERR_EMPTY_RESPONSE':
-    case 'net::ERR_TIMED_OUT':
-      return true
-    default:
-      return false
-  }
-}
-
 export function failedNavigationWords(op: string, s: LiveSession, wanted: string, status: number | null): string {
   const failed = s.navFailure.last
   const detail =
@@ -388,7 +371,7 @@ export function failedNavigationWords(op: string, s: LiveSession, wanted: string
       ? '; the site asks for basic credentials (op:"viewport" with emulation.credentials sets them)'
       : failed?.errorText === 'net::ERR_HTTP_RESPONSE_CODE_FAILURE'
         ? `; the server answered ${status !== null && status >= 400 ? `HTTP ${status}` : 'an HTTP error status'} with no page body`
-        : failed !== null && isConnectionDownError(failed.errorText)
+        : failed !== null && /^net::ERR_(?:CONNECTION_(?:REFUSED|TIMED_OUT)|ADDRESS_UNREACHABLE)$/.test(failed.errorText)
           ? '; the server is down or refusing connections'
           : ''
   return `${op} failed: ${failed ? `${failed.errorText} at ${failed.url}` : `${wanted} did not load`} — the browser shows its own error page (${s.page.url()}), not the site${detail}`

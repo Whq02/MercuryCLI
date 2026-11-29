@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
+import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 
@@ -193,10 +194,19 @@ hint = 'openOp in src/tools/browser/ops/navigateOps.ts must fail with failedNavi
   await kill(dead)
   const sentOn = await run({ op: 'open', url: `${E}/redir-out?${encodeURIComponent(deadUrl)}` })
   check('[B3] a page that loads and sends the browser on to an address nothing answers at: open FAILS, naming that address and the error page', sentOn.outcome === 'failed' && sentOn.result === `open failed: net::ERR_CONNECTION_REFUSED at ${deadUrl} — the browser shows its own error page (chrome-error://chromewebdata/), not the site; the server is down or refusing connections`, `${sentOn.outcome} · ${sentOn.result}`)
+  const dropper = net.createServer(socket => socket.destroy())
+  await new Promise<void>(resolve => dropper.listen(0, '127.0.0.1', () => resolve()))
+  const dropUrl = `http://127.0.0.1:${(dropper.address() as { port: number }).port}/drop`
+  try {
+    const dropped = await run({ op: 'open', url: `${E}/redir-out?${encodeURIComponent(dropUrl)}` })
+    check('[B3-clause] a server that accepts and closes the connection ends at not the site, with no down-server clause', dropped.outcome === 'failed' && dropped.result === `open failed: net::ERR_CONNECTION_RESET at ${dropUrl} — the browser shows its own error page (chrome-error://chromewebdata/), not the site`, `${dropped.outcome} · ${dropped.result}`)
+  } finally {
+    await new Promise<void>(resolve => dropper.close(() => resolve()))
+  }
   const tlsDir = mkdtempSync(join(tmpdir(), 'browser-nav-tls-'))
   try {
     const minted = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(tlsDir, 'key.pem'), '-out', join(tlsDir, 'cert.pem'), '-days', '2', '-subj', '/CN=127.0.0.1'], { encoding: 'utf8' })
-    if (minted.status === 0) {
+    if (minted.status === 0 && existsSync(join(tlsDir, 'cert.pem')) && existsSync(join(tlsDir, 'key.pem'))) {
       const tlsServer = https.createServer({ key: readFileSync(join(tlsDir, 'key.pem')), cert: readFileSync(join(tlsDir, 'cert.pem')) }, (_req, res) => html(res, 200, '<title>tls</title><body><p>tls</p></body>'))
       await new Promise<void>(resolve => tlsServer.listen(0, '127.0.0.1', () => resolve()))
       const S = `https://127.0.0.1:${(tlsServer.address() as { port: number }).port}`
@@ -212,6 +222,9 @@ hint = 'openOp in src/tools/browser/ops/navigateOps.ts must fail with failedNavi
         tlsServer.closeAllConnections()
         await new Promise<void>(resolve => tlsServer.close(() => resolve()))
       }
+    } else {
+      const why = (minted.error?.message ?? minted.stderr ?? '').trim().split('\n').pop()?.slice(0, 160) ?? ''
+      console.log(`  [SKIP] untrusted certificate error page (three checks) — openssl minted no certificate here (${why || `exit ${minted.status}`})`)
     }
   } finally {
     rmSync(tlsDir, { recursive: true, force: true })
