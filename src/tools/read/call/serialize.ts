@@ -13,10 +13,12 @@ export function serializeTextResult(file: TextFile, data: object): string {
     return `${resolvedNote}${preRendered}${file.anchor !== undefined ? `\n(anchor: ${file.anchor})` : ''}${queryHint}`
   }
   if (file.content === '') {
-    if (file.totalLines > 0 && file.startLine > file.totalLines) {
+    if (file.totalLines === 0) {
+      return `${resolvedNote}<system-reminder>Warning: the file exists but has empty contents.</system-reminder>${file.anchor !== undefined ? `\n(anchor: ${file.anchor})` : ''}`
+    }
+    if (file.startLine > file.totalLines) {
       return `${resolvedNote}<system-reminder>Warning: the file exists but is shorter than the requested offset. Read was requested to start at line ${file.startLine}, but the file has only ${file.totalLines} ${file.totalLines === 1 ? 'line' : 'lines'}.</system-reminder>`
     }
-    return `${resolvedNote}<system-reminder>Warning: the file exists but has empty contents.</system-reminder>${file.anchor !== undefined ? `\n(anchor: ${file.anchor})` : ''}`
   }
   const prefix =
     file.memoryUpdatedAt !== undefined

@@ -341,11 +341,11 @@ section('O3. A large source file: the outline reaches the whole file, and an out
   const midWindow = await runRead({ file_path: midPath, offset: 1, limit: 100 })
   const midOutlineWindow = await runRead({ file_path: midPath, outline: true, limit: 2000 })
   check(
-    'O3b a Read with no outline, a window the model chose and an outline of a window it chose keep their marks word for word',
+    'O3b a Read with no outline and a window the model chose keep their plain marks, while an outline of a window it chose names outline: true in its mark',
     midBare.ok && tail(midBare.text, 2).split('\n')[0] === '[lines 1-2000 of 2500 — Read(offset: 2001, limit: 500) continues from there]' &&
       midLimit.ok && tail(midLimit.text, 2).split('\n')[0] === '[lines 1-2000 of 2500 — Read(offset: 2001, limit: 500) continues from there]' &&
       midWindow.ok && tail(midWindow.text, 2).split('\n')[0] === '[lines 1-100 of 2500 — Read(offset: 101, limit: 100) continues from there]' &&
-      midOutlineWindow.ok && midOutlineWindow.text.includes('1996\tdef step_0400(value):') && !midOutlineWindow.text.includes('def step_0401(') && tail(midOutlineWindow.text, 1) === '[lines 1-2000 of 2500 — Read(offset: 2001, limit: 500) continues from there]',
+      midOutlineWindow.ok && midOutlineWindow.text.includes('1996\tdef step_0400(value):') && !midOutlineWindow.text.includes('def step_0401(') && tail(midOutlineWindow.text, 1) === '[lines 1-2000 of 2500 — Read(outline: true, offset: 2001, limit: 500) continues from there]',
     [midBare, midLimit, midWindow, midOutlineWindow].map(read => (read.ok ? tail(read.text, 2) : read.error)).join(' ¦ '),
   )
 
@@ -425,6 +425,268 @@ section('O3. A large source file: the outline reaches the whole file, and an out
     'O3k past the outline\'s 2 MB both are refused for size, the outline Read naming its own bound',
     !hugeOutline.ok && hugeOutline.error.includes('exceeds the maximum allowed size (2MB) for a Read without a limit.') && !hugeBare.ok && hugeBare.error.includes('exceeds the maximum allowed size (256KB) for a Read without a limit.'),
     [hugeOutline, hugeBare].map(read => (read.ok ? tail(read.text, 2) : read.error.slice(0, 160))).join(' ¦ '),
+  )
+}
+
+section('O4. Blank-line cuts, outline continuation marks across windows, and a sweep of generated file shapes')
+{
+  const pad = (n: number): string => String(n).padStart(4, '0')
+  const EMPTY_WARNING = 'Warning: the file exists but has empty contents.'
+
+  type ChainResult = {
+    ok: boolean
+    calls: number
+    ended: boolean
+    sawEmptyWarning: boolean
+    plainContinuationMark: string | null
+    firstCallLastOutlineRow: string
+    firstCallNumLines: number
+    elidedRows: number
+    sawForbiddenBody: boolean
+    missing: string[]
+    duplicates: string[]
+    error: string
+  }
+
+  async function walkOutlineChain(
+    filePath: string,
+    headerPattern: RegExp | null,
+    expectedHeaders: string[],
+    forbiddenBody?: string,
+    maxCalls = 32,
+  ): Promise<ChainResult> {
+    const ctx = makeContext()
+    let input: Record<string, unknown> = { file_path: filePath, outline: true }
+    const seen = new Map<string, number>()
+    let calls = 0
+    let ended = false
+    let sawEmptyWarning = false
+    let plainContinuationMark: string | null = null
+    let firstCallLastOutlineRow = ''
+    let firstCallNumLines = -1
+    let elidedRows = 0
+    let sawForbiddenBody = false
+    let error = ''
+
+    for (let step = 1; step <= maxCalls; step++) {
+      calls = step
+      const answer = await runRead(input, ctx)
+      if (!answer.ok) {
+        error = `call ${step} refused: ${answer.error}`
+        break
+      }
+      if (answer.text.includes(EMPTY_WARNING)) {
+        sawEmptyWarning = true
+        error = `call ${step} returned empty-contents warning`
+        break
+      }
+      const body = withoutTrailingReminders(answer.text)
+      const rows = body.split('\n')
+      const numbered = rows.filter(row => /^\d+\t/.test(row))
+      elidedRows += numbered.filter(row => row.includes('[elided body')).length
+      if (step === 1) {
+        const file = answer.data.file as { numLines?: number } | undefined
+        firstCallNumLines = typeof file?.numLines === 'number' ? file.numLines : -1
+        const withoutMark = rows.at(-1)?.startsWith('[') ? rows.slice(0, -1) : rows
+        firstCallLastOutlineRow = withoutMark.at(-1) ?? ''
+      }
+      if (forbiddenBody !== undefined && numbered.some(row => row.includes(forbiddenBody))) {
+        sawForbiddenBody = true
+      }
+      if (headerPattern !== null) {
+        for (const row of numbered) {
+          const match = headerPattern.exec(row)
+          if (match?.[1] !== undefined) {
+            seen.set(match[1], (seen.get(match[1]) ?? 0) + 1)
+          }
+        }
+      }
+      const mark = [...rows].reverse().find(row => /continues from there\]$/.test(row))
+      if (mark === undefined) {
+        ended = true
+        break
+      }
+      const next = /Read\(([^)]*)\) continues from there\]$/.exec(mark)
+      if (next === null) {
+        error = `call ${step} had unparseable mark: ${mark}`
+        break
+      }
+      const parsed: Record<string, unknown> = { file_path: filePath }
+      for (const part of next[1]!.split(',').map(piece => piece.trim())) {
+        const [key, value] = part.split(':').map(piece => piece.trim())
+        if (key === 'outline') parsed.outline = value === 'true'
+        else if (key === 'offset' || key === 'limit') parsed[key] = Number(value)
+      }
+      if (parsed.outline !== true && plainContinuationMark === null) {
+        plainContinuationMark = `call ${step}: ${mark}`
+      }
+      input = parsed
+    }
+
+    const missing = expectedHeaders.filter(name => !seen.has(name))
+    const duplicates = [...seen.entries()].filter(([, count]) => count > 1).map(([name]) => name)
+    return {
+      ok: error === '' && ended && !sawEmptyWarning && plainContinuationMark === null && !sawForbiddenBody && missing.length === 0 && duplicates.length === 0,
+      calls,
+      ended,
+      sawEmptyWarning,
+      plainContinuationMark,
+      firstCallLastOutlineRow,
+      firstCallNumLines,
+      elidedRows,
+      sawForbiddenBody,
+      missing,
+      duplicates,
+      error,
+    }
+  }
+
+  for (const count of [2100, 2400]) {
+    const blankPath = join(fixtures, `blank-two-line-${count}.py`)
+    writeFileSync(blankPath, Array.from({ length: count }, (_, n) => `def ok_${pad(n + 1)}(value):\n    return value\n`).join('\n'))
+    const expected = Array.from({ length: count }, (_, n) => `ok_${pad(n + 1)}`)
+    const res = await walkOutlineChain(blankPath, /^\d+\tdef (ok_\d+)\(/, expected)
+    check(
+      `O4a ${count} two-line Python functions with blank lines between them: never empty, first window ends on a numbered row, outline chain ends with every header once`,
+      res.ok && Number.isFinite(res.firstCallNumLines) && res.firstCallNumLines > 0 && /^\d+\t/.test(res.firstCallLastOutlineRow),
+      JSON.stringify({ calls: res.calls, ended: res.ended, sawEmptyWarning: res.sawEmptyWarning, plainMark: res.plainContinuationMark, numLines: res.firstCallNumLines, lastRow: res.firstCallLastOutlineRow, missing: res.missing.length, duplicates: res.duplicates.length, error: res.error }),
+    )
+  }
+
+  const wideParams = Array.from({ length: 12 }, (_, n) => `parameter_number_${String(n).padStart(2, '0')}=None`).join(', ')
+  const chainLines = ['import os']
+  for (let n = 1; n <= 3000; n++) {
+    chainLines.push(`def step_${pad(n)}(value, ${wideParams}):`, `    value = value + ${n} * 7`, `    value = value - ${n}`, '    return value', '')
+  }
+  const chainPath = join(fixtures, 'chain-3000.py')
+  writeFileSync(chainPath, chainLines.join('\n'))
+  const chainExpected = Array.from({ length: 3000 }, (_, n) => `step_${pad(n + 1)}`)
+  const chainRes = await walkOutlineChain(chainPath, /^\d+\tdef (step_\d+)\(/, chainExpected, 'value = value + ')
+  check(
+    'O4b 3,000-function chain: tool-named outline windows that fit keep outline: true in their closing mark, zero body lines leak, and all 3,000 headers appear once',
+    chainRes.ok && chainRes.calls >= 4,
+    JSON.stringify({ calls: chainRes.calls, ended: chainRes.ended, plainMark: chainRes.plainContinuationMark, sawForbiddenBody: chainRes.sawForbiddenBody, missing: chainRes.missing.length, duplicates: chainRes.duplicates.length, error: chainRes.error }),
+  )
+
+  const editTargetPath = join(fixtures, 'outline-edit-guard.py')
+  writeFileSync(editTargetPath, Array.from({ length: 600 }, (_, n) => `def small_${pad(n + 1)}(value):\n    value = value + ${n + 1} * 11\n    return value\n`).join('\n'))
+  const editCtx = makeContext()
+  const editOutline = await runRead({ file_path: editTargetPath, outline: true }, editCtx)
+  const editBody = await runEdit({ file_path: editTargetPath, old_string: '    value = value + 550 * 11', new_string: '    value = value + 550 * 12' }, editCtx)
+  const editHeader = await runEdit({ file_path: editTargetPath, old_string: 'def small_0590(value):', new_string: 'def small_0590(value, more=None):' }, editCtx)
+  check(
+    'O4c an exact-string Edit after a large-file outline is refused for both an elided body line and a printed header',
+    editOutline.ok && !editBody.ok && editBody.error.includes('Read the file before editing it') && !editHeader.ok && editHeader.error.includes('Read the file before editing it'),
+    JSON.stringify({ outlineOk: editOutline.ok, body: editBody, header: editHeader }),
+  )
+
+  const multiBlankPath = join(fixtures, 'sweep-blank-lines.py')
+  const multiBlankBlocks = Array.from({ length: 2400 }, (_, n) => `def blk_${pad(n + 1)}(value):\n    step = value + ${n + 1}\n    step = step * 2\n    return step\n\n`)
+  multiBlankBlocks.splice(666, 0, 'def blk_gap(value):\n\n    step = value + 9999\n    return step\n\n')
+  writeFileSync(multiBlankPath, multiBlankBlocks.join('\n'))
+  const multiBlankRes = await walkOutlineChain(
+    multiBlankPath,
+    /^\d+\tdef (blk_(?:\d+|gap))\(/,
+    [...Array.from({ length: 2400 }, (_, n) => `blk_${pad(n + 1)}`), 'blk_gap'],
+    'step = value + ',
+  )
+  check(
+    'O4d sweep (blank lines between declarations and between header and body): never empty, no body lines, every header once, chain ends',
+    multiBlankRes.ok,
+    JSON.stringify({ calls: multiBlankRes.calls, ended: multiBlankRes.ended, sawEmptyWarning: multiBlankRes.sawEmptyWarning, plainMark: multiBlankRes.plainContinuationMark, sawForbiddenBody: multiBlankRes.sawForbiddenBody, missing: multiBlankRes.missing.slice(0, 5), duplicates: multiBlankRes.duplicates.slice(0, 5), error: multiBlankRes.error }),
+  )
+
+  const crlfPath = join(fixtures, 'sweep-crlf.py')
+  writeFileSync(crlfPath, Array.from({ length: 2400 }, (_, n) => `def crlf_${pad(n + 1)}(value):\r\n    step = value + ${n + 1}\r\n    return step\r\n`).join('\r\n'))
+  const crlfRes = await walkOutlineChain(
+    crlfPath,
+    /^\d+\tdef (crlf_\d+)\(/,
+    Array.from({ length: 2400 }, (_, n) => `crlf_${pad(n + 1)}`),
+    'step = value + ',
+  )
+  check(
+    'O4e sweep (CRLF line ends with blank lines): never empty, no body lines, every header once, chain ends',
+    crlfRes.ok,
+    JSON.stringify({ calls: crlfRes.calls, ended: crlfRes.ended, sawEmptyWarning: crlfRes.sawEmptyWarning, plainMark: crlfRes.plainContinuationMark, sawForbiddenBody: crlfRes.sawForbiddenBody, missing: crlfRes.missing.length, duplicates: crlfRes.duplicates.length, error: crlfRes.error }),
+  )
+
+  const longLinePath = join(fixtures, 'sweep-very-long-line.py')
+  const longLineParts = Array.from({ length: 2200 }, (_, n) => `def lng_${pad(n + 1)}(value):\n    step = value + ${n + 1}\n    return step\n`)
+  longLineParts.splice(500, 0, `HUGE_BLOB = "${'z'.repeat(60_000)}"\n`)
+  writeFileSync(longLinePath, longLineParts.join('\n'))
+  const longLineRes = await walkOutlineChain(
+    longLinePath,
+    /^\d+\tdef (lng_\d+)\(/,
+    Array.from({ length: 2200 }, (_, n) => `lng_${pad(n + 1)}`),
+  )
+  check(
+    'O4f sweep (a very long line in an outlined file over the cap): never empty, bodies elided across windows, every header once, chain ends',
+    longLineRes.ok && longLineRes.elidedRows >= 2190,
+    JSON.stringify({ calls: longLineRes.calls, ended: longLineRes.ended, sawEmptyWarning: longLineRes.sawEmptyWarning, plainMark: longLineRes.plainContinuationMark, elidedRows: longLineRes.elidedRows, missing: longLineRes.missing.length, duplicates: longLineRes.duplicates.length, error: longLineRes.error }),
+  )
+
+  const noDeclPath = join(fixtures, 'sweep-no-declarations.py')
+  writeFileSync(noDeclPath, Array.from({ length: 2200 }, (_, n) => `SETTING_${pad(n + 1)} = ${n + 1}\nVALUE_${pad(n + 1)} = ${n + 1}\n`).join('\n'))
+  const noDeclRes = await walkOutlineChain(
+    noDeclPath,
+    /^\d+\t(SETTING_\d+) =/,
+    Array.from({ length: 2200 }, (_, n) => `SETTING_${pad(n + 1)}`),
+  )
+  check(
+    'O4g sweep (a file with no declaration and blank lines over the cap): never empty, every row once, chain ends',
+    noDeclRes.ok,
+    JSON.stringify({ calls: noDeclRes.calls, ended: noDeclRes.ended, sawEmptyWarning: noDeclRes.sawEmptyWarning, plainMark: noDeclRes.plainContinuationMark, missing: noDeclRes.missing.length, duplicates: noDeclRes.duplicates.length, error: noDeclRes.error }),
+  )
+
+  const giantStartPath = join(fixtures, 'sweep-giant-decl-start.py')
+  const giantSig = Array.from({ length: 3500 }, (_, n) => `    parameter_number_${pad(n + 1)}: int = ${n + 1},`).join('\n')
+  writeFileSync(giantStartPath, `def giant_start(\n${giantSig}\n):\n    total = 1\n    return total\n\ndef tail_after_giant(x):\n    total = x + 1\n    return total\n`)
+  const giantStartRes = await walkOutlineChain(giantStartPath, /^\d+\tdef (giant_start|tail_after_giant)\(/, ['giant_start', 'tail_after_giant'])
+  const giantAfterImportPath = join(fixtures, 'sweep-giant-decl-after-import.py')
+  writeFileSync(giantAfterImportPath, `import os\ndef giant_second(\n${giantSig}\n):\n    total = 1\n    return total\n\ndef tail_after_second(x):\n    total = x + 1\n    return total\n`)
+  const giantSecondRes = await walkOutlineChain(giantAfterImportPath, /^\d+\tdef (giant_second|tail_after_second)\(/, ['giant_second', 'tail_after_second'])
+  check(
+    'O4h sweep (one declaration longer than the cap, at line 1 and after an import): never empty, every header once, chain ends cleanly',
+    giantStartRes.ok && giantSecondRes.ok && giantStartRes.calls >= 2 && giantStartRes.calls <= 6 && giantSecondRes.calls >= 2 && giantSecondRes.calls <= 6,
+    JSON.stringify({ start: { calls: giantStartRes.calls, ended: giantStartRes.ended, sawEmptyWarning: giantStartRes.sawEmptyWarning, missing: giantStartRes.missing, error: giantStartRes.error }, second: { calls: giantSecondRes.calls, ended: giantSecondRes.ended, sawEmptyWarning: giantSecondRes.sawEmptyWarning, missing: giantSecondRes.missing, error: giantSecondRes.error } }),
+  )
+
+  const tabsPath = join(fixtures, 'sweep-tabs.go')
+  const tabFuncs = Array.from({ length: 2400 }, (_, n) => `func Handle${pad(n + 1)}(value int) int {\n\tstep := value + ${n + 1}\n\treturn step\n}\n`).join('\n')
+  writeFileSync(tabsPath, `package sweep\n\n${tabFuncs}`)
+  const tabsRes = await walkOutlineChain(
+    tabsPath,
+    /^\d+\tfunc (Handle\d+)\(/,
+    Array.from({ length: 2400 }, (_, n) => `Handle${pad(n + 1)}`),
+  )
+  check(
+    'O4i sweep (tab-indented Go file with blank lines over the cap): never empty, bodies elided across windows, every header once, chain ends',
+    tabsRes.ok && tabsRes.elidedRows >= 2390,
+    JSON.stringify({ calls: tabsRes.calls, ended: tabsRes.ended, sawEmptyWarning: tabsRes.sawEmptyWarning, plainMark: tabsRes.plainContinuationMark, elidedRows: tabsRes.elidedRows, missing: tabsRes.missing.length, duplicates: tabsRes.duplicates.length, error: tabsRes.error }),
+  )
+
+  const noNewlinePath = join(fixtures, 'sweep-no-trailing-newline.py')
+  const noNewlineBody = Array.from({ length: 2400 }, (_, n) => `def nonl_${pad(n + 1)}(value):\n    step = value + ${n + 1}\n    return step\n`).join('\n').trimEnd()
+  writeFileSync(noNewlinePath, noNewlineBody)
+  const noNewlineRes = await walkOutlineChain(
+    noNewlinePath,
+    /^\d+\tdef (nonl_\d+)\(/,
+    Array.from({ length: 2400 }, (_, n) => `nonl_${pad(n + 1)}`),
+    'step = value + ',
+  )
+  check(
+    'O4j sweep (a last line with no trailing newline and blank lines over the cap): never empty, no body lines, every header once, chain ends',
+    noNewlineRes.ok,
+    JSON.stringify({ calls: noNewlineRes.calls, ended: noNewlineRes.ended, sawEmptyWarning: noNewlineRes.sawEmptyWarning, plainMark: noNewlineRes.plainContinuationMark, sawForbiddenBody: noNewlineRes.sawForbiddenBody, missing: noNewlineRes.missing.length, duplicates: noNewlineRes.duplicates.length, error: noNewlineRes.error }),
+  )
+
+  const trailingBlankPath = join(fixtures, 'sweep-trailing-blank.py')
+  writeFileSync(trailingBlankPath, 'def only(x):\n    return x\n\n')
+  const singleBlankLine = await runRead({ file_path: trailingBlankPath, offset: 3, limit: 1 })
+  check(
+    'O4k a one-line Read of a blank line inside a non-empty file never answers with the empty-contents warning',
+    singleBlankLine.ok && !singleBlankLine.text.includes(EMPTY_WARNING) && singleBlankLine.text.includes('3\t') && singleBlankLine.text.includes('[line 3 of 3 — the end of the file]'),
+    singleBlankLine.ok ? singleBlankLine.text : singleBlankLine.error,
   )
 }
 

@@ -1,4 +1,4 @@
-import { addAnchoredLineNumbers } from '../../engines/change-transaction/lineAnchors.js'
+import { addAnchoredLineNumbers, formatLineAnchor } from '../../engines/change-transaction/lineAnchors.js'
 import { addLineNumbers } from '../../../platform/files/file.js'
 import { RESULT_ROOM_WORDS } from '../../../engine/run/resultRoom.js'
 import type { OverCapNote, TextFile } from './schema.js'
@@ -23,6 +23,9 @@ export function numberedReadContent(content: string, startLine: number, anchored
 }
 
 export function numberedWindow(file: TextFile, anchored: boolean): string {
+  if (file.content === '' && file.numLines === 1) {
+    return anchored ? `${formatLineAnchor(file.startLine, '')}\t` : `${file.startLine}\t`
+  }
   const numbered = numberedReadContent(file.content, file.startLine, anchored, file.lossless)
   const phantomPiece = file.content.endsWith('\n') && file.content.split('\n').length === file.numLines + 1
   return phantomPiece ? numbered.slice(0, numbered.lastIndexOf('\n')) : numbered
@@ -38,7 +41,7 @@ export function cutMark(file: TextFile, outlined = false): string {
   if (file.startLine <= 1 && last >= file.totalLines) return ''
   if (last >= file.totalLines) return `\n[${windowSpan(file)} of ${file.totalLines} — the end of the file]`
   const limit = Math.min(file.numLines, file.totalLines - last)
-  return `\n[${windowSpan(file)} of ${file.totalLines} — Read(${outlined && file.overCap !== undefined ? 'outline: true, ' : ''}offset: ${last + 1}, limit: ${limit}) continues from there]`
+  return `\n[${windowSpan(file)} of ${file.totalLines} — Read(${outlined ? 'outline: true, ' : ''}offset: ${last + 1}, limit: ${limit}) continues from there]`
 }
 
 export function overCapWords(file: TextFile, outlined = false): string {

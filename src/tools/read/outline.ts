@@ -38,7 +38,7 @@ const BODY_NODE_TYPES = new Set([
 
 type ElidedSpan = { from: number; startLine: number; endLine: number }
 
-type Outline = { body: string; elided: Array<{ from: number; to: number }> }
+type Outline = { startLine: number; body: string; elided: Array<{ from: number; elideLine: number; to: number }> }
 
 const outlineCache = new Map<string, Outline>()
 
@@ -46,15 +46,44 @@ export function outlineReach(filePath: string): { lines: number; bytes: number }
   return languageForFile(filePath) === null ? null : { lines: OUTLINE_MAX_LINES, bytes: OUTLINE_MAX_BYTES }
 }
 
+function rowLineNumber(row: string): number | null {
+  const match = /^(\d+)(?:#[0-9a-f]+)?\t/.exec(row)
+  return match === null ? null : Number(match[1])
+}
+
 export function outlineBreak(outline: Outline, rows: number): number | null {
-  const next = outline.body.split('\n')[rows]
-  if (next === undefined) return null
-  const line = Number.parseInt(next, 10)
-  return (outline.elided.find(span => span.from < line && line <= span.to)?.from ?? line) - 1
+  const allRows = outline.body.split('\n')
+  if (rows <= 0 || rows >= allRows.length) return null
+  for (let i = rows; i < allRows.length; i++) {
+    const line = rowLineNumber(allRows[i]!)
+    if (line === null) continue
+    const span = outline.elided.find(entry => entry.from < line && line <= entry.to)
+    if (span !== undefined) {
+      const spanStart = allRows.findIndex(row => {
+        const n = rowLineNumber(row)
+        return n !== null && n >= span.from
+      })
+      const spanEnd = allRows.findIndex(row => rowLineNumber(row) === span.elideLine)
+      const hasNumberedBefore = spanStart > 0 && allRows.slice(0, spanStart).some(row => rowLineNumber(row) !== null)
+      const fitsInWindow = spanStart >= 0 && spanEnd >= spanStart && spanEnd - spanStart + 1 <= rows
+      if (hasNumberedBefore && fitsInWindow) return span.from - 1
+    }
+    return line - 1
+  }
+  for (let i = rows - 1; i >= 0; i--) {
+    const line = rowLineNumber(allRows[i]!)
+    if (line === null) continue
+    const span = outline.elided.find(entry => entry.from < line && line <= entry.to)
+    return span === undefined ? line : span.to
+  }
+  return outline.startLine + rows - 1
 }
 
 export function outlineThrough(outline: Outline, lastLine: number): string {
-  return outline.body.split('\n').filter(row => Number.parseInt(row, 10) <= lastLine).join('\n')
+  return outline.body.split('\n').filter(row => {
+    const line = rowLineNumber(row)
+    return line !== null && line <= lastLine
+  }).join('\n')
 }
 
 function rememberOutline(key: string, value: Outline): Outline {
@@ -167,7 +196,7 @@ export async function buildOutlineNumberedWindow(
   if (content.endsWith('\n') && lines.length === numLines + 1) lines.pop()
   if (spans.length === 0) {
     const plain = lines.map((line, idx) => formatLineRow(line, startLine + idx, anchored)).join('\n')
-    return rememberOutline(cacheKey, { body: plain, elided: [] })
+    return rememberOutline(cacheKey, { startLine, body: plain, elided: [] })
   }
 
   const out: string[] = []
@@ -196,7 +225,8 @@ export async function buildOutlineNumberedWindow(
     i++
   }
   return rememberOutline(cacheKey, {
+    startLine,
     body: out.join('\n'),
-    elided: spans.map(span => ({ from: startLine + span.from - 1, to: startLine + span.endLine - 1 })),
+    elided: spans.map(span => ({ from: startLine + span.from - 1, elideLine: startLine + span.startLine - 1, to: startLine + span.endLine - 1 })),
   })
 }
