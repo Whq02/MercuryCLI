@@ -5,6 +5,7 @@ import { FAINT } from '../../screen/theme/mercuryPalette.js'
 import { WithCardTone } from '../../screen/widgets/toolCardGrammar.js'
 import { Box, Text } from '../../screen/themedRenderer.js'
 import type { Input, Output } from './ComputerTool.js'
+import { scrollsAtCentre, settledInput } from './call/schema.js'
 import { targetWords } from './fastRoad.js'
 import { waitConditionWords } from './waitCondition.js'
 
@@ -14,8 +15,9 @@ export function userFacingName(): string {
 
 const clip = (text: string, cap: number): string => (text.length > cap ? `${text.slice(0, cap)}…` : text)
 
-export function renderToolUseMessage(input: Partial<Input>, _opts: { verbose: boolean }): React.ReactNode {
-  if (!input.action) return null
+export function renderToolUseMessage(given: Partial<Input>, _opts: { verbose: boolean }): React.ReactNode {
+  if (!given.action) return null
+  const { input } = settledInput({ ...given, action: given.action })
   const parts: string[] = [input.action]
   const modifiers = input.modifiers && input.modifiers.length > 0 ? ` +${input.modifiers.join('+')}` : ''
   switch (input.action) {
@@ -32,7 +34,7 @@ export function renderToolUseMessage(input: Partial<Input>, _opts: { verbose: bo
       parts.push(`${input.target ? targetWords(input.target) : `(${input.x}, ${input.y})`} → ${input.toTarget ? targetWords(input.toTarget) : `(${input.toX}, ${input.toY})`}${modifiers}`)
       break
     case 'scroll':
-      parts.push(`${input.target ? targetWords(input.target) : `(${input.x}, ${input.y})`} by ${input.dx ?? 0}, ${input.dy ?? 0}${modifiers}`)
+      parts.push(`${input.target ? targetWords(input.target) : scrollsAtCentre(input) ? 'the centre' : `(${input.x}, ${input.y})`} by ${input.dx ?? 0}, ${input.dy ?? 0}${modifiers}`)
       break
     case 'type':
       if (typeof input.text === 'string') parts.push(`"${clip(JSON.stringify(input.text).slice(1, -1), 30)}" (${input.text.length} chars)`)

@@ -54,7 +54,7 @@ section('§1 tree root.nth picks the nth of several matching roots')
   check('a root with no match keeps the read-tree remedy, not a nearest-text list', missing.outcome === 'failed' && missing.result.includes('0 matches — read tree or take a screenshot') && !missing.result.includes('nearest'), missing.result)
 }
 
-section('§2 label is accepted where a capture is taken and refused where none is')
+section('§2 label names a capture: an input that takes none refuses it, a read that takes none runs and says it was not used')
 {
   const steps = [{ action: 'click', target: { role: 'AXButton', name: 'Compose' } }, { action: 'type', text: 'hello' }]
   const accepted = await ComputerTool.validateInput!({ action: 'sequence', steps, capture: true, label: 'top-fields' } as never, context)
@@ -68,13 +68,19 @@ section('§2 label is accepted where a capture is taken and refused where none i
   for (const [label, input] of [
     ['a sequence with capture: false', { action: 'sequence', steps, capture: false, label: 'dropped' }],
     ['a sequence ending in a screenshot step', { action: 'sequence', steps: [...steps, { action: 'screenshot' }], label: 'dropped' }],
-    ['a timed wait with neither until nor capture', { action: 'wait', durationMs: 10, label: 'dropped' }],
-    ['a wait with capture: false', { action: 'wait', until: { name: 'Compose' }, capture: false, label: 'dropped' }],
     ['a wait step inside a sequence', { action: 'sequence', steps: [...steps, { action: 'wait', durationMs: 10, label: 'dropped' }] }],
-    ['a read that takes no capture', { action: 'cursor', label: 'dropped' }],
   ] as const) {
     const verdict = await ComputerTool.validateInput!(input as never, context)
     check(`${label} refuses the label instead of dropping it`, verdict.result === false && verdict.message.includes('label'), JSON.stringify(verdict))
+  }
+  for (const [label, input] of [
+    ['a timed wait with neither until nor capture', { action: 'wait', durationMs: 10, label: 'dropped' }],
+    ['a wait with capture: false', { action: 'wait', until: { name: 'Compose' }, capture: false, label: 'dropped' }],
+    ['a read that takes no capture', { action: 'cursor', label: 'dropped' }],
+  ] as const) {
+    const verdict = await ComputerTool.validateInput!(input as never, context)
+    const answer = await call(input)
+    check(`${label} runs without the label, saves no image under it, and its last line says the label was not used`, verdict.result === true && answer.outcome === 'succeeded' && answer.imagePath === undefined && answer.result.split('\n').at(-1) === `ignored: label — this ${input.action} does not use it`, `${JSON.stringify(verdict)}\n${answer.result}`)
   }
 }
 

@@ -51,6 +51,7 @@ import {
   TREE_DEPTH_DEFAULT,
   TREE_LIMIT_CAP,
   TREE_LIMIT_DEFAULT,
+  scrollsAtCentre,
   typesKeys,
 } from './schema.js'
 import { actDetail, faultText, pixelWordsOf, pointWords } from './act.js'
@@ -71,6 +72,7 @@ export interface ActPlan {
   screens?: ScreenFacts
   aimed?: string
   returned?: string
+  centre?: { x: number; y: number }
 }
 
 async function backFromOwnTerminal(driver: DesktopDriver, judged: DesktopJudgedApp, front: DesktopApplication, signal: AbortSignal): Promise<DesktopApplication | null> {
@@ -211,9 +213,10 @@ export function planOf(owner: OwnerKey, context: ToolUseContext, input: Input, s
   const messages: readonly Message[] = context.messages ?? []
   let point: DesktopPoint | null = null
   let target: DesktopPoint | null = null
+  const centre = map !== null && scrollsAtCentre(input) ? { x: Math.floor(map.imageWidth / 2), y: Math.floor(map.imageHeight / 2) } : undefined
   if (POINT_ACTIONS.has(input.action)) {
     if (input.target === undefined && input.ref === undefined) {
-      const framed = framePixel(map, messages, input.x!, input.y!, sameMessage)
+      const framed = framePixel(map, messages, centre?.x ?? input.x!, centre?.y ?? input.y!, sameMessage)
       if (!framed.ok) return { refusal: `${input.action} refused: ${framed.text}` }
       point = framed.point
     }
@@ -230,7 +233,7 @@ export function planOf(owner: OwnerKey, context: ToolUseContext, input: Input, s
     chord = parsed
   }
   const modifiers = (input.modifiers ?? []).map(modifier => MODIFIER_KEYS[modifier])
-  return { point, target, chord, modifiers, ...(point ? { observe: { x: point.x - 24, y: point.y - 24, width: 48, height: 48 } } : {}) }
+  return { point, target, chord, modifiers, ...(centre && { centre }), ...(point ? { observe: { x: point.x - 24, y: point.y - 24, width: 48, height: 48 } } : {}) }
 }
 
 export async function resolveActTargets(driver: DesktopDriver, input: Input, front: DesktopApplication, plan: ActPlan, signal: AbortSignal, owner: OwnerKey, map: ScreenMap | null): Promise<string | null> {

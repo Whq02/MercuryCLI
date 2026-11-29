@@ -23,10 +23,12 @@ import {
   TREE_LIMIT_CAP,
   WAIT_CAP_MS,
   clamp,
+  scrollsAtCentre,
 } from './schema.js'
 import type { ActPlan } from './plan.js'
 
-function startWords(input: Input): string {
+function startWords(input: Input, centre?: { x: number; y: number }): string {
+  if (scrollsAtCentre(input)) return `the centre of the last screenshot${centre ? ` (${centre.x}, ${centre.y})` : ''}`
   return input.ref !== undefined ? `ref:${input.ref}` : input.target ? targetWords(input.target) : `(${input.x}, ${input.y})`
 }
 
@@ -36,7 +38,7 @@ function endWords(input: Input): string {
 
 export function pixelWordsOf(input: Input, point: DesktopPoint, plan: ActPlan): string {
   if (plan.target !== null && point === plan.target) return `${endWords(input)}`
-  return `${startWords(input)}`
+  return `${startWords(input, plan.centre)}`
 }
 
 function modifierWords(modifiers: readonly ModelModifier[] | undefined): string {
@@ -264,7 +266,7 @@ export async function performAct(driver: DesktopDriver, input: Input, plan: ActP
       if (!(await run.up(plan.modifiers))) return run.failed()
       return {
         ok: true,
-        words: `scroll ${startWords(input)} by ${input.dx ?? 0}, ${input.dy ?? 0}${modifierWords(input.modifiers)} → ${pointWords(plan.point!)}${scrolledWords(plan)}`,
+        words: `scroll ${startWords(input, plan.centre)} by ${input.dx ?? 0}, ${input.dy ?? 0}${modifierWords(input.modifiers)} → ${pointWords(plan.point!)}${scrolledWords(plan)}`,
       }
     }
     case 'type': {

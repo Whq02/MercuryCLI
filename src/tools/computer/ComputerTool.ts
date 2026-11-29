@@ -12,6 +12,7 @@ import {
   markCheckedActAsked,
   noteCheckedActApp,
   noteTurnHome,
+  screenOf,
   turnKeyOf,
 } from '../../integrations/desktop/desktopSession.js'
 import { readComputerGrant } from '../../integrations/desktop/computerGrant.js'
@@ -117,7 +118,7 @@ export const ComputerTool = buildTool({
     if (resolution.state === 'unavailable') {
       return refuse(`no desktop driver: ${resolution.note}${resolution.remedy ? ` — ${resolution.remedy}` : ''}`)
     }
-    const table = tableRefusal(input)
+    const table = tableRefusal(input, screenOf(ownerFromToolUseContext((context ?? {}) as { owner?: OwnerKey; agentId?: string })) !== null)
     if (table !== null) return refuse(table)
     return { result: true as const }
   },

@@ -148,12 +148,13 @@ section('§3 refusals: an application the ask denied; a tree over the cap is tru
     [{ action: 'tree', depth: 1.5 }, `tree takes depth as a whole number from 0 to ${TREE_DEPTH_CAP}`],
     [{ action: 'tree', limit: 0 }, `tree takes limit as a whole number from 1 to ${TREE_LIMIT_CAP}`],
     [{ action: 'tree', x: 1 }, 'tree does not take x'],
-    [{ action: 'screenshot', depth: 2 }, 'screenshot does not take depth'],
     [{ action: 'click', x: 1, y: 1, limit: 2 }, 'click does not take limit'],
   ] as const) {
     const validation = await ComputerTool.validateInput!(input as never, context)
     check(`${JSON.stringify(input)} is refused: ${words}`, validation.result === false && validation.message.includes(words), JSON.stringify(validation))
   }
+  const depthless = await call({ action: 'screenshot', depth: 2, scope: 'window' }, context)
+  check('a screenshot given a tree depth walks no tree: it is taken, and its last line says the depth was not used', (await ComputerTool.validateInput!({ action: 'screenshot', depth: 2 } as never, context)).result === true && depthless.outcome === 'succeeded' && depthless.imagePath !== undefined && depthless.result.split('\n').at(-1) === 'ignored: depth, scope — this screenshot does not use them', depthless.result)
   session.forgetDesktopOwner(owner)
 }
 
