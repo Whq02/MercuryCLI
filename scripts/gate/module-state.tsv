@@ -4640,6 +4640,7 @@ src/screen/suggestions/pathCompletion.ts	pathCache	process	module	bounded LRUCac
 src/screen/suggestions/shellHistoryCompletion.ts	corpusCache	process	module	60s TTL memo of user global shell history commands (cap 50)
 src/screen/suggestions/skillUsage.ts	lastRecordedAt	process	module	60s per-skill write-debounce timestamps protecting global config writes
 src/screen/tasks/CompactWorkSummary.tsx	subscribeFocusedSeat	process	module	Load-time definition shared by all callers
+src/screen/tasks/background-tasks/overview.tsx	subscribeFocusedModel	process	module	Load-time definition shared by all callers
 src/screen/tasks/crewmateQueue.ts	byCrewmate	owner	module	agent; queued operator messages keyed by crewmate taskId; missing end (keys never deleted on exit)
 src/screen/tasks/crewmateQueue.ts	changed	process	module	single-TUI subscriber set for crewmateQueue (removed on unmount)
 src/screen/tasks/crewmateQueue.ts	resetCrewmateQueueForTest	reset-export
