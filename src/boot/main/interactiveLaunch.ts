@@ -45,7 +45,8 @@ import type { ScopedMcpServerConfig } from '../../integrations/mcp-shapes/mcpSer
 import { resolveLayoutRoots } from '../../platform/update-channel/installLayout.js'
 import { reconcileManagedCommands } from '../../platform/profiles/profiles.js'
 import type { Root } from '../../screen/themedRenderer.js'
-import { UUID_REGEX } from '../../platform/primitives/uuid.js'
+import { validateUuid } from '../../platform/primitives/uuid.js'
+import { resolveSessionIdPrefix } from '../../sessions/resume/sessionIdentifier.js'
 import { typedString, writeErr, type RootOptions } from './cli.js'
 import { startDeferredPrefetches } from './deferredPrefetches.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -337,29 +338,34 @@ async function routeBootJourney({ args, opts, root, appProps, chatProps, inputPr
     let searchTerm: string | undefined
     let resumeLog: ResumeLog | null = null
     let resumeSessionId: string | undefined
-    if (typeof resumeValue === 'string' && !UUID_REGEX.test(resumeValue)) {
-      const matches = await searchSessionsByCustomTitle(resumeValue)
-      if (Array.isArray(matches) && matches.length === 1) {
-        resumeLog = matches[0] as ResumeLog
-        resumeSessionId = sessionIdOfListing(matches[0] as Parameters<typeof sessionIdOfListing>[0])
-      } else {
-        searchTerm = resumeValue
+    let directSessionId: UUID | null = null
+    if (typeof resumeValue === 'string') {
+      directSessionId = validateUuid(resumeValue) ?? (await resolveSessionIdPrefix(resumeValue))
+      if (directSessionId === null) {
+        const matches = await searchSessionsByCustomTitle(resumeValue)
+        if (Array.isArray(matches) && matches.length === 1) {
+          resumeLog = matches[0] as ResumeLog
+          resumeSessionId = sessionIdOfListing(matches[0] as Parameters<typeof sessionIdOfListing>[0])
+        } else {
+          searchTerm = resumeValue
+        }
       }
-    } else if (typeof resumeValue === 'string') {
+    }
+    if (directSessionId !== null) {
       let log: Awaited<ReturnType<typeof lastSession>>
       try {
-        log = await lastSession(resumeValue as UUID)
+        log = await lastSession(directSessionId)
       } catch (error) {
-        await exitWithError(root, `Failed to resume session ${resumeValue}: ${error instanceof Error ? error.message : String(error)}`)
+        await exitWithError(root, `Failed to resume session ${directSessionId}: ${error instanceof Error ? error.message : String(error)}`)
         return false
       }
       if (!log) {
         const { resumeMissMessage } = await import('../../sessions/transcripts/resumeMiss.js')
-        await exitWithError(root, await resumeMissMessage(resumeValue))
+        await exitWithError(root, await resumeMissMessage(directSessionId))
         return false
       }
       resumeLog = log as ResumeLog
-      resumeSessionId = resumeValue
+      resumeSessionId = directSessionId
     }
     if (resumeLog && resumeSessionId) {
       if (!(await resumeAtBoot(String(resumeSessionId), resumeLog))) return false

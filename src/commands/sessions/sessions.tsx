@@ -19,6 +19,7 @@ import { checkCrossProjectResume } from '../../screen/session-chooser/crossProje
 import { filterResumableSessions } from '../../sessions/transcripts/listedSessions.js'
 import { setClipboard } from '../../screen/renderer/termio/osc.js'
 import { validateUuid } from '../../platform/primitives/uuid.js'
+import { resolveSessionIdPrefix } from '../../sessions/resume/sessionIdentifier.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import {
@@ -197,7 +198,11 @@ function SessionsByArgument({
       try {
         const worktreePaths = await getWorktreePathsPortable(getOriginalCwd())
         const logs = await listRepoSessions(worktreePaths)
-        const uuid = validateUuid(argument)
+        const uuid =
+          validateUuid(argument) ??
+          (await resolveSessionIdPrefix(argument, {
+            extraIds: logs.map(log => sessionIdOfListing(log)),
+          }))
         if (uuid !== null) {
           const matches = logs.filter(log => sessionIdOfListing(log) === uuid)
           if (matches.length > 0) {

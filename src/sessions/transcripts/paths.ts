@@ -26,7 +26,7 @@ export function getProjectsDir(): string {
   return join(getMercuryHome(), 'projects')
 }
 
-function activeProjectDir(): string {
+export function activeProjectDir(): string {
   return getSessionProjectDir() ?? getProjectDir(getOriginalCwd())
 }
 
