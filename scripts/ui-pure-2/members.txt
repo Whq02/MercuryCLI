@@ -29,6 +29,7 @@ prove-lanes-shed.ts
 prove-live-counter.ts
 prove-live-glyphs.ts
 prove-logins-key-lines.ts
+prove-markdown-bold-nested-italics.ts
 prove-markdown-marker-gate.ts
 prove-model-picker-layout.ts
 prove-model-picker-search.ts
