@@ -75,6 +75,7 @@ const ARITHMETIC_COMPARISONS: ReadonlySet<string> = new Set(['-eq', '-ne', '-lt'
 
 const JQ_SHORT_FILE_FLAG_RE = /^-(?:f|L)(?:$|[^A-Za-z])/
 const JQ_LONG_FILE_FLAG_RE = /^--(?:from-file|rawfile|slurpfile|library-path)(?:$|=)/
+const ALIAS_NAME_RE = /^[\w.:][\w.+:-]*$/
 
 function readClusterTakesNext(cluster: string): boolean {
   for (let i = 1; i < cluster.length; i++) {
@@ -210,6 +211,9 @@ const evaluatingBuiltin: SemanticCheck = (name, argv) => {
       }
     }
     return null
+  }
+  if (name === 'alias') {
+    return argv.slice(1).every(arg => arg === '-p' || ALIAS_NAME_RE.test(arg)) ? null : 'alias can define a name that later commands run'
   }
   return `${name} evaluates its arguments as shell code`
 }

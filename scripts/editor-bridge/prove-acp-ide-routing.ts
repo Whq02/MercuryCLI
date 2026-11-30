@@ -375,7 +375,7 @@ section('§5 refusals — read-before-edit/read-before-overwrite laws, deny rule
 
   const sovFile = join(projDir, 'sovereign-new.txt')
   const api = await startFixtureApi([
-    { kind: 'tool_use', name: 'Edit', input: { file_path: unreadFile, old_string: 'existing', new_string: 'mutated' }, preText: 'editing unread file' },
+    { kind: 'tool_use', name: 'Edit', input: { file_path: unreadFile, old_string: 'e', new_string: 'E' }, preText: 'editing unread file' },
     { kind: 'tool_use', name: 'Write', input: { file_path: unreadFile, content: 'overwrite unread\n' }, preText: 'overwriting unread file' },
     { kind: 'tool_use', name: 'Read', input: { file_path: deniedFile }, preText: 'reading denied file' },
     { kind: 'tool_use', name: 'Read', input: { file_path: oversizedFile }, preText: 'reading oversized buffer' },
@@ -412,7 +412,7 @@ section('§5 refusals — read-before-edit/read-before-overwrite laws, deny rule
     check('refusals turn settles', res.stopReason === 'end_turn', j(res))
     const results = toolResultStrings(h.updates)
     check(
-      'refusal: Edit on an unread file is refused under IDE routing without calling fs/write_text_file',
+      'refusal: Edit on an unread file, its string standing twice, is refused under IDE routing without calling fs/write_text_file',
       results.some(r => r.includes('Read the file before editing it')) && h.fsWrites.length === 0,
       j(results),
     )

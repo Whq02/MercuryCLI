@@ -43,6 +43,7 @@ function makeContext() {
     nestedMemoryAttachmentTriggers: new Set<string>(),
     abortController: new AbortController(),
     messages: [],
+    options: { tools: [] },
     getAppState: () => ({ toolPermissionContext: getEmptyToolPermissionContext() }),
   } as never
 }

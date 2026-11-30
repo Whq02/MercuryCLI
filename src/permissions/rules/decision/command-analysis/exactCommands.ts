@@ -185,6 +185,15 @@ abstract class CommandWalk extends WordWalk {
 
   declaration(node: Node, scope: Scope): void {
     refuseWordListFault(wordListFault(node), node.type)
+    const [word, ...operands] = node.children
+    const firstName = operands.findIndex(child => child.type !== 'word' || !/^-[A-Za-z]+$/.test(child.text))
+    const flags = firstName === -1 ? operands : operands.slice(0, firstName)
+    const names = operands.slice(flags.length)
+    const prints = flags.every(flag => /^-[pfF]+$/.test(flag.text)) && names.every(name => name.type === 'variable_name')
+    if ((word?.type === 'declare' || word?.type === 'typeset') && (names.length === 0 || prints)) {
+      this.commands.push({ argv: node.children.map(child => child.text), envVars: [], redirects: [], text: node.text })
+      return
+    }
     const argv: string[] = []
     let keyword = ''
     let endOfFlags = false

@@ -46,6 +46,7 @@ function makeContext(readFileState: Map<string, ReadStamp>) {
     updateFileHistoryState: () => {},
     dynamicSkillDirTriggers: new Set<string>(),
     abortController: new AbortController(),
+    options: { tools: [] },
     getAppState: () => ({
       toolPermissionContext: getEmptyToolPermissionContext(),
     }),

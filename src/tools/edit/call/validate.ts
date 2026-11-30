@@ -24,7 +24,7 @@ import type { FileEditInput } from '../schema.js'
 import { applyEditToFile, locateActualString, preserveQuoteStyleForFile } from './editMatching.js'
 import { findSection, planAppend, planSectionEdit } from '../sectionEdit.js'
 import { ONE_GIB, type FarHeld, type EditMode, tooLargeToEdit, decodeFileBuffer, notFoundSuggestionSentence, staleAtValidation, hasText, hunksInUse, editMode, attemptStaleHunkRecovery, splitLeadingBom } from './fileFacts.js'
-import { linesOfMatches, noMatchWords, readKnowledge, readKnowledgeRefusal } from './readKnowledge.js'
+import { carriedWhereReadIsFree, linesOfMatches, noMatchWords, readKnowledge, readKnowledgeRefusal } from './readKnowledge.js'
 import { notUniqueRefusal, IDENTICAL_EDIT_MESSAGE, notFoundMessage, withoutReadPrefixes, linesOfHunks } from './exactMatch.js'
 
 function pathShapeVerdict(input: FileEditInput, context: ToolUseContext) {
@@ -327,7 +327,7 @@ export async function validateEditInput(input: FileEditInput, context: ToolUseCo
   const knowledge =
     mode === 'append'
       ? null
-      : readKnowledge(context, expandedPath, input.file_path, currentContent, input.expected_anchor, touched, true, {
+      : await carriedWhereReadIsFree(readKnowledge(context, expandedPath, input.file_path, currentContent, input.expected_anchor, touched, true, {
           lines: touched,
           missing:
             mode === 'section'
@@ -336,7 +336,7 @@ export async function validateEditInput(input: FileEditInput, context: ToolUseCo
                 ? "a hunk's line address does not parse"
                 : 'the old_string was not found in the current content',
           hunks: mode === 'hunks',
-        }, { generation: generationAtStat, ...(mode === 'exact' ? { oldString: located?.kind === 'found' ? located.actual : oldString } : {}) })
+        }, { generation: generationAtStat, ...(mode === 'exact' ? { oldString: located?.kind === 'found' ? located.actual : oldString } : {}) }), context, expandedPath, currentContent, oldString)
   const refusedUnread = knowledge !== null && knowledge.verdict === 'refused' && knowledge.unread
   if (located !== null && located.kind !== 'none' && !refusedUnread) {
     const notUnique = notUniqueRefusal(currentContent, oldString, input.replace_all === true, located)

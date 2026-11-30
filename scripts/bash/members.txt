@@ -111,3 +111,4 @@ prove-bash-spec-srun-behaviour.ts
 prove-bash-spec-time-behaviour.ts
 prove-shell-snapshot-missing-file.ts
 prove-zsh-aliases-new-words-only.ts
+prove-declare-and-alias-listings.ts

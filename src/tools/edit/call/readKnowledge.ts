@@ -1,15 +1,20 @@
-import type { ToolUseContext } from '../../kit/tool.js'
+import { findToolByName, type ToolUseContext } from '../../kit/tool.js'
+import { getSessionId } from '../../../boot/process-state/processState.js'
+import { HOOK_EVENTS, hookEventTable } from '../../../integrations/event-hooks/contract.js'
+import { hooksFor, matchesPattern } from '../../../integrations/event-hooks/matching.js'
+import { decideToolPermission } from '../../../permissions/rules/decision/engine.js'
 import { rememberAnchoredSnapshot } from '../../engines/change-transaction/snapshotRing.js'
 import { columnCutsOf, losslessReadCall, fileGeneration, recordLinesWritten, recordSeenLines, seenLinesOf, lineCountOfText as lineCountOf } from '../../engines/change-transaction/seenLines.js'
 import { checkAnchor, formatAnchorFailure } from '../../engines/change-transaction/snapshotAnchor.js'
 import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.js'
 import { needsPowerShellBom } from '../../../platform/files/file.js'
+import { isRemotePath } from '../../../platform/remote-file-target/target.js'
 import { plural } from '../../../platform/text/strings.js'
 import type { FileState } from '../../../platform/files/fileStateCache.js'
-import { MAX_LINES_TO_READ } from '../../kit/names/read.js'
+import { MAX_LINES_TO_READ, READ_TOOL_NAME } from '../../kit/names/read.js'
 import { otherLiveSessionsClause, UNREAD_EXISTING_FILE_NOTE } from '../otherSession.js'
 import { findActualString } from './editMatching.js'
-import { noMatchHint } from '../editResult.js'
+import { matchRangesOf, noMatchHint } from '../editResult.js'
 import { READ_THROUGH_MARGIN, coalesceLineRanges, linesOutside, planReadThrough, renderCarriedWindows, spellLineRanges, widenLineRanges, type CarriedWindow, type LineRange, type ReadThroughPlan } from '../readThrough.js'
 import type { StructuredPatchHunk } from '../../../platform/text/diff.js'
 import { isFullReadEntry, hasText, splitLeadingBom } from './fileFacts.js'
@@ -270,10 +275,12 @@ function readKnowledgeWords(displayPath: string, read: ReadLines, addressed: Lin
   return `${reads}; ${touches} — Read(offset: ${first.start}, limit: ${first.end - first.start + 1}) ${covers}.`
 }
 
+type Carried = { verdict: 'carry'; gaps: LineRange[]; carry: Carry }
+
 export type ReadKnowledge =
   | { verdict: 'known' }
-  | { verdict: 'refused'; message: string; unread: boolean }
-  | { verdict: 'carry'; gaps: LineRange[]; carry: Carry }
+  | { verdict: 'refused'; message: string; unread: boolean; unshown?: Carried }
+  | Carried
 
 export function clippedReadRefusal(context: ToolUseContext, path: string, displayPath: string, content: string, touched: readonly LineRange[] | null, oldString?: string): string | null {
   const cuts = columnCutsOf(ownerFromToolUseContext(context), path, fileGeneration(path))
@@ -338,8 +345,9 @@ export function readKnowledge(
   const anchorFailed = anchor !== null && !anchor.ok
   const bound = named?.hunks === true && anchor !== null && anchor.ok ? rangeAnchorWindow(expectedAnchor) : null
   const outsideBound = bound !== null && addressed !== null && linesOutside(addressed, [bound]).length > 0
-  const admissible = read.ranges.length > 0 && !read.earlier && !anchorFailed && !outsideBound && generation !== null
+  const admissible = !read.earlier && !anchorFailed && !outsideBound && generation !== null
   let planned: Carry | null = null
+  let unshown: Carried | undefined
   if (carry !== undefined && addressed !== null && addressed.length > 0) {
     const gaps = linesOutside(addressed, read.ranges)
     try {
@@ -347,7 +355,10 @@ export function readKnowledge(
     } catch (error) {
       throw new Error(`Read-knowledge carry failed for ${displayPath}: ${error instanceof Error ? error.message : String(error)}. No edit was applied; Read the addressed lines before retrying.`, { cause: error })
     }
-    if (planned !== null && planned.rest.length === 0 && admissible) return { verdict: 'carry', gaps, carry: planned }
+    if (planned !== null && planned.rest.length === 0 && admissible) {
+      if (read.ranges.length > 0) return { verdict: 'carry', gaps, carry: planned }
+      unshown = { verdict: 'carry', gaps, carry: planned }
+    }
   }
   const unread = read.ranges.length === 0 && read.separate !== true
   const failed = [
@@ -364,7 +375,30 @@ export function readKnowledge(
     : anchorFailed
       ? `expected_anchor does not match the file as it stands — Read the lines the edit touches again and carry the anchor that Read returns. The edit needs ${READ_NEED}.`
       : `expected_anchor covers lines ${spellLineRanges([bound!])} only, not every line the edit touches — Read the lines outside it, then edit again. The edit needs ${READ_NEED}.`
-  return { verdict: 'refused', message: `${lead} ${failed} ${words}`, unread }
+  return { verdict: 'refused', message: `${lead} ${failed} ${words}`, unread, ...(neverRead && others === '' && unshown !== undefined ? { unshown } : {}) }
+}
+
+async function readRunsUnasked(context: ToolUseContext, path: string): Promise<boolean> {
+  if (isRemotePath(path)) return false
+  const read = findToolByName(context.options.tools, READ_TOOL_NAME)
+  if (read === undefined) return false
+  const { decision } = await decideToolPermission(read, { file_path: path }, context)
+  if (decision.behavior !== 'allow' || decision.decisionReason?.type === 'bypassedAsk') return false
+  const scope = { sessionId: getSessionId(), ...(context.agentId !== undefined ? { crewmateId: context.agentId } : {}) }
+  for (const event of HOOK_EVENTS) {
+    if (hookEventTable[event].match !== 'tool') continue
+    for (const { entry } of hooksFor(event, scope, context.getAppState())) {
+      if (entry.match === undefined || (await matchesPattern(READ_TOOL_NAME, entry.match, { file_path: path }))) return false
+    }
+  }
+  return true
+}
+
+export async function carriedWhereReadIsFree(knowledge: ReadKnowledge, context: ToolUseContext, expandedPath: string, content: string, oldString: string): Promise<ReadKnowledge> {
+  if (knowledge.verdict !== 'refused' || knowledge.unshown === undefined) return knowledge
+  const actual = findActualString(content, oldString)
+  if (actual === null || matchRangesOf(content, actual).length !== 1) return knowledge
+  return (await readRunsUnasked(context, expandedPath)) ? knowledge.unshown : knowledge
 }
 
 function rangeAnchorWindow(anchor: string | undefined): LineRange | null {

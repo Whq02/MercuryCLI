@@ -504,6 +504,7 @@ const absent = join(tmpdir(), `edit-form-absent-${process.pid}.md`)
 const context = {
   readFileState: new Map<string, unknown>(),
   abortController: new AbortController(),
+  options: { tools: [] },
   getAppState: () => ({ toolPermissionContext: permissionContext }),
 } as never
 const SHAPES: Array<[string, Json]> = [
@@ -525,6 +526,7 @@ const verdictOf = async (input: Json): Promise<string> => {
 }
 const unsetVerdicts = new Map<string, string>()
 for (const [label, input] of SHAPES) unsetVerdicts.set(label, await verdictOf(input))
+check('unset: no shape is answered by a throw, and the swap of a file that was never read is refused by the read law', [...unsetVerdicts.values()].every(verdict => !verdict.startsWith('threw:')) && (unsetVerdicts.get('the swap') ?? '').includes('Read the file before editing it'), j([...unsetVerdicts.entries()].filter(([, verdict]) => verdict.startsWith('threw:'))).slice(0, 300) + ' · the seat this section builds must hold every field validateInput in src/tools/edit/call/validate.ts reads (options.tools among them)')
 check('unset: hunks without an anchor are refused as hunks, a lone section as a section, and an append to an absent file is accepted', (unsetVerdicts.get('hunks without their anchor') ?? '').includes('hunks require expected_anchor') && (unsetVerdicts.get('a section alone') ?? '').includes('section takes exactly one of new_string') && unsetVerdicts.get('append to a file that is not there') === j({ result: true }), j([...unsetVerdicts.values()]).slice(0, 300))
 for (const arm of ['plain', 'full'] as Form[]) {
   setArm(arm)

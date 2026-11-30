@@ -23,13 +23,13 @@ import { findSection, planAppend, planSectionEdit, sectionHeadingOf } from '../s
 import { getPatchFromContents } from '../../../platform/text/diff.js'
 import { convertLeadingTabsToSpaces } from '../../../platform/files/file.js'
 import { HUNK_SPAN_ELISION, type Output, type EditMode, isFullReadEntry, sha16, hasText, splitLeadingBom } from './fileFacts.js'
-import { linesOfMatches, readCoversRanges, recordCarry, type ReadKnowledge, clippedReadRefusal, readKnowledge } from './readKnowledge.js'
+import { carriedWhereReadIsFree, linesOfMatches, readCoversRanges, recordCarry, type ReadKnowledge, clippedReadRefusal, readKnowledge } from './readKnowledge.js'
 import { linesOfHunks } from './exactMatch.js'
 import type { EditedLinesResult } from '../editResult.js'
 
 type RemoteBridge = typeof import('../../../platform/remote-files/bridge.js')
 
-export function sameCallKnowledge(context: ToolUseContext, input: FileEditInput, mode: EditMode, expandedPath: string, freshContent: string, far: RemoteBridge | null, currentMtimeMs: number | undefined) {
+export async function sameCallKnowledge(context: ToolUseContext, input: FileEditInput, mode: EditMode, expandedPath: string, freshContent: string, far: RemoteBridge | null, currentMtimeMs: number | undefined) {
   let sameCall: Extract<ReadKnowledge, { verdict: 'carry' }> | null = null
   const touched = mode === 'exact'
     ? linesOfMatches(freshContent, input.old_string ?? '', input.replace_all === true)
@@ -49,7 +49,7 @@ export function sameCallKnowledge(context: ToolUseContext, input: FileEditInput,
     (isFullReadEntry(entry) && entry.content === freshContent)
   )
   if (!intact) {
-    const knowledge = readKnowledge(context, expandedPath, input.file_path, freshContent, input.expected_anchor, touched, 'content', undefined, { generation: fileGeneration(expandedPath) })
+    const knowledge = await carriedWhereReadIsFree(readKnowledge(context, expandedPath, input.file_path, freshContent, input.expected_anchor, touched, 'content', undefined, { generation: fileGeneration(expandedPath) }), context, expandedPath, freshContent, input.old_string ?? '')
     if (knowledge.verdict === 'refused') throw new Error(modifiedSinceReadMessage())
     if (knowledge.verdict === 'carry') {
       recordCarry(ownerFromToolUseContext(context), expandedPath, knowledge.carry.generation, knowledge.carry.windows)
