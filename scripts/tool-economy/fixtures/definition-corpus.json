@@ -1,5 +1,5 @@
 {
-  "base": "d3d2274f9ad0bce6b89a7e77ca0d577d9b57703d",
+  "base": "1a8b61f2bfc77d2779fce31ac214d603deb8be2b",
   "model": "gpt-6-astra",
   "definitions": [
     {
@@ -3274,7 +3274,7 @@
             "type": "string"
           },
           "depth": {
-            "description": "Tree depth (default 12, clamped at 32; targets default to cap).",
+            "description": "Tree depth (default 12, clamped at 128; targets default to cap).",
             "type": "number"
           },
           "limit": {

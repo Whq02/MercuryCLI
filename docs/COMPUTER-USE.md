@@ -26,7 +26,7 @@ names the three nearest by text; a single match by name on a truncated tree
 answers with its `ref` (and an act or `root` by `ref` runs on a truncated tree
 while its row still reads the same); an element without bounds refuses with a
 remedy. Targets, `find` and `wait` with `until`
-are resolved afresh before the act at depth 32 and 2000 elements unless you
+are resolved afresh before the act at depth 128 and 2000 elements unless you
 pass smaller `depth` or `limit` values; larger values clamp to those caps with
 a note in the result. `find` accepts the same target, also with its `text`,
 `role` or `name` written beside `target` (one of them given twice with two
@@ -371,7 +371,7 @@ text fragments join into one row. A static-text child repeating its parent's
 value is omitted; the text stays in the parent's row. Zero-size, outside-window
 and duplicate text rows return with `all: true`. `points: true` adds the centre as `(x,y)px` when
 it is inside the last screenshot. The default budget is 12 kept levels and
-400 kept rows, up to depth 32 and 2000 rows. `root` starts depth at the chosen
+400 kept rows, up to depth 128 and 2000 rows. `root` starts depth at the chosen
 subtree; `find` keeps the outline indentation. A cut says to narrow with
 `root` or `find`, or raise the depth or count. Result text over 20,000
 characters is saved with a preview even when an image accompanies it. It is read on macOS through the Accessibility API and on

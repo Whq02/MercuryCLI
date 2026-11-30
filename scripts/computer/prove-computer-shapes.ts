@@ -52,9 +52,9 @@ for (const input of [
 const originalTree = driver.accessibilityTree.bind(driver)
 let limits: { depth: number; count: number } | undefined
 driver.accessibilityTree = async (app, requested, signal) => { limits = requested; return originalTree(app, requested, signal) }
-const clamped = await call({ action: 'tree', depth: 40, limit: 9000 })
-check('the native call receives capped budgets', limits?.depth === 32 && limits.count === 2000, JSON.stringify(limits))
-check('one note names both clamps', clamped.result.split('\n').filter(line => line.startsWith('clamped:')).join('\n') === 'clamped: depth 40 → 32; limit 9000 → 2000', clamped.result)
+const clamped = await call({ action: 'tree', depth: 140, limit: 9000 })
+check('the native call receives capped budgets', limits?.depth === 128 && limits.count === 2000, JSON.stringify(limits))
+check('one note names both clamps', clamped.result.split('\n').filter(line => line.startsWith('clamped:')).join('\n') === 'clamped: depth 140 → 128; limit 9000 → 2000', clamped.result)
 const captured = await call({ action: 'sequence', steps: [{ action: 'screenshot', full: true, scale: 0.25 }, { action: 'key', key: 'Enter' }, { action: 'screenshot' }], settleMs: 0 })
 check('screenshot steps run in order with one returned image and honest accounting for the earlier saved shot', captured.outcome === 'succeeded' && captured.result.includes('3/3') && captured.imagePath !== undefined && captured.result.includes('images: 1 of 2 returned'), captured.result)
 const explicitUnderNoFinal = await call({ action: 'sequence', steps: [{ action: 'screenshot' }, { action: 'key', key: 'Enter' }], capture: false })
