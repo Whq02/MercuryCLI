@@ -28,6 +28,7 @@ import {
   clippedWords,
   nearestOnScreen,
   pageContentNote,
+  sameFirstMatches,
   targetElement,
   targetPoint,
   targetWords,
@@ -49,8 +50,10 @@ import {
   POINT_ACTIONS,
   TREE_DEPTH_CAP,
   TREE_DEPTH_DEFAULT,
+  TREE_DEPTH_REACH,
   TREE_LIMIT_CAP,
   TREE_LIMIT_DEFAULT,
+  TREE_LIMIT_REACH,
   scrollsAtCentre,
   typesKeys,
 } from './schema.js'
@@ -64,6 +67,7 @@ export interface ActPlan {
   chord: KeyChord | null
   modifiers: DesktopModifier[]
   beforeTree?: DesktopTree
+  beforeLimits?: DesktopTreeLimits
   observe?: DesktopBounds
   captcha?: CaptchaSight
   element?: DesktopTreeElement
@@ -174,7 +178,7 @@ export async function scrollClippedEnds(driver: DesktopDriver, input: Input, pla
     if ('refusal' in scrolled) return scrolled.aborted ? scrolled.refusal : `${input.action} refused: ${end.label}: ${scrolled.refusal}${scrolledEnds.length ? ` (${scrolledEnds.join(', ')} was scrolled into view first)` : ''}`
     plan.scrolled = scrolled.road
     scrolledEnds.push(end.label)
-    const fresh = await driver.accessibilityTree(front, { depth: TREE_DEPTH_CAP, count: TREE_LIMIT_CAP, scope: 'window' }, signal)
+    const fresh = await driver.accessibilityTree(front, plan.beforeLimits ?? { depth: TREE_DEPTH_CAP, count: TREE_LIMIT_CAP, scope: 'window' }, signal)
     if (fresh.ok) tree = fresh.value
     let settled: DesktopTreeElement | undefined = scrolled.element
     if (fresh.ok) {
@@ -246,10 +250,18 @@ export async function resolveActTargets(driver: DesktopDriver, input: Input, fro
   let tree = await driver.accessibilityTree(front, limitsOf(fullReach), signal)
   if (tree.ok && !fullReach && treeSight(tree.value, front.bounds) === 'widget') tree = await driver.accessibilityTree(front, limitsOf(true), signal)
   if (!tree.ok) return input.ref !== undefined || input.target !== undefined || input.toTarget !== undefined ? faultText(input.action, tree.error) : null
+  const walk = treeWalkOf(tree.value, limitsOf(fullReach), started)
+  const part = tree.value
+  const further: DesktopTreeLimits = { depth: TREE_DEPTH_REACH, count: TREE_LIMIT_REACH, scope: 'window' }
+  if (input.ref === undefined && (input.target !== undefined || input.toTarget !== undefined) && part.truncated && part.reason === null) {
+    const whole = await driver.accessibilityTree(front, further, signal)
+    if (!whole.ok && whole.error.kind === 'aborted') return faultText(input.action, whole.error)
+    if (whole.ok && !whole.value.truncated && [input.target, input.toTarget].every(selector => selector === undefined || sameFirstMatches(part, whole.value, selector))) tree = whole
+  }
   const seen = treeSight(tree.value, front.bounds)
   plan.captcha = titled === 'challenge' || seen === 'challenge' ? 'challenge' : seen ?? titled
   plan.beforeTree = tree.value
-  const walk = treeWalkOf(tree.value, limitsOf(fullReach), started)
+  plan.beforeLimits = tree.value === part ? undefined : further
   const scrollsInto = input.action !== 'scroll'
   plan.clipped = []
   if (input.ref !== undefined || input.target !== undefined || input.toTarget !== undefined || input.action === 'scroll') {

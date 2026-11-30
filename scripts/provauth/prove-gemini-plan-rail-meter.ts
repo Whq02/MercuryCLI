@@ -301,6 +301,18 @@ try {
     console.log(card.map(text => `    ${text}`).join('\n'))
     const namedAt = card.findIndex(text => text.trim() === NEON)
     check('the session\'s model is still named first and says no quota is reported for it, in the words /usage uses; the used model\'s meter stands under its own name', namedAt >= 0 && card[namedAt + 1]?.trim() === 'no quota reported' && card.findIndex(text => text.trim() === 'Gemini 4 Carbon (High)') === namedAt + 2 && new RegExp(`^\\s*${BAR} 60% `).test(meterUnder(card, 'Gemini 4 Carbon (High)')) && planQuota.geminiPlanQuotaUnreportedWords(NEON) === `${NEON}: no quota reported for this model`, `${card.join(' | ')}; geminiPlanSessionWindows in src/models/roads/gemini/geminiPlanQuota.ts must lead with the session\'s unreported model, and buildVitalsModel must paint GEMINI_PLAN_QUOTA_UNREPORTED under its name`)
+    const openers = (): string => j(getHelmRows('vitals').filter(entry => entry.kind === 'command' && entry.command === '/usage' && entry.label.startsWith('usage:plan-quota')).map(entry => entry.label))
+    const withRoom = openers()
+    let alone: string[] = []
+    for (let composerRows = 4; composerRows <= 36 && alone.length === 0; composerRows++) {
+      short.resize(cockpit(composerRows), 178, 40)
+      await settled(short)
+      const shrunk = usageCard(short)
+      if (shrunk.some(text => text.trim() === 'no quota reported') && modelNames(shrunk).length === 0) alone = shrunk
+    }
+    save('rail-178x40-unreported-alone', short)
+    console.log(alone.map(text => `    ${text}`).join('\n'))
+    check('the unreported pair is a row of the rail that opens /usage, as the spend row it stands for was: beside the used model\'s meter, and when the pane holds that pair alone', withRoom === j([`usage:plan-quota-unreported:${NEON}`, 'usage:plan-quota:gemini-4-carbon-high']) && alone.length > 0 && openers() === j([`usage:plan-quota-unreported:${NEON}`]), `${withRoom} then ${openers()} on ${alone.join(' | ')}; ${RAIL_HINT}`)
   } finally {
     short.unmount()
   }

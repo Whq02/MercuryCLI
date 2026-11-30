@@ -248,7 +248,7 @@ async function performFill(driver: DesktopDriver, input: Input, plan: ActPlan, f
   const run = new ActRun(driver, 'fill', signal)
   const element = plan.beforeTree ? withOrdinal(plan.beforeTree, plan.element!) : plan.element!
   const text = input.text!
-  if (driver.setValue) {
+  if (driver.setValue && plan.beforeLimits === undefined) {
     const set = await run.step(driver.setValue(front, element, text, signal))
     if (set === null) return run.failed()
     if (set.set) return { ok: true, words: `fill ${startWords(input)} ← ${text.length} chars → ${valueWords(set.value)}${set.note ? ` · ${set.note}` : ''}${scrolledWords(plan)}` }
