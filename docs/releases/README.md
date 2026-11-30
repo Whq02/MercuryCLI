@@ -68,7 +68,8 @@ bundled changelog is the one source; the page points at it.
 | v1.0.12 | published 2026-11-22 | [1.0.12.md](1.0.12.md) |
 | v1.1.0 | published 2026-11-25 | [1.1.0.md](1.1.0.md) |
 | v1.1.1 | published 2026-11-27 | [1.1.1.md](1.1.1.md) |
-| v1.1.2 | queued | [1.1.2.md](1.1.2.md) |
+| v1.1.2 | ready for the tag | [1.1.2.md](1.1.2.md) |
+| v1.1.3 | queued | [1.1.3.md](1.1.3.md) |
 
 How a version moves: work lands on `working`; a release folds `working` into
 `main`, runs the local pool, then one hosted gate run; the verdict is recorded
