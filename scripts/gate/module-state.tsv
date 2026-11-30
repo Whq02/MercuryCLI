@@ -2398,7 +2398,7 @@ src/models/roads/providerUsage.ts	activeUsageCache	process	module	2s TTL memo of
 src/models/roads/providerUsage.ts	otherUsagesCache	process	module	2s TTL memo of secondary provider usages keyed by primary provider, credential epoch, and record version
 src/models/roads/providerUsage.ts	shownFamily	process	module	active provider-family getter for mounted terminal UI usage meter
 src/models/roads/providerUsage.ts	shownMeters	process	module	refcount of mounted terminal UI usage meters watching sign-in epoch changes
-src/models/roads/providerUsage.ts	unsubscribeSignIns	process	module	unsubscribe handle for process sign-in epoch listener while UI usage meter is mounted
+src/models/roads/providerUsage.ts	unsubscribeShown	process	module	unsubscribe handle for the sign-in epoch and Gemini turn listeners while a UI usage meter is mounted
 src/models/roads/qwen/qwenAccounts.ts	QWEN_SHARED_ENDPOINTS	process	module	Load-time list with no local writer
 src/models/roads/qwen/qwenAccounts.ts	WORKSPACE_REGIONS	process	module	Load-time list with no local writer
 src/models/roads/qwen/qwenAccounts.ts	boundBases	process	module	process-wide map of learned Qwen API base URL keyed by credential fingerprint

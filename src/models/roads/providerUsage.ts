@@ -562,7 +562,7 @@ export async function refreshProviderUsage(provider: ProviderFamilyId, io?: Usag
 
 let shownMeters = 0
 let shownFamily: (() => ProviderFamilyId | 'unrecognised') | null = null
-let unsubscribeSignIns: (() => void) | null = null
+let unsubscribeShown: (() => void) | null = null
 
 function readShownFamily(reason: 'open' | 'sign-in'): void {
   const family = shownFamily?.() ?? 'unrecognised'
@@ -573,8 +573,14 @@ function readShownFamily(reason: 'open' | 'sign-in'): void {
 export function watchProviderUsageWhileShown(opts: { family: () => ProviderFamilyId | 'unrecognised' }): () => void {
   shownFamily = opts.family
   shownMeters += 1
-  if (unsubscribeSignIns === null) {
-    unsubscribeSignIns = subscribeSignInEpoch(() => readShownFamily('sign-in'))
+  if (unsubscribeShown === null) {
+    const { watchGeminiPlanQuotaThroughTurns } = require('./gemini/geminiPlanQuota.js') as typeof import('./gemini/geminiPlanQuota.js')
+    const offSignIns = subscribeSignInEpoch(() => readShownFamily('sign-in'))
+    const offTurns = watchGeminiPlanQuotaThroughTurns(() => shownFamily?.() === 'gemini')
+    unsubscribeShown = () => {
+      offSignIns()
+      offTurns()
+    }
   }
   readShownFamily('open')
   let released = false
@@ -584,8 +590,8 @@ export function watchProviderUsageWhileShown(opts: { family: () => ProviderFamil
     shownMeters -= 1
     if (shownMeters <= 0) {
       shownMeters = 0
-      unsubscribeSignIns?.()
-      unsubscribeSignIns = null
+      unsubscribeShown?.()
+      unsubscribeShown = null
       shownFamily = null
     }
   }

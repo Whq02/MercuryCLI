@@ -1702,7 +1702,8 @@ A Sign in with Google on the Gemini lane shows, under its own slot, the tier
 Google reports for the account (free, the paid plan's own name such as Google
 AI Pro, or a Code Assist licence) with the read's age, then the quota left
 that Google's roster states (with its reset time, read with the model list,
-re-reading the figures once on open when the last read is a minute old or more)
+re-reading the figures once on open when the last read is a minute old or more,
+and while a turn runs with a usage meter on screen, at most once a minute)
 in one order: the session's own model first, resolved to its effort row
 (`gemini-4-argon ▸ gemini-4-argon-high`), then every model this session used
 on the lane (crewmates included) in order of last use, then one folded line

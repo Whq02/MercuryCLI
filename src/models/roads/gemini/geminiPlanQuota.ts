@@ -1,5 +1,6 @@
 import { getModelUsage } from '../../../boot/process-state/processState.js'
-import { getFocusedSessionConnector } from '../../../engine/connector/focusedConnector.js'
+import { getFocusedSessionConnector, subscribeThroughFocused } from '../../../engine/connector/focusedConnector.js'
+import { hasSeatLive } from '../../../engine/connector/seatLive.js'
 import { noteUsageRecordChanged } from '../anthropic/anthropicLimits.js'
 import { declaredRouteOf } from '../routeLaw.js'
 import type { UsageFigureView, UsageRefreshIo, UsageWindowView } from '../providerUsage.js'
@@ -7,6 +8,7 @@ import { usagePollTtlMs } from '../usageFreshness.js'
 import { resolveGeminiAccount } from './geminiAccounts.js'
 import { geminiPlanEffortOrder, geminiPlanEffortSuffix, getCachedGeminiCatalogue, refreshGeminiCatalogue, type GeminiCatalogueSnapshot } from './geminiCatalogue.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
+import { passedOver } from '../../../platform/errors/passedOver.js'
 
 export interface GeminiPlanQuotaView {
   active?: UsageFigureView
@@ -103,6 +105,22 @@ export async function refreshGeminiPlanQuota(io?: UsageRefreshIo): Promise<void>
   }
   await refreshGeminiCatalogue('plan', { force: true, env, now, ...(io?.fetchImpl !== undefined ? { fetchImpl: io.fetchImpl } : {}) })
   noteUsageRecordChanged()
+}
+
+export function watchGeminiPlanQuotaThroughTurns(shown: () => boolean): () => void {
+  let wasActive = false
+  let askedAtMs = 0
+  return subscribeThroughFocused((connector, listener) => (hasSeatLive(connector) ? connector.subscribeLive(listener) : () => {}))(() => {
+    const active = getFocusedSessionConnector().turnActive()
+    const turning = active || wasActive
+    wasActive = active
+    const now = Date.now()
+    if (!turning || now - askedAtMs < usagePollTtlMs() || !shown()) return
+    const held = getCachedGeminiCatalogue('plan')
+    if (held !== null && now - (held.lastAttemptAtMs ?? held.fetchedAtMs) < usagePollTtlMs()) return
+    askedAtMs = now
+    void refreshGeminiPlanQuota().catch(passedOver)
+  })
 }
 
 export function geminiPlanQuotaReadNote(snapshot: Pick<GeminiCatalogueSnapshot, 'lastError'> | null): string | undefined {
