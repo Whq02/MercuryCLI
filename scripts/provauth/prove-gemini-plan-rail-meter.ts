@@ -29,6 +29,7 @@ const j = (value: unknown): string => JSON.stringify(value)
 const RAIL_HINT = 'the Gemini rows of the usage card are built in buildVitalsModel (src/screen/cockpit-gauges/helmVitalsModel.ts) from geminiPlanSessionWindows (src/models/roads/gemini/geminiPlanQuota.ts)'
 const FIT_HINT = 'buildVitalsModel (src/screen/cockpit-gauges/helmVitalsModel.ts) must drop the least recently used model pairs until the usage section fits its ceiling, and paint the spend row when not one pair fits'
 const WAKE_HINT = 'refreshGeminiPlanQuota (src/models/roads/gemini/geminiPlanQuota.ts) must call noteUsageRecordChanged when its read lands, as every usage reader does, so a shown meter repaints'
+const TURN_HINT = 'watchGeminiPlanQuotaThroughTurns (src/models/roads/gemini/geminiPlanQuota.ts), which watchProviderUsageWhileShown (src/models/roads/providerUsage.ts) starts while a meter is shown, must read the roster again on the focused session\'s live events while a turn runs and on the event that ends it, when the shown family is gemini, at most once a poll floor counted from the later of its own last ask and the roster\'s last attempt'
 
 const RESET_IN_MS = 3 * 3_600_000 + 12 * 60_000 + 45_000
 const RESET_WORDS = /3h 1[12]m/
@@ -40,6 +41,7 @@ const assist = {
   rosterReads: 0,
   neonLeft: 0.75,
   neonReported: true,
+  delayMs: 0,
   roster(): Record<string, Record<string, unknown>> {
     return {
       'gemini-4-neon-xhigh': this.neonReported ? row('Gemini 4 Neon (XHigh)', this.neonLeft) : { displayName: 'Gemini 4 Neon (XHigh)', supportsThinking: true },
@@ -68,13 +70,15 @@ const googleServer = Bun.serve({
 const assistServer = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
-  fetch(req: Request) {
+  async fetch(req: Request) {
     const url = new URL(req.url)
     if (!(req.headers.get('authorization') ?? '').startsWith('Bearer ya29.plan-')) return Response.json({ error: { code: 401, message: 'Request had invalid authentication credentials.', status: 'UNAUTHENTICATED' } }, { status: 401 })
     if (url.pathname === '/v1internal:loadCodeAssist') return Response.json({ currentTier: PRO, paidTier: PRO, allowedTiers: [FREE, PRO], cloudaicompanionProject: 'project-fixture-123' })
     if (url.pathname === '/v1internal:fetchAvailableModels') {
       assist.rosterReads += 1
-      return Response.json({ models: assist.roster(), imageGenerationModelIds: [], agentModelSorts: [] })
+      const models = assist.roster()
+      if (assist.delayMs > 0) await Bun.sleep(assist.delayMs)
+      return Response.json({ models, imageGenerationModelIds: [], agentModelSorts: [] })
     }
     return new Response('not found', { status: 404 })
   },
@@ -118,6 +122,7 @@ const owner = await import('../../src/models/roads/providerUsage.ts')
 const limits = await import('../../src/models/roads/anthropic/anthropicLimits.ts')
 const { noSessionConnector } = await import('../../src/engine/connector/noSessionConnector.ts')
 const { setFocusedSessionConnector, releaseFocusedSessionConnector } = await import('../../src/engine/connector/focusedConnector.ts')
+const { createStreamingTailStore } = await import('../../src/engine/message-shapes/streamingTailStore.ts')
 type Connector = import('../../src/engine/connector/types.ts').EngineConnectorV1
 type UsageFacts = import('../../src/engine/connector/types.ts').UsageFactsV1
 type ModelFacts = import('../../src/engine/connector/types.ts').ModelFactsV1
@@ -132,8 +137,8 @@ const usageFacts: UsageFacts = {
 }
 const SIX: ReadonlyArray<[model: string, name: string]> = [[NEON, 'Gemini 4 Neon (XHigh)'], [CARBON, 'Gemini 4 Carbon (High)'], ['gemini-4-carbon-low', 'Gemini 4 Carbon (Low)'], ['gemini-3.8-flash-high', 'Gemini 3.8 Flash'], ['gemini-4-argon-high', 'Gemini 4 Argon (High)'], ['gemini-3.8-pro-high', 'Gemini 3.8 Pro (High)']]
 const modelFacts: ModelFacts = { effective: NEON, effectiveSource: 'live', main: NEON, setting: NEON, sessionPin: null, effort: 'xhigh', pendingSwitch: null }
-function focusGeminiSession(): void {
-  const overrides: Record<string, unknown> = { usage: () => usageFacts, modelFacts: () => modelFacts, sessionId: () => 'gemini-plan-rail-meter' }
+function focusGeminiSession(seat: Record<string, unknown> = {}): void {
+  const overrides: Record<string, unknown> = { usage: () => usageFacts, modelFacts: () => modelFacts, sessionId: () => 'gemini-plan-rail-meter', ...seat }
   setFocusedSessionConnector(new Proxy(noSessionConnector(), {
     get(target, key) {
       if (typeof key === 'string' && key in overrides) return overrides[key]
@@ -141,6 +146,26 @@ function focusGeminiSession(): void {
       return typeof value === 'function' ? value.bind(target) : value
     },
   }) as Connector)
+}
+const restLive = { inFlight: false, phase: 'idle', agentsWaiting: 0, inProgressToolUseIDs: new Set<string>(), turnStartedAtMs: null }
+const turn = { live: restLive, listeners: new Set<() => void>() }
+const turnStatus = { title: 'a turn on the Google sign-in', projectLabel: 'proof', interrupting: false, hardStopping: false, wait: null, quietMs: null, watchdogMs: null, phaseMs: null, toolBudgetMs: null, stuck: false }
+const turnTail = createStreamingTailStore()
+const liveSeat: Record<string, unknown> = {
+  turnActive: () => turn.live.inFlight,
+  live: () => turn.live,
+  subscribeLive: (listener: () => void) => {
+    turn.listeners.add(listener)
+    return () => {
+      turn.listeners.delete(listener)
+    }
+  },
+  status: () => turnStatus,
+  tail: () => turnTail,
+}
+function liveEvent(inFlight: boolean = turn.live.inFlight): void {
+  if (inFlight !== turn.live.inFlight) turn.live = inFlight ? { ...restLive, inFlight: true, phase: 'thinking' } : restLive
+  for (const listener of [...turn.listeners]) listener()
 }
 
 async function signIn(): Promise<boolean> {
@@ -262,6 +287,134 @@ try {
     narrow.unmount()
   }
 
+  console.log('── a turn runs on the session while a meter is shown, the poll floor set to one second')
+  const FLOOR_MS = 1_000
+  process.env.MERCURY_USAGE_POLL_MS = String(FLOOR_MS)
+  const neonHeld = (): number | undefined => catalogue.getCachedGeminiCatalogue('plan')?.models.find(model => model.id === 'gemini-4-neon-xhigh')?.quota?.remainingFraction
+  const ageRoster = (): void => {
+    const held = catalogue.getCachedGeminiCatalogue('plan')
+    if (held !== null) held.fetchedAtMs -= 10 * FLOOR_MS
+  }
+  const readsOnce = (from: number, left: number): Promise<boolean> => waitFor(() => assist.rosterReads === from + 1 && neonHeld() === left, 8000)
+  const asksNothing = async (from: number): Promise<boolean> => {
+    await Bun.sleep(150)
+    return assist.rosterReads === from
+  }
+  const readsAtRest = async (): Promise<number> => {
+    let seen = -1
+    while (seen !== assist.rosterReads) {
+      seen = assist.rosterReads
+      await Bun.sleep(300)
+    }
+    return seen
+  }
+  const told = (from: number): string => `${j({ rosterReadsSince: assist.rosterReads - from, neonLeft: neonHeld() })}; ${TURN_HINT}`
+  let meterFamily: 'gemini' | 'openai' = 'gemini'
+  focusGeminiSession(liveSeat)
+  ageRoster()
+  let from = assist.rosterReads
+  const release = owner.watchProviderUsageWhileShown({ family: () => meterFamily })
+  try {
+    const shown = await readsAtRest()
+    check('a meter shown past the floor reads the roster, as it did', shown > from && neonHeld() === 0.5, told(from))
+    ageRoster()
+    from = shown
+    liveEvent()
+    liveEvent()
+    check('at rest the session\'s live events ask nothing, however old the read', await asksNothing(from), told(from))
+
+    assist.neonLeft = 0.3
+    assist.delayMs = 400
+    const wakes = limits.getUsageRecordVersion()
+    liveEvent(true)
+    for (let more = 0; more < 5; more++) liveEvent()
+    const started = await readsOnce(from, 0.3)
+    assist.delayMs = 0
+    check('the event that starts a turn reads the roster, and the figure Google states now is held (30% left)', started, told(from))
+    check('five more live events while that read is out are the same ask: one request, one wake of the meters', assist.rosterReads === from + 1 && limits.getUsageRecordVersion() === wakes + 1, `${j({ requests: assist.rosterReads - from, wakes: limits.getUsageRecordVersion() - wakes })}; ${TURN_HINT}`)
+    from = assist.rosterReads
+    liveEvent()
+    check('inside the floor the turn\'s next live event asks nothing', await asksNothing(from), told(from))
+
+    await Bun.sleep(FLOOR_MS + 100)
+    assist.neonLeft = 0.2
+    liveEvent()
+    check('a floor on, the same turn\'s next live event reads again (20% left)', await readsOnce(from, 0.2), told(from))
+
+    await Bun.sleep(FLOOR_MS + 100)
+    await planQuota.refreshGeminiPlanQuota({ reason: 'operator' })
+    from = assist.rosterReads
+    liveEvent()
+    const notRepeated = await asksNothing(from)
+    ageRoster()
+    assist.neonLeft = 0.15
+    liveEvent()
+    check('a read another road made, as /usage does, is not repeated by the turn, and the event that found it fresh spent nothing: once the roster has aged the next event reads at once (15% left)', notRepeated && (await readsOnce(from, 0.15)), `${j({ notRepeated })} ${told(from)}`)
+
+    await Bun.sleep(FLOOR_MS + 100)
+    assist.neonLeft = 0.1
+    from = assist.rosterReads
+    liveEvent(false)
+    check('the event that ends the turn reads once more (10% left)', await readsOnce(from, 0.1), told(from))
+    from = assist.rosterReads
+    liveEvent(true)
+    liveEvent(false)
+    check('a turn that starts and ends inside the floor makes no request', await asksNothing(from), told(from))
+
+    await Bun.sleep(FLOOR_MS + 100)
+    ageRoster()
+    meterFamily = 'openai'
+    from = assist.rosterReads
+    liveEvent(true)
+    check('a meter shown for another family\'s model asks Google\'s roster nothing through a turn, the Google sign-in still held', await asksNothing(from), told(from))
+    liveEvent(false)
+    meterFamily = 'gemini'
+  } finally {
+    release()
+  }
+  ageRoster()
+  from = assist.rosterReads
+  liveEvent(true)
+  check('the meter gone, a turn asks nothing and no listener is left on the session', !owner.providerUsageMeterShown() && turn.listeners.size === 0 && (await asksNothing(from)), `${j({ shown: owner.providerUsageMeterShown(), listeners: turn.listeners.size })} ${told(from)}`)
+  liveEvent(false)
+
+  console.log('── the cockpit through a turn: the rail\'s row follows Google\'s figure while the turn runs, /usage never opened')
+  ageRoster()
+  assist.neonLeft = 0.6
+  const through = await mountCockpit(178, 51)
+  try {
+    const neonRow = (): string => meterUnder(usageCard(through), 'Gemini 4 Neon (XHigh)')
+    const follows = async (used: number, inFlight: boolean): Promise<boolean> => {
+      const deadline = Date.now() + 8000
+      liveEvent(inFlight)
+      while (Date.now() < deadline) {
+        if (new RegExp(`^\\s*${BAR} ${used}% `).test(neonRow()) && !/stale/.test(neonRow())) return true
+        await Bun.sleep(100)
+        if (inFlight) liveEvent()
+      }
+      return false
+    }
+    await waitFor(() => new RegExp(`${BAR} 40%`).test(neonRow()), 8000)
+    assist.neonLeft = 0.45
+    check('with a turn running the row moves to the figure Google states now and reads live (55% used)', await follows(55, true), `${j(neonRow())}; ${TURN_HINT}`)
+    assist.neonLeft = 0.35
+    check('a floor on it moves again while the same turn runs (65% used)', await follows(65, true), `${j(neonRow())}; ${TURN_HINT}`)
+    await Bun.sleep(FLOOR_MS + 100)
+    assist.neonLeft = 0.2
+    check('the turn\'s end reads once more and the row rests on that figure (80% used)', await follows(80, false), `${j(neonRow())}; ${TURN_HINT}`)
+    const rested = assist.rosterReads
+    await Bun.sleep(2 * FLOOR_MS + 300)
+    liveEvent()
+    check('two floors at rest, the window has asked Google nothing more', await asksNothing(rested), `${assist.rosterReads - rested} roster reads at rest; ${TURN_HINT}`)
+  } finally {
+    through.unmount()
+  }
+  check('the cockpit gone, no listener is left on the session', !owner.providerUsageMeterShown() && turn.listeners.size === 0, `${j({ shown: owner.providerUsageMeterShown(), listeners: turn.listeners.size })}; ${TURN_HINT}`)
+  delete process.env.MERCURY_USAGE_POLL_MS
+  assist.neonLeft = 0.5
+  focusGeminiSession()
+  await planQuota.refreshGeminiPlanQuota({ reason: 'operator' })
+
   console.log('── six Gemini models used this session, and the pane shrinks under a growing composer (178×40)')
   usageFacts.modelSpend = SIX.map(([model], index) => spendRow(model, Date.now() - index * 10_000))
   const short = await mountCockpit(178, 40)
@@ -330,6 +483,11 @@ try {
     save('rail-178x51-key', keyed)
     console.log(card.map(text => `    ${text}`).join('\n'))
     check('with a key as the active source the card keeps its spend row, draws no meter and asks the roster nothing', accounts.resolveGeminiAccount()?.kind === 'api-key' && card.some(text => text.trim() === 'spend none yet') && !new RegExp(BAR).test(card.join('\n')) && assist.rosterReads === readsBeforeKey, `${j({ kind: accounts.resolveGeminiAccount()?.kind, card, rosterReads: assist.rosterReads - readsBeforeKey })}; ${RAIL_HINT}`)
+    focusGeminiSession(liveSeat)
+    liveEvent(true)
+    await Bun.sleep(150)
+    liveEvent(false)
+    check('a turn on the key lane asks the roster nothing either', assist.rosterReads === readsBeforeKey, `${assist.rosterReads - readsBeforeKey} roster reads; refreshGeminiPlanQuota (src/models/roads/gemini/geminiPlanQuota.ts) reads for the plan sign-in alone`)
   } finally {
     keyed.unmount()
   }
