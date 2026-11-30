@@ -213,7 +213,7 @@ const evaluatingBuiltin: SemanticCheck = (name, argv) => {
     return null
   }
   if (name === 'alias') {
-    return argv.slice(1).every(arg => arg === '-p' || ALIAS_NAME_RE.test(arg)) ? null : 'alias defines a name that later commands run'
+    return argv.slice(1).every(arg => arg === '-p' || ALIAS_NAME_RE.test(arg)) ? null : 'alias can define a name that later commands run'
   }
   return `${name} evaluates its arguments as shell code`
 }

@@ -59,7 +59,7 @@ const WRITES_OR_UNPROVEN = [
   'declare -p X=1', 'declare -f X=1', 'declare -F X=1', "declare -p 'X=1'", 'declare -p "X=1"', 'declare -p X\\=1', 'V=X=1; declare -p $V', 'declare -p $V', 'declare -p "$V"',
   'declare -p X Y=1', 'declare -pX Y', 'declare -p -- X', 'declare +x', 'declare +x PATH', 'declare -p +x', 'declare -p PATH -x',
   'declare -r X', 'declare -i n', 'declare -a list', 'declare -A map', 'declare -n ref', 'declare -l X', 'declare -u X', 'declare -c X',
-  'declare -px X', 'declare -pg X', 'declare -pr X', 'declare -fx greet', 'typeset -fx greet',
+  'declare -px X', 'declare -pg X', 'declare -pr X', 'declare -fx greet', 'typeset -fx greet', 'declare -f -x greet', 'declare -x -f greet', 'declare -p -r X', 'declare -r -p X',
   "declare -p 'a[1]'", 'declare -p a[1]', "declare -f 'a[$(id)]'", 'declare -p *', 'declare -p9', 'declare -p- X', 'declare --p', 'declare -é', "declare '-p' PATH", 'declare -p my-function', 'declare -',
   'readonly', 'readonly -p', 'readonly -f', 'local', 'local -', 'export -f', 'export -f greet', 'readonly X', 'local X',
   "alias ll='ls -l'", 'alias ll=x', 'alias -p ll=x', "alias 'll=x'", 'alias "ll=x"', 'alias ll\\=x', 'V=ll=x; alias $V', 'alias $V', 'alias "$V"',
@@ -126,10 +126,10 @@ try {
     check('with no rule a listing is asked for as an ordinary command is, not as an unproven one', listed.behavior === 'ask' && listed.decisionReason?.type !== 'safetyCheck', said(listed))
   }
 
-  section('§4 where alias still asks, the reason says what alias does')
-  {
-    const defined = await decide('alias ll=x', 'an allow rule for Bash')
-    check('alias ll=x: it defines a name that later commands run', defined.behavior === 'ask' && (defined.message ?? '').startsWith('alias defines a name that later commands run'), `${said(defined)} — the alias branch of evaluatingBuiltin in src/platform/shell/bash/ast.ts`)
+  section('§4 where alias still asks, the reason says what alias can do, of a line that defines and of one that does not')
+  for (const command of ['alias ll=x', 'alias --help']) {
+    const asked = await decide(command, 'an allow rule for Bash')
+    check(`${command}: alias can define a name that later commands run`, asked.behavior === 'ask' && (asked.message ?? '').startsWith('alias can define a name that later commands run'), `${said(asked)} — the alias branch of evaluatingBuiltin in src/platform/shell/bash/ast.ts`)
   }
 
   section('§5 in every shell the product can run a command under on this machine, each reading form leaves the variable, function and alias tables as they were')
