@@ -158,7 +158,7 @@ export const modelInputSchema = lazySchema(() => {
     capture: f.capture.describe('Capture after act; sequence captures once at end (screenshot steps in place); wait-until on match; false suppresses.'),
     full: f.full.describe("Capture display instead of front window (including capture:true); later captures keep the last screenshot's frame and scale unless set."),
     pixels: f.pixels.describe('Terminal pixels instead of accessibility text.'),
-    scale: f.scale.describe('Capture scale (default 0.5 window, 1 px/pt display, 1 region).'),
+    scale: f.scale.describe('Capture scale (default 1 px/pt window and display, 1 region).'),
     depth: f.depth.describe(`Tree depth (default ${TREE_DEPTH_DEFAULT}, clamped at ${TREE_DEPTH_CAP}; targets default to cap).`),
     limit: f.limit.describe(`Tree rows (default ${TREE_LIMIT_DEFAULT}, clamped at ${TREE_LIMIT_CAP}; targets default to cap).`),
     target: f.target.describe('Exact role/name, substring text; unique match, or 1-based nth.'),

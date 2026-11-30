@@ -1,5 +1,5 @@
 {
-  "base": "d80da7cfd633d7b17c5bf48d89025f8a4e6ac53b",
+  "base": "d3d2274f9ad0bce6b89a7e77ca0d577d9b57703d",
   "model": "gpt-6-astra",
   "definitions": [
     {
@@ -3265,7 +3265,7 @@
             "type": "boolean"
           },
           "scale": {
-            "description": "Capture scale (default 0.5 window, 1 px/pt display, 1 region).",
+            "description": "Capture scale (default 1 px/pt window and display, 1 region).",
             "type": "number",
             "minimum": 0.25,
             "maximum": 1

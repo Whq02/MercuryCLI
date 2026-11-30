@@ -33,6 +33,8 @@ const { MAX_LINES_TO_READ } = await import('../../src/tools/kit/names/read.ts')
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 const { addSessionHooks } = await import('../../src/integrations/event-hooks/sessionHooks.ts')
 const { getSessionId } = await import('../../src/boot/process-state/processState.ts')
+const { carriedWhereReadIsFree, readKnowledge } = await import('../../src/tools/edit/call/readKnowledge.ts')
+const { getPlatform } = await import('../../src/platform/environment/platform.ts')
 
 let failures = 0
 let checks = 0
@@ -271,6 +273,20 @@ section('S. a seat whose Read of the file would run unasked: a file never read l
   racing.toolPermissionContext = { ...racing.toolPermissionContext, alwaysDenyRules: { session: [`Read(/${raced})`] } }
   const afterTheRule = await (EditTool as { call: Function }).call({ file_path: raced, ...swap }, racer, null, PARENT).then(() => '(edited)', (err: unknown) => (err instanceof Error ? err.message : String(err)))
   check('S6 a Read deny rule that arrives between the validation and the call: the call asks again, refuses in 1.1.1\'s words for that line, writes nothing and records no line as read', admitted.ok && afterTheRule.startsWith('The file changed on disk after your last read') && contentOf(raced) === lines(30) && seenLinesOf(owner, raced) === undefined, `validation ${messageOf(admitted)} · call ${afterTheRule} · ledger ${JSON.stringify(seenLinesOf(owner, raced))}`)
+  const shared = join(fixtures, 'shared.ts')
+  writeFileSync(shared, lines(30))
+  const sharing = freeState()
+  sharing.toolPermissionContext = { ...sharing.toolPermissionContext, alwaysAllowRules: { session: [`Read(/${fixtures}/**)`, 'Read(//server/share/**)'] } }
+  const sharer = seat(sharing)
+  const line20 = [{ start: 20, end: 20 }]
+  const gate = async (path: string): Promise<string> => (await carriedWhereReadIsFree(readKnowledge(sharer as never, shared, shared, lines(30), undefined, line20, true, { lines: line20, missing: '' }, { generation: fileGeneration(shared), oldString: swap.old_string }), sharer as never, path, lines(30), swap.old_string)).verdict
+  const hostPlatform = process.platform
+  Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+  getPlatform.cache.clear?.()
+  const onWindows = { thisMachine: await gate(shared), share: await gate('//server/share/shared.ts'), shareBackslashes: await gate('\\\\server\\share\\shared.ts') }
+  Object.defineProperty(process, 'platform', { value: hostPlatform, configurable: true })
+  getPlatform.cache.clear?.()
+  check('S7 on Windows a file on a network share, never read, keeps the read law under a Read rule that covers the share, in both spellings, while a file on this machine is still admitted', onWindows.thisMachine === 'carry' && onWindows.share === 'refused' && onWindows.shareBackslashes === 'refused', `${JSON.stringify(onWindows)} — the gate is readRunsUnasked in src/tools/edit/call/readKnowledge.ts`)
 }
 
 section('P. the probes that re-check knowledge after admission never carry')

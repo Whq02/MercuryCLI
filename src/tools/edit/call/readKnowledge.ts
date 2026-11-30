@@ -3,6 +3,7 @@ import { getSessionId } from '../../../boot/process-state/processState.js'
 import { HOOK_EVENTS, hookEventTable } from '../../../integrations/event-hooks/contract.js'
 import { hooksFor, matchesPattern } from '../../../integrations/event-hooks/matching.js'
 import { decideToolPermission } from '../../../permissions/rules/decision/engine.js'
+import { windowsPathNeedsPermission } from '../../../permissions/rules/windowsPath.js'
 import { rememberAnchoredSnapshot } from '../../engines/change-transaction/snapshotRing.js'
 import { columnCutsOf, losslessReadCall, fileGeneration, recordLinesWritten, recordSeenLines, seenLinesOf, lineCountOfText as lineCountOf } from '../../engines/change-transaction/seenLines.js'
 import { checkAnchor, formatAnchorFailure } from '../../engines/change-transaction/snapshotAnchor.js'
@@ -379,7 +380,7 @@ export function readKnowledge(
 }
 
 async function readRunsUnasked(context: ToolUseContext, path: string): Promise<boolean> {
-  if (isRemotePath(path)) return false
+  if (isRemotePath(path) || windowsPathNeedsPermission(path)) return false
   const read = findToolByName(context.options.tools, READ_TOOL_NAME)
   if (read === undefined) return false
   const { decision } = await decideToolPermission(read, { file_path: path }, context)
