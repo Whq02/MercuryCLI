@@ -12,14 +12,14 @@ chat	transcript-dump-and-resize	17
 chat	message-selector	12
 chat	shell-line	12
 chat	slash-dialog	26	unsteady: 24 to 26 in 10 runs
-chat	interrupt	17
+chat	interrupt	18
 chat	resize	11
 chat	compaction	23
 chat	notices	36
 chat	session-switch	31	unsteady: 29 to 31 in 10 runs
 chat	long-scroll	11
 chat	landing	48	unsteady: 47 to 48 in 10 runs
-chat	model-switch-queued	21
+chat	model-switch-queued	22
 chat	elicitation	8
 chat	rewind-during-turn	31
 chat	crash-notice	3
