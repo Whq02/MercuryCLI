@@ -81,6 +81,7 @@ extern "C" {
     fn CGEventCreateScrollWheelEvent2(source: CGEventSourceRef, units: u32, wheel_count: u32, wheel1: i32, wheel2: i32, wheel3: i32) -> CGEventRef;
     fn CGEventSetIntegerValueField(event: CGEventRef, field: u32, value: i64);
     fn CGEventSetFlags(event: CGEventRef, flags: u64);
+    #[cfg(not(test))]
     fn CGEventPost(tap: u32, event: CGEventRef);
     fn CGPreflightScreenCaptureAccess() -> bool;
     fn CGRequestScreenCaptureAccess() -> bool;
@@ -123,11 +124,14 @@ const TREE_DEPTH_REACH: u32 = 128;
 const TREE_LIMIT_REACH: usize = 12_000;
 
 const EVENT_SOURCE_HID_SYSTEM_STATE: i32 = 1;
+#[cfg(not(test))]
 const HID_EVENT_TAP: u32 = 0;
 const MOUSE_EVENT_CLICK_STATE: u32 = 1;
 const SCROLL_EVENT_UNIT_LINE: u32 = 1;
 const EVENT_MOUSE_MOVED: u32 = 5;
 const FLAG_NON_COALESCED: u64 = 0x100;
+const KEYBOARD_EVENT_MAKER: u32 = 76;
+const KEYBOARD_EVENT_MAKER_APPKIT: i64 = 0xfd;
 const FLAG_SHIFT: u64 = 1 << 17;
 const FLAG_CONTROL: u64 = 1 << 18;
 const FLAG_ALTERNATE: u64 = 1 << 19;
@@ -912,7 +916,10 @@ unsafe fn post(event: CGEventRef) -> Result<(), String> {
     if event.is_null() {
         return Err("the event could not be created".to_string());
     }
+    #[cfg(not(test))]
     CGEventPost(HID_EVENT_TAP, event);
+    #[cfg(test)]
+    type_char_tests::record(event);
     CFRelease(event);
     Ok(())
 }
@@ -1152,8 +1159,11 @@ pub fn type_char(c: char) -> Result<(), String> {
                 let encoded = c.encode_utf16(&mut units);
                 let mut outcome = Ok(());
                 for down in [true, false] {
-                    let event = CGEventCreateKeyboardEvent(source, 0, down);
+                    let event = CGEventCreateKeyboardEvent(source, if c == ' ' { KEY_SPACE } else { 0 }, down);
                     if !event.is_null() {
+                        if c == ' ' {
+                            CGEventSetIntegerValueField(event, KEYBOARD_EVENT_MAKER, KEYBOARD_EVENT_MAKER_APPKIT);
+                        }
                         CGEventKeyboardSetUnicodeString(event, encoded.len(), encoded.as_ptr());
                         CGEventSetFlags(event, FLAG_NON_COALESCED);
                     }
@@ -1504,5 +1514,144 @@ mod read_element_tests {
         assert!(!matching_element(&current, &original));
         current.frame = None;
         assert!(!matching_element(&current, &original));
+    }
+}
+
+#[cfg(test)]
+mod type_char_tests {
+    use super::*;
+    use objc2::sel;
+    use std::cell::RefCell;
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGEventGetType(event: CGEventRef) -> u32;
+        fn CGEventGetFlags(event: CGEventRef) -> u64;
+        fn CGEventGetIntegerValueField(event: CGEventRef, field: u32) -> i64;
+        fn CGEventKeyboardGetUnicodeString(event: CGEventRef, max: usize, length: *mut usize, string: *mut u16);
+        fn CGEventCreateCopy(event: CGEventRef) -> CGEventRef;
+    }
+
+    const KEYBOARD_EVENT_KEYCODE: u32 = 9;
+    const EVENT_KEY_DOWN: u32 = 10;
+    const EVENT_KEY_UP: u32 = 11;
+    const THROUGH_APPKIT: &str = "type-char-through-appkit";
+
+    #[repr(C)]
+    struct Event([u8; 0]);
+
+    unsafe impl objc2::RefEncode for Event {
+        const ENCODING_REF: objc2::Encoding = objc2::Encoding::Pointer(&objc2::Encoding::Struct("__CGEvent", &[]));
+    }
+
+    thread_local! {
+        static POSTED: RefCell<Vec<CGEventRef>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub(super) unsafe fn record(event: CGEventRef) {
+        let copy = CGEventCreateCopy(event);
+        POSTED.with_borrow_mut(|posted| posted.push(copy));
+    }
+
+    fn typed(c: char) -> Vec<(u32, i64, u64, bool, String)> {
+        type_char(c).unwrap();
+        POSTED.take().into_iter().map(|event| unsafe {
+            let mut units = [0u16; 4];
+            let mut length = 0;
+            CGEventKeyboardGetUnicodeString(event, units.len(), &mut length, units.as_mut_ptr());
+            let marked = CGEventGetIntegerValueField(event, KEYBOARD_EVENT_MAKER) == KEYBOARD_EVENT_MAKER_APPKIT;
+            let key = (CGEventGetType(event), CGEventGetIntegerValueField(event, KEYBOARD_EVENT_KEYCODE), CGEventGetFlags(event), marked, String::from_utf16_lossy(&units[..length.min(units.len())]));
+            CFRelease(event);
+            key
+        }).collect()
+    }
+
+    fn key(code: u16, marked: bool, string: &str) -> Vec<(u32, i64, u64, bool, String)> {
+        [EVENT_KEY_DOWN, EVENT_KEY_UP].map(|kind| (kind, code as i64, FLAG_NON_COALESCED, marked, string.to_string())).to_vec()
+    }
+
+    #[test]
+    fn a_space_is_posted_as_the_space_key_with_appkit_s_mark_and_no_other_character_is() {
+        assert_eq!(typed(' '), key(KEY_SPACE, true, " "));
+        for c in ['a', 'Z', '.', 'é', '日', '😀', '\u{a0}'] {
+            assert_eq!(typed(c), key(0, false, &c.to_string()), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn a_line_break_and_a_tab_are_posted_as_their_keys_down_and_up() {
+        for (c, code) in [('\n', KEY_RETURN), ('\r', KEY_RETURN), ('\t', KEY_TAB)] {
+            let keys: Vec<(u32, i64, u64, bool)> = typed(c).into_iter().map(|(kind, code, flags, marked, _)| (kind, code, flags, marked)).collect();
+            assert_eq!(keys, [EVENT_KEY_DOWN, EVENT_KEY_UP].map(|kind| (kind, code as i64, FLAG_NON_COALESCED, false)), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn appkit_marks_a_key_event_it_makes_with_the_value_a_typed_space_carries() {
+        autoreleasepool(|_| unsafe {
+            let Some(events) = AnyClass::get(c"NSEvent") else { return };
+            let space = NSString::from_str(" ");
+            let made: Option<Retained<AnyObject>> = msg_send![events, keyEventWithType: 10usize, location: CGPoint { x: 0.0, y: 0.0 }, modifierFlags: 0usize, timestamp: 0.0f64, windowNumber: 0isize, context: ptr::null::<AnyObject>(), characters: &*space, charactersIgnoringModifiers: &*space, isARepeat: false, keyCode: KEY_SPACE];
+            let event: *const Event = msg_send![&*made.unwrap(), CGEvent];
+            assert_eq!(CGEventGetIntegerValueField(event as CGEventRef, KEYBOARD_EVENT_MAKER), KEYBOARD_EVENT_MAKER_APPKIT);
+            let source = source().unwrap();
+            let created = CGEventCreateKeyboardEvent(source, KEY_SPACE, true);
+            assert_ne!(CGEventGetIntegerValueField(created, KEYBOARD_EVENT_MAKER), KEYBOARD_EVENT_MAKER_APPKIT);
+            CFRelease(created);
+            CFRelease(source);
+        })
+    }
+
+    #[used]
+    #[link_section = "__DATA,__mod_init_func"]
+    static ON_THE_MAIN_THREAD: extern "C" fn() = {
+        extern "C" fn before_main() {
+            if std::env::args().nth(1).as_deref() == Some(THROUGH_APPKIT) {
+                std::process::exit(if std::panic::catch_unwind(spaces_through_appkit).is_ok() { 0 } else { 1 });
+            }
+        }
+        before_main
+    };
+
+    fn spaces_through_appkit() {
+        autoreleasepool(|_| unsafe {
+            let (Some(spell), Some(views), Some(events)) = (AnyClass::get(c"NSSpellChecker"), AnyClass::get(c"NSTextView"), AnyClass::get(c"NSEvent")) else { return };
+            let records: bool = msg_send![spell, respondsToSelector: sel!(_recordKeyDownEvent:)];
+            if !records {
+                return;
+            }
+            let key_downs = |text: &str| -> Vec<CGEventRef> {
+                text.chars().for_each(|c| type_char(c).unwrap());
+                POSTED.take().into_iter().filter(|event| CGEventGetType(*event) == EVENT_KEY_DOWN).collect()
+            };
+            let through = |keys: &[CGEventRef]| -> String {
+                let view: Retained<AnyObject> = msg_send![views, new];
+                let context: Retained<AnyObject> = msg_send![&*view, inputContext];
+                for key in keys {
+                    let event: Retained<AnyObject> = msg_send![events, eventWithCGEvent: *key as *const Event];
+                    let _: () = msg_send![spell, _recordKeyDownEvent: &*event];
+                    let _: bool = msg_send![&*context, handleEvent: &*event];
+                }
+                let text: Retained<NSString> = msg_send![&*view, string];
+                text.to_string()
+            };
+            assert_eq!(through(&key_downs("x  ")), "x  ");
+            let source = source().unwrap();
+            let created = CGEventCreateKeyboardEvent(source, KEY_SPACE, true);
+            let unmarked = key_downs("x  ");
+            for key in &unmarked {
+                CGEventSetIntegerValueField(*key, KEYBOARD_EVENT_MAKER, CGEventGetIntegerValueField(created, KEYBOARD_EVENT_MAKER));
+            }
+            let substitutes: bool = msg_send![spell, isAutomaticPeriodSubstitutionEnabled];
+            if substitutes {
+                assert_eq!(through(&unmarked), "x. ");
+            }
+        })
+    }
+
+    #[test]
+    fn appkit_inserts_two_typed_spaces_and_makes_a_period_of_them_only_without_the_mark() {
+        let child = std::process::Command::new(std::env::current_exe().unwrap()).arg(THROUGH_APPKIT).output().unwrap();
+        assert!(child.status.success(), "{}", String::from_utf8_lossy(&child.stderr));
     }
 }
