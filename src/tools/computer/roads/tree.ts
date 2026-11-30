@@ -52,7 +52,7 @@ export async function treeRoad({ run, input, owner, signal, driver }: RoadNeeds,
   let shown = outlined
   if (input.action !== 'tree') {
     const matches = (input.action === 'find' ? targetMatches(outlined, input.target!) : outlined.elements.filter(element => FIELD_ROLES.test(element.role))) as DesktopOutline['elements']
-    const depth = input.action === 'find' ? keptLimits.depth : (input.depth ?? TREE_DEPTH_CAP)
+    const depth = input.depth ?? TREE_DEPTH_CAP
     const elements = matches.filter(element => element.depth <= depth).slice(0, keptLimits.count)
     shown = { ...outlined, elements, truncated: outlined.truncated || elements.length !== matches.length, cut: elements.length !== matches.length ? `the limit of ${keptLimits.count} elements or depth ${depth}` : outlined.cut }
   }

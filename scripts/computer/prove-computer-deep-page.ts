@@ -161,4 +161,30 @@ section('a window no deeper than 32 levels is walked as it always was')
   check('the walk at depth 128 answers the same 34 elements, in the same order, as a walk of that window at depth 32, and neither is cut', listing.outcome === 'succeeded' && before.value.elements.length === 34 && before.value.truncated === false && page.trees.at(-1)?.truncated === false && json(page.trees.at(-1)?.elements) === json(before.value.elements) && rowsOf(listing.result).some(row => row === 'AXButton "Continue"') && cutOf(listing.result) === 'no truncated line', `${json(page.walks)} ${listing.result}`)
 }
 
+section('controls under 50 named groups, each a level the outline keeps: find reaches them with no depth given, and tree keeps its 12 levels')
+{
+  const KEPT_CUT = ' — narrow with root or find, raise limit or depth to read more, or act on what is shown'
+  const stepped = (inner: Node[], step: number): Node => ({ role: 'AXGroup (AXApplicationGroup)', title: `Step ${step}`, frame: { x: 280, y: 120, width: 900, height: 660 }, children: step === 50 ? inner : [stepped(inner, step + 1)] })
+  const page = await stage('named-groups', [{ role: 'AXWindow', title: 'New campaign - Browser', focused: true, frame: bounds, children: [
+    { role: 'AXWebArea', title: 'New campaign', frame: { x: 0, y: 80, width: 1200, height: 720 }, children: [stepped([
+      { role: 'AXTextField', title: 'Deep input', frame: { x: 300, y: 200, width: 400, height: 28 } },
+      { role: 'AXCheckBox', title: 'Deep checkbox', frame: { x: 300, y: 260, width: 24, height: 24 } },
+      { role: 'AXButton', title: 'Deep button', frame: { x: 300, y: 320, width: 120, height: 32 } },
+    ], 1)] },
+  ] }])
+  const found = await page.call({ action: 'find', name: 'Deep button' })
+  check('the scene is the one meant: the walk read the 56 elements whole, the button at depth 53 with every level above it named', json(page.walks) === json([{ count: WALK_CAP, depth: WALK_DEPTH, elements: 56, truncated: false }]) && page.trees.at(-1)?.elements.at(-1)?.depth === 53, json(page.walks))
+  check('find by a name alone, with no depth given, answers the button and names no cut', found.outcome === 'succeeded' && json(rowsOf(found.result)) === json(['AXButton "Deep button"']) && found.result.includes('tree: Browser — 1 element to depth 53') && cutOf(found.result) === 'no truncated line', found.result)
+  const two = await page.call({ action: 'find', target: { text: 'Deep' }, limit: 2 })
+  check('find with a limit of 2 and no depth lists the first two of its three matches and says the limit cut it, at depth 128', two.outcome === 'succeeded' && json(rowsOf(two.result)) === json(['AXTextField "Deep input"', 'AXCheckBox "Deep checkbox"']) && cutOf(two.result) === `truncated: the tree goes on past the limit of 2 elements or depth 128${KEPT_CUT}`, two.result)
+  const twelve = await page.call({ action: 'find', name: 'Deep button', depth: 12 })
+  check('find with a depth of 12 given keeps to it: no row, and the cut names that depth', twelve.outcome === 'succeeded' && rowsOf(twelve.result).length === 0 && cutOf(twelve.result) === `truncated: the tree goes on past the limit of 400 elements or depth 12${KEPT_CUT}`, twelve.result)
+  const fields = await page.call({ action: 'fields' })
+  check('fields lists the input and the checkbox, as it did', fields.outcome === 'succeeded' && json(rowsOf(fields.result)) === json(['AXTextField "Deep input" ""', 'AXCheckBox "Deep checkbox" ""']) && cutOf(fields.result) === 'no truncated line', fields.result)
+  const plain = await page.call({ action: 'tree' })
+  check('tree with no depth given keeps its 12 levels: 13 rows, none of the three controls, and the cut names depth 12', plain.outcome === 'succeeded' && rowsOf(plain.result).length === 13 && !plain.result.includes('"Deep ') && cutOf(plain.result) === `truncated: the tree goes on past the limit of 400 elements or depth 12${KEPT_CUT}`, plain.result)
+  const deepest = await page.call({ action: 'tree', depth: 128 })
+  check('tree at depth 128 lists all 56 rows, the three controls among them, and names no cut', deepest.outcome === 'succeeded' && rowsOf(deepest.result).length === 56 && ['"Deep input"', '"Deep checkbox"', '"Deep button"'].every(name => deepest.result.includes(name)) && cutOf(deepest.result) === 'no truncated line', deepest.result)
+}
+
 finish('prove-computer-deep-page')
