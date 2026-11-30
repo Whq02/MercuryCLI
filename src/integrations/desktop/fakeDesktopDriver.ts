@@ -588,7 +588,7 @@ export class FakeDesktopDriver implements DesktopDriver {
   }
 
   async readElement(app: DesktopApplication, element: DesktopTreeElement, signal: AbortSignal): Promise<DesktopAnswer<import('./driver.js').DesktopFocusedText | null>> {
-    const tree = await this.accessibilityTree(app, { depth: 32, count: 2000, scope: 'window' }, signal)
+    const tree = await this.accessibilityTree(app, { depth: 128, count: 12000, scope: 'window' }, signal)
     if (!tree.ok) return tree
     const matches = tree.value.elements.filter(row => row.role === element.role && row.title === element.title && JSON.stringify(row.frame) === JSON.stringify(element.frame))
     if (tree.value.truncated || matches.length !== 1) return refusal(inputError(ELEMENT_NOT_UNIQUE))

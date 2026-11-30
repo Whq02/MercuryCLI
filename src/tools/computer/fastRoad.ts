@@ -272,7 +272,7 @@ export async function readObservation(driver: DesktopDriver, signal: AbortSignal
   const front = knownFront !== undefined ? { ok: true as const, value: knownFront } : await driver.frontmostApplication()
   if (!front.ok || signal.aborted) return {}
   if (identity !== undefined && front.value.identity !== identity) return { app: front.value }
-  const tree = await driver.accessibilityTree(front.value, { depth: verify ? 32 : 3, count: verify ? 2000 : 200, scope: 'window', observation: !verify }, signal)
+  const tree = await driver.accessibilityTree(front.value, { depth: verify ? 128 : 3, count: verify ? 2000 : 200, scope: 'window', observation: !verify }, signal)
   if (signal.aborted) return { app: front.value }
   const current = await driver.frontmostApplication()
   if (!current.ok || signal.aborted) return {}

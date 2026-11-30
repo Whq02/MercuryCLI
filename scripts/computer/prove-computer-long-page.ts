@@ -20,6 +20,7 @@ const bounds: Frame = { x: 0, y: 0, width: 1200, height: 800 }
 const POSTS = 100
 const VAST_POSTS = 450
 const WALK_CAP = 2000
+const WALK_DEPTH = 128
 const REACH_CAP = 12000
 const REACH_DEPTH = 128
 
@@ -137,7 +138,7 @@ section('a walk that stopped at its own bound says which bound, in the walk\'s n
 {
   const TAIL = ' — act on a row shown here by its ref, or use a screenshot for the rest'
   const COUNT = 'truncated: the tree goes on past the 2000 elements a walk reads at most, unlisted ones included · walk: 2000 elements, depth 16, N ms' + TAIL
-  const DEPTH = 'truncated: the tree goes on past depth 32, the deepest a walk reads, unlisted levels included · walk: 34 elements, depth 32, N ms' + TAIL
+  const DEPTH = 'truncated: the tree goes on past depth 128, the deepest a walk reads, unlisted levels included · walk: 130 elements, depth 128, N ms' + TAIL
   const last = (text: string): string => (text.split('\n').find(line => line.startsWith('truncated:')) ?? 'no truncated line').replace(/, \d+ ms/, ', N ms')
   check('the tree read at limit 500 and depth 32 names the 2000 elements the walk read, not the 500 it was asked to list, with the walk\'s three numbers', last(tree.result) === COUNT && /walk: 2000 elements, depth 16, \d+ ms/.test(tree.result), last(tree.result))
   const other = await long.call({ action: 'tree', limit: 400 })
@@ -148,10 +149,10 @@ section('a walk that stopped at its own bound says which bound, in the walk\'s n
   check('a fields read says the same with its own opening', last(fields.result) === COUNT.replace('the tree goes on past', 'more controls past'), last(fields.result))
   const deep = await stage(sceneFile('deep', [{ role: 'AXWindow', title: 'Feed - Browser', focused: true, frame: bounds, children: [
     { role: 'AXButton', title: 'Reload', frame: { x: 90, y: 46, width: 28, height: 28 } },
-    wrapped({ role: 'AXButton', title: 'Far down', frame: { x: 300, y: 300, width: 80, height: 20 } }, 40),
+    wrapped({ role: 'AXButton', title: 'Far down', frame: { x: 300, y: 300, width: 80, height: 20 } }, 140),
   ] }]))
   const sunk = await deep.call({ action: 'tree' })
-  check('a walk that met an element at depth 32 with more under it names the depth, and the row beneath is not listed', sunk.outcome === 'succeeded' && deep.walks.at(-1)!.elements < WALK_CAP && last(sunk.result) === DEPTH && !sunk.result.includes('Far down'), `${JSON.stringify(deep.walks.at(-1))} ${last(sunk.result)}`)
+  check('a walk that met an element at depth 128 with more under it names the depth, and the row beneath is not listed', sunk.outcome === 'succeeded' && deep.walks.at(-1)!.elements < WALK_CAP && last(sunk.result) === DEPTH && !sunk.result.includes('Far down'), `${JSON.stringify(deep.walks.at(-1))} ${last(sunk.result)}`)
   const resolution = resolveDesktopDriver()
   if (resolution.state !== 'ok') throw new Error(resolution.note)
   const read = resolution.driver.accessibilityTree.bind(resolution.driver)
@@ -168,13 +169,13 @@ section('a walk that stopped at its own bound says which bound, in the walk\'s n
   }
   const lagged = await deep.call({ action: 'tree' })
   resolution.driver.frontmostApplication = front
-  check('the milliseconds are the walk\'s own: a slow answer to which window is in front, asked after the walk, is not counted in them', Number(/walk: 34 elements, depth 32, (\d+) ms/.exec(lagged.result)?.[1]) < 200, lagged.result.split('\n').find(line => line.startsWith('truncated:')) ?? lagged.result)
+  check('the milliseconds are the walk\'s own: a slow answer to which window is in front, asked after the walk, is not counted in them', Number(/walk: 130 elements, depth 128, (\d+) ms/.exec(lagged.result)?.[1]) < 200, lagged.result.split('\n').find(line => line.startsWith('truncated:')) ?? lagged.result)
   resolution.driver.accessibilityTree = async (app, limits, signal) => {
     const answer = await read(app, limits, signal)
     return answer.ok ? { ok: true, value: { ...answer.value, truncated: true, reason: 'the walk stopped after 6000 ms' } } : answer
   }
   const slow = await deep.call({ action: 'tree' })
-  check('a walk that ran out of time keeps its reason, gains its numbers and loses the advice to raise a limit', last(slow.result) === 'truncated: the tree goes on past the walk stopped after 6000 ms · walk: 34 elements, depth 32, N ms' + TAIL, last(slow.result))
+  check('a walk that ran out of time keeps its reason, gains its numbers and loses the advice to raise a limit', last(slow.result) === 'truncated: the tree goes on past the walk stopped after 6000 ms · walk: 130 elements, depth 128, N ms' + TAIL, last(slow.result))
   const whole = await stage(sceneFile('short', browserWindow(feed.slice(0, 12))))
   const cut = await whole.call({ action: 'tree', limit: 5 })
   const raised = await whole.call({ action: 'tree', limit: 500 })
@@ -191,7 +192,7 @@ section('by name on a cut walk: the window is read once more, to depth 128 and 1
   const page = await stage(sceneFile('feed-reach', browserWindow(feed)))
   const named = await page.call({ action: 'click', target: { role: 'AXButton', name: 'Like post 3' }, capture: false })
   check('a click by a name that one row of the whole window answers is done, on that row', named.outcome === 'succeeded' && JSON.stringify(page.clicks) === JSON.stringify([{ x: 340, y: 483 }]), `${named.result} ${JSON.stringify(page.clicks)}`)
-  check('the scene is the one meant: the first walk came back cut at its 2000 elements, and one further walk, asked for depth 128 and 12000 elements, read the window whole', JSON.stringify(page.walks.filter(walk => walk.count >= WALK_CAP)) === JSON.stringify([{ count: WALK_CAP, depth: 32, elements: WALK_CAP, truncated: true }, { count: REACH_CAP, depth: REACH_DEPTH, elements: 3016, truncated: false }]), JSON.stringify(page.walks))
+  check('the scene is the one meant: the first walk came back cut at its 2000 elements, and one further walk, asked for depth 128 and 12000 elements, read the window whole', JSON.stringify(page.walks.filter(walk => walk.count >= WALK_CAP)) === JSON.stringify([{ count: WALK_CAP, depth: WALK_DEPTH, elements: WALK_CAP, truncated: true }, { count: REACH_CAP, depth: REACH_DEPTH, elements: 3016, truncated: false }]), JSON.stringify(page.walks))
   const beyond = await page.call({ action: 'click', target: { role: 'AXLink', text: 'Release day' }, capture: false })
   check('a name that only a row past the first 2000 elements answers is clicked on that row', beyond.outcome === 'succeeded' && JSON.stringify(page.clicks) === JSON.stringify([{ x: 340, y: 483 }, { x: 1060, y: 212 }]), `${beyond.result} ${JSON.stringify(page.clicks)}`)
   const many = await page.call({ action: 'click', target: { role: 'AXLink', text: 'Author 1' }, capture: false })
@@ -215,8 +216,8 @@ section('by name on a cut walk: the window is read once more, to depth 128 and 1
     { role: 'AXButton', title: 'Reload', frame: { x: 90, y: 46, width: 28, height: 28 } },
     wrapped({ role: 'AXButton', title: 'Far down', frame: { x: 300, y: 300, width: 80, height: 20 } }, 40),
   ] }]))
-  const sunk = await deep.call({ action: 'click', target: { role: 'AXButton', name: 'Far down' }, capture: false })
-  check('a name that only a row deeper than depth 32 answers is clicked on that row: the first walk stopped at depth 32, the further one read the 44 elements whole', sunk.outcome === 'succeeded' && JSON.stringify(deep.clicks) === JSON.stringify([{ x: 340, y: 310 }]) && JSON.stringify(deep.walks.filter(walk => walk.count >= WALK_CAP)) === JSON.stringify([{ count: WALK_CAP, depth: 32, elements: 34, truncated: true }, { count: REACH_CAP, depth: REACH_DEPTH, elements: 44, truncated: false }]), `${sunk.result} ${JSON.stringify(deep.clicks)} ${JSON.stringify(deep.walks)}`)
+  const sunk = await deep.call({ action: 'click', target: { role: 'AXButton', name: 'Far down' }, depth: 32, capture: false })
+  check('a name that only a row deeper than the depth 32 the call asked for answers is clicked on that row: the first walk stopped at depth 32, the further one read the 44 elements whole', sunk.outcome === 'succeeded' && JSON.stringify(deep.clicks) === JSON.stringify([{ x: 340, y: 310 }]) && JSON.stringify(deep.walks.filter(walk => walk.count >= WALK_CAP)) === JSON.stringify([{ count: WALK_CAP, depth: 32, elements: 34, truncated: true }, { count: REACH_CAP, depth: REACH_DEPTH, elements: 44, truncated: false }]), `${sunk.result} ${JSON.stringify(deep.clicks)} ${JSON.stringify(deep.walks)}`)
   const questions: string[] = []
   const host: CanUseToolFn = async (_tool, _input, _context, _turn, _toolUseId, forced) => {
     if (forced?.behavior === 'ask' && forced.message.includes('human-verification challenge')) questions.push(forced.message)
@@ -246,10 +247,10 @@ section('by name on a cut walk the further walk is trusted only when it is whole
     const answer = await read(app, limits, signal)
     return answer.ok && limits.count === REACH_CAP ? { ok: true, value: { ...answer.value, truncated: true, reason: 'the walk stopped after 6000 ms' } } : answer
   }
-  const listed = await straddle.call({ action: 'click', target: { role: 'AXButton', name: 'Save' }, capture: false })
+  const listed = await straddle.call({ action: 'click', target: { role: 'AXButton', name: 'Save' }, depth: 32, capture: false })
   driver.accessibilityTree = read
-  const picked = await straddle.call({ action: 'click', target: { role: 'AXButton', name: 'Save', nth: 2 }, capture: false })
-  check('an nth read from a listing of the part walked never lands on a row that listing did not show: with a deeper row of the same name standing between the two listed, nth: 2 is not done and hands over the second row listed', listed.result === 'click refused: AXButton "Save": 2 matches (ambiguous) — choose target.nth (1-based)\n[1] AXButton "Save" (340,110)pt\n[2] AXButton "Save" (340,310)pt' && picked.outcome === 'failed' && straddle.clicks.length === 0 && further(straddle.walks) === 2 && /^click not done: AXButton "Save" nth=2: match 2 of 2 in the part walked .*\n\[\d+\] AXButton "Save" \(340,310\)pt$/.test(picked.result), `${listed.result} | ${picked.result} ${JSON.stringify(straddle.clicks)} ${further(straddle.walks)}`)
+  const picked = await straddle.call({ action: 'click', target: { role: 'AXButton', name: 'Save', nth: 2 }, depth: 32, capture: false })
+  check('an nth read from a listing of the part walked never lands on a row that listing did not show: with a row of the same name, deeper than the depth 32 the calls asked for, standing between the two listed, nth: 2 is not done and hands over the second row listed', listed.result === 'click refused: AXButton "Save": 2 matches (ambiguous) — choose target.nth (1-based)\n[1] AXButton "Save" (340,110)pt\n[2] AXButton "Save" (340,310)pt' && picked.outcome === 'failed' && straddle.clicks.length === 0 && further(straddle.walks) === 2 && /^click not done: AXButton "Save" nth=2: match 2 of 2 in the part walked .*\n\[\d+\] AXButton "Save" \(340,310\)pt$/.test(picked.result), `${listed.result} | ${picked.result} ${JSON.stringify(straddle.clicks)} ${further(straddle.walks)}`)
   const frail = await stage(sceneFile('feed-frail', browserWindow(feed)))
   const frailDriver = driverOf()
   const frailRead = frailDriver.accessibilityTree.bind(frailDriver)
@@ -281,8 +282,8 @@ section('by name on a cut walk the further walk is trusted only when it is whole
     { role: 'AXButton', title: 'Save', frame: at(300) },
     { role: 'AXButton', title: 'Open', frame: at(400) },
   ] }]))
-  const dragged = await far.call({ action: 'drag', target: { role: 'AXButton', name: 'Open' }, toTarget: { role: 'AXButton', name: 'Save', nth: 2 }, capture: false })
-  check('the far end of a drag is held to the same agreement: with the start agreeing and the far end\'s name straddled by a deeper row, nothing is dragged and the answer is the part walked\'s', dragged.outcome === 'failed' && far.drags.length === 0 && further(far.walks) === 1 && dragged.result.startsWith('drag not done: AXButton "Open": 1 match in the part walked '), `${dragged.result} ${JSON.stringify(far.drags)} ${further(far.walks)}`)
+  const dragged = await far.call({ action: 'drag', target: { role: 'AXButton', name: 'Open' }, toTarget: { role: 'AXButton', name: 'Save', nth: 2 }, depth: 32, capture: false })
+  check('the far end of a drag is held to the same agreement: with the start agreeing and the far end\'s name straddled by a row deeper than the depth 32 the call asked for, nothing is dragged and the answer is the part walked\'s', dragged.outcome === 'failed' && far.drags.length === 0 && further(far.walks) === 1 && dragged.result.startsWith('drag not done: AXButton "Open": 1 match in the part walked '), `${dragged.result} ${JSON.stringify(far.drags)} ${further(far.walks)}`)
   const heavy = await stage(sceneFile('feed-fill', browserWindow(feed)))
   const heavyDriver = driverOf()
   const sent: string[] = []
@@ -301,7 +302,7 @@ section('by name on a cut walk the further walk is trusted only when it is whole
     return tap(key, modifiers, signal)
   }
   const filled = await heavy.call({ action: 'fill', target: { role: 'AXTextField', name: 'Address and search bar' }, text: 'x.example', capture: false })
-  check('fill by a name the further walk settled goes by keys, since a pack whose own lookup reads no further than the first walk (the Mac\'s) answers "no longer unique" there: a click on the field, select all, the text, and the value road is not tried', filled.outcome === 'succeeded' && JSON.stringify(heavy.clicks) === JSON.stringify([{ x: 530, y: 60 }]) && JSON.stringify(sent) === JSON.stringify(['key a', 'type x.example']) && filled.result.startsWith('fill AXTextField "Address and search bar" ← 9 chars by keystrokes → value not read back'), `${filled.result} ${JSON.stringify(heavy.clicks)} ${JSON.stringify(sent)}`)
+  check('fill by a name the further walk settled goes by keys, since a pack\'s value road may answer "no longer unique" there: a click on the field, select all, the text, the value road is not tried, and the value is read back by a lookup that reads as far as the further walk', filled.outcome === 'succeeded' && JSON.stringify(heavy.clicks) === JSON.stringify([{ x: 530, y: 60 }]) && JSON.stringify(sent) === JSON.stringify(['key a', 'type x.example']) && filled.result.startsWith('fill AXTextField "Address and search bar" ← 9 chars by keystrokes → value "x.example"'), `${filled.result} ${JSON.stringify(heavy.clicks)} ${JSON.stringify(sent)}`)
 }
 
 section('by name on a page too long for the further walk too: nothing is done on one match, and its ref is handed over; two matches and no match are refused as before')

@@ -9,6 +9,7 @@ prove-computer-capture-frame.ts
 prove-computer-cell-guards.ts
 prove-computer-censuses.ts
 prove-computer-claim.ts
+prove-computer-deep-page.ts
 prove-computer-eval-road.ts
 prove-computer-fake-driver.ts
 prove-computer-fast-road.ts

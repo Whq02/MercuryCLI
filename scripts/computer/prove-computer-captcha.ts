@@ -190,14 +190,14 @@ section('§4b the act road reads the tree in two stages: the cheap read first, t
   const plain = await scene('plain', page())
   let from = plain.driver.acts.length
   await call(plain.context, { action: 'click', ...firstName, capture: false })
-  check('an untargeted act on a page without a captcha word reads the cheap tree once', treeReads(plain.driver, from).filter(limits => limits === '400/12').length === 1 && !treeReads(plain.driver, from).includes('2000/32'), treeReads(plain.driver, from).join(','))
+  check('an untargeted act on a page without a captcha word reads the cheap tree once', treeReads(plain.driver, from).filter(limits => limits === '400/12').length === 1 && !treeReads(plain.driver, from).includes('2000/128'), treeReads(plain.driver, from).join(','))
   const branded = await scene('branded', page(badge(true)))
   from = branded.driver.acts.length
   await call(branded.context, { action: 'click', ...firstName, capture: false })
-  check('a brand word in the cheap read brings the whole read, so a challenge past the cheap read is seen', treeReads(branded.driver, from).slice(0, 2).join(',') === '400/12,2000/32', treeReads(branded.driver, from).join(','))
+  check('a brand word in the cheap read brings the whole read, so a challenge past the cheap read is seen', treeReads(branded.driver, from).slice(0, 2).join(',') === '400/12,2000/128', treeReads(branded.driver, from).join(','))
   from = branded.driver.acts.length
   await call(branded.context, { action: 'click', target: { role: 'AXTextField', name: 'Email' }, capture: false })
-  check('a targeted act reads the whole tree once as before', treeReads(branded.driver, from)[0] === '2000/32' && !treeReads(branded.driver, from).slice(1).includes('2000/32'), treeReads(branded.driver, from).join(','))
+  check('a targeted act reads the whole tree once as before', treeReads(branded.driver, from)[0] === '2000/128' && !treeReads(branded.driver, from).slice(1).includes('2000/128'), treeReads(branded.driver, from).join(','))
 }
 
 section("§4c the card's answer: the typing check and the targets run again after it, No carries feedback and ends no turn")
