@@ -98,13 +98,55 @@ export function applyMarkdown(
 }
 
 
+const STRONG_RUN = /(?<!\*)\*\*(?!\*)/g
+const WORD_START = /(?:^|(?!\/)[\s\p{P}\p{S}])$/u
+const WORD_END = /^(?:$|(?!\/)[\s\p{P}\p{S}])/u
+
+function leafText(token: Token | undefined): string {
+  const text = token as MarkedToken | undefined
+  return text?.type === 'text' ? text.text : ''
+}
+
+function strongEdges(tokens: Token[], at: number): { open: number; close: number } {
+  const text = leafText(tokens[at])
+  let open = -1
+  let close = -1
+  for (const run of text.matchAll(STRONG_RUN)) {
+    const lead = (tokens[at - 1]?.raw ?? '') + text.slice(0, run.index)
+    const rest = text.slice(run.index + 2) + (tokens[at + 1]?.raw ?? '')
+    if (/\S$/.test(lead) && WORD_END.test(rest)) close = run.index
+    else if (/^\S/.test(rest) && WORD_START.test(lead)) open = run.index
+  }
+  return { open, close }
+}
+
+function pairStrong(tokens: Token[]): Token[] {
+  const piece = (text: string): Tokens.Text => ({ type: 'text', raw: text, text })
+  for (let last = 1; last < tokens.length; last++) {
+    const { close } = strongEdges(tokens, last)
+    if (close < 0) continue
+    for (let first = last - 1; first >= 0; first--) {
+      const { open } = strongEdges(tokens, first)
+      if (open < 0) continue
+      const head = leafText(tokens[first])
+      const tail = leafText(tokens[last])
+      const inner = [piece(head.slice(open + 2)), ...tokens.slice(first + 1, last), piece(tail.slice(0, close))]
+      const text = inner.map(token => token.raw).join('')
+      const strong: Tokens.Strong = { type: 'strong', raw: `**${text}**`, text, tokens: inner }
+      return [...tokens.slice(0, first), piece(head.slice(0, open)), strong, ...pairStrong([piece(tail.slice(close + 2)), ...tokens.slice(last + 1)])]
+    }
+  }
+  return tokens
+}
+
 function renderChildren(
   tokens: Token[] | undefined,
   theme: ThemeName,
   highlight?: CliHighlight | null,
   literalBackslashes = false,
+  parent: Token | null = null,
 ): string {
-  return tokens?.map(token => formatToken(token, theme, 0, null, null, highlight, Infinity, literalBackslashes)).join('') ?? ''
+  return tokens ? pairStrong(tokens).map(token => formatToken(token, theme, 0, null, parent, highlight, Infinity, literalBackslashes)).join('') : ''
 }
 
 function listItemMarker(orderedListNumber: number | null, listDepth: number): string {
@@ -125,7 +167,7 @@ export function formatToken(
   literalBackslashes = false,
 ): string {
   const current = token as MarkedToken
-  const childrenOf = (owner: { tokens?: Token[] }) => owner.tokens?.map(child => formatToken(child, theme, 0, null, current, highlight, Infinity, literalBackslashes)).join('') ?? ''
+  const childrenOf = (owner: { tokens?: Token[] }) => renderChildren(owner.tokens, theme, highlight, literalBackslashes, current)
   switch (current.type) {
     case 'blockquote':
       return renderChildren(current.tokens, theme, highlight, literalBackslashes).split('\n').map(line =>
