@@ -85,14 +85,24 @@ margin, numbered as a Read shows them, each block with its own range
 anchor, and they count as read. A refusal followed by an identical retry
 bought nothing, so there is none.
 
-The edit is refused instead when the file was never read this session, when
+An exact-string Edit of a file on this machine that was never read this
+session lands the same way when its `old_string` stands exactly once, a Read
+of the file by the same seat would run with no question, no refusal and no
+hook, and no other session of the project is live. A file that a rule, the
+project boundary or a hook guards, a file on another machine (`ssh://`) and
+a Windows network path (`\\server\share`) keep the refusal below until a
+Read.
+
+The edit is refused instead when the file was never read this session and
+the paragraph above does not admit it, when
 it changed after the lines the model read, when `expected_anchor` no longer
 matches or, for hunks, covers only part of the lines addressed, or when the
 unread lines exceed a Read window. A refusal names the path and the reason
 and nothing of the file: no line of it, no anchor over it, and it records
 nothing, so the same call again is refused again until a Read. A file the
 session has no current knowledge of (never read, or read only before it
-last changed) gets one and the same refusal whatever the `old_string`,
+last changed) that is not admitted above gets one and the same refusal
+whatever the `old_string`,
 whether the text occurs once, twice or not at all; the refusal of a file a
 Read deny rule or the project boundary protects therefore tells the model
 nothing about it. With current knowledge of part of the file, the refusal
