@@ -119,6 +119,8 @@ pub fn keyboard_idle_ms() -> Option<f64> {
 const NUMBER_FLOAT64: isize = 13;
 const TREE_MESSAGING_TIMEOUT_S: f32 = 1.0;
 const SCROLL_ACTION: &str = "AXScrollToVisible";
+const TREE_DEPTH_REACH: u32 = 128;
+const TREE_LIMIT_REACH: usize = 12_000;
 
 const EVENT_SOURCE_HID_SYSTEM_STATE: i32 = 1;
 const HID_EVENT_TAP: u32 = 0;
@@ -1236,7 +1238,7 @@ unsafe fn unique_element(pid: i32, wanted: &TreeElement, started: std::time::Ins
     let mut count = 0;
     let mut complete = true;
     while let Some((element, depth)) = stack.pop() {
-        if count >= 2000 || started.elapsed() > budget {
+        if count >= TREE_LIMIT_REACH || started.elapsed() > budget {
             complete = false;
             CFRelease(element);
             break;
@@ -1244,7 +1246,7 @@ unsafe fn unique_element(pid: i32, wanted: &TreeElement, started: std::time::Ins
         count += 1;
         let row = tree_element(element, depth, ptr::null());
         if matching_element(&row, wanted) { matches.push(CFRetain(element)); }
-        if depth < 32 {
+        if depth < TREE_DEPTH_REACH {
             let (children, unanswered) = ax_children_read(element);
             if unanswered { complete = false; }
             for child in children.into_iter().rev() { stack.push((child, depth + 1)); }
@@ -1283,7 +1285,7 @@ pub fn read_element(pid: i32, wanted: &TreeElement) -> Result<Option<crate::Elem
             let mut pending = vec![(CFRetain(selected), 0u32)];
             let mut rows = 0;
             while let Some((element, depth)) = pending.pop() {
-                if rows >= 2000 || started.elapsed() > budget || text.chars().count() > 20000 {
+                if rows >= TREE_LIMIT_REACH || started.elapsed() > budget || text.chars().count() > 20000 {
                     truncated = true;
                     CFRelease(element);
                     break;
@@ -1299,7 +1301,7 @@ pub fn read_element(pid: i32, wanted: &TreeElement) -> Result<Option<crate::Elem
                         _ => String::new(),
                     };
                     if !line.trim().is_empty() { if !text.is_empty() { text.push('\n'); } text.push_str(&line); }
-                    if depth < 32 {
+                    if depth < TREE_DEPTH_REACH {
                         for child in ax_children(element).into_iter().rev() { pending.push((child, depth + 1)); }
                     } else if ax_children_stand(element) { truncated = true; }
                 }
