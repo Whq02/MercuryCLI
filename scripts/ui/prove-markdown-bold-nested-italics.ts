@@ -71,7 +71,7 @@ const bytes = (source: string): string => applyMarkdown(source, 'dark', null, 10
 section('§1 a bold label that holds a nested italic and ends in punctuation is bold to its last mark')
 {
   const landed = md('- **Better code reading *(landed)*:** text')
-  check('the owner\'s first line: bold from "Better" to the colon, "(landed)" italic inside it, no asterisk left on screen', landed.text === '- Better code reading (landed): text' && landed.bold === 'Better code reading (landed):' && landed.italic === '(landed)', j(landed))
+  check('a bold label with an italic note before its colon: bold from "Better" to the colon, "(landed)" italic inside it, no asterisk left on screen', landed.text === '- Better code reading (landed): text' && landed.bold === 'Better code reading (landed):' && landed.italic === '(landed)', j(landed))
   for (const mark of [':', '.', ',', ';', '!', '?']) {
     const shown = md(`**a *(b)*${mark}** c`)
     check(`a nested italic that ends in a bracket, then ${j(mark)}, then the closing run`, shown.text === `a (b)${mark} c` && shown.bold === `a (b)${mark}` && shown.italic === '(b)', j(shown))
@@ -90,8 +90,8 @@ section('§1 a bold label that holds a nested italic and ends in punctuation is 
 
 section('§2 inline code and the nested italic both keep their own paint inside the bold')
 {
-  const edit = md('- **1-call `Edit` on unread files *(Row 163)*:** text')
-  check('the owner\'s second line: bold to the colon, `Edit` in the code colour, "(Row 163)" italic', edit.text === '- 1-call Edit on unread files (Row 163): text' && edit.bold === '1-call Edit on unread files (Row 163):' && edit.italic === '(Row 163)' && edit.tinted === 'Edit', j(edit))
+  const edit = md('- **1-call `Edit` on unread files *(local)*:** text')
+  check('a bold label that holds inline code and an italic note: bold to the colon, `Edit` in the code colour, "(local)" italic', edit.text === '- 1-call Edit on unread files (local): text' && edit.bold === '1-call Edit on unread files (local):' && edit.italic === '(local)' && edit.tinted === 'Edit', j(edit))
   const leading = md('**`Edit` first *(x)*:** y')
   check('inline code straight after the opening run', leading.text === 'Edit first (x): y' && leading.bold === 'Edit first (x):' && leading.tinted === 'Edit', j(leading))
   const trailing = md('**a *(b)*,`c`** d')
@@ -152,7 +152,7 @@ section('§5 the transcript: the Markdown row itself')
 {
   for (const [source, bold, italic] of [
     ['- **Better code reading *(landed)*:** text', 'Better code reading (landed):', '(landed)'],
-    ['- **1-call `Edit` on unread files *(Row 163)*:** text', '1-call Edit on unread files (Row 163):', '(Row 163)'],
+    ['- **1-call `Edit` on unread files *(local)*:** text', '1-call Edit on unread files (local):', '(local)'],
   ] as const) {
     const frame = await renderToAnsiString(React.createElement(AppStateProvider, { initialState: getDefaultAppState(), children: React.createElement(Markdown, { children: source }) }), 100)
     const shown = paint(frame)
