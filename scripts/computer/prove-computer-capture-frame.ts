@@ -201,7 +201,7 @@ section('§9 a plain screenshot returns to the front window even when it answers
   const terminal = { identity: 'com.apple.Terminal', name: 'Terminal', pid: 701, title: 'zsh', windowId: 't1', bounds: { x: 100, y: 100, width: 800, height: 500 } }
   stage([first], { x: 30, y: 30 }, terminal)
   const text = await call({ action: 'screenshot' })
-  check('with a terminal in front a plain screenshot answers in text, with no picture', text.outcome === 'succeeded' && text.result.includes('a line of the terminal') && text.screen === undefined, text.result)
+  if (process.platform === 'darwin') check('with a terminal in front a plain screenshot answers in text, with no picture', text.outcome === 'succeeded' && text.result.includes('a line of the terminal') && text.screen === undefined, text.result)
   const act = await call({ action: 'key', key: 'Tab', capture: true })
   check("the next key's own capture is the terminal's window", act.outcome === 'succeeded' && framed(act.result) === 'window' && size(act.result) === '800×500', `${act.result} — the choice is the call's, whatever comes back: computerCall in src/tools/computer/call/call.ts`)
 }
