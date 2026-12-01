@@ -19,9 +19,13 @@ export type AgentSource =
   | 'policySettings'
   | 'flagSettings'
 
+export type SchemaMode = 'permissive' | 'strict'
+
 type BaseAgentDefinition = {
   agentType: string
   whenToUse: string
+  outputSchema?: Record<string, unknown>
+  schemaMode?: SchemaMode
   tools?: string[]
   disallowedTools?: string[]
   skills?: string[]
