@@ -218,7 +218,7 @@ function onView(screens: ScreenFacts, window: DesktopBounds): DesktopBounds[] {
   return [screenUnder(screens, window)]
 }
 
-const contains = (frame: DesktopBounds, point: { x: number; y: number }): boolean => point.x >= frame.x && point.x < frame.x + frame.width && point.y >= frame.y && point.y < frame.y + frame.height
+export const contains = (frame: DesktopBounds, point: { x: number; y: number }): boolean => point.x >= frame.x && point.x < frame.x + frame.width && point.y >= frame.y && point.y < frame.y + frame.height
 
 function screenUnder(screens: ScreenFacts, bounds: DesktopBounds): DesktopBounds {
   let best: { area: number; frame: DesktopBounds } | null = null

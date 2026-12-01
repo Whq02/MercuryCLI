@@ -9,15 +9,19 @@ import type {
   DesktopModifier,
   DesktopPoint,
   DesktopTree,
+  DesktopTreeElement,
 } from '../../../integrations/desktop/driver.js'
 import { isKeyChordRefusal, parseKeyChord } from '../keyChord.js'
-import { targetWords, withOrdinal } from '../fastRoad.js'
+import { bearsPage, contains, readObservation, targetWords, withOrdinal } from '../fastRoad.js'
 import { dialogCounts, dialogKey } from '../waitCondition.js'
 import {
   FIELD_VALUE_CHARS,
   FILE_CLOSE_MS,
   FILE_DIALOG_MS,
   FILE_KEY_GAP_MS,
+  FILL_READ_GAP_MS,
+  FILL_READ_MS,
+  FILL_SELECT_MS,
   type Input,
   type ModelModifier,
   TREE_DEPTH_CAP,
@@ -240,8 +244,20 @@ async function performFile(driver: DesktopDriver, input: Input, plan: ActPlan, s
   return { ok: true, words: `file ${startWords(input)} ← ${basename(path)} → ${pointWords(plan.point!)}${scrolledWords(plan)} · the dialog opened and closed` }
 }
 
+function shown(text: string): string {
+  return JSON.stringify(text.length > FIELD_VALUE_CHARS ? `${text.slice(0, FIELD_VALUE_CHARS)}…` : text)
+}
+
 function valueWords(value: string | null): string {
-  return value === null ? 'value not read back' : `value ${JSON.stringify(value.length > FIELD_VALUE_CHARS ? `${value.slice(0, FIELD_VALUE_CHARS)}…` : value)}`
+  return value === null ? 'value not read back' : `value ${shown(value)}`
+}
+
+async function heldValue(driver: DesktopDriver, front: DesktopApplication, element: DesktopTreeElement, point: DesktopPoint, signal: AbortSignal): Promise<string | null> {
+  const focused = (await readObservation(driver, signal, false, undefined, front)).tree?.focused
+  if (focused && focused.value !== null && focused.value.length <= FIELD_VALUE_CHARS && focused.frame !== null && TEXT_ENTRY_ROLE.test(focused.role) && !focused.role.includes('Secure') && contains(focused.frame, point)) return focused.value
+  if (!driver.readElement) return null
+  const read = await driver.readElement(front, element, signal)
+  return read.ok && read.value ? read.value.text : null
 }
 
 async function performFill(driver: DesktopDriver, input: Input, plan: ActPlan, front: DesktopApplication, signal: AbortSignal): Promise<ActWords> {
@@ -254,14 +270,30 @@ async function performFill(driver: DesktopDriver, input: Input, plan: ActPlan, f
     if (set.set) return { ok: true, words: `fill ${startWords(input)} ← ${text.length} chars → ${valueWords(set.value)}${set.note ? ` · ${set.note}` : ''}${scrolledWords(plan)}` }
   }
   if ((await run.step(driver.click(plan.point!, 'left', 1, signal))) === null) return run.failed()
-  if (!(await run.tap(process.platform === 'darwin' ? 'cmd+a' : 'ctrl+a'))) return run.failed()
-  if ((await run.step(driver.typeText(text, {}, signal))) === null) return run.failed()
-  let value: string | null = null
-  if (driver.readElement) {
-    const read = await driver.readElement(front, element, signal)
-    if (read.ok && read.value) value = read.value.text
+  const chord = process.platform === 'darwin' ? 'cmd+a' : 'ctrl+a'
+  const typed = async (waitMs: number): Promise<{ held: string | null } | null> => {
+    if (!(await run.tap(chord))) return null
+    if (waitMs > 0) await sleep(waitMs, signal)
+    if ((await run.step(driver.typeText(text, {}, signal))) === null) return null
+    let held: string | null = null
+    await pollUntil(async () => {
+      held = await heldValue(driver, front, element, plan.point!, signal)
+      return held === text || held === null ? true : undefined
+    }, FILL_READ_GAP_MS, FILL_READ_MS, () => false, { signal, onAbort: () => false })
+    return { held }
   }
-  return { ok: true, words: `fill ${startWords(input)} ← ${text.length} chars by keystrokes → ${valueWords(value)}${scrolledWords(plan)}` }
+  const short = (held: string | null): held is string => held !== null && held !== '' && held !== text && text.endsWith(held)
+  const done = (held: string | null, how: string): ActWords => ({ ok: true, words: `fill ${startWords(input)} ← ${text.length} chars by keystrokes${how} → ${valueWords(held)}${scrolledWords(plan)}` })
+  const undone = (held: string, times: string): ActWords => ({ ok: false, aborted: false, text: `fill failed: ${shown(text)} was typed into ${startWords(input)} by keystrokes${times} and the field holds ${shown(held)}, the text without its start — click the field, then send key ${chord} and type the text as separate calls` })
+  const paged = process.platform === 'darwin' && (plan.beforeTree === undefined || bearsPage(front, plan.beforeTree) !== false)
+  const first = await typed(paged ? FILL_SELECT_MS : 0)
+  if (first === null) return run.failed()
+  const left = first.held
+  if (!short(left) || !/[\p{L}\p{N}]$/u.test(text.slice(0, -left.length))) return done(left, '')
+  if (/[\n\t]/.test(text)) return undone(left, '')
+  const second = await typed(FILL_SELECT_MS * 2)
+  if (second === null) return run.failed()
+  return short(second.held) && second.held !== left ? undone(second.held, ' twice') : done(second.held, `, twice (the first typing left ${shown(left)})`)
 }
 
 export async function performAct(driver: DesktopDriver, input: Input, plan: ActPlan, front: DesktopApplication, signal: AbortSignal): Promise<ActWords> {
