@@ -1,0 +1,239 @@
+import { z } from 'zod/v4'
+
+export const CREW_PAYLOAD_SCHEMA = 1
+export const CREW_PAYLOAD_KINDS = ['changed_symbols', 'test_results', 'diagnostics', 'lease_handoff', 'merge_verdict'] as const
+export type CrewPayloadKind = (typeof CREW_PAYLOAD_KINDS)[number]
+export const CREW_PAYLOAD_LIMITS = { count: 8, payloadBytes: 8192, totalBytes: 24576 } as const
+export const CREW_SYMBOL_KINDS = ['function', 'method', 'constructor', 'class', 'interface', 'type', 'enum', 'struct', 'trait', 'namespace', 'module', 'variable', 'constant', 'property', 'field', 'macro'] as const
+export const CREW_SYMBOL_ACTIONS = ['added', 'removed', 'modified', 'renamed'] as const
+export const CREW_MERGE_STATUSES = ['landed', 'set_aside', 'merge_blocked'] as const
+export const CREW_MERGE_REASONS = ['verify_failed', 'verify_timed_out', 'diagnostics', 'conflicts', 'reconcile_failed', 'outside_leases', 'leased_elsewhere', 'target_overlap', 'target_moved', 'target_busy', 'no_target', 'lane_unreadable', 'interrupted'] as const
+export const CREW_MERGE_STAGES = ['fast_forward', 'disjoint', 'line_merge', 'reconciled'] as const
+export const CREW_VERIFICATION_STATES = ['verified', 'unverified', 'failed', 'timed_out'] as const
+export const CREW_PAYLOAD_BOUNDS = { files: 32, symbolsPerFile: 48, failures: 20, errors: 40, unchecked: 16, paths: 64, conflicts: 64, sources: 8, command: 64 } as const
+
+const relativePath = z.string().min(1).max(512).refine(path => !path.startsWith('/') && !/^[A-Za-z]:[\\/]/.test(path) && !path.split(/[\\/]/).includes('..'), { error: 'write the path relative to the repository root, with no leading / and no ..' })
+const sha256 = z.string().regex(/^[a-f0-9]{64}$/, { error: 'write the 64 lowercase hex characters of the file content sha256' })
+const commitId = z.string().regex(/^[a-f0-9]{7,64}$/, { error: 'write a git commit id, 7 to 64 lowercase hex characters' })
+const treeId = z.string().regex(/^[a-f0-9]{40,64}$/, { error: 'write a git tree id, 40 to 64 lowercase hex characters' })
+const count = z.number().int().min(0)
+const lineNumber = z.number().int().min(1)
+const head = { schema: z.literal(CREW_PAYLOAD_SCHEMA) }
+
+const symbol = z.strictObject({
+  name: z.string().min(1).max(200),
+  kind: z.enum(CREW_SYMBOL_KINDS),
+  signature: z.string().max(400),
+  action: z.enum(CREW_SYMBOL_ACTIONS),
+  lineRange: z.tuple([lineNumber, lineNumber], { error: 'write [firstLine, lastLine], both 1-based' }),
+  previousName: z.string().min(1).max(200).optional(),
+  previousSignature: z.string().max(400).optional(),
+})
+const bodies = {
+  changed_symbols: z.strictObject({
+    ...head,
+    kind: z.literal('changed_symbols'),
+    base: commitId.optional(),
+    files: z.array(z.strictObject({ path: relativePath, sha256: sha256.nullable(), symbols: z.array(symbol).max(CREW_PAYLOAD_BOUNDS.symbolsPerFile), omittedSymbols: count.optional() })).min(1).max(CREW_PAYLOAD_BOUNDS.files),
+    omittedFiles: count.optional(),
+  }),
+  test_results: z.strictObject({
+    ...head,
+    kind: z.literal('test_results'),
+    runId: z.string().min(1).max(120),
+    framework: z.string().min(1).max(40),
+    passed: count,
+    failed: count,
+    skipped: count,
+    errored: count.optional(),
+    exitCode: z.number().int().nullable().optional(),
+    verdict: z.enum(['no-match', 'zero-run', 'uncollected']).optional(),
+    command: z.array(z.string().max(400)).max(CREW_PAYLOAD_BOUNDS.command).optional(),
+    tree: treeId.nullable().optional(),
+    failures: z.array(z.strictObject({ node: z.string().min(1).max(400), file: z.string().min(1).max(512).optional(), line: lineNumber.optional(), message: z.string().max(400), digest: z.string().regex(/^[a-f0-9]{16,64}$/, { error: 'write 16 to 64 lowercase hex characters of the sha256 of the whole failure message' }) })).max(CREW_PAYLOAD_BOUNDS.failures),
+    omittedFailures: count.optional(),
+  }),
+  diagnostics: z.strictObject({
+    ...head,
+    kind: z.literal('diagnostics'),
+    errors: z.array(z.strictObject({ path: relativePath, line: lineNumber, code: z.string().min(1).max(80).optional(), message: z.string().min(1).max(400), source: z.string().min(1).max(80).optional() })).max(CREW_PAYLOAD_BOUNDS.errors),
+    omittedErrors: count.optional(),
+    checked: count.optional(),
+    unchecked: z.array(relativePath).max(CREW_PAYLOAD_BOUNDS.unchecked).optional(),
+  }),
+  lease_handoff: z.strictObject({
+    ...head,
+    kind: z.literal('lease_handoff'),
+    paths: z.array(relativePath).min(1).max(CREW_PAYLOAD_BOUNDS.paths),
+    fromAgent: z.string().min(1).max(160),
+    toAgent: z.string().min(1).max(160),
+    commitSha: commitId.nullable(),
+  }),
+  merge_verdict: z.strictObject({
+    ...head,
+    kind: z.literal('merge_verdict'),
+    laneId: z.string().min(1).max(160),
+    status: z.enum(CREW_MERGE_STATUSES),
+    reason: z.enum(CREW_MERGE_REASONS).optional(),
+    target: z.string().min(1).max(200).optional(),
+    baseSha: commitId.optional(),
+    laneTip: commitId.optional(),
+    commitSha: commitId.optional(),
+    laneBranch: z.string().min(1).max(200).optional(),
+    stage: z.enum(CREW_MERGE_STAGES).optional(),
+    conflicts: z.array(z.strictObject({ path: relativePath, regions: count.optional() })).max(CREW_PAYLOAD_BOUNDS.conflicts).optional(),
+    paths: z.array(relativePath).max(CREW_PAYLOAD_BOUNDS.paths).optional(),
+    omittedPaths: count.optional(),
+    verification: z.strictObject({ state: z.enum(CREW_VERIFICATION_STATES), command: z.string().min(1).max(400).optional(), exitCode: z.number().int().nullable().optional(), durationMs: count.optional(), diagnostics: count.optional(), outputTail: z.string().max(600).optional() }).optional(),
+    reconciler: z.strictObject({ ran: z.boolean() }).optional(),
+    waitedMs: count.optional(),
+    next: z.string().min(1).max(300).optional(),
+  }),
+} as const
+
+type AnyBody = { [P in CrewPayloadKind]: z.infer<(typeof bodies)[P]> }[CrewPayloadKind]
+type DeclaredStamp = { origin: 'declared' }
+type ObservedStamp = { origin: 'observed'; source: string[] }
+declare const sealed: unique symbol
+type Sealed = { readonly [sealed]: 'crew-payload' }
+type Each<Body, Stamp> = Body extends unknown ? Body & Stamp : never
+export type CrewPayloadBody<K extends CrewPayloadKind = CrewPayloadKind> = Extract<AnyBody, { kind: K }>
+export type CrewPayload<K extends CrewPayloadKind = CrewPayloadKind> = Extract<Each<AnyBody, DeclaredStamp | ObservedStamp>, { kind: K }>
+export type DeclaredPayload<K extends CrewPayloadKind = CrewPayloadKind> = Extract<Each<AnyBody, DeclaredStamp & Sealed>, { kind: K }>
+export type ObservedPayload<K extends CrewPayloadKind = CrewPayloadKind> = Extract<Each<AnyBody, ObservedStamp & Sealed>, { kind: K }>
+export type SealedPayload = DeclaredPayload | ObservedPayload
+export type CrewPayloadRefusal = { ok: false; reason: string }
+
+const UNDERSTOOD = `this Mercury understands schema ${CREW_PAYLOAD_SCHEMA} with kinds ${CREW_PAYLOAD_KINDS.join(', ')}`
+const utf8Bytes = (text: string): number => Buffer.byteLength(text, 'utf8')
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isKind = (value: unknown): value is CrewPayloadKind => typeof value === 'string' && (CREW_PAYLOAD_KINDS as readonly string[]).includes(value)
+
+function fieldPath(where: string, path: readonly PropertyKey[]): string {
+  return path.reduce<string>((spelled, key) => typeof key === 'number' ? `${spelled}[${key}]` : `${spelled}.${String(key)}`, where)
+}
+
+function issueWords(where: string, issue: z.core.$ZodIssue): string {
+  if (issue.code === 'unrecognized_keys') {
+    const stamped = issue.keys.filter(key => key === 'origin' || key === 'source')
+    const unknown = issue.keys.filter(key => key !== 'origin' && key !== 'source')
+    const at = fieldPath(where, issue.path)
+    return [
+      ...(stamped.length ? [`${stamped.map(key => `${at}.${key}`).join(' and ')}: remove ${stamped.length === 1 ? 'it' : 'them'}; Mercury stamps origin itself, and a payload you write is recorded as declared`] : []),
+      ...(unknown.length ? [`${unknown.map(key => `${at}.${key}`).join(', ')}: not a field of this kind; remove ${unknown.length === 1 ? 'it' : 'them'}`] : []),
+    ].join('; ')
+  }
+  return `${fieldPath(where, issue.path)}: ${issue.message}`
+}
+
+export function parseCrewPayloadBody(where: string, value: unknown): { ok: true; body: CrewPayloadBody } | CrewPayloadRefusal {
+  if (!isRecord(value)) return { ok: false, reason: `${where}: write an object {schema: ${CREW_PAYLOAD_SCHEMA}, kind, ...}; ${UNDERSTOOD}` }
+  if (value.schema !== CREW_PAYLOAD_SCHEMA) return { ok: false, reason: `${where}.schema is ${JSON.stringify(value.schema) ?? 'missing'}; ${UNDERSTOOD}. Resend it as schema ${CREW_PAYLOAD_SCHEMA}, or put what it cannot hold in the message text` }
+  if (!isKind(value.kind)) return { ok: false, reason: `${where}.kind is ${JSON.stringify(value.kind) ?? 'missing'}; ${UNDERSTOOD}. Use one of those kinds, or put the rest in the message text` }
+  const parsed = bodies[value.kind].safeParse(value)
+  if (!parsed.success) return { ok: false, reason: parsed.error.issues.slice(0, 6).map(issue => issueWords(where, issue)).join('; ') }
+  return { ok: true, body: parsed.data }
+}
+
+export function crewPayloadLimitRefusal(payloads: readonly CrewPayload[], where = 'payloads'): string | null {
+  if (payloads.length > CREW_PAYLOAD_LIMITS.count) return `${where} holds ${payloads.length} records; the limit is ${CREW_PAYLOAD_LIMITS.count} per post or message. Send the rest in a second one`
+  let total = 0
+  for (const [index, payload] of payloads.entries()) {
+    const bytes = utf8Bytes(JSON.stringify(payload))
+    if (bytes > CREW_PAYLOAD_LIMITS.payloadBytes) return `${where}[${index}] is ${bytes} bytes as JSON; the limit is ${CREW_PAYLOAD_LIMITS.payloadBytes} bytes per record. Keep the entries the receiver must act on and count the rest in its omitted field`
+    total += bytes
+  }
+  return total > CREW_PAYLOAD_LIMITS.totalBytes ? `${where} is ${total} bytes as JSON; the limit is ${CREW_PAYLOAD_LIMITS.totalBytes} bytes per post or message. Send fewer records, or split them over two` : null
+}
+
+export function declaredPayloads(input: unknown, where = 'payloads'): { ok: true; payloads: DeclaredPayload[] } | CrewPayloadRefusal {
+  if (input === undefined) return { ok: true, payloads: [] }
+  if (!Array.isArray(input)) return { ok: false, reason: `${where}: write an array of records, each {schema: ${CREW_PAYLOAD_SCHEMA}, kind, ...}` }
+  if (input.length > CREW_PAYLOAD_LIMITS.count) return { ok: false, reason: `${where} holds ${input.length} records; the limit is ${CREW_PAYLOAD_LIMITS.count} per post or message. Send the rest in a second one` }
+  const payloads: DeclaredPayload[] = []
+  for (const [index, value] of input.entries()) {
+    const parsed = parseCrewPayloadBody(`${where}[${index}]`, value)
+    if (!parsed.ok) return parsed
+    const { schema, kind, ...rest } = parsed.body
+    payloads.push({ schema, kind, origin: 'declared', ...rest } as DeclaredPayload)
+  }
+  const over = crewPayloadLimitRefusal(payloads, where)
+  return over === null ? { ok: true, payloads } : { ok: false, reason: over }
+}
+
+export const CREW_PAYLOADS_FIELD_WORDS = `Typed records the receiver can act on without re-deriving them, at most ${CREW_PAYLOAD_LIMITS.count}, each {schema: ${CREW_PAYLOAD_SCHEMA}, kind, ...}: changed_symbols {files: [{path, sha256, symbols: [{name, kind, signature, action, lineRange}]}]} · test_results {runId, framework, passed, failed, skipped, failures: [{node, file, line, message, digest}]} · diagnostics {errors: [{path, line, code, message, source}]} · lease_handoff {paths, fromAgent, toAgent, commitSha} · merge_verdict {laneId, status, commitSha, conflicts}. A record you write is delivered as declared; origin is stamped by Mercury and is refused in input.`
+
+export function crewPayloadsField() {
+  return z.array(z.looseObject({ schema: z.number(), kind: z.string() })).optional().describe(CREW_PAYLOADS_FIELD_WORDS)
+}
+
+const short = (hex: string, length = 10): string => hex.slice(0, length)
+const SIGIL: Record<(typeof CREW_SYMBOL_ACTIONS)[number], string> = { added: '+', removed: '-', modified: '~', renamed: '>' }
+const more = (omitted: number | undefined, noun: string): string[] => omitted ? [`  … ${omitted} more ${noun}`] : []
+
+function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
+  if (payload.kind === 'changed_symbols') {
+    return {
+      head: payload.base === undefined ? '' : `since ${short(payload.base)}`,
+      rows: [
+        ...payload.files.flatMap(file => [
+          `  ${file.path} ${file.sha256 === null ? 'deleted' : `sha256 ${short(file.sha256, 12)}`}`,
+          ...file.symbols.map(entry => `    ${SIGIL[entry.action]} ${entry.kind} ${entry.previousName === undefined ? '' : `${entry.previousName} -> `}${entry.name} @${entry.lineRange[0]}-${entry.lineRange[1]}${entry.signature === '' || entry.signature === entry.name ? '' : ` :: ${entry.signature}`}${entry.previousSignature === undefined ? '' : ` (was: ${entry.previousSignature})`}`),
+          ...more(file.omittedSymbols, 'symbols').map(row => `  ${row}`),
+        ]),
+        ...more(payload.omittedFiles, 'files'),
+      ],
+    }
+  }
+  if (payload.kind === 'test_results') {
+    const facts = [
+      `${payload.framework}: ${payload.passed} passed, ${payload.failed} failed, ${payload.skipped} skipped${payload.errored ? `, ${payload.errored} errored` : ''}`,
+      ...(payload.verdict === undefined ? [] : [payload.verdict]),
+      ...(payload.exitCode === undefined ? [] : [`exit ${payload.exitCode ?? 'none'}`]),
+      ...(payload.tree === undefined ? [] : [`tree ${payload.tree === null ? 'unknown' : short(payload.tree)}`]),
+      ...(payload.command === undefined ? [] : [`ran ${payload.command.join(' ')}`]),
+    ]
+    return {
+      head: `${payload.runId} ${facts.join('; ')}`,
+      rows: [...payload.failures.map(failure => `  FAIL ${failure.node}${failure.file === undefined ? '' : ` (${failure.file}${failure.line === undefined ? '' : `:${failure.line}`})`} #${failure.digest}: ${failure.message}`), ...more(payload.omittedFailures, 'failures')],
+    }
+  }
+  if (payload.kind === 'diagnostics') {
+    const total = payload.errors.length + (payload.omittedErrors ?? 0)
+    return {
+      head: `${total} ${total === 1 ? 'error' : 'errors'}${payload.checked === undefined ? '' : ` in ${payload.checked} checked ${payload.checked === 1 ? 'file' : 'files'}`}${payload.unchecked?.length ? `; no report yet for ${payload.unchecked.join(', ')}` : ''}`,
+      rows: [...payload.errors.map(error => `  ${error.path}:${error.line}${error.code === undefined ? '' : ` ${error.code}`}${error.source === undefined ? '' : ` (${error.source})`}: ${error.message}`), ...more(payload.omittedErrors, 'errors')],
+    }
+  }
+  if (payload.kind === 'lease_handoff') {
+    return { head: `${payload.fromAgent} -> ${payload.toAgent}${payload.commitSha === null ? '' : ` at ${short(payload.commitSha)}`}: ${payload.paths.join(', ')}`, rows: [] }
+  }
+  const verification = payload.verification
+  const proof = verification === undefined ? [] : [`${verification.state}${verification.command === undefined ? '' : ` by ${verification.command}`}${verification.exitCode === undefined ? '' : `: exit ${verification.exitCode ?? 'none'}`}${verification.durationMs === undefined ? '' : ` in ${verification.durationMs}ms`}${verification.diagnostics === undefined ? '' : `, ${verification.diagnostics} diagnostics`}`]
+  return {
+    head: [
+      `${payload.laneId} ${payload.status}${payload.reason === undefined ? '' : ` ${payload.reason}`}${payload.commitSha === undefined ? '' : ` ${short(payload.commitSha)}`}${payload.target === undefined ? '' : ` on ${payload.target}`}${payload.stage === undefined ? '' : ` (${payload.stage})`}`,
+      ...proof,
+      ...(payload.reconciler?.ran ? ['a reconciler round ran'] : []),
+      ...(payload.laneBranch === undefined ? [] : [`work kept on ${payload.laneBranch}${payload.laneTip === undefined ? '' : ` at ${short(payload.laneTip)}`}`]),
+      ...(payload.next === undefined ? [] : [`next: ${payload.next}`]),
+    ].join('; '),
+    rows: [
+      ...(payload.conflicts ?? []).map(conflict => `  conflict ${conflict.path}${conflict.regions === undefined ? '' : ` (${conflict.regions} ${conflict.regions === 1 ? 'region' : 'regions'})`}`),
+      ...(payload.paths?.length ? [`  paths: ${payload.paths.join(', ')}${payload.omittedPaths ? ` and ${payload.omittedPaths} more` : ''}`] : []),
+      ...(verification?.outputTail ? verification.outputTail.split('\n').map(line => `  | ${line}`) : []),
+    ],
+  }
+}
+
+export const CREW_PAYLOADS_LEGEND = 'payloads (observed: recorded by Mercury; declared: the sender says so):'
+
+export function renderCrewPayload(payload: CrewPayload): string {
+  const { head, rows } = bodyLines(payload)
+  const stamp = payload.origin === 'observed' ? `observed ${payload.source.join(' ')}` : 'declared'
+  return [`[${payload.kind} ${stamp}]${head === '' ? '' : ` ${head}`}`, ...rows].join('\n')
+}
+
+export function renderCrewPayloads(payloads: readonly CrewPayload[]): string {
+  return payloads.length === 0 ? '' : [CREW_PAYLOADS_LEGEND, ...payloads.map(renderCrewPayload)].join('\n')
+}
