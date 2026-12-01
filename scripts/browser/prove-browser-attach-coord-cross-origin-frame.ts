@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
 
-const { ROOT, check, finish, lead, pageOf, permission, requireBrowser, run, section, serve } = await import('./harness.ts')
+const { ROOT, check, finish, lead, pageOf, permission, requireBrowser, run, section, serve, userTab } = await import('./harness.ts')
 
 await requireBrowser()
 const { resolveBrowser } = await import(join(ROOT, 'src/integrations/browser/browserResolver.ts'))
@@ -81,11 +81,7 @@ const socket = await new Promise<string>((done, fail) => {
 })
 const endpoint = `http://127.0.0.1:${new URL(socket).port}`
 
-await fetch(`${endpoint}/json/new?${A.origin}/host`, { method: 'PUT' })
-await until(async () => {
-  const list = (await (await fetch(`${endpoint}/json/list`)).json()) as Array<{ type: string; url: string }>
-  return list.some(t => t.type === 'page' && t.url.startsWith(`${A.origin}/host`))
-})
+await userTab(endpoint, `${A.origin}/host`, 'host-a')
 
 try {
   section('O-10: coordinate click and press on an approved page must not act inside an unapproved cross-origin iframe')

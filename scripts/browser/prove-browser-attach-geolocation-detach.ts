@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import puppeteer from 'puppeteer-core'
 import { removeScratch } from '../lib/removeScratch.ts'
 
-const { ROOT, check, finish, lead, pageOf, permission, requireBrowser, run, section, serve } = await import('./harness.ts')
+const { ROOT, check, finish, lead, pageOf, permission, requireBrowser, run, section, serve, userTab } = await import('./harness.ts')
 
 await requireBrowser()
 const { resolveBrowser } = await import(join(ROOT, 'src/integrations/browser/browserResolver.ts'))
@@ -20,15 +20,6 @@ const B = await serve(0, (_req: http.IncomingMessage, res: http.ServerResponse) 
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
   res.end('<!doctype html><title>geo-b</title><p>origin B</p>')
 })
-
-const until = async (ok: () => boolean | Promise<boolean>, ms = 5000): Promise<boolean> => {
-  const end = Date.now() + ms
-  while (Date.now() < end) {
-    if (await ok()) return true
-    await new Promise(done => setTimeout(done, 50))
-  }
-  return ok()
-}
 
 const resolved: { executablePath: string } = resolveBrowser()
 const profile = mkdtempSync(join(tmpdir(), 'mercury-attach-o12-'))
@@ -49,11 +40,7 @@ const socket = await new Promise<string>((done, fail) => {
 })
 const endpoint = `http://127.0.0.1:${new URL(socket).port}`
 
-await fetch(`${endpoint}/json/new?${A.origin}/geo`, { method: 'PUT' })
-await until(async () => {
-  const list = (await (await fetch(`${endpoint}/json/list`)).json()) as Array<{ type: string; url: string }>
-  return list.some(t => t.type === 'page' && t.url.startsWith(`${A.origin}/geo`))
-})
+await userTab(endpoint, `${A.origin}/geo`, 'geo-a')
 
 let desk: Awaited<ReturnType<typeof puppeteer.connect>> | null = null
 try {

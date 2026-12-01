@@ -15,9 +15,15 @@ const handler = (other: string) => (req: import('node:http').IncomingMessage, re
 }
 const A = await serve(27287, handler(b))
 const B = await serve(27288, handler(a))
-await run({ op: 'open', url: `${a}/private` })
+const opens = [await run({ op: 'open', url: `${a}/private` })]
+const end = Date.now() + 30_000
+for (let asked = 1; Date.now() < end && !(await run({ op: 'info' })).result.includes(`net::ERR_INVALID_AUTH_CREDENTIALS at ${a}/private`); asked++) {
+  await new Promise(done => setTimeout(done, 50))
+  if (asked % 20 === 0) opens.push(await run({ op: 'open', url: `${a}/private` }))
+}
+if (opens.length > 1) console.log(`the refused navigation was not on record a second after its open: ${a}/private was opened ${opens.length} times`)
 const combined = await run({ op: 'viewport', emulation: { device: 'Pixel 5', credentials: { username: 'reader', password } } })
-check('credentials are live before the same call reloads for its device', combined.outcome === 'succeeded' && pageOf().url() === `${a}/private` && !combined.result.includes('site did not load'), combined.result)
+check('credentials are live before the same call reloads for its device', combined.outcome === 'succeeded' && pageOf().url() === `${a}/private` && !combined.result.includes('site did not load'), `${combined.result} | the open before it: ${opens.at(-1)!.result}`)
 if (pageOf().url().startsWith('chrome-error:')) await run({ op: 'reload' })
 check('the bound origin receives its credentials', A.hits.some(hit => hit.headers.authorization === basic))
 for (const path of ['/embedded', '/redirect']) {
