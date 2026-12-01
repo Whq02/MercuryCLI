@@ -5,6 +5,7 @@ import { createUserMessage, extractTextContent } from '../../engine/messages/mes
 import { isSyntheticApiErrorMessage } from '../../engine/message-shapes/factories.js'
 import type { SchemaMode } from '../../crew/agents/agentDefinition.js'
 import type { ContractSource, ResultStatus, StructuredContract } from '../structured-output/contract.js'
+import { isCrewmateOutcome, type CrewmateOutcome } from '../structured-output/crewmateOutcome.js'
 
 export const NO_STRUCTURED_YIELD = `no structured yield: the crewmate never called ${STRUCTURED_OUTPUT_TOOL_NAME} with a conforming payload`
 export const FAILED_STRUCTURED_YIELD = `the last ${STRUCTURED_OUTPUT_TOOL_NAME} call failed schema validation`
@@ -245,6 +246,10 @@ export function structuredResultBlock(structured: Pick<StructuredFacts, 'data' |
   const status = structuredStatusOf(structured)
   const body = status === 'valid' || status === 'repaired' ? (JSON.stringify(structured.data) ?? 'null') : structuredMissWords(status, structured.error ?? '', structured.mode)
   return `<${STRUCTURED_TAG} status="${status}">\n${body.replaceAll(`</${STRUCTURED_TAG}`, `<\\/${STRUCTURED_TAG}`)}\n</${STRUCTURED_TAG}>`
+}
+
+export function declaredOutcomeOf(structured: StructuredFacts | undefined): CrewmateOutcome | undefined {
+  return structured !== undefined && structured.source === 'built-in' && isCrewmateOutcome(structured.data) ? structured.data : undefined
 }
 
 export function structuredBlockShown(structured: StructuredFacts | undefined): structured is StructuredFacts {

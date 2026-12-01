@@ -86,7 +86,8 @@ import type { CanUseToolFn } from '../kit/tool.js'
 import { CREWMATE_TOOL_NAME, MERCURY_SCOUT_AGENT_TYPE } from '../kit/names/crewmate.js'
 import type { AgentDefinition, SchemaMode } from '../../crew/agents/agentDefinition.js'
 import type { ContractSource } from '../structured-output/contract.js'
-import { beforeRepairTurns, settleStructuredYield, structuredBlockShown, structuredFactsOf, structuredResultBlock, yieldReplyText } from './structuredResult.js'
+import { beforeRepairTurns, declaredOutcomeOf, settleStructuredYield, structuredBlockShown, structuredFactsOf, structuredResultBlock, yieldReplyText } from './structuredResult.js'
+import type { CrewmateOutcome } from '../structured-output/crewmateOutcome.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
@@ -610,12 +611,19 @@ export function extractPartialResult(
   return undefined
 }
 
+export function declaredField(structured: CrewmateToolResult['structured']): { declared?: CrewmateOutcome } {
+  const declared = declaredOutcomeOf(structured)
+  return declared !== undefined ? { declared } : {}
+}
+
 export async function partialResultEnvelopeBlock(args: {
   agentId: string
   agentType: string
   status: 'failed' | 'stopped'
   partialText: string | undefined
   usage: { totalTokens: number; toolUseCount: number; durationMs: number }
+  messages: readonly Message[]
+  structuredSpec: StructuredSpec | undefined
 }): Promise<string | undefined> {
   try {
     const { buildCrewmateResultEnvelope, formatEnvelopeBlock } = await import(
@@ -627,6 +635,7 @@ export async function partialResultEnvelopeBlock(args: {
         agentType: args.agentType,
         status: args.status,
         finalText: args.partialText ?? '',
+        ...declaredField(args.structuredSpec !== undefined ? structuredFactsOf(settleStructuredYield(args.messages), args.structuredSpec) : undefined),
         usage: args.usage,
       }),
     )
@@ -1108,6 +1117,8 @@ async function settleAbortedRun(
     status: 'stopped',
     partialText: partialResult,
     usage: { totalTokens: usage.totalTokens, toolUseCount: usage.toolUses, durationMs: usage.durationMs },
+    messages: accumulated,
+    structuredSpec: metadata.structuredSpec,
   })
   enqueueCrewmateNotification(stoppedNoticeOf(args, { partialResult, usage, accumulated, stopReason, stopStatusWord, worktreeResult, envelopeBlock }))
   noticesOwed.delete(owedKey)
@@ -1133,7 +1144,7 @@ async function settleErroredRun(args: AsyncCrewmateLifecycleArgs, streamError: u
   if (!overloadSuppressesNotice) {
     const partialResult = extractPartialResult(accumulated)
     const usage = { totalTokens: getTokenCountFromTracker(tracker), toolUses: tracker.toolUseCount, durationMs: Date.now() - metadata.startTime }
-    const envelopeBlock = await partialResultEnvelopeBlock({ agentId: taskId, agentType: metadata.agentType, status: 'failed', partialText: partialResult, usage: { totalTokens: usage.totalTokens, toolUseCount: usage.toolUses, durationMs: usage.durationMs } })
+    const envelopeBlock = await partialResultEnvelopeBlock({ agentId: taskId, agentType: metadata.agentType, status: 'failed', partialText: partialResult, usage: { totalTokens: usage.totalTokens, toolUseCount: usage.toolUses, durationMs: usage.durationMs }, messages: accumulated, structuredSpec: metadata.structuredSpec })
     enqueueCrewmateNotification(failedNoticeOf(args, { errMsg, overload, partialResult, usage, accumulated, worktreeResult, envelopeBlock }))
   }
   noticesOwed.delete(owedKey)
@@ -1210,7 +1221,7 @@ async function settleFinishedRun(args: AsyncCrewmateLifecycleArgs, result: Crewm
     try {
       const { buildCrewmateResultEnvelope, formatEnvelopeBlock } = await import('../../crew/agent-results/normalize.js')
       envelopeBlock = formatEnvelopeBlock(
-        await buildCrewmateResultEnvelope({ agentId: taskId, agentType: metadata.agentType, status: envelopeStatus, finalText: finalMessage, usage: { totalTokens: getTokenCountFromTracker(tracker), toolUseCount: result.totalToolUseCount, durationMs: result.totalDurationMs } }),
+        await buildCrewmateResultEnvelope({ agentId: taskId, agentType: metadata.agentType, status: envelopeStatus, finalText: finalMessage, ...declaredField(result.structured), usage: { totalTokens: getTokenCountFromTracker(tracker), toolUseCount: result.totalToolUseCount, durationMs: result.totalDurationMs } }),
       )
     } catch (error) {
       passedOver(error)
