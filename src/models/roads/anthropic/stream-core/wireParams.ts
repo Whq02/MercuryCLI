@@ -5,7 +5,8 @@ import { applyThinkingBinding, thinkingPrefixDigest } from '../thinkingBinding.j
 import { applyThinkingDisplay } from '../thinkingDisplay.js'
 import { logForDebugging } from 'src/platform/logs/debugLog.js'
 import type { ThinkingConfig } from 'src/models/effort/thinking.js'
-import { foldToolChoiceForModel, getContextWindowForModel, modelSupportsAdaptiveThinking, modelSupportsMessageEffort, modelSupportsThinking, modelThinkingOffIsBetweenTools } from 'src/models/facts/capabilities.js'
+import { getContextWindowForModel, modelSupportsAdaptiveThinking, modelSupportsMessageEffort, modelSupportsThinking, modelThinkingOffIsBetweenTools } from 'src/models/facts/capabilities.js'
+import { settleToolChoice } from '../../toolRules.js'
 import { ANTHROPIC_IMAGE_LIMITS } from '../../mediaLimits.js'
 import { getAttributionHeader } from '../../attributionHeader.js'
 import { declareLawfulPrefixChange } from '../../lawfulPrefixChange.js'
@@ -127,10 +128,21 @@ export function wireParamsFor(call: CallState, wire: WireInputs): (context: Retr
 
     const emitBetas = requestBetas.length > 0
 
-    const foldedToolChoice = foldToolChoiceForModel(wire.options.model, wire.options.toolChoice)
-    if (foldedToolChoice !== wire.options.toolChoice) {
-      logForDebugging(`forced tool_choice folded to auto for ${wire.options.model} (the model rejects forced tool choice)`)
-    }
+    const askedToolChoice = wire.options.toolChoice
+    const settledToolChoice = settleToolChoice<BetaMessageStreamParams['tool_choice']>({
+      route: 'anthropic',
+      ask: askedToolChoice,
+      facts: { model: wire.options.model, thinking: thinkingAsked },
+      shapes: {
+        auto: askedToolChoice?.type === 'auto' ? askedToolChoice : askedToolChoice === undefined ? undefined : { type: 'auto' },
+        none: { type: 'none' },
+        named: name => (askedToolChoice?.type === 'tool' ? askedToolChoice : { type: 'tool', name }),
+      },
+      report: verdict => {
+        if (!verdict.forced) logForDebugging(`forced tool_choice folded to auto for ${wire.options.model} (${verdict.why})`)
+        wire.options.onToolChoiceSettled?.(verdict)
+      },
+    })
 
     let wirePrefix: WirePrefixParts = {
       system,
@@ -158,7 +170,7 @@ export function wireParamsFor(call: CallState, wire: WireInputs): (context: Retr
       messages: wireMessages,
       system: wirePrefix.system as BetaMessageStreamParams['system'],
       tools: wirePrefix.tools as BetaMessageStreamParams['tools'],
-      tool_choice: foldedToolChoice,
+      tool_choice: settledToolChoice,
       ...(emitBetas ? { betas: requestBetas } : {}),
       metadata: getAPIMetadata(),
       max_tokens: maxTokens,
