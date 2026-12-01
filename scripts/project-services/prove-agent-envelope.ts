@@ -8,10 +8,10 @@ import { join } from 'node:path'
 process.env.MERCURY_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'vanguard-envelope-'))
 delete process.env.MERCURY_CHANGE_RECEIPTS
 
-const { buildCrewmateResultEnvelope, formatEnvelopeBlock, parseDeclaration } = await import(
+const { buildCrewmateResultEnvelope, formatEnvelopeBlock } = await import(
   '../../src/crew/agent-results/normalize.ts'
 )
-const { ENVELOPE_DOCTRINE } = await import('../../src/crew/agent-results/contracts.ts')
+const { savedCloseNoteIn } = await import('../../src/screen/messages/savedCloseNote.ts')
 const { attachCrewmateEnvelope, envelopeFor } = await import(
   '../../src/crew/agent-results/ingest.ts'
 )
@@ -83,14 +83,15 @@ section('N. normalizer laws')
 
   const declaredText =
     'Long prose here.\n<mercury-envelope>{"summary":"declared summary","findings":["f1"],"unresolved":["u1"],"recommendedNextAction":"merge it"}</mercury-envelope>'
-  const parsed = parseDeclaration(declaredText)
-  check('N2a parseDeclaration strips the block from prose',
+  const parsed = savedCloseNoteIn(declaredText)
+  check('N2a savedCloseNoteIn strips the block of a transcript saved by 1.1.2 from its prose',
     parsed.declared?.summary === 'declared summary' && parsed.prose === 'Long prose here.',
-    `declared summary ${parsed.declared?.summary} · prose ${JSON.stringify(parsed.prose)} · fix parseDeclaration in src/crew/agent-results/normalize.ts`)
+    `declared summary ${parsed.declared?.summary} · prose ${JSON.stringify(parsed.prose)} · fix savedCloseNoteIn in src/screen/messages/savedCloseNote.ts`)
   const declared = await buildCrewmateResultEnvelope({
     agentId: AGENT_ID,
     status: 'completed',
-    finalText: declaredText,
+    finalText: 'Long prose here.',
+    declared: { summary: 'declared summary', findings: ['f1'], unresolved: ['u1'], recommendedNextAction: 'merge it' },
   })
   check('N2b declared fields ride the envelope',
     declared.summary === 'declared summary' &&
@@ -98,26 +99,6 @@ section('N. normalizer laws')
     declared.unresolved[0] === 'u1' &&
     declared.recommendedNextAction === 'merge it',
     `${JSON.stringify(declared)} · fix how buildAgentResultEnvelope in src/crew/agent-results/normalize.ts carries the declared fields`)
-
-  const malformed = await buildCrewmateResultEnvelope({
-    agentId: AGENT_ID,
-    status: 'completed',
-    finalText: 'Prose stands.\n<mercury-envelope>{not json at all</mercury-envelope>',
-  })
-  check('N3 malformed declaration: artifact ref preserved + prose fallback',
-    malformed.malformedDeclarationRef?.startsWith('mercury://artifact/agent-results/') === true &&
-    malformed.summary === 'Prose stands.' &&
-    malformed.artifacts.length === 1,
-    `ref ${malformed.malformedDeclarationRef} · summary ${JSON.stringify(malformed.summary)} · artifacts ${malformed.artifacts.length} · fix the malformed-declaration branch of buildAgentResultEnvelope in src/crew/agent-results/normalize.ts`)
-
-  const extraKeys = await buildCrewmateResultEnvelope({
-    agentId: AGENT_ID,
-    status: 'completed',
-    finalText: 'P.\n<mercury-envelope>{"summary":"s","invented_field":true}</mercury-envelope>',
-  })
-  check('N4 unknown declaration keys refuse (strict) and preserve the raw',
-    extraKeys.malformedDeclarationRef !== undefined && extraKeys.summary === 'P.',
-    `ref ${extraKeys.malformedDeclarationRef} · summary ${JSON.stringify(extraKeys.summary)} · parseDeclaration in src/crew/agent-results/normalize.ts must refuse unknown keys`)
 }
 
 section('O. observed truth — the observer, never prose')
@@ -132,8 +113,8 @@ section('O. observed truth — the observer, never prose')
   const env = await buildCrewmateResultEnvelope({
     agentId: AGENT_ID,
     status: 'completed',
-    finalText:
-      'I changed /tmp/prose-claim.ts and ran everything green.\n<mercury-envelope>{"summary":"work done","checks":["scripts/lsp","scripts/never-ran"]}</mercury-envelope>',
+    finalText: 'I changed /tmp/prose-claim.ts and ran everything green.',
+    declared: { summary: 'work done', checks: ['scripts/lsp', 'scripts/never-ran'] },
   })
   check('O1 changedPaths are the observed receipts only (prose claims mint nothing)',
     env.changedPaths.length === 2 &&
@@ -171,7 +152,8 @@ section('P. a second seat in the same project reports only the checks its own ru
   const idle = await buildCrewmateResultEnvelope({
     agentId: FRESH_ID,
     status: 'completed',
-    finalText: 'Read the brief; ran nothing.\n<mercury-envelope>{"summary":"read only"}</mercury-envelope>',
+    finalText: 'Read the brief; ran nothing.',
+    declared: { summary: 'read only' },
   })
   check('P2 a seat that ran no check reports no check — the persisted project history is not its observed checks',
     idle.checks.length === 0, idle.checks.map(c => `${c.name}:${c.state}`).join(' · ') + ' · buildAgentResultEnvelope in src/crew/agent-results/normalize.ts must list only checks the seat itself ran')
@@ -179,7 +161,8 @@ section('P. a second seat in the same project reports only the checks its own ru
   const own = await buildCrewmateResultEnvelope({
     agentId: FRESH_ID,
     status: 'completed',
-    finalText: 'Ran one proof.\n<mercury-envelope>{"summary":"one proof","checks":["prove-output-bounds"]}</mercury-envelope>',
+    finalText: 'Ran one proof.',
+    declared: { summary: 'one proof', checks: ['prove-output-bounds'] },
   })
   check('P3 after its own check the envelope carries exactly that one, observed',
     own.checks.length === 1 && own.checks[0]?.name === 'prove-output-bounds' && own.checks[0]?.state === 'observed', own.checks.map(c => `${c.name}:${c.state}`).join(' · ') + ' · buildAgentResultEnvelope in src/crew/agent-results/normalize.ts must carry the seat own evidence')
@@ -198,7 +181,8 @@ section('P. a second seat in the same project reports only the checks its own ru
   const resumedEnvelope = await buildCrewmateResultEnvelope({
     agentId: RESUMED_ID,
     status: 'completed',
-    finalText: 'Resumed; ran nothing this time.\n<mercury-envelope>{"summary":"resumed"}</mercury-envelope>',
+    finalText: 'Resumed; ran nothing this time.',
+    declared: { summary: 'resumed' },
   })
   check('P6 a resumed seat with zero tool uses reports zero checks', resumedEnvelope.checks.length === 0, resumedEnvelope.checks.map(c => `${c.name}:${c.state}`).join(' · ') + ' · inherited records must not count as the seat own checks in src/platform/verification/verificationState.ts and src/crew/agent-results/normalize.ts')
 }
@@ -227,7 +211,7 @@ section('B. the AgentTool parent boundary')
   const block = map(data, 'toolu_b')
   const trailer = (block.content as { text: string }[])[1]?.text ?? ''
   check('B1 the completed trailer carries the envelope block',
-    trailer.includes('<envelope v="1" status="completed">') &&
+    trailer.includes('<envelope v="2" status="completed">') &&
     trailer.includes('full output: mercury://agent/'),
     `trailer ${JSON.stringify(trailer)} · mapToolResultToToolResultBlockParam in src/tools/crewmate/CrewmateTool.tsx must append the envelope block`)
   const oneShot = map({ ...data, agentType: 'mercury-scout' }, 'toolu_b2')
@@ -288,7 +272,7 @@ section('A. the async completion notification')
   const queued = dequeueAll()
   check('A1 the notification carries the envelope block',
     queued.length === 1 &&
-    String((queued[0] as { value?: string }).value).includes('<envelope v="1"'),
+    String((queued[0] as { value?: string }).value).includes('<envelope v="2"'),
     `queued ${queued.length} · enqueueAgentNotification in src/engine/tasks/local-agent/crewmateTask.tsx must include envelopeBlock in the notification`)
 
   enqueueCrewmateNotification({
@@ -306,15 +290,6 @@ section('D. doctrine splice')
   const { buildCrewmateMercurySections } = await import(
     '../../src/tools/crewmate/crewmateDoctrine.ts'
   )
-  const sections = buildCrewmateMercurySections({
-    agentDefinition: { agentType: 'mercury-crew' } as never,
-  })
-  check('D1 the envelope doctrine reaches spawned agents',
-    sections.some(s => s.includes('mercury-envelope')),
-    'buildSubagentMercurySections in src/tools/crewmate/crewmateDoctrine.ts must add ENVELOPE_DOCTRINE while change receipts are on')
-  check('D2 the doctrine text is the contracts export, and it ends on the fields (the cross-check claim rides the seat contract, not the envelope)', ENVELOPE_DOCTRINE.endsWith('(names of verification commands you actually ran).') && !ENVELOPE_DOCTRINE.includes('cross-checked') && sections.some(s => s === ENVELOPE_DOCTRINE),
-    'ENVELOPE_DOCTRINE in src/crew/agent-results/contracts.ts must end on the fields and buildSubagentMercurySections must splice it unchanged')
-
   process.env.MERCURY_CHANGE_RECEIPTS = '0'
   const off = buildCrewmateMercurySections({
     agentDefinition: { agentType: 'mercury-crew' } as never,

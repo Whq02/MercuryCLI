@@ -191,8 +191,8 @@ console.log('envelope evidence refs (additive, deterministic)')
     buildCrewmateResultEnvelope({
       agentId,
       status: 'completed',
-      finalText:
-        'done. <mercury-envelope>{"summary":"did the thing","checks":["never-ran-check"]}</mercury-envelope>',
+      finalText: 'done.',
+      declared: { summary: 'did the thing', checks: ['never-ran-check'] },
     })
   const env1 = await build()
   const env2 = await build()
