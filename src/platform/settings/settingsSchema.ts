@@ -238,6 +238,15 @@ export const SettingsSchema = lazySchema(() => {
       }).optional().describe('The OpenAI API-key road\'s transport: http (the default) posts every request; websocket keeps one connection per conversation and sends only the new input against the previous response, falling back to http on any connect or stream fault before the response begins'),
     }).passthrough().optional(),
     apollo: z.object({ preflightQuestions: z.number().int().min(1).max(20).optional() }).optional().describe('Apollo Mode: pre-flight interview poll budget (default 7)'),
+    fold: z.object({
+      auto: z.boolean().optional().describe("Fold a finished crewmate's isolated worktree back onto the branch it was cut from, by itself (default off): its work is captured on mercury/lane/<lane>, merged away from your checkout, checked with fold.verifyCmd and landed only when that passes; a launch's merge_back outranks it"),
+      verifyCmd: z.string().optional().describe('The shell command a fold runs on the merged tree before the branch moves (bun run typecheck, the affected tests); a non-zero exit sets the lane aside on its rescue branch with the branch untouched; with none set a fold lands unverified and says so'),
+      verifyTimeoutSeconds: z.number().int().min(1).max(86_400).optional().describe('How long fold.verifyCmd may run before it is ended and the lane set aside (default 1800)'),
+      autoReconcile: z.boolean().optional().describe('When a fold meets a conflict, launch one crewmate leased on the conflicted files alone to resolve it, and land its result only through fold.verifyCmd (default on; it spends model usage, and matters only when a fold was asked for)'),
+    }).optional().describe("The fold queue: how a finished lane's work is merged back, verified and landed; off until fold.auto, a launch's merge_back or ExitWorktree merge asks for it"),
+    crew: z.object({
+      leases: z.object({ requireOwned: z.boolean().optional().describe('Every agent writes inside the repository only where it holds a lease; off by default') }).optional(),
+    }).optional().describe('Crew file leases'),
     workspace: z.object({
       worktree: z.object({
         symlinkDirectories: z.array(z.string()).optional(),
