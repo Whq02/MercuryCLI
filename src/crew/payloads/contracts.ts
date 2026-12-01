@@ -252,6 +252,12 @@ function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
   }
 }
 
+const RECORD_HEAD = new RegExp(`\\[(${CREW_PAYLOAD_KINDS.join('|')}) observed\\b`, 'g')
+
+export function withoutRecordHeads(prose: string): string {
+  return prose.replace(RECORD_HEAD, '[$1 (prose) observed')
+}
+
 export const CREW_PAYLOADS_LEGEND = 'payloads (observed: recorded by Mercury; declared: the sender says so):'
 
 export function renderCrewPayload(payload: CrewPayload): string {
