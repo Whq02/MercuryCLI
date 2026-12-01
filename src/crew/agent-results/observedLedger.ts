@@ -1,0 +1,93 @@
+import { resolve } from 'node:path'
+import { registerOwnerScopedStore } from '../../engine/run-owner/ownerLifecycle.js'
+import { MAIN_LANE, isOwnerKey, parseOwnerKey, type OwnerKey } from '../../engine/run-owner/ownerKey.js'
+import { OwnerScopedStore } from '../../engine/run-owner/ownerScopedStore.js'
+import { processOwnerForLane } from '../../engine/run-owner/resolveOwner.js'
+import { subscribeToolWrites } from '../../integrations/lsp/LSPDiagnosticRegistry.js'
+import { findGitRoot } from '../../platform/git/gitRoot.js'
+import { logForDebugging } from '../../platform/logs/debugLog.js'
+import { observedTestResults, type TestRunFact } from '../payloads/observed.js'
+import type { ObservedPayload } from '../payloads/contracts.js'
+
+const BASELINE_FILES = 256
+const BASELINE_BYTES = 4 * 1024 * 1024
+const TEST_RUNS_KEPT = 4
+const NOTED_KEPT = 8
+
+type Observed = {
+  baselines: Map<string, string | null>
+  baselineBytes: number
+  testRuns: Map<string, ObservedPayload<'test_results'>>
+  noted: ObservedPayload[]
+  version: number
+  settled: { stamp: string; payloads: ObservedPayload[] } | null
+}
+
+const store = new OwnerScopedStore<Observed>({
+  name: 'observed-payloads',
+  create: () => ({ baselines: new Map(), baselineBytes: 0, testRuns: new Map(), noted: [], version: 0, settled: null }),
+  cap: 32,
+})
+registerOwnerScopedStore(store)
+
+function helperLane(owner: OwnerKey | undefined): owner is OwnerKey {
+  return owner !== undefined && isOwnerKey(owner) && parseOwnerKey(owner).lane !== MAIN_LANE
+}
+
+subscribeToolWrites(write => {
+  if (!helperLane(write.owner)) return
+  const state = store.get(write.owner)
+  const path = resolve(write.path)
+  state.version++
+  if (state.baselines.has(path)) return
+  const bytes = write.before === null ? 0 : write.before.length
+  if (state.baselines.size >= BASELINE_FILES || state.baselineBytes + bytes > BASELINE_BYTES) {
+    logForDebugging(`observed payloads: no first-write copy kept for ${path} (the helper's ${BASELINE_FILES} files or ${BASELINE_BYTES} bytes are full); its symbols will not be compared`)
+    return
+  }
+  state.baselines.set(path, write.before)
+  state.baselineBytes += bytes
+})
+
+export function contentBeforeFirstWrite(owner: OwnerKey, path: string): { known: true; text: string | null } | { known: false } {
+  const baselines = store.peek(owner)?.baselines
+  const key = resolve(path)
+  return baselines?.has(key) ? { known: true, text: baselines.get(key) ?? null } : { known: false }
+}
+
+export function noteObservedTestRun(owner: OwnerKey, record: TestRunFact & { selection: string }): void {
+  const state = store.get(owner)
+  const key = `${record.cwd}\u0000${record.framework}\u0000${record.selection}`
+  state.testRuns.delete(key)
+  state.testRuns.set(key, observedTestResults(record, findGitRoot(record.cwd) ?? record.cwd))
+  while (state.testRuns.size > TEST_RUNS_KEPT) state.testRuns.delete(state.testRuns.keys().next().value as string)
+  state.version++
+}
+
+export function observedTestRuns(owner: OwnerKey): ObservedPayload<'test_results'>[] {
+  return [...(store.peek(owner)?.testRuns.values() ?? [])].reverse()
+}
+
+export function noteObservedPayloads(agentId: string, payloads: readonly ObservedPayload[]): void {
+  if (payloads.length === 0) return
+  const state = store.get(processOwnerForLane(agentId))
+  state.noted = [...state.noted, ...payloads].slice(-NOTED_KEPT)
+  state.version++
+}
+
+export function notedPayloads(owner: OwnerKey): ObservedPayload[] {
+  return [...(store.peek(owner)?.noted ?? [])].reverse()
+}
+
+export function observedVersion(owner: OwnerKey): number {
+  return store.peek(owner)?.version ?? 0
+}
+
+export function settledPayloads(owner: OwnerKey, stamp: string): ObservedPayload[] | null {
+  const settled = store.peek(owner)?.settled
+  return settled !== null && settled !== undefined && settled.stamp === stamp ? settled.payloads : null
+}
+
+export function keepSettledPayloads(owner: OwnerKey, stamp: string, payloads: ObservedPayload[]): void {
+  store.get(owner).settled = { stamp, payloads }
+}

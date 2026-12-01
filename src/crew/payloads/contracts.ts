@@ -218,8 +218,9 @@ function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
       ...(payload.tree === undefined ? [] : [`tree ${payload.tree === null ? 'unknown' : short(payload.tree)}`]),
       ...(payload.command === undefined ? [] : [`ran ${payload.command.join(' ')}`]),
     ]
+    const named = payload.origin === 'observed' && payload.source.some(ref => ref.endsWith(`/${payload.runId}`))
     return {
-      head: `${payload.runId} ${facts.join('; ')}`,
+      head: `${named ? '' : `${payload.runId} `}${facts.join('; ')}`,
       rows: [...payload.failures.map(failure => `  FAIL ${failure.node}${failure.file === undefined ? '' : ` (${failure.file}${failure.line === undefined ? '' : `:${failure.line}`})`} #${failure.digest}: ${failure.message}`), ...more(payload.omittedFailures, 'failures')],
     }
   }
