@@ -9,11 +9,11 @@ function noPromptEnv(): NodeJS.ProcessEnv {
 export async function runGit(
   args: string[],
   cwd: string,
-  options?: { suppressPrompts?: boolean },
+  options?: { suppressPrompts?: boolean; env?: NodeJS.ProcessEnv },
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   const result = await execFileNoThrowWithCwd(gitExe(), args, {
     cwd,
-    ...(options?.suppressPrompts ? { env: noPromptEnv(), stdin: 'ignore' as const } : {}),
+    ...(options?.suppressPrompts ? { env: { ...noPromptEnv(), ...options.env }, stdin: 'ignore' as const } : options?.env !== undefined ? { env: options.env } : {}),
   })
   return { code: result.code, stdout: result.stdout, stderr: result.stderr }
 }

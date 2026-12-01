@@ -25,7 +25,7 @@ import { getInitialSettings, getRelativeSettingsFilePathForSource, getSettingsFi
 import { sleep } from '../../async/sleep.js'
 import { isInITerm2, isInsideTmuxSync } from '../../environment/terminalDetection.js'
 import { canCloneHere, carryEntries, cloneIntoWorktree, cloneRefusedBetween, discardSetAside, recordWorktreeClones, returnWorktreeFromAside, setWorktreeAside, sweepSetAside, worktreeHoldsClones, type HeldBack } from './worktreeClone.js'
-import { readWorktreeBaseline, resolveWorktreeAdminDir, writeWorktreeBaseline } from './baseline.js'
+import { readWorktreeBaseline, readWorktreeTarget, resolveWorktreeAdminDir, writeWorktreeBaseline, writeWorktreeSpawnTree, writeWorktreeTarget } from './baseline.js'
 import { deltaBlocksSettlement, readWorktreeDelta, worktreeRemovalSafe } from './delta.js'
 import { runGit } from './git.js'
 import { getCurrentWorktreeSession, restoreWorktreeSession, type WorktreeSession } from './session.js'
@@ -144,7 +144,8 @@ async function createOrResumeWorktreeNow(repoRoot: string, slug: string, options
   const existingHead = await readWorktreeHeadSha(worktreePath)
   if (existingHead !== null) {
     const baseline = await readWorktreeBaseline(worktreePath).catch(passedOverAs(null))
-    return { worktreePath, worktreeBranch, headCommit: baseline ?? existingHead, existed: true }
+    const target = await readWorktreeTarget(worktreePath).catch(passedOverAs(null))
+    return { worktreePath, worktreeBranch, headCommit: baseline ?? existingHead, existed: true, ...(target !== null ? { baseBranch: target } : {}) }
   }
   await mkdir(home, { recursive: true })
   let baseCommit: string
@@ -188,6 +189,7 @@ async function createOrResumeWorktreeNow(repoRoot: string, slug: string, options
     }
   }
   await writeWorktreeBaseline(worktreePath, baseCommit)
+  if (baseBranch !== undefined && baseBranch !== 'HEAD') await writeWorktreeTarget(worktreePath, baseBranch)
   return { worktreePath, worktreeBranch, headCommit: baseCommit, existed: false, ...(baseBranch !== undefined ? { baseBranch } : {}) }
 }
 
@@ -729,6 +731,7 @@ export async function createWorktreeForSession(sessionId: string, slug: string, 
   const creationDurationMs = Date.now() - startedAt
   logForDebugging(created.existed ? `resumed worktree ${created.worktreePath}` : `created worktree ${created.worktreePath} from ${created.baseBranch ?? 'HEAD'}`)
   const prepareFailure = created.existed ? undefined : await runPostCreationSetup(gitRoot, created.worktreePath, originalCwd, options?.permission, options?.prNumber === undefined, true)
+  if (!created.existed) await writeWorktreeSpawnTree(created.worktreePath)
   const usedSparsePaths = !created.existed && (getInitialSettings().workspace?.worktree?.sparsePaths ?? []).length > 0
   const session: WorktreeSession = {
     originalCwd,
@@ -844,7 +847,7 @@ export function preflightWorktreeCapability(cwd: string = getCwd()): WorktreeCap
 export async function createCrewmateWorktree(
   slug: string,
   options?: { at?: string; from?: string; foldersBehindLaunch?: boolean; permission?: ToolPermissionContext },
-): Promise<{ worktreePath: string; worktreeBranch?: string; headCommit?: string; gitRoot?: string; prepareFailure?: string; ready?: Promise<void> }> {
+): Promise<{ worktreePath: string; worktreeBranch?: string; headCommit?: string; baseBranch?: string; gitRoot?: string; prepareFailure?: string; ready?: Promise<void> }> {
   validateWorktreeSlug(slug)
   const sourceDir = options?.from ?? getCwd()
   const gitRoot = findCanonicalGitRoot(sourceDir)
@@ -860,7 +863,7 @@ export async function createCrewmateWorktree(
     const now = new Date()
     await utimes(created.worktreePath, now, now).catch(passedOver)
     logForDebugging(`resumed agent worktree ${created.worktreePath}`)
-    return { worktreePath: created.worktreePath, worktreeBranch: created.worktreeBranch, ...(created.headCommit !== null ? { headCommit: created.headCommit } : {}), gitRoot }
+    return { worktreePath: created.worktreePath, worktreeBranch: created.worktreeBranch, ...(created.headCommit !== null ? { headCommit: created.headCommit } : {}), ...(created.baseBranch !== undefined ? { baseBranch: created.baseBranch } : {}), gitRoot }
   }
   await markCrewmateLane(created.worktreePath, slug)
   const behindLaunch = options?.foldersBehindLaunch === true && !(await launchWaitsForFolders(gitRoot))
@@ -870,6 +873,7 @@ export async function createCrewmateWorktree(
   } else {
     prepareFailure = await runPostCreationSetup(gitRoot, created.worktreePath, baseFrom, options?.permission, options?.at === undefined)
   }
+  await writeWorktreeSpawnTree(created.worktreePath)
   const lock = await runGit(['worktree', 'lock', created.worktreePath, '--reason', `agent ${slug} (pid ${process.pid})`], gitRoot)
   if (lock.code !== 0) logForDebugging(`worktree lock failed for ${created.worktreePath}: ${lock.stderr.trim()}`, { level: 'warn' })
   const ready = behindLaunch ? placeFoldersBehindLaunch(gitRoot, created.worktreePath, baseFrom, options?.permission, options?.at === undefined) : undefined
@@ -877,6 +881,7 @@ export async function createCrewmateWorktree(
     worktreePath: created.worktreePath,
     worktreeBranch: created.worktreeBranch,
     ...(created.headCommit !== null ? { headCommit: created.headCommit } : {}),
+    ...(created.baseBranch !== undefined ? { baseBranch: created.baseBranch } : {}),
     gitRoot,
     ...(prepareFailure !== undefined ? { prepareFailure } : {}),
     ...(ready !== undefined ? { ready } : {}),
