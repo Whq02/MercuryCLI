@@ -16,7 +16,7 @@ import {
   buildPythonProjectProfile,
   selectPythonInterpreter,
 } from './pythonProject.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
+import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 export function pythonTestsEnabled(): boolean {
   return flagEnabled('MERCURY_TESTS')
@@ -58,6 +58,14 @@ export interface TestRunRecord {
   verdict?: 'no-match' | 'zero-run' | 'uncollected'
   verdictNote?: string
   diagnosticsNote?: string
+  owner?: { sessionId: string; agentId: string }
+  tree?: string | null
+}
+
+export type TestRunProvenance = { owner: { sessionId: string; agentId: string }; tree: (root: string) => Promise<string | null> }
+
+export async function testRunStamp(provenance: TestRunProvenance | undefined, root: string): Promise<Pick<TestRunRecord, 'owner' | 'tree'>> {
+  return provenance === undefined ? {} : { owner: provenance.owner, tree: await provenance.tree(root).catch(passedOverAs(null)) }
 }
 
 type TestRunOutcome =
@@ -648,6 +656,7 @@ interface RunOptions {
   selection?: string[]
   selectionLabel?: string
   signal?: AbortSignal
+  provenance?: TestRunProvenance
 }
 
 let runSeq = 0
@@ -681,6 +690,7 @@ export async function runPythonTests(opts?: RunOptions): Promise<TestRunOutcome>
     }
   }
 
+  const stamp = await testRunStamp(opts?.provenance, root)
   const scratch = mkdtempSync(path.join(tmpdir(), 'mercury-test-'))
   const report = path.join(scratch, 'report.ndjson')
   const startedAt = Date.now()
@@ -809,6 +819,7 @@ export async function runPythonTests(opts?: RunOptions): Promise<TestRunOutcome>
     exitCode,
     ...(verdict !== undefined ? { verdict } : {}),
     ...(verdictNote ? { verdictNote } : {}),
+    ...stamp,
   }
   try {
     await persistRun(root, record)
@@ -825,7 +836,7 @@ export function noMatchRerunNote(latest: Pick<TestRunRecord, 'id' | 'selection' 
   return `latest run ${latest.id} matched no test — nothing to rerun; ${latest.verdictNote ?? `no test matched ${latest.selection}`}`
 }
 
-export async function rerunFailedTests(opts?: { from?: string; signal?: AbortSignal }): Promise<
+export async function rerunFailedTests(opts?: { from?: string; signal?: AbortSignal; provenance?: TestRunProvenance }): Promise<
   TestRunOutcome | { state: 'nothing-to-rerun'; note: string }
 > {
   const from = opts?.from ?? getCwd()
@@ -854,6 +865,7 @@ export async function rerunFailedTests(opts?: { from?: string; signal?: AbortSig
     selection: latest.failures,
     selectionLabel: 'rerun-failed',
     ...(opts?.signal ? { signal: opts.signal } : {}),
+    ...(opts?.provenance ? { provenance: opts.provenance } : {}),
   })
 }
 

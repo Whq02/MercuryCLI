@@ -453,7 +453,38 @@ export function pulledReportsFor(path: string): ((serverName: string) => (diagno
   }
 }
 
+type ToolWriteListener = (write: { path: string; before: string | null; after: string; owner: OwnerKey | undefined }) => void
+const toolWriteListeners = new Set<ToolWriteListener>()
+
+export function subscribeToolWrites(cb: ToolWriteListener): () => void {
+  toolWriteListeners.add(cb)
+  return () => {
+    toolWriteListeners.delete(cb)
+  }
+}
+
+export function publishedReportsFor(path: string): Array<{ serverName: string; file: DiagnosticFile; at: number; sinceWrite: boolean }> {
+  const fileKey = plainPathKey(path)
+  const baselines = writeBaselines.peek(fileKey)
+  const reports: Array<{ serverName: string; file: DiagnosticFile; at: number; sinceWrite: boolean }> = []
+  for (const suffix of [`::${fileKey}`, `::file://${fileKey}`]) {
+    for (const [ledgerKey, report] of lastReports.entries()) {
+      if (!ledgerKey.endsWith(suffix)) continue
+      const serverName = ledgerKey.slice(0, ledgerKey.length - suffix.length)
+      reports.push({ serverName, file: report.file, at: report.at, sinceWrite: baselines?.get(serverName)?.report !== report })
+    }
+  }
+  return reports
+}
+
 export function snapshotDiagnosticsBeforeWrite(path: string, before: string | null, after: string, docVersion: number | undefined, owner?: OwnerKey): void {
+  for (const listener of toolWriteListeners) {
+    try {
+      listener({ path, before, after, owner })
+    } catch (err) {
+      logForDebugging(`LSP diagnostics: tool write listener threw: ${String(err)}`)
+    }
+  }
   const fileKey = plainPathKey(path)
   const lane = laneOf(owner)
   claimWriter(lane, fileKey)
