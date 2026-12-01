@@ -111,13 +111,13 @@ export const inputSchema = lazySchema(() =>
         .record(z.string(), z.unknown())
         .optional()
         .describe(
-          'JSON Schema for the final answer. The result carries the checked JSON with status valid, missing or invalid; valid means schema-valid, not independently verified.',
+          "JSON Schema for the final answer; it overrides the agent definition's outputSchema. The result carries the checked JSON with status valid, repaired (valid after a repair turn), missing or invalid; valid means schema-valid, not independently verified.",
         ),
       schema_mode: z
         .enum(['permissive', 'strict'])
         .optional()
         .describe(
-          'With output_schema: \'strict\' fails the call when none passed; \'permissive\' (default) returns the prose under status "missing" or "invalid".',
+          '\'strict\' (default with a schema from this call or the agent definition) fails the call when no payload passed after two repair turns; \'permissive\' returns the prose under status "missing" or "invalid".',
         ),
     })
     .refine(
