@@ -19,13 +19,14 @@ import {
   keepWorktree,
   type WorktreeSession,
 } from '../../platform/git/worktree/worktree.js'
+import { foldVerdictLine, foldWithSettings, type FoldVerdict } from '../../crew/fold/door.js'
 import { EXIT_WORKTREE_TOOL_NAME } from './constants.js'
 import { getExitWorktreeToolPrompt } from './prompt.js'
 import { renderToolResultMessage, renderToolUseMessage } from './rows.js'
 
 
 const inputSchema = z.strictObject({
-  action: z.enum(['keep', 'remove']),
+  action: z.enum(['keep', 'remove', 'merge']),
   discard_changes: z
     .boolean()
     .optional()
@@ -35,13 +36,14 @@ const inputSchema = z.strictObject({
 })
 
 export type Output = {
-  action: 'keep' | 'remove'
+  action: 'keep' | 'remove' | 'merge'
   originalCwd: string
   worktreePath: string
   worktreeBranch?: string
   tmuxSessionName?: string
   discardedFiles?: number
   discardedCommits?: number
+  verdict?: FoldVerdict
   message: string
 }
 
@@ -49,13 +51,14 @@ const NO_SESSION_MESSAGE =
   'No active worktree session — this call is a no-op. ExitWorktree only ends a session created by the EnterWorktree tool in the CURRENT session; it will not touch manually-created worktrees or worktrees from a previous session. No filesystem changes were made.'
 
 const outputSchema = z.object({
-  action: z.enum(['keep', 'remove']),
+  action: z.enum(['keep', 'remove', 'merge']),
   originalCwd: z.string(),
   worktreePath: z.string(),
   worktreeBranch: z.string().optional(),
   tmuxSessionName: z.string().optional(),
   discardedFiles: z.number().optional(),
   discardedCommits: z.number().optional(),
+  verdict: z.record(z.string(), z.unknown()).optional(),
   message: z.string(),
 })
 
@@ -123,7 +126,7 @@ export const ExitWorktreeTool = buildTool({
     if (!session) {
       return { result: false, message: NO_SESSION_MESSAGE, errorCode: 1 }
     }
-    if (input.action === 'keep' || input.discard_changes === true) {
+    if (input.action === 'keep' || input.action === 'merge' || input.discard_changes === true) {
       return { result: true }
     }
     const counts = await countWorktreeChanges(session)
@@ -177,6 +180,28 @@ export const ExitWorktreeTool = buildTool({
         ...(session.worktreeBranch !== undefined ? { worktreeBranch: session.worktreeBranch } : {}),
         ...(session.tmuxSessionName !== undefined ? { tmuxSessionName: session.tmuxSessionName } : {}),
         message,
+      }
+      return { data }
+    }
+    if (input.action === 'merge') {
+      const verdict = await foldWithSettings({
+        worktreePath: session.worktreePath,
+        name: session.worktreeName,
+        ...(session.originalBranch !== undefined ? { target: session.originalBranch } : {}),
+      })
+      if (verdict.status === 'landed') {
+        if (session.tmuxSessionName) await execFileNoThrow('tmux', ['kill-session', '-t', session.tmuxSessionName])
+        await cleanupWorktree()
+        restoreOriginalDirectory(session.originalCwd, projectRootWasOriginal)
+      }
+      const where = verdict.status === 'landed' ? `The worktree is removed and the session is back in ${session.originalCwd}.` : `The session stays in the worktree at ${session.worktreePath}.`
+      const data: Output = {
+        action: 'merge',
+        originalCwd: session.originalCwd,
+        worktreePath: session.worktreePath,
+        ...(session.worktreeBranch !== undefined ? { worktreeBranch: session.worktreeBranch } : {}),
+        verdict,
+        message: `${foldVerdictLine(verdict)}\n${where}`,
       }
       return { data }
     }

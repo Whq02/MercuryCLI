@@ -1,0 +1,176 @@
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { getProcessStartTokensAsync } from '../../daemon/control/ownerWatch.js'
+import { logForDebugging } from '../../platform/logs/debugLog.js'
+import { holderAlive } from '../../platform/substrate/pidLock.js'
+import type { FoldRequest, FoldStage, FoldStep, FoldVerdict, FoldVerification, QueueRow } from './contracts.js'
+
+type SqlValue = string | number | null
+type SqlRow = Record<string, unknown>
+type Statement = { all(...values: SqlValue[]): SqlRow[]; get(...values: SqlValue[]): SqlRow | null | undefined; run(...values: SqlValue[]): unknown }
+type Database = { exec(sql: string): unknown; prepare(sql: string): Statement; close(): unknown }
+
+const STORE_FOLDER = 'mercury-fold'
+const STORE_FILE = 'queue.sqlite'
+const SETTLED_ROWS_KEPT = 200
+
+export type PublishFacts = {
+  checkout: string
+  indexPath: string
+  lockPath: string
+  token: string
+  keptIndex: string
+  nextIndex: string
+  installed?: string
+}
+
+export type LaneState = {
+  gitDir: string
+  head: string
+  branch: string | null
+  whole: string
+  keptIndex: string
+}
+
+export type FoldRecord = {
+  request: FoldRequest & { worktreePath: string }
+  repository: string
+  commonDir: string
+  laneId: string
+  target: string | null
+  attempt: number
+  laneTip?: string
+  baseSha?: string
+  targetHead?: string
+  candidate?: string
+  stage?: FoldStage
+  verification?: FoldVerification
+  lane?: LaneState
+  publish?: PublishFacts
+  reconciled?: boolean
+  recoveries?: number
+  pending?: FoldVerdict
+}
+
+export type StoredLane = QueueRow & { ownerStart: string | null; record: FoldRecord }
+
+const live = new Set<string>()
+const liveKey = (file: string, seq: number): string => `${file}#${seq}`
+
+export function foldStoreFolder(commonDir: string): string {
+  return join(commonDir, STORE_FOLDER)
+}
+
+async function openDatabase(file: string): Promise<Database> {
+  const bunSqlite = 'bun:sqlite'
+  const db: Database = process.versions.bun
+    ? new ((await import(bunSqlite)) as { Database: new (file: string) => Database }).Database(file)
+    : new (await import('node:sqlite')).DatabaseSync(file)
+  db.exec('PRAGMA busy_timeout = 15000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL')
+  db.exec('CREATE TABLE IF NOT EXISTS lanes (seq INTEGER PRIMARY KEY AUTOINCREMENT, lane TEXT NOT NULL, state TEXT NOT NULL, step TEXT NOT NULL, owner_pid INTEGER NOT NULL, owner_start TEXT, enqueued INTEGER NOT NULL, started INTEGER, settled INTEGER, record TEXT NOT NULL, verdict TEXT)')
+  return db
+}
+
+function laneOf(row: SqlRow): StoredLane {
+  return {
+    seq: Number(row.seq),
+    laneId: String(row.lane),
+    state: String(row.state) as QueueRow['state'],
+    step: String(row.step),
+    ownerPid: Number(row.owner_pid),
+    ownerStart: typeof row.owner_start === 'string' ? row.owner_start : null,
+    enqueuedAt: Number(row.enqueued),
+    startedAt: row.started == null ? null : Number(row.started),
+    settledAt: row.settled == null ? null : Number(row.settled),
+    record: JSON.parse(String(row.record)) as FoldRecord,
+    verdict: row.verdict == null ? null : (JSON.parse(String(row.verdict)) as FoldVerdict),
+  }
+}
+
+async function ownStartToken(): Promise<string | null> {
+  return (await getProcessStartTokensAsync([{ pid: process.pid }])).get(process.pid) || null
+}
+
+export type FoldStore = {
+  file: string
+  enqueue(record: FoldRecord): Promise<StoredLane>
+  head(): StoredLane | null
+  unsettled(): StoredLane[]
+  rows(): StoredLane[]
+  take(lane: StoredLane): Promise<boolean>
+  journal(seq: number, step: FoldStep, record: FoldRecord): void
+  settle(seq: number, verdict: FoldVerdict): void
+  ownerLives(lane: StoredLane): Promise<boolean>
+  close(): void
+}
+
+export async function openFoldStore(commonDir: string): Promise<FoldStore> {
+  const folder = foldStoreFolder(commonDir)
+  mkdirSync(folder, { recursive: true, mode: 0o700 })
+  const file = join(folder, STORE_FILE)
+  const db = await openDatabase(file)
+  const transaction = <T>(change: () => T): T => {
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const result = change()
+      db.exec('COMMIT')
+      return result
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+  }
+  const one = (seq: number): StoredLane | null => {
+    const row = db.prepare('SELECT * FROM lanes WHERE seq = ?').get(seq)
+    return row ? laneOf(row) : null
+  }
+  const unsettled = (): StoredLane[] => db.prepare("SELECT * FROM lanes WHERE state <> 'settled' ORDER BY seq").all().map(laneOf)
+  return {
+    file,
+    async enqueue(record) {
+      const start = await ownStartToken()
+      const seq = transaction(() => {
+        db.prepare("INSERT INTO lanes (lane, state, step, owner_pid, owner_start, enqueued, record) VALUES (?, 'queued', 'fold-enqueue', ?, ?, ?, ?)").run(record.laneId, process.pid, start, Date.now(), JSON.stringify(record))
+        return Number(db.prepare('SELECT last_insert_rowid() AS seq').get()?.seq)
+      })
+      live.add(liveKey(file, seq))
+      return one(seq)!
+    },
+    head: () => unsettled()[0] ?? null,
+    unsettled,
+    rows: () => db.prepare('SELECT * FROM lanes ORDER BY seq').all().map(laneOf),
+    async take(lane) {
+      const start = await ownStartToken()
+      const taken = transaction(() => {
+        const first = unsettled()[0]
+        if (first === undefined || first.seq !== lane.seq || first.ownerPid !== lane.ownerPid || first.ownerStart !== lane.ownerStart) return false
+        db.prepare("UPDATE lanes SET state = 'running', owner_pid = ?, owner_start = ?, started = COALESCE(started, ?) WHERE seq = ?").run(process.pid, start, Date.now(), lane.seq)
+        return true
+      })
+      if (taken) live.add(liveKey(file, lane.seq))
+      return taken
+    },
+    journal(seq, step, record) {
+      transaction(() => db.prepare('UPDATE lanes SET step = ?, record = ? WHERE seq = ?').run(step, JSON.stringify(record), seq))
+    },
+    settle(seq, verdict) {
+      transaction(() => {
+        db.prepare("UPDATE lanes SET state = 'settled', settled = ?, verdict = ? WHERE seq = ?").run(Date.now(), JSON.stringify(verdict), seq)
+        db.prepare("DELETE FROM lanes WHERE state = 'settled' AND seq <= (SELECT MAX(seq) FROM lanes) - ?").run(SETTLED_ROWS_KEPT)
+      })
+      live.delete(liveKey(file, seq))
+    },
+    async ownerLives(lane) {
+      if (lane.ownerPid === process.pid) return live.has(liveKey(file, lane.seq))
+      const token = (await getProcessStartTokensAsync([{ pid: lane.ownerPid, ...(lane.ownerStart !== null ? { procStart: lane.ownerStart } : {}) }])).get(lane.ownerPid)
+      return holderAlive({ owner: lane.laneId, pid: lane.ownerPid, acquiredAt: lane.enqueuedAt, ...(lane.ownerStart !== null ? { procStart: lane.ownerStart } : {}) }, 'assume-alive', token)
+    },
+    close() {
+      try {
+        db.close()
+      } catch (error) {
+        logForDebugging(`the fold queue store did not close cleanly: ${String(error)}`)
+      }
+    },
+  }
+}
