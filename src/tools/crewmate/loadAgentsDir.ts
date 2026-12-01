@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { agentToolRuleProblem } from './agentToolRules.js'
-import { decodeAgentDocument, validateAgentIdentifier } from '../../crew/agents/codec.js'
+import { decodeAgentDocument, readOutputContract, validateAgentIdentifier } from '../../crew/agents/codec.js'
 import { revisionDigest } from '../../crew/agents/contracts.js'
 import {
   loadAgentOverrides,
@@ -196,6 +196,8 @@ function parseAgentFromMarkdown(
       ...(fields.initialPrompt !== undefined ? { initialPrompt: fields.initialPrompt } : {}),
       ...(fields.memory !== undefined ? { memory: fields.memory } : {}),
       ...(fields.isolation !== undefined ? { isolation: fields.isolation } : {}),
+      ...(fields.outputSchema !== undefined ? { outputSchema: fields.outputSchema } : {}),
+      ...(fields.schemaMode !== undefined ? { schemaMode: fields.schemaMode } : {}),
       ...(mcpServers !== undefined ? { mcpServers } : {}),
       ...(hooks !== undefined ? { hooks } : {}),
       ...(standingRule !== undefined ? { standingRule } : {}),
@@ -259,6 +261,8 @@ const jsonAgentSchema = z.object({
   memory: z.enum(['user', 'project', 'local']).optional(),
   background: z.boolean().optional(),
   isolation: z.literal('worktree').optional(),
+  outputSchema: z.union([z.record(z.string(), z.unknown()), z.string()]).optional(),
+  schemaMode: z.enum(['permissive', 'strict']).optional(),
 })
 
 export function parseAgentFromJson(
@@ -274,6 +278,13 @@ export function parseAgentFromJson(
     return null
   }
   const data = parsed.data
+  const contract = readOutputContract(data)
+  if (contract.problems.length > 0) {
+    logForDebugging(
+      `agents: JSON definition '${name}' failed validation: ${contract.problems.map(problem => problem.message).join('; ')}`,
+    )
+    return null
+  }
   const tools = withMemoryVerbs(data.tools, data.memory)
   const mcpServers = validateMcpServers(data.mcpServers, `json:${name}`)
   const hooks = validateHooks(data.hooks, `json:${name}`)
@@ -299,6 +310,8 @@ export function parseAgentFromJson(
     ...(data.memory !== undefined ? { memory: data.memory } : {}),
     ...(data.background !== undefined ? { background: data.background } : {}),
     ...(data.isolation !== undefined ? { isolation: data.isolation } : {}),
+    ...(contract.outputSchema !== undefined ? { outputSchema: contract.outputSchema } : {}),
+    ...(contract.schemaMode !== undefined ? { schemaMode: contract.schemaMode } : {}),
   }
 }
 
