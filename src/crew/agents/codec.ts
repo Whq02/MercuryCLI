@@ -28,6 +28,9 @@ import {
 } from './contracts.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 import { entriesOf } from '../../platform/primitives/entriesOf.js'
+import { isRecord } from '../../platform/primitives/isRecord.js'
+import { compileJsonSchema } from '../../platform/json-schema/jsonSchemaEngine.js'
+import type { SchemaMode } from './agentDefinition.js'
 
 const YAML_SPECIAL_CHARS = /[{}[\]*&#!|>%@`'"]|: /
 const TOP_LEVEL_KEY = /^([A-Za-z0-9_-]+)\s*:(.*)$/
@@ -47,6 +50,62 @@ function stripCr(line: string): string {
 function isBlankOrComment(line: string): boolean {
   const s = stripCr(line).trim()
   return s === '' || s.startsWith('#')
+}
+
+const SCHEMA_MODES: readonly SchemaMode[] = ['permissive', 'strict']
+
+type OutputContractProblem = {
+  field: 'outputSchema' | 'schemaMode'
+  code: 'invalid-output-schema' | 'invalid-schema-mode'
+  message: string
+}
+
+type OutputContractReading = {
+  outputSchema?: Record<string, unknown>
+  schemaMode?: SchemaMode
+  problems: OutputContractProblem[]
+}
+
+function outputSchemaOf(raw: unknown): Record<string, unknown> | string {
+  let value = raw
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value)
+    } catch (error) {
+      return `outputSchema must be a JSON Schema, written as a mapping or as one JSON string; the string given does not parse as JSON (${error instanceof Error ? error.message : String(error)})`
+    }
+  }
+  if (!isRecord(value)) {
+    return `outputSchema must be a JSON Schema object; got ${Array.isArray(value) ? 'a list' : typeof value}`
+  }
+  const compiled = compileJsonSchema(value)
+  return compiled.ok ? value : `outputSchema is not a valid JSON Schema: ${compiled.error}`
+}
+
+export function readOutputContract(record: Record<string, unknown>): OutputContractReading {
+  const reading: OutputContractReading = { problems: [] }
+  const schemaRaw = record['outputSchema']
+  if (schemaRaw !== undefined && schemaRaw !== null) {
+    const schema = outputSchemaOf(schemaRaw)
+    if (typeof schema === 'string') {
+      reading.problems.push({ field: 'outputSchema', code: 'invalid-output-schema', message: schema })
+    } else {
+      reading.outputSchema = schema
+    }
+  }
+  const modeRaw = record['schemaMode']
+  if (modeRaw !== undefined && modeRaw !== null) {
+    if (typeof modeRaw === 'string' && isOneOf(SCHEMA_MODES, modeRaw)) {
+      reading.schemaMode = modeRaw
+    } else {
+      reading.problems.push({
+        field: 'schemaMode',
+        code: 'invalid-schema-mode',
+        message: `Invalid schemaMode '${String(modeRaw)}'. Valid options: ${SCHEMA_MODES.join(', ')}`,
+      })
+    }
+  }
+  return reading
 }
 
 function computeEntrySpans(lines: string[]): FrontmatterEntrySpan[] {
@@ -330,6 +389,11 @@ function extractFields(
     }
   }
 
+  const contract = readOutputContract(frontmatter)
+  for (const problem of contract.problems) diag('error', problem.code, problem.field, problem.message)
+  if (contract.outputSchema !== undefined) fields.outputSchema = contract.outputSchema
+  if (contract.schemaMode !== undefined) fields.schemaMode = contract.schemaMode
+
   const specVersionRaw = frontmatter.specVersion
   if (specVersionRaw !== undefined && specVersionRaw !== null) {
     const v = parsePositiveIntFromFrontmatter(specVersionRaw)
@@ -483,6 +547,7 @@ function emitEntryLines(
     case 'isolation':
     case 'permissionMode':
     case 'instructionProfile':
+    case 'schemaMode':
       return [`${key}: ${emitScalar(String(value))}`]
     case 'description':
     case 'initialPrompt':
@@ -508,6 +573,7 @@ function emitEntryLines(
     }
     case 'mcpServers':
     case 'hooks':
+    case 'outputSchema':
       throw new AgentCodecPatchError(
         `Field '${key}' is a nested structure — edit it in the raw view; the codec preserves it but never rewrites it`,
         key,
@@ -633,10 +699,11 @@ export function serializeAgentMarkdown(
   fields: AgentSpecFields,
   body: string,
 ): string {
-  if (fields.mcpServers !== undefined || fields.hooks !== undefined) {
+  const nested = (['mcpServers', 'hooks', 'outputSchema'] as const).find(field => fields[field] !== undefined)
+  if (nested !== undefined) {
     throw new AgentCodecPatchError(
-      'serializeAgentMarkdown cannot author nested structures (mcpServers/hooks) — clone the source document instead',
-      fields.mcpServers !== undefined ? 'mcpServers' : 'hooks',
+      'serializeAgentMarkdown cannot author nested structures (mcpServers/hooks/outputSchema) — clone the source document instead',
+      nested,
     )
   }
   const lines: string[] = []
@@ -657,6 +724,7 @@ export function serializeAgentMarkdown(
   push('memory')
   push('background')
   push('isolation')
+  push('schemaMode')
   push('initialPrompt')
   push('instructionProfile')
   push('color')
