@@ -15,7 +15,9 @@ import {
   pythonTestsEnabled,
   type RunnerFramework,
   type TestCaseResult,
+  type TestRunProvenance,
   type TestRunRecord,
+  testRunStamp,
 } from './pythonTests.js'
 import { findPythonTestFiles } from './pythonProject.js'
 import { goAnchoredPattern, goRunPattern, jsTestNamePattern, parseGoTestJson, parseJsonReporter, type ReporterRead } from './runnerReporters.js'
@@ -670,6 +672,7 @@ export interface RunnerRunOptions {
   signal?: AbortSignal
   timeoutMs?: number
   env?: Record<string, string>
+  provenance?: TestRunProvenance
 }
 
 export type RunnerRunOutcome =
@@ -772,6 +775,7 @@ export async function runRunnerProfile(
   const reporterFile = reporterDir !== null ? path.join(reporterDir, 'report.json') : null
   if (reporterFile !== null) argv.push(`${reporterFileFlag(profile.runner)}${reporterFile}`)
 
+  const stamp = await testRunStamp(opts.provenance, profile.root)
   const startedAt = Date.now()
   const id = `run-${startedAt}-rp${++runSeq}`
   const bin = argv[0]!
@@ -922,6 +926,7 @@ export async function runRunnerProfile(
     ...(noMatch ? { verdict: 'no-match' as const } : {}),
     ...(verdictNotes.length > 0 ? { verdictNote: verdictNotes.join(' · ') } : {}),
     ...(diagnosticsNote ? { diagnosticsNote } : {}),
+    ...stamp,
   }
   await persistTestRun(profile.root, record)
   return { state: 'ok', record }
@@ -982,9 +987,10 @@ export function resolveTestLane(from: string = getCwd(), explicit?: string): Tes
 
 export async function rerunRunnerFailures(
   record: TestRunRecord,
-  opts: { from?: string; signal?: AbortSignal } = {},
+  opts: { from?: string; signal?: AbortSignal; provenance?: TestRunProvenance } = {},
 ): Promise<RunnerRunOutcome> {
   const from = opts.from ?? record.cwd
+  const carried = { ...(opts.signal ? { signal: opts.signal } : {}), ...(opts.provenance ? { provenance: opts.provenance } : {}) }
   if (record.failures.length === 0) {
     return {
       state: 'unavailable',
@@ -1007,21 +1013,21 @@ export async function rerunRunnerFailures(
         from,
         argvOverride: [...profile.command, '-t', joined],
         selectionLabel: 'rerun-failed',
-        ...(opts.signal ? { signal: opts.signal } : {}),
+        ...carried,
       })
     case 'jest':
       return runRunnerProfile(profile, {
         from,
         argvOverride: [...profile.command, '-t', joined],
         selectionLabel: 'rerun-failed',
-        ...(opts.signal ? { signal: opts.signal } : {}),
+        ...carried,
       })
     case 'cargo':
       return runRunnerProfile(profile, {
         from,
         argvOverride: [...profile.command, '--', '--exact', ...new Set(record.failures)],
         selectionLabel: 'rerun-failed',
-        ...(opts.signal ? { signal: opts.signal } : {}),
+        ...carried,
       })
     default:
       return runRunnerProfile(profile, {
@@ -1033,7 +1039,7 @@ export async function rerunRunnerFailures(
               ? goRunPattern(record.failures)
               : record.failures[0]!,
         selectionLabel: 'rerun-failed',
-        ...(opts.signal ? { signal: opts.signal } : {}),
+        ...carried,
       })
   }
 }
