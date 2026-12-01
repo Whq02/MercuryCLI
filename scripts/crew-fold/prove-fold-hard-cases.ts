@@ -35,14 +35,15 @@ try {
   {
     const rig = rigFor('dead-head')
     const lanes = ['doomed', 'second', 'third'].map(name => rig.lane(name, { [`lanes/${name}.txt`]: `committed by ${name}\n` }))
-    writeFileSync(rig.hookPath, 'sleep 0.2\n')
-    const go = join(rig.scratch, 'go')
-    const racing = lanes.map(lane => rig.fold(lane, { startFile: go, ...(lane.id === 'doomed' ? { fault: 'fold-cas@doomed:kill' } : {}) }))
-    writeFileSync(go, '')
-    const [doomed, second, third] = await Promise.all(racing)
+    writeFileSync(rig.hookPath, 'sleep 0.6\n')
+    const head = rig.fold(lanes[0]!, { fault: 'fold-cas@doomed:kill' })
+    for (let waited = 0; rig.verifyRuns().length === 0 && waited < 20_000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20))
+    const behind = [rig.fold(lanes[1]!), rig.fold(lanes[2]!)]
+    const [doomed, second, third] = await Promise.all([head, ...behind])
+    check('the two lanes queued behind the doomed one while it verified', second!.waiting.length > 0 && third!.waiting.length > 0, `waiting rows: ${second!.waiting.length} and ${third!.waiting.length}`)
     check('the doomed process is killed mid-publish and the two behind it still land', doomed!.signal === 'SIGKILL' && second!.verdict?.status === 'landed' && third!.verdict?.status === 'landed', `doomed: signal ${doomed!.signal}; second: ${JSON.stringify(second!.verdict)} ${second!.stderr.slice(-200)}; third: ${JSON.stringify(third!.verdict)} ${third!.stderr.slice(-200)}`)
-    const head = rig.head()
-    check('the target is a verified tree, its checkout is clean and unlocked, and both survivors are on it', verifiedTrees(rig).has(rig.treeOf(head)) && rig.status() === '' && !existsSync(join(rig.root, '.git', 'index.lock')) && ['second', 'third'].every(name => rig.gitOk(rig.root, 'cat-file', '-e', `${head}:lanes/${name}.txt`)), `tree ${rig.treeOf(head)}; verified ${[...verifiedTrees(rig)].join(' ')}; status ${JSON.stringify(rig.status())}; lock ${existsSync(join(rig.root, '.git', 'index.lock'))}`)
+    const landedAt = rig.head()
+    check('the target is a verified tree, its checkout is clean and unlocked, and both survivors are on it', verifiedTrees(rig).has(rig.treeOf(landedAt)) && rig.status() === '' && !existsSync(join(rig.root, '.git', 'index.lock')) && ['second', 'third'].every(name => rig.gitOk(rig.root, 'cat-file', '-e', `${landedAt}:lanes/${name}.txt`)), `tree ${rig.treeOf(landedAt)}; verified ${[...verifiedTrees(rig)].join(' ')}; status ${JSON.stringify(rig.status())}; lock ${existsSync(join(rig.root, '.git', 'index.lock'))}`)
     const again = await rig.fold(lanes[0]!)
     check('the dead lane lost nothing: folding it again lands it on top', again.verdict?.status === 'landed' && rig.gitOk(rig.root, 'cat-file', '-e', `${rig.head()}:lanes/doomed.txt`) && rig.status() === '' && rig.laneBranches().length === 0, `${JSON.stringify(again.verdict)}; lane branches ${rig.laneBranches().join(', ')}`)
   }
