@@ -2,6 +2,7 @@ import { isMnemeEnabled } from '../../../sessions/mneme/paths.js'
 import type { AgentColorName } from '../../../tools/crewmate/agentColors.js'
 import { loadAgentMemoryPrompt, withMemoryVerbs, type AgentMemoryScope } from '../../../crew/agents/agentMemory.js'
 import type { AgentDefinition, ExtensionAgentDefinition } from '../../../crew/agents/agentDefinition.js'
+import { readOutputContract } from '../../../crew/agents/codec.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { EFFORT_LEVELS, parseEffortValue } from '../../../models/effort/effort.js'
 import { coerceDescriptionToString, parsePositiveIntFromFrontmatter } from '../../../platform/text/frontmatterParser.js'
@@ -56,6 +57,10 @@ function buildAgent(ext: ActiveExtension, agent: ResolvedAgent): ExtensionAgentD
     maxTurns = parsePositiveIntFromFrontmatter(rawMaxTurns)
     if (maxTurns === undefined) logForDebugging(`extension agent ${agentType}: maxTurns must be a positive integer — dropped`)
   }
+  const contract = readOutputContract(frontmatter)
+  if (contract.problems.length > 0) {
+    throw new Error(`${agent.file}: ${contract.problems.map(problem => problem.message).join('; ')}`)
+  }
   const effectiveTools = withMemoryVerbs(tools, memory)
   const promptBase = substituteOptionsInContent(substituteRootAndData(agent.body.trim(), ext.root, ext.entry.id), ext.options, ext.manifest.needs?.options)
   const memoryScope = memory
@@ -75,6 +80,8 @@ function buildAgent(ext: ActiveExtension, agent: ResolvedAgent): ExtensionAgentD
     ...(isolation !== undefined ? { isolation } : {}),
     ...(effort !== undefined ? { effort } : {}),
     ...(maxTurns !== undefined ? { maxTurns } : {}),
+    ...(contract.outputSchema !== undefined ? { outputSchema: contract.outputSchema } : {}),
+    ...(contract.schemaMode !== undefined ? { schemaMode: contract.schemaMode } : {}),
     getSystemPrompt: () => {
       if (isMnemeEnabled() && memoryScope !== undefined) return `${promptBase}\n\n${loadAgentMemoryPrompt(agentType, memoryScope)}`
       return promptBase
