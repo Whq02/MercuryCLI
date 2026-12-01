@@ -22,7 +22,7 @@ export function read(ctx: StoreContext, p: BoardPrincipal, input: BoardRead): Bo
     const seenClause = 'EXISTS (SELECT 1 FROM seen_events WHERE agent = ? AND event = events.id)'
     const skippedSeen = input.since === undefined ? Number(db.prepare(`SELECT COUNT(*) AS n FROM events WHERE ${where.join(' AND ')} AND seq > ? AND ${seenClause}`).get(...args, Number(state.joined), agent)!.n) : 0
     if (input.since === undefined) { where.push(`NOT ${seenClause}`); args.push(agent) }
-    const chosen = events(db.prepare(`SELECT record FROM events WHERE ${where.join(' AND ')} AND seq > ? ORDER BY seq`).all(...args, cursor))
+    const chosen = events(db.prepare(`SELECT record, payloads FROM events WHERE ${where.join(' AND ')} AND seq > ? ORDER BY seq`).all(...args, cursor))
     const packetId = chosen.length ? randomUUID() : undefined
     if (packetId !== undefined) for (const event of chosen) db.prepare('INSERT INTO read_events VALUES (?, ?, ?)').run(packetId, agent, event.eventId)
     return { events: chosen, snapshot: top, cursor: chosen.at(-1)?.seq ?? cursor, skippedSeen, reread: 'Use since: 0 or since: <seq> to re-read deliberately.', ...(packetId === undefined ? {} : { packetId }) }
@@ -47,7 +47,7 @@ export function markLeadPainted(ctx: StoreContext, seq: number): void {
 }
 
 export function boundary(ctx: StoreContext, p: BoardPrincipal, seen: ReadonlySet<string>): { text: string; eventIds: string[] } | null {
-  const { transaction, checkPrincipal, wakes, seats, db, packetText } = ctx
+  const { transaction, checkPrincipal, wakes, seats, db, packetText, events } = ctx
   return transaction(() => {
     checkPrincipal(p)
     const agent = p.author.agentId
@@ -69,9 +69,8 @@ export function boundary(ctx: StoreContext, p: BoardPrincipal, seen: ReadonlySet
       if (seen.has(String(row.id))) continue
       parts.push(`crew-board-event:${row.id}\n${JSON.stringify({ roster: JSON.parse(String(row.record)) })}`); ids.push(String(row.id))
     }
-    const pending = db.prepare("SELECT e.record FROM deliveries d JOIN events e ON e.id = d.event WHERE d.recipient = ? AND d.state = 'pending' AND NOT EXISTS (SELECT 1 FROM seen_events WHERE agent = d.recipient AND event = d.event) ORDER BY CASE WHEN d.mode LIKE 'mention-%' THEN 0 WHEN d.mode LIKE 'thread-%' THEN 1 ELSE 2 END, e.seq").all(agent)
-    for (const row of pending) {
-      const event = JSON.parse(String(row.record)) as BoardEvent
+    const pending = db.prepare("SELECT e.record, e.payloads FROM deliveries d JOIN events e ON e.id = d.event WHERE d.recipient = ? AND d.state = 'pending' AND NOT EXISTS (SELECT 1 FROM seen_events WHERE agent = d.recipient AND event = d.event) ORDER BY CASE WHEN d.mode LIKE 'mention-%' THEN 0 WHEN d.mode LIKE 'thread-%' THEN 1 ELSE 2 END, e.seq").all(agent)
+    for (const event of events(pending)) {
       if (seen.has(event.eventId)) continue
       parts.push(`crew-board-event:${event.eventId}\n${packetText(event)}`); ids.push(event.eventId)
     }

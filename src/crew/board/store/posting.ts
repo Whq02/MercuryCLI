@@ -3,6 +3,7 @@ import { boardReachNote, boardLabelKey, type BoardChannel, type BoardEvent, type
 import { boardAddressesSeat, parseBoardWait } from '../waits.js'
 import { digest, normalize } from './shared.js'
 import type { StoreContext } from './context.js'
+import { crewPayloadLimitRefusal } from '../../payloads/contracts.js'
 
 export function post(ctx: StoreContext, p: BoardPrincipal, input: BoardPost, delivery?: 'mirror'): BoardReceipt {
   const { transaction, sessionId, db, checkPrincipal, resolveMentions, teamOf, now, seats, captainId, boardId, waveId, appendEvent, wakes, roster, publish } = ctx
@@ -23,6 +24,8 @@ export function post(ctx: StoreContext, p: BoardPrincipal, input: BoardPost, del
       if (!post.text.trim()) return { ok: false, reason: 'A post needs text.' }
       if (post.files.length > 32 || post.refs.length > 8) return { ok: false, reason: 'A post holds at most 32 files and 8 references.' }
       if (post.files.some(file => !file || file.startsWith('/') || file.split(/[\\/]/).includes('..'))) return { ok: false, reason: 'Files must be exact paths relative to the task repository.' }
+      const overPayloads = post.payloads === undefined ? null : crewPayloadLimitRefusal(post.payloads)
+      if (overPayloads !== null) return { ok: false, reason: `${overPayloads}.` }
       if (post.kind === 'correction' && !post.corrects) return { ok: false, reason: 'A correction names its earlier post with corrects.' }
       const target = post.corrects ?? post.replyTo
       const reply = target === undefined ? undefined : db.prepare('SELECT record FROM events WHERE id = ?').get(target)
