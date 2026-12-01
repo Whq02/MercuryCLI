@@ -8,9 +8,10 @@ import { agentMessageNotice, agentMessageSummary, isCrewmateTask, type CrewmateT
 import { launchesNamed, namedLaunchReceipts, recordedLaunchesNamed, recordedNamedLaunches, type NamedLaunch } from '../../engine/tasks/local-agent/launchReceipts.js'
 import { isMainSessionTask } from '../../engine/tasks/mainSessionTask.js'
 import { MAIN_THREAD_AGENT } from '../../sessions/notices/unreadLedger.js'
+import { declaredPayloads, renderCrewPayloads, type SealedPayload } from '../../crew/payloads/contracts.js'
 
 export type MessageOutput = { success: boolean; message: string }
-export type CrewMessageInput = { to: string; message: string }
+export type CrewMessageInput = { to: string; message: string; payloads?: unknown[] }
 type CrewMessageVerb = 'deliver to' | 'resume'
 type CrewmateAddress = {
   kind: 'agent'
@@ -24,7 +25,13 @@ type CrewAddress = { kind: 'main' } | { kind: 'unknown' } | CrewmateAddress
 export async function validateCrewMessage(input: CrewMessageInput): Promise<ValidationResult> {
   if (input.to.trim() === '') return { result: false, message: 'Recipient ("to") must not be empty.', errorCode: 9 }
   if (input.message.trim() === '') return { result: false, message: 'The message must not be empty.', errorCode: 9 }
+  const declared = declaredPayloads(input.payloads)
+  if (!declared.ok) return { result: false, message: `${declared.reason}. Nothing was sent.`, errorCode: 9 }
   return { result: true }
+}
+
+export function messageWithPayloads(message: string, payloads: readonly SealedPayload[]): string {
+  return payloads.length === 0 ? message : `${message}\n${renderCrewPayloads(payloads)}`
 }
 
 export function selfAddressRefusalText(to: string, context: ToolUseContext, verb: CrewMessageVerb, resolvedId?: string): string | null {
