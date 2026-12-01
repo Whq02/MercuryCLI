@@ -47,3 +47,8 @@ export async function readCrewmateResultFile(agentId: AgentId): Promise<Crewmate
   if (!isRecord(parsed) || parsed.schema !== 1 || !STATUSES.includes(parsed.status as ResultStatus)) return null
   return parsed as CrewmateResultFile
 }
+
+export async function amendCrewmateResultPayloads(agentId: AgentId, payloads: CrewPayload[]): Promise<void> {
+  const file = await readCrewmateResultFile(agentId)
+  if (file !== null) await writeCrewmateResultFile(agentId, { ...file, payloads })
+}

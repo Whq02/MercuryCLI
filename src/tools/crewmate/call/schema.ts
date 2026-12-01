@@ -26,6 +26,9 @@ export type CrewmateToolInput = {
   worktree_at?: string
   review_receipt?: string
   isolation?: 'worktree'
+  merge_back?: boolean
+  leases?: string[]
+  strict_leases?: boolean
   run_in_background?: boolean
   output_schema?: Record<string, unknown>
   schema_mode?: 'permissive' | 'strict'
@@ -100,6 +103,9 @@ export const inputSchema = lazySchema(() =>
         .string()
         .optional()
         .describe("With isolation 'worktree': commit ref for a detached, frozen worktree."),
+      merge_back: semanticBoolean(z.boolean().optional()).describe(
+        "With isolation 'worktree': true folds the finished lane back onto the branch it was cut from (captured, merged away from the checkout, checked with fold.verifyCmd, landed only when that passes; the result carries the verdict); false keeps the worktree even when fold.auto is on.",
+      ),
       cwd: z.string().optional().describe(CWD_PARAM_DESCRIPTION),
       review_receipt: z
         .string()

@@ -35,6 +35,10 @@ import { runForegroundCrewmateExecution, type ForegroundCrewmateMetadata } from 
 import { resolveCrewmateTools, runAsyncCrewmateLifecycle } from '../crewmateLifecycle.js'
 import { getSchemaBoundStructuredOutputTool } from '../../structured-output/StructuredOutputTool.js'
 import { resolveStructuredContract, type StructuredContract } from '../../structured-output/contract.js'
+import { foldFinishedLane } from '../../../crew/fold/door.js'
+import { noteObservedPayloads } from '../../../crew/agent-results/observedLedger.js'
+import { settleObservedPayloads } from '../../../crew/agent-results/observe.js'
+import { amendCrewmateResultPayloads } from '../resultFile.js'
 import { buildFrozenWorktreeNotice } from '../frozenWorktreeNotice.js'
 import { buildWorktreePrepareNotice } from '../worktreePrepareNotice.js'
 import type { AgentDefinition } from '../../../crew/agents/agentDefinition.js'
@@ -205,6 +209,9 @@ export async function crewmateToolCall(
   if (input.review_receipt !== undefined && (!input.worktree_at || plan.isolation !== 'worktree' || input.cwd !== undefined)) {
     throw new Error('review_receipt requires worktree_at with worktree isolation, without a cwd override: a review reads a frozen worktree and writes one receipt.')
   }
+  if (input.merge_back === true && (plan.isolation !== 'worktree' || input.worktree_at !== undefined)) {
+    throw new Error("merge_back needs isolation: 'worktree' without worktree_at: it folds a lane's own work, and a frozen worktree has none.")
+  }
 
   if (plan.isolation === 'worktree') {
     const capability = preflightWorktreeCapability(cwdParam)
@@ -276,6 +283,7 @@ export async function crewmateToolCall(
     model: plan.model,
   })
 
+  const rootSetAppState = context.setAppStateForTasks ?? context.setAppState
   let cleanupDone = false
   const cleanupWorktreeIfNeeded = async (): Promise<{
     worktreePath?: string
@@ -287,17 +295,36 @@ export async function crewmateToolCall(
     await worktreeInfo.ready
     try {
       if (worktreeInfo.gitRoot !== undefined) await unlockCrewmateWorktree(worktreeInfo.worktreePath, worktreeInfo.gitRoot)
-      const leftover = await crewWorktreeLeftoverOf(
-        {
-          name: input.name ?? input.description,
-          path: worktreeInfo.worktreePath,
-          ...(worktreeInfo.worktreeBranch !== undefined ? { branch: worktreeInfo.worktreeBranch } : {}),
-          ...(worktreeInfo.gitRoot !== undefined ? { gitRoot: worktreeInfo.gitRoot } : {}),
-        },
-        Date.now(),
-      )
-      noteCrewWorktreeLeftover(leftover)
-      logForDebugging(`AgentTool: worktree kept (${leftover.state}): ${leftover.detail}`)
+      let settledAs: string | undefined
+      rootSetAppState(prev => {
+        settledAs = prev.tasks?.[earlyAgentId]?.status
+        return prev
+      })
+      const verdict = await foldFinishedLane({
+        agentId: earlyAgentId,
+        worktreePath: worktreeInfo.worktreePath,
+        completed: settledAs === 'completed',
+        ...(input.merge_back !== undefined ? { mergeBack: input.merge_back } : {}),
+        ...(input.leases !== undefined ? { leases: input.leases } : {}),
+        name: input.name ?? input.description,
+      })
+      if (verdict !== null) {
+        noteObservedPayloads(earlyAgentId, [verdict])
+        await amendCrewmateResultPayloads(earlyAgentId, await settleObservedPayloads(earlyAgentId))
+        logForDebugging(`AgentTool: fold ${verdict.status}${verdict.reason !== undefined ? ` (${verdict.reason})` : ''}`)
+      } else {
+        const leftover = await crewWorktreeLeftoverOf(
+          {
+            name: input.name ?? input.description,
+            path: worktreeInfo.worktreePath,
+            ...(worktreeInfo.worktreeBranch !== undefined ? { branch: worktreeInfo.worktreeBranch } : {}),
+            ...(worktreeInfo.gitRoot !== undefined ? { gitRoot: worktreeInfo.gitRoot } : {}),
+          },
+          Date.now(),
+        )
+        noteCrewWorktreeLeftover(leftover)
+        logForDebugging(`AgentTool: worktree kept (${leftover.state}): ${leftover.detail}`)
+      }
     } catch (error) {
       logForDebugging(`AgentTool: the worktree's leftover could not be read: ${errorMessage(error)}`)
     }
@@ -308,8 +335,6 @@ export async function crewmateToolCall(
         : {}),
     }
   }
-
-  const rootSetAppState = context.setAppStateForTasks ?? context.setAppState
 
   const model = modelWord
   const modelForRunLoop = engineDispatch ? plan.model : model
