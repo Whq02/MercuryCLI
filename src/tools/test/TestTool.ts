@@ -18,6 +18,7 @@ import {
   pytestFallbackNote,
   rerunFailedTests,
   runPythonTests,
+  type TestRunProvenance,
   type TestRunRecord,
 } from '../../integrations/ide/pythonTests.js'
 import {
@@ -45,6 +46,9 @@ import {
 } from './rows.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { isDirectory } from '../../platform/files/syncFileRead.js'
+import { noteObservedTestRun } from '../../crew/agent-results/observedLedger.js'
+import { MAIN_LANE, parseOwnerKey } from '../../engine/run-owner/ownerKey.js'
+import { computeWorkingTreeDigestAsync } from '../../platform/verification/verificationState.js'
 
 const OPS = ['discover', 'run', 'rerunFailed', 'debug', 'report'] as const
 
@@ -266,11 +270,20 @@ function runnerProgress(
   }
 }
 
+function provenanceOf(context: ToolUseContext): TestRunProvenance {
+  const identity = parseOwnerKey(ownerFromToolUseContext(context))
+  return {
+    owner: { sessionId: identity.sessionId, agentId: identity.lane === MAIN_LANE ? MAIN_LANE : identity.lane.replace(/^agent:/, '') },
+    tree: root => computeWorkingTreeDigestAsync(root, { fresh: true }),
+  }
+}
+
 async function runRunnerOp(
   input: Input,
   anchor: Anchor,
   profile: import('../../integrations/ide/projectRunners.js').RunnerProfile,
   signal: AbortSignal | undefined,
+  provenance: TestRunProvenance,
   onProgress?: ToolCallProgress,
 ): Promise<{ result: string; outcome: ToolEffectOutcome; record?: TestRunRecord }> {
   if (input.op === 'discover') {
@@ -300,6 +313,7 @@ async function runRunnerOp(
       from: anchor.from,
       argvOverride: sel.argv,
       selectionLabel: `changed (${sel.changedCount} target(s))`,
+      provenance,
       ...(onOutput ? { onOutput } : {}),
       ...(signal ? { signal } : {}),
     })
@@ -319,6 +333,7 @@ async function runRunnerOp(
   const label = input.node ? `nodes:${input.node}` : anchor.selection !== undefined ? `file:${input.path}` : 'all'
   const out = await runRunnerProfile(profile, {
     from: anchor.from,
+    provenance,
     ...(selection !== undefined ? { selection, selectionKind: input.node ? ('node' as const) : ('path' as const), selectionLabel: label } : {}),
     ...(onOutput ? { onOutput } : {}),
     ...(signal ? { signal } : {}),
@@ -343,6 +358,7 @@ async function runOp(
 ): Promise<{ result: string; outcome: ToolEffectOutcome; record?: TestRunRecord }> {
   const signal = context.abortController?.signal
   const anchor = anchorOf(input)
+  const provenance = provenanceOf(context)
   if (input.profile && input.op === 'run') {
     const { profiles, manifestError } = discoverRunnerProfiles(anchor.from)
     const found = profiles.find(p => p.id === input.profile)
@@ -358,7 +374,7 @@ async function runOp(
         outcome: 'failed',
       }
     }
-    return runRunnerOp(input, anchor, found, signal, onProgress)
+    return runRunnerOp(input, anchor, found, signal, provenance, onProgress)
   }
   const lane = resolveTestLane(anchor.from, input.framework)
   if (lane.lane === 'manifest-error' && (input.op === 'discover' || input.op === 'run')) {
@@ -374,7 +390,7 @@ async function runOp(
     return { result: runnerMissingWords(lane, anchor), outcome: 'failed' }
   }
   if (lane.lane === 'runner' && (input.op === 'discover' || input.op === 'run')) {
-    return runRunnerOp(input, anchor, lane.profile, signal, onProgress)
+    return runRunnerOp(input, anchor, lane.profile, signal, provenance, onProgress)
   }
   let pythonRecordBelow: string | undefined
   if (input.op === 'rerunFailed') {
@@ -384,7 +400,7 @@ async function runOp(
     }
     if (latest && latest.framework !== 'pytest' && latest.framework !== 'unittest') {
       if (latest.verdict === 'no-match') return { result: noMatchRerunNote(latest), outcome: 'no-change' }
-      const out = await rerunRunnerFailures(latest, { ...(signal ? { signal } : {}) })
+      const out = await rerunRunnerFailures(latest, { provenance, ...(signal ? { signal } : {}) })
       if (out.state === 'unavailable') {
         return { result: `rerun unavailable: ${out.reason}\nremedy: ${out.remedy}`, outcome: 'failed' }
       }
@@ -436,6 +452,7 @@ async function runOp(
           from: anchor.from,
           selection: testFiles,
           selectionLabel: `changed (${testFiles.length} file(s))`,
+          provenance,
           ...(input.framework === 'pytest' || input.framework === 'unittest' ? { framework: input.framework } : {}),
           ...(signal ? { signal } : {}),
         })
@@ -454,6 +471,7 @@ async function runOp(
         from: anchor.from,
         selection,
         selectionLabel: label,
+        provenance,
         ...(input.framework === 'pytest' || input.framework === 'unittest' ? { framework: input.framework } : {}),
         ...(signal ? { signal } : {}),
       })
@@ -467,7 +485,7 @@ async function runOp(
       }
     }
     case 'rerunFailed': {
-      const out = await rerunFailedTests({ from: pythonRecordBelow ?? anchor.from, ...(signal ? { signal } : {}) })
+      const out = await rerunFailedTests({ from: pythonRecordBelow ?? anchor.from, provenance, ...(signal ? { signal } : {}) })
       if ('note' in out) return { result: out.note, outcome: 'no-change' }
       if (out.state === 'unavailable') {
         return { result: `rerun unavailable: ${out.reason}\nremedy: ${out.remedy}`, outcome: 'failed' }
@@ -754,6 +772,7 @@ export const TestTool = buildTool({
     } catch (err) {
       op = { result: `${input.op} failed: ${(err as Error).message}`, outcome: 'failed' }
     }
+    if (op.record !== undefined && input.op !== 'report') noteObservedTestRun(ownerFromToolUseContext(context), op.record)
     const output: Output = {
       op: input.op,
       result: op.result,

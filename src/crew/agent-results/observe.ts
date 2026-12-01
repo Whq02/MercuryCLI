@@ -1,0 +1,126 @@
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { dirname, resolve } from 'node:path'
+import { parseOwnerKey, type OwnerKey } from '../../engine/run-owner/ownerKey.js'
+import { processOwnerForLane } from '../../engine/run-owner/resolveOwner.js'
+import { publishedReportsFor } from '../../integrations/lsp/LSPDiagnosticRegistry.js'
+import { isENOENT } from '../../platform/errors/errors.js'
+import { findGitRoot } from '../../platform/git/gitRoot.js'
+import { logForDebugging } from '../../platform/logs/debugLog.js'
+import { receiptCursor, receiptsFor } from '../../tools/engines/change-transaction/receipts.js'
+import { CREW_PAYLOAD_LIMITS, type CrewPayload, type ObservedPayload } from '../payloads/contracts.js'
+import { observedChangedSymbols, observedDiagnostics, repositoryPath, type ChangedFileFact, type DiagnosticFact } from '../payloads/observed.js'
+import { contentBeforeFirstWrite, keepSettledPayloads, notedPayloads, observedTestRuns, observedVersion, settledPayloads } from './observedLedger.js'
+import { symbolChanges, symbolsOf } from './symbols.js'
+
+const CHANGED_FILES_READ = 64
+
+type ChangedFile = { absolute: string; root: string; path: string; receipts: string[] }
+
+function changedFilesOf(owner: OwnerKey): ChangedFile[] {
+  const workspace = parseOwnerKey(owner).workspace
+  const byPath = new Map<string, ChangedFile>()
+  for (const receipt of receiptsFor(owner)) {
+    if (receipt.effect.outcome !== 'succeeded') continue
+    for (const changed of receipt.effect.changedPaths) {
+      const absolute = resolve(changed)
+      const known = byPath.get(absolute)
+      if (known !== undefined) {
+        known.receipts.push(receipt.id)
+        continue
+      }
+      const root = findGitRoot(dirname(absolute)) ?? workspace
+      const path = repositoryPath(root, absolute)
+      if (path !== null) byPath.set(absolute, { absolute, root, path, receipts: [receipt.id] })
+    }
+  }
+  return [...byPath.values()]
+}
+
+async function bytesOf(path: string): Promise<Buffer | null> {
+  try {
+    return await readFile(path)
+  } catch (error) {
+    if (isENOENT(error)) return null
+    throw error
+  }
+}
+
+async function changedSymbolsOf(owner: OwnerKey, changed: readonly ChangedFile[]): Promise<ObservedPayload<'changed_symbols'> | null> {
+  const files: ChangedFileFact[] = []
+  const receipts = new Set<string>()
+  for (const file of changed.slice(0, CHANGED_FILES_READ)) {
+    const bytes = await bytesOf(file.absolute)
+    const now = bytes === null ? null : bytes.toString('utf8')
+    const before = contentBeforeFirstWrite(owner, file.absolute)
+    if (before.known && before.text === now) continue
+    const was = !before.known || before.text === null ? [] : await symbolsOf(file.absolute, before.text, file.root)
+    const is = now === null ? [] : await symbolsOf(file.absolute, now, file.root)
+    files.push({ path: file.path, sha256: bytes === null ? null : createHash('sha256').update(bytes).digest('hex'), symbols: !before.known || was === null || is === null ? [] : symbolChanges(was, is) })
+    for (const id of file.receipts) receipts.add(id)
+  }
+  return observedChangedSymbols({ receipts: [...receipts], base: null, files })
+}
+
+function diagnosticsOf(changed: readonly ChangedFile[]): ObservedPayload<'diagnostics'> | null {
+  const errors = new Map<string, DiagnosticFact>()
+  const servers = new Set<string>()
+  const unchecked: string[] = []
+  let checked = 0
+  for (const file of changed) {
+    const reports = publishedReportsFor(file.absolute)
+    const fresh = reports.filter(report => report.sinceWrite)
+    if (fresh.length === 0) {
+      if (reports.length > 0) unchecked.push(file.path)
+      continue
+    }
+    checked++
+    for (const report of fresh) {
+      servers.add(report.serverName)
+      for (const found of report.file.diagnostics) {
+        if (found.severity !== 'Error') continue
+        const fact: DiagnosticFact = { path: file.path, line: found.range.start.line + 1, message: found.message, ...(found.code === undefined ? {} : { code: String(found.code) }), ...(found.source === undefined ? {} : { source: found.source }) }
+        errors.set(`${fact.path}\u0000${fact.line}\u0000${fact.message}`, fact)
+      }
+    }
+  }
+  return checked === 0 ? null : observedDiagnostics({ servers: [...servers].sort(), errors: [...errors.values()], checked, unchecked })
+}
+
+function withinLimits(payloads: ObservedPayload[]): ObservedPayload[] {
+  const kept: ObservedPayload[] = []
+  let bytes = 0
+  for (const payload of payloads) {
+    const size = Buffer.byteLength(JSON.stringify(payload), 'utf8')
+    if (kept.length >= CREW_PAYLOAD_LIMITS.count || bytes + size > CREW_PAYLOAD_LIMITS.totalBytes) continue
+    kept.push(payload)
+    bytes += size
+  }
+  return kept
+}
+
+async function part<T>(what: string, agentId: string, derive: () => T | Promise<T>): Promise<T | null> {
+  try {
+    return await derive()
+  } catch (error) {
+    logForDebugging(`observed payloads: ${what} of ${agentId} could not be derived and is left out: ${error instanceof Error ? error.message : String(error)}`)
+    return null
+  }
+}
+
+export async function observedPayloadsOf(agentId: string): Promise<ObservedPayload[]> {
+  const owner = processOwnerForLane(agentId)
+  const stamp = `${receiptCursor(owner)}.${observedVersion(owner)}`
+  const settled = settledPayloads(owner, stamp)
+  if (settled !== null) return settled
+  const changed = (await part('the changed files', agentId, () => changedFilesOf(owner))) ?? []
+  const symbols = changed.length === 0 ? null : await part('changed_symbols', agentId, () => changedSymbolsOf(owner, changed))
+  const diagnostics = changed.length === 0 ? null : await part('diagnostics', agentId, () => diagnosticsOf(changed))
+  const payloads = withinLimits([...(symbols === null ? [] : [symbols]), ...observedTestRuns(owner), ...(diagnostics === null ? [] : [diagnostics]), ...notedPayloads(owner)])
+  keepSettledPayloads(owner, stamp, payloads)
+  return payloads
+}
+
+export async function settleObservedPayloads(agentId: string): Promise<CrewPayload[]> {
+  return (await part('the result payloads', agentId, () => observedPayloadsOf(agentId))) ?? []
+}
