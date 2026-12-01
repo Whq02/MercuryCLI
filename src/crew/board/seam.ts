@@ -366,6 +366,22 @@ export function swarmPeerMessage(context: ToolUseContext, recipient: string, tex
   return { handled: true, result: { success: true, message: `Posted for ${recipient}; it reads the message at its next active boundary. No turn was started.` } }
 }
 
+export function swarmPayloadNotice(fromAgent: string, toAgent: string, text: string, payloads: readonly SealedPayload[]): boolean {
+  if (payloads.length === 0 || !swarmRoad(fromAgent)) return false
+  try {
+    const board = swarmStore(false)
+    const principal = swarmPrincipal(fromAgent)
+    if (board === null || principal === null) return false
+    if (toAgent !== 'main' && !(swarmRoad(toAgent) && board.member(toAgent))) return false
+    const receipt = board.post(principal, { clientOpId: `payloads:${createHash('sha256').update(JSON.stringify([toAgent, payloads])).digest('hex').slice(0, 40)}`, kind: 'result', text, taskId: toAgent, mentions: [toAgent], payloads })
+    if (!receipt.ok) logForDebugging(`crew board: the payload notice for ${toAgent} was not posted: ${receipt.reason}`)
+    return receipt.ok
+  } catch (error) {
+    logForDebugging(`crew board: the payload notice for ${toAgent} was not posted: ${error instanceof Error ? error.message : String(error)}`)
+    return false
+  }
+}
+
 export function swarmBoundary(agentId: string | undefined, seen: ReadonlySet<string>): { text: string; eventIds: string[] }[] {
   if (!swarmRoad(agentId) || operatorPauseGate.holds(agentId ?? 'main')) return []
   const principal = swarmPrincipal(agentId)
