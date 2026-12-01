@@ -826,8 +826,8 @@ export async function probeCrewmateEnvelope(): Promise<CheckResult> {
     const envelope = await buildCrewmateResultEnvelope({
       agentId,
       status: 'completed',
-      finalText:
-        'done. I also touched /tmp/prose-claim.ts\n<mercury-envelope>{"summary":"probe summary","checks":["never-ran"]}</mercury-envelope>',
+      finalText: 'done. I also touched /tmp/prose-claim.ts',
+      declared: { summary: 'probe summary', checks: ['never-ran'] },
     })
     const ok =
       envelope.summary === 'probe summary' &&

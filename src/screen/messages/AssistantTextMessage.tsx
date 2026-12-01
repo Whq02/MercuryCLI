@@ -36,8 +36,8 @@ import { InterruptedByUser } from './InterruptedByUser.js'
 import { Markdown } from './Markdown.js'
 import { RateLimitMessage } from './RateLimitMessage.js'
 import { CrewmatePlateContext, TranscriptNameplate } from './TranscriptNameplate.js'
-import { ENVELOPE_TAG, type DeclaredEnvelope } from '../../crew/agent-results/contracts.js'
-import { parseDeclaration } from '../../crew/agent-results/normalize.js'
+import type { DeclaredOutcome } from '../../crew/agent-results/contracts.js'
+import { holdsSavedCloseNote, savedCloseNoteIn } from './savedCloseNote.js'
 import { withoutMissionMetSentinel } from '../../sessions/mission/sentinel.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
@@ -128,7 +128,7 @@ function ErrorCard({
   )
 }
 
-export function crewmateCloseNoteOf(declared: DeclaredEnvelope): string {
+export function crewmateCloseNoteOf(declared: DeclaredOutcome): string {
   const parts: string[] = []
   const summary = declared.summary?.replace(/\s+/g, ' ').trim() ?? ''
   if (summary.length > 0) parts.push(summary)
@@ -303,11 +303,11 @@ export function AssistantTextMessage({
     )
   }
 
-  const hasEnvelope = crewmatePlate !== null && text.includes(`<${ENVELOPE_TAG}>`)
+  const hasEnvelope = crewmatePlate !== null && holdsSavedCloseNote(text)
   let proseText = text
   let closeNote: string | null = null
   if (hasEnvelope) {
-    const parsed = parseDeclaration(text)
+    const parsed = savedCloseNoteIn(text)
     proseText = parsed.prose
     if (parsed.declared !== null) {
       closeNote = crewmateCloseNoteOf(parsed.declared)

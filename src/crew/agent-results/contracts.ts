@@ -1,15 +1,23 @@
+import type { CrewPayload } from '../payloads/contracts.js'
 
-import { z } from 'zod/v4'
-
-export const CREWMATE_ENVELOPE_VERSION = 1
-export const ENVELOPE_TAG = 'mercury-envelope'
+export const CREWMATE_ENVELOPE_VERSION = 2
 
 type CheckState = 'requested' | 'observed' | 'failed' | 'skipped' | 'unknown'
 
 export interface EnvelopeCheck {
   name: string
   state: CheckState
+  origin: 'observed' | 'declared'
   detail?: string
+  record?: string
+}
+
+export interface DeclaredOutcome {
+  summary?: string
+  findings?: readonly string[]
+  unresolved?: readonly string[]
+  checks?: readonly string[]
+  recommendedNextAction?: string
 }
 
 export interface CrewmateResultEnvelope {
@@ -21,26 +29,11 @@ export interface CrewmateResultEnvelope {
   findings: string[]
   changedPaths: string[]
   failedAttempts: number
-  artifacts: string[]
   checks: EnvelopeCheck[]
   unresolved: string[]
   recommendedNextAction?: string
   usage?: { totalTokens?: number; toolUseCount?: number; durationMs?: number }
   fullOutputRef: string
   evidenceRefs?: string[]
-  malformedDeclarationRef?: string
+  payloads: CrewPayload[]
 }
-
-export const declaredEnvelopeSchema = z
-  .object({
-    summary: z.string().max(2000).optional(),
-    findings: z.array(z.string().max(500)).max(20).optional(),
-    unresolved: z.array(z.string().max(500)).max(20).optional(),
-    recommendedNextAction: z.string().max(500).optional(),
-    checks: z.array(z.string().max(200)).max(20).optional(),
-  })
-  .strict()
-
-export type DeclaredEnvelope = z.infer<typeof declaredEnvelopeSchema>
-
-export const ENVELOPE_DOCTRINE = `Structured completion (optional but preferred): end your final message with a <${ENVELOPE_TAG}>{…}</${ENVELOPE_TAG}> block — JSON with any of: "summary" (one paragraph), "findings" (string[]), "unresolved" (string[]), "recommendedNextAction", "checks" (names of verification commands you actually ran).`
