@@ -8,7 +8,7 @@ import { agentMessageNotice, agentMessageSummary, isCrewmateTask, type CrewmateT
 import { launchesNamed, namedLaunchReceipts, recordedLaunchesNamed, recordedNamedLaunches, type NamedLaunch } from '../../engine/tasks/local-agent/launchReceipts.js'
 import { isMainSessionTask } from '../../engine/tasks/mainSessionTask.js'
 import { MAIN_THREAD_AGENT } from '../../sessions/notices/unreadLedger.js'
-import { declaredPayloads, renderCrewPayloads, type SealedPayload } from '../../crew/payloads/contracts.js'
+import { declaredPayloads, renderCrewPayloads, withoutRecordHeads, type SealedPayload } from '../../crew/payloads/contracts.js'
 
 export type MessageOutput = { success: boolean; message: string }
 export type CrewMessageInput = { to: string; message: string; payloads?: unknown[] }
@@ -31,7 +31,8 @@ export async function validateCrewMessage(input: CrewMessageInput): Promise<Vali
 }
 
 export function messageWithPayloads(message: string, payloads: readonly SealedPayload[]): string {
-  return payloads.length === 0 ? message : `${message}\n${renderCrewPayloads(payloads)}`
+  const prose = withoutRecordHeads(message)
+  return payloads.length === 0 ? prose : `${prose}\n${renderCrewPayloads(payloads)}`
 }
 
 export function selfAddressRefusalText(to: string, context: ToolUseContext, verb: CrewMessageVerb, resolvedId?: string): string | null {
