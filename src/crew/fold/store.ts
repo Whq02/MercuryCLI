@@ -1,6 +1,8 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { getProcessStartTokensAsync } from '../../daemon/control/ownerWatch.js'
+import { sleep } from '../../platform/async/sleep.js'
+import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { holderAlive } from '../../platform/substrate/pidLock.js'
 import type { FoldRequest, FoldStage, FoldStep, FoldVerdict, FoldVerification, QueueRow } from './contracts.js'
@@ -13,6 +15,8 @@ type Database = { exec(sql: string): unknown; prepare(sql: string): Statement; c
 const STORE_FOLDER = 'mercury-fold'
 const STORE_FILE = 'queue.sqlite'
 const SETTLED_ROWS_KEPT = 200
+const OPEN_PATIENCE_MS = 20_000
+const OPEN_STEP_MS = 25
 
 export type PublishFacts = {
   checkout: string
@@ -61,14 +65,30 @@ export function foldStoreFolder(commonDir: string): string {
   return join(commonDir, STORE_FOLDER)
 }
 
+function prepared(db: Database): void {
+  db.exec('PRAGMA busy_timeout = 15000')
+  if (String(db.prepare('PRAGMA journal_mode').get()?.journal_mode).toLowerCase() !== 'wal') db.exec('PRAGMA journal_mode = WAL')
+  db.exec('PRAGMA synchronous = FULL')
+  db.exec('CREATE TABLE IF NOT EXISTS lanes (seq INTEGER PRIMARY KEY AUTOINCREMENT, lane TEXT NOT NULL, state TEXT NOT NULL, step TEXT NOT NULL, owner_pid INTEGER NOT NULL, owner_start TEXT, enqueued INTEGER NOT NULL, started INTEGER, settled INTEGER, record TEXT NOT NULL, verdict TEXT)')
+}
+
 async function openDatabase(file: string): Promise<Database> {
   const bunSqlite = 'bun:sqlite'
   const db: Database = process.versions.bun
     ? new ((await import(bunSqlite)) as { Database: new (file: string) => Database }).Database(file)
     : new (await import('node:sqlite')).DatabaseSync(file)
-  db.exec('PRAGMA busy_timeout = 15000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL')
-  db.exec('CREATE TABLE IF NOT EXISTS lanes (seq INTEGER PRIMARY KEY AUTOINCREMENT, lane TEXT NOT NULL, state TEXT NOT NULL, step TEXT NOT NULL, owner_pid INTEGER NOT NULL, owner_start TEXT, enqueued INTEGER NOT NULL, started INTEGER, settled INTEGER, record TEXT NOT NULL, verdict TEXT)')
-  return db
+  for (let waited = 0; ; waited += OPEN_STEP_MS) {
+    try {
+      prepared(db)
+      return db
+    } catch (error) {
+      if (waited >= OPEN_PATIENCE_MS || !/locked|busy/i.test(errorMessage(error))) {
+        db.close()
+        throw error
+      }
+      await sleep(OPEN_STEP_MS)
+    }
+  }
 }
 
 function laneOf(row: SqlRow): StoredLane {

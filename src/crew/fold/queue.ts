@@ -234,9 +234,17 @@ async function putBackOrGiveUp(run: Run, why: string): Promise<FoldVerdict> {
       return verdict
     } catch (error) {
       logForDebugging(`fold of lane ${run.record.laneId} could not be put back at ${run.at}: ${errorMessage(error)}`)
-      if ((run.record.recoveries ?? 0) >= RECOVERY_TRIES) return verdictOf(run, aside(run, 'interrupted', { words: `The fold stopped and could not be put back (${errorMessage(error).slice(0, 120)}).` }))
+      if ((run.record.recoveries ?? 0) >= RECOVERY_TRIES) return givenUp(run, errorMessage(error).slice(0, 120))
     }
   }
+}
+
+async function givenUp(run: Run, failure: string): Promise<FoldVerdict> {
+  const { record } = run
+  if (record.pending !== undefined) return record.pending
+  const landed = record.candidate !== undefined && record.target !== null && (await branchHead(record.repository, record.target)) === record.candidate
+  if (landed) return verdictOf(run, { status: 'landed', commitSha: record.candidate!, next: `It landed, and what follows a landing did not finish (${failure}).` })
+  return verdictOf(run, aside(run, 'interrupted', { words: `The fold stopped and could not be put back (${failure}).` }))
 }
 
 async function settled(run: Run, work: () => Promise<FoldVerdict>): Promise<FoldVerdict> {
