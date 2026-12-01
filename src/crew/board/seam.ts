@@ -20,6 +20,7 @@ import { wrapInSystemReminder } from '../../engine/message-shapes/text.js'
 import type { BoardSettlement } from './wakeState.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startMicrotask } from '../../platform/async/timers.js'
+import type { SealedPayload } from '../payloads/contracts.js'
 
 const requireOptional = createRequire(import.meta.url)
 let implementation: BoardModule | undefined
@@ -341,7 +342,7 @@ export function swarmView(): BoardViewSnapshot {
 
 const directWords = (text: string): string => `${Array.from(text).slice(0, 400).join('')}… (sent directly)`
 
-export function swarmPeerMessage(context: ToolUseContext, recipient: string, text: string, resume = false, interrupt = false): { handled: boolean; result?: { success: boolean; message: string } } {
+export function swarmPeerMessage(context: ToolUseContext, recipient: string, text: string, resume = false, interrupt = false, payloads: readonly SealedPayload[] = []): { handled: boolean; result?: { success: boolean; message: string } } {
   const sender = context.agentId ?? 'main'
   if (sender === 'main' || recipient === 'main') {
     try {
@@ -359,7 +360,7 @@ export function swarmPeerMessage(context: ToolUseContext, recipient: string, tex
   const principal = swarmPrincipal(sender) ?? { author: { sessionId: String(getSessionId()), agentId: sender, executionId: context.toolUseId ?? sender }, name: sender }
   const onBoard = recipient === 'main' || (swarmRoad(recipient) && board.member(recipient))
   const op = context.toolUseId ?? randomUUID()
-  const result = board.post(principal, { clientOpId: `message:${op}`, kind: 'message', text, taskId: recipient, mentions: onBoard ? [recipient] : [] }, onBoard ? undefined : 'mirror')
+  const result = board.post(principal, { clientOpId: `message:${op}`, kind: 'message', text, taskId: recipient, mentions: onBoard ? [recipient] : [], ...(payloads.length ? { payloads } : {}) }, onBoard ? undefined : 'mirror')
   if (!result.ok) return { handled: true, result: { success: false, message: result.reason } }
   if (!onBoard) return { handled: false }
   return { handled: true, result: { success: true, message: `Posted for ${recipient}; it reads the message at its next active boundary. No turn was started.` } }
