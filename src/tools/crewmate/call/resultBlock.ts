@@ -1,7 +1,8 @@
 import { foregroundNotKeptLine } from '../../../engine/tasks/local-agent/launchReceipts.js'
 import { crewWorktreeLeftoverNoted, crewWorktreeReminderTail } from '../../../crew/crewmates/crewWorktreeReminder.js'
 import { RESUME_CREWMATE_TOOL_NAME } from '../../kit/names/resumeCrewmate.js'
-import { PROMOTED_NARRATION_NOTE, structuredResultBlock } from '../crewmateLifecycle.js'
+import { PROMOTED_NARRATION_NOTE } from '../crewmateLifecycle.js'
+import { structuredBlockShown, structuredResultBlock } from '../structuredResult.js'
 import { ONE_SHOT_BUILTIN_AGENT_TYPES } from '../../kit/names/crewmate.js'
 import { envelopeFor } from '../../../crew/agent-results/ingest.js'
 import { formatEnvelopeBlock } from '../../../crew/agent-results/normalize.js'
@@ -63,7 +64,7 @@ export function crewmateToolResultBlock(
   }
 
   const structuredBlocks: Array<{ type: 'text'; text: string }> =
-    output.structured !== undefined ? [{ type: 'text' as const, text: structuredResultBlock(output.structured) }] : []
+    structuredBlockShown(output.structured) ? [{ type: 'text' as const, text: structuredResultBlock(output.structured) }] : []
 
   if (output.status === 'failed') {
     const partialBlocks = output.content ?? []

@@ -43,6 +43,7 @@ import { reconstructForCrewmateResume } from '../../engine/tool-dispatch/toolRes
 import { recordedRequestContexts, restoreBoundPrefixFromMessages } from '../../models/roads/anthropic/boundPrefixRecord.js'
 import { pendingToolRosterRestore } from '../../models/roads/toolEconomy.js'
 import { getSchemaBoundStructuredOutputTool } from '../structured-output/StructuredOutputTool.js'
+import type { StructuredContract } from '../structured-output/contract.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../kit/names/structuredOutput.js'
 import { getCwdState } from '../../boot/process-state/processState.js'
 import { automaticResumePending, cancelAutomaticResume, resolveCrewmateTools, runAsyncCrewmateLifecycle } from './crewmateLifecycle.js'
@@ -127,21 +128,7 @@ async function existingDirectory(
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
-function restoreStructuredOutputSpec(
-  stored:
-    | {
-        schema: Record<string, unknown>
-        mode: 'permissive' | 'strict'
-        source: 'dispatch' | 'agent-definition'
-      }
-    | undefined,
-):
-  | {
-      schema: Record<string, unknown>
-      mode: 'permissive' | 'strict'
-      source: 'dispatch' | 'agent-definition'
-    }
-  | undefined {
+function restoreStructuredOutputSpec(stored: StructuredContract | undefined): StructuredContract | undefined {
   let spec = stored
   if (spec === undefined) {
     const restore = pendingToolRosterRestore()

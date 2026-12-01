@@ -70,9 +70,11 @@ import {
   landedWritesOf,
   lastToolCallsOf,
   PROMOTED_NARRATION_NOTE,
-  structuredResultBlock,
   type CrewmateToolResult,
 } from './crewmateLifecycle.js'
+import { structuredBlockShown, structuredResultBlock } from './structuredResult.js'
+import type { SchemaMode } from '../../crew/agents/agentDefinition.js'
+import type { ContractSource } from '../structured-output/contract.js'
 import type { BackgroundHandoverReason } from '../../engine/tasks/local-agent/launchReceipts.js'
 import type { AgentDefinition } from '../../crew/agents/agentDefinition.js'
 import { runCrewmate, type RunCrewmateParams } from './runCrewmate.js'
@@ -90,7 +92,7 @@ export type ForegroundCrewmateMetadata = {
   startTime: number
   agentType: string
   isAsync: boolean
-  structuredSpec?: { mode: 'permissive' | 'strict'; source: 'dispatch' | 'agent-definition' }
+  structuredSpec?: { mode: SchemaMode; source: ContractSource }
 }
 
 type WorktreeFields = { worktreePath?: string; worktreeBranch?: string }
@@ -657,7 +659,7 @@ async function runDetachedContinuation(
           : {}),
         setAppState: rootSetAppState,
         finalMessage: finalText,
-        ...(finalized.structured !== undefined
+        ...(structuredBlockShown(finalized.structured)
           ? { structuredBlock: structuredResultBlock(finalized.structured) }
           : {}),
         usage: {

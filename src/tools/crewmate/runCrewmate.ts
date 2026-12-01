@@ -47,7 +47,8 @@ import { createChildAbortController } from '../../platform/async/abortController
 import { AbortError, errorMessage } from '../../platform/errors/errors.js'
 import { createUserMessage, extractTextContent } from '../../engine/messages/messages.js'
 import { isFoldBoundaryMessage } from '../../engine/message-shapes/systemMessages.js'
-import { refusalRetryRowOf } from './refusalRetry.js'
+import { followUpRowOf, publishCrewmateResult, type RepairLedger } from './run/repair.js'
+import type { StructuredContract } from '../structured-output/contract.js'
 import { getCrewmateModel } from '../../models/catalogue/crewmateModel.js'
 import { readCatalogueIfPending } from '../../models/roads/catalogueOnDemand.js'
 import { delegationDispatchBlocker } from '../../models/roads/providerUsability.js'
@@ -154,11 +155,7 @@ export type RunCrewmateParams = {
   onTurnProgress?: (event: CrewmateTurnProgressEvent) => void
   onWait?: (line: string | null) => void
   onPendingAsks?: (count: number) => void
-  structuredOutputSpec?: {
-    schema: Record<string, unknown>
-    mode: 'permissive' | 'strict'
-    source: 'dispatch' | 'agent-definition'
-  }
+  structuredOutputSpec?: StructuredContract
 }
 
 function withoutInstructionBlob(context: {
@@ -766,6 +763,8 @@ export async function* runCrewmate(
     endedBy: 'completed',
     reason: undefined,
   }
+  const runRows: Message[] = []
+  const repair: RepairLedger = { turns: 0 }
   let deadlineTimer: ReturnType<typeof setTimeout> | null = null
 
   try {
@@ -858,6 +857,7 @@ export async function* runCrewmate(
       const settled = settledSidechainMessages(turnStream, observeProgress)
       let lastAssistant: Message | undefined
       const conversationRows: Message[] = [...currentMessages]
+      const before = conversationRows.length
       try {
         for await (const raw of settled) {
           if (raw.type === 'stream_event' || raw.type === 'stream_request_start' || raw.type === 'tombstone') continue
@@ -891,18 +891,16 @@ export async function* runCrewmate(
       } finally {
         await settled.return(undefined).catch(passedOver)
       }
+      runRows.push(...conversationRows.slice(before))
 
       if (stoppedEarly || run.watchdog.fired || run.throttled !== null || abortController.signal.aborted) break
 
-      const retry = refusalRetryRowOf(lastAssistant, retriedRefusals, resolvedAgentModel)
-      if (retry === null) break
-      logForDebugging(
-        `runAgent: ${agentId} ended on a refused ${retry.refusalClass} — one retry from its transcript`,
-      )
-      retriedRefusals.add(retry.refusalClass)
-      lastRecordedUuid = await landCrewmateTranscriptRows([retry.row], agentId, lastRecordedUuid)
-      yield retry.row
-      currentMessages = [...historyFromLatestFoldBoundary(conversationRows), retry.row]
+      const followUp = followUpRowOf({ agentId, lastAssistant, retriedRefusals, model: resolvedAgentModel, contract: params.structuredOutputSpec, runRows, swarm, run, repair })
+      if (followUp === null) break
+      lastRecordedUuid = await landCrewmateTranscriptRows([followUp], agentId, lastRecordedUuid)
+      runRows.push(followUp)
+      yield followUp
+      currentMessages = [...historyFromLatestFoldBoundary(conversationRows), followUp]
     }
 
     if (run.throttled !== null) throw run.throttled
@@ -947,6 +945,10 @@ export async function* runCrewmate(
       mcp,
       readFileState,
       initialMessages,
+      resolvedAgentModel,
+      contract: params.structuredOutputSpec,
+      runRows,
+      repair,
     })
   }
 }
@@ -995,6 +997,10 @@ async function teardownCrewmateRun(args: {
   mcp: { cleanup: () => Promise<void> }
   readFileState: ReturnType<typeof createFileStateCacheWithSizeLimit>
   initialMessages: Message[]
+  resolvedAgentModel: string
+  contract: StructuredContract | undefined
+  runRows: readonly Message[]
+  repair: RepairLedger
 }): Promise<void> {
   const {
     endProjectLeases,
@@ -1055,6 +1061,7 @@ async function teardownCrewmateRun(args: {
     const owner = processOwnerForLane(agentId)
     await endEngineSessionFor(owner).catch(passedOver)
     await disposeOwnerProcesses(owner).catch(passedOver)
+    await publishCrewmateResult({ agentId, agentType: agentDefinition.agentType, model: args.resolvedAgentModel, contract: args.contract, runRows: args.runRows, repair: args.repair })
     releaseDiagnosticsWriter(owner, worktreePath)
   }
 }
