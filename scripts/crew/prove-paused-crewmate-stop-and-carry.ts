@@ -24,7 +24,7 @@ const { getCommandQueue, resetCommandQueue } = await import('../../src/screen/co
 const { registerAsyncCrewmate, CREWMATE_STOPPED_WHILE_PAUSED } = await import('../../src/engine/tasks/local-agent/crewmateTask.tsx')
 const { createAssistantAPIErrorMessage, createAssistantMessage } = await import('../../src/engine/message-shapes/factories.ts')
 const { stampProviderWait } = await import('../../src/engine/requests/recoveryBudget.ts')
-const { projectLeaseHolder, takeProjectLeases, listProjectLeases } = await import('../../src/integrations/vulcan/engine/leases.ts')
+const { projectLeaseHolder, takeProjectLeases, listProjectLeases } = await import('../../src/crew/leases/door.ts')
 const { readCrewmatePauseRecord, crewmatePauseRecordPath, carryPausedCrewmatesOnResume, writeCrewmatePauseRecord } = await import('../../src/engine/tasks/local-agent/pauseCarry.ts')
 const { TaskStopTool } = await import('../../src/tools/task-stop/TaskStopTool.ts')
 const { stopCrewmateByOperator } = await import('../../src/crew/agents/operatorStop.ts')
@@ -77,7 +77,7 @@ const resetAt = Date.now() + 30 * MINUTE
   resetCommandQueue()
   const task = registerAsyncCrewmate({ agentId: taskId, description: 'GLM core/server gap fixes', prompt: 'work', setAppState: store.set })
   const lease = await takeProjectLeases(root, ['launcher.ts'], projectLeaseHolder(taskId))
-  check('the crewmate holds a lease while it works', lease.ok, `${JSON.stringify(lease)} — takeProjectLeases in src/integrations/vulcan/engine/leases.ts refused the lease this proof needs before the crewmate pauses`)
+  check('the crewmate holds a lease while it works', lease.ok, `${JSON.stringify(lease)} — takeProjectLeases in src/crew/leases/store.ts refused the lease this proof needs before the crewmate pauses`)
   async function* stream() {
     yield createAssistantMessage({ content: 'Working on the launcher.' })
     yield windowRefusal(resetAt)

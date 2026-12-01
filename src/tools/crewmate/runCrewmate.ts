@@ -20,7 +20,7 @@ import { INSTRUCTIONS_CONTEXT_KEY } from '../../engine/attachments/userContextRe
 import { releaseDiagnosticsWriter } from '../../integrations/lsp/LSPDiagnosticRegistry.js'
 import { disposeOwnerProcesses } from '../../engine/run-owner/ownerLifecycle.js'
 import { processOwnerForLane } from '../../engine/run-owner/resolveOwner.js'
-import { beginCrewmateProjectLeases } from '../../integrations/vulcan/engine/leases.js'
+import { beginCrewmateProjectLeases } from '../../crew/leases/door.js'
 import type { AssistantMessage, Message } from '../../engine/message-shapes/message.js'
 import type { AgentId } from '../../sessions/transcripts/ids.js'
 import { asAgentId } from '../../sessions/transcripts/ids.js'

@@ -21,7 +21,7 @@ setOriginalCwd(root)
 switchSession('00000000-0000-4000-8000-000000000061' as never, root)
 const { procStartToken } = await import('../../src/platform/processes/processLiveness.ts')
 const { getProcessStartTokenAsync } = await import('../../src/daemon/control/ownerWatch.ts')
-const leases = await import('../../src/integrations/vulcan/engine/leases.ts')
+const leases = await import('../../src/crew/leases/door.ts')
 const holders = 40
 const children: childProcess.ChildProcess[] = []
 const exits: Promise<unknown>[] = []

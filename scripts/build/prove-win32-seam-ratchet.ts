@@ -25,6 +25,7 @@ const PLATFORM_HOME = /^src\/platform\/(?:environment\/platform\.ts$|host-os\/)/
 const SINGLE: Array<[file: string, checks: number, reason: string]> = [
   ['src/boot/first-run/TerminalProfileCard.tsx', 3, 'the Windows host inventory card exists on Windows only'],
   ['src/boot/main/defaultAction.ts', 1, '--multiplex (tmux) does not exist on Windows'],
+  ['src/crew/leases/store.ts', 2, 'a lease path is probed on disk and may not name a drive off Windows'],
   ['src/daemon/control/daemonBuild.ts', 1, 'a Nix install exists outside Windows only'],
   ['src/daemon/control/directoryIdentity.ts', 1, 'a folder without an inode is known by its normalized Windows spelling'],
   ['src/daemon/control/ownedDaemon.ts', 1, 'the owner pipe is inherited off Windows only'],
@@ -39,7 +40,6 @@ const SINGLE: Array<[file: string, checks: number, reason: string]> = [
   ['src/integrations/voice/capture.ts', 3, 'the input format of ffmpeg on each platform, and its install words'],
   ['src/integrations/voice/whisperPack.ts', 2, 'Windows keeps no instruction-set list to read'],
   ['src/integrations/vulcan/engine/argv.ts', 1, 'the console sibling of the Godot executable exists on Windows only'],
-  ['src/integrations/vulcan/engine/leases.ts', 2, 'a lease path is probed on disk and may not name a drive off Windows'],
   ['src/models/hosting/ssh.ts', 1, 'the OS of a box decides its inspection script'],
   ['src/models/local-server/localServerTruth.ts', 2, 'how a local server is launched and what memory it may use is told for each platform'],
   ['src/models/tensorfold/adapter/llama.ts', 2, 'the adapter installs the Windows x64 build of llama.cpp only, and names the missing-DLL exit of Windows'],

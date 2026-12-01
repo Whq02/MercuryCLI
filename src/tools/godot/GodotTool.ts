@@ -72,7 +72,7 @@ async function runLocalOp(
   }
   const { ENGINE_OPS, runEngineOp } = await import('../../integrations/vulcan/engine/ops.js')
   if (ENGINE_OPS.has(op)) {
-    const { projectLeaseHolder } = await import('../../integrations/vulcan/engine/leases.js')
+    const { projectLeaseHolder } = await import('../../crew/leases/door.js')
     return runEngineOp(op, args, root, projectLeaseHolder(context.agentId))
   }
   switch (op) {

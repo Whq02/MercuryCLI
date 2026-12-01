@@ -131,6 +131,7 @@ const IN_CYCLE: string[] = []
 const UNREAD: Array<[string, number]> = [
   ['src/crew/board/seam.ts', 1],
   ['src/crew/board/store.ts', 1],
+  ['src/crew/leases/store.ts', 1],
   ['src/integrations/desktop/pack.ts', 1],
   ['src/integrations/extensions/installConsent.ts', 2],
   ['src/integrations/lsp/ts-sidecar/sidecar.ts', 1],
@@ -138,7 +139,6 @@ const UNREAD: Array<[string, number]> = [
   ['src/integrations/media/settings.ts', 2],
   ['src/integrations/voice-pack/voicePack.ts', 1],
   ['src/integrations/voice/whisperPack.ts', 1],
-  ['src/integrations/vulcan/engine/leases.ts', 1],
   ['src/platform/grammars/grammarFacility.ts', 1],
   ['src/platform/shell/bash/commandSpecs.ts', 1],
   ['src/sessions/mneme/embedPack.ts', 1],

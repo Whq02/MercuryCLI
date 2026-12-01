@@ -40,7 +40,7 @@ const { switchSession } = await import('../../src/boot/process-state/processStat
 const { engineUserEnv } = await import('../../src/integrations/vulcan/engine/userDir.js')
 const { listVulcanInstances, readVulcanInstanceToken, selectVulcanInstance } = await import('../../src/integrations/vulcan/instances.js')
 const { VulcanClient, resetVulcanClientForTest } = await import('../../src/integrations/vulcan/vulcanClient.js')
-const { projectLeaseHolder, takeProjectLeases, releaseProjectLeases, listProjectLeases } = await import('../../src/integrations/vulcan/engine/leases.js')
+const { projectLeaseHolder, takeProjectLeases, releaseProjectLeases, listProjectLeases } = await import('../../src/crew/leases/door.js')
 const { compareProofAssertions } = await import('../../src/integrations/vulcan/engine/proofDrift.js')
 const { GodotTool } = await import('../../src/tools/godot/GodotTool.js')
 const { runWithCwdOverride } = await import('../../src/platform/files/cwd.js')
@@ -134,7 +134,7 @@ const pendingHolder = projectLeaseHolder('pending')
 const pendingTake = takeProjectLeases(raceRoot, ['tests/runtime_checks.gd'], pendingHolder).then(value => ({ value }), error => ({ error: String(error) }))
 switchSession(randomUUID() as never)
 const switchedTake = await pendingTake
-check('the first pending lease cannot survive a session switch', 'error' in switchedTake && (await listProjectLeases(raceRoot)).length === 0, switchedTake, 'takeProjectLeases in src/integrations/vulcan/engine/leases.ts must refuse a pending lease when the session switches and leave no lease behind')
+check('the first pending lease cannot survive a session switch', 'error' in switchedTake && (await listProjectLeases(raceRoot)).length === 0, switchedTake, 'takeProjectLeases in src/crew/leases/store.ts must refuse a pending lease when the session switches and leave no lease behind')
 
 const leasedRoot = project('leases')
 const leaseChild = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { stdio: ['pipe', 'ignore', 'inherit'] })
@@ -144,17 +144,17 @@ const other = projectLeaseHolder('second')
 const holder = { sessionId: 'first-session', agentId: 'first', pid: leaseChild.pid! }
 try {
   const taken = await takeProjectLeases(leasedRoot, ['tests/runtime_checks.gd'], holder)
-  check('a session without a crew takes a project lease', taken.ok, taken, 'takeProjectLeases in src/integrations/vulcan/engine/leases.ts must grant a lease to a holder with no crew')
+  check('a session without a crew takes a project lease', taken.ok, taken, 'takeProjectLeases in src/crew/leases/store.ts must grant a lease to a holder with no crew')
   const refused = await takeProjectLeases(leasedRoot, ['tests/runtime_checks.gd'], other)
-  check('another holder is refused with session and agent named', !refused.ok && refused.conflict.holder.sessionId === holder.sessionId && refused.conflict.holder.agentId === holder.agentId, refused, 'takeProjectLeases in src/integrations/vulcan/engine/leases.ts must refuse a second holder and name the first holder session and agent in the conflict')
+  check('another holder is refused with session and agent named', !refused.ok && refused.conflict.holder.sessionId === holder.sessionId && refused.conflict.holder.agentId === holder.agentId, refused, 'takeProjectLeases in src/crew/leases/store.ts must refuse a second holder and name the first holder session and agent in the conflict')
   const listed = await op(leasedRoot, 'lease_list', {})
   check('lease_list exposes the live project holder without a crew', JSON.stringify(listed).includes(holder.sessionId), listed, 'the lease_list op in src/integrations/vulcan/engine/ops.ts must report the live holder from listProjectLeases')
   const wrongRelease = await releaseProjectLeases(leasedRoot, other)
-  check('another holder cannot release the lease', wrongRelease.released === 0 && (await listProjectLeases(leasedRoot)).length === 1, '', 'releaseProjectLeases in src/integrations/vulcan/engine/leases.ts must release only the calling holder lease')
+  check('another holder cannot release the lease', wrongRelease.released === 0 && (await listProjectLeases(leasedRoot)).length === 1, '', 'releaseProjectLeases in src/crew/leases/store.ts must release only the calling holder lease')
   let escaped = false
   symlinkSync(scratch, join(leasedRoot, 'outside-link'), 'dir')
   try { await takeProjectLeases(leasedRoot, ['outside-link/file.gd'], other) } catch { escaped = true }
-  check('a lease cannot escape the project through a symbolic link', escaped, '', 'takeProjectLeases in src/integrations/vulcan/engine/leases.ts must throw for a path that resolves outside the project through a symbolic link')
+  check('a lease cannot escape the project through a symbolic link', escaped, '', 'takeProjectLeases in src/crew/leases/store.ts must throw for a path that resolves outside the project through a symbolic link')
   if (godot) {
     const source = join(leasedRoot, 'tests', 'runtime_checks.gd')
     writeFileSync(source, readFileSync(source, 'utf8') + '\n')
@@ -171,7 +171,7 @@ try {
   await leaseChildDone
   await EngineJobService.for(leasedRoot).shutdown()
 }
-check('the lease is released when its holder process ends', (await listProjectLeases(leasedRoot)).length === 0, '', 'src/integrations/vulcan/engine/leases.ts must drop a lease when its holder process ends')
+check('the lease is released when its holder process ends', (await listProjectLeases(leasedRoot)).length === 0, '', 'src/crew/leases/store.ts must drop a lease when its holder process ends')
 const viaTake = await op(leasedRoot, 'lease_take', { paths: ['tests/runtime_checks.gd'] })
 check('lease_take is exposed through the Godot operation dispatcher', viaTake.ok === true, viaTake, 'the lease_take op in src/integrations/vulcan/engine/ops.ts must call takeProjectLeases and answer ok')
 const viaRelease = await op(leasedRoot, 'lease_release', {})
