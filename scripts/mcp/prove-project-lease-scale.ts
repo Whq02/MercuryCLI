@@ -15,7 +15,7 @@ setOriginalCwd(root)
 switchSession('00000000-0000-4000-8000-000000000051' as never, root)
 const { procStartToken } = await import('../../src/platform/processes/processLiveness.ts')
 const { getProcessStartTokenAsync } = await import('../../src/daemon/control/ownerWatch.ts')
-const leases = await import('../../src/integrations/vulcan/engine/leases.ts')
+const leases = await import('../../src/crew/leases/door.ts')
 const { createMercuryServer, withMercuryLeaseHolder } = await import('../../src/integrations/mcp/mercuryServer.ts')
 const { createLinkedTransportPair } = await import('../../src/integrations/mcp/InProcessTransport.ts')
 
@@ -28,7 +28,7 @@ const ABANDON_MS = 10_000
 
 let checks = 0
 let failures = 0
-const SCALE_HINT = 'keep takeProjectLeases, describeProjectLeases and releaseProjectLeases in src/integrations/vulcan/engine/leases.ts within the step bound and the result shape this check names (the lease_list tool is in src/integrations/mcp/mercuryServer.ts)'
+const SCALE_HINT = 'keep takeProjectLeases, describeProjectLeases and releaseProjectLeases in src/crew/leases/store.ts within the step bound and the result shape this check names (the lease_list tool is in src/integrations/mcp/mercuryServer.ts)'
 function check(label: string, ok: boolean, detail: unknown = ''): void {
   checks++
   if (!ok) failures++

@@ -20,7 +20,7 @@ bootstrap.switchSession('00000000-0000-4000-8000-000000000046' as never, root)
 bootstrap.setIsInteractive(false)
 const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
 enableConfigs()
-const { beginCrewmateProjectLeases, projectLeaseHolder, takeProjectLeases, releaseProjectLeases, listProjectLeases } = await import('../../src/integrations/vulcan/engine/leases.ts')
+const { beginCrewmateProjectLeases, projectLeaseHolder, takeProjectLeases, releaseProjectLeases, listProjectLeases } = await import('../../src/crew/leases/door.ts')
 const { createAssistantMessage, createUserMessage } = await import('../../src/engine/messages/messages.ts')
 const { getDefaultAppState } = await import('../../src/screen/app-state/AppStateStore.ts')
 const { createFileStateCacheWithSizeLimit } = await import('../../src/platform/files/fileStateCache.ts')
@@ -32,7 +32,7 @@ let failures = 0
 function check(label: string, ok: boolean, detail: unknown = ''): void {
   checks++
   if (!ok) failures++
-  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${!ok ? ` — ${JSON.stringify(detail)}; fix the agent lease lifetime in beginAgentProjectLeases and takeProjectLeases (src/integrations/vulcan/engine/leases.ts) and where runAgent starts and ends it (src/tools/crewmate/runCrewmate.ts)` : ''}`)
+  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${!ok ? ` — ${JSON.stringify(detail)}; fix the agent lease lifetime in beginAgentProjectLeases and takeProjectLeases (src/crew/leases/store.ts) and where runAgent starts and ends it (src/tools/crewmate/runCrewmate.ts)` : ''}`)
 }
 mock.module('../../src/engine/turnDoor.ts', () => ({
   ...realQuery,

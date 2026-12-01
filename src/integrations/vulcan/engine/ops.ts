@@ -5,7 +5,7 @@ import { engineLogTail } from './logs.js'
 import { readEngineManifest } from './manifest.js'
 import { requestVulcanInstance } from '../vulcanClient.js'
 import { liveEngines } from './spawn.js'
-import { describeProjectLeases, projectLeaseHolder, releaseProjectLeases, takeProjectLeases, type LeaseHolder } from './leases.js'
+import { describeProjectLeases, projectLeaseHolder, releaseProjectLeases, takeProjectLeases, type LeaseHolder } from '../../../crew/leases/door.js'
 import {
   ENGINE_DEFAULT_PRIORITY,
   ENGINE_PRIORITIES,

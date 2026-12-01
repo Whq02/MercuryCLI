@@ -1,17 +1,14 @@
 import { lstatSync, mkdirSync, realpathSync, statSync } from 'node:fs'
 import * as path from 'node:path'
-import { getSessionId, onSessionSwitch } from '../../../boot/process-state/processState.js'
-import { registerCleanup } from '../../../platform/processes/cleanupRegistry.js'
-import { logForDebugging } from '../../../platform/logs/debugLog.js'
-import { procStartToken } from '../../../platform/processes/processLiveness.js'
-import { MERCURY_PROJECT_DIR } from '../../../platform/settings/projectConfig.js'
-import { holderAlive } from '../../../platform/substrate/pidLock.js'
-import { getProcessStartTokensAsync } from '../../../daemon/control/ownerWatch.js'
-import { selectedTreeChanges, type ProofTreeFacts } from './proofDrift.js'
-import { passedOver } from '../../../platform/errors/passedOver.js'
-import type { LeaseHolder } from '../../../engine/run-owner/ownerContext.js'
-
-export type { LeaseHolder } from '../../../engine/run-owner/ownerContext.js'
+import { getSessionId, onSessionSwitch } from '../../boot/process-state/processState.js'
+import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
+import { logForDebugging } from '../../platform/logs/debugLog.js'
+import { procStartToken } from '../../platform/processes/processLiveness.js'
+import { MERCURY_PROJECT_DIR } from '../../platform/settings/projectConfig.js'
+import { holderAlive } from '../../platform/substrate/pidLock.js'
+import { getProcessStartTokensAsync } from '../../daemon/control/ownerWatch.js'
+import { passedOver } from '../../platform/errors/passedOver.js'
+import type { LeaseHolder } from '../../engine/run-owner/ownerContext.js'
 
 interface ProjectLease {
   path: string
@@ -442,11 +439,10 @@ export async function describeProjectLeases(projectRoot: string, filter: { sessi
   })
 }
 
-export async function engineLeaseRefusal(projectRoot: string, facts: ProofTreeFacts, holder: LeaseHolder = projectLeaseHolder()): Promise<string | null> {
+export async function projectLeaseRefusal(projectRoot: string, files: readonly string[], holder: LeaseHolder = projectLeaseHolder()): Promise<string | null> {
   validateHolder(holder)
-  const changes = selectedTreeChanges(facts)
-  if (changes.files.length === 0) return null
-  const files = [...new Set(changes.files.map(file => canonicalProjectLeasePath(projectRoot, file)))]
-  const conflict = await transaction(projectRoot, db => firstConflict(db, files, holder))
+  if (files.length === 0) return null
+  const resolved = [...new Set(files.map(file => canonicalProjectLeasePath(projectRoot, file)))]
+  const conflict = await transaction(projectRoot, db => firstConflict(db, resolved, holder))
   return conflict ? conflict.message : null
 }
