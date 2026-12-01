@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { check, finish, lead, ownerOf, pageOf, requireBrowser, run, serve, sessions } from './harness.ts'
+import { check, finish, lead, ownerOf, pageOf, refusalOnRecord, requireBrowser, run, serve, sessions } from './harness.ts'
 
 await requireBrowser()
 const password = 'boundary-fixture-value'
@@ -15,9 +15,9 @@ const handler = (other: string) => (req: import('node:http').IncomingMessage, re
 }
 const A = await serve(27287, handler(b))
 const B = await serve(27288, handler(a))
-await run({ op: 'open', url: `${a}/private` })
+const opens = [await run({ op: 'open', url: `${a}/private` }), ...(await refusalOnRecord(`${a}/private`))]
 const combined = await run({ op: 'viewport', emulation: { device: 'Pixel 5', credentials: { username: 'reader', password } } })
-check('credentials are live before the same call reloads for its device', combined.outcome === 'succeeded' && pageOf().url() === `${a}/private` && !combined.result.includes('site did not load'), combined.result)
+check('credentials are live before the same call reloads for its device', combined.outcome === 'succeeded' && pageOf().url() === `${a}/private` && !combined.result.includes('site did not load'), `${combined.result} | the open before it: ${opens.at(-1)!.result}`)
 if (pageOf().url().startsWith('chrome-error:')) await run({ op: 'reload' })
 check('the bound origin receives its credentials', A.hits.some(hit => hit.headers.authorization === basic))
 for (const path of ['/embedded', '/redirect']) {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import type http from 'node:http'
 import { join } from 'node:path'
-import { BrowserTool, ROOT, check, decide, finish, lead, ownerOf, pageOf, permission, requireBrowser, run, section, serve, sessions, validate } from './harness.ts'
+import { BrowserTool, ROOT, check, decide, finish, lead, ownerOf, pageOf, permission, refusalOnRecord, requireBrowser, run, section, serve, sessions, validate } from './harness.ts'
 
 await requireBrowser()
 
@@ -91,6 +91,7 @@ section('S1 a site behind basic authentication')
   const refused = await tell({ op: 'open', url: `${A.origin}/private` })
   check('the open that meets the challenge fails with the way forward', refused.outcome === 'failed' && refused.result === `open failed: net::ERR_INVALID_AUTH_CREDENTIALS at ${A.origin}/private — the site asks for basic credentials: op:"viewport" with emulation.credentials sets them, then op:"reload"`, refused.result)
   check('[E4] setting credentials or headers is not a read; a zone or a plain resize still is', BrowserTool.isReadOnly(credentials(PASSWORD) as never) === false && BrowserTool.isReadOnly({ op: 'viewport', emulation: { headers: { a: 'b' } } } as never) === false && BrowserTool.isReadOnly({ op: 'viewport', emulation: { timezone: 'Asia/Tokyo' } } as never) === true && BrowserTool.isReadOnly({ op: 'viewport', width: 900, height: 600 } as never) === true)
+  await refusalOnRecord(`${A.origin}/private`, tell)
   const asked = await ask(credentials(PASSWORD))
   check('[E4] credentials meet the act approval of the origin whose address did not load: it is not approved yet, so they ask, as an act there asks', asked.behavior === 'ask' && asked.message === `Browser viewport with basic credentials for ada on ${A.origin} — its address did not load, not yet approved this session` && ruleOf(asked) === `origin:${A.origin}`, JSON.stringify(asked))
   const set = await tell(credentials(PASSWORD))
@@ -114,6 +115,7 @@ section('S2 another origin, a wrong password, and clearing')
   check('[M10] replacing credentials that were used says what the browser keeps', wrong.outcome === 'succeeded' && wrong.result.includes(`  note: this tab answers new challenges with the new credentials; what the browser already answered for ${A.origin} stays answered in every tab until it closes`), wrong.result)
   const locked = await visit(`${A.origin}/second`)
   check('[M10] a wrong password is tried once on a new challenge and the failure is the browser’s, with no loop', locked.startsWith('net::ERR_INVALID_AUTH_CREDENTIALS') && tried(A, '/second', WRONG) === 1, `${locked} tried=${tried(A, '/second', WRONG)}`)
+  await refusalOnRecord(`${A.origin}/second`, tell, false)
   const again = await tell(credentials(SECOND))
   check('[E4] on the browser’s error page the credentials bind to the origin of the address that did not load', again.outcome === 'succeeded' && again.result.includes(`  credentials: ada answers ${A.origin} only (password withheld)`), again.result)
   const recovered = await tell({ op: 'reload' })

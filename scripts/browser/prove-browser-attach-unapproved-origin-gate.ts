@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
 
-const { ROOT, check, finish, lead, ownerOf, pageOf, permission, requireBrowser, run, section, serve, sessions } = await import('./harness.ts')
+const { ROOT, check, finish, lead, ownerOf, pageOf, permission, requireBrowser, run, section, serve, sessions, userTab } = await import('./harness.ts')
 
 await requireBrowser()
 const { resolveBrowser } = await import(join(ROOT, 'src/integrations/browser/browserResolver.ts'))
@@ -53,11 +53,7 @@ const socket = await new Promise<string>((done, fail) => {
 const port = Number(new URL(socket).port)
 const endpoint = `http://127.0.0.1:${port}`
 
-await fetch(`${endpoint}/json/new?${A.origin}/home`, { method: 'PUT' })
-await until(async () => {
-  const list = (await (await fetch(`${endpoint}/json/list`)).json()) as Array<{ type: string; url: string }>
-  return list.some(t => t.type === 'page' && t.url.startsWith(`${A.origin}/home`))
-})
+await userTab(endpoint, `${A.origin}/home`, 'approved-page')
 
 try {
   const joined = await run({ op: 'attach', endpoint })

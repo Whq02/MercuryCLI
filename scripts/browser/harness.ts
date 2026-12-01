@@ -101,6 +101,17 @@ export function pageOf(ctx: ToolContext = lead, tab?: string): import('puppeteer
   return live.page
 }
 
+export async function refusalOnRecord(url: string, tell: (input: ToolInput) => Promise<Answer> = run, reopen = true): Promise<Answer[]> {
+  const again: Answer[] = []
+  const end = Date.now() + 30_000
+  for (let asked = 1; Date.now() < end && !(await tell({ op: 'info' })).result.includes(`net::ERR_INVALID_AUTH_CREDENTIALS at ${url}`); asked++) {
+    await new Promise(done => setTimeout(done, 50))
+    if (reopen && asked % 20 === 0) again.push(await tell({ op: 'open', url }))
+  }
+  if (again.length > 0) console.log(`  the refused navigation was not on record a second after its open: ${url} was opened ${again.length + 1} times`)
+  return again
+}
+
 export async function requireBrowser(): Promise<void> {
   let resolved = resolveBrowser()
   if (resolved.state !== 'ok') {
@@ -155,6 +166,17 @@ export async function serve(port: number, handler: Handler): Promise<Fixture> {
   }
   fixtures.push(fixture)
   return fixture
+}
+
+export async function userTab(endpoint: string, url: string, title: string): Promise<void> {
+  await fetch(`${endpoint}/json/new?${url}`, { method: 'PUT' })
+  const end = Date.now() + 30_000
+  for (;;) {
+    const tabs = ((await (await fetch(`${endpoint}/json/list`)).json()) as Array<{ type: string; url: string; title: string }>).filter(tab => tab.type === 'page')
+    if (tabs.some(tab => tab.url.startsWith(url) && tab.title === title)) return
+    if (Date.now() >= end) throw new Error(`the fixture Chromium did not load ${url} as "${title}" within 30 s; its tabs: ${tabs.map(tab => `${tab.url} "${tab.title}"`).join(', ')}`)
+    await new Promise(done => setTimeout(done, 50))
+  }
 }
 
 const stealthSource = readFileSync(join(PROOF_ROOT, 'scripts/browser/prove-browser-stealth.ts'), 'utf8')

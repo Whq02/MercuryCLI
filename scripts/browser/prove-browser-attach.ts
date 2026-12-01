@@ -20,7 +20,7 @@ globalThis.clearTimeout = ((timer: object) => {
   if (!leases.delete(timer)) realClear(timer as ReturnType<typeof setTimeout>)
 }) as typeof clearTimeout
 
-const { ROOT, check, decide, finish, lead, ownerOf, pageOf, permission, requireBrowser, run, section, serve, sessions, validate } = await import('./harness.ts')
+const { ROOT, check, decide, finish, lead, ownerOf, pageOf, permission, requireBrowser, run, section, serve, sessions, userTab, validate } = await import('./harness.ts')
 
 await requireBrowser()
 const { resolveBrowser } = await import(join(ROOT, 'src/integrations/browser/browserResolver.ts'))
@@ -91,8 +91,7 @@ const endpoint = `http://127.0.0.1:${(relay.address() as net.AddressInfo).port}`
 
 const shown = async (): Promise<string[]> =>
   ((await (await fetch(`${direct}/json/list`)).json()) as Array<{ type: string; url: string }>).filter(target => target.type === 'page').map(target => target.url)
-for (const url of [`${A.origin}/inbox`, `${B.origin}/bank`, `${A.origin}/embeds`]) await fetch(`${direct}/json/new?${url}`, { method: 'PUT' })
-await until(async () => (await shown()).filter(url => url.startsWith('http')).length === 3)
+for (const [origin, name] of [[A.origin, 'inbox'], [B.origin, 'bank'], [A.origin, 'embeds']] as const) await userTab(direct, `${origin}/${name}`, name)
 const tabAt = (answer: { result: string }, url: string): string => /^\s*(tab-\d+): /.exec(answer.result.split('\n').find(line => line.includes(`: ${url}`)) ?? '')?.[1] ?? 'tab-missing'
 
 try {
