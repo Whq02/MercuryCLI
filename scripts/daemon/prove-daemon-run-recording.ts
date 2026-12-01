@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { SCENARIOS, type Scenario } from './daemonRunScenarios.ts'
+import { SCENARIOS, maskStartWords, type Scenario } from './daemonRunScenarios.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const HARNESS = join(import.meta.dir, 'daemonRunScenarios.ts')
@@ -86,6 +86,16 @@ for (const scenario of chosen) {
 }
 if (args.includes('--keep')) console.log(`  both runs of each scenario: ${out}`)
 else rmSync(out, { recursive: true, force: true })
+
+section('a process start string is masked whatever the day of the month')
+for (const [form, words] of [
+  ['a one-digit day as ps pads it', 'Tue Dec  1 04:19:49 2026'],
+  ['a one-digit day with the pad collapsed, as a file line records it', 'Tue Dec 1 04:19:49 2026'],
+  ['a two-digit day', 'Thu Dec 10 04:19:49 2026'],
+] as const) {
+  const masked = maskStartWords(`"startToken": "${words}"`)
+  check(`${form} reads <start>`, masked === '"startToken": "<start>"', `${masked} — the day in maskStartWords of scripts/daemon/daemonRunScenarios.ts must take one or two spaces and one or two digits`)
+}
 
 section('what the scenarios reach, counted against the verbs, the periodic work and the ways out')
 {

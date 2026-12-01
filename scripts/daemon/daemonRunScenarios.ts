@@ -27,6 +27,7 @@ const read = (path: string): string => {
 }
 const UNKNOWN_SESSION = '00000000-0000-4000-8000-000000000000'
 const UNORDERED = ['boot process census', '[daemon] hello from client', '[daemon] seat idle edge: ']
+export const maskStartWords = (text: string): string => text.replace(/\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) {1,2}\d{1,2} \d{2}:\d{2}:\d{2} \d{4}\b/g, '<start>')
 const CLOCK = String.raw`if (process.argv.includes('daemon') && process.argv.includes('run') && process.env.DMR_CLOCK) {
   const fs = require('fs')
   const net = require('net')
@@ -226,7 +227,7 @@ class World {
     let out = text
     for (const [value, token] of [...this.literals].sort((a, b) => b[0].length - a[0].length)) out = out.split(value).join(token)
     out = out.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g, '<iso>')
-    out = out.replace(/\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [ \d]\d \d{2}:\d{2}:\d{2} \d{4}\b/g, '<start>')
+    out = maskStartWords(out)
     out = out.replace(/\b\d{14}\.\d{6}[+-]\d{3}\b/g, '<start>')
     out = out.replace(/"procStart":"\d+"/g, '"procStart":"<start>"')
     out = out.replace(/(?<![\d.])1[6-9]\d{11}(?![\d])/g, '<ms>')
