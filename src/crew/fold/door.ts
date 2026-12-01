@@ -1,4 +1,5 @@
 import { getInitialSettings } from '../../platform/settings/settings.js'
+import { noteCrewWorktreeFold } from '../crewmates/crewWorktreeReminder.js'
 import { DEFAULT_VERIFY_LIMIT_MS, type FoldPorts, type FoldRequest, type FoldVerdict } from './contracts.js'
 import { foldLane } from './queue.js'
 
@@ -32,6 +33,22 @@ export function foldWithSettings(request: Pick<FoldRequest, 'worktreePath' | 'ta
     },
     ports,
   )
+}
+
+export type FinishedLane = { agentId: string; worktreePath: string; completed: boolean; mergeBack?: boolean; leases?: readonly string[]; name?: string }
+
+export async function foldFinishedLane(lane: FinishedLane, ports: FoldPorts = {}): Promise<FoldVerdict | null> {
+  if (!lane.completed || !foldAsked(lane.mergeBack)) return null
+  const verdict = await foldWithSettings(
+    { worktreePath: lane.worktreePath, ...(lane.leases !== undefined ? { leases: lane.leases } : {}), ...(lane.name !== undefined ? { name: lane.name } : {}) },
+    ports,
+  )
+  const where = verdict.target ?? 'its target'
+  noteCrewWorktreeFold(lane.worktreePath, {
+    line: foldVerdictLine(verdict),
+    words: verdict.status === 'landed' ? `folded onto ${where}` : `fold ${verdict.status === 'merge_blocked' ? 'blocked' : 'set aside'} (${verdict.reason ?? 'no reason recorded'}), worktree left: ${lane.worktreePath}`,
+  })
+  return verdict
 }
 
 export function foldVerdictLine(verdict: FoldVerdict): string {

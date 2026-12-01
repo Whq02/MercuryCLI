@@ -25,7 +25,7 @@ export interface CrewWorktreeLeftoverV1 {
 export const CREW_WORKTREE_NEVER_REMOVED = 'never removed by the machine'
 
 export function crewWorktreeLeftWords(path: string): string {
-  return `worktree left: ${path}`
+  return folded.get(path)?.words ?? `worktree left: ${path}`
 }
 
 export function crewWorktreeAgeWords(ms: number): string {
@@ -79,6 +79,20 @@ export function crewWorktreeReminderLine(leftover: CrewWorktreeLeftoverV1, nowMs
 }
 
 const noted = new Map<string, CrewWorktreeLeftoverV1>()
+const folded = new Map<string, { line: string; words: string }>()
+
+export function noteCrewWorktreeFold(path: string, fold: { line: string; words: string }): void {
+  folded.set(path, fold)
+}
+
+export function crewWorktreeResultLine(lane: { worktreePath?: string; worktreeBranch?: string }, nowMs: number): string | null {
+  if (!lane.worktreePath) return null
+  const fold = folded.get(lane.worktreePath)
+  if (fold !== undefined) return fold.line
+  const leftover = crewWorktreeLeftoverNoted(lane.worktreePath)
+  const at = [lane.worktreeBranch ? `branch ${lane.worktreeBranch}` : '', leftover?.head ? `@ ${leftover.head}` : ''].filter(Boolean).join(' ')
+  return `Worktree kept: ${lane.worktreePath}${at ? ` (${at})` : ''}${leftover !== null ? ` — ${crewWorktreeReminderTail(leftover, nowMs)}` : ''}`
+}
 
 export function noteCrewWorktreeLeftover(leftover: CrewWorktreeLeftoverV1): void {
   noted.set(leftover.path, leftover)
