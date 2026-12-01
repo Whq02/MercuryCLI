@@ -1,1 +1,5 @@
 prove-cross-lane-write-refused.ts
+prove-lease-gates.ts
+prove-lease-holders.ts
+prove-lease-paths.ts
+prove-lease-shell.ts
