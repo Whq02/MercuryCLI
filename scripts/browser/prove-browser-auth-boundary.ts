@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { check, finish, lead, ownerOf, pageOf, requireBrowser, run, serve, sessions } from './harness.ts'
+import { check, finish, lead, ownerOf, pageOf, refusalOnRecord, requireBrowser, run, serve, sessions } from './harness.ts'
 
 await requireBrowser()
 const password = 'boundary-fixture-value'
@@ -15,13 +15,7 @@ const handler = (other: string) => (req: import('node:http').IncomingMessage, re
 }
 const A = await serve(27287, handler(b))
 const B = await serve(27288, handler(a))
-const opens = [await run({ op: 'open', url: `${a}/private` })]
-const end = Date.now() + 30_000
-for (let asked = 1; Date.now() < end && !(await run({ op: 'info' })).result.includes(`net::ERR_INVALID_AUTH_CREDENTIALS at ${a}/private`); asked++) {
-  await new Promise(done => setTimeout(done, 50))
-  if (asked % 20 === 0) opens.push(await run({ op: 'open', url: `${a}/private` }))
-}
-if (opens.length > 1) console.log(`the refused navigation was not on record a second after its open: ${a}/private was opened ${opens.length} times`)
+const opens = [await run({ op: 'open', url: `${a}/private` }), ...(await refusalOnRecord(`${a}/private`))]
 const combined = await run({ op: 'viewport', emulation: { device: 'Pixel 5', credentials: { username: 'reader', password } } })
 check('credentials are live before the same call reloads for its device', combined.outcome === 'succeeded' && pageOf().url() === `${a}/private` && !combined.result.includes('site did not load'), `${combined.result} | the open before it: ${opens.at(-1)!.result}`)
 if (pageOf().url().startsWith('chrome-error:')) await run({ op: 'reload' })
