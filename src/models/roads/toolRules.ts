@@ -47,7 +47,7 @@ function openrouterNamed(facts: NamedToolFacts): NamedToolRule {
 
 export const ROAD_TOOL_RULES: Record<CallModelRoute, RoadToolRule> = {
   anthropic: { named: anthropicNamed, none: true },
-  openai: { named: always({ can: true, allowedTools: true }), none: true },
+  openai: { named: always(CAN), none: true },
   zai: { named: always(cannot('Z.AI accepts only tool_choice auto')), none: false },
   moonshot: { named: moonshotNamed, none: true },
   deepseek: { named: unlessThinking('DeepSeek'), none: true },
@@ -104,12 +104,23 @@ export function settleToolChoice<Wire>(args: {
   return shapes.named(ask.name, named.allowedTools === true)
 }
 
-export function chatNamedToolChoice(name: string, allowedTools: boolean): unknown {
-  const tool = { type: 'function', function: { name } }
+type ChatFunctionChoice = { type: 'function'; function: { name: string } }
+type ChatNamedToolChoice = ChatFunctionChoice | { type: 'allowed_tools'; allowed_tools: { mode: 'required'; tools: ChatFunctionChoice[] } }
+type ResponsesFunctionChoice = { type: 'function'; name: string }
+export type ResponsesNamedToolChoice = ResponsesFunctionChoice | { type: 'allowed_tools'; mode: 'required'; tools: ResponsesFunctionChoice[] }
+
+export function chatNamedToolChoice(name: string, allowedTools: boolean): ChatNamedToolChoice {
+  const tool: ChatFunctionChoice = { type: 'function', function: { name } }
   return allowedTools ? { type: 'allowed_tools', allowed_tools: { mode: 'required', tools: [tool] } } : tool
 }
 
-export function responsesNamedToolChoice(name: string, allowedTools: boolean): unknown {
-  const tool = { type: 'function', name }
+export function responsesNamedToolChoice(name: string, allowedTools: boolean): ResponsesNamedToolChoice {
+  const tool: ResponsesFunctionChoice = { type: 'function', name }
   return allowedTools ? { type: 'allowed_tools', mode: 'required', tools: [tool] } : tool
+}
+
+export function responsesToolChoiceField(choice: 'auto' | 'none' | 'required' | { named: string; allowedTools: boolean } | undefined): { tool_choice?: 'none' | ResponsesNamedToolChoice } {
+  if (choice === 'none') return { tool_choice: 'none' }
+  if (typeof choice === 'object') return { tool_choice: responsesNamedToolChoice(choice.named, choice.allowedTools) }
+  return {}
 }

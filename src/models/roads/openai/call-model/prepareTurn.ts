@@ -10,7 +10,8 @@ import type {
 import type { CallModelParams } from '../../callModelContract.js'
 import { API_ERROR_MESSAGE_PREFIX } from '../../../../engine/requests/apiErrorRows.js'
 import { openTurnRetries } from '../../../../engine/requests/withRetry.js'
-import type { OpenaiFault } from '../openaiWire.js'
+import type { OpenaiFault, OpenaiResponsesRequest } from '../openaiWire.js'
+import { responsesNamedToolChoice, settleToolChoice } from '../../toolRules.js'
 import {
   recordPromptState,
 } from '../../../../engine/requests/promptCacheBreakDetection.js'
@@ -195,6 +196,14 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
   })
   const statedMaxOut = auth.account.kind === 'api-key' && operatorModelFacts(modelId)?.maxOutputTokens !== undefined ? getModelMaxOutputTokens(modelId).default : undefined
   const cacheSourceKind = auth.account.kind
+  const toolChoice = settleToolChoice<OpenaiResponsesRequest['tool_choice']>({
+    route: 'openai',
+    ask: options.toolChoice,
+    facts: { model: modelId, thinking: profile.wireEffort !== undefined },
+    shapes: { auto: undefined, none: 'none', named: responsesNamedToolChoice },
+    ...(apiTools.length === 0 ? { cannotCarry: 'this request carries no tools' } : {}),
+    report: options.onToolChoiceSettled,
+  })
   const buildRequest = (wireEffort: string | undefined) => fitWireImages({ ...buildOpenaiResponsesRequest({
     model: modelId,
     ...systemText,
@@ -208,7 +217,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
     ...(options.outputFormat ? { outputFormat: options.outputFormat } : {}),
     ...(options.nativeWebSearch ? { nativeWebSearch: options.nativeWebSearch } : {}),
     ...(nativeDeferral ? { deferredToolNames: plan.deferredNames, toolSearch: true } : {}),
-    ...(options.toolChoice?.type === 'none' ? { toolChoice: 'none' as const } : {}),
+    ...(toolChoice !== undefined ? { toolChoice } : {}),
   }), ...openaiCacheRetention(modelId, cacheSourceKind) }, OPENAI_IMAGE_LIMITS).request
   let request = buildRequest(profile.wireEffort)
 

@@ -353,7 +353,7 @@ interface BuildOpenaiRequestInput {
   deferredToolNames?: ReadonlySet<string>
   toolSearch?: boolean
   maxOutputTokens?: number
-  toolChoice?: 'auto' | 'none'
+  toolChoice?: OpenaiResponsesRequest['tool_choice']
 }
 
 function webSearchToolFor(request: NativeWebSearchRequest): OpenaiWebSearchTool {

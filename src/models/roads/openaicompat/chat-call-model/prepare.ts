@@ -55,6 +55,7 @@ import { withToolReferenceTurnBoundary } from '../../../../engine/messages/apiVi
 import { fitToolResultImages } from '../../../../engine/message-shapes/imageRequestFit.js'
 import { imagesSupportedForCompatModel, laneExtrasWithOperatorEffort, type CompatCallModelParams, type CompatCredential, type CompatLaneProfile } from './lane.js'
 import { apiErrorMessage } from './faults.js'
+import { settleToolChoice } from '../../toolRules.js'
 
 export function toBridgeMessages(
   messages: Message[],
@@ -299,13 +300,21 @@ export function openCompatTurn(
     }
     return extra
   }
+  const toolChoice = settleToolChoice<CompatChatRequest['tool_choice']>({
+    route: profile.lane,
+    ask: options.toolChoice,
+    facts: { model: wireModel, thinking: thinkingEnabled, ...(profile.engine !== undefined ? { engine: profile.engine } : {}) },
+    shapes: { auto: 'auto', none: 'none', named: (named, allowedTools) => ({ named, allowedTools }) },
+    ...(profile.omitsToolChoice || toolsInPrompt || apiTools.length === 0 ? { cannotCarry: `${profile.providerLabel} carries no tool choice on this road` } : {}),
+    report: options.onToolChoiceSettled,
+  })
   const request: CompatChatRequest = {
     model: wireModel,
     messages: toolsInPrompt ? renderToolDialectHistory(mappedMessages) : mappedMessages,
     ...(apiTools.length > 0 && !toolsInPrompt
       ? {
           tools: wireTools,
-          ...(profile.omitsToolChoice ? {} : { tool_choice: options.toolChoice?.type === 'none' ? ('none' as const) : ('auto' as const) }),
+          ...(profile.omitsToolChoice ? {} : { tool_choice: toolChoice }),
         }
       : {}),
     extra: makeRequestExtra(),
