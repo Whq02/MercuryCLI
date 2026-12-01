@@ -63,6 +63,7 @@ import {
   extractPartialResult,
   partialResultEnvelopeBlock,
   budgetCutResumeDelayMs,
+  declaredField,
   recoveryBudgetCutOf,
   overloadBudgetCutOf,
   finalizeCrewmateTool,
@@ -628,6 +629,7 @@ async function runDetachedContinuation(
           agentType: metadata.agentType,
           status: declined !== undefined ? 'failed' : 'completed',
           finalText,
+          ...declaredField(finalized.structured),
           usage: {
             totalTokens: getTokenCountFromTracker(tracker),
             toolUseCount: finalized.totalToolUseCount,
@@ -696,6 +698,8 @@ async function runDetachedContinuation(
         status: 'stopped',
         partialText: partialResult,
         usage: envelopeUsage,
+        messages: agentMessages,
+        structuredSpec: metadata.structuredSpec,
       })
       enqueueCrewmateNotification({
         taskId,
@@ -735,6 +739,8 @@ async function runDetachedContinuation(
       status: 'failed',
       partialText: partialResult,
       usage: envelopeUsage,
+      messages: agentMessages,
+      structuredSpec: metadata.structuredSpec,
     })
     if (notifies) {
       enqueueCrewmateNotification({
@@ -853,6 +859,7 @@ async function attachForegroundEnvelope(needs: { syncAgentId: AgentId; metadata:
       agentType: metadata.agentType,
       status: failureText !== undefined ? 'failed' : 'completed',
       finalText: extractTextContent(finalized.content, '\n') ?? '',
+      ...declaredField(finalized.structured),
       usage: {
         totalTokens: getTokenCountFromTracker(tracker),
         toolUseCount: finalized.totalToolUseCount,
