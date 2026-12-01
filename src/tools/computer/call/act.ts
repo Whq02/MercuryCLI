@@ -252,6 +252,12 @@ function valueWords(value: string | null): string {
   return value === null ? 'value not read back' : `value ${shown(value)}`
 }
 
+function typedInto(was: string | null, text: string, held: string): boolean {
+  if (!was || held.length !== was.length + text.length) return false
+  for (let at = held.indexOf(text); at >= 0; at = held.indexOf(text, at + 1)) if (held.slice(0, at) + held.slice(at + text.length) === was) return true
+  return false
+}
+
 async function heldValue(driver: DesktopDriver, front: DesktopApplication, element: DesktopTreeElement, point: DesktopPoint, signal: AbortSignal): Promise<string | null> {
   const focused = (await readObservation(driver, signal, false, undefined, front)).tree?.focused
   if (focused && focused.value !== null && focused.value.length <= FIELD_VALUE_CHARS && focused.frame !== null && TEXT_ENTRY_ROLE.test(focused.role) && !focused.role.includes('Secure') && contains(focused.frame, point)) return focused.value
@@ -282,18 +288,19 @@ async function performFill(driver: DesktopDriver, input: Input, plan: ActPlan, f
     }, FILL_READ_GAP_MS, FILL_READ_MS, () => false, { signal, onAbort: () => false })
     return { held }
   }
-  const short = (held: string | null): held is string => held !== null && held !== '' && held !== text && text.endsWith(held)
+  const short = (held: string): boolean => held !== '' && held !== text && text.endsWith(held)
   const done = (held: string | null, how: string): ActWords => ({ ok: true, words: `fill ${startWords(input)} ← ${text.length} chars by keystrokes${how} → ${valueWords(held)}${scrolledWords(plan)}` })
-  const undone = (held: string, times: string): ActWords => ({ ok: false, aborted: false, text: `fill failed: ${shown(text)} was typed into ${startWords(input)} by keystrokes${times} and the field holds ${shown(held)}, the text without its start — click the field, then send key ${chord} and type the text as separate calls` })
+  const undone = (held: string, times: string): ActWords => ({ ok: false, aborted: false, text: `fill failed: ${shown(text)} was typed into ${startWords(input)} by keystrokes${times} and the field holds ${shown(held)} — click the field, then send key ${chord} and type the text as separate calls` })
   const paged = process.platform === 'darwin' && (plan.beforeTree === undefined || bearsPage(front, plan.beforeTree) !== false)
   const first = await typed(paged ? FILL_SELECT_MS : 0)
   if (first === null) return run.failed()
   const left = first.held
-  if (!short(left) || !/[\p{L}\p{N}]$/u.test(text.slice(0, -left.length))) return done(left, '')
+  if (left === null || !((short(left) && /[\p{L}\p{N}]$/u.test(text.slice(0, -left.length))) || (paged && typedInto(element.value, text, left)))) return done(left, '')
   if (/[\n\t]/.test(text)) return undone(left, '')
   const second = await typed(FILL_SELECT_MS * 2)
   if (second === null) return run.failed()
-  return short(second.held) && second.held !== left ? undone(second.held, ' twice') : done(second.held, `, twice (the first typing left ${shown(left)})`)
+  const now = second.held
+  return now !== null && now !== left && (short(now) || typedInto(left, text, now)) ? undone(now, ' twice') : done(now, `, twice (the first typing left ${shown(left)})`)
 }
 
 export async function performAct(driver: DesktopDriver, input: Input, plan: ActPlan, front: DesktopApplication, signal: AbortSignal): Promise<ActWords> {

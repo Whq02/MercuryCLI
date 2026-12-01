@@ -16,6 +16,8 @@ interface Page {
   early: number[]
   rewrite?: (typed: string) => string
   shownAfterMs?: number
+  caret?: number
+  ignores?: boolean
 }
 interface Shape {
   bundlePath?: string
@@ -94,10 +96,13 @@ async function stage(name: string, control: Node, page: Page, platform: NodeJS.P
     const waited = landing === null ? 0 : Date.now() - landing.at
     if (landing !== null) waits.push(waited)
     const land = async (): Promise<DesktopAnswer<DesktopActReceipt>> => {
-      if (landing === null) return type(arrives, options, signal)
+      if (landing === null || page.ignores === true) return type(arrives, options, signal)
       const early = waited >= page.obeysAfterMs ? 0 : Math.min(landing.early, arrives.length)
+      const was = control.value ?? ''
+      const inside = early === arrives.length && page.caret !== undefined
+      if (inside) await tap('a', landing.modifiers, signal)
       if (early > 0) {
-        const first = await type(arrives.slice(0, early), options, signal)
+        const first = await type(inside ? `${was.slice(0, page.caret)}${arrives}${was.slice(page.caret)}` : arrives.slice(0, early), options, signal)
         if (!first.ok) return first
       }
       const selected = await tap('a', landing.modifiers, signal)
@@ -185,6 +190,28 @@ section('a page still busy when the text starts: the field is read back, the mis
   check('a text longer than the 300 characters a tree row carries is compared whole, from the target: its missing start is seen and put right', long.length > TREE_VALUE_CHARS && written.held === long && written.outcome === 'succeeded' && typings(paragraph.sent) === 2 && says(written).includes('by keystrokes, twice (the first typing left "ong sentence '), `${says(written).slice(0, 200)} · ${typings(paragraph.sent)}`)
 }
 
+section('a select-all that lands after the whole text leaves what the field held with the text in it: on a macOS page that is seen and the text is typed once more')
+{
+  const kept = await stage('kept', box('old words'), { obeysAfterMs: BUSY, early: [99, 0] })
+  const filled = await kept.fill('echo five')
+  check('the field holds the text alone after the second typing, and the answer says what the first typing left', filled.held === 'echo five' && filled.outcome === 'succeeded' && typings(kept.sent) === 2 && says(filled).startsWith(`fill ${BOX} ← 9 chars by keystrokes, twice (the first typing left "old wordsecho five") → value "echo five"`), `${says(filled)} · ${JSON.stringify(kept.sent)} · ${JSON.stringify(filled.held)}`)
+  const middle = await stage('kept-middle', box('haiku in english'), { obeysAfterMs: BUSY, early: [99, 0], caret: 6 })
+  const inserted = await middle.fill('basho')
+  check('a text that went in at the caret, in the middle of what the field held, is seen the same way', inserted.held === 'basho' && inserted.outcome === 'succeeded' && typings(middle.sent) === 2 && says(inserted).startsWith(`fill ${BOX} ← 5 chars by keystrokes, twice (the first typing left "haiku bashoin english") → value "basho"`), `${says(inserted)} · ${JSON.stringify(middle.sent)} · ${JSON.stringify(inserted.held)}`)
+  const repeated = await stage('kept-repeated', box('basho and issa'), { obeysAfterMs: BUSY, early: [99, 0] })
+  const again = await repeated.fill('basho')
+  check('a text the field held already, further on than where the typed one went in, does not hide it', again.held === 'basho' && again.outcome === 'succeeded' && typings(repeated.sent) === 2 && says(again).startsWith(`fill ${BOX} ← 5 chars by keystrokes, twice (the first typing left "basho and issabasho") → value "basho"`), `${says(again)} · ${JSON.stringify(repeated.sent)} · ${JSON.stringify(again.held)}`)
+  const prefixed = await stage('prefixed', box('+1 '), { ...AT_ONCE, rewrite: typed => `+1 ${typed}` })
+  const dialled = await prefixed.fill('5551234')
+  check('a field that keeps a start of its own is typed into once more, holds the same both times, and is answered with what it holds', dialled.outcome === 'succeeded' && typings(prefixed.sent) === 2 && says(dialled).startsWith(`fill ${BOX} ← 7 chars by keystrokes, twice (the first typing left "+1 5551234") → value "+1 5551234"`), `${says(dialled)} · ${JSON.stringify(prefixed.sent)}`)
+  const deaf = await stage('deaf', box('old words'), { ...AT_ONCE, ignores: true })
+  const grown = await deaf.fill('echo five')
+  check('a field that never obeys select-all holds the text twice after the second typing: the answer is a failure that says what the field holds', grown.outcome === 'failed' && typings(deaf.sent) === 2 && grown.result === `fill failed: "echo five" was typed into ${BOX} by keystrokes twice and the field holds "old wordsecho fiveecho five" — click the field, then send key cmd+a and type the text as separate calls`, `${grown.result} · ${JSON.stringify(deaf.sent)}`)
+  const doubling = await stage('doubling', box('abc'), { ...AT_ONCE, rewrite: typed => `${typed}${typed}` })
+  const doubled = await doubling.fill('xyz')
+  check('a value as long as what the field held and the text together, without being the one with the other in it, is answered as before', doubled.outcome === 'succeeded' && typings(doubling.sent) === 1 && says(doubled).startsWith(`fill ${BOX} ← 3 chars by keystrokes → value "xyzxyz"`), `${says(doubled)} · ${JSON.stringify(doubling.sent)}`)
+}
+
 section('an interrupt while the text waits ends the fill before any of it is typed')
 {
   const stopped = await stage('interrupted', box(' mend'), SLOW, 'darwin', { interruptAfterMs: 50 })
@@ -196,11 +223,11 @@ section('a page that never obeys in time: after the second typing the fill is an
 {
   const never = await stage('never', box(' mend'), { obeysAfterMs: BUSY, early: [3, 1] })
   const filled = await never.fill('basho poems')
-  check('the answer is a failure that says what was typed, how often, and what the field holds', filled.outcome === 'failed' && filled.result === `fill failed: "basho poems" was typed into ${BOX} by keystrokes twice and the field holds "asho poems", the text without its start — click the field, then send key cmd+a and type the text as separate calls`, filled.result)
+  check('the answer is a failure that says what was typed, how often, and what the field holds', filled.outcome === 'failed' && filled.result === `fill failed: "basho poems" was typed into ${BOX} by keystrokes twice and the field holds "asho poems" — click the field, then send key cmd+a and type the text as separate calls`, filled.result)
   check('the text was typed twice and never a third time', typings(never.sent) === 2 && filled.held === 'asho poems', `${JSON.stringify(never.sent)} · ${JSON.stringify(filled.held)}`)
   const lines = await stage('lines', field('AXTextArea', 'Comment', ''), { obeysAfterMs: BUSY, early: [3] })
   const broken = await lines.fill('first line\nsecond')
-  check('a text that carries a line break is never typed twice, since its keys can act on the page: the missing start is answered at once', broken.outcome === 'failed' && typings(lines.sent) === 1 && broken.result.startsWith('fill failed: "first line\\nsecond" was typed into AXTextArea "Comment" by keystrokes and the field holds "st line\\nsecond", the text without its start — '), `${broken.result} · ${JSON.stringify(lines.sent)}`)
+  check('a text that carries a line break is never typed twice, since its keys can act on the page: the missing start is answered at once', broken.outcome === 'failed' && typings(lines.sent) === 1 && broken.result.startsWith('fill failed: "first line\\nsecond" was typed into AXTextArea "Comment" by keystrokes and the field holds "st line\\nsecond" — '), `${broken.result} · ${JSON.stringify(lines.sent)}`)
 }
 
 section('the value an application reports can arrive after the keys: it is read again for a moment before anything is concluded')
@@ -268,6 +295,11 @@ section('the wait is taken only where its cause is: on macOS, in a window that s
   const plain = await stage('native', box(' mend'), SLOW, 'darwin', { bundlePath: native })
   const direct = await plain.fill('basho poems')
   check('macOS, an application that is no web engine in a window the driver does not mark as a page: the text follows select-all at once, as before', direct.held === 'basho poems' && typings(plain.sent) === 2 && plain.waits[0]! < SLOW.obeysAfterMs, `${says(direct)} · ${JSON.stringify(plain.sent)} · ${JSON.stringify(plain.waits)}`)
+  for (const [where, platform, shape] of [['linux', 'linux', {}], ['win32', 'win32', {}], ['macOS, an application that is no web engine', 'darwin', { bundlePath: native }]] as const) {
+    const off = await stage(`kept-${platform}`, box('old words'), { ...AT_ONCE, ignores: true }, platform, shape)
+    const added = await off.fill('echo five')
+    check(`${where}: a field that holds what it held with the text added is typed into once and answered with what it holds, as before`, added.outcome === 'succeeded' && typings(off.sent) === 1 && says(added).startsWith(`fill ${BOX} ← 9 chars by keystrokes → value "old wordsecho five"`), `${says(added)} · ${JSON.stringify(off.sent)}`)
+  }
   const shell = await stage('engine', box(' mend'), SLOW, 'darwin', { bundlePath: engine })
   const waited = await shell.fill('basho poems')
   check('macOS, a web engine application: the text waits', waited.held === 'basho poems' && typings(shell.sent) === 1 && shell.waits[0]! >= SLOW.obeysAfterMs, `${says(waited)} · ${JSON.stringify(shell.sent)} · ${JSON.stringify(shell.waits)}`)
