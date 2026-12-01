@@ -1,0 +1,242 @@
+import { createHash } from 'node:crypto'
+import { isAbsolute, relative, sep } from 'node:path'
+import {
+  CREW_PAYLOAD_BOUNDS,
+  CREW_PAYLOAD_LIMITS,
+  CREW_PAYLOAD_SCHEMA,
+  parseCrewPayloadBody,
+  type CREW_MERGE_REASONS,
+  type CREW_MERGE_STAGES,
+  type CREW_MERGE_STATUSES,
+  type CREW_SYMBOL_ACTIONS,
+  type CREW_SYMBOL_KINDS,
+  type CREW_VERIFICATION_STATES,
+  type CrewPayloadBody,
+  type CrewPayloadKind,
+  type ObservedPayload,
+} from './contracts.js'
+
+type Fields<K extends CrewPayloadKind> = Omit<CrewPayloadBody<K>, 'schema' | 'kind'>
+
+const clip = (text: string, limit: number): string => (text.length <= limit ? text : `${text.slice(0, limit - 1)}…`)
+const clipTail = (text: string, limit: number): string => (text.length <= limit ? text : `…${text.slice(text.length - limit + 1)}`)
+const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
+const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value), 'utf8')
+
+const isKind = <K extends CrewPayloadKind>(payload: ObservedPayload, kind: K): payload is ObservedPayload<K> => payload.kind === kind
+
+function stamp<K extends CrewPayloadKind>(kind: K, source: readonly string[], fields: Fields<K>): ObservedPayload<K> {
+  const checked = parseCrewPayloadBody(`observed ${kind}`, { schema: CREW_PAYLOAD_SCHEMA, kind, ...fields })
+  if (!checked.ok) throw new Error(`A ${kind} record Mercury derived does not fit its own schema: ${checked.reason}`)
+  const payload = { ...checked.body, origin: 'observed' as const, source: source.slice(0, CREW_PAYLOAD_BOUNDS.sources).map(ref => clip(ref, 200)) } as ObservedPayload
+  if (!isKind(payload, kind)) throw new Error(`A ${kind} record Mercury derived came back as ${payload.kind}.`)
+  return payload
+}
+
+function fitted<K extends CrewPayloadKind>(room: number, build: (dropped: number) => ObservedPayload<K>): ObservedPayload<K> {
+  let payload = build(0)
+  for (let dropped = 1; dropped <= room && bytesOf(payload) > CREW_PAYLOAD_LIMITS.payloadBytes; dropped++) payload = build(dropped)
+  return payload
+}
+
+export function repositoryPath(root: string, file: string): string | null {
+  const spelled = isAbsolute(file) ? relative(root, file) : file
+  const posix = spelled.split(sep).join('/').replace(/^\.\//, '')
+  return posix === '' || posix.startsWith('../') || posix === '..' || isAbsolute(posix) || posix.length > 512 ? null : posix
+}
+
+export type TestRunFact = {
+  id: string
+  framework: string
+  command: readonly string[]
+  cwd: string
+  counts: { passed: number; failed: number; skipped: number; errored: number }
+  cases: ReadonlyArray<{ id: string; outcome: string; message?: string; file?: string; line?: number }>
+  failures: readonly string[]
+  exitCode: number | null
+  verdict?: 'no-match' | 'zero-run' | 'uncollected'
+  tree?: string | null
+}
+
+function failureWords(message: string): string {
+  const lines = message.split('\n').map(oneLine).filter(Boolean)
+  const whole = lines.join(' · ')
+  return whole.length <= 300 ? whole : `${whole.slice(0, 190)} … ${clipTail(lines.at(-1) ?? '', 100)}`
+}
+
+export function observedTestResults(record: TestRunFact, repositoryRoot?: string): ObservedPayload<'test_results'> {
+  const root = repositoryRoot ?? record.cwd
+  const failed = record.cases.filter(entry => entry.outcome === 'failed' || entry.outcome === 'errored')
+  const detailed = new Set(failed.map(entry => entry.id))
+  const all = [...failed, ...record.failures.filter(id => !detailed.has(id)).map(id => ({ id, outcome: 'failed' }))] as TestRunFact['cases']
+  const command = record.command.length <= CREW_PAYLOAD_BOUNDS.command && record.command.every(word => word.length <= 400) ? [...record.command] : undefined
+  const tree = record.tree === undefined || record.tree === null ? record.tree : /^[a-f0-9]{40,64}$/.test(record.tree) ? record.tree : null
+  const keep = Math.min(all.length, CREW_PAYLOAD_BOUNDS.failures)
+  return fitted(keep, dropped => {
+    const shown = all.slice(0, keep - dropped)
+    return stamp('test_results', [`mercury://test/run/${record.id}`], {
+      runId: clip(record.id, 120),
+      framework: clip(record.framework, 40),
+      passed: record.counts.passed,
+      failed: record.counts.failed,
+      skipped: record.counts.skipped,
+      ...(record.counts.errored > 0 ? { errored: record.counts.errored } : {}),
+      exitCode: record.exitCode,
+      ...(record.verdict === undefined ? {} : { verdict: record.verdict }),
+      ...(command === undefined || dropped > keep / 2 ? {} : { command }),
+      ...(tree === undefined ? {} : { tree }),
+      failures: shown.map(entry => {
+        const file = entry.file === undefined ? null : repositoryPath(root, entry.file) ?? clip(entry.file, 512)
+        return {
+          node: clip(entry.id, 400),
+          ...(file === null ? {} : { file }),
+          ...(entry.line !== undefined && Number.isInteger(entry.line) && entry.line >= 1 ? { line: entry.line } : {}),
+          message: failureWords(entry.message ?? ''),
+          digest: createHash('sha256').update(entry.message ?? '').digest('hex').slice(0, 16),
+        }
+      }),
+      ...(all.length > shown.length ? { omittedFailures: all.length - shown.length } : {}),
+    })
+  })
+}
+
+export type SymbolChangeFact = {
+  name: string
+  kind: (typeof CREW_SYMBOL_KINDS)[number]
+  signature: string
+  action: (typeof CREW_SYMBOL_ACTIONS)[number]
+  lineRange: [number, number]
+  previousName?: string
+  previousSignature?: string
+}
+export type ChangedFileFact = { path: string; sha256: string | null; symbols: readonly SymbolChangeFact[] }
+export type SymbolDeltaFact = { receipts: readonly string[]; base: string | null; files: readonly ChangedFileFact[] }
+
+export function observedChangedSymbols(delta: SymbolDeltaFact): ObservedPayload<'changed_symbols'> | null {
+  if (delta.files.length === 0 || delta.receipts.length === 0) return null
+  const files = delta.files.slice(0, CREW_PAYLOAD_BOUNDS.files).map(file => ({ path: file.path, sha256: file.sha256, symbols: file.symbols.slice(0, CREW_PAYLOAD_BOUNDS.symbolsPerFile), omitted: Math.max(0, file.symbols.length - CREW_PAYLOAD_BOUNDS.symbolsPerFile) }))
+  let omittedFiles = delta.files.length - files.length
+  const build = (): ObservedPayload<'changed_symbols'> => stamp('changed_symbols', delta.receipts.slice(-CREW_PAYLOAD_BOUNDS.sources).map(id => `mercury://receipt/${id}`), {
+    ...(delta.base !== null && /^[a-f0-9]{7,64}$/.test(delta.base) ? { base: delta.base } : {}),
+    files: files.map(file => ({
+      path: file.path,
+      sha256: file.sha256,
+      symbols: file.symbols.map(entry => ({
+        name: clip(entry.name, 200),
+        kind: entry.kind,
+        signature: clip(oneLine(entry.signature), 400),
+        action: entry.action,
+        lineRange: entry.lineRange,
+        ...(entry.previousName === undefined ? {} : { previousName: clip(entry.previousName, 200) }),
+        ...(entry.previousSignature === undefined ? {} : { previousSignature: clip(oneLine(entry.previousSignature), 400) }),
+      })),
+      ...(file.omitted > 0 ? { omittedSymbols: file.omitted } : {}),
+    })),
+    ...(omittedFiles > 0 ? { omittedFiles } : {}),
+  })
+  let payload = build()
+  while (bytesOf(payload) > CREW_PAYLOAD_LIMITS.payloadBytes) {
+    const widest = files.reduce((best, file) => (file.symbols.length > best.symbols.length ? file : best), files[0]!)
+    if (widest.symbols.length > 0) {
+      widest.symbols = widest.symbols.slice(0, -1)
+      widest.omitted += 1
+    } else if (files.length > 1) {
+      files.pop()
+      omittedFiles += 1
+    } else break
+    payload = build()
+  }
+  return payload
+}
+
+export type DiagnosticFact = { path: string; line: number; code?: string; message: string; source?: string }
+export type DiagnosticReportFact = { servers: readonly string[]; errors: readonly DiagnosticFact[]; checked: number; unchecked: readonly string[] }
+
+export function observedDiagnostics(report: DiagnosticReportFact): ObservedPayload<'diagnostics'> {
+  const keep = Math.min(report.errors.length, CREW_PAYLOAD_BOUNDS.errors)
+  const source = report.servers.length > 0 ? report.servers.map(server => `lsp-diagnostics:${server}`) : ['lsp-diagnostics']
+  return fitted(keep, dropped => {
+    const shown = report.errors.slice(0, keep - dropped)
+    return stamp('diagnostics', source, {
+      errors: shown.map(error => ({
+        path: error.path,
+        line: Math.max(1, Math.trunc(error.line)),
+        ...(error.code === undefined || error.code === '' ? {} : { code: clip(error.code, 80) }),
+        message: clip(oneLine(error.message), 400) || 'no message',
+        ...(error.source === undefined || error.source === '' ? {} : { source: clip(error.source, 80) }),
+      })),
+      ...(report.errors.length > shown.length ? { omittedErrors: report.errors.length - shown.length } : {}),
+      checked: report.checked,
+      ...(report.unchecked.length > 0 ? { unchecked: report.unchecked.slice(0, CREW_PAYLOAD_BOUNDS.unchecked) } : {}),
+    })
+  })
+}
+
+export type LeaseHandoffFact = { record: string; paths: readonly string[]; fromAgent: string; toAgent: string; commitSha: string | null }
+
+export function observedLeaseHandoffs(transfer: LeaseHandoffFact): ObservedPayload<'lease_handoff'>[] {
+  const groups: string[][] = []
+  for (const path of transfer.paths) {
+    const open = groups.at(-1)
+    if (open === undefined || open.length >= CREW_PAYLOAD_BOUNDS.paths || bytesOf([...open, path]) > CREW_PAYLOAD_LIMITS.payloadBytes / 2) groups.push([path])
+    else open.push(path)
+  }
+  return groups.map(paths => stamp('lease_handoff', [transfer.record], { paths, fromAgent: transfer.fromAgent, toAgent: transfer.toAgent, commitSha: transfer.commitSha }))
+}
+
+export type MergeVerdictFact = {
+  record: string
+  laneId: string
+  status: (typeof CREW_MERGE_STATUSES)[number]
+  reason?: (typeof CREW_MERGE_REASONS)[number]
+  target: string
+  baseSha?: string
+  laneTip?: string
+  commitSha?: string
+  laneBranch?: string
+  stage?: (typeof CREW_MERGE_STAGES)[number]
+  conflicts?: ReadonlyArray<{ path: string; regions?: number }>
+  paths?: readonly string[]
+  verification: { state: (typeof CREW_VERIFICATION_STATES)[number]; command?: string; exitCode?: number | null; durationMs?: number; diagnostics?: number; outputTail?: string }
+  reconciler?: { ran: boolean }
+  waitedMs?: number
+  next?: string
+}
+
+export function observedMergeVerdict(verdict: MergeVerdictFact): ObservedPayload<'merge_verdict'> {
+  const paths = verdict.paths ?? []
+  const conflicts = verdict.conflicts ?? []
+  const keep = Math.min(paths.length, CREW_PAYLOAD_BOUNDS.paths)
+  const whole = (value: number | undefined): number | undefined => (value === undefined ? undefined : Math.max(0, Math.round(value)))
+  return fitted(keep + 1, dropped => {
+    const shown = paths.slice(0, Math.max(0, keep - dropped))
+    const tail = verdict.verification.outputTail === undefined ? undefined : clipTail(verdict.verification.outputTail, dropped > keep ? 200 : 600)
+    const durationMs = whole(verdict.verification.durationMs)
+    const waitedMs = whole(verdict.waitedMs)
+    return stamp('merge_verdict', [verdict.record], {
+      laneId: verdict.laneId,
+      status: verdict.status,
+      ...(verdict.reason === undefined ? {} : { reason: verdict.reason }),
+      target: verdict.target,
+      ...(verdict.baseSha === undefined ? {} : { baseSha: verdict.baseSha }),
+      ...(verdict.laneTip === undefined ? {} : { laneTip: verdict.laneTip }),
+      ...(verdict.commitSha === undefined ? {} : { commitSha: verdict.commitSha }),
+      ...(verdict.laneBranch === undefined ? {} : { laneBranch: verdict.laneBranch }),
+      ...(verdict.stage === undefined ? {} : { stage: verdict.stage }),
+      ...(conflicts.length === 0 ? {} : { conflicts: conflicts.slice(0, CREW_PAYLOAD_BOUNDS.conflicts).map(conflict => ({ path: conflict.path, ...(conflict.regions === undefined ? {} : { regions: conflict.regions }) })) }),
+      ...(shown.length === 0 ? {} : { paths: shown }),
+      ...(paths.length > shown.length ? { omittedPaths: paths.length - shown.length } : {}),
+      verification: {
+        state: verdict.verification.state,
+        ...(verdict.verification.command === undefined ? {} : { command: clip(verdict.verification.command, 400) }),
+        ...(verdict.verification.exitCode === undefined ? {} : { exitCode: verdict.verification.exitCode }),
+        ...(durationMs === undefined ? {} : { durationMs }),
+        ...(verdict.verification.diagnostics === undefined ? {} : { diagnostics: verdict.verification.diagnostics }),
+        ...(tail === undefined || tail === '' ? {} : { outputTail: tail }),
+      },
+      ...(verdict.reconciler === undefined ? {} : { reconciler: { ran: verdict.reconciler.ran } }),
+      ...(waitedMs === undefined ? {} : { waitedMs }),
+      ...(verdict.next === undefined || verdict.next === '' ? {} : { next: clip(verdict.next, 300) }),
+    })
+  })
+}
