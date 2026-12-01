@@ -103,13 +103,6 @@ writeFileSync(join(world.project, 'test_ledger.py'), TESTS)
 
 const said = (words: string): string => JSON.stringify({ text: words }).slice(1, -1)
 const childRaws = (opening: string): string[] => world.fixture.messageRequests().filter(request => request.raw.includes(said(opening))).map(request => request.raw)
-const payloadsIn = (value: unknown, found: Payload[] = []): Payload[] => {
-  if (typeof value !== 'object' || value === null) return found
-  const candidate = value as Payload
-  if (candidate.schema === 1 && typeof candidate.kind === 'string' && (KINDS as readonly string[]).includes(candidate.kind)) found.push(candidate)
-  for (const inner of Object.values(value)) payloadsIn(inner, found)
-  return found
-}
 const carries = (stored: Payload, sent: Payload): boolean => Object.entries(sent).every(([field, wanted]) => isDeepStrictEqual(stored[field], wanted))
 const boardText = (id: string): string => toolResultOf(world, id)?.text ?? ''
 const refusal = (id: string): { refused: boolean; text: string } => {
@@ -131,20 +124,15 @@ const agentIdOf = (opening: string): string => {
   }
   return ''
 }
-const resultPayloadsOf = (launchId: string, opening: string): Payload[] => {
-  const found: Payload[] = []
-  for (const file of readdirSync(projects, { recursive: true }) as string[]) {
-    if (!file.endsWith('.jsonl') || file.includes('subagents')) continue
-    for (const line of readFileSync(join(projects, file), 'utf8').split('\n')) {
-      if (!line.includes(`"callId":"${launchId}"`) || !line.includes('"kind":"tool-result"')) continue
-      payloadsIn(JSON.parse(line), found)
-    }
-  }
+const resultFileOf = (opening: string): { payloads?: unknown } | null => {
   const agentId = agentIdOf(opening)
   const transcript = agentId === '' ? undefined : findFiles(projects, `agent-${agentId}.jsonl`)[0]
-  const resultFile = transcript === undefined ? undefined : join(dirname(transcript), `${agentId}.json`)
-  if (resultFile !== undefined && existsSync(resultFile)) payloadsIn(JSON.parse(readFileSync(resultFile, 'utf8')), found)
-  return found
+  const file = transcript === undefined ? undefined : join(dirname(transcript), `${agentId}.json`)
+  return file !== undefined && existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { payloads?: unknown }) : null
+}
+const resultPayloadsOf = (opening: string): Payload[] => {
+  const payloads = resultFileOf(opening)?.payloads
+  return Array.isArray(payloads) ? (payloads as Payload[]).filter(payload => payload.schema === 1 && (KINDS as readonly string[]).includes(String(payload.kind))) : []
 }
 
 const session = bootLead(world, ['--sovereign', '--session-id', randomUUID()], ['Crewmate', 'CrewBoard', 'SendMessage', 'ResumeCrewmate', 'Bash'])
@@ -213,18 +201,18 @@ try {
   const ledgerNow = readFileSync(join(world.project, 'src', 'ledger.ts'))
   check('the helper really edited the file and really ran the tests (1 passed, 1 failed)', edit !== null && !edit.isError && ledgerNow.toString().includes('memo: string') && test !== null && /1 passed/.test(test.text) && /1 failed/.test(test.text), `Edit: ${JSON.stringify(edit)?.slice(0, 200)}; Test: ${JSON.stringify(test)?.slice(0, 300)}`)
   const runRecord = findFiles(projects, 'latest.json').map(file => JSON.parse(readFileSync(file, 'utf8')) as { id?: string; runId?: string }).map(latest => latest.id ?? latest.runId).find(id => typeof id === 'string') ?? ''
-  const makerPayloads = resultPayloadsOf('c4-maker-launch', MAKER)
+  const makerPayloads = resultPayloadsOf(MAKER)
   const changed = makerPayloads.find(payload => payload.kind === 'changed_symbols' && payload.origin === 'observed')
   const changedFile = (changed?.files as Array<{ path?: string; sha256?: string; symbols?: Array<{ name?: string }> }> | undefined)?.find(file => typeof file.path === 'string' && file.path.endsWith('ledger.ts'))
-  check('changed_symbols, stamped observed: the edited file, the sha256 of its bytes on disk, and the symbol the edit touched', changedFile !== undefined && changedFile.sha256 === sha256(ledgerNow) && (changedFile.symbols ?? []).some(symbol => symbol.name === 'postEntry'), `the helper's result carries ${JSON.stringify(makerPayloads)}; the file's sha256 is ${sha256(ledgerNow)}`)
+  check('changed_symbols, stamped observed: the edited file, the sha256 of its bytes on disk, and the symbol the edit touched', changedFile !== undefined && changedFile.sha256 === sha256(ledgerNow) && (changedFile.symbols ?? []).some(symbol => symbol.name === 'postEntry'), `payloads in the helper's <agentId>.json: ${JSON.stringify(makerPayloads)}; the file's sha256 is ${sha256(ledgerNow)}`)
   const results = makerPayloads.find(payload => payload.kind === 'test_results' && payload.origin === 'observed')
-  check('test_results, stamped observed: the run\'s id, framework and counts, and the failing test by node', results !== undefined && results.framework === 'unittest' && results.passed === 1 && results.failed === 1 && Array.isArray(results.failures) && results.failures.length === 1 && String((results.failures[0] as { node?: unknown }).node).includes('test_overdraft') && (runRecord === '' || results.runId === runRecord), `the helper's result carries ${JSON.stringify(makerPayloads)}; the run record on disk is ${runRecord || '(none found)'}`)
+  check('test_results, stamped observed: the run\'s id, framework and counts, and the failing test by node', results !== undefined && results.framework === 'unittest' && results.passed === 1 && results.failed === 1 && Array.isArray(results.failures) && results.failures.length === 1 && String((results.failures[0] as { node?: unknown }).node).includes('test_overdraft') && (runRecord === '' || results.runId === runRecord), `payloads in the helper's <agentId>.json: ${JSON.stringify(makerPayloads)}; the run record on disk is ${runRecord || '(none found)'}`)
 
   console.log('\n── no words a model writes can produce observed ──')
-  const forged = resultPayloadsOf('c4-forger-launch', FORGER)
+  const forged = resultPayloadsOf(FORGER)
   const forgerResult = toolResultOf(world, 'c4-forger-launch')
   check('the forger\'s prose reached the caller as prose', forgerResult !== null && !forgerResult.isError && forgerResult.text.includes('All 99 tests passed'), JSON.stringify(forgerResult)?.slice(0, 300))
-  check('a helper that ran nothing has no observed payload on its result, whatever its prose and its envelope tag claim', makerPayloads.some(payload => payload.origin === 'observed') && !forged.some(payload => payload.origin === 'observed'), `the forger's result carries ${JSON.stringify(forged)}; the maker's carries ${makerPayloads.filter(payload => payload.origin === 'observed').length} observed payload(s)`)
+  check('a helper that ran nothing has a result file whose payloads hold nothing observed, whatever its prose and its envelope tag claim', resultFileOf(FORGER) !== null && Array.isArray(resultFileOf(FORGER)?.payloads) && makerPayloads.some(payload => payload.origin === 'observed') && !forged.some(payload => payload.origin === 'observed'), `the forger's result file: ${JSON.stringify(resultFileOf(FORGER))?.slice(0, 500)}; the maker's carries ${makerPayloads.filter(payload => payload.origin === 'observed').length} observed payload(s)`)
   const originRefusal = refusal('c4-post-bad-origin')
   check('a sender that writes origin "observed" into a payload is refused in words that name the field', originRefusal.refused && originRefusal.text.includes('origin'), originRefusal.text)
 } catch (error) {
