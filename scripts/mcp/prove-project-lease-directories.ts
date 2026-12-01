@@ -12,7 +12,8 @@ writeFileSync(join(root, 'notes.txt'), 'notes\n')
 const { switchSession, setOriginalCwd } = await import('../../src/boot/process-state/processState.ts')
 setOriginalCwd(root)
 switchSession('00000000-0000-4000-8000-000000000052' as never, root)
-const { projectLeaseHolder, takeProjectLeases, releaseProjectLeases, describeProjectLeases, engineLeaseRefusal } = await import('../../src/integrations/vulcan/engine/leases.ts')
+const { projectLeaseHolder, takeProjectLeases, releaseProjectLeases, describeProjectLeases } = await import('../../src/crew/leases/door.ts')
+const { engineLeaseRefusal } = await import('../../src/integrations/vulcan/engine/leaseRefusal.ts')
 const { createMercuryServer, withMercuryLeaseHolder } = await import('../../src/integrations/mcp/mercuryServer.ts')
 const { createLinkedTransportPair } = await import('../../src/integrations/mcp/InProcessTransport.ts')
 
@@ -21,7 +22,7 @@ let failures = 0
 function check(label: string, ok: boolean, detail: unknown = ''): void {
   checks++
   if (!ok) failures++
-  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${!ok ? ` — ${typeof detail === 'string' ? detail : JSON.stringify(detail)?.slice(0, 600)}; fix directory leases in takeProjectLeases, releaseProjectLeases, describeProjectLeases and engineLeaseRefusal (src/integrations/vulcan/engine/leases.ts), or the lease_take tool in src/integrations/mcp/mercuryServer.ts` : ''}`)
+  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${!ok ? ` — ${typeof detail === 'string' ? detail : JSON.stringify(detail)?.slice(0, 600)}; fix directory leases in takeProjectLeases, releaseProjectLeases, describeProjectLeases and projectLeaseRefusal (src/crew/leases/store.ts), engineLeaseRefusal (src/integrations/vulcan/engine/leaseRefusal.ts), or the lease_take tool in src/integrations/mcp/mercuryServer.ts` : ''}`)
 }
 const owner = projectLeaseHolder('tree-owner')
 const other = projectLeaseHolder('other')

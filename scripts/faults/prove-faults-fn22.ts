@@ -284,7 +284,7 @@ else {
   check('frozenTree-materialize: unreadable overlay path throws EACCES instead of deleting from tree', !materializeUnreadable.ok && materializeUnreadable.code === 'EACCES', JSON.stringify(materializeUnreadable))
 }
 
-console.log('\n7. vulcan/engine/leases.ts — caseInsensitiveProject answers as before when the alternate-case stat fails')
+console.log('\n7. crew/leases/store.ts — caseInsensitiveProject answers as before when the alternate-case stat fails')
 if (process.platform === 'win32') {
   console.log('  not read on Windows: caseInsensitiveProject returns true unconditionally on win32 without calling statSync')
 } else {
@@ -306,7 +306,7 @@ if (process.platform === 'win32') {
         return origStatSync(p, ...rest)
       },
     }))
-    const m = await import(path.join(SRC, 'integrations/vulcan/engine/leases.ts'))
+    const m = await import(path.join(SRC, 'crew/leases/door.ts'))
     const holder = { sessionId: 's1', agentId: 'main', pid: process.pid }
     out.eio = await attempt(() => m.takeProjectLeases(PROJECT, ['Foo.gd'], holder))
     mode = 'enoent'

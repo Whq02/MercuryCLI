@@ -7,7 +7,7 @@ import { logMCPDebug } from '../../platform/logs/errorLog.js'
 import type { McpServerConfig } from '../mcp-shapes/mcpServerRecords.js'
 import { renderTui } from './renderTuiTool.js'
 import { getOriginalCwd, getSessionProjectDir } from '../../boot/process-state/processState.js'
-import { describeProjectLeases, projectLeaseHolder, releaseProjectLeases, takeProjectLeases, type LeaseHolder } from '../vulcan/engine/leases.js'
+import { describeProjectLeases, projectLeaseHolder, releaseProjectLeases, takeProjectLeases, type LeaseHolder } from '../../crew/leases/door.js'
 
 export function withMercuryLeaseHolder<T>(agentId: string | undefined, invoke: () => T): T {
   return withOwnerContext({ leaseHolder: projectLeaseHolder(agentId) }, invoke)
