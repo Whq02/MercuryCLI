@@ -10,6 +10,9 @@ import { reviewerRefusal } from '../reviewerPolicy.js'
 import { scoutRefusal } from '../scoutPolicy.js'
 import type { crewmateStalledError, declaredRecoveryWaitMs, RecoveryAccountant, RunCrewmateParams } from '../runCrewmate.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../../platform/async/timers.js'
+import type { ToolChoiceVerdict } from '../../../models/roads/toolRules.js'
+
+export type ForcedToolAsk = { name: string; settled: (verdict: ToolChoiceVerdict) => void }
 
 export interface CrewmateRun {
   eventsSeen: number
@@ -22,6 +25,7 @@ export interface CrewmateRun {
   cuttingWait: { declaredMs: number; honoredMs: number }
   pendingAsks: number
   askHeartbeat: ReturnType<typeof setInterval> | null
+  forcedTool: ForcedToolAsk | null
 }
 
 type StalledNeeds = { agentDefinition: RunCrewmateParams['agentDefinition']; agentId: AgentId; idleLimitMs: number; startedAt: number; agentStalledError: typeof crewmateStalledError }
@@ -41,7 +45,7 @@ export function stalledErrorOf(run: CrewmateRun, { agentDefinition, agentId, idl
 }
 
 export function unarmedCrewmateRun(): CrewmateRun {
-  return { eventsSeen: 0, toolUsesSeen: 0, deferredTouch: null, retryStalledRequest: null, stoppedAfterRetry: false, watchdog: armInactivityDeadline({ seam: 'crewmate', limitMs: 0 }), throttled: null, cuttingWait: { declaredMs: 0, honoredMs: 0 }, pendingAsks: 0, askHeartbeat: null }
+  return { eventsSeen: 0, toolUsesSeen: 0, deferredTouch: null, retryStalledRequest: null, stoppedAfterRetry: false, watchdog: armInactivityDeadline({ seam: 'crewmate', limitMs: 0 }), throttled: null, cuttingWait: { declaredMs: 0, honoredMs: 0 }, pendingAsks: 0, askHeartbeat: null, forcedTool: null }
 }
 
 export function armWatchdogOf(run: CrewmateRun, { agentDefinition, agentId, idleLimitMs, stalledError, abortController }: { agentDefinition: RunCrewmateParams['agentDefinition']; agentId: AgentId; idleLimitMs: number; stalledError: () => DeadlineExceededError; abortController: AbortController }) {
@@ -117,7 +121,13 @@ export function askLivelyOf(run: CrewmateRun, canUseTool: NonNullable<RunCrewmat
 }
 
 export function callModelOf(run: CrewmateRun, { deps, agentId }: { deps: ReturnType<typeof productionDeps>; agentId: AgentId }) {
-  const callModel: typeof deps.callModel = async function* (request) {
+  const callModel: typeof deps.callModel = async function* (asked) {
+    const forced = run.forcedTool
+    run.forcedTool = null
+    const request =
+      forced !== null && asked.options.toolChoice === undefined
+        ? { ...asked, options: { ...asked.options, toolChoice: { type: 'tool' as const, name: forced.name }, onToolChoiceSettled: forced.settled } }
+        : asked
     let retried = false
     for (;;) {
       const requestController = new AbortController()

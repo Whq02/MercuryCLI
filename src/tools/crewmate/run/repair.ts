@@ -1,0 +1,82 @@
+import type { Message, UserMessage } from '../../../engine/message-shapes/message.js'
+import type { AgentId } from '../../../sessions/transcripts/ids.js'
+import { swarmStore } from '../../../crew/board/seam.js'
+import { routeOfModel } from '../../../models/roads/toolRules.js'
+import { logForDebugging } from '../../../platform/logs/debugLog.js'
+import { errorMessage } from '../../../platform/errors/errors.js'
+import { STRUCTURED_OUTPUT_TOOL_NAME } from '../../kit/names/structuredOutput.js'
+import type { StructuredContract } from '../../structured-output/contract.js'
+import { refusalRetryRowOf } from '../refusalRetry.js'
+import { writeCrewmateResultFile, type RepairFinalTurn } from '../resultFile.js'
+import { REPAIR_TURNS, repairOwed, repairRowOf, settleStructuredYield } from '../structuredResult.js'
+import type { CrewmateRun } from './watch.js'
+
+export type RepairLedger = { turns: number; finalTurn?: RepairFinalTurn }
+
+function seatHoldsWait(agentId: AgentId): boolean {
+  return swarmStore(false)?.seats().find(seat => seat.agent === agentId)?.wait !== undefined
+}
+
+export function followUpRowOf(args: {
+  agentId: AgentId
+  lastAssistant: Message | undefined
+  retriedRefusals: Set<string>
+  model: string
+  contract: StructuredContract | undefined
+  runRows: readonly Message[]
+  swarm: boolean
+  run: CrewmateRun
+  repair: RepairLedger
+}): UserMessage | null {
+  const { agentId, contract, run, repair } = args
+  const retry = refusalRetryRowOf(args.lastAssistant, args.retriedRefusals, args.model)
+  if (retry !== null) {
+    logForDebugging(`runAgent: ${agentId} ended on a refused ${retry.refusalClass} — one retry from its transcript`)
+    args.retriedRefusals.add(retry.refusalClass)
+    return retry.row
+  }
+  if (contract === undefined) return null
+  const owed = repairOwed({ contract, rows: args.runRows, parked: args.swarm && seatHoldsWait(agentId) })
+  if (owed === null) return null
+  repair.turns = owed.repairTurns + 1
+  if (repair.turns >= REPAIR_TURNS) {
+    repair.finalTurn = { forced: false, why: 'the turn ended before its request was sent' }
+    run.forcedTool = {
+      name: STRUCTURED_OUTPUT_TOOL_NAME,
+      settled: verdict => {
+        repair.finalTurn = verdict.forced ? { forced: true } : { forced: false, why: verdict.why }
+      },
+    }
+  }
+  logForDebugging(`runAgent: ${agentId} ended with a ${owed.status} ${STRUCTURED_OUTPUT_TOOL_NAME} — repair turn ${repair.turns} of ${REPAIR_TURNS}`)
+  return repairRowOf(owed, contract.mode)
+}
+
+export async function publishCrewmateResult(args: {
+  agentId: AgentId
+  agentType: string
+  model: string
+  contract: StructuredContract | undefined
+  runRows: readonly Message[]
+  repair: RepairLedger
+}): Promise<void> {
+  const { agentId, contract, repair } = args
+  const settled = settleStructuredYield(args.runRows)
+  try {
+    await writeCrewmateResultFile(agentId, {
+      schema: 1,
+      agentId,
+      agentType: args.agentType,
+      status: settled.status,
+      ...(settled.data !== undefined ? { data: settled.data } : {}),
+      ...(settled.issues !== undefined ? { issues: settled.issues } : {}),
+      ...(contract !== undefined ? { contract: { source: contract.source, mode: contract.mode } } : {}),
+      road: { route: routeOfModel(args.model), model: args.model, strictArguments: false },
+      repair: { turns: repair.turns, ...(repair.finalTurn !== undefined ? { finalTurn: repair.finalTurn } : {}) },
+      payloads: [],
+      settledAt: new Date().toISOString(),
+    })
+  } catch (error) {
+    logForDebugging(`runAgent: the result file of crewmate ${agentId} could not be written: ${errorMessage(error)}`, { level: 'error' })
+  }
+}
