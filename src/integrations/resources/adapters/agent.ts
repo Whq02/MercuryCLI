@@ -19,6 +19,8 @@ import {
   type ResourceResult,
 } from '../contracts.js'
 import { recordIdNamesNoPath } from '../referencePaths.js'
+import { fieldsOf, readPointer } from '../jsonPointer.js'
+import { readCrewmateResultFile, type CrewmateResultFile } from '../../../tools/crewmate/resultFile.js'
 
 export const AGENT_TAIL_READ_CAP_BYTES = 512 * 1024
 
@@ -110,10 +112,62 @@ function reportText(view: CrewmateTranscriptView, running: boolean): string {
   return lines.join('\n')
 }
 
+async function typedResultOf(agentId: string): Promise<CrewmateResultFile | null> {
+  try {
+    return await readCrewmateResultFile(agentId as AgentId)
+  } catch (error) {
+    passedOver(error)
+    return null
+  }
+}
+
+function typedResultField(agentId: string, pointer: string, ref: ParsedRef, file: CrewmateResultFile | null, task: TaskRow | undefined): ResourceResult {
+  const prose = `its prose report is at mercury://agent/${agentId}?child=report`
+  if (file === null) {
+    return {
+      state: 'absent',
+      note: task?.status === 'running'
+        ? `crewmate '${agentId}' is still running: its typed result is written when its run ends`
+        : `crewmate '${agentId}' has no typed result on disk; ${prose}`,
+    }
+  }
+  if (file.data === undefined) {
+    return {
+      state: 'absent',
+      note: `crewmate '${agentId}' ended with no checked result (status ${file.status}${file.issues !== undefined ? `: ${file.issues}` : ''}); ${prose}`,
+    }
+  }
+  const read = readPointer(file.data, pointer)
+  if (!read.found) {
+    const top = fieldsOf(file.data)
+    const there = read.stoppedAt === '' ? '' : ` Under '${read.stoppedAt}' there ${read.fieldsThere.length > 0 ? `is ${read.fieldsThere.join(', ')}` : 'are no fields'}.`
+    return {
+      state: 'absent',
+      note: `no field '${pointer}' in the checked result of crewmate '${agentId}'. Its top-level fields are ${top.length > 0 ? top.join(', ') : '(none)'}.${there}`,
+    }
+  }
+  const view = boundedTextView(typeof read.value === 'string' ? read.value : (JSON.stringify(read.value, null, 2) ?? 'null'), ref.selectors, 200)
+  const shown = view.text ? view.text.split('\n').length : 0
+  const hint = pageHint(view.page, shown)
+  return {
+    state: 'ok',
+    resource: {
+      ref: ref.canonical,
+      kind: 'agent',
+      title: `${agentId} — ${pointer === '' ? 'checked result' : pointer}`,
+      summary: `${file.status} · ${file.contract?.source ?? 'no'} contract · ${file.road.route}`,
+      version: `${file.status}-${file.settledAt}`,
+      mutable: false,
+      text: view.text + (hint ? `\n${hint}` : ''),
+      structured: { id: agentId, pointer, status: file.status, value: read.value },
+    },
+  }
+}
+
 export const agentAdapter: ResourceAdapter = {
   kind: 'agent',
   describe:
-    'session crewmates/processes + their output (mercury://agent/<taskId>; final report via ?child=report)',
+    'session crewmates/processes + their output (mercury://agent/<taskId>; final report via ?child=report; one field of the checked result via mercury://agent/<taskId>/<json-pointer>)',
   async resolve(ref: ParsedRef, ctx: ResourceContext): Promise<ResourceResult> {
     const tasks = tasksFrom(ctx)
     if (tasks === null) {
@@ -139,10 +193,14 @@ export const agentAdapter: ResourceAdapter = {
         },
       }
     }
-    if (!recordIdNamesNoPath(ref.id)) {
-      return { state: 'absent', note: `no crewmate/process '${ref.id}' in this session and no record on disk` }
+    const slash = ref.id.indexOf('/')
+    const agentId = slash === -1 ? ref.id : ref.id.slice(0, slash)
+    if (!recordIdNamesNoPath(agentId)) {
+      return { state: 'absent', note: `no crewmate/process '${agentId}' in this session and no record on disk` }
     }
-    const task = tasks.find(t => t.id === ref.id)
+    const task = tasks.find(t => t.id === agentId)
+    const typed = await typedResultOf(agentId)
+    if (slash !== -1) return typedResultField(agentId, ref.id.slice(slash + 1), ref, typed, task)
     const contentPath = contentPathFor(ref.id, task)
 
     if (ref.selectors.child === 'report') {
@@ -235,6 +293,13 @@ export const agentAdapter: ResourceAdapter = {
             title: 'final report',
             summary: 'the crewmate\'s final text via the canonical transcript projection',
           },
+          ...(typed !== null
+            ? [{
+                ref: `${ref.canonical}/`,
+                title: 'checked result',
+                summary: typed.data === undefined ? typed.status : `${typed.status} · fields ${fieldsOf(typed.data).join(', ')} · one field via ${ref.canonical}/<field>`,
+              }]
+            : []),
         ],
         structured: {
           id: ref.id,
