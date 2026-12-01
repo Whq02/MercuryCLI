@@ -76,7 +76,7 @@ export type CrewmateMetadata = {
   structuredOutputSpec?: {
     schema: Record<string, unknown>
     mode: 'permissive' | 'strict'
-    source: 'dispatch' | 'agent-definition'
+    source: 'dispatch' | 'agent-definition' | 'built-in'
   }
   instructionProfile?: string
   instructionDigest?: string

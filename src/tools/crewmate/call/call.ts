@@ -1,6 +1,6 @@
 import { getCwdState } from '../../../boot/process-state/processState.js'
 import { enhanceSystemPromptWithEnvDetails } from '../../../engine/system-prompt/defaultSystemPrompt.js'
-import { crewmateFanoutCap, buildCrewmateMercurySectionsWithOutcome, crewmateMemoryLoadNote } from '../crewmateDoctrine.js'
+import { crewmateFanoutCap, buildCrewmateMercurySectionsWithOutcome, crewmateMemoryLoadNote, isFixedOutputAgent } from '../crewmateDoctrine.js'
 import type { MercuryCrewmateSeat } from '../../../engine/system-prompt/mercuryContract.js'
 import { evaluateLaunchAuthority } from '../../../daemon/switchboard/launchAuthority.js'
 import { enqueueCrewmateReceiptRow, registerCrewmateName, registerAsyncCrewmate, setCrewmatePendingAsks, setCrewmateWaitLine } from '../../../engine/tasks/local-agent/crewmateTask.js'
@@ -34,6 +34,7 @@ import { recordCrewStart } from '../../../crew/crew-start/crewStart.js'
 import { runForegroundCrewmateExecution, type ForegroundCrewmateMetadata } from '../foregroundExecution.js'
 import { resolveCrewmateTools, runAsyncCrewmateLifecycle } from '../crewmateLifecycle.js'
 import { getSchemaBoundStructuredOutputTool } from '../../structured-output/StructuredOutputTool.js'
+import { resolveStructuredContract, type StructuredContract } from '../../structured-output/contract.js'
 import { buildFrozenWorktreeNotice } from '../frozenWorktreeNotice.js'
 import { buildWorktreePrepareNotice } from '../worktreePrepareNotice.js'
 import type { AgentDefinition } from '../../../crew/agents/agentDefinition.js'
@@ -319,8 +320,7 @@ export async function crewmateToolCall(
 
   const querySource = getQuerySourceForAgent(agentDef.agentType, isBuiltInAgent(agentDef))
 
-  const definitionSchema = (agentDef as { outputSchema?: Record<string, unknown> }).outputSchema
-  const structuredOutputSpec = structuredOutputSpecOf(input, definitionSchema)
+  const structuredOutputSpec = structuredOutputSpecOf(input, agentDef, crewmateTools.length)
 
   const metadata = metadataOf(input, plan, agentDef, startTime, metadataIsAsync, structuredOutputSpec)
 
@@ -392,18 +392,15 @@ export async function crewmateToolCall(
   }
 }
 
-function structuredOutputSpecOf(input: CrewmateToolInput, definitionSchema: Record<string, unknown> | undefined) {
-  const schema = input.output_schema ?? definitionSchema
-  if (schema === undefined) return undefined
-  const bound = getSchemaBoundStructuredOutputTool(schema)
+function structuredOutputSpecOf(input: CrewmateToolInput, definition: AgentDefinition, rosterSize: number): StructuredContract | undefined {
+  const contract = resolveStructuredContract(input, definition)
+  if (contract.source === 'built-in' && (isFixedOutputAgent(definition) || rosterSize === 0)) return undefined
+  const bound = getSchemaBoundStructuredOutputTool(contract.schema)
   if (!bound.ok) {
-    throw new Error(`output_schema is not a valid JSON Schema: ${bound.error}`)
+    const named = contract.source === 'agent-definition' ? `outputSchema of crewmate type '${definition.agentType}'` : 'output_schema'
+    throw new Error(`${named} is not a valid JSON Schema: ${bound.error}`)
   }
-  return {
-    schema,
-    mode: input.schema_mode ?? ('permissive' as const),
-    source: input.output_schema !== undefined ? ('dispatch' as const) : ('agent-definition' as const),
-  }
+  return contract
 }
 
 function metadataOf(input: CrewmateToolInput, plan: CrewmateLaunchPlan, agentDef: AgentDefinition, startTime: number, metadataIsAsync: boolean, structuredOutputSpec: ReturnType<typeof structuredOutputSpecOf>): ForegroundCrewmateMetadata {
