@@ -1,18 +1,37 @@
-import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { drive, enterRoot, makeContext } from '../ast-tools/lib/harness.ts'
+import { enterRoot, makeContext } from '../ast-tools/lib/harness.ts'
 
 const REPO = realpathSync(join(import.meta.dir, '..', '..'))
+const HOLDER_ENTRY = join(import.meta.dir, 'holderProcess.ts')
 
-export type Driven = Awaited<ReturnType<typeof drive>>
+export interface Driven {
+  text: string
+  isError: boolean
+  data: Record<string, unknown> | null
+  asks: Array<{ behavior: string; message?: string }>
+}
 type RegistryTool = { name: string }
+type CallOptions = { onAsk?: () => Promise<void> | void; answer?: 'allow' | 'deny' }
+type LaneOptions = { mode?: string; cwd?: string; crewmate?: boolean }
 
 export interface Lane {
+  agentId: string | undefined
+  call(toolName: string, input: Record<string, unknown>, options?: CallOptions): Promise<Driven>
+}
+
+export interface HolderProcess {
+  pid: number
+  sessionId: string
   agentId: string
-  call(toolName: string, input: Record<string, unknown>): Promise<Driven>
+  took: string
+  say(word: 'release' | 'list'): Promise<string>
+  kill(): Promise<void>
+  end(): Promise<void>
 }
 
 export interface LaneWorld {
@@ -26,7 +45,9 @@ export interface LaneWorld {
   has(rel: string): boolean
   snapshot(): Map<string, string>
   changedSince(before: Map<string, string>): string[]
-  lane(agentId: string): Promise<Lane>
+  lane(agentId: string | undefined, options?: LaneOptions): Promise<Lane>
+  worktree(name: string): string
+  holder(options: { sessionId: string; agentId?: string; paths: string[]; cwd?: string }): Promise<HolderProcess>
   close(): Promise<void>
 }
 
@@ -62,21 +83,99 @@ function walk(root: string, dir: string, out: Map<string, string>): void {
     const rel = dir ? `${dir}/${name}` : name
     if (rel === '.git' || rel === '.mercury' || rel === 'node_modules') continue
     const stat = lstatSync(join(root, rel))
-    if (stat.isDirectory()) walk(root, rel, out)
-    else if (stat.isSymbolicLink()) out.set(rel, `link:${realpathSync(join(root, rel))}`)
+    if (stat.isSymbolicLink()) out.set(rel, `link:${existsSync(join(root, rel)) ? realpathSync(join(root, rel)) : 'dangling'}`)
+    else if (stat.isDirectory()) walk(root, rel, out)
     else out.set(rel, createHash('sha256').update(readFileSync(join(root, rel))).digest('hex'))
   }
 }
 
-function treeSnapshot(root: string): Map<string, string> {
+export function treeSnapshot(root: string): Map<string, string> {
   const out = new Map<string, string>()
   walk(root, '', out)
   return out
 }
 
-function treeChanges(before: Map<string, string>, after: Map<string, string>): string[] {
+export function treeChanges(before: Map<string, string>, after: Map<string, string>): string[] {
   const names = new Set([...before.keys(), ...after.keys()])
   return [...names].filter(name => before.get(name) !== after.get(name)).sort()
+}
+
+type Prover = Awaited<ReturnType<typeof makeContext>>
+
+async function driveTool(tool: RegistryTool, input: Record<string, unknown>, prover: Prover, options: CallOptions): Promise<Driven> {
+  const { runToolUse } = await import(join(REPO, 'src/engine/tool-dispatch/toolExecution.ts'))
+  const { hasPermissionsToUseTool } = await import(join(REPO, 'src/permissions/rules/permissionDoor.ts'))
+  const asks: Driven['asks'] = []
+  const canUseTool = async (asked: never, askedInput: never, context: never, message: never, id: string): Promise<unknown> => {
+    const decision = await hasPermissionsToUseTool(asked, askedInput, context, message, id)
+    if (decision.behavior !== 'ask') return decision
+    asks.push({ behavior: 'ask', message: (decision as { message?: string }).message })
+    await options.onAsk?.()
+    if (options.answer === 'deny') return { behavior: 'deny', message: 'declined by the operator', decisionReason: { type: 'other', reason: 'declined' } }
+    return { behavior: 'allow', updatedInput: (decision as { updatedInput?: unknown }).updatedInput ?? askedInput }
+  }
+  const messageId = randomUUID()
+  const assistant = { uuid: messageId, requestId: `req_${messageId.slice(0, 8)}`, type: 'assistant', message: { id: `msg_${messageId.slice(0, 8)}`, content: [] } }
+  let text = ''
+  let isError = false
+  let data: Record<string, unknown> | null = null
+  for await (const update of runToolUse({ type: 'tool_use', id: `toolu_${messageId.slice(0, 8)}`, name: tool.name, input } as never, assistant as never, canUseTool as never, prover.ctx as never)) {
+    const row = update as { message?: { message?: { content?: Array<{ type: string; content?: unknown; is_error?: boolean }> }; toolUseResult?: unknown } }
+    for (const block of row.message?.message?.content ?? []) {
+      if (block.type !== 'tool_result') continue
+      text = typeof block.content === 'string' ? block.content : Array.isArray(block.content) ? block.content.map(part => (typeof (part as { text?: unknown }).text === 'string' ? (part as { text: string }).text : JSON.stringify(part))).join('\n') : JSON.stringify(block.content)
+      isError = block.is_error === true
+    }
+    if (typeof row.message?.toolUseResult === 'object' && row.message.toolUseResult !== null) data = row.message.toolUseResult as Record<string, unknown>
+  }
+  return { text, isError, data, asks }
+}
+
+async function startHolder(options: { root: string; sessionId: string; agentId?: string; paths: string[] }): Promise<HolderProcess> {
+  const child: ChildProcess = spawn(process.execPath, [HOLDER_ENTRY, JSON.stringify(options)], { stdio: ['pipe', 'pipe', 'inherit'], env: process.env })
+  let buffer = ''
+  const waiting: Array<(line: string) => void> = []
+  const lines: string[] = []
+  child.stdout!.on('data', (chunk: Buffer) => {
+    buffer += chunk.toString('utf8')
+    for (let end = buffer.indexOf('\n'); end !== -1; end = buffer.indexOf('\n')) {
+      const line = buffer.slice(0, end)
+      buffer = buffer.slice(end + 1)
+      if (!line.startsWith('holder:')) continue
+      const next = waiting.shift()
+      if (next) next(line.slice('holder:'.length))
+      else lines.push(line.slice('holder:'.length))
+    }
+  })
+  const closed = once(child, 'close')
+  const nextLine = (): Promise<string> => {
+    const have = lines.shift()
+    if (have !== undefined) return Promise.resolve(have)
+    return Promise.race([
+      new Promise<string>(resolve => waiting.push(resolve)),
+      closed.then(() => { throw new Error('the holder process ended before it answered') }),
+    ])
+  }
+  const took = await nextLine()
+  return {
+    pid: child.pid!,
+    sessionId: options.sessionId,
+    agentId: options.agentId ?? 'main',
+    took,
+    say: async word => {
+      child.stdin!.write(`${word}\n`)
+      return nextLine()
+    },
+    kill: async () => {
+      child.kill('SIGKILL')
+      await closed
+    },
+    end: async () => {
+      if (child.exitCode !== null || child.signalCode !== null) return
+      child.stdin!.end()
+      await closed
+    },
+  }
 }
 
 export async function openLaneWorld(label: string, sessionId: string, files: Record<string, string>, seed?: (world: Pick<LaneWorld, 'root' | 'git' | 'put'>) => void): Promise<LaneWorld> {
@@ -108,6 +207,9 @@ export async function openLaneWorld(label: string, sessionId: string, files: Rec
   const connection = await mcp.connectToServer(MERCURY_SERVER_NAME, serverRef)
   const leaseTools = connection.type === 'connected' ? await mcp.fetchToolsForClient(connection) : []
   const tools: RegistryTool[] = [...getAllBaseTools(), ...leaseTools]
+  const cwdDoor = await import(join(REPO, 'src/platform/files/cwd.ts'))
+  const crewDoor = await import(join(REPO, 'src/crew/agents/crewmateContext.ts'))
+  const holders: HolderProcess[] = []
   return {
     scratch,
     root,
@@ -119,19 +221,32 @@ export async function openLaneWorld(label: string, sessionId: string, files: Rec
     has: rel => existsSync(join(root, rel)),
     snapshot: () => treeSnapshot(root),
     changedSince: before => treeChanges(before, treeSnapshot(root)),
-    lane: async agentId => {
-      const prover = await makeContext(tools, { mode: 'default' })
+    lane: async (agentId, options = {}) => {
+      const prover = await makeContext(tools, { mode: options.mode ?? 'default' })
       prover.ctx.agentId = agentId
       return {
         agentId,
-        call: async (toolName, input) => {
+        call: async (toolName, input, callOptions = {}) => {
           const tool = tools.find(candidate => candidate.name === toolName)
-          if (!tool) return { text: `${toolName} is not in the tool registry of this build`, isError: true, data: null, asks: [], messageId: '' }
-          return drive(tool, input, prover)
+          if (!tool) return { text: `${toolName} is not in the tool registry of this build`, isError: true, data: null, asks: [] }
+          const run = (): Promise<Driven> => driveTool(tool, input, prover, callOptions)
+          const placed = options.cwd === undefined ? run : (): Promise<Driven> => cwdDoor.runWithCwdOverride(options.cwd, run)
+          return options.crewmate === true && agentId !== undefined ? crewDoor.runWithCrewmateContext({ agentType: 'subagent', agentId }, placed) : placed()
         },
       }
     },
+    worktree: name => {
+      const path = join(scratch, name)
+      git('worktree', 'add', '--quiet', '-b', `lane-${name}`, path, 'HEAD')
+      return path
+    },
+    holder: async options => {
+      const started = await startHolder({ root: options.cwd ?? root, sessionId: options.sessionId, ...(options.agentId !== undefined ? { agentId: options.agentId } : {}), paths: options.paths })
+      holders.push(started)
+      return started
+    },
     close: async () => {
+      for (const holder of holders) await holder.end()
       await lspManager.shutdownLspServerManager()
       await mcp.clearServerCache(MERCURY_SERVER_NAME, serverRef)
     },
