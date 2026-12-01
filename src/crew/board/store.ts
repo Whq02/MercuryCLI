@@ -15,6 +15,7 @@ import { reserveEnrollment, cancelEnrollment, enroll, assignCaptain, assignTeam 
 import { post, postOwner } from './store/posting.js'
 import { read, leadPosts, leadPainted, markLeadPainted, boundary, presented } from './store/reading.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { renderCrewPayloads, storedCrewPayloads } from '../payloads/contracts.js'
 
 const requireRuntime = createRequire(import.meta.url)
 const feeds = new Map<string, Set<() => void>>()
@@ -59,13 +60,14 @@ export function open(path: string, sessionId: string, now: () => number = Date.n
     CREATE TABLE IF NOT EXISTS interests (agent TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(agent, kind, value));
     CREATE TABLE IF NOT EXISTS lead_paint (recipient TEXT PRIMARY KEY, seq INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS chat_state (id INTEGER PRIMARY KEY CHECK (id = 1), switched INTEGER NOT NULL DEFAULT 1, filter TEXT NOT NULL DEFAULT '{"kind":"all"}', cursor INTEGER NOT NULL DEFAULT 0, intro INTEGER NOT NULL DEFAULT 0, introduced INTEGER NOT NULL DEFAULT 0);
-    CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, author TEXT NOT NULL, op TEXT NOT NULL, digest TEXT NOT NULL, thread TEXT NOT NULL, record TEXT NOT NULL, UNIQUE(author, op));
+    CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, author TEXT NOT NULL, op TEXT NOT NULL, digest TEXT NOT NULL, thread TEXT NOT NULL, record TEXT NOT NULL, payloads TEXT, UNIQUE(author, op));
     CREATE TABLE IF NOT EXISTS deliveries (recipient TEXT NOT NULL, event TEXT NOT NULL, mode TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', request TEXT, PRIMARY KEY(recipient, event));
     DROP TABLE IF EXISTS board_limits; DROP TABLE IF EXISTS wave_controls; DROP TABLE IF EXISTS cap_notices; DROP TABLE IF EXISTS whole_deliveries; DROP TABLE IF EXISTS reads; DROP TABLE IF EXISTS requests;`)
     for (const [table, columns] of [['members', ['credits', 'refilled', 'posts', 'admitted']], ['seat_state', ['read_cost']], ['deliveries', ['packet', 'charge']]] as const) {
       const present = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(row => String(row.name)))
       for (const column of columns) if (present.has(column)) db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`)
     }
+    if (!db.prepare('PRAGMA table_info(events)').all().some(row => row.name === 'payloads')) db.exec('ALTER TABLE events ADD COLUMN payloads TEXT')
   }
   const identity = () => db.prepare('SELECT session, wave FROM identity').get()
   let prior = identity()
@@ -125,7 +127,11 @@ export function open(path: string, sessionId: string, now: () => number = Date.n
     db.prepare('UPDATE seat_state SET cursor = ? WHERE agent = ?').run(Math.max(current, next), agent)
     return Math.max(current, next)
   }
-  const events = (rows: Record<string, unknown>[]): BoardEvent[] => rows.map(row => JSON.parse(String(row.record)) as BoardEvent)
+  const events = (rows: Record<string, unknown>[]): BoardEvent[] => rows.map(row => {
+    const event = JSON.parse(String(row.record)) as BoardEvent
+    const payloads = storedCrewPayloads(row.payloads)
+    return payloads.length ? { ...event, payloads } : event
+  })
   const leadPending = (order: 'ASC' | 'DESC'): BoardEvent | null => {
     const row = db.prepare(`SELECT e.record FROM deliveries d JOIN events e ON e.id = d.event WHERE d.recipient = 'main' AND d.mode = 'mention-wake-body' AND d.state = 'pending' AND NOT EXISTS (SELECT 1 FROM seen_events WHERE agent = d.recipient AND event = d.event) ORDER BY e.seq ${order} LIMIT 1`).get()
     return row ? JSON.parse(String(row.record)) as BoardEvent : null
@@ -135,7 +141,7 @@ export function open(path: string, sessionId: string, now: () => number = Date.n
     const owner = e.authorRole === 'owner'
     const envelope = JSON.stringify({ eventId: e.eventId, seq: e.seq, who: e.author.agentId, when: e.createdAt, kind: e.kind, authorRole: e.authorRole ?? 'peer', ...(owner && e.channel ? { channel: e.channel } : {}), thread: e.threadId, ...(e.taskId === undefined ? {} : { task: e.taskId }), about: e.about, refs: e.refs })
     if (owner) return `${envelope}\n[owner]: ${e.text}`
-    return `${envelope}\n[${boardSeatName({ name: e.authorName ?? e.author.agentId, captain: e.captain })}]${e.team ? ` [${e.team}]` : ''} [${e.kind}]: ${e.text}`
+    return `${envelope}\n[${boardSeatName({ name: e.authorName ?? e.author.agentId, captain: e.captain })}]${e.team ? ` [${e.team}]` : ''} [${e.kind}]: ${e.text}${e.payloads?.length ? `\n${renderCrewPayloads(e.payloads)}` : ''}`
   }
   const canonicalTeam = (team: string): string => {
     const labels = [...db.prepare("SELECT value FROM interests WHERE kind = 'membership' ORDER BY rowid").all(), ...(hasEnrollments ? db.prepare("SELECT team AS value FROM enrollments WHERE team != '' ORDER BY rowid").all() : [])]
@@ -206,9 +212,10 @@ export function open(path: string, sessionId: string, now: () => number = Date.n
     }
   }
   const appendEvent = (event: BoardEvent): void => {
-    db.prepare('INSERT INTO events (id, author, op, digest, thread, record) VALUES (?, ?, ?, ?, ?, ?)').run(event.eventId, event.author.agentId, event.clientOpId, event.payloadDigest, event.threadId, '{}')
+    const { payloads, ...record } = event
+    db.prepare('INSERT INTO events (id, author, op, digest, thread, record, payloads) VALUES (?, ?, ?, ?, ?, ?, ?)').run(event.eventId, event.author.agentId, event.clientOpId, event.payloadDigest, event.threadId, '{}', payloads?.length ? JSON.stringify(payloads) : null)
     event.seq = latest()
-    db.prepare('UPDATE events SET record = ? WHERE id = ?').run(JSON.stringify(event), event.eventId)
+    db.prepare('UPDATE events SET record = ? WHERE id = ?').run(JSON.stringify({ ...record, seq: event.seq }), event.eventId)
   }
   const lifecycleEvent = (p: BoardPrincipal, lifecycle: CrewChatLifecycle, text: string): void => {
     const post = normalize({ clientOpId: `lifecycle:${lifecycle.kind}`, kind: 'notice', text })

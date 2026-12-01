@@ -4,7 +4,7 @@ import type { createWakeState } from '../wakeState.js'
 
 export type Database = {
   exec(sql: string): unknown
-  prepare(sql: string): { all(...values: (string | number)[]): Record<string, unknown>[]; get(...values: (string | number)[]): Record<string, unknown> | null | undefined; run(...values: (string | number)[]): unknown }
+  prepare(sql: string): { all(...values: (string | number)[]): Record<string, unknown>[]; get(...values: (string | number)[]): Record<string, unknown> | null | undefined; run(...values: (string | number | null)[]): unknown }
   close(): void
 }
 

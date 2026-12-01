@@ -13,5 +13,6 @@ export const normalize = (input: BoardPost) => ({
   mentions: [...new Set([...(input.mentions ?? []), ...(input.to ?? []), ...Array.from(input.text.matchAll(/(?<![\w@])@([\p{L}\p{N}_][\p{L}\p{N}_.-]*)/gu), match => match[1]!.replace(/[.]+$/, ''))].map(name => name.replace(/^@/, '')))].sort(),
   relatedTasks: [...new Set(input.relatedTasks ?? [])].sort(),
   files: [...new Set(input.files ?? [])].sort(), refs: input.refs ?? [],
+  ...(input.payloads?.length ? { payloads: [...input.payloads] } : {}),
 })
 export const validTeam = (team: string): boolean => /^[\p{L}\p{N}_][\p{L}\p{N}_.-]{0,79}$/u.test(team) && !['all', 'general'].includes(team.toLowerCase())
