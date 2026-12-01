@@ -1,4 +1,5 @@
 import { z } from 'zod/v4'
+import { passedOver } from '../../platform/errors/passedOver.js'
 
 export const CREW_PAYLOAD_SCHEMA = 1
 export const CREW_PAYLOAD_KINDS = ['changed_symbols', 'test_results', 'diagnostics', 'lease_handoff', 'merge_verdict'] as const
@@ -104,6 +105,15 @@ export type ObservedPayload<K extends CrewPayloadKind = CrewPayloadKind> = Extra
 export type SealedPayload = DeclaredPayload | ObservedPayload
 export type CrewPayloadRefusal = { ok: false; reason: string }
 
+function parsedJson(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch (error) {
+    passedOver(error)
+    return undefined
+  }
+}
+
 const UNDERSTOOD = `this Mercury understands schema ${CREW_PAYLOAD_SCHEMA} with kinds ${CREW_PAYLOAD_KINDS.join(', ')}`
 const utf8Bytes = (text: string): number => Buffer.byteLength(text, 'utf8')
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -154,11 +164,26 @@ export function declaredPayloads(input: unknown, where = 'payloads'): { ok: true
   for (const [index, value] of input.entries()) {
     const parsed = parseCrewPayloadBody(`${where}[${index}]`, value)
     if (!parsed.ok) return parsed
-    const { schema, kind, ...rest } = parsed.body
-    payloads.push({ schema, kind, origin: 'declared', ...rest } as DeclaredPayload)
+    payloads.push({ ...parsed.body, origin: 'declared' } as DeclaredPayload)
   }
   const over = crewPayloadLimitRefusal(payloads, where)
   return over === null ? { ok: true, payloads } : { ok: false, reason: over }
+}
+
+export function storedCrewPayloads(column: unknown): CrewPayload[] {
+  if (typeof column !== 'string' || column === '') return []
+  const rows = parsedJson(column)
+  if (!Array.isArray(rows)) return []
+  const payloads: CrewPayload[] = []
+  for (const row of rows) {
+    if (!isRecord(row)) continue
+    const { origin, source, ...fields } = row
+    const parsed = parseCrewPayloadBody('stored', fields)
+    if (!parsed.ok) continue
+    if (origin === 'declared') payloads.push({ ...parsed.body, origin })
+    else if (origin === 'observed' && Array.isArray(source) && source.every(ref => typeof ref === 'string')) payloads.push({ ...parsed.body, origin, source })
+  }
+  return payloads
 }
 
 export const CREW_PAYLOADS_FIELD_WORDS = `Typed records the receiver can act on without re-deriving them, at most ${CREW_PAYLOAD_LIMITS.count}, each {schema: ${CREW_PAYLOAD_SCHEMA}, kind, ...}: changed_symbols {files: [{path, sha256, symbols: [{name, kind, signature, action, lineRange}]}]} · test_results {runId, framework, passed, failed, skipped, failures: [{node, file, line, message, digest}]} · diagnostics {errors: [{path, line, code, message, source}]} · lease_handoff {paths, fromAgent, toAgent, commitSha} · merge_verdict {laneId, status, commitSha, conflicts}. A record you write is delivered as declared; origin is stamped by Mercury and is refused in input.`

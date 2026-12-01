@@ -4,6 +4,7 @@ import type { CrewChatLifecycle } from '../../engine/message-shapes/message.js'
 import type { BoardChat } from './party.js'
 import type { BoardWait } from './waits.js'
 import type { BoardSettlement, BoardWake, BoardWakeClaim, BoardWakeProblem } from './wakeState.js'
+import type { CrewPayload, SealedPayload } from '../payloads/contracts.js'
 
 type BoardKind = 'ask' | 'answer' | 'blocker' | 'result' | 'correction' | 'message' | 'notice'
 type BoardAuthor = { sessionId: string; agentId: string; executionId: string }
@@ -23,11 +24,12 @@ export type BoardPost = {
   files?: string[]
   refs?: BoardRef[]
   lifecycle?: CrewChatLifecycle
+  payloads?: readonly SealedPayload[]
 }
 export type BoardChannel = { kind: 'general' } | { kind: 'team' | 'whisper'; target: string }
 export type OwnerPostInput = { clientOpId: string; text: string; channel: 'general' | 'team' | 'whisper'; target?: string }
 export type OwnerPostReceipt = { ok: true; eventId: string; seq: number; replay: boolean; channel: BoardChannel; recipients: string[] } | { ok: false; reason: string; candidates?: string[] }
-export type BoardEvent = Omit<BoardPost, 'mentions' | 'to' | 'relatedTasks' | 'files' | 'refs'> & {
+export type BoardEvent = Omit<BoardPost, 'mentions' | 'to' | 'relatedTasks' | 'files' | 'refs' | 'payloads'> & {
   schema: 1
   boardId: string
   waveId: string
@@ -46,6 +48,7 @@ export type BoardEvent = Omit<BoardPost, 'mentions' | 'to' | 'relatedTasks' | 'f
   relatedTasks: string[]
   files: string[]
   refs: BoardRef[]
+  payloads?: CrewPayload[]
   createdAt: string
   payloadDigest: string
   threadId: string
