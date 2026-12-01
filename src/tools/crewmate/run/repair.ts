@@ -1,6 +1,7 @@
 import type { Message, UserMessage } from '../../../engine/message-shapes/message.js'
 import type { AgentId } from '../../../sessions/transcripts/ids.js'
 import { swarmStore } from '../../../crew/board/seam.js'
+import { settleObservedPayloads } from '../../../crew/agent-results/observe.js'
 import { routeOfModel } from '../../../models/roads/toolRules.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
@@ -62,6 +63,7 @@ export async function publishCrewmateResult(args: {
 }): Promise<void> {
   const { agentId, contract, repair } = args
   const settled = settleStructuredYield(args.runRows)
+  const payloads = await settleObservedPayloads(agentId)
   try {
     await writeCrewmateResultFile(agentId, {
       schema: 1,
@@ -73,7 +75,7 @@ export async function publishCrewmateResult(args: {
       ...(contract !== undefined ? { contract: { source: contract.source, mode: contract.mode } } : {}),
       road: { route: routeOfModel(args.model), model: args.model, strictArguments: false },
       repair: { turns: repair.turns, ...(repair.finalTurn !== undefined ? { finalTurn: repair.finalTurn } : {}) },
-      payloads: [],
+      payloads,
       settledAt: new Date().toISOString(),
     })
   } catch (error) {
