@@ -108,14 +108,29 @@ async function killAt(road: Road, step: string): Promise<void> {
   }
 }
 
+async function failAt(road: 'fast-forward' | 'red', step: string, fault: 'throw' | 'ENOSPC'): Promise<void> {
+  const tag = `${road} road, ${fault} at ${step}`
+  const made = scene(road, `${step}-${fault}`)
+  const { rig, lane } = made
+  const first = await rig.fold(lane, { fault: `${step}@${lane.id}:${fault}#1` })
+  check(`${tag}: the process survives the fault and answers with a verdict`, first.code === 0 && first.verdict !== null, `code ${first.code}, signal ${first.signal}; stderr: ${first.stderr.slice(-300)}`)
+  const landed = first.verdict?.status === 'landed'
+  check(`${tag}: a red lane is never landed`, !(road === 'red' && landed), JSON.stringify(first.verdict))
+  check(`${tag}: a verdict that says landed names the target's head`, !landed || first.verdict?.commitSha === rig.head(), `${JSON.stringify(first.verdict)}; target ${rig.head()}`)
+  settledState(`${tag}, once the fold has answered`, road, made, landed)
+  const retry = await rig.fold(lane)
+  check(`${tag}: folding again ends as the road should`, road === 'red' ? retry.verdict?.status === 'set_aside' && retry.verdict.reason === 'verify_failed' : retry.verdict?.status === 'landed' && retry.verdict.commitSha === rig.head(), `${JSON.stringify(retry.verdict)}; stderr: ${retry.stderr.slice(-300)}`)
+  settledState(`${tag}, after the second fold`, road, made, road !== 'red')
+}
+
 try {
-  const jobs = ROADS.flatMap(road => STEPS.map(step => ({ road, step })))
+  const jobs: Array<() => Promise<void>> = [
+    ...ROADS.flatMap(road => STEPS.map(step => () => killAt(road, step))),
+    ...(['fast-forward', 'red'] as const).flatMap(road => STEPS.flatMap(step => (['throw', 'ENOSPC'] as const).map(fault => () => failAt(road, step, fault)))),
+  ]
   let next = 0
   await Promise.all(Array.from({ length: POOL }, async () => {
-    while (next < jobs.length) {
-      const job = jobs[next++]!
-      await killAt(job.road, job.step)
-    }
+    while (next < jobs.length) await jobs[next++]!()
   }))
   for (const step of STEPS) {
     const roads = killedOn.get(step)!
