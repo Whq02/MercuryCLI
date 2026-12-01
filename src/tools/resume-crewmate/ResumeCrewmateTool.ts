@@ -7,7 +7,8 @@ import { CREWMATE_INTERRUPT_BY_OPERATOR, isCrewmateTask, queuePendingMessage, sp
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
-import { endedWords, mapMessageResult, messageNoticeFor, resolveCrewAddress, selfAddressRefusalText, senderCrewmateTask, unknownCrewmateRefusal, validateCrewMessage, type CrewMessageInput, type MessageOutput } from '../send-message/crewAddress.js'
+import { endedWords, mapMessageResult, messageNoticeFor, messageWithPayloads, resolveCrewAddress, selfAddressRefusalText, senderCrewmateTask, unknownCrewmateRefusal, validateCrewMessage, type CrewMessageInput, type MessageOutput } from '../send-message/crewAddress.js'
+import { crewPayloadsField, declaredPayloads } from '../../crew/payloads/contracts.js'
 import { renderToolResultMessage, renderToolUseMessage } from '../send-message/rows.js'
 import { RESUME_CREWMATE_TOOL_NAME } from '../kit/names/resumeCrewmate.js'
 import { DESCRIPTION, getPrompt } from './prompt.js'
@@ -21,6 +22,7 @@ type Input = CrewMessageInput & { model?: string; effort?: EffortLevel; interrup
 const inputSchema = lazySchema(() => z.object({
   to: z.string().describe('The crewmate to resume: the id its launch receipt names or the name its launch gave it, running or finished; a name two launches carried reaches the newest'),
   message: z.string().describe('Its next turn: what to do, written as you would brief it'),
+  payloads: crewPayloadsField(),
   model: z.string().optional().describe('Model for the resumed turn of a finished crewmate; omitted, its recorded model stays. Read mercury://models for available ids.'),
   effort: z.enum(EFFORT_LEVELS).optional().describe('Effort for the resumed turn; omitted, its recorded effort stays. Max is admitted; an unsupported lower tier is refused, not clamped.'),
   interrupt: z.boolean().optional().describe('Interrupt a running turn and start this message as its next turn; omitted or false, deliver it at the next tool boundary.'),
@@ -42,6 +44,9 @@ export const ResumeCrewmateTool = buildTool({
   validateInput: validateCrewMessage,
   async call(input: Input, context: ToolUseContext, canUseTool: CanUseToolFn, parentAssistantMessage: AssistantMessage) {
     const to = input.to.trim()
+    const declared = declaredPayloads(input.payloads)
+    if (!declared.ok) return { data: { success: false, message: `${declared.reason}. Nothing was sent.` } }
+    const body = messageWithPayloads(input.message, declared.payloads)
     const self = selfAddressRefusalText(to, context, 'resume')
     if (self !== null) return { data: { success: false, message: self } }
     const address = await resolveCrewAddress(to, context)
@@ -57,10 +62,10 @@ export const ResumeCrewmateTool = buildTool({
     }
     if (address.task?.status === 'running') {
       if (!input.interrupt) {
-        const board = swarmPeerMessage(context, address.agentId, input.message, true)
+        const board = swarmPeerMessage(context, address.agentId, input.message, true, false, declared.payloads)
         if (board.handled) return { data: board.result! }
         const ahead = address.task.pendingMessages?.length ?? 0
-        queuePendingMessage(address.agentId, messageNoticeFor(address.agentId, input.message, context), context.setAppStateForTasks ?? context.setAppState, { preservePause: swarmRoad(address.agentId) || swarmRoad(context.agentId) })
+        queuePendingMessage(address.agentId, messageNoticeFor(address.agentId, body, context), context.setAppStateForTasks ?? context.setAppState, { preservePause: swarmRoad(address.agentId) || swarmRoad(context.agentId) })
         const queue = ahead === 0 ? 'it reads it at its next tool boundary, or as its next turn when the current one ends' : `${ahead} earlier ${ahead === 1 ? 'message is' : 'messages are'} queued ahead of it; it reads them in order at its next tool boundary, or as its next turn when the current one ends`
         const kept = overrides.length === 0 ? '' : ` Its ${overrides.join(' and ')} ${overrides.length === 1 ? 'was' : 'were'} not applied: a running crewmate keeps its model and effort; name them again on ResumeCrewmate once it has finished.`
         return { data: { success: true, message: `Crewmate ${address.who} is still running, so nothing was resumed: the message was queued and ${queue}.${kept}` } }
@@ -79,7 +84,7 @@ export const ResumeCrewmateTool = buildTool({
     if (address.task === undefined && address.transcriptPath === null) return { data: { success: false, message: `Cannot resume ${address.who}: no running task by that id in this session and no transcript on disk to resume from — the crewmate may belong to another process, or its record was cleaned up. Launch a new crewmate with Crewmate if the work is still wanted.` } }
     const ended = await endedWords(address)
     try {
-      const notice = messageNoticeFor(address.agentId, input.message, context)
+      const notice = messageNoticeFor(address.agentId, body, context)
       const resumed = await (await import('../crewmate/resumeCrewmate.js')).resumeCrewmateBackground({
         agentId: address.agentId, prompt: notice, toolUseContext: context, canUseTool, invokingRequestId: parentAssistantMessage.requestId,
         model: input.model, effort: input.effort,
