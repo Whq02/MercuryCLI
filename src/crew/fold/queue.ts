@@ -168,7 +168,7 @@ async function leaseRefusal(run: Run, base: string | null): Promise<Outcome | nu
   const outside = (record.request.leases ?? []).length === 0 ? [] : ports.leases.outside(root, record.request.leases ?? [], paths)
   if (outside.length > 0) return aside(run, 'outside_leases', { paths: outside })
   const held = ports.leases.heldElsewhere(root, paths)
-  return held === null ? null : aside(run, 'leased_elsewhere', { paths: held.paths, words: held.words })
+  return held === null ? null : aside(run, held.unowned ? 'outside_leases' : 'leased_elsewhere', { paths: held.paths, words: held.words })
 }
 
 async function blockedRoad(run: Run, facts: WorktreeFacts, targetHead: string, rung: Blocked): Promise<Candidate | FoldVerdict> {
@@ -187,6 +187,7 @@ async function blockedRoad(run: Run, facts: WorktreeFacts, targetHead: string, r
   }
   if (record.request.autoReconcile === false || ports.reconcile === undefined || record.reconciled === true) return blocked('conflicts')
   step(run, 'fold-stage', { reconciled: true })
+  await ports.leases?.handOver(facts.root, named)
   const message = `Fold lane ${record.laneId} into ${record.target}`
   const request = { laneId: record.laneId, worktreePath: facts.root, target: record.target!, paths: named, ...(record.request.verifyCmd !== undefined ? { verifyCmd: record.request.verifyCmd } : {}) }
   const round = await reconcileRound({ repository: record.repository, facts, targetHead, laneTip: record.laneTip!, message, conflicts: rung.blocked, live, request, reconcile: ports.reconcile })

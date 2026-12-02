@@ -56,7 +56,8 @@ export type StructuralAnswer = { outcome: 'PROVEN' | 'VERIFIED'; blob: string }
 
 export type LeaseDoor = {
   outside(root: string, leases: readonly string[], paths: readonly string[]): string[]
-  heldElsewhere(root: string, paths: readonly string[]): { paths: string[]; words: string } | null
+  heldElsewhere(root: string, paths: readonly string[]): { unowned: boolean; paths: string[]; words: string } | null
+  handOver(root: string, paths: readonly string[]): Promise<void>
   settle(root: string): Promise<void>
 }
 

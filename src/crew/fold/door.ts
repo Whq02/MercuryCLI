@@ -3,11 +3,13 @@ import { readWorktreeTarget } from '../../platform/git/worktree/baseline.js'
 import { getInitialSettings } from '../../platform/settings/settings.js'
 import { noteCrewWorktreeFold } from '../crewmates/crewWorktreeReminder.js'
 import { DEFAULT_VERIFY_LIMIT_MS, type FoldPorts, type FoldRequest, type FoldVerdict, type FoldWaiting } from './contracts.js'
+import { laneLeaseDoor } from './leases.js'
 import { foldLane } from './queue.js'
 
 export { FOLD_STEPS, laneBranchOf, type FoldPorts, type FoldRequest, type FoldStep, type FoldVerdict, type FoldWaiting, type QueueRow, type ReconcileRequest } from './contracts.js'
 export { foldLane, foldQueueRows, foldRecover, laneIdOf } from './queue.js'
 export { foldReconcilerOf } from './reconcilerLaunch.js'
+export { sessionLeaseDoor } from './leases.js'
 
 type FoldSettings = { auto: boolean; verifyCmd: string | undefined; verifyTimeoutMs: number; autoReconcile: boolean }
 
@@ -52,6 +54,7 @@ export async function foldFinishedLane(lane: FinishedLane, ports: FoldPorts = {}
   const verdict = await foldWithSettings(
     { worktreePath: lane.worktreePath, ...(lane.leases !== undefined ? { leases: lane.leases } : {}), ...(lane.name !== undefined ? { name: lane.name } : {}) },
     {
+      leases: laneLeaseDoor(lane.agentId),
       ...ports,
       onWaiting: waiting => {
         const words = foldWaitingWords(waiting)
