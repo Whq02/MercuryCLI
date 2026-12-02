@@ -6,3 +6,4 @@ prove-yield-settle-edges.ts
 prove-yield-settles-every-road.ts
 prove-strict-yield-arguments.ts
 prove-post-at-last-reply.ts
+prove-payloads-in-use.ts
