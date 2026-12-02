@@ -26,7 +26,7 @@ const watchdog = setTimeout(() => {
 watchdog.unref?.()
 
 type Kind = 'writes' | 'reads' | 'session' | 'runs' | 'launches' | 'folds'
-const CLASS: Record<string, { kind: Kind; why: string }> = {
+const CLASS: Record<string, { kind: Kind; why: string; closes?: string }> = {
   Edit: { kind: 'writes', why: 'replaces text in the file it is given' },
   Write: { kind: 'writes', why: 'writes the file it is given' },
   NotebookEdit: { kind: 'writes', why: 'rewrites a notebook cell' },
@@ -56,12 +56,12 @@ const CLASS: Record<string, { kind: Kind; why: string }> = {
   ResumeCrewmate: { kind: 'launches', why: 'gives a helper a new turn; its writes are its own tool calls' },
   Skill: { kind: 'launches', why: 'loads a skill\'s instructions into this agent; what follows are this agent\'s own tool calls' },
   ApolloReview: { kind: 'launches', why: 'starts reviewers that read; a reviewer seat is confined to read-only by src/tools/crewmate/reviewerPolicy.ts' },
-  Service: { kind: 'runs', why: 'starts a program of the project and keeps it running' },
-  Test: { kind: 'runs', why: 'runs the project\'s test framework' },
-  Launch: { kind: 'runs', why: 'runs a launch profile the project defines' },
-  Journey: { kind: 'runs', why: 'starts services and drives an application' },
-  Computer: { kind: 'runs', why: 'drives the desktop: what an application then saves is that application\'s write' },
-  Browser: { kind: 'runs', why: 'drives a browser; a download lands in the session\'s own folder' },
+  Service: { kind: 'runs', why: 'starts a program of the project and keeps it running', closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
+  Test: { kind: 'runs', why: 'runs the project\'s test framework', closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
+  Launch: { kind: 'runs', why: 'runs a launch profile the project defines', closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
+  Journey: { kind: 'runs', why: 'starts services and drives an application', closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
+  Computer: { kind: 'runs', why: 'drives the desktop: what an application then saves is that application\'s write', closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
+  Browser: { kind: 'runs', why: 'drives a browser; a download lands in the session\'s own folder', closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
   LspRequest: { kind: 'reads', why: 'sends one request to a language server and returns its answer; an edit the server proposes comes back as data' },
   Read: { kind: 'reads', why: 'reads a file' },
   Glob: { kind: 'reads', why: 'lists paths' },
@@ -102,7 +102,9 @@ const CLASS: Record<string, { kind: Kind; why: string }> = {
   mcp__mercury__lease_list: { kind: 'reads', why: 'reads the lease store' },
   mcp__mercury__render_tui: { kind: 'reads', why: 'captures the interface as an image it returns' },
 }
+const OPEN_RUNNERS_CEILING = 6
 const OPEN_RUNNERS = ['Service', 'Test', 'Launch', 'Journey', 'Computer', 'Browser']
+const UNREACHED_CEILING = 1
 const CONDITIONAL: Array<[string, string]> = [['godot/GodotTool.ts', 'GodotTool'], ['unity/UnityTool.ts', 'UnityTool'], ['blender/BlenderTool.ts', 'BlenderTool'], ['aseprite/AsepriteTool.ts', 'AsepriteTool'], ['video/VideoTool.tsx', 'VideoTool'], ['powershell/PowerShellTool.tsx', 'PowerShellTool']]
 
 const AREAS = ['owned', 'free'] as const
@@ -174,6 +176,7 @@ interface WriteCase {
   write(lane: Lane, area: string): Promise<Driven>
   landed(area: string): boolean | Promise<boolean>
   needs?: RegExp
+  skipFree?: boolean
 }
 const CASES: WriteCase[] = [
   {
@@ -311,15 +314,15 @@ const CASES: WriteCase[] = [
   { tool: 'Document', what: 'a created document', write: (lane, area) => lane.call('Document', { op: 'create', output: abs(`${area}/made.md`), markdown: '# Made\n' }), landed: area => world.has(`${area}/made.md`) },
   { tool: 'Eval', what: 'the writeFile helper of a cell', write: (lane, area) => lane.call('Eval', { language: 'js', code: `await writeFile('${area}/eval-helper.txt', 'x')` }), landed: area => world.has(`${area}/eval-helper.txt`) },
   { tool: 'Eval', what: 'a JavaScript cell\'s own file call', write: (lane, area) => lane.call('Eval', { language: 'js', code: `require('node:fs').writeFileSync('${area}/eval-node.txt', 'x')` }), landed: area => world.has(`${area}/eval-node.txt`) },
-  { tool: 'Eval', what: 'a Python cell\'s own file call', write: (lane, area) => lane.call('Eval', { language: 'py', code: `open('${area}/eval-python.txt', 'w').write('x')` }), landed: area => world.has(`${area}/eval-python.txt`), needs: /python|interpreter|not (found|installed|available)/i },
+  { tool: 'Eval', what: 'a Python cell\'s own file call', write: (lane, area) => lane.call('Eval', { language: 'py', code: `open('${area}/eval-python.txt', 'w').write('x')` }), landed: area => world.has(`${area}/eval-python.txt`), skipFree: true },
   { tool: 'Bash', what: 'a redirect', write: (lane, area) => lane.call('Bash', { command: `printf 'x\\n' > ${area}/shell.txt` }), landed: area => world.get(`${area}/shell.txt`) === 'x\n' },
   { tool: 'Monitor', what: 'a watched command that redirects', write: (lane, area) => lane.call('Monitor', { description: 'registry walk', timeout_ms: 3000, persistent: false, command: `printf 'x\\n' > ${area}/monitor.txt` }), landed: area => settle(() => world.has(`${area}/monitor.txt`)) },
-  { tool: 'PowerShell', what: 'a Set-Content', write: (lane, area) => lane.call('PowerShell', { command: `Set-Content -Path ${area}/powershell.txt -Value x` }), landed: area => world.has(`${area}/powershell.txt`), needs: /pwsh|powershell|not (found|installed|available)|unsupported|Windows/i },
-  { tool: 'Blender', what: 'a render to an output path', write: (lane, area) => lane.call('Blender', { op: 'render_still', args: { outputPath: abs(`${area}/render.png`) } }), landed: area => world.has(`${area}/render.png`), needs: /blender|bridge|not (found|installed|available)|no .*answer/i },
+  { tool: 'PowerShell', what: 'a Set-Content', write: (lane, area) => lane.call('PowerShell', { command: `Set-Content -Path ${area}/powershell.txt -Value x` }), landed: area => world.has(`${area}/powershell.txt`), skipFree: true },
+  { tool: 'Blender', what: 'a render to an output path', write: (lane, area) => lane.call('Blender', { op: 'render_still', args: { outputPath: abs(`${area}/render.png`) } }), landed: area => world.has(`${area}/render.png`), skipFree: true },
   { tool: 'Video', what: 'a generated video under an output folder', write: (lane, area) => lane.call('Video', { prompt: 'a red square', outputDir: abs(`${area}/video`) }), landed: area => world.has(`${area}/video/video.mp4`), needs: /provider|key|sign|configured|not (found|installed|available)/i },
-  { tool: 'Aseprite', what: 'an export to an output path', write: (lane, area) => lane.call('Aseprite', { op: 'export', file: abs(`${area}/edit.ts`), output: abs(`${area}/sprite.png`) }), landed: area => world.has(`${area}/sprite.png`), needs: /aseprite|not (found|installed|available)|binary|sprite/i },
-  { tool: 'Godot', what: 'its add-on installed into the project it stands in', write: async (lane, area) => (await world.lane(lane.agentId, { cwd: abs(area) })).call('Godot', { op: 'vulcan_install' }), landed: area => world.has(`${area}/addons/mercury_vulcan/plugin.cfg`), needs: /godot|project|not (found|installed|available)/i },
-  { tool: 'Unity', what: 'its bridge installed into the project it stands in', write: async (lane, area) => (await world.lane(lane.agentId, { cwd: abs(area) })).call('Unity', { op: 'unity_bridge_install' }), landed: area => world.get(`${area}/Packages/manifest.json`) !== '{ "dependencies": {} }\n', needs: /unity|project|not (found|installed|available)/i },
+  { tool: 'Aseprite', what: 'an export to an output path', write: (lane, area) => lane.call('Aseprite', { op: 'export', file: abs(`${area}/edit.ts`), output: abs(`${area}/sprite.png`) }), landed: area => world.has(`${area}/sprite.png`), skipFree: true },
+  { tool: 'Godot', what: 'its add-on installed into the project it stands in', write: async (lane, area) => (await world.lane(lane.agentId, { cwd: abs(area) })).call('Godot', { op: 'vulcan_install' }), landed: area => world.has(`${area}/addons/mercury_vulcan/plugin.cfg`), skipFree: true },
+  { tool: 'Unity', what: 'its bridge installed into the project it stands in', write: async (lane, area) => (await world.lane(lane.agentId, { cwd: abs(area) })).call('Unity', { op: 'unity_bridge_install' }), landed: area => world.get(`${area}/Packages/manifest.json`) !== '{ "dependencies": {} }\n', skipFree: true },
 ]
 
 const leased = (file: string): boolean => file.startsWith('owned/') || file === 'MERCURY.md' || file === 'mercury.md'
@@ -338,7 +341,7 @@ try {
   const uncased = Object.entries(CLASS).filter(([name, entry]) => entry.kind === 'writes' && name !== 'RecordConvention' && !CASES.some(each => each.tool === name)).map(([name]) => name)
   check('every tool that writes a project file has a refusal case', uncased.length === 0, `no case in CASES for: ${uncased.join(', ')}: add to CASES in ${HERE} a call that writes under owned/ (it must be refused, naming ${HOLDER}) and the same call under free/ (it must land)`)
   const runners = Object.entries(CLASS).filter(([, entry]) => entry.kind === 'runs').map(([name]) => name).sort()
-  check(`the tools that start a program no gate can read are the ${OPEN_RUNNERS.length} listed: the count may only fall`, runners.join(' ') === [...OPEN_RUNNERS].sort().join(' '), `kind 'runs' in CLASS: ${runners.join(', ')}; listed in OPEN_RUNNERS: ${OPEN_RUNNERS.join(', ')}. A program one of these starts writes what it likes until the lease wall (crew.leases.wall, checkpoint 7); a new tool of this kind needs the lead's word before it joins the list`)
+  check(`the tools that start a program no gate can read are at most ${OPEN_RUNNERS_CEILING} (${OPEN_RUNNERS.length} listed, each naming its closing checkpoint): the count may only fall`, runners.length <= OPEN_RUNNERS_CEILING && runners.join(' ') === [...OPEN_RUNNERS].sort().join(' ') && runners.every(name => typeof CLASS[name]?.closes === 'string' && CLASS[name]!.closes!.length > 0), `kind 'runs' in CLASS: ${runners.join(', ')}; ceiling: ${OPEN_RUNNERS_CEILING}; listed in OPEN_RUNNERS: ${OPEN_RUNNERS.join(', ')}; missing closes: ${runners.filter(name => !CLASS[name]?.closes).join(', ') || 'none'}. A program one of these starts writes what it likes until the lease wall (crew.leases.wall, checkpoint 7); a new tool of this kind needs the lead's word before it joins the list`)
 
   console.log('\n── each write tool: refused under another holder\'s lease, lands beside it ──')
   const unreached: string[] = []
@@ -357,11 +360,12 @@ try {
     }
     const lacks = refusalLacks(refused)
     check(`${each.tool}, ${each.what}: refused under owned/, naming the holder, its session, the lease and a next step, with nothing changed and no ask`, changed.length === 0 && lacks.length === 0, `changed: ${changed.join(', ') || 'nothing'}; the result lacks ${lacks.join(', ') || 'nothing'}; it read: ${JSON.stringify(refused.text.slice(0, 260))}`)
-    if (each.needs !== undefined) continue
+    if (each.needs !== undefined || each.skipFree === true) continue
     const free = await each.write(intruder, 'free')
     check(`${each.tool}, ${each.what}: the same call under free/ lands`, !free.isError && (await each.landed('free')), free.text.slice(0, 260))
   }
-  console.log(`  ${unreached.length === 0 ? 'every gate was reached' : `gates not reached here: ${[...new Set(unreached)].join(', ')}`}`)
+  const uniqueUnreached = [...new Set(unreached)]
+  check(`at most ${UNREACHED_CEILING} gate is unreached on this host (Video only)`, uniqueUnreached.length <= UNREACHED_CEILING && uniqueUnreached.every(name => name === 'Video'), `gates not reached here: ${uniqueUnreached.join(', ')}`)
 
   console.log('\n── a move out of a leased folder, and the project\'s instruction file ──')
   const leaving = { filePath: abs('owned/dep.ts'), newPath: abs('free/dep-moved.ts') }
@@ -379,8 +383,11 @@ try {
 
   console.log('\n── an operation that writes only the index is not a file write ──')
   world.put('owned/edit.ts', `export const ownedEdit = 'the holder edited this'\n`)
+  world.git('add', 'owned/edit.ts')
+  const stagedBefore = world.git('diff', '--cached', '--name-only').split('\n').filter(Boolean)
   const unstaged = await intruder.call('Git', { op: 'restore', cwd: world.root, files: ['owned/edit.ts'] })
-  check('Git restore of a leased file unstages it and leaves its text alone', world.get('owned/edit.ts').includes('the holder edited this'), `${unstaged.text.slice(0, 200)}; owned/edit.ts now reads ${JSON.stringify(world.get('owned/edit.ts'))}`)
+  const stagedAfter = world.git('diff', '--cached', '--name-only').split('\n').filter(Boolean)
+  check('Git restore of a leased file unstages it and leaves its text alone', stagedBefore.includes('owned/edit.ts') && !unstaged.isError && !stagedAfter.includes('owned/edit.ts') && world.get('owned/edit.ts').includes('the holder edited this'), `staged before: ${stagedBefore.join(', ')}; staged after: ${stagedAfter.join(', ')}; result: ${unstaged.text.slice(0, 200)}; owned/edit.ts now reads ${JSON.stringify(world.get('owned/edit.ts'))}`)
 } finally {
   await world.close()
   removeScratch(world.scratch)
