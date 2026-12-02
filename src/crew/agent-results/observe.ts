@@ -6,6 +6,9 @@ import { processOwnerForLane } from '../../engine/run-owner/resolveOwner.js'
 import { publishedReportsFor } from '../../integrations/lsp/LSPDiagnosticRegistry.js'
 import { isENOENT } from '../../platform/errors/errors.js'
 import { findGitRoot } from '../../platform/git/gitRoot.js'
+import { readWorktreeBaseline } from '../../platform/git/worktree/baseline.js'
+import { runGit } from '../../platform/git/worktree/git.js'
+import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { receiptCursor, receiptsFor } from '../../tools/engines/change-transaction/receipts.js'
 import { CREW_PAYLOAD_LIMITS, type CrewPayload, type ObservedPayload } from '../payloads/contracts.js'
@@ -50,17 +53,31 @@ async function bytesOf(path: string): Promise<Buffer | null> {
   }
 }
 
+type Earlier = { known: true; text: string | null; since?: string } | { known: false }
+
+async function committedCopy(file: ChangedFile): Promise<Earlier> {
+  if (findGitRoot(dirname(file.absolute)) === null) return { known: false }
+  const named = (await readWorktreeBaseline(file.root).catch(passedOverAs(null))) ?? 'HEAD'
+  const resolved = await runGit(['rev-parse', '--verify', '--quiet', `${named}^{commit}`], file.root, { suppressPrompts: true })
+  const since = resolved.stdout.trim()
+  if (resolved.code !== 0 || !/^[a-f0-9]{40,64}$/.test(since)) return { known: false }
+  const shown = await runGit(['show', `${since}:${file.path}`], file.root, { suppressPrompts: true })
+  if (shown.code === 0) return { known: true, text: shown.stdout, since }
+  return /does not exist in|exists on disk, but not in/.test(shown.stderr) ? { known: true, text: null, since } : { known: false }
+}
+
 async function changedSymbolsOf(owner: OwnerKey, changed: readonly ChangedFile[]): Promise<ObservedPayload<'changed_symbols'> | null> {
   const files: ChangedFileFact[] = []
   const receipts = new Set<string>()
   for (const file of changed.slice(0, CHANGED_FILES_READ)) {
     const bytes = await bytesOf(file.absolute)
     const now = bytes === null ? null : bytes.toString('utf8')
-    const before = contentBeforeFirstWrite(owner, file.absolute)
+    const written = contentBeforeFirstWrite(owner, file.absolute)
+    const before: Earlier = written.known ? written : await committedCopy(file)
     if (before.known && before.text === now) continue
     const was = !before.known || before.text === null ? [] : await symbolsOf(file.absolute, before.text, file.root)
     const is = now === null ? [] : await symbolsOf(file.absolute, now, file.root)
-    files.push({ path: file.path, sha256: bytes === null ? null : createHash('sha256').update(bytes).digest('hex'), symbols: !before.known || was === null || is === null ? [] : symbolChanges(was, is) })
+    files.push({ path: file.path, sha256: bytes === null ? null : createHash('sha256').update(bytes).digest('hex'), ...(before.known && before.since !== undefined ? { since: before.since } : {}), symbols: !before.known || was === null || is === null ? [] : symbolChanges(was, is) })
     for (const id of file.receipts) receipts.add(id)
   }
   return observedChangedSymbols({ receipts: [...receipts], base: null, files })
@@ -122,16 +139,17 @@ async function citedSourceFor(agentId: string, owner: OwnerKey, said: SaidResult
 
 export async function observedPayloadsOf(agentId: string, said?: SaidResult): Promise<ObservedPayload[]> {
   const owner = processOwnerForLane(agentId)
-  const stamp = `${receiptCursor(owner)}.${observedVersion(owner)}.${said === undefined ? '' : createHash('sha256').update(said.text).digest('hex').slice(0, 16)}`
-  const settled = settledPayloads(owner, stamp)
-  if (settled !== null) return settled
+  const stamp = `${receiptCursor(owner)}.${observedVersion(owner)}`
   const changed = (await part('the changed files', agentId, () => changedFilesOf(owner))) ?? []
-  const symbols = changed.length === 0 ? null : await part('changed_symbols', agentId, () => changedSymbolsOf(owner, changed))
-  const diagnostics = changed.length === 0 ? null : await part('diagnostics', agentId, () => diagnosticsOf(changed))
+  let derived = settledPayloads(owner, stamp)
+  if (derived === null) {
+    const symbols = changed.length === 0 ? null : await part('changed_symbols', agentId, () => changedSymbolsOf(owner, changed))
+    const diagnostics = changed.length === 0 ? null : await part('diagnostics', agentId, () => diagnosticsOf(changed))
+    derived = [...(symbols === null ? [] : [symbols]), ...observedTestRuns(owner), ...(diagnostics === null ? [] : [diagnostics]), ...notedPayloads(owner)]
+    keepSettledPayloads(owner, stamp, derived)
+  }
   const cited = said === undefined ? null : await part('cited_source', agentId, () => citedSourceFor(agentId, owner, said, changed))
-  const payloads = withinLimits([...(symbols === null ? [] : [symbols]), ...observedTestRuns(owner), ...(diagnostics === null ? [] : [diagnostics]), ...notedPayloads(owner), ...(cited === null ? [] : [cited])])
-  keepSettledPayloads(owner, stamp, payloads)
-  return payloads
+  return withinLimits([...derived, ...(cited === null ? [] : [cited])])
 }
 
 export async function settleObservedPayloads(agentId: string, said?: SaidResult): Promise<CrewPayload[]> {

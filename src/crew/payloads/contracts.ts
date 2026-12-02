@@ -37,7 +37,7 @@ const bodies = {
     ...head,
     kind: z.literal('changed_symbols'),
     base: commitId.optional(),
-    files: z.array(z.strictObject({ path: relativePath, sha256: sha256.nullable(), symbols: z.array(symbol).max(CREW_PAYLOAD_BOUNDS.symbolsPerFile), omittedSymbols: count.optional() })).min(1).max(CREW_PAYLOAD_BOUNDS.files),
+    files: z.array(z.strictObject({ path: relativePath, sha256: sha256.nullable(), since: commitId.optional(), symbols: z.array(symbol).max(CREW_PAYLOAD_BOUNDS.symbolsPerFile), omittedSymbols: count.optional() })).min(1).max(CREW_PAYLOAD_BOUNDS.files),
     omittedFiles: count.optional(),
   }),
   test_results: z.strictObject({
@@ -218,7 +218,7 @@ function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
       head: payload.base === undefined ? '' : `since ${short(payload.base)}`,
       rows: [
         ...payload.files.flatMap(file => [
-          `  ${file.path} ${file.sha256 === null ? 'deleted' : `sha256 ${short(file.sha256, 12)}`}`,
+          `  ${file.path} ${file.sha256 === null ? 'deleted' : `sha256 ${short(file.sha256, 12)}`}${file.since === undefined ? '' : ` since ${short(file.since)}`}`,
           ...file.symbols.map(entry => {
             const told = entry.signature !== '' && !entry.name.includes('.') && entry.signature.includes(entry.name)
             const was = entry.previousSignature ?? entry.previousName
