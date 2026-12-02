@@ -16,6 +16,7 @@ prove-install-safety.ts
 prove-lazy-bundled.ts
 prove-lightcraft.ts
 prove-manifest-contract.ts
+prove-paraphrase.ts
 prove-permission-obedience.ts
 prove-photocraft.ts
 prove-roster-read-by-the-release-before.ts

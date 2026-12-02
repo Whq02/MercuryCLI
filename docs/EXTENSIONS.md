@@ -215,6 +215,15 @@ what each extension needs, who maintains it, and the licence.
 | `inspect <path>` | the maker's linter |
 | `scaffold <name> [--source]` | write an extension or a source root |
 
+## Bundled `paraphrase` extension (off by default)
+
+Mercury ships a bundled `paraphrase` extension (`paraphrase@mercury`) that is **off by default** and does nothing until you enable it:
+
+- Turn it on in Mercury: open `/extensions`, select `paraphrase`, and press `space`.
+- Turn it on from the terminal: `mercury extensions enable paraphrase@mercury`.
+
+When enabled, sessions gain the `/paraphrase` command and the `Paraphrase` and `ParaphraseStatus` tools. Text passed to `Paraphrase` is sent to `scribbr.co.uk`, whose paraphrasing tool runs on QuillBot, driven headless in fluency mode through Mercury's bundled browser driver; a piece is up to 125 words and longer text goes in pieces; their terms apply.
+
 ## A worked example
 
 The repository carries a complete extension exercising every kind:

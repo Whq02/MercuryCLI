@@ -1,0 +1,11 @@
+{
+  "name": "paraphrase",
+  "version": "1.0.0",
+  "description": "Paraphrase user-facing prose via scribbr.co.uk (run with QuillBot), up to 125 words per piece (longer text goes in pieces); their terms apply.",
+  "contributes": {
+    "skills": ["./skills"]
+  },
+  "needs": {
+    "network": ["www.scribbr.co.uk", "quillbot.scribbr.com"]
+  }
+}

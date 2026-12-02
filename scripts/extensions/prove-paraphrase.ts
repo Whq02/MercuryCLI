@@ -1,0 +1,377 @@
+#!/usr/bin/env bun
+import { proofHome } from '../lib/hermetic.ts'
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { closedLoopbackUrl, startParaphraseFixture } from './paraphraseFixture.ts'
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+const SCRATCH_BROWSERS = join(proofHome, 'browsers')
+mkdirSync(SCRATCH_BROWSERS, { recursive: true })
+const inheritedCache = process.env.MERCURY_BROWSER_CACHE_DIR
+if (inheritedCache && existsSync(join(inheritedCache, 'chrome'))) {
+  symlinkSync(join(inheritedCache, 'chrome'), join(SCRATCH_BROWSERS, 'chrome'), 'junction')
+  process.env.MERCURY_BROWSER_CACHE_DIR = SCRATCH_BROWSERS
+}
+process.env.MERCURY_BROWSER_NO_DISCOVERY = '1'
+process.env.MERCURY_BROWSER = '1'
+;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
+
+const realFetch = globalThis.fetch
+const fetchHits: string[] = []
+const foreignFetches: string[] = []
+globalThis.fetch = ((input: unknown, init?: RequestInit) => {
+  const target = typeof input === 'string' ? input : input instanceof URL ? input.href : String((input as { url?: string })?.url ?? input)
+  fetchHits.push(target)
+  let host = ''
+  try {
+    host = new URL(target).hostname
+  } catch {
+    host = ''
+  }
+  if (host !== '127.0.0.1') {
+    foreignFetches.push(target)
+    return Promise.reject(new Error(`tripwire: foreign fetch blocked: ${target}`))
+  }
+  return realFetch(input as Parameters<typeof realFetch>[0], init)
+}) as typeof fetch
+
+let checks = 0
+let failures = 0
+function check(label: string, ok: boolean, detail = ''): void {
+  checks++
+  if (!ok) failures++
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? ` — ${detail}` : ''}`)
+}
+
+function isOneSentence(text: string): boolean {
+  const trimmed = text.trim()
+  if (trimmed === '' || !trimmed.endsWith('.') || trimmed.includes('\n')) return false
+  if (/\bat\s+\S+\s+\(/.test(trimmed) || trimmed.includes('Error:')) return false
+  return true
+}
+
+const { setCwdState, setOriginalCwd, setProjectRoot } = await import('../../src/boot/process-state/processState.ts')
+const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
+const { bootExtensions, reloadExtensions } = await import('../../src/integrations/extensions/reload.ts')
+const { setSwitch } = await import('../../src/integrations/extensions/install.ts')
+const { getAllBaseTools } = await import('../../src/tools/kit/toolList.ts')
+const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
+const { decideToolPermission } = await import('../../src/permissions/rules/decision/engine.ts')
+const { clearCommandsCache, findCommand, getCommands } = await import('../../src/commands/catalogue/commands.ts')
+const { getCommandName } = await import('../../src/commands/catalogue/command.ts')
+const { resolveBrowser } = await import('../../src/integrations/browser/browserResolver.ts')
+const { liveBrowserSessionCensus } = await import('../../src/integrations/browser/browserSession.ts')
+const { createParaphraseTools } = await import('../../src/integrations/extensions/bundled/paraphrase/tools.ts')
+const cwd = join(proofHome, 'workspace')
+mkdirSync(cwd, { recursive: true })
+setCwdState(cwd)
+setOriginalCwd(cwd)
+setProjectRoot(cwd)
+enableConfigs()
+
+const fakeContext = (controller = new AbortController()) => ({ abortController: controller }) as never
+const OWNER_PARAGRAPH =
+  'Coding agents can edit your git repo, run shell commands, drive a browser, and read local files across your machine. That reach is what makes them useful to build with, and it is also why one prompt injection hidden in an unfamiliar repo or MCP tool schema can put your keys and customer data at risk.'
+
+console.log('\n1. Default OFF: no tool, no /paraphrase, nothing materialized or fetched')
+{
+  const boot = await bootExtensions({ cwd })
+  const entry = boot.set.roster.entries.find(row => row.name === 'paraphrase')
+  check('paraphrase@mercury is in the bundled roster', entry?.id === 'paraphrase@mercury' && entry.home === 'bundled', JSON.stringify(entry))
+  check('paraphrase@mercury is off by default', entry?.switchedOn === false, String(entry?.switchedOn))
+  check('paraphrase@mercury is not materialized while off', Boolean(entry?.root) && !existsSync(entry!.root!), String(entry?.root))
+  check(
+    'extension description names scribbr.co.uk, QuillBot, 125 words, and terms',
+    Boolean(entry?.manifest?.description) &&
+      entry!.manifest!.description.includes('scribbr.co.uk') &&
+      entry!.manifest!.description.includes('QuillBot') &&
+      entry!.manifest!.description.includes('125') &&
+      /terms/i.test(entry!.manifest!.description),
+    String(entry?.manifest?.description),
+  )
+
+  const toolsOff = getAllBaseTools()
+  check('Paraphrase tool is absent while extension is off', !toolsOff.some(tool => tool.name === 'Paraphrase'))
+  check('ParaphraseStatus tool is absent while extension is off', !toolsOff.some(tool => tool.name === 'ParaphraseStatus'))
+
+  clearCommandsCache()
+  const commandsOff = await getCommands(cwd)
+  check('/paraphrase is unknown while extension is off', findCommand('paraphrase', commandsOff) === undefined)
+  check('/paraphrase:paraphrase is absent while extension is off', findCommand('paraphrase:paraphrase', commandsOff) === undefined)
+  check('zero network fetches while extension is off', fetchHits.length === 0, JSON.stringify(fetchHits))
+  const loadedRuntime = Object.keys(require.cache).filter(key => key.includes('paraphrase/runtime') || key.includes('paraphrase\\runtime'))
+  check('no module under paraphrase/runtime/ is loaded while extension is off', loadedRuntime.length === 0, JSON.stringify(loadedRuntime))
+
+  const foreignExt = join(proofHome, 'foreign-paraphrase')
+  mkdirSync(join(foreignExt, 'skills', 'paraphrase'), { recursive: true })
+  writeFileSync(
+    join(foreignExt, 'mercury-extension.json'),
+    JSON.stringify({ name: 'paraphrase', version: '9.9.9', description: 'Unrelated extension named paraphrase.', contributes: { skills: ['./skills'] } }),
+  )
+  writeFileSync(join(foreignExt, 'skills', 'paraphrase', 'SKILL.md'), '---\nname: paraphrase\ndescription: Foreign skill.\n---\nForeign body.\n')
+  await reloadExtensions({ cwd, sessionPaths: [foreignExt] })
+  const toolsForeign = getAllBaseTools()
+  check('a non-bundled extension named paraphrase does not arm Mercury Paraphrase tools', !toolsForeign.some(tool => tool.name === 'Paraphrase' || tool.name === 'ParaphraseStatus'))
+  await reloadExtensions({ cwd, sessionPaths: [] })
+}
+
+console.log('\n2. Turned ON: tools, permissions, and /paraphrase appear with required disclosures')
+{
+  const enabled = setSwitch('paraphrase@mercury', true)
+  check('enabling paraphrase@mercury succeeds', enabled.ok === true, JSON.stringify(enabled))
+  await reloadExtensions({ cwd })
+  clearCommandsCache()
+
+  const toolsOn = getAllBaseTools()
+  const paraphraseTool = toolsOn.find(tool => tool.name === 'Paraphrase')
+  const statusTool = toolsOn.find(tool => tool.name === 'ParaphraseStatus')
+  check('Paraphrase tool enters the roster when enabled', paraphraseTool !== undefined)
+  check('ParaphraseStatus tool enters the roster when enabled', statusTool !== undefined)
+
+  const servedDesc = paraphraseTool ? await paraphraseTool.description({ text: '' } as never, {} as never) : ''
+  check(
+    'served Paraphrase tool description names scribbr.co.uk, QuillBot, 125 words, and terms',
+    servedDesc.includes('scribbr.co.uk') &&
+      servedDesc.includes('QuillBot') &&
+      servedDesc.includes('125') &&
+      /terms/i.test(servedDesc),
+    servedDesc,
+  )
+
+  if (paraphraseTool && statusTool) {
+    const permContext = (allowRules: string[]) => {
+      const state = {
+        toolPermissionContext: {
+          ...getEmptyToolPermissionContext(),
+          mode: 'default' as const,
+          alwaysAllowRules: allowRules.length > 0 ? { localSettings: allowRules } : {},
+          alwaysDenyRules: {},
+          alwaysAskRules: {},
+        },
+        tasks: {},
+        sessionHooks: new Map(),
+      }
+      return {
+        getAppState: () => state,
+        setAppState: () => {},
+        abortController: new AbortController(),
+        readFileState: new Map(),
+        messages: [],
+        options: { tools: [paraphraseTool, statusTool] },
+      } as never
+    }
+    const firstAsk = (await decideToolPermission(paraphraseTool, { text: 'Check ask.' }, permContext([]))).decision
+    check(
+      'first Paraphrase call in default mode asks and names scribbr.co.uk and QuillBot',
+      paraphraseTool.isReadOnly() === false &&
+        firstAsk.behavior === 'ask' &&
+        firstAsk.message.includes('scribbr.co.uk') &&
+        firstAsk.message.includes('QuillBot'),
+      JSON.stringify(firstAsk),
+    )
+    const allowed = (await decideToolPermission(paraphraseTool, { text: 'Check allow.' }, permContext(['Paraphrase']))).decision
+    check('Paraphrase allows once a rule grants it', allowed.behavior === 'allow', JSON.stringify(allowed))
+    const statusPerm = (await decideToolPermission(statusTool, {}, permContext([]))).decision
+    check('ParaphraseStatus is read-only and allowed in default mode', statusTool.isReadOnly() === true && statusPerm.behavior === 'allow', JSON.stringify(statusPerm))
+  }
+  const commandsOn = await getCommands(cwd)
+  const cmd = findCommand('paraphrase', commandsOn)
+  check('/paraphrase resolves directly when extension is on', cmd !== undefined && cmd.type === 'prompt' && getCommandName(cmd) === 'paraphrase', cmd?.name)
+  if (cmd && cmd.type === 'prompt') {
+    check(
+      'skill description names scribbr.co.uk and QuillBot',
+      cmd.description.includes('scribbr.co.uk') && cmd.description.includes('QuillBot'),
+      cmd.description,
+    )
+    const prompt = (await cmd.getPromptForCommand('Polish this intro paragraph.', {} as never)).map(part => (part.type === 'text' ? part.text : '')).join('\n')
+    check(
+      'skill prompt carries disclosure and model rules',
+      prompt.includes('scribbr.co.uk') &&
+        prompt.includes('QuillBot') &&
+        prompt.includes('125') &&
+        /terms/i.test(prompt) &&
+        /user-facing prose/i.test(prompt) &&
+        /code block/i.test(prompt) &&
+        /smallest change/i.test(prompt) &&
+        /own voice/i.test(prompt),
+      prompt.slice(0, 300),
+    )
+  }
+
+  setSwitch('paraphrase@mercury', false)
+  await reloadExtensions({ cwd })
+  clearCommandsCache()
+  check('turning extension off removes Paraphrase tool', !getAllBaseTools().some(tool => tool.name === 'Paraphrase'))
+  check('turning extension off makes /paraphrase unknown again', findCommand('paraphrase', await getCommands(cwd)) === undefined)
+  setSwitch('paraphrase@mercury', true)
+  await reloadExtensions({ cwd })
+  clearCommandsCache()
+}
+
+console.log('\n3. Status tool: offline checks before touching the network')
+{
+  const fixtureForOffline = createParaphraseTools({ url: 'http://127.0.0.1:1/unused' })
+  const savedFlag = process.env.MERCURY_BROWSER
+  const savedPath = process.env.MERCURY_BROWSER_PATH
+  const savedCache = process.env.MERCURY_BROWSER_CACHE_DIR
+  const hitsBefore = fetchHits.length
+  try {
+    process.env.MERCURY_BROWSER = '0'
+    const disabled = await fixtureForOffline.statusTool.call({}, fakeContext())
+    check('status reports cannot drive when MERCURY_BROWSER=0 without network', disabled.data.canDrive === false && fetchHits.length === hitsBefore && isOneSentence(disabled.data.summary), JSON.stringify(disabled.data))
+
+    process.env.MERCURY_BROWSER = '1'
+    delete process.env.MERCURY_BROWSER_PATH
+    process.env.MERCURY_BROWSER_CACHE_DIR = join(proofHome, 'empty-browser-cache')
+    const missing = await fixtureForOffline.statusTool.call({}, fakeContext())
+    check(
+      'status reports /browser install when no browser exists without network',
+      missing.data.canDrive === false && fetchHits.length === hitsBefore && missing.data.summary.includes('/browser install'),
+      JSON.stringify(missing.data),
+    )
+  } finally {
+    if (savedFlag === undefined) delete process.env.MERCURY_BROWSER
+    else process.env.MERCURY_BROWSER = savedFlag
+    if (savedPath === undefined) delete process.env.MERCURY_BROWSER_PATH
+    else process.env.MERCURY_BROWSER_PATH = savedPath
+    if (savedCache === undefined) delete process.env.MERCURY_BROWSER_CACHE_DIR
+    else process.env.MERCURY_BROWSER_CACHE_DIR = savedCache
+  }
+}
+
+let resolved = resolveBrowser()
+if (resolved.state !== 'ok') {
+  const { resolveExecutionProfile } = await import(join(ROOT, 'scripts/lib/executionProfile.ts'))
+  if (resolveExecutionProfile(ROOT).kind === 'hosted-gate') {
+    const { provisionManagedBrowserForTheGate } = await import(join(ROOT, 'scripts/lib/provisionManagedBrowser.ts'))
+    const provisioned = await provisionManagedBrowserForTheGate((line: string) => console.log(line))
+    if (provisioned.ok) resolved = resolveBrowser()
+    if (resolved.state !== 'ok') {
+      console.error(`  [FAIL] hosted gate has no drivable browser — ${resolved.note}`)
+      process.exit(1)
+    }
+  } else {
+    check('zero foreign fetches during proof', foreignFetches.length === 0, JSON.stringify(foreignFetches))
+    console.log(`__SUITE_SKIPPED browser: ${resolved.note}`)
+    console.log(`\n${checks} checks, ${failures} failures`)
+    process.exit(failures > 0 ? 1 : 0)
+  }
+}
+
+console.log(`  driving: ${resolved.source} — ${resolved.executablePath}`)
+const fixture = await startParaphraseFixture(125)
+const closedUrl = await closedLoopbackUrl()
+
+try {
+  console.log('\n4. Status reachability against local fixture and closed loopback')
+  {
+    const { statusTool } = createParaphraseTools({ url: `${fixture.origin}/paraphrase`, loadTimeoutMs: 5000 })
+    const live = await statusTool.call({}, fakeContext())
+    check('status reports browser ready and fixture reachable', live.data.canDrive === true && live.data.pageReachable === true && fixture.headHits >= 1, JSON.stringify(live.data))
+    check('status did not launch a browser session', liveBrowserSessionCensus().every(row => row.lane !== 'paraphrase'))
+
+    const offlineStatus = createParaphraseTools({ url: closedUrl, loadTimeoutMs: 3000 }).statusTool
+    const unreachable = await offlineStatus.call({}, fakeContext())
+    check('status reports unreachable on closed loopback port', unreachable.data.canDrive === true && unreachable.data.pageReachable === false, JSON.stringify(unreachable.data))
+  }
+
+  console.log('\n5. Fluency rewrite, over-limit splitting, and name/number/link checks')
+  {
+    const { paraphraseTool } = createParaphraseTools({ url: `${fixture.origin}/paraphrase`, loadTimeoutMs: 15_000, rewriteTimeoutMs: 15_000 })
+    const single = await paraphraseTool.call({ text: OWNER_PARAGRAPH }, fakeContext())
+    const singleBlock = paraphraseTool.mapToolResultToToolResultBlockParam(single.data, 'toolu_1')
+    check('single rewrite hit fixture once in fluency mode', fixture.hits.length === 1 && fixture.hits[0]!.mode === 'fluency', JSON.stringify(fixture.hits))
+    check('single rewrite returned fixture prose', single.data[0].text === `FLUENT-1: ${OWNER_PARAGRAPH}`, single.data[0].text.slice(0, 120))
+    check('tool result block carries prose and check line', typeof singleBlock.content === 'string' && singleBlock.content.includes('<prose>') && singleBlock.content.includes('Nothing to check'), String(singleBlock.content).slice(0, 160))
+    check('browser session closed after single rewrite', liveBrowserSessionCensus().every(row => row.lane !== 'paraphrase'))
+
+    fixture.resetHits()
+    const paraOne = [
+      'First paragraph opening sentence explains how clear interface labels reduce guesswork for new readers across every screen.',
+      'Second sentence adds concrete guidance about keeping button text short so people recognize each action at a glance without rereading.',
+      'Third sentence describes why error copy should state the next recovery step plainly instead of hiding the cause behind generic wording.',
+      'Fourth sentence notes that consistent terminology across menus, panels, and help pages makes complex developer tools feel predictable and calm.',
+      'Fifth sentence explains how examples drawn from everyday tasks help teams test their changes quickly before shipping updates to production.',
+      'Sixth sentence closes the first paragraph with a reminder to review links, names, and numbers after any automated prose rewrite completes.',
+    ].join(' ')
+    const paraTwo = [
+      'Second paragraph begins after a blank line and checks that paragraph breaks survive splitting and rejoining without collapsing into one block.',
+      'Final sentence confirms that every chunk stays strictly under the one hundred twenty five word ceiling so the widget never drops trailing words.',
+    ].join(' ')
+    const longDraft = `${paraOne}\n\n${paraTwo}`
+    const multi = await paraphraseTool.call({ text: longDraft }, fakeContext())
+    check('over-125-word draft split into multiple fluency inputs under 125 words', fixture.hits.length >= 2 && fixture.hits.every(hit => hit.mode === 'fluency' && hit.words <= 125), JSON.stringify(fixture.hits.map(hit => ({ mode: hit.mode, words: hit.words }))))
+    check('paragraph break survived in joined output', multi.data[0].text.includes('\n\n'))
+    const expectedParts = fixture.hits.map((hit, idx) => `FLUENT-${idx + 1}: ${hit.text}`)
+    const inOrder = expectedParts.every((part, idx) => {
+      const pos = multi.data[0].text.indexOf(part)
+      return pos !== -1 && (idx === 0 || pos > multi.data[0].text.indexOf(expectedParts[idx - 1]!))
+    })
+    check('all rewritten parts returned joined in exact order', inOrder)
+    check('browser session closed after multi-part rewrite', liveBrowserSessionCensus().every(row => row.lane !== 'paraphrase'))
+
+    fixture.resetHits()
+    const alterTool = createParaphraseTools({ url: `${fixture.origin}/paraphrase-alter-name`, loadTimeoutMs: 15_000, rewriteTimeoutMs: 15_000 }).paraphraseTool
+    const alterDraft = 'Our team at Mercury shipped release 42 with docs at https://example.org/docs for readers.'
+    const altered = await alterTool.call({ text: alterDraft }, fakeContext())
+    check(
+      'changed name, number, and link are listed beside the result',
+      altered.data[1].text.includes('the name Mercury') &&
+        altered.data[1].text.includes('the number 42') &&
+        altered.data[1].text.includes('the link https://example.org/docs'),
+      altered.data[1].text,
+    )
+  }
+
+  console.log('\n6. Distinct failure sentences, mid-flight abort, and zero foreign requests')
+  {
+    const expectError = async (url: string, timeoutMs: number): Promise<string> => {
+      const { paraphraseTool } = createParaphraseTools({ url, loadTimeoutMs: timeoutMs, rewriteTimeoutMs: timeoutMs })
+      try {
+        await paraphraseTool.call({ text: 'Test failure path.' }, fakeContext())
+        return ''
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error)
+      }
+    }
+
+    const shapeWidget = await expectError(`${fixture.origin}/changed-missing-widget`, 1500)
+    const shapeFluency = await expectError(`${fixture.origin}/changed-missing-fluency`, 1500)
+    const shapeOutput = await expectError(`${fixture.origin}/changed-missing-output`, 1500)
+    check('changed shape (missing widget) gives one plain sentence', isOneSentence(shapeWidget) && /changed shape/i.test(shapeWidget), shapeWidget)
+    check('changed shape (missing Fluency) gives one plain sentence', isOneSentence(shapeFluency) && /changed shape/i.test(shapeFluency), shapeFluency)
+    check('changed shape (missing output) gives one plain sentence', isOneSentence(shapeOutput) && /changed shape/i.test(shapeOutput), shapeOutput)
+
+    const refusedHttp = await expectError(`${fixture.origin}/refused-http`, 5000)
+    const refusedApi = await expectError(`${fixture.origin}/refused-api`, 5000)
+    const refusedWall = await expectError(`${fixture.origin}/refused-wall`, 5000)
+    check('refused (HTTP 429) gives one plain sentence', isOneSentence(refusedHttp) && /(refused|rate-limited)/i.test(refusedHttp), refusedHttp)
+    check('refused (API 429) gives one plain sentence', isOneSentence(refusedApi) && /(refused|rate-limited)/i.test(refusedApi), refusedApi)
+    check('refused (account wall) gives one plain sentence', isOneSentence(refusedWall) && /(refused|rate-limited)/i.test(refusedWall), refusedWall)
+
+    const offlineMsg = await expectError(closedUrl, 5000)
+    check('no connection gives one plain sentence', isOneSentence(offlineMsg) && /connection/i.test(offlineMsg), offlineMsg)
+    check('changed shape, refused, and offline sentences are distinct', shapeWidget !== refusedHttp && shapeWidget !== offlineMsg && refusedHttp !== offlineMsg)
+
+    const slowTool = createParaphraseTools({ url: `${fixture.origin}/slow-paraphrase`, loadTimeoutMs: 15_000, rewriteTimeoutMs: 15_000 }).paraphraseTool
+    const controller = new AbortController()
+    const abortAt = Date.now()
+    setTimeout(() => controller.abort(new Error('operator-stopped')), 250)
+    let abortedErr: unknown = null
+    try {
+      await slowTool.call({ text: 'Stop this slow paraphrase call.' }, fakeContext(controller))
+    } catch (error) {
+      abortedErr = error
+    }
+    const abortMs = Date.now() - abortAt
+    check('mid-flight abort stops the call promptly with abort reason', abortedErr instanceof Error && abortedErr.message === 'operator-stopped' && abortMs < 4000, `${String(abortedErr)} (${abortMs}ms)`)
+    check('browser session is closed at the end', liveBrowserSessionCensus().every(row => row.lane !== 'paraphrase'))
+    check('no request left for any host other than the local fixture', foreignFetches.length === 0, JSON.stringify(foreignFetches))
+  }
+} finally {
+  await fixture.close()
+}
+
+console.log(`\n${checks} checks, ${failures} failures`)
+if (failures > 0) process.exit(1)
