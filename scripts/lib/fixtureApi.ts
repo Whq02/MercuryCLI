@@ -527,6 +527,19 @@ export function apiRefusalOf(body: unknown): string | null {
   return null
 }
 
+const KNOWN_BETA_VALUES: ReadonlySet<string> = new Set([
+  'claude-code-20250219',
+  'context-1m-2025-08-07',
+  'structured-outputs-2025-12-15',
+  'advanced-tool-use-2025-11-20',
+  'thinking-binding-controls-2026-08-01',
+  'thinking-display-updates-2026-08-18',
+  'mid-conversation-output-config-2026-07-01',
+  'oauth-2025-04-20',
+  'token-counting-2024-11-01',
+  'mcp-servers-2025-12-04',
+])
+
 export async function startFixtureApi(
   turns: ScriptedTurn[],
   opts?: {
@@ -654,6 +667,18 @@ export async function startFixtureApi(
       if ((req.url ?? '').includes('/v1/messages/count_tokens')) {
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ input_tokens: countTokensFixtureFigure(raw) }))
+        return
+      }
+
+      const unknownBetas = (typeof req.headers['anthropic-beta'] === 'string' ? req.headers['anthropic-beta'] : '').split(',').map(value => value.trim()).filter(value => value !== '' && !KNOWN_BETA_VALUES.has(value))
+      if (unknownBetas.length > 0) {
+        res.writeHead(400, { 'content-type': 'application/json' })
+        res.end(
+          JSON.stringify({
+            type: 'error',
+            error: { type: 'invalid_request_error', message: `Unexpected value(s) ${unknownBetas.map(value => `\`${value}\``).join(', ')} for the \`anthropic-beta\` header. Please consult our documentation at platform.claude.com/docs or try again without the header.` },
+          }),
+        )
         return
       }
 
