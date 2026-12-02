@@ -5,7 +5,7 @@ import { bedrockEnvKey, bedrockRegion } from './bedrockAccounts.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 export function bedrockKeyStoreLine(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `Stored auth-scoped (mode 600), unchecked until the first turn; AWS_BEARER_TOKEN_BEDROCK wins. Requests go to Region ${bedrockRegion(env).region}; MERCURY_BEDROCK_REGION changes it. A short-term key works only in the Region that issued it.`
+  return `Stored auth-scoped (mode 600), unchecked until the first turn; AWS_BEARER_TOKEN_BEDROCK wins. Requests go to Region ${bedrockRegion(env).region}; MERCURY_BEDROCK_REGION changes it. Short-term keys work only in the Region that issued them.`
 }
 
 interface BedrockKeyLoginOutcome {
