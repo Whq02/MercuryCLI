@@ -367,6 +367,7 @@ section('a clamped target is scrolled into view and acted on in one act; one tha
         area('AXButton', 'Footer', { x: 742, y: 966, width: 100, height: 20 }),
         area('AXButton', 'Header', { x: 742, y: 120, width: 100, height: 1 }),
         area('AXButton', 'Stuck', { x: 742, y: 985, width: 100, height: 1 }, { actions: [], wheel: false }),
+        area('AXTextArea', 'AF13', { x: 742, y: 986, width: 721, height: 0 }, { visibleFrame: { x: 742, y: 760, width: 721, height: 120 } }),
         { role: 'AXCheckBox (AXSwitch)', title: 'Review producer notes', frame: { x: 1500, y: 300, width: 40, height: 24 } },
         { role: 'AXStaticText', value: 'Studio', frame: { x: 1700, y: 360, width: 60, height: 20 } },
         { role: 'AXGroup', title: 'Studio', frame: { x: 1700, y: 400, width: 200, height: 500 }, children: [
@@ -484,6 +485,8 @@ section('a clamped target is scrolled into view and acted on in one act; one tha
   resetDesktopDriverForTest()
   const prompt = await ComputerTool.prompt()
   check('the tool\'s words teach fill and fields', prompt.includes('fill (target/ref) sets the value and reads it back') && prompt.includes('fields lists the controls') && JSON.stringify(ComputerTool.inputJSONSchema).includes('type or fill:'), prompt)
+  const zero = await call({ action: 'click', target: { role: 'AXTextArea', name: 'AF13' }, capture: false })
+  check('a 0 pt strip at the window\'s bottom edge, as Chrome on macOS reports a row below the window, is scrolled into view and clicked the same', zero.outcome === 'succeeded' && zero.result.includes('AF13') && zero.result.includes('scrolled into view first (action)'), zero.result)
   session.forgetDesktopOwner(ownerOf(context))
 }
 section('a ref remembers its place in the list, one level up too; a one-step sequence over a scrolled no-op reads unchanged')

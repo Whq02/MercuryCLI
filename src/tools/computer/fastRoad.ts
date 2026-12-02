@@ -123,7 +123,7 @@ export function targetPoint(tree: DesktopTree, target: ElementTarget, map: Scree
   const element = targetElement(tree, target, map, walk)
   if ('refusal' in element) return element
   const frame = element.frame
-  if (frame === null || ![frame.x, frame.y, frame.width, frame.height].every(Number.isFinite) || frame.width <= 0 || frame.height <= 0) {
+  if (!stripFrame(frame)) {
     return { refusal: `${targetWords(target)} has no usable bounds — take a screenshot and use its pixels` }
   }
   return { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 }
@@ -133,6 +133,10 @@ const EDGE_MARGIN_PT = 2
 
 function usableFrame(frame: DesktopBounds | null): frame is DesktopBounds {
   return frame !== null && [frame.x, frame.y, frame.width, frame.height].every(Number.isFinite) && frame.width > 0 && frame.height > 0
+}
+
+function stripFrame(frame: DesktopBounds | null): frame is DesktopBounds {
+  return frame !== null && [frame.x, frame.y, frame.width, frame.height].every(Number.isFinite) && frame.width >= 0 && frame.height >= 0 && frame.width + frame.height > 0
 }
 
 function viewportOf(tree: DesktopTree, element: DesktopTreeElement, bounds: DesktopBounds | null): { frame: DesktopBounds; name: string } | null {
@@ -180,7 +184,7 @@ export interface ScreenFacts {
 
 export function clippedWords(tree: DesktopTree, element: DesktopTreeElement, bounds: DesktopBounds | null, screens?: ScreenFacts): string | null {
   const frame = element.frame
-  if (!usableFrame(frame)) return null
+  if (!stripFrame(frame)) return null
   if (element.offscreen === true) return 'the target is scrolled out of view (its window reports it off screen) — scroll it into view first'
   if (!STRIP_ROLES.test(element.role) && (frame.height <= EDGE_MARGIN_PT || frame.width <= EDGE_MARGIN_PT)) {
     const squashed = frame.height <= EDGE_MARGIN_PT ? `${Math.round(frame.height * 10) / 10} pt tall` : `${Math.round(frame.width * 10) / 10} pt wide`
