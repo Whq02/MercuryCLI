@@ -55,6 +55,7 @@ const OUTPUT_SCHEMA_WORDS = "JSON Schema for the final answer; it overrides the 
 const SCHEMA_MODE_WORDS = '\'strict\' (default with a schema from this call or the agent definition) fails the call when no payload passed after two repair turns; \'permissive\' returns the prose under status "missing" or "invalid".'
 const USAGE_NOTE = 'Treat the crewmate\'s prose as a claim to verify, not a fact: spot-check load-bearing results with a diff, a render, or a test before relying on them. A status="valid" payload passed your schema: use it without re-reading what the crewmate read, and require evidence as a field when a value needs it.'
 const AGENT_ID = 'acq4kdds9'
+const ADDRESS_LINE = `Typed result: mercury://agent/${AGENT_ID}/<json-pointer> reads one field of it.`
 const TRAILER_CURRENT = `agentId: ${AGENT_ID} (internal — do not mention it to the user). To continue this crewmate, use ResumeCrewmate addressed to that id.\n<usage>total_tokens: 867\ntool_uses: 4\nduration_ms: 8928</usage>`
 
 const settled = (over: Record<string, unknown>): Record<string, unknown> => ({
@@ -77,10 +78,10 @@ const miss = (error: string, mode: 'permissive' | 'strict', over: Record<string,
     ...over,
   })
 
-section('1. valid, scout — the block first, the prose after, nothing else', 'what to change: agentToolResultBlock in src/tools/crewmate/call/resultBlock.ts (block order and the structured block) and structuredResultBlock in src/tools/crewmate/structuredResult.ts')
+section('1. valid, scout — the block first, the prose after, then the one line naming where the typed result is read', 'what to change: agentToolResultBlock in src/tools/crewmate/call/resultBlock.ts (block order and the structured block) and structuredResultBlock in src/tools/crewmate/structuredResult.ts')
 {
   const mapped = map(valid(), 't1')
-  check('a scout result carries two blocks', mapped.content.length === 2, JSON.stringify(texts(mapped)).slice(0, 300))
+  check('a scout result carries three blocks, the last naming where the typed result is read', mapped.content.length === 3 && mapped.content[2]?.text === ADDRESS_LINE, JSON.stringify(texts(mapped).map(text => text.slice(0, 90))))
   check('the first block is the structured block, the JSON on one line', mapped.content[0]?.text === VALID_BLOCK, show(mapped.content[0]?.text))
   check('the second block is the prose, unchanged', mapped.content[1]?.text === PROSE)
   check('is_error is absent', mapped.is_error !== true)
@@ -188,7 +189,7 @@ section('7. the SDK host\'s string — the row\'s output begins with the block',
 {
   const output = toolResultText(map(valid(), 't7').content)
   check('toolResultText of a valid scout result starts with the block and a newline', output.startsWith(`${VALID_BLOCK}\n`), JSON.stringify(output.slice(0, 120)))
-  check('…and the prose follows it whole', output === `${VALID_BLOCK}\n${PROSE}`)
+  check('…and the prose follows it whole, then the address line', output === `${VALID_BLOCK}\n${PROSE}\n${ADDRESS_LINE}`)
 }
 
 section('8. background — the completion notice carries the block between the summary and the result', 'what to change: enqueueAgentNotification in src/engine/tasks/local-agent/crewmateTask.tsx (structuredSection must sit between </summary> and <result>)')
