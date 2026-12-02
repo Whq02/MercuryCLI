@@ -11,7 +11,7 @@ export type SignInVerdict =
   | { outcome: 'exchange-failed'; failure: unknown; stillWaiting?: boolean }
   | { outcome: 'late'; saved?: boolean }
 
-export interface SignInRefusal {
+interface SignInRefusal {
   word: string
   query: URLSearchParams
 }
@@ -22,7 +22,7 @@ export interface SignInRefusalAnswer {
   nextStep?: SignInNextStep
 }
 
-export interface SignInResultSlotOptions {
+interface SignInResultSlotOptions {
   roadKind: SignInRoadKind
   providerName: string
   authorityName?: string
