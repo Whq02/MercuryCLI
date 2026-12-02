@@ -52,11 +52,15 @@ function check(label: string, cond: boolean, detail = ''): void {
 
 function runOxlint(configPath: string, targets: string[]): { status: number; diagnostics: OxlintDiag[]; raw: string; ms: number } {
   const t0 = performance.now()
-  const r = spawnSync(OXLINT_BIN, ['-c', configPath, '--format', 'json', ...targets], {
-    cwd: REPO,
-    encoding: 'utf8',
-    timeout: 60_000,
-  })
+  const r = spawnSync(
+    OXLINT_BIN,
+    ['-c', configPath, '--disable-nested-config', '--ignore-pattern', 'src/integrations/extensions/bundled/**', '--format', 'json', ...targets],
+    {
+      cwd: REPO,
+      encoding: 'utf8',
+      timeout: 60_000,
+    },
+  )
   const ms = Math.round(performance.now() - t0)
   const stdout = r.stdout ?? ''
   const stderr = r.stderr ?? ''
@@ -82,6 +86,8 @@ try {
       [
         "import Anthropic from '@anthropic-ai/sdk'",
         "import OpenAI from 'openai'",
+        "import { render } from 'ink'",
+        "import { setTimeout as delay } from 'node:timers/promises'",
         "import { createRequire } from 'node:module'",
         'const env: Record<string, string | undefined> = {}',
         'export const termDot = env.TERM_PROGRAM',
@@ -96,7 +102,7 @@ try {
         'export const ignored: number = "x"',
         'export function badDebug(): void { debugger }',
         "export const badEval = eval('1')",
-        'export const keepImports = [Anthropic, OpenAI]',
+        'export const keepImports = [Anthropic, OpenAI, render, delay]',
       ].join('\n') + '\n',
     )
 
@@ -108,7 +114,7 @@ try {
     const summary = [...codes.entries()].map(([k, v]) => `${k}=${v}`).join(', ')
 
     check('violations fixture exits non-zero', badRun.status !== 0, `rc=${badRun.status}`)
-    check('bans retired npm packages via eslint(no-restricted-imports)', (codes.get('eslint(no-restricted-imports)') ?? 0) >= 2, summary)
+    check('bans retired npm packages via eslint(no-restricted-imports)', (codes.get('eslint(no-restricted-imports)') ?? 0) >= 4, summary)
     check('bans terminal-name checks via mercury(no-terminal-name-check)', (codes.get('mercury(no-terminal-name-check)') ?? 0) >= 3, summary)
     check('bans bare createRequire(import.meta.url) via mercury(no-bare-create-require)', (codes.get('mercury(no-bare-create-require)') ?? 0) >= 2, summary)
     check('bans code comments via mercury(no-code-comments)', (codes.get('mercury(no-code-comments)') ?? 0) >= 2, summary)
@@ -155,7 +161,11 @@ try {
     )
 
     const overrides = config.overrides ?? []
-    const termOverrides = overrides.filter(o => o.rules['mercury/no-terminal-name-check'] === 'off').flatMap(o => o.files).sort()
+    const norm = (p: string): string => p.replace(/^\*\*\//, '')
+    const termOverrides = overrides
+      .filter(o => o.rules['mercury/no-terminal-name-check'] === 'off')
+      .flatMap(o => o.files.map(norm))
+      .sort()
     const expectedTermOverrides = [...ratchet.noTerminalNameCheck, CAPABILITY_TABLE].sort()
     check(
       'oxlint terminal-name overrides equal ratchet list plus capabilities.ts',
@@ -163,7 +173,10 @@ try {
       `config=${termOverrides.length} expected=${expectedTermOverrides.length}`,
     )
 
-    const reqOverrides = overrides.filter(o => o.rules['mercury/no-bare-create-require'] === 'off').flatMap(o => o.files).sort()
+    const reqOverrides = overrides
+      .filter(o => o.rules['mercury/no-bare-create-require'] === 'off')
+      .flatMap(o => o.files.map(norm))
+      .sort()
     const expectedReqOverrides = [...ratchet.noBareCreateRequire].sort()
     check(
       'oxlint bare-createRequire overrides equal ratchet list',

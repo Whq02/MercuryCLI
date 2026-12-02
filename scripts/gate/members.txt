@@ -47,7 +47,7 @@ prove-capture-directory-isolation.ts
 prove-gate-watch-census.ts
 prove-vocabulary-seal.ts
 prove-seal-in-gate.ts
-scripts/typecheck/prove-warm-replay.sh
+scripts/typecheck/prove-ts7-typecheck.ts
 prove-shard-compile-cache-removed.ts
 prove-shard-temp-spelling.ts
 prove-shell-door.ts

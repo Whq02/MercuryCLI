@@ -75,6 +75,7 @@ for sha in "${targets[@]}"; do
         set -uo pipefail
         fail=0
         bun run typecheck || fail=1
+        bun run lint || fail=1
         bun run build.ts >/dev/null || fail=1
         bun run scripts/verify/fast.ts || fail=1
         exit $fail
