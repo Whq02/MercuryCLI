@@ -1,0 +1,283 @@
+#!/usr/bin/env bun
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { distBuildInputs } from '../lib/distProvenance.ts'
+import { bootLead, closeWorld, LEAD_MODEL, makeWorld, ROOT, toolResultOf } from '../crew/crew-world.ts'
+import type { ScriptedTurn } from '../lib/fixtureApi.ts'
+
+assert(process.env.MERCURY_CONFIG_DIR, 'run with a scratch MERCURY_CONFIG_DIR')
+const scratch = mkdtempSync(join(process.env.MERCURY_CONFIG_DIR, 'payloads-in-use-'))
+const outerConfig = process.env.MERCURY_CONFIG_DIR
+process.env.MERCURY_CONFIG_DIR = join(scratch, 'config')
+;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
+
+let checks = 0
+let failures = 0
+function check(label: string, ok: boolean, detail: unknown = '', where = ''): void {
+  checks++
+  if (!ok) failures++
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${(typeof detail === 'string' ? detail : JSON.stringify(detail)).slice(0, 900)}${where === '' ? '' : ` — fix: ${where}`}`}`)
+}
+const watchdog = setTimeout(() => {
+  console.log('\nTIMEOUT — the proof ran past 300s; the last section printed above names the step.')
+  process.exit(1)
+}, 300_000)
+watchdog.unref?.()
+
+const project = join(scratch, 'project')
+mkdirSync(join(project, 'src'), { recursive: true })
+const git = (...args: string[]): string => execFileSync('git', args, { cwd: project, env: { ...process.env, GIT_AUTHOR_NAME: 'Fixture', GIT_AUTHOR_EMAIL: 'fixture@example.invalid', GIT_COMMITTER_NAME: 'Fixture', GIT_COMMITTER_EMAIL: 'fixture@example.invalid' } }).toString()
+const LEDGER_BEFORE = 'export function postEntry(account: string, cents: number): number {\n  return account.length + cents\n}\n'
+const LEDGER_AFTER = LEDGER_BEFORE.replace('cents: number): number', 'cents: number, memo: string): number')
+git('init', '-q', '-b', 'main')
+writeFileSync(join(project, 'src', 'ledger.ts'), LEDGER_BEFORE)
+writeFileSync(join(project, 'src', 'lead.ts'), 'export const LEAD = 1\n')
+git('add', '.')
+git('commit', '-q', '-m', 'fixture')
+
+const { enableConfigs } = await import('../../src/platform/settings/config.ts')
+enableConfigs()
+const { setOriginalCwd, setCwdState } = await import('../../src/boot/process-state/processState.ts')
+setOriginalCwd(project)
+setCwdState(project)
+const { snapshotDiagnosticsBeforeWrite, recordPublishedReport, releaseDiagnosticsWriter } = await import('../../src/integrations/lsp/LSPDiagnosticRegistry.ts')
+const { observeToolTerminal } = await import('../../src/engine/run-owner/effectObserver.ts')
+const { processOwnerForLane } = await import('../../src/engine/run-owner/resolveOwner.ts')
+const { disposeOwnerProcesses } = await import('../../src/engine/run-owner/ownerLifecycle.ts')
+const { recordEvidence } = await import('../../src/platform/verification/verificationState.ts')
+const { noteObservedTestRun, noteObservedPayloads } = await import('../../src/crew/agent-results/observedLedger.ts')
+const { observedDiagnosticsOf, passedOnRecordsOf, settleObservedPayloads } = await import('../../src/crew/agent-results/observe.ts')
+const { buildCrewmateResultEnvelope, formatEnvelopeBlock } = await import('../../src/crew/agent-results/normalize.ts')
+const { observedLeaseHandoffs, observedMergeVerdict } = await import('../../src/crew/payloads/observed.ts')
+const { renderCrewPayloads, sentPayloads, storedCrewPayloads } = await import('../../src/crew/payloads/contracts.ts')
+const { messageWithPayloads } = await import('../../src/tools/send-message/crewAddress.ts')
+const { buildTool } = await import('../../src/tools/kit/tool.ts')
+const boardModule = await import('../../src/crew/board/implementation.ts')
+
+type Owner = ReturnType<typeof processOwnerForLane>
+const tick = (ms = 5): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
+let serial = 0
+async function wrote(owner: Owner, file: string, was: string | null, now: string): Promise<void> {
+  await tick()
+  writeFileSync(file, now)
+  snapshotDiagnosticsBeforeWrite(file, was, now, 1, owner)
+  observeToolTerminal({ owner, toolName: 'Edit', toolUseId: `write-${++serial}`, input: { file_path: file }, ok: true, durationMs: 1, cwd: project, effect: { outcome: 'succeeded', operation: 'file.edit', changedPaths: [file], evidence: 'fixture', startedAt: Date.now(), completedAt: Date.now() } })
+  await tick()
+}
+function ran(owner: Owner, id: string, selection: string, cases: Array<[string, 'passed' | 'failed']>): void {
+  const failed = cases.filter(([, outcome]) => outcome === 'failed')
+  noteObservedTestRun(owner, { schema: 1, id, framework: 'unittest', selection, command: ['python3', '-m', 'unittest', selection], cwd: project, interpreter: 'python3', startedAt: Date.now(), durationMs: 2, counts: { passed: cases.length - failed.length, failed: failed.length, skipped: 0, errored: 0 }, cases: cases.map(([node, outcome]) => ({ id: node, outcome, ...(outcome === 'failed' ? { message: 'AssertionError: 5 != 4' } : {}) })), failures: failed.map(([node]) => node), outputTail: [], exitCode: failed.length ? 1 : 0, tree: null })
+}
+async function checksLine(agentId: string, claimed: string[]): Promise<string> {
+  const envelope = await buildCrewmateResultEnvelope({ agentId, status: 'completed', finalText: 'done', declared: { summary: 'done', checks: claimed } })
+  return formatEnvelopeBlock(envelope).split('\n').find(line => line.startsWith('checks:')) ?? '(no checks line)'
+}
+const kindsOf = (payloads: ReadonlyArray<{ kind: string }>): string => payloads.map(payload => payload.kind).join(',')
+const NORMALIZE = 'reconciledChecks and testCheckOf in src/crew/agent-results/normalize.ts; noteObservedTestRun in src/crew/agent-results/observedLedger.ts'
+const SETTLE = 'settledOf, observedPayloadsOf and observedDiagnosticsOf in src/crew/agent-results/observe.ts; noteObservedPayloads in src/crew/agent-results/observedLedger.ts'
+const PASS_ON = 'writtenPayloads, sentPayloads and renderCrewPayloads in src/crew/payloads/contracts.ts; passedOnRecordsOf in src/crew/agent-results/observe.ts'
+
+console.log('── a claimed check is shown with what stands behind it now ──')
+{
+  const agentId = 'acheck01'
+  const owner = processOwnerForLane(agentId)
+  await wrote(owner, join(project, 'src', 'a.ts'), null, 'export const A = 1\n')
+  ran(owner, 'run-1', 'all', [['t.A.x', 'passed'], ['t.A.y', 'passed']])
+  recordEvidence(project, { command: 'bun run typecheck', ok: true, scope: 'typecheck', coverage: 'typecheck' }, owner)
+  const fresh = await checksLine(agentId, ['unit tests', 'typecheck', 'lint'])
+  check('a check that passed after the last write reads observed, and a claim with no record reads declared', fresh === 'checks: unit tests:observed · typecheck:observed · lint:declared, no record', fresh, NORMALIZE)
+  await wrote(owner, join(project, 'src', 'b.ts'), null, 'export const B = 1\n')
+  const stale = await checksLine(agentId, ['unit tests', 'typecheck'])
+  check('once the helper writes a file after its checks passed, both read stale and name the file', stale === 'checks: unit tests:stale, written after it passed: src/b.ts · typecheck:stale, written after it passed: src/b.ts', stale, NORMALIZE)
+  await wrote(owner, join(scratch, 'note-outside-the-repository.md'), null, 'a note\n')
+  const outside = await checksLine(agentId, ['unit tests', 'typecheck'])
+  check('a later write outside the repository is not counted against a check', outside === stale && !outside.includes('note-outside-the-repository'), outside, NORMALIZE)
+  ran(owner, 'run-2', 'all', [['t.A.x', 'passed'], ['t.A.y', 'passed']])
+  recordEvidence(project, { command: 'bun run typecheck', ok: true, scope: 'typecheck', coverage: 'typecheck' }, owner)
+  const rerun = await checksLine(agentId, ['unit tests', 'typecheck'])
+  check('run again after the write, each check reads observed once: only the latest run of a command is listed', rerun === 'checks: unit tests:observed · typecheck:observed', rerun, NORMALIZE)
+}
+{
+  const agentId = 'acheck02'
+  const owner = processOwnerForLane(agentId)
+  await wrote(owner, join(project, 'src', 'c.ts'), null, 'export const C = 1\n')
+  ran(owner, 'run-3', 'all', [['t.A.x', 'failed'], ['t.A.y', 'passed'], ['t.A.z', 'failed']])
+  await wrote(owner, join(project, 'src', 'c.ts'), 'export const C = 1\n', 'export const C = 2\n')
+  ran(owner, 'run-4', 't.A.x', [['t.A.x', 'passed']])
+  const partly = await checksLine(agentId, ['unit tests'])
+  check('a full run that failed two tests is not answered by a later run that passes one of them: the claim reads failed', partly === 'checks: unit tests:failed', partly, NORMALIZE)
+  ran(owner, 'run-5', 't.A.z', [['t.A.z', 'passed'], ['t.A.x', 'passed']])
+  const mended = await checksLine(agentId, ['unit tests'])
+  check('a later run in which every failing test of the earlier run passes retires the earlier record', mended === 'checks: unit tests:observed', mended, NORMALIZE)
+}
+
+console.log('\n── the records of a helper stay as taken when it settled ──')
+const laneA = 'alanea01'
+{
+  const owner = processOwnerForLane(laneA)
+  const ledger = join(project, 'src', 'ledger.ts')
+  const clean = join(project, 'src', 'clean.ts')
+  const silent = join(project, 'src', 'silent.md')
+  await wrote(owner, ledger, LEDGER_BEFORE, LEDGER_AFTER)
+  await wrote(owner, clean, null, 'export const CLEAN = 2\n')
+  await wrote(owner, silent, null, 'a note no server reads\n')
+  await tick(20)
+  recordPublishedReport('typescript', { uri: ledger, diagnostics: [{ message: 'Expected 3 arguments, but got 2.', severity: 'Error', range: { start: { line: 1, character: 2 }, end: { line: 1, character: 5 } }, source: 'ts', code: '2554' }] }, 2)
+  recordPublishedReport('typescript', { uri: clean, diagnostics: [] }, 2)
+  ran(owner, 'run-77', 'all', [['test_ledger.LedgerTest.test_overdraft', 'failed'], ['test_ledger.LedgerTest.test_balance', 'passed']])
+  const atSettle = await settleObservedPayloads(laneA, { text: 'done' })
+  check('a helper that wrote, ran a test and had a server report settles with the three records', kindsOf(atSettle) === 'changed_symbols,test_results,diagnostics', kindsOf(atSettle), SETTLE)
+  releaseDiagnosticsWriter(owner, undefined)
+  await disposeOwnerProcesses(owner)
+  const asked = await observedDiagnosticsOf(laneA, ['src/ledger.ts', 'src/clean.ts', 'src/silent.md', 'src/elsewhere.ts'])
+  check('after teardown a fold reads the lane\'s diagnostics by agent id: the errors, the files a server checked and the files none did', asked !== null && asked.errors.length === 1 && asked.errors[0]!.path === 'src/ledger.ts' && asked.errors[0]!.line === 2 && asked.checked.join() === 'src/ledger.ts,src/clean.ts' && asked.unchecked.join() === 'src/silent.md,src/elsewhere.ts' && asked.source.join() === 'lsp-diagnostics:typescript', asked, SETTLE)
+  const onlyClean = await observedDiagnosticsOf(laneA, ['src/clean.ts'])
+  const onlySilent = await observedDiagnosticsOf(laneA, ['src/silent.md'])
+  check('asked about a clean file it answers no error; asked only about files no server checked it answers that nothing was taken', onlyClean !== null && onlyClean.errors.length === 0 && onlyClean.checked.join() === 'src/clean.ts' && onlySilent === null, { onlyClean, onlySilent }, SETTLE)
+  const later = new Date(Date.now() + 5000)
+  writeFileSync(ledger, LEDGER_BEFORE)
+  utimesSync(ledger, later, later)
+  noteObservedPayloads(laneA, [observedMergeVerdict({ record: 'fold-queue:1', laneId: 'lane-a', status: 'landed', target: 'main', commitSha: 'a'.repeat(40), verification: { state: 'diagnostics_clean', checked: 2, unchecked: 1 } })])
+  const afterFold = await settleObservedPayloads(laneA)
+  const same = (kind: string): boolean => JSON.stringify(atSettle.find(payload => payload.kind === kind)) === JSON.stringify(afterFold.find(payload => payload.kind === kind))
+  check('a verdict noted after the fold rewrote a file is added, and the helper\'s own records are not derived again from the rewritten tree', kindsOf(afterFold) === 'changed_symbols,test_results,diagnostics,merge_verdict' && same('changed_symbols') && same('diagnostics') && same('test_results'), { kinds: kindsOf(afterFold), symbols: same('changed_symbols'), diagnostics: same('diagnostics') }, SETTLE)
+  const rewritten = await observedDiagnosticsOf(laneA, ['src/ledger.ts', 'src/clean.ts'])
+  check('a file rewritten after its report no longer counts as checked, and its old error leaves the answer', rewritten !== null && rewritten.checked.join() === 'src/clean.ts' && rewritten.unchecked.join() === 'src/ledger.ts' && rewritten.errors.length === 0, rewritten, SETTLE)
+  const verdictLine = renderCrewPayloads(afterFold).split('\n').find(line => line.startsWith('[merge_verdict')) ?? ''
+  check('the verdict says what its diagnostics covered', verdictLine.includes('diagnostics clean in 2 of 3 changed files (no verify command)'), verdictLine, 'bodyLines in src/crew/payloads/contracts.ts')
+}
+{
+  const agentId = 'abudget1'
+  const owner = processOwnerForLane(agentId)
+  await wrote(owner, join(project, 'src', 'budget.ts'), null, 'export const BUDGET = 1\n')
+  for (const letter of ['a', 'b', 'c', 'd']) ran(owner, `run-${letter}`, `only-${letter}`, [[`t.B.${letter}`, 'failed']])
+  for (const generation of [1, 2, 3]) noteObservedPayloads(agentId, observedLeaseHandoffs({ record: `lease generation ${generation}`, paths: [`src/part-${generation}/`], fromAgent: 'main', toAgent: agentId, commitSha: null }))
+  noteObservedPayloads(agentId, [observedMergeVerdict({ record: 'fold-queue:2', laneId: 'budget', status: 'set_aside', reason: 'verify_failed', target: 'main', verification: { state: 'failed', command: 'make test', exitCode: 2 } })])
+  const kept = await settleObservedPayloads(agentId)
+  const count = (kind: string): number => kept.filter(payload => payload.kind === kind).length
+  check('when ten records compete for eight places the verdict and the work\'s own records stay and lease handoffs fall first', kept.length === 8 && count('merge_verdict') === 1 && count('changed_symbols') === 1 && count('test_results') === 4 && count('lease_handoff') === 2, kindsOf(kept), 'withinLimits in src/crew/agent-results/observe.ts')
+}
+
+console.log('\n── an agent passes on what Mercury observed without writing it ──')
+{
+  const main = processOwnerForLane(null)
+  await wrote(main, join(project, 'src', 'lead.ts'), 'export const LEAD = 1\n', 'export const LEAD = 2\nexport function leadOnly(): void {}\n')
+  const sources = { agentNamed: (name: string): string | null => (name === 'lane-a' ? laneA : name === 'self' || name === 'main' ? 'main' : name === 'idle' ? 'aidle001' : null), observedOf: passedOnRecordsOf }
+  const sent = await sentPayloads(['{"schema":1,"from":"lane-a","kinds":["changed_symbols","test_results"]}', '{"schema":1,"kind":"diagnostics","errors":[{"path":"src/a.ts","line":3,"message":"boom"}]}'], sources)
+  const delivered = sent.ok ? messageWithPayloads('Fix the failing test.', sent.payloads) : sent.reason
+  check('a from entry beside a written record: the written one arrives declared, the passed-on ones observed under a line that says whose they are', sent.ok && delivered.includes('[diagnostics declared] 1 error') && delivered.includes(`records Mercury observed of mercury://agent/${laneA}:`) && delivered.includes('[changed_symbols observed mercury://receipt/') && delivered.includes('[test_results observed mercury://test/run/run-77]') && delivered.includes('FAIL test_ledger.LedgerTest.test_overdraft') && !delivered.includes('[diagnostics observed'), delivered, PASS_ON)
+  const stored = sent.ok ? storedCrewPayloads(JSON.stringify(sent.payloads)) : []
+  check('stored and read back, the passed-on records keep their stamp, their source and their agent', stored.length === 3 && stored.filter(payload => payload.origin === 'observed' && payload.agent === laneA && payload.source.length > 0).length === 2 && renderCrewPayloads(stored) === (sent.ok ? renderCrewPayloads(sent.payloads) : ''), stored.map(payload => ({ kind: payload.kind, origin: payload.origin })), PASS_ON)
+  const own = await sentPayloads(['{"schema":1,"from":"self"}'], sources)
+  const ownText = own.ok ? renderCrewPayloads(own.payloads) : own.reason
+  check('the lead passes on its own work: the change against the committed copy it started from', own.ok && ownText.includes('records Mercury observed of mercury://agent/main:') && ownText.includes('src/lead.ts') && ownText.includes(' since ') && ownText.includes('+ export function leadOnly(): void'), ownText, PASS_ON)
+  const refusals: Array<[string, string, string[]]> = [
+    ['an agent with nothing recorded', '{"schema":1,"from":"idle"}', ['Mercury holds no observed record of idle', 'declared']],
+    ['a kind that agent has no record of', '{"schema":1,"from":"lane-a","kinds":["lease_handoff"]}', ['no observed lease_handoff of lane-a', 'it holds changed_symbols']],
+    ['a name no crewmate carries', '{"schema":1,"from":"nobody"}', ['no crewmate "nobody"', '"self" or "main"']],
+    ['a from entry that sets a stamp', '{"schema":1,"from":"lane-a","origin":"observed"}', ['payloads[0].origin', 'Mercury stamps origin itself']],
+    ['a written record that names an agent', '{"schema":1,"kind":"lease_handoff","paths":["a/"],"fromAgent":"x","toAgent":"y","commitSha":null,"agent":"lane-a"}', ['payloads[0].agent', 'Mercury stamps origin itself']],
+    ['a from entry with an unknown kind', '{"schema":1,"from":"lane-a","kinds":["vibes"]}', ['payloads[0].kinds[0]', 'A pass-on takes']],
+  ]
+  for (const [what, entry, words] of refusals) {
+    const refused = await sentPayloads([entry], sources)
+    check(`${what} is refused in words that say what to do`, !refused.ok && words.every(word => refused.reason.includes(word)), refused, PASS_ON)
+  }
+  const crowded = await sentPayloads(['{"schema":1,"from":"lane-a"}', ...Array.from({ length: 6 }, (_, index) => `{"schema":1,"kind":"lease_handoff","paths":["part-${index}/"],"fromAgent":"x","toAgent":"y","commitSha":null}`)], sources)
+  check('passed-on records count toward the limit, and the refusal says kinds narrows them', !crowded.ok && crowded.reason.includes('the limit is 8') && crowded.reason.includes('"kinds"'), crowded, PASS_ON)
+
+  const session = 'payloads-in-use-board'
+  const store = boardModule.open(join(scratch, 'board.sqlite'), session)
+  try {
+    const seat = (agentId: string, name: string) => ({ author: { sessionId: session, agentId, executionId: `run-${agentId}` }, name })
+    const lead = seat('main', 'main'), a = seat(laneA, 'lane-a'), b = seat('alaneb01', 'lane-b')
+    for (const each of [lead, a, b]) store.enroll(each)
+    let acting = a
+    const tool = boardModule.tool({ buildTool, principal: () => acting, paused: () => false, sessionOn: () => true, observedOf: passedOnRecordsOf }, () => store)
+    const post = async (id: string, text: string, entry: string): Promise<{ ok?: boolean; reason?: string }> => {
+      const input = tool.inputSchema.parse({ op: 'post', kind: 'result', clientOpId: id, text, payloads: [entry] })
+      const valid = await tool.validateInput!(input as never, {} as never)
+      if (!valid.result) return { ok: false, reason: valid.message }
+      return (await tool.call(input as never, { options: { tools: [] } } as never, (async () => ({ behavior: 'allow' })) as never, {} as never, undefined)).data as { ok?: boolean; reason?: string }
+    }
+    const own = await post('own', 'the signature change landed @lane-b', '{"schema":1,"from":"self"}')
+    const read = store.boundary(b, new Set())?.text ?? ''
+    check('a seat posts its own records with from self, and another seat reads them observed at its boundary', own.ok === true && read.includes(`records Mercury observed of mercury://agent/${laneA}:`) && read.includes('[changed_symbols observed') && read.includes('[test_results observed'), { own, read: read.slice(-500) }, `the post arm of call in src/crew/board/implementation.ts; ${PASS_ON}`)
+    acting = b
+    const empty = await post('empty', 'mine @main', '{"schema":1,"from":"self"}')
+    const unknown = await post('unknown', 'theirs @main', '{"schema":1,"from":"lane-q"}')
+    const events = store.read(lead, { since: 0 }).events
+    check('a seat with nothing recorded and a from that names no seat are refused, and neither post is stored', empty.ok === false && String(empty.reason).includes('Nothing was posted') && unknown.ok === false && String(unknown.reason).includes('no crewmate "lane-q"') && events.length === 1, { empty, unknown, stored: events.length }, 'the post arm of call in src/crew/board/implementation.ts')
+  } finally {
+    store.close()
+  }
+}
+
+console.log('\n── through the built product: the lead hands lane A\'s records to lane B ──')
+const built = distBuildInputs(ROOT)
+if (!existsSync(join(ROOT, 'dist', 'mercury.mjs')) || built.stale) {
+  check(`this part drives the built product and dist/mercury.mjs is ${existsSync(join(ROOT, 'dist', 'mercury.mjs')) ? `stale (${built.line})` : 'absent'} — run \`bun run build.ts\` in ${ROOT}, then run this proof again`, false)
+} else {
+  process.env.MERCURY_CONFIG_DIR = outerConfig
+  const MAKER = 'PIU-lane-A-brief'
+  const FIXER = 'PIU-lane-B-brief'
+  const HANDOFF = 'PIU-fix-what-lane-a-left'
+  const child = (said: string, turn: Record<string, unknown>): ScriptedTurn => ({ ...turn, whenSaid: said }) as ScriptedTurn
+  const lead = (turn: Record<string, unknown>): ScriptedTurn => ({ ...turn, whenSaid: 'PIU-go', model: LEAD_MODEL }) as ScriptedTurn
+  const world = await makeWorld('payloads-in-use', [
+    ...Array.from({ length: 6 }, () => child(HANDOFF, { kind: 'text', text: 'LANE-B-FIXED' })),
+    child(MAKER, { kind: 'tool_use', name: 'Read', id: 'piu-read', input: { file_path: 'src/ledger.ts' } }),
+    child(MAKER, { kind: 'tool_use', name: 'Edit', id: 'piu-edit', input: { file_path: 'src/ledger.ts', old_string: 'cents: number): number', new_string: 'cents: number, memo: string): number' } }),
+    child(MAKER, { kind: 'tool_use', name: 'Test', id: 'piu-test', input: { op: 'run', framework: 'unittest' } }),
+    ...Array.from({ length: 6 }, () => child(MAKER, { kind: 'text', text: 'LANE-A-DONE' })),
+    ...Array.from({ length: 6 }, () => child(FIXER, { kind: 'text', text: 'LANE-B-READY' })),
+    lead({ kind: 'tool_use', name: 'Crewmate', id: 'piu-launch-a', input: { name: 'lane-a', description: 'lane A', prompt: MAKER } }),
+    lead({ kind: 'tool_use', name: 'Crewmate', id: 'piu-launch-b', input: { name: 'lane-b', description: 'lane B', prompt: FIXER } }),
+    lead({ kind: 'tool_use', name: 'ResumeCrewmate', id: 'piu-resume', input: { to: 'lane-b', message: HANDOFF, payloads: ['{"schema":1,"from":"lane-a","kinds":["changed_symbols","test_results"]}'] } }),
+    lead({ kind: 'tool_use', name: 'ResumeCrewmate', id: 'piu-resume-unknown', input: { to: 'lane-b', message: 'PIU-never-sent', payloads: ['{"schema":1,"from":"lane-z"}'] } }),
+    lead({ kind: 'tool_use', name: 'CrewBoard', id: 'piu-post', input: { op: 'post', kind: 'result', clientOpId: 'piu-post-1', text: 'PIU-POST what lane-a left', payloads: ['{"schema":1,"from":"lane-a","kinds":["test_results"]}'] } }),
+    lead({ kind: 'tool_use', name: 'CrewBoard', id: 'piu-read-board', input: { op: 'read', since: 0 } }),
+    lead({ kind: 'text', text: 'LEAD-DONE' }),
+    ...Array.from({ length: 12 }, (): ScriptedTurn => ({ kind: 'text', text: 'FIXTURE-SPARE-TURN' })),
+  ])
+  mkdirSync(join(world.project, 'src'), { recursive: true })
+  writeFileSync(join(world.project, 'src', 'ledger.ts'), LEDGER_BEFORE)
+  writeFileSync(join(world.project, 'test_ledger.py'), 'import unittest\n\n\nclass LedgerTest(unittest.TestCase):\n    def test_balance(self):\n        self.assertEqual(2 + 2, 4)\n\n    def test_overdraft(self):\n        self.assertEqual(2 + 3, 4, "an overdraft must stop at the limit")\n\n\nif __name__ == "__main__":\n    unittest.main()\n')
+  const session = bootLead(world, ['--sovereign', '--session-id', randomUUID()], ['Crewmate', 'CrewBoard', 'SendMessage', 'ResumeCrewmate', 'Bash'])
+  try {
+    session.submit('PIU-go')
+    await session.waitFor('the lead settled', () => session.frames.filter(row => row.type === 'outcome').length >= 1)
+    const opening = (request: { body: unknown }): string => {
+      const first = ((request.body as { messages?: Array<{ role?: string; content?: unknown }> } | null)?.messages ?? []).find(item => item.role === 'user')
+      return first === undefined ? '' : typeof first.content === 'string' ? first.content : (first.content as Array<{ text?: string }>).map(part => part.text ?? '').join('\n')
+    }
+    const handedTo = (): string => world.fixture.messageRequests().find(request => opening(request).includes(FIXER) && request.raw.includes(HANDOFF) && request.raw.includes('records Mercury observed of'))?.raw ?? ''
+    for (let waited = 0; waited < 300 && handedTo() === ''; waited++) await tick(100)
+    const read = handedTo()
+    const resume = toolResultOf(world, 'piu-resume')
+    check('ResumeCrewmate with a from entry is accepted and the resumed helper reads lane A\'s records as observed, with the symbol that changed and the test that failed', resume !== null && !resume.isError && read.includes('records Mercury observed of mercury://agent/') && read.includes('[changed_symbols observed mercury://receipt/') && read.includes('postEntry(account: string, cents: number, memo: string): number') && read.includes('[test_results observed mercury://test/run/') && read.includes('test_ledger.LedgerTest.test_overdraft') && !read.includes('[diagnostics observed'), `resume: ${JSON.stringify(resume)?.slice(0, 200)}; lane B read: ${read.slice(read.indexOf(HANDOFF), read.indexOf(HANDOFF) + 500)}`, `call in src/tools/resume-crewmate/ResumeCrewmateTool.ts and payloadsSentBy in src/tools/send-message/crewAddress.ts; ${PASS_ON}`)
+    const unknown = toolResultOf(world, 'piu-resume-unknown')
+    check('a from that names no crewmate refuses the call and nothing reaches the helper', unknown !== null && unknown.isError && unknown.text.includes('no crewmate "lane-z"') && unknown.text.includes('Nothing was sent') && !world.fixture.messageRequests().some(request => opening(request).includes(FIXER) && request.raw.includes('PIU-never-sent')), JSON.stringify(unknown)?.slice(0, 300), 'call in src/tools/resume-crewmate/ResumeCrewmateTool.ts')
+    const posted = toolResultOf(world, 'piu-post')
+    let onBoard: Array<{ kind?: string; origin?: string; agent?: string; source?: string[]; failed?: number }> = []
+    try {
+      const events = (JSON.parse(toolResultOf(world, 'piu-read-board')?.text ?? '{}') as { events?: Array<{ text?: string; payloads?: typeof onBoard }> }).events ?? []
+      onBoard = events.find(event => String(event.text).startsWith('PIU-POST'))?.payloads ?? []
+    } catch (error) {
+      onBoard = []
+      console.log(`  the board read did not parse: ${String(error)}`)
+    }
+    check('a board post with a from entry stores the record observed, with its source and the agent it is of', posted !== null && !posted.isError && onBoard.length === 1 && onBoard[0]!.kind === 'test_results' && onBoard[0]!.origin === 'observed' && typeof onBoard[0]!.agent === 'string' && onBoard[0]!.agent !== '' && (onBoard[0]!.source ?? []).some(ref => ref.startsWith('mercury://test/run/')) && onBoard[0]!.failed === 1, { posted: posted?.text.slice(0, 160), onBoard }, 'the post arm of call in src/crew/board/implementation.ts; observedOf handed to the board tool in swarmTools, src/crew/board/seam.ts')
+  } catch (error) {
+    check('the journey ran to its end', false, String(error))
+  } finally {
+    await session.end()
+    await closeWorld(world)
+  }
+}
+
+console.log(`\n${checks} checks, ${failures} failures`)
+process.exit(failures === 0 ? 0 : 1)
