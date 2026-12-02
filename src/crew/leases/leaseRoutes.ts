@@ -58,8 +58,7 @@ function realThroughMissing(file: string): string {
     try {
       return path.join(realOf(current), ...tail)
     } catch (error) {
-      const code = errnoOf(error)
-      if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error
+      passedOver(error)
     }
     const parent = path.dirname(current)
     if (parent === current) return path.resolve(file)
@@ -72,8 +71,7 @@ function isDirectoryOnDisk(real: string): boolean {
   try {
     return lstatSync(real).isDirectory()
   } catch (error) {
-    const code = errnoOf(error)
-    if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error
+    passedOver(error)
     return false
   }
 }
@@ -124,11 +122,20 @@ function factsOf(absolute: string): PathFacts {
   }
   const known = pathFacts.get(absolute)
   if (known !== undefined) return known
-  const real = realThroughMissing(absolute)
-  const standing = isDirectoryOnDisk(real)
-  const facts = { real, directory: standing || absolute.endsWith(path.sep), routes: routesUnder(standing ? real : path.dirname(real)) }
+  const facts = factsOnDisk(absolute)
   pathFacts.set(absolute, facts)
   return facts
+}
+
+function factsOnDisk(absolute: string): PathFacts {
+  try {
+    const real = realThroughMissing(absolute)
+    const standing = isDirectoryOnDisk(real)
+    return { real, directory: standing || absolute.endsWith(path.sep), routes: routesUnder(standing ? real : path.dirname(real)) }
+  } catch (error) {
+    logForDebugging(`lease routes: ${absolute} could not be read on disk (${errnoOf(error) ?? String(error)}), so no lease store is consulted for it`)
+    return { real: path.resolve(absolute), directory: absolute.endsWith(path.sep), routes: [] }
+  }
 }
 
 export function storeRoutesOf(absolute: string): StoreRoute[] {

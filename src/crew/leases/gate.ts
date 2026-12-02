@@ -375,7 +375,14 @@ function lostRefusal(target: LeaseTarget, notice: LeaseNotice): LeaseRefusal {
 
 function insideScratchpad(absolute: string, scratchpad: (() => string) | undefined): boolean {
   if (scratchpad === undefined) return false
-  const rel = path.relative(scratchpad(), absolute)
+  let home: string
+  try {
+    home = scratchpad()
+  } catch (error) {
+    logForDebugging(`lease gate: this agent's scratchpad could not be told, so ${absolute} is read as outside it: ${String(error)}`)
+    return false
+  }
+  const rel = path.relative(home, absolute)
   return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
 }
 
@@ -519,14 +526,14 @@ export function leaseNoticeFor(root: string, holder: LeaseHolder): string | null
 
 export function leaseStoreFacts(directory: string): { file: string; leases: number; holders: number } | null {
   return atTheGate(() => {
-    const route = primaryStoreRoute(directory)
     try {
+      const route = primaryStoreRoute(directory)
       const handle = handleFor(route)
       if (handle === null) return null
       const counted = refreshed(handle).db.prepare('SELECT COUNT(*) AS leases, COUNT(DISTINCT session || char(0) || agent || char(0) || pid) AS holders FROM leases').get()
       return { file: route.file, leases: Number(counted?.leases ?? 0), holders: Number(counted?.holders ?? 0) }
     } catch (error) {
-      logForDebugging(`lease gate: ${route.file} could not be counted: ${String(error)}`)
+      logForDebugging(`lease gate: the leases of ${directory} could not be counted: ${String(error)}`)
       return null
     }
   })

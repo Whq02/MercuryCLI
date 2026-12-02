@@ -54,7 +54,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { entriesOf } from '../../platform/primitives/entriesOf.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
-import { leaseRefusalFor } from '../../crew/leases/door.js'
+import { leaseRefusalFor, type LeaseRefusal } from '../../crew/leases/door.js'
 
 
 const DANGEROUS_FILES: string[] = [
@@ -1151,7 +1151,13 @@ export function credentialStoreWriteRefusal(written: string, cwd: string, contex
 }
 
 export function leaseDenialForWrite(paths: readonly string[]): PermissionDenyDecision | null {
-  const refusal = leaseRefusalFor(getCwd(), paths)
+  let refusal: LeaseRefusal | null
+  try {
+    refusal = leaseRefusalFor(getCwd(), paths)
+  } catch (error) {
+    logForDebugging(`lease gate: the permission check could not test ${paths.join(', ')} against the leases; the write itself is tested again where its bytes land: ${error instanceof Error ? error.stack ?? error.message : String(error)}`, { level: 'error' })
+    return null
+  }
   return refusal === null ? null : deny(refusal.message, { type: 'lease', reason: refusal.message, refusal })
 }
 

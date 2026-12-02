@@ -11,6 +11,7 @@ import { inlineScriptOf, inlineScriptWrites } from '../../permissions/rules/shel
 import { sharesEarlierStage } from '../../permissions/rules/shell-protected-paths/listings.js'
 import { WRITERS, pipedPrinterOperands, writeOperands } from '../../permissions/rules/shell-protected-paths/words.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { gitExe } from '../../platform/git/gitExe.js'
 import { quote } from '../../platform/shell/bash/shellQuote.js'
 import { gitArgs, gitSubcommandIndex } from '../../platform/git/spawnArgs.js'
@@ -421,6 +422,15 @@ async function readsOnly(stage: ReadCommand, argv: readonly string[]): Promise<b
 }
 
 async function shellLeaseRefusal(command: string, powershell: boolean, cwd: string, depth = 0): Promise<LeaseRefusal | null> {
+  try {
+    return await refusalShownBy(command, powershell, cwd, depth)
+  } catch (error) {
+    logForDebugging(`lease floor: this command could not be read for the paths it writes, so no lease was tested for it: ${error instanceof Error ? error.stack ?? error.message : String(error)}`, { level: 'error' })
+    return null
+  }
+}
+
+async function refusalShownBy(command: string, powershell: boolean, cwd: string, depth: number): Promise<LeaseRefusal | null> {
   const read = await readForFloors(command, powershell, cwd)
   if (read === null) return null
   const shown = writesShownBy(read, cwd)
