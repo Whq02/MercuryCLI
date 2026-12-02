@@ -18,7 +18,7 @@ export function proofShapeReason(): string {
 export function isLoopbackUrl(url: string): boolean {
   try {
     const host = new URL(url).hostname.replace(/^\[|\]$/g, '')
-    return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host.startsWith('127.')
+    return host === 'localhost' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host)
   } catch (error) {
     passedOver(error)
     return false

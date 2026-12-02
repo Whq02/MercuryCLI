@@ -108,7 +108,7 @@ try {
     const account = mkdtempSync(join(scratch, 'account-'))
     mkdirSync(join(account, '.mercury'))
     const alias = join(scratch, `alias-${readdirSync(scratch).length}`)
-    symlinkSync(join(account, '.mercury'), alias, 'dir')
+    symlinkSync(join(account, '.mercury'), alias, 'junction')
     const base: Record<string, string> = { PATH: process.env.PATH ?? '', HOME: account, USERPROFILE: account, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_CONFIG_DIR: alias }
     const result = spawnSync(process.execPath, ['run', marked, FIXTURE, 'key'], { encoding: 'utf8', env: base, cwd: scratch })
     const out = JSON.parse(result.stdout.trim().split('\n').pop() ?? '{}') as Outcome
