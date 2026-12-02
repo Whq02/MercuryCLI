@@ -111,18 +111,18 @@ console.log('\n=== items 3: mercury://agent/<id>?child=report (canonical project
   check('detail view advertises ?child=report', detail.state === 'ok' && (detail.resource.children ?? []).some(c => c.ref.endsWith('?child=report')), `state=${detail.state}; the detail branch of agentAdapter.resolve in src/integrations/resources/adapters/agent.ts must list the ?child=report child`)
 
   const env: CrewmateResultEnvelope = {
-    version: 1,
+    version: 2,
     agentId: 'ag-done',
     status: 'completed',
     summary: 's',
     findings: [],
     changedPaths: [],
     failedAttempts: 0,
-    artifacts: [],
     checks: [],
     unresolved: [],
     fullOutputRef: 'mercury://agent/ag-done',
-  } as unknown as CrewmateResultEnvelope
+    payloads: [],
+  }
   check('envelope advertises ?child=report', formatEnvelopeBlock(env).includes('mercury://agent/ag-done?child=report'), 'formatEnvelopeBlock in src/crew/agent-results/normalize.ts must print the fullOutputRef followed by ?child=report')
 }
 

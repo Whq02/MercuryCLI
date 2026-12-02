@@ -190,6 +190,18 @@ console.log('\n── a cited line is attached only where the citing agent\'s ow
   check('a range that ends in line 0 is passed over and the report\'s other citations stand', asking.found && asking.at('gone.ts') === undefined && asking.at('src/ledger.ts')?.text?.split('\n').length === 3, asking.whole.slice(0, 400), 'citationsIn in src/crew/agent-results/citations.ts')
   const answering = await citedBy('aciter02', { ...rules, mode: 'sovereign' })
   check('under a posture that answers its own asks the agent\'s Read runs unasked, so those lines are attached, and a deny still stands', answering.at('.env.local')?.text === 'ENV-SECRET=1' && answering.at('src/asked.ts')?.text === 'export const ASKED = 1' && answering.at('src/leak.ts')?.text === 'OUTSIDE-SECRET-1\nOUTSIDE-SECRET-2' && answering.at('config/denied.key')?.unresolved?.includes('is refused') === true, answering.whole.slice(0, 600), CITED)
+  const citers = { agentNamed: (name: string): string | null => (name === 'citer' ? 'aciter01' : null), observedOf: passedOnRecordsOf }
+  const byReference = async (): Promise<string> => {
+    const sent = await sentPayloads(['{"schema":1,"from":"citer","kinds":["cited_source"]}'], citers)
+    return sent.ok ? renderCrewPayloads(sent.payloads) : `refused: ${sent.reason}`
+  }
+  const handedOn = await byReference()
+  check('the lines Mercury read back for a report pass on by reference, observed, under the line that says whose they are', handedOn.includes('records Mercury observed of mercury://agent/aciter01:') && handedOn.includes('[cited_source observed mercury://agent/aciter01?child=report]') && handedOn.includes('1| export const PLAIN = 1') && handedOn.includes('src/leak.ts:1-2 unresolved:') && !handedOn.includes('has changed since'), handedOn, `passedOnRecordsOf in src/crew/agent-results/observe.ts; ${CITED}`)
+  writeFileSync(join(project, 'src', 'plain.ts'), 'export const PLAIN = 2\n')
+  const afterTheChange = await byReference()
+  check('once a cited file has changed, the passed-on citation says so beside the lines as they were taken, and an unchanged file says nothing', /src\/plain\.ts:1 sha256 [a-f0-9]{12} \(the file has changed since these lines were taken\)/.test(afterTheChange) && afterTheChange.includes('1| export const PLAIN = 1') && /src\/ledger\.ts:1-3 sha256 [a-f0-9]{12}\n/.test(afterTheChange), afterTheChange, 'citedAsOfNow in src/crew/agent-results/observe.ts; bodyLines in src/crew/payloads/contracts.ts')
+  const amended = await settleObservedPayloads('aciter01')
+  check('a later settle with no new report keeps the citations the helper\'s result carried', amended.some(payload => payload.kind === 'cited_source'), kindsOf(amended), 'observedPayloadsOf in src/crew/agent-results/observe.ts')
 }
 
 console.log('\n── an agent passes on what Mercury observed without writing it ──')

@@ -96,7 +96,7 @@ const bodies = {
     ...head,
     kind: z.literal('cited_source'),
     citations: z.array(z.union([
-      z.strictObject({ path: citedPath, lineRange, sha256, text: z.string().max(CREW_PAYLOAD_BOUNDS.citedLines * (CREW_PAYLOAD_BOUNDS.citedLineChars + 2)), omittedLines: count.optional() }),
+      z.strictObject({ path: citedPath, lineRange, sha256, text: z.string().max(CREW_PAYLOAD_BOUNDS.citedLines * (CREW_PAYLOAD_BOUNDS.citedLineChars + 2)), omittedLines: count.optional(), changedSince: z.literal(true).optional() }),
       z.strictObject({ path: citedPath, lineRange, unresolved: z.string().min(1).max(200) }),
     ])).min(1).max(CREW_PAYLOAD_BOUNDS.citations),
     omittedCitations: count.optional(),
@@ -139,7 +139,7 @@ const KIND_FIELDS: Record<CrewPayloadKind, string> = {
   diagnostics: '{errors: [{path, line, code?, message, source?}], checked?, unchecked?}',
   lease_handoff: '{paths, fromAgent, toAgent, commitSha}',
   merge_verdict: '{laneId, status: landed|set_aside|merge_blocked, reason?, target?, baseSha?, laneTip?, commitSha?, laneBranch?, stage?, conflicts?: [{path, regions?}], paths?, verification?: {state: verified|unverified|diagnostics_clean|failed|timed_out, command?, exitCode?, durationMs?, diagnostics?, checked?, unchecked?}, next?}',
-  cited_source: '{citations: [{path, lineRange: [first, last], sha256, text} or {path, lineRange, unresolved}]}',
+  cited_source: '{citations: [{path, lineRange: [first, last], sha256, text, changedSince?: true} or {path, lineRange, unresolved}]}',
 }
 
 const UNDERSTOOD = `this Mercury understands schema ${CREW_PAYLOAD_SCHEMA} with kinds ${CREW_PAYLOAD_KINDS.join(', ')}`
@@ -313,7 +313,7 @@ function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
         ...payload.citations.flatMap(cited => {
           const where = `  ${cited.path}:${cited.lineRange[0]}${cited.lineRange[1] === cited.lineRange[0] ? '' : `-${cited.lineRange[1]}`}`
           if ('unresolved' in cited) return [`${where} unresolved: ${cited.unresolved}`]
-          return [`${where} sha256 ${short(cited.sha256, 12)}`, ...cited.text.split('\n').map((line, index) => `    ${cited.lineRange[0] + index}| ${line}`), ...more(cited.omittedLines, 'lines').map(row => `  ${row}`)]
+          return [`${where} sha256 ${short(cited.sha256, 12)}${cited.changedSince ? ' (the file has changed since these lines were taken)' : ''}`, ...cited.text.split('\n').map((line, index) => `    ${cited.lineRange[0] + index}| ${line}`), ...more(cited.omittedLines, 'lines').map(row => `  ${row}`)]
         }),
         ...more(payload.omittedCitations, 'citations'),
       ],

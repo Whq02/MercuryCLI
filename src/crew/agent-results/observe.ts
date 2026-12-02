@@ -12,13 +12,13 @@ import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { receiptCursor, receiptsFor } from '../../tools/engines/change-transaction/receipts.js'
 import { CREW_PAYLOAD_LIMITS, type CrewPayload, type CrewPayloadKind, type ObservedPayload } from '../payloads/contracts.js'
-import { observedChangedSymbols, observedCitedSource, observedDiagnostics, observedOf, repositoryPath, type ChangedFileFact, type DiagnosticFact } from '../payloads/observed.js'
+import { observedChangedSymbols, observedCitedSource, observedDiagnostics, observedOf, repositoryPath, type ChangedFileFact, type CitationFact, type DiagnosticFact } from '../payloads/observed.js'
 import { readCrewmateMetadata } from '../../sessions/transcripts/paths.js'
 import { asAgentId } from '../../sessions/transcripts/ids.js'
 import { MAIN_THREAD_AGENT } from '../../sessions/notices/unreadLedger.js'
 import type { ToolPermissionContext } from '../../tools/kit/tool.js'
 import { citedSourceOf } from './citations.js'
-import { contentBeforeFirstWrite, keepSettledRecords, notedPayloads, observedTestRuns, observedVersion, settledRecords, type CheckedFile, type SettledRecords } from './observedLedger.js'
+import { citationsTaken, contentBeforeFirstWrite, keepCitations, keepSettledRecords, notedPayloads, observedTestRuns, observedVersion, settledRecords, type CheckedFile, type SettledRecords } from './observedLedger.js'
 import { symbolChanges, symbolsOf } from './symbols.js'
 
 const CHANGED_FILES_READ = 64
@@ -152,7 +152,25 @@ type SaidResult = { text: string; permission?: ToolPermissionContext }
 async function citedSourceFor(agentId: string, owner: OwnerKey, said: SaidResult, changed: readonly ChangedFile[]): Promise<ObservedPayload<'cited_source'> | null> {
   const workspace = parseOwnerKey(owner).workspace
   const launch = await readCrewmateMetadata(asAgentId(agentId))
-  return observedCitedSource(`mercury://agent/${agentId}?child=report`, await citedSourceOf(said.text, launch?.worktreePath ?? launch?.cwd ?? workspace, said.permission, changed.map(file => file.absolute)))
+  const record = `mercury://agent/${agentId}?child=report`
+  const taken = await citedSourceOf(said.text, launch?.worktreePath ?? launch?.cwd ?? workspace, said.permission, changed.map(file => file.absolute))
+  keepCitations(owner, record, taken)
+  return observedCitedSource(record, taken.map(citation => citation.fact))
+}
+
+async function citedAsOfNow(owner: OwnerKey): Promise<ObservedPayload<'cited_source'> | null> {
+  const taken = citationsTaken(owner)
+  if (taken === null) return null
+  const facts: CitationFact[] = []
+  for (const { fact, file } of taken.citations) {
+    if ('unresolved' in fact || file === null) {
+      facts.push(fact)
+      continue
+    }
+    const bytes = await bytesOf(file).catch(passedOverAs(null))
+    facts.push({ ...fact, changedSince: bytes === null || createHash('sha256').update(bytes).digest('hex') !== fact.sha256 })
+  }
+  return observedCitedSource(taken.record, facts)
 }
 
 async function settledOf(agentId: string, owner: OwnerKey, changed: readonly ChangedFile[]): Promise<SettledRecords> {
@@ -173,7 +191,7 @@ export async function observedPayloadsOf(agentId: string, said?: SaidResult): Pr
   const owner = processOwnerForLane(agentId)
   const changed = (await part('the changed files', agentId, () => changedFilesOf(owner))) ?? []
   const settled = await settledOf(agentId, owner, changed)
-  const cited = said === undefined ? null : await part('cited_source', agentId, () => citedSourceFor(agentId, owner, said, changed))
+  const cited = await part('cited_source', agentId, () => (said === undefined ? citedAsOfNow(owner) : citedSourceFor(agentId, owner, said, changed)))
   return withinLimits([...settled.payloads, ...notedPayloads(owner), ...(cited === null ? [] : [cited])])
 }
 
@@ -185,7 +203,8 @@ export async function passedOnRecordsOf(agentId: string): Promise<ObservedPayloa
   const owner = processOwnerForLane(agentId === MAIN_THREAD_AGENT ? null : agentId)
   const changed = (await part('the changed files', agentId, () => changedFilesOf(owner))) ?? []
   const settled = (await part('the records to pass on', agentId, () => settledOf(agentId, owner, changed))) ?? { payloads: [], diagnostics: null }
-  return observedOf(agentId, withinLimits([...settled.payloads, ...notedPayloads(owner)]))
+  const cited = await part('cited_source', agentId, () => citedAsOfNow(owner))
+  return observedOf(agentId, withinLimits([...settled.payloads, ...notedPayloads(owner), ...(cited === null ? [] : [cited])]))
 }
 
 type LaneDiagnostics = { source: string[]; errors: DiagnosticFact[]; checked: string[]; unchecked: string[] }

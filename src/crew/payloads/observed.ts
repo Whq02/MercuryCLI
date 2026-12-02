@@ -262,7 +262,7 @@ export function observedMergeVerdict(verdict: MergeVerdictFact): ObservedPayload
 }
 
 export type CitationFact =
-  | { path: string; lineRange: [number, number]; sha256: string; lines: readonly string[]; omittedLines: number }
+  | { path: string; lineRange: [number, number]; sha256: string; lines: readonly string[]; omittedLines: number; changedSince?: boolean }
   | { path: string; lineRange: [number, number]; unresolved: string }
 
 export function observedCitedSource(record: string, cited: readonly CitationFact[]): ObservedPayload<'cited_source'> | null {
@@ -279,6 +279,7 @@ export function observedCitedSource(record: string, cited: readonly CitationFact
             sha256: citation.sha256,
             text: citation.lines.slice(0, CREW_PAYLOAD_BOUNDS.citedLines).map(line => clip(line.replace(/[\r\n]+$/, ''), CREW_PAYLOAD_BOUNDS.citedLineChars)).join('\n'),
             ...(citation.omittedLines > 0 ? { omittedLines: citation.omittedLines } : {}),
+            ...(citation.changedSince ? { changedSince: true as const } : {}),
           }),
       ...(cited.length > shown.length ? { omittedCitations: cited.length - shown.length } : {}),
     })
