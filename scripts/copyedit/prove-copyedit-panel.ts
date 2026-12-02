@@ -1,0 +1,168 @@
+#!/usr/bin/env bun
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { KEY, mountOffscreen, pinScratchHome, releaseScratchHome, settle, waitFor } from '../lib/settingsPopupHarness.ts'
+import { AIR_8, MAC_48, reporter } from './fixtures/world.ts'
+
+const argAfter = (flag: string): string | undefined => {
+  const at = process.argv.indexOf(flag)
+  return at >= 0 ? process.argv[at + 1] : undefined
+}
+const FRAMES = argAfter('--frames')
+if (FRAMES !== undefined) mkdirSync(FRAMES, { recursive: true })
+const home = pinScratchHome('copyedit-panel')
+process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+const { check, section, done } = reporter('change the panel in src/screen/copyedit/CopyeditPanel.tsx, its rows in src/screen/copyedit/copyeditRows.ts or its facts in src/screen/copyedit/copyeditFacts.ts')
+
+const React = await import('react')
+const h = React.createElement
+const { enableConfigs, getGlobalConfig } = await import('../../src/platform/settings/config.ts')
+enableConfigs()
+const { Box } = await import('../../src/screen/themedRenderer.ts')
+const { AppStateProvider } = await import('../../src/screen/app-state/AppState.tsx')
+const { ThemeProvider } = await import('../../src/screen/theme/ThemeProvider.tsx')
+const { CopyeditPanel } = await import('../../src/screen/copyedit/CopyeditPanel.tsx')
+const { readCopyeditFacts } = await import('../../src/screen/copyedit/copyeditFacts.ts')
+const { COPYEDIT_ROWS } = await import('../../src/tools/copyedit/engines/table.ts')
+const { copyeditFit } = await import('../../src/tools/copyedit/engines/local/fit.ts')
+type Row = import('../../src/tools/copyedit/engine.ts').CopyeditEngineRow
+type LocalRow = import('../../src/tools/copyedit/engine.ts').CopyeditLocalRow
+type FileState = import('../../src/tools/copyedit/engines/local/files.ts').CopyeditFileState
+
+const bank = join(home, 'mercury-model-bank')
+const web: Row = { kind: 'web', id: 'fixture-web', label: 'Fixture rewriter · fluency', sentTo: 'example.test, run with a partner', open: () => ({ rewrite: async () => ({ ok: false, sentence: 'Unused.' }), close: async () => {} }) }
+const local = COPYEDIT_ROWS.filter((row): row is LocalRow => row.kind === 'local')
+const rows: Row[] = [...local, web]
+const q8 = local.find(row => row.file.includes('Q8_0'))!
+const q6 = local.find(row => row.file.includes('Q6_K'))!
+const smallest = local.find(row => row.file.includes('IQ2_XS'))!
+const light = local.find(row => row.group === 'light')!
+const save = (name: string, columns: number, lines: string[]): void => {
+  if (FRAMES !== undefined) writeFileSync(join(FRAMES, `${name}-${columns}.txt`), lines.map(line => line.replace(/\s+$/, '')).join('\n') + '\n')
+}
+const shell = (columns: number, rowsTall: number, child: unknown): unknown => h(AppStateProvider as never, {}, h(ThemeProvider as never, {}, h(Box, { flexDirection: 'column', width: columns, height: rowsTall, justifyContent: 'center' }, child as never)))
+type World = { sent: string[]; installed: string[]; remembered: string[]; closed: Array<string | undefined>; states: Record<string, FileState>; on?: string }
+const world = (states: Record<string, FileState>, on?: string): World => ({ sent: [], installed: [], remembered: [], closed: [], states, ...(on !== undefined ? { on } : {}) })
+const io = (machine: typeof MAC_48, w: World) => ({
+  facts: () => readCopyeditFacts({ rows, machine, bank, on: w.on, state: (row: LocalRow) => w.states[row.id] ?? 'absent' }),
+  install: async (row: LocalRow) => {
+    w.installed.push(row.id)
+    w.states[row.id] = 'ready'
+  },
+  send: async (words: string) => {
+    w.sent.push(words)
+    return { state: 'accepted' as const }
+  },
+  remember: (id: string) => {
+    w.remembered.push(id)
+  },
+})
+const open = async (machine: typeof MAC_48, w: World, columns: number, tall: number) => {
+  const m = await mountOffscreen(shell(columns, tall, h(CopyeditPanel as never, { onDone: (words?: string) => { w.closed.push(words) }, io: io(machine, w) } as never)), columns, tall)
+  await waitFor(() => m.lines().some(line => line.includes(q8.label)), 10_000)
+  await settle(200)
+  return m
+}
+const flat = (lines: string[]): string => lines.map(line => line.replace(/[│╭╮╰╯─]/g, ' ').replace(/\s+/g, ' ').trim()).join('\n')
+const lineOf = (lines: string[], label: string): string => flat(lines).split('\n').find(line => line.includes(label)) ?? ''
+const press = async (m: { push: (data: string) => void }, key: string, times = 1): Promise<void> => {
+  for (let at = 0; at < times; at++) {
+    m.push(key)
+    await settle(120)
+  }
+}
+
+section('a large machine (48 GB): rows with size, memory, fit and state; the best fit marked')
+for (const [columns, tall] of [[140, 44], [100, 30]] as const) {
+  const w = world({ [q8.id]: 'ready', [q6.id]: 'unchecked' }, q8.id)
+  const m = await open(MAC_48, w, columns, tall)
+  const lines = m.lines()
+  save('large', columns, lines)
+  const text = flat(lines)
+  check(`${columns} wide: the panel is Mercury · copyedit`, text.includes('Mercury · copyedit'), text.slice(0, 300))
+  check(`${columns} wide: it shows this machine's memory`, /48(\.0)? GiB memory/.test(text) && /37\.4 GiB/.test(text), text.slice(0, 400))
+  check(`${columns} wide: it says Copyedit is on and with which engine`, new RegExp(`Copyedit is on[^\\n]*${q8.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(text), text.slice(0, 400))
+  for (const row of local) {
+    const line = lineOf(lines, row.label)
+    check(`${columns} wide: ${row.label} shows its size on disk and that it fits`, line.includes(row.label) && /\d+(\.\d)? GB/.test(line) && /\bfits\b/.test(line) && !/does not fit/.test(line), line)
+  }
+  check(`${columns} wide: the downloaded row says so`, /\bdownloaded\b/.test(lineOf(lines, q8.label)) && !/not downloaded/.test(lineOf(lines, q8.label)), lineOf(lines, q8.label))
+  check(`${columns} wide: a row whose file is not there says not downloaded`, /not downloaded/.test(lineOf(lines, smallest.label)), lineOf(lines, smallest.label))
+  check(`${columns} wide: a file found in the Bank and not yet checked says so`, /in the Bank/.test(lineOf(lines, q6.label)), lineOf(lines, q6.label))
+  check(`${columns} wide: the best fit is marked on Q8_0 and nowhere else`, /best fit/.test(lineOf(lines, q8.label)) && text.split('best fit').length === 2, lineOf(lines, q8.label))
+  check(`${columns} wide: the web row says no download, a connection, and where the text is sent`, /no download/.test(text) && /needs a connection/.test(text) && /your text is sent to example\.test, run with a partner/.test(text), lineOf(lines, web.label))
+  check(`${columns} wide: a row turns Copyedit off`, /Off/.test(text) && /turn Copyedit off/i.test(text), text.slice(-500))
+  check(`${columns} wide: the focused row's card says the memory it needs`, /needs \d+(\.\d)? GiB/.test(text), text)
+  m.unmount()
+}
+
+section('a small machine (8 GB): what does not fit says so, the best fit moves')
+{
+  const w = world({})
+  const m = await open(AIR_8, w, 120, 40)
+  const lines = m.lines()
+  save('small', 120, lines)
+  const text = flat(lines)
+  check('it shows 8 GiB and what a model can use', /8(\.0)? GiB memory/.test(text) && /5\.3 GiB/.test(text), text.slice(0, 400))
+  check('it says Copyedit is off', /Copyedit is off/.test(text), text.slice(0, 400))
+  check('Q8_0 does not fit', /does not fit/.test(lineOf(lines, q8.label)), lineOf(lines, q8.label))
+  check('the smallest humanizer fits and is the best fit', /\bfits\b/.test(lineOf(lines, smallest.label)) && /best fit/.test(lineOf(lines, smallest.label)), lineOf(lines, smallest.label))
+  check('the light humanizer fits', /\bfits\b/.test(lineOf(lines, light.label)) && !/does not fit/.test(lineOf(lines, light.label)), lineOf(lines, light.label))
+  check('the cursor opens on the best fit', lineOf(lines, smallest.label).includes('❯') || /^[›❯>]/.test(lineOf(lines, smallest.label)), lineOf(lines, smallest.label))
+
+  section('enter on a row that needs a download asks once, with its size and where it goes')
+  await press(m, KEY.enter)
+  const ask = flat(m.lines())
+  save('ask', 120, m.lines())
+  check('the ask names the size and the folder', /3\.9 GB/.test(ask) && ask.includes(join(bank, 'jialinyyzz--humanizer')), ask.slice(-700))
+  check('nothing was downloaded or sent yet', w.installed.length === 0 && w.sent.length === 0)
+  await press(m, KEY.esc)
+  check('esc at the ask goes back: nothing downloaded, nothing sent, the panel still open', w.installed.length === 0 && w.sent.length === 0 && w.closed.length === 0 && flat(m.lines()).includes(q8.label))
+  await press(m, KEY.enter)
+  await press(m, KEY.enter)
+  await waitFor(() => w.sent.length > 0, 5000)
+  check('enter twice downloads it once', w.installed.join() === smallest.id, w.installed.join())
+  check('the pick is remembered', w.remembered.join() === smallest.id, w.remembered.join())
+  check('the session is told to use it', w.sent.join() === `/copyedit use ${smallest.id}`, w.sent.join())
+  check('the panel closes', w.closed.length === 1)
+  m.unmount()
+}
+
+section('enter on a row that does not fit: the fit\'s sentence, nothing downloaded')
+{
+  const w = world({})
+  const m = await open(AIR_8, w, 120, 40)
+  const first = flat(m.lines()).split('\n').findIndex(line => line.includes(q8.label))
+  const at = flat(m.lines()).split('\n').findIndex(line => line.includes(smallest.label))
+  await press(m, KEY.up, at - first)
+  await press(m, KEY.enter)
+  const text = flat(m.lines()).replace(/\n/g, ' ')
+  check('the panel says the fit\'s sentence', text.includes(copyeditFit(q8, AIR_8).sentence.slice(0, 40)), text.slice(-600))
+  check('nothing was downloaded, sent or remembered', w.installed.length === 0 && w.sent.length === 0 && w.remembered.length === 0)
+
+  section('escape leaves everything as it was')
+  await press(m, KEY.esc)
+  check('the panel closes with nothing sent, remembered or downloaded', w.closed.length === 1 && w.sent.length === 0 && w.remembered.length === 0 && w.installed.length === 0)
+  check('the settings hold no engine', getGlobalConfig().copyeditEngine === undefined, String(getGlobalConfig().copyeditEngine))
+  m.unmount()
+}
+
+section('enter on a downloaded row picks it at once; the off row turns Copyedit off')
+{
+  const w = world({ [q8.id]: 'ready' })
+  const m = await open(MAC_48, w, 120, 40)
+  await press(m, KEY.enter)
+  await waitFor(() => w.sent.length > 0, 5000)
+  check('no ask, no download: the session is told to use it', w.installed.length === 0 && w.sent.join() === `/copyedit use ${q8.id}` && w.remembered.join() === q8.id, JSON.stringify(w))
+  m.unmount()
+  const again = world({ [q8.id]: 'ready' }, q8.id)
+  const n = await open(MAC_48, again, 120, 40)
+  await press(n, KEY.down, rows.length)
+  await press(n, KEY.enter)
+  await waitFor(() => again.sent.length > 0, 5000)
+  check('the off row tells the session to turn it off and keeps the remembered engine', again.sent.join() === '/copyedit off' && again.remembered.length === 0 && again.closed.length === 1, JSON.stringify(again))
+  n.unmount()
+}
+
+await releaseScratchHome(home)
+done('prove-copyedit-panel')
