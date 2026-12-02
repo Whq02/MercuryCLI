@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gate-class: pure
+# gate-class: cpu
 # gate-env: MERCURY_BROWSER_CACHE_DIR MERCURY_BROWSER_PATH
 # gate-watch: src/commands/extensions/** src/integrations/event-hooks/** src/integrations/extensions/**
 # gate-watch: scripts/lib/captureDriver.ts
