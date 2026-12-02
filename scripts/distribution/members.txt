@@ -7,6 +7,5 @@ prove-headless-image.ts
 prove-json-query-pack.ts
 prove-no-os-sandbox.ts
 prove-notice-stamp.ts
-prove-readme-author.ts
 prove-release-documents.ts
 prove-winget-manifest.ts
