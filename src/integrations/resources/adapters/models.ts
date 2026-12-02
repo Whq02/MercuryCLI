@@ -64,7 +64,7 @@ export interface KnownModelsReference {
   providers: KnownProviderPage[]
 }
 
-const SIGN_IN_FAMILIES = ['anthropic', 'openai', 'zai', 'moonshot', 'deepseek', 'xai', 'meta', 'mistral', 'gemini', 'openrouter', 'huggingface', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'orcarouter', 'melious', 'cerebras', 'fireworks', 'qwen', 'devin'] as const
+const SIGN_IN_FAMILIES = ['anthropic', 'openai', 'zai', 'moonshot', 'deepseek', 'xai', 'meta', 'mistral', 'gemini', 'openrouter', 'huggingface', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'orcarouter', 'melious', 'cerebras', 'fireworks', 'qwen', 'devin', 'bedrock'] as const
 
 function windowWords(tokens: number, local = false): string {
   if (local && tokens > 0 && tokens % 1024 === 0) return `${contextWindowLabel(tokens, null, false, true)} window`
@@ -188,6 +188,10 @@ async function listFactsOf(route: string, env: NodeJS.ProcessEnv = hostEnv()): P
       const snapshot = getCachedNousCatalogue(env)
       if (snapshot && snapshot.fetchedAtMs > 0 && snapshot.models.length > 0) return { kind: 'live', count: snapshot.models.length, readAt: stamp(snapshot.fetchedAtMs) }
       return { kind: 'unread', ...(snapshot?.lastError !== undefined ? { error: snapshot.lastError } : {}) }
+    }
+    case 'bedrock': {
+      const { BEDROCK_LIST_WORDS } = await import('../../../models/roads/bedrock/bedrockCatalogue.js')
+      return { kind: 'static', words: BEDROCK_LIST_WORDS }
     }
     case 'local':
       return { kind: 'static', words: 'the models the local server lists (discovered, not a provider catalogue)' }
@@ -347,6 +351,8 @@ export async function knownModelsReference(): Promise<KnownModelsReference> {
   providers.push({ provider: 'cerebras', providerName: providerDisplayName('cerebras'), familyWord: 'cerebras', models: CEREBRAS_DISPLAY_PINS.map(pin => ({ id: cerebrasQualifiedId(pin.id), displayName: pin.displayName })) })
   const { FIREWORKS_DISPLAY_PINS, fireworksQualifiedId } = await import('../../../models/facts/pins/fireworksPins.js')
   providers.push({ provider: 'fireworks', providerName: providerDisplayName('fireworks'), familyWord: 'fireworks', models: FIREWORKS_DISPLAY_PINS.map(pin => ({ id: fireworksQualifiedId(pin.id), displayName: pin.displayName })) })
+  const { BEDROCK_DISPLAY_PINS, bedrockQualifiedId } = await import('../../../models/facts/pins/bedrockPins.js')
+  providers.push({ provider: 'bedrock', providerName: providerDisplayName('bedrock'), familyWord: 'bedrock', models: BEDROCK_DISPLAY_PINS.map(pin => ({ id: bedrockQualifiedId(pin.id), displayName: pin.displayName })) })
   return { version: MERCURY_VERSION, providers }
 }
 

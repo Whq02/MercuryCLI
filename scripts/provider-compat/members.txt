@@ -3,6 +3,7 @@ prove-anthropic-catalogue.ts
 prove-anthropic-own-road.ts
 prove-auth-honesty.ts
 prove-auth-journeys.ts
+prove-bedrock-wire.ts
 prove-busy-retry-ladder.ts
 prove-carrier-capability-truth.ts
 prove-catalogue-failure-backoff.ts

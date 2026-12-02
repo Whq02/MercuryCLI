@@ -27,6 +27,7 @@ export type LoginFamilyValue =
   | 'fireworks'
   | 'qwen'
   | 'devin'
+  | 'bedrock'
 
 export const TENSORFOLD_FAMILY_VALUE = 'tensorfold'
 
@@ -95,6 +96,7 @@ export function loginFamilyRows({ engineLegs, tensorfold }: { engineLegs: boolea
           { label: 'Fireworks — API key', value: 'fireworks' as const },
           { label: 'Qwen — QwenCloud or Model Studio API key', value: 'qwen' as const },
           { label: 'Devin — browser sign-in or API key', value: 'devin' as const },
+          { label: 'Amazon Bedrock — API key', value: 'bedrock' as const },
           { label: 'OpenCode Zen — API key', value: 'zen' as const },
           ...configuredCompatEndpoints().filter(endpoint => endpoint.named).map(endpoint => ({ label: `${endpoint.label} (${endpoint.name}) — ${cachedCompatCatalogue(endpoint)?.error || compatEndpointPodTerminated(endpoint) ? 'server is not answering · retry or remove in /model' : 'endpoint API key'}`, value: `compat/${endpoint.name}` as const })),
         ]
@@ -150,6 +152,7 @@ export const KEY_PAGES: Record<KeyFamilyValue, string> = {
   cerebras: 'cloud.cerebras.ai',
   fireworks: 'app.fireworks.ai/api-keys',
   qwen: 'modelstudio.alibabacloud.com',
+  bedrock: 'console.aws.amazon.com/bedrock',
 }
 
 export const KEY_FAMILIES: KeyFamilyValue[] = keysOf(KEY_PAGES)
@@ -189,6 +192,7 @@ export function loginFamilyFocusFor(defaultProvider: string | undefined): LoginF
     case 'fireworks':
     case 'qwen':
     case 'devin':
+    case 'bedrock':
       return defaultProvider
     default:
       return undefined

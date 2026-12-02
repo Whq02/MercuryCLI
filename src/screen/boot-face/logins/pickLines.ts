@@ -10,6 +10,7 @@ import { ORCAROUTER_CONNECT_ROWS } from '../../../models/roads/orcarouter/orcaro
 import { QWEN_KEY_KINDS_SHORT } from '../../../models/roads/qwen/qwenLogin.js';
 import { DEVIN_CONNECT_INTRO, DEVIN_CONNECT_ROWS } from '../../../models/roads/devin/devinLogin.js';
 import { DEVIN_ENV_KEY } from '../../../models/roads/devin/devinAccounts.js';
+import { bedrockKeyStoreLine } from '../../../models/roads/bedrock/bedrockLogin.js';
 import { GEMINI_CONNECT_INTRO, GEMINI_KEY_BILLING_NOTE, geminiConnectRows, geminiKeyLegLines, liveGeminiConnectFacts, type GeminiConnectFacts, type GeminiGuideOpenState } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
 import { wrapPlain } from '../BootHealthScreen.js';
 import { anthropicArmPickRows, keyPageLine, openaiArmPickRows } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
@@ -43,6 +44,7 @@ export type FaceKeyLegId =
   | 'orcarouter'
   | 'cerebras'
   | 'devin-key'
+  | 'bedrock'
   | 'fireworks'
   | 'qwen'
   | `compat/${string}`;
@@ -187,6 +189,8 @@ export function keyLegTitle(leg: FaceKeyLegId): string {
       return 'Cerebras API key';
     case 'devin-key':
       return 'Devin API key';
+    case 'bedrock':
+      return 'Amazon Bedrock API key';
     case 'fireworks':
       return 'Fireworks API key';
     case 'qwen':
@@ -244,6 +248,8 @@ export function keyLegStoreLine(leg: FaceKeyLegId): string {
       return 'Checked on the model list first; stored auth-scoped (mode 600); CEREBRAS_API_KEY wins. Text models only.';
     case 'devin-key':
       return `Checked on the model list first; stored auth-scoped (mode 600); ${DEVIN_ENV_KEY} wins.`;
+    case 'bedrock':
+      return bedrockKeyStoreLine();
     case 'fireworks':
       return 'Checked on the model list first; stored auth-scoped (mode 600); FIREWORKS_API_KEY wins. Text models only.';
     case 'qwen':
@@ -302,6 +308,8 @@ export function keyLegGuardOpts(leg: FaceKeyLegId): { stores: string; looksLike?
       return { stores: 'a Cerebras API key' };
     case 'devin-key':
       return { stores: 'a Devin API key' };
+    case 'bedrock':
+      return { stores: 'an Amazon Bedrock API key' };
     case 'fireworks':
       return { stores: 'a Fireworks API key' };
     case 'qwen':
@@ -332,7 +340,7 @@ export function keyPromptPaneLines(leg: FaceKeyLegId, note: string | null, draft
   if (leg === 'mistral-admin' && note === null) lines.push(...wrapPlain(MISTRAL_ADMIN_KEY_PAGE, DETAIL_W));
   if (leg === 'nous' && note === null) lines.push(...wrapClauses(keyPageLine('nous'), DETAIL_W));
   if (leg === 'zen' && note === null) lines.push(...wrapClauses(keyPageLine('zen'), DETAIL_W));
-  if ((leg === 'minimax' || leg === 'together' || leg === 'cohere' || leg === 'groq' || leg === 'orcarouter' || leg === 'melious' || leg === 'cerebras' || leg === 'fireworks' || leg === 'qwen') && note === null) lines.push(...wrapClauses(keyPageLine(leg), DETAIL_W));
+  if ((leg === 'minimax' || leg === 'together' || leg === 'cohere' || leg === 'groq' || leg === 'orcarouter' || leg === 'melious' || leg === 'cerebras' || leg === 'fireworks' || leg === 'qwen' || leg === 'bedrock') && note === null) lines.push(...wrapClauses(keyPageLine(leg), DETAIL_W));
   lines.push(...wrapPlain(keyLegStoreLine(leg), DETAIL_W));
   lines.push(maskedDraftLine(draftLen).replace('code:', leg === 'anthropic-workspace' ? 'workspace:' : 'key:'));
   if (note !== null) {

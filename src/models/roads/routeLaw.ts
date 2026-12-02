@@ -46,6 +46,7 @@ const PROVIDER_DISPLAY_NAMES: Record<CallModelRoute, string> = {
   fireworks: 'Fireworks',
   qwen: 'Qwen',
   devin: 'Devin',
+  bedrock: 'Amazon Bedrock',
 }
 
 export function providerDisplayName(route: string): string {

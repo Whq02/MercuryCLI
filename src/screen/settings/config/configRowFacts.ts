@@ -38,6 +38,7 @@ const CONFIG_PROVIDER_PRESENTATION: Record<
   fireworks: { label: 'Fireworks', absent: 'no key — /logins fireworks connects (or FIREWORKS_API_KEY)', manage: '/accounts' },
   qwen: { label: 'Qwen', absent: 'no key — /logins qwen connects (or DASHSCOPE_API_KEY)', manage: '/accounts' },
   devin: { label: 'Devin', absent: 'not signed in — /logins devin connects (or WINDSURF_API_KEY)', manage: '/accounts' },
+  bedrock: { label: 'Amazon Bedrock', absent: 'no key — /logins bedrock connects (or AWS_BEARER_TOKEN_BEDROCK)', manage: '/accounts' },
 }
 
 

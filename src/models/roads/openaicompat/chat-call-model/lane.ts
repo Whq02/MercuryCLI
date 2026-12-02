@@ -47,6 +47,7 @@ export type CompatLaneId =
   | 'fireworks'
   | 'qwen'
   | 'devin'
+  | 'bedrock'
 
 export function imagesSupportedForCompatModel(model: string): boolean {
   const reading = compatModelImageReading(model)

@@ -35,6 +35,8 @@ import { meliousCatalogueEntries, meliousCatalogueEntry } from '../../models/roa
 import { orcarouterCatalogueEntries, orcarouterCatalogueEntry } from '../../models/roads/orcarouter/orcarouterAdapter.js'
 import { isCerebrasModelId } from '../../models/facts/pins/cerebrasPins.js'
 import { isDevinModelId } from '../../models/facts/pins/devinPins.js'
+import { isBedrockModelId } from '../../models/facts/pins/bedrockPins.js'
+import { bedrockCatalogueEntries, bedrockCatalogueEntry } from '../../models/roads/bedrock/bedrockAdapter.js'
 import { devinCatalogueEntries, devinCatalogueEntry } from '../../models/roads/devin/devinAdapter.js'
 import { cerebrasCatalogueEntries, cerebrasCatalogueEntry } from '../../models/roads/cerebras/cerebrasAdapter.js'
 import { isFireworksModelId } from '../../models/facts/pins/fireworksPins.js'
@@ -66,7 +68,7 @@ import {
 import { resolveOpenrouterAccount } from '../../models/roads/openrouter/openrouterAccounts.js'
 import { refreshOpenrouterCatalogue } from '../../models/roads/openrouter/openrouterCatalogue.js'
 
-export const ENGINE_DISPATCH_MODELS = ['gpt', 'glm', 'kimi', 'deepseek', 'grok', 'muse', 'compat', 'huggingface', 'local', 'gemini', 'openrouter', 'mistral', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'orcarouter', 'melious', 'cerebras', 'fireworks', 'qwen', 'devin'] as const
+export const ENGINE_DISPATCH_MODELS = ['gpt', 'glm', 'kimi', 'deepseek', 'grok', 'muse', 'compat', 'huggingface', 'local', 'gemini', 'openrouter', 'mistral', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'orcarouter', 'melious', 'cerebras', 'fireworks', 'qwen', 'devin', 'bedrock'] as const
 type EngineDispatchModel = (typeof ENGINE_DISPATCH_MODELS)[number]
 
 export function isEngineDispatchModel(v: unknown): v is EngineDispatchModel {
@@ -111,6 +113,7 @@ export function isExactEngineModelId(v: unknown): v is string {
     isCerebrasModelId(v) ||
     isFireworksModelId(v) ||
     isDevinModelId(v) ||
+    isBedrockModelId(v) ||
     isGoogleRosterModelId(v)
   )
 }
@@ -184,6 +187,7 @@ type EngineProvider =
   | 'fireworks'
   | 'qwen'
   | 'devin'
+  | 'bedrock'
 
 export interface EngineDispatch {
   backend: EngineProvider
@@ -215,6 +219,7 @@ const SIGN_IN_DOORS: Partial<Record<EngineProvider, string>> = {
   fireworks: '/logins fireworks',
   qwen: '/logins qwen',
   devin: '/logins devin',
+  bedrock: '/logins bedrock',
 }
 
 function providerUnavailableRefusal(provider: EngineProvider, reason: string | undefined): string {
@@ -450,6 +455,12 @@ async function resolveDevinClassDispatch(): Promise<EngineDispatch> {
   if (!head) throw new Error("The Devin model list has not been read or serves no row — mercury://models names the available qualified ids; never switch to another provider on your own.")
   return { backend: 'devin', model: head.id, displayLabel: head.displayLabel }
 }
+function resolveBedrockClassDispatch(): EngineDispatch {
+  const main = getEngineModel()
+  const row = (declaredRouteOf(main) === 'bedrock' ? bedrockCatalogueEntry(main) : undefined) ?? bedrockCatalogueEntries()[0]
+  if (!row) throw new Error("The Amazon Bedrock model list holds no row — mercury://models names the available qualified ids; never switch to another provider on your own.")
+  return { backend: 'bedrock', model: row.id, displayLabel: row.displayLabel }
+}
 async function resolveFireworksClassDispatch(): Promise<EngineDispatch> {
   const main = getEngineModel()
   if (declaredRouteOf(main) === 'fireworks') return { backend: 'fireworks', model: main, displayLabel: fireworksCatalogueEntry(main)?.displayLabel ?? main }
@@ -619,6 +630,10 @@ export async function resolveEngineDispatch(
       await requireProviderAvailable('devin')
       return resolveDevinClassDispatch()
     }
+    if (modelParam === 'bedrock') {
+      await requireProviderAvailable('bedrock')
+      return resolveBedrockClassDispatch()
+    }
     await requireProviderAvailable('openai-compat')
     const first = compatSlotModelIds()[0]
     if (!first) {
@@ -735,6 +750,12 @@ export async function resolveEngineDispatch(
       const row = devinCatalogueEntry(id)
       if (!row) throw new Error(`Devin model '${id}' is not on the available list (${devinCatalogueEntries().map(row => row.id).join(', ')}) — mercury://models lists it; never switch to another provider on your own.`)
       return { backend: 'devin', model: row.id, displayLabel: row.displayLabel }
+    }
+    if (isBedrockModelId(id)) {
+      await requireProviderAvailable('bedrock')
+      const row = bedrockCatalogueEntry(id)
+      if (!row) throw new Error(`Amazon Bedrock model '${id}' is not on Mercury's list (${bedrockCatalogueEntries().map(row => row.id).join(', ')}) — mercury://models lists it; never switch to another provider on your own.`)
+      return { backend: 'bedrock', model: row.id, displayLabel: row.displayLabel }
     }
     if (isFireworksModelId(id)) {
       await requireProviderAvailable('fireworks')

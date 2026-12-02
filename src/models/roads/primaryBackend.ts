@@ -46,6 +46,8 @@ import { resolveFireworksApiKey } from './fireworks/fireworksAccounts.js'
 import { qwenCallModel, qwenLiveProofState } from './qwen/qwenCallModel.js'
 import { resolveQwenCredentialSnapshot } from './qwen/qwenAccounts.js'
 import { devinCallModel, devinLiveProofState } from './devin/devinCallModel.js'
+import { bedrockCallModel, bedrockLiveProofState } from './bedrock/bedrockCallModel.js'
+import { resolveBedrockApiKey } from './bedrock/bedrockAccounts.js'
 import { resolveDevinAccount } from './devin/devinAccounts.js'
 import { compatCallModel, compatSlotLiveProofState } from './openaicompat/compatCallModel.js'
 import { configuredCompatEndpoints } from './openaicompat/compatAccounts.js'
@@ -85,6 +87,7 @@ type PrimaryBackendId =
   | 'fireworks-chat'
   | 'qwen-chat'
   | 'devin-connect'
+  | 'bedrock-chat'
 
 interface AgentRuntimeRef {
   contractVersion: typeof APEX_BACKEND_CONTRACT_VERSION
@@ -115,6 +118,7 @@ interface AgentRuntimeRef {
     | 'fireworks'
     | 'qwen'
     | 'devin'
+    | 'bedrock'
   route: CallModelRoute | 'unrecognised' | 'absence'
   canonicalModel: string
   family:
@@ -139,6 +143,7 @@ interface AgentRuntimeRef {
     | { kind: 'fireworks' }
     | { kind: 'qwen' }
     | { kind: 'devin' }
+    | { kind: 'bedrock' }
     | { kind: 'unknown' }
     | { kind: 'nous' }
     | { kind: 'minimax' }
@@ -399,6 +404,17 @@ const devinBackend: PrimaryAgentBackend = {
       : { state: 'configured', detail: `${account.label} · no live turn proven this session` }
   },
 }
+const bedrockBackend: PrimaryAgentBackend = {
+  id: 'bedrock-chat', provider: 'bedrock', label: 'Amazon Bedrock (bedrock-runtime, in-process)',
+  callModel: bedrockCallModel,
+  readiness: (): BackendReadiness => {
+    if (!resolveBedrockApiKey()) return { state: 'unavailable', reason: 'no API key (/logins bedrock, or AWS_BEARER_TOKEN_BEDROCK)' }
+    const proof = bedrockLiveProofState()
+    return proof
+      ? { state: 'ready', detail: `live turn settled this session (${proof.model})` }
+      : { state: 'configured', detail: 'key present · no live turn proven this session' }
+  },
+}
 const compatBackend: PrimaryAgentBackend = {
   id: 'openai-compat-chat',
   provider: 'openai-compat',
@@ -538,6 +554,7 @@ const BACKENDS: Record<CallModelRoute, PrimaryAgentBackend> = {
   fireworks: fireworksBackend,
   qwen: qwenBackend,
   devin: devinBackend,
+  bedrock: bedrockBackend,
 }
 
 export function resolvePrimaryAgentBackend(model: string | undefined): PrimaryAgentBackend | null {
@@ -610,6 +627,8 @@ export function describeAgentRuntimeRef(model: string | undefined): AgentRuntime
     family = { kind: 'qwen' }
   } else if (route === 'devin') {
     family = { kind: 'devin' }
+  } else if (route === 'bedrock') {
+    family = { kind: 'bedrock' }
   } else {
     family = canonical.toLowerCase().includes('claude') ? { kind: 'claude' } : { kind: 'unknown' }
   }

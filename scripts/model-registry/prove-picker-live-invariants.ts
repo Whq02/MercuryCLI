@@ -32,6 +32,7 @@ const { kimiDisplayName } = await import('../../src/models/facts/pins/kimiPins.t
 const { groqDisplayName } = await import('../../src/models/facts/pins/groqPins.ts')
 const { cerebrasDisplayName } = await import('../../src/models/facts/pins/cerebrasPins.ts')
 const { fireworksDisplayName } = await import('../../src/models/facts/pins/fireworksPins.ts')
+const { bedrockDisplayPin } = await import('../../src/models/facts/pins/bedrockPins.ts')
 const { zenDisplayName } = await import('../../src/models/facts/pins/zenPins.ts')
 const { togetherDisplayPin } = await import('../../src/models/facts/pins/togetherPins.ts')
 const { buildMistralExtras } = await import('../../src/models/roads/mistral/mistralCallModel.ts')
@@ -42,6 +43,7 @@ const { buildQwenExtras } = await import('../../src/models/roads/qwen/qwenCallMo
 const { buildGroqExtras } = await import('../../src/models/roads/groq/groqCallModel.ts')
 const { buildCerebrasExtras } = await import('../../src/models/roads/cerebras/cerebrasCallModel.ts')
 const { buildFireworksExtras } = await import('../../src/models/roads/fireworks/fireworksCallModel.ts')
+const { buildBedrockExtras } = await import('../../src/models/roads/bedrock/bedrockCallModel.ts')
 const { buildTogetherExtras } = await import('../../src/models/roads/together/togetherCallModel.ts')
 const { buildZenExtras } = await import('../../src/models/roads/zen/zenCallModel.ts')
 const { buildMeliousExtras } = await import('../../src/models/roads/melious/meliousCallModel.ts')
@@ -70,7 +72,7 @@ function buildPickerChoices(options: readonly ModelOption[]): ModelChoice[] {
 }
 
 function stripPrefix(id: string): string {
-  return id.replace(/^(?:google|openrouter|nous|orcarouter|melious|groq|cerebras|fireworks|zen|together|local|hf|devin)\//i, '').replace(/^compat\/[^/]+\//i, '')
+  return id.replace(/^(?:google|openrouter|nous|orcarouter|melious|groq|cerebras|fireworks|zen|together|local|hf|devin|bedrock)\//i, '').replace(/^compat\/[^/]+\//i, '')
 }
 
 function checkGroupNameInvariants(road: string, choices: readonly ModelChoice[]): void {
@@ -284,7 +286,7 @@ try {
     }
   }
 
-  console.log('— §5 Key-lane roads (xAI, Mistral, Meta, Cohere, MiniMax, Qwen, DeepSeek, Z.AI, Moonshot, Groq, Cerebras, Fireworks, Together, Zen) —')
+  console.log('— §5 Key-lane roads (xAI, Mistral, Meta, Cohere, MiniMax, Qwen, DeepSeek, Z.AI, Moonshot, Groq, Cerebras, Fireworks, Amazon Bedrock, Together, Zen) —')
   {
     const keyLanes: Array<{
       road: string
@@ -401,6 +403,15 @@ try {
           id,
           label: fireworksDisplayName(id),
           wireCheck: level => buildFireworksExtras({ wireModel: id.slice('fireworks/'.length), effortValue: level, thinkingEnabled: true, maxOutputTokensOverride: undefined }).reasoning_effort === level,
+        })),
+      },
+      {
+        road: 'bedrock',
+        group: 'Mercury — Amazon Bedrock models',
+        rows: ['bedrock/global.amazon.ergo-1.0', 'bedrock/us.amazon.ergo-1.0'].map(id => ({
+          id,
+          label: bedrockDisplayPin(id)?.displayName ?? id,
+          wireCheck: level => buildBedrockExtras(bedrockDisplayPin(id)!, { wireModel: id.slice('bedrock/'.length), effortValue: level, thinkingEnabled: true, maxOutputTokensOverride: undefined }).reasoning_effort === level,
         })),
       },
       {

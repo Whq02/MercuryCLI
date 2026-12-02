@@ -31,6 +31,7 @@ import { cerebrasCallModel } from './cerebras/cerebrasCallModel.js'
 import { fireworksCallModel } from './fireworks/fireworksCallModel.js'
 import { qwenCallModel } from './qwen/qwenCallModel.js'
 import { devinCallModel } from './devin/devinCallModel.js'
+import { bedrockCallModel } from './bedrock/bedrockCallModel.js'
 import { homeLaneAdmissionRefusal } from './homeLaneAdmission.js'
 import { anthropicCatalogueRefusal } from './catalogueAdmission.js'
 import { readStoredImageRefsForRequest } from '../../platform/images/imageStore.js'
@@ -220,6 +221,9 @@ async function* dispatchRoute(params: CallModelParams): CallModelStream {
       return
     case 'devin':
       yield* devinCallModel(request)
+      return
+    case 'bedrock':
+      yield* bedrockCallModel(request)
       return
   }
 }

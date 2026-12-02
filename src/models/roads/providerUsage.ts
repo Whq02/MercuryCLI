@@ -1143,6 +1143,10 @@ function deriveUsageForProvider(
     const { devinUsageView } = require('./devin/devinUsageState.js') as typeof import('./devin/devinUsageState.js')
     return devinUsageView(spend, reads?.laneCredentialed?.(provider))
   }
+  if (provider === 'bedrock') {
+    const { bedrockUsageView } = require('./bedrock/bedrockUsageState.js') as typeof import('./bedrock/bedrockUsageState.js')
+    return bedrockUsageView(spend, reads?.laneCredentialed?.(provider))
+  }
   if (provider === 'deepseek' || provider === 'openai-compat') return deepseekUsageView(provider, spend, reads)
 
   if (provider === 'unrecognised') {

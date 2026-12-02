@@ -45,6 +45,7 @@ import { isCohereModelId } from './pins/coherePins.js'
 import { isGroqModelId, groqDisplayPin, groqEffortVocabulary } from './pins/groqPins.js'
 import { isCerebrasModelId, cerebrasDisplayPin, cerebrasEffortVocabulary } from './pins/cerebrasPins.js'
 import { isDevinModelId } from './pins/devinPins.js'
+import { isBedrockModelId, bedrockDisplayPin, bedrockEffortVocabulary } from './pins/bedrockPins.js'
 import { isFireworksModelId, fireworksDisplayPin, fireworksEffortVocabulary } from './pins/fireworksPins.js'
 import { isQwenModelId, qwenDefaultEffort, qwenDisplayPin, qwenEffortSteps } from './pins/qwenPins.js'
 import {
@@ -92,7 +93,7 @@ const deepseekModelFacts = (normalizedId: string) => providerCapabilities()?.dee
 
 
 export function modelSupportsTemperature(model: string): boolean {
-  if (isDevinModelId(model)) return false
+  if (isDevinModelId(model) || isBedrockModelId(model)) return false
   if (isXaiModelId(model)) return xaiModelFacts(model)?.temperature === true
   if (isMetaModelId(model)) return metaDisplayPin(model) !== undefined
   if (isMistralModelId(model)) return true
@@ -110,7 +111,7 @@ export function modelSupportsTemperature(model: string): boolean {
 
 
 export function modelSupportsISP(model: string): boolean {
-  if (isOrcarouterModelId(model) || isDevinModelId(model)) return false
+  if (isOrcarouterModelId(model) || isDevinModelId(model) || isBedrockModelId(model)) return false
   if (isXaiModelId(model)) return modelSupportsThinking(model)
   if (isMetaModelId(model)) return false
   if (isMistralModelId(model)) return false
@@ -121,6 +122,7 @@ export function modelSupportsISP(model: string): boolean {
 function baseModelSupportsThinking(model: string): boolean {
   if (isOrcarouterModelId(model)) return true
   if (isDevinModelId(model)) return false
+  if (isBedrockModelId(model)) return bedrockDisplayPin(model) !== undefined
   if (isXaiModelId(model)) {
     const facts = xaiModelFacts(model)
     return facts?.reasoning ?? (facts?.efforts?.some(effort => effort !== 'none') === true)
@@ -153,7 +155,8 @@ export function modelSupportsAdaptiveThinking(model: string): boolean {
     isCerebrasModelId(model) ||
     isFireworksModelId(model) ||
     isQwenModelId(model) ||
-    isDevinModelId(model)
+    isDevinModelId(model) ||
+    isBedrockModelId(model)
   ) {
     return false
   }
@@ -206,6 +209,7 @@ export function modelThinkingAlwaysOn(model: string): boolean {
   if (isQwenModelId(model)) return false
   if (isTogetherModelId(model)) return togetherThinkingDial(model) === 'effort'
   if (isCohereModelId(model)) return false
+  if (isBedrockModelId(model)) return bedrockDisplayPin(model) !== undefined
   if (isCarrierShapedId(model)) return false
   const canonical = getCanonicalName(familyDefaultsModel(model))
   return (
@@ -309,7 +313,7 @@ type EffortVocabularyView =
   | { kind: 'ladder'; source: 'first-party' | 'unknown-id'; vocabulary: readonly EffortLevel[] }
   | {
       kind: 'provider'
-      source: 'operator' | 'gpt-live' | 'glm' | 'kimi' | 'deepseek' | 'xai' | 'meta' | 'gemini' | 'openrouter' | 'local' | 'mistral' | 'nous' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'orcarouter' | 'melious' | 'cerebras' | 'fireworks' | 'qwen' | 'compat'
+      source: 'operator' | 'gpt-live' | 'glm' | 'kimi' | 'deepseek' | 'xai' | 'meta' | 'gemini' | 'openrouter' | 'local' | 'mistral' | 'nous' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'orcarouter' | 'melious' | 'cerebras' | 'fireworks' | 'qwen' | 'bedrock' | 'compat'
       vocabulary: readonly string[]
       defaultEffort?: string
       thinkingGated: boolean
@@ -345,6 +349,7 @@ type EffortVocabularyView =
         | 'fireworks'
         | 'qwen'
         | 'devin'
+        | 'bedrock'
         | 'choose-a-model'
       defaultEffort?: string
     }
@@ -464,6 +469,12 @@ function baseEffortVocabularyFor(model: string): EffortVocabularyView {
       : { kind: 'none', source: 'cerebras' }
   }
   if (route === 'devin') return { kind: 'none', source: 'devin' }
+  if (route === 'bedrock') {
+    const vocabulary = bedrockEffortVocabulary(model)
+    return vocabulary.length > 0
+      ? { kind: 'provider', source: 'bedrock', vocabulary, defaultEffort: bedrockDisplayPin(model)?.defaultEffort, thinkingGated: true, thinkingOffWire: thinkingOffWireEffort(vocabulary) }
+      : { kind: 'none', source: 'bedrock' }
+  }
   if (route === 'fireworks') {
     const vocabulary = fireworksEffortVocabulary(model)
     return vocabulary.length > 0
@@ -881,6 +892,7 @@ function baseResolveContextWindow(
     if (isCerebrasModelId(id)) return cerebrasContextWindowFor(id)
     if (isFireworksModelId(id)) return fireworksContextWindowFor(id)
     if (isDevinModelId(id)) return devinContextWindowFor(id)
+    if (isBedrockModelId(id)) return bedrockDisplayPin(id)?.contextWindow
     if (isQwenModelId(id)) return qwenModelFacts(id).contextWindow
     return undefined
   })()
@@ -962,6 +974,8 @@ function baseGetModelMaxOutputTokens(model: string): {
   if (fireworksOut !== undefined) return statedOutputTokens(fireworksOut)
   const devinOut = isDevinModelId(model) ? devinOutputMaxFor(model) : undefined
   if (devinOut !== undefined) return statedOutputTokens(devinOut)
+  const bedrockPin = isBedrockModelId(model) ? bedrockDisplayPin(model) : undefined
+  if (bedrockPin !== undefined) return { default: bedrockPin.outputDefault, upperLimit: bedrockPin.outputMax }
   const qwenOut = isQwenModelId(model) ? qwenModelFacts(model).outputMax : undefined
   if (qwenOut !== undefined) return statedOutputTokens(qwenOut)
   let upperLimit: number | undefined
@@ -1220,6 +1234,8 @@ function catalogueDeclaresImages(model: string, route: CallModelRoute): boolean 
       return fireworksDisplayPin(model)?.images === true
     case 'devin':
       return providerCapabilities()?.devinTakesImages(model) === true
+    case 'bedrock':
+      return bedrockDisplayPin(model)?.images === true
     case 'qwen':
       return qwenDisplayPin(model)?.images === true
     case 'zai':
