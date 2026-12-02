@@ -54,7 +54,6 @@ import {
   createAttachmentMessage,
   getCrewmatePendingMessageAttachments,
 } from '../../attachments/attachments.js'
-import { getSwarmAttachments } from '../../attachments/queuedCommands.js'
 import { getModelMaxOutputTokens } from '../../../models/facts/capabilities.js'
 import { getTotalCostUSD } from '../../../boot/process-state/processState.js'
 import { ledgerMark, ledgerSpentSince } from '../../rows/turn/ledgerMark.js'
@@ -816,16 +815,10 @@ async function* checkpointSettleGuard(run: RunCtx, iter: IterationState, reply: 
 }
 
 async function* queuedMessage(run: RunCtx, iter: IterationState, reply: NoToolReading): AsyncGenerator<RunEvent, SettledDecision | undefined> {
-  const { toolUseContext, messagesForRequest, assistantMessages } = iter
-  const posted = toolUseContext.agentId === undefined ? [] : getSwarmAttachments(toolUseContext, [...messagesForRequest, ...assistantMessages, ...iter.toolResults])
-  return yield* handOverQueued(run, iter, [...getCrewmatePendingMessageAttachments(toolUseContext), ...posted])
-}
-
-async function* handOverQueued(run: RunCtx, iter: IterationState, waiting: ReturnType<typeof getCrewmatePendingMessageAttachments>): AsyncGenerator<RunEvent, SettledDecision | undefined> {
   const { emit } = run
   const { toolUseContext, messagesForRequest, tracking, assistantMessages } = iter
   const { turnCount } = iter.state
-  const queued = waiting.map(attachment => createAttachmentMessage(attachment))
+  const queued = getCrewmatePendingMessageAttachments(toolUseContext).map(attachment => createAttachmentMessage(attachment))
   if (queued.length > 0) {
     for (const row of queued) yield emit({ kind: 'attachment', message: row })
     const next: NextTurn = {
