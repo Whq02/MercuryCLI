@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { getProcessStartTokenAsync, getProcessStartTokensAsync } from '../../daemon/control/ownerWatch.js'
 import { sleep } from '../../platform/async/sleep.js'
 import { errorMessage } from '../../platform/errors/errors.js'
+import { processStartWaitPatienceMs } from '../../platform/host-os/processes.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { holderAlive } from '../../platform/substrate/pidLock.js'
 import type { LeaseHolder } from '../leases/door.js'
@@ -220,7 +221,7 @@ export async function openFoldStore(commonDir: string): Promise<FoldStore> {
     async ownerLives(lane) {
       if (lane.ownerPid <= 0) return false
       if (lane.ownerPid === process.pid) return live.has(liveKey(file, lane.seq))
-      const token = (await getProcessStartTokensAsync([{ pid: lane.ownerPid, ...(lane.ownerStart !== null ? { procStart: lane.ownerStart } : {}) }])).get(lane.ownerPid)
+      const token = (await getProcessStartTokensAsync([{ pid: lane.ownerPid, ...(lane.ownerStart !== null ? { procStart: lane.ownerStart } : {}) }], undefined, processStartWaitPatienceMs())).get(lane.ownerPid)
       return holderAlive({ owner: lane.laneId, pid: lane.ownerPid, acquiredAt: lane.enqueuedAt, ...(lane.ownerStart !== null ? { procStart: lane.ownerStart } : {}) }, 'assume-alive', token)
     },
     close() {

@@ -18,6 +18,10 @@ export function processStartProbeKind(platform: NodeJS.Platform = process.platfo
   return platform === 'win32' ? 'win32-cim' : platform === 'linux' ? 'linux-proc' : 'posix-ps'
 }
 
+export function processStartWaitPatienceMs(platform: NodeJS.Platform = process.platform): number | undefined {
+  return platform === 'win32' ? 5000 : undefined
+}
+
 export type AvailableMemoryReader = 'vm_stat' | 'meminfo' | 'counter' | 'free'
 
 export function availableMemoryReader(platform: NodeJS.Platform = process.platform): AvailableMemoryReader {

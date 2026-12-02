@@ -118,8 +118,8 @@ async function dispatchTool(
     shown: row?.toolUseResult,
   }
 }
-const OWNER_PARAGRAPH =
-  'Coding agents can edit your git repo, run shell commands, drive a browser, and read local files across your machine. That reach is what makes them useful to build with, and it is also why one prompt injection hidden in an unfamiliar repo or MCP tool schema can put your keys and customer data at risk.'
+const SAMPLE_PARAGRAPH =
+  'A terminal harness reads and edits files, runs shell commands and steps through tests while you choose the model. Each session writes a handoff note when it ends, and the next session reads that note once at startup, so earlier work is carried forward without filling the context window.'
 
 console.log('\n1. Default OFF: no tool, no /paraphrase, nothing materialized or fetched')
 {
@@ -343,10 +343,10 @@ try {
   console.log('\n5. Fluency rewrite, over-limit splitting, and name/number/link checks')
   {
     const { paraphraseTool } = createParaphraseTools({ url: `${fixture.origin}/paraphrase`, loadTimeoutMs: 15_000, rewriteTimeoutMs: 15_000 })
-    const singleRun = await dispatchTool(paraphraseTool, { text: OWNER_PARAGRAPH })
+    const singleRun = await dispatchTool(paraphraseTool, { text: SAMPLE_PARAGRAPH })
     const singleData = singleRun.shown as Array<{ type: string; text: string }>
     check('single rewrite hit fixture once in fluency mode', singleRun.refused === false && fixture.hits.length === 1 && fixture.hits[0]!.mode === 'fluency', JSON.stringify(fixture.hits))
-    check('single rewrite returned fixture prose', singleData[0]!.text === `FLUENT-1: ${OWNER_PARAGRAPH}`, singleData[0]?.text.slice(0, 120))
+    check('single rewrite returned fixture prose', singleData[0]!.text === `FLUENT-1: ${SAMPLE_PARAGRAPH}`, singleData[0]?.text.slice(0, 120))
     check('tool result block carries prose and check line', singleRun.told.includes('<prose>') && singleRun.told.includes('Nothing to check'), singleRun.told.slice(0, 160))
     check('browser session closed after single rewrite', liveBrowserSessionCensus().every(row => row.lane !== 'paraphrase'))
     fixture.resetHits()
