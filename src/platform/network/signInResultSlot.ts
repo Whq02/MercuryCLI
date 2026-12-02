@@ -48,6 +48,7 @@ const LINGER_MS = 5_000
 const SIDE_PAGES = 32
 const STILL_WAITING = 'Still waiting; retry or paste the redirected URL'
 const OAUTH_WORD = /^[a-z][a-z0-9_]{2,63}$/
+const LOOPBACK_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i
 
 function exchangeFault(failure: unknown): Pick<SignInPageInput, 'reasonCode' | 'reasonDetail' | 'upstream'> {
   const fields = isRecord(failure) ? failure : {}
@@ -216,6 +217,10 @@ export function createSignInResultSlot(options: SignInResultSlotOptions): SignIn
 
   return {
     handle(request: IncomingMessage, response: ServerResponse): void {
+      if (!LOOPBACK_HOST.test(request.headers.host ?? '')) {
+        bare(response, 421)
+        return
+      }
       const target = request.url ?? '/'
       if (!URL.canParse(target, 'http://localhost')) {
         bare(response, 400)
