@@ -5,3 +5,5 @@ prove-lease-paths.ts
 prove-lease-shell.ts
 prove-lease-strict.ts
 prove-lease-store-faults.ts
+prove-lease-concurrent-identity.ts
+prove-lease-registry-walk.ts
