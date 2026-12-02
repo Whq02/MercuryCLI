@@ -17,8 +17,7 @@ setOriginalCwd(root)
 switchSession('00000000-0000-4000-8000-000000000053' as never, root)
 const leases = await import('../../src/crew/leases/door.ts')
 const { runEngineOp } = await import('../../src/integrations/vulcan/engine/ops.ts')
-const { createMercuryServer } = await import('../../src/integrations/mcp/mercuryServer.ts')
-const { withActingLeaseHolder } = await import('../../src/crew/leases/door.ts')
+const { createMercuryServer, mercuryCallMeta } = await import('../../src/integrations/mcp/mercuryServer.ts')
 const { createLinkedTransportPair } = await import('../../src/integrations/mcp/InProcessTransport.ts')
 
 let checks = 0
@@ -37,7 +36,7 @@ const server = await createMercuryServer()
 const client = new Client({ name: 'lease-fault-proof', version: '0' })
 const [a, b] = createLinkedTransportPair()
 type LeaseCallResult = CallToolResult & { structuredContent?: Record<string, unknown> }
-const call = (name: string, args: Record<string, unknown>, agentId?: string): Promise<LeaseCallResult> => withActingLeaseHolder(agentId, () => client.callTool({ name, arguments: args })) as Promise<LeaseCallResult>
+const call = (name: string, args: Record<string, unknown>, agentId?: string): Promise<LeaseCallResult> => client.callTool({ name, arguments: args, _meta: mercuryCallMeta(agentId) }) as Promise<LeaseCallResult>
 const textOf = (result: LeaseCallResult): string => (result.content as Array<{ text?: string }>).map(block => block.text ?? '').join('')
 const refused = (result: LeaseCallResult, verb: string, words: string): boolean => result.isError === true && textOf(result).startsWith(`${verb} failed: `) && textOf(result).includes(words)
 async function everyVerbRefuses(fault: string, words: string): Promise<void> {

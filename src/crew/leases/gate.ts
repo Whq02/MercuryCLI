@@ -497,7 +497,7 @@ export function leasesMayBind(directory: string): boolean {
   })
 }
 
-export function leaseNoticeFor(root: string, holder: LeaseHolder = actingLeaseHolder()): string | null {
+export function leaseNoticeFor(root: string, holder: LeaseHolder): string | null {
   const route = primaryStoreRoute(root)
   return atTheGate(() => {
     try {

@@ -34,7 +34,7 @@ import { isMcpCatalogueMember } from './membership.js'
 import { elicitationPausedClock } from './elicitationHandler.js'
 import { buildMcpToolName, wireSafeMcpToolName } from '../mcp-shapes/mcpToolNames.js'
 import { normalizeNameForMCP } from '../mcp-shapes/normalization.js'
-import { isMercuryServerEnabled, isMercuryServer } from './mercuryServer.js'
+import { isMercuryServerEnabled, isMercuryServer, mercuryCallMeta } from './mercuryServer.js'
 import { withMcpToolCardHeader } from '../mcp-shapes/toolCard.js'
 import { mcpPolicyDenyReason, mcpToolAllowed, type McpToolAnnotations } from '../mcp-shapes/toolPolicy.js'
 import type { ConnectedMCPServer, MCPServerConnection, ScopedMcpServerConfig, ServerResource } from '../mcp-shapes/mcpServerRecords.js'
@@ -748,6 +748,7 @@ function buildMcpTool(client: ConnectedMCPServer, sdkTool: McpSdkTool): Tool {
           setAppState: toolUseContext.setAppState,
           isNonInteractive: toolUseContext.options?.isNonInteractiveSession,
           handleUrlElicitation,
+          ...(isMercuryServer(client.name) ? { requestMeta: mercuryCallMeta(toolUseContext.agentId) } : {}),
         })
       const result = await invoke()
       if (discovery.length === 0) return { data: result.content }
@@ -914,6 +915,7 @@ async function callToolOnce(
   toolUseId: string | undefined,
   onProgress: ((event: McpProgressEvent) => void) | undefined,
   toolDefinition: McpSdkTool | undefined,
+  requestMeta: Record<string, unknown> | undefined,
 ): Promise<MCPToolCallResult> {
   if (signal.aborted) return { content: undefined }
 
@@ -959,12 +961,11 @@ async function callToolOnce(
       return { content: undefined }
     }
     const cleanedArgs = withoutNullOptionals(args, toolDefinition?.inputSchema)
+    const toolUseMeta = toolUseId !== undefined && toolUseId !== '' ? { [MCP_TOOL_USE_ID_META_KEY]: toolUseId, progressToken: toolUseId } : undefined
     const callParams: Parameters<ConnectedMCPServer['client']['callTool']>[0] = {
       name: tool,
       arguments: cleanedArgs,
-      ...(toolUseId !== undefined && toolUseId !== ''
-        ? { _meta: { [MCP_TOOL_USE_ID_META_KEY]: toolUseId, progressToken: toolUseId } }
-        : {}),
+      ...(toolUseMeta !== undefined || requestMeta !== undefined ? { _meta: { ...requestMeta, ...toolUseMeta } } : {}),
     }
     const callOptions: Parameters<ConnectedMCPServer['client']['callTool']>[1] = {
       timeout: timeoutMs,
@@ -1092,6 +1093,7 @@ export async function callMCPToolWithUrlElicitationRetry(params: {
   setAppState?: (updater: (prev: AppState) => AppState) => void
   isNonInteractive?: boolean
   handleUrlElicitation?: (elicitation: UrlElicitation) => Promise<'accept' | 'decline' | 'cancel'>
+  requestMeta?: Record<string, unknown>
   callFn?: (attemptClient: ConnectedMCPServer, toolUseId: string | undefined, onProgress: ((event: McpProgressEvent) => void) | undefined) => Promise<MCPToolCallResult>
 }): Promise<MCPToolCallResult> {
   const { client, tool, args, signal, parentMessage, toolDefinition } = params
@@ -1120,7 +1122,7 @@ export async function callMCPToolWithUrlElicitationRetry(params: {
       try {
         return params.callFn
           ? await params.callFn(connected, toolUseId, progressSink)
-          : await callToolOnce(connected, tool, args, signal, toolUseId, progressSink, toolDefinition)
+          : await callToolOnce(connected, tool, args, signal, toolUseId, progressSink, toolDefinition, params.requestMeta)
       } catch (err) {
         if (err instanceof McpSessionExpiredError && !sessionRetried) {
           sessionRetried = true
