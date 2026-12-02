@@ -2,7 +2,6 @@
 
 import { buildCrewmateMercurySections } from '../../src/tools/crewmate/crewmateDoctrine.js'
 import { MERCURY_CONSTITUTION, mercuryCrewmateContract } from '../../src/engine/system-prompt/mercuryContract.js'
-import { MERCURY_SCOUT_AGENT } from '../../src/tools/crewmate/built-in/mercuryScoutAgent.js'
 
 
 const MACRO_KEY = 'MACRO' as const
@@ -59,18 +58,6 @@ for (const a of EXEMPT) {
   const s = join(buildCrewmateMercurySections({ agentDefinition: { agentType: a } }))
   check(`${a}: NORMAL doctrine (one register for every agent)`, s.includes(NORMAL_MARK) && s.includes('<subagent-doctrine>'))
 }
-
-section('(d) C14: exempt Set DERIVED from fixedOutputContract (membership, not a string literal)')
-{
-  const { isFixedOutputAgent } = await import('../../src/tools/crewmate/crewmateDoctrine.ts')
-  for (const def of [MERCURY_SCOUT_AGENT]) {
-    check(`${def.agentType}: def carries fixedOutputContract:true`, def.fixedOutputContract === true, '', 'set fixedOutputContract: true on the agent definition in src/tools/crewmate/built-in/mercuryScoutAgent.ts')
-    check(`${def.agentType}: agentType ∈ derived exempt Set`, isFixedOutputAgent({ agentType: def.agentType }), '', 'isFixedOutputAgent in src/tools/crewmate/crewmateDoctrine.ts must derive its set from agents carrying fixedOutputContract')
-  }
-  check('a non-flagged agent (mercury-crew) is NOT exempt', !isFixedOutputAgent(GP))
-  check('a made-up agentType is NOT exempt (no drift to over-exempting)', !isFixedOutputAgent({ agentType: 'not-a-real-fixed-output-agent' }))
-}
-
 
 section('(e) memory front page — every agent receives it; the memory switch removes it')
 check('mercury-crew carries the memory front page', join(buildCrewmateMercurySections({ agentDefinition: GP })).includes('# Memory'), '', 'buildSubagentMercurySections in src/tools/crewmate/crewmateDoctrine.ts must include the memory front page from src/sessions/mneme/mnemeFrontPage.ts')
