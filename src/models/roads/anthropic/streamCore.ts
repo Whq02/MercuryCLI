@@ -366,6 +366,7 @@ function* streamOneEvent(
           },
         ])
         refusedMessage.refusedToolCalls = [cutCall]
+        refusedMessage.roadNote = true
         ctx.stoppedBlockIndices.add(part.index)
         ctx.newMessages.push(refusedMessage)
         yield refusedMessage

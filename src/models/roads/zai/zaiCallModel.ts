@@ -532,6 +532,7 @@ async function* streamOneZaiAttempt(ctx: {
       { type: 'text', text: '', citations: null },
       message => {
         message.refusedToolCalls = [refusal]
+        message.roadNote = true
       },
     )
   }

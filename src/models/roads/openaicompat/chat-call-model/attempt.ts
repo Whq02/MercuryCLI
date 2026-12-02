@@ -298,7 +298,10 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
       { type: 'text', text: refusal.note, citations: null },
       [{ type: 'text_delta', text: refusal.note }],
       { type: 'text', text: '', citations: null },
-      refusal.decorate,
+      message => {
+        refusal.decorate(message)
+        message.roadNote = true
+      },
     )
   }
   const terminationNote = retryTemporary ? undefined : terminationNoteOf(profile, w.finish)

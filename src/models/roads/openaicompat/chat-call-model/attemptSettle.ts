@@ -91,6 +91,7 @@ export function paintedCallsOf(
       const refusal = refusalNoteMessage(verdict.refusal)
       message = mintBlock({ type: 'text', text: refusal.note, citations: null })
       refusal.decorate(message)
+      message.roadNote = true
     }
     minted.splice(slot.at + inserted, 0, message)
     inserted += 1
