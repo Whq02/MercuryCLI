@@ -155,8 +155,8 @@ console.log('\n── a road-minted note is not the helper\'s words ──')
   }
   const note = (id: string): Message => row(id, { type: 'text', text: 'Groq model list unavailable — using the dated pins; the provider decides access.', citations: null }, { roadNote: true })
   const accepted = (id: string): Message => createUserMessage({ content: [{ type: 'tool_result', tool_use_id: id, content: 'Structured output provided successfully' }] as never }) as Message
-  const explicit = settledAnswerField({ source: 'dispatch' }, { turns: 0 }).settledAnswer!
-  const builtIn = settledAnswerField({ source: 'built-in' }, { turns: 0 }).settledAnswer!
+  const explicit = settledAnswerField({ source: 'dispatch' }, { turns: 0 }, 'claude-opus-4-6').settledAnswer!
+  const builtIn = settledAnswerField({ source: 'built-in' }, { turns: 0 }, 'claude-opus-4-6').settledAnswer!
   const silent = [note('n1'), row('n1', { type: 'tool_use', id: 'n1-yield', name: TOOL, input: { answer: 'silent' } })]
   check('an explicit-schema helper whose call stands beside a road note alone is not settled: its closing request is made', explicit(silent, [accepted('n1-yield')]) === undefined, `the answer was ${JSON.stringify(explicit(silent, [accepted('n1-yield')]))}`)
   const summarised = [note('n2'), row('n2', { type: 'tool_use', id: 'n2-yield', name: TOOL, input: outcome('NOTE-ROW-SUMMARY') })]
@@ -164,6 +164,30 @@ console.log('\n── a road-minted note is not the helper\'s words ──')
   const META = { prompt: 'p', resolvedAgentModel: 'claude-opus-5', isBuiltInAgent: true, startTime: Date.now() - 50, agentType: 'mercury-crew', isAsync: false, structuredSpec: { mode: 'permissive' as const, source: 'built-in' as const } }
   const finalized = finalizeCrewmateTool([createUserMessage({ content: 'brief' }) as Message, ...summarised, accepted('n2-yield')], 'a-note', META)
   check('and its report is the summary, not the note', finalized.content.map(block => block.text).join('\n') === 'NOTE-ROW-SUMMARY', JSON.stringify(finalized.content))
+
+  console.log('\n── text a provider labels commentary is not the report ──')
+  const OPENAI = 'gpt-5.2'
+  const openExplicit = settledAnswerField({ source: 'dispatch' }, { turns: 0 }, OPENAI).settledAnswer!
+  const openBuiltIn = settledAnswerField({ source: 'built-in' }, { turns: 0 }, OPENAI).settledAnswer!
+  const commentary = (id: string): Message => row(id, { type: 'text', text: 'COMMENTARY-BESIDE-THE-CALL', citations: null, phase: 'commentary' })
+  const commentedExplicit = [commentary('c1'), row('c1', { type: 'tool_use', id: 'c1-yield', name: TOOL, input: { answer: 'beside commentary' } })]
+  check('on the OpenAI road an explicit-schema call beside commentary alone is not settled: its closing request is made', openExplicit(commentedExplicit, [accepted('c1-yield')]) === undefined, `the answer was ${JSON.stringify(openExplicit(commentedExplicit, [accepted('c1-yield')]))} — the road table (src/models/roads/toolRules.ts) says which text is a response's own words`)
+  const commentedBuiltIn = [commentary('c2'), row('c2', { type: 'tool_use', id: 'c2-yield', name: TOOL, input: outcome('COMMENTARY-ROW-SUMMARY') })]
+  check('a built-in helper beside commentary alone settles on its summary', openBuiltIn(commentedBuiltIn, [accepted('c2-yield')]) === 'COMMENTARY-ROW-SUMMARY', `the answer was ${JSON.stringify(openBuiltIn(commentedBuiltIn, [accepted('c2-yield')]))}`)
+  const openMeta = { ...META, resolvedAgentModel: OPENAI }
+  const commentedReport = finalizeCrewmateTool([createUserMessage({ content: 'brief' }) as Message, ...commentedBuiltIn, accepted('c2-yield')], 'a-commentary', openMeta)
+  check('and its report is the summary, not the commentary', commentedReport.content.map(block => block.text).join('\n') === 'COMMENTARY-ROW-SUMMARY', JSON.stringify(commentedReport.content))
+  const finalAnswer = [row('c3', { type: 'text', text: 'FINAL-ANSWER-WORDS', citations: null, phase: 'final_answer' }), row('c3', { type: 'tool_use', id: 'c3-yield', name: TOOL, input: { answer: 'beside the final answer' } })]
+  check('text labelled the final answer is the report: the run settles on it', openExplicit(finalAnswer, [accepted('c3-yield')]) === 'FINAL-ANSWER-WORDS', `the answer was ${JSON.stringify(openExplicit(finalAnswer, [accepted('c3-yield')]))}`)
+
+  console.log('\n── a road that can carry a later message only inside the call\'s result does not settle on a call ──')
+  const home = process.env.MERCURY_CONFIG_DIR!
+  for (const name of ['GOOGLE_API_KEY', 'GEMINI_API_KEY']) delete process.env[name]
+  const { mkdirSync } = await import('node:fs')
+  mkdirSync(home, { recursive: true })
+  writeFileSync(join(home, '.gemini-auth.json'), JSON.stringify({ version: 1, preferredSource: 'plan', plan: { tokens: { accessToken: 'ya29.plan-fixture', refreshToken: '1//refresh-fixture', accessTokenExpiresAtMs: Date.now() + 3_600_000 }, projectId: 'project-fixture-123', tier: { paid: { id: 'g1-ultra-tier', name: 'Google AI Ultra' } }, tierReadAtMs: Date.now() } }))
+  check('on the Gemini plan road no helper settles on its call: the field is not set and the closing request is paid', settledAnswerField({ source: 'built-in' }, { turns: 0 }, 'gemini-3-pro').settledAnswer === undefined, 'settledAnswerField answered a predicate for a Gemini model while a plan sign-in is the account — the settlesOnCall cell of the gemini row in src/models/roads/toolRules.ts')
+  check('the same sign-in changes nothing for another road', settledAnswerField({ source: 'built-in' }, { turns: 0 }, 'claude-opus-4-6').settledAnswer !== undefined)
 }
 
 console.log('\n── a message that resumes a settled helper survives a fold at its first request ──')
