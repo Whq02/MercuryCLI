@@ -102,7 +102,7 @@ export function observedTestResults(record: TestRunFact, repositoryRoot?: string
       ...(command === undefined || dropped > keep / 2 ? {} : { command }),
       ...(tree === undefined ? {} : { tree }),
       failures: shown.map(entry => {
-        const file = entry.file === undefined ? null : repositoryPath(root, entry.file) ?? clip(entry.file, 512)
+        const file = entry.file === undefined || entry.file === '' ? null : repositoryPath(root, entry.file) ?? clip(entry.file, 512)
         const line = entry.line !== undefined && Number.isInteger(entry.line) && entry.line >= 1 ? entry.line : failureLine(entry.message ?? '', entry.file)
         return {
           node: clip(entry.id, 400),

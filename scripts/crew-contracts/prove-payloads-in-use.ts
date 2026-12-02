@@ -67,9 +67,10 @@ async function wrote(owner: Owner, file: string, was: string | null, now: string
   observeToolTerminal({ owner, toolName: 'Edit', toolUseId: `write-${++serial}`, input: { file_path: file }, ok: true, durationMs: 1, cwd: project, effect: { outcome: 'succeeded', operation: 'file.edit', changedPaths: [file], evidence: 'fixture', startedAt: Date.now(), completedAt: Date.now() } })
   await tick()
 }
-function ran(owner: Owner, id: string, selection: string, cases: Array<[string, 'passed' | 'failed']>): void {
+type RunOverride = { exitCode?: number | null; startedAt?: number; file?: string }
+function ran(owner: Owner, id: string, selection: string, cases: Array<[string, 'passed' | 'failed']>, over: RunOverride = {}): void {
   const failed = cases.filter(([, outcome]) => outcome === 'failed')
-  noteObservedTestRun(owner, { schema: 1, id, framework: 'unittest', selection, command: ['python3', '-m', 'unittest', selection], cwd: project, interpreter: 'python3', startedAt: Date.now(), durationMs: 2, counts: { passed: cases.length - failed.length, failed: failed.length, skipped: 0, errored: 0 }, cases: cases.map(([node, outcome]) => ({ id: node, outcome, ...(outcome === 'failed' ? { message: 'AssertionError: 5 != 4' } : {}) })), failures: failed.map(([node]) => node), outputTail: [], exitCode: failed.length ? 1 : 0, tree: null })
+  noteObservedTestRun(owner, { schema: 1, id, framework: 'unittest', selection, command: ['python3', '-m', 'unittest', selection], cwd: project, interpreter: 'python3', startedAt: over.startedAt ?? Date.now(), durationMs: 2, counts: { passed: cases.length - failed.length, failed: failed.length, skipped: 0, errored: 0 }, cases: cases.map(([node, outcome]) => ({ id: node, outcome, ...(outcome === 'failed' ? { message: 'AssertionError: 5 != 4', ...(over.file === undefined ? {} : { file: over.file }) } : {}) })), failures: failed.map(([node]) => node), outputTail: [], exitCode: over.exitCode !== undefined ? over.exitCode : failed.length ? 1 : 0, tree: null })
 }
 async function checksLine(agentId: string, claimed: string[]): Promise<string> {
   const envelope = await buildCrewmateResultEnvelope({ agentId, status: 'completed', finalText: 'done', declared: { summary: 'done', checks: claimed } })
@@ -113,6 +114,45 @@ console.log('── a claimed check is shown with what stands behind it now ─�
   ran(owner, 'run-5', 't.A.z', [['t.A.z', 'passed'], ['t.A.x', 'passed']])
   const mended = await checksLine(agentId, ['unit tests'])
   check('a later run in which every failing test of the earlier run passes retires the earlier record', mended === 'checks: unit tests:observed', mended, NORMALIZE)
+}
+
+{
+  const agentId = 'acheck03'
+  const owner = processOwnerForLane(agentId)
+  await wrote(owner, join(project, 'src', 'e.ts'), null, 'export const E = 1\n')
+  ran(owner, 'run-abort', 'all', [], { exitCode: 2 })
+  ran(owner, 'run-one', 't.A.x', [['t.A.x', 'passed']])
+  const aborted = await checksLine(agentId, ['unit tests'])
+  check('a suite that stopped with exit 2 before any case is not answered by a later run that passes one test: the claim reads failed', aborted === 'checks: unit tests:failed', aborted, NORMALIZE)
+  for (const letter of ['p', 'q', 'r', 's']) ran(owner, `run-${letter}`, `only-${letter}`, [[`t.P.${letter}`, 'passed']])
+  const crowded = await checksLine(agentId, ['unit tests'])
+  check('…and four later passing selections do not push the failing run out of the record', crowded === 'checks: unit tests:failed', crowded, NORMALIZE)
+  ran(owner, 'run-again', 'all', [['t.A.x', 'passed'], ['t.A.y', 'passed']])
+  const again = await checksLine(agentId, ['unit tests'])
+  check('…and the same selection run again and passing replaces it', again === 'checks: unit tests:observed', again, NORMALIZE)
+}
+{
+  const agentId = 'acheck04'
+  const owner = processOwnerForLane(agentId)
+  const began = Date.now()
+  await wrote(owner, join(project, 'src', 'f.ts'), null, 'export const F = 1\n')
+  ran(owner, 'run-during', 'all', [['t.A.x', 'passed']], { startedAt: began })
+  const during = await checksLine(agentId, ['unit tests'])
+  check('a file written while the tests ran makes their pass stale: the record is dated from the run\'s start', during === 'checks: unit tests:stale, written after it passed: src/f.ts', during, NORMALIZE)
+}
+{
+  const agentId = 'atest010'
+  const owner = processOwnerForLane(agentId)
+  let threw = ''
+  try {
+    ran(owner, 'run-nofile', 'all', [['t.N.x', 'failed']], { file: '' })
+    ran(owner, '', 'none', [['t.N.y', 'passed']])
+  } catch (error) {
+    threw = error instanceof Error ? error.message : String(error)
+  }
+  const kept = await settleObservedPayloads(agentId)
+  const only = kept.length === 1 && kept[0]!.kind === 'test_results' ? kept[0]! : null
+  check('a failing test whose runner names no file is recorded without one, and a run Mercury cannot stamp is left out: the observation never throws into the Test tool', threw === '' && only !== null && only.failed === 1 && only.failures.length === 1 && only.failures[0]!.file === undefined, { threw, kept }, 'observedTestResults in src/crew/payloads/observed.ts; noteObservedTestRun in src/crew/agent-results/observedLedger.ts')
 }
 
 console.log('\n── the records of a helper stay as taken when it settled ──')

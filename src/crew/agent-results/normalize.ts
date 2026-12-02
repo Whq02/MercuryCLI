@@ -9,7 +9,7 @@ import { renderCrewPayloads, withoutRecordHeads, type CrewPayload } from '../pay
 import { repositoryPath } from '../payloads/observed.js'
 import { CREWMATE_ENVELOPE_VERSION, type CrewmateResultEnvelope, type DeclaredOutcome, type EnvelopeCheck } from './contracts.js'
 import { observedPayloadsOf } from './observe.js'
-import { testRunTakenAt } from './observedLedger.js'
+import { testRunStanding, testRunTakenAt } from './observedLedger.js'
 import type { ToolPermissionContext } from '../../tools/kit/tool.js'
 
 const SUMMARY_CLIP = 500
@@ -44,7 +44,7 @@ function writtenAfter(owner: OwnerKey, takenAt: number): string[] {
   const workspace = parseOwnerKey(owner).workspace
   const written = new Set<string>()
   for (const receipt of receiptsFor(owner)) {
-    if (receipt.effect.outcome !== 'succeeded' || receipt.startedAt <= takenAt) continue
+    if (receipt.effect.outcome !== 'succeeded' || receipt.completedAt <= takenAt) continue
     for (const changed of receipt.effect.changedPaths) {
       const absolute = resolve(changed)
       const path = repositoryPath(findGitRoot(dirname(absolute)) ?? workspace, absolute)
@@ -73,13 +73,14 @@ function testCheckOf(name: string, payloads: readonly CrewPayload[], owner: Owne
   const runs = payloads.filter((payload): payload is CrewPayload<'test_results'> => payload.kind === 'test_results')
   const named = runs.filter(candidate => wanted.includes(candidate.framework.toLowerCase()))
   const matching = named.length > 0 ? named : /\btests?\b/.test(wanted) ? runs : []
-  const run = matching.find(candidate => candidate.failed > 0 || (candidate.errored ?? 0) > 0) ?? matching[0]
+  const run = matching.find(candidate => testRunStanding(candidate) !== 'passed') ?? matching[0]
   if (run === undefined) return null
   const record = `mercury://test/run/${run.runId}`
   const counts = `${run.passed} passed, ${run.failed} failed, ${run.skipped} skipped${run.errored ? `, ${run.errored} errored` : ''}`
-  if (run.failed > 0 || (run.errored ?? 0) > 0) return { name, state: 'failed', origin: 'observed', detail: counts, record }
-  if (run.verdict !== undefined || run.passed === 0) return { name, state: 'skipped', origin: 'observed', detail: `${run.verdict ?? 'no test ran'}: ${counts}`, record }
-  return run.exitCode === 0 || run.exitCode === undefined ? passed(name, testRunTakenAt(owner, run.runId), counts, record) : { name, state: 'failed', origin: 'observed', detail: `exit ${run.exitCode ?? 'none'}: ${counts}`, record }
+  const standing = testRunStanding(run)
+  if (standing === 'passed') return passed(name, testRunTakenAt(owner, run.runId), counts, record)
+  if (standing === 'skipped') return { name, state: 'skipped', origin: 'observed', detail: `${run.verdict ?? 'no test ran'}: ${counts}`, record }
+  return { name, state: 'failed', origin: 'observed', detail: run.failed > 0 || (run.errored ?? 0) > 0 ? counts : `exit ${run.exitCode ?? 'none'}: ${counts}`, record }
 }
 
 function latestOfEachCommand(owner: OwnerKey): EvidenceRecord[] {
@@ -101,14 +102,14 @@ function reconciledChecks(declared: readonly string[], owner: OwnerKey, payloads
     if (idx !== -1) {
       matched.add(idx)
       const r = evidence[idx]!
-      checks.push(r.ok ? passed(name, r.ranAt, r.coverage) : { name, state: 'failed', origin: 'observed', detail: r.coverage })
+      checks.push(r.ok ? passed(name, r.startedAt ?? r.ranAt, r.coverage) : { name, state: 'failed', origin: 'observed', detail: r.coverage })
       continue
     }
     checks.push(testCheckOf(name, payloads, owner, passed) ?? { name, state: 'unknown', origin: 'declared', detail: 'declared but not observed' })
   }
   evidence.forEach((r, i) => {
     if (matched.has(i)) return
-    checks.push(r.ok ? passed(r.coverage, r.ranAt, r.command.slice(0, 120)) : { name: r.coverage, state: 'failed', origin: 'observed', detail: r.command.slice(0, 120) })
+    checks.push(r.ok ? passed(r.coverage, r.startedAt ?? r.ranAt, r.command.slice(0, 120)) : { name: r.coverage, state: 'failed', origin: 'observed', detail: r.command.slice(0, 120) })
   })
   return checks
 }
