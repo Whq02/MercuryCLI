@@ -595,11 +595,11 @@ export function resolveConflict(
   }
   const leased = leaseRefusalFor(root, [path])
   if (leased !== null) return { state: 'refused', reason: `${leased.message} Nothing written` }
-  const target = (require('node:path') as typeof import('node:path')).join(root, path)
+  const { join, resolve } = require('node:path') as typeof import('node:path')
+  const target = join(root, path)
   try {
     if ('take' in resolution && (resolution.take === 'base' || resolution.take === 'both')) {
       const { closeSync, openSync, readSync, writeSync } = require('node:fs') as typeof import('node:fs')
-      const { join, resolve } = require('node:path') as typeof import('node:path')
       const hold = resolve(root, git(root, ['rev-parse', '--git-path', `mercury-resolve-${process.pid}-${Date.now()}`]).trim())
       const sides = (resolution.take === 'base' ? [1] : [2, 3]).map(n => ({ n, file: `${hold}-${n}` }))
       try {
