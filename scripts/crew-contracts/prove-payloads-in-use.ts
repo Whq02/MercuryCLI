@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { distBuildInputs } from '../lib/distProvenance.ts'
-import { bootLead, closeWorld, LEAD_MODEL, makeWorld, ROOT, toolResultOf } from '../crew/crew-world.ts'
+import { bootLead, closeWorld, LEAD_MODEL, makeWorld, ROOT, toolResultOf, TURN_MS } from '../crew/crew-world.ts'
 import type { ScriptedTurn } from '../lib/fixtureApi.ts'
 
 assert(process.env.MERCURY_CONFIG_DIR, 'run with a scratch MERCURY_CONFIG_DIR')
@@ -255,7 +255,7 @@ if (!existsSync(join(ROOT, 'dist', 'mercury.mjs')) || built.stale) {
       return first === undefined ? '' : typeof first.content === 'string' ? first.content : (first.content as Array<{ text?: string }>).map(part => part.text ?? '').join('\n')
     }
     const handedTo = (): string => world.fixture.messageRequests().find(request => opening(request).includes(FIXER) && request.raw.includes(HANDOFF) && request.raw.includes('records Mercury observed of'))?.raw ?? ''
-    for (let waited = 0; waited < 300 && handedTo() === ''; waited++) await tick(100)
+    await session.waitFor('the resumed lane B made the request that carries the handoff', () => world.fixture.messageRequests().some(request => opening(request).includes(FIXER) && request.raw.includes(HANDOFF)), TURN_MS)
     const read = handedTo()
     const resume = toolResultOf(world, 'piu-resume')
     check('ResumeCrewmate with a from entry is accepted and the resumed helper reads lane A\'s records as observed, with the symbol that changed and the test that failed', resume !== null && !resume.isError && read.includes('records Mercury observed of mercury://agent/') && read.includes('[changed_symbols observed mercury://receipt/') && read.includes('postEntry(account: string, cents: number, memo: string): number') && read.includes('[test_results observed mercury://test/run/') && read.includes('test_ledger.LedgerTest.test_overdraft') && !read.includes('[diagnostics observed'), `resume: ${JSON.stringify(resume)?.slice(0, 200)}; lane B read: ${read.slice(read.indexOf(HANDOFF), read.indexOf(HANDOFF) + 500)}`, `call in src/tools/resume-crewmate/ResumeCrewmateTool.ts and payloadsSentBy in src/tools/send-message/crewAddress.ts; ${PASS_ON}`)
