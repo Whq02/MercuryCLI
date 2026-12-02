@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { distBuildInputs } from '../lib/distProvenance.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { bootLead, closeWorld, LEAD_MODEL, makeWorld, ROOT } from '../crew/crew-world.ts'
+import { diedByKill } from './foldKill.ts'
 import { openFoldRig, shPath } from './foldRig.ts'
 
 const WHERE = 'fix: a session that starts in a repository whose fold queue holds a lane left by a dead process runs foldRecover before its first turn (src/crew/fold/door.ts foldRecover; the queue is <git common dir>/mercury-fold/queue.sqlite, so a repository with no such file costs one stat)'
@@ -59,7 +60,7 @@ try {
       const before = rig.head()
       const dead = await rig.fold(lane, { fault: 'fold-cas@crashed:kill' })
       const lock = join(rig.root, '.git', 'index.lock')
-      check('the fold is killed with the target checkout synced and its ref not yet moved', dead.signal === 'SIGKILL' && rig.head() === before, `signal ${dead.signal}, code ${dead.code}; ${dead.missing ?? dead.stderr.slice(-300)}`)
+      check('the fold is killed with the target checkout synced and its ref not yet moved', diedByKill(dead) && rig.head() === before, `signal ${dead.signal}, code ${dead.code}; ${dead.missing ?? dead.stderr.slice(-300)}`)
       check('the crash is visible in the user\'s checkout: an index.lock, or files ahead of the ref', existsSync(lock) || !rig.gitOk(rig.root, 'status', '--porcelain') || rig.status() !== '', `index.lock present: ${existsSync(lock)}`)
       const said = await startSession(world)
       const head = rig.head()
@@ -76,7 +77,7 @@ try {
       const lane = rig.lane('halfway', { 'lanes/halfway.txt': 'committed by the lane\n' }, { 'lanes/halfway-loose.txt': 'left uncommitted by the lane\n' })
       const before = rig.head()
       const dead = await rig.fold(lane, { fault: 'fold-verify@halfway:kill' })
-      check('the fold is killed with its merged tree staged and unverified', dead.signal === 'SIGKILL' && rig.verifyRuns().length === 0, `signal ${dead.signal}; verify runs so far: ${rig.verifyRuns().length}`)
+      check('the fold is killed with its merged tree staged and unverified', diedByKill(dead) && rig.verifyRuns().length === 0, `signal ${dead.signal}; verify runs so far: ${rig.verifyRuns().length}`)
       await startSession(world)
       check('the start never runs the verify command', rig.verifyRuns().length === 0, `the verify log holds ${rig.verifyRuns().length} run(s) after the session started`)
       check('the target did not move and its checkout is clean and unlocked', rig.head() === before && rig.status() === '' && !existsSync(join(rig.root, '.git', 'index.lock')), `target ${before} -> ${rig.head()}; status ${JSON.stringify(rig.status())}`)
