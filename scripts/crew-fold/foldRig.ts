@@ -28,7 +28,7 @@ echo "end $$ green $tree" >> "$log"
 exit 0
 `
 
-export interface Verdict {
+interface Verdict {
   kind?: unknown
   schema?: unknown
   origin?: unknown
