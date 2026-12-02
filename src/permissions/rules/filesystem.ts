@@ -1155,7 +1155,7 @@ export function leaseDenialForWrite(paths: readonly string[]): PermissionDenyDec
   return refusal === null ? null : deny(refusal.message, { type: 'lease', reason: refusal.message, refusal })
 }
 
-export function isLeaseDenial(decision: PermissionResult): decision is PermissionDenyDecision {
+export function isLeaseDenial(decision: PermissionResult): boolean {
   return decision.behavior === 'deny' && decision.decisionReason.type === 'lease'
 }
 
