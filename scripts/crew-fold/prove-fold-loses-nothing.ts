@@ -486,8 +486,13 @@ const scenarios: Record<string, () => Promise<void>> = {
   },
   async groupEnds() {
     const { startCommandHook } = await import(join(TREE, 'src/integrations/event-hooks/commandRunner.ts'))
+    const { childGetsOwnProcessGroup } = await import(join(TREE, 'src/platform/host-os/processes.ts'))
     await Promise.all([
       (async () => {
+        if (!childGetsOwnProcessGroup()) {
+          for (const row of ['a hook that does not ask for its own group runs in Mercury\'s, and what it left running is not ended', 'a command that asks for its own group leads it, and what it left running is ended with it']) console.log(`  [SKIP] ${row} — POSIX process groups do not apply here: a command gets no process group of its own on this platform`)
+          return
+        }
         const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'fold-rows-groups-')))
         const groupOf = (pid: number): string => execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim()
         const hook = (file: string, more: Record<string, unknown>) => startCommandHook({ command: `ps -o pgid= -p $$; ( (sleep 0.3; echo x > ${file}) & ) ; exit 0`, shell: 'bash', name: 'row', event: 'row', index: 0, payloadJson: '', timeoutMs: 10_000, source: { kind: 'settings' }, cwd: scratch, ...more })
