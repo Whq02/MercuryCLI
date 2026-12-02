@@ -49,7 +49,7 @@ import { AbortError, errorMessage } from '../../platform/errors/errors.js'
 import { createUserMessage, extractTextContent } from '../../engine/messages/messages.js'
 import { isFoldBoundaryMessage } from '../../engine/message-shapes/systemMessages.js'
 import { followUpRowOf, publishCrewmateResult, strictToolField, type RepairLedger } from './run/repair.js'
-import { settledAnswerField } from './structuredResult.js'
+import { ownTextOf, settledAnswerField } from './structuredResult.js'
 import type { StructuredContract } from '../structured-output/contract.js'
 import { getCrewmateModel } from '../../models/catalogue/crewmateModel.js'
 import { readCatalogueIfPending } from '../../models/roads/catalogueOnDemand.js'
@@ -972,7 +972,7 @@ function recordAssistantStats(
   if (msgUsage !== undefined) {
     crewmateRun.usage = accumulateUsage(crewmateRun.usage, updateUsage(EMPTY_USAGE, msgUsage))
   }
-  const text = extractTextContent(message.message.content, '\n').trim()
+  const text = ownTextOf(message)
   if (text !== '') {
     crewmateRun.answer = text
   }

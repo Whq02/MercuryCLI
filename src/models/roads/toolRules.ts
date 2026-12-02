@@ -154,6 +154,11 @@ export function routeOfModel(model: string): CallModelRoute {
   return declaredRouteOf(model) ?? 'anthropic'
 }
 
+export function answeringRoute(answered: unknown, launched: string | undefined): CallModelRoute {
+  const declared = typeof answered === 'string' && answered !== '' ? declaredRouteOf(answered) : null
+  return declared ?? (launched === undefined ? 'anthropic' : routeOfModel(launched))
+}
+
 type ToolChoiceShapes<Wire> = {
   auto: Wire | undefined
   none: Wire | undefined

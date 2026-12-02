@@ -11,7 +11,7 @@ import { getTokenCountFromUsage } from '../../engine/context-window/tokenUsage.j
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../../tools/kit/names/structuredOutput.js'
 import { isCrewmateOutcome } from '../../tools/structured-output/crewmateOutcome.js'
-import { isRepairText, ownWordsOn } from '../../tools/crewmate/structuredResult.js'
+import { isRepairText, ownWordsOn, yieldAnswerOf } from '../../tools/crewmate/structuredResult.js'
 
 export const PROMPT_CAP_CHARS = 8_000
 export const ACTIVITY_LAST_N = 40
@@ -123,17 +123,20 @@ function toolResultText(content: unknown): string {
   return ''
 }
 
-type ResponseView = { id: string | undefined; calls: Array<{ id: string | undefined; name: string; input: unknown }>; words: string[] }
+type ResponseView = { id: string | undefined; calls: Array<{ id: string | undefined; name: string; input: unknown }>; texts: string[]; own: boolean }
+
+function answersAYield(response: ResponseView | null, results: readonly unknown[], accepted: boolean): boolean {
+  return results.some(b => {
+    const block = b && typeof b === 'object' ? (b as Record<string, unknown>) : undefined
+    if (block === undefined || block.type !== 'tool_result' || (accepted && block.is_error === true)) return false
+    return response !== null && response.calls.some(call => call.name === STRUCTURED_OUTPUT_TOOL_NAME && call.id !== undefined && call.id === block.tool_use_id)
+  })
+}
 
 function yieldWordsOf(response: ResponseView | null, results: readonly unknown[], repairing: boolean): string | null {
   const call = response !== null && response.calls.length === 1 ? response.calls[0] : undefined
-  if (response === null || call === undefined || call.name !== STRUCTURED_OUTPUT_TOOL_NAME || call.id === undefined) return null
-  const accepted = results.some(b => {
-    const block = b && typeof b === 'object' ? (b as Record<string, unknown>) : undefined
-    return block !== undefined && block.type === 'tool_result' && block.tool_use_id === call.id && block.is_error !== true
-  })
-  if (!accepted) return null
-  const words = response.words.join('\n') || (isCrewmateOutcome(call.input) ? call.input.summary.trim() : '')
+  if (response === null || call === undefined || !answersAYield(response, results, true)) return null
+  const words = yieldAnswerOf({ texts: response.texts, own: response.own, summary: isCrewmateOutcome(call.input) ? call.input.summary.trim() : '' }).join('\n')
   return words !== '' || repairing ? words : null
 }
 
@@ -142,6 +145,7 @@ type RawEntry = {
   timestamp?: unknown
   isApiErrorMessage?: unknown
   roadNote?: unknown
+  attachment?: { type?: unknown }
   message?: {
     id?: unknown
     role?: unknown
@@ -205,6 +209,7 @@ export async function readCrewmateTranscript(
       if (asked.some(isRepairText)) repairing = true
       else if (asked.some(text => text.trim() !== '')) repairing = false
       const yielded = Array.isArray(content) ? yieldWordsOf(response, content, repairing) : null
+      const closesRepair = repairing && Array.isArray(content) && answersAYield(response, content, false)
       response = null
       const cutOf = (text: string): void => {
         const cut = turnCutOfText(text)
@@ -245,6 +250,13 @@ export async function readCrewmateTranscript(
         end = COMPLETED_END
         if (!repairing && yielded !== '') finalText = yielded
       }
+      if (closesRepair) repairing = false
+      continue
+    }
+    if (e.type === 'attachment' && e.attachment?.type === 'queued_command') {
+      end = OPEN_END
+      repairing = false
+      response = null
       continue
     }
     if (e.type !== 'assistant') continue
@@ -268,7 +280,7 @@ export async function readCrewmateTranscript(
       } as ApiUsage)
     }
     if (!Array.isArray(content)) continue
-    if (response === null || mid === undefined || response.id !== mid) response = { id: mid, calls: [], words: [] }
+    if (response === null || mid === undefined || response.id !== mid) response = { id: mid, calls: [], texts: [], own: false }
     let opensCall = false
     let apiError = e.isApiErrorMessage === true
     let spoke = false
@@ -301,7 +313,10 @@ export async function readCrewmateTranscript(
         if (startsWithApiErrorPrefix(t)) apiError = true
         if (t.trim().length > 0) {
           spoke = true
-          if (!apiError && e.roadNote !== true && ownWordsOn(model, block)) response.words.push(t)
+          if (!apiError && e.roadNote !== true) {
+            response.texts.push(t)
+            if (ownWordsOn(model, block)) response.own = true
+          }
           if (!apiError && !repairing) finalText = t
         }
       }

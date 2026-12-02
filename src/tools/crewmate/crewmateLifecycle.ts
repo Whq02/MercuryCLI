@@ -87,7 +87,7 @@ import { proseForCaller } from '../../crew/agent-results/normalize.js'
 import { CREWMATE_TOOL_NAME, MERCURY_SCOUT_AGENT_TYPE } from '../kit/names/crewmate.js'
 import type { AgentDefinition, SchemaMode } from '../../crew/agents/agentDefinition.js'
 import type { ContractSource } from '../structured-output/contract.js'
-import { beforeRepairTurns, declaredOutcomeOf, settleStructuredYield, settledSummaryOf, structuredBlockShown, structuredFactsOf, structuredResultBlock, yieldReplyText } from './structuredResult.js'
+import { declaredOutcomeOf, settleStructuredYield, settledAnswerOf, structuredBlockShown, structuredFactsOf, structuredResultBlock, withoutRepairTurns, yieldReplyText } from './structuredResult.js'
 import type { CrewmateOutcome } from '../structured-output/crewmateOutcome.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
@@ -404,7 +404,7 @@ export function finalizeCrewmateTool(
   terminalFailure?: Extract<CrewmateTerminalOutcome, { status: 'failed' }>,
 ): CrewmateToolResult {
   const { startTime, agentType } = metadata
-  const report = beforeRepairTurns(messages)
+  const report = withoutRepairTurns(messages)
 
   const lastAssistant = getLastAssistantMessage(report as Message[])
   if (!lastAssistant && terminalFailure === undefined) {
@@ -429,8 +429,8 @@ export function finalizeCrewmateTool(
         ).filter(block => block.text.trim() !== '')
 
   let promotedNarration = false
-  const settledSummary = finalResponse !== null && !chantStopped && metadata.structuredSpec !== undefined ? settledSummaryOf(report, metadata.structuredSpec, metadata.resolvedAgentModel) : undefined
-  if (settledSummary !== undefined) content = [{ type: 'text' as const, text: settledSummary }]
+  const settledAnswer = finalResponse !== null && !chantStopped && metadata.structuredSpec !== undefined ? settledAnswerOf(report, metadata.structuredSpec, metadata.resolvedAgentModel) : undefined
+  if (settledAnswer !== undefined) content = settledAnswer.map(text => ({ type: 'text' as const, text }))
   if (content.length === 0 && !chantStopped) {
     for (let i = report.length - 1; i >= 0; i--) {
       const message = report[i]!
