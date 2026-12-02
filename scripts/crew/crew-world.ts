@@ -44,7 +44,7 @@ export async function makeWorld(label: string, script: ScriptedTurn[], options: 
   const fixture = await startFixtureApi(script, options)
   const env: NodeJS.ProcessEnv = {
     HOME: dir,
-    PATH: '/usr/bin:/bin:' + dirname(NODE),
+    PATH: process.platform === 'win32' ? `${dirname(NODE)};${process.env.PATH ?? ''}` : '/usr/bin:/bin:' + dirname(NODE),
     TERM: 'dumb',
     MERCURY_CONFIG_DIR: config,
     MERCURY_DAEMON_DIR: join(dir, 'daemon'),

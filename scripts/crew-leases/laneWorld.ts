@@ -193,7 +193,13 @@ export async function openLaneWorld(label: string, sessionId: string, files: Rec
   git('add', '--all')
   git('commit', '--quiet', '-m', 'base')
   seed?.({ root, git, put })
-  symlinkSync(join(REPO, 'node_modules'), join(root, 'node_modules'), 'dir')
+  try {
+    symlinkSync(join(REPO, 'node_modules'), join(root, 'node_modules'), 'junction')
+    console.log("  [PASS] the lane world links the checkout's node_modules")
+  } catch (error) {
+    console.log(`  [FAIL] the lane world links the checkout's node_modules — ${String(error)}`)
+    throw error
+  }
   await enterRoot(root)
   const state = await import(join(REPO, 'src/boot/process-state/processState.ts'))
   state.switchSession(sessionId, root)

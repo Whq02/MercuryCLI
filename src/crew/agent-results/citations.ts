@@ -43,7 +43,7 @@ async function ownReadOf(permission: ToolPermissionContext | undefined, root: st
     const verdict = checkReadPermissionForTool(reader, { file_path: file }, rules)
     if (verdict.behavior === 'allow' || (verdict.behavior === 'ask' && modeBypassesPermissions(rules.mode))) return null
     return verdict.behavior === 'deny'
-      ? 'the citing agent\'s own Read is refused there, by a permission rule or by Mercury'
+      ? 'the citing agent\'s own Read is refused there, by the session\'s rules or by Mercury'
       : 'the citing agent\'s own Read would have asked first: the path, or what it links to, is outside what that agent reads unasked'
   })
 }
