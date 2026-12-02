@@ -57,7 +57,7 @@ export function applyUnityBridgeInstall(projectRoot: string): string {
     return 'the bridge bundle is empty (a dev build before regen-bridge ran) — run: node scripts/unity-bridge/regen-bridge.mjs and rebuild'
   }
   const packageRoot = path.join(projectRoot, PACKAGE_DIR)
-  assertLeaseAllowsWrite(projectRoot, [`${PACKAGE_DIR}${path.sep}`, SETTINGS_REL])
+  assertLeaseAllowsWrite(projectRoot, [`${PACKAGE_DIR}${path.sep}`, SETTINGS_REL, unityBridgeTokenPath(projectRoot)])
   for (const f of UNITY_BRIDGE_FILES) {
     const target = path.join(packageRoot, f.path)
     mkdirSync(path.dirname(target), { recursive: true })
@@ -85,7 +85,7 @@ export function applyUnityBridgeInstall(projectRoot: string): string {
 export function applyUnityBridgeUninstall(projectRoot: string): string {
   const packageRoot = path.join(projectRoot, PACKAGE_DIR)
   const existed = existsSync(packageRoot)
-  assertLeaseAllowsWrite(projectRoot, [`${PACKAGE_DIR}${path.sep}`, `${PACKAGE_DIR}.meta`, SETTINGS_REL])
+  assertLeaseAllowsWrite(projectRoot, [`${PACKAGE_DIR}${path.sep}`, `${PACKAGE_DIR}.meta`, SETTINGS_REL, unityBridgeTokenPath(projectRoot)])
   rmSync(packageRoot, { recursive: true, force: true })
   rmSync(packageRoot + '.meta', { force: true })
   rmSync(unityBridgeTokenPath(projectRoot), { force: true })

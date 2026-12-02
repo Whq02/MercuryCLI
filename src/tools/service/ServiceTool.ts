@@ -348,10 +348,12 @@ export const ServiceTool = buildTool({
         behavior: 'ask' as const,
         message: `Service ${input.op}: ${input.name ?? '?'}${input.command ? ` — ${input.command} ${(input.args ?? []).join(' ')}` : ''}`,
       }
-      const started = input.op === 'start' ? startedCommandText(input.command, input.args) : undefined
+      const spec = input.op === 'start' ? input : input.name === undefined ? undefined : readRecord(getOriginalCwd(), input.name)?.spec
+      const started = spec === undefined ? undefined : startedCommandText(spec.command, spec.args)
       if (started === undefined) return own
-      const readings = [started, ...startedUnderEnvironment(started, input.env)]
-      return startedCommandVerdict(readings.map(command => (input.cwd === undefined ? { command } : { command, cwd: input.cwd })), context, own)
+      const folder = spec?.cwd
+      const readings = [started, ...startedUnderEnvironment(started, spec?.env)]
+      return startedCommandVerdict(readings.map(command => (folder === undefined ? { command } : { command, cwd: folder })), context, own)
     }
     if (input.op === 'input') {
       const own = {

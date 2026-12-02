@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs'
+import { readFileSync, realpathSync, statSync } from 'node:fs'
 import * as path from 'node:path'
 import { z } from 'zod/v4'
 import { buildTool } from '../kit/tool.js'
@@ -7,7 +7,9 @@ import { getCwd } from '../../platform/files/cwd.js'
 import { getErrnoCode } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { probeLoopbackPortReachable } from '../../platform/network/loopbackReachable.js'
-import { checkReadPermissionForTool, leaseDenialForWrite } from '../../permissions/rules/filesystem.js'
+import { assertLeasesAllowProgram, checkReadPermissionForTool, leaseDenialForProgram } from '../../permissions/rules/filesystem.js'
+import { inlineScriptWriteTargets } from '../../permissions/rules/shellProtectedPaths.js'
+import { passedOver } from '../../platform/errors/passedOver.js'
 import {
   getBlenderBridgeClient,
   blenderBridgeHint,
@@ -51,6 +53,7 @@ type Output = {
   shown?: ShownPart[]
 }
 
+const SCRIPT_READ_BYTES = 262_144
 const LOCAL_OPS = new Set(['blender_status', 'blender_bridge_install', 'blender_bridge_uninstall'])
 const LOCAL_MUTATES = new Set(['blender_bridge_install', 'blender_bridge_uninstall'])
 
@@ -177,6 +180,25 @@ function sourceBytes(args: Record<string, unknown> | undefined): number {
 
 function scriptOf(args: Record<string, unknown> | undefined): string | undefined {
   return typeof args?.script === 'string' && args.script.length > 0 ? args.script : undefined
+}
+
+function scriptText(script: string): string {
+  try {
+    const file = path.resolve(getCwd(), script)
+    return statSync(file).size > SCRIPT_READ_BYTES ? '' : readFileSync(file, 'utf8')
+  } catch (error) {
+    passedOver(error)
+    return ''
+  }
+}
+
+function leaseReachOf(input: Input): { text: string; written: string[] } {
+  const args = input.args as Record<string, unknown> | undefined
+  if (input.op !== 'python_run') return { text: '', written: typeof args?.outputPath === 'string' && args.outputPath !== '' ? [args.outputPath] : [] }
+  const script = scriptOf(args)
+  if (script !== undefined) return { text: '', written: inlineScriptWriteTargets(scriptText(script)) }
+  const source = typeof args?.source === 'string' ? args.source : ''
+  return { text: source, written: inlineScriptWriteTargets(source) }
 }
 
 function argvOf(args: Record<string, unknown> | undefined): string[] {
@@ -392,6 +414,9 @@ export const BlenderTool = buildTool({
       return { behavior: 'allow' as const, updatedInput: input }
     }
     if (spec.cls === 'exec') {
+      const reach = leaseReachOf(input)
+      const leased = leaseDenialForProgram(reach.text, reach.written)
+      if (leased !== null) return leased
       if (input.op === 'python_run') {
         const script = scriptOf(input.args)
         return {
@@ -406,9 +431,6 @@ export const BlenderTool = buildTool({
             (script !== undefined ? '' : ` first line: ${firstSourceLine(input.args) || '(empty)'}`),
         }
       }
-      const outputPath = (input.args as { outputPath?: unknown } | undefined)?.outputPath
-      const leased = typeof outputPath === 'string' && outputPath !== '' ? leaseDenialForWrite([outputPath]) : null
-      if (leased !== null) return leased
       return {
         behavior: 'ask' as const,
         message: `Blender exec: ${input.op}${summarizeBridgeArgs(input.args) ? ` (${summarizeBridgeArgs(input.args)})` : ''} — starts a render job in Blender; the durable result is the image file at outputPath (render_finished reports the end). With no bridge answering, a background Blender with no window renders it before the call returns, and ends.`,
@@ -434,6 +456,10 @@ export const BlenderTool = buildTool({
     const entries = showEntriesOf(input)
     const before = entries.length > 0 ? stampShown(entries) : []
     const trace: RoadTrace = {}
+    if (blenderBridgeVerb(input.op)?.cls === 'exec') {
+      const reach = leaseReachOf(input)
+      assertLeasesAllowProgram(reach.text, reach.written)
+    }
     try {
       result = await runOp(input, context?.abortController?.signal, trace)
     } catch (err) {

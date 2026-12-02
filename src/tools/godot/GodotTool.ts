@@ -41,6 +41,12 @@ const UNREACHABLE_CODES = new Set(['HANDSHAKE_CLOSED', 'CONNECTION_LOST', 'CLIEN
 
 const FILE_MUTATES = new Set(['import_set', 'refactor_rename_signal', 'refactor_rename_export', 'vulcan_install', 'vulcan_uninstall'])
 
+function filesNamedBy(root: string, op: string, args: Record<string, unknown> | undefined): string[] {
+  const placed = (value: unknown): string[] => (typeof value === 'string' && value.startsWith('res://') ? [join(root, value.slice('res://'.length))] : [])
+  if (op === 'import_set') return placed(args?.path).map(asset => `${asset}.import`)
+  return args?.dry_run === true ? [] : placed(args?.script)
+}
+
 function changeRecordRoad(context: ToolUseContext, parentMessage: AssistantMessage): ChangeRecordRoad {
   return {
     before: async file => {
@@ -227,6 +233,9 @@ export const GodotTool = buildTool({
       }
     }
     if (FILE_MUTATES.has(input.op)) {
+      const root = findGodotProjectRoot()
+      const leased = root ? leaseDenialForWrite(filesNamedBy(root, input.op, input.args)) : null
+      if (leased !== null) return leased
       return {
         behavior: 'ask' as const,
         message: `Godot mutate: ${input.op}${summarizeBridgeArgs(input.args) ? ` (${summarizeBridgeArgs(input.args)})` : ''} — writes project files; the receipt lists previous values (no editor undo step)`,

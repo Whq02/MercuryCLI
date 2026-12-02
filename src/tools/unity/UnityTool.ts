@@ -164,7 +164,7 @@ export const UnityTool = buildTool({
   async checkPermissions(input: Input) {
     if (LOCAL_MUTATES.has(input.op)) {
       const root = findUnityProjectRoot()
-      const leased = root ? leaseDenialForWrite([path.join(root, 'Packages', 'com.mercury.unity-bridge', path.sep), path.join(root, 'ProjectSettings', 'MercuryUnityBridge.json')]) : null
+      const leased = root ? leaseDenialForWrite([path.join(root, 'Packages', 'com.mercury.unity-bridge', path.sep), path.join(root, 'ProjectSettings', 'MercuryUnityBridge.json'), path.join(root, 'Library', 'mercury-unity-bridge-token')]) : null
       if (leased !== null) return leased
       return {
         behavior: 'ask' as const,
