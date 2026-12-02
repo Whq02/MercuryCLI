@@ -134,7 +134,7 @@ export async function createMercuryServer(): Promise<{
       instructions:
         'In-process tools: file and directory leases (take, list, release, transfer) and TUI capture (render_tui). Prefer lease tools over Bash when agents share files. ' +
         'A path another live holder leases is refused in every write tool and in a shell command that shows or names it, naming the holder. ' +
-        'A write a program computes while it runs is not stopped: an isolated worktree keeps it in the lane’s own tree, and the fold refuses a lane that reached outside its leases.',
+        'A write a program computes while it runs is not stopped, and a lease does not reach a process that was already running when it was taken: an isolated worktree keeps such a write in the lane’s own tree, and the fold refuses a lane that reached outside its leases.',
     },
   )
 
