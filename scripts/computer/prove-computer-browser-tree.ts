@@ -47,12 +47,13 @@ if (compiler === null) {
   console.log('  [SKIP] native ordering compile and Rust tests need rustc on PATH; install the Rust toolchain to run this leg. Adapter and source checks still ran.')
 } else if (begin >= 0 && end > begin) {
   const source = join(scratch, 'tree-order.rs')
-  const binary = join(scratch, 'tree-order')
+  const binary = join(scratch, process.platform === 'win32' ? 'tree-order.exe' : 'tree-order')
   writeFileSync(source, lib.slice(begin, end))
   const built = spawnSync(compiler, ['--edition=2021', '--test', source, '-o', binary], { encoding: 'utf8', env: process.env })
   check('the real native ordering code compiles without desktop APIs', built.status === 0, `${built.error?.message ?? ''} ${built.stderr ?? ''} status=${built.status} signal=${built.signal}`)
   if (built.status === 0) {
     const tested = spawnSync(binary, ['--test-threads=1'], { encoding: 'utf8', env: process.env })
+    check('the compiled test binary starts', tested.error === undefined, tested.error?.message ?? '')
     check('focused-window ordering, and which answers leave a child list unread, pass in Rust', tested.status === 0 && tested.stdout.includes('2 passed'), tested.stdout + tested.stderr)
   }
 }

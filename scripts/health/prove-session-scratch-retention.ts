@@ -58,7 +58,7 @@ const scratchpad = await import('../../src/platform/files/scratchpad.ts')
 const retention = await import('../../src/daemon/control/scratchpadRetention.ts')
 const { getMercuryTempDir } = await import('../../src/permissions/rules/filesystem.ts')
 const { getMercuryHome } = await import('../../src/platform/environment/envUtils.ts')
-const { getProcessStartTokenAsync } = await import('../../src/daemon/control/ownerWatch.ts')
+const { getProcessStartInstantAsync } = await import('../../src/daemon/control/ownerWatch.ts')
 
 let failures = 0
 let sectionWhere = ''
@@ -87,7 +87,7 @@ const ROOT = getMercuryTempDir()
 const HOME = getMercuryHome()
 const OWNERS = scratchpad.scratchpadOwnersDir()
 const GONE_PID = spawnSync(process.execPath, ['-e', '0']).pid
-const LIVE_START = (await getProcessStartTokenAsync(process.pid)) ?? ''
+const LIVE_START = (await getProcessStartInstantAsync(process.pid)) ?? ''
 const childEnv = (): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = { ...process.env, MERCURY_TMPDIR: temp, MERCURY_CONFIG_DIR: home, MERCURY_DAEMON_DIR: daemon, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none' }
   delete env.MERCURY_HOME
@@ -158,6 +158,7 @@ section('§1 a session records itself as the owner of its scratchpad, and takes 
   const read = (): Record<string, unknown> => JSON.parse(readFileSync(record, 'utf8')) as Record<string, unknown>
   check('the record stands under the temp root, outside every project folder, and names this config home, the scratchpad and this process', existsSync(record) && dirname(record) === OWNERS && OWNERS.startsWith(ROOT) && read().home === HOME && read().dir === dir && read().pid === process.pid, existsSync(record) ? JSON.stringify(read()) : 'no record')
   for (let tick = 0; tick < 50 && typeof read().procStart !== 'string'; tick++) await sleep(100)
+  check('the proof plants its own start time in the form the record is written in', LIVE_START === ((await getProcessStartInstantAsync(process.pid)) ?? ''), LIVE_START)
   check("the record gains the process's start time, so a later process on the same pid is not taken for the owner", read().procStart === LIVE_START && LIVE_START !== '', JSON.stringify(read()))
   check('the session counts as running: its scratchpad is not idle', !(await retention.idleScratchpads()).includes(dir))
   scratchpad.sweepOwnScratchpad()
