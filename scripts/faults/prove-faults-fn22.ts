@@ -293,12 +293,13 @@ if (process.platform === 'win32') {
     const realFs = await import('node:fs')
     const origStatSync = realFs.statSync
     const realRoot = realFs.realpathSync(PROJECT)
-    const flipped = realRoot.replace(/[A-Za-z]/g, letter => letter === letter.toLowerCase() ? letter.toUpperCase() : letter.toLowerCase())
+    const flip = name => name.replace(/[A-Za-z]/g, letter => letter === letter.toLowerCase() ? letter.toUpperCase() : letter.toLowerCase())
+    const probed = [path.join(realRoot, '.git'), path.join(realRoot, '.mercury'), realRoot].map(entry => path.join(path.dirname(entry), flip(path.basename(entry))))
     let mode = 'eio'
     mock.module('node:fs', () => ({
       ...realFs,
       statSync: (p, ...rest) => {
-        if (String(p) === flipped) {
+        if (probed.includes(String(p))) {
           const err = new Error(mode === 'eio' ? 'disk io error' : 'no such file')
           err.code = mode === 'eio' ? 'EIO' : 'ENOENT'
           throw err
