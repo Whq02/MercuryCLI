@@ -22,7 +22,7 @@ raw=$(mktemp) || { printf 'typecheck: cannot create temporary diagnostic file\n'
 cur=$(mktemp) || { rm -f "$raw"; printf 'typecheck: cannot create temporary fingerprint file\n' >&2; exit 1; }
 trap 'rm -f "$raw" "$cur"; suite_home_cleanup' EXIT
 
-ts_ver=$(node "$TSC" --version | awk '{print $2}')
+ts_ver=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' node_modules/@typescript/native/package.json | head -n 1)
 node "$TSC" --noEmit -p "$CFG" > "$raw" 2>&1
 rc=$?
 MAXOK=2
@@ -30,6 +30,18 @@ if [ "$rc" -gt "$MAXOK" ]; then
   echo "❌ typecheck — tsc aborted mid-run (exit $rc): output is untrustworthy, not clean"
   tail -20 "$raw" | sed 's/^/    /'
   exit 1
+fi
+
+if [ -s "$BASE" ]; then
+  total_base=$(awk -F'\t' '{s+=$1} END{print s+0}' "$BASE" 2>/dev/null || echo 0)
+else
+  total_base=0
+fi
+
+if [ ! -s "$raw" ]; then
+  echo "✅ typecheck (TypeScript ${ts_ver}) — no new type/contract breaks (backlog: 0 known / baseline ${total_base})"
+  [ 0 -lt "$total_base" ] && echo "   ↓ backlog shrank by ${total_base} — run scripts/typecheck/regen-baseline.sh to lock it in"
+  exit 0
 fi
 
 if ! grep -qE 'error TS[0-9]+:' "$raw" && grep -qE 'error TS(5[0-9]{3}|6[0-9]{3})' "$raw"; then
@@ -40,7 +52,6 @@ norm() { grep -E 'error TS[0-9]+:' "$1" | sed -E -f scripts/typecheck/fingerprin
 norm "$raw" | sort | uniq -c | sed -E 's/^ *([0-9]+) /\1\t/' > "$cur"
 
 total_cur=$(norm "$raw" | wc -l | tr -d ' ')
-total_base=$(awk -F'\t' '{s+=$1} END{print s+0}' "$BASE" 2>/dev/null || echo 0)
 
 regress=$(awk -F'\t' -v basef="$BASE" '
   FILENAME==basef { base[$2]=$1; next }
@@ -49,13 +60,17 @@ regress=$(awk -F'\t' -v basef="$BASE" '
 
 hzviol=""
 if [ -s "$HARDZERO" ]; then
-  while IFS= read -r p; do
-    [ -z "$p" ] && continue
-    case "$p" in \#*) continue;; esac
-    pe=$(printf '%s' "$p" | sed 's/[.[]/\\&/g')
-    hits=$(grep -E "^${pe}\(" "$raw" || true)
-    [ -n "$hits" ] && hzviol+="$hits"$'\n'
-  done < "$HARDZERO"
+  hzviol=$(awk -v hzf="$HARDZERO" '
+    FILENAME==hzf {
+      gsub(/\r$/, "")
+      if ($0 != "" && substr($0, 1, 1) != "#") hz[$0] = 1
+      next
+    }
+    {
+      idx = index($0, "(")
+      if (idx > 1 && (substr($0, 1, idx - 1) in hz)) print
+    }
+  ' "$HARDZERO" "$raw")
 fi
 
 if [ -z "$regress" ] && [ -z "$hzviol" ]; then
@@ -71,5 +86,5 @@ if [ -n "$regress" ]; then
   echo "  ── diagnostics ──"
   grep -E 'error TS[0-9]+:' "$raw" | sed 's/^/    /'
 fi
-[ -n "$hzviol" ]  && { echo "  ── HARD-ZERO path regressed (must stay clean) ──"; printf '%s' "$hzviol" | sed '/^$/d;s/^/    /'; }
+[ -n "$hzviol" ]  && { echo "  ── HARD-ZERO path regressed (must stay clean) ──"; printf '%s\n' "$hzviol" | sed '/^$/d;s/^/    /'; }
 exit 1
