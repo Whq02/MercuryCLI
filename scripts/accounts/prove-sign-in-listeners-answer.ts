@@ -406,6 +406,21 @@ for (const road of roads) {
     const kept = await waiting
     check('cancelled in the terminal while the credentials were being saved: the tab says they were saved, 410, and not connected', began === 1 && kept.status === 410 && titleOf(kept) === 'Sign-in ended - Anthropic - Mercury' && rowOf(kept, 'Effect') === 'Credentials were saved by this request' && rowOf(kept, 'Terminal') === 'Cancelled in terminal after exchange started; credentials were saved' && !/Connected|is connected/.test(plainWords(kept)) && ours(kept, cancelled).length === 0, `${kept.status} ${titleOf(kept)} | ${rowOf(kept, 'Effect')} | ${rowOf(kept, 'Terminal')} | ${ours(kept, cancelled).join('; ')}`)
 
+    const turns = async (): Promise<void> => { for (let turn = 0; turn < 60; turn++) await Promise.resolve() }
+    const unread = await road.begin()
+    jest.useFakeTimers()
+    const hop = await loopbackFetch(genuine(unread, 'unread-code'), { redirect: 'manual' })
+    await turns()
+    jest.advanceTimersByTime(900)
+    await turns()
+    const early = unread.outcome.said
+    jest.advanceTimersByTime(200)
+    await turns()
+    const after = unread.outcome.said
+    jest.useRealTimers()
+    const read = await visitAsTab(new URL(hop.headers.get('location') ?? '/done', unread.callback).href)
+    check('the sign-in waits for its tab to read the page for 1 s and no longer, and the page is still there for a tab that comes after', hop.status === 303 && early === 'waiting' && after === 'signed in' && read.status === 200 && titleOf(read) === 'Connected - Anthropic - Mercury' && (await gone(unread)), `${hop.status} | at 0.9 s: ${early} | at 1.1 s: ${after} | then ${read.status} ${titleOf(read)}`)
+
     if (screenSignIn !== undefined) {
       let writes = 0
       const refusedByStore = await screenSignIn(() => { writes++; return { success: false, warning: 'the keychain is locked' } })
