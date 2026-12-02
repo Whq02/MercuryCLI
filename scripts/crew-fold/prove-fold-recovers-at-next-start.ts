@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { distBuildInputs } from '../lib/distProvenance.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { bootLead, closeWorld, LEAD_MODEL, makeWorld, ROOT } from '../crew/crew-world.ts'
-import { openFoldRig } from './foldRig.ts'
+import { openFoldRig, shPath } from './foldRig.ts'
 
 const WHERE = 'fix: a session that starts in a repository whose fold queue holds a lane left by a dead process runs foldRecover before its first turn (src/crew/fold/door.ts foldRecover; the queue is <git common dir>/mercury-fold/queue.sqlite, so a repository with no such file costs one stat)'
 
@@ -89,7 +89,7 @@ try {
   {
     const { world, rig } = await scene('live')
     const lane = rig.lane('running', { 'lanes/running.txt': 'committed by the lane\n' })
-    writeFileSync(rig.hookPath, `while [ ! -f ${rig.scratch}/let-verify-end ]; do sleep 0.05; done\n`)
+    writeFileSync(rig.hookPath, `while [ ! -f ${shPath(join(rig.scratch, 'let-verify-end'))} ]; do sleep 0.05; done\n`)
     const folding = rig.fold(lane)
     for (let waited = 0; rig.verifyRuns().length === 0 && waited < 20_000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20))
     const midway = { head: rig.head(), files: rig.files(), laneFiles: rig.files(lane.path) }

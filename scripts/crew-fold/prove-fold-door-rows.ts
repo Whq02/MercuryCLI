@@ -433,6 +433,7 @@ const scenarios: Record<string, () => Promise<void>> = {
       const nested = w.lane('nested')
       mkdirSync(join(nested, 'inner'))
       git(join(nested, 'inner'), 'init', '--quiet')
+      git(join(nested, 'inner'), 'config', 'core.autocrlf', 'false')
       put(join(nested, 'inner'), 'x.txt', 'x\n')
       git(join(nested, 'inner'), 'add', '--all')
       git(join(nested, 'inner'), 'commit', '--quiet', '-m', 'inner')

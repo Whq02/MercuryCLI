@@ -3,7 +3,7 @@ import '../lib/hermetic.ts'
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
-import { openFoldRig, type FoldRun } from './foldRig.ts'
+import { openFoldRig, shPath, type FoldRun } from './foldRig.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 const WHERE = 'fix: one turn at a time per repository, across processes, in arrival order — the queue in src/crew/fold/store.ts and takeTurn in src/crew/fold/queue.ts; a turn may take the lanes waiting behind it (fold.batchSize, 1 for one lane a turn), each merged onto what the earlier one left, and the merged tree is what verify runs on and what is published (src/crew/fold/ladder.ts, publish.ts)'
@@ -39,7 +39,7 @@ try {
   const base = rig.head()
   const NAMES = ['north', 'east', 'south', 'west', 'red']
   const lanes = NAMES.map(name => rig.lane(name, { [`lanes/${name}.txt`]: `committed by ${name}\n`, ...(name === 'red' ? { 'planted-red': 'fails verify\n' } : {}) }, { [`lanes/${name}-loose.txt`]: `left uncommitted by ${name}\n` }))
-  writeFileSync(rig.hookPath, `while [ ! -f "${rig.scratch}/release" ]; do sleep 0.02; done\n`)
+  writeFileSync(rig.hookPath, `while [ ! -f ${shPath(join(rig.scratch, 'release'))} ]; do sleep 0.02; done\n`)
   const waited = new Set<string>()
   const racing = rig.race(lanes.map(lane => ({ lane, options: { onWaiting: row => { if ((row.position ?? 0) >= 1) waited.add(lane.id) } } })))
   await racing.ready
@@ -71,7 +71,7 @@ try {
 
   console.log('\n── with a batch size of one, each lane takes its own turn ──')
   const singles = ['uno', 'due', 'tre'].map(name => single.lane(name, { [`lanes/${name}.txt`]: `committed by ${name}\n` }))
-  writeFileSync(single.hookPath, `while [ ! -f "${single.scratch}/release" ]; do sleep 0.02; done\n`)
+  writeFileSync(single.hookPath, `while [ ! -f ${shPath(join(single.scratch, 'release'))} ]; do sleep 0.02; done\n`)
   const singleRacing = single.race(singles.map(lane => ({ lane, options: { batchSize: 1 } })))
   await singleRacing.ready
   singleRacing.go()

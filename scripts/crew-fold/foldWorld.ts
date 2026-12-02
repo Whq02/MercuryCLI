@@ -91,6 +91,7 @@ export async function openFoldWorld(label: string, targetBranch: string, files: 
     writeFileSync(join(base, rel), text)
   }
   git(root, 'init', '--quiet', `--initial-branch=${targetBranch}`)
+  git(root, 'config', 'core.autocrlf', 'false')
   for (const [rel, text] of Object.entries(files)) put(root, rel, text)
   git(root, 'add', '--all')
   git(root, 'commit', '--quiet', '-m', 'base')

@@ -3,7 +3,7 @@ import '../lib/hermetic.ts'
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
-import { openFoldRig, type FoldRig, type FoldRun, type LaneSpec } from './foldRig.ts'
+import { openFoldRig, shPath, type FoldRig, type FoldRun, type LaneSpec } from './foldRig.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 const WHERE = 'fix: the lane whose turn it is takes the lanes waiting behind it (fold.batchSize), merges them in arrival order and verifies the tip once; on red it publishes the longest prefix it verified green, sets the first failing lane aside with that prefix\'s own verify result and leaves the lanes after it queued; nothing is published that the verify command did not pass, whatever moves the target meanwhile (takeTurn and the batch in src/crew/fold/queue.ts, src/crew/fold/publish.ts)'
@@ -43,7 +43,7 @@ const rigs: FoldRig[] = []
 async function scene(label: string, names: string[], reds: string[], whileBatchVerifies?: (rig: FoldRig) => void): Promise<Scene> {
   const rig = openFoldRig(`fold-batch-${label}`)
   rigs.push(rig)
-  writeFileSync(rig.hookPath, `n=$(grep -c '^start' "$1")\nwhile [ ! -f "${rig.scratch}/release-$n" ]; do sleep 0.05; done\n`)
+  writeFileSync(rig.hookPath, `n=$(grep -c '^start' "$1")\nwhile [ ! -f ${shPath(join(rig.scratch, 'release-'))}"$n" ]; do sleep 0.05; done\n`)
   const release = (from: number, to = from): void => {
     for (let run = from; run <= to; run++) writeFileSync(join(rig.scratch, `release-${run}`), '')
   }
