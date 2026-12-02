@@ -5,3 +5,4 @@ prove-fold-target-states.ts
 prove-fold-hard-cases.ts
 prove-fold-recovers-at-next-start.ts
 prove-fold-blocked-lane-resolves.ts
+prove-fold-batches.ts

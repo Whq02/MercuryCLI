@@ -60,7 +60,7 @@ export interface FoldRun {
   stderr: string
   ms: number
 }
-type FoldOptions = { fault?: string; startFile?: string; verifyCmd?: string | null; verifyTimeoutMs?: number; target?: string; leases?: string[] }
+type FoldOptions = { fault?: string; startFile?: string; verifyCmd?: string | null; verifyTimeoutMs?: number; target?: string; leases?: string[]; batchSize?: number }
 type VerifyRun = { pid: string; tree: string; outcome: 'green' | 'red' | 'open' }
 
 export interface FoldRig {
@@ -187,6 +187,7 @@ export function openFoldRig(label: string, target = 'working', at?: string): Fol
             ...(options.verifyCmd === null ? {} : { verifyCmd: options.verifyCmd ?? verifyCmd }),
             ...(options.verifyTimeoutMs !== undefined ? { verifyTimeoutMs: options.verifyTimeoutMs } : {}),
             ...(options.leases !== undefined ? { leases: options.leases } : {}),
+            ...(options.batchSize !== undefined ? { batchSize: options.batchSize } : {}),
           },
         },
         options.fault !== undefined ? { MERCURY_FAULT_INJECT: options.fault } : {},

@@ -6,7 +6,7 @@ import { removeScratch } from '../lib/removeScratch.ts'
 import { openFoldRig, type FoldRun } from './foldRig.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
-const WHERE = 'fix: one fold at a time per repository, across processes, in arrival order — the queue in src/crew/fold/store.ts and takeTurn in src/crew/fold/queue.ts; each later lane is merged onto the target the earlier one left, and its merged tree is what verify runs on and what is published (src/crew/fold/ladder.ts, publish.ts)'
+const WHERE = 'fix: one turn at a time per repository, across processes, in arrival order — the queue in src/crew/fold/store.ts and takeTurn in src/crew/fold/queue.ts; a turn may take the lanes waiting behind it (fold.batchSize, 1 for one lane a turn), each merged onto what the earlier one left, and the merged tree is what verify runs on and what is published (src/crew/fold/ladder.ts, publish.ts)'
 
 let checks = 0
 let failures = 0
@@ -24,6 +24,7 @@ watchdog.unref?.()
 const door = await import('../../src/crew/fold/door.ts').catch(() => null)
 const rig = openFoldRig('fold-five-lanes')
 const pair = openFoldRig('fold-two-on-one-file')
+const single = openFoldRig('fold-one-a-turn')
 try {
   check('src/crew/fold/door.ts exports foldLane and foldQueueRows', door !== null, 'the module is absent')
 
@@ -50,11 +51,22 @@ try {
   check('nothing of the red lane reached the target', !rig.gitOk(rig.root, 'cat-file', '-e', `${head}:planted-red`) && !rig.gitOk(rig.root, 'cat-file', '-e', `${head}:lanes/red.txt`), rig.git(rig.root, 'ls-tree', '-r', '--name-only', head).replaceAll('\n', ' '))
   check('the target checkout matches its ref and holds the four lanes\' files', rig.status() === '' && green.every(lane => existsSync(join(rig.root, `lanes/${lane.id}.txt`)) && existsSync(join(rig.root, `lanes/${lane.id}-loose.txt`))) && !existsSync(join(rig.root, 'planted-red')), `status ${JSON.stringify(rig.status())}; files ${[...rig.files().keys()].join(' ')}`)
   check('the only lane branch left is the red lane\'s rescue branch, holding its commits and its uncommitted file', rig.laneBranches().length === 1 && rig.laneBranches()[0] === 'mercury/lane/red' && lanes[4]!.commits.every(commit => rig.gitOk(rig.root, 'merge-base', '--is-ancestor', commit, 'mercury/lane/red')) && rig.gitOk(rig.root, 'cat-file', '-e', 'mercury/lane/red:lanes/red-loose.txt'), rig.laneBranches().join(', '))
-  check('no two verify commands ran at the same time', rig.verifyRuns().length >= 5 && !rig.verifyOverlapped(), `${rig.verifyRuns().length} verify run(s); overlap: ${rig.verifyOverlapped()}`)
+  check('no two verify commands ran at the same time, and each ran to its end', rig.verifyRuns().length >= 2 && rig.verifyRuns().every(run => run.outcome !== 'open') && !rig.verifyOverlapped(), `${rig.verifyRuns().length} verify run(s), ${rig.verifyRuns().filter(run => run.outcome === 'open').length} left open; overlap: ${rig.verifyOverlapped()}`)
   check('a lane behind another is told it is waiting, with its place in the queue', runs.filter(run => run.waiting.some(row => (row.position ?? 0) >= 1)).length >= 3, runs.map(run => `${run.waiting.length} waiting row(s)`).join(', '))
   const rows: Array<{ seq: number; laneId: string; state: string; startedAt: number | null; settledAt: number | null }> = door === null ? [] : await door.foldQueueRows(rig.root)
   const ordered = [...rows].sort((a, b) => a.seq - b.seq)
-  check('the queue served the lanes one at a time in arrival order', ordered.length === 5 && ordered.every(row => row.state === 'settled') && ordered.every((row, at) => at === 0 || (ordered[at - 1]!.settledAt ?? Infinity) <= (row.startedAt ?? -Infinity)), JSON.stringify(ordered.map(row => ({ seq: row.seq, lane: row.laneId, state: row.state, startedAt: row.startedAt, settledAt: row.settledAt }))))
+  const landedInOrder = ordered.filter(row => verdictOf(row.laneId)?.status === 'landed').map(row => String(verdictOf(row.laneId)?.commitSha ?? ''))
+  check('every lane\'s row is settled, and the landed lanes sit on the target\'s history in the order they arrived', ordered.length === 5 && ordered.every(row => row.state === 'settled') && landedInOrder.every((sha, at) => at === 0 || rig.gitOk(rig.root, 'merge-base', '--is-ancestor', landedInOrder[at - 1]!, sha)), JSON.stringify(ordered.map(row => ({ seq: row.seq, lane: row.laneId, state: row.state, landedAt: String(verdictOf(row.laneId)?.commitSha ?? '').slice(0, 8) }))))
+
+  console.log('\n── with a batch size of one, each lane takes its own turn ──')
+  const singles = ['uno', 'due', 'tre'].map(name => single.lane(name, { [`lanes/${name}.txt`]: `committed by ${name}\n` }))
+  writeFileSync(single.hookPath, 'sleep 0.15\n')
+  const singleGo = join(single.scratch, 'go')
+  const singleRacing = singles.map(lane => single.fold(lane, { startFile: singleGo, batchSize: 1 }))
+  writeFileSync(singleGo, '')
+  const singleRuns = await Promise.all(singleRacing)
+  const singleRows: Array<{ seq: number; state: string; startedAt: number | null; settledAt: number | null }> = door === null ? [] : [...(await door.foldQueueRows(single.root))].sort((a, b) => a.seq - b.seq)
+  check('three lanes land on three verify runs, each turn starting after the one before it settled', singleRuns.every(run => run.verdict?.status === 'landed') && single.verifyRuns().length === 3 && !single.verifyOverlapped() && singleRows.length === 3 && singleRows.every((row, at) => row.startedAt !== null && (at === 0 || (singleRows[at - 1]!.settledAt ?? Infinity) <= row.startedAt)), `${singleRuns.map(run => run.verdict?.status).join(', ')}; ${single.verifyRuns().length} verify run(s); rows ${JSON.stringify(singleRows.map(row => ({ seq: row.seq, startedAt: row.startedAt, settledAt: row.settledAt })))}`)
 
   console.log('\n── two processes fold two lanes that changed the same line ──')
   const first = pair.lane('first', { 'app.txt': 'changed by first\n' })
@@ -74,6 +86,7 @@ try {
 } finally {
   removeScratch(rig.scratch)
   removeScratch(pair.scratch)
+  removeScratch(single.scratch)
 }
 console.log(`\n${checks} checks, ${failures} failures`)
 process.exit(failures ? 1 : 0)
