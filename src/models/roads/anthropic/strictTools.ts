@@ -37,10 +37,21 @@ function refusalWordsOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+const MOVING_WORDS = new RegExp(
+  [
+    '(?<![0-9a-z])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![0-9a-z])',
+    '(?<![0-9a-z])req_[0-9a-z]+',
+    '(?<![0-9a-z])(?=[0-9a-z]*[a-z])(?=[0-9a-z]*[0-9])[0-9a-z]{8,}(?![0-9a-z])',
+    '(?<![0-9a-z])[0-9a-f]{12,}(?![0-9a-z])',
+    '[0-9]+',
+  ].join('|'),
+  'gi',
+)
+
 function answerKindOf(error: unknown): string {
   const status = isRecord(error) && typeof error.status === 'number' ? error.status : 0
   const type = answerBodyOf(error)?.type
-  return `${status} ${typeof type === 'string' ? type : ''} ${refusalWordsOf(error).replace(/\b[0-9a-f]{12,}\b|\d+/gi, '#')}`
+  return `${status} ${typeof type === 'string' ? type : ''} ${refusalWordsOf(error).replace(MOVING_WORDS, '#')}`
 }
 
 function namesTheFlag(words: string): boolean {
