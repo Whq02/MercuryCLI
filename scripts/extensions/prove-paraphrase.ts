@@ -58,6 +58,7 @@ const { setSwitch } = await import('../../src/integrations/extensions/install.ts
 const { getAllBaseTools } = await import('../../src/tools/kit/toolList.ts')
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 const { decideToolPermission } = await import('../../src/permissions/rules/decision/engine.ts')
+const { runToolUse } = await import('../../src/engine/tool-dispatch/toolExecution.ts')
 const { clearCommandsCache, findCommand, getCommands } = await import('../../src/commands/catalogue/commands.ts')
 const { getCommandName } = await import('../../src/commands/catalogue/command.ts')
 const { resolveBrowser } = await import('../../src/integrations/browser/browserResolver.ts')
@@ -71,6 +72,52 @@ setProjectRoot(cwd)
 enableConfigs()
 
 const fakeContext = (controller = new AbortController()) => ({ abortController: controller }) as never
+async function dispatchTool(
+  tool: { name: string },
+  input: Record<string, unknown>,
+  canUseTool: (t: unknown, i: Record<string, unknown>, ctx: unknown) => Promise<unknown> = async () => ({ behavior: 'allow', updatedInput: input }),
+  allowRules: string[] = [],
+): Promise<{ refused: boolean; told: string; shown: unknown }> {
+  const appState = {
+    toolPermissionContext: {
+      ...getEmptyToolPermissionContext(),
+      mode: 'default' as const,
+      alwaysAllowRules: allowRules.length > 0 ? { localSettings: allowRules } : {},
+      alwaysDenyRules: {},
+      alwaysAskRules: {},
+    },
+    tasks: {},
+    sessionHooks: new Map(),
+  }
+  const context = {
+    abortController: new AbortController(),
+    getAppState: () => appState,
+    setAppState: () => {},
+    readFileState: new Map(),
+    messages: [],
+    toolDecisions: new Map(),
+    options: { tools: [tool], mcpClients: [], isNonInteractiveSession: true },
+  }
+  const rows: Array<{ type: string; message?: { content?: unknown }; toolUseResult?: unknown }> = []
+  for await (const update of runToolUse(
+    { type: 'tool_use', id: `toolu_paraphrase_${tool.name}`, name: tool.name, input } as never,
+    { uuid: 'assistant', message: { id: 'message' } } as never,
+    canUseTool as never,
+    context as never,
+  )) {
+    rows.push(update.message as never)
+  }
+  const row = rows.find(candidate => candidate.type === 'user')
+  const block = (Array.isArray(row?.message?.content) ? row.message.content : []).find(
+    (part: { type?: string }) => part.type === 'tool_result',
+  ) as { content?: unknown; is_error?: boolean } | undefined
+  const told = typeof block?.content === 'string' ? block.content : JSON.stringify(block?.content ?? null)
+  return {
+    refused: block?.is_error === true,
+    told: told.replace(/^<tool_use_error>|<\/tool_use_error>$/g, ''),
+    shown: row?.toolUseResult,
+  }
+}
 const OWNER_PARAGRAPH =
   'Coding agents can edit your git repo, run shell commands, drive a browser, and read local files across your machine. That reach is what makes them useful to build with, and it is also why one prompt injection hidden in an unfamiliar repo or MCP tool schema can put your keys and customer data at risk.'
 
@@ -140,6 +187,28 @@ console.log('\n2. Turned ON: tools, permissions, and /paraphrase appear with req
   )
 
   if (paraphraseTool && statusTool) {
+    let seenAsk: { behavior: string; message?: string } | null = null
+    const askedRun = await dispatchTool(
+      paraphraseTool,
+      { text: 'Check ask.' },
+      async (tool, input, ctx) => {
+        const decision = (await decideToolPermission(tool as never, input, ctx as never)).decision
+        seenAsk = decision
+        return decision.behavior === 'ask' ? { behavior: 'deny', message: decision.message } : decision
+      },
+      [],
+    )
+    check(
+      'first Paraphrase call in default mode asks through runToolUse and names scribbr.co.uk and QuillBot',
+      paraphraseTool.isReadOnly() === false &&
+        seenAsk !== null &&
+        (seenAsk as { behavior: string; message?: string }).behavior === 'ask' &&
+        ((seenAsk as { message?: string }).message ?? '').includes('scribbr.co.uk') &&
+        ((seenAsk as { message?: string }).message ?? '').includes('QuillBot') &&
+        askedRun.refused === true &&
+        askedRun.told.includes('scribbr.co.uk'),
+      JSON.stringify({ seenAsk, askedRun }),
+    )
     const permContext = (allowRules: string[]) => {
       const state = {
         toolPermissionContext: {
@@ -161,15 +230,6 @@ console.log('\n2. Turned ON: tools, permissions, and /paraphrase appear with req
         options: { tools: [paraphraseTool, statusTool] },
       } as never
     }
-    const firstAsk = (await decideToolPermission(paraphraseTool, { text: 'Check ask.' }, permContext([]))).decision
-    check(
-      'first Paraphrase call in default mode asks and names scribbr.co.uk and QuillBot',
-      paraphraseTool.isReadOnly() === false &&
-        firstAsk.behavior === 'ask' &&
-        firstAsk.message.includes('scribbr.co.uk') &&
-        firstAsk.message.includes('QuillBot'),
-      JSON.stringify(firstAsk),
-    )
     const allowed = (await decideToolPermission(paraphraseTool, { text: 'Check allow.' }, permContext(['Paraphrase']))).decision
     check('Paraphrase allows once a rule grants it', allowed.behavior === 'allow', JSON.stringify(allowed))
     const statusPerm = (await decideToolPermission(statusTool, {}, permContext([]))).decision
@@ -218,8 +278,11 @@ console.log('\n3. Status tool: offline checks before touching the network')
   const hitsBefore = fetchHits.length
   try {
     process.env.MERCURY_BROWSER = '0'
-    const disabled = await fixtureForOffline.statusTool.call({}, fakeContext())
-    check('status reports cannot drive when MERCURY_BROWSER=0 without network', disabled.data.canDrive === false && fetchHits.length === hitsBefore && isOneSentence(disabled.data.summary), JSON.stringify(disabled.data))
+    const disabledRun = await dispatchTool(fixtureForOffline.statusTool, {})
+    const disabledData = disabledRun.shown as { canDrive: boolean; pageReachable: boolean | null; summary: string }
+    check('status reports cannot drive when MERCURY_BROWSER=0 without network', disabledRun.refused === false && disabledData.canDrive === false && fetchHits.length === hitsBefore && isOneSentence(disabledData.summary), JSON.stringify(disabledRun))
+    const disabledParaphrase = await dispatchTool(fixtureForOffline.paraphraseTool, { text: 'Check offline disabled.' })
+    check('paraphrase refuses cleanly through runToolUse when MERCURY_BROWSER=0 without network', disabledParaphrase.refused === true && fetchHits.length === hitsBefore && isOneSentence(disabledParaphrase.told), JSON.stringify(disabledParaphrase))
 
     process.env.MERCURY_BROWSER = '1'
     delete process.env.MERCURY_BROWSER_PATH
@@ -267,8 +330,9 @@ try {
   console.log('\n4. Status reachability against local fixture and closed loopback')
   {
     const { statusTool } = createParaphraseTools({ url: `${fixture.origin}/paraphrase`, loadTimeoutMs: 5000 })
-    const live = await statusTool.call({}, fakeContext())
-    check('status reports browser ready and fixture reachable', live.data.canDrive === true && live.data.pageReachable === true && fixture.headHits >= 1, JSON.stringify(live.data))
+    const liveRun = await dispatchTool(statusTool, {})
+    const liveData = liveRun.shown as { canDrive: boolean; pageReachable: boolean | null; summary: string }
+    check('status reports browser ready and fixture reachable', liveRun.refused === false && liveData.canDrive === true && liveData.pageReachable === true && fixture.headHits >= 1, JSON.stringify(liveRun))
     check('status did not launch a browser session', liveBrowserSessionCensus().every(row => row.lane !== 'paraphrase'))
 
     const offlineStatus = createParaphraseTools({ url: closedUrl, loadTimeoutMs: 3000 }).statusTool
@@ -279,13 +343,12 @@ try {
   console.log('\n5. Fluency rewrite, over-limit splitting, and name/number/link checks')
   {
     const { paraphraseTool } = createParaphraseTools({ url: `${fixture.origin}/paraphrase`, loadTimeoutMs: 15_000, rewriteTimeoutMs: 15_000 })
-    const single = await paraphraseTool.call({ text: OWNER_PARAGRAPH }, fakeContext())
-    const singleBlock = paraphraseTool.mapToolResultToToolResultBlockParam(single.data, 'toolu_1')
-    check('single rewrite hit fixture once in fluency mode', fixture.hits.length === 1 && fixture.hits[0]!.mode === 'fluency', JSON.stringify(fixture.hits))
-    check('single rewrite returned fixture prose', single.data[0].text === `FLUENT-1: ${OWNER_PARAGRAPH}`, single.data[0].text.slice(0, 120))
-    check('tool result block carries prose and check line', typeof singleBlock.content === 'string' && singleBlock.content.includes('<prose>') && singleBlock.content.includes('Nothing to check'), String(singleBlock.content).slice(0, 160))
+    const singleRun = await dispatchTool(paraphraseTool, { text: OWNER_PARAGRAPH })
+    const singleData = singleRun.shown as Array<{ type: string; text: string }>
+    check('single rewrite hit fixture once in fluency mode', singleRun.refused === false && fixture.hits.length === 1 && fixture.hits[0]!.mode === 'fluency', JSON.stringify(fixture.hits))
+    check('single rewrite returned fixture prose', singleData[0]!.text === `FLUENT-1: ${OWNER_PARAGRAPH}`, singleData[0]?.text.slice(0, 120))
+    check('tool result block carries prose and check line', singleRun.told.includes('<prose>') && singleRun.told.includes('Nothing to check'), singleRun.told.slice(0, 160))
     check('browser session closed after single rewrite', liveBrowserSessionCensus().every(row => row.lane !== 'paraphrase'))
-
     fixture.resetHits()
     const paraOne = [
       'First paragraph opening sentence explains how clear interface labels reduce guesswork for new readers across every screen.',
