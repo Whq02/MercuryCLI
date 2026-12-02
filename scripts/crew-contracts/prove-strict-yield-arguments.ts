@@ -71,7 +71,8 @@ const fileOf = (world: World, launch: Launch): { road?: Road } | null => {
   }
   return null
 }
-const drive = async (world: World, asks: Array<{ parent: string }>, before: () => Promise<void> = async () => {}): Promise<void> => {
+type Session = ReturnType<typeof bootLead>
+const drive = async (world: World, asks: Array<{ parent: string }>, before: (session: Session) => Promise<void> = async () => {}): Promise<void> => {
   const session = bootLead(world, ['--sovereign', '--session-id', randomUUID()], ['Crewmate', 'ResumeCrewmate'])
   let outcomes = 0
   try {
@@ -80,7 +81,7 @@ const drive = async (world: World, asks: Array<{ parent: string }>, before: () =
       outcomes++
       await session.waitFor(`the lead settled "${ask.parent}"`, () => session.frames.filter(row => row.type === 'outcome').length >= outcomes)
     }
-    await before()
+    await before(session)
   } finally {
     await session.end()
   }
@@ -129,10 +130,9 @@ const second = await makeWorld('crew-strict-refused', [
   ...scriptOf([held, refused, after, other, mid, own]),
 ], { repairAsks: 'script' })
 try {
-  await drive(second, [held, refused, after, other, mid, own, RESUME], async () => {
-    const deadline = Date.now() + 60_000
-    while (requestsOf(second, held).length < 2 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100))
-    while ((fileOf(second, held) as { data?: { summary?: unknown } } | null)?.data?.summary !== 'the held helper, second run' && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100))
+  await drive(second, [held, refused, after, other, mid, own, RESUME], async session => {
+    await session.waitFor('the resumed held helper sent its second request', () => requestsOf(second, held).some(request => request.raw.includes('HELD-SECOND-ASK')))
+    await session.waitFor('the resumed held helper wrote its second result file', () => (fileOf(second, held) as { data?: { summary?: unknown } } | null)?.data?.summary === 'the held helper, second run')
   })
   const heldRequests = requestsOf(second, held)
 

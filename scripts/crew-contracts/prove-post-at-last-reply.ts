@@ -19,11 +19,16 @@ const BRIEF = (scene: Scene): string => `LAST-REPLY-BRIEF-${scene}`
 const WORDS = (scene: Scene): string => `BOARD-WORDS-${scene}`
 const REPORT = (scene: Scene): string => `SEAT-REPORT-${scene}`
 const ANSWER = (scene: Scene): string => `SEAT-READ-THE-POST-${scene}`
-const REPLY_MS = 2400
+const gates = new Map<Scene, { promise: Promise<void>; open: () => void }>()
+for (const kind of SCENES) {
+  let open!: () => void
+  const promise = new Promise<void>(resolve => { open = resolve })
+  gates.set(kind, { promise, open })
+}
 
 const script: ScriptedTurn[] = SCENES.flatMap(scene => [
   ...Array.from({ length: 3 }, (): ScriptedTurn => ({ kind: 'text', text: ANSWER(scene), whenBody: WORDS(scene) })),
-  { kind: 'paced', deltas: [REPORT(scene).slice(0, 5), REPORT(scene).slice(5)], gapMs: 200, settleDelayMs: REPLY_MS, whenBody: BRIEF(scene) } satisfies ScriptedTurn,
+  { kind: 'paced', deltas: [REPORT(scene).slice(0, 5), REPORT(scene).slice(5)], gapMs: 10, gate: gates.get(scene)!.promise, whenBody: BRIEF(scene) } satisfies ScriptedTurn,
   ...Array.from({ length: 3 }, (): ScriptedTurn => ({ kind: 'text', text: `SEAT-SAID-MORE-${scene}`, whenBody: BRIEF(scene) })),
 ])
 const fixture = await startFixtureApi([...script, ...Array.from({ length: 8 }, (): ScriptedTurn => ({ kind: 'text', text: 'SPARE' }))])
@@ -119,6 +124,13 @@ const notices = (agent: string): string[] => getCommandQueue().filter(command =>
 const seatOf = (agent: string) => board.seats().find(seat => seat.agent === agent)
 
 const watcher = seam.watchSwarmResumes(() => contextOf('toolu_runner') as never, allow, () => true)
+async function drainWatcher(): Promise<void> {
+  for (let pass = 0; pass < 2; pass++) {
+    watcher.check()
+    await new Promise<void>(resolve => setImmediate(resolve))
+    await until(() => !watcher.hasPending(), 15_000)
+  }
+}
 
 const launched = new Map<Scene, string>()
 
@@ -128,23 +140,25 @@ async function scene(kind: Scene): Promise<void> {
   launched.set(kind, agent)
   const asked = await until(() => requestsOf(kind).length >= 1)
   if (kind === 'read') {
+    gates.get(kind)!.open()
     await until(() => notices(agent).length > 0)
     const post = await leadPosts(kind, `@${name} ${WORDS(kind)}`)
     const woken = await until(() => requestsOf(kind).some(raw => raw.includes(WORDS(kind))), 15_000)
     check('a post that names a seat already parked wakes it, as before', post.ok && woken && dispatchesTo(agent) === 1, { post, woken, dispatches: dispatchesTo(agent) })
     await until(() => seatOf(agent)?.state === 'parked' && notices(agent).length >= 2, 15_000)
-    await settle(600)
+    await drainWatcher()
     check('…and once the seat has read it and ended again, the post starts nothing more', dispatchesTo(agent) === 1 && board.pendingWakes().every(wake => wake.agent !== agent), { dispatches: dispatchesTo(agent), pending: board.pendingWakes() })
     return
   }
   const post = await leadPosts(kind, kind === 'named' ? `@${name} ${WORDS(kind)}` : WORDS(kind))
   const whilePosting = seatOf(agent)?.state
   check(`${kind}: the post lands while the seat writes its last reply`, asked && post.ok && whilePosting === 'running' && requestsOf(kind).length === 1 && notices(agent).length === 0, { asked, post, whilePosting, requests: requestsOf(kind).length, notices: notices(agent).length })
+  gates.get(kind)!.open()
   await until(() => notices(agent).length > 0)
   const report = notices(agent)[0] ?? ''
   check(`${kind}: the seat ends on its report`, report.includes('<status>completed</status>') && report.includes(REPORT(kind)) && !report.includes(WORDS(kind)), report.slice(0, 500))
   if (kind === 'nobody') {
-    await settle(1500)
+    await drainWatcher()
     check('a post that names nobody starts nothing: the seat stays parked and makes no further request', seatOf(agent)?.state === 'parked' && requestsOf(kind).length === 1 && dispatchesTo(agent) === 0 && board.pendingWakes().every(wake => wake.agent !== agent), { state: seatOf(agent)?.state, requests: requestsOf(kind).length, dispatches: dispatchesTo(agent), pending: board.pendingWakes() })
     const waiting = board.boundary(seam.swarmPrincipal(agent)!, new Set())
     check('…and it still waits for the seat\'s next boundary', deliveryOf(agent, post.eventId ?? '') === 'pending' && waiting !== null && waiting.text.includes(WORDS(kind)), { delivery: deliveryOf(agent, post.eventId ?? ''), boundary: waiting?.text.slice(0, 300) })
@@ -155,16 +169,17 @@ async function scene(kind: Scene): Promise<void> {
   const resumed = requestsOf(kind).find(raw => raw.includes(WORDS(kind))) ?? ''
   check('…and the resumed seat reads the post in the transcript that holds its report', resumed.includes(WORDS(kind)) && resumed.includes(REPORT(kind)), resumed.slice(-600))
   await until(() => seatOf(agent)?.state === 'parked' && notices(agent).length >= 2, 15_000)
-  await settle(600)
+  await drainWatcher()
   check('…and it is woken once: read, the post starts nothing more', dispatchesTo(agent) === 1 && deliveryOf(agent, post.eventId ?? '') !== 'pending' && board.pendingWakes().every(wake => wake.agent !== agent), { dispatches: dispatchesTo(agent), delivery: deliveryOf(agent, post.eventId ?? ''), pending: board.pendingWakes() })
 }
-
 for (const kind of SCENES) {
   console.log(`── a post made while a seat writes its last reply: ${kind} ──`)
   try {
     await scene(kind)
   } catch (error) {
     check(`${kind}: the scene ran to its end`, false, error instanceof Error ? error.stack ?? error.message : String(error))
+  } finally {
+    gates.get(kind)!.open()
   }
 }
 
