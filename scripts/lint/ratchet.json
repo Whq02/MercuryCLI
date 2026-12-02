@@ -1,0 +1,23 @@
+{
+  "noTerminalNameCheck": [
+    "src/integrations/desktop/nativeDriver.ts",
+    "src/platform/environment/env.ts",
+    "src/platform/environment/terminalDetection.ts",
+    "src/platform/host-os/terminal.ts",
+    "src/platform/substrate/invocationRecord.ts",
+    "src/screen/fullscreen-layout/fullscreen.ts",
+    "src/screen/image-display/imageDisplay.ts",
+    "src/screen/renderer/bidi.ts",
+    "src/screen/renderer/colorize.ts",
+    "src/screen/renderer/compose-walk.ts",
+    "src/screen/renderer/elements/App.tsx",
+    "src/screen/renderer/instance/resize.ts",
+    "src/screen/renderer/terminal-session/terminalProfile.ts",
+    "src/screen/renderer/terminal-session/terminalTextCells.ts",
+    "src/screen/renderer/termio/osc.ts",
+    "src/screen/scroll-keys/ScrollKeybindingHandler.tsx"
+  ],
+  "noBareCreateRequire": [
+    "src/platform/images/imagePackArm.ts"
+  ]
+}

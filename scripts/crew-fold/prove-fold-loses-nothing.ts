@@ -470,6 +470,17 @@ const scenarios: Record<string, () => Promise<void>> = {
         check('what a verify command left running is ended when the command is ended at its limit', v.status === 'set_aside' && v.reason === 'verify_timed_out' && !existsSync(join(lane, 'late.txt')), `${JSON.stringify(v).slice(0, 300)} late: ${existsSync(join(lane, 'late.txt'))}`)
         rmSync(w.scratch, { recursive: true, force: true })
       })(),
+      (async () => {
+        const w = world('exit-program', BASE)
+        const lane = w.lane('l1')
+        put(lane, 'new.txt', 'new\n')
+        const late = join(w.scratch, 'late.txt')
+        const program = `'${process.execPath.replaceAll('\\', '/')}' -e "setTimeout(() => require('fs').writeFileSync('../../../../late.txt', 'late'), 3000)"`
+        const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: `${program} & exit 0` })
+        await new Promise(resolve => setTimeout(resolve, 3500))
+        check('a program a verify command started and left running is ended when the command exits', v.status === 'landed' && !existsSync(late), `${JSON.stringify(v).slice(0, 300)} late: ${existsSync(late)}`)
+        rmSync(w.scratch, { recursive: true, force: true })
+      })(),
     ])
   },
   async groupEnds() {

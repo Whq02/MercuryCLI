@@ -20,6 +20,7 @@ import { paintSlotSwitchReceipt } from '../../../models/roads/slotSwitchReceipt.
 import { configuredCompatEndpoints, isCompatEndpointCredentialed } from '../../../models/roads/openaicompat/compatAccounts.js'
 import { cachedCompatCatalogue, compatCatalogueStatusWords, compatEndpointModelIds, compatEndpointPodTerminated, refreshCompatCatalogues } from '../../../models/roads/openaicompat/compatCatalogue.js'
 import { orderPickerRows } from '../../../models/facts/modelPickerGroups.js'
+import { deriveLiveModelName, normalizePickerRows, providerDisplayNameFromOption } from '../../../models/facts/liveModelName.js'
 import { readModelUseLedger, recordModelUse } from '../../../models/facts/modelUseLedger.js'
 import { has1mContext } from '../../../engine/compaction-window/contextFill.js'
 import { familyOfModelGroup, groupOfFamily, anthropicDoorLabel } from './headings.js'
@@ -89,13 +90,14 @@ export function modelChoiceOf(opt: ModelOption, betas: string[] | undefined): Mo
       ...(opt.catalogueDoor ? { expand: { group, family: opt.catalogueDoor.family, total: opt.catalogueDoor.total } } : {}),
     }
   }
+  const displayName = deriveLiveModelName(opt.value, providerDisplayNameFromOption(opt))
   if (opt.unavailable !== undefined && parseGptModelId(opt.value)) {
-    return { id: opt.value, name: opt.label, tag: opt.description, ctx: '', group: opt.group ?? ANTHROPIC_MODEL_GROUP, ...rowGate(opt) }
+    return { id: opt.value, name: displayName, tag: opt.description, ctx: '', group: opt.group ?? ANTHROPIC_MODEL_GROUP, ...rowGate(opt) }
   }
   if (opt.liveUnknown === true || opt.statedContextWindow !== undefined || qualifiedIdSpaceOf(opt.value)?.qualifiedPrefix !== undefined) {
     return {
       id: opt.value,
-      name: opt.label,
+      name: displayName,
       tag: opt.description,
       ctx: opt.statedContextWindow !== undefined ? fmtCtx(opt.statedContextWindow, isLocalModelId(opt.value)) : '',
       group: opt.group ?? ANTHROPIC_MODEL_GROUP,
@@ -128,7 +130,7 @@ export function modelChoiceOf(opt: ModelOption, betas: string[] | undefined): Mo
   }
   return {
     id: opt.value,
-    name: opt.label,
+    name: displayName,
     tag: opt.description,
     ctx,
     ...(ctxBase !== '' ? { ctxBase } : {}),
@@ -139,17 +141,19 @@ export function modelChoiceOf(opt: ModelOption, betas: string[] | undefined): Mo
 }
 
 export function expandRowsOf(group: string, betas: string[] | undefined): ModelChoice[] {
-  return applyModelAllowlist(CATALOGUE_DOORS[group]?.() ?? []).map(opt => modelChoiceOf(opt, betas))
+  return normalizePickerRows(applyModelAllowlist(CATALOGUE_DOORS[group]?.() ?? []).map(opt => modelChoiceOf(opt, betas)))
 }
 
 export function pickLabelOf(options: ModelOption[], id: string): string {
-  return (
-    options.find(o => o.value === id)?.label ??
+  const opt =
+    options.find(o => o.value === id) ??
     Object.values(CATALOGUE_DOORS)
       .flatMap(rows => rows())
-      .find(o => o.value === id)?.label ??
-    id
-  )
+      .find(o => o.value === id)
+  if (opt !== undefined) {
+    return isProviderActionRow(opt.value) ? opt.label : deriveLiveModelName(opt.value, providerDisplayNameFromOption(opt))
+  }
+  return id
 }
 
 export function slotSwitchOf(group: string, bump: () => void): string | null {
@@ -201,13 +205,13 @@ export function seatGroupOf(models: ModelChoice[], currentRowId: string): string
 
 export function orderedModelChoices(models: ModelChoice[], currentRowId: string): ModelChoice[] {
   const uses = readModelUseLedger()
-  return orderPickerRows(anthropicDoorRows(models), {
+  return normalizePickerRows(orderPickerRows(anthropicDoorRows(models), {
     ...(seatGroupOf(models, currentRowId) !== undefined ? { top: seatGroupOf(models, currentRowId) } : {}),
     recentAt: group => {
       const family = familyOfModelGroup(group)
       return family === undefined ? undefined : uses[family]?.at
     },
-  })
+  }))
 }
 
 export function servedByTensorFold(choice: Pick<ModelChoice, 'id' | 'group'>, podEndpoints: ReadonlySet<string>): boolean {

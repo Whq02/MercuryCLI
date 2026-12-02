@@ -270,9 +270,9 @@ export function storedCrewPayloads(column: unknown): CrewPayload[] {
   return payloads
 }
 
-const CREW_PAYLOADS_FIELD_WORDS = `Typed records for the receiver, at most ${CREW_PAYLOAD_LIMITS.count}, each a JSON object as text: {"schema":${CREW_PAYLOAD_SCHEMA},"kind":…}. Kinds: ${CREW_PAYLOAD_KINDS.join(', ')}; a refusal names the kind's fields. Yours arrive as declared: Mercury alone stamps origin. {"schema":${CREW_PAYLOAD_SCHEMA},"from":"<crewmate, self or main>"} passes on the records Mercury observed of that agent's work.`
+const CREW_PAYLOADS_FIELD_WORDS = `{"schema":${CREW_PAYLOAD_SCHEMA},"from":"<crewmate, self or main>"} passes on what Mercury observed of that agent's work. {"schema":${CREW_PAYLOAD_SCHEMA},"kind":…} declares one of ${CREW_PAYLOAD_KINDS.join(', ')}; a refusal names its fields.`
 
-export const CREW_PAYLOADS_BRIEF_WORDS = `Records that open the brief, written as in SendMessage payloads; {"schema":${CREW_PAYLOAD_SCHEMA},"from":"<crewmate, self or main>"} passes on what Mercury observed of that agent's work.`
+export const CREW_PAYLOADS_BRIEF_WORDS = `{"schema":${CREW_PAYLOAD_SCHEMA},"from":"<crewmate, self or main>"} adds what Mercury observed of that agent's work to the brief.`
 
 export function crewPayloadsField(words: string = CREW_PAYLOADS_FIELD_WORDS) {
   return z.array(z.preprocess(record => (isRecord(record) ? JSON.stringify(record) : record), z.string())).optional().describe(words)

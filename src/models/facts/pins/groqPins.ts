@@ -1,3 +1,5 @@
+import { deriveLiveModelName } from '../liveModelName.js'
+
 export const GROQ_OBSERVED_AT = '2026-10-18'
 const GROQ_MODEL_PREFIX = 'groq/'
 
@@ -52,7 +54,7 @@ export function groqDisplayPin(id: string): GroqDisplayPin | undefined {
 }
 
 export function groqDisplayName(id: string): string {
-  return groqDisplayPin(id)?.displayName ?? groqWireId(id)
+  return groqDisplayPin(id)?.displayName ?? deriveLiveModelName(id)
 }
 
 export function groqEffortVocabulary(id: string): readonly string[] {

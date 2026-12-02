@@ -17,9 +17,8 @@
     "noEmit": true,
     "resolveJsonModule": true,
     "types": ["node", "react"],
-    "baseUrl": ".",
-    "ignoreDeprecations": "6.0",
     "paths": {
+      "src/*": ["./src/*"],
       "color-diff-napi": ["./src/platform/native/color-diff/index.ts"]
     }
   },

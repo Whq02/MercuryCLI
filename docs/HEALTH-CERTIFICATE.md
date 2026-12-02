@@ -224,6 +224,11 @@ and SDKs it knows), reported as unrecognized otherwise. An older Mercury's
 records are Mercury's own; version variance is never foreignness. The check's remedy archives the foreign records into a
 dated directory inside the home (reversible, nothing deleted).
 
+CREW & DAEMONS also carries the `File leases` (`file-leases`) row: it reports
+how many active leases and holders exist in `.mercury/project-leases.sqlite`
+(or `no lease held in this project`), and states what leases enforce and what
+stays outside the gate ([CREW.md](CREW.md#file-leases)).
+
 CREW & DAEMONS also carries `Mercury processes`, the process sweep: it lists
 Mercury's own processes on this box and classes each one by Mercury's own
 facts (`running`, `stale`, `cannot end`, `not ours`), never by a parent pid. A

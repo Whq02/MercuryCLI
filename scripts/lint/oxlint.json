@@ -1,0 +1,95 @@
+{
+  "jsPlugins": ["./mercury-plugin.mjs"],
+  "categories": {
+    "correctness": "off"
+  },
+  "rules": {
+    "mercury/no-terminal-name-check": "error",
+    "mercury/no-bare-create-require": "error",
+    "mercury/no-code-comments": "error",
+    "eslint/no-debugger": "error",
+    "eslint/no-eval": "error",
+    "eslint/no-implied-eval": "error",
+    "eslint/no-with": "error",
+    "typescript/ban-ts-comment": [
+      "error",
+      {
+        "ts-expect-error": true,
+        "ts-ignore": true,
+        "ts-nocheck": true,
+        "ts-check": false
+      }
+    ],
+    "eslint/no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": [
+              "@anthropic-ai/*",
+              "openai",
+              "@openai/*",
+              "@google/genai",
+              "@google/generative-ai",
+              "@google-cloud/vertexai",
+              "@aws-sdk/client-bedrock*",
+              "@mistralai/*",
+              "cohere-ai",
+              "@cohere-ai/*",
+              "groq-sdk",
+              "@cerebras/*",
+              "together-ai",
+              "@xai-org/*",
+              "@deepseek/*",
+              "ollama",
+              "@huggingface/inference"
+            ],
+            "message": "Retired vendor SDK package: use Mercury's native provider roads under src/models/roads/."
+          },
+          {
+            "group": ["ink", "yoga-layout", "node-fetch", "cross-fetch", "isomorphic-fetch"],
+            "message": "Retired npm package: use Mercury's native renderer or Node 24 built-in fetch."
+          },
+          {
+            "group": ["timers/promises", "node:timers/promises"],
+            "message": "Use sleep(ms, signal) from src/platform/async/sleep.ts instead of timers/promises."
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": [
+        "**/src/integrations/desktop/nativeDriver.ts",
+        "**/src/platform/environment/env.ts",
+        "**/src/platform/environment/terminalDetection.ts",
+        "**/src/platform/host-os/terminal.ts",
+        "**/src/platform/substrate/invocationRecord.ts",
+        "**/src/screen/fullscreen-layout/fullscreen.ts",
+        "**/src/screen/image-display/imageDisplay.ts",
+        "**/src/screen/renderer/bidi.ts",
+        "**/src/screen/renderer/colorize.ts",
+        "**/src/screen/renderer/compose-walk.ts",
+        "**/src/screen/renderer/elements/App.tsx",
+        "**/src/screen/renderer/instance/resize.ts",
+        "**/src/screen/renderer/terminal-session/capabilities.ts",
+        "**/src/screen/renderer/terminal-session/terminalProfile.ts",
+        "**/src/screen/renderer/terminal-session/terminalTextCells.ts",
+        "**/src/screen/renderer/termio/osc.ts",
+        "**/src/screen/scroll-keys/ScrollKeybindingHandler.tsx"
+      ],
+      "rules": {
+        "mercury/no-terminal-name-check": "off"
+      }
+    },
+    {
+      "files": [
+        "**/src/platform/images/imagePackArm.ts"
+      ],
+      "rules": {
+        "mercury/no-bare-create-require": "off"
+      }
+    }
+  ]
+}

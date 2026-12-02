@@ -16,6 +16,7 @@
     "build": "bun run build.ts",
     "start": "node dist/mercury.mjs",
     "typecheck": "bash scripts/typecheck/run-all.sh",
+    "lint": "bash scripts/lint/run-all.sh",
     "verify:fast": "bun run scripts/verify/fast.ts",
     "gate:ledger": "bun run scripts/gate/ledger.ts",
     "verify": "bash scripts/run-all-suites.sh",
@@ -93,6 +94,8 @@
     "follow-redirects": "1.16.3"
   },
   "devDependencies": {
+    "@napi-rs/cli": "3.11.1",
+    "@oxlint/plugins": "1.96.0",
     "@types/lodash-es": "^4.17.12",
     "@types/node": "^24.0.0",
     "@types/react": "19.2.18",
@@ -101,9 +104,11 @@
     "@types/shell-quote": "^1.7.5",
     "@types/turndown": "^5.0.6",
     "@types/ws": "^8.18.1",
+    "@typescript/native": "npm:typescript@7.0.2",
     "@vscode/ripgrep": "^1.18.0",
     "@vscode/tree-sitter-wasm": "0.3.1",
     "fast-check": "4.9.0",
+    "oxlint": "1.96.0",
     "typescript": "^6.0.3"
   },
   "patchedDependencies": {

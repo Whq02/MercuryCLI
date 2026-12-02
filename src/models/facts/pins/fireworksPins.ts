@@ -1,3 +1,5 @@
+import { deriveLiveModelName } from '../liveModelName.js'
+
 export const FIREWORKS_OBSERVED_AT = '2026-10-17'
 const FIREWORKS_MODEL_PREFIX = 'fireworks/'
 const EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const
@@ -62,7 +64,7 @@ export function fireworksDisplayPin(id: string): FireworksDisplayPin | undefined
 }
 
 export function fireworksDisplayName(id: string): string {
-  return fireworksDisplayPin(id)?.displayName ?? fireworksWireId(id)
+  return fireworksDisplayPin(id)?.displayName ?? deriveLiveModelName(id)
 }
 
 export function fireworksEffortVocabulary(id: string): readonly string[] {

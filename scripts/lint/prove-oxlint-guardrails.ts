@@ -1,0 +1,243 @@
+#!/usr/bin/env bun
+import '../lib/hermetic.ts'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { removeScratch } from '../lib/removeScratch.ts'
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+const OXLINT_BIN = join(REPO, 'node_modules', '.bin', 'oxlint')
+const CONFIG_PATH = join(REPO, 'scripts', 'lint', 'oxlint.json')
+const RATCHET_PATH = join(REPO, 'scripts', 'lint', 'ratchet.json')
+const CAPABILITY_TABLE = 'src/screen/renderer/terminal-session/capabilities.ts'
+const MAX_TERMINAL_CHECK_FILES = 16
+const MAX_BARE_CREATE_REQUIRE_FILES = 1
+
+type OxlintDiag = {
+  code?: string
+  filename?: string
+  message?: string
+  severity?: string
+}
+
+type OxlintJson = {
+  diagnostics?: OxlintDiag[]
+}
+
+type Ratchet = {
+  noTerminalNameCheck: string[]
+  noBareCreateRequire: string[]
+}
+
+type OverrideEntry = {
+  files: string[]
+  rules: Record<string, unknown>
+}
+
+type OxlintConfig = {
+  jsPlugins?: string[]
+  ignorePatterns?: string[]
+  categories?: Record<string, unknown>
+  rules?: Record<string, unknown>
+  overrides?: OverrideEntry[]
+}
+
+let failures = 0
+function check(label: string, cond: boolean, detail = ''): void {
+  if (!cond) failures++
+  console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ` — ${detail}` : ''}`)
+}
+
+function runOxlint(configPath: string, targets: string[]): { status: number; diagnostics: OxlintDiag[]; raw: string; ms: number } {
+  const t0 = performance.now()
+  const r = spawnSync(
+    OXLINT_BIN,
+    ['-c', configPath, '--disable-nested-config', '--ignore-pattern', 'src/integrations/extensions/bundled/**', '--format', 'json', ...targets],
+    {
+      cwd: REPO,
+      encoding: 'utf8',
+      timeout: 60_000,
+    },
+  )
+  const ms = Math.round(performance.now() - t0)
+  const stdout = r.stdout ?? ''
+  const stderr = r.stderr ?? ''
+  let diagnostics: OxlintDiag[] = []
+  try {
+    const parsed = JSON.parse(stdout) as OxlintJson
+    diagnostics = parsed.diagnostics ?? []
+  } catch {
+    diagnostics = []
+  }
+  return { status: r.status ?? 1, diagnostics, raw: `${stdout}\n${stderr}`.trim(), ms }
+}
+
+check('oxlint config exists at scripts/lint/oxlint.json', existsSync(CONFIG_PATH), CONFIG_PATH)
+check('ratchet file exists at scripts/lint/ratchet.json', existsSync(RATCHET_PATH), RATCHET_PATH)
+
+const work = mkdtempSync(join(tmpdir(), 'prove-oxlint-guardrails-'))
+try {
+  if (existsSync(CONFIG_PATH) && existsSync(RATCHET_PATH)) {
+    const badFile = join(work, 'violations.ts')
+    writeFileSync(
+      badFile,
+      [
+        "import Anthropic from '@anthropic-ai/sdk'",
+        "import OpenAI from 'openai'",
+        "import { render } from 'ink'",
+        "import { setTimeout as delay } from 'node:timers/promises'",
+        "import { createRequire } from 'node:module'",
+        'const env: Record<string, string | undefined> = {}',
+        'export const termDot = env.TERM_PROGRAM',
+        "export const termIdx = env['WT_SESSION']",
+        'export const { KITTY_WINDOW_ID } = env',
+        'const req = createRequire(import.meta.url)',
+        "export const bareReq = req('chalk')",
+        "export const bareResolve = createRequire(import.meta.url).resolve('@img/sharp-darwin-arm64/sharp.node')",
+        '// forbidden line comment',
+        '/* forbidden block comment */',
+        '// @ts-ignore',
+        'export const ignored: number = "x"',
+        'export function badDebug(): void { debugger }',
+        "export const badEval = eval('1')",
+        'export const keepImports = [Anthropic, OpenAI, render, delay]',
+      ].join('\n') + '\n',
+    )
+
+    const badRun = runOxlint(CONFIG_PATH, [badFile])
+    const codes = new Map<string, number>()
+    for (const d of badRun.diagnostics) {
+      if (d.code) codes.set(d.code, (codes.get(d.code) ?? 0) + 1)
+    }
+    const summary = [...codes.entries()].map(([k, v]) => `${k}=${v}`).join(', ')
+
+    check('violations fixture exits non-zero', badRun.status !== 0, `rc=${badRun.status}`)
+    check('bans retired npm packages via eslint(no-restricted-imports)', (codes.get('eslint(no-restricted-imports)') ?? 0) >= 4, summary)
+    check('bans terminal-name checks via mercury(no-terminal-name-check)', (codes.get('mercury(no-terminal-name-check)') ?? 0) >= 3, summary)
+    check('bans bare createRequire(import.meta.url) via mercury(no-bare-create-require)', (codes.get('mercury(no-bare-create-require)') ?? 0) >= 2, summary)
+    check('bans code comments via mercury(no-code-comments)', (codes.get('mercury(no-code-comments)') ?? 0) >= 2, summary)
+    check('bans ts-ignore via typescript(ban-ts-comment)', (codes.get('typescript(ban-ts-comment)') ?? 0) >= 1, summary)
+    check('bans debugger via eslint(no-debugger)', (codes.get('eslint(no-debugger)') ?? 0) >= 1, summary)
+    check('bans eval via eslint(no-eval)', (codes.get('eslint(no-eval)') ?? 0) >= 1, summary)
+
+    const cleanFile = join(work, 'clean.ts')
+    writeFileSync(
+      cleanFile,
+      [
+        '#!/usr/bin/env bun',
+        '/// <reference types="node" />',
+        "import { createRequire } from 'node:module'",
+        'const req = createRequire(import.meta.url)',
+        "export const sqlite = req('node:sqlite')",
+        "export const bunSqlite = req('bun:sqlite')",
+        "export const localMod = req('./local.js')",
+        "export const resolvedMod = createRequire('/abs/path/addon.node')('addon')",
+        "export const url = 'https://example.com/a//b'",
+        'export const ok = 1',
+      ].join('\n') + '\n',
+    )
+
+    const cleanRun = runOxlint(CONFIG_PATH, [cleanFile])
+    check(
+      'clean fixture passes with 0 violations (allows node:/bun:/relative createRequire, shebang, URLs)',
+      cleanRun.status === 0 && cleanRun.diagnostics.length === 0,
+      `rc=${cleanRun.status} diags=${JSON.stringify(cleanRun.diagnostics).slice(0, 240)}`,
+    )
+
+    const config = JSON.parse(readFileSync(CONFIG_PATH, 'utf8')) as OxlintConfig
+    const ratchet = JSON.parse(readFileSync(RATCHET_PATH, 'utf8')) as Ratchet
+
+    check(
+      `terminal-name ratchet ceiling holds (${ratchet.noTerminalNameCheck.length} <= ${MAX_TERMINAL_CHECK_FILES})`,
+      ratchet.noTerminalNameCheck.length <= MAX_TERMINAL_CHECK_FILES,
+      `found ${ratchet.noTerminalNameCheck.length}`,
+    )
+    check(
+      `bare-createRequire ratchet ceiling holds (${ratchet.noBareCreateRequire.length} <= ${MAX_BARE_CREATE_REQUIRE_FILES})`,
+      ratchet.noBareCreateRequire.length <= MAX_BARE_CREATE_REQUIRE_FILES,
+      `found ${ratchet.noBareCreateRequire.length}`,
+    )
+
+    const overrides = config.overrides ?? []
+    const norm = (p: string): string => p.replace(/^\*\*\//, '')
+    const termOverrides = overrides
+      .filter(o => o.rules['mercury/no-terminal-name-check'] === 'off')
+      .flatMap(o => o.files.map(norm))
+      .sort()
+    const expectedTermOverrides = [...ratchet.noTerminalNameCheck, CAPABILITY_TABLE].sort()
+    check(
+      'oxlint terminal-name overrides equal ratchet list plus capabilities.ts',
+      JSON.stringify(termOverrides) === JSON.stringify(expectedTermOverrides),
+      `config=${termOverrides.length} expected=${expectedTermOverrides.length}`,
+    )
+
+    const reqOverrides = overrides
+      .filter(o => o.rules['mercury/no-bare-create-require'] === 'off')
+      .flatMap(o => o.files.map(norm))
+      .sort()
+    const expectedReqOverrides = [...ratchet.noBareCreateRequire].sort()
+    check(
+      'oxlint bare-createRequire overrides equal ratchet list',
+      JSON.stringify(reqOverrides) === JSON.stringify(expectedReqOverrides),
+      `config=${reqOverrides.length} expected=${expectedReqOverrides.length}`,
+    )
+
+    const strictCfgPath = join(work, 'oxlint-no-overrides.json')
+    const resolvedPlugins = (config.jsPlugins ?? []).map(p => resolve(dirname(CONFIG_PATH), p))
+    writeFileSync(
+      strictCfgPath,
+      JSON.stringify({
+        jsPlugins: resolvedPlugins,
+        categories: config.categories,
+        rules: config.rules,
+      }),
+    )
+
+    if (ratchet.noTerminalNameCheck.length > 0) {
+      const termProbe = runOxlint(strictCfgPath, ratchet.noTerminalNameCheck)
+      const hitFiles = new Set(
+        termProbe.diagnostics
+          .filter(d => d.code === 'mercury(no-terminal-name-check)' && d.filename)
+          .map(d => d.filename!.replace(/\\/g, '/')),
+      )
+      const stale = ratchet.noTerminalNameCheck.filter(f => !hitFiles.has(f))
+      check(
+        'every file in noTerminalNameCheck ratchet still violates (no stale exceptions)',
+        stale.length === 0,
+        `remove cured files from ratchet.json and oxlint.json: ${stale.join(', ')}`,
+      )
+    }
+
+    if (ratchet.noBareCreateRequire.length > 0) {
+      const reqProbe = runOxlint(strictCfgPath, ratchet.noBareCreateRequire)
+      const hitFiles = new Set(
+        reqProbe.diagnostics
+          .filter(d => d.code === 'mercury(no-bare-create-require)' && d.filename)
+          .map(d => d.filename!.replace(/\\/g, '/')),
+      )
+      const stale = ratchet.noBareCreateRequire.filter(f => !hitFiles.has(f))
+      check(
+        'every file in noBareCreateRequire ratchet still violates (no stale exceptions)',
+        stale.length === 0,
+        `remove cured files from ratchet.json and oxlint.json: ${stale.join(', ')}`,
+      )
+    }
+
+    const treeRun = runOxlint(CONFIG_PATH, ['src'])
+    check(
+      `full src/ lint passes with 0 violations (${treeRun.ms} ms)`,
+      treeRun.status === 0 && treeRun.diagnostics.length === 0,
+      `rc=${treeRun.status} violations=${treeRun.diagnostics.length} sample=${JSON.stringify(treeRun.diagnostics.slice(0, 3)).slice(0, 240)}`,
+    )
+  }
+} finally {
+  removeScratch(work)
+}
+
+if (failures > 0) {
+  console.log(`FAIL prove-oxlint-guardrails: ${failures} failure(s)`)
+  process.exit(1)
+}
+console.log('PASS prove-oxlint-guardrails: all oxlint rules, controls, ratchets, and src/ pass')

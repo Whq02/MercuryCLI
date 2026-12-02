@@ -1,3 +1,5 @@
+import { deriveLiveModelName } from '../liveModelName.js'
+
 export const MISTRAL_OBSERVED_AT = '2026-10-09'
 export const MISTRAL_EFFORTS = ['none', 'high'] as const
 export const MISTRAL_HOSTED_DEEPSEEK_IDS: readonly string[] = ['deepseek-v4-1-flash-1017']
@@ -67,5 +69,5 @@ export function mistralDisplayPin(id: string): MistralDisplayPin | undefined {
 }
 
 export function mistralDisplayName(id: string): string {
-  return mistralDisplayPin(id)?.displayName ?? id
+  return mistralDisplayPin(id)?.displayName ?? deriveLiveModelName(id)
 }

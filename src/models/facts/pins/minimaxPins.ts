@@ -1,3 +1,5 @@
+import { deriveLiveModelName } from '../liveModelName.js'
+
 export const MINIMAX_OBSERVED_AT = '2026-10-17'
 const MINIMAX_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 
@@ -57,5 +59,5 @@ export function minimaxDisplayPin(id: string): MinimaxDisplayPin | undefined {
 }
 
 export function minimaxDisplayName(id: string): string {
-  return minimaxDisplayPin(id)?.displayName ?? id
+  return minimaxDisplayPin(id)?.displayName ?? deriveLiveModelName(id)
 }
