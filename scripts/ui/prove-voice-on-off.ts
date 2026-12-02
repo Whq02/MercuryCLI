@@ -110,7 +110,7 @@ try {
   const callsBeforeAbsent = requests.length
   const isolated = join(scratch, 'without-pack')
   mkdirSync(isolated, { recursive: true })
-  symlinkSync(join(ROOT, 'node_modules'), join(isolated, 'node_modules'), 'dir')
+  symlinkSync(join(ROOT, 'node_modules'), join(isolated, 'node_modules'), 'junction')
   const built = await Bun.build({
     entrypoints: [join(ROOT, 'src/commands/voice/voice.ts')], target: 'node', format: 'esm', external: ['jsonc-parser'], outdir: isolated, naming: 'voice.mjs',
     plugins: [{ name: 'source-alias', setup(build) {

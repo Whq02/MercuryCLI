@@ -274,6 +274,10 @@ export function getPublicModelDisplayName(model: string): string | null {
     const { devinListedModel, getCachedDevinCatalogue } = require('../roads/devin/devinCatalogue.js') as typeof import('../roads/devin/devinCatalogue.js')
     return devinListedModel(getCachedDevinCatalogue(), bare)?.label ?? null
   }
+  if (/^bedrock\//i.test(bare)) {
+    const { bedrockDisplayPin } = require('../facts/pins/bedrockPins.js') as typeof import('../facts/pins/bedrockPins.js')
+    return bedrockDisplayPin(bare)?.displayName ?? null
+  }
   if (/^fireworks\//i.test(bare)) {
     const { fireworksDisplayPin } = require('../facts/pins/fireworksPins.js') as typeof import('../facts/pins/fireworksPins.js')
     return fireworksDisplayPin(bare)?.displayName ?? null

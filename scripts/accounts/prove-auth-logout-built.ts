@@ -269,6 +269,7 @@ const SEEDERS: Record<string, () => void> = {
     secrets.writeStoredDevinApiKey('fixture-devin-key')
     writeFileSync(join(home, '.devin-auth.json'), JSON.stringify({ version: 1, signIn: { token: 'fixture-devin-session-token', signedInAtMs: Date.now() } }))
   },
+  bedrock: () => secrets.writeStoredBedrockApiKey('fixture-bedrock-key'),
 }
 
 console.log('============================================================')

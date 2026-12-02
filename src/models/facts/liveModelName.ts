@@ -23,7 +23,7 @@ const EFFORT_SYNONYMS: Readonly<Record<string, EffortSuffixLevel>> = {
   max: 'max',
 }
 
-const CARRIER_PREFIX_RE = /^(?:google|openrouter|nous|orcarouter|melious|groq|cerebras|fireworks|zen|together|local|hf|devin|models)\//i
+const CARRIER_PREFIX_RE = /^(?:google|openrouter|nous|orcarouter|melious|groq|cerebras|fireworks|zen|together|local|hf|devin|bedrock|models)\//i
 const COMPAT_PREFIX_RE = /^compat\/[^/]+\//i
 const FIREWORKS_ACCOUNTS_RE = /^accounts\/[^/]+\/(?:models|routers)\//i
 const CONTEXT_TAG_RE = /\[(?:[0-9]+m|served)\]$/gi

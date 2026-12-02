@@ -40,6 +40,7 @@ export const PROVIDER_ID_SPACES: readonly ProviderIdSpace[] = [
   { route: 'fireworks', qualifiedPrefix: 'fireworks/', innerGrammar: 'named' },
   { route: 'qwen', barePrefixes: ['qwen-', 'qwen4', 'qwen3', 'qwen2', 'qwq-', 'qvq-'], bareAliases: ['qwen'] },
   { route: 'devin', qualifiedPrefix: 'devin/', innerGrammar: 'named' },
+  { route: 'bedrock', qualifiedPrefix: 'bedrock/', innerGrammar: 'named' },
   { route: 'zen', qualifiedPrefix: 'zen/', innerGrammar: 'named' },
 ]
 

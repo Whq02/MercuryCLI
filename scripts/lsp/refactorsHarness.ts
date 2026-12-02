@@ -75,7 +75,7 @@ export async function bootWorkspace(messageId?: string): Promise<Workspace> {
   for (const fixture of ['refactors', 'refactors-js']) {
     cpSync(path.join(repo, 'scripts/lsp/fixtures', fixture), path.join(root, fixture), { recursive: true })
   }
-  symlinkSync(path.join(repo, 'node_modules'), path.join(root, 'node_modules'), 'dir')
+  symlinkSync(path.join(repo, 'node_modules'), path.join(root, 'node_modules'), 'junction')
   const home = path.join(scratch, 'home')
   mkdirSync(home, { recursive: true })
   process.env.MERCURY_CONFIG_DIR = home

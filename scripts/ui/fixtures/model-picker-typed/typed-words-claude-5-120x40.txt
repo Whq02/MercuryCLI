@@ -2,7 +2,7 @@ workbench               ╭─────────────────�
   no prompts yet        │                                                                                              │
                         │                                                                                              │
 next                    │ ╭──────────────────────────────────────────────────────────────────────────────────────────╮ │
-  /health               │ │ Mercury · model · 12 of 24 match                                                         │ │
+  /health               │ │ Mercury · model · 12 of 26 match                                                         │ │
   /memory               │ │ / claude 5                                                                               │ │
   /goal                 │ │                                                                                          │ │
                         │ │ ▾ ANTHROPIC · API key · …-key · 9 of 13                                                  │ │

@@ -8,6 +8,7 @@ import { storeCompatApiKeyLogin } from '../../models/roads/openaicompat/compatLo
 import { providerDisplayName, PROVIDER_ID_SPACES } from '../../models/roads/routeLaw.js'
 import { storeCerebrasApiKeyLogin } from '../../models/roads/cerebras/cerebrasLogin.js'
 import { storeDevinApiKeyLogin } from '../../models/roads/devin/devinLogin.js'
+import { storeBedrockApiKeyLogin } from '../../models/roads/bedrock/bedrockLogin.js'
 import { storeCohereApiKeyLogin } from '../../models/roads/cohere/cohereLogin.js'
 import { storeFireworksApiKeyLogin } from '../../models/roads/fireworks/fireworksLogin.js'
 import { storeGroqApiKeyLogin } from '../../models/roads/groq/groqLogin.js'
@@ -286,6 +287,9 @@ export async function providerAuthLogin(
       break
     case 'devin':
       outcome = await storeDevinApiKeyLogin(key)
+      break
+    case 'bedrock':
+      outcome = await storeBedrockApiKeyLogin(key)
       break
     default:
       return finish(false, unknownAuthFamilyMessage(familyRaw), 1)

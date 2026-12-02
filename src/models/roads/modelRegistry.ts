@@ -36,6 +36,7 @@ import { cerebrasProviderAdapter } from './cerebras/cerebrasAdapter.js'
 import { fireworksProviderAdapter } from './fireworks/fireworksAdapter.js'
 import { qwenProviderAdapter } from './qwen/qwenAdapter.js'
 import { devinProviderAdapter } from './devin/devinAdapter.js'
+import { bedrockProviderAdapter } from './bedrock/bedrockAdapter.js'
 import { catalogueEpoch } from './catalogueEpoch.js'
 import { isProviderDisabled, resolveDisabledProviders } from './disabledProviders.js'
 import { signInLedgerEpoch } from '../sign-in/account-ledger/signInLedger.js'
@@ -81,6 +82,7 @@ const PROVIDER_ADAPTERS: readonly ProviderAdapter[] = [
   fireworksProviderAdapter,
   qwenProviderAdapter,
   devinProviderAdapter,
+  bedrockProviderAdapter,
 ]
 
 function classForCanonical(canonical: string): ProviderModelClass | null {

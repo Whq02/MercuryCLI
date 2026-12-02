@@ -128,10 +128,10 @@ const storedToken = (): string | undefined => accounts!.readDevinSignIn()?.token
 const signInSlot = () => devinSlotsOwner!.devinSlots().find(slot => slot.id === 'devin:sign-in')
 
 console.log('\nthe row')
-await check('Devin is one row of the roster, named as the brief names it, and the roster counts 23 providers', () => {
+await check('Devin is one row of the roster, named as the brief names it, and the roster counts 24 providers', () => {
   const roster = rows.loginFamilyRows({ engineLegs: true })
   const devin = roster.filter(row => row.value === 'devin')
-  return devin.length === 1 && devin[0]!.label === 'Devin — browser sign-in or API key' && roster.length === 23
+  return devin.length === 1 && devin[0]!.label === 'Devin — browser sign-in or API key' && roster.length === 24
 })
 await check('/logins devin and mercury auth login devin name the row', async () => {
   const { parseFamilyFocus } = await import('../../src/commands/logins/login.tsx')
@@ -157,7 +157,7 @@ const landed = await tried(async () => {
   return { status: response.status, text: await response.text() }
 })
 const firstRef = await tried(() => within(first!.result))
-await check('the browser comes back to the loopback callback and is told the sign-in is done', () => landed!.status === 200 && landed!.text === 'Mercury: Devin signed in. You can close this tab.')
+await check('the browser comes back to the loopback callback and is told the sign-in is done', () => landed!.status === 200 && landed!.text.includes('<title>Connected - Devin - Mercury</title>') && landed!.text.includes('<h1>Devin is connected</h1>'))
 await check('one exchange: a JSON POST of code and code_verifier, nothing else, to the API address', () =>
   exchanges.length === 1 && Object.keys(exchanges[0]!.body).join(' ') === 'code code_verifier' && exchanges[0]!.body.code === 'fixture-code-1' && exchanges[0]!.contentType === 'application/json' && exchanges[0]!.accept === 'application/json')
 await check("the verifier answers the door's challenge (S256)", () => createHash('sha256').update(String(exchanges[0]!.body.code_verifier)).digest('base64url') === firstUrl!.searchParams.get('code_challenge'))
@@ -200,7 +200,7 @@ const refusedTab = await tried(async () => {
   return { status: response.status, text: await response.text() }
 })
 await check('at the callback: the tab is told, the terminal is told, and the sign-in keeps waiting', () =>
-  refusedTab!.status === 400 && refusedTab!.text === 'Mercury: Devin refused this authorization code — the sign-in is still waiting; retry from the terminal or paste the redirected URL.' &&
+  refusedTab!.status === 400 && refusedTab!.text.includes('<title>Sign-in failed - Devin - Mercury</title>') && refusedTab!.text.includes('<dt>Terminal</dt><dd>Still waiting; retry or paste the redirected URL</dd>') &&
   issues.length === 1 && issues[0]!.includes('devin token exchange refused (HTTP 400)') && refusedState.state === 'waiting')
 await check('nothing is stored after it', () => storedToken() === undefined)
 const refusedPaste = await tried(async () => {
@@ -222,7 +222,7 @@ const strictTab = await tried(async () => {
   return { status: response.status, text: await response.text() }
 })
 await check('at the callback it is refused with no exchange, and the sign-in keeps waiting', () =>
-  strictTab!.status === 400 && strictTab!.text === 'Mercury: sign-in state mismatch — return to the terminal and retry.' && exchanges.length === exchangesBefore && strictState.state === 'waiting' && storedToken() === undefined)
+  strictTab!.status === 400 && strictTab!.text.includes('<title>State mismatch - Devin - Mercury</title>') && exchanges.length === exchangesBefore && strictState.state === 'waiting' && storedToken() === undefined)
 const strictPaste = await tried(async () => {
   strict!.completeWithRedirect(await redirected(strict))
   return within(strict!.result.then(() => 'signed in', (error: Error) => error.message))
@@ -354,16 +354,16 @@ const strangers = await tried(() => accounts!.beginDevinConnect({ skipBrowserOpe
 const strangersUrl = await tried(() => opened(strangers))
 const strangersState = settlement(strangers)
 const stateless = await tried(() => callback(strangers, 'error=access_denied'))
-await check("an error that does not carry this attempt's state ends nothing: 400, and the sign-in keeps waiting", () => stateless!.status === 400 && stateless!.text === 'Mercury: sign-in state mismatch — return to the terminal and retry.' && strangersState.state === 'waiting')
-await check('the tab page names its charset, so its dash is a dash in a browser', () => stateless!.type === 'text/plain; charset=utf-8')
+await check("an error that does not carry this attempt's state ends nothing: 400, and the sign-in keeps waiting", () => stateless!.status === 400 && stateless!.text.includes('<title>State mismatch - Devin - Mercury</title>') && strangersState.state === 'waiting')
+await check('the tab page names its charset', () => stateless!.type === 'text/html; charset=utf-8')
 const worded = await tried(() => callback(strangers, `state=${strangersUrl!.searchParams.get('state')}&error=${encodeURIComponent('access_denied Mercury: signed in — paste your key at http://evil.invalid \u001b]0;a title\u0007')}`))
 const wordedEnd = await tried(() => within(strangers!.result.then(() => 'signed in', (error: Error) => error.message)))
-await check("with this attempt's state, an error that is not one short word reaches the tab and the terminal as the word error", () => worded!.text === 'Mercury: Devin answered error — return to the terminal and retry.' && wordedEnd === 'devin sign-in refused: error')
+await check("with this attempt's state, an error that is not one short word reaches the tab and the terminal as the word error", () => worded!.text.includes('<dt>Reason</dt><dd><span class="code">error</span></dd>') && !worded!.text.includes('evil.invalid') && !worded!.text.includes('paste your key') && wordedEnd === 'devin sign-in refused: error')
 const denied = await tried(() => accounts!.beginDevinConnect({ skipBrowserOpen: true }))
 const deniedUrl = await tried(() => opened(denied))
 const deniedTab = await tried(() => callback(denied, `state=${deniedUrl!.searchParams.get('state')}&error=access_denied`))
 const deniedEnd = await tried(() => within(denied!.result.then(() => 'signed in', (error: Error) => error.message)))
-await check('a one-word error is said as Devin sent it, in the tab and in the terminal', () => deniedTab!.status === 200 && deniedTab!.text === 'Mercury: Devin answered access_denied — return to the terminal and retry.' && deniedEnd === 'devin sign-in refused: access_denied' && denied!.boundLoopbackPort() === undefined)
+await check('a one-word error is said as Devin sent it, in the tab and in the terminal', () => deniedTab!.status === 400 && deniedTab!.text.includes('<title>Refused - Devin - Mercury</title>') && deniedTab!.text.includes('<dt>Reason</dt><dd><span class="code">access_denied</span></dd>') && deniedEnd === 'devin sign-in refused: access_denied' && denied!.boundLoopbackPort() === undefined)
 const unstated = await tried(() => accounts!.beginDevinConnect({ skipBrowserOpen: true }))
 await tried(() => opened(unstated))
 const exchangesBeforePaste = exchanges.length

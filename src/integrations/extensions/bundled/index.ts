@@ -44,7 +44,7 @@ function payloadRoot(name: string): string {
 }
 
 function shipped(): BundledExtensionDefinition[] {
-  return Object.entries(bundledPayloads).map(([name, files]) => ({ name, root: payloadRoot(name), defaultOn: name !== 'mercury-media', metadata: bundledMetadata[name], materialize: () => materialize(name, files) }))
+  return Object.entries(bundledPayloads).map(([name, files]) => ({ name, root: payloadRoot(name), defaultOn: name !== 'mercury-media' && name !== 'paraphrase', metadata: bundledMetadata[name], materialize: () => materialize(name, files) }))
 }
 
 function craftPlatform(): string {

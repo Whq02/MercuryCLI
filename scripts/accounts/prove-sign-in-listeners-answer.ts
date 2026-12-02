@@ -1,0 +1,302 @@
+#!/usr/bin/env bun
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
+import { headerFaults, ownerRuleFaults, pageFaults, statusUnderHost, textOf, visitAsTab, type TabVisit } from '../lib/signInTab.ts'
+
+;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
+process.env.NODE_ENV = 'test'
+for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'MERCURY_OAUTH_TOKEN', 'MERCURY_HOME', 'MERCURY_AUTH_SCOPE_DIR', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'WINDSURF_API_KEY', 'MERCURY_DISABLE_NONESSENTIAL_TRAFFIC']) delete process.env[key]
+const HOME = mkdtempSync(join(tmpdir(), 'prove-sign-in-listeners-'))
+process.env.MERCURY_CONFIG_DIR = HOME
+process.env.MERCURY_CREDENTIAL_STORE = 'file'
+process.env.MERCURY_DESKTOP_DRIVER = 'none'
+process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+
+const FIX = "change the callback answers in src/platform/network/signInResultSlot.ts (the one door every listener answers through) or the page in src/platform/network/signInPage.ts; a road's own facts are in its listener: src/models/sign-in/oauth/auth-code-listener.ts with src/models/sign-in/oauth/index.ts, src/models/roads/devin/devinAccounts.ts, src/models/roads/gemini/geminiAccounts.ts, src/models/roads/openai/openaiAccounts.ts, src/models/roads/openrouter/openrouterAccounts.ts"
+let checks = 0
+let failures = 0
+function check(label: string, ok: boolean, detail = ''): void {
+  checks++
+  if (!ok) failures++
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail === '' ? '' : `${detail} | `}${FIX}`}`)
+}
+const watchdog = setTimeout(() => {
+  console.log(`\nTIMEOUT — a sign-in tab was never answered within 120s | ${FIX}`)
+  process.exit(1)
+}, 120_000)
+watchdog.unref?.()
+const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
+async function until(ready: () => boolean, ms = 4_000): Promise<boolean> {
+  const deadline = Date.now() + ms
+  while (!ready() && Date.now() < deadline) await sleep(5)
+  return ready()
+}
+
+const token = (claims: Record<string, unknown>): string => `h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s`
+const GRANTS: Record<string, unknown> = {
+  '/v1/oauth/token': { access_token: 'anthropic-access-fixture', refresh_token: 'anthropic-refresh-fixture', expires_in: 3600, scope: 'user:profile user:inference', account: { uuid: 'account-fixture', email_address: 'alex@example.com' }, organization: { uuid: 'organization-fixture' } },
+  '/auth/cli/token': { token: 'devin-session-fixture' },
+  '/oauth/token': { id_token: token({ email: 'alex@example.com', 'https://api.openai.com/auth': { chatgpt_plan_type: 'plus', chatgpt_account_id: 'account-fixture' } }), access_token: token({ exp: 4102444800 }), refresh_token: 'openai-refresh-fixture' },
+  '/google/token': { access_token: 'google-access-fixture', refresh_token: 'google-refresh-fixture', expires_in: 3600 },
+  '/openrouter/auth/keys': { key: 'openrouter-key-fixture' },
+}
+const SECRETS = ['anthropic-access-fixture', 'anthropic-refresh-fixture', 'devin-session-fixture', 'openai-refresh-fixture', 'google-access-fixture', 'google-refresh-fixture', 'openrouter-key-fixture', 'account-fixture', 'organization-fixture']
+const PROFILE = {
+  account: { uuid: 'account-fixture', email: 'alex@example.com', display_name: 'Alex', created_at: '2025-01-01T00:00:00Z' },
+  organization: { uuid: 'organization-fixture', organization_type: 'claude_max', rate_limit_tier: 'default_claude_max_5x', billing_type: 'stripe_subscription', subscription_created_at: '2025-01-01T00:00:00Z' },
+}
+type Gate = { started: Promise<boolean>; release: () => void }
+const endpoint = { refuses: false, asked: 0, gate: null as null | { begun: () => void; released: Promise<void> } }
+function hold(): Gate {
+  let begun!: () => void
+  let release!: () => void
+  const started = new Promise<void>(resolve => { begun = resolve })
+  const released = new Promise<void>(resolve => { release = resolve })
+  endpoint.gate = { begun, released }
+  return { started: Promise.race([started.then(() => true), sleep(3_000).then(() => false)]), release }
+}
+const provider = Bun.serve({
+  hostname: '127.0.0.1',
+  port: 0,
+  async fetch(request: Request) {
+    const path = new URL(request.url).pathname
+    if (request.method === 'GET' && path === '/api/oauth/profile') return Response.json(PROFILE)
+    if (request.method !== 'POST' || !(path in GRANTS)) return new Response('not an address of this stand-in', { status: 404 })
+    await request.text()
+    endpoint.asked++
+    const gate = endpoint.gate
+    endpoint.gate = null
+    if (gate !== null) {
+      gate.begun()
+      await gate.released
+    }
+    return endpoint.refuses ? Response.json({ error: 'invalid_grant', error_description: 'the code was not accepted' }, { status: 400 }) : Response.json(GRANTS[path])
+  },
+})
+const origin = `http://127.0.0.1:${provider.port}`
+process.env.MERCURY_ANTHROPIC_OAUTH_BASE = origin
+process.env.MERCURY_DEVIN_AUTH_BASE = `${origin}/auth/cli/continue`
+process.env.MERCURY_DEVIN_API_BASE = origin
+process.env.MERCURY_DEVIN_SERVER_BASE = origin
+process.env.MERCURY_OPENAI_AUTH_BASE = origin
+process.env.MERCURY_GEMINI_OAUTH_TOKEN_BASE = `${origin}/google/token`
+process.env.MERCURY_GEMINI_OAUTH_AUTH_BASE = `${origin}/google/authorize`
+process.env.MERCURY_GEMINI_OAUTH_CLIENT_ID = 'client-fixture'
+process.env.MERCURY_OPENROUTER_API_BASE = `${origin}/openrouter`
+process.env.MERCURY_OPENROUTER_AUTH_BASE = `${origin}/openrouter/auth`
+
+const loopbackFetch = globalThis.fetch
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const target = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+  if (target.hostname !== '127.0.0.1' && target.hostname !== 'localhost') throw new Error(`this proof reaches no network: ${target.host}`)
+  return loopbackFetch(input, init)
+}) as typeof fetch
+const networkFetch = (input: string | URL, init?: RequestInit): Promise<Response> => loopbackFetch(input, init).catch(() => new Response(null, { status: 599 }))
+
+type Attempt = { callback: string; state: string | null; outcome: { said: string }; cancel: () => void }
+type Road = {
+  name: string
+  authority: string
+  words: boolean
+  retries: boolean
+  stores: boolean
+  begin: () => Promise<Attempt>
+  stored: () => boolean
+  forget: () => void
+}
+const roads: Road[] = []
+type Handles = { authorizeUrl: string; result: Promise<unknown>; cancel: (reason?: string) => void; boundLoopbackPort: () => number | undefined }
+async function attemptOf(handles: Handles, path: string, stateless = false): Promise<Attempt> {
+  const outcome = { said: 'waiting' }
+  handles.result.then(() => { outcome.said = 'signed in' }, (error: Error) => { outcome.said = error.message })
+  await until(() => handles.boundLoopbackPort() !== undefined && handles.authorizeUrl !== '')
+  return {
+    callback: `http://127.0.0.1:${handles.boundLoopbackPort()}${path}`,
+    state: stateless ? null : new URL(handles.authorizeUrl).searchParams.get('state'),
+    outcome,
+    cancel: () => handles.cancel('cancelled in the terminal'),
+  }
+}
+
+try {
+  const { enableConfigs } = await import('../../src/platform/settings/config.ts')
+  enableConfigs()
+  const { OAuthService } = await import('../../src/models/sign-in/oauth/index.ts')
+  const devin = await import('../../src/models/roads/devin/devinAccounts.ts')
+  const gemini = await import('../../src/models/roads/gemini/geminiAccounts.ts')
+  const openai = await import('../../src/models/roads/openai/openaiAccounts.ts')
+  const openrouter = await import('../../src/models/roads/openrouter/openrouterAccounts.ts')
+  roads.push(
+    {
+      name: 'Anthropic',
+      authority: 'Anthropic',
+      words: false,
+      retries: false,
+      stores: false,
+      stored: () => false,
+      forget: () => {},
+      begin: async () => {
+        const service = new OAuthService()
+        const outcome = { said: 'waiting' }
+        let address = ''
+        service.startOAuthFlow(async autoUrl => { address = autoUrl }, { loginWithClaudeAi: true, skipBrowserOpen: true }).then(() => { outcome.said = 'signed in' }, (error: Error) => { outcome.said = error.message })
+        await until(() => address !== '')
+        const authorize = new URL(address)
+        return { callback: authorize.searchParams.get('redirect_uri') ?? '', state: authorize.searchParams.get('state'), outcome, cancel: () => service.cleanup() }
+      },
+    },
+    { name: 'Devin', authority: 'Devin', words: false, retries: true, stores: true, stored: () => devin.readDevinSignIn() !== undefined, forget: () => devin.disconnectDevinSignIn(), begin: () => attemptOf(devin.beginDevinConnect({ skipBrowserOpen: true }), '/callback') },
+    { name: 'Google Gemini', authority: 'Google', words: true, retries: false, stores: true, stored: () => gemini.geminiOauthConnected(), forget: () => gemini.disconnectGeminiOauth(), begin: () => attemptOf(gemini.beginGeminiBrowserConnect({ skipBrowserOpen: true, loopbackPort: 0 }), '/oauth2/callback') },
+    { name: 'OpenAI', authority: 'OpenAI', words: true, retries: false, stores: true, stored: () => openai.subscriptionConnected(), forget: () => openai.disconnectOpenaiSubscription(), begin: () => attemptOf(openai.beginOpenaiBrowserConnect({ skipBrowserOpen: true, loopbackPort: 0 }), '/auth/callback') },
+    { name: 'OpenRouter', authority: 'OpenRouter', words: false, retries: true, stores: true, stored: () => openrouter.readMintedOpenrouterKey() !== undefined, forget: () => openrouter.disconnectOpenrouterOauthKey(), begin: () => attemptOf(openrouter.beginOpenrouterConnect({ skipBrowserOpen: true }), '/auth/callback', true) },
+  )
+} catch (error) {
+  check('the five model sign-in listeners load', false, error instanceof Error ? error.message.split('\n')[0]! : String(error))
+}
+
+const design = (state: string): string => readFileSync(join(import.meta.dir, 'fixtures', 'sign-in-page', `${state}.html`), 'utf8')
+const titleOf = (visit: TabVisit): string => /<title>(.*?)<\/title>/.exec(visit.body)?.[1] ?? `(no page, status ${visit.status})`
+const wordsOf = (visit: TabVisit): string => textOf(visit.body.replace(/<style>.*?<\/style>/s, '').replace(/<svg\b.*?<\/svg>/gs, '')).replace(/\s+/g, ' ')
+const rowOf = (visit: TabVisit, label: string): string => textOf(new RegExp(`<dt>${label}</dt><dd>(.*?)</dd>`).exec(visit.body)?.[1] ?? '(no row)').replace(/\s+/g, ' ').trim().replaceAll('\u2011', '-')
+const ours = (visit: TabVisit, attempt: Attempt): string[] => [
+  ...headerFaults(visit),
+  ...pageFaults(visit.body),
+  ...ownerRuleFaults(visit.body),
+  ...(new URL(visit.url).origin === new URL(attempt.callback).origin ? [] : [`the tab ended at ${new URL(visit.url).origin}, another site`]),
+  ...[...SECRETS, ...(attempt.state === null ? [] : [attempt.state])].filter(secret => visit.body.includes(secret) || visit.url.includes(secret)).map(() => 'the page or its address carries a credential, an account id or the state'),
+]
+const hit = (attempt: Attempt, query: Record<string, string>): string => `${attempt.callback}?${new URLSearchParams(query)}`
+const stated = (attempt: Attempt): Record<string, string> => (attempt.state === null ? {} : { state: attempt.state })
+const genuine = (attempt: Attempt, code: string): string => hit(attempt, { code, ...stated(attempt) })
+async function gone(attempt: Attempt): Promise<boolean> {
+  for (let tries = 0; tries < 200; tries++) {
+    if (!(await loopbackFetch(attempt.callback, { method: 'HEAD' }).then(() => true, () => false))) return true
+    await sleep(10)
+  }
+  return false
+}
+
+for (const road of roads) {
+  console.log(`\n${'─'.repeat(76)}\n${road.name}\n${'─'.repeat(76)}`)
+  endpoint.refuses = false
+
+  {
+    const attempt = await road.begin()
+    const asked = endpoint.asked
+    const strays: Array<[string, Record<string, string>]> = attempt.state === null ? [['a callback with no code', {}]] : [['a code under another state', { code: 'forged-code', state: 'not-this-attempt' }], ['an error under another state', { error: 'access_denied', state: 'not-this-attempt' }], ['a code with no state', { code: 'forged-code' }]]
+    for (const [what, query] of strays) {
+      const stray = await visitAsTab(hit(attempt, query))
+      check(`${what} is shown the state-mismatch page at an address of its own, 400`, stray.status === 400 && titleOf(stray) === `State mismatch - ${road.name} - Mercury` && /\/done\/[0-9a-f]{16}$/.test(stray.url) && ours(stray, attempt).length === 0, `${stray.status} ${titleOf(stray)} ${stray.url} ${ours(stray, attempt).join('; ')}`)
+    }
+    check('none of them ended the sign-in or reached the token endpoint', attempt.outcome.said === 'waiting' && endpoint.asked === asked, `${attempt.outcome.said}, ${endpoint.asked - asked} exchange(s)`)
+    const posted = await networkFetch(attempt.callback, { method: 'POST' })
+    const head = await networkFetch(genuine(attempt, 'head-code'), { method: 'HEAD' })
+    const elsewhere = await networkFetch(new URL('/elsewhere', attempt.callback))
+    check('POST is 405 naming GET and HEAD, HEAD is an empty 200 that redeems nothing, another path is 404, none stored', posted.status === 405 && posted.headers.get('allow') === 'GET, HEAD' && head.status === 200 && (await head.text()) === '' && elsewhere.status === 404 && elsewhere.headers.get('cache-control') === 'no-store' && endpoint.asked === asked && attempt.outcome.said === 'waiting', `${posted.status} ${posted.headers.get('allow')} / ${head.status} / ${elsewhere.status} ${elsewhere.headers.get('cache-control')} / ${endpoint.asked - asked} exchange(s)`)
+    const rebound = [await statusUnderHost(genuine(attempt, 'rebound-code'), 'rebind.example'), await statusUnderHost(new URL('/done', attempt.callback).href, `rebind.example:${new URL(attempt.callback).port}`)]
+    check('a request that names another host is answered 421 on the callback and on the result address, and redeems nothing', rebound.join(' ') === '421 421' && endpoint.asked === asked && attempt.outcome.said === 'waiting', `${rebound.join(' ')} / ${endpoint.asked - asked} exchange(s) / ${attempt.outcome.said}`)
+    const icon = await networkFetch(new URL('/favicon.ico', attempt.callback))
+    const mark = await icon.text()
+    check("the tab's icon is Mercury's mark, light and dark", icon.status === 200 && (icon.headers.get('content-type') ?? '').startsWith('image/svg+xml') && mark.includes('prefers-color-scheme') && mark.includes('M4 20 L4 7 L12 15 L20 7 L20 20') && !/<script|https?:\/\/(?!www\.w3\.org)/.test(mark), `${icon.status} ${icon.headers.get('content-type')}`)
+
+    endpoint.refuses = true
+    const gate = hold()
+    let answered = false
+    const tab = visitAsTab(genuine(attempt, 'refused-code')).then(visit => { answered = true; return visit })
+    const asking = await gate.started
+    await sleep(120)
+    check('the code reached the token endpoint, and while the endpoint has not answered the tab has been told nothing', asking && !answered, `asked=${asking} answered=${answered}`)
+    gate.release()
+    const refused = await tab
+    check('a refused exchange is shown as a failed sign-in, 400, as an alert, and never as connected', refused.status === 400 && titleOf(refused) === `Sign-in failed - ${road.name} - Mercury` && refused.body.includes('role="alert"') && !/Connected|is connected/.test(wordsOf(refused)) && ours(refused, attempt).length === 0, `${refused.status} ${titleOf(refused)} ${ours(refused, attempt).join('; ')}`)
+    check("the reason is the provider's own word where the road reads it, and the status the endpoint gave", rowOf(refused, 'Reason') === `${road.words ? 'invalid_grant ' : ''}The authorization code expired or was already used (HTTP 400).`, rowOf(refused, 'Reason'))
+    check('nothing was stored', !road.stored())
+    endpoint.refuses = false
+    if (road.retries) {
+      check('the sign-in is still waiting and the tab says so, at an address of its own', attempt.outcome.said === 'waiting' && rowOf(refused, 'Terminal') === 'Still waiting; retry or paste the redirected URL' && /\/done\/[0-9a-f]{16}$/.test(refused.url) && wordsOf(refused).includes('finish in the tab Mercury opened, or run /logins to retry.'), `${attempt.outcome.said} | ${rowOf(refused, 'Terminal')} | ${refused.url}`)
+      const again = await visitAsTab(genuine(attempt, 'second-code'))
+      check('the next callback on the same listener completes it', again.status === 200 && titleOf(again) === `Connected - ${road.name} - Mercury` && (await until(() => attempt.outcome.said === 'signed in')) && road.stored(), `${again.status} ${titleOf(again)} ${attempt.outcome.said}`)
+    } else {
+      check('the sign-in ended in the terminal and the tab says so', (await until(() => attempt.outcome.said !== 'waiting')) && attempt.outcome.said !== 'signed in' && rowOf(refused, 'Terminal') === 'Sign-in ended; no credentials saved' && refused.url.endsWith('/done'), `${attempt.outcome.said} | ${rowOf(refused, 'Terminal')} | ${refused.url}`)
+    }
+    if (road.name === 'OpenAI') check("OpenAI's page for a refused code is the owner's page byte for byte", refused.body === design('exchange-failed'))
+    check('once its last page is read the listener is gone', await gone(attempt))
+    road.forget()
+  }
+
+  {
+    const attempt = await road.begin()
+    const asked = endpoint.asked
+    const gate = hold()
+    let answered = false
+    const first = visitAsTab(genuine(attempt, 'first-code')).then(visit => { answered = true; return visit })
+    const asking = await gate.started
+    const second = await visitAsTab(genuine(attempt, 'second-code'))
+    check('a second tab during the exchange is told the sign-in is underway, 409, at an address of its own', second.status === 409 && titleOf(second) === `In progress - ${road.name} - Mercury` && /\/done\/[0-9a-f]{16}$/.test(second.url) && ours(second, attempt).length === 0, `${second.status} ${titleOf(second)} ${second.url} ${ours(second, attempt).join('; ')}`)
+    if (road.name === 'OpenRouter') check("OpenRouter's page for a second tab is the owner's page byte for byte", second.body === design('in-progress'))
+    const missing = await visitAsTab(new URL('/done/0000000000000000', attempt.callback).href)
+    check('an address that holds no page answers 410 with the sign-in-ended page', missing.status === 410 && titleOf(missing) === `Sign-in ended - ${road.name} - Mercury`, `${missing.status} ${titleOf(missing)}`)
+    check('the first tab is still unanswered and the code was redeemed once', asking && !answered && endpoint.asked === asked + 1, `asked=${asking} answered=${answered}, ${endpoint.asked - asked} exchange(s)`)
+    gate.release()
+    const connected = await first
+    check('after the exchange succeeds the tab is redirected once, 303, to /done with no query', connected.hops.length === 1 && connected.hops[0]!.status === 303 && connected.hops[0]!.location === '/done' && connected.url === new URL('/done', attempt.callback).href, JSON.stringify(connected.hops.map(hop => `${hop.status} ${hop.location}`)))
+    check('the page there is the connected page, 200, with the eight headers, closing the connection', connected.status === 200 && titleOf(connected) === `Connected - ${road.name} - Mercury` && connected.headers.get('connection') === 'close' && ours(connected, attempt).length === 0, `${connected.status} ${titleOf(connected)} ${connected.headers.get('connection')} ${ours(connected, attempt).join('; ')}`)
+    check('neither the page nor its address carries the code or the state', !connected.body.includes('first-code') && !connected.url.includes('first-code') && !/[?&](code|state)=/.test(connected.url))
+    check('the terminal sign-in completed', (await until(() => attempt.outcome.said === 'signed in')) && (road.stored() || !road.stores), attempt.outcome.said)
+    if (road.name === 'Anthropic') check("Anthropic's connected page, for alex@example.com on Max, is the owner's page byte for byte", connected.body === design('connected'))
+    check('once its last page is read the listener is gone', await gone(attempt))
+    road.forget()
+  }
+
+  {
+    const attempt = await road.begin()
+    const refusal = await visitAsTab(hit(attempt, { error: 'access_denied', error_description: 'Account <b>not</b> allowed', ...stated(attempt) }))
+    check("a provider's refusal is shown with the provider's word and its description as text, 400", refusal.status === 400 && titleOf(refusal) === `Refused - ${road.name} - Mercury` && refusal.body.includes('<span class="code">access_denied</span><span class="detail">Account &lt;b&gt;not&lt;/b&gt; allowed</span>') && wordsOf(refusal).includes(`${road.authority} declined this authorization request.`) && ours(refusal, attempt).length === 0, `${refusal.status} ${titleOf(refusal)} ${rowOf(refusal, 'Reason')} ${ours(refusal, attempt).join('; ')}`)
+    if (attempt.state === null) {
+      check('with no state to prove who sent it, the refusal does not end the sign-in, and the tab says it is still waiting', attempt.outcome.said === 'waiting' && rowOf(refusal, 'Terminal') === 'Still waiting; retry or paste the redirected URL' && /\/done\/[0-9a-f]{16}$/.test(refusal.url), `${attempt.outcome.said} | ${rowOf(refusal, 'Terminal')}`)
+      attempt.cancel()
+    } else {
+      check("the terminal sign-in ended with the provider's word", (await until(() => attempt.outcome.said !== 'waiting')) && attempt.outcome.said.includes('access_denied') && rowOf(refusal, 'Terminal') === 'Sign-in ended; nothing was saved' && refusal.url.endsWith('/done'), `${attempt.outcome.said} | ${rowOf(refusal, 'Terminal')}`)
+    }
+    check('nothing was stored', !road.stored())
+    if (road.name === 'Google Gemini') {
+      const plain = await road.begin()
+      const page = await visitAsTab(hit(plain, { error: 'access_denied', state: plain.state ?? '' }))
+      check("Gemini's page for access_denied is the owner's page byte for byte", page.body === design('refused'))
+    }
+  }
+
+  {
+    const attempt = await road.begin()
+    const gate = hold()
+    const tab = visitAsTab(genuine(attempt, 'cancelled-code'))
+    const asking = await gate.started
+    attempt.cancel()
+    gate.release()
+    const page = await tab
+    if (road.stores) {
+      check('cancelled in the terminal while the exchange ran, and the exchange stored a credential: the tab says so, 410, and not connected', asking && page.status === 410 && titleOf(page) === `Sign-in ended - ${road.name} - Mercury` && rowOf(page, 'Effect') === 'Credentials were saved by this request' && rowOf(page, 'Terminal') === 'Cancelled in terminal after exchange started; credentials were saved' && wordsOf(page).includes('Close this tab and run /logins in Mercury to verify or sign out.') && !/Connected|is connected/.test(wordsOf(page)) && ours(page, attempt).length === 0, `${page.status} ${titleOf(page)} | ${rowOf(page, 'Effect')} | ${rowOf(page, 'Terminal')} | ${ours(page, attempt).join('; ')}`)
+      check('the credential is stored, as the tab said, and the terminal sign-in stayed cancelled', road.stored() && attempt.outcome.said === 'cancelled in the terminal', attempt.outcome.said)
+    } else {
+      check('closed in the terminal while the exchange ran: the waiting tab is shown the sign-in-ended page, 410, on this listener', asking && page.status === 410 && titleOf(page) === `Sign-in ended - ${road.name} - Mercury` && rowOf(page, 'Effect') === 'No credentials were changed by this request' && page.hops.length === 1 && page.hops[0]!.location === '/done' && ours(page, attempt).length === 0, `${page.status} ${titleOf(page)} | ${JSON.stringify(page.hops.map(hop => `${hop.status} ${hop.location}`))} | ${ours(page, attempt).join('; ')}`)
+    }
+    road.forget()
+  }
+
+  if (road.name === 'Devin') {
+    const attempt = await road.begin()
+    const owed = await networkFetch(hit(attempt, { code: 'forged-code', state: 'not-this-attempt' }), { redirect: 'manual' })
+    attempt.cancel()
+    const late = await visitAsTab(genuine(attempt, 'late-code'))
+    check("a tab that arrives after the sign-in ended is shown the owner's sign-in-ended page byte for byte, 410", late.status === 410 && late.body === design('late') && ours(late, attempt).length === 0, `${late.status} ${titleOf(late)} ${ours(late, attempt).join('; ')}`)
+    await networkFetch(new URL(owed.headers.get('location') ?? '/done', attempt.callback))
+  }
+}
+
+provider.stop(true)
+removeScratch(HOME)
+clearTimeout(watchdog)
+console.log(`\n ${checks} checks, ${failures} failures`)
+process.exit(failures === 0 ? 0 : 1)

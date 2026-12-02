@@ -234,7 +234,7 @@ try {
         const cbBody = await cbResp.text()
         check(
           'completing the OAuth callback succeeds and redeems a token',
-          cbResp.status === 200 && cbBody.includes('Authentication successful') && tokenHits === 1,
+          cbResp.status === 200 && cbBody.includes('<h1>oauthsrv is connected</h1>') && tokenHits === 1,
           `status=${cbResp.status} tokenHits=${tokenHits}`,
         )
 

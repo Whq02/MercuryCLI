@@ -94,7 +94,8 @@ export function renderAccountRow(
                   slot.removal.route === 'cerebras-stored-key' ||
                   slot.removal.route === 'fireworks-stored-key' ||
                   slot.removal.route === 'qwen-stored-key' ||
-                  slot.removal.route === 'devin-stored-key'
+                  slot.removal.route === 'devin-stored-key' ||
+                  slot.removal.route === 'bedrock-stored-key'
                 ? '⌫ clears'
               : slot.removal.route === 'anthropic-managed-key'
                 ? '⌫ removes'

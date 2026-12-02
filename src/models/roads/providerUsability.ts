@@ -31,6 +31,7 @@ export type ProviderId =
   | 'fireworks'
   | 'qwen'
   | 'devin'
+  | 'bedrock'
 
 export interface ProviderUsability {
   provider: ProviderId | 'unrecognised'
@@ -74,6 +75,7 @@ export interface ProviderUsabilityReads {
   fireworksKeyPresent?: () => boolean
   qwenKeyPresent?: () => boolean
   devinAccount?: () => { kind: 'sign-in' | 'api-key' } | undefined
+  bedrockKeyPresent?: () => boolean
   compatConfigured?: () => boolean
   compatAccount?: () => { kind: 'api-key' | 'keyless' } | undefined
   huggingfaceAccount?: () => { kind: 'oauth' | 'api-key' } | undefined
@@ -233,6 +235,10 @@ function liveProviderUsabilityReads(opts?: ProviderUsabilityReadOptions): Provid
     devinAccount: () => {
       const { resolveDevinAccount } = require('./devin/devinAccounts.js') as typeof import('./devin/devinAccounts.js')
       return resolveDevinAccount()
+    },
+    bedrockKeyPresent: () => {
+      const { resolveBedrockApiKey } = require('./bedrock/bedrockAccounts.js') as typeof import('./bedrock/bedrockAccounts.js')
+      return resolveBedrockApiKey() !== undefined
     },
     deepseekKeyPresent: () => {
       const { resolveDeepseekApiKey } =
@@ -438,6 +444,7 @@ function resolveProviderUsabilityFrom(reads: ProviderUsabilityReads): Record<Pro
   const qwen = keyLane('qwen', reads.qwenKeyPresent?.() ?? false, 'no QwenCloud or Model Studio API key — /logins qwen (or DASHSCOPE_API_KEY)')
   const devinAccount = reads.devinAccount?.()
   const devin = keyLane('devin', devinAccount !== undefined, 'no Devin sign-in or API key — /logins devin (or WINDSURF_API_KEY)', devinAccount?.kind === 'sign-in' ? 'oauth' : 'api-key')
+  const bedrock = keyLane('bedrock', reads.bedrockKeyPresent?.() ?? false, 'no Amazon Bedrock API key — /logins bedrock (or AWS_BEARER_TOKEN_BEDROCK)')
   const deepseek = keyLane(
     'deepseek',
     reads.deepseekKeyPresent?.() ?? false,
@@ -558,6 +565,7 @@ function resolveProviderUsabilityFrom(reads: ProviderUsabilityReads): Record<Pro
     fireworks: applyLaneBilling(fireworks),
     qwen: applyLaneBilling(qwen),
     devin: applyLaneBilling(devin),
+    bedrock: applyLaneBilling(bedrock),
   }
 }
 

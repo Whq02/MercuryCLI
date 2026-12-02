@@ -1,9 +1,11 @@
 #!/usr/bin/env bun
 import '../lib/hermetic.ts'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { chmodSync, existsSync, readdirSync, readFileSync, truncateSync, writeFileSync } from 'node:fs'
+import { userInfo } from 'node:os'
 import { join } from 'node:path'
+import { posixFileModesApply } from '../../src/platform/host-os/files.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { armLaneEnvironment, openLaneWorld, type Driven, type Lane, type LaneWorld } from './laneWorld.ts'
 
@@ -138,11 +140,17 @@ try {
     skip('an unreadable store', 'this process is root, which reads any file')
   } else {
     const { world, plain, store, edit, endRuns } = await scene('unreadable')
-    chmodSync(store, 0o000)
-    const refused = await edit(plain, 'open/file.ts')
-    check('the write is refused, naming the store file and how to mend it', refused.isError && refused.text.includes('project-leases.sqlite') && /permission|chmod|read/i.test(refused.text) && world.get('open/file.ts').includes("open0 = 'base'"), refused.text.slice(0, 400))
-    check('an unreadable store is not set aside', asideFiles(world).length === 0, readdirSync(join(world.root, '.mercury')).join(' '))
-    chmodSync(store, 0o600)
+    const principal = process.env.USERDOMAIN ? `${process.env.USERDOMAIN}\\${userInfo().username}` : userInfo().username
+    if (posixFileModesApply()) chmodSync(store, 0o000)
+    else execFileSync('icacls', [store, '/deny', `${principal}:(RD)`], { stdio: 'pipe' })
+    try {
+      const refused = await edit(plain, 'open/file.ts')
+      check('the write is refused, naming the store file and how to mend it', refused.isError && refused.text.includes('project-leases.sqlite') && /permission|chmod|read/i.test(refused.text) && world.get('open/file.ts').includes("open0 = 'base'"), refused.text.slice(0, 400))
+      check('an unreadable store is not set aside', asideFiles(world).length === 0, readdirSync(join(world.root, '.mercury')).join(' '))
+    } finally {
+      if (posixFileModesApply()) chmodSync(store, 0o600)
+      else execFileSync('icacls', [store, '/remove:d', principal], { stdio: 'pipe' })
+    }
     const mended = await edit(plain, 'open/file.ts')
     check('with its permissions back, writes go on and the lease still stands', !mended.isError && (await edit(plain, 'held/file.ts')).isError && readFileSync(store).length > 0, mended.text.slice(0, 300))
     endRuns()

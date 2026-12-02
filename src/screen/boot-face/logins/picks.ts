@@ -54,6 +54,9 @@ export function openFlowOf(ctx: LoginsFlowContext, arm: LoginsArmV1): void {
     case 'qwen':
       setFlow({ kind: 'key', leg: 'qwen', note: null, storing: false });
       return;
+    case 'bedrock':
+      setFlow({ kind: 'key', leg: 'bedrock', note: null, storing: false });
+      return;
     case 'deepseek':
       setFlow({ kind: 'key', leg: 'deepseek', note: null, storing: false });
       return;

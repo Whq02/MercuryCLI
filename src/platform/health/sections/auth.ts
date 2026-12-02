@@ -55,6 +55,7 @@ const PROVIDER_AUTH_PRESENTATION: Record<string, { label: string; signIn: string
   fireworks: { label: 'Fireworks', signIn: 'Add a Fireworks API key via /logins fireworks, or export FIREWORKS_API_KEY' },
   qwen: { label: 'Qwen', signIn: 'Add a QwenCloud or Model Studio API key via /logins qwen, or export DASHSCOPE_API_KEY' },
   devin: { label: 'Devin', signIn: 'Sign in via /logins devin, or export WINDSURF_API_KEY' },
+  bedrock: { label: 'Amazon Bedrock', signIn: 'Add an Amazon Bedrock API key via /logins bedrock, or export AWS_BEARER_TOKEN_BEDROCK' },
   'openai-compat': {
     label: 'Custom endpoint',
     signIn: 'Set MERCURY_COMPAT_BASE_URL (key optional — MERCURY_COMPAT_API_KEY)',

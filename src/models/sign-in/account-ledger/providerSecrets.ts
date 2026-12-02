@@ -44,6 +44,7 @@ interface ProviderSecretsFile {
   qwenApiKey?: string
   qwenKeyBase?: string
   devinApiKey?: string
+  bedrockApiKey?: string
   braveSearchApiKey?: string
   tavilyApiKey?: string
   typesafeApiKey?: string
@@ -273,6 +274,7 @@ type StoredKeyField =
   | 'fireworksApiKey'
   | 'qwenApiKey'
   | 'devinApiKey'
+  | 'bedrockApiKey'
   | 'braveSearchApiKey'
   | 'tavilyApiKey'
   | 'typesafeApiKey'
@@ -318,6 +320,7 @@ const KEY_FIELD_FAMILY: Partial<Record<StoredKeyField, string>> = {
   fireworksApiKey: 'fireworks',
   qwenApiKey: 'qwen',
   devinApiKey: 'devin',
+  bedrockApiKey: 'bedrock',
 }
 
 function writeStoredKey(field: StoredKeyField, key: string | null): void {
@@ -496,6 +499,12 @@ export function readStoredFireworksApiKey(): string | undefined {
 export function writeStoredFireworksApiKey(key: string | null): void {
   writeStoredKey('fireworksApiKey', key)
 }
+export function readStoredBedrockApiKey(): string | undefined {
+  return readStoredKey('bedrockApiKey')
+}
+export function writeStoredBedrockApiKey(key: string | null): void {
+  writeStoredKey('bedrockApiKey', key)
+}
 export function readStoredQwenApiKey(): string | undefined {
   return readStoredKey('qwenApiKey')
 }
@@ -635,6 +644,7 @@ export function credentialEnvNames(): readonly string[] {
     'FIREWORKS_API_KEY',
     'DASHSCOPE_API_KEY',
     'WINDSURF_API_KEY',
+    'AWS_BEARER_TOKEN_BEDROCK',
     ...Object.keys(hostEnv()).filter(name => /^MERCURY_COMPAT_[A-Z0-9_]+_API_KEY$/.test(name)),
   ]
 }

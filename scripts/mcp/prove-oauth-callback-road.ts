@@ -103,10 +103,10 @@ async function flow(label: string, mock: Mock, drive: Drive, config: Record<stri
   await new Promise(resolve => setTimeout(resolve, 200))
   return { outcome, note }
 }
-const redirect = async (callback: string, params: Record<string, string>): Promise<{ status: number; heading: string }> => {
+const redirect = async (callback: string, params: Record<string, string>): Promise<{ status: number; title: string }> => {
   const response = await fetch(`${callback}?${new URLSearchParams(params)}`)
   const text = await response.text()
-  return { status: response.status, heading: /<h1>(.*?)<\/h1>/.exec(text)?.[1] ?? '' }
+  return { status: response.status, title: /<title>(.*?)<\/title>/.exec(text)?.[1] ?? '' }
 }
 
 console.log('the MCP OAuth road: configured headers on the authorization requests, the RFC 9207 iss parameter, stray callback requests, the browser page')
@@ -149,7 +149,7 @@ console.log('\n[2] the RFC 9207 iss parameter reaches the token exchange (https:
   const standard = await flow('iss standard', as, async (authorize, callback) => {
     const state = authorize.searchParams.get('state') ?? ''
     const page = await redirect(callback, { code: 'C3', state, iss: as.base })
-    return page.heading
+    return page.title
   })
   check('a server that advertises iss support: the callback\'s iss is forwarded and the sign-in completes', standard.outcome === 'RESOLVED', standard.outcome)
   const tokenHitsBefore = as.tokenHits
@@ -172,33 +172,37 @@ console.log('\n[2] the RFC 9207 iss parameter reaches the token exchange (https:
 console.log('\n[3] a request to the callback that carries no code and no error is answered and ignored; the sign-in stays alive')
 {
   const as = mockServer('stray')
-  for (const [label, method] of [['OPTIONS', 'OPTIONS'], ['HEAD', 'HEAD'], ['GET', 'GET']] as const) {
-    const result = await flow(`stray ${label}`, as, async (authorize, callback) => {
+  for (const [method, answer] of [['OPTIONS', 405], ['HEAD', 200], ['GET', 400]] as const) {
+    const result = await flow(`stray ${method}`, as, async (authorize, callback) => {
       const state = authorize.searchParams.get('state') ?? ''
       const stray = await fetch(callback, { method }).then(r => r.status, () => 0)
       const real = await redirect(callback, { code: 'C6', state, iss: as.base }).then(r => r.status, () => 0)
       return `stray ${stray}, real ${real}`
     })
-    check(`a stray ${label} /callback is answered without a body and the real redirect still completes the sign-in`, result.outcome === 'RESOLVED' && /stray (204|400), real 200/.test(result.note), `${result.outcome} | ${result.note}`)
+    check(`a stray ${method} /callback is answered ${answer} and the real redirect still completes the sign-in`, result.outcome === 'RESOLVED' && result.note === `stray ${answer}, real 200`, `${result.outcome} | ${result.note}`)
   }
   const injected = await flow('stray error wrong state', as, async (authorize, callback) => {
     const state = authorize.searchParams.get('state') ?? ''
     const stray = await redirect(callback, { error: 'access_denied', state: 'not-ours' })
     const real = await redirect(callback, { code: 'C7', state, iss: as.base })
-    return `stray ${stray.status} ${stray.heading}, real ${real.status}`
+    return `stray ${stray.status} ${stray.title}, real ${real.status}`
   })
   check('an error response whose state is not ours is answered 400 and does not end the sign-in', injected.outcome === 'RESOLVED' && injected.note.startsWith('stray 400'), `${injected.outcome} | ${injected.note}`)
   const denied = await flow('error right state', as, async (authorize, callback) => {
     const state = authorize.searchParams.get('state') ?? ''
     const page = await redirect(callback, { error: 'access_denied', error_description: 'the user said no', state })
-    return page.heading
+    return page.title
   })
   check('an error response with our state ends the sign-in with the error named', denied.outcome.includes('access_denied') && denied.outcome.includes('the user said no'), denied.outcome)
+  const tokenHitsBefore = as.tokenHits
   const csrf = await flow('code wrong state', as, async (authorize, callback) => {
+    const state = authorize.searchParams.get('state') ?? ''
     const page = await redirect(callback, { code: 'C8', state: 'not-ours', iss: as.base })
-    return `${page.status} ${page.heading}`
+    const strayHits = as.tokenHits - tokenHitsBefore
+    const real = await redirect(callback, { code: 'C8b', state, iss: as.base })
+    return `stray ${page.status} ${page.title} after ${strayHits} token request(s), real ${real.status}`
   })
-  check('a code with a state that is not ours is refused and the sign-in ends', csrf.outcome.includes('state mismatch') && csrf.note.startsWith('400'), `${csrf.outcome} | ${csrf.note}`)
+  check('a code with a state that is not ours is answered 400, is never redeemed, and does not end the sign-in', csrf.outcome === 'RESOLVED' && csrf.note === 'stray 400 State mismatch - code-wrong-state - Mercury after 0 token request(s), real 200', `${csrf.outcome} | ${csrf.note}`)
   as.stop()
 }
 
@@ -209,18 +213,18 @@ console.log('\n[4] the browser page says what happened, after the token exchange
   const refused = await flow('page refused', as, async (authorize, callback) => {
     const state = authorize.searchParams.get('state') ?? ''
     const page = await redirect(callback, { code: 'C9', state, iss: as.base })
-    return `${page.status} ${page.heading}`
+    return `${page.status} ${page.title}`
   })
   check('a refused exchange rejects the sign-in with the server\'s words', refused.outcome.startsWith('REJECTED') && refused.outcome.includes('the code was not accepted'), refused.outcome)
-  check('…and the browser page says the sign-in failed, never successful', refused.note.startsWith('400 Sign-in failed'), refused.note)
+  check('…and the browser page says the sign-in failed, never connected', refused.note === '400 Sign-in failed - page-refused - Mercury', refused.note)
   as.tokenMode = 'ok'
   const ok = await flow('page ok', as, async (authorize, callback) => {
     const state = authorize.searchParams.get('state') ?? ''
     const before = as.tokenHits
     const page = await redirect(callback, { code: 'C10', state, iss: as.base })
-    return `${page.status} ${page.heading} after ${as.tokenHits - before} token request(s)`
+    return `${page.status} ${page.title} after ${as.tokenHits - before} token request(s)`
   })
-  check('a completed exchange shows the success page, and only once the token endpoint has answered', ok.outcome === 'RESOLVED' && ok.note === '200 Authentication successful after 1 token request(s)', `${ok.outcome} | ${ok.note}`)
+  check('a completed exchange shows the connected page, and only once the token endpoint has answered', ok.outcome === 'RESOLVED' && ok.note === '200 Connected - page-ok - Mercury after 1 token request(s)', `${ok.outcome} | ${ok.note}`)
   as.stop()
 }
 

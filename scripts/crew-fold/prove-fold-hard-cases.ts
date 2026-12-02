@@ -3,6 +3,7 @@ import '../lib/hermetic.ts'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { diedByKill } from './foldKill.ts'
 import { openFoldRig, shPath, type FoldRig } from './foldRig.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
@@ -50,7 +51,7 @@ try {
       writeFileSync(join(rig.scratch, 'release'), '')
       const [doomed, second, third] = await Promise.all([head, ...behind])
       check('the two lanes queued behind the doomed one while it verified', second!.waiting.length > 0 && third!.waiting.length > 0, `waiting rows: ${second!.waiting.length} and ${third!.waiting.length}`)
-      check('the doomed process is killed mid-publish and the two behind it still land', doomed!.signal === 'SIGKILL' && second!.verdict?.status === 'landed' && third!.verdict?.status === 'landed', `doomed: signal ${doomed!.signal}; second: ${JSON.stringify(second!.verdict)} ${second!.stderr.slice(-200)}; third: ${JSON.stringify(third!.verdict)} ${third!.stderr.slice(-200)}`)
+      check('the doomed process is killed mid-publish and the two behind it still land', diedByKill(doomed!) && second!.verdict?.status === 'landed' && third!.verdict?.status === 'landed', `doomed: signal ${doomed!.signal}; second: ${JSON.stringify(second!.verdict)} ${second!.stderr.slice(-200)}; third: ${JSON.stringify(third!.verdict)} ${third!.stderr.slice(-200)}`)
       const landedAt = rig.head()
       check('the target is a verified tree, its checkout is clean and unlocked, and both survivors are on it', verifiedTrees(rig).has(rig.treeOf(landedAt)) && rig.status() === '' && !existsSync(join(rig.root, '.git', 'index.lock')) && ['second', 'third'].every(name => rig.gitOk(rig.root, 'cat-file', '-e', `${landedAt}:lanes/${name}.txt`)), `tree ${rig.treeOf(landedAt)}; verified ${[...verifiedTrees(rig)].join(' ')}; status ${JSON.stringify(rig.status())}; lock ${existsSync(join(rig.root, '.git', 'index.lock'))}`)
       const again = await rig.fold(lanes[0]!)

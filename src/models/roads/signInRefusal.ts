@@ -53,6 +53,7 @@ function currentCredential(family: string): Credential | undefined {
         const credential = (require('./devin/devinAccounts.js') as typeof import('./devin/devinAccounts.js')).resolveDevinCredential()
         return credential === undefined || credential.source === 'env' ? undefined : { identity: credentialFingerprint(credential.token), key: credential.token, noun: credential.source === 'sign-in' ? 'sign-in' : 'key' }
       }
+      case 'bedrock': return keyCredential(require('./bedrock/bedrockAccounts.js').resolveBedrockApiKey())
       case 'zai': return keyCredential(require('./zai/zaiAccounts.js').resolveZaiDispatch())
       case 'local': return keyCredential(require('./local/localAccounts.js').resolveLocalApiKey())
       case 'openai-compat': {

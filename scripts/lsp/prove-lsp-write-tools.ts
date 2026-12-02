@@ -1,10 +1,10 @@
-import { readFileSync, symlinkSync, writeFileSync, existsSync } from 'node:fs'
+import { readFileSync, statSync, symlinkSync, writeFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { armScratch, check, cleanup, finish, openToolDoor, REPO, TS_PROBE_FILES, TS_SIDECAR_ENTRY, writeProject } from './lspProofDoor.ts'
 
 const scratch = armScratch('lsp-write-tools')
 const project = writeProject(scratch, 'project', { ...TS_PROBE_FILES, 'folder/value.ts': 'export const value = 1\n', 'user.ts': 'import { value } from "./folder/value"\nexport const seen = value\n' })
-symlinkSync(join(REPO, 'node_modules'), join(project, 'node_modules'), 'dir')
+symlinkSync(join(REPO, 'node_modules'), join(project, 'node_modules'), 'junction')
 process.env.MERCURY_LSP_SIDECAR_ENTRY = TS_SIDECAR_ENTRY
 const available = await import('../../src/tools/lsp/lspTools.ts')
 if (!('LspRenameTool' in available)) {
@@ -69,6 +69,16 @@ try {
   check('raw JSON refusal names the tool', invalidJson.isError && /^LspRequest failed: params is not valid JSON/.test(invalidJson.text), invalidJson.text)
   const moveSymbol = await door.driveNamed('LspMoveSymbol', { filePath: lib, line: 1, character: 14, targetPath: join(project, 'declaration.ts') })
   check('symbol move previews through its own tool', !moveSymbol.isError && moveSymbol.data?.operation === 'moveSymbol' && /Preview only/.test(moveSymbol.text), moveSymbol.text)
+  const otherDrive = (file: string): string => file.replace(/^[a-z](?=:)/i, drive => (drive === drive.toUpperCase() ? drive.toLowerCase() : drive.toUpperCase()))
+  if (otherDrive(lib) !== lib) {
+    for (const file of [lib, main]) {
+      writeFileSync(file, readFileSync(file, 'utf8') + '\n')
+      door.prover.readFileState.delete(file)
+      door.prover.readFileState.set(otherDrive(file), { content: readFileSync(file, 'utf8'), timestamp: Math.floor(statSync(file).mtimeMs), offset: undefined, limit: undefined })
+    }
+    const viaOtherDrive = await door.driveNamed('LspRename', { filePath: lib, line: 1, character: 14, newName: 'outlay', apply: true })
+    check('a rename whose files were read through the other drive case lands without a plan', !viaOtherDrive.isError && viaOtherDrive.data?.applied === true && /outlay/.test(readFileSync(lib, 'utf8')) && /outlay/.test(readFileSync(main, 'utf8')), viaOtherDrive.text)
+  }
 } finally {
   await door.close()
   cleanup(scratch)

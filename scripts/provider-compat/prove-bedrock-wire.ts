@@ -1,0 +1,290 @@
+import { strict as assert } from 'node:assert'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { z } from 'zod/v4'
+import { removeScratch } from '../lib/removeScratch.ts'
+import type { AssistantMessage, Message } from '../../src/engine/message-shapes/message.ts'
+;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
+delete process.env.MERCURY_HOME
+const proofHome = mkdtempSync(join(tmpdir(), 'prove-bedrock-wire-'))
+process.env.MERCURY_CONFIG_DIR = proofHome
+process.env.MERCURY_CREDENTIAL_STORE = 'file'
+process.env.MERCURY_DESKTOP_DRIVER = 'none'
+const { ALL_PROVIDER_CREDENTIAL_ENV_VARS } = await import('../../src/models/sign-in/credentials/credentialEnvSpellings.ts')
+for (const key of [...ALL_PROVIDER_CREDENTIAL_ENV_VARS, 'AWS_BEARER_TOKEN_BEDROCK', 'AWS_REGION', 'AWS_DEFAULT_REGION', 'MERCURY_BEDROCK_REGION', 'MERCURY_BEDROCK_API_BASE', 'MERCURY_DISABLE_NONESSENTIAL_TRAFFIC', 'ANTHROPIC_BASE_URL']) delete process.env[key]
+process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+process.env.MERCURY_BUSY_RETRY_SCALE = '0.2'
+process.env.MERCURY_MAX_RETRIES = '1'
+
+const GLOBAL = 'bedrock/global.amazon.ergo-1.0'
+const US = 'bedrock/us.amazon.ergo-1.0'
+const SERVED = ['global.amazon.ergo-1.0', 'us.amazon.ergo-1.0']
+const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
+const BASE_ID_WORDS = "Invocation of model ID amazon.ergo-1.0 with in-region isn't supported"
+const WRONG_ID_WORDS = 'The provided model identifier is invalid'
+const NAME_ONLY = 'fixture: Amazon documents this refusal by status and name, with no body words'
+let bearer = 'proof-key-bedrock-wire-fixture-not-a-real-key'
+process.env.AWS_BEARER_TOKEN_BEDROCK = bearer
+
+type Capture = { path: string; method: string; body: Record<string, any>; authorization: string | null }
+const captures: Capture[] = []
+const documented = { baseId: 0, effortNone: 0, underLimit: 0 }
+let strays = 0
+let mode = 'text'
+let envelope = 'aws-header'
+const refuse = (status: number, name: string | null, message: string): Response => {
+  const headers = { 'x-request-id': 'fixture-request-id' }
+  if (envelope === 'aws-header') return Response.json({ message }, { status, headers: name === null ? headers : { ...headers, 'x-amzn-errortype': `${name}:http://internal.amazon.com/coral/com.amazon.bedrock/` } })
+  if (envelope === 'aws-worded') return Response.json({ message: name === null ? message : `${name}: ${message}` }, { status, headers })
+  if (envelope === 'openai-code') return Response.json({ error: { message, type: 'invalid_request_error', ...(name === null ? {} : { code: name }) } }, { status, headers })
+  return Response.json({ error: { message, type: name ?? 'invalid_request_error' } }, { status, headers })
+}
+const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req) {
+  const url = new URL(req.url)
+  const refusesUsageOption = url.pathname.startsWith('/refuses-usage-option')
+  const path = refusesUsageOption ? url.pathname.slice('/refuses-usage-option'.length) : url.pathname
+  if (path !== '/openai/v1/chat/completions' || req.method !== 'POST') { strays++; return refuse(404, 'UnknownOperationException', NAME_ONLY) }
+  const body = await req.json() as Record<string, any>
+  captures.push({ path, method: req.method, body, authorization: req.headers.get('authorization') })
+  if (req.headers.get('authorization') !== `Bearer ${bearer}`) return refuse(403, 'UnrecognizedClientException', NAME_ONLY)
+  if (body.model === 'amazon.ergo-1.0') { documented.baseId++; return refuse(400, null, BASE_ID_WORDS) }
+  if (!SERVED.includes(body.model)) return refuse(400, null, WRONG_ID_WORDS)
+  if (body.reasoning_effort === 'none') { documented.effortNone++; return refuse(400, null, NAME_ONLY) }
+  if (refusesUsageOption && 'stream_options' in body) return Response.json({ error: { message: 'Unsupported parameter: stream_options', type: 'invalid_request_error', param: 'stream_options' } }, { status: 400 })
+  if (mode === 'key') return refuse(403, 'UnrecognizedClientException', NAME_ONLY)
+  if (mode === 'access') return refuse(403, 'AccessDeniedException', NAME_ONLY)
+  if (mode === 'throttle') return refuse(429, 'ThrottlingException', NAME_ONLY)
+  if (mode === 'region') return refuse(400, null, WRONG_ID_WORDS)
+  if (mode === 'base-id') return refuse(400, null, BASE_ID_WORDS)
+  const row = (fields: Record<string, unknown>): string => `data: ${JSON.stringify({ id: 'chatcmpl-fixture', object: 'chat.completion.chunk', created: 1, model: body.model, ...fields })}\n\n`
+  const chunk = (delta: unknown, finish: string | null = null): string => row({ choices: [{ index: 0, delta, finish_reason: finish }] })
+  const usage = (figures: Record<string, unknown>): string => body.stream_options?.include_usage === true ? row({ choices: [], usage: figures }) : ''
+  const starved = typeof body.max_completion_tokens === 'number' && body.max_completion_tokens < 8192
+  if (starved) documented.underLimit++
+  let stream = chunk({ role: 'assistant', content: '' })
+  if (starved || mode === 'spent') {
+    stream += chunk({}, 'length') + usage({ prompt_tokens: 2048, completion_tokens: body.max_completion_tokens ?? 0, total_tokens: 2048 + (body.max_completion_tokens ?? 0) }) + 'data: [DONE]\n\n'
+  } else if (mode === 'tools') {
+    stream += chunk({ reasoning_content: 'Weighing the fixture.' })
+    stream += chunk({ tool_calls: [{ index: 0, id: 'call_fixture_1', type: 'function', function: { name: 'FixtureEcho', arguments: '{"text":' } }] })
+    stream += chunk({ tool_calls: [{ index: 0, function: { arguments: '"hello"}' } }] })
+    stream += chunk({}, 'tool_calls')
+    stream += usage({ prompt_tokens: 2048, completion_tokens: 256, total_tokens: 2304, prompt_tokens_details: { cached_tokens: 1920, cache_write_tokens: 0 }, completion_tokens_details: { reasoning_tokens: 192 } }) + 'data: [DONE]\n\n'
+  } else {
+    stream += chunk({ reasoning: 'Reasoning in the delta.' }) + chunk({ content: 'ERGO-FIXTURE-SETTLED' })
+    if (mode !== 'truncated') stream += chunk({}, 'stop') + usage({ prompt_tokens: 2304, completion_tokens: 64, total_tokens: 2368, prompt_tokens_details: { cached_tokens: 0, cache_write_tokens: 2048 } })
+    if (mode !== 'truncated' && mode !== 'no-done') stream += 'data: [DONE]\n\n'
+  }
+  return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'x-request-id': 'fixture-request-id' } })
+} })
+const loopback = `http://127.0.0.1:${server.port}`
+process.env.MERCURY_BEDROCK_API_BASE = `${loopback}/openai/v1`
+
+const realFetch = globalThis.fetch
+const outbound: string[] = []
+let reroute = false
+globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
+  const target = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+  if (target.hostname === '127.0.0.1') return realFetch(input, init)
+  outbound.push(target.href)
+  if (reroute && /^bedrock-runtime\.[a-z0-9-]+\.amazonaws\.com$/.test(target.hostname)) return realFetch(`${loopback}${target.pathname}`, init)
+  return Promise.reject(new Error(`the Bedrock wire proof reaches no network, and something asked for ${target.host}`))
+}) as typeof fetch
+
+let count = 0
+const check = (name: string, value: unknown): void => { assert.ok(value, name + ' - fix the request body, the refusals or the error sentences in src/models/roads/bedrock/bedrockCallModel.ts, the Region and key in src/models/roads/bedrock/bedrockAccounts.ts, the rows in src/models/facts/pins/bedrockPins.ts, or the registration row the check names; the fixture server in this script answers what Amazon\'s pages say bedrock-runtime answers'); count++; console.log(`[PASS] ${name}`) }
+try {
+  const { enableConfigs } = await import('../../src/platform/settings/config.ts'); enableConfigs()
+  const { asSystemPrompt } = await import('../../src/engine/system-prompt/systemPromptType.ts')
+  const { createUserMessage } = await import('../../src/engine/messages/messages.ts')
+  const { routedCallModel } = await import('../../src/models/roads/callModelRouter.ts')
+  const tool = { name: 'FixtureEcho', description: async () => 'Echo fixture', prompt: async () => 'Echo fixture', inputSchema: z.object({ text: z.string() }), userFacingName: () => 'FixtureEcho', isEnabled: () => true, isConcurrencySafe: () => true, isReadOnly: () => true, isMcp: false, needsPermissions: () => false } as never
+  const ask = createUserMessage({ content: 'hello fixture' }) as Message
+  function params(model = GLOBAL, effort: string | null = 'max', thinking = true, messages: Message[] = [ask], extra: Record<string, unknown> = {}) {
+    return { messages, tools: [tool], systemPrompt: asSystemPrompt(['Fixture system']), thinkingConfig: thinking ? { type: 'enabled', budgetTokens: 4096 } : { type: 'disabled' }, signal: new AbortController().signal,
+      options: { model, querySource: 'main_thread', isNonInteractiveSession: true, getToolPermissionContext: async () => ({}), agents: [], hasAppendSystemPrompt: false, mcpTools: [], effortValue: effort ?? undefined, ...extra } as never }
+  }
+  async function run(p: ReturnType<typeof params> = params(), call: (p: never) => AsyncIterable<{ type: string }> = routedCallModel as never): Promise<AssistantMessage[]> {
+    const settled: AssistantMessage[] = []
+    for await (const event of call(p as never)) if (event.type === 'assistant') settled.push(event as AssistantMessage)
+    return settled
+  }
+  const blocks = (rows: AssistantMessage[]) => rows.flatMap(row => row.message.content)
+  const textOf = (rows: AssistantMessage[]): string => blocks(rows).map(block => block.type === 'text' ? block.text : '').join('')
+  const thinkingOf = (rows: AssistantMessage[]): string => blocks(rows).map(block => block.type === 'thinking' ? block.thinking : '').join('')
+  const words = (rows: AssistantMessage[]): string => rows.filter(row => row.isApiErrorMessage).map(row => row.message.content.map(block => block.type === 'text' ? block.text : '').join('')).join(' ')
+  const last = (): Record<string, any> => captures.at(-1)!.body
+
+  console.log('one turn on Amazon Ergo with one tool')
+  mode = 'tools'
+  const first = await run()
+  if (captures.length === 0) console.log(`  no request reached the fixture: ${words(first) || 'the turn settled nothing'}`)
+  check('a turn on bedrock/global.amazon.ergo-1.0 reaches bedrock-runtime with one request', captures.length === 1)
+  const sent = captures[0]!
+  check('the request is a POST to /openai/v1/chat/completions carrying the Bedrock API key as the bearer', sent.method === 'POST' && sent.path === '/openai/v1/chat/completions' && sent.authorization === `Bearer ${bearer}`)
+  check('the wire id is the cross-Region inference profile id, never the bare one', sent.body.model === 'global.amazon.ergo-1.0')
+  check('the output limit is max_completion_tokens, at least 8,192 and at most 131,072', Number.isInteger(sent.body.max_completion_tokens) && sent.body.max_completion_tokens >= 8192 && sent.body.max_completion_tokens <= 131072 && !('max_tokens' in sent.body))
+  check('the effort is reasoning_effort and one of the five levels (max asked, max sent)', sent.body.reasoning_effort === 'max')
+  check('the tool rides as a function tool with its JSON schema', sent.body.tools.length === 1 && sent.body.tools[0].type === 'function' && sent.body.tools[0].function.name === 'FixtureEcho' && sent.body.tools[0].function.parameters.properties.text.type === 'string')
+  check('the body holds the documented fields and no other (no tool_choice, no cache key, no server-side tool)', Object.keys(sent.body).sort().join(',') === 'max_completion_tokens,messages,model,reasoning_effort,stream,stream_options,tools' && sent.body.stream === true && sent.body.stream_options.include_usage === true)
+  check('the system prompt and the ask go out as system and user rows', sent.body.messages.map((row: any) => row.role).join(',') === 'system,user')
+  const calls = blocks(first).filter(block => block.type === 'tool_use') as Array<{ id: string; name: string; input: unknown }>
+  check('the streamed, fragmented tool call comes back as one tool call with Amazon\'s id', calls.length === 1 && calls[0]!.id === 'call_fixture_1' && calls[0]!.name === 'FixtureEcho' && JSON.stringify(calls[0]!.input) === '{"text":"hello"}' && first.at(-1)?.message.stop_reason === 'tool_use' && !first.some(row => row.isApiErrorMessage))
+  check('the streamed reasoning is shown as thinking', thinkingOf(first) === 'Weighing the fixture.')
+  const figures = first.at(-1)!.message.usage
+  check('the cached-token figure lands in the turn\'s usage, apart from fresh input', figures.cache_read_input_tokens === 1920 && figures.input_tokens === 128 && figures.cache_creation_input_tokens === 0 && figures.output_tokens === 256)
+  const { getModelUsage } = await import('../../src/boot/process-state/processState.ts')
+  const { usageForProvider } = await import('../../src/models/roads/providerUsage.ts')
+  const near = (value: number, wanted: number): boolean => Math.abs(value - wanted) < 1e-9
+  const spendAfterFirst = usageForProvider('bedrock').spend
+  check('the session ledger /usage reads holds the cached figure and prices it at $0.03 per million', getModelUsage()[GLOBAL]?.cacheReadInputTokens === 1920 && spendAfterFirst.inputTokens === 2048 && spendAfterFirst.outputTokens === 256 && near(spendAfterFirst.costUSD, (128 * 1 + 1920 * 0.03 + 256 * 3) / 1e6) && spendAfterFirst.pricing === undefined)
+  mode = 'text'
+  const answered = await run(params(GLOBAL, 'high', true, [ask, ...first, createUserMessage({ content: [{ type: 'tool_result', tool_use_id: 'call_fixture_1', content: 'hello' }] }) as Message]))
+  const history = last().messages as Array<Record<string, any>>
+  check('the tool\'s result goes out in the next request under the same call id', history.map(row => row.role).join(',') === 'system,user,assistant,tool' && history[2]!.tool_calls[0].id === 'call_fixture_1' && history[2]!.tool_calls[0].function.name === 'FixtureEcho' && history[2]!.tool_calls[0].function.arguments === '{"text":"hello"}' && history[3]!.tool_call_id === 'call_fixture_1' && String(history[3]!.content).includes('hello'))
+  check('no reasoning is sent back across the tool call, as Amazon\'s sample sends none', history.every(row => !('reasoning_content' in row) && !('reasoning' in row) && !('reasoning_details' in row)) && last().reasoning_effort === 'high')
+  check('the answer settles as text with its reasoning, and a cache write is counted and priced at $1.25 per million', textOf(answered) === 'ERGO-FIXTURE-SETTLED' && thinkingOf(answered) === 'Reasoning in the delta.' && answered.at(-1)?.message.usage.cache_creation_input_tokens === 2048 && answered.at(-1)?.message.usage.input_tokens === 256 && near(usageForProvider('bedrock').spend.costUSD, (128 * 1 + 1920 * 0.03 + 256 * 3 + 256 * 1 + 2048 * 1.25 + 64 * 3) / 1e6))
+
+  console.log('\nthe rows and their facts')
+  const { classifyModelRoute } = await import('../../src/models/roads/routeLaw.ts')
+  const { resolvePrimaryAgentBackend } = await import('../../src/models/roads/primaryBackend.ts')
+  const { getContextWindowForModel, getModelMaxOutputTokens, effortVocabularyFor } = await import('../../src/models/facts/capabilities.ts')
+  const { resolveModelPricing } = await import('../../src/models/usage/modelCost.ts')
+  const { keyLaneListState, keyLanePins } = await import('../../src/models/catalogue/modelOptions.ts')
+  const { resolveEngineDispatch } = await import('../../src/crew/crewmates/engineDispatch.ts')
+  const { knownModelsReference } = await import('../../src/integrations/resources/adapters/models.ts')
+  const { readStoredBedrockApiKey } = await import('../../src/models/sign-in/account-ledger/providerSecrets.ts')
+  const { bedrockDisplayPin } = await import(new URL('../../src/models/facts/pins/bedrockPins.ts', import.meta.url).href)
+  const { bedrockChatCompletionsUrl } = await import(new URL('../../src/models/roads/bedrock/bedrockAccounts.ts', import.meta.url).href)
+  const { buildBedrockExtras, bedrockCallModel } = await import(new URL('../../src/models/roads/bedrock/bedrockCallModel.ts', import.meta.url).href)
+  const { storeBedrockApiKeyLogin } = await import(new URL('../../src/models/roads/bedrock/bedrockLogin.ts', import.meta.url).href)
+  check('both qualified ids are declared, and a bare Amazon id belongs to no family', classifyModelRoute(GLOBAL).route === 'bedrock' && classifyModelRoute(US).route === 'bedrock' && classifyModelRoute('global.amazon.ergo-1.0').kind === 'unrecognised')
+  check('readiness is ready only after a settled turn', resolvePrimaryAgentBackend(GLOBAL)?.readiness().state === 'ready')
+  check('the picker lists the two rows from the tree, named, as a pinned list', keyLanePins('bedrock').map(pin => pin.id).join(',') === `${GLOBAL},${US}` && keyLanePins('bedrock').every(pin => pin.displayName.startsWith('Amazon Ergo') && pin.contextWindow === 1_048_568) && keyLaneListState('bedrock').kind === 'pin')
+  const effortView = effortVocabularyFor(GLOBAL) as { kind: string; vocabulary?: readonly string[]; defaultEffort?: string; thinkingOffWire?: string }
+  check('context is 1,048,568, output tops out at 131,072, and the effort levels are the five Amazon lists with medium the default and low the floor', getContextWindowForModel(GLOBAL) === 1_048_568 && getContextWindowForModel(US) === 1_048_568 && getModelMaxOutputTokens(GLOBAL).upperLimit === 131_072 && effortView.kind === 'provider' && effortView.vocabulary?.join(',') === LEVELS.join(',') && effortView.defaultEffort === 'medium' && effortView.thinkingOffWire === 'low')
+  const price = (model: string) => { const { costs, basis } = resolveModelPricing(model); return `${basis}:${costs.inputTokens}/${costs.outputTokens}/${costs.promptCacheReadTokens}/${costs.promptCacheWriteTokens}` }
+  check('the global and the US id carry their own recorded prices', price(GLOBAL) === 'recorded:1/3/0.03/1.25' && price(US) === 'recorded:1.1/3.3/0.033/1.375')
+  await run(params(US))
+  check('the US row sends the US inference profile id', last().model === 'us.amazon.ergo-1.0')
+  check('Agent dispatch keeps the qualified id, and the family word picks the global row', (await resolveEngineDispatch(US))?.model === US && (await resolveEngineDispatch('bedrock'))?.model === GLOBAL)
+  const known = (await knownModelsReference()).providers.find(row => row.provider === 'bedrock')
+  check('the models resource carries both rows under the family word', known?.familyWord === 'bedrock' && known.models.map(row => row.id).join(',') === `${GLOBAL},${US}`)
+
+  console.log('\neffort and the output limit never reach a documented refusal')
+  for (const [asked, wanted] of [['minimal', 'low'], ['low', 'low'], ['medium', 'medium'], ['high', 'high'], ['xhigh', 'xhigh'], ['max', 'max'], [null, 'medium']] as const) {
+    await run(params(GLOBAL, asked))
+    check(`effort ${asked ?? 'unset'} goes out as ${wanted}`, last().reasoning_effort === wanted)
+  }
+  await run(params(GLOBAL, 'max', false))
+  check('thinking off sends the lowest level, never none and never no effort', last().reasoning_effort === 'low')
+  await run(params(GLOBAL, 'high', true, [ask], { maxOutputTokensOverride: 1024 }))
+  check('a small utility limit is raised to the 8,192 the model needs', last().max_completion_tokens === 8192)
+  await run(params(GLOBAL, 'high', true, [ask], { maxOutputTokensOverride: 500_000 }))
+  check('an oversized limit is held at the model\'s 131,072', last().max_completion_tokens === 131072)
+  check('with no limit asked the road sends 32,000, since Amazon reserves the whole limit against quota', JSON.stringify(buildBedrockExtras(bedrockDisplayPin(GLOBAL), { wireModel: 'global.amazon.ergo-1.0', effortValue: undefined, thinkingEnabled: true, maxOutputTokensOverride: undefined })) === '{"stream_options":{"include_usage":true},"reasoning_effort":"medium","max_completion_tokens":32000}')
+  let verdict: { forced?: boolean; why?: string } | undefined
+  await run(params(GLOBAL, 'high', true, [ask], { toolChoice: { type: 'tool', name: 'FixtureEcho' }, onToolChoiceSettled: (settled: typeof verdict) => { verdict = settled } }))
+  check('a named tool choice is reported as not carried, and no tool_choice is sent', verdict?.forced === false && /Amazon/.test(verdict.why ?? '') && !('tool_choice' in last()))
+
+  console.log('\nrefusals before any request')
+  const quiet = async (label: string, p: ReturnType<typeof params>, needles: string[], call?: (p: never) => AsyncIterable<{ type: string }>): Promise<string> => {
+    const before = captures.length
+    const rows = await run(p, call)
+    const said = words(rows)
+    console.log(`  ${said}`)
+    check(label, captures.length === before && rows.length === 1 && rows[0]!.isApiErrorMessage === true && needles.every(needle => said.includes(needle)))
+    return said
+  }
+  await quiet('the bare id is refused here with both ids named', params('bedrock/amazon.ergo-1.0'), [GLOBAL, US], bedrockCallModel)
+  await quiet('an id outside the rows is refused here', params('bedrock/us.anthropic.claude-fixture'), [GLOBAL, US], bedrockCallModel)
+  await quiet('a nested prefix is refused here', params('bedrock/bedrock/global.amazon.ergo-1.0'), ['bedrock/'], bedrockCallModel)
+  process.env.MERCURY_BEDROCK_REGION = 'us-west-2.fixture.example/x'
+  await quiet('a Region value that is no Region name is refused here, so the key goes to no other host', params(), ['MERCURY_BEDROCK_REGION', 'us-west-2'])
+  delete process.env.MERCURY_BEDROCK_REGION
+  delete process.env.AWS_BEARER_TOKEN_BEDROCK
+  const keyless = await quiet('with no key the turn fails naming the key and where to enter it', params(), ['AWS_BEARER_TOKEN_BEDROCK', '/logins bedrock'])
+  check('that refusal is one sentence', (keyless.match(/[.!?](?=\s|$)/g) ?? []).length === 1 && keyless.endsWith('.'))
+  check('with no key the road reads unavailable and /usage says where to connect', resolvePrimaryAgentBackend(GLOBAL)?.readiness().state === 'unavailable' && usageForProvider('bedrock').sourceKind === 'none' && (usageForProvider('bedrock').whyNot ?? '').includes('/logins bedrock'))
+
+  console.log('\nthe key in Logins/Keys')
+  check('an empty paste stores nothing', (await storeBedrockApiKeyLogin('   ')).stored === false && readStoredBedrockApiKey() === undefined)
+  const login = await storeBedrockApiKeyLogin('  proof-key-bedrock-stored-fixture-not-a-real-key  ')
+  console.log(`  ${login.receipt}`)
+  check('a pasted key is stored trimmed, and the receipt says it was not checked and names the Region', login.ok && login.stored && readStoredBedrockApiKey() === 'proof-key-bedrock-stored-fixture-not-a-real-key' && login.receipt.includes('not checked') && login.receipt.includes('us-west-2') && login.receipt.includes('MERCURY_BEDROCK_REGION') && !login.receipt.includes('proof-key'))
+  bearer = 'proof-key-bedrock-stored-fixture-not-a-real-key'
+  const stored = await run()
+  check('the stored key is the bearer when the environment has none', textOf(stored) === 'ERGO-FIXTURE-SETTLED' && captures.at(-1)?.authorization === `Bearer ${bearer}` && usageForProvider('bedrock').sourceKind === 'api-key')
+  bearer = 'proof-key-bedrock-wire-fixture-not-a-real-key'
+  process.env.AWS_BEARER_TOKEN_BEDROCK = bearer
+  const shadowed = await storeBedrockApiKeyLogin('proof-key-bedrock-stored-fixture-not-a-real-key')
+  await run()
+  check('AWS_BEARER_TOKEN_BEDROCK wins over the stored key, and the receipt says so', captures.at(-1)?.authorization === `Bearer ${bearer}` && shadowed.receipt.includes('AWS_BEARER_TOKEN_BEDROCK is set and wins'))
+
+  console.log('\nAmazon\'s refusals as sentences')
+  process.env.MERCURY_BEDROCK_REGION = 'eu-central-1'
+  const refused = async (testMode: string, typed: string, requests: number, needles: string[]): Promise<void> => {
+    for (const shape of ['aws-header', 'aws-worded', 'openai-code', 'openai-type']) {
+      mode = testMode; envelope = shape
+      const before = captures.length
+      const rows = await run()
+      const said = words(rows)
+      if (shape === 'aws-header') console.log(`  ${said}`)
+      check(`${testMode} in the ${shape} envelope says what to do`, captures.length === before + requests && rows.some(row => row.error === typed) && needles.every(needle => said.includes(needle)))
+    }
+    mode = 'text'; envelope = 'aws-header'
+  }
+  await refused('key', 'authentication_failed', 1, ['/logins bedrock', 'AWS_BEARER_TOKEN_BEDROCK', 'eu-central-1', 'MERCURY_BEDROCK_REGION'])
+  await refused('access', 'authentication_failed', 1, ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'])
+  await refused('throttle', 'rate_limit', 2, ['quota', '32,000'])
+  await refused('region', 'invalid_request', 1, [WRONG_ID_WORDS, 'eu-central-1', 'MERCURY_BEDROCK_REGION'])
+  await refused('base-id', 'invalid_request', 1, [GLOBAL, US])
+  bearer = 'proof-key-bedrock-rotated-fixture-not-a-real-key'
+  const stale = await run()
+  bearer = 'proof-key-bedrock-wire-fixture-not-a-real-key'
+  check('a key the endpoint does not recognise gets the same sentence, with the Region the request went to', stale.some(row => row.error === 'authentication_failed') && ['/logins bedrock', 'eu-central-1', 'MERCURY_BEDROCK_REGION'].every(needle => words(stale).includes(needle)))
+  delete process.env.MERCURY_BEDROCK_REGION
+
+  console.log('\nthe Region and the address')
+  const address = (region: string): string => `https://bedrock-runtime.${region}.amazonaws.com/openai/v1/chat/completions`
+  check('the Region is MERCURY_BEDROCK_REGION, then AWS_REGION, then AWS_DEFAULT_REGION, then us-west-2', bedrockChatCompletionsUrl({}) === address('us-west-2') && bedrockChatCompletionsUrl({ AWS_DEFAULT_REGION: 'eu-west-1' }) === address('eu-west-1') && bedrockChatCompletionsUrl({ AWS_REGION: 'us-east-2', AWS_DEFAULT_REGION: 'eu-west-1' }) === address('us-east-2') && bedrockChatCompletionsUrl({ MERCURY_BEDROCK_REGION: 'ap-southeast-2', AWS_REGION: 'us-east-2', AWS_DEFAULT_REGION: 'eu-west-1' }) === address('ap-southeast-2'))
+  check('the proof seam is honoured for a loopback host only, so no setting sends the key to another host', bedrockChatCompletionsUrl({ MERCURY_BEDROCK_API_BASE: 'https://fixture.example/openai/v1' }) === address('us-west-2') && bedrockChatCompletionsUrl({ MERCURY_BEDROCK_API_BASE: `${loopback}/openai/v1` }) === `${loopback}/openai/v1/chat/completions`)
+  const seam = process.env.MERCURY_BEDROCK_API_BASE
+  delete process.env.MERCURY_BEDROCK_API_BASE
+  process.env.AWS_REGION = 'eu-west-1'; process.env.MERCURY_BEDROCK_REGION = 'us-east-2'
+  reroute = true
+  const routed = await run()
+  reroute = false
+  delete process.env.AWS_REGION; delete process.env.MERCURY_BEDROCK_REGION
+  process.env.MERCURY_BEDROCK_API_BASE = seam
+  check('without the proof seam the product itself asks bedrock-runtime in the set Region, with the bearer', textOf(routed) === 'ERGO-FIXTURE-SETTLED' && outbound.join(' ') === address('us-east-2') && captures.at(-1)?.authorization === `Bearer ${bearer}`)
+
+  console.log('\nthe stream\'s ends')
+  mode = 'no-done'
+  check('an answer that ends on finish_reason without [DONE] settles', textOf(await run()) === 'ERGO-FIXTURE-SETTLED')
+  mode = 'truncated'
+  check('an answer cut before finish_reason is a visible fault', (await run()).some(row => row.isApiErrorMessage))
+  mode = 'spent'
+  const spent = await run()
+  console.log(`  ${JSON.stringify(spent.map(row => ({ stop: row.message.stop_reason, error: row.error, text: textOf([row]) })))}`)
+  check('an empty answer with finish_reason length reaches the turn loop as an output-limit stop, which it recovers', spent.at(-1)?.message.stop_reason === 'max_tokens')
+  mode = 'text'
+  const aborted = new AbortController(); aborted.abort()
+  const beforeAbort = captures.length
+  check('a turn aborted before it starts sends nothing', (await run({ ...params(), signal: aborted.signal })).length === 0 && captures.length === beforeAbort)
+
+  console.log('\nthe one field no Amazon page shows: stream_options')
+  process.env.MERCURY_BEDROCK_API_BASE = `${loopback}/refuses-usage-option/openai/v1`
+  const beforeNet = captures.length
+  const healed = await run()
+  check('an endpoint that refuses stream_options is asked once more without it, and the turn settles', textOf(healed) === 'ERGO-FIXTURE-SETTLED' && !healed.some(row => row.isApiErrorMessage) && captures.length === beforeNet + 2 && 'stream_options' in captures.at(-2)!.body && !('stream_options' in captures.at(-1)!.body))
+  await run()
+  check('the next turn to that endpoint leaves the field out from the start', captures.length === beforeNet + 3 && !('stream_options' in last()))
+  process.env.MERCURY_BEDROCK_API_BASE = seam
+
+  console.log('\nevery request this proof captured')
+  check('none carried the bare id, an effort outside the five levels, a limit under 8,192, a tool_choice or a model list read', captures.length > 40 && captures.every(capture => SERVED.includes(capture.body.model) && LEVELS.includes(capture.body.reasoning_effort) && Number.isInteger(capture.body.max_completion_tokens) && capture.body.max_completion_tokens >= 8192 && capture.body.stream === true && !('tool_choice' in capture.body) && (capture.body.tools ?? []).every((entry: any) => entry.type === 'function')) && documented.baseId === 0 && documented.effortNone === 0 && documented.underLimit === 0 && strays === 0)
+  check('nothing left for the network but the one rerouted bedrock-runtime request', outbound.length === 1)
+  console.log(`BEDROCK WIRE GREEN (${count} checks; loopback fixture only, no request to Amazon)`)
+} finally { globalThis.fetch = realFetch; server.stop(true); removeScratch(proofHome) }

@@ -25,6 +25,7 @@ export type ProviderFamilyId =
   | 'fireworks'
   | 'qwen'
   | 'devin'
+  | 'bedrock'
 export type ProviderModelClass =
   | 'opus'
   | 'sonnet'
@@ -51,6 +52,7 @@ export type ProviderModelClass =
   | 'fireworks'
   | 'qwen'
   | 'devin'
+  | 'bedrock'
 export type ProviderEffortLevel = 'high' | 'xhigh' | 'max'
 
 

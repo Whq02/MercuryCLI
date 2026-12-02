@@ -946,6 +946,7 @@ function backendRemedy(backendId: string): string | undefined {
   if (backendId === 'fireworks-chat') return 'add a Fireworks API key via /logins fireworks (or set FIREWORKS_API_KEY)'
   if (backendId === 'qwen-chat') return 'add a QwenCloud or Model Studio API key via /logins qwen (or set DASHSCOPE_API_KEY)'
   if (backendId === 'devin-connect') return 'sign in to Devin via /logins devin (or set WINDSURF_API_KEY)'
+  if (backendId === 'bedrock-chat') return 'add an Amazon Bedrock API key via /logins bedrock (or set AWS_BEARER_TOKEN_BEDROCK)'
   return undefined
 }
 
@@ -974,6 +975,7 @@ const BACKEND_ROUTE_PROBES: readonly string[] = [
   'fireworks/probe',
   'qwen',
   'devin/probe',
+  'bedrock/probe',
 ]
 
 function backendRecords(): ReadinessRecord[] {

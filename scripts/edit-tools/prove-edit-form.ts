@@ -390,7 +390,7 @@ for (const road of ROADS) {
   check(`${road.road}: the request around the Edit definition, and any prompt cache key, are the first unset request's`, aroundEdit(road, after) === aroundEdit(road, before) && after?.prompt_cache_key === before?.prompt_cache_key, aroundEdit(road, after))
 }
 
-section('§5 the one seam every road builds a definition at, over all 25 route families')
+section('§5 the one seam every road builds a definition at, over all 26 route families')
 type IdSpace = { route: string; qualifiedPrefix?: string; barePrefixes?: readonly string[]; innerGrammar?: string }
 const modelOfSpace = (space: IdSpace, name: string): string =>
   space.qualifiedPrefix !== undefined ? `${space.qualifiedPrefix}${space.innerGrammar === 'segments-2' ? `vendor/${name}` : name}` : `${space.barePrefixes![0]}${name}`
@@ -398,7 +398,7 @@ const FAMILIES: Array<{ route: string; model: string; twin: string }> = [
   { route: 'anthropic', model: `${FIRST_PARTY_ID_MARK}fixture-one`, twin: `${FIRST_PARTY_ID_MARK}fixture-two` },
   ...(PROVIDER_ID_SPACES as readonly IdSpace[]).map(space => ({ route: space.route, model: modelOfSpace(space, 'fixture-one'), twin: modelOfSpace(space, 'fixture-two') })),
 ]
-check('the families are the 25 the router knows, each fixture id on its own route', FAMILIES.length === 25 && new Set(FAMILIES.map(family => family.route)).size === 25 && FAMILIES.every(family => declaredRouteOf(family.model) === family.route && declaredRouteOf(family.twin) === family.route), j(FAMILIES.map(family => `${family.route}=${declaredRouteOf(family.model)}`)))
+check('the families are the 26 the router knows, each fixture id on its own route', FAMILIES.length === 26 && new Set(FAMILIES.map(family => family.route)).size === 26 && FAMILIES.every(family => declaredRouteOf(family.model) === family.route && declaredRouteOf(family.twin) === family.route), j(FAMILIES.map(family => `${family.route}=${declaredRouteOf(family.model)}`)))
 
 type Built = { description: string; input_schema: Json }
 const build = async (model: string): Promise<Built> => (await toolToAPISchema(EditTool, { getToolPermissionContext: async () => permissionContext, tools: POOL, agents: [], model })) as unknown as Built
@@ -419,9 +419,9 @@ for (const [arm, label] of [[undefined, 'unset'], ['plain', 'plain'], ['full', '
     const built = await build(family.model)
     if (!isForm(built, want)) wrong.push(`${family.route}: ${formOf(built)}`)
   }
-  check(`${label}: ${arm === undefined ? 'the local family is built plain and the other 24 full' : `all 25 families are built ${arm}`}`, wrong.length === 0, wrong.join(' · '))
-  if (arm === undefined) check('unset: the 25 cache keys are the keys the definition cache had before the flag existed', j(cacheKeys()) === j(FAMILIES.map(family => keyBefore(family.model))), j(cacheKeys().filter((key, i) => key !== keyBefore(FAMILIES[i]!.model))))
-  else check(`${label}: no cache key is an unset key, so a build under the flag can neither take nor leave an unset definition`, cacheKeys().length === 25 && cacheKeys().every((key, i) => key !== keyBefore(FAMILIES[i]!.model) && key.startsWith('Edit@') && key.endsWith('|Edit,Read')), j(cacheKeys().slice(0, 3)))
+  check(`${label}: ${arm === undefined ? 'the local family is built plain and the other 25 full' : `all 26 families are built ${arm}`}`, wrong.length === 0, wrong.join(' · '))
+  if (arm === undefined) check('unset: the 26 cache keys are the keys the definition cache had before the flag existed', j(cacheKeys()) === j(FAMILIES.map(family => keyBefore(family.model))), j(cacheKeys().filter((key, i) => key !== keyBefore(FAMILIES[i]!.model))))
+  else check(`${label}: no cache key is an unset key, so a build under the flag can neither take nor leave an unset definition`, cacheKeys().length === 26 && cacheKeys().every((key, i) => key !== keyBefore(FAMILIES[i]!.model) && key.startsWith('Edit@') && key.endsWith('|Edit,Read')), j(cacheKeys().slice(0, 3)))
 }
 setArm(undefined)
 

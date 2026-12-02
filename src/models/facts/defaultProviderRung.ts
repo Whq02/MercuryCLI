@@ -27,6 +27,7 @@ const KNOWN_FAMILIES = new Set([
   'fireworks',
   'qwen',
   'devin',
+  'bedrock',
 ])
 
 interface DefaultProviderReads {

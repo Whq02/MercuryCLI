@@ -62,8 +62,8 @@ console.log('[6] the three Craft extensions ship without application binaries (r
   check('list --json exits 0', bare.code === 0, 'node dist/mercury.mjs extensions list --json must exit 0 (the extensions verb in src/integrations/extensions/cli.ts); ' + bare.stderr.slice(0, 200))
   const parsed = JSON.parse(bare.stdout.slice(bare.stdout.indexOf('{'))) as { extensions: Array<{ name: string; from: string; health: { outcome: string } | null; path: string }> }
   const shipped = parsed.extensions.filter(e => e.from === 'mercury')
-  check('exactly FilmCraft, PhotoCraft, LightCraft and the off-by-default media engine are bundled', JSON.stringify(shipped.map(e => e.name).sort()) === JSON.stringify(['filmcraft', 'lightcraft', 'mercury-media', 'photocraft']), 'the shipped list comes from bundledRoster in src/integrations/extensions/bundled/index.ts; read: ' + JSON.stringify(shipped.map(e => e.name).sort()))
-  const bundled = shipped.filter(e => e.name !== 'mercury-media')
+  check('exactly FilmCraft, PhotoCraft, LightCraft and the off-by-default media and paraphrase bundles are bundled', JSON.stringify(shipped.map(e => e.name).sort()) === JSON.stringify(['filmcraft', 'lightcraft', 'mercury-media', 'paraphrase', 'photocraft']), 'the shipped list comes from bundledRoster in src/integrations/extensions/bundled/index.ts; read: ' + JSON.stringify(shipped.map(e => e.name).sort()))
+  const bundled = shipped.filter(e => e.name !== 'mercury-media' && e.name !== 'paraphrase')
   for (const entry of bundled) {
     const manifest = JSON.parse(readFileSync(join(entry.path, 'mercury-extension.json'), 'utf8'))
     check(`${entry.name}: one server and one skill directory`, Object.keys(manifest.contributes.servers).length === 1 && manifest.contributes.skills.length === 1, 'fix contributes in the bundled mercury-extension.json of ' + entry.name + ' so it names one server and one skills directory')

@@ -131,6 +131,12 @@ export interface CerebrasDiscovery {
   keyPresent: boolean
   keySource?: 'env' | 'stored'
 }
+export interface BedrockDiscovery {
+  provider: 'bedrock'
+  probedAtMs: number
+  keyPresent: boolean
+  keySource?: 'env' | 'stored'
+}
 export interface FireworksDiscovery {
   provider: 'fireworks'
   probedAtMs: number
@@ -202,6 +208,7 @@ export type ProviderDiscovery =
   | OrcarouterDiscovery
   | CerebrasDiscovery
   | DevinDiscovery
+  | BedrockDiscovery
   | FireworksDiscovery
   | QwenDiscovery
 
@@ -403,6 +410,11 @@ function probeQwen(io: DiscoveryIo): QwenDiscovery {
   const key = resolveQwenCredentialSnapshot(io.env as NodeJS.ProcessEnv)
   return { provider: 'qwen', probedAtMs: io.now(), keyPresent: key !== undefined, ...(key ? { keySource: key.source } : {}) }
 }
+function probeBedrock(io: DiscoveryIo): BedrockDiscovery {
+  const { resolveBedrockApiKey } = require('./bedrock/bedrockAccounts.js') as typeof import('./bedrock/bedrockAccounts.js')
+  const key = resolveBedrockApiKey(io.env as NodeJS.ProcessEnv)
+  return { provider: 'bedrock', probedAtMs: io.now(), keyPresent: key !== undefined, ...(key ? { keySource: key.source } : {}) }
+}
 function probeDevin(io: DiscoveryIo): DevinDiscovery {
   const { resolveDevinCredential } = require('./devin/devinAccounts.js') as typeof import('./devin/devinAccounts.js')
   const credential = resolveDevinCredential(io.env as NodeJS.ProcessEnv)
@@ -590,7 +602,9 @@ export function refreshProviderDiscovery(
                                                 ? probeQwen(io)
                                                 : id === 'devin'
                                                   ? probeDevin(io)
-                                                  : probeZai(io)
+                                                  : id === 'bedrock'
+                                                    ? probeBedrock(io)
+                                                    : probeZai(io)
       cache.set(id, record)
       return record
     } finally {

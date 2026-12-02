@@ -18,6 +18,7 @@ import { storeMeliousApiKeyLogin } from '../../../models/roads/melious/meliousLo
 import { storeOrcarouterApiKeyLogin } from '../../../models/roads/orcarouter/orcarouterLogin.js';
 import { storeCerebrasApiKeyLogin } from '../../../models/roads/cerebras/cerebrasLogin.js';
 import { storeDevinApiKeyLogin } from '../../../models/roads/devin/devinLogin.js';
+import { storeBedrockApiKeyLogin } from '../../../models/roads/bedrock/bedrockLogin.js';
 import { storeFireworksApiKeyLogin } from '../../../models/roads/fireworks/fireworksLogin.js';
 import { storeQwenApiKeyLogin } from '../../../models/roads/qwen/qwenLogin.js';
 import { storeMoonshotApiKeyLogin } from '../../../models/roads/moonshot/moonshotLogin.js';
@@ -96,6 +97,7 @@ export function submitKeyOf(ctx: LoginsFlowContext, leg: FaceKeyLegId, raw: stri
   else if (leg === 'orcarouter') void storeOrcarouterApiKeyLogin(value).then(settle);
   else if (leg === 'cerebras') void storeCerebrasApiKeyLogin(value).then(settle);
   else if (leg === 'devin-key') void storeDevinApiKeyLogin(value).then(settle);
+  else if (leg === 'bedrock') void storeBedrockApiKeyLogin(value).then(settle);
   else if (leg === 'fireworks') void storeFireworksApiKeyLogin(value).then(settle);
   else if (leg === 'qwen') void storeQwenApiKeyLogin(value).then(settle);
   else if (leg === 'moonshot-key')

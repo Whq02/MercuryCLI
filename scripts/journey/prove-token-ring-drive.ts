@@ -193,6 +193,7 @@ async function startFixture(port: number, cwd: string): Promise<{ base: string; 
           break
         case 'seat-three':
           blocks = [{ type: 'text', text: SEAT_DONE }]
+          if (offersTool(body, 'StructuredOutput')) blocks.push({ type: 'tool_use', id: `toolu_ring_outcome_${++toolSeq}`, name: 'StructuredOutput', input: { outcome: 'done', summary: SEAT_DONE, findings: [], unresolved: [], checks: [], recommendedNextAction: '' } })
           usage = USAGE.seatThree
           delayMs = SEAT_HOLD_MS
           break

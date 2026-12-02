@@ -19,6 +19,7 @@ import { cohereDisplayPin } from '../facts/pins/coherePins.js'
 import { groqDisplayPin } from '../facts/pins/groqPins.js'
 import { cerebrasDisplayPin } from '../facts/pins/cerebrasPins.js'
 import { fireworksDisplayPin } from '../facts/pins/fireworksPins.js'
+import { bedrockDisplayPin } from '../facts/pins/bedrockPins.js'
 import { qwenRegionalPrice, qwenResolvedPricing } from '../roads/qwen/qwenPricing.js'
 import { getCanonicalName, getDefaultEngineModelSetting, type ModelShortName } from '../catalogue/engineModel.js'
 import { ALL_MODEL_CONFIGS, familyHeadOf } from '../facts/builtInModelTable.js'
@@ -324,6 +325,7 @@ const PRICING_OWNERS: Record<CallModelRoute, PricingOwner> = {
   fireworks: model => recorded(engineTier(fireworksDisplayPin(model))),
   qwen: (model, promptTokens) => qwenResolvedPricing(model, promptTokens),
   devin: () => undefined,
+  bedrock: model => recorded(engineTier(bedrockDisplayPin(model))),
 }
 
 export function resolveModelPricing(model: string, opts?: { promptTokens?: number; startedAtMs?: number }): ResolvedModelPricing {

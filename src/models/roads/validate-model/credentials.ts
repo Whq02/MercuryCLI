@@ -39,6 +39,14 @@ export async function validateDeepseekModel(): Promise<ValidateModelResult & { s
   return { valid: true }
 }
 
+export async function validateBedrockModel(trimmed: string): Promise<ValidateModelResult & { skipCache?: boolean }> {
+  const { resolveBedrockAccount } = await import('../bedrock/bedrockAccounts.js')
+  if (!resolveBedrockAccount()) return { valid: false, error: 'Amazon Bedrock is unavailable — no API key (/logins bedrock, or set AWS_BEARER_TOKEN_BEDROCK).' }
+  const { BEDROCK_DISPLAY_PINS, bedrockDisplayPin, bedrockQualifiedId } = await import('../../facts/pins/bedrockPins.js')
+  if (!bedrockDisplayPin(trimmed)) return { valid: false, error: 'Model "' + trimmed + '" is not on the Amazon Bedrock list, which holds ' + BEDROCK_DISPLAY_PINS.map(pin => bedrockQualifiedId(pin.id)).join(' and ') + '.' }
+  return { valid: true, skipCache: true }
+}
+
 export async function validateCompatModel(trimmed: string): Promise<ValidateModelResult & { skipCache?: boolean }> {
   const { compatModelRefusal } = await import('../openaicompat/compatAccounts.js')
   const error = compatModelRefusal(trimmed)

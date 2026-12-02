@@ -2,6 +2,7 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { diedByKill } from './foldKill.ts'
 import { BASE, SELF, TREE, check, childEnv, childFold, gateCmd, git, gitOk, pool, put, state, world, runRows, type World } from './foldRows.ts'
 
 const { foldLane, foldRecover, foldQueueRows, FOLD_STEPS } = await import(join(TREE, 'src/crew/fold/door.ts'))
@@ -160,7 +161,7 @@ const scenarios: Record<string, () => Promise<void>> = {
       put(w.root, 'other.txt', 'other\nuser\n')
       const before = state(w.root, 'working')
       const run = await childFold(lane, { MERCURY_FAULT_INJECT: `${stepName}:${mode}` })
-      const killed = mode === 'kill' ? run.signal === 'SIGKILL' : run.status === 0
+      const killed = mode === 'kill' ? diedByKill(run) : run.status === 0
       check(`${stepName}:${mode}: the child ${mode === 'kill' ? 'died by SIGKILL' : 'answered'}`, killed, `status ${run.status} signal ${run.signal} ${run.stdout.slice(-300)} ${run.stderr.slice(-300)}`)
       const recovered = mode === 'kill' ? await foldRecover(w.root) : [JSON.parse(run.stdout.slice(run.stdout.indexOf('VERDICT ') + 8))]
       const after = state(w.root, 'working')
@@ -192,7 +193,7 @@ const scenarios: Record<string, () => Promise<void>> = {
         const before = state(w.root, 'working')
         const laneBefore = git(lane, 'status', '--porcelain')
         const run = await childFold(lane, { MERCURY_FAULT_INJECT: spec.startsWith('fold-recover') ? `fold-restore:throw#1;${spec}` : spec })
-        const recovered = run.signal === 'SIGKILL' ? await foldRecover(w.root) : [JSON.parse(run.stdout.slice(run.stdout.indexOf('VERDICT ') + 8))]
+        const recovered = diedByKill(run) ? await foldRecover(w.root) : [JSON.parse(run.stdout.slice(run.stdout.indexOf('VERDICT ') + 8))]
         const after = state(w.root, 'working')
         const v = recovered[0]
         const red = spec.startsWith('fold-restore') || spec.startsWith('fold-recover')
@@ -211,7 +212,7 @@ const scenarios: Record<string, () => Promise<void>> = {
         const lane2 = w.lane('l2')
         put(lane2, 'lane2.txt', 'lane2\n')
         const second = await childFold(lane2, { MERCURY_FAULT_INJECT: 'fold-recover:kill' })
-        check('double crash: both children died', first.signal === 'SIGKILL' && second.signal === 'SIGKILL', `${first.signal} ${second.signal} ${second.stdout} ${second.stderr.slice(-400)}`)
+        check('double crash: both children died', diedByKill(first) && diedByKill(second), `${first.signal} ${second.signal} ${second.stdout} ${second.stderr.slice(-400)}`)
         const third = await foldLane({ worktreePath: lane2, target: 'working', verifyCmd: 'sh verify.sh' })
         const rows = await foldQueueRows(w.root)
         const after = state(w.root, 'working')
@@ -282,7 +283,7 @@ const scenarios: Record<string, () => Promise<void>> = {
         const run = await childFold(lane, { MERCURY_FAULT_INJECT: spec.replace('#2', '') })
         const recovered = await foldRecover(w.root)
         const after = state(w.root, 'working')
-        check(`conflict ${spec}: killed, recovered, target untouched, lane on its rescue branch`, run.signal === 'SIGKILL' && recovered.length === 1 && before.head === after.head && before.index.equals(after.index) && before.files === after.files && gitOk(w.root, 'cat-file', '-e', 'mercury/lane/l1:lane-only.txt'), `${run.signal} ${JSON.stringify(recovered)}`)
+        check(`conflict ${spec}: killed, recovered, target untouched, lane on its rescue branch`, diedByKill(run) && recovered.length === 1 && before.head === after.head && before.index.equals(after.index) && before.files === after.files && gitOk(w.root, 'cat-file', '-e', 'mercury/lane/l1:lane-only.txt'), `${run.signal} ${JSON.stringify(recovered)}`)
         check(`conflict ${spec}: recovery says blocked and leaves the conflict live`, recovered[0]?.status === 'merge_blocked' && recovered[0]?.reason === 'conflicts' && git(lane, 'status', '--porcelain').includes('UU app.txt'), JSON.stringify(recovered) + git(lane, 'status', '--porcelain'))
         put(lane, 'app.txt', good)
         git(lane, 'add', 'app.txt')
@@ -342,12 +343,13 @@ const scenarios: Record<string, () => Promise<void>> = {
   async batchKills() {
     const { spawn } = await import('node:child_process')
     const GATED = `#!/bin/sh\nif [ -f slow ]; then while [ ! -f ../../../../release ]; do sleep 0.02; done; fi\nexit 0\n`
-    const launch = (lane: string, env: Record<string, string>) => new Promise<{ out: string; signal: string | null }>(resolve => {
+    const launch = (lane: string, env: Record<string, string>) => new Promise<{ out: string; stdout: string; stderr: string; signal: string | null; code: number | null }>(resolve => {
       const child = spawn(process.execPath, [SELF, '--child', JSON.stringify({ worktreePath: lane, verifyCmd: 'sh verify.sh', target: 'working' })], { env: childEnv(env), stdio: ['ignore', 'pipe', 'pipe'] })
-      let out = ''
-      child.stdout.on('data', chunk => (out += String(chunk)))
-      child.stderr.on('data', chunk => (out += String(chunk)))
-      child.on('close', (_code, signal) => resolve({ out, signal }))
+      let stdout = ''
+      let stderr = ''
+      child.stdout.on('data', chunk => (stdout += String(chunk)))
+      child.stderr.on('data', chunk => (stderr += String(chunk)))
+      child.on('close', (code, signal) => resolve({ out: stdout + stderr, stdout, stderr, signal, code }))
     })
     const verdictIn = (out: string) => (out.includes('VERDICT ') ? JSON.parse(out.slice(out.indexOf('VERDICT ') + 8)) : null)
     const waitRow = async (w: World, laneId: string, step?: string): Promise<void> => {
@@ -381,7 +383,7 @@ const scenarios: Record<string, () => Promise<void>> = {
       await foldRecover(w.root)
       const rows = await foldQueueRows(w.root)
       const leaderRow = rows.find((row: { laneId: string }) => row.laneId === 'leader')
-      check(`batch ${spec}: the leader died, the head and both followers answered landed`, l.signal === 'SIGKILL' && vh?.status === 'landed' && va?.status === 'landed' && vb?.status === 'landed', `${l.signal} ${JSON.stringify([vh?.status, va?.status, vb?.status])} ${a.out.slice(-300)}`)
+      check(`batch ${spec}: the leader died, the head and both followers answered landed`, diedByKill(l) && vh?.status === 'landed' && va?.status === 'landed' && vb?.status === 'landed', `${l.signal} ${JSON.stringify([vh?.status, va?.status, vb?.status])} ${a.out.slice(-300)}`)
       check(`batch ${spec}: the leader's lane ${leaderLands ? 'landed whole' : 'was put back on its rescue branch'}`, leaderLands ? leaderRow?.verdict?.status === 'landed' && existsSync(join(w.root, 'leader.txt')) : leaderRow?.verdict?.status === 'set_aside' && !existsSync(join(w.root, 'leader.txt')) && gitOk(w.root, 'cat-file', '-e', 'mercury/lane/leader:leader.txt') && git(leader, 'status', '--porcelain') === '?? leader.txt', `${JSON.stringify(leaderRow)} ${git(leader, 'status', '--porcelain')}`)
       check(`batch ${spec}: target whole, user WIP kept, no lock, queue settled`, existsSync(join(w.root, 'head.txt')) && existsSync(join(w.root, 'f1.txt')) && existsSync(join(w.root, 'f2.txt')) && git(w.root, 'status', '--porcelain') === 'M other.txt' && !existsSync(join(w.root, '.git', 'index.lock')) && rows.every((row: { state: string }) => row.state === 'settled'), `${git(w.root, 'status', '--porcelain')} ${JSON.stringify(rows.map((row: { laneId: string; state: string }) => [row.laneId, row.state]))}`)
       check(`batch ${spec}: followers' worktrees clean at a landed commit`, [f1, f2].every(lane => git(lane, 'status', '--porcelain') === '' && gitOk(w.root, 'merge-base', '--is-ancestor', git(lane, 'rev-parse', 'HEAD'), 'working')), [f1, f2].map(lane => git(lane, 'status', '--porcelain')).join('|'))
@@ -575,7 +577,7 @@ const scenarios: Record<string, () => Promise<void>> = {
           const run = await childFold(lane, { MERCURY_FAULT_INJECT: 'fold-cas:kill' })
           const recovered = await foldRecover(w.root)
           const after = state(w.root, 'working')
-          check('a publish undone across a file that became a folder and a folder that became a file puts both back', run.signal === 'SIGKILL' && recovered.length === 1 && recovered[0].status !== 'landed' && after.head === before.head && after.files === before.files && git(w.root, 'status', '--porcelain') === '' && !existsSync(join(w.root, '.git', 'index.lock')), `signal ${run.signal} ${JSON.stringify(recovered)} status: ${git(w.root, 'status', '--porcelain')}`)
+          check('a publish undone across a file that became a folder and a folder that became a file puts both back', diedByKill(run) && recovered.length === 1 && recovered[0].status !== 'landed' && after.head === before.head && after.files === before.files && git(w.root, 'status', '--porcelain') === '' && !existsSync(join(w.root, '.git', 'index.lock')), `signal ${run.signal} ${JSON.stringify(recovered)} status: ${git(w.root, 'status', '--porcelain')}`)
         }
         rmSync(w.scratch, { recursive: true, force: true })
       }),
@@ -594,7 +596,7 @@ const scenarios: Record<string, () => Promise<void>> = {
         const run = await childFold(lane, { MERCURY_FAULT_INJECT: 'fold-cas:kill' })
         const recovered = await foldRecover(w.root)
         const after = state(w.root, 'working')
-        check('a publish undone after it added a gitlink leaves the checkout as it was, unlocked', run.signal === 'SIGKILL' && recovered.length === 1 && recovered[0].status !== 'landed' && after.head === before.head && after.files === before.files && git(w.root, 'status', '--porcelain') === '' && !existsSync(join(w.root, 'sub')) && !existsSync(join(w.root, '.git', 'index.lock')), `signal ${run.signal} ${run.stdout.slice(-200)} ${JSON.stringify(recovered)} status: ${git(w.root, 'status', '--porcelain')} lock ${existsSync(join(w.root, '.git', 'index.lock'))}`)
+        check('a publish undone after it added a gitlink leaves the checkout as it was, unlocked', diedByKill(run) && recovered.length === 1 && recovered[0].status !== 'landed' && after.head === before.head && after.files === before.files && git(w.root, 'status', '--porcelain') === '' && !existsSync(join(w.root, 'sub')) && !existsSync(join(w.root, '.git', 'index.lock')), `signal ${run.signal} ${run.stdout.slice(-200)} ${JSON.stringify(recovered)} status: ${git(w.root, 'status', '--porcelain')} lock ${existsSync(join(w.root, '.git', 'index.lock'))}`)
         rmSync(w.scratch, { recursive: true, force: true })
       })(),
       (async () => {
@@ -609,7 +611,7 @@ const scenarios: Record<string, () => Promise<void>> = {
         const later = git(w.root, 'commit-tree', `${candidate}^{tree}`, '-p', candidate, '-m', 'a later commit on the target')
         git(w.root, 'update-ref', 'refs/heads/working', later, candidate)
         const recovered = await foldRecover(w.root)
-        check('a fold that landed before its process died reads landed after the target moved on', run.signal === 'SIGKILL' && moved && recovered.length === 1 && recovered[0].status === 'landed' && recovered[0].commitSha === candidate && git(w.root, 'rev-parse', 'working') === later && git(w.root, 'status', '--porcelain') === '' && !existsSync(join(w.root, '.git', 'index.lock')) && !gitOk(w.root, 'rev-parse', '--verify', '--quiet', 'refs/heads/mercury/lane/l1'), `signal ${run.signal} moved ${moved} ${JSON.stringify(recovered)} status: ${git(w.root, 'status', '--porcelain')}`)
+        check('a fold that landed before its process died reads landed after the target moved on', diedByKill(run) && moved && recovered.length === 1 && recovered[0].status === 'landed' && recovered[0].commitSha === candidate && git(w.root, 'rev-parse', 'working') === later && git(w.root, 'status', '--porcelain') === '' && !existsSync(join(w.root, '.git', 'index.lock')) && !gitOk(w.root, 'rev-parse', '--verify', '--quiet', 'refs/heads/mercury/lane/l1'), `signal ${run.signal} moved ${moved} ${JSON.stringify(recovered)} status: ${git(w.root, 'status', '--porcelain')}`)
         rmSync(w.scratch, { recursive: true, force: true })
       })(),
       ...(['set aside', 'killed'] as const).map(async how => {
@@ -636,7 +638,7 @@ const scenarios: Record<string, () => Promise<void>> = {
           const run = await childFold(lane, { MERCURY_FAULT_INJECT: 'fold-verify:kill' })
           const recovered = await foldRecover(w.root)
           const kept = existsSync(mergeHead) ? readFileSync(mergeHead, 'utf8').trim() : '(gone)'
-          check('a fold killed after staging puts the lane\'s own merge back', run.signal === 'SIGKILL' && recovered.length === 1 && kept === sideSha && git(lane, 'status', '--porcelain') === before, `${JSON.stringify(recovered)} MERGE_HEAD ${kept} status ${git(lane, 'status', '--porcelain')} vs ${before}`)
+          check('a fold killed after staging puts the lane\'s own merge back', diedByKill(run) && recovered.length === 1 && kept === sideSha && git(lane, 'status', '--porcelain') === before, `${JSON.stringify(recovered)} MERGE_HEAD ${kept} status ${git(lane, 'status', '--porcelain')} vs ${before}`)
         }
         rmSync(w.scratch, { recursive: true, force: true })
       }),
