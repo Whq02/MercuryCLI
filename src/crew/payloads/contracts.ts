@@ -2,7 +2,7 @@ import { z } from 'zod/v4'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 export const CREW_PAYLOAD_SCHEMA = 1
-export const CREW_PAYLOAD_KINDS = ['changed_symbols', 'test_results', 'diagnostics', 'lease_handoff', 'merge_verdict', 'cited_source'] as const
+const CREW_PAYLOAD_KINDS = ['changed_symbols', 'test_results', 'diagnostics', 'lease_handoff', 'merge_verdict', 'cited_source'] as const
 export type CrewPayloadKind = (typeof CREW_PAYLOAD_KINDS)[number]
 export const CREW_PAYLOAD_LIMITS = { count: 8, payloadBytes: 8192, totalBytes: 24576 } as const
 export const CREW_SYMBOL_KINDS = ['function', 'method', 'constructor', 'class', 'interface', 'type', 'enum', 'struct', 'trait', 'namespace', 'module', 'variable', 'constant', 'property', 'field', 'macro'] as const
@@ -111,10 +111,10 @@ type Sealed = { readonly [sealed]: 'crew-payload' }
 type Each<Body, Stamp> = Body extends unknown ? Body & Stamp : never
 export type CrewPayloadBody<K extends CrewPayloadKind = CrewPayloadKind> = Extract<AnyBody, { kind: K }>
 export type CrewPayload<K extends CrewPayloadKind = CrewPayloadKind> = Extract<Each<AnyBody, DeclaredStamp | ObservedStamp>, { kind: K }>
-export type DeclaredPayload<K extends CrewPayloadKind = CrewPayloadKind> = Extract<Each<AnyBody, DeclaredStamp & Sealed>, { kind: K }>
+type DeclaredPayload<K extends CrewPayloadKind = CrewPayloadKind> = Extract<Each<AnyBody, DeclaredStamp & Sealed>, { kind: K }>
 export type ObservedPayload<K extends CrewPayloadKind = CrewPayloadKind> = Extract<Each<AnyBody, ObservedStamp & Sealed>, { kind: K }>
 export type SealedPayload = DeclaredPayload | ObservedPayload
-export type CrewPayloadRefusal = { ok: false; reason: string }
+type CrewPayloadRefusal = { ok: false; reason: string }
 
 function parsedJson(text: string): unknown {
   try {
@@ -201,7 +201,7 @@ export function storedCrewPayloads(column: unknown): CrewPayload[] {
   return payloads
 }
 
-export const CREW_PAYLOADS_FIELD_WORDS = `Typed records the receiver can act on without re-deriving them, at most ${CREW_PAYLOAD_LIMITS.count}, each {schema: ${CREW_PAYLOAD_SCHEMA}, kind, ...}: changed_symbols {files: [{path, sha256, symbols: [{name, kind, signature, action, lineRange}]}]} · test_results {runId, framework, passed, failed, skipped, failures: [{node, file, line, message, digest}]} · diagnostics {errors: [{path, line, code, message, source}]} · lease_handoff {paths, fromAgent, toAgent, commitSha} · merge_verdict {laneId, status, commitSha, conflicts} · cited_source {citations: [{path, lineRange, sha256, text}]}. A record you write is delivered as declared; origin is stamped by Mercury and is refused in input.`
+const CREW_PAYLOADS_FIELD_WORDS = `Typed records the receiver can act on without re-deriving them, at most ${CREW_PAYLOAD_LIMITS.count}, each {schema: ${CREW_PAYLOAD_SCHEMA}, kind, ...}: changed_symbols {files: [{path, sha256, symbols: [{name, kind, signature, action, lineRange}]}]} · test_results {runId, framework, passed, failed, skipped, failures: [{node, file, line, message, digest}]} · diagnostics {errors: [{path, line, code, message, source}]} · lease_handoff {paths, fromAgent, toAgent, commitSha} · merge_verdict {laneId, status, commitSha, conflicts} · cited_source {citations: [{path, lineRange, sha256, text}]}. A record you write is delivered as declared; origin is stamped by Mercury and is refused in input.`
 
 export function crewPayloadsField() {
   return z.array(z.looseObject({ schema: z.number(), kind: z.string() })).optional().describe(CREW_PAYLOADS_FIELD_WORDS)
@@ -294,7 +294,7 @@ export function withoutRecordHeads(prose: string): string {
 const OBSERVED_LEGEND = 'records Mercury observed:'
 const MIXED_LEGEND = 'records (observed: Mercury recorded it; declared: the sender says so, unchecked):'
 
-export function renderCrewPayload(payload: CrewPayload): string {
+function renderCrewPayload(payload: CrewPayload): string {
   const { head, rows } = bodyLines(payload)
   const stamp = payload.origin === 'observed' ? `observed ${payload.source.at(-1) ?? ''}${payload.source.length > 1 ? ` +${payload.source.length - 1}` : ''}` : 'declared'
   return [`[${payload.kind} ${stamp}]${head === '' ? '' : ` ${head}`}`, ...rows].join('\n')

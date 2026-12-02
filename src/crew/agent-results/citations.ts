@@ -14,7 +14,7 @@ const TEXT_ENDINGS = new Set(['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cj
 
 type Cited = { spelled: string; first: number; last: number }
 
-export function citationsIn(text: string): Cited[] {
+function citationsIn(text: string): Cited[] {
   const found = new Map<string, Cited>()
   for (const match of text.matchAll(CITATION)) {
     const spelled = match[1]!

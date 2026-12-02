@@ -123,7 +123,7 @@ export type SymbolChangeFact = {
   previousSignature?: string
 }
 export type ChangedFileFact = { path: string; sha256: string | null; symbols: readonly SymbolChangeFact[] }
-export type SymbolDeltaFact = { receipts: readonly string[]; base: string | null; files: readonly ChangedFileFact[] }
+type SymbolDeltaFact = { receipts: readonly string[]; base: string | null; files: readonly ChangedFileFact[] }
 
 export function observedChangedSymbols(delta: SymbolDeltaFact): ObservedPayload<'changed_symbols'> | null {
   if (delta.files.length === 0 || delta.receipts.length === 0) return null
@@ -163,7 +163,7 @@ export function observedChangedSymbols(delta: SymbolDeltaFact): ObservedPayload<
 }
 
 export type DiagnosticFact = { path: string; line: number; code?: string; message: string; source?: string }
-export type DiagnosticReportFact = { servers: readonly string[]; errors: readonly DiagnosticFact[]; checked: number; unchecked: readonly string[] }
+type DiagnosticReportFact = { servers: readonly string[]; errors: readonly DiagnosticFact[]; checked: number; unchecked: readonly string[] }
 
 export function observedDiagnostics(report: DiagnosticReportFact): ObservedPayload<'diagnostics'> {
   const keep = Math.min(report.errors.length, CREW_PAYLOAD_BOUNDS.errors)
