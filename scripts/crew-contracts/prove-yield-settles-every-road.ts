@@ -199,7 +199,7 @@ const acceptedRow = (id: string): Message => ({ type: 'user', uuid: randomUUID()
 const reportOf = (rows: AssistantMessage[], model: string, source: 'built-in' | 'dispatch' = 'built-in'): string =>
   finalizeCrewmateTool([user('brief'), ...rows, acceptedRow(callsOf(rows)[0]?.id ?? 'no-call')], 'a-road-report', { prompt: 'p', resolvedAgentModel: model, isBuiltInAgent: true, startTime: Date.now() - 50, agentType: 'mercury-crew', isAsync: false, structuredSpec: { mode: 'permissive', source } }).content.map(block => block.text).join('\n')
 
-type Road = { name: string; model: string; clean: () => AsyncGenerator<unknown>; cuts: Array<{ words: string; note: boolean; make: () => AsyncGenerator<unknown> }> }
+type Road = { name: string; model: string; clean: () => AsyncGenerator<unknown>; cuts: Array<{ words: string; note: boolean | 'refusal'; make: () => AsyncGenerator<unknown> }> }
 const anthropic = (stop: string): AsyncGenerator<unknown> => {
   const model = 'claude-opus-4-6'
   const call = paramsFor(model)
@@ -226,7 +226,7 @@ const ROADS: Road[] = [
   { name: 'OpenAI Responses', model: 'gpt-5.6-sol', clean: () => openai('response.completed'), cuts: [{ words: 'response.incomplete at max_output_tokens', note: false, make: () => openai('response.incomplete') }] },
   { name: 'compat chat (Kimi lane)', model: 'kimi-k3', clean: () => chat('compat', 'tool_calls'), cuts: [{ words: 'finish_reason length', note: false, make: () => chat('compat', 'length') }, { words: 'an unmapped finish_reason', note: true, make: () => chat('compat', 'paused_for_review') }, { words: 'finish_reason content_filter', note: true, make: () => chat('compat', 'content_filter') }] },
   { name: 'Z.AI', model: 'glm-5.3', clean: () => chat('zai', 'tool_calls'), cuts: [{ words: 'finish_reason length', note: false, make: () => chat('zai', 'length') }, { words: 'finish_reason sensitive', note: true, make: () => chat('zai', 'sensitive') }, { words: 'an unmapped finish_reason', note: true, make: () => chat('zai', 'paused_for_review') }] },
-  { name: 'Gemini', model: 'gemini-4-argon', clean: () => gemini('STOP'), cuts: [{ words: 'finishReason MAX_TOKENS', note: false, make: () => gemini('MAX_TOKENS') }] },
+  { name: 'Gemini', model: 'gemini-4-argon', clean: () => gemini('STOP'), cuts: [{ words: 'finishReason MAX_TOKENS', note: false, make: () => gemini('MAX_TOKENS') }, { words: 'finishReason SAFETY', note: true, make: () => gemini('SAFETY') }, { words: 'an unmapped finishReason', note: true, make: () => gemini('PAUSED_FOR_REVIEW') }, { words: 'finishReason MALFORMED_FUNCTION_CALL', note: 'refusal', make: () => gemini('MALFORMED_FUNCTION_CALL') }] },
 ]
 const ENTRY = 'each ending in ROADS (this file) says whether its lane mints a note about it: a lane that stops minting one, or starts, changes that entry in the same commit, and a minted note carries roadNote'
 
@@ -243,7 +243,8 @@ for (const road of ROADS) {
     const went = await decide(cutRows, road.model)
     check(`${cut.words} after a whole call does not settle: the run goes on to another request`, whole && went.said === 'hand_over next_turn' && went.answer === undefined, `${whole ? '' : 'the lane dropped the call · '}${went.said} · answer ${JSON.stringify(went.answer)} · ${shape(cutRows)}`)
     const notes = notesOf(cutRows)
-    if (cut.note) check(`the lane mints a note about ${cut.words}, and every text it minted is marked as the road's, not the helper's words`, notes.length > 0 && notes.every(row => (row as Row).roadNote === true), `${notes.length} note row(s), ${notes.filter(row => (row as Row).roadNote === true).length} marked · ${shape(cutRows)} — ${ENTRY}`)
+    if (cut.note === 'refusal') check(`the lane says a call was refused at ${cut.words} on a row that names the refused call, and mints no other text`, notes.length === 1 && Array.isArray((notes[0] as Row).refusedToolCalls) && ((notes[0] as Row).refusedToolCalls as unknown[]).length === 1, `${notes.length} note row(s), ${notes.filter(row => Array.isArray((row as Row).refusedToolCalls)).length} naming a refused call · ${shape(cutRows)} — the refused call beside the whole one is what keeps the run from settling (standsClean in src/engine/loop/turn/afterTools.ts tests the response's refused calls)`)
+    else if (cut.note) check(`the lane mints a note about ${cut.words}, and every text it minted is marked as the road's, not the helper's words`, notes.length > 0 && notes.every(row => (row as Row).roadNote === true), `${notes.length} note row(s), ${notes.filter(row => (row as Row).roadNote === true).length} marked · ${shape(cutRows)} — ${ENTRY}`)
     else check(`the lane mints no text of its own about ${cut.words}`, notes.length === 0, `${notes.length} note row(s): ${JSON.stringify(notes.map(row => textsOf(row).map(block => (block.text ?? '').slice(0, 80))))} · ${shape(cutRows)} — ${ENTRY}`)
   }
 }
