@@ -188,6 +188,7 @@ export async function openLaneWorld(label: string, sessionId: string, files: Rec
     writeFileSync(join(root, rel), text)
   }
   git('init', '--quiet', '--initial-branch=main')
+  git('config', 'core.autocrlf', 'false')
   for (const [rel, text] of Object.entries(files)) put(rel, text)
   put('.gitignore', 'node_modules\n.mercury/\n')
   git('add', '--all')
