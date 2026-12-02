@@ -132,8 +132,9 @@ export async function createMercuryServer(): Promise<{
     {
       capabilities: { tools: {} },
       instructions:
-        'In-process tools: file and directory leases (take, list, release, transfer; a path another live holder leases is refused in every write tool, naming the holder) ' +
-        'and TUI capture (render_tui). Prefer lease tools over Bash when agents share files.',
+        'In-process tools: file and directory leases (take, list, release, transfer) and TUI capture (render_tui). Prefer lease tools over Bash when agents share files. ' +
+        'A path another live holder leases is refused in every write tool and in a shell command that shows or names it, naming the holder. ' +
+        'A write a program computes while it runs is not stopped: an isolated worktree keeps it in the lane’s own tree, and the fold refuses a lane that reached outside its leases.',
     },
   )
 
@@ -146,7 +147,7 @@ export async function createMercuryServer(): Promise<{
     {
       title: 'Take project file leases',
       description:
-        'Take project-relative paths for this session and agent: files, or a directory with a trailing slash, which is one lease covering everything under it. While you hold a path no other agent can write it with any tool. Live holders are named and refused. Released via lease_release, handed over via lease_transfer, or ended with the holder.',
+        'Take project-relative paths for this session and agent: files, or a directory with a trailing slash, which is one lease covering everything under it. While you hold a path, another agent’s write to it is refused in every write tool and in a shell command that shows or names it. Live holders are named and refused. Released via lease_release, handed over via lease_transfer, or ended with the holder.',
       inputSchema: z.object({ paths: z.array(z.string()).min(1).describe('Project-relative files or "/"-suffixed directories (no globs).') }),
       annotations: { readOnlyHint: false, destructiveHint: false },
     },

@@ -517,6 +517,21 @@ export function leaseNoticeFor(root: string, holder: LeaseHolder): string | null
   })
 }
 
+export function leaseStoreFacts(directory: string): { file: string; leases: number; holders: number } | null {
+  return atTheGate(() => {
+    const route = primaryStoreRoute(directory)
+    try {
+      const handle = handleFor(route)
+      if (handle === null) return null
+      const counted = refreshed(handle).db.prepare('SELECT COUNT(*) AS leases, COUNT(DISTINCT session || char(0) || agent || char(0) || pid) AS holders FROM leases').get()
+      return { file: route.file, leases: Number(counted?.leases ?? 0), holders: Number(counted?.holders ?? 0) }
+    } catch (error) {
+      logForDebugging(`lease gate: ${route.file} could not be counted: ${String(error)}`)
+      return null
+    }
+  })
+}
+
 export function leaseRefusalFor(root: string, targetPaths: readonly string[], holder?: LeaseHolder): LeaseRefusal | null {
   return atTheGate(() => refusalAmong(root, targetPaths, holder, 'written'))
 }

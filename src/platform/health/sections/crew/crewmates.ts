@@ -143,6 +143,23 @@ export function swarmCheck(): CheckSpec {
   }
 }
 
+export function fileLeasesCheck(): CheckSpec {
+  return {
+    id: 'file-leases',
+    label: 'File leases',
+    run: async () => {
+      const { leaseStoreFacts } = await import('../../../../crew/leases/door.js')
+      const { getCwd } = await import('../../../files/cwd.js')
+      const held = leaseStoreFacts(getCwd())
+      return {
+        status: 'ok',
+        evidence: held === null || held.leases === 0 ? 'no lease held in this project' : `${held.leases} lease(s), ${held.holders} holder(s) in ${held.file}`,
+        detail: 'A lease is enforced in every write tool and in a shell command that shows or names the path. A write a program computes while it runs (a script, an encoded command, a build tool) is not stopped on this build: an isolated worktree keeps it in the lane’s own tree, and the fold refuses a lane whose change reaches outside its leases.',
+      }
+    },
+  }
+}
+
 export function spawnSwitchesCheck(): CheckSpec {
   return {
     id: 'spawn-switches',
