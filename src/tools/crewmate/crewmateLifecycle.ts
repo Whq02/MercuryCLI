@@ -5,7 +5,6 @@ import {
   ALL_CREWMATE_DISALLOWED_TOOLS,
   RULE_INHERITS,
 } from '../kit/crewmateBarredTools.js'
-import { STRUCTURED_OUTPUT_TOOL_NAME } from '../kit/names/structuredOutput.js'
 import type { Message } from '../../engine/message-shapes/message.js'
 import type { SetAppState } from '../../engine/tasks/taskBase.js'
 import {
@@ -21,6 +20,7 @@ import {
   unpauseCrewmateTask,
   usageWindowPauseOf,
   createActivityDescriptionResolver,
+  countsAsToolUse,
   createCrewmateLedger,
   createProgressTracker,
   drainPendingMessages,
@@ -83,10 +83,15 @@ import { isSyntheticApiErrorMessage } from '../../engine/message-shapes/factorie
 import { emitTaskProgress as emitSdkTaskProgress } from '../../engine/task-framework/sdkProgress.js'
 import { emitBackgroundCrewmateRows } from '../../engine/task-framework/sdkCrewmateFrames.js'
 import { permissionRuleValueFromString } from '../../permissions/rules/permissionRuleParser.js'
-import type { CanUseToolFn } from '../kit/tool.js'
+import type { CanUseToolFn, ToolPermissionContext } from '../kit/tool.js'
+import { proseForCaller } from '../../crew/agent-results/normalize.js'
 import { CREWMATE_TOOL_NAME, MERCURY_SCOUT_AGENT_TYPE } from '../kit/names/crewmate.js'
-import { STRUCTURED_TAG } from '../../engine/message-shapes/messageTags.js'
-import type { AgentDefinition } from '../../crew/agents/agentDefinition.js'
+import type { AgentDefinition, SchemaMode } from '../../crew/agents/agentDefinition.js'
+import type { ContractSource } from '../structured-output/contract.js'
+import { declaredOutcomeOf, reportOf, responsesOf, settleStructuredYield, structuredBlockShown, structuredFactsOf, structuredResultBlock, withoutRepairTurns } from './structuredResult.js'
+import type { RunEnd } from './resultFile.js'
+import type { OutcomeStatus } from '../../engine/rows/vocabulary.js'
+import type { CrewmateOutcome } from '../structured-output/crewmateOutcome.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
@@ -281,29 +286,24 @@ export function deriveCrewmateTerminalOutcome(
   return { status: 'completed', promotedNarration: false }
 }
 
+export function runEndOf(run: { endedBy: OutcomeStatus; aborted: boolean }, rows: readonly Message[]): RunEnd {
+  if (run.endedBy === 'failed') return 'failed'
+  if (run.aborted) return 'stopped'
+  return deriveCrewmateTerminalOutcome(withoutRepairTurns(rows)).status
+}
+
 export const PROMOTED_NARRATION_NOTE =
   '[The crewmate stopped part-way through a turn — what follows is its most recent narration, not a final report.]'
 
 const SETTLED_STOP_REASONS: ReadonlySet<string> = new Set(['end_turn', 'stop_sequence'])
 
+function stamped(messages: Message[]): { messages: Message[]; stopReason: string | null } {
+  const last = messages.findLast(message => message.type === 'assistant' && typeof message.message.stop_reason === 'string')
+  return { messages, stopReason: last?.type === 'assistant' ? (last.message.stop_reason ?? null) : null }
+}
+
 export function finalResponseOf(messages: readonly Message[]): { messages: Message[]; stopReason: string | null } {
-  const run: Message[] = []
-  let stopReason: string | null = null
-  let id: string | undefined
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i]!
-    if (message.type !== 'assistant') {
-      if (run.length > 0) break
-      continue
-    }
-    const messageId = typeof message.message.id === 'string' && message.message.id !== '' ? message.message.id : undefined
-    if (run.length > 0 && (id === undefined || messageId !== id)) break
-    id = messageId
-    run.unshift(message)
-    if (stopReason === null && typeof message.message.stop_reason === 'string') stopReason = message.message.stop_reason
-    if (messageId === undefined) break
-  }
-  return { messages: run, stopReason }
+  return stamped(responsesOf(messages).at(-1) ?? [])
 }
 
 export function stoppedPartWay(response: { messages: readonly Message[]; stopReason: string | null }): boolean {
@@ -324,7 +324,7 @@ export const crewmateToolResultSchema = lazySchema(() =>
       ])
       .optional(),
     structured: z
-      .object({ data: z.unknown().optional(), error: z.string().optional(), source: z.enum(['dispatch', 'agent-definition']), mode: z.enum(['permissive', 'strict']) })
+      .object({ data: z.unknown().optional(), error: z.string().optional(), source: z.enum(['dispatch', 'agent-definition', 'built-in']), mode: z.enum(['permissive', 'strict']), repairTurns: z.number().optional() })
       .optional(),
     agentType: z.string().optional(),
     content: z.array(z.object({ type: z.literal('text'), text: z.string() })),
@@ -347,13 +347,13 @@ export const crewmateToolResultSchema = lazySchema(() =>
 
 export type CrewmateToolResult = z.input<ReturnType<typeof crewmateToolResultSchema>>
 
-export function countToolUses(messages: readonly Message[]): number {
+export function countToolUses(messages: readonly Message[], source?: ContractSource): number {
   let count = 0
   const nestedIds = new Set<string>()
   for (const message of messages) {
     if (message.type === 'assistant' && Array.isArray(message.message.content)) {
       for (const block of message.message.content) {
-        if (block.type === 'tool_use') count++
+        if (block.type === 'tool_use' && countsAsToolUse(block.name, source === 'built-in')) count++
       }
     }
     for (const id of evalNestedToolIds(message)) {
@@ -373,17 +373,7 @@ const EMPTY_USAGE: CrewmateToolResult['usage'] = {
   cache_creation: null,
 }
 
-function textBlocksOf(message: Message | undefined): { type: 'text'; text: string }[] {
-  if (!message || message.type !== 'assistant') return []
-  const content = message.message.content
-  if (!Array.isArray(content)) return []
-  return content
-    .filter(
-      (block): block is Extract<typeof block, { type: 'text' }> =>
-        block.type === 'text',
-    )
-    .map(block => ({ type: 'text' as const, text: block.text }))
-}
+type StructuredSpec = { mode: SchemaMode; source: ContractSource }
 
 export function finalizeCrewmateTool(
   messages: readonly Message[],
@@ -395,50 +385,29 @@ export function finalizeCrewmateTool(
     startTime: number
     agentType: string
     isAsync: boolean
-    structuredSpec?: { mode: 'permissive' | 'strict'; source: 'dispatch' | 'agent-definition' }
+    structuredSpec?: StructuredSpec
   },
   terminalFailure?: Extract<CrewmateTerminalOutcome, { status: 'failed' }>,
 ): CrewmateToolResult {
   const { startTime, agentType } = metadata
+  const report = withoutRepairTurns(messages)
 
-  const lastAssistant = getLastAssistantMessage(messages as Message[])
+  const lastAssistant = getLastAssistantMessage(report as Message[])
   if (!lastAssistant && terminalFailure === undefined) {
     throw new Error('No assistant message found in crewmate result')
   }
-  const outcome = terminalFailure ?? deriveCrewmateTerminalOutcome(messages)
-  const lastReal = getLastRealAssistantMessage(messages)
+  const outcome = terminalFailure ?? deriveCrewmateTerminalOutcome(report)
+  const lastReal = getLastRealAssistantMessage(report)
   const anchor =
     outcome.status === 'failed' ? (lastReal ?? lastAssistant) : lastAssistant
   const chantStopped =
     outcome.status === 'failed' &&
     outcome.reason === 'loop-stopped' &&
-    (loopStoppedRecordOf(messages)?.cycle ?? []).join() === 'reply'
+    (loopStoppedRecordOf(report)?.cycle ?? []).join() === 'reply'
 
-  const finalResponse = outcome.status === 'completed' ? finalResponseOf(messages) : null
-  let content = chantStopped
-    ? []
-    : finalResponse !== null
-      ? finalResponse.messages.flatMap(message => textBlocksOf(message)).filter(block => block.text.trim() !== '')
-      : textBlocksOf(
-          outcome.status === 'failed' ? lastReal : anchor,
-        ).filter(block => block.text.trim() !== '')
-
-  let promotedNarration = false
-  if (content.length === 0 && !chantStopped) {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const message = messages[i]!
-      if (message.type !== 'assistant') continue
-      if (isSyntheticApiErrorMessage(message)) continue
-      const blocks = textBlocksOf(message).filter(
-        block => block.text.trim() !== '',
-      )
-      if (blocks.length > 0) {
-        content = blocks
-        promotedNarration = finalResponse === null || stoppedPartWay(finalResponse)
-        break
-      }
-    }
-  }
+  const said = chantStopped ? null : reportOf(messages, metadata.structuredSpec, metadata.resolvedAgentModel, outcome.status === 'completed')
+  const content = (said?.blocks ?? []).map(text => ({ type: 'text' as const, text }))
+  const promotedNarration = said !== null && said.narrated && stoppedPartWay(stamped(said.final))
 
   const finalOutcome: CrewmateTerminalOutcome =
     outcome.status === 'completed'
@@ -466,26 +435,11 @@ export function finalizeCrewmateTool(
   }
   const totalTokens = ledger.inputTokens + ledger.outputTokens
 
-  let structured: CrewmateToolResult['structured']
-  let structuredOutcome: CrewmateTerminalOutcome | undefined
-  if (metadata.structuredSpec !== undefined) {
-    const { mode, source } = metadata.structuredSpec
-    const found = findLastStructuredYield(messages)
-    if (found?.valid === true) {
-      structured = { data: found.payload, source, mode }
-    } else {
-      const error =
-        found === null
-          ? NO_STRUCTURED_YIELD
-          : found.issues === undefined
-            ? FAILED_STRUCTURED_YIELD
-            : `${FAILED_STRUCTURED_YIELD}: ${found.issues}`
-      structured = { error, source, mode }
-      if (mode === 'strict' && finalOutcome.status === 'completed') {
-        structuredOutcome = { status: 'failed', reason: 'schema-mismatch', error }
-      }
-    }
-  }
+  const structured = metadata.structuredSpec !== undefined ? structuredFactsOf(settleStructuredYield(messages), metadata.structuredSpec) : undefined
+  const structuredOutcome: CrewmateTerminalOutcome | undefined =
+    structured?.error !== undefined && structured.mode === 'strict' && finalOutcome.status === 'completed'
+      ? { status: 'failed', reason: 'schema-mismatch', error: structured.error }
+      : undefined
 
   return {
     agentId,
@@ -496,82 +450,10 @@ export function finalizeCrewmateTool(
     totalTokens,
     costUSD: ledger.costUSD,
     unpricedTurns: ledger.unpricedTurns,
-    totalToolUseCount: countToolUses(messages),
+    totalToolUseCount: countToolUses(messages, metadata.structuredSpec?.source),
     usage,
     ...(structured !== undefined ? { structured } : {}),
   }
-}
-
-export const NO_STRUCTURED_YIELD = `no structured yield: the crewmate never called ${STRUCTURED_OUTPUT_TOOL_NAME} with a conforming payload`
-export const FAILED_STRUCTURED_YIELD = `the last ${STRUCTURED_OUTPUT_TOOL_NAME} call failed schema validation`
-
-const SCHEMA_ISSUE_WORDS_CAP = 300
-
-function schemaIssueWordsOf(content: unknown): string {
-  const text =
-    typeof content === 'string'
-      ? content
-      : Array.isArray(content)
-        ? content.map(block => (typeof (block as { text?: unknown }).text === 'string' ? (block as { text: string }).text : '')).join('\n')
-        : ''
-  const words = text
-    .replace(/<\/?tool_use_error>/g, '')
-    .replace(/^\s*Output does not match the required schema: /, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-  const chars = [...words]
-  return chars.length > SCHEMA_ISSUE_WORDS_CAP ? `${chars.slice(0, SCHEMA_ISSUE_WORDS_CAP).join('')}…` : words
-}
-
-function findLastStructuredYield(
-  messages: readonly Message[],
-): { valid: true; payload: unknown } | { valid: false; issues?: string } | null {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i]!
-    if (m.type !== 'assistant') continue
-    const contentBlocks = Array.isArray(m.message.content) ? m.message.content : []
-    for (const block of contentBlocks) {
-      const use = block as { type?: string; id?: string; name?: string; input?: unknown }
-      if (use.type !== 'tool_use' || use.name !== STRUCTURED_OUTPUT_TOOL_NAME || !use.id) continue
-      for (let j = i + 1; j < messages.length; j++) {
-        const candidate = messages[j]!
-        if (candidate.type !== 'user') continue
-        const rc = candidate.message.content
-        if (!Array.isArray(rc)) continue
-        const result = (rc as Array<{ type?: string; tool_use_id?: string; is_error?: boolean; content?: unknown }>).find(
-          b => b.type === 'tool_result' && b.tool_use_id === use.id,
-        )
-        if (result !== undefined) {
-          if (result.is_error !== true) return { valid: true, payload: use.input }
-          const issues = schemaIssueWordsOf(result.content)
-          return issues === '' ? { valid: false } : { valid: false, issues }
-        }
-      }
-      return { valid: false }
-    }
-  }
-  return null
-}
-
-function structuredMissWords(status: 'missing' | 'invalid', error: string, mode: 'permissive' | 'strict'): string {
-  const tool = STRUCTURED_OUTPUT_TOOL_NAME
-  if (status === 'missing') {
-    return mode === 'strict'
-      ? `The crewmate never called ${tool}, and schema_mode "strict" fails the call without a payload. Launch the crewmate again and require the answer through ${tool}, or omit schema_mode to accept its prose.`
-      : `The crewmate never called ${tool}, so nothing below was checked against your schema. Check any value you take from its prose before relying on it, or launch the crewmate again and require the answer through ${tool}.`
-  }
-  const issues = error.slice(FAILED_STRUCTURED_YIELD.length).replace(/^: /, '')
-  const failed = issues === '' ? `The crewmate's last ${tool} call failed your schema` : `The crewmate's last ${tool} call failed your schema (${issues})`
-  const rule = issues === '' ? "with your schema's rules stated in its prompt" : 'with that rule stated in its prompt'
-  return mode === 'strict'
-    ? `${failed}, and schema_mode "strict" fails the call without a valid payload. Launch the crewmate again ${rule}, or omit schema_mode to accept its prose.`
-    : `${failed}, so nothing below was checked against it. Check any value you take from its prose before relying on it, or launch the crewmate again ${rule}.`
-}
-
-export function structuredResultBlock(structured: { data?: unknown; error?: string; mode: 'permissive' | 'strict' }): string {
-  const status = structured.error === undefined ? 'valid' : structured.error.startsWith(FAILED_STRUCTURED_YIELD) ? 'invalid' : 'missing'
-  const body = status === 'valid' ? (JSON.stringify(structured.data) ?? 'null') : structuredMissWords(status, structured.error ?? '', structured.mode)
-  return `<${STRUCTURED_TAG} status="${status}">\n${body.replaceAll(`</${STRUCTURED_TAG}`, `<\\/${STRUCTURED_TAG}`)}\n</${STRUCTURED_TAG}>`
 }
 
 export function getLastToolUseName(message: Message): string | undefined {
@@ -690,12 +572,20 @@ export function extractPartialResult(
   return undefined
 }
 
+export function declaredField(structured: CrewmateToolResult['structured']): { declared?: CrewmateOutcome } {
+  const declared = declaredOutcomeOf(structured)
+  return declared !== undefined ? { declared } : {}
+}
+
 export async function partialResultEnvelopeBlock(args: {
   agentId: string
   agentType: string
   status: 'failed' | 'stopped'
   partialText: string | undefined
   usage: { totalTokens: number; toolUseCount: number; durationMs: number }
+  messages: readonly Message[]
+  structuredSpec: StructuredSpec | undefined
+  permission: ToolPermissionContext
 }): Promise<string | undefined> {
   try {
     const { buildCrewmateResultEnvelope, formatEnvelopeBlock } = await import(
@@ -707,7 +597,9 @@ export async function partialResultEnvelopeBlock(args: {
         agentType: args.agentType,
         status: args.status,
         finalText: args.partialText ?? '',
+        ...declaredField(args.structuredSpec !== undefined ? structuredFactsOf(settleStructuredYield(args.messages), args.structuredSpec) : undefined),
         usage: args.usage,
+        permission: args.permission,
       }),
     )
   } catch (error) {
@@ -1098,7 +990,7 @@ export async function runAsyncCrewmateLifecycle(args: {
     startTime: number
     agentType: string
     isAsync: boolean
-    structuredSpec?: { mode: 'permissive' | 'strict'; source: 'dispatch' | 'agent-definition' }
+    structuredSpec?: StructuredSpec
   }
   description: string
   toolUseContext: ToolUseContext
@@ -1113,7 +1005,7 @@ export async function runAsyncCrewmateLifecycle(args: {
   canUseTool?: CanUseToolFn
 }): Promise<void> {
   const { taskId, makeStream, metadata, description, toolUseContext, rootSetAppState, agentIdForCleanup } = args
-  const tracker = createProgressTracker()
+  const tracker = createProgressTracker(metadata.structuredSpec?.source === 'built-in')
   const resolveActivity = createActivityDescriptionResolver(toolUseContext.options.tools)
   const readState = taskStateReader(toolUseContext, rootSetAppState)
   const accumulated: Message[] = []
@@ -1188,6 +1080,9 @@ async function settleAbortedRun(
     status: 'stopped',
     partialText: partialResult,
     usage: { totalTokens: usage.totalTokens, toolUseCount: usage.toolUses, durationMs: usage.durationMs },
+    messages: accumulated,
+    structuredSpec: metadata.structuredSpec,
+    permission: taskStateReader(toolUseContext, rootSetAppState)().toolPermissionContext,
   })
   enqueueCrewmateNotification(stoppedNoticeOf(args, { partialResult, usage, accumulated, stopReason, stopStatusWord, worktreeResult, envelopeBlock }))
   noticesOwed.delete(owedKey)
@@ -1213,7 +1108,7 @@ async function settleErroredRun(args: AsyncCrewmateLifecycleArgs, streamError: u
   if (!overloadSuppressesNotice) {
     const partialResult = extractPartialResult(accumulated)
     const usage = { totalTokens: getTokenCountFromTracker(tracker), toolUses: tracker.toolUseCount, durationMs: Date.now() - metadata.startTime }
-    const envelopeBlock = await partialResultEnvelopeBlock({ agentId: taskId, agentType: metadata.agentType, status: 'failed', partialText: partialResult, usage: { totalTokens: usage.totalTokens, toolUseCount: usage.toolUses, durationMs: usage.durationMs } })
+    const envelopeBlock = await partialResultEnvelopeBlock({ agentId: taskId, agentType: metadata.agentType, status: 'failed', partialText: partialResult, usage: { totalTokens: usage.totalTokens, toolUseCount: usage.toolUses, durationMs: usage.durationMs }, messages: accumulated, structuredSpec: metadata.structuredSpec, permission: taskStateReader(toolUseContext, rootSetAppState)().toolPermissionContext })
     enqueueCrewmateNotification(failedNoticeOf(args, { errMsg, overload, partialResult, usage, accumulated, worktreeResult, envelopeBlock }))
   }
   noticesOwed.delete(owedKey)
@@ -1290,7 +1185,7 @@ async function settleFinishedRun(args: AsyncCrewmateLifecycleArgs, result: Crewm
     try {
       const { buildCrewmateResultEnvelope, formatEnvelopeBlock } = await import('../../crew/agent-results/normalize.js')
       envelopeBlock = formatEnvelopeBlock(
-        await buildCrewmateResultEnvelope({ agentId: taskId, agentType: metadata.agentType, status: envelopeStatus, finalText: finalMessage, usage: { totalTokens: getTokenCountFromTracker(tracker), toolUseCount: result.totalToolUseCount, durationMs: result.totalDurationMs } }),
+        await buildCrewmateResultEnvelope({ agentId: taskId, agentType: metadata.agentType, status: envelopeStatus, finalText: finalMessage, ...declaredField(result.structured), usage: { totalTokens: getTokenCountFromTracker(tracker), toolUseCount: result.totalToolUseCount, durationMs: result.totalDurationMs }, permission: taskStateReader(args.toolUseContext, rootSetAppState)().toolPermissionContext }),
       )
     } catch (error) {
       passedOver(error)
@@ -1365,8 +1260,8 @@ function completionNoticeOf(
     setAppState: rootSetAppState,
     controller: args.abortController,
     replyTarget: args.replyTarget,
-    finalMessage,
-    ...(result.structured !== undefined ? { structuredBlock: structuredResultBlock(result.structured) } : {}),
+    finalMessage: proseForCaller(finalMessage),
+    ...(structuredBlockShown(result.structured) ? { structuredBlock: structuredResultBlock(result.structured) } : {}),
     usage: {
       totalTokens: getTokenCountFromTracker(tracker),
       toolUses: result.totalToolUseCount,
@@ -1388,7 +1283,7 @@ function stoppedNoticeOf(args: AsyncCrewmateLifecycleArgs, { partialResult, usag
     controller: args.abortController,
     replyTarget: args.replyTarget,
     toolUseId: toolUseContext.toolUseId,
-    finalMessage: partialResult,
+    finalMessage: partialResult === undefined ? undefined : proseForCaller(partialResult),
     usage,
     landedWrites: landedWritesOf(accumulated),
     lastCalls: lastToolCallsOf(accumulated),
@@ -1407,7 +1302,7 @@ function failedNoticeOf(args: AsyncCrewmateLifecycleArgs, { errMsg, overload, pa
     status: 'failed',
     error: errMsg,
     ...(overload !== null ? { statusWord: 'paused', summary: overloadNoticeWords(description, overload.who, undefined, overload.status) } : {}),
-    finalMessage: partialResult,
+    finalMessage: partialResult === undefined ? undefined : proseForCaller(partialResult),
     usage,
     landedWrites: landedWritesOf(accumulated),
     lastCalls: lastToolCallsOf(accumulated),

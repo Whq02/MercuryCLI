@@ -51,7 +51,7 @@ for (const structured of [true, false]) {
     const firstRequests = world.fixture.messageRequests().filter(request => JSON.stringify((request.body as Body).messages).includes(opening))
     const childFirst = firstRequests.find(request => !JSON.stringify((request.body as Body).messages).includes(parent))
     const toolsBefore = (childFirst?.body as Body | undefined)?.tools ?? []
-    check(`${label}: launch roster matches the schema choice`, toolsBefore.some(tool => tool.name === 'StructuredOutput') === structured, 'the Crewmate launch must add StructuredOutput to the child roster exactly when output_schema is given; see resumeCrewmateBackground and the launch path in src/tools/crewmate')
+    check(`${label}: the launch roster carries StructuredOutput, the caller's schema or the built-in outcome`, toolsBefore.some(tool => tool.name === 'StructuredOutput'), 'the Crewmate launch binds StructuredOutput on every helper: the schema of output_schema when one is given, the built-in outcome otherwise; see the launch path in src/tools/crewmate/call/call.ts')
     check(`${label}: process one exits cleanly, evicting every task row`, await first.end() === 0, 'the first lead process must exit 0 after its crewmate finished; read its stderr and the headless shutdown path under src/daemon/runner')
     first = undefined
     const beforeResume = world.fixture.messageRequests().length
@@ -71,7 +71,7 @@ for (const structured of [true, false]) {
     check(`${label}: the resumed child made a request`, childResumed !== undefined, 'no request carrying the first prompt reached the model after the resume; resumeCrewmateBackground in src/tools/crewmate/resumeCrewmate.ts did not start the child')
     const beforeSchema = toolsBefore.find(tool => tool.name === 'StructuredOutput')?.input_schema
     const afterSchema = toolsAfter.find(tool => tool.name === 'StructuredOutput')?.input_schema
-    check(`${label}: StructuredOutput schema stays byte-identical, absent stays absent`, JSON.stringify(beforeSchema) === JSON.stringify(afterSchema) && (structured ? afterSchema !== undefined : !toolsAfter.some(tool => tool.name === 'StructuredOutput')), `before ${JSON.stringify(beforeSchema)} after ${JSON.stringify(afterSchema)} — resumeCrewmateBackground in src/tools/crewmate/resumeCrewmate.ts must restore the recorded StructuredOutput definition and add none for a schema-less child`)
+    check(`${label}: StructuredOutput schema stays byte-identical across the resume`, JSON.stringify(beforeSchema) === JSON.stringify(afterSchema) && afterSchema !== undefined, `before ${JSON.stringify(beforeSchema)} after ${JSON.stringify(afterSchema)} — resumeCrewmateBackground in src/tools/crewmate/resumeCrewmate.ts must restore the recorded StructuredOutput definition, the built-in outcome's for a schema-less child`)
     check(`${label}: the whole tool roster stays byte-identical`, JSON.stringify(toolsBefore) === JSON.stringify(toolsAfter), `before ${JSON.stringify(toolsBefore.map(tool => tool.name))} after ${JSON.stringify(toolsAfter.map(tool => tool.name))} — the roster restore from the recorded bound_prefix (restoreBoundPrefixFromMessages in src/models/roads/anthropic/boundPrefixRecord.ts, used by src/tools/crewmate/resumeCrewmate.ts) must reproduce the first request's tools in order`)
     const systemBefore = JSON.stringify((childFirst?.body as Body | undefined)?.system)
     const systemAfter = JSON.stringify((childResumed?.body as Body | undefined)?.system)

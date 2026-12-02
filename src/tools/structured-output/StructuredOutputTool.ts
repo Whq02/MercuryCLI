@@ -5,6 +5,7 @@ import { compileJsonSchema, formatSchemaIssues } from '../../platform/json-schem
 import { buildTool, type Tool, type ToolDef, type ToolInputJSONSchema } from '../kit/tool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../kit/names/structuredOutput.js'
+import { conformEnumCase } from './enumCase.js'
 
 export { STRUCTURED_OUTPUT_TOOL_NAME }
 
@@ -108,13 +109,14 @@ export function getSchemaBoundStructuredOutputTool(jsonSchema: object): SchemaBo
     ...StructuredOutputTool,
     inputJSONSchema: jsonSchema as ToolInputJSONSchema,
     async call(input) {
-      const issues = compiled.check(input)
+      const conformed = conformEnumCase(jsonSchema, input)
+      const issues = compiled.check(conformed)
       if (issues.length > 0) {
         throw new SchemaMismatchError(
           `Output does not match the required schema: ${formatSchemaIssues(issues)}`,
         )
       }
-      return delivered(input)
+      return delivered(conformed)
     },
   }
   const result: SchemaBoundResult = { ok: true, tool }

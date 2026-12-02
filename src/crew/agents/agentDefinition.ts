@@ -19,9 +19,13 @@ export type AgentSource =
   | 'policySettings'
   | 'flagSettings'
 
+export type SchemaMode = 'permissive' | 'strict'
+
 type BaseAgentDefinition = {
   agentType: string
   whenToUse: string
+  outputSchema?: Record<string, unknown>
+  schemaMode?: SchemaMode
   tools?: string[]
   disallowedTools?: string[]
   skills?: string[]
@@ -42,7 +46,6 @@ type BaseAgentDefinition = {
   memory?: AgentMemoryScope
   isolation?: 'worktree' | 'remote'
   omitProjectInstructions?: boolean
-  fixedOutputContract?: boolean
   operatorOverride?: AgentOverrideProvenance
   disabled?: boolean
 }

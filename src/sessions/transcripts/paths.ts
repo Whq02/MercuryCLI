@@ -76,7 +76,8 @@ export type CrewmateMetadata = {
   structuredOutputSpec?: {
     schema: Record<string, unknown>
     mode: 'permissive' | 'strict'
-    source: 'dispatch' | 'agent-definition'
+    source: 'dispatch' | 'agent-definition' | 'built-in'
+    draws?: 'note' | 'nothing'
   }
   instructionProfile?: string
   instructionDigest?: string
@@ -84,6 +85,7 @@ export type CrewmateMetadata = {
   launchedAt?: number
   swarmBrief?: string
   compactOnResume?: boolean
+  lane?: { mergeBack?: boolean; leases?: string[]; strictLeases?: boolean }
 }
 export type CrewmateMetadataRow = { agentId: AgentId; metadata: CrewmateMetadata }
 

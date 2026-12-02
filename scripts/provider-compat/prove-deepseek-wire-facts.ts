@@ -153,7 +153,7 @@ try {
     const on = await run('deepseek-flash', initial(), true, { toolChoice: choice })
     check(`D6 thinking-on ${choice.type}: compatible choice`, on.request.tool_choice === (choice.type === 'none' ? 'none' : 'auto'), on.request.tool_choice)
     const off = await run('deepseek-flash', initial(), false, { toolChoice: choice })
-    check(`D6 thinking-off ${choice.type}: current auto/none contract`, off.request.tool_choice === (choice.type === 'none' ? 'none' : 'auto'), off.request.tool_choice)
+    check(`D6 thinking-off ${choice.type}: a named tool travels, any and none as before`, JSON.stringify(off.request.tool_choice) === JSON.stringify(choice.type === 'tool' ? { type: 'function', function: { name: 'Read' } } : choice.type === 'none' ? 'none' : 'auto'), off.request.tool_choice)
   }
   status = 402
   const refused = await run('deepseek-flash', initial())

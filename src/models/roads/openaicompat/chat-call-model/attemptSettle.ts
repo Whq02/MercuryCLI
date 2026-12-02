@@ -91,6 +91,7 @@ export function paintedCallsOf(
       const refusal = refusalNoteMessage(verdict.refusal)
       message = mintBlock({ type: 'text', text: refusal.note, citations: null })
       refusal.decorate(message)
+      message.roadNote = true
     }
     minted.splice(slot.at + inserted, 0, message)
     inserted += 1
@@ -142,5 +143,6 @@ export function settleCompatUsage(ctx: CompatAttemptCtx, settleUsage: (faultCode
       null,
     )
   }
-  return { stopReason, finalUsage } as const
+  const cutFinish = finish !== undefined && finish.reason !== 'stop' && finish.reason !== 'tool_calls' ? (finish.rawReason ?? finish.reason) : undefined
+  return { stopReason, finalUsage, cutFinish } as const
 }

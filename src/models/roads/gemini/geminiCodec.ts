@@ -20,8 +20,15 @@ export type GeminiRequest = {
   contents: GeminiContent[]
   systemInstruction?: { parts: Array<{ text: string }> }
   tools?: Array<{ functionDeclarations: Array<{ name: string; description?: string; parametersJsonSchema: unknown }> }>
-  toolConfig?: { functionCallingConfig: { mode: 'AUTO' | 'NONE' | 'ANY' } }
+  toolConfig?: { functionCallingConfig: GeminiFunctionCalling }
   generationConfig?: { maxOutputTokens?: number; thinkingConfig?: { thinkingLevel?: string; thinkingBudget?: number; includeThoughts?: boolean } }
+}
+
+type GeminiFunctionCalling = { mode: 'AUTO' | 'NONE' | 'ANY'; allowedFunctionNames?: string[] }
+
+function functionCallingOf(choice: CompatChatRequest['tool_choice']): GeminiFunctionCalling {
+  if (typeof choice === 'object') return { mode: 'ANY', allowedFunctionNames: [choice.named] }
+  return { mode: choice === 'none' ? 'NONE' : choice === 'required' ? 'ANY' : 'AUTO' }
 }
 
 export type GeminiTurnItem = {
@@ -301,7 +308,7 @@ export function buildGeminiRequest(request: CompatChatRequest, messages: readonl
         ...(tool.function.description ? { description: tool.function.description } : {}),
         parametersJsonSchema: tool.function.parameters,
       })) }],
-      toolConfig: { functionCallingConfig: { mode: request.tool_choice === 'none' ? 'NONE' : request.tool_choice === 'required' ? 'ANY' : 'AUTO' } },
+      toolConfig: { functionCallingConfig: functionCallingOf(request.tool_choice) },
     } : {}),
     ...(Object.keys(generationConfig).length ? { generationConfig } : {}),
   }
@@ -518,7 +525,7 @@ export function buildGeminiPlanRequest(request: GeminiRequest, model: string, en
               parameters: codeAssistSchema(declaration.parametersJsonSchema, codeAssistGrammarFor(model)),
             })),
           })),
-          toolConfig: { functionCallingConfig: { mode: request.toolConfig && request.toolConfig.functionCallingConfig.mode !== 'AUTO' ? request.toolConfig.functionCallingConfig.mode : envelope.toolMode ?? 'VALIDATED' } },
+          toolConfig: { functionCallingConfig: request.toolConfig && request.toolConfig.functionCallingConfig.mode !== 'AUTO' ? request.toolConfig.functionCallingConfig : { mode: envelope.toolMode ?? 'VALIDATED' } },
         }
       : geminiPlanServesClaude(model)
         ? { toolConfig: { functionCallingConfig: { mode: envelope.toolMode ?? 'VALIDATED' } } }

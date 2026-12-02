@@ -103,6 +103,7 @@ type CrewmateLedger = {
 
 export type ProgressTracker = {
   toolUseCount: number
+  builtInOutcome: boolean
   bridgeToolUseIds?: Set<string>
   recentActivities: ToolActivity[]
   ledger: CrewmateLedger
@@ -167,9 +168,14 @@ export function foldResponseIntoLedger(ledger: CrewmateLedger, assistant: Assist
 
 type ActivityDescriptionResolver = (toolName: string, input: unknown) => string | null
 
-export function createProgressTracker(): ProgressTracker {
+export function countsAsToolUse(toolName: string, builtInOutcome: boolean): boolean {
+  return !(builtInOutcome && toolName === STRUCTURED_OUTPUT_TOOL_NAME)
+}
+
+export function createProgressTracker(builtInOutcome = false): ProgressTracker {
   return {
     toolUseCount: 0,
+    builtInOutcome,
     recentActivities: [],
     ledger: createCrewmateLedger(),
     phase: null,
@@ -229,7 +235,7 @@ export function updateProgressFromMessage(
   if (!Array.isArray(content)) return
   for (const block of content) {
     if (block.type !== 'tool_use') continue
-    tracker.toolUseCount += 1
+    if (countsAsToolUse(block.name, tracker.builtInOutcome)) tracker.toolUseCount += 1
     if (block.name === STRUCTURED_OUTPUT_TOOL_NAME) continue
     const activityDescription = resolveActivityDescription?.(block.name, block.input) ?? undefined
     const tool = tools ? findToolByName(tools, block.name) : undefined

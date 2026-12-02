@@ -242,6 +242,7 @@ export function localLaneProfileFor(record: LocalModelRecord): CompatLaneProfile
       return buildLocalExtras({ ...args, effortValue, server: record.server, acceptsEffort: localModelAcceptsEffort(record), ...(stated !== undefined ? { vocabulary: stated } : {}), ...(record.thinkingSwitch !== undefined ? { thinkingSwitch: record.thinkingSwitch } : {}) })
     },
     omitsToolChoice: record.server === 'ollama',
+    engine: record.server,
     keepsReasoningOnContinuations: () => true,
     toolDeclarationRow: toolDeclarationRowInResult,
     ...(record.server === 'tensorfold'

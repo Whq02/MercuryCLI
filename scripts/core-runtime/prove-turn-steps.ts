@@ -259,6 +259,66 @@ section('(5) what follows the tools: src/engine/loop/turn/afterTools.ts')
   const tools = ((((wider.decision as Row & { next: Row }).next.toolUseContext as Row).options as Row).tools as Row[]).map(tool => tool.name)
   check('the next turn is handed the tools as they stand now, not as they stood when the turn began', j(tools) === j(['EchoTool', 'LateTool']), j(tools))
   refreshed.planted.close()
+
+  const unmarked = await round({ script: [call()] })
+  const unmarkedOut = await t.drain(afterTools(unmarked.planted.run as never, unmarked.planted.iter as never))
+  unmarked.planted.close()
+  const marked = await round({ script: [call()] })
+  for (const row of marked.planted.iter.assistantMessages as Row[]) Object.assign(row, { cutFinish: 'length', roadNote: true })
+  const markedOut = await t.drain(afterTools(marked.planted.run as never, marked.planted.iter as never))
+  marked.planted.close()
+  const handedOn = (decision: unknown): number => ((((decision as Row & { next?: Row }).next?.messages as Row[] | undefined) ?? []).length)
+  check('with no settle asked, the marks a lane leaves on its rows (a cut finish, a road note) change nothing: the round is handed over as an unmarked one', said(markedOut.decision) === 'hand_over next_turn' && said(markedOut.decision) === said(unmarkedOut.decision) && kinds(markedOut.events) === kinds(unmarkedOut.events) && handedOn(markedOut.decision) === handedOn(unmarkedOut.decision), `marked ${said(markedOut.decision)} · ${kinds(markedOut.events)} · ${handedOn(markedOut.decision)} rows; unmarked ${said(unmarkedOut.decision)} · ${kinds(unmarkedOut.events)} · ${handedOn(unmarkedOut.decision)} rows — only standsClean in src/engine/loop/turn/afterTools.ts reads cutFinish, and only behind params.settledAnswer`)
+
+  const settling = async (plan: Parameters<typeof t.plantReply>[0], shape: (iter: Row) => void = () => {}, answer: string | null = 'RIG-SETTLED-WORDS') => {
+    const made = await round(plan)
+    let asked = 0
+    ;(made.planted.run.params as Row).settledAnswer = (): string | undefined => {
+      asked++
+      return answer ?? undefined
+    }
+    shape(made.planted.iter)
+    const out = await t.drain(afterTools(made.planted.run as never, made.planted.iter as never))
+    made.planted.close()
+    return { ...out, asked: () => asked, iter: made.planted.iter }
+  }
+  const rowsOf = (decision: unknown): Row[] => (((decision as Row & { next?: Row }).next?.messages as Row[] | undefined) ?? [])
+
+  const stands = await settling({ script: [call()] })
+  check('a clean round its caller settles on ends completed after the stop gate passed, with no next request', said(stands.decision) === 'end completed' && stands.asked() === 1 && stands.events.some(event => event.kind === 'hook_gate' && event.outcome === 'passed'), `${said(stands.decision)} · asked ${stands.asked()} · ${kinds(stands.events)}`)
+  const declined = await settling({ script: [call()] }, () => {}, null)
+  check('a round its caller does not settle on is handed over as any tool round', said(declined.decision) === 'hand_over next_turn' && declined.asked() === 1, `${said(declined.decision)} · asked ${declined.asked()}`)
+  const cutShort = await settling({ tools: [{ name: 'AbortTool', result: 'finished-during-abort', onCall: rig => rig.abortController.abort() }], script: [f.yields(f.calls('tu_mt', 'AbortTool', {}))] })
+  check('an abort comes first: aborted_tools, and the caller is never asked', said(cutShort.decision) === 'end aborted_tools' && cutShort.asked() === 0, `${said(cutShort.decision)} · asked ${cutShort.asked()}`)
+  const hookFirst = await settling({ script: [call()] }, iter => { iter.shouldPreventContinuation = true })
+  check('a hook stop comes first: hook_stopped, and the caller is never asked', said(hookFirst.decision) === 'end hook_stopped' && hookFirst.asked() === 0, `${said(hookFirst.decision)} · asked ${hookFirst.asked()}`)
+  const loopFirst = await settling({ script: [call()] }, iter => { iter.loopStoppedCycle = ['Bash'] })
+  check('a loop stop comes first: loop_stopped, and the caller is never asked', said(loopFirst.decision) === 'end loop_stopped' && loopFirst.asked() === 0, `${said(loopFirst.decision)} · asked ${loopFirst.asked()}`)
+  const besideRefused = await settling({ script: [f.yields(f.calls('tu_ok', 'EchoTool', { text: 'x' }), f.refused(f.refusal({ id: 'call_beside_bad' })))] })
+  check('a refused call beside the one that ran is not a clean response: handed over with its correction, the caller never asked', said(besideRefused.decision) === 'hand_over next_turn' && besideRefused.asked() === 0 && j(rowsOf(besideRefused.decision)).includes('call_beside_bad'), `${said(besideRefused.decision)} · asked ${besideRefused.asked()}`)
+  const errorTrailed = await settling({ script: [call()] }, iter => { (iter.assistantMessages as unknown[]).push(f.faulted()) })
+  check('a synthetic error row in the response is not a clean response: handed over, the caller never asked', said(errorTrailed.decision) === 'hand_over next_turn' && errorTrailed.asked() === 0, `${said(errorTrailed.decision)} · asked ${errorTrailed.asked()}`)
+  const cutAtLimit = await settling({ script: [call()] }, iter => { ((iter.assistantMessages as Row[]).at(-1)!.message as Row).stop_reason = 'max_tokens' })
+  check('a stop reason that is not the tool call is not a clean response: handed over, the caller never asked', said(cutAtLimit.decision) === 'hand_over next_turn' && cutAtLimit.asked() === 0, `${said(cutAtLimit.decision)} · asked ${cutAtLimit.asked()}`)
+  const streamEnded = await settling({ script: [call()] }, iter => { (iter.assistantMessages as Row[]).at(-1)!.streamEnd = { v: 1, kind: 'no-terminal-event' } })
+  check('a typed stream end on the response is not a clean response: handed over, the caller never asked', said(streamEnded.decision) === 'hand_over next_turn' && streamEnded.asked() === 0, `${said(streamEnded.decision)} · asked ${streamEnded.asked()}`)
+  const cutByLane = await settling({ script: [call()] }, iter => { (iter.assistantMessages as Row[]).at(-1)!.cutFinish = 'length' })
+  check('a finish the lane marked as cut is not a clean response, whatever stop reason the lane wrote: handed over, the caller never asked', said(cutByLane.decision) === 'hand_over next_turn' && cutByLane.asked() === 0, `${said(cutByLane.decision)} · asked ${cutByLane.asked()}`)
+  const queuedFor = await settling({ agentId: f.agent(), querySource: 'agent:custom', appState: f.crewTask(['RIG-QUEUED-FOR-THE-SEAT']), script: [call()] })
+  const queuedRows = rowsOf(queuedFor.decision)
+  check('a message queued for the seat is never lost at a settle: handed over as queued_message, the tool result ahead of the message', said(queuedFor.decision) === 'hand_over queued_message' && j(queuedRows).indexOf('tu_1') !== -1 && j(queuedRows).lastIndexOf('"tool_use_id":"tu_1"') < j(queuedRows).indexOf('RIG-QUEUED-FOR-THE-SEAT'), `${said(queuedFor.decision)} · ${j(queuedRows).slice(-300)}`)
+  let judged = 0
+  let guardSaw = ''
+  const held = await settling({
+    before: f.stopGuard('rig-settle-block', async (...seen: unknown[]) => {
+      guardSaw = j(((seen[0] as Row | undefined)?.messages as Row[] | undefined)?.at(-1) ?? null)
+      return judged++ === 0 ? { hold: true, words: 'RIG-HOLD-AT-THE-SETTLE' } : { hold: false }
+    }),
+    script: [call()],
+  })
+  const heldRows = rowsOf(held.decision)
+  check('a turn-end hold at a settle sends the run on with the hold after the tool result', said(held.decision) === 'hand_over stop_hook_blocking' && j(heldRows).lastIndexOf('"tool_use_id":"tu_1"') !== -1 && j(heldRows).lastIndexOf('"tool_use_id":"tu_1"') < j(heldRows).indexOf('RIG-HOLD-AT-THE-SETTLE'), `${said(held.decision)} · ${j(heldRows).slice(-300)}`)
+  check('the guard at a settle reads the round answered: the last row it is handed is the tool result', guardSaw.includes('"tool_use_id":"tu_1"'), `the last row the guard saw: ${guardSaw.slice(0, 300)} — handleStopHooks in src/engine/turn-entry/stopHooks.ts must build its message list with the turn's tool results on the settle path`)
 }
 
 section('(6) the loop of src/engine/loop/turn-machine.ts applies each decision')

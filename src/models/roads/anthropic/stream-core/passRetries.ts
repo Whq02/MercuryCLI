@@ -34,6 +34,8 @@ import { isFirstByteTimeout } from './nonStreaming.js'
 import type { CallState, StreamPass } from './callState.js'
 import type { wireParamsFor } from './wireParams.js'
 import { noteMessageEffortRefusal } from '../messageEffort.js'
+import { carriesStrictTool, noteStrictAccepted, noteStrictResend, strictResendOwed } from '../strictTools.js'
+import { errorMessage } from '../../../../platform/errors/errors.js'
 import type { AnthropicStream } from '../anthropicStream.js'
 
 type PassRetryInputs = {
@@ -72,109 +74,131 @@ export function streamPassRetries(
       if (attempt > 1 || anthropicLimitVerdict().status === 'rejected') {
         await refreshProviderUsage('anthropic', { force: true, reason: 'operator' })
       }
-      call.start = Date.now()
-      const params = paramsFromContext(retryContext)
-      captureModelRequest(params)
-      recordPromptState({
-        system: Array.isArray(params.system)
-          ? params.system
-          : typeof params.system === 'string'
-            ? [{ text: params.system }]
-            : [],
-        toolSchemas: params.tools ?? [],
-        querySource: options.querySource,
-        model: options.model,
-        agentId: options.agentId,
-        betas: params.betas ?? [],
-        effortValue: params.output_config?.effort ?? undefined,
-        lane: 'anthropic',
-        callReference: options.callReference,
-      })
-      call.maxOutputTokens = params.max_tokens
+      const firstParty = isFirstPartyAnthropicBaseUrl()
+      const send = async (plain: boolean): Promise<AnthropicStream> => {
+        call.start = Date.now()
+        const params = paramsFromContext(retryContext, plain)
+        const flagged = carriesStrictTool(params.tools)
+        captureModelRequest(params)
+        recordPromptState({
+          system: Array.isArray(params.system)
+            ? params.system
+            : typeof params.system === 'string'
+              ? [{ text: params.system }]
+              : [],
+          toolSchemas: params.tools ?? [],
+          querySource: options.querySource,
+          model: options.model,
+          agentId: options.agentId,
+          betas: params.betas ?? [],
+          effortValue: params.output_config?.effort ?? undefined,
+          lane: 'anthropic',
+          callReference: options.callReference,
+        })
+        call.maxOutputTokens = params.max_tokens
 
-      const promptTokens = estimateRequestTokens(
-        {
-          system: params.system,
-          tools: params.tools,
-          messages: params.messages,
-        },
-        options.model,
-      )
-      const cold = coldPrefixOf(messages, options.model)
-      const budgetMs = firstByteBudgetMs({
-        cold,
-        promptTokens,
-        idleMs: streamIdleTimeoutMsForRoute('anthropic'),
-      })
-      const sinceMs = Date.now()
-      const wait: Extract<RequestWaitV1, { kind: 'first-byte' }> = {
-        kind: 'first-byte',
-        cold,
-        promptTokens,
-        model: getPublicModelDisplayName(retryContext.model) ?? retryContext.model,
-        budgetMs,
-        sinceMs,
-        attempt,
-      }
-      pass.transportSawByte = false
-      pass.firstByte.wait = wait
-      options.onWait?.(wait)
-
-      if (!options.agentId) {
-        noteRunPhase('dispatch')
-      }
-
-      const clientRequestId = isFirstPartyAnthropicBaseUrl() ? randomUUID() : undefined
-      call.clientRequestId = clientRequestId
-
-      try {
-        const {
-          data: streamData,
-          response,
-          request_id,
-        } = await client.beta.messages
-          .create(
-            {
-              ...params,
-              stream: true,
-            },
-            {
-              signal,
-              timeout: budgetMs,
-              fetchOptions: streamActivityFetchOptions(() => {
-                pass.transportSawByte = true
-                pass.noteTransportActivity?.()
-              }),
-              ...(clientRequestId !== undefined
-                ? { headers: { [CLIENT_REQUEST_ID_HEADER]: clientRequestId } }
-                : {}),
-            },
-          )
-          .withResponse()
-        options.onWait?.(null)
-        call.streamResponse = response
-        call.streamRequestId = request_id
-        if (isTurnOwningQuerySource(options.querySource)) {
-          noteRequestOnWire(rosterOwnerKey)
+        const promptTokens = estimateRequestTokens(
+          {
+            system: params.system,
+            tools: params.tools,
+            messages: params.messages,
+          },
+          options.model,
+        )
+        const cold = coldPrefixOf(messages, options.model)
+        const budgetMs = firstByteBudgetMs({
+          cold,
+          promptTokens,
+          idleMs: streamIdleTimeoutMsForRoute('anthropic'),
+        })
+        const sinceMs = Date.now()
+        const wait: Extract<RequestWaitV1, { kind: 'first-byte' }> = {
+          kind: 'first-byte',
+          cold,
+          promptTokens,
+          model: getPublicModelDisplayName(retryContext.model) ?? retryContext.model,
+          budgetMs,
+          sinceMs,
+          attempt,
         }
-        return streamData
-      } catch (error) {
-        if (isFirstByteTimeout(error) && !signal.aborted) {
-          const requestDeadline =
-            isRecord(error) && error.requestDeadline === true
-          const elapsedMs = requestDeadline
-            ? budgetMs
-            : Math.min(budgetMs, Math.max(0, Date.now() - wait.sinceMs))
-          const line = firstByteTimeoutLine(wait, elapsedMs)
-          logForDebugging(`first-byte budget fired: ${line}`, { level: 'warn' })
-          throw new APIConnectionTimeoutError({
-            message: line,
-            ...(requestDeadline ? { requestDeadline: true } : {}),
-          })
+        pass.transportSawByte = false
+        pass.firstByte.wait = wait
+        options.onWait?.(wait)
+
+        if (!options.agentId) {
+          noteRunPhase('dispatch')
         }
-        noteMessageEffortRefusal(params.messages, error)
-        throw error
+
+        const clientRequestId = firstParty ? randomUUID() : undefined
+        call.clientRequestId = clientRequestId
+
+        try {
+          const {
+            data: streamData,
+            response,
+            request_id,
+          } = await client.beta.messages
+            .create(
+              {
+                ...params,
+                stream: true,
+              },
+              {
+                signal,
+                timeout: budgetMs,
+                fetchOptions: streamActivityFetchOptions(() => {
+                  pass.transportSawByte = true
+                  pass.noteTransportActivity?.()
+                }),
+                ...(clientRequestId !== undefined
+                  ? { headers: { [CLIENT_REQUEST_ID_HEADER]: clientRequestId } }
+                  : {}),
+              },
+            )
+            .withResponse()
+          options.onWait?.(null)
+          call.streamResponse = response
+          call.streamRequestId = request_id
+          if (isTurnOwningQuerySource(options.querySource)) {
+            noteRequestOnWire(rosterOwnerKey)
+          }
+          noteStrictAccepted(options.strictTool, flagged, firstParty)
+          return streamData
+        } catch (error) {
+          if (isFirstByteTimeout(error) && !signal.aborted) {
+            const requestDeadline =
+              isRecord(error) && error.requestDeadline === true
+            const elapsedMs = requestDeadline
+              ? budgetMs
+              : Math.min(budgetMs, Math.max(0, Date.now() - wait.sinceMs))
+            const line = firstByteTimeoutLine(wait, elapsedMs)
+            logForDebugging(`first-byte budget fired: ${line}`, { level: 'warn' })
+            throw new APIConnectionTimeoutError({
+              message: line,
+              ...(requestDeadline ? { requestDeadline: true } : {}),
+            })
+          }
+          const asked = options.strictTool
+          if (!signal.aborted && strictResendOwed(asked, flagged, error, firstParty)) {
+            logForDebugging(
+              `strict tool arguments: the request that carried the flag was refused (${errorMessage(error)}); it goes out once more without the flag and its header`,
+              { level: 'warn' },
+            )
+            let stream: AnthropicStream
+            try {
+              stream = await send(true)
+            } catch (second) {
+              noteStrictResend(asked, options.model, error, { accepted: false, error: second })
+              throw second
+            }
+            noteStrictResend(asked, options.model, error, { accepted: true })
+            return stream
+          }
+          noteMessageEffortRefusal(params.messages, error)
+          throw error
+        }
       }
+      return await send(false)
     },
     {
       model: options.model,

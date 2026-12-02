@@ -34,6 +34,11 @@ import { recordCrewStart } from '../../../crew/crew-start/crewStart.js'
 import { runForegroundCrewmateExecution, type ForegroundCrewmateMetadata } from '../foregroundExecution.js'
 import { resolveCrewmateTools, runAsyncCrewmateLifecycle } from '../crewmateLifecycle.js'
 import { getSchemaBoundStructuredOutputTool } from '../../structured-output/StructuredOutputTool.js'
+import { resolveStructuredContract, type StructuredContract } from '../../structured-output/contract.js'
+import { outcomeDrawingOf } from '../../../crew/crewmates/crewmateTranscriptReader.js'
+import { foldReconcilerOf } from '../../../crew/fold/door.js'
+import { foldLaneAtSettle, laneAskOf } from '../laneSettle.js'
+import { briefWithPayloads } from '../../send-message/crewAddress.js'
 import { buildFrozenWorktreeNotice } from '../frozenWorktreeNotice.js'
 import { buildWorktreePrepareNotice } from '../worktreePrepareNotice.js'
 import type { AgentDefinition } from '../../../crew/agents/agentDefinition.js'
@@ -130,6 +135,9 @@ export async function crewmateToolCall(
     throw new Error(authority.reason)
   }
 
+  const brief = await briefWithPayloads(input.prompt, input.payloads, context)
+  if (!brief.ok) throw new Error(`Crewmate dispatch refused: ${brief.reason}. Nothing was launched.`)
+
   const typedModel = input.model
   const matchedModel = typedModel ? matchReachableModelName(typedModel, 'pass') : null
   if (matchedModel !== null && (matchedModel.kind === 'ambiguous' || matchedModel.kind === 'none')) {
@@ -186,7 +194,7 @@ export async function crewmateToolCall(
 
   if (agentDef.color) setAgentColor(agentDef.agentType, agentDef.color)
 
-  let promptMessages: Message[] = [createUserMessage({ content: input.prompt })]
+  let promptMessages: Message[] = [createUserMessage({ content: brief.prompt })]
   let systemPromptOverride: string[] | undefined
 
   const crewmateTools = resolveCrewmateTools(
@@ -203,6 +211,9 @@ export async function crewmateToolCall(
 
   if (input.review_receipt !== undefined && (!input.worktree_at || plan.isolation !== 'worktree' || input.cwd !== undefined)) {
     throw new Error('review_receipt requires worktree_at with worktree isolation, without a cwd override: a review reads a frozen worktree and writes one receipt.')
+  }
+  if (input.merge_back === true && (plan.isolation !== 'worktree' || input.worktree_at !== undefined)) {
+    throw new Error("merge_back needs isolation: 'worktree' without worktree_at: it folds a lane's own work, and a frozen worktree has none.")
   }
 
   if (plan.isolation === 'worktree') {
@@ -275,6 +286,7 @@ export async function crewmateToolCall(
     model: plan.model,
   })
 
+  const rootSetAppState = context.setAppStateForTasks ?? context.setAppState
   let cleanupDone = false
   const cleanupWorktreeIfNeeded = async (): Promise<{
     worktreePath?: string
@@ -286,17 +298,29 @@ export async function crewmateToolCall(
     await worktreeInfo.ready
     try {
       if (worktreeInfo.gitRoot !== undefined) await unlockCrewmateWorktree(worktreeInfo.worktreePath, worktreeInfo.gitRoot)
-      const leftover = await crewWorktreeLeftoverOf(
-        {
-          name: input.name ?? input.description,
-          path: worktreeInfo.worktreePath,
-          ...(worktreeInfo.worktreeBranch !== undefined ? { branch: worktreeInfo.worktreeBranch } : {}),
-          ...(worktreeInfo.gitRoot !== undefined ? { gitRoot: worktreeInfo.gitRoot } : {}),
-        },
-        Date.now(),
+      let settledAs: string | undefined
+      rootSetAppState(prev => {
+        settledAs = prev.tasks?.[earlyAgentId]?.status
+        return prev
+      })
+      const lane = laneAskOf(input)
+      const folded = await foldLaneAtSettle(
+        { agentId: earlyAgentId, worktreePath: worktreeInfo.worktreePath, completed: settledAs === 'completed', name: input.name ?? input.description, ...(lane !== undefined ? { ask: lane } : {}) },
+        { reconcile: foldReconcilerOf(context, canUseTool, parentAssistantMessage) },
       )
-      noteCrewWorktreeLeftover(leftover)
-      logForDebugging(`AgentTool: worktree kept (${leftover.state}): ${leftover.detail}`)
+      if (!folded) {
+        const leftover = await crewWorktreeLeftoverOf(
+          {
+            name: input.name ?? input.description,
+            path: worktreeInfo.worktreePath,
+            ...(worktreeInfo.worktreeBranch !== undefined ? { branch: worktreeInfo.worktreeBranch } : {}),
+            ...(worktreeInfo.gitRoot !== undefined ? { gitRoot: worktreeInfo.gitRoot } : {}),
+          },
+          Date.now(),
+        )
+        noteCrewWorktreeLeftover(leftover)
+        logForDebugging(`AgentTool: worktree kept (${leftover.state}): ${leftover.detail}`)
+      }
     } catch (error) {
       logForDebugging(`AgentTool: the worktree's leftover could not be read: ${errorMessage(error)}`)
     }
@@ -308,8 +332,6 @@ export async function crewmateToolCall(
     }
   }
 
-  const rootSetAppState = context.setAppStateForTasks ?? context.setAppState
-
   const model = modelWord
   const modelForRunLoop = engineDispatch ? plan.model : model
 
@@ -319,8 +341,7 @@ export async function crewmateToolCall(
 
   const querySource = getQuerySourceForAgent(agentDef.agentType, isBuiltInAgent(agentDef))
 
-  const definitionSchema = (agentDef as { outputSchema?: Record<string, unknown> }).outputSchema
-  const structuredOutputSpec = structuredOutputSpecOf(input, definitionSchema)
+  const structuredOutputSpec = structuredOutputSpecOf(input, agentDef, crewmateTools.length)
 
   const metadata = metadataOf(input, plan, agentDef, startTime, metadataIsAsync, structuredOutputSpec)
 
@@ -392,18 +413,16 @@ export async function crewmateToolCall(
   }
 }
 
-function structuredOutputSpecOf(input: CrewmateToolInput, definitionSchema: Record<string, unknown> | undefined) {
-  const schema = input.output_schema ?? definitionSchema
-  if (schema === undefined) return undefined
-  const bound = getSchemaBoundStructuredOutputTool(schema)
+function structuredOutputSpecOf(input: CrewmateToolInput, definition: AgentDefinition, rosterSize: number): StructuredContract | undefined {
+  const contract = resolveStructuredContract(input, definition)
+  if (contract.source === 'built-in' && rosterSize === 0) return undefined
+  const bound = getSchemaBoundStructuredOutputTool(contract.schema)
   if (!bound.ok) {
-    throw new Error(`output_schema is not a valid JSON Schema: ${bound.error}`)
+    const named = contract.source === 'agent-definition' ? `outputSchema of crewmate type '${definition.agentType}'` : 'output_schema'
+    throw new Error(`${named} is not a valid JSON Schema: ${bound.error}`)
   }
-  return {
-    schema,
-    mode: input.schema_mode ?? ('permissive' as const),
-    source: input.output_schema !== undefined ? ('dispatch' as const) : ('agent-definition' as const),
-  }
+  const draws = outcomeDrawingOf(contract.source, definition.agentType)
+  return draws === undefined ? contract : { ...contract, draws }
 }
 
 function metadataOf(input: CrewmateToolInput, plan: CrewmateLaunchPlan, agentDef: AgentDefinition, startTime: number, metadataIsAsync: boolean, structuredOutputSpec: ReturnType<typeof structuredOutputSpecOf>): ForegroundCrewmateMetadata {
@@ -415,7 +434,7 @@ function metadataOf(input: CrewmateToolInput, plan: CrewmateLaunchPlan, agentDef
     agentType: agentDef.agentType,
     isAsync: metadataIsAsync,
     ...(structuredOutputSpec
-      ? { structuredSpec: { mode: structuredOutputSpec.mode, source: structuredOutputSpec.source } }
+      ? { structuredSpec: { mode: structuredOutputSpec.mode, source: structuredOutputSpec.source, ...(structuredOutputSpec.draws !== undefined ? { draws: structuredOutputSpec.draws } : {}) } }
       : {}),
   }
 }
@@ -426,6 +445,7 @@ function runCrewmateParamsOf({ agentDef, promptMessages, context, canUseTool, pl
   workerTools: ReturnType<typeof resolveCrewmateTools>; worktreeInfo: Awaited<ReturnType<typeof createCrewmateWorktree>> | undefined; launchDirectory: string | undefined
   startTime: number; earlyAgentId: AgentId; rootSetAppState: ToolUseContext['setAppState']
 }): RunCrewmateParams {
+  const lane = laneAskOf(input)
   return {
     agentDefinition: agentDef,
     seat: CREWMATE_SEAT,
@@ -446,6 +466,7 @@ function runCrewmateParamsOf({ agentDef, promptMessages, context, canUseTool, pl
     ...(worktreeInfo ? { worktreePath: worktreeInfo.worktreePath } : {}),
     ...(worktreeInfo === undefined && launchDirectory !== undefined ? { cwd: launchDirectory } : {}),
     ...(input.review_receipt !== undefined ? { reviewReceipt: input.review_receipt } : {}),
+    ...(lane !== undefined ? { lane } : {}),
     description: input.description,
     ...(input.name ? { name: input.name } : {}),
     ...(input.team ? { team: input.team } : {}),

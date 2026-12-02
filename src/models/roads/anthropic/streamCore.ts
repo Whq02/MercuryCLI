@@ -55,6 +55,7 @@ import type { RefusedToolCall } from '../../../engine/message-shapes/message.js'
 import type { RequestWaitV1 } from '../streamIdleBudget.js'
 import { captureModelRefusalRequest, type ModelRefusalRequest } from './modelRefusal.js'
 import { anthropicEffortWireFact } from './requestParams.js'
+import type { StrictToolAsk, ToolChoiceVerdict } from '../toolRules.js'
 type BetaToolChoiceAuto = Extract<BetaMessageStreamParams['tool_choice'], { type: 'auto' }>
 type BetaToolChoiceTool = Extract<BetaMessageStreamParams['tool_choice'], { type: 'tool' }>
 type BetaToolChoiceNone = Extract<BetaMessageStreamParams['tool_choice'], { type: 'none' }>
@@ -95,6 +96,8 @@ export type Options = {
   skipCacheWrite?: boolean
   outputFormat?: JsonOutputFormat
   toolChoice?: BetaToolChoiceAuto | BetaToolChoiceTool | BetaToolChoiceNone
+  onToolChoiceSettled?: (verdict: ToolChoiceVerdict) => void
+  strictTool?: StrictToolAsk
   extraToolSchemas?: ApiToolUnion[]
   nativeWebSearch?: NativeWebSearchRequest
   onWait?: (wait: RequestWaitV1 | null) => void
@@ -363,6 +366,7 @@ function* streamOneEvent(
           },
         ])
         refusedMessage.refusedToolCalls = [cutCall]
+        refusedMessage.roadNote = true
         ctx.stoppedBlockIndices.add(part.index)
         ctx.newMessages.push(refusedMessage)
         yield refusedMessage

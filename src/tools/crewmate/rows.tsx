@@ -34,6 +34,9 @@ import {
 } from '../../engine/connector/crewFacts.js'
 import type { CrewmateToolOutput } from './CrewmateTool.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { closeNoteRowsOf } from '../../crew/crewmates/crewmateTranscriptReader.js'
+import { countsAsToolUse } from '../../engine/tasks/local-agent/crewmateTask.js'
+import type { OutcomeDrawing } from '../structured-output/contract.js'
 
 function ExpandHint({ parens }: { parens?: boolean }): React.ReactNode {
   return (
@@ -54,6 +57,7 @@ type CrewmateProgressData = {
   message?: AssistantMessage | NormalizedUserMessage
   prompt?: string
   agentId?: string
+  outcomeDrawing?: OutcomeDrawing
 }
 
 type CrewmateUiInput = {
@@ -90,24 +94,30 @@ function hasProgressMessage(
   return Boolean(data && data.message)
 }
 
-function messagesOf(progressMessages: readonly ProgressMessage[]): Array<{
-  progress: ProgressMessage
-  data: CrewmateProgressDataWithMessage
-}> {
-  const rows: Array<{ progress: ProgressMessage; data: CrewmateProgressDataWithMessage }> =
-    []
+type ProgressRow = { progress: ProgressMessage; data: CrewmateProgressDataWithMessage }
+
+function messagesOf(progressMessages: readonly ProgressMessage[]): ProgressRow[] {
+  const rows: ProgressRow[] = []
   for (const progress of progressMessages) {
     const data = (progress as { data?: CrewmateProgressData }).data
     if (!hasProgressMessage(data)) continue
     rows.push({ progress, data })
   }
-  return rows
+  return closeNoteRowsOf(rows, rows.find(row => row.data.outcomeDrawing !== undefined)?.data.outcomeDrawing, {
+    of: row => row.data.message,
+    with: (row, message) => ({ ...row, data: { ...row.data, message } }),
+  })
 }
 
-function displayRows(progressMessages: readonly ProgressMessage[]) {
-  return messagesOf(progressMessages).filter(
-    row => row.data.message!.type !== 'user',
-  )
+function displayRowsOf(rows: readonly ProgressRow[]): ProgressRow[] {
+  return rows.filter(row => row.data.message.type !== 'user')
+}
+
+function hiddenToolUsesIn(display: readonly ProgressRow[]): number {
+  if (display.length <= VISIBLE_TAIL) return 0
+  return display
+    .slice(0, display.length - VISIBLE_TAIL)
+    .filter(row => hasToolUseBlock(row.data.message)).length
 }
 
 function latestTokenTotal(
@@ -217,13 +227,14 @@ function hasToolUseBlock(
 function countAssistantToolUses(
   rows: ReadonlyArray<{ data: CrewmateProgressDataWithMessage }>,
 ): number {
+  const builtInOutcome = rows.some(row => row.data.outcomeDrawing !== undefined)
   let count = 0
   for (const row of rows) {
     if (row.data.message.type !== 'assistant') continue
     const content = row.data.message.message.content
     if (!Array.isArray(content)) continue
     for (const block of content) {
-      if (block.type === 'tool_use') count++
+      if (block.type === 'tool_use' && countsAsToolUse(block.name, builtInOutcome)) count++
     }
   }
   return count
@@ -246,11 +257,7 @@ export function hiddenCrewmateToolUses(
   tools: Tools,
 ): number {
   void tools
-  const rows = displayRows(progressMessages)
-  if (rows.length <= VISIBLE_TAIL) return 0
-  return rows
-    .slice(0, rows.length - VISIBLE_TAIL)
-    .filter(row => hasToolUseBlock(row.data.message)).length
+  return hiddenToolUsesIn(displayRowsOf(messagesOf(progressMessages)))
 }
 
 const VISIBLE_TAIL = 3
@@ -303,12 +310,10 @@ export function renderToolUseProgressMessage(
     )
   }
 
-  const allDisplay = displayRows(progressMessages)
+  const allDisplay = displayRowsOf(allMessages)
   const showAll = Boolean(options.isTranscriptMode || options.verbose)
   const visible = showAll ? allDisplay : allDisplay.slice(-VISIBLE_TAIL)
-  const hiddenToolUseCount = showAll
-    ? 0
-    : hiddenCrewmateToolUses(progressMessages, options.tools)
+  const hiddenToolUseCount = showAll ? 0 : hiddenToolUsesIn(allDisplay)
 
   if (visible.length === 0) {
     return (
@@ -436,10 +441,8 @@ export function renderToolResultMessage(
     typeof data.prompt === 'string' && data.prompt !== ''
       ? data.prompt
       : firstProgressPrompt(progressMessages)
-  const allMessages = messagesOf(progressMessages)
-  const transcriptRows = options.isTranscriptMode
-    ? displayRows(progressMessages)
-    : []
+  const allMessages = options.isTranscriptMode ? messagesOf(progressMessages) : []
+  const transcriptRows = displayRowsOf(allMessages)
   const transcriptLookups =
     transcriptRows.length > 0
       ? buildNestedLookups(

@@ -49,12 +49,13 @@ const VALID_BLOCK = '<structured status="valid">\n{"function_name":"compute_201"
 const E3 = '<structured status="missing">\nThe crewmate never called StructuredOutput, so nothing below was checked against your schema. Check any value you take from its prose before relying on it, or launch the crewmate again and require the answer through StructuredOutput.\n</structured>'
 const E4 = '<structured status="invalid">\nThe crewmate\'s last StructuredOutput call failed your schema (/def_line: must be integer), so nothing below was checked against it. Check any value you take from its prose before relying on it, or launch the crewmate again with that rule stated in its prompt.\n</structured>'
 const E4_BARE = '<structured status="invalid">\nThe crewmate\'s last StructuredOutput call failed your schema, so nothing below was checked against it. Check any value you take from its prose before relying on it, or launch the crewmate again with your schema\'s rules stated in its prompt.\n</structured>'
-const E5 = '<structured status="missing">\nThe crewmate never called StructuredOutput, and schema_mode "strict" fails the call without a payload. Launch the crewmate again and require the answer through StructuredOutput, or omit schema_mode to accept its prose.\n</structured>'
-const E6 = '<structured status="invalid">\nThe crewmate\'s last StructuredOutput call failed your schema (/def_line: must be integer), and schema_mode "strict" fails the call without a valid payload. Launch the crewmate again with that rule stated in its prompt, or omit schema_mode to accept its prose.\n</structured>'
-const OUTPUT_SCHEMA_WORDS = 'JSON Schema for the final answer. The result carries the checked JSON with status valid, missing or invalid; valid means schema-valid, not independently verified.'
-const SCHEMA_MODE_WORDS = 'With output_schema: \'strict\' fails the call when none passed; \'permissive\' (default) returns the prose under status "missing" or "invalid".'
+const E5 = '<structured status="missing">\nThe crewmate never called StructuredOutput, and schema_mode "strict" fails the call without a payload. Launch the crewmate again and require the answer through StructuredOutput, or pass schema_mode "permissive" to accept its prose.\n</structured>'
+const E6 = '<structured status="invalid">\nThe crewmate\'s last StructuredOutput call failed your schema (/def_line: must be integer), and schema_mode "strict" fails the call without a valid payload. Launch the crewmate again with that rule stated in its prompt, or pass schema_mode "permissive" to accept its prose.\n</structured>'
+const OUTPUT_SCHEMA_WORDS = "JSON Schema for the final answer; it overrides the agent definition's outputSchema. The result carries the checked JSON with status valid, repaired (valid after a repair turn), missing or invalid; valid means schema-valid, not independently verified."
+const SCHEMA_MODE_WORDS = '\'strict\' (default with a schema from this call or the agent definition) fails the call when no payload passed after two repair turns; \'permissive\' returns the prose under status "missing" or "invalid".'
 const USAGE_NOTE = 'Treat the crewmate\'s prose as a claim to verify, not a fact: spot-check load-bearing results with a diff, a render, or a test before relying on them. A status="valid" payload passed your schema: use it without re-reading what the crewmate read, and require evidence as a field when a value needs it.'
 const AGENT_ID = 'acq4kdds9'
+const ADDRESS_LINE = `Typed result: mercury://agent/${AGENT_ID}/<json-pointer> reads one field of it.`
 const TRAILER_CURRENT = `agentId: ${AGENT_ID} (internal — do not mention it to the user). To continue this crewmate, use ResumeCrewmate addressed to that id.\n<usage>total_tokens: 867\ntool_uses: 4\nduration_ms: 8928</usage>`
 
 const settled = (over: Record<string, unknown>): Record<string, unknown> => ({
@@ -77,10 +78,10 @@ const miss = (error: string, mode: 'permissive' | 'strict', over: Record<string,
     ...over,
   })
 
-section('1. valid, scout — the block first, the prose after, nothing else', 'what to change: agentToolResultBlock in src/tools/crewmate/call/resultBlock.ts (block order and the structured block) and structuredResultBlock in src/tools/crewmate/crewmateLifecycle.ts')
+section('1. valid, scout — the block first, the prose after, then the one line naming where the typed result is read', 'what to change: agentToolResultBlock in src/tools/crewmate/call/resultBlock.ts (block order and the structured block) and structuredResultBlock in src/tools/crewmate/structuredResult.ts')
 {
   const mapped = map(valid(), 't1')
-  check('a scout result carries two blocks', mapped.content.length === 2, JSON.stringify(texts(mapped)).slice(0, 300))
+  check('a scout result carries three blocks, the last naming where the typed result is read', mapped.content.length === 3 && mapped.content[2]?.text === ADDRESS_LINE, JSON.stringify(texts(mapped).map(text => text.slice(0, 90))))
   check('the first block is the structured block, the JSON on one line', mapped.content[0]?.text === VALID_BLOCK, show(mapped.content[0]?.text))
   check('the second block is the prose, unchanged', mapped.content[1]?.text === PROSE)
   check('is_error is absent', mapped.is_error !== true)
@@ -95,7 +96,7 @@ section('2. valid, crewmate — the block, the prose, the trailer', 'what to cha
   check('is_error is absent', mapped.is_error !== true)
 }
 
-section('3. data, not text — the middle line parses back to the payload; the closing tag inside a string is escaped', 'what to change: the JSON line and the closing-tag escape in structuredResultBlock, src/tools/crewmate/crewmateLifecycle.ts')
+section('3. data, not text — the middle line parses back to the payload; the closing tag inside a string is escaped', 'what to change: the JSON line and the closing-tag escape in structuredResultBlock, src/tools/crewmate/structuredResult.ts')
 {
   const mapped = map(valid(), 't3')
   const middle = (mapped.content[0]?.text ?? '').split('\n')[1] ?? ''
@@ -120,7 +121,7 @@ section('3. data, not text — the middle line parses back to the payload; the c
   check('the block is exactly three lines', lines.length === 3 && lines[0] === '<structured status="valid">' && lines[2] === '</structured>', JSON.stringify(lines))
 }
 
-section('4. misses are named — E3 to E6, is_error as today', 'what to change: the miss sentences in structuredMissWords (src/tools/crewmate/crewmateLifecycle.ts) or the is_error and failure trailer in agentToolResultBlock (src/tools/crewmate/call/resultBlock.ts), or update the E3 to E6 constants at the top of this proof if the wording was changed on purpose')
+section('4. misses are named — E3 to E6, is_error as today', 'what to change: the miss sentences in structuredMissWords (src/tools/crewmate/structuredResult.ts) or the is_error and failure trailer in agentToolResultBlock (src/tools/crewmate/call/resultBlock.ts), or update the E3 to E6 constants at the top of this proof if the wording was changed on purpose')
 {
   const e3 = map(miss(NO_STRUCTURED_YIELD, 'permissive'), 't4a')
   check('permissive, no call: the first block is E3', e3.content[0]?.text === E3, show(e3.content[0]?.text))
@@ -161,7 +162,7 @@ const transcript = (finalRound: 'valid' | 'invalid' | 'invalid-long' | 'none'): 
 }
 const spec = { structuredSpec: { mode: 'permissive' as const, source: 'dispatch' as const } }
 
-section('5. the issue words are recorded — the validator\'s words after the unchanged prefix, no data', 'what to change: finalizeAgentTool in src/tools/crewmate/crewmateLifecycle.ts (the structured error it records, and the 300-character cap SCHEMA_ISSUE_WORDS_CAP)')
+section('5. the issue words are recorded — the validator\'s words after the unchanged prefix, no data', 'what to change: structuredFactsOf in src/tools/crewmate/structuredResult.ts (the structured error it records, and the 300-character cap SCHEMA_ISSUE_WORDS_CAP)')
 {
   const errored = utils.finalizeCrewmateTool(transcript('invalid'), 'a5', { ...META, ...spec })
   check('structured.error is the prefix, a colon, the validator\'s words', errored.structured?.error === `${FAILED_STRUCTURED_YIELD}: ${ISSUE}`, JSON.stringify(errored.structured))
@@ -188,7 +189,7 @@ section('7. the SDK host\'s string — the row\'s output begins with the block',
 {
   const output = toolResultText(map(valid(), 't7').content)
   check('toolResultText of a valid scout result starts with the block and a newline', output.startsWith(`${VALID_BLOCK}\n`), JSON.stringify(output.slice(0, 120)))
-  check('…and the prose follows it whole', output === `${VALID_BLOCK}\n${PROSE}`)
+  check('…and the prose follows it whole, then the address line', output === `${VALID_BLOCK}\n${PROSE}\n${ADDRESS_LINE}`)
 }
 
 section('8. background — the completion notice carries the block between the summary and the result', 'what to change: enqueueAgentNotification in src/engine/tasks/local-agent/crewmateTask.tsx (structuredSection must sit between </summary> and <result>)')
@@ -229,7 +230,7 @@ section('9. the words — the two field descriptions and the usage note', 'what 
   check('the old sentence is gone', !prompt.includes('Treat the agent\'s output as a claim to verify'))
 }
 
-section('10. hooks see the same keys — {data, source, mode} on a hit, {error, source, mode} on a miss', 'what to change: the key order of the structured object that finalizeAgentTool builds in src/tools/crewmate/crewmateLifecycle.ts')
+section('10. hooks see the same keys — {data, source, mode} on a hit, {error, source, mode} on a miss', 'what to change: the key order of the structured object that structuredFactsOf builds in src/tools/crewmate/structuredResult.ts')
 {
   const hit = utils.finalizeCrewmateTool(transcript('valid'), 'a10', { ...META, ...spec })
   check('a hit records data, source, mode in that order', JSON.stringify(Object.keys(hit.structured ?? {})) === '["data","source","mode"]', JSON.stringify(Object.keys(hit.structured ?? {})))

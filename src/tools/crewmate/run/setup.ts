@@ -194,7 +194,7 @@ export function childContextOf({
   return { childContext, thinkingOverride }
 }
 
-type RecordNeeds = Pick<RunCrewmateParams, 'model' | 'effortOverride' | 'agentDefinition' | 'worktreePath' | 'cwd' | 'description' | 'name' | 'launchedAt' | 'structuredOutputSpec'> & {
+type RecordNeeds = Pick<RunCrewmateParams, 'model' | 'effortOverride' | 'agentDefinition' | 'worktreePath' | 'cwd' | 'description' | 'name' | 'launchedAt' | 'lane' | 'structuredOutputSpec'> & {
   latestRecord: Parameters<typeof recordAtRunStart>[0]
   swarm: boolean
   swarmWords: ReturnType<typeof swarmBrief>
@@ -204,7 +204,7 @@ type RecordNeeds = Pick<RunCrewmateParams, 'model' | 'effortOverride' | 'agentDe
   resolvedEffort: ReturnType<typeof resolveCrewmateEffort>
 }
 
-export function runStartRecordOf({ latestRecord, model, effortOverride, agentDefinition, swarm, worktreePath, cwd, description, name, launchedAt, swarmWords, thinkingOverride, structuredOutputSpec, instructionCapture, resolvedAgentModel, resolvedEffort }: RecordNeeds) {
+export function runStartRecordOf({ latestRecord, model, effortOverride, agentDefinition, swarm, worktreePath, cwd, description, name, launchedAt, lane, swarmWords, thinkingOverride, structuredOutputSpec, instructionCapture, resolvedAgentModel, resolvedEffort }: RecordNeeds) {
   return recordAtRunStart(latestRecord, { model, effortOverride }, {
     fresh: {
       agentType: agentDefinition.agentType,
@@ -214,6 +214,7 @@ export function runStartRecordOf({ latestRecord, model, effortOverride, agentDef
       ...(description ? { description } : {}),
       ...(name ? { name } : {}),
       ...(launchedAt !== undefined ? { launchedAt } : {}),
+      ...(lane !== undefined ? { lane } : {}),
       ...(swarmWords !== null ? { swarmBrief: swarmWords } : {}),
       thinkingConfig: thinkingOverride.thinkingConfig,
       ...(structuredOutputSpec ? { structuredOutputSpec } : {}),

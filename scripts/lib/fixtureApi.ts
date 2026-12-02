@@ -25,6 +25,89 @@ export function isHandoffRequest(request: { body: unknown; raw?: string }): bool
   return (request.raw ?? JSON.stringify(request.body ?? null)).includes(HANDOFF_ASK_MARK)
 }
 
+const REPAIR_ASK_HEAD = 'StructuredOutput repair '
+const REPAIR_TOOL = 'StructuredOutput'
+type RepairBlock = { type?: string; text?: string; tool_use_id?: string }
+type RepairItem = { role?: string; content?: unknown }
+
+function textsOfItem(item: RepairItem | undefined): string[] {
+  if (item === undefined) return []
+  if (typeof item.content === 'string') return [item.content]
+  return Array.isArray(item.content) ? (item.content as RepairBlock[]).flatMap(block => (block.type === 'text' && typeof block.text === 'string' ? [block.text] : [])) : []
+}
+
+function minimalInstanceOf(schema: unknown, depth = 0): unknown {
+  if (typeof schema !== 'object' || schema === null || depth > 8) return null
+  const rule = schema as Record<string, unknown>
+  if ('const' in rule) return rule.const
+  if (Array.isArray(rule.enum) && rule.enum.length > 0) return rule.enum[0]
+  for (const key of ['anyOf', 'oneOf']) {
+    const choices = rule[key]
+    if (Array.isArray(choices) && choices.length > 0) return minimalInstanceOf(choices[0], depth + 1)
+  }
+  const type = Array.isArray(rule.type) ? rule.type[0] : rule.type
+  if (type === 'object' || (type === undefined && rule.properties !== undefined)) {
+    const properties = (rule.properties ?? {}) as Record<string, unknown>
+    return Object.fromEntries(((rule.required ?? []) as string[]).map(name => [name, minimalInstanceOf(properties[name], depth + 1)]))
+  }
+  if (type === 'array') return Array.from({ length: Number(rule.minItems ?? 0) }, () => minimalInstanceOf(rule.items, depth + 1))
+  if (type === 'string') return 'x'.repeat(Number(rule.minLength ?? 0))
+  if (type === 'integer' || type === 'number') return Number(rule.minimum ?? 0)
+  if (type === 'boolean') return false
+  return null
+}
+
+function reportBefore(items: RepairItem[]): string {
+  for (let at = items.length - 1; at >= 0; at--) {
+    if (items[at]!.role !== 'assistant') continue
+    const said = textsOfItem(items[at]).join('').trim()
+    if (said !== '') return said
+  }
+  return ''
+}
+
+const CONTRACT_LINE = `call ${REPAIR_TOOL} once as your last step`
+type OutcomeRequest = { system?: unknown; messages?: RepairItem[]; tools?: Array<{ name?: string; input_schema?: unknown }> }
+
+function smallestCallOf(request: OutcomeRequest | null, report: string): Record<string, unknown> | null {
+  const tool = request?.tools?.find(offered => offered.name === REPAIR_TOOL)
+  if (tool === undefined) return null
+  const call = minimalInstanceOf(tool.input_schema)
+  if (typeof call !== 'object' || call === null) return null
+  const answer = call as Record<string, unknown>
+  if (typeof answer.summary === 'string') answer.summary = report.slice(0, 500)
+  return answer
+}
+
+function calledInThisRun(items: RepairItem[]): boolean {
+  for (let at = items.length - 1; at >= 0; at--) {
+    const item = items[at]!
+    if (item.role === 'user' && textsOfItem(item).some(text => !text.trimStart().startsWith('<system-reminder>'))) return false
+    if (item.role === 'assistant' && Array.isArray(item.content) && (item.content as Array<{ type?: string; name?: string }>).some(block => block.type === 'tool_use' && block.name === REPAIR_TOOL)) return true
+  }
+  return false
+}
+
+export function compliantRepairOf(body: unknown, repairCallIds: ReadonlySet<string>): { call: Record<string, unknown> } | { closing: string } | null {
+  const request = body as OutcomeRequest | null
+  const items = Array.isArray(request?.messages) ? request.messages : []
+  const last = items.at(-1)
+  if (last?.role !== 'user') return null
+  const spoken = textsOfItem(last).filter(text => !text.trimStart().startsWith('<system-reminder>'))
+  if (Array.isArray(last.content) && (last.content as RepairBlock[]).some(block => block.type === 'tool_result' && repairCallIds.has(String(block.tool_use_id)))) return spoken.length > 0 ? null : { closing: reportBefore(items) }
+  if (!spoken.some(text => text.trimStart().startsWith(REPAIR_ASK_HEAD))) return null
+  const call = smallestCallOf(request, reportBefore(items))
+  return call === null ? null : { call }
+}
+
+export function compliantCallBeside(body: unknown, prose: string): Record<string, unknown> | null {
+  const request = body as OutcomeRequest | null
+  const system = typeof request?.system === 'string' ? request.system : Array.isArray(request?.system) ? (request.system as RepairBlock[]).map(block => block.text ?? '').join('\n') : ''
+  if (!system.includes(CONTRACT_LINE) || prose.trim() === '') return null
+  if (calledInThisRun(Array.isArray(request?.messages) ? request.messages : [])) return null
+  return smallestCallOf(request, prose)
+}
+
 type ScriptedTurnBody =
   | {
       kind: 'text'
@@ -69,7 +152,7 @@ type ScriptedTurnBody =
       firstChunkDelayMs?: number
       usage?: FixtureUsage
       model?: string
-      tools?: { name: string; input: Record<string, unknown>; id?: string }[]
+      tools?: { name: string; input: Record<string, unknown>; id?: string; rawInput?: string }[]
     }
 
 export interface CapturedRequest {
@@ -172,6 +255,7 @@ function toolUseBlocks(
   name: string,
   input: Record<string, unknown>,
   index: number,
+  rawInput?: string,
 ): string {
   return (
     sseEvent('content_block_start', {
@@ -182,7 +266,7 @@ function toolUseBlocks(
     sseEvent('content_block_delta', {
       type: 'content_block_delta',
       index,
-      delta: { type: 'input_json_delta', partial_json: JSON.stringify(input) },
+      delta: { type: 'input_json_delta', partial_json: rawInput ?? JSON.stringify(input) },
     }) +
     sseEvent('content_block_stop', { type: 'content_block_stop', index })
   )
@@ -450,9 +534,11 @@ export async function startFixtureApi(
     messageHeaders?: Record<string, string>
     jsonForNonStream?: boolean
     captureAllHeaders?: boolean
+    repairAsks?: 'script'
   },
 ): Promise<FixtureApi> {
   const queue = [...turns]
+  const repairCallIds = new Set<string>()
   const requests: CapturedRequest[] = []
   const usage: UsageEndpointControl = { mode: 'ok', status: 500, payload: () => ({}) }
   const usageRequests: FixtureApi['usageRequests'] = []
@@ -582,11 +668,25 @@ export async function startFixtureApi(
         (candidate.whenModel === undefined || requestedModel.includes(candidate.whenModel)) &&
         (candidate.whenBody === undefined || bodyText.includes(candidate.whenBody)) &&
         (candidate.whenSaid === undefined || bodyText.includes(saidBlock(candidate.whenSaid)))
-      let pick = queue.findIndex(candidate => gated(candidate) && admits(candidate))
-      if (pick === -1) {
+      const repair = opts?.repairAsks === 'script' ? null : compliantRepairOf(body, repairCallIds)
+      let pick = repair !== null ? -1 : queue.findIndex(candidate => gated(candidate) && admits(candidate))
+      if (pick === -1 && repair === null) {
         pick = queue.findIndex(candidate => !gated(candidate))
       }
       let turn = pick === -1 ? undefined : queue.splice(pick, 1)[0]
+      if (repair !== null && 'call' in repair) {
+        const id = `toolu_fixture_repair_${msgSeq}`
+        repairCallIds.add(id)
+        turn = { kind: 'tool_use', name: REPAIR_TOOL, id, input: repair.call, ...(requestedModel !== '' ? { model: requestedModel } : {}) }
+      } else if (repair !== null) {
+        turn = { kind: 'text', text: repair.closing === '' ? 'Done.' : repair.closing, ...(requestedModel !== '' ? { model: requestedModel } : {}) }
+      } else if (opts?.repairAsks !== 'script' && turn !== undefined && turn.kind === 'text' && turn.stopReason === undefined) {
+        const beside = compliantCallBeside(body, turn.text)
+        if (beside !== null) {
+          const id = `toolu_fixture_outcome_${msgSeq}`
+          turn = { kind: 'tool_use', name: REPAIR_TOOL, id, input: beside, preText: turn.text, ...(turn.thinking !== undefined ? { thinking: turn.thinking } : {}), ...(turn.model !== undefined ? { model: turn.model } : {}), ...(turn.usage !== undefined ? { usage: turn.usage } : {}), ...(turn.signature !== undefined ? { signature: turn.signature } : {}), ...(turn.inputTransformations !== undefined ? { inputTransformations: turn.inputTransformations } : {}) }
+        }
+      }
       if (opts?.apiChecks) {
         const refusal = apiRefusalOf(body)
         if (refusal !== null) {
@@ -862,9 +962,9 @@ export async function startFixtureApi(
         const streamTools = turn.tools ?? []
         streamTools.forEach((tool, ti) => {
           const id = tool.id ?? `toolu_fixture_${turnNo}_${ti}`
-          chunks.push({ payload: toolUseBlocks(id, tool.name, tool.input, turn.blocks.length + ti), tool: { name: tool.name, id } })
+          chunks.push({ payload: toolUseBlocks(id, tool.name, tool.input, turn.blocks.length + ti, tool.rawInput), tool: { name: tool.name, id } })
         })
-        const streamStop = streamTools.length > 0 ? 'tool_use' : (turn.stopReason ?? 'end_turn')
+        const streamStop = turn.stopReason ?? (streamTools.length > 0 ? 'tool_use' : 'end_turn')
         const pump = (): void => {
           openResponses.add(res)
           let i = 0

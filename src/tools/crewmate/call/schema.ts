@@ -6,6 +6,7 @@ import { crewmateToolResultSchema } from '../crewmateLifecycle.js'
 import { MERCURY_CREW_AGENT_TYPE } from '../../kit/names/crewmate.js'
 import type { CrewmateToolProgress, ShellProgress } from '../../kit/toolProgress.js'
 import type { describeAgentRuntimeRef } from '../../../models/roads/primaryBackend.js'
+import { CREW_PAYLOADS_BRIEF_WORDS, crewPayloadsField } from '../../../crew/payloads/contracts.js'
 export type Progress = CrewmateToolProgress | ShellProgress
 
 export const BACKGROUND_TASKS_DISABLED = false
@@ -15,6 +16,7 @@ export const DEFAULT_AGENT_TYPE = MERCURY_CREW_AGENT_TYPE
 export type CrewmateToolInput = {
   description: string
   prompt: string
+  payloads?: string[]
   name?: string
   team?: string
   crewmate_type?: string
@@ -26,6 +28,9 @@ export type CrewmateToolInput = {
   worktree_at?: string
   review_receipt?: string
   isolation?: 'worktree'
+  merge_back?: boolean
+  leases?: string[]
+  strict_leases?: boolean
   run_in_background?: boolean
   output_schema?: Record<string, unknown>
   schema_mode?: 'permissive' | 'strict'
@@ -45,6 +50,7 @@ export const inputSchema = lazySchema(() =>
         .describe(
           'Task brief: objective, evidence, boundaries, acceptance criteria and whether to implement or research.',
         ),
+      payloads: crewPayloadsField(CREW_PAYLOADS_BRIEF_WORDS),
       crewmate_type: z
         .string()
         .optional()
@@ -100,6 +106,15 @@ export const inputSchema = lazySchema(() =>
         .string()
         .optional()
         .describe("With isolation 'worktree': commit ref for a detached, frozen worktree."),
+      merge_back: semanticBoolean(z.boolean().optional()).describe(
+        "With isolation 'worktree': true folds the finished lane onto the branch it was cut from, landing only when fold.verifyCmd passes (the result carries the verdict); false keeps the worktree even when fold.auto is on.",
+      ),
+      leases: z.array(z.string()).optional().describe(
+        "Project-relative files, or directories ending in '/', leased to the crewmate before its first turn: it writes in the repository only under them, and another agent's write to them is refused. A path another live holder leases fails the launch, naming the holder.",
+      ),
+      strict_leases: semanticBoolean(z.boolean().optional()).describe(
+        'false: the leases still protect its files, and it may also write elsewhere (default true when leases are given).',
+      ),
       cwd: z.string().optional().describe(CWD_PARAM_DESCRIPTION),
       review_receipt: z
         .string()
@@ -111,13 +126,13 @@ export const inputSchema = lazySchema(() =>
         .record(z.string(), z.unknown())
         .optional()
         .describe(
-          'JSON Schema for the final answer. The result carries the checked JSON with status valid, missing or invalid; valid means schema-valid, not independently verified.',
+          "JSON Schema for the final answer; it overrides the agent definition's outputSchema. The result carries the checked JSON with status valid, repaired (valid after a repair turn), missing or invalid; valid means schema-valid, not independently verified.",
         ),
       schema_mode: z
         .enum(['permissive', 'strict'])
         .optional()
         .describe(
-          'With output_schema: \'strict\' fails the call when none passed; \'permissive\' (default) returns the prose under status "missing" or "invalid".',
+          '\'strict\' (default with a schema from this call or the agent definition) fails the call when no payload passed after two repair turns; \'permissive\' returns the prose under status "missing" or "invalid".',
         ),
     })
     .refine(

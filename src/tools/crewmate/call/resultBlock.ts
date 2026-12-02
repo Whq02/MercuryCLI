@@ -1,10 +1,12 @@
 import { foregroundNotKeptLine } from '../../../engine/tasks/local-agent/launchReceipts.js'
-import { crewWorktreeLeftoverNoted, crewWorktreeReminderTail } from '../../../crew/crewmates/crewWorktreeReminder.js'
+import { crewWorktreeResultLine } from '../../../crew/crewmates/crewWorktreeReminder.js'
 import { RESUME_CREWMATE_TOOL_NAME } from '../../kit/names/resumeCrewmate.js'
-import { PROMOTED_NARRATION_NOTE, structuredResultBlock } from '../crewmateLifecycle.js'
+import { PROMOTED_NARRATION_NOTE } from '../crewmateLifecycle.js'
+import { structuredBlockShown, structuredResultBlock } from '../structuredResult.js'
 import { ONE_SHOT_BUILTIN_AGENT_TYPES } from '../../kit/names/crewmate.js'
 import { envelopeFor } from '../../../crew/agent-results/ingest.js'
-import { formatEnvelopeBlock } from '../../../crew/agent-results/normalize.js'
+import { formatEnvelopeBlock, proseForCaller } from '../../../crew/agent-results/normalize.js'
+import { renderCrewPayloads } from '../../../crew/payloads/contracts.js'
 import type { CrewmateToolOutput } from './schema.js'
 
 function usageBlock(data: {
@@ -22,13 +24,6 @@ function usageBlock(data: {
 
 function continuationHint(agentId: string, name?: string): string {
   return `agentId: ${agentId} (internal — do not mention it to the user). To continue this crewmate, use ${RESUME_CREWMATE_TOOL_NAME} addressed to that id${name ? ` or to its name "${name}"` : ''}.`
-}
-
-function worktreeKeptLine(data: { worktreePath?: string; worktreeBranch?: string }): string | null {
-  if (!data.worktreePath) return null
-  const leftover = crewWorktreeLeftoverNoted(data.worktreePath)
-  const at = [data.worktreeBranch ? `branch ${data.worktreeBranch}` : '', leftover?.head ? `@ ${leftover.head}` : ''].filter(Boolean).join(' ')
-  return `Worktree kept: ${data.worktreePath}${at ? ` (${at})` : ''}${leftover !== null ? ` — ${crewWorktreeReminderTail(leftover, Date.now())}` : ''}`
 }
 
 export function crewmateToolResultBlock(
@@ -63,10 +58,10 @@ export function crewmateToolResultBlock(
   }
 
   const structuredBlocks: Array<{ type: 'text'; text: string }> =
-    output.structured !== undefined ? [{ type: 'text' as const, text: structuredResultBlock(output.structured) }] : []
+    structuredBlockShown(output.structured) ? [{ type: 'text' as const, text: structuredResultBlock(output.structured) }] : []
 
   if (output.status === 'failed') {
-    const partialBlocks = output.content ?? []
+    const partialBlocks = (output.content ?? []).map(block => ({ ...block, text: proseForCaller(block.text) }))
     const paused = typeof output.error === 'string' && output.error.startsWith('paused — ')
     const blocks: Array<{ type: 'text'; text: string }> = [
       ...structuredBlocks,
@@ -79,7 +74,7 @@ export function crewmateToolResultBlock(
             },
           ]),
     ]
-    const kept = worktreeKeptLine(output)
+    const kept = crewWorktreeResultLine(output, Date.now())
     const failedTrailer = [
       `Crewmate execution failed: ${output.error ?? 'unknown error'}`,
       'Output above was captured before the failure as partial work and must not be read as a conclusion; its work is kept on the crewmate\'s transcript.',
@@ -103,7 +98,7 @@ export function crewmateToolResultBlock(
   }
 
   if (output.status === 'completed') {
-    let bodyBlocks = output.content ?? []
+    let bodyBlocks = (output.content ?? []).map(block => ({ ...block, text: proseForCaller(block.text) }))
     if (bodyBlocks.length === 0) {
       bodyBlocks = [
         {
@@ -125,6 +120,11 @@ export function crewmateToolResultBlock(
       ONE_SHOT_BUILTIN_AGENT_TYPES.has(output.agentType) &&
       !output.worktreePath
     ) {
+      const cited = renderCrewPayloads((envelopeFor(output)?.payloads ?? []).filter(payload => payload.kind === 'cited_source'))
+      if (cited !== '') blocks.push({ type: 'text' as const, text: cited })
+      if (output.structured?.data !== undefined && output.agentId !== undefined) {
+        blocks.push({ type: 'text' as const, text: `Typed result: mercury://agent/${output.agentId}/<json-pointer> reads one field of it.` })
+      }
       return {
         type: 'tool_result' as const,
         tool_use_id: toolUseID,
@@ -132,7 +132,7 @@ export function crewmateToolResultBlock(
       }
     }
     const trailerParts = [continuationHint(String(output.agentId ?? ''))]
-    const kept = worktreeKeptLine(output)
+    const kept = crewWorktreeResultLine(output, Date.now())
     if (kept !== null) trailerParts.push(kept)
     trailerParts.push(usageBlock(output))
     const envelope = envelopeFor(output)

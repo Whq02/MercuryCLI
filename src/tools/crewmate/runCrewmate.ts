@@ -20,7 +20,8 @@ import { INSTRUCTIONS_CONTEXT_KEY } from '../../engine/attachments/userContextRe
 import { releaseDiagnosticsWriter } from '../../integrations/lsp/LSPDiagnosticRegistry.js'
 import { disposeOwnerProcesses } from '../../engine/run-owner/ownerLifecycle.js'
 import { processOwnerForLane } from '../../engine/run-owner/resolveOwner.js'
-import { beginCrewmateProjectLeases } from '../../integrations/vulcan/engine/leases.js'
+import { beginCrewmateProjectLeases } from '../../crew/leases/door.js'
+import { takeLaunchLeases, type LaneAsk } from './laneSettle.js'
 import type { AssistantMessage, Message } from '../../engine/message-shapes/message.js'
 import type { AgentId } from '../../sessions/transcripts/ids.js'
 import { asAgentId } from '../../sessions/transcripts/ids.js'
@@ -45,9 +46,11 @@ import { honourRecoveryWait, makeRecoveryBudget, retryWaitWords, settleRecoveryW
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { createChildAbortController } from '../../platform/async/abortController.js'
 import { AbortError, errorMessage } from '../../platform/errors/errors.js'
-import { createUserMessage, extractTextContent } from '../../engine/messages/messages.js'
+import { createUserMessage } from '../../engine/messages/messages.js'
 import { isFoldBoundaryMessage } from '../../engine/message-shapes/systemMessages.js'
-import { refusalRetryRowOf } from './refusalRetry.js'
+import { followUpRowOf, publishCrewmateResult, repairAskOwed, strictToolField, type RepairLedger } from './run/repair.js'
+import { answerOf, settledAnswerField } from './structuredResult.js'
+import type { StructuredContract } from '../structured-output/contract.js'
 import { getCrewmateModel } from '../../models/catalogue/crewmateModel.js'
 import { readCatalogueIfPending } from '../../models/roads/catalogueOnDemand.js'
 import { delegationDispatchBlocker } from '../../models/roads/providerUsability.js'
@@ -74,6 +77,7 @@ import { canonicalReviewerReceipt } from './reviewerPolicy.js'
 import { MERCURY_SCOUT_AGENT } from './built-in/mercuryScoutAgent.js'
 
 import { fireCrewmateEndOf } from './run/crewmateEnd.js'
+import { runEndOf } from './crewmateLifecycle.js'
 import { armWatchdogOf, askLivelyOf, callModelOf, cutAtBudgetOf, observeProgressOf, stalledErrorOf, touchThroughOf, unarmedCrewmateRun } from './run/watch.js'
 import { prepareCrewmateRun } from './run/prepare.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -154,11 +158,8 @@ export type RunCrewmateParams = {
   onTurnProgress?: (event: CrewmateTurnProgressEvent) => void
   onWait?: (line: string | null) => void
   onPendingAsks?: (count: number) => void
-  structuredOutputSpec?: {
-    schema: Record<string, unknown>
-    mode: 'permissive' | 'strict'
-    source: 'dispatch' | 'agent-definition'
-  }
+  structuredOutputSpec?: StructuredContract
+  lane?: LaneAsk
 }
 
 function withoutInstructionBlob(context: {
@@ -656,6 +657,7 @@ function prepareRecordOf(params: RunCrewmateParams, made: RunMade): PrepareRecor
     landAgentTranscriptRows: made.landAgentTranscriptRows,
     model: params.model,
     launchedAt: params.launchedAt,
+    lane: params.lane,
     resolvedEffort: made.resolvedEffort,
   }
 }
@@ -756,19 +758,23 @@ export async function* runCrewmate(
   const crewmateRun: {
     usage: typeof EMPTY_USAGE
     steps: number
-    answer: string | undefined
     endedBy: OutcomeStatus
     reason: string | undefined
   } = {
     usage: { ...EMPTY_USAGE },
     steps: 0,
-    answer: undefined,
     endedBy: 'completed',
     reason: undefined,
   }
+  const runRows: Message[] = []
+  const turnRows: Message[] = []
+  const rowEngines = new WeakMap<Message, string>()
+  const repair: RepairLedger = { turns: 0 }
+  const strict: Awaited<ReturnType<typeof strictToolField>> = {}
   let deadlineTimer: ReturnType<typeof setTimeout> | null = null
 
   try {
+    await takeLaunchLeases(agentId, params, abortController.signal)
     const runDeadline = toolUseContext.options.runDeadline
     if (runDeadline !== undefined) {
       const remainingMs = runDeadline.at - Date.now()
@@ -827,9 +833,10 @@ export async function* runCrewmate(
     let lastRecordedUuid: UUID | undefined = writtenChainTail(currentMessages)
     const effectiveMaxTurns = maxTurns ?? agentDefinition.maxTurns
     const baseDeps = productionDeps()
+    Object.assign(strict, await strictToolField(agentId, resolvedAgentModel, params.structuredOutputSpec))
     const wrappedDeps = {
       ...baseDeps,
-      callModel: callModelOf(run, { deps: baseDeps, agentId }),
+      callModel: callModelOf(run, { deps: baseDeps, agentId, ...strict }),
     }
     const observeProgress = observeProgressOf(run, {
       recovery,
@@ -853,6 +860,10 @@ export async function* runCrewmate(
         querySource,
         ...(effectiveMaxTurns !== undefined ? { maxTurns: effectiveMaxTurns } : {}),
         deps: wrappedDeps,
+        ...settledAnswerField(params.structuredOutputSpec, resolvedAgentModel, {
+          rows: () => [...runRows, ...turnRows],
+          repairOwed: rows => repairAskOwed({ agentId, rows, retriedRefusals, model: resolvedAgentModel, contract: params.structuredOutputSpec, swarm }),
+        }),
       }
       const turnStream = toolUseContext.startTurn(turnParams)
       const settled = settledSidechainMessages(turnStream, observeProgress)
@@ -865,6 +876,7 @@ export async function* runCrewmate(
           if (message.type === 'attachment') {
             lastRecordedUuid = await landCrewmateTranscriptRows([message], agentId, lastRecordedUuid)
             conversationRows.push(message)
+            turnRows.push(message)
             yield message
             if (message.attachment.type === 'max_turns_reached' || message.attachment.type === 'loop_stopped') {
               if (message.attachment.type === 'max_turns_reached') {
@@ -881,9 +893,13 @@ export async function* runCrewmate(
           }
           if (!recordableRow(message)) continue
           lastRecordedUuid = await landCrewmateTranscriptRows([message], agentId, lastRecordedUuid)
-          if (message.type !== 'progress') conversationRows.push(message)
+          if (message.type !== 'progress') {
+            conversationRows.push(message)
+            turnRows.push(message)
+          }
           if (message.type === 'assistant') {
             lastAssistant = message
+            rowEngines.set(message, childContext.options.engineModel)
             recordAssistantStats(crewmateRun, message)
           }
           yield message
@@ -891,18 +907,16 @@ export async function* runCrewmate(
       } finally {
         await settled.return(undefined).catch(passedOver)
       }
+      runRows.push(...turnRows.splice(0))
 
       if (stoppedEarly || run.watchdog.fired || run.throttled !== null || abortController.signal.aborted) break
 
-      const retry = refusalRetryRowOf(lastAssistant, retriedRefusals, resolvedAgentModel)
-      if (retry === null) break
-      logForDebugging(
-        `runAgent: ${agentId} ended on a refused ${retry.refusalClass} — one retry from its transcript`,
-      )
-      retriedRefusals.add(retry.refusalClass)
-      lastRecordedUuid = await landCrewmateTranscriptRows([retry.row], agentId, lastRecordedUuid)
-      yield retry.row
-      currentMessages = [...historyFromLatestFoldBoundary(conversationRows), retry.row]
+      const followUp = followUpRowOf({ agentId, lastAssistant, retriedRefusals, model: resolvedAgentModel, contract: params.structuredOutputSpec, runRows, swarm, run, repair })
+      if (followUp === null) break
+      lastRecordedUuid = await landCrewmateTranscriptRows([followUp], agentId, lastRecordedUuid)
+      runRows.push(followUp)
+      yield followUp
+      currentMessages = [...historyFromLatestFoldBoundary(conversationRows), followUp]
     }
 
     if (run.throttled !== null) throw run.throttled
@@ -947,6 +961,13 @@ export async function* runCrewmate(
       mcp,
       readFileState,
       initialMessages,
+      resolvedAgentModel,
+      contract: params.structuredOutputSpec,
+      runRows,
+      turnRows,
+      rowEngines,
+      repair,
+      strictTool: strict.strictTool,
     })
   }
 }
@@ -955,7 +976,6 @@ function recordAssistantStats(
   crewmateRun: {
     usage: typeof EMPTY_USAGE
     steps: number
-    answer: string | undefined
   },
   message: AssistantMessage,
 ): void {
@@ -963,10 +983,6 @@ function recordAssistantStats(
   const msgUsage = message.message.usage
   if (msgUsage !== undefined) {
     crewmateRun.usage = accumulateUsage(crewmateRun.usage, updateUsage(EMPTY_USAGE, msgUsage))
-  }
-  const text = extractTextContent(message.message.content, '\n').trim()
-  if (text !== '') {
-    crewmateRun.answer = text
   }
 }
 
@@ -976,7 +992,6 @@ async function teardownCrewmateRun(args: {
   crewmateRun: {
     usage: typeof EMPTY_USAGE
     steps: number
-    answer: string | undefined
     endedBy: OutcomeStatus
     reason: string | undefined
   }
@@ -995,6 +1010,13 @@ async function teardownCrewmateRun(args: {
   mcp: { cleanup: () => Promise<void> }
   readFileState: ReturnType<typeof createFileStateCacheWithSizeLimit>
   initialMessages: Message[]
+  resolvedAgentModel: string
+  contract: StructuredContract | undefined
+  runRows: readonly Message[]
+  turnRows: readonly Message[]
+  rowEngines: WeakMap<Message, string>
+  repair: RepairLedger
+  strictTool: Awaited<ReturnType<typeof strictToolField>>['strictTool']
 }): Promise<void> {
   const {
     endProjectLeases,
@@ -1017,9 +1039,12 @@ async function teardownCrewmateRun(args: {
     initialMessages,
   } = args
   await endProjectLeases().catch(passedOver)
+  const ended = runEndOf({ endedBy: crewmateRun.endedBy, aborted: abortController.signal.aborted }, args.runRows)
   await fireCrewmateEndOf({
     abortController,
     crewmateRun,
+    answer: answerOf([...args.runRows, ...args.turnRows], args.contract, args.resolvedAgentModel, ended === 'completed'),
+    ended,
     startedAt,
     hookScope,
     toolUseContext,
@@ -1056,5 +1081,6 @@ async function teardownCrewmateRun(args: {
     await endEngineSessionFor(owner).catch(passedOver)
     await disposeOwnerProcesses(owner).catch(passedOver)
     releaseDiagnosticsWriter(owner, worktreePath)
+    await publishCrewmateResult({ agentId, agentType: agentDefinition.agentType, model: args.resolvedAgentModel, contract: args.contract, runRows: args.runRows, repair: args.repair, ended, permission: toolUseContext.getAppState().toolPermissionContext, strictTool: args.strictTool, engineOf: row => args.rowEngines.get(row) })
   }
 }

@@ -1,4 +1,5 @@
 
+import type { ResponsesNamedToolChoice } from '../toolRules.js'
 import type { StreamCutForensicsV1 } from './streamCutForensics.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { captureRejectedOpenaiRequest } from '../../../engine/requests/dumpPrompts.js'
@@ -99,7 +100,7 @@ export interface OpenaiResponsesRequest {
   instructions?: string
   input: OpenaiInputItem[]
   tools?: Array<OpenaiFunctionTool | OpenaiWebSearchTool | OpenaiToolSearchTool>
-  tool_choice?: 'auto' | 'none'
+  tool_choice?: 'auto' | 'none' | ResponsesNamedToolChoice
   parallel_tool_calls?: boolean
   reasoning?: { effort?: string; summary?: 'auto' | 'concise' | 'detailed' }
   store: boolean

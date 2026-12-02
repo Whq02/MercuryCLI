@@ -138,6 +138,8 @@ export function settleAttemptUsage(
   if (lastMessage) {
     lastMessage.message.usage = finalUsage as AssistantMessage['message']['usage']
     lastMessage.message.stop_reason = stopReason as AssistantMessage['message']['stop_reason']
+    if (mappedFinish === 'refusal') lastMessage.cutFinish = 'refusal'
+    else if (finish !== undefined && finish.reason !== 'completed' && finish.reason !== 'tool_calls') lastMessage.cutFinish = finish.reason
     if (typedEnd !== null) lastMessage.streamEnd = typedEnd
     if (ctx.effortAdjusted !== undefined) lastMessage.effortAdjusted = ctx.effortAdjusted
     const mintedCallIds = new Set([...accepted, ...answered].map(({ call }) => call.callId))

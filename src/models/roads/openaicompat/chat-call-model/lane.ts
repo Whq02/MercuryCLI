@@ -104,6 +104,7 @@ export interface CompatLaneProfile {
   onCredentialRefused?(fault: Pick<CompatFault, 'status' | 'code' | 'message'>): void
   extraHeaders?(): Record<string, string> | undefined
   omitsToolChoice?: boolean
+  engine?: string
   toolCapabilityRefusal?(wireModel: string): string | undefined
   toolsInPrompt?(wireModel: string): boolean
   outputCeiling?(modelId: string): number | undefined

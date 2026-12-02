@@ -51,7 +51,7 @@ try {
   for (const entry of assistant) groups.set(entry.uuid!, [...(groups.get(entry.uuid!) ?? []), entry])
   const counts = [...groups].map(([uuid, entries]) => ({ uuid, rows: entries.length, output: entries.map(entry => entry.message?.usage?.output_tokens ?? 0) }))
   console.log('  assistant rows per uuid: ' + JSON.stringify(counts))
-  tally.check('each assistant turn has one physical row, not a placeholder plus a settlement', groups.size === 2 && counts.every(group => group.rows === 1), `${JSON.stringify(counts)}; ${WRITER}`)
+  tally.check('each assistant turn has one physical row, not a placeholder plus a settlement', groups.size === 3 && counts.every(group => group.rows === 1), `${JSON.stringify(counts)}; ${WRITER}`)
   const calls = assistant.flatMap(entry => blocks(entry.message?.content)).filter(block => block.type === 'tool_use' && block.id === TOOL_ID)
   tally.check('the tool-call row is recorded once', calls.length === 1, `tool-call rows=${calls.length}; ${WRITER}`)
   tally.check('both settled rows retain nonzero usage', [...groups.values()].every(entries => (entries.at(-1)?.message?.usage?.output_tokens ?? 0) > 0), `${JSON.stringify(counts)}; ${WRITER} (the settled row must carry the turn's usage)`)

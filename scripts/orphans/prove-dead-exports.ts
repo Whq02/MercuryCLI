@@ -20,7 +20,6 @@ const ALLOW: Array<{ key: string; reason: string }> = [
   { key: 'src/engine/loop/turn/noToolReply.ts:pauseTurnContinuation(reply)', reason: 'Turn rule function handed as a value in the noToolReply rule table must match its shared signature.' },
   { key: 'src/engine/loop/turn/noToolReply.ts:toolCallRefusalRecovery(reply)', reason: 'Turn rule function handed as a value in the noToolReply rule table must match its shared signature.' },
   { key: 'src/engine/loop/turn/noToolReply.ts:turnBudgetSpent(reply)', reason: 'Turn rule function handed as a value in the noToolReply rule table must match its shared signature.' },
-  { key: 'src/engine/loop/turn/noToolReply.ts:stopHooks(reply)', reason: 'Turn rule function handed as a value in the noToolReply rule table must match its shared signature.' },
   { key: 'src/engine/loop/turn/noToolReply.ts:checkpointSettleGuard(reply)', reason: 'Turn rule function handed as a value in the noToolReply rule table must match its shared signature.' },
   { key: 'src/engine/loop/turn/noToolReply.ts:queuedMessage(reply)', reason: 'Turn rule function handed as a value in the noToolReply rule table must match its shared signature.' },
   { key: 'src/engine/system-prompt/systemPromptSections.ts:DANGEROUS_uncachedSystemPromptSection(reason)', reason: 'Callers must pass an explicit reason explaining why a system prompt section stays uncached.' },

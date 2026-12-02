@@ -110,7 +110,7 @@ export async function sideRequest(opts: SideRequestOptions): Promise<ApiMessage>
 
   const thinking = sideRequestThinkingParam(opts.model, opts.thinking, maxTokens)
   const toolChoice = opts.tool_choice !== undefined
-    ? foldToolChoiceForModel(opts.model, opts.tool_choice)
+    ? foldToolChoiceForModel(opts.model, opts.tool_choice, thinking)
     : undefined
   const outputConfig: AnthropicOutputConfig | undefined =
     opts.output_format !== undefined || opts.effort !== undefined

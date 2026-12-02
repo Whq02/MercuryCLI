@@ -99,6 +99,7 @@ import {
 } from '../openaicompat/compatChatCallModel.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
+import { settleToolChoice } from '../toolRules.js'
 
 function overflowOf(fault: Pick<ZaiFault, 'code' | 'message'> & { status?: number }): OverflowSignal | null {
   return classifyOverflowFault({ family: 'zai', status: fault.status, code: fault.code, message: fault.message })
@@ -241,6 +242,13 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
     fixed: [systemText, apiTools],
   })
   if (zaiOutputFit.clamped) logForDebugging(outputFitWords(zaiOutputFit, modelId))
+  settleToolChoice<undefined>({
+    route: 'zai',
+    ask: options.toolChoice,
+    facts: { model: modelId, thinking: thinkingConfig.type !== 'disabled' },
+    shapes: { auto: undefined, none: undefined, named: () => undefined },
+    report: options.onToolChoiceSettled,
+  })
   const request = buildZaiChatRequest({
     model: modelId,
     system: systemText,
@@ -524,6 +532,7 @@ async function* streamOneZaiAttempt(ctx: {
       { type: 'text', text: '', citations: null },
       message => {
         message.refusedToolCalls = [refusal]
+        message.roadNote = true
       },
     )
   }
@@ -533,6 +542,9 @@ async function* streamOneZaiAttempt(ctx: {
       { type: 'text', text: terminationNote, citations: null },
       [{ type: 'text_delta', text: terminationNote }],
       { type: 'text', text: '', citations: null },
+      message => {
+        message.roadNote = true
+      },
     )
   }
   if (minted.length === 0) {
@@ -823,6 +835,7 @@ function settleZaiUsage(
   if (lastMessage) {
     lastMessage.message.usage = finalUsage as AssistantMessage['message']['usage']
     lastMessage.message.stop_reason = stopReason as AssistantMessage['message']['stop_reason']
+    if (finish !== undefined && finish.reason !== 'stop' && finish.reason !== 'tool_calls') lastMessage.cutFinish = finish.rawReason ?? finish.reason
     if (typedEnd !== null) lastMessage.streamEnd = typedEnd
     void settleTranscriptMessage(lastMessage)
   }

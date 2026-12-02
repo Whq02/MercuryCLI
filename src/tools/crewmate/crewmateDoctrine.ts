@@ -7,21 +7,9 @@ import { getRuntimePostureDoctrineLine } from '../../screen/cockpit/runtimePostu
 import { getVulcanDoctrineLine } from '../../integrations/vulcan/vulcanGates.js'
 import { loadMemoryPrompt } from '../../sessions/mneme/mnemeFrontPage.js'
 import { RETAIN_TOOL_NAME } from '../kit/names/memory.js'
-import { changeTransactionEnabled } from '../engines/change-transaction/contracts.js'
-import { ENVELOPE_DOCTRINE } from '../../crew/agent-results/contracts.js'
 import { MERCURY_SCOUT_AGENT } from './built-in/mercuryScoutAgent.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-
-const FIXED_OUTPUT_AGENT_TYPES = new Set<string>(
-  [MERCURY_SCOUT_AGENT]
-    .filter(d => d.fixedOutputContract)
-    .map(d => d.agentType),
-)
-
-export function isFixedOutputAgent(def: Pick<AgentDefinition, 'agentType'>): boolean {
-  return FIXED_OUTPUT_AGENT_TYPES.has(def.agentType)
-}
 
 const crewmateDoctrineFor = (seat: MercuryCrewmateSeat): string => `<subagent-doctrine>\n${mercuryCrewmateContract(seat)}\n</subagent-doctrine>`
 
@@ -60,8 +48,6 @@ export function buildCrewmateMercurySectionsWithOutcome(args: {
 
   const { agentDefinition, seat = 'a crewmate' } = args
 
-  const exempt = isFixedOutputAgent(agentDefinition)
-
   const floor = MERCURY_CONSTITUTION
 
   const operating = crewmateDoctrineFor(seat)
@@ -70,9 +56,6 @@ export function buildCrewmateMercurySectionsWithOutcome(args: {
 
   const vulcanDoctrine = getVulcanDoctrineLine()
 
-  const envelopeDoctrine =
-    changeTransactionEnabled() && !exempt ? ENVELOPE_DOCTRINE : null
-
   const memory = safeMemoryPrompt(memoryVerbsFor(agentDefinition, args.toolNames))
 
   const sections = [
@@ -80,7 +63,6 @@ export function buildCrewmateMercurySectionsWithOutcome(args: {
     operating,
     ...(posture ? [posture] : []),
     ...(vulcanDoctrine ? [vulcanDoctrine] : []),
-    ...(envelopeDoctrine ? [envelopeDoctrine] : []),
     ...(memory.text ? [memory.text] : []),
   ]
   return memory.error !== undefined ? { sections, memoryLoadError: memory.error } : { sections }

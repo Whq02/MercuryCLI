@@ -6,7 +6,8 @@ import { getFocusedSessionConnector } from '../../engine/connector/focusedConnec
 import { crewmateQueuedRows, crewmateQueueSize, crewmateQueueVersion, pruneLandedCrewmateLines, subscribeCrewmateQueue } from './crewmateQueue.js'
 import { isCrewmateTask } from '../../engine/tasks/local-agent/crewmateTask.js'
 import type { TaskState } from '../../engine/tasks/taskState.js'
-import { crewmateTranscriptFileIn, resolveCrewmateTranscriptFile } from '../../crew/crewmates/crewmateTranscriptReader.js'
+import { closeNoteRowsOf, crewmateTranscriptFileIn, outcomeDrawingBeside, resolveCrewmateTranscriptFile } from '../../crew/crewmates/crewmateTranscriptReader.js'
+import type { OutcomeDrawing } from '../../tools/structured-output/contract.js'
 import { asAgentId } from '../../sessions/transcripts/ids.js'
 import type { Message } from '../../engine/message-shapes/message.js'
 import { loadTranscriptFile } from '../../sessions/transcripts/loading.js'
@@ -130,7 +131,7 @@ export function useCrewmateTranscript(crewmate: CrewmateInView | null, rosterSta
   const name = crewmate?.name ?? ''
   const running = crewmate?.facts?.running ?? true
   const endedAt = crewmate?.facts?.endedAt ?? null
-  const [disk, setDisk] = useState<{ taskId: string; rows: Message[]; read: boolean; error: string | null }>({ taskId: '', rows: EMPTY, read: false, error: null })
+  const [disk, setDisk] = useState<{ taskId: string; rows: Message[]; drawing: OutcomeDrawing | undefined; read: boolean; error: string | null }>({ taskId: '', rows: EMPTY, drawing: undefined, read: false, error: null })
   const [tick, setTick] = useState(0)
   const queueVersion = useSyncExternalStore(subscribeCrewmateQueue, crewmateQueueVersion, crewmateQueueVersion)
   const inFlight = useRef(false)
@@ -168,7 +169,8 @@ export function useCrewmateTranscript(crewmate: CrewmateInView | null, rosterSta
             stamp = `error:${readError}`
           }
         }
-        const fullStamp = `${file}|${agentId}|${stamp}`
+        const drawing = outcomeDrawingBeside(file)
+        const fullStamp = `${file}|${agentId}|${stamp}|${drawing ?? ''}`
         if (fullStamp === lastStamp.current) return
         let rows: Message[] = EMPTY
         if (readError === null && stamp !== 'absent') {
@@ -182,9 +184,9 @@ export function useCrewmateTranscript(crewmate: CrewmateInView | null, rosterSta
           }
         }
         if (signal.aborted) return
-        lastStamp.current = readError !== null ? `${file}|${agentId}|error:${readError}` : fullStamp
+        lastStamp.current = readError !== null ? `${file}|${agentId}|error:${readError}|${drawing ?? ''}` : fullStamp
         pruneLandedCrewmateLines(taskId, landedUserTexts(rows))
-        setDisk({ taskId, rows, read: true, error: readError })
+        setDisk({ taskId, rows, drawing, read: true, error: readError })
       } finally {
         inFlight.current = false
         if (pendingRead.current) {
@@ -208,6 +210,8 @@ export function useCrewmateTranscript(crewmate: CrewmateInView | null, rosterSta
   usePublish(() => {
     lastStamp.current = ''
   }, [taskId])
+  const holdsLive = liveTailOf(local).length > 0
+  const besideLive = useMemo(() => (holdsLive && file !== null ? outcomeDrawingBeside(file) : undefined), [holdsLive, file])
   return useMemo(() => {
     if (taskId === undefined) return null
     void queueVersion
@@ -215,8 +219,8 @@ export function useCrewmateTranscript(crewmate: CrewmateInView | null, rosterSta
     const fresh = disk.taskId === taskId
     const error = fresh ? disk.error : null
     const queued = crewmateQueuedRows(taskId, { running, endedAt }, name, Date.now())
-    const rows = mergeTranscriptRows(fresh ? disk.rows : EMPTY, [...liveTailOf(local), ...queued])
+    const rows = closeNoteRowsOf(mergeTranscriptRows(fresh ? disk.rows : EMPTY, [...liveTailOf(local), ...queued]), (fresh ? disk.drawing : undefined) ?? besideLive)
     const state = rows.length > 0 ? 'ready' : error !== null ? 'error' : fresh && disk.read ? 'empty' : 'reading'
     return error !== null ? { messages: rows, state, error } : { messages: rows, state }
-  }, [taskId, disk, local, queueVersion, tick, running, endedAt, name])
+  }, [taskId, disk, local, besideLive, queueVersion, tick, running, endedAt, name])
 }

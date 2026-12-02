@@ -42,6 +42,7 @@ import type { DeferralWireForm } from '../deferralWire.js'
 import { isBedrockThrottle } from '../../../engine/requests/bedrockThrottle.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import type { TimerHandle } from '../../../platform/async/timers.js'
+import { chatNamedToolChoice } from '../toolRules.js'
 
 const TOTAL_TIMEOUT_MS = 50 * 60_000
 
@@ -80,9 +81,11 @@ export interface CompatChatRequest {
   model: string
   messages: CompatWireMessage[]
   tools?: CompatTool[]
-  tool_choice?: 'auto' | 'none' | 'required'
+  tool_choice?: 'auto' | 'none' | 'required' | CompatNamedToolChoice
   extra?: Record<string, unknown>
 }
+
+type CompatNamedToolChoice = { named: string; allowedTools: boolean }
 
 export interface CompatDeferralFacts {
   form: DeferralWireForm
@@ -884,7 +887,8 @@ function sendCompatRequest(options: CompatStreamOptions, request: CompatChatRequ
   const sent = options.fetchImpl ?? wrapFetchWithWireDump(getApiFetch(), 'compat')
   const fetchImpl = options.wrapFetch?.(sent) ?? sent
   const proxyOptions = options.fetchImpl ? {} : getProxyFetchOptions()
-  const { extra, ...core } = request
+  const { extra, ...asked } = request
+  const core = typeof asked.tool_choice === 'object' ? { ...asked, tool_choice: chatNamedToolChoice(asked.tool_choice.named, asked.tool_choice.allowedTools) } : asked
   return sendWithCacheField({ body: { ...core, ...(extra ?? {}), stream: true }, url: options.url, field: 'prompt_cache_key' }, body => fetchImpl(options.url, {
     method: 'POST',
     headers: {

@@ -25,7 +25,8 @@ import {
   updateProgressFromMessage,
   usageWindowPauseOf,
 } from '../../engine/tasks/local-agent/crewmateTask.js'
-import { toolMatchesName, type ToolUseContext } from '../kit/tool.js'
+import { toolMatchesName, type ToolPermissionContext, type ToolUseContext } from '../kit/tool.js'
+import { proseForCaller } from '../../crew/agent-results/normalize.js'
 import type { AgentId } from '../../sessions/transcripts/ids.js'
 import type {
   AssistantMessage,
@@ -54,7 +55,7 @@ import { BackgroundHint } from '../shell/rows.js'
 import { READ_TOOL_NAME } from '../kit/names/read.js'
 import { noteOverloadDeath, overloadDeathNotifies, overloadNoticeWords } from '../../engine/tasks/local-agent/crewmateOverload.js'
 import {
-  deriveCrewmateTerminalOutcome,
+  type CrewmateTerminalOutcome,
   emitTaskProgress,
   armBudgetCutResume,
   armOverloadProbe,
@@ -63,6 +64,7 @@ import {
   extractPartialResult,
   partialResultEnvelopeBlock,
   budgetCutResumeDelayMs,
+  declaredField,
   recoveryBudgetCutOf,
   overloadBudgetCutOf,
   finalizeCrewmateTool,
@@ -70,9 +72,11 @@ import {
   landedWritesOf,
   lastToolCallsOf,
   PROMOTED_NARRATION_NOTE,
-  structuredResultBlock,
   type CrewmateToolResult,
 } from './crewmateLifecycle.js'
+import { structuredBlockShown, structuredResultBlock } from './structuredResult.js'
+import type { SchemaMode } from '../../crew/agents/agentDefinition.js'
+import type { ContractSource, OutcomeDrawing } from '../structured-output/contract.js'
 import type { BackgroundHandoverReason } from '../../engine/tasks/local-agent/launchReceipts.js'
 import type { AgentDefinition } from '../../crew/agents/agentDefinition.js'
 import { runCrewmate, type RunCrewmateParams } from './runCrewmate.js'
@@ -90,7 +94,7 @@ export type ForegroundCrewmateMetadata = {
   startTime: number
   agentType: string
   isAsync: boolean
-  structuredSpec?: { mode: 'permissive' | 'strict'; source: 'dispatch' | 'agent-definition' }
+  structuredSpec?: { mode: SchemaMode; source: ContractSource; draws?: OutcomeDrawing }
 }
 
 type WorktreeFields = { worktreePath?: string; worktreeBranch?: string }
@@ -167,7 +171,8 @@ export async function runForegroundCrewmateExecution(
 
   const agentMessages: Message[] = []
   const agentStartTime = startTime
-  const tracker = createProgressTracker()
+  const outcomeDrawing = metadata.structuredSpec?.draws
+  const tracker = createProgressTracker(metadata.structuredSpec?.source === 'built-in')
   const resolveActivity = createActivityDescriptionResolver(toolUseContext.options.tools)
   const progressToolUseID = `agent_${assistantMessage.message.id}`
 
@@ -182,6 +187,7 @@ export async function runForegroundCrewmateExecution(
         message: initialNormalized,
         prompt,
         agentId: syncAgentId,
+        ...(outcomeDrawing !== undefined ? { outcomeDrawing } : {}),
       },
     })
   }
@@ -239,6 +245,7 @@ export async function runForegroundCrewmateExecution(
   let hintShown = false
   let heldError: unknown
   let seatPause: CrewmatePauseV1 | null = null
+  let finalized: CrewmateToolResult | undefined
   let worktreeFields: WorktreeFields = {}
 
   try {
@@ -360,6 +367,7 @@ export async function runForegroundCrewmateExecution(
         progressToolUseID,
         prompt,
         syncAgentId,
+        outcomeDrawing,
       })
     }
   } catch (error) {
@@ -374,12 +382,20 @@ export async function runForegroundCrewmateExecution(
   } finally {
     toolUseContext.setToolJSX?.(null)
     removeTurnAbortListener?.()
+    if (!backgrounded && heldError === undefined) {
+      try {
+        finalized = finalizeCrewmateTool(agentMessages, syncAgentId, metadata)
+      } catch (error) {
+        heldError = error
+      }
+    }
     if (foregroundTask !== undefined) {
       if (backgrounded) {
         unregisterCrewmateForeground(foregroundTask.taskId, rootSetAppState)
       } else {
         seatPause = foregroundSeatSettled({
           heldError,
+          verdict: finalized?.outcome ?? null,
           agentMessages,
           foregroundTask,
           rootSetAppState,
@@ -400,24 +416,27 @@ export async function runForegroundCrewmateExecution(
   return settleForegroundResult({
     agentMessages,
     heldError,
+    finalized,
     seatPause,
     syncAgentId,
     metadata,
     prompt,
     worktreeFields,
     tracker,
+    permission: toolUseContext.getAppState().toolPermissionContext,
   })
 }
 
-function forwardForegroundProgress(args: {
+export function forwardForegroundProgress(args: {
   message: Message
   toolUseContext: ToolUseContext
   onProgress: ForegroundCrewmateExecutionInput['onProgress']
   progressToolUseID: string
   prompt: string
   syncAgentId: AgentId
+  outcomeDrawing: OutcomeDrawing | undefined
 }): void {
-  const { message, toolUseContext, onProgress, progressToolUseID, prompt, syncAgentId } = args
+  const { message, toolUseContext, onProgress, progressToolUseID, prompt, syncAgentId, outcomeDrawing } = args
   if (
     message.type === 'progress' &&
     (message.data.type === 'bash_progress' || message.data.type === 'powershell_progress')
@@ -439,9 +458,10 @@ function forwardForegroundProgress(args: {
           toolUseID: progressToolUseID,
           data: {
             type: 'agent_progress',
-            message: normalized,
+            message: normalized.type === 'assistant' && message.type === 'assistant' && message.roadNote === true ? { ...normalized, roadNote: true } : normalized,
             prompt,
             agentId: syncAgentId,
+            ...(outcomeDrawing !== undefined ? { outcomeDrawing } : {}),
           },
         })
       }
@@ -452,12 +472,14 @@ function forwardForegroundProgress(args: {
 async function settleForegroundResult(args: {
   agentMessages: Message[]
   heldError: unknown
+  finalized: CrewmateToolResult | undefined
   seatPause: CrewmatePauseV1 | null
   syncAgentId: AgentId
   metadata: ForegroundCrewmateMetadata
   prompt: string
   worktreeFields: WorktreeFields
   tracker: ReturnType<typeof createProgressTracker>
+  permission: ToolPermissionContext
 }): Promise<ForegroundCrewmateResult> {
   const {
     agentMessages,
@@ -468,6 +490,7 @@ async function settleForegroundResult(args: {
     prompt,
     worktreeFields,
     tracker,
+    permission,
   } = args
   const lastNonMeta = [...agentMessages]
     .reverse()
@@ -495,7 +518,7 @@ async function settleForegroundResult(args: {
         }
       : undefined
 
-  const finalized = finalizeCrewmateTool(agentMessages, syncAgentId, metadata, terminalFailure)
+  const finalized = args.finalized ?? finalizeCrewmateTool(agentMessages, syncAgentId, metadata, terminalFailure)
   const { failureText, data } = foregroundAnswerOf({
     heldError,
     seatPause,
@@ -511,6 +534,7 @@ async function settleForegroundResult(args: {
     finalized,
     tracker,
     data,
+    permission,
   })
   return { data }
 }
@@ -626,11 +650,13 @@ async function runDetachedContinuation(
           agentType: metadata.agentType,
           status: declined !== undefined ? 'failed' : 'completed',
           finalText,
+          ...declaredField(finalized.structured),
           usage: {
             totalTokens: getTokenCountFromTracker(tracker),
             toolUseCount: finalized.totalToolUseCount,
             durationMs: finalized.totalDurationMs,
           },
+          permission: toolUseContext.getAppState().toolPermissionContext,
         }),
       )
     } catch (error) {
@@ -656,8 +682,8 @@ async function runDetachedContinuation(
             }
           : {}),
         setAppState: rootSetAppState,
-        finalMessage: finalText,
-        ...(finalized.structured !== undefined
+        finalMessage: proseForCaller(finalText),
+        ...(structuredBlockShown(finalized.structured)
           ? { structuredBlock: structuredResultBlock(finalized.structured) }
           : {}),
         usage: {
@@ -694,6 +720,9 @@ async function runDetachedContinuation(
         status: 'stopped',
         partialText: partialResult,
         usage: envelopeUsage,
+        messages: agentMessages,
+        structuredSpec: metadata.structuredSpec,
+        permission: toolUseContext.getAppState().toolPermissionContext,
       })
       enqueueCrewmateNotification({
         taskId,
@@ -701,7 +730,7 @@ async function runDetachedContinuation(
         status: 'killed',
         setAppState: rootSetAppState,
         toolUseId: toolUseContext.toolUseId,
-        finalMessage: partialResult,
+        finalMessage: partialResult === undefined ? undefined : proseForCaller(partialResult),
         usage,
         landedWrites: landedWritesOf(agentMessages),
         lastCalls: lastToolCallsOf(agentMessages),
@@ -733,6 +762,9 @@ async function runDetachedContinuation(
       status: 'failed',
       partialText: partialResult,
       usage: envelopeUsage,
+      messages: agentMessages,
+      structuredSpec: metadata.structuredSpec,
+      permission: toolUseContext.getAppState().toolPermissionContext,
     })
     if (notifies) {
       enqueueCrewmateNotification({
@@ -746,7 +778,7 @@ async function runDetachedContinuation(
               summary: overloadNoticeWords(description, overload.who, undefined, overload.status),
             }
           : {}),
-        finalMessage: partialResult,
+        finalMessage: partialResult === undefined ? undefined : proseForCaller(partialResult),
         usage,
         landedWrites: landedWritesOf(agentMessages),
         lastCalls: lastToolCallsOf(agentMessages),
@@ -838,8 +870,8 @@ function foregroundAnswerOf(needs: { heldError: unknown; seatPause: CrewmatePaus
   return { failureText, data }
 }
 
-async function attachForegroundEnvelope(needs: { syncAgentId: AgentId; metadata: ForegroundCrewmateMetadata; failureText: string | undefined; finalized: ReturnType<typeof finalizeCrewmateTool>; tracker: ReturnType<typeof createProgressTracker>; data: ForegroundCrewmateResult['data'] }): Promise<void> {
-  const { syncAgentId, metadata, failureText, finalized, tracker, data } = needs
+async function attachForegroundEnvelope(needs: { syncAgentId: AgentId; metadata: ForegroundCrewmateMetadata; failureText: string | undefined; finalized: ReturnType<typeof finalizeCrewmateTool>; tracker: ReturnType<typeof createProgressTracker>; data: ForegroundCrewmateResult['data']; permission: ToolPermissionContext }): Promise<void> {
+  const { syncAgentId, metadata, failureText, finalized, tracker, data, permission } = needs
   try {
     const [{ buildCrewmateResultEnvelope }, { attachCrewmateEnvelope }] =
       await Promise.all([
@@ -851,11 +883,13 @@ async function attachForegroundEnvelope(needs: { syncAgentId: AgentId; metadata:
       agentType: metadata.agentType,
       status: failureText !== undefined ? 'failed' : 'completed',
       finalText: extractTextContent(finalized.content, '\n') ?? '',
+      ...declaredField(finalized.structured),
       usage: {
         totalTokens: getTokenCountFromTracker(tracker),
         toolUseCount: finalized.totalToolUseCount,
         durationMs: finalized.totalDurationMs,
       },
+      permission,
     })
     attachCrewmateEnvelope(data, envelope)
   } catch (error) {
@@ -872,14 +906,14 @@ type DetachedNeeds = {
 }
 
 type SeatSettledNeeds = {
-  heldError: unknown; agentMessages: Message[]; foregroundTask: ForegroundTaskHandle; rootSetAppState: SetAppState; tracker: ReturnType<typeof createProgressTracker>
+  heldError: unknown; verdict: CrewmateTerminalOutcome | null; agentMessages: Message[]; foregroundTask: ForegroundTaskHandle; rootSetAppState: SetAppState; tracker: ReturnType<typeof createProgressTracker>
   metadata: ForegroundCrewmateMetadata; description: string; toolUseContext: ToolUseContext; agentStartTime: number
 }
 
 function foregroundSeatSettled(needs: SeatSettledNeeds): CrewmatePauseV1 | null {
-  const { heldError, agentMessages, foregroundTask, rootSetAppState, tracker, metadata, description, toolUseContext, agentStartTime } = needs
+  const { heldError, verdict, agentMessages, foregroundTask, rootSetAppState, tracker, metadata, description, toolUseContext, agentStartTime } = needs
   let seatPause: CrewmatePauseV1 | null = null
-  const outcome = heldError === undefined ? deriveCrewmateTerminalOutcome(agentMessages) : null
+  const outcome = heldError === undefined ? verdict : null
   const status: 'completed' | 'failed' | 'stopped' =
     heldError instanceof AbortError
       ? 'stopped'

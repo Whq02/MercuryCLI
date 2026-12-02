@@ -32,7 +32,6 @@ export const MERCURY_SCOUT_AGENT: BuiltInAgentDefinition = {
   source: 'built-in',
   baseDir: 'built-in',
   model: 'inherit',
-  fixedOutputContract: true,
   omitProjectInstructions: true,
   getSystemPrompt: () => buildScoutPrompt(),
 }

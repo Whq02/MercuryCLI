@@ -4,6 +4,7 @@ import type { AgentColorName } from '../../tools/crewmate/agentColors.js'
 import type { AgentMemoryScope } from './agentMemory.js'
 import type { EffortValue } from '../../models/effort/effort.js'
 import type { PermissionMode } from '../../permissions/rules/permissionMode.js'
+import type { SchemaMode } from './agentDefinition.js'
 
 export const AGENT_SPEC_VERSION = 1
 
@@ -25,6 +26,8 @@ export type AgentSpecFields = {
   initialPrompt?: string
   memory?: AgentMemoryScope
   isolation?: 'worktree'
+  outputSchema?: Record<string, unknown>
+  schemaMode?: SchemaMode
   specVersion?: number
 }
 
@@ -46,6 +49,8 @@ export const KNOWN_AGENT_KEYS = [
   'initialPrompt',
   'memory',
   'isolation',
+  'outputSchema',
+  'schemaMode',
   'specVersion',
 ] as const
 

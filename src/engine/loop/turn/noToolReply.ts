@@ -256,6 +256,7 @@ export type NoToolReading = {
   reasoningOnly: ReasoningOnlyTurn | null
   emptyKind: EmptyReplyKind | undefined
   silentAlone: boolean
+  said?: string | null
 }
 
 export type NoToolRule = (run: RunCtx, iter: IterationState, reply: NoToolReading) => AsyncGenerator<RunEvent, SettledDecision | undefined>
@@ -737,6 +738,7 @@ async function* stopHooks(run: RunCtx, iter: IterationState, reply: NoToolReadin
   const { emit, querySource, systemPrompt, userContext, systemContext } = run
   const { toolUseContext, messagesForRequest, tracking, overflowEpisode, assistantMessages } = iter
   const { streamFaultRecoveryCount, toolCallRefusalRecoveryCount, stopHookActive, turnCount } = iter.state
+  const said = reply.said !== undefined ? reply.said : run.params.repliedAnswer?.(assistantMessages, iter.toolResults)
   const stopHookResult = yield* runStopHookGate(
     handleStopHooks(
       messagesForRequest,
@@ -747,6 +749,7 @@ async function* stopHooks(run: RunCtx, iter: IterationState, reply: NoToolReadin
       toolUseContext,
       querySource,
       stopHookActive,
+      said !== undefined ? { said, results: iter.toolResults } : undefined,
     ),
     emit,
   )
@@ -761,6 +764,7 @@ async function* stopHooks(run: RunCtx, iter: IterationState, reply: NoToolReadin
       messages: [
         ...messagesForRequest,
         ...assistantMessages,
+        ...iter.toolResults,
         ...stopHookResult.blockingErrors,
       ],
       toolUseContext,
@@ -793,7 +797,7 @@ async function* checkpointSettleGuard(run: RunCtx, iter: IterationState, reply: 
       const warning = createSettleGuardWarning(liveCheckpoint)
       yield emit({ kind: 'attachment', message: warning })
       const next: NextTurn = {
-        messages: [...messagesForRequest, ...assistantMessages, warning],
+        messages: [...messagesForRequest, ...assistantMessages, ...iter.toolResults, warning],
         toolUseContext,
         autoFoldTracking: tracking,
         maxOutputTokensRecoveryCount: 0,
@@ -819,7 +823,7 @@ async function* queuedMessage(run: RunCtx, iter: IterationState, reply: NoToolRe
   if (queued.length > 0) {
     for (const row of queued) yield emit({ kind: 'attachment', message: row })
     const next: NextTurn = {
-      messages: [...messagesForRequest, ...assistantMessages, ...queued],
+      messages: [...messagesForRequest, ...assistantMessages, ...iter.toolResults, ...queued],
       toolUseContext,
       autoFoldTracking: tracking,
       turnCount: turnCount + 1,
@@ -846,7 +850,7 @@ export async function* replyStands(run: RunCtx, iter: IterationState): AsyncGene
     const beforeNote = ledgerMark()
     const note = await askForHandoff({
       cacheSafeParams: createCacheSafeParams({
-        messages: [...messagesForRequest, ...assistantMessages],
+        messages: [...messagesForRequest, ...assistantMessages, ...iter.toolResults],
         systemPrompt,
         userContext,
         systemContext,
@@ -899,6 +903,17 @@ export const NO_TOOL_RULES: ReadonlyArray<{ name: string; decide: NoToolRule }> 
   { name: 'checkpoint_settle_guard', decide: checkpointSettleGuard },
   { name: 'queued_message', decide: queuedMessage },
 ]
+
+const YIELD_RULES: readonly NoToolRule[] = [stopHooks, checkpointSettleGuard, queuedMessage]
+
+export async function* yieldStands(run: RunCtx, iter: IterationState, said: string | null): AsyncGenerator<RunEvent, SettledDecision> {
+  const reply: NoToolReading = { lastMessage: iter.assistantMessages.at(-1), chant: null, reasoningOnly: null, emptyKind: undefined, silentAlone: false, said }
+  for (const decide of YIELD_RULES) {
+    const decision = yield* decide(run, iter, reply)
+    if (decision !== undefined) return decision
+  }
+  return yield* replyStands(run, iter)
+}
 
 export async function* noToolReply(run: RunCtx, iter: IterationState): AsyncGenerator<RunEvent, TurnDecision> {
   if (iter.needsFollowUp) return { kind: 'go_on' }
