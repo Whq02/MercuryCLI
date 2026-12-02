@@ -119,7 +119,7 @@ type CrewPayloadRefusal = { ok: false; reason: string }
 const passOn = z.strictObject({ ...head, from: z.string().min(1).max(160), kinds: z.array(z.enum(CREW_PAYLOAD_KINDS)).min(1).max(CREW_PAYLOAD_KINDS.length).optional() })
 type PassOn = z.infer<typeof passOn>
 const PASS_ON_FIELDS = '{schema, from: a crewmate\'s id or name, "self" or "main", kinds?: the kinds to pass on}'
-export type PayloadSources = {
+type PayloadSources = {
   agentNamed(name: string): Promise<string | null> | string | null
   observedOf(agentId: string): Promise<readonly ObservedPayload[]>
 }
