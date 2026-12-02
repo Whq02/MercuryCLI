@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, rmSync } from 'node:fs'
+import { lstatSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -27,9 +27,16 @@ export type LeaseDatabase = {
 }
 
 export type HolderRow = { session: string; agent: string; pid: number; proc_start: string | null }
+export type LeaseStoreFault = 'damaged' | 'busy' | 'unreadable'
 type Conflict = { lease: ProjectLease; message: string }
 
+class LeaseStorageDamaged extends Error {}
+
 const SCHEMA_VERSION = 2
+const SQLITE_BUSY = 5
+const SQLITE_LOCKED = 6
+const SQLITE_CORRUPT = 11
+const SQLITE_NOTADB = 26
 const HOLDER_COLUMNS: Record<string, string> = { session: 'TEXT', agent: 'TEXT', pid: 'INTEGER', proc_start: 'TEXT' }
 const READABLE_HOLDER = "json_valid(record) AND json_type(record, '$.holder.sessionId') = 'text' AND json_extract(record, '$.holder.sessionId') <> '' AND json_type(record, '$.holder.agentId') = 'text' AND json_extract(record, '$.holder.agentId') <> '' AND json_type(record, '$.holder.pid') = 'integer' AND json_extract(record, '$.holder.pid') > 1"
 const requireRuntime = createRequire(import.meta.url)
@@ -56,7 +63,7 @@ export function checkedLeaseStorage(file: string, create: boolean): boolean {
     const candidate = path.join(dir, name)
     try {
       const st = lstatSync(candidate)
-      if (st.isSymbolicLink() || !st.isFile() || st.nlink > 1) throw new Error('project lease storage must be a regular file with one link')
+      if (st.isSymbolicLink() || !st.isFile() || st.nlink > 1) throw new LeaseStorageDamaged('project lease storage must be a regular file with one link')
       if (candidate === file) present = true
     } catch (error) {
       if (errnoOf(error) !== 'ENOENT') throw error
@@ -110,6 +117,59 @@ export function closeLeaseDatabase(db: LeaseDatabase): void {
   }
 }
 
+function sqliteResultOf(error: unknown): number | undefined {
+  const known = error as { code?: unknown; errcode?: unknown; errno?: unknown } | null
+  if (known?.code === 'ERR_SQLITE_ERROR' && typeof known.errcode === 'number') return known.errcode & 0xff
+  if (typeof known?.code === 'string' && known.code.startsWith('SQLITE_') && typeof known.errno === 'number') return known.errno & 0xff
+  return undefined
+}
+
+export function leaseStoreFaultOf(error: unknown): LeaseStoreFault {
+  if (error instanceof LeaseStorageDamaged) return 'damaged'
+  const result = sqliteResultOf(error)
+  if (result === SQLITE_NOTADB || result === SQLITE_CORRUPT) return 'damaged'
+  return result === SQLITE_BUSY || result === SQLITE_LOCKED ? 'busy' : 'unreadable'
+}
+
+function tellTheLead(words: string): void {
+  void Promise.all([import('../../daemon/runner/messageQueueManager.js'), import('../../engine/message-shapes/text.js')]).then(([queue, text]) => {
+    queue.enqueuePendingNotification({ value: text.wrapInSystemReminder(words), mode: 'task-notification', priority: 'next', isMeta: true })
+  }).catch(error => logForDebugging(`project lease store: the lead could not be told that it was set aside: ${String(error)}`))
+}
+
+export function setLeaseStoreAside(file: string, why: unknown, busyMs: number): void {
+  const reason = why instanceof Error ? why.message : String(why)
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')
+  const slug = reason.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)
+  const named = `${file}.set-aside-${stamp}-${slug}`
+  let aside = named
+  for (let copy = 2; lstatSync(aside, { throwIfNoEntry: false }) !== undefined; copy++) aside = `${named}-${copy}`
+  try {
+    renameSync(file, aside)
+  } catch (error) {
+    if (errnoOf(error) === 'ENOENT') return
+    throw error
+  }
+  for (const name of LEASE_SIDECAR_NAMES) {
+    const sidecar = path.join(path.dirname(file), name)
+    try {
+      renameSync(sidecar, `${aside}${name.slice(path.basename(file).length)}`)
+    } catch (error) {
+      if (errnoOf(error) !== 'ENOENT') logForDebugging(`project lease store: ${sidecar} stayed beside the set-aside store: ${String(error)}`)
+    }
+  }
+  const words = `The lease store ${file} could not be read (${reason}) and was set aside as ${path.basename(aside)}. Every lease it held is gone, in every worktree of this repository: each agent takes its leases again with lease_take before it writes.`
+  const fresh = openLeaseDatabase(file, true, busyMs)
+  try {
+    migrateLeaseSchema(fresh)
+    noteLeaseStoreSetAside(fresh, words)
+  } finally {
+    closeLeaseDatabase(fresh)
+  }
+  logForDebugging(`project lease store: ${words}`, { level: 'error' })
+  tellTheLead(words)
+}
+
 function schemaVersion(db: LeaseDatabase): number {
   return Number(db.prepare('PRAGMA user_version').get()?.user_version ?? 0)
 }
@@ -153,7 +213,7 @@ export function leaseNoticesOf(db: LeaseDatabase): LeaseNotice[] {
   return db.prepare(`SELECT at, words FROM lease_notices ORDER BY at DESC LIMIT ${NOTICES_KEPT}`).all().map(row => ({ at: String(row.at), words: String(row.words) }))
 }
 
-export function noteLeaseStoreSetAside(db: LeaseDatabase, words: string): void {
+function noteLeaseStoreSetAside(db: LeaseDatabase, words: string): void {
   db.prepare('INSERT OR REPLACE INTO lease_notices (at, words) VALUES (?, ?)').run(new Date().toISOString(), words)
 }
 

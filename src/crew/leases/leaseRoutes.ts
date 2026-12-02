@@ -1,4 +1,5 @@
-import { lstatSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import * as path from 'node:path'
 import { getOriginalCwd, getSessionProjectDir } from '../../boot/process-state/processState.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -6,7 +7,7 @@ import { findCanonicalGitRoot, findGitRoot } from '../../platform/git/git.js'
 import { pathModuleFor, samePathCase } from '../../platform/host-os/paths.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { MERCURY_PROJECT_DIR } from '../../platform/settings/projectConfig.js'
-import { LEASE_FILENAME, WHOLE_TREE, isGitStorage, isLeaseStorage, isLeaseStorageHome, uncoveredBy } from './leaseKeys.js'
+import { LEASE_FILENAME, LEASE_STORAGE_NAMES, WHOLE_TREE, isGitStorage, isLeaseStorage, isLeaseStorageHome, uncoveredBy } from './leaseKeys.js'
 
 export interface StoreRoute {
   root: string
@@ -18,6 +19,7 @@ export interface StoreRoute {
 export interface LeaseTarget {
   route: StoreRoute
   rel: string
+  storage?: 'file' | 'home'
 }
 
 interface PathFacts {
@@ -26,6 +28,7 @@ interface PathFacts {
   routes: StoreRoute[]
 }
 
+const PATH_IN_TEXT = /(?:[\w.@~+-]+|\.{1,2})?(?:\/[\w.@~+-]+)+\/?/g
 const FACTS_TTL_MS = 3000
 const FACTS_LIMIT = 2048
 const pathFacts = new Map<string, PathFacts>()
@@ -142,6 +145,24 @@ export function storeRoutesOf(absolute: string): StoreRoute[] {
   return factsOf(absolute).routes
 }
 
+export function realLeasePath(absolute: string): string {
+  return factsOf(absolute).real
+}
+
+export function pathsNamedIn(text: string, root: string): string[] {
+  const named: string[] = []
+  for (const [word] of text.matchAll(PATH_IN_TEXT)) {
+    const absolute = path.resolve(root, word.startsWith('~/') ? path.join(homedir(), word.slice(2)) : word)
+    if (existsSync(absolute) || existsSync(path.dirname(absolute))) named.push(word.endsWith(path.posix.sep) ? `${absolute}${path.sep}` : absolute)
+  }
+  return named
+}
+
+export function forgetPathFacts(absolute?: string): void {
+  if (absolute === undefined) pathFacts.clear()
+  else pathFacts.delete(absolute)
+}
+
 export function primaryStoreRoute(projectRoot: string): StoreRoute {
   const real = realOf(projectRoot)
   const top = findGitRoot(real)
@@ -163,22 +184,25 @@ function caseInsensitiveStore(root: string): boolean {
 
 function probeCaseInsensitive(root: string): boolean {
   if (samePathCase('A', 'a')) return true
-  const alternate = root.replace(/[A-Za-z]/g, letter => letter === letter.toLowerCase() ? letter.toUpperCase() : letter.toLowerCase())
-  if (alternate === root) return false
   try {
-    const original = statSync(root)
-    const other = statSync(alternate)
-    return original.dev === other.dev && original.ino === other.ino
+    for (const entry of [path.join(root, '.git'), path.join(root, MERCURY_PROJECT_DIR), root]) {
+      const name = path.basename(entry)
+      const other = name.replace(/[A-Za-z]/g, letter => letter === letter.toLowerCase() ? letter.toUpperCase() : letter.toLowerCase())
+      const original = other === name ? undefined : statSync(entry, { throwIfNoEntry: false })
+      if (original === undefined) continue
+      const alternate = statSync(path.join(path.dirname(entry), other), { throwIfNoEntry: false })
+      return alternate !== undefined && original.dev === alternate.dev && original.ino === alternate.ino
+    }
   } catch (error) {
     const code = errnoOf(error)
     if (code !== 'ENOENT' && code !== 'ENOTDIR') logForDebugging(`engine leases: whether ${root} is on a case-insensitive disk could not be read (${code ?? String(error)}), so its paths are leased as written`)
     passedOver(error)
-    return false
   }
+  return false
 }
 
 function spell(route: StoreRoute, top: string, real: string, directory: boolean): string {
-  const relative = path.relative(top, real).split(path.sep).join(path.posix.sep)
+  const relative = path.relative(top, real).split(path.sep).join(path.posix.sep).normalize('NFC')
   if (relative === '') return WHOLE_TREE
   return (caseInsensitiveStore(route.root) ? relative.toLowerCase() : relative) + (directory ? path.posix.sep : '')
 }
@@ -195,8 +219,10 @@ function topWithin(route: StoreRoute, real: string): string {
   return route.top
 }
 
-function isUngatedLease(rel: string): boolean {
-  return isGitStorage(rel) || isLeaseStorage(rel)
+function storagePartOf(route: StoreRoute, real: string): LeaseTarget['storage'] {
+  const home = path.dirname(route.file)
+  if (real === home) return 'home'
+  return path.dirname(real) === home && LEASE_STORAGE_NAMES.includes(path.basename(real)) ? 'file' : undefined
 }
 
 export function leaseTargetsOf(absolute: string): LeaseTarget[] {
@@ -205,7 +231,9 @@ export function leaseTargetsOf(absolute: string): LeaseTarget[] {
   for (const route of facts.routes) {
     if (!within(route.top, facts.real)) continue
     const rel = spell(route, route.top, facts.real, facts.directory)
-    if (!isUngatedLease(rel)) targets.push({ route, rel })
+    if (isGitStorage(rel)) continue
+    const storage = storagePartOf(route, facts.real)
+    targets.push(storage === undefined ? { route, rel } : { route, rel, storage })
   }
   return targets
 }

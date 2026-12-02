@@ -18,10 +18,12 @@ import {
   holderWhere,
   holderWords,
   leaseGenerationOf,
+  leaseStoreFaultOf,
   migrateLeaseSchema,
   openLeaseDatabase,
   parseLease,
   readHoldersFromRecords,
+  setLeaseStoreAside,
   type HolderRow,
   type LeaseDatabase,
   type ProjectLease,
@@ -61,6 +63,7 @@ type SummaryRow = HolderRow & { count: number; first: string; last: string }
 type LaneLifetime = { ended: boolean; running: boolean; strict: boolean; untilSettled: boolean; run: symbol }
 type Change<T> = (db: LeaseDatabase, tokens: ReadonlyMap<number, string | null>) => T
 type Sealed<T> = (result: T, generation: number) => T
+type Asked<T> = { requester?: LeaseHolder; sealed?: Sealed<T>; absent?: () => T }
 
 export const LEASE_DETAIL_LIMIT = 100
 
@@ -90,9 +93,11 @@ export function leaseHolderIdleHere(holder: LeaseHolder): boolean {
 }
 
 function releaseEverywhere(holder: LeaseHolder, what: string): Promise<void> {
-  return Promise.all([...owned.values()]
-    .filter(entry => sameHolder(entry.holder, holder))
-    .map(entry => transaction(entry.route, db => { deleteHolderRows(db, holder) }).catch(error => {
+  return Promise.all([...owned]
+    .filter(([, entry]) => sameHolder(entry.holder, holder))
+    .map(([key, entry]) => releaseHeldBy(entry.route, holder).then(() => {
+      if (owned.get(key) === entry) owned.delete(key)
+    }).catch(error => {
       logForDebugging(`project lease cleanup could not release ${what}: ${String(error)}`)
     }))).then(() => undefined)
 }
@@ -140,7 +145,19 @@ function written<T>(db: LeaseDatabase, change: () => T, sealed?: Sealed<T>): T {
   }
 }
 
-async function transaction<T>(route: StoreRoute, change: Change<T>, requester?: LeaseHolder, sealed?: Sealed<T>): Promise<T> {
+async function transaction<T>(route: StoreRoute, change: Change<T>, asked: Asked<T> = {}): Promise<T> {
+  for (let mended = false; ; mended = true) {
+    try {
+      return await inStore(route, change, asked)
+    } catch (error) {
+      if (mended || leaseStoreFaultOf(error) !== 'damaged') throw error
+      setLeaseStoreAside(route.file, error, STORE_BUSY_MS)
+    }
+  }
+}
+
+async function inStore<T>(route: StoreRoute, change: Change<T>, { requester, sealed, absent }: Asked<T>): Promise<T> {
+  if (absent !== undefined && !checkedLeaseStorage(route.file, false)) return absent()
   checkedLeaseStorage(route.file, true)
   const db = openLeaseDatabase(route.file, true, STORE_BUSY_MS)
   try {
@@ -173,7 +190,31 @@ async function transaction<T>(route: StoreRoute, change: Change<T>, requester?: 
 }
 
 function releaseHeldBy(route: StoreRoute, holder: LeaseHolder): Promise<number> {
-  return transaction(route, db => deleteHolderRows(db, holder))
+  return transaction(route, db => deleteHolderRows(db, holder), { absent: () => 0 })
+}
+
+function emptyHanded(db: LeaseDatabase, route: StoreRoute, among: (holder: LeaseHolder) => boolean): string[] {
+  const keys: string[] = []
+  for (const [key, entry] of owned) {
+    if (entry.route.file !== route.file || !among(entry.holder)) continue
+    const own = holderWhere(entry.holder)
+    if (db.prepare(`SELECT 1 AS found FROM leases WHERE ${own.sql} LIMIT 1`).get(...own.values) == null) keys.push(key)
+  }
+  return keys
+}
+
+async function granting<T extends { ok: boolean }>(route: StoreRoute, holder: LeaseHolder, grant: () => Promise<T>): Promise<T> {
+  const key = holderKey(route.root, holder)
+  const known = owned.has(key)
+  remember(route, holder)
+  let granted = false
+  try {
+    const result = await grant()
+    granted = result.ok
+    return result
+  } finally {
+    if (!granted && !known) owned.delete(key)
+  }
 }
 
 function remember(route: StoreRoute, holder: LeaseHolder): void {
@@ -222,11 +263,10 @@ export async function takeProjectLeases(projectRoot: string, paths: readonly str
   const route = primaryStoreRoute(projectRoot)
   const resolved = [...new Set(paths.map(file => canonicalProjectLeasePath(projectRoot, file, route)))]
   const identity = { ...holder }
-  remember(route, identity)
   const lifetime = crewmateLifetimes.get(crewmateKey(identity))
   const sessionId = getSessionId()
   const revision = sessionRevision
-  return transaction<ProjectLeaseTakeResult>(route, (db, tokens) => {
+  return granting(route, identity, () => transaction<ProjectLeaseTakeResult>(route, (db, tokens) => {
     const liveToken = tokens.get(identity.pid) ?? null
     identity.procStart ??= liveToken || undefined
     refuseAnEndedHolder(route, identity, lifetime, sessionId, revision, liveToken)
@@ -239,7 +279,7 @@ export async function takeProjectLeases(projectRoot: string, paths: readonly str
     const own = holderWhere(identity)
     const totals = db.prepare(`SELECT COUNT(*) AS count, MIN(path) AS first, MAX(path) AS last FROM leases WHERE ${own.sql}`).get(...own.values)
     return { ok: true, held: Number(totals?.count ?? 0), under: totals?.first ? commonDirectory(String(totals.first), String(totals.last)) : '', leases: leaseDetail(db, own.sql, own.values), generation: 0 }
-  }, identity, (result, generation) => result.ok ? { ...result, generation } : result)
+  }, { requester: identity, sealed: (result, generation) => result.ok ? { ...result, generation } : result }))
 }
 
 export async function releaseProjectLeases(projectRoot: string, holder: LeaseHolder = projectLeaseHolder(), paths?: readonly string[], options: { agentId?: string; all?: boolean } = {}): Promise<ProjectLeaseReleaseResult> {
@@ -253,7 +293,12 @@ export async function releaseProjectLeases(projectRoot: string, holder: LeaseHol
   const selected = override
     ? (options.all === true ? { sql: '(session = ?)', values: [holder.sessionId] as SqlValue[] } : { sql: '(session = ? AND agent = ?)', values: [holder.sessionId, options.agentId ?? ''] as SqlValue[] })
     : holderWhere(holder)
-  return transaction<ProjectLeaseReleaseResult>(route, db => {
+  const released = (candidate: LeaseHolder): boolean => override
+    ? candidate.sessionId === holder.sessionId && (options.all === true || candidate.agentId === options.agentId)
+    : sameHolder(candidate, holder)
+  let emptied: string[] = []
+  const result = await transaction<ProjectLeaseReleaseResult>(route, db => {
+    emptied = []
     if (override) {
       const foreign = resolved
         ? db.prepare(`SELECT record FROM leases WHERE path IN (SELECT value FROM json_each(?)) AND NOT ${selected.sql} ORDER BY path LIMIT 1`).get(JSON.stringify(resolved), ...selected.values)
@@ -267,12 +312,14 @@ export async function releaseProjectLeases(projectRoot: string, holder: LeaseHol
     }
     const where = resolved ? `${selected.sql} AND path IN (SELECT value FROM json_each(?))` : selected.sql
     const values = resolved ? [...selected.values, JSON.stringify(resolved)] : selected.values
-    const released = Number(db.prepare(`SELECT COUNT(*) AS count FROM leases WHERE ${where}`).get(...values)?.count ?? 0)
-    if (released === 0) return { ok: true, released: 0, paths: [] }
-    const shown = db.prepare(`SELECT path FROM leases WHERE ${where} ORDER BY path LIMIT ${LEASE_DETAIL_LIMIT}`).all(...values).map(row => String(row.path))
-    db.prepare(`DELETE FROM leases WHERE ${where}`).run(...values)
-    return { ok: true, released, paths: shown }
-  })
+    const count = Number(db.prepare(`SELECT COUNT(*) AS count FROM leases WHERE ${where}`).get(...values)?.count ?? 0)
+    const shown = count === 0 ? [] : db.prepare(`SELECT path FROM leases WHERE ${where} ORDER BY path LIMIT ${LEASE_DETAIL_LIMIT}`).all(...values).map(row => String(row.path))
+    if (count > 0) db.prepare(`DELETE FROM leases WHERE ${where}`).run(...values)
+    emptied = emptyHanded(db, route, released)
+    return { ok: true, released: count, paths: shown }
+  }, { absent: () => ({ ok: true, released: 0, paths: [] }) })
+  for (const key of emptied) owned.delete(key)
+  return result
 }
 
 export async function transferProjectLeases(projectRoot: string, paths: readonly string[], from: LeaseHolder, to: LeaseHolder): Promise<ProjectLeaseTransferResult> {
@@ -285,10 +332,11 @@ export async function transferProjectLeases(projectRoot: string, paths: readonly
   const receiver = { ...to }
   const lifetime = crewmateLifetimes.get(crewmateKey(receiver))
   if (receiver.pid === process.pid && receiver.agentId !== MAIN_AGENT && lifetime === undefined) return { ok: false, message: `agent ${receiver.agentId} is not running in this session, so it cannot receive a lease` }
-  remember(route, receiver)
   const sessionId = getSessionId()
   const revision = sessionRevision
-  return transaction<ProjectLeaseTransferResult>(route, (db, tokens) => {
+  let emptied: string[] = []
+  const result = await granting(route, receiver, () => transaction<ProjectLeaseTransferResult>(route, (db, tokens) => {
+    emptied = []
     const liveToken = tokens.get(receiver.pid) ?? null
     receiver.procStart ??= liveToken || undefined
     try {
@@ -307,14 +355,17 @@ export async function transferProjectLeases(projectRoot: string, paths: readonly
     const epoch = leaseGenerationOf(db) + 1
     const move = db.prepare('UPDATE leases SET record = ?, session = ?, agent = ?, pid = ?, proc_start = ? WHERE path = ?')
     for (const file of resolved) move.run(JSON.stringify({ path: file, holder: receiver, acquiredAt, epoch }), receiver.sessionId, receiver.agentId, receiver.pid, receiver.procStart ?? null, file)
+    emptied = emptyHanded(db, route, candidate => sameHolder(candidate, from))
     return { ok: true, paths: resolved, from, to: receiver, generation: 0 }
-  }, receiver, (result, generation) => result.ok ? { ...result, generation } : result)
+  }, { requester: receiver, sealed: (answer, generation) => answer.ok ? { ...answer, generation } : answer, absent: () => ({ ok: false, message: `${resolved[0]} is not leased: agent ${from.agentId} hands over only a path it holds, spelled as lease_list shows it` }) }))
+  for (const key of emptied) owned.delete(key)
+  return result
 }
 
 export async function listProjectLeases(projectRoot: string, filter?: { sessionId: string; agentId: string }): Promise<ProjectLease[]> {
-  return transaction(primaryStoreRoute(projectRoot), db => (filter
+  return transaction<ProjectLease[]>(primaryStoreRoute(projectRoot), db => (filter
     ? db.prepare('SELECT record FROM leases WHERE session = ? AND agent = ? ORDER BY path').all(filter.sessionId, filter.agentId)
-    : db.prepare('SELECT record FROM leases ORDER BY path').all()).map(parseLease))
+    : db.prepare('SELECT record FROM leases ORDER BY path').all()).map(parseLease), { absent: () => [] })
 }
 
 export async function describeProjectLeases(projectRoot: string, filter: { sessionId?: string; agentId?: string } = {}): Promise<ProjectLeaseListing> {
@@ -325,7 +376,7 @@ export async function describeProjectLeases(projectRoot: string, filter: { sessi
     const total = holders.reduce((sum, row) => sum + row.count, 0)
     if (agentId) return { total, holders, leases: leaseDetail(db, 'session = ? AND agent = ?', [sessionId, agentId]) }
     return total <= LEASE_DETAIL_LIMIT ? { total, holders, leases: leaseDetail(db, '', []) } : { total, holders }
-  })
+  }, { absent: () => ({ total: 0, holders: [], leases: [] }) })
 }
 
 export async function projectLeaseRefusal(projectRoot: string, files: readonly string[], holder: LeaseHolder = projectLeaseHolder()): Promise<string | null> {
@@ -333,7 +384,7 @@ export async function projectLeaseRefusal(projectRoot: string, files: readonly s
   if (files.length === 0) return null
   const route = primaryStoreRoute(projectRoot)
   const resolved = [...new Set(files.map(file => canonicalProjectLeasePath(projectRoot, file, route)))]
-  const conflict = await transaction(route, db => firstConflict(db, resolved, holder))
+  const conflict = await transaction(route, db => firstConflict(db, resolved, holder), { absent: () => null })
   return conflict ? conflict.message : null
 }
 

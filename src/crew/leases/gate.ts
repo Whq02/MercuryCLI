@@ -1,4 +1,4 @@
-import { lstatSync, renameSync } from 'node:fs'
+import { lstatSync } from 'node:fs'
 import * as path from 'node:path'
 import type { LeaseHolder, LeaseScope } from '../../engine/run-owner/ownerContext.js'
 import { getStartingCwd } from '../../platform/files/cwd.js'
@@ -13,20 +13,22 @@ import {
   foreignLeasesInside,
   hasUnreadHolders,
   leaseNoticesOf,
+  leaseStoreFaultOf,
   migrateLeaseSchema,
-  noteLeaseStoreSetAside,
   openLeaseDatabase,
   ownCovering,
   ownLeasePaths,
   readHoldersFromRecords,
+  setLeaseStoreAside,
   statementCaching,
   type LeaseDatabase,
   type LeaseNotice,
+  type LeaseStoreFault,
   type ProjectLease,
 } from './leaseDb.js'
 import { MAIN_AGENT, actingLeaseHolder, actingLeaseScope, asActingLeaseHolder, crewmateKey, holderName, otherProcessHolderAlive, validateHolder } from './leaseHolders.js'
-import { LEASE_SIDECAR_NAMES, WHOLE_TREE, coveringDirectories } from './leaseKeys.js'
-import { checkoutOf, leaseTargetsOf, primaryStoreRoute, storeRoutesOf, type LeaseTarget, type StoreRoute } from './leaseRoutes.js'
+import { WHOLE_TREE, coveringDirectories } from './leaseKeys.js'
+import { checkoutOf, forgetPathFacts, leaseTargetsOf, primaryStoreRoute, realLeasePath, storeRoutesOf, type LeaseTarget, type StoreRoute } from './leaseRoutes.js'
 import { leaseHolderEndedHere, leaseHolderIdleHere, leaseHolderSince, leaseHolderStrictHere } from './store.js'
 
 export interface LeaseRefusal {
@@ -64,11 +66,9 @@ interface Fence {
   top: string
 }
 
-type StoreFault = 'damaged' | 'busy' | 'unreadable'
 type Reach = 'written' | 'named'
 
 const READ_BUSY_MS = 3000
-const PIN_BUSY_MS = 100
 const DEAD_PAGE = 32
 const FREE_LIMIT = 512
 const SHOWN_OWN_LEASES = 6
@@ -111,49 +111,6 @@ function closeHandlesAtExit(): void {
   registerCleanup(async () => {
     for (const handle of [...handles.values()]) if (handle.pinned === 0) closeHandle(handle)
   })
-}
-
-function faultOf(error: unknown): StoreFault {
-  const words = error instanceof Error ? error.message : String(error)
-  if (/not a database|malformed|disk image|is encrypted|must be a regular file/i.test(words)) return 'damaged'
-  return /locked|busy/i.test(words) ? 'busy' : 'unreadable'
-}
-
-function tellTheLead(words: string): void {
-  void Promise.all([import('../../daemon/runner/messageQueueManager.js'), import('../../engine/message-shapes/text.js')]).then(([queue, text]) => {
-    queue.enqueuePendingNotification({ value: text.wrapInSystemReminder(words), mode: 'task-notification', priority: 'next', isMeta: true })
-  }).catch(error => logForDebugging(`lease gate: the lead could not be told that a lease store was set aside: ${String(error)}`))
-}
-
-function setAside(route: StoreRoute, why: unknown): void {
-  const reason = why instanceof Error ? why.message : String(why)
-  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')
-  const slug = reason.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)
-  const aside = `${route.file}.set-aside-${stamp}-${slug}`
-  try {
-    renameSync(route.file, aside)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
-    throw error
-  }
-  for (const name of LEASE_SIDECAR_NAMES) {
-    const sidecar = path.join(path.dirname(route.file), name)
-    try {
-      renameSync(sidecar, `${aside}${name.slice(path.basename(route.file).length)}`)
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') logForDebugging(`lease gate: ${sidecar} stayed beside the set-aside store: ${String(error)}`)
-    }
-  }
-  const words = `The lease store ${route.file} could not be read (${reason}) and was set aside as ${path.basename(aside)}. Every lease it held is gone, in every worktree of this repository: each agent takes its leases again with lease_take before it writes.`
-  const fresh = openLeaseDatabase(route.file, true, READ_BUSY_MS)
-  try {
-    migrateLeaseSchema(fresh)
-    noteLeaseStoreSetAside(fresh, words)
-  } finally {
-    closeLeaseDatabase(fresh)
-  }
-  logForDebugging(`lease gate: ${words}`, { level: 'error' })
-  tellTheLead(words)
 }
 
 function openHandle(route: StoreRoute): GateHandle | null {
@@ -307,6 +264,18 @@ function heldRefusal(target: LeaseTarget, lease: ProjectLease, acting: LeaseHold
   }
 }
 
+function storeRefusal(target: LeaseTarget, lease: ProjectLease | null, reach: Reach): LeaseRefusal {
+  const remedy = 'Only the lease tools write it: lease_release gives up a lease of your own, and lease_list shows every holder.'
+  const holds = lease === null ? '' : `, and it holds ${lease.path} for ${holderName(lease.holder)} (session ${lease.holder.sessionId}, pid ${lease.holder.pid})`
+  return {
+    kind: lease === null ? 'unowned' : 'held',
+    target: target.rel,
+    ...(lease === null ? {} : { leasedPath: lease.path, holder: lease.holder }),
+    remedy,
+    message: `${refusedWords(reach, target.rel)} it ${target.storage === 'home' ? 'holds' : 'is'} the lease store of this repository${holds}. ${remedy}`,
+  }
+}
+
 function unownedRefusal(handle: GateHandle | null, target: LeaseTarget, acting: LeaseHolder): LeaseRefusal {
   const own = handle === null ? [] : ownLeasePaths(handle.db, acting, SHOWN_OWN_LEASES + 1)
   const holds = own.length === 0 ? 'it holds none' : `it holds ${own.slice(0, SHOWN_OWN_LEASES).join(', ')}${own.length > SHOWN_OWN_LEASES ? ' and more' : ''}`
@@ -320,8 +289,8 @@ function unownedRefusal(handle: GateHandle | null, target: LeaseTarget, acting: 
 }
 
 function fenceRefusal(absolute: string, routes: readonly StoreRoute[], fence: Fence, reach: Reach): LeaseRefusal | null {
-  const nearest = routes.find(route => route.git)
-  if (nearest === undefined || nearest.root !== fence.root || nearest.top === fence.top) return null
+  const nearest = routes.find(route => route.git && route.root === fence.root)
+  if (nearest === undefined || nearest.top === fence.top) return null
   const target = leaseTargetsOf(absolute).find(candidate => candidate.route === nearest)
   if (target === undefined) return null
   const inside = target.rel === WHOLE_TREE ? fence.top : path.join(fence.top, target.rel)
@@ -334,7 +303,7 @@ function fenceRefusal(absolute: string, routes: readonly StoreRoute[], fence: Fe
   }
 }
 
-function faultRefusal(absolute: string, route: StoreRoute, fault: StoreFault, error: unknown): LeaseRefusal {
+function faultRefusal(absolute: string, route: StoreRoute, fault: LeaseStoreFault, error: unknown): LeaseRefusal {
   const reason = error instanceof Error ? error.message : String(error)
   if (fault === 'busy') {
     const remedy = 'This passes by itself: write again.'
@@ -377,12 +346,12 @@ function insideScratchpad(absolute: string, scratchpad: (() => string) | undefin
   if (scratchpad === undefined) return false
   let home: string
   try {
-    home = scratchpad()
+    home = realLeasePath(scratchpad())
   } catch (error) {
     logForDebugging(`lease gate: this agent's scratchpad could not be told, so ${absolute} is read as outside it: ${String(error)}`)
     return false
   }
-  const rel = path.relative(home, absolute)
+  const rel = path.relative(home, realLeasePath(absolute))
   return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
 }
 
@@ -395,6 +364,11 @@ function routeVerdict(route: StoreRoute, holder: LeaseHolder, strictHere: boolea
   if (handle !== null) {
     const notice = untoldNotice(handle, route, holder)
     if (notice !== null) return lostRefusal(target, notice)
+    if (target.storage !== undefined) {
+      if (target.storage === 'home' && reach === 'named') return null
+      const lease = storeIsEmpty(handle) ? null : liveForeignLease(handle, route, WHOLE_TREE, holder, 'written')
+      return lease !== null || strictHere ? storeRefusal(target, lease, reach) : null
+    }
     if (!storeIsEmpty(handle)) {
       const key = `${crewmateKey(holder)}\0${holder.procStart ?? ''}\0${reach}\0${target.rel}`
       if (!handle.free.has(key)) {
@@ -424,12 +398,12 @@ function verdictFor(absolute: string, holder: LeaseHolder, owned: { home: string
         if (refusal !== null) return refusal
         break
       } catch (error) {
-        const fault = faultOf(error)
+        const fault = leaseStoreFaultOf(error)
         const open = handles.get(route.file)
         if (open !== undefined && open.pinned === 0) closeHandle(open)
         if (fault !== 'damaged' || mended) return faultRefusal(absolute, route, fault, error)
         try {
-          setAside(route, error)
+          setLeaseStoreAside(route.file, error, READ_BUSY_MS)
         } catch (failure) {
           return faultRefusal(absolute, route, 'unreadable', failure)
         }
@@ -560,20 +534,28 @@ export function assertLeaseAllowsWrite(root: string, targetPaths: readonly strin
   if (refusal !== null) throw new LeaseRefusedError(refusal)
 }
 
-function pin(handle: GateHandle): boolean {
-  if (handle.pinned > 0) {
-    handle.pinned++
-    return true
+function pin(handle: GateHandle): void {
+  if (handle.pinned === 0) handle.db.exec('BEGIN IMMEDIATE')
+  handle.pinned++
+}
+
+function holdStores(stores: ReadonlyMap<string, { route: StoreRoute; target: string }>, pinned: GateHandle[]): boolean {
+  let every = true
+  for (const file of [...stores.keys()].sort()) {
+    if (pinned.some(handle => handle.file === file)) continue
+    const { route, target } = stores.get(file)!
+    try {
+      const handle = handleFor(route)
+      if (handle === null) continue
+      pin(handle)
+      pinned.push(handle)
+    } catch (error) {
+      if (leaseStoreFaultOf(error) === 'busy') throw new LeaseRefusedError(faultRefusal(target, route, 'busy', error))
+      logForDebugging(`lease gate: ${file} could not be held for this write, so the check that follows mends it or refuses: ${String(error)}`)
+      every = false
+    }
   }
-  try {
-    handle.db.exec(`PRAGMA busy_timeout = ${PIN_BUSY_MS}; BEGIN IMMEDIATE; PRAGMA busy_timeout = ${READ_BUSY_MS}`)
-  } catch (error) {
-    handle.db.exec(`PRAGMA busy_timeout = ${READ_BUSY_MS}`)
-    logForDebugging(`lease gate: ${handle.file} is busy, so this write is checked without holding it: ${String(error)}`)
-    return false
-  }
-  handle.pinned = 1
-  return true
+  return every
 }
 
 function unpin(handle: GateHandle): void {
@@ -591,22 +573,26 @@ export function writeUnderLease<T>(targetPaths: readonly string[], write: () => 
   const pinned: GateHandle[] = []
   return atTheGate(() => {
     try {
-      const files = new Map<string, StoreRoute>()
-      for (const target of targetPaths) for (const route of storeRoutesOf(absoluteTarget(getStartingCwd(), target))) files.set(route.file, route)
-      for (const file of [...files.keys()].sort()) {
-        let handle: GateHandle | null = null
-        try {
-          handle = handleFor(files.get(file)!)
-        } catch (error) {
-          logForDebugging(`lease gate: ${file} could not be opened to hold it: ${String(error)}`)
-        }
-        if (handle !== null && pin(handle)) pinned.push(handle)
+      const root = getStartingCwd()
+      const stores = new Map<string, { route: StoreRoute; target: string }>()
+      for (const target of targetPaths) {
+        const absolute = absoluteTarget(root, target)
+        forgetPathFacts(absolute)
+        for (const route of storeRoutesOf(absolute)) if (!stores.has(route.file)) stores.set(route.file, { route, target: absolute })
       }
-      const refusal = refusalAmong(getStartingCwd(), targetPaths, holder, 'written')
-      if (refusal !== null) throw new LeaseRefusedError(refusal)
+      for (let again = false; ; again = true) {
+        const held = holdStores(stores, pinned)
+        const refusal = refusalAmong(root, targetPaths, holder, 'written')
+        if (refusal !== null) throw new LeaseRefusedError(refusal)
+        if (held || again) break
+      }
       return write()
     } finally {
       for (const handle of pinned.reverse()) unpin(handle)
     }
   })
+}
+
+export function freshLeasePaths(): void {
+  forgetPathFacts()
 }
