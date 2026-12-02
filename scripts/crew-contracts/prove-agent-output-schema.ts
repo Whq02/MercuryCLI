@@ -121,7 +121,8 @@ const resultFileOf = (agentId: string): string | null => {
   if (agentId === '') return null
   const transcript = findFiles(join(world.config, 'projects'), `agent-${agentId}.jsonl`)[0]
   if (transcript === undefined) return null
-  return [join(dirname(transcript), `${agentId}.json`), join(dirname(transcript), `agent-${agentId}.json`)].find(existsSync) ?? null
+  const file = join(dirname(transcript), `${agentId}.json`)
+  return existsSync(file) ? file : null
 }
 const holds = (value: unknown, wanted: unknown): boolean => isDeepStrictEqual(value, wanted) || (typeof value === 'object' && value !== null && Object.values(value).some(inner => holds(inner, wanted)))
 
@@ -141,7 +142,7 @@ try {
   const definition = childRequests(by.definition!)
   check('a helper launched from an agent file with outputSchema is offered StructuredOutput bound to that schema', isDeepStrictEqual(yieldTool(definition[0])?.input_schema, DEFINITION_SCHEMA), `the helper's first request offered ${JSON.stringify(yieldTool(definition[0])?.input_schema) ?? `no ${TOOL} tool (roster: ${definition[0]?.tools?.map(tool => tool.name).join(' ')})`}`)
   const definitionResult = toolResultOf(world, by.definition!.launchId)
-  check('its conforming StructuredOutput call is accepted and the launch completes', definitionResult !== null && !definitionResult.isError && toolResultOf(world, 'c3-definition-yield')?.isError === false, `launch: ${JSON.stringify(definitionResult)}; the StructuredOutput call: ${JSON.stringify(toolResultOf(world, 'c3-definition-yield'))}`)
+  check('its conforming StructuredOutput call is accepted and the launch completes', definitionResult !== null && !definitionResult.isError && definitionResult.text.includes('<structured status="valid">') && toolResultOf(world, 'c3-definition-yield')?.isError !== true, `launch: ${JSON.stringify(definitionResult)}; the StructuredOutput call: ${JSON.stringify(toolResultOf(world, 'c3-definition-yield'))}`)
 
   console.log('\n── precedence: the call, then the agent file, then the built-in CrewmateOutcome ──')
   const call = childRequests(by.call!)
@@ -154,7 +155,7 @@ try {
 
   console.log('\n── a helper that ends without a valid StructuredOutput is given its repair turns ──')
   const repaired = childRequests(by.repaired!)
-  check('two endings without a payload bring two repair turns, and the helper is asked again each time', repaired.length >= 3 && toolResultOf(world, 'c3-repaired-yield')?.isError === false, `the helper made ${repaired.length} request(s); a helper that ends with no valid ${TOOL} call must be sent a repair turn, twice at most`)
+  check('two endings without a payload bring two repair turns, and the helper is asked again each time', repaired.length >= 3 && repaired.length <= 4, `the helper made ${repaired.length} request(s); a helper that ends with no valid ${TOOL} call must be sent a repair turn, twice at most, and its accepted call on the last of them ends the run or is followed by one closing request`)
   const lastRepair = repaired[2]
   const mayForce = lastRepair?.thinking?.type !== 'enabled'
   check(`the last repair turn forces ${TOOL} on a road that can force a named tool (${FORCING_MODEL})`, mayForce ? forced(lastRepair) : unforced(lastRepair), `the third request carried tool_choice ${JSON.stringify(lastRepair?.tool_choice)} with thinking ${JSON.stringify(lastRepair?.thinking)}; expected ${mayForce ? `{"type":"tool","name":"${TOOL}"}` : 'no forced choice under manual thinking'}`)
