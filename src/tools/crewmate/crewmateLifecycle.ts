@@ -1124,7 +1124,7 @@ async function settleAbortedRun(
     usage: { totalTokens: usage.totalTokens, toolUseCount: usage.toolUses, durationMs: usage.durationMs },
     messages: accumulated,
     structuredSpec: metadata.structuredSpec,
-    permission: toolUseContext.getAppState().toolPermissionContext,
+    permission: taskStateReader(toolUseContext, rootSetAppState)().toolPermissionContext,
   })
   enqueueCrewmateNotification(stoppedNoticeOf(args, { partialResult, usage, accumulated, stopReason, stopStatusWord, worktreeResult, envelopeBlock }))
   noticesOwed.delete(owedKey)
@@ -1150,7 +1150,7 @@ async function settleErroredRun(args: AsyncCrewmateLifecycleArgs, streamError: u
   if (!overloadSuppressesNotice) {
     const partialResult = extractPartialResult(accumulated)
     const usage = { totalTokens: getTokenCountFromTracker(tracker), toolUses: tracker.toolUseCount, durationMs: Date.now() - metadata.startTime }
-    const envelopeBlock = await partialResultEnvelopeBlock({ agentId: taskId, agentType: metadata.agentType, status: 'failed', partialText: partialResult, usage: { totalTokens: usage.totalTokens, toolUseCount: usage.toolUses, durationMs: usage.durationMs }, messages: accumulated, structuredSpec: metadata.structuredSpec, permission: toolUseContext.getAppState().toolPermissionContext })
+    const envelopeBlock = await partialResultEnvelopeBlock({ agentId: taskId, agentType: metadata.agentType, status: 'failed', partialText: partialResult, usage: { totalTokens: usage.totalTokens, toolUseCount: usage.toolUses, durationMs: usage.durationMs }, messages: accumulated, structuredSpec: metadata.structuredSpec, permission: taskStateReader(toolUseContext, rootSetAppState)().toolPermissionContext })
     enqueueCrewmateNotification(failedNoticeOf(args, { errMsg, overload, partialResult, usage, accumulated, worktreeResult, envelopeBlock }))
   }
   noticesOwed.delete(owedKey)
@@ -1227,7 +1227,7 @@ async function settleFinishedRun(args: AsyncCrewmateLifecycleArgs, result: Crewm
     try {
       const { buildCrewmateResultEnvelope, formatEnvelopeBlock } = await import('../../crew/agent-results/normalize.js')
       envelopeBlock = formatEnvelopeBlock(
-        await buildCrewmateResultEnvelope({ agentId: taskId, agentType: metadata.agentType, status: envelopeStatus, finalText: finalMessage, ...declaredField(result.structured), usage: { totalTokens: getTokenCountFromTracker(tracker), toolUseCount: result.totalToolUseCount, durationMs: result.totalDurationMs }, permission: args.toolUseContext.getAppState().toolPermissionContext }),
+        await buildCrewmateResultEnvelope({ agentId: taskId, agentType: metadata.agentType, status: envelopeStatus, finalText: finalMessage, ...declaredField(result.structured), usage: { totalTokens: getTokenCountFromTracker(tracker), toolUseCount: result.totalToolUseCount, durationMs: result.totalDurationMs }, permission: taskStateReader(args.toolUseContext, rootSetAppState)().toolPermissionContext }),
       )
     } catch (error) {
       passedOver(error)
