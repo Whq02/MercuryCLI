@@ -277,8 +277,8 @@ async function performFill(driver: DesktopDriver, input: Input, plan: ActPlan, f
   }
   if ((await run.step(driver.click(plan.point!, 'left', 1, signal))) === null) return run.failed()
   const chord = process.platform === 'darwin' ? 'cmd+a' : 'ctrl+a'
-  const typed = async (waitMs: number): Promise<{ held: string | null } | null> => {
-    if (!(await run.tap(chord))) return null
+  const typed = async (waitMs: number, selects = 1): Promise<{ held: string | null } | null> => {
+    for (let pressed = 0; pressed < selects; pressed++) if (!(await run.tap(chord))) return null
     if (waitMs > 0) await sleep(waitMs, signal)
     if ((await run.step(driver.typeText(text, {}, signal))) === null) return null
     let held: string | null = null
@@ -295,6 +295,12 @@ async function performFill(driver: DesktopDriver, input: Input, plan: ActPlan, f
   const first = await typed(paged ? FILL_SELECT_MS : 0)
   if (first === null) return run.failed()
   const left = first.held
+  const keptLines = (held: string): boolean => paged && held !== text && !/[\n\t]/.test(text) && held.split('\n').includes(text)
+  if (left !== null && keptLines(left)) {
+    const whole = await typed(FILL_SELECT_MS * 2, 2)
+    if (whole === null) return run.failed()
+    return whole.held !== null && keptLines(whole.held) ? undone(whole.held, ' twice') : done(whole.held, `, twice with select-all pressed twice (the first typing left ${shown(left)})`)
+  }
   if (left === null || !((short(left) && /[\p{L}\p{N}]$/u.test(text.slice(0, -left.length))) || (paged && typedInto(element.value, text, left)))) return done(left, '')
   if (/[\n\t]/.test(text)) return undone(left, '')
   const second = await typed(FILL_SELECT_MS * 2)
