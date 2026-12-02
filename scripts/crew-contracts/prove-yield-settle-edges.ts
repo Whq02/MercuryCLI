@@ -592,6 +592,7 @@ console.log('\n── a road-minted note is not the helper\'s words ──')
 
   console.log('\n── a road that can carry a later message only inside the call\'s result does not settle on a call ──')
   for (const name of ['GOOGLE_API_KEY', 'GEMINI_API_KEY']) delete process.env[name]
+  process.env.MERCURY_GEMINI_OAUTH_TOKEN_BASE = 'https://gemini.fixture.invalid/token'
   writeFileSync(join(proofHome, '.gemini-auth.json'), JSON.stringify({ version: 1, preferredSource: 'plan', plan: { tokens: { accessToken: 'ya29.plan-fixture', refreshToken: '1//refresh-fixture', accessTokenExpiresAtMs: Date.now() + 3_600_000 }, projectId: 'project-fixture-123', tier: { paid: { id: 'g1-ultra-tier', name: 'Google AI Ultra' } }, tierReadAtMs: Date.now() } }))
   const planLaunch = settledAnswerField({ source: 'built-in' }, 'gemini-3-pro').settledAnswer
   const worded = (id: string): Message[] => [row(id, { type: 'text', text: 'PLAN-ROAD-WORDS', citations: null }), row(id, { type: 'tool_use', id: `${id}-yield`, name: TOOL, input: outcome('PLAN-ROAD-SUMMARY') })]
