@@ -459,7 +459,7 @@ or as soon as you log in on another account, with the same model.
 
 ## Messages
 
-SendMessage carries a plain note to a running crewmate by the id its launch
+SendMessage carries a note (and optional typed `payloads`) to a running crewmate by the id its launch
 receipt names or by the name its launch gave it, and from a background
 crewmate to `main`, the agent that launched it. A running receiver reads it
 at its next tool boundary, else at the end of its turn; the main agent
@@ -476,6 +476,76 @@ resumed, consecutive user records are merged on the Anthropic wire while
 resume text stays separate from tool results. A crewmate launched with an output
 schema keeps its StructuredOutput tool on the resumed turn. A name two
 launches carried reaches the newest.
+
+### Typed payloads and observed records
+
+`SendMessage`, `ResumeCrewmate`, `CrewBoard` posts and `Crewmate` launches (where
+records open the brief) accept a `payloads` field: up to 8 typed records, 8 KB
+each and 24 KB together, each written as one JSON object in text
+(`{"schema":1,"kind":…}`). The six kinds are `changed_symbols`, `test_results`,
+`diagnostics`, `lease_handoff`, `merge_verdict` and `cited_source`.
+
+A record an agent writes arrives marked `declared`. Only Mercury marks a record
+`observed`, and an input that sets `origin`, `source` or `agent` is refused. A
+malformed record, an unknown kind or another schema number refuses the whole
+call in words that name the field and the kind's fields, and nothing is sent or
+stored. A record head (`[test_results observed …`) or an `<envelope` tag that a
+model writes in its own text is delivered as `[test_results (prose) observed …`
+and `<(prose) envelope`, and line breaks inside declared fields cannot forge an
+observed record head.
+
+`{"schema":1,"from":"<a crewmate's id or name, self or main>"}` (with an
+optional `kinds` list) passes on the records Mercury observed of that agent's
+work in this run of Mercury, including `cited_source` records (which note when
+the file changed after the citation was taken). Passed-on records arrive still
+marked `observed`, under a line that names the agent. When Mercury holds no
+observed records for that agent (including after a restart, when finished
+crewmates' records remain as text in their result files), the pass-on is
+refused.
+
+A crewmate's result carries the records Mercury observed of its work:
+
+- `changed_symbols`: symbols changed in each file with signatures and line
+  ranges (`L6-10`), compared against the file before the crewmate's first write
+  or against the committed copy (named as `since`).
+- `test_results`: `Test` tool runs with counts, command, pre-run tree digest
+  and each failing test.
+- `diagnostics`: language-server errors for changed files (counting a server
+  report only when it is at least as new as the file) and which changed files
+  had no report.
+- `lease_handoff`: atomic lease transfers.
+- `merge_verdict`: the fold queue's verdict.
+- `cited_source`: lines the report cites as `path:line`, read back by Mercury
+  and attached when the citing agent's own `Read` would be allowed without
+  asking on the real path (otherwise reported as unresolved with the reason,
+  without asking).
+
+Per-kind caps keep records bounded (32 files, 48 symbols per file, 20 failures,
+40 errors, 12 citations of 12 lines), counting whatever is omitted. When a
+crewmate produces more than 8 records, `merge_verdict`, `changed_symbols` and
+`test_results` stay while `lease_handoff` and `cited_source` drop first.
+
+The result's checks line states what stands behind each claimed check:
+`observed`, `failed`, `skipped`, `stale, written after it passed: <files>` when
+the crewmate wrote after the check passed, and `declared, no record` when
+nothing was recorded. Only the latest run of a command is listed, and a failing
+test run outranks an earlier pass while a newer pass supersedes an older
+failure.
+
+Limits of typed payloads and observed records:
+
+- After a restart the observed ledger is empty, so passing on a finished
+  crewmate's records by `from` is refused in the new process.
+- A file changed only through a shell command has no write receipt: it is
+  absent from `changed_symbols` and does not mark a check `stale` (compare the
+  test record's `tree` digest instead).
+- A file changed only through `Structure` apply, `Git` resolve or
+  `NotebookEdit` has no first-write copy and is compared against the committed
+  copy (`since`).
+- In bare mode no language-server write hook runs, so every changed file is
+  compared against the committed copy.
+- Unity bridge test records carry no owner and no tree digest.
+- C files are listed with their sha256 and no parsed symbols.
 
 ## Live crew board
 
@@ -506,6 +576,8 @@ Crewmates can park with a declared wait for another crewmate's post, a file or s
 A read without `since` continues from the seat's cursor, starting at its enrollment. Whole events already handed to its model, through a read or a boundary message, are skipped. The receipt counts those seen events and names the re-read road: `since: 0` or `since: <seq>` deliberately reads them again. Reads return every new event oldest-first.
 
 A `correction` names an earlier event id in `corrects` and appends the replacement words beside the original in its thread. The earlier post stays readable and links to its correction.
+
+A post's `payloads` records are stored with the post and every reader receives them under its text; Crew chat on screen renders the post as before. Only a completed run turns unread posts that name a seat while it wrote its last reply into a wake once the seat parks; after a failed or stopped run, those posts wait for the next resume or a new post. A post that names nobody waits for the seat's next boundary and starts nothing.
 
 ## File leases
 
