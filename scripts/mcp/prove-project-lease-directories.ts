@@ -14,7 +14,8 @@ setOriginalCwd(root)
 switchSession('00000000-0000-4000-8000-000000000052' as never, root)
 const { projectLeaseHolder, takeProjectLeases, releaseProjectLeases, describeProjectLeases } = await import('../../src/crew/leases/door.ts')
 const { engineLeaseRefusal } = await import('../../src/integrations/vulcan/engine/leaseRefusal.ts')
-const { createMercuryServer, withMercuryLeaseHolder } = await import('../../src/integrations/mcp/mercuryServer.ts')
+const { createMercuryServer } = await import('../../src/integrations/mcp/mercuryServer.ts')
+const { withActingLeaseHolder } = await import('../../src/crew/leases/door.ts')
 const { createLinkedTransportPair } = await import('../../src/integrations/mcp/InProcessTransport.ts')
 
 let checks = 0
@@ -39,7 +40,7 @@ const server = await createMercuryServer()
 const client = new Client({ name: 'lease-directory-proof', version: '0' })
 const [a, b] = createLinkedTransportPair()
 type LeaseCallResult = CallToolResult & { structuredContent?: Record<string, unknown> }
-const call = (name: string, args: Record<string, unknown>, agentId?: string): Promise<LeaseCallResult> => withMercuryLeaseHolder(agentId, () => client.callTool({ name, arguments: args })) as Promise<LeaseCallResult>
+const call = (name: string, args: Record<string, unknown>, agentId?: string): Promise<LeaseCallResult> => withActingLeaseHolder(agentId, () => client.callTool({ name, arguments: args })) as Promise<LeaseCallResult>
 const textOf = (result: LeaseCallResult): string => (result.content as Array<{ text?: string }>).map(block => block.text ?? '').join('')
 
 try {

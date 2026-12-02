@@ -34,7 +34,7 @@ import { isMcpCatalogueMember } from './membership.js'
 import { elicitationPausedClock } from './elicitationHandler.js'
 import { buildMcpToolName, wireSafeMcpToolName } from '../mcp-shapes/mcpToolNames.js'
 import { normalizeNameForMCP } from '../mcp-shapes/normalization.js'
-import { isMercuryServerEnabled, isMercuryServer, withMercuryLeaseHolder } from './mercuryServer.js'
+import { isMercuryServerEnabled, isMercuryServer } from './mercuryServer.js'
 import { withMcpToolCardHeader } from '../mcp-shapes/toolCard.js'
 import { mcpPolicyDenyReason, mcpToolAllowed, type McpToolAnnotations } from '../mcp-shapes/toolPolicy.js'
 import type { ConnectedMCPServer, MCPServerConnection, ScopedMcpServerConfig, ServerResource } from '../mcp-shapes/mcpServerRecords.js'
@@ -749,9 +749,7 @@ function buildMcpTool(client: ConnectedMCPServer, sdkTool: McpSdkTool): Tool {
           isNonInteractive: toolUseContext.options?.isNonInteractiveSession,
           handleUrlElicitation,
         })
-      const result = isMercuryServer(client.name)
-        ? await withMercuryLeaseHolder(toolUseContext.agentId, invoke)
-        : await invoke()
+      const result = await invoke()
       if (discovery.length === 0) return { data: result.content }
       const existing: ContentBlockParam[] =
         result.content === undefined

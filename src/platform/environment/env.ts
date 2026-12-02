@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 import { memoize } from 'lodash-es'
 
@@ -9,10 +9,16 @@ import { passedOver } from '../errors/passedOver.js'
 import { hostEnv } from './hostEnv.js'
 import { normalizedOsPlatform } from '../host-os/programs.js'
 
+const GLOBAL_CONFIG_NAMES = ['.config.json', '.mercury.json'] as const
+
 export function globalConfigFileIn(home: string): string {
-  const preSuffixPath = join(home, '.config.json')
+  const preSuffixPath = join(home, GLOBAL_CONFIG_NAMES[0])
   if (existsSync(preSuffixPath)) return preSuffixPath
-  return join(home, '.mercury.json')
+  return join(home, GLOBAL_CONFIG_NAMES[1])
+}
+
+export function isGlobalConfigFile(file: string): boolean {
+  return GLOBAL_CONFIG_NAMES.some(name => name === basename(file))
 }
 
 export const getGlobalMercuryFile = memoize((): string => globalConfigFileIn(getMercuryHome()))

@@ -1,6 +1,8 @@
 
+import { renameSync, unlinkSync } from 'node:fs'
 import { chmod, mkdir, open, readFile, readdir, rm, stat, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { leaseRefusalFor, writeUnderLease, type LeaseRefusal } from '../../../crew/leases/door.js'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import {
   durableAtomicPublish,
@@ -31,6 +33,8 @@ import { sleep } from '../../../platform/async/sleep.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
 export const TEXT_CHANGE_SET_KIND = 'text-change-set'
+
+const OPERATOR_SOURCE = 'rewind'
 
 export type CommitTargetKind = 'write' | 'create' | 'delete'
 
@@ -73,7 +77,7 @@ export interface CommitRequest {
 }
 
 export type CommitOutcome =
-  | { kind: 'committed'; changedPaths: string[]; operationId: string }
+  | { kind: 'committed'; changedPaths: string[]; operationId: string; leasesWrittenThrough?: LeaseRefusal[] }
   | { kind: 'replayed'; changedPaths: string[]; operationId: string }
   | { kind: 'stale'; stalePaths: string[] }
   | { kind: 'cancelled' }
@@ -271,6 +275,19 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
     if (stalePaths.length > 0) return { kind: 'stale', stalePaths }
     if (req.signal?.aborted) return { kind: 'cancelled' }
 
+    const operatorOutranksLeases = req.source === OPERATOR_SOURCE
+    const leasesWrittenThrough: LeaseRefusal[] = []
+    for (const t of targets) {
+      const refusal = leaseRefusalFor(dirname(t.canonicalPath), [t.canonicalPath])
+      if (refusal === null) continue
+      if (!operatorOutranksLeases) return { kind: 'failed-restored', reason: `${refusal.message} Nothing was written` }
+      if (refusal.kind === 'held') leasesWrittenThrough.push(refusal)
+    }
+    const publish = (target: string, write: () => void): void => {
+      if (operatorOutranksLeases) write()
+      else writeUnderLease([target], write)
+    }
+
     faultPoint('changeset-before-bundle', bundleRoot)
     const bundleDir = join(bundleRoot, req.planDigest.slice(0, 16))
     const payloadTargets: PayloadTarget[] = []
@@ -388,10 +405,10 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
               throw new ChangeSetDriftBeforeRename(t.canonicalPath)
             }
             if (kind === 'delete') {
-              await unlinkWithWin32Retry(t.canonicalPath)
+              await unlinkWithWin32Retry(t.canonicalPath, target => publish(target, () => unlinkSync(target)))
               return { removed: true }
             }
-            await renameWithWin32Retry(payloadTargets[i]!.tmp, t.canonicalPath)
+            await renameWithWin32Retry(payloadTargets[i]!.tmp, t.canonicalPath, async (from, to) => publish(to, () => renameSync(from, to)))
             return { digest: t.plannedDigest.slice(0, 16) }
           },
         })),
@@ -433,6 +450,7 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
       kind: 'committed',
       changedPaths: targets.map(t => t.canonicalPath),
       operationId: outcome.operationId,
+      ...(leasesWrittenThrough.length > 0 ? { leasesWrittenThrough } : {}),
     }
   } catch (e) {
     for (const s of staged) await unlinkQuiet(s.tmp)
@@ -749,11 +767,11 @@ export async function runVerbatimTextCommit(opts: {
 
 export type { DurableOperation as ChangeSetJournalOperation }
 
-async function unlinkWithWin32Retry(path: string): Promise<void> {
+async function unlinkWithWin32Retry(path: string, doUnlink: (path: string) => void): Promise<void> {
   let attempt = 0
   for (;;) {
     try {
-      await unlink(path)
+      doUnlink(path)
       return
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code

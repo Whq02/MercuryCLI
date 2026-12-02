@@ -49,6 +49,7 @@ const REASON_LINES: ReasonLines<ReasonByType> = {
   asyncAgent: (_toolName, reason) => reason.reason,
   workingDir: (_toolName, reason) => reason.reason,
   safetyCheck: (_toolName, reason) => reason.reason,
+  lease: (_toolName, reason) => reason.reason,
   other: (_toolName, reason) => reason.reason,
   bypassedAsk: (toolName, reason) => createPermissionRequestMessage(toolName, reason.reason),
 }

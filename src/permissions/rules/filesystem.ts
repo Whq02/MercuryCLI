@@ -54,6 +54,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { entriesOf } from '../../platform/primitives/entriesOf.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
+import { leaseRefusalFor } from '../../crew/leases/door.js'
 
 
 const DANGEROUS_FILES: string[] = [
@@ -1115,7 +1116,7 @@ export function checkReadPermissionForTool(
   }
   const envAsk = envFileReadAsk(path, context, resolutionSet)
   if (envAsk) return envAsk
-  const writeDecision = checkWritePermissionForTool(tool, input, context, resolutionSet)
+  const writeDecision = writeRuleDecision(tool, input, context, resolutionSet)
   if (writeDecision.behavior === 'allow') return writeDecision
   if (pathInAllowedWorkingPath(path, context, resolutionSet)) {
     return allow(input, { type: 'mode', mode: 'default' })
@@ -1149,7 +1150,29 @@ export function credentialStoreWriteRefusal(written: string, cwd: string, contex
   return 'Writing ' + written + ' is refused: ' + (credential ?? written) + ' is a protected system or credential path.'
 }
 
+export function leaseDenialForWrite(paths: readonly string[]): PermissionDenyDecision | null {
+  const refusal = leaseRefusalFor(getCwd(), paths)
+  return refusal === null ? null : deny(refusal.message, { type: 'lease', reason: refusal.message, refusal })
+}
+
+export function isLeaseDenial(decision: PermissionResult): decision is PermissionDenyDecision {
+  return decision.behavior === 'deny' && decision.decisionReason.type === 'lease'
+}
+
 export function checkWritePermissionForTool(
+  tool: ToolLike,
+  input: Record<string, unknown> | undefined,
+  context: ToolPermissionContext,
+  precomputedPathsToCheck?: readonly string[],
+): PermissionDecision {
+  const decision = writeRuleDecision(tool, input, context, precomputedPathsToCheck)
+  if (decision.behavior === 'deny') return decision
+  const path = tool.getPath?.(input)
+  if (path === undefined || (isRemotePath(path) && REMOTE_FILE_TOOLS.has(tool.name))) return decision
+  return leaseDenialForWrite([...new Set([path, ...(precomputedPathsToCheck ?? []), ...getPathsForPermissionCheck(path, getCwd())])]) ?? decision
+}
+
+function writeRuleDecision(
   tool: ToolLike,
   input: Record<string, unknown> | undefined,
   context: ToolPermissionContext,

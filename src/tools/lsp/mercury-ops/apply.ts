@@ -9,7 +9,7 @@ import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { getFileModificationTime } from '../../../platform/files/file.js'
 import { fileHistoryEnabled, fileHistoryTrackEdit } from '../../engines/change-transaction/fileHistory.js'
 import { logError } from '../../../platform/logs/errorLog.js'
-import { checkWritePermissionForTool, pathInAllowedWorkingPath } from '../../../permissions/rules/filesystem.js'
+import { checkWritePermissionForTool, isLeaseDenial, pathInAllowedWorkingPath } from '../../../permissions/rules/filesystem.js'
 import { modeBypassesPermissions } from '../../../permissions/rules/permissionMode.js'
 import type { MercuryLspOpOutput, OpEnv } from './types.js'
 import { displayPathFor, uriToFilePath } from './shared.js'
@@ -164,10 +164,10 @@ export async function applyPrepared(
       env.tool,
       { ...env.input, filePath: abs },
       permissionContext,
-    ) as { behavior: string; message?: string }
+    )
     const display = displayPathFor(env.cwd, abs)
     if (decision.behavior === 'deny') {
-      refusals.push(`${display}: denied by a rule`)
+      refusals.push(isLeaseDenial(decision) ? decision.message : `${display}: denied by a rule`)
       continue
     }
     if (decision.behavior !== 'allow' && !pathInAllowedWorkingPath(abs, permissionContext) && abs !== env.absolutePath && !modeBypassesPermissions(permissionContext.mode)) {
