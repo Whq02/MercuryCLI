@@ -4,7 +4,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
-import { headerFaults, ownerRuleFaults, pageFaults, textOf, visitAsTab, type TabVisit } from '../lib/signInTab.ts'
+import { headerFaults, ownerRuleFaults, pageFaults, statusUnderHost, textOf, visitAsTab, type TabVisit } from '../lib/signInTab.ts'
 
 const SCRATCH = mkdtempSync(join(tmpdir(), 'mcp-oauth-result-page-'))
 process.env.MERCURY_CONFIG_DIR = join(SCRATCH, 'home')
@@ -156,6 +156,8 @@ if (begin !== undefined) {
     const head = await asked599(hit(attempt, { code: 'head-code', state: attempt.state }), { method: 'HEAD' })
     const elsewhere = await asked599(new URL('/elsewhere', attempt.callback))
     check('POST is 405 naming GET and HEAD, HEAD is an empty 200 that redeems nothing, another path is 404, none stored', posted.status === 405 && posted.headers.get('allow') === 'GET, HEAD' && head.status === 200 && (await head.text()) === '' && elsewhere.status === 404 && elsewhere.headers.get('cache-control') === 'no-store' && endpoint.asked === asked && attempt.outcome.said === 'waiting', `${posted.status} ${posted.headers.get('allow')} / ${head.status} / ${elsewhere.status} / ${endpoint.asked - asked} exchange(s)`)
+    const rebound = [await statusUnderHost(hit(attempt, { code: 'rebound-code', state: attempt.state }), 'rebind.example'), await statusUnderHost(new URL('/done', attempt.callback).href, `rebind.example:${new URL(attempt.callback).port}`)]
+    check('a request that names another host is answered 421 on the callback and on the result address, and redeems nothing', rebound.join(' ') === '421 421' && endpoint.asked === asked && attempt.outcome.said === 'waiting', `${rebound.join(' ')} / ${endpoint.asked - asked} exchange(s) / ${attempt.outcome.said}`)
     const icon = await asked599(new URL('/favicon.ico', attempt.callback))
     const mark = await icon.text()
     check("the tab's icon is Mercury's mark, light and dark", icon.status === 200 && (icon.headers.get('content-type') ?? '').startsWith('image/svg+xml') && mark.includes('prefers-color-scheme') && mark.includes('M4 20 L4 7 L12 15 L20 7 L20 20'), `${icon.status} ${icon.headers.get('content-type')}`)

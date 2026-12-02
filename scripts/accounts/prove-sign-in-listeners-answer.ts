@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
-import { headerFaults, ownerRuleFaults, pageFaults, textOf, visitAsTab, type TabVisit } from '../lib/signInTab.ts'
+import { headerFaults, ownerRuleFaults, pageFaults, statusUnderHost, textOf, visitAsTab, type TabVisit } from '../lib/signInTab.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.NODE_ENV = 'test'
@@ -195,6 +195,8 @@ for (const road of roads) {
     const head = await networkFetch(genuine(attempt, 'head-code'), { method: 'HEAD' })
     const elsewhere = await networkFetch(new URL('/elsewhere', attempt.callback))
     check('POST is 405 naming GET and HEAD, HEAD is an empty 200 that redeems nothing, another path is 404, none stored', posted.status === 405 && posted.headers.get('allow') === 'GET, HEAD' && head.status === 200 && (await head.text()) === '' && elsewhere.status === 404 && elsewhere.headers.get('cache-control') === 'no-store' && endpoint.asked === asked && attempt.outcome.said === 'waiting', `${posted.status} ${posted.headers.get('allow')} / ${head.status} / ${elsewhere.status} ${elsewhere.headers.get('cache-control')} / ${endpoint.asked - asked} exchange(s)`)
+    const rebound = [await statusUnderHost(genuine(attempt, 'rebound-code'), 'rebind.example'), await statusUnderHost(new URL('/done', attempt.callback).href, `rebind.example:${new URL(attempt.callback).port}`)]
+    check('a request that names another host is answered 421 on the callback and on the result address, and redeems nothing', rebound.join(' ') === '421 421' && endpoint.asked === asked && attempt.outcome.said === 'waiting', `${rebound.join(' ')} / ${endpoint.asked - asked} exchange(s) / ${attempt.outcome.said}`)
     const icon = await networkFetch(new URL('/favicon.ico', attempt.callback))
     const mark = await icon.text()
     check("the tab's icon is Mercury's mark, light and dark", icon.status === 200 && (icon.headers.get('content-type') ?? '').startsWith('image/svg+xml') && mark.includes('prefers-color-scheme') && mark.includes('M4 20 L4 7 L12 15 L20 7 L20 20') && !/<script|https?:\/\/(?!www\.w3\.org)/.test(mark), `${icon.status} ${icon.headers.get('content-type')}`)

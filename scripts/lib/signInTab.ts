@@ -1,3 +1,5 @@
+import { request } from 'node:http'
+
 type TabHop = { url: string; status: number; location: string; headers: Headers }
 export type TabVisit = { hops: TabHop[]; url: string; status: number; headers: Headers; body: string }
 
@@ -16,6 +18,18 @@ export async function visitAsTab(address: string, init: RequestInit = {}): Promi
     }
     return { hops, url, status: response.status, headers: response.headers, body: await response.text() }
   }
+}
+
+export function statusUnderHost(address: string, host: string): Promise<number> {
+  const url = new URL(address)
+  return new Promise(resolve => {
+    const asked = request({ hostname: url.hostname, port: url.port, path: `${url.pathname}${url.search}`, method: 'GET', headers: { host } }, response => {
+      response.resume()
+      response.on('end', () => resolve(response.statusCode ?? 0))
+    })
+    asked.on('error', () => resolve(0))
+    asked.end()
+  })
 }
 
 export const SIGN_IN_PAGE_HEADERS: Record<string, string> = {
