@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 
+import { writeUnderLease } from '../../crew/leases/door.js'
 import { findGitRoot } from '../../platform/git/git.js'
 import { NATIVE_INSTRUCTION_FILE_NAMES, mercuryNativeConvention } from './nativeSource.js'
 import { MAX_INCLUDE_DEPTH, withinInstructionDir } from './discovery.js'
@@ -239,8 +240,10 @@ export function captureProjectInstruction(options: {
 }): CaptureResult {
   const plan = planProjectInstruction(options)
   if (!plan.write) return plan.result
-  mkdirSync(dirname(plan.path), { recursive: true })
-  writeFileSync(plan.path, plan.after, 'utf8')
+  writeUnderLease([plan.path], () => {
+    mkdirSync(dirname(plan.path), { recursive: true })
+    writeFileSync(plan.path, plan.after, 'utf8')
+  })
   clearInstructionFileCaches()
   return plan.result
 }

@@ -7,7 +7,7 @@ import { getCwd } from '../../platform/files/cwd.js'
 import { getErrnoCode } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { probeLoopbackPortReachable } from '../../platform/network/loopbackReachable.js'
-import { checkReadPermissionForTool } from '../../permissions/rules/filesystem.js'
+import { checkReadPermissionForTool, leaseDenialForWrite } from '../../permissions/rules/filesystem.js'
 import {
   getBlenderBridgeClient,
   blenderBridgeHint,
@@ -406,6 +406,9 @@ export const BlenderTool = buildTool({
             (script !== undefined ? '' : ` first line: ${firstSourceLine(input.args) || '(empty)'}`),
         }
       }
+      const outputPath = (input.args as { outputPath?: unknown } | undefined)?.outputPath
+      const leased = typeof outputPath === 'string' && outputPath !== '' ? leaseDenialForWrite([outputPath]) : null
+      if (leased !== null) return leased
       return {
         behavior: 'ask' as const,
         message: `Blender exec: ${input.op}${summarizeBridgeArgs(input.args) ? ` (${summarizeBridgeArgs(input.args)})` : ''} — starts a render job in Blender; the durable result is the image file at outputPath (render_finished reports the end). With no bridge answering, a background Blender with no window renders it before the call returns, and ends.`,

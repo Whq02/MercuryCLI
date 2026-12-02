@@ -1,10 +1,11 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { crc32, deflateRawSync } from 'node:zlib'
 
+import { assertLeaseAllowsWrite, writeUnderLease } from '../../crew/leases/door.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { recordNoChangeOutcome, serializeIntentDigest } from '../engines/change-transaction/repetitionPolicy.js'
 import { checkAnchor, mintFileAnchor } from '../engines/change-transaction/snapshotAnchor.js'
@@ -415,10 +416,11 @@ function replaceFileAtomically(hostPath: string, bytes: Buffer): void {
   const existing = statSync(hostPath, { throwIfNoEntry: false })
   const target = existing === undefined ? hostPath : realpathSync(hostPath)
   const tmpPath = `${target}.mercury-${process.pid}-${Date.now().toString(36)}.tmp`
+  assertLeaseAllowsWrite(dirname(target), [target])
   try {
     writeFileSync(tmpPath, bytes)
     if (existing !== undefined) chmodSync(tmpPath, existing.mode)
-    renameSync(tmpPath, target)
+    writeUnderLease([target], () => renameSync(tmpPath, target))
   } catch (err) {
     try {
       unlinkSync(tmpPath)
@@ -488,6 +490,7 @@ type SqliteWriteDb = SqliteDb & {
 
 function openSqliteForWrite(hostPath: string, readOnly = false): SqliteWriteDb {
   statBoundedContainer(hostPath, Infinity)
+  if (!readOnly) assertLeaseAllowsWrite(dirname(hostPath), [hostPath])
   const load = createRequire(import.meta.url)
   const url = pathToFileURL(hostPath)
   const immutable = readOnly && (!existsSync(`${hostPath}-wal`) || statSync(`${hostPath}-wal`).size <= 32) && !existsSync(`${hostPath}-journal`)

@@ -17,6 +17,7 @@ import {
 import type { GodotProcess } from './godotProcessCensus.js'
 import { getVulcanClient, type VulcanResult } from './vulcanClient.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { assertLeaseAllowsWrite } from '../../crew/leases/door.js'
 
 const LEGACY_TOKEN_FILE = path.join('.godot', 'mercury-vulcan-token')
 
@@ -310,6 +311,7 @@ export async function applyVulcanInstall(
   if (VULCAN_ADDON_FILES.length === 0) {
     return 'the addon bundle is empty (a dev build before regen-addon ran) — run: node scripts/vulcan/regen-addon.mjs and rebuild'
   }
+  assertLeaseAllowsWrite(projectRoot, [`${ADDON_DIR}${path.sep}`, projectGodotPath(projectRoot)])
   const before = vulcanInstallStatus(projectRoot)
   const addonRoot = path.join(projectRoot, ADDON_DIR)
   let written = 0
@@ -383,6 +385,7 @@ export async function applyVulcanInstall(
 export async function applyVulcanUninstall(projectRoot: string, road: ChangeRecordRoad = {}): Promise<string> {
   const addonRoot = path.join(projectRoot, ADDON_DIR)
   const existed = existsSync(addonRoot)
+  assertLeaseAllowsWrite(projectRoot, [`${ADDON_DIR}${path.sep}`, projectGodotPath(projectRoot)])
   rmSync(addonRoot, { recursive: true, force: true })
   const mutated = await mutateProjectGodot(
     projectRoot,

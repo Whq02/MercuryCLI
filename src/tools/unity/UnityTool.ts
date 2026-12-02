@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { z } from 'zod/v4'
 import { buildTool } from '../kit/tool.js'
+import { leaseDenialForWrite } from '../../permissions/rules/filesystem.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { persistTestRun } from '../../integrations/ide/pythonTests.js'
 import { findUnityProjectRoot } from '../../integrations/unity-protocol/unityProject.js'
@@ -162,6 +163,9 @@ export const UnityTool = buildTool({
   },
   async checkPermissions(input: Input) {
     if (LOCAL_MUTATES.has(input.op)) {
+      const root = findUnityProjectRoot()
+      const leased = root ? leaseDenialForWrite([path.join(root, 'Packages', 'com.mercury.unity-bridge', path.sep), path.join(root, 'ProjectSettings', 'MercuryUnityBridge.json')]) : null
+      if (leased !== null) return leased
       return {
         behavior: 'ask' as const,
         message:

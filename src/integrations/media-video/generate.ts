@@ -1,5 +1,6 @@
 import { constants } from 'node:fs'
 import { lstat, mkdir, open, realpath, unlink } from 'node:fs/promises'
+import { assertLeaseAllowsWrite } from '../../crew/leases/door.js'
 import { VideoProviderRefusal } from './minimax.js'
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -106,6 +107,7 @@ async function frameGrab(path: string, signal: AbortSignal): Promise<Buffer> {
 
 async function saveNewFile(project: string, path: string, bytes: Uint8Array): Promise<void> {
   await projectVideoPath(project, path)
+  assertLeaseAllowsWrite(project, [path])
   const file = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600)
   try { await file.writeFile(bytes) } catch (error) {
     await file.close()

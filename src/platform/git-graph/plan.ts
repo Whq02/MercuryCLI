@@ -14,6 +14,7 @@ import type { GitPlan, GitPlanGroup, GitPlanState } from './contracts.js'
 import { git, gitStatus, hunkId, isGitRepo } from './observe.js'
 import { gitArgs, gitFilterSkipMessages } from '../git/spawnArgs.js'
 import { passedOver } from '../errors/passedOver.js'
+import { leaseRefusalFor } from '../../crew/leases/door.js'
 
 const PLAN_RING = 16
 
@@ -592,6 +593,8 @@ export function resolveConflict(
     const missing = held && (resolution.take === 'base' ? ['base'] : ['ours', 'theirs']).find(side => !held.includes(side))
     if (missing) return { state: 'refused', reason: `'${path}' has no ${missing} version in this conflict — nothing written` }
   }
+  const leased = leaseRefusalFor(root, [path])
+  if (leased !== null) return { state: 'refused', reason: `${leased.message} Nothing written` }
   try {
     if ('take' in resolution && (resolution.take === 'base' || resolution.take === 'both')) {
       const { closeSync, openSync, readSync, writeSync } = require('node:fs') as typeof import('node:fs')

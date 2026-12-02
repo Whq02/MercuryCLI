@@ -2,10 +2,11 @@ import { z } from 'zod/v4'
 import { buildTool, type ToolDef } from '../kit/tool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { getCwd } from '../../platform/files/cwd.js'
-import { checkWritePermissionForTool } from '../../permissions/rules/filesystem.js'
+import { checkWritePermissionForTool, leaseDenialForWrite } from '../../permissions/rules/filesystem.js'
 import {
   captureProjectInstruction,
   describeCaptureResult,
+  planProjectInstruction,
   resolveCaptureTargetPath,
   type CaptureResult,
 } from '../../sessions/instructions/projectInstructionWriter.js'
@@ -94,6 +95,9 @@ export const RecordConventionTool = buildTool({
     return input?.rule ? 'Recording a project convention' : 'Recording'
   },
   async checkPermissions(input, context) {
+    const plan = planProjectInstruction({ cwd: getCwd(), rule: input.rule, replaces: input.replaces })
+    const leased = plan.write ? leaseDenialForWrite([plan.path]) : null
+    if (leased !== null) return leased
     return checkWritePermissionForTool(
       {
         name: RECORD_CONVENTION_TOOL_NAME,

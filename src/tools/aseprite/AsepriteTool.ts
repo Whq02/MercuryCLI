@@ -5,7 +5,7 @@ import { z } from 'zod/v4'
 import { buildTool, type ToolPermissionContext } from '../kit/tool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { getCwd } from '../../platform/files/cwd.js'
-import { checkReadPermissionForTool, readDenialFilter } from '../../permissions/rules/filesystem.js'
+import { checkReadPermissionForTool, leaseDenialForWrite, readDenialFilter } from '../../permissions/rules/filesystem.js'
 import {
   ASEPRITE_INSTALL_REMEDY,
   discoverSpriteFiles,
@@ -454,6 +454,9 @@ export const AsepriteTool = buildTool({
       }
     }
     if (isArtRead(input.op)) return { behavior: 'allow' as const, updatedInput: input }
+    const written = [isArtOp(input.op) ? input.file : undefined, input.op === 'export' || input.op === 'create' ? input.output : undefined, input.op === 'export' ? input.dataOutput : undefined]
+    const leased = leaseDenialForWrite(written.filter((target): target is string => typeof target === 'string' && target !== ''))
+    if (leased !== null) return leased
     if (isArtOp(input.op)) return { behavior: 'ask' as const, message: artAsk(input) }
     if (input.op === 'status' || input.op === 'info') {
       return { behavior: 'allow' as const, updatedInput: input }

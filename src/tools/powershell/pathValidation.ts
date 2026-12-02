@@ -19,6 +19,7 @@ import {
   checkReadableInternalPath,
   checkPathSafetyForAutoEdit,
   envFileReadAsk,
+  leaseDenialForWrite,
   matchingRuleForInput,
   pathInAllowedWorkingPath,
 } from '../../permissions/rules/filesystem.js'
@@ -31,6 +32,7 @@ import { getPlatform } from '../../platform/environment/platform.js'
 import { containsWindowsDevicePath, WINDOWS_DEVICE_PATH_MESSAGE } from '../../permissions/rules/windowsPath.js'
 import { resolveToCanonical } from './readOnlyValidation.js'
 import { COMMON_PARAMETERS } from './commonParameters.js'
+import { gitAimedWrites, shellLeaseDenial } from '../shell/leaseTargets.js'
 
 type OperationType = 'read' | 'write'
 const STD = ['-path', '-literalpath', '-pspath', '-lp']
@@ -99,6 +101,8 @@ function r(paths: string[], sw: string, val: string): PathConfig {
 }
 
 const REMOVAL_CANONICAL = 'remove-item'
+const COPY_CANONICAL = 'copy-item'
+const NATIVE_GIT = 'git'
 const ENV_CONTENT_CMDLETS = new Set(['get-content', 'select-string', 'format-hex', 'select-xml', 'copy-item', 'move-item'])
 
 function isComplexColonValue(value: string): boolean {
@@ -409,6 +413,8 @@ export function checkPathConstraints(
       }
     }
     for (const cmd of statement.commands) {
+      const leased = leaseDenialOfCommand(cmd, cwd)
+      if (leased !== null) return leased
       const verdict = checkOneCommandNested(cmd, cwd, context)
       if (!verdict) continue
       if (verdict.behavior === 'deny') return verdict
@@ -416,6 +422,8 @@ export function checkPathConstraints(
     }
 
     for (const cmd of statement.nestedCommands) {
+      const leased = leaseDenialOfCommand(cmd, cwd)
+      if (leased !== null) return leased
       const verdict = checkOneCommand(cmd, cwd, context)
       if (!verdict) continue
       if (verdict.behavior === 'deny') return verdict
@@ -424,6 +432,8 @@ export function checkPathConstraints(
 
     for (const redir of statement.redirections) {
       if (redir.isMerging || isNullRedirectionTarget(redir.target)) continue
+      const leased = leaseDenialForWrite([resolveOperandPath(expandTilde(redir.target), cwd)])
+      if (leased !== null) return leased
       const decision = resolveAndDecide(redir.target, cwd, context, 'write')
       if (!decision.allowed) {
         const message = redirMessage(decision, context)
@@ -474,6 +484,15 @@ function checkOneCommand(command: ParsedCommandElement, cwd: string, context: To
     return { behavior: 'ask', message: `${canonical} has an argument (array literal, sub-expression, or unrecognised parameter) beyond static checking.`, decisionReason: other('An unvalidatable path argument.') }
   }
   return null
+}
+
+function leaseDenialOfCommand(command: ParsedCommandElement, cwd: string): PermissionResult | null {
+  const canonical = resolveToCanonical(command.name)
+  if (canonical === NATIVE_GIT) return shellLeaseDenial(gitAimedWrites([NATIVE_GIT, ...command.args], [], cwd), cwd)
+  const extracted = extractPaths(command)
+  if (extracted.operation === 'read' || extracted.paths.length === 0) return null
+  const written = canonical === COPY_CANONICAL ? extracted.paths.slice(-1) : extracted.paths
+  return leaseDenialForWrite(written.map(raw => resolveOperandPath(expandTilde(raw), cwd)))
 }
 
 function checkOneCommandNested(command: ParsedCommandElement, cwd: string, context: ToolPermissionContext): PermissionResult | null {

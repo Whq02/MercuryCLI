@@ -7,6 +7,7 @@ import { UNITY_BRIDGE_DIGEST, UNITY_BRIDGE_FILES } from './bridgeFiles.generated
 import { probeLoopbackPortReachable } from '../../platform/network/loopbackReachable.js'
 import { getUnityBridgeClient, unityBridgeHint } from './bridgeClient.js'
 import { ensureUnityBridgeToken, readUnityBridgeToken, unityBridgeTokenPath } from './bridgeToken.js'
+import { assertLeaseAllowsWrite } from '../../crew/leases/door.js'
 
 const PACKAGE_DIR = path.join('Packages', 'com.mercury.unity-bridge')
 const SETTINGS_REL = path.join('ProjectSettings', 'MercuryUnityBridge.json')
@@ -56,6 +57,7 @@ export function applyUnityBridgeInstall(projectRoot: string): string {
     return 'the bridge bundle is empty (a dev build before regen-bridge ran) — run: node scripts/unity-bridge/regen-bridge.mjs and rebuild'
   }
   const packageRoot = path.join(projectRoot, PACKAGE_DIR)
+  assertLeaseAllowsWrite(projectRoot, [`${PACKAGE_DIR}${path.sep}`, SETTINGS_REL])
   for (const f of UNITY_BRIDGE_FILES) {
     const target = path.join(packageRoot, f.path)
     mkdirSync(path.dirname(target), { recursive: true })
@@ -83,6 +85,7 @@ export function applyUnityBridgeInstall(projectRoot: string): string {
 export function applyUnityBridgeUninstall(projectRoot: string): string {
   const packageRoot = path.join(projectRoot, PACKAGE_DIR)
   const existed = existsSync(packageRoot)
+  assertLeaseAllowsWrite(projectRoot, [`${PACKAGE_DIR}${path.sep}`, `${PACKAGE_DIR}.meta`, SETTINGS_REL])
   rmSync(packageRoot, { recursive: true, force: true })
   rmSync(packageRoot + '.meta', { force: true })
   rmSync(unityBridgeTokenPath(projectRoot), { force: true })
