@@ -79,10 +79,12 @@ function smallestCallOf(request: OutcomeRequest | null, report: string): Record<
   return answer
 }
 
+const carriesAPost = (item: RepairItem): boolean => textsOfItem(item).some(text => /crew-board-event:[^\n]*\n\{"eventId"/.test(text))
+
 function calledInThisRun(items: RepairItem[]): boolean {
   for (let at = items.length - 1; at >= 0; at--) {
     const item = items[at]!
-    if (item.role === 'user' && textsOfItem(item).some(text => !text.trimStart().startsWith('<system-reminder>'))) return false
+    if (item.role === 'user' && (carriesAPost(item) || textsOfItem(item).some(text => !text.trimStart().startsWith('<system-reminder>')))) return false
     if (item.role === 'assistant' && Array.isArray(item.content) && (item.content as Array<{ type?: string; name?: string }>).some(block => block.type === 'tool_use' && block.name === REPAIR_TOOL)) return true
   }
   return false
@@ -94,7 +96,7 @@ export function compliantRepairOf(body: unknown, repairCallIds: ReadonlySet<stri
   const last = items.at(-1)
   if (last?.role !== 'user') return null
   const spoken = textsOfItem(last).filter(text => !text.trimStart().startsWith('<system-reminder>'))
-  if (Array.isArray(last.content) && (last.content as RepairBlock[]).some(block => block.type === 'tool_result' && repairCallIds.has(String(block.tool_use_id)))) return spoken.length > 0 ? null : { closing: reportBefore(items) }
+  if (Array.isArray(last.content) && (last.content as RepairBlock[]).some(block => block.type === 'tool_result' && repairCallIds.has(String(block.tool_use_id)))) return spoken.length > 0 || carriesAPost(last) ? null : { closing: reportBefore(items) }
   if (!spoken.some(text => text.trimStart().startsWith(REPAIR_ASK_HEAD))) return null
   const call = smallestCallOf(request, reportBefore(items))
   return call === null ? null : { call }
@@ -525,6 +527,19 @@ export function apiRefusalOf(body: unknown): string | null {
   return null
 }
 
+const KNOWN_BETA_VALUES: ReadonlySet<string> = new Set([
+  'claude-code-20250219',
+  'context-1m-2025-08-07',
+  'structured-outputs-2025-12-15',
+  'advanced-tool-use-2025-11-20',
+  'thinking-binding-controls-2026-08-01',
+  'thinking-display-updates-2026-08-18',
+  'mid-conversation-output-config-2026-07-01',
+  'oauth-2025-04-20',
+  'token-counting-2024-11-01',
+  'mcp-servers-2025-12-04',
+])
+
 export async function startFixtureApi(
   turns: ScriptedTurn[],
   opts?: {
@@ -652,6 +667,18 @@ export async function startFixtureApi(
       if ((req.url ?? '').includes('/v1/messages/count_tokens')) {
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ input_tokens: countTokensFixtureFigure(raw) }))
+        return
+      }
+
+      const unknownBetas = (typeof req.headers['anthropic-beta'] === 'string' ? req.headers['anthropic-beta'] : '').split(',').map(value => value.trim()).filter(value => value !== '' && !KNOWN_BETA_VALUES.has(value))
+      if (unknownBetas.length > 0) {
+        res.writeHead(400, { 'content-type': 'application/json' })
+        res.end(
+          JSON.stringify({
+            type: 'error',
+            error: { type: 'invalid_request_error', message: `Unexpected value(s) ${unknownBetas.map(value => `\`${value}\``).join(', ')} for the \`anthropic-beta\` header. Please consult our documentation at platform.claude.com/docs or try again without the header.` },
+          }),
+        )
         return
       }
 
