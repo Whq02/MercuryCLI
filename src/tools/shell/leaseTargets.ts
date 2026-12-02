@@ -10,6 +10,7 @@ import { foldersAfter } from '../../permissions/rules/shell-protected-paths/fold
 import { readForFloors } from '../../permissions/rules/shell-protected-paths/homes.js'
 import { inlineScriptOf, inlineScriptWrites } from '../../permissions/rules/shell-protected-paths/inlineScripts.js'
 import { sharesEarlierStage } from '../../permissions/rules/shell-protected-paths/listings.js'
+import { plainOperands } from '../../permissions/rules/shell-protected-paths/selfProtection.js'
 import { WRITERS, writeOperands } from '../../permissions/rules/shell-protected-paths/words.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
@@ -80,6 +81,7 @@ const STASH_RESTORERS = new Set(['pop', 'apply'])
 const WHOLE_REPOSITORY = [':/']
 const WRITE_REDIRECTS = new Set(['>', '>>', '>|', '&>', '&>>'])
 const MAKERS = new Set(['touch', 'mkdir'])
+const MAKER_VALUED = new Set(['--mode', '--date', '--reference', '--time', '--context'])
 const MOVERS = new Set(['mv', 'move', 'move-item', 'mi'])
 const PLACERS = new Set([...MOVERS, 'cp', 'copy', 'copy-item', 'ci', 'cpi'])
 const NAMED_ONLY = new Set(['sqlite3'])
@@ -780,8 +782,17 @@ function gitWorkTreeWrites(call: GitCall): string[] {
   }
 }
 
-function plainOperands(argv: readonly string[]): string[] {
-  return argv.slice(1).filter(word => !word.startsWith('-'))
+function madeOperands(layer: Layer): string[] {
+  const valued = layer.program === 'mkdir' ? 'm' : 'drtA'
+  const args = layer.argv.slice(1)
+  const operands: string[] = []
+  for (let at = 0; at < args.length; at++) {
+    const word = args[at]!
+    if (word === '--') return [...operands, ...args.slice(at + 1)]
+    if (!word.startsWith('-') || word === '-') operands.push(word)
+    else if (MAKER_VALUED.has(word) || (!word.startsWith('--') && [...word].findIndex(letter => valued.includes(letter)) === word.length - 1)) at++
+  }
+  return operands
 }
 
 function standsAsDirectory(operand: string, here: string): boolean {
@@ -807,7 +818,7 @@ function sedFiles(argv: readonly string[]): string[] | null {
 }
 
 function shownTargets(layer: Layer, powershell: boolean, here: string): string[] {
-  if (MAKERS.has(layer.program)) return plainOperands(layer.argv).filter(operand => layer.program !== 'mkdir' || !shellOperandPaths(operand, here).every(made => statSync(made, { throwIfNoEntry: false })?.isDirectory() === true))
+  if (MAKERS.has(layer.program)) return madeOperands(layer).filter(operand => layer.program !== 'mkdir' || !shellOperandPaths(operand, here).every(made => statSync(made, { throwIfNoEntry: false })?.isDirectory() === true))
   const edited = /^g?sed$/.test(layer.program) ? sedFiles(layer.argv) : null
   if (edited !== null) return edited
   const named = writeOperands(layer.argv, powershell)
