@@ -243,6 +243,7 @@ export const SettingsSchema = lazySchema(() => {
       verifyCmd: z.string().optional().describe('The shell command a fold runs on the merged tree before the branch moves (bun run typecheck, the affected tests); a non-zero exit sets the lane aside on its rescue branch with the branch untouched; with none set a fold lands unverified and says so'),
       verifyTimeoutSeconds: z.number().int().min(1).max(86_400).optional().describe('How long fold.verifyCmd may run before it is ended and the lane set aside (default 1800)'),
       autoReconcile: z.boolean().optional().describe('When a fold meets a conflict, launch one crewmate leased on the conflicted files alone to resolve it, and land its result only through fold.verifyCmd (default on; it spends model usage, and matters only when a fold was asked for)'),
+      batchSize: z.number().int().min(1).max(16).optional().describe('How many waiting lanes one fold may merge in order and verify together with a single run of fold.verifyCmd (default 5; 1 verifies one lane at a time); when the batch fails the queue bisects it, sets the failing lane aside and lands the rest'),
     }).optional().describe("The fold queue: how a finished lane's work is merged back, verified and landed; off until fold.auto, a launch's merge_back or ExitWorktree merge asks for it"),
     crew: z.object({
       leases: z.object({ requireOwned: z.boolean().optional().describe('Every agent writes inside the repository only where it holds a lease; off by default') }).optional(),
