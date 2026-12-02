@@ -11,7 +11,7 @@ enableConfigs()
 const files = await import('../../../src/tools/copyedit/engines/local/files.ts')
 const { HUMANIZER_RECIPE } = await import('../../../src/tools/copyedit/engines/local/recipes.ts')
 type Row = import('../../../src/tools/copyedit/engine.ts').CopyeditEngineRow
-type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums'; row: string; in?: string; fail?: string }
+type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'remember' | 'registry' | 'disconnected'; row: string; in?: string; fail?: string }
 
 const made = (id: string, repo: string, file: string, recipe: Row['recipe']): Row & { data: Buffer } => {
   const data = Buffer.from(`GGUF fixture weights for ${id}`)
@@ -49,6 +49,13 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
   const folder = step.in === undefined ? place.folder : join(homedir(), step.in)
   const path = files.copyeditFilePath(row, folder)
   if (step.op === 'where') out.push(place)
+  if (step.op === 'remember') {
+    const bank = await import('../../../src/models/hosting/bank.ts')
+    bank.writeBankRegistry({ ...bank.readBankRegistry(), folder: join(homedir(), step.in!) })
+    out.push(join(homedir(), step.in!))
+  }
+  if (step.op === 'registry') out.push((await import('../../../src/models/hosting/bank.ts')).readBankRegistry().folder ?? null)
+  if (step.op === 'disconnected') out.push((files as { disconnectedCopyeditBank?: () => string | undefined }).disconnectedCopyeditBank?.() ?? null)
   if (step.op === 'place' || step.op === 'spoil') {
     mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, step.op === 'place' ? row.data : Buffer.from(row.data.toString('latin1').toUpperCase(), 'latin1'))

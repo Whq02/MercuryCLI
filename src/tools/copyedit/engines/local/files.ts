@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
-import { lstatSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { bankCandidates, bankFolder, bankFree, bankModelPath, bytesWords, folderBytes, rememberBankFolder, sealBank } from '../../../../models/hosting/bank.js'
+import { bankCandidates, bankFolder, bankFree, bankModelPath, bytesWords, folderBytes, readBankRegistry, sealBank } from '../../../../models/hosting/bank.js'
 import { pullIntoBank } from '../../../../models/hosting/bankPull.js'
 import { parseBankSums } from '../../../../models/hosting/boxBank.js'
 import { huggingFaceTokenRead } from '../../../../models/hosting/hfRecipes.js'
@@ -30,6 +30,11 @@ interface CopyeditInstallOptions {
 
 function copyeditBank(): string {
   return bankFolder() ?? join(userHomeDir(), 'mercury-model-bank')
+}
+
+export function disconnectedCopyeditBank(): string | undefined {
+  const folder = readBankRegistry().folder
+  return folder !== undefined && folder !== '' && !existsSync(folder) ? folder : undefined
 }
 
 function hostRecipeOf(row: CopyeditEngineRow): HostRecipe {
@@ -111,13 +116,12 @@ export async function installCopyeditFile(row: CopyeditEngineRow, options: Copye
   }
   const free = bankFree(place.folder)
   if (free !== undefined && free < row.bytes) throw new Error(`${row.label} is ${bytesWords(row.bytes)} and ${place.folder} has ${bytesWords(free)} free: free some space, then pick the engine again.`)
-  const bank = rememberBankFolder(place.folder)
-  const folder = bankModelPath(bank, recipe)
+  const folder = bankModelPath(place.folder, recipe)
   const before = folderBytes(folder) - folderBytes(join(folder, '.cache'))
   const mark = options.progress
   const token = huggingFaceTokenRead()
   try {
-    await pullIntoBank(recipe, bank, {
+    await pullIntoBank(recipe, place.folder, {
       signal: options.signal,
       ...(token.state === 'ok' ? { token: token.token } : {}),
       ...(options.runner !== undefined ? { runner: options.runner } : {}),

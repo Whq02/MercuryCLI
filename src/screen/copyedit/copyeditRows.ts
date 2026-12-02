@@ -76,8 +76,9 @@ export function copyeditCard(facts: CopyeditFacts, row: CopyeditRowFacts): strin
   return facts.on === row.row.id ? "this session's engine" : '↵ turns Copyedit on with this engine'
 }
 
-export function copyeditAskWords(row: CopyeditRowFacts): string {
-  return `Download ${row.row.label}, ${bytesWords(row.row.bytes)}, to ${copyeditFolder(row)}?`
+export function copyeditAskWords(facts: CopyeditFacts, row: CopyeditRowFacts): string {
+  const what = `${row.row.label}, ${bytesWords(row.row.bytes)}, to ${copyeditFolder(row)}`
+  return facts.disconnected === undefined ? `Download ${what}?` : `The Bank at ${facts.disconnected} is not connected: download ${what} instead?`
 }
 
 export function copyeditLanding(facts: CopyeditFacts): number {

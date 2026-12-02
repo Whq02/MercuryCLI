@@ -182,7 +182,7 @@ export function CopyeditPanel({ onDone, io = {} }: { onDone: (words?: string) =>
           </Text>
         </InteractiveRow>
         {compact ? null : <Box height={1} />}
-        {asked !== undefined ? <Text color={tokens.info}>{copyeditAskWords(asked)}</Text> : null}
+        {asked !== undefined ? <Text color={tokens.info}>{copyeditAskWords(facts, asked)}</Text> : null}
         {notice !== null ? <Text color={tokens.info}>{notice}</Text> : null}
         <Text color={FAINT} wrap="truncate-end">{busy ? W.busyFooter : asked !== undefined ? W.askFooter : W.footer}</Text>
       </Box>
