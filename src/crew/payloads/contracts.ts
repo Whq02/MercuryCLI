@@ -105,7 +105,7 @@ const bodies = {
 
 type AnyBody = { [P in CrewPayloadKind]: z.infer<(typeof bodies)[P]> }[CrewPayloadKind]
 type DeclaredStamp = { origin: 'declared' }
-type ObservedStamp = { origin: 'observed'; source: string[] }
+type ObservedStamp = { origin: 'observed'; source: string[]; agent?: string }
 declare const sealed: unique symbol
 type Sealed = { readonly [sealed]: 'crew-payload' }
 type Each<Body, Stamp> = Body extends unknown ? Body & Stamp : never
@@ -115,6 +115,14 @@ type DeclaredPayload<K extends CrewPayloadKind = CrewPayloadKind> = Extract<Each
 export type ObservedPayload<K extends CrewPayloadKind = CrewPayloadKind> = Extract<Each<AnyBody, ObservedStamp & Sealed>, { kind: K }>
 export type SealedPayload = DeclaredPayload | ObservedPayload
 type CrewPayloadRefusal = { ok: false; reason: string }
+
+const passOn = z.strictObject({ ...head, from: z.string().min(1).max(160), kinds: z.array(z.enum(CREW_PAYLOAD_KINDS)).min(1).max(CREW_PAYLOAD_KINDS.length).optional() })
+type PassOn = z.infer<typeof passOn>
+const PASS_ON_FIELDS = '{schema, from: a crewmate\'s id or name, "self" or "main", kinds?: the kinds to pass on}'
+export type PayloadSources = {
+  agentNamed(name: string): Promise<string | null> | string | null
+  observedOf(agentId: string): Promise<readonly ObservedPayload[]>
+}
 
 function parsedJson(text: string): unknown {
   try {
@@ -143,10 +151,12 @@ function fieldPath(where: string, path: readonly PropertyKey[]): string {
   return path.reduce<string>((spelled, key) => typeof key === 'number' ? `${spelled}[${key}]` : `${spelled}.${String(key)}`, where)
 }
 
+const STAMPED_KEYS: ReadonlySet<string> = new Set(['origin', 'source', 'agent'])
+
 function issueWords(where: string, issue: z.core.$ZodIssue): string {
   if (issue.code === 'unrecognized_keys') {
-    const stamped = issue.keys.filter(key => key === 'origin' || key === 'source')
-    const unknown = issue.keys.filter(key => key !== 'origin' && key !== 'source')
+    const stamped = issue.keys.filter(key => STAMPED_KEYS.has(key))
+    const unknown = issue.keys.filter(key => !STAMPED_KEYS.has(key))
     const at = fieldPath(where, issue.path)
     return [
       ...(stamped.length ? [`${stamped.map(key => `${at}.${key}`).join(' and ')}: remove ${stamped.length === 1 ? 'it' : 'them'}; Mercury stamps origin itself, and a payload you write is recorded as declared`] : []),
@@ -180,20 +190,49 @@ export function crewPayloadLimitRefusal(payloads: readonly CrewPayload[], where 
   return total > CREW_PAYLOAD_LIMITS.totalBytes ? `${where} is ${total} bytes as JSON; the limit is ${CREW_PAYLOAD_LIMITS.totalBytes} bytes per post or message. Send fewer records, or split them over two` : null
 }
 
-export function declaredPayloads(input: unknown, where = 'payloads'): { ok: true; payloads: DeclaredPayload[] } | CrewPayloadRefusal {
-  if (input === undefined) return { ok: true, payloads: [] }
+export function writtenPayloads(input: unknown, where = 'payloads'): { ok: true; declared: DeclaredPayload[]; passedOn: PassOn[] } | CrewPayloadRefusal {
+  if (input === undefined) return { ok: true, declared: [], passedOn: [] }
   if (!Array.isArray(input)) return { ok: false, reason: `${where}: write an array of records, each {schema: ${CREW_PAYLOAD_SCHEMA}, kind, ...}` }
   if (input.length > CREW_PAYLOAD_LIMITS.count) return { ok: false, reason: `${where} holds ${input.length} records; the limit is ${CREW_PAYLOAD_LIMITS.count} per post or message. Send the rest in a second one` }
-  const payloads: DeclaredPayload[] = []
+  const declared: DeclaredPayload[] = []
+  const passedOn: PassOn[] = []
   for (const [index, written] of input.entries()) {
+    const at = `${where}[${index}]`
     const value = typeof written === 'string' ? parsedJson(written) : written
-    if (typeof written === 'string' && !isRecord(value)) return { ok: false, reason: `${where}[${index}]: write one JSON object as text, {"schema": ${CREW_PAYLOAD_SCHEMA}, "kind": …}; ${UNDERSTOOD}` }
-    const parsed = parseCrewPayloadBody(`${where}[${index}]`, value)
+    if (typeof written === 'string' && !isRecord(value)) return { ok: false, reason: `${at}: write one JSON object as text, {"schema": ${CREW_PAYLOAD_SCHEMA}, "kind": …}; ${UNDERSTOOD}` }
+    if (isRecord(value) && value.schema === CREW_PAYLOAD_SCHEMA && value.kind === undefined && value.from !== undefined) {
+      const reference = passOn.safeParse(value)
+      if (!reference.success) return { ok: false, reason: `${reference.error.issues.slice(0, 4).map(issue => issueWords(at, issue)).join('; ')}. A pass-on takes ${PASS_ON_FIELDS}` }
+      passedOn.push(reference.data)
+      continue
+    }
+    const parsed = parseCrewPayloadBody(at, value)
     if (!parsed.ok) return parsed
-    payloads.push({ ...parsed.body, origin: 'declared' } as DeclaredPayload)
+    declared.push({ ...parsed.body, origin: 'declared' } as DeclaredPayload)
   }
+  const over = crewPayloadLimitRefusal(declared, where)
+  return over === null ? { ok: true, declared, passedOn } : { ok: false, reason: over }
+}
+
+export async function sentPayloads(input: unknown, sources: PayloadSources, where = 'payloads'): Promise<{ ok: true; payloads: SealedPayload[] } | CrewPayloadRefusal> {
+  const written = writtenPayloads(input, where)
+  if (!written.ok) return written
+  const passed: ObservedPayload[] = []
+  for (const reference of written.passedOn) {
+    const agentId = await sources.agentNamed(reference.from)
+    if (agentId === null) return { ok: false, reason: `${where}: no crewmate "${reference.from}" is known here; write a crewmate's id or launch name, "self" or "main"` }
+    const held = await sources.observedOf(agentId)
+    const wanted = reference.kinds === undefined ? held : held.filter(record => reference.kinds?.includes(record.kind))
+    if (wanted.length === 0) {
+      const holds = held.length === 0 ? 'a record exists once that agent has written a file, run the Test tool or had a language-server report' : `it holds ${[...new Set(held.map(record => record.kind))].join(', ')}`
+      return { ok: false, reason: `${where}: Mercury holds no observed ${reference.kinds === undefined ? 'record' : reference.kinds.join(' or ')} of ${reference.from}; ${holds}. Write the facts as records of your own, which arrive as declared, or put them in the message` }
+    }
+    passed.push(...wanted)
+  }
+  const payloads: SealedPayload[] = [...written.declared, ...passed]
   const over = crewPayloadLimitRefusal(payloads, where)
-  return over === null ? { ok: true, payloads } : { ok: false, reason: over }
+  if (over === null) return { ok: true, payloads }
+  return { ok: false, reason: passed.length === 0 ? over : `${over}. ${passed.length} of them are passed on; "kinds" on the from entry narrows them` }
 }
 
 export function storedCrewPayloads(column: unknown): CrewPayload[] {
@@ -203,16 +242,16 @@ export function storedCrewPayloads(column: unknown): CrewPayload[] {
   const payloads: CrewPayload[] = []
   for (const row of rows) {
     if (!isRecord(row)) continue
-    const { origin, source, ...fields } = row
+    const { origin, source, agent, ...fields } = row
     const parsed = parseCrewPayloadBody('stored', fields)
     if (!parsed.ok) continue
     if (origin === 'declared') payloads.push({ ...parsed.body, origin })
-    else if (origin === 'observed' && Array.isArray(source) && source.every(ref => typeof ref === 'string')) payloads.push({ ...parsed.body, origin, source })
+    else if (origin === 'observed' && Array.isArray(source) && source.every(ref => typeof ref === 'string')) payloads.push({ ...parsed.body, origin, source, ...(typeof agent === 'string' && agent !== '' ? { agent } : {}) })
   }
   return payloads
 }
 
-const CREW_PAYLOADS_FIELD_WORDS = `Typed records for the receiver, at most ${CREW_PAYLOAD_LIMITS.count}, each a JSON object as text: {"schema":${CREW_PAYLOAD_SCHEMA},"kind":…}. Kinds: ${CREW_PAYLOAD_KINDS.join(', ')}; a refusal names the kind's fields. Yours arrive as declared: Mercury alone stamps origin.`
+const CREW_PAYLOADS_FIELD_WORDS = `Typed records for the receiver, at most ${CREW_PAYLOAD_LIMITS.count}, each a JSON object as text: {"schema":${CREW_PAYLOAD_SCHEMA},"kind":…}. Kinds: ${CREW_PAYLOAD_KINDS.join(', ')}; a refusal names the kind's fields. Yours arrive as declared: Mercury alone stamps origin. {"schema":${CREW_PAYLOAD_SCHEMA},"from":"<crewmate, self or main>"} passes on the records Mercury observed of that agent's work.`
 
 export function crewPayloadsField() {
   return z.array(z.preprocess(record => (isRecord(record) ? JSON.stringify(record) : record), z.string())).optional().describe(CREW_PAYLOADS_FIELD_WORDS)
@@ -316,6 +355,13 @@ function renderCrewPayload(payload: CrewPayload): string {
   return [`[${payload.kind} ${stamp}]${head === '' ? '' : ` ${head}`}`, ...rows].join('\n')
 }
 
+const agentOf = (payload: CrewPayload): string | undefined => (payload.origin === 'observed' ? payload.agent : undefined)
+
 export function renderCrewPayloads(payloads: readonly CrewPayload[]): string {
-  return payloads.length === 0 ? '' : [payloads.every(payload => payload.origin === 'observed') ? OBSERVED_LEGEND : MIXED_LEGEND, ...payloads.map(renderCrewPayload)].join('\n')
+  const own = payloads.filter(payload => agentOf(payload) === undefined)
+  const agents = [...new Set(payloads.map(agentOf).filter((agent): agent is string => agent !== undefined))]
+  return [
+    ...(own.length === 0 ? [] : [own.every(payload => payload.origin === 'observed') ? OBSERVED_LEGEND : MIXED_LEGEND, ...own.map(renderCrewPayload)]),
+    ...agents.flatMap(agent => [`records Mercury observed of mercury://agent/${agent}:`, ...payloads.filter(payload => agentOf(payload) === agent).map(renderCrewPayload)]),
+  ].join('\n')
 }

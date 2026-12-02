@@ -45,6 +45,10 @@ export function repositoryPath(root: string, file: string): string | null {
   return posix === '' || posix.startsWith('../') || posix === '..' || isAbsolute(posix) || posix.length > 512 ? null : posix
 }
 
+export function observedOf(agentId: string, records: readonly ObservedPayload[]): ObservedPayload[] {
+  return records.map(record => ({ ...record, agent: clip(agentId, 160) }))
+}
+
 export type TestRunFact = {
   id: string
   framework: string

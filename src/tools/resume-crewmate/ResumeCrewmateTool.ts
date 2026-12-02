@@ -7,8 +7,8 @@ import { CREWMATE_INTERRUPT_BY_OPERATOR, isCrewmateTask, queuePendingMessage, sp
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
-import { endedWords, mapMessageResult, messageNoticeFor, messageWithPayloads, resolveCrewAddress, selfAddressRefusalText, senderCrewmateTask, unknownCrewmateRefusal, validateCrewMessage, type CrewMessageInput, type MessageOutput } from '../send-message/crewAddress.js'
-import { crewPayloadsField, declaredPayloads } from '../../crew/payloads/contracts.js'
+import { endedWords, mapMessageResult, messageNoticeFor, messageWithPayloads, payloadsSentBy, resolveCrewAddress, selfAddressRefusalText, senderCrewmateTask, unknownCrewmateRefusal, validateCrewMessage, type CrewMessageInput, type MessageOutput } from '../send-message/crewAddress.js'
+import { crewPayloadsField } from '../../crew/payloads/contracts.js'
 import { renderToolResultMessage, renderToolUseMessage } from '../send-message/rows.js'
 import { RESUME_CREWMATE_TOOL_NAME } from '../kit/names/resumeCrewmate.js'
 import { DESCRIPTION, getPrompt } from './prompt.js'
@@ -44,9 +44,9 @@ export const ResumeCrewmateTool = buildTool({
   validateInput: validateCrewMessage,
   async call(input: Input, context: ToolUseContext, canUseTool: CanUseToolFn, parentAssistantMessage: AssistantMessage) {
     const to = input.to.trim()
-    const declared = declaredPayloads(input.payloads)
-    if (!declared.ok) return { data: { success: false, message: `${declared.reason}. Nothing was sent.` } }
-    const body = messageWithPayloads(input.message, declared.payloads)
+    const sent = await payloadsSentBy(input, context)
+    if (!sent.ok) return { data: { success: false, message: `${sent.reason}. Nothing was sent.` } }
+    const body = messageWithPayloads(input.message, sent.payloads)
     const self = selfAddressRefusalText(to, context, 'resume')
     if (self !== null) return { data: { success: false, message: self } }
     const address = await resolveCrewAddress(to, context)
@@ -62,7 +62,7 @@ export const ResumeCrewmateTool = buildTool({
     }
     if (address.task?.status === 'running') {
       if (!input.interrupt) {
-        const board = swarmPeerMessage(context, address.agentId, input.message, true, false, declared.payloads)
+        const board = swarmPeerMessage(context, address.agentId, input.message, true, false, sent.payloads)
         if (board.handled) return { data: board.result! }
         const ahead = address.task.pendingMessages?.length ?? 0
         queuePendingMessage(address.agentId, messageNoticeFor(address.agentId, body, context), context.setAppStateForTasks ?? context.setAppState, { preservePause: swarmRoad(address.agentId) || swarmRoad(context.agentId) })

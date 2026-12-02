@@ -76,7 +76,7 @@ export function loadSwarm(): BoardModule {
 export function swarmCensusTool(): Tool {
   const module = implementationModule()
   if (module === null) throw new Error(SWARM_SIDECAR_MISSING)
-  return module.tool({ buildTool, principal: () => null, paused: () => false, sessionOn: () => false }, () => null)
+  return module.tool({ buildTool, principal: () => null, paused: () => false, sessionOn: () => false, observedOf: async () => [] }, () => null)
 }
 
 export function swarmStore(create = true): BoardStore | null {
@@ -331,7 +331,7 @@ export function swarmTools(agentId = 'main'): Tool[] {
   if (!swarmRoad(agentId) || !swarmMasterEnabled()) return []
   const module = implementationModule()
   if (module === null) return []
-  boardTool ??= module.tool({ buildTool, principal: context => swarmPrincipal(context.agentId), paused: id => operatorPauseGate.holds(id), sessionOn: swarmSessionEnabled }, swarmStore)
+  boardTool ??= module.tool({ buildTool, principal: context => swarmPrincipal(context.agentId), paused: id => operatorPauseGate.holds(id), sessionOn: swarmSessionEnabled, observedOf: async agentId => (await import('../agent-results/observe.js')).passedOnRecordsOf(agentId) }, swarmStore)
   return [boardTool]
 }
 
