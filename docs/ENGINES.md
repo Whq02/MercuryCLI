@@ -1253,15 +1253,16 @@ returns to the picker that opened it, which lists the new family's models.
 
 When a browser sign-in comes back to Mercury (Anthropic, OpenAI, Google
 Gemini, Devin, OpenRouter, or an MCP server's OAuth), the tab is sent to a
-page of Mercury's own at an address with no code or state in it. The page
-says Connected only after the token exchange has succeeded. Otherwise it
-says what happened (the provider refused, with the provider's own error
-word; the exchange failed; the callback's state did not match; another tab
-arrived while the exchange was running; or the sign-in had already ended)
-and the command to run next, `/logins`, or `/mcp` for a server. A callback
-whose state does not match is shown that page and never ends the sign-in
-waiting in the terminal. The page loads nothing from the network and carries
-no script.
+page of Mercury's own, at an address of its own with no code or state in it.
+The page says Connected only after the token exchange has succeeded, and
+says the credentials are saved only once they are. Otherwise it says what
+happened (the provider refused, with the provider's own error word; the
+exchange failed; the credentials could not be saved; the callback's state
+did not match; another tab arrived while the exchange was running; or the
+sign-in had already ended) and the command to run next, `/logins`, or `/mcp`
+for a server. A callback whose state does not match is shown that page and
+never ends the sign-in waiting in the terminal. The page loads nothing from
+the network and carries no script.
 
 A claude.ai sign-in stores the account it landed, taken from the profile the
 token exchange returned, beside the credential the moment the credential
