@@ -45,7 +45,7 @@ try {
 
 console.log('§2 a tsconfig project: the first call answers from the configured project')
 const configured = writeProject(scratch, 'configured', TS_PROBE_FILES)
-symlinkSync(join(REPO, 'node_modules'), join(configured, 'node_modules'), 'dir')
+symlinkSync(join(REPO, 'node_modules'), join(configured, 'node_modules'), 'junction')
 door = await openToolDoor(configured)
 try {
   const first = await door.drive({ operation: 'workspaceSymbol', query: 'budget' })

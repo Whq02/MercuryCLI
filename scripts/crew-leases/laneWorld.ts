@@ -188,6 +188,7 @@ export async function openLaneWorld(label: string, sessionId: string, files: Rec
     writeFileSync(join(root, rel), text)
   }
   git('init', '--quiet', '--initial-branch=main')
+  git('config', 'core.autocrlf', 'false')
   for (const [rel, text] of Object.entries(files)) put(rel, text)
   put('.gitignore', 'node_modules\n.mercury/\n')
   git('add', '--all')
@@ -205,6 +206,7 @@ export async function openLaneWorld(label: string, sessionId: string, files: Rec
   state.switchSession(sessionId, root)
   const { getAllBaseTools } = await import(join(REPO, 'src/tools/kit/toolList.ts'))
   const lspManager = await import(join(REPO, 'src/integrations/lsp/serverManagerLifecycle.ts'))
+  const evalKernels = await import(join(REPO, 'src/tools/engines/eval-kernels/kernelManager.ts'))
   lspManager.initializeLspServerManager()
   await lspManager.waitForInitialization()
   const mcp = await import(join(REPO, 'src/integrations/mcp/client.ts'))
@@ -254,6 +256,7 @@ export async function openLaneWorld(label: string, sessionId: string, files: Rec
     close: async () => {
       for (const holder of holders) await holder.end()
       await lspManager.shutdownLspServerManager()
+      await evalKernels.evalKernelManager.disposeAll()
       await mcp.clearServerCache(MERCURY_SERVER_NAME, serverRef)
     },
   }

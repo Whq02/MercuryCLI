@@ -3,6 +3,7 @@ import '../lib/hermetic.ts'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { diedByKill } from './foldKill.ts'
 import { openFoldRig, type FoldRig, type FoldRun, type LaneSpec } from './foldRig.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
@@ -77,7 +78,7 @@ async function killAt(road: Road, step: string): Promise<void> {
   let first: FoldRun
   if (road === 'recovery') {
     const dead = await rig.fold(lane, { fault: `fold-cas@${lane.id}:kill` })
-    check(`${tag}: the first process died at fold-cas`, dead.signal === 'SIGKILL', `signal ${dead.signal}, code ${dead.code}: ${dead.stderr.slice(-300)}`)
+    check(`${tag}: the first process died at fold-cas`, diedByKill(dead), `signal ${dead.signal}, code ${dead.code}: ${dead.stderr.slice(-300)}`)
     first = await (async () => {
       const again = await rig.fold(lane, { fault: `${step}@${lane.id}:kill` })
       return again
@@ -85,7 +86,7 @@ async function killAt(road: Road, step: string): Promise<void> {
   } else {
     first = await rig.fold(lane, { fault: `${step}@${lane.id}:kill` })
   }
-  if (first.signal !== 'SIGKILL') {
+  if (!diedByKill(first)) {
     const wanted = road === 'red' ? 'set_aside' : 'landed'
     check(`${tag}: the step is not on this road, and the fold ends as the road should (${wanted})`, first.code === 0 && first.verdict?.status === wanted, `signal ${first.signal}, code ${first.code}, verdict ${JSON.stringify(first.verdict)}; stderr: ${first.stderr.slice(-300)}`)
     return

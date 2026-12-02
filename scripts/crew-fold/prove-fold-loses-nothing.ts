@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { diedByKill } from './foldKill.ts'
 import { BASE, SELF, TREE, check, childEnv, childFold, gateCmd, git, gitOk, laneRun, put, shPath, state, world, runRows, type World } from './foldRows.ts'
 
 const { foldLane, foldRecover, foldQueueRows, foldLeftIn } = await import(join(TREE, 'src/crew/fold/door.ts'))
@@ -432,7 +433,7 @@ const scenarios: Record<string, () => Promise<void>> = {
       const run = await childFold(lane, { FOLD_ROWS_RECONCILE_DIES: '1' })
       const recovered = await foldRecover(w.root)
       const unmerged = git(lane, 'diff', '--name-only', '--diff-filter=U')
-      check('a reconciler that died leaves the lane with the conflict laid out afresh and none of its half work', run.signal === 'SIGKILL' && recovered.length === 1 && recovered[0].status === 'merge_blocked' && readFileSync(join(lane, 'other.txt'), 'utf8') === 'other\n' && !existsSync(join(lane, 'rogue2.txt')) && unmerged === 'app.txt' && gitOk(w.root, 'cat-file', '-e', 'refs/mercury-fold/reconcile/l1:rogue2.txt'), `signal ${run.signal} ${JSON.stringify(recovered)} other: ${JSON.stringify(readFileSync(join(lane, 'other.txt'), 'utf8'))} rogue2 there: ${existsSync(join(lane, 'rogue2.txt'))} unmerged: ${unmerged}`)
+      check('a reconciler that died leaves the lane with the conflict laid out afresh and none of its half work', diedByKill(run) && recovered.length === 1 && recovered[0].status === 'merge_blocked' && readFileSync(join(lane, 'other.txt'), 'utf8') === 'other\n' && !existsSync(join(lane, 'rogue2.txt')) && unmerged === 'app.txt' && gitOk(w.root, 'cat-file', '-e', 'refs/mercury-fold/reconcile/l1:rogue2.txt'), `signal ${run.signal} ${JSON.stringify(recovered)} other: ${JSON.stringify(readFileSync(join(lane, 'other.txt'), 'utf8'))} rogue2 there: ${existsSync(join(lane, 'rogue2.txt'))} unmerged: ${unmerged}`)
       rmSync(w.scratch, { recursive: true, force: true })
     }
     {
