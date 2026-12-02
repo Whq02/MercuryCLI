@@ -272,7 +272,7 @@ function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
           ...file.symbols.map(entry => {
             const told = entry.signature !== '' && !entry.name.includes('.') && entry.signature.includes(entry.name)
             const was = entry.previousSignature ?? entry.previousName
-            return `    ${SIGIL[entry.action]} ${told ? entry.signature : `${entry.kind} ${entry.name}${entry.signature === '' || entry.signature === entry.name ? '' : ` :: ${entry.signature}`}`} @${entry.lineRange[0]}-${entry.lineRange[1]}${was === undefined ? '' : ` (was ${was})`}`
+            return `    ${SIGIL[entry.action]} ${told ? entry.signature : `${entry.kind} ${entry.name}${entry.signature === '' || entry.signature === entry.name ? '' : ` :: ${entry.signature}`}`} L${entry.lineRange[0]}-${entry.lineRange[1]}${was === undefined ? '' : ` (was ${was})`}`
           }),
           ...more(file.omittedSymbols, 'symbols').map(row => `  ${row}`),
         ]),
