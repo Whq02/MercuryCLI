@@ -105,6 +105,7 @@ src/commands/context/index.ts	context	process	module	Load-time table with no loc
 src/commands/context/index.ts	contextNonInteractive	process	module	Load-time table with no local writer
 src/commands/copy/copy.ts	COPY_WORDS	process	module	Load-time table with no local writer
 src/commands/copy/index.ts	copy	process	module	Load-time table with no local writer
+src/commands/copyedit/copyedit.tsx	VERBS	process	module	load-time data; no local writer
 src/commands/crew/index.ts	crew	process	module	Load-time table with no local writer
 src/commands/crewmates/index.ts	command	process	module	Load-time table with no local writer
 src/commands/critter/index.ts	critter	process	module	Load-time table with no local writer
@@ -1259,6 +1260,15 @@ src/integrations/extensions/boot.ts	pendingListeners	process	module	UI subscribe
 src/integrations/extensions/boot.ts	subscribed	process	module	one-time guard for installing settingsChangeDetector subscription
 src/integrations/extensions/bundled/content.generated.ts	bundledMetadata	process	module	Load-time table with no local writer
 src/integrations/extensions/bundled/content.generated.ts	bundledPayloads	process	module	Load-time table with no local writer
+src/integrations/extensions/bundled/paraphrase/runtime/check.ts	HONORIFICS	process	module	load-time lookup; no local writer
+src/integrations/extensions/bundled/paraphrase/runtime/check.ts	OPENERS	process	module	load-time lookup; no local writer
+src/integrations/extensions/bundled/paraphrase/runtime/check.ts	SUBJECT_VERBS	process	module	load-time lookup; no local writer
+src/integrations/extensions/bundled/paraphrase/runtime/errors.ts	REFUSAL_PATTERNS	process	module	load-time data; no local writer
+src/integrations/extensions/bundled/paraphrase/runtime/errors.ts	REFUSAL_PATTERN_SOURCES	process	module	load-time data; no local writer
+src/integrations/extensions/bundled/paraphrase/tools.ts	ParaphraseStatusTool	process	module	module definition evaluated once
+src/integrations/extensions/bundled/paraphrase/tools.ts	ParaphraseTool	process	module	module definition evaluated once
+src/integrations/extensions/bundled/paraphrase/tools.ts	paraphraseInputSchema	process	module	module definition evaluated once
+src/integrations/extensions/bundled/paraphrase/tools.ts	statusInputSchema	process	module	module definition evaluated once
 src/integrations/extensions/catalogue.ts	CatalogueEntrySchema	process	module	lazy one-time Zod schema memo
 src/integrations/extensions/catalogue.ts	CatalogueSchema	process	module	lazy one-time Zod schema memo
 src/integrations/extensions/catalogue.ts	KNOWN_CATALOGUE_KEYS	process	module	Load-time lookup with no local writer
@@ -1744,6 +1754,8 @@ src/models/facts/modelNameMatcher.ts	VENDOR_WORDS	process	module	Load-time list 
 src/models/facts/modelNames.ts	DECLARED_CANONICALS	process	module	immutable sorted ModelConfig array derived once at load
 src/models/facts/modelPickerGroups.ts	MODEL_PICKER_PANEL	process	module	Load-time table with no local writer
 src/models/facts/modelUseLedger.ts	ledgerStore	process	module	defineStore disk-file store factory keyed by explicit home path argument
+src/models/facts/pins/bedrockPins.ts	BEDROCK_DISPLAY_PINS	process	module	load-time data; no local writer
+src/models/facts/pins/bedrockPins.ts	ergo	process	module	load-time data; no local writer
 src/models/facts/pins/cerebrasPins.ts	CEREBRAS_DISPLAY_PINS	process	module	Load-time list with no local writer
 src/models/facts/pins/cerebrasPins.ts	shared	process	module	Load-time table with no local writer
 src/models/facts/pins/coherePins.ts	COHERE_DISPLAY_PINS	process	module	Load-time list with no local writer
@@ -2073,6 +2085,8 @@ src/models/roads/anthropic/thinkingBinding.ts	THINKING_READ_BY_ALL	process	modul
 src/models/roads/anthropic/thinkingBinding.ts	dropStates	owner	module	agent level (module): Map<owner, OwnerDropState> tracking thinking-drop streak per owner
 src/models/roads/anthropic/thinkingBinding.ts	resetThinkingDropStates	reset-export
 src/models/roads/anthropic/thinkingBinding.ts	rewriteNoticed	owner	module	agent level (module): Set<owner> one-shot rewrite notice latch per owner
+src/models/roads/bedrock/bedrockAccounts.ts	BEDROCK_REGION_NAMES	process	module	load-time data; no local writer
+src/models/roads/bedrock/bedrockAdapter.ts	bedrockProviderAdapter	process	module	load-time data; no local writer
 src/models/roads/betas.ts	clearBetasCaches	reset-export
 src/models/roads/busyRetry.ts	BUSY_CODES	process	module	Load-time lookup with no local writer
 src/models/roads/busyRetry.ts	BUSY_RETRY_RUNGS_MS	process	module	Derived collection initialized at load
@@ -2124,7 +2138,6 @@ src/models/roads/deferralWire.ts	OPENAI_NATIVE_DEFERRAL_FLOOR	process	module	Loa
 src/models/roads/deferralWire.ts	SELF_HOSTED_DIALECTS	process	module	Load-time lookup with no local writer
 src/models/roads/deferralWire.ts	SERVER_SEARCH_FORMS	process	module	Load-time lookup with no local writer
 src/models/roads/devin/devinAccounts.ts	LOOPBACK_HOSTS	process	module	load-time lookup; no local writer
-src/models/roads/devin/devinAccounts.ts	TAB_PAGE	process	module	load-time data; no local writer
 src/models/roads/devin/devinAdapter.ts	devinProviderAdapter	process	module	load-time data; no local writer
 src/models/roads/devin/devinCallModel.ts	devinLaneProfile	process	module	load-time data; no local writer
 src/models/roads/devin/devinCatalogue.ts	cache	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity
@@ -2420,6 +2433,7 @@ src/models/roads/patience.ts	PATIENCE_NORMAL	process	module	Derived collection i
 src/models/roads/patience.ts	PATIENCE_PATIENT	process	module	Derived collection initialized at load
 src/models/roads/primaryBackend.ts	BACKENDS	process	module	Load-time table with no local writer
 src/models/roads/primaryBackend.ts	anthropicBackend	process	module	Load-time table with no local writer
+src/models/roads/primaryBackend.ts	bedrockBackend	process	module	load-time data; no local writer
 src/models/roads/primaryBackend.ts	cerebrasBackend	process	module	Load-time table with no local writer
 src/models/roads/primaryBackend.ts	cohereBackend	process	module	Load-time table with no local writer
 src/models/roads/primaryBackend.ts	compatBackend	process	module	Load-time table with no local writer
@@ -3310,6 +3324,10 @@ src/platform/network/proxy.ts	keepAliveDisabled	process	module	process-wide keep
 src/platform/network/proxy.ts	proxyDispatcherCache	process	module	undici EnvHttpProxyAgent pool keyed by proxy URI (cleared by clearProxyCache on managedEnv reload)
 src/platform/network/proxy.ts	resetApiConnectionPool	reset-export
 src/platform/network/proxy.ts	tunnelAgentCache	process	module	HttpsProxyAgent pool keyed by proxy URI (cleared by clearProxyCache on managedEnv reload)
+src/platform/network/signInPage.ts	FACES	process	module	load-time data; no local writer
+src/platform/network/signInPage.ts	PAGE_HEADERS	process	module	load-time data; no local writer
+src/platform/network/signInPage.ts	SHARED_HEADERS	process	module	load-time data; no local writer
+src/platform/network/signInPageArt.ts	SIGN_IN_PAGE_ICONS	process	module	load-time data; no local writer
 src/platform/node-runtime/nodePolicy.ts	MIN	process	module	Load-time table with no local writer
 src/platform/node-runtime/nodePolicy.ts	NODE_SUPPORT	process	module	Load-time table with no local writer
 src/platform/node-runtime/win32Console.ts	defaultSyscalls	process	module	Load-time table with no local writer
@@ -4155,6 +4173,9 @@ src/screen/concourse/splitView.ts	listeners	process	module	single-TUI split-pane
 src/screen/concourse/splitView.ts	on	process	module	single-TUI split-pane toggle state
 src/screen/concourse/splitView.ts	ratio	process	module	single-TUI split-pane width ratio preset
 src/screen/concourse/splitView.ts	version	process	module	single-TUI split-pane external-store revision counter
+src/screen/copyedit/copyeditRows.ts	COPYEDIT_WORDS	process	module	load-time data; no local writer
+src/screen/copyedit/copyeditRows.ts	DROP_ORDER	process	module	load-time data; no local writer
+src/screen/copyedit/copyeditRows.ts	STATE_WORDS	process	module	load-time data; no local writer
 src/screen/deck-pane/DeckPane.tsx	DeckPane	process	module	Load-time definition shared by all callers
 src/screen/diff/reviewLayer.ts	sourceArtifacts	owner	module	session; diff sourceKey-to-reviewArtifactId map keyed by cwd+sourceKey without sessionId; missing end
 src/screen/extensions/ApprovalCardView.tsx	SECTION_TITLES	process	module	Load-time lookup with no local writer
@@ -5124,6 +5145,15 @@ src/tools/context-left/ContextLeftTool.ts	ContextLeftTool	process	module	Load-ti
 src/tools/context-left/ContextLeftTool.ts	FILL_SOURCE_WORDS	process	module	Load-time table with no local writer
 src/tools/context-left/ContextLeftTool.ts	WINDOW_SOURCE_WORDS	process	module	Load-time table with no local writer
 src/tools/context-left/ContextLeftTool.ts	inputSchema	process	module	Load-time definition shared by all callers
+src/tools/copyedit/CopyeditTool.ts	CopyeditTool	process	module	module definition evaluated once
+src/tools/copyedit/CopyeditTool.ts	inputSchema	process	module	module definition evaluated once
+src/tools/copyedit/check.ts	HONORIFICS	process	module	load-time lookup; no local writer
+src/tools/copyedit/check.ts	OPENERS	process	module	load-time lookup; no local writer
+src/tools/copyedit/check.ts	SUBJECT_VERBS	process	module	load-time lookup; no local writer
+src/tools/copyedit/engines/local/recipes.ts	EMPTY	process	module	load-time data; no local writer
+src/tools/copyedit/engines/local/recipes.ts	HUMANIZER_RECIPE	process	module	load-time data; no local writer
+src/tools/copyedit/engines/table.ts	COPYEDIT_ROWS	process	module	load-time data; no local writer
+src/tools/copyedit/session.ts	session	process	module	single process-wide local copyedit engine host, serialized rewrite queue, idle timer and active-session switch memo
 src/tools/crewmate/CrewmateTool.tsx	CrewmateTool	process	module	Load-time definition shared by all callers
 src/tools/crewmate/agentColors.ts	AGENT_COLORS	process	module	Load-time list with no local writer
 src/tools/crewmate/agentColors.ts	AGENT_COLOR_TO_THEME_COLOR	process	module	Load-time table with no local writer
