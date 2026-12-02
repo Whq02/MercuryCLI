@@ -29,7 +29,7 @@ export interface NormalizeInput {
 }
 
 export function proseForCaller(prose: string): string {
-  return withoutRecordHeads(prose).replace(/<(\/?)envelope\b/g, '<$1(prose) envelope')
+  return withoutRecordHeads(prose).replace(/<(\/?)envelope\b/gi, '<$1(prose) envelope')
 }
 
 const said = (text: string, clip: number): string => {
