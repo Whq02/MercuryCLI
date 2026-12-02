@@ -226,9 +226,14 @@ const ABSENT: Partial<Record<string, Partial<Record<Arm, string>>>> = {
     refresh: "Devin's sign-in returns one session token and its public material names no refresh protocol — honest absence; a refused token is kept as an expired sign-in (mid-flight arm)",
     'expiry-at-rest': 'the token states no expiry Mercury reads; validity is unknowable at rest (no probe by law) — the wire speaks at the send',
   },
+
+  bedrock: {
+    refresh: 'a stored API key has no refresh protocol — honest absence; a short-term Bedrock key is replaced by a new paste or by credentials.keyCommands.bedrock',
+    'expiry-at-rest': 'a short-term key lasts at most 12 hours and a long-term key until its set date, and Mercury reads neither from the key; validity is unknowable at rest (no probe by law) — the wire speaks at the send',
+  },
 }
 
-check('the family set is the resolver’s twenty-five (including Anthropic)', families.length === 25, families.join(', ') + hintUsabilityResolver + ' (a family added or removed needs its rows in every table of this file)')
+check('the family set is the resolver’s twenty-six (including Anthropic)', families.length === 26, families.join(', ') + hintUsabilityResolver + ' (a family added or removed needs its rows in every table of this file)')
 {
   let driven = 0
   let absent = 0
@@ -284,6 +289,7 @@ const RECONNECT_DOORS: Record<string, string> = {
   fireworks: '/logins fireworks',
   qwen: '/logins qwen',
   devin: '/logins devin',
+  bedrock: '/logins bedrock',
 }
 
 section('§1 sign-in: the signed-out answers name the right door, every family')
@@ -317,6 +323,7 @@ section('§1 sign-in: the signed-out answers name the right door, every family')
     fireworks: 'no Fireworks API key — /logins fireworks (or FIREWORKS_API_KEY)',
     qwen: 'no QwenCloud or Model Studio API key — /logins qwen (or DASHSCOPE_API_KEY)',
     devin: 'no Devin sign-in or API key — /logins devin (or WINDSURF_API_KEY)',
+    bedrock: 'no Amazon Bedrock API key — /logins bedrock (or AWS_BEARER_TOKEN_BEDROCK)',
   }
   for (const family of families) {
     const lane = map[family as keyof typeof map]
@@ -352,6 +359,7 @@ section('§1 sign-in: the signed-out answers name the right door, every family')
     fireworks: 'not connected — /logins fireworks adds a key',
     qwen: 'not connected — /logins qwen adds a QwenCloud or Model Studio key',
     devin: 'not connected — /logins devin signs in',
+    bedrock: 'not connected — /logins bedrock adds a key',
     local: 'no local server — start one, or set MERCURY_LOCAL_BASE_URL',
     nous: 'not connected — /logins nous adds a key',
   }
@@ -398,9 +406,9 @@ section('§1 sign-in: the signed-out answers name the right door, every family')
   check('the starting row follows display order, not a fixed index mapping', loginFamilyInitialFocus(reversed, undefined) === reversed[0]!.value, hintLoginRows)
   check('an empty list has no selected row', loginFamilyInitialFocus([], undefined) === undefined, hintLoginRows)
   check(
-    'the /logins catalogue carries the twenty-three sign-in families, one row each',
+    'the /logins catalogue carries the twenty-four sign-in families, one row each',
     rows.join('|') ===
-      ['openai', 'anthropic', 'openrouter', 'gemini', 'huggingface', 'moonshot', 'zai', 'deepseek', 'xai', 'meta', 'mistral', 'nous', 'minimax', 'together', 'cohere', 'groq', 'melious', 'orcarouter', 'cerebras', 'fireworks', 'qwen', 'devin', 'zen'].join('|'),
+      ['openai', 'anthropic', 'openrouter', 'gemini', 'huggingface', 'moonshot', 'zai', 'deepseek', 'xai', 'meta', 'mistral', 'nous', 'minimax', 'together', 'cohere', 'groq', 'melious', 'orcarouter', 'cerebras', 'fireworks', 'qwen', 'devin', 'bedrock', 'zen'].join('|'),
     rows.join('|') + hintLoginRows,
   )
   check(
@@ -409,9 +417,9 @@ section('§1 sign-in: the signed-out answers name the right door, every family')
     hintLoginRows,
   )
   check(
-    "the twenty-three sign-in families parse a /logins focus (anthropic → 'anthropic')",
+    "the twenty-four sign-in families parse a /logins focus (anthropic → 'anthropic')",
     loginFamilyFocusFor('anthropic') === 'anthropic' &&
-      (['openai', 'openrouter', 'gemini', 'huggingface', 'moonshot', 'zai', 'deepseek', 'xai', 'meta', 'mistral', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'melious', 'orcarouter', 'cerebras', 'fireworks', 'qwen', 'devin'] as const).every(
+      (['openai', 'openrouter', 'gemini', 'huggingface', 'moonshot', 'zai', 'deepseek', 'xai', 'meta', 'mistral', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'melious', 'orcarouter', 'cerebras', 'fireworks', 'qwen', 'devin', 'bedrock'] as const).every(
         family => loginFamilyFocusFor(family) === family,
       ),
     hintLoginRows,
