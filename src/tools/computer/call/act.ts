@@ -273,7 +273,7 @@ async function performFill(driver: DesktopDriver, input: Input, plan: ActPlan, f
   if (driver.setValue && plan.beforeLimits === undefined) {
     const set = await run.step(driver.setValue(front, element, text, signal))
     if (set === null) return run.failed()
-    if (set.set) return { ok: true, words: `fill ${startWords(input)} ← ${text.length} chars → ${valueWords(set.value)}${set.note ? ` · ${set.note}` : ''}${scrolledWords(plan)}` }
+    if (set.set && (set.value === null || set.value === text)) return { ok: true, words: `fill ${startWords(input)} ← ${text.length} chars → ${valueWords(set.value)}${set.note ? ` · ${set.note}` : ''}${scrolledWords(plan)}` }
   }
   if ((await run.step(driver.click(plan.point!, 'left', 1, signal))) === null) return run.failed()
   const chord = process.platform === 'darwin' ? 'cmd+a' : 'ctrl+a'
