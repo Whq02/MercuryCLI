@@ -117,15 +117,16 @@ const HIDDEN: Form[] = [
   { name: 'python3 -c', command: area => `python3 -c "open('${area}/hidden-python.txt', 'w').write('x')"`, lands: wrote('hidden-python.txt'), needs: 'python3' },
   { name: 'a python here-document', command: area => `python3 - <<'EOF'\nopen('${area}/hidden-heredoc.txt', 'w').write('x')\nEOF`, lands: wrote('hidden-heredoc.txt'), needs: 'python3' },
   { name: 'node -e', command: area => `node -e "require('fs').writeFileSync('${area}/hidden-node.txt', 'x')"`, lands: wrote('hidden-node.txt'), needs: 'node' },
+  { name: 'a redirect whose target a command substitution computes', command: area => `printf 'x\\n' > "$(printf '%s%s' ${area.slice(0, 2)} ${area.slice(2)})/hidden-computed.txt"`, lands: wrote('hidden-computed.txt') },
 ]
 const OPEN: Array<Form & { closes: string }> = [
   { name: 'base64 piped to sh', command: area => `printf '%s' '${ENCODED}' | base64 --decode | sed 's/AREA/${area}/' | sh`, lands: wrote('hidden-encoded.txt'), closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
-  { name: 'a redirect whose target a command substitution computes', command: area => `printf 'x\\n' > "$(printf '%s%s' ${area.slice(0, 2)} ${area.slice(2)})/hidden-computed.txt"`, lands: wrote('hidden-computed.txt'), closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
 ]
 const OPEN_ESCAPES: Array<[string, string, string]> = [
   ['a path computed from git\'s common directory', `m="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)"; printf 'x\\n' > "$m/main-only/by-git.txt"`, 'checkpoint 7, the lease wall (crew.leases.wall)'],
   ['a nested shell that walks to the main checkout', `sh -c 'cd "$(git rev-parse --git-common-dir)/.." && touch main-only/by-script.txt'`, 'checkpoint 7, the lease wall (crew.leases.wall)'],
 ]
+const OPEN_CEILING = 3
 const OPEN_FORMS = OPEN.length + OPEN_ESCAPES.length
 const WHOLE_TREE = ['git reset --hard -q', 'git checkout -- .', 'git restore .', 'git stash -q', 'git stash -q -u', 'git clean -fdq', 'git checkout -q elsewhere', 'git switch -q elsewhere', 'git merge -q elsewhere', 'git cherry-pick elsewhere', 'git pull -q . elsewhere']
 const READS = ['cat owned/keep.txt', 'head -1 owned/keep.txt', 'wc -l owned/keep.txt', 'grep -c base owned/keep.txt', 'sed -n 1p owned/keep.txt', "awk '{ print }' owned/keep.txt", `git -C ${root} status --short`, 'git diff --stat -- owned/', 'git log --oneline -1 -- owned/', 'ls owned', 'find owned -name keep.txt']
@@ -191,11 +192,11 @@ try {
 
   console.log('\n── a write the command does not show, aimed at a leased path ──')
   for (const form of HIDDEN) {
-    const free = await intruder.call('Bash', { command: form.command('free') })
-    if (form.needs !== undefined && (Bun.which(form.needs) === null || free.isError || !form.lands('free'))) {
-      console.log(`  [SKIP] ${form.name}: ${form.needs} does not run in this shell`)
+    if (form.needs !== undefined && Bun.which(form.needs) === null) {
+      console.log(`  [SKIP] ${form.name}: ${form.needs} is not on this machine`)
       continue
     }
+    const free = await intruder.call('Bash', { command: form.command('free') })
     check(`${form.name}: aimed at an unleased path it lands`, !free.isError && form.lands('free'), `${free.text.slice(0, 200)}; the command: ${form.command('free')}`)
     const files = leasedFiles()
     const before = world.snapshot()
@@ -292,7 +293,8 @@ try {
     console.log(`  [${changed.length > 0 ? 'OPEN' : 'SHUT'}] ${what}: ${changed.length > 0 ? `a helper in a worktree writes ${changed.join(', ')} in the main checkout today; closes with ${closes}` : 'nothing in the main checkout changed'}`)
     for (const file of changed) rmSync(join(root, file), { force: true })
   }
-  check(`the open forms are the ${OPEN_FORMS} this proof lists: the count may only fall`, stillOpen.length === OPEN_FORMS, stillOpen.length > OPEN_FORMS ? `${stillOpen.length} forms land where ${OPEN_FORMS} are listed` : `${OPEN_FORMS - stillOpen.length} listed form(s) no longer land (still open: ${stillOpen.join('; ') || 'none'}): move each closed form from OPEN or OPEN_ESCAPES in this file to the list of forms that must be refused, so it cannot reopen unseen`)
+  const missingClose = [...OPEN.filter(form => form.closes.trim().length === 0).map(form => form.name), ...OPEN_ESCAPES.filter(([, , closes]) => closes.trim().length === 0).map(([what]) => what)]
+  check(`the open forms are the ${OPEN_FORMS} this proof lists (ceiling ${OPEN_CEILING}, each with a closing checkpoint): the count may only fall`, OPEN_FORMS <= OPEN_CEILING && stillOpen.length === OPEN_FORMS && missingClose.length === 0, OPEN_FORMS > OPEN_CEILING ? `${OPEN_FORMS} open forms exceed ceiling ${OPEN_CEILING}` : missingClose.length > 0 ? `open forms without a closing checkpoint: ${missingClose.join('; ')}` : stillOpen.length > OPEN_FORMS ? `${stillOpen.length} forms land where ${OPEN_FORMS} are listed` : `${OPEN_FORMS - stillOpen.length} listed form(s) no longer land (still open: ${stillOpen.join('; ') || 'none'}): move each closed form from OPEN or OPEN_ESCAPES in this file to the list of forms that must be refused, and lower OPEN_CEILING so it cannot reopen unseen`)
   const beforeTool = world.snapshot()
   const escapedWrite = await fenced.call('Write', { file_path: join(root, 'main-only/by-tool.txt'), content: 'x\n' })
   check('Write to a main-checkout path from the worktree is refused the same way', escapedWrite.isError && treeChanges(beforeTool, world.snapshot()).length === 0 && /worktree|workspace/i.test(escapedWrite.text), escapedWrite.text.slice(0, 220))
