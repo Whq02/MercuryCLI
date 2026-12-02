@@ -28,7 +28,7 @@ import {
 } from './leaseDb.js'
 import { MAIN_AGENT, actingLeaseHolder, actingLeaseScope, asActingLeaseHolder, crewmateKey, holderName, otherProcessHolderAlive, validateHolder } from './leaseHolders.js'
 import { WHOLE_TREE, coveringDirectories } from './leaseKeys.js'
-import { checkoutOf, forgetPathFacts, leaseTargetsOf, primaryStoreRoute, realLeasePath, storeRoutesOf, type LeaseTarget, type StoreRoute } from './leaseRoutes.js'
+import { checkoutOf, forgetPathFacts, leaseTargetsOf, pathsNamedIn, primaryStoreRoute, realLeasePath, storeRoutesOf, type LeaseTarget, type StoreRoute } from './leaseRoutes.js'
 import { leaseHolderEndedHere, leaseHolderIdleHere, leaseHolderSince, leaseHolderStrictHere } from './store.js'
 
 export interface LeaseRefusal {
@@ -66,7 +66,7 @@ interface Fence {
   top: string
 }
 
-type Reach = 'written' | 'named'
+type Reach = 'written' | 'named' | 'added'
 
 const READ_BUSY_MS = 3000
 const DEAD_PAGE = 32
@@ -239,7 +239,8 @@ function remedyFor(holder: LeaseHolder, acting: LeaseHolder): string {
 }
 
 function refusedWords(reach: Reach, shown: string): string {
-  return reach === 'written' ? `Writing ${shown} is refused:` : `This command is refused: it names ${shown} and nothing shows that it only reads it;`
+  if (reach === 'named') return `This command is refused: it names ${shown} and nothing shows that it only reads it;`
+  return reach === 'added' ? `Saving a new file into ${shown} is refused:` : `Writing ${shown} is refused:`
 }
 
 const READ_INSTEAD = ' To read it, use Read or a read-only command such as cat, grep or diff.'
@@ -276,7 +277,7 @@ function storeRefusal(target: LeaseTarget, lease: ProjectLease | null, reach: Re
   }
 }
 
-function unownedRefusal(handle: GateHandle | null, target: LeaseTarget, acting: LeaseHolder): LeaseRefusal {
+function unownedRefusal(handle: GateHandle | null, target: LeaseTarget, acting: LeaseHolder, reach: Reach): LeaseRefusal {
   const own = handle === null ? [] : ownLeasePaths(handle.db, acting, SHOWN_OWN_LEASES + 1)
   const holds = own.length === 0 ? 'it holds none' : `it holds ${own.slice(0, SHOWN_OWN_LEASES).join(', ')}${own.length > SHOWN_OWN_LEASES ? ' and more' : ''}`
   const remedy = 'Take the path with lease_take, or ask its holder on the crew board to hand it over (lease_transfer); lease_list shows every holder.'
@@ -284,7 +285,7 @@ function unownedRefusal(handle: GateHandle | null, target: LeaseTarget, acting: 
     kind: 'unowned',
     target: target.rel,
     remedy,
-    message: `Writing ${target.rel} is refused: this agent writes inside the repository only where it holds a lease, and no lease of its own covers ${target.rel} (${holds}). ${remedy}`,
+    message: `${refusedWords(reach, target.rel)} this agent writes inside the repository only where it holds a lease, and no lease of its own covers ${target.rel} (${holds}). ${remedy}`,
   }
 }
 
@@ -379,7 +380,7 @@ function routeVerdict(route: StoreRoute, holder: LeaseHolder, strictHere: boolea
       }
     }
   }
-  return strictHere && (handle === null || ownCovering(handle.db, target.rel, holder) === null) ? unownedRefusal(handle, target, holder) : null
+  return strictHere && (handle === null || ownCovering(handle.db, target.rel, holder) === null) ? unownedRefusal(handle, target, holder, reach) : null
 }
 
 function verdictFor(absolute: string, holder: LeaseHolder, owned: { home: string; scratchpad?: () => string } | null, fence: Fence | null, reach: Reach): LeaseRefusal | null {
@@ -439,7 +440,7 @@ function refusalAmong(root: string, targetPaths: readonly string[], named: Lease
   const holder = named ?? actingLeaseHolder()
   validateHolder(holder)
   const scope = named === undefined ? actingLeaseScope() : undefined
-  const strict = reach === 'written' && (leaseHolderStrictHere(holder) || scope?.requireOwned === true)
+  const strict = reach !== 'named' && (leaseHolderStrictHere(holder) || scope?.requireOwned === true)
   const home = strict ? homeOf(named === undefined ? getStartingCwd() : root) : null
   const owned = home === null ? null : { home, scratchpad: scope?.scratchpad }
   const fence = named === undefined ? fenceOf(holder) : null
@@ -527,6 +528,14 @@ export function leaseRefusalFor(root: string, targetPaths: readonly string[], ho
 
 export function leaseRefusalForNamed(root: string, namedPaths: readonly string[]): LeaseRefusal | null {
   return atTheGate(() => refusalAmong(root, namedPaths, undefined, 'named'))
+}
+
+export function leaseRefusalForNewFilesIn(root: string, folders: readonly string[]): LeaseRefusal | null {
+  return atTheGate(() => refusalAmong(root, folders.map(folder => `${folder}${path.sep}`), undefined, 'added'))
+}
+
+export function leaseRefusalForProgram(root: string, text: string, written: readonly string[]): LeaseRefusal | null {
+  return leaseRefusalFor(root, written) ?? leaseRefusalForNamed(root, pathsNamedIn(text, root))
 }
 
 export function assertLeaseAllowsWrite(root: string, targetPaths: readonly string[], currentHolder?: LeaseHolder): void {

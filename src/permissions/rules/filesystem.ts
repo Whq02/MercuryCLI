@@ -54,7 +54,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { entriesOf } from '../../platform/primitives/entriesOf.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
-import { leaseRefusalFor, type LeaseRefusal } from '../../crew/leases/door.js'
+import { LeaseRefusedError, leaseRefusalFor, leaseRefusalForProgram, type LeaseRefusal } from '../../crew/leases/door.js'
 
 
 const DANGEROUS_FILES: string[] = [
@@ -1159,6 +1159,25 @@ export function leaseDenialForWrite(paths: readonly string[]): PermissionDenyDec
     return null
   }
   return refusal === null ? null : deny(refusal.message, { type: 'lease', reason: refusal.message, refusal })
+}
+
+function programLeaseRefusal(text: string, written: readonly string[]): LeaseRefusal | null {
+  try {
+    return leaseRefusalForProgram(getCwd(), text, written)
+  } catch (error) {
+    logForDebugging(`lease gate: a program's text could not be tested against the leases, so it runs untested: ${error instanceof Error ? error.stack ?? error.message : String(error)}`, { level: 'error' })
+    return null
+  }
+}
+
+export function leaseDenialForProgram(text: string, written: readonly string[] = []): PermissionDenyDecision | null {
+  const refusal = programLeaseRefusal(text, written)
+  return refusal === null ? null : deny(refusal.message, { type: 'lease', reason: refusal.message, refusal })
+}
+
+export function assertLeasesAllowProgram(text: string, written: readonly string[] = []): void {
+  const refusal = programLeaseRefusal(text, written)
+  if (refusal !== null) throw new LeaseRefusedError(refusal)
 }
 
 export function isLeaseDenial(decision: PermissionResult): boolean {
