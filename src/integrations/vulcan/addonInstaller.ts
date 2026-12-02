@@ -313,6 +313,11 @@ export async function reloadPluginOverBridge(projectRoot?: string, selector?: un
 }
 
 
+export function vulcanInstallerWrites(projectRoot: string, uninstall: boolean): string[] {
+  const legacyToken = path.join(projectRoot, LEGACY_TOKEN_FILE)
+  return [`${path.join(projectRoot, ADDON_DIR)}${path.sep}`, projectGodotPath(projectRoot), ...(uninstall && existsSync(legacyToken) ? [legacyToken] : [])]
+}
+
 export async function applyVulcanInstall(
   projectRoot: string,
   road: ChangeRecordRoad = {},
@@ -321,7 +326,7 @@ export async function applyVulcanInstall(
   if (VULCAN_ADDON_FILES.length === 0) {
     return 'the addon bundle is empty (a dev build before regen-addon ran) — run: node scripts/vulcan/regen-addon.mjs and rebuild'
   }
-  assertLeaseAllowsWrite(projectRoot, [`${ADDON_DIR}${path.sep}`, projectGodotPath(projectRoot)])
+  assertLeaseAllowsWrite(projectRoot, vulcanInstallerWrites(projectRoot, false))
   const before = vulcanInstallStatus(projectRoot)
   const addonRoot = path.join(projectRoot, ADDON_DIR)
   const written = writeUnderLease([`${addonRoot}${path.sep}`], () => {
@@ -399,7 +404,8 @@ export async function applyVulcanInstall(
 export async function applyVulcanUninstall(projectRoot: string, road: ChangeRecordRoad = {}): Promise<string> {
   const addonRoot = path.join(projectRoot, ADDON_DIR)
   const existed = existsSync(addonRoot)
-  assertLeaseAllowsWrite(projectRoot, [`${ADDON_DIR}${path.sep}`, projectGodotPath(projectRoot)])
+  const writes = vulcanInstallerWrites(projectRoot, true)
+  assertLeaseAllowsWrite(projectRoot, writes)
   writeUnderLease([`${addonRoot}${path.sep}`], () => rmSync(addonRoot, { recursive: true, force: true }))
   const mutated = await mutateProjectGodot(
     projectRoot,
@@ -434,8 +440,7 @@ export async function applyVulcanUninstall(projectRoot: string, road: ChangeReco
     road,
     publishUnderLease,
   )
-  const legacyToken = path.join(projectRoot, LEGACY_TOKEN_FILE)
-  writeUnderLease([legacyToken], () => rmSync(legacyToken, { force: true }))
+  for (const legacyToken of writes.slice(2)) writeUnderLease([legacyToken], () => rmSync(legacyToken, { force: true }))
   if (!mutated.ok) {
     return `addon files deleted and token removed, but project.godot was NOT modified: ${mutated.conflict}`
   }
