@@ -1,4 +1,4 @@
-export type TabHop = { url: string; status: number; location: string; headers: Headers }
+type TabHop = { url: string; status: number; location: string; headers: Headers }
 export type TabVisit = { hops: TabHop[]; url: string; status: number; headers: Headers; body: string }
 
 export async function visitAsTab(address: string, init: RequestInit = {}): Promise<TabVisit> {
