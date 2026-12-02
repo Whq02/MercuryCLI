@@ -304,6 +304,115 @@ Limits of the fold queue:
   its worktree from the main session through `ExitWorktree` is refused as leased
   elsewhere until those leases are released.
 
+### Structured results
+
+A crewmate ends its work by calling `StructuredOutput` once; the caller gets
+its prose report and a checked result. With no custom schema, the result is the
+built-in outcome (`outcome` as `done`, `partial` or `blocked`; `summary`;
+`findings`; `unresolved`; `checks`; and `recommendedNextAction`).
+
+`output_schema` on the `Crewmate` call, or `outputSchema` in an agent
+definition file, replaces the built-in outcome; the call's schema takes
+precedence. A schema passed on the call takes the call's `schema_mode`, or
+`strict` when the call names none; an agent file's `schemaMode` applies to that
+file's own `outputSchema` and to the built-in outcome, never to a schema the
+caller passes. `strict` fails the launch when no conforming call arrives after
+two repair turns; `permissive` returns the prose with status `missing` or
+`invalid`.
+
+Every run yields: a resumed or woken crewmate calls `StructuredOutput` again
+when its new work is done. A run that ends with no conforming call is asked
+again, at most twice; under the built-in outcome, repair turns run only when
+the run used a tool and the crewmate is not parked on a wait. The last repair
+ask names the tool in the request where the provider and model allow it. A
+repair turn changes the outcome and never the report.
+
+The report is the crewmate's own words in its last response; a crewmate that
+wrote none is reported by its outcome's `summary`, and one with neither falls
+back to any provider road notes of that response (for the caller and
+`?child=report`), else narration promoted from earlier in the stretch.
+
+A value that differs from one member of an enum only by letter case is taken as
+that member (`"Done"` becomes `done`); an exact member is unchanged; an enum
+whose members differ only by case is left alone and the value is refused. The
+same rule applies to a main session's `--schema`
+([AUTOMATION.md](AUTOMATION.md)).
+
+The checked result is written beside the transcript as `<agentId>.json`. One
+field of it is read with `mercury://agent/<id>/<json-pointer>`, rooted at the
+checked data: `mercury://agent/<id>/summary`,
+`mercury://agent/<id>/findings/0`, and `mercury://agent/<id>/` for all of it.
+Every such read states in its summary line the status (`valid`, `repaired`,
+`missing` or `invalid`), whose contract it was and the route; when a later run
+yielded no conforming result, it also states when the kept outcome was accepted
+and how the latest run ended. `repair`, `road` and `run` are top-level fields
+of the file itself, read as a file. `mercury://agent/<id>?child=report` stays
+the prose report. A one-shot crewmate's result ends with one line naming
+`mercury://agent/<id>/<json-pointer>` when a typed result was written.
+
+In `<agentId>.json`, `road` names the engine that answered: the launch model,
+or the backup engine (`engine.backups`) that took the turn, on whichever road
+it runs on. `repair.finalTurn` states whether the last ask forced the tool
+choice, and when it did not, why: the road or model cannot be made to; the
+provider refused the named choice and answered without it (remembered for that
+route and model for the process); the provider refused the request with the
+choice and again without it; or the request sent again was not answered.
+
+On a Claude model that supports structured outputs on the Anthropic road, the
+call's arguments are constrained by the provider; elsewhere Mercury checks them
+itself. A provider that refuses the strict-arguments flag or a forced tool
+choice costs one extra request and never fails a crewmate.
+
+On screen, a default crewmate's built-in outcome is drawn as its close note
+(`close note — …`, with no `StructuredOutput` tool row); a `mercury-scout`
+crewmate, and any crewmate launched with change receipts off
+(`MERCURY_CHANGE_RECEIPTS=0`), draws nothing for the outcome, and when such a
+crewmate wrote no prose of its own its `summary` is drawn as its answer. Which
+of the two applies is decided once when the crewmate is launched and stored in
+its sidecar. A custom schema keeps its tool row.
+
+Other session-wide behaviour that rides with structured results:
+
+- A crewmate's report and its hook `answer` join a response's blocks across
+  record rows, including with no contract.
+- An operator turn typed after a tool round that ended there is carried across
+  a compaction fold in every session.
+- Provider-synthesised notes (unavailable model list, cut or filtered response,
+  or a tool call the road refused) are left out of a crewmate's hook `answer`
+  while staying readable to the caller and `?child=report` when nothing else is
+  present.
+- `crewmate.end` reports `failed` for a run that ended on a provider error row
+  or a loop stop ([HOOKS.md](HOOKS.md#events)).
+- On the Meta road, a closing turn carries `auto` as its tool choice.
+
+Limits of structured results:
+
+- A crewmate that reaches its turn limit cannot yield: where the closing turn
+  carries no tools it can call no tool, and where the closing turn carries
+  `auto` (Z.AI, Devin, Meta) the call is cut unrun and the result file records
+  `invalid` with the turn-limit cut as its issues.
+- A crash or runner restart between an accepted `StructuredOutput` call and the
+  end of teardown leaves no `<agentId>.json` file.
+- `run.ended` has three values; a launch paused at a usage limit reads `failed`
+  there.
+- Automatic resend without a forced tool choice fires only when the provider
+  refusal is classified as `invalid_request` or a generic 4xx status other than
+  401 and 429; refusals classified otherwise are not resent.
+- Keeping a forced tool choice across retries applies to context overflow
+  alone: continuations after a stream fault and nudges after an empty reply
+  inside a forced last turn send recovery requests without naming the tool,
+  while the file still records `forced: true` for the turn's initial request.
+- Strict argument constraints are sent on the Anthropic road only.
+- A sidecar written before this build carries no drawing choice and falls back
+  to the viewing session's rule.
+- An image-refusal retry or an active `Checkpoint` settle warning can still ask
+  `turn.answer` twice in one stretch.
+- A run that did not complete keeps narration ahead of the outcome's summary in
+  its report.
+- A crewmate that settled on another road and is resumed with a model override
+  onto the Gemini plan sign-in receives its resume message inside the call's
+  result.
+
 ## Stop, resume and usage limits
 
 When a crewmate finishes, its completion notice row in the chat carries the
