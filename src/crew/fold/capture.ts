@@ -56,7 +56,7 @@ export async function captureLane(facts: WorktreeFacts, laneId: string, keepInde
   const snapshot = await laneSnapshot(facts, keepIndexAt)
   if (snapshot.nested.length > 0) {
     if (keepIndexAt !== undefined) await rm(keepIndexAt, { force: true })
-    return { reason: 'lane_unreadable', paths: snapshot.nested, words: `the lane holds ${snapshot.nested.length === 1 ? 'a git repository of its own' : 'git repositories of their own'} at ${snapshot.nested.join(', ')}, which a commit cannot carry` }
+    return { reason: 'lane_unreadable', paths: snapshot.nested, words: `The lane holds ${snapshot.nested.length === 1 ? 'a git repository of its own' : 'git repositories of their own'} at ${snapshot.nested.join(', ')}, which a commit cannot carry` }
   }
   const merging = await mergeHeads(facts)
   const parents = [facts.head, ...merging]

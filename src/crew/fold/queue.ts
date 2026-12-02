@@ -387,7 +387,7 @@ async function attempt(run: Run, facts: WorktreeFacts, whole: string): Promise<F
   const { record, ports } = run
   const target = record.target!
   const targetHead = await branchHead(record.repository, target)
-  if (targetHead === null) return finishAside(run, aside(run, 'no_target', { words: `the branch ${target} does not exist` }))
+  if (targetHead === null) return finishAside(run, aside(run, 'no_target', { words: `The branch ${target} does not exist` }))
   const untouched = record.lane === undefined && record.handover === undefined
   delete record.publish
   delete record.candidate
@@ -470,7 +470,7 @@ async function prepare(run: Run): Promise<FoldVerdict | null> {
   delete record.holder
   Object.assign(record, { prepared: true, leased: ports.leases !== undefined, ...(ports.leases?.holder !== undefined ? { holder: ports.leases.holder } : {}) })
   run.store.journal(run.lane.seq, 'fold-capture', record)
-  if (record.target === null) return verdictOf(run, aside(run, 'no_target', { words: 'the lane was cut from a checkout with no branch checked out' }))
+  if (record.target === null) return verdictOf(run, aside(run, 'no_target', { words: 'The lane was cut from a checkout with no branch checked out' }))
   return null
 }
 

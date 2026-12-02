@@ -112,7 +112,8 @@ export function foldVerdictLine(verdict: FoldVerdict): string {
     return `Fold landed: lane ${verdict.laneId} is on ${where} at ${(verdict.commitSha ?? '').slice(0, 12)} (${verdict.stage ?? 'nothing to merge'}; ${checked}).${verdict.next !== undefined ? ` ${verdict.next}` : ''}`
   }
   const named = verdict.paths !== undefined && verdict.paths.length > 0 ? ` Files: ${verdict.paths.slice(0, 12).join(', ')}${(verdict.omittedPaths ?? 0) + Math.max(0, verdict.paths.length - 12) > 0 ? ', …' : ''}.` : ''
-  const kept = verdict.laneBranch !== undefined ? ` ${where} did not move; the lane's commits are on ${verdict.laneBranch}.` : ` ${where} did not move.`
+  const stood = verdict.reason === 'no_target' ? 'Nothing moved' : `${where} did not move`
+  const kept = verdict.laneBranch !== undefined ? ` ${stood}; the lane's commits are on ${verdict.laneBranch}.` : ` ${stood}.`
   const tail = verdict.verification?.outputTail !== undefined && verdict.verification.state !== 'verified' ? `\n${verdict.verification.outputTail}` : ''
   return `Fold ${verdict.status === 'merge_blocked' ? 'blocked' : 'set aside'} (${verdict.reason ?? 'no reason recorded'}; ${checked}).${kept}${named}${verdict.next !== undefined ? ` ${verdict.next}` : ''}${tail}`
 }

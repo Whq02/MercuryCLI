@@ -38,6 +38,6 @@ export function foldReconcilerOf(context: ToolUseContext, canUseTool: CanUseTool
       parentMessage,
     )
     const status: unknown = (launched.data as { status?: unknown } | null | undefined)?.status
-    if (status !== 'completed') throw new Error(`the reconciler ended ${typeof status === 'string' ? status : 'without a result'}`)
+    if (status !== 'completed') throw new Error(`it ended ${typeof status === 'string' ? status : 'without a result'}`)
   }
 }

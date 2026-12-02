@@ -208,7 +208,7 @@ async function syncCheckout(run: PublishRun, publish: PublishFacts, gitDir: stri
     return { moved: true }
   }
   const overlap = await overlapping(publish.checkout, await changesBetween(run.repository, run.targetHead, run.candidate))
-  if (overlap.length > 0) return refuse(publish, 'target_overlap', overlap, `uncommitted work in ${publish.checkout} overlaps the fold`)
+  if (overlap.length > 0) return refuse(publish, 'target_overlap', overlap, `Uncommitted work in ${publish.checkout} overlaps the fold`)
   await copyFile(publish.indexPath, publish.keptIndex)
   await copyFile(publish.indexPath, publish.nextIndex)
   const rehearsal = await checkoutSyncs(publish.checkout, run.commonDir, publish.nextIndex, run.targetHead, run.candidate, true)
@@ -233,7 +233,7 @@ async function syncCheckout(run: PublishRun, publish: PublishFacts, gitDir: stri
 }
 
 export async function publishCandidate(run: PublishRun): Promise<PublishOutcome> {
-  if (await rebasedElsewhere(run.commonDir, run.target)) return { refused: 'target_busy', paths: [], words: `${run.target} is being rebased in one of its worktrees` }
+  if (await rebasedElsewhere(run.commonDir, run.target)) return { refused: 'target_busy', paths: [], words: `The branch ${run.target} is being rebased in one of its worktrees` }
   const checkout = await checkoutOfBranch(run.repository, run.target)
   const facts = checkout === null ? null : await worktreeFacts(checkout)
   if (checkout === null || facts === null) {
