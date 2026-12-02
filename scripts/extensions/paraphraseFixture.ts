@@ -209,6 +209,11 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
       res.end(widgetHtml({ apiPath: '/api/paraphrase-slow', wordLimit, delayMs: 10 }))
       return
     }
+    if (req.method === 'GET' && url.pathname === '/connection-lost') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(widgetHtml({ apiPath: '/api/paraphrase-drop', wordLimit }))
+      return
+    }
     if (req.method === 'GET' && url.pathname === '/idle-before-answer') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
       res.end(widgetHtml({ apiPath: '/api/paraphrase-slow-second', wordLimit, idleEarly: true }))
@@ -258,6 +263,11 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
       const prefix = payload.mode === 'fluency' ? `FLUENT-${seq}:` : `WRONG-MODE-${payload.mode}:`
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify({ paraphrased: `${prefix} ${kept}` }))
+      return
+    }
+    if (req.method === 'POST' && url.pathname === '/api/paraphrase-drop') {
+      await readBody(req)
+      req.socket.destroy()
       return
     }
     if (req.method === 'POST' && url.pathname === '/api/paraphrase-slow-second') {

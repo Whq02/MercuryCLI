@@ -1,4 +1,4 @@
-import type { HTTPResponse, Page } from 'puppeteer-core'
+import type { HTTPRequest, HTTPResponse, Page } from 'puppeteer-core'
 import { isBrowserErrorPage } from '../../../../browser/browserSession.js'
 import { sleep } from '../../../../../platform/async/sleep.js'
 import { passedOver, passedOverAs } from '../../../../../platform/errors/passedOver.js'
@@ -292,19 +292,26 @@ export async function paraphraseChunk(
   if (!filled) return { ok: false, sentence: CHANGED_SHAPE_SENTENCE }
 
   let httpRefused = false
+  let connectionLost = false
   const onResponse = (res: HTTPResponse): void => {
     const status = res.status()
     if ((status === 403 || status === 429 || status >= 500) && isWidgetHost(res.url(), targetOrigin)) httpRefused = true
   }
+  const onFailed = (req: HTTPRequest): void => {
+    if (isWidgetHost(req.url(), targetOrigin) && isConnectionError(req.failure()?.errorText ?? '')) connectionLost = true
+  }
   page.on('response', onResponse)
+  page.on('requestfailed', onFailed)
   try {
     const submitted = await armAndSubmit(page)
     if (!submitted) return { ok: false, sentence: CHANGED_SHAPE_SENTENCE }
     const deadline = Date.now() + rewriteTimeoutMs
     while (Date.now() < deadline) {
       if (signal.aborted) throw abortReason(signal)
+      if (connectionLost) return { ok: false, sentence: NO_CONNECTION_SENTENCE }
       if (httpRefused) return { ok: false, sentence: REFUSED_SENTENCE }
       const poll = await pollSubmission(page)
+      if (connectionLost) return { ok: false, sentence: NO_CONNECTION_SENTENCE }
       if (poll.refused || httpRefused) return { ok: false, sentence: REFUSED_SENTENCE }
       if (poll.missingControls) return { ok: false, sentence: CHANGED_SHAPE_SENTENCE }
       if (poll.done) return { ok: true, text: poll.outputText }
@@ -312,10 +319,12 @@ export async function paraphraseChunk(
       await sleep(POLL_MS, signal)
       if (signal.aborted) throw abortReason(signal)
     }
+    if (connectionLost) return { ok: false, sentence: NO_CONNECTION_SENTENCE }
     if (httpRefused) return { ok: false, sentence: REFUSED_SENTENCE }
     return { ok: false, sentence: CHANGED_SHAPE_SENTENCE }
   } finally {
     page.off('response', onResponse)
+    page.off('requestfailed', onFailed)
     await cleanupObserver(page)
   }
 }

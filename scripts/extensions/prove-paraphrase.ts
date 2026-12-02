@@ -454,6 +454,8 @@ try {
 
     const offlineMsg = await expectError(closedUrl, 5000)
     check('no connection gives one plain sentence', isOneSentence(offlineMsg) && /connection/i.test(offlineMsg), offlineMsg)
+    const lostMsg = await expectError(`${fixture.origin}/connection-lost`, 5000)
+    check('a connection lost after the page loaded gives the no-connection sentence', lostMsg === offlineMsg, lostMsg)
     check('changed shape, refused, and offline sentences are distinct', shapeWidget !== refusedHttp && shapeWidget !== offlineMsg && refusedHttp !== offlineMsg)
 
     const slowTool = createParaphraseTools({ url: `${fixture.origin}/slow-paraphrase`, loadTimeoutMs: 15_000, rewriteTimeoutMs: 15_000 }).paraphraseTool
