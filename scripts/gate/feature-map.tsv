@@ -15,6 +15,7 @@ command	concourse	none	none
 command	config	scripts/ui/prove-media-settings-picker-drive.ts	terminal
 command	context	scripts/command-catalogue/prove-unavailable-honesty.ts	bundle
 command	copy	none	none
+command	copyedit	scripts/copyedit/prove-copyedit-roster.ts	source
 command	crew	none	none
 command	crewmates	scripts/crew/prove-swarm-switch-waits-for-the-landing.ts	source
 command	critter	none	none
@@ -101,6 +102,7 @@ tool	ChangeSet	scripts/outcome-pack/prove-outcome-pack.ts	bundle
 tool	Checkpoint	scripts/bash/prove-cd-lasts-the-session.ts	source
 tool	Computer	scripts/api/prove-restart-keeps-thinking.ts	source
 tool	ContextLeft	scripts/mcp/prove-failed-server-told.ts	bundle
+tool	Copyedit	scripts/copyedit/prove-copyedit-request.ts	source
 tool	Correct	none	none
 tool	CrewBoard	scripts/crew/prove-run-wake-closing-roads.ts	bundle
 tool	Crewmate	scripts/agents/prove-agent-cwd-drive.ts	bundle
