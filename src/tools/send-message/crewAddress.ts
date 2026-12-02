@@ -31,7 +31,12 @@ export async function validateCrewMessage(input: CrewMessageInput): Promise<Vali
   return { result: true }
 }
 
-export function payloadsSentBy(input: CrewMessageInput, context: ToolUseContext): ReturnType<typeof sentPayloads> {
+export async function briefWithPayloads(prompt: string, payloads: unknown[] | undefined, context: ToolUseContext): Promise<{ ok: true; prompt: string } | { ok: false; reason: string }> {
+  const sent = await payloadsSentBy({ payloads }, context)
+  return sent.ok ? { ok: true, prompt: messageWithPayloads(prompt, sent.payloads) } : sent
+}
+
+export function payloadsSentBy(input: Pick<CrewMessageInput, 'payloads'>, context: ToolUseContext): ReturnType<typeof sentPayloads> {
   return sentPayloads(input.payloads, {
     agentNamed: async name => {
       if (name === 'self') return context.agentId === undefined ? MAIN_THREAD_AGENT : String(context.agentId)
