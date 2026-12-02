@@ -1,5 +1,5 @@
 import { shellTextOutsideFileHeredocs } from '../../wards/wards.js'
-import { type Layer, type ReadCommand, type ShellRead, layersOf, pinnedCommandAnalysis, wordsAsWritten } from '../decision/commandAnalysis.js'
+import { type Layer, type ReadCommand, type ShellRead, layersOf, pinnedCommandAnalysis, wordKnown, wordsAsWritten } from '../decision/commandAnalysis.js'
 import { fileUrlPaths } from './homes.js'
 
 const PIPED_PRINTERS = new Set(['echo', 'printf', 'write-output'])
@@ -195,19 +195,27 @@ export function pathLike(word: string): boolean {
   return /[\\/]/.test(word) || /^[~$%.]/.test(word)
 }
 
-const CURL_UPLOAD_SHORT = /^-[sSfLkivn#46gNqaBGIjlOpR0]*T([\s\S]*)$/
-const CURL_OUTPUT_SHORT = /^-[sSfLkivn#46gNqaBGIjlOpR0]*o([\s\S]*)$/
-const CURL_REMOTE_NAME = /^-[sSfLkivn#46gNqaBGIjlOpR0]*O/
+const CURL_SHORT_VALUED = 'oTHdXuAebcFxmwKDrCEtyYzQUP'
+const CURL_LONG_VALUED = new Set('abstract-unix-socket alt-svc aws-sigv4 cacert capath cert cert-type ciphers config connect-timeout connect-to continue-at cookie cookie-jar create-file-mode crlfile curves data data-ascii data-binary data-raw data-urlencode delegation dns-interface dns-ipv4-addr dns-ipv6-addr dns-servers doh-url dump-header ech egd-file engine etag-compare etag-save expect100-timeout form form-string ftp-account ftp-alternative-to-user ftp-method ftp-port ftp-ssl-ccc-mode happy-eyeballs-timeout-ms haproxy-clientip header hostpubmd5 hostpubsha256 hsts interface ipfs-gateway json keepalive-time key key-type krb libcurl limit-rate local-port login-options mail-auth mail-from mail-rcpt max-filesize max-redirs max-time netrc-file noproxy oauth2-bearer parallel-max pass pinnedpubkey preproxy proto proto-default proto-redir proxy proxy-cacert proxy-capath proxy-cert proxy-cert-type proxy-ciphers proxy-crlfile proxy-header proxy-key proxy-key-type proxy-pass proxy-pinnedpubkey proxy-service-name proxy-tls13-ciphers proxy-tlsauthtype proxy-tlspassword proxy-tlsuser proxy-user proxy1.0 pubkey quote random-file range rate referer request request-target resolve retry retry-delay retry-max-time sasl-authzid service-name socks4 socks4a socks5 socks5-gssapi-service socks5-hostname speed-limit speed-time stderr telnet-option tftp-blksize time-cond tls-max tls13-ciphers tlsauthtype tlspassword tlsuser trace trace-ascii trace-config unix-socket url-query user user-agent variable write-out'.split(' '))
+
+function curlRemoteName(url: string): string | null {
+  const bare = url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/[?#].*$/, '')
+  const name = bare.includes('/') ? bare.slice(bare.lastIndexOf('/') + 1) : ''
+  return name === '' ? null : name
+}
 
 function curlWriteTargets(args: readonly string[]): string[] {
-  const named: string[] = []
+  const outputs: string[] = []
   const urls: string[] = []
+  let folder: string | undefined
   let hasUpload = false
   let remoteName = false
+  let headerName = false
+  let globs = true
   let literal = false
   for (let i = 0; i < args.length; i++) {
     const word = args[i]!
-    if (literal) {
+    if (literal || !word.startsWith('-') || word === '-') {
       urls.push(word)
       continue
     }
@@ -215,57 +223,47 @@ function curlWriteTargets(args: readonly string[]): string[] {
       literal = true
       continue
     }
-    if (word === '-o' || word === '--output' || word === '--output-dir') {
-      if (args[i + 1] !== undefined) named.push(args[++i]!)
-      continue
-    }
-    if (word.startsWith('--output=') || word.startsWith('--output-dir=')) {
-      named.push(word.slice(word.indexOf('=') + 1))
-      continue
-    }
-    if (word === '-T' || word === '--upload-file') {
-      hasUpload = true
-      if (args[i + 1] !== undefined) i++
-      continue
-    }
-    if (word.startsWith('--upload-file=')) {
-      hasUpload = true
-      continue
-    }
-    if (word === '--url') {
-      if (args[i + 1] !== undefined) urls.push(args[++i]!)
-      continue
-    }
-    if (word.startsWith('--url=')) {
-      urls.push(word.slice('--url='.length))
-      continue
-    }
-    if (word === '--remote-name' || word === '--remote-name-all') {
-      remoteName = true
-      continue
-    }
-    if (!word.startsWith('--') && word.startsWith('-')) {
-      const upload = CURL_UPLOAD_SHORT.exec(word)
-      if (upload !== null) {
+    if (word.startsWith('--')) {
+      const joined = word.indexOf('=')
+      const name = word.slice(2, joined === -1 ? undefined : joined)
+      const value = (): string | undefined => (joined === -1 ? args[++i] : word.slice(joined + 1))
+      if (name === 'output') outputs.push(value() ?? '')
+      else if (name === 'output-dir') folder = value()
+      else if (name === 'upload-file') {
         hasUpload = true
-        if (upload[1] === '' && args[i + 1] !== undefined) i++
-        continue
-      }
-      const output = CURL_OUTPUT_SHORT.exec(word)
-      if (output !== null) {
-        if (output[1] !== '') named.push(output[1]!)
-        else if (args[i + 1] !== undefined) named.push(args[++i]!)
-        continue
-      }
-      if (CURL_REMOTE_NAME.test(word)) {
-        remoteName = true
-        continue
-      }
+        value()
+      } else if (name === 'url') urls.push(value() ?? '')
+      else if (name === 'remote-name' || name === 'remote-name-all') remoteName = true
+      else if (name === 'remote-header-name') headerName = true
+      else if (name === 'globoff') globs = false
+      else if (joined === -1 && CURL_LONG_VALUED.has(name)) i++
+      continue
     }
-    if (!word.startsWith('-')) urls.push(word)
+    for (let at = 1; at < word.length; at++) {
+      const letter = word[at]!
+      if (letter === 'O') remoteName = true
+      else if (letter === 'J') headerName = true
+      else if (letter === 'g') globs = false
+      if (!CURL_SHORT_VALUED.includes(letter)) continue
+      const value = at + 1 < word.length ? word.slice(at + 1) : args[++i]
+      if (letter === 'o') outputs.push(value ?? '')
+      else if (letter === 'T') hasUpload = true
+      break
+    }
   }
-  const out = [...named]
-  if (named.length === 0 && remoteName) out.push('.')
+  const under = (name: string): string => (folder === undefined || /^(?:[\\/~]|[A-Za-z]:)/.test(name) ? name : `${folder.replace(/[\\/]+$/, '')}/${name}`)
+  const computed = (name: string): boolean => globs && /#\d/.test(name)
+  const out = outputs.filter(name => name !== '' && name !== '-' && !computed(name)).map(under)
+  let unnamed = outputs.some(computed)
+  if (remoteName) {
+    unnamed ||= headerName || urls.length === 0
+    for (const url of urls) {
+      const name = (globs && /[[\]{}]/.test(url)) || !wordKnown(url) ? null : curlRemoteName(url)
+      if (name === null) unnamed = true
+      else out.push(under(name))
+    }
+  }
+  if (unnamed) out.push(folder ?? '.')
   if (hasUpload) {
     for (const url of urls) out.push(...fileUrlPaths(url))
   }

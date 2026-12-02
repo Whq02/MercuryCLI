@@ -11,7 +11,7 @@ import { readForFloors } from '../../permissions/rules/shell-protected-paths/hom
 import { inlineScriptOf, inlineScriptWrites } from '../../permissions/rules/shell-protected-paths/inlineScripts.js'
 import { sharesEarlierStage } from '../../permissions/rules/shell-protected-paths/listings.js'
 import { plainOperands } from '../../permissions/rules/shell-protected-paths/selfProtection.js'
-import { WRITERS, writeOperands } from '../../permissions/rules/shell-protected-paths/words.js'
+import { OTHER_WRITERS, WRITERS, writeOperands } from '../../permissions/rules/shell-protected-paths/words.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { gitExe } from '../../platform/git/gitExe.js'
@@ -1107,6 +1107,8 @@ async function layerShown(stage: Stage, layer: Layer): Promise<void> {
     unless(stage, scriptWrites(layer, here), layer.argv, 'named')
     return
   }
+  const powershell = simple.dialect === 'powershell'
+  if (layer.program === 'curl' || (powershell && OTHER_WRITERS.has(layer.program))) write(stage, writeOperands(layer.argv, powershell))
   const tool = launched(layer)
   const form = readFormOf(tool)
   if (form !== null) {
