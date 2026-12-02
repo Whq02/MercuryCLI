@@ -93,6 +93,8 @@ section('a Mercury that is killed leaves no engine behind')
   check('the owner started an engine and got its rewrite', out.includes('READY {"refused":false') && pid !== undefined && pidAlive(pid), out.slice(-600))
   child.kill('SIGKILL')
   check('with its owner killed outright, the engine exits by itself', pid !== undefined && (await goneWithin(pid, 8000)), String(pid))
+  const stops = scriptedHost(scratch, 'killed', ['unused']).captured().filter(entry => entry.stopped === true).length
+  check('it was told to stop once, so it ends cleanly', stops === 1, String(stops))
   await endProcess(pid)
 }
 
