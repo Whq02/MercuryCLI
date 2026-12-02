@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { z } from 'zod/v4'
 import { buildTool } from '../kit/tool.js'
+import { LeaseRefusedError } from '../../crew/leases/door.js'
 import { leaseDenialForWrite } from '../../permissions/rules/filesystem.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { persistTestRun } from '../../integrations/ide/pythonTests.js'
@@ -204,6 +205,7 @@ export const UnityTool = buildTool({
     try {
       result = await runOp(input)
     } catch (err) {
+      if (err instanceof LeaseRefusedError) throw err
       result = `${input.op} failed: ${(err as Error).message}\nhint: ${unityBridgeHint(unityBridgePort())}`
     }
     const output: Output = { op: input.op, result }

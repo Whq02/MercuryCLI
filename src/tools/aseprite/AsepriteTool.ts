@@ -467,14 +467,11 @@ export const AsepriteTool = buildTool({
         if (read.behavior === 'deny') return read
       }
     }
-    if (isArtRead(input.op)) return { behavior: 'allow' as const, updatedInput: input }
+    if (isArtRead(input.op) || input.op === 'status' || input.op === 'info') return { behavior: 'allow' as const, updatedInput: input }
     const reach = leaseReachOf(input)
     const leased = leaseDenialForProgram(reach.text, reach.written)
     if (leased !== null) return leased
     if (isArtOp(input.op)) return { behavior: 'ask' as const, message: artAsk(input) }
-    if (input.op === 'status' || input.op === 'info') {
-      return { behavior: 'allow' as const, updatedInput: input }
-    }
     if (input.op === 'export') {
       const opts = exportOptionsSummary(input)
       return {

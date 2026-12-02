@@ -1,7 +1,7 @@
 import type { UUID } from 'node:crypto'
 import { join } from 'node:path'
 import { z } from 'zod/v4'
-import { assertLeaseAllowsWrite } from '../../crew/leases/door.js'
+import { LeaseRefusedError, assertLeaseAllowsWrite } from '../../crew/leases/door.js'
 import { leaseDenialForWrite } from '../../permissions/rules/filesystem.js'
 import { buildTool, type ToolUseContext } from '../kit/tool.js'
 import type { AssistantMessage } from '../../engine/message-shapes/message.js'
@@ -261,6 +261,7 @@ export const GodotTool = buildTool({
     try {
       result = await runOp(input, context, parentMessage)
     } catch (err) {
+      if (err instanceof LeaseRefusedError) throw err
       result = `${input.op} failed: ${(err as Error).message}\nhint: op:"vulcan_status" lists available instances; name the intended instance explicitly`
     }
     const output: Output = { op: input.op, result }
