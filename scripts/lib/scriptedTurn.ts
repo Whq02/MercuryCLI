@@ -164,7 +164,7 @@ function sseAnswer(n: number, model: string, blocks: WireBlock[]): string {
 export async function startScriptedFixture(script: Script, options: ScriptedFixtureOptions = {}): Promise<ScriptedFixture> {
   const requests: ScriptedRequest[] = []
   const asks: ScriptedRequest[] = []
-  const fixtureCallIds = new Set<string>()
+  const repairCallIds = new Set<string>()
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     const chunks: Buffer[] = []
     req.on('data', c => chunks.push(c as Buffer))
@@ -187,10 +187,10 @@ export async function startScriptedFixture(script: Script, options: ScriptedFixt
       const described = describeRequest(body, (closing ? asks : requests).length + 1)
       ;(closing ? asks : requests).push(described)
       let blocks: WireBlock[]
-      const repair = closing || options.repairAsks === 'script' ? null : compliantRepairOf(body, fixtureCallIds)
+      const repair = closing || options.repairAsks === 'script' ? null : compliantRepairOf(body, repairCallIds)
       if (closing) blocks = [{ type: 'text', text: 'The note for the next session.' }]
       else if (repair !== null && 'call' in repair) {
-        fixtureCallIds.add(`toolu_st_${described.n}_0`)
+        repairCallIds.add(`toolu_st_${described.n}_0`)
         blocks = [{ type: 'tool_use', name: 'StructuredOutput', input: repair.call }]
       } else if (repair !== null) blocks = [{ type: 'text', text: repair.closing === '' ? 'Done.' : repair.closing }]
       else {
@@ -200,10 +200,7 @@ export async function startScriptedFixture(script: Script, options: ScriptedFixt
           blocks = [{ type: 'text', text: `fixture script failed: ${err instanceof Error ? err.message : String(err)}` }]
         }
         const beside = options.repairAsks === 'script' || blocks.length === 0 || blocks.some(block => block.type !== 'text') ? null : compliantCallBeside(body, blocks.map(block => (block.type === 'text' ? block.text : '')).join(''))
-        if (beside !== null) {
-          fixtureCallIds.add(`toolu_st_${described.n}_${blocks.length}`)
-          blocks = [...blocks, { type: 'tool_use', name: 'StructuredOutput', input: beside }]
-        }
+        if (beside !== null) blocks = [...blocks, { type: 'tool_use', name: 'StructuredOutput', input: beside }]
       }
       const answer = (): void => {
         if (!streaming) {
