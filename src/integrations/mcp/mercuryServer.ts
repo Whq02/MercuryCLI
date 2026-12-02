@@ -37,6 +37,13 @@ async function receivingHolder(root: string, to: string, sessionId: string | und
   return holder
 }
 
+async function handoffAnnounced(actor: LeaseHolder, from: LeaseHolder, to: LeaseHolder, paths: readonly string[], payloads: ReturnType<typeof observedLeaseHandoffs>): Promise<boolean> {
+  if (to.sessionId !== actor.sessionId || to.pid !== actor.pid) return false
+  const { announceObservedPayloads } = await import('../../crew/agent-results/announce.js')
+  const giver = (await boardSeatOf(from.agentId))?.name ?? from.agentId
+  return announceObservedPayloads({ fromAgent: from.agentId, toAgent: to.agentId, postedBy: actor.agentId, text: `Lease handoff from ${giver} to ${to.seat ?? to.agentId}: ${paths.join(', ')}`, payloads }).board
+}
+
 export const MERCURY_SERVER_NAME = 'mercury'
 
 const MERCURY_SERVER_ENV = 'MERCURY_COORDINATION_MCP'
@@ -178,6 +185,7 @@ export async function createMercuryServer(): Promise<{
         fromAgent: z.string(),
         toAgent: z.string(),
         generation: z.number(),
+        receiverTold: z.boolean(),
         payloads: z.array(z.record(z.string(), z.unknown())),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false },
@@ -192,8 +200,10 @@ export async function createMercuryServer(): Promise<{
         const moved = await transferProjectLeases(root, paths, from, to)
         if (!moved.ok) return errorResult(`lease_transfer failed: ${moved.message}`)
         const payloads = observedLeaseHandoffs({ record: `lease generation ${moved.generation}`, paths: moved.paths, fromAgent: from.agentId, toAgent: moved.to.agentId, commitSha: commitSha ?? null })
-        const value = { ok: true, paths: moved.paths, fromAgent: from.agentId, toAgent: moved.to.agentId, generation: moved.generation, payloads }
-        return { content: [{ type: 'text', text: `${JSON.stringify({ ...value, payloads: undefined }, null, 2)}\n${renderCrewPayloads(payloads)}` }], structuredContent: value }
+        const receiverTold = await handoffAnnounced(actor, from, moved.to, moved.paths, payloads)
+        const value = { ok: true, paths: moved.paths, fromAgent: from.agentId, toAgent: moved.to.agentId, generation: moved.generation, receiverTold, payloads }
+        const relay = receiverTold ? '' : `\n${moved.to.seat ?? moved.to.agentId} was not told: no crew board of this session reaches it. Tell it that it now holds these paths.`
+        return { content: [{ type: 'text', text: `${JSON.stringify({ ...value, payloads: undefined }, null, 2)}\n${renderCrewPayloads(payloads)}${relay}` }], structuredContent: value }
       } catch (e) {
         return errorResult(`lease_transfer failed: ${errorMessage(e)}`)
       }
