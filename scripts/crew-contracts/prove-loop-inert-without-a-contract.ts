@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join } from 'node:path'
 import { distBuildInputs } from '../lib/distProvenance.ts'
 import type { ScriptedTurn } from '../lib/fixtureApi.ts'
-import { bootLead, closeWorld, LEAD_MODEL, makeWorld, ROOT, sleep } from '../crew/crew-world.ts'
+import { bootLead, closeWorld, LEAD_MODEL, makeWorld, ROOT } from '../crew/crew-world.ts'
 
 const GOLDEN = join(import.meta.dir, 'fixtures', 'loop-recording.json')
 const RECORD = process.argv.includes('--record')
@@ -88,22 +88,50 @@ const hookSettings = (dir: string): string => {
   return JSON.stringify({ events: { hooks: { 'turn.start': [{ name: 'start log', run: logger }], 'turn.answer': [{ name: 'answer log', run: `${logger}; if [ ! -f '${flag}' ] && printf '%s' "$payload" | grep -q R6-BLOCK-THIS-ANSWER; then touch '${flag}'; echo R6-HOOK-SAYS-AGAIN >&2; exit 2; fi` }], 'turn.end': [{ name: 'end log', run: logger }] } } })
 }
 
-async function recordSession(label: string, script: ScriptedTurn[], argv: string[], tools: string[], drive: (ask: (words: string) => Promise<void>, submit: (words: string) => void, answered: (words: string) => Promise<void>) => Promise<void>): Promise<Recording> {
+async function recordSession(
+  label: string,
+  script: ScriptedTurn[],
+  argv: string[],
+  tools: string[],
+  drive: (ctl: {
+    ask: (words: string) => Promise<void>
+    submit: (words: string) => void
+    answered: (words: string) => Promise<void>
+    waitHook: (needle: string) => Promise<void>
+    waitRowAfter: (after: string, wanted: string) => Promise<void>
+  }) => Promise<string>,
+): Promise<Recording> {
   const world = await makeWorld(label, script)
+  const hookLog = join(world.dir, 'turn-hooks.jsonl')
   writeFileSync(join(world.config, 'settings.json'), hookSettings(world.dir))
   mkdirSync(join(world.project, '.mercury', 'agents'), { recursive: true })
   writeFileSync(join(world.project, '.mercury', 'agents', 'plain-talker.md'), '---\nname: plain-talker\ndescription: A helper with no tools, which answers in prose\ntools: []\n---\nYou answer in prose.\n')
   const session = bootLead(world, ['--sovereign', '--session-id', randomUUID(), ...argv], tools)
   let outcomes = 0
   const settled = (): number => session.frames.filter(row => row.type === 'outcome').length
+  const rowsNow = (): string[] => session.frames.map(rowOf).filter((row): row is string => row !== null)
   const ask = async (words: string): Promise<void> => {
     session.submit(words)
     outcomes++
     await session.waitFor(`the lead settled "${words}"`, () => settled() >= outcomes)
   }
+  const waitHook = (needle: string): Promise<void> =>
+    session.waitFor(`hook logged "${needle}"`, () => hooksOf(hookLog).includes(needle))
+  const waitRowAfter = (after: string, wanted: string): Promise<void> =>
+    session.waitFor(`row "${wanted}" after "${after}"`, () => {
+      const current = rowsNow()
+      const at = current.indexOf(after)
+      return at !== -1 && current.slice(at + 1).includes(wanted)
+    })
   try {
-    await drive(ask, words => session.submit(words), words => session.waitFor(`the lead's turn ended on "${words}"`, () => session.frames.some(row => row.type === 'outcome' && row.answer === words)))
-    await sleep(150)
+    const finalHook = await drive({
+      ask,
+      submit: words => session.submit(words),
+      answered: words => session.waitFor(`the lead's turn ended on "${words}"`, () => session.frames.some(row => row.type === 'outcome' && row.answer === words)),
+      waitHook,
+      waitRowAfter,
+    })
+    await waitHook(finalHook)
     await session.end()
     const projects = join(world.config, 'projects')
     const transcripts: Record<string, string[]> = {}
@@ -111,10 +139,17 @@ async function recordSession(label: string, script: ScriptedTurn[], argv: string
       const rows = transcriptOf(join(projects, file))
       transcripts[file.includes('subagents') ? `helper ${rows.find(row => row.startsWith('input text('))?.slice('input text('.length, -1) ?? '(no opening)'}` : 'main'] = rows
     }
+    const requests = world.fixture.messageRequests().map(request => requestOf(request.body as Body))
+    for (let i = 0; i + 1 < requests.length; i++) {
+      if (requests[i]!.at(-1) === `user: text(${LATE})` && requests[i + 1]!.at(-1) === 'user: tool_result(r6-launch-late:)') {
+        ;[requests[i], requests[i + 1]] = [requests[i + 1]!, requests[i]!]
+        break
+      }
+    }
     return {
-      requests: world.fixture.messageRequests().map(request => requestOf(request.body as Body)),
-      rows: session.frames.map(rowOf).filter((row): row is string => row !== null),
-      hooks: hooksOf(join(world.dir, 'turn-hooks.jsonl')),
+      requests,
+      rows: rowsNow(),
+      hooks: hooksOf(hookLog),
       transcripts: Object.fromEntries(Object.entries(transcripts).sort(([a], [b]) => a.localeCompare(b))),
     }
   } finally {
@@ -126,6 +161,10 @@ async function recordSession(label: string, script: ScriptedTurn[], argv: string
 const TALKER = 'R6-TALKER-BRIEF'
 const LATE = 'R6-LATE-TALKER-BRIEF'
 const TOOLLESS = 'plain-talker'
+let releaseLate!: () => void
+const lateGate = new Promise<void>(resolve => {
+  releaseLate = resolve
+})
 const recordings: Record<string, Recording> = {}
 try {
   recordings.session = await recordSession(
@@ -138,7 +177,7 @@ try {
       helper(TALKER, { kind: 'text', text: 'R6-TALKER-REPORT' }),
       lead('R6-MAIN-HELPER', { kind: 'tool_use', name: 'Crewmate', id: 'r6-launch-talker', input: { description: 'toolless helper', prompt: TALKER, crewmate_type: TOOLLESS } }),
       lead('R6-MAIN-HELPER', { kind: 'text', text: 'R6-MAIN-SAW-TALKER' }),
-      helper(LATE, { kind: 'paced', deltas: ['R6-LATE-TALKER-REPORT'], gapMs: 1, startDelayMs: 1500 }),
+      helper(LATE, { kind: 'paced', deltas: ['R6-LATE-TALKER-REPORT'], gapMs: 1, gate: lateGate }),
       lead('R6-MAIN-BACKGROUND', { kind: 'tool_use', name: 'Crewmate', id: 'r6-launch-late', input: { description: 'late toolless helper', prompt: LATE, crewmate_type: TOOLLESS, run_in_background: true } }),
       lead('R6-MAIN-BACKGROUND', { kind: 'text', text: 'R6-MAIN-LAUNCHED-LATE' }),
       { kind: 'text', text: 'R6-MAIN-NOTED-LATE', whenBody: 'R6-LATE-TALKER-REPORT', model: LEAD_MODEL },
@@ -146,11 +185,15 @@ try {
     ],
     [],
     ['Crewmate', 'Read', 'Glob'],
-    async (ask, submit, answered) => {
+    async ({ ask, submit, answered, waitHook, waitRowAfter }) => {
       await ask('R6-MAIN-TOOLS')
       await ask('R6-MAIN-HELPER')
       submit('R6-MAIN-BACKGROUND')
+      await waitHook('turn.end answer(R6-MAIN-LAUNCHED-LATE) completed')
+      await waitRowAfter('text(R6-MAIN-LAUNCHED-LATE)', 'turn')
+      releaseLate()
       await answered('R6-MAIN-NOTED-LATE')
+      return 'turn.end answer(R6-MAIN-NOTED-LATE) completed'
     },
   )
   recordings.schema = await recordSession(
@@ -162,8 +205,9 @@ try {
     ],
     ['--schema', JSON.stringify({ type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false })],
     ['Read'],
-    async ask => {
+    async ({ ask }) => {
       await ask('R6-OWN-ASK')
+      return 'turn.end answer(R6-OWN-CLOSING) completed'
     },
   )
   if (RECORD) {

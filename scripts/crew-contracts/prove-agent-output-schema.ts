@@ -124,7 +124,6 @@ const resultFileOf = (agentId: string): string | null => {
   const file = join(dirname(transcript), `${agentId}.json`)
   return existsSync(file) ? file : null
 }
-const holds = (value: unknown, wanted: unknown): boolean => isDeepStrictEqual(value, wanted) || (typeof value === 'object' && value !== null && Object.values(value).some(inner => holds(inner, wanted)))
 
 const lead = bootLead(world, ['--sovereign', '--session-id', randomUUID()], ['Crewmate', 'Inspect'])
 let outcomes = 0
@@ -157,8 +156,7 @@ try {
   const repaired = childRequests(by.repaired!)
   check('two endings without a payload bring two repair turns, and the helper is asked again each time', repaired.length >= 3 && repaired.length <= 4, `the helper made ${repaired.length} request(s); a helper that ends with no valid ${TOOL} call must be sent a repair turn, twice at most, and its accepted call on the last of them ends the run or is followed by one closing request`)
   const lastRepair = repaired[2]
-  const mayForce = lastRepair?.thinking?.type !== 'enabled'
-  check(`the last repair turn forces ${TOOL} on a road that can force a named tool (${FORCING_MODEL})`, mayForce ? forced(lastRepair) : unforced(lastRepair), `the third request carried tool_choice ${JSON.stringify(lastRepair?.tool_choice)} with thinking ${JSON.stringify(lastRepair?.thinking)}; expected ${mayForce ? `{"type":"tool","name":"${TOOL}"}` : 'no forced choice under manual thinking'}`)
+  check(`the last repair turn forces ${TOOL} on a road that can force a named tool (${FORCING_MODEL})`, forced(lastRepair), `the third request carried tool_choice ${JSON.stringify(lastRepair?.tool_choice)} with thinking ${JSON.stringify(lastRepair?.thinking)}; expected {"type":"tool","name":"${TOOL}"}`)
   check('no earlier turn and no later turn is forced', repaired.length >= 3 && repaired.every((body, index) => index === 2 || unforced(body)), `tool_choice per request: ${repaired.map(body => JSON.stringify(body.tool_choice)).join(' ')}`)
   check('the tool roster and the StructuredOutput definition are byte-identical on every turn, the repair turns included', repaired.length >= 3 && repaired.every(body => JSON.stringify(body.tools) === JSON.stringify(repaired[0]!.tools)) && yieldTool(repaired[0]) !== undefined, `rosters differ across the ${repaired.length} request(s), or ${TOOL} is absent: ${repaired.map(body => JSON.stringify(yieldTool(body))?.length ?? 'absent').join(' ')}`)
   const repairedResult = toolResultOf(world, by.repaired!.launchId)
@@ -169,9 +167,9 @@ try {
   const exhaustedResult = toolResultOf(world, by.exhausted!.launchId)
   check('a prose-only helper gets exactly its two repair turns', exhausted.length === 3, `the helper made ${exhausted.length} request(s); expected the first turn and two repair turns`)
   check(`on ${LEAD_MODEL}, which refuses a forced tool, the last repair turn asks plainly`, exhausted.length === 3 && exhausted.every(unforced), `tool_choice per request: ${exhausted.map(body => JSON.stringify(body.tool_choice)).join(' ')}`)
-  check('with no schemaMode in the agent file the launch fails once the repair turns are spent', exhaustedResult !== null && (exhaustedResult.isError || /\bfailed\b/i.test(exhaustedResult.text)), JSON.stringify(exhaustedResult))
+  check('with no schemaMode in the agent file the launch fails once the repair turns are spent', exhaustedResult !== null && exhaustedResult.isError === true, JSON.stringify(exhaustedResult))
   const callStrictResult = toolResultOf(world, by.callstrict!.launchId)
-  check('output_schema on the call with no schema_mode is strict too', callStrictResult !== null && (callStrictResult.isError || /\bfailed\b/i.test(callStrictResult.text)), JSON.stringify(callStrictResult))
+  check('output_schema on the call with no schema_mode is strict too', callStrictResult !== null && callStrictResult.isError === true, JSON.stringify(callStrictResult))
   const permissive = childRequests(by.permissive!)
   const permissiveResult = toolResultOf(world, by.permissive!.launchId)
   check('schemaMode: permissive in the agent file is honoured: the same helper completes with its prose, marked as carrying no checked payload', isDeepStrictEqual(yieldTool(permissive[0])?.input_schema, DEFINITION_SCHEMA) && permissiveResult !== null && !permissiveResult.isError && permissiveResult.text.includes('PERMISSIVE-HELPER-PROSE') && /missing/i.test(permissiveResult.text), JSON.stringify(permissiveResult))
@@ -179,10 +177,11 @@ try {
   console.log('\n── the result file and its reader ──')
   const reviewer = agentIdOf(by.definition!)
   const file = resultFileOf(reviewer)
-  const record = file === null ? null : JSON.parse(readFileSync(file, 'utf8')) as unknown
-  check('<agentId>.json sits beside the helper\'s transcript and holds the checked payload with status valid', file !== null && holds(record, REVIEW) && holds(record, 'valid'), `agent ${reviewer || '(not found)'}: ${file === null ? 'no result file beside the transcript' : `${basename(file)} holds ${JSON.stringify(record)}`}`)
+  const record = file === null ? null : JSON.parse(readFileSync(file, 'utf8')) as { status?: unknown; data?: unknown }
+  check('<agentId>.json sits beside the helper\'s transcript and holds the checked payload with status valid', file !== null && record?.status === 'valid' && isDeepStrictEqual(record?.data, REVIEW), `agent ${reviewer || '(not found)'}: ${file === null ? 'no result file beside the transcript' : `${basename(file)} holds ${JSON.stringify(record)}`}`)
   const repairedFile = resultFileOf(agentIdOf(by.repaired!))
-  check('the repaired helper\'s result file says repaired', repairedFile !== null && holds(JSON.parse(readFileSync(repairedFile, 'utf8')), 'repaired') && holds(JSON.parse(readFileSync(repairedFile, 'utf8')), REVIEW), repairedFile === null ? 'no result file beside the transcript' : readFileSync(repairedFile, 'utf8'))
+  const repairedRecord = repairedFile === null ? null : JSON.parse(readFileSync(repairedFile, 'utf8')) as { status?: unknown; data?: unknown }
+  check('the repaired helper\'s result file says repaired', repairedFile !== null && repairedRecord?.status === 'repaired' && isDeepStrictEqual(repairedRecord?.data, REVIEW), repairedFile === null ? 'no result file beside the transcript' : readFileSync(repairedFile, 'utf8'))
   readTurn.input.ref = `mercury://agent/${reviewer}/findings/1/title`
   await ask(READ_PARENT)
   const read = toolResultOf(world, 'c3-read-field')
