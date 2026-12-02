@@ -592,7 +592,7 @@ async function propagateLocalSettings(repoRoot: string, worktreePath: string, pr
   }
 }
 
-async function placeCheckoutFolders(repoRoot: string, worktreePath: string, dependencyLinksFrom: string | undefined, preserveExisting: boolean, permission?: SessionRules, carry = false): Promise<boolean> {
+async function placeCheckoutFolders(repoRoot: string, worktreePath: string, dependencyLinksFrom: string | undefined, preserveExisting: boolean, permission?: SessionRules, carry = false): Promise<string[] | null> {
   const symlinkDirectories = getInitialSettings().workspace?.worktree?.symlinkDirectories ?? []
   const sourceRoot = dependencyLinksFrom !== undefined ? (findGitRoot(dependencyLinksFrom) ?? repoRoot) : repoRoot
   const dependencyLinks = dependencyLinksFrom !== undefined ? await dependencyLinkCandidates(sourceRoot) : []
@@ -602,18 +602,18 @@ async function placeCheckoutFolders(repoRoot: string, worktreePath: string, depe
   let held: Promise<((root: string) => HeldBack) | undefined> | undefined
   const heldUnder = (): Promise<((root: string) => HeldBack) | undefined> => held ??= heldBackUnder(permission, sourceRoot)
   const cloned = await cloneCheckoutDirectories(sourceRoot, worktreePath, toClone, canCloneHere() && toClone.length > 0 ? await heldUnder() : undefined)
-  if (cloned === null) return false
+  if (cloned === null) return null
   recordWorktreeClones(worktreePath, cloned)
   const linked = await linkCheckoutDirectories(sourceRoot, worktreePath, [...new Set([...dependencyLinks, ...symlinkDirectories])].filter(name => !cloned.includes(name)), heldUnder)
   if (dependencyLinksFrom !== undefined) await hideLinksFromGit(repoRoot, worktreePath, sourceRoot, [...cloned, ...linked])
   const carried = carries && (await carryIgnoredEntries(sourceRoot, worktreePath, [...new Set([...dependencyLinks, ...keptAsLinks])], permission))
   await copyWorktreeIncludeFiles(repoRoot, worktreePath, preserveExisting || carried)
-  return true
+  return linked.map(checkoutRelativeName)
 }
 
 export async function prepareWorktreeFiles(repoRoot: string, worktreePath: string, dependencyLinksFrom?: string, preserveExisting = false, permission?: SessionRules, carry = false): Promise<boolean> {
   await propagateLocalSettings(repoRoot, worktreePath, preserveExisting)
-  return placeCheckoutFolders(repoRoot, worktreePath, dependencyLinksFrom, preserveExisting, permission, carry)
+  return (await placeCheckoutFolders(repoRoot, worktreePath, dependencyLinksFrom, preserveExisting, permission, carry)) !== null
 }
 
 async function setWorktreeHooksPath(repoRoot: string, worktreePath: string): Promise<void> {
@@ -645,10 +645,12 @@ async function setWorktreeHooksPath(repoRoot: string, worktreePath: string): Pro
   }
 }
 
-async function runPostCreationSetup(repoRoot: string, worktreePath: string, dependencyLinksFrom?: string, permission?: SessionRules, carry = false, waitsForTrust = false): Promise<string | undefined> {
-  if (!(await prepareWorktreeFiles(repoRoot, worktreePath, dependencyLinksFrom, false, permission, carry))) return undefined
+async function runPostCreationSetup(repoRoot: string, worktreePath: string, dependencyLinksFrom?: string, permission?: SessionRules, carry = false, waitsForTrust = false): Promise<{ prepareFailure: string | undefined; links: string[] }> {
+  await propagateLocalSettings(repoRoot, worktreePath, false)
+  const links = await placeCheckoutFolders(repoRoot, worktreePath, dependencyLinksFrom, false, permission, carry)
+  if (links === null) return { prepareFailure: undefined, links: [] }
   await setWorktreeHooksPath(repoRoot, worktreePath)
-  return runWorktreePrepareCommand(worktreePath, waitsForTrust)
+  return { prepareFailure: await runWorktreePrepareCommand(worktreePath, waitsForTrust), links }
 }
 
 async function launchWaitsForFolders(repoRoot: string): Promise<boolean> {
@@ -665,8 +667,10 @@ async function launchWaitsForFolders(repoRoot: string): Promise<boolean> {
 
 function placeFoldersBehindLaunch(repoRoot: string, worktreePath: string, from: string, permission: ToolPermissionContext | undefined, carry: boolean): Promise<void> {
   const placing = (async () => {
-    if (!(await placeCheckoutFolders(repoRoot, worktreePath, from, false, permission, carry))) return
+    const links = await placeCheckoutFolders(repoRoot, worktreePath, from, false, permission, carry)
+    if (links === null) return
     await setWorktreeHooksPath(repoRoot, worktreePath)
+    await writeWorktreeSpawnTree(worktreePath, { prepared: false, placed: links }, true)
   })().catch(error => {
     logForDebugging(`the folders of ${worktreePath} were not placed: ${String(error)}`, { level: 'warn' })
   })
@@ -684,6 +688,7 @@ async function runWorktreePrepareCommand(worktreePath: string, waitsForTrust: bo
     holdStepForTrust(async () => {
       const failure = await runWorktreePrepareCommand(worktreePath, false)
       if (failure !== undefined) logForDebugging(failure, { level: 'warn' })
+      await writeWorktreeSpawnTree(worktreePath, spawnedBy(true))
     })
     return undefined
   }
@@ -697,9 +702,9 @@ async function runWorktreePrepareCommand(worktreePath: string, waitsForTrust: bo
 
 export { getCurrentWorktreeSession, restoreWorktreeSession, type WorktreeSession }
 
-function spawnedBy(setupRan: boolean): { prepared: boolean; placed: string[] } {
+function spawnedBy(setupRan: boolean, links: readonly string[] = []): { prepared: boolean; placed: string[] } {
   const command = getInitialSettings().workspace?.worktree?.prepare
-  return { prepared: setupRan && command !== undefined && command.trim() !== '', placed: [getRelativeSettingsFilePathForSource('localSettings')] }
+  return { prepared: setupRan && command !== undefined && command.trim() !== '', placed: [getRelativeSettingsFilePathForSource('localSettings'), ...links] }
 }
 
 function persistWorktreeSession(session: WorktreeSession | null): void {
@@ -735,8 +740,9 @@ export async function createWorktreeForSession(sessionId: string, slug: string, 
   const created = await createOrResumeWorktree(gitRoot, slug, { ...(options?.prNumber !== undefined ? { prNumber: options.prNumber } : {}), baseFrom })
   const creationDurationMs = Date.now() - startedAt
   logForDebugging(created.existed ? `resumed worktree ${created.worktreePath}` : `created worktree ${created.worktreePath} from ${created.baseBranch ?? 'HEAD'}`)
-  const prepareFailure = created.existed ? undefined : await runPostCreationSetup(gitRoot, created.worktreePath, originalCwd, options?.permission, options?.prNumber === undefined, true)
-  if (!created.existed) await writeWorktreeSpawnTree(created.worktreePath, spawnedBy(true))
+  const setUp = created.existed ? undefined : await runPostCreationSetup(gitRoot, created.worktreePath, originalCwd, options?.permission, options?.prNumber === undefined, true)
+  const prepareFailure = setUp?.prepareFailure
+  if (setUp !== undefined) await writeWorktreeSpawnTree(created.worktreePath, spawnedBy(true, setUp.links))
   const usedSparsePaths = !created.existed && (getInitialSettings().workspace?.worktree?.sparsePaths ?? []).length > 0
   const session: WorktreeSession = {
     originalCwd,
@@ -872,13 +878,14 @@ export async function createCrewmateWorktree(
   }
   await markCrewmateLane(created.worktreePath, slug)
   const behindLaunch = options?.foldersBehindLaunch === true && !(await launchWaitsForFolders(gitRoot))
-  let prepareFailure: string | undefined
+  let setUp: { prepareFailure: string | undefined; links: string[] } = { prepareFailure: undefined, links: [] }
   if (behindLaunch) {
     await propagateLocalSettings(gitRoot, created.worktreePath, false)
   } else {
-    prepareFailure = await runPostCreationSetup(gitRoot, created.worktreePath, baseFrom, options?.permission, options?.at === undefined)
+    setUp = await runPostCreationSetup(gitRoot, created.worktreePath, baseFrom, options?.permission, options?.at === undefined)
   }
-  await writeWorktreeSpawnTree(created.worktreePath, spawnedBy(!behindLaunch))
+  const { prepareFailure } = setUp
+  await writeWorktreeSpawnTree(created.worktreePath, spawnedBy(!behindLaunch, setUp.links))
   const lock = await runGit(['worktree', 'lock', created.worktreePath, '--reason', `agent ${slug} (pid ${process.pid})`], gitRoot)
   if (lock.code !== 0) logForDebugging(`worktree lock failed for ${created.worktreePath}: ${lock.stderr.trim()}`, { level: 'warn' })
   const ready = behindLaunch ? placeFoldersBehindLaunch(gitRoot, created.worktreePath, baseFrom, options?.permission, options?.at === undefined) : undefined
@@ -1317,7 +1324,7 @@ export async function execIntoTmuxWorktree(args: string[]): Promise<{ handled: b
     })
     if (!created.existed) {
       process.stdout.write(`Created worktree ${created.worktreePath} (based on ${created.baseBranch ?? 'HEAD'})\n`)
-      const prepareFailure = await runPostCreationSetup(
+      const { prepareFailure } = await runPostCreationSetup(
         gitRoot,
         created.worktreePath,
         baseCheckout,
