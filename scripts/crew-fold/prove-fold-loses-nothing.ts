@@ -1,0 +1,519 @@
+#!/usr/bin/env bun
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { BASE, SELF, TREE, check, childEnv, childFold, git, gitOk, laneRun, put, state, world, runRows, type World } from './foldRows.ts'
+
+const { foldLane, foldRecover, foldQueueRows, foldLeftIn } = await import(join(TREE, 'src/crew/fold/door.ts'))
+
+const scenarios: Record<string, () => Promise<void>> = {
+  async laneMoves() {
+    const SLOW = `#!/bin/sh\nif [ -f slow ]; then sleep 2; fi\nexit 0\n`
+    for (const size of [1, undefined] as const) {
+      const label = size === 1 ? 'own turn' : 'batched'
+      const w = world('moves', { ...BASE, 'verify.sh': SLOW })
+      const first = w.lane('first')
+      put(first, 'first.txt', 'first\n')
+      put(first, 'slow', 'x\n')
+      const waiting = w.lane('waiting')
+      put(waiting, 'kept.txt', 'as captured\n')
+      const request = (worktreePath: string) => ({ worktreePath, target: 'working', verifyCmd: 'sh verify.sh', ...(size !== undefined ? { batchSize: size } : {}) })
+      const leading = foldLane(request(first))
+      await new Promise(resolve => setTimeout(resolve, 500))
+      const second = w.lane('second')
+      put(second, 'second.txt', 'second\n')
+      const between = size === 1 ? null : foldLane(request(second))
+      await new Promise(resolve => setTimeout(resolve, 80))
+      let edited = false
+      const following = foldLane(request(waiting), {
+        onWaiting: () => {
+          if (edited) return
+          edited = true
+          put(waiting, 'kept.txt', 'as captured\nedited while it waited\n')
+          put(waiting, 'late.txt', 'made while it waited\n')
+        },
+      })
+      const [lead, v, mid] = await Promise.all([leading, following, between])
+      if (mid !== null) check(`laneMoves ${label}: (setup) the lane ahead landed and took the waiting lane into its batch`, mid.status === 'landed' && v.commitSha === mid.commitSha, `${JSON.stringify(mid)} ${JSON.stringify(v)}`)
+      const onDisk = (): boolean => readFileSync(join(waiting, 'kept.txt'), 'utf8') === 'as captured\nedited while it waited\n' && readFileSync(join(waiting, 'late.txt'), 'utf8') === 'made while it waited\n'
+      const onTarget = (rel: string): string => (gitOk(w.root, 'cat-file', '-e', `working:${rel}`) ? git(w.root, 'show', `working:${rel}`) : '(absent)')
+      check(`laneMoves ${label}: (setup) the lane was edited while it waited and the leader landed`, edited && lead.status === 'landed', JSON.stringify(lead))
+      if (size === 1) {
+        check(`laneMoves ${label}: the lane is captured again and lands with the later edit`, v.status === 'landed' && onTarget('kept.txt') === 'as captured\nedited while it waited' && onTarget('late.txt') === 'made while it waited', `${JSON.stringify(v)} ${onTarget('kept.txt')} ${onTarget('late.txt')}`)
+        check(`laneMoves ${label}: the lane's worktree is clean on its branch at the landed commit`, git(waiting, 'status', '--porcelain') === '' && git(waiting, 'rev-parse', 'HEAD') === v.commitSha, git(waiting, 'status', '--porcelain'))
+      } else {
+        const left = typeof foldLeftIn === 'function' ? await foldLeftIn(waiting, v) : null
+        check(`laneMoves ${label}: what was captured landed, the worktree is left as it stands, and what it holds beyond the fold is named`, v.status === 'landed' && onTarget('kept.txt') === 'as captured' && onTarget('late.txt') === '(absent)' && onDisk() && JSON.stringify(left?.files) === '["kept.txt","late.txt"]' && left?.commits === 0, `${JSON.stringify(v)} ${onTarget('kept.txt')} ${onTarget('late.txt')} left ${JSON.stringify(left)}`)
+        check(`laneMoves ${label}: the later edit is still in the lane's worktree, byte for byte`, onDisk() && git(waiting, 'symbolic-ref', '--short', 'HEAD') === 'worktree-waiting', git(waiting, 'status', '--porcelain'))
+      }
+      check(`laneMoves ${label}: no capture index is left behind`, !existsSync(`${join(git(waiting, 'rev-parse', '--absolute-git-dir'), 'index')}.mercury-fold-capture`) && !existsSync(`${join(git(first, 'rev-parse', '--absolute-git-dir'), 'index')}.mercury-fold-capture`))
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    const w = world('moves-commit', { ...BASE, 'verify.sh': SLOW })
+    const first = w.lane('first')
+    put(first, 'first.txt', 'first\n')
+    put(first, 'slow', 'x\n')
+    const waiting = w.lane('waiting')
+    put(waiting, 'kept.txt', 'as captured\n')
+    const leading = foldLane({ worktreePath: first, target: 'working', verifyCmd: 'sh verify.sh', batchSize: 1 })
+    await new Promise(resolve => setTimeout(resolve, 500))
+    let committed = ''
+    const following = foldLane({ worktreePath: waiting, target: 'working', verifyCmd: 'sh verify.sh', batchSize: 1 }, {
+      onWaiting: () => {
+        if (committed !== '') return
+        git(waiting, 'add', 'kept.txt')
+        git(waiting, 'commit', '-qm', 'committed while it waited')
+        committed = git(waiting, 'rev-parse', 'HEAD')
+      },
+    })
+    const [, v] = await Promise.all([leading, following])
+    check('laneMoves commit: a commit made while the lane waited is an ancestor of what landed', committed !== '' && v.status === 'landed' && gitOk(w.root, 'merge-base', '--is-ancestor', committed, 'working'), `${committed} ${JSON.stringify(v)}`)
+    rmSync(w.scratch, { recursive: true, force: true })
+  },
+  async strays() {
+    const MARKED = `#!/bin/sh\n: > ../../../../verify-started\nif [ -f slow ]; then sleep 2; fi\nif [ -f junk ]; then echo made > by-verify.txt; fi\nif [ -f planted-red ]; then echo "verify: planted-red"; exit 43; fi\nexit 0\n`
+    const REF = (name: string): string => `refs/mercury-fold/verify/${name}`
+    for (const outcome of ['landed', 'set_aside'] as const) {
+      const w = world('strays', { ...BASE, 'verify.sh': MARKED })
+      const lane = w.lane('l1')
+      put(lane, 'kept.txt', 'as captured\n')
+      put(lane, 'slow', 'x\n')
+      if (outcome === 'set_aside') put(lane, 'planted-red', 'x\n')
+      const before = git(lane, 'status', '--porcelain')
+      const folding = foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' })
+      for (let waited = 0; waited < 200 && !existsSync(join(w.scratch, 'verify-started')); waited++) await new Promise(resolve => setTimeout(resolve, 25))
+      put(lane, 'kept.txt', 'as captured\nedited during verify\n')
+      put(lane, 'during.txt', 'made during verify\n')
+      const v = await folding
+      const shown = (rel: string): string => (gitOk(w.root, 'cat-file', '-e', `${REF('l1')}:${rel}`) ? git(w.root, 'show', `${REF('l1')}:${rel}`) : '(absent)')
+      check(`strays ${outcome}: (setup) the fold ended ${outcome} and the edits were made while verify ran`, v.status === outcome && existsSync(join(w.scratch, 'verify-started')), JSON.stringify(v))
+      check(`strays ${outcome}: what changed in the worktree during verification is kept at a ref the verdict names`, shown('kept.txt') === 'as captured\nedited during verify' && shown('during.txt') === 'made during verify' && (v.next ?? '').includes(REF('l1')) && /2 files changed in the lane's worktree while it was verified/.test(v.next ?? ''), `${shown('kept.txt')} | ${shown('during.txt')} | ${v.next}`)
+      check(`strays ${outcome}: nothing made during verification reached the target`, !gitOk(w.root, 'cat-file', '-e', 'working:during.txt') && (outcome === 'set_aside' ? !gitOk(w.root, 'cat-file', '-e', 'working:kept.txt') : git(w.root, 'show', 'working:kept.txt') === 'as captured'), git(w.root, 'ls-tree', '-r', '--name-only', 'working'))
+      check(`strays ${outcome}: what was made during verification is not left in the lane`, !existsSync(join(lane, 'during.txt')), git(lane, 'status', '--porcelain'))
+      if (outcome === 'set_aside') check('strays set_aside: the lane is back as it was captured', git(lane, 'status', '--porcelain') === before && readFileSync(join(lane, 'kept.txt'), 'utf8') === 'as captured\n', `${git(lane, 'status', '--porcelain')} vs ${before}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    const w = world('strays-quiet', { ...BASE, 'verify.sh': MARKED })
+    const quiet = w.lane('quiet')
+    put(quiet, 'quiet.txt', 'quiet\n')
+    const q = await foldLane({ worktreePath: quiet, target: 'working', verifyCmd: 'sh verify.sh' })
+    check('strays: a fold nothing touched keeps no ref and says nothing of one', q.status === 'landed' && q.next === undefined && !gitOk(w.root, 'rev-parse', '--verify', '--quiet', REF('quiet')), `${JSON.stringify(q)}`)
+    const junky = w.lane('junky')
+    put(junky, 'junky.txt', 'junky\n')
+    put(junky, 'junk', 'x\n')
+    const j = await foldLane({ worktreePath: junky, target: 'working', verifyCmd: 'sh verify.sh' })
+    check('strays: a file the verify command itself leaves is kept and counted, and does not land', j.status === 'landed' && /1 file changed in the lane's worktree while it was verified/.test(j.next ?? '') && git(w.root, 'show', `${REF('junky')}:by-verify.txt`) === 'made' && !gitOk(w.root, 'cat-file', '-e', 'working:by-verify.txt'), JSON.stringify(j))
+    rmSync(w.scratch, { recursive: true, force: true })
+  },
+  async verifyLeft() {
+    const SCRIPT = `#!/bin/sh\nif [ -f junk ]; then echo made > by-verify.txt; fi\nif [ -f stage-it ]; then echo staged > staged.txt; git add staged.txt; fi\nif [ -f commit-it ]; then echo c > committed.txt; git add committed.txt; git -c user.name=v -c user.email=v@e.invalid commit -qm 'by verify'; git rev-parse HEAD > ../../../../verify-commit; fi\nif [ -f planted-red ]; then echo "verify: planted-red"; exit 43; fi\nexit 0\n`
+    const REF = 'refs/mercury-fold/verify/l1'
+    {
+      const w = world('untracked', { ...BASE, 'verify.sh': SCRIPT })
+      const lane = w.lane('l1')
+      put(lane, 'real.txt', 'real\n')
+      put(lane, 'junk', 'x\n')
+      put(lane, 'planted-red', 'x\n')
+      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' })
+      check('a file the verify run left is kept at the ref and gone from the lane it was set aside in', v.status === 'set_aside' && !existsSync(join(lane, 'by-verify.txt')) && gitOk(w.root, 'cat-file', '-e', `${REF}:by-verify.txt`) && (v.next ?? '').includes(REF), `${JSON.stringify(v)} file there: ${existsSync(join(lane, 'by-verify.txt'))}`)
+      rmSync(join(lane, 'planted-red'))
+      rmSync(join(lane, 'junk'))
+      const again = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' })
+      check('the next fold of that lane does not land what the verify run left', again.status === 'landed' && gitOk(w.root, 'cat-file', '-e', 'working:real.txt') && !gitOk(w.root, 'cat-file', '-e', 'working:by-verify.txt'), JSON.stringify(again))
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    {
+      const w = world('staged', { ...BASE, 'verify.sh': SCRIPT })
+      const lane = w.lane('l1')
+      put(lane, 'real.txt', 'real\n')
+      put(lane, 'stage-it', 'x\n')
+      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' })
+      check('a file the verify run staged is kept at the ref and does not land', v.status === 'landed' && gitOk(w.root, 'cat-file', '-e', `${REF}:staged.txt`) && !gitOk(w.root, 'cat-file', '-e', 'working:staged.txt') && /1 file changed in the lane's worktree while it was verified/.test(v.next ?? ''), JSON.stringify(v))
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    {
+      const w = world('committed', { ...BASE, 'verify.sh': SCRIPT })
+      const lane = w.lane('l1')
+      put(lane, 'real.txt', 'real\n')
+      put(lane, 'commit-it', 'x\n')
+      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' })
+      const made = existsSync(join(w.scratch, 'verify-commit')) ? readFileSync(join(w.scratch, 'verify-commit'), 'utf8').trim() : '(none)'
+      check('a commit the verify run made stays reachable from the ref and does not land', v.status === 'landed' && gitOk(w.root, 'merge-base', '--is-ancestor', made, REF) && !gitOk(w.root, 'cat-file', '-e', 'working:committed.txt') && (v.next ?? '').includes(REF), `${JSON.stringify(v)} made ${made}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+  },
+  async wordsFit() {
+    const LONG = `agent-${'x'.repeat(20)}`
+    const SCRIPT = `#!/bin/sh\nif [ -f junk ]; then echo made > by-verify.txt; fi\nif [ -f planted-red ]; then echo "verify: planted-red"; exit 43; fi\nexit 0\n`
+    {
+      const w = world('fit-red', { ...BASE, 'verify.sh': SCRIPT })
+      const lane = w.lane(LONG)
+      put(lane, 'real.txt', 'real\n')
+      put(lane, 'junk', 'x\n')
+      put(lane, 'planted-red', 'x\n')
+      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' })
+      const next = v.next ?? ''
+      check('a set-aside lane with long paths still names the ref its changed file was kept at, what to do, and where the output is', v.status === 'set_aside' && v.reason === 'verify_failed' && next.length <= 300 && next.includes(`kept at refs/mercury-fold/verify/${LONG}.`) && next.includes('then fold again') && next.includes(`mercury-fold/verify/${LONG}.log`) && git(w.root, 'show', `refs/mercury-fold/verify/${LONG}:by-verify.txt`) === 'made', `${next.length}: ${next}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    {
+      const w = world('fit-round', BASE)
+      const lane = w.lane(LONG)
+      put(lane, 'app.txt', 'LANE\nb\nc\nd\ne\nf\ng\nh\n')
+      put(w.root, 'app.txt', 'TARGET\nb\nc\nd\ne\nf\ng\nh\n')
+      git(w.root, 'add', 'app.txt')
+      git(w.root, 'commit', '-qm', 'target edits the top line')
+      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' }, { reconcile: async (request: { worktreePath: string }) => { put(request.worktreePath, 'rogue.txt', 'rogue\n'); throw new Error(`the helper could not go on: ${'no seat was free, '.repeat(14)}`) } })
+      const next = v.next ?? ''
+      check('a blocked lane with long paths still names the ref its reconciler\'s attempt was kept at, and the whole way out', v.status === 'merge_blocked' && v.reason === 'reconcile_failed' && next.length <= 300 && next.includes(`kept at refs/mercury-fold/reconcile/${LONG}.`) && next.includes('ExitWorktree action:"merge"') && git(w.root, 'show', `refs/mercury-fold/reconcile/${LONG}:rogue.txt`) === 'rogue', `${next.length}: ${next}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    {
+      const w = world('fit-overlap', { ...BASE, 'verify.sh': SCRIPT })
+      const lane = w.lane(LONG)
+      put(lane, 'other.txt', 'other\nby the lane\n')
+      put(lane, 'junk', 'x\n')
+      put(w.root, 'other.txt', 'other\nuncommitted in the target\n')
+      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' })
+      const next = v.next ?? ''
+      check('a lane refused for work in the target, with long paths, still names the ref its changed file was kept at and what to do', v.status === 'set_aside' && v.reason === 'target_overlap' && next.length <= 300 && next.includes(`kept at refs/mercury-fold/verify/${LONG}.`) && next.includes('commit or set that work aside, then fold again') && readFileSync(join(w.root, 'other.txt'), 'utf8') === 'other\nuncommitted in the target\n', `${next.length}: ${next}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+  },
+  async placed() {
+    const baseline = await import(join(TREE, 'src/platform/git/worktree/baseline.ts'))
+    const spawned = async (w: World, name: string): Promise<string> => {
+      const lane = w.lane(name)
+      await baseline.writeWorktreeBaseline(lane, git(lane, 'rev-parse', 'HEAD'))
+      put(lane, 'placed.txt', 'the user had this uncommitted when the lane was cut\n')
+      put(lane, 'other.txt', 'other\nplaced uncommitted edit\n')
+      await baseline.writeWorktreeSpawnTree(lane, { prepared: false, placed: ['placed.txt', 'other.txt'] })
+      return lane
+    }
+    const onTarget = (w: World, rel: string): string => (gitOk(w.root, 'cat-file', '-e', `working:${rel}`) ? git(w.root, 'show', `working:${rel}`) : '(absent)')
+    {
+      const w = world('placed-ff', BASE)
+      const lane = await spawned(w, 'l1')
+      put(lane, 'helper.txt', 'helper\n')
+      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' })
+      check('placed: what was placed in the lane at its cut and never touched does not land', v.status === 'landed' && onTarget(w, 'helper.txt') === 'helper' && onTarget(w, 'placed.txt') === '(absent)' && onTarget(w, 'other.txt') === 'other', `${JSON.stringify(v)} ${onTarget(w, 'placed.txt')} ${onTarget(w, 'other.txt')}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    {
+      const w = world('placed-red', BASE)
+      const lane = await spawned(w, 'l1')
+      put(lane, 'helper.txt', 'helper\n')
+      put(lane, 'planted-red', 'x\n')
+      const before = { status: git(lane, 'status', '--porcelain'), other: readFileSync(join(lane, 'other.txt'), 'utf8'), placed: readFileSync(join(lane, 'placed.txt'), 'utf8') }
+      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' })
+      check('placed: a set-aside lane gets its placed files back as they were', v.status === 'set_aside' && git(lane, 'status', '--porcelain') === before.status && readFileSync(join(lane, 'other.txt'), 'utf8') === before.other && readFileSync(join(lane, 'placed.txt'), 'utf8') === before.placed && v.next?.includes('kept at') !== true, `${JSON.stringify(v)} ${git(lane, 'status', '--porcelain')}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    {
+      const w = world('placed-reconciled', BASE)
+      const lane = await spawned(w, 'l1')
+      put(lane, 'app.txt', 'LANE\na\nb\nc\nd\ne\nf\ng\nh\n')
+      put(w.root, 'app.txt', 'TARGET\na\nb\nc\nd\ne\nf\ng\nh\n')
+      git(w.root, 'add', 'app.txt')
+      git(w.root, 'commit', '-qm', 'target edits top')
+      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' }, { reconcile: async (request: { worktreePath: string }) => put(request.worktreePath, 'app.txt', 'TARGET LANE\na\nb\nc\nd\ne\nf\ng\nh\n') })
+      check('placed: a reconciled merge does not carry what was placed and never touched either', v.status === 'landed' && v.stage === 'reconciled' && onTarget(w, 'app.txt') === 'TARGET LANE\na\nb\nc\nd\ne\nf\ng\nh' && onTarget(w, 'placed.txt') === '(absent)' && onTarget(w, 'other.txt') === 'other', `${JSON.stringify(v)} placed: ${onTarget(w, 'placed.txt')} other: ${onTarget(w, 'other.txt')}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+  },
+  async spawned() {
+    const baseline = await import(join(TREE, 'src/platform/git/worktree/baseline.ts'))
+    const { symlinkSync } = await import('node:fs')
+    const onTarget = (w: World, rel: string): boolean => gitOk(w.root, 'cat-file', '-e', `working:${rel}`)
+    {
+      const w = world('link', BASE)
+      const lane = w.lane('l1')
+      await baseline.writeWorktreeBaseline(lane, git(lane, 'rev-parse', 'HEAD'))
+      mkdirSync(join(w.scratch, 'shared-data'))
+      symlinkSync(join(w.scratch, 'shared-data'), join(lane, 'linked'))
+      await baseline.writeWorktreeSpawnTree(lane, { prepared: false, placed: ['linked'] })
+      put(lane, 'helper.txt', 'helper\n')
+      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' })
+      check('a link placed in the lane at its cut that git does not ignore does not land', v.status === 'landed' && onTarget(w, 'helper.txt') && !onTarget(w, 'linked') && existsSync(join(lane, 'linked')), `${JSON.stringify(v)} linked on target: ${onTarget(w, 'linked')}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    {
+      const w = world('beside', BASE)
+      const lane = w.lane('l1')
+      await baseline.writeWorktreeBaseline(lane, git(lane, 'rev-parse', 'HEAD'))
+      put(lane, 'placed.txt', 'placed at the cut\n')
+      await baseline.writeWorktreeSpawnTree(lane, { prepared: false, placed: ['placed.txt'] })
+      put(lane, 'placed-later.txt', 'placed behind the launch\n')
+      await baseline.writeWorktreeSpawnTree(lane, { prepared: false, placed: ['placed-later.txt'] }, true)
+      put(lane, 'helper.txt', 'helper\n')
+      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' })
+      check('what is placed behind the launch is added to what was recorded at the cut, and neither lands', v.status === 'landed' && onTarget(w, 'helper.txt') && !onTarget(w, 'placed.txt') && !onTarget(w, 'placed-later.txt'), `${JSON.stringify(v)} placed: ${onTarget(w, 'placed.txt')} later: ${onTarget(w, 'placed-later.txt')}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+  },
+  async launch() {
+    const launched = laneRun
+    {
+      const w = world('launch-auto', BASE)
+      put(w.root, 'local-data/big.bin', 'not ignored, not tracked\n')
+      const { said, out } = launched(w, { fold: { auto: true }, workspace: { worktree: { symlinkDirectories: ['local-data'] } } }, { mode: 'crew', slug: 'agent-aaaa1111' })
+      check('launch: a folder the launch links into a lane, which git does not ignore, is recorded as placed', said !== null && said.placed.includes('local-data'), `${JSON.stringify(said)} ${out}`)
+      check('launch: with fold.auto set, a finished lane with no merge_back word folds onto the branch it was cut from, without the link', said?.verdict?.status === 'landed' && gitOk(w.root, 'cat-file', '-e', 'working:made.txt') && !gitOk(w.root, 'cat-file', '-e', 'working:local-data') && readFileSync(join(w.root, 'local-data/big.bin'), 'utf8') === 'not ignored, not tracked\n', `${JSON.stringify(said)} ${out}`)
+      check('launch: the lane\'s result line reads the fold', (said?.line ?? '').startsWith('Fold landed'), said?.line ?? out)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    {
+      const w = world('launch-plain', BASE)
+      const { said, out } = launched(w, {}, { mode: 'crew', slug: 'agent-bbbb2222' })
+      check('launch: with fold.auto unset and no merge_back word, a finished lane is not folded and its worktree is kept', said !== null && said.verdict === null && !gitOk(w.root, 'cat-file', '-e', 'working:made.txt') && existsSync(join(said.path, 'made.txt')) && (said.line ?? '').startsWith('Worktree kept'), `${JSON.stringify(said)} ${out}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    {
+      const w = world('launch-trust', BASE)
+      const { said, out } = launched(w, { workspace: { worktree: { prepare: 'echo made > made-by-prepare.txt' } } }, { mode: 'session', slug: 'held' })
+      check('launch: what a prepare command held for trust makes is recorded as placed once it has run', said !== null && existsSync(join(said.path, 'made-by-prepare.txt')) && said.placed.includes('made-by-prepare.txt'), `${JSON.stringify(said)} ${out}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+  },
+  async left() {
+    const door = await import(join(TREE, 'src/crew/fold/door.ts'))
+    const heard = async (told: { waiting: boolean }): Promise<boolean> => {
+      for (let waited = 0; waited < 400 && !told.waiting; waited++) await new Promise(resolve => setTimeout(resolve, 25))
+      return told.waiting
+    }
+    const settledRow = async (w: World, laneId: string): Promise<boolean> => {
+      for (let waited = 0; waited < 2000; waited++) {
+        const rows = (await foldQueueRows(w.root)) as Array<{ laneId: string; state: string }>
+        if (rows.some(row => row.laneId === laneId && row.state === 'settled')) return true
+        await new Promise(resolve => setTimeout(resolve, 5))
+      }
+      return false
+    }
+    const behindALeader = async (label: string): Promise<{ w: World; follower: string; first: Promise<unknown>; one: Promise<{ status: string }>; two: Promise<{ status: string; commitSha?: string; laneTip?: string; next?: string }>; waiting: boolean }> => {
+      const w = world(label, BASE)
+      const head = w.lane('head')
+      put(head, 'head.txt', 'head\n')
+      const leader = w.lane('leader')
+      put(leader, 'lead.txt', 'leader\n')
+      const follower = w.lane('follower')
+      put(follower, 'e1.txt', 'e1\n')
+      const first = foldLane({ worktreePath: head, target: 'working', verifyCmd: 'sleep 3' })
+      await new Promise(resolve => setTimeout(resolve, 600))
+      const [toldOne, toldTwo] = [{ waiting: false }, { waiting: false }]
+      const one = foldLane({ worktreePath: leader, target: 'working', verifyCmd: 'sh verify.sh' }, { onWaiting: () => { toldOne.waiting = true } })
+      const leaderWaits = await heard(toldOne)
+      const two = foldLane({ worktreePath: follower, target: 'working', verifyCmd: 'sh verify.sh' }, { onWaiting: () => { toldTwo.waiting = true } })
+      return { w, follower, first, one, two, waiting: leaderWaits && (await heard(toldTwo)) }
+    }
+    {
+      const { w, follower, first, one, two, waiting } = await behindALeader('changed-after-capture')
+      put(follower, 'extra.txt', 'made after the capture\n')
+      const [, v1, v2] = await Promise.all([first, one, two])
+      const left = typeof door.foldLeftIn === 'function' ? await door.foldLeftIn(follower, v2) : null
+      check('a worktree that changed after its capture is reported with what it holds beyond the fold', waiting && v1.status === 'landed' && v2.status === 'landed' && left !== null && JSON.stringify(left.files) === '["extra.txt"]' && left.commits === 0 && existsSync(join(follower, 'extra.txt')) && !gitOk(w.root, 'cat-file', '-e', 'working:extra.txt') && gitOk(w.root, 'cat-file', '-e', 'working:e1.txt'), `${JSON.stringify(v2)} left ${JSON.stringify(left)}`)
+      const clean = typeof door.foldLeftIn === 'function' ? await door.foldLeftIn(w.root.replace(/repo$/, 'repo/.mercury/worktrees/leader'), v1) : null
+      check('a worktree that holds what was folded and no more is reported empty', clean !== null && clean.files.length === 0 && clean.commits === 0, JSON.stringify(clean))
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    {
+      const { spawn } = await import('node:child_process')
+      const { Database } = await import('bun:sqlite')
+      const child = (worktreePath: string, request: Record<string, unknown> = {}): Promise<{ stdout: string }> =>
+        new Promise(resolve => {
+          const run = spawn(process.execPath, [SELF, '--child', JSON.stringify({ worktreePath, verifyCmd: 'sh verify.sh', target: 'working', ...request })], { env: childEnv(), stdio: ['ignore', 'pipe', 'inherit'] })
+          let stdout = ''
+          run.stdout.on('data', chunk => { stdout += String(chunk) })
+          run.on('close', () => resolve({ stdout }))
+        })
+      const said = (run: { stdout: string }): { status: string } => (run.stdout.includes('VERDICT ') ? JSON.parse(run.stdout.slice(run.stdout.indexOf('VERDICT ') + 8)) : { status: `no verdict: ${run.stdout.slice(-200)}` })
+      const pause = new Int32Array(new SharedArrayBuffer(4))
+      const blockedUntil = (probe: () => boolean, limitMs: number): boolean => {
+        for (let waited = 0; waited < limitMs; waited += 20) {
+          if (probe()) return true
+          Atomics.wait(pause, 0, 0, 20)
+        }
+        return probe()
+      }
+      const w = world('left-1', BASE)
+      const [headLane, leaderLane, follower, slowLane] = ['head', 'leader', 'follower', 'x'].map(name => w.lane(name)) as [string, string, string, string]
+      put(headLane, 'head.txt', 'head\n')
+      put(leaderLane, 'lead.txt', 'leader\n')
+      put(follower, 'e1.txt', 'e1\n')
+      put(slowLane, 'x.txt', 'x\n')
+      const rowOf = async (laneId: string) => ((await foldQueueRows(w.root)) as Array<{ laneId: string; step: string; state: string }>).find(row => row.laneId === laneId)
+      const seen = async (laneId: string, step?: string): Promise<boolean> => {
+        for (let waited = 0; waited < 800; waited++) {
+          const row = await rowOf(laneId)
+          if (row !== undefined && (step === undefined || row.step === step)) return true
+          await new Promise(resolve => setTimeout(resolve, 25))
+        }
+        return false
+      }
+      const head = child(headLane, { verifyCmd: 'sleep 6' })
+      const headVerifies = await seen('head', 'fold-verify')
+      const one = child(leaderLane)
+      const leaderQueued = await seen('leader')
+      const told = { waiting: false }
+      const two = foldLane({ worktreePath: follower, target: 'working', verifyCmd: 'sh verify.sh' }, { onWaiting: () => { told.waiting = true } })
+      const followerWaits = await heard(told)
+      const four = child(slowLane, { verifyCmd: 'sleep 5' })
+      const ordered = (await seen('x')) && (await rowOf('head'))?.state !== 'settled'
+      const queue = new Database(join(w.root, '.git', 'mercury-fold', 'queue.sqlite'), { readonly: true })
+      const settled = blockedUntil(() => (queue.query("SELECT state FROM lanes WHERE lane = 'follower'").get() as { state: string } | null)?.state === 'settled', 30_000)
+      queue.close()
+      put(follower, 'e2.txt', 'e2\n')
+      const three = child(follower)
+      const captured = blockedUntil(() => gitOk(w.root, 'cat-file', '-e', 'mercury/lane/follower:e2.txt'), 20_000)
+      const [, r1, v2, , r3] = await Promise.all([head, one, two, four, three])
+      const [v1, v3] = [said(r1), said(r3)]
+      check('a second fold of a worktree, captured before the first fold of it wakes to find a leader landed it, loses nothing made in between', headVerifies && leaderQueued && followerWaits && ordered && settled && captured && v1.status === 'landed' && v2.status === 'landed' && v3.status === 'landed' && gitOk(w.root, 'cat-file', '-e', 'working:e1.txt') && gitOk(w.root, 'cat-file', '-e', 'working:e2.txt'), `${headVerifies} ${leaderQueued} ${followerWaits} ${ordered} ${settled} ${captured} v1 ${v1.status} v2 ${v2.status} v3 ${JSON.stringify(v3).slice(0, 420)} e2 on working: ${gitOk(w.root, 'cat-file', '-e', 'working:e2.txt')} e2 in the lane: ${existsSync(join(follower, 'e2.txt'))}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+  },
+  async rounds() {
+    const top = (word: string): string => `${word}\na\nb\nc\nd\ne\nf\ng\nh\n`
+    {
+      const w = world('deleted', { ...BASE, 'doc.txt': 'doc\n' })
+      const lane = w.lane('l1')
+      put(lane, 'doc.txt', 'doc\nby the lane\n')
+      git(lane, 'commit', '-qam', 'l1: a line in doc')
+      git(w.root, 'rm', '-q', 'doc.txt')
+      git(w.root, 'commit', '-qm', 'the target deletes doc')
+      const asked: string[][] = []
+      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' }, { reconcile: async (request: { paths: string[] }) => { asked.push(request.paths) } })
+      check('a conflict with no text region to settle is not handed to a reconciler and does not land', v.status === 'merge_blocked' && v.reason === 'conflicts' && asked.length === 0 && JSON.stringify(v.paths) === '["doc.txt"]' && !gitOk(w.root, 'cat-file', '-e', 'working:doc.txt'), `${JSON.stringify(v)} asked ${JSON.stringify(asked)}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    {
+      const w = world('rogue', BASE)
+      const lane = w.lane('l1')
+      put(lane, 'app.txt', top('LANE'))
+      put(w.root, 'app.txt', top('TARGET'))
+      git(w.root, 'add', 'app.txt')
+      git(w.root, 'commit', '-qm', 'target edits the top line')
+      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' }, { reconcile: async (request: { worktreePath: string }) => { put(request.worktreePath, 'app.txt', top('TARGET LANE')); put(request.worktreePath, 'rogue.txt', 'rogue\n') } })
+      const unmerged = git(lane, 'diff', '--name-only', '--diff-filter=U')
+      check('a refused round leaves none of the files it made in the lane, keeps its attempt at a ref, and the conflict is live again', v.status === 'merge_blocked' && v.reason === 'reconcile_failed' && !existsSync(join(lane, 'rogue.txt')) && gitOk(w.root, 'cat-file', '-e', 'refs/mercury-fold/reconcile/l1:rogue.txt') && unmerged === 'app.txt', `${JSON.stringify(v)} rogue there: ${existsSync(join(lane, 'rogue.txt'))} unmerged: ${unmerged}`)
+      check('the words of a refused round end with the way out, whole', /ExitWorktree action:"merge"\.?$/.test((v.next ?? '').trim()) || /ExitWorktree action:"merge"/.test((v.next ?? '').slice(0, 260)), v.next ?? '')
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    {
+      const w = world('rounds-3', BASE)
+      const lane = w.lane('l1')
+      put(lane, 'app.txt', top('LANE'))
+      put(w.root, 'app.txt', top('TARGET'))
+      git(w.root, 'add', 'app.txt')
+      git(w.root, 'commit', '-qm', 'target edits the top line')
+      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' }, { reconcile: async () => { throw new Error(`the helper could not start: ${'no seat was free, '.repeat(14)}`) } })
+      check('a refused round whose reason is long still gives the whole way out', v.status === 'merge_blocked' && v.reason === 'reconcile_failed' && (v.next ?? '').includes('ExitWorktree action:"merge"'), v.next ?? '')
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    {
+      const w = world('died', BASE)
+      const lane = w.lane('l1')
+      put(lane, 'app.txt', top('LANE'))
+      put(w.root, 'app.txt', top('TARGET'))
+      git(w.root, 'add', 'app.txt')
+      git(w.root, 'commit', '-qm', 'target edits the top line')
+      const run = await childFold(lane, { FOLD_ROWS_RECONCILE_DIES: '1' })
+      const recovered = await foldRecover(w.root)
+      const unmerged = git(lane, 'diff', '--name-only', '--diff-filter=U')
+      check('a reconciler that died leaves the lane with the conflict laid out afresh and none of its half work', run.signal === 'SIGKILL' && recovered.length === 1 && recovered[0].status === 'merge_blocked' && readFileSync(join(lane, 'other.txt'), 'utf8') === 'other\n' && !existsSync(join(lane, 'rogue2.txt')) && unmerged === 'app.txt' && gitOk(w.root, 'cat-file', '-e', 'refs/mercury-fold/reconcile/l1:rogue2.txt'), `signal ${run.signal} ${JSON.stringify(recovered)} other: ${JSON.stringify(readFileSync(join(lane, 'other.txt'), 'utf8'))} rogue2 there: ${existsSync(join(lane, 'rogue2.txt'))} unmerged: ${unmerged}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    {
+      const MOD = (body: string): string => `export function alpha(): number {\n  return ${body}\n}\n\nexport function beta(): number {\n  return 2\n}\n`
+      const w = world('rounds-5', { ...BASE, 'mod.ts': MOD('1') })
+      const lane = w.lane('l1')
+      put(lane, 'mod.ts', MOD('10'))
+      put(w.root, 'mod.ts', MOD('100'))
+      git(w.root, 'add', 'mod.ts')
+      git(w.root, 'commit', '-qm', 'target changes alpha')
+      const seen: Array<Record<string, unknown>> = []
+      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' }, { reconcile: async (request: Record<string, unknown> & { worktreePath: string }) => { seen.push(request); put(request.worktreePath, 'mod.ts', MOD('110')) } })
+      const conflicts = (seen[0]?.conflicts ?? []) as Array<{ path: string; regions: unknown[]; lane?: string[]; target?: string[] }>
+      check('the reconciler is handed each conflict\'s regions and what each side changed in that file', v.status === 'landed' && conflicts.length === 1 && conflicts[0]!.path === 'mod.ts' && conflicts[0]!.regions.length === 1 && JSON.stringify(conflicts[0]!.lane ?? []).includes('alpha') && JSON.stringify(conflicts[0]!.target ?? []).includes('alpha') && !JSON.stringify(conflicts[0]!.lane ?? []).includes('beta'), `${JSON.stringify(v).slice(0, 300)} conflicts: ${JSON.stringify(conflicts)}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+  },
+  async groups() {
+    {
+      const w = world('exit', BASE)
+      const lane = w.lane('l1')
+      put(lane, 'new.txt', 'new\n')
+      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: '( (sleep 2; echo leaked > leaked.txt) & ) ; exit 0' })
+      await new Promise(resolve => setTimeout(resolve, 3500))
+      check('what a verify command left running is ended when the command exits', v.status === 'landed' && !existsSync(join(lane, 'leaked.txt')), `${JSON.stringify(v).slice(0, 300)} leaked: ${existsSync(join(lane, 'leaked.txt'))}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    {
+      const w = world('timeout', BASE)
+      const lane = w.lane('l1')
+      put(lane, 'new.txt', 'new\n')
+      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: '( (sleep 3; echo late > late.txt) & ) ; sleep 600', verifyTimeoutMs: 1000 })
+      await new Promise(resolve => setTimeout(resolve, 4500))
+      check('what a verify command left running is ended when the command is ended at its limit', v.status === 'set_aside' && v.reason === 'verify_timed_out' && !existsSync(join(lane, 'late.txt')), `${JSON.stringify(v).slice(0, 300)} late: ${existsSync(join(lane, 'late.txt'))}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+  },
+  async groupEnds() {
+    const { startCommandHook } = await import(join(TREE, 'src/integrations/event-hooks/commandRunner.ts'))
+    {
+      const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'fold-rows-groups-')))
+      const groupOf = (pid: number): string => execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim()
+      const hook = (file: string, more: Record<string, unknown>) => startCommandHook({ command: `ps -o pgid= -p $$; ( (sleep 1; echo x > ${file}) & ) ; exit 0`, shell: 'bash', name: 'row', event: 'row', index: 0, payloadJson: '', timeoutMs: 10_000, source: { kind: 'settings' }, cwd: scratch, ...more })
+      const plain = await hook('plain.txt', {})
+      const plainEnd = await plain.result
+      const grouped = await hook('grouped.txt', { ownGroup: true })
+      const groupedEnd = await grouped.result
+      await new Promise(resolve => setTimeout(resolve, 2200))
+      check('a hook that does not ask for its own group runs in Mercury\'s, and what it left running is not ended', plainEnd.stdout.trim() === groupOf(process.pid) && existsSync(join(scratch, 'plain.txt')), `hook group ${plainEnd.stdout.trim()} mercury group ${groupOf(process.pid)} left file: ${existsSync(join(scratch, 'plain.txt'))}`)
+      check('a command that asks for its own group leads it, and what it left running is ended with it', groupedEnd.stdout.trim() === String(grouped.pid) && groupedEnd.stdout.trim() !== groupOf(process.pid) && !existsSync(join(scratch, 'grouped.txt')), `command group ${groupedEnd.stdout.trim()} its pid ${grouped.pid} left file: ${existsSync(join(scratch, 'grouped.txt'))}`)
+      rmSync(scratch, { recursive: true, force: true })
+    }
+    {
+      const w = world('stop', BASE)
+      const lane = w.lane('l1')
+      put(lane, 'new.txt', 'new\n')
+      const before = git(lane, 'status', '--porcelain')
+      const stop = new AbortController()
+      const started = Date.now()
+      const fold = foldLane({ worktreePath: lane, target: 'working', verifyCmd: '( (sleep 3; echo late > late.txt) & ) ; sleep 8' }, { signal: stop.signal })
+      await new Promise(resolve => setTimeout(resolve, 1200))
+      stop.abort()
+      const v = await fold
+      const tookMs = Date.now() - started
+      await new Promise(resolve => setTimeout(resolve, 3000))
+      check('a session that stops the fold while its verify command runs ends the command and what it started, and the lane is as it was', v.status === 'set_aside' && v.reason === 'interrupted' && tookMs < 6000 && !existsSync(join(lane, 'late.txt')) && git(lane, 'status', '--porcelain') === before && !gitOk(w.root, 'cat-file', '-e', 'working:new.txt'), `${JSON.stringify(v).slice(0, 400)} took ${tookMs}ms late: ${existsSync(join(lane, 'late.txt'))} status: ${git(lane, 'status', '--porcelain')}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    {
+      const w = world('exit', BASE)
+      const lane = w.lane('l1')
+      put(lane, 'new.txt', 'new\n')
+      const before = git(lane, 'status', '--porcelain')
+      const run = await childFold(lane, { FOLD_ROWS_EXIT_AFTER_MS: '1500' }, { verifyCmd: '( (sleep 3; echo late > late.txt) & ) ; sleep 30' })
+      await new Promise(resolve => setTimeout(resolve, 3500))
+      const recovered = await foldRecover(w.root)
+      check('when Mercury exits while the verify command runs, the command and what it started end with it', run.status === 0 && !existsSync(join(lane, 'late.txt')) && recovered.length === 1 && recovered[0].status === 'set_aside' && git(lane, 'status', '--porcelain') === before, `exit ${run.status} signal ${run.signal} late: ${existsSync(join(lane, 'late.txt'))} ${JSON.stringify(recovered).slice(0, 300)} status: ${git(lane, 'status', '--porcelain')}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+  },
+}
+
+const WHERE: Record<string, string> = {
+  laneMoves: "asCaptured and landLane in src/crew/fold/queue.ts capture a lane again when it changed while it waited; leftBeyond in src/crew/fold/capture.ts reports what a landed worktree still holds",
+  strays: "keepStrays in src/crew/fold/kept.ts keeps what changed in a lane's worktree while it was verified",
+  verifyLeft: "keepStrays in src/crew/fold/kept.ts keeps what a verify run wrote, staged or committed, and removes what it made from the lane",
+  wordsFit: "withinNext and briefWords in src/crew/fold/queue.ts keep the notes that say where work was kept inside the room next has, shortening the remedy first",
+  placed: "laneSnapshot in src/crew/fold/capture.ts leaves out what the lane's spawn tree records; writeWorktreeSpawnTree in src/platform/git/worktree/baseline.ts",
+  spawned: "writeWorktreeSpawnTree and isPlacedFile in src/platform/git/worktree/baseline.ts record links and what is placed behind the launch",
+  launch: "placeFoldersBehindLaunch, runPostCreationSetup and runWorktreePrepareCommand in src/platform/git/worktree/worktree.ts write the spawn tree; foldFinishedLane in src/crew/fold/door.ts",
+  left: "foldLeftIn in src/crew/fold/door.ts and leftBeyond in src/crew/fold/capture.ts; captureIndexOf in src/crew/fold/capture.ts gives each queued fold its own capture",
+  rounds: "blockedRoad in src/crew/fold/queue.ts, putRoundAway in src/crew/fold/kept.ts, conflictFacts in src/crew/fold/reconcile.ts and reconcilerBrief in src/crew/fold/reconcilerLaunch.ts",
+  groups: "commandVerdict in src/crew/fold/verify.ts asks for ownGroup; startCommandHook in src/integrations/event-hooks/commandRunner.ts ends the group",
+  groupEnds: "startCommandHook in src/integrations/event-hooks/commandRunner.ts and endProcessGroupOnly in src/platform/processes/processGroup.ts; commandVerdict in src/crew/fold/verify.ts passes the session's signal",
+}
+
+await runRows(scenarios, WHERE)
