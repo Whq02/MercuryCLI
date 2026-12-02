@@ -320,6 +320,7 @@ src/crew/crewmates/crewWorktreeReminder.ts	noted	process	module	process-wide lef
 src/crew/crewmates/crewmateTranscriptReader.ts	COMPLETED_END	process	module	Load-time table with no local writer
 src/crew/crewmates/crewmateTranscriptReader.ts	FAILED_END	process	module	Load-time table with no local writer
 src/crew/crewmates/crewmateTranscriptReader.ts	NO_ROWS_END	process	module	Load-time table with no local writer
+src/crew/crewmates/crewmateTranscriptReader.ts	NO_SIDECAR	process	module	load-time data; no local writer
 src/crew/crewmates/crewmateTranscriptReader.ts	OPEN_END	process	module	immutable constant object (census write is local let end reassignment)
 src/crew/crewmates/crewmateTranscriptReader.ts	STOPPED_END	process	module	Load-time table with no local writer
 src/crew/crewmates/crewmateView.ts	clearMainChat	reset-export
