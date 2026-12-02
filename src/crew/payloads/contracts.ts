@@ -208,6 +208,7 @@ export function crewPayloadsField() {
 }
 
 const short = (hex: string, length = 10): string => hex.slice(0, length)
+const RENDERED_COMMAND = 100
 const SIGIL: Record<(typeof CREW_SYMBOL_ACTIONS)[number], string> = { added: '+', removed: '-', modified: '~', renamed: '>' }
 const more = (omitted: number | undefined, noun: string): string[] => omitted ? [`  … ${omitted} more ${noun}`] : []
 
@@ -218,7 +219,11 @@ function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
       rows: [
         ...payload.files.flatMap(file => [
           `  ${file.path} ${file.sha256 === null ? 'deleted' : `sha256 ${short(file.sha256, 12)}`}`,
-          ...file.symbols.map(entry => `    ${SIGIL[entry.action]} ${entry.kind} ${entry.previousName === undefined ? '' : `${entry.previousName} -> `}${entry.name} @${entry.lineRange[0]}-${entry.lineRange[1]}${entry.signature === '' || entry.signature === entry.name ? '' : ` :: ${entry.signature}`}${entry.previousSignature === undefined ? '' : ` (was: ${entry.previousSignature})`}`),
+          ...file.symbols.map(entry => {
+            const told = entry.signature !== '' && !entry.name.includes('.') && entry.signature.includes(entry.name)
+            const was = entry.previousSignature ?? entry.previousName
+            return `    ${SIGIL[entry.action]} ${told ? entry.signature : `${entry.kind} ${entry.name}${entry.signature === '' || entry.signature === entry.name ? '' : ` :: ${entry.signature}`}`} @${entry.lineRange[0]}-${entry.lineRange[1]}${was === undefined ? '' : ` (was ${was})`}`
+          }),
           ...more(file.omittedSymbols, 'symbols').map(row => `  ${row}`),
         ]),
         ...more(payload.omittedFiles, 'files'),
@@ -230,13 +235,13 @@ function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
       `${payload.framework}: ${payload.passed} passed, ${payload.failed} failed, ${payload.skipped} skipped${payload.errored ? `, ${payload.errored} errored` : ''}`,
       ...(payload.verdict === undefined ? [] : [payload.verdict]),
       ...(payload.exitCode === undefined ? [] : [`exit ${payload.exitCode ?? 'none'}`]),
-      ...(payload.tree === undefined ? [] : [`tree ${payload.tree === null ? 'unknown' : short(payload.tree)}`]),
-      ...(payload.command === undefined ? [] : [`ran ${payload.command.join(' ')}`]),
+      ...(payload.tree === undefined || payload.tree === null ? [] : [`tree ${short(payload.tree)}`]),
+      ...(payload.command === undefined || payload.command.join(' ').length > RENDERED_COMMAND ? [] : [`ran ${payload.command.join(' ')}`]),
     ]
     const named = payload.origin === 'observed' && payload.source.some(ref => ref.endsWith(`/${payload.runId}`))
     return {
       head: `${named ? '' : `${payload.runId} `}${facts.join('; ')}`,
-      rows: [...payload.failures.map(failure => `  FAIL ${failure.node}${failure.file === undefined ? '' : ` (${failure.file}${failure.line === undefined ? '' : `:${failure.line}`})`} #${failure.digest}: ${failure.message}`), ...more(payload.omittedFailures, 'failures')],
+      rows: [...payload.failures.map(failure => `  FAIL ${failure.node}${failure.file === undefined ? '' : ` (${failure.file}${failure.line === undefined ? '' : `:${failure.line}`})`}: ${failure.message}`), ...more(payload.omittedFailures, 'failures')],
     }
   }
   if (payload.kind === 'diagnostics') {
@@ -286,14 +291,15 @@ export function withoutRecordHeads(prose: string): string {
   return prose.replace(RECORD_HEAD, '[$1 (prose) observed')
 }
 
-export const CREW_PAYLOADS_LEGEND = 'payloads (observed: recorded by Mercury; declared: the sender says so):'
+const OBSERVED_LEGEND = 'records Mercury observed:'
+const MIXED_LEGEND = 'records (observed: Mercury recorded it; declared: the sender says so, unchecked):'
 
 export function renderCrewPayload(payload: CrewPayload): string {
   const { head, rows } = bodyLines(payload)
-  const stamp = payload.origin === 'observed' ? `observed ${payload.source.join(' ')}` : 'declared'
+  const stamp = payload.origin === 'observed' ? `observed ${payload.source.at(-1) ?? ''}${payload.source.length > 1 ? ` +${payload.source.length - 1}` : ''}` : 'declared'
   return [`[${payload.kind} ${stamp}]${head === '' ? '' : ` ${head}`}`, ...rows].join('\n')
 }
 
 export function renderCrewPayloads(payloads: readonly CrewPayload[]): string {
-  return payloads.length === 0 ? '' : [CREW_PAYLOADS_LEGEND, ...payloads.map(renderCrewPayload)].join('\n')
+  return payloads.length === 0 ? '' : [payloads.every(payload => payload.origin === 'observed') ? OBSERVED_LEGEND : MIXED_LEGEND, ...payloads.map(renderCrewPayload)].join('\n')
 }

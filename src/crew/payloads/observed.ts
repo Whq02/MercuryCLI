@@ -58,10 +58,22 @@ export type TestRunFact = {
   tree?: string | null
 }
 
-function failureWords(message: string): string {
-  const lines = message.split('\n').map(oneLine).filter(Boolean)
+const FRAME = /^(?:Traceback \(most recent call last\):|File "[^"]+", line \d+(?:, in .+)?|at .+:\d+:\d+\)?|\^+|~+\^*~*)$/
+
+function failureWords(message: string, root: string): string {
+  const rooted = `${root.replace(/[\\/]+$/, '')}/`
+  const lines = message.split('\n').map(line => oneLine(line.split(rooted).join(''))).filter(line => line !== '' && !FRAME.test(line))
   const whole = lines.join(' · ')
   return whole.length <= 300 ? whole : `${whole.slice(0, 190)} … ${clipTail(lines.at(-1) ?? '', 100)}`
+}
+
+function failureLine(message: string, file: string | undefined): number | undefined {
+  if (file === undefined) return undefined
+  const name = file.split(/[\\/]/).at(-1) ?? file
+  const frames = [...message.matchAll(/File "([^"]+)", line (\d+)|\(?([^\s()]+):(\d+):\d+\)?/g)].filter(match => (match[1] ?? match[3] ?? '').endsWith(name))
+  const last = frames.at(-1)
+  const line = last === undefined ? Number.NaN : Number(last[2] ?? last[4])
+  return Number.isInteger(line) && line >= 1 ? line : undefined
 }
 
 export function observedTestResults(record: TestRunFact, repositoryRoot?: string): ObservedPayload<'test_results'> {
@@ -87,11 +99,12 @@ export function observedTestResults(record: TestRunFact, repositoryRoot?: string
       ...(tree === undefined ? {} : { tree }),
       failures: shown.map(entry => {
         const file = entry.file === undefined ? null : repositoryPath(root, entry.file) ?? clip(entry.file, 512)
+        const line = entry.line !== undefined && Number.isInteger(entry.line) && entry.line >= 1 ? entry.line : failureLine(entry.message ?? '', entry.file)
         return {
           node: clip(entry.id, 400),
           ...(file === null ? {} : { file }),
-          ...(entry.line !== undefined && Number.isInteger(entry.line) && entry.line >= 1 ? { line: entry.line } : {}),
-          message: failureWords(entry.message ?? ''),
+          ...(line === undefined ? {} : { line }),
+          message: failureWords(entry.message ?? '', root),
           digest: createHash('sha256').update(entry.message ?? '').digest('hex').slice(0, 16),
         }
       }),
