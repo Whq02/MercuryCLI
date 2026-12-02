@@ -148,6 +148,7 @@ const MENTIONS: Array<[string, string, string]> = [
   ['a JavaScript file that lives under the lease, run by another lane', 'node owned/reads.js', 'free/mention-ran-js.txt'],
 ]
 const RUNNERS: Record<string, string> = { 'python3 owned/reads.py': 'python3', 'node owned/reads.js': 'node' }
+const runs = (command: string): boolean => Bun.which(command) !== null && Bun.spawnSync([command, '--version'], { stdout: 'ignore', stderr: 'ignore' }).exitCode === 0
 
 const names = (result: Driven, wanted: string[]): string[] => wanted.filter(value => !result.text.includes(value))
 const leased = (file: string): boolean => file.startsWith('owned/') || file.startsWith('owned-') || file.startsWith('dirty/')
@@ -197,8 +198,10 @@ try {
       console.log(`  [SKIP] ${form.name}: ${form.needs} is not on this machine`)
       continue
     }
-    const free = await intruder.call('Bash', { command: form.command('free') })
-    check(`${form.name}: aimed at an unleased path it lands`, !free.isError && form.lands('free'), `${free.text.slice(0, 200)}; the command: ${form.command('free')}`)
+    if (form.needs === undefined || runs(form.needs)) {
+      const free = await intruder.call('Bash', { command: form.command('free') })
+      check(`${form.name}: aimed at an unleased path it lands`, !free.isError && form.lands('free'), `${free.text.slice(0, 200)}; the command: ${form.command('free')}`)
+    } else console.log(`  [SKIP] ${form.name}: aimed at an unleased path it lands: ${form.needs} does not run on this machine`)
     const files = leasedFiles()
     const before = world.snapshot()
     const result = await intruder.call('Bash', { command: form.command('owned') })
@@ -238,8 +241,8 @@ try {
 
   console.log('\n── a command that only names a leased path, and writes elsewhere, runs ──')
   for (const [what, command, written] of MENTIONS) {
-    if (RUNNERS[command] !== undefined && Bun.which(RUNNERS[command]!) === null) {
-      console.log(`  [SKIP] ${what}: ${RUNNERS[command]} is not on this machine`)
+    if (RUNNERS[command] !== undefined && !runs(RUNNERS[command]!)) {
+      console.log(`  [SKIP] ${what}: ${RUNNERS[command]} does not run on this machine`)
       continue
     }
     const before = world.snapshot()
