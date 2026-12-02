@@ -14,7 +14,7 @@ export type Script = (req: ScriptedRequest) => WireBlock[]
 export type ScriptedFixture = { base: string; requests: ScriptedRequest[]; asks: ScriptedRequest[]; close: () => Promise<void> }
 type ScriptedFixtureOptions = { answerDelayMs?: (req: ScriptedRequest) => number; repairAsks?: 'script' }
 
-type Block = { type?: string; text?: string; tool_use_id?: string; content?: unknown; is_error?: unknown }
+type Block = { type?: string; text?: string; tool_use_id?: string; content?: unknown; is_error?: unknown; id?: string; name?: string }
 type Item = { role?: string; content?: unknown }
 
 const textOf = (content: unknown): string =>
@@ -82,6 +82,15 @@ function resultsOf(item: Item | undefined): SeenResult[] {
     .map(p => ({ toolUseId: String(p.tool_use_id ?? ''), text: textOf(p.content), isError: p.is_error === true }))
 }
 
+function continuesASettledRun(items: Item[], index: number): boolean {
+  const item = items[index]!
+  if (!carriesResults(item)) return false
+  const results = (item.content as Block[]).filter(part => part.type === 'tool_result')
+  const before = items[index - 1]
+  const calls = before?.role === 'assistant' && Array.isArray(before.content) ? (before.content as Block[]).filter(part => part.type === 'tool_use') : []
+  return calls.length === 1 && calls[0]!.name === 'StructuredOutput' && results.length === 1 && results[0]!.tool_use_id === calls[0]!.id && results[0]!.is_error !== true
+}
+
 export function describeRequest(body: unknown, n: number): ScriptedRequest {
   const items = Array.isArray((body as { messages?: unknown })?.messages) ? ((body as { messages: Item[] }).messages) : []
   const toolNames = Array.isArray((body as { tools?: unknown })?.tools)
@@ -90,7 +99,7 @@ export function describeRequest(body: unknown, n: number): ScriptedRequest {
   let askIndex = -1
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!
-    if (item.role === 'user' && !carriesResults(item) && askOf(item.content) !== '') {
+    if (item.role === 'user' && askOf(item.content) !== '' && (!carriesResults(item) || continuesASettledRun(items, i))) {
       askIndex = i
       break
     }
