@@ -231,12 +231,27 @@ console.log('\n── a road-minted note is not the helper\'s words ──')
   const commentedExplicit = [commentary('c1'), row('c1', { type: 'tool_use', id: 'c1-yield', name: TOOL, input: { answer: 'beside commentary' } })]
   check('on the OpenAI road an explicit-schema call beside commentary alone is not settled: its closing request is made', openExplicit(commentedExplicit, [accepted('c1-yield')]) === undefined, `the answer was ${JSON.stringify(openExplicit(commentedExplicit, [accepted('c1-yield')]))} — the road table (src/models/roads/toolRules.ts) says which text is a response's own words`)
   const commentedBuiltIn = [commentary('c2'), row('c2', { type: 'tool_use', id: 'c2-yield', name: TOOL, input: outcome('COMMENTARY-ROW-SUMMARY') })]
-  check('a built-in helper beside commentary alone settles on its summary', openBuiltIn(commentedBuiltIn, [accepted('c2-yield')]) === 'COMMENTARY-ROW-SUMMARY', `the answer was ${JSON.stringify(openBuiltIn(commentedBuiltIn, [accepted('c2-yield')]))}`)
+  const ONE_ANSWER = 'yieldAnswerOf in src/tools/crewmate/structuredResult.ts defines the one answer (own words beside the call; with only commentary beside it, that text followed by the summary; with no text, the summary), and the settle, the launch result and the reader all read it'
+  check('a built-in helper beside commentary alone settles on that text followed by its summary', openBuiltIn(commentedBuiltIn, [accepted('c2-yield')]) === 'COMMENTARY-BESIDE-THE-CALL\nCOMMENTARY-ROW-SUMMARY', `the answer was ${JSON.stringify(openBuiltIn(commentedBuiltIn, [accepted('c2-yield')]))} — ${ONE_ANSWER}`)
   const openMeta = { ...META, resolvedAgentModel: OPENAI }
   const commentedReport = finalizeCrewmateTool([createUserMessage({ content: 'brief' }) as Message, ...commentedBuiltIn, accepted('c2-yield')], 'a-commentary', openMeta)
-  check('and its report is the summary, not the commentary', commentedReport.content.map(block => block.text).join('\n') === 'COMMENTARY-ROW-SUMMARY', JSON.stringify(commentedReport.content))
+  check('and its report is the same answer: the commentary is not dropped', commentedReport.content.map(block => block.text).join('\n') === 'COMMENTARY-BESIDE-THE-CALL\nCOMMENTARY-ROW-SUMMARY', `${JSON.stringify(commentedReport.content)} — ${ONE_ANSWER}`)
   const finalAnswer = [row('c3', { type: 'text', text: 'FINAL-ANSWER-WORDS', citations: null, phase: 'final_answer' }), row('c3', { type: 'tool_use', id: 'c3-yield', name: TOOL, input: { answer: 'beside the final answer' } })]
   check('text labelled the final answer is the report: the run settles on it', openExplicit(finalAnswer, [accepted('c3-yield')]) === 'FINAL-ANSWER-WORDS', `the answer was ${JSON.stringify(openExplicit(finalAnswer, [accepted('c3-yield')]))}`)
+  const both = [commentary('c4'), row('c4', { type: 'text', text: 'FINAL-ANSWER-AFTER-COMMENTARY', citations: null, phase: 'final_answer' }), row('c4', { type: 'tool_use', id: 'c4-yield', name: TOOL, input: outcome('BOTH-ROW-SUMMARY') })]
+  const bothReport = finalizeCrewmateTool([createUserMessage({ content: 'brief' }) as Message, ...both, accepted('c4-yield')], 'a-both', openMeta).content.map(block => block.text).join('\n')
+  check('own words beside the call are the answer, with what the helper wrote before them and no summary added', openBuiltIn(both, [accepted('c4-yield')]) === 'COMMENTARY-BESIDE-THE-CALL\nFINAL-ANSWER-AFTER-COMMENTARY' && bothReport === 'COMMENTARY-BESIDE-THE-CALL\nFINAL-ANSWER-AFTER-COMMENTARY', `the answer was ${JSON.stringify(openBuiltIn(both, [accepted('c4-yield')]))}; the report was ${JSON.stringify(bothReport)} — ${ONE_ANSWER}`)
+
+  console.log('\n── the road is the one that answered, not the one that launched ──')
+  const ANSWERED = 'yieldOf in src/tools/crewmate/structuredResult.ts must read the road cells (ownWords, settlesOnCall in src/models/roads/toolRules.ts) from the response rows\' message.model, falling back to the launch model'
+  const answeredBy = (model: string, rows: Message[]): Message[] => rows.map(message => {
+    Object.assign((message as { message: Record<string, unknown> }).message, { model })
+    return message
+  })
+  const byGpt = answeredBy('gpt-5.2', [commentary('m1'), row('m1', { type: 'tool_use', id: 'm1-yield', name: TOOL, input: { answer: 'a backup engine answered' } })])
+  check('a response a GPT model answered under a Claude launch keeps its commentary label: an explicit-schema helper is not settled', explicit(byGpt, [accepted('m1-yield')]) === undefined, `the answer was ${JSON.stringify(explicit(byGpt, [accepted('m1-yield')]))} — ${ANSWERED}`)
+  const byClaude = answeredBy('claude-opus-4-6', [commentary('m2'), row('m2', { type: 'tool_use', id: 'm2-yield', name: TOOL, input: { answer: 'a claude engine answered' } })])
+  check('a response a Claude model answered under a GPT launch is that road\'s own words: the helper settles on them', openExplicit(byClaude, [accepted('m2-yield')]) === 'COMMENTARY-BESIDE-THE-CALL', `the answer was ${JSON.stringify(openExplicit(byClaude, [accepted('m2-yield')]))} — ${ANSWERED}`)
 
   console.log('\n── a road that can carry a later message only inside the call\'s result does not settle on a call ──')
   const home = process.env.MERCURY_CONFIG_DIR!
@@ -244,8 +259,29 @@ console.log('\n── a road-minted note is not the helper\'s words ──')
   const { mkdirSync } = await import('node:fs')
   mkdirSync(home, { recursive: true })
   writeFileSync(join(home, '.gemini-auth.json'), JSON.stringify({ version: 1, preferredSource: 'plan', plan: { tokens: { accessToken: 'ya29.plan-fixture', refreshToken: '1//refresh-fixture', accessTokenExpiresAtMs: Date.now() + 3_600_000 }, projectId: 'project-fixture-123', tier: { paid: { id: 'g1-ultra-tier', name: 'Google AI Ultra' } }, tierReadAtMs: Date.now() } }))
-  check('on the Gemini plan road no helper settles on its call: the field is not set and the closing request is paid', settledAnswerField({ source: 'built-in' }, { turns: 0 }, 'gemini-3-pro').settledAnswer === undefined, 'settledAnswerField answered a predicate for a Gemini model while a plan sign-in is the account — the settlesOnCall cell of the gemini row in src/models/roads/toolRules.ts')
-  check('the same sign-in changes nothing for another road', settledAnswerField({ source: 'built-in' }, { turns: 0 }, 'claude-opus-4-6').settledAnswer !== undefined)
+  const planLaunch = settledAnswerField({ source: 'built-in' }, { turns: 0 }, 'gemini-3-pro').settledAnswer
+  const worded = (id: string): Message[] => [row(id, { type: 'text', text: 'PLAN-ROAD-WORDS', citations: null }), row(id, { type: 'tool_use', id: `${id}-yield`, name: TOOL, input: outcome('PLAN-ROAD-SUMMARY') })]
+  check('on the Gemini plan road no helper settles on its call: the closing request is paid', planLaunch !== undefined && planLaunch(worded('g1'), [accepted('g1-yield')]) === undefined, `${planLaunch === undefined ? 'the field is not set, so a response another road answers could never settle' : `the answer was ${JSON.stringify(planLaunch(worded('g1'), [accepted('g1-yield')]))}`} — the settlesOnCall cell of the gemini row in src/models/roads/toolRules.ts, read per response; ${ANSWERED}`)
+  check('a response a Gemini model answered under that sign-in does not settle, whatever model launched the helper', builtIn(answeredBy('gemini-3-pro', worded('g2')), [accepted('g2-yield')]) === undefined, `the answer was ${JSON.stringify(builtIn(answeredBy('gemini-3-pro', worded('g2')), [accepted('g2-yield')]))} — ${ANSWERED}`)
+  check('a response a Claude model answered settles under a Gemini plan launch', planLaunch?.(answeredBy('claude-opus-4-6', worded('g3')), [accepted('g3-yield')]) === 'PLAN-ROAD-WORDS', `the answer was ${JSON.stringify(planLaunch?.(answeredBy('claude-opus-4-6', worded('g3')), [accepted('g3-yield')]))} — ${ANSWERED}`)
+  check('the same sign-in changes nothing for another road', builtIn(worded('g4'), [accepted('g4-yield')]) === 'PLAN-ROAD-WORDS')
+
+  console.log('\n── a repair turn hides the report only inside its own run ──')
+  const { createAttachmentMessage } = await import('../../src/engine/attachments/attachments.ts')
+  const SEGMENT = 'beforeRepairTurns in src/tools/crewmate/structuredResult.ts must cut only inside the latest run: a new message (an operator row with words, or a queued_command attachment) starts a run'
+  const plain = (id: string, text: string): Message => {
+    const message = row(id, { type: 'text', text, citations: null })
+    Object.assign((message as { message: Record<string, unknown> }).message, { stop_reason: 'end_turn' })
+    return message
+  }
+  const repairAsk = createUserMessage({ content: `${TOOL} repair 1 of 2: your reply ended without a ${TOOL} call. Call ${TOOL} now with the result of the work above. Your report stands as written; do not repeat it.`, isMeta: true }) as Message
+  const earlier = [createUserMessage({ content: 'brief' }) as Message, plain('r1', 'REPORT-BEFORE-THE-REPAIR'), repairAsk, row('r2', { type: 'tool_use', id: 'r2-yield', name: TOOL, input: outcome('REPAIRED-SUMMARY') }), accepted('r2-yield')]
+  const reportOf = (rows: Message[]): string => finalizeCrewmateTool(rows, 'a-segment', META).content.map(block => block.text).join('\n')
+  check('the run the repair ask belongs to reports what was written before the ask', reportOf(earlier) === 'REPORT-BEFORE-THE-REPAIR', `${JSON.stringify(reportOf(earlier))} — ${SEGMENT}`)
+  const woken = [...earlier, createAttachmentMessage({ type: 'queued_command', prompt: 'a board post woke the helper' } as never) as Message, plain('r3', 'REPLY-AFTER-THE-WAKE')]
+  check('a later run woken by a queued message reports its own reply, not the report from before the old repair', reportOf(woken) === 'REPLY-AFTER-THE-WAKE', `${JSON.stringify(reportOf(woken))} — ${SEGMENT}`)
+  const resumed = [...earlier, createUserMessage({ content: 'one more thing' }) as Message, plain('r4', 'REPLY-AFTER-THE-RESUME')]
+  check('a later run started by a new message reports its own reply', reportOf(resumed) === 'REPLY-AFTER-THE-RESUME', `${JSON.stringify(reportOf(resumed))} — ${SEGMENT}`)
 }
 
 console.log('\n── one response written in two blocks is reported whole ──')
