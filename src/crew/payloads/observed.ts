@@ -211,7 +211,7 @@ export type MergeVerdictFact = {
   stage?: (typeof CREW_MERGE_STAGES)[number]
   conflicts?: ReadonlyArray<{ path: string; regions?: number }>
   paths?: readonly string[]
-  verification: { state: (typeof CREW_VERIFICATION_STATES)[number]; command?: string; exitCode?: number | null; durationMs?: number; diagnostics?: number; outputTail?: string }
+  verification: { state: (typeof CREW_VERIFICATION_STATES)[number]; command?: string; exitCode?: number | null; durationMs?: number; diagnostics?: number; checked?: number; unchecked?: number; outputTail?: string }
   reconciler?: { ran: boolean }
   waitedMs?: number
   next?: string
@@ -246,6 +246,8 @@ export function observedMergeVerdict(verdict: MergeVerdictFact): ObservedPayload
         ...(verdict.verification.exitCode === undefined ? {} : { exitCode: verdict.verification.exitCode }),
         ...(durationMs === undefined ? {} : { durationMs }),
         ...(verdict.verification.diagnostics === undefined ? {} : { diagnostics: verdict.verification.diagnostics }),
+        ...(verdict.verification.checked === undefined ? {} : { checked: verdict.verification.checked }),
+        ...(verdict.verification.unchecked === undefined ? {} : { unchecked: verdict.verification.unchecked }),
         ...(tail === undefined || tail === '' ? {} : { outputTail: tail }),
       },
       ...(verdict.reconciler === undefined ? {} : { reconciler: { ran: verdict.reconciler.ran } }),

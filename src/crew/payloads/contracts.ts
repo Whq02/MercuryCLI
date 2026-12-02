@@ -10,7 +10,7 @@ export const CREW_SYMBOL_ACTIONS = ['added', 'removed', 'modified', 'renamed'] a
 export const CREW_MERGE_STATUSES = ['landed', 'set_aside', 'merge_blocked'] as const
 export const CREW_MERGE_REASONS = ['verify_failed', 'verify_timed_out', 'diagnostics', 'conflicts', 'reconcile_failed', 'outside_leases', 'leased_elsewhere', 'target_overlap', 'target_moved', 'target_busy', 'no_target', 'lane_unreadable', 'interrupted'] as const
 export const CREW_MERGE_STAGES = ['fast_forward', 'disjoint', 'line_merge', 'reconciled'] as const
-export const CREW_VERIFICATION_STATES = ['verified', 'unverified', 'failed', 'timed_out'] as const
+export const CREW_VERIFICATION_STATES = ['verified', 'unverified', 'diagnostics_clean', 'failed', 'timed_out'] as const
 export const CREW_PAYLOAD_BOUNDS = { files: 32, symbolsPerFile: 48, failures: 20, errors: 40, unchecked: 16, paths: 64, conflicts: 64, sources: 8, command: 64, citations: 12, citedLines: 12, citedLineChars: 200 } as const
 
 const relativePath = z.string().min(1).max(512).refine(path => !path.startsWith('/') && !/^[A-Za-z]:[\\/]/.test(path) && !path.split(/[\\/]/).includes('..'), { error: 'write the path relative to the repository root, with no leading / and no ..' })
@@ -87,7 +87,7 @@ const bodies = {
     conflicts: z.array(z.strictObject({ path: relativePath, regions: count.optional() })).max(CREW_PAYLOAD_BOUNDS.conflicts).optional(),
     paths: z.array(relativePath).max(CREW_PAYLOAD_BOUNDS.paths).optional(),
     omittedPaths: count.optional(),
-    verification: z.strictObject({ state: z.enum(CREW_VERIFICATION_STATES), command: z.string().min(1).max(400).optional(), exitCode: z.number().int().nullable().optional(), durationMs: count.optional(), diagnostics: count.optional(), outputTail: z.string().max(600).optional() }).optional(),
+    verification: z.strictObject({ state: z.enum(CREW_VERIFICATION_STATES), command: z.string().min(1).max(400).optional(), exitCode: z.number().int().nullable().optional(), durationMs: count.optional(), diagnostics: count.optional(), checked: count.optional(), unchecked: count.optional(), outputTail: z.string().max(600).optional() }).optional(),
     reconciler: z.strictObject({ ran: z.boolean() }).optional(),
     waitedMs: count.optional(),
     next: z.string().min(1).max(300).optional(),
@@ -130,7 +130,7 @@ const KIND_FIELDS: Record<CrewPayloadKind, string> = {
   test_results: '{runId, framework, passed, failed, skipped, failures: [{node, file?, line?, message, digest}], errored?, exitCode?, verdict?, command?, tree?}',
   diagnostics: '{errors: [{path, line, code?, message, source?}], checked?, unchecked?}',
   lease_handoff: '{paths, fromAgent, toAgent, commitSha}',
-  merge_verdict: '{laneId, status: landed|set_aside|merge_blocked, reason?, target?, baseSha?, laneTip?, commitSha?, laneBranch?, stage?, conflicts?: [{path, regions?}], paths?, verification?: {state, command?, exitCode?, durationMs?}, next?}',
+  merge_verdict: '{laneId, status: landed|set_aside|merge_blocked, reason?, target?, baseSha?, laneTip?, commitSha?, laneBranch?, stage?, conflicts?: [{path, regions?}], paths?, verification?: {state: verified|unverified|diagnostics_clean|failed|timed_out, command?, exitCode?, durationMs?, diagnostics?, checked?, unchecked?}, next?}',
   cited_source: '{citations: [{path, lineRange: [first, last], sha256, text} or {path, lineRange, unresolved}]}',
 }
 
@@ -279,7 +279,12 @@ function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
     }
   }
   const verification = payload.verification
-  const proof = verification === undefined ? [] : [`${verification.state}${verification.command === undefined ? '' : ` by ${verification.command}`}${verification.exitCode === undefined ? '' : `: exit ${verification.exitCode ?? 'none'}`}${verification.durationMs === undefined ? '' : ` in ${verification.durationMs}ms`}${verification.diagnostics === undefined ? '' : `, ${verification.diagnostics} diagnostics`}`]
+  const covered = verification?.checked === undefined ? '' : ` in ${verification.checked} of ${verification.checked + (verification.unchecked ?? 0)} changed files`
+  const proof = verification === undefined
+    ? []
+    : verification.state === 'diagnostics_clean'
+      ? [`diagnostics clean${covered} (no verify command)`]
+      : [`${verification.state}${verification.command === undefined ? '' : ` by ${verification.command}`}${verification.exitCode === undefined ? '' : `: exit ${verification.exitCode ?? 'none'}`}${verification.durationMs === undefined ? '' : ` in ${verification.durationMs}ms`}${verification.diagnostics === undefined ? '' : `, ${verification.diagnostics} diagnostics${covered}`}`]
   return {
     head: [
       `${payload.laneId} ${payload.status}${payload.reason === undefined ? '' : ` ${payload.reason}`}${payload.commitSha === undefined ? '' : ` ${short(payload.commitSha)}`}${payload.target === undefined ? '' : ` on ${payload.target}`}${payload.stage === undefined ? '' : ` (${payload.stage})`}`,
