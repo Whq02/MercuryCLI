@@ -1,7 +1,7 @@
-import { actingLeaseHolder, leaseRefusalFor, pathsOutsideLeases, projectLeaseHolder, releaseProjectLeases, settleLaneLeases, type LeaseHolder } from '../leases/door.js'
+import { leaseRefusalFor, pathsOutsideLeases, projectLeaseHolder, releaseProjectLeases, settleLaneLeases, type LeaseHolder } from '../leases/door.js'
 import type { LeaseDoor } from './contracts.js'
 
-function heldBy(holder: LeaseHolder): LeaseDoor['heldElsewhere'] {
+function heldBy(holder?: LeaseHolder): LeaseDoor['heldElsewhere'] {
   return (root, paths) => {
     const refusals = paths.map(path => ({ path, refusal: leaseRefusalFor(root, [path], holder) })).filter(row => row.refusal !== null)
     const first = refusals[0]?.refusal
@@ -23,5 +23,5 @@ export function laneLeaseDoor(agentId: string): LeaseDoor {
 }
 
 export function sessionLeaseDoor(): LeaseDoor {
-  return { outside: pathsOutsideLeases, heldElsewhere: heldBy(actingLeaseHolder()), handOver: () => Promise.resolve(), settle: () => Promise.resolve() }
+  return { outside: pathsOutsideLeases, heldElsewhere: heldBy(), handOver: () => Promise.resolve(), settle: () => Promise.resolve() }
 }
