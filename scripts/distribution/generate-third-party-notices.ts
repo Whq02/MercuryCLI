@@ -270,7 +270,7 @@ if (preservedNotices.length === 0) {
     lines.push(`### ${n.pkg} ${n.version} — ${n.file}`)
     lines.push('')
     lines.push('```text')
-    lines.push(n.content.replace(/`{3}/g, '` ` `').trimEnd())
+    lines.push(normalizeLicenceText(n.content))
     lines.push('```')
   }
 }
