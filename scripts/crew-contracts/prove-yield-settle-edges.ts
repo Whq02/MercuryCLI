@@ -552,6 +552,7 @@ console.log('\n── a default helper\'s outcome is drawn as 1.1.2 drew its clo
   const TOLD = 'caller\'s rows, transcript mode'
   const STANDING = 'crew view, task row standing'
   const WATCHED = 'crew view, the call lands while it is watched'
+  const REENTERED = 'crew view, entered again with the run still on its task row'
   const PLACES = [GONE, STANDING, 'task view', 'caller\'s rows, running', TOLD]
   const PROSE = 'The README opens with the heading Fixture.'
   const CLOSE = 'close note — The heading is Fixture.'
@@ -582,6 +583,7 @@ console.log('\n── a default helper\'s outcome is drawn as 1.1.2 drew its clo
     check(`a default helper in the ${place}: its outcome is drawn as 1.1.2 drew the close note, with words beside the call and with none`, off.length === 0, `${off.map(([now, then]) => `${now}: ${apart(was(then, place), at(now, place))}`).join(' | ')} — ${NOTE}`)
   }
   check('a call that lands while its helper is watched: the prose the view has painted gains its note, and no frame holds the raw call', same(was('envelope', STANDING), at('outcome', WATCHED)) && at('outcome', WATCHED)?.rawCallPainted === false, `${apart(was('envelope', STANDING), at('outcome', WATCHED))}; the raw call was painted: ${at('outcome', WATCHED)?.rawCallPainted} — the list keeps a row it has drawn while its uuid stands (areMessagePropsEqual in src/screen/messages/Message.tsx), so a row that gains a note takes a derived uuid in closeNoteRowsOf — ${NOTE}`)
+  check('a view entered again while the task row still holds the run: the rows it holds and the rows on disk draw one note, and no frame holds the raw call', same(was('envelope', STANDING), at('outcome', REENTERED)) && at('outcome', REENTERED)?.rawCallPainted === false, `${apart(was('envelope', STANDING), at('outcome', REENTERED))}; the raw call was painted: ${at('outcome', REENTERED)?.rawCallPainted} — the projection runs over the merged rows in src/screen/tasks/useCrewmateTranscript.ts — ${NOTE}`)
 
   const tally = (name: string): string => JSON.stringify(drawn.tallies[name])
   const counted = JSON.stringify(recorded.tallies.envelope)

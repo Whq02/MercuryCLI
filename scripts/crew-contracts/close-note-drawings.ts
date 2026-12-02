@@ -57,6 +57,7 @@ type Note = { summary: string; findings: string[]; unresolved: string[]; recomme
 type Variant = { rows: Row[]; source?: Source; places: readonly string[]; height?: number; given?: Note }
 const GONE = 'crew view, task row gone'
 const WATCHED = 'crew view, the call lands while it is watched'
+const REENTERED = 'crew view, entered again with the run still on its task row'
 const FIVE = [GONE, 'crew view, task row standing', 'task view', 'caller\'s rows, running', 'caller\'s rows, transcript mode'] as const
 
 const BRIEF = 'Read README.md and report its first heading.'
@@ -87,7 +88,7 @@ const SAVED: Record<string, Variant> = {
   'envelope-21': { rows: [...HEAD, said('resp-2', `${PROSE}\n\n${saved(TWENTY_ONE)}`, 'end_turn')], places: [GONE] },
 }
 const YIELDED: Record<string, Variant> = {
-  outcome: { rows: [...HEAD, said('resp-2', PROSE), ...yielded({ outcome: 'done', ...NOTE })], source: 'built-in', places: [...FIVE, WATCHED] },
+  outcome: { rows: [...HEAD, said('resp-2', PROSE), ...yielded({ outcome: 'done', ...NOTE })], source: 'built-in', places: [...FIVE, WATCHED, REENTERED] },
   'outcome-alone': { rows: [...HEAD, ...yielded({ outcome: 'done', ...NOTE })], source: 'built-in', places: FIVE },
   repaired: { rows: [...HEAD, said('resp-2', PROSE), called('resp-2', 'yield-1', { outcome: 'finished', ...NOTE }), result('yield-1', REFUSAL, true), ...yielded({ outcome: 'done', ...NOTE }, 'resp-3', 'yield-2')], source: 'built-in', places: [GONE, 'task view', 'caller\'s rows, running', 'caller\'s rows, transcript mode'] },
   'outcome-25': { rows: [...HEAD, said('resp-2', PROSE), ...yielded({ outcome: 'done', ...MANY })], source: 'built-in', places: [GONE], given: MANY },
@@ -152,15 +153,15 @@ async function crewView(variant: Variant, taskRow: boolean): Promise<Drawing> {
   }
 }
 
-async function crewViewWatched(variant: Variant): Promise<Drawing> {
+async function crewViewWatched(variant: Variant, reentered: boolean): Promise<Drawing> {
   const agentId = nextId()
   const all = stamped(agentId, variant.rows)
   const call = all.findIndex(row => row.type === 'assistant' && ((row.message as { content: Row[] }).content[0]!.name === 'StructuredOutput'))
   const file = crewmateTranscriptFile({ taskId: agentId, local: undefined }, hosted)!
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file.replace(/\.jsonl$/, '.meta.json'), JSON.stringify({ agentType: 'mercury-crew', description: 'reader', structuredOutputSpec: { schema: { type: 'object' }, mode: 'permissive', source: variant.source } }))
-  writeFileSync(file, encodeSeedTranscript(all.slice(0, call), hosted.sessionId))
-  const row = { id: agentId, type: 'local_agent', status: 'completed', description: 'reader', agentId, agentType: 'mercury-crew', prompt: BRIEF, startTime: 1, endTime: 100, isBackgrounded: true, retain: true, messages: [] as Row[] }
+  writeFileSync(file, encodeSeedTranscript(reentered ? all : all.slice(0, call), hosted.sessionId))
+  const row = { id: agentId, type: 'local_agent', status: 'completed', description: 'reader', agentId, agentType: 'mercury-crew', prompt: BRIEF, startTime: 1, endTime: 100, isBackgrounded: true, retain: true, messages: reentered ? all : ([] as Row[]) }
   let setState: ((update: (prev: Row) => Row) => void) | undefined
   const Grab = (): null => {
     setState = useSetAppState()
@@ -171,7 +172,7 @@ async function crewViewWatched(variant: Variant): Promise<Drawing> {
   try {
     await waitFor(() => view.screen().includes(PROSE), 4000)
     await settle(200)
-    setState!(prev => ({ ...prev, tasks: { ...(prev.tasks as Row), [agentId]: { ...row, messages: all.slice(call) } } }))
+    if (!reentered) setState!(prev => ({ ...prev, tasks: { ...(prev.tasks as Row), [agentId]: { ...row, messages: all.slice(call) } } }))
     await waitFor(() => view.screen().includes('close note'), 3000).catch(() => undefined)
     await settle(200)
     const stdout = [...(instances as Map<{ writes?: string[] }, unknown>).keys()].find(key => Array.isArray(key.writes))!
@@ -220,7 +221,8 @@ try {
       places[`${name} · ${place}`] =
         place === GONE ? await crewView(variant, false)
         : place === FIVE[1] ? await crewView(variant, true)
-        : place === WATCHED ? await crewViewWatched(variant)
+        : place === WATCHED ? await crewViewWatched(variant, false)
+        : place === REENTERED ? await crewViewWatched(variant, true)
         : place === FIVE[2] ? await taskView(variant)
         : await nested(variant, place === FIVE[4])
     }
