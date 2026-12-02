@@ -55,7 +55,7 @@ const tools = getAllBaseTools()
 type Row = Record<string, unknown>
 type Source = 'built-in' | 'dispatch'
 type Note = { summary: string; findings: string[]; unresolved: string[]; recommendedNextAction: string; checks: string[] }
-type Variant = { rows: Row[]; source?: Source; places: readonly string[]; height?: number; given?: Note }
+type Variant = { rows: Row[]; source?: Source; places: readonly string[]; height?: number; given?: Note; agentType?: string; receiptsOff?: true }
 const GONE = 'crew view, task row gone'
 const WATCHED = 'crew view, the call lands while it is watched'
 const REENTERED = 'crew view, entered again with the run still on its task row'
@@ -87,6 +87,8 @@ const SAVED: Record<string, Variant> = {
   'envelope-alone': { rows: [...HEAD, said('resp-2', saved(NOTE), 'end_turn')], places: FIVE },
   schema: { rows: [...HEAD, said('resp-2', PROSE), ...yielded({ answer: 'The heading is Fixture.' })], source: 'dispatch', places: FIVE },
   'envelope-21': { rows: [...HEAD, said('resp-2', `${PROSE}\n\n${saved(TWENTY_ONE)}`, 'end_turn')], places: [GONE] },
+  plain: { rows: [...HEAD, said('resp-2', PROSE, 'end_turn')], places: FIVE },
+  scout: { rows: [...HEAD, said('resp-2', PROSE, 'end_turn')], places: FIVE, agentType: 'mercury-scout' },
 }
 const YIELDED: Record<string, Variant> = {
   outcome: { rows: [...HEAD, said('resp-2', PROSE), ...yielded({ outcome: 'done', ...NOTE })], source: 'built-in', places: [...FIVE, WATCHED, REENTERED] },
@@ -95,6 +97,8 @@ const YIELDED: Record<string, Variant> = {
   'outcome-25': { rows: [...HEAD, said('resp-2', PROSE), ...yielded({ outcome: 'done', ...MANY })], source: 'built-in', places: [GONE], given: MANY },
   'outcome-long': { rows: [...HEAD, said('resp-2', PROSE), ...yielded({ outcome: 'done', ...LONG })], source: 'built-in', places: [GONE], height: 70, given: LONG },
   'six-keys-of-a-caller': { rows: [...HEAD, said('resp-2', PROSE), ...yielded({ outcome: 'done', ...NOTE })], source: 'dispatch', places: [GONE] },
+  'scout-outcome': { rows: [...HEAD, said('resp-2', PROSE), ...yielded({ outcome: 'done', ...NOTE })], source: 'built-in', places: FIVE, agentType: 'mercury-scout' },
+  'outcome-receipts-off': { rows: [...HEAD, said('resp-2', PROSE), ...yielded({ outcome: 'done', ...NOTE })], source: 'built-in', places: FIVE, receiptsOff: true },
   'typed-mark': { rows: [...HEAD, said('resp-2', `${PROSE}\n\n${saved(MANY, '<mercury-envelope drawn>')}`, 'end_turn')], places: [GONE] },
 }
 const VARIANTS: Record<string, Variant> = SAVED_ONLY ? SAVED : { ...SAVED, ...YIELDED }
@@ -140,9 +144,9 @@ async function crewView(variant: Variant, taskRow: boolean): Promise<Drawing> {
   const height = variant.height ?? 30
   const file = crewmateTranscriptFile({ taskId: agentId, local: undefined }, hosted)!
   mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(file.replace(/\.jsonl$/, '.meta.json'), JSON.stringify({ agentType: 'mercury-crew', description: 'reader', ...(variant.source !== undefined ? { structuredOutputSpec: { schema: { type: 'object' }, mode: 'permissive', source: variant.source } } : {}) }))
+  writeFileSync(file.replace(/\.jsonl$/, '.meta.json'), JSON.stringify({ agentType: variant.agentType ?? 'mercury-crew', description: 'reader', ...(variant.source !== undefined ? { structuredOutputSpec: { schema: { type: 'object' }, mode: 'permissive', source: variant.source } } : {}) }))
   writeFileSync(file, encodeSeedTranscript(stamped(agentId, variant.rows), hosted.sessionId))
-  const row = { id: agentId, type: 'local_agent', status: 'completed', description: 'reader', agentId, agentType: 'mercury-crew', prompt: BRIEF, startTime: 1, endTime: 100, isBackgrounded: true }
+  const row = { id: agentId, type: 'local_agent', status: 'completed', description: 'reader', agentId, agentType: variant.agentType ?? 'mercury-crew', prompt: BRIEF, startTime: 1, endTime: 100, isBackgrounded: true }
   const state = { ...getDefaultAppState(), viewingCrewmateTaskId: agentId, tasks: taskRow ? { [agentId]: row } : {} }
   const view = await mountOffscreen(wrap(h(TranscriptSwap, { lead: h(Text, null, 'LEAD-FALLBACK'), tools, commands: [], screen: 'prompt' }), state, height), W, height)
   try {
@@ -194,7 +198,7 @@ function trackerOf(agentId: string, variant: Variant): unknown {
 
 async function taskView(variant: Variant): Promise<Drawing> {
   const agentId = nextId()
-  const agent = { id: agentId, type: 'local_agent', status: 'running', startTime: Date.now() - 12_000, agentId, agentType: 'mercury-crew', description: 'reader', prompt: BRIEF, isBackgrounded: true, outputFile: '/n', outputOffset: 0, notified: false, progress: getProgressUpdate(trackerOf(agentId, variant)) }
+  const agent = { id: agentId, type: 'local_agent', status: 'running', startTime: Date.now() - 12_000, agentId, agentType: variant.agentType ?? 'mercury-crew', description: 'reader', prompt: BRIEF, isBackgrounded: true, outputFile: '/n', outputOffset: 0, notified: false, progress: getProgressUpdate(trackerOf(agentId, variant)) }
   const view = await mountOffscreen(wrap(h(CrewmateDetailDialog, { agent, onDone: () => {} }), getDefaultAppState(), 30), W, 30)
   try {
     await waitFor(() => view.screen().includes(BRIEF), 4000)
@@ -221,6 +225,8 @@ const tallies: Record<string, { tracker: number; launch: number }> = {}
 const given: Record<string, Note> = {}
 try {
   for (const [name, variant] of Object.entries(VARIANTS)) {
+    if (variant.receiptsOff) process.env.MERCURY_CHANGE_RECEIPTS = '0'
+    else delete process.env.MERCURY_CHANGE_RECEIPTS
     for (const place of variant.places) {
       places[`${name} · ${place}`] =
         place === GONE ? await crewView(variant, false)

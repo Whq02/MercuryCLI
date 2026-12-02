@@ -370,6 +370,210 @@
     "",
     "a a aaaaa aaaaaaa a aaa aa"
    ]
+  },
+  "plain · crew view, task row gone": {
+   "lines": [
+    "12:00:00 [you → close-note-NNN] ❯ Read README.md and report its first heading.",
+    "  12:00:00 [close-note-NNN] Expanded group (1 call)",
+    "    Bash cat README.md",
+    "      └ # Fixture",
+    "",
+    "The README opens with the heading Fixture.",
+    "",
+    "∙ 1 shell command · ctx +1"
+   ],
+   "ink": [
+    "aaaaaaaa abbb b bbbbbbbbbbbbbba c bbbb bbbbbbbbb bbb bbbbbb bbb bbbbb bbbbbbbb",
+    "  aaaaaaaa acccccccccccccca aaaaaaaa aaaaa aa aaaaa",
+    "    dddd aaa aaaaaaaaa",
+    "      a e eeeeeee",
+    "",
+    "fff ffffff fffff ffff fff fffffff ffffffff",
+    "",
+    "a a aaaaa aaaaaaa a aaa aa"
+   ]
+  },
+  "plain · crew view, task row standing": {
+   "lines": [
+    "12:00:00 [you → reader] ❯ Read README.md and report its first heading.",
+    "  12:00:00 [reader] Expanded group (1 call)",
+    "    Bash cat README.md",
+    "      └ # Fixture",
+    "",
+    "The README opens with the heading Fixture.",
+    "",
+    "∙ 1 shell command · ctx +1"
+   ],
+   "ink": [
+    "aaaaaaaa abbb b bbbbbba c bbbb bbbbbbbbb bbb bbbbbb bbb bbbbb bbbbbbbb",
+    "  aaaaaaaa acccccca aaaaaaaa aaaaa aa aaaaa",
+    "    dddd aaa aaaaaaaaa",
+    "      a e eeeeeee",
+    "",
+    "fff ffffff fffff ffff fff fffffff ffffffff",
+    "",
+    "a a aaaaa aaaaaaa a aaa aa"
+   ]
+  },
+  "plain · task view": {
+   "lines": [
+    "mercury-crew · reader",
+    "<t> · 1 tool use",
+    "",
+    "Read README.md and report its first heading.",
+    "",
+    "Progress",
+    "▸ Bash(cat README.md)",
+    "",
+    "f foreground · m message · space close"
+   ],
+   "ink": [
+    "aaaaaaaaaaaa b bbbbbb",
+    "bbb b b bbbb bbb",
+    "",
+    "bbbb bbbbbbbbb bbb bbbbbb bbb bbbbb bbbbbbbb",
+    "",
+    "aaaaaaaa",
+    "c cccccccc cccccccccc",
+    "",
+    "b bbbbbbbbbb b b bbbbbbb b bbbbb bbbbb"
+   ]
+  },
+  "plain · caller's rows, running": {
+   "lines": [
+    "  └   Bash cat README.md",
+    "    The README opens with the heading Fixture."
+   ],
+   "ink": [
+    "  a   aaaa aaa aaaaaaaaa",
+    "    aaa aaaaaa aaaaa aaaa aaa aaaaaaa aaaaaaaa"
+   ]
+  },
+  "plain · caller's rows, transcript mode": {
+   "lines": [
+    "  └ Prompt:",
+    "      Read README.md and report its first heading.",
+    "  └   Bash cat README.md",
+    "  └",
+    "                                                                       12:00 claude-sonnet-5",
+    "    The README opens with the heading Fixture.",
+    "  └ Response:",
+    "      The README opens with the heading Fixture.",
+    "  └ Done (1 tool use · 1.2s)"
+   ],
+   "ink": [
+    "  a aaaaaaa",
+    "      aaaa aaaaaaaaa aaa aaaaaa aaa aaaaa aaaaaaaa",
+    "  a   aaaa aaa aaaaaaaaa",
+    "  a",
+    "                                                                       aaaaa aaaaaaaaaaaaaaa",
+    "    aaa aaaaaa aaaaa aaaa aaa aaaaaaa aaaaaaaa",
+    "  a aaaaaaaaa",
+    "      aaa aaaaaa aaaaa aaaa aaa aaaaaaa aaaaaaaa",
+    "  a aaaa aa aaaa aaa a aaaaa"
+   ]
+  },
+  "scout · crew view, task row gone": {
+   "lines": [
+    "12:00:00 [you → close-note-NNN] ❯ Read README.md and report its first heading.",
+    "  12:00:00 [close-note-NNN] Expanded group (1 call)",
+    "    Bash cat README.md",
+    "      └ # Fixture",
+    "",
+    "The README opens with the heading Fixture.",
+    "",
+    "∙ 1 shell command · ctx +1"
+   ],
+   "ink": [
+    "aaaaaaaa abbb b bbbbbbbbbbbbbba c bbbb bbbbbbbbb bbb bbbbbb bbb bbbbb bbbbbbbb",
+    "  aaaaaaaa acccccccccccccca aaaaaaaa aaaaa aa aaaaa",
+    "    dddd aaa aaaaaaaaa",
+    "      a e eeeeeee",
+    "",
+    "fff ffffff fffff ffff fff fffffff ffffffff",
+    "",
+    "a a aaaaa aaaaaaa a aaa aa"
+   ]
+  },
+  "scout · crew view, task row standing": {
+   "lines": [
+    "12:00:00 [you → reader] ❯ Read README.md and report its first heading.",
+    "  12:00:00 [reader] Expanded group (1 call)",
+    "    Bash cat README.md",
+    "      └ # Fixture",
+    "",
+    "The README opens with the heading Fixture.",
+    "",
+    "∙ 1 shell command · ctx +1"
+   ],
+   "ink": [
+    "aaaaaaaa abbb b bbbbbba c bbbb bbbbbbbbb bbb bbbbbb bbb bbbbb bbbbbbbb",
+    "  aaaaaaaa acccccca aaaaaaaa aaaaa aa aaaaa",
+    "    dddd aaa aaaaaaaaa",
+    "      a e eeeeeee",
+    "",
+    "fff ffffff fffff ffff fff fffffff ffffffff",
+    "",
+    "a a aaaaa aaaaaaa a aaa aa"
+   ]
+  },
+  "scout · task view": {
+   "lines": [
+    "mercury-scout · reader",
+    "<t> · 1 tool use",
+    "",
+    "Read README.md and report its first heading.",
+    "",
+    "Progress",
+    "▸ Bash(cat README.md)",
+    "",
+    "f foreground · m message · space close"
+   ],
+   "ink": [
+    "aaaaaaaaaaaaa b bbbbbb",
+    "bbb b b bbbb bbb",
+    "",
+    "bbbb bbbbbbbbb bbb bbbbbb bbb bbbbb bbbbbbbb",
+    "",
+    "aaaaaaaa",
+    "c cccccccc cccccccccc",
+    "",
+    "b bbbbbbbbbb b b bbbbbbb b bbbbb bbbbb"
+   ]
+  },
+  "scout · caller's rows, running": {
+   "lines": [
+    "  └   Bash cat README.md",
+    "    The README opens with the heading Fixture."
+   ],
+   "ink": [
+    "  a   aaaa aaa aaaaaaaaa",
+    "    aaa aaaaaa aaaaa aaaa aaa aaaaaaa aaaaaaaa"
+   ]
+  },
+  "scout · caller's rows, transcript mode": {
+   "lines": [
+    "  └ Prompt:",
+    "      Read README.md and report its first heading.",
+    "  └   Bash cat README.md",
+    "  └",
+    "                                                                       12:00 claude-sonnet-5",
+    "    The README opens with the heading Fixture.",
+    "  └ Response:",
+    "      The README opens with the heading Fixture.",
+    "  └ Done (1 tool use · 1.2s)"
+   ],
+   "ink": [
+    "  a aaaaaaa",
+    "      aaaa aaaaaaaaa aaa aaaaaa aaa aaaaa aaaaaaaa",
+    "  a   aaaa aaa aaaaaaaaa",
+    "  a",
+    "                                                                       aaaaa aaaaaaaaaaaaaaa",
+    "    aaa aaaaaa aaaaa aaaa aaa aaaaaaa aaaaaaaa",
+    "  a aaaaaaaaa",
+    "      aaa aaaaaa aaaaa aaaa aaa aaaaaaa aaaaaaaa",
+    "  a aaaa aa aaaa aaa a aaaaa"
+   ]
   }
  },
  "tallies": {
@@ -386,6 +590,14 @@
    "launch": 2
   },
   "envelope-21": {
+   "tracker": 1,
+   "launch": 1
+  },
+  "plain": {
+   "tracker": 1,
+   "launch": 1
+  },
+  "scout": {
    "tracker": 1,
    "launch": 1
   }
