@@ -1006,6 +1006,7 @@ import {
   processQueryTool,
   processStartFormFor,
   processStartProbeKind,
+  processStartWaitPatienceMs,
   processTreeEndMethod,
   processUserSource,
   supportsGracefulSigterm,
@@ -1037,6 +1038,11 @@ const PROCESSES: Row[] = [
     name: 'processStartProbeKind',
     answers: stand => [processStartProbeKind(), processStartProbeKind(stand.node)],
     recorded: {"win32":["win32-cim","win32-cim"],"darwin":["posix-ps","posix-ps"],"linux":["linux-proc","linux-proc"],"win32 by process.platform alone":["win32-cim","win32-cim"],"win32 by getPlatform() alone":["linux-proc","linux-proc"]},
+  },
+  {
+    name: 'processStartWaitPatienceMs',
+    answers: stand => [processStartWaitPatienceMs(), processStartWaitPatienceMs(stand.node)],
+    recorded: {"win32":[5000,5000],"darwin":["undefined","undefined"],"linux":["undefined","undefined"],"win32 by process.platform alone":[5000,5000],"win32 by getPlatform() alone":["undefined","undefined"]},
   },
   {
     name: 'availableMemoryReader',
