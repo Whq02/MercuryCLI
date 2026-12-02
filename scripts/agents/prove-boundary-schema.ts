@@ -62,9 +62,10 @@ if (childAt !== -1) {
   const fixture = await startFixtureApi([
     { kind: 'text', text: 'first answer without payload', model, whenBody: 'SCHEMA-LAUNCH' },
     { kind: 'text', text: 'resumed answer without payload', model, whenBody: 'SCHEMA-RESUME' },
+    ...Array.from({ length: 4 }, () => ({ kind: 'text' as const, text: 'still no payload', model, whenBody: 'StructuredOutput repair ' })),
     { kind: 'tool_use', name: 'StructuredOutput', input: { answer: 'validated payload' }, id: 'schema-valid', model, whenBody: 'SCHEMA-VALID' },
     { kind: 'text', text: 'valid done', model, whenBody: 'SCHEMA-VALID' },
-  ])
+  ], { repairAsks: 'script' })
   mkdirSync(process.env.MERCURY_CONFIG_DIR, { recursive: true })
   const home = mkdtempSync(join(process.env.MERCURY_CONFIG_DIR, 'schema-'))
   let checks = 0
@@ -94,7 +95,7 @@ if (childAt !== -1) {
     check('a prose-only continuation fails the original strict contract', resumed.status === 'failed', resumed, 'resumeCrewmateBackground in src/tools/crewmate/resumeCrewmate.ts must restore the stored structuredOutputSpec so a strict run that ends without a StructuredOutput call fails')
     check('the resumed metadata still carries the strict contract', isDeepStrictEqual(resumed.metadata?.structuredOutputSpec, spec), resumed.metadata, 'resumeCrewmateBackground in src/tools/crewmate/resumeCrewmate.ts must pass the stored structuredOutputSpec back into runAgent and keep it in the metadata')
     const first = fixture.messageRequests()[0]?.body as any
-    const second = fixture.messageRequests()[1]?.body as any
+    const second = fixture.messageRequests().find(row => JSON.stringify(row.body).includes('SCHEMA-RESUME'))?.body as any
     check('the same structured-output schema remains available in the fresh process', isDeepStrictEqual(first?.tools.find((row: any) => row.name === 'StructuredOutput')?.input_schema, second?.tools.find((row: any) => row.name === 'StructuredOutput')?.input_schema), undefined, 'the resumed request must offer the StructuredOutput tool with the stored schema; see structuredOutputSpec in src/tools/crewmate/resumeCrewmate.ts')
     const valid = await child('valid')
     check('the same strict continuation accepts a newly validated payload', valid.status === 'completed', valid, 'a resumed strict run that calls StructuredOutput with a payload matching the stored schema must complete; see src/tools/crewmate/resumeCrewmate.ts')

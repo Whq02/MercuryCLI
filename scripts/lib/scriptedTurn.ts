@@ -5,16 +5,16 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { join } from 'node:path'
 import { DIST, MODEL, NODE, PROBE_KEY, bootRunner, bound, childEnv, configKeyOf, isOutcome, type AskHost } from '../daemon/dupline-world.ts'
 import { inputLine, parseFrame, promptRow } from './rows.ts'
-import { HANDOFF_ASK_MARK } from './fixtureApi.ts'
+import { compliantCallBeside, compliantRepairOf, HANDOFF_ASK_MARK } from './fixtureApi.ts'
 
 export type WireBlock = { type: 'text'; text: string } | { type: 'tool_use'; name: string; input: Record<string, unknown> }
 export type SeenResult = { toolUseId: string; text: string; isError: boolean }
 export type ScriptedRequest = { n: number; ask: string; askTexts: string[]; allTexts: string[]; atMs: number; opening: string; step: number; results: SeenResult[]; toolNames: string[]; system: string }
 export type Script = (req: ScriptedRequest) => WireBlock[]
 export type ScriptedFixture = { base: string; requests: ScriptedRequest[]; asks: ScriptedRequest[]; close: () => Promise<void> }
-type ScriptedFixtureOptions = { answerDelayMs?: (req: ScriptedRequest) => number }
+type ScriptedFixtureOptions = { answerDelayMs?: (req: ScriptedRequest) => number; repairAsks?: 'script' }
 
-type Block = { type?: string; text?: string; tool_use_id?: string; content?: unknown; is_error?: unknown }
+type Block = { type?: string; text?: string; tool_use_id?: string; content?: unknown; is_error?: unknown; id?: string; name?: string }
 type Item = { role?: string; content?: unknown }
 
 const textOf = (content: unknown): string =>
@@ -82,6 +82,15 @@ function resultsOf(item: Item | undefined): SeenResult[] {
     .map(p => ({ toolUseId: String(p.tool_use_id ?? ''), text: textOf(p.content), isError: p.is_error === true }))
 }
 
+function continuesASettledRun(items: Item[], index: number): boolean {
+  const item = items[index]!
+  if (!carriesResults(item)) return false
+  const results = (item.content as Block[]).filter(part => part.type === 'tool_result')
+  const before = items[index - 1]
+  const calls = before?.role === 'assistant' && Array.isArray(before.content) ? (before.content as Block[]).filter(part => part.type === 'tool_use') : []
+  return calls.length === 1 && calls[0]!.name === 'StructuredOutput' && results.length === 1 && results[0]!.tool_use_id === calls[0]!.id && results[0]!.is_error !== true
+}
+
 export function describeRequest(body: unknown, n: number): ScriptedRequest {
   const items = Array.isArray((body as { messages?: unknown })?.messages) ? ((body as { messages: Item[] }).messages) : []
   const toolNames = Array.isArray((body as { tools?: unknown })?.tools)
@@ -90,7 +99,7 @@ export function describeRequest(body: unknown, n: number): ScriptedRequest {
   let askIndex = -1
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!
-    if (item.role === 'user' && !carriesResults(item) && askOf(item.content) !== '') {
+    if (item.role === 'user' && askOf(item.content) !== '' && (!carriesResults(item) || continuesASettledRun(items, i))) {
       askIndex = i
       break
     }
@@ -155,6 +164,7 @@ function sseAnswer(n: number, model: string, blocks: WireBlock[]): string {
 export async function startScriptedFixture(script: Script, options: ScriptedFixtureOptions = {}): Promise<ScriptedFixture> {
   const requests: ScriptedRequest[] = []
   const asks: ScriptedRequest[] = []
+  const repairCallIds = new Set<string>()
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     const chunks: Buffer[] = []
     req.on('data', c => chunks.push(c as Buffer))
@@ -177,13 +187,20 @@ export async function startScriptedFixture(script: Script, options: ScriptedFixt
       const described = describeRequest(body, (closing ? asks : requests).length + 1)
       ;(closing ? asks : requests).push(described)
       let blocks: WireBlock[]
+      const repair = closing || options.repairAsks === 'script' ? null : compliantRepairOf(body, repairCallIds)
       if (closing) blocks = [{ type: 'text', text: 'The note for the next session.' }]
+      else if (repair !== null && 'call' in repair) {
+        repairCallIds.add(`toolu_st_${described.n}_0`)
+        blocks = [{ type: 'tool_use', name: 'StructuredOutput', input: repair.call }]
+      } else if (repair !== null) blocks = [{ type: 'text', text: repair.closing === '' ? 'Done.' : repair.closing }]
       else {
         try {
           blocks = script(described)
         } catch (err) {
           blocks = [{ type: 'text', text: `fixture script failed: ${err instanceof Error ? err.message : String(err)}` }]
         }
+        const beside = options.repairAsks === 'script' || blocks.length === 0 || blocks.some(block => block.type !== 'text') ? null : compliantCallBeside(body, blocks.map(block => (block.type === 'text' ? block.text : '')).join(''))
+        if (beside !== null) blocks = [...blocks, { type: 'tool_use', name: 'StructuredOutput', input: beside }]
       }
       const answer = (): void => {
         if (!streaming) {
