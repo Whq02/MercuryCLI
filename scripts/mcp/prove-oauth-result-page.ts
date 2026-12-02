@@ -95,7 +95,7 @@ const base = `http://127.0.0.1:${authority.port}`
 const HOST = `127.0.0.1:${authority.port}`
 
 type Attempt = { name: string; callback: string; state: string; outcome: { said: string } }
-let begin: ((name: string) => Promise<Attempt>) | undefined
+let begin: ((name: string, signal?: AbortSignal) => Promise<Attempt>) | undefined
 let render: typeof import('../../src/platform/network/signInPage.ts').renderSignInPage | undefined
 try {
   render = (await import('../../src/platform/network/signInPage.ts')).renderSignInPage
@@ -104,11 +104,11 @@ try {
 }
 try {
   const { performMCPOAuthFlow } = await import('../../src/integrations/mcp/auth.ts')
-  begin = async name => {
+  begin = async (name, signal) => {
     const port = await freePort()
     const outcome = { said: 'waiting' }
     let address = ''
-    performMCPOAuthFlow(name, { type: 'http', url: `${base}/mcp`, oauth: { callbackPort: port } } as never, (url: string) => { address = url }, undefined, { skipBrowserOpen: true }).then(() => { outcome.said = 'signed in' }, (error: Error) => { outcome.said = error.message })
+    performMCPOAuthFlow(name, { type: 'http', url: `${base}/mcp`, oauth: { callbackPort: port } } as never, (url: string) => { address = url }, signal, { skipBrowserOpen: true }).then(() => { outcome.said = 'signed in' }, (error: Error) => { outcome.said = error.message })
     await until(() => address !== '' || outcome.said !== 'waiting')
     return { name, callback: `http://127.0.0.1:${port}/callback`, state: address === '' ? '' : new URL(address).searchParams.get('state') ?? '', outcome }
   }
@@ -206,6 +206,22 @@ if (begin !== undefined) {
     const refusal = await visitAsTab(hit(attempt, { error: 'access_denied', error_description: 'Account <b>not</b> allowed', state: attempt.state }))
     check("the tab is shown the refusal with the server's word and its description as text, 400", refusal.status === 400 && titleOf(refusal) === 'Refused - linear - Mercury' && refusal.body.includes('<span class="code">access_denied</span><span class="detail">Account &lt;b&gt;not&lt;/b&gt; allowed</span>') && rowOf(refusal, 'Terminal') === 'Sign-in ended; nothing was saved' && refusal.url.endsWith('/done') && ours(refusal, attempt).length === 0, `${refusal.status} ${titleOf(refusal)} ${rowOf(refusal, 'Reason')} ${ours(refusal, attempt).join('; ')}`)
     check('the sign-in ended in Mercury with the same word and description', (await until(() => attempt.outcome.said !== 'waiting')) && attempt.outcome.said === 'OAuth error: access_denied — Account <b>not</b> allowed', attempt.outcome.said)
+    check('once its last page is read the listener is gone', await gone(attempt))
+  }
+}
+
+if (begin !== undefined) {
+  console.log('\n[5] a cancel in Mercury after the code has arrived')
+  {
+    const cancel = new AbortController()
+    const attempt = await begin('linear', cancel.signal)
+    const gate = hold()
+    const tab = visitAsTab(hit(attempt, { code: 'cancelled-code', state: attempt.state }))
+    const asking = await gate.started
+    cancel.abort()
+    gate.release()
+    const page = await tab
+    check('the exchange finished and stored the tokens: the tab says so, 410, and not connected', asking && page.status === 410 && titleOf(page) === 'Sign-in ended - linear - Mercury' && rowOf(page, 'Effect') === 'Credentials were saved by this request' && rowOf(page, 'Terminal') === 'Cancelled in terminal after exchange started; credentials were saved' && wordsOf(page).includes('Close this tab and run /mcp in Mercury to verify or sign out.') && !/Connected|is connected/.test(wordsOf(page)) && ours(page, attempt).length === 0, `${page.status} ${titleOf(page)} | ${rowOf(page, 'Effect')} | ${rowOf(page, 'Terminal')} | ${ours(page, attempt).join('; ')}`)
     check('once its last page is read the listener is gone', await gone(attempt))
   }
 }
