@@ -101,6 +101,9 @@ export async function exchangeCodeForTokens(
       },
       { timeout: EXCHANGE_TIMEOUT_MS, headers: { 'User-Agent': getMercuryUserAgent() } },
     )
+    if (typeof response.data?.access_token !== 'string' || response.data.access_token === '') {
+      throw new Error('Token exchange returned no access token')
+    }
     return response.data
   } catch (error) {
     if (error instanceof AxiosError && error.response?.status === 401) {
