@@ -1,1 +1,9 @@
 prove-red-lane-rolls-back.ts
+prove-fold-killed-at-every-step.ts
+prove-fold-five-lanes.ts
+prove-fold-target-states.ts
+prove-fold-hard-cases.ts
+prove-fold-recovers-at-next-start.ts
+prove-fold-blocked-lane-resolves.ts
+prove-fold-batches.ts
+prove-strict-lanes-carry-and-fold.ts
