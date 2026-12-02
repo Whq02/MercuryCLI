@@ -32,7 +32,7 @@ type World = {
   env: NodeJS.ProcessEnv
 }
 
-export async function makeWorld(label: string, script: ScriptedTurn[]): Promise<World> {
+export async function makeWorld(label: string, script: ScriptedTurn[], options: { repairAsks?: 'script' } = {}): Promise<World> {
   if (!existsSync(DIST)) throw new Error(`no bundle at ${DIST} — build the product first`)
   const dir = mkdtempSync(join(tmpdir(), `${label}-`))
   const config = join(dir, 'config')
@@ -41,7 +41,7 @@ export async function makeWorld(label: string, script: ScriptedTurn[]): Promise<
   mkdirSync(project)
   writeFileSync(join(project, 'README.md'), '# fixture\n')
   seedFirstRun(config, [project])
-  const fixture = await startFixtureApi(script)
+  const fixture = await startFixtureApi(script, options)
   const env: NodeJS.ProcessEnv = {
     HOME: dir,
     PATH: '/usr/bin:/bin:' + dirname(NODE),
