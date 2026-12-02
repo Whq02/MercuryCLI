@@ -3,6 +3,7 @@ import '../lib/hermetic.ts'
 import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { posixFileModesApply } from '../../src/platform/host-os/files.ts'
 import { openFoldRig, shPath, type FoldRig } from './foldRig.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
@@ -143,11 +144,12 @@ try {
       const lane = rig.lane('carrier', { 'name with space.txt': 'spaces\n', 'data.bin': '\u0000\u0001\u0002binary\u00ff\n' })
       removeScratch(join(lane.path, 'old.txt'))
       chmodSync(join(lane.path, 'tool.sh'), 0o755)
+      if (!posixFileModesApply()) rig.git(lane.path, 'update-index', '--chmod=+x', 'tool.sh')
       rig.put(lane.path, 'ignored/cache.txt', 'never tracked\n')
       rig.put(lane.path, 'deep/er/new.txt', 'uncommitted and nested\n')
       const run = await rig.fold(lane)
       const head = rig.head()
-      check('a deletion, an executable bit, a binary file, a name with a space and a nested new file all land', run.verdict?.status === 'landed' && !existsSync(join(rig.root, 'old.txt')) && (statSync(join(rig.root, 'tool.sh')).mode & 0o111) !== 0 && readFileSync(join(rig.root, 'data.bin')).equals(readFileSync(join(lane.path, 'data.bin'))) && existsSync(join(rig.root, 'name with space.txt')) && existsSync(join(rig.root, 'deep/er/new.txt')) && rig.status() === '', `${JSON.stringify(run.verdict)}; tree: ${rig.git(rig.root, 'ls-tree', '-r', head).replaceAll('\n', ' | ')}; status ${JSON.stringify(rig.status())}`)
+      check('a deletion, an executable bit, a binary file, a name with a space and a nested new file all land', run.verdict?.status === 'landed' && !existsSync(join(rig.root, 'old.txt')) && (posixFileModesApply() ? (statSync(join(rig.root, 'tool.sh')).mode & 0o111) !== 0 : rig.git(rig.root, 'ls-tree', head, 'tool.sh').startsWith('100755')) && readFileSync(join(rig.root, 'data.bin')).equals(readFileSync(join(lane.path, 'data.bin'))) && existsSync(join(rig.root, 'name with space.txt')) && existsSync(join(rig.root, 'deep/er/new.txt')) && rig.status() === '', `${JSON.stringify(run.verdict)}; tree: ${rig.git(rig.root, 'ls-tree', '-r', head).replaceAll('\n', ' | ')}; status ${JSON.stringify(rig.status())}`)
       check('an ignored file of the lane is not carried', !rig.gitOk(rig.root, 'cat-file', '-e', `${head}:ignored/cache.txt`) && !existsSync(join(rig.root, 'ignored/cache.txt')), rig.git(rig.root, 'ls-tree', '-r', '--name-only', head).replaceAll('\n', ' '))
       const again = await rig.fold(lane)
       check('folding a lane that has already landed moves nothing', again.verdict?.status === 'landed' && rig.head() === head && rig.status() === '', `${JSON.stringify(again.verdict)}; ref ${head} -> ${rig.head()}`)
