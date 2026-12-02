@@ -69,7 +69,7 @@ export const LEASE_DETAIL_LIMIT = 100
 
 const STORE_BUSY_MS = 5000
 const owned = new Map<string, { route: StoreRoute; holder: LeaseHolder; since: number; heard: Set<string> }>()
-const ended = new Set<string>()
+const ended = new Map<string, string>()
 const crewmateLifetimes = new Map<string, LaneLifetime>()
 let closing = false
 let hooksInstalled = false
@@ -239,13 +239,13 @@ function remember(route: StoreRoute, holder: LeaseHolder): void {
   })
   onSessionSwitch(id => {
     sessionRevision++
+    for (const [key, session] of ended) if (session === id) ended.delete(key)
     for (const [key, entry] of owned) {
-      if (entry.holder.sessionId === id) {
-        ended.delete(key)
-        continue
-      }
-      ended.add(key)
-      void releaseHeldBy(entry.route, entry.holder).catch(error => logForDebugging(`project lease cleanup could not release the ended session: ${String(error)}`))
+      if (entry.holder.sessionId === id) continue
+      ended.set(key, entry.holder.sessionId)
+      void releaseHeldBy(entry.route, entry.holder).then(() => {
+        if (owned.get(key) === entry) owned.delete(key)
+      }).catch(error => logForDebugging(`project lease cleanup could not release the ended session: ${String(error)}`))
     }
   })
 }
