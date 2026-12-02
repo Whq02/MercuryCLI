@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { distBuildInputs } from '../lib/distProvenance.ts'
 import { bootLead, closeWorld, LEAD_MODEL, makeWorld, ROOT, toolResultOf, TURN_MS } from '../crew/crew-world.ts'
@@ -54,7 +54,7 @@ const { buildCrewmateResultEnvelope, formatEnvelopeBlock } = await import('../..
 const { observedLeaseHandoffs, observedMergeVerdict } = await import('../../src/crew/payloads/observed.ts')
 const { renderCrewPayloads, sentPayloads, storedCrewPayloads } = await import('../../src/crew/payloads/contracts.ts')
 const { messageWithPayloads } = await import('../../src/tools/send-message/crewAddress.ts')
-const { buildTool } = await import('../../src/tools/kit/tool.ts')
+const { buildTool, getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 const boardModule = await import('../../src/crew/board/implementation.ts')
 
 type Owner = ReturnType<typeof processOwnerForLane>
@@ -79,6 +79,7 @@ const kindsOf = (payloads: ReadonlyArray<{ kind: string }>): string => payloads.
 const NORMALIZE = 'reconciledChecks and testCheckOf in src/crew/agent-results/normalize.ts; noteObservedTestRun in src/crew/agent-results/observedLedger.ts'
 const SETTLE = 'settledOf, observedPayloadsOf and observedDiagnosticsOf in src/crew/agent-results/observe.ts; noteObservedPayloads in src/crew/agent-results/observedLedger.ts'
 const PASS_ON = 'writtenPayloads, sentPayloads and renderCrewPayloads in src/crew/payloads/contracts.ts; passedOnRecordsOf in src/crew/agent-results/observe.ts'
+const CITED = 'citedSourceOf in src/crew/agent-results/citations.ts'
 
 console.log('── a claimed check is shown with what stands behind it now ──')
 {
@@ -159,6 +160,36 @@ const laneA = 'alanea01'
   const kept = await settleObservedPayloads(agentId)
   const count = (kind: string): number => kept.filter(payload => payload.kind === kind).length
   check('when ten records compete for eight places the verdict and the work\'s own records stay and lease handoffs fall first', kept.length === 8 && count('merge_verdict') === 1 && count('changed_symbols') === 1 && count('test_results') === 4 && count('lease_handoff') === 2, kindsOf(kept), 'withinLimits in src/crew/agent-results/observe.ts')
+}
+
+console.log('\n── a cited line is attached only where the citing agent\'s own Read would run unasked ──')
+{
+  const outside = join(scratch, 'outside-the-project')
+  mkdirSync(outside, { recursive: true })
+  mkdirSync(join(project, 'config'), { recursive: true })
+  writeFileSync(join(outside, 'secret.txt'), 'OUTSIDE-SECRET-1\nOUTSIDE-SECRET-2\n')
+  writeFileSync(join(project, 'src', 'plain.ts'), 'export const PLAIN = 1\n')
+  writeFileSync(join(project, 'src', 'asked.ts'), 'export const ASKED = 1\n')
+  writeFileSync(join(project, 'config', 'denied.key'), 'DENIED-KEY-LINE\n')
+  writeFileSync(join(project, '.env.local'), 'ENV-SECRET=1\n')
+  symlinkSync(join(outside, 'secret.txt'), join(project, 'src', 'leak.ts'))
+  symlinkSync(join(project, 'src', 'plain.ts'), join(project, 'src', 'alias.ts'))
+  const rules = { ...getEmptyToolPermissionContext(), alwaysDenyRules: { session: ['Read(config/**)'] }, alwaysAskRules: { session: ['Read(src/asked.ts)'] } }
+  const report = 'See src/plain.ts:1, src/alias.ts:1, src/leak.ts:1-2, ./.env.local:1, config/denied.key:1, src/asked.ts:1, src/ledger.ts:1-3 and gone.ts:5-0.'
+  type Cited = { path: string; text?: string; unresolved?: string }
+  const citedBy = async (agentId: string, permission: typeof rules): Promise<{ whole: string; at: (path: string) => Cited | undefined; found: boolean }> => {
+    const record = (await settleObservedPayloads(agentId, { text: report, permission })).find(payload => payload.kind === 'cited_source')
+    const citations = (record === undefined || record.kind !== 'cited_source' ? [] : record.citations) as Cited[]
+    return { whole: JSON.stringify(record ?? null), at: path => citations.find(citation => citation.path === path), found: record !== undefined }
+  }
+  const asking = await citedBy('aciter01', rules)
+  check('a line cited in a file of the tree is attached, and so is one reached through a link that stays in the tree', asking.at('src/plain.ts')?.text === 'export const PLAIN = 1' && asking.at('src/alias.ts')?.text === 'export const PLAIN = 1', asking.whole, CITED)
+  check('a link that leaves the tree is judged on its real path: the lines outside are not attached and the citation says why', asking.at('src/leak.ts')?.unresolved?.includes('would have asked first') === true && !asking.whole.includes('OUTSIDE-SECRET'), asking.at('src/leak.ts') ?? asking.whole, CITED)
+  check('a .env file the agent\'s own Read would ask about is not attached', asking.at('.env.local')?.unresolved?.includes('would have asked first') === true && !asking.whole.includes('ENV-SECRET'), asking.at('.env.local') ?? asking.whole, CITED)
+  check('a path under an ask rule is not attached, and one under a deny rule says it is refused', asking.at('src/asked.ts')?.unresolved?.includes('would have asked first') === true && asking.at('config/denied.key')?.unresolved?.includes('is refused') === true && !asking.whole.includes('ASKED = 1') && !asking.whole.includes('DENIED-KEY-LINE'), { asked: asking.at('src/asked.ts'), denied: asking.at('config/denied.key') }, CITED)
+  check('a range that ends in line 0 is passed over and the report\'s other citations stand', asking.found && asking.at('gone.ts') === undefined && asking.at('src/ledger.ts')?.text?.split('\n').length === 3, asking.whole.slice(0, 400), 'citationsIn in src/crew/agent-results/citations.ts')
+  const answering = await citedBy('aciter02', { ...rules, mode: 'sovereign' })
+  check('under a posture that answers its own asks the agent\'s Read runs unasked, so those lines are attached, and a deny still stands', answering.at('.env.local')?.text === 'ENV-SECRET=1' && answering.at('src/asked.ts')?.text === 'export const ASKED = 1' && answering.at('src/leak.ts')?.text === 'OUTSIDE-SECRET-1\nOUTSIDE-SECRET-2' && answering.at('config/denied.key')?.unresolved?.includes('is refused') === true, answering.whole.slice(0, 600), CITED)
 }
 
 console.log('\n── an agent passes on what Mercury observed without writing it ──')
