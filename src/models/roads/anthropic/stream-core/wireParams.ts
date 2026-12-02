@@ -133,7 +133,7 @@ export function wireParamsFor(call: CallState, wire: WireInputs): (context: Retr
       ask: askedToolChoice,
       facts: { model: wire.options.model, thinking: thinkingAsked },
       shapes: {
-        auto: askedToolChoice?.type === 'auto' ? askedToolChoice : askedToolChoice === undefined ? undefined : { type: 'auto' },
+        auto: askedToolChoice?.type === 'auto' ? askedToolChoice : undefined,
         none: { type: 'none' },
         named: name => (askedToolChoice?.type === 'tool' ? askedToolChoice : { type: 'tool', name }),
       },
