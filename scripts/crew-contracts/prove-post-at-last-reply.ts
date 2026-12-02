@@ -192,10 +192,11 @@ console.log('── the store, a seat at a time: what a seat left unread when it
     const made = store.assignCaptain(lead, 'deck', 'cap')
     assert(made.ok, `assignCaptain refused in src/crew/board/store/enrollment.ts: ${JSON.stringify(made)}`)
     const traffic = posted(mate, 'deck-result', 'result', 'DECK-RESULT for the team')
-    check('team traffic that lands while the captain runs is no wake yet', wakesFor(captain.author.agentId).length === 0, store.pendingWakes())
     store.settle(captain)
     store.complete(captain, 'completed')
-    check('a captain that parks with its team\'s traffic unread is woken by it: its standing wait matched while it ran', wakesFor(captain.author.agentId).includes(traffic), { pending: store.pendingWakes(), traffic })
+    check('a captain\'s standing wait starts where it parks: team traffic that names nobody, unread when it parked, starts nothing, as before', traffic !== '' && wakesFor(captain.author.agentId).length === 0, store.pendingWakes())
+    const afterParking = posted(mate, 'deck-later', 'result', 'DECK-RESULT after the captain parked')
+    check('…and the next team post wakes it, as before', wakesFor(captain.author.agentId).join() === afterParking, { pending: store.pendingWakes(), afterParking })
 
     const waiter = seat('await001', 'waiter')
     store.enroll(waiter)
