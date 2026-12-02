@@ -104,13 +104,13 @@ export const inputSchema = lazySchema(() =>
         .optional()
         .describe("With isolation 'worktree': commit ref for a detached, frozen worktree."),
       merge_back: semanticBoolean(z.boolean().optional()).describe(
-        "With isolation 'worktree': true folds the finished lane back onto the branch it was cut from (captured, merged away from the checkout, checked with fold.verifyCmd, landed only when that passes; the result carries the verdict); false keeps the worktree even when fold.auto is on.",
+        "With isolation 'worktree': true folds the finished lane onto the branch it was cut from, landing only when fold.verifyCmd passes (the result carries the verdict); false keeps the worktree even when fold.auto is on.",
       ),
       leases: z.array(z.string()).optional().describe(
-        "Project-relative files, or directories ending in '/', leased to the crewmate before its first turn. With leases it writes inside the repository only under them (strict_leases: false lifts that), and another agent's write to them is refused in every write tool. A path another live holder leases fails the launch, naming the holder.",
+        "Project-relative files, or directories ending in '/', leased to the crewmate before its first turn: it writes in the repository only under them, and another agent's write to them is refused. A path another live holder leases fails the launch, naming the holder.",
       ),
       strict_leases: semanticBoolean(z.boolean().optional()).describe(
-        'true: the crewmate writes inside the repository only where it holds a lease (the default when leases are given). false: its leases protect its files and it may still write elsewhere.',
+        'false: the leases still protect its files, and it may also write elsewhere (default true when leases are given).',
       ),
       cwd: z.string().optional().describe(CWD_PARAM_DESCRIPTION),
       review_receipt: z
