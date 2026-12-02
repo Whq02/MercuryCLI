@@ -142,6 +142,63 @@ try {
   await closeWorld(stopped)
 }
 
+const KEPT = { brief: 'E5-kept-child-brief', parent: 'E5-kept-parent-ask', resume: 'E5-kept-resume-ask', name: 'keeper' }
+const KEPTX = { brief: 'E5-keptx-child-brief', parent: 'E5-keptx-parent-ask', resume: 'E5-keptx-resume-ask', name: 'keeperx' }
+const ANSWER_SCHEMA = { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false }
+const leadTurnsOf = (scene: typeof KEPT, input: Record<string, unknown>): ScriptedTurn[] => [
+  { kind: 'tool_use', name: 'Crewmate', id: `${scene.name}-launch`, input: { description: `${scene.name} helper`, name: scene.name, prompt: scene.brief, ...input }, whenSaid: scene.parent, model: LEAD_MODEL },
+  { kind: 'text', text: `${scene.name}-PARENT-SAW-ONE`, whenSaid: scene.parent, model: LEAD_MODEL },
+  { kind: 'tool_use', name: 'ResumeCrewmate', id: `${scene.name}-resume`, input: { to: scene.name, message: `${scene.name}-SECOND-ASK` }, whenSaid: scene.resume, model: LEAD_MODEL },
+  { kind: 'text', text: `${scene.name}-PARENT-RESUMED`, whenSaid: scene.resume, model: LEAD_MODEL },
+]
+const kept = await makeWorld('crew-yield-edges-kept', [
+  { ...call('e5-kept-yield', outcome('KEPT-FIRST-OUTCOME'), 'KEPT-FIRST-REPORT'), whenSaid: KEPT.brief } as ScriptedTurn,
+  ...Array.from({ length: 3 }, () => ({ kind: 'text' as const, text: 'KEPT-SECOND-PROSE', whenSaid: KEPT.brief })),
+  { ...call('e5-keptx-yield', { answer: 'KEPTX-FIRST-ANSWER' }, 'KEPTX-FIRST-REPORT'), whenSaid: KEPTX.brief } as ScriptedTurn,
+  { ...call('e5-keptx-bad', { wrong: 1 }), whenSaid: KEPTX.brief } as ScriptedTurn,
+  ...Array.from({ length: 6 }, () => ({ kind: 'text' as const, text: 'KEPTX-SECOND-PROSE', whenSaid: KEPTX.brief })),
+  ...leadTurnsOf(KEPT, {}),
+  ...leadTurnsOf(KEPTX, { output_schema: ANSWER_SCHEMA }),
+  ...Array.from({ length: 12 }, () => ({ kind: 'text' as const, text: 'FIXTURE-SPARE-TURN' })),
+], { repairAsks: 'script' })
+const keptSession = bootLead(kept, ['--sovereign', '--session-id', randomUUID()], ['Crewmate', 'ResumeCrewmate'])
+try {
+  console.log('\n── a later run that ends with no accepted call keeps the last accepted outcome ──')
+  type Kept = { status?: unknown; data?: Record<string, unknown>; issues?: unknown; acceptedAt?: unknown; settledAt?: unknown; run?: { ended?: unknown; yielded?: unknown; issues?: unknown } }
+  const keptProjects = join(kept.config, 'projects')
+  const fileOf = (scene: typeof KEPT): Kept | null => {
+    for (const file of existsSync(keptProjects) ? (readdirSync(keptProjects, { recursive: true }) as string[]) : []) {
+      const match = /agent-(a[0-9a-z-]+)\.jsonl$/.exec(file)
+      if (!match || !readFileSync(join(keptProjects, file), 'utf8').includes(scene.brief)) continue
+      const record = join(dirname(join(keptProjects, file)), `${match[1]}.json`)
+      return existsSync(record) ? (JSON.parse(readFileSync(record, 'utf8')) as Kept) : null
+    }
+    return null
+  }
+  const FILE = 'publishCrewmateResult in src/tools/crewmate/run/repair.ts writes the file from the latest run alone; it must keep the last accepted outcome with acceptedAt and say under run how the latest run ended and what it yielded (CrewmateResultFile in src/tools/crewmate/resultFile.ts)'
+  for (const scene of [KEPT, KEPTX]) {
+    keptSession.submit(scene.parent)
+    await keptSession.waitFor(`the lead saw the first run of ${scene.name}`, () => keptSession.stdout().includes(`${scene.name}-PARENT-SAW-ONE`))
+    const first = fileOf(scene)
+    check(`${scene.name}: the first run settles on its accepted call and the file says when it was accepted`, first?.status === 'valid' && typeof first.acceptedAt === 'string' && first.acceptedAt === first.settledAt && first.run?.ended === 'completed' && first.run.yielded === 'valid', `file after the first run: ${JSON.stringify(first)?.slice(0, 500)} — ${FILE}`)
+    keptSession.submit(scene.resume)
+    await keptSession.waitFor(`the lead resumed ${scene.name}`, () => keptSession.stdout().includes(`${scene.name}-PARENT-RESUMED`))
+    const settledAgain = await keptSession.waitFor(`the second run of ${scene.name} settled`, () => fileOf(scene)?.settledAt !== first?.settledAt, 60_000).then(() => true, () => false)
+    const second = fileOf(scene)
+    const yielded = scene === KEPT ? 'missing' : 'invalid'
+    const answer = scene === KEPT ? first?.data?.summary === 'KEPT-FIRST-OUTCOME' && second?.data?.summary === 'KEPT-FIRST-OUTCOME' : second?.data?.answer === 'KEPTX-FIRST-ANSWER'
+    check(`${scene.name}: a second run that ends ${scene === KEPT ? 'on prose with no call' : 'on a call that failed its schema'} leaves the accepted outcome in the file`, settledAgain && second?.status === 'valid' && answer && second.acceptedAt === first?.settledAt && second.settledAt !== first?.settledAt, `settled again: ${settledAgain}; file after the second run: ${JSON.stringify(second)?.slice(0, 600)} — ${FILE}`)
+    check(`${scene.name}: and says how that run ended and that it yielded ${yielded}`, second?.run?.ended === 'completed' && second.run.yielded === yielded && (scene === KEPT ? second.run.issues === undefined : typeof second.run.issues === 'string' && second.run.issues !== '') && second.issues === undefined, `run: ${JSON.stringify(second?.run)}; issues: ${JSON.stringify(second?.issues)} — ${FILE}`)
+  }
+  const resumedResult = toolResultOf(kept, `${KEPTX.name}-resume`)
+  check('the resume that started the second run is answered as before', resumedResult?.isError === false, JSON.stringify(resumedResult)?.slice(0, 300))
+} catch (error) {
+  check('the kept-outcome journey ran to its end', false, String(error))
+} finally {
+  await keptSession.terminate()
+  await closeWorld(kept)
+}
+
 console.log('\n── a road-minted note is not the helper\'s words ──')
 {
   await import('../../src/tools/crewmate/CrewmateTool.tsx')
