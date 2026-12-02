@@ -11,6 +11,8 @@ import type { ContractSource, ResultStatus } from '../structured-output/contract
 
 export type RepairFinalTurn = { forced: true } | { forced: false; why: string }
 
+export type RunEnd = 'completed' | 'stopped' | 'failed'
+
 export type CrewmateResultFile = {
   schema: 1
   agentId: string
@@ -21,6 +23,7 @@ export type CrewmateResultFile = {
   contract?: { source: ContractSource; mode: SchemaMode }
   road: { route: string; model: string; strictArguments: boolean; unconstrainedWhy?: string }
   repair: { turns: number; finalTurn?: RepairFinalTurn }
+  run: { ended: RunEnd }
   payloads: CrewPayload[]
   settledAt: string
 }

@@ -8,7 +8,7 @@ import { errorMessage } from '../../../platform/errors/errors.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../../kit/names/structuredOutput.js'
 import type { StructuredContract } from '../../structured-output/contract.js'
 import { refusalRetryRowOf } from '../refusalRetry.js'
-import { writeCrewmateResultFile, type RepairFinalTurn } from '../resultFile.js'
+import { writeCrewmateResultFile, type RepairFinalTurn, type RunEnd } from '../resultFile.js'
 import { REPAIR_TURNS, repairOwed, repairRowOf, saidTextOf, settleStructuredYield } from '../structuredResult.js'
 import type { ToolPermissionContext } from '../../kit/tool.js'
 import type { CrewmateRun } from './watch.js'
@@ -61,6 +61,7 @@ export async function publishCrewmateResult(args: {
   contract: StructuredContract | undefined
   runRows: readonly Message[]
   repair: RepairLedger
+  ended: RunEnd
   permission: ToolPermissionContext
 }): Promise<void> {
   const { agentId, contract, repair } = args
@@ -77,6 +78,7 @@ export async function publishCrewmateResult(args: {
       ...(contract !== undefined ? { contract: { source: contract.source, mode: contract.mode } } : {}),
       road: { route: routeOfModel(args.model), model: args.model, strictArguments: false },
       repair: { turns: repair.turns, ...(repair.finalTurn !== undefined ? { finalTurn: repair.finalTurn } : {}) },
+      run: { ended: args.ended },
       payloads,
       settledAt: new Date().toISOString(),
     })
