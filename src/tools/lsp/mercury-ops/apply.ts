@@ -158,6 +158,7 @@ export async function applyPrepared(
   const permissionContext = env.context.getAppState().toolPermissionContext
 
   const refusals: string[] = []
+  let leasedOnly = true
   for (const file of files) {
     const abs = uriToFilePath(file.uri)
     const decision = checkWritePermissionForTool(
@@ -167,11 +168,14 @@ export async function applyPrepared(
     )
     const display = displayPathFor(env.cwd, abs)
     if (decision.behavior === 'deny') {
-      refusals.push(isLeaseDenial(decision) ? decision.message : `${display}: denied by a rule`)
+      const leased = isLeaseDenial(decision)
+      leasedOnly &&= leased
+      refusals.push(leased ? decision.message : `${display}: denied by a rule`)
       continue
     }
     if (decision.behavior !== 'allow' && !pathInAllowedWorkingPath(abs, permissionContext) && abs !== env.absolutePath && !modeBypassesPermissions(permissionContext.mode)) {
       if (await env.requestWritePermission?.(abs) !== true) {
+        leasedOnly = false
         refusals.push(`${display}: permission to edit this additional file was not granted`)
       }
     }
@@ -179,7 +183,7 @@ export async function applyPrepared(
   if (refusals.length > 0) {
     const result =
       `Apply refused — nothing written:\n${refusals.map(line => `  ${line}`).join('\n')}\n` +
-      `Approve the requested file edits or adjust permission rules, then apply again.`
+      (leasedOnly ? 'Apply again once the paths above are free.' : 'Approve the requested file edits or adjust permission rules, then apply again.')
     return {
       output: {
         result,
