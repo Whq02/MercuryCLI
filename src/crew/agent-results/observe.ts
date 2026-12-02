@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { parseOwnerKey, type OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import { processOwnerForLane } from '../../engine/run-owner/resolveOwner.js'
@@ -83,16 +83,28 @@ async function changedSymbolsOf(owner: OwnerKey, changed: readonly ChangedFile[]
   return observedChangedSymbols({ receipts: [...receipts], base: null, files })
 }
 
-function diagnosticsOf(changed: readonly ChangedFile[]): ObservedPayload<'diagnostics'> | null {
+async function writtenAt(path: string): Promise<number | null> {
+  try {
+    return (await stat(path)).mtimeMs
+  } catch (error) {
+    if (isENOENT(error)) return null
+    throw error
+  }
+}
+
+async function diagnosticsOf(changed: readonly ChangedFile[]): Promise<ObservedPayload<'diagnostics'> | null> {
   const errors = new Map<string, DiagnosticFact>()
   const servers = new Set<string>()
   const unchecked: string[] = []
   let checked = 0
   for (const file of changed) {
     const reports = publishedReportsFor(file.absolute)
-    const fresh = reports.filter(report => report.sinceWrite)
+    if (reports.length === 0) continue
+    const written = await writtenAt(file.absolute)
+    if (written === null) continue
+    const fresh = reports.filter(report => report.sinceWrite && report.at >= Math.floor(written))
     if (fresh.length === 0) {
-      if (reports.length > 0) unchecked.push(file.path)
+      unchecked.push(file.path)
       continue
     }
     checked++
@@ -105,7 +117,7 @@ function diagnosticsOf(changed: readonly ChangedFile[]): ObservedPayload<'diagno
       }
     }
   }
-  return checked === 0 ? null : observedDiagnostics({ servers: [...servers].sort(), errors: [...errors.values()], checked, unchecked })
+  return checked === 0 && unchecked.length === 0 ? null : observedDiagnostics({ servers: [...servers].sort(), errors: [...errors.values()], checked, unchecked })
 }
 
 function withinLimits(payloads: ObservedPayload[]): ObservedPayload[] {
