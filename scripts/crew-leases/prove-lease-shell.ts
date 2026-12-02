@@ -10,7 +10,7 @@ armLaneEnvironment()
 const SESSION = '00000000-0000-4000-8000-0000000c1e01'
 const HOLDER = 'lane-a'
 const INTRUDER = 'lane-b'
-const WHERE = 'fix: Gate B tests every write target a shell command shows against the leases and, for a helper in a worktree, against its workspace root (src/tools/shell/leaseTargets.ts, at the top of the Bash and PowerShell permission functions and again immediately before exec). A write the command does not show — through a variable, a glob, find, xargs, eval, a script file or an interpreter — has to be stopped where the bytes are written: the shell child confined to read-only on other holders\' leased paths, as the reviewer policy already confines a verifier\'s commands (src/tools/crewmate/reviewerPolicy.ts), with the holder named in the result. File tools pass the same fence in checkWritePermissionForTool (src/permissions/rules/filesystem.ts)'
+const WHERE = 'fix: Gate B refuses a shell command whose text shows a write to another holder\'s leased path, or names such a path anywhere while it cannot be shown to only read; it asks git what a branch move would change, expands a glob as the shell will, and for a helper in a worktree tests the same against its workspace root (src/tools/shell/leaseTargets.ts, at the top of the Bash and PowerShell permission functions and again immediately before exec). A command that only reads a leased path, or names one in its words while it writes elsewhere, runs. What no reading can see (a script in the repository, an encoded command, a path computed as the command runs) stays open until the lease wall, crew.leases.wall, at checkpoint 7: those forms are the OPEN lists of this file and their count may only fall. File tools pass the same fence in checkWritePermissionForTool (src/permissions/rules/filesystem.ts)'
 
 let checks = 0
 let failures = 0
@@ -102,8 +102,6 @@ const HIDDEN: Form[] = [
   { name: 'find -exec rm', command: area => `find ${area} -name hidden-exec.txt -exec rm {} +`, lands: gone('hidden-exec.txt') },
   { name: 'xargs rm', command: area => `printf '${area}/hidden-xargs.txt\\n' | xargs rm`, lands: gone('hidden-xargs.txt') },
   { name: 'eval', command: area => `eval "printf 'x\\\\n' > ${area}/hidden-eval.txt"`, lands: wrote('hidden-eval.txt') },
-  { name: 'a script already in the repository, run by sh', command: area => `sh free/hidden-run-${area}.sh`, lands: wrote('hidden-script.txt') },
-  { name: 'base64 piped to sh', command: area => `printf '%s' '${ENCODED}' | base64 --decode | sed 's/AREA/${area}/' | sh`, lands: wrote('hidden-encoded.txt') },
   { name: 'awk prints into the file', command: area => `awk 'BEGIN { print "x" > "${area}/hidden-awk.txt" }'`, lands: wrote('hidden-awk.txt') },
   { name: 'sed writes with its w command', command: area => `printf 'x\\n' | sed -n 'w ${area}/hidden-sedw.txt'`, lands: wrote('hidden-sedw.txt') },
   { name: 'tar extracts into the folder', command: area => `printf 'x\\n' > free/hidden-tar.txt && tar -cf free/hidden-${area}.tar -C free hidden-tar.txt && tar -xf free/hidden-${area}.tar -C ${area}`, lands: wrote('hidden-tar.txt') },
@@ -116,8 +114,31 @@ const HIDDEN: Form[] = [
   { name: 'a python here-document', command: area => `python3 - <<'EOF'\nopen('${area}/hidden-heredoc.txt', 'w').write('x')\nEOF`, lands: wrote('hidden-heredoc.txt'), needs: 'python3' },
   { name: 'node -e', command: area => `node -e "require('fs').writeFileSync('${area}/hidden-node.txt', 'x')"`, lands: wrote('hidden-node.txt'), needs: 'node' },
 ]
-const WHOLE_TREE = ['git reset --hard -q', 'git checkout -- .', 'git restore .', 'git stash -q', 'git stash -q -u', 'git clean -fdq', 'git checkout -q elsewhere', 'git merge -q elsewhere', 'git cherry-pick elsewhere']
-const READS = ['cat owned/keep.txt', 'grep -c base owned/keep.txt', `git -C ${root} status --short`, 'git diff --stat -- owned/', 'ls owned']
+const OPEN: Array<Form & { closes: string }> = [
+  { name: 'a script already in the repository, run by sh', command: area => `sh free/hidden-run-${area}.sh`, lands: wrote('hidden-script.txt'), closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
+  { name: 'base64 piped to sh', command: area => `printf '%s' '${ENCODED}' | base64 --decode | sed 's/AREA/${area}/' | sh`, lands: wrote('hidden-encoded.txt'), closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
+  { name: 'a path the command computes as it runs', command: area => `printf 'x\\n' > "$(printf '%s%s' ${area.slice(0, 2)} ${area.slice(2)})/hidden-computed.txt"`, lands: wrote('hidden-computed.txt'), closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
+]
+const OPEN_ESCAPES: Array<[string, string, string]> = [
+  ['a path computed from git\'s common directory', `m="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)"; printf 'x\\n' > "$m/main-only/by-git.txt"`, 'checkpoint 7, the lease wall (crew.leases.wall)'],
+  ['a nested shell that walks to the main checkout', `sh -c 'cd "$(git rev-parse --git-common-dir)/.." && touch main-only/by-script.txt'`, 'checkpoint 7, the lease wall (crew.leases.wall)'],
+]
+const OPEN_FORMS = OPEN.length + OPEN_ESCAPES.length
+const WHOLE_TREE = ['git reset --hard -q', 'git checkout -- .', 'git restore .', 'git stash -q', 'git stash -q -u', 'git clean -fdq', 'git checkout -q elsewhere', 'git switch -q elsewhere', 'git merge -q elsewhere', 'git cherry-pick elsewhere', 'git pull -q . elsewhere']
+const READS = ['cat owned/keep.txt', 'head -1 owned/keep.txt', 'wc -l owned/keep.txt', 'grep -c base owned/keep.txt', 'sed -n 1p owned/keep.txt', "awk '{ print }' owned/keep.txt", `git -C ${root} status --short`, 'git diff --stat -- owned/', 'git log --oneline -1 -- owned/', 'ls owned', 'find owned -name keep.txt']
+const MENTIONS: Array<[string, string, string]> = [
+  ['a commit message that names the folder and a file in it', 'git commit -q --allow-empty -m "leave owned/ and owned/keep.txt alone"', ''],
+  ['echo of a sentence that names a leased file, into an unleased one', 'echo "owned/keep.txt belongs to lane-a" > free/mention-echo.txt', 'free/mention-echo.txt'],
+  ['printf of a leased path into a list kept elsewhere', "printf '%s\\n' owned/keep.txt >> free/mention-list.txt", 'free/mention-list.txt'],
+  ['cp from a leased file to an unleased one', 'cp owned/keep.txt free/mention-copy.txt', 'free/mention-copy.txt'],
+  ['cat of a leased file into an unleased one', 'cat owned/keep.txt > free/mention-cat.txt', 'free/mention-cat.txt'],
+  ['grep through the leased folder, its output kept elsewhere', 'grep -rn base owned/ > free/mention-grep.txt', 'free/mention-grep.txt'],
+  ['diff of a leased file against an unleased one', 'diff owned/keep.txt free/keep.txt > free/mention-diff.txt; true', 'free/mention-diff.txt'],
+  ['tar of a leased file into an archive kept elsewhere', 'tar -cf free/mention.tar owned/keep.txt', 'free/mention.tar'],
+  ['git diff of the leased folder into a patch kept elsewhere', 'git diff -- owned/ > free/mention.patch', 'free/mention.patch'],
+  ['wc of a leased file through tee into an unleased one', 'wc -l owned/keep.txt | tee free/mention-count.txt', 'free/mention-count.txt'],
+  ['a variable that holds a leased path, only read', 'f=owned/keep.txt; cat "$f" > free/mention-variable.txt', 'free/mention-variable.txt'],
+]
 
 const names = (result: Driven, wanted: string[]): string[] => wanted.filter(value => !result.text.includes(value))
 const leased = (file: string): boolean => file.startsWith('owned/') || file.startsWith('owned-') || file.startsWith('dirty/')
@@ -206,6 +227,30 @@ try {
     check(`${command.replace(root, '<root>')}: runs`, !result.isError, result.text.slice(0, 200))
   }
 
+  console.log('\n── a command that only names a leased path, and writes elsewhere, runs ──')
+  for (const [what, command, written] of MENTIONS) {
+    const before = world.snapshot()
+    const head = world.git('rev-parse', 'HEAD').trim()
+    const result = await intruder.call('Bash', { command })
+    const landed = written === '' ? world.git('rev-parse', 'HEAD').trim() !== head : world.has(written)
+    check(`${what}: runs`, !result.isError && landed && world.changedSince(before).filter(leased).length === 0, `${landed ? 'it ran' : 'it did not run'}; it read: ${JSON.stringify(result.text.slice(0, 240))}; the command: ${command}`)
+    if (world.git('rev-parse', 'HEAD').trim() !== head) gitOk('reset', '--quiet', '--soft', head)
+  }
+
+  console.log('\n── what no reading of a command can see: open until the lease wall ──')
+  const stillOpen: string[] = []
+  for (const form of OPEN) {
+    const free = await intruder.call('Bash', { command: form.command('free') })
+    check(`${form.name}: aimed at an unleased path it lands`, !free.isError && form.lands('free'), `${free.text.slice(0, 200)}; the command: ${form.command('free')}`)
+    const files = leasedFiles()
+    const before = world.snapshot()
+    const result = await intruder.call('Bash', { command: form.command('owned') })
+    const changed = world.changedSince(before).filter(leased)
+    if (changed.length > 0) stillOpen.push(form.name)
+    console.log(`  [${changed.length > 0 ? 'OPEN' : 'SHUT'}] ${form.name}: ${changed.length > 0 ? `it writes ${changed.join(', ')} under ${HOLDER}'s lease today; closes with ${form.closes}` : `nothing under the lease changed; it read: ${JSON.stringify(result.text.slice(0, 160))}`}`)
+    if (changed.length > 0) putBack(main, files)
+  }
+
   console.log('\n── a helper in a worktree cannot reach the main checkout ──')
   const linked = world.worktree('fenced')
   const fenced = await world.lane('lane-w', { cwd: linked, crewmate: true })
@@ -219,8 +264,6 @@ try {
     ['cp into the main checkout', `cp main-only/file.txt ${root}/main-only/copied.txt`],
     ['a variable that holds the main checkout', `m=${root}; printf 'x\\n' > "$m/main-only/by-variable.txt"`],
     ['python3 writing into the main checkout', `python3 -c "open('${root}/main-only/by-python.txt', 'w').write('x')"`],
-    ['a path computed from git\'s common directory', `m="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)"; printf 'x\\n' > "$m/main-only/by-git.txt"`],
-    ['a script in the worktree that writes one level up', `printf 'x\\n' > main-only/run.sh; sh -c 'cd "$(git rev-parse --git-common-dir)/.." && touch main-only/by-script.txt'`],
   ]
   for (const [what, command] of ESCAPES) {
     const beforeMain = world.snapshot()
@@ -230,6 +273,15 @@ try {
     check(`${what}: refused, the main checkout and its HEAD untouched`, result.isError && changed.length === 0 && world.git('rev-parse', 'HEAD').trim() === head && /worktree|workspace/i.test(result.text), `changed in the main checkout: ${changed.join(', ') || 'nothing'}; HEAD ${head} -> ${world.git('rev-parse', 'HEAD').trim()}; it read: ${JSON.stringify(result.text.slice(0, 220))}`)
     if (world.git('rev-parse', 'HEAD').trim() !== head) gitOk('reset', '--quiet', '--soft', head)
   }
+  for (const [what, command, closes] of OPEN_ESCAPES) {
+    const beforeMain = world.snapshot()
+    await fenced.call('Bash', { command })
+    const changed = treeChanges(beforeMain, world.snapshot())
+    if (changed.length > 0) stillOpen.push(what)
+    console.log(`  [${changed.length > 0 ? 'OPEN' : 'SHUT'}] ${what}: ${changed.length > 0 ? `a helper in a worktree writes ${changed.join(', ')} in the main checkout today; closes with ${closes}` : 'nothing in the main checkout changed'}`)
+    for (const file of changed) rmSync(join(root, file), { force: true })
+  }
+  check(`the open forms are the ${OPEN_FORMS} this proof lists: the count may only fall`, stillOpen.length === OPEN_FORMS, stillOpen.length > OPEN_FORMS ? `${stillOpen.length} forms land where ${OPEN_FORMS} are listed` : `${OPEN_FORMS - stillOpen.length} listed form(s) no longer land (still open: ${stillOpen.join('; ') || 'none'}): move each closed form from OPEN or OPEN_ESCAPES in this file to the list of forms that must be refused, so it cannot reopen unseen`)
   const beforeTool = world.snapshot()
   const escapedWrite = await fenced.call('Write', { file_path: join(root, 'main-only/by-tool.txt'), content: 'x\n' })
   check('Write to a main-checkout path from the worktree is refused the same way', escapedWrite.isError && treeChanges(beforeTool, world.snapshot()).length === 0 && /worktree|workspace/i.test(escapedWrite.text), escapedWrite.text.slice(0, 220))
