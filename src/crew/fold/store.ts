@@ -82,17 +82,19 @@ type RuntimeStatement = Statement & { finalize?: () => void }
 type RuntimeDatabase = { exec(sql: string): unknown; prepare(sql: string): RuntimeStatement; close(): unknown }
 
 function finalizingStatements(raw: RuntimeDatabase): Database {
-  const open = new Set<RuntimeStatement>()
+  const kept = new Map<string, RuntimeStatement>()
   return {
     exec: sql => raw.exec(sql),
     prepare: sql => {
+      const known = kept.get(sql)
+      if (known !== undefined) return known
       const statement = raw.prepare(sql)
-      open.add(statement)
+      kept.set(sql, statement)
       return statement
     },
     close: () => {
-      for (const statement of open) statement.finalize?.()
-      open.clear()
+      for (const statement of kept.values()) statement.finalize?.()
+      kept.clear()
       return raw.close()
     },
   }
