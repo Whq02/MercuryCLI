@@ -114,6 +114,10 @@ export async function* handleStopHooks(
       confirmCitedFacts(answer)
     }
 
+    if (yielded !== undefined && answer === undefined) {
+      return { blockingErrors: settlement, preventContinuation: false }
+    }
+
     const turnId = readToolCallChain(toolUseContext)?.key ?? ''
     const prepared = await prepareHooks(
       'turn.answer',
