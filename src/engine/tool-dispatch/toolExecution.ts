@@ -63,6 +63,9 @@ import { POWERSHELL_TOOL_NAME } from '../../tools/kit/names/powershell.js'
 import { McpAuthError, McpToolCallError } from '../../integrations/mcp/client.js'
 import { createProgressMessage, turnCutOf, turnCutResultText } from '../messages/messages.js'
 import { ambientRound, closeRound, openRoundCall, recordToolCall, repeatedResultPointer, toolResultBlockOf, withResultContent } from './loopGuard.js'
+import { withActingLeaseHolder } from '../../crew/leases/door.js'
+import { getInitialSettings } from '../../platform/settings/settings.js'
+import { getScratchpadDir } from '../../permissions/rules/filesystem.js'
 
 
 export type MessageUpdateLazy<M = Message> = {
@@ -352,7 +355,11 @@ export async function* runToolUse(
   }
 
   const updates = new Stream<MessageUpdateLazy>()
-  runTransactionBody({ tool, toolUse, toolUseID, roundHandle, rawInput, assistantMessage, canUseTool, toolUseContext, push: update => updates.enqueue(update) }).then(
+  withActingLeaseHolder(
+    toolUseContext.agentId,
+    () => runTransactionBody({ tool, toolUse, toolUseID, roundHandle, rawInput, assistantMessage, canUseTool, toolUseContext, push: update => updates.enqueue(update) }),
+    { requireOwned: getInitialSettings().crew?.leases?.requireOwned === true, scratchpad: () => getScratchpadDir(toolUseContext.agentId) },
+  ).then(
     () => updates.done(),
     (error: unknown) => updates.error(error),
   )

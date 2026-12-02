@@ -1,4 +1,3 @@
-import { getOwnerContext, withOwnerContext } from '../../engine/run-owner/ownerContext.js'
 import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
 import { serveStdio, type CallToolResult, type Transport } from '../mcp-shapes/sdk.js'
 import { z } from 'zod/v4'
@@ -7,14 +6,35 @@ import { logMCPDebug } from '../../platform/logs/errorLog.js'
 import type { McpServerConfig } from '../mcp-shapes/mcpServerRecords.js'
 import { renderTui } from './renderTuiTool.js'
 import { getOriginalCwd, getSessionProjectDir } from '../../boot/process-state/processState.js'
-import { describeProjectLeases, projectLeaseHolder, releaseProjectLeases, takeProjectLeases, type LeaseHolder } from '../../crew/leases/door.js'
+import { getStartingCwd } from '../../platform/files/cwd.js'
+import { actingLeaseHolder, describeProjectLeases, listProjectLeases, projectLeaseHolder, releaseProjectLeases, takeProjectLeases, transferProjectLeases, workspaceViewOf, type LeaseHolder } from '../../crew/leases/door.js'
+import { observedLeaseHandoffs } from '../../crew/payloads/observed.js'
+import { renderCrewPayloads } from '../../crew/payloads/contracts.js'
 
-export function withMercuryLeaseHolder<T>(agentId: string | undefined, invoke: () => T): T {
-  return withOwnerContext({ leaseHolder: projectLeaseHolder(agentId) }, invoke)
+const SESSION_DIRECTOR = 'main'
+
+async function boardSeatOf(agentOrName: string): Promise<{ agent: string; name: string } | undefined> {
+  const { swarmStore } = await import('../../crew/board/seam.js')
+  return swarmStore(false)?.seats().find(seat => seat.agent === agentOrName || seat.name === agentOrName)
 }
 
-function leaseHolder(): LeaseHolder {
-  return getOwnerContext()?.leaseHolder ?? projectLeaseHolder()
+async function leaseHolder(): Promise<LeaseHolder> {
+  const holder = { ...actingLeaseHolder() }
+  holder.seat ??= (await boardSeatOf(holder.agentId))?.name
+  if (holder.seat === undefined) delete holder.seat
+  return holder
+}
+
+async function receivingHolder(root: string, to: string, sessionId: string | undefined, actor: LeaseHolder): Promise<LeaseHolder> {
+  if (sessionId !== undefined && sessionId !== actor.sessionId) {
+    const known = (await listProjectLeases(root, { sessionId, agentId: to }))[0]?.holder
+    if (known === undefined) throw new Error(`agent ${to} of session ${sessionId} holds no lease in this repository, so its process is not known here: it takes one lease first (lease_take), then the handoff lands`)
+    return known
+  }
+  const seat = await boardSeatOf(to)
+  const holder = projectLeaseHolder(seat?.agent ?? to)
+  if (seat !== undefined) holder.seat = seat.name
+  return holder
 }
 
 export const MERCURY_SERVER_NAME = 'mercury'
@@ -60,7 +80,7 @@ function errorResult(text: string): CallToolResult {
 }
 
 function projectRoot(): string {
-  return getSessionProjectDir() ?? getOriginalCwd()
+  return workspaceViewOf(getSessionProjectDir() ?? getOriginalCwd(), getStartingCwd())
 }
 
 export async function createMercuryServer(): Promise<{
@@ -78,13 +98,13 @@ export async function createMercuryServer(): Promise<{
     {
       capabilities: { tools: {} },
       instructions:
-        'In-process tools: file and directory leases (take, list, release; another live holder is named and refused) ' +
+        'In-process tools: file and directory leases (take, list, release, transfer; a path another live holder leases is refused in every write tool, naming the holder) ' +
         'and TUI capture (render_tui). Prefer lease tools over Bash when agents share files.',
     },
   )
 
-  const holderShape = z.object({ sessionId: z.string(), agentId: z.string(), pid: z.number(), procStart: z.string().optional() })
-  const leaseShape = z.object({ path: z.string(), acquiredAt: z.string(), holder: holderShape })
+  const holderShape = z.object({ sessionId: z.string(), agentId: z.string(), pid: z.number(), procStart: z.string().optional(), seat: z.string().optional() })
+  const leaseShape = z.object({ path: z.string(), acquiredAt: z.string(), holder: holderShape, epoch: z.number().optional() })
   const holderSummaryShape = z.object({ holder: holderShape, count: z.number(), under: z.string() })
 
   sdkServer.registerTool(
@@ -92,13 +112,13 @@ export async function createMercuryServer(): Promise<{
     {
       title: 'Take project file leases',
       description:
-        'Take project-relative paths for this session and agent: files, or a directory with a trailing slash, which is one lease covering everything under it. Live holders are named and refused. Released via lease_release or when the holder ends.',
+        'Take project-relative paths for this session and agent: files, or a directory with a trailing slash, which is one lease covering everything under it. While you hold a path no other agent can write it with any tool. Live holders are named and refused. Released via lease_release, handed over via lease_transfer, or ended with the holder.',
       inputSchema: z.object({ paths: z.array(z.string()).min(1).describe('Project-relative files or "/"-suffixed directories (no globs).') }),
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
     async ({ paths }): Promise<CallToolResult> => {
       try {
-        return jsonResult(await takeProjectLeases(projectRoot(), paths, leaseHolder()))
+        return jsonResult(await takeProjectLeases(projectRoot(), paths, await leaseHolder()))
       } catch (e) {
         return errorResult(`lease_take failed: ${errorMessage(e)}`)
       }
@@ -124,11 +144,52 @@ export async function createMercuryServer(): Promise<{
     },
     async ({ paths, agentId, all }): Promise<CallToolResult> => {
       try {
-        const holder = leaseHolder()
+        const holder = actingLeaseHolder()
         const result = await releaseProjectLeases(projectRoot(), holder, paths ?? undefined, { agentId: agentId ?? undefined, all: all ?? undefined })
         return structuredJsonResult({ ok: true, ...(all ? {} : { agentId: agentId ?? holder.agentId }), released: result.released > 0 })
       } catch (e) {
         return errorResult(`lease_release failed: ${errorMessage(e)}`)
+      }
+    },
+  )
+
+  sdkServer.registerTool(
+    'lease_transfer',
+    {
+      title: 'Hand file leases to another agent',
+      description:
+        'Hand leases you hold to another agent in one step: no moment in which the paths are free, and the receiver is told. Paths are spelled as lease_list shows them. Session director may pass fromAgentId to move another agent’s leases.',
+      inputSchema: z.object({
+        paths: z.array(z.string()).min(1).describe('Leased project-relative paths, as lease_list shows them.'),
+        toAgentId: z.string().min(1).describe('The receiving agent: its agent id or its crew board name.'),
+        toSessionId: z.string().min(1).nullish().describe('The receiver’s session (default own).'),
+        fromAgentId: z.string().min(1).nullish().describe('Director only: the agent whose leases move.'),
+        commitSha: z.string().regex(/^[0-9a-f]{7,64}$/).nullish().describe('The commit that carries the work handed over, when there is one.'),
+      }),
+      outputSchema: z.object({
+        ok: z.boolean(),
+        paths: z.array(z.string()),
+        fromAgent: z.string(),
+        toAgent: z.string(),
+        generation: z.number(),
+        payloads: z.array(z.record(z.string(), z.unknown())),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async ({ paths, toAgentId, toSessionId, fromAgentId, commitSha }): Promise<CallToolResult> => {
+      try {
+        const actor = actingLeaseHolder()
+        if (fromAgentId != null && fromAgentId !== actor.agentId && actor.agentId !== SESSION_DIRECTOR) throw new Error('only the session director can hand over another agent’s leases')
+        const root = projectRoot()
+        const from = fromAgentId == null || fromAgentId === actor.agentId ? actor : projectLeaseHolder((await boardSeatOf(fromAgentId))?.agent ?? fromAgentId)
+        const to = await receivingHolder(root, toAgentId, toSessionId ?? undefined, actor)
+        const moved = await transferProjectLeases(root, paths, from, to)
+        if (!moved.ok) return errorResult(`lease_transfer failed: ${moved.message}`)
+        const payloads = observedLeaseHandoffs({ record: `lease generation ${moved.generation}`, paths: moved.paths, fromAgent: from.agentId, toAgent: moved.to.agentId, commitSha: commitSha ?? null })
+        const value = { ok: true, paths: moved.paths, fromAgent: from.agentId, toAgent: moved.to.agentId, generation: moved.generation, payloads }
+        return { content: [{ type: 'text', text: `${JSON.stringify({ ...value, payloads: undefined }, null, 2)}\n${renderCrewPayloads(payloads)}` }], structuredContent: value }
+      } catch (e) {
+        return errorResult(`lease_transfer failed: ${errorMessage(e)}`)
       }
     },
   )

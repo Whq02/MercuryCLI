@@ -1,3 +1,4 @@
+import type { LeaseRefusal } from '../../crew/leases/door.js'
 import type { ContentBlockParam } from '../../engine/message-shapes/wire.js'
 
 export const EXTERNAL_PERMISSION_MODES = ['default', 'dontAsk', 'implement', 'sovereign'] as const
@@ -49,6 +50,7 @@ type ReasonPayloads = {
   asyncAgent: { reason: string }
   workingDir: { reason: string }
   safetyCheck: { reason: string; operatorOnly: boolean }
+  lease: { reason: string; refusal: LeaseRefusal }
   other: { reason: string }
   bypassedAsk: { mode: PermissionMode; road: BypassedAskRoad; reason: PermissionDecisionReason }
 }

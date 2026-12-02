@@ -62,6 +62,8 @@ export function decodeDecisionReasonFromWire(value: unknown): PermissionDecision
     case 'workingDir':
     case 'other':
       return untouchedWhen(typeof value.reason === 'string', value)
+    case 'lease':
+      return untouchedWhen(typeof value.reason === 'string' && isRecord(value.refusal) && typeof value.refusal.message === 'string', value)
     case 'guard':
       return untouchedWhen(typeof value.reason === 'string' && typeof value.guard === 'string', value)
     case 'safetyCheck':
