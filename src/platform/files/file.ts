@@ -293,11 +293,6 @@ function guardedDirectWriteSync(target: string, content: string | Buffer, encodi
 
 type Publish = (target: string, write: () => void) => void
 
-let beforeAtomicRenameHookForProofs: ((path: string) => void) | null = null
-export function _setBeforeAtomicRenameHookForProofs(hook: ((path: string) => void) | null): void {
-  beforeAtomicRenameHookForProofs = hook
-}
-
 function publishUnderLease(target: string, write: () => void): void {
   writeUnderLease([target], write)
 }
@@ -358,7 +353,6 @@ function atomicWrite(
       writeFileSync(temp, content, { encoding, flag: 'wx', mode: currentMode ?? options?.mode, flush: true })
       if (currentMode !== undefined) chmodSync(temp, currentMode)
       phase = 'rename'
-      beforeAtomicRenameHookForProofs?.(target)
       publish(target, () => renameWithWin32RetrySync(temp, target))
     } catch (error) {
       logForDebugging(`atomic write failed for ${target} at ${phase}: ${String(error)}`, { level: 'error' })
