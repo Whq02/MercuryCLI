@@ -23,8 +23,12 @@ export interface NormalizeInput {
   permission?: ToolPermissionContext
 }
 
+export function proseForCaller(prose: string): string {
+  return withoutRecordHeads(prose).replace(/<(\/?)envelope\b/g, '<$1(prose) envelope')
+}
+
 const said = (text: string, clip: number): string => {
-  const collapsed = withoutRecordHeads(text.replace(/\s+/g, ' ').trim())
+  const collapsed = proseForCaller(text.replace(/\s+/g, ' ').trim())
   return collapsed.length > clip ? `${collapsed.slice(0, clip)}…` : collapsed
 }
 const saidEach = (items: readonly string[] | undefined, clip: number): string[] => (items ?? []).slice(0, DECLARED_ITEMS).map(item => said(item, clip)).filter(item => item !== '')
