@@ -93,8 +93,9 @@ export function compliantRepairOf(body: unknown, fixtureCallIds: ReadonlySet<str
   const items = Array.isArray(request?.messages) ? request.messages : []
   const last = items.at(-1)
   if (last?.role !== 'user') return null
-  if (Array.isArray(last.content) && (last.content as RepairBlock[]).some(block => block.type === 'tool_result' && fixtureCallIds.has(String(block.tool_use_id)))) return { closing: reportBefore(items) }
-  if (!textsOfItem(last).some(text => text.trimStart().startsWith(REPAIR_ASK_HEAD))) return null
+  const spoken = textsOfItem(last).filter(text => !text.trimStart().startsWith('<system-reminder>'))
+  if (Array.isArray(last.content) && (last.content as RepairBlock[]).some(block => block.type === 'tool_result' && fixtureCallIds.has(String(block.tool_use_id)))) return spoken.length > 0 ? null : { closing: reportBefore(items) }
+  if (!spoken.some(text => text.trimStart().startsWith(REPAIR_ASK_HEAD))) return null
   const call = smallestCallOf(request, reportBefore(items))
   return call === null ? null : { call }
 }
