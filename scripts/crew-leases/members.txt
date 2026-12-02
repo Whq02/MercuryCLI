@@ -7,3 +7,11 @@ prove-lease-strict.ts
 prove-lease-store-faults.ts
 prove-lease-concurrent-identity.ts
 prove-lease-registry-walk.ts
+prove-lease-rows-shell.ts
+prove-lease-rows-shell-closing.ts
+prove-lease-rows-git.ts
+prove-lease-rows-fence.ts
+prove-lease-rows-store.ts
+prove-lease-rows-gate.ts
+prove-lease-rows-pinned.ts
+prove-lease-rows-tools.ts
