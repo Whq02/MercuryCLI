@@ -13,6 +13,7 @@ const NO_STRUCTURED_YIELD = `no structured yield: the crewmate never called ${ST
 const FAILED_STRUCTURED_YIELD = `the last ${STRUCTURED_OUTPUT_TOOL_NAME} call failed schema validation`
 
 export const REPAIR_TURNS = 2
+export const FORCED_REFUSALS = 3
 
 const REPAIR_HEAD = `${STRUCTURED_OUTPUT_TOOL_NAME} repair`
 const SCHEMA_ISSUE_WORDS_CAP = 300
@@ -273,6 +274,19 @@ export function yieldAskStands(messages: readonly Message[]): boolean {
   if (tail.some(row => sendsOn(row) && !(row.type === 'user' && row.isCompactSummary === true))) return false
   const accepted = acceptedYieldIds(tail)
   return !(responsesOf(messages).at(-1) ?? []).some(row => yieldBlocksOf(row).some(block => block.type === 'tool_use' && block.name === STRUCTURED_OUTPUT_TOOL_NAME && block.id !== undefined && accepted.has(block.id)))
+}
+
+export function refusedYieldsSinceAsk(messages: readonly Message[]): number {
+  const turn = messages.slice(messages.findLastIndex(isRepairRow) + 1)
+  const calls = new Set(turn.flatMap(yieldBlocksOf).flatMap(block => (block.type === 'tool_use' && block.name === STRUCTURED_OUTPUT_TOOL_NAME && block.id !== undefined ? [block.id] : [])))
+  let refused = 0
+  for (const row of turn) {
+    if (row.type !== 'user' || !Array.isArray(row.message.content)) continue
+    for (const block of row.message.content) {
+      if (block.type === 'tool_result' && block.is_error === true && calls.has(block.tool_use_id)) refused++
+    }
+  }
+  return refused
 }
 
 export function answerOf(messages: readonly Message[], contract: Pick<StructuredContract, 'source'> | undefined, model: string | undefined, completed = true): string {

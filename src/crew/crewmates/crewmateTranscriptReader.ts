@@ -145,6 +145,10 @@ function yieldWordsOf(response: ResponseView | null, results: readonly unknown[]
   return yieldAnswerOf({ texts: response.texts, own: response.own, summary: crewmateOutcomeOf(call.input)?.summary.trim() ?? '' }).join('\n')
 }
 
+function holdsToolResult(block: unknown): boolean {
+  return block !== null && typeof block === 'object' && (block as { type?: unknown }).type === 'tool_result'
+}
+
 function turnRow<T extends { type?: unknown }>(row: T): row is T & Message {
   return row.type === 'user' || row.type === 'assistant' || row.type === 'attachment'
 }
@@ -155,20 +159,24 @@ function failedEntry(entry: RawEntry): boolean {
   return Array.isArray(content) && content.some(block => block !== null && typeof block === 'object' && (block as { type?: unknown }).type === 'text' && startsWithApiErrorPrefix(String((block as { text?: unknown }).text ?? '')))
 }
 
+const NO_SIDECAR = { source: 'built-in', model: undefined } as const
+
 function contractBeside(file: string): { source: ContractSource; model: string | undefined } {
+  if (!file.endsWith('.jsonl')) return NO_SIDECAR
   try {
     const sidecar = JSON.parse(readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8')) as { model?: unknown; structuredOutputSpec?: { source?: unknown } } | null
     const source = sidecar?.structuredOutputSpec?.source
     return { source: source === 'dispatch' || source === 'agent-definition' ? source : 'built-in', model: typeof sidecar?.model === 'string' ? sidecar.model : undefined }
   } catch (error) {
     passedOver(error)
-    return { source: 'built-in', model: undefined }
+    return NO_SIDECAR
   }
 }
 
 type RawEntry = {
   type?: unknown
   timestamp?: unknown
+  isMeta?: unknown
   isApiErrorMessage?: unknown
   roadNote?: unknown
   attachment?: { type?: unknown }
@@ -222,6 +230,12 @@ export async function readCrewmateTranscript(
   const seenUsageIds = new Set<string>()
   const seenToolUseIds = new Set<string>()
   let end: CrewmateTranscriptEnd = OPEN_END
+  let helperEnd = end
+  let mercuryRow = false
+  const mark = (next: CrewmateTranscriptEnd): void => {
+    end = next
+    if (!mercuryRow) helperEnd = next
+  }
   let repairing = false
   let response: ResponseView | null = null
 
@@ -229,14 +243,15 @@ export async function readCrewmateTranscript(
     repairing = repairTurnAfter(repairing, e)
     const msg = e.message
     const content = msg?.content
+    mercuryRow = e.type === 'user' && e.isMeta === true && !(Array.isArray(content) && content.some(holdsToolResult))
     if (e.type === 'user') {
-      end = OPEN_END
+      mark(OPEN_END)
       const yielded = Array.isArray(content) ? yieldWordsOf(response, content) : null
       response = null
       const cutOf = (text: string): void => {
         const cut = turnCutOfText(text)
         if (cut === null) return
-        end = cut.kind === 'operator' ? STOPPED_END : { kind: 'cut', words: turnCutResultText(cut).replace(/^Cut off/, 'cut off') }
+        mark(cut.kind === 'operator' ? STOPPED_END : { kind: 'cut', words: turnCutResultText(cut).replace(/^Cut off/, 'cut off') })
       }
       if (typeof content === 'string') cutOf(content)
       if (prompt === undefined && typeof content === 'string') {
@@ -268,11 +283,11 @@ export async function readCrewmateTranscript(
           }
         }
       }
-      if (yielded !== null && (repairing || yielded !== '') && end === OPEN_END) end = COMPLETED_END
+      if (yielded !== null && (repairing || yielded !== '') && end === OPEN_END) mark(COMPLETED_END)
       continue
     }
     if (e.type === 'attachment' && e.attachment?.type === 'queued_command') {
-      end = OPEN_END
+      mark(OPEN_END)
       response = null
       continue
     }
@@ -337,14 +352,14 @@ export async function readCrewmateTranscript(
         }
       }
     }
-    if (apiError) end = FAILED_END
-    else if (opensCall) end = OPEN_END
-    else if (spoke) end = COMPLETED_END
+    if (apiError) mark(FAILED_END)
+    else if (opensCall) mark(OPEN_END)
+    else if (spoke) mark(COMPLETED_END)
   }
 
   const launched = contractBeside(file)
   const turnRows: Message[] = entries.filter(turnRow).filter(entry => !(entry.type === 'assistant' && failedEntry(entry)))
-  const report = reportOf(turnRows, { source: launched.source }, launched.model, end.kind === 'completed').blocks.join('\n')
+  const report = reportOf(turnRows, { source: launched.source }, launched.model, helperEnd.kind === 'completed').blocks.join('\n')
   const finalText = report === '' ? undefined : report
 
   return {
