@@ -10,7 +10,7 @@ import type { MCPServerConnection } from '../../../integrations/mcp-shapes/mcpSe
 import { defaultCrewmateEffort } from '../../../crew/agents/crewmateDefaults.js'
 import { createFileStateCacheWithSizeLimit } from '../../../platform/files/fileStateCache.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
-import { getOutcomeBoundStructuredOutputTool, getSchemaBoundStructuredOutputTool } from '../../structured-output/StructuredOutputTool.js'
+import { getSchemaBoundStructuredOutputTool } from '../../structured-output/StructuredOutputTool.js'
 import type { PermissionMode } from '../../../permissions/rules/permissionMode.js'
 import { recordAtRunStart } from '../../../crew/crewmates/crewmateRecord.js'
 import { swarmBrief } from '../../../crew/board/seam.js'
@@ -91,7 +91,7 @@ export function crewmateToolsOf({ availableTools, swarm, mcp, structuredOutputSp
   }
 
   if (structuredOutputSpec !== undefined) {
-    const bound = structuredOutputSpec.source === 'built-in' ? getOutcomeBoundStructuredOutputTool(structuredOutputSpec.schema) : getSchemaBoundStructuredOutputTool(structuredOutputSpec.schema)
+    const bound = getSchemaBoundStructuredOutputTool(structuredOutputSpec.schema)
     if (bound.ok) {
       tools = [...tools.filter(t => t.name !== bound.tool.name), bound.tool]
     } else {

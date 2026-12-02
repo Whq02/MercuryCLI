@@ -5,8 +5,6 @@ import { compileJsonSchema, formatSchemaIssues } from '../../platform/json-schem
 import { buildTool, type Tool, type ToolDef, type ToolInputJSONSchema } from '../kit/tool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../kit/names/structuredOutput.js'
-import { crewmateCloseNoteOf } from '../../crew/agent-results/closeNote.js'
-import { crewmateOutcomeOf } from './crewmateOutcome.js'
 import { conformEnumCase } from './enumCase.js'
 
 export { STRUCTURED_OUTPUT_TOOL_NAME }
@@ -87,14 +85,6 @@ export const StructuredOutputTool = buildTool({
   },
 } satisfies ToolDef<InputSchema, Output>)
 
-const outcomeRows: Pick<Tool, 'userFacingName' | 'renderToolResultMessage'> = {
-  userFacingName: input => (crewmateOutcomeOf(input) !== undefined ? '' : STRUCTURED_OUTPUT_TOOL_NAME),
-  renderToolResultMessage(output, _progress, options) {
-    const declared = crewmateOutcomeOf((options as { input?: unknown } | undefined)?.input)
-    return declared !== undefined ? React.createElement(Text, { dimColor: true }, crewmateCloseNoteOf(declared)) : React.createElement(Text, null, String(output))
-  },
-}
-
 export class SchemaMismatchError extends Error {
   constructor(message: string) {
     super(message)
@@ -131,16 +121,5 @@ export function getSchemaBoundStructuredOutputTool(jsonSchema: object): SchemaBo
   }
   const result: SchemaBoundResult = { ok: true, tool }
   schemaBoundCache.set(jsonSchema, result)
-  return result
-}
-
-const outcomeBoundCache = new WeakMap<object, SchemaBoundResult>()
-
-export function getOutcomeBoundStructuredOutputTool(jsonSchema: object): SchemaBoundResult {
-  const cached = outcomeBoundCache.get(jsonSchema)
-  if (cached !== undefined) return cached
-  const bound = getSchemaBoundStructuredOutputTool(jsonSchema)
-  const result: SchemaBoundResult = bound.ok ? { ok: true, tool: { ...bound.tool, ...outcomeRows } } : bound
-  outcomeBoundCache.set(jsonSchema, result)
   return result
 }
