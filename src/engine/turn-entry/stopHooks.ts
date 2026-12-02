@@ -38,6 +38,7 @@ export async function* handleStopHooks(
   toolUseContext: ToolUseContext,
   querySource: QuerySource | undefined,
   stopHookActive?: boolean,
+  said?: string,
 ): AsyncGenerator<Message, StopHookOutcome> {
   if (querySource === 'side_question') {
     return { blockingErrors: [], preventContinuation: false }
@@ -106,7 +107,7 @@ export async function* handleStopHooks(
 
   try {
     const lastAssistant = getLastAssistantMessage(allMessages)
-    const extracted = lastAssistant ? extractTextContent(lastAssistant.message.content, '\n').trim() : ''
+    const extracted = said !== undefined ? said.trim() : lastAssistant ? extractTextContent(lastAssistant.message.content, '\n').trim() : ''
     const answer = extracted.length > 0 ? extracted : undefined
 
     if (!bare && answer !== undefined && !toolUseContext.abortController.signal.aborted && assistantMessages.length > 0) {

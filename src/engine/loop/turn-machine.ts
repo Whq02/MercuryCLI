@@ -3,6 +3,7 @@ import { FRESH_OVERFLOW_EPISODE } from '../compaction/overflowRecovery.js'
 import type { ToolUseContext } from '../../tools/kit/tool.js'
 import type { SystemPrompt } from '../system-prompt/systemPromptType.js'
 import type {
+  AssistantMessage,
   Message,
 } from '../message-shapes/message.js'
 import {
@@ -52,6 +53,7 @@ export type TurnParams = {
   maxTurns?: number
   skipCacheWrite?: boolean
   deps?: TurnLoopDeps
+  settledAnswer?: (response: readonly AssistantMessage[], results: readonly Message[]) => string | undefined
 }
 
 export async function* runEventCore(
