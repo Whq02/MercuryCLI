@@ -545,12 +545,14 @@ console.log('\n── the mode a contract takes ──')
 console.log('\n── a default helper\'s outcome is drawn as 1.1.2 drew its close note ──')
 {
   const NOTE = 'the rows a view draws for a helper bound to the built-in outcome pass through closeNoteRowsOf in src/crew/crewmates/crewmateTranscriptReader.ts: the crew view in src/screen/tasks/useCrewmateTranscript.ts by the contract\'s source in the sidecar beside the transcript (contractSourceBeside), the caller\'s rows in src/tools/crewmate/rows.tsx by the source on the progress row (src/tools/crewmate/foregroundExecution.tsx writes it). An accepted outcome call becomes the text savedCloseNoteOf writes in src/screen/messages/savedCloseNote.ts, which the reader beside it draws. The tallies leave that call out: countsAsToolUse in src/engine/tasks/local-agent/crewmateTask.tsx, read by the tracker there and by countToolUses in src/tools/crewmate/crewmateLifecycle.ts. The recording of 1.1.2 is scripts/crew-contracts/fixtures/close-note-1.1.2.json, drawn by scripts/crew-contracts/close-note-drawings.ts'
-  type Drawing = { lines: string[]; ink: string[]; inks?: string[] }
+  type Drawing = { lines: string[]; ink: string[]; inks?: string[]; rawCallPainted?: boolean }
   type Given = { summary: string; unresolved: string[]; recommendedNextAction: string; checks: string[] }
   type Drawn = { places: Record<string, Drawing>; tallies: Record<string, { tracker: number; launch: number }>; given?: Record<string, Given> }
   const GONE = 'crew view, task row gone'
   const TOLD = 'caller\'s rows, transcript mode'
-  const PLACES = [GONE, 'crew view, task row standing', 'task view', 'caller\'s rows, running', TOLD]
+  const STANDING = 'crew view, task row standing'
+  const WATCHED = 'crew view, the call lands while it is watched'
+  const PLACES = [GONE, STANDING, 'task view', 'caller\'s rows, running', TOLD]
   const PROSE = 'The README opens with the heading Fixture.'
   const CLOSE = 'close note — The heading is Fixture.'
   const recorded = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures', 'close-note-1.1.2.json'), 'utf8')) as Drawn
@@ -579,6 +581,7 @@ console.log('\n── a default helper\'s outcome is drawn as 1.1.2 drew its clo
     const off = ([['outcome', 'envelope'], ['outcome-alone', 'envelope-alone']] as const).filter(([now, then]) => !same(was(then, place), at(now, place)) || JSON.stringify(at(now, place)?.inks) !== JSON.stringify(at(then, place)?.inks))
     check(`a default helper in the ${place}: its outcome is drawn as 1.1.2 drew the close note, with words beside the call and with none`, off.length === 0, `${off.map(([now, then]) => `${now}: ${apart(was(then, place), at(now, place))}`).join(' | ')} — ${NOTE}`)
   }
+  check('a call that lands while its helper is watched: the prose the view has painted gains its note, and no frame holds the raw call', same(was('envelope', STANDING), at('outcome', WATCHED)) && at('outcome', WATCHED)?.rawCallPainted === false, `${apart(was('envelope', STANDING), at('outcome', WATCHED))}; the raw call was painted: ${at('outcome', WATCHED)?.rawCallPainted} — the list keeps a row it has drawn while its uuid stands (areMessagePropsEqual in src/screen/messages/Message.tsx), so a row that gains a note takes a derived uuid in closeNoteRowsOf — ${NOTE}`)
 
   const tally = (name: string): string => JSON.stringify(drawn.tallies[name])
   const counted = JSON.stringify(recorded.tallies.envelope)
@@ -648,6 +651,8 @@ console.log('\n── a default helper\'s outcome is drawn as 1.1.2 drew its clo
     check('the projection touches a built-in helper\'s rows alone: under a caller\'s schema, a definition\'s, or no contract it hands back the rows it was given', ['dispatch', 'agent-definition', undefined].every(source => project(run, source) === run), PROJECTION)
     const projected = project(run, 'built-in')
     check('an accepted call and its result leave the rows and the note joins the words of that response', projected.length === 2 && textsOf(projected).length === 1 && textsOf(projected)[0]!.startsWith('THE-REPORT\n\n') && noteFile.savedCloseNoteIn(textsOf(projected)[0]!).declared?.summary === 'THE-SUMMARY' && textsOf(run).join('|') === 'THE-REPORT|tool_use StructuredOutput|tool_result', `${JSON.stringify(textsOf(projected)).slice(0, 400)}; the rows given read ${JSON.stringify(textsOf(run))} — ${PROJECTION}`)
+    const uuidOf = (row: unknown): unknown => (row as { uuid?: unknown }).uuid
+    check('the row that gains the note takes a new uuid, the same one every time, and every other row keeps its own', uuidOf(projected[1]) !== uuidOf(run[1]) && typeof uuidOf(projected[1]) === 'string' && uuidOf(project(run, 'built-in')[1]) === uuidOf(projected[1]) && projected[0] === run[0], `${String(uuidOf(run[1]))} -> ${String(uuidOf(projected[1]))} — ${PROJECTION}`)
     const waiting = project(run.slice(0, 3), 'built-in')
     check('a call whose result has not landed is drawn as nothing, neither a raw row nor a note', waiting.length === 2 && textsOf(waiting).join('|') === 'THE-REPORT', `${JSON.stringify(textsOf(waiting))} — ${PROJECTION}`)
     const turnedDown = [...run.slice(0, 3), answer('y1', '<tool_use_error>Output does not match the required schema: /outcome: must be equal to one of the allowed values</tool_use_error>', true)]

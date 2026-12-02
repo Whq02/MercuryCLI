@@ -8,6 +8,7 @@ import { decodeTranscriptBuffer } from '../../sessions/fabric/transcriptDecode.j
 import { startsWithApiErrorPrefix } from '../../engine/requests/apiErrorPrefix.js'
 import type { ApiUsage } from '../../engine/message-shapes/wire.js'
 import { turnCutOfText, turnCutResultText } from '../../engine/message-shapes/turnCut.js'
+import { deriveUUID } from '../../engine/message-shapes/identity.js'
 import { getTokenCountFromUsage } from '../../engine/context-window/tokenUsage.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../../tools/kit/names/structuredOutput.js'
@@ -391,14 +392,17 @@ export async function contractSourceBeside(file: string): Promise<ContractSource
 }
 
 type DrawnBlock = { type?: unknown; id?: unknown; name?: unknown; input?: unknown; text?: unknown; tool_use_id?: unknown; is_error?: unknown }
-type DrawnRow = { type?: unknown; message?: { id?: unknown; content?: unknown } }
+type DrawnRow = { type?: unknown; uuid?: unknown; message?: { id?: unknown; content?: unknown } }
 type RowsHeld<T, M extends DrawnRow> = { of: (row: T) => M; with: (row: T, message: M) => T }
 
 const drawnBlocksOf = (row: DrawnRow): DrawnBlock[] => {
   const content = row.message?.content
   return Array.isArray(content) ? (content as DrawnBlock[]) : []
 }
+const CLOSE_NOTE_INDEX = 0x7c000
 const withDrawnBlocks = <M extends DrawnRow>(row: M, content: DrawnBlock[]): M => ({ ...row, message: { ...row.message, content } }) as M
+const withNotedBlocks = <M extends DrawnRow>(row: M, content: DrawnBlock[]): M =>
+  ({ ...withDrawnBlocks(row, content), ...(typeof row.uuid === 'string' ? { uuid: deriveUUID(row.uuid as Parameters<typeof deriveUUID>[0], CLOSE_NOTE_INDEX) } : {}) }) as M
 const lastTextIn = (blocks: readonly DrawnBlock[]): number => blocks.findLastIndex(block => block.type === 'text')
 const withNoteAt = (blocks: readonly DrawnBlock[], at: number, note: string): DrawnBlock[] => blocks.map((block, n) => (n === at ? { ...block, text: `${String(block.text)}\n\n${note}` } : block))
 
@@ -433,6 +437,7 @@ export function closeNoteRowsOf<T, M extends DrawnRow>(rows: T[], source: Contra
     }
     let kept: DrawnBlock[] = []
     let moved = false
+    let noteHere = false
     for (const block of blocks) {
       const outcome = block.type === 'tool_use' && block.name === STRUCTURED_OUTPUT_TOOL_NAME && accepted.get(block.id) !== false ? crewmateOutcomeOf(block.input) : undefined
       if (outcome === undefined) {
@@ -445,12 +450,17 @@ export function closeNoteRowsOf<T, M extends DrawnRow>(rows: T[], source: Contra
       const note = savedCloseNoteOf(outcome)
       const response = message.message?.id
       const before = response === undefined ? -1 : out.findLastIndex(earlier => of(earlier).type === 'assistant' && of(earlier).message?.id === response && lastTextIn(drawnBlocksOf(of(earlier))) >= 0)
-      if (lastTextIn(kept) >= 0) kept = withNoteAt(kept, lastTextIn(kept), note)
-      else if (before >= 0) out[before] = put(out[before]!, withDrawnBlocks(of(out[before]!), withNoteAt(drawnBlocksOf(of(out[before]!)), lastTextIn(drawnBlocksOf(of(out[before]!))), note)))
-      else kept.push({ type: 'text', text: note })
+      if (lastTextIn(kept) >= 0) {
+        kept = withNoteAt(kept, lastTextIn(kept), note)
+        noteHere = true
+      } else if (before >= 0) {
+        out[before] = put(out[before]!, withNotedBlocks(of(out[before]!), withNoteAt(drawnBlocksOf(of(out[before]!)), lastTextIn(drawnBlocksOf(of(out[before]!))), note)))
+      } else {
+        kept.push({ type: 'text', text: note })
+      }
     }
     if (!moved) out.push(row)
-    else if (kept.length > 0) out.push(put(row, withDrawnBlocks(message, kept)))
+    else if (kept.length > 0) out.push(put(row, noteHere ? withNotedBlocks(message, kept) : withDrawnBlocks(message, kept)))
   }
   return out
 }

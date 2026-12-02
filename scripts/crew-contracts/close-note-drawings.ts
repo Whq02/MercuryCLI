@@ -23,7 +23,7 @@ await import(`${R}/src/tools/crewmate/CrewmateTool.js`)
 const { default: instances } = await import(`${R}/src/screen/renderer/instances.js`)
 const { renderToString } = await import(`${R}/src/screen/renderer/staticRender.js`)
 const { Box, Text } = await import(`${R}/src/screen/themedRenderer.js`)
-const { AppStateProvider, getDefaultAppState } = await import(`${R}/src/screen/app-state/AppState.js`)
+const { AppStateProvider, getDefaultAppState, useSetAppState } = await import(`${R}/src/screen/app-state/AppState.js`)
 const { ThemeProvider } = await import(`${R}/src/screen/theme/ThemeProvider.js`)
 const { KeybindingSetup } = await import(`${R}/src/screen/keys/KeybindingProviderSetup.js`)
 const { TerminalSizeContext } = await import(`${R}/src/screen/renderer/elements/TerminalSizeContext.js`)
@@ -56,6 +56,7 @@ type Source = 'built-in' | 'dispatch'
 type Note = { summary: string; findings: string[]; unresolved: string[]; recommendedNextAction: string; checks: string[] }
 type Variant = { rows: Row[]; source?: Source; places: readonly string[]; height?: number; given?: Note }
 const GONE = 'crew view, task row gone'
+const WATCHED = 'crew view, the call lands while it is watched'
 const FIVE = [GONE, 'crew view, task row standing', 'task view', 'caller\'s rows, running', 'caller\'s rows, transcript mode'] as const
 
 const BRIEF = 'Read README.md and report its first heading.'
@@ -86,7 +87,7 @@ const SAVED: Record<string, Variant> = {
   'envelope-21': { rows: [...HEAD, said('resp-2', `${PROSE}\n\n${saved(TWENTY_ONE)}`, 'end_turn')], places: [GONE] },
 }
 const YIELDED: Record<string, Variant> = {
-  outcome: { rows: [...HEAD, said('resp-2', PROSE), ...yielded({ outcome: 'done', ...NOTE })], source: 'built-in', places: FIVE },
+  outcome: { rows: [...HEAD, said('resp-2', PROSE), ...yielded({ outcome: 'done', ...NOTE })], source: 'built-in', places: [...FIVE, WATCHED] },
   'outcome-alone': { rows: [...HEAD, ...yielded({ outcome: 'done', ...NOTE })], source: 'built-in', places: FIVE },
   repaired: { rows: [...HEAD, said('resp-2', PROSE), called('resp-2', 'yield-1', { outcome: 'finished', ...NOTE }), result('yield-1', REFUSAL, true), ...yielded({ outcome: 'done', ...NOTE }, 'resp-3', 'yield-2')], source: 'built-in', places: [GONE, 'task view', 'caller\'s rows, running', 'caller\'s rows, transcript mode'] },
   'outcome-25': { rows: [...HEAD, said('resp-2', PROSE), ...yielded({ outcome: 'done', ...MANY })], source: 'built-in', places: [GONE], given: MANY },
@@ -99,7 +100,7 @@ const VARIANTS: Record<string, Variant> = SAVED_ONLY ? SAVED : { ...SAVED, ...YI
 const PROBE_CSI = /\x1b\[(?:[<>=][0-9;]*[a-zA-Z]|\?[0-9;]*\$p|\?[0-9;]*u|[0-9;]*c|6n)/g
 const WIDTH_PROBE_WRITE = /\x1b7.*\x1b\[6n/s
 const LETTERS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
-type Drawing = { lines: string[]; ink: string[]; inks: string[] }
+type Drawing = { lines: string[]; ink: string[]; inks: string[]; rawCallPainted?: boolean }
 function drawn(height: number, ansi?: string, from?: string): Drawing {
   const emu = new AnsiEmulator(W, height, true)
   if (ansi !== undefined) emu.feed(ansi.replace(/\n/g, '\r\n'))
@@ -151,6 +152,35 @@ async function crewView(variant: Variant, taskRow: boolean): Promise<Drawing> {
   }
 }
 
+async function crewViewWatched(variant: Variant): Promise<Drawing> {
+  const agentId = nextId()
+  const all = stamped(agentId, variant.rows)
+  const call = all.findIndex(row => row.type === 'assistant' && ((row.message as { content: Row[] }).content[0]!.name === 'StructuredOutput'))
+  const file = crewmateTranscriptFile({ taskId: agentId, local: undefined }, hosted)!
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file.replace(/\.jsonl$/, '.meta.json'), JSON.stringify({ agentType: 'mercury-crew', description: 'reader', structuredOutputSpec: { schema: { type: 'object' }, mode: 'permissive', source: variant.source } }))
+  writeFileSync(file, encodeSeedTranscript(all.slice(0, call), hosted.sessionId))
+  const row = { id: agentId, type: 'local_agent', status: 'completed', description: 'reader', agentId, agentType: 'mercury-crew', prompt: BRIEF, startTime: 1, endTime: 100, isBackgrounded: true, retain: true, messages: [] as Row[] }
+  let setState: ((update: (prev: Row) => Row) => void) | undefined
+  const Grab = (): null => {
+    setState = useSetAppState()
+    return null
+  }
+  const state = { ...getDefaultAppState(), viewingCrewmateTaskId: agentId, tasks: { [agentId]: row } }
+  const view = await mountOffscreen(wrap(h(React.Fragment, null, h(Grab), h(TranscriptSwap, { lead: h(Text, null, 'LEAD-FALLBACK'), tools, commands: [], screen: 'prompt' })), state, 30), W, 30)
+  try {
+    await waitFor(() => view.screen().includes(PROSE), 4000)
+    await settle(200)
+    setState!(prev => ({ ...prev, tasks: { ...(prev.tasks as Row), [agentId]: { ...row, messages: all.slice(call) } } }))
+    await waitFor(() => view.screen().includes('close note'), 3000).catch(() => undefined)
+    await settle(200)
+    const stdout = [...(instances as Map<{ writes?: string[] }, unknown>).keys()].find(key => Array.isArray(key.writes))!
+    return { ...drawn(30, undefined, '[you'), rawCallPainted: stdout.writes!.join('').includes('StructuredOutput') }
+  } finally {
+    view.unmount()
+  }
+}
+
 function trackerOf(agentId: string, variant: Variant): unknown {
   const tracker = createProgressTracker(variant.source === 'built-in')
   for (const message of stamped(agentId, variant.rows)) updateProgressFromMessage(tracker, message.type === 'assistant' ? { ...message, message: { ...(message.message as Row), usage: undefined } } : message, undefined, tools)
@@ -190,6 +220,7 @@ try {
       places[`${name} · ${place}`] =
         place === GONE ? await crewView(variant, false)
         : place === FIVE[1] ? await crewView(variant, true)
+        : place === WATCHED ? await crewViewWatched(variant)
         : place === FIVE[2] ? await taskView(variant)
         : await nested(variant, place === FIVE[4])
     }
