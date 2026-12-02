@@ -90,9 +90,13 @@ try {
 
   console.log('\n── leases end with the lane ──')
   runs[0]!.abort()
-  await new Promise(resolve => setTimeout(resolve, 300))
+  let listedAfter = await other.call('mcp__mercury__lease_list', {})
+  for (let waited = 0; listedAfter.text.includes('mine/') && waited < 5000; waited += 25) {
+    await new Promise(resolve => setTimeout(resolve, 25))
+    listedAfter = await other.call('mcp__mercury__lease_list', {})
+  }
   const afterRun = await edit(other, 'mine/file.ts')
-  check('when the strict lane\'s run ends its leases end with it, and the other helper\'s write lands', !afterRun.isError && world.get('mine/file.ts').includes("'lane-o'"), afterRun.text.slice(0, 300))
+  check('when the strict lane\'s run ends its leases end with it, and the other helper\'s write lands', !listedAfter.text.includes('mine/') && !afterRun.isError && world.get('mine/file.ts').includes("'lane-o'"), `lease_list: ${listedAfter.text.slice(0, 200)}; edit: ${afterRun.text.slice(0, 300)}`)
 } finally {
   for (const run of runs) run.abort()
   await world.close()
