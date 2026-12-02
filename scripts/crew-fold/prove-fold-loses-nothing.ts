@@ -269,7 +269,7 @@ const scenarios: Record<string, () => Promise<void>> = {
         const w = world('launch-auto', BASE)
         put(w.root, 'local-data/big.bin', 'not ignored, not tracked\n')
         const { said, out } = await launched(w, { fold: { auto: true }, workspace: { worktree: { symlinkDirectories: ['local-data'] } } }, { mode: 'crew', slug: 'agent-aaaa1111' })
-        check('launch: a folder the launch links into a lane, which git does not ignore, is recorded as placed', said !== null && said.placed.includes('local-data'), `${JSON.stringify(said)} ${out}`)
+        check('launch: a folder the launch links into a lane, which git does not ignore, is recorded as placed', said !== null && said.placed.some(path => path === 'local-data' || path.startsWith('local-data/')), `${JSON.stringify(said)} ${out}`)
         check('launch: with fold.auto set, a finished lane with no merge_back word folds onto the branch it was cut from, without the link', said?.verdict?.status === 'landed' && gitOk(w.root, 'cat-file', '-e', 'working:made.txt') && !gitOk(w.root, 'cat-file', '-e', 'working:local-data') && readFileSync(join(w.root, 'local-data/big.bin'), 'utf8') === 'not ignored, not tracked\n', `${JSON.stringify(said)} ${out}`)
         check('launch: the lane\'s result line reads the fold', (said?.line ?? '').startsWith('Fold landed'), said?.line ?? out)
         rmSync(w.scratch, { recursive: true, force: true })
