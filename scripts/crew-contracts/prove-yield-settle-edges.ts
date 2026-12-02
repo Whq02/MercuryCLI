@@ -141,6 +141,73 @@ try {
   await closeWorld(board)
 }
 
+const PLAIN_BRIEF = 'E5-plain-child-brief'
+const PLAIN_PARENT = 'E5-plain-parent-ask'
+const plain = await makeWorld('crew-yield-edges-plain', [
+  { kind: 'stream', blocks: [{ type: 'text', deltas: ['PLAIN-HELPER-LAST-REPLY'] }], gapMs: 900, whenSaid: PLAIN_BRIEF } as ScriptedTurn,
+  { kind: 'text', text: 'PLAIN-HELPER-READ-THE-POST', whenSaid: PLAIN_BRIEF },
+  ...Array.from({ length: 4 }, () => ({ kind: 'text' as const, text: 'PLAIN-EXTRA-TURN', whenSaid: PLAIN_BRIEF })),
+  { kind: 'tool_use', name: 'Crewmate', id: 'e5-plain-launch', input: { name: 'beta', team: 'edges', description: 'plain reply helper', prompt: PLAIN_BRIEF, run_in_background: true }, whenSaid: PLAIN_PARENT, model: LEAD_MODEL },
+  { kind: 'tool_use', name: 'Bash', id: 'e5-plain-wait', input: { command: 'sleep 1.2', description: 'Let the helper start its reply' }, whenSaid: PLAIN_PARENT, model: LEAD_MODEL },
+  { kind: 'tool_use', name: 'CrewBoard', id: 'e5-plain-post', input: { op: 'post', kind: 'ask', clientOpId: 'e5-plain-post', text: '@beta BOARD-WORDS-FOR-BETA', mentions: ['beta'] }, whenSaid: PLAIN_PARENT, model: LEAD_MODEL },
+  { kind: 'text', text: 'PLAIN-PARENT-POSTED', whenSaid: PLAIN_PARENT, model: LEAD_MODEL },
+  ...Array.from({ length: 12 }, () => ({ kind: 'text' as const, text: 'FIXTURE-SPARE-TURN' })),
+], { repairAsks: 'script' })
+writeFileSync(join(plain.config, 'settings.json'), JSON.stringify({ swarm: { enabled: true } }))
+const plainSession = bootLead(plain, ['--sovereign', '--session-id', randomUUID()], ['Crewmate', 'CrewBoard', 'Bash'])
+try {
+  console.log('\n── a post that names a seat while it writes a plain last reply is not lost either ──')
+  plainSession.submit('/swarm on')
+  await plainSession.waitFor('the board is on', () => plainSession.stdout().includes('Swarm on for new crewmates'))
+  plainSession.submit(PLAIN_PARENT)
+  await plainSession.waitFor('the lead posted', () => plainSession.stdout().includes('PLAIN-PARENT-POSTED'))
+  await new Promise(resolve => setTimeout(resolve, 4000))
+  const requests = childBodies(plain, { opening: PLAIN_BRIEF, parent: PLAIN_PARENT })
+  const posted = toolResultOf(plain, 'e5-plain-post')
+  check('the post landed while the seat\'s last reply streamed, and the seat was offered no call to settle on', posted !== null && !posted.isError && requests.length >= 1 && !requests[0]!.raw.includes('BOARD-WORDS-FOR-BETA'), `post: ${JSON.stringify(posted)?.slice(0, 200)}; the seat made ${requests.length} request(s)`)
+  check('the seat\'s next turn starts with the post: a plain last reply is a boundary too', requests.length === 2 && requests[1]!.raw.includes('PLAIN-HELPER-LAST-REPLY') && requests[1]!.raw.includes('BOARD-WORDS-FOR-BETA'), `the seat made ${requests.length} request(s); the second ${requests[1] === undefined ? 'was never made: the reply stood and the post was left unread, as on 1.1.2' : requests[1].raw.includes('BOARD-WORDS-FOR-BETA') ? 'holds the post' : 'does not hold the post'} — the queued-message rule of a plain reply in src/engine/loop/turn/noToolReply.ts must take a waiting crew-board packet`)
+} catch (error) {
+  check('the plain-reply board journey ran to its end', false, String(error))
+} finally {
+  await plainSession.terminate()
+  await closeWorld(plain)
+}
+
+const STOP_BRIEF = 'E5-stop-child-brief'
+const STOP_PARENT = 'E5-stop-parent-ask'
+const STOP_ASK = 'E5-stop-the-helper'
+const stopInput = { task_id: '' }
+const stopped = await makeWorld('crew-yield-edges-stop', [
+  { kind: 'tool_use', name: TOOL, id: 'e5-stop-yield', input: { answer: 'accepted before the stop' }, whenSaid: STOP_BRIEF },
+  { kind: 'stream', blocks: [{ type: 'text', deltas: ['STOP', '-CLOSING', '-NEVER', '-ENDS', '-IN', '-TIME'] }], gapMs: 2500, whenSaid: STOP_BRIEF } as ScriptedTurn,
+  ...Array.from({ length: 4 }, () => ({ kind: 'text' as const, text: 'STOP-EXTRA-TURN', whenSaid: STOP_BRIEF })),
+  { kind: 'tool_use', name: 'Crewmate', id: 'e5-stop-launch', input: { description: 'stopped helper', prompt: STOP_BRIEF, run_in_background: true, output_schema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false } }, whenSaid: STOP_PARENT, model: LEAD_MODEL },
+  { kind: 'text', text: 'STOP-PARENT-LAUNCHED', whenSaid: STOP_PARENT, model: LEAD_MODEL },
+  { kind: 'tool_use', name: 'TaskStop', id: 'e5-stop-call', input: stopInput, whenSaid: STOP_ASK, model: LEAD_MODEL },
+  { kind: 'text', text: 'STOP-PARENT-STOPPED', whenSaid: STOP_ASK, model: LEAD_MODEL },
+  ...Array.from({ length: 12 }, () => ({ kind: 'text' as const, text: 'FIXTURE-SPARE-TURN' })),
+], { repairAsks: 'script' })
+const stopSession = bootLead(stopped, ['--sovereign', '--session-id', randomUUID()], ['Crewmate', 'TaskStop'])
+try {
+  console.log('\n── the result file says how the run ended ──')
+  stopSession.submit(STOP_PARENT)
+  await stopSession.waitFor('the lead launched', () => stopSession.stdout().includes('STOP-PARENT-LAUNCHED'))
+  await stopSession.waitFor('the helper is on its closing request', () => childBodies(stopped, { opening: STOP_BRIEF, parent: STOP_PARENT }).length >= 2, 30_000)
+  stopInput.task_id = /agentId: (\S+)/.exec(toolResultOf(stopped, 'e5-stop-launch')?.text ?? '')?.[1] ?? ''
+  stopSession.submit(STOP_ASK)
+  await stopSession.waitFor('the lead stopped it', () => stopSession.stdout().includes('STOP-PARENT-STOPPED'))
+  await new Promise(resolve => setTimeout(resolve, 1500))
+  const stopProjects = join(stopped.config, 'projects')
+  const stopFile = findFiles(stopProjects, `${stopInput.task_id}.json`)[0]
+  const record = stopFile !== undefined && existsSync(stopFile) ? (JSON.parse(readFileSync(stopFile, 'utf8')) as { status?: unknown; run?: { ended?: unknown } }) : null
+  check('a run stopped after its accepted call: the result is valid and the file says the run was stopped', toolResultOf(stopped, 'e5-stop-call')?.isError === false && record?.status === 'valid' && record.run?.ended === 'stopped', `stop: ${JSON.stringify(toolResultOf(stopped, 'e5-stop-call'))?.slice(0, 200)}; file: ${JSON.stringify(record)?.slice(0, 300)} — CrewmateResultFile in src/tools/crewmate/resultFile.ts must say how the run ended beside the result's status`)
+} catch (error) {
+  check('the stopped-run journey ran to its end', false, String(error))
+} finally {
+  await stopSession.terminate()
+  await closeWorld(stopped)
+}
+
 console.log('\n── a road-minted note is not the helper\'s words ──')
 {
   await import('../../src/tools/crewmate/CrewmateTool.tsx')
@@ -188,6 +255,23 @@ console.log('\n── a road-minted note is not the helper\'s words ──')
   writeFileSync(join(home, '.gemini-auth.json'), JSON.stringify({ version: 1, preferredSource: 'plan', plan: { tokens: { accessToken: 'ya29.plan-fixture', refreshToken: '1//refresh-fixture', accessTokenExpiresAtMs: Date.now() + 3_600_000 }, projectId: 'project-fixture-123', tier: { paid: { id: 'g1-ultra-tier', name: 'Google AI Ultra' } }, tierReadAtMs: Date.now() } }))
   check('on the Gemini plan road no helper settles on its call: the field is not set and the closing request is paid', settledAnswerField({ source: 'built-in' }, { turns: 0 }, 'gemini-3-pro').settledAnswer === undefined, 'settledAnswerField answered a predicate for a Gemini model while a plan sign-in is the account — the settlesOnCall cell of the gemini row in src/models/roads/toolRules.ts')
   check('the same sign-in changes nothing for another road', settledAnswerField({ source: 'built-in' }, { turns: 0 }, 'claude-opus-4-6').settledAnswer !== undefined)
+}
+
+console.log('\n── one response written in two blocks is reported whole ──')
+{
+  const { finalizeCrewmateTool } = await import('../../src/tools/crewmate/crewmateLifecycle.ts')
+  const { createUserMessage, createAssistantMessage } = await import('../../src/engine/messages/messages.ts')
+  const { createAttachmentMessage } = await import('../../src/engine/attachments/attachments.ts')
+  type Message = import('../../src/engine/message-shapes/message.ts').Message
+  const block = (text: string): Message => {
+    const message = createAssistantMessage({ content: [{ type: 'text', text, citations: null }] as never }) as Message
+    Object.assign((message as { message: Record<string, unknown> }).message, { id: 'msg-two-blocks', stop_reason: 'end_turn' })
+    return message
+  }
+  const record = createAttachmentMessage({ type: 'structured_output', data: {} } as never) as Message
+  const rows = [createUserMessage({ content: 'brief' }) as Message, block('FIRST-BLOCK-OF-THE-REPLY'), record, block('SECOND-BLOCK-OF-THE-REPLY')]
+  const report = finalizeCrewmateTool(rows, 'a-two-blocks', { prompt: 'p', resolvedAgentModel: 'claude-opus-5', isBuiltInAgent: true, startTime: Date.now() - 50, agentType: 'mercury-crew', isAsync: false }).content.map(part => part.text)
+  check('a record row between two blocks of one response does not cut the report: both blocks are reported, with or without a contract', report.join('|') === 'FIRST-BLOCK-OF-THE-REPLY|SECOND-BLOCK-OF-THE-REPLY', `${JSON.stringify(report)} — finalResponseOf in src/tools/crewmate/crewmateLifecycle.ts joins the blocks of one message id across attachment, progress and system rows`)
 }
 
 console.log('\n── a message that resumes a settled helper survives a fold at its first request ──')
