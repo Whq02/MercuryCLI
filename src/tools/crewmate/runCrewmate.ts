@@ -772,7 +772,7 @@ export async function* runCrewmate(
   let deadlineTimer: ReturnType<typeof setTimeout> | null = null
 
   try {
-    await takeLaunchLeases(agentId, params)
+    await takeLaunchLeases(agentId, params, abortController.signal)
     const runDeadline = toolUseContext.options.runDeadline
     if (runDeadline !== undefined) {
       const remainingMs = runDeadline.at - Date.now()

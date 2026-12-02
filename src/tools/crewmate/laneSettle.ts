@@ -19,7 +19,8 @@ export function laneAskOf(input: { merge_back?: boolean; leases?: string[]; stri
   }
 }
 
-export async function takeLaunchLeases(agentId: AgentId, launch: { lane?: LaneAsk; worktreePath?: string; name?: string }): Promise<void> {
+export async function takeLaunchLeases(agentId: AgentId, launch: { lane?: LaneAsk; worktreePath?: string; name?: string }, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return
   const lane = launch.lane ?? {}
   const granted = await grantLaunchLeases(agentId, {
     root: launch.worktreePath ?? getCwd(),
@@ -27,8 +28,11 @@ export async function takeLaunchLeases(agentId: AgentId, launch: { lane?: LaneAs
     ...(lane.strictLeases !== undefined ? { strict_leases: lane.strictLeases } : {}),
     ...(launch.name !== undefined ? { seat: launch.name } : {}),
     untilSettled: launch.worktreePath !== undefined && foldAsked(lane.mergeBack),
+  }).catch((error: unknown) => {
+    if (signal.aborted) return null
+    throw error
   })
-  if (!granted.ok) throw new Error(granted.message)
+  if (granted !== null && !granted.ok) throw new Error(granted.message)
 }
 
 export async function foldLaneAtSettle(lane: { agentId: AgentId; worktreePath: string; completed: boolean; name?: string; ask?: LaneAsk }, ports: FoldPorts): Promise<boolean> {
