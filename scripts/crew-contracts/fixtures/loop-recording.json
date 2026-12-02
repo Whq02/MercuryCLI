@@ -196,6 +196,23 @@
    "turn.end answer(R6-MAIN-NOTED-LATE) completed"
   ],
   "transcripts": {
+   "helper R6-LATE-SCOUT-BRIEF": [
+    "session-meta",
+    "input text(R6-LATE-SCOUT-BRIEF)",
+    "output text(R6-LATE-SCOUT-REPORT)",
+    "attachment bound_prefix"
+   ],
+   "helper R6-SCOUT-BRIEF": [
+    "session-meta",
+    "input text(R6-SCOUT-BRIEF)",
+    "output tool-use(Read#r6-scout-read)",
+    "attachment bound_prefix",
+    "input tool-result(r6-scout-read)",
+    "attachment mcp_instructions_delta",
+    "attachment context_capsule",
+    "attachment skill_listing",
+    "output text(R6-SCOUT-REPORT)"
+   ],
    "main": [
     "session-meta",
     "session-meta",
@@ -248,23 +265,6 @@
     "session-meta",
     "session-meta",
     "session-meta"
-   ],
-   "helper 1": [
-    "session-meta",
-    "input text(R6-LATE-SCOUT-BRIEF)",
-    "output text(R6-LATE-SCOUT-REPORT)",
-    "attachment bound_prefix"
-   ],
-   "helper 2": [
-    "session-meta",
-    "input text(R6-SCOUT-BRIEF)",
-    "output tool-use(Read#r6-scout-read)",
-    "attachment bound_prefix",
-    "input tool-result(r6-scout-read)",
-    "attachment mcp_instructions_delta",
-    "attachment context_capsule",
-    "attachment skill_listing",
-    "output text(R6-SCOUT-REPORT)"
    ]
   }
  },

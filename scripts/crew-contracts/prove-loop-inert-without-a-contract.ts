@@ -106,14 +106,14 @@ async function recordSession(label: string, script: ScriptedTurn[], argv: string
     const projects = join(world.config, 'projects')
     const transcripts: Record<string, string[]> = {}
     for (const file of (readdirSync(projects, { recursive: true }) as string[]).filter(name => name.endsWith('.jsonl') && !name.includes('lineage')).sort()) {
-      const name = file.includes('subagents') ? `helper ${Object.keys(transcripts).filter(key => key.startsWith('helper')).length + 1}` : 'main'
-      transcripts[name] = transcriptOf(join(projects, file))
+      const rows = transcriptOf(join(projects, file))
+      transcripts[file.includes('subagents') ? `helper ${rows.find(row => row.startsWith('input text('))?.slice('input text('.length, -1) ?? '(no opening)'}` : 'main'] = rows
     }
     return {
       requests: world.fixture.messageRequests().map(request => requestOf(request.body as Body)),
       rows: session.frames.map(rowOf).filter((row): row is string => row !== null),
       hooks: hooksOf(join(world.dir, 'turn-hooks.jsonl')),
-      transcripts,
+      transcripts: Object.fromEntries(Object.entries(transcripts).sort(([a], [b]) => a.localeCompare(b))),
     }
   } finally {
     await session.terminate()
