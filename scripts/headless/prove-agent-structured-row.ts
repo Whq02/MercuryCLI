@@ -32,18 +32,18 @@ const isMissChild = (req: ScriptedRequest): boolean => req.opening.trim() === MI
 const isParent = (req: ScriptedRequest): boolean => !isHitChild(req) && !isMissChild(req)
 const script: Script = req => {
   if (isHitChild(req)) {
-    if (req.step === 0) return [{ type: 'text', text: 'Submitting the answer.' }, { type: 'tool_use', name: 'StructuredOutput', input: PAYLOAD }]
+    if (req.step === 0) return [{ type: 'text', text: HIT_PROSE }, { type: 'tool_use', name: 'StructuredOutput', input: PAYLOAD }]
     return [{ type: 'text', text: HIT_PROSE }]
   }
   if (isMissChild(req)) return [{ type: 'text', text: MISS_PROSE }]
   if (req.ask.includes(MISS_ASK)) {
-    if (req.step === 0) return [{ type: 'tool_use', name: 'Crewmate', input: { description: 'the miss probe child', prompt: MISS_CHILD, crewmate_type: 'mercury-scout', output_schema: SCHEMA } }]
+    if (req.step === 0) return [{ type: 'tool_use', name: 'Crewmate', input: { description: 'the miss probe child', prompt: MISS_CHILD, crewmate_type: 'mercury-scout', output_schema: SCHEMA, schema_mode: 'permissive' } }]
     return [{ type: 'text', text: 'parent done after the miss' }]
   }
   if (req.step === 0) return [{ type: 'tool_use', name: 'Crewmate', input: { description: 'the hit probe child', prompt: HIT_CHILD, crewmate_type: 'mercury-scout', output_schema: SCHEMA } }]
   return [{ type: 'text', text: 'parent done after the hit' }]
 }
-const fixture = await startScriptedFixture(script)
+const fixture = await startScriptedFixture(script, { repairAsks: 'script' })
 const port = Number(new URL(fixture.base).port)
 const runner = bootRunner({ cwd, env: childEnv(runHome, port) })
 const t0 = Date.now()
