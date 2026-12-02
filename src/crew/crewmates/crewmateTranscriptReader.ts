@@ -1,5 +1,6 @@
 
 import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { historyHead, historyRange } from '../../sessions/transcripts/historyParts.js'
 import path from 'node:path'
 
@@ -12,6 +13,8 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../../tools/kit/names/structuredOutput.js'
 import { crewmateOutcomeOf } from '../../tools/structured-output/crewmateOutcome.js'
 import { ownWordsOn, repairTurnAfter, sendsOn, yieldAnswerOf } from '../../tools/crewmate/structuredResult.js'
+import type { ContractSource } from '../../tools/structured-output/contract.js'
+import { savedCloseNoteOf } from '../../screen/messages/savedCloseNote.js'
 
 export const PROMPT_CAP_CHARS = 8_000
 export const ACTIVITY_LAST_N = 40
@@ -374,4 +377,80 @@ export function resolveCrewmateTranscriptFile(
     }
   }
   return primary
+}
+
+export async function contractSourceBeside(file: string): Promise<ContractSource | undefined> {
+  try {
+    const sidecar = JSON.parse(await readFile(file.replace(/\.jsonl$/, '.meta.json'), 'utf8')) as { structuredOutputSpec?: { source?: unknown } } | null
+    const source = sidecar?.structuredOutputSpec?.source
+    return source === 'built-in' || source === 'dispatch' || source === 'agent-definition' ? source : undefined
+  } catch (error) {
+    passedOver(error)
+    return undefined
+  }
+}
+
+type DrawnBlock = { type?: unknown; id?: unknown; name?: unknown; input?: unknown; text?: unknown; tool_use_id?: unknown; is_error?: unknown }
+type DrawnRow = { type?: unknown; message?: { id?: unknown; content?: unknown } }
+type RowsHeld<T, M extends DrawnRow> = { of: (row: T) => M; with: (row: T, message: M) => T }
+
+const drawnBlocksOf = (row: DrawnRow): DrawnBlock[] => {
+  const content = row.message?.content
+  return Array.isArray(content) ? (content as DrawnBlock[]) : []
+}
+const withDrawnBlocks = <M extends DrawnRow>(row: M, content: DrawnBlock[]): M => ({ ...row, message: { ...row.message, content } }) as M
+const lastTextIn = (blocks: readonly DrawnBlock[]): number => blocks.findLastIndex(block => block.type === 'text')
+const withNoteAt = (blocks: readonly DrawnBlock[], at: number, note: string): DrawnBlock[] => blocks.map((block, n) => (n === at ? { ...block, text: `${String(block.text)}\n\n${note}` } : block))
+
+export function closeNoteRowsOf<T extends DrawnRow>(rows: T[], source: ContractSource | undefined): T[]
+export function closeNoteRowsOf<T, M extends DrawnRow>(rows: T[], source: ContractSource | undefined, held: RowsHeld<T, M>): T[]
+export function closeNoteRowsOf<T, M extends DrawnRow>(rows: T[], source: ContractSource | undefined, held?: RowsHeld<T, M>): T[] {
+  if (source !== 'built-in') return rows
+  const of = held?.of ?? ((row: T) => row as unknown as M)
+  const put = held?.with ?? ((_row: T, message: M) => message as unknown as T)
+  const accepted = new Map<unknown, boolean>()
+  for (const row of rows) {
+    const message = of(row)
+    if (message.type !== 'user') continue
+    for (const block of drawnBlocksOf(message)) {
+      if (block.type === 'tool_result') accepted.set(block.tool_use_id, block.is_error !== true)
+    }
+  }
+  const noted = new Set<unknown>()
+  const out: T[] = []
+  for (const row of rows) {
+    const message = of(row)
+    const blocks = drawnBlocksOf(message)
+    if (message.type === 'user') {
+      const kept = blocks.filter(block => !(block.type === 'tool_result' && noted.has(block.tool_use_id)))
+      if (kept.length === blocks.length) out.push(row)
+      else if (kept.length > 0) out.push(put(row, withDrawnBlocks(message, kept)))
+      continue
+    }
+    if (message.type !== 'assistant') {
+      out.push(row)
+      continue
+    }
+    let kept: DrawnBlock[] = []
+    let moved = false
+    for (const block of blocks) {
+      const outcome = block.type === 'tool_use' && block.name === STRUCTURED_OUTPUT_TOOL_NAME && accepted.get(block.id) !== false ? crewmateOutcomeOf(block.input) : undefined
+      if (outcome === undefined) {
+        kept.push(block)
+        continue
+      }
+      moved = true
+      if (!accepted.has(block.id)) continue
+      noted.add(block.id)
+      const note = savedCloseNoteOf(outcome)
+      const response = message.message?.id
+      const before = response === undefined ? -1 : out.findLastIndex(earlier => of(earlier).type === 'assistant' && of(earlier).message?.id === response && lastTextIn(drawnBlocksOf(of(earlier))) >= 0)
+      if (lastTextIn(kept) >= 0) kept = withNoteAt(kept, lastTextIn(kept), note)
+      else if (before >= 0) out[before] = put(out[before]!, withDrawnBlocks(of(out[before]!), withNoteAt(drawnBlocksOf(of(out[before]!)), lastTextIn(drawnBlocksOf(of(out[before]!))), note)))
+      else kept.push({ type: 'text', text: note })
+    }
+    if (!moved) out.push(row)
+    else if (kept.length > 0) out.push(put(row, withDrawnBlocks(message, kept)))
+  }
+  return out
 }

@@ -171,7 +171,8 @@ export async function runForegroundCrewmateExecution(
 
   const agentMessages: Message[] = []
   const agentStartTime = startTime
-  const tracker = createProgressTracker()
+  const contractSource = metadata.structuredSpec?.source
+  const tracker = createProgressTracker(contractSource === 'built-in')
   const resolveActivity = createActivityDescriptionResolver(toolUseContext.options.tools)
   const progressToolUseID = `agent_${assistantMessage.message.id}`
 
@@ -186,6 +187,7 @@ export async function runForegroundCrewmateExecution(
         message: initialNormalized,
         prompt,
         agentId: syncAgentId,
+        ...(contractSource !== undefined ? { contractSource } : {}),
       },
     })
   }
@@ -365,6 +367,7 @@ export async function runForegroundCrewmateExecution(
         progressToolUseID,
         prompt,
         syncAgentId,
+        contractSource,
       })
     }
   } catch (error) {
@@ -431,8 +434,9 @@ function forwardForegroundProgress(args: {
   progressToolUseID: string
   prompt: string
   syncAgentId: AgentId
+  contractSource: ContractSource | undefined
 }): void {
-  const { message, toolUseContext, onProgress, progressToolUseID, prompt, syncAgentId } = args
+  const { message, toolUseContext, onProgress, progressToolUseID, prompt, syncAgentId, contractSource } = args
   if (
     message.type === 'progress' &&
     (message.data.type === 'bash_progress' || message.data.type === 'powershell_progress')
@@ -457,6 +461,7 @@ function forwardForegroundProgress(args: {
             message: normalized,
             prompt,
             agentId: syncAgentId,
+            ...(contractSource !== undefined ? { contractSource } : {}),
           },
         })
       }

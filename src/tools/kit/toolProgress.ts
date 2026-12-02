@@ -1,6 +1,7 @@
 
 import type { AgentId } from '../../sessions/transcripts/ids.js'
 import type { AssistantMessage, NormalizedAssistantMessage, NormalizedUserMessage } from '../../engine/message-shapes/message.js'
+import type { ContractSource } from '../structured-output/contract.js'
 
 
 export type BashProgress = {
@@ -41,6 +42,7 @@ export type CrewmateToolProgress = {
   message: AssistantMessage | NormalizedUserMessage
   prompt: string
   agentId: AgentId
+  contractSource?: ContractSource
 }
 
 export type SkillToolProgress = {

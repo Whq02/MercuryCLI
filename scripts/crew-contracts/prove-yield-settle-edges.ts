@@ -638,7 +638,11 @@ console.log('\n── a default helper\'s outcome is drawn as 1.1.2 drew its clo
       return message
     }
     const answer = (id: string, content: string, refused = false): unknown => createUserMessage({ content: [{ type: 'tool_result', tool_use_id: id, content, ...(refused ? { is_error: true } : {}) }] as never })
-    const textsOf = (rows: unknown[]): string[] => rows.flatMap(row => ((row as { message?: { content?: unknown } }).message?.content as Array<{ type?: string; text?: string; name?: string }> | undefined ?? [])).map(block => (block.type === 'text' ? String(block.text) : `${block.type}${block.name === undefined ? '' : ` ${block.name}`}`))
+    const blocksIn = (row: unknown): Array<{ type?: string; text?: string; name?: string }> => {
+      const content = (row as { message?: { content?: unknown } }).message?.content
+      return Array.isArray(content) ? content : []
+    }
+    const textsOf = (rows: unknown[]): string[] => rows.flatMap(blocksIn).map(block => (block.type === 'text' ? String(block.text) : `${block.type}${block.name === undefined ? '' : ` ${block.name}`}`))
     const run = [createUserMessage({ content: 'brief' }), reply('p1', { type: 'text', text: 'THE-REPORT', citations: null }), reply('p1', { type: 'tool_use', id: 'y1', name: TOOL, input: outcome('THE-SUMMARY') }), answer('y1', 'Structured output provided successfully')]
     const PROJECTION = 'closeNoteRowsOf in src/crew/crewmates/crewmateTranscriptReader.ts'
     check('the projection touches a built-in helper\'s rows alone: under a caller\'s schema, a definition\'s, or no contract it hands back the rows it was given', ['dispatch', 'agent-definition', undefined].every(source => project(run, source) === run), PROJECTION)

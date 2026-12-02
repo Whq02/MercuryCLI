@@ -56,7 +56,7 @@ try {
   tally.check('the tool-call row is recorded once', calls.length === 1, `tool-call rows=${calls.length}; ${WRITER}`)
   tally.check('both settled rows retain nonzero usage', [...groups.values()].every(entries => (entries.at(-1)?.message?.usage?.output_tokens ?? 0) > 0), `${JSON.stringify(counts)}; ${WRITER} (the settled row must carry the turn's usage)`)
   const handback = toolResultOf(world, 'toolu_record_launch')
-  tally.check('the hand-back retains the final answer and its two tool uses, the outcome call among them', handback !== null && !handback.isError && handback.text.startsWith(ANSWER + '\n') && handback.text.includes('tool_uses: 2'), `${handback?.text ?? 'no result'}; the Crewmate tool result of a foreground launch must begin with the agent's final answer and report tool_uses: 2`)
+  tally.check('the hand-back retains the final answer and one tool use', handback !== null && !handback.isError && handback.text.startsWith(ANSWER + '\n') && handback.text.includes('tool_uses: 1'), `${handback?.text ?? 'no result'}; the Crewmate tool result of a foreground launch must begin with the agent's final answer and report tool_uses: 1`)
 
   session.submit('Send the scribe the continuation now.')
   await session.waitFor('the resumed agent never read the continuation', () => resumed() !== undefined, TURN_MS)

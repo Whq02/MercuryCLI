@@ -20,6 +20,7 @@ import {
   unpauseCrewmateTask,
   usageWindowPauseOf,
   createActivityDescriptionResolver,
+  countsAsToolUse,
   createCrewmateLedger,
   createProgressTracker,
   drainPendingMessages,
@@ -346,13 +347,13 @@ export const crewmateToolResultSchema = lazySchema(() =>
 
 export type CrewmateToolResult = z.input<ReturnType<typeof crewmateToolResultSchema>>
 
-export function countToolUses(messages: readonly Message[]): number {
+export function countToolUses(messages: readonly Message[], source?: ContractSource): number {
   let count = 0
   const nestedIds = new Set<string>()
   for (const message of messages) {
     if (message.type === 'assistant' && Array.isArray(message.message.content)) {
       for (const block of message.message.content) {
-        if (block.type === 'tool_use') count++
+        if (block.type === 'tool_use' && countsAsToolUse(block.name, source === 'built-in')) count++
       }
     }
     for (const id of evalNestedToolIds(message)) {
@@ -449,7 +450,7 @@ export function finalizeCrewmateTool(
     totalTokens,
     costUSD: ledger.costUSD,
     unpricedTurns: ledger.unpricedTurns,
-    totalToolUseCount: countToolUses(messages),
+    totalToolUseCount: countToolUses(messages, metadata.structuredSpec?.source),
     usage,
     ...(structured !== undefined ? { structured } : {}),
   }
@@ -1004,7 +1005,7 @@ export async function runAsyncCrewmateLifecycle(args: {
   canUseTool?: CanUseToolFn
 }): Promise<void> {
   const { taskId, makeStream, metadata, description, toolUseContext, rootSetAppState, agentIdForCleanup } = args
-  const tracker = createProgressTracker()
+  const tracker = createProgressTracker(metadata.structuredSpec?.source === 'built-in')
   const resolveActivity = createActivityDescriptionResolver(toolUseContext.options.tools)
   const readState = taskStateReader(toolUseContext, rootSetAppState)
   const accumulated: Message[] = []
