@@ -19,6 +19,7 @@ type OAuthFlowOptions = {
   loginMethod?: string
   skipBrowserOpen?: boolean
   onBrowserOpen?: (opened: boolean) => void
+  settle?: (tokens: OAuthTokens) => Promise<void>
 }
 
 type AuthUrlHandler = (autoUrl: string, manualUrl: string) => void | Promise<void>
@@ -29,6 +30,8 @@ export class OAuthService {
   private pendingManualResolve:
     | ((input: { authorizationCode: string; state: string }) => void)
     | null = null
+  private exchanging = false
+  private cancelled = false
 
   async startOAuthFlow(
     authUrlHandler: AuthUrlHandler,
@@ -75,6 +78,7 @@ export class OAuthService {
 
       const automaticWon = this.listener.hasPendingResponse()
       if (automaticWon) this.pendingManualResolve = null
+      this.exchanging = true
 
       try {
         const response = await exchangeCodeForTokens(
@@ -87,15 +91,7 @@ export class OAuthService {
         )
         const scopes = parseScopes(response.scope)
         const profile = await fetchProfileInfo(response.access_token)
-        const email = response.account?.email_address ?? profile?.profile.account.email
-        this.listener.answer({
-          outcome: 'connected',
-          ...(email ? { accountLabel: email } : {}),
-          ...(profile?.subscriptionType ? { planBadge: profile.subscriptionType } : {}),
-          ...(options?.inferenceOnly === true ? { credentialsSaved: false } : {}),
-        })
-        await this.listener.delivered()
-        return {
+        const tokens: OAuthTokens = {
           accessToken: response.access_token,
           refreshToken: response.refresh_token ?? null,
           expiresAt: Date.now() + response.expires_in * 1000,
@@ -115,6 +111,28 @@ export class OAuthService {
               }
             : {}),
         }
+        const settle = this.cancelled ? undefined : options?.settle
+        if (settle !== undefined) {
+          try {
+            await settle(tokens)
+          } catch (error) {
+            this.listener.answer({ outcome: 'unsaved' })
+            throw error
+          }
+        }
+        const email = response.account?.email_address ?? profile?.profile.account.email
+        this.listener.answer(
+          this.cancelled
+            ? { outcome: 'late', saved: settle !== undefined }
+            : {
+                outcome: 'connected',
+                ...(email ? { accountLabel: email } : {}),
+                ...(profile?.subscriptionType ? { planBadge: profile.subscriptionType } : {}),
+                credentialsSaved: settle !== undefined,
+              },
+        )
+        await this.listener.delivered()
+        return tokens
       } catch (error) {
         this.listener.answer({ outcome: 'exchange-failed', failure: error })
         throw error
@@ -124,6 +142,7 @@ export class OAuthService {
       await this.listener.delivered()
       throw error
     } finally {
+      this.exchanging = false
       this.listener.close()
       this.pendingManualResolve = null
     }
@@ -144,8 +163,9 @@ export class OAuthService {
   }
 
   cleanup(): void {
-    this.listener.close()
+    this.cancelled = true
     this.pendingManualResolve = null
+    if (!this.exchanging) this.listener.close()
   }
 }
 

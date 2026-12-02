@@ -72,7 +72,7 @@ if (page !== undefined) {
   }
 
   section('§2 every state on both kinds of sign-in, bare and with every optional value, keeps the rules the owner set')
-  const OUTCOMES: Outcome[] = ['connected', 'refused', 'mismatch', 'exchange-failed', 'late', 'in-progress']
+  const OUTCOMES: Outcome[] = ['connected', 'refused', 'mismatch', 'exchange-failed', 'unsaved', 'late', 'in-progress']
   const full: Partial<Input> = {
     authorityName: 'Google',
     accountLabel: 'alex@example.com',
@@ -101,6 +101,9 @@ if (page !== undefined) {
   check('an exchange the provider failed to answer is 502, any other failed exchange 400', upstream.status === 502 && render({ roadKind: 'sign-in', providerName: 'OpenAI', outcome: 'exchange-failed' }).status === 400, `status ${upstream.status}`)
   const mcp = render({ roadKind: 'mcp-oauth', providerName: 'Linear', planBadge: 'mcp.linear.app', outcome: 'late' })
   check('an MCP sign-in names the server and its host and points at /mcp', mcp.body.includes('<dt>MCP server</dt>') && mcp.body.includes('<span class="meta">mcp.linear.app</span>') && mcp.body.includes('<code>/mcp</code>') && !mcp.body.includes('/logins'))
+  const notSaved = render({ roadKind: 'sign-in', providerName: 'Anthropic', outcome: 'unsaved', reasonCode: 'invalid_grant', reasonDetail: 'The authorization code expired or was already used (HTTP 400).' })
+  const unsavedWords = textOf(notSaved.body.replace(/<style>.*?<\/style>/s, '').replace(/<svg\b.*?<\/svg>/gs, '')).replace(/\s+/g, ' ').replaceAll('\u2011', '-')
+  check('a sign-in that was exchanged and could not be saved has a page of its own, 500, that says so and borrows no word of a refused code', notSaved.status === 500 && notSaved.body.includes('<title>Sign-in failed - Anthropic - Mercury</title>') && unsavedWords.includes('Anthropic sign-in was not saved') && unsavedWords.includes('Mercury received the redirect and the token exchange succeeded.') && notSaved.body.includes('<dt>Reason</dt><dd>The credentials could not be saved.</dd>') && unsavedWords.includes('Sign-in ended; no credentials saved') && !/refused|invalid_grant|expired|token exchange failed/.test(unsavedWords), unsavedWords.slice(0, 400))
   const success = OUTCOMES.filter(outcome => render({ roadKind: 'sign-in', providerName: 'OpenAI', outcome }).status < 300)
   check('only the connected state answers 2xx', success.join(' ') === 'connected', success.join(' '))
   const sayingConnected = OUTCOMES.filter(outcome => /Connected|is connected/.test(textOf(render({ roadKind: 'sign-in', providerName: 'OpenAI', outcome, ...full }).body.replace(/<style>.*?<\/style>/s, ''))))

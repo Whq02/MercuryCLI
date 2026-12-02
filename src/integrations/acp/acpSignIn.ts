@@ -100,7 +100,7 @@ async function claudeRoad(io: { showUrl: (url: string) => boolean; signal: Abort
   }
   io.signal.addEventListener('abort', onAbort, { once: true })
   try {
-    const tokens = await Promise.race([
+    await Promise.race([
       service.startOAuthFlow(
         autoUrl => {
           shown = io.showUrl(autoUrl)
@@ -114,11 +114,14 @@ async function claudeRoad(io: { showUrl: (url: string) => boolean; signal: Abort
               fail(new Error('the browser did not open — sign in from a terminal'))
             }
           },
+          settle: async tokens => {
+            io.signal.removeEventListener('abort', onAbort)
+            await installOAuthTokens(tokens)
+          },
         },
       ),
       gate,
     ])
-    await installOAuthTokens(tokens)
   } finally {
     io.signal.removeEventListener('abort', onAbort)
     service.cleanup()

@@ -111,6 +111,8 @@ type Road = {
   forget: () => void
 }
 const roads: Road[] = []
+const saves = { count: 0 }
+let screenSignIn: ((saveTokens: () => { success: boolean; warning?: string }) => Promise<{ tab: TabVisit; flow: { name: string; message?: string } }>) | undefined
 type Handles = { authorizeUrl: string; result: Promise<unknown>; cancel: (reason?: string) => void; boundLoopbackPort: () => number | undefined }
 async function attemptOf(handles: Handles, path: string, stateless = false): Promise<Attempt> {
   const outcome = { said: 'waiting' }
@@ -132,6 +134,35 @@ try {
   const gemini = await import('../../src/models/roads/gemini/geminiAccounts.ts')
   const openai = await import('../../src/models/roads/openai/openaiAccounts.ts')
   const openrouter = await import('../../src/models/roads/openrouter/openrouterAccounts.ts')
+  const { createAnthropicLoginMachine } = await import('../../src/screen/widgets/faces/anthropicLoginModel.ts')
+  screenSignIn = async saveTokens => {
+    let address = ''
+    const machine = createAnthropicLoginMachine({ onDone() {} }, () => {}, {
+      createService: () => {
+        const service = new OAuthService()
+        return {
+          startOAuthFlow: (callback, options) => service.startOAuthFlow((url, manualUrl) => { address = url; callback(url, manualUrl) }, { ...options, skipBrowserOpen: true }),
+          handleManualAuthCodeInput: input => service.handleManualAuthCodeInput(input),
+          cleanup: () => service.cleanup(),
+        }
+      },
+      saveTokens,
+      storeAccount: () => {},
+      awaitDaemonRestart: async () => null,
+      recordSignIn: () => {},
+      shadowWarning: () => null,
+      settings: () => ({}),
+      log: () => {},
+    })
+    machine.start(true)
+    await until(() => address !== '')
+    const authorize = new URL(address)
+    const tab = await visitAsTab(`${authorize.searchParams.get('redirect_uri')}?${new URLSearchParams({ code: 'screen-code', state: authorize.searchParams.get('state') ?? '' })}`)
+    await until(() => ['success', 'error'].includes(machine.snapshot().flow.name))
+    const flow = machine.snapshot().flow as { name: string; message?: string }
+    machine.dispose()
+    return { tab, flow }
+  }
   roads.push(
     {
       name: 'Anthropic',
@@ -141,11 +172,11 @@ try {
       stores: false,
       stored: () => false,
       forget: () => {},
-      begin: async (flow = { skipBrowserOpen: true }) => {
+      begin: async (flow = {}) => {
         const service = new OAuthService()
         const outcome = { said: 'waiting' }
         let address = ''
-        service.startOAuthFlow(async autoUrl => { address = autoUrl }, { loginWithClaudeAi: true, ...flow }).then(() => { outcome.said = 'signed in' }, (error: Error) => { outcome.said = error.message })
+        service.startOAuthFlow(async autoUrl => { address = autoUrl }, { loginWithClaudeAi: true, skipBrowserOpen: true, settle: async () => { saves.count++ }, ...flow }).then(() => { outcome.said = 'signed in' }, (error: Error) => { outcome.said = error.message })
         await until(() => address !== '')
         const authorize = new URL(address)
         return { callback: authorize.searchParams.get('redirect_uri') ?? '', state: authorize.searchParams.get('state'), outcome, cancel: () => service.cleanup() }
@@ -299,6 +330,7 @@ for (const road of roads) {
 
   {
     const attempt = await road.begin()
+    const savedBefore = saves.count
     const gate = hold()
     const tab = visitAsTab(genuine(attempt, 'cancelled-code'))
     const asking = await gate.started
@@ -309,7 +341,7 @@ for (const road of roads) {
       check('cancelled in the terminal while the exchange ran, and the exchange stored a credential: the tab says so, 410, and not connected', asking && page.status === 410 && titleOf(page) === `Sign-in ended - ${road.name} - Mercury` && rowOf(page, 'Effect') === 'Credentials were saved by this request' && rowOf(page, 'Terminal') === 'Cancelled in terminal after exchange started; credentials were saved' && wordsOf(page).includes('Close this tab and run /logins in Mercury to verify or sign out.') && !/Connected|is connected/.test(wordsOf(page)) && ours(page, attempt).length === 0, `${page.status} ${titleOf(page)} | ${rowOf(page, 'Effect')} | ${rowOf(page, 'Terminal')} | ${ours(page, attempt).join('; ')}`)
       check('the credential is stored, as the tab said, and the terminal sign-in stayed cancelled', road.stored() && attempt.outcome.said === 'cancelled in the terminal', attempt.outcome.said)
     } else {
-      check('closed in the terminal while the exchange ran: the waiting tab is shown the sign-in-ended page, 410, on this listener', asking && page.status === 410 && titleOf(page) === `Sign-in ended - ${road.name} - Mercury` && rowOf(page, 'Effect') === 'No credentials were changed by this request' && page.hops.length === 1 && page.headers.get('connection') === 'close' && ours(page, attempt).length === 0, `${page.status} ${titleOf(page)} | ${JSON.stringify(page.hops.map(hop => `${hop.status} ${hop.location}`))} | ${ours(page, attempt).join('; ')}`)
+      check('closed in the terminal while the exchange ran: the waiting tab is shown the sign-in-ended page, 410, on this listener', asking && page.status === 410 && titleOf(page) === `Sign-in ended - ${road.name} - Mercury` && rowOf(page, 'Effect') === 'No credentials were changed by this request' && page.hops.length === 1 && page.headers.get('connection') === 'close' && saves.count === savedBefore && ours(page, attempt).length === 0, `${page.status} ${titleOf(page)} | ${JSON.stringify(page.hops.map(hop => `${hop.status} ${hop.location}`))} | ${ours(page, attempt).join('; ')}`)
     }
     road.forget()
   }
@@ -340,10 +372,53 @@ for (const road of roads) {
   }
 
   if (road.name === 'Anthropic') {
+    const plainWords = (visit: TabVisit): string => wordsOf(visit).replaceAll('\u2011', '-')
+    let stored!: () => void
+    const storing = new Promise<void>(resolve => { stored = resolve })
+    const exchanged = endpoint.asked
+    const held = await road.begin({ settle: () => storing })
+    let answered = false
+    const tab = visitAsTab(genuine(held, 'saved-code')).then(visit => { answered = true; return visit })
+    await until(() => endpoint.asked > exchanged)
+    await sleep(150)
+    check('after the exchange, while the credentials are still being saved, the tab has been told nothing', endpoint.asked > exchanged && !answered, `exchanged=${endpoint.asked > exchanged} answered=${answered}`)
+    stored()
+    const saved = await tab
+    check('once they are saved the page says connected, and that they are saved', saved.status === 200 && titleOf(saved) === 'Connected - Anthropic - Mercury' && rowOf(saved, 'Credentials') === 'Saved locally for Mercury CLI' && (await until(() => held.outcome.said === 'signed in')), `${saved.status} ${titleOf(saved)} | ${rowOf(saved, 'Credentials')} | ${held.outcome.said}`)
+
+    const failing = await road.begin({ settle: async () => { throw new Error('the credential could not be saved to secure storage') } })
+    const unsaved = await visitAsTab(genuine(failing, 'unsaved-code'))
+    check('a sign-in whose credentials could not be saved is shown as failed, 500, with that reason, and never as a refused code or as connected', unsaved.status === 500 && titleOf(unsaved) === 'Sign-in failed - Anthropic - Mercury' && plainWords(unsaved).includes('Anthropic sign-in was not saved') && plainWords(unsaved).includes('Mercury received the redirect and the token exchange succeeded.') && rowOf(unsaved, 'Reason') === 'The credentials could not be saved.' && rowOf(unsaved, 'Terminal') === 'Sign-in ended; no credentials saved' && !/refused the sign-in code|token exchange failed|Connected|is connected/.test(plainWords(unsaved)) && unsaved.headers.get('connection') === 'close' && ours(unsaved, failing).length === 0, `${unsaved.status} ${titleOf(unsaved)} | ${rowOf(unsaved, 'Reason')} | ${rowOf(unsaved, 'Terminal')} | ${ours(unsaved, failing).join('; ')}`)
+    check("the terminal's sign-in ended with the save's own reason", (await until(() => failing.outcome.said !== 'waiting')) && failing.outcome.said === 'the credential could not be saved to secure storage', failing.outcome.said)
+
+    const unsettled = await road.begin({ settle: undefined })
+    const bare = await visitAsTab(genuine(unsettled, 'bare-code'))
+    check('a sign-in that hands the flow nothing to save is connected with no word about saved credentials', bare.status === 200 && titleOf(bare) === 'Connected - Anthropic - Mercury' && !bare.body.includes('<dt>Credentials</dt>') && !bare.body.includes('Saved locally'), `${bare.status} ${titleOf(bare)} | ${rowOf(bare, 'Credentials')}`)
+
+    let finished!: () => void
+    const finishing = new Promise<void>(resolve => { finished = resolve })
+    let began = 0
+    const cancelled = await road.begin({ settle: () => { began++; return finishing } })
+    const waiting = visitAsTab(genuine(cancelled, 'kept-code'))
+    await until(() => began === 1)
+    cancelled.cancel()
+    finished()
+    const kept = await waiting
+    check('cancelled in the terminal while the credentials were being saved: the tab says they were saved, 410, and not connected', began === 1 && kept.status === 410 && titleOf(kept) === 'Sign-in ended - Anthropic - Mercury' && rowOf(kept, 'Effect') === 'Credentials were saved by this request' && rowOf(kept, 'Terminal') === 'Cancelled in terminal after exchange started; credentials were saved' && !/Connected|is connected/.test(plainWords(kept)) && ours(kept, cancelled).length === 0, `${kept.status} ${titleOf(kept)} | ${rowOf(kept, 'Effect')} | ${rowOf(kept, 'Terminal')} | ${ours(kept, cancelled).join('; ')}`)
+
+    if (screenSignIn !== undefined) {
+      let writes = 0
+      const refusedByStore = await screenSignIn(() => { writes++; return { success: false, warning: 'the keychain is locked' } })
+      check('the sign-in screen hands its save to the flow: a store that refuses the write is shown to the tab as not saved and to the screen as its own error', writes === 1 && refusedByStore.tab.status === 500 && rowOf(refusedByStore.tab, 'Reason') === 'The credentials could not be saved.' && refusedByStore.flow.name === 'error' && refusedByStore.flow.message === 'the keychain is locked', `${writes} write(s) | ${refusedByStore.tab.status} ${titleOf(refusedByStore.tab)} | screen ${refusedByStore.flow.name}: ${refusedByStore.flow.message}`)
+      writes = 0
+      const taken = await screenSignIn(() => { writes++; return { success: true } })
+      check('and a store that takes it is shown as connected and saved, with one write', writes === 1 && taken.tab.status === 200 && rowOf(taken.tab, 'Credentials') === 'Saved locally for Mercury CLI' && taken.flow.name === 'success', `${writes} write(s) | ${taken.tab.status} ${titleOf(taken.tab)} | ${rowOf(taken.tab, 'Credentials')} | screen ${taken.flow.name}`)
+    }
+
     const logs = await import('../../src/platform/logs/debugLog.ts')
     delete process.env.NODE_ENV
     logs.enableDebugLogging()
-    const attempt = await road.begin({})
+    const attempt = await road.begin({ skipBrowserOpen: false })
     await until(() => false, 200)
     await logs.flushDebugLogs()
     process.env.NODE_ENV = 'test'
