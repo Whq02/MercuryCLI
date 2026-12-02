@@ -1195,6 +1195,7 @@ src/integrations/event-hooks/answer.ts	SINGLE_SETTER_FIELDS	process	module	Load-
 src/integrations/event-hooks/background.ts	resetBackgroundHooksForTesting	reset-export
 src/integrations/event-hooks/background.ts	running	owner	module	session; module (cleared on endBackgroundHooks, no per-owner end); active background hook processes across owners
 src/integrations/event-hooks/background.ts	settled	owner	module	session; module (unbounded array, no per-owner end); banked/settled hook outcomes drained across owners by takeBackgroundHookOutcomes
+src/integrations/event-hooks/commandRunner.ts	GROUP_LINE	process	module	load-time lookup; no local writer
 src/integrations/event-hooks/contract.ts	CREWMATE_END_STATUSES	process	module	Load-time list with no local writer
 src/integrations/event-hooks/contract.ts	CUT_REASONS	process	module	Load-time list with no local writer
 src/integrations/event-hooks/contract.ts	FOLD_METHODS	process	module	Load-time list with no local writer
@@ -1381,6 +1382,7 @@ src/integrations/lsp/serverManagerLifecycle.ts	initPromise	process	module	in-fli
 src/integrations/lsp/serverManagerLifecycle.ts	initState	process	module	process singleton LSPServerManager initialization state
 src/integrations/lsp/serverManagerLifecycle.ts	instance	process	module	process singleton LSPServerManager instance
 src/integrations/lsp/serverManagerLifecycle.ts	restartPromise	process	module	in-flight restart promise for singleton LSPServerManager
+src/integrations/lsp/ts-sidecar/entry.ts	directArg	process	module	load-time normalized argv[1] entry check; no local writer
 src/integrations/lsp/ts-sidecar/sidecar/convert.ts	FORMAT_OPTIONS	process	module	Load-time table with no local writer
 src/integrations/lsp/ts-sidecar/sidecar/state.ts	IMPLICIT_PROJECT_EXTENSIONS	process	module	Load-time lookup with no local writer
 src/integrations/lsp/ts-sidecar/sidecar/state.ts	IMPLICIT_PROJECT_SKIP	process	module	Load-time lookup with no local writer
@@ -1732,6 +1734,10 @@ src/models/facts/capabilities.ts	getModelBetas	process	module	memoize keyed by s
 src/models/facts/capabilityRegistry.ts	registered	process	module	Provider capability lookup installed at process startup
 src/models/facts/defaultProviderRung.ts	KNOWN_FAMILIES	process	module	Load-time lookup with no local writer
 src/models/facts/deprecation.ts	DEPRECATION_TABLE	process	module	Load-time list with no local writer
+src/models/facts/liveModelName.ts	BRAND_WORDS	process	module	load-time data; no local writer
+src/models/facts/liveModelName.ts	EFFORT_LABELS	process	module	load-time data; no local writer
+src/models/facts/liveModelName.ts	EFFORT_SUFFIX_ORDER	process	module	load-time data; no local writer
+src/models/facts/liveModelName.ts	EFFORT_SYNONYMS	process	module	load-time data; no local writer
 src/models/facts/modelLookup.ts	PROVIDER_MODEL_PAGES	process	module	Load-time table with no local writer
 src/models/facts/modelNameMatcher.ts	VENDOR_WORDS	process	module	Load-time list with no local writer
 src/models/facts/modelNames.ts	DECLARED_CANONICALS	process	module	immutable sorted ModelConfig array derived once at load
