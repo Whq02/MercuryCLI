@@ -40,7 +40,7 @@ const server = createServer((req, res) => {
     const reply = replies[Math.min(served, replies.length - 1)]
     served++
     appendFileSync(capture, JSON.stringify({ path: req.url, body: JSON.parse(body) }) + '\n')
-    res.end(JSON.stringify(req.url === '/completion' ? { content: reply } : { choices: [{ message: { content: reply } }] }))
+    res.end(JSON.stringify({ content: reply }))
   })
 })
 server.listen(port, '127.0.0.1')
