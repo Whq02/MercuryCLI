@@ -1,6 +1,6 @@
 export type { LeaseHolder } from '../../engine/run-owner/ownerContext.js'
 export type { ProjectLease } from './leaseDb.js'
-export { LeaseRefusedError, assertLeaseAllowsWrite, leaseFenceRefusalFor, leaseGeneration, leaseNoticeFor, leaseRefusalFor, leasesMayBind, writeUnderLease, type LeaseRefusal } from './gate.js'
-export { actingLeaseHolder, projectLeaseHolder, withActingLeaseHolder } from './leaseHolders.js'
+export { LeaseRefusedError, assertLeaseAllowsWrite, leaseFenceRefusalFor, leaseGeneration, leaseNoticeFor, leaseRefusalFor, leasesMayBind, withActingLeaseHolder, writeUnderLease, type LeaseRefusal } from './gate.js'
+export { actingLeaseHolder, projectLeaseHolder } from './leaseHolders.js'
 export { pathsOutsideLeases, workspaceViewOf } from './leaseRoutes.js'
 export { LEASE_DETAIL_LIMIT, beginCrewmateProjectLeases, describeProjectLeases, grantLaunchLeases, listProjectLeases, projectLeaseRefusal, releaseProjectLeases, settleLaneLeases, takeProjectLeases, transferProjectLeases } from './store.js'

@@ -1,7 +1,6 @@
 import { lstatSync, renameSync } from 'node:fs'
 import * as path from 'node:path'
 import type { LeaseHolder } from '../../engine/run-owner/ownerContext.js'
-import { startInterval, stopInterval } from '../../platform/async/timers.js'
 import { getStartingCwd } from '../../platform/files/cwd.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
@@ -26,7 +25,7 @@ import {
   type LeaseNotice,
   type ProjectLease,
 } from './leaseDb.js'
-import { MAIN_AGENT, actingLeaseHolder, actingLeaseScope, crewmateKey, holderName, otherProcessHolderAlive, validateHolder } from './leaseHolders.js'
+import { MAIN_AGENT, actingLeaseHolder, actingLeaseScope, asActingLeaseHolder, crewmateKey, holderName, otherProcessHolderAlive, validateHolder } from './leaseHolders.js'
 import { LEASE_SIDECAR_NAMES, WHOLE_TREE, coveringDirectories } from './leaseKeys.js'
 import { checkoutOf, leaseTargetsOf, primaryStoreRoute, storeRoutesOf, type LeaseTarget, type StoreRoute } from './leaseRoutes.js'
 import { leaseHolderEndedHere, leaseHolderIdleHere, leaseHolderSince, leaseHolderStrictHere } from './store.js'
@@ -59,7 +58,6 @@ interface GateHandle {
   notices: LeaseNotice[] | undefined
   free: Set<string>
   pinned: number
-  usedAt: number
 }
 
 interface Fence {
@@ -71,27 +69,40 @@ type StoreFault = 'damaged' | 'busy' | 'unreadable'
 
 const READ_BUSY_MS = 3000
 const PIN_BUSY_MS = 100
-const HANDLE_IDLE_MS = 5000
 const DEAD_PAGE = 32
 const FREE_LIMIT = 512
 const SHOWN_OWN_LEASES = 6
 const handles = new Map<string, GateHandle>()
 const toldNotices = new Set<string>()
-let sweeper: ReturnType<typeof startInterval> | undefined
 let closedAtExit = false
+let callsInFlight = 0
 
 function closeHandle(handle: GateHandle): void {
   handles.delete(handle.file)
   closeLeaseDatabase(handle.db)
-  if (handles.size === 0 && sweeper !== undefined) {
-    stopInterval(sweeper)
-    sweeper = undefined
-  }
 }
 
-function sweepIdleHandles(): void {
-  const now = Date.now()
-  for (const handle of [...handles.values()]) if (handle.pinned === 0 && now - handle.usedAt > HANDLE_IDLE_MS) closeHandle(handle)
+function closeUnheldHandles(): void {
+  for (const handle of [...handles.values()]) if (handle.pinned === 0) closeHandle(handle)
+}
+
+function callEnded(): void {
+  callsInFlight--
+  if (callsInFlight === 0) closeUnheldHandles()
+}
+
+export function withActingLeaseHolder<T>(agentId: string | undefined, work: () => T, acting: { seat?: string; requireOwned?: boolean; scratchpad?: () => string } = {}): T {
+  callsInFlight++
+  let result: T
+  try {
+    result = asActingLeaseHolder(agentId, work, acting)
+  } catch (error) {
+    callEnded()
+    throw error
+  }
+  if (result instanceof Promise) return result.finally(callEnded) as T
+  callEnded()
+  return result
 }
 
 function closeHandlesAtExit(): void {
@@ -155,13 +166,9 @@ function openHandle(route: StoreRoute): GateHandle | null {
     closeLeaseDatabase(raw)
     throw error
   }
-  const handle: GateHandle = { file: route.file, db: statementCaching(raw), ino: entry.ino, dev: entry.dev, version: -1, empty: undefined, notices: undefined, free: new Set(), pinned: 0, usedAt: Date.now() }
+  const handle: GateHandle = { file: route.file, db: statementCaching(raw), ino: entry.ino, dev: entry.dev, version: -1, empty: undefined, notices: undefined, free: new Set(), pinned: 0 }
   handles.set(route.file, handle)
   closeHandlesAtExit()
-  if (sweeper === undefined) {
-    sweeper = startInterval(sweepIdleHandles, HANDLE_IDLE_MS)
-    sweeper.unref()
-  }
   return handle
 }
 
@@ -174,10 +181,7 @@ function handleFor(route: StoreRoute): GateHandle | null {
     return null
   }
   if (known !== undefined) {
-    if (known.ino === entry.ino && known.dev === entry.dev) {
-      known.usedAt = Date.now()
-      return known
-    }
+    if (known.ino === entry.ino && known.dev === entry.dev) return known
     closeHandle(known)
   }
   return openHandle(route)
