@@ -26,11 +26,21 @@ export function carriesStrictTool(tools: readonly unknown[] | undefined): boolea
   return (tools ?? []).some(tool => isRecord(tool) && tool.strict === true)
 }
 
-function refusalWordsOf(error: unknown): string {
+function answerBodyOf(error: unknown): Record<string, unknown> | undefined {
   const body = isRecord(error) && isRecord(error.error) ? error.error : undefined
-  const inner = body !== undefined && isRecord(body.error) ? body.error.message : body?.message
+  return body !== undefined && isRecord(body.error) ? body.error : body
+}
+
+function refusalWordsOf(error: unknown): string {
+  const inner = answerBodyOf(error)?.message
   if (typeof inner === 'string' && inner !== '') return inner
   return error instanceof Error ? error.message : String(error)
+}
+
+function answerKindOf(error: unknown): string {
+  const status = isRecord(error) && typeof error.status === 'number' ? error.status : 0
+  const type = answerBodyOf(error)?.type
+  return `${status} ${typeof type === 'string' ? type : ''} ${refusalWordsOf(error).replace(/\b[0-9a-f]{12,}\b|\d+/gi, '#')}`
 }
 
 function namesTheFlag(words: string): boolean {
@@ -42,7 +52,7 @@ export function strictResendOwed(asked: StrictToolAsk | undefined, flagged: bool
   const status = isRecord(error) && typeof error.status === 'number' ? error.status : undefined
   if (status === undefined || status < 400 || status === 401 || status === 429) return false
   const words = refusalWordsOf(error)
-  if (asked.resend?.outcome === 'unrelated' && asked.resend.words === words) return false
+  if (asked.resend?.outcome === 'unrelated' && asked.resendKind === answerKindOf(error)) return false
   if (status >= 500) return !firstParty && !gatewayTookTheFlag && asked.accepted !== true
   return asked.accepted !== true || namesTheFlag(words)
 }
@@ -56,7 +66,8 @@ export function noteStrictAccepted(asked: StrictToolAsk | undefined, flagged: bo
 export function noteStrictResend(asked: StrictToolAsk, model: string, refusal: unknown, answer: { accepted: true } | { accepted: false; error: unknown }): void {
   const words = refusalWordsOf(refusal)
   if (!answer.accepted) {
-    asked.resend = { outcome: refusalWordsOf(answer.error) === words ? 'unrelated' : 'refused', words }
+    asked.resendKind = answerKindOf(refusal)
+    asked.resend = { outcome: answerKindOf(answer.error) === asked.resendKind ? 'unrelated' : 'refused', words }
     return
   }
   asked.resend = { outcome: 'accepted', words }

@@ -25,6 +25,7 @@ export type StrictToolAsk = {
   accepted?: boolean
   sent?: { flagged: number; plain: number }
   resend?: { outcome: 'accepted' | 'refused' | 'unrelated'; words: string }
+  resendKind?: string
 }
 
 type RoadToolRule = {
