@@ -241,7 +241,7 @@ const scenarios: Record<string, () => Promise<void>> = {
       const lane = w.lane('l1')
       await baseline.writeWorktreeBaseline(lane, git(lane, 'rev-parse', 'HEAD'))
       mkdirSync(join(w.scratch, 'shared-data'))
-      symlinkSync(join(w.scratch, 'shared-data'), join(lane, 'linked'))
+      symlinkSync(join(w.scratch, 'shared-data'), join(lane, 'linked'), 'junction')
       await baseline.writeWorktreeSpawnTree(lane, { prepared: false, placed: ['linked'] })
       put(lane, 'helper.txt', 'helper\n')
       const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' })

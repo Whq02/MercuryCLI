@@ -82,7 +82,7 @@ try {
   check('session deny wins over a crewmate allow in sovereign', deniedEdit.behavior === 'deny', deniedEdit)
   check('parent crewmate denials survive another overlay', restricted.alwaysDenyRules.toolsNarrowing?.includes('Bash(git push *)') === true)
   mkdirSync(join(home, 'private'), { recursive: true })
-  symlinkSync(join(home, 'private'), join(home, 'src', 'link'), 'dir')
+  symlinkSync(join(home, 'private'), join(home, 'src', 'link'), 'junction')
   for (const mode of ['default', 'implement', 'sovereign']) {
     const context = child(mode, { alwaysDenyRules: { session: ['Edit(private/**)'] } })
     for (const path of [join(home, 'src', '..', 'private', 'key'), join(home, 'private', 'key'), join(home, 'src', 'link', 'key')]) {
