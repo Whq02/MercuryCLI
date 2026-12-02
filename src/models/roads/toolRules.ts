@@ -3,6 +3,10 @@ import { modelSupportsAdaptiveThinking, modelSupportsForcedToolChoice, modelSupp
 import { kimiDisplayPin } from '../facts/pins/kimiPins.js'
 import { declaredRouteOf } from './routeLaw.js'
 import { resolveGeminiAccount } from './gemini/geminiAccounts.js'
+import { getCanonicalName } from '../facts/modelNames.js'
+import { familyDefaultsModel } from '../facts/builtInModelTable.js'
+import { toOpenaiStrictToolSchema } from '../../engine/message-shapes/toolSchemaDialect.js'
+import { isRecord } from '../../platform/primitives/isRecord.js'
 
 export type ToolChoiceAsk = { type: 'auto' } | { type: 'none' } | { type: 'tool'; name: string }
 
@@ -12,14 +16,82 @@ type NamedToolRule = { can: true; allowedTools?: true } | { can: false; why: str
 
 export type ToolChoiceVerdict = { forced: true; route: string } | { forced: false; route: string; why: string }
 
+export type StrictFacts = { model: string; schema: unknown }
+
+type StrictRule = { can: true } | { can: false; why: string }
+
 type RoadToolRule = {
   named(facts: NamedToolFacts): NamedToolRule
   none: boolean
   ownWords(block: { phase?: string }): boolean
   settlesOnCall(): boolean
+  strict(facts: StrictFacts): StrictRule
 }
 
-const PLAIN: Pick<RoadToolRule, 'ownWords' | 'settlesOnCall'> = { ownWords: () => true, settlesOnCall: () => true }
+const UNPROBED: StrictRule = { can: false, why: 'strict tool arguments are not sent on this road until its live probe passes; the call is checked here' }
+const PLAIN: Pick<RoadToolRule, 'ownWords' | 'settlesOnCall' | 'strict'> = { ownWords: () => true, settlesOnCall: () => true, strict: () => UNPROBED }
+
+const STRICT_TOOL_MODELS: ReadonlySet<string> = new Set([
+  'claude-fable-5-2',
+  'claude-fable-5-1',
+  'claude-fable-5',
+  'claude-opus-5-5',
+  'claude-opus-5',
+  'claude-opus-4-6',
+  'claude-opus-4-5',
+  'claude-sonnet-5-5',
+  'claude-sonnet-5',
+  'claude-sonnet-4-6',
+  'claude-haiku-5-5',
+  'claude-haiku-4-5',
+])
+const STRICT_NODE_KEYS: ReadonlySet<string> = new Set(['type', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'description', 'title'])
+const STRICT_LEAF_TYPES: ReadonlySet<string> = new Set(['string', 'number', 'integer', 'boolean'])
+const STRICT_DEPTH = 5
+const strictRefusals = new Map<CallModelRoute, string>()
+
+export function noteStrictRefusal(route: CallModelRoute, why: string): void {
+  strictRefusals.set(route, why)
+}
+
+function strictSubsetProblem(node: unknown, at: string, depth: number): string | null {
+  if (!isRecord(node)) return `${at} is not a schema object`
+  if (depth > STRICT_DEPTH) return `${at} nests deeper than ${STRICT_DEPTH} levels`
+  const foreign = Object.keys(node).find(key => !STRICT_NODE_KEYS.has(key))
+  if (foreign !== undefined) return `${at} uses ${foreign}`
+  if (node.enum !== undefined) return node.type === 'string' && Array.isArray(node.enum) && node.enum.every(value => typeof value === 'string') ? null : `${at} has an enum that is not a list of strings`
+  if (typeof node.type === 'string' && STRICT_LEAF_TYPES.has(node.type)) return null
+  if (node.type === 'array') return strictSubsetProblem(node.items, `${at}/items`, depth + 1)
+  if (node.type !== 'object') return `${at} has a type outside object, array, string, number, integer and boolean`
+  if (!isRecord(node.properties)) return `${at} is an object with no properties`
+  if (node.additionalProperties !== false) return `${at} is an open object`
+  const required = Array.isArray(node.required) ? node.required : []
+  const optional = Object.keys(node.properties).find(key => !required.includes(key))
+  if (optional !== undefined) return `${at}/${optional} is optional`
+  for (const [key, child] of Object.entries(node.properties)) {
+    const problem = strictSubsetProblem(child, `${at}/${key}`, depth + 1)
+    if (problem !== null) return problem
+  }
+  return null
+}
+
+function anthropicStrict(facts: StrictFacts): StrictRule {
+  const refused = strictRefusals.get('anthropic')
+  if (refused !== undefined) return { can: false, why: `the provider refused the strict flag this session (${refused})` }
+  if (!STRICT_TOOL_MODELS.has(getCanonicalName(familyDefaultsModel(facts.model)))) return { can: false, why: 'the model is not on the strict tool use list' }
+  const problem = strictSubsetProblem(facts.schema, 'the schema', 0)
+  return problem === null ? { can: true } : { can: false, why: `${problem}, which is outside the strict subset Mercury sends` }
+}
+
+function openaiStrict(facts: StrictFacts): StrictRule {
+  const form = toOpenaiStrictToolSchema(facts.schema)
+  return form.strict ? { can: true } : { can: false, why: `the schema cannot be made strict (${form.reason})` }
+}
+
+export function strictArgumentsOf(route: CallModelRoute, facts: StrictFacts): { strictArguments: boolean; unconstrainedWhy?: string } {
+  const rule = ROAD_TOOL_RULES[route].strict(facts)
+  return rule.can ? { strictArguments: true } : { strictArguments: false, unconstrainedWhy: rule.why }
+}
 
 const CAN: NamedToolRule = { can: true }
 const cannot = (why: string): NamedToolRule => ({ can: false, why })
@@ -51,8 +123,8 @@ function openrouterNamed(facts: NamedToolFacts): NamedToolRule {
 }
 
 export const ROAD_TOOL_RULES: Record<CallModelRoute, RoadToolRule> = {
-  anthropic: { named: anthropicNamed, none: true, ...PLAIN },
-  openai: { named: always(CAN), none: true, ownWords: block => block.phase !== 'commentary', settlesOnCall: () => true },
+  anthropic: { named: anthropicNamed, none: true, ...PLAIN, strict: anthropicStrict },
+  openai: { named: always(CAN), none: true, ownWords: block => block.phase !== 'commentary', settlesOnCall: () => true, strict: openaiStrict },
   zai: { named: always(cannot('Z.AI accepts only tool_choice auto')), none: false, ...PLAIN },
   moonshot: { named: moonshotNamed, none: true, ...PLAIN },
   deepseek: { named: unlessThinking('DeepSeek'), none: true, ...PLAIN },
@@ -60,7 +132,7 @@ export const ROAD_TOOL_RULES: Record<CallModelRoute, RoadToolRule> = {
   meta: { named: always(cannot('the Meta Model API accepts only tool_choice auto')), none: false, ...PLAIN },
   'openai-compat': { named: facts => selfHosted(facts, CAN), none: true, ...PLAIN },
   openrouter: { named: openrouterNamed, none: true, ...PLAIN },
-  gemini: { named: always(CAN), none: true, ownWords: () => true, settlesOnCall: () => resolveGeminiAccount()?.kind !== 'plan' },
+  gemini: { named: always(CAN), none: true, ...PLAIN, settlesOnCall: () => resolveGeminiAccount()?.kind !== 'plan' },
   huggingface: { named: always(cannot('Hugging Face providers differ on the named tool choice shape')), none: true, ...PLAIN },
   local: { named: facts => selfHosted(facts, cannot('the local server documents no named tool choice')), none: true, ...PLAIN },
   mistral: { named: always(CAN), none: true, ...PLAIN },

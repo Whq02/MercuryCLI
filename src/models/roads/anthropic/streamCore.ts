@@ -97,6 +97,7 @@ export type Options = {
   outputFormat?: JsonOutputFormat
   toolChoice?: BetaToolChoiceAuto | BetaToolChoiceTool | BetaToolChoiceNone
   onToolChoiceSettled?: (verdict: ToolChoiceVerdict) => void
+  strictTool?: { name: string; schema: unknown }
   extraToolSchemas?: ApiToolUnion[]
   nativeWebSearch?: NativeWebSearchRequest
   onWait?: (wait: RequestWaitV1 | null) => void

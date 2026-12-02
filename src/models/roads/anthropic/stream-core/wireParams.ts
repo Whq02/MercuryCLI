@@ -11,6 +11,7 @@ import { ANTHROPIC_IMAGE_LIMITS } from '../../mediaLimits.js'
 import { getAttributionHeader } from '../../attributionHeader.js'
 import { declareLawfulPrefixChange } from '../../lawfulPrefixChange.js'
 import { applyInducedPrefixEdit, inducedEditApplies, judgeAndRecordPrefix, resolveInducedPrefixEdit, type WirePrefixParts } from '../prefixLedger.js'
+import { withStrictTool } from '../strictTools.js'
 import { cacheDiagnosticsParam } from '../cacheDiagnostics.js'
 import type { Message } from '../../../../engine/message-shapes/message.js'
 import { modelSupportsStructuredOutputs, modelSupportsTemperature } from '../../betas.js'
@@ -146,7 +147,7 @@ export function wireParamsFor(call: CallState, wire: WireInputs): (context: Retr
 
     let wirePrefix: WirePrefixParts = {
       system,
-      tools: wire.planned.allTools,
+      tools: withStrictTool(wire.planned.allTools as Array<{ name?: string }>, requestBetas, wire.options.model, wire.options.strictTool) as typeof wire.planned.allTools,
       messages: addCacheBreakpoints(wire.planned.messagesForAPI, enablePromptCaching, wire.options.skipCacheWrite),
     }
     const inducedEdit = resolveInducedPrefixEdit()

@@ -34,6 +34,7 @@ import { isFirstByteTimeout } from './nonStreaming.js'
 import type { CallState, StreamPass } from './callState.js'
 import type { wireParamsFor } from './wireParams.js'
 import { noteMessageEffortRefusal } from '../messageEffort.js'
+import { noteStrictToolRefusal } from '../strictTools.js'
 import type { AnthropicStream } from '../anthropicStream.js'
 
 type PassRetryInputs = {
@@ -173,6 +174,7 @@ export function streamPassRetries(
           })
         }
         noteMessageEffortRefusal(params.messages, error)
+        noteStrictToolRefusal(params.tools, error)
         throw error
       }
     },

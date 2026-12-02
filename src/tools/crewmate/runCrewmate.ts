@@ -48,7 +48,7 @@ import { createChildAbortController } from '../../platform/async/abortController
 import { AbortError, errorMessage } from '../../platform/errors/errors.js'
 import { createUserMessage, extractTextContent } from '../../engine/messages/messages.js'
 import { isFoldBoundaryMessage } from '../../engine/message-shapes/systemMessages.js'
-import { followUpRowOf, publishCrewmateResult, type RepairLedger } from './run/repair.js'
+import { followUpRowOf, publishCrewmateResult, strictToolField, type RepairLedger } from './run/repair.js'
 import { settledAnswerField } from './structuredResult.js'
 import type { StructuredContract } from '../structured-output/contract.js'
 import { getCrewmateModel } from '../../models/catalogue/crewmateModel.js'
@@ -833,7 +833,7 @@ export async function* runCrewmate(
     const baseDeps = productionDeps()
     const wrappedDeps = {
       ...baseDeps,
-      callModel: callModelOf(run, { deps: baseDeps, agentId }),
+      callModel: callModelOf(run, { deps: baseDeps, agentId, ...strictToolField(params.structuredOutputSpec) }),
     }
     const observeProgress = observeProgressOf(run, {
       recovery,

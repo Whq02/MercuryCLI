@@ -120,8 +120,9 @@ export function askLivelyOf(run: CrewmateRun, canUseTool: NonNullable<RunCrewmat
   }) as NonNullable<typeof canUseTool>
 }
 
-export function callModelOf(run: CrewmateRun, { deps, agentId }: { deps: ReturnType<typeof productionDeps>; agentId: AgentId }) {
-  const callModel: typeof deps.callModel = async function* (asked) {
+export function callModelOf(run: CrewmateRun, { deps, agentId, strictTool }: { deps: ReturnType<typeof productionDeps>; agentId: AgentId; strictTool?: { name: string; schema: unknown } }) {
+  const callModel: typeof deps.callModel = async function* (called) {
+    const asked = strictTool === undefined ? called : { ...called, options: { ...called.options, strictTool } }
     const forced = run.forcedTool
     run.forcedTool = null
     const request =

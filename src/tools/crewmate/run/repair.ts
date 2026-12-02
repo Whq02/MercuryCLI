@@ -2,7 +2,7 @@ import type { Message, UserMessage } from '../../../engine/message-shapes/messag
 import type { AgentId } from '../../../sessions/transcripts/ids.js'
 import { swarmStore } from '../../../crew/board/seam.js'
 import { settleObservedPayloads } from '../../../crew/agent-results/observe.js'
-import { routeOfModel } from '../../../models/roads/toolRules.js'
+import { routeOfModel, strictArgumentsOf } from '../../../models/roads/toolRules.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../../kit/names/structuredOutput.js'
@@ -14,6 +14,10 @@ import type { ToolPermissionContext } from '../../kit/tool.js'
 import type { CrewmateRun } from './watch.js'
 
 export type RepairLedger = { turns: number; finalTurn?: RepairFinalTurn }
+
+export function strictToolField(contract: StructuredContract | undefined): { strictTool?: { name: string; schema: unknown } } {
+  return contract === undefined ? {} : { strictTool: { name: STRUCTURED_OUTPUT_TOOL_NAME, schema: contract.schema } }
+}
 
 function seatHoldsWait(agentId: AgentId): boolean {
   return swarmStore(false)?.seats().find(seat => seat.agent === agentId)?.wait !== undefined
@@ -76,7 +80,7 @@ export async function publishCrewmateResult(args: {
       ...(settled.data !== undefined ? { data: settled.data } : {}),
       ...(settled.issues !== undefined ? { issues: settled.issues } : {}),
       ...(contract !== undefined ? { contract: { source: contract.source, mode: contract.mode } } : {}),
-      road: { route: routeOfModel(args.model), model: args.model, strictArguments: false },
+      road: { route: routeOfModel(args.model), model: args.model, ...(contract !== undefined ? strictArgumentsOf(routeOfModel(args.model), { model: args.model, schema: contract.schema }) : { strictArguments: false }) },
       repair: { turns: repair.turns, ...(repair.finalTurn !== undefined ? { finalTurn: repair.finalTurn } : {}) },
       run: { ended: args.ended },
       payloads,
