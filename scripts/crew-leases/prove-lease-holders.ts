@@ -1,10 +1,50 @@
 #!/usr/bin/env bun
 import '../lib/hermetic.ts'
+import { spawn } from 'node:child_process'
 import { join } from 'node:path'
+import { createInterface } from 'node:readline'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { armLaneEnvironment, openLaneWorld, type Driven, type Lane } from './laneWorld.ts'
 
 armLaneEnvironment()
+
+if (process.argv[2] === '--hammer') {
+  const [, , , root, sessionId, agentId, leasePath] = process.argv
+  const door = await import('../../src/crew/leases/door.ts')
+  const holder = { ...door.projectLeaseHolder(agentId), sessionId: sessionId! }
+  let phase: 'pre' | 'during' | 'done' = 'pre'
+  let pre = 0
+  let during = 0
+  let won = 0
+  let firstWon = ''
+  let readySent = false
+  const lines = createInterface({ input: process.stdin })
+  lines.on('line', line => {
+    if (line === 'phase:during') {
+      phase = 'during'
+      console.log('ack:during')
+    } else if (line === 'phase:done') {
+      phase = 'done'
+    }
+  })
+  lines.on('close', () => { phase = 'done' })
+  while (phase !== 'done') {
+    const answer = await door.takeProjectLeases(root!, [leasePath!], holder)
+    if (phase === 'pre') pre++
+    else if (phase === 'during') during++
+    if (answer.ok) {
+      won++
+      if (firstWon === '') firstWon = JSON.stringify(answer).slice(0, 200)
+      await door.releaseProjectLeases(root!, holder, [leasePath!]).catch(() => undefined)
+    }
+    if (!readySent) {
+      readySent = true
+      console.log('ready')
+    }
+  }
+  console.log(`result:${JSON.stringify({ pre, during, won, firstWon })}`)
+  process.exit(0)
+}
 
 const SESSION = '00000000-0000-4000-8000-0000000c1b01'
 const FAR_SESSION = '00000000-0000-4000-8000-0000000c1b02'
@@ -45,6 +85,7 @@ async function refusedBy(label: string, result: Driven, changed: string[], wante
   check(label, result.isError && changed.length === 0 && absent.length === 0, `changed on disk: ${changed.join(', ') || 'nothing'}; the result lacks ${absent.join('; ') || 'nothing'}; it read: ${JSON.stringify(result.text.slice(0, 260))}`)
 }
 
+const giverRun = new AbortController()
 try {
   const lead = await world.lane(undefined)
   const intruder = await world.lane('lane-b')
@@ -98,18 +139,63 @@ try {
   check('a seat that does not hold a lease cannot hand it to itself', (stolen.isError || /"ok":\s*false/.test(stolen.text)) && !(await lead.call('mcp__mercury__lease_list', { agentId: 'lane-b' })).text.includes('moved/'), stolen.text.slice(0, 300))
   const toNobody = await giver.call('mcp__mercury__lease_transfer', { paths: ['moved/'], toAgentId: 'ghost-lane' })
   check('a handoff to an agent that is not running is refused by name and moves nothing', (toNobody.isError || /"ok":\s*false/.test(toNobody.text)) && toNobody.text.includes('ghost-lane') && (await lead.call('mcp__mercury__lease_list', { agentId: 'lane-a' })).text.includes('moved/'), toNobody.text.slice(0, 300))
-  let grabbing = true
-  const grabs: Driven[] = []
-  const grabber = (async () => {
-    while (grabbing) grabs.push(await intruder.call('mcp__mercury__lease_take', { paths: ['moved/'] }))
-  })()
-  const handed = await giver.call('mcp__mercury__lease_transfer', { paths: ['moved/'], toAgentId: 'main' })
-  for (let extra = 0; extra < 20; extra++) grabs.push(await intruder.call('mcp__mercury__lease_take', { paths: ['moved/'] }))
-  grabbing = false
-  await grabber
-  const won = grabs.filter(grab => !grab.isError && /"ok":\s*true/.test(grab.text))
-  check('lease_transfer hands moved/ from lane-a to the main agent', !handed.isError && !/"ok":\s*false/.test(handed.text), handed.text.slice(0, 400))
-  check(`none of the intruder's ${grabs.length} takes during the handoff won the path`, grabs.length > 20 && won.length === 0, `${won.length} take(s) answered ok: ${won[0]?.text.slice(0, 200)}`)
+  const door = await import('../../src/crew/leases/door.ts')
+  door.beginCrewmateProjectLeases('lane-a', giverRun.signal)
+  const spawnHammer = async (id: string) => {
+    const child = spawn(process.execPath, [import.meta.filename, '--hammer', world.root, FAR_SESSION, id, 'moved/'], { stdio: ['pipe', 'pipe', 'inherit'] })
+    const rl = createInterface({ input: child.stdout! })
+    const pending: Array<(line: string) => void> = []
+    const queue: string[] = []
+    rl.on('line', line => {
+      const waiter = pending.shift()
+      if (waiter) waiter(line)
+      else queue.push(line)
+    })
+    const nextLine = (): Promise<string> => queue.length > 0 ? Promise.resolve(queue.shift()!) : new Promise(resolve => pending.push(resolve))
+    const expect = async (prefix: string): Promise<string> => {
+      while (true) {
+        const line = await nextLine()
+        if (line.startsWith(prefix)) return line
+      }
+    }
+    await expect('ready')
+    return {
+      startDuring: async () => { child.stdin!.write('phase:during\n'); await expect('ack:during') },
+      stop: async (): Promise<{ pre: number; during: number; won: number; firstWon: string }> => {
+        child.stdin!.write('phase:done\n')
+        child.stdin!.end()
+        const line = await expect('result:')
+        return JSON.parse(line.slice('result:'.length))
+      },
+      kill: () => { try { child.kill('SIGKILL') } catch {} },
+    }
+  }
+  const hammers = await Promise.all([spawnHammer('racer-1'), spawnHammer('racer-2')])
+  let handed: Driven
+  let duringTakes = 0
+  let duringWon = 0
+  let firstWon = ''
+  let roundsOk = true
+  try {
+    await Promise.all(hammers.map(h => h.startDuring()))
+    handed = await giver.call('mcp__mercury__lease_transfer', { paths: ['moved/'], toAgentId: 'main' })
+    for (let round = 0; round < 10 && roundsOk; round++) {
+      const back = await lead.call('mcp__mercury__lease_transfer', { paths: ['moved/'], toAgentId: 'lane-a' })
+      if (back.isError || /"ok":\s*false/.test(back.text)) { roundsOk = false; break }
+      const forth = await giver.call('mcp__mercury__lease_transfer', { paths: ['moved/'], toAgentId: 'main' })
+      if (forth.isError || /"ok":\s*false/.test(forth.text)) { roundsOk = false; break }
+    }
+    const summaries = await Promise.all(hammers.map(h => h.stop()))
+    for (const summary of summaries) {
+      duringTakes += summary.during
+      duringWon += summary.won
+      if (firstWon === '' && summary.firstWon !== '') firstWon = summary.firstWon
+    }
+  } finally {
+    for (const h of hammers) h.kill()
+  }
+  check('lease_transfer hands moved/ from lane-a to the main agent', !handed.isError && !/"ok":\s*false/.test(handed.text) && roundsOk, handed.text.slice(0, 400))
+  check(`none of the concurrent processes' ${duringTakes} takes during the handoffs won the path`, duringTakes > 0 && duringWon === 0, `during=${duringTakes}, won=${duringWon}, firstWon=${firstWon}`)
   check('the handoff answers with an observed lease_handoff record naming the path and both seats', handed.text.includes('lease_handoff') && handed.text.includes('observed') && handed.text.includes('moved/') && handed.text.includes('lane-a') && handed.text.includes('main'), handed.text.slice(0, 500))
   const beforeHandoffWrites = world.snapshot()
   await refusedBy('after the handoff the old holder is refused by the new one', await edit(giver, 'moved/file.ts'), world.changedSince(beforeHandoffWrites), { 'the new holder': 'main', 'the leased path': 'moved/' })
@@ -119,6 +205,7 @@ try {
   const keptOwner = await giver.call('Edit', { file_path: abs('kept/second.ts'), old_string: "'base'", new_string: "'lane-a'" })
   check('a lease the giver did not hand over is still its own', !keptOwner.isError && world.get('kept/second.ts').includes("'lane-a'"), keptOwner.text.slice(0, 260))
 } finally {
+  giverRun.abort()
   await world.close()
   removeScratch(world.scratch)
 }
