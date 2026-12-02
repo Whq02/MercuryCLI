@@ -522,6 +522,8 @@ product reads everywhere: `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`,
 `TOGETHER_API_KEY` or `TOGETHER_AI_API_KEY`, `COHERE_API_KEY` or `CO_API_KEY`,
 `GROQ_API_KEY`, `MELIOUS_API_KEY`, `ORCAROUTER_API_KEY`, `CEREBRAS_API_KEY`,
 `FIREWORKS_API_KEY`, `DASHSCOPE_API_KEY`, `WINDSURF_API_KEY`,
+`AWS_BEARER_TOKEN_BEDROCK` (with `MERCURY_BEDROCK_REGION` or `AWS_REGION`
+naming the Region the key works in),
 `MODEL_API_KEY` or `META_API_KEY`, `MERCURY_COMPAT_API_KEY` for a custom
 OpenAI-compatible endpoint and `MERCURY_LOCAL_API_KEY` for a local server.
 With no key the run refuses in one line and exits 1. `docker run -i … mercury
