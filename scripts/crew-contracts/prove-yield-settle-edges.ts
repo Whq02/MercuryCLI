@@ -51,6 +51,7 @@ const LAUNCHES: Launch[] = [
   launchOf('limit', { output_schema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false } }, [call('e5-limit-yield', { answer: 'LIMIT-ACCEPTED-ANSWER' }), { kind: 'error', status: 429, errorType: 'rate_limit_error', message: 'LIMIT-CLOSING-REQUEST-REFUSED', headers: { 'x-should-retry': 'false' } }]),
   launchOf('bare', { crewmate_type: 'plain-talker' }, [{ kind: 'error', status: 429, errorType: 'rate_limit_error', message: 'BARE-ONLY-REQUEST-REFUSED', headers: { 'x-should-retry': 'false' } }]),
   launchOf('refused', {}, Array.from({ length: 4 }, (_, n) => ({ kind: 'stream', blocks: [], gapMs: 1, tools: [{ name: 'Read', id: `e5-refused-read-${n}`, input: {}, rawInput: '{"file_path":"READ' }] }))),
+  launchOf('scout', { crewmate_type: 'mercury-scout' }, [call('e5-scout-yield', outcome('SCOUT-SUMMARY'), 'SCOUT-REPORT-WORDS')]),
 ]
 const REFUSED_REPORT = { ask: 'E5-refused-report-ask', id: 'e5-refused-report', input: { ref: '' } }
 
@@ -85,6 +86,11 @@ const resultFileOf = (launch: Launch): ResultFile | null => {
   const file = transcript === undefined ? undefined : join(dirname(transcript), `${agentIdOf(launch)}.json`)
   return file !== undefined && existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as ResultFile) : null
 }
+const sidecarOf = (launch: Launch): { structuredOutputSpec?: { source?: unknown; draws?: unknown } } | null => {
+  const transcript = findFiles(projects, `agent-${agentIdOf(launch)}.jsonl`)[0]
+  const file = transcript?.replace(/\.jsonl$/, '.meta.json')
+  return file !== undefined && existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { structuredOutputSpec?: { source?: unknown; draws?: unknown } }) : null
+}
 const endLines = (): string[] => (existsSync(endsLog) ? readFileSync(endsLog, 'utf8').split('\n').filter(Boolean) : [])
 type Fired = { event: string; payload: { crewmate_id?: unknown; crewmate_transcript_path?: unknown; answer?: unknown; again?: unknown; status?: unknown } }
 const firedBy = (lines: string[], agentId: string): Fired[] =>
@@ -115,6 +121,11 @@ try {
   check('no error text reaches that helper\'s report, and the launch and the result file agree', resultOf('cut') !== null && !/API Error|output token/i.test(resultOf('cut')!.text) && resultOf('cut')!.isError === false && resultFileOf(by.cut!)?.status === 'valid', `result: ${JSON.stringify(resultOf('cut'))?.slice(0, 400)}; file status ${String(resultFileOf(by.cut!)?.status)}`)
   const refusalStop = childBodies(world, by.refusalstop!)
   check('a response the provider stopped as a refusal after an intact call: the run goes on, and the launch does not fail beside a valid file', refusalStop.length === 2 && resultOf('refusalstop')?.isError === false && resultFileOf(by.refusalstop!)?.status === 'valid', `the helper made ${refusalStop.length} request(s); result: ${JSON.stringify(resultOf('refusalstop'))?.slice(0, 300)}; file status ${String(resultFileOf(by.refusalstop!)?.status)}`)
+
+  console.log('\n── what an outcome draws is decided at the launch ──')
+  const DECIDED = 'structuredOutputSpecOf in src/tools/crewmate/call/call.ts decides what the built-in outcome draws when it resolves the contract (outcomeDrawingOf in src/crew/crewmates/crewmateTranscriptReader.ts: a note, or nothing for a one-shot built-in and with change receipts off) and the contract carries it as draws into the sidecar, where the crew view reads it'
+  const wrote = (key: string): string => JSON.stringify([sidecarOf(by[key]!)?.structuredOutputSpec?.source ?? null, sidecarOf(by[key]!)?.structuredOutputSpec?.draws ?? null])
+  check('the sidecar of a default helper says its outcome draws a note, a scout\'s says nothing, and a helper held to a caller\'s schema and one with no contract carry no such word', wrote('cut') === '["built-in","note"]' && wrote('scout') === '["built-in","nothing"]' && resultOf('scout')?.isError === false && wrote('casedx') === '["dispatch",null]' && wrote('bare') === '[null,null]', `default ${wrote('cut')}; scout ${wrote('scout')} (${JSON.stringify(resultOf('scout'))?.slice(0, 120)}); caller's schema ${wrote('casedx')}; no contract ${wrote('bare')} — ${DECIDED}`)
 
   console.log('\n── the end hooks carry the settled words ──')
   const endwords = childBodies(world, by.endwords!)
@@ -673,7 +684,7 @@ console.log('\n── the mode a contract takes ──')
 console.log('\n── a default helper\'s outcome is drawn as 1.1.2 drew its close note ──')
 {
   const NOTE = 'the rows a view draws for a helper bound to the built-in outcome pass through closeNoteRowsOf in src/crew/crewmates/crewmateTranscriptReader.ts: the crew view in src/screen/tasks/useCrewmateTranscript.ts by the sidecar beside the transcript (outcomeDrawingBeside), the caller\'s rows in src/tools/crewmate/rows.tsx by the drawing on the progress row (src/tools/crewmate/foregroundExecution.tsx writes it); outcomeDrawingOf decides both. Where 1.1.2 drew a close note an accepted outcome call becomes the text savedCloseNoteOf writes in src/screen/messages/savedCloseNote.ts, which the reader beside it draws; where it drew none the call leaves the rows and nothing joins. The tallies leave that call out: countsAsToolUse in src/engine/tasks/local-agent/crewmateTask.tsx, read by the tracker there and by countToolUses in src/tools/crewmate/crewmateLifecycle.ts. The recording of 1.1.2 is scripts/crew-contracts/fixtures/close-note-1.1.2.json, drawn by scripts/crew-contracts/close-note-drawings.ts'
-  type Drawing = { lines: string[]; ink: string[]; inks?: string[]; rawCallPainted?: boolean; rawCallHanded?: boolean[] }
+  type Drawing = { lines: string[]; ink: string[]; inks?: string[]; rawCallPainted?: boolean; rawCallHanded?: boolean[]; noteLanded?: boolean }
   type Given = { summary: string; unresolved: string[]; recommendedNextAction: string; checks: string[] }
   type Drawn = { places: Record<string, Drawing>; tallies: Record<string, { tracker: number; launch: number }>; given?: Record<string, Given> }
   const GONE = 'crew view, task row gone'
@@ -710,11 +721,19 @@ console.log('\n── a default helper\'s outcome is drawn as 1.1.2 drew its clo
     const off = ([['outcome', 'envelope'], ['outcome-alone', 'envelope-alone']] as const).filter(([now, then]) => !same(was(then, place), at(now, place)) || JSON.stringify(at(now, place)?.inks) !== JSON.stringify(at(then, place)?.inks))
     check(`a default helper in the ${place}: its outcome is drawn as 1.1.2 drew the close note, with words beside the call and with none`, off.length === 0, `${off.map(([now, then]) => `${now}: ${apart(was(then, place), at(now, place))}`).join(' | ')} — ${NOTE}`)
   }
-  check('a call that lands while its helper is watched: the prose the view has painted gains its note, and no frame holds the raw call', same(was('envelope', STANDING), at('outcome', WATCHED)) && at('outcome', WATCHED)?.rawCallPainted === false, `${apart(was('envelope', STANDING), at('outcome', WATCHED))}; the raw call was painted: ${at('outcome', WATCHED)?.rawCallPainted} — the list keeps a row it has drawn while its uuid stands (areMessagePropsEqual in src/screen/messages/Message.tsx), so a row that gains a note takes a derived uuid in closeNoteRowsOf — ${NOTE}`)
-  check('a view entered again while the task row still holds the run: the rows it holds and the rows on disk draw one note, and no frame holds the raw call', same(was('envelope', STANDING), at('outcome', REENTERED)) && at('outcome', REENTERED)?.rawCallPainted === false, `${apart(was('envelope', STANDING), at('outcome', REENTERED))}; the raw call was painted: ${at('outcome', REENTERED)?.rawCallPainted} — the projection runs over the merged rows in src/screen/tasks/useCrewmateTranscript.ts — ${NOTE}`)
+  check('a call that lands while its helper is watched: the prose the view has painted gains its note inside the wait, and no frame holds the raw call', same(was('envelope', STANDING), at('outcome', WATCHED)) && at('outcome', WATCHED)?.rawCallPainted === false && at('outcome', WATCHED)?.noteLanded === true, `${apart(was('envelope', STANDING), at('outcome', WATCHED))}; the raw call was painted: ${at('outcome', WATCHED)?.rawCallPainted}; the note landed inside the helper's wait: ${at('outcome', WATCHED)?.noteLanded} — the list keeps a row it has drawn while its uuid stands (areMessagePropsEqual in src/screen/messages/Message.tsx), so a row that gains a note takes a derived uuid in closeNoteRowsOf — ${NOTE}`)
+  check('a view entered again while the task row still holds the run: the rows it holds and the rows on disk draw one note, and no frame holds the raw call', same(was('envelope', STANDING), at('outcome', REENTERED)) && at('outcome', REENTERED)?.rawCallPainted === false && at('outcome', REENTERED)?.noteLanded === true, `${apart(was('envelope', STANDING), at('outcome', REENTERED))}; the raw call was painted: ${at('outcome', REENTERED)?.rawCallPainted}; the note landed inside the helper's wait: ${at('outcome', REENTERED)?.noteLanded} — the projection runs over the merged rows in src/screen/tasks/useCrewmateTranscript.ts — ${NOTE}`)
   for (const [now, then, who] of [['scout-outcome', 'scout', 'a scout, which 1.1.2 asked for no close note'], ['outcome-receipts-off', 'plain', 'a helper in a session with MERCURY_CHANGE_RECEIPTS=0, where 1.1.2 asked no helper for one']] as const) {
     const off = PLACES.filter(place => !same(was(then, place), at(now, place)) || JSON.stringify(at(now, place)?.inks) !== JSON.stringify(at(then, place)?.inks))
     check(`${who}: its accepted outcome draws nothing, in all five places, and its tool uses are the number 1.1.2 counted`, off.length === 0 && JSON.stringify(drawn.tallies[now]) === JSON.stringify(recorded.tallies[then]), `${off.map(place => `${place}: ${apart(was(then, place), at(now, place))}`).join(' | ')}; counted ${JSON.stringify(drawn.tallies[now])}, 1.1.2 ${JSON.stringify(recorded.tallies[then])} — 1.1.2 wrote a close note only where it asked for one (src/tools/crewmate/crewmateDoctrine.ts at 9e1c981560: not a one-shot built-in, and change receipts on), so outcomeDrawingOf in src/crew/crewmates/crewmateTranscriptReader.ts says note or nothing by those two facts — ${NOTE}`)
+  }
+  for (const [now, then, who] of [['scout-silent', 'scout', 'a scout whose accepted call stands with no prose'], ['silent-receipts-off', 'plain', 'a helper with change receipts off whose accepted call stands with no prose']] as const) {
+    const off = PLACES.filter(place => !same(was(then, place), at(now, place)) || JSON.stringify(at(now, place)?.inks) !== JSON.stringify(at(then, place)?.inks))
+    check(`${who}: the summary is drawn as its prose, in plain ink, in all five places, as 1.1.2 drew the prose such a helper always had`, off.length === 0 && JSON.stringify(drawn.tallies[now]) === JSON.stringify(recorded.tallies[then]), `${off.map(place => `${place}: ${apart(was(then, place), at(now, place))}`).join(' | ')}; counted ${JSON.stringify(drawn.tallies[now])}, 1.1.2 ${JSON.stringify(recorded.tallies[then])} — where an accepted outcome draws nothing and its response holds no prose, closeNoteRowsOf in src/crew/crewmates/crewmateTranscriptReader.ts puts the summary where the call stood, as a plain text block — ${NOTE}`)
+  }
+  for (const [now, then, who] of [['launched-with-receipts', 'envelope', 'a helper launched with change receipts on and viewed with them off'], ['launched-without-receipts', 'plain', 'a helper launched with change receipts off and viewed with them on']] as const) {
+    const off = PLACES.filter(place => !same(was(then, place), at(now, place)) || JSON.stringify(at(now, place)?.inks) !== JSON.stringify(at(then, place)?.inks))
+    check(`${who}: its outcome draws what its launch decided, in all five places`, off.length === 0, `${off.map(place => `${place}: ${apart(was(then, place), at(now, place))}`).join(' | ')} — the launch decides what an outcome draws, once, and writes it as draws beside the contract's source in the sidecar (structuredOutputSpecOf in src/tools/crewmate/call/call.ts); outcomeDrawingBeside in src/crew/crewmates/crewmateTranscriptReader.ts reads it for the crew view and the caller's rows carry the same word on their progress rows (src/tools/crewmate/foregroundExecution.tsx); a sidecar without it falls to the viewer's rule — ${NOTE}`)
   }
   const handedOn = (place: string): boolean[] => at('outcome', place)?.rawCallHanded ?? []
   check('and what a view is handed never holds the raw call, from its first render on, before any read of the transcript has landed', handedOn(REENTERED).length > 0 && handedOn(WATCHED).length > 0 && ![...handedOn(REENTERED), ...handedOn(WATCHED)].includes(true), `entered again, render by render: ${JSON.stringify(handedOn(REENTERED))}; watched: ${JSON.stringify(handedOn(WATCHED))} — the rows on the task row are drawn before the first read lands, so useCrewmateTranscript in src/screen/tasks/useCrewmateTranscript.ts reads the sidecar beside the transcript (outcomeDrawingBeside) where it first holds live rows — ${NOTE}`)
@@ -802,6 +821,42 @@ console.log('\n── a default helper\'s outcome is drawn as 1.1.2 drew its clo
     check('the row that gains the note takes a new uuid, the same one every time, and every other row keeps its own', uuidOf(projected[1]) !== uuidOf(run[1]) && typeof uuidOf(projected[1]) === 'string' && uuidOf(project(run, 'note')[1]) === uuidOf(projected[1]) && projected[0] === run[0], `${String(uuidOf(run[1]))} -> ${String(uuidOf(projected[1]))} — ${PROJECTION}`)
     const waiting = project(run.slice(0, 3), 'note')
     check('a call whose result has not landed is drawn as nothing, neither a raw row nor a note', waiting.length === 2 && textsOf(waiting).join('|') === 'THE-REPORT', `${JSON.stringify(textsOf(waiting))} — ${PROJECTION}`)
+    const silentRun = [run[0]!, reply('p2', { type: 'tool_use', id: 'y2', name: TOOL, input: outcome('THE-SUMMARY') }), answer('y2', 'Structured output provided successfully')]
+    const silentQuiet = project(silentRun, 'nothing')
+    check('where an accepted outcome draws nothing and its response holds no prose, the summary stands where the call stood, as plain text; a call still waiting for its result draws nothing', silentQuiet.length === 2 && textsOf(silentQuiet).join('|') === 'THE-SUMMARY' && project(silentRun.slice(0, 2), 'nothing').length === 1, `${JSON.stringify(textsOf(silentQuiet))}; waiting ${JSON.stringify(textsOf(project(silentRun.slice(0, 2), 'nothing')))} — ${PROJECTION}`)
+    const proseAfter = [run[0]!, reply('p3', { type: 'tool_use', id: 'y3', name: TOOL, input: outcome('THE-SUMMARY') }), reply('p3', { type: 'text', text: 'WORDS-AFTER-THE-CALL', citations: null }), answer('y3', 'Structured output provided successfully')]
+    check('prose anywhere in that response is the answer on the screen: the summary is not drawn beside it', textsOf(project(proseAfter, 'nothing')).join('|') === 'WORDS-AFTER-THE-CALL' && textsOf(quiet).join('|') === 'THE-REPORT', `${JSON.stringify(textsOf(project(proseAfter, 'nothing')))} — ${PROJECTION}`)
+    const beside = (readerFile as { outcomeDrawingBeside?: (file: string) => string | undefined }).outcomeDrawingBeside ?? (() => 'absent')
+    let sidecars = 0
+    const besideSidecar = (spec: Record<string, unknown>): string | undefined => {
+      const file = join(proofHome, `drawing-decided-${++sidecars}.jsonl`)
+      writeFileSync(file.replace(/\.jsonl$/, '.meta.json'), JSON.stringify({ agentType: 'mercury-crew', structuredOutputSpec: { schema: { type: 'object' }, mode: 'permissive', ...spec } }))
+      return beside(file)
+    }
+    process.env.MERCURY_CHANGE_RECEIPTS = '0'
+    const readOff = [besideSidecar({ source: 'built-in', draws: 'note' }), besideSidecar({ source: 'built-in' })]
+    delete process.env.MERCURY_CHANGE_RECEIPTS
+    const readOn = [besideSidecar({ source: 'built-in', draws: 'nothing' }), besideSidecar({ source: 'built-in' }), besideSidecar({ source: 'dispatch', draws: 'note' }), besideSidecar({ source: 'built-in', draws: 'everything' })]
+    if (receipts !== undefined) process.env.MERCURY_CHANGE_RECEIPTS = receipts
+    check('what an outcome draws is read from the sidecar the launch wrote, whatever the viewer\'s setting; a sidecar without it, or with a word that is neither, falls to the viewer\'s rule; a caller\'s schema has nothing to project whatever is written', JSON.stringify([...readOff, ...readOn].map(kind => kind ?? null)) === JSON.stringify(['note', 'nothing', 'nothing', 'note', null, 'note']), `${JSON.stringify([...readOff, ...readOn].map(kind => kind ?? null))} — outcomeDrawingBeside in src/crew/crewmates/crewmateTranscriptReader.ts reads structuredOutputSpec.draws`)
+    const { normalizeMessages } = await import('../../src/engine/message-shapes/normalize.ts')
+    const oneRow = (id: string, blocks: unknown[]): unknown => {
+      const message = createAssistantMessage({ content: blocks as never })
+      Object.assign((message as { message: Record<string, unknown> }).message, { id })
+      return message
+    }
+    const paintedOf = (rows: unknown[]): Map<string, string> => new Map((normalizeMessages(project(rows, 'note') as never) as Array<{ uuid: string; message?: { content?: unknown } }>).map(row => [row.uuid, JSON.stringify(row.message?.content ?? null)]))
+    const repainted = (blocks: unknown[]): string[] => {
+      const rows = [run[0]!, oneRow('o1', [{ type: 'text', text: 'AN-EARLIER-RESPONSE-IN-ONE-ROW', citations: null }, { type: 'tool_use', id: 'o1-read', name: 'Read', input: { file_path: 'README.md' } }]), answer('o1-read', 'the file'), oneRow('o2', blocks), answer('y9', 'Structured output provided successfully')]
+      const before = paintedOf(rows.slice(0, 4))
+      const after = paintedOf(rows)
+      return [...before].filter(([key, content]) => after.has(key) && after.get(key) !== content).map(([, content]) => content.slice(0, 80))
+    }
+    const outcomeCall = { type: 'tool_use', id: 'y9', name: TOOL, input: outcome('THE-SUMMARY') }
+    const otherCall = { type: 'tool_use', id: 'o2-read', name: 'Read', input: { file_path: 'NOTES.md' } }
+    const PAINTED = 'the list keeps a row it has drawn while its uuid stands (areMessagePropsEqual in src/screen/messages/Message.tsx) and draws each block of a row under a key of its own (normalizeMessages in src/engine/message-shapes/normalize.ts), so a row that gains a note as a block of its own takes a derived uuid too (withNotedBlocks in closeNoteRowsOf, src/crew/crewmates/crewmateTranscriptReader.ts); one row holds a whole response where the Anthropic lane answers in one piece (oneShotAnswerOf in src/models/roads/anthropic/stream-core/reissueRows.ts)'
+    check('a response written as one row with its outcome call before another block: no key the view has painted changes what it holds when the call\'s result lands', repainted([outcomeCall, otherCall]).length === 0, `painted keys whose content changed: ${JSON.stringify(repainted([outcomeCall, otherCall]))} — ${PAINTED}`)
+    check('and with a thinking block or another call before the outcome call: the same', repainted([{ type: 'thinking', thinking: 'THINKING-BEFORE-THE-CALL', signature: 's' }, outcomeCall]).length === 0 && repainted([otherCall, outcomeCall]).length === 0, `${JSON.stringify([repainted([{ type: 'thinking', thinking: 'THINKING-BEFORE-THE-CALL', signature: 's' }, outcomeCall]), repainted([otherCall, outcomeCall])])} — ${PAINTED}`)
     const turnedDown = [...run.slice(0, 3), answer('y1', '<tool_use_error>Output does not match the required schema: /outcome: must be equal to one of the allowed values</tool_use_error>', true)]
     const kept = project(turnedDown, 'note')
     const keptQuiet = project(turnedDown, 'nothing')

@@ -56,7 +56,7 @@ const tools = getAllBaseTools()
 type Row = Record<string, unknown>
 type Source = 'built-in' | 'dispatch'
 type Note = { summary: string; findings: string[]; unresolved: string[]; recommendedNextAction: string; checks: string[] }
-type Variant = { rows: Row[]; source?: Source; places: readonly string[]; height?: number; given?: Note; agentType?: string; receiptsOff?: true }
+type Variant = { rows: Row[]; source?: Source; places: readonly string[]; height?: number; given?: Note; agentType?: string; receiptsOff?: true; draws?: 'note' | 'nothing' }
 const GONE = 'crew view, task row gone'
 const WATCHED = 'crew view, the call lands while it is watched'
 const REENTERED = 'crew view, entered again with the run still on its task row'
@@ -101,13 +101,17 @@ const YIELDED: Record<string, Variant> = {
   'scout-outcome': { rows: [...HEAD, said('resp-2', PROSE), ...yielded({ outcome: 'done', ...NOTE })], source: 'built-in', places: FIVE, agentType: 'mercury-scout' },
   'outcome-receipts-off': { rows: [...HEAD, said('resp-2', PROSE), ...yielded({ outcome: 'done', ...NOTE })], source: 'built-in', places: FIVE, receiptsOff: true },
   'typed-mark': { rows: [...HEAD, said('resp-2', `${PROSE}\n\n${saved(MANY, '<mercury-envelope drawn>')}`, 'end_turn')], places: [GONE] },
+  'scout-silent': { rows: [...HEAD, ...yielded({ outcome: 'done', ...NOTE, summary: PROSE })], source: 'built-in', places: FIVE, agentType: 'mercury-scout' },
+  'silent-receipts-off': { rows: [...HEAD, ...yielded({ outcome: 'done', ...NOTE, summary: PROSE })], source: 'built-in', places: FIVE, receiptsOff: true },
+  'launched-with-receipts': { rows: [...HEAD, said('resp-2', PROSE), ...yielded({ outcome: 'done', ...NOTE })], source: 'built-in', places: FIVE, draws: 'note', receiptsOff: true },
+  'launched-without-receipts': { rows: [...HEAD, said('resp-2', PROSE), ...yielded({ outcome: 'done', ...NOTE })], source: 'built-in', places: FIVE, draws: 'nothing' },
 }
 const VARIANTS: Record<string, Variant> = SAVED_ONLY ? SAVED : { ...SAVED, ...YIELDED }
 
 const PROBE_CSI = /\x1b\[(?:[<>=][0-9;]*[a-zA-Z]|\?[0-9;]*\$p|\?[0-9;]*u|[0-9;]*c|6n)/g
 const WIDTH_PROBE_WRITE = /\x1b7.*\x1b\[6n/s
 const LETTERS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
-type Drawing = { lines: string[]; ink: string[]; inks: string[]; rawCallPainted?: boolean; rawCallHanded?: boolean[] }
+type Drawing = { lines: string[]; ink: string[]; inks: string[]; rawCallPainted?: boolean; rawCallHanded?: boolean[]; noteLanded?: boolean }
 function drawn(height: number, ansi?: string, from?: string): Drawing {
   const emu = new AnsiEmulator(W, height, true)
   if (ansi !== undefined) emu.feed(ansi.replace(/\n/g, '\r\n'))
@@ -145,7 +149,7 @@ async function crewView(variant: Variant, taskRow: boolean): Promise<Drawing> {
   const height = variant.height ?? 30
   const file = crewmateTranscriptFile({ taskId: agentId, local: undefined }, hosted)!
   mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(file.replace(/\.jsonl$/, '.meta.json'), JSON.stringify({ agentType: variant.agentType ?? 'mercury-crew', description: 'reader', ...(variant.source !== undefined ? { structuredOutputSpec: { schema: { type: 'object' }, mode: 'permissive', source: variant.source } } : {}) }))
+  writeFileSync(file.replace(/\.jsonl$/, '.meta.json'), JSON.stringify({ agentType: variant.agentType ?? 'mercury-crew', description: 'reader', ...(variant.source !== undefined ? { structuredOutputSpec: { schema: { type: 'object' }, mode: 'permissive', source: variant.source, ...(variant.draws !== undefined ? { draws: variant.draws } : {}) } } : {}) }))
   writeFileSync(file, encodeSeedTranscript(stamped(agentId, variant.rows), hosted.sessionId))
   const row = { id: agentId, type: 'local_agent', status: 'completed', description: 'reader', agentId, agentType: variant.agentType ?? 'mercury-crew', prompt: BRIEF, startTime: 1, endTime: 100, isBackgrounded: true }
   const state = { ...getDefaultAppState(), viewingCrewmateTaskId: agentId, tasks: taskRow ? { [agentId]: row } : {} }
@@ -182,10 +186,10 @@ async function crewViewWatched(variant: Variant, reentered: boolean): Promise<Dr
     await waitFor(() => view.screen().includes(PROSE), 4000)
     await settle(200)
     if (!reentered) setState!(prev => ({ ...prev, tasks: { ...(prev.tasks as Row), [agentId]: { ...row, messages: all.slice(call) } } }))
-    await waitFor(() => view.screen().includes('close note'), 3000).catch(() => undefined)
+    const noteLanded = await waitFor(() => view.screen().includes('close note'), 3000).then(() => true, () => false)
     await settle(200)
     const stdout = [...(instances as Map<{ writes?: string[] }, unknown>).keys()].find(key => Array.isArray(key.writes))!
-    return { ...drawn(30, undefined, '[you'), rawCallPainted: stdout.writes!.join('').includes('StructuredOutput'), rawCallHanded: handed }
+    return { ...drawn(30, undefined, '[you'), rawCallPainted: stdout.writes!.join('').includes('StructuredOutput'), rawCallHanded: handed, noteLanded }
   } finally {
     view.unmount()
   }
@@ -214,7 +218,7 @@ async function taskView(variant: Variant): Promise<Drawing> {
 async function nested(variant: Variant, transcript: boolean): Promise<Drawing> {
   const agentId = nextId()
   const messages = stamped(agentId, variant.rows)
-  const drawing = outcomeDrawingOf?.(variant.source, variant.agentType ?? 'mercury-crew')
+  const drawing = variant.draws ?? outcomeDrawingOf?.(variant.source, variant.agentType ?? 'mercury-crew')
   const progress = messages.slice(1).map((message, n) => ({ type: 'progress', uuid: `10000000-0000-4000-8000-${String(serial * 100 + n).padStart(12, '0')}`, timestamp: '2026-06-19T12:00:00.000Z', toolUseID: 'launch-1', parentToolUseID: 'launch-1', data: { type: 'agent_progress', message, prompt: BRIEF, agentId, ...(drawing !== undefined ? { outcomeDrawing: drawing } : {}) } }))
   const node = transcript
     ? rows.renderToolResultMessage({ status: 'completed', prompt: BRIEF, agentId, content: [{ type: 'text', text: PROSE }], totalToolUseCount: countToolUses(messages, variant.source), totalDurationMs: 1200, totalTokens: 0 }, progress, { tools, verbose: false, isTranscriptMode: true })
