@@ -10,6 +10,7 @@ import { type RecoveryBudget, RecoveryBudgetSpentError, recoveryAnswerRefills, r
 import { heldBusyRetryNotice } from '../../../models/roads/busyRetry.js'
 import { reviewerRefusal } from '../reviewerPolicy.js'
 import { scoutRefusal } from '../scoutPolicy.js'
+import { yieldAskStands } from '../structuredResult.js'
 import type { crewmateStalledError, declaredRecoveryWaitMs, RecoveryAccountant, RunCrewmateParams } from '../runCrewmate.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../../platform/async/timers.js'
 import { noteNamedRefusal, type StrictToolAsk, type ToolChoiceVerdict } from '../../../models/roads/toolRules.js'
@@ -137,8 +138,8 @@ function refusedRequestWords(message: { type: string }): string | null {
 export function callModelOf(run: CrewmateRun, { deps, agentId, strictTool }: { deps: ReturnType<typeof productionDeps>; agentId: AgentId; strictTool?: StrictToolAsk }) {
   const callModel: typeof deps.callModel = async function* (called) {
     const asked = strictTool === undefined ? called : { ...called, options: { ...called.options, strictTool } }
-    const forced = run.forcedTool
-    run.forcedTool = null
+    const forced = run.forcedTool !== null && yieldAskStands(called.messages) ? run.forcedTool : null
+    if (forced === null) run.forcedTool = null
     const choice: { named: Extract<ToolChoiceVerdict, { forced: true }> | null; refused: { route: string; model: string; words: string } | null } = { named: null, refused: null }
     let request: typeof asked =
       forced !== null && asked.options.toolChoice === undefined
@@ -193,7 +194,6 @@ export function callModelOf(run: CrewmateRun, { deps, agentId, strictTool }: { d
               choice.refused = null
             }
           }
-          if (forced !== null && request !== asked && message.type === 'assistant' && message.overflowSignal !== undefined) run.forcedTool = forced
           yield message
         }
       } catch (error) {

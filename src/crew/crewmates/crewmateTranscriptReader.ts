@@ -12,7 +12,8 @@ import { getTokenCountFromUsage } from '../../engine/context-window/tokenUsage.j
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../../tools/kit/names/structuredOutput.js'
 import { crewmateOutcomeOf } from '../../tools/structured-output/crewmateOutcome.js'
-import { ownWordsOn, repairTurnAfter, yieldAnswerOf } from '../../tools/crewmate/structuredResult.js'
+import { ownWordsOn, repairTurnAfter, reportOf, summaryIsReport, yieldAnswerOf } from '../../tools/crewmate/structuredResult.js'
+import type { Message } from '../../engine/message-shapes/message.js'
 import type { ContractSource, OutcomeDrawing } from '../../tools/structured-output/contract.js'
 import { ONE_SHOT_BUILTIN_AGENT_TYPES } from '../../tools/kit/names/crewmate.js'
 import { changeTransactionEnabled } from '../../tools/engines/change-transaction/contracts.js'
@@ -138,11 +139,31 @@ function answersAYield(response: ResponseView | null, results: readonly unknown[
   })
 }
 
-function yieldWordsOf(response: ResponseView | null, results: readonly unknown[]): { words: string; summary: string } | null {
+function yieldWordsOf(response: ResponseView | null, results: readonly unknown[]): string | null {
   const call = response !== null && response.calls.length === 1 ? response.calls[0] : undefined
   if (response === null || call === undefined || !answersAYield(response, results)) return null
-  const summary = crewmateOutcomeOf(call.input)?.summary.trim() ?? ''
-  return { words: yieldAnswerOf({ texts: response.texts, own: response.own, summary }).join('\n'), summary }
+  return yieldAnswerOf({ texts: response.texts, own: response.own, summary: crewmateOutcomeOf(call.input)?.summary.trim() ?? '' }).join('\n')
+}
+
+function turnRow<T extends { type?: unknown }>(row: T): row is T & Message {
+  return row.type === 'user' || row.type === 'assistant' || row.type === 'attachment'
+}
+
+function failedEntry(entry: RawEntry): boolean {
+  if (entry.isApiErrorMessage === true) return true
+  const content = entry.message?.content
+  return Array.isArray(content) && content.some(block => block !== null && typeof block === 'object' && (block as { type?: unknown }).type === 'text' && startsWithApiErrorPrefix(String((block as { text?: unknown }).text ?? '')))
+}
+
+function contractBeside(file: string): { source: ContractSource; model: string | undefined } {
+  try {
+    const sidecar = JSON.parse(readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8')) as { model?: unknown; structuredOutputSpec?: { source?: unknown } } | null
+    const source = sidecar?.structuredOutputSpec?.source
+    return { source: source === 'dispatch' || source === 'agent-definition' ? source : 'built-in', model: typeof sidecar?.model === 'string' ? sidecar.model : undefined }
+  } catch (error) {
+    passedOver(error)
+    return { source: 'built-in', model: undefined }
+  }
 }
 
 type RawEntry = {
@@ -189,7 +210,6 @@ export async function readCrewmateTranscript(
   const pendingResults = new Map<string, CrewmateToolCallView>()
   const reasoningAll: string[] = []
   let unreadableReasoningTotal = 0
-  let finalText: string | undefined
   let model: string | undefined
   const usage: CrewmateUsageRollup = {
     inputTokens: 0,
@@ -203,13 +223,10 @@ export async function readCrewmateTranscript(
   const seenToolUseIds = new Set<string>()
   let end: CrewmateTranscriptEnd = OPEN_END
   let repairing = false
-  let wrote = false
   let response: ResponseView | null = null
 
   for (const e of entries) {
-    const opened = repairing
     repairing = repairTurnAfter(repairing, e)
-    if (repairing && !opened) wrote = response !== null && response.texts.length > 0
     const msg = e.message
     const content = msg?.content
     if (e.type === 'user') {
@@ -251,14 +268,7 @@ export async function readCrewmateTranscript(
           }
         }
       }
-      const said = yielded === null ? '' : repairing ? (wrote ? '' : yielded.summary) : yielded.words
-      if (yielded !== null && (said !== '' || repairing) && end === OPEN_END) {
-        end = COMPLETED_END
-        if (said !== '') {
-          finalText = said
-          wrote = true
-        }
-      }
+      if (yielded !== null && (repairing || yielded !== '') && end === OPEN_END) end = COMPLETED_END
       continue
     }
     if (e.type === 'attachment' && e.attachment?.type === 'queued_command') {
@@ -324,7 +334,6 @@ export async function readCrewmateTranscript(
             response.texts.push(t)
             if (ownWordsOn(model, block)) response.own = true
           }
-          if (!apiError && !repairing) finalText = t
         }
       }
     }
@@ -332,6 +341,11 @@ export async function readCrewmateTranscript(
     else if (opensCall) end = OPEN_END
     else if (spoke) end = COMPLETED_END
   }
+
+  const launched = contractBeside(file)
+  const turnRows: Message[] = entries.filter(turnRow).filter(entry => !(entry.type === 'assistant' && failedEntry(entry)))
+  const report = reportOf(turnRows, { source: launched.source }, launched.model, end.kind === 'completed').blocks.join('\n')
+  const finalText = report === '' ? undefined : report
 
   return {
     end: entries.length === 0 ? NO_ROWS_END : end,
@@ -411,40 +425,38 @@ const withNotedBlocks = <M extends DrawnRow>(row: M, content: DrawnBlock[]): M =
   ({ ...withDrawnBlocks(row, content), ...(typeof row.uuid === 'string' ? { uuid: deriveUUID(row.uuid as Parameters<typeof deriveUUID>[0], CLOSE_NOTE_INDEX) } : {}) }) as M
 const lastTextIn = (blocks: readonly DrawnBlock[]): number => blocks.findLastIndex(block => block.type === 'text')
 const withNoteAt = (blocks: readonly DrawnBlock[], at: number, note: string): DrawnBlock[] => blocks.map((block, n) => (n === at ? { ...block, text: `${String(block.text)}\n\n${note}` } : block))
-const wordsIn = (row: DrawnRow, own: boolean): boolean =>
-  row.roadNote !== true &&
-  row.isApiErrorMessage !== true &&
-  drawnBlocksOf(row).some(block => block.type === 'text' && String(block.text ?? '').trim() !== '' && (!own || ownWordsOn(typeof row.message?.model === 'string' ? row.message.model : undefined, block)))
 
-export function closeNoteRowsOf<T extends DrawnRow>(rows: T[], drawing: OutcomeDrawing | undefined): T[]
-export function closeNoteRowsOf<T, M extends DrawnRow>(rows: T[], drawing: OutcomeDrawing | undefined, held: RowsHeld<T, M>): T[]
-export function closeNoteRowsOf<T, M extends DrawnRow>(rows: T[], drawing: OutcomeDrawing | undefined, held?: RowsHeld<T, M>): T[] {
+export function closeNoteRowsOf<T extends DrawnRow>(rows: T[], drawing: OutcomeDrawing | undefined): T[] {
+  return closeNoteRowsHeld<T, T>(rows, drawing, { of: row => row, with: (_row, message) => message })
+}
+
+export function closeNoteRowsHeld<T, M extends DrawnRow>(rows: T[], drawing: OutcomeDrawing | undefined, held: RowsHeld<T, M>): T[] {
   if (drawing === undefined) return rows
-  const of = held?.of ?? ((row: T) => row as unknown as M)
-  const put = held?.with ?? ((_row: T, message: M) => message as unknown as T)
+  const { of, with: put } = held
   const accepted = new Map<unknown, boolean>()
-  const worded = new Set<unknown>()
+  const landed = new Map<unknown, number>()
+  const turnRows: Message[] = []
   for (const row of rows) {
     const message = of(row)
-    if (drawing === 'nothing' && message.type === 'assistant' && message.message?.id !== undefined && wordsIn(message, true)) worded.add(message.message.id)
+    if (turnRow(message)) turnRows.push(message)
     if (message.type !== 'user') continue
     for (const block of drawnBlocksOf(message)) {
-      if (block.type === 'tool_result') accepted.set(block.tool_use_id, block.is_error !== true)
+      if (block.type !== 'tool_result') continue
+      accepted.set(block.tool_use_id, block.is_error !== true)
+      landed.set(block.tool_use_id, turnRows.length)
     }
   }
   const noted = new Set<unknown>()
   const out: T[] = []
   let repairing = false
-  let wrote = false
-  let spoken: { id: unknown; words: boolean } | null = null
+  let answered = false
   for (const row of rows) {
     const message = of(row)
     const blocks = drawnBlocksOf(message)
     const opened = repairing
     repairing = repairTurnAfter(repairing, message)
-    if (repairing && !opened) wrote = spoken?.words === true
+    if (repairing && !opened) answered = false
     if (message.type === 'user') {
-      spoken = null
       const kept = blocks.filter(block => !(block.type === 'tool_result' && noted.has(block.tool_use_id)))
       if (kept.length === blocks.length) out.push(row)
       else if (kept.length > 0) out.push(put(row, withDrawnBlocks(message, kept)))
@@ -455,8 +467,6 @@ export function closeNoteRowsOf<T, M extends DrawnRow>(rows: T[], drawing: Outco
       continue
     }
     const response = message.message?.id
-    if (spoken === null || response === undefined || spoken.id !== response) spoken = { id: response, words: false }
-    spoken.words ||= wordsIn(message, false)
     let kept: DrawnBlock[] = []
     let moved = false
     let noteHere = false
@@ -471,11 +481,10 @@ export function closeNoteRowsOf<T, M extends DrawnRow>(rows: T[], drawing: Outco
       noted.add(block.id)
       if (drawing === 'nothing') {
         const summary = outcome.summary.trim()
-        const answers = repairing ? !wrote : !(response === undefined ? wordsIn(message, true) : worded.has(response))
-        if (answers && summary !== '') {
+        if (summary !== '' && !(repairing && answered) && summaryIsReport(turnRows.slice(0, landed.get(block.id)), undefined)) {
           kept.push({ type: 'text', text: summary })
           noteHere = true
-          wrote ||= repairing
+          answered ||= repairing
         }
         continue
       }

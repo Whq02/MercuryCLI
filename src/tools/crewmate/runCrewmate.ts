@@ -48,7 +48,7 @@ import { createChildAbortController } from '../../platform/async/abortController
 import { AbortError, errorMessage } from '../../platform/errors/errors.js'
 import { createUserMessage } from '../../engine/messages/messages.js'
 import { isFoldBoundaryMessage } from '../../engine/message-shapes/systemMessages.js'
-import { followUpRowOf, publishCrewmateResult, repairAskOwed, strictToolField, type RepairLedger } from './run/repair.js'
+import { citingPermissionOf, followUpRowOf, publishCrewmateResult, repairAskOwed, strictToolField, type RepairLedger } from './run/repair.js'
 import { answerOf, settledAnswerField } from './structuredResult.js'
 import type { StructuredContract } from '../structured-output/contract.js'
 import { getCrewmateModel } from '../../models/catalogue/crewmateModel.js'
@@ -775,18 +775,7 @@ export async function* runCrewmate(
 
   try {
     await takeLaunchLeases(agentId, params, abortController.signal)
-    const runDeadline = toolUseContext.options.runDeadline
-    if (runDeadline !== undefined) {
-      const remainingMs = runDeadline.at - Date.now()
-      if (remainingMs <= 0) {
-        abortController.abort(OUTCOME_SENTENCES.time_limit)
-        throw new AbortError()
-      }
-      deadlineTimer = startTimeout(() => {
-        abortController.abort(OUTCOME_SENTENCES.time_limit)
-      }, remainingMs)
-      deadlineTimer.unref?.()
-    }
+    deadlineTimer = armRunDeadline(toolUseContext.options.runDeadline?.at, abortController)
 
     const swarm = await latchSwarmCrewmate(
       agentId,
@@ -972,6 +961,20 @@ export async function* runCrewmate(
   }
 }
 
+function armRunDeadline(at: number | undefined, abortController: AbortController): ReturnType<typeof setTimeout> | null {
+  if (at === undefined) return null
+  const remainingMs = at - Date.now()
+  if (remainingMs <= 0) {
+    abortController.abort(OUTCOME_SENTENCES.time_limit)
+    throw new AbortError()
+  }
+  const timer = startTimeout(() => {
+    abortController.abort(OUTCOME_SENTENCES.time_limit)
+  }, remainingMs)
+  timer.unref?.()
+  return timer
+}
+
 function recordAssistantStats(
   crewmateRun: {
     usage: typeof EMPTY_USAGE
@@ -1081,6 +1084,6 @@ async function teardownCrewmateRun(args: {
     await endEngineSessionFor(owner).catch(passedOver)
     await disposeOwnerProcesses(owner).catch(passedOver)
     releaseDiagnosticsWriter(owner, worktreePath)
-    await publishCrewmateResult({ agentId, agentType: agentDefinition.agentType, model: args.resolvedAgentModel, contract: args.contract, runRows: args.runRows, repair: args.repair, ended, permission: toolUseContext.getAppState().toolPermissionContext, strictTool: args.strictTool, engineOf: row => args.rowEngines.get(row) })
+    await publishCrewmateResult({ agentId, agentType: agentDefinition.agentType, model: args.resolvedAgentModel, contract: args.contract, runRows: args.runRows, repair: args.repair, ended, permission: citingPermissionOf(childContextRef.current, toolUseContext), strictTool: args.strictTool, engineOf: row => args.rowEngines.get(row) })
   }
 }

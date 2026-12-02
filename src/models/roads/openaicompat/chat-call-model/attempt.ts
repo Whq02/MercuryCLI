@@ -64,7 +64,7 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
   const { profile, request, requestUrl, signal, modelId } = ctx
   const requestStartedAtMs = Date.now()
   const w = openCompatBlocks(ctx, requestStartedAtMs)
-  const { blocks, nextBlockIndex, toolPaints, paintSlots, minted, mintBlock, settleUsage, ensureMessageStart, releaseMinted, pushMinted, closeOpenBlock, openNewBlock, emitSettledBlock, refusalNoteMessage, emitLeadingNotes } = w
+  const { blocks, nextBlockIndex, toolPaints, paintSlots, minted, mintBlock, settleUsage, ensureMessageStart, releaseMinted, pushMinted, closeOpenBlock, openNewBlock, emitSettledBlock, emitRoadNote, refusalNoteMessage, emitLeadingNotes } = w
 
   let firstEventSeen = false
   const pendingToolFragments = new Map<number, string>()
@@ -294,27 +294,10 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
       )
       continue
     }
-    yield* emitSettledBlock(
-      { type: 'text', text: refusal.note, citations: null },
-      [{ type: 'text_delta', text: refusal.note }],
-      { type: 'text', text: '', citations: null },
-      message => {
-        refusal.decorate(message)
-        message.roadNote = true
-      },
-    )
+    yield* emitRoadNote(refusal.note, refusal.decorate)
   }
   const terminationNote = retryTemporary ? undefined : terminationNoteOf(profile, w.finish)
-  if (terminationNote !== undefined) {
-    yield* emitSettledBlock(
-      { type: 'text', text: terminationNote, citations: null },
-      [{ type: 'text_delta', text: terminationNote }],
-      { type: 'text', text: '', citations: null },
-      message => {
-        message.roadNote = true
-      },
-    )
-  }
+  if (terminationNote !== undefined) yield* emitRoadNote(terminationNote)
   if (minted.length === 0) {
     yield* emitSettledBlock(
       { type: 'text', text: '', citations: null },

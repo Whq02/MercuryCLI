@@ -55,7 +55,7 @@ const { CREWMATE_OUTCOME_SCHEMA } = await import('../../src/tools/structured-out
 await import('../../src/tools/crewmate/CrewmateTool.tsx')
 const { settledAnswerField, answerOf } = (await import('../../src/tools/crewmate/structuredResult.ts')) as unknown as { settledAnswerField: typeof import('../../src/tools/crewmate/structuredResult.ts').settledAnswerField; answerOf?: (rows: readonly Message[], contract: { source: 'built-in' | 'dispatch' } | undefined, model: string, completed?: boolean) => string }
 const { finalizeCrewmateTool } = await import('../../src/tools/crewmate/crewmateLifecycle.ts')
-const { followUpRowOf, publishCrewmateResult } = await import('../../src/tools/crewmate/run/repair.ts')
+const { followUpRowOf, publishCrewmateResult, citingPermissionOf } = (await import('../../src/tools/crewmate/run/repair.ts')) as unknown as { followUpRowOf: typeof import('../../src/tools/crewmate/run/repair.ts').followUpRowOf; publishCrewmateResult: typeof import('../../src/tools/crewmate/run/repair.ts').publishCrewmateResult; citingPermissionOf?: (helper: unknown, launcher: unknown) => unknown }
 const { callModelOf, unarmedCrewmateRun } = await import('../../src/tools/crewmate/run/watch.ts')
 const { readCrewmateResultFile } = await import('../../src/tools/crewmate/resultFile.ts')
 const { productionDeps } = await import('../../src/engine/turn-entry/turnLoopDeps.ts')
@@ -191,18 +191,21 @@ async function minted(call: AsyncGenerator<unknown>): Promise<AssistantMessage[]
   for await (const item of call) if ((item as AssistantMessage).type === 'assistant') rows.push(item as AssistantMessage)
   return rows
 }
-async function decide(rows: AssistantMessage[], model: string, source: 'built-in' | 'dispatch' = 'built-in'): Promise<{ said: string; answer: string | undefined }> {
+const uuidsIn = (events: Array<Row & { kind: string }>): string[] => events.flatMap(event => (typeof (event.message as { uuid?: unknown } | undefined)?.uuid === 'string' ? [(event.message as { uuid: string }).uuid] : []))
+async function decide(rows: AssistantMessage[], model: string, source: 'built-in' | 'dispatch' = 'built-in'): Promise<{ said: string; answer: string | undefined; asked: string[]; handedOn: string[] }> {
   const planted = await t.plantReply({ tools: [{ name: TOOL, result: 'Structured output provided successfully' }], script: [f.yields(...rows)] })
   try {
     let answer: string | undefined
+    const asked: string[] = []
     const settle = settledAnswerField({ source }, model).settledAnswer
     ;(planted.run.params as Row).settledAnswer = (response: never, results: never): string | undefined => {
+      asked.push(...[...(response as Message[]), ...(results as Message[])].map(row => String(row.uuid)))
       answer = settle?.(response, results)
       return answer
     }
-    await t.drain(runToolCalls(planted.run as never, planted.iter as never))
+    const ran = await t.drain(runToolCalls(planted.run as never, planted.iter as never))
     const out = await t.drain(afterTools(planted.run as never, planted.iter as never))
-    return { said: t.reasonOf(out.decision), answer }
+    return { said: t.reasonOf(out.decision), answer, asked, handedOn: [...uuidsIn(planted.events), ...uuidsIn(ran.events), ...uuidsIn(out.events)] }
   } finally {
     planted.close()
   }
@@ -254,6 +257,7 @@ for (const road of ROADS) {
   const calls = callsOf(rows)
   check('the lane minted the words and one whole StructuredOutput call from its own wire', calls.length === 1 && calls[0]!.name === TOOL && JSON.stringify(rows).includes(WORDS) && rows.every(row => row.isApiErrorMessage !== true), shape(rows))
   const settled = await decide(rows, road.model)
+  check('the rows the settle is asked about are the rows the loop handed on, uuid for uuid, so a row the runner already holds is never counted twice', settled.asked.length >= 2 && new Set(settled.asked).size === settled.asked.length && settled.asked.every(uuid => settled.handedOn.includes(uuid)), `asked about ${JSON.stringify(settled.asked)}; handed on ${JSON.stringify(settled.handedOn)} — rowsWith in settledAnswerField (src/tools/crewmate/structuredResult.ts) joins the runner's rows and the loop's by uuid: the loop must hand on the very rows it holds (modelReply and runToolCalls in src/engine/loop/turn), and a lane must not mint a second copy`)
   check('a clean response settles the run on the call, with the words as the answer', settled.said === 'end completed' && settled.answer === WORDS, `${settled.said} · answer ${JSON.stringify(settled.answer)} · ${shape(rows)}`)
   for (const cut of road.cuts) {
     const cutRows = await minted(cut.make())
@@ -367,7 +371,7 @@ console.log('\n── the last repair turn on every road: forced where the provi
     const last = sent.at(-1)
     const toolsOf = (body: Row | undefined): string => JSON.stringify(body?.tools ?? null)
     console.log(`  ${road.name}: the last repair turn carried ${JSON.stringify(last === undefined ? null : choiceOf(last)) ?? 'no tool choice'}, a plain turn ${JSON.stringify(plain === undefined ? null : choiceOf(plain)) ?? 'no tool choice'}`)
-    check(`${road.name}: the forced choice is armed by the second repair turn, never the first`, first !== null && !armedEarly && second !== null && armedLast && repair.turns === 2 && run.forcedTool === null, `first repair row ${first === null ? 'not owed' : 'owed'}, armed after it: ${armedEarly}; second ${second === null ? 'not owed' : 'owed'}, armed after it: ${armedLast}; turns ${repair.turns}; still armed after the request: ${run.forcedTool !== null} — ${LAST}`)
+    check(`${road.name}: the forced choice is armed by the second repair turn, never the first`, first !== null && !armedEarly && second !== null && armedLast && repair.turns === 2, `first repair row ${first === null ? 'not owed' : 'owed'}, armed after it: ${armedEarly}; second ${second === null ? 'not owed' : 'owed'}, armed after it: ${armedLast}; turns ${repair.turns}; still armed after the request: ${run.forcedTool !== null} — ${LAST}`)
     if ('wire' in road.forces) check(`${road.name}: the last repair turn names ${TOOL} in the provider's own shape`, last !== undefined && JSON.stringify(choiceOf(last)) === JSON.stringify(road.forces.wire) && JSON.stringify(choiceOf(last)) !== JSON.stringify(plain === undefined ? null : choiceOf(plain)), `the request carried ${JSON.stringify(last === undefined ? null : choiceOf(last))}; expected ${JSON.stringify(road.forces.wire)} — ${LAST}`)
     else check(`${road.name}: the last repair turn asks plainly, as every other turn does`, last !== undefined && plain !== undefined && JSON.stringify(choiceOf(last)) === JSON.stringify(choiceOf(plain)), `the request carried ${JSON.stringify(last === undefined ? null : choiceOf(last))}; a plain turn carries ${JSON.stringify(plain === undefined ? null : choiceOf(plain))} — ${LAST}`)
     check(`${road.name}: the tools are the same bytes on that turn as on a plain one`, last !== undefined && plain !== undefined && toolsOf(last) !== 'null' && toolsOf(last) === toolsOf(plain), `forced ${toolsOf(last).length} bytes, plain ${toolsOf(plain).length} bytes — the forced choice may change the tool choice field and nothing in the tool roster`)
@@ -405,7 +409,7 @@ console.log('\n── a helper never fails because Mercury forced the choice ─
   }
   const strictContract = { schema: CREWMATE_OUTCOME_SCHEMA as Record<string, unknown>, mode: 'strict' as const, source: 'dispatch' as const }
   const forcedIn = (body: Row | undefined): boolean => typeof body?.tool_choice === 'object' && body.tool_choice !== null
-  const lastTurn = async (road: Refusing, id: string, more: { requests?: number; stopping?: AbortController } = {}): Promise<{ answered: AssistantMessage[]; bodies: Row[]; finalTurn: { forced?: boolean; why?: string } | undefined; threw: number }> => {
+  const lastTurn = async (road: Refusing, id: string, more: { requests?: number; stopping?: AbortController; tails?: Message[][] } = {}): Promise<{ answered: AssistantMessage[]; bodies: Row[]; finalTurn: { forced?: boolean; why?: string } | undefined; threw: number; armed: boolean }> => {
     wire = { chat: 'tool_calls', responses: 'response.completed', gemini: 'STOP', silent: false, catalogue: 'listed' }
     __resetOpenaiCatalogueForTest()
     const run = unarmedCrewmateRun()
@@ -424,12 +428,12 @@ console.log('\n── a helper never fails because Mercury forced the choice ─
     let threw = 0
     for (let n = 0; n < (more.requests ?? 1); n++) {
       try {
-        answered.push(...(await minted(ask({ ...call, messages: rows, ...(more.stopping !== undefined ? { signal: more.stopping.signal } : {}) } as never) as AsyncGenerator<unknown>)))
+        answered.push(...(await minted(ask({ ...call, messages: [...rows, ...(more.tails?.[n] ?? [])], ...(more.stopping !== undefined ? { signal: more.stopping.signal } : {}) } as never) as AsyncGenerator<unknown>)))
       } catch {
         threw++
       }
     }
-    return { answered, bodies: [...sent], finalTurn: repair.finalTurn, threw }
+    return { answered, bodies: [...sent], finalTurn: repair.finalTurn, threw, armed: run.forcedTool !== null }
   }
   for (const [at, road] of REFUSING.entries()) {
     refusesForced = true
@@ -474,9 +478,43 @@ console.log('\n── a helper never fails because Mercury forced the choice ─
   }) }, 'astop0001', { stopping })
   const stoppedWhy = String(stopped.finalTurn?.why ?? '')
   check('a helper stopped while the request sent again waits: the file says the choice was refused and that request was not answered', stopped.bodies.length === 2 && stopped.finalTurn?.forced === false && stoppedWhy.includes(FORCED_REFUSAL) && /was not answered/.test(stoppedWhy), `${stopped.bodies.length} request(s), tool choice ${choices(stopped.bodies)}, ${stopped.threw} thrown; finalTurn ${JSON.stringify(stopped.finalTurn)} — ${TRUE_REASON}`)
-  const tooLong = await lastTurn({ name: 'Anthropic, too long once', model: OTHER, lane: otherLane, options: answering(nth => (nth === 0 ? refusal('prompt is too long: 250000 tokens > 200000 maximum', 'req_too_long') : sse(anthropicFrames(OTHER, 'tool_use', false)))) }, 'along0001', { requests: 3 })
+  const yieldCall = (id: string): Message => createAssistantMessage({ content: [{ type: 'tool_use', id, name: TOOL, input: { outcome: 'done', summary: 'THE-SUMMARY', findings: [], unresolved: [], checks: [], recommendedNextAction: '' } }] as never }) as Message
+  const refusedRow = (id: string): Message => ({ type: 'user', uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: '<tool_use_error>Output does not match the required schema: /outcome: must be equal to one of the allowed values</tool_use_error>' }] } }) as Message
+  const tooLong = await lastTurn({ name: 'Anthropic, too long once', model: OTHER, lane: otherLane, options: answering(nth => (nth === 0 ? refusal('prompt is too long: 250000 tokens > 200000 maximum', 'req_too_long') : sse(anthropicFrames(OTHER, 'tool_use', false)))) }, 'along0001', { requests: 3, tails: [[], [], [yieldCall('y-long'), acceptedRow('y-long')]] })
   const readAsOverflow = tooLong.answered.some(row => (row as Row).overflowSignal !== undefined)
-  check('a forced last turn the provider refuses for size: the request the engine sends after the fold names the tool again, the request after an answer does not, and the file says the turn was forced', readAsOverflow && tooLong.bodies.length === 3 && forcedIn(tooLong.bodies[0]) && forcedIn(tooLong.bodies[1]) && !forcedIn(tooLong.bodies[2]) && tooLong.finalTurn?.forced === true, `the refusal was read as an overflow: ${readAsOverflow}; ${tooLong.bodies.length} request(s), tool choice ${choices(tooLong.bodies)}; finalTurn ${JSON.stringify(tooLong.finalTurn)} — ${TRUE_REASON}`)
+  check('a forced last turn the provider refuses for size: the request the engine sends after the fold names the tool again, the request after its call is accepted does not, and the file says the turn was forced', readAsOverflow && tooLong.bodies.length === 3 && forcedIn(tooLong.bodies[0]) && forcedIn(tooLong.bodies[1]) && !forcedIn(tooLong.bodies[2]) && !tooLong.armed && tooLong.finalTurn?.forced === true, `the refusal was read as an overflow: ${readAsOverflow}; ${tooLong.bodies.length} request(s), tool choice ${choices(tooLong.bodies)}; finalTurn ${JSON.stringify(tooLong.finalTurn)} — ${TRUE_REASON}`)
+  const EVERY_ASK = 'fix: in the last repair turn every request that asks for the call names the tool, from the ask until an outcome call is accepted or something new sends the helper on: callModelOf (src/tools/crewmate/run/watch.ts) keeps run.forcedTool armed across the turn\'s requests and asks yieldAskStands (src/tools/crewmate/structuredResult.ts) about the rows each request carries; each request\'s verdict is written to repair.finalTurn, so the file never says forced of a request that named no tool'
+  const toolFrames = (): Response => sse(anthropicFrames(OTHER, 'tool_use', false))
+  const emptyReply = (): Response => sse([{ type: 'message_start', message: { id: 'msg_empty', type: 'message', role: 'assistant', model: OTHER, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 0 } } }, { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 0 } }, { type: 'message_stop' }].map(frame => `event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`))
+  const nudge = (words: string): Message => ({ type: 'user', uuid: randomUUID(), timestamp: new Date().toISOString(), isMeta: true, message: { role: 'user', content: words } }) as Message
+  const faulted = (): Message => Object.assign(createAssistantMessage({ content: [{ type: 'text', text: 'API Error: Anthropic stream fault after partial content (read-failed) — terminated', citations: null }] as never }) as Message, { isApiErrorMessage: true })
+  const afterFault = await lastTurn({ name: 'Anthropic, cut by a stream fault', model: OTHER, lane: otherLane, options: answering(() => toolFrames()) }, 'afault001', { requests: 2, tails: [[], [faulted(), nudge('Your last response was cut off by a stream fault. Continue from where you stopped.')]] })
+  check('a forced last turn cut by a stream fault: the request that follows names the tool again, and the file says the turn was forced', afterFault.bodies.length === 2 && forcedIn(afterFault.bodies[0]) && forcedIn(afterFault.bodies[1]) && afterFault.finalTurn?.forced === true, `${afterFault.bodies.length} request(s), tool choice ${choices(afterFault.bodies)}; finalTurn ${JSON.stringify(afterFault.finalTurn)} — ${EVERY_ASK}`)
+  const afterEmpty = await lastTurn({ name: 'Anthropic, an empty reply', model: OTHER, lane: otherLane, options: answering(nth => (nth === 0 ? emptyReply() : toolFrames())) }, 'aempty001', { requests: 2, tails: [[], [nudge('Your last response was empty. Give your answer now.')]] })
+  check('an empty reply inside a forced last turn: the request that follows names the tool again', afterEmpty.bodies.length === 2 && forcedIn(afterEmpty.bodies[0]) && forcedIn(afterEmpty.bodies[1]) && afterEmpty.finalTurn?.forced === true, `${afterEmpty.bodies.length} request(s), tool choice ${choices(afterEmpty.bodies)}; the first request was answered with ${JSON.stringify(afterEmpty.answered.slice(0, 1).map(row => row.message.content))}; finalTurn ${JSON.stringify(afterEmpty.finalTurn)} — ${EVERY_ASK}`)
+  const afterRefusedCall = await lastTurn({ name: 'Anthropic, a call the schema refused', model: OTHER, lane: otherLane, options: answering(() => toolFrames()) }, 'arefcall1', { requests: 2, tails: [[], [yieldCall('y-bad'), refusedRow('y-bad')]] })
+  check('a forced call the schema refused: the request that follows names the tool again', afterRefusedCall.bodies.length === 2 && forcedIn(afterRefusedCall.bodies[0]) && forcedIn(afterRefusedCall.bodies[1]) && afterRefusedCall.armed, `${afterRefusedCall.bodies.length} request(s), tool choice ${choices(afterRefusedCall.bodies)}; still armed: ${afterRefusedCall.armed} — ${EVERY_ASK}`)
+  const queued = { type: 'attachment', uuid: randomUUID(), timestamp: new Date().toISOString(), attachment: { type: 'queued_command', prompt: 'a board post names this seat' } } as unknown as Message
+  const sentOn = await lastTurn({ name: 'Anthropic, sent on by a message', model: OTHER, lane: otherLane, options: answering(() => toolFrames()) }, 'asenton01', { requests: 2, tails: [[], [yieldCall('y-bad2'), refusedRow('y-bad2'), queued]] })
+  check('a message that sends the helper on ends the forced turn: the request that follows names no tool', sentOn.bodies.length === 2 && forcedIn(sentOn.bodies[0]) && !forcedIn(sentOn.bodies[1]) && !sentOn.armed, `${sentOn.bodies.length} request(s), tool choice ${choices(sentOn.bodies)}; still armed: ${sentOn.armed} — ${EVERY_ASK}`)
+  const laterRefused = await lastTurn({ name: 'Anthropic, the later request refused for the choice', model: 'claude-sonnet-4-5', lane: call => anthropicCallModel(call) as AsyncGenerator<unknown>, options: answering(nth => (nth === 1 ? refusal(FORCED_REFUSAL, 'req_later_refused') : sse(anthropicFrames('claude-sonnet-4-5', 'tool_use', false)))) }, 'alater001', { requests: 2, tails: [[], [yieldCall('y-bad3'), refusedRow('y-bad3')]] })
+  check('where the later request cannot carry the choice the file says that request was not forced, with the provider\'s words', laterRefused.bodies.length === 3 && forcedIn(laterRefused.bodies[0]) && forcedIn(laterRefused.bodies[1]) && !forcedIn(laterRefused.bodies[2]) && laterRefused.finalTurn?.forced === false && String(laterRefused.finalTurn.why ?? '').includes(FORCED_REFUSAL), `${laterRefused.bodies.length} request(s), tool choice ${choices(laterRefused.bodies)}; finalTurn ${JSON.stringify(laterRefused.finalTurn)} — ${EVERY_ASK}`)
+
+  const contextWith = (mode: string): { getAppState: () => { toolPermissionContext: { mode: string } } } => ({ getAppState: () => ({ toolPermissionContext: { mode } }) })
+  const judgedBy = (helper: unknown): unknown => (citingPermissionOf?.(helper, contextWith('launcher-mode')) as { mode?: unknown } | undefined)?.mode
+  check('a helper\'s citations are judged by the helper\'s own permission context where it has one, and by its launcher\'s where it never got one', judgedBy(contextWith('helper-mode')) === 'helper-mode' && judgedBy(undefined) === 'launcher-mode', `with a context of its own: ${JSON.stringify(judgedBy(contextWith('helper-mode')))}; with none: ${JSON.stringify(judgedBy(undefined))} — fix: teardownCrewmateRun (src/tools/crewmate/runCrewmate.ts) hands publishCrewmateResult the permission context citingPermissionOf (src/tools/crewmate/run/repair.ts) picks: the helper\'s own (childContextRef.current), the launcher\'s only when the run ended before the helper had one`)
+
+  const ASK_WORDS = 'fix: repairRowOf (src/tools/crewmate/structuredResult.ts) tells a helper its report stands only when one does (reportStands there, the caller\'s own rule); followUpRowOf (src/tools/crewmate/run/repair.ts) passes it. Where none stands the ask says so, and under the built-in outcome that the summary is then the report'
+  const askOf = (rows: Message[], source: 'built-in' | 'dispatch'): string => {
+    const row = followUpRowOf({ agentId: asAgentId('aaskwords1'), lastAssistant: rows.at(-1), retriedRefusals: new Set(), model: OTHER, contract: { ...strictContract, source }, runRows: rows, swarm: false, run: unarmedCrewmateRun(), repair: { turns: 0 } as never })
+    return row === null ? '' : String((row as { message: { content: unknown } }).message.content)
+  }
+  const written = askOf([user('brief'), proseRow('THE-REPORT-WRITTEN-FIRST')], 'built-in')
+  const wordless = askOf([user('brief'), proseRow('')], 'built-in')
+  const wordlessTyped = askOf([user('brief'), proseRow('')], 'dispatch')
+  check('a helper that wrote its report is told the report stands', written.includes('Your report stands as written; do not repeat it.') && !written.includes('No report stands'), `${JSON.stringify(written)} — ${ASK_WORDS}`)
+  check('a helper that wrote nothing is told no report stands, and that the summary it gives is the report', wordless.includes('No report stands; the summary you give is the report.') && !wordless.includes('Your report stands'), `${JSON.stringify(wordless)} — ${ASK_WORDS}`)
+  check('under a caller\'s schema, which has no summary, the ask says only that no report stands', wordlessTyped.includes('No report stands.') && !wordlessTyped.includes('summary') && !wordlessTyped.includes('Your report stands'), `${JSON.stringify(wordlessTyped)} — ${ASK_WORDS}`)
 }
 
 console.log('\n── a closing turn carries the tool choice the base carried ──')

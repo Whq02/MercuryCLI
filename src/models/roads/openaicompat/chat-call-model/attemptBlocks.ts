@@ -202,20 +202,22 @@ export function openCompatBlocks(ctx: CompatAttemptCtx, requestStartedAtMs: numb
       },
     }
   }
+  function* emitRoadNote(note: string, decorate?: (message: AssistantMessage) => void): Generator<StreamEvent | AssistantMessage> {
+    yield* emitSettledBlock(
+      { type: 'text', text: note, citations: null },
+      [{ type: 'text_delta', text: note }],
+      { type: 'text', text: '', citations: null },
+      message => {
+        decorate?.(message)
+        message.roadNote = true
+      },
+    )
+  }
   let leadingNotesEmitted = false
   function* emitLeadingNotes(): Generator<StreamEvent | AssistantMessage> {
     if (leadingNotesEmitted) return
     leadingNotesEmitted = true
-    for (const note of ctx.leadingNotes ?? []) {
-      yield* emitSettledBlock(
-        { type: 'text', text: note, citations: null },
-        [{ type: 'text_delta', text: note }],
-        { type: 'text', text: '', citations: null },
-        message => {
-          message.roadNote = true
-        },
-      )
-    }
+    for (const note of ctx.leadingNotes ?? []) yield* emitRoadNote(note)
   }
 
   return {
@@ -247,6 +249,7 @@ export function openCompatBlocks(ctx: CompatAttemptCtx, requestStartedAtMs: numb
     closeOpenBlock,
     openNewBlock,
     emitSettledBlock,
+    emitRoadNote,
     refusalNoteMessage,
     emitLeadingNotes,
   }

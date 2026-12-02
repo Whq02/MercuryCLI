@@ -291,6 +291,15 @@ const ANSWERED: Array<typeof KEPT & { child: ScriptedTurn[] }> = [
   { ...JOURNEY, child: [{ ...streamed('JOURNEY-REPORT-WORDS', [{ name: TOOL, id: 'e5-journey-yield', input: outcome('JOURNEY-SUMMARY') }], 'max_tokens'), whenSaid: JOURNEY.brief } as ScriptedTurn, proseOf(JOURNEY, 'Done.'), proseOf(JOURNEY, 'JOURNEY-SPARE-PROSE')] },
   { ...SPLIT, child: [{ kind: 'stream', blocks: [{ type: 'text', deltas: ['SPLIT-PART-ONE'] }, { type: 'text', deltas: ['SPLIT-PART-TWO'] }], gapMs: 1, whenSaid: SPLIT.brief } as ScriptedTurn, proseOf(SPLIT, 'SPLIT-SPARE-PROSE')] },
 ]
+const REFUSEDA = sceneOf('refuseda')
+const REFUSEDW = sceneOf('refusedw')
+const REFUSEDC = sceneOf('refusedc')
+const refusedWith = (scene: typeof KEPT, words: string): ScriptedTurn => ({ ...call(`e5-${scene.name}-bad`, { ...outcome(`${scene.name}-first-try`), outcome: 'finished' }, words), whenSaid: scene.brief }) as ScriptedTurn
+const REFUSED_FIRST: Array<typeof KEPT & { child: ScriptedTurn[]; report: string; requests: number }> = [
+  { ...REFUSEDA, report: 'REFUSEDA-REPORT-WORDS', requests: 2, child: [refusedWith(REFUSEDA, 'REFUSEDA-REPORT-WORDS'), { ...call('e5-refuseda-yield', outcome('REFUSEDA-SUMMARY')), whenSaid: REFUSEDA.brief } as ScriptedTurn, proseOf(REFUSEDA, 'REFUSEDA-SPARE-PROSE')] },
+  { ...REFUSEDW, report: 'REFUSEDW-REPORT-WORDS\nREFUSEDW-BESIDE-THE-CORRECTED-CALL', requests: 2, child: [refusedWith(REFUSEDW, 'REFUSEDW-REPORT-WORDS'), { ...call('e5-refusedw-yield', outcome('REFUSEDW-SUMMARY'), 'REFUSEDW-BESIDE-THE-CORRECTED-CALL'), whenSaid: REFUSEDW.brief } as ScriptedTurn, proseOf(REFUSEDW, 'REFUSEDW-SPARE-PROSE')] },
+  { ...REFUSEDC, report: 'REFUSEDC-REPORT-WORDS\nDone.', requests: 3, child: [refusedWith(REFUSEDC, 'REFUSEDC-REPORT-WORDS'), { kind: 'stream', blocks: [], gapMs: 1, tools: [{ name: TOOL, id: 'e5-refusedc-yield', input: outcome('REFUSEDC-SUMMARY') }], stopReason: 'max_tokens', whenSaid: REFUSEDC.brief } as ScriptedTurn, proseOf(REFUSEDC, 'Done.'), proseOf(REFUSEDC, 'REFUSEDC-SPARE-PROSE')] },
+]
 const kept = await makeWorld('crew-yield-edges-kept', [
   ...Array.from({ length: 5 }, () => ({ kind: 'text' as const, text: 'MISS-PROSE-AND-NO-CALL', whenSaid: MISS.brief })),
   ...Array.from({ length: 3 }, (_, at) => [{ ...call(`e5-bad-yield-${at}`, { wrong: at }), whenSaid: BAD.brief } as ScriptedTurn, { kind: 'text' as const, text: 'BAD-PROSE-AFTER-A-REFUSED-CALL', whenSaid: BAD.brief }]).flat(),
@@ -298,6 +307,8 @@ const kept = await makeWorld('crew-yield-edges-kept', [
   ...REPAIRED.flatMap(scene => scene.child),
   ...WORDLESS_CHILD,
   ...ANSWERED.flatMap(scene => scene.child),
+  ...REFUSED_FIRST.flatMap(scene => scene.child),
+  ...REFUSED_FIRST.flatMap(scene => leadTurnsOf(scene, {})),
   ...REPAIRED.flatMap(scene => leadTurnsOf(scene, {})),
   ...leadTurnsOf(WORDLESS, {}),
   ...ANSWERED.flatMap(scene => leadTurnsOf(scene, {})),
@@ -348,7 +359,7 @@ try {
   const badFile = fileOf(BAD)
   check('a helper whose every call fails its schema: the file says invalid at its top and carries the schema\'s issues, with no data and no acceptedAt', badRequests.length === 6 && badFile?.status === 'invalid' && typeof badFile.issues === 'string' && badFile.issues !== '' && badFile.data === undefined && badFile.acceptedAt === undefined && badFile.repair?.turns === 2 && badFile.run?.ended === 'completed' && badFile.run.yielded === 'invalid', `the helper made ${badRequests.length} request(s); file: ${JSON.stringify(badFile)?.slice(0, 500)} — ${FIRST}`)
   const lastRepair = badRequests[4]
-  check(`on ${FORCING_MODEL} the last repair turn names the tool, no other request does, and the file says it was forced`, badRequests.length === 6 && badFile?.repair?.finalTurn?.forced === true && forcedOn(lastRepair) && badRequests.every((request, at) => at === 4 || !forcedOn(request)), `tool_choice per request: ${badRequests.map(request => JSON.stringify(request.body.tool_choice)).join(' ')}; repair: ${JSON.stringify(badFile?.repair)} — ${FIRST}`)
+  check(`on ${FORCING_MODEL} the last repair turn names the tool on its request and again on the request after its refused call, no earlier request does, and the file says it was forced`, badRequests.length === 6 && badFile?.repair?.finalTurn?.forced === true && forcedOn(lastRepair) && forcedOn(badRequests[5]) && badRequests.slice(0, 4).every(request => !forcedOn(request)), `tool_choice per request: ${badRequests.map(request => JSON.stringify(request.body.tool_choice)).join(' ')}; repair: ${JSON.stringify(badFile?.repair)} — ${FIRST}`)
   console.log('\n── a repair turn changes the outcome and never the report ──')
   const RULE = 'a repair turn changes the outcome and never the report: from the repair ask until something new sends the helper on, turn.answer is not asked (settledAnswerField in src/tools/crewmate/structuredResult.ts, read in src/engine/loop/turn/afterTools.ts and noToolReply.ts), the end hooks\' answer does not move (answerOf there leaves a repair turn\'s rows out, as reportOf does for the caller)'
   for (const scene of REPAIRED) {
@@ -382,6 +393,8 @@ try {
   const wordlessFile = fileOf(WORDLESS)
   check('wordless: two empty replies end the first turn with no words, and the run enters a repair turn where its call is accepted', wordlessMade.length === 5 && wordlessFile?.status === 'repaired' && wordlessFile.repair?.turns === 1, `the helper made ${wordlessMade.length} request(s); file: ${JSON.stringify(wordlessFile)?.slice(0, 300)} — ${ONCE}`)
   check('wordless: the wordless ending asks nothing while a repair turn is owed, and the repair turn\'s settle asks once, with the accepted outcome\'s summary', wordlessAsked[0]?.answer === 'WORDLESS-SUMMARY-BLOCKME' && wordlessAsked[0].again === false && wordlessAsked.filter(fire => fire.again === false).length === 1, `${shownFires(wordlessAsked)} — ${ONCE}`)
+  const silentAsks = childBodies(kept, { opening: SILENT.brief, parent: SILENT.parent })
+  check('wordless: its repair ask says no report stands and that the summary it gives is the report; a helper that wrote its report is told that report stands', wordlessMade.some(request => request.raw.includes('No report stands; the summary you give is the report.')) && !wordlessMade.some(request => request.raw.includes('Your report stands as written')) && silentAsks.some(request => request.raw.includes('Your report stands as written; do not repeat it.')) && !silentAsks.some(request => request.raw.includes('No report stands')), `wordless asks: ${JSON.stringify(wordlessMade.map(request => /StructuredOutput repair [^"]*/.exec(request.raw)?.[0] ?? null))}; silent asks: ${JSON.stringify(silentAsks.map(request => /StructuredOutput repair [^"]*/.exec(request.raw)?.[0] ?? null))} — repairRowOf in src/tools/crewmate/structuredResult.ts says a report stands only when one does (reportStands there), passed by followUpRowOf in src/tools/crewmate/run/repair.ts`)
   check('wordless: a hook that blocks that answer sends the helper on, and the reply after it is the report the caller, turn.answer, turn.end and crewmate.end all carry', wordlessAsked.length === 2 && wordlessAsked[1]!.answer === 'WORDLESS-REPORT-AFTER-THE-BLOCK' && wordlessAsked[1]!.again === true && wordlessHanded?.isError === false && wordlessHanded.text.includes('WORDLESS-REPORT-AFTER-THE-BLOCK') && ['turn.end', 'crewmate.end'].every(event => firesOf(event, WORDLESS).length === 1 && firesOf(event, WORDLESS)[0]!.answer === 'WORDLESS-REPORT-AFTER-THE-BLOCK'), `${shownFires(wordlessAsked)}; turn.end ${shownFires(firesOf('turn.end', WORDLESS))}; crewmate.end ${shownFires(firesOf('crewmate.end', WORDLESS))}; result: ${JSON.stringify(wordlessHanded)?.slice(0, 300)} — ${RULE}`)
 
   console.log('\n── the three hooks carry the report the caller is handed ──')
@@ -417,6 +430,26 @@ try {
   const partTwo = splitRows.indexOf('output:SPLIT-PART-TWO')
   check('split: the first response is written in two parts with a record row between them, and the caller is handed both', partOne >= 0 && partTwo > partOne + 1 && splitRows.slice(partOne + 1, partTwo).every(kind => kind.startsWith('attachment')) && madeBy(SPLIT) === 1 && handedTo(SPLIT)!.text.startsWith('SPLIT-PART-ONE\nSPLIT-PART-TWO'), `rows: ${JSON.stringify(splitRows)}; result: ${JSON.stringify(handedTo(SPLIT))?.slice(0, 200)} — ${HANDED}`)
   check('split: the three hooks carry both parts', carried(SPLIT, 'SPLIT-PART-ONE\nSPLIT-PART-TWO'), `${shownAll(SPLIT)} — ${HANDED}`)
+  console.log('\n── a report written beside a refused call is the helper\'s report ──')
+  const ONE_REPORT = 'one rule decides the report for the caller, the three hooks and the report read back: reportParts in src/tools/crewmate/structuredResult.ts. Words beside a StructuredOutput call the schema refused are carried as words beside an accepted one are, ahead of the summary and of any words beside the corrected call; readCrewmateTranscript in src/crew/crewmates/crewmateTranscriptReader.ts reads its final text from that rule (reportOf) and keeps none of its own'
+  const { readCrewmateTranscript: readBack } = await import('../../src/crew/crewmates/crewmateTranscriptReader.ts')
+  const readBackOf = async (scene: typeof KEPT): Promise<string | undefined> => {
+    const file = (existsSync(keptProjects) ? (readdirSync(keptProjects, { recursive: true }) as string[]) : []).map(name => join(keptProjects, name)).find(name => name.endsWith(`agent-${agentOf(scene)}.jsonl`))
+    return file === undefined ? undefined : (await readBack(file))?.finalText
+  }
+  for (const scene of REFUSED_FIRST) {
+    keptSession.submit(scene.parent)
+    await keptSession.waitFor(`the lead saw the run of ${scene.name}`, () => keptSession.stdout().includes(`${scene.name}-PARENT-SAW-ONE`))
+  }
+  for (const scene of REFUSED_FIRST) {
+    const handed = handedTo(scene)
+    const back = await readBackOf(scene)
+    check(`${scene.name}: the first call is refused and the corrected one accepted, and the caller is handed the report written beside the refused call`, madeBy(scene) === scene.requests && fileOf(scene)?.status === 'valid' && handed?.isError === false && handed.text.startsWith(scene.report), `the helper made ${madeBy(scene)} request(s); file status ${String(fileOf(scene)?.status)}; result: ${JSON.stringify(handed)?.slice(0, 300)} — ${ONE_REPORT}`)
+    check(`${scene.name}: turn.answer, turn.end and crewmate.end carry that report`, carried(scene, scene.report), `${shownAll(scene)} — ${ONE_REPORT}`)
+    check(`${scene.name}: the report read back from the transcript is that report`, back === scene.report, `read back: ${JSON.stringify(back)} — ${ONE_REPORT}`)
+  }
+  const journeyBack = await readBackOf(JOURNEY)
+  check('journey: the report read back is what the caller and the hooks got, the report and then Done.', journeyBack === 'JOURNEY-REPORT-WORDS\nDone.', `read back: ${JSON.stringify(journeyBack)} — ${ONE_REPORT}`)
   console.log('\n── a later run that ends with no accepted call keeps the last accepted outcome ──')
   for (const scene of [KEPT, KEPTX]) {
     keptSession.submit(scene.parent)
@@ -890,8 +923,8 @@ console.log('\n── a default helper\'s outcome is drawn as 1.1.2 drew its clo
     const PAINTED = 'the list keeps a row it has drawn while its uuid stands (areMessagePropsEqual in src/screen/messages/Message.tsx) and draws each block of a row under a key of its own (normalizeMessages in src/engine/message-shapes/normalize.ts), so a row that gains a note as a block of its own takes a derived uuid too (withNotedBlocks in closeNoteRowsOf, src/crew/crewmates/crewmateTranscriptReader.ts); one row holds a whole response where the Anthropic lane answers in one piece (oneShotAnswerOf in src/models/roads/anthropic/stream-core/reissueRows.ts)'
     check('a response written as one row with its outcome call before another block: no key the view has painted changes what it holds when the call\'s result lands', repainted([outcomeCall, otherCall]).length === 0, `painted keys whose content changed: ${JSON.stringify(repainted([outcomeCall, otherCall]))} — ${PAINTED}`)
     check('and with a thinking block or another call before the outcome call: the same', repainted([{ type: 'thinking', thinking: 'THINKING-BEFORE-THE-CALL', signature: 's' }, outcomeCall]).length === 0 && repainted([otherCall, outcomeCall]).length === 0, `${JSON.stringify([repainted([{ type: 'thinking', thinking: 'THINKING-BEFORE-THE-CALL', signature: 's' }, outcomeCall]), repainted([otherCall, outcomeCall])])} — ${PAINTED}`)
-    const structuredFile = (await import('../../src/tools/crewmate/structuredResult.ts')) as unknown as { repairRowOf(settled: { status: string; repairTurns: number }, mode: string): unknown }
-    const asked = (): unknown => structuredFile.repairRowOf({ status: 'missing', repairTurns: 0 }, 'permissive')
+    const structuredFile = (await import('../../src/tools/crewmate/structuredResult.ts')) as unknown as { repairRowOf(settled: { status: string; repairTurns: number }, contract: { mode: string; source: string }, stands: boolean): unknown }
+    const asked = (): unknown => structuredFile.repairRowOf({ status: 'missing', repairTurns: 0 }, { mode: 'permissive', source: 'built-in' }, true)
     const acceptedIn = (id: string, callId: string): unknown[] => [reply(id, { type: 'tool_use', id: callId, name: TOOL, input: outcome('THE-SUMMARY') }), answer(callId, 'Structured output provided successfully')]
     const readFirst = (id: string): unknown[] => [reply(id, { type: 'text', text: 'EARLY-NARRATION', citations: null }), reply(id, { type: 'tool_use', id: `${id}-read`, name: 'Read', input: { file_path: 'README.md' } }), answer(`${id}-read`, 'the file')]
     const REPAIRED = 'in a repair turn the summary is the answer only where the last response before the ask held no words, as the caller\'s report and the transcript reader have it (reportParts in src/tools/crewmate/structuredResult.ts, readCrewmateTranscript in src/crew/crewmates/crewmateTranscriptReader.ts); closeNoteRowsOf in that file follows the same rule'
@@ -900,6 +933,12 @@ console.log('\n── a default helper\'s outcome is drawn as 1.1.2 drew its clo
     const repeated = textsOf(project([run[0]!, ...readFirst('w6'), oneRow('w7', []), asked(), reply('w8', { type: 'text', text: 'WORDS-IN-THE-REPAIR-TURN', citations: null }), ...acceptedIn('w8', 'y6')], 'nothing'))
     check('a helper that wrote its report and was then asked for the call: the call it makes draws nothing, as 1.1.2 drew that helper', wroteFirst.join('|') === 'EARLY-NARRATION|tool_use Read|tool_result|THE-REPORT-BEFORE-THE-ASK', `${JSON.stringify(wroteFirst)} — ${REPAIRED}`)
     check('a helper whose last response before the ask held no words: the call it then makes draws its summary, whatever it narrated earlier and whatever it writes in the repair turn', wroteNothing.join('|') === 'EARLY-NARRATION|tool_use Read|tool_result|THE-SUMMARY' && repeated.join('|') === 'EARLY-NARRATION|tool_use Read|tool_result|WORDS-IN-THE-REPAIR-TURN|THE-SUMMARY', `${JSON.stringify([wroteNothing, repeated])} — ${REPAIRED}`)
+    const hiddenPipe = createUserMessage({ content: 'The check `bun test | tail` did not count: its runner\'s exit status was hidden by the shell command. Run it without the pipe or masking tail.', isMeta: true })
+    const wroteThenMeta = textsOf(project([run[0]!, ...readFirst('w9'), reply('w10', { type: 'text', text: 'THE-REPORT-BEFORE-THE-ASK', citations: null }), hiddenPipe, asked(), ...acceptedIn('w11', 'y11')], 'nothing'))
+    check('a row Mercury wrote between the report and the ask clears nothing: the call made on the repair turn still draws nothing', wroteThenMeta.join('|') === 'EARLY-NARRATION|tool_use Read|tool_result|THE-REPORT-BEFORE-THE-ASK', `${JSON.stringify(wroteThenMeta)} — whether a helper wrote before the ask is the caller\'s rule read from the helper\'s own rows (reportParts in src/tools/crewmate/structuredResult.ts): only a new response or a row that sends the helper on resets it`)
+    const refusedCall = (id: string, callId: string, words: string): unknown[] => [reply(id, { type: 'text', text: words, citations: null }), reply(id, { type: 'tool_use', id: callId, name: TOOL, input: { ...outcome('FIRST-TRY'), outcome: 'finished' } }), answer(callId, '<tool_use_error>Output does not match the required schema: /outcome: must be equal to one of the allowed values</tool_use_error>', true)]
+    const besideRefused = textsOf(project([run[0]!, ...refusedCall('r1', 'y12', 'THE-REPORT-BESIDE-THE-REFUSED-CALL'), ...acceptedIn('r2', 'y13')], 'nothing'))
+    check('a report beside a refused call, then the corrected call alone: the accepted call draws no summary under that report', besideRefused.join('|') === 'THE-REPORT-BESIDE-THE-REFUSED-CALL|tool_use StructuredOutput|tool_result', `${JSON.stringify(besideRefused)} — words beside a refused StructuredOutput call are the helper\'s report as words beside an accepted one are (reportParts in src/tools/crewmate/structuredResult.ts), and closeNoteRowsOf asks that rule whether the summary is the answer`)
     const noteRow = Object.assign(reply('n1', { type: 'text', text: 'A-ROAD-NOTE-ABOUT-A-REFUSED-CALL', citations: null }) as object, { roadNote: true })
     const besideNote = textsOf(project([run[0]!, reply('n1', { type: 'tool_use', id: 'y7', name: TOOL, input: outcome('THE-SUMMARY') }), noteRow, answer('y7', 'Structured output provided successfully')], 'nothing'))
     const onGpt = (row: unknown): unknown => {
