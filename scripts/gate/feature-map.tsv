@@ -134,6 +134,8 @@ tool	LspRename	scripts/lsp/prove-lsp-implicit-project.ts	source
 tool	LspRequest	scripts/lsp/prove-lsp-write-tools.ts	source
 tool	Monitor	scripts/crew/prove-drained-notice-frames.ts	bundle
 tool	NotebookEdit	none	none
+tool	Paraphrase	scripts/extensions/prove-paraphrase.ts	source
+tool	ParaphraseStatus	scripts/extensions/prove-paraphrase.ts	source
 tool	PowerShell	none	none
 tool	ProviderSearch	none	none
 tool	Read	scripts/agents/prove-reviewer-reads-git.ts	bundle
