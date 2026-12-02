@@ -188,7 +188,7 @@ export async function passedOnRecordsOf(agentId: string): Promise<ObservedPayloa
   return observedOf(agentId, withinLimits([...settled.payloads, ...notedPayloads(owner)]))
 }
 
-export type LaneDiagnostics = { source: string[]; errors: DiagnosticFact[]; checked: string[]; unchecked: string[] }
+type LaneDiagnostics = { source: string[]; errors: DiagnosticFact[]; checked: string[]; unchecked: string[] }
 
 export async function observedDiagnosticsOf(agentId: string, paths: readonly string[]): Promise<LaneDiagnostics | null> {
   const owner = processOwnerForLane(agentId)
