@@ -10,14 +10,11 @@ function unreadBy(ctx: StoreContext, agent: string): BoardEvent[] {
 }
 
 export function settle(ctx: StoreContext, p: BoardPrincipal): void {
-  const { transaction, checkPrincipal, db, seats, wakes, latest, publish } = ctx
+  const { transaction, checkPrincipal, db, wakes, latest, publish } = ctx
   transaction(() => {
     checkPrincipal(p)
-    const seat = seats().find(seat => seat.agent === p.author.agentId)
-    const ran = wakes.state(p.author.agentId) === 'running'
     db.prepare('UPDATE seat_state SET active = 0 WHERE agent = ?').run(p.author.agentId)
     wakes.settle(p.author.agentId, p.author.executionId, latest())
-    if (seat !== undefined && ran && wakes.state(seat.agent) === 'parked') wakes.unread(seat, unreadBy(ctx, seat.agent))
   })
   publish()
 }
@@ -28,9 +25,9 @@ export function complete(ctx: StoreContext, p: BoardPrincipal, outcome: BoardSet
     checkPrincipal(p)
     const seat = seats().find(seat => seat.agent === p.author.agentId)!
     if (!wakes.complete(seat, p.author.executionId, latest(), outcome)) return undefined
-    wakes.unread(seat, unreadBy(ctx, seat.agent))
     db.prepare('UPDATE seat_state SET active = 0 WHERE agent = ?').run(p.author.agentId)
     if (outcome !== 'completed') return undefined
+    wakes.unread(seat, unreadBy(ctx, seat.agent))
     const wait = wakes.wait(seat.agent)
     return wait ? { kind: 'parked', event: boardWaitWords(wait.predicate) } : { kind: 'done' }
   })
