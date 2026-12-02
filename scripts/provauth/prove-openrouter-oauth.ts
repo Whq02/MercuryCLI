@@ -176,7 +176,7 @@ async function opened(handles: ReturnType<typeof beginOpenrouterConnect>): Promi
   }
   check('listener bound on a free port of its own, never the old fixed one', typeof port === 'number' && port! > 0 && port !== 1456)
   const junk = await fetch(`http://127.0.0.1:${port}/auth/callback?code=JUNK-SCAN-HIT`)
-  check('junk hit answers 400 with the still-waiting copy', junk.status === 400 && (await junk.text()).includes('still waiting'))
+  check('junk hit answers 400 with the still-waiting copy', junk.status === 400 && (await junk.text()).includes('<dt>Terminal</dt><dd>Still waiting; retry or paste the redirected URL</dd>'))
   check('the junk refusal surfaces as a listener note, not a flow abort', notices.length === 1 && notices[0]!.includes('still listening'))
   const real = await fetch(`http://127.0.0.1:${port}/auth/callback?code=REAL-CODE`)
   check('the REAL redirect then completes the SAME flow (200 connected)', real.status === 200 && (await real.text()).includes('connected'))

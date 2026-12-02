@@ -103,8 +103,8 @@ try {
   console.log('── each browser is sent back to the address its own sign-in gave it: the second profile first ──')
   const secondBack = await browserRedirect(two, 'code-of-profile-2', ours)
   const firstBack = await browserRedirect(one, 'code-of-profile-1', ours)
-  check('the second profile\'s browser reaches the second profile\'s listener, which connects', typeof secondBack === 'object' && secondBack.status === 200 && secondBack.text.includes('OpenRouter connected'), JSON.stringify(secondBack))
-  check('the first profile\'s browser reaches the first profile\'s listener, which connects', typeof firstBack === 'object' && firstBack.status === 200 && firstBack.text.includes('OpenRouter connected'), JSON.stringify(firstBack))
+  check('the second profile\'s browser reaches the second profile\'s listener, which connects', typeof secondBack === 'object' && secondBack.status === 200 && secondBack.text.includes('<h1>OpenRouter is connected</h1>'), JSON.stringify(typeof secondBack === 'object' ? { status: secondBack.status, text: secondBack.text.slice(0, 200) } : secondBack))
+  check('the first profile\'s browser reaches the first profile\'s listener, which connects', typeof firstBack === 'object' && firstBack.status === 200 && firstBack.text.includes('<h1>OpenRouter is connected</h1>'), JSON.stringify(typeof firstBack === 'object' ? { status: firstBack.status, text: firstBack.text.slice(0, 200) } : firstBack))
   const oneEnded = await first.ended
   const twoEnded = await second.ended
   check('both sign-ins end signed in', oneEnded.ok && twoEnded.ok, JSON.stringify({ first: oneEnded.words, second: twoEnded.words }))
