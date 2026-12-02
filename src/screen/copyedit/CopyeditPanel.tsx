@@ -25,7 +25,7 @@ import { useElevatedSurface } from '../widgets/useElevatedSurface.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import { useOpenEventGate } from '../widgets/useOpenEventGate.js'
 import { readCopyeditFacts, type CopyeditFacts } from './copyeditFacts.js'
-import { COPYEDIT_WORDS as W, copyeditAskWords, copyeditCard, copyeditCells, copyeditLabelWidth, copyeditLanding, copyeditMachineWords, copyeditStateWords } from './copyeditRows.js'
+import { COPYEDIT_WORDS as W, copyeditAdvice, copyeditAskWords, copyeditCard, copyeditCells, copyeditLabelWidth, copyeditLanding, copyeditMachineWords, copyeditStateWords } from './copyeditRows.js'
 
 interface CopyeditPanelIo {
   facts?: () => Promise<CopyeditFacts>
@@ -150,8 +150,9 @@ export function CopyeditPanel({ onDone, io = {} }: { onDone: (words?: string) =>
         <Text color={FAINT} wrap="truncate-end">{copyeditMachineWords(facts)}</Text>
         <Text color={facts.on === undefined ? FAINT : IVORY} wrap="truncate-end">{copyeditStateWords(facts)}</Text>
         <Text color={FAINT} wrap="truncate-end">{W.local}</Text>
-        {facts.slow ? <Text color={SAND}>{W.slow}</Text> : null}
-        {facts.slow ? <Text color={SAND}>{W.paraphrase}</Text> : null}
+        {copyeditAdvice(facts).map(line => (
+          <Text key={line} color={SAND}>{line}</Text>
+        ))}
         {compact ? null : <Box height={1} />}
         {facts.rows.map((candidate, index) => {
           const on = index === at
