@@ -687,6 +687,30 @@ const scenarios: Record<string, () => Promise<void>> = {
       rmSync(w.scratch, { recursive: true, force: true })
     }
   },
+  async statements() {
+    const w = world('statements', BASE)
+    const { openFoldStore } = await import(join(TREE, 'src/crew/fold/store.ts'))
+    const { Database } = await import('bun:sqlite')
+    const compile = Database.prototype.prepare
+    const store = await openFoldStore(join(w.root, '.git'))
+    let compiled = 0
+    Database.prototype.prepare = function (this: InstanceType<typeof Database>, ...asked: Parameters<typeof compile>) {
+      if (this.filename === store.file) compiled++
+      return compile.apply(this, asked)
+    } as typeof compile
+    try {
+      for (let asked = 0; asked < 200; asked++) {
+        store.rows()
+        store.unsettled()
+        store.one(1)
+      }
+    } finally {
+      Database.prototype.prepare = compile
+      store.close()
+    }
+    check('statements: a store asked three questions two hundred times each compiles three statements, so what it keeps until it closes does not grow with its life', compiled === 3, `${compiled} statements compiled for 600 askings`)
+    rmSync(w.scratch, { recursive: true, force: true })
+  },
 }
 
 const WHERE: Record<string, string> = {
@@ -709,6 +733,7 @@ const WHERE: Record<string, string> = {
   undone: "standsInTheWay and undoPublish in src/crew/fold/publish.ts; hasLanded and settleLaneWorktree in src/crew/fold/queue.ts; mergeUnderWay and resumeMerge in src/crew/fold/git.ts",
   two: "enqueue and take in src/crew/fold/store.ts order folds across processes; takeTurn in src/crew/fold/queue.ts waits its turn",
   released: "openFoldStore and close in src/crew/fold/store.ts: a closed store holds nothing of its queue file open",
+  statements: "finalizingStatements in src/crew/fold/store.ts keeps one statement for each question a store asks, and finalizes those at close",
 }
 
 await runRows(scenarios, WHERE)

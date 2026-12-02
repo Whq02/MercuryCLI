@@ -419,9 +419,14 @@ The repository also carries the source-checkout launcher
 
 One `tsconfig.json`, no overlay: editors, the typecheck gate
 (`bun run typecheck`), and bun's runtime resolver read the same file; tsc
-never emits. `strict: true` with a zero-diagnostic floor. `baseUrl: "."` is
-load-bearing at runtime, not only for tsc: bun resolves the bare `src/…`
-import family through it under `bun run scripts/…`.
+never emits. `strict: true` with a zero-diagnostic floor. `paths`
+(`"src/*": ["./src/*"]`) is load-bearing at runtime as well as for TypeScript 7
+(`@typescript/native` 7.0.2): bun resolves the bare `src/…` import family
+through it under `bun run scripts/…`. If `@typescript/native` is absent from
+`node_modules`, `bun run typecheck` exits non-zero and tells you to run
+`bun install`. TypeScript 6.0.3 stays installed beside TypeScript 7 for the JS
+compiler API and the vendored language-server sidecar. `bun run lint` runs the
+`oxlint` structural guardrails across `src/`.
 
 ## Dependencies
 

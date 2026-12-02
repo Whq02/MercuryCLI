@@ -2,8 +2,7 @@ import { mkdir, open, rm } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { startCommandHook } from '../../integrations/event-hooks/commandRunner.js'
 import { getErrnoCode } from '../../platform/errors/errors.js'
-import { windowsPathToPosixPath } from '../../platform/files/windowsPaths.js'
-import { getPlatform } from '../../platform/environment/platform.js'
+import { nativePathToShell } from '../../platform/host-os/paths.js'
 import type { FoldVerification } from './contracts.js'
 
 const OUTPUT_TAIL_BYTES = 4000
@@ -26,8 +25,7 @@ async function tailOf(path: string): Promise<string> {
 }
 
 function intoLog(command: string, logPath: string): string {
-  const spelled = getPlatform() === 'windows' ? windowsPathToPosixPath(logPath) : logPath
-  return `{\n${command}\n} > '${spelled.replaceAll("'", `'\\''`)}' 2>&1`
+  return `{\n${command}\n} > '${nativePathToShell(logPath).replaceAll("'", `'\\''`)}' 2>&1`
 }
 
 async function commandVerdict(worktreePath: string, command: string, limitMs: number, logPath: string, signal: AbortSignal | undefined): Promise<FoldVerification> {
