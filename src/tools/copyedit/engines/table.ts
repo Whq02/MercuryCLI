@@ -1,11 +1,10 @@
-import type { CopyeditEngineRow, CopyeditLocalRow } from '../engine.js'
+import type { CopyeditEngineRow } from '../engine.js'
 import { GOHUMANIZE_RECIPE, HUMANIZER_RECIPE } from './local/recipes.js'
 
 const HUMANIZER_KV_BYTES = 469_762_048
 const GOHUMANIZE_KV_BYTES = 1_207_959_552
 
-const humanizer = (size: string, bytes: number, sha256: string): CopyeditLocalRow => ({
-  kind: 'local',
+const humanizer = (size: string, bytes: number, sha256: string): CopyeditEngineRow => ({
   id: `humanizer-${size.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
   label: `Humanizer · ${size}`,
   group: 'humanizer',
@@ -26,7 +25,6 @@ export const COPYEDIT_ROWS: readonly CopyeditEngineRow[] = [
   humanizer('Q3-QAT', 5_587_794_816, '307bbfdf66fb22bf98aaa93fe7d54a713bf167e646073dc0cf10870b1525eb94'),
   humanizer('IQ2_XS-QAT', 3_893_632_896, '383e5ca8f1f48ab5f65013adbc1965fa70d1d1afa6c45d932c34b854e38edbb5'),
   {
-    kind: 'local',
     id: 'light-q4-k-m',
     label: 'Light humanizer · Q4_K_M',
     group: 'light',

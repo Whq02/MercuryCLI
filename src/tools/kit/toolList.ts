@@ -54,6 +54,8 @@ import { GodotTool } from '../godot/GodotTool.js'
 import { UnityTool } from '../unity/UnityTool.js'
 import { BlenderTool } from '../blender/BlenderTool.js'
 import { AsepriteTool } from '../aseprite/AsepriteTool.js'
+import { CopyeditTool } from '../copyedit/CopyeditTool.js'
+import { copyeditOn } from '../copyedit/session.js'
 import { GrepTool } from '../grep/GrepTool.js'
 import { InspectTool } from '../inspect/InspectTool.js'
 import { JevEvalTool, jevEvalEnabled } from '../jev-eval/JevEvalTool.js'
@@ -171,6 +173,7 @@ export function getAllBaseTools(agentId?: string): Tools {
     unityBridgeToolCatalogEnabled() && UnityTool,
     blenderBridgeToolCatalogEnabled() && BlenderTool,
     asepriteToolCatalogEnabled() && AsepriteTool,
+    copyeditOn() && CopyeditTool,
     jevEvalEnabled() && JevEvalTool,
     advisorEnabled() && AskAdvisorTool,
     ...(isWorktreeModeEnabled() ? [EnterWorktreeTool, ExitWorktreeTool] : []),

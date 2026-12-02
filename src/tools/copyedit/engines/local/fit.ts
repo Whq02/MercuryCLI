@@ -1,6 +1,6 @@
 import { gibWords } from '../../../../models/local-server/localServerMemory.js'
 import { readTensorFoldMachineTruth, type MachineIo } from '../../../../models/tensorfold/fit.js'
-import type { CopyeditEngineRow, CopyeditLocalRow } from '../../engine.js'
+import type { CopyeditEngineRow } from '../../engine.js'
 
 export const COPYEDIT_WINDOW = 8192
 const COPYEDIT_RUNTIME_BYTES = 512 * 1024 ** 2
@@ -21,11 +21,11 @@ export async function readCopyeditMachine(io: MachineIo = {}): Promise<CopyeditM
   return { ramBytes: truth.ramBytes, usableBytes: truth.usableBytes }
 }
 
-export function copyeditNeededBytes(row: CopyeditLocalRow): number {
+export function copyeditNeededBytes(row: CopyeditEngineRow): number {
   return row.bytes + row.cacheBytes + COPYEDIT_RUNTIME_BYTES
 }
 
-export function copyeditFit(row: CopyeditLocalRow, machine: CopyeditMachine): CopyeditFit {
+export function copyeditFit(row: CopyeditEngineRow, machine: CopyeditMachine): CopyeditFit {
   const neededBytes = copyeditNeededBytes(row)
   const fits = neededBytes <= machine.usableBytes
   const sentence = fits
@@ -35,6 +35,6 @@ export function copyeditFit(row: CopyeditLocalRow, machine: CopyeditMachine): Co
 }
 
 export function bestCopyeditFit(rows: readonly CopyeditEngineRow[], machine: CopyeditMachine): string | undefined {
-  const fitting = rows.filter((row): row is CopyeditLocalRow => row.kind === 'local' && row.group === 'humanizer' && copyeditFit(row, machine).fits)
+  const fitting = rows.filter(row => row.group === 'humanizer' && copyeditFit(row, machine).fits)
   return fitting.sort((a, b) => b.bytes - a.bytes)[0]?.id
 }

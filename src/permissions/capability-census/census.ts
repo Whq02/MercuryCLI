@@ -38,6 +38,7 @@ export const CAPABILITY_UNITS = [
   '3d-scene',
   'desktop-drive',
   'video-generation',
+  'prose-rewriting',
 ] as const
 
 type SupportState = 'available' | 'conditional' | 'degraded' | 'unavailable'
@@ -192,6 +193,7 @@ function supplementalTools(): Tool[] {
     () => require('../../tools/aseprite/AsepriteTool.js').AsepriteTool,
     () => require('../../tools/computer/ComputerTool.js').ComputerTool,
     () => require('../../tools/video/VideoTool.js').VideoTool,
+    () => require('../../tools/copyedit/CopyeditTool.js').CopyeditTool,
     () => require('../../tools/tool-search/ToolSearchTool.js').ToolSearchTool,
     () => require('../../tools/memory/MemoryTools.js').RetainTool,
     () => require('../../tools/memory/MemoryTools.js').RecallTool,
