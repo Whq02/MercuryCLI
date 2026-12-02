@@ -13,7 +13,9 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../../tools/kit/names/structuredOutput.js'
 import { crewmateOutcomeOf } from '../../tools/structured-output/crewmateOutcome.js'
 import { ownWordsOn, repairTurnAfter, sendsOn, yieldAnswerOf } from '../../tools/crewmate/structuredResult.js'
-import type { ContractSource } from '../../tools/structured-output/contract.js'
+import type { ContractSource, OutcomeDrawing } from '../../tools/structured-output/contract.js'
+import { ONE_SHOT_BUILTIN_AGENT_TYPES } from '../../tools/kit/names/crewmate.js'
+import { changeTransactionEnabled } from '../../tools/engines/change-transaction/contracts.js'
 import { savedCloseNoteOf } from '../../screen/messages/savedCloseNote.js'
 
 export const PROMPT_CAP_CHARS = 8_000
@@ -379,11 +381,15 @@ export function resolveCrewmateTranscriptFile(
   return primary
 }
 
-export function contractSourceBeside(file: string): ContractSource | undefined {
+export function outcomeDrawingOf(source: ContractSource | undefined, agentType: string | undefined): OutcomeDrawing | undefined {
+  if (source !== 'built-in') return undefined
+  return changeTransactionEnabled() && !(agentType !== undefined && ONE_SHOT_BUILTIN_AGENT_TYPES.has(agentType)) ? 'note' : 'nothing'
+}
+
+export function outcomeDrawingBeside(file: string): OutcomeDrawing | undefined {
   try {
-    const sidecar = JSON.parse(readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8')) as { structuredOutputSpec?: { source?: unknown } } | null
-    const source = sidecar?.structuredOutputSpec?.source
-    return source === 'built-in' || source === 'dispatch' || source === 'agent-definition' ? source : undefined
+    const sidecar = JSON.parse(readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8')) as { agentType?: unknown; structuredOutputSpec?: { source?: unknown } } | null
+    return outcomeDrawingOf(sidecar?.structuredOutputSpec?.source === 'built-in' ? 'built-in' : undefined, typeof sidecar?.agentType === 'string' ? sidecar.agentType : undefined)
   } catch (error) {
     passedOver(error)
     return undefined
@@ -405,10 +411,10 @@ const withNotedBlocks = <M extends DrawnRow>(row: M, content: DrawnBlock[]): M =
 const lastTextIn = (blocks: readonly DrawnBlock[]): number => blocks.findLastIndex(block => block.type === 'text')
 const withNoteAt = (blocks: readonly DrawnBlock[], at: number, note: string): DrawnBlock[] => blocks.map((block, n) => (n === at ? { ...block, text: `${String(block.text)}\n\n${note}` } : block))
 
-export function closeNoteRowsOf<T extends DrawnRow>(rows: T[], source: ContractSource | undefined): T[]
-export function closeNoteRowsOf<T, M extends DrawnRow>(rows: T[], source: ContractSource | undefined, held: RowsHeld<T, M>): T[]
-export function closeNoteRowsOf<T, M extends DrawnRow>(rows: T[], source: ContractSource | undefined, held?: RowsHeld<T, M>): T[] {
-  if (source !== 'built-in') return rows
+export function closeNoteRowsOf<T extends DrawnRow>(rows: T[], drawing: OutcomeDrawing | undefined): T[]
+export function closeNoteRowsOf<T, M extends DrawnRow>(rows: T[], drawing: OutcomeDrawing | undefined, held: RowsHeld<T, M>): T[]
+export function closeNoteRowsOf<T, M extends DrawnRow>(rows: T[], drawing: OutcomeDrawing | undefined, held?: RowsHeld<T, M>): T[] {
+  if (drawing === undefined) return rows
   const of = held?.of ?? ((row: T) => row as unknown as M)
   const put = held?.with ?? ((_row: T, message: M) => message as unknown as T)
   const accepted = new Map<unknown, boolean>()
@@ -446,6 +452,7 @@ export function closeNoteRowsOf<T, M extends DrawnRow>(rows: T[], source: Contra
       moved = true
       if (!accepted.has(block.id)) continue
       noted.add(block.id)
+      if (drawing === 'nothing') continue
       const note = savedCloseNoteOf(outcome)
       const response = message.message?.id
       const before = response === undefined ? -1 : out.findLastIndex(earlier => of(earlier).type === 'assistant' && of(earlier).message?.id === response && lastTextIn(drawnBlocksOf(of(earlier))) >= 0)

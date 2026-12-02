@@ -76,7 +76,8 @@ import {
 } from './crewmateLifecycle.js'
 import { structuredBlockShown, structuredResultBlock } from './structuredResult.js'
 import type { SchemaMode } from '../../crew/agents/agentDefinition.js'
-import type { ContractSource } from '../structured-output/contract.js'
+import type { ContractSource, OutcomeDrawing } from '../structured-output/contract.js'
+import { outcomeDrawingOf } from '../../crew/crewmates/crewmateTranscriptReader.js'
 import type { BackgroundHandoverReason } from '../../engine/tasks/local-agent/launchReceipts.js'
 import type { AgentDefinition } from '../../crew/agents/agentDefinition.js'
 import { runCrewmate, type RunCrewmateParams } from './runCrewmate.js'
@@ -171,8 +172,8 @@ export async function runForegroundCrewmateExecution(
 
   const agentMessages: Message[] = []
   const agentStartTime = startTime
-  const contractSource = metadata.structuredSpec?.source
-  const tracker = createProgressTracker(contractSource === 'built-in')
+  const outcomeDrawing = outcomeDrawingOf(metadata.structuredSpec?.source, metadata.agentType)
+  const tracker = createProgressTracker(metadata.structuredSpec?.source === 'built-in')
   const resolveActivity = createActivityDescriptionResolver(toolUseContext.options.tools)
   const progressToolUseID = `agent_${assistantMessage.message.id}`
 
@@ -187,7 +188,7 @@ export async function runForegroundCrewmateExecution(
         message: initialNormalized,
         prompt,
         agentId: syncAgentId,
-        ...(contractSource !== undefined ? { contractSource } : {}),
+        ...(outcomeDrawing !== undefined ? { outcomeDrawing } : {}),
       },
     })
   }
@@ -367,7 +368,7 @@ export async function runForegroundCrewmateExecution(
         progressToolUseID,
         prompt,
         syncAgentId,
-        contractSource,
+        outcomeDrawing,
       })
     }
   } catch (error) {
@@ -434,9 +435,9 @@ function forwardForegroundProgress(args: {
   progressToolUseID: string
   prompt: string
   syncAgentId: AgentId
-  contractSource: ContractSource | undefined
+  outcomeDrawing: OutcomeDrawing | undefined
 }): void {
-  const { message, toolUseContext, onProgress, progressToolUseID, prompt, syncAgentId, contractSource } = args
+  const { message, toolUseContext, onProgress, progressToolUseID, prompt, syncAgentId, outcomeDrawing } = args
   if (
     message.type === 'progress' &&
     (message.data.type === 'bash_progress' || message.data.type === 'powershell_progress')
@@ -461,7 +462,7 @@ function forwardForegroundProgress(args: {
             message: normalized,
             prompt,
             agentId: syncAgentId,
-            ...(contractSource !== undefined ? { contractSource } : {}),
+            ...(outcomeDrawing !== undefined ? { outcomeDrawing } : {}),
           },
         })
       }

@@ -1,6 +1,7 @@
 import type { SchemaMode } from '../../crew/agents/agentDefinition.js'
 import { CREWMATE_OUTCOME_SCHEMA } from './crewmateOutcome.js'
 
+export type OutcomeDrawing = 'note' | 'nothing'
 export type ContractSource = 'dispatch' | 'agent-definition' | 'built-in'
 
 export type StructuredContract = {

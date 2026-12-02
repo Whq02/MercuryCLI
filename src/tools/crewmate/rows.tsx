@@ -36,7 +36,7 @@ import type { CrewmateToolOutput } from './CrewmateTool.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { closeNoteRowsOf } from '../../crew/crewmates/crewmateTranscriptReader.js'
 import { countsAsToolUse } from '../../engine/tasks/local-agent/crewmateTask.js'
-import type { ContractSource } from '../structured-output/contract.js'
+import type { OutcomeDrawing } from '../structured-output/contract.js'
 
 function ExpandHint({ parens }: { parens?: boolean }): React.ReactNode {
   return (
@@ -57,7 +57,7 @@ type CrewmateProgressData = {
   message?: AssistantMessage | NormalizedUserMessage
   prompt?: string
   agentId?: string
-  contractSource?: ContractSource
+  outcomeDrawing?: OutcomeDrawing
 }
 
 type CrewmateUiInput = {
@@ -105,7 +105,7 @@ function messagesOf(progressMessages: readonly ProgressMessage[]): Array<{
     if (!hasProgressMessage(data)) continue
     rows.push({ progress, data })
   }
-  return closeNoteRowsOf(rows, rows.find(row => row.data.contractSource !== undefined)?.data.contractSource, {
+  return closeNoteRowsOf(rows, rows.find(row => row.data.outcomeDrawing !== undefined)?.data.outcomeDrawing, {
     of: row => row.data.message,
     with: (row, message) => ({ ...row, data: { ...row.data, message } }),
   })
@@ -224,7 +224,7 @@ function hasToolUseBlock(
 function countAssistantToolUses(
   rows: ReadonlyArray<{ data: CrewmateProgressDataWithMessage }>,
 ): number {
-  const builtInOutcome = rows.some(row => row.data.contractSource === 'built-in')
+  const builtInOutcome = rows.some(row => row.data.outcomeDrawing !== undefined)
   let count = 0
   for (const row of rows) {
     if (row.data.message.type !== 'assistant') continue

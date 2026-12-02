@@ -544,7 +544,7 @@ console.log('\n── the mode a contract takes ──')
 
 console.log('\n── a default helper\'s outcome is drawn as 1.1.2 drew its close note ──')
 {
-  const NOTE = 'the rows a view draws for a helper bound to the built-in outcome pass through closeNoteRowsOf in src/crew/crewmates/crewmateTranscriptReader.ts: the crew view in src/screen/tasks/useCrewmateTranscript.ts by the contract\'s source in the sidecar beside the transcript (contractSourceBeside), the caller\'s rows in src/tools/crewmate/rows.tsx by the source on the progress row (src/tools/crewmate/foregroundExecution.tsx writes it). An accepted outcome call becomes the text savedCloseNoteOf writes in src/screen/messages/savedCloseNote.ts, which the reader beside it draws. The tallies leave that call out: countsAsToolUse in src/engine/tasks/local-agent/crewmateTask.tsx, read by the tracker there and by countToolUses in src/tools/crewmate/crewmateLifecycle.ts. The recording of 1.1.2 is scripts/crew-contracts/fixtures/close-note-1.1.2.json, drawn by scripts/crew-contracts/close-note-drawings.ts'
+  const NOTE = 'the rows a view draws for a helper bound to the built-in outcome pass through closeNoteRowsOf in src/crew/crewmates/crewmateTranscriptReader.ts: the crew view in src/screen/tasks/useCrewmateTranscript.ts by the sidecar beside the transcript (outcomeDrawingBeside), the caller\'s rows in src/tools/crewmate/rows.tsx by the drawing on the progress row (src/tools/crewmate/foregroundExecution.tsx writes it); outcomeDrawingOf decides both. Where 1.1.2 drew a close note an accepted outcome call becomes the text savedCloseNoteOf writes in src/screen/messages/savedCloseNote.ts, which the reader beside it draws; where it drew none the call leaves the rows and nothing joins. The tallies leave that call out: countsAsToolUse in src/engine/tasks/local-agent/crewmateTask.tsx, read by the tracker there and by countToolUses in src/tools/crewmate/crewmateLifecycle.ts. The recording of 1.1.2 is scripts/crew-contracts/fixtures/close-note-1.1.2.json, drawn by scripts/crew-contracts/close-note-drawings.ts'
   type Drawing = { lines: string[]; ink: string[]; inks?: string[]; rawCallPainted?: boolean; rawCallHanded?: boolean[] }
   type Given = { summary: string; unresolved: string[]; recommendedNextAction: string; checks: string[] }
   type Drawn = { places: Record<string, Drawing>; tallies: Record<string, { tracker: number; launch: number }>; given?: Record<string, Given> }
@@ -589,7 +589,7 @@ console.log('\n── a default helper\'s outcome is drawn as 1.1.2 drew its clo
     check(`${who}: its accepted outcome draws nothing, in all five places, and its tool uses are the number 1.1.2 counted`, off.length === 0 && JSON.stringify(drawn.tallies[now]) === JSON.stringify(recorded.tallies[then]), `${off.map(place => `${place}: ${apart(was(then, place), at(now, place))}`).join(' | ')}; counted ${JSON.stringify(drawn.tallies[now])}, 1.1.2 ${JSON.stringify(recorded.tallies[then])} — 1.1.2 wrote a close note only where it asked for one (src/tools/crewmate/crewmateDoctrine.ts at 9e1c981560: not a one-shot built-in, and change receipts on), so outcomeDrawingOf in src/crew/crewmates/crewmateTranscriptReader.ts says note or nothing by those two facts — ${NOTE}`)
   }
   const handedOn = (place: string): boolean[] => at('outcome', place)?.rawCallHanded ?? []
-  check('and what a view is handed never holds the raw call, from its first render on, before any read of the transcript has landed', handedOn(REENTERED).length > 0 && handedOn(WATCHED).length > 0 && ![...handedOn(REENTERED), ...handedOn(WATCHED)].includes(true), `entered again, render by render: ${JSON.stringify(handedOn(REENTERED))}; watched: ${JSON.stringify(handedOn(WATCHED))} — the rows on the task row are drawn before the first read lands, so useCrewmateTranscript in src/screen/tasks/useCrewmateTranscript.ts reads the contract's source beside the transcript (contractSourceBeside) where it first holds live rows — ${NOTE}`)
+  check('and what a view is handed never holds the raw call, from its first render on, before any read of the transcript has landed', handedOn(REENTERED).length > 0 && handedOn(WATCHED).length > 0 && ![...handedOn(REENTERED), ...handedOn(WATCHED)].includes(true), `entered again, render by render: ${JSON.stringify(handedOn(REENTERED))}; watched: ${JSON.stringify(handedOn(WATCHED))} — the rows on the task row are drawn before the first read lands, so useCrewmateTranscript in src/screen/tasks/useCrewmateTranscript.ts reads the sidecar beside the transcript (outcomeDrawingBeside) where it first holds live rows — ${NOTE}`)
 
   const tally = (name: string): string => JSON.stringify(drawn.tallies[name])
   const counted = JSON.stringify(recorded.tallies.envelope)
@@ -623,7 +623,7 @@ console.log('\n── a default helper\'s outcome is drawn as 1.1.2 drew its clo
   type NoteGiven = { summary: string; findings: string[]; unresolved: string[]; recommendedNextAction: string; checks: string[] }
   type Read = { declared: Record<string, unknown> | null; malformedRaw: string | null; prose: string }
   const noteFile = (await import('../../src/screen/messages/savedCloseNote.ts')) as { savedCloseNoteIn(text: string): Read; savedCloseNoteOf?: (note: NoteGiven) => string }
-  const readerFile = (await import('../../src/crew/crewmates/crewmateTranscriptReader.ts')) as { closeNoteRowsOf?: (rows: readonly unknown[], source: string | undefined) => unknown[] }
+  const readerFile = (await import('../../src/crew/crewmates/crewmateTranscriptReader.ts')) as { closeNoteRowsOf?: (rows: readonly unknown[], drawing: string | undefined) => unknown[]; outcomeDrawingOf?: (source: string | undefined, agentType: string | undefined) => string | undefined }
   const write = noteFile.savedCloseNoteOf
   const project = readerFile.closeNoteRowsOf
   check('the note\'s writer stands beside its reader and the projection in the transcript reader', typeof write === 'function' && typeof project === 'function', `savedCloseNoteOf is ${typeof write}, closeNoteRowsOf is ${typeof project} — ${NOTE}`)
@@ -656,16 +656,28 @@ console.log('\n── a default helper\'s outcome is drawn as 1.1.2 drew its clo
     const textsOf = (rows: unknown[]): string[] => rows.flatMap(blocksIn).map(block => (block.type === 'text' ? String(block.text) : `${block.type}${block.name === undefined ? '' : ` ${block.name}`}`))
     const run = [createUserMessage({ content: 'brief' }), reply('p1', { type: 'text', text: 'THE-REPORT', citations: null }), reply('p1', { type: 'tool_use', id: 'y1', name: TOOL, input: outcome('THE-SUMMARY') }), answer('y1', 'Structured output provided successfully')]
     const PROJECTION = 'closeNoteRowsOf in src/crew/crewmates/crewmateTranscriptReader.ts'
-    check('the projection touches a built-in helper\'s rows alone: under a caller\'s schema, a definition\'s, or no contract it hands back the rows it was given', ['dispatch', 'agent-definition', undefined].every(source => project(run, source) === run), PROJECTION)
-    const projected = project(run, 'built-in')
+    const decide = readerFile.outcomeDrawingOf ?? (() => 'absent')
+    const receipts = process.env.MERCURY_CHANGE_RECEIPTS
+    delete process.env.MERCURY_CHANGE_RECEIPTS
+    const decided = [decide('dispatch', 'mercury-crew'), decide('agent-definition', 'mercury-crew'), decide(undefined, 'mercury-crew'), decide('built-in', 'mercury-crew'), decide('built-in', 'an-agent-file'), decide('built-in', 'mercury-scout')]
+    process.env.MERCURY_CHANGE_RECEIPTS = '0'
+    decided.push(decide('built-in', 'mercury-crew'), decide('dispatch', 'mercury-crew'))
+    if (receipts === undefined) delete process.env.MERCURY_CHANGE_RECEIPTS
+    else process.env.MERCURY_CHANGE_RECEIPTS = receipts
+    check('what an accepted outcome draws is decided by the contract\'s source, the agent\'s type and the receipts switch, never by the call\'s shape: nothing to project under a caller\'s schema, a definition\'s or no contract; a note for a built-in helper; nothing for a scout and with change receipts off', JSON.stringify(decided) === JSON.stringify([undefined, undefined, undefined, 'note', 'note', 'nothing', 'nothing', undefined]), `${JSON.stringify(decided.map(kind => kind ?? null))} — outcomeDrawingOf in src/crew/crewmates/crewmateTranscriptReader.ts`)
+    check('with nothing to project the projection hands back the rows it was given', project(run, undefined) === run, PROJECTION)
+    const quiet = project(run, 'nothing')
+    check('where 1.1.2 drew no note an accepted call and its result leave the rows and nothing joins: the response\'s words stand as the row they were', quiet.length === 2 && quiet[0] === run[0] && quiet[1] === run[1] && textsOf(quiet).join('|') === 'THE-REPORT', `${JSON.stringify(textsOf(quiet))} — ${PROJECTION}`)
+    const projected = project(run, 'note')
     check('an accepted call and its result leave the rows and the note joins the words of that response', projected.length === 2 && textsOf(projected).length === 1 && textsOf(projected)[0]!.startsWith('THE-REPORT\n\n') && noteFile.savedCloseNoteIn(textsOf(projected)[0]!).declared?.summary === 'THE-SUMMARY' && textsOf(run).join('|') === 'THE-REPORT|tool_use StructuredOutput|tool_result', `${JSON.stringify(textsOf(projected)).slice(0, 400)}; the rows given read ${JSON.stringify(textsOf(run))} — ${PROJECTION}`)
     const uuidOf = (row: unknown): unknown => (row as { uuid?: unknown }).uuid
-    check('the row that gains the note takes a new uuid, the same one every time, and every other row keeps its own', uuidOf(projected[1]) !== uuidOf(run[1]) && typeof uuidOf(projected[1]) === 'string' && uuidOf(project(run, 'built-in')[1]) === uuidOf(projected[1]) && projected[0] === run[0], `${String(uuidOf(run[1]))} -> ${String(uuidOf(projected[1]))} — ${PROJECTION}`)
-    const waiting = project(run.slice(0, 3), 'built-in')
+    check('the row that gains the note takes a new uuid, the same one every time, and every other row keeps its own', uuidOf(projected[1]) !== uuidOf(run[1]) && typeof uuidOf(projected[1]) === 'string' && uuidOf(project(run, 'note')[1]) === uuidOf(projected[1]) && projected[0] === run[0], `${String(uuidOf(run[1]))} -> ${String(uuidOf(projected[1]))} — ${PROJECTION}`)
+    const waiting = project(run.slice(0, 3), 'note')
     check('a call whose result has not landed is drawn as nothing, neither a raw row nor a note', waiting.length === 2 && textsOf(waiting).join('|') === 'THE-REPORT', `${JSON.stringify(textsOf(waiting))} — ${PROJECTION}`)
     const turnedDown = [...run.slice(0, 3), answer('y1', '<tool_use_error>Output does not match the required schema: /outcome: must be equal to one of the allowed values</tool_use_error>', true)]
-    const kept = project(turnedDown, 'built-in')
-    check('a refused call and its error stay the rows they are', kept.length === 4 && kept.every((row, n) => row === turnedDown[n]), `${JSON.stringify(textsOf(kept))} — ${PROJECTION}`)
+    const kept = project(turnedDown, 'note')
+    const keptQuiet = project(turnedDown, 'nothing')
+    check('a refused call and its error stay the rows they are, whatever an accepted one would draw', kept.length === 4 && kept.every((row, n) => row === turnedDown[n]) && keptQuiet.length === 4 && keptQuiet.every((row, n) => row === turnedDown[n]), `${JSON.stringify(textsOf(kept))} — ${PROJECTION}`)
   }
 }
 

@@ -31,6 +31,7 @@ const { TranscriptSwap } = await import(`${R}/src/screen/chat/CrewmateTranscript
 const { CrewmateDetailDialog } = await import(`${R}/src/screen/tasks/CrewmateDetailDialog.js`)
 const { crewmateTranscriptFile, useCrewmateTranscript } = await import(`${R}/src/screen/tasks/useCrewmateTranscript.js`)
 const { useViewedCrewmate } = await import(`${R}/src/screen/tasks/useCrewmateView.js`)
+const { outcomeDrawingOf } = (await import(`${R}/src/crew/crewmates/crewmateTranscriptReader.js`)) as { outcomeDrawingOf?: (source: Source | undefined, agentType: string) => string | undefined }
 const { createProgressTracker, updateProgressFromMessage, getProgressUpdate } = await import(`${R}/src/engine/tasks/local-agent/crewmateTask.js`)
 const { countToolUses } = await import(`${R}/src/tools/crewmate/crewmateLifecycle.js`)
 const rows = await import(`${R}/src/tools/crewmate/rows.js`)
@@ -213,7 +214,8 @@ async function taskView(variant: Variant): Promise<Drawing> {
 async function nested(variant: Variant, transcript: boolean): Promise<Drawing> {
   const agentId = nextId()
   const messages = stamped(agentId, variant.rows)
-  const progress = messages.slice(1).map((message, n) => ({ type: 'progress', uuid: `10000000-0000-4000-8000-${String(serial * 100 + n).padStart(12, '0')}`, timestamp: '2026-06-19T12:00:00.000Z', toolUseID: 'launch-1', parentToolUseID: 'launch-1', data: { type: 'agent_progress', message, prompt: BRIEF, agentId, ...(variant.source !== undefined ? { contractSource: variant.source } : {}) } }))
+  const drawing = outcomeDrawingOf?.(variant.source, variant.agentType ?? 'mercury-crew')
+  const progress = messages.slice(1).map((message, n) => ({ type: 'progress', uuid: `10000000-0000-4000-8000-${String(serial * 100 + n).padStart(12, '0')}`, timestamp: '2026-06-19T12:00:00.000Z', toolUseID: 'launch-1', parentToolUseID: 'launch-1', data: { type: 'agent_progress', message, prompt: BRIEF, agentId, ...(drawing !== undefined ? { outcomeDrawing: drawing } : {}) } }))
   const node = transcript
     ? rows.renderToolResultMessage({ status: 'completed', prompt: BRIEF, agentId, content: [{ type: 'text', text: PROSE }], totalToolUseCount: countToolUses(messages, variant.source), totalDurationMs: 1200, totalTokens: 0 }, progress, { tools, verbose: false, isTranscriptMode: true })
     : rows.renderToolUseProgressMessage(progress, { tools, verbose: false, terminalSize: { columns: W, rows: 30 }, inProgressToolCallCount: 1, isTranscriptMode: false, toolUseID: 'launch-1' })
