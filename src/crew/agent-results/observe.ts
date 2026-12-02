@@ -112,7 +112,7 @@ async function part<T>(what: string, agentId: string, derive: () => T | Promise<
   }
 }
 
-export type SaidResult = { text: string; permission?: ToolPermissionContext }
+type SaidResult = { text: string; permission?: ToolPermissionContext }
 
 async function citedSourceFor(agentId: string, owner: OwnerKey, said: SaidResult, changed: readonly ChangedFile[]): Promise<ObservedPayload<'cited_source'> | null> {
   const workspace = parseOwnerKey(owner).workspace

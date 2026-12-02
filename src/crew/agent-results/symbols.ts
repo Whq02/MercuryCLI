@@ -5,7 +5,7 @@ import { isSupportedSourceFile, loadTs, parseSource, resolveStructureTypescript,
 import type { SymbolChangeFact } from '../payloads/observed.js'
 
 type SymbolKind = SymbolChangeFact['kind']
-export type SymbolFact = { name: string; kind: SymbolKind; signature: string; text: string; lineRange: [number, number] }
+type SymbolFact = { name: string; kind: SymbolKind; signature: string; text: string; lineRange: [number, number] }
 
 const SOURCE_BYTES_LIMIT = 2 * 1024 * 1024
 const SYMBOLS_PER_FILE_LIMIT = 4000
