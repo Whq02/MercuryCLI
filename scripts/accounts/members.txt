@@ -37,6 +37,8 @@ prove-sealed-store-start.ts
 prove-secrets-store-not-replaced.ts
 prove-session-account-chip.ts
 prove-sign-in-checked-before-send.ts
+prove-sign-in-listeners-answer.ts
+prove-sign-in-result-page.ts
 prove-signed-out-runner-adopts-credential.ts
 prove-signin-epoch-live.ts
 prove-signin-names-the-landed-account.ts

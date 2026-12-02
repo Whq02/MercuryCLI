@@ -46,6 +46,7 @@ prove-name-collision-fence.ts
 prove-no-registry-phonehome.ts
 prove-null-optionals-dropped.ts
 prove-oauth-callback-road.ts
+prove-oauth-result-page.ts
 prove-oauth-issuer-roundtrip.ts
 prove-pool-assembly-denies.ts
 prove-progress-token-resolution.ts
