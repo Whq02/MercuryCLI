@@ -25,7 +25,8 @@ import {
   updateProgressFromMessage,
   usageWindowPauseOf,
 } from '../../engine/tasks/local-agent/crewmateTask.js'
-import { toolMatchesName, type ToolUseContext } from '../kit/tool.js'
+import { toolMatchesName, type ToolPermissionContext, type ToolUseContext } from '../kit/tool.js'
+import { proseForCaller } from '../../crew/agent-results/normalize.js'
 import type { AgentId } from '../../sessions/transcripts/ids.js'
 import type {
   AssistantMessage,
@@ -409,6 +410,7 @@ export async function runForegroundCrewmateExecution(
     prompt,
     worktreeFields,
     tracker,
+    permission: toolUseContext.getAppState().toolPermissionContext,
   })
 }
 
@@ -461,6 +463,7 @@ async function settleForegroundResult(args: {
   prompt: string
   worktreeFields: WorktreeFields
   tracker: ReturnType<typeof createProgressTracker>
+  permission: ToolPermissionContext
 }): Promise<ForegroundCrewmateResult> {
   const {
     agentMessages,
@@ -471,6 +474,7 @@ async function settleForegroundResult(args: {
     prompt,
     worktreeFields,
     tracker,
+    permission,
   } = args
   const lastNonMeta = [...agentMessages]
     .reverse()
@@ -514,6 +518,7 @@ async function settleForegroundResult(args: {
     finalized,
     tracker,
     data,
+    permission,
   })
   return { data }
 }
@@ -635,6 +640,7 @@ async function runDetachedContinuation(
             toolUseCount: finalized.totalToolUseCount,
             durationMs: finalized.totalDurationMs,
           },
+          permission: toolUseContext.getAppState().toolPermissionContext,
         }),
       )
     } catch (error) {
@@ -660,7 +666,7 @@ async function runDetachedContinuation(
             }
           : {}),
         setAppState: rootSetAppState,
-        finalMessage: finalText,
+        finalMessage: proseForCaller(finalText),
         ...(structuredBlockShown(finalized.structured)
           ? { structuredBlock: structuredResultBlock(finalized.structured) }
           : {}),
@@ -700,6 +706,7 @@ async function runDetachedContinuation(
         usage: envelopeUsage,
         messages: agentMessages,
         structuredSpec: metadata.structuredSpec,
+        permission: toolUseContext.getAppState().toolPermissionContext,
       })
       enqueueCrewmateNotification({
         taskId,
@@ -707,7 +714,7 @@ async function runDetachedContinuation(
         status: 'killed',
         setAppState: rootSetAppState,
         toolUseId: toolUseContext.toolUseId,
-        finalMessage: partialResult,
+        finalMessage: partialResult === undefined ? undefined : proseForCaller(partialResult),
         usage,
         landedWrites: landedWritesOf(agentMessages),
         lastCalls: lastToolCallsOf(agentMessages),
@@ -741,6 +748,7 @@ async function runDetachedContinuation(
       usage: envelopeUsage,
       messages: agentMessages,
       structuredSpec: metadata.structuredSpec,
+      permission: toolUseContext.getAppState().toolPermissionContext,
     })
     if (notifies) {
       enqueueCrewmateNotification({
@@ -754,7 +762,7 @@ async function runDetachedContinuation(
               summary: overloadNoticeWords(description, overload.who, undefined, overload.status),
             }
           : {}),
-        finalMessage: partialResult,
+        finalMessage: partialResult === undefined ? undefined : proseForCaller(partialResult),
         usage,
         landedWrites: landedWritesOf(agentMessages),
         lastCalls: lastToolCallsOf(agentMessages),
@@ -846,8 +854,8 @@ function foregroundAnswerOf(needs: { heldError: unknown; seatPause: CrewmatePaus
   return { failureText, data }
 }
 
-async function attachForegroundEnvelope(needs: { syncAgentId: AgentId; metadata: ForegroundCrewmateMetadata; failureText: string | undefined; finalized: ReturnType<typeof finalizeCrewmateTool>; tracker: ReturnType<typeof createProgressTracker>; data: ForegroundCrewmateResult['data'] }): Promise<void> {
-  const { syncAgentId, metadata, failureText, finalized, tracker, data } = needs
+async function attachForegroundEnvelope(needs: { syncAgentId: AgentId; metadata: ForegroundCrewmateMetadata; failureText: string | undefined; finalized: ReturnType<typeof finalizeCrewmateTool>; tracker: ReturnType<typeof createProgressTracker>; data: ForegroundCrewmateResult['data']; permission: ToolPermissionContext }): Promise<void> {
+  const { syncAgentId, metadata, failureText, finalized, tracker, data, permission } = needs
   try {
     const [{ buildCrewmateResultEnvelope }, { attachCrewmateEnvelope }] =
       await Promise.all([
@@ -865,6 +873,7 @@ async function attachForegroundEnvelope(needs: { syncAgentId: AgentId; metadata:
         toolUseCount: finalized.totalToolUseCount,
         durationMs: finalized.totalDurationMs,
       },
+      permission,
     })
     attachCrewmateEnvelope(data, envelope)
   } catch (error) {

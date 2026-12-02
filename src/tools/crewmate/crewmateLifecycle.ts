@@ -82,7 +82,8 @@ import { isSyntheticApiErrorMessage } from '../../engine/message-shapes/factorie
 import { emitTaskProgress as emitSdkTaskProgress } from '../../engine/task-framework/sdkProgress.js'
 import { emitBackgroundCrewmateRows } from '../../engine/task-framework/sdkCrewmateFrames.js'
 import { permissionRuleValueFromString } from '../../permissions/rules/permissionRuleParser.js'
-import type { CanUseToolFn } from '../kit/tool.js'
+import type { CanUseToolFn, ToolPermissionContext } from '../kit/tool.js'
+import { proseForCaller } from '../../crew/agent-results/normalize.js'
 import { CREWMATE_TOOL_NAME, MERCURY_SCOUT_AGENT_TYPE } from '../kit/names/crewmate.js'
 import type { AgentDefinition, SchemaMode } from '../../crew/agents/agentDefinition.js'
 import type { ContractSource } from '../structured-output/contract.js'
@@ -624,6 +625,7 @@ export async function partialResultEnvelopeBlock(args: {
   usage: { totalTokens: number; toolUseCount: number; durationMs: number }
   messages: readonly Message[]
   structuredSpec: StructuredSpec | undefined
+  permission: ToolPermissionContext
 }): Promise<string | undefined> {
   try {
     const { buildCrewmateResultEnvelope, formatEnvelopeBlock } = await import(
@@ -637,6 +639,7 @@ export async function partialResultEnvelopeBlock(args: {
         finalText: args.partialText ?? '',
         ...declaredField(args.structuredSpec !== undefined ? structuredFactsOf(settleStructuredYield(args.messages), args.structuredSpec) : undefined),
         usage: args.usage,
+        permission: args.permission,
       }),
     )
   } catch (error) {
@@ -1119,6 +1122,7 @@ async function settleAbortedRun(
     usage: { totalTokens: usage.totalTokens, toolUseCount: usage.toolUses, durationMs: usage.durationMs },
     messages: accumulated,
     structuredSpec: metadata.structuredSpec,
+    permission: toolUseContext.getAppState().toolPermissionContext,
   })
   enqueueCrewmateNotification(stoppedNoticeOf(args, { partialResult, usage, accumulated, stopReason, stopStatusWord, worktreeResult, envelopeBlock }))
   noticesOwed.delete(owedKey)
@@ -1144,7 +1148,7 @@ async function settleErroredRun(args: AsyncCrewmateLifecycleArgs, streamError: u
   if (!overloadSuppressesNotice) {
     const partialResult = extractPartialResult(accumulated)
     const usage = { totalTokens: getTokenCountFromTracker(tracker), toolUses: tracker.toolUseCount, durationMs: Date.now() - metadata.startTime }
-    const envelopeBlock = await partialResultEnvelopeBlock({ agentId: taskId, agentType: metadata.agentType, status: 'failed', partialText: partialResult, usage: { totalTokens: usage.totalTokens, toolUseCount: usage.toolUses, durationMs: usage.durationMs }, messages: accumulated, structuredSpec: metadata.structuredSpec })
+    const envelopeBlock = await partialResultEnvelopeBlock({ agentId: taskId, agentType: metadata.agentType, status: 'failed', partialText: partialResult, usage: { totalTokens: usage.totalTokens, toolUseCount: usage.toolUses, durationMs: usage.durationMs }, messages: accumulated, structuredSpec: metadata.structuredSpec, permission: toolUseContext.getAppState().toolPermissionContext })
     enqueueCrewmateNotification(failedNoticeOf(args, { errMsg, overload, partialResult, usage, accumulated, worktreeResult, envelopeBlock }))
   }
   noticesOwed.delete(owedKey)
@@ -1221,7 +1225,7 @@ async function settleFinishedRun(args: AsyncCrewmateLifecycleArgs, result: Crewm
     try {
       const { buildCrewmateResultEnvelope, formatEnvelopeBlock } = await import('../../crew/agent-results/normalize.js')
       envelopeBlock = formatEnvelopeBlock(
-        await buildCrewmateResultEnvelope({ agentId: taskId, agentType: metadata.agentType, status: envelopeStatus, finalText: finalMessage, ...declaredField(result.structured), usage: { totalTokens: getTokenCountFromTracker(tracker), toolUseCount: result.totalToolUseCount, durationMs: result.totalDurationMs } }),
+        await buildCrewmateResultEnvelope({ agentId: taskId, agentType: metadata.agentType, status: envelopeStatus, finalText: finalMessage, ...declaredField(result.structured), usage: { totalTokens: getTokenCountFromTracker(tracker), toolUseCount: result.totalToolUseCount, durationMs: result.totalDurationMs }, permission: args.toolUseContext.getAppState().toolPermissionContext }),
       )
     } catch (error) {
       passedOver(error)
@@ -1296,7 +1300,7 @@ function completionNoticeOf(
     setAppState: rootSetAppState,
     controller: args.abortController,
     replyTarget: args.replyTarget,
-    finalMessage,
+    finalMessage: proseForCaller(finalMessage),
     ...(structuredBlockShown(result.structured) ? { structuredBlock: structuredResultBlock(result.structured) } : {}),
     usage: {
       totalTokens: getTokenCountFromTracker(tracker),
@@ -1319,7 +1323,7 @@ function stoppedNoticeOf(args: AsyncCrewmateLifecycleArgs, { partialResult, usag
     controller: args.abortController,
     replyTarget: args.replyTarget,
     toolUseId: toolUseContext.toolUseId,
-    finalMessage: partialResult,
+    finalMessage: partialResult === undefined ? undefined : proseForCaller(partialResult),
     usage,
     landedWrites: landedWritesOf(accumulated),
     lastCalls: lastToolCallsOf(accumulated),
@@ -1338,7 +1342,7 @@ function failedNoticeOf(args: AsyncCrewmateLifecycleArgs, { errMsg, overload, pa
     status: 'failed',
     error: errMsg,
     ...(overload !== null ? { statusWord: 'paused', summary: overloadNoticeWords(description, overload.who, undefined, overload.status) } : {}),
-    finalMessage: partialResult,
+    finalMessage: partialResult === undefined ? undefined : proseForCaller(partialResult),
     usage,
     landedWrites: landedWritesOf(accumulated),
     lastCalls: lastToolCallsOf(accumulated),

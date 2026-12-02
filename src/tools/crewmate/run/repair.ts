@@ -9,7 +9,8 @@ import { STRUCTURED_OUTPUT_TOOL_NAME } from '../../kit/names/structuredOutput.js
 import type { StructuredContract } from '../../structured-output/contract.js'
 import { refusalRetryRowOf } from '../refusalRetry.js'
 import { writeCrewmateResultFile, type RepairFinalTurn } from '../resultFile.js'
-import { REPAIR_TURNS, repairOwed, repairRowOf, settleStructuredYield } from '../structuredResult.js'
+import { REPAIR_TURNS, repairOwed, repairRowOf, saidTextOf, settleStructuredYield } from '../structuredResult.js'
+import type { ToolPermissionContext } from '../../kit/tool.js'
 import type { CrewmateRun } from './watch.js'
 
 export type RepairLedger = { turns: number; finalTurn?: RepairFinalTurn }
@@ -60,10 +61,11 @@ export async function publishCrewmateResult(args: {
   contract: StructuredContract | undefined
   runRows: readonly Message[]
   repair: RepairLedger
+  permission: ToolPermissionContext
 }): Promise<void> {
   const { agentId, contract, repair } = args
   const settled = settleStructuredYield(args.runRows)
-  const payloads = await settleObservedPayloads(agentId)
+  const payloads = await settleObservedPayloads(agentId, { text: saidTextOf(args.runRows, contract), permission: args.permission })
   try {
     await writeCrewmateResultFile(agentId, {
       schema: 1,

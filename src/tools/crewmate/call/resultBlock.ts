@@ -5,7 +5,8 @@ import { PROMOTED_NARRATION_NOTE } from '../crewmateLifecycle.js'
 import { structuredBlockShown, structuredResultBlock } from '../structuredResult.js'
 import { ONE_SHOT_BUILTIN_AGENT_TYPES } from '../../kit/names/crewmate.js'
 import { envelopeFor } from '../../../crew/agent-results/ingest.js'
-import { formatEnvelopeBlock } from '../../../crew/agent-results/normalize.js'
+import { formatEnvelopeBlock, proseForCaller } from '../../../crew/agent-results/normalize.js'
+import { renderCrewPayloads } from '../../../crew/payloads/contracts.js'
 import type { CrewmateToolOutput } from './schema.js'
 
 function usageBlock(data: {
@@ -60,7 +61,7 @@ export function crewmateToolResultBlock(
     structuredBlockShown(output.structured) ? [{ type: 'text' as const, text: structuredResultBlock(output.structured) }] : []
 
   if (output.status === 'failed') {
-    const partialBlocks = output.content ?? []
+    const partialBlocks = (output.content ?? []).map(block => ({ ...block, text: proseForCaller(block.text) }))
     const paused = typeof output.error === 'string' && output.error.startsWith('paused — ')
     const blocks: Array<{ type: 'text'; text: string }> = [
       ...structuredBlocks,
@@ -97,7 +98,7 @@ export function crewmateToolResultBlock(
   }
 
   if (output.status === 'completed') {
-    let bodyBlocks = output.content ?? []
+    let bodyBlocks = (output.content ?? []).map(block => ({ ...block, text: proseForCaller(block.text) }))
     if (bodyBlocks.length === 0) {
       bodyBlocks = [
         {
@@ -119,10 +120,11 @@ export function crewmateToolResultBlock(
       ONE_SHOT_BUILTIN_AGENT_TYPES.has(output.agentType) &&
       !output.worktreePath
     ) {
+      const cited = renderCrewPayloads((envelopeFor(output)?.payloads ?? []).filter(payload => payload.kind === 'cited_source'))
       return {
         type: 'tool_result' as const,
         tool_use_id: toolUseID,
-        content: blocks,
+        content: cited === '' ? blocks : [...blocks, { type: 'text' as const, text: cited }],
       }
     }
     const trailerParts = [continuationHint(String(output.agentId ?? ''))]

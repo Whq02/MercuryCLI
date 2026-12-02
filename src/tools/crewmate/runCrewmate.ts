@@ -21,6 +21,7 @@ import { releaseDiagnosticsWriter } from '../../integrations/lsp/LSPDiagnosticRe
 import { disposeOwnerProcesses } from '../../engine/run-owner/ownerLifecycle.js'
 import { processOwnerForLane } from '../../engine/run-owner/resolveOwner.js'
 import { beginCrewmateProjectLeases } from '../../crew/leases/door.js'
+import { takeLaunchLeases, type LaneAsk } from './laneSettle.js'
 import type { AssistantMessage, Message } from '../../engine/message-shapes/message.js'
 import type { AgentId } from '../../sessions/transcripts/ids.js'
 import { asAgentId } from '../../sessions/transcripts/ids.js'
@@ -156,6 +157,7 @@ export type RunCrewmateParams = {
   onWait?: (line: string | null) => void
   onPendingAsks?: (count: number) => void
   structuredOutputSpec?: StructuredContract
+  lane?: LaneAsk
 }
 
 function withoutInstructionBlob(context: {
@@ -653,6 +655,7 @@ function prepareRecordOf(params: RunCrewmateParams, made: RunMade): PrepareRecor
     landAgentTranscriptRows: made.landAgentTranscriptRows,
     model: params.model,
     launchedAt: params.launchedAt,
+    lane: params.lane,
     resolvedEffort: made.resolvedEffort,
   }
 }
@@ -768,6 +771,7 @@ export async function* runCrewmate(
   let deadlineTimer: ReturnType<typeof setTimeout> | null = null
 
   try {
+    await takeLaunchLeases(agentId, params)
     const runDeadline = toolUseContext.options.runDeadline
     if (runDeadline !== undefined) {
       const remainingMs = runDeadline.at - Date.now()
@@ -1061,7 +1065,7 @@ async function teardownCrewmateRun(args: {
     const owner = processOwnerForLane(agentId)
     await endEngineSessionFor(owner).catch(passedOver)
     await disposeOwnerProcesses(owner).catch(passedOver)
-    await publishCrewmateResult({ agentId, agentType: agentDefinition.agentType, model: args.resolvedAgentModel, contract: args.contract, runRows: args.runRows, repair: args.repair })
     releaseDiagnosticsWriter(owner, worktreePath)
+    await publishCrewmateResult({ agentId, agentType: agentDefinition.agentType, model: args.resolvedAgentModel, contract: args.contract, runRows: args.runRows, repair: args.repair, permission: toolUseContext.getAppState().toolPermissionContext })
   }
 }

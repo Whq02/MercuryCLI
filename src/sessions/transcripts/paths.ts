@@ -84,6 +84,7 @@ export type CrewmateMetadata = {
   launchedAt?: number
   swarmBrief?: string
   compactOnResume?: boolean
+  lane?: { mergeBack?: boolean; leases?: string[]; strictLeases?: boolean }
 }
 export type CrewmateMetadataRow = { agentId: AgentId; metadata: CrewmateMetadata }
 

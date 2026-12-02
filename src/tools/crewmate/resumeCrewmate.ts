@@ -24,6 +24,7 @@ import {
   type CrewmateContext,
 } from '../../crew/agents/crewmateContext.js'
 import { runWithCwdOverride } from '../../platform/files/cwd.js'
+import { foldLaneAtSettle } from './laneSettle.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import {
   filterOrphanedThinkingOnlyMessages,
@@ -522,6 +523,7 @@ function startResumedLifecycle(input: {
             contentReplacementState,
             ...(worktreePath !== undefined ? { worktreePath } : {}),
             ...(cwdPath !== undefined ? { cwd: cwdPath } : {}),
+            ...(meta?.lane !== undefined ? { lane: meta.lane } : {}),
             description,
             ...(meta?.name !== undefined ? { name: meta.name } : {}),
             ...(meta?.launchedAt !== undefined ? { launchedAt: meta.launchedAt } : {}),
@@ -550,11 +552,28 @@ function startResumedLifecycle(input: {
         agentIdForCleanup: agentId,
         ...(automatic ? { automaticResume: true } : {}),
         replyTarget,
-        getWorktreeResult: async () => (worktreePath !== undefined ? { worktreePath } : {}),
+        getWorktreeResult: async () => {
+          if (worktreePath === undefined) return {}
+          await foldResumedLane({ agentId: typedAgentId, worktreePath, name: meta?.name ?? description, ...(meta?.lane !== undefined ? { ask: meta.lane } : {}) }, rootSetAppState)
+          return { worktreePath }
+        },
         canUseTool,
       }),
     ),
   )
+}
+
+async function foldResumedLane(lane: Omit<Parameters<typeof foldLaneAtSettle>[0], 'completed'>, rootSetAppState: ToolUseContext['setAppState']): Promise<void> {
+  let settledAs: string | undefined
+  rootSetAppState(prev => {
+    settledAs = prev.tasks?.[lane.agentId]?.status
+    return prev
+  })
+  try {
+    await foldLaneAtSettle({ ...lane, completed: settledAs === 'completed' }, {})
+  } catch (error) {
+    logForDebugging(`resume: the fold of lane ${lane.agentId} could not run: ${errorMessage(error)}`)
+  }
 }
 
 export function operatorResumeWords(description: string): string {

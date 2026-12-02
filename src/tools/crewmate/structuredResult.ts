@@ -124,6 +124,19 @@ export function yieldReplyText(messages: readonly Message[]): string[] {
   )
 }
 
+export function saidTextOf(messages: readonly Message[], contract: Pick<StructuredContract, 'source'> | undefined): string {
+  const report = beforeRepairTurns(messages)
+  const closing = (responsesOf(report).at(-1) ?? []).flatMap(message =>
+    message.type === 'assistant' && Array.isArray(message.message.content)
+      ? message.message.content.flatMap(block => (block.type === 'text' && block.text.trim() !== '' ? [block.text] : []))
+      : [],
+  )
+  const carried = yieldReplyText(report).filter(text => !closing.includes(text))
+  const data = settleStructuredYield(messages).data
+  const declared = contract?.source === 'built-in' && isCrewmateOutcome(data) ? data : undefined
+  return [[...carried, ...closing].join('\n'), declared?.summary ?? '', ...(declared?.findings ?? []), ...(declared?.unresolved ?? []), declared?.recommendedNextAction ?? ''].filter(Boolean).join('\n')
+}
+
 export function isRepairRow(message: Message): boolean {
   if (message.type !== 'user' || message.isMeta !== true) return false
   const content = message.message.content

@@ -35,10 +35,8 @@ import { runForegroundCrewmateExecution, type ForegroundCrewmateMetadata } from 
 import { resolveCrewmateTools, runAsyncCrewmateLifecycle } from '../crewmateLifecycle.js'
 import { getSchemaBoundStructuredOutputTool } from '../../structured-output/StructuredOutputTool.js'
 import { resolveStructuredContract, type StructuredContract } from '../../structured-output/contract.js'
-import { foldFinishedLane } from '../../../crew/fold/door.js'
-import { noteObservedPayloads } from '../../../crew/agent-results/observedLedger.js'
-import { settleObservedPayloads } from '../../../crew/agent-results/observe.js'
-import { amendCrewmateResultPayloads } from '../resultFile.js'
+import { foldReconcilerOf } from '../../../crew/fold/door.js'
+import { foldLaneAtSettle, laneAskOf } from '../laneSettle.js'
 import { buildFrozenWorktreeNotice } from '../frozenWorktreeNotice.js'
 import { buildWorktreePrepareNotice } from '../worktreePrepareNotice.js'
 import type { AgentDefinition } from '../../../crew/agents/agentDefinition.js'
@@ -300,19 +298,12 @@ export async function crewmateToolCall(
         settledAs = prev.tasks?.[earlyAgentId]?.status
         return prev
       })
-      const verdict = await foldFinishedLane({
-        agentId: earlyAgentId,
-        worktreePath: worktreeInfo.worktreePath,
-        completed: settledAs === 'completed',
-        ...(input.merge_back !== undefined ? { mergeBack: input.merge_back } : {}),
-        ...(input.leases !== undefined ? { leases: input.leases } : {}),
-        name: input.name ?? input.description,
-      })
-      if (verdict !== null) {
-        noteObservedPayloads(earlyAgentId, [verdict])
-        await amendCrewmateResultPayloads(earlyAgentId, await settleObservedPayloads(earlyAgentId))
-        logForDebugging(`AgentTool: fold ${verdict.status}${verdict.reason !== undefined ? ` (${verdict.reason})` : ''}`)
-      } else {
+      const lane = laneAskOf(input)
+      const folded = await foldLaneAtSettle(
+        { agentId: earlyAgentId, worktreePath: worktreeInfo.worktreePath, completed: settledAs === 'completed', name: input.name ?? input.description, ...(lane !== undefined ? { ask: lane } : {}) },
+        { reconcile: foldReconcilerOf(context, canUseTool, parentAssistantMessage) },
+      )
+      if (!folded) {
         const leftover = await crewWorktreeLeftoverOf(
           {
             name: input.name ?? input.description,
@@ -448,6 +439,7 @@ function runCrewmateParamsOf({ agentDef, promptMessages, context, canUseTool, pl
   workerTools: ReturnType<typeof resolveCrewmateTools>; worktreeInfo: Awaited<ReturnType<typeof createCrewmateWorktree>> | undefined; launchDirectory: string | undefined
   startTime: number; earlyAgentId: AgentId; rootSetAppState: ToolUseContext['setAppState']
 }): RunCrewmateParams {
+  const lane = laneAskOf(input)
   return {
     agentDefinition: agentDef,
     seat: CREWMATE_SEAT,
@@ -468,6 +460,7 @@ function runCrewmateParamsOf({ agentDef, promptMessages, context, canUseTool, pl
     ...(worktreeInfo ? { worktreePath: worktreeInfo.worktreePath } : {}),
     ...(worktreeInfo === undefined && launchDirectory !== undefined ? { cwd: launchDirectory } : {}),
     ...(input.review_receipt !== undefined ? { reviewReceipt: input.review_receipt } : {}),
+    ...(lane !== undefined ? { lane } : {}),
     description: input.description,
     ...(input.name ? { name: input.name } : {}),
     ...(input.team ? { team: input.team } : {}),
