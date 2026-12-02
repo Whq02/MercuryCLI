@@ -326,6 +326,16 @@ console.log('\n── a message that resumes a settled helper survives a fold at
   check('the new message is carried and the settled round is folded whole', split.carry.length === 1 && JSON.stringify(split.carry[0]).includes('CARRY-THIS-MESSAGE-THROUGH-THE-FOLD') && split.head.length === 3 && JSON.stringify(split.head.at(-1)).includes('"tool_use_id":"f1"'), `head ${split.head.length} row(s), carry ${split.carry.length} row(s) — splitCarriedOperatorTail in src/engine/compaction/overflowRecovery.ts carries nothing from a tail that holds a tool result`)
   const midRound = splitCarriedOperatorTail(rows.slice(0, 3))
   check('a tail that is only the round\'s tool result still carries nothing', midRound.carry.length === 0 && midRound.head.length === 3, `head ${midRound.head.length}, carry ${midRound.carry.length}`)
+  const mainSession: Message[] = [
+    createUserMessage({ content: 'an earlier prompt of the operator' }) as Message,
+    createAssistantMessage({ content: [{ type: 'text', text: 'running it', citations: null }, { type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'true' } }] as never }) as Message,
+    createUserMessage({ content: [{ type: 'tool_result', tool_use_id: 'b1', content: 'ran' }] as never }) as Message,
+    createUserMessage({ content: 'A-PROMPT-TYPED-AFTER-THE-ROUND-ENDED-THERE' }) as Message,
+  ]
+  const typed = splitCarriedOperatorTail(mainSession)
+  check('in a main session too, the one prompt typed after a tool round that ended there (a hook stop, a loop stop, a turn limit) is carried round a fold, where 1.1.2 folded it', typed.carry.length === 1 && JSON.stringify(typed.carry[0]).includes('A-PROMPT-TYPED-AFTER-THE-ROUND-ENDED-THERE') && typed.head.length === 3 && JSON.stringify(typed.head.at(-1)).includes('"tool_use_id":"b1"'), `head ${typed.head.length} row(s), carry ${typed.carry.length} row(s) — splitCarriedOperatorTail in src/engine/compaction/overflowRecovery.ts: this is one of the three blessed differences with no settle asked`)
+  const typedTwice = splitCarriedOperatorTail([...mainSession, createUserMessage({ content: 'a second prompt' }) as Message])
+  check('two prompts after the round are not one operator turn: nothing is carried, as on 1.1.2', typedTwice.carry.length === 0 && typedTwice.head.length === 5, `head ${typedTwice.head.length}, carry ${typedTwice.carry.length}`)
 }
 
 console.log(`\n${checks} checks, ${failures} failures`)

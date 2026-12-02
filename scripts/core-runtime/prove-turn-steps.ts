@@ -260,6 +260,16 @@ section('(5) what follows the tools: src/engine/loop/turn/afterTools.ts')
   check('the next turn is handed the tools as they stand now, not as they stood when the turn began', j(tools) === j(['EchoTool', 'LateTool']), j(tools))
   refreshed.planted.close()
 
+  const unmarked = await round({ script: [call()] })
+  const unmarkedOut = await t.drain(afterTools(unmarked.planted.run as never, unmarked.planted.iter as never))
+  unmarked.planted.close()
+  const marked = await round({ script: [call()] })
+  for (const row of marked.planted.iter.assistantMessages as Row[]) Object.assign(row, { cutFinish: 'length', roadNote: true })
+  const markedOut = await t.drain(afterTools(marked.planted.run as never, marked.planted.iter as never))
+  marked.planted.close()
+  const handedOn = (decision: unknown): number => ((((decision as Row & { next?: Row }).next?.messages as Row[] | undefined) ?? []).length)
+  check('with no settle asked, the marks a lane leaves on its rows (a cut finish, a road note) change nothing: the round is handed over as an unmarked one', said(markedOut.decision) === 'hand_over next_turn' && said(markedOut.decision) === said(unmarkedOut.decision) && kinds(markedOut.events) === kinds(unmarkedOut.events) && handedOn(markedOut.decision) === handedOn(unmarkedOut.decision), `marked ${said(markedOut.decision)} · ${kinds(markedOut.events)} · ${handedOn(markedOut.decision)} rows; unmarked ${said(unmarkedOut.decision)} · ${kinds(unmarkedOut.events)} · ${handedOn(unmarkedOut.decision)} rows — only standsClean in src/engine/loop/turn/afterTools.ts reads cutFinish, and only behind params.settledAnswer`)
+
   const settling = async (plan: Parameters<typeof t.plantReply>[0], shape: (iter: Row) => void = () => {}, answer: string | null = 'RIG-SETTLED-WORDS') => {
     const made = await round(plan)
     let asked = 0
