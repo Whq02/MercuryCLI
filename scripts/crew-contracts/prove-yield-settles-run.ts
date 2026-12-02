@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { randomUUID } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { distBuildInputs } from '../lib/distProvenance.ts'
@@ -48,7 +48,7 @@ const LAUNCHES: Launch[] = [
   launchOf('refused', {}, () => [call('y5-refused-bad', { outcome: 'done' }, 'REFUSED-FIRST-WORDS'), call('y5-refused-good', outcome('fixed after the validator spoke'), 'REFUSED-THEN-FIXED-WORDS')]),
   launchOf('beside', {}, () => [{ kind: 'paced_tool_use', preDeltas: ['BESIDE-REPORT-WORDS'], gapMs: 1, tools: [{ name: 'Read', id: 'y5-beside-read', input: { file_path: 'README.md' } }, { name: TOOL, id: 'y5-beside-yield', input: outcome('a call with another tool beside it') }] }, { kind: 'text', text: 'BESIDE-CLOSING-WORDS' }]),
   launchOf('blocked', {}, () => [call('y5-blocked-first', outcome('first try'), 'BLOCK-THIS-ANSWER the first time'), call('y5-blocked-second', outcome('second try'), 'ANSWER-AFTER-THE-HOOK')]),
-  launchOf('scout', { crewmate_type: 'mercury-scout' }, () => [{ kind: 'text', text: 'SCOUT-PROSE-REPORT' }]),
+  launchOf('toolless', { crewmate_type: 'plain-talker' }, () => [{ kind: 'text', text: 'TOOLLESS-PROSE-REPORT' }]),
 ]
 const RESUME_PARENT = 'Y5-resume-parent-ask'
 
@@ -62,6 +62,8 @@ const world = await makeWorld('crew-yield-settles', [
   { kind: 'text', text: 'PARENT-RESUME-DONE', whenSaid: RESUME_PARENT, model: LEAD_MODEL },
   ...Array.from({ length: 12 }, () => ({ kind: 'text' as const, text: 'FIXTURE-SPARE-TURN' })),
 ])
+mkdirSync(join(world.project, '.mercury', 'agents'), { recursive: true })
+writeFileSync(join(world.project, '.mercury', 'agents', 'plain-talker.md'), '---\nname: plain-talker\ndescription: A helper with no tools, which answers in prose\ntools: []\n---\nYou answer in prose.\n')
 const answersLog = join(world.dir, 'turn-answers.jsonl')
 const blockFlag = join(world.dir, 'blocked-once')
 writeFileSync(join(world.config, 'settings.json'), JSON.stringify({ events: { hooks: { 'turn.answer': [{ name: 'answer log', run: `payload="$(cat)"; printf '%s\\n' "$payload" >> '${answersLog}'; if [ ! -f '${blockFlag}' ] && printf '%s' "$payload" | grep -q BLOCK-THIS-ANSWER; then touch '${blockFlag}'; echo HOOK-SAYS-AGAIN >&2; exit 2; fi` }] } } }))
@@ -123,8 +125,8 @@ try {
   const refused = childBodies(by.refused!)
   check('a call the schema refuses does not settle: the helper sees the validator\'s words and calls again', refused.length === 2 && refused[1]!.raw.includes('y5-refused-bad') && /required|must have|missing/i.test(refused[1]!.raw.slice(refused[1]!.raw.indexOf('y5-refused-bad'))) && resultOf('refused')?.text.includes('REFUSED-THEN-FIXED-WORDS') === true && resultFileOf(by.refused!)?.status === 'valid', `the helper made ${refused.length} request(s); result: ${JSON.stringify(resultOf('refused'))?.slice(0, 300)}; file status ${String(resultFileOf(by.refused!)?.status)}`)
   check('a response with another tool call beside StructuredOutput does not settle: the helper is asked on', requestsOf('beside') === 2 && resultOf('beside') !== null && !resultOf('beside')!.isError, `the helper made ${requestsOf('beside')} request(s); result: ${JSON.stringify(resultOf('beside'))?.slice(0, 300)}`)
-  const scout = childBodies(by.scout!)
-  check('a helper with no contract is untouched: one request, its prose is the report', scout.length === 1 && resultOf('scout')?.text.includes('SCOUT-PROSE-REPORT') === true, `the scout made ${scout.length} request(s); result: ${JSON.stringify(resultOf('scout'))?.slice(0, 300)}`)
+  const toolless = childBodies(by.toolless!)
+  check('a helper whose roster holds no tool has no contract and is untouched: one request, no StructuredOutput offered, its prose is the report', toolless.length === 1 && !(toolless[0]!.body.tools ?? []).some(tool => tool.name === TOOL) && resultOf('toolless')?.text.includes('TOOLLESS-PROSE-REPORT') === true, `the helper made ${toolless.length} request(s) with roster ${(toolless[0]?.body.tools ?? []).map(tool => tool.name).join(' ') || '(empty)'}; result: ${JSON.stringify(resultOf('toolless'))?.slice(0, 300)}`)
 
   console.log('\n── a settled helper can be resumed ──')
   const before = childBodies(by.settle!).length

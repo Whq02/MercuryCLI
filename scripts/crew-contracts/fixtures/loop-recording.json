@@ -43,13 +43,7 @@
    ],
    [
     "model claude-fable-5-1 tool_choice null",
-    "user: text(R6-SCOUT-BRIEF)"
-   ],
-   [
-    "model claude-fable-5-1 tool_choice null",
-    "user: text(R6-SCOUT-BRIEF)",
-    "assistant: tool_use(Read#r6-scout-read)",
-    "user: tool_result(r6-scout-read:)"
+    "user: text(R6-TALKER-BRIEF)"
    ],
    [
     "model claude-fable-5-1 tool_choice null",
@@ -62,8 +56,8 @@
     "user: text(R6-HOOK-SAYS-AGAIN)",
     "assistant: text(R6-MAIN-SECOND-ANSWER)",
     "user: text(R6-MAIN-HELPER)",
-    "assistant: tool_use(Crewmate#r6-launch-scout)",
-    "user: tool_result(r6-launch-scout:R6-SCOUT-REPORT)"
+    "assistant: tool_use(Crewmate#r6-launch-talker)",
+    "user: tool_result(r6-launch-talker:R6-TALKER-REPORT)"
    ],
    [
     "model claude-fable-5-1 tool_choice null",
@@ -76,9 +70,9 @@
     "user: text(R6-HOOK-SAYS-AGAIN)",
     "assistant: text(R6-MAIN-SECOND-ANSWER)",
     "user: text(R6-MAIN-HELPER)",
-    "assistant: tool_use(Crewmate#r6-launch-scout)",
-    "user: tool_result(r6-launch-scout:R6-SCOUT-REPORT)",
-    "assistant: text(R6-MAIN-SAW-SCOUT)",
+    "assistant: tool_use(Crewmate#r6-launch-talker)",
+    "user: tool_result(r6-launch-talker:R6-TALKER-REPORT)",
+    "assistant: text(R6-MAIN-SAW-TALKER)",
     "user: text(R6-MAIN-BACKGROUND)"
    ],
    [
@@ -92,16 +86,16 @@
     "user: text(R6-HOOK-SAYS-AGAIN)",
     "assistant: text(R6-MAIN-SECOND-ANSWER)",
     "user: text(R6-MAIN-HELPER)",
-    "assistant: tool_use(Crewmate#r6-launch-scout)",
-    "user: tool_result(r6-launch-scout:R6-SCOUT-REPORT)",
-    "assistant: text(R6-MAIN-SAW-SCOUT)",
+    "assistant: tool_use(Crewmate#r6-launch-talker)",
+    "user: tool_result(r6-launch-talker:R6-TALKER-REPORT)",
+    "assistant: text(R6-MAIN-SAW-TALKER)",
     "user: text(R6-MAIN-BACKGROUND)",
     "assistant: tool_use(Crewmate#r6-launch-late)",
     "user: tool_result(r6-launch-late:)"
    ],
    [
     "model claude-fable-5-1 tool_choice null",
-    "user: text(R6-LATE-SCOUT-BRIEF)"
+    "user: text(R6-LATE-TALKER-BRIEF)"
    ],
    [
     "model claude-fable-5-1 tool_choice null",
@@ -114,14 +108,14 @@
     "user: text(R6-HOOK-SAYS-AGAIN)",
     "assistant: text(R6-MAIN-SECOND-ANSWER)",
     "user: text(R6-MAIN-HELPER)",
-    "assistant: tool_use(Crewmate#r6-launch-scout)",
-    "user: tool_result(r6-launch-scout:R6-SCOUT-REPORT)",
-    "assistant: text(R6-MAIN-SAW-SCOUT)",
+    "assistant: tool_use(Crewmate#r6-launch-talker)",
+    "user: tool_result(r6-launch-talker:R6-TALKER-REPORT)",
+    "assistant: text(R6-MAIN-SAW-TALKER)",
     "user: text(R6-MAIN-BACKGROUND)",
     "assistant: tool_use(Crewmate#r6-launch-late)",
     "user: tool_result(r6-launch-late:)",
     "assistant: text(R6-MAIN-LAUNCHED-LATE)",
-    "user: text(R6-LATE-SCOUT-REPORT)"
+    "user: text(R6-LATE-TALKER-REPORT)"
    ]
   ],
   "rows": [
@@ -142,17 +136,14 @@
    "step end_turn",
    "outcome completed",
    "turn",
-   "tool_call Crewmate#r6-launch-scout",
+   "tool_call Crewmate#r6-launch-talker",
    "step tool_use",
    "task started local_agent",
-   "tool_call Read#r6-scout-read in r6-launch-scout",
-   "step tool_use in r6-launch-scout",
-   "tool_result r6-scout-read ok in r6-launch-scout",
-   "text(R6-SCOUT-REPORT) in r6-launch-scout",
-   "step end_turn in r6-launch-scout",
+   "text(R6-TALKER-REPORT) in r6-launch-talker",
+   "step end_turn in r6-launch-talker",
    "task ended  completed",
-   "tool_result r6-launch-scout ok",
-   "text(R6-MAIN-SAW-SCOUT)",
+   "tool_result r6-launch-talker ok",
+   "text(R6-MAIN-SAW-TALKER)",
    "step end_turn",
    "outcome completed",
    "turn",
@@ -163,7 +154,7 @@
    "text(R6-MAIN-LAUNCHED-LATE)",
    "step end_turn",
    "turn",
-   "text(R6-LATE-SCOUT-REPORT) in r6-launch-late",
+   "text(R6-LATE-TALKER-REPORT) in r6-launch-late",
    "step end_turn in r6-launch-late",
    "task started hook",
    "task ended hook completed",
@@ -182,36 +173,31 @@
    "turn.answer answer(R6-MAIN-SECOND-ANSWER) again true",
    "turn.end answer(R6-MAIN-SECOND-ANSWER) completed",
    "turn.start prompt(R6-MAIN-HELPER)",
-   "turn.answer answer(R6-SCOUT-REPORT) again false",
-   "turn.end answer(R6-SCOUT-REPORT) completed",
-   "turn.answer answer(R6-MAIN-SAW-SCOUT) again false",
-   "turn.end answer(R6-MAIN-SAW-SCOUT) completed",
+   "turn.answer answer(R6-TALKER-REPORT) again false",
+   "turn.end answer(R6-TALKER-REPORT) completed",
+   "turn.answer answer(R6-MAIN-SAW-TALKER) again false",
+   "turn.end answer(R6-MAIN-SAW-TALKER) completed",
    "turn.start prompt(R6-MAIN-BACKGROUND)",
    "turn.answer answer(R6-MAIN-LAUNCHED-LATE) again false",
    "turn.end answer(R6-MAIN-LAUNCHED-LATE) completed",
-   "turn.answer answer(R6-LATE-SCOUT-REPORT) again false",
-   "turn.end answer(R6-LATE-SCOUT-REPORT) completed",
-   "turn.start prompt(R6-LATE-SCOUT-REPORT)",
+   "turn.answer answer(R6-LATE-TALKER-REPORT) again false",
+   "turn.end answer(R6-LATE-TALKER-REPORT) completed",
+   "turn.start prompt(R6-LATE-TALKER-REPORT)",
    "turn.answer answer(R6-MAIN-NOTED-LATE) again false",
    "turn.end answer(R6-MAIN-NOTED-LATE) completed"
   ],
   "transcripts": {
-   "helper R6-LATE-SCOUT-BRIEF": [
+   "helper R6-LATE-TALKER-BRIEF": [
     "session-meta",
-    "input text(R6-LATE-SCOUT-BRIEF)",
-    "output text(R6-LATE-SCOUT-REPORT)",
+    "input text(R6-LATE-TALKER-BRIEF)",
+    "output text(R6-LATE-TALKER-REPORT)",
     "attachment bound_prefix"
    ],
-   "helper R6-SCOUT-BRIEF": [
+   "helper R6-TALKER-BRIEF": [
     "session-meta",
-    "input text(R6-SCOUT-BRIEF)",
-    "output tool-use(Read#r6-scout-read)",
-    "attachment bound_prefix",
-    "input tool-result(r6-scout-read)",
-    "attachment mcp_instructions_delta",
-    "attachment context_capsule",
-    "attachment skill_listing",
-    "output text(R6-SCOUT-REPORT)"
+    "input text(R6-TALKER-BRIEF)",
+    "output text(R6-TALKER-REPORT)",
+    "attachment bound_prefix"
    ],
    "main": [
     "session-meta",
@@ -241,12 +227,12 @@
     "session-meta",
     "session-meta",
     "input text(R6-MAIN-HELPER)",
-    "output tool-use(Crewmate#r6-launch-scout)",
+    "output tool-use(Crewmate#r6-launch-talker)",
     "notice text()",
     "notice text()",
-    "input tool-result(r6-launch-scout)",
+    "input tool-result(r6-launch-talker)",
     "attachment critical_system_reminder",
-    "output text(R6-MAIN-SAW-SCOUT)",
+    "output text(R6-MAIN-SAW-TALKER)",
     "session-meta",
     "session-meta",
     "session-meta",
@@ -260,7 +246,7 @@
     "session-meta",
     "session-meta",
     "session-meta",
-    "input text(R6-LATE-SCOUT-REPORT)",
+    "input text(R6-LATE-TALKER-REPORT)",
     "output text(R6-MAIN-NOTED-LATE)",
     "session-meta",
     "session-meta",
