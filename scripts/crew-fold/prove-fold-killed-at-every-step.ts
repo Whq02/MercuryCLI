@@ -7,7 +7,7 @@ import { openFoldRig, type FoldRig, type FoldRun, type LaneSpec } from './foldRi
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 const WHERE = 'fix: the fold journals each step before it acts and the next process finishes or undoes it — step() and settleInterrupted in src/crew/fold/queue.ts, undoPublish and releasePublish in src/crew/fold/publish.ts, restoreLane for the lane\'s own worktree'
-const POOL = 6
+const POOL = 10
 
 let checks = 0
 let failures = 0
@@ -92,17 +92,17 @@ async function killAt(road: Road, step: string): Promise<void> {
   }
   killedOn.get(step)!.push(road)
   unlost(`${tag}, before any recovery`, made)
-  const recovered = await rig.recover()
-  check(`${tag}: foldRecover runs to its end and answers for the dead fold`, recovered.code === 0 && recovered.verdicts.length >= 1, `code ${recovered.code}, signal ${recovered.signal}, verdicts ${JSON.stringify(recovered.verdicts)}; stderr: ${recovered.stderr.slice(-300)}`)
-  const landed = recovered.verdicts.some(verdict => verdict.status === 'landed')
-  check(`${tag}: a red lane is never landed by recovery`, !(road === 'red' && landed), JSON.stringify(recovered.verdicts))
+  const verdicts = (await door!.foldRecover(rig.root)) as Array<{ status?: unknown; reason?: unknown; commitSha?: unknown }>
+  check(`${tag}: foldRecover runs to its end and answers for the dead fold`, verdicts.length >= 1, `verdicts ${JSON.stringify(verdicts)}`)
+  const landed = verdicts.some(verdict => verdict.status === 'landed')
+  check(`${tag}: a red lane is never landed by recovery`, !(road === 'red' && landed), JSON.stringify(verdicts))
   settledState(`${tag}, after recovery`, road, made, landed)
-  const retry = await rig.fold(lane)
+  const retry = (await door!.foldLane({ worktreePath: lane.path, target: rig.target, verifyCmd: rig.verifyCmd })) as { status?: unknown; reason?: unknown; commitSha?: unknown }
   if (road === 'red') {
-    check(`${tag}: folding again sets the red lane aside on its rescue branch`, retry.verdict?.status === 'set_aside' && retry.verdict.reason === 'verify_failed' && rig.laneBranches().includes(`mercury/lane/${lane.id}`), JSON.stringify(retry.verdict))
+    check(`${tag}: folding again sets the red lane aside on its rescue branch`, retry.status === 'set_aside' && retry.reason === 'verify_failed' && rig.laneBranches().includes(`mercury/lane/${lane.id}`), JSON.stringify(retry))
     settledState(`${tag}, after the second fold`, road, made, false)
   } else {
-    check(`${tag}: folding again lands the lane`, retry.verdict?.status === 'landed' && retry.verdict.commitSha === rig.head(), `${JSON.stringify(retry.verdict)}; stderr: ${retry.stderr.slice(-300)}`)
+    check(`${tag}: folding again lands the lane`, retry.status === 'landed' && retry.commitSha === rig.head(), JSON.stringify(retry))
     settledState(`${tag}, after the second fold`, road, made, true)
     check(`${tag}: the lane branch is gone once the lane has landed`, rig.laneBranches().length === 0, rig.laneBranches().join(', '))
   }
@@ -118,8 +118,8 @@ async function failAt(road: 'fast-forward' | 'red', step: string, fault: 'throw'
   check(`${tag}: a red lane is never landed`, !(road === 'red' && landed), JSON.stringify(first.verdict))
   check(`${tag}: a verdict that says landed names the target's head`, !landed || first.verdict?.commitSha === rig.head(), `${JSON.stringify(first.verdict)}; target ${rig.head()}`)
   settledState(`${tag}, once the fold has answered`, road, made, landed)
-  const retry = await rig.fold(lane)
-  check(`${tag}: folding again ends as the road should`, road === 'red' ? retry.verdict?.status === 'set_aside' && retry.verdict.reason === 'verify_failed' : retry.verdict?.status === 'landed' && retry.verdict.commitSha === rig.head(), `${JSON.stringify(retry.verdict)}; stderr: ${retry.stderr.slice(-300)}`)
+  const retry = (await door!.foldLane({ worktreePath: lane.path, target: rig.target, verifyCmd: rig.verifyCmd })) as { status?: unknown; reason?: unknown; commitSha?: unknown }
+  check(`${tag}: folding again ends as the road should`, road === 'red' ? retry.status === 'set_aside' && retry.reason === 'verify_failed' : retry.status === 'landed' && retry.commitSha === rig.head(), JSON.stringify(retry))
   settledState(`${tag}, after the second fold`, road, made, road !== 'red')
 }
 

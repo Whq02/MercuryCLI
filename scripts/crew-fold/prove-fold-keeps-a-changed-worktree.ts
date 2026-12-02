@@ -3,6 +3,7 @@ import { proofHome } from '../lib/hermetic.ts'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { shPath } from './foldRig.ts'
 import { findVerdict, openFoldWorld } from './foldWorld.ts'
 
 const TARGET = 'working'
@@ -55,13 +56,15 @@ try {
   check('EnterWorktree cuts the session worktree', !entered.isError && session !== '' && existsSync(session), entered.text)
   world.put(session, 'mine.txt', 'made before the fold\n')
 
-  const first = foldLane({ worktreePath: head, target: TARGET, verifyCmd: 'sleep 4' })
+  const release = join(world.scratch, 'release')
+  const first = foldLane({ worktreePath: head, target: TARGET, verifyCmd: `while [ ! -f ${shPath(release)} ]; do sleep 0.02; done` })
   const headVerifies = await until(() => rowAt('head', 'fold-verify'))
   const second = foldLane({ worktreePath: leader, target: TARGET, verifyCmd: VERIFY, verifyTimeoutMs: VERIFY_LIMIT_MS }, { leases: sessionLeaseDoor() })
   const leaderWaits = await until(() => rowAt('leader'))
   const merging = world.call('ExitWorktree', { action: 'merge' })
   const captured = await until(() => world.gitOk(world.root, 'rev-parse', '--verify', '--quiet', 'refs/heads/mercury/lane/kept-lane'))
   world.put(session, 'extra.txt', 'made after the capture\n')
+  writeFileSync(release, '')
   const [, leaderVerdict, merged] = await Promise.all([first, second, merging])
   const verdict = findVerdict(merged)
 

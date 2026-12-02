@@ -52,11 +52,12 @@ async function scene(label: string, names: string[], reds: string[], whileBatchV
   const lanes = names.map(name => rig.lane(name, { [`lanes/${name}.txt`]: `committed by ${name}\n`, ...(reds.includes(name) ? { [`planted-red`]: `planted by ${name}\n` } : {}) }, { [`lanes/${name}-loose.txt`]: `left uncommitted by ${name}\n` }))
   const folding: Array<Promise<FoldRun>> = [rig.fold(head)]
   await until('the head lane\'s verify started', () => rig.verifyRuns().length === 1)
+  const waited = new Set<string>()
   for (const [at, lane] of lanes.entries()) {
-    folding.push(rig.fold(lane))
+    folding.push(rig.fold(lane, { onWaiting: () => { waited.add(lane.id) } }))
     await until(`${lane.id} joined the queue`, async () => (await rows()).length === at + 2)
   }
-  await new Promise(resolve => setTimeout(resolve, 600))
+  await until('every lane behind the head is waiting', () => waited.size === lanes.length)
   release(1)
   await until('the turn after the head started its verify', () => rig.verifyRuns().length >= 2)
   whileBatchVerifies?.(rig)
@@ -70,61 +71,59 @@ const statuses = (made: Scene, names: string[]): string => names.map(name => `${
 
 try {
   check('src/crew/fold/door.ts exports foldLane and foldQueueRows', door !== null, 'the module is absent')
-
-  console.log('\n── five green lanes waiting behind one turn ──')
-  {
-    const names = ['one', 'two', 'three', 'four', 'five']
-    const made = await scene('green', names, [])
-    const { rig } = made
-    check('all five land', names.every(name => made.verdictOf(name)?.status === 'landed'), statuses(made, names))
-    check('they were verified together: two verify runs for six lanes, none overlapping', rig.verifyRuns().length === 2 && rig.verifyRuns().every(run => run.outcome === 'green') && !rig.verifyOverlapped(), `${rig.verifyRuns().length} verify run(s): ${rig.verifyRuns().map(run => run.outcome).join(' ')}`)
-    check('the target is on the tree that was verified, holds every lane\'s commits and uncommitted file, and its checkout matches it', verifiedGreen(rig).has(rig.treeOf(rig.head())) && names.every(name => onTarget(rig, `lanes/${name}.txt`) && onTarget(rig, `lanes/${name}-loose.txt`)) && rig.status() === '', `head tree ${rig.treeOf(rig.head())}; verified ${[...verifiedGreen(rig)].join(' ')}; status ${JSON.stringify(rig.status())}`)
-    const shas = names.map(name => String(made.verdictOf(name)?.commitSha ?? ''))
-    check('each lane\'s verdict names a commit on the target\'s history, in arrival order, the last of them its head', shas.every((sha, at) => sha !== '' && rig.gitOk(rig.root, 'merge-base', '--is-ancestor', sha, rig.head()) && (at === 0 || rig.gitOk(rig.root, 'merge-base', '--is-ancestor', shas[at - 1]!, sha))) && shas.at(-1) === rig.head(), `verdict commits ${shas.map(sha => sha.slice(0, 8)).join(' ')}; head ${rig.head().slice(0, 8)}`)
-    check('no lane branch is left behind', rig.laneBranches().length === 0, rig.laneBranches().join(', '))
-  }
-
-  console.log('\n── a red lane planted third in a batch of five ──')
-  {
-    const names = ['a1', 'a2', 'a3', 'a4', 'a5']
-    const made = await scene('one-red', names, ['a3'])
-    const { rig } = made
-    const red = made.verdictOf('a3')
-    check('the four green lanes land and the red one is set aside for its failed verify', ['a1', 'a2', 'a4', 'a5'].every(name => made.verdictOf(name)?.status === 'landed') && red?.status === 'set_aside' && red.reason === 'verify_failed', statuses(made, names))
-    check('the red lane\'s verdict carries its own failure: exit 43 and the planted file\'s name', red?.verification?.exitCode === 43 && String(red?.verification?.outputTail ?? '').includes('planted-red'), JSON.stringify(red?.verification))
-    check('nothing of the red lane is on the target, and every green lane is', !onTarget(rig, 'planted-red') && !onTarget(rig, 'lanes/a3.txt') && ['a1', 'a2', 'a4', 'a5'].every(name => onTarget(rig, `lanes/${name}.txt`) && onTarget(rig, `lanes/${name}-loose.txt`)), rig.git(rig.root, 'ls-tree', '-r', '--name-only', rig.head()).replaceAll('\n', ' '))
-    const landed = ['a1', 'a2', 'a4', 'a5'].map(name => String(made.verdictOf(name)?.commitSha ?? ''))
-    check('every commit the target was moved to is a tree the verify command passed, and no two verify runs overlapped', landed.every(sha => sha !== '' && verifiedGreen(rig).has(rig.treeOf(sha))) && verifiedGreen(rig).has(rig.treeOf(rig.head())) && !rig.verifyOverlapped(), `landed trees ${landed.map(sha => (sha === '' ? '(none)' : rig.treeOf(sha).slice(0, 8))).join(' ')}; verified ${[...verifiedGreen(rig)].map(tree => tree.slice(0, 8)).join(' ')}`)
-    check('the red lane\'s work is kept on its own branch and the target checkout matches its ref', rig.laneBranches().join(' ') === 'mercury/lane/a3' && rig.gitOk(rig.root, 'cat-file', '-e', 'mercury/lane/a3:lanes/a3-loose.txt') && rig.status() === '', `branches ${rig.laneBranches().join(', ')}; status ${JSON.stringify(rig.status())}`)
-    check('every row of the queue is settled', (await made.rows()).every(row => row.state === 'settled'), JSON.stringify((await made.rows()).map(row => ({ lane: row.laneId, state: row.state }))))
-  }
-
-  console.log('\n── two red lanes in the same batch ──')
-  {
-    const names = ['g1', 'r1', 'g2', 'r2', 'g3']
-    const made = await scene('two-red', names, ['r1', 'r2'])
-    const { rig } = made
-    check('the three green lanes land and each red lane is set aside with exit 43', ['g1', 'g2', 'g3'].every(name => made.verdictOf(name)?.status === 'landed') && ['r1', 'r2'].every(name => made.verdictOf(name)?.status === 'set_aside' && made.verdictOf(name)?.verification?.exitCode === 43), statuses(made, names))
-    check('the target is on a verified tree with the three green lanes and neither red one', verifiedGreen(rig).has(rig.treeOf(rig.head())) && ['g1', 'g2', 'g3'].every(name => onTarget(rig, `lanes/${name}.txt`)) && !onTarget(rig, 'planted-red') && !onTarget(rig, 'lanes/r1.txt') && !onTarget(rig, 'lanes/r2.txt'), rig.git(rig.root, 'ls-tree', '-r', '--name-only', rig.head()).replaceAll('\n', ' '))
-    check('both red lanes keep their work on their own branches, and no verify runs overlapped', rig.laneBranches().sort().join(' ') === 'mercury/lane/r1 mercury/lane/r2' && !rig.verifyOverlapped() && rig.status() === '', `branches ${rig.laneBranches().join(', ')}; status ${JSON.stringify(rig.status())}`)
-  }
-
-  console.log('\n── the target moves while a batch is being verified ──')
-  {
-    const names = ['m1', 'm2', 'm3']
-    let moved = ''
-    const made = await scene('moved', names, [], rig => {
-      rig.put(rig.root, 'user.txt', 'committed by the user while the batch verified\n')
-      rig.git(rig.root, 'add', 'user.txt')
-      rig.git(rig.root, 'commit', '--quiet', '-m', 'the user commits on the target')
-      moved = rig.head()
-    })
-    const { rig } = made
-    check('the user\'s commit landed on the target while the batch\'s verify was open', moved !== '' && existsSync(join(rig.root, 'user.txt')), 'the commit was not made')
-    check('all three lanes still land, on top of the user\'s commit', names.every(name => made.verdictOf(name)?.status === 'landed') && rig.gitOk(rig.root, 'merge-base', '--is-ancestor', moved, rig.head()) && onTarget(rig, 'user.txt') && names.every(name => onTarget(rig, `lanes/${name}.txt`)), `${statuses(made, names)}; the user's commit ${rig.gitOk(rig.root, 'merge-base', '--is-ancestor', moved, rig.head()) ? 'is' : 'is not'} on the target's history`)
-    check('the tree the target ends on was verified after the move, never the tree verified before it', verifiedGreen(rig).has(rig.treeOf(rig.head())) && rig.verifyRuns().length >= 3 && !rig.verifyOverlapped(), `${rig.verifyRuns().length} verify run(s); head tree ${rig.treeOf(rig.head()).slice(0, 8)}; verified ${[...verifiedGreen(rig)].map(tree => tree.slice(0, 8)).join(' ')}`)
-    check('the target checkout matches its ref and holds the user\'s file', rig.status() === '' && existsSync(join(rig.root, 'user.txt')), `status ${JSON.stringify(rig.status())}`)
-  }
+  await Promise.all([
+    (async () => {
+      console.log('\n── five green lanes waiting behind one turn ──')
+      const names = ['one', 'two', 'three', 'four', 'five']
+      const made = await scene('green', names, [])
+      const { rig } = made
+      check('all five land', names.every(name => made.verdictOf(name)?.status === 'landed'), statuses(made, names))
+      check('they were verified together: two verify runs for six lanes, none overlapping', rig.verifyRuns().length === 2 && rig.verifyRuns().every(run => run.outcome === 'green') && !rig.verifyOverlapped(), `${rig.verifyRuns().length} verify run(s): ${rig.verifyRuns().map(run => run.outcome).join(' ')}`)
+      check('the target is on the tree that was verified, holds every lane\'s commits and uncommitted file, and its checkout matches it', verifiedGreen(rig).has(rig.treeOf(rig.head())) && names.every(name => onTarget(rig, `lanes/${name}.txt`) && onTarget(rig, `lanes/${name}-loose.txt`)) && rig.status() === '', `head tree ${rig.treeOf(rig.head())}; verified ${[...verifiedGreen(rig)].join(' ')}; status ${JSON.stringify(rig.status())}`)
+      const shas = names.map(name => String(made.verdictOf(name)?.commitSha ?? ''))
+      check('each lane\'s verdict names a commit on the target\'s history, in arrival order, the last of them its head', shas.every((sha, at) => sha !== '' && rig.gitOk(rig.root, 'merge-base', '--is-ancestor', sha, rig.head()) && (at === 0 || rig.gitOk(rig.root, 'merge-base', '--is-ancestor', shas[at - 1]!, sha))) && shas.at(-1) === rig.head(), `verdict commits ${shas.map(sha => sha.slice(0, 8)).join(' ')}; head ${rig.head().slice(0, 8)}`)
+      check('no lane branch is left behind', rig.laneBranches().length === 0, rig.laneBranches().join(', '))
+    })(),
+    (async () => {
+      console.log('\n── a red lane planted third in a batch of five ──')
+      const names = ['a1', 'a2', 'a3', 'a4', 'a5']
+      const made = await scene('one-red', names, ['a3'])
+      const { rig } = made
+      const red = made.verdictOf('a3')
+      check('the four green lanes land and the red one is set aside for its failed verify', ['a1', 'a2', 'a4', 'a5'].every(name => made.verdictOf(name)?.status === 'landed') && red?.status === 'set_aside' && red.reason === 'verify_failed', statuses(made, names))
+      check('the red lane\'s verdict carries its own failure: exit 43 and the planted file\'s name', red?.verification?.exitCode === 43 && String(red?.verification?.outputTail ?? '').includes('planted-red'), JSON.stringify(red?.verification))
+      check('nothing of the red lane is on the target, and every green lane is', !onTarget(rig, 'planted-red') && !onTarget(rig, 'lanes/a3.txt') && ['a1', 'a2', 'a4', 'a5'].every(name => onTarget(rig, `lanes/${name}.txt`) && onTarget(rig, `lanes/${name}-loose.txt`)), rig.git(rig.root, 'ls-tree', '-r', '--name-only', rig.head()).replaceAll('\n', ' '))
+      const landed = ['a1', 'a2', 'a4', 'a5'].map(name => String(made.verdictOf(name)?.commitSha ?? ''))
+      check('every commit the target was moved to is a tree the verify command passed, and no two verify runs overlapped', landed.every(sha => sha !== '' && verifiedGreen(rig).has(rig.treeOf(sha))) && verifiedGreen(rig).has(rig.treeOf(rig.head())) && !rig.verifyOverlapped(), `landed trees ${landed.map(sha => (sha === '' ? '(none)' : rig.treeOf(sha).slice(0, 8))).join(' ')}; verified ${[...verifiedGreen(rig)].map(tree => tree.slice(0, 8)).join(' ')}`)
+      check('the red lane\'s work is kept on its own branch and the target checkout matches its ref', rig.laneBranches().join(' ') === 'mercury/lane/a3' && rig.gitOk(rig.root, 'cat-file', '-e', 'mercury/lane/a3:lanes/a3-loose.txt') && rig.status() === '', `branches ${rig.laneBranches().join(', ')}; status ${JSON.stringify(rig.status())}`)
+      check('every row of the queue is settled', (await made.rows()).every(row => row.state === 'settled'), JSON.stringify((await made.rows()).map(row => ({ lane: row.laneId, state: row.state }))))
+    })(),
+    (async () => {
+      console.log('\n── two red lanes in the same batch ──')
+      const names = ['g1', 'r1', 'g2', 'r2', 'g3']
+      const made = await scene('two-red', names, ['r1', 'r2'])
+      const { rig } = made
+      check('the three green lanes land and each red lane is set aside with exit 43', ['g1', 'g2', 'g3'].every(name => made.verdictOf(name)?.status === 'landed') && ['r1', 'r2'].every(name => made.verdictOf(name)?.status === 'set_aside' && made.verdictOf(name)?.verification?.exitCode === 43), statuses(made, names))
+      check('the target is on a verified tree with the three green lanes and neither red one', verifiedGreen(rig).has(rig.treeOf(rig.head())) && ['g1', 'g2', 'g3'].every(name => onTarget(rig, `lanes/${name}.txt`)) && !onTarget(rig, 'planted-red') && !onTarget(rig, 'lanes/r1.txt') && !onTarget(rig, 'lanes/r2.txt'), rig.git(rig.root, 'ls-tree', '-r', '--name-only', rig.head()).replaceAll('\n', ' '))
+      check('both red lanes keep their work on their own branches, and no verify runs overlapped', rig.laneBranches().sort().join(' ') === 'mercury/lane/r1 mercury/lane/r2' && !rig.verifyOverlapped() && rig.status() === '', `branches ${rig.laneBranches().join(', ')}; status ${JSON.stringify(rig.status())}`)
+    })(),
+    (async () => {
+      console.log('\n── the target moves while a batch is being verified ──')
+      const names = ['m1', 'm2', 'm3']
+      let moved = ''
+      const made = await scene('moved', names, [], rig => {
+        rig.put(rig.root, 'user.txt', 'committed by the user while the batch verified\n')
+        rig.git(rig.root, 'add', 'user.txt')
+        rig.git(rig.root, 'commit', '--quiet', '-m', 'the user commits on the target')
+        moved = rig.head()
+      })
+      const { rig } = made
+      check('the user\'s commit landed on the target while the batch\'s verify was open', moved !== '' && existsSync(join(rig.root, 'user.txt')), 'the commit was not made')
+      check('all three lanes still land, on top of the user\'s commit', names.every(name => made.verdictOf(name)?.status === 'landed') && rig.gitOk(rig.root, 'merge-base', '--is-ancestor', moved, rig.head()) && onTarget(rig, 'user.txt') && names.every(name => onTarget(rig, `lanes/${name}.txt`)), `${statuses(made, names)}; the user's commit ${rig.gitOk(rig.root, 'merge-base', '--is-ancestor', moved, rig.head()) ? 'is' : 'is not'} on the target's history`)
+      check('the tree the target ends on was verified after the move, never the tree verified before it', verifiedGreen(rig).has(rig.treeOf(rig.head())) && rig.verifyRuns().length >= 3 && !rig.verifyOverlapped(), `${rig.verifyRuns().length} verify run(s); head tree ${rig.treeOf(rig.head()).slice(0, 8)}; verified ${[...verifiedGreen(rig)].map(tree => tree.slice(0, 8)).join(' ')}`)
+      check('the target checkout matches its ref and holds the user\'s file', rig.status() === '' && existsSync(join(rig.root, 'user.txt')), `status ${JSON.stringify(rig.status())}`)
+    })(),
+  ])
 } catch (error) {
   check('every scene ran to its end', false, String(error))
 } finally {

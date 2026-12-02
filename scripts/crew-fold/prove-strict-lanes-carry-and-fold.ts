@@ -223,12 +223,8 @@ try {
   check('nothing landed, the target checkout is clean, and the carrier\'s worktree keeps its work', targetHead() === before && mainStatus() === '' && read(carrier.path, 'b/report.md') === REPORT && read(carrier.path, 'a/ledger.ts') === V1, `target ${before.slice(0, 8)} -> ${targetHead().slice(0, 8)}; status ${JSON.stringify(mainStatus())}`)
   const landedOwner = await fold(ownerOne)
   check('the owner lands its own change', landedOwner?.status === 'landed' && onTarget('a/ledger.ts') === V1 && onTarget('a/notes.md') === NOTES_OWNER, said(landedOwner))
-  let again: Verdict | null = null
-  for (let waited = 0; again === null && waited < 3000; waited += 100) {
-    const rows = foldDoor === null ? [] : ((await foldDoor.foldQueueRows(world.root)) as Array<{ laneId: string; state: string; verdict: Verdict | null }>)
-    again = rows.find(row => row.laneId === 'carrier' && row.state === 'settled' && row.verdict?.status === 'landed')?.verdict ?? null
-    if (again === null) await new Promise(resolve => setTimeout(resolve, 100))
-  }
+  const rowsAfterOwner = foldDoor === null ? [] : ((await foldDoor.foldQueueRows(world.root)) as Array<{ laneId: string; state: string; verdict: Verdict | null }>)
+  let again: Verdict | null = rowsAfterOwner.find(row => row.laneId === 'carrier' && row.state === 'settled' && row.verdict?.status === 'landed')?.verdict ?? null
   const byItself = again !== null
   if (again === null) again = await fold(carrier)
   else carrier.run?.abort()
