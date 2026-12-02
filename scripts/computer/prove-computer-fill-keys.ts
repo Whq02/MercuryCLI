@@ -238,6 +238,9 @@ section('an editor whose select-all takes only the line at the caret, as the Lex
   const stuck = await stage('line-never', editor(WELCOME), { ...AT_ONCE, lineAt: 1 })
   const kept = await stuck.fill('second longer note here')
   check('where select-all takes one line however often it is pressed, the fill is a failure that says what the field holds', kept.outcome === 'failed' && typings(stuck.sent) === 2 && kept.result.startsWith('fill failed: "second longer note here" was typed into AXTextArea "Editor" by keystrokes twice and the field holds "Welcome to the playground\\nsecond longer note here\\nThe playground is a demo" — '), `${kept.result} · ${JSON.stringify(stuck.sent)}`)
+  const blank = await stage('line-blank', editor('An older line\n'), { ...AT_ONCE, lineAt: 0 })
+  const trailed = await blank.fill('second longer note here')
+  check('an editor that keeps a blank last line of its own has kept no line of text: the fill is typed once and answered done with what the field holds', trailed.outcome === 'succeeded' && typings(blank.sent) === 1 && trailed.held === 'second longer note here\n', `${says(trailed)} · ${JSON.stringify(blank.sent)}`)
 }
 
 section('an interrupt while the text waits ends the fill before any of it is typed')

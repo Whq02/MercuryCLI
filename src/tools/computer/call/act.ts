@@ -295,7 +295,7 @@ async function performFill(driver: DesktopDriver, input: Input, plan: ActPlan, f
   const first = await typed(paged ? FILL_SELECT_MS : 0)
   if (first === null) return run.failed()
   const left = first.held
-  const keptLines = (held: string): boolean => paged && held !== text && !/[\n\t]/.test(text) && held.split('\n').includes(text)
+  const keptLines = (held: string): boolean => paged && !/[\n\t]/.test(text) && held.split('\n').some((row, at, rows) => rows.includes(text) && at !== rows.indexOf(text) && row.trim() !== '')
   if (left !== null && keptLines(left)) {
     const whole = await typed(FILL_SELECT_MS * 2, 2)
     if (whole === null) return run.failed()
