@@ -193,9 +193,9 @@ async function syncCheckout(run: PublishRun, publish: PublishFacts, gitDir: stri
   if (overlap.length > 0) return refuse(publish, 'target_overlap', overlap, `uncommitted work in ${publish.checkout} overlaps the fold`)
   await copyFile(publish.indexPath, publish.keptIndex)
   await copyFile(publish.indexPath, publish.nextIndex)
-  const rehearsal = await checkoutSyncs(publish.checkout, publish.nextIndex, run.targetHead, run.candidate, true)
+  const rehearsal = await checkoutSyncs(publish.checkout, run.commonDir, publish.nextIndex, run.targetHead, run.candidate, true)
   if (rehearsal.code !== 0) return refuse(publish, 'target_overlap', namedEntries(rehearsal.stderr), rehearsal.stderr.trim().split('\n')[0] ?? `git would not update ${publish.checkout}`)
-  const synced = await checkoutSyncs(publish.checkout, publish.nextIndex, run.targetHead, run.candidate, false)
+  const synced = await checkoutSyncs(publish.checkout, run.commonDir, publish.nextIndex, run.targetHead, run.candidate, false)
   if (synced.code !== 0) {
     await undoPublish(run.repository, publish, run.targetHead, run.candidate)
     return refuse(publish, 'target_overlap', namedEntries(synced.stderr), synced.stderr.trim().split('\n')[0] ?? `git could not update ${publish.checkout}`)

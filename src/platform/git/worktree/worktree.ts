@@ -697,6 +697,11 @@ async function runWorktreePrepareCommand(worktreePath: string, waitsForTrust: bo
 
 export { getCurrentWorktreeSession, restoreWorktreeSession, type WorktreeSession }
 
+function spawnedBy(setupRan: boolean): { prepared: boolean; placed: string[] } {
+  const command = getInitialSettings().workspace?.worktree?.prepare
+  return { prepared: setupRan && command !== undefined && command.trim() !== '', placed: [getRelativeSettingsFilePathForSource('localSettings')] }
+}
+
 function persistWorktreeSession(session: WorktreeSession | null): void {
   saveCurrentProjectConfig(config => {
     if (session === null) {
@@ -731,7 +736,7 @@ export async function createWorktreeForSession(sessionId: string, slug: string, 
   const creationDurationMs = Date.now() - startedAt
   logForDebugging(created.existed ? `resumed worktree ${created.worktreePath}` : `created worktree ${created.worktreePath} from ${created.baseBranch ?? 'HEAD'}`)
   const prepareFailure = created.existed ? undefined : await runPostCreationSetup(gitRoot, created.worktreePath, originalCwd, options?.permission, options?.prNumber === undefined, true)
-  if (!created.existed) await writeWorktreeSpawnTree(created.worktreePath)
+  if (!created.existed) await writeWorktreeSpawnTree(created.worktreePath, spawnedBy(true))
   const usedSparsePaths = !created.existed && (getInitialSettings().workspace?.worktree?.sparsePaths ?? []).length > 0
   const session: WorktreeSession = {
     originalCwd,
@@ -873,7 +878,7 @@ export async function createCrewmateWorktree(
   } else {
     prepareFailure = await runPostCreationSetup(gitRoot, created.worktreePath, baseFrom, options?.permission, options?.at === undefined)
   }
-  await writeWorktreeSpawnTree(created.worktreePath)
+  await writeWorktreeSpawnTree(created.worktreePath, spawnedBy(!behindLaunch))
   const lock = await runGit(['worktree', 'lock', created.worktreePath, '--reason', `agent ${slug} (pid ${process.pid})`], gitRoot)
   if (lock.code !== 0) logForDebugging(`worktree lock failed for ${created.worktreePath}: ${lock.stderr.trim()}`, { level: 'warn' })
   const ready = behindLaunch ? placeFoldersBehindLaunch(gitRoot, created.worktreePath, baseFrom, options?.permission, options?.at === undefined) : undefined

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { copyFile, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { logForDebugging } from '../../logs/debugLog.js'
 import { passedOver } from '../../errors/passedOver.js'
@@ -64,14 +64,35 @@ export async function readWorktreeTarget(worktreePath: string): Promise<string |
   return recorded === null || recorded === '' ? null : recorded
 }
 
-export async function writeWorktreeSpawnTree(worktreePath: string): Promise<void> {
+async function isPlacedFile(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isFile()
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error
+    return false
+  }
+}
+
+async function placedAndTracked(worktreePath: string, placed: readonly string[]): Promise<string[]> {
+  const seen: string[] = []
+  for (const path of placed) {
+    if ((await isPlacedFile(join(worktreePath, path))) && (await runGit(['check-ignore', '-q', '--', path], worktreePath)).code !== 0) seen.push(path)
+  }
+  return seen
+}
+
+export async function writeWorktreeSpawnTree(worktreePath: string, spawned: { prepared: boolean; placed: readonly string[] }): Promise<void> {
   const adminDir = await resolveWorktreeAdminDir(worktreePath)
   if (adminDir === null) return
+  const placed = spawned.prepared ? [] : await placedAndTracked(worktreePath, spawned.placed)
+  if (!spawned.prepared && placed.length === 0) return
   const asSpawned = join(adminDir, `index.spawn-${randomUUID()}`)
+  const env = { GIT_INDEX_FILE: asSpawned }
   try {
-    await copyFile(join(adminDir, 'index'), asSpawned)
-    const env = { GIT_INDEX_FILE: asSpawned }
-    const staged = await runGit(['add', '--all'], worktreePath, { env })
+    if (spawned.prepared) await copyFile(join(adminDir, 'index'), asSpawned)
+    else await runGit(['read-tree', 'HEAD'], worktreePath, { env })
+    const staged = await runGit(spawned.prepared ? ['add', '--all'] : ['update-index', '--add', '--', ...placed], worktreePath, { env })
     const tree = staged.code === 0 ? await runGit(['write-tree'], worktreePath, { env }) : staged
     if (tree.code !== 0 || !OBJECT_ID.test(tree.stdout.trim())) {
       logForDebugging(`worktree spawn tree not written for ${worktreePath}: ${tree.stderr.trim()}`)

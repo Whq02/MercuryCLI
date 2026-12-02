@@ -16,6 +16,7 @@ const GITLINK_MODE = '160000'
 const SYMLINK_MODE = '120000'
 const PATHS_PER_CALL = 400
 const ABSENT_MODE = '000000'
+const USAGE_EXIT = 129
 
 export type GitAnswer = { code: number; stdout: string; stderr: string }
 type GitCall = { index?: string; input?: string; env?: NodeJS.ProcessEnv }
@@ -195,7 +196,6 @@ export async function snapshotWorktree(facts: WorktreeFacts, options: { spawnTre
       await gitSaid(facts.root, ['read-tree', 'HEAD'], { index })
     })
     await gitSaid(facts.root, ['add', '--all'], { index })
-    const whole = (await gitSaid(facts.root, ['write-tree'], { index })).trim()
     const delta = rawChanges(await gitSaid(facts.root, ['diff-index', '--cached', '-z', '--raw', '--no-renames', '--no-abbrev', 'HEAD'], { index }))
     const nested = delta.filter(change => change.newMode === GITLINK_MODE && change.oldMode === ABSENT_MODE).map(change => change.path)
     const dropped = new Set(delta.filter(change => options.leaveOut(change.path)).map(change => change.path))
@@ -208,9 +208,10 @@ export async function snapshotWorktree(facts: WorktreeFacts, options: { spawnTre
         if (untouched) dropped.add(change.path)
       }
     }
+    const whole = (await gitSaid(facts.root, ['write-tree'], { index })).trim()
+    if (dropped.size === 0 && nested.length === 0) return { tree: whole, whole, nested }
     await resetEntries(facts.root, index, [...dropped, ...nested], 'HEAD')
-    const tree = (await gitSaid(facts.root, ['write-tree'], { index })).trim()
-    return { tree, whole, nested }
+    return { tree: (await gitSaid(facts.root, ['write-tree'], { index })).trim(), whole, nested }
   } finally {
     await rm(index, { force: true }).catch(passedOver)
   }
@@ -246,13 +247,6 @@ function conflictsOf(staged: readonly string[]): Conflict[] {
     byPath.set(path, conflict)
   }
   return [...byPath.values()]
-}
-
-async function ortSupported(cwd: string): Promise<boolean> {
-  const version = /(\d+)\.(\d+)/.exec((await git(cwd, ['version'])).stdout)
-  if (version === null) return false
-  const [major, minor] = [Number(version[1]), Number(version[2])]
-  return major > 2 || (major === 2 && minor >= 38)
 }
 
 async function mergeOneFile(commonDir: string, conflict: Conflict, scratch: string): Promise<string | null> {
@@ -305,8 +299,8 @@ export async function mergeTrees(cwd: string, commonDir: string, base: string, o
       const written = await git(cwd, ['write-tree'], { index })
       if (written.code === 0) return { tree: written.stdout.trim(), textual: false }
     }
-    if (!(await ortSupported(cwd))) return staged === null ? { conflicts: [], tree: null } : mergeByFile(cwd, commonDir, index, staged)
     const merged = await git(cwd, ['merge-tree', '--write-tree', '-z', '--no-messages', `--merge-base=${base}`, ours, theirs])
+    if (merged.code === USAGE_EXIT) return staged === null ? { conflicts: [], tree: null } : mergeByFile(cwd, commonDir, index, staged)
     const [tree, ...conflicted] = records(merged.stdout)
     if (merged.code === 0 && tree !== undefined) return { tree, textual: true }
     if (merged.code !== 1 || tree === undefined) throw new GitRefusal(`git merge-tree exited ${merged.code}: ${firstLine(merged.stderr) || 'it said nothing'}`, merged)
@@ -348,10 +342,8 @@ export async function mergeInto(facts: WorktreeFacts, commit: string): Promise<s
   return unmergedPaths(facts.root)
 }
 
-export async function checkoutSyncs(checkout: string, index: string, from: string, to: string, dryRun: boolean): Promise<GitAnswer> {
-  const facts = await worktreeFacts(checkout)
-  const hooks = facts === null ? [] : quietHooks(facts.commonDir)
-  return git(checkout, [...hooks, 'read-tree', ...(dryRun ? ['--dry-run'] : []), '-m', '-u', from, to], { index })
+export async function checkoutSyncs(checkout: string, commonDir: string, index: string, from: string, to: string, dryRun: boolean): Promise<GitAnswer> {
+  return git(checkout, [...quietHooks(commonDir), 'read-tree', ...(dryRun ? ['--dry-run'] : []), '-m', '-u', from, to], { index })
 }
 
 export async function differingFrom(checkout: string, index: string): Promise<Set<string>> {
