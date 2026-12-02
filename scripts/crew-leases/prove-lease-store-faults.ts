@@ -32,7 +32,8 @@ watchdog.unref?.()
 if (process.argv[2] === '--hold') {
   const { Database } = (await import('bun:sqlite')) as { Database: new (file: string) => { exec(sql: string): unknown; close(): unknown } }
   const db = new Database(process.argv[3]!)
-  db.exec('PRAGMA busy_timeout = 5000; BEGIN IMMEDIATE')
+  const mode = process.argv[5] === 'EXCLUSIVE' ? 'EXCLUSIVE' : 'IMMEDIATE'
+  db.exec(`PRAGMA busy_timeout = 5000; BEGIN ${mode}`)
   console.log('holding')
   await new Promise(resolve => setTimeout(resolve, Number(process.argv[4])))
   db.exec('COMMIT')
@@ -68,7 +69,7 @@ async function scene(label: string): Promise<{ world: LaneWorld; holder: Lane; p
   return { world, holder, plain, strict, store: join(world.root, ...STORE), edit, endRuns: () => runs.forEach(run => run.abort()) }
 }
 const asideFiles = (world: LaneWorld): string[] => readdirSync(join(world.root, '.mercury')).filter(name => name.includes('project-leases') && !STORAGE_NAMES.has(name))
-const tellsOfLoss = (text: string): boolean => /set aside|leases? (it held )?(is|are|were) gone|take (its|their|your|the) leases again|lease_take/i.test(text)
+const tellsOfLoss = (text: string): boolean => /set aside|leases? (it held )?(is|are|were) gone|take (its|their|your|the) leases again/i.test(text)
 
 try {
   check('src/crew/leases/door.ts is there to launch a strict lane with', door !== null, 'the door is absent')
@@ -108,20 +109,25 @@ try {
     const { world, plain, store, edit, endRuns } = await scene('busy')
     const hold = spawn(process.execPath, [import.meta.filename, '--hold', store, '1500'], { stdio: ['ignore', 'pipe', 'inherit'] })
     await once(hold.stdout!, 'data')
+    const closed = once(hold, 'close')
     const started = performance.now()
     const waited = await edit(plain, 'open/file.ts')
     const took = performance.now() - started
-    await once(hold, 'close')
-    check('a write that meets a busy store waits for it and lands', !waited.isError && world.get('open/file.ts').includes("'lane-b'"), `after ${Math.round(took)} ms: ${waited.text.slice(0, 300)}`)
+    await closed
+    check('a write that meets a busy store waits for it and lands', !waited.isError && took >= 1000 && world.get('open/file.ts').includes("'lane-b'"), `after ${Math.round(took)} ms: ${waited.text.slice(0, 300)}`)
     check('a busy store is never set aside as damage, and the lease it holds still refuses', asideFiles(world).length === 0 && (await edit(plain, 'held/file.ts')).isError, `files beside the store: ${readdirSync(join(world.root, '.mercury')).join(' ')}`)
-    const long = spawn(process.execPath, [import.meta.filename, '--hold', store, '9000'], { stdio: ['ignore', 'pipe', 'inherit'] })
-    await once(long.stdout!, 'data')
-    const longStarted = performance.now()
-    const patient = await edit(plain, 'held/file.ts')
-    const longTook = performance.now() - longStarted
-    check('a store held for a long time never lets a write through unchecked: the write is refused, as busy and to be tried again, or as leased', patient.isError && (/busy|try again|retry/i.test(patient.text) || patient.text.includes('lane-a')) && asideFiles(world).length === 0, `after ${Math.round(longTook)} ms: ${patient.text.slice(0, 300)}`)
-    long.kill('SIGKILL')
-    await once(long, 'close')
+    for (const [mode, label] of [['IMMEDIATE', 'a write lock held past the wait'], ['EXCLUSIVE', 'an exclusive lock held past the wait']] as const) {
+      const long = spawn(process.execPath, [import.meta.filename, '--hold', store, '9000', mode], { stdio: ['ignore', 'pipe', 'inherit'] })
+      await once(long.stdout!, 'data')
+      const longClosed = once(long, 'close')
+      const beforeLong = world.get('open/file.ts')
+      const longStarted = performance.now()
+      const patient = await edit(plain, 'open/file.ts')
+      const longTook = performance.now() - longStarted
+      check(`${label} never lets a write through unchecked: the write waits, is refused as store_busy, writes nothing, and sets nothing aside`, patient.isError && longTook >= 2500 && /stayed locked by another process/i.test(patient.text) && /write again/i.test(patient.text) && world.get('open/file.ts') === beforeLong && asideFiles(world).length === 0, `after ${Math.round(longTook)} ms: ${patient.text.slice(0, 300)}`)
+      long.kill('SIGKILL')
+      await longClosed
+    }
     const afterwards = await edit(plain, 'open/file.ts')
     check('once the other process is gone writes go on', !afterwards.isError, afterwards.text.slice(0, 300))
     endRuns()
