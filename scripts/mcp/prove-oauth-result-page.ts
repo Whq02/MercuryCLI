@@ -95,7 +95,7 @@ const base = `http://127.0.0.1:${authority.port}`
 const HOST = `127.0.0.1:${authority.port}`
 
 type Attempt = { name: string; callback: string; state: string; outcome: { said: string } }
-let begin: ((name: string, signal?: AbortSignal) => Promise<Attempt>) | undefined
+let begin: ((name: string, signal?: AbortSignal, onPort?: number) => Promise<Attempt>) | undefined
 let render: typeof import('../../src/platform/network/signInPage.ts').renderSignInPage | undefined
 try {
   render = (await import('../../src/platform/network/signInPage.ts')).renderSignInPage
@@ -104,8 +104,8 @@ try {
 }
 try {
   const { performMCPOAuthFlow } = await import('../../src/integrations/mcp/auth.ts')
-  begin = async (name, signal) => {
-    const port = await freePort()
+  begin = async (name, signal, onPort) => {
+    const port = onPort ?? (await freePort())
     const outcome = { said: 'waiting' }
     let address = ''
     performMCPOAuthFlow(name, { type: 'http', url: `${base}/mcp`, oauth: { callbackPort: port } } as never, (url: string) => { address = url }, signal, { skipBrowserOpen: true }).then(() => { outcome.said = 'signed in' }, (error: Error) => { outcome.said = error.message })
@@ -224,6 +224,20 @@ if (begin !== undefined) {
     const page = await tab
     check('the exchange finished and stored the tokens: the tab says so, 410, and not connected', asking && page.status === 410 && titleOf(page) === 'Sign-in ended - linear - Mercury' && rowOf(page, 'Effect') === 'Credentials were saved by this request' && rowOf(page, 'Terminal') === 'Cancelled in terminal after exchange started; credentials were saved' && wordsOf(page).includes('Close this tab and run /mcp in Mercury to verify or sign out.') && !/Connected|is connected/.test(wordsOf(page)) && ours(page, attempt).length === 0, `${page.status} ${titleOf(page)} | ${rowOf(page, 'Effect')} | ${rowOf(page, 'Terminal')} | ${ours(page, attempt).join('; ')}`)
     check('once its last page is read the listener is gone', await gone(attempt))
+  }
+
+  console.log('\n[7] a second sign-in on the same configured port, begun at once after a cancel')
+  {
+    const cancel = new AbortController()
+    const cancelled = await begin('linear', cancel.signal)
+    const port = Number(new URL(cancelled.callback).port)
+    await asked599(hit(cancelled, { code: 'forged-code', state: 'not-this-attempt' }), { redirect: 'manual' })
+    cancel.abort()
+    const stop = new AbortController()
+    const retried = await begin('linear', stop.signal, port)
+    check('it binds the port and reaches the authorization page, though the cancelled one left a redirect nobody fetched', retried.state !== '' && retried.outcome.said === 'waiting', `${retried.outcome.said}`)
+    stop.abort()
+    await until(() => retried.outcome.said !== 'waiting')
   }
 
   if (process.platform !== 'win32') {

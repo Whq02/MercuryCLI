@@ -105,6 +105,7 @@ type Road = {
   words: boolean
   retries: boolean
   stores: boolean
+  fixedPort?: boolean
   begin: (flow?: Record<string, unknown>) => Promise<Attempt>
   stored: () => boolean
   forget: () => void
@@ -114,9 +115,9 @@ type Handles = { authorizeUrl: string; result: Promise<unknown>; cancel: (reason
 async function attemptOf(handles: Handles, path: string, stateless = false): Promise<Attempt> {
   const outcome = { said: 'waiting' }
   handles.result.then(() => { outcome.said = 'signed in' }, (error: Error) => { outcome.said = error.message })
-  await until(() => handles.boundLoopbackPort() !== undefined && handles.authorizeUrl !== '')
+  await until(() => handles.boundLoopbackPort() !== undefined && handles.authorizeUrl !== '', 1_500)
   return {
-    callback: `http://127.0.0.1:${handles.boundLoopbackPort()}${path}`,
+    callback: `http://127.0.0.1:${handles.boundLoopbackPort() ?? 0}${path}`,
     state: stateless ? null : new URL(handles.authorizeUrl).searchParams.get('state'),
     outcome,
     cancel: () => handles.cancel('cancelled in the terminal'),
@@ -151,8 +152,8 @@ try {
       },
     },
     { name: 'Devin', authority: 'Devin', words: false, retries: true, stores: true, stored: () => devin.readDevinSignIn() !== undefined, forget: () => devin.disconnectDevinSignIn(), begin: () => attemptOf(devin.beginDevinConnect({ skipBrowserOpen: true }), '/callback') },
-    { name: 'Google Gemini', authority: 'Google', words: true, retries: false, stores: true, stored: () => gemini.geminiOauthConnected(), forget: () => gemini.disconnectGeminiOauth(), begin: () => attemptOf(gemini.beginGeminiBrowserConnect({ skipBrowserOpen: true, loopbackPort: 0 }), '/oauth2/callback') },
-    { name: 'OpenAI', authority: 'OpenAI', words: true, retries: false, stores: true, stored: () => openai.subscriptionConnected(), forget: () => openai.disconnectOpenaiSubscription(), begin: () => attemptOf(openai.beginOpenaiBrowserConnect({ skipBrowserOpen: true, loopbackPort: 0 }), '/auth/callback') },
+    { name: 'Google Gemini', authority: 'Google', words: true, retries: false, stores: true, fixedPort: true, stored: () => gemini.geminiOauthConnected(), forget: () => gemini.disconnectGeminiOauth(), begin: flow => attemptOf(gemini.beginGeminiBrowserConnect({ skipBrowserOpen: true, loopbackPort: 0, ...flow }), '/oauth2/callback') },
+    { name: 'OpenAI', authority: 'OpenAI', words: true, retries: false, stores: true, fixedPort: true, stored: () => openai.subscriptionConnected(), forget: () => openai.disconnectOpenaiSubscription(), begin: flow => attemptOf(openai.beginOpenaiBrowserConnect({ skipBrowserOpen: true, loopbackPort: 0, ...flow }), '/auth/callback') },
     { name: 'OpenRouter', authority: 'OpenRouter', words: false, retries: true, stores: true, stored: () => openrouter.readMintedOpenrouterKey() !== undefined, forget: () => openrouter.disconnectOpenrouterOauthKey(), begin: () => attemptOf(openrouter.beginOpenrouterConnect({ skipBrowserOpen: true }), '/auth/callback', true) },
   )
 } catch (error) {
@@ -310,6 +311,31 @@ for (const road of roads) {
     } else {
       check('closed in the terminal while the exchange ran: the waiting tab is shown the sign-in-ended page, 410, on this listener', asking && page.status === 410 && titleOf(page) === `Sign-in ended - ${road.name} - Mercury` && rowOf(page, 'Effect') === 'No credentials were changed by this request' && page.hops.length === 1 && page.headers.get('connection') === 'close' && ours(page, attempt).length === 0, `${page.status} ${titleOf(page)} | ${JSON.stringify(page.hops.map(hop => `${hop.status} ${hop.location}`))} | ${ours(page, attempt).join('; ')}`)
     }
+    road.forget()
+  }
+
+  if (road.fixedPort === true) {
+    const cancelled = await road.begin()
+    const port = new URL(cancelled.callback).port
+    const gate = hold()
+    const tab = visitAsTab(genuine(cancelled, 'held-code'))
+    const asking = await gate.started
+    cancelled.cancel()
+    const issues: string[] = []
+    const retried = await road.begin({ loopbackPort: Number(port), onListenerIssue: (message: string) => { issues.push(message) } })
+    check('a second sign-in begun at once after a cancel during the exchange binds the same port', asking && issues.length === 0 && new URL(retried.callback).port === port, `asked=${asking} port ${port} then ${new URL(retried.callback).port} | ${issues.join(' | ')}`)
+    gate.release()
+    const page = await tab
+    check('the tab that was waiting on the cancelled sign-in is still shown that it ended, and never connected', page.status === 410 && titleOf(page) === `Sign-in ended - ${road.name} - Mercury` && !/Connected|is connected/.test(wordsOf(page)), `${page.status} ${titleOf(page)}`)
+    retried.cancel()
+
+    const unfetched = await road.begin({ loopbackPort: Number(port) })
+    await networkFetch(hit(unfetched, { code: 'forged-code', state: 'not-this-attempt' }), { redirect: 'manual' })
+    unfetched.cancel()
+    const again: string[] = []
+    const rebound = await road.begin({ loopbackPort: Number(port), onListenerIssue: (message: string) => { again.push(message) } })
+    check('and after a cancel that left a redirect nobody fetched', again.length === 0 && new URL(rebound.callback).port === port, `port ${port} then ${new URL(rebound.callback).port} | ${again.join(' | ')}`)
+    rebound.cancel()
     road.forget()
   }
 

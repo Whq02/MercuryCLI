@@ -802,7 +802,8 @@ function runGoogleLoopbackConnect(road: GoogleLoopbackRoad, opts: GeminiConnectO
     cancel(reason?: string): void {
       if (exchangeInFlight) cancelledMidExchange = true
       done = true
-      closeListener()
+      answers.release()
+      server = undefined
       doFail(new Error(reason ?? 'gemini connect cancelled'))
     },
     boundLoopbackPort(): number | undefined {

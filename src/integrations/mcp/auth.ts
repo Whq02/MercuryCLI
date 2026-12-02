@@ -768,7 +768,7 @@ export async function performMCPOAuthFlow(
     if (onAbort && abortSignal) abortSignal.removeEventListener('abort', onAbort)
   }
   const cleanup = (): void => {
-    closeServer()
+    tab?.release()
     stopWaiting()
   }
 
@@ -809,7 +809,8 @@ export async function performMCPOAuthFlow(
         const description = query.get('error_description')
         const errorUri = query.get('error_uri')
         settle(() => {
-          cleanup()
+          closeServer()
+          stopWaiting()
           reject(
             new Error(
               `OAuth error: ${error}${description ? ` — ${description}` : ''}${errorUri ? ` (${errorUri})` : ''}`,
