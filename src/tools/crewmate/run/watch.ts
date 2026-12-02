@@ -182,10 +182,18 @@ export function callModelOf(run: CrewmateRun, { deps, agentId, strictTool }: { d
             if (refusedAs !== null) break
           }
           if (message.type === 'assistant' || message.type === 'stream_event') produced = true
-          if (choice.refused !== null && (message.type === 'stream_event' || (message.type === 'assistant' && message.isApiErrorMessage !== true))) {
-            noteNamedRefusal(choice.refused.route, choice.refused.model, choice.refused.words)
-            choice.refused = null
+          if (choice.refused !== null && forced !== null) {
+            const { route, model, words } = choice.refused
+            if (message.type === 'stream_event' || (message.type === 'assistant' && message.isApiErrorMessage !== true)) {
+              noteNamedRefusal(route, model, words)
+              forced.settled({ forced: false, route, why: `the provider refused the named tool choice (${words}); the request was sent once more without it` })
+              choice.refused = null
+            } else if (message.type === 'assistant' && !request.signal.aborted) {
+              forced.settled({ forced: false, route, why: `the provider refused the request with the named tool choice (${words}) and again without it (${extractTextContent(message.message.content, '\n').trim()})` })
+              choice.refused = null
+            }
           }
+          if (forced !== null && request !== asked && message.type === 'assistant' && message.overflowSignal !== undefined) run.forcedTool = forced
           yield message
         }
       } catch (error) {
@@ -198,7 +206,7 @@ export function callModelOf(run: CrewmateRun, { deps, agentId, strictTool }: { d
       if (refusedAs !== null && choice.named !== null && forced !== null && !request.signal.aborted) {
         logForDebugging(`runAgent: ${agentId} named tool choice refused on ${choice.named.model} — the request is sent once more without it`, { level: 'warn' })
         choice.refused = { route: choice.named.route, model: choice.named.model, words: refusedAs }
-        forced.settled({ forced: false, route: choice.named.route, why: `the provider refused the named tool choice (${refusedAs}); the request was sent once more without it` })
+        forced.settled({ forced: false, route: choice.named.route, why: `the provider refused the request with the named tool choice (${refusedAs}); the request sent once more without it was not answered` })
         choice.named = null
         request = asked
         continue
