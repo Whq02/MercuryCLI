@@ -27,7 +27,7 @@ async function keepLaneRef(facts: WorktreeFacts, laneId: string, laneTip: string
 export async function captureLane(facts: WorktreeFacts, laneId: string): Promise<Captured | CaptureRefusal> {
   const unmerged = await unmergedPaths(facts.root)
   if (unmerged.length > 0) {
-    return { reason: 'conflicts', paths: unmerged, words: `${unmerged.length} file${unmerged.length === 1 ? '' : 's'} in the lane's worktree still hold an unresolved conflict` }
+    return { reason: 'conflicts', paths: unmerged, words: `${unmerged.length} file${unmerged.length === 1 ? ' in the lane\'s worktree still holds' : 's in the lane\'s worktree still hold'} an unresolved conflict` }
   }
   const baseline = await readWorktreeBaseline(facts.root)
   const baseTree = baseline === null || (await commitOf(facts.root, baseline)) === null ? null : await treeOf(facts.root, baseline)

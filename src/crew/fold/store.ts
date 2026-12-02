@@ -28,13 +28,7 @@ export type PublishFacts = {
   installed?: string
 }
 
-export type LaneState = {
-  gitDir: string
-  head: string
-  branch: string | null
-  whole: string
-  keptIndex: string
-}
+export type LaneState = { whole: string; keptIndex: string }
 
 export type FoldRecord = {
   request: FoldRequest & { worktreePath: string }
@@ -49,7 +43,9 @@ export type FoldRecord = {
   candidate?: string
   stage?: FoldStage
   verification?: FoldVerification
+  home?: { branch: string | null; head: string }
   lane?: LaneState
+  handover?: { targetHead: string; kept?: string }
   publish?: PublishFacts
   reconciled?: boolean
   recoveries?: number

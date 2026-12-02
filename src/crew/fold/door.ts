@@ -1,3 +1,5 @@
+import { passedOverAs } from '../../platform/errors/passedOver.js'
+import { readWorktreeTarget } from '../../platform/git/worktree/baseline.js'
 import { getInitialSettings } from '../../platform/settings/settings.js'
 import { noteCrewWorktreeFold } from '../crewmates/crewWorktreeReminder.js'
 import { DEFAULT_VERIFY_LIMIT_MS, type FoldPorts, type FoldRequest, type FoldVerdict } from './contracts.js'
@@ -39,6 +41,7 @@ export type FinishedLane = { agentId: string; worktreePath: string; completed: b
 
 export async function foldFinishedLane(lane: FinishedLane, ports: FoldPorts = {}): Promise<FoldVerdict | null> {
   if (!lane.completed || !foldAsked(lane.mergeBack)) return null
+  if (lane.mergeBack === undefined && (await readWorktreeTarget(lane.worktreePath).catch(passedOverAs(null))) === null) return null
   const verdict = await foldWithSettings(
     { worktreePath: lane.worktreePath, ...(lane.leases !== undefined ? { leases: lane.leases } : {}), ...(lane.name !== undefined ? { name: lane.name } : {}) },
     ports,
