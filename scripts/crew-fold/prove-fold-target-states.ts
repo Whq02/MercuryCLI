@@ -137,15 +137,11 @@ try {
     const before = { head: rig.head(), files: rig.files() }
     writeFileSync(join(rig.root, '.git', 'index.lock'), '')
     const run = await rig.fold(lane)
-    const landed = run.verdict?.status === 'landed'
-    check('the fold either lands or is set aside as target_busy; it never half-moves', landed ? rig.head() === run.verdict?.commitSha && existsSync(join(rig.root, 'lanes/waiting.txt')) : run.verdict?.reason === 'target_busy' && rig.head() === before.head && differing(before.files, rig.files()).length === 0 && rig.laneBranches().includes('mercury/lane/waiting'), `${JSON.stringify(run.verdict)}; ref ${before.head} -> ${rig.head()}; files that differ: ${differing(before.files, rig.files()).join(', ') || 'none'}`)
-    if (!landed) {
-      check('a lock the fold did not take is left for its owner', existsSync(join(rig.root, '.git', 'index.lock')), 'the fold removed an index.lock it did not create')
-      writeFileSync(join(rig.root, '.git', 'index.lock'), '')
-      removeScratch(join(rig.root, '.git', 'index.lock'))
-      const again = await rig.fold(lane)
-      check('once the lock is gone the same lane lands', again.verdict?.status === 'landed' && rig.status() === '', JSON.stringify(again.verdict))
-    }
+    check('a foreign index.lock sets the fold aside as target_busy without touching the target', run.verdict?.status === 'set_aside' && run.verdict.reason === 'target_busy' && rig.head() === before.head && differing(before.files, rig.files()).length === 0 && rig.laneBranches().includes('mercury/lane/waiting'), `${JSON.stringify(run.verdict)}; ref ${before.head} -> ${rig.head()}; files that differ: ${differing(before.files, rig.files()).join(', ') || 'none'}`)
+    check('a lock the fold did not take is left for its owner', existsSync(join(rig.root, '.git', 'index.lock')), 'the fold removed an index.lock it did not create')
+    removeScratch(join(rig.root, '.git', 'index.lock'))
+    const again = await rig.fold(lane)
+    check('once the lock is gone the same lane lands', again.verdict?.status === 'landed' && rig.status() === '', JSON.stringify(again.verdict))
   }
 
   console.log('\n── what a lane can carry ──')
