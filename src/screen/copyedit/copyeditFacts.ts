@@ -2,7 +2,7 @@ import { conversationIdHere } from '../../engine/connector/focusedConnector.js'
 import { getGlobalConfig } from '../../platform/settings/config.js'
 import type { CopyeditEngineRow } from '../../tools/copyedit/engine.js'
 import { locateCopyeditFile, type CopyeditFilePlace, type CopyeditFileState } from '../../tools/copyedit/engines/local/files.js'
-import { bestCopyeditFit, copyeditFit, readCopyeditMachine, type CopyeditFit, type CopyeditMachine } from '../../tools/copyedit/engines/local/fit.js'
+import { bestCopyeditFit, copyeditFit, copyeditOnCpu, readCopyeditMachine, type CopyeditFit, type CopyeditMachine } from '../../tools/copyedit/engines/local/fit.js'
 import { COPYEDIT_ROWS } from '../../tools/copyedit/engines/table.js'
 import { copyeditSwitchOf } from '../../tools/copyedit/session.js'
 
@@ -15,12 +15,13 @@ export interface CopyeditRowFacts {
 
 export interface CopyeditFacts {
   machine: CopyeditMachine
+  slow: boolean
   on: string | undefined
   remembered: string | undefined
   rows: CopyeditRowFacts[]
 }
 
-export interface CopyeditFactsIo {
+interface CopyeditFactsIo {
   rows?: readonly CopyeditEngineRow[]
   machine?: CopyeditMachine
   bank?: string
@@ -35,6 +36,7 @@ export async function readCopyeditFacts(io: CopyeditFactsIo = {}): Promise<Copye
   const best = bestCopyeditFit(rows, machine)
   return {
     machine,
+    slow: rows.length > 0 && rows.every(row => copyeditOnCpu(row, machine)),
     on: 'on' in io ? io.on : copyeditSwitchOf(conversationIdHere()),
     remembered: 'remembered' in io ? io.remembered : getGlobalConfig().copyeditEngine,
     rows: rows.map(row => {

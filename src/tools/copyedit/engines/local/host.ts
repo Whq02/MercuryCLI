@@ -11,7 +11,7 @@ import { readRecord, startService, stopService, waitForReady } from '../../../en
 import type { CopyeditEngine, CopyeditEngineRow, CopyeditReply } from '../../engine.js'
 import { proseParts } from '../../prose.js'
 import { copyeditFilePath, copyeditFileRefusal, locateCopyeditFile } from './files.js'
-import { COPYEDIT_WINDOW, copyeditFit, copyeditNeededBytes, readCopyeditMachine, type CopyeditMachine } from './fit.js'
+import { COPYEDIT_WINDOW, copyeditFit, copyeditNeededBytes, copyeditOnCpu, readCopyeditMachine, type CopyeditMachine } from './fit.js'
 
 export interface CopyeditHostIo extends GgufServerIo {
   machine?: CopyeditMachine
@@ -63,7 +63,8 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
 
   const start = async (signal: AbortSignal): Promise<Served | Refusal> => {
     if (served !== undefined) return served
-    const fit = copyeditFit(row, io.machine ?? (await readCopyeditMachine()))
+    const machine = io.machine ?? (await readCopyeditMachine())
+    const fit = copyeditFit(row, machine)
     if (!fit.fits) return { sentence: fit.sentence }
     const place = locateCopyeditFile(row, io.bank)
     const refusal = copyeditFileRefusal(row, place)
@@ -84,7 +85,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
     const spec: ServiceSpec = {
       name: 'copyedit-' + String(getSessionId()).slice(0, 8),
       command,
-      args: [...(io.serverArgs ?? []), '-m', copyeditFilePath(row, place.folder), '-c', String(COPYEDIT_WINDOW), '-np', '1', '-ngl', '99', '--host', '127.0.0.1', '--port', String(port), ...row.recipe.serverArgs],
+      args: [...(io.serverArgs ?? []), '-m', copyeditFilePath(row, place.folder), '-c', String(COPYEDIT_WINDOW), '-np', '1', ...(copyeditOnCpu(row, machine) ? ['-ngl', '0', '--no-repack'] : ['-ngl', '99']), '--host', '127.0.0.1', '--port', String(port)],
       cwd: io.cwd ?? getCwd(),
       lifecycle: 'session',
       readiness: [{ kind: 'http', url: root + '/health' }],

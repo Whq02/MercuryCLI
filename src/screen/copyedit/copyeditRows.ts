@@ -5,14 +5,15 @@ import { copyeditFilePath } from '../../tools/copyedit/engines/local/files.js'
 import { displayWidth, padTo } from '../theme/glyphs.js'
 import type { CopyeditFacts, CopyeditRowFacts } from './copyeditFacts.js'
 
-export type CopyeditCellTone = 'faint' | 'warn' | 'info'
-export interface CopyeditCell {
+interface CopyeditCell {
   text: string
-  tone: CopyeditCellTone
+  tone: 'faint' | 'warn' | 'info'
 }
 
 export const COPYEDIT_WORDS = {
   local: 'Your text is rewritten on this machine. Nothing is sent anywhere.',
+  slow: 'No GPU on this machine can hold an engine: a rewrite will be slow here.',
+  paraphrase: "For this machine there is /paraphrase, which rewrites on Scribbr's site: enable paraphrase in /extensions (press space on paraphrase), then use /paraphrase.",
   off: 'Off',
   offWords: 'turn Copyedit off',
   footer: '↑↓ select · ↵ pick · esc closes',
@@ -55,7 +56,7 @@ export function copyeditCells(facts: CopyeditFacts, row: CopyeditRowFacts, width
   return cells.map(cell => ({ text: padTo(cell.text, cell.width), tone: cell.tone }))
 }
 
-export function copyeditFolder(row: CopyeditRowFacts): string {
+function copyeditFolder(row: CopyeditRowFacts): string {
   return dirname(copyeditFilePath(row.row, row.place.folder))
 }
 
@@ -72,5 +73,5 @@ export function copyeditAskWords(row: CopyeditRowFacts): string {
 
 export function copyeditLanding(facts: CopyeditFacts): number {
   const at = (id: string | undefined): number => (id === undefined ? -1 : facts.rows.findIndex(candidate => candidate.row.id === id))
-  return Math.max(0, [at(facts.on), at(facts.remembered), facts.rows.findIndex(candidate => candidate.best)].find(index => index >= 0) ?? 0)
+  return [at(facts.on), at(facts.remembered), facts.rows.findIndex(candidate => candidate.best), facts.rows.findLastIndex(candidate => candidate.fit.fits)].find(index => index >= 0) ?? 0
 }
