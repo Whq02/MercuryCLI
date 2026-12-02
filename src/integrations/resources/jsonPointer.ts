@@ -4,6 +4,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 type PointerRead = { found: true; value: unknown } | { found: false; stoppedAt: string; fieldsThere: string[] }
 
 const ARRAY_INDEX = /^(0|[1-9]\d*)$/
+const TOKEN_SEPARATOR = '/'
 
 function tokenOf(segment: string): string {
   let decoded = segment
@@ -20,11 +21,11 @@ export function fieldsOf(node: unknown): string[] {
   return isRecord(node) ? Object.keys(node) : []
 }
 
-export function readPointer(root: unknown, path: string): PointerRead {
+export function readPointer(root: unknown, pointer: string): PointerRead {
   let node = root
   const walked: string[] = []
-  for (const token of path === '' ? [] : path.split('/').map(tokenOf)) {
-    const here = walked.join('/')
+  for (const token of pointer === '' ? [] : pointer.split(TOKEN_SEPARATOR).map(tokenOf)) {
+    const here = walked.join(TOKEN_SEPARATOR)
     if (Array.isArray(node)) {
       if (!ARRAY_INDEX.test(token) || Number(token) >= node.length) return { found: false, stoppedAt: here, fieldsThere: fieldsOf(node) }
       node = node[Number(token)]
