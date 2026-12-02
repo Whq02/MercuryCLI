@@ -1,12 +1,12 @@
 import http from 'node:http'
 
-export interface ParaphraseFixtureHit {
+interface ParaphraseFixtureHit {
   text: string
   mode: string
   words: number
 }
 
-export interface ParaphraseFixtureServer {
+interface ParaphraseFixtureServer {
   origin: string
   hits: ParaphraseFixtureHit[]
   headHits: number
