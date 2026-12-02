@@ -259,7 +259,10 @@ These rows carry input only; permission answers use the runner protocol below.
 A `prompt` row can also include `schema`, a JSON Schema object for that turn's
 structured output. For that turn, Mercury binds the `StructuredOutput` tool to
 `schema`, the model replies through the tool, and the `outcome` row returns
-the validated object in `structured`. A prompt without `schema` uses the
+the validated object in `structured`. A value that differs from one member of an
+enum only by letter case is accepted as that member (`"Done"` becomes `done`),
+while an exact member stays unchanged and an enum whose members differ only by
+case is left alone and refused. A prompt without `schema` uses the
 session's default schema (`--schema` or `initialize.schema`), and a prompt with
 its own `schema` never batches into another prompt's turn. If `schema` is not a
 valid JSON Schema, only that row is rejected and the session continues:

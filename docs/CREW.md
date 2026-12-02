@@ -175,6 +175,244 @@ remove is your decision. One cleanup runs by itself: a crewmate's leftover
 worktree that is at least seven days old and in which nothing would be lost
 (no uncommitted change, and every commit already on a remote) is removed.
 
+### Folding worktrees back
+
+Isolated worktrees can be merged back through the fold queue instead of by hand.
+On a `Crewmate` launch with `isolation: "worktree"`, `merge_back: true` folds
+the finished lane onto the branch it was cut from, and `merge_back: false` keeps
+the worktree even when `fold.auto` is on in `settings.json`. The launch's
+`merge_back` parameter takes precedence over `fold.auto`; with neither set, the
+worktree is kept. A lane cut from a checkout with no branch (detached HEAD, or
+frozen with `worktree_at`) is skipped by `fold.auto`; asked with
+`merge_back: true`, it answers `no_target` with its work captured on
+`mercury/lane/<laneId>`.
+
+In a session worktree started with `EnterWorktree`, `ExitWorktree` with
+`action: "merge"` folds the worktree's commits and uncommitted changes onto the
+branch the session entered from. When the fold lands, the worktree is removed
+and the session returns to its original directory only if the worktree holds
+nothing beyond what was captured; if files or commits appeared after capture (or
+the worktree could not be read), the worktree is kept (`worktreeKept: true`),
+the session stays in it, and the result names what it holds so you can fold
+again. When the fold does not land, nothing moves on the target branch, the
+session stays in the worktree, and the result's verdict says why and what to do
+next.
+
+The queue lives under the repository's `.git` common directory at
+`mercury-fold/queue.sqlite` and runs folds one at a time away from your working
+checkout. Every fold returns a verdict in one of three states:
+
+- `landed`: the target branch advanced by fast-forward or a single merge commit
+  with parents `(target, lane)` (never a squash). A landed crewmate worktree
+  stays on its branch at the landed commit.
+- `set_aside`: the target branch did not move (verification failed or timed out,
+  diagnostics reported errors, conflicts remained, reconciliation failed, a
+  change reached outside leases, the target checkout overlapped or moved, there
+  was no target branch, the lane was unreadable, or the fold was interrupted).
+- `merge_blocked`: a landing path is leased by another holder or carries another
+  lane's unlanded work.
+
+On every verdict except `landed` (`no_target` included), the lane's captured
+commits and uncommitted changes are saved on the lane branch
+`mercury/lane/<laneId>` (an earlier capture is kept as
+`mercury/lane/<laneId>.<sha12>`), and the lane's worktree is put back as it
+stood (a live conflict excepted). To get a set-aside lane's work back, fix what
+the verdict names in the lane's worktree and fold again (through
+`ResumeCrewmate` or `ExitWorktree` with `action: "merge"`), or inspect,
+cherry-pick or merge `mercury/lane/<laneId>` directly with git.
+
+When a lane carries an older copy of a file that the target branch has since
+replaced, that older copy is left out so the target's newer version stands, and
+the verdict says so. If a lane deliberately reverted another lane's commit it
+carried, a plain fold lands the revert while strict leases refuse it as outside
+the lane's leases. When a lane carries another lane's unlanded work, the fold
+stops with `merge_blocked`, naming the lanes it waits on and the call that folds
+it again; when the landing that brings that work lands, its verdict names the
+waiting lane and the call to fold it again. The queue does not re-queue waiting
+lanes automatically.
+
+When `fold.verifyCmd` is set ([SETTINGS.md](SETTINGS.md#fold-queue)), up to
+`fold.batchSize` (default `5`; `1` verifies one lane at a time) waiting lanes
+are merged in order and verified together in a single command run; if a batch
+fails or times out, the queue bisects it, sets the failing lane aside and lands
+the rest. The command's full output is written to
+`mercury-fold/verify/<laneId>.log` under the repository's `.git` common
+directory. The command leads its own process group within
+`fold.verifyTimeoutSeconds` (default `1800`), so child processes it leaves
+running are ended when it exits, times out or is stopped by the session. Any
+file or commit changed in a lane's worktree while verification ran does not land
+and is kept at `refs/mercury-fold/verify/<laneId>`.
+
+For a crewmate fold, the queue reads the lane's observed diagnostics record once
+at the lane's turn for the files that land, as the lane left them; no language
+server is queried and no root is opened. Observed diagnostics apply only when
+the candidate tree is the lane's own files (fast-forward or disjoint merge); a
+line-merged or reconciled candidate, or a batch tip, reports diagnostics as not
+taken. With no `fold.verifyCmd`, clean diagnostics read `diagnostics_clean`
+(never `verified`), an error in a changed file sets the lane aside with reason
+`diagnostics` and lists the files in `paths`, nothing checked reads
+`unverified`, and lanes are judged alone without batching. With
+`fold.verifyCmd`, the command decides (pass, fail or timeout), and the
+`diagnostics`, `checked` and `unchecked` counts ride beside its result. Observed
+diagnostics do not catch breakage in files the lane did not touch, and do not
+apply to an `ExitWorktree` merge of a session worktree.
+
+With `fold.autoReconcile` on (default `true`), a text conflict launches one
+foreground crewmate in the lane's worktree under strict leases on the conflicted
+files alone (without the `Crewmate` tool), handed each conflict's line ranges
+and both sides' changed symbols, and lands its result only through verification.
+Non-text conflicts are not handed to a reconciler. What a reconciler wrote in a
+round that did not land is kept at `refs/mercury-fold/reconcile/<laneId>`. When
+`fold.autoReconcile` is off or reconciliation fails, the conflict stays live in
+the lane's worktree: enter the worktree (`EnterWorktree`), resolve it with `Git`
+(`conflicts` and `resolve`), and fold again with `ExitWorktree`
+`action: "merge"`.
+
+If a Mercury process ends in the middle of a fold, the next session started in
+that repository settles the unfinished fold before its first turn, clears the
+stale lock, preserves the lane's work on its branch and queues a notice
+reporting each verdict. A write a shell program computes while it runs is not
+stopped by a lease; an isolated worktree and the fold's out-of-lease refusal
+cover it.
+
+Limits of the fold queue:
+
+- On Windows, `fold.verifyCmd` has no process group of its own: child processes
+  it leaves behind keep running after a normal exit, and timeout termination
+  follows parent links only. On Unix, `SIGKILL` of Mercury leaves the verify
+  group running, and a child that calls `setsid` outlives it. The session's
+  abort signal stops a running verify command, never a fold waiting its turn in
+  the queue.
+- Between releasing the lane's leases and granting the reconciler's leases,
+  another holder can take a conflicted path; a directory lease is released whole
+  for the reconciler round.
+- If capture is refused (unmerged paths in the lane or a nested git repository),
+  the worktree is left untouched and no new ref is created; the lane's work
+  remains where it was.
+- The reconciler receives each conflict's line ranges and both sides' changed
+  symbols, without structural conflict entities.
+- A reconciler round has no timer of its own: it ends when the crewmate finishes
+  or the session stops it.
+- Bisecting a batch that hangs can spend several `fold.verifyTimeoutSeconds`
+  limits before isolating the hanging lane.
+- A landing does not ask waiting lanes again; it names them and the call that
+  folds them again.
+- On git older than 2.38, line merges run per file without rename awareness.
+- A waiting `ExitWorktree` merge shows its queue position only where a seat-wait
+  channel is attached, which the main session does not have.
+- After a set-aside or blocked crewmate fold, the lane keeps its leases; folding
+  its worktree from the main session through `ExitWorktree` is refused as leased
+  elsewhere until those leases are released.
+
+### Structured results
+
+A crewmate ends its work by calling `StructuredOutput` once; the caller gets
+its prose report and a checked result. With no custom schema, the result is the
+built-in outcome (`outcome` as `done`, `partial` or `blocked`; `summary`;
+`findings`; `unresolved`; `checks`; and `recommendedNextAction`).
+
+`output_schema` on the `Crewmate` call, or `outputSchema` in an agent
+definition file, replaces the built-in outcome; the call's schema takes
+precedence. A schema passed on the call takes the call's `schema_mode`, or
+`strict` when the call names none; an agent file's `schemaMode` applies to that
+file's own `outputSchema` and to the built-in outcome, never to a schema the
+caller passes. `strict` fails the launch when no conforming call arrives after
+two repair turns; `permissive` returns the prose with status `missing` or
+`invalid`.
+
+Every run yields: a resumed or woken crewmate calls `StructuredOutput` again
+when its new work is done. A run that ends with no conforming call is asked
+again, at most twice; under the built-in outcome, repair turns run only when
+the run used a tool and the crewmate is not parked on a wait. The last repair
+ask names the tool in the request where the provider and model allow it. A
+repair turn changes the outcome and never the report.
+
+The report is the crewmate's own words in its last response; a crewmate that
+wrote none is reported by its outcome's `summary`, and one with neither falls
+back to any provider road notes of that response (for the caller and
+`?child=report`), else narration promoted from earlier in the stretch.
+
+A value that differs from one member of an enum only by letter case is taken as
+that member (`"Done"` becomes `done`); an exact member is unchanged; an enum
+whose members differ only by case is left alone and the value is refused. The
+same rule applies to a main session's `--schema`
+([AUTOMATION.md](AUTOMATION.md)).
+
+The checked result is written beside the transcript as `<agentId>.json`. One
+field of it is read with `mercury://agent/<id>/<json-pointer>`, rooted at the
+checked data: `mercury://agent/<id>/summary`,
+`mercury://agent/<id>/findings/0`, and `mercury://agent/<id>/` for all of it.
+Every such read states in its summary line the status (`valid`, `repaired`,
+`missing` or `invalid`), whose contract it was and the route; when a later run
+yielded no conforming result, it also states when the kept outcome was accepted
+and how the latest run ended. `repair`, `road` and `run` are top-level fields
+of the file itself, read as a file. `mercury://agent/<id>?child=report` stays
+the prose report. A one-shot crewmate's result ends with one line naming
+`mercury://agent/<id>/<json-pointer>` when a typed result was written.
+
+In `<agentId>.json`, `road` names the engine that answered: the launch model,
+or the backup engine (`engine.backups`) that took the turn, on whichever road
+it runs on. `repair.finalTurn` states whether the last ask forced the tool
+choice, and when it did not, why: the road or model cannot be made to; the
+provider refused the named choice and answered without it (remembered for that
+route and model for the process); the provider refused the request with the
+choice and again without it; or the request sent again was not answered.
+
+On a Claude model that supports structured outputs on the Anthropic road, the
+call's arguments are constrained by the provider; elsewhere Mercury checks them
+itself. A provider that refuses the strict-arguments flag or a forced tool
+choice costs one extra request and never fails a crewmate.
+
+On screen, a default crewmate's built-in outcome is drawn as its close note
+(`close note — …`, with no `StructuredOutput` tool row); a `mercury-scout`
+crewmate, and any crewmate launched with change receipts off
+(`MERCURY_CHANGE_RECEIPTS=0`), draws nothing for the outcome, and when such a
+crewmate wrote no prose of its own its `summary` is drawn as its answer. Which
+of the two applies is decided once when the crewmate is launched and stored in
+its sidecar. A custom schema keeps its tool row.
+
+Other session-wide behaviour that rides with structured results:
+
+- A crewmate's report and its hook `answer` join a response's blocks across
+  record rows, including with no contract.
+- An operator turn typed after a tool round that ended there is carried across
+  a compaction fold in every session.
+- Provider-synthesised notes (unavailable model list, cut or filtered response,
+  or a tool call the road refused) are left out of a crewmate's hook `answer`
+  while staying readable to the caller and `?child=report` when nothing else is
+  present.
+- `crewmate.end` reports `failed` for a run that ended on a provider error row
+  or a loop stop ([HOOKS.md](HOOKS.md#events)).
+- On the Meta road, a closing turn carries `auto` as its tool choice.
+
+Limits of structured results:
+
+- A crewmate that reaches its turn limit cannot yield: where the closing turn
+  carries no tools it can call no tool, and where the closing turn carries
+  `auto` (Z.AI, Devin, Meta) the call is cut unrun and the result file records
+  `invalid` with the turn-limit cut as its issues.
+- A crash or runner restart between an accepted `StructuredOutput` call and the
+  end of teardown leaves no `<agentId>.json` file.
+- `run.ended` has three values; a launch paused at a usage limit reads `failed`
+  there.
+- Automatic resend without a forced tool choice fires only when the provider
+  refusal is classified as `invalid_request` or a generic 4xx status other than
+  401 and 429; refusals classified otherwise are not resent.
+- Keeping a forced tool choice across retries applies to context overflow
+  alone: continuations after a stream fault and nudges after an empty reply
+  inside a forced last turn send recovery requests without naming the tool,
+  while the file still records `forced: true` for the turn's initial request.
+- Strict argument constraints are sent on the Anthropic road only.
+- A sidecar written before this build carries no drawing choice and falls back
+  to the viewing session's rule.
+- An image-refusal retry or an active `Checkpoint` settle warning can still ask
+  `turn.answer` twice in one stretch.
+- A run that did not complete keeps narration ahead of the outcome's summary in
+  its report.
+- A crewmate that settled on another road and is resumed with a model override
+  onto the Gemini plan sign-in receives its resume message inside the call's
+  result.
+
 ## Stop, resume and usage limits
 
 When a crewmate finishes, its completion notice row in the chat carries the
@@ -221,7 +459,7 @@ or as soon as you log in on another account, with the same model.
 
 ## Messages
 
-SendMessage carries a plain note to a running crewmate by the id its launch
+SendMessage carries a note (and optional typed `payloads`) to a running crewmate by the id its launch
 receipt names or by the name its launch gave it, and from a background
 crewmate to `main`, the agent that launched it. A running receiver reads it
 at its next tool boundary, else at the end of its turn; the main agent
@@ -238,6 +476,76 @@ resumed, consecutive user records are merged on the Anthropic wire while
 resume text stays separate from tool results. A crewmate launched with an output
 schema keeps its StructuredOutput tool on the resumed turn. A name two
 launches carried reaches the newest.
+
+### Typed payloads and observed records
+
+`SendMessage`, `ResumeCrewmate`, `CrewBoard` posts and `Crewmate` launches (where
+records open the brief) accept a `payloads` field: up to 8 typed records, 8 KB
+each and 24 KB together, each written as one JSON object in text
+(`{"schema":1,"kind":…}`). The six kinds are `changed_symbols`, `test_results`,
+`diagnostics`, `lease_handoff`, `merge_verdict` and `cited_source`.
+
+A record an agent writes arrives marked `declared`. Only Mercury marks a record
+`observed`, and an input that sets `origin`, `source` or `agent` is refused. A
+malformed record, an unknown kind or another schema number refuses the whole
+call in words that name the field and the kind's fields, and nothing is sent or
+stored. A record head (`[test_results observed …`) or an `<envelope` tag that a
+model writes in its own text is delivered as `[test_results (prose) observed …`
+and `<(prose) envelope`, and line breaks inside declared fields cannot forge an
+observed record head.
+
+`{"schema":1,"from":"<a crewmate's id or name, self or main>"}` (with an
+optional `kinds` list) passes on the records Mercury observed of that agent's
+work in this run of Mercury, including `cited_source` records (which note when
+the file changed after the citation was taken). Passed-on records arrive still
+marked `observed`, under a line that names the agent. When Mercury holds no
+observed records for that agent (including after a restart, when finished
+crewmates' records remain as text in their result files), the pass-on is
+refused.
+
+A crewmate's result carries the records Mercury observed of its work:
+
+- `changed_symbols`: symbols changed in each file with signatures and line
+  ranges (`L6-10`), compared against the file before the crewmate's first write
+  or against the committed copy (named as `since`).
+- `test_results`: `Test` tool runs with counts, command, pre-run tree digest
+  and each failing test.
+- `diagnostics`: language-server errors for changed files (counting a server
+  report only when it is at least as new as the file) and which changed files
+  had no report.
+- `lease_handoff`: atomic lease transfers.
+- `merge_verdict`: the fold queue's verdict.
+- `cited_source`: lines the report cites as `path:line`, read back by Mercury
+  and attached when the citing agent's own `Read` would be allowed without
+  asking on the real path (otherwise reported as unresolved with the reason,
+  without asking).
+
+Per-kind caps keep records bounded (32 files, 48 symbols per file, 20 failures,
+40 errors, 12 citations of 12 lines), counting whatever is omitted. When a
+crewmate produces more than 8 records, `merge_verdict`, `changed_symbols` and
+`test_results` stay while `lease_handoff` and `cited_source` drop first.
+
+The result's checks line states what stands behind each claimed check:
+`observed`, `failed`, `skipped`, `stale, written after it passed: <files>` when
+the crewmate wrote after the check passed, and `declared, no record` when
+nothing was recorded. Only the latest run of a command is listed, and a failing
+test run outranks an earlier pass while a newer pass supersedes an older
+failure.
+
+Limits of typed payloads and observed records:
+
+- After a restart the observed ledger is empty, so passing on a finished
+  crewmate's records by `from` is refused in the new process.
+- A file changed only through a shell command has no write receipt: it is
+  absent from `changed_symbols` and does not mark a check `stale` (compare the
+  test record's `tree` digest instead).
+- A file changed only through `Structure` apply, `Git` resolve or
+  `NotebookEdit` has no first-write copy and is compared against the committed
+  copy (`since`).
+- In bare mode no language-server write hook runs, so every changed file is
+  compared against the committed copy.
+- Unity bridge test records carry no owner and no tree digest.
+- C files are listed with their sha256 and no parsed symbols.
 
 ## Live crew board
 
@@ -268,6 +576,8 @@ Crewmates can park with a declared wait for another crewmate's post, a file or s
 A read without `since` continues from the seat's cursor, starting at its enrollment. Whole events already handed to its model, through a read or a boundary message, are skipped. The receipt counts those seen events and names the re-read road: `since: 0` or `since: <seq>` deliberately reads them again. Reads return every new event oldest-first.
 
 A `correction` names an earlier event id in `corrects` and appends the replacement words beside the original in its thread. The earlier post stays readable and links to its correction.
+
+A post's `payloads` records are stored with the post and every reader receives them under its text; Crew chat on screen renders the post as before. Only a completed run turns unread posts that name a seat while it wrote its last reply into a wake once the seat parks; after a failed or stopped run, those posts wait for the next resume or a new post. A post that names nobody waits for the seat's next boundary and starts nothing.
 
 ## File leases
 

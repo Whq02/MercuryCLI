@@ -176,6 +176,24 @@ A `by` of `mode` includes a posture that answered an ask on its own; `safety`
 is one of Mercury's own built-in guards (command safety rules, the commit gate, or the path-safety
 check).
 
+For crewmates, `turn.answer`, `turn.end` and `crewmate.end` follow the settled
+report rules:
+
+- `crewmate.end` reports `failed` for a run that ended on a provider error or a
+  loop stop.
+- `answer` is the crewmate's report: the words handed to the caller for that
+  stretch, with a provider road's own notes left out (the model list is
+  unavailable, the provider cut or filtered the response, or a tool call the
+  road refused). A reply holding only such a note asks `turn.answer` with no
+  `answer`; the caller still reads the note.
+- `turn.answer` is asked once for a stretch. A wordless ending that is owed a
+  repair turn does not ask; the repair turn's accepted call asks once, with the
+  outcome's summary (or no `answer` under a caller's schema). A repair turn
+  never asks again where the report already stands. An image-refusal retry or an
+  active `Checkpoint` settle warning can still ask twice in one stretch.
+- When a stretch ends on a provider's error row, `turn.answer` is not asked,
+  and `turn.end` and `crewmate.end` carry that row's words as `answer`.
+
 ## What a hook answers
 
 One shape, every kind, read against the event. A field the event does not

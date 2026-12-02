@@ -196,6 +196,19 @@ The live [crew board](CREW.md#live-crew-board) reads this key from user settings
 | --- | --- |
 | `swarm.enabled` | Master switch for the live crew board; on by default, `false` turns it off. New sessions enroll crewmates by default when the master is on; `/swarm off` turns off enrollment for that session. |
 
+## Fold queue
+
+The [fold queue](CREW.md#folding-worktrees-back) merges finished worktrees back
+onto the branch they were cut from. None of these keys has a row in `/config`.
+
+| Key | What it sets |
+| --- | --- |
+| `fold.auto` | Automatically fold a finished crewmate's isolated worktree back onto the branch it was cut from; `false` by default. A launch's `merge_back` parameter takes precedence; a worktree cut from a detached HEAD or frozen with `worktree_at` is skipped. |
+| `fold.verifyCmd` | Shell command run on the merged tree before the target branch moves. A non-zero exit sets the lane aside on `mercury/lane/<laneId>` with the target branch untouched; when unset, a fold lands without running a command. |
+| `fold.verifyTimeoutSeconds` | Seconds `fold.verifyCmd` may run before it is ended and the lane is set aside; `1`–`86400`, `1800` by default. |
+| `fold.autoReconcile` | On a text conflict, launch one foreground crewmate leased on the conflicted files alone to resolve it, landing only through verification; `true` by default. |
+| `fold.batchSize` | Waiting lanes one fold may merge in order and verify together with a single run of `fold.verifyCmd`; `1`–`16`, `5` by default (`1` verifies one lane at a time). On failure or timeout the queue bisects the batch, sets the failing lane aside and lands the rest. |
+
 ## Permissions
 
 | Key | What it sets |
