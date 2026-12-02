@@ -393,6 +393,7 @@ src/crew/payloads/contracts.ts	CREW_SYMBOL_ACTIONS	process	module	load-time data
 src/crew/payloads/contracts.ts	CREW_SYMBOL_KINDS	process	module	load-time data; no local writer
 src/crew/payloads/contracts.ts	CREW_VERIFICATION_STATES	process	module	load-time data; no local writer
 src/crew/payloads/contracts.ts	KIND_FIELDS	process	module	load-time data; no local writer
+src/crew/payloads/contracts.ts	LEGEND_WORDS	process	module	load-time lookup; no local writer
 src/crew/payloads/contracts.ts	RECORD_HEAD	process	module	load-time lookup; no local writer
 src/crew/payloads/contracts.ts	SIGIL	process	module	load-time data; no local writer
 src/crew/payloads/contracts.ts	STAMPED_KEYS	process	module	load-time lookup; no local writer
