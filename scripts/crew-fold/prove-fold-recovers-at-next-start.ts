@@ -90,7 +90,7 @@ try {
       const lane = rig.lane('running', { 'lanes/running.txt': 'committed by the lane\n' })
       writeFileSync(rig.hookPath, `while [ ! -f ${shPath(join(rig.scratch, 'let-verify-end'))} ]; do sleep 0.05; done\n`)
       const folding = rig.fold(lane)
-      for (let waited = 0; rig.verifyRuns().length === 0 && waited < 20_000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20))
+      while (rig.verifyRuns().length === 0) await new Promise(resolve => setTimeout(resolve, 20))
       const midway = { head: rig.head(), files: rig.files(), laneFiles: rig.files(lane.path) }
       await startSession(world)
       const differs = (a: Map<string, string>, b: Map<string, string>): string[] => [...new Set([...a.keys(), ...b.keys()])].filter(name => a.get(name) !== b.get(name))

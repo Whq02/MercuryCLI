@@ -62,7 +62,7 @@ export interface FoldRun {
 }
 type FoldOptions = { fault?: string; startFile?: string; verifyCmd?: string | null; verifyTimeoutMs?: number; target?: string; leases?: string[]; batchSize?: number; onReady?: () => void; onWaiting?: (waiting: { position?: number }) => void }
 type RaceEntry = LaneSpec | { lane: LaneSpec; options?: Omit<FoldOptions, 'startFile' | 'onReady'> }
-export interface FoldRace {
+interface FoldRace {
   ready: Promise<void>
   go(): void
   runs: Promise<FoldRun[]>
