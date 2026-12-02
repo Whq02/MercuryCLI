@@ -17,6 +17,8 @@ process.env.ZAI_API_KEY = 'fixture-zai-key'
 process.env.MERCURY_ZAI_API_BASE = 'https://zai.fixture.invalid/v4'
 process.env.MOONSHOT_API_KEY = 'fixture-moonshot-key'
 process.env.MERCURY_MOONSHOT_API_BASE = 'https://moonshot.fixture.invalid/v1'
+process.env.META_API_KEY = 'fixture-meta-key'
+process.env.MERCURY_META_API_BASE = 'https://meta.fixture.invalid/v1'
 process.env.GEMINI_API_KEY = 'fixture-gemini-key'
 process.env.MERCURY_GEMINI_API_BASE = 'https://gemini.fixture.invalid/v1beta'
 process.env.MERCURY_STREAM_IDLE_TIMEOUT_MS = '5000'
@@ -139,6 +141,8 @@ const anthropicFrames = (model: string, stop: string): string[] => {
 
 let wire: { chat: string; responses: 'response.completed' | 'response.incomplete'; gemini: string; phase?: 'commentary' | 'final_answer'; silent: boolean; catalogue: 'listed' | 'down' } = { chat: 'tool_calls', responses: 'response.completed', gemini: 'STOP', silent: false, catalogue: 'listed' }
 const sent: Row[] = []
+const FORCED_REFUSAL = 'tool_choice: a forced tool is not supported with this configuration'
+let refusesForced = false
 const noteSent = async (input: unknown, init?: RequestInit): Promise<void> => {
   const text = input instanceof Request ? await input.clone().text() : typeof init?.body === 'string' ? init.body : ''
   if (text.startsWith('{')) sent.push(JSON.parse(text) as Row)
@@ -153,12 +157,13 @@ globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
   }
   if (url.includes('/models')) {
     if (wire.catalogue === 'down') return Response.json({ error: { message: 'the catalogue is down' } }, { status: 503 })
-    const ids = url.includes('openai.fixture') ? ['gpt-5.6-sol'] : url.includes('moonshot.fixture') ? ['kimi-k3', 'kimi-k2.6'] : url.includes('zai.fixture') ? ['glm-5.3'] : ['gemini-4-argon']
+    const ids = url.includes('openai.fixture') ? ['gpt-5.6-sol'] : url.includes('moonshot.fixture') ? ['kimi-k3', 'kimi-k2.6'] : url.includes('zai.fixture') ? ['glm-5.3'] : url.includes('meta.fixture') ? ['muse-fixture-1'] : ['gemini-4-argon']
     return Response.json({ data: ids.map(id => ({ id, supported_reasoning_levels: ['low', 'medium', 'high'], visibility: 'list', supported_in_api: true })) })
   }
   if ((init?.method ?? 'GET').toUpperCase() !== 'POST') return Response.json({})
   const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Row) : {}
   if (url.endsWith('/responses') || url.includes('/chat/completions')) await noteSent(input, init)
+  if (refusesForced && typeof body.tool_choice === 'object' && body.tool_choice !== null) return Response.json({ error: { message: FORCED_REFUSAL, type: 'invalid_request_error', code: 'invalid_request_error' } }, { status: 400 })
   if (url.endsWith('/responses')) return sse(responsesFrames(wire.responses, { silent: wire.silent, ...(wire.phase !== undefined ? { phase: wire.phase } : {}) }))
   if (url.includes('/chat/completions')) return sse(chatFrames(String(body.model ?? 'm'), wire.chat, wire.silent))
   return Response.json({ error: 'unexpected fixture url' }, { status: 404 })
@@ -348,6 +353,121 @@ console.log('\n── the last repair turn on every road: forced where the provi
     const said = file?.repair?.finalTurn
     check(`${road.name}: the result file says ${'wire' in road.forces ? 'the last repair turn was forced' : 'the road could not force it, and why'}`, file?.status === 'repaired' && file.road?.route === road.route && file.repair?.turns === 2 && ('wire' in road.forces ? said?.forced === true && said.why === undefined : said?.forced === false && road.forces.why.test(String(said.why))), `file: ${JSON.stringify(file === null ? null : { status: file.status, road: file.road, repair: file.repair })} — ${LAST}`)
   }
+}
+
+console.log('\n── a helper never fails because Mercury forced the choice ──')
+{
+  const NET = 'fix: callModelOf (src/tools/crewmate/run/watch.ts) sends a forced request once more with no tool choice when the provider refuses it before any content (a 4xx other than 401 and 429), repair.finalTurn then says forced: false with the provider\'s words, and the refusal is remembered for that route and model in src/models/roads/toolRules.ts, where settleToolChoice reads it'
+  type Refusing = { name: string; model: string; lane: (call: never) => AsyncGenerator<unknown>; options?: () => Row }
+  const refusingAnthropic = (model: string) => (): Row => ({
+    fetchOverride: (async (input: unknown, init?: RequestInit) => {
+      await noteSent(input, init)
+      const choice = (sent.at(-1) as { tool_choice?: { type?: string } } | undefined)?.tool_choice
+      if (refusesForced && choice?.type === 'tool') return new Response(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: FORCED_REFUSAL } }), { status: 400, headers: { 'content-type': 'application/json', 'request-id': 'req_forced_refused' } })
+      return sse(anthropicFrames(model, 'tool_use'))
+    }) as never,
+    maxRetries: 0,
+    querySource: 'sdk',
+  })
+  const REFUSING: Refusing[] = [
+    { name: 'Anthropic', model: 'claude-opus-4-6', lane: call => anthropicCallModel(call) as AsyncGenerator<unknown>, options: refusingAnthropic('claude-opus-4-6') },
+    { name: 'OpenAI Responses', model: 'gpt-5.6-sol', lane: call => openaiCallModel(call) as AsyncGenerator<unknown> },
+    { name: 'compat chat (Kimi lane)', model: 'kimi-k2.6', lane: call => compatChatCallModel(moonshotLaneProfile, call) as AsyncGenerator<unknown> },
+  ]
+  const proseRow = (text: string): Message => {
+    const message = createAssistantMessage({ content: [{ type: 'text', text, citations: null }] as never }) as Message
+    Object.assign((message as { message: Record<string, unknown> }).message, { stop_reason: 'end_turn' })
+    return message
+  }
+  const strictContract = { schema: CREWMATE_OUTCOME_SCHEMA as Record<string, unknown>, mode: 'strict' as const, source: 'dispatch' as const }
+  const forcedIn = (body: Row | undefined): boolean => typeof body?.tool_choice === 'object' && body.tool_choice !== null
+  const lastTurn = async (road: Refusing, id: string): Promise<{ answered: AssistantMessage[]; bodies: Row[]; finalTurn: { forced?: boolean; why?: string } | undefined }> => {
+    wire = { chat: 'tool_calls', responses: 'response.completed', gemini: 'STOP', silent: false, catalogue: 'listed' }
+    __resetOpenaiCatalogueForTest()
+    const run = unarmedCrewmateRun()
+    const repair: { turns: number; finalTurn?: { forced: boolean; why?: string } } = { turns: 0 }
+    const rows: Message[] = [user('brief'), proseRow('FIRST-REPLY-WITH-NO-CALL')]
+    const followUp = (): Message | null => followUpRowOf({ agentId: asAgentId(id), lastAssistant: rows.at(-1), retriedRefusals: new Set(), model: road.model, contract: strictContract, runRows: rows, swarm: false, run, repair: repair as never })
+    const first = followUp()
+    if (first !== null) rows.push(first, proseRow('SECOND-REPLY-WITH-NO-CALL'))
+    const second = followUp()
+    if (second !== null) rows.push(second)
+    const call = paramsFor(road.model)
+    Object.assign(call.options as Row, road.options?.() ?? {})
+    sent.length = 0
+    const answered = await minted(callModelOf(run, { deps: { ...productionDeps(), callModel: road.lane as never }, agentId: asAgentId(id) })({ ...call, messages: rows } as never) as AsyncGenerator<unknown>)
+    return { answered, bodies: [...sent], finalTurn: repair.finalTurn }
+  }
+  for (const [at, road] of REFUSING.entries()) {
+    refusesForced = true
+    const refused = await lastTurn(road, `arefuse0${at}`)
+    const served = refused.answered.filter(row => (row as Row).isApiErrorMessage !== true)
+    check(`${road.name}: a forced last turn the provider answers 400 is sent once more with no tool choice, and the helper gets its answer, not the error`, refused.bodies.length === 2 && forcedIn(refused.bodies[0]) && !forcedIn(refused.bodies[1]) && JSON.stringify(refused.bodies[0]!.tools) === JSON.stringify(refused.bodies[1]!.tools) && served.length === refused.answered.length && callsOf(served).length === 1, `${refused.bodies.length} request(s), tool choice ${refused.bodies.map(body => JSON.stringify(body.tool_choice) ?? 'none').join(' then ')}; rows: ${shape(refused.answered)} — ${NET}`)
+    check(`${road.name}: the result's repair.finalTurn says it was not forced, in the provider's words`, refused.finalTurn?.forced === false && String(refused.finalTurn.why).includes(FORCED_REFUSAL), `${JSON.stringify(refused.finalTurn)} — ${NET}`)
+    const next = await lastTurn(road, `anext000${at}`)
+    check(`${road.name}: the next helper on that model is not forced, and its file would say why`, next.bodies.length === 1 && !forcedIn(next.bodies[0]) && next.finalTurn?.forced === false && /in this run of Mercury/.test(String(next.finalTurn.why)) && callsOf(next.answered).length === 1, `${next.bodies.length} request(s), tool choice ${next.bodies.map(body => JSON.stringify(body.tool_choice) ?? 'none').join(' then ')}; finalTurn ${JSON.stringify(next.finalTurn)} — ${NET}`)
+    refusesForced = false
+  }
+  const elsewhere = await lastTurn({ name: 'Anthropic, another model', model: 'claude-opus-4-8', lane: call => anthropicCallModel(call) as AsyncGenerator<unknown>, options: refusingAnthropic('claude-opus-4-8') }, 'aother001')
+  check('the refusal is that model\'s alone: another model on the road is still forced', elsewhere.bodies.length === 1 && forcedIn(elsewhere.bodies[0]) && elsewhere.finalTurn?.forced === true, `${elsewhere.bodies.length} request(s), tool choice ${elsewhere.bodies.map(body => JSON.stringify(body.tool_choice) ?? 'none').join(' then ')}; finalTurn ${JSON.stringify(elsewhere.finalTurn)} — ${NET}`)
+}
+
+console.log('\n── a closing turn carries the tool choice the base carried ──')
+{
+  const CLOSING = 'fix: responsesToolChoiceField (src/models/roads/toolRules.ts) writes a tool choice on a Responses transport for a named tool alone; a closing turn (tool_choice none) carries none there, as on 1.1.2, and on the Meta lane the table\'s none cell turns it to auto'
+  const { compatResponsesTransport } = await import('../../src/models/roads/openaicompat/compatResponsesTransport.ts')
+  const { openrouterResponsesTransport } = await import('../../src/models/roads/openrouter/openrouterResponsesTransport.ts')
+  const { xaiResponsesTransport } = await import('../../src/models/roads/xai/xaiResponsesTransport.ts')
+  const { zenResponsesTransport } = await import('../../src/models/roads/zen/zenResponsesTransport.ts')
+  const { metaLaneProfile } = await import('../../src/models/roads/meta/metaCallModel.ts')
+  type Transport = { events: AsyncGenerator<unknown> } | undefined
+  const optionsOf = (choice: unknown): Row => ({ url: 'https://responses.fixture.invalid/v1/chat/completions', apiKey: 'fixture-key', signal: new AbortController().signal, deferral: { form: 'openrouter-native', deferredNames: new Set<string>(), imagesSupported: true }, request: { model: 'fixture-model', messages: [{ role: 'system', content: 'Only answer.' }, { role: 'user', content: 'Close the run.' }], tools: [{ type: 'function', function: { name: TOOL, description: 'd', parameters: { type: 'object', properties: {} } } }], tool_choice: choice } })
+  const bodyOf = async (start: (options: never) => Transport, choice: unknown): Promise<Row | null> => {
+    sent.length = 0
+    let transport: Transport
+    try {
+      transport = start(optionsOf(choice) as never)
+    } catch (error) {
+      return { failed: String(error) }
+    }
+    if (transport === undefined) return null
+    await transport.events.next().catch(() => undefined)
+    await transport.events.return(undefined as never).catch(() => undefined)
+    return sent.at(-1) ?? null
+  }
+  const TRANSPORTS: Array<{ name: string; start: (options: never) => Transport; names: boolean }> = [
+    { name: 'a custom endpoint with the responses dialect', start: options => compatResponsesTransport(options, [], 'https://responses.fixture.invalid/v1') as Transport, names: true },
+    { name: 'OpenRouter', start: options => openrouterResponsesTransport(options, []) as Transport, names: true },
+    { name: 'the xAI plan sign-in', start: options => xaiResponsesTransport(options, []) as Transport, names: true },
+    { name: 'OpenCode Zen', start: options => zenResponsesTransport(options, []) as Transport, names: false },
+  ]
+  for (const transport of TRANSPORTS) {
+    const closing = await bodyOf(transport.start, 'none')
+    check(`${transport.name}: a closing turn's Responses request carries no tool choice, as on 1.1.2`, closing !== null && closing.failed === undefined && Array.isArray(closing.tools) && !('tool_choice' in closing), `${JSON.stringify(closing === null ? null : { failed: closing.failed, tool_choice: closing.tool_choice, keys: Object.keys(closing) })} — ${CLOSING}`)
+    const named = await bodyOf(transport.start, { named: TOOL, allowedTools: false })
+    check(`${transport.name}: a named tool ${transport.names ? 'still travels in the Responses shape' : 'never travels: the road\'s cell cannot force'}`, named !== null && (transport.names ? JSON.stringify(named.tool_choice) === JSON.stringify({ type: 'function', name: TOOL }) : !('tool_choice' in named)), `${JSON.stringify(named === null ? null : { failed: named.failed, tool_choice: named.tool_choice })} — ${CLOSING}`)
+  }
+  sent.length = 0
+  const metaCall = paramsFor('muse-fixture-1')
+  Object.assign(metaCall.options as Row, { toolChoice: { type: 'none' } })
+  const metaRows = await minted(compatChatCallModel(metaLaneProfile, metaCall as never) as AsyncGenerator<unknown>)
+  check('the Meta lane: a closing turn carries auto, the one value its API accepts', sent.length === 1 && sent[0]!.tool_choice === 'auto', `${sent.length} request(s), tool choice ${JSON.stringify(sent[0]?.tool_choice)}; rows: ${shape(metaRows)} — ${CLOSING}`)
+}
+
+console.log('\n── the result file names the road that answered ──')
+{
+  const ANSWERED = 'fix: roadOf in src/tools/crewmate/run/repair.ts takes route and model from the model on the accepted call\'s row when another road answered (answeringRoute in src/models/roads/toolRules.ts), and keeps the launch model\'s spelling when the same road did'
+  const builtInContract = { schema: CREWMATE_OUTCOME_SCHEMA as Record<string, unknown>, mode: 'permissive' as const, source: 'built-in' as const }
+  const roadOfFile = async (id: string, answeredBy: string): Promise<{ route?: string; model?: string } | undefined> => {
+    const calling = createAssistantMessage({ content: [{ type: 'tool_use', id: `${id}-yield`, name: TOOL, input: OUTCOME }] as never }) as Message
+    Object.assign((calling as { message: Record<string, unknown> }).message, { id: `msg-${id}`, model: answeredBy, stop_reason: 'tool_use' })
+    await publishCrewmateResult({ agentId: asAgentId(id), agentType: 'mercury-crew', model: 'claude-opus-4-6', contract: builtInContract, runRows: [user('brief'), calling, acceptedRow(`${id}-yield`)], repair: { turns: 0 } as never, ended: 'completed', permission: getEmptyToolPermissionContext(), strictTool: undefined })
+    return ((await readCrewmateResultFile(asAgentId(id))) as { road?: { route?: string; model?: string } } | null)?.road
+  }
+  const backup = await roadOfFile('aroad0001', 'gpt-5.6-sol')
+  check('a call a backup engine on another road answered: the file names that road and that model', backup?.route === 'openai' && backup.model === 'gpt-5.6-sol', `${JSON.stringify(backup)} — ${ANSWERED}`)
+  const same = await roadOfFile('aroad0002', 'claude-opus-4-6')
+  check('a call the launch road answered: the file names the launch model', same?.route === 'anthropic' && same.model === 'claude-opus-4-6', `${JSON.stringify(same)} — ${ANSWERED}`)
 }
 
 globalThis.fetch = realFetch

@@ -132,7 +132,7 @@ try {
   await drive(second, [held, refused, after, other, mid, own, RESUME], async () => {
     const deadline = Date.now() + 60_000
     while (requestsOf(second, held).length < 2 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100))
-    await new Promise(resolve => setTimeout(resolve, 1500))
+    while ((fileOf(second, held) as { data?: { summary?: unknown } } | null)?.data?.summary !== 'the held helper, second run' && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100))
   })
   const heldRequests = requestsOf(second, held)
 
@@ -185,6 +185,36 @@ try {
   await mainSession.end()
   await closeWorld(main)
 }
+
+const CASE_SCHEMA = { type: 'object', properties: { level: { type: 'string', enum: ['low', 'high'] }, twin: { type: 'string', enum: ['Ab', 'aB'] } }, required: ['level', 'twin'], additionalProperties: false }
+const cased = await makeWorld('crew-strict-main-case', [
+  { kind: 'tool_use', name: TOOL, id: 's5-case-first', input: { level: 'HIGH', twin: 'aB' }, model: LEAD_MODEL },
+  { kind: 'text', text: 'CASE-FIRST-CLOSING', model: LEAD_MODEL },
+  { kind: 'tool_use', name: TOOL, id: 's5-case-twins', input: { level: 'low', twin: 'AB' }, model: LEAD_MODEL },
+  { kind: 'tool_use', name: TOOL, id: 's5-case-exact', input: { level: 'low', twin: 'Ab' }, model: LEAD_MODEL },
+  { kind: 'text', text: 'CASE-SECOND-CLOSING', model: LEAD_MODEL },
+  ...Array.from({ length: 4 }, () => ({ kind: 'text' as const, text: 'FIXTURE-SPARE-TURN' })),
+])
+const casedSession = bootLead(cased, ['--sovereign', '--session-id', randomUUID(), '--model', LISTED, '--schema', JSON.stringify(CASE_SCHEMA)], ['Read'])
+try {
+  console.log('\n── a main session run with --schema takes a value off by case as the member ──')
+  const CASE = 'conformEnumCase (src/tools/structured-output/enumCase.ts) runs in the bound tool\'s call (getSchemaBoundStructuredOutputTool in src/tools/structured-output/StructuredOutputTool.ts), which the main session\'s --schema shares: a string that is no member and matches exactly one member when case is ignored is delivered as that member; an exact member is left alone; a string that matches two members is refused as on 1.1.2'
+  const settledOutcomes = (): Array<Record<string, unknown>> => casedSession.frames.filter(row => row.type === 'outcome') as Array<Record<string, unknown>>
+  casedSession.submit('S5-case-first-ask')
+  await casedSession.waitFor('the main session settled its first turn', () => settledOutcomes().length >= 1)
+  const firstOutcome = JSON.stringify(settledOutcomes()[0])
+  check('a value off by case arrives as the member, and an exact member is unchanged', firstOutcome.includes('"level":"high"') && firstOutcome.includes('"twin":"aB"') && !firstOutcome.includes('"level":"HIGH"'), `${firstOutcome.slice(0, 500)} — ${CASE}`)
+  casedSession.submit('S5-case-second-ask')
+  await casedSession.waitFor('the main session settled its second turn', () => settledOutcomes().length >= 2)
+  const secondOutcome = JSON.stringify(settledOutcomes()[1])
+  const corrections = cased.fixture.requests.filter(request => request.raw.includes('s5-case-twins') && /does not match the required schema/i.test(request.raw))
+  check('an enum whose members differ only by case is not guessed: the call is refused as on 1.1.2, and the exact member given next is the result', corrections.length >= 1 && secondOutcome.includes('"twin":"Ab"') && secondOutcome.includes('"level":"low"'), `requests carrying the refusal: ${corrections.length}; ${secondOutcome.slice(0, 500)} — ${CASE}`)
+} catch (error) {
+  check('the main-session case journey ran to its end', false, String(error))
+} finally {
+  await casedSession.end()
+  await closeWorld(cased)
+}
 {
   process.env.MERCURY_HOME = HOME
   process.env.MERCURY_DAEMON_DIR = join(HOME, 'daemon')
@@ -203,7 +233,7 @@ try {
   const { getSchemaBoundStructuredOutputTool } = await import('../../src/tools/structured-output/StructuredOutputTool.ts')
   const { CREWMATE_OUTCOME_SCHEMA } = await import('../../src/tools/structured-output/crewmateOutcome.ts')
   type Row = Record<string, unknown>
-  type Reply = 'ok' | { status: number; type: string; message: string }
+  type Reply = 'ok' | { status: number; type: string; message: string; headers?: Record<string, string> }
   type Sent = { strict: boolean; beta: boolean; tools: string; at: number }
   const ANSWER_SCHEMA = { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false }
   const HEADER_WORDS = `Unexpected value(s) \`${BETA}\` for the \`anthropic-beta\` header. Please consult our documentation at platform.claude.com/docs or try again without the header.`
@@ -225,7 +255,7 @@ try {
     ]
   }
   const answer = (model: string, reply: Reply): Response => {
-    if (reply !== 'ok') return new Response(JSON.stringify({ type: 'error', error: { type: reply.type, message: reply.message } }), { status: reply.status, headers: { 'content-type': 'application/json', 'request-id': 'req_strict_net' } })
+    if (reply !== 'ok') return new Response(JSON.stringify({ type: 'error', error: { type: reply.type, message: reply.message } }), { status: reply.status, headers: { 'content-type': 'application/json', 'request-id': 'req_strict_net', ...(reply.headers ?? {}) } })
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
         for (const frame of frames(model)) controller.enqueue(new TextEncoder().encode(frame))
@@ -319,6 +349,40 @@ try {
   const midNamed = await request('claude-sonnet-5-5', running, [bad(NAMED), 'ok'])
   const midNamedNext = await request('claude-sonnet-5-5', running, ['ok'])
   check('a 400 that names the flag in the middle of a conversation is resent once without it, and that conversation goes on without it', shape(midNamed.sent) === 'flag+header plain' && midNamed.error === '' && shape(midNamedNext.sent) === 'plain', `${shape(midNamed.sent)} · next ${shape(midNamedNext.sent)} — ${NET}`)
+
+  console.log('\n── a resumed conversation is told a flagged request was accepted only when one was ──')
+  await import('../../src/tools/crewmate/CrewmateTool.tsx')
+  const { strictToolField, publishCrewmateResult } = await import('../../src/tools/crewmate/run/repair.ts')
+  const { readCrewmateResultFile } = await import('../../src/tools/crewmate/resultFile.ts')
+  const { asAgentId } = await import('../../src/sessions/transcripts/ids.ts')
+  const ACCEPTED = 'noteStrictAccepted (src/models/roads/anthropic/strictTools.ts) is the one writer of the fact: publishCrewmateResult writes it into road.strict.accepted and strictToolField reads it back (src/tools/crewmate/run/repair.ts); it is never inferred from the count of flagged requests'
+  const CUT = 'claude-opus-4-5'
+  const cutContract = { schema: CREWMATE_OUTCOME_SCHEMA as Record<string, unknown>, mode: 'permissive' as const, source: 'built-in' as const }
+  const cutId = asAgentId('astrictc01')
+  const cutAsk = askOf()
+  const cutFirst = await request(CUT, cutAsk, [{ status: 429, type: 'rate_limit_error', message: 'rate limited before any flagged request was served', headers: { 'x-should-retry': 'false' } }])
+  await publishCrewmateResult({ agentId: cutId, agentType: 'mercury-crew', model: CUT, contract: cutContract, runRows: [], repair: { turns: 0 } as never, ended: 'failed', permission: getEmptyToolPermissionContext(), strictTool: cutAsk as never })
+  const cutFile = (await readCrewmateResultFile(cutId)) as { road?: { strictArguments?: boolean; strict?: { flagged?: number; accepted?: boolean } } } | null
+  check('a run whose only flagged request was answered 429 writes that no flagged request was accepted', shape(cutFirst.sent) === 'flag+header' && cutFirst.error !== '' && cutFile?.road?.strictArguments === true && cutFile.road.strict?.flagged === 1 && cutFile.road.strict.accepted === false, `${shape(cutFirst.sent)} · error ${cutFirst.error.slice(0, 80) || '(none)'} · road ${JSON.stringify(cutFile?.road)} — ${ACCEPTED}`)
+  const resumedAsk = (await strictToolField(cutId, CUT, cutContract)).strictTool as (Ask & { accepted?: boolean }) | undefined
+  check('the resumed conversation is not told one was', resumedAsk !== undefined && resumedAsk.accepted !== true, `${JSON.stringify(resumedAsk === undefined ? null : { accepted: resumedAsk.accepted })} — ${ACCEPTED}`)
+  const cutResumed = await request(CUT, resumedAsk, [bad(COMPLEX_WORDS), 'ok'])
+  check('so a 400 that names neither on its first request after the resume is resent once, and served', shape(cutResumed.sent) === 'flag+header plain' && cutResumed.error === '', `${shape(cutResumed.sent)} · error ${cutResumed.error.slice(0, 120) || '(none)'} — ${ACCEPTED}`)
+  const servedAsk = askOf()
+  const servedId = asAgentId('astrictc02')
+  await request('claude-sonnet-4-5', servedAsk, ['ok'])
+  await publishCrewmateResult({ agentId: servedId, agentType: 'mercury-crew', model: 'claude-sonnet-4-5', contract: cutContract, runRows: [], repair: { turns: 0 } as never, ended: 'completed', permission: getEmptyToolPermissionContext(), strictTool: servedAsk as never })
+  const servedResumed = (await strictToolField(servedId, 'claude-sonnet-4-5', cutContract)).strictTool as (Ask & { accepted?: boolean }) | undefined
+  check('a run whose flagged request was served writes that, and the resume reads it', ((await readCrewmateResultFile(servedId)) as { road?: { strict?: { accepted?: boolean } } } | null)?.road?.strict?.accepted === true && servedResumed?.accepted === true, `${JSON.stringify(servedResumed === undefined ? null : { accepted: servedResumed.accepted })} — ${ACCEPTED}`)
+
+  console.log('\n── an answer that differs only in a count is the same answer ──')
+  const SAME = 'noteStrictResend and strictResendOwed (src/models/roads/anthropic/strictTools.ts) compare the two answers by status, error type and their words with every number folded, so a count or an id that moves between the two sends does not read as a different answer'
+  const COUNTED = 'claude-sonnet-4-6'
+  const counted = askOf() as Ask & { resend?: { outcome?: string } }
+  const countedFirst = await request(COUNTED, counted, [bad('prompt is too long: 200105 tokens > 200000 maximum'), bad('prompt is too long: 200101 tokens > 200000 maximum')])
+  check('a 400 whose count moves between the flagged send and the plain one is recorded as unrelated to the flag', shape(countedFirst.sent) === 'flag+header plain' && counted.resend?.outcome === 'unrelated' && cellOf(COUNTED).strictArguments, `${shape(countedFirst.sent)} · resend ${JSON.stringify(counted.resend)} — ${SAME}`)
+  const countedAgain = await request(COUNTED, counted, [bad('prompt is too long: 200207 tokens > 200000 maximum')])
+  check('and that answer to the conversation\'s next flagged request is not resent', shape(countedAgain.sent) === 'flag+header', `${shape(countedAgain.sent)} — ${SAME}`)
   delete process.env.ANTHROPIC_BASE_URL
 }
 

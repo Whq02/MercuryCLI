@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { proofHome } from '../lib/hermetic.ts'
+import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -139,7 +140,7 @@ try {
   const limit = childBodies(world, by.limit!)
   const limitFile = resultFileOf(by.limit!)
   const limitEnds = endLines().filter(line => line.startsWith('crewmate.end ') && line.includes(agentIdOf(by.limit!)))
-  check('an accepted silent call whose closing request the provider refused: the launch does not succeed', limit.length === 2 && resultOf('limit') !== null && (resultOf('limit')!.isError || !/LIMIT-ACCEPTED-ANSWER/.test(resultOf('limit')!.text) || /LIMIT-CLOSING-REQUEST-REFUSED/.test(resultOf('limit')!.text)), `the helper made ${limit.length} request(s); result: ${JSON.stringify(resultOf('limit'))?.slice(0, 400)}`)
+  check('an accepted silent call whose closing request the provider refused: the launch is an error', limit.length === 2 && resultOf('limit')?.isError === true, `the helper made ${limit.length} request(s); result: ${JSON.stringify(resultOf('limit'))?.slice(0, 400)}`)
   check('the file keeps the accepted outcome and does not say that run completed', limitFile?.status === 'valid' && limitFile.run?.ended === 'failed' && limitFile.run.yielded === 'valid', `file: ${JSON.stringify(limitFile)?.slice(0, 400)} — ${ENDED}`)
   check('and crewmate.end says the same: failed', limitEnds.length === 1 && limitEnds[0]!.includes('"status":"failed"'), `crewmate.end lines for that helper: ${limitEnds.map(line => line.slice(0, 260)).join(' | ') || '(none)'} — ${ENDED}`)
   const bare = childBodies(world, by.bare!)
@@ -199,10 +200,23 @@ const leadTurnsOf = (scene: typeof KEPT, input: Record<string, unknown>): Script
 const MISS = { brief: 'E5-miss-child-brief', parent: 'E5-miss-parent-ask', resume: 'E5-miss-resume-ask', name: 'misser' }
 const BAD = { brief: 'E5-bad-child-brief', parent: 'E5-bad-parent-ask', resume: 'E5-bad-resume-ask', name: 'badder' }
 const FORCING_MODEL = 'claude-opus-4-6'
+const sceneOf = (name: string): typeof KEPT => ({ brief: `E5-${name}-child-brief`, parent: `E5-${name}-parent-ask`, resume: `E5-${name}-resume-ask`, name })
+const readFirst = (scene: typeof KEPT): ScriptedTurn => ({ kind: 'tool_use', name: 'Read', id: `e5-${scene.name}-read`, input: { file_path: 'README.md' }, whenSaid: scene.brief }) as ScriptedTurn
+const proseOf = (scene: typeof KEPT, text: string): ScriptedTurn => ({ kind: 'text', text, whenSaid: scene.brief })
+const SILENT = sceneOf('silent')
+const FILLER = sceneOf('filler')
+const CORRECTED = sceneOf('corrected')
+const REPAIRED: Array<typeof KEPT & { child: ScriptedTurn[] }> = [
+  { ...SILENT, child: [readFirst(SILENT), proseOf(SILENT, 'SILENT-REPORT-WORDS'), { ...call('e5-silent-yield', outcome('SILENT-SUMMARY-OF-THE-CALL')), whenSaid: SILENT.brief } as ScriptedTurn, proseOf(SILENT, 'SILENT-SPARE-PROSE')] },
+  { ...FILLER, child: [readFirst(FILLER), proseOf(FILLER, 'FILLER-REPORT-WORDS'), { ...call('e5-filler-yield', outcome('FILLER-SUMMARY-OF-THE-CALL'), 'FILLER-BESIDE-THE-REPAIR-CALL'), whenSaid: FILLER.brief } as ScriptedTurn, proseOf(FILLER, 'FILLER-SPARE-PROSE')] },
+  { ...CORRECTED, child: [readFirst(CORRECTED), proseOf(CORRECTED, 'CORRECTED-REPORT-WORDS'), { ...call('e5-corrected-bad', { ...outcome('CORRECTED-FIRST-TRY'), outcome: 'finished' }), whenSaid: CORRECTED.brief } as ScriptedTurn, { ...call('e5-corrected-yield', outcome('CORRECTED-SUMMARY-OF-THE-CALL'), 'CORRECTED-AFTER-THE-REFUSAL'), whenSaid: CORRECTED.brief } as ScriptedTurn, proseOf(CORRECTED, 'CORRECTED-SPARE-PROSE')] },
+]
 const kept = await makeWorld('crew-yield-edges-kept', [
   ...Array.from({ length: 5 }, () => ({ kind: 'text' as const, text: 'MISS-PROSE-AND-NO-CALL', whenSaid: MISS.brief })),
   ...Array.from({ length: 3 }, (_, at) => [{ ...call(`e5-bad-yield-${at}`, { wrong: at }), whenSaid: BAD.brief } as ScriptedTurn, { kind: 'text' as const, text: 'BAD-PROSE-AFTER-A-REFUSED-CALL', whenSaid: BAD.brief }]).flat(),
   ...Array.from({ length: 3 }, () => ({ kind: 'text' as const, text: 'BAD-SPARE-PROSE', whenSaid: BAD.brief })),
+  ...REPAIRED.flatMap(scene => scene.child),
+  ...REPAIRED.flatMap(scene => leadTurnsOf(scene, {})),
   ...leadTurnsOf(MISS, { output_schema: ANSWER_SCHEMA }),
   ...leadTurnsOf(BAD, { output_schema: ANSWER_SCHEMA, model: FORCING_MODEL }),
   { ...call('e5-kept-yield', outcome('KEPT-FIRST-OUTCOME'), 'KEPT-FIRST-REPORT'), whenSaid: KEPT.brief } as ScriptedTurn,
@@ -214,6 +228,8 @@ const kept = await makeWorld('crew-yield-edges-kept', [
   ...leadTurnsOf(KEPTX, { output_schema: ANSWER_SCHEMA }),
   ...Array.from({ length: 12 }, () => ({ kind: 'text' as const, text: 'FIXTURE-SPARE-TURN' })),
 ], { repairAsks: 'script' })
+const keptHooks = join(kept.dir, 'hooks.jsonl')
+writeFileSync(join(kept.config, 'settings.json'), JSON.stringify({ events: { hooks: Object.fromEntries(['turn.answer', 'turn.end', 'crewmate.end'].map(event => [event, [{ name: `${event} log`, run: `payload="$(cat)"; printf '%s %s\\n' '${event}' "$payload" >> '${keptHooks}'` }]])) } }))
 const keptSession = bootLead(kept, ['--sovereign', '--session-id', randomUUID()], ['Crewmate', 'ResumeCrewmate'])
 try {
   type Kept = { status?: unknown; data?: Record<string, unknown>; issues?: unknown; acceptedAt?: unknown; settledAt?: unknown; repair?: { turns?: unknown; finalTurn?: { forced?: unknown; why?: unknown } }; run?: { ended?: unknown; yielded?: unknown; issues?: unknown } }
@@ -241,13 +257,30 @@ try {
   const missFile = fileOf(MISS)
   const missResult = toolResultOf(kept, `${MISS.name}-launch`)
   check('a helper held to a schema that never calls it: after its two repair turns the file says missing at its top, with no data and no acceptedAt', missRequests.length === 3 && missFile?.status === 'missing' && missFile.data === undefined && missFile.acceptedAt === undefined && missFile.issues === undefined && missFile.repair?.turns === 2 && missFile.run?.ended === 'completed' && missFile.run.yielded === 'missing', `the helper made ${missRequests.length} request(s); file: ${JSON.stringify(missFile)?.slice(0, 500)} — ${FIRST}`)
-  check('and the launch fails: an explicit schema is strict by default', missResult !== null && (missResult.isError || /\bfailed\b/i.test(missResult.text)), `${JSON.stringify(missResult)?.slice(0, 300)} — ${FIRST}`)
+  check('and the launch fails: an explicit schema is strict by default', missResult?.isError === true, `${JSON.stringify(missResult)?.slice(0, 300)} — ${FIRST}`)
   check(`on ${LEAD_MODEL}, which rejects a forced tool choice, the last repair turn carried the tool choice its other turns did, and the file says so and why`, missRequests.length === 3 && new Set(missRequests.map(request => JSON.stringify(request.body.tool_choice))).size === 1 && !missRequests.some(forcedOn) && missFile?.repair?.finalTurn?.forced === false && /forced tool choice/.test(String(missFile.repair.finalTurn.why)), `tool_choice per request: ${missRequests.map(request => JSON.stringify(request.body.tool_choice)).join(' ')}; repair: ${JSON.stringify(missFile?.repair)} — ${FIRST}`)
   const badRequests = childBodies(kept, { opening: BAD.brief, parent: BAD.parent }) as Wire[]
   const badFile = fileOf(BAD)
   check('a helper whose every call fails its schema: the file says invalid at its top and carries the schema\'s issues, with no data and no acceptedAt', badRequests.length === 6 && badFile?.status === 'invalid' && typeof badFile.issues === 'string' && badFile.issues !== '' && badFile.data === undefined && badFile.acceptedAt === undefined && badFile.repair?.turns === 2 && badFile.run?.ended === 'completed' && badFile.run.yielded === 'invalid', `the helper made ${badRequests.length} request(s); file: ${JSON.stringify(badFile)?.slice(0, 500)} — ${FIRST}`)
   const lastRepair = badRequests[4]
-  check(`on ${FORCING_MODEL} the file says whether the last repair turn was forced, and it agrees with what that request carried`, badRequests.length === 6 && typeof badFile?.repair?.finalTurn?.forced === 'boolean' && badFile.repair.finalTurn.forced === forcedOn(lastRepair) && badRequests.every((request, at) => at === 4 || !forcedOn(request)) && (badFile.repair.finalTurn.forced || typeof badFile.repair.finalTurn.why === 'string'), `tool_choice per request: ${badRequests.map(request => JSON.stringify(request.body.tool_choice)).join(' ')}; repair: ${JSON.stringify(badFile?.repair)} — ${FIRST}`)
+  check(`on ${FORCING_MODEL} the last repair turn names the tool, no other request does, and the file says it was forced`, badRequests.length === 6 && badFile?.repair?.finalTurn?.forced === true && forcedOn(lastRepair) && badRequests.every((request, at) => at === 4 || !forcedOn(request)), `tool_choice per request: ${badRequests.map(request => JSON.stringify(request.body.tool_choice)).join(' ')}; repair: ${JSON.stringify(badFile?.repair)} — ${FIRST}`)
+  console.log('\n── a repair turn changes the outcome and never the report ──')
+  const RULE = 'a repair turn changes the outcome and never the report: from the repair ask until something new sends the helper on, turn.answer is not asked (settledAnswerField in src/tools/crewmate/structuredResult.ts, read in src/engine/loop/turn/afterTools.ts and noToolReply.ts), the end hooks\' answer does not move (recordAssistantStats in src/tools/crewmate/runCrewmate.ts), and reportOf (structuredResult.ts) says what the caller is handed'
+  for (const scene of REPAIRED) {
+    keptSession.submit(scene.parent)
+    await keptSession.waitFor(`the lead saw the run of ${scene.name}`, () => keptSession.stdout().includes(`${scene.name}-PARENT-SAW-ONE`))
+  }
+  type Fire = { answer?: unknown; again?: unknown }
+  const firesOf = (event: string, mark: string): Fire[] => (existsSync(keptHooks) ? readFileSync(keptHooks, 'utf8').split('\n') : []).filter(line => line.startsWith(`${event} `) && line.includes(mark)).map(line => JSON.parse(line.slice(event.length + 1)) as Fire)
+  const shownFires = (fires: Fire[]): string => JSON.stringify(fires.map(fire => ({ answer: fire.answer, again: fire.again })))
+  for (const [scene, mark, report, requests] of [[SILENT, 'SILENT-', 'SILENT-REPORT-WORDS', 3], [FILLER, 'FILLER-', 'FILLER-REPORT-WORDS', 3], [CORRECTED, 'CORRECTED-', 'CORRECTED-REPORT-WORDS', 4]] as const) {
+    const made = childBodies(kept, { opening: scene.brief, parent: scene.parent })
+    const handed = toolResultOf(kept, `${scene.name}-launch`)
+    const asked = firesOf('turn.answer', mark)
+    check(`${scene.name}: the caller is handed the report written before the ask and nothing written on the repair turn`, made.length === requests && fileOf(scene)?.status === 'repaired' && handed?.isError === false && handed.text.includes(report) && !/BESIDE-THE-REPAIR-CALL|AFTER-THE-REFUSAL/.test(handed.text), `the helper made ${made.length} request(s); file status ${String(fileOf(scene)?.status)}; result: ${JSON.stringify(handed)?.slice(0, 400)} — ${RULE}`)
+    check(`${scene.name}: turn.answer is asked once, with that report`, asked.length === 1 && asked[0]!.answer === report && asked[0]!.again === false, `${shownFires(asked)} — ${RULE}`)
+    check(`${scene.name}: turn.end and crewmate.end carry that report as the answer`, ['turn.end', 'crewmate.end'].every(event => firesOf(event, mark).length === 1 && firesOf(event, mark)[0]!.answer === report), `turn.end ${shownFires(firesOf('turn.end', mark))}; crewmate.end ${shownFires(firesOf('crewmate.end', mark))} — ${RULE}`)
+  }
   console.log('\n── a later run that ends with no accepted call keeps the last accepted outcome ──')
   for (const scene of [KEPT, KEPTX]) {
     keptSession.submit(scene.parent)
@@ -270,6 +303,48 @@ try {
 } finally {
   await keptSession.terminate()
   await closeWorld(kept)
+}
+
+const LANEFAIL = sceneOf('lanefail')
+const LANEOK = sceneOf('laneok')
+const commitTurn = (scene: typeof KEPT): ScriptedTurn => ({ kind: 'tool_use', name: 'Bash', id: `e5-${scene.name}-commit`, input: { command: `printf '${scene.name}' > ${scene.name}.txt && git add ${scene.name}.txt && git commit -q -m '${scene.name} work'` }, whenSaid: scene.brief }) as ScriptedTurn
+const lanes = await makeWorld('crew-yield-edges-lane', [
+  commitTurn(LANEFAIL),
+  ...Array.from({ length: 5 }, () => proseOf(LANEFAIL, 'LANEFAIL-PROSE-AND-NO-CALL')),
+  commitTurn(LANEOK),
+  proseOf(LANEOK, 'LANEOK-REPORT-WORDS'),
+  { kind: 'error', status: 400, errorType: 'invalid_request_error', message: 'LANEOK-REPAIR-TURN-REFUSED', whenSaid: LANEOK.brief } as ScriptedTurn,
+  ...Array.from({ length: 3 }, () => proseOf(LANEOK, 'LANEOK-SPARE-PROSE')),
+  ...leadTurnsOf(LANEFAIL, { isolation: 'worktree', merge_back: true, output_schema: ANSWER_SCHEMA }),
+  ...leadTurnsOf(LANEOK, { isolation: 'worktree', merge_back: true }),
+  ...Array.from({ length: 12 }, () => ({ kind: 'text' as const, text: 'FIXTURE-SPARE-TURN' })),
+], { repairAsks: 'script' })
+const gitEnv = { ...process.env, GIT_AUTHOR_NAME: 'proof', GIT_AUTHOR_EMAIL: 'proof@invalid', GIT_COMMITTER_NAME: 'proof', GIT_COMMITTER_EMAIL: 'proof@invalid' }
+const git = (...args: string[]): string => execFileSync('git', args, { cwd: lanes.project, encoding: 'utf8', env: gitEnv }).trim()
+git('init', '-q', '-b', 'main')
+git('config', 'user.name', 'proof')
+git('config', 'user.email', 'proof@invalid')
+git('add', '-A')
+git('commit', '-q', '-m', 'first')
+const laneSession = bootLead(lanes, ['--sovereign', '--session-id', randomUUID()], ['Crewmate'])
+try {
+  console.log('\n── a foreground launch has one verdict ──')
+  const VERDICT = 'a foreground launch has one verdict, computed once from finalizeCrewmateTool before the seat is stamped and before the worktree is settled (the finally block of runForegroundCrewmate in src/tools/crewmate/foregroundExecution.tsx); the task row, the fold gate (cleanupWorktreeIfNeeded in src/tools/crewmate/call/call.ts) and the launch result all read it'
+  for (const scene of [LANEFAIL, LANEOK]) {
+    laneSession.submit(scene.parent)
+    await laneSession.waitFor(`the lead saw the run of ${scene.name}`, () => laneSession.stdout().includes(`${scene.name}-PARENT-SAW-ONE`))
+  }
+  const endedAs = (scene: typeof KEPT): string[] => laneSession.frames.filter(row => row.type === 'task' && (row as Record<string, unknown>).state === 'ended' && JSON.stringify(row).includes(`${scene.name} helper`)).map(row => String((row as Record<string, unknown>).status))
+  const subjects = (...args: string[]): string[] => git('log', ...args, '--format=%s').split('\n')
+  const failed = toolResultOf(lanes, `${LANEFAIL.name}-launch`)
+  check('a foreground isolated helper with merge_back whose strict result fails: the launch is an error, its task row reads failed, it is not folded and its work stays on its ref', failed?.isError === true && endedAs(LANEFAIL).join() === 'failed' && !subjects('main').includes(`${LANEFAIL.name} work`) && subjects('--all').includes(`${LANEFAIL.name} work`), `launch error: ${String(failed?.isError)}; task row ended as ${endedAs(LANEFAIL).join() || '(no row)'}; on main: ${subjects('main').join(' | ')}; on any ref: ${subjects('--all').join(' | ')} — ${VERDICT}`)
+  const completed = toolResultOf(lanes, `${LANEOK.name}-launch`)
+  check('a permissive helper whose repair turn ended on a provider error row reads completed in all three: the launch result, the task row and the fold', completed?.isError === false && completed.text.includes('LANEOK-REPORT-WORDS') && endedAs(LANEOK).join() === 'completed' && subjects('main').includes(`${LANEOK.name} work`), `launch: ${JSON.stringify(completed)?.slice(0, 260)}; task row ended as ${endedAs(LANEOK).join() || '(no row)'}; on main: ${subjects('main').join(' | ')} — ${VERDICT}`)
+} catch (error) {
+  check('the lane journey ran to its end', false, String(error))
+} finally {
+  await laneSession.terminate()
+  await closeWorld(lanes)
 }
 
 console.log('\n── a road-minted note is not the helper\'s words ──')
@@ -352,6 +427,17 @@ console.log('\n── a road-minted note is not the helper\'s words ──')
   check('a later run woken by a queued message reports its own reply, not the report from before the old repair', reportOf(woken) === 'REPLY-AFTER-THE-WAKE', `${JSON.stringify(reportOf(woken))} — ${SEGMENT}`)
   const resumed = [...earlier, createUserMessage({ content: 'one more thing' }) as Message, plain('r4', 'REPLY-AFTER-THE-RESUME')]
   check('a later run started by a new message reports its own reply', reportOf(resumed) === 'REPLY-AFTER-THE-RESUME', `${JSON.stringify(reportOf(resumed))} — ${SEGMENT}`)
+  const RULE = 'a repair turn changes the outcome and never the report: withoutRepairTurns in src/tools/crewmate/structuredResult.ts ends a repair turn only where something new sends the helper on (a queued_command row, an operator row with words, a turn.answer hook\'s block), and reportOf there says what the report is, with the accepted outcome\'s summary for a run that wrote nothing before the ask'
+  const refusedCall = (id: string): Message => createUserMessage({ content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: 'Output does not match the required schema: /outcome: must be equal to one of the allowed values' }] as never }) as Message
+  const brief = createUserMessage({ content: 'brief' }) as Message
+  const correctedRows = [brief, plain('j1', 'REPORT-BEFORE-THE-ASK'), repairAsk, row('j2', { type: 'tool_use', id: 'j2-bad', name: TOOL, input: { ...outcome('first try'), outcome: 'finished' } }), refusedCall('j2-bad'), row('j3', { type: 'text', text: 'CORRECTED-AFTER-THE-REFUSAL', citations: null }), row('j3', { type: 'tool_use', id: 'j3-yield', name: TOOL, input: outcome('CORRECTED-SUMMARY') }), accepted('j3-yield')]
+  check('a refused call, then words and an accepted call in one repair turn: the report is what was written before the ask', reportOf(correctedRows) === 'REPORT-BEFORE-THE-ASK', `${JSON.stringify(reportOf(correctedRows))} — ${RULE}`)
+  const closingRows = [brief, plain('k1', 'REPORT-BEFORE-THE-ASK'), repairAsk, row('k2', { type: 'tool_use', id: 'k2-yield', name: TOOL, input: outcome('CLOSING-SUMMARY') }), accepted('k2-yield'), plain('k3', 'Done.')]
+  check('an accepted call and then a closing reply in a repair turn (the Gemini plan road): still that report', reportOf(closingRows) === 'REPORT-BEFORE-THE-ASK', `${JSON.stringify(reportOf(closingRows))} — ${RULE}`)
+  const wordlessRows = [brief, row('w1', { type: 'tool_use', id: 'w1-read', name: 'Read', input: { file_path: 'README.md' } }), accepted('w1-read'), plain('w2', ''), repairAsk, row('w3', { type: 'tool_use', id: 'w3-yield', name: TOOL, input: outcome('WORDLESS-SUMMARY') }), accepted('w3-yield')]
+  check('a run whose turns before the ask wrote nothing reports the accepted outcome\'s summary', reportOf(wordlessRows) === 'WORDLESS-SUMMARY', `${JSON.stringify(reportOf(wordlessRows))} — ${RULE}`)
+  const blockedRows = [...wordlessRows, createAttachmentMessage({ type: 'hook', outcome: 'block', event: 'turn.answer', name: 'answer gate', words: 'say what you did' } as never) as Message, createUserMessage({ content: 'say what you did', isMeta: true }) as Message, plain('w4', 'REPORT-AFTER-THE-BLOCK')]
+  check('a hook\'s block sends the helper on: the reply after it is the report', reportOf(blockedRows) === 'REPORT-AFTER-THE-BLOCK', `${JSON.stringify(reportOf(blockedRows))} — ${RULE}`)
 }
 
 console.log('\n── one response written in two blocks is reported whole ──')
@@ -396,6 +482,52 @@ console.log('\n── a message that resumes a settled helper survives a fold at
   check('in a main session too, the one prompt typed after a tool round that ended there (a hook stop, a loop stop, a turn limit) is carried round a fold, where 1.1.2 folded it', typed.carry.length === 1 && JSON.stringify(typed.carry[0]).includes('A-PROMPT-TYPED-AFTER-THE-ROUND-ENDED-THERE') && typed.head.length === 3 && JSON.stringify(typed.head.at(-1)).includes('"tool_use_id":"b1"'), `head ${typed.head.length} row(s), carry ${typed.carry.length} row(s) — splitCarriedOperatorTail in src/engine/compaction/overflowRecovery.ts: this is one of the three blessed differences with no settle asked`)
   const typedTwice = splitCarriedOperatorTail([...mainSession, createUserMessage({ content: 'a second prompt' }) as Message])
   check('two prompts after the round are not one operator turn: nothing is carried, as on 1.1.2', typedTwice.carry.length === 0 && typedTwice.head.length === 5, `head ${typedTwice.head.length}, carry ${typedTwice.carry.length}`)
+}
+
+console.log('\n── the mode a contract takes ──')
+{
+  const { resolveStructuredContract } = await import('../../src/tools/structured-output/contract.ts')
+  const A = { type: 'object', properties: { a: { type: 'string' } } }
+  const B = { type: 'object', properties: { b: { type: 'string' } } }
+  const PRECEDENCE = 'resolveStructuredContract in src/tools/structured-output/contract.ts: a caller\'s output_schema takes the caller\'s schema_mode or strict; a definition\'s schemaMode qualifies the definition\'s schema and the built-in outcome'
+  const overDefinition = resolveStructuredContract({ output_schema: B }, { outputSchema: A, schemaMode: 'permissive' })
+  check('a caller\'s schema is strict unless the caller says otherwise, whatever the definition\'s mode', overDefinition.source === 'dispatch' && overDefinition.schema === B && overDefinition.mode === 'strict', `${JSON.stringify({ source: overDefinition.source, mode: overDefinition.mode })} — ${PRECEDENCE}`)
+  check('the caller\'s own mode decides for the caller\'s schema', resolveStructuredContract({ output_schema: B, schema_mode: 'permissive' }, { schemaMode: 'strict' }).mode === 'permissive', PRECEDENCE)
+  const ofDefinition = resolveStructuredContract({}, { outputSchema: A, schemaMode: 'permissive' })
+  const builtInStrict = resolveStructuredContract({}, { schemaMode: 'strict' })
+  check('a definition\'s mode qualifies its own schema and the built-in outcome, and the defaults stand', ofDefinition.source === 'agent-definition' && ofDefinition.mode === 'permissive' && builtInStrict.source === 'built-in' && builtInStrict.mode === 'strict' && resolveStructuredContract({}, {}).mode === 'permissive' && resolveStructuredContract({}, { outputSchema: A }).mode === 'strict', `${JSON.stringify([ofDefinition.mode, builtInStrict.mode, resolveStructuredContract({}, {}).mode, resolveStructuredContract({}, { outputSchema: A }).mode])} — ${PRECEDENCE}`)
+}
+
+console.log('\n── the close note belongs to the tool bound to the built-in outcome ──')
+{
+  const { getSchemaBoundStructuredOutputTool } = await import('../../src/tools/structured-output/StructuredOutputTool.ts')
+  const { CREWMATE_OUTCOME_SCHEMA } = await import('../../src/tools/structured-output/crewmateOutcome.ts')
+  const list = { type: 'array', items: { type: 'string' } }
+  const sixKeys = { type: 'object', properties: { outcome: { type: 'string', enum: ['done', 'partial', 'blocked'] }, summary: { type: 'string' }, findings: list, unresolved: list, checks: list, recommendedNextAction: { type: 'string' } }, required: ['outcome', 'summary', 'findings', 'unresolved', 'checks', 'recommendedNextAction'] }
+  const payload = outcome('SIX-KEYS-OF-A-CALLER')
+  const SAID = 'Structured output provided successfully'
+  const drawn = (schema: object): { name: string; text: string } => {
+    const bound = getSchemaBoundStructuredOutputTool(schema)
+    if (!bound.ok) return { name: `unbound: ${bound.error}`, text: '' }
+    const element = bound.tool.renderToolResultMessage?.(SAID as never, [], { input: payload } as never) as { props?: { children?: unknown } } | null
+    return { name: bound.tool.userFacingName(payload as never), text: String(element?.props?.children ?? '') }
+  }
+  const BOUND = 'getSchemaBoundStructuredOutputTool in src/tools/structured-output/StructuredOutputTool.ts gives the close note and the empty name to the tool it binds to CREWMATE_OUTCOME_SCHEMA alone; a tool bound to any other schema is named and drawn plainly, whatever its input looks like'
+  const own = drawn(sixKeys)
+  const builtIn = drawn(CREWMATE_OUTCOME_SCHEMA)
+  check('a schema of the caller\'s whose object carries the six keys is named and drawn as any other', own.name === TOOL && own.text === SAID, `${JSON.stringify(own)} — ${BOUND}`)
+  check('the tool bound to the built-in outcome draws the close note under no name', builtIn.name === '' && builtIn.text.includes('SIX-KEYS-OF-A-CALLER') && builtIn.text !== SAID, `${JSON.stringify(builtIn)} — ${BOUND}`)
+}
+
+console.log('\n── a one-shot helper\'s result names where its typed result is ──')
+{
+  const { crewmateToolResultBlock } = await import('../../src/tools/crewmate/call/resultBlock.ts')
+  const scout = (structured: Record<string, unknown>): string => (crewmateToolResultBlock({ status: 'completed', agentId: 'ascout001', agentType: 'mercury-scout', prompt: 'p', content: [{ type: 'text', text: 'SCOUT-REPORT' }], totalToolUseCount: 1, totalDurationMs: 1, totalTokens: 1, structured } as never, 'toolu_scout').content as Array<{ text: string }>).map(block => block.text).join('\n')
+  const ADDRESS = 'crewmateToolResultBlock in src/tools/crewmate/call/resultBlock.ts: the one-shot branch adds one line naming mercury://agent/<id>/ when the run wrote a typed result, and never the continuation hint'
+  const typed = scout({ data: outcome('scouted'), source: 'built-in', mode: 'permissive' })
+  check('with a typed result written, the result names its address in one line and carries no continuation hint', typed.split('\n').filter(line => line.includes('mercury://agent/ascout001/')).length === 1 && !/ResumeCrewmate|agentId:/.test(typed) && typed.includes('SCOUT-REPORT'), `${JSON.stringify(typed).slice(0, 400)} — ${ADDRESS}`)
+  const untyped = scout({ error: 'no structured yield: the crewmate never called StructuredOutput with a conforming payload', source: 'built-in', mode: 'permissive' })
+  check('with none written it names no address', !untyped.includes('mercury://agent/') && untyped.includes('SCOUT-REPORT'), `${JSON.stringify(untyped).slice(0, 400)} — ${ADDRESS}`)
 }
 
 console.log(`\n${checks} checks, ${failures} failures`)
