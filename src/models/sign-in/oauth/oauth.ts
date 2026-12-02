@@ -10,8 +10,6 @@ type OauthConfig = {
   TOKEN_URL: string
   API_KEY_URL: string
   ROLES_URL: string
-  CONSOLE_SUCCESS_URL: string
-  SUBSCRIPTION_SUCCESS_URL: string
   MANUAL_REDIRECT_URL: string
   CLIENT_ID: string
   MCP_PROXY_URL: string
@@ -26,9 +24,6 @@ const PRODUCTION_CONFIG: OauthConfig = {
   TOKEN_URL: 'https://platform.claude.com/v1/oauth/token',
   API_KEY_URL: 'https://api.anthropic.com/api/oauth/claude_cli/create_api_key',
   ROLES_URL: 'https://api.anthropic.com/api/oauth/claude_cli/roles',
-  CONSOLE_SUCCESS_URL:
-    'https://platform.claude.com/buy_credits?returnUrl=/oauth/code/success%3Fapp%3Dclaude-code',
-  SUBSCRIPTION_SUCCESS_URL: 'https://platform.claude.com/oauth/code/success?app=claude-code',
   MANUAL_REDIRECT_URL: 'https://platform.claude.com/oauth/code/callback',
   CLIENT_ID: '9d1c250a-e61b-44d9-88ed-5944d1962f5e',
   MCP_PROXY_URL: 'https://mcp-proxy.anthropic.com',
@@ -115,8 +110,6 @@ export function getOauthConfig(): OauthConfig {
     config.TOKEN_URL = `${base}/v1/oauth/token`
     config.API_KEY_URL = `${base}/api/oauth/claude_cli/create_api_key`
     config.ROLES_URL = `${base}/api/oauth/claude_cli/roles`
-    config.CONSOLE_SUCCESS_URL = `${base}/oauth/code/success?app=claude-code`
-    config.SUBSCRIPTION_SUCCESS_URL = `${base}/oauth/code/success?app=claude-code`
     config.MANUAL_REDIRECT_URL = `${base}/oauth/code/callback`
   }
   const clientIdOverride = flagEnv('MERCURY_OAUTH_CLIENT_ID')

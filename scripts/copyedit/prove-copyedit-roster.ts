@@ -1,0 +1,108 @@
+#!/usr/bin/env bun
+import { proofHome } from '../lib/hermetic.ts'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { reporter } from './fixtures/world.ts'
+
+const home = join(proofHome, 'home')
+mkdirSync(home, { recursive: true })
+process.env.HOME = home
+process.env.USERPROFILE = home
+process.chdir(home)
+
+;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
+process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+const { check, section, done } = reporter('change the roster row in src/tools/kit/toolList.ts, the switch in src/tools/copyedit/session.ts or the lines in src/tools/copyedit/prompt.ts')
+const { enableConfigs } = await import('../../src/platform/settings/config.ts')
+enableConfigs()
+const { getTools } = await import('../../src/tools/kit/toolList.ts')
+const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
+const { builtinCommands, commandSeat } = await import('../../src/commands/catalogue/commands.ts')
+const { computeHarnessMapLines } = await import('../../src/screen/cockpit-gauges/harnessMap.ts')
+const { getSystemPrompt } = await import('../../src/engine/system-prompt/defaultSystemPrompt.ts')
+
+const roster = (): ReturnType<typeof getTools> => getTools(getEmptyToolPermissionContext())
+const told = async (): Promise<string> => {
+  const tools = roster()
+  const prompts = await Promise.all(tools.map(tool => tool.prompt({ getToolPermissionContext: async () => getEmptyToolPermissionContext(), tools, agents: [] })))
+  return [...(await getSystemPrompt(tools, 'fable-5')), ...computeHarnessMapLines(), ...prompts, ...tools.map(tool => tool.name)].join('\n')
+}
+
+section('the command: /copyedit is a screen command with the words the session seat answers')
+const command = builtinCommands().find(row => row.name === 'copyedit')
+check('/copyedit is in the catalogue', command !== undefined)
+check('/copyedit opens on the screen', command !== undefined && commandSeat(command) === 'screen')
+check('use, off and status travel to the session seat', command?.type === 'local-jsx' && ['use', 'off', 'status'].every(verb => command.headlessVerbs?.includes(verb)), JSON.stringify(command?.type === 'local-jsx' ? command.headlessVerbs : null))
+
+section('Copyedit off: the tool is not in the roster and the model is told nothing of it')
+check('no Copyedit tool in the roster', !roster().some(tool => tool.name === 'Copyedit'))
+check('no word of Copyedit in the system prompt, the harness map or any tool prompt', !/copyedit/i.test(await told()))
+
+const session = await import('../../src/tools/copyedit/session.ts')
+const { runCopyeditVerb } = await import('../../src/commands/copyedit/copyedit.tsx')
+const { HUMANIZER_RECIPE } = await import('../../src/tools/copyedit/engines/local/recipes.ts')
+const { installCopyeditFile, locateCopyeditFile } = await import('../../src/tools/copyedit/engines/local/files.ts')
+const { fixtureRow, placeInBank } = await import('./fixtures/world.ts')
+const row = fixtureRow('fixture-humanizer', HUMANIZER_RECIPE)
+session.__pinCopyeditForTest({ rows: [row] })
+
+section('Copyedit on: the tool is there with its lines')
+check('status says it is off and what turns it on', /off/i.test(runCopyeditVerb('status')) && /\/copyedit/.test(runCopyeditVerb('status')), runCopyeditVerb('status'))
+const refused = runCopyeditVerb('use no-such-engine')
+check('an engine that is not in the table is refused with what to do', !session.copyeditOn() && /\/copyedit/.test(refused), refused)
+const absent = runCopyeditVerb('use fixture-humanizer')
+check('an engine whose file is not downloaded is refused with what to do', !session.copyeditOn() && absent.includes(row.label) && /\/copyedit/.test(absent), absent)
+check('with no Bank yet the file is looked for in ~/mercury-model-bank', locateCopyeditFile(row).folder === join(home, 'mercury-model-bank'), locateCopyeditFile(row).folder)
+placeInBank(locateCopyeditFile(row).folder, row)
+await installCopyeditFile(row, { signal: new AbortController().signal })
+const onWords = runCopyeditVerb('use fixture-humanizer')
+check('use <engine> turns Copyedit on', session.copyeditOn() && onWords.includes(row.label), onWords)
+check('status says it is on, with which engine, and what turns it off', runCopyeditVerb('status').includes(row.label) && /\/copyedit off/.test(runCopyeditVerb('status')), runCopyeditVerb('status'))
+check('words that are no verb get the usage line', /usage: \/copyedit/.test(runCopyeditVerb('louder')) && session.copyeditOn(), runCopyeditVerb('louder'))
+const tool = roster().find(candidate => candidate.name === 'Copyedit')
+check('the Copyedit tool is in the roster', tool !== undefined)
+check('it is loaded in full, not deferred behind tool search', tool !== undefined && tool.shouldDefer !== true)
+const lines = tool === undefined ? '' : await tool.prompt({ getToolPermissionContext: async () => getEmptyToolPermissionContext(), tools: roster(), agents: [] })
+for (const [what, pattern] of [
+  ['UI text and user-facing prose only', /user-facing prose/i],
+  ['never code, identifiers, commands or a code block', /never[^.]*code[^.]*identifiers[^.]*commands[^.]*code block/i],
+  ['when the user asks for less AI, more natural or more human', /less like AI[^.]*natural[^.]*human/i],
+  ['offer it once after page copy, otherwise say nothing', /offer[^.]*once[^.]*page copy[^.]*otherwise say nothing/i],
+  ['put what comes back in place', /in place/i],
+  ['correct it as a user\'s draft, smallest change, keeping its wording', /user's draft[^.]*smallest change[^.]*keeping its wording/i],
+  ['never rewrite it in your own voice', /never rewrite it in your own voice/i],
+] as const) check(`the lines say: ${what}`, pattern.test(lines), lines)
+check('the lines are few', lines.split('\n').filter(Boolean).length <= 8 && lines.length < 1200, `${lines.length} characters`)
+check('the input is one piece of prose: { text }', tool !== undefined && tool.inputSchema.safeParse({ text: 'A line of copy.' }).success && !tool.inputSchema.safeParse({ text: 'A line of copy.', engine: 'x' }).success)
+check('the system prompt and the harness map still say nothing: the lines ride the tool', !/copyedit/i.test([...(await getSystemPrompt(roster(), 'fable-5')), ...computeHarnessMapLines()].join('\n')))
+
+section('off again: the tool leaves the roster')
+const offWords = runCopyeditVerb('off')
+check('off turns Copyedit off', !session.copyeditOn() && /off/i.test(offWords), offWords)
+check('no Copyedit tool in the roster', !roster().some(candidate => candidate.name === 'Copyedit'))
+
+section('typed in a session, the words run through the slash-command door and answer in the transcript')
+const { processSlashCommand } = await import('../../src/engine/user-input/processSlashCommand.tsx')
+const typed = async (line: string): Promise<string> => {
+  const context = { options: { commands: builtinCommands(), isNonInteractiveSession: true } }
+  const rows = (await processSlashCommand(line, [], [], context as never, () => {})).messages as Array<{ type: string; content?: unknown; message?: { content?: unknown } }>
+  return rows.map(row => (typeof row.content === 'string' ? row.content : typeof row.message?.content === 'string' ? row.message.content : '')).join('\n')
+}
+const typedOn = await typed('/copyedit use fixture-humanizer')
+check('/copyedit use <engine> turns Copyedit on and says so', session.copyeditOn() && typedOn.includes(`Copyedit is on with ${row.label}`), typedOn)
+check('/copyedit status answers with the engine', (await typed('/copyedit status')).includes(row.label))
+const typedOff = await typed('/copyedit off')
+check('/copyedit off turns it off and says so', !session.copyeditOn() && typedOff.includes('Copyedit is off'), typedOff)
+const bare = await typed('/copyedit')
+check('bare /copyedit where there is no screen to open answers with the words it takes', !session.copyeditOn() && bare.includes('usage: /copyedit use <engine>|off|status'), bare)
+
+section('the switch belongs to the session: a second process of the same session finds it on, and off removes its file')
+const { copyeditSwitchOf } = session
+const { getSessionId } = await import('../../src/boot/process-state/processState.ts')
+runCopyeditVerb('use fixture-humanizer')
+check('the screen can read the switch of this session', copyeditSwitchOf(String(getSessionId())) === 'fixture-humanizer', String(copyeditSwitchOf(String(getSessionId()))))
+check('another session reads none', copyeditSwitchOf('00000000-0000-4000-8000-000000000000') === undefined)
+runCopyeditVerb('off')
+check('off leaves no file behind', copyeditSwitchOf(String(getSessionId())) === undefined)
+
+done('prove-copyedit-roster')

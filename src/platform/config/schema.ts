@@ -213,6 +213,7 @@ type ModelChoices = {
     size?: 'off' | '2b' | '4b' | 'session'
     compaction?: boolean
   }
+  copyeditEngine?: string
   jev?: {
     enabled?: boolean
     subagents?: boolean

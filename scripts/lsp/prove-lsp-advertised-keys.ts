@@ -5,7 +5,7 @@ import { armScratch, check, cleanup, finish, openToolDoor, REPO, TS_PROBE_FILES,
 const scratch = armScratch('lsp-advertised-keys')
 process.env.MERCURY_LSP_SIDECAR_ENTRY = TS_SIDECAR_ENTRY
 const project = writeProject(scratch, 'project', TS_PROBE_FILES)
-symlinkSync(join(REPO, 'node_modules'), join(project, 'node_modules'), 'dir')
+symlinkSync(join(REPO, 'node_modules'), join(project, 'node_modules'), 'junction')
 const door = await openToolDoor(project)
 const { LSP_INPUT_JSON_SCHEMAS, readArguments } = await import('../../src/tools/lsp/schemas.ts')
 const { LSP_DESCRIPTIONS } = await import('../../src/tools/kit/names/lsp.ts')

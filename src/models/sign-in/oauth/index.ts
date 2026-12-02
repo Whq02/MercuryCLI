@@ -74,6 +74,7 @@ export class OAuthService {
       ])
 
       const automaticWon = this.listener.hasPendingResponse()
+      if (automaticWon) this.pendingManualResolve = null
 
       try {
         const response = await exchangeCodeForTokens(
@@ -86,9 +87,14 @@ export class OAuthService {
         )
         const scopes = parseScopes(response.scope)
         const profile = await fetchProfileInfo(response.access_token)
-        if (automaticWon) {
-          this.listener.handleSuccessRedirect(scopes)
-        }
+        const email = response.account?.email_address ?? profile?.profile.account.email
+        this.listener.answer({
+          outcome: 'connected',
+          ...(email ? { accountLabel: email } : {}),
+          ...(profile?.subscriptionType ? { planBadge: profile.subscriptionType } : {}),
+          ...(options?.inferenceOnly === true ? { credentialsSaved: false } : {}),
+        })
+        await this.listener.delivered()
         return {
           accessToken: response.access_token,
           refreshToken: response.refresh_token ?? null,
@@ -110,11 +116,13 @@ export class OAuthService {
             : {}),
         }
       } catch (error) {
-        if (this.listener.hasPendingResponse()) {
-          this.listener.handleErrorRedirect()
-        }
+        this.listener.answer({ outcome: 'exchange-failed', failure: error })
         throw error
       }
+    } catch (error) {
+      this.listener.close()
+      await this.listener.delivered()
+      throw error
     } finally {
       this.listener.close()
       this.pendingManualResolve = null

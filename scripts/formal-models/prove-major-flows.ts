@@ -1392,35 +1392,39 @@ async function checkSignInReceiptCancelModel(): Promise<void> {
   let listenerErr = ''
   try {
     const port = await listener.start(0)
-    const badStateP = listener.waitForAuthorization('state-good').then(() => 'resolved', (e: Error) => e.message)
-    const badStateRes = await fetch(`http://localhost:${port}/callback?code=c1&state=state-wrong`, { redirect: 'manual' })
-    const badStateMsg = await badStateP
-    if (badStateRes.status !== 400 || !badStateMsg.includes('Invalid state')) {
-      listenerErr = `wrong-state returned ${badStateRes.status} / ${badStateMsg}`
+    const base = `http://localhost:${port}`
+    const wait = { said: 'waiting' }
+    listener.waitForAuthorization('state-good').then(code => { wait.said = `resolved ${code}` }, (e: Error) => { wait.said = `rejected ${e.message}` })
+    const shown = async (query: string): Promise<string> => {
+      const hop = await fetch(`${base}/callback?${query}`, { redirect: 'manual' })
+      const location = hop.headers.get('location') ?? ''
+      const page = await fetch(new URL(location, base))
+      return `${hop.status} ${location.replace(/[0-9a-f]{16}$/, '<slot>')} ${page.status} ${/<title>(.*?)<\/title>/.exec(await page.text())?.[1] ?? ''}`
+    }
+    const badState = await shown('code=c1&state=state-wrong')
+    if (badState !== '303 /done/<slot> 400 State mismatch - Anthropic - Mercury' || wait.said !== 'waiting') {
+      listenerErr = `wrong-state returned ${badState} / ${wait.said}`
     }
     if (!listenerErr) {
-      const noCodeP = listener.waitForAuthorization('state-good').then(() => 'resolved', (e: Error) => e.message)
-      const noCodeRes = await fetch(`http://localhost:${port}/callback?state=state-good`, { redirect: 'manual' })
-      const noCodeMsg = await noCodeP
-      if (noCodeRes.status !== 400 || !noCodeMsg.includes('No authorization code')) {
-        listenerErr = `missing-code returned ${noCodeRes.status} / ${noCodeMsg}`
+      const noCode = await shown('state=state-good')
+      if (noCode !== '303 /done/<slot> 400 State mismatch - Anthropic - Mercury' || wait.said !== 'waiting') {
+        listenerErr = `missing-code returned ${noCode} / ${wait.said}`
       }
     }
     if (!listenerErr) {
-      const okP = listener.waitForAuthorization('state-good')
-      const fetchP = fetch(`http://localhost:${port}/callback?code=fixture-auth-code&state=state-good`, { redirect: 'manual' })
-      const code = await okP
+      const held = shown('code=fixture-auth-code&state=state-good')
+      for (let i = 0; i < 400 && wait.said === 'waiting'; i++) await new Promise(resolve => setTimeout(resolve, 5))
       const hadPending = listener.hasPendingResponse()
       listener.close()
-      const okRes = await fetchP
-      if (code !== 'fixture-auth-code' || !hadPending || listener.hasPendingResponse() || okRes.status !== 302) {
-        listenerErr = `valid/close mismatch code=${code} hadPending=${hadPending} afterClose=${listener.hasPendingResponse()} status=${okRes.status}`
+      const closed = await held
+      if (wait.said !== 'resolved fixture-auth-code' || !hadPending || listener.hasPendingResponse() || closed !== '303 /done 410 Sign-in ended - Anthropic - Mercury') {
+        listenerErr = `valid/close mismatch wait=${wait.said} hadPending=${hadPending} afterClose=${listener.hasPendingResponse()} tab=${closed}`
       }
     }
   } finally {
     listener.close()
   }
-  t.check('AuthCodeListener rejects wrong state and missing code, resolves matching state, and cleans up on close', listenerErr === '', listenerErr)
+  t.check('AuthCodeListener shows a wrong state and a missing code its own page without ending the wait, resolves the matching state, and on close sends the waiting tab to its own page', listenerErr === '', listenerErr)
 }
 
 checkObligationTable()

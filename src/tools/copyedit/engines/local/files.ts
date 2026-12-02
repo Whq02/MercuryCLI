@@ -1,0 +1,133 @@
+import { createHash } from 'node:crypto'
+import { lstatSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { bankCandidates, bankFolder, bankFree, bankModelPath, bytesWords, folderBytes, rememberBankFolder, sealBank } from '../../../../models/hosting/bank.js'
+import { pullIntoBank } from '../../../../models/hosting/bankPull.js'
+import { parseBankSums } from '../../../../models/hosting/boxBank.js'
+import { huggingFaceTokenRead } from '../../../../models/hosting/hfRecipes.js'
+import { HOST_RECIPES, type HostRecipe } from '../../../../models/hosting/recipes.js'
+import { hostRecipeSchema } from '../../../../models/hosting/recipesFile.js'
+import type { HostRunner } from '../../../../models/hosting/ssh.js'
+import { errorMessage, isENOENT } from '../../../../platform/errors/errors.js'
+import { userHomeDir } from '../../../../platform/host-os/files.js'
+import type { CopyeditEngineRow } from '../../engine.js'
+
+export type CopyeditFileState = 'ready' | 'unchecked' | 'absent'
+
+const NO_PYTHON = /python3?(\.exe)?['"]?:? (command )?not found|python3?['"]? is not recognized|Python was not found|No developer tools were found/i
+
+export interface CopyeditFilePlace {
+  folder: string
+  state: CopyeditFileState
+}
+
+interface CopyeditInstallOptions {
+  signal: AbortSignal
+  bank?: string
+  runner?: HostRunner
+  progress?: (words: string) => void
+}
+
+function copyeditBank(): string {
+  return bankFolder() ?? join(userHomeDir(), 'mercury-model-bank')
+}
+
+function hostRecipeOf(row: CopyeditEngineRow): HostRecipe {
+  const template = HOST_RECIPES.find(recipe => recipe.engine === 'llamacpp')!
+  const source = 'https://huggingface.co/' + row.repo
+  return hostRecipeSchema.parse({
+    image: template.image,
+    cuda: template.cuda,
+    install: template.install,
+    engine: 'llamacpp',
+    gpu: 'local',
+    count: 1,
+    vramGb: row.bytes / 1e9,
+    diskGb: Math.max(1, row.bytes / 1e9),
+    id: 'local-' + createHash('sha256').update(row.repo + '/' + row.file).digest('hex').slice(0, 20),
+    label: row.label,
+    model: row.repo,
+    weightFile: row.file,
+    include: row.file,
+    weightsGb: row.bytes / 1e9,
+    weightManifest: { model: row.repo, revision: row.revision, include: row.file, files: [{ path: row.file, size: row.bytes, sha256: row.sha256 }] },
+    source,
+    verification: 'Hugging Face file manifest',
+    verified: { by: 'unverified', source },
+    flags: [],
+  })
+}
+
+export function copyeditFilePath(row: CopyeditEngineRow, folder: string): string {
+  return join(bankModelPath(folder, hostRecipeOf(row)), row.file)
+}
+
+function copyeditFileState(row: CopyeditEngineRow, folder: string): CopyeditFileState {
+  const directory = bankModelPath(folder, hostRecipeOf(row))
+  try {
+    const stat = lstatSync(join(directory, row.file))
+    if (!stat.isFile() || stat.size !== row.bytes) return 'absent'
+  } catch (error) {
+    if (isENOENT(error) || (error as NodeJS.ErrnoException).code === 'ENOTDIR') return 'absent'
+    throw error
+  }
+  try {
+    return parseBankSums(readFileSync(join(directory, 'SHA256SUMS'), 'utf8')).get(row.file) === row.sha256 ? 'ready' : 'unchecked'
+  } catch (error) {
+    if (isENOENT(error)) return 'unchecked'
+    throw error
+  }
+}
+
+export function locateCopyeditFile(row: CopyeditEngineRow, bank?: string): CopyeditFilePlace {
+  const target = bank ?? copyeditBank()
+  let present: string | undefined
+  for (const folder of bank !== undefined ? [bank] : new Set([target, ...bankCandidates()])) {
+    const state = copyeditFileState(row, folder)
+    if (state === 'ready') return { folder, state }
+    if (state === 'unchecked') present ??= folder
+  }
+  return present !== undefined ? { folder: present, state: 'unchecked' } : { folder: target, state: 'absent' }
+}
+
+export function copyeditFileRefusal(row: CopyeditEngineRow, place: CopyeditFilePlace): string | undefined {
+  if (place.state === 'absent') return `${row.label} is not downloaded: open /copyedit and press Enter on its row.`
+  if (place.state === 'unchecked') return `${row.label} is in the Bank and has not been checked: open /copyedit and press Enter on its row.`
+  return undefined
+}
+
+export async function installCopyeditFile(row: CopyeditEngineRow, options: CopyeditInstallOptions): Promise<void> {
+  const place = locateCopyeditFile(row, options.bank)
+  if (place.state === 'ready') return
+  const recipe = hostRecipeOf(row)
+  if (place.state === 'unchecked') {
+    try {
+      await sealBank(recipe, place.folder, options.signal, options.progress)
+    } catch (error) {
+      if (options.signal.aborted) throw error
+      throw new Error(`The file at ${copyeditFilePath(row, place.folder)} is not the one Copyedit expects (${errorMessage(error).replace(/[.\s]+$/, '')}): move it away, then pick the engine again to download it.`)
+    }
+    return
+  }
+  const free = bankFree(place.folder)
+  if (free !== undefined && free < row.bytes) throw new Error(`${row.label} is ${bytesWords(row.bytes)} and ${place.folder} has ${bytesWords(free)} free: free some space, then pick the engine again.`)
+  const bank = rememberBankFolder(place.folder)
+  const folder = bankModelPath(bank, recipe)
+  const before = folderBytes(folder) - folderBytes(join(folder, '.cache'))
+  const mark = options.progress
+  const token = huggingFaceTokenRead()
+  try {
+    await pullIntoBank(recipe, bank, {
+      signal: options.signal,
+      ...(token.state === 'ok' ? { token: token.token } : {}),
+      ...(options.runner !== undefined ? { runner: options.runner } : {}),
+      ...(mark !== undefined ? { progress: () => mark(`downloading ${bytesWords(Math.max(0, folderBytes(folder) - before))} of ${bytesWords(row.bytes)}`), hashProgress: mark } : {}),
+    })
+  } catch (error) {
+    if (options.signal.aborted) throw error
+    const words = errorMessage(error)
+    if (NO_PYTHON.test(words)) throw new Error(`Downloading ${row.label} needs Python 3 and this machine has none: install Python 3, then pick the engine again.`)
+    const last = words.split('\n').map(line => line.trim()).filter(Boolean).at(-1) ?? 'no reason given'
+    throw new Error(`The download of ${row.label} did not finish (${last.slice(0, 200).replace(/[.:\s]+$/, '').replace(/[.!?] (?=[A-Z])/g, ', ')}): check the connection, then pick the engine again and it resumes.`)
+  }
+}

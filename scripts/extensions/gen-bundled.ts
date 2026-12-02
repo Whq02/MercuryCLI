@@ -36,10 +36,11 @@ function committedExecutables(): Set<string> {
 }
 const indexed: Map<string, boolean> = indexedExecutables(root)
 const committed = committedExecutables()
-function textTree(dir: string): Record<string, Payload> {
+function textTree(dir: string, skip?: (name: string) => boolean): Record<string, Payload> {
   const out: Record<string, Payload> = {}
   function walk(path: string): void {
     for (const item of readdirSync(path, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
+      if (skip?.(item.name)) continue
       const full = join(path, item.name)
       if (item.isSymbolicLink()) throw new Error(`Bundled sources must not contain links: ${full}`)
       if (item.isDirectory()) walk(full)
@@ -64,6 +65,9 @@ for (const name of ['filmcraft', 'photocraft', 'lightcraft']) {
   payloads[name] = { ...textTree(join(root, name)), ...Object.fromEntries(Object.entries(shared).map(([path, text]) => [`shared/${path}`, text])), 'server/bootstrap.json': JSON.stringify(bootstrap, null, 2) + '\n' }
 }
 payloads['mercury-media'] = textTree(join(root, 'mercury-media'))
+if (existsSync(join(root, 'paraphrase', 'mercury-extension.json'))) {
+  payloads['paraphrase'] = textTree(join(root, 'paraphrase'), name => name === 'runtime' || name === 'tools.ts')
+}
 const metadata = Object.fromEntries(Object.entries(payloads).map(([name, files]) => {
   const manifest = JSON.parse(files['mercury-extension.json'] as string)
   const digests: Record<string, string> = {}

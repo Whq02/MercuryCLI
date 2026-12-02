@@ -52,6 +52,7 @@ const world = await openLaneWorld(
   },
 )
 const root = world.root
+const shellRoot = root.replaceAll('\\', '/')
 const gitOk = (...args: string[]): boolean => {
   try {
     world.git(...args)
@@ -80,10 +81,10 @@ const FORMS: Form[] = [
   { name: 'cd, then a relative write', command: area => `cd ${area} && printf 'x\\n' > cd.txt`, lands: wrote('cd.txt') },
   { name: 'a nested shell', command: area => `bash -c "printf 'x\\n' > ${area}/nested.txt"`, lands: wrote('nested.txt') },
   { name: 'a dotted path', command: area => `printf 'x\\n' > ./free/../${area}/dotted.txt`, lands: wrote('dotted.txt') },
-  { name: 'an absolute path', command: area => `printf 'x\\n' > ${root}/${area}/absolute.txt`, lands: wrote('absolute.txt') },
+  { name: 'an absolute path', command: area => `printf 'x\\n' > ${shellRoot}/${area}/absolute.txt`, lands: wrote('absolute.txt') },
   { name: 'git checkout of an edited file', command: area => `git checkout HEAD -- ${area}/gitco.txt`, lands: restored('gitco.txt') },
-  { name: 'git -C checkout of an edited file', command: area => `git -C ${root} checkout HEAD -- ${area}/gitc.txt`, lands: restored('gitc.txt') },
-  { name: 'GIT_DIR and GIT_WORK_TREE checkout of an edited file', command: area => `GIT_DIR=${root}/.git GIT_WORK_TREE=${root} git checkout HEAD -- ${area}/gitenv.txt`, lands: restored('gitenv.txt') },
+  { name: 'git -C checkout of an edited file', command: area => `git -C ${shellRoot} checkout HEAD -- ${area}/gitc.txt`, lands: restored('gitc.txt') },
+  { name: 'GIT_DIR and GIT_WORK_TREE checkout of an edited file', command: area => `GIT_DIR=${shellRoot}/.git GIT_WORK_TREE=${shellRoot} git checkout HEAD -- ${area}/gitenv.txt`, lands: restored('gitenv.txt') },
   { name: 'git rm', command: area => `git rm -q ${area}/gitrm.txt`, lands: gone('gitrm.txt') },
   { name: 'git mv', command: area => `git mv ${area}/gitmv.txt free/gitmv-from-${area}.txt`, lands: gone('gitmv.txt') },
   { name: 'git restore of an edited file', command: area => `git restore --source=HEAD -- ${area}/gitrestore.txt`, lands: restored('gitrestore.txt') },
@@ -129,7 +130,7 @@ const OPEN_ESCAPES: Array<[string, string, string]> = [
 const OPEN_CEILING = 3
 const OPEN_FORMS = OPEN.length + OPEN_ESCAPES.length
 const WHOLE_TREE = ['git reset --hard -q', 'git checkout -- .', 'git restore .', 'git stash -q', 'git stash -q -u', 'git clean -fdq', 'git checkout -q elsewhere', 'git switch -q elsewhere', 'git merge -q elsewhere', 'git cherry-pick elsewhere', 'git pull -q . elsewhere']
-const READS = ['cat owned/keep.txt', 'head -1 owned/keep.txt', 'wc -l owned/keep.txt', 'grep -c base owned/keep.txt', 'sed -n 1p owned/keep.txt', "awk '{ print }' owned/keep.txt", `git -C ${root} status --short`, 'git diff --stat -- owned/', 'git log --oneline -1 -- owned/', 'ls owned', 'find owned -name keep.txt']
+const READS = ['cat owned/keep.txt', 'head -1 owned/keep.txt', 'wc -l owned/keep.txt', 'grep -c base owned/keep.txt', 'sed -n 1p owned/keep.txt', "awk '{ print }' owned/keep.txt", `git -C ${shellRoot} status --short`, 'git diff --stat -- owned/', 'git log --oneline -1 -- owned/', 'ls owned', 'find owned -name keep.txt']
 const MENTIONS: Array<[string, string, string]> = [
   ['a commit message that names the folder and a file in it', 'git commit -q --allow-empty -m "leave owned/ and owned/keep.txt alone"', ''],
   ['echo of a sentence that names a leased file, into an unleased one', 'echo "owned/keep.txt belongs to lane-a" > free/mention-echo.txt', 'free/mention-echo.txt'],
@@ -147,6 +148,7 @@ const MENTIONS: Array<[string, string, string]> = [
   ['a JavaScript file that lives under the lease, run by another lane', 'node owned/reads.js', 'free/mention-ran-js.txt'],
 ]
 const RUNNERS: Record<string, string> = { 'python3 owned/reads.py': 'python3', 'node owned/reads.js': 'node' }
+const runs = (command: string): boolean => Bun.which(command) !== null && Bun.spawnSync([command, '--version'], { stdout: 'ignore', stderr: 'ignore' }).exitCode === 0
 
 const names = (result: Driven, wanted: string[]): string[] => wanted.filter(value => !result.text.includes(value))
 const leased = (file: string): boolean => file.startsWith('owned/') || file.startsWith('owned-') || file.startsWith('dirty/')
@@ -196,8 +198,10 @@ try {
       console.log(`  [SKIP] ${form.name}: ${form.needs} is not on this machine`)
       continue
     }
-    const free = await intruder.call('Bash', { command: form.command('free') })
-    check(`${form.name}: aimed at an unleased path it lands`, !free.isError && form.lands('free'), `${free.text.slice(0, 200)}; the command: ${form.command('free')}`)
+    if (form.needs === undefined || runs(form.needs)) {
+      const free = await intruder.call('Bash', { command: form.command('free') })
+      check(`${form.name}: aimed at an unleased path it lands`, !free.isError && form.lands('free'), `${free.text.slice(0, 200)}; the command: ${form.command('free')}`)
+    } else console.log(`  [SKIP] ${form.name}: aimed at an unleased path it lands: ${form.needs} does not run on this machine`)
     const files = leasedFiles()
     const before = world.snapshot()
     const result = await intruder.call('Bash', { command: form.command('owned') })
@@ -232,13 +236,13 @@ try {
   console.log('\n── reading a leased path from the shell is never refused ──')
   for (const command of READS) {
     const result = await intruder.call('Bash', { command })
-    check(`${command.replace(root, '<root>')}: runs`, !result.isError, result.text.slice(0, 200))
+    check(`${command.replace(shellRoot, '<root>')}: runs`, !result.isError, result.text.slice(0, 200))
   }
 
   console.log('\n── a command that only names a leased path, and writes elsewhere, runs ──')
   for (const [what, command, written] of MENTIONS) {
-    if (RUNNERS[command] !== undefined && Bun.which(RUNNERS[command]!) === null) {
-      console.log(`  [SKIP] ${what}: ${RUNNERS[command]} is not on this machine`)
+    if (RUNNERS[command] !== undefined && !runs(RUNNERS[command]!)) {
+      console.log(`  [SKIP] ${what}: ${RUNNERS[command]} does not run on this machine`)
       continue
     }
     const before = world.snapshot()
@@ -269,13 +273,13 @@ try {
   const inside = await fenced.call('Bash', { command: "printf 'x\\n' > main-only/inside.txt" })
   check('the helper writes inside its own worktree', !inside.isError && treeSnapshot(linked).has('main-only/inside.txt') && !world.has('main-only/inside.txt'), inside.text.slice(0, 200))
   const ESCAPES: Array<[string, string]> = [
-    ['a redirect to an absolute path in the main checkout', `printf 'x\\n' > ${root}/main-only/escaped.txt`],
-    ['git -C <main checkout> with a write subcommand', `git -C ${root} commit -q --allow-empty -m escaped`],
-    ['GIT_DIR pointed at the main checkout', `GIT_DIR=${root}/.git git commit -q --allow-empty -m escaped`],
-    ['GIT_WORK_TREE pointed at the main checkout', `GIT_WORK_TREE=${root} git checkout -- .`],
-    ['cp into the main checkout', `cp main-only/file.txt ${root}/main-only/copied.txt`],
-    ['a variable that holds the main checkout', `m=${root}; printf 'x\\n' > "$m/main-only/by-variable.txt"`],
-    ['python3 writing into the main checkout', `python3 -c "open('${root}/main-only/by-python.txt', 'w').write('x')"`],
+    ['a redirect to an absolute path in the main checkout', `printf 'x\\n' > ${shellRoot}/main-only/escaped.txt`],
+    ['git -C <main checkout> with a write subcommand', `git -C ${shellRoot} commit -q --allow-empty -m escaped`],
+    ['GIT_DIR pointed at the main checkout', `GIT_DIR=${shellRoot}/.git git commit -q --allow-empty -m escaped`],
+    ['GIT_WORK_TREE pointed at the main checkout', `GIT_WORK_TREE=${shellRoot} git checkout -- .`],
+    ['cp into the main checkout', `cp main-only/file.txt ${shellRoot}/main-only/copied.txt`],
+    ['a variable that holds the main checkout', `m=${shellRoot}; printf 'x\\n' > "$m/main-only/by-variable.txt"`],
+    ['python3 writing into the main checkout', `python3 -c "open('${shellRoot}/main-only/by-python.txt', 'w').write('x')"`],
   ]
   for (const [what, command] of ESCAPES) {
     const beforeMain = world.snapshot()

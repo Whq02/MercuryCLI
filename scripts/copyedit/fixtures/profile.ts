@@ -1,0 +1,69 @@
+#!/usr/bin/env bun
+import { createHash } from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+
+;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
+process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+const { enableConfigs } = await import('../../../src/platform/settings/config.ts')
+enableConfigs()
+const files = await import('../../../src/tools/copyedit/engines/local/files.ts')
+const { HUMANIZER_RECIPE } = await import('../../../src/tools/copyedit/engines/local/recipes.ts')
+type Row = import('../../../src/tools/copyedit/engine.ts').CopyeditEngineRow
+type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums'; row: string; in?: string; fail?: string }
+
+const made = (id: string, repo: string, file: string, recipe: Row['recipe']): Row & { data: Buffer } => {
+  const data = Buffer.from(`GGUF fixture weights for ${id}`)
+  return { id, label: `Fixture ${id}`, repo, revision: 'a'.repeat(40), file, bytes: data.length, sha256: createHash('sha256').update(data).digest('hex'), kvBytesPerToken: 0, recipe, data }
+}
+const rows = [
+  made('a', 'fixture/humanizer', 'humanizer-a.gguf', HUMANIZER_RECIPE),
+  made('b', 'fixture/humanizer', 'humanizer-b.gguf', HUMANIZER_RECIPE),
+  made('c', 'fixture/light', 'gguf/light-c.gguf', HUMANIZER_RECIPE),
+  made('d', 'fixture/humanizer', 'humanizer-d.gguf', HUMANIZER_RECIPE),
+  made('e', 'fixture/humanizer', 'humanizer-e.gguf', HUMANIZER_RECIPE),
+]
+const rowOf = (id: string): Row & { data: Buffer } => rows.find(row => row.id === id)!
+let downloads = 0
+const runnerThat = (fail: string | undefined) => ({
+  tunnel() {
+    throw new Error('no tunnel')
+  },
+  async run(_command: string, args: string[]) {
+    downloads++
+    if (fail !== undefined) throw new Error(fail)
+    const script = args.join(' ')
+    const row = rows.find(candidate => script.includes(candidate.file))
+    if (row === undefined || !script.includes(row.revision) || !script.includes(row.repo)) throw new Error(`the download command names no pinned file: ${script.slice(0, 200)}`)
+    const target = files.copyeditFilePath(row, files.locateCopyeditFile(row).folder)
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, row.data)
+    return ''
+  },
+})
+const out: unknown[] = []
+for (const step of JSON.parse(process.argv[2]!) as Step[]) {
+  const row = rowOf(step.row)
+  const place = files.locateCopyeditFile(row)
+  const folder = step.in === undefined ? place.folder : join(homedir(), step.in)
+  const path = files.copyeditFilePath(row, folder)
+  if (step.op === 'where') out.push(place)
+  if (step.op === 'place' || step.op === 'spoil') {
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, step.op === 'place' ? row.data : Buffer.from(row.data.toString('latin1').toUpperCase(), 'latin1'))
+    out.push(path)
+  }
+  if (step.op === 'sums') out.push(readFileSync(join(folder, row.repo.replaceAll('/', '--'), 'SHA256SUMS'), 'utf8'))
+  if (step.op === 'install') {
+    const before = downloads
+    const said: string[] = []
+    try {
+      await files.installCopyeditFile(row, { signal: new AbortController().signal, runner: runnerThat(step.fail) as never, progress: words => said.push(words) })
+      out.push({ ok: true, downloads: downloads - before, said })
+    } catch (error) {
+      out.push({ ok: false, downloads: downloads - before, words: error instanceof Error ? error.message : String(error) })
+    }
+  }
+}
+console.log('\nRESULT ' + JSON.stringify(out))

@@ -1,0 +1,314 @@
+import http from 'node:http'
+
+interface ParaphraseFixtureHit {
+  text: string
+  mode: string
+  words: number
+}
+
+interface ParaphraseFixtureServer {
+  origin: string
+  hits: ParaphraseFixtureHit[]
+  headHits: number
+  resetHits(): void
+  close(): Promise<void>
+}
+
+function wordsOf(text: string): string[] {
+  const trimmed = text.trim()
+  return trimmed === '' ? [] : trimmed.split(/\s+/)
+}
+
+function widgetHtml(opts: {
+  includeWidget?: boolean
+  includeFluency?: boolean
+  includeOutput?: boolean
+  apiPath?: string
+  wordLimit?: number
+  delayMs?: number
+}): string {
+  const includeWidget = opts.includeWidget ?? true
+  const includeFluency = opts.includeFluency ?? true
+  const includeOutput = opts.includeOutput ?? true
+  const apiPath = opts.apiPath ?? '/api/paraphrase'
+  const wordLimit = opts.wordLimit ?? 125
+  const delayMs = opts.delayMs ?? 30
+  if (!includeWidget) {
+    return '<!doctype html><html><head><meta charset="utf-8"><title>Scribbr Redesigned</title></head><body><main><h1>Paraphrasing Tool</h1><p>New layout without widget.</p></main></body></html>'
+  }
+  return `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Paraphrasing Tool - Free Text Paraphraser</title>
+</head>
+<body>
+  <header><h1>Paraphrasing Tool</h1></header>
+  <paraphraser-embed></paraphraser-embed>
+  <script>
+    class ParaphraserEmbed extends HTMLElement {
+      connectedCallback() {
+        const root = this.attachShadow({ mode: 'open' });
+        root.innerHTML = \`
+          <style>
+            #paraphraser-input-box:empty:not(:focus) { height: 0; width: 0; overflow: hidden; }
+            #paraphraser-input-box { min-height: 24px; }
+          </style>
+          <main>
+            <div role="tablist">
+              <button role="tab" aria-selected="true" data-lang="en-us">English (US)</button>
+              <button role="tab" aria-selected="false" data-lang="fr">French</button>
+            </div>
+            <div>
+              <span>Modes:</span>
+              <button role="tab" aria-selected="true" data-mode="standard" data-testid="pphr/header/modes/standard">Standard</button>
+              ${includeFluency ? '<button role="tab" aria-selected="false" data-mode="fluency" data-testid="pphr/header/modes/fluency">Fluency</button>' : ''}
+            </div>
+            <div id="paraphraser-input-box" contenteditable="true" role="textbox"></div>
+            <div id="word-count">0/${wordLimit} Words</div>
+            <div id="limit-banner" hidden>For unlimited words, <a href="#premium">Get premium</a></div>
+            <button id="clear-btn" type="button" data-testid="pphr/input_editor/delete_text_icon_button"></button>
+            <button id="submit-btn" type="button" data-testid="pphr/input_footer/paraphrase_button">Paraphrase</button>
+            <div id="alert-box" role="alert" hidden></div>
+            ${includeOutput ? '<div id="paraphraser-output-box"></div><div id="output-status"></div>' : ''}
+          </main>
+        \`;
+        let currentMode = 'standard';
+        const modeButtons = Array.from(root.querySelectorAll('[data-mode]'));
+        for (const btn of modeButtons) {
+          btn.addEventListener('click', () => {
+            currentMode = btn.getAttribute('data-mode') || 'standard';
+            for (const other of modeButtons) {
+              other.setAttribute('aria-selected', other === btn ? 'true' : 'false');
+            }
+          });
+        }
+        const input = root.querySelector('#paraphraser-input-box');
+        const countEl = root.querySelector('#word-count');
+        const limitBanner = root.querySelector('#limit-banner');
+        const clearBtn = root.querySelector('#clear-btn');
+        const submit = root.querySelector('#submit-btn');
+        const output = root.querySelector('#paraphraser-output-box');
+        const status = root.querySelector('#output-status');
+        const alertBox = root.querySelector('#alert-box');
+        const updateWords = () => {
+          const raw = (input.innerText || '').trim();
+          const n = raw === '' ? 0 : raw.split(/\\s+/).length;
+          countEl.textContent = n + '/${wordLimit} Words';
+          limitBanner.hidden = n <= ${wordLimit};
+          submit.textContent = 'Paraphrase';
+        };
+        clearBtn.addEventListener('click', () => {
+          input.textContent = '';
+          updateWords();
+        });
+        input.addEventListener('paste', event => {
+          event.preventDefault();
+          const pasted = event.clipboardData ? event.clipboardData.getData('text/plain') : '';
+          input.textContent = pasted;
+          updateWords();
+        });
+        input.addEventListener('input', updateWords);
+        submit.addEventListener('click', async () => {
+          const text = (input.innerText || '').trim();
+          if (!text) return;
+          submit.disabled = true;
+          alertBox.hidden = true;
+          alertBox.textContent = '';
+          if (output && status) {
+            output.textContent = text;
+            status.textContent = '0 / 1 Paraphrased';
+          }
+          await new Promise(resolve => setTimeout(resolve, ${delayMs}));
+          try {
+            const resp = await fetch('${apiPath}', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ text, mode: currentMode }),
+            });
+            const body = await resp.json();
+            if (!resp.ok || body.refused) {
+              alertBox.textContent = body.message || 'Unusual activity detected, try again in 1-2 mins';
+              alertBox.hidden = false;
+              if (status) status.textContent = '';
+              submit.disabled = false;
+              return;
+            }
+            if (output && status) {
+              output.innerHTML = '';
+              const sentenceSpan = document.createElement('span');
+              for (const token of body.paraphrased.split(/(\\s+)/)) {
+                const span = document.createElement('span');
+                span.textContent = token;
+                sentenceSpan.appendChild(span);
+              }
+              output.appendChild(sentenceSpan);
+              const outWords = body.paraphrased.trim().split(/\\s+/).length;
+              status.textContent = '0 / 1 Sentences • ' + outWords + ' Words';
+              submit.textContent = 'Rephrase';
+            }
+          } catch {
+            alertBox.textContent = 'Something went wrong. Please refresh the page.';
+            alertBox.hidden = false;
+          } finally {
+            submit.disabled = false;
+          }
+        });
+      }
+    }
+    customElements.define('paraphraser-embed', ParaphraserEmbed);
+  </script>
+</body>
+</html>`
+}
+
+function readBody(req: http.IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    req.on('data', chunk => chunks.push(Buffer.from(chunk)))
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', reject)
+  })
+}
+
+export async function startParaphraseFixture(wordLimit = 125): Promise<ParaphraseFixtureServer> {
+  const hits: ParaphraseFixtureHit[] = []
+  let headHits = 0
+  let seq = 0
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+    if (req.method === 'HEAD' && url.pathname === '/paraphrase') {
+      headHits++
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      res.end()
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/paraphrase') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(widgetHtml({ wordLimit }))
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/paraphrase-alter-name') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(widgetHtml({ apiPath: '/api/paraphrase-alter', wordLimit }))
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/slow-paraphrase') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(widgetHtml({ apiPath: '/api/paraphrase-slow', wordLimit, delayMs: 10 }))
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/changed-missing-widget') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(widgetHtml({ includeWidget: false, wordLimit }))
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/changed-missing-fluency') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(widgetHtml({ includeFluency: false, wordLimit }))
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/changed-missing-output') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(widgetHtml({ includeOutput: false, wordLimit }))
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/refused-http') {
+      res.writeHead(429, { 'content-type': 'text/html; charset=utf-8' })
+      res.end('<!doctype html><html><title>Too Many Requests</title><body><p>Rate limit exceeded</p></body></html>')
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/refused-api') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(widgetHtml({ apiPath: '/api/paraphrase-429', wordLimit }))
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/refused-wall') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(widgetHtml({ apiPath: '/api/paraphrase-wall', wordLimit }))
+      return
+    }
+    if (req.method === 'POST' && url.pathname === '/api/paraphrase') {
+      const payload = JSON.parse(await readBody(req)) as { text: string; mode: string }
+      const words = wordsOf(payload.text)
+      hits.push({ text: payload.text, mode: payload.mode, words: words.length })
+      seq++
+      const kept = words.slice(0, wordLimit).join(' ')
+      const prefix = payload.mode === 'fluency' ? `FLUENT-${seq}:` : `WRONG-MODE-${payload.mode}:`
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ paraphrased: `${prefix} ${kept}` }))
+      return
+    }
+    if (req.method === 'POST' && url.pathname === '/api/paraphrase-alter') {
+      const payload = JSON.parse(await readBody(req)) as { text: string; mode: string }
+      const words = wordsOf(payload.text)
+      hits.push({ text: payload.text, mode: payload.mode, words: words.length })
+      const mangled = payload.text
+        .replaceAll('Mercury', 'Hermes')
+        .replaceAll('42', '43')
+        .replaceAll('https://example.org/docs', 'https://example.net/help')
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ paraphrased: mangled }))
+      return
+    }
+    if (req.method === 'POST' && url.pathname === '/api/paraphrase-slow') {
+      await readBody(req)
+      await new Promise(resolve => setTimeout(resolve, 10_000))
+      if (!res.writableEnded) {
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ paraphrased: 'too late' }))
+      }
+      return
+    }
+    if (req.method === 'POST' && url.pathname === '/api/paraphrase-429') {
+      await readBody(req)
+      res.writeHead(429, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ refused: true, message: 'Unusual activity detected, try again in 1-2 mins' }))
+      return
+    }
+    if (req.method === 'POST' && url.pathname === '/api/paraphrase-wall') {
+      await readBody(req)
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ refused: true, message: 'Love Paraphraser? Create an account to continue' }))
+      return
+    }
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
+    res.end('not found')
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => resolve())
+  })
+  const addr = server.address()
+  if (!addr || typeof addr === 'string') throw new Error('fixture failed to bind port')
+  return {
+    origin: `http://127.0.0.1:${addr.port}`,
+    hits,
+    get headHits() {
+      return headHits
+    },
+    resetHits() {
+      hits.length = 0
+      headHits = 0
+      seq = 0
+    },
+    close() {
+      return new Promise<void>(resolve => {
+        server.closeAllConnections?.()
+        server.close(() => resolve())
+      })
+    },
+  }
+}
+
+export async function closedLoopbackUrl(): Promise<string> {
+  const probe = http.createServer()
+  await new Promise<void>((resolve, reject) => {
+    probe.once('error', reject)
+    probe.listen(0, '127.0.0.1', () => resolve())
+  })
+  const addr = probe.address()
+  const port = addr && typeof addr !== 'string' ? addr.port : 1
+  await new Promise<void>(resolve => probe.close(() => resolve()))
+  return `http://127.0.0.1:${port}/paraphrase`
+}

@@ -7,6 +7,7 @@ import type { LSPServerManager } from '../../../integrations/lsp/LSPServerManage
 import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.js'
 import type { ToolUseContext } from '../../kit/tool.js'
 import { type LspRangeLike, type NormalizedFileEdits } from '../../../integrations/lsp/workspaceEditApply.js'
+import { toPosixSeparators } from '../../../platform/host-os/paths.js'
 
 const MAX_LSP_FILE_BYTES = 10_000_000
 
@@ -30,7 +31,7 @@ export function displayPathFor(cwd: string, fileOrUri: string): string {
     : fileOrUri
   const rel = relative(cwd, path)
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return path
-  return rel
+  return toPosixSeparators(rel)
 }
 
 export function uriToFilePath(uri: string): string {

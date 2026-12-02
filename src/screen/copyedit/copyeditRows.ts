@@ -1,0 +1,86 @@
+import { dirname } from 'node:path'
+import { bytesWords, shortFolder } from '../../models/hosting/bank.js'
+import { gibWords } from '../../models/local-server/localServerMemory.js'
+import { copyeditFilePath } from '../../tools/copyedit/engines/local/files.js'
+import { displayWidth, padTo } from '../theme/glyphs.js'
+import type { CopyeditFacts, CopyeditRowFacts } from './copyeditFacts.js'
+
+interface CopyeditCell {
+  text: string
+  tone: 'faint' | 'warn' | 'info'
+}
+
+export const COPYEDIT_WORDS = {
+  local: 'Your text is rewritten on this machine. Nothing is sent anywhere.',
+  slow: 'No GPU on this machine can hold an engine: a rewrite will be slow here.',
+  nothingFits: 'No engine fits the memory of this machine.',
+  paraphrase: "For this machine there is /paraphrase, which rewrites on Scribbr's site: enable paraphrase in /extensions (press space on paraphrase), then use /paraphrase.",
+  off: 'Off',
+  offWords: 'turn Copyedit off',
+  footer: '↑↓ select · ↵ pick · esc closes',
+  askFooter: '↵ downloads · esc goes back',
+  busyFooter: 'esc stops',
+} as const
+
+const STATE_WORDS = { ready: 'downloaded', unchecked: 'in the Bank', absent: 'not downloaded' } as const
+const GAP = 2
+const DROP_ORDER = ['needs', 'size', 'best'] as const
+
+export function copyeditMachineWords(facts: CopyeditFacts): string {
+  return `${gibWords(facts.machine.ramBytes)} memory · ${gibWords(facts.machine.usableBytes)} for a model`
+}
+
+export function copyeditStateWords(facts: CopyeditFacts): string {
+  if (facts.on === undefined) return 'Copyedit is off'
+  return `Copyedit is on · ${facts.rows.find(candidate => candidate.row.id === facts.on)?.row.label ?? facts.on}`
+}
+
+export function copyeditAdvice(facts: CopyeditFacts): string[] {
+  if (facts.rows.some(candidate => candidate.best)) return []
+  const smallest = facts.rows.findLast(candidate => candidate.fit.fits)
+  if (smallest === undefined) return [COPYEDIT_WORDS.nothingFits, COPYEDIT_WORDS.paraphrase]
+  if (facts.slow) return [COPYEDIT_WORDS.slow, COPYEDIT_WORDS.paraphrase]
+  return [`${smallest.row.label} needs ${gibWords(smallest.fit.neededBytes)} free on this machine: close other apps before a rewrite.`, COPYEDIT_WORDS.paraphrase]
+}
+
+export function copyeditLabelWidth(facts: CopyeditFacts): number {
+  return Math.max(displayWidth(COPYEDIT_WORDS.off), ...facts.rows.map(candidate => displayWidth(candidate.row.label))) + GAP
+}
+
+export function copyeditCells(facts: CopyeditFacts, row: CopyeditRowFacts, width: number): CopyeditCell[] {
+  const sizes = facts.rows.map(candidate => bytesWords(candidate.row.bytes))
+  const needs = facts.rows.map(candidate => `needs ${gibWords(candidate.fit.neededBytes)}`)
+  const widest = (words: readonly string[]): number => Math.max(...words.map(displayWidth)) + GAP
+  const cells: Array<CopyeditCell & { key: string; width: number }> = [
+    { key: 'size', text: bytesWords(row.row.bytes), tone: 'faint', width: widest(sizes) },
+    { key: 'needs', text: `needs ${gibWords(row.fit.neededBytes)}`, tone: 'faint', width: widest(needs) },
+    { key: 'fit', text: row.fit.fits ? 'fits' : 'does not fit', tone: row.fit.fits ? 'faint' : 'warn', width: widest(['does not fit']) },
+    { key: 'state', text: STATE_WORDS[row.place.state], tone: 'faint', width: widest(Object.values(STATE_WORDS)) },
+    { key: 'best', text: row.best ? 'best fit' : '', tone: 'info', width: displayWidth('best fit') },
+  ]
+  for (const drop of DROP_ORDER) {
+    if (cells.reduce((sum, cell) => sum + cell.width, 0) <= width) break
+    cells.splice(cells.findIndex(cell => cell.key === drop), 1)
+  }
+  return cells.map(cell => ({ text: padTo(cell.text, cell.width), tone: cell.tone }))
+}
+
+function copyeditFolder(row: CopyeditRowFacts): string {
+  return dirname(copyeditFilePath(row.row, row.place.folder))
+}
+
+export function copyeditCard(facts: CopyeditFacts, row: CopyeditRowFacts): string {
+  if (!row.fit.fits) return `needs ${gibWords(row.fit.neededBytes)}, and this machine can give a model ${gibWords(facts.machine.usableBytes)}`
+  if (row.place.state === 'absent') return `↵ downloads ${bytesWords(row.row.bytes)} to ${shortFolder(copyeditFolder(row))}, then turns Copyedit on`
+  if (row.place.state === 'unchecked') return '↵ checks the file against its digest, with no download, then turns Copyedit on'
+  return facts.on === row.row.id ? "this session's engine" : '↵ turns Copyedit on with this engine'
+}
+
+export function copyeditAskWords(row: CopyeditRowFacts): string {
+  return `Download ${row.row.label}, ${bytesWords(row.row.bytes)}, to ${copyeditFolder(row)}?`
+}
+
+export function copyeditLanding(facts: CopyeditFacts): number {
+  const at = (id: string | undefined): number => (id === undefined ? -1 : facts.rows.findIndex(candidate => candidate.row.id === id))
+  return [at(facts.on), at(facts.remembered), facts.rows.findIndex(candidate => candidate.best), facts.rows.findLastIndex(candidate => candidate.fit.fits)].find(index => index >= 0) ?? 0
+}

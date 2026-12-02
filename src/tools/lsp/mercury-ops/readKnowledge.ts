@@ -6,6 +6,7 @@ import { getCheckedFileModificationTime } from '../../../platform/files/file.js'
 import { MAX_LINES_TO_READ } from '../../kit/names/read.js'
 import type { OpEnv } from './types.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
+import { foldCaseInsensitivePath } from '../../../platform/host-os/paths.js'
 
 type ReadCache = {
   get: (path: string) => { content: string; timestamp: number; offset: number | undefined; limit: number | undefined; isPartialView?: boolean } | undefined
@@ -28,11 +29,12 @@ function readEntryFor(cache: ReadCache | undefined, abs: string): ReturnType<Rea
     if (viaReal) return viaReal
   }
   if (typeof cache.entries !== 'function') return undefined
+  const wanted = foldCaseInsensitivePath(real)
   let scanned = 0
   for (const [key, entry] of cache.entries()) {
     if (++scanned > 512) break
     try {
-      if (realpathSync(key) === real) return entry
+      if (foldCaseInsensitivePath(realpathSync(key)) === wanted) return entry
     } catch (error) {
       passedOver(error)
       continue

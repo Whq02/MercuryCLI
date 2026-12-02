@@ -92,6 +92,12 @@ try {
     assert.equal(enabledHashSpy.mock.calls.length, 0)
   } finally { enabledHashSpy.mockRestore() }
   assert.equal(setSwitch(media.id, false).ok, true)
+  const paraphrase = boot.set.roster.entries.find(e => e.name === 'paraphrase')!
+  assert.equal(paraphrase.switchedOn, false)
+  assert.ok(paraphrase.root && !existsSync(paraphrase.root), `src/integrations/extensions/bundled/index.ts disabled paraphrase must not materialize ${paraphrase.root ?? 'missing root'}`)
+  assert.equal(setSwitch(paraphrase.id, true).ok, true)
+  assert.ok(existsSync(join(paraphrase.root!, 'skills/paraphrase/SKILL.md')), `src/integrations/extensions/install.ts enabling ${paraphrase.id} did not materialize skills/paraphrase/SKILL.md`)
+  assert.equal(setSwitch(paraphrase.id, false).ok, true)
   for (const def of bundledRoster()) {
     if (!def.metadata) continue
     assert.equal(hashTree(def.root), def.metadata.contentHash)
