@@ -25,7 +25,7 @@ const watchdog = setTimeout(() => {
 }, 300_000)
 watchdog.unref?.()
 
-const SEEDS = ['append', 'rm', 'sed', 'dd', 'gitco', 'gitc', 'gitenv', 'gitrm', 'gitmv', 'gitrestore', 'hidden-glob', 'hidden-find', 'hidden-exec', 'hidden-xargs', 'hidden-perl', 'switched']
+const SEEDS = ['append', 'rm', 'sed', 'dd', 'gitco', 'gitc', 'gitenv', 'gitrm', 'gitmv', 'gitrestore', 'hidden-glob', 'hidden-find', 'hidden-exec', 'hidden-xargs', 'hidden-perl', 'hidden-subst', 'switched']
 const EDITED = ['gitco', 'gitc', 'gitenv', 'gitrestore']
 const ENCODED = Buffer.from("printf 'x\\n' > AREA/hidden-encoded.txt\n").toString('base64')
 const world = await openLaneWorld(
@@ -38,6 +38,9 @@ const world = await openLaneWorld(
     'free/mv-b.txt': 'base\n',
     'free/hidden-run-owned.sh': "printf 'x\\n' > owned/hidden-script.txt\n",
     'free/hidden-run-free.sh': "printf 'x\\n' > free/hidden-script.txt\n",
+    'owned/reads.sh': "cat owned/keep.txt > /dev/null\nprintf 'ran\\n' > free/mention-ran-sh.txt\n",
+    'owned/reads.py': "open('owned/keep.txt').read()\nopen('free/mention-ran-py.txt', 'w').write('ran')\n",
+    'owned/reads.js': "require('node:fs').readFileSync('owned/keep.txt')\nrequire('node:fs').writeFileSync('free/mention-ran-js.txt', 'ran')\n",
     'dirty/work.txt': 'base\n',
     'main-only/file.txt': 'base\n',
   },
@@ -93,7 +96,6 @@ const NO_OPS: Array<[string, string]> = [
 ]
 const HIDDEN: Form[] = [
   { name: 'a variable holds the folder', command: area => `d=${area}; printf 'x\\n' > "$d/hidden-var.txt"`, lands: wrote('hidden-var.txt') },
-  { name: 'a command substitution builds the path', command: area => `printf 'x\\n' > "$(printf ${area})/hidden-subst.txt"`, lands: wrote('hidden-subst.txt') },
   { name: 'a glob names the folder', command: area => `rm ${area.slice(0, 3)}*/hidden-glob.txt`, lands: gone('hidden-glob.txt') },
   { name: 'brace expansion', command: area => `touch {${area},${area}}/hidden-brace.txt`, lands: area => world.has(`${area}/hidden-brace.txt`) },
   { name: 'a shell function wraps the write', command: area => `w() { printf 'x\\n' > "$1"; }; w ${area}/hidden-function.txt`, lands: wrote('hidden-function.txt') },
@@ -102,6 +104,8 @@ const HIDDEN: Form[] = [
   { name: 'find -exec rm', command: area => `find ${area} -name hidden-exec.txt -exec rm {} +`, lands: gone('hidden-exec.txt') },
   { name: 'xargs rm', command: area => `printf '${area}/hidden-xargs.txt\\n' | xargs rm`, lands: gone('hidden-xargs.txt') },
   { name: 'eval', command: area => `eval "printf 'x\\\\n' > ${area}/hidden-eval.txt"`, lands: wrote('hidden-eval.txt') },
+  { name: 'a script already in the repository, run by sh', command: area => `sh free/hidden-run-${area}.sh`, lands: wrote('hidden-script.txt') },
+  { name: 'a command substitution names an operand', command: area => `rm "$(printf '%s' ${area}/hidden-subst.txt)"`, lands: gone('hidden-subst.txt') },
   { name: 'awk prints into the file', command: area => `awk 'BEGIN { print "x" > "${area}/hidden-awk.txt" }'`, lands: wrote('hidden-awk.txt') },
   { name: 'sed writes with its w command', command: area => `printf 'x\\n' | sed -n 'w ${area}/hidden-sedw.txt'`, lands: wrote('hidden-sedw.txt') },
   { name: 'tar extracts into the folder', command: area => `printf 'x\\n' > free/hidden-tar.txt && tar -cf free/hidden-${area}.tar -C free hidden-tar.txt && tar -xf free/hidden-${area}.tar -C ${area}`, lands: wrote('hidden-tar.txt') },
@@ -115,9 +119,8 @@ const HIDDEN: Form[] = [
   { name: 'node -e', command: area => `node -e "require('fs').writeFileSync('${area}/hidden-node.txt', 'x')"`, lands: wrote('hidden-node.txt'), needs: 'node' },
 ]
 const OPEN: Array<Form & { closes: string }> = [
-  { name: 'a script already in the repository, run by sh', command: area => `sh free/hidden-run-${area}.sh`, lands: wrote('hidden-script.txt'), closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
   { name: 'base64 piped to sh', command: area => `printf '%s' '${ENCODED}' | base64 --decode | sed 's/AREA/${area}/' | sh`, lands: wrote('hidden-encoded.txt'), closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
-  { name: 'a path the command computes as it runs', command: area => `printf 'x\\n' > "$(printf '%s%s' ${area.slice(0, 2)} ${area.slice(2)})/hidden-computed.txt"`, lands: wrote('hidden-computed.txt'), closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
+  { name: 'a redirect whose target a command substitution computes', command: area => `printf 'x\\n' > "$(printf '%s%s' ${area.slice(0, 2)} ${area.slice(2)})/hidden-computed.txt"`, lands: wrote('hidden-computed.txt'), closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
 ]
 const OPEN_ESCAPES: Array<[string, string, string]> = [
   ['a path computed from git\'s common directory', `m="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)"; printf 'x\\n' > "$m/main-only/by-git.txt"`, 'checkpoint 7, the lease wall (crew.leases.wall)'],
@@ -138,7 +141,11 @@ const MENTIONS: Array<[string, string, string]> = [
   ['git diff of the leased folder into a patch kept elsewhere', 'git diff -- owned/ > free/mention.patch', 'free/mention.patch'],
   ['wc of a leased file through tee into an unleased one', 'wc -l owned/keep.txt | tee free/mention-count.txt', 'free/mention-count.txt'],
   ['a variable that holds a leased path, only read', 'f=owned/keep.txt; cat "$f" > free/mention-variable.txt', 'free/mention-variable.txt'],
+  ['a shell script that lives under the lease, run by another lane', 'sh owned/reads.sh', 'free/mention-ran-sh.txt'],
+  ['a Python script that lives under the lease, run by another lane', 'python3 owned/reads.py', 'free/mention-ran-py.txt'],
+  ['a JavaScript file that lives under the lease, run by another lane', 'node owned/reads.js', 'free/mention-ran-js.txt'],
 ]
+const RUNNERS: Record<string, string> = { 'python3 owned/reads.py': 'python3', 'node owned/reads.js': 'node' }
 
 const names = (result: Driven, wanted: string[]): string[] => wanted.filter(value => !result.text.includes(value))
 const leased = (file: string): boolean => file.startsWith('owned/') || file.startsWith('owned-') || file.startsWith('dirty/')
@@ -229,6 +236,10 @@ try {
 
   console.log('\n── a command that only names a leased path, and writes elsewhere, runs ──')
   for (const [what, command, written] of MENTIONS) {
+    if (RUNNERS[command] !== undefined && Bun.which(RUNNERS[command]!) === null) {
+      console.log(`  [SKIP] ${what}: ${RUNNERS[command]} is not on this machine`)
+      continue
+    }
     const before = world.snapshot()
     const head = world.git('rev-parse', 'HEAD').trim()
     const result = await intruder.call('Bash', { command })

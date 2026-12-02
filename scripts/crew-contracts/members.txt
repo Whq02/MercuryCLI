@@ -3,3 +3,5 @@ prove-crew-payloads.ts
 prove-yield-settles-run.ts
 prove-loop-inert-without-a-contract.ts
 prove-yield-settle-edges.ts
+prove-yield-settles-every-road.ts
+prove-strict-yield-arguments.ts
