@@ -58,7 +58,7 @@ const scratchpad = await import('../../src/platform/files/scratchpad.ts')
 const retention = await import('../../src/daemon/control/scratchpadRetention.ts')
 const { getMercuryTempDir } = await import('../../src/permissions/rules/filesystem.ts')
 const { getMercuryHome } = await import('../../src/platform/environment/envUtils.ts')
-const { getProcessStartInstantAsync, getProcessStartTokenAsync } = await import('../../src/daemon/control/ownerWatch.ts')
+const { getProcessStartInstantAsync } = await import('../../src/daemon/control/ownerWatch.ts')
 
 let failures = 0
 let sectionWhere = ''
@@ -87,7 +87,7 @@ const ROOT = getMercuryTempDir()
 const HOME = getMercuryHome()
 const OWNERS = scratchpad.scratchpadOwnersDir()
 const GONE_PID = spawnSync(process.execPath, ['-e', '0']).pid
-const LIVE_START = (await getProcessStartTokenAsync(process.pid)) ?? ''
+const LIVE_START = (await getProcessStartInstantAsync(process.pid)) ?? ''
 const childEnv = (): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = { ...process.env, MERCURY_TMPDIR: temp, MERCURY_CONFIG_DIR: home, MERCURY_DAEMON_DIR: daemon, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none' }
   delete env.MERCURY_HOME
