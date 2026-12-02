@@ -107,6 +107,11 @@ const ZIP_PLAIN = /^-(?:[0-9rRqvjufydDXoAJcekglTFhLwz@$!]+|ll|la|li|FS|FF|DF|MM|
 const UNZIP_VALUED = 'dPOI'
 const UNZIP_READS = /[ltZpcz]/
 const UNZIP_ODD = /[^ltZpczvqjnCoaufBDKXM]/
+const PATCH_FLAGS: Record<string, 'strip' | 'folder' | 'input' | 'output' | 'valued'> = {
+  p: 'strip', '--strip': 'strip', d: 'folder', '--directory': 'folder', i: 'input', '--input': 'input', o: 'output', '--output': 'output',
+  r: 'valued', B: 'valued', z: 'valued', V: 'valued', D: 'valued', F: 'valued', g: 'valued', Y: 'valued', y: 'valued',
+  '--reject-file': 'valued', '--prefix': 'valued', '--suffix': 'valued', '--version-control': 'valued', '--ifdef': 'valued', '--fuzz': 'valued', '--get': 'valued', '--basename-prefix': 'valued', '--quoting-style': 'valued', '--read-only': 'valued', '--reject-format': 'valued',
+}
 const RUNNERS: ReadonlyArray<{ names: RegExp; inline: RegExp; valued: ReadonlySet<string> }> = [
   { names: /^(?:node|nodejs|bun|deno|tsx|ts-node)$/, inline: /^(?:-e|--eval|-p|--print)$/, valued: new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions', '--env-file', '--cwd']) },
   { names: /^python[\d.]*$/, inline: /^-[A-Za-z]*[cm]$/, valued: new Set(['-W', '-X']) },
@@ -511,11 +516,51 @@ function namedBy(workTree: string, query: string[]): string[] {
   return top === null || named === null ? [] : named.map(file => path.join(top, file.trim())).filter(file => file !== top)
 }
 
-function patchedPaths(workTree: string, cwd: string, text: string | null): string[] | null {
+function patchNames(text: string | null): string[] | null {
   if (text === null || PATCH_QUOTED.test(text)) return null
+  return [...[...text.matchAll(PATCH_PATHS)].map(found => found[1]!), ...[...text.matchAll(PATCH_HEADS)].flatMap(found => [found[1]!, found[2]!])].map(file => file.trim())
+}
+
+function patchedPaths(workTree: string, cwd: string, text: string | null): string[] | null {
+  const named = patchNames(text)
+  if (named === null) return null
   const top = topOf(workTree) ?? workTree
-  const named = [...[...text.matchAll(PATCH_PATHS)].map(found => found[1]!), ...[...text.matchAll(PATCH_HEADS)].flatMap(found => [found[1]!, found[2]!])]
-  return named.flatMap(file => [path.join(top, file.trim()), path.resolve(cwd, file.trim())])
+  return named.flatMap(file => [path.join(top, file), path.resolve(cwd, file)])
+}
+
+interface PatchWords {
+  strip: string | undefined
+  folder: string | undefined
+  input: string | undefined
+  output: string | undefined
+  plain: string[]
+  dry: boolean
+}
+
+function patchWords(argv: readonly string[]): PatchWords {
+  const words: PatchWords = { strip: undefined, folder: undefined, input: undefined, output: undefined, plain: [], dry: false }
+  const note = (role: 'strip' | 'folder' | 'input' | 'output' | 'valued' | undefined, value: string | undefined): void => {
+    if (role !== undefined && role !== 'valued') words[role] = value
+  }
+  for (let at = 1; at < argv.length; at++) {
+    const word = argv[at]!
+    if (!word.startsWith('-') || word === '-') words.plain.push(word)
+    else if (word.startsWith('--')) {
+      const joined = word.indexOf('=')
+      const name = joined === -1 ? word : word.slice(0, joined)
+      if (name === '--dry-run' || name === '--check') words.dry = true
+      else if (Object.hasOwn(PATCH_FLAGS, name)) note(PATCH_FLAGS[name], joined === -1 ? argv[++at] : word.slice(joined + 1))
+    } else {
+      for (let i = 1; i < word.length; i++) {
+        const letter = word[i]!
+        if (letter === 'C') words.dry = true
+        if (!Object.hasOwn(PATCH_FLAGS, letter)) continue
+        note(PATCH_FLAGS[letter], i + 1 < word.length ? word.slice(i + 1) : argv[++at])
+        break
+      }
+    }
+  }
+  return words
 }
 
 function fileText(file: string): string | null {
@@ -1077,6 +1122,22 @@ function findShown(stage: Stage, layer: Layer): Finder {
   return finder
 }
 
+async function patchShown(stage: Stage, layer: Layer): Promise<void> {
+  const { here, shown } = stage
+  const words = patchWords(layer.argv.map(unquoted))
+  if (words.dry || words.output === '-') return
+  const base = words.folder === undefined ? here : path.resolve(here, homeExpanded(words.folder))
+  const named = words.output ?? words.plain[0]
+  if (named !== undefined) {
+    for (const target of shellOperandPaths(named, base)) shown.written.add(target)
+    return
+  }
+  const exact = words.strip === '1' && words.folder === undefined && binds(stage)
+  const files = exact ? patchNames(words.input === undefined ? await fedBy(stage) : fileText(path.resolve(here, words.input))) : null
+  if (files === null) shown.written.add(`${base}${path.sep}`)
+  else for (const file of files) shown.written.add(path.resolve(here, file))
+}
+
 function gitEnvOf(read: CommandReading, simple: ReadCommand, layer: Layer): GitEnv {
   const exported = GIT_PLACES.flatMap(name => (read.exported.get(name) ?? []).map(value => ({ name, value })))
   return [...layer.env, ...simple.env, ...exported]
@@ -1100,6 +1161,10 @@ async function layerShown(stage: Stage, layer: Layer): Promise<void> {
       unless(stage, gitTypedText(layer.argv, [...layer.env, ...simple.env]).flatMap(text => leasePathsNamedIn(text, here)), layer.argv, 'named')
       return
     }
+  }
+  if (layer.program === 'patch' || layer.program === 'gpatch') {
+    await patchShown(stage, layer)
+    return
   }
   if ((WRITERS.has(layer.program) || MAKERS.has(layer.program)) && !NAMED_ONLY.has(layer.program)) {
     write(stage, shownTargets(layer, simple.dialect === 'powershell', here))
