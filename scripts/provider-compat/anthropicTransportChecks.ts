@@ -16,10 +16,10 @@ const fixture = await startFixtureApi([
 ], { jsonForNonStream: true, captureAllHeaders: true, messageHeaders: { 'request-id': 'fixture-request', 'anthropic-workspace-id': 'fixture-workspace' } })
 const client = new AnthropicClient({
   baseURL: fixture.url, apiKey: 'fixture-key', maxRetries: 2,
-  defaultHeaders: { 'x-extra': 'default', 'anthropic-beta': 'default-beta', 'user-agent': 'fixture' },
+  defaultHeaders: { 'x-extra': 'default', 'anthropic-beta': 'claude-code-20250219', 'user-agent': 'fixture' },
 })
 try {
-  const handle = client.beta.messages.create({ ...body, betas: ['first', 'second'], user_profile_id: 'profile-fixture', output_format: { type: 'json_schema', schema: { type: 'object' } } }, { headers: { 'X-Extra': 'request' } })
+  const handle = client.beta.messages.create({ ...body, betas: ['advanced-tool-use-2025-11-20', 'mcp-servers-2025-12-04'], user_profile_id: 'profile-fixture', output_format: { type: 'json_schema', schema: { type: 'object' } } }, { headers: { 'X-Extra': 'request' } })
   const response = await handle.withResponse()
   assert.equal(response.data, await handle)
   assert.equal(response.request_id, 'fixture-request')
@@ -28,7 +28,7 @@ try {
   assert.ok(!JSON.stringify(response.data).includes('_request_id'))
   const sent = fixture.messageRequests()[0]!
   assert.equal(sent.headers['x-extra'], 'request')
-  assert.equal(sent.headers['anthropic-beta'], 'first,second')
+  assert.equal(sent.headers['anthropic-beta'], 'advanced-tool-use-2025-11-20,mcp-servers-2025-12-04')
   assert.equal(sent.headers['anthropic-user-profile-id'], 'profile-fixture')
   const payload = JSON.parse(sent.raw)
   assert.equal(payload.betas, undefined)
@@ -36,9 +36,9 @@ try {
   assert.equal(payload.output_format, undefined)
   assert.deepEqual(payload.output_config, { format: { type: 'json_schema', schema: { type: 'object' } } })
   assert.throws(() => client.beta.messages.create({ ...body, output_format: {}, output_config: { format: { type: 'json_schema', schema: {} } } }), /Both output_format and output_config.format/)
-  const tokens = await client.beta.messages.countTokens({ model: body.model, messages: body.messages, betas: ['first'] })
+  const tokens = await client.beta.messages.countTokens({ model: body.model, messages: body.messages, betas: ['advanced-tool-use-2025-11-20'] })
   const counted = fixture.requests.find(row => row.path.includes('/count_tokens'))!
-  assert.equal(counted.headers['anthropic-beta'], 'first,token-counting-2024-11-01')
+  assert.equal(counted.headers['anthropic-beta'], 'advanced-tool-use-2025-11-20,token-counting-2024-11-01')
   assert.equal(tokens.input_tokens, countTokensFixtureFigure(counted.raw))
   const retried = await client.beta.messages.create(body)
   assert.equal(retried.content[0]?.type, 'text')
