@@ -308,6 +308,11 @@ export function foreignLeasesInside(db: LeaseDatabase, target: string, holder: L
   return db.prepare(`SELECT record FROM leases WHERE path >= ? AND path < ? AND NOT ${own.sql} ORDER BY path LIMIT ? OFFSET ?`).all(target, directoryUpperBound(target), ...own.values, limit, offset).map(parseLease)
 }
 
+export function hasForeignLease(db: LeaseDatabase, holder: LeaseHolder): boolean {
+  const own = holderWhere(holder)
+  return db.prepare(`SELECT 1 AS found FROM leases WHERE NOT ${own.sql} LIMIT 1`).get(...own.values) != null
+}
+
 export function foreignNamesIn(db: LeaseDatabase, directory: string, holder: LeaseHolder, limit: number): string[] {
   const own = holderWhere(holder)
   const direct = "instr(rtrim(substr(path, length(?) + 1), '/'), '/') = 0"

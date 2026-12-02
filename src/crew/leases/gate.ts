@@ -12,6 +12,7 @@ import {
   foreignLeasesCovering,
   foreignLeasesInside,
   foreignNamesIn,
+  hasForeignLease,
   hasUnreadHolders,
   leaseNoticesOf,
   leaseStoreFaultOf,
@@ -480,16 +481,17 @@ function atTheGate<T>(check: () => T): T {
 export function leasesMayBind(directory: string): boolean {
   const absolute = absoluteTarget(getStartingCwd(), directory)
   return atTheGate(() => {
+    const holder = actingLeaseHolder()
     for (const route of storeRoutesOf(absolute)) {
       try {
         const handle = handleFor(route)
-        if (handle !== null && !storeIsEmpty(refreshed(handle))) return true
+        if (handle !== null && hasForeignLease(refreshed(handle).db, holder)) return true
       } catch (error) {
         logForDebugging(`lease gate: ${route.file} could not be read, so its leases are taken to bind: ${String(error)}`)
         return true
       }
     }
-    return actingLeaseScope()?.requireOwned === true || leaseHolderStrictHere(actingLeaseHolder())
+    return actingLeaseScope()?.requireOwned === true || leaseHolderStrictHere(holder)
   })
 }
 
