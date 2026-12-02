@@ -99,6 +99,14 @@ const CARRY_CAP = 2000
 const PULL_PROBE = 'refs/mercury/lease-probe'
 const INCOMING = new Set(['merge', 'rebase', 'pull', 'cherry-pick', 'checkout', 'switch', 'bisect', 'sparse-checkout'])
 const TEST_REWRITES = /^(?:-u|--update|--updateSnapshot|--update-snapshots|--snapshot-update)$/
+const ZIP_VALUED = new Set(['-b', '--temp-path', '-n', '--suffixes', '-t', '--from-date', '-tt', '--before-date', '-P', '--password', '-s', '--split-size', '-Z', '--compression-method', '-TT', '--unzip-command', '-ds', '--dot-size', '-UN', '--unicode'])
+const ZIP_LISTS = new Set(['-x', '--exclude', '-i', '--include'])
+const ZIP_PLACED = new Set(['-O', '--out', '--output-file'])
+const ZIP_LOGGED = new Set(['-lf', '--logfile-path'])
+const ZIP_PLAIN = /^-(?:[0-9rRqvjufydDXoAJcekglTFhLwz@$!]+|ll|la|li|FS|FF|DF|MM|nw|ws|sp|sf|so|sc|sd|su|sU|dc|dd|dg|du|dv|-(?:recurse-paths|quiet|verbose|junk-paths|update|freshen|filesync|delete|test|symlinks|encrypt|grow))$/
+const UNZIP_VALUED = 'dPOI'
+const UNZIP_READS = /[ltZpcz]/
+const UNZIP_ODD = /[^ltZpczvqjnCoaufBDKXM]/
 const RUNNERS: ReadonlyArray<{ names: RegExp; inline: RegExp; valued: ReadonlySet<string> }> = [
   { names: /^(?:node|nodejs|bun|deno|tsx|ts-node)$/, inline: /^(?:-e|--eval|-p|--print)$/, valued: new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions', '--env-file', '--cwd']) },
   { names: /^python[\d.]*$/, inline: /^-[A-Za-z]*[cm]$/, valued: new Set(['-W', '-X']) },
@@ -116,15 +124,6 @@ const READS_ALL: ReadForm = { writes: [], inside: [] }
 
 function flagged(argv: readonly string[], ...flags: string[]): boolean {
   return argv.some(word => flags.includes(word))
-}
-
-function valueAfter(argv: readonly string[], ...names: string[]): string | undefined {
-  for (const [at, word] of argv.entries()) {
-    if (names.includes(word)) return argv[at + 1]
-    const joined = names.find(name => name.startsWith('--') && word.startsWith(`${name}=`))
-    if (joined !== undefined) return word.slice(joined.length + 1)
-  }
-  return undefined
 }
 
 function firstPlainAt(argv: readonly string[]): number {
@@ -201,10 +200,11 @@ function archiveMembers(layer: Layer, here: string): string[] | null {
   const files = (members: string[] | null): string[] | null => members?.filter(member => !/[\\/]$/.test(member)).map(member => member.replace(/^[\\/]+/, '')) ?? null
   const chosen = (asked: readonly string[]): boolean => asked.length > 0 && !asked.some(word => /[*?[]/.test(word))
   if (layer.program === 'unzip') {
-    const stop = argv.findIndex((word, at) => at > 0 && (word === '-x' || word === '-d'))
-    const [archive, ...asked] = argv.slice(1, stop === -1 ? argv.length : stop).filter(word => !word.startsWith('-'))
-    if (archive === undefined) return null
-    return chosen(asked) ? asked : files(listed('unzip', ['-Z1', archive], here))
+    const { archive, asked, folder, letters } = unzipWords(argv)
+    if (archive === undefined || UNZIP_ODD.test(letters)) return null
+    const members = chosen(asked) && !letters.includes('C') ? asked : files(listed('unzip', ['-Z1', archive], here))
+    const placed = letters.includes('j') ? members?.map(member => path.posix.basename(member)) : members
+    return (letters.includes('n') ? placed?.filter(member => !existsSync(path.resolve(here, folder ?? '.', member))) : placed) ?? null
   }
   const { archive, plain, odd } = tarWords(argv)
   if (odd || archive === undefined || archive === '-') return null
@@ -282,12 +282,71 @@ function testForm(argv: readonly string[]): ReadForm | null {
   return argv.some(word => TEST_REWRITES.test(word)) ? null : READS_ALL
 }
 
+function zipForm(argv: readonly string[]): ReadForm | null {
+  const plain: string[] = []
+  const logs: string[] = []
+  let placed: string | undefined
+  for (let at = 1; at < argv.length; at++) {
+    const word = argv[at]!
+    if (!word.startsWith('-') || word === '-') {
+      plain.push(word)
+      continue
+    }
+    const joined = word.indexOf('=')
+    const name = joined === -1 ? word : word.slice(0, joined)
+    const value = (): string | undefined => (joined === -1 ? argv[++at] : word.slice(joined + 1))
+    if (ZIP_LISTS.has(name)) while (at + 1 < argv.length && !argv[at + 1]!.startsWith('-') && argv[at] !== '@') at++
+    else if (ZIP_PLACED.has(name)) placed = value()
+    else if (ZIP_LOGGED.has(name)) logs.push(value() ?? '')
+    else if (ZIP_VALUED.has(name)) value()
+    else if (!ZIP_PLAIN.test(word)) return null
+  }
+  const archive = placed ?? plain[0]
+  if (archive === undefined || archive === '-') return { writes: logs, inside: [] }
+  return { writes: [archive, ...(path.posix.basename(archive.replace(/\\/g, path.posix.sep)).includes('.') ? [] : [`${archive}.zip`]), ...logs], inside: [] }
+}
+
+interface UnzipWords {
+  archive: string | undefined
+  asked: string[]
+  folder: string | undefined
+  letters: string
+}
+
+function unzipWords(argv: readonly string[]): UnzipWords {
+  const words: UnzipWords = { archive: undefined, asked: [], folder: undefined, letters: '' }
+  let excluding = false
+  for (let at = 1; at < argv.length; at++) {
+    const word = argv[at]!
+    if (!word.startsWith('-') || word === '-') {
+      if (words.archive === undefined) words.archive = word
+      else if (!excluding) words.asked.push(word)
+      continue
+    }
+    for (let i = 1; i < word.length; i++) {
+      const letter = word[i]!
+      if (UNZIP_VALUED.includes(letter)) {
+        const value = i + 1 < word.length ? word.slice(i + 1) : argv[++at]
+        if (letter === 'd') words.folder = value
+        excluding &&= letter !== 'd'
+        break
+      }
+      if (letter === 'x') excluding = true
+      else words.letters += letter
+    }
+  }
+  return words
+}
+
 const READ_FORMS: Record<string, (argv: readonly string[]) => ReadForm | null> = {
   tar: tarForm,
   bsdtar: tarForm,
   gtar: tarForm,
-  zip: argv => (flagged(argv, '-m', '--move') ? null : { writes: argv.slice(1).filter(word => !word.startsWith('-')).slice(0, 1), inside: [] }),
-  unzip: argv => (flagged(argv, '-l', '-t', '-Z', '-p') ? READS_ALL : { writes: [], inside: [valueAfter(argv, '-d') ?? '.'] }),
+  zip: zipForm,
+  unzip: argv => {
+    const { folder, letters } = unzipWords(argv)
+    return UNZIP_READS.test(letters) || /^[vq]*v[vq]*$/.test(letters) ? READS_ALL : { writes: [], inside: [folder ?? '.'] }
+  },
   tsc: argv => (flagged(argv, '--noEmit') ? READS_ALL : null),
   eslint: argv => (argv.some(word => /^--fix|^-o$|^--output-file/.test(word)) ? null : READS_ALL),
   prettier: argv => (flagged(argv, '--check', '-c', '--list-different', '-l') && !flagged(argv, '--write', '-w') ? READS_ALL : null),
@@ -1053,7 +1112,7 @@ async function layerShown(stage: Stage, layer: Layer): Promise<void> {
   if (form !== null) {
     write(stage, form.writes)
     for (const folder of form.inside) {
-      const members = binds(stage) || leasesMayBind(path.resolve(here, unquoted(folder))) ? archiveMembers(tool, here) : []
+      const members = binds(stage) || leasesMayBind(path.resolve(here, unquoted(folder))) ? archiveMembers(tool, here) : null
       write(stage, members === null ? [folder] : members.map(member => path.posix.join(folder.replace(/\\/g, path.posix.sep), member)))
     }
     return
