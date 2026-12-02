@@ -30,7 +30,7 @@ export function foldAsked(mergeBack: boolean | undefined): boolean {
   return mergeBack ?? foldSettings().auto
 }
 
-export function foldWithSettings(request: Pick<FoldRequest, 'worktreePath' | 'target' | 'leases' | 'name'>, ports: FoldPorts = {}): Promise<FoldVerdict> {
+export function foldWithSettings(request: Pick<FoldRequest, 'worktreePath' | 'target' | 'leases' | 'name' | 'again'>, ports: FoldPorts = {}): Promise<FoldVerdict> {
   const settings = foldSettings()
   return foldLane(
     {
@@ -56,7 +56,7 @@ export async function foldFinishedLane(lane: FinishedLane, ports: FoldPorts = {}
   if (!lane.completed || !foldAsked(lane.mergeBack)) return null
   if (lane.mergeBack === undefined && (await readWorktreeTarget(lane.worktreePath).catch(passedOverAs(null))) === null) return null
   const verdict = await foldWithSettings(
-    { worktreePath: lane.worktreePath, ...(lane.leases !== undefined ? { leases: lane.leases } : {}), ...(lane.name !== undefined ? { name: lane.name } : {}) },
+    { worktreePath: lane.worktreePath, again: `ResumeCrewmate to:"${lane.agentId}"`, ...(lane.leases !== undefined ? { leases: lane.leases } : {}), ...(lane.name !== undefined ? { name: lane.name } : {}) },
     {
       leases: laneLeaseDoor(lane.agentId),
       diagnostics: asked => observedDiagnosticsOf(lane.agentId, asked.paths),

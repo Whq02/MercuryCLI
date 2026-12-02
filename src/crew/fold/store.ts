@@ -6,6 +6,7 @@ import { sleep } from '../../platform/async/sleep.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { holderAlive } from '../../platform/substrate/pidLock.js'
+import type { LeaseHolder } from '../leases/door.js'
 import { FOLD_STORE_FILE, FOLD_STORE_FOLDER, type FoldRequest, type FoldStage, type FoldStep, type FoldVerdict, type FoldVerification, type QueueRow } from './contracts.js'
 
 type SqlValue = string | number | null
@@ -28,6 +29,7 @@ export type PublishFacts = {
 }
 
 type LaneState = { whole: string; keptIndex: string }
+type OlderCopies = { target: string[]; lane: string[] }
 
 export type FoldRecord = {
   request: FoldRequest & { worktreePath: string }
@@ -50,7 +52,10 @@ export type FoldRecord = {
   prepared?: boolean
   diagnosed?: { errors: number; checked: number; unchecked: number; paths: string[] }
   strays?: { ref: string; files: number }
-  batch?: { links: Array<{ seq: number; laneId: string; laneTip: string; commit: string; stage: FoldStage; baseSha: string }>; landing: number }
+  stood?: OlderCopies
+  leased?: boolean
+  holder?: LeaseHolder
+  batch?: { links: Array<{ seq: number; laneId: string; laneTip: string; commit: string; stage: FoldStage; baseSha: string; stood?: OlderCopies }>; landing: number }
   recoveries?: number
   pending?: FoldVerdict
 }

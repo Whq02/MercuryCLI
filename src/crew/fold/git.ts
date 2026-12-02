@@ -116,6 +116,75 @@ export async function changesBetween(cwd: string, from: string, to: string): Pro
   return rawChanges(await gitSaid(cwd, ['diff-tree', '-r', '-z', '--raw', '--no-renames', '--no-abbrev', from, to]))
 }
 
+type Logged = { source: string; at: number; change: TreeChange }
+
+function loggedChanges(output: string): Logged[] {
+  const tokens = output.split('\0')
+  const logged: Logged[] = []
+  let source = ''
+  let at = 0
+  for (let index = 0; index < tokens.length; index++) {
+    for (const line of tokens[index]!.split('\n')) {
+      if (line.startsWith('\u0001')) {
+        const [name, stamp] = line.slice(1).split('\u0002')
+        source = name ?? ''
+        at = Number(stamp ?? 0)
+        continue
+      }
+      if (!line.startsWith(':')) continue
+      const [oldMode, newMode, oldBlob, newBlob, status] = line.slice(1).split(' ')
+      const path = tokens[index + 1]
+      index += 1
+      if (oldMode !== undefined && newMode !== undefined && oldBlob !== undefined && newBlob !== undefined && status !== undefined && path !== undefined) {
+        logged.push({ source, at, change: { path, status: status[0] ?? 'M', oldMode, newMode, oldBlob, newBlob } })
+      }
+      break
+    }
+  }
+  return logged
+}
+
+function literalChunks(paths: readonly string[]): string[][] {
+  const chunks: string[][] = []
+  for (let at = 0; at < paths.length; at += PATHS_PER_CALL) chunks.push(paths.slice(at, at + PATHS_PER_CALL).map(path => `:(literal)${path}`))
+  return chunks
+}
+
+const LOGGED = ['log', '-m', '--raw', '--no-abbrev', '--no-renames', '-z']
+
+export async function versionsBetween(cwd: string, from: string, to: string, paths?: readonly string[]): Promise<Map<string, Set<string>>> {
+  const versions = new Map<string, Set<string>>()
+  for (const literal of paths === undefined ? [[]] : literalChunks(paths)) {
+    for (const { change } of loggedChanges(await gitSaid(cwd, [...LOGGED, '--format=', `${from}..${to}`, '--', ...literal]))) {
+      const seen = versions.get(change.path) ?? new Set<string>()
+      seen.add(`${change.newMode} ${change.newBlob}`)
+      versions.set(change.path, seen)
+    }
+  }
+  return versions
+}
+
+export async function otherRefs(cwd: string, own: (ref: string) => boolean): Promise<string[]> {
+  const listed = await gitSaid(cwd, ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes'])
+  return listed.split('\n').filter(ref => ref !== '' && !own(ref))
+}
+
+export async function refsHolding(cwd: string, refs: readonly string[], landed: string, wanted: ReadonlyMap<string, string>): Promise<Map<string, string[]>> {
+  const found = new Map<string, Map<string, number>>()
+  if (refs.length === 0) return new Map()
+  for (const literal of literalChunks([...wanted.keys()])) {
+    const walked = await git(cwd, [...LOGGED, '--source', '--format=%x01%S%x02%ct', '--stdin', '--', ...literal], { input: `${refs.join('\n')}\n^${landed}\n` })
+    if (walked.code !== 0) continue
+    for (const { source, at, change } of loggedChanges(walked.stdout)) {
+      if (wanted.get(change.path) !== `${change.newMode} ${change.newBlob}`) continue
+      const holders = found.get(change.path) ?? new Map<string, number>()
+      holders.set(source, Math.min(holders.get(source) ?? at, at))
+      found.set(change.path, holders)
+    }
+  }
+  return new Map([...found].map(([path, holders]) => [path, [...holders].sort((one, other) => one[1] - other[1]).map(([ref]) => ref)]))
+}
+
 async function identityEnv(cwd: string): Promise<NodeJS.ProcessEnv> {
   const [name, email] = await Promise.all([git(cwd, ['config', 'user.name']), git(cwd, ['config', 'user.email'])])
   const ambient = hostEnv()
@@ -337,6 +406,19 @@ export async function mergeTrees(cwd: string, commonDir: string, base: string, o
   }
 }
 
+export async function treeWith(cwd: string, commonDir: string, onto: string, from: string, paths: readonly string[]): Promise<string | null> {
+  const index = join(commonDir, `index.mercury-fold-${randomUUID()}`)
+  try {
+    await gitSaid(cwd, ['read-tree', onto], { index })
+    await leaveOutOfIndex(cwd, index, paths, from)
+    const tree = (await gitSaid(cwd, ['write-tree'], { index })).trim()
+    const asked = new Set(paths)
+    return (await changesBetween(cwd, onto, tree)).every(change => asked.has(change.path)) ? tree : null
+  } finally {
+    await rm(index, { force: true }).catch(passedOver)
+  }
+}
+
 export async function treeWithResolutions(cwd: string, commonDir: string, tree: string, resolutions: ReadonlyArray<{ conflict: Conflict; blob: string }>): Promise<string> {
   const index = join(commonDir, `index.mercury-fold-${randomUUID()}`)
   try {
@@ -367,6 +449,13 @@ export async function putBack(facts: WorktreeFacts, whole: string, head: { branc
 export async function mergeInto(facts: WorktreeFacts, commit: string): Promise<string[]> {
   await git(facts.root, [...quietHooks(facts.commonDir), 'merge', '--no-commit', '--no-ff', '--no-verify', commit])
   return unmergedPaths(facts.root)
+}
+
+export async function settleFrom(facts: WorktreeFacts, commit: string, paths: readonly string[]): Promise<void> {
+  if (paths.length === 0) return
+  const there = await entriesAt(facts.root, paths, { tree: commit })
+  for (const literal of literalChunks(paths.filter(path => there.has(path)))) await gitSaid(facts.root, [...quietHooks(facts.commonDir), 'checkout', '--quiet', commit, '--', ...literal])
+  for (const literal of literalChunks(paths.filter(path => !there.has(path)))) await gitSaid(facts.root, ['rm', '--force', '--quiet', '--ignore-unmatch', '--', ...literal])
 }
 
 export async function checkoutSyncs(checkout: string, commonDir: string, index: string, from: string, to: string, dryRun: boolean): Promise<GitAnswer> {

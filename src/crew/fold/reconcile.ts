@@ -4,7 +4,7 @@ import { errorMessage, getErrnoCode } from '../../platform/errors/errors.js'
 import { conflictBlockCount } from '../../platform/git-graph/conflictRegions.js'
 import { laneSnapshot } from './capture.js'
 import type { FoldPorts, ReconcileRequest } from './contracts.js'
-import { blobText, changesBetween, commitOf, commitTree, forgetMerge, mergeHeads, mergeInto, placeAt, placeOnBranch, unmergedPaths, type Conflict, type WorktreeFacts } from './git.js'
+import { blobText, changesBetween, commitOf, commitTree, forgetMerge, mergeHeads, mergeInto, placeAt, placeOnBranch, settleFrom, unmergedPaths, type Conflict, type WorktreeFacts } from './git.js'
 import { tokenFaults } from './tokens.js'
 
 export type LiveConflict = { path: string; regions: number }
@@ -19,13 +19,19 @@ async function textAt(root: string, path: string): Promise<string | null> {
   }
 }
 
-export async function leaveConflictLive(facts: WorktreeFacts, home: { branch: string | null }, laneTip: string, targetHead: string): Promise<LiveConflict[]> {
+type StoodPaths = { target: readonly string[]; lane: readonly string[] }
+
+export async function leaveConflictLive(facts: WorktreeFacts, home: { branch: string | null }, laneTip: string, targetHead: string, stood: StoodPaths): Promise<LiveConflict[]> {
   const standing = (await mergeHeads(facts)).includes(targetHead) && (await commitOf(facts.root, 'HEAD')) === laneTip
   if (!standing) {
     await forgetMerge(facts)
     if (home.branch !== null) await placeOnBranch(facts, home.branch, laneTip)
     else await placeAt(facts, laneTip)
     await mergeInto(facts, targetHead)
+    if ((await mergeHeads(facts)).includes(targetHead)) {
+      await settleFrom(facts, targetHead, stood.target)
+      await settleFrom(facts, laneTip, stood.lane)
+    }
   }
   const live: LiveConflict[] = []
   for (const path of await unmergedPaths(facts.root)) live.push({ path, regions: conflictBlockCount((await textAt(facts.root, path)) ?? '') })

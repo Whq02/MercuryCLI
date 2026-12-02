@@ -10,9 +10,10 @@ import { faultPoint } from '../../platform/substrate/durablePublish.js'
 import { observedMergeVerdict } from '../payloads/observed.js'
 import { foldQueueStands } from './atStart.js'
 import { chainBehind, waitingBehind, type Link } from './batch.js'
+import { carriedFrom, leaseFaults, shortRef } from './carried.js'
 import { captureLane, laneSnapshot, type KeptCapture } from './capture.js'
 import { DEFAULT_VERIFY_LIMIT_MS, laneBranchOf, type FoldFacts, type FoldPorts, type FoldRequest, type FoldStage, type FoldStep, type FoldVerdict, type QueueRow } from './contracts.js'
-import { blobsAt, branchHead, changesBetween, commitOf, commitTree, dropRef, forgetMerge, keepRef, leaveOutOfIndex, mergeBaseOf, moveRef, placeAt, placeOnBranch, putBack, standingUnder, treeOf, worktreeFacts, type WorktreeFacts } from './git.js'
+import { blobsAt, branchHead, changesBetween, commitOf, commitTree, dropRef, forgetMerge, keepRef, leaveOutOfIndex, moveRef, placeAt, placeOnBranch, putBack, standingUnder, treeOf, worktreeFacts, type TreeChange, type WorktreeFacts } from './git.js'
 import { climb, type Blocked } from './ladder.js'
 import { publishCandidate, releasePublish, undoPublish } from './publish.js'
 import { leaveConflictLive, reconcileRound, type LiveConflict } from './reconcile.js'
@@ -24,6 +25,8 @@ const WAIT_CEILING_MS = 1000
 const ATTEMPTS = 2
 const RECOVERY_TRIES = 3
 const NAMED_PATHS = 64
+const NAMED_BESIDE = 3
+const NO_OLDER_COPIES = { target: [], lane: [] }
 
 type Run = { store: FoldStore; lane: StoredLane; record: FoldRecord; ports: FoldPorts; waitedMs: number; at: FoldStep; facts?: WorktreeFacts; whole?: string; capture?: KeptCapture }
 type Outcome = Pick<FoldFacts, 'status'> & Partial<Omit<FoldFacts, 'status' | 'laneId' | 'target' | 'waitedMs'>>
@@ -33,8 +36,11 @@ type FoldVerification = FoldFacts['verification']
 
 function verdictOf(run: Pick<Run, 'lane' | 'record' | 'waitedMs'>, outcome: Outcome): FoldVerdict {
   const { record } = run
-  const { strays } = record
+  const { strays, stood } = record
   const kept = strays === undefined ? '' : `${strays.files} ${strays.files === 1 ? 'file' : 'files'} changed in the lane's worktree while it was verified: kept at ${strays.ref}.`
+  const older = outcome.status !== 'landed' || stood === undefined ? [] : stood.target
+  const left = older.length === 0 ? '' : `${older.length} older ${older.length === 1 ? 'copy the lane carried was' : 'copies the lane carried were'} left out, ${record.target}'s newer version stands: ${older.slice(0, NAMED_BESIDE).join(', ')}${older.length > NAMED_BESIDE ? ', …' : ''}.`
+  const next = [outcome.next ?? '', kept, left].filter(part => part !== '').join(' ')
   return observedMergeVerdict({
     record: `fold-queue:${run.lane.seq}`,
     laneId: record.laneId,
@@ -47,7 +53,7 @@ function verdictOf(run: Pick<Run, 'lane' | 'record' | 'waitedMs'>, outcome: Outc
     ...(record.reconciled !== undefined ? { reconciler: { ran: record.reconciled } } : {}),
     waitedMs: run.waitedMs,
     ...outcome,
-    ...(kept !== '' ? { next: outcome.next === undefined ? kept : `${kept} ${outcome.next}` } : {}),
+    ...(next !== '' ? { next } : {}),
   })
 }
 
@@ -90,13 +96,13 @@ function nextWords(reason: Reason, record: FoldRecord, words = ''): string {
   }
 }
 
-function aside(run: Run, reason: Reason, more: { paths?: string[]; words?: string; status?: FoldFacts['status']; conflicts?: FoldFacts['conflicts'] } = {}): Outcome {
+function aside(run: Run, reason: Reason, more: { paths?: string[]; words?: string; status?: FoldFacts['status']; conflicts?: FoldFacts['conflicts']; next?: string } = {}): Outcome {
   return {
     status: more.status ?? 'set_aside',
     reason,
     ...(more.paths !== undefined && more.paths.length > 0 ? { paths: more.paths } : {}),
     ...(more.conflicts !== undefined && more.conflicts.length > 0 ? { conflicts: more.conflicts } : {}),
-    next: nextWords(reason, run.record, more.words),
+    next: more.next ?? nextWords(reason, run.record, more.words),
   }
 }
 
@@ -141,7 +147,7 @@ async function settleLaneWorktree(record: FoldRecord, known?: WorktreeFacts): Pr
     record.home = { branch: home.branch, head: record.laneTip }
     delete record.handover
   } else if (handover !== undefined && record.laneTip !== undefined) {
-    live = await leaveConflictLive(facts, home, record.laneTip, handover.targetHead)
+    live = await leaveConflictLive(facts, home, record.laneTip, handover.targetHead, record.stood ?? NO_OLDER_COPIES)
   } else if (lane !== undefined) {
     await putBack(facts, lane.whole, home.branch !== null ? { branch: home.branch } : { commit: home.head })
     const back = `${lane.keptIndex}.back`
@@ -225,14 +231,37 @@ async function finishAside(run: Run, outcome: Outcome): Promise<FoldVerdict> {
   return verdict
 }
 
-function leaseRefusal(run: Run, paths: readonly string[]): Outcome | null {
+async function leaseAnswer(run: Run, targetHead: string, landing: readonly TreeChange[]): Promise<Outcome | null> {
   const { record, ports } = run
-  if (ports.leases === undefined || paths.length === 0) return null
+  if (ports.leases === undefined) return null
   const root = record.request.worktreePath
-  const outside = (record.request.leases ?? []).length === 0 ? [] : ports.leases.outside(root, record.request.leases ?? [], paths)
-  if (outside.length > 0) return aside(run, 'outside_leases', { paths: outside })
-  const held = ports.leases.heldElsewhere(root, paths)
-  return held === null ? null : aside(run, held.unowned ? 'outside_leases' : 'leased_elsewhere', { paths: held.paths, words: held.words })
+  const faults = leaseFaults(ports.leases, { root, leases: record.request.leases ?? [] }, landing)
+  if (faults === null) return null
+  const failing = [...new Set([...faults.outside, ...(faults.held?.paths ?? [])])]
+  const carried = await carriedFrom({ repository: record.repository, laneId: record.laneId, target: record.target!, home: record.home?.branch ?? null }, targetHead, landing, failing)
+  const own = failing.filter(path => !carried.has(path))
+  if (own.length > 0) {
+    const outside = faults.outside.filter(path => own.includes(path))
+    if (outside.length > 0) return aside(run, 'outside_leases', { paths: outside })
+    const held = ports.leases.heldElsewhere(root, own)
+    return held === null ? null : aside(run, held.unowned ? 'outside_leases' : 'leased_elsewhere', { paths: held.paths, words: held.words })
+  }
+  const lanes = [...new Set(failing.flatMap(path => carried.get(path) ?? []))].map(shortRef)
+  const holders = faults.held?.holders ?? []
+  const named = `${lanes.slice(0, NAMED_BESIDE).join(', ')}${lanes.length > NAMED_BESIDE ? ' and others' : ''}${holders.length > 0 ? ` (leased by ${holders.slice(0, NAMED_BESIDE).join(', ')})` : ''}`
+  return aside(run, faults.held !== null && !faults.held.unowned ? 'leased_elsewhere' : 'outside_leases', {
+    status: 'merge_blocked',
+    paths: failing,
+    next: `The lane carries work of ${named} that ${record.target} does not hold yet: it lands once that work has landed. Then ${record.request.again ?? 'ExitWorktree action:"merge"'} folds it again.`,
+  })
+}
+
+function admitted(ports: FoldPorts): (lane: StoredLane, landing: readonly TreeChange[]) => boolean {
+  return (lane, landing) => {
+    if (lane.record.leased !== true) return true
+    if (ports.leases === undefined || lane.record.holder === undefined) return false
+    return leaseFaults(ports.leases, { root: lane.record.request.worktreePath, leases: lane.record.request.leases ?? [] }, landing, lane.record.holder) === null
+  }
 }
 
 async function blockedRoad(run: Run, facts: WorktreeFacts, targetHead: string, rung: Blocked): Promise<Candidate | FoldVerdict> {
@@ -243,7 +272,7 @@ async function blockedRoad(run: Run, facts: WorktreeFacts, targetHead: string, r
   step(run, 'fold-stage', { baseSha: rung.baseSha, handover: { targetHead } })
   await dropLaneState(record)
   await dropCapture(run)
-  const live = await leaveConflictLive(facts, home, record.laneTip!, targetHead)
+  const live = await leaveConflictLive(facts, home, record.laneTip!, targetHead, rung.stood)
   const named = live.length > 0 ? live.map(conflict => conflict.path) : rung.blocked.map(conflict => conflict.path)
   const blocked = (reason: Reason, more: { paths?: string[]; words?: string } = {}): Promise<FoldVerdict> =>
     finishAside(run, aside(run, reason, { status: 'merge_blocked', paths: more.paths ?? named, conflicts: live, ...(more.words !== undefined ? { words: more.words } : {}) }))
@@ -300,7 +329,7 @@ async function sift(run: Run, facts: WorktreeFacts, whole: string, links: readon
 function settleBehind(run: Run, link: Link, outcome: Outcome, verification: FoldVerification): void {
   const row = run.store.one(link.seq)
   if (row === null || row.state === 'settled') return
-  const record: FoldRecord = { ...row.record, baseSha: link.baseSha, laneTip: link.laneTip, stage: link.stage, verification }
+  const record: FoldRecord = { ...row.record, baseSha: link.baseSha, laneTip: link.laneTip, stage: link.stage, verification, ...(link.stood !== undefined ? { stood: link.stood } : {}) }
   run.store.settle(link.seq, verdictOf({ lane: row, record, waitedMs: Date.now() - row.enqueuedAt }, outcome))
 }
 
@@ -317,24 +346,35 @@ async function attempt(run: Run, facts: WorktreeFacts, whole: string): Promise<F
   const target = record.target!
   const targetHead = await branchHead(record.repository, target)
   if (targetHead === null) return finishAside(run, aside(run, 'no_target', { words: `the branch ${target} does not exist` }))
+  const untouched = record.lane === undefined && record.handover === undefined
   delete record.publish
   delete record.candidate
   delete record.batch
+  delete record.stood
+  if (untouched) delete record.diagnosed
   step(run, 'fold-merge', { targetHead, attempt: record.attempt + 1 })
   const rung = await climb({ repository: record.repository, commonDir: record.commonDir, laneId: record.laneId, target, targetHead, laneTip: record.laneTip! }, ports)
   if ('nothing' in rung) {
     Object.assign(record, { baseSha: rung.baseSha })
     return finishLanded(run, targetHead, `${target} already holds everything the lane has; nothing moved.`)
   }
+  if (rung.stood.target.length + rung.stood.lane.length > 0) record.stood = rung.stood
+  const asked = ports.leases !== undefined || ports.diagnostics !== undefined
+  const landing = 'blocked' in rung ? rung.contributes : asked ? await changesBetween(record.repository, targetHead, rung.commit) : []
+  const refused = await leaseAnswer(run, targetHead, landing)
+  if (refused !== null) return finishAside(run, refused)
   let links: Link[]
   if ('blocked' in rung) {
     const answer = await blockedRoad(run, facts, targetHead, rung)
     if (!('commit' in answer)) return answer
     links = [{ seq: run.lane.seq, laneId: record.laneId, laneTip: record.laneTip!, commit: answer.commit, stage: answer.stage, baseSha: record.baseSha! }]
   } else {
+    const asLaneLeftIt = untouched && landing.length > 0 && (rung.stage === 'fast_forward' || rung.stage === 'disjoint')
+    const taken = asLaneLeftIt && ports.diagnostics !== undefined ? await ports.diagnostics({ worktreePath: facts.root, paths: landing.map(change => change.path) }) : null
+    if (taken !== null) record.diagnosed = { errors: taken.errors.length, checked: taken.checked.length, unchecked: taken.unchecked.length, paths: [...new Set(taken.errors.map(error => error.path))].slice(0, NAMED_PATHS) }
     Object.assign(record, { baseSha: rung.baseSha })
-    const first = { seq: run.lane.seq, laneId: record.laneId, laneTip: record.laneTip!, commit: rung.commit, stage: rung.stage, baseSha: rung.baseSha }
-    links = await chainBehind(record, first, await waitingBehind(run.store, run.lane, record), ports)
+    const first: Link = { seq: run.lane.seq, laneId: record.laneId, laneTip: record.laneTip!, commit: rung.commit, stage: rung.stage, baseSha: rung.baseSha, ...(record.stood !== undefined ? { stood: record.stood } : {}) }
+    links = await chainBehind(record, first, await waitingBehind(run.store, run.lane, record), ports, admitted(ports))
   }
   const sifted = await sift(run, facts, whole, links)
   Object.assign(record, { verification: sifted.verification, stage: links[0]!.stage })
@@ -381,17 +421,10 @@ async function prepare(run: Run): Promise<FoldVerdict | null> {
   if ('reason' in captured) return verdictOf(run, aside(run, captured.reason, { paths: captured.paths, words: captured.words, ...(captured.reason === 'conflicts' ? { status: 'merge_blocked' as const } : {}) }))
   Object.assign(record, { laneTip: captured.laneTip })
   if (captured.kept !== null) run.capture = captured.kept
-  const targetHead = await branchHead(record.repository, record.target)
-  const base = targetHead === null ? null : await mergeBaseOf(record.repository, targetHead, captured.laneTip)
-  const asked = base !== null && (ports.leases !== undefined || ports.diagnostics !== undefined)
-  const changed = asked ? (await changesBetween(record.repository, base, captured.laneTip)).map(change => change.path) : []
-  const refusal = leaseRefusal(run, changed)
-  if (refusal !== null) return verdictOf(run, refusal)
-  const taken = ports.diagnostics === undefined || changed.length === 0 ? null : await ports.diagnostics({ worktreePath: facts.root, paths: changed })
   run.whole = captured.whole
   delete record.diagnosed
-  if (taken !== null) record.diagnosed = { errors: taken.errors.length, checked: taken.checked.length, unchecked: taken.unchecked.length, paths: [...new Set(taken.errors.map(error => error.path))].slice(0, NAMED_PATHS) }
-  Object.assign(record, { prepared: true })
+  delete record.holder
+  Object.assign(record, { prepared: true, leased: ports.leases !== undefined, ...(ports.leases?.holder !== undefined ? { holder: ports.leases.holder } : {}) })
   run.store.journal(run.lane.seq, 'fold-capture', record)
   return null
 }

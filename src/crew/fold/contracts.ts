@@ -1,3 +1,4 @@
+import type { LeaseHolder } from '../leases/door.js'
 import type { MergeVerdictFact } from '../payloads/observed.js'
 import type { ObservedPayload } from '../payloads/contracts.js'
 
@@ -38,6 +39,7 @@ export type FoldRequest = {
   autoReconcile?: boolean
   batchSize?: number
   name?: string
+  again?: string
 }
 
 export type FoldWaiting = {
@@ -58,8 +60,9 @@ type StructuralFile = { path: string; base: string | null; ours: string | null; 
 type StructuralAnswer = { outcome: 'PROVEN' | 'VERIFIED'; blob: string }
 
 export type LeaseDoor = {
+  holder?: LeaseHolder
   outside(root: string, leases: readonly string[], paths: readonly string[]): string[]
-  heldElsewhere(root: string, paths: readonly string[]): { unowned: boolean; paths: string[]; words: string } | null
+  heldElsewhere(root: string, paths: readonly string[], holder?: LeaseHolder): { unowned: boolean; paths: string[]; words: string; holders?: string[] } | null
   handOver(root: string, paths: readonly string[]): Promise<void>
   settle(root: string): Promise<void>
 }

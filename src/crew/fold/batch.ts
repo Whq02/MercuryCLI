@@ -1,10 +1,11 @@
 import type { FoldPorts, FoldStage } from './contracts.js'
-import { climb } from './ladder.js'
+import { changesBetween, type TreeChange } from './git.js'
+import { climb, type Stood } from './ladder.js'
 import type { FoldRecord, FoldStore, StoredLane } from './store.js'
 
 const DEFAULT_BATCH_SIZE = 5
 
-export type Link = { seq: number; laneId: string; laneTip: string; commit: string; stage: FoldStage; baseSha: string }
+export type Link = { seq: number; laneId: string; laneTip: string; commit: string; stage: FoldStage; baseSha: string; stood?: Stood }
 
 const sameCheck = (one: FoldRecord, other: FoldRecord): boolean =>
   one.target === other.target &&
@@ -23,12 +24,14 @@ export async function waitingBehind(store: FoldStore, leader: StoredLane, record
   return behind
 }
 
-export async function chainBehind(record: FoldRecord, first: Link, behind: readonly StoredLane[], ports: FoldPorts): Promise<Link[]> {
+export async function chainBehind(record: FoldRecord, first: Link, behind: readonly StoredLane[], ports: FoldPorts, admits: (lane: StoredLane, landing: readonly TreeChange[]) => boolean): Promise<Link[]> {
   const links = [first]
   for (const lane of behind) {
     const tip = links.at(-1)!.commit
     const rung = await climb({ repository: record.repository, commonDir: record.commonDir, laneId: lane.laneId, target: record.target!, targetHead: tip, laneTip: lane.record.laneTip! }, { ...(ports.structuralMerge !== undefined ? { structuralMerge: ports.structuralMerge } : {}) })
-    if ('commit' in rung) links.push({ seq: lane.seq, laneId: lane.laneId, laneTip: lane.record.laneTip!, commit: rung.commit, stage: rung.stage, baseSha: rung.baseSha })
+    if (!('commit' in rung) || !admits(lane, lane.record.leased === true ? await changesBetween(record.repository, tip, rung.commit) : [])) continue
+    const held = rung.stood.target.length + rung.stood.lane.length > 0
+    links.push({ seq: lane.seq, laneId: lane.laneId, laneTip: lane.record.laneTip!, commit: rung.commit, stage: rung.stage, baseSha: rung.baseSha, ...(held ? { stood: rung.stood } : {}) })
   }
   return links
 }
