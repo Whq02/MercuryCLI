@@ -327,8 +327,10 @@ tells the crewmate whether its report already stands; when none does, under the
 built-in outcome the summary it gives is the report. In the last repair turn,
 every request that still asks for the call names the tool where the provider
 and model allow it (after a stream fault, empty reply, schema-refused call,
-nudge or context overflow), until an outcome call is accepted or a new message
-sends the crewmate on. A repair turn changes the outcome and never the report.
+nudge or context overflow), until an outcome call is accepted, a new message
+sends the crewmate on, or the schema has refused three outcome calls in that
+turn: the request after the third names no tool and the ask is given up. A
+repair turn changes the outcome and never the report.
 
 The report is the crewmate's own words in its last response, with any words it
 wrote beside an earlier attempt at the `StructuredOutput` call carried ahead of
@@ -364,8 +366,9 @@ call, stating whether it forced the tool choice and, when it did not, why: the
 road or model cannot be made to; the provider refused the named choice and
 answered without it (remembered for that route and model for the process); the
 provider refused the request with the choice and again without it; the request
-sent again was not answered; or the crewmate reached its turn limit and the
-closing request can call no tool.
+sent again was not answered; the crewmate reached its turn limit and the
+closing request can call no tool; or the ask was given up after the schema
+refused three outcome calls in the last repair turn.
 
 On a Claude model that supports structured outputs on the Anthropic road, the
 call's arguments are constrained by the provider; elsewhere Mercury checks them
