@@ -39,6 +39,7 @@ interface SignInResultSlotOptions {
 export interface SignInResultSlot {
   handle(request: IncomingMessage, response: ServerResponse): void
   end(): void
+  release(): void
   closed(): Promise<void>
 }
 
@@ -82,12 +83,16 @@ export function createSignInResultSlot(options: SignInResultSlotOptions): SignIn
   let held = 0
   let linger: NodeJS.Timeout | undefined
 
-  const shutWhenDelivered = (): void => {
-    if (!ended || shutDown || held > 0 || owed.size > 0) return
+  const shut = (): void => {
+    if (shutDown) return
     shutDown = true
     stopTimeout(linger)
     options.shut()
     for (const wake of waiters.splice(0)) wake()
+  }
+
+  const shutWhenDelivered = (): void => {
+    if (ended && held === 0 && owed.size === 0) shut()
   }
 
   const bare = (response: ServerResponse, status: number, extra: Record<string, string> = {}): void => {
@@ -252,6 +257,11 @@ export function createSignInResultSlot(options: SignInResultSlotOptions): SignIn
     end(): void {
       ended = true
       shutWhenDelivered()
+    },
+    release(): void {
+      ended = true
+      owed.clear()
+      shut()
     },
     closed(): Promise<void> {
       return shutDown ? Promise.resolve() : new Promise<void>(resolve => { waiters.push(resolve) })
