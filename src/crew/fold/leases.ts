@@ -1,4 +1,5 @@
-import { leaseRefusalFor, pathsOutsideLeases, projectLeaseHolder, releaseProjectLeases, settleLaneLeases, type LeaseHolder } from '../leases/door.js'
+import { logForDebugging } from '../../platform/logs/debugLog.js'
+import { leaseRefusalFor, listProjectLeases, pathsOutsideLeases, projectLeaseHolder, releaseProjectLeases, settleLaneLeases, takeProjectLeases, type LeaseHolder } from '../leases/door.js'
 import type { LeaseDoor } from './contracts.js'
 
 function heldBy(own?: LeaseHolder): LeaseDoor['heldElsewhere'] {
@@ -11,19 +12,25 @@ function heldBy(own?: LeaseHolder): LeaseDoor['heldElsewhere'] {
   }
 }
 
-export function laneLeaseDoor(agentId: string): LeaseDoor {
-  const holder = projectLeaseHolder(agentId)
-  return {
-    holder,
-    outside: pathsOutsideLeases,
-    heldElsewhere: heldBy(holder),
-    handOver: async (root, paths) => {
-      await releaseProjectLeases(root, holder, paths)
-    },
-    settle: root => settleLaneLeases(root, agentId),
+function handOverBy(holder: LeaseHolder): LeaseDoor['handOver'] {
+  return async (root, paths) => {
+    const held = await listProjectLeases(root, { sessionId: holder.sessionId, agentId: holder.agentId })
+    const covering = held.map(lease => lease.path).filter(leased => paths.some(path => pathsOutsideLeases(root, [leased], [path]).length === 0))
+    if (covering.length === 0) return () => Promise.resolve()
+    await releaseProjectLeases(root, holder, covering)
+    return async () => {
+      const back = await takeProjectLeases(root, covering, holder)
+      if (!back.ok) logForDebugging(`fold: ${holder.agentId} could not take back the leases it handed to a reconciler (${covering.join(', ')})`, { level: 'warn' })
+    }
   }
 }
 
+export function laneLeaseDoor(agentId: string): LeaseDoor {
+  const holder = projectLeaseHolder(agentId)
+  return { holder, outside: pathsOutsideLeases, heldElsewhere: heldBy(holder), handOver: handOverBy(holder), settle: root => settleLaneLeases(root, agentId) }
+}
+
 export function sessionLeaseDoor(agentId?: string): LeaseDoor {
-  return { holder: projectLeaseHolder(agentId), outside: pathsOutsideLeases, heldElsewhere: heldBy(), handOver: () => Promise.resolve(), settle: () => Promise.resolve() }
+  const holder = projectLeaseHolder(agentId)
+  return { holder, outside: pathsOutsideLeases, heldElsewhere: heldBy(), handOver: handOverBy(holder), settle: () => Promise.resolve() }
 }

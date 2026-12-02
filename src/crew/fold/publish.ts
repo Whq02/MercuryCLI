@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { copyFile, lstat, open, readFile, readdir, rename, rm, rmdir } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { copyFile, link, lstat, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { sleep } from '../../platform/async/sleep.js'
 import { getErrnoCode } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import type { FoldReason, FoldStep } from './contracts.js'
-import { branchHead, changesBetween, checkoutOfBranch, checkoutSyncs, differingFrom, dirtyPaths, indexOfCommit, moveRef, restoreFromIndex, worktreeFacts, type TreeChange } from './git.js'
+import { GITLINK_MODE, branchHead, changesBetween, checkoutOfBranch, checkoutSyncs, differingFrom, dirtyPaths, indexOfCommit, moveRef, removeEntry, restoreFromIndex, worktreeFacts, type TreeChange } from './git.js'
 import type { PublishFacts } from './store.js'
 
 const LOCK_PATIENCE_MS = 3000
@@ -83,37 +83,71 @@ async function ownsLock(publish: PublishFacts): Promise<boolean> {
   return (await textOf(publish.lockPath)).startsWith(`${LOCK_WORD} ${publish.token}`)
 }
 
+const NO_HARD_LINKS: readonly string[] = ['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS']
+const lockDraft = (publish: PublishFacts): string => `${publish.lockPath}.${LOCK_WORD}-${publish.token}`
+
+async function lockByOpen(publish: PublishFacts, words: string): Promise<void> {
+  const handle = await open(publish.lockPath, 'wx', 0o600)
+  try {
+    await handle.writeFile(words)
+  } finally {
+    await handle.close()
+  }
+}
+
 async function takeLock(publish: PublishFacts): Promise<boolean> {
-  for (let waited = 0; ; waited += LOCK_STEP_MS) {
-    try {
-      const handle = await open(publish.lockPath, 'wx', 0o600)
-      await handle.writeFile(`${LOCK_WORD} ${publish.token} pid ${process.pid}\n`)
-      await handle.close()
-      return true
-    } catch (error) {
-      if (getErrnoCode(error) !== 'EEXIST') throw error
-      if (waited >= LOCK_PATIENCE_MS) return false
-      await sleep(LOCK_STEP_MS)
+  const words = `${LOCK_WORD} ${publish.token} pid ${process.pid}\n`
+  const draft = lockDraft(publish)
+  let linked = true
+  await writeFile(draft, words, { mode: 0o600 })
+  try {
+    for (let waited = 0; ; ) {
+      try {
+        if (linked) await link(draft, publish.lockPath)
+        else await lockByOpen(publish, words)
+        return true
+      } catch (error) {
+        const code = getErrnoCode(error) ?? ''
+        if (linked && NO_HARD_LINKS.includes(code)) {
+          linked = false
+          continue
+        }
+        if (code !== 'EEXIST') throw error
+        if (waited >= LOCK_PATIENCE_MS) return false
+        await sleep(LOCK_STEP_MS)
+        waited += LOCK_STEP_MS
+      }
     }
+  } finally {
+    await rm(draft, { force: true }).catch(passedOver)
   }
 }
 
 export async function releasePublish(publish: PublishFacts): Promise<void> {
+  await rm(lockDraft(publish), { force: true })
   await rm(publish.nextIndex, { force: true })
   await rm(publish.keptIndex, { force: true })
   if (await ownsLock(publish)) await rm(publish.lockPath, { force: true })
 }
 
-async function standsInTheWay(checkout: string, path: string): Promise<boolean> {
-  if (await present(join(checkout, path))) return true
+async function kindAt(path: string): Promise<'absent' | 'folder' | 'other'> {
+  try {
+    return (await lstat(path)).isDirectory() ? 'folder' : 'other'
+  } catch (error) {
+    if (getErrnoCode(error) !== 'ENOENT' && getErrnoCode(error) !== 'ENOTDIR') throw error
+    return 'absent'
+  }
+}
+
+async function standsInTheWay(checkout: string, path: string, leaving: ReadonlySet<string>): Promise<boolean> {
+  const here = await kindAt(join(checkout, path))
+  if (here === 'folder') return ![...leaving].some(gone => gone.startsWith(`${path}/`))
+  if (here !== 'absent') return true
   const parts = path.split('/')
   for (let depth = parts.length - 1; depth > 0; depth--) {
-    try {
-      const stat = await lstat(join(checkout, ...parts.slice(0, depth)))
-      return !stat.isDirectory()
-    } catch (error) {
-      if (getErrnoCode(error) !== 'ENOENT' && getErrnoCode(error) !== 'ENOTDIR') throw error
-    }
+    const parent = parts.slice(0, depth).join('/')
+    const kind = await kindAt(join(checkout, parent))
+    if (kind !== 'absent') return kind !== 'folder' && !leaving.has(parent)
   }
   return false
 }
@@ -125,21 +159,11 @@ async function overlapping(checkout: string, changes: readonly TreeChange[]): Pr
     if (folded.has(dirty.path)) overlap.add(dirty.path)
     else if (changes.some(change => change.path.startsWith(`${dirty.path}/`) || dirty.path.startsWith(`${change.path}/`))) overlap.add(dirty.path)
   }
+  const leaving = new Set(changes.filter(change => change.status === 'D').map(change => change.path))
   for (const change of changes) {
-    if (change.status === 'A' && !overlap.has(change.path) && (await standsInTheWay(checkout, change.path))) overlap.add(change.path)
+    if (change.status === 'A' && !overlap.has(change.path) && (await standsInTheWay(checkout, change.path, leaving))) overlap.add(change.path)
   }
   return [...overlap].sort()
-}
-
-async function pruneEmptyFolders(checkout: string, path: string): Promise<void> {
-  for (let folder = dirname(path); folder !== '.' && folder !== '/' && folder !== ''; folder = dirname(folder)) {
-    try {
-      await rmdir(join(checkout, folder))
-    } catch (error) {
-      passedOver(error)
-      return
-    }
-  }
 }
 
 export async function undoPublish(repository: string, publish: PublishFacts, targetHead: string, candidate: string): Promise<void> {
@@ -154,16 +178,10 @@ export async function undoPublish(repository: string, publish: PublishFacts, tar
     await indexOfCommit(publish.checkout, probe, candidate)
     const offCandidate = await differingFrom(publish.checkout, probe)
     const written = (await changesBetween(repository, targetHead, candidate)).filter(change => !offCandidate.has(change.path))
+    for (const change of written) if (change.status === 'A') await removeEntry(publish.checkout, change.path, change.newMode === GITLINK_MODE)
     const restored: string[] = []
     for (const change of written) {
-      const there = await present(join(publish.checkout, change.path))
-      if (change.status === 'A') {
-        if (!there) continue
-        await rm(join(publish.checkout, change.path), { force: true })
-        await pruneEmptyFolders(publish.checkout, change.path)
-      } else if (change.status !== 'D' || !there) {
-        restored.push(change.path)
-      }
+      if (change.status !== 'A' && (change.status !== 'D' || !(await present(join(publish.checkout, change.path))))) restored.push(change.path)
     }
     await restoreFromIndex(publish.checkout, publish.keptIndex, restored)
   } finally {

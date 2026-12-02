@@ -81,8 +81,9 @@ export function crewWorktreeReminderLine(leftover: CrewWorktreeLeftoverV1, nowMs
 const noted = new Map<string, CrewWorktreeLeftoverV1>()
 const folded = new Map<string, { line: string; words: string }>()
 
-export function noteCrewWorktreeFold(path: string, fold: { line: string; words: string }): void {
-  folded.set(path, fold)
+export function noteCrewWorktreeFold(path: string, fold: { line: string; words: string } | null): void {
+  if (fold === null) folded.delete(path)
+  else folded.set(path, fold)
 }
 
 export function crewWorktreeResultLine(lane: { worktreePath?: string; worktreeBranch?: string }, nowMs: number): string | null {

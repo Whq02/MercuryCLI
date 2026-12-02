@@ -3,10 +3,20 @@ import { CREWMATE_TOOL_NAME } from '../../tools/kit/names/crewmate.js'
 import type { CanUseToolFn, ToolUseContext } from '../../tools/kit/tool.js'
 import type { FoldPorts, ReconcileRequest } from './contracts.js'
 
+const REGIONS_NAMED = 6
+
+function conflictLine(conflict: ReconcileRequest['conflicts'][number], target: string): string {
+  const lines = conflict.regions.slice(0, REGIONS_NAMED).map(region => `${region.startLine}-${region.endLine}`).join(', ')
+  const more = conflict.regions.length > REGIONS_NAMED ? ` and ${conflict.regions.length - REGIONS_NAMED} more` : ''
+  const sides = [conflict.lane !== undefined ? `the lane ${conflict.lane.join(', ')}` : '', conflict.target !== undefined ? `${target} ${conflict.target.join(', ')}` : ''].filter(side => side !== '').join('; ')
+  return `- ${conflict.path}: lines ${lines}${more}${sides !== '' ? ` (${sides})` : ''}`
+}
+
 function reconcilerBrief(request: ReconcileRequest): string {
   return [
     `Reconcile one merge conflict. The worktree ${request.worktreePath} holds lane ${request.laneId} with ${request.target} merged in and stopped at the conflict.`,
     `Conflicted files, the only files you may change: ${request.paths.join(', ')}.`,
+    ...(request.conflicts.length > 0 ? ['Where each conflict is, and what each side changed in that file:', ...request.conflicts.map(conflict => conflictLine(conflict, request.target))] : []),
     'In each, "ours" is the lane\'s side and "theirs" is the target\'s. Read the regions with Git op:"conflicts", then resolve every one with Git op:"resolve" (or by editing the file) so that what each side meant survives: keep both changes where they are compatible, and choose only where they truly exclude each other.',
     'Leave no conflict marker. Do not commit, do not touch any other file, and do not run git by hand: the fold queue commits your result.',
     request.verifyCmd !== undefined

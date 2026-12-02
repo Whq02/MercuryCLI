@@ -48,11 +48,14 @@ export type FoldWaiting = {
   ahead: Array<{ laneId: string; step: string; ownerPid: number; forMs: number }>
 }
 
+export type ReconcileConflict = { path: string; regions: Array<{ startLine: number; endLine: number }>; lane?: string[]; target?: string[] }
+
 export type ReconcileRequest = {
   laneId: string
   worktreePath: string
   target: string
   paths: string[]
+  conflicts: ReconcileConflict[]
   verifyCmd?: string
 }
 
@@ -63,7 +66,7 @@ export type LeaseDoor = {
   holder?: LeaseHolder
   outside(root: string, leases: readonly string[], paths: readonly string[]): string[]
   heldElsewhere(root: string, paths: readonly string[], holder?: LeaseHolder): { unowned: boolean; paths: string[]; words: string; holders?: string[] } | null
-  handOver(root: string, paths: readonly string[]): Promise<void>
+  handOver(root: string, paths: readonly string[]): Promise<(() => Promise<void>) | void>
   settle(root: string): Promise<void>
 }
 
@@ -75,6 +78,7 @@ export type FoldPorts = {
   structuralMerge?: (file: StructuralFile) => Promise<StructuralAnswer | null>
   diagnostics?: (asked: { worktreePath: string; paths: string[] }) => Promise<LaneDiagnosed | null>
   leases?: LeaseDoor
+  signal?: AbortSignal | undefined
 }
 
 export type QueueRow = {

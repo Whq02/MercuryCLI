@@ -28,7 +28,7 @@ function ExitWorktreeResultCard({ output }: { output: Output }): React.ReactNode
           </>
         ) : null}
       </Text>
-      <Text dimColor>{output.action === 'merge' && output.verdict?.status !== 'landed' ? `Still in ${output.worktreePath}` : `Returned to ${output.originalCwd}`}</Text>
+      <Text dimColor>{output.action === 'merge' && (output.verdict?.status !== 'landed' || output.worktreeKept === true) ? `Still in ${output.worktreePath}` : `Returned to ${output.originalCwd}`}</Text>
     </Box>
   )
 }

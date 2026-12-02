@@ -30,7 +30,7 @@ function intoLog(command: string, logPath: string): string {
   return `{\n${command}\n} > '${spelled.replaceAll("'", `'\\''`)}' 2>&1`
 }
 
-async function commandVerdict(worktreePath: string, command: string, limitMs: number, logPath: string): Promise<FoldVerification> {
+async function commandVerdict(worktreePath: string, command: string, limitMs: number, logPath: string, signal: AbortSignal | undefined): Promise<FoldVerification> {
   await mkdir(dirname(logPath), { recursive: true })
   await rm(logPath, { force: true })
   const run = await startCommandHook({
@@ -43,8 +43,11 @@ async function commandVerdict(worktreePath: string, command: string, limitMs: nu
     timeoutMs: limitMs,
     source: { kind: 'settings' },
     cwd: worktreePath,
+    ownGroup: true,
+    ...(signal !== undefined ? { signal } : {}),
   })
   const end = await run.result
+  if (end.kind === 'ended' && end.ending.class === 'cancelled') throw new Error('the session stopped the fold while its verify command ran')
   const said = [await tailOf(logPath), end.stderr.trimEnd()].filter(part => part !== '').join('\n')
   const told = { command, durationMs: end.durationMs }
   if (end.kind === 'ended') {
@@ -58,12 +61,12 @@ async function commandVerdict(worktreePath: string, command: string, limitMs: nu
 
 type Diagnosed = { errors: number; checked: number; unchecked: number }
 
-export async function verifyTree(worktreePath: string, check: { command: string | undefined; limitMs: number; logPath: string; diagnosed: Diagnosed | undefined }): Promise<FoldVerification> {
+export async function verifyTree(worktreePath: string, check: { command: string | undefined; limitMs: number; logPath: string; diagnosed: Diagnosed | undefined; signal: AbortSignal | undefined }): Promise<FoldVerification> {
   const { diagnosed } = check
   const counted = diagnosed === undefined ? {} : { diagnostics: diagnosed.errors, checked: diagnosed.checked, unchecked: diagnosed.unchecked }
   if (check.command === undefined || check.command.trim() === '') {
     if (diagnosed === undefined) return { state: 'unverified' }
     return { state: diagnosed.errors > 0 ? 'failed' : 'diagnostics_clean', ...counted }
   }
-  return { ...(await commandVerdict(worktreePath, check.command, check.limitMs, check.logPath)), ...counted }
+  return { ...(await commandVerdict(worktreePath, check.command, check.limitMs, check.logPath, check.signal)), ...counted }
 }

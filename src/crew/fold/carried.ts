@@ -1,6 +1,7 @@
 import type { LeaseHolder } from '../leases/door.js'
 import { laneBranchOf, type LeaseDoor } from './contracts.js'
-import { otherRefs, refsHolding, type TreeChange } from './git.js'
+import { passedOver } from '../../platform/errors/passedOver.js'
+import { blobsAt, otherRefs, refsHolding, type TreeChange } from './git.js'
 
 type LeaseFaults = { outside: string[]; held: ReturnType<LeaseDoor['heldElsewhere']> }
 
@@ -25,3 +26,21 @@ export async function carriedFrom(lane: CarryingLane, targetHead: string, landin
 }
 
 export const shortRef = (ref: string): string => ref.replace(/^refs\/(heads|remotes)\//, '')
+
+export type WaitingCarry = { laneId: string; laneTip: string; paths: readonly string[]; again?: string }
+
+export async function freedBy(repository: string, landed: string, waiting: readonly WaitingCarry[]): Promise<string> {
+  const freed: WaitingCarry[] = []
+  for (const lane of waiting) {
+    try {
+      const [theirs, ours] = await Promise.all([blobsAt(repository, lane.laneTip, lane.paths), blobsAt(repository, landed, lane.paths)])
+      if (lane.paths.every(path => theirs.get(path) === ours.get(path))) freed.push(lane)
+    } catch (error) {
+      passedOver(error)
+    }
+  }
+  const first = freed[0]
+  if (first === undefined) return ''
+  const more = freed.length > 1 ? ` (and ${freed.length - 1} more: ${freed.slice(1, 4).map(lane => lane.laneId).join(', ')})` : ''
+  return `Lane ${first.laneId} was waiting for this landing: ${first.again ?? 'ExitWorktree action:"merge" in its worktree'} folds it again${more}.`
+}

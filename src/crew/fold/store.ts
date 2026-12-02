@@ -44,14 +44,16 @@ export type FoldRecord = {
   candidate?: string
   stage?: FoldStage
   verification?: FoldVerification
-  home?: { branch: string | null; head: string }
+  home?: { branch: string | null; head: string; merging?: Record<string, string> }
   lane?: LaneState
-  handover?: { targetHead: string; kept?: string }
+  handover?: { targetHead: string; kept?: string; before?: string; whole?: string }
+  placed?: string
+  tried?: string
   publish?: PublishFacts
   reconciled?: boolean
   prepared?: boolean
   diagnosed?: { errors: number; checked: number; unchecked: number; paths: string[] }
-  strays?: { ref: string; files: number }
+  strays?: { ref: string; files: number; commit?: boolean }
   stood?: OlderCopies
   leased?: boolean
   holder?: LeaseHolder
@@ -186,9 +188,15 @@ export async function openFoldStore(commonDir: string): Promise<FoldStore> {
       live.delete(liveKey(file, seq))
     },
     leave(seq) {
-      live.delete(liveKey(file, seq))
+      if (!live.delete(liveKey(file, seq))) return
+      try {
+        transaction(() => db.prepare("UPDATE lanes SET owner_pid = 0, owner_start = NULL WHERE seq = ? AND state <> 'settled'").run(seq))
+      } catch (error) {
+        logForDebugging(`the fold queue could not mark lane row ${seq} as left: ${errorMessage(error)}`)
+      }
     },
     async ownerLives(lane) {
+      if (lane.ownerPid <= 0) return false
       if (lane.ownerPid === process.pid) return live.has(liveKey(file, lane.seq))
       const token = (await getProcessStartTokensAsync([{ pid: lane.ownerPid, ...(lane.ownerStart !== null ? { procStart: lane.ownerStart } : {}) }])).get(lane.ownerPid)
       return holderAlive({ owner: lane.laneId, pid: lane.ownerPid, acquiredAt: lane.enqueuedAt, ...(lane.ownerStart !== null ? { procStart: lane.ownerStart } : {}) }, 'assume-alive', token)

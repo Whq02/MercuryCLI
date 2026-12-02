@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { copyFile, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
+import { getErrnoCode } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { gitExe } from '../../platform/git/gitExe.js'
 import { parseWorktreeList } from '../../platform/git/worktrees.js'
@@ -13,7 +14,7 @@ const OUTPUT_LIMIT_BYTES = 256 * 1024 * 1024
 const RUN_LIMIT_MS = 10 * 60 * 1000
 const FALLBACK_NAME = 'Mercury'
 const FALLBACK_EMAIL = 'mercury@localhost'
-const GITLINK_MODE = '160000'
+export const GITLINK_MODE = '160000'
 const SYMLINK_MODE = '120000'
 const PATHS_PER_CALL = 400
 const ABSENT_MODE = '000000'
@@ -266,7 +267,8 @@ export async function leaveOutOfIndex(cwd: string, index: string, paths: readonl
 export async function snapshotWorktree(facts: WorktreeFacts, options: { spawnTree: string | null; baseTree: string | null; leaveOut: (path: string) => boolean; keepIndexAt?: string }): Promise<Snapshot> {
   const index = `${facts.indexPath}.mercury-fold-${randomUUID()}`
   try {
-    await copyFile(facts.indexPath, index).catch(async () => {
+    await copyFile(facts.indexPath, index).catch(async error => {
+      if (getErrnoCode(error) !== 'ENOENT') throw error
       await gitSaid(facts.root, ['read-tree', 'HEAD'], { index })
     })
     await gitSaid(facts.root, ['add', '--all'], { index })
@@ -296,19 +298,22 @@ export async function snapshotWorktree(facts: WorktreeFacts, options: { spawnTre
   }
 }
 
-type Standing = { head: string | null; branch: string | null; touched: string[] }
+type Standing = { head: string | null; branch: string | null; touched: string[]; staged: string[] }
 
 const afterFields = (record: string, fields: number): string => record.split(' ').slice(fields).join(' ')
 
 export async function standingUnder(root: string, index: string): Promise<Standing> {
-  const standing: Standing = { head: null, branch: null, touched: [] }
+  const standing: Standing = { head: null, branch: null, touched: [], staged: [] }
   const [oid, name] = ['# branch.oid ', '# branch.head ']
   for (const record of records(await gitSaid(root, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all', '--no-renames'], { index }))) {
     if (record.startsWith(oid)) standing.head = record.slice(oid.length)
     else if (record.startsWith(name)) standing.branch = record.slice(name.length) === '(detached)' ? null : record.slice(name.length)
     else if (record.startsWith('? ')) standing.touched.push(record.slice(2))
     else if (record.startsWith('u ')) standing.touched.push(afterFields(record, 10))
-    else if (record.startsWith('1 ') && record[3] !== '.') standing.touched.push(afterFields(record, 8))
+    else if (record.startsWith('1 ')) {
+      if (record[3] !== '.') standing.touched.push(afterFields(record, 8))
+      if (record[2] !== '.') standing.staged.push(afterFields(record, 8))
+    }
   }
   return standing
 }
@@ -322,8 +327,29 @@ export async function mergeHeads(facts: WorktreeFacts): Promise<string[]> {
   }
 }
 
+const MERGE_FILES: readonly string[] = ['MERGE_HEAD', 'MERGE_MSG', 'MERGE_MODE', 'AUTO_MERGE']
+
 export async function forgetMerge(facts: WorktreeFacts): Promise<void> {
-  for (const name of ['MERGE_HEAD', 'MERGE_MSG', 'MERGE_MODE', 'AUTO_MERGE']) await rm(join(facts.gitDir, name), { force: true })
+  for (const name of MERGE_FILES) await rm(join(facts.gitDir, name), { force: true })
+}
+
+export async function mergeUnderWay(facts: WorktreeFacts): Promise<Record<string, string> | null> {
+  const kept: Record<string, string> = {}
+  for (const name of MERGE_FILES) {
+    try {
+      kept[name] = await readFile(join(facts.gitDir, name), 'utf8')
+    } catch (error) {
+      if (getErrnoCode(error) !== 'ENOENT') throw error
+    }
+  }
+  return kept.MERGE_HEAD === undefined ? null : kept
+}
+
+export async function resumeMerge(facts: WorktreeFacts, kept: Readonly<Record<string, string>>): Promise<void> {
+  for (const name of MERGE_FILES) {
+    const text = kept[name]
+    if (text !== undefined) await writeFile(join(facts.gitDir, name), text)
+  }
 }
 
 export type Conflict = { path: string; base: string | null; ours: string | null; theirs: string | null; mode: string }
@@ -481,6 +507,28 @@ type DirtyPath = { path: string; untracked: boolean }
 export async function dirtyPaths(checkout: string): Promise<DirtyPath[]> {
   const listed = records(await gitSaid(checkout, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']))
   return listed.filter(record => record.length > 3).map(record => ({ path: record.slice(3), untracked: record.startsWith('??') }))
+}
+
+export async function removeEntry(root: string, path: string, asFolder = false): Promise<void> {
+  if (asFolder) await rmdir(join(root, path)).catch(passedOver)
+  else await rm(join(root, path), { force: true })
+  for (let folder = dirname(path); folder !== '.' && folder !== '/' && folder !== ''; folder = dirname(folder)) {
+    try {
+      await rmdir(join(root, folder))
+    } catch (error) {
+      passedOver(error)
+      return
+    }
+  }
+}
+
+export async function commitsBeyond(cwd: string, held: string, tip: string): Promise<number> {
+  return Number((await gitSaid(cwd, ['rev-list', '--count', `${held}..${tip}`])).trim())
+}
+
+export async function headUnborn(path: string): Promise<boolean> {
+  const inside = await git(path, ['rev-parse', '--is-inside-work-tree'])
+  return inside.code === 0 && inside.stdout.trim() === 'true' && (await commitOf(path, 'HEAD')) === null
 }
 
 export async function blobText(cwd: string, blob: string): Promise<string | null> {

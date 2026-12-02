@@ -19,7 +19,7 @@ import {
   keepWorktree,
   type WorktreeSession,
 } from '../../platform/git/worktree/worktree.js'
-import { foldReconcilerOf, foldVerdictLine, foldWaitingWords, foldWithSettings, sessionLeaseDoor, type FoldVerdict } from '../../crew/fold/door.js'
+import { foldLeftIn, foldLeftWords, foldReconcilerOf, foldVerdictLine, foldWaitingWords, foldWithSettings, sessionLeaseDoor, type FoldVerdict } from '../../crew/fold/door.js'
 import { EXIT_WORKTREE_TOOL_NAME } from './constants.js'
 import { getExitWorktreeToolPrompt } from './prompt.js'
 import { renderToolResultMessage, renderToolUseMessage } from './rows.js'
@@ -44,6 +44,7 @@ export type Output = {
   discardedFiles?: number
   discardedCommits?: number
   verdict?: FoldVerdict
+  worktreeKept?: boolean
   message: string
 }
 
@@ -59,6 +60,7 @@ const outputSchema = z.object({
   discardedFiles: z.number().optional(),
   discardedCommits: z.number().optional(),
   verdict: z.record(z.string(), z.unknown()).optional(),
+  worktreeKept: z.boolean().optional(),
   message: z.string(),
 })
 
@@ -184,27 +186,37 @@ export const ExitWorktreeTool = buildTool({
       return { data }
     }
     if (input.action === 'merge') {
-      const verdict = await foldWithSettings(
-        {
-          worktreePath: session.worktreePath,
-          name: session.worktreeName,
-          ...(session.originalBranch !== undefined ? { target: session.originalBranch } : {}),
-        },
-        { reconcile: foldReconcilerOf(context, canUseTool, parentMessage), leases: sessionLeaseDoor(), onWaiting: waiting => context.onSeatWait?.(foldWaitingWords(waiting)) },
-      )
-      context.onSeatWait?.(null)
-      if (verdict.status === 'landed') {
+      let verdict: FoldVerdict
+      try {
+        verdict = await foldWithSettings(
+          {
+            worktreePath: session.worktreePath,
+            name: session.worktreeName,
+            ...(session.originalBranch !== undefined ? { target: session.originalBranch } : {}),
+          },
+          { reconcile: foldReconcilerOf(context, canUseTool, parentMessage), leases: sessionLeaseDoor(), signal: context.abortController.signal, onWaiting: waiting => context.onSeatWait?.(foldWaitingWords(waiting)) },
+        )
+      } finally {
+        context.onSeatWait?.(null)
+      }
+      const landed = verdict.status === 'landed'
+      const left = landed ? await foldLeftIn(session.worktreePath, verdict) : null
+      const emptied = left !== null && left.files.length + left.commits === 0
+      if (emptied) {
         if (session.tmuxSessionName) await execFileNoThrow('tmux', ['kill-session', '-t', session.tmuxSessionName])
         await cleanupWorktree()
         restoreOriginalDirectory(session.originalCwd, projectRootWasOriginal)
       }
-      const where = verdict.status === 'landed' ? `The worktree is removed and the session is back in ${session.originalCwd}.` : `The session stays in the worktree at ${session.worktreePath}.`
+      const stays = `The session stays in the worktree at ${session.worktreePath}.`
+      const kept = left === null ? 'The worktree could not be read after the fold, so it is kept' : foldLeftWords(left, verdict.target ?? 'its target')
+      const where = emptied ? `The worktree is removed and the session is back in ${session.originalCwd}.` : landed ? `${kept}. ${stays}` : stays
       const data: Output = {
         action: 'merge',
         originalCwd: session.originalCwd,
         worktreePath: session.worktreePath,
         ...(session.worktreeBranch !== undefined ? { worktreeBranch: session.worktreeBranch } : {}),
         verdict,
+        ...(landed && !emptied ? { worktreeKept: true } : {}),
         message: `${foldVerdictLine(verdict)}\n${where}`,
       }
       return { data }

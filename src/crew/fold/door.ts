@@ -3,12 +3,12 @@ import { readWorktreeTarget } from '../../platform/git/worktree/baseline.js'
 import { getInitialSettings } from '../../platform/settings/settings.js'
 import { observedDiagnosticsOf } from '../agent-results/observe.js'
 import { noteCrewWorktreeFold } from '../crewmates/crewWorktreeReminder.js'
+import { leftBeyond } from './capture.js'
 import { DEFAULT_VERIFY_LIMIT_MS, type FoldPorts, type FoldRequest, type FoldVerdict, type FoldWaiting } from './contracts.js'
 import { laneLeaseDoor } from './leases.js'
 import { foldLane } from './queue.js'
 
 export { FOLD_STEPS, laneBranchOf, type FoldPorts, type FoldRequest, type FoldStep, type FoldVerdict, type FoldWaiting, type QueueRow, type ReconcileRequest } from './contracts.js'
-export { recoverFoldsAtStart } from './atStart.js'
 export { foldLane, foldQueueRows, foldRecover, laneIdOf } from './queue.js'
 export { foldReconcilerOf } from './reconcilerLaunch.js'
 export { sessionLeaseDoor } from './leases.js'
@@ -50,9 +50,23 @@ export function foldWaitingWords(waiting: FoldWaiting): string {
   return `fold waiting${behind}, ${waiting.position} ahead`
 }
 
+type Left = { files: string[]; commits: number }
+
+export async function foldLeftIn(worktreePath: string, verdict: FoldVerdict): Promise<Left | null> {
+  if (verdict.status !== 'landed' || verdict.commitSha === undefined) return null
+  return leftBeyond(worktreePath, verdict.commitSha, verdict.laneTip).catch(passedOverAs(null))
+}
+
+export function foldLeftWords(left: Left, target: string): string {
+  const files = left.files.length === 0 ? '' : `${left.files.length} ${left.files.length === 1 ? 'file' : 'files'} (${left.files.slice(0, 3).join(', ')}${left.files.length > 3 ? ', …' : ''})`
+  const commits = left.commits === 0 ? '' : `${left.commits} ${left.commits === 1 ? 'commit' : 'commits'}`
+  return `The worktree holds ${[files, commits].filter(part => part !== '').join(' and ')} that ${target} does not have, made after the fold captured it: fold again to land ${left.files.length + left.commits === 1 ? 'it' : 'them'}`
+}
+
 type FinishedLane = { agentId: string; worktreePath: string; completed: boolean; mergeBack?: boolean; leases?: readonly string[]; name?: string }
 
 export async function foldFinishedLane(lane: FinishedLane, ports: FoldPorts = {}): Promise<FoldVerdict | null> {
+  noteCrewWorktreeFold(lane.worktreePath, null)
   if (!lane.completed || !foldAsked(lane.mergeBack)) return null
   if (lane.mergeBack === undefined && (await readWorktreeTarget(lane.worktreePath).catch(passedOverAs(null))) === null) return null
   const verdict = await foldWithSettings(
@@ -69,9 +83,11 @@ export async function foldFinishedLane(lane: FinishedLane, ports: FoldPorts = {}
     },
   )
   const where = verdict.target ?? 'its target'
+  const left = await foldLeftIn(lane.worktreePath, verdict)
+  const beyond = left !== null && left.files.length + left.commits > 0 ? ` ${foldLeftWords(left, where)}.` : ''
   noteCrewWorktreeFold(lane.worktreePath, {
-    line: foldVerdictLine(verdict),
-    words: verdict.status === 'landed' ? `folded onto ${where}` : `fold ${verdict.status === 'merge_blocked' ? 'blocked' : 'set aside'} (${verdict.reason ?? 'no reason recorded'}), worktree left: ${lane.worktreePath}`,
+    line: `${foldVerdictLine(verdict)}${beyond}`,
+    words: verdict.status === 'landed' ? `folded onto ${where}${beyond !== '' ? `, worktree holds more: ${lane.worktreePath}` : ''}` : `fold ${verdict.status === 'merge_blocked' ? 'blocked' : 'set aside'} (${verdict.reason ?? 'no reason recorded'}), worktree left: ${lane.worktreePath}`,
   })
   return verdict
 }

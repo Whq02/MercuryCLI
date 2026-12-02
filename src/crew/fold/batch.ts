@@ -28,7 +28,7 @@ export async function chainBehind(record: FoldRecord, first: Link, behind: reado
   const links = [first]
   for (const lane of behind) {
     const tip = links.at(-1)!.commit
-    const rung = await climb({ repository: record.repository, commonDir: record.commonDir, laneId: lane.laneId, target: record.target!, targetHead: tip, laneTip: lane.record.laneTip! }, { ...(ports.structuralMerge !== undefined ? { structuralMerge: ports.structuralMerge } : {}) })
+    const rung = await climb({ repository: record.repository, commonDir: record.commonDir, laneId: lane.laneId, name: lane.record.request.name, target: record.target!, targetHead: tip, laneTip: lane.record.laneTip! }, { ...(ports.structuralMerge !== undefined ? { structuralMerge: ports.structuralMerge } : {}) })
     if (!('commit' in rung) || !admits(lane, lane.record.leased === true ? await changesBetween(record.repository, tip, rung.commit) : [])) continue
     const held = rung.stood.target.length + rung.stood.lane.length > 0
     links.push({ seq: lane.seq, laneId: lane.laneId, laneTip: lane.record.laneTip!, commit: rung.commit, stage: rung.stage, baseSha: rung.baseSha, ...(held ? { stood: rung.stood } : {}) })
