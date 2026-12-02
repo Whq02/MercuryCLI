@@ -1,9 +1,9 @@
 const LINK = /\bhttps?:\/\/[^\s<>"')\]]+|\bwww\.[^\s<>"')\]]+|\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g
 const NUMBER = /(?<![\p{L}\p{N}.,:/-]|\p{L}[-.])\d+(?:[.,:/-]\d+)*(?:\s?%)?(?![\p{L}\p{N}]|[-.,:/]\p{N}|[-.]\p{L})/gu
 const WORD = /[\p{L}\p{N}][\p{L}\p{N}'’._/-]*/gu
-const OPENERS = new Set(['a', 'an', 'the', 'this', 'that', 'these', 'those', 'it', 'its', 'we', 'you', 'they', 'he', 'she', 'i', 'my', 'our', 'your', 'their', 'his', 'her', 'in', 'on', 'at', 'by', 'for', 'from', 'with', 'without', 'to', 'of', 'as', 'and', 'but', 'or', 'so', 'if', 'when', 'while', 'whether', 'because', 'every', 'each', 'all', 'no', 'not', 'there', 'here', 'what', 'why', 'how', 'who', 'where', 'which', 'then', 'now', 'yes', 'please', 'thanks', 'hi', 'hello', 'dear'])
-const HONORIFICS = new Set(['dr', 'mr', 'mrs', 'ms', 'prof'])
-const SUBJECT_VERBS = new Set(['is', 'are', 'was', 'were', 'has', 'have', 'had', 'does', 'did', 'can', 'will', 'would', 'lets', 'helps', 'makes', 'gives', 'keeps', 'runs', 'ships', 'works', 'turns', 'takes', 'ensures', 'offers', 'brings'])
+const OPENERS = new Set('a an the this that these those it its we you they he she i my our your their his her in on at by for from with without to of as and but or so if when while whether because every each all no not there here what why how who where which then now yes please thanks hi hello dear'.split(' '))
+const HONORIFICS = new Set('dr mr mrs ms prof'.split(' '))
+const SUBJECT_VERBS = new Set('is are was were has have had does did can will would lets helps makes gives keeps runs ships works turns takes ensures offers brings'.split(' '))
 
 type Token = { word: string; start: boolean; broken: boolean; capital: boolean; marked: boolean }
 

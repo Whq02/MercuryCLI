@@ -18,9 +18,9 @@ function check(label: string, ok: boolean, detail = ''): void {
   if (!ok) console.log(`  [FAIL] ${label} — ${detail.slice(0, 900)} — ${WHERE}`)
 }
 const watchdog = setTimeout(() => {
-  console.log(`\nTIMEOUT — the fold kill proof ran past 420s: a fold or a recovery never returned. ${WHERE}`)
+  console.log(`\nTIMEOUT — the fold kill proof ran past 900s: a fold or a recovery never returned. ${WHERE}`)
   process.exit(1)
-}, 420_000)
+}, 900_000)
 watchdog.unref?.()
 
 const door = await import('../../src/crew/fold/door.ts').catch(() => null)

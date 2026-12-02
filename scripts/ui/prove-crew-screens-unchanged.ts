@@ -159,6 +159,7 @@ function launchesOf(body: unknown): number {
   return n
 }
 const lastIsToolResult = (body: unknown): boolean => isToolResultItem(itemsOf(body)[itemsOf(body).length - 1])
+const offersOutcome = (body: unknown): boolean => ((body as { tools?: Array<{ name?: string }> })?.tools ?? []).some(tool => tool?.name === 'StructuredOutput')
 function answer(model: string, blocks: Block[], usage: { input: number; output: number }): string {
   const stop = blocks.some(b => b.type === 'tool_use') ? 'tool_use' : 'end_turn'
   const parts = [sse('message_start', { type: 'message_start', message: { id: `msg_crewscreens_${Date.now() % 1e6}_${Math.floor(Math.random() * 1e4)}`, type: 'message', role: 'assistant', model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: usage.input, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1 } } })]
@@ -174,7 +175,7 @@ function blocksFor(body: unknown): { route: string; blocks: Block[]; usage: { in
   const opening = openingOf(body)
   const step = stepOf(body)
   if (opening.includes(`${MATE_TAG} ${RUNNER}:`)) return step === 0 ? { route: `${RUNNER}#0`, blocks: [{ type: 'text', text: RUNNER_LINE }, { type: 'tool_use', name: 'Sleep', input: { seconds: RUNNER_SLEEP_SECONDS } }], usage: { input: 900, output: 40 } } : { route: `${RUNNER}#${step}`, blocks: [{ type: 'text', text: `${RUNNER}: the line held` }], usage: { input: 950, output: 30 } }
-  if (opening.includes(`${MATE_TAG} ${SETTLED}:`)) return step === 0 ? { route: `${SETTLED}#0`, blocks: [{ type: 'text', text: `${SETTLED}: one short wait, then the report` }, { type: 'tool_use', name: 'Sleep', input: { seconds: SETTLED_SLEEP_SECONDS } }], usage: { input: 800, output: 40 } } : { route: `${SETTLED}#${step}`, blocks: [{ type: 'text', text: SETTLED_LINE }], usage: { input: 850, output: 40 } }
+  if (opening.includes(`${MATE_TAG} ${SETTLED}:`)) return step === 0 ? { route: `${SETTLED}#0`, blocks: [{ type: 'text', text: `${SETTLED}: one short wait, then the report` }, { type: 'tool_use', name: 'Sleep', input: { seconds: SETTLED_SLEEP_SECONDS } }], usage: { input: 800, output: 40 } } : { route: `${SETTLED}#${step}`, blocks: [{ type: 'text', text: SETTLED_LINE }, ...(offersOutcome(body) ? [{ type: 'tool_use' as const, name: 'StructuredOutput', input: { outcome: 'done', summary: SETTLED_LINE, findings: [], unresolved: [], checks: [], recommendedNextAction: '' } }] : [])], usage: { input: 850, output: 40 } }
   if (opening.includes(LEAD_ASK)) {
     const launches = launchesOf(body)
     if (lastIsToolResult(body)) return launches === 1 ? { route: 'lead#launch-2', blocks: [launch(SETTLED)], usage: { input: 1250, output: 80 } } : { route: 'lead#done', blocks: [{ type: 'text', text: LEAD_REPORT }], usage: { input: 1500, output: 30 } }
