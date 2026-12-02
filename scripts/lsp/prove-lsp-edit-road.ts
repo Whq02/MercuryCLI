@@ -11,6 +11,7 @@ guard.unref?.()
 
 const MESSAGE_ID = '11111111-2222-4333-8444-555555555555'
 const ws = await bootWorkspace(MESSAGE_ID)
+const { toPosixSeparators } = await import('../../src/platform/host-os/paths.js')
 const G = 'refactors/src/core/greeting.ts'
 const IDX = 'refactors/src/core/index.ts'
 const LOUD = 'refactors/src/core/loud.ts'
@@ -45,7 +46,7 @@ try {
 
   t.section('E4 attribution: the file history tracked every written file under the message')
   const backups = ws.fileHistory().snapshots[0]?.trackedFileBackups ?? {}
-  t.check('every touched file has a backup record on the snapshot', touched.every(rel => Object.keys(backups).some(key => key.endsWith(rel))), JSON.stringify(Object.keys(backups)) + ' — the applied rename must record a file-history backup for every written file under the message id; see src/tools/lsp/mercury-ops/apply.ts')
+  t.check('every touched file has a backup record on the snapshot', touched.every(rel => Object.keys(backups).some(key => toPosixSeparators(key).endsWith(rel))), JSON.stringify(Object.keys(backups)) + ' — the applied rename must record a file-history backup for every written file under the message id; see src/tools/lsp/mercury-ops/apply.ts')
 
   t.section('E5 a plan whose files changed since the dry run is refused')
   const bellow = ws.position(G, 'bellowGreeting')
