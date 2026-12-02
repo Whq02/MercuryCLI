@@ -13,7 +13,7 @@ import { scoutRefusal } from '../scoutPolicy.js'
 import { yieldAskStands } from '../structuredResult.js'
 import type { crewmateStalledError, declaredRecoveryWaitMs, RecoveryAccountant, RunCrewmateParams } from '../runCrewmate.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../../platform/async/timers.js'
-import { noteNamedRefusal, type StrictToolAsk, type ToolChoiceVerdict } from '../../../models/roads/toolRules.js'
+import { noteNamedRefusal, routeOfModel, type StrictToolAsk, type ToolChoiceVerdict } from '../../../models/roads/toolRules.js'
 
 type ForcedToolAsk = { name: string; settled: (verdict: ToolChoiceVerdict) => void }
 
@@ -123,6 +123,7 @@ export function askLivelyOf(run: CrewmateRun, canUseTool: NonNullable<RunCrewmat
   }) as NonNullable<typeof canUseTool>
 }
 
+const CLOSING_REQUEST = 'the helper reached its turn limit, and the closing request can call no tool'
 const REFUSED_STATUS = new RegExp(`^${API_ERROR_MESSAGE_PREFIX} \\((4\\d\\d)\\)`)
 
 function refusedRequestWords(message: { type: string }): string | null {
@@ -140,6 +141,7 @@ export function callModelOf(run: CrewmateRun, { deps, agentId, strictTool }: { d
     const asked = strictTool === undefined ? called : { ...called, options: { ...called.options, strictTool } }
     const forced = run.forcedTool !== null && yieldAskStands(called.messages) ? run.forcedTool : null
     if (forced === null) run.forcedTool = null
+    else if (asked.options.toolChoice !== undefined) forced.settled({ forced: false, route: routeOfModel(asked.options.model), why: CLOSING_REQUEST })
     const choice: { named: Extract<ToolChoiceVerdict, { forced: true }> | null; refused: { route: string; model: string; words: string } | null } = { named: null, refused: null }
     let request: typeof asked =
       forced !== null && asked.options.toolChoice === undefined

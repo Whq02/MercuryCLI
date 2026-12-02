@@ -409,7 +409,7 @@ console.log('\n── a helper never fails because Mercury forced the choice ─
   }
   const strictContract = { schema: CREWMATE_OUTCOME_SCHEMA as Record<string, unknown>, mode: 'strict' as const, source: 'dispatch' as const }
   const forcedIn = (body: Row | undefined): boolean => typeof body?.tool_choice === 'object' && body.tool_choice !== null
-  const lastTurn = async (road: Refusing, id: string, more: { requests?: number; stopping?: AbortController; tails?: Message[][] } = {}): Promise<{ answered: AssistantMessage[]; bodies: Row[]; finalTurn: { forced?: boolean; why?: string } | undefined; threw: number; armed: boolean }> => {
+  const lastTurn = async (road: Refusing, id: string, more: { requests?: number; stopping?: AbortController; tails?: Message[][]; closing?: number } = {}): Promise<{ answered: AssistantMessage[]; bodies: Row[]; finalTurn: { forced?: boolean; why?: string } | undefined; threw: number; armed: boolean }> => {
     wire = { chat: 'tool_calls', responses: 'response.completed', gemini: 'STOP', silent: false, catalogue: 'listed' }
     __resetOpenaiCatalogueForTest()
     const run = unarmedCrewmateRun()
@@ -428,7 +428,7 @@ console.log('\n── a helper never fails because Mercury forced the choice ─
     let threw = 0
     for (let n = 0; n < (more.requests ?? 1); n++) {
       try {
-        answered.push(...(await minted(ask({ ...call, messages: [...rows, ...(more.tails?.[n] ?? [])], ...(more.stopping !== undefined ? { signal: more.stopping.signal } : {}) } as never) as AsyncGenerator<unknown>)))
+        answered.push(...(await minted(ask({ ...call, ...(n === more.closing ? { options: { ...(call.options as Row), toolChoice: { type: 'none' } } } : {}), messages: [...rows, ...(more.tails?.[n] ?? [])], ...(more.stopping !== undefined ? { signal: more.stopping.signal } : {}) } as never) as AsyncGenerator<unknown>)))
       } catch {
         threw++
       }
@@ -500,6 +500,9 @@ console.log('\n── a helper never fails because Mercury forced the choice ─
   const laterRefused = await lastTurn({ name: 'Anthropic, the later request refused for the choice', model: 'claude-sonnet-4-5', lane: call => anthropicCallModel(call) as AsyncGenerator<unknown>, options: answering(nth => (nth === 1 ? refusal(FORCED_REFUSAL, 'req_later_refused') : sse(anthropicFrames('claude-sonnet-4-5', 'tool_use', false)))) }, 'alater001', { requests: 2, tails: [[], [yieldCall('y-bad3'), refusedRow('y-bad3')]] })
   check('where the later request cannot carry the choice the file says that request was not forced, with the provider\'s words', laterRefused.bodies.length === 3 && forcedIn(laterRefused.bodies[0]) && forcedIn(laterRefused.bodies[1]) && !forcedIn(laterRefused.bodies[2]) && laterRefused.finalTurn?.forced === false && String(laterRefused.finalTurn.why ?? '').includes(FORCED_REFUSAL), `${laterRefused.bodies.length} request(s), tool choice ${choices(laterRefused.bodies)}; finalTurn ${JSON.stringify(laterRefused.finalTurn)} — ${EVERY_ASK}`)
 
+  const atLimit = await lastTurn({ name: 'Anthropic, the turn limit inside the forced turn', model: OTHER, lane: otherLane, options: answering(() => toolFrames()) }, 'alimit001', { requests: 2, closing: 1, tails: [[], [yieldCall('y-bad4'), refusedRow('y-bad4')]] })
+  const choiceIn = (body: Row | undefined): unknown => (body?.tool_choice as { type?: unknown } | undefined)?.type
+  check('a closing request at the turn limit goes out as the loop sent it, and the file says that request was not forced, with the reason', atLimit.bodies.length === 2 && choiceIn(atLimit.bodies[0]) === 'tool' && choiceIn(atLimit.bodies[1]) !== 'tool' && atLimit.finalTurn?.forced === false && /turn limit/.test(String(atLimit.finalTurn.why ?? '')), `${atLimit.bodies.length} request(s), tool choice ${choices(atLimit.bodies)}; finalTurn ${JSON.stringify(atLimit.finalTurn)} — fix: where the ask still stands and the loop sent the request with a tool choice of its own (the closing request at the turn limit, which carries none), callModelOf (src/tools/crewmate/run/watch.ts) leaves the request as it is and writes forced: false with that reason through the arm's settled, so the file never reads forced: true for a turn whose last request named no tool`)
   const contextWith = (mode: string): { getAppState: () => { toolPermissionContext: { mode: string } } } => ({ getAppState: () => ({ toolPermissionContext: { mode } }) })
   const judgedBy = (helper: unknown): unknown => (citingPermissionOf?.(helper, contextWith('launcher-mode')) as { mode?: unknown } | undefined)?.mode
   check('a helper\'s citations are judged by the helper\'s own permission context where it has one, and by its launcher\'s where it never got one', judgedBy(contextWith('helper-mode')) === 'helper-mode' && judgedBy(undefined) === 'launcher-mode', `with a context of its own: ${JSON.stringify(judgedBy(contextWith('helper-mode')))}; with none: ${JSON.stringify(judgedBy(undefined))} — fix: teardownCrewmateRun (src/tools/crewmate/runCrewmate.ts) hands publishCrewmateResult the permission context citingPermissionOf (src/tools/crewmate/run/repair.ts) picks: the helper\'s own (childContextRef.current), the launcher\'s only when the run ended before the helper had one`)
