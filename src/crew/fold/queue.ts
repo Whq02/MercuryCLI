@@ -10,9 +10,9 @@ import { faultPoint } from '../../platform/substrate/durablePublish.js'
 import { observedMergeVerdict } from '../payloads/observed.js'
 import { foldQueueStands } from './atStart.js'
 import { chainBehind, waitingBehind, type Link } from './batch.js'
-import { captureLane, type KeptCapture } from './capture.js'
+import { captureLane, laneSnapshot, type KeptCapture } from './capture.js'
 import { DEFAULT_VERIFY_LIMIT_MS, laneBranchOf, type FoldFacts, type FoldPorts, type FoldRequest, type FoldStage, type FoldStep, type FoldVerdict, type QueueRow } from './contracts.js'
-import { blobsAt, branchHead, changesBetween, commitOf, commitTree, dropRef, forgetMerge, keepRef, leaveOutOfIndex, mergeBaseOf, moveRef, placeAt, placeOnBranch, putBack, snapshotWorktree, standingUnder, treeOf, worktreeFacts, type WorktreeFacts } from './git.js'
+import { blobsAt, branchHead, changesBetween, commitOf, commitTree, dropRef, forgetMerge, keepRef, leaveOutOfIndex, mergeBaseOf, moveRef, placeAt, placeOnBranch, putBack, standingUnder, treeOf, worktreeFacts, type WorktreeFacts } from './git.js'
 import { climb, type Blocked } from './ladder.js'
 import { publishCandidate, releasePublish, undoPublish } from './publish.js'
 import { leaveConflictLive, reconcileRound, type LiveConflict } from './reconcile.js'
@@ -111,7 +111,7 @@ async function keepStrays(record: FoldRecord, facts: WorktreeFacts): Promise<voi
   if (candidate === undefined) return
   const standing = await standingUnder(facts.root, facts.indexPath)
   if (standing.head !== candidate || !standing.touched.some(path => !isMercuryEphemeralLanePath(path))) return
-  const now = await snapshotWorktree(facts, { spawnTree: null, baseTree: null, leaveOut: isMercuryEphemeralLanePath })
+  const now = await laneSnapshot(facts)
   const written = (await changesBetween(record.repository, candidate, now.tree)).filter(change => change.status !== 'D')
   const held = record.lane === undefined ? new Map<string, string>() : await blobsAt(record.repository, record.lane.whole, written.map(change => change.path))
   const strays = written.filter(change => held.get(change.path) !== change.newBlob)
