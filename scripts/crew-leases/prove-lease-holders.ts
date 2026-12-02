@@ -92,28 +92,29 @@ try {
 
   console.log('\n── a handoff is atomic under a concurrent taker ──')
   const giver = await world.lane('lane-a')
-  const taker = await world.lane('lane-c')
   const took = await giver.call('mcp__mercury__lease_take', { paths: ['moved/', 'kept/second.ts'] })
   check('lane-a leases moved/ and kept/second.ts', !took.isError && took.text.includes('moved/'), took.text.slice(0, 260))
   const stolen = await intruder.call('mcp__mercury__lease_transfer', { paths: ['moved/'], toAgentId: 'lane-b' })
   check('a seat that does not hold a lease cannot hand it to itself', (stolen.isError || /"ok":\s*false/.test(stolen.text)) && !(await lead.call('mcp__mercury__lease_list', { agentId: 'lane-b' })).text.includes('moved/'), stolen.text.slice(0, 300))
+  const toNobody = await giver.call('mcp__mercury__lease_transfer', { paths: ['moved/'], toAgentId: 'ghost-lane' })
+  check('a handoff to an agent that is not running is refused by name and moves nothing', (toNobody.isError || /"ok":\s*false/.test(toNobody.text)) && toNobody.text.includes('ghost-lane') && (await lead.call('mcp__mercury__lease_list', { agentId: 'lane-a' })).text.includes('moved/'), toNobody.text.slice(0, 300))
   let grabbing = true
   const grabs: Driven[] = []
   const grabber = (async () => {
     while (grabbing) grabs.push(await intruder.call('mcp__mercury__lease_take', { paths: ['moved/'] }))
   })()
-  const handed = await giver.call('mcp__mercury__lease_transfer', { paths: ['moved/'], toAgentId: 'lane-c' })
+  const handed = await giver.call('mcp__mercury__lease_transfer', { paths: ['moved/'], toAgentId: 'main' })
   for (let extra = 0; extra < 20; extra++) grabs.push(await intruder.call('mcp__mercury__lease_take', { paths: ['moved/'] }))
   grabbing = false
   await grabber
   const won = grabs.filter(grab => !grab.isError && /"ok":\s*true/.test(grab.text))
-  check('lease_transfer hands moved/ from lane-a to lane-c', !handed.isError && !/"ok":\s*false/.test(handed.text), handed.text.slice(0, 400))
+  check('lease_transfer hands moved/ from lane-a to the main agent', !handed.isError && !/"ok":\s*false/.test(handed.text), handed.text.slice(0, 400))
   check(`none of the intruder's ${grabs.length} takes during the handoff won the path`, grabs.length > 20 && won.length === 0, `${won.length} take(s) answered ok: ${won[0]?.text.slice(0, 200)}`)
-  check('the handoff answers with an observed lease_handoff record naming the path and both seats', handed.text.includes('lease_handoff') && handed.text.includes('observed') && handed.text.includes('moved/') && handed.text.includes('lane-a') && handed.text.includes('lane-c'), handed.text.slice(0, 500))
+  check('the handoff answers with an observed lease_handoff record naming the path and both seats', handed.text.includes('lease_handoff') && handed.text.includes('observed') && handed.text.includes('moved/') && handed.text.includes('lane-a') && handed.text.includes('main'), handed.text.slice(0, 500))
   const beforeHandoffWrites = world.snapshot()
-  await refusedBy('after the handoff the old holder is refused by the new one', await edit(giver, 'moved/file.ts'), world.changedSince(beforeHandoffWrites), { 'the new holder': 'lane-c', 'the leased path': 'moved/' })
-  const newOwner = await edit(taker, 'moved/file.ts')
-  check('the new holder writes under the lease it was handed', !newOwner.isError && world.get('moved/file.ts').includes("'lane-c'"), newOwner.text.slice(0, 260))
+  await refusedBy('after the handoff the old holder is refused by the new one', await edit(giver, 'moved/file.ts'), world.changedSince(beforeHandoffWrites), { 'the new holder': 'main', 'the leased path': 'moved/' })
+  const newOwner = await edit(lead, 'moved/file.ts')
+  check('the new holder writes under the lease it was handed', !newOwner.isError && world.get('moved/file.ts').includes("'main'"), newOwner.text.slice(0, 260))
   await giver.call('Read', { file_path: abs('kept/second.ts') })
   const keptOwner = await giver.call('Edit', { file_path: abs('kept/second.ts'), old_string: "'base'", new_string: "'lane-a'" })
   check('a lease the giver did not hand over is still its own', !keptOwner.isError && world.get('kept/second.ts').includes("'lane-a'"), keptOwner.text.slice(0, 260))
