@@ -29,7 +29,7 @@ import {
 import { MAIN_AGENT, actingLeaseHolder, actingLeaseScope, asActingLeaseHolder, crewmateKey, holderName, otherProcessHolderAlive, validateHolder } from './leaseHolders.js'
 import { WHOLE_TREE, coveringDirectories } from './leaseKeys.js'
 import { checkoutOf, forgetPathFacts, leaseTargetsOf, pathsNamedIn, primaryStoreRoute, realLeasePath, storeRoutesOf, type LeaseTarget, type StoreRoute } from './leaseRoutes.js'
-import { leaseHolderEndedHere, leaseHolderIdleHere, leaseHolderSince, leaseHolderStrictHere } from './store.js'
+import { leaseHolderEndedHere, leaseHolderHears, leaseHolderIdleHere, leaseHolderSince, leaseHolderStrictHere } from './store.js'
 
 export interface LeaseRefusal {
   kind: 'held' | 'unowned' | 'outside_workspace' | 'leases_lost' | 'store_busy' | 'store_unreadable'
@@ -73,7 +73,6 @@ const DEAD_PAGE = 32
 const FREE_LIMIT = 512
 const SHOWN_OWN_LEASES = 6
 const handles = new Map<string, GateHandle>()
-const toldNotices = new Set<string>()
 let closedAtExit = false
 let callsInFlight = 0
 
@@ -330,10 +329,7 @@ function untoldNotice(handle: GateHandle, route: StoreRoute, holder: LeaseHolder
   const since = leaseHolderSince(route.root, holder)
   if (since === undefined) return null
   for (const notice of handle.notices) {
-    const key = `${route.file}\0${notice.at}\0${crewmateKey(holder)}`
-    if (toldNotices.has(key) || Date.parse(notice.at) < since) continue
-    toldNotices.add(key)
-    return notice
+    if (Date.parse(notice.at) >= since && leaseHolderHears(route.root, holder, notice.at)) return notice
   }
   return null
 }

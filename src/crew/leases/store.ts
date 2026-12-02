@@ -68,7 +68,7 @@ type Asked<T> = { requester?: LeaseHolder; sealed?: Sealed<T>; absent?: () => T 
 export const LEASE_DETAIL_LIMIT = 100
 
 const STORE_BUSY_MS = 5000
-const owned = new Map<string, { route: StoreRoute; holder: LeaseHolder; since: number }>()
+const owned = new Map<string, { route: StoreRoute; holder: LeaseHolder; since: number; heard: Set<string> }>()
 const ended = new Set<string>()
 const crewmateLifetimes = new Map<string, LaneLifetime>()
 let closing = false
@@ -85,6 +85,13 @@ export function leaseHolderStrictHere(holder: LeaseHolder): boolean {
 
 export function leaseHolderSince(root: string, holder: LeaseHolder): number | undefined {
   return owned.get(holderKey(root, holder))?.since
+}
+
+export function leaseHolderHears(root: string, holder: LeaseHolder, notice: string): boolean {
+  const heard = owned.get(holderKey(root, holder))?.heard
+  if (heard === undefined || heard.has(notice)) return false
+  heard.add(notice)
+  return true
 }
 
 export function leaseHolderIdleHere(holder: LeaseHolder): boolean {
@@ -220,7 +227,8 @@ async function granting<T extends { ok: boolean }>(route: StoreRoute, holder: Le
 function remember(route: StoreRoute, holder: LeaseHolder): void {
   if (holder.pid !== process.pid) return
   const key = holderKey(route.root, holder)
-  owned.set(key, { route, holder, since: owned.get(key)?.since ?? Date.now() })
+  const known = owned.get(key)
+  owned.set(key, { route, holder, since: known?.since ?? Date.now(), heard: known?.heard ?? new Set() })
   if (hooksInstalled) return
   hooksInstalled = true
   registerCleanup(async () => {
