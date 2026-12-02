@@ -511,14 +511,10 @@ const scenarios: Record<string, () => Promise<void>> = {
         const lane = w.lane('l1')
         put(lane, 'new.txt', 'new\n')
         const before = git(lane, 'status', '--porcelain')
-        const stop = new AbortController()
         const startedMarker = join(w.scratch, 'verify-started')
-        const started = Date.now()
-        const fold = foldLane({ worktreePath: lane, target: 'working', verifyCmd: `( (sleep 0.6; echo late > late.txt) & ) ; : > ${shPath(startedMarker)} ; sleep 8` }, { signal: stop.signal })
-        for (let waited = 0; waited < 10_000 && !existsSync(startedMarker); waited += 20) await new Promise(resolve => setTimeout(resolve, 20))
-        stop.abort()
-        const v = await fold
-        const tookMs = Date.now() - started
+        const run = await childFold(lane, { FOLD_ROWS_ABORT_ON_FILE: startedMarker }, { verifyCmd: `( (sleep 0.6; echo late > late.txt) & ) ; : > ${shPath(startedMarker)} ; sleep 8` })
+        const v = run.stdout.includes('VERDICT ') ? JSON.parse(run.stdout.slice(run.stdout.indexOf('VERDICT ') + 8)) : { status: `no verdict: ${run.stdout.slice(-200)} ${run.stderr.slice(-300)}` }
+        const tookMs = Number(/STOPPED (\d+)/.exec(run.stdout)?.[1] ?? Infinity)
         await new Promise(resolve => setTimeout(resolve, 900))
         check('a session that stops the fold while its verify command runs ends the command and what it started, and the lane is as it was', v.status === 'set_aside' && v.reason === 'interrupted' && tookMs < 6000 && !existsSync(join(lane, 'late.txt')) && git(lane, 'status', '--porcelain') === before && !gitOk(w.root, 'cat-file', '-e', 'working:new.txt'), `${JSON.stringify(v).slice(0, 400)} took ${tookMs}ms late: ${existsSync(join(lane, 'late.txt'))} status: ${git(lane, 'status', '--porcelain')}`)
         rmSync(w.scratch, { recursive: true, force: true })

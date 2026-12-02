@@ -201,6 +201,8 @@ if (process.argv[2] === '--child') {
       process.exit(0)
     })
   }
+  const stop = new AbortController()
+  let stoppedAt = 0
   if (process.env.FOLD_ROWS_EXIT_ON_FILE !== undefined) {
     const marker = process.env.FOLD_ROWS_EXIT_ON_FILE
     const poll = setInterval(() => {
@@ -210,10 +212,21 @@ if (process.argv[2] === '--child') {
       }
     }, 20)
     poll.unref?.()
+  } else if (process.env.FOLD_ROWS_ABORT_ON_FILE !== undefined) {
+    const marker = process.env.FOLD_ROWS_ABORT_ON_FILE
+    const poll = setInterval(() => {
+      if (existsSync(marker)) {
+        clearInterval(poll)
+        stoppedAt = Date.now()
+        stop.abort()
+      }
+    }, 20)
+    poll.unref?.()
   } else if (process.env.FOLD_ROWS_EXIT_AFTER_MS !== undefined) {
     setTimeout(exitNow, Number(process.env.FOLD_ROWS_EXIT_AFTER_MS))
   }
-  const verdict = await foldLane(JSON.parse(process.argv[3]!), process.env.FOLD_ROWS_RECONCILE_DIES === '1' ? { reconcile: dies } : {})
+  const verdict = await foldLane(JSON.parse(process.argv[3]!), { ...(process.env.FOLD_ROWS_RECONCILE_DIES === '1' ? { reconcile: dies } : {}), ...(process.env.FOLD_ROWS_ABORT_ON_FILE !== undefined ? { signal: stop.signal } : {}) })
+  if (stoppedAt > 0) console.log(`STOPPED ${Date.now() - stoppedAt}`)
   console.log(`VERDICT ${JSON.stringify(verdict)}`)
   process.exit(0)
 }
