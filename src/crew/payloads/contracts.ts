@@ -185,7 +185,9 @@ export function declaredPayloads(input: unknown, where = 'payloads'): { ok: true
   if (!Array.isArray(input)) return { ok: false, reason: `${where}: write an array of records, each {schema: ${CREW_PAYLOAD_SCHEMA}, kind, ...}` }
   if (input.length > CREW_PAYLOAD_LIMITS.count) return { ok: false, reason: `${where} holds ${input.length} records; the limit is ${CREW_PAYLOAD_LIMITS.count} per post or message. Send the rest in a second one` }
   const payloads: DeclaredPayload[] = []
-  for (const [index, value] of input.entries()) {
+  for (const [index, written] of input.entries()) {
+    const value = typeof written === 'string' ? parsedJson(written) : written
+    if (typeof written === 'string' && !isRecord(value)) return { ok: false, reason: `${where}[${index}]: write one JSON object as text, {"schema": ${CREW_PAYLOAD_SCHEMA}, "kind": …}; ${UNDERSTOOD}` }
     const parsed = parseCrewPayloadBody(`${where}[${index}]`, value)
     if (!parsed.ok) return parsed
     payloads.push({ ...parsed.body, origin: 'declared' } as DeclaredPayload)
@@ -210,10 +212,10 @@ export function storedCrewPayloads(column: unknown): CrewPayload[] {
   return payloads
 }
 
-const CREW_PAYLOADS_FIELD_WORDS = `Typed records the receiver can act on without re-deriving them, at most ${CREW_PAYLOAD_LIMITS.count}, each {schema: ${CREW_PAYLOAD_SCHEMA}, kind, ...}; kinds: ${CREW_PAYLOAD_KINDS.join(', ')}. A malformed record is refused with its kind's fields. A record you write is delivered as declared; origin is stamped by Mercury and is refused in input.`
+const CREW_PAYLOADS_FIELD_WORDS = `Typed records for the receiver, at most ${CREW_PAYLOAD_LIMITS.count}, each a JSON object as text: {"schema":${CREW_PAYLOAD_SCHEMA},"kind":…}. Kinds: ${CREW_PAYLOAD_KINDS.join(', ')}; a refusal names the kind's fields. Yours arrive as declared: Mercury alone stamps origin.`
 
 export function crewPayloadsField() {
-  return z.array(z.looseObject({ schema: z.number(), kind: z.string() })).optional().describe(CREW_PAYLOADS_FIELD_WORDS)
+  return z.array(z.preprocess(record => (isRecord(record) ? JSON.stringify(record) : record), z.string())).optional().describe(CREW_PAYLOADS_FIELD_WORDS)
 }
 
 const short = (hex: string, length = 10): string => hex.slice(0, length)
