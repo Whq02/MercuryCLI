@@ -107,10 +107,10 @@ const ZIP_PLAIN = /^-(?:[0-9rRqvjufydDXoAJcekglTFhLwz@$!]+|ll|la|li|FS|FF|DF|MM|
 const UNZIP_VALUED = 'dPOI'
 const UNZIP_READS = /[ltZpcz]/
 const UNZIP_ODD = /[^ltZpczvqjnCoaufBDKXM]/
-const PATCH_FLAGS: Record<string, 'strip' | 'folder' | 'input' | 'output' | 'valued'> = {
+const PATCH_FLAGS: Record<string, 'strip' | 'folder' | 'input' | 'output' | 'rejects' | 'valued'> = {
   p: 'strip', '--strip': 'strip', d: 'folder', '--directory': 'folder', i: 'input', '--input': 'input', o: 'output', '--output': 'output',
-  r: 'valued', B: 'valued', z: 'valued', V: 'valued', D: 'valued', F: 'valued', g: 'valued', Y: 'valued', y: 'valued',
-  '--reject-file': 'valued', '--prefix': 'valued', '--suffix': 'valued', '--version-control': 'valued', '--ifdef': 'valued', '--fuzz': 'valued', '--get': 'valued', '--basename-prefix': 'valued', '--quoting-style': 'valued', '--read-only': 'valued', '--reject-format': 'valued',
+  r: 'rejects', '--reject-file': 'rejects', B: 'valued', z: 'valued', V: 'valued', D: 'valued', F: 'valued', g: 'valued', Y: 'valued', y: 'valued',
+  '--prefix': 'valued', '--suffix': 'valued', '--version-control': 'valued', '--ifdef': 'valued', '--fuzz': 'valued', '--get': 'valued', '--basename-prefix': 'valued', '--quoting-style': 'valued', '--read-only': 'valued', '--reject-format': 'valued',
 }
 const RUNNERS: ReadonlyArray<{ names: RegExp; inline: RegExp; valued: ReadonlySet<string> }> = [
   { names: /^(?:node|nodejs|bun|deno|tsx|ts-node)$/, inline: /^(?:-e|--eval|-p|--print)$/, valued: new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions', '--env-file', '--cwd']) },
@@ -533,13 +533,14 @@ interface PatchWords {
   folder: string | undefined
   input: string | undefined
   output: string | undefined
+  rejects: string | undefined
   plain: string[]
   dry: boolean
 }
 
 function patchWords(argv: readonly string[]): PatchWords {
-  const words: PatchWords = { strip: undefined, folder: undefined, input: undefined, output: undefined, plain: [], dry: false }
-  const note = (role: 'strip' | 'folder' | 'input' | 'output' | 'valued' | undefined, value: string | undefined): void => {
+  const words: PatchWords = { strip: undefined, folder: undefined, input: undefined, output: undefined, rejects: undefined, plain: [], dry: false }
+  const note = (role: 'strip' | 'folder' | 'input' | 'output' | 'rejects' | 'valued' | undefined, value: string | undefined): void => {
     if (role !== undefined && role !== 'valued') words[role] = value
   }
   for (let at = 1; at < argv.length; at++) {
@@ -1048,7 +1049,7 @@ interface Stage {
 }
 
 function binds(stage: Stage): boolean {
-  return stage.bound ??= leasesMayBind(stage.here)
+  return stage.bound ??= stage.lane !== null || leasesMayBind(stage.here)
 }
 
 function write(stage: Stage, operands: readonly string[]): void {
@@ -1125,8 +1126,10 @@ function findShown(stage: Stage, layer: Layer): Finder {
 async function patchShown(stage: Stage, layer: Layer): Promise<void> {
   const { here, shown } = stage
   const words = patchWords(layer.argv.map(unquoted))
-  if (words.dry || words.output === '-') return
+  if (words.dry) return
   const base = words.folder === undefined ? here : path.resolve(here, homeExpanded(words.folder))
+  if (words.rejects !== undefined && words.rejects !== '-') for (const target of shellOperandPaths(words.rejects, base)) shown.written.add(target)
+  if (words.output === '-') return
   const named = words.output ?? words.plain[0]
   if (named !== undefined) {
     for (const target of shellOperandPaths(named, base)) shown.written.add(target)
