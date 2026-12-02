@@ -506,6 +506,1233 @@ export type SessionFactsResult = {
         uri: string
         digest: string
       }>
+      payloads?: Array<{
+        kind: 'changed_symbols'
+        files: Array<{
+          path: string
+          sha256: null | string
+          symbols: Array<{
+            name: string
+            kind: 'function' | 'type' | 'enum' | 'method' | 'constructor' | 'class' | 'interface' | 'struct' | 'trait' | 'namespace' | 'module' | 'variable' | 'constant' | 'property' | 'field' | 'macro'
+            signature: string
+            action: 'added' | 'removed' | 'modified' | 'renamed'
+            lineRange: {
+              '0': number
+              '1': number
+              length: 2
+              toString: {
+
+              }
+              toLocaleString: {
+
+              }
+              pop: {
+
+              }
+              push: {
+
+              }
+              concat: {
+
+              }
+              join: {
+
+              }
+              reverse: {
+
+              }
+              shift: {
+
+              }
+              slice: {
+
+              }
+              sort: {
+
+              }
+              splice: {
+
+              }
+              unshift: {
+
+              }
+              indexOf: {
+
+              }
+              lastIndexOf: {
+
+              }
+              every: {
+
+              }
+              some: {
+
+              }
+              forEach: {
+
+              }
+              map: {
+
+              }
+              filter: {
+
+              }
+              reduce: {
+
+              }
+              reduceRight: {
+
+              }
+              find: {
+
+              }
+              findIndex: {
+
+              }
+              fill: {
+
+              }
+              copyWithin: {
+
+              }
+              entries: {
+
+              }
+              keys: {
+
+              }
+              values: {
+
+              }
+              includes: {
+
+              }
+              flatMap: {
+
+              }
+              flat: {
+
+              }
+              at: {
+
+              }
+              findLast: {
+
+              }
+              findLastIndex: {
+
+              }
+              toReversed: {
+
+              }
+              toSorted: {
+
+              }
+              toSpliced: {
+
+              }
+              with: {
+
+              }
+              '__@iterator@254': {
+
+              }
+              '__@unscopables@256': {
+                length?: boolean
+                toString?: boolean
+                toLocaleString?: boolean
+                pop?: boolean
+                push?: boolean
+                concat?: boolean
+                join?: boolean
+                reverse?: boolean
+                shift?: boolean
+                slice?: boolean
+                sort?: boolean
+                splice?: boolean
+                unshift?: boolean
+                indexOf?: boolean
+                lastIndexOf?: boolean
+                every?: boolean
+                some?: boolean
+                forEach?: boolean
+                map?: boolean
+                filter?: boolean
+                reduce?: boolean
+                reduceRight?: boolean
+                find?: boolean
+                findIndex?: boolean
+                fill?: boolean
+                copyWithin?: boolean
+                entries?: boolean
+                keys?: boolean
+                values?: boolean
+                includes?: boolean
+                flatMap?: boolean
+                flat?: boolean
+                at?: boolean
+                findLast?: boolean
+                findLastIndex?: boolean
+                toReversed?: boolean
+                toSorted?: boolean
+                toSpliced?: boolean
+                with?: boolean
+                '__@iterator@254'?: boolean
+                '__@unscopables@256'?: boolean
+              }
+            }
+            previousName?: string
+            previousSignature?: string
+          }>
+          since?: string
+          omittedSymbols?: number
+        }>
+        schema: 1
+        base?: string
+        omittedFiles?: number
+        origin: 'declared'
+      } | {
+        kind: 'changed_symbols'
+        files: Array<{
+          path: string
+          sha256: null | string
+          symbols: Array<{
+            name: string
+            kind: 'function' | 'type' | 'enum' | 'method' | 'constructor' | 'class' | 'interface' | 'struct' | 'trait' | 'namespace' | 'module' | 'variable' | 'constant' | 'property' | 'field' | 'macro'
+            signature: string
+            action: 'added' | 'removed' | 'modified' | 'renamed'
+            lineRange: {
+              '0': number
+              '1': number
+              length: 2
+              toString: {
+
+              }
+              toLocaleString: {
+
+              }
+              pop: {
+
+              }
+              push: {
+
+              }
+              concat: {
+
+              }
+              join: {
+
+              }
+              reverse: {
+
+              }
+              shift: {
+
+              }
+              slice: {
+
+              }
+              sort: {
+
+              }
+              splice: {
+
+              }
+              unshift: {
+
+              }
+              indexOf: {
+
+              }
+              lastIndexOf: {
+
+              }
+              every: {
+
+              }
+              some: {
+
+              }
+              forEach: {
+
+              }
+              map: {
+
+              }
+              filter: {
+
+              }
+              reduce: {
+
+              }
+              reduceRight: {
+
+              }
+              find: {
+
+              }
+              findIndex: {
+
+              }
+              fill: {
+
+              }
+              copyWithin: {
+
+              }
+              entries: {
+
+              }
+              keys: {
+
+              }
+              values: {
+
+              }
+              includes: {
+
+              }
+              flatMap: {
+
+              }
+              flat: {
+
+              }
+              at: {
+
+              }
+              findLast: {
+
+              }
+              findLastIndex: {
+
+              }
+              toReversed: {
+
+              }
+              toSorted: {
+
+              }
+              toSpliced: {
+
+              }
+              with: {
+
+              }
+              '__@iterator@254': {
+
+              }
+              '__@unscopables@256': {
+                length?: boolean
+                toString?: boolean
+                toLocaleString?: boolean
+                pop?: boolean
+                push?: boolean
+                concat?: boolean
+                join?: boolean
+                reverse?: boolean
+                shift?: boolean
+                slice?: boolean
+                sort?: boolean
+                splice?: boolean
+                unshift?: boolean
+                indexOf?: boolean
+                lastIndexOf?: boolean
+                every?: boolean
+                some?: boolean
+                forEach?: boolean
+                map?: boolean
+                filter?: boolean
+                reduce?: boolean
+                reduceRight?: boolean
+                find?: boolean
+                findIndex?: boolean
+                fill?: boolean
+                copyWithin?: boolean
+                entries?: boolean
+                keys?: boolean
+                values?: boolean
+                includes?: boolean
+                flatMap?: boolean
+                flat?: boolean
+                at?: boolean
+                findLast?: boolean
+                findLastIndex?: boolean
+                toReversed?: boolean
+                toSorted?: boolean
+                toSpliced?: boolean
+                with?: boolean
+                '__@iterator@254'?: boolean
+                '__@unscopables@256'?: boolean
+              }
+            }
+            previousName?: string
+            previousSignature?: string
+          }>
+          since?: string
+          omittedSymbols?: number
+        }>
+        schema: 1
+        base?: string
+        omittedFiles?: number
+        origin: 'observed'
+        source: string[]
+        agent?: string
+      } | {
+        kind: 'test_results'
+        runId: string
+        framework: string
+        passed: number
+        failed: number
+        skipped: number
+        failures: Array<{
+          node: string
+          message: string
+          digest: string
+          file?: string
+          line?: number
+        }>
+        schema: 1
+        errored?: number
+        exitCode?: null | number
+        verdict?: 'no-match' | 'zero-run' | 'uncollected'
+        command?: string[]
+        tree?: null | string
+        omittedFailures?: number
+        origin: 'declared'
+      } | {
+        kind: 'test_results'
+        runId: string
+        framework: string
+        passed: number
+        failed: number
+        skipped: number
+        failures: Array<{
+          node: string
+          message: string
+          digest: string
+          file?: string
+          line?: number
+        }>
+        schema: 1
+        errored?: number
+        exitCode?: null | number
+        verdict?: 'no-match' | 'zero-run' | 'uncollected'
+        command?: string[]
+        tree?: null | string
+        omittedFailures?: number
+        origin: 'observed'
+        source: string[]
+        agent?: string
+      } | {
+        kind: 'diagnostics'
+        errors: Array<{
+          path: string
+          line: number
+          message: string
+          code?: string
+          source?: string
+        }>
+        schema: 1
+        omittedErrors?: number
+        checked?: number
+        unchecked?: string[]
+        origin: 'declared'
+      } | {
+        kind: 'diagnostics'
+        errors: Array<{
+          path: string
+          line: number
+          message: string
+          code?: string
+          source?: string
+        }>
+        schema: 1
+        omittedErrors?: number
+        checked?: number
+        unchecked?: string[]
+        origin: 'observed'
+        source: string[]
+        agent?: string
+      } | {
+        kind: 'lease_handoff'
+        paths: string[]
+        fromAgent: string
+        toAgent: string
+        commitSha: null | string
+        schema: 1
+        origin: 'declared'
+      } | {
+        kind: 'lease_handoff'
+        paths: string[]
+        fromAgent: string
+        toAgent: string
+        commitSha: null | string
+        schema: 1
+        origin: 'observed'
+        source: string[]
+        agent?: string
+      } | {
+        kind: 'merge_verdict'
+        laneId: string
+        status: 'landed' | 'set_aside' | 'merge_blocked'
+        schema: 1
+        reason?: 'diagnostics' | 'verify_failed' | 'verify_timed_out' | 'conflicts' | 'reconcile_failed' | 'outside_leases' | 'leased_elsewhere' | 'target_overlap' | 'target_moved' | 'target_busy' | 'no_target' | 'lane_unreadable' | 'interrupted'
+        target?: string
+        baseSha?: string
+        laneTip?: string
+        commitSha?: string
+        laneBranch?: string
+        stage?: 'fast_forward' | 'disjoint' | 'line_merge' | 'reconciled'
+        conflicts?: Array<{
+          path: string
+          regions?: number
+        }>
+        paths?: string[]
+        omittedPaths?: number
+        verification?: {
+          state: 'failed' | 'verified' | 'unverified' | 'diagnostics_clean' | 'timed_out'
+          command?: string
+          exitCode?: null | number
+          durationMs?: number
+          diagnostics?: number
+          checked?: number
+          unchecked?: number
+          outputTail?: string
+        }
+        reconciler?: {
+          ran: boolean
+        }
+        waitedMs?: number
+        next?: string
+        origin: 'declared'
+      } | {
+        kind: 'merge_verdict'
+        laneId: string
+        status: 'landed' | 'set_aside' | 'merge_blocked'
+        schema: 1
+        reason?: 'diagnostics' | 'verify_failed' | 'verify_timed_out' | 'conflicts' | 'reconcile_failed' | 'outside_leases' | 'leased_elsewhere' | 'target_overlap' | 'target_moved' | 'target_busy' | 'no_target' | 'lane_unreadable' | 'interrupted'
+        target?: string
+        baseSha?: string
+        laneTip?: string
+        commitSha?: string
+        laneBranch?: string
+        stage?: 'fast_forward' | 'disjoint' | 'line_merge' | 'reconciled'
+        conflicts?: Array<{
+          path: string
+          regions?: number
+        }>
+        paths?: string[]
+        omittedPaths?: number
+        verification?: {
+          state: 'failed' | 'verified' | 'unverified' | 'diagnostics_clean' | 'timed_out'
+          command?: string
+          exitCode?: null | number
+          durationMs?: number
+          diagnostics?: number
+          checked?: number
+          unchecked?: number
+          outputTail?: string
+        }
+        reconciler?: {
+          ran: boolean
+        }
+        waitedMs?: number
+        next?: string
+        origin: 'observed'
+        source: string[]
+        agent?: string
+      } | {
+        kind: 'cited_source'
+        citations: Array<{
+          path: string
+          lineRange: {
+            '0': number
+            '1': number
+            length: 2
+            toString: {
+
+            }
+            toLocaleString: {
+
+            }
+            pop: {
+
+            }
+            push: {
+
+            }
+            concat: {
+
+            }
+            join: {
+
+            }
+            reverse: {
+
+            }
+            shift: {
+
+            }
+            slice: {
+
+            }
+            sort: {
+
+            }
+            splice: {
+
+            }
+            unshift: {
+
+            }
+            indexOf: {
+
+            }
+            lastIndexOf: {
+
+            }
+            every: {
+
+            }
+            some: {
+
+            }
+            forEach: {
+
+            }
+            map: {
+
+            }
+            filter: {
+
+            }
+            reduce: {
+
+            }
+            reduceRight: {
+
+            }
+            find: {
+
+            }
+            findIndex: {
+
+            }
+            fill: {
+
+            }
+            copyWithin: {
+
+            }
+            entries: {
+
+            }
+            keys: {
+
+            }
+            values: {
+
+            }
+            includes: {
+
+            }
+            flatMap: {
+
+            }
+            flat: {
+
+            }
+            at: {
+
+            }
+            findLast: {
+
+            }
+            findLastIndex: {
+
+            }
+            toReversed: {
+
+            }
+            toSorted: {
+
+            }
+            toSpliced: {
+
+            }
+            with: {
+
+            }
+            '__@iterator@254': {
+
+            }
+            '__@unscopables@256': {
+              length?: boolean
+              toString?: boolean
+              toLocaleString?: boolean
+              pop?: boolean
+              push?: boolean
+              concat?: boolean
+              join?: boolean
+              reverse?: boolean
+              shift?: boolean
+              slice?: boolean
+              sort?: boolean
+              splice?: boolean
+              unshift?: boolean
+              indexOf?: boolean
+              lastIndexOf?: boolean
+              every?: boolean
+              some?: boolean
+              forEach?: boolean
+              map?: boolean
+              filter?: boolean
+              reduce?: boolean
+              reduceRight?: boolean
+              find?: boolean
+              findIndex?: boolean
+              fill?: boolean
+              copyWithin?: boolean
+              entries?: boolean
+              keys?: boolean
+              values?: boolean
+              includes?: boolean
+              flatMap?: boolean
+              flat?: boolean
+              at?: boolean
+              findLast?: boolean
+              findLastIndex?: boolean
+              toReversed?: boolean
+              toSorted?: boolean
+              toSpliced?: boolean
+              with?: boolean
+              '__@iterator@254'?: boolean
+              '__@unscopables@256'?: boolean
+            }
+          }
+          sha256: string
+          text: string
+          omittedLines?: number
+        } | {
+          path: string
+          lineRange: {
+            '0': number
+            '1': number
+            length: 2
+            toString: {
+
+            }
+            toLocaleString: {
+
+            }
+            pop: {
+
+            }
+            push: {
+
+            }
+            concat: {
+
+            }
+            join: {
+
+            }
+            reverse: {
+
+            }
+            shift: {
+
+            }
+            slice: {
+
+            }
+            sort: {
+
+            }
+            splice: {
+
+            }
+            unshift: {
+
+            }
+            indexOf: {
+
+            }
+            lastIndexOf: {
+
+            }
+            every: {
+
+            }
+            some: {
+
+            }
+            forEach: {
+
+            }
+            map: {
+
+            }
+            filter: {
+
+            }
+            reduce: {
+
+            }
+            reduceRight: {
+
+            }
+            find: {
+
+            }
+            findIndex: {
+
+            }
+            fill: {
+
+            }
+            copyWithin: {
+
+            }
+            entries: {
+
+            }
+            keys: {
+
+            }
+            values: {
+
+            }
+            includes: {
+
+            }
+            flatMap: {
+
+            }
+            flat: {
+
+            }
+            at: {
+
+            }
+            findLast: {
+
+            }
+            findLastIndex: {
+
+            }
+            toReversed: {
+
+            }
+            toSorted: {
+
+            }
+            toSpliced: {
+
+            }
+            with: {
+
+            }
+            '__@iterator@254': {
+
+            }
+            '__@unscopables@256': {
+              length?: boolean
+              toString?: boolean
+              toLocaleString?: boolean
+              pop?: boolean
+              push?: boolean
+              concat?: boolean
+              join?: boolean
+              reverse?: boolean
+              shift?: boolean
+              slice?: boolean
+              sort?: boolean
+              splice?: boolean
+              unshift?: boolean
+              indexOf?: boolean
+              lastIndexOf?: boolean
+              every?: boolean
+              some?: boolean
+              forEach?: boolean
+              map?: boolean
+              filter?: boolean
+              reduce?: boolean
+              reduceRight?: boolean
+              find?: boolean
+              findIndex?: boolean
+              fill?: boolean
+              copyWithin?: boolean
+              entries?: boolean
+              keys?: boolean
+              values?: boolean
+              includes?: boolean
+              flatMap?: boolean
+              flat?: boolean
+              at?: boolean
+              findLast?: boolean
+              findLastIndex?: boolean
+              toReversed?: boolean
+              toSorted?: boolean
+              toSpliced?: boolean
+              with?: boolean
+              '__@iterator@254'?: boolean
+              '__@unscopables@256'?: boolean
+            }
+          }
+          unresolved: string
+        }>
+        schema: 1
+        omittedCitations?: number
+        origin: 'declared'
+      } | {
+        kind: 'cited_source'
+        citations: Array<{
+          path: string
+          lineRange: {
+            '0': number
+            '1': number
+            length: 2
+            toString: {
+
+            }
+            toLocaleString: {
+
+            }
+            pop: {
+
+            }
+            push: {
+
+            }
+            concat: {
+
+            }
+            join: {
+
+            }
+            reverse: {
+
+            }
+            shift: {
+
+            }
+            slice: {
+
+            }
+            sort: {
+
+            }
+            splice: {
+
+            }
+            unshift: {
+
+            }
+            indexOf: {
+
+            }
+            lastIndexOf: {
+
+            }
+            every: {
+
+            }
+            some: {
+
+            }
+            forEach: {
+
+            }
+            map: {
+
+            }
+            filter: {
+
+            }
+            reduce: {
+
+            }
+            reduceRight: {
+
+            }
+            find: {
+
+            }
+            findIndex: {
+
+            }
+            fill: {
+
+            }
+            copyWithin: {
+
+            }
+            entries: {
+
+            }
+            keys: {
+
+            }
+            values: {
+
+            }
+            includes: {
+
+            }
+            flatMap: {
+
+            }
+            flat: {
+
+            }
+            at: {
+
+            }
+            findLast: {
+
+            }
+            findLastIndex: {
+
+            }
+            toReversed: {
+
+            }
+            toSorted: {
+
+            }
+            toSpliced: {
+
+            }
+            with: {
+
+            }
+            '__@iterator@254': {
+
+            }
+            '__@unscopables@256': {
+              length?: boolean
+              toString?: boolean
+              toLocaleString?: boolean
+              pop?: boolean
+              push?: boolean
+              concat?: boolean
+              join?: boolean
+              reverse?: boolean
+              shift?: boolean
+              slice?: boolean
+              sort?: boolean
+              splice?: boolean
+              unshift?: boolean
+              indexOf?: boolean
+              lastIndexOf?: boolean
+              every?: boolean
+              some?: boolean
+              forEach?: boolean
+              map?: boolean
+              filter?: boolean
+              reduce?: boolean
+              reduceRight?: boolean
+              find?: boolean
+              findIndex?: boolean
+              fill?: boolean
+              copyWithin?: boolean
+              entries?: boolean
+              keys?: boolean
+              values?: boolean
+              includes?: boolean
+              flatMap?: boolean
+              flat?: boolean
+              at?: boolean
+              findLast?: boolean
+              findLastIndex?: boolean
+              toReversed?: boolean
+              toSorted?: boolean
+              toSpliced?: boolean
+              with?: boolean
+              '__@iterator@254'?: boolean
+              '__@unscopables@256'?: boolean
+            }
+          }
+          sha256: string
+          text: string
+          omittedLines?: number
+        } | {
+          path: string
+          lineRange: {
+            '0': number
+            '1': number
+            length: 2
+            toString: {
+
+            }
+            toLocaleString: {
+
+            }
+            pop: {
+
+            }
+            push: {
+
+            }
+            concat: {
+
+            }
+            join: {
+
+            }
+            reverse: {
+
+            }
+            shift: {
+
+            }
+            slice: {
+
+            }
+            sort: {
+
+            }
+            splice: {
+
+            }
+            unshift: {
+
+            }
+            indexOf: {
+
+            }
+            lastIndexOf: {
+
+            }
+            every: {
+
+            }
+            some: {
+
+            }
+            forEach: {
+
+            }
+            map: {
+
+            }
+            filter: {
+
+            }
+            reduce: {
+
+            }
+            reduceRight: {
+
+            }
+            find: {
+
+            }
+            findIndex: {
+
+            }
+            fill: {
+
+            }
+            copyWithin: {
+
+            }
+            entries: {
+
+            }
+            keys: {
+
+            }
+            values: {
+
+            }
+            includes: {
+
+            }
+            flatMap: {
+
+            }
+            flat: {
+
+            }
+            at: {
+
+            }
+            findLast: {
+
+            }
+            findLastIndex: {
+
+            }
+            toReversed: {
+
+            }
+            toSorted: {
+
+            }
+            toSpliced: {
+
+            }
+            with: {
+
+            }
+            '__@iterator@254': {
+
+            }
+            '__@unscopables@256': {
+              length?: boolean
+              toString?: boolean
+              toLocaleString?: boolean
+              pop?: boolean
+              push?: boolean
+              concat?: boolean
+              join?: boolean
+              reverse?: boolean
+              shift?: boolean
+              slice?: boolean
+              sort?: boolean
+              splice?: boolean
+              unshift?: boolean
+              indexOf?: boolean
+              lastIndexOf?: boolean
+              every?: boolean
+              some?: boolean
+              forEach?: boolean
+              map?: boolean
+              filter?: boolean
+              reduce?: boolean
+              reduceRight?: boolean
+              find?: boolean
+              findIndex?: boolean
+              fill?: boolean
+              copyWithin?: boolean
+              entries?: boolean
+              keys?: boolean
+              values?: boolean
+              includes?: boolean
+              flatMap?: boolean
+              flat?: boolean
+              at?: boolean
+              findLast?: boolean
+              findLastIndex?: boolean
+              toReversed?: boolean
+              toSorted?: boolean
+              toSpliced?: boolean
+              with?: boolean
+              '__@iterator@254'?: boolean
+              '__@unscopables@256'?: boolean
+            }
+          }
+          unresolved: string
+        }>
+        schema: 1
+        omittedCitations?: number
+        origin: 'observed'
+        source: string[]
+        agent?: string
+      }>
       createdAt: string
       payloadDigest: string
       policyRevision: 1

@@ -24,7 +24,7 @@ export interface Lane {
   call(toolName: string, input: Record<string, unknown>, options?: CallOptions): Promise<Driven>
 }
 
-export interface HolderProcess {
+interface HolderProcess {
   pid: number
   sessionId: string
   agentId: string
