@@ -1,4 +1,5 @@
 import { isRecord } from '../../platform/primitives/isRecord.js'
+import { conformEnumCase } from './enumCase.js'
 
 export type CrewmateOutcome = {
   outcome: 'done' | 'partial' | 'blocked'
@@ -45,7 +46,7 @@ export const CREWMATE_OUTCOME_SCHEMA: Record<string, unknown> = {
 const OUTCOMES: readonly string[] = ['done', 'partial', 'blocked']
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string')
 
-export function isCrewmateOutcome(value: unknown): value is CrewmateOutcome {
+function isCrewmateOutcome(value: unknown): value is CrewmateOutcome {
   return (
     isRecord(value) &&
     typeof value.outcome === 'string' &&
@@ -56,4 +57,9 @@ export function isCrewmateOutcome(value: unknown): value is CrewmateOutcome {
     strings(value.checks) &&
     typeof value.recommendedNextAction === 'string'
   )
+}
+
+export function crewmateOutcomeOf(value: unknown): CrewmateOutcome | undefined {
+  const conformed = conformEnumCase(CREWMATE_OUTCOME_SCHEMA, value)
+  return isCrewmateOutcome(conformed) ? conformed : undefined
 }

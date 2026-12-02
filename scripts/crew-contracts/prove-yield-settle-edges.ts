@@ -113,7 +113,7 @@ try {
   const cased = childBodies(world, by.cased!)
   const casedFile = resultFileOf(by.cased!)
   check('a built-in outcome sent as "Done" is valid at once: one request, no repair turn', cased.length === 1 && casedFile?.status === 'valid' && casedFile.repair?.turns === 0 && resultOf('cased')?.isError === false, `the helper made ${cased.length} request(s); file: ${JSON.stringify(casedFile)?.slice(0, 300)} — ${CASE}`)
-  check('and the file and the launch result hold done', casedFile?.data?.outcome === 'done' && /"outcome":\s*"done"/.test(resultOf('cased')?.text ?? ''), `file data: ${JSON.stringify(casedFile?.data)?.slice(0, 200)}; result: ${JSON.stringify(resultOf('cased'))?.slice(0, 400)} — ${CASE}`)
+  check('the file holds done, and the launch result carries the declared outcome\'s summary', casedFile?.data?.outcome === 'done' && casedFile.data.summary === 'CASED-SUMMARY' && (resultOf('cased')?.text ?? '').includes('summary: CASED-SUMMARY'), `file data: ${JSON.stringify(casedFile?.data)?.slice(0, 200)}; result: ${JSON.stringify(resultOf('cased'))?.slice(0, 400)} — ${CASE}`)
   const casedx = childBodies(world, by.casedx!)
   const casedxFile = resultFileOf(by.casedx!)
   check('a caller\'s enum is treated the same: "HIGH" is taken as high, valid at once', casedx.length === 1 && casedxFile?.status === 'valid' && casedxFile.data?.level === 'high' && /"level":\s*"high"/.test(resultOf('casedx')?.text ?? ''), `the helper made ${casedx.length} request(s); file: ${JSON.stringify(casedxFile)?.slice(0, 300)}; result: ${JSON.stringify(resultOf('casedx'))?.slice(0, 300)} — ${CASE}`)

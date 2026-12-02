@@ -10,7 +10,7 @@ import { turnCutOfText, turnCutResultText } from '../../engine/message-shapes/tu
 import { getTokenCountFromUsage } from '../../engine/context-window/tokenUsage.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../../tools/kit/names/structuredOutput.js'
-import { isCrewmateOutcome } from '../../tools/structured-output/crewmateOutcome.js'
+import { crewmateOutcomeOf } from '../../tools/structured-output/crewmateOutcome.js'
 import { isRepairText, ownWordsOn, yieldAnswerOf } from '../../tools/crewmate/structuredResult.js'
 
 export const PROMPT_CAP_CHARS = 8_000
@@ -136,7 +136,7 @@ function answersAYield(response: ResponseView | null, results: readonly unknown[
 function yieldWordsOf(response: ResponseView | null, results: readonly unknown[], repairing: boolean): string | null {
   const call = response !== null && response.calls.length === 1 ? response.calls[0] : undefined
   if (response === null || call === undefined || !answersAYield(response, results, true)) return null
-  const words = yieldAnswerOf({ texts: response.texts, own: response.own, summary: isCrewmateOutcome(call.input) ? call.input.summary.trim() : '' }).join('\n')
+  const words = yieldAnswerOf({ texts: response.texts, own: response.own, summary: crewmateOutcomeOf(call.input)?.summary.trim() ?? '' }).join('\n')
   return words !== '' || repairing ? words : null
 }
 

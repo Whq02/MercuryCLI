@@ -5,7 +5,7 @@ import { createUserMessage, extractTextContent } from '../../engine/messages/mes
 import { isSyntheticApiErrorMessage } from '../../engine/message-shapes/factories.js'
 import type { SchemaMode } from '../../crew/agents/agentDefinition.js'
 import type { ContractSource, ResultStatus, StructuredContract } from '../structured-output/contract.js'
-import { isCrewmateOutcome, type CrewmateOutcome } from '../structured-output/crewmateOutcome.js'
+import { crewmateOutcomeOf, type CrewmateOutcome } from '../structured-output/crewmateOutcome.js'
 import { ROAD_TOOL_RULES, answeringRoute } from '../../models/roads/toolRules.js'
 
 const NO_STRUCTURED_YIELD = `no structured yield: the crewmate never called ${STRUCTURED_OUTPUT_TOOL_NAME} with a conforming payload`
@@ -61,7 +61,7 @@ function structuredYieldOf(messages: readonly Message[]): StructuredYield {
           b => b.type === 'tool_result' && b.tool_use_id === use.id,
         )
         if (result !== undefined) {
-          if (result.is_error !== true) return { valid: true, payload: use.input }
+          if (result.is_error !== true) return { valid: true, payload: deliveredOf(messages.slice(i + 1, j)) ?? use.input }
           const issues = schemaIssueWordsOf(result.content)
           return issues === '' ? { valid: false } : { valid: false, issues }
         }
@@ -70,6 +70,11 @@ function structuredYieldOf(messages: readonly Message[]): StructuredYield {
     }
   }
   return null
+}
+
+function deliveredOf(between: readonly Message[]): unknown {
+  const record = between.findLast(message => message.type === 'attachment' && message.attachment.type === 'structured_output')
+  return record?.type === 'attachment' && record.attachment.type === 'structured_output' ? record.attachment.data : undefined
 }
 
 function responsesOf(messages: readonly Message[]): Message[][] {
@@ -121,7 +126,7 @@ export function ownTextOf(message: AssistantMessage): string {
 }
 
 function summaryOf(contract: Pick<StructuredContract, 'source'>, input: unknown): string {
-  return contract.source === 'built-in' && isCrewmateOutcome(input) ? input.summary.trim() : ''
+  return contract.source === 'built-in' ? (crewmateOutcomeOf(input)?.summary.trim() ?? '') : ''
 }
 
 function yieldOf(response: readonly Message[], results: readonly Message[], contract: Pick<StructuredContract, 'source'>, launchModel: string): { answer: string[]; road: YieldRoad } | null {
@@ -183,7 +188,7 @@ export function saidTextOf(messages: readonly Message[], contract: Pick<Structur
   )
   const carried = yieldReplyText(report).filter(text => !closing.includes(text))
   const data = settleStructuredYield(messages).data
-  const declared = contract?.source === 'built-in' && isCrewmateOutcome(data) ? data : undefined
+  const declared = contract?.source === 'built-in' ? crewmateOutcomeOf(data) : undefined
   const prose = [...carried, ...closing].join('\n') || (declared?.summary ?? '')
   return [prose, declared?.summary ?? '', ...(declared?.findings ?? []), ...(declared?.unresolved ?? []), declared?.recommendedNextAction ?? ''].filter(Boolean).join('\n')
 }
@@ -347,7 +352,7 @@ export function structuredResultBlock(structured: Pick<StructuredFacts, 'data' |
 }
 
 export function declaredOutcomeOf(structured: StructuredFacts | undefined): CrewmateOutcome | undefined {
-  return structured !== undefined && structured.source === 'built-in' && isCrewmateOutcome(structured.data) ? structured.data : undefined
+  return structured !== undefined && structured.source === 'built-in' ? crewmateOutcomeOf(structured.data) : undefined
 }
 
 export function structuredBlockShown(structured: StructuredFacts | undefined): structured is StructuredFacts {

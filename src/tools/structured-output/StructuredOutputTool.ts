@@ -6,7 +6,8 @@ import { buildTool, type Tool, type ToolDef, type ToolInputJSONSchema } from '..
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../kit/names/structuredOutput.js'
 import { crewmateCloseNoteOf } from '../../crew/agent-results/closeNote.js'
-import { isCrewmateOutcome } from './crewmateOutcome.js'
+import { crewmateOutcomeOf } from './crewmateOutcome.js'
+import { conformEnumCase } from './enumCase.js'
 
 export { STRUCTURED_OUTPUT_TOOL_NAME }
 
@@ -70,7 +71,7 @@ export const StructuredOutputTool = buildTool({
     }
   },
   userFacingName(input) {
-    return isCrewmateOutcome(input) ? '' : STRUCTURED_OUTPUT_TOOL_NAME
+    return crewmateOutcomeOf(input) !== undefined ? '' : STRUCTURED_OUTPUT_TOOL_NAME
   },
   renderToolUseMessage(input) {
     return headerOf(input)
@@ -86,7 +87,8 @@ export const StructuredOutputTool = buildTool({
   },
   renderToolResultMessage(output, _progress, options) {
     const input = (options as { input?: unknown } | undefined)?.input
-    return isCrewmateOutcome(input) ? React.createElement(Text, { dimColor: true }, crewmateCloseNoteOf(input)) : React.createElement(Text, null, output)
+    const declared = crewmateOutcomeOf(input)
+    return declared !== undefined ? React.createElement(Text, { dimColor: true }, crewmateCloseNoteOf(declared)) : React.createElement(Text, null, output)
   },
 } satisfies ToolDef<InputSchema, Output>)
 
@@ -114,13 +116,14 @@ export function getSchemaBoundStructuredOutputTool(jsonSchema: object): SchemaBo
     ...StructuredOutputTool,
     inputJSONSchema: jsonSchema as ToolInputJSONSchema,
     async call(input) {
-      const issues = compiled.check(input)
+      const conformed = conformEnumCase(jsonSchema, input)
+      const issues = compiled.check(conformed)
       if (issues.length > 0) {
         throw new SchemaMismatchError(
           `Output does not match the required schema: ${formatSchemaIssues(issues)}`,
         )
       }
-      return delivered(input)
+      return delivered(conformed)
     },
   }
   const result: SchemaBoundResult = { ok: true, tool }
