@@ -581,22 +581,216 @@ A post's `payloads` records are stored with the post and every reader receives t
 
 ## File leases
 
-The in-process `mercury` MCP server every session carries holds project
-file and directory leases: `mcp__mercury__lease_take` takes the named
-repo-relative paths for the calling session and agent: a file, or a directory
-with a trailing slash (`art/`), which is one lease covering everything under it;
-`mcp__mercury__lease_release` releases the named paths or every lease the caller
-holds when paths are omitted or `null`; `mcp__mercury__lease_list` answers with
-one row per holder (session, agent, count and the directory its leases share),
-with the leases themselves while there are at most 100, or those of the agent
-named with `agentId`. The session director can pass `agentId` to release that
-agent's leases, or `all: true` for every holder in its own session, never another
-session's. A path another live holder has taken, or a file under a directory it
-holds, is named and refused. A crewmate's leases are freed when it finishes,
-fails or is stopped; a resumed crewmate can take them again.
-The Godot engine's file operations respect the leases; elsewhere a lease is
-the crew's own coordination, read before an edit. The same server serves
-`render_tui`, the TUI capture.
+File and directory leases are enforced across Mercury's write tools and shell
+commands. One lease store per git repository lives under the canonical root at
+`.mercury/project-leases.sqlite`, shared by every worktree with
+repository-relative paths; outside git, each project folder keeps its own
+store. `.git/**` cannot be leased and is never gated.
+
+The in-process `mercury` MCP server every session carries exposes four lease
+verbs (and `render_tui`, the TUI capture):
+
+- `mcp__mercury__lease_take`: takes repo-relative paths for the calling session
+  and agent: a file, or a directory with a trailing slash (`art/`), which is
+  one lease covering everything under it. A path another live holder has taken,
+  or a file under a directory it holds, is named and refused.
+- `mcp__mercury__lease_release`: releases the named paths, or every lease the
+  caller holds when `paths` is omitted or `null`. The session director can pass
+  `agentId` to release that agent's leases, or `all: true` for every holder in
+  its own session, never another session's.
+- `mcp__mercury__lease_transfer`: atomically hands leases you hold to another
+  agent (`paths`, `toAgentId` as an agent id or crew board name, optional
+  `toSessionId`, optional `fromAgentId` for the session director only, optional
+  `commitSha`) with no window in which the paths are unleased. It returns an
+  observed `lease_handoff` record and `receiverTold`, posting the handoff to
+  the crew board when the receiver is in the same session.
+- `mcp__mercury__lease_list`: returns one row per holder (session, agent, count
+  and the directory its leases share), with the lease paths while there are at
+  most 100 or when `agentId` is given.
+
+### What is enforced
+
+Every write tool refuses a path leased by another live holder at the permission
+check and again where bytes land: `Edit`, `Write` (structured targets included),
+`NotebookEdit`, `ChangeSet`, `AstEdit`, the LSP writers (`LspRename`,
+`LspFormat`, `LspCodeAction`, `LspMoveFile`, `LspMoveSymbol`), `Structure`
+apply, `Document`, `RecordConvention`, `Git` resolve, `Video`, `Aseprite`,
+`Blender` render output, the Godot and Unity installers, Godot's file-writing
+verbs (`import_set`, `refactor_rename_signal`, `refactor_rename_export`), the
+bundled media server's named files, and an `Eval` cell, Blender `python_run`
+source or Aseprite `run-script` Lua that names the file. A lease refusal is a
+deny with its own reason, never a permission ask; tools that encounter it
+during execution return the lease refusal directly (Godot and Unity do not wrap
+it in a bridge hint, and an LSP apply stopped only by leases advises applying
+again once the paths are free).
+
+A refusal names the path, the live holder, its session and pid, and how to
+proceed (ask on the crew board to release or hand over via `lease_transfer`,
+wait for the lease to end, or inspect with `lease_list`). A dead holder never
+blocks. The main agent is bound like any crewmate. `/rewind` is never refused
+and reports which leases it wrote through. A crewmate's leases are released
+when it finishes, fails, is stopped or settles a fold; switching away from a
+session releases its leases and forgets its holders, so returning requires
+taking leases again.
+
+A `Crewmate` launch accepts `leases` (project-relative files or `/`-suffixed
+directories leased before its first turn; any live conflict fails the launch
+naming the holder) and `strict_leases` (defaults to `true` when `leases` are
+given; `false` still protects its files while allowing writes elsewhere).
+Setting `crew.leases.requireOwned` to `true`
+([SETTINGS.md](SETTINGS.md#crew-leases)) turns strict mode on for every agent.
+Under strict mode, writes inside the repository are permitted only under the
+agent's own leases; scratchpads and paths outside the repository follow
+ordinary permission rules.
+
+A worktree fence prevents any crewmate running in a linked worktree from
+writing into another checkout of the same repository; the main agent is not
+fenced. The fence holds even when no lease exists anywhere: a fenced crewmate
+is refused `unzip -d`, `tar -x -C`, `curl` (`-o`, `-O`, output-directory
+flags), `patch` (`-d` or after `cd`), `find`, `xargs`, archive extractions and
+scripts targeting another checkout.
+
+Shell commands are checked once on the whole command at permission time and
+again right before execution (and for commands launched by `Monitor`,
+`Journey`, `Service` and `Debug`):
+
+- Refused writes: redirects, `tee`, `cp`, `mv`, `rm`, `sed -i`, `dd`, `touch`,
+  `mkdir`, `ln`, `git rm` and `git mv`, `cd` before a relative target, `env`
+  and `export` assignments, nested shells, inline scripts, shell scripts run by
+  name; `xargs` and `find -exec` (their fixed words always, plus their items
+  when `printf`, `echo` or a read-only feeder shows them); `curl` (`-o`, `-O`
+  and output-directory flags, taking the filename from the URL); `zip` (both
+  `<name>` and `<name>.zip` when no suffix is given); `unzip` and `tar -x`
+  (each member where it lands, reading `-j` and `-d`); `patch` (files named
+  under `-p1`, the original-file operand, `-o`, `-r`); PowerShell writers
+  (`Invoke-WebRequest` `-OutFile`, `Expand-Archive` `-DestinationPath` and their
+  equivalents); any command not provably read-only that names a leased path as
+  data; and `git` asked exactly what it would change (`checkout`, `restore`,
+  `reset`, `stash` and `stash pop`, `clean`, `switch`, `merge`, `rebase`,
+  `pull`, `cherry-pick` and `revert` with `-m` read against the named parent,
+  `apply`, `am`).
+- Allowed reads: `cat`, `grep`, `diff`, `sed -n`, `awk` without output, `jq`,
+  `head`, `wc`; a script or test file run by an interpreter or test runner;
+  checkers in read-only mode (`tsc` without emitting, `eslint` without autofix,
+  `prettier` in check mode, `ruff check`, `mypy`, `shellcheck` and similar);
+  `tar -c`, `zip`, `cp` and `rsync` reading out of a leased folder; `unzip -l`,
+  `-Z1`, `-p`, `-t`; `touch -r <leased file>` as the reference; `xargs` copying
+  a leased file elsewhere; `patch` in dry-run mode; `curl` to standard output.
+- When no other holder holds a lease in the repository and the agent is not
+  strict, git dry-runs and local-clone probe fetches are skipped at the
+  permission check.
+- Inside a crewmate's own isolated worktree, a git command bringing in commits
+  made elsewhere may change an unleased path when the path ends byte-identical
+  to the incoming version. For the main agent the exact check stays in force.
+
+In program text (`Eval`, Blender `python_run`, Aseprite `run-script`,
+`python -c`, `node -e`, here-documents), any path containing a slash and any
+quoted bare filename leased directly in the working folder refuses the program
+unless shown to only read; ordinary words such as `"main"` or `"w"` refuse
+nothing. In Aseprite Lua, literal targets in `saveAs`, `saveCopyAs`,
+`io.open(…, "w"|"a"|"+")`, `os.remove` and `os.rename` are recognised as writes
+and bound by strict mode. Godot `vulcan_uninstall` checks the addon folder,
+`project.godot` and any older token file on disk together first, so an
+uninstall runs whole or not at all.
+
+If the lease store is damaged, Mercury sets it aside beside a fresh store
+(`project-leases.sqlite.set-aside-<stamp>-<why>`), notifies every holder once
+to re-take its leases, and retries a held write against the fresh store. If the
+store is busy, a write waits up to 3 seconds and then answers `store_busy`
+asking you to write again.
+
+### Refused wider than the write
+
+Some shell forms cannot be narrowed to one file at permission time and refuse a
+wider target; use the exact form to pass:
+
+- `curl` without a determinable filename (`-J`, a URL glob without `-g`, `#N`
+  in `-o`, a URL with no file part, or no URL): the destination folder counts
+  as written, refusing when another holder leases anything inside it (`-o
+  <name>` is exact).
+- `patch` with `-p<n>` other than `1`, with `-d`, or with a patch unreadable at
+  the permission check: the folder counts as written (`-p1` with a patch file,
+  or `git apply`, is exact).
+- `unzip` with `-C` or an unrecognised flag: the extraction folder counts as
+  written.
+- `git cherry-pick` or `git revert` with an unreadable `-m` value: the whole
+  commit set counts as written.
+- Kept refused beside another holder's lease: a leased path passed as data to
+  an unknown program (`python3 tool.py owned/data.json`, `node -p 1 owned/x`,
+  `npm run build` given a leased path); inline program text (`-e`, `-c`,
+  here-document) naming a leased path; `tsc` emitting files, `eslint`
+  autofixing, `prettier` writing in place, or a test runner updating snapshots;
+  `tar -x` or `unzip` into a leased folder, `tar` or `rsync` removing source
+  files, `zip -m`, `mv`; `sed`'s `w file` and `awk`'s `> "file"`; a symlink
+  aliasing a leased folder; and `sqlite3` pointed at the lease store while
+  another live holder holds a lease in it.
+
+### What the lease gate does not read
+
+Two layers protect across every open item below: an isolated worktree with the
+worktree fence keeps stray writes inside the lane's own checkout, and the fold
+queue refuses to land any change reaching outside a lane's leases.
+
+Shell:
+
+- A write a shell command computes at run time (an encoded command piped to a
+  shell, a build tool, or a script computing its own targets). Any
+  non-read-only command naming a leased path is still refused.
+- A process that was already running when the lease was taken.
+- `wget`: `-O <file>`, `-P <folder>` and any leased path named in the command
+  are refused, while a filename taken implicitly from the URL (landing on a
+  leased name not yet on disk) and downloads after `cd` into a leased folder
+  are not seen by the lease gate or the worktree fence.
+- `curl -K <config file>`: outputs named inside a config file are not read.
+- `patch` by-products: backup files (`-b`, `.orig`, `-B`, `-z`, `-Y`, `-V`) and
+  default reject files (`<name>.rej`), which land beside a file the agent was
+  allowed to patch.
+- `git format-patch`: output files generated from commit subjects in the
+  working folder (`-o <leased folder>` is refused by mention, and output
+  redirected to a file is checked as a redirect).
+- `git worktree remove <path>`: removing another checkout is not checked by the
+  lease gate (git itself refuses dirty worktrees unless forced and never
+  removes the main checkout).
+- PowerShell: parsed once on the whole command by the same shell floor, with
+  floor-level coverage only (untested live on Windows).
+
+Tools:
+
+- Godot and Unity editor-bridge verbs beyond the file paths a verb explicitly
+  names: the editor process computes and writes without holding the lease
+  store.
+- Outside MCP servers other than the bundled media engine: another process
+  writes and Mercury cannot know which paths it touches.
+- The IDE write road: tested immediately before asking the editor, never held
+  while the asynchronous editor write runs.
+- `Video` new-file saves: tested before creating a file under a random name; a
+  lease taken on the folder in that instant does not stop it, though it cannot
+  overwrite an existing file.
+- Missing parent directories created before the held check in `Edit`, `Write`,
+  `LspMoveFile`, `Document` and `Video`: a write refused at the held check
+  after passing the permission check can leave an empty folder, with no content
+  written.
+- Bundled media engine renders that complete after the call returns, and
+  `media_result` saving a fetched file from a remote host: the output folder is
+  checked when the job is submitted, never when the file lands.
+- Program text (`Eval`, Blender `python_run`, Aseprite `run-script`,
+  `python -c`, `node -e`): paths built at run time, unquoted names, or bare
+  names leased in another folder are not seen; at most 256 leased names per
+  folder are matched; strict mode applies to recognised writes, never bare
+  mentions.
+
+Store and scope:
+
+- The first lease ever taken in a repository can race a concurrent write from
+  another process in the instant before `.mercury/project-leases.sqlite` exists
+  (the held check pins the store only once the file exists, after the
+  permission check has run).
+- A path the filesystem refuses to resolve (for example permission or
+  path-length errors) reads as unleased; nothing leasable lives there.
+- The config writer's exemption from the held check identifies global config
+  files by filename.
+- The worktree fence reaches only other checkouts of the same repository, and
+  `.git/**` is excluded from leases and the fence.
 
 ## Roles
 

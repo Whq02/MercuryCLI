@@ -209,6 +209,15 @@ onto the branch they were cut from. None of these keys has a row in `/config`.
 | `fold.autoReconcile` | On a text conflict, launch one foreground crewmate leased on the conflicted files alone to resolve it, landing only through verification; `true` by default. |
 | `fold.batchSize` | Waiting lanes one fold may merge in order and verify together with a single run of `fold.verifyCmd`; `1`–`16`, `5` by default (`1` verifies one lane at a time). On failure or timeout the queue bisects the batch, sets the failing lane aside and lands the rest. |
 
+## Crew leases
+
+Enforced [file leases](CREW.md#file-leases) read this key from settings. It has
+no row in `/config`.
+
+| Key | What it sets |
+| --- | --- |
+| `crew.leases.requireOwned` | Require every agent to write inside the repository only under its own leases; `false` by default. Scratchpads and paths outside the repository still follow ordinary permission rules. |
+
 ## Permissions
 
 | Key | What it sets |
