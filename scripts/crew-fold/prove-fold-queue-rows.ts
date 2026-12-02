@@ -503,6 +503,7 @@ const scenarios: Record<string, () => Promise<void>> = {
     {
       const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'fold-rows-no-commit-')))
       git(scratch, 'init', '--quiet', '--initial-branch=working')
+      git(scratch, 'config', 'core.autocrlf', 'false')
       const v = await foldLane({ worktreePath: scratch, target: 'x' })
       check('a repository with no commit yet is told so', v.status === 'set_aside' && /no commit/.test(v.next ?? '') && !/is not a git worktree/.test(v.next ?? ''), JSON.stringify(v))
       rmSync(scratch, { recursive: true, force: true })
@@ -548,6 +549,7 @@ const scenarios: Record<string, () => Promise<void>> = {
       const lane = w.lane('l1')
       mkdirSync(join(lane, 'sub'))
       git(join(lane, 'sub'), 'init', '--quiet', '--initial-branch=main')
+      git(join(lane, 'sub'), 'config', 'core.autocrlf', 'false')
       put(join(lane, 'sub'), 'inner.txt', 'inner\n')
       git(join(lane, 'sub'), 'add', '--all')
       git(join(lane, 'sub'), 'commit', '-qm', 'inner')

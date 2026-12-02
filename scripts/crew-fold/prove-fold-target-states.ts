@@ -3,7 +3,7 @@ import '../lib/hermetic.ts'
 import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
-import { openFoldRig, type FoldRig } from './foldRig.ts'
+import { openFoldRig, shPath, type FoldRig } from './foldRig.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 const WHERE = 'fix: the target moves only by compare-and-swap to the commit verify ran on, retried once when it moved (attempt in src/crew/fold/queue.ts); a checked-out target moves files and index before its ref, refuses when its uncommitted or untracked work overlaps the fold and keeps the rest untouched (src/crew/fold/publish.ts); a verify command past its limit is ended with its children (src/crew/fold/verify.ts)'
@@ -32,15 +32,7 @@ function rigFor(label: string, extra: Record<string, string> = {}): FoldRig {
   }
   return rig
 }
-const commitOnTarget = (rig: FoldRig, file: string): string => `git -C ${rig.root} -c user.name=proof -c user.email=proof@example.invalid commit -q --allow-empty -m "the target moves: ${file}"`
-const alive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
+const commitOnTarget = (rig: FoldRig, file: string): string => `git -C ${shPath(rig.root)} -c user.name=proof -c user.email=proof@example.invalid commit -q --allow-empty -m "the target moves: ${file}"`
 const differing = (a: Map<string, string>, b: Map<string, string>): string[] => [...new Set([...a.keys(), ...b.keys()])].filter(name => a.get(name) !== b.get(name))
 
 try {
@@ -48,7 +40,8 @@ try {
   {
     const rig = rigFor('moved-once')
     const lane = rig.lane('mover', { 'lanes/mover.txt': 'committed\n' })
-    writeFileSync(rig.hookPath, `if [ ! -f ${rig.scratch}/moved ]; then touch ${rig.scratch}/moved; ${commitOnTarget(rig, 'once')}; fi\n`)
+    const movedFlag = shPath(join(rig.scratch, 'moved'))
+    writeFileSync(rig.hookPath, `if [ ! -f ${movedFlag} ]; then touch ${movedFlag}; ${commitOnTarget(rig, 'once')}; fi\n`)
     const before = rig.head()
     const run = await rig.fold(lane)
     const head = rig.head()
@@ -96,15 +89,20 @@ try {
   {
     const rig = rigFor('hang')
     const lane = rig.lane('stuck', { 'lanes/stuck.txt': 'committed\n' })
-    const pidFile = join(rig.scratch, 'sleeper.pid')
-    writeFileSync(rig.hookPath, `sleep 120 &\necho $! > ${pidFile}\nwait\n`)
+    const startedFile = join(rig.scratch, 'child.started')
+    const beatFile = join(rig.scratch, 'child.beat')
+    const stopFile = join(rig.scratch, 'child.stop')
+    writeFileSync(rig.hookPath, `( : > ${shPath(startedFile)}; i=0; while [ "$i" -lt 60 ] && [ ! -f ${shPath(stopFile)} ]; do echo x >> ${shPath(beatFile)}; sleep 0.15; i=$((i+1)); done ) &\nwait\n`)
     const before = rig.head()
     const run = await rig.fold(lane, { verifyTimeoutMs: 1500 })
-    const sleeper = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8').trim()) : 0
+    const childStarted = existsSync(startedFile)
+    const ticksBefore = existsSync(beatFile) ? readFileSync(beatFile, 'utf8').length : 0
+    await new Promise(resolve => setTimeout(resolve, 450))
+    const ticksAfter = existsSync(beatFile) ? readFileSync(beatFile, 'utf8').length : 0
+    writeFileSync(stopFile, '')
     check('the command is ended at its limit and the lane set aside as verify_timed_out', run.verdict?.status === 'set_aside' && run.verdict.reason === 'verify_timed_out' && run.verdict.verification?.state === 'timed_out' && run.ms < 30_000, `${JSON.stringify(run.verdict)} after ${Math.round(run.ms)} ms`)
     check('the target did not move and the lane is on its rescue branch', rig.head() === before && rig.status() === '' && rig.laneBranches().includes('mercury/lane/stuck'), `ref ${before} -> ${rig.head()}; ${rig.laneBranches().join(', ')}`)
-    check('nothing the command started is left running', sleeper > 0 && !alive(sleeper), `the command's child (pid ${sleeper}) is ${sleeper > 0 && alive(sleeper) ? 'still alive' : 'gone or never started'}`)
-    if (sleeper > 0 && alive(sleeper)) process.kill(sleeper, 'SIGKILL')
+    check('nothing the command started is left running', childStarted && ticksBefore > 0 && ticksAfter === ticksBefore, `child started: ${childStarted}, heartbeat bytes before/after wait: ${ticksBefore} -> ${ticksAfter}`)
   }
 
   console.log('\n── no verify command ──')

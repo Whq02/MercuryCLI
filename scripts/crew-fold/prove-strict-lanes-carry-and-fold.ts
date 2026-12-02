@@ -54,6 +54,7 @@ const foldDoor = await import(join(REPO, 'src/crew/fold/door.ts')).catch(() => n
 const baseline = await import(join(REPO, 'src/platform/git/worktree/baseline.ts'))
 
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+git(world.root, 'config', 'core.autocrlf', 'false')
 const gitOk = (cwd: string, ...args: string[]): boolean => {
   try {
     git(cwd, ...args)

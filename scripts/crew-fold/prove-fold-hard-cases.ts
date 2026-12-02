@@ -3,7 +3,7 @@ import '../lib/hermetic.ts'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
-import { openFoldRig, type FoldRig } from './foldRig.ts'
+import { openFoldRig, shPath, type FoldRig } from './foldRig.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 const WHERE = 'fix: a waiting fold finishes or undoes a dead head before its own turn (recoverHead in src/crew/fold/queue.ts); a lane id met again keeps the earlier capture under its own ref (keepLaneRef in src/crew/fold/capture.ts); what verify leaves behind never reaches the published commit, and the lane\'s worktree is put back as it was (restoreLane in src/crew/fold/queue.ts)'
@@ -29,14 +29,14 @@ function rigFor(label: string): FoldRig {
   return rig
 }
 const verifiedTrees = (rig: FoldRig): Set<string> => new Set(rig.verifyRuns().filter(run => run.outcome === 'green').map(run => run.tree))
-const gitAs = (rig: FoldRig, args: string): string => `git -C ${rig.root} -c user.name=proof -c user.email=proof@example.invalid ${args}`
+const gitAs = (rig: FoldRig, args: string): string => `git -C ${shPath(rig.root)} -c user.name=proof -c user.email=proof@example.invalid ${args}`
 
 try {
   console.log('\n── the fold at the head of the queue dies while others wait ──')
   {
     const rig = rigFor('dead-head')
     const lanes = ['doomed', 'second', 'third'].map(name => rig.lane(name, { [`lanes/${name}.txt`]: `committed by ${name}\n` }))
-    writeFileSync(rig.hookPath, `while [ ! -f "${rig.scratch}/release" ]; do sleep 0.02; done\n`)
+    writeFileSync(rig.hookPath, `while [ ! -f ${shPath(join(rig.scratch, 'release'))} ]; do sleep 0.02; done\n`)
     const head = rig.fold(lanes[0]!, { fault: 'fold-cas@doomed:kill' })
     for (let waited = 0; rig.verifyRuns().length === 0 && waited < 20_000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20))
     const notified = new Set<string>()
@@ -114,14 +114,15 @@ try {
   {
     const rig = rigFor('user-conflict')
     const lane = rig.lane('late', { 'app.txt': 'changed by the lane\n' })
-    writeFileSync(rig.hookPath, `if [ ! -f ${rig.scratch}/once ]; then touch ${rig.scratch}/once; printf 'changed by the user\\n' > ${rig.root}/app.txt; ${gitAs(rig, 'commit -q -am "the user edits app.txt"')}; fi\n`)
+    const onceFlag = shPath(join(rig.scratch, 'once'))
+    writeFileSync(rig.hookPath, `if [ ! -f ${onceFlag} ]; then touch ${onceFlag}; printf 'changed by the user\\n' > ${shPath(join(rig.root, 'app.txt'))}; ${gitAs(rig, 'commit -q -am "the user edits app.txt"')}; fi\n`)
     const run = await rig.fold(lane)
     check('a commit that conflicts with the lane blocks the fold on its second attempt and stays the target\'s head', run.verdict?.status === 'merge_blocked' && run.verdict.reason === 'conflicts' && rig.git(rig.root, 'show', `${rig.head()}:app.txt`) === 'changed by the user' && rig.status() === '' && rig.gitOk(rig.root, 'merge-base', '--is-ancestor', lane.commits[0]!, 'mercury/lane/late'), `${JSON.stringify(run.verdict)}; app.txt on the target: ${rig.git(rig.root, 'show', `${rig.head()}:app.txt`)}; status ${JSON.stringify(rig.status())}`)
   }
   {
     const rig = rigFor('user-edit')
     const lane = rig.lane('racer', { 'app.txt': 'changed by the lane\n' })
-    writeFileSync(rig.hookPath, `printf 'the user is typing\\n' > ${rig.root}/app.txt\n`)
+    writeFileSync(rig.hookPath, `printf 'the user is typing\\n' > ${shPath(join(rig.root, 'app.txt'))}\n`)
     const before = rig.head()
     const run = await rig.fold(lane)
     check('an uncommitted edit the user makes while verify runs refuses the publish and survives it', run.verdict?.reason === 'target_overlap' && rig.head() === before && readFileSync(join(rig.root, 'app.txt'), 'utf8') === 'the user is typing\n' && rig.laneBranches().includes('mercury/lane/racer'), `${JSON.stringify(run.verdict)}; app.txt in the checkout: ${JSON.stringify(readFileSync(join(rig.root, 'app.txt'), 'utf8'))}`)

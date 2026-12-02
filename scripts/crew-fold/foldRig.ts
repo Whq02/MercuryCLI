@@ -150,6 +150,8 @@ function runDriver(options: Record<string, unknown>, env: Record<string, string>
   })
 }
 
+export const shPath = (path: string): string => `'${path.replaceAll('\\', '/').replaceAll("'", "'\\''")}'`
+
 export function openFoldRig(label: string, target = 'working', at?: string): FoldRig {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), `${label}-`)))
   const root = at === undefined ? join(scratch, 'repo') : realpathSync(at)
@@ -170,12 +172,13 @@ export function openFoldRig(label: string, target = 'working', at?: string): Fol
     writeFileSync(join(base, rel), text)
   }
   git(root, 'init', '--quiet', `--initial-branch=${target}`)
+  git(root, 'config', 'core.autocrlf', 'false')
   put(root, 'app.txt', 'base\n')
   put(root, 'verify.sh', VERIFY_SCRIPT)
   git(root, 'add', '--all')
   git(root, 'commit', '--quiet', '-m', 'base')
   writeFileSync(verifyLog, '')
-  const verifyCmd = `sh verify.sh ${verifyLog} ${hookPath}`
+  const verifyCmd = `sh verify.sh ${shPath(verifyLog)} ${shPath(hookPath)}`
   const verifyRuns = (): VerifyRun[] => {
     const runs = new Map<string, VerifyRun>()
     for (const line of readFileSync(verifyLog, 'utf8').split('\n')) {

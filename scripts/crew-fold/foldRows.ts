@@ -59,6 +59,7 @@ export function world(label: string, files: Record<string, string>): World {
   const root = join(scratch, 'repo')
   mkdirSync(root)
   git(root, 'init', '--quiet', '--initial-branch=working')
+  git(root, 'config', 'core.autocrlf', 'false')
   for (const [rel, text] of Object.entries(files)) put(root, rel, text)
   git(root, 'add', '--all')
   git(root, 'commit', '--quiet', '-m', 'base')
