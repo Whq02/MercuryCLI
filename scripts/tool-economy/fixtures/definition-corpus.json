@@ -1,5 +1,5 @@
 {
-  "base": "2b91d72c9f9cbdf5ef9ee5ea2fc50d48acb18b13",
+  "base": "f7422ffb6e882d86a215cea7da6bf73e00a943d0",
   "model": "gpt-6-astra",
   "definitions": [
     {
@@ -17,7 +17,7 @@
             "description": "Task brief: objective, evidence, boundaries, acceptance criteria and whether to implement or research."
           },
           "payloads": {
-            "description": "Records that open the brief, written as in SendMessage payloads; {\"schema\":1,\"from\":\"<crewmate, self or main>\"} passes on what Mercury observed of that agent's work.",
+            "description": "{\"schema\":1,\"from\":\"<crewmate, self or main>\"} adds what Mercury observed of that agent's work to the brief.",
             "type": "array",
             "items": {
               "type": "string"
@@ -3862,7 +3862,7 @@
             "description": "The message"
           },
           "payloads": {
-            "description": "Typed records for the receiver, at most 8, each a JSON object as text: {\"schema\":1,\"kind\":…}. Kinds: changed_symbols, test_results, diagnostics, lease_handoff, merge_verdict, cited_source; a refusal names the kind's fields. Yours arrive as declared: Mercury alone stamps origin. {\"schema\":1,\"from\":\"<crewmate, self or main>\"} passes on the records Mercury observed of that agent's work.",
+            "description": "{\"schema\":1,\"from\":\"<crewmate, self or main>\"} passes on what Mercury observed of that agent's work. {\"schema\":1,\"kind\":…} declares one of changed_symbols, test_results, diagnostics, lease_handoff, merge_verdict, cited_source; a refusal names its fields.",
             "type": "array",
             "items": {
               "type": "string"
@@ -4001,7 +4001,7 @@
             }
           },
           "payloads": {
-            "description": "Typed records for the receiver, at most 8, each a JSON object as text: {\"schema\":1,\"kind\":…}. Kinds: changed_symbols, test_results, diagnostics, lease_handoff, merge_verdict, cited_source; a refusal names the kind's fields. Yours arrive as declared: Mercury alone stamps origin. {\"schema\":1,\"from\":\"<crewmate, self or main>\"} passes on the records Mercury observed of that agent's work.",
+            "description": "{\"schema\":1,\"from\":\"<crewmate, self or main>\"} passes on what Mercury observed of that agent's work. {\"schema\":1,\"kind\":…} declares one of changed_symbols, test_results, diagnostics, lease_handoff, merge_verdict, cited_source; a refusal names its fields.",
             "type": "array",
             "items": {
               "type": "string"
@@ -4066,7 +4066,7 @@
             "description": "Its next turn: what to do, written as you would brief it"
           },
           "payloads": {
-            "description": "Typed records for the receiver, at most 8, each a JSON object as text: {\"schema\":1,\"kind\":…}. Kinds: changed_symbols, test_results, diagnostics, lease_handoff, merge_verdict, cited_source; a refusal names the kind's fields. Yours arrive as declared: Mercury alone stamps origin. {\"schema\":1,\"from\":\"<crewmate, self or main>\"} passes on the records Mercury observed of that agent's work.",
+            "description": "{\"schema\":1,\"from\":\"<crewmate, self or main>\"} passes on what Mercury observed of that agent's work. {\"schema\":1,\"kind\":…} declares one of changed_symbols, test_results, diagnostics, lease_handoff, merge_verdict, cited_source; a refusal names its fields.",
             "type": "array",
             "items": {
               "type": "string"
