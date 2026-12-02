@@ -1,5 +1,5 @@
 import { swarmPayloadNotice } from '../board/seam.js'
-import type { ObservedPayload } from '../payloads/contracts.js'
+import { crewPayloadGroups, type ObservedPayload } from '../payloads/contracts.js'
 import { noteObservedPayloads } from './observedLedger.js'
 
 const MAIN_AGENT = 'main'
@@ -10,5 +10,11 @@ export function announceObservedPayloads(args: { fromAgent: string; toAgent: str
     if (agentId !== MAIN_AGENT) noteObservedPayloads(agentId, args.payloads)
   }
   const poster = args.postedBy ?? args.fromAgent
-  return { board: swarmPayloadNotice(poster, parties.filter(agentId => agentId !== poster), args.text, args.payloads) }
+  const receivers = parties.filter(agentId => agentId !== poster)
+  const groups = crewPayloadGroups(args.payloads)
+  let board = groups.length > 0
+  for (const [index, group] of groups.entries()) {
+    if (!swarmPayloadNotice(poster, receivers, groups.length === 1 ? args.text : `${args.text} (${index + 1} of ${groups.length})`, group)) board = false
+  }
+  return { board }
 }

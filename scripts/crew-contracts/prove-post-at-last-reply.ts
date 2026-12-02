@@ -120,9 +120,12 @@ const seatOf = (agent: string) => board.seats().find(seat => seat.agent === agen
 
 const watcher = seam.watchSwarmResumes(() => contextOf('toolu_runner') as never, allow, () => true)
 
+const launched = new Map<Scene, string>()
+
 async function scene(kind: Scene): Promise<void> {
   const name = `seat-${kind}`
   const agent = await launch(kind)
+  launched.set(kind, agent)
   const asked = await until(() => requestsOf(kind).length >= 1)
   if (kind === 'read') {
     await until(() => notices(agent).length > 0)
@@ -163,6 +166,19 @@ for (const kind of SCENES) {
   } catch (error) {
     check(`${kind}: the scene ran to its end`, false, error instanceof Error ? error.stack ?? error.message : String(error))
   }
+}
+
+console.log('── a transfer wider than one post holds still reaches the board ──')
+{
+  const { observedLeaseHandoffs } = await import('../../src/crew/payloads/observed.ts')
+  const { announceObservedPayloads } = await import('../../src/crew/agent-results/announce.ts')
+  const giver = launched.get('nobody') ?? ''
+  const wide = Array.from({ length: 600 }, (_, index) => `src/wide/part-${String(index).padStart(3, '0')}/`)
+  const handoffs = observedLeaseHandoffs({ record: 'lease generation 9', paths: wide, fromAgent: giver, toAgent: 'main', commitSha: null })
+  const sent = announceObservedPayloads({ fromAgent: giver, toAgent: 'main', text: 'WIDE-TRANSFER of 600 paths', payloads: handoffs }).board
+  const carried = board.read(seam.swarmPrincipal('main')!, { since: 0 }).events.filter(event => event.text.startsWith('WIDE-TRANSFER'))
+  const arrived = carried.flatMap(event => (event.payloads ?? []).flatMap(payload => (payload.kind === 'lease_handoff' ? payload.paths : [])))
+  check('a lease transfer of 600 paths makes more records than one post holds: the notice goes out in as many posts as it takes and every path arrives once — announceObservedPayloads in src/crew/agent-results/announce.ts, crewPayloadGroups in src/crew/payloads/contracts.ts', handoffs.length > 8 && sent && carried.length >= 2 && carried.every(event => (event.payloads ?? []).length <= 8) && arrived.length === 600 && new Set(arrived).size === 600, { records: handoffs.length, sent, posts: carried.map(event => `${event.text} [${(event.payloads ?? []).length}]`), paths: arrived.length })
 }
 
 watcher.stop()

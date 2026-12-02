@@ -192,6 +192,23 @@ export function crewPayloadLimitRefusal(payloads: readonly CrewPayload[], where 
   return total > CREW_PAYLOAD_LIMITS.totalBytes ? `${where} is ${total} bytes as JSON; the limit is ${CREW_PAYLOAD_LIMITS.totalBytes} bytes per post or message. Send fewer records, or split them over two` : null
 }
 
+export function crewPayloadGroups<P extends CrewPayload>(payloads: readonly P[]): P[][] {
+  const groups: P[][] = []
+  let bytes = 0
+  for (const payload of payloads) {
+    const size = utf8Bytes(JSON.stringify(payload))
+    const open = groups.at(-1)
+    if (open !== undefined && open.length < CREW_PAYLOAD_LIMITS.count && bytes + size <= CREW_PAYLOAD_LIMITS.totalBytes) {
+      open.push(payload)
+      bytes += size
+      continue
+    }
+    groups.push([payload])
+    bytes = size
+  }
+  return groups
+}
+
 export function writtenPayloads(input: unknown, where = 'payloads'): { ok: true; declared: DeclaredPayload[]; passedOn: PassOn[] } | CrewPayloadRefusal {
   if (input === undefined) return { ok: true, declared: [], passedOn: [] }
   if (!Array.isArray(input)) return { ok: false, reason: `${where}: write an array of records, each {schema: ${CREW_PAYLOAD_SCHEMA}, kind, ...}` }
