@@ -9,6 +9,7 @@ import { SIGN_IN_PAGE_FAVICON } from './signInPageArt.js'
 export type SignInVerdict =
   | { outcome: 'connected'; accountLabel?: string; planBadge?: string; credentialsSaved?: boolean }
   | { outcome: 'exchange-failed'; failure: unknown; stillWaiting?: boolean }
+  | { outcome: 'unsaved' }
   | { outcome: 'late'; saved?: boolean }
 
 interface SignInRefusal {
@@ -158,6 +159,7 @@ export function createSignInResultSlot(options: SignInResultSlotOptions): SignIn
         ...(verdict.credentialsSaved === false ? { credentialsSaved: false } : {}),
       }
     }
+    if (verdict.outcome === 'unsaved') return { ...road, outcome: 'unsaved' }
     if (verdict.outcome === 'late') {
       if (verdict.saved !== true) return { ...road, outcome: 'late' }
       return {

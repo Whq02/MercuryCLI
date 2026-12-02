@@ -183,8 +183,9 @@ export async function authLogin(opts: {
   }
 
   const service = new OAuthService()
+  let installed: { daemonRestartError?: string } = {}
   try {
-    const tokens = await service.startOAuthFlow(
+    await service.startOAuthFlow(
       async (autoUrl, manualUrl) => {
         process.stdout.write('Opening the sign-in page in your browser…\n')
         process.stdout.write(`If it did not open, visit: ${manualUrl ?? autoUrl}\n`)
@@ -194,9 +195,11 @@ export async function authLogin(opts: {
         ...(opts.sso ? { loginMethod: 'sso' as const } : {}),
         ...(opts.email ? { loginHint: opts.email } : {}),
         ...(forcedOrgUUID ? { orgUUID: forcedOrgUUID } : {}),
+        settle: async tokens => {
+          installed = await installOAuthTokens(tokens)
+        },
       },
     )
-    const installed = await installOAuthTokens(tokens)
     const validation = await validateForceLoginOrg()
     if (!validation.valid) {
       console.error(validation.message)

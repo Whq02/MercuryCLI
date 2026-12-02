@@ -1,6 +1,6 @@
 import { SIGN_IN_PAGE_HERMES, SIGN_IN_PAGE_ICONS, SIGN_IN_PAGE_STYLE, SIGN_IN_PAGE_WORDMARK } from './signInPageArt.js'
 
-export type SignInOutcome = 'connected' | 'refused' | 'mismatch' | 'exchange-failed' | 'late' | 'in-progress'
+export type SignInOutcome = 'connected' | 'refused' | 'mismatch' | 'exchange-failed' | 'unsaved' | 'late' | 'in-progress'
 
 export type SignInRoadKind = 'sign-in' | 'mcp-oauth'
 
@@ -66,12 +66,14 @@ const FACES: Record<SignInOutcome, OutcomeFace> = {
   refused: { word: 'Refused', tone: 't-err', alert: true, icon: SIGN_IN_PAGE_ICONS.cross, status: 400 },
   mismatch: { word: 'State mismatch', tone: 't-warn', alert: true, icon: SIGN_IN_PAGE_ICONS.warning, status: 400 },
   'exchange-failed': { word: 'Sign-in failed', tone: 't-err', alert: true, icon: SIGN_IN_PAGE_ICONS.cross, status: 400 },
+  unsaved: { word: 'Sign-in failed', tone: 't-err', alert: true, icon: SIGN_IN_PAGE_ICONS.cross, status: 500 },
   late: { word: 'Sign-in ended', tone: 't-warn', alert: false, icon: SIGN_IN_PAGE_ICONS.clock, status: 410 },
   'in-progress': { word: 'In progress', tone: 't-warn', alert: false, icon: SIGN_IN_PAGE_ICONS.arc, status: 409 },
 }
 
 const MISMATCH_CODE = 'state_mismatch'
 const MISMATCH_DETAIL = 'The callback state token was missing or came from an older attempt.'
+const UNSAVED_DETAIL = 'The credentials could not be saved.'
 const REASON_CODE_SHAPE = /^[A-Za-z0-9._:-]{1,64}$/
 const ADDRESS = /[a-z][a-z0-9+.-]*:\/\/\S*/gi
 
@@ -119,6 +121,7 @@ function defaultNextStep(outcome: SignInOutcome, command: '/logins' | '/mcp'): S
       return { beforeCommand: 'Close this extra tab and check Mercury in your terminal.' }
     case 'refused':
     case 'exchange-failed':
+    case 'unsaved':
       return { beforeCommand: 'Close this tab and run', command, afterCommand: 'in Mercury to retry.' }
   }
 }
@@ -143,6 +146,8 @@ function headline(outcome: SignInOutcome, provider: string): string {
       return 'Callback state did not match'
     case 'exchange-failed':
       return `${provider} refused the sign-in code`
+    case 'unsaved':
+      return `${provider} sign-in was not saved`
     case 'late':
       return 'This sign-in has already closed'
     case 'in-progress':
@@ -160,6 +165,8 @@ function leadLine(outcome: SignInOutcome, provider: string, authority: string): 
       return 'This request did not match the sign-in waiting in Mercury.'
     case 'exchange-failed':
       return 'Mercury received the redirect, then the token exchange failed.'
+    case 'unsaved':
+      return 'Mercury received the redirect and the token exchange succeeded.'
     case 'late':
       return `This tab arrived after the ${provider} sign-in finished in Mercury.`
     case 'in-progress':
@@ -174,6 +181,7 @@ function defaultTerminal(outcome: SignInOutcome): string {
     case 'mismatch':
       return 'Still waiting for the original browser tab'
     case 'exchange-failed':
+    case 'unsaved':
       return 'Sign-in ended; no credentials saved'
     case 'late':
       return 'Listener closed'
@@ -201,8 +209,8 @@ function factRows(input: SignInPageInput, provider: string): string {
     rows += row('Effect', shown(effect))
   } else {
     const mismatch = input.outcome === 'mismatch'
-    const code = mismatch ? MISMATCH_CODE : signInReasonCode(input.reasonCode)
-    const detail = mismatch ? MISMATCH_DETAIL : plain(input.reasonDetail, 240)
+    const code = mismatch ? MISMATCH_CODE : input.outcome === 'unsaved' ? '' : signInReasonCode(input.reasonCode)
+    const detail = mismatch ? MISMATCH_DETAIL : input.outcome === 'unsaved' ? UNSAVED_DETAIL : plain(input.reasonDetail, 240)
     if (code !== '') rows += row('Reason', `<span class="code">${escaped(code)}</span>${detail === '' ? '' : `<span class="detail">${shown(detail)}</span>`}`)
     else if (detail !== '') rows += row('Reason', shown(detail))
   }

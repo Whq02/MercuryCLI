@@ -112,6 +112,7 @@ export interface AnthropicOAuthServiceLike {
       orgUUID?: string
       loginMethod?: string
       onBrowserOpen?: (opened: boolean) => void
+      settle?: (tokens: OAuthTokens) => Promise<void>
     },
   ): Promise<OAuthTokens>
   handleManualAuthCodeInput(input: { authorizationCode: string; state: string }): void
@@ -157,6 +158,12 @@ function liveDeps(): AnthropicLoginDeps {
     setTimer: (fn, ms) => startTimeout(fn, ms),
     clearTimer: handle => stopTimeout(handle),
   }
+}
+
+interface Saved {
+  saveWarning: string | undefined
+  landed: AccountInfo | undefined
+  subscription: boolean
 }
 
 export interface AnthropicLoginMachineOptions {
@@ -238,7 +245,33 @@ export function createAnthropicLoginMachine(
     }
   }
 
-  const succeed = async (tokens: OAuthTokens, gen: number): Promise<void> => {
+  const save = async (tokens: OAuthTokens, gen: number): Promise<Saved> => {
+    const saved = deps.saveTokens(tokens)
+    if (!saved.success) {
+      throw new Error(saved.warning ?? 'the credential could not be saved to secure storage')
+    }
+    const landed = accountInfoFromTokens(tokens)
+    const subscription = deps.usesClaudeAiAuth(tokens.scopes)
+    if (subscription && landed !== undefined) deps.storeAccount(landed)
+    const fetchRoles = deps.fetchRoles
+    if (subscription && landed !== undefined && fetchRoles !== undefined && tokens.scopes.includes(PROFILE_SCOPE)) {
+      rolesRequest?.abort()
+      const request = new AbortController()
+      rolesRequest = request
+      const origin = { account: landed, authScope: getAuthScope(), isCurrent: () => !disposed && gen === generation, signal: request.signal }
+      void afterMicrotask(() => origin.isCurrent() && !request.signal.aborted ? fetchRoles(tokens.accessToken, origin) : undefined)
+        .catch(error => deps.log(error))
+        .finally(() => { if (rolesRequest === request) rolesRequest = null })
+    }
+    if (!subscription) {
+      setFlow({ name: 'creating-key' })
+      const minted = await deps.mintApiKey(tokens.accessToken)
+      if (!minted) throw new Error(MINT_NO_KEY_ERROR)
+    }
+    return { saveWarning: saved.warning, landed, subscription }
+  }
+
+  const succeed = async (tokens: OAuthTokens, gen: number, saving: Promise<Saved> | undefined): Promise<void> => {
     if (disposed || gen !== generation) return
     if (setupToken) {
       const token = (tokens as { accessToken?: string }).accessToken
@@ -247,29 +280,7 @@ export function createAnthropicLoginMachine(
       return
     }
     try {
-      const saved = deps.saveTokens(tokens)
-      if (!saved.success) {
-        throw new Error(saved.warning ?? 'the credential could not be saved to secure storage')
-      }
-      const saveWarning = saved.warning
-      const landed = accountInfoFromTokens(tokens)
-      const subscription = deps.usesClaudeAiAuth(tokens.scopes)
-      if (subscription && landed !== undefined) deps.storeAccount(landed)
-      const fetchRoles = deps.fetchRoles
-      if (subscription && landed !== undefined && fetchRoles !== undefined && tokens.scopes.includes(PROFILE_SCOPE)) {
-        rolesRequest?.abort()
-        const request = new AbortController()
-        rolesRequest = request
-        const origin = { account: landed, authScope: getAuthScope(), isCurrent: () => !disposed && gen === generation, signal: request.signal }
-        void afterMicrotask(() => origin.isCurrent() && !request.signal.aborted ? fetchRoles(tokens.accessToken, origin) : undefined)
-          .catch(error => deps.log(error))
-          .finally(() => { if (rolesRequest === request) rolesRequest = null })
-      }
-      if (!deps.usesClaudeAiAuth(tokens.scopes)) {
-        setFlow({ name: 'creating-key' })
-        const minted = await deps.mintApiKey(tokens.accessToken)
-        if (!minted) throw new Error(MINT_NO_KEY_ERROR)
-      }
+      const { saveWarning, landed, subscription } = await (saving ?? save(tokens, gen))
       if (forcedOrg) {
         const validation = await deps.validateOrg()
         if (validation && (validation as { valid?: boolean }).valid === false) {
@@ -306,6 +317,7 @@ export function createAnthropicLoginMachine(
     service = created
     noCodeYet = false
     browserOpened = null
+    let saving: { tokens: OAuthTokens; done: Promise<Saved> } | undefined
     created
       .startOAuthFlow(
         (autoUrl, manualUrl) => {
@@ -325,7 +337,14 @@ export function createAnthropicLoginMachine(
         },
         {
           loginWithClaudeAi,
-          ...(setupToken ? { inferenceOnly: true, expiresIn: ONE_YEAR_SECONDS } : {}),
+          ...(setupToken
+            ? { inferenceOnly: true, expiresIn: ONE_YEAR_SECONDS }
+            : {
+                settle: async (tokens: OAuthTokens) => {
+                  saving = { tokens, done: save(tokens, gen) }
+                  await saving.done
+                },
+              }),
           ...(forcedOrg ? { orgUUID: forcedOrg } : {}),
           ...(forcedMethod ? { loginMethod: forcedMethod } : {}),
           onBrowserOpen: opened => {
@@ -337,10 +356,14 @@ export function createAnthropicLoginMachine(
       )
       .then(tokens => {
         if (gen !== generation) return
-        void succeed(tokens, gen)
+        void succeed(tokens, gen, saving?.done)
       })
       .catch(error => {
         if (gen !== generation) return
+        if (saving !== undefined) {
+          setFlow({ name: 'error', message: String((error as Error).message ?? error), retry: { name: 'ready', loginWithClaudeAi: deps.usesClaudeAiAuth(saving.tokens.scopes) } })
+          return
+        }
         deps.log(error)
         setFlow({
           name: 'error',
