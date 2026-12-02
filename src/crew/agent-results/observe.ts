@@ -9,7 +9,11 @@ import { findGitRoot } from '../../platform/git/gitRoot.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { receiptCursor, receiptsFor } from '../../tools/engines/change-transaction/receipts.js'
 import { CREW_PAYLOAD_LIMITS, type CrewPayload, type ObservedPayload } from '../payloads/contracts.js'
-import { observedChangedSymbols, observedDiagnostics, repositoryPath, type ChangedFileFact, type DiagnosticFact } from '../payloads/observed.js'
+import { observedChangedSymbols, observedCitedSource, observedDiagnostics, repositoryPath, type ChangedFileFact, type DiagnosticFact } from '../payloads/observed.js'
+import { readCrewmateMetadata } from '../../sessions/transcripts/paths.js'
+import { asAgentId } from '../../sessions/transcripts/ids.js'
+import type { ToolPermissionContext } from '../../tools/kit/tool.js'
+import { citedSourceOf } from './citations.js'
 import { contentBeforeFirstWrite, keepSettledPayloads, notedPayloads, observedTestRuns, observedVersion, settledPayloads } from './observedLedger.js'
 import { symbolChanges, symbolsOf } from './symbols.js'
 
@@ -108,19 +112,28 @@ async function part<T>(what: string, agentId: string, derive: () => T | Promise<
   }
 }
 
-export async function observedPayloadsOf(agentId: string): Promise<ObservedPayload[]> {
+export type SaidResult = { text: string; permission?: ToolPermissionContext }
+
+async function citedSourceFor(agentId: string, owner: OwnerKey, said: SaidResult, changed: readonly ChangedFile[]): Promise<ObservedPayload<'cited_source'> | null> {
+  const workspace = parseOwnerKey(owner).workspace
+  const launch = await readCrewmateMetadata(asAgentId(agentId))
+  return observedCitedSource(`mercury://agent/${agentId}?child=report`, await citedSourceOf(said.text, launch?.worktreePath ?? launch?.cwd ?? workspace, workspace, said.permission, changed.map(file => file.absolute)))
+}
+
+export async function observedPayloadsOf(agentId: string, said?: SaidResult): Promise<ObservedPayload[]> {
   const owner = processOwnerForLane(agentId)
-  const stamp = `${receiptCursor(owner)}.${observedVersion(owner)}`
+  const stamp = `${receiptCursor(owner)}.${observedVersion(owner)}.${said === undefined ? '' : createHash('sha256').update(said.text).digest('hex').slice(0, 16)}`
   const settled = settledPayloads(owner, stamp)
   if (settled !== null) return settled
   const changed = (await part('the changed files', agentId, () => changedFilesOf(owner))) ?? []
   const symbols = changed.length === 0 ? null : await part('changed_symbols', agentId, () => changedSymbolsOf(owner, changed))
   const diagnostics = changed.length === 0 ? null : await part('diagnostics', agentId, () => diagnosticsOf(changed))
-  const payloads = withinLimits([...(symbols === null ? [] : [symbols]), ...observedTestRuns(owner), ...(diagnostics === null ? [] : [diagnostics]), ...notedPayloads(owner)])
+  const cited = said === undefined ? null : await part('cited_source', agentId, () => citedSourceFor(agentId, owner, said, changed))
+  const payloads = withinLimits([...(symbols === null ? [] : [symbols]), ...observedTestRuns(owner), ...(diagnostics === null ? [] : [diagnostics]), ...notedPayloads(owner), ...(cited === null ? [] : [cited])])
   keepSettledPayloads(owner, stamp, payloads)
   return payloads
 }
 
-export async function settleObservedPayloads(agentId: string): Promise<CrewPayload[]> {
-  return (await part('the result payloads', agentId, () => observedPayloadsOf(agentId))) ?? []
+export async function settleObservedPayloads(agentId: string, said?: SaidResult): Promise<CrewPayload[]> {
+  return (await part('the result payloads', agentId, () => observedPayloadsOf(agentId, said))) ?? []
 }

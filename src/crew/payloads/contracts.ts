@@ -2,7 +2,7 @@ import { z } from 'zod/v4'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 export const CREW_PAYLOAD_SCHEMA = 1
-export const CREW_PAYLOAD_KINDS = ['changed_symbols', 'test_results', 'diagnostics', 'lease_handoff', 'merge_verdict'] as const
+export const CREW_PAYLOAD_KINDS = ['changed_symbols', 'test_results', 'diagnostics', 'lease_handoff', 'merge_verdict', 'cited_source'] as const
 export type CrewPayloadKind = (typeof CREW_PAYLOAD_KINDS)[number]
 export const CREW_PAYLOAD_LIMITS = { count: 8, payloadBytes: 8192, totalBytes: 24576 } as const
 export const CREW_SYMBOL_KINDS = ['function', 'method', 'constructor', 'class', 'interface', 'type', 'enum', 'struct', 'trait', 'namespace', 'module', 'variable', 'constant', 'property', 'field', 'macro'] as const
@@ -11,7 +11,7 @@ export const CREW_MERGE_STATUSES = ['landed', 'set_aside', 'merge_blocked'] as c
 export const CREW_MERGE_REASONS = ['verify_failed', 'verify_timed_out', 'diagnostics', 'conflicts', 'reconcile_failed', 'outside_leases', 'leased_elsewhere', 'target_overlap', 'target_moved', 'target_busy', 'no_target', 'lane_unreadable', 'interrupted'] as const
 export const CREW_MERGE_STAGES = ['fast_forward', 'disjoint', 'line_merge', 'reconciled'] as const
 export const CREW_VERIFICATION_STATES = ['verified', 'unverified', 'failed', 'timed_out'] as const
-export const CREW_PAYLOAD_BOUNDS = { files: 32, symbolsPerFile: 48, failures: 20, errors: 40, unchecked: 16, paths: 64, conflicts: 64, sources: 8, command: 64 } as const
+export const CREW_PAYLOAD_BOUNDS = { files: 32, symbolsPerFile: 48, failures: 20, errors: 40, unchecked: 16, paths: 64, conflicts: 64, sources: 8, command: 64, citations: 12, citedLines: 12, citedLineChars: 200 } as const
 
 const relativePath = z.string().min(1).max(512).refine(path => !path.startsWith('/') && !/^[A-Za-z]:[\\/]/.test(path) && !path.split(/[\\/]/).includes('..'), { error: 'write the path relative to the repository root, with no leading / and no ..' })
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/, { error: 'write the 64 lowercase hex characters of the file content sha256' })
@@ -20,13 +20,15 @@ const treeId = z.string().regex(/^[a-f0-9]{40,64}$/, { error: 'write a git tree 
 const count = z.number().int().min(0)
 const lineNumber = z.number().int().min(1)
 const head = { schema: z.literal(CREW_PAYLOAD_SCHEMA) }
+const lineRange = z.tuple([lineNumber, lineNumber], { error: 'write [firstLine, lastLine], both 1-based' })
+const citedPath = z.string().min(1).max(512)
 
 const symbol = z.strictObject({
   name: z.string().min(1).max(200),
   kind: z.enum(CREW_SYMBOL_KINDS),
   signature: z.string().max(400),
   action: z.enum(CREW_SYMBOL_ACTIONS),
-  lineRange: z.tuple([lineNumber, lineNumber], { error: 'write [firstLine, lastLine], both 1-based' }),
+  lineRange,
   previousName: z.string().min(1).max(200).optional(),
   previousSignature: z.string().max(400).optional(),
 })
@@ -90,6 +92,15 @@ const bodies = {
     waitedMs: count.optional(),
     next: z.string().min(1).max(300).optional(),
   }),
+  cited_source: z.strictObject({
+    ...head,
+    kind: z.literal('cited_source'),
+    citations: z.array(z.union([
+      z.strictObject({ path: citedPath, lineRange, sha256, text: z.string().max(CREW_PAYLOAD_BOUNDS.citedLines * (CREW_PAYLOAD_BOUNDS.citedLineChars + 2)), omittedLines: count.optional() }),
+      z.strictObject({ path: citedPath, lineRange, unresolved: z.string().min(1).max(200) }),
+    ])).min(1).max(CREW_PAYLOAD_BOUNDS.citations),
+    omittedCitations: count.optional(),
+  }),
 } as const
 
 type AnyBody = { [P in CrewPayloadKind]: z.infer<(typeof bodies)[P]> }[CrewPayloadKind]
@@ -132,6 +143,10 @@ function issueWords(where: string, issue: z.core.$ZodIssue): string {
       ...(stamped.length ? [`${stamped.map(key => `${at}.${key}`).join(' and ')}: remove ${stamped.length === 1 ? 'it' : 'them'}; Mercury stamps origin itself, and a payload you write is recorded as declared`] : []),
       ...(unknown.length ? [`${unknown.map(key => `${at}.${key}`).join(', ')}: not a field of this kind; remove ${unknown.length === 1 ? 'it' : 'them'}`] : []),
     ].join('; ')
+  }
+  if (issue.code === 'invalid_union' && issue.errors.length > 0) {
+    const nearest = issue.errors.reduce((best, branch) => (branch.length < best.length ? branch : best))
+    return nearest.slice(0, 3).map(inner => issueWords(fieldPath(where, issue.path), inner)).join('; ')
   }
   return `${fieldPath(where, issue.path)}: ${issue.message}`
 }
@@ -186,7 +201,7 @@ export function storedCrewPayloads(column: unknown): CrewPayload[] {
   return payloads
 }
 
-export const CREW_PAYLOADS_FIELD_WORDS = `Typed records the receiver can act on without re-deriving them, at most ${CREW_PAYLOAD_LIMITS.count}, each {schema: ${CREW_PAYLOAD_SCHEMA}, kind, ...}: changed_symbols {files: [{path, sha256, symbols: [{name, kind, signature, action, lineRange}]}]} · test_results {runId, framework, passed, failed, skipped, failures: [{node, file, line, message, digest}]} · diagnostics {errors: [{path, line, code, message, source}]} · lease_handoff {paths, fromAgent, toAgent, commitSha} · merge_verdict {laneId, status, commitSha, conflicts}. A record you write is delivered as declared; origin is stamped by Mercury and is refused in input.`
+export const CREW_PAYLOADS_FIELD_WORDS = `Typed records the receiver can act on without re-deriving them, at most ${CREW_PAYLOAD_LIMITS.count}, each {schema: ${CREW_PAYLOAD_SCHEMA}, kind, ...}: changed_symbols {files: [{path, sha256, symbols: [{name, kind, signature, action, lineRange}]}]} · test_results {runId, framework, passed, failed, skipped, failures: [{node, file, line, message, digest}]} · diagnostics {errors: [{path, line, code, message, source}]} · lease_handoff {paths, fromAgent, toAgent, commitSha} · merge_verdict {laneId, status, commitSha, conflicts} · cited_source {citations: [{path, lineRange, sha256, text}]}. A record you write is delivered as declared; origin is stamped by Mercury and is refused in input.`
 
 export function crewPayloadsField() {
   return z.array(z.looseObject({ schema: z.number(), kind: z.string() })).optional().describe(CREW_PAYLOADS_FIELD_WORDS)
@@ -233,6 +248,19 @@ function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
   }
   if (payload.kind === 'lease_handoff') {
     return { head: `${payload.fromAgent} -> ${payload.toAgent}${payload.commitSha === null ? '' : ` at ${short(payload.commitSha)}`}: ${payload.paths.join(', ')}`, rows: [] }
+  }
+  if (payload.kind === 'cited_source') {
+    return {
+      head: '',
+      rows: [
+        ...payload.citations.flatMap(cited => {
+          const where = `  ${cited.path}:${cited.lineRange[0]}${cited.lineRange[1] === cited.lineRange[0] ? '' : `-${cited.lineRange[1]}`}`
+          if ('unresolved' in cited) return [`${where} unresolved: ${cited.unresolved}`]
+          return [`${where} sha256 ${short(cited.sha256, 12)}`, ...cited.text.split('\n').map((line, index) => `    ${cited.lineRange[0] + index}| ${line}`), ...more(cited.omittedLines, 'lines').map(row => `  ${row}`)]
+        }),
+        ...more(payload.omittedCitations, 'citations'),
+      ],
+    }
   }
   const verification = payload.verification
   const proof = verification === undefined ? [] : [`${verification.state}${verification.command === undefined ? '' : ` by ${verification.command}`}${verification.exitCode === undefined ? '' : `: exit ${verification.exitCode ?? 'none'}`}${verification.durationMs === undefined ? '' : ` in ${verification.durationMs}ms`}${verification.diagnostics === undefined ? '' : `, ${verification.diagnostics} diagnostics`}`]

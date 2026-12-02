@@ -240,3 +240,27 @@ export function observedMergeVerdict(verdict: MergeVerdictFact): ObservedPayload
     })
   })
 }
+
+export type CitationFact =
+  | { path: string; lineRange: [number, number]; sha256: string; lines: readonly string[]; omittedLines: number }
+  | { path: string; lineRange: [number, number]; unresolved: string }
+
+export function observedCitedSource(record: string, cited: readonly CitationFact[]): ObservedPayload<'cited_source'> | null {
+  if (cited.length === 0) return null
+  const keep = Math.min(cited.length, CREW_PAYLOAD_BOUNDS.citations)
+  return fitted(keep - 1, dropped => {
+    const shown = cited.slice(0, keep - dropped)
+    return stamp('cited_source', [record], {
+      citations: shown.map(citation => 'unresolved' in citation
+        ? { path: clip(citation.path, 512), lineRange: citation.lineRange, unresolved: clip(oneLine(citation.unresolved), 200) }
+        : {
+            path: clip(citation.path, 512),
+            lineRange: citation.lineRange,
+            sha256: citation.sha256,
+            text: citation.lines.slice(0, CREW_PAYLOAD_BOUNDS.citedLines).map(line => clip(line.replace(/[\r\n]+$/, ''), CREW_PAYLOAD_BOUNDS.citedLineChars)).join('\n'),
+            ...(citation.omittedLines > 0 ? { omittedLines: citation.omittedLines } : {}),
+          }),
+      ...(cited.length > shown.length ? { omittedCitations: cited.length - shown.length } : {}),
+    })
+  })
+}
