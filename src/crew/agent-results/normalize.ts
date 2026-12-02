@@ -5,6 +5,7 @@ import { evidenceRecordsFor } from '../../platform/verification/verificationStat
 import { renderCrewPayloads, withoutRecordHeads, type CrewPayload } from '../payloads/contracts.js'
 import { CREWMATE_ENVELOPE_VERSION, type CrewmateResultEnvelope, type DeclaredOutcome, type EnvelopeCheck } from './contracts.js'
 import { observedPayloadsOf } from './observe.js'
+import type { ToolPermissionContext } from '../../tools/kit/tool.js'
 
 const SUMMARY_CLIP = 500
 const DECLARED_SUMMARY_CLIP = 2000
@@ -19,6 +20,7 @@ export interface NormalizeInput {
   finalText: string
   declared?: DeclaredOutcome
   usage?: { totalTokens?: number; toolUseCount?: number; durationMs?: number }
+  permission?: ToolPermissionContext
 }
 
 const said = (text: string, clip: number): string => {
@@ -64,8 +66,9 @@ export async function buildCrewmateResultEnvelope(input: NormalizeInput): Promis
   const receipts = receiptsFor(owner)
   const changedPaths = [...new Set(receipts.filter(r => r.effect.outcome === 'succeeded').flatMap(r => r.effect.changedPaths))]
   const failedAttempts = receipts.filter(r => r.effect.outcome === 'failed' || r.effect.outcome === 'indeterminate').length
-  const payloads = await observedPayloadsOf(input.agentId)
   const declared = input.declared
+  const saidText = [input.finalText, declared?.summary ?? '', ...(declared?.findings ?? []), ...(declared?.unresolved ?? []), declared?.recommendedNextAction ?? ''].filter(Boolean).join('\n')
+  const payloads = await observedPayloadsOf(input.agentId, { text: saidText, ...(input.permission === undefined ? {} : { permission: input.permission }) })
   const summary = declared?.summary === undefined ? '' : said(declared.summary, DECLARED_SUMMARY_CLIP)
   const next = declared?.recommendedNextAction === undefined ? '' : said(declared.recommendedNextAction, DECLARED_ITEM_CLIP)
   const refs = evidenceFor(owner).filter(r => r.origin === 'observed' && r.state === 'present').slice(-16).map(r => `mercury://evidence/${r.id}`)
