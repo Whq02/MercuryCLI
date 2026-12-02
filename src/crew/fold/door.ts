@@ -14,7 +14,7 @@ export { sessionLeaseDoor } from './leases.js'
 
 type FoldSettings = { auto: boolean; verifyCmd: string | undefined; verifyTimeoutMs: number; autoReconcile: boolean; batchSize: number | undefined }
 
-export function foldSettings(): FoldSettings {
+function foldSettings(): FoldSettings {
   const fold = getInitialSettings().fold
   return {
     auto: fold?.auto === true,
@@ -49,7 +49,7 @@ export function foldWaitingWords(waiting: FoldWaiting): string {
   return `fold waiting${behind}, ${waiting.position} ahead`
 }
 
-export type FinishedLane = { agentId: string; worktreePath: string; completed: boolean; mergeBack?: boolean; leases?: readonly string[]; name?: string }
+type FinishedLane = { agentId: string; worktreePath: string; completed: boolean; mergeBack?: boolean; leases?: readonly string[]; name?: string }
 
 export async function foldFinishedLane(lane: FinishedLane, ports: FoldPorts = {}): Promise<FoldVerdict | null> {
   if (!lane.completed || !foldAsked(lane.mergeBack)) return null

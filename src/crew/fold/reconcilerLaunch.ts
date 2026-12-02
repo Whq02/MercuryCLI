@@ -3,7 +3,7 @@ import { CREWMATE_TOOL_NAME } from '../../tools/kit/names/crewmate.js'
 import type { CanUseToolFn, ToolUseContext } from '../../tools/kit/tool.js'
 import type { FoldPorts, ReconcileRequest } from './contracts.js'
 
-export function reconcilerBrief(request: ReconcileRequest): string {
+function reconcilerBrief(request: ReconcileRequest): string {
   return [
     `Reconcile one merge conflict. The worktree ${request.worktreePath} holds lane ${request.laneId} with ${request.target} merged in and stopped at the conflict.`,
     `Conflicted files, the only files you may change: ${request.paths.join(', ')}.`,

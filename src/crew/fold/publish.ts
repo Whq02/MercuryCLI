@@ -20,9 +20,9 @@ const OPERATIONS: ReadonlyArray<[string, string]> = [
   ['BISECT_LOG', 'a bisect'],
 ]
 
-export type PublishOutcome = { landed: true } | { moved: true } | { refused: FoldReason; paths: string[]; words: string }
+type PublishOutcome = { landed: true } | { moved: true } | { refused: FoldReason; paths: string[]; words: string }
 
-export type PublishRun = {
+type PublishRun = {
   repository: string
   commonDir: string
   laneId: string

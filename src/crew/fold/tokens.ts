@@ -7,7 +7,7 @@ function counted(text: string): Map<string, number> {
   return counts
 }
 
-export type TokenFaults = { dropped: string[]; returned: string[] }
+type TokenFaults = { dropped: string[]; returned: string[] }
 
 export function tokenFaults(sides: { base: string; ours: string; theirs: string; merged: string }): TokenFaults {
   const [base, ours, theirs, merged] = [counted(sides.base), counted(sides.ours), counted(sides.theirs), counted(sides.merged)]

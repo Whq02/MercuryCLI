@@ -1,9 +1,9 @@
 import type { FoldPorts, FoldStage } from './contracts.js'
 import { commitTree, mergeBaseOf, mergeTrees, treeWithResolutions, type Conflict } from './git.js'
 
-export type Candidate = { commit: string; stage: FoldStage; baseSha: string }
+type Candidate = { commit: string; stage: FoldStage; baseSha: string }
 export type Blocked = { blocked: Conflict[]; baseSha: string | null }
-export type NothingToLand = { nothing: true; baseSha: string }
+type NothingToLand = { nothing: true; baseSha: string }
 
 type Rungs = { repository: string; commonDir: string; laneId: string; target: string; targetHead: string; laneTip: string }
 

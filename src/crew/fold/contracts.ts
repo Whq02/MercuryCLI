@@ -24,7 +24,7 @@ export type FoldReason = NonNullable<FoldFacts['reason']>
 export type FoldStage = NonNullable<FoldFacts['stage']>
 export type FoldVerification = FoldFacts['verification']
 
-export const LANE_BRANCH_PREFIX = 'mercury/lane/'
+const LANE_BRANCH_PREFIX = 'mercury/lane/'
 export const DEFAULT_VERIFY_LIMIT_MS = 30 * 60 * 1000
 
 export type FoldRequest = {
@@ -52,8 +52,8 @@ export type ReconcileRequest = {
   verifyCmd?: string
 }
 
-export type StructuralFile = { path: string; base: string | null; ours: string | null; theirs: string | null }
-export type StructuralAnswer = { outcome: 'PROVEN' | 'VERIFIED'; blob: string }
+type StructuralFile = { path: string; base: string | null; ours: string | null; theirs: string | null }
+type StructuralAnswer = { outcome: 'PROVEN' | 'VERIFIED'; blob: string }
 
 export type LeaseDoor = {
   outside(root: string, leases: readonly string[], paths: readonly string[]): string[]

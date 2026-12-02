@@ -3,8 +3,8 @@ import { isMercuryEphemeralLanePath } from '../../platform/git/worktree/delta.js
 import { laneBranchOf } from './contracts.js'
 import { branchHead, commitOf, commitTree, forgetMerge, isAncestor, mergeHeads, moveRef, parentsOf, snapshotWorktree, treeOf, unmergedPaths, type WorktreeFacts } from './git.js'
 
-export type Captured = { laneTip: string; whole: string }
-export type CaptureRefusal = { reason: 'conflicts' | 'lane_unreadable'; paths: string[]; words: string }
+type Captured = { laneTip: string; whole: string }
+type CaptureRefusal = { reason: 'conflicts' | 'lane_unreadable'; paths: string[]; words: string }
 
 async function sameCapture(facts: WorktreeFacts, held: string | null, tree: string, parents: readonly string[]): Promise<boolean> {
   if (held === null) return false

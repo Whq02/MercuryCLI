@@ -8,7 +8,7 @@ import { blobText, changesBetween, commitOf, commitTree, forgetMerge, mergeHeads
 import { tokenFaults } from './tokens.js'
 
 export type LiveConflict = { path: string; regions: number }
-export type Reconciled = { commit: string } | { failed: string; paths: string[] }
+type Reconciled = { commit: string } | { failed: string; paths: string[] }
 
 async function textAt(root: string, path: string): Promise<string | null> {
   try {

@@ -28,7 +28,7 @@ export type PublishFacts = {
   installed?: string
 }
 
-export type LaneState = { whole: string; keptIndex: string }
+type LaneState = { whole: string; keptIndex: string }
 
 export type FoldRecord = {
   request: FoldRequest & { worktreePath: string }

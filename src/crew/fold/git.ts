@@ -18,10 +18,10 @@ const PATHS_PER_CALL = 400
 const ABSENT_MODE = '000000'
 const USAGE_EXIT = 129
 
-export type GitAnswer = { code: number; stdout: string; stderr: string }
+type GitAnswer = { code: number; stdout: string; stderr: string }
 type GitCall = { index?: string; input?: string; env?: NodeJS.ProcessEnv }
 
-export class GitRefusal extends Error {
+class GitRefusal extends Error {
   constructor(
     words: string,
     readonly answer: GitAnswer,
@@ -33,7 +33,7 @@ export class GitRefusal extends Error {
 const firstLine = (text: string): string => text.trim().split('\n')[0] ?? ''
 const records = (text: string): string[] => text.split('\0').filter(record => record !== '')
 
-export async function git(cwd: string, args: string[], call: GitCall = {}): Promise<GitAnswer> {
+async function git(cwd: string, args: string[], call: GitCall = {}): Promise<GitAnswer> {
   const result = await execFileNoThrowWithCwd(gitExe(), args, {
     cwd,
     maxBuffer: OUTPUT_LIMIT_BYTES,
@@ -44,7 +44,7 @@ export async function git(cwd: string, args: string[], call: GitCall = {}): Prom
   return { code: result.code, stdout: result.stdout, stderr: result.stderr }
 }
 
-export async function gitSaid(cwd: string, args: string[], call: GitCall = {}): Promise<string> {
+async function gitSaid(cwd: string, args: string[], call: GitCall = {}): Promise<string> {
   const answer = await git(cwd, args, call)
   if (answer.code !== 0) throw new GitRefusal(`git ${args.find(word => !word.startsWith('-') && !word.includes('=')) ?? args[0]} exited ${answer.code}: ${firstLine(answer.stderr) || firstLine(answer.stdout) || 'it said nothing'}`, answer)
   return answer.stdout
@@ -148,16 +148,12 @@ export async function checkoutOfBranch(cwd: string, branch: string): Promise<str
   return parseWorktreeList(listed).find(worktree => worktree.branch === branch)?.path ?? null
 }
 
-export async function worktreePaths(cwd: string): Promise<string[]> {
-  return parseWorktreeList(await gitSaid(cwd, ['worktree', 'list', '--porcelain'])).map(worktree => worktree.path)
-}
-
 export async function unmergedPaths(cwd: string, index?: string): Promise<string[]> {
   const listed = await gitSaid(cwd, ['ls-files', '--unmerged', '-z'], index !== undefined ? { index } : {})
   return [...new Set(records(listed).map(record => record.slice(record.indexOf('\t') + 1)))]
 }
 
-export type Snapshot = { tree: string; whole: string; nested: string[] }
+type Snapshot = { tree: string; whole: string; nested: string[] }
 
 type IndexEntry = { mode: string; blob: string }
 
@@ -231,7 +227,7 @@ export async function forgetMerge(facts: WorktreeFacts): Promise<void> {
 }
 
 export type Conflict = { path: string; base: string | null; ours: string | null; theirs: string | null; mode: string }
-export type MergedTree = { tree: string; textual: boolean } | { conflicts: Conflict[]; tree: string | null }
+type MergedTree = { tree: string; textual: boolean } | { conflicts: Conflict[]; tree: string | null }
 
 function conflictsOf(staged: readonly string[]): Conflict[] {
   const byPath = new Map<string, Conflict>()
@@ -360,7 +356,7 @@ export async function restoreFromIndex(checkout: string, index: string, paths: r
   await gitSaid(checkout, ['checkout-index', '--force', '-z', '--stdin'], { index, input: `${paths.join('\0')}\0` })
 }
 
-export type DirtyPath = { path: string; untracked: boolean }
+type DirtyPath = { path: string; untracked: boolean }
 
 export async function dirtyPaths(checkout: string): Promise<DirtyPath[]> {
   const listed = records(await gitSaid(checkout, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']))

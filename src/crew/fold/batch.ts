@@ -2,7 +2,7 @@ import type { FoldPorts, FoldStage } from './contracts.js'
 import { climb } from './ladder.js'
 import type { FoldRecord, FoldStore, StoredLane } from './store.js'
 
-export const DEFAULT_BATCH_SIZE = 5
+const DEFAULT_BATCH_SIZE = 5
 
 export type Link = { seq: number; laneId: string; laneTip: string; commit: string; stage: FoldStage; baseSha: string }
 
