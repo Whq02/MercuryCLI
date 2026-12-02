@@ -121,10 +121,14 @@ export function crewmateToolResultBlock(
       !output.worktreePath
     ) {
       const cited = renderCrewPayloads((envelopeFor(output)?.payloads ?? []).filter(payload => payload.kind === 'cited_source'))
+      if (cited !== '') blocks.push({ type: 'text' as const, text: cited })
+      if (output.structured?.data !== undefined && output.agentId !== undefined) {
+        blocks.push({ type: 'text' as const, text: `Typed result: mercury://agent/${output.agentId}/<json-pointer> reads one field of it.` })
+      }
       return {
         type: 'tool_result' as const,
         tool_use_id: toolUseID,
-        content: cited === '' ? blocks : [...blocks, { type: 'text' as const, text: cited }],
+        content: blocks,
       }
     }
     const trailerParts = [continuationHint(String(output.agentId ?? ''))]
