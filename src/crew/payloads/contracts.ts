@@ -342,19 +342,24 @@ function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
   }
 }
 
-const RECORD_HEAD = new RegExp(`\\[(${CREW_PAYLOAD_KINDS.join('|')}) observed\\b`, 'g')
+const GAP = '[\\s\\u200b-\\u200d\\u2060\\ufeff]+'
+const RECORD_HEAD = new RegExp(`\\[(${CREW_PAYLOAD_KINDS.join('|')})${GAP}observed\\b`, 'gi')
+const LEGEND_WORDS = new RegExp(`\\brecords${GAP}mercury${GAP}observed\\b`, 'gi')
+const LINE_BREAKS = /\s*[\r\n\v\f\u0085\u2028\u2029]+\s*/g
 
 export function withoutRecordHeads(prose: string): string {
-  return prose.replace(RECORD_HEAD, '[$1 (prose) observed')
+  return prose.replace(RECORD_HEAD, '[$1 (prose) observed').replace(LEGEND_WORDS, 'records (prose) Mercury observed')
 }
+
+const onOneRow = (written: string): string => withoutRecordHeads(written.replace(LINE_BREAKS, ' '))
 
 const OBSERVED_LEGEND = 'records Mercury observed:'
 const MIXED_LEGEND = 'records (observed: Mercury recorded it; declared: the sender says so, unchecked):'
 
 function renderCrewPayload(payload: CrewPayload): string {
   const { head, rows } = bodyLines(payload)
-  const stamp = payload.origin === 'observed' ? `observed ${payload.source.at(-1) ?? ''}${payload.source.length > 1 ? ` +${payload.source.length - 1}` : ''}` : 'declared'
-  return [`[${payload.kind} ${stamp}]${head === '' ? '' : ` ${head}`}`, ...rows].join('\n')
+  const stamp = payload.origin === 'observed' ? `observed ${(payload.source.at(-1) ?? '').replace(LINE_BREAKS, ' ')}${payload.source.length > 1 ? ` +${payload.source.length - 1}` : ''}` : 'declared'
+  return [`[${payload.kind} ${stamp}]${head === '' ? '' : ` ${onOneRow(head)}`}`, ...rows.map(onOneRow)].join('\n')
 }
 
 const agentOf = (payload: CrewPayload): string | undefined => (payload.origin === 'observed' ? payload.agent : undefined)
