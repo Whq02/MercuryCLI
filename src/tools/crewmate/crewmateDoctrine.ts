@@ -11,16 +11,6 @@ import { MERCURY_SCOUT_AGENT } from './built-in/mercuryScoutAgent.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-const FIXED_OUTPUT_AGENT_TYPES = new Set<string>(
-  [MERCURY_SCOUT_AGENT]
-    .filter(d => d.fixedOutputContract)
-    .map(d => d.agentType),
-)
-
-export function isFixedOutputAgent(def: Pick<AgentDefinition, 'agentType'>): boolean {
-  return FIXED_OUTPUT_AGENT_TYPES.has(def.agentType)
-}
-
 const crewmateDoctrineFor = (seat: MercuryCrewmateSeat): string => `<subagent-doctrine>\n${mercuryCrewmateContract(seat)}\n</subagent-doctrine>`
 
 export function crewmateFanoutCap(): number | null {

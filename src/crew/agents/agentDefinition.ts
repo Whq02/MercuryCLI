@@ -46,7 +46,6 @@ type BaseAgentDefinition = {
   memory?: AgentMemoryScope
   isolation?: 'worktree' | 'remote'
   omitProjectInstructions?: boolean
-  fixedOutputContract?: boolean
   operatorOverride?: AgentOverrideProvenance
   disabled?: boolean
 }

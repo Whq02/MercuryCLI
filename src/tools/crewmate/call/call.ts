@@ -1,6 +1,6 @@
 import { getCwdState } from '../../../boot/process-state/processState.js'
 import { enhanceSystemPromptWithEnvDetails } from '../../../engine/system-prompt/defaultSystemPrompt.js'
-import { crewmateFanoutCap, buildCrewmateMercurySectionsWithOutcome, crewmateMemoryLoadNote, isFixedOutputAgent } from '../crewmateDoctrine.js'
+import { crewmateFanoutCap, buildCrewmateMercurySectionsWithOutcome, crewmateMemoryLoadNote } from '../crewmateDoctrine.js'
 import type { MercuryCrewmateSeat } from '../../../engine/system-prompt/mercuryContract.js'
 import { evaluateLaunchAuthority } from '../../../daemon/switchboard/launchAuthority.js'
 import { enqueueCrewmateReceiptRow, registerCrewmateName, registerAsyncCrewmate, setCrewmatePendingAsks, setCrewmateWaitLine } from '../../../engine/tasks/local-agent/crewmateTask.js'
@@ -410,7 +410,7 @@ export async function crewmateToolCall(
 
 function structuredOutputSpecOf(input: CrewmateToolInput, definition: AgentDefinition, rosterSize: number): StructuredContract | undefined {
   const contract = resolveStructuredContract(input, definition)
-  if (contract.source === 'built-in' && (isFixedOutputAgent(definition) || rosterSize === 0)) return undefined
+  if (contract.source === 'built-in' && rosterSize === 0) return undefined
   const bound = getSchemaBoundStructuredOutputTool(contract.schema)
   if (!bound.ok) {
     const named = contract.source === 'agent-definition' ? `outputSchema of crewmate type '${definition.agentType}'` : 'output_schema'
