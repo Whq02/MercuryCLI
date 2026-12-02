@@ -145,8 +145,8 @@ try {
   _setBeforeRenameHookForProofs(null)
   const elapsed = performance.now() - startedAt
   const finalBytes = world.get('hooked/file.ts')
-  check('the commit reached its rename step and the take was attempted inside it', fired > 0 && granted !== null, `the before-rename hook fired ${fired} time(s)`)
-  check('a lease granted before the rename stops the rename: the file keeps its bytes and the result names the holder', granted === true ? hooked.isError && finalBytes.includes("'base'") && names(hooked, 'hooked/').length === 0 : !hooked.isError && finalBytes.includes("'written'"), `the take was ${granted === true ? 'granted' : 'not granted'} inside the commit, the file ended as ${JSON.stringify(finalBytes)}, and the write answered: ${hooked.text.slice(0, 240)}`)
+  check('the commit reached its rename step and the take succeeded inside it', fired > 0 && granted === true, `the before-rename hook fired ${fired} time(s); granted=${String(granted)}`)
+  check('a lease granted before the rename stops the rename: the file keeps its bytes and the result names the holder', granted === true && hooked.isError && finalBytes.includes("'base'") && names(hooked, 'hooked/').length === 0, `the take was ${granted === true ? 'granted' : 'not granted'} inside the commit, the file ended as ${JSON.stringify(finalBytes)}, and the write answered: ${hooked.text.slice(0, 240)}`)
   check('the two settle without stalling the process (under 3 s)', elapsed < 3000, `${Math.round(elapsed)} ms: a take that waits on the store while a commit in the same process pins it must not block the event loop for the busy timeout`)
 
   console.log('\n── every permission mode ──')
