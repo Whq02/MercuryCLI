@@ -29,7 +29,8 @@ const { KeybindingSetup } = await import(`${R}/src/screen/keys/KeybindingProvide
 const { TerminalSizeContext } = await import(`${R}/src/screen/renderer/elements/TerminalSizeContext.js`)
 const { TranscriptSwap } = await import(`${R}/src/screen/chat/CrewmateTranscript.js`)
 const { CrewmateDetailDialog } = await import(`${R}/src/screen/tasks/CrewmateDetailDialog.js`)
-const { crewmateTranscriptFile } = await import(`${R}/src/screen/tasks/useCrewmateTranscript.js`)
+const { crewmateTranscriptFile, useCrewmateTranscript } = await import(`${R}/src/screen/tasks/useCrewmateTranscript.js`)
+const { useViewedCrewmate } = await import(`${R}/src/screen/tasks/useCrewmateView.js`)
 const { createProgressTracker, updateProgressFromMessage, getProgressUpdate } = await import(`${R}/src/engine/tasks/local-agent/crewmateTask.js`)
 const { countToolUses } = await import(`${R}/src/tools/crewmate/crewmateLifecycle.js`)
 const rows = await import(`${R}/src/tools/crewmate/rows.js`)
@@ -101,7 +102,7 @@ const VARIANTS: Record<string, Variant> = SAVED_ONLY ? SAVED : { ...SAVED, ...YI
 const PROBE_CSI = /\x1b\[(?:[<>=][0-9;]*[a-zA-Z]|\?[0-9;]*\$p|\?[0-9;]*u|[0-9;]*c|6n)/g
 const WIDTH_PROBE_WRITE = /\x1b7.*\x1b\[6n/s
 const LETTERS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
-type Drawing = { lines: string[]; ink: string[]; inks: string[]; rawCallPainted?: boolean }
+type Drawing = { lines: string[]; ink: string[]; inks: string[]; rawCallPainted?: boolean; rawCallHanded?: boolean[] }
 function drawn(height: number, ansi?: string, from?: string): Drawing {
   const emu = new AnsiEmulator(W, height, true)
   if (ansi !== undefined) emu.feed(ansi.replace(/\n/g, '\r\n'))
@@ -163,8 +164,11 @@ async function crewViewWatched(variant: Variant, reentered: boolean): Promise<Dr
   writeFileSync(file, encodeSeedTranscript(reentered ? all : all.slice(0, call), hosted.sessionId))
   const row = { id: agentId, type: 'local_agent', status: 'completed', description: 'reader', agentId, agentType: 'mercury-crew', prompt: BRIEF, startTime: 1, endTime: 100, isBackgrounded: true, retain: true, messages: reentered ? all : ([] as Row[]) }
   let setState: ((update: (prev: Row) => Row) => void) | undefined
+  const handed: boolean[] = []
   const Grab = (): null => {
     setState = useSetAppState()
+    const transcript = useCrewmateTranscript(useViewedCrewmate(), 0) as { messages: Row[] } | null
+    if (transcript !== null) handed.push(transcript.messages.some(entry => entry.type === 'assistant' && (entry.message as { content: Row[] }).content.some(block => block.type === 'tool_use' && block.name === 'StructuredOutput')))
     return null
   }
   const state = { ...getDefaultAppState(), viewingCrewmateTaskId: agentId, tasks: { [agentId]: row } }
@@ -176,7 +180,7 @@ async function crewViewWatched(variant: Variant, reentered: boolean): Promise<Dr
     await waitFor(() => view.screen().includes('close note'), 3000).catch(() => undefined)
     await settle(200)
     const stdout = [...(instances as Map<{ writes?: string[] }, unknown>).keys()].find(key => Array.isArray(key.writes))!
-    return { ...drawn(30, undefined, '[you'), rawCallPainted: stdout.writes!.join('').includes('StructuredOutput') }
+    return { ...drawn(30, undefined, '[you'), rawCallPainted: stdout.writes!.join('').includes('StructuredOutput'), rawCallHanded: handed }
   } finally {
     view.unmount()
   }
