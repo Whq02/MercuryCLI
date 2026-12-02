@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { proofHome } from '../lib/hermetic.ts'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -157,7 +158,7 @@ const STOP_ASK = 'E5-stop-the-helper'
 const stopInput = { task_id: '' }
 const stopped = await makeWorld('crew-yield-edges-stop', [
   { kind: 'tool_use', name: TOOL, id: 'e5-stop-yield', input: { answer: 'accepted before the stop' }, whenSaid: STOP_BRIEF },
-  { kind: 'stream', blocks: [{ type: 'text', deltas: ['STOP', '-CLOSING', '-NEVER', '-ENDS', '-IN', '-TIME'] }], gapMs: 2500, whenSaid: STOP_BRIEF } as ScriptedTurn,
+  { kind: 'hang', deltas: ['STOP', '-CLOSING', '-NEVER', '-ENDS'], whenSaid: STOP_BRIEF },
   ...Array.from({ length: 4 }, () => ({ kind: 'text' as const, text: 'STOP-EXTRA-TURN', whenSaid: STOP_BRIEF })),
   { kind: 'tool_use', name: 'Crewmate', id: 'e5-stop-launch', input: { description: 'stopped helper', prompt: STOP_BRIEF, run_in_background: true, output_schema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false } }, whenSaid: STOP_PARENT, model: LEAD_MODEL },
   { kind: 'text', text: 'STOP-PARENT-LAUNCHED', whenSaid: STOP_PARENT, model: LEAD_MODEL },
@@ -174,8 +175,8 @@ try {
   stopInput.task_id = /agentId: (\S+)/.exec(toolResultOf(stopped, 'e5-stop-launch')?.text ?? '')?.[1] ?? ''
   stopSession.submit(STOP_ASK)
   await stopSession.waitFor('the lead stopped it', () => stopSession.stdout().includes('STOP-PARENT-STOPPED'))
-  await new Promise(resolve => setTimeout(resolve, 1500))
   const stopProjects = join(stopped.config, 'projects')
+  await stopSession.waitFor('the stopped helper\'s result file is written', () => findFiles(stopProjects, `${stopInput.task_id}.json`).length > 0, 30_000).catch(() => undefined)
   const stopFile = findFiles(stopProjects, `${stopInput.task_id}.json`)[0]
   const record = stopFile !== undefined && existsSync(stopFile) ? (JSON.parse(readFileSync(stopFile, 'utf8')) as { status?: unknown; run?: { ended?: unknown } }) : null
   check('a run stopped after its accepted call: the result is valid and the file says the run was stopped', toolResultOf(stopped, 'e5-stop-call')?.isError === false && record?.status === 'valid' && record.run?.ended === 'stopped', `stop: ${JSON.stringify(toolResultOf(stopped, 'e5-stop-call'))?.slice(0, 200)}; file: ${JSON.stringify(record)?.slice(0, 300)} — CrewmateResultFile in src/tools/crewmate/resultFile.ts must say how the run ended beside the result's status`)
@@ -195,7 +196,15 @@ const leadTurnsOf = (scene: typeof KEPT, input: Record<string, unknown>): Script
   { kind: 'tool_use', name: 'ResumeCrewmate', id: `${scene.name}-resume`, input: { to: scene.name, message: `${scene.name}-SECOND-ASK` }, whenSaid: scene.resume, model: LEAD_MODEL },
   { kind: 'text', text: `${scene.name}-PARENT-RESUMED`, whenSaid: scene.resume, model: LEAD_MODEL },
 ]
+const MISS = { brief: 'E5-miss-child-brief', parent: 'E5-miss-parent-ask', resume: 'E5-miss-resume-ask', name: 'misser' }
+const BAD = { brief: 'E5-bad-child-brief', parent: 'E5-bad-parent-ask', resume: 'E5-bad-resume-ask', name: 'badder' }
+const FORCING_MODEL = 'claude-opus-4-6'
 const kept = await makeWorld('crew-yield-edges-kept', [
+  ...Array.from({ length: 5 }, () => ({ kind: 'text' as const, text: 'MISS-PROSE-AND-NO-CALL', whenSaid: MISS.brief })),
+  ...Array.from({ length: 3 }, (_, at) => [{ ...call(`e5-bad-yield-${at}`, { wrong: at }), whenSaid: BAD.brief } as ScriptedTurn, { kind: 'text' as const, text: 'BAD-PROSE-AFTER-A-REFUSED-CALL', whenSaid: BAD.brief }]).flat(),
+  ...Array.from({ length: 3 }, () => ({ kind: 'text' as const, text: 'BAD-SPARE-PROSE', whenSaid: BAD.brief })),
+  ...leadTurnsOf(MISS, { output_schema: ANSWER_SCHEMA }),
+  ...leadTurnsOf(BAD, { output_schema: ANSWER_SCHEMA, model: FORCING_MODEL }),
   { ...call('e5-kept-yield', outcome('KEPT-FIRST-OUTCOME'), 'KEPT-FIRST-REPORT'), whenSaid: KEPT.brief } as ScriptedTurn,
   ...Array.from({ length: 3 }, () => ({ kind: 'text' as const, text: 'KEPT-SECOND-PROSE', whenSaid: KEPT.brief })),
   { ...call('e5-keptx-yield', { answer: 'KEPTX-FIRST-ANSWER' }, 'KEPTX-FIRST-REPORT'), whenSaid: KEPTX.brief } as ScriptedTurn,
@@ -207,8 +216,7 @@ const kept = await makeWorld('crew-yield-edges-kept', [
 ], { repairAsks: 'script' })
 const keptSession = bootLead(kept, ['--sovereign', '--session-id', randomUUID()], ['Crewmate', 'ResumeCrewmate'])
 try {
-  console.log('\n── a later run that ends with no accepted call keeps the last accepted outcome ──')
-  type Kept = { status?: unknown; data?: Record<string, unknown>; issues?: unknown; acceptedAt?: unknown; settledAt?: unknown; run?: { ended?: unknown; yielded?: unknown; issues?: unknown } }
+  type Kept = { status?: unknown; data?: Record<string, unknown>; issues?: unknown; acceptedAt?: unknown; settledAt?: unknown; repair?: { turns?: unknown; finalTurn?: { forced?: unknown; why?: unknown } }; run?: { ended?: unknown; yielded?: unknown; issues?: unknown } }
   const keptProjects = join(kept.config, 'projects')
   const fileOf = (scene: typeof KEPT): Kept | null => {
     for (const file of existsSync(keptProjects) ? (readdirSync(keptProjects, { recursive: true }) as string[]) : []) {
@@ -220,6 +228,27 @@ try {
     return null
   }
   const FILE = 'publishCrewmateResult in src/tools/crewmate/run/repair.ts writes the file from the latest run alone; it must keep the last accepted outcome with acceptedAt and say under run how the latest run ended and what it yielded (CrewmateResultFile in src/tools/crewmate/resultFile.ts)'
+
+  console.log('\n── a first run that ends with no accepted call says so at the top of the file ──')
+  const FIRST = 'publishCrewmateResult in src/tools/crewmate/run/repair.ts: with no accepted outcome to keep, the file\'s top-level status is what the run yielded (missing: no call; invalid: the last call failed its schema, with its issues), and repair says how many repair turns were spent and whether the last one was forced (followUpRowOf sets it, the road reports through onToolChoiceSettled); a model that cannot be forced gets the tool choice its plain turns carry (the auto shape in src/models/roads/anthropic/stream-core/wireParams.ts)'
+  type Wire = { body: { tool_choice?: { type?: string; name?: string } } }
+  const forcedOn = (request: Wire | undefined): boolean => request?.body.tool_choice?.type === 'tool' && request.body.tool_choice.name === TOOL
+  for (const scene of [MISS, BAD]) {
+    keptSession.submit(scene.parent)
+    await keptSession.waitFor(`the lead saw the run of ${scene.name}`, () => keptSession.stdout().includes(`${scene.name}-PARENT-SAW-ONE`))
+  }
+  const missRequests = childBodies(kept, { opening: MISS.brief, parent: MISS.parent }) as Wire[]
+  const missFile = fileOf(MISS)
+  const missResult = toolResultOf(kept, `${MISS.name}-launch`)
+  check('a helper held to a schema that never calls it: after its two repair turns the file says missing at its top, with no data and no acceptedAt', missRequests.length === 3 && missFile?.status === 'missing' && missFile.data === undefined && missFile.acceptedAt === undefined && missFile.issues === undefined && missFile.repair?.turns === 2 && missFile.run?.ended === 'completed' && missFile.run.yielded === 'missing', `the helper made ${missRequests.length} request(s); file: ${JSON.stringify(missFile)?.slice(0, 500)} — ${FIRST}`)
+  check('and the launch fails: an explicit schema is strict by default', missResult !== null && (missResult.isError || /\bfailed\b/i.test(missResult.text)), `${JSON.stringify(missResult)?.slice(0, 300)} — ${FIRST}`)
+  check(`on ${LEAD_MODEL}, which rejects a forced tool choice, the last repair turn carried the tool choice its other turns did, and the file says so and why`, missRequests.length === 3 && new Set(missRequests.map(request => JSON.stringify(request.body.tool_choice))).size === 1 && !missRequests.some(forcedOn) && missFile?.repair?.finalTurn?.forced === false && /forced tool choice/.test(String(missFile.repair.finalTurn.why)), `tool_choice per request: ${missRequests.map(request => JSON.stringify(request.body.tool_choice)).join(' ')}; repair: ${JSON.stringify(missFile?.repair)} — ${FIRST}`)
+  const badRequests = childBodies(kept, { opening: BAD.brief, parent: BAD.parent }) as Wire[]
+  const badFile = fileOf(BAD)
+  check('a helper whose every call fails its schema: the file says invalid at its top and carries the schema\'s issues, with no data and no acceptedAt', badRequests.length === 6 && badFile?.status === 'invalid' && typeof badFile.issues === 'string' && badFile.issues !== '' && badFile.data === undefined && badFile.acceptedAt === undefined && badFile.repair?.turns === 2 && badFile.run?.ended === 'completed' && badFile.run.yielded === 'invalid', `the helper made ${badRequests.length} request(s); file: ${JSON.stringify(badFile)?.slice(0, 500)} — ${FIRST}`)
+  const lastRepair = badRequests[4]
+  check(`on ${FORCING_MODEL} the file says whether the last repair turn was forced, and it agrees with what that request carried`, badRequests.length === 6 && typeof badFile?.repair?.finalTurn?.forced === 'boolean' && badFile.repair.finalTurn.forced === forcedOn(lastRepair) && badRequests.every((request, at) => at === 4 || !forcedOn(request)) && (badFile.repair.finalTurn.forced || typeof badFile.repair.finalTurn.why === 'string'), `tool_choice per request: ${badRequests.map(request => JSON.stringify(request.body.tool_choice)).join(' ')}; repair: ${JSON.stringify(badFile?.repair)} — ${FIRST}`)
+  console.log('\n── a later run that ends with no accepted call keeps the last accepted outcome ──')
   for (const scene of [KEPT, KEPTX]) {
     keptSession.submit(scene.parent)
     await keptSession.waitFor(`the lead saw the first run of ${scene.name}`, () => keptSession.stdout().includes(`${scene.name}-PARENT-SAW-ONE`))
@@ -298,11 +327,8 @@ console.log('\n── a road-minted note is not the helper\'s words ──')
   check('a response a Claude model answered under a GPT launch is that road\'s own words: the helper settles on them', openExplicit(byClaude, [accepted('m2-yield')]) === 'COMMENTARY-BESIDE-THE-CALL', `the answer was ${JSON.stringify(openExplicit(byClaude, [accepted('m2-yield')]))} — ${ANSWERED}`)
 
   console.log('\n── a road that can carry a later message only inside the call\'s result does not settle on a call ──')
-  const home = process.env.MERCURY_CONFIG_DIR!
   for (const name of ['GOOGLE_API_KEY', 'GEMINI_API_KEY']) delete process.env[name]
-  const { mkdirSync } = await import('node:fs')
-  mkdirSync(home, { recursive: true })
-  writeFileSync(join(home, '.gemini-auth.json'), JSON.stringify({ version: 1, preferredSource: 'plan', plan: { tokens: { accessToken: 'ya29.plan-fixture', refreshToken: '1//refresh-fixture', accessTokenExpiresAtMs: Date.now() + 3_600_000 }, projectId: 'project-fixture-123', tier: { paid: { id: 'g1-ultra-tier', name: 'Google AI Ultra' } }, tierReadAtMs: Date.now() } }))
+  writeFileSync(join(proofHome, '.gemini-auth.json'), JSON.stringify({ version: 1, preferredSource: 'plan', plan: { tokens: { accessToken: 'ya29.plan-fixture', refreshToken: '1//refresh-fixture', accessTokenExpiresAtMs: Date.now() + 3_600_000 }, projectId: 'project-fixture-123', tier: { paid: { id: 'g1-ultra-tier', name: 'Google AI Ultra' } }, tierReadAtMs: Date.now() } }))
   const planLaunch = settledAnswerField({ source: 'built-in' }, { turns: 0 }, 'gemini-3-pro').settledAnswer
   const worded = (id: string): Message[] => [row(id, { type: 'text', text: 'PLAN-ROAD-WORDS', citations: null }), row(id, { type: 'tool_use', id: `${id}-yield`, name: TOOL, input: outcome('PLAN-ROAD-SUMMARY') })]
   check('on the Gemini plan road no helper settles on its call: the closing request is paid', planLaunch !== undefined && planLaunch(worded('g1'), [accepted('g1-yield')]) === undefined, `${planLaunch === undefined ? 'the field is not set, so a response another road answers could never settle' : `the answer was ${JSON.stringify(planLaunch(worded('g1'), [accepted('g1-yield')]))}`} — the settlesOnCall cell of the gemini row in src/models/roads/toolRules.ts, read per response; ${ANSWERED}`)

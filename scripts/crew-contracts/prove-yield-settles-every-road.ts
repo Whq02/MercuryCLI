@@ -1,13 +1,11 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
-import { mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { proofHome as HOME } from '../lib/hermetic.ts'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
-const HOME = mkdtempSync(join(tmpdir(), 'yield-every-road-'))
-process.env.MERCURY_CONFIG_DIR = HOME
 process.env.MERCURY_HOME = HOME
 process.env.MERCURY_DAEMON_DIR = join(HOME, 'daemon')
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
@@ -55,6 +53,12 @@ const { CREWMATE_OUTCOME_SCHEMA } = await import('../../src/tools/structured-out
 await import('../../src/tools/crewmate/CrewmateTool.tsx')
 const { settledAnswerField, ownTextOf } = await import('../../src/tools/crewmate/structuredResult.ts')
 const { finalizeCrewmateTool } = await import('../../src/tools/crewmate/crewmateLifecycle.ts')
+const { followUpRowOf, publishCrewmateResult } = await import('../../src/tools/crewmate/run/repair.ts')
+const { callModelOf, unarmedCrewmateRun } = await import('../../src/tools/crewmate/run/watch.ts')
+const { readCrewmateResultFile } = await import('../../src/tools/crewmate/resultFile.ts')
+const { productionDeps } = await import('../../src/engine/turn-entry/turnLoopDeps.ts')
+const { createAssistantMessage } = await import('../../src/engine/messages/messages.ts')
+const { asAgentId } = await import('../../src/sessions/transcripts/ids.ts')
 import type { AssistantMessage, Message } from '../../src/engine/message-shapes/message.ts'
 
 type Row = Record<string, unknown>
@@ -134,18 +138,27 @@ const anthropicFrames = (model: string, stop: string): string[] => {
 }
 
 let wire: { chat: string; responses: 'response.completed' | 'response.incomplete'; gemini: string; phase?: 'commentary' | 'final_answer'; silent: boolean; catalogue: 'listed' | 'down' } = { chat: 'tool_calls', responses: 'response.completed', gemini: 'STOP', silent: false, catalogue: 'listed' }
+const sent: Row[] = []
+const noteSent = async (input: unknown, init?: RequestInit): Promise<void> => {
+  const text = input instanceof Request ? await input.clone().text() : typeof init?.body === 'string' ? init.body : ''
+  if (text.startsWith('{')) sent.push(JSON.parse(text) as Row)
+}
 const realFetch = globalThis.fetch
 globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input)
   if (url.startsWith('http://127.0.0.1:')) return realFetch(input as never, init)
-  if (url.includes(':streamGenerateContent')) return sse(geminiFrames(wire.gemini))
+  if (url.includes(':streamGenerateContent')) {
+    await noteSent(input, init)
+    return sse(geminiFrames(wire.gemini))
+  }
   if (url.includes('/models')) {
     if (wire.catalogue === 'down') return Response.json({ error: { message: 'the catalogue is down' } }, { status: 503 })
-    const id = url.includes('openai.fixture') ? 'gpt-5.6-sol' : url.includes('moonshot.fixture') ? 'kimi-k3' : url.includes('zai.fixture') ? 'glm-5.3' : 'gemini-4-argon'
-    return Response.json({ data: [{ id, supported_reasoning_levels: ['low', 'medium', 'high'], visibility: 'list', supported_in_api: true }] })
+    const ids = url.includes('openai.fixture') ? ['gpt-5.6-sol'] : url.includes('moonshot.fixture') ? ['kimi-k3', 'kimi-k2.6'] : url.includes('zai.fixture') ? ['glm-5.3'] : ['gemini-4-argon']
+    return Response.json({ data: ids.map(id => ({ id, supported_reasoning_levels: ['low', 'medium', 'high'], visibility: 'list', supported_in_api: true })) })
   }
   if ((init?.method ?? 'GET').toUpperCase() !== 'POST') return Response.json({})
   const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Row) : {}
+  if (url.endsWith('/responses') || url.includes('/chat/completions')) await noteSent(input, init)
   if (url.endsWith('/responses')) return sse(responsesFrames(wire.responses, { silent: wire.silent, ...(wire.phase !== undefined ? { phase: wire.phase } : {}) }))
   if (url.includes('/chat/completions')) return sse(chatFrames(String(body.model ?? 'm'), wire.chat, wire.silent))
   return Response.json({ error: 'unexpected fixture url' }, { status: 404 })
@@ -181,7 +194,7 @@ const acceptedRow = (id: string): Message => ({ type: 'user', uuid: randomUUID()
 const reportOf = (rows: AssistantMessage[], model: string, source: 'built-in' | 'dispatch' = 'built-in'): string =>
   finalizeCrewmateTool([user('brief'), ...rows, acceptedRow(callsOf(rows)[0]?.id ?? 'no-call')], 'a-road-report', { prompt: 'p', resolvedAgentModel: model, isBuiltInAgent: true, startTime: Date.now() - 50, agentType: 'mercury-crew', isAsync: false, structuredSpec: { mode: 'permissive', source } }).content.map(block => block.text).join('\n')
 
-type Road = { name: string; model: string; clean: () => AsyncGenerator<unknown>; cuts: Array<{ words: string; make: () => AsyncGenerator<unknown> }> }
+type Road = { name: string; model: string; clean: () => AsyncGenerator<unknown>; cuts: Array<{ words: string; note: boolean; make: () => AsyncGenerator<unknown> }> }
 const anthropic = (stop: string): AsyncGenerator<unknown> => {
   const model = 'claude-opus-4-6'
   const call = paramsFor(model)
@@ -204,12 +217,13 @@ const gemini = (finish: string): AsyncGenerator<unknown> => {
   return geminiCallModel(paramsFor('gemini-4-argon') as never) as AsyncGenerator<unknown>
 }
 const ROADS: Road[] = [
-  { name: 'Anthropic', model: 'claude-opus-4-6', clean: () => anthropic('tool_use'), cuts: [{ words: 'stop reason max_tokens', make: () => anthropic('max_tokens') }, { words: 'stop reason refusal', make: () => anthropic('refusal') }] },
-  { name: 'OpenAI Responses', model: 'gpt-5.6-sol', clean: () => openai('response.completed'), cuts: [{ words: 'response.incomplete at max_output_tokens', make: () => openai('response.incomplete') }] },
-  { name: 'compat chat (Kimi lane)', model: 'kimi-k3', clean: () => chat('compat', 'tool_calls'), cuts: [{ words: 'finish_reason length', make: () => chat('compat', 'length') }, { words: 'an unmapped finish_reason', make: () => chat('compat', 'paused_for_review') }, { words: 'finish_reason content_filter', make: () => chat('compat', 'content_filter') }] },
-  { name: 'Z.AI', model: 'glm-5.3', clean: () => chat('zai', 'tool_calls'), cuts: [{ words: 'finish_reason length', make: () => chat('zai', 'length') }, { words: 'finish_reason sensitive', make: () => chat('zai', 'sensitive') }, { words: 'an unmapped finish_reason', make: () => chat('zai', 'paused_for_review') }] },
-  { name: 'Gemini', model: 'gemini-4-argon', clean: () => gemini('STOP'), cuts: [{ words: 'finishReason MAX_TOKENS', make: () => gemini('MAX_TOKENS') }] },
+  { name: 'Anthropic', model: 'claude-opus-4-6', clean: () => anthropic('tool_use'), cuts: [{ words: 'stop reason max_tokens', note: false, make: () => anthropic('max_tokens') }, { words: 'stop reason refusal', note: false, make: () => anthropic('refusal') }] },
+  { name: 'OpenAI Responses', model: 'gpt-5.6-sol', clean: () => openai('response.completed'), cuts: [{ words: 'response.incomplete at max_output_tokens', note: false, make: () => openai('response.incomplete') }] },
+  { name: 'compat chat (Kimi lane)', model: 'kimi-k3', clean: () => chat('compat', 'tool_calls'), cuts: [{ words: 'finish_reason length', note: false, make: () => chat('compat', 'length') }, { words: 'an unmapped finish_reason', note: true, make: () => chat('compat', 'paused_for_review') }, { words: 'finish_reason content_filter', note: true, make: () => chat('compat', 'content_filter') }] },
+  { name: 'Z.AI', model: 'glm-5.3', clean: () => chat('zai', 'tool_calls'), cuts: [{ words: 'finish_reason length', note: false, make: () => chat('zai', 'length') }, { words: 'finish_reason sensitive', note: true, make: () => chat('zai', 'sensitive') }, { words: 'an unmapped finish_reason', note: true, make: () => chat('zai', 'paused_for_review') }] },
+  { name: 'Gemini', model: 'gemini-4-argon', clean: () => gemini('STOP'), cuts: [{ words: 'finishReason MAX_TOKENS', note: false, make: () => gemini('MAX_TOKENS') }] },
 ]
+const ENTRY = 'each ending in ROADS (this file) says whether its lane mints a note about it: a lane that stops minting one, or starts, changes that entry in the same commit, and a minted note carries roadNote'
 
 for (const road of ROADS) {
   console.log(`\n── ${road.name} ──`)
@@ -224,7 +238,8 @@ for (const road of ROADS) {
     const went = await decide(cutRows, road.model)
     check(`${cut.words} after a whole call does not settle: the run goes on to another request`, whole && went.said === 'hand_over next_turn' && went.answer === undefined, `${whole ? '' : 'the lane dropped the call · '}${went.said} · answer ${JSON.stringify(went.answer)} · ${shape(cutRows)}`)
     const notes = notesOf(cutRows)
-    if (notes.length > 0) check('every text the lane minted about that ending is marked as the road\'s, not the helper\'s words', notes.every(row => (row as Row).roadNote === true), shape(cutRows))
+    if (cut.note) check(`the lane mints a note about ${cut.words}, and every text it minted is marked as the road's, not the helper's words`, notes.length > 0 && notes.every(row => (row as Row).roadNote === true), `${notes.length} note row(s), ${notes.filter(row => (row as Row).roadNote === true).length} marked · ${shape(cutRows)} — ${ENTRY}`)
+    else check(`the lane mints no text of its own about ${cut.words}`, notes.length === 0, `${notes.length} note row(s): ${JSON.stringify(notes.map(row => textsOf(row).map(block => (block.text ?? '').slice(0, 80))))} · ${shape(cutRows)} — ${ENTRY}`)
   }
 }
 
@@ -272,6 +287,67 @@ console.log('\n── a note a lane mints beside a silent call is not the helper
   check('and a built-in helper beside it settles on its summary alone', openBuiltIn.answer === OUTCOME.summary && reportOf(open, 'gpt-5.6-sol') === OUTCOME.summary, `answer ${JSON.stringify(openBuiltIn.answer)} · report ${JSON.stringify(reportOf(open, 'gpt-5.6-sol'))} — ${NOTED}`)
   wire = { ...wire, silent: false, catalogue: 'listed' }
   __resetOpenaiCatalogueForTest()
+}
+
+console.log('\n── the last repair turn on every road: forced where the provider can, asked plainly where it cannot, and the result file says which ──')
+{
+  const LAST = 'fix: followUpRowOf (src/tools/crewmate/run/repair.ts) arms the forced choice on the last repair turn alone, callModelOf (src/tools/crewmate/run/watch.ts) asks the road for it once, each lane settles the ask through settleToolChoice and its row of ROAD_TOOL_RULES (src/models/roads/toolRules.ts: anthropic/stream-core/wireParams.ts, openai/call-model/prepareTurn.ts, openaicompat/chat-call-model/prepare.ts, zai/zaiCallModel.ts) and reports the verdict, a lane that cannot force sends the tool choice its plain turns send (the auto shape each lane hands settleToolChoice), and publishCrewmateResult writes the verdict as repair.finalTurn beside the road'
+  type Forcing = { name: string; route: string; model: string; thinking?: boolean; lane: (call: never) => AsyncGenerator<unknown>; options?: () => Row; choiceOf?: (body: Row) => unknown; forces: { wire: unknown } | { why: RegExp } }
+  const anthropicOptions = (model: string) => (): Row => ({ fetchOverride: (async (input: unknown, init?: RequestInit) => { await noteSent(input, init); return sse(anthropicFrames(model, 'tool_use')) }) as never, maxRetries: 0, querySource: 'sdk' })
+  const FORCINGS: Forcing[] = [
+    { name: 'Anthropic, a model that takes a forced choice', route: 'anthropic', model: 'claude-opus-4-6', lane: call => anthropicCallModel(call) as AsyncGenerator<unknown>, options: anthropicOptions('claude-opus-4-6'), forces: { wire: { type: 'tool', name: TOOL } } },
+    { name: 'Anthropic, a model that rejects one', route: 'anthropic', model: 'claude-fable-5-1', lane: call => anthropicCallModel(call) as AsyncGenerator<unknown>, options: anthropicOptions('claude-fable-5-1'), forces: { why: /the model rejects a forced tool choice/ } },
+    { name: 'OpenAI Responses', route: 'openai', model: 'gpt-5.6-sol', lane: call => openaiCallModel(call) as AsyncGenerator<unknown>, forces: { wire: { type: 'function', name: TOOL } } },
+    { name: 'compat chat (Kimi lane), a model with its thinking off', route: 'moonshot', model: 'kimi-k2.6', lane: call => compatChatCallModel(moonshotLaneProfile, call) as AsyncGenerator<unknown>, forces: { wire: { type: 'function', function: { name: TOOL } } } },
+    { name: 'compat chat (Kimi lane), the same model thinking', route: 'moonshot', model: 'kimi-k2.6', thinking: true, lane: call => compatChatCallModel(moonshotLaneProfile, call) as AsyncGenerator<unknown>, forces: { why: /Kimi rejects a named tool choice while the model is thinking/ } },
+    { name: 'compat chat (Kimi lane), a model that always thinks', route: 'moonshot', model: 'kimi-k3', lane: call => compatChatCallModel(moonshotLaneProfile, call) as AsyncGenerator<unknown>, forces: { why: /Kimi rejects a named tool choice while the model is thinking/ } },
+    { name: 'Z.AI', route: 'zai', model: 'glm-5.3', lane: call => zaiCallModel(call) as AsyncGenerator<unknown>, forces: { why: /Z\.AI accepts only tool_choice auto/ } },
+    { name: 'Gemini', route: 'gemini', model: 'gemini-4-argon', lane: call => geminiCallModel(call) as AsyncGenerator<unknown>, choiceOf: body => (body.toolConfig as { functionCallingConfig?: unknown } | undefined)?.functionCallingConfig, forces: { wire: { mode: 'ANY', allowedFunctionNames: [TOOL] } } },
+  ]
+  const prose = (text: string): Message => {
+    const message = createAssistantMessage({ content: [{ type: 'text', text, citations: null }] as never }) as Message
+    Object.assign((message as { message: Record<string, unknown> }).message, { stop_reason: 'end_turn' })
+    return message
+  }
+  const contract = { schema: CREWMATE_OUTCOME_SCHEMA as Record<string, unknown>, mode: 'strict' as const, source: 'dispatch' as const }
+  for (const [at, road] of FORCINGS.entries()) {
+    wire = { chat: 'tool_calls', responses: 'response.completed', gemini: 'STOP', silent: false, catalogue: 'listed' }
+    __resetOpenaiCatalogueForTest()
+    const agentId = asAgentId(`aforce00${at}`)
+    const run = unarmedCrewmateRun()
+    const repair: { turns: number; finalTurn?: { forced: boolean; why?: string } } = { turns: 0 }
+    const rows: Message[] = [user('brief'), prose('FIRST-REPLY-WITH-NO-CALL')]
+    const followUp = (): Message | null => followUpRowOf({ agentId, lastAssistant: rows.at(-1), retriedRefusals: new Set(), model: road.model, contract, runRows: rows, swarm: false, run, repair: repair as never })
+    const first = followUp()
+    const armedEarly = run.forcedTool !== null
+    if (first !== null) rows.push(first, prose('SECOND-REPLY-WITH-NO-CALL'))
+    const second = followUp()
+    const armedLast = run.forcedTool !== null
+    if (second !== null) rows.push(second)
+    const callOf = (): Row => {
+      const call = paramsFor(road.model)
+      Object.assign(call.options as Row, road.options?.() ?? {})
+      return { ...call, messages: rows, ...(road.thinking === true ? { thinkingConfig: { type: 'adaptive' } } : {}) }
+    }
+    const choiceOf = road.choiceOf ?? ((body: Row): unknown => body.tool_choice)
+    sent.length = 0
+    await minted(road.lane(callOf() as never))
+    const plain = sent.at(-1)
+    sent.length = 0
+    const answered = await minted(callModelOf(run, { deps: { ...productionDeps(), callModel: road.lane as never }, agentId })(callOf() as never) as AsyncGenerator<unknown>)
+    const last = sent.at(-1)
+    const toolsOf = (body: Row | undefined): string => JSON.stringify(body?.tools ?? null)
+    console.log(`  ${road.name}: the last repair turn carried ${JSON.stringify(last === undefined ? null : choiceOf(last)) ?? 'no tool choice'}, a plain turn ${JSON.stringify(plain === undefined ? null : choiceOf(plain)) ?? 'no tool choice'}`)
+    check(`${road.name}: the forced choice is armed by the second repair turn, never the first`, first !== null && !armedEarly && second !== null && armedLast && repair.turns === 2 && run.forcedTool === null, `first repair row ${first === null ? 'not owed' : 'owed'}, armed after it: ${armedEarly}; second ${second === null ? 'not owed' : 'owed'}, armed after it: ${armedLast}; turns ${repair.turns}; still armed after the request: ${run.forcedTool !== null} — ${LAST}`)
+    if ('wire' in road.forces) check(`${road.name}: the last repair turn names ${TOOL} in the provider's own shape`, last !== undefined && JSON.stringify(choiceOf(last)) === JSON.stringify(road.forces.wire) && JSON.stringify(choiceOf(last)) !== JSON.stringify(plain === undefined ? null : choiceOf(plain)), `the request carried ${JSON.stringify(last === undefined ? null : choiceOf(last))}; expected ${JSON.stringify(road.forces.wire)} — ${LAST}`)
+    else check(`${road.name}: the last repair turn asks plainly, as every other turn does`, last !== undefined && plain !== undefined && JSON.stringify(choiceOf(last)) === JSON.stringify(choiceOf(plain)), `the request carried ${JSON.stringify(last === undefined ? null : choiceOf(last))}; a plain turn carries ${JSON.stringify(plain === undefined ? null : choiceOf(plain))} — ${LAST}`)
+    check(`${road.name}: the tools are the same bytes on that turn as on a plain one`, last !== undefined && plain !== undefined && toolsOf(last) !== 'null' && toolsOf(last) === toolsOf(plain), `forced ${toolsOf(last).length} bytes, plain ${toolsOf(plain).length} bytes — the forced choice may change the tool choice field and nothing in the tool roster`)
+    rows.push(...answered, acceptedRow(callsOf(answered)[0]?.id ?? 'no-call'))
+    await publishCrewmateResult({ agentId, agentType: 'mercury-crew', model: road.model, contract, runRows: rows, repair: repair as never, ended: 'completed', permission: getEmptyToolPermissionContext(), strictTool: undefined })
+    const file = (await readCrewmateResultFile(agentId)) as { status?: string; road?: { route?: string }; repair?: { turns?: number; finalTurn?: { forced?: boolean; why?: string } } } | null
+    const said = file?.repair?.finalTurn
+    check(`${road.name}: the result file says ${'wire' in road.forces ? 'the last repair turn was forced' : 'the road could not force it, and why'}`, file?.status === 'repaired' && file.road?.route === road.route && file.repair?.turns === 2 && ('wire' in road.forces ? said?.forced === true && said.why === undefined : said?.forced === false && road.forces.why.test(String(said.why))), `file: ${JSON.stringify(file === null ? null : { status: file.status, road: file.road, repair: file.repair })} — ${LAST}`)
+  }
 }
 
 globalThis.fetch = realFetch

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
+import { proofHome as HOME } from '../lib/hermetic.ts'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { distBuildInputs } from '../lib/distProvenance.ts'
 import { type ScriptedTurn } from '../lib/fixtureApi.ts'
@@ -186,8 +186,6 @@ try {
   await closeWorld(main)
 }
 {
-  const HOME = mkdtempSync(join(tmpdir(), 'strict-net-'))
-  process.env.MERCURY_CONFIG_DIR = HOME
   process.env.MERCURY_HOME = HOME
   process.env.MERCURY_DAEMON_DIR = join(HOME, 'daemon')
   process.env.MERCURY_CREDENTIAL_STORE = 'file'
