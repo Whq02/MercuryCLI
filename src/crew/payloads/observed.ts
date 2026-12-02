@@ -186,6 +186,7 @@ export function observedDiagnostics(report: DiagnosticReportFact): ObservedPaylo
       ...(report.errors.length > shown.length ? { omittedErrors: report.errors.length - shown.length } : {}),
       checked: report.checked,
       ...(report.unchecked.length > 0 ? { unchecked: report.unchecked.slice(0, CREW_PAYLOAD_BOUNDS.unchecked) } : {}),
+      ...(report.unchecked.length > CREW_PAYLOAD_BOUNDS.unchecked ? { omittedUnchecked: report.unchecked.length - CREW_PAYLOAD_BOUNDS.unchecked } : {}),
     })
   })
 }

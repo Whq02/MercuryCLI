@@ -100,11 +100,12 @@ async function diagnosticsOf(changed: readonly ChangedFile[]): Promise<Diagnosed
   const servers = new Set<string>()
   const unchecked: string[] = []
   const checked: CheckedFile[] = []
+  let served = false
   for (const file of changed) {
-    const reports = publishedReportsFor(file.absolute)
-    if (reports.length === 0) continue
     const written = await writtenAt(file.absolute)
     if (written === null) continue
+    const reports = publishedReportsFor(file.absolute)
+    if (reports.length > 0) served = true
     const fresh = reports.filter(report => report.sinceWrite && report.at >= Math.floor(written))
     if (fresh.length === 0) {
       unchecked.push(file.path)
@@ -121,7 +122,7 @@ async function diagnosticsOf(changed: readonly ChangedFile[]): Promise<Diagnosed
     }
   }
   const detail = { servers: [...servers].sort(), errors: [...errors.values()], checked }
-  return { record: checked.length === 0 && unchecked.length === 0 ? null : observedDiagnostics({ servers: detail.servers, errors: detail.errors, checked: checked.length, unchecked }), detail }
+  return { record: served ? observedDiagnostics({ servers: detail.servers, errors: detail.errors, checked: checked.length, unchecked }) : null, detail }
 }
 
 const KEPT_FIRST: Record<CrewPayloadKind, number> = { merge_verdict: 0, changed_symbols: 1, test_results: 2, diagnostics: 3, lease_handoff: 4, cited_source: 5 }
