@@ -138,7 +138,7 @@ export function wireParamsFor(call: CallState, wire: WireInputs): (context: Retr
         named: name => (askedToolChoice?.type === 'tool' ? askedToolChoice : { type: 'tool', name }),
       },
       report: verdict => {
-        if (!verdict.forced) logForDebugging(`forced tool_choice folded to auto for ${wire.options.model} (${verdict.why})`)
+        if (!verdict.forced) logForDebugging(`forced tool_choice not sent for ${wire.options.model} (${verdict.why})`)
         wire.options.onToolChoiceSettled?.(verdict)
       },
     })
