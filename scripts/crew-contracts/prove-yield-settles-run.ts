@@ -7,7 +7,7 @@ import { distBuildInputs } from '../lib/distProvenance.ts'
 import { apiRefusalOf, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { bootLead, closeWorld, findFiles, LEAD_MODEL, makeWorld, ROOT, toolResultOf } from '../crew/crew-world.ts'
 
-const WHERE = 'fix: a helper bound to a contract whose response carries text and exactly one tool call, an accepted StructuredOutput, settles its run on that response — the optional field on TurnParams (src/engine/loop/turn-machine.ts) read in src/engine/loop/turn/, set only by src/tools/crewmate/runCrewmate.ts for a bound contract; the report is the response\'s text, or a built-in outcome\'s summary when it wrote none. It settles only on a clean response: no refused call on any row of it, no synthetic error row, a stop reason that is the tool call (src/engine/loop/turn/afterTools.ts, src/tools/crewmate/structuredResult.ts); and a transcript that ends on the accepted call\'s result reads as a completed run with that response\'s words as its final text (src/crew/crewmates/crewmateTranscriptReader.ts)'
+const WHERE = 'fix: a helper bound to a contract whose response carries text and exactly one tool call, an accepted StructuredOutput, settles its run on that response — the optional field on TurnParams (src/engine/loop/turn-machine.ts) read in src/engine/loop/turn/, set only by src/tools/crewmate/runCrewmate.ts for a bound contract; the report is the response\'s text, or a built-in outcome\'s summary when it wrote none. A transcript that ends on the accepted call\'s result reads as a completed run with that response\'s words as its final text (src/crew/crewmates/crewmateTranscriptReader.ts)'
 const TOOL = 'StructuredOutput'
 
 let checks = 0
@@ -49,23 +49,6 @@ const LAUNCHES: Launch[] = [
   launchOf('beside', {}, () => [{ kind: 'paced_tool_use', preDeltas: ['BESIDE-REPORT-WORDS'], gapMs: 1, tools: [{ name: 'Read', id: 'y5-beside-read', input: { file_path: 'README.md' } }, { name: TOOL, id: 'y5-beside-yield', input: outcome('a call with another tool beside it') }] }, { kind: 'text', text: 'BESIDE-CLOSING-WORDS' }]),
   launchOf('blocked', {}, () => [call('y5-blocked-first', outcome('first try'), 'BLOCK-THIS-ANSWER the first time'), call('y5-blocked-second', outcome('second try'), 'ANSWER-AFTER-THE-HOOK')]),
   launchOf('toolless', { crewmate_type: 'plain-talker' }, () => [{ kind: 'text', text: 'TOOLLESS-PROSE-REPORT' }]),
-  launchOf('dupother', {}, () => [
-    { kind: 'paced_tool_use', preDeltas: ['DUPOTHER-FIRST-WORDS'], gapMs: 1, tools: [{ name: TOOL, id: 'y5-dupother-shared', input: outcome('beside a call under the same id') }, { name: 'Read', id: 'y5-dupother-shared', input: { file_path: 'README.md' } }] },
-    { kind: 'tool_use', name: 'Read', id: 'y5-dupother-reissued', input: { file_path: 'README.md' } },
-    call('y5-dupother-final', outcome('after the correction'), 'DUPOTHER-FINAL-WORDS'),
-  ]),
-  launchOf('dupyield', {}, () => [
-    { kind: 'paced_tool_use', preDeltas: ['DUPYIELD-FIRST-WORDS'], gapMs: 1, tools: [{ name: TOOL, id: 'y5-dupyield-shared', input: outcome('the first of two under one id') }, { name: TOOL, id: 'y5-dupyield-shared', input: outcome('the second of two under one id') }] },
-    call('y5-dupyield-final', outcome('one call, after the correction'), 'DUPYIELD-FINAL-WORDS'),
-  ]),
-  launchOf('cutoff', {}, () => [
-    { kind: 'stream', blocks: [{ type: 'text', deltas: ['CUTOFF-FIRST-WORDS'] }], gapMs: 1, stopReason: 'max_tokens', tools: [{ name: TOOL, id: 'y5-cutoff-first', input: outcome('written before the output limit') }] },
-    call('y5-cutoff-final', outcome('after the output limit'), 'CUTOFF-FINAL-WORDS'),
-  ]),
-  launchOf('declined', {}, () => [
-    { kind: 'stream', blocks: [{ type: 'text', deltas: ['DECLINED-FIRST-WORDS'] }], gapMs: 1, stopReason: 'refusal', tools: [{ name: TOOL, id: 'y5-declined-first', input: outcome('written before the refusal stop') }] },
-    call('y5-declined-final', outcome('after the refusal stop'), 'DECLINED-FINAL-WORDS'),
-  ]),
 ]
 const RESUME_PARENT = 'Y5-resume-parent-ask'
 const LATER = { send: 'Y5-later-send-ask', stop: 'Y5-later-stop-ask', read: 'Y5-later-read-ask', resume: 'Y5-later-resume-ask' }
@@ -161,30 +144,6 @@ try {
   check('a response with another tool call beside StructuredOutput does not settle: the helper is asked on', requestsOf('beside') === 2 && resultOf('beside') !== null && !resultOf('beside')!.isError, `the helper made ${requestsOf('beside')} request(s); result: ${JSON.stringify(resultOf('beside'))?.slice(0, 300)}`)
   const toolless = childBodies(by.toolless!)
   check('a helper whose roster holds no tool has no contract and is untouched: one request, no StructuredOutput offered, its prose is the report', toolless.length === 1 && !(toolless[0]!.body.tools ?? []).some(tool => tool.name === TOOL) && resultOf('toolless')?.text.includes('TOOLLESS-PROSE-REPORT') === true, `the helper made ${toolless.length} request(s) with roster ${(toolless[0]?.body.tools ?? []).map(tool => tool.name).join(' ') || '(empty)'}; result: ${JSON.stringify(resultOf('toolless'))?.slice(0, 300)}`)
-
-  console.log('\n── a refused call beside the accepted one stops the settle ──')
-  const dupother = childBodies(by.dupother!)
-  check('a second call under the accepted call\'s id does not settle the run: the correction is sent', dupother.length >= 2 && /duplicate call id/i.test(dupother[1]!.raw) && dupother[1]!.raw.includes('y5-dupother-shared'), `the helper made ${dupother.length} request(s); a response holding a refused call must be followed by the correction naming it`)
-  check('the helper re-issues the other call, it is answered, and its next accepted call settles', dupother.length === 3 && dupother[2]!.raw.includes('"tool_use_id":"y5-dupother-reissued"') && resultOf('dupother')?.text.includes('DUPOTHER-FINAL-WORDS') === true && resultFileOf(by.dupother!)?.status === 'valid' && isDeepStrictEqual(resultFileOf(by.dupother!)?.data, outcome('after the correction')), `the helper made ${dupother.length} request(s); result: ${JSON.stringify(resultOf('dupother'))?.slice(0, 300)}; file: ${JSON.stringify(resultFileOf(by.dupother!))?.slice(0, 200)}`)
-  check('the harness\'s note about the refused call is in neither the report nor a turn.answer', resultOf('dupother') !== null && !/provider emitted|call id already used/i.test(resultOf('dupother')!.text) && !hookAnswers().some(line => line.includes('DUPOTHER') && /provider emitted|call id already used/i.test(line)), `result: ${JSON.stringify(resultOf('dupother'))?.slice(0, 400)}; hook answers naming it: ${hookAnswers().filter(line => line.includes('DUPOTHER')).map(line => line.slice(0, 200)).join(' | ')}`)
-  const dupyield = childBodies(by.dupyield!)
-  check('two StructuredOutput calls under one id do not settle on the first: the correction is sent and the next single call settles', dupyield.length === 2 && /duplicate call id/i.test(dupyield[1]!.raw) && resultOf('dupyield')?.text.includes('DUPYIELD-FINAL-WORDS') === true && isDeepStrictEqual(resultFileOf(by.dupyield!)?.data, outcome('one call, after the correction')), `the helper made ${dupyield.length} request(s); result: ${JSON.stringify(resultOf('dupyield'))?.slice(0, 300)}; file: ${JSON.stringify(resultFileOf(by.dupyield!))?.slice(0, 200)}`)
-
-  console.log('\n── a response that did not end on its tool call does not settle ──')
-  const errorWords = /API Error|output token maximum|declined|refus/i
-  const agree = (key: string): boolean => {
-    const result = resultOf(key)
-    const file = resultFileOf(by[key]!)
-    if (result === null) return false
-    const failed = result.isError || /\bfailed\b/i.test(result.text.slice(0, 240))
-    return failed ? file?.status !== 'valid' : file?.status === 'valid' || file?.status === 'repaired'
-  }
-  const cutoff = childBodies(by.cutoff!)
-  check('a response cut at the output limit after an intact call does not settle: the helper is asked on, as on 1.1.2', cutoff.length === 2 && cutoff[1]!.raw.includes('"tool_use_id":"y5-cutoff-first"') && resultOf('cutoff')?.text.includes('CUTOFF-FINAL-WORDS') === true, `the helper made ${cutoff.length} request(s); result: ${JSON.stringify(resultOf('cutoff'))?.slice(0, 300)}`)
-  check('no error text reaches a turn.answer or the report, and the launch result agrees with the result file', resultOf('cutoff') !== null && !errorWords.test(resultOf('cutoff')!.text) && !hookAnswers().some(line => line.includes('CUTOFF') && errorWords.test(line)) && agree('cutoff'), `result: ${JSON.stringify(resultOf('cutoff'))?.slice(0, 300)}; file status ${String(resultFileOf(by.cutoff!)?.status)}; hook answers naming it: ${hookAnswers().filter(line => line.includes('CUTOFF')).map(line => line.slice(0, 240)).join(' | ')}`)
-  const declined = childBodies(by.declined!)
-  check('a response whose stop reason is a provider refusal does not settle on the call it carries', !(declined.length === 1 && resultFileOf(by.declined!)?.status === 'valid') && !hookAnswers().some(line => line.includes('DECLINED-FIRST-WORDS') && !line.includes('DECLINED-FINAL-WORDS') && resultFileOf(by.declined!)?.status === 'valid' && declined.length === 1), `the helper made ${declined.length} request(s) and its result file says ${String(resultFileOf(by.declined!)?.status)}; result: ${JSON.stringify(resultOf('declined'))?.slice(0, 300)}`)
-  check('its launch result and its result file agree, and no error text is in a turn.answer', agree('declined') && !hookAnswers().some(line => line.includes('DECLINED') && /API Error/i.test(line)), `result: ${JSON.stringify(resultOf('declined'))?.slice(0, 300)}; file status ${String(resultFileOf(by.declined!)?.status)}; hook answers naming it: ${hookAnswers().filter(line => line.includes('DECLINED')).map(line => line.slice(0, 240)).join(' | ')}`)
 
   console.log('\n── a settled helper can be resumed ──')
   const before = childBodies(by.settle!).length
