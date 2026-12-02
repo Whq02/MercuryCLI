@@ -152,6 +152,7 @@ const TEXT_ROUTE_MODELS: Record<string, string> = {
   fireworks: 'fireworks/accounts/fireworks/models/kimi-k2',
   qwen: 'qwen3-coder-plus',
   devin: 'devin/swe-1-6',
+  bedrock: 'bedrock/global.amazon.ergo-1.0',
 }
 const OPENAI_TEXT_MODEL = 'gpt-5.3-codex'
 

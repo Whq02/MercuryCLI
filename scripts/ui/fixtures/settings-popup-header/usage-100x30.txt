@@ -18,7 +18,7 @@ usage               │ │                                                     
                     │ │                                                                          │ │
                     │ │                                                                          │ │
                     │ │                                                                          │ │
-                    │ │ ↓ 24 more · OpenAI · Z.AI · OpenRouter · Gemini · Moonshot · DeepSeek ·… │ │
+                    │ │ ↓ 25 more · OpenAI · Z.AI · OpenRouter · Gemini · Moonshot · DeepSeek ·… │ │
                     │ │                                                                          │ │
                     │ │ ↑↓ scroll · pgup/pgdn page · esc or click outside closes                 │ │
                     │ ╰──────────────────────────────────────────────────────────────────────────╯ │

@@ -457,7 +457,7 @@ try {
           writeFileSync(join(FRAMES, 'logins-178x51.json'), JSON.stringify({ cols: 178, rows: 51, grid: shot.grid }))
         }
         const introRow = text.split('\n').find(row => row.includes('Choose a provider')) ?? 'no intro row'
-        check('logins-178x51: the /logins card opens in the cockpit with its roster and close hint (twenty-three providers; the tail of the roster sits below the popup\'s fold, reachable by ↓) and no readiness block', text.includes('Sign in') && text.includes('OpenAI — ChatGPT subscription or API key') && text.includes('Melious AI') && text.includes('↓') && text.includes(LOGINS_HINT) && !text.includes('Provider readiness'))
+        check('logins-178x51: the /logins card opens in the cockpit with its roster and close hint (twenty-four providers; the tail of the roster sits below the popup\'s fold, reachable by ↓) and no readiness block', text.includes('Sign in') && text.includes('OpenAI — ChatGPT subscription or API key') && text.includes('Melious AI') && text.includes('↓') && text.includes(LOGINS_HINT) && !text.includes('Provider readiness'))
         check(`logins-178x51: the /logins card opens on its own one-line ask, not the walk's intro (the declutter)`, text.includes('Choose a provider to sign in.') && !text.includes('Use a Claude or OpenAI subscription'), introRow)
         check('logins-178x51: the shipped default sentence is gone from /logins', !text.includes('Mercury can run on a Claude or OpenAI subscription'), introRow)
       }

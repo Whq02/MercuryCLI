@@ -300,10 +300,10 @@ section('4 · snapshot — additive surface; uncredentialed never resolves an en
 {
   const snap = buildProviderSnapshot()
   check(
-    'providers[] carries twenty-five families (Anthropic and twenty-four engine spaces)',
-    snap.providers.length === 25 && ['xai', 'meta', 'mistral', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'melious', 'orcarouter', 'cerebras', 'fireworks', 'qwen', 'devin'].every(id => snap.providers.some(provider => provider.id === id)),
+    'providers[] carries twenty-six families (Anthropic and twenty-five engine spaces)',
+    snap.providers.length === 26 && ['xai', 'meta', 'mistral', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'melious', 'orcarouter', 'cerebras', 'fireworks', 'qwen', 'devin', 'bedrock'].every(id => snap.providers.some(provider => provider.id === id)),
     '',
-    'buildProviderSnapshot in src/models/roads/modelRegistry.ts must list 25 providers including the named ids; update the count here if a family was added on purpose',
+    'buildProviderSnapshot in src/models/roads/modelRegistry.ts must list 26 providers including the named ids; update the count here if a family was added on purpose',
   )
   for (const p of snap.providers) {
     check(

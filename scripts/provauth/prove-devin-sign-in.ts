@@ -128,10 +128,10 @@ const storedToken = (): string | undefined => accounts!.readDevinSignIn()?.token
 const signInSlot = () => devinSlotsOwner!.devinSlots().find(slot => slot.id === 'devin:sign-in')
 
 console.log('\nthe row')
-await check('Devin is one row of the roster, named as the brief names it, and the roster counts 23 providers', () => {
+await check('Devin is one row of the roster, named as the brief names it, and the roster counts 24 providers', () => {
   const roster = rows.loginFamilyRows({ engineLegs: true })
   const devin = roster.filter(row => row.value === 'devin')
-  return devin.length === 1 && devin[0]!.label === 'Devin — browser sign-in or API key' && roster.length === 23
+  return devin.length === 1 && devin[0]!.label === 'Devin — browser sign-in or API key' && roster.length === 24
 })
 await check('/logins devin and mercury auth login devin name the row', async () => {
   const { parseFamilyFocus } = await import('../../src/commands/logins/login.tsx')

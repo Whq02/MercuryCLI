@@ -8,7 +8,7 @@ const ROW = {
   assets: 'assets/splash/splash-core.mjs',
   generator: 'bun scripts/splash/bake-menu.mjs',
   check: 'bun scripts/splash/bake-menu.mjs --check',
-  sources: 'src/platform/substrate/startupMenu.ts src/models/facts/builtInModelTable.ts src/models/facts/aliases.ts src/models/catalogue/engineModel.ts src/models/facts/pins/xaiPins.ts src/models/facts/pins/metaPins.ts src/models/facts/pins/mistralPins.ts src/models/facts/pins/minimaxPins.ts src/models/facts/pins/coherePins.ts src/models/facts/pins/groqPins.ts src/models/facts/pins/cerebrasPins.ts src/models/facts/pins/fireworksPins.ts src/models/facts/pins/qwenPins.ts src/models/facts/pins/deepseekPins.ts src/models/facts/pins/kimiPins.ts src/models/roads/zai/zaiAdapter.ts',
+  sources: 'src/platform/substrate/startupMenu.ts src/models/facts/builtInModelTable.ts src/models/facts/aliases.ts src/models/catalogue/engineModel.ts src/models/facts/pins/xaiPins.ts src/models/facts/pins/metaPins.ts src/models/facts/pins/mistralPins.ts src/models/facts/pins/minimaxPins.ts src/models/facts/pins/coherePins.ts src/models/facts/pins/groqPins.ts src/models/facts/pins/cerebrasPins.ts src/models/facts/pins/fireworksPins.ts src/models/facts/pins/bedrockPins.ts src/models/facts/pins/qwenPins.ts src/models/facts/pins/deepseekPins.ts src/models/facts/pins/kimiPins.ts src/models/roads/zai/zaiAdapter.ts',
   build: true,
 }
 if (registerOnlyRequested(ROW)) process.exit(0)
@@ -47,6 +47,7 @@ const { COHERE_DISPLAY_PINS } = await import('../../src/models/facts/pins/cohere
 const { GROQ_DISPLAY_PINS, groqQualifiedId } = await import('../../src/models/facts/pins/groqPins.ts')
 const { CEREBRAS_DISPLAY_PINS, cerebrasQualifiedId } = await import('../../src/models/facts/pins/cerebrasPins.ts')
 const { FIREWORKS_DISPLAY_PINS, fireworksQualifiedId } = await import('../../src/models/facts/pins/fireworksPins.ts')
+const { BEDROCK_DISPLAY_PINS, bedrockQualifiedId } = await import('../../src/models/facts/pins/bedrockPins.ts')
 const { QWEN_DISPLAY_PINS } = await import('../../src/models/facts/pins/qwenPins.ts')
 const SPLASH = join(import.meta.dir, '..', '..', 'assets', 'splash', 'splash-core.mjs')
 
@@ -102,6 +103,7 @@ function modelNamesBlock() {
   for (const pin of GROQ_DISPLAY_PINS) names[groqQualifiedId(pin.id).toLowerCase()] = pin.displayName
   for (const pin of CEREBRAS_DISPLAY_PINS) names[cerebrasQualifiedId(pin.id).toLowerCase()] = pin.displayName
   for (const pin of FIREWORKS_DISPLAY_PINS) names[fireworksQualifiedId(pin.id).toLowerCase()] = pin.displayName
+  for (const pin of BEDROCK_DISPLAY_PINS) names[bedrockQualifiedId(pin.id).toLowerCase()] = pin.displayName
   for (const pin of QWEN_DISPLAY_PINS) names[pin.id.toLowerCase()] = pin.displayName
   names.qwen = 'Qwen'
   const take = (id, name) => {

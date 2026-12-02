@@ -2,7 +2,7 @@
   ▄▄▄▄▄▄▄▄▄   project
 
  ╭────────────────────────────────────────────────────────────────────────────╮
- │ Mercury · model · 5 of 24 match                                            │
+ │ Mercury · model · 5 of 26 match                                            │
  │ / opus                                                                     │
  │ ▾ ANTHROPIC · API key · …-key · 5 of 13                                    │
  │   ❯ Opus 5.5         claude-opus-5-5     current      1M ctx               │

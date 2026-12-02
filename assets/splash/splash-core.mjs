@@ -194,6 +194,8 @@ const MODEL_NAMES = {
   "fireworks/accounts/fireworks/routers/kimi-fast-latest": "Kimi Fast (Fire Pass)",
   "fireworks/accounts/fireworks/models/muse-spark-open": "Muse Spark Open",
   "fireworks/accounts/fireworks/models/deepseek-v4p1-flash-1017": "DeepSeek V4.1 Flash 1017",
+  "bedrock/global.amazon.ergo-1.0": "Amazon Ergo-1.0 (global)",
+  "bedrock/us.amazon.ergo-1.0": "Amazon Ergo-1.0 (US)",
   "qwen3.8-max": "Qwen3.8 Max",
   "qwen4-max": "Qwen4 Max",
   "qwen3.7-max": "Qwen3.7 Max",

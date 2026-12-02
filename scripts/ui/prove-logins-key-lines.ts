@@ -41,6 +41,7 @@ const PAGES = {
   cerebras: 'cloud.cerebras.ai',
   fireworks: 'app.fireworks.ai/api-keys',
   qwen: 'modelstudio.alibabacloud.com',
+  bedrock: 'console.aws.amazon.com/bedrock',
 } as const
 type Family = keyof typeof PAGES
 const FAMILIES = Object.keys(PAGES) as Family[]
@@ -61,7 +62,7 @@ const { composeLogins, renderStill, signedOutFacts } = await import('./face-logi
 
 const DETAIL_W = 38
 const WAY_OUT: Record<'pick' | 'key', string> = { pick: 'esc — back to the roster', key: '↵ stores it · esc back' }
-const isKeyOnly = (family: Family): family is 'deepseek' | 'mistral' | 'nous' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'melious' | 'cerebras' | 'fireworks' | 'qwen' => family === 'deepseek' || family === 'mistral' || family === 'nous' || family === 'zen' || family === 'minimax' || family === 'together' || family === 'cohere' || family === 'groq' || family === 'melious' || family === 'cerebras' || family === 'fireworks' || family === 'qwen'
+const isKeyOnly = (family: Family): family is 'deepseek' | 'mistral' | 'nous' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'melious' | 'cerebras' | 'fireworks' | 'qwen' | 'bedrock' => family === 'deepseek' || family === 'mistral' || family === 'nous' || family === 'zen' || family === 'minimax' || family === 'together' || family === 'cohere' || family === 'groq' || family === 'melious' || family === 'cerebras' || family === 'fireworks' || family === 'qwen' || family === 'bedrock'
 const cardKind = (family: Family): 'pick' | 'key' => (isKeyOnly(family) ? 'key' : 'pick')
 const cardLines = (family: Family): string[] =>
   isKeyOnly(family) ? screen.keyPromptPaneLines(family, null, 0, false) : screen.loginsPickPaneLines(family)
@@ -74,7 +75,7 @@ t.section('§1 — ONE OWNER: the family-row owner spells every key page once; t
 {
   const pages = owner['KEY_PAGES'] as Record<string, string> | undefined
   t.check(
-    'KEY_PAGES names exactly the twenty-one key families with these page spellings',
+    'KEY_PAGES names exactly the twenty-two key families with these page spellings',
     pages !== undefined && JSON.stringify(Object.entries(pages).sort()) === JSON.stringify(Object.entries(PAGES).sort()),
     pages === undefined ? 'no KEY_PAGES export' : JSON.stringify(pages),
   )
@@ -107,7 +108,8 @@ t.section("§2 — THE CARDS: each key family's card carries exactly one key lin
     )
     t.check(`${family}: the card keeps its way out last and every line inside ${DETAIL_W} columns`, lines.at(-1) === WAY_OUT[cardKind(family)] && lines.every(l => l.length <= DETAIL_W))
     const wrapped = lines.filter(l => l !== '' && line.includes(l))
-    t.check(`${family}: the wrapped key line never strands a lone word on a row`, wrapped.length > 0 && wrapped.every(l => l.includes(' ')), wrapped.join(' | '))
+    const pageNeedsItsRow = line.indexOf(' —') > DETAIL_W
+    t.check(`${family}: the wrapped key line never strands a lone word on a row${pageNeedsItsRow ? ' (its page is too long to share the label\'s row, so it takes the next one whole)' : ''}`, wrapped.length > 0 && wrapped.every(l => l.includes(' ') || (pageNeedsItsRow && l === PAGES[family])), wrapped.join(' | '))
     if (!isKeyOnly(family)) {
       const labels = screen.loginsPickOptions(family).map(o => o.label)
       t.check(`${family}: no choice row hides the page inside its label`, labels.every(l => !l.includes(PAGES[family])), labels.join(' | '))
