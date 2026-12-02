@@ -1,6 +1,5 @@
 
-import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { existsSync, readFileSync } from 'node:fs'
 import { historyHead, historyRange } from '../../sessions/transcripts/historyParts.js'
 import path from 'node:path'
 
@@ -380,9 +379,9 @@ export function resolveCrewmateTranscriptFile(
   return primary
 }
 
-export async function contractSourceBeside(file: string): Promise<ContractSource | undefined> {
+export function contractSourceBeside(file: string): ContractSource | undefined {
   try {
-    const sidecar = JSON.parse(await readFile(file.replace(/\.jsonl$/, '.meta.json'), 'utf8')) as { structuredOutputSpec?: { source?: unknown } } | null
+    const sidecar = JSON.parse(readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8')) as { structuredOutputSpec?: { source?: unknown } } | null
     const source = sidecar?.structuredOutputSpec?.source
     return source === 'built-in' || source === 'dispatch' || source === 'agent-definition' ? source : undefined
   } catch (error) {

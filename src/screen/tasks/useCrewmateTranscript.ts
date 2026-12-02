@@ -169,7 +169,7 @@ export function useCrewmateTranscript(crewmate: CrewmateInView | null, rosterSta
             stamp = `error:${readError}`
           }
         }
-        const source = await contractSourceBeside(file)
+        const source = contractSourceBeside(file)
         const fullStamp = `${file}|${agentId}|${stamp}|${source ?? ''}`
         if (fullStamp === lastStamp.current) return
         let rows: Message[] = EMPTY
@@ -210,6 +210,8 @@ export function useCrewmateTranscript(crewmate: CrewmateInView | null, rosterSta
   usePublish(() => {
     lastStamp.current = ''
   }, [taskId])
+  const holdsLive = liveTailOf(local).length > 0
+  const besideLive = useMemo(() => (holdsLive && file !== null ? contractSourceBeside(file) : undefined), [holdsLive, file])
   return useMemo(() => {
     if (taskId === undefined) return null
     void queueVersion
@@ -217,8 +219,8 @@ export function useCrewmateTranscript(crewmate: CrewmateInView | null, rosterSta
     const fresh = disk.taskId === taskId
     const error = fresh ? disk.error : null
     const queued = crewmateQueuedRows(taskId, { running, endedAt }, name, Date.now())
-    const rows = closeNoteRowsOf(mergeTranscriptRows(fresh ? disk.rows : EMPTY, [...liveTailOf(local), ...queued]), fresh ? disk.source : undefined)
+    const rows = closeNoteRowsOf(mergeTranscriptRows(fresh ? disk.rows : EMPTY, [...liveTailOf(local), ...queued]), (fresh ? disk.source : undefined) ?? besideLive)
     const state = rows.length > 0 ? 'ready' : error !== null ? 'error' : fresh && disk.read ? 'empty' : 'reading'
     return error !== null ? { messages: rows, state, error } : { messages: rows, state }
-  }, [taskId, disk, local, queueVersion, tick, running, endedAt, name])
+  }, [taskId, disk, local, besideLive, queueVersion, tick, running, endedAt, name])
 }
