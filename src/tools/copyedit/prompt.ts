@@ -1,0 +1,15 @@
+export const COPYEDIT_TOOL_NAME = 'Copyedit' as const
+
+export const COPYEDIT_DESCRIPTION = 'Runs one piece of user-facing prose through the Copyedit engine the user picked and returns it rewritten to read as a person wrote it'
+
+export function getCopyeditPrompt(): string {
+  return [
+    'Runs one piece of prose through the Copyedit engine the user picked with /copyedit and returns it rewritten to read as a person wrote it. The engine is separate from you: what comes back is its writing.',
+    '- Use it for UI text and user-facing prose only: page copy, headings, labels, messages. Never for code, identifiers, commands or anything in a code block.',
+    '- Use it when the user asks for copy to sound less like AI, or more natural or human.',
+    '- Offer it once after writing page copy, and otherwise say nothing about it.',
+    '- One call is one piece of prose. Put what comes back in place.',
+    '- The result names every name, number and link of your draft that is missing or changed: check those.',
+    "- If something in it is off, correct it the way you would correct a user's draft, with the smallest change, keeping its wording. Never rewrite it in your own voice.",
+  ].join('\n')
+}

@@ -26,13 +26,11 @@ const { readCopyeditFacts } = await import('../../src/screen/copyedit/copyeditFa
 const { COPYEDIT_ROWS } = await import('../../src/tools/copyedit/engines/table.ts')
 const { copyeditFit } = await import('../../src/tools/copyedit/engines/local/fit.ts')
 type Row = import('../../src/tools/copyedit/engine.ts').CopyeditEngineRow
-type LocalRow = import('../../src/tools/copyedit/engine.ts').CopyeditLocalRow
 type FileState = import('../../src/tools/copyedit/engines/local/files.ts').CopyeditFileState
 
 const bank = join(home, 'mercury-model-bank')
-const web: Row = { kind: 'web', id: 'fixture-web', label: 'Fixture rewriter · fluency', sentTo: 'example.test, run with a partner', open: () => ({ rewrite: async () => ({ ok: false, sentence: 'Unused.' }), close: async () => {} }) }
-const local = COPYEDIT_ROWS.filter((row): row is LocalRow => row.kind === 'local')
-const rows: Row[] = [...local, web]
+const rows: readonly Row[] = COPYEDIT_ROWS
+const local = rows
 const q8 = local.find(row => row.file.includes('Q8_0'))!
 const q6 = local.find(row => row.file.includes('Q6_K'))!
 const smallest = local.find(row => row.file.includes('IQ2_XS'))!
@@ -44,8 +42,8 @@ const shell = (columns: number, rowsTall: number, child: unknown): unknown => h(
 type World = { sent: string[]; installed: string[]; remembered: string[]; closed: Array<string | undefined>; states: Record<string, FileState>; on?: string }
 const world = (states: Record<string, FileState>, on?: string): World => ({ sent: [], installed: [], remembered: [], closed: [], states, ...(on !== undefined ? { on } : {}) })
 const io = (machine: typeof MAC_48, w: World) => ({
-  facts: () => readCopyeditFacts({ rows, machine, bank, on: w.on, state: (row: LocalRow) => w.states[row.id] ?? 'absent' }),
-  install: async (row: LocalRow) => {
+  facts: () => readCopyeditFacts({ rows, machine, bank, on: w.on, state: (row: Row) => w.states[row.id] ?? 'absent' }),
+  install: async (row: Row) => {
     w.installed.push(row.id)
     w.states[row.id] = 'ready'
   },
@@ -64,7 +62,7 @@ const open = async (machine: typeof MAC_48, w: World, columns: number, tall: num
   return m
 }
 const flat = (lines: string[]): string => lines.map(line => line.replace(/[│╭╮╰╯─]/g, ' ').replace(/\s+/g, ' ').trim()).join('\n')
-const lineOf = (lines: string[], label: string): string => flat(lines).split('\n').find(line => line.includes(label)) ?? ''
+const lineOf = (lines: string[], label: string): string => flat(lines).split('\n').find(line => line.includes(label) && !line.startsWith('Copyedit is')) ?? ''
 const press = async (m: { push: (data: string) => void }, key: string, times = 1): Promise<void> => {
   for (let at = 0; at < times; at++) {
     m.push(key)
@@ -90,7 +88,8 @@ for (const [columns, tall] of [[140, 44], [100, 30]] as const) {
   check(`${columns} wide: a row whose file is not there says not downloaded`, /not downloaded/.test(lineOf(lines, smallest.label)), lineOf(lines, smallest.label))
   check(`${columns} wide: a file found in the Bank and not yet checked says so`, /in the Bank/.test(lineOf(lines, q6.label)), lineOf(lines, q6.label))
   check(`${columns} wide: the best fit is marked on Q8_0 and nowhere else`, /best fit/.test(lineOf(lines, q8.label)) && text.split('best fit').length === 2, lineOf(lines, q8.label))
-  check(`${columns} wide: the web row says no download, a connection, and where the text is sent`, /no download/.test(text) && /needs a connection/.test(text) && /your text is sent to example\.test, run with a partner/.test(text), lineOf(lines, web.label))
+  check(`${columns} wide: it says the text is rewritten on this machine and nothing is sent anywhere`, /rewritten on this machine/.test(text) && /Nothing is sent anywhere/.test(text) && !/sent to/.test(text), text.slice(0, 500))
+  check(`${columns} wide: every row says the memory it needs`, local.every(row => /needs \d+(\.\d)? GiB/.test(lineOf(lines, row.label))), text)
   check(`${columns} wide: a row turns Copyedit off`, /Off/.test(text) && /turn Copyedit off/i.test(text), text.slice(-500))
   check(`${columns} wide: the focused row's card says the memory it needs`, /needs \d+(\.\d)? GiB/.test(text), text)
   m.unmount()
@@ -114,7 +113,7 @@ section('a small machine (8 GB): what does not fit says so, the best fit moves')
   await press(m, KEY.enter)
   const ask = flat(m.lines())
   save('ask', 120, m.lines())
-  check('the ask names the size and the folder', /3\.9 GB/.test(ask) && ask.includes(join(bank, 'jialinyyzz--humanizer')), ask.slice(-700))
+  check('the ask names the size and the folder', /3\.9 GB/.test(ask) && ask.replace(/\n/g, '').includes(join(bank, 'jialinyyzz--humanizer')), ask.slice(-700))
   check('nothing was downloaded or sent yet', w.installed.length === 0 && w.sent.length === 0)
   await press(m, KEY.esc)
   check('esc at the ask goes back: nothing downloaded, nothing sent, the panel still open', w.installed.length === 0 && w.sent.length === 0 && w.closed.length === 0 && flat(m.lines()).includes(q8.label))

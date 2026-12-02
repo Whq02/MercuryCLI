@@ -10,15 +10,6 @@ export interface CopyeditEngine {
   close(): Promise<void>
 }
 
-export interface CopyeditWebRow {
-  kind: 'web'
-  id: string
-  label: string
-  sentTo: string
-  unavailable?(): string | undefined
-  open(): CopyeditEngine
-}
-
 export interface CopyeditRecipe {
   path: string
   partWords: number
@@ -28,8 +19,7 @@ export interface CopyeditRecipe {
   settle(draft: string, sample: () => Promise<string>): Promise<CopyeditReply>
 }
 
-export interface CopyeditLocalRow {
-  kind: 'local'
+export interface CopyeditEngineRow {
   id: string
   label: string
   group: 'humanizer' | 'light'
@@ -42,5 +32,3 @@ export interface CopyeditLocalRow {
   needsBuild?: number
   recipe: CopyeditRecipe
 }
-
-export type CopyeditEngineRow = CopyeditLocalRow | CopyeditWebRow

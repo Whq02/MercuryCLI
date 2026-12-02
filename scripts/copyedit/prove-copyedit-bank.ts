@@ -9,7 +9,9 @@ const { check, section, done } = reporter('change the Bank work in src/tools/cop
 const home = join(proofHome, 'home')
 mkdirSync(home, { recursive: true })
 const PROFILE = join(import.meta.dir, 'fixtures', 'profile.ts')
-type Step = { op: string; row?: string }
+type Step = { op: string; row: string; in?: string; fail?: string }
+type Place = { folder: string; state: string }
+type Installed = { ok: boolean; downloads: number; said?: string[]; words?: string }
 const inProfile = (profile: string, steps: Step[]): unknown[] => {
   const config = join(proofHome, profile)
   mkdirSync(config, { recursive: true })
@@ -19,40 +21,58 @@ const inProfile = (profile: string, steps: Step[]): unknown[] => {
   return JSON.parse(line.slice('RESULT '.length)) as unknown[]
 }
 const bank = join(home, 'mercury-model-bank')
+const fetched = (step: unknown, downloads: number): boolean => (step as Installed).ok === true && (step as Installed).downloads === downloads
 
 section('the first profile downloads once, into the Bank, outside any profile')
-const first = inProfile('profile-1', [{ op: 'bank' }, { op: 'state', row: 'a' }, { op: 'install', row: 'a' }, { op: 'state', row: 'a' }, { op: 'install', row: 'a' }])
-check('with no Bank yet the file goes to ~/mercury-model-bank', first[0] === bank, String(first[0]))
-check('the file is not there before', first[1] === 'absent', String(first[1]))
-check('one download', JSON.stringify(first[2]) === JSON.stringify({ ok: true, downloads: 1 }), JSON.stringify(first[2]))
-check('the file is ready after', first[3] === 'ready', String(first[3]))
-check('picking it again downloads nothing', JSON.stringify(first[4]) === JSON.stringify({ ok: true, downloads: 0 }), JSON.stringify(first[4]))
+const first = inProfile('profile-1', [{ op: 'where', row: 'a' }, { op: 'install', row: 'a' }, { op: 'where', row: 'a' }, { op: 'install', row: 'a' }])
+check('with no Bank yet the file goes to ~/mercury-model-bank', (first[0] as Place).folder === bank, JSON.stringify(first[0]))
+check('the file is not there before', (first[0] as Place).state === 'absent', JSON.stringify(first[0]))
+check('one download', fetched(first[1], 1), JSON.stringify(first[1]))
+check('the file is ready after', (first[2] as Place).state === 'ready', JSON.stringify(first[2]))
+check('picking it again downloads nothing', fetched(first[3], 0), JSON.stringify(first[3]))
 check('the Bank holds the file under the repository\'s folder', existsSync(join(bank, 'fixture--humanizer', 'humanizer-a.gguf')))
 check('the file is not inside the profile', !existsSync(join(proofHome, 'profile-1', 'fixture--humanizer')))
 
 section('a second profile finds the banked file and downloads nothing')
-const second = inProfile('profile-2', [{ op: 'bank' }, { op: 'state', row: 'a' }, { op: 'install', row: 'a' }])
-check('the second profile finds the same Bank', second[0] === bank, String(second[0]))
-check('the file is ready there with no download and no hashing', second[1] === 'ready', String(second[1]))
-check('picking it downloads nothing', JSON.stringify(second[2]) === JSON.stringify({ ok: true, downloads: 0 }), JSON.stringify(second[2]))
+const second = inProfile('profile-2', [{ op: 'where', row: 'a' }, { op: 'install', row: 'a' }])
+check('the second profile finds the same Bank', (second[0] as Place).folder === bank, JSON.stringify(second[0]))
+check('the file is ready there with no download and no hashing', (second[0] as Place).state === 'ready', JSON.stringify(second[0]))
+check('picking it downloads nothing', fetched(second[1], 0), JSON.stringify(second[1]))
 
 section('a file already present with the right digest is adopted, never fetched')
-const adopted = inProfile('profile-2', [{ op: 'place', row: 'b' }, { op: 'state', row: 'b' }, { op: 'install', row: 'b' }, { op: 'state', row: 'b' }, { op: 'sums', row: 'b' }, { op: 'state', row: 'a' }])
-check('a file placed by hand is seen as present and unchecked', adopted[1] === 'unchecked', String(adopted[1]))
-check('picking it adopts it: no download', JSON.stringify(adopted[2]) === JSON.stringify({ ok: true, downloads: 0 }), JSON.stringify(adopted[2]))
-check('it is ready after', adopted[3] === 'ready', String(adopted[3]))
+const adopted = inProfile('profile-2', [{ op: 'place', row: 'b' }, { op: 'where', row: 'b' }, { op: 'install', row: 'b' }, { op: 'where', row: 'b' }, { op: 'sums', row: 'b' }, { op: 'where', row: 'a' }])
+check('a file placed by hand is seen as present and unchecked', (adopted[1] as Place).state === 'unchecked', JSON.stringify(adopted[1]))
+check('picking it adopts it: no download', fetched(adopted[2], 0), JSON.stringify(adopted[2]))
+check('while it is hashed the progress says so', (adopted[2] as Installed).said?.some(words => /hashing/.test(words) && words.includes('humanizer-b.gguf')) === true, JSON.stringify(adopted[2]))
+check('it is ready after', (adopted[3] as Place).state === 'ready', JSON.stringify(adopted[3]))
 check('SHA256SUMS lists both files of the repository', String(adopted[4]).includes('humanizer-a.gguf') && String(adopted[4]).includes('humanizer-b.gguf'), String(adopted[4]))
-check('the first file stays ready', adopted[5] === 'ready', String(adopted[5]))
-const third = inProfile('profile-3', [{ op: 'state', row: 'b' }])
-check('a third profile finds the adopted file ready', third[0] === 'ready', String(third[0]))
+check('the first file stays ready', (adopted[5] as Place).state === 'ready', JSON.stringify(adopted[5]))
+const third = inProfile('profile-3', [{ op: 'where', row: 'b' }])
+check('a third profile finds the adopted file ready', (third[0] as Place).state === 'ready', JSON.stringify(third[0]))
+
+section('a file in another Bank folder of this machine is found there, not fetched into the first')
+const elsewhere = inProfile('profile-3', [{ op: 'place', row: 'd', in: 'models' }, { op: 'where', row: 'd' }, { op: 'install', row: 'd' }, { op: 'where', row: 'd' }])
+check('the file in ~/models is found', (elsewhere[1] as Place).folder === join(home, 'models') && (elsewhere[1] as Place).state === 'unchecked', JSON.stringify(elsewhere[1]))
+check('picking it adopts it where it is: no download', fetched(elsewhere[2], 0), JSON.stringify(elsewhere[2]))
+check('it is ready in ~/models', (elsewhere[3] as Place).folder === join(home, 'models') && (elsewhere[3] as Place).state === 'ready' && !existsSync(join(bank, 'fixture--humanizer', 'humanizer-d.gguf')), JSON.stringify(elsewhere[3]))
+const fourth = inProfile('profile-4', [{ op: 'where', row: 'd' }, { op: 'where', row: 'a' }])
+check('a fresh profile finds both Banks\' files ready', (fourth[0] as Place).state === 'ready' && (fourth[1] as Place).state === 'ready', JSON.stringify(fourth))
 
 section('a file with the wrong digest is refused, not adopted and not overwritten')
-const spoiled = inProfile('profile-3', [{ op: 'spoil', row: 'c' }, { op: 'state', row: 'c' }, { op: 'install', row: 'c' }, { op: 'state', row: 'c' }])
-const refused = spoiled[2] as { ok: boolean; downloads: number; words?: string }
-check('it is seen as present and unchecked', spoiled[1] === 'unchecked', String(spoiled[1]))
+const spoiled = inProfile('profile-3', [{ op: 'spoil', row: 'c' }, { op: 'where', row: 'c' }, { op: 'install', row: 'c' }, { op: 'where', row: 'c' }])
+const refused = spoiled[2] as Installed
+check('it is seen as present and unchecked', (spoiled[1] as Place).state === 'unchecked', JSON.stringify(spoiled[1]))
 check('picking it refuses and downloads nothing', refused.ok === false && refused.downloads === 0, JSON.stringify(refused))
 check('the refusal is one sentence that says what to do', oneSentence(refused.words ?? '') && /move|remove/i.test(refused.words ?? ''), refused.words)
 check('it names the file', (refused.words ?? '').includes(join('fixture--light', 'gguf', 'light-c.gguf')), refused.words)
-check('it is not ready after', spoiled[3] !== 'ready', String(spoiled[3]))
+check('it is not ready after', (spoiled[3] as Place).state !== 'ready', JSON.stringify(spoiled[3]))
+
+section('a download that cannot run says what to do')
+const noPython = inProfile('profile-4', [{ op: 'install', row: 'e', fail: 'sh: python3: command not found' }])[0] as Installed
+check('with no Python the sentence says to install it', noPython.ok === false && oneSentence(noPython.words ?? '') && /Python 3/.test(noPython.words ?? '') && /install/i.test(noPython.words ?? ''), noPython.words)
+const offline = inProfile('profile-4', [{ op: 'install', row: 'e', fail: 'Traceback\nhttpx.ConnectError: [Errno 8] nodename nor servname provided, or not known' }, { op: 'where', row: 'e' }])
+const cut = offline[0] as Installed
+check('with no connection the sentence carries the reason and says the pick resumes it', cut.ok === false && oneSentence(cut.words ?? '') && /ConnectError/.test(cut.words ?? '') && /again/.test(cut.words ?? ''), cut.words)
+check('the file is still not there', (offline[1] as Place).state === 'absent', JSON.stringify(offline[1]))
 
 done('prove-copyedit-bank')

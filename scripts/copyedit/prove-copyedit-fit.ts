@@ -13,9 +13,9 @@ const { CopyeditTool } = await import('../../src/tools/copyedit/CopyeditTool.ts'
 const { COPYEDIT_ROWS } = await import('../../src/tools/copyedit/engines/table.ts')
 const { copyeditFit, bestCopyeditFit } = await import('../../src/tools/copyedit/engines/local/fit.ts')
 const { HUMANIZER_RECIPE } = await import('../../src/tools/copyedit/engines/local/recipes.ts')
-const { adoptCopyeditFile } = await import('../../src/tools/copyedit/engines/local/files.ts')
+const { installCopyeditFile } = await import('../../src/tools/copyedit/engines/local/files.ts')
 
-const local = COPYEDIT_ROWS.filter(row => row.kind === 'local')
+const local = COPYEDIT_ROWS
 const byFile = (part: string) => local.find(row => row.file.includes(part))!
 const context = { abortController: new AbortController() } as never
 const refusal = async (): Promise<string> => {
@@ -43,7 +43,7 @@ check('the light humanizer fits an 8 GB machine', copyeditFit(local.find(row => 
 check('the next size up does not fit 8 GB', !copyeditFit(byFile('Q3-QAT'), AIR_8).fits)
 check('the best fit on 48 GB is Q8_0', bestCopyeditFit(COPYEDIT_ROWS, MAC_48) === q8.id, String(bestCopyeditFit(COPYEDIT_ROWS, MAC_48)))
 check('the best fit on 8 GB is the smallest humanizer', bestCopyeditFit(COPYEDIT_ROWS, AIR_8) === smallest.id, String(bestCopyeditFit(COPYEDIT_ROWS, AIR_8)))
-check('nothing is the best fit under 8 GB', bestCopyeditFit(COPYEDIT_ROWS.filter(row => row.kind === 'local' && row.group === 'humanizer'), { ramBytes: 4 * GIB, usableBytes: 2.8 * GIB }) === undefined)
+check('nothing is the best fit under 8 GB', bestCopyeditFit(COPYEDIT_ROWS.filter(row => row.group === 'humanizer'), { ramBytes: 4 * GIB, usableBytes: 2.8 * GIB }) === undefined)
 const sentence = copyeditFit(q8, AIR_8).sentence
 check('the fit\'s sentence is one sentence', oneSentence(sentence), sentence)
 check('it says what the file needs, what this machine has, and what to do', /GiB/.test(sentence) && /\/copyedit/.test(sentence) && sentence.includes(q8.label), sentence)
@@ -60,7 +60,7 @@ check('no engine was started', host.captured().length === 0, JSON.stringify(host
 section('a file that fits the machine and not the memory free right now is refused before loading')
 const row = fixtureRow('fixture-humanizer', HUMANIZER_RECIPE)
 placeInBank(bank, row)
-await adoptCopyeditFile(row, bank, new AbortController().signal)
+await installCopyeditFile(row, { signal: new AbortController().signal, bank })
 const tight = scriptedHost(proofHome, 'tight', ['unused'])
 session.__pinCopyeditForTest({ rows: [row], host: { ...tight.io, bank, machine: MAC_48, availableMemory: async () => 0.2 * GIB } })
 session.turnCopyeditOn(row.id)

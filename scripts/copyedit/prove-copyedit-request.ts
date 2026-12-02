@@ -12,7 +12,7 @@ enableConfigs()
 const session = await import('../../src/tools/copyedit/session.ts')
 const { CopyeditTool } = await import('../../src/tools/copyedit/CopyeditTool.ts')
 const { HUMANIZER_RECIPE, GOHUMANIZE_RECIPE } = await import('../../src/tools/copyedit/engines/local/recipes.ts')
-const { adoptCopyeditFile } = await import('../../src/tools/copyedit/engines/local/files.ts')
+const { installCopyeditFile } = await import('../../src/tools/copyedit/engines/local/files.ts')
 
 const GOHUMANIZE_SYSTEM = 'Rewrite the following text so that it reads as if a person wrote it: varied sentence length, concrete wording, natural rhythm, no filler transitions. Keep the meaning, the facts and the order of ideas. Return only the rewritten text.'
 const bank = join(proofHome, 'bank')
@@ -20,13 +20,14 @@ const humanizer = fixtureRow('fixture-humanizer', HUMANIZER_RECIPE)
 const light = fixtureRow('fixture-light', GOHUMANIZE_RECIPE)
 for (const row of [humanizer, light]) {
   placeInBank(bank, row)
-  await adoptCopyeditFile(row, bank, new AbortController().signal)
+  await installCopyeditFile(row, { signal: new AbortController().signal, bank })
 }
 const context = { abortController: new AbortController() } as never
-const call = async (text: string): Promise<{ text: string; check: string[]; told: string }> => {
+const call = async (text: string): Promise<{ text: string; check: string; told: string; shown: string }> => {
   const result = await CopyeditTool.call({ text }, context, (async () => ({ behavior: 'allow' })) as never, {} as never)
   const block = CopyeditTool.mapToolResultToToolResultBlockParam(result.data, 'toolu_proof')
-  return { ...result.data, told: typeof block.content === 'string' ? block.content : JSON.stringify(block.content) }
+  const [prose, check] = result.data
+  return { text: prose.text, check: check.text, told: typeof block.content === 'string' ? block.content : JSON.stringify(block.content), shown: result.data.map(part => `${part.type}:${part.text}`).join('\n') }
 }
 const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -53,9 +54,10 @@ check('nothing else is sent: no stop string, no system prompt', Object.keys(body
 
 section('the result: the engine\'s prose, and what to check beside it')
 check('the tool returns the engine\'s prose, trimmed', answered.text === NAME_SLIP, answered.text)
-check('the name the engine changed is listed', answered.check.some(line => line.includes('Mercury')), JSON.stringify(answered.check))
-check('a number and a link that survived are not listed', !answered.check.some(line => line.includes('187') || line.includes('example.test')), JSON.stringify(answered.check))
-check('the model is handed the prose and the list', answered.told.includes(NAME_SLIP) && answered.told.includes('Mercury') && !answered.told.includes(DRAFT), answered.told)
+check('the name the engine changed is listed', /missing or changed: the name Mercury\.$/.test(answered.check), answered.check)
+check('a number and a link that survived are not listed', !answered.check.includes('187') && !answered.check.includes('example.test'), answered.check)
+check('the model is handed the prose, marked off from the list', answered.told === `<prose>\n${NAME_SLIP}\n</prose>\n${answered.check}` && !answered.told.includes(DRAFT), answered.told)
+check('the screen is handed the prose and the list as two plain texts, with no markup', answered.shown === `text:${NAME_SLIP}\ntext:${answered.check}`, answered.shown)
 
 section('a number or a link that went missing is sampled again once, and the better answer is kept')
 const CLEAN = 'Mercury is a terminal coding harness. 187 suites ship with it. Start with the guide: https://example.test/docs/start.'
@@ -63,8 +65,8 @@ first.reply(['Mercury is a harness with 190 suites. The guide is on the site.', 
 const before = first.captured().filter(row => row.path !== undefined).length
 const second = await call(DRAFT)
 check('two samples were taken', first.captured().filter(row => row.path !== undefined).length - before === 2)
-check('the one that kept the number and the link is returned', second.text === CLEAN && second.check.length === 0, JSON.stringify(second))
-check('with nothing to check the result says so', /nothing to check/i.test(second.told), second.told)
+check('the one that kept the number and the link is returned', second.text === CLEAN, JSON.stringify(second))
+check('with nothing to check the result says so', /^Nothing to check/.test(second.check) && second.told.endsWith(second.check), second.told)
 
 section('an English draft that comes back in Chinese is sampled again')
 first.reply(['这是一段完全用中文写成的改写文本，里面没有英文。', CLEAN])

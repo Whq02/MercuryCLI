@@ -11,7 +11,7 @@ enableConfigs()
 const session = await import('../../src/tools/copyedit/session.ts')
 const { CopyeditTool } = await import('../../src/tools/copyedit/CopyeditTool.ts')
 const { HUMANIZER_RECIPE } = await import('../../src/tools/copyedit/engines/local/recipes.ts')
-const { adoptCopyeditFile } = await import('../../src/tools/copyedit/engines/local/files.ts')
+const { installCopyeditFile } = await import('../../src/tools/copyedit/engines/local/files.ts')
 
 const bank = join(proofHome, 'bank')
 const row = { ...fixtureRow('fixture-humanizer', HUMANIZER_RECIPE), needsBuild: 11335 }
@@ -49,7 +49,7 @@ check('no file: nothing was started', host.captured().length === 0)
 
 section('the file is there and llama.cpp is not installed')
 placeInBank(bank, row)
-await adoptCopyeditFile(row, bank, new AbortController().signal)
+await installCopyeditFile(row, { signal: new AbortController().signal, bank })
 session.__pinCopyeditForTest({ rows: [row], host: { bank, machine: MAC_48, home: join(proofHome, 'empty-home'), which: async () => undefined, exists: () => false, availableMemory: async () => 64 * 1024 ** 3, cwd: proofHome } })
 const noServer = await refusal()
 tells('no llama.cpp', noServer, /install/i)
