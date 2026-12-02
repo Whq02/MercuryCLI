@@ -1,7 +1,7 @@
 import { isModelRow, type PickerRow } from './modelPickerGroups.js'
 
-export const EFFORT_SUFFIX_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'] as const
-export type EffortSuffixLevel = (typeof EFFORT_SUFFIX_ORDER)[number]
+const EFFORT_SUFFIX_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+type EffortSuffixLevel = (typeof EFFORT_SUFFIX_ORDER)[number]
 
 const EFFORT_LABELS: Readonly<Record<EffortSuffixLevel, string>> = {
   low: 'Low',
@@ -59,12 +59,12 @@ const BRAND_WORDS: Readonly<Record<string, string>> = {
   xai: 'xAI',
 }
 
-export function effortSuffixLabel(level: string): string {
+function effortSuffixLabel(level: string): string {
   const key = EFFORT_SYNONYMS[level.trim().toLowerCase()]
   return key ? EFFORT_LABELS[key] : level.trim()
 }
 
-export function stripModelCarrierPrefix(id: string): string {
+function stripModelCarrierPrefix(id: string): string {
   let s = id.trim().replace(CONTEXT_TAG_RE, '')
   s = s.replace(COMPAT_PREFIX_RE, '')
   while (CARRIER_PREFIX_RE.test(s)) s = s.replace(CARRIER_PREFIX_RE, '')
@@ -72,13 +72,13 @@ export function stripModelCarrierPrefix(id: string): string {
   return s
 }
 
-export type ModelVariantSuffix = {
+type ModelVariantSuffix = {
   base: string
   kind: 'effort' | 'tiered-effort' | 'tiered' | 'sonar'
   effort?: EffortSuffixLevel
 }
 
-export function parseModelVariantSuffix(id: string): ModelVariantSuffix | undefined {
+function parseModelVariantSuffix(id: string): ModelVariantSuffix | undefined {
   const bare = stripModelCarrierPrefix(id).replace(/:[^/]+$/, '')
   const tieredEffort = TIERED_EFFORT_RE.exec(bare)
   if (tieredEffort) {
