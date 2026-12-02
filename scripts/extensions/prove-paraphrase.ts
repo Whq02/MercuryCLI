@@ -350,6 +350,22 @@ try {
     check('tool result block carries prose and check line', singleRun.told.includes('<prose>') && singleRun.told.includes('Nothing to check'), singleRun.told.slice(0, 160))
     check('browser session closed after single rewrite', liveBrowserSessionCensus().every(row => row.lane !== 'paraphrase'))
     fixture.resetHits()
+    const refusalWordsDraft = 'The help page says what a rate limit is, why a reply reads access denied, and what to try when something went wrong.'
+    const refusalWords = await dispatchTool(paraphraseTool, { text: refusalWordsDraft })
+    check(
+      'a draft that says rate limit, access denied and something went wrong is rewritten, not refused',
+      refusalWords.refused === false && (refusalWords.shown as Array<{ text: string }>)[0]?.text === `FLUENT-1: ${refusalWordsDraft}`,
+      refusalWords.told,
+    )
+    fixture.resetHits()
+    const counterDraft = 'The page shows 2 / 3 Paraphrased while it works, then the count of sentences it rewrote.'
+    const counterWords = await dispatchTool(paraphraseTool, { text: counterDraft })
+    check(
+      "a draft that reads like the page's progress counter is rewritten",
+      counterWords.refused === false && (counterWords.shown as Array<{ text: string }>)[0]?.text === `FLUENT-1: ${counterDraft}`,
+      counterWords.told,
+    )
+    fixture.resetHits()
     const paraOne = [
       'First paragraph opening sentence explains how clear interface labels reduce guesswork for new readers across every screen.',
       'Second sentence adds concrete guidance about keeping button text short so people recognize each action at a glance without rereading.',
@@ -373,6 +389,19 @@ try {
     })
     check('all rewritten parts returned joined in exact order', inOrder)
     check('browser session closed after multi-part rewrite', liveBrowserSessionCensus().every(row => row.lane !== 'paraphrase'))
+
+    fixture.resetHits()
+    const slowSecondTool = createParaphraseTools({ url: `${fixture.origin}/idle-before-answer`, loadTimeoutMs: 15_000, rewriteTimeoutMs: 15_000 }).paraphraseTool
+    const slowSecond = await dispatchTool(slowSecondTool, { text: longDraft })
+    const slowText = (slowSecond.shown as Array<{ text: string }> | undefined)?.[0]?.text ?? ''
+    const slowParts = fixture.hits.map((hit, idx) => `FLUENT-${idx + 1}: ${hit.text}`)
+    check(
+      'two parts whose second answer is slow each return their own rewrite, once and in order',
+      slowSecond.refused === false &&
+        slowParts.length >= 2 &&
+        slowParts.every((part, idx) => slowText.split(part).length === 2 && (idx === 0 || slowText.indexOf(part) > slowText.indexOf(slowParts[idx - 1]!))),
+      JSON.stringify({ parts: slowParts.length, text: slowText.slice(0, 300), told: slowSecond.told.slice(0, 200) }),
+    )
 
     fixture.resetHits()
     const alterTool = createParaphraseTools({ url: `${fixture.origin}/paraphrase-alter-name`, loadTimeoutMs: 15_000, rewriteTimeoutMs: 15_000 }).paraphraseTool
@@ -405,6 +434,16 @@ try {
     check('changed shape (missing widget) gives one plain sentence', isOneSentence(shapeWidget) && /changed shape/i.test(shapeWidget), shapeWidget)
     check('changed shape (missing Fluency) gives one plain sentence', isOneSentence(shapeFluency) && /changed shape/i.test(shapeFluency), shapeFluency)
     check('changed shape (missing output) gives one plain sentence', isOneSentence(shapeOutput) && /changed shape/i.test(shapeOutput), shapeOutput)
+
+    fixture.resetHits()
+    const partialDraft = 'Every release note names the change, the command that shows it, the file it touches and the person who asked for it, so a reader can check it.'
+    const partialTool = createParaphraseTools({ url: `${fixture.origin}/partial-input`, loadTimeoutMs: 5000, rewriteTimeoutMs: 5000 }).paraphraseTool
+    const partialRun = await dispatchTool(partialTool, { text: partialDraft })
+    check(
+      'a part the page took only partly is never submitted and ends with the changed-page sentence',
+      partialRun.refused === true && isOneSentence(partialRun.told) && /changed shape/i.test(partialRun.told) && fixture.hits.length === 0,
+      JSON.stringify({ told: partialRun.told, hits: fixture.hits }),
+    )
 
     const refusedHttp = await expectError(`${fixture.origin}/refused-http`, 5000)
     const refusedApi = await expectError(`${fixture.origin}/refused-api`, 5000)

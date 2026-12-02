@@ -26,6 +26,8 @@ function widgetHtml(opts: {
   apiPath?: string
   wordLimit?: number
   delayMs?: number
+  inputWordLimit?: number
+  idleEarly?: boolean
 }): string {
   const includeWidget = opts.includeWidget ?? true
   const includeFluency = opts.includeFluency ?? true
@@ -91,6 +93,9 @@ function widgetHtml(opts: {
         const output = root.querySelector('#paraphraser-output-box');
         const status = root.querySelector('#output-status');
         const alertBox = root.querySelector('#alert-box');
+        const inputWordLimit = ${opts.inputWordLimit ?? 0};
+        const idleEarly = ${opts.idleEarly === true};
+        const keep = text => inputWordLimit > 0 ? text.trim().split(/\\s+/).slice(0, inputWordLimit).join(' ') : text;
         const updateWords = () => {
           const raw = (input.innerText || '').trim();
           const n = raw === '' ? 0 : raw.split(/\\s+/).length;
@@ -105,17 +110,23 @@ function widgetHtml(opts: {
         input.addEventListener('paste', event => {
           event.preventDefault();
           const pasted = event.clipboardData ? event.clipboardData.getData('text/plain') : '';
-          input.textContent = pasted;
+          input.textContent = keep(pasted);
           updateWords();
         });
-        input.addEventListener('input', updateWords);
+        input.addEventListener('input', () => {
+          const raw = (input.innerText || '').trim();
+          if (inputWordLimit > 0 && raw !== '' && raw.split(/\\s+/).length > inputWordLimit) input.textContent = keep(raw);
+          updateWords();
+        });
         submit.addEventListener('click', async () => {
           const text = (input.innerText || '').trim();
           if (!text) return;
           submit.disabled = true;
           alertBox.hidden = true;
           alertBox.textContent = '';
-          if (output && status) {
+          if (idleEarly) {
+            setTimeout(() => { submit.disabled = false; }, 20);
+          } else if (output && status) {
             output.textContent = text;
             status.textContent = '0 / 1 Paraphrased';
           }
@@ -198,6 +209,16 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
       res.end(widgetHtml({ apiPath: '/api/paraphrase-slow', wordLimit, delayMs: 10 }))
       return
     }
+    if (req.method === 'GET' && url.pathname === '/idle-before-answer') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(widgetHtml({ apiPath: '/api/paraphrase-slow-second', wordLimit, idleEarly: true }))
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/partial-input') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(widgetHtml({ wordLimit, inputWordLimit: 12 }))
+      return
+    }
     if (req.method === 'GET' && url.pathname === '/changed-missing-widget') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
       res.end(widgetHtml({ includeWidget: false, wordLimit }))
@@ -237,6 +258,18 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
       const prefix = payload.mode === 'fluency' ? `FLUENT-${seq}:` : `WRONG-MODE-${payload.mode}:`
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify({ paraphrased: `${prefix} ${kept}` }))
+      return
+    }
+    if (req.method === 'POST' && url.pathname === '/api/paraphrase-slow-second') {
+      const payload = JSON.parse(await readBody(req)) as { text: string; mode: string }
+      const words = wordsOf(payload.text)
+      hits.push({ text: payload.text, mode: payload.mode, words: words.length })
+      const at = ++seq
+      if (at >= 2) await new Promise(resolve => setTimeout(resolve, 1500))
+      if (!res.writableEnded) {
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ paraphrased: `FLUENT-${at}: ${words.join(' ')}` }))
+      }
       return
     }
     if (req.method === 'POST' && url.pathname === '/api/paraphrase-alter') {
