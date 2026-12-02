@@ -50,7 +50,7 @@ const world = await openLaneWorld('crew-lease-paths', SESSION, {
   'fan/decl.ts': 'export const fanBudget: number = 1\n',
   'fan/held/user.ts': 'import { fanBudget } from "../decl"\nexport const fanTwice: number = fanBudget * 2\n',
 }, seed => {
-  symlinkSync('../owned', join(seed.root, 'free', 'door'), 'dir')
+  symlinkSync('../owned', join(seed.root, 'free', 'door'), 'junction')
   symlinkSync('../owned/aliased.ts', join(seed.root, 'free', 'alias.ts'), 'file')
   seed.git('add', '--all')
   seed.git('commit', '--quiet', '-m', 'links')
