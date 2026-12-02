@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { distBuildInputs } from '../lib/distProvenance.ts'
 import { bootLead, closeWorld, LEAD_MODEL, makeWorld, ROOT, toolResultOf, TURN_MS } from '../crew/crew-world.ts'
@@ -342,6 +343,60 @@ console.log('\n── an agent passes on what Mercury observed without writing i
     check('a seat with nothing recorded and a from that names no seat are refused, and neither post is stored', empty.ok === false && String(empty.reason).includes('Nothing was posted') && unknown.ok === false && String(unknown.reason).includes('no crewmate "lane-q"') && events.length === 1, { empty, unknown, stored: events.length }, 'the post arm of call in src/crew/board/implementation.ts')
   } finally {
     store.close()
+  }
+}
+
+console.log('\n── the limits at the door, a board file of 1.1.2, and the crew chat ──')
+{
+  const LIMITS = 'crewPayloadLimitRefusal and writtenPayloads in src/crew/payloads/contracts.ts; post in src/crew/board/store/posting.ts'
+  const nobody = { agentNamed: (): string | null => null, observedOf: passedOnRecordsOf }
+  const results = (id: string, failures: number): string => JSON.stringify({ schema: 1, kind: 'test_results', runId: id, framework: 'unittest', passed: 0, failed: failures, skipped: 0, failures: Array.from({ length: failures }, (_, index) => ({ node: `t.Wide.case_${index}_${'n'.repeat(380)}`, message: 'm'.repeat(400), digest: 'a'.repeat(16) })) })
+  const oneWide = await sentPayloads([results('wide', 12)], nobody)
+  const three = await sentPayloads(['one', 'two', 'three'].map(id => results(id, 8)), nobody)
+  const four = await sentPayloads(['one', 'two', 'three', 'four'].map(id => results(id, 8)), nobody)
+  const sizes = three.ok ? three.payloads.map(payload => Buffer.byteLength(JSON.stringify(payload), 'utf8')) : []
+  check('a written record of more than 8192 bytes is refused in words that name the limit and what to do', !oneWide.ok && /payloads\[0\] is \d+ bytes as JSON; the limit is 8192 bytes per record\. Keep the entries/.test(oneWide.reason), oneWide, LIMITS)
+  check('records of more than 24576 bytes together are refused, and the same records one fewer are taken', !four.ok && /payloads is \d+ bytes as JSON; the limit is 24576 bytes per post or message/.test(four.reason) && three.ok && sizes.every(size => size > 6000 && size <= 8192), { four, sizes }, LIMITS)
+
+  const { Database } = createRequire(import.meta.url)('bun:sqlite') as { Database: new (path: string) => { exec(sql: string): void; query(sql: string): { all(): Array<Record<string, unknown>> }; close(): void } }
+  const columns = (path: string): string[] => {
+    const db = new Database(path)
+    try { return db.query('PRAGMA table_info(events)').all().map(row => String(row.name)) } finally { db.close() }
+  }
+  const older = join(scratch, 'board-of-1.1.2.sqlite')
+  const session = 'payloads-in-use-older-board'
+  const seat = (agentId: string, name: string) => ({ author: { sessionId: session, agentId, executionId: `run-${agentId}` }, name })
+  const lead = seat('main', 'main'), old = seat('aold0001', 'old')
+  const first = boardModule.open(older, session)
+  for (const each of [lead, old]) first.enroll(each)
+  const kept = [first.post(old, { clientOpId: 'old-1', kind: 'result', text: 'OLD-POST-ONE @main' }), first.post(lead, { clientOpId: 'old-2', kind: 'ask', text: 'OLD-POST-TWO @old' })]
+  first.close()
+  const shaped = new Database(older)
+  shaped.exec('ALTER TABLE events DROP COLUMN payloads')
+  shaped.close()
+  const asShipped = columns(older)
+  const again = boardModule.open(older, session)
+  try {
+    const before = again.read(lead, { since: 0 }).events
+    const carrying = again.post(old, { clientOpId: 'new-1', kind: 'result', text: 'NEW-POST-WITH-RECORDS @main', payloads: three.ok ? three.payloads.slice(0, 1) : [] })
+    const plain = again.post(old, { clientOpId: 'new-2', kind: 'result', text: 'NEW-POST-PLAIN @main' })
+    const after = again.read(lead, { since: 0 }).events
+    const landed = after.find(event => event.text.startsWith('NEW-POST-WITH-RECORDS'))
+    check('a board file of 1.1.2, whose events hold no payloads column, is opened in place: its posts are all there and read as carrying no record', kept.every(receipt => receipt.ok) && !asShipped.includes('payloads') && columns(older).includes('payloads') && before.map(event => event.text).join('|') === 'OLD-POST-ONE @main|OLD-POST-TWO @old' && before.every(event => event.payloads === undefined), { asShipped, now: columns(older), before: before.map(event => ({ text: event.text, payloads: event.payloads })) }, 'open in src/crew/board/store.ts')
+    check('…and the same file then takes a post with a record and gives it back whole', carrying.ok && plain.ok && after.length === 4 && landed?.payloads?.length === 1 && landed.payloads[0]!.kind === 'test_results' && landed.payloads[0]!.origin === 'declared', { carrying, kinds: after.map(event => event.payloads?.map(payload => payload.kind) ?? null) }, 'appendEvent and events in src/crew/board/store.ts')
+    const over = again.post(old, { clientOpId: 'new-3', kind: 'result', text: 'NEW-POST-TOO-WIDE @main', payloads: three.ok ? [...three.payloads, ...three.payloads] : [] })
+    check('the store holds the limit at its own door: a post of more than 24576 bytes of records is refused and nothing of it is stored', !over.ok && String(over.ok ? '' : over.reason).includes('the limit is 24576 bytes') && again.read(lead, { since: 0 }).events.length === 4, over, LIMITS)
+    const { chatRows } = await import('../../src/crew/board/chat.ts')
+    const rows = chatRows(again.view())
+    const drawn = (text: string): string => {
+      const row = rows.find(candidate => candidate.text === text)
+      if (row === undefined) return `no row for ${text}`
+      const { id: _id, at: _at, thread: _thread, text: _text, ...rest } = row
+      return JSON.stringify(rest)
+    }
+    check('the crew chat draws a post that carries a record as it draws one that carries none: one row a post, the post\'s own words, the same fields', rows.length === 4 && drawn('NEW-POST-WITH-RECORDS @main') === drawn('NEW-POST-PLAIN @main') && !drawn('NEW-POST-PLAIN @main').startsWith('no row') && !JSON.stringify(rows).includes('test_results'), rows, 'chatRows in src/crew/board/chat.ts')
+  } finally {
+    again.close()
   }
 }
 
