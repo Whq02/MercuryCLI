@@ -57,17 +57,3 @@ export function isCrewmateOutcome(value: unknown): value is CrewmateOutcome {
     typeof value.recommendedNextAction === 'string'
   )
 }
-
-const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
-
-export function closeNoteWords(outcome: CrewmateOutcome): string {
-  const parts: string[] = []
-  const summary = oneLine(outcome.summary)
-  if (summary.length > 0) parts.push(summary)
-  if (outcome.findings.length > 0) parts.push(`${outcome.findings.length} finding${outcome.findings.length === 1 ? '' : 's'}`)
-  if (outcome.unresolved.length > 0) parts.push(`${outcome.unresolved.length} unresolved: ${outcome.unresolved.map(oneLine).join('; ')}`)
-  const next = oneLine(outcome.recommendedNextAction)
-  if (next.length > 0) parts.push(`next: ${next}`)
-  parts.push(outcome.checks.length === 0 ? 'no checks named' : `checks: ${outcome.checks.join(', ')}`)
-  return `close note — ${parts.join(' · ')}`
-}

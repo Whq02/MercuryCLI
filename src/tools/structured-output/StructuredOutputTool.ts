@@ -5,7 +5,8 @@ import { compileJsonSchema, formatSchemaIssues } from '../../platform/json-schem
 import { buildTool, type Tool, type ToolDef, type ToolInputJSONSchema } from '../kit/tool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../kit/names/structuredOutput.js'
-import { closeNoteWords, isCrewmateOutcome } from './crewmateOutcome.js'
+import { crewmateCloseNoteOf } from '../../crew/agent-results/closeNote.js'
+import { isCrewmateOutcome } from './crewmateOutcome.js'
 
 export { STRUCTURED_OUTPUT_TOOL_NAME }
 
@@ -85,7 +86,7 @@ export const StructuredOutputTool = buildTool({
   },
   renderToolResultMessage(output, _progress, options) {
     const input = (options as { input?: unknown } | undefined)?.input
-    return isCrewmateOutcome(input) ? React.createElement(Text, { dimColor: true }, closeNoteWords(input)) : React.createElement(Text, null, output)
+    return isCrewmateOutcome(input) ? React.createElement(Text, { dimColor: true }, crewmateCloseNoteOf(input)) : React.createElement(Text, null, output)
   },
 } satisfies ToolDef<InputSchema, Output>)
 
