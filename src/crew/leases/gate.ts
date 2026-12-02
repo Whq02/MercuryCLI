@@ -400,7 +400,7 @@ function verdictFor(absolute: string, holder: LeaseHolder, owned: { home: string
       } catch (error) {
         const fault = leaseStoreFaultOf(error)
         const open = handles.get(route.file)
-        if (open !== undefined && open.pinned === 0) closeHandle(open)
+        if (open !== undefined && (open.pinned === 0 || fault === 'damaged')) closeHandle(open)
         if (fault !== 'damaged' || mended) return faultRefusal(absolute, route, fault, error)
         try {
           setLeaseStoreAside(route.file, error, READ_BUSY_MS)
@@ -591,7 +591,7 @@ function holdStores(stores: ReadonlyMap<string, { route: StoreRoute; target: str
 
 function unpin(handle: GateHandle): void {
   handle.pinned--
-  if (handle.pinned > 0) return
+  if (handle.pinned > 0 || handles.get(handle.file) !== handle) return
   try {
     handle.db.exec('COMMIT')
   } catch (error) {
@@ -615,7 +615,10 @@ export function writeUnderLease<T>(targetPaths: readonly string[], write: () => 
         const held = holdStores(stores, pinned)
         const refusal = refusalAmong(root, targetPaths, holder, 'written')
         if (refusal !== null) throw new LeaseRefusedError(refusal)
-        if (held || again) break
+        const standing = pinned.filter(handle => handles.get(handle.file) === handle)
+        const setAside = standing.length < pinned.length
+        if (setAside) pinned.splice(0, pinned.length, ...standing)
+        if ((held && !setAside) || again) break
       }
       return write()
     } finally {
