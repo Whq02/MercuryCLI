@@ -1,10 +1,16 @@
-import '../lib/hermetic.ts'
-import { proofHome } from '../lib/hermetic.ts'
 import { strict as assert } from 'node:assert'
-import { rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { z } from 'zod/v4'
+import { removeScratch } from '../lib/removeScratch.ts'
 import type { AssistantMessage, Message } from '../../src/engine/message-shapes/message.ts'
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
+delete process.env.MERCURY_HOME
+const proofHome = mkdtempSync(join(tmpdir(), 'prove-bedrock-wire-'))
+process.env.MERCURY_CONFIG_DIR = proofHome
+process.env.MERCURY_CREDENTIAL_STORE = 'file'
+process.env.MERCURY_DESKTOP_DRIVER = 'none'
 const { ALL_PROVIDER_CREDENTIAL_ENV_VARS } = await import('../../src/models/sign-in/credentials/credentialEnvSpellings.ts')
 for (const key of [...ALL_PROVIDER_CREDENTIAL_ENV_VARS, 'AWS_BEARER_TOKEN_BEDROCK', 'AWS_REGION', 'AWS_DEFAULT_REGION', 'MERCURY_BEDROCK_REGION', 'MERCURY_BEDROCK_API_BASE', 'MERCURY_DISABLE_NONESSENTIAL_TRAFFIC', 'ANTHROPIC_BASE_URL']) delete process.env[key]
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
@@ -281,4 +287,4 @@ try {
   check('none carried the bare id, an effort outside the five levels, a limit under 8,192, a tool_choice or a model list read', captures.length > 40 && captures.every(capture => SERVED.includes(capture.body.model) && LEVELS.includes(capture.body.reasoning_effort) && Number.isInteger(capture.body.max_completion_tokens) && capture.body.max_completion_tokens >= 8192 && capture.body.stream === true && !('tool_choice' in capture.body) && (capture.body.tools ?? []).every((entry: any) => entry.type === 'function')) && documented.baseId === 0 && documented.effortNone === 0 && documented.underLimit === 0 && strays === 0)
   check('nothing left for the network but the one rerouted bedrock-runtime request', outbound.length === 1)
   console.log(`BEDROCK WIRE GREEN (${count} checks; loopback fixture only, no request to Amazon)`)
-} finally { globalThis.fetch = realFetch; server.stop(true); rmSync(proofHome, { recursive: true, force: true }) }
+} finally { globalThis.fetch = realFetch; server.stop(true); removeScratch(proofHome) }
