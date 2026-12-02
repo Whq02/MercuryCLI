@@ -50,5 +50,5 @@ const server = createServer((req, res) => {
 server.listen(port, '127.0.0.1')
 process.on('SIGTERM', () => {
   appendFileSync(capture, JSON.stringify({ stopped: true }) + '\n')
-  process.exit(0)
+  setTimeout(() => process.exit(0), 200)
 })

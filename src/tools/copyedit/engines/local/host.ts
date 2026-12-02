@@ -34,7 +34,10 @@ const KEEPER_MARK = 'copyedit-engine'
 const KEEPER = `const { spawn } = require('node:child_process')
 const [command, ...args] = process.argv.slice(process.argv.indexOf('${KEEPER_MARK}') + 2)
 const engine = spawn(command, args, { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true })
+let ended = false
 const end = () => {
+  if (ended) return
+  ended = true
   engine.kill()
   setTimeout(() => engine.kill('SIGKILL'), 5000).unref()
 }
