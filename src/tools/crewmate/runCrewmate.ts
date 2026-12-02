@@ -46,7 +46,7 @@ import { honourRecoveryWait, makeRecoveryBudget, retryWaitWords, settleRecoveryW
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { createChildAbortController } from '../../platform/async/abortController.js'
 import { AbortError, errorMessage } from '../../platform/errors/errors.js'
-import { createUserMessage, extractTextContent } from '../../engine/messages/messages.js'
+import { createUserMessage } from '../../engine/messages/messages.js'
 import { isFoldBoundaryMessage } from '../../engine/message-shapes/systemMessages.js'
 import { followUpRowOf, publishCrewmateResult, strictToolField, type RepairLedger } from './run/repair.js'
 import { ownTextOf, settledAnswerField } from './structuredResult.js'
