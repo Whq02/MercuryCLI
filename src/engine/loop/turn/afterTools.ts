@@ -57,6 +57,11 @@ async function* drainQueuedCommands(run: RunCtx, iter: IterationState, toolUseCo
   }
 }
 
+function standsClean(iter: IterationState): boolean {
+  if (iter.allRefusedToolCalls.length > 0 || iter.assistantMessages.some(message => message.isApiErrorMessage === true)) return false
+  return iter.assistantMessages.findLast(message => message.message.stop_reason != null)?.message.stop_reason === 'tool_use'
+}
+
 export async function* afterTools(run: RunCtx, iter: IterationState): AsyncGenerator<RunEvent, SettledDecision> {
   const { emit } = run
   const { maxTurns } = run.params
@@ -83,7 +88,7 @@ export async function* afterTools(run: RunCtx, iter: IterationState): AsyncGener
     if (iter.loopStoppedRecord !== null) yield emit({ kind: 'attachment', message: iter.loopStoppedRecord })
     return { kind: 'end', terminal: { reason: 'loop_stopped', cycle: iter.loopStoppedCycle } }
   }
-  const said = run.params.settledAnswer?.(iter.assistantMessages, iter.toolResults)
+  const said = run.params.settledAnswer !== undefined && standsClean(iter) ? run.params.settledAnswer(iter.assistantMessages, iter.toolResults) : undefined
   if (said !== undefined) {
     return yield* yieldStands(run, { ...iter, toolUseContext: { ...refreshTurnTools(iter.updatedToolUseContext), callChain: iter.callChain } }, said)
   }
