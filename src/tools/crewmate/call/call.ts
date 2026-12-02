@@ -35,6 +35,7 @@ import { runForegroundCrewmateExecution, type ForegroundCrewmateMetadata } from 
 import { resolveCrewmateTools, runAsyncCrewmateLifecycle } from '../crewmateLifecycle.js'
 import { getSchemaBoundStructuredOutputTool } from '../../structured-output/StructuredOutputTool.js'
 import { resolveStructuredContract, type StructuredContract } from '../../structured-output/contract.js'
+import { outcomeDrawingOf } from '../../../crew/crewmates/crewmateTranscriptReader.js'
 import { foldReconcilerOf } from '../../../crew/fold/door.js'
 import { foldLaneAtSettle, laneAskOf } from '../laneSettle.js'
 import { briefWithPayloads } from '../../send-message/crewAddress.js'
@@ -420,7 +421,8 @@ function structuredOutputSpecOf(input: CrewmateToolInput, definition: AgentDefin
     const named = contract.source === 'agent-definition' ? `outputSchema of crewmate type '${definition.agentType}'` : 'output_schema'
     throw new Error(`${named} is not a valid JSON Schema: ${bound.error}`)
   }
-  return contract
+  const draws = outcomeDrawingOf(contract.source, definition.agentType)
+  return draws === undefined ? contract : { ...contract, draws }
 }
 
 function metadataOf(input: CrewmateToolInput, plan: CrewmateLaunchPlan, agentDef: AgentDefinition, startTime: number, metadataIsAsync: boolean, structuredOutputSpec: ReturnType<typeof structuredOutputSpecOf>): ForegroundCrewmateMetadata {
@@ -432,7 +434,7 @@ function metadataOf(input: CrewmateToolInput, plan: CrewmateLaunchPlan, agentDef
     agentType: agentDef.agentType,
     isAsync: metadataIsAsync,
     ...(structuredOutputSpec
-      ? { structuredSpec: { mode: structuredOutputSpec.mode, source: structuredOutputSpec.source } }
+      ? { structuredSpec: { mode: structuredOutputSpec.mode, source: structuredOutputSpec.source, ...(structuredOutputSpec.draws !== undefined ? { draws: structuredOutputSpec.draws } : {}) } }
       : {}),
   }
 }

@@ -8,6 +8,7 @@ export type StructuredContract = {
   schema: Record<string, unknown>
   mode: SchemaMode
   source: ContractSource
+  draws?: OutcomeDrawing
 }
 
 export type ResultStatus = 'valid' | 'repaired' | 'missing' | 'invalid'

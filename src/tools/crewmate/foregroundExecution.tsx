@@ -77,7 +77,6 @@ import {
 import { structuredBlockShown, structuredResultBlock } from './structuredResult.js'
 import type { SchemaMode } from '../../crew/agents/agentDefinition.js'
 import type { ContractSource, OutcomeDrawing } from '../structured-output/contract.js'
-import { outcomeDrawingOf } from '../../crew/crewmates/crewmateTranscriptReader.js'
 import type { BackgroundHandoverReason } from '../../engine/tasks/local-agent/launchReceipts.js'
 import type { AgentDefinition } from '../../crew/agents/agentDefinition.js'
 import { runCrewmate, type RunCrewmateParams } from './runCrewmate.js'
@@ -95,7 +94,7 @@ export type ForegroundCrewmateMetadata = {
   startTime: number
   agentType: string
   isAsync: boolean
-  structuredSpec?: { mode: SchemaMode; source: ContractSource }
+  structuredSpec?: { mode: SchemaMode; source: ContractSource; draws?: OutcomeDrawing }
 }
 
 type WorktreeFields = { worktreePath?: string; worktreeBranch?: string }
@@ -172,7 +171,7 @@ export async function runForegroundCrewmateExecution(
 
   const agentMessages: Message[] = []
   const agentStartTime = startTime
-  const outcomeDrawing = outcomeDrawingOf(metadata.structuredSpec?.source, metadata.agentType)
+  const outcomeDrawing = metadata.structuredSpec?.draws
   const tracker = createProgressTracker(metadata.structuredSpec?.source === 'built-in')
   const resolveActivity = createActivityDescriptionResolver(toolUseContext.options.tools)
   const progressToolUseID = `agent_${assistantMessage.message.id}`
@@ -428,7 +427,7 @@ export async function runForegroundCrewmateExecution(
   })
 }
 
-function forwardForegroundProgress(args: {
+export function forwardForegroundProgress(args: {
   message: Message
   toolUseContext: ToolUseContext
   onProgress: ForegroundCrewmateExecutionInput['onProgress']
@@ -459,7 +458,7 @@ function forwardForegroundProgress(args: {
           toolUseID: progressToolUseID,
           data: {
             type: 'agent_progress',
-            message: normalized,
+            message: normalized.type === 'assistant' && message.type === 'assistant' && message.roadNote === true ? { ...normalized, roadNote: true } : normalized,
             prompt,
             agentId: syncAgentId,
             ...(outcomeDrawing !== undefined ? { outcomeDrawing } : {}),

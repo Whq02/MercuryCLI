@@ -386,16 +386,19 @@ export function outcomeDrawingOf(source: ContractSource | undefined, agentType: 
 
 export function outcomeDrawingBeside(file: string): OutcomeDrawing | undefined {
   try {
-    const sidecar = JSON.parse(readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8')) as { agentType?: unknown; structuredOutputSpec?: { source?: unknown } } | null
-    return outcomeDrawingOf(sidecar?.structuredOutputSpec?.source === 'built-in' ? 'built-in' : undefined, typeof sidecar?.agentType === 'string' ? sidecar.agentType : undefined)
+    const sidecar = JSON.parse(readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8')) as { agentType?: unknown; structuredOutputSpec?: { source?: unknown; draws?: unknown } } | null
+    const spec = sidecar?.structuredOutputSpec
+    if (spec?.source !== 'built-in') return undefined
+    if (spec.draws === 'note' || spec.draws === 'nothing') return spec.draws
+    return outcomeDrawingOf('built-in', typeof sidecar?.agentType === 'string' ? sidecar.agentType : undefined)
   } catch (error) {
     passedOver(error)
     return undefined
   }
 }
 
-type DrawnBlock = { type?: unknown; id?: unknown; name?: unknown; input?: unknown; text?: unknown; tool_use_id?: unknown; is_error?: unknown }
-type DrawnRow = { type?: unknown; uuid?: unknown; message?: { id?: unknown; content?: unknown } }
+type DrawnBlock = { type?: unknown; id?: unknown; name?: unknown; input?: unknown; text?: unknown; tool_use_id?: unknown; is_error?: unknown; phase?: string }
+type DrawnRow = { type?: unknown; uuid?: unknown; roadNote?: unknown; isMeta?: unknown; isApiErrorMessage?: unknown; message?: { id?: unknown; model?: unknown; content?: unknown } }
 type RowsHeld<T, M extends DrawnRow> = { of: (row: T) => M; with: (row: T, message: M) => T }
 
 const drawnBlocksOf = (row: DrawnRow): DrawnBlock[] => {
@@ -408,6 +411,10 @@ const withNotedBlocks = <M extends DrawnRow>(row: M, content: DrawnBlock[]): M =
   ({ ...withDrawnBlocks(row, content), ...(typeof row.uuid === 'string' ? { uuid: deriveUUID(row.uuid as Parameters<typeof deriveUUID>[0], CLOSE_NOTE_INDEX) } : {}) }) as M
 const lastTextIn = (blocks: readonly DrawnBlock[]): number => blocks.findLastIndex(block => block.type === 'text')
 const withNoteAt = (blocks: readonly DrawnBlock[], at: number, note: string): DrawnBlock[] => blocks.map((block, n) => (n === at ? { ...block, text: `${String(block.text)}\n\n${note}` } : block))
+const wordsIn = (row: DrawnRow, own: boolean): boolean =>
+  row.roadNote !== true &&
+  row.isApiErrorMessage !== true &&
+  drawnBlocksOf(row).some(block => block.type === 'text' && String(block.text ?? '').trim() !== '' && (!own || ownWordsOn(typeof row.message?.model === 'string' ? row.message.model : undefined, block)))
 
 export function closeNoteRowsOf<T extends DrawnRow>(rows: T[], drawing: OutcomeDrawing | undefined): T[]
 export function closeNoteRowsOf<T, M extends DrawnRow>(rows: T[], drawing: OutcomeDrawing | undefined, held: RowsHeld<T, M>): T[]
@@ -416,8 +423,10 @@ export function closeNoteRowsOf<T, M extends DrawnRow>(rows: T[], drawing: Outco
   const of = held?.of ?? ((row: T) => row as unknown as M)
   const put = held?.with ?? ((_row: T, message: M) => message as unknown as T)
   const accepted = new Map<unknown, boolean>()
+  const worded = new Set<unknown>()
   for (const row of rows) {
     const message = of(row)
+    if (drawing === 'nothing' && message.type === 'assistant' && message.message?.id !== undefined && wordsIn(message, true)) worded.add(message.message.id)
     if (message.type !== 'user') continue
     for (const block of drawnBlocksOf(message)) {
       if (block.type === 'tool_result') accepted.set(block.tool_use_id, block.is_error !== true)
@@ -425,10 +434,17 @@ export function closeNoteRowsOf<T, M extends DrawnRow>(rows: T[], drawing: Outco
   }
   const noted = new Set<unknown>()
   const out: T[] = []
+  let repairing = false
+  let wrote = false
+  let spoken: { id: unknown; words: boolean } | null = null
   for (const row of rows) {
     const message = of(row)
     const blocks = drawnBlocksOf(message)
+    const opened = repairing
+    repairing = repairTurnAfter(repairing, message)
+    if (repairing && !opened) wrote = spoken?.words === true
     if (message.type === 'user') {
+      spoken = null
       const kept = blocks.filter(block => !(block.type === 'tool_result' && noted.has(block.tool_use_id)))
       if (kept.length === blocks.length) out.push(row)
       else if (kept.length > 0) out.push(put(row, withDrawnBlocks(message, kept)))
@@ -438,6 +454,9 @@ export function closeNoteRowsOf<T, M extends DrawnRow>(rows: T[], drawing: Outco
       out.push(row)
       continue
     }
+    const response = message.message?.id
+    if (spoken === null || response === undefined || spoken.id !== response) spoken = { id: response, words: false }
+    spoken.words ||= wordsIn(message, false)
     let kept: DrawnBlock[] = []
     let moved = false
     let noteHere = false
@@ -450,9 +469,17 @@ export function closeNoteRowsOf<T, M extends DrawnRow>(rows: T[], drawing: Outco
       moved = true
       if (!accepted.has(block.id)) continue
       noted.add(block.id)
-      if (drawing === 'nothing') continue
+      if (drawing === 'nothing') {
+        const summary = outcome.summary.trim()
+        const answers = repairing ? !wrote : !(response === undefined ? wordsIn(message, true) : worded.has(response))
+        if (answers && summary !== '') {
+          kept.push({ type: 'text', text: summary })
+          noteHere = true
+          wrote ||= repairing
+        }
+        continue
+      }
       const note = savedCloseNoteOf(outcome)
-      const response = message.message?.id
       const before = response === undefined ? -1 : out.findLastIndex(earlier => of(earlier).type === 'assistant' && of(earlier).message?.id === response && lastTextIn(drawnBlocksOf(of(earlier))) >= 0)
       if (lastTextIn(kept) >= 0) {
         kept = withNoteAt(kept, lastTextIn(kept), note)
@@ -461,6 +488,7 @@ export function closeNoteRowsOf<T, M extends DrawnRow>(rows: T[], drawing: Outco
         out[before] = put(out[before]!, withNotedBlocks(of(out[before]!), withNoteAt(drawnBlocksOf(of(out[before]!)), lastTextIn(drawnBlocksOf(of(out[before]!))), note)))
       } else {
         kept.push({ type: 'text', text: note })
+        noteHere = true
       }
     }
     if (!moved) out.push(row)

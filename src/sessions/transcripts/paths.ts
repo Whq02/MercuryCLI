@@ -77,6 +77,7 @@ export type CrewmateMetadata = {
     schema: Record<string, unknown>
     mode: 'permissive' | 'strict'
     source: 'dispatch' | 'agent-definition' | 'built-in'
+    draws?: 'note' | 'nothing'
   }
   instructionProfile?: string
   instructionDigest?: string
