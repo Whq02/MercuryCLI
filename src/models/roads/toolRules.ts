@@ -201,8 +201,7 @@ export function responsesNamedToolChoice(name: string, allowedTools: boolean): R
   return allowedTools ? { type: 'allowed_tools', mode: 'required', tools: [tool] } : tool
 }
 
-export function responsesToolChoiceField(choice: 'auto' | 'none' | 'required' | { named: string; allowedTools: boolean } | undefined): { tool_choice?: 'none' | ResponsesNamedToolChoice } {
-  if (choice === 'none') return { tool_choice: 'none' }
+export function responsesToolChoiceField(choice: 'auto' | 'none' | 'required' | { named: string; allowedTools: boolean } | undefined): { tool_choice?: ResponsesNamedToolChoice } {
   if (typeof choice === 'object') return { tool_choice: responsesNamedToolChoice(choice.named, choice.allowedTools) }
   return {}
 }
