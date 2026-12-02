@@ -79,10 +79,12 @@ function smallestCallOf(request: OutcomeRequest | null, report: string): Record<
   return answer
 }
 
+const carriesAPost = (item: RepairItem): boolean => textsOfItem(item).some(text => /crew-board-event:[^\n]*\n\{"eventId"/.test(text))
+
 function calledInThisRun(items: RepairItem[]): boolean {
   for (let at = items.length - 1; at >= 0; at--) {
     const item = items[at]!
-    if (item.role === 'user' && textsOfItem(item).some(text => !text.trimStart().startsWith('<system-reminder>'))) return false
+    if (item.role === 'user' && (carriesAPost(item) || textsOfItem(item).some(text => !text.trimStart().startsWith('<system-reminder>')))) return false
     if (item.role === 'assistant' && Array.isArray(item.content) && (item.content as Array<{ type?: string; name?: string }>).some(block => block.type === 'tool_use' && block.name === REPAIR_TOOL)) return true
   }
   return false
@@ -94,7 +96,7 @@ export function compliantRepairOf(body: unknown, repairCallIds: ReadonlySet<stri
   const last = items.at(-1)
   if (last?.role !== 'user') return null
   const spoken = textsOfItem(last).filter(text => !text.trimStart().startsWith('<system-reminder>'))
-  if (Array.isArray(last.content) && (last.content as RepairBlock[]).some(block => block.type === 'tool_result' && repairCallIds.has(String(block.tool_use_id)))) return spoken.length > 0 ? null : { closing: reportBefore(items) }
+  if (Array.isArray(last.content) && (last.content as RepairBlock[]).some(block => block.type === 'tool_result' && repairCallIds.has(String(block.tool_use_id)))) return spoken.length > 0 || carriesAPost(last) ? null : { closing: reportBefore(items) }
   if (!spoken.some(text => text.trimStart().startsWith(REPAIR_ASK_HEAD))) return null
   const call = smallestCallOf(request, reportBefore(items))
   return call === null ? null : { call }
