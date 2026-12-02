@@ -65,6 +65,7 @@ interface Fence {
 }
 
 type StoreFault = 'damaged' | 'busy' | 'unreadable'
+type Reach = 'written' | 'named'
 
 const READ_BUSY_MS = 3000
 const PIN_BUSY_MS = 100
@@ -248,7 +249,7 @@ function reap(handle: GateHandle, dead: readonly LeaseHolder[]): void {
   }
 }
 
-function liveForeignLease(handle: GateHandle, route: StoreRoute, target: string, holder: LeaseHolder): ProjectLease | null {
+function liveForeignLease(handle: GateHandle, route: StoreRoute, target: string, holder: LeaseHolder, reach: Reach): ProjectLease | null {
   const verdicts = new Map<string, boolean>()
   const dead: LeaseHolder[] = []
   const live = (lease: ProjectLease): boolean => {
@@ -262,7 +263,7 @@ function liveForeignLease(handle: GateHandle, route: StoreRoute, target: string,
     return alive
   }
   let found = foreignLeasesCovering(handle.db, target, holder).find(live) ?? null
-  for (let offset = 0; found === null; offset += DEAD_PAGE) {
+  for (let offset = 0; found === null && reach === 'written'; offset += DEAD_PAGE) {
     const page = foreignLeasesInside(handle.db, target, holder, DEAD_PAGE, offset)
     found = page.find(live) ?? null
     if (page.length < DEAD_PAGE) break
@@ -280,7 +281,13 @@ function remedyFor(holder: LeaseHolder, acting: LeaseHolder): string {
   return `Ask ${who} on the crew board to release it or hand it over (lease_transfer), or wait until the lease ends; lease_list shows every holder.`
 }
 
-function heldRefusal(target: LeaseTarget, lease: ProjectLease, acting: LeaseHolder): LeaseRefusal {
+function refusedWords(reach: Reach, shown: string): string {
+  return reach === 'written' ? `Writing ${shown} is refused:` : `This command is refused: it names ${shown} and nothing shows that it only reads it;`
+}
+
+const READ_INSTEAD = ' To read it, use Read or a read-only command such as cat, grep or diff.'
+
+function heldRefusal(target: LeaseTarget, lease: ProjectLease, acting: LeaseHolder, reach: Reach): LeaseRefusal {
   const where = lease.path === target.rel
     ? 'it is'
     : coveringDirectories(target.rel).includes(lease.path)
@@ -296,7 +303,7 @@ function heldRefusal(target: LeaseTarget, lease: ProjectLease, acting: LeaseHold
     leasedPath: lease.path,
     holder: lease.holder,
     remedy,
-    message: `Writing ${shown} is refused: ${where} leased by ${holderName(lease.holder)} (session ${lease.holder.sessionId}, pid ${lease.holder.pid}). ${remedy}`,
+    message: `${refusedWords(reach, shown)} ${where} leased by ${holderName(lease.holder)} (session ${lease.holder.sessionId}, pid ${lease.holder.pid}). ${remedy}${reach === 'named' ? READ_INSTEAD : ''}`,
   }
 }
 
@@ -312,7 +319,7 @@ function unownedRefusal(handle: GateHandle | null, target: LeaseTarget, acting: 
   }
 }
 
-function fenceRefusal(absolute: string, routes: readonly StoreRoute[], fence: Fence): LeaseRefusal | null {
+function fenceRefusal(absolute: string, routes: readonly StoreRoute[], fence: Fence, reach: Reach): LeaseRefusal | null {
   const nearest = routes.find(route => route.git)
   if (nearest === undefined || nearest.root !== fence.root || nearest.top === fence.top) return null
   const target = leaseTargetsOf(absolute).find(candidate => candidate.route === nearest)
@@ -323,7 +330,7 @@ function fenceRefusal(absolute: string, routes: readonly StoreRoute[], fence: Fe
     kind: 'outside_workspace',
     target: target.rel,
     remedy,
-    message: `Writing ${absolute} is refused: this lane works in its own worktree ${fence.top}, and ${nearest.top} is another checkout of the same repository. ${remedy}`,
+    message: `${refusedWords(reach, absolute)} this lane works in its own worktree ${fence.top}, and ${nearest.top} is another checkout of the same repository. ${remedy}${reach === 'named' ? READ_INSTEAD : ''}`,
   }
 }
 
@@ -372,7 +379,7 @@ function insideScratchpad(absolute: string, scratchpad: (() => string) | undefin
   return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
 }
 
-function routeVerdict(route: StoreRoute, holder: LeaseHolder, strictHere: boolean, targets: () => LeaseTarget[]): LeaseRefusal | null {
+function routeVerdict(route: StoreRoute, holder: LeaseHolder, strictHere: boolean, targets: () => LeaseTarget[], reach: Reach): LeaseRefusal | null {
   const handle = handleFor(route)
   if (handle !== null) refreshed(handle)
   if (handle === null && !strictHere) return null
@@ -382,10 +389,10 @@ function routeVerdict(route: StoreRoute, holder: LeaseHolder, strictHere: boolea
     const notice = untoldNotice(handle, route, holder)
     if (notice !== null) return lostRefusal(target, notice)
     if (!storeIsEmpty(handle)) {
-      const key = `${crewmateKey(holder)}\0${holder.procStart ?? ''}\0${target.rel}`
+      const key = `${crewmateKey(holder)}\0${holder.procStart ?? ''}\0${reach}\0${target.rel}`
       if (!handle.free.has(key)) {
-        const lease = liveForeignLease(handle, route, target.rel, holder)
-        if (lease !== null) return heldRefusal(target, lease, holder)
+        const lease = liveForeignLease(handle, route, target.rel, holder, reach)
+        if (lease !== null) return heldRefusal(target, lease, holder, reach)
         if (handle.free.size > FREE_LIMIT) handle.free.clear()
         handle.free.add(key)
       }
@@ -394,10 +401,10 @@ function routeVerdict(route: StoreRoute, holder: LeaseHolder, strictHere: boolea
   return strictHere && (handle === null || ownCovering(handle.db, target.rel, holder) === null) ? unownedRefusal(handle, target, holder) : null
 }
 
-function verdictFor(absolute: string, holder: LeaseHolder, owned: { home: string; scratchpad?: () => string } | null, fence: Fence | null): LeaseRefusal | null {
+function verdictFor(absolute: string, holder: LeaseHolder, owned: { home: string; scratchpad?: () => string } | null, fence: Fence | null, reach: Reach): LeaseRefusal | null {
   const routes = storeRoutesOf(absolute)
   if (fence !== null) {
-    const escaped = fenceRefusal(absolute, routes, fence)
+    const escaped = fenceRefusal(absolute, routes, fence, reach)
     if (escaped !== null) return escaped
   }
   const home = owned !== null && routes.some(route => route.root === owned.home) && !insideScratchpad(absolute, owned.scratchpad) ? owned.home : null
@@ -406,7 +413,7 @@ function verdictFor(absolute: string, holder: LeaseHolder, owned: { home: string
   for (const route of routes) {
     for (let mended = false; ; mended = true) {
       try {
-        const refusal = routeVerdict(route, holder, route.root === home, targets)
+        const refusal = routeVerdict(route, holder, route.root === home, targets, reach)
         if (refusal !== null) return refusal
         break
       } catch (error) {
@@ -447,16 +454,16 @@ function absoluteTarget(root: string, target: string): string {
   return target.endsWith(path.sep) || target.endsWith(path.posix.sep) ? `${absolute}${path.sep}` : absolute
 }
 
-function refusalAmong(root: string, targetPaths: readonly string[], named: LeaseHolder | undefined): LeaseRefusal | null {
+function refusalAmong(root: string, targetPaths: readonly string[], named: LeaseHolder | undefined, reach: Reach): LeaseRefusal | null {
   const holder = named ?? actingLeaseHolder()
   validateHolder(holder)
   const scope = named === undefined ? actingLeaseScope() : undefined
-  const strict = leaseHolderStrictHere(holder) || scope?.requireOwned === true
+  const strict = reach === 'written' && (leaseHolderStrictHere(holder) || scope?.requireOwned === true)
   const home = strict ? homeOf(named === undefined ? getStartingCwd() : root) : null
   const owned = home === null ? null : { home, scratchpad: scope?.scratchpad }
   const fence = named === undefined ? fenceOf(holder) : null
   for (const target of targetPaths) {
-    const refusal = verdictFor(absoluteTarget(root, target), holder, owned, fence)
+    const refusal = verdictFor(absoluteTarget(root, target), holder, owned, fence, reach)
     if (refusal !== null) return refusal
   }
   return null
@@ -467,7 +474,7 @@ export function leaseFenceRefusalFor(directories: readonly string[]): LeaseRefus
   if (fence === null) return null
   for (const directory of directories) {
     const absolute = absoluteTarget(getStartingCwd(), directory)
-    const escaped = fenceRefusal(absolute, storeRoutesOf(absolute), fence)
+    const escaped = fenceRefusal(absolute, storeRoutesOf(absolute), fence, 'written')
     if (escaped !== null) return escaped
   }
   return null
@@ -511,7 +518,11 @@ export function leaseNoticeFor(root: string, holder: LeaseHolder): string | null
 }
 
 export function leaseRefusalFor(root: string, targetPaths: readonly string[], holder?: LeaseHolder): LeaseRefusal | null {
-  return atTheGate(() => refusalAmong(root, targetPaths, holder))
+  return atTheGate(() => refusalAmong(root, targetPaths, holder, 'written'))
+}
+
+export function leaseRefusalForNamed(root: string, namedPaths: readonly string[]): LeaseRefusal | null {
+  return atTheGate(() => refusalAmong(root, namedPaths, undefined, 'named'))
 }
 
 export function assertLeaseAllowsWrite(root: string, targetPaths: readonly string[], currentHolder?: LeaseHolder): void {
@@ -561,7 +572,7 @@ export function writeUnderLease<T>(targetPaths: readonly string[], write: () => 
         }
         if (handle !== null && pin(handle)) pinned.push(handle)
       }
-      const refusal = refusalAmong(getStartingCwd(), targetPaths, holder)
+      const refusal = refusalAmong(getStartingCwd(), targetPaths, holder, 'written')
       if (refusal !== null) throw new LeaseRefusedError(refusal)
       return write()
     } finally {
