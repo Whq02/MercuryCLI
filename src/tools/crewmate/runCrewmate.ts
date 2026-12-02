@@ -768,6 +768,7 @@ export async function* runCrewmate(
   }
   const runRows: Message[] = []
   const turnRows: Message[] = []
+  const rowEngines = new WeakMap<Message, string>()
   const repair: RepairLedger = { turns: 0 }
   const strict: Awaited<ReturnType<typeof strictToolField>> = {}
   let deadlineTimer: ReturnType<typeof setTimeout> | null = null
@@ -898,6 +899,7 @@ export async function* runCrewmate(
           }
           if (message.type === 'assistant') {
             lastAssistant = message
+            rowEngines.set(message, childContext.options.engineModel)
             recordAssistantStats(crewmateRun, message)
           }
           yield message
@@ -963,6 +965,7 @@ export async function* runCrewmate(
       contract: params.structuredOutputSpec,
       runRows,
       turnRows,
+      rowEngines,
       repair,
       strictTool: strict.strictTool,
     })
@@ -1011,6 +1014,7 @@ async function teardownCrewmateRun(args: {
   contract: StructuredContract | undefined
   runRows: readonly Message[]
   turnRows: readonly Message[]
+  rowEngines: WeakMap<Message, string>
   repair: RepairLedger
   strictTool: Awaited<ReturnType<typeof strictToolField>>['strictTool']
 }): Promise<void> {
@@ -1077,6 +1081,6 @@ async function teardownCrewmateRun(args: {
     await endEngineSessionFor(owner).catch(passedOver)
     await disposeOwnerProcesses(owner).catch(passedOver)
     releaseDiagnosticsWriter(owner, worktreePath)
-    await publishCrewmateResult({ agentId, agentType: agentDefinition.agentType, model: args.resolvedAgentModel, contract: args.contract, runRows: args.runRows, repair: args.repair, ended, permission: toolUseContext.getAppState().toolPermissionContext, strictTool: args.strictTool })
+    await publishCrewmateResult({ agentId, agentType: agentDefinition.agentType, model: args.resolvedAgentModel, contract: args.contract, runRows: args.runRows, repair: args.repair, ended, permission: toolUseContext.getAppState().toolPermissionContext, strictTool: args.strictTool, engineOf: row => args.rowEngines.get(row) })
   }
 }

@@ -2,7 +2,7 @@ import type { Message, UserMessage } from '../../../engine/message-shapes/messag
 import type { AgentId } from '../../../sessions/transcripts/ids.js'
 import { swarmStore } from '../../../crew/board/seam.js'
 import { settleObservedPayloads } from '../../../crew/agent-results/observe.js'
-import { answeringRoute, routeOfModel, strictArgumentsOf, type StrictToolAsk } from '../../../models/roads/toolRules.js'
+import { routeOfModel, strictArgumentsOf, type StrictToolAsk } from '../../../models/roads/toolRules.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../../kit/names/structuredOutput.js'
@@ -29,9 +29,9 @@ export async function strictToolField(agentId: AgentId, model: string, contract:
   }
 }
 
-function roadOf(launched: string, contract: StructuredContract | undefined, asked: StrictToolAsk | undefined, answeredBy: string | undefined): CrewmateResultFile['road'] {
-  const route = answeringRoute(answeredBy, launched)
-  const model = answeredBy === undefined || route === routeOfModel(launched) ? launched : answeredBy
+function roadOf(launched: string, contract: StructuredContract | undefined, asked: StrictToolAsk | undefined, answeredOn: string | undefined): CrewmateResultFile['road'] {
+  const model = answeredOn ?? launched
+  const route = routeOfModel(model)
   if (contract === undefined) return { route, model, strictArguments: false }
   if (route !== 'anthropic' || asked === undefined) return { route, model, ...strictArgumentsOf(route, { model, schema: contract.schema }) }
   const held = asked.held?.model === model ? asked.held : undefined
@@ -103,9 +103,11 @@ export async function publishCrewmateResult(args: {
   ended: RunEnd
   permission: ToolPermissionContext
   strictTool: StrictToolAsk | undefined
+  engineOf: (row: Message) => string | undefined
 }): Promise<void> {
   const { agentId, contract, repair } = args
   const settled = settleStructuredYield(args.runRows)
+  const answering = settled.answeredIn ?? args.runRows.findLast(row => row.type === 'assistant')
   const payloads = await settleObservedPayloads(agentId, { text: saidTextOf(args.runRows, contract, args.model), permission: args.permission })
   const settledAt = new Date().toISOString()
   try {
@@ -122,7 +124,7 @@ export async function publishCrewmateResult(args: {
         ...(accepted ? { acceptedAt: settledAt } : {}),
       }),
       ...(contract !== undefined ? { contract: { source: contract.source, mode: contract.mode } } : {}),
-      road: roadOf(args.model, contract, args.strictTool, settled.answeredBy),
+      road: roadOf(args.model, contract, args.strictTool, answering === undefined ? undefined : args.engineOf(answering)),
       repair: { turns: repair.turns, ...(repair.finalTurn !== undefined ? { finalTurn: repair.finalTurn } : {}) },
       run: { ended: args.ended, yielded: settled.status, ...(kept !== null && settled.issues !== undefined ? { issues: settled.issues } : {}) },
       payloads,
