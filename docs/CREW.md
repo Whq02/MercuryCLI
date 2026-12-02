@@ -175,6 +175,135 @@ remove is your decision. One cleanup runs by itself: a crewmate's leftover
 worktree that is at least seven days old and in which nothing would be lost
 (no uncommitted change, and every commit already on a remote) is removed.
 
+### Folding worktrees back
+
+Isolated worktrees can be merged back through the fold queue instead of by hand.
+On a `Crewmate` launch with `isolation: "worktree"`, `merge_back: true` folds
+the finished lane onto the branch it was cut from, and `merge_back: false` keeps
+the worktree even when `fold.auto` is on in `settings.json`. The launch's
+`merge_back` parameter takes precedence over `fold.auto`; with neither set, the
+worktree is kept. A lane cut from a checkout with no branch (detached HEAD, or
+frozen with `worktree_at`) is skipped by `fold.auto`; asked with
+`merge_back: true`, it answers `no_target` with its work captured on
+`mercury/lane/<laneId>`.
+
+In a session worktree started with `EnterWorktree`, `ExitWorktree` with
+`action: "merge"` folds the worktree's commits and uncommitted changes onto the
+branch the session entered from. When the fold lands, the worktree is removed
+and the session returns to its original directory only if the worktree holds
+nothing beyond what was captured; if files or commits appeared after capture (or
+the worktree could not be read), the worktree is kept (`worktreeKept: true`),
+the session stays in it, and the result names what it holds so you can fold
+again. When the fold does not land, nothing moves on the target branch, the
+session stays in the worktree, and the result's verdict says why and what to do
+next.
+
+The queue lives under the repository's `.git` common directory at
+`mercury-fold/queue.sqlite` and runs folds one at a time away from your working
+checkout. Every fold returns a verdict in one of three states:
+
+- `landed`: the target branch advanced by fast-forward or a single merge commit
+  with parents `(target, lane)` (never a squash). A landed crewmate worktree
+  stays on its branch at the landed commit.
+- `set_aside`: the target branch did not move (verification failed or timed out,
+  diagnostics reported errors, conflicts remained, reconciliation failed, a
+  change reached outside leases, the target checkout overlapped or moved, there
+  was no target branch, the lane was unreadable, or the fold was interrupted).
+- `merge_blocked`: a landing path is leased by another holder or carries another
+  lane's unlanded work.
+
+On every verdict except `landed` (`no_target` included), the lane's captured
+commits and uncommitted changes are saved on the lane branch
+`mercury/lane/<laneId>` (an earlier capture is kept as
+`mercury/lane/<laneId>.<sha12>`), and the lane's worktree is put back as it
+stood (a live conflict excepted). To get a set-aside lane's work back, fix what
+the verdict names in the lane's worktree and fold again (through
+`ResumeCrewmate` or `ExitWorktree` with `action: "merge"`), or inspect,
+cherry-pick or merge `mercury/lane/<laneId>` directly with git.
+
+When a lane carries an older copy of a file that the target branch has since
+replaced, that older copy is left out so the target's newer version stands, and
+the verdict says so. If a lane deliberately reverted another lane's commit it
+carried, a plain fold lands the revert while strict leases refuse it as outside
+the lane's leases. When a lane carries another lane's unlanded work, the fold
+stops with `merge_blocked`, naming the lanes it waits on and the call that folds
+it again; when the landing that brings that work lands, its verdict names the
+waiting lane and the call to fold it again. The queue does not re-queue waiting
+lanes automatically.
+
+When `fold.verifyCmd` is set ([SETTINGS.md](SETTINGS.md#fold-queue)), up to
+`fold.batchSize` (default `5`; `1` verifies one lane at a time) waiting lanes
+are merged in order and verified together in a single command run; if a batch
+fails or times out, the queue bisects it, sets the failing lane aside and lands
+the rest. The command's full output is written to
+`mercury-fold/verify/<laneId>.log` under the repository's `.git` common
+directory. The command leads its own process group within
+`fold.verifyTimeoutSeconds` (default `1800`), so child processes it leaves
+running are ended when it exits, times out or is stopped by the session. Any
+file or commit changed in a lane's worktree while verification ran does not land
+and is kept at `refs/mercury-fold/verify/<laneId>`.
+
+For a crewmate fold, the queue reads the lane's observed diagnostics record once
+at the lane's turn for the files that land, as the lane left them; no language
+server is queried and no root is opened. Observed diagnostics apply only when
+the candidate tree is the lane's own files (fast-forward or disjoint merge); a
+line-merged or reconciled candidate, or a batch tip, reports diagnostics as not
+taken. With no `fold.verifyCmd`, clean diagnostics read `diagnostics_clean`
+(never `verified`), an error in a changed file sets the lane aside with reason
+`diagnostics` and lists the files in `paths`, nothing checked reads
+`unverified`, and lanes are judged alone without batching. With
+`fold.verifyCmd`, the command decides (pass, fail or timeout), and the
+`diagnostics`, `checked` and `unchecked` counts ride beside its result. Observed
+diagnostics do not catch breakage in files the lane did not touch, and do not
+apply to an `ExitWorktree` merge of a session worktree.
+
+With `fold.autoReconcile` on (default `true`), a text conflict launches one
+foreground crewmate in the lane's worktree under strict leases on the conflicted
+files alone (without the `Crewmate` tool), handed each conflict's line ranges
+and both sides' changed symbols, and lands its result only through verification.
+Non-text conflicts are not handed to a reconciler. What a reconciler wrote in a
+round that did not land is kept at `refs/mercury-fold/reconcile/<laneId>`. When
+`fold.autoReconcile` is off or reconciliation fails, the conflict stays live in
+the lane's worktree: enter the worktree (`EnterWorktree`), resolve it with `Git`
+(`conflicts` and `resolve`), and fold again with `ExitWorktree`
+`action: "merge"`.
+
+If a Mercury process ends in the middle of a fold, the next session started in
+that repository settles the unfinished fold before its first turn, clears the
+stale lock, preserves the lane's work on its branch and queues a notice
+reporting each verdict. A write a shell program computes while it runs is not
+stopped by a lease; an isolated worktree and the fold's out-of-lease refusal
+cover it.
+
+Limits of the fold queue:
+
+- On Windows, `fold.verifyCmd` has no process group of its own: child processes
+  it leaves behind keep running after a normal exit, and timeout termination
+  follows parent links only. On Unix, `SIGKILL` of Mercury leaves the verify
+  group running, and a child that calls `setsid` outlives it. The session's
+  abort signal stops a running verify command, never a fold waiting its turn in
+  the queue.
+- Between releasing the lane's leases and granting the reconciler's leases,
+  another holder can take a conflicted path; a directory lease is released whole
+  for the reconciler round.
+- If capture is refused (unmerged paths in the lane or a nested git repository),
+  the worktree is left untouched and no new ref is created; the lane's work
+  remains where it was.
+- The reconciler receives each conflict's line ranges and both sides' changed
+  symbols, without structural conflict entities.
+- A reconciler round has no timer of its own: it ends when the crewmate finishes
+  or the session stops it.
+- Bisecting a batch that hangs can spend several `fold.verifyTimeoutSeconds`
+  limits before isolating the hanging lane.
+- A landing does not ask waiting lanes again; it names them and the call that
+  folds them again.
+- On git older than 2.38, line merges run per file without rename awareness.
+- A waiting `ExitWorktree` merge shows its queue position only where a seat-wait
+  channel is attached, which the main session does not have.
+- After a set-aside or blocked crewmate fold, the lane keeps its leases; folding
+  its worktree from the main session through `ExitWorktree` is refused as leased
+  elsewhere until those leases are released.
+
 ## Stop, resume and usage limits
 
 When a crewmate finishes, its completion notice row in the chat carries the

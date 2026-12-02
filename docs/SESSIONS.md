@@ -702,6 +702,10 @@ request's head, made sparse, or made in a repository that holds your home
 directory starts with the dependency folders only. The worktree is ready
 after about a second for every hundred thousand files of what git ignores;
 [CREW.md](CREW.md) has the figures and the two ways to keep the links.
+`ExitWorktree` leaves a worktree created by `EnterWorktree` with `action: "keep"`,
+`action: "remove"`, or `action: "merge"` to fold its commits and uncommitted
+changes back onto the branch you entered from
+([CREW.md](CREW.md#folding-worktrees-back)).
 
 ## Closing chats
 
