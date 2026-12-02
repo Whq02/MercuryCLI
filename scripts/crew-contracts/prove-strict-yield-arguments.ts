@@ -361,7 +361,7 @@ try {
   const cutId = asAgentId('astrictc01')
   const cutAsk = askOf()
   const cutFirst = await request(CUT, cutAsk, [{ status: 429, type: 'rate_limit_error', message: 'rate limited before any flagged request was served', headers: { 'x-should-retry': 'false' } }])
-  await publishCrewmateResult({ agentId: cutId, agentType: 'mercury-crew', model: CUT, contract: cutContract, runRows: [], repair: { turns: 0 } as never, ended: 'failed', permission: getEmptyToolPermissionContext(), strictTool: cutAsk as never })
+  await publishCrewmateResult({ agentId: cutId, agentType: 'mercury-crew', model: CUT, contract: cutContract, runRows: [], repair: { turns: 0 } as never, ended: 'failed', permission: getEmptyToolPermissionContext(), strictTool: cutAsk as never, engineOf: () => undefined })
   const cutFile = (await readCrewmateResultFile(cutId)) as { road?: { strictArguments?: boolean; strict?: { flagged?: number; accepted?: boolean } } } | null
   check('a run whose only flagged request was answered 429 writes that no flagged request was accepted', shape(cutFirst.sent) === 'flag+header' && cutFirst.error !== '' && cutFile?.road?.strictArguments === true && cutFile.road.strict?.flagged === 1 && cutFile.road.strict.accepted === false, `${shape(cutFirst.sent)} · error ${cutFirst.error.slice(0, 80) || '(none)'} · road ${JSON.stringify(cutFile?.road)} — ${ACCEPTED}`)
   const resumedAsk = (await strictToolField(cutId, CUT, cutContract)).strictTool as (Ask & { accepted?: boolean }) | undefined
@@ -371,7 +371,7 @@ try {
   const servedAsk = askOf()
   const servedId = asAgentId('astrictc02')
   await request('claude-sonnet-4-5', servedAsk, ['ok'])
-  await publishCrewmateResult({ agentId: servedId, agentType: 'mercury-crew', model: 'claude-sonnet-4-5', contract: cutContract, runRows: [], repair: { turns: 0 } as never, ended: 'completed', permission: getEmptyToolPermissionContext(), strictTool: servedAsk as never })
+  await publishCrewmateResult({ agentId: servedId, agentType: 'mercury-crew', model: 'claude-sonnet-4-5', contract: cutContract, runRows: [], repair: { turns: 0 } as never, ended: 'completed', permission: getEmptyToolPermissionContext(), strictTool: servedAsk as never, engineOf: () => undefined })
   const servedResumed = (await strictToolField(servedId, 'claude-sonnet-4-5', cutContract)).strictTool as (Ask & { accepted?: boolean }) | undefined
   check('a run whose flagged request was served writes that, and the resume reads it', ((await readCrewmateResultFile(servedId)) as { road?: { strict?: { accepted?: boolean } } } | null)?.road?.strict?.accepted === true && servedResumed?.accepted === true, `${JSON.stringify(servedResumed === undefined ? null : { accepted: servedResumed.accepted })} — ${ACCEPTED}`)
 
