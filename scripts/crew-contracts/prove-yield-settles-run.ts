@@ -7,7 +7,7 @@ import { distBuildInputs } from '../lib/distProvenance.ts'
 import { apiRefusalOf, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { bootLead, closeWorld, findFiles, LEAD_MODEL, makeWorld, ROOT, toolResultOf } from '../crew/crew-world.ts'
 
-const WHERE = 'fix: a helper bound to a contract whose response carries text and exactly one tool call, an accepted StructuredOutput, settles its run on that response — the optional field on TurnParams (src/engine/loop/turn-machine.ts) read in src/engine/loop/turn/, set only by src/tools/crewmate/runCrewmate.ts for a bound contract; the report is the response\'s text, or a built-in outcome\'s summary when it wrote none'
+const WHERE = 'fix: a helper bound to a contract whose response carries text and exactly one tool call, an accepted StructuredOutput, settles its run on that response — the optional field on TurnParams (src/engine/loop/turn-machine.ts) read in src/engine/loop/turn/, set only by src/tools/crewmate/runCrewmate.ts for a bound contract; the report is the response\'s text, or a built-in outcome\'s summary when it wrote none. It settles only on a clean response: no refused call on any row of it, no synthetic error row, a stop reason that is the tool call (src/engine/loop/turn/afterTools.ts, src/tools/crewmate/structuredResult.ts); and a transcript that ends on the accepted call\'s result reads as a completed run with that response\'s words as its final text (src/crew/crewmates/crewmateTranscriptReader.ts)'
 const TOOL = 'StructuredOutput'
 
 let checks = 0
@@ -49,8 +49,33 @@ const LAUNCHES: Launch[] = [
   launchOf('beside', {}, () => [{ kind: 'paced_tool_use', preDeltas: ['BESIDE-REPORT-WORDS'], gapMs: 1, tools: [{ name: 'Read', id: 'y5-beside-read', input: { file_path: 'README.md' } }, { name: TOOL, id: 'y5-beside-yield', input: outcome('a call with another tool beside it') }] }, { kind: 'text', text: 'BESIDE-CLOSING-WORDS' }]),
   launchOf('blocked', {}, () => [call('y5-blocked-first', outcome('first try'), 'BLOCK-THIS-ANSWER the first time'), call('y5-blocked-second', outcome('second try'), 'ANSWER-AFTER-THE-HOOK')]),
   launchOf('toolless', { crewmate_type: 'plain-talker' }, () => [{ kind: 'text', text: 'TOOLLESS-PROSE-REPORT' }]),
+  launchOf('dupother', {}, () => [
+    { kind: 'paced_tool_use', preDeltas: ['DUPOTHER-FIRST-WORDS'], gapMs: 1, tools: [{ name: TOOL, id: 'y5-dupother-shared', input: outcome('beside a call under the same id') }, { name: 'Read', id: 'y5-dupother-shared', input: { file_path: 'README.md' } }] },
+    { kind: 'tool_use', name: 'Read', id: 'y5-dupother-reissued', input: { file_path: 'README.md' } },
+    call('y5-dupother-final', outcome('after the correction'), 'DUPOTHER-FINAL-WORDS'),
+  ]),
+  launchOf('dupyield', {}, () => [
+    { kind: 'paced_tool_use', preDeltas: ['DUPYIELD-FIRST-WORDS'], gapMs: 1, tools: [{ name: TOOL, id: 'y5-dupyield-shared', input: outcome('the first of two under one id') }, { name: TOOL, id: 'y5-dupyield-shared', input: outcome('the second of two under one id') }] },
+    call('y5-dupyield-final', outcome('one call, after the correction'), 'DUPYIELD-FINAL-WORDS'),
+  ]),
+  launchOf('cutoff', {}, () => [
+    { kind: 'stream', blocks: [{ type: 'text', deltas: ['CUTOFF-FIRST-WORDS'] }], gapMs: 1, stopReason: 'max_tokens', tools: [{ name: TOOL, id: 'y5-cutoff-first', input: outcome('written before the output limit') }] },
+    call('y5-cutoff-final', outcome('after the output limit'), 'CUTOFF-FINAL-WORDS'),
+  ]),
+  launchOf('declined', {}, () => [
+    { kind: 'stream', blocks: [{ type: 'text', deltas: ['DECLINED-FIRST-WORDS'] }], gapMs: 1, stopReason: 'refusal', tools: [{ name: TOOL, id: 'y5-declined-first', input: outcome('written before the refusal stop') }] },
+    call('y5-declined-final', outcome('after the refusal stop'), 'DECLINED-FINAL-WORDS'),
+  ]),
 ]
 const RESUME_PARENT = 'Y5-resume-parent-ask'
+const LATER = { send: 'Y5-later-send-ask', stop: 'Y5-later-stop-ask', read: 'Y5-later-read-ask', resume: 'Y5-later-resume-ask' }
+const laterSend = { to: '', message: 'Y5-LATER-MESSAGE' }
+const laterStop = { task_id: '' }
+const laterRecord = { ref: '' }
+const laterReport = { ref: '' }
+const laterSummaryReport = { ref: '' }
+const laterResume = { to: '', message: 'Y5-LATER-RESUME' }
+const SID = randomUUID()
 
 const world = await makeWorld('crew-yield-settles', [
   ...LAUNCHES.flatMap(launch => [
@@ -60,6 +85,14 @@ const world = await makeWorld('crew-yield-settles', [
   ]),
   { kind: 'tool_use', name: 'ResumeCrewmate', id: 'y5-resume', input: { to: 'settle', message: 'Y5-RESUME-AFTER-SETTLE' }, whenSaid: RESUME_PARENT, model: LEAD_MODEL },
   { kind: 'text', text: 'PARENT-RESUME-DONE', whenSaid: RESUME_PARENT, model: LEAD_MODEL },
+  { kind: 'tool_use', name: 'SendMessage', id: 'y5-later-send', input: laterSend, whenSaid: LATER.send, model: LEAD_MODEL },
+  { kind: 'text', text: 'LATER-SEND-DONE', whenSaid: LATER.send, model: LEAD_MODEL },
+  { kind: 'tool_use', name: 'TaskStop', id: 'y5-later-stop', input: laterStop, whenSaid: LATER.stop, model: LEAD_MODEL },
+  { kind: 'text', text: 'LATER-STOP-DONE', whenSaid: LATER.stop, model: LEAD_MODEL },
+  { kind: 'paced_tool_use', preDeltas: [], gapMs: 1, tools: [{ name: 'Inspect', id: 'y5-later-record', input: laterRecord }, { name: 'Inspect', id: 'y5-later-report', input: laterReport }, { name: 'Inspect', id: 'y5-later-summary-report', input: laterSummaryReport }], whenSaid: LATER.read, model: LEAD_MODEL },
+  { kind: 'text', text: 'LATER-READ-DONE', whenSaid: LATER.read, model: LEAD_MODEL },
+  { kind: 'tool_use', name: 'ResumeCrewmate', id: 'y5-later-resume', input: laterResume, whenSaid: LATER.resume, model: LEAD_MODEL },
+  { kind: 'text', text: 'LATER-RESUME-DONE', whenSaid: LATER.resume, model: LEAD_MODEL },
   ...Array.from({ length: 12 }, () => ({ kind: 'text' as const, text: 'FIXTURE-SPARE-TURN' })),
 ])
 mkdirSync(join(world.project, '.mercury', 'agents'), { recursive: true })
@@ -92,13 +125,14 @@ const lastTurnRow = (launch: Launch): string => {
 }
 const hookAnswers = (): string[] => (existsSync(answersLog) ? readFileSync(answersLog, 'utf8').split('\n').filter(Boolean) : [])
 
-const session = bootLead(world, ['--sovereign', '--session-id', randomUUID()], ['Crewmate', 'ResumeCrewmate'])
+const session = bootLead(world, ['--sovereign', '--session-id', SID], ['Crewmate', 'ResumeCrewmate'])
 let outcomes = 0
 const ask = async (words: string): Promise<void> => {
   session.submit(words)
   outcomes++
   await session.waitFor(`the lead settled "${words}"`, () => session.frames.filter(row => row.type === 'outcome').length >= outcomes)
 }
+let later: ReturnType<typeof bootLead> | null = null
 
 try {
   const by = Object.fromEntries(LAUNCHES.map(launch => [launch.key, launch])) as Record<string, Launch>
@@ -128,6 +162,30 @@ try {
   const toolless = childBodies(by.toolless!)
   check('a helper whose roster holds no tool has no contract and is untouched: one request, no StructuredOutput offered, its prose is the report', toolless.length === 1 && !(toolless[0]!.body.tools ?? []).some(tool => tool.name === TOOL) && resultOf('toolless')?.text.includes('TOOLLESS-PROSE-REPORT') === true, `the helper made ${toolless.length} request(s) with roster ${(toolless[0]?.body.tools ?? []).map(tool => tool.name).join(' ') || '(empty)'}; result: ${JSON.stringify(resultOf('toolless'))?.slice(0, 300)}`)
 
+  console.log('\n── a refused call beside the accepted one stops the settle ──')
+  const dupother = childBodies(by.dupother!)
+  check('a second call under the accepted call\'s id does not settle the run: the correction is sent', dupother.length >= 2 && /duplicate call id/i.test(dupother[1]!.raw) && dupother[1]!.raw.includes('y5-dupother-shared'), `the helper made ${dupother.length} request(s); a response holding a refused call must be followed by the correction naming it`)
+  check('the helper re-issues the other call, it is answered, and its next accepted call settles', dupother.length === 3 && dupother[2]!.raw.includes('"tool_use_id":"y5-dupother-reissued"') && resultOf('dupother')?.text.includes('DUPOTHER-FINAL-WORDS') === true && resultFileOf(by.dupother!)?.status === 'valid' && isDeepStrictEqual(resultFileOf(by.dupother!)?.data, outcome('after the correction')), `the helper made ${dupother.length} request(s); result: ${JSON.stringify(resultOf('dupother'))?.slice(0, 300)}; file: ${JSON.stringify(resultFileOf(by.dupother!))?.slice(0, 200)}`)
+  check('the harness\'s note about the refused call is in neither the report nor a turn.answer', resultOf('dupother') !== null && !/provider emitted|call id already used/i.test(resultOf('dupother')!.text) && !hookAnswers().some(line => line.includes('DUPOTHER') && /provider emitted|call id already used/i.test(line)), `result: ${JSON.stringify(resultOf('dupother'))?.slice(0, 400)}; hook answers naming it: ${hookAnswers().filter(line => line.includes('DUPOTHER')).map(line => line.slice(0, 200)).join(' | ')}`)
+  const dupyield = childBodies(by.dupyield!)
+  check('two StructuredOutput calls under one id do not settle on the first: the correction is sent and the next single call settles', dupyield.length === 2 && /duplicate call id/i.test(dupyield[1]!.raw) && resultOf('dupyield')?.text.includes('DUPYIELD-FINAL-WORDS') === true && isDeepStrictEqual(resultFileOf(by.dupyield!)?.data, outcome('one call, after the correction')), `the helper made ${dupyield.length} request(s); result: ${JSON.stringify(resultOf('dupyield'))?.slice(0, 300)}; file: ${JSON.stringify(resultFileOf(by.dupyield!))?.slice(0, 200)}`)
+
+  console.log('\n── a response that did not end on its tool call does not settle ──')
+  const errorWords = /API Error|output token maximum|declined|refus/i
+  const agree = (key: string): boolean => {
+    const result = resultOf(key)
+    const file = resultFileOf(by[key]!)
+    if (result === null) return false
+    const failed = result.isError || /\bfailed\b/i.test(result.text.slice(0, 240))
+    return failed ? file?.status !== 'valid' : file?.status === 'valid' || file?.status === 'repaired'
+  }
+  const cutoff = childBodies(by.cutoff!)
+  check('a response cut at the output limit after an intact call does not settle: the helper is asked on, as on 1.1.2', cutoff.length === 2 && cutoff[1]!.raw.includes('"tool_use_id":"y5-cutoff-first"') && resultOf('cutoff')?.text.includes('CUTOFF-FINAL-WORDS') === true, `the helper made ${cutoff.length} request(s); result: ${JSON.stringify(resultOf('cutoff'))?.slice(0, 300)}`)
+  check('no error text reaches a turn.answer or the report, and the launch result agrees with the result file', resultOf('cutoff') !== null && !errorWords.test(resultOf('cutoff')!.text) && !hookAnswers().some(line => line.includes('CUTOFF') && errorWords.test(line)) && agree('cutoff'), `result: ${JSON.stringify(resultOf('cutoff'))?.slice(0, 300)}; file status ${String(resultFileOf(by.cutoff!)?.status)}; hook answers naming it: ${hookAnswers().filter(line => line.includes('CUTOFF')).map(line => line.slice(0, 240)).join(' | ')}`)
+  const declined = childBodies(by.declined!)
+  check('a response whose stop reason is a provider refusal does not settle on the call it carries', !(declined.length === 1 && resultFileOf(by.declined!)?.status === 'valid') && !hookAnswers().some(line => line.includes('DECLINED-FIRST-WORDS') && !line.includes('DECLINED-FINAL-WORDS') && resultFileOf(by.declined!)?.status === 'valid' && declined.length === 1), `the helper made ${declined.length} request(s) and its result file says ${String(resultFileOf(by.declined!)?.status)}; result: ${JSON.stringify(resultOf('declined'))?.slice(0, 300)}`)
+  check('its launch result and its result file agree, and no error text is in a turn.answer', agree('declined') && !hookAnswers().some(line => line.includes('DECLINED') && /API Error/i.test(line)), `result: ${JSON.stringify(resultOf('declined'))?.slice(0, 300)}; file status ${String(resultFileOf(by.declined!)?.status)}; hook answers naming it: ${hookAnswers().filter(line => line.includes('DECLINED')).map(line => line.slice(0, 240)).join(' | ')}`)
+
   console.log('\n── a settled helper can be resumed ──')
   const before = childBodies(by.settle!).length
   await ask(RESUME_PARENT)
@@ -135,12 +193,48 @@ try {
   if (resumed !== null && !resumed.isError) await session.waitFor('the resumed helper made a request', () => childBodies(by.settle!).length > before)
   const next = childBodies(by.settle!)[before]
   check('ResumeCrewmate resumes it and its next request carries the call\'s result row, then the new message', resumed !== null && !resumed.isError && next !== undefined && next.raw.includes('y5-settle-yield') && next.raw.includes('Y5-RESUME-AFTER-SETTLE') && next.raw.indexOf('y5-settle-yield') < next.raw.indexOf('Y5-RESUME-AFTER-SETTLE'), `ResumeCrewmate: ${JSON.stringify(resumed)?.slice(0, 200)}; the resumed request ${next === undefined ? 'was never made' : 'was made'}`)
+
+  console.log('\n── read in a later process, a settled helper is a completed one ──')
+  await session.end()
+  const roundsId = agentIdOf(by.rounds!)
+  const summaryId = agentIdOf(by.summary!)
+  laterSend.to = roundsId
+  laterStop.task_id = roundsId
+  laterRecord.ref = `mercury://agent/${roundsId}`
+  laterReport.ref = `mercury://agent/${roundsId}?child=report`
+  laterSummaryReport.ref = `mercury://agent/${summaryId}?child=report`
+  laterResume.to = roundsId
+  later = bootLead(world, ['--sovereign', '--resume', SID], ['SendMessage', 'ResumeCrewmate', 'TaskStop', 'Inspect'])
+  let laterOutcomes = 0
+  const laterAsk = async (words: string): Promise<void> => {
+    later!.submit(words)
+    laterOutcomes++
+    await later!.waitFor(`the later process settled "${words}"`, () => later!.frames.filter(row => row.type === 'outcome').length >= laterOutcomes)
+  }
+  const cut = /cut off|mid-turn/i
+  const read = (id: string): string => toolResultOf(world, id)?.text ?? '(no result)'
+  await laterAsk(LATER.send)
+  check('SendMessage says the helper completed, not that it was cut off', roundsId !== '' && /\bcompleted\b/.test(read('y5-later-send')) && !cut.test(read('y5-later-send')), read('y5-later-send').slice(0, 400))
+  await laterAsk(LATER.stop)
+  check('the stop words say its transcript ends completed', /\bcompleted\b/.test(read('y5-later-stop')) && !cut.test(read('y5-later-stop')), read('y5-later-stop').slice(0, 400))
+  await laterAsk(LATER.read)
+  check('mercury://agent/<id> reads it as completed', /\bcompleted\b/.test(read('y5-later-record')) && !cut.test(read('y5-later-record')), read('y5-later-record').slice(0, 600))
+  check('its ?child=report shows the words it wrote beside its call', read('y5-later-report').includes('ROUNDS-REPORT-WORDS') && !cut.test(read('y5-later-report')), read('y5-later-report').slice(0, 600))
+  check('a helper that wrote no words shows its outcome\'s summary as the report', summaryId !== '' && read('y5-later-summary-report').includes('SUMMARY-IS-THE-REPORT') && !/no final text/i.test(read('y5-later-summary-report')) && !cut.test(read('y5-later-summary-report')), read('y5-later-summary-report').slice(0, 600))
+  const beforeLater = childBodies(by.rounds!).length
+  await laterAsk(LATER.resume)
+  const laterResumed = toolResultOf(world, 'y5-later-resume')
+  if (laterResumed !== null && !laterResumed.isError) await later.waitFor('the helper resumed from its transcript made a request', () => childBodies(by.rounds!).length > beforeLater)
+  const laterNext = childBodies(by.rounds!)[beforeLater]
+  check('ResumeCrewmate says it had completed and resumes it from its transcript: the call\'s result row, then the new message', laterResumed !== null && !laterResumed.isError && /\bcompleted\b/.test(laterResumed.text) && !cut.test(laterResumed.text) && laterNext !== undefined && laterNext.raw.includes('y5-rounds-yield') && laterNext.raw.includes('Y5-LATER-RESUME') && laterNext.raw.indexOf('y5-rounds-yield') < laterNext.raw.indexOf('Y5-LATER-RESUME'), `ResumeCrewmate: ${JSON.stringify(laterResumed)?.slice(0, 300)}; the resumed request ${laterNext === undefined ? 'was never made' : 'was made'}`)
+
   const malformed = world.fixture.messageRequests().map((request, at) => ({ at, refusal: apiRefusalOf(request.body) })).filter(row => row.refusal !== null)
   check('every request of this journey is one the provider would accept: each tool_use is answered in the next message', malformed.length === 0, malformed.map(row => `request ${row.at + 1}: ${row.refusal}`).join(' | '))
 } catch (error) {
   check('the scripted journey ran to its end', false, String(error))
 } finally {
   await session.end()
+  if (later !== null) await later.end()
   await closeWorld(world)
 }
 
