@@ -1,0 +1,187 @@
+#!/usr/bin/env bun
+import { randomUUID } from 'node:crypto'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { distBuildInputs } from '../lib/distProvenance.ts'
+import { type ScriptedTurn } from '../lib/fixtureApi.ts'
+import { bootLead, closeWorld, findFiles, LEAD_MODEL, makeWorld, ROOT, toolResultOf } from '../crew/crew-world.ts'
+
+;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
+const WHERE = 'fix: a run settles on its accepted StructuredOutput call only when the response is clean and nothing waits for the helper — the clean-response test and the yield rules in src/engine/loop/turn/afterTools.ts and noToolReply.ts, the words of a response in src/tools/crewmate/structuredResult.ts, the answer the end hooks carry in src/tools/crewmate/runCrewmate.ts'
+const TOOL = 'StructuredOutput'
+
+let checks = 0
+let failures = 0
+function check(label: string, ok: boolean, detail = ''): void {
+  checks++
+  if (!ok) failures++
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail.slice(0, 900)} — ${WHERE}`}`)
+}
+const watchdog = setTimeout(() => {
+  console.log(`\nTIMEOUT — the settle edges proof ran past 300s: a scripted helper never settled; the last section printed above names the launch. ${WHERE}`)
+  process.exit(1)
+}, 300_000)
+watchdog.unref?.()
+
+const stale = distBuildInputs(ROOT)
+if (!existsSync(join(ROOT, 'dist', 'mercury.mjs')) || stale.stale) {
+  console.log(`  [FAIL] this proof drives the built product and dist/mercury.mjs is ${existsSync(join(ROOT, 'dist', 'mercury.mjs')) ? `stale (${stale.line})` : 'absent'} — run \`bun run build.ts\` in ${ROOT}, then run this proof again`)
+  process.exit(1)
+}
+
+const outcome = (summary: string): Record<string, unknown> => ({ outcome: 'done', summary, findings: [], unresolved: [], checks: [], recommendedNextAction: '' })
+type Launch = { key: string; opening: string; parent: string; launchId: string; input: Record<string, unknown>; child: ScriptedTurn[] }
+const said = (words: string): string => JSON.stringify({ text: words }).slice(1, -1)
+const launchOf = (key: string, input: Record<string, unknown>, child: Array<Record<string, unknown>>): Launch => {
+  const opening = `E5-${key}-child-brief`
+  return { key, opening, parent: `E5-${key}-parent-ask`, launchId: `e5-${key}-launch`, input: { description: `${key} helper`, prompt: opening, ...input }, child: [...child, ...Array.from({ length: 4 }, () => ({ kind: 'text', text: `${key.toUpperCase()}-EXTRA-TURN` }))].map(turn => ({ ...turn, whenSaid: opening }) as ScriptedTurn) }
+}
+const call = (id: string, input: Record<string, unknown>, preText?: string): Record<string, unknown> => ({ kind: 'tool_use', name: TOOL, id, input, ...(preText !== undefined ? { preText } : {}) })
+const streamed = (words: string, tools: Array<{ name: string; id: string; input: Record<string, unknown>; rawInput?: string }>, stopReason?: string): Record<string, unknown> => ({ kind: 'stream', blocks: [{ type: 'text', deltas: [words] }], gapMs: 1, tools, ...(stopReason !== undefined ? { stopReason } : {}) })
+
+const LAUNCHES: Launch[] = [
+  launchOf('cutcall', {}, [streamed('CUTCALL-FIRST-WORDS', [{ name: TOOL, id: 'e5-cutcall-yield', input: outcome('the accepted call') }, { name: 'Read', id: 'e5-cutcall-read', input: {}, rawInput: '{"file_path":"READ' }]), call('e5-cutcall-again', outcome('after the correction'), 'CUTCALL-AFTER-THE-CORRECTION')]),
+  launchOf('cut', {}, [streamed('CUT-REPORT-WORDS', [{ name: TOOL, id: 'e5-cut', input: outcome('cut at the output limit after the call') }], 'max_tokens'), { kind: 'text', text: 'CUT-CLOSING-WORDS' }]),
+  launchOf('refusalstop', {}, [streamed('REFUSALSTOP-REPORT-WORDS', [{ name: TOOL, id: 'e5-refusalstop', input: outcome('a refusal stop after the call') }], 'refusal'), { kind: 'text', text: 'REFUSALSTOP-CLOSING-WORDS' }]),
+  launchOf('endwords', {}, [{ kind: 'tool_use', name: 'Read', id: 'e5-end-read', input: { file_path: 'README.md' }, preText: 'ENDWORDS-EARLY-NARRATION' }, call('e5-end-yield', outcome('ENDWORDS-SUMMARY-IS-THE-ANSWER'))]),
+]
+
+const world = await makeWorld('crew-yield-edges', [
+  ...LAUNCHES.flatMap(launch => [
+    ...launch.child,
+    { kind: 'tool_use' as const, name: 'Crewmate', id: launch.launchId, input: launch.input, whenSaid: launch.parent, model: LEAD_MODEL },
+    { kind: 'text' as const, text: `PARENT-SAW-${launch.key}`, whenSaid: launch.parent, model: LEAD_MODEL },
+  ]),
+  ...Array.from({ length: 12 }, () => ({ kind: 'text' as const, text: 'FIXTURE-SPARE-TURN' })),
+])
+const endsLog = join(world.dir, 'ends.jsonl')
+writeFileSync(join(world.config, 'settings.json'), JSON.stringify({ events: { hooks: Object.fromEntries(['turn.end', 'crewmate.end'].map(event => [event, [{ name: `${event} log`, run: `payload="$(cat)"; printf '%s %s\\n' '${event}' "$payload" >> '${endsLog}'` }]])) } }))
+
+type Body = { messages?: Array<{ role?: string; content?: unknown }>; tools?: Array<{ name?: string }> }
+const childBodies = (fixtureWorld: typeof world, launch: { opening: string; parent: string }): Array<{ body: Body; raw: string }> => fixtureWorld.fixture.messageRequests().filter(request => request.raw.includes(said(launch.opening)) && !request.raw.includes(said(launch.parent))).map(request => ({ body: request.body as Body, raw: request.raw }))
+const projects = join(world.config, 'projects')
+const agentIdOf = (launch: Launch): string => {
+  for (const file of readdirSync(projects, { recursive: true }) as string[]) {
+    const match = /agent-(a[0-9a-z-]+)\.jsonl$/.exec(file)
+    if (match && readFileSync(join(projects, file), 'utf8').includes(launch.opening)) return match[1]!
+  }
+  return ''
+}
+const resultFileOf = (launch: Launch): { status?: unknown } | null => {
+  const transcript = findFiles(projects, `agent-${agentIdOf(launch)}.jsonl`)[0]
+  const file = transcript === undefined ? undefined : join(dirname(transcript), `${agentIdOf(launch)}.json`)
+  return file !== undefined && existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { status?: unknown }) : null
+}
+const endLines = (): string[] => (existsSync(endsLog) ? readFileSync(endsLog, 'utf8').split('\n').filter(Boolean) : [])
+
+const session = bootLead(world, ['--sovereign', '--session-id', randomUUID()], ['Crewmate'])
+let outcomes = 0
+const ask = async (words: string): Promise<void> => {
+  session.submit(words)
+  outcomes++
+  await session.waitFor(`the lead settled "${words}"`, () => session.frames.filter(row => row.type === 'outcome').length >= outcomes)
+}
+
+try {
+  const by = Object.fromEntries(LAUNCHES.map(launch => [launch.key, launch])) as Record<string, Launch>
+  for (const launch of LAUNCHES) await ask(launch.parent)
+  const resultOf = (key: string): { text: string; isError: boolean } | null => toolResultOf(world, by[key]!.launchId)
+
+  console.log('\n── a response that is not clean does not settle the run ──')
+  const cutcall = childBodies(world, by.cutcall!)
+  check('a refused call beside the accepted one (a second call whose arguments were cut): the run goes on and the correction is sent', cutcall.length === 2 && /not valid JSON/i.test(cutcall[1]!.raw) && resultOf('cutcall')?.text.includes('CUTCALL-AFTER-THE-CORRECTION') === true, `the helper made ${cutcall.length} request(s); the second ${cutcall[1] === undefined ? 'was never made: the run settled beside a refused call' : /not valid JSON/i.test(cutcall[1].raw) ? 'carries the correction' : 'carries no correction'}; result: ${JSON.stringify(resultOf('cutcall'))?.slice(0, 300)}`)
+  const cut = childBodies(world, by.cut!)
+  check('a response cut at the output limit after an intact call: the run goes on, as on 1.1.2', cut.length === 2 && resultOf('cut')?.isError === false, `the helper made ${cut.length} request(s); result: ${JSON.stringify(resultOf('cut'))?.slice(0, 300)}`)
+  check('no error text reaches that helper\'s report, and the launch and the result file agree', resultOf('cut') !== null && !/API Error|output token/i.test(resultOf('cut')!.text) && resultOf('cut')!.isError === false && resultFileOf(by.cut!)?.status === 'valid', `result: ${JSON.stringify(resultOf('cut'))?.slice(0, 400)}; file status ${String(resultFileOf(by.cut!)?.status)}`)
+  const refusalStop = childBodies(world, by.refusalstop!)
+  check('a response the provider stopped as a refusal after an intact call: the run goes on, and the launch does not fail beside a valid file', refusalStop.length === 2 && resultOf('refusalstop')?.isError === false && resultFileOf(by.refusalstop!)?.status === 'valid', `the helper made ${refusalStop.length} request(s); result: ${JSON.stringify(resultOf('refusalstop'))?.slice(0, 300)}; file status ${String(resultFileOf(by.refusalstop!)?.status)}`)
+
+  console.log('\n── the end hooks carry the settled words ──')
+  const endwords = childBodies(world, by.endwords!)
+  const ends = endLines().filter(line => line.includes('ENDWORDS'))
+  check('a helper that settled on its summary: turn.end and crewmate.end carry the summary as the answer, not its earlier narration', endwords.length === 2 && ['turn.end', 'crewmate.end'].every(event => ends.some(line => line.startsWith(`${event} `) && line.includes('"answer":"ENDWORDS-SUMMARY-IS-THE-ANSWER"'))), `the helper made ${endwords.length} request(s); end hook lines: ${ends.map(line => line.slice(0, 200)).join(' | ') || '(none)'}`)
+} catch (error) {
+  check('the scripted journey ran to its end', false, String(error))
+} finally {
+  await session.end()
+  await closeWorld(world)
+}
+
+const BOARD_BRIEF = 'E5-board-child-brief'
+const BOARD_PARENT = 'E5-board-parent-ask'
+const board = await makeWorld('crew-yield-edges-board', [
+  { kind: 'stream', blocks: [{ type: 'text', deltas: ['BOARD-HELPER-REPORT'] }], gapMs: 900, tools: [{ name: TOOL, id: 'e5-board-yield', input: outcome('the board helper is done') }], whenSaid: BOARD_BRIEF } as ScriptedTurn,
+  { kind: 'text', text: 'BOARD-HELPER-READ-THE-POST', whenSaid: BOARD_BRIEF },
+  ...Array.from({ length: 4 }, () => ({ kind: 'text' as const, text: 'BOARD-EXTRA-TURN', whenSaid: BOARD_BRIEF })),
+  { kind: 'tool_use', name: 'Crewmate', id: 'e5-board-launch', input: { name: 'alpha', team: 'edges', description: 'board helper', prompt: BOARD_BRIEF, run_in_background: true }, whenSaid: BOARD_PARENT, model: LEAD_MODEL },
+  { kind: 'tool_use', name: 'Bash', id: 'e5-board-wait', input: { command: 'sleep 1.2', description: 'Let the helper start its reply' }, whenSaid: BOARD_PARENT, model: LEAD_MODEL },
+  { kind: 'tool_use', name: 'CrewBoard', id: 'e5-board-post', input: { op: 'post', kind: 'ask', clientOpId: 'e5-board-post', text: '@alpha BOARD-WORDS-FOR-ALPHA', mentions: ['alpha'] }, whenSaid: BOARD_PARENT, model: LEAD_MODEL },
+  { kind: 'text', text: 'BOARD-PARENT-POSTED', whenSaid: BOARD_PARENT, model: LEAD_MODEL },
+  ...Array.from({ length: 12 }, () => ({ kind: 'text' as const, text: 'FIXTURE-SPARE-TURN' })),
+])
+writeFileSync(join(board.config, 'settings.json'), JSON.stringify({ swarm: { enabled: true } }))
+const boardSession = bootLead(board, ['--sovereign', '--session-id', randomUUID()], ['Crewmate', 'CrewBoard', 'Bash'])
+try {
+  console.log('\n── a message that travels by the board is not lost at a settle ──')
+  boardSession.submit('/swarm on')
+  await boardSession.waitFor('the board is on', () => boardSession.stdout().includes('Swarm on for new crewmates'))
+  boardSession.submit(BOARD_PARENT)
+  await boardSession.waitFor('the lead posted', () => boardSession.stdout().includes('BOARD-PARENT-POSTED'))
+  const helper = (): Array<{ body: Body; raw: string }> => childBodies(board, { opening: BOARD_BRIEF, parent: BOARD_PARENT })
+  await boardSession.waitFor('the helper answered its first request', () => board.fixture.messageRequests().some(request => request.raw.includes('e5-board-yield')) || helper().length >= 2, 30_000).catch(() => {})
+  await new Promise(resolve => setTimeout(resolve, 2500))
+  const posted = toolResultOf(board, 'e5-board-post')
+  const requests = helper()
+  check('the lead\'s post landed on the board while the helper\'s settling response streamed', posted !== null && !posted.isError && requests.length >= 1 && !requests[0]!.raw.includes('BOARD-WORDS-FOR-ALPHA'), `post: ${JSON.stringify(posted)?.slice(0, 200)}; the helper made ${requests.length} request(s); its first ${requests[0]?.raw.includes('BOARD-WORDS-FOR-ALPHA') ? 'already held the post (the timing of this row is off)' : 'did not hold the post'}`)
+  check('the helper\'s next turn starts in the same seat with the post after the call\'s result', requests.length === 2 && requests[1]!.raw.includes('e5-board-yield') && requests[1]!.raw.includes('BOARD-WORDS-FOR-ALPHA') && requests[1]!.raw.indexOf('e5-board-yield') < requests[1]!.raw.indexOf('BOARD-WORDS-FOR-ALPHA'), `the helper made ${requests.length} request(s); the second ${requests[1] === undefined ? 'was never made: the run settled and the post was left unread' : requests[1].raw.includes('BOARD-WORDS-FOR-ALPHA') ? 'holds the post' : 'does not hold the post'}`)
+} catch (error) {
+  check('the board journey ran to its end', false, String(error))
+} finally {
+  await boardSession.terminate()
+  await closeWorld(board)
+}
+
+console.log('\n── a road-minted note is not the helper\'s words ──')
+{
+  await import('../../src/tools/crewmate/CrewmateTool.tsx')
+  const { settledAnswerField } = await import('../../src/tools/crewmate/structuredResult.ts')
+  const { finalizeCrewmateTool } = await import('../../src/tools/crewmate/crewmateLifecycle.ts')
+  const { createUserMessage, createAssistantMessage } = await import('../../src/engine/messages/messages.ts')
+  type Message = import('../../src/engine/message-shapes/message.ts').Message
+  const row = (id: string, block: unknown, extra: Record<string, unknown> = {}): Message => {
+    const message = createAssistantMessage({ content: [block] as never }) as Message
+    Object.assign((message as { message: Record<string, unknown> }).message, { id, stop_reason: 'tool_use' })
+    return Object.assign(message, extra)
+  }
+  const note = (id: string): Message => row(id, { type: 'text', text: 'Groq model list unavailable — using the dated pins; the provider decides access.', citations: null }, { roadNote: true })
+  const accepted = (id: string): Message => createUserMessage({ content: [{ type: 'tool_result', tool_use_id: id, content: 'Structured output provided successfully' }] as never }) as Message
+  const explicit = settledAnswerField({ source: 'dispatch' }, { turns: 0 }).settledAnswer!
+  const builtIn = settledAnswerField({ source: 'built-in' }, { turns: 0 }).settledAnswer!
+  const silent = [note('n1'), row('n1', { type: 'tool_use', id: 'n1-yield', name: TOOL, input: { answer: 'silent' } })]
+  check('an explicit-schema helper whose call stands beside a road note alone is not settled: its closing request is made', explicit(silent, [accepted('n1-yield')]) === undefined, `the answer was ${JSON.stringify(explicit(silent, [accepted('n1-yield')]))}`)
+  const summarised = [note('n2'), row('n2', { type: 'tool_use', id: 'n2-yield', name: TOOL, input: outcome('NOTE-ROW-SUMMARY') })]
+  check('a built-in helper whose call stands beside a road note alone settles on its summary', builtIn(summarised, [accepted('n2-yield')]) === 'NOTE-ROW-SUMMARY', `the answer was ${JSON.stringify(builtIn(summarised, [accepted('n2-yield')]))}`)
+  const META = { prompt: 'p', resolvedAgentModel: 'claude-opus-5', isBuiltInAgent: true, startTime: Date.now() - 50, agentType: 'mercury-crew', isAsync: false, structuredSpec: { mode: 'permissive' as const, source: 'built-in' as const } }
+  const finalized = finalizeCrewmateTool([createUserMessage({ content: 'brief' }) as Message, ...summarised, accepted('n2-yield')], 'a-note', META)
+  check('and its report is the summary, not the note', finalized.content.map(block => block.text).join('\n') === 'NOTE-ROW-SUMMARY', JSON.stringify(finalized.content))
+}
+
+console.log('\n── a message that resumes a settled helper survives a fold at its first request ──')
+{
+  const { splitCarriedOperatorTail } = await import('../../src/engine/compaction/overflowRecovery.ts')
+  const { createUserMessage, createAssistantMessage } = await import('../../src/engine/messages/messages.ts')
+  type Message = import('../../src/engine/message-shapes/message.ts').Message
+  const rows: Message[] = [
+    createUserMessage({ content: 'the first brief' }) as Message,
+    createAssistantMessage({ content: [{ type: 'text', text: 'the report', citations: null }, { type: 'tool_use', id: 'f1', name: TOOL, input: outcome('done') }] as never }) as Message,
+    createUserMessage({ content: [{ type: 'tool_result', tool_use_id: 'f1', content: 'Structured output provided successfully' }] as never }) as Message,
+    createUserMessage({ content: 'CARRY-THIS-MESSAGE-THROUGH-THE-FOLD' }) as Message,
+  ]
+  const split = splitCarriedOperatorTail(rows)
+  check('the new message is carried and the settled round is folded whole', split.carry.length === 1 && JSON.stringify(split.carry[0]).includes('CARRY-THIS-MESSAGE-THROUGH-THE-FOLD') && split.head.length === 3 && JSON.stringify(split.head.at(-1)).includes('"tool_use_id":"f1"'), `head ${split.head.length} row(s), carry ${split.carry.length} row(s) — splitCarriedOperatorTail in src/engine/compaction/overflowRecovery.ts carries nothing from a tail that holds a tool result`)
+  const midRound = splitCarriedOperatorTail(rows.slice(0, 3))
+  check('a tail that is only the round\'s tool result still carries nothing', midRound.carry.length === 0 && midRound.head.length === 3, `head ${midRound.head.length}, carry ${midRound.carry.length}`)
+}
+
+console.log(`\n${checks} checks, ${failures} failures`)
+process.exit(failures ? 1 : 0)
