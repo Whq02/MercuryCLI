@@ -383,6 +383,23 @@ try {
   check('a 400 whose count moves between the flagged send and the plain one is recorded as unrelated to the flag', shape(countedFirst.sent) === 'flag+header plain' && counted.resend?.outcome === 'unrelated' && cellOf(COUNTED).strictArguments, `${shape(countedFirst.sent)} · resend ${JSON.stringify(counted.resend)} — ${SAME}`)
   const countedAgain = await request(COUNTED, counted, [bad('prompt is too long: 200207 tokens > 200000 maximum')])
   check('and that answer to the conversation\'s next flagged request is not resent', shape(countedAgain.sent) === 'flag+header', `${shape(countedAgain.sent)} — ${SAME}`)
+
+  console.log('\n── an answer that differs only in an id is the same answer ──')
+  const FOLDED = 'answerKindOf (src/models/roads/anthropic/strictTools.ts) compares the HTTP status, the error type and the provider\'s words with what moves between two sends folded: every number, a hex run of 12 or more, a hyphenated UUID, a req_ id and any run of 8 or more letters and digits that holds both'
+  const moved = async (model: string, first: string, second: string, third: string): Promise<{ sent: string; outcome: unknown; again: string }> => {
+    const ask = askOf() as Ask & { resend?: { outcome?: string } }
+    const sent = await request(model, ask, [bad(first), bad(second)])
+    const outcome = ask.resend?.outcome
+    const again = await request(model, ask, [bad(third), bad(third)])
+    return { sent: shape(sent.sent), outcome, again: shape(again.sent) }
+  }
+  const byUuid = await moved(COUNTED, 'the gateway could not serve request 550e8400-e29b-41d4-a716-446655440000', 'the gateway could not serve request 9b2f6c1a-7d3e-4f80-b5a1-c0ffee123456', 'the gateway could not serve request 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d')
+  check('a 400 whose words differ only in a hyphenated UUID is one answer: unrelated to the flag, and not resent the next time', byUuid.sent === 'flag+header plain' && byUuid.outcome === 'unrelated' && byUuid.again === 'flag+header', `${JSON.stringify(byUuid)} — ${FOLDED}`)
+  const byRequestId = await moved(COUNTED, 'upstream refused the request (req_011CAbCdEfGhJkLmNpQr)', 'upstream refused the request (req_01XyZwVuTsRqPoNmLkJi)', 'upstream refused the request (req_01HgFeDcBaZyXwVuTsRq)')
+  const byTrace = await moved(COUNTED, 'upstream refused the request, trace msg_01AbCdEfGh2JkLmN', 'upstream refused the request, trace msg_09ZyXwVuTs8RqPoN', 'upstream refused the request, trace msg_05QwErTyUi3OpAsD')
+  check('and so is one whose words differ only in a req_ id, or in another id of letters and digits', byRequestId.outcome === 'unrelated' && byRequestId.again === 'flag+header' && byTrace.outcome === 'unrelated' && byTrace.again === 'flag+header', `req_ ${JSON.stringify(byRequestId)}; another id ${JSON.stringify(byTrace)} — ${FOLDED}`)
+  const twoAnswers = await moved('claude-opus-4-8', 'the gateway refused the tools block', 'the gateway refused the messages block', 'the gateway refused the tools block')
+  check('two answers whose words differ in a word stay two: the first is the flag\'s refusal, and it is resent without the flag the next time', twoAnswers.sent === 'flag+header plain' && twoAnswers.outcome === 'refused' && twoAnswers.again === 'flag+header plain', `${JSON.stringify(twoAnswers)} — ${FOLDED}`)
   delete process.env.ANTHROPIC_BASE_URL
 }
 
