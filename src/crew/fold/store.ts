@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
-import { getProcessStartTokensAsync } from '../../daemon/control/ownerWatch.js'
+import { getProcessStartTokenAsync, getProcessStartTokensAsync } from '../../daemon/control/ownerWatch.js'
 import { sleep } from '../../platform/async/sleep.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
@@ -136,7 +136,7 @@ function laneOf(row: SqlRow): StoredLane {
 }
 
 async function ownStartToken(): Promise<string | null> {
-  return (await getProcessStartTokensAsync([{ pid: process.pid }])).get(process.pid) || null
+  return (await getProcessStartTokenAsync(process.pid)) || null
 }
 
 export type FoldStore = {
