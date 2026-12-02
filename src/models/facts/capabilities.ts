@@ -38,6 +38,7 @@ import { isXaiModelId } from './pins/xaiPins.js'
 import { isMetaModelId, metaDisplayPin } from './pins/metaPins.js'
 import { isMistralModelId } from './pins/mistralPins.js'
 import { isZenModelId, zenDisplayPin } from './pins/zenPins.js'
+import { refineGeminiEffortVocabulary } from './pins/geminiPins.js'
 import { isMinimaxModelId, minimaxDisplayPin } from './pins/minimaxPins.js'
 import { isTogetherModelId, togetherDisplayPin, togetherEffortVocabulary, togetherThinkingDial } from './pins/togetherPins.js'
 import { isCohereModelId } from './pins/coherePins.js'
@@ -488,7 +489,7 @@ function baseEffortVocabularyFor(model: string): EffortVocabularyView {
       : { kind: 'none', source: 'nous' }
   }
   if (route === 'gemini') {
-    const vocabulary = providerCapabilities()?.geminiEffortVocabularyFor(model) ?? []
+    const vocabulary = refineGeminiEffortVocabulary(model, providerCapabilities()?.geminiEffortVocabularyFor(model) ?? [])
     return vocabulary.length > 0
       ? { kind: 'provider', source: 'gemini', vocabulary, thinkingGated: true, thinkingOffWire: thinkingOffWireEffort(vocabulary) }
       : { kind: 'none', source: 'gemini' }

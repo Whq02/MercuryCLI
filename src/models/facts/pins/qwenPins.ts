@@ -1,4 +1,5 @@
 import { QWEN_TEMPLATE_EFFORTS, QWEN_TEMPLATE_EFFORT_STEPS } from './qwenTemplate.js'
+import { deriveLiveModelName } from '../liveModelName.js'
 
 export const QWEN_OBSERVED_AT = '2026-10-18'
 
@@ -80,7 +81,7 @@ export function qwenPriceTierFor(pin: QwenDisplayPin, promptTokens: number | und
   return pin.longPrompt?.find(tier => promptTokens !== undefined && promptTokens > tier.aboveInputTokens) ?? pin
 }
 export function qwenDisplayName(id: string): string {
-  return qwenDisplayPin(id)?.displayName ?? bareId(id)
+  return qwenDisplayPin(id)?.displayName ?? deriveLiveModelName(bareId(id))
 }
 
 const HYBRID_THINKING_RE = /^(?:qwen3(?:\.[0-9]+)?-(?:max|plus|flash|omni-flash)|qwen3(?:\.[0-9]+)?-[0-9]+b|qwen-(?:plus|flash))(?:-|$)/

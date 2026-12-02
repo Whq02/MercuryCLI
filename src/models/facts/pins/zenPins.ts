@@ -1,3 +1,5 @@
+import { deriveLiveModelName } from '../liveModelName.js'
+
 const ZEN_OBSERVED_AT = '2026-10-09'
 export const ZEN_MODEL_PREFIX = 'zen/'
 
@@ -119,7 +121,7 @@ export function zenDisplayPin(id: string): ZenDisplayPin | undefined {
 }
 
 export function zenDisplayName(id: string): string {
-  return zenDisplayPin(id)?.displayName ?? zenWireId(id)
+  return zenDisplayPin(id)?.displayName ?? deriveLiveModelName(id)
 }
 
 export function zenPinObservedAt(pin: ZenDisplayPin): string {

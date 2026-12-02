@@ -110,15 +110,35 @@ interface GeminiRequestPin {
 export const GEMINI_REQUEST_PINS: readonly GeminiRequestPin[] = [
   { id: 'gemini-4-neon', observedAt: '2026-11-20', source: `${GEMINI_MODEL_GUIDES}/gemini-4-neon`, thinkingLevels: ['low', 'medium', 'high', 'xhigh'], segmentOutputTokens: 65_536, responseMedia: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'] },
   { id: 'gemini-4-hydrogen', observedAt: '2026-11-15', source: `${GEMINI_MODEL_GUIDES}/gemini-4-hydrogen`, thinkingLevels: ['low', 'medium', 'high', 'xhigh'], segmentOutputTokens: 65_536, responseMedia: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'] },
+  { id: 'gemini-4-hydrogen-sonar', observedAt: '2026-12-02', source: 'https://github.com/router-for-me/CLIProxyAPI/issues/7669', thinkingLevels: ['low'], segmentOutputTokens: 65_536 },
   { id: 'gemini-4-carbon', observedAt: '2026-11-15', source: `${GEMINI_MODEL_GUIDES}/gemini-4-carbon`, thinkingLevels: ['low', 'medium', 'high'], segmentOutputTokens: 65_536 },
   { id: 'gemini-4-argon', observedAt: '2026-11-15', source: `${GEMINI_MODEL_GUIDES}/gemini-4-argon`, thinkingLevels: ['low', 'medium', 'high'], segmentOutputTokens: 65_536 },
+  { id: 'gemini-3-pro-preview', observedAt: '2026-12-02', source: 'https://aistudio.google.com/docs/thinking', thinkingLevels: ['low', 'high'] },
+  { id: 'tab_flash_lite_preview', observedAt: '2026-12-02', source: 'https://github.com/nimbalyst/nimbalyst', thinkingLevels: [] },
+  { id: 'tab_jump_flash_lite_preview', observedAt: '2026-12-02', source: 'https://github.com/nimbalyst/nimbalyst', thinkingLevels: [] },
 ]
 
 export const GEMINI_TIER_ROW = /-(low|medium|high|xhigh)$/
+const GEMINI_VARIANT_TIER_ROW = /(?:-tiered)?-(low|medium|high|xhigh)$/
+
+function bareGeminiRequestId(model: string): string {
+  return model.trim().toLowerCase().replace(/^google\//, '').replace(/\[[^\]]*\]/g, '')
+}
 
 export function geminiRequestPin(model: string): GeminiRequestPin | undefined {
-  const base = model.trim().toLowerCase().replace(/\[[^\]]*\]/g, '').replace(GEMINI_TIER_ROW, '')
+  const bare = bareGeminiRequestId(model)
+  const exact = GEMINI_REQUEST_PINS.find(p => p.id === bare)
+  if (exact) return exact
+  const base = bare.replace(GEMINI_VARIANT_TIER_ROW, '')
   return GEMINI_REQUEST_PINS.find(p => p.id === base)
+}
+
+export function refineGeminiEffortVocabulary(model: string, raw: readonly string[]): readonly string[] {
+  const bare = bareGeminiRequestId(model)
+  const exact = GEMINI_REQUEST_PINS.find(p => p.id === bare)
+  if (exact?.thinkingLevels === undefined) return raw
+  if (exact.thinkingLevels.length === 0) return []
+  return raw.filter(level => exact.thinkingLevels!.includes(level))
 }
 
 export function geminiPriceTierFor(

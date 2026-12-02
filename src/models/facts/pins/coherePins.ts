@@ -1,3 +1,5 @@
+import { deriveLiveModelName } from '../liveModelName.js'
+
 export const COHERE_OBSERVED_AT = '2026-10-17'
 const COHERE_EFFORTS = ['none', 'high'] as const
 
@@ -57,5 +59,5 @@ export function cohereDisplayPin(id: string): CohereDisplayPin | undefined {
 }
 
 export function cohereDisplayName(id: string): string {
-  return cohereDisplayPin(id)?.displayName ?? id
+  return cohereDisplayPin(id)?.displayName ?? deriveLiveModelName(id)
 }
