@@ -15,7 +15,7 @@ if (args.includes('--version')) {
 const capture = after('--capture')
 const script = after('--script')
 const port = Number(after('--port'))
-appendFileSync(capture, JSON.stringify({ started: args }) + '\n')
+appendFileSync(capture, JSON.stringify({ started: args, pid: process.pid }) + '\n')
 if (old) {
   console.error("llama_model_load: error loading model: error loading model architecture: unknown model architecture: 'gemma4'")
   process.exit(1)
@@ -26,6 +26,10 @@ const server = createServer((req, res) => {
   res.setHeader('content-type', 'application/json')
   if (req.url === '/health') {
     res.end('{"status":"ok"}')
+    return
+  }
+  if (req.url === '/props') {
+    res.end(JSON.stringify({ model_path: args.includes('--other-model') ? '/another/model.gguf' : after('-m') }))
     return
   }
   let body = ''

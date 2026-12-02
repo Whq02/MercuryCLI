@@ -5,9 +5,11 @@ import type { SendReceiptV1 } from '../../engine/connector/types.js'
 import { modelPickerCentred } from '../../commands/model/picker/MercuryModelPicker.js'
 import { MODEL_PICKER_PANEL } from '../../models/facts/modelPickerGroups.js'
 import { errorMessage } from '../../platform/errors/errors.js'
+import { logError } from '../../platform/logs/errorLog.js'
 import { saveGlobalConfig } from '../../platform/settings/config.js'
 import type { CopyeditEngineRow } from '../../tools/copyedit/engine.js'
 import { installCopyeditFile } from '../../tools/copyedit/engines/local/files.js'
+import { stopOrphanedCopyeditEngines } from '../../tools/copyedit/engines/local/host.js'
 import { useLoad } from '../effects/effects.js'
 import { useTerminalSize } from '../fullscreen-layout/useTerminalSize.js'
 import { useModalOrTerminalSize } from '../overlays/modalContext.js'
@@ -53,6 +55,7 @@ export function CopyeditPanel({ onDone, io = {} }: { onDone: (words?: string) =>
   }, [io])
   useLoad(() => {
     alive.current = true
+    void stopOrphanedCopyeditEngines().catch(logError)
     void read()
     return () => {
       alive.current = false
@@ -179,7 +182,7 @@ export function CopyeditPanel({ onDone, io = {} }: { onDone: (words?: string) =>
           </Text>
         </InteractiveRow>
         {compact ? null : <Box height={1} />}
-        {asked !== undefined ? <Text color={tokens.info}>{copyeditAskWords(asked)}</Text> : null}
+        {asked !== undefined ? <Text color={tokens.info}>{copyeditAskWords(facts, asked)}</Text> : null}
         {notice !== null ? <Text color={tokens.info}>{notice}</Text> : null}
         <Text color={FAINT} wrap="truncate-end">{busy ? W.busyFooter : asked !== undefined ? W.askFooter : W.footer}</Text>
       </Box>

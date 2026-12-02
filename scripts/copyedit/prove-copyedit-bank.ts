@@ -75,4 +75,14 @@ const cut = offline[0] as Installed
 check('with no connection the sentence carries the reason and says the pick resumes it', cut.ok === false && oneSentence(cut.words ?? '') && /ConnectError/.test(cut.words ?? '') && /again/.test(cut.words ?? ''), cut.words)
 check('the file is still not there', (offline[1] as Place).state === 'absent', JSON.stringify(offline[1]))
 
+section('the Bank\'s drive is not connected: a download goes to the home folder and the Bank is not re-pointed')
+const unplugged = join(home, 'unplugged', 'mercury-model-bank')
+const away = inProfile('profile-5', [{ op: 'remember', row: 'e', in: join('unplugged', 'mercury-model-bank') }, { op: 'disconnected', row: 'e' }, { op: 'where', row: 'e' }, { op: 'install', row: 'e' }, { op: 'registry', row: 'e' }, { op: 'where', row: 'e' }])
+check('the profile\'s Bank folder is read as not connected', away[1] === unplugged, JSON.stringify(away[1]))
+check('the download would go to ~/mercury-model-bank', (away[2] as Place).folder === bank && (away[2] as Place).state === 'absent', JSON.stringify(away[2]))
+check('it is downloaded there once', fetched(away[3], 1) && (away[5] as Place).folder === bank && (away[5] as Place).state === 'ready', JSON.stringify([away[3], away[5]]))
+check('the profile still names its own Bank folder: nothing re-pointed it', away[4] === unplugged, JSON.stringify(away[4]))
+const connected = inProfile('profile-1', [{ op: 'disconnected', row: 'a' }])
+check('a profile whose Bank is there reads none as disconnected', connected[0] === null, JSON.stringify(connected[0]))
+
 done('prove-copyedit-bank')

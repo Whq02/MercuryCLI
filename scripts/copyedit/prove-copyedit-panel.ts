@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { KEY, mountOffscreen, pinScratchHome, releaseScratchHome, settle, waitFor } from '../lib/settingsPopupHarness.ts'
-import { AIR_8, MAC_48, WIN_16, reporter } from './fixtures/world.ts'
+import { AIR_8, MAC_48, WIN_16, deadPid, endProcess, goneWithin, plantEngine, reporter } from './fixtures/world.ts'
 
 const argAfter = (flag: string): string | undefined => {
   const at = process.argv.indexOf(flag)
@@ -38,10 +38,10 @@ const save = (name: string, columns: number, lines: string[]): void => {
   if (FRAMES !== undefined) writeFileSync(join(FRAMES, `${name}-${columns}.txt`), lines.map(line => line.replace(/\s+$/, '')).join('\n') + '\n')
 }
 const shell = (columns: number, rowsTall: number, child: unknown): unknown => h(AppStateProvider as never, {}, h(ThemeProvider as never, {}, h(Box, { flexDirection: 'column', width: columns, height: rowsTall, justifyContent: 'center' }, child as never)))
-type World = { sent: string[]; installed: string[]; remembered: string[]; closed: Array<string | undefined>; states: Record<string, FileState>; on?: string }
+type World = { sent: string[]; installed: string[]; remembered: string[]; closed: Array<string | undefined>; states: Record<string, FileState>; on?: string; disconnected?: string }
 const world = (states: Record<string, FileState>, on?: string): World => ({ sent: [], installed: [], remembered: [], closed: [], states, ...(on !== undefined ? { on } : {}) })
 const io = (machine: typeof MAC_48, w: World) => ({
-  facts: () => readCopyeditFacts({ rows, machine, bank, on: w.on, state: (row: Row) => w.states[row.id] ?? 'absent' }),
+  facts: () => readCopyeditFacts({ rows, machine, bank, on: w.on, disconnected: w.disconnected, state: (row: Row) => w.states[row.id] ?? 'absent' }),
   install: async (row: Row) => {
     w.installed.push(row.id)
     w.states[row.id] = 'ready'
@@ -187,6 +187,32 @@ section('enter on a downloaded row picks it at once; the off row turns Copyedit 
   await waitFor(() => again.sent.length > 0, 5000)
   check('the off row tells the session to turn it off and keeps the remembered engine', again.sent.join() === '/copyedit off' && again.remembered.length === 0 && again.closed.length === 1, JSON.stringify(again))
   n.unmount()
+}
+
+section('the Bank\'s drive is not connected: the question before a download says so and where the file would go')
+{
+  const w = { ...world({}), disconnected: '/Volumes/AWAY/mercury-model-bank' }
+  const m = await open(MAC_48, w, 120, 40)
+  await press(m, KEY.down, 1)
+  await press(m, KEY.enter)
+  const ask = flat(m.lines()).replace(/\n/g, '')
+  check('the question says the Bank is not connected', ask.includes('The Bank at /Volumes/AWAY/mercury-model-bank is not connected'), ask.slice(-500))
+  check('and where this download would go', ask.includes(`to ${join(bank, 'jialinyyzz--humanizer')} instead?`.replace(/ /g, '')) || flat(m.lines()).replace(/\n/g, ' ').replace(/\s+/g, '').includes(`to${join(bank, 'jialinyyzz--humanizer')}instead?`), ask.slice(-500))
+  check('nothing was downloaded yet', w.installed.length === 0 && w.sent.length === 0)
+  m.unmount()
+}
+
+section('opening the panel stops an engine a killed Mercury left behind')
+{
+  const { getCwd } = await import('../../src/platform/files/cwd.ts')
+  const orphan = await plantEngine(getCwd(), 'copyedit-0rphan02', await deadPid())
+  const kept = await plantEngine(getCwd(), 'copyedit-0wned002', process.pid)
+  const m = await open(MAC_48, world({}), 120, 40)
+  check('the engine whose owner is gone is stopped', await goneWithin(orphan, 8000), String(orphan))
+  check('the engine of a live owner is left running', !(await goneWithin(kept, 300)), String(kept))
+  m.unmount()
+  await endProcess(orphan)
+  await endProcess(kept)
 }
 
 await releaseScratchHome(home)
