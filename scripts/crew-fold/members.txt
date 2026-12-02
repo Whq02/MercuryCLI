@@ -7,3 +7,7 @@ prove-fold-recovers-at-next-start.ts
 prove-fold-blocked-lane-resolves.ts
 prove-fold-batches.ts
 prove-strict-lanes-carry-and-fold.ts
+prove-fold-queue-rows.ts
+prove-fold-loses-nothing.ts
+prove-fold-door-rows.ts
+prove-fold-keeps-a-changed-worktree.ts
