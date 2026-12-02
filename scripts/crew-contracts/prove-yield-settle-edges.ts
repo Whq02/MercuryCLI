@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { proofHome } from '../lib/hermetic.ts'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -312,6 +312,17 @@ try {
   }
   const resumedResult = toolResultOf(kept, `${KEPTX.name}-resume`)
   check('the resume that started the second run is answered as before', resumedResult?.isError === false, JSON.stringify(resumedResult)?.slice(0, 300))
+
+  console.log('\n── the close note\'s text is for the screen alone ──')
+  const ALONE = 'closeNoteRowsOf in src/crew/crewmates/crewmateTranscriptReader.ts is for the views alone (src/screen/tasks/useCrewmateTranscript.ts and src/tools/crewmate/rows.tsx): the rows on disk, the launch result, the request that resumes a helper and the report read from its transcript are built from the rows the helper wrote'
+  const { readCrewmateTranscript } = await import('../../src/crew/crewmates/crewmateTranscriptReader.ts')
+  const keptTranscript = (existsSync(keptProjects) ? (readdirSync(keptProjects, { recursive: true }) as string[]) : []).map(file => join(keptProjects, file)).find(file => /agent-a[0-9a-z-]+\.jsonl$/.test(file) && readFileSync(file, 'utf8').includes(KEPT.brief))
+  const keptRows = keptTranscript === undefined ? '' : readFileSync(keptTranscript, 'utf8')
+  const keptReport = keptTranscript === undefined ? undefined : (await readCrewmateTranscript(keptTranscript))?.finalText
+  const keptHanded = toolResultOf(kept, `${KEPT.name}-launch`)
+  const keptResumed = childBodies(kept, { opening: KEPT.brief, parent: KEPT.parent }).at(-1)?.raw ?? ''
+  check('a default helper\'s accepted call is on disk as the call it made, and no row there holds the note\'s text', keptRows.includes('"name":"StructuredOutput"') && keptRows.includes('KEPT-FIRST-OUTCOME') && !keptRows.includes('mercury-envelope'), `${keptTranscript ?? 'no transcript found'}: ${keptRows.length} bytes — ${ALONE}`)
+  check('nor does anything a model reads: the launch result, the request that resumes the helper, the report read from its transcript', keptHanded?.isError === false && keptHanded.text.includes('KEPT-FIRST-REPORT') && !keptHanded.text.includes('mercury-envelope') && keptResumed.includes('KEPT-FIRST-OUTCOME') && keptResumed.includes(`${KEPT.name}-SECOND-ASK`) && !keptResumed.includes('mercury-envelope') && typeof keptReport === 'string' && !keptReport.includes('mercury-envelope'), `launch result ${JSON.stringify(keptHanded)?.slice(0, 200)}; the resuming request is ${keptResumed.length} bytes; report ${JSON.stringify(keptReport)?.slice(0, 160)} — ${ALONE}`)
 } catch (error) {
   check('the kept-outcome journey ran to its end', false, String(error))
 } finally {
@@ -531,13 +542,123 @@ console.log('\n── the mode a contract takes ──')
   check('a definition\'s mode qualifies its own schema and the built-in outcome, and the defaults stand', ofDefinition.source === 'agent-definition' && ofDefinition.mode === 'permissive' && builtInStrict.source === 'built-in' && builtInStrict.mode === 'strict' && resolveStructuredContract({}, {}).mode === 'permissive' && resolveStructuredContract({}, { outputSchema: A }).mode === 'strict', `${JSON.stringify([ofDefinition.mode, builtInStrict.mode, resolveStructuredContract({}, {}).mode, resolveStructuredContract({}, { outputSchema: A }).mode])} — ${PRECEDENCE}`)
 }
 
-console.log('\n── the close note belongs to the tool bound to the built-in outcome ──')
+console.log('\n── a default helper\'s outcome is drawn as 1.1.2 drew its close note ──')
 {
-  const { getOutcomeBoundStructuredOutputTool, getSchemaBoundStructuredOutputTool } = await import('../../src/tools/structured-output/StructuredOutputTool.ts')
+  const NOTE = 'the rows a view draws for a helper bound to the built-in outcome pass through closeNoteRowsOf in src/crew/crewmates/crewmateTranscriptReader.ts: the crew view in src/screen/tasks/useCrewmateTranscript.ts by the contract\'s source in the sidecar beside the transcript (contractSourceBeside), the caller\'s rows in src/tools/crewmate/rows.tsx by the source on the progress row (src/tools/crewmate/foregroundExecution.tsx writes it). An accepted outcome call becomes the text savedCloseNoteOf writes in src/screen/messages/savedCloseNote.ts, which the reader beside it draws. The tallies leave that call out: countsAsToolUse in src/engine/tasks/local-agent/crewmateTask.tsx, read by the tracker there and by countToolUses in src/tools/crewmate/crewmateLifecycle.ts. The recording of 1.1.2 is scripts/crew-contracts/fixtures/close-note-1.1.2.json, drawn by scripts/crew-contracts/close-note-drawings.ts'
+  type Drawing = { lines: string[]; ink: string[]; inks?: string[] }
+  type Given = { summary: string; unresolved: string[]; recommendedNextAction: string; checks: string[] }
+  type Drawn = { places: Record<string, Drawing>; tallies: Record<string, { tracker: number; launch: number }>; given?: Record<string, Given> }
+  const GONE = 'crew view, task row gone'
+  const TOLD = 'caller\'s rows, transcript mode'
+  const PLACES = [GONE, 'crew view, task row standing', 'task view', 'caller\'s rows, running', TOLD]
+  const PROSE = 'The README opens with the heading Fixture.'
+  const CLOSE = 'close note — The heading is Fixture.'
+  const recorded = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures', 'close-note-1.1.2.json'), 'utf8')) as Drawn
+  const out = join(proofHome, 'close-note-drawn.json')
+  mkdirSync(join(proofHome, 'close-note-home'), { recursive: true })
+  const made = spawnSync(process.execPath, [join(import.meta.dir, 'close-note-drawings.ts'), ROOT, out], { encoding: 'utf8', env: { ...process.env, MERCURY_CONFIG_DIR: join(proofHome, 'close-note-home') }, timeout: 200_000 })
+  const drawn = (existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : { places: {}, tallies: {} }) as Drawn
+  const at = (variant: string, place: string): Drawing | undefined => drawn.places[`${variant} · ${place}`]
+  const was = (variant: string, place: string): Drawing | undefined => recorded.places[`${variant} · ${place}`]
+  const linesOf = (variant: string, place: string): string[] => at(variant, place)?.lines ?? []
+  const same = (then: Drawing | undefined, now: Drawing | undefined): boolean => then !== undefined && now !== undefined && then.lines.join('\n') === now.lines.join('\n') && then.ink.join('\n') === now.ink.join('\n')
+  const apart = (then: Drawing | undefined, now: Drawing | undefined): string => {
+    if (then === undefined || now === undefined) return 'not drawn'
+    for (let line = 0; line < Math.max(then.lines.length, now.lines.length); line++) {
+      if (then.lines[line] !== now.lines[line]) return `line ${line + 1}: 1.1.2 drew |${then.lines[line] ?? '(no line)'}|, now |${now.lines[line] ?? '(no line)'}|`
+      if (then.ink[line] !== now.ink[line]) return `line ${line + 1} |${now.lines[line]}| is inked ${now.ink[line]}, 1.1.2 inked it ${then.ink[line]}`
+    }
+    return 'the same'
+  }
+  const where = (lines: string[], words: string): number => lines.findIndex(line => line.includes(words))
+  check('the drawing helper drew every place', made.status === 0 && Object.keys(recorded.places).every(key => drawn.places[key] !== undefined), `exit ${made.status}: ${String(made.stderr ?? '').slice(-500)} — scripts/crew-contracts/close-note-drawings.ts`)
+
+  const moved = Object.keys(recorded.places).filter(key => !same(recorded.places[key], drawn.places[key]))
+  check('a transcript a 1.1.2 helper saved and a helper held to a caller\'s schema draw as 1.1.2 drew them, cell for cell and ink for ink', moved.length === 0, `${moved.length} of ${Object.keys(recorded.places).length} drawings moved, first ${moved[0]}: ${apart(recorded.places[moved[0] ?? ''], drawn.places[moved[0] ?? ''])} — ${NOTE}`)
+  for (const place of PLACES) {
+    const off = ([['outcome', 'envelope'], ['outcome-alone', 'envelope-alone']] as const).filter(([now, then]) => !same(was(then, place), at(now, place)) || JSON.stringify(at(now, place)?.inks) !== JSON.stringify(at(then, place)?.inks))
+    check(`a default helper in the ${place}: its outcome is drawn as 1.1.2 drew the close note, with words beside the call and with none`, off.length === 0, `${off.map(([now, then]) => `${now}: ${apart(was(then, place), at(now, place))}`).join(' | ')} — ${NOTE}`)
+  }
+
+  const tally = (name: string): string => JSON.stringify(drawn.tallies[name])
+  const counted = JSON.stringify(recorded.tallies.envelope)
+  check('a default helper\'s outcome call is no tool use: the tracker the rail and the task view read and the count the caller is handed say the one number 1.1.2 said, after a refused call too', ['outcome', 'outcome-alone', 'repaired', 'outcome-25'].every(name => tally(name) === counted), `1.1.2 counted ${counted}; now ${['outcome', 'outcome-alone', 'repaired', 'outcome-25'].map(name => `${name} ${tally(name)}`).join(', ')} — ${NOTE}`)
+  check('a helper held to a caller\'s schema counts its call as 1.1.2 did, whatever keys that schema carries', tally('schema') === JSON.stringify(recorded.tallies.schema) && tally('six-keys-of-a-caller') === JSON.stringify(recorded.tallies.schema), `1.1.2 counted ${JSON.stringify(recorded.tallies.schema)}; now schema ${tally('schema')}, six keys ${tally('six-keys-of-a-caller')} — ${NOTE}`)
+
+  const repaired = at('repaired', GONE)
+  const mended = repaired?.lines ?? []
+  const [said, refused, error, note] = [PROSE, 'StructuredOutput outcome: "finished"', 'Output does not match the required schema', `${CLOSE} · 1 finding · no checks named`].map(words => where(mended, words)) as [number, number, number, number]
+  check('a repaired run in the crew view: the refused call stands as a failed tool row with its error, and the accepted call under it is the close note in the ink of the time stamps, never a raw row', said >= 0 && said < refused && refused < error && error < note && !mended.some(line => line.includes('outcome: "done"')) && repaired!.ink[note]![mended[note]!.indexOf('close note')] === repaired!.ink[0]![0], `${mended.join(' / ').slice(0, 700)} — ${NOTE}`)
+  const told = linesOf('repaired', TOLD)
+  check('and in the caller\'s rows: the refused call is drawn, the accepted one is the note\'s words where 1.1.2 drew an envelope\'s, and the run is done in 1 tool use', where(told, 'outcome: "finished"') >= 0 && !told.some(line => line.includes('outcome: "done"')) && where(told, '{"summary":"The heading is Fixture."') > where(told, 'outcome: "finished"') && where(told, 'Done (1 tool use') >= 0, `${told.join(' / ').slice(0, 700)} — ${NOTE}`)
+
+  const many = linesOf('outcome-25', GONE)
+  check('an outcome with 25 findings draws a close note that says 25 findings', where(many, `${CLOSE} · 25 findings · no checks named`) === where(many, PROSE) + 1 && where(many, PROSE) >= 0 && !many.some(line => /unreadable|StructuredOutput/.test(line)), `${many.join(' / ').slice(0, 600)} — ${NOTE}`)
+  const long = linesOf('outcome-long', GONE)
+  const given = drawn.given?.['outcome-long']
+  const cut = (text: string, most: number): string => (text.length > most ? `${text.slice(0, most - 1)}…` : text)
+  const flat = (text: string): string => text.replace(/\s+/g, ' ').trim()
+  const from = where(long, 'close note —')
+  const until = long.findIndex((line, n) => n > from && line === '')
+  const longNote = from < 0 ? '(no close note drawn)' : flat(long.slice(from, until < 0 ? undefined : until).join(' '))
+  const longWanted = given === undefined ? '(the helper gave no outcome)' : flat(`close note — ${cut(given.summary, 2000)} · 1 finding · 1 unresolved: ${cut(given.unresolved[0]!, 500)} · next: ${cut(given.recommendedNextAction, 500)} · checks: ${cut(given.checks[0]!, 200)}`)
+  check('a summary past 2000 characters is drawn cut there with … to say so, and so are an entry past 500 and a check past 200; the counts stay the outcome\'s own', given !== undefined && given.summary.length > 2000 && longNote === longWanted, `drawn ${longNote.length} characters ending |${longNote.slice(-120)}|, wanted ${longWanted.length} ending |${longWanted.slice(-120)}|; the summary ends |${longNote.slice(1990, 2030)}| where |${longWanted.slice(1990, 2030)}| is wanted — ${NOTE}`)
+  check('an unmarked envelope with 21 entries draws as 1.1.2 drew it: unreadable', same(was('envelope-21', GONE), at('envelope-21', GONE)) && where(linesOf('envelope-21', GONE), 'close note (unreadable)') >= 0, `${apart(was('envelope-21', GONE), at('envelope-21', GONE))} — the bounds of text a 1.1.2 helper wrote do not move (savedCloseNoteIn in src/screen/messages/savedCloseNote.ts)`)
+  const six = linesOf('six-keys-of-a-caller', GONE)
+  check('the contract\'s source decides and never the shape: a caller\'s schema that carries the six keys keeps its call row', where(six, 'StructuredOutput outcome: "done"') >= 0 && !six.some(line => line.includes('close note')), `${six.join(' / ').slice(0, 500)} — ${NOTE}`)
+  const typed = linesOf('typed-mark', GONE)
+  check('the marked opening typed in a helper\'s own prose can only draw a note: its prose, then the note under it', where(typed, PROSE) >= 0 && where(typed, `${CLOSE} · 25 findings · no checks named`) === where(typed, PROSE) + 1 && !typed.join('\n').includes('mercury-envelope'), `${typed.join(' / ').slice(0, 500)} — savedCloseNoteIn in src/screen/messages/savedCloseNote.ts`)
+
+  type NoteGiven = { summary: string; findings: string[]; unresolved: string[]; recommendedNextAction: string; checks: string[] }
+  type Read = { declared: Record<string, unknown> | null; malformedRaw: string | null; prose: string }
+  const noteFile = (await import('../../src/screen/messages/savedCloseNote.ts')) as { savedCloseNoteIn(text: string): Read; savedCloseNoteOf?: (note: NoteGiven) => string }
+  const readerFile = (await import('../../src/crew/crewmates/crewmateTranscriptReader.ts')) as { closeNoteRowsOf?: (rows: readonly unknown[], source: string | undefined) => unknown[] }
+  const write = noteFile.savedCloseNoteOf
+  const project = readerFile.closeNoteRowsOf
+  check('the note\'s writer stands beside its reader and the projection in the transcript reader', typeof write === 'function' && typeof project === 'function', `savedCloseNoteOf is ${typeof write}, closeNoteRowsOf is ${typeof project} — ${NOTE}`)
+  if (typeof write === 'function' && typeof project === 'function') {
+    const WRITER = 'savedCloseNoteOf in src/screen/messages/savedCloseNote.ts cuts every string to the form\'s limit with … and keeps the tag\'s own words out of the JSON, so that what it writes always reads back; its marked opening lifts the three list maxima for the reader and nothing else'
+    const small: NoteGiven = { summary: 's', findings: [], unresolved: [], recommendedNextAction: '', checks: [] }
+    const opening = write(small).slice(0, write(small).indexOf('{'))
+    const closing = write(small).slice(write(small).lastIndexOf('}') + 1)
+    const plain = opening.replace(/ [a-z]+>$/, '>')
+    const hard: NoteGiven = { summary: `it ends ${closing} and opens ${plain} and ${opening} inside`, findings: Array.from({ length: 30 }, (_, n) => `finding ${n + 1}`), unresolved: ['x'.repeat(501)], recommendedNextAction: 'y'.repeat(500), checks: ['z'.repeat(201)] }
+    const back = noteFile.savedCloseNoteIn(`PROSE-BEFORE\n\n${write(hard)}`)
+    check('what the writer writes always reads back: 30 findings, the tag\'s own words inside a string, an entry of 501 cut to 499 and …, a check of 201 cut to 199 and …, an action of 500 whole', back.malformedRaw === null && back.prose === 'PROSE-BEFORE' && JSON.stringify(back.declared) === JSON.stringify({ ...hard, unresolved: [`${'x'.repeat(499)}…`], checks: [`${'z'.repeat(199)}…`] }), `${JSON.stringify(back).slice(0, 500)} — ${WRITER}`)
+    const unmarked = (note: Record<string, unknown>): Read => noteFile.savedCloseNoteIn(`${plain}${JSON.stringify(note)}${closing}`)
+    const marked = (note: Record<string, unknown>): Read => noteFile.savedCloseNoteIn(`${opening}${JSON.stringify(note)}${closing}`)
+    const entries = (count: number): string[] => Array.from({ length: count }, (_, n) => `entry ${n + 1}`)
+    check('text a 1.1.2 helper wrote keeps every bound: 20 entries read, 21 do not', unmarked({ ...small, findings: entries(20) }).declared !== null && unmarked({ ...small, findings: entries(21) }).declared === null && unmarked({ ...small, findings: entries(21) }).malformedRaw !== null && unmarked({ ...small, checks: entries(21) }).declared === null, WRITER)
+    check('the marked opening lifts the list maxima and nothing else: 21 entries read; a key the form does not have, a summary of 2001, an entry of 501 and a check of 201 do not', marked({ ...small, findings: entries(21), unresolved: entries(21), checks: entries(21) }).declared !== null && [{ ...small, outcome: 'done' }, { ...small, summary: 's'.repeat(2001) }, { ...small, findings: ['f'.repeat(501)] }, { ...small, checks: ['c'.repeat(201)] }, { ...small, recommendedNextAction: 'n'.repeat(501) }].every(note => marked(note).declared === null && marked(note).malformedRaw !== null), WRITER)
+
+    const { createUserMessage, createAssistantMessage } = await import('../../src/engine/messages/messages.ts')
+    const reply = (id: string, block: unknown): unknown => {
+      const message = createAssistantMessage({ content: [block] as never })
+      Object.assign((message as { message: Record<string, unknown> }).message, { id })
+      return message
+    }
+    const answer = (id: string, content: string, refused = false): unknown => createUserMessage({ content: [{ type: 'tool_result', tool_use_id: id, content, ...(refused ? { is_error: true } : {}) }] as never })
+    const textsOf = (rows: unknown[]): string[] => rows.flatMap(row => ((row as { message?: { content?: unknown } }).message?.content as Array<{ type?: string; text?: string; name?: string }> | undefined ?? [])).map(block => (block.type === 'text' ? String(block.text) : `${block.type}${block.name === undefined ? '' : ` ${block.name}`}`))
+    const run = [createUserMessage({ content: 'brief' }), reply('p1', { type: 'text', text: 'THE-REPORT', citations: null }), reply('p1', { type: 'tool_use', id: 'y1', name: TOOL, input: outcome('THE-SUMMARY') }), answer('y1', 'Structured output provided successfully')]
+    const PROJECTION = 'closeNoteRowsOf in src/crew/crewmates/crewmateTranscriptReader.ts'
+    check('the projection touches a built-in helper\'s rows alone: under a caller\'s schema, a definition\'s, or no contract it hands back the rows it was given', ['dispatch', 'agent-definition', undefined].every(source => project(run, source) === run), PROJECTION)
+    const projected = project(run, 'built-in')
+    check('an accepted call and its result leave the rows and the note joins the words of that response', projected.length === 2 && textsOf(projected).length === 1 && textsOf(projected)[0]!.startsWith('THE-REPORT\n\n') && noteFile.savedCloseNoteIn(textsOf(projected)[0]!).declared?.summary === 'THE-SUMMARY' && textsOf(run).join('|') === 'THE-REPORT|tool_use StructuredOutput|tool_result', `${JSON.stringify(textsOf(projected)).slice(0, 400)}; the rows given read ${JSON.stringify(textsOf(run))} — ${PROJECTION}`)
+    const waiting = project(run.slice(0, 3), 'built-in')
+    check('a call whose result has not landed is drawn as nothing, neither a raw row nor a note', waiting.length === 2 && textsOf(waiting).join('|') === 'THE-REPORT', `${JSON.stringify(textsOf(waiting))} — ${PROJECTION}`)
+    const turnedDown = [...run.slice(0, 3), answer('y1', '<tool_use_error>Output does not match the required schema: /outcome: must be equal to one of the allowed values</tool_use_error>', true)]
+    const kept = project(turnedDown, 'built-in')
+    check('a refused call and its error stay the rows they are', kept.length === 4 && kept.every((row, n) => row === turnedDown[n]), `${JSON.stringify(textsOf(kept))} — ${PROJECTION}`)
+  }
+}
+
+console.log('\n── the tool bound to the built-in outcome is named and drawn as any other ──')
+{
+  const { getSchemaBoundStructuredOutputTool } = await import('../../src/tools/structured-output/StructuredOutputTool.ts')
   const { CREWMATE_OUTCOME_SCHEMA } = await import('../../src/tools/structured-output/crewmateOutcome.ts')
   const { crewmateToolsOf } = await import('../../src/tools/crewmate/run/setup.ts')
   const list = { type: 'array', items: { type: 'string' } }
-  const sixKeys = { type: 'object', properties: { outcome: { type: 'string', enum: ['done', 'partial', 'blocked'] }, summary: { type: 'string' }, findings: list, unresolved: list, checks: list, recommendedNextAction: { type: 'string' } }, required: ['outcome', 'summary', 'findings', 'unresolved', 'checks', 'recommendedNextAction'] }
+  const sixKeys = { type: 'object', properties: { outcome: { type: 'string', enum: ['done', 'partial', 'blocked'] }, summary: { type: 'string' }, findings: list, unresolved: list, checks: list, recommendedNextAction: { type: 'string' } }, required: ['outcome', 'summary', 'findings', 'unresolved', 'checks', 'recommendedNextAction'], additionalProperties: false }
   const payload = outcome('SIX-KEYS-OF-A-CALLER')
   const SAID = 'Structured output provided successfully'
   type Bound = { userFacingName(input: never): string; renderToolResultMessage?: (...call: never[]) => unknown }
@@ -548,18 +669,10 @@ console.log('\n── the close note belongs to the tool bound to the built-in o
   }
   const helperToolOf = (schema: Record<string, unknown>, source: 'built-in' | 'dispatch' | 'agent-definition'): Bound | undefined =>
     crewmateToolsOf({ availableTools: [], swarm: false, mcp: { tools: [] }, structuredOutputSpec: { schema, mode: 'permissive', source }, reviewReceipt: undefined, worktreePath: undefined, readOnlyScout: false } as never).find(tool => tool.name === TOOL) as Bound | undefined
-  const BOUND = 'the close note and the empty name are the rows of the tool bound to a built-in contract (getOutcomeBoundStructuredOutputTool in src/tools/structured-output/StructuredOutputTool.ts, chosen by the contract\'s source in crewmateToolsOf, src/tools/crewmate/run/setup.ts); getSchemaBoundStructuredOutputTool names and draws every other bound tool plainly, whatever its input looks like'
+  const BOUND = 'no screen is handed a helper\'s own tools, so the close note is not a row of the tool: StructuredOutputTool in src/tools/structured-output/StructuredOutputTool.ts carries one name and one result row whatever it is bound to (crewmateToolsOf in src/tools/crewmate/run/setup.ts), and the note is drawn from the rows closeNoteRowsOf hands the views'
   const mainSession = getSchemaBoundStructuredOutputTool(sixKeys)
-  const main = drawn(mainSession.ok ? (mainSession.tool as Bound) : undefined)
-  const own = drawn(helperToolOf(sixKeys, 'dispatch'))
-  const defined = drawn(helperToolOf(sixKeys, 'agent-definition'))
-  check('a --schema whose object carries the six keys is named and drawn as any other', main.name === TOOL && main.text === SAID, `${JSON.stringify(main)} — ${BOUND}`)
-  check('so is a helper\'s tool bound to a schema of the caller\'s or of its definition that carries them', own.name === TOOL && own.text === SAID && defined.name === TOOL && defined.text === SAID, `${JSON.stringify([own, defined])} — ${BOUND}`)
-  const builtIn = drawn(helperToolOf(CREWMATE_OUTCOME_SCHEMA, 'built-in'))
-  const restored = drawn(helperToolOf(JSON.parse(JSON.stringify(CREWMATE_OUTCOME_SCHEMA)) as Record<string, unknown>, 'built-in'))
-  check('the tool bound to the built-in outcome draws the close note under no name, and so does the copy a resumed helper restores', [builtIn, restored].every(row => row.name === '' && row.text.includes('SIX-KEYS-OF-A-CALLER') && row.text !== SAID), `${JSON.stringify([builtIn, restored])} — ${BOUND}`)
-  const unbound = getOutcomeBoundStructuredOutputTool(CREWMATE_OUTCOME_SCHEMA)
-  check('a call the built-in outcome\'s tool refused keeps the tool\'s name', unbound.ok && unbound.tool.userFacingName({ outcome: 'finished' } as never) === TOOL, BOUND)
+  const shown = [drawn(mainSession.ok ? (mainSession.tool as Bound) : undefined), drawn(helperToolOf(sixKeys, 'dispatch')), drawn(helperToolOf(sixKeys, 'agent-definition')), drawn(helperToolOf(CREWMATE_OUTCOME_SCHEMA, 'built-in'))]
+  check('a --schema whose object carries the six keys, a helper\'s tool bound to such a schema of the caller\'s or of its definition, and the tool bound to the built-in outcome carry the tool\'s name and its plain result row', shown.every(row => row.name === TOOL && row.text === SAID), `${JSON.stringify(shown)} — ${BOUND}`)
 }
 
 console.log('\n── a one-shot helper\'s result names where its typed result is ──')
