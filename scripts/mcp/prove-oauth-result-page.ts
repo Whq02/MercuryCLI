@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { mkdirSync, mkdtempSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -223,6 +223,21 @@ if (begin !== undefined) {
     const page = await tab
     check('the exchange finished and stored the tokens: the tab says so, 410, and not connected', asking && page.status === 410 && titleOf(page) === 'Sign-in ended - linear - Mercury' && rowOf(page, 'Effect') === 'Credentials were saved by this request' && rowOf(page, 'Terminal') === 'Cancelled in terminal after exchange started; credentials were saved' && wordsOf(page).includes('Close this tab and run /mcp in Mercury to verify or sign out.') && !/Connected|is connected/.test(wordsOf(page)) && ours(page, attempt).length === 0, `${page.status} ${titleOf(page)} | ${rowOf(page, 'Effect')} | ${rowOf(page, 'Terminal')} | ${ours(page, attempt).join('; ')}`)
     check('once its last page is read the listener is gone', await gone(attempt))
+  }
+
+  if (process.platform !== 'win32') {
+    console.log('\n[6] a store that does not take the tokens')
+    const { credentialsPath } = await import('../../src/platform/secure-storage/index.ts')
+    const attempt = await begin('linear')
+    const gate = hold()
+    const tab = visitAsTab(hit(attempt, { code: 'unsaved-code', state: attempt.state }))
+    const asking = await gate.started
+    chmodSync(credentialsPath(), 0o000)
+    gate.release()
+    const page = await tab
+    chmodSync(credentialsPath(), 0o600)
+    check('the tokens were not stored, and the page does not say they were', asking && page.status === 200 && titleOf(page) === 'Connected - linear - Mercury' && !page.body.includes('<dt>Credentials</dt>') && !page.body.includes('Saved locally') && ours(page, attempt).length === 0, `${page.status} ${titleOf(page)} | Credentials: ${rowOf(page, 'Credentials')} | ${ours(page, attempt).join('; ')}`)
+    await until(() => attempt.outcome.said !== 'waiting')
   }
 }
 
