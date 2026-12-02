@@ -19,7 +19,7 @@ import {
   keepWorktree,
   type WorktreeSession,
 } from '../../platform/git/worktree/worktree.js'
-import { foldVerdictLine, foldWithSettings, type FoldVerdict } from '../../crew/fold/door.js'
+import { foldReconcilerOf, foldVerdictLine, foldWaitingWords, foldWithSettings, type FoldVerdict } from '../../crew/fold/door.js'
 import { EXIT_WORKTREE_TOOL_NAME } from './constants.js'
 import { getExitWorktreeToolPrompt } from './prompt.js'
 import { renderToolResultMessage, renderToolUseMessage } from './rows.js'
@@ -160,7 +160,7 @@ export const ExitWorktreeTool = buildTool({
     }
     return { result: true }
   },
-  async call(input) {
+  async call(input, context, canUseTool, parentMessage) {
     const session = getCurrentWorktreeSession()
     if (!session) {
       throw new Error(NO_SESSION_MESSAGE)
@@ -184,11 +184,15 @@ export const ExitWorktreeTool = buildTool({
       return { data }
     }
     if (input.action === 'merge') {
-      const verdict = await foldWithSettings({
-        worktreePath: session.worktreePath,
-        name: session.worktreeName,
-        ...(session.originalBranch !== undefined ? { target: session.originalBranch } : {}),
-      })
+      const verdict = await foldWithSettings(
+        {
+          worktreePath: session.worktreePath,
+          name: session.worktreeName,
+          ...(session.originalBranch !== undefined ? { target: session.originalBranch } : {}),
+        },
+        { reconcile: foldReconcilerOf(context, canUseTool, parentMessage), onWaiting: waiting => context.onSeatWait?.(foldWaitingWords(waiting)) },
+      )
+      context.onSeatWait?.(null)
       if (verdict.status === 'landed') {
         if (session.tmuxSessionName) await execFileNoThrow('tmux', ['kill-session', '-t', session.tmuxSessionName])
         await cleanupWorktree()
