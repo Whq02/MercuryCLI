@@ -338,7 +338,7 @@ console.log('\n── a road-minted note is not the helper\'s words ──')
 
   console.log('\n── a repair turn hides the report only inside its own run ──')
   const { createAttachmentMessage } = await import('../../src/engine/attachments/attachments.ts')
-  const SEGMENT = 'beforeRepairTurns in src/tools/crewmate/structuredResult.ts must cut only inside the latest run: a new message (an operator row with words, or a queued_command attachment) starts a run'
+  const SEGMENT = 'withoutRepairTurns in src/tools/crewmate/structuredResult.ts must cut only inside the latest run: a new message (an operator row with words, or a queued_command attachment) starts a run'
   const plain = (id: string, text: string): Message => {
     const message = row(id, { type: 'text', text, citations: null })
     Object.assign((message as { message: Record<string, unknown> }).message, { stop_reason: 'end_turn' })
