@@ -816,12 +816,8 @@ async function* checkpointSettleGuard(run: RunCtx, iter: IterationState, reply: 
 }
 
 async function* queuedMessage(run: RunCtx, iter: IterationState, reply: NoToolReading): AsyncGenerator<RunEvent, SettledDecision | undefined> {
-  return yield* handOverQueued(run, iter, getCrewmatePendingMessageAttachments(iter.toolUseContext))
-}
-
-async function* queuedAtYield(run: RunCtx, iter: IterationState): AsyncGenerator<RunEvent, SettledDecision | undefined> {
   const { toolUseContext, messagesForRequest, assistantMessages } = iter
-  const posted = getSwarmAttachments(toolUseContext, [...messagesForRequest, ...assistantMessages, ...iter.toolResults])
+  const posted = toolUseContext.agentId === undefined ? [] : getSwarmAttachments(toolUseContext, [...messagesForRequest, ...assistantMessages, ...iter.toolResults])
   return yield* handOverQueued(run, iter, [...getCrewmatePendingMessageAttachments(toolUseContext), ...posted])
 }
 
@@ -914,7 +910,7 @@ export const NO_TOOL_RULES: ReadonlyArray<{ name: string; decide: NoToolRule }> 
   { name: 'queued_message', decide: queuedMessage },
 ]
 
-const YIELD_RULES: readonly NoToolRule[] = [stopHooks, checkpointSettleGuard, queuedAtYield]
+const YIELD_RULES: readonly NoToolRule[] = [stopHooks, checkpointSettleGuard, queuedMessage]
 
 export async function* yieldStands(run: RunCtx, iter: IterationState, said: string): AsyncGenerator<RunEvent, SettledDecision> {
   const reply: NoToolReading = { lastMessage: iter.assistantMessages.at(-1), chant: null, reasoningOnly: null, emptyKind: undefined, silentAlone: false, said }
