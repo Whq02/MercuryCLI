@@ -80,7 +80,7 @@ function hooksOf(log: string): string[] {
 }
 
 const lead = (parent: string, turn: Record<string, unknown>): ScriptedTurn => ({ ...turn, whenSaid: parent, model: LEAD_MODEL }) as ScriptedTurn
-const scout = (opening: string, turn: Record<string, unknown>): ScriptedTurn => ({ ...turn, whenSaid: opening }) as ScriptedTurn
+const helper = (opening: string, turn: Record<string, unknown>): ScriptedTurn => ({ ...turn, whenSaid: opening }) as ScriptedTurn
 const hookSettings = (dir: string): string => {
   const log = join(dir, 'turn-hooks.jsonl')
   const flag = join(dir, 'blocked-once')
@@ -91,6 +91,8 @@ const hookSettings = (dir: string): string => {
 async function recordSession(label: string, script: ScriptedTurn[], argv: string[], tools: string[], drive: (ask: (words: string) => Promise<void>, submit: (words: string) => void, answered: (words: string) => Promise<void>) => Promise<void>): Promise<Recording> {
   const world = await makeWorld(label, script)
   writeFileSync(join(world.config, 'settings.json'), hookSettings(world.dir))
+  mkdirSync(join(world.project, '.mercury', 'agents'), { recursive: true })
+  writeFileSync(join(world.project, '.mercury', 'agents', 'plain-talker.md'), '---\nname: plain-talker\ndescription: A helper with no tools, which answers in prose\ntools: []\n---\nYou answer in prose.\n')
   const session = bootLead(world, ['--sovereign', '--session-id', randomUUID(), ...argv], tools)
   let outcomes = 0
   const settled = (): number => session.frames.filter(row => row.type === 'outcome').length
@@ -121,8 +123,9 @@ async function recordSession(label: string, script: ScriptedTurn[], argv: string
   }
 }
 
-const SCOUT = 'R6-SCOUT-BRIEF'
-const LATE = 'R6-LATE-SCOUT-BRIEF'
+const TALKER = 'R6-TALKER-BRIEF'
+const LATE = 'R6-LATE-TALKER-BRIEF'
+const TOOLLESS = 'plain-talker'
 const recordings: Record<string, Recording> = {}
 try {
   recordings.session = await recordSession(
@@ -132,14 +135,13 @@ try {
       lead('R6-MAIN-TOOLS', { kind: 'paced_tool_use', preDeltas: ['R6-MAIN-BETWEEN'], gapMs: 1, tools: [{ name: 'Glob', id: 'r6-main-glob', input: { pattern: '*.md' } }, { name: 'Read', id: 'r6-main-reread', input: { file_path: 'README.md' } }] }),
       lead('R6-MAIN-TOOLS', { kind: 'text', text: 'R6-MAIN-FIRST-ANSWER R6-BLOCK-THIS-ANSWER' }),
       lead('R6-MAIN-TOOLS', { kind: 'text', text: 'R6-MAIN-SECOND-ANSWER' }),
-      scout(SCOUT, { kind: 'tool_use', name: 'Read', id: 'r6-scout-read', input: { file_path: 'README.md' } }),
-      scout(SCOUT, { kind: 'text', text: 'R6-SCOUT-REPORT' }),
-      lead('R6-MAIN-HELPER', { kind: 'tool_use', name: 'Crewmate', id: 'r6-launch-scout', input: { description: 'scout helper', prompt: SCOUT, crewmate_type: 'mercury-scout' } }),
-      lead('R6-MAIN-HELPER', { kind: 'text', text: 'R6-MAIN-SAW-SCOUT' }),
-      scout(LATE, { kind: 'paced', deltas: ['R6-LATE-SCOUT-REPORT'], gapMs: 1, startDelayMs: 1500 }),
-      lead('R6-MAIN-BACKGROUND', { kind: 'tool_use', name: 'Crewmate', id: 'r6-launch-late', input: { description: 'late scout', prompt: LATE, crewmate_type: 'mercury-scout', run_in_background: true } }),
+      helper(TALKER, { kind: 'text', text: 'R6-TALKER-REPORT' }),
+      lead('R6-MAIN-HELPER', { kind: 'tool_use', name: 'Crewmate', id: 'r6-launch-talker', input: { description: 'toolless helper', prompt: TALKER, crewmate_type: TOOLLESS } }),
+      lead('R6-MAIN-HELPER', { kind: 'text', text: 'R6-MAIN-SAW-TALKER' }),
+      helper(LATE, { kind: 'paced', deltas: ['R6-LATE-TALKER-REPORT'], gapMs: 1, startDelayMs: 1500 }),
+      lead('R6-MAIN-BACKGROUND', { kind: 'tool_use', name: 'Crewmate', id: 'r6-launch-late', input: { description: 'late toolless helper', prompt: LATE, crewmate_type: TOOLLESS, run_in_background: true } }),
       lead('R6-MAIN-BACKGROUND', { kind: 'text', text: 'R6-MAIN-LAUNCHED-LATE' }),
-      { kind: 'text', text: 'R6-MAIN-NOTED-LATE', whenBody: 'R6-LATE-SCOUT-REPORT', model: LEAD_MODEL },
+      { kind: 'text', text: 'R6-MAIN-NOTED-LATE', whenBody: 'R6-LATE-TALKER-REPORT', model: LEAD_MODEL },
       ...Array.from({ length: 6 }, () => ({ kind: 'text' as const, text: 'R6-FIXTURE-SPARE-TURN' })),
     ],
     [],
