@@ -296,9 +296,17 @@ section('(5) what follows the tools: src/engine/loop/turn/afterTools.ts')
   const queuedRows = rowsOf(queuedFor.decision)
   check('a message queued for the seat is never lost at a settle: handed over as queued_message, the tool result ahead of the message', said(queuedFor.decision) === 'hand_over queued_message' && j(queuedRows).indexOf('tu_1') !== -1 && j(queuedRows).lastIndexOf('"tool_use_id":"tu_1"') < j(queuedRows).indexOf('RIG-QUEUED-FOR-THE-SEAT'), `${said(queuedFor.decision)} · ${j(queuedRows).slice(-300)}`)
   let judged = 0
-  const held = await settling({ before: f.stopGuard('rig-settle-block', async () => (judged++ === 0 ? { hold: true, words: 'RIG-HOLD-AT-THE-SETTLE' } : { hold: false })), script: [call()] })
+  let guardSaw = ''
+  const held = await settling({
+    before: f.stopGuard('rig-settle-block', async (...seen: unknown[]) => {
+      guardSaw = j(((seen[0] as Row | undefined)?.messages as Row[] | undefined)?.at(-1) ?? null)
+      return judged++ === 0 ? { hold: true, words: 'RIG-HOLD-AT-THE-SETTLE' } : { hold: false }
+    }),
+    script: [call()],
+  })
   const heldRows = rowsOf(held.decision)
-  check('a turn-end hold at a settle sends the run on with the hold after the tool result, and the guard read the round answered', said(held.decision) === 'hand_over stop_hook_blocking' && j(heldRows).lastIndexOf('"tool_use_id":"tu_1"') !== -1 && j(heldRows).lastIndexOf('"tool_use_id":"tu_1"') < j(heldRows).indexOf('RIG-HOLD-AT-THE-SETTLE'), `${said(held.decision)} · ${j(heldRows).slice(-300)}`)
+  check('a turn-end hold at a settle sends the run on with the hold after the tool result', said(held.decision) === 'hand_over stop_hook_blocking' && j(heldRows).lastIndexOf('"tool_use_id":"tu_1"') !== -1 && j(heldRows).lastIndexOf('"tool_use_id":"tu_1"') < j(heldRows).indexOf('RIG-HOLD-AT-THE-SETTLE'), `${said(held.decision)} · ${j(heldRows).slice(-300)}`)
+  check('the guard at a settle reads the round answered: the last row it is handed is the tool result', guardSaw.includes('"tool_use_id":"tu_1"'), `the last row the guard saw: ${guardSaw.slice(0, 300)} — handleStopHooks in src/engine/turn-entry/stopHooks.ts must build its message list with the turn's tool results on the settle path`)
 }
 
 section('(6) the loop of src/engine/loop/turn-machine.ts applies each decision')
