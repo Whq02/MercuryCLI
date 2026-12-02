@@ -1,35 +1,29 @@
 #!/usr/bin/env bash
 # gate-class: cpu
-# gate-env: MERCURY_TYPECHECK_CFG MERCURY_TYPECHECK_BASELINE MERCURY_TYPECHECK_HARDZERO MERCURY_TYPECHECK_BUILDINFO MERCURY_TYPECHECK_WARM
+# gate-env: MERCURY_TYPECHECK_CFG MERCURY_TYPECHECK_BASELINE MERCURY_TYPECHECK_HARDZERO
 # gate-watch: tsconfig.json
 set -uo pipefail
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"
 cd "$(dirname "$0")/../.." || exit 1
 
-TSC="node_modules/.bin/tsc"
+TSC="node_modules/@typescript/native/bin/tsc"
 CFG="${MERCURY_TYPECHECK_CFG:-tsconfig.json}"
 BASE="${MERCURY_TYPECHECK_BASELINE:-scripts/typecheck/baseline.txt}"
 HARDZERO="${MERCURY_TYPECHECK_HARDZERO:-scripts/typecheck/hard-zero.txt}"
-. "$(dirname "$0")/../lib/project-home.sh"
-BUILDINFO="${MERCURY_TYPECHECK_BUILDINFO:-$(project_store_dir "$PWD" typecheck)/typecheck.tsbuildinfo}"
 
-WARM=0
-[ "${1:-}" = "--warm" ] && WARM=1
-[ "${MERCURY_TYPECHECK_WARM:-0}" = "1" ] && WARM=1
-
-[ -x "$TSC" ] || { echo "❌ typecheck — $TSC missing (run: bun add -d typescript)"; exit 1; }
+[ -f "$TSC" ]  || { echo "❌ typecheck — TypeScript 7 ($TSC) is missing; run \`bun install\` to install it"; exit 1; }
+if [ "${1:-}" = "--version" ]; then
+  exec node "$TSC" --version
+fi
 [ -f "$CFG" ]  || { echo "❌ typecheck — $CFG missing"; exit 1; }
 [ -f "$BASE" ] || { echo "❌ typecheck — $BASE missing (regen: scripts/typecheck/regen-baseline.sh)"; exit 1; }
 
 raw=$(mktemp) || { printf 'typecheck: cannot create temporary diagnostic file\n' >&2; exit 1; }
 cur=$(mktemp) || { rm -f "$raw"; printf 'typecheck: cannot create temporary fingerprint file\n' >&2; exit 1; }
 trap 'rm -f "$raw" "$cur"; suite_home_cleanup' EXIT
-if [ "$WARM" -eq 1 ]; then
-  mkdir -p "$(dirname "$BUILDINFO")"
-  NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=4096" "$TSC" --noEmit -p "$CFG" --incremental --tsBuildInfoFile "$BUILDINFO" > "$raw" 2>&1
-else
-  NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=4096" "$TSC" --noEmit -p "$CFG" > "$raw" 2>&1
-fi
+
+ts_ver=$(node "$TSC" --version | awk '{print $2}')
+node "$TSC" --noEmit -p "$CFG" > "$raw" 2>&1
 rc=$?
 MAXOK=2
 if [ "$rc" -gt "$MAXOK" ]; then
@@ -65,12 +59,17 @@ if [ -s "$HARDZERO" ]; then
 fi
 
 if [ -z "$regress" ] && [ -z "$hzviol" ]; then
-  echo "✅ typecheck$([ "$WARM" -eq 1 ] && echo ' (warm incremental)') — no new type/contract breaks (backlog: ${total_cur} known / baseline ${total_base})"
+  echo "✅ typecheck (TypeScript ${ts_ver}) — no new type/contract breaks (backlog: ${total_cur} known / baseline ${total_base})"
   [ "$total_cur" -lt "$total_base" ] && echo "   ↓ backlog shrank by $((total_base - total_cur)) — run scripts/typecheck/regen-baseline.sh to lock it in"
   exit 0
 fi
 
-echo "❌ typecheck — NEW type/contract break(s):"
-[ -n "$regress" ] && { echo "  ── new vs baseline ──"; printf '%s\n' "$regress"; }
+echo "❌ typecheck (TypeScript ${ts_ver}) — NEW type/contract break(s):"
+if [ -n "$regress" ]; then
+  echo "  ── new vs baseline ──"
+  printf '%s\n' "$regress"
+  echo "  ── diagnostics ──"
+  grep -E 'error TS[0-9]+:' "$raw" | sed 's/^/    /'
+fi
 [ -n "$hzviol" ]  && { echo "  ── HARD-ZERO path regressed (must stay clean) ──"; printf '%s' "$hzviol" | sed '/^$/d;s/^/    /'; }
 exit 1

@@ -370,7 +370,7 @@ const bunBin = process.env.BUN ?? `${process.env.HOME}/.bun/bin/bun`
 const steps: StepResult[] = []
 
 if (existsSync(join(ROOT, 'scripts/typecheck/run-all.sh'))) {
-  steps.push(run('typecheck floor (warm incremental)', 'bash', ['scripts/typecheck/run-all.sh', '--warm'], 10 * 60_000))
+  steps.push(run('typecheck floor', 'bash', ['scripts/typecheck/run-all.sh'], 10 * 60_000))
 } else {
   console.log('  (no scripts/typecheck/run-all.sh at this root — typecheck floor skipped)')
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import '../lib/hermetic.ts'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -178,6 +178,30 @@ try {
     'temporary-file creation refusal stays nonzero',
     mkRes.status !== 0 && /cannot create temporary/.test(mkRes.out),
     `rc=${mkRes.status} out=${mkRes.out.trim().slice(0, 200)}`,
+  )
+
+  const missingTree = join(work, 'missing-ts7')
+  mkdirSync(join(missingTree, 'scripts', 'typecheck'), { recursive: true })
+  mkdirSync(join(missingTree, 'node_modules'), { recursive: true })
+  copyFileSync(RUNNER, join(missingTree, 'scripts', 'typecheck', 'run-all.sh'))
+  cpSync(join(REPO, 'scripts', 'lib'), join(missingTree, 'scripts', 'lib'), { recursive: true })
+  const missingEnv: NodeJS.ProcessEnv = {}
+  for (const [k, v] of Object.entries(process.env)) {
+    if (k.startsWith('MERCURY_') && k !== 'MERCURY_CONFIG_DIR') continue
+    if (v !== undefined) missingEnv[k] = v
+  }
+  const missingRun = spawnSync('bash', [join(missingTree, 'scripts', 'typecheck', 'run-all.sh')], {
+    cwd: missingTree,
+    encoding: 'utf8',
+    timeout: 30_000,
+    env: missingEnv,
+  })
+  const missingOut = `${missingRun.stdout ?? ''}${missingRun.stderr ?? ''}`.trim()
+  const missingLines = missingOut.split('\n').filter(l => l.trim().length > 0)
+  check(
+    'missing @typescript/native fails with one sentence telling the user to run bun install',
+    (missingRun.status ?? 0) !== 0 && missingLines.length === 1 && /bun install/.test(missingOut),
+    `rc=${missingRun.status} lines=${missingLines.length} out=${missingOut.slice(0, 200)}`,
   )
 } finally {
   removeScratch(work)
