@@ -25,7 +25,6 @@ const PLATFORM_HOME = /^src\/platform\/(?:environment\/platform\.ts$|host-os\/)/
 const SINGLE: Array<[file: string, checks: number, reason: string]> = [
   ['src/boot/first-run/TerminalProfileCard.tsx', 3, 'the Windows host inventory card exists on Windows only'],
   ['src/boot/main/defaultAction.ts', 1, '--multiplex (tmux) does not exist on Windows'],
-  ['src/crew/leases/store.ts', 2, 'a lease path is probed on disk and may not name a drive off Windows'],
   ['src/daemon/control/daemonBuild.ts', 1, 'a Nix install exists outside Windows only'],
   ['src/daemon/control/directoryIdentity.ts', 1, 'a folder without an inode is known by its normalized Windows spelling'],
   ['src/daemon/control/ownedDaemon.ts', 1, 'the owner pipe is inherited off Windows only'],

@@ -87,7 +87,7 @@ function finalizingStatements(raw: RuntimeDatabase): LeaseDatabase {
 }
 
 export function openLeaseDatabase(file: string, create: boolean, busyMs: number): LeaseDatabase {
-  const sqlite = requireRuntime(process.versions.bun ? 'bun:sqlite' : 'node:sqlite')
+  const sqlite = process.versions.bun ? requireRuntime('bun:sqlite') : requireRuntime('node:sqlite')
   const url = pathToFileURL(file)
   url.search = '?mode=rw'
   const db = finalizingStatements(process.versions.bun
