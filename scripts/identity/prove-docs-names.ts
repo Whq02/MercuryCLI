@@ -692,6 +692,25 @@ async function buildVocab(): Promise<Vocab> {
   initBundledSkills()
   const skills = new Set((getBundledSkills() as ReadonlyArray<{ name: string }>).map(s => s.name))
   for (const s of skills) slash.add(s)
+  const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
+  enableConfigs()
+  const { bundledRoster } = await import('../../src/integrations/extensions/bundled/index.ts')
+  const { computeActiveSet, publishActiveSet } = await import('../../src/integrations/extensions/active.ts')
+  const { clearExtensionCommandCaches, getExtensionSkills } = await import('../../src/integrations/extensions/load/commands.ts')
+  const { getCommandName } = await import('../../src/commands/catalogue/command.ts')
+  const bundledRoots = bundledRoster().map(def => (def.materialize ? def.materialize() : def.root))
+  publishActiveSet(computeActiveSet({ cwd: HOME, sessionPaths: bundledRoots }))
+  clearExtensionCommandCaches()
+  try {
+    for (const s of getExtensionSkills()) {
+      slash.add(s.name)
+      slash.add(getCommandName(s))
+      for (const a of s.aliases ?? []) slash.add(a)
+    }
+  } finally {
+    publishActiveSet(null)
+    clearExtensionCommandCaches()
+  }
   const { parseFamilyFocus } = await import('../../src/commands/logins/login.tsx')
 
   await import('../../src/tools/kit/toolList.ts')
@@ -940,6 +959,14 @@ function selfTest(): void {
 
 selfTest()
 const vocab = await buildVocab()
+{
+  const declaredHits = checkDoc('docs/X.md', 'Run /paraphrase to rewrite prose.', vocab).filter(h => h.kind === 'slash')
+  const undeclaredHits = checkDoc('docs/X.md', 'Run /paraphrase-undeclared to rewrite prose.', vocab).filter(h => h.kind === 'slash')
+  if (declaredHits.length !== 0 || undeclaredHits.length !== 1) {
+    console.error(`self-test FAILED: bundled extension slash rule (declared=${declaredHits.length}, undeclared=${undeclaredHits.length})`)
+    process.exit(1)
+  }
+}
 const hits: Hit[] = []
 const pages = docPaths()
 for (const page of pages) hits.push(...checkDoc(page, readDoc(page), vocab))
