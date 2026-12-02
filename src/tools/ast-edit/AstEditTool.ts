@@ -301,18 +301,21 @@ async function astEditCall(input: Input, context: ToolUseContext, parentMessage:
 
   const permCtx = context.getAppState().toolPermissionContext
   const denied: string[] = []
+  let ruled = false
   for (const f of plan.files) {
     const decision = checkWritePermissionForTool(pathShim, { file_path: f.abs }, permCtx)
     if (decision.behavior === 'allow') continue
     if (decision.behavior === 'deny') {
-      denied.push(`${f.rel} — ${isLeaseDenial(decision) ? decision.message : 'denied by a rule'}`)
+      const leased = isLeaseDenial(decision)
+      ruled ||= !leased
+      denied.push(`${f.rel} — ${leased ? decision.message : 'denied by a rule'}`)
       continue
     }
   }
   if (denied.length > 0) {
     const rows = denied.map(row => `  ${row}`)
     throw new Error(
-      `Apply refused — ${rows.length} ${plural(rows.length, 'file')} not writable:\n${rows.join('\n')}\nNothing was written (a denied path refuses the whole edit). Adjust permission rules, then apply again.`,
+      `Apply refused — ${rows.length} ${plural(rows.length, 'file')} not writable:\n${rows.join('\n')}\nNothing was written (a denied path refuses the whole edit). ${ruled ? 'Adjust permission rules, then apply again.' : 'Apply again once the paths above are free.'}`,
     )
   }
   if (context.abortController.signal.aborted) {
