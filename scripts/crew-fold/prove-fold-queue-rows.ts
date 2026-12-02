@@ -667,6 +667,26 @@ const scenarios: Record<string, () => Promise<void>> = {
     check('two: later lanes waited', verdicts.filter(v => (v.waitedMs ?? 0) > 2500).length >= 3, JSON.stringify(verdicts.map(v => v.waitedMs)))
     rmSync(w.scratch, { recursive: true, force: true })
   },
+  async released() {
+    const w = world('released', BASE)
+    const lane = w.lane('l1')
+    put(lane, 'new.txt', 'new\n')
+    const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' })
+    const rows = await foldQueueRows(w.root)
+    const removal = (() => {
+      try {
+        rmSync(w.scratch, { recursive: true, force: true })
+        return 'removed'
+      } catch (error) {
+        return String(error)
+      }
+    })()
+    check('released: once a fold and a read of its queue have answered, nothing holds the queue open and the repository can be removed', v.status === 'landed' && rows.length === 1 && removal === 'removed', `${JSON.stringify(v).slice(0, 200)} rows ${rows.length}: ${removal}`)
+    if (removal !== 'removed') {
+      Bun.gc(true)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+  },
 }
 
 const WHERE: Record<string, string> = {
@@ -688,6 +708,7 @@ const WHERE: Record<string, string> = {
   edges: "structurally and foldSubject in src/crew/fold/ladder.ts; prepare and foldLane in src/crew/fold/queue.ts; foldFinishedLane in src/crew/fold/door.ts; snapshotWorktree in src/crew/fold/git.ts",
   undone: "standsInTheWay and undoPublish in src/crew/fold/publish.ts; hasLanded and settleLaneWorktree in src/crew/fold/queue.ts; mergeUnderWay and resumeMerge in src/crew/fold/git.ts",
   two: "enqueue and take in src/crew/fold/store.ts order folds across processes; takeTurn in src/crew/fold/queue.ts waits its turn",
+  released: "openFoldStore and close in src/crew/fold/store.ts: a closed store holds nothing of its queue file open",
 }
 
 await runRows(scenarios, WHERE)

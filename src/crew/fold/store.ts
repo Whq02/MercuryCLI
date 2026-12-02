@@ -78,11 +78,31 @@ function prepared(db: Database): void {
   db.exec('CREATE TABLE IF NOT EXISTS lanes (seq INTEGER PRIMARY KEY AUTOINCREMENT, lane TEXT NOT NULL, state TEXT NOT NULL, step TEXT NOT NULL, owner_pid INTEGER NOT NULL, owner_start TEXT, enqueued INTEGER NOT NULL, started INTEGER, settled INTEGER, record TEXT NOT NULL, verdict TEXT)')
 }
 
+type RuntimeStatement = Statement & { finalize?: () => void }
+type RuntimeDatabase = { exec(sql: string): unknown; prepare(sql: string): RuntimeStatement; close(): unknown }
+
+function finalizingStatements(raw: RuntimeDatabase): Database {
+  const open = new Set<RuntimeStatement>()
+  return {
+    exec: sql => raw.exec(sql),
+    prepare: sql => {
+      const statement = raw.prepare(sql)
+      open.add(statement)
+      return statement
+    },
+    close: () => {
+      for (const statement of open) statement.finalize?.()
+      open.clear()
+      return raw.close()
+    },
+  }
+}
+
 async function openDatabase(file: string): Promise<Database> {
   const load = createRequire(import.meta.url)
-  const db: Database = process.versions.bun
-    ? new (load('bun:sqlite') as { Database: new (file: string) => Database }).Database(file)
-    : new (load('node:sqlite') as typeof import('node:sqlite')).DatabaseSync(file)
+  const db = finalizingStatements(process.versions.bun
+    ? new (load('bun:sqlite') as { Database: new (file: string) => RuntimeDatabase }).Database(file)
+    : new (load('node:sqlite') as typeof import('node:sqlite')).DatabaseSync(file))
   for (let waited = 0; ; waited += OPEN_STEP_MS) {
     try {
       prepared(db)
