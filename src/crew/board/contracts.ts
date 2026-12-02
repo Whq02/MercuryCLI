@@ -4,7 +4,7 @@ import type { CrewChatLifecycle } from '../../engine/message-shapes/message.js'
 import type { BoardChat } from './party.js'
 import type { BoardWait } from './waits.js'
 import type { BoardSettlement, BoardWake, BoardWakeClaim, BoardWakeProblem } from './wakeState.js'
-import type { CrewPayload, SealedPayload } from '../payloads/contracts.js'
+import type { CrewPayload, ObservedPayload, SealedPayload } from '../payloads/contracts.js'
 
 type BoardKind = 'ask' | 'answer' | 'blocker' | 'result' | 'correction' | 'message' | 'notice'
 type BoardAuthor = { sessionId: string; agentId: string; executionId: string }
@@ -74,6 +74,7 @@ export type BoardHost = {
   principal(context: ToolUseContext): BoardPrincipal | null
   paused(agentId: string): boolean
   sessionOn(): boolean
+  observedOf(agentId: string): Promise<readonly ObservedPayload[]>
 }
 export type BoardSeat = { agent: string; name: string; team?: string; captain?: true; state?: 'running' | 'parked'; wait?: BoardWait; wakeProblem?: BoardWakeProblem }
 export const boardSeatName = (seat: { name: string; captain?: boolean }): string => seat.captain ? `captain ${seat.name}` : seat.name

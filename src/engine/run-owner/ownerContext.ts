@@ -22,6 +22,7 @@ export interface LeaseHolder {
 export interface LeaseScope {
   requireOwned: boolean
   scratchpad?: () => string
+  shellShown?: Map<string, { command: string; powershell: boolean; cwd: string }>
 }
 
 type OwnerDirectoryContext = {

@@ -30,6 +30,7 @@ import { windowedError } from '../kit/toolErrors.js'
 import { getCachedPowerShellPath } from '../../platform/shell/powershellDetection.js'
 import { firstCommandWord } from '../kit/shellTools.js'
 import { powershellToolHasPermission } from './powershellPermissions.js'
+import { assertShellLeases } from '../shell/leaseTargets.js'
 import { hasSyncSecurityConcerns, isReadOnlyCommand, resolveToCanonical, stripPowerShellQuotes } from './readOnlyValidation.js'
 import { pinnedCommandAnalysis } from '../../permissions/rules/decision/commandAnalysis.js'
 import {
@@ -350,6 +351,7 @@ async function* executePowerShell(
   const wakeProgress = wakeSignal.wake
   const waitForWake = wakeSignal.wait
   const clearWakeWaiter = wakeSignal.clear
+  await assertShellLeases(input.command.trim(), true, resolveShellCwd(input.cwd))
   let shellCommand: ShellCommand
   try {
     shellCommand = await exec(input.command, context.abortController.signal, 'powershell', {

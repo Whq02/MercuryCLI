@@ -1,6 +1,7 @@
 import { z } from 'zod/v4'
 import { buildTool, type ToolEffectOutcome, type ToolUseContext } from '../kit/tool.js'
 import { startedCommandVerdict } from '../shell/bashPermissions.js'
+import { assertShownShellLeases } from '../shell/leaseTargets.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { startedCommandText } from '../../platform/shell/bash/ast.js'
 import { getCwd } from '../../platform/files/cwd.js'
@@ -247,6 +248,7 @@ export const JourneyTool = buildTool({
     return { result: true as const }
   },
   async call(input: Input, context: ToolUseContext) {
+    await assertShownShellLeases()
     const startedAt = Date.now()
     const owner = ownerFromToolUseContext(context)
     let result: string

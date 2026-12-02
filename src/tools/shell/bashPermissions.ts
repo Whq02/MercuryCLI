@@ -62,7 +62,8 @@ import { checkPathConstraints, checkShellCwd } from './pathValidation.js'
 import { checkPreparedReadOnlyConstraints, checkReadOnlyConstraints, cutPart, notReadOnlyClause } from './readOnlyValidation.js'
 import { checkSedConstraints } from '../../permissions/rules/shell-commands/sedValidation.js'
 import { shellCredentialWritePath, shellMercurySecretPath, shellSelfProtectionReason } from '../../permissions/rules/shellProtectedPaths.js'
-import { credentialStoreWriteRefusal, isInstructionEstatePath, isLeaseDenial } from '../../permissions/rules/filesystem.js'
+import { credentialStoreWriteRefusal, isInstructionEstatePath } from '../../permissions/rules/filesystem.js'
+import { shellLeaseDenial } from './leaseTargets.js'
 import { credentialStorePath } from '../../permissions/rules/protectedPaths.js'
 import { gitArgs, gitSubcommandIndex } from '../../platform/git/spawnArgs.js'
 import { isCurrentDirectoryBareGitRepo } from '../../platform/git/git.js'
@@ -541,6 +542,8 @@ async function decideBashPermission(
   const cwd = resolveShellCwd(input.cwd)
   const selfProtection = await shellSelfProtectionReason(command, false, cwd)
   if (selfProtection !== null) return { behavior: 'deny', message: selfProtection, decisionReason: { type: 'other', reason: selfProtection } }
+  const leased = depth === 0 ? await shellLeaseDenial(command, false, cwd) : null
+  if (leased !== null) return leased
   const hidden = hiddenCommandCharacterReason(command)
   if (hidden !== null) return { behavior: 'deny', message: hidden, decisionReason: { type: 'safetyCheck', reason: hidden, operatorOnly: true } }
   const upload = credentialUploadReason(command)
@@ -643,7 +646,6 @@ async function decideBashPermission(
 
   const denied = decisions.find(d => d.behavior === 'deny')
   if (denied) {
-    if (isLeaseDenial(denied)) return denied
     const deniedReason = 'decisionReason' in denied ? denied.decisionReason : undefined
     const words = deniedReason?.type === 'rule' ? deniedReason.rule.ruleValue.reason : undefined
     const sentence = deniedReason?.type === 'rule' ? denied.message : refusalWithReason('A subcommand was denied.', words)

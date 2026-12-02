@@ -1,15 +1,23 @@
-import { type BoardPrincipal } from '../contracts.js'
+import { type BoardEvent, type BoardPrincipal } from '../contracts.js'
 import type { CrewChatLifecycle } from '../../../engine/message-shapes/message.js'
 import { boardWaitWords } from '../waits.js'
 import type { BoardSettlement, BoardWake, BoardWakeClaim, BoardWakeProblem } from '../wakeState.js'
 import type { StoreContext } from './context.js'
 
+function unreadBy(ctx: StoreContext, agent: string): BoardEvent[] {
+  const { db, events } = ctx
+  return events(db.prepare("SELECT e.record FROM deliveries d JOIN events e ON e.id = d.event WHERE d.recipient = ? AND d.state = 'pending' AND NOT EXISTS (SELECT 1 FROM seen_events WHERE agent = d.recipient AND event = d.event) ORDER BY e.seq").all(agent))
+}
+
 export function settle(ctx: StoreContext, p: BoardPrincipal): void {
-  const { transaction, checkPrincipal, db, wakes, latest, publish } = ctx
+  const { transaction, checkPrincipal, db, seats, wakes, latest, publish } = ctx
   transaction(() => {
     checkPrincipal(p)
+    const seat = seats().find(seat => seat.agent === p.author.agentId)
+    const ran = wakes.state(p.author.agentId) === 'running'
     db.prepare('UPDATE seat_state SET active = 0 WHERE agent = ?').run(p.author.agentId)
     wakes.settle(p.author.agentId, p.author.executionId, latest())
+    if (seat !== undefined && ran && wakes.state(seat.agent) === 'parked') wakes.unread(seat, unreadBy(ctx, seat.agent))
   })
   publish()
 }
@@ -20,6 +28,7 @@ export function complete(ctx: StoreContext, p: BoardPrincipal, outcome: BoardSet
     checkPrincipal(p)
     const seat = seats().find(seat => seat.agent === p.author.agentId)!
     if (!wakes.complete(seat, p.author.executionId, latest(), outcome)) return undefined
+    wakes.unread(seat, unreadBy(ctx, seat.agent))
     db.prepare('UPDATE seat_state SET active = 0 WHERE agent = ?').run(p.author.agentId)
     if (outcome !== 'completed') return undefined
     const wait = wakes.wait(seat.agent)

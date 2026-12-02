@@ -2,7 +2,7 @@ import type { CrewPayload } from '../payloads/contracts.js'
 
 export const CREWMATE_ENVELOPE_VERSION = 2
 
-type CheckState = 'requested' | 'observed' | 'failed' | 'skipped' | 'unknown'
+type CheckState = 'requested' | 'observed' | 'stale' | 'failed' | 'skipped' | 'unknown'
 
 export interface EnvelopeCheck {
   name: string

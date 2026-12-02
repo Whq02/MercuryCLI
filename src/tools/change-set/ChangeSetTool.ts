@@ -88,6 +88,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 export const CHANGESET_TOOL_NAME = 'ChangeSet'
 
 const OPS = ['preview', 'apply', 'status', 'discard'] as const
+const RULE_DENIED = 'denied by a rule'
 
 const baseShape = () => ({
   op: z.enum(OPS),
@@ -274,7 +275,7 @@ function planContext(
     },
     scopeCheck: (canonicalPath: string) => {
       const decision = checkWritePermissionForTool(pathShim, { file_path: canonicalPath }, permCtx)
-      if (decision.behavior === 'deny') return isLeaseDenial(decision) ? decision.message : 'denied by a rule'
+      if (decision.behavior === 'deny') return isLeaseDenial(decision) ? decision.message : RULE_DENIED
       return null
     },
     lastRead: (canonicalPath: string, requestedPath: string) => {
@@ -529,7 +530,7 @@ async function runApply(
     const decision = checkWritePermissionForTool(pathShim, { file_path: t.canonicalPath }, permCtx)
     if (decision.behavior === 'allow') continue
     if (decision.behavior === 'deny') {
-      denied.push({ path: t.canonicalPath, why: isLeaseDenial(decision) ? decision.message : 'denied by a rule' })
+      denied.push({ path: t.canonicalPath, why: isLeaseDenial(decision) ? decision.message : RULE_DENIED })
       continue
     }
   }
@@ -539,7 +540,7 @@ async function runApply(
       op: 'apply',
       result:
         `Apply refused (${lines.length} file(s) not writable):\n${lines.join('\n')}\n` +
-        `Nothing was written (a denied path refuses the full set). Adjust permission rules, then re-apply.`,
+        `Nothing was written (a denied path refuses the full set). ${denied.some(row => row.why === RULE_DENIED) ? 'Adjust permission rules, then re-apply.' : 'Re-apply once the paths above are free.'}`,
       outcome: 'failed',
       planId: plan.id,
       effectOperation: 'file.changeSet',

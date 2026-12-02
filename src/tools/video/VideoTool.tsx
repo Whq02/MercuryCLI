@@ -1,5 +1,8 @@
 import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { z } from 'zod/v4'
+import { writeUnderLease } from '../../crew/leases/door.js'
+import { leaseDenialForWrite } from '../../permissions/rules/filesystem.js'
 import { buildTool, type ToolUseContext } from '../kit/tool.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
@@ -63,6 +66,8 @@ export const VideoTool = buildTool({
   async checkPermissions(input: VideoInput) {
     try {
       const plan = await prepareVideo(input, getCwd())
+      const leased = leaseDenialForWrite([join(plan.outputDir, 'video.mp4')])
+      if (leased !== null) return leased
       return {
         behavior: 'ask' as const,
         message: `Generate a billable video with ${plan.selection.name} (${plan.selection.model}) at ${plan.selection.baseUrl}?\nPrompt: ${input.prompt}\nSend references: ${plan.references.map(reference => `${reference.path} (${reference.role})`).join(', ') || 'none'}\nOutput: ${plan.job.duration}s, ${plan.job.resolution}, ${plan.job.ratio} → ${plan.outputDir}${input.callback_url ? `\nSend task callbacks to: ${input.callback_url}` : ''}`,
@@ -82,7 +87,8 @@ export const VideoTool = buildTool({
         data.inlinePath = `${data.framePath}.inline`
         data.inlineMediaType = image.file.type
         await projectVideoPath(project, data.inlinePath)
-        writeFileSync(data.inlinePath, Buffer.from(image.file.base64, 'base64'), { flag: 'wx', mode: 0o600 })
+        const inlinePath = data.inlinePath
+        writeUnderLease([inlinePath], () => writeFileSync(inlinePath, Buffer.from(image.file.base64, 'base64'), { flag: 'wx', mode: 0o600 }))
       } catch {
         delete data.inlinePath
         delete data.inlineMediaType

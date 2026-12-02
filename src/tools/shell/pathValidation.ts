@@ -34,7 +34,6 @@ import { errorMessage, getErrnoCode, isFsInaccessible } from '../../platform/err
 import { stripSafeWrappers } from '../../permissions/rules/safeWrappers.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
-import { gitAimedWrites, shellLeaseDenial, type AimedWrites } from './leaseTargets.js'
 
 
 export type PathCommand =
@@ -1120,9 +1119,6 @@ export function checkPathConstraints(
 
   const redirects = astRedirects ?? commands.flatMap(command => command.redirects)
 
-  const leased = shellLeaseDenial(writesAimedBy(commands, redirects, cwd), cwd)
-  if (leased !== null) return leased
-
   const outputResult = validateRedirections(convertAstRedirects(redirects), cwd, context, compoundCommandHasCd)
   if (outputResult.behavior !== 'passthrough') return outputResult
 
@@ -1135,27 +1131,6 @@ export function checkPathConstraints(
   }
 
   return { behavior: 'passthrough', message: 'Path validation found no concern.' }
-}
-
-function writesAimedBy(commands: SimpleCommand[], redirects: Redirect[], cwd: string): AimedWrites {
-  const aimed: AimedWrites = { operands: convertAstRedirects(redirects).filter(target => target !== '/dev/null'), paths: [], checkouts: [] }
-  for (const simple of commands) {
-    const argv = stripWrappersFromArgv(simple.argv)
-    const base = argv[0]
-    if (base === undefined) continue
-    if (base === 'git') {
-      const git = gitAimedWrites(argv, simple.envVars, cwd)
-      aimed.paths.push(...git.paths)
-      aimed.checkouts.push(...git.checkouts)
-      continue
-    }
-    if (!(base in COMMAND_OPERATION_TYPE)) continue
-    const command = base as PathCommand
-    if ((sedReadOverride(command, simple.text) ?? COMMAND_OPERATION_TYPE[command]) === 'read') continue
-    const operands = PATH_EXTRACTORS[command](argv.slice(1))
-    aimed.operands.push(...(command === 'cp' ? operands.slice(-1) : operands))
-  }
-  return aimed
 }
 
 function convertAstRedirects(redirects: Redirect[]): string[] {

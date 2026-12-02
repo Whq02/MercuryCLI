@@ -20,7 +20,7 @@ import { isENOENT } from '../../platform/errors/errors.js'
 import { execFileNoThrow } from '../../platform/processes/execFileNoThrow.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { controlCharacterPathRefusal, expandPath } from '../../platform/files/path.js'
-import { checkReadPermissionForTool, checkWritePermissionForTool } from '../../permissions/rules/filesystem.js'
+import { checkReadPermissionForTool, checkWritePermissionForTool, leaseDenialForWrite } from '../../permissions/rules/filesystem.js'
 import { changeViewSearchText } from '../structure/StructureTool.js'
 import { runMercuryLspOp, type MercuryLspOpInput, type MercuryLspOpOutput } from './mercuryOps.js'
 import { readLocationSourceLines, boundWorkspaceSymbols, formatDocumentSymbolResult, formatFindReferencesResult, formatGoToDefinitionResult, formatHoverResult, formatIncomingCallsResult, formatOutgoingCallsResult, formatWorkspaceSymbolResult, uriToPath, type DocumentSymbol, type HoverResult, type IncomingCall, type Location, type Locationish, type OutgoingCall, type SymbolInformation } from './formatters.js'
@@ -765,7 +765,7 @@ function makeLspTool(name: LspToolName): Tool {
         message: `${name} writes are disabled (MERCURY_LSP is off).`,
         decisionReason: { type: 'other' as const, reason: 'Language-service writes disabled by configuration' },
       }
-      if (writes(input)) return checkWritePermissionForTool(tool, input, permissionContext)
+      if (writes(input)) return leaseDenialForWrite(callTargets(input)) ?? checkWritePermissionForTool(tool, input, permissionContext)
       const own = scoped(input)
       const paths = name === 'LspRead' ? [own.filePath, ...(own.paths ?? [])].filter((path): path is string => !!path) : [own.filePath || getCwd()]
       const checks = await Promise.all((paths.length ? [...new Set(paths)] : [getCwd()]).map(filePath => checkReadPermissionForTool(tool, { filePath }, permissionContext)))

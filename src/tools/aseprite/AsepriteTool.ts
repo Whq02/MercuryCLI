@@ -5,7 +5,7 @@ import { z } from 'zod/v4'
 import { buildTool, type ToolPermissionContext } from '../kit/tool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { getCwd } from '../../platform/files/cwd.js'
-import { checkReadPermissionForTool, readDenialFilter } from '../../permissions/rules/filesystem.js'
+import { assertLeasesAllowProgram, checkReadPermissionForTool, leaseDenialForProgram, readDenialFilter } from '../../permissions/rules/filesystem.js'
 import {
   ASEPRITE_INSTALL_REMEDY,
   discoverSpriteFiles,
@@ -211,6 +211,12 @@ function outputsCensus(outputPath: string): string {
   } catch {
     return `${outputPath}: NOTHING LANDED (directory unreadable)`
   }
+}
+
+function leaseReachOf(input: Input): { text: string; written: string[] } {
+  const scripted = input.op === 'run-script'
+  const named = [isArtOp(input.op) || scripted ? input.file : undefined, input.op === 'export' || input.op === 'create' ? input.output : undefined, input.op === 'export' ? input.dataOutput : undefined]
+  return { text: scripted ? input.source ?? '' : '', written: named.filter((target): target is string => typeof target === 'string' && target !== '') }
 }
 
 function firstSourceLine(source: string | undefined): string {
@@ -454,6 +460,9 @@ export const AsepriteTool = buildTool({
       }
     }
     if (isArtRead(input.op)) return { behavior: 'allow' as const, updatedInput: input }
+    const reach = leaseReachOf(input)
+    const leased = leaseDenialForProgram(reach.text, reach.written)
+    if (leased !== null) return leased
     if (isArtOp(input.op)) return { behavior: 'ask' as const, message: artAsk(input) }
     if (input.op === 'status' || input.op === 'info') {
       return { behavior: 'allow' as const, updatedInput: input }
@@ -491,6 +500,10 @@ export const AsepriteTool = buildTool({
   },
   async call(input: Input, context) {
     let result: string
+    if (input.op !== 'status' && input.op !== 'info' && !isArtRead(input.op)) {
+      const reach = leaseReachOf(input)
+      assertLeasesAllowProgram(reach.text, reach.written)
+    }
     try {
       if (isArtOp(input.op)) {
         const resolution = resolveAseprite()

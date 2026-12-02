@@ -1,5 +1,7 @@
 import type { UUID } from 'node:crypto'
+import { join, sep } from 'node:path'
 import { z } from 'zod/v4'
+import { leaseDenialForWrite } from '../../permissions/rules/filesystem.js'
 import { buildTool, type ToolUseContext } from '../kit/tool.js'
 import type { AssistantMessage } from '../../engine/message-shapes/message.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
@@ -38,6 +40,12 @@ type Output = {
 const UNREACHABLE_CODES = new Set(['HANDSHAKE_CLOSED', 'CONNECTION_LOST', 'CLIENT_CLOSED'])
 
 const FILE_MUTATES = new Set(['import_set', 'refactor_rename_signal', 'refactor_rename_export', 'vulcan_install', 'vulcan_uninstall'])
+
+function filesNamedBy(root: string, op: string, args: Record<string, unknown> | undefined): string[] {
+  const placed = (value: unknown): string[] => (typeof value === 'string' && value.startsWith('res://') ? [join(root, value.slice('res://'.length))] : [])
+  if (op === 'import_set') return placed(args?.path).map(asset => `${asset}.import`)
+  return args?.dry_run === true ? [] : placed(args?.script)
+}
 
 function changeRecordRoad(context: ToolUseContext, parentMessage: AssistantMessage): ChangeRecordRoad {
   return {
@@ -216,12 +224,18 @@ export const GodotTool = buildTool({
       }
     }
     if (input.op === 'vulcan_install' || input.op === 'vulcan_uninstall') {
+      const root = findGodotProjectRoot()
+      const leased = root ? leaseDenialForWrite([join(root, 'addons', 'mercury_vulcan', sep), join(root, 'project.godot')]) : null
+      if (leased !== null) return leased
       return {
         behavior: 'ask' as const,
         message: `Godot mutate: ${input.op} — writes addons/mercury_vulcan/ and project.godot rows (each row receipted; no editor undo step)${input.op === 'vulcan_install' ? '; with a bridge already up it reloads the editor plugin' : ''}`,
       }
     }
     if (FILE_MUTATES.has(input.op)) {
+      const root = findGodotProjectRoot()
+      const leased = root ? leaseDenialForWrite(filesNamedBy(root, input.op, input.args)) : null
+      if (leased !== null) return leased
       return {
         behavior: 'ask' as const,
         message: `Godot mutate: ${input.op}${summarizeBridgeArgs(input.args) ? ` (${summarizeBridgeArgs(input.args)})` : ''} — writes project files; the receipt lists previous values (no editor undo step)`,

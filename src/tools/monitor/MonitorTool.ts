@@ -3,6 +3,7 @@ import { semanticBoolean } from '../kit/semanticBoolean.js'
 import { semanticNumber } from '../kit/semanticNumber.js'
 import { buildTool, stringInputField, type ToolDef, type ToolPermissionContext } from '../kit/tool.js'
 import { shellCommandHasPermission } from '../shell/bashPermissions.js'
+import { assertShownShellLeases } from '../shell/leaseTargets.js'
 import { oneLineCommandDisplay } from '../kit/commandDisplay.js'
 import { spawnShellTask } from '../../engine/tasks/local-shell/shellTask.js'
 import { stopTask } from '../../engine/tasks/stopTask.js'
@@ -235,6 +236,7 @@ export const MonitorTool = buildTool({
       }
     }
 
+    await assertShownShellLeases()
     shellCommand = await exec(input.command, context.abortController.signal, 'bash', {
       preventCwdChanges: true,
       onStdout,

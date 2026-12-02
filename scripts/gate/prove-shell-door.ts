@@ -131,7 +131,6 @@ const IN_CYCLE: string[] = []
 const UNREAD: Array<[string, number]> = [
   ['src/crew/board/seam.ts', 1],
   ['src/crew/board/store.ts', 1],
-  ['src/crew/leases/store.ts', 1],
   ['src/integrations/desktop/pack.ts', 1],
   ['src/integrations/extensions/installConsent.ts', 2],
   ['src/integrations/lsp/ts-sidecar/sidecar.ts', 1],

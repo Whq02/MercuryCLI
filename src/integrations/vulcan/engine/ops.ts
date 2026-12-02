@@ -148,7 +148,7 @@ async function engineRun(a: Args, projectRoot: string, holder: LeaseHolder): Pro
   })
 }
 
-async function engineMedia(kind: 'capture' | 'profile', a: Args, projectRoot: string): Promise<string> {
+async function engineMedia(kind: 'capture' | 'profile', a: Args, projectRoot: string, holder: LeaseHolder): Promise<string> {
   try {
     const spec = parseEngineTreeSpec(a.tree)
     if ('error' in spec) throw new Error(spec.error)
@@ -157,6 +157,7 @@ async function engineMedia(kind: 'capture' | 'profile', a: Args, projectRoot: st
     const { parseEngineMediaRequest } = await import('./media.js')
     const media = parseEngineMediaRequest(kind, a, projectRoot)
     const request: EngineJobRequest = {
+      holder,
       suites: [],
       tree: spec,
       native: media.route === 'display',
@@ -248,9 +249,9 @@ export async function runEngineOp(op: string, args: Args | undefined, projectRoo
     case 'engine_check':
       return engineCheck(a, projectRoot)
     case 'engine_capture':
-      return engineMedia('capture', a, projectRoot)
+      return engineMedia('capture', a, projectRoot, holder)
     case 'engine_profile':
-      return engineMedia('profile', a, projectRoot)
+      return engineMedia('profile', a, projectRoot, holder)
     case 'engine_frames': {
       try {
         const { runEngineFrames } = await import('./frames.js')

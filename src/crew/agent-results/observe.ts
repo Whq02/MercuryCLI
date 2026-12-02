@@ -12,9 +12,10 @@ import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { receiptCursor, receiptsFor } from '../../tools/engines/change-transaction/receipts.js'
 import { CREW_PAYLOAD_LIMITS, type CrewPayload, type CrewPayloadKind, type ObservedPayload } from '../payloads/contracts.js'
-import { observedChangedSymbols, observedCitedSource, observedDiagnostics, repositoryPath, type ChangedFileFact, type DiagnosticFact } from '../payloads/observed.js'
+import { observedChangedSymbols, observedCitedSource, observedDiagnostics, observedOf, repositoryPath, type ChangedFileFact, type DiagnosticFact } from '../payloads/observed.js'
 import { readCrewmateMetadata } from '../../sessions/transcripts/paths.js'
 import { asAgentId } from '../../sessions/transcripts/ids.js'
+import { MAIN_THREAD_AGENT } from '../../sessions/notices/unreadLedger.js'
 import type { ToolPermissionContext } from '../../tools/kit/tool.js'
 import { citedSourceOf } from './citations.js'
 import { contentBeforeFirstWrite, keepSettledRecords, notedPayloads, observedTestRuns, observedVersion, settledRecords, type CheckedFile, type SettledRecords } from './observedLedger.js'
@@ -180,7 +181,14 @@ export async function settleObservedPayloads(agentId: string, said?: SaidResult)
   return (await part('the result payloads', agentId, () => observedPayloadsOf(agentId, said))) ?? []
 }
 
-export type LaneDiagnostics = { source: string[]; errors: DiagnosticFact[]; checked: string[]; unchecked: string[] }
+export async function passedOnRecordsOf(agentId: string): Promise<ObservedPayload[]> {
+  const owner = processOwnerForLane(agentId === MAIN_THREAD_AGENT ? null : agentId)
+  const changed = (await part('the changed files', agentId, () => changedFilesOf(owner))) ?? []
+  const settled = (await part('the records to pass on', agentId, () => settledOf(agentId, owner, changed))) ?? { payloads: [], diagnostics: null }
+  return observedOf(agentId, withinLimits([...settled.payloads, ...notedPayloads(owner)]))
+}
+
+type LaneDiagnostics = { source: string[]; errors: DiagnosticFact[]; checked: string[]; unchecked: string[] }
 
 export async function observedDiagnosticsOf(agentId: string, paths: readonly string[]): Promise<LaneDiagnostics | null> {
   const owner = processOwnerForLane(agentId)

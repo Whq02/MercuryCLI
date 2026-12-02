@@ -99,6 +99,11 @@ export function createWakeState(db: Database, readOnly: boolean) {
       }
       return recipients
     },
+    unread(seat: WakeSeat, events: readonly BoardEvent[]): void {
+      for (const event of events) {
+        if (boardNamesSeat(event, seat)) db.prepare('INSERT OR IGNORE INTO wake_events VALUES (?, ?, ?, 0)').run(seat.agent, event.eventId, event.seq)
+      }
+    },
     presented(agent: string, ids: readonly string[]): void {
       for (const id of ids) {
         const event = db.prepare('SELECT version FROM wake_events WHERE agent = ? AND event = ?').get(agent, id)

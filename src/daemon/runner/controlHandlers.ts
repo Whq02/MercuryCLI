@@ -141,6 +141,7 @@ export async function handleRewindSession(
     }
     if (!restored.ok) return refusedRewind(mode, restored.kind, restored.detail)
     receipt.code = { filesChanged: restored.changed, insertions: restored.insertions, deletions: restored.deletions }
+    if (restored.leasesWrittenThrough !== undefined) receipt.detail = `the restore wrote through file leases: ${restored.leasesWrittenThrough.join('; ')}`
     if (!wantsConversation && restored.changed.length === 0) {
       return { ...receipt, outcome: 'noop', detail: 'the files already match this point — nothing to restore' }
     }
@@ -188,7 +189,13 @@ export async function handleFileRestoreSession(request: ParamsOf<typeof SESSION_
       ...(ctx.setAppState === undefined ? {} : { updateState: (update: (prev: AppState['fileHistory']) => AppState['fileHistory']) => ctx.setAppState!(prev => ({ ...prev, fileHistory: update(prev.fileHistory) })) }),
     })
     if (!result.ok) return refusedRewind('code', result.kind, result.detail)
-    return { outcome: result.changed.length === 0 ? 'noop' : 'applied', mode: 'code', ...(result.dryRun ? { dryRun: true } : {}), code: { filesChanged: result.changed, insertions: result.insertions, deletions: result.deletions } }
+    return {
+      outcome: result.changed.length === 0 ? 'noop' : 'applied',
+      mode: 'code',
+      ...(result.dryRun ? { dryRun: true } : {}),
+      code: { filesChanged: result.changed, insertions: result.insertions, deletions: result.deletions },
+      ...(result.leasesWrittenThrough !== undefined ? { detail: `the restore wrote through file leases: ${result.leasesWrittenThrough.join('; ')}` } : {}),
+    }
   } catch (error) {
     return refusedRewind('code', 'restore-failed', `the restore failed: ${errorMessage(error)}`)
   }

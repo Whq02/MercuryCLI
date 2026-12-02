@@ -7,22 +7,44 @@ import type { McpServerConfig } from '../mcp-shapes/mcpServerRecords.js'
 import { renderTui } from './renderTuiTool.js'
 import { getOriginalCwd, getSessionProjectDir } from '../../boot/process-state/processState.js'
 import { getStartingCwd } from '../../platform/files/cwd.js'
-import { actingLeaseHolder, describeProjectLeases, listProjectLeases, projectLeaseHolder, releaseProjectLeases, takeProjectLeases, transferProjectLeases, workspaceViewOf, type LeaseHolder } from '../../crew/leases/door.js'
+import { describeProjectLeases, leaseNoticeFor, listProjectLeases, projectLeaseHolder, releaseProjectLeases, takeProjectLeases, transferProjectLeases, workspaceViewOf, type LeaseHolder } from '../../crew/leases/door.js'
 import { observedLeaseHandoffs } from '../../crew/payloads/observed.js'
 import { renderCrewPayloads } from '../../crew/payloads/contracts.js'
 
 const SESSION_DIRECTOR = 'main'
+const ACTING_META_KEY = 'mercury/acting'
+
+interface ActingCall {
+  holder: LeaseHolder
+  directory: string
+}
+
+type CallContext = { mcpReq: { _meta?: Record<string, unknown> } }
+
+export function mercuryCallMeta(agentId: string | undefined): Record<string, unknown> {
+  const acting: ActingCall = { holder: projectLeaseHolder(agentId), directory: getStartingCwd() }
+  return { [ACTING_META_KEY]: acting }
+}
+
+function actingCall(ctx: CallContext): ActingCall {
+  const sent = ctx.mcpReq._meta?.[ACTING_META_KEY] as Partial<ActingCall> | undefined
+  const holder = sent?.holder
+  if (typeof sent?.directory !== 'string' || typeof holder?.sessionId !== 'string' || typeof holder.agentId !== 'string' || typeof holder.pid !== 'number') {
+    throw new Error('the call does not say which agent makes it: a lease call goes through Mercury’s own MCP client, which stamps the acting agent and its directory on the request (mercuryCallMeta, src/integrations/mcp/client.ts)')
+  }
+  return { holder: { ...holder }, directory: sent.directory }
+}
 
 async function boardSeatOf(agentOrName: string): Promise<{ agent: string; name: string } | undefined> {
   const { swarmStore } = await import('../../crew/board/seam.js')
   return swarmStore(false)?.seats().find(seat => seat.agent === agentOrName || seat.name === agentOrName)
 }
 
-async function leaseHolder(): Promise<LeaseHolder> {
-  const holder = { ...actingLeaseHolder() }
-  holder.seat ??= (await boardSeatOf(holder.agentId))?.name
-  if (holder.seat === undefined) delete holder.seat
-  return holder
+async function seated(holder: LeaseHolder): Promise<LeaseHolder> {
+  const named = { ...holder }
+  named.seat ??= (await boardSeatOf(named.agentId))?.name
+  if (named.seat === undefined) delete named.seat
+  return named
 }
 
 async function receivingHolder(root: string, to: string, sessionId: string | undefined, actor: LeaseHolder): Promise<LeaseHolder> {
@@ -35,6 +57,13 @@ async function receivingHolder(root: string, to: string, sessionId: string | und
   const holder = projectLeaseHolder(seat?.agent ?? to)
   if (seat !== undefined) holder.seat = seat.name
   return holder
+}
+
+async function handoffAnnounced(actor: LeaseHolder, from: LeaseHolder, to: LeaseHolder, paths: readonly string[], payloads: ReturnType<typeof observedLeaseHandoffs>): Promise<boolean> {
+  if (to.sessionId !== actor.sessionId || to.pid !== actor.pid) return false
+  const { announceObservedPayloads } = await import('../../crew/agent-results/announce.js')
+  const giver = (await boardSeatOf(from.agentId))?.name ?? from.agentId
+  return announceObservedPayloads({ fromAgent: from.agentId, toAgent: to.agentId, postedBy: actor.agentId, text: `Lease handoff from ${giver} to ${to.seat ?? to.agentId}: ${paths.join(', ')}`, payloads }).board
 }
 
 export const MERCURY_SERVER_NAME = 'mercury'
@@ -79,8 +108,13 @@ function errorResult(text: string): CallToolResult {
   return { content: [{ type: 'text', text }], isError: true }
 }
 
-function projectRoot(): string {
-  return workspaceViewOf(getSessionProjectDir() ?? getOriginalCwd(), getStartingCwd())
+function projectRootOf(acting: ActingCall): string {
+  return workspaceViewOf(getSessionProjectDir() ?? getOriginalCwd(), acting.directory)
+}
+
+function noticed(root: string, holder: LeaseHolder): { notice?: string } {
+  const notice = leaseNoticeFor(root, holder)
+  return notice === null ? {} : { notice }
 }
 
 export async function createMercuryServer(): Promise<{
@@ -98,8 +132,7 @@ export async function createMercuryServer(): Promise<{
     {
       capabilities: { tools: {} },
       instructions:
-        'In-process tools: file and directory leases (take, list, release, transfer; a path another live holder leases is refused in every write tool, naming the holder) ' +
-        'and TUI capture (render_tui). Prefer lease tools over Bash when agents share files.',
+        'In-process tools: enforced file and directory leases (take, list, release, transfer) and TUI capture (render_tui). Take a lease when agents share files.',
     },
   )
 
@@ -112,13 +145,16 @@ export async function createMercuryServer(): Promise<{
     {
       title: 'Take project file leases',
       description:
-        'Take project-relative paths for this session and agent: files, or a directory with a trailing slash, which is one lease covering everything under it. While you hold a path no other agent can write it with any tool. Live holders are named and refused. Released via lease_release, handed over via lease_transfer, or ended with the holder.',
+        'Take project-relative paths for this session and agent: files, or a directory with a trailing slash, which is one lease covering everything under it. While you hold a path, another agent’s write to it is refused in every write tool and in a shell command that shows or names it. Live holders are named and refused. Released via lease_release, handed over via lease_transfer, or ended with the holder. ' +
+        'A write a program computes while it runs is not stopped, nor is one a Godot or Unity editor or an outside MCP server makes when a tool asks it to, and a lease does not reach a process that was already running when it was taken: an isolated worktree keeps such a write in the lane’s own tree, and the fold refuses a lane that reached outside its leases.',
       inputSchema: z.object({ paths: z.array(z.string()).min(1).describe('Project-relative files or "/"-suffixed directories (no globs).') }),
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
-    async ({ paths }): Promise<CallToolResult> => {
+    async ({ paths }, ctx: CallContext): Promise<CallToolResult> => {
       try {
-        return jsonResult(await takeProjectLeases(projectRoot(), paths, await leaseHolder()))
+        const acting = actingCall(ctx)
+        const root = projectRootOf(acting)
+        return jsonResult({ ...await takeProjectLeases(root, paths, await seated(acting.holder)), ...noticed(root, acting.holder) })
       } catch (e) {
         return errorResult(`lease_take failed: ${errorMessage(e)}`)
       }
@@ -139,14 +175,17 @@ export async function createMercuryServer(): Promise<{
         ok: z.boolean(),
         agentId: z.string().optional(),
         released: z.boolean().optional(),
+        notice: z.string().optional(),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
-    async ({ paths, agentId, all }): Promise<CallToolResult> => {
+    async ({ paths, agentId, all }, ctx: CallContext): Promise<CallToolResult> => {
       try {
-        const holder = actingLeaseHolder()
-        const result = await releaseProjectLeases(projectRoot(), holder, paths ?? undefined, { agentId: agentId ?? undefined, all: all ?? undefined })
-        return structuredJsonResult({ ok: true, ...(all ? {} : { agentId: agentId ?? holder.agentId }), released: result.released > 0 })
+        const acting = actingCall(ctx)
+        const holder = acting.holder
+        const root = projectRootOf(acting)
+        const result = await releaseProjectLeases(root, holder, paths ?? undefined, { agentId: agentId ?? undefined, all: all ?? undefined })
+        return structuredJsonResult({ ok: true, ...(all ? {} : { agentId: agentId ?? holder.agentId }), released: result.released > 0, ...noticed(root, holder) })
       } catch (e) {
         return errorResult(`lease_release failed: ${errorMessage(e)}`)
       }
@@ -172,22 +211,26 @@ export async function createMercuryServer(): Promise<{
         fromAgent: z.string(),
         toAgent: z.string(),
         generation: z.number(),
+        receiverTold: z.boolean(),
         payloads: z.array(z.record(z.string(), z.unknown())),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
-    async ({ paths, toAgentId, toSessionId, fromAgentId, commitSha }): Promise<CallToolResult> => {
+    async ({ paths, toAgentId, toSessionId, fromAgentId, commitSha }, ctx: CallContext): Promise<CallToolResult> => {
       try {
-        const actor = actingLeaseHolder()
+        const acting = actingCall(ctx)
+        const actor = acting.holder
         if (fromAgentId != null && fromAgentId !== actor.agentId && actor.agentId !== SESSION_DIRECTOR) throw new Error('only the session director can hand over another agent’s leases')
-        const root = projectRoot()
+        const root = projectRootOf(acting)
         const from = fromAgentId == null || fromAgentId === actor.agentId ? actor : projectLeaseHolder((await boardSeatOf(fromAgentId))?.agent ?? fromAgentId)
         const to = await receivingHolder(root, toAgentId, toSessionId ?? undefined, actor)
         const moved = await transferProjectLeases(root, paths, from, to)
         if (!moved.ok) return errorResult(`lease_transfer failed: ${moved.message}`)
         const payloads = observedLeaseHandoffs({ record: `lease generation ${moved.generation}`, paths: moved.paths, fromAgent: from.agentId, toAgent: moved.to.agentId, commitSha: commitSha ?? null })
-        const value = { ok: true, paths: moved.paths, fromAgent: from.agentId, toAgent: moved.to.agentId, generation: moved.generation, payloads }
-        return { content: [{ type: 'text', text: `${JSON.stringify({ ...value, payloads: undefined }, null, 2)}\n${renderCrewPayloads(payloads)}` }], structuredContent: value }
+        const receiverTold = await handoffAnnounced(actor, from, moved.to, moved.paths, payloads)
+        const value = { ok: true, paths: moved.paths, fromAgent: from.agentId, toAgent: moved.to.agentId, generation: moved.generation, receiverTold, payloads }
+        const relay = receiverTold ? '' : `\n${moved.to.seat ?? moved.to.agentId} was not told: no crew board of this session reaches it. Tell it that it now holds these paths.`
+        return { content: [{ type: 'text', text: `${JSON.stringify({ ...value, payloads: undefined }, null, 2)}\n${renderCrewPayloads(payloads)}${relay}` }], structuredContent: value }
       } catch (e) {
         return errorResult(`lease_transfer failed: ${errorMessage(e)}`)
       }
@@ -208,12 +251,15 @@ export async function createMercuryServer(): Promise<{
         total: z.number(),
         holders: z.array(holderSummaryShape),
         leases: z.array(leaseShape).optional(),
+        notice: z.string().optional(),
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ agentId, sessionId }): Promise<CallToolResult> => {
+    async ({ agentId, sessionId }, ctx: CallContext): Promise<CallToolResult> => {
       try {
-        return structuredJsonResult({ ok: true, ...await describeProjectLeases(projectRoot(), { agentId: agentId ?? undefined, sessionId: sessionId ?? undefined }) })
+        const acting = actingCall(ctx)
+        const root = projectRootOf(acting)
+        return structuredJsonResult({ ok: true, ...await describeProjectLeases(root, { agentId: agentId ?? undefined, sessionId: sessionId ?? undefined }), ...noticed(root, acting.holder) })
       } catch (e) {
         return errorResult(`lease_list failed: ${errorMessage(e)}`)
       }

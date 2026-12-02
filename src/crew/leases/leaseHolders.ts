@@ -18,10 +18,10 @@ export function actingLeaseScope(): LeaseScope | undefined {
   return getOwnerContext()?.leaseScope
 }
 
-export function withActingLeaseHolder<T>(agentId: string | undefined, work: () => T, acting: { seat?: string; requireOwned?: boolean; scratchpad?: () => string } = {}): T {
+export function asActingLeaseHolder<T>(agentId: string | undefined, work: () => T, acting: { seat?: string; requireOwned?: boolean; scratchpad?: () => string }): T {
   const holder = projectLeaseHolder(agentId)
   if (acting.seat) holder.seat = acting.seat
-  return withOwnerContext({ leaseHolder: holder, leaseScope: { requireOwned: acting.requireOwned === true, scratchpad: acting.scratchpad } }, work)
+  return withOwnerContext({ leaseHolder: holder, leaseScope: { requireOwned: acting.requireOwned === true, scratchpad: acting.scratchpad, shellShown: new Map() } }, work)
 }
 
 export function validateHolder(holder: LeaseHolder): void {
@@ -45,10 +45,11 @@ export function holderName(holder: LeaseHolder): string {
 }
 
 export function otherProcessHolderAlive(holder: LeaseHolder): boolean {
-  let token: string | null | undefined
-  if (holder.procStart) {
-    token = procStartToken(holder.pid) ?? getProcessStartTokenCachedOrRefresh(holder.pid, undefined, holder.procStart)
-    if (token === null) token = getProcessStartToken(holder.pid, holder.procStart)
-  }
-  return holderAlive({ owner: holder.sessionId, pid: holder.pid, procStart: holder.procStart, acquiredAt: 0 }, 'assume-alive', token)
+  const record = { owner: holder.sessionId, pid: holder.pid, procStart: holder.procStart, acquiredAt: 0 }
+  if (!holder.procStart) return holderAlive(record, 'assume-alive')
+  const read = procStartToken(holder.pid)
+  if (read !== undefined) return holderAlive(record, 'assume-alive', read)
+  const remembered = getProcessStartTokenCachedOrRefresh(holder.pid, undefined, holder.procStart)
+  if (remembered !== null && !holderAlive(record, 'assume-alive', remembered)) return false
+  return holderAlive(record, 'assume-alive', getProcessStartToken(holder.pid, holder.procStart))
 }
