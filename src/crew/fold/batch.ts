@@ -12,7 +12,8 @@ const sameCheck = (one: FoldRecord, other: FoldRecord): boolean =>
   (one.request.verifyTimeoutMs ?? 0) === (other.request.verifyTimeoutMs ?? 0)
 
 export async function waitingBehind(store: FoldStore, leader: StoredLane, record: FoldRecord): Promise<StoredLane[]> {
-  const room = Math.max(1, record.request.batchSize ?? DEFAULT_BATCH_SIZE) - 1
+  const checked = record.request.verifyCmd !== undefined && record.request.verifyCmd.trim() !== ''
+  const room = checked ? Math.max(1, record.request.batchSize ?? DEFAULT_BATCH_SIZE) - 1 : 0
   const behind: StoredLane[] = []
   for (const lane of store.unsettled()) {
     if (behind.length >= room) break

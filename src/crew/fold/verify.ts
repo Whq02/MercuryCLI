@@ -56,8 +56,8 @@ async function commandVerdict(worktreePath: string, command: string, limitMs: nu
   return { state: end.code === 0 ? 'verified' : 'failed', ...told, exitCode: end.code, ...(said !== '' ? { outputTail: said } : {}) }
 }
 
-export async function verifyTree(worktreePath: string, paths: string[], check: { command: string | undefined; limitMs: number; logPath: string }, ports: FoldPorts): Promise<FoldVerification> {
-  const diagnostics = ports.diagnostics === undefined ? null : await ports.diagnostics({ worktreePath, paths })
+export async function verifyTree(worktreePath: string, paths: string[], check: { command: string | undefined; limitMs: number; logPath: string; asLaneLeftIt: boolean }, ports: FoldPorts): Promise<FoldVerification> {
+  const diagnostics = ports.diagnostics === undefined || !check.asLaneLeftIt ? null : await ports.diagnostics({ worktreePath, paths })
   const counted = diagnostics === null ? {} : { diagnostics }
   if (check.command === undefined || check.command.trim() === '') {
     if (diagnostics === null) return { state: 'unverified' }

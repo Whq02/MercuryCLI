@@ -212,7 +212,8 @@ async function verifyLink(run: Run, facts: WorktreeFacts, whole: string, targetH
   step(run, 'fold-verify')
   const changed = (await changesBetween(record.repository, targetHead, link.commit)).map(change => change.path)
   const logPath = join(foldStoreFolder(record.commonDir), 'verify', `${link.laneId}.log`)
-  return verifyTree(facts.root, changed, { command: record.request.verifyCmd, limitMs: record.request.verifyTimeoutMs ?? DEFAULT_VERIFY_LIMIT_MS, logPath }, ports)
+  const asLaneLeftIt = link.seq === run.lane.seq && (link.stage === 'fast_forward' || link.stage === 'disjoint')
+  return verifyTree(facts.root, changed, { command: record.request.verifyCmd, limitMs: record.request.verifyTimeoutMs ?? DEFAULT_VERIFY_LIMIT_MS, logPath, asLaneLeftIt }, ports)
 }
 
 type Sifted = { landing: number; verification: FoldVerification; culprit: { link: Link; verification: FoldVerification } | null }
