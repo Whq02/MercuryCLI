@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { randomUUID } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { distBuildInputs } from '../lib/distProvenance.ts'
 import { type ScriptedTurn } from '../lib/fixtureApi.ts'
@@ -45,6 +45,7 @@ const LAUNCHES: Launch[] = [
   launchOf('refusalstop', {}, [streamed('REFUSALSTOP-REPORT-WORDS', [{ name: TOOL, id: 'e5-refusalstop', input: outcome('a refusal stop after the call') }], 'refusal'), { kind: 'text', text: 'REFUSALSTOP-CLOSING-WORDS' }]),
   launchOf('endwords', {}, [{ kind: 'tool_use', name: 'Read', id: 'e5-end-read', input: { file_path: 'README.md' }, preText: 'ENDWORDS-EARLY-NARRATION' }, call('e5-end-yield', outcome('ENDWORDS-SUMMARY-IS-THE-ANSWER'))]),
   launchOf('limit', { output_schema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false } }, [call('e5-limit-yield', { answer: 'LIMIT-ACCEPTED-ANSWER' }), { kind: 'error', status: 429, errorType: 'rate_limit_error', message: 'LIMIT-CLOSING-REQUEST-REFUSED', headers: { 'x-should-retry': 'false' } }]),
+  launchOf('bare', { crewmate_type: 'plain-talker' }, [{ kind: 'error', status: 429, errorType: 'rate_limit_error', message: 'BARE-ONLY-REQUEST-REFUSED', headers: { 'x-should-retry': 'false' } }]),
 ]
 
 const world = await makeWorld('crew-yield-edges', [
@@ -56,6 +57,8 @@ const world = await makeWorld('crew-yield-edges', [
   ...Array.from({ length: 12 }, () => ({ kind: 'text' as const, text: 'FIXTURE-SPARE-TURN' })),
 ])
 const endsLog = join(world.dir, 'ends.jsonl')
+mkdirSync(join(world.project, '.mercury', 'agents'), { recursive: true })
+writeFileSync(join(world.project, '.mercury', 'agents', 'plain-talker.md'), '---\nname: plain-talker\ndescription: A helper with no tools, which answers in prose\ntools: []\n---\nYou answer in prose.\n')
 writeFileSync(join(world.config, 'settings.json'), JSON.stringify({ events: { hooks: Object.fromEntries(['turn.end', 'crewmate.end'].map(event => [event, [{ name: `${event} log`, run: `payload="$(cat)"; printf '%s %s\\n' '${event}' "$payload" >> '${endsLog}'` }]])) } }))
 
 type Body = { messages?: Array<{ role?: string; content?: unknown }>; tools?: Array<{ name?: string }> }
@@ -110,6 +113,9 @@ try {
   check('an accepted silent call whose closing request the provider refused: the launch does not succeed', limit.length === 2 && resultOf('limit') !== null && (resultOf('limit')!.isError || !/LIMIT-ACCEPTED-ANSWER/.test(resultOf('limit')!.text) || /LIMIT-CLOSING-REQUEST-REFUSED/.test(resultOf('limit')!.text)), `the helper made ${limit.length} request(s); result: ${JSON.stringify(resultOf('limit'))?.slice(0, 400)}`)
   check('the file keeps the accepted outcome and does not say that run completed', limitFile?.status === 'valid' && limitFile.run?.ended === 'failed' && limitFile.run.yielded === 'valid', `file: ${JSON.stringify(limitFile)?.slice(0, 400)} — ${ENDED}`)
   check('and crewmate.end says the same: failed', limitEnds.length === 1 && limitEnds[0]!.includes('"status":"failed"'), `crewmate.end lines for that helper: ${limitEnds.map(line => line.slice(0, 260)).join(' | ') || '(none)'} — ${ENDED}`)
+  const bare = childBodies(world, by.bare!)
+  const bareEnds = endLines().filter(line => line.startsWith('crewmate.end ') && line.includes(agentIdOf(by.bare!)))
+  check('a helper with no contract whose only request the provider refused: crewmate.end says failed too, where 1.1.2 said finished beside a failed launch', bare.length === 1 && bare[0]!.body.tools?.some(tool => tool.name === TOOL) !== true && bareEnds.length === 1 && bareEnds[0]!.includes('"status":"failed"'), `the helper made ${bare.length} request(s), ${bare[0]?.body.tools?.some(tool => tool.name === TOOL) === true ? 'offered' : 'not offered'} ${TOOL}; crewmate.end lines: ${bareEnds.map(line => line.slice(0, 260)).join(' | ') || '(none)'} — ${ENDED}; this is one of the four blessed differences with no settle asked`)
 } catch (error) {
   check('the scripted journey ran to its end', false, String(error))
 } finally {
