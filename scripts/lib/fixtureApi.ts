@@ -931,7 +931,7 @@ export async function startFixtureApi(
           const id = tool.id ?? `toolu_fixture_${turnNo}_${ti}`
           chunks.push({ payload: toolUseBlocks(id, tool.name, tool.input, turn.blocks.length + ti), tool: { name: tool.name, id } })
         })
-        const streamStop = streamTools.length > 0 ? 'tool_use' : (turn.stopReason ?? 'end_turn')
+        const streamStop = turn.stopReason ?? (streamTools.length > 0 ? 'tool_use' : 'end_turn')
         const pump = (): void => {
           openResponses.add(res)
           let i = 0
