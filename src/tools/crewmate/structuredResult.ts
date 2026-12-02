@@ -16,9 +16,9 @@ export const REPAIR_TURNS = 2
 const REPAIR_HEAD = `${STRUCTURED_OUTPUT_TOOL_NAME} repair`
 const SCHEMA_ISSUE_WORDS_CAP = 300
 
-type StructuredYield = { valid: true; payload: unknown } | { valid: false; issues?: string } | null
+type StructuredYield = { valid: true; payload: unknown; answeredBy?: string } | { valid: false; issues?: string } | null
 
-type SettledYield = { status: ResultStatus; data?: unknown; issues?: string; repairTurns: number }
+type SettledYield = { status: ResultStatus; data?: unknown; issues?: string; repairTurns: number; answeredBy?: string }
 
 type StructuredFacts = {
   data?: unknown
@@ -61,7 +61,7 @@ function structuredYieldOf(messages: readonly Message[]): StructuredYield {
           b => b.type === 'tool_result' && b.tool_use_id === use.id,
         )
         if (result !== undefined) {
-          if (result.is_error !== true) return { valid: true, payload: deliveredOf(messages.slice(i + 1, j)) ?? use.input }
+          if (result.is_error !== true) return { valid: true, payload: deliveredOf(messages.slice(i + 1, j)) ?? use.input, ...(typeof m.message.model === 'string' && m.message.model !== '' ? { answeredBy: m.message.model } : {}) }
           const issues = schemaIssueWordsOf(result.content)
           return issues === '' ? { valid: false } : { valid: false, issues }
         }
@@ -244,7 +244,7 @@ export function settleStructuredYield(messages: readonly Message[]): SettledYiel
   const found = structuredYieldOf(messages)
   if (found === null) return { status: 'missing', repairTurns }
   if (!found.valid) return { status: 'invalid', ...(found.issues !== undefined ? { issues: found.issues } : {}), repairTurns }
-  return { status: repairTurns > 0 ? 'repaired' : 'valid', data: found.payload, repairTurns }
+  return { status: repairTurns > 0 ? 'repaired' : 'valid', data: found.payload, repairTurns, ...(found.answeredBy !== undefined ? { answeredBy: found.answeredBy } : {}) }
 }
 
 export function structuredFactsOf(settled: SettledYield, contract: Pick<StructuredContract, 'mode' | 'source'>): StructuredFacts {
