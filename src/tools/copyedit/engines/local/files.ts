@@ -21,7 +21,7 @@ export interface CopyeditFilePlace {
   state: CopyeditFileState
 }
 
-export interface CopyeditInstallOptions {
+interface CopyeditInstallOptions {
   signal: AbortSignal
   bank?: string
   runner?: HostRunner

@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { KEY, mountOffscreen, pinScratchHome, releaseScratchHome, settle, waitFor } from '../lib/settingsPopupHarness.ts'
-import { AIR_8, MAC_48, reporter } from './fixtures/world.ts'
+import { AIR_8, MAC_48, WIN_16, reporter } from './fixtures/world.ts'
 
 const argAfter = (flag: string): string | undefined => {
   const at = process.argv.indexOf(flag)
@@ -34,7 +34,6 @@ const local = rows
 const q8 = local.find(row => row.file.includes('Q8_0'))!
 const q6 = local.find(row => row.file.includes('Q6_K'))!
 const smallest = local.find(row => row.file.includes('IQ2_XS'))!
-const light = local.find(row => row.group === 'light')!
 const save = (name: string, columns: number, lines: string[]): void => {
   if (FRAMES !== undefined) writeFileSync(join(FRAMES, `${name}-${columns}.txt`), lines.map(line => line.replace(/\s+$/, '')).join('\n') + '\n')
 }
@@ -106,7 +105,7 @@ section('a small machine (8 GB): what does not fit says so, the best fit moves')
   check('it says Copyedit is off', /Copyedit is off/.test(text), text.slice(0, 400))
   check('Q8_0 does not fit', /does not fit/.test(lineOf(lines, q8.label)), lineOf(lines, q8.label))
   check('the smallest humanizer fits and is the best fit', /\bfits\b/.test(lineOf(lines, smallest.label)) && /best fit/.test(lineOf(lines, smallest.label)), lineOf(lines, smallest.label))
-  check('the light humanizer fits', /\bfits\b/.test(lineOf(lines, light.label)) && !/does not fit/.test(lineOf(lines, light.label)), lineOf(lines, light.label))
+  check('a machine with a GPU is told nothing about speed', !/slow/.test(text) && !/paraphrase/.test(text), text.slice(0, 500))
   check('the cursor opens on the best fit', lineOf(lines, smallest.label).includes('❯') || /^[›❯>]/.test(lineOf(lines, smallest.label)), lineOf(lines, smallest.label))
 
   section('enter on a row that needs a download asks once, with its size and where it goes')
@@ -124,6 +123,28 @@ section('a small machine (8 GB): what does not fit says so, the best fit moves')
   check('the pick is remembered', w.remembered.join() === smallest.id, w.remembered.join())
   check('the session is told to use it', w.sent.join() === `/copyedit use ${smallest.id}`, w.sent.join())
   check('the panel closes', w.closed.length === 1)
+  m.unmount()
+}
+
+section('a machine with the memory and no GPU: no best fit, a slow rewrite said, /paraphrase named, rows still pickable')
+{
+  const w = world({})
+  const m = await open(WIN_16, w, 120, 40)
+  const lines = m.lines()
+  save('nogpu', 120, lines)
+  const text = flat(lines)
+  const joined = text.replace(/\n/g, ' ')
+  check('no row is marked the best fit', !/best fit/.test(text), text)
+  check('it says a rewrite will be slow here', /a rewrite will be slow here/.test(joined), joined.slice(0, 700))
+  check('it names /paraphrase and how to turn it on', /\/paraphrase/.test(joined) && /enable paraphrase in \/extensions \(press space on paraphrase\)/.test(joined), joined.slice(0, 700))
+  check('it says /paraphrase rewrites on a website', /rewrites on Scribbr's site/.test(joined), joined.slice(0, 700))
+  check('the rows that fit its memory say fits', /\bfits\b/.test(lineOf(lines, smallest.label)) && !/does not fit/.test(lineOf(lines, q6.label)) && /does not fit/.test(lineOf(lines, q8.label)), lineOf(lines, smallest.label))
+  check('the cursor opens on the smallest file that fits', lineOf(lines, smallest.label).includes('❯'), lineOf(lines, smallest.label))
+  await press(m, KEY.enter)
+  check('enter on it asks to download it: the row is pickable', /3\.9 GB/.test(flat(m.lines())) && w.sent.length === 0, flat(m.lines()).slice(-500))
+  await press(m, KEY.enter)
+  await waitFor(() => w.sent.length > 0, 5000)
+  check('a second enter downloads it and turns Copyedit on with it', w.installed.join() === smallest.id && w.sent.join() === `/copyedit use ${smallest.id}`, JSON.stringify(w))
   m.unmount()
 }
 

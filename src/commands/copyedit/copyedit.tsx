@@ -1,4 +1,3 @@
-import * as React from 'react'
 import { getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { claimModelPickerPopup } from '../../screen/cockpit/modelPickerPopup.js'

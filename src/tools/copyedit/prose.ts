@@ -1,4 +1,4 @@
-export interface ProsePart {
+interface ProsePart {
   text: string
   gap: string
 }

@@ -11,17 +11,13 @@ const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
 const session = await import('../../src/tools/copyedit/session.ts')
 const { CopyeditTool } = await import('../../src/tools/copyedit/CopyeditTool.ts')
-const { HUMANIZER_RECIPE, GOHUMANIZE_RECIPE } = await import('../../src/tools/copyedit/engines/local/recipes.ts')
+const { HUMANIZER_RECIPE } = await import('../../src/tools/copyedit/engines/local/recipes.ts')
 const { installCopyeditFile } = await import('../../src/tools/copyedit/engines/local/files.ts')
 
-const GOHUMANIZE_SYSTEM = 'Rewrite the following text so that it reads as if a person wrote it: varied sentence length, concrete wording, natural rhythm, no filler transitions. Keep the meaning, the facts and the order of ideas. Return only the rewritten text.'
 const bank = join(proofHome, 'bank')
 const humanizer = fixtureRow('fixture-humanizer', HUMANIZER_RECIPE)
-const light = fixtureRow('fixture-light', GOHUMANIZE_RECIPE)
-for (const row of [humanizer, light]) {
-  placeInBank(bank, row)
-  await installCopyeditFile(row, { signal: new AbortController().signal, bank })
-}
+placeInBank(bank, humanizer)
+await installCopyeditFile(humanizer, { signal: new AbortController().signal, bank })
 const context = { abortController: new AbortController() } as never
 const call = async (text: string): Promise<{ text: string; check: string; told: string; shown: string }> => {
   const result = await CopyeditTool.call({ text }, context, (async () => ({ behavior: 'allow' })) as never, {} as never)
@@ -34,7 +30,7 @@ const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(r
 section('the humanizer: the exact prompt and sampling, on a loopback port that is not the local model\'s')
 const NAME_SLIP = 'Merge is a terminal coding harness that makes the work go quicker. It ships 187 suites, and the guide is at https://example.test/docs/start.'
 const first = scriptedHost(proofHome, 'humanizer', [`  ${NAME_SLIP}\n`])
-session.__pinCopyeditForTest({ rows: [humanizer, light], host: { ...first.io, bank, machine: MAC_48 }, idleMs: 600 })
+session.__pinCopyeditForTest({ rows: [humanizer], host: { ...first.io, bank, machine: MAC_48 }, idleMs: 600 })
 session.turnCopyeditOn(humanizer.id)
 const answered = await call(`\n${DRAFT}  `)
 const started = first.captured().find(row => row.started)?.started ?? []
@@ -43,6 +39,7 @@ check('the engine was started on demand with the banked file', after('-m') === j
 check('it listens on loopback', after('--host') === '127.0.0.1', started.join(' '))
 check('its port is not 8080, the local model\'s', after('--port') !== undefined && after('--port') !== '8080' && Number(after('--port')) > 1023, String(after('--port')))
 check('one slot holds the whole 8192-token window', after('-c') === '8192' && after('-np') === '1', started.join(' '))
+check('every layer goes to the GPU that can hold the file', after('-ngl') === '99' && !started.includes('--no-repack'), started.join(' '))
 const requests = first.captured().filter(row => row.path !== undefined)
 check('one request went to /completion', requests.length === 1 && requests[0]!.path === '/completion', JSON.stringify(requests.map(row => row.path)))
 const body = requests[0]?.body ?? {}
@@ -83,21 +80,15 @@ check('the next call starts it again and answers', again.text === CLEAN && first
 await session.closeCopyeditEngine()
 check('closing the session\'s engine stops it', first.captured().filter(row => row.stopped === true).length === 2)
 
-section('the light humanizer: its chat request, three tries, the one that changed most')
-const MOST = 'A terminal harness named Mercury does the dull parts for you. You get 187 suites. The guide lives at https://example.test/docs/start.'
-const lightHost = scriptedHost(proofHome, 'light', [DRAFT, DRAFT.replace('powerful, ', ''), MOST])
-session.__pinCopyeditForTest({ rows: [humanizer, light], host: { ...lightHost.io, bank, machine: MAC_48 }, idleMs: 60_000 })
-session.turnCopyeditOn(light.id)
-const lightAnswer = await call(DRAFT)
-const lightRequests = lightHost.captured().filter(row => row.path !== undefined)
-check('three tries went to /v1/chat/completions', lightRequests.length === 3 && lightRequests.every(row => row.path === '/v1/chat/completions'), JSON.stringify(lightRequests.map(row => row.path)))
-const chat = lightRequests[0]?.body ?? {}
-const messages = (chat.messages ?? []) as Array<{ role: string; content: string }>
-check('the system prompt is the one the model was trained with', messages[0]?.role === 'system' && messages[0].content === GOHUMANIZE_SYSTEM, messages[0]?.content)
-check('the draft is the user turn', messages.length === 2 && messages[1]?.role === 'user' && messages[1].content === DRAFT)
-check('temperature 0.9, top_p 0.9, 600 tokens, thinking off', chat.temperature === 0.9 && chat.top_p === 0.9 && chat.max_tokens === 600 && (chat.chat_template_kwargs as { enable_thinking?: boolean } | undefined)?.enable_thinking === false, JSON.stringify({ ...chat, messages: '…' }))
-check('the try that changed most is kept', lightAnswer.text === MOST, lightAnswer.text)
+section('a machine where no GPU can hold the file: the engine is started on the CPU, with no repacked copy of the weights')
+const cpuHost = scriptedHost(proofHome, 'cpu', [CLEAN])
+session.__pinCopyeditForTest({ rows: [humanizer], host: { ...cpuHost.io, bank, machine: { ...MAC_48, gpuBytes: 0 } }, idleMs: 60_000 })
+const onCpu = await call(DRAFT)
+const cpuArgs = cpuHost.captured().find(row => row.started)?.started ?? []
+check('it answers', onCpu.text === CLEAN, onCpu.text)
+check('no layer is sent to a GPU', cpuArgs.includes('-ngl') && cpuArgs[cpuArgs.indexOf('-ngl') + 1] === '0', cpuArgs.join(' '))
+check('the weights are not repacked', cpuArgs.includes('--no-repack'), cpuArgs.join(' '))
 await session.closeCopyeditEngine()
-check('the light engine is stopped at close', lightHost.captured().some(row => row.stopped === true))
+check('the engine is stopped at close', cpuHost.captured().some(row => row.stopped === true))
 
 done('prove-copyedit-request')

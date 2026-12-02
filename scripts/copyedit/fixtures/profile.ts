@@ -9,18 +9,18 @@ process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
 const { enableConfigs } = await import('../../../src/platform/settings/config.ts')
 enableConfigs()
 const files = await import('../../../src/tools/copyedit/engines/local/files.ts')
-const { HUMANIZER_RECIPE, GOHUMANIZE_RECIPE } = await import('../../../src/tools/copyedit/engines/local/recipes.ts')
+const { HUMANIZER_RECIPE } = await import('../../../src/tools/copyedit/engines/local/recipes.ts')
 type Row = import('../../../src/tools/copyedit/engine.ts').CopyeditEngineRow
 type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums'; row: string; in?: string; fail?: string }
 
 const made = (id: string, repo: string, file: string, recipe: Row['recipe']): Row & { data: Buffer } => {
   const data = Buffer.from(`GGUF fixture weights for ${id}`)
-  return { id, label: `Fixture ${id}`, group: 'humanizer', repo, revision: 'a'.repeat(40), file, bytes: data.length, sha256: createHash('sha256').update(data).digest('hex'), cacheBytes: 0, recipe, data }
+  return { id, label: `Fixture ${id}`, repo, revision: 'a'.repeat(40), file, bytes: data.length, sha256: createHash('sha256').update(data).digest('hex'), cacheBytes: 0, recipe, data }
 }
 const rows = [
   made('a', 'fixture/humanizer', 'humanizer-a.gguf', HUMANIZER_RECIPE),
   made('b', 'fixture/humanizer', 'humanizer-b.gguf', HUMANIZER_RECIPE),
-  made('c', 'fixture/light', 'gguf/light-c.gguf', GOHUMANIZE_RECIPE),
+  made('c', 'fixture/light', 'gguf/light-c.gguf', HUMANIZER_RECIPE),
   made('d', 'fixture/humanizer', 'humanizer-d.gguf', HUMANIZER_RECIPE),
   made('e', 'fixture/humanizer', 'humanizer-e.gguf', HUMANIZER_RECIPE),
 ]

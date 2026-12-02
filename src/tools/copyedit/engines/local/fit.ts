@@ -1,13 +1,18 @@
+import { boxFacts } from '../../../../models/hosting/boxes.js'
+import { hostRunner, inspectBoxMachine } from '../../../../models/hosting/ssh.js'
 import { gibWords } from '../../../../models/local-server/localServerMemory.js'
 import { readTensorFoldMachineTruth, type MachineIo } from '../../../../models/tensorfold/fit.js'
+import { passedOver } from '../../../../platform/errors/passedOver.js'
 import type { CopyeditEngineRow } from '../../engine.js'
 
 export const COPYEDIT_WINDOW = 8192
 const COPYEDIT_RUNTIME_BYTES = 512 * 1024 ** 2
+const ADAPTERS_WAIT_MS = 20_000
 
 export interface CopyeditMachine {
   ramBytes: number
   usableBytes: number
+  gpuBytes?: number
 }
 
 export interface CopyeditFit {
@@ -16,9 +21,22 @@ export interface CopyeditFit {
   sentence: string
 }
 
-export async function readCopyeditMachine(io: MachineIo = {}): Promise<CopyeditMachine> {
+type CopyeditMachineIo = MachineIo & { adapters?: (signal: AbortSignal) => Promise<string> }
+
+async function windowsGpuBytes(io: CopyeditMachineIo): Promise<number | undefined> {
+  try {
+    const facts = await (io.adapters ?? (signal => inspectBoxMachine(undefined, 'windows', hostRunner, signal)))(AbortSignal.timeout(ADAPTERS_WAIT_MS))
+    return Math.max(0, ...boxFacts({ name: 'this-computer', kind: 'this-computer' }, facts).gpus.map(gpu => gpu.memory * 1024 ** 3))
+  } catch (error) {
+    passedOver(error)
+    return undefined
+  }
+}
+
+export async function readCopyeditMachine(io: CopyeditMachineIo = {}): Promise<CopyeditMachine> {
   const truth = await readTensorFoldMachineTruth(io)
-  return { ramBytes: truth.ramBytes, usableBytes: truth.usableBytes }
+  const gpuBytes = truth.usableSource === 'metal' ? truth.usableBytes : truth.gpu !== undefined ? truth.gpu.memoryBytes : truth.platform === 'win32' ? await windowsGpuBytes(io) : undefined
+  return { ramBytes: truth.ramBytes, usableBytes: truth.usableBytes, ...(gpuBytes !== undefined ? { gpuBytes } : {}) }
 }
 
 export function copyeditNeededBytes(row: CopyeditEngineRow): number {
@@ -34,7 +52,11 @@ export function copyeditFit(row: CopyeditEngineRow, machine: CopyeditMachine): C
   return { fits, neededBytes, sentence }
 }
 
+export function copyeditOnCpu(row: CopyeditEngineRow, machine: CopyeditMachine): boolean {
+  return machine.gpuBytes !== undefined && row.bytes > machine.gpuBytes
+}
+
 export function bestCopyeditFit(rows: readonly CopyeditEngineRow[], machine: CopyeditMachine): string | undefined {
-  const fitting = rows.filter(row => row.group === 'humanizer' && copyeditFit(row, machine).fits)
+  const fitting = rows.filter(row => copyeditFit(row, machine).fits && !copyeditOnCpu(row, machine))
   return fitting.sort((a, b) => b.bytes - a.bytes)[0]?.id
 }

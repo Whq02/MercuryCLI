@@ -7,14 +7,15 @@ type Recipe = import('../../../src/tools/copyedit/engine.ts').CopyeditRecipe
 type HostIo = import('../../../src/tools/copyedit/engines/local/host.ts').CopyeditHostIo
 
 export const GIB = 1024 ** 3
-export const MAC_48 = { ramBytes: 48 * GIB, usableBytes: 37.44 * GIB }
-export const AIR_8 = { ramBytes: 8 * GIB, usableBytes: 5.33 * GIB }
+export const MAC_48 = { ramBytes: 48 * GIB, usableBytes: 37.44 * GIB, gpuBytes: 37.44 * GIB }
+export const AIR_8 = { ramBytes: 8 * GIB, usableBytes: 5.33 * GIB, gpuBytes: 5.33 * GIB }
+export const WIN_16 = { ramBytes: 16 * GIB, usableBytes: 11.2 * GIB, gpuBytes: 1 * GIB }
 export const ENGINE = join(import.meta.dir, 'scripted-engine.mjs')
 export const DRAFT = 'Mercury is a powerful, feature-rich terminal coding harness designed to seamlessly streamline your development workflow. It ships 187 suites, and the guide is at https://example.test/docs/start.'
 
 export function fixtureRow(id: string, recipe: Recipe, words = id): LocalRow & { data: Buffer } {
   const data = Buffer.from(`GGUF fixture weights for ${words}`)
-  return { id, label: `Fixture ${words}`, group: 'humanizer', repo: `fixture/${id}`, revision: 'a'.repeat(40), file: `${id}.gguf`, bytes: data.length, sha256: createHash('sha256').update(data).digest('hex'), cacheBytes: 0, recipe, data }
+  return { id, label: `Fixture ${words}`, repo: `fixture/${id}`, revision: 'a'.repeat(40), file: `${id}.gguf`, bytes: data.length, sha256: createHash('sha256').update(data).digest('hex'), cacheBytes: 0, recipe, data }
 }
 
 export function placeInBank(bank: string, row: LocalRow & { data: Buffer }, data: Buffer = row.data): string {
