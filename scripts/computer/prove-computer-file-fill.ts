@@ -154,6 +154,12 @@ section('§2 fill: the value set through the accessibility API, keystrokes when 
   from = driver.acts.length
   const collapsed = await call({ action: 'fill', target: { role: 'AXTextArea', name: 'Collapsed' }, text: 'never', capture: false })
   check('a field that stays a strip after the scroll is refused honestly before anything is set', collapsed.outcome === 'failed' && collapsed.result.includes('was scrolled (action) and is still clipped: the target is squashed to a strip') && collapsed.result.includes('collapsed or covered') && acts(from).join(',') === 'scrollToVisible', `${collapsed.result} · ${acts(from).join(',')}`)
+  const settable = driver.setValue
+  driver.setValue = async () => ({ ok: true, value: { set: true, value: 'A long answer\nwith two lines', note: null } })
+  from = driver.acts.length
+  const kept = await call({ action: 'fill', target: { role: 'AXTextArea', name: 'Why us' }, text: 'kept its own', capture: false })
+  check('an editor that takes the value but keeps its own text is typed into, and the answer reads the typed text back', kept.outcome === 'succeeded' && kept.result.includes('by keystrokes') && kept.result.includes('value "kept its own"'), `${kept.result}\n${acts(from).join(',')}`)
+  driver.setValue = settable
   const setValue = driver.setValue
   driver.setValue = undefined as never
   for (const platform of ['darwin', 'linux'] as const) {
