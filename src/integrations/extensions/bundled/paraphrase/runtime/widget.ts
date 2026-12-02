@@ -49,8 +49,11 @@ async function inspectWidget(page: Page): Promise<WidgetInspectResult> {
       .filter(el => !(el as HTMLElement).hidden && (el.textContent ?? '').trim() !== '')
       .map(el => el.textContent ?? '')
       .join('\n')
-    const rootText = (root.textContent ?? '').slice(0, 4000)
-    if (isRefusal(alerts) || isRefusal(rootText)) return { refused: true, ready: false }
+    const boxes = [root.querySelector('#paraphraser-input-box') ?? root.querySelector('[contenteditable="true"]'), root.querySelector('#paraphraser-output-box')]
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    let notices = ''
+    for (let node = walker.nextNode(); node !== null && notices.length < 4000; node = walker.nextNode()) if (!boxes.some(box => box?.contains(node))) notices += node.textContent ?? ''
+    if (isRefusal(alerts) || isRefusal(notices)) return { refused: true, ready: false }
     const fluency =
       root.querySelector('[data-testid="pphr/header/modes/fluency"]') ??
       Array.from(root.querySelectorAll('[role="tab"], button')).find(el =>
@@ -201,13 +204,20 @@ async function armAndSubmit(page: Page): Promise<boolean> {
     const prev = host.__mercuryCopyeditObserver as { disconnect(): void } | undefined
     prev?.disconnect()
     const state = { beforeOutput: (output?.innerText ?? '').trim(), sawBusy: false, sawOutputMutation: false }
+    const noticesOf = (): string => {
+      const boxes = [root.querySelector('#paraphraser-input-box') ?? root.querySelector('[contenteditable="true"]'), root.querySelector('#paraphraser-output-box')]
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+      let notices = ''
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) if (!boxes.some(box => box?.contains(node))) notices += node.textContent ?? ''
+      return notices
+    }
     const observer = new MutationObserver(records => {
       const btnNow = (root.querySelector('[data-testid="pphr/input_footer/paraphrase_button"]') ??
         Array.from(root.querySelectorAll('button')).find(btn => /^(paraphrase|rephrase)$/i.test((btn.textContent ?? '').trim()))) as HTMLButtonElement | null
       if (btnNow?.disabled) state.sawBusy = true
       const outNow = root.querySelector('#paraphraser-output-box')
       if (outNow && records.some(rec => rec.target === outNow || outNow.contains(rec.target))) state.sawOutputMutation = true
-      if (/\b\d+\s*\/\s*\d+\s+Paraphrased\b/i.test(root.textContent ?? '')) state.sawBusy = true
+      if (/\b\d+\s*\/\s*\d+\s+Paraphrased\b/i.test(noticesOf())) state.sawBusy = true
     })
     observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true })
     host.__mercuryCopyeditObserver = observer
@@ -229,8 +239,11 @@ async function pollSubmission(page: Page): Promise<WatchPollResult> {
       .filter(el => !(el as HTMLElement).hidden && (el.textContent ?? '').trim() !== '')
       .map(el => el.textContent ?? '')
       .join('\n')
-    const rootText = root.textContent ?? ''
-    if (isRefusal(alerts) || isRefusal(rootText)) return { missingControls: false, missingOutput: false, refused: true, done: false, outputText: '' }
+    const boxes = [root.querySelector('#paraphraser-input-box') ?? root.querySelector('[contenteditable="true"]'), root.querySelector('#paraphraser-output-box')]
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    let notices = ''
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) if (!boxes.some(box => box?.contains(node))) notices += node.textContent ?? ''
+    if (isRefusal(alerts) || isRefusal(notices)) return { missingControls: false, missingOutput: false, refused: true, done: false, outputText: '' }
     const submit = (root.querySelector('[data-testid="pphr/input_footer/paraphrase_button"]') ??
       Array.from(root.querySelectorAll('button')).find(btn => /^(paraphrase|rephrase)$/i.test((btn.textContent ?? '').trim()))) as HTMLButtonElement | null
     if (!submit) return { missingControls: true, missingOutput: false, refused: false, done: false, outputText: '' }
@@ -240,7 +253,7 @@ async function pollSubmission(page: Page): Promise<WatchPollResult> {
       sawBusy: false,
       sawOutputMutation: false,
     }
-    const loadingText = /\b\d+\s*\/\s*\d+\s+Paraphrased\b/i.test(rootText)
+    const loadingText = /\b\d+\s*\/\s*\d+\s+Paraphrased\b/i.test(notices)
     if (submit.disabled || loadingText) state.sawBusy = true
     const isBusy = submit.disabled || loadingText
     const outputText = (output?.innerText ?? '').trim()

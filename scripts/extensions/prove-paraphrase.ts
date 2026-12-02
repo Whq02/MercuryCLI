@@ -350,6 +350,22 @@ try {
     check('tool result block carries prose and check line', singleRun.told.includes('<prose>') && singleRun.told.includes('Nothing to check'), singleRun.told.slice(0, 160))
     check('browser session closed after single rewrite', liveBrowserSessionCensus().every(row => row.lane !== 'paraphrase'))
     fixture.resetHits()
+    const refusalWordsDraft = 'The help page says what a rate limit is, why a reply reads access denied, and what to try when something went wrong.'
+    const refusalWords = await dispatchTool(paraphraseTool, { text: refusalWordsDraft })
+    check(
+      'a draft that says rate limit, access denied and something went wrong is rewritten, not refused',
+      refusalWords.refused === false && (refusalWords.shown as Array<{ text: string }>)[0]?.text === `FLUENT-1: ${refusalWordsDraft}`,
+      refusalWords.told,
+    )
+    fixture.resetHits()
+    const counterDraft = 'The page shows 2 / 3 Paraphrased while it works, then the count of sentences it rewrote.'
+    const counterWords = await dispatchTool(paraphraseTool, { text: counterDraft })
+    check(
+      "a draft that reads like the page's progress counter is rewritten",
+      counterWords.refused === false && (counterWords.shown as Array<{ text: string }>)[0]?.text === `FLUENT-1: ${counterDraft}`,
+      counterWords.told,
+    )
+    fixture.resetHits()
     const paraOne = [
       'First paragraph opening sentence explains how clear interface labels reduce guesswork for new readers across every screen.',
       'Second sentence adds concrete guidance about keeping button text short so people recognize each action at a glance without rereading.',
