@@ -88,6 +88,8 @@ import { CREWMATE_TOOL_NAME, MERCURY_SCOUT_AGENT_TYPE } from '../kit/names/crewm
 import type { AgentDefinition, SchemaMode } from '../../crew/agents/agentDefinition.js'
 import type { ContractSource } from '../structured-output/contract.js'
 import { declaredOutcomeOf, settleStructuredYield, settledAnswerOf, structuredBlockShown, structuredFactsOf, structuredResultBlock, withoutRepairTurns, yieldReplyText } from './structuredResult.js'
+import type { RunEnd } from './resultFile.js'
+import type { OutcomeStatus } from '../../engine/rows/vocabulary.js'
 import type { CrewmateOutcome } from '../structured-output/crewmateOutcome.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
@@ -281,6 +283,12 @@ export function deriveCrewmateTerminalOutcome(
     }
   }
   return { status: 'completed', promotedNarration: false }
+}
+
+export function runEndOf(run: { endedBy: OutcomeStatus; aborted: boolean }, rows: readonly Message[]): RunEnd {
+  if (run.endedBy === 'failed') return 'failed'
+  if (run.aborted) return 'stopped'
+  return deriveCrewmateTerminalOutcome(withoutRepairTurns(rows)).status
 }
 
 export const PROMOTED_NARRATION_NOTE =

@@ -13,10 +13,12 @@ import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { getCrewmateTranscriptPath } from '../../../sessions/transcripts/sessionStorage.js'
 import type { RunCrewmateParams } from '../runCrewmate.js'
+import type { RunEnd } from '../resultFile.js'
 
 interface CrewmateEndNeeds {
   abortController: AbortController
   crewmateRun: { usage: typeof EMPTY_USAGE; steps: number; answer: string | undefined; endedBy: OutcomeStatus; reason: string | undefined }
+  ended: RunEnd
   startedAt: number
   hookScope: { sessionId: string; crewmateId: AgentId }
   toolUseContext: RunCrewmateParams['toolUseContext']
@@ -27,7 +29,7 @@ interface CrewmateEndNeeds {
   worktreePath: RunCrewmateParams['worktreePath']
 }
 
-export async function fireCrewmateEndOf({ abortController, crewmateRun, startedAt, hookScope, toolUseContext, agentId, childContextRef, agentDefinition, name, worktreePath }: CrewmateEndNeeds): Promise<void> {
+export async function fireCrewmateEndOf({ abortController, crewmateRun, ended: runEnded, startedAt, hookScope, toolUseContext, agentId, childContextRef, agentDefinition, name, worktreePath }: CrewmateEndNeeds): Promise<void> {
   const aborted = abortController.signal.aborted
   const status: OutcomeStatus = aborted && crewmateRun.endedBy === 'completed' ? 'interrupted' : crewmateRun.endedBy
   const cut = aborted ? turnCutOf(abortController.signal.reason) : null
@@ -53,7 +55,7 @@ export async function fireCrewmateEndOf({ abortController, crewmateRun, startedA
       'crewmate.end',
       {
         ...(name !== undefined ? { name } : {}),
-        status: status === 'failed' ? 'failed' : aborted ? 'stopped' : 'finished',
+        status: runEnded === 'completed' ? 'finished' : runEnded,
         ...(crewmateRun.reason !== undefined ? { reason: crewmateRun.reason } : aborted ? { reason: crewmateStopReasonOf(abortController.signal.reason) ?? 'stopped' } : {}),
         ...(crewmateRun.answer !== undefined ? { answer: crewmateRun.answer } : {}),
         ...(worktreePath !== undefined ? { worktree_path: worktreePath } : {}),

@@ -77,6 +77,7 @@ import { canonicalReviewerReceipt } from './reviewerPolicy.js'
 import { MERCURY_SCOUT_AGENT } from './built-in/mercuryScoutAgent.js'
 
 import { fireCrewmateEndOf } from './run/crewmateEnd.js'
+import { runEndOf } from './crewmateLifecycle.js'
 import { armWatchdogOf, askLivelyOf, callModelOf, cutAtBudgetOf, observeProgressOf, stalledErrorOf, touchThroughOf, unarmedCrewmateRun } from './run/watch.js'
 import { prepareCrewmateRun } from './run/prepare.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -1029,9 +1030,11 @@ async function teardownCrewmateRun(args: {
     initialMessages,
   } = args
   await endProjectLeases().catch(passedOver)
+  const ended = runEndOf({ endedBy: crewmateRun.endedBy, aborted: abortController.signal.aborted }, args.runRows)
   await fireCrewmateEndOf({
     abortController,
     crewmateRun,
+    ended,
     startedAt,
     hookScope,
     toolUseContext,
@@ -1068,7 +1071,6 @@ async function teardownCrewmateRun(args: {
     await endEngineSessionFor(owner).catch(passedOver)
     await disposeOwnerProcesses(owner).catch(passedOver)
     releaseDiagnosticsWriter(owner, worktreePath)
-    const ended = abortController.signal.aborted ? 'stopped' : crewmateRun.endedBy === 'completed' ? 'completed' : 'failed'
     await publishCrewmateResult({ agentId, agentType: agentDefinition.agentType, model: args.resolvedAgentModel, contract: args.contract, runRows: args.runRows, repair: args.repair, ended, permission: toolUseContext.getAppState().toolPermissionContext })
   }
 }

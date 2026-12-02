@@ -44,6 +44,7 @@ const LAUNCHES: Launch[] = [
   launchOf('cut', {}, [streamed('CUT-REPORT-WORDS', [{ name: TOOL, id: 'e5-cut', input: outcome('cut at the output limit after the call') }], 'max_tokens'), { kind: 'text', text: 'CUT-CLOSING-WORDS' }]),
   launchOf('refusalstop', {}, [streamed('REFUSALSTOP-REPORT-WORDS', [{ name: TOOL, id: 'e5-refusalstop', input: outcome('a refusal stop after the call') }], 'refusal'), { kind: 'text', text: 'REFUSALSTOP-CLOSING-WORDS' }]),
   launchOf('endwords', {}, [{ kind: 'tool_use', name: 'Read', id: 'e5-end-read', input: { file_path: 'README.md' }, preText: 'ENDWORDS-EARLY-NARRATION' }, call('e5-end-yield', outcome('ENDWORDS-SUMMARY-IS-THE-ANSWER'))]),
+  launchOf('limit', { output_schema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false } }, [call('e5-limit-yield', { answer: 'LIMIT-ACCEPTED-ANSWER' }), { kind: 'error', status: 429, errorType: 'rate_limit_error', message: 'LIMIT-CLOSING-REQUEST-REFUSED', headers: { 'x-should-retry': 'false' } }]),
 ]
 
 const world = await makeWorld('crew-yield-edges', [
@@ -67,10 +68,10 @@ const agentIdOf = (launch: Launch): string => {
   }
   return ''
 }
-const resultFileOf = (launch: Launch): { status?: unknown } | null => {
+const resultFileOf = (launch: Launch): { status?: unknown; run?: { ended?: unknown; yielded?: unknown } } | null => {
   const transcript = findFiles(projects, `agent-${agentIdOf(launch)}.jsonl`)[0]
   const file = transcript === undefined ? undefined : join(dirname(transcript), `${agentIdOf(launch)}.json`)
-  return file !== undefined && existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { status?: unknown }) : null
+  return file !== undefined && existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { status?: unknown; run?: { ended?: unknown; yielded?: unknown } }) : null
 }
 const endLines = (): string[] => (existsSync(endsLog) ? readFileSync(endsLog, 'utf8').split('\n').filter(Boolean) : [])
 
@@ -100,6 +101,15 @@ try {
   const endwords = childBodies(world, by.endwords!)
   const ends = endLines().filter(line => line.includes('ENDWORDS'))
   check('a helper that settled on its summary: turn.end and crewmate.end carry the summary as the answer, not its earlier narration', endwords.length === 2 && ['turn.end', 'crewmate.end'].every(event => ends.some(line => line.startsWith(`${event} `) && line.includes('"answer":"ENDWORDS-SUMMARY-IS-THE-ANSWER"'))), `the helper made ${endwords.length} request(s); end hook lines: ${ends.map(line => line.slice(0, 200)).join(' | ') || '(none)'}`)
+
+  console.log('\n── how a run ended is one fact for the file, the end hook and the launch ──')
+  const ENDED = 'runEndOf in src/tools/crewmate/crewmateLifecycle.ts is the one source: publishCrewmateResult (src/tools/crewmate/run/repair.ts) writes it as run.ended, fireCrewmateEndOf (src/tools/crewmate/run/crewmateEnd.ts) says it as crewmate.end\'s status, and it reads the rows the launch result reads'
+  const limit = childBodies(world, by.limit!)
+  const limitFile = resultFileOf(by.limit!)
+  const limitEnds = endLines().filter(line => line.startsWith('crewmate.end ') && line.includes(agentIdOf(by.limit!)))
+  check('an accepted silent call whose closing request the provider refused: the launch does not succeed', limit.length === 2 && resultOf('limit') !== null && (resultOf('limit')!.isError || !/LIMIT-ACCEPTED-ANSWER/.test(resultOf('limit')!.text) || /LIMIT-CLOSING-REQUEST-REFUSED/.test(resultOf('limit')!.text)), `the helper made ${limit.length} request(s); result: ${JSON.stringify(resultOf('limit'))?.slice(0, 400)}`)
+  check('the file keeps the accepted outcome and does not say that run completed', limitFile?.status === 'valid' && limitFile.run?.ended === 'failed' && limitFile.run.yielded === 'valid', `file: ${JSON.stringify(limitFile)?.slice(0, 400)} — ${ENDED}`)
+  check('and crewmate.end says the same: failed', limitEnds.length === 1 && limitEnds[0]!.includes('"status":"failed"'), `crewmate.end lines for that helper: ${limitEnds.map(line => line.slice(0, 260)).join(' | ') || '(none)'} — ${ENDED}`)
 } catch (error) {
   check('the scripted journey ran to its end', false, String(error))
 } finally {
