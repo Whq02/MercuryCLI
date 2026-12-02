@@ -48,6 +48,8 @@ export type FoldRecord = {
   handover?: { targetHead: string; kept?: string }
   publish?: PublishFacts
   reconciled?: boolean
+  prepared?: boolean
+  batch?: { links: Array<{ seq: number; laneId: string; laneTip: string; commit: string; stage: FoldStage; baseSha: string }>; landing: number }
   recoveries?: number
   pending?: FoldVerdict
 }
@@ -110,12 +112,13 @@ async function ownStartToken(): Promise<string | null> {
 export type FoldStore = {
   file: string
   enqueue(record: FoldRecord): Promise<StoredLane>
-  head(): StoredLane | null
+  one(seq: number): StoredLane | null
   unsettled(): StoredLane[]
   rows(): StoredLane[]
   take(lane: StoredLane): Promise<boolean>
   journal(seq: number, step: FoldStep, record: FoldRecord): void
   settle(seq: number, verdict: FoldVerdict): void
+  leave(seq: number): void
   ownerLives(lane: StoredLane): Promise<boolean>
   close(): void
 }
@@ -152,7 +155,7 @@ export async function openFoldStore(commonDir: string): Promise<FoldStore> {
       live.add(liveKey(file, seq))
       return one(seq)!
     },
-    head: () => unsettled()[0] ?? null,
+    one,
     unsettled,
     rows: () => db.prepare('SELECT * FROM lanes ORDER BY seq').all().map(laneOf),
     async take(lane) {
@@ -174,6 +177,9 @@ export async function openFoldStore(commonDir: string): Promise<FoldStore> {
         db.prepare("UPDATE lanes SET state = 'settled', settled = ?, verdict = ? WHERE seq = ?").run(Date.now(), JSON.stringify(verdict), seq)
         db.prepare("DELETE FROM lanes WHERE state = 'settled' AND seq <= (SELECT MAX(seq) FROM lanes) - ?").run(SETTLED_ROWS_KEPT)
       })
+      live.delete(liveKey(file, seq))
+    },
+    leave(seq) {
       live.delete(liveKey(file, seq))
     },
     async ownerLives(lane) {

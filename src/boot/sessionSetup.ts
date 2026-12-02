@@ -1,4 +1,5 @@
 import chalk from 'chalk'
+import { recoverFoldsAtStart } from '../crew/fold/atStart.js'
 import { getIsInteractive, getIsNonInteractiveSession, getProjectRoot, getSessionId, switchSession } from './process-state/processState.js'
 import { getCommands } from '../commands/catalogue/commands.js'
 import { MERCURY_VERSION } from '../platform/product/product.js'
@@ -154,6 +155,7 @@ export async function sessionSetup(
   }
   setCwd(cwd)
   snapshotHooksForCwd(cwd)
+  await recoverFoldsAtStart(cwd)
   if (worktreeEnabled) {
     await enterSessionWorktree(cwd, {
       name: worktreeName,

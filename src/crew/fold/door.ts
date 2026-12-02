@@ -7,11 +7,12 @@ import { laneLeaseDoor } from './leases.js'
 import { foldLane } from './queue.js'
 
 export { FOLD_STEPS, laneBranchOf, type FoldPorts, type FoldRequest, type FoldStep, type FoldVerdict, type FoldWaiting, type QueueRow, type ReconcileRequest } from './contracts.js'
+export { recoverFoldsAtStart } from './atStart.js'
 export { foldLane, foldQueueRows, foldRecover, laneIdOf } from './queue.js'
 export { foldReconcilerOf } from './reconcilerLaunch.js'
 export { sessionLeaseDoor } from './leases.js'
 
-type FoldSettings = { auto: boolean; verifyCmd: string | undefined; verifyTimeoutMs: number; autoReconcile: boolean }
+type FoldSettings = { auto: boolean; verifyCmd: string | undefined; verifyTimeoutMs: number; autoReconcile: boolean; batchSize: number | undefined }
 
 export function foldSettings(): FoldSettings {
   const fold = getInitialSettings().fold
@@ -20,6 +21,7 @@ export function foldSettings(): FoldSettings {
     verifyCmd: fold?.verifyCmd !== undefined && fold.verifyCmd.trim() !== '' ? fold.verifyCmd : undefined,
     verifyTimeoutMs: fold?.verifyTimeoutSeconds !== undefined ? fold.verifyTimeoutSeconds * 1000 : DEFAULT_VERIFY_LIMIT_MS,
     autoReconcile: fold?.autoReconcile !== false,
+    batchSize: fold?.batchSize,
   }
 }
 
@@ -35,6 +37,7 @@ export function foldWithSettings(request: Pick<FoldRequest, 'worktreePath' | 'ta
       ...(settings.verifyCmd !== undefined ? { verifyCmd: settings.verifyCmd } : {}),
       verifyTimeoutMs: settings.verifyTimeoutMs,
       autoReconcile: settings.autoReconcile,
+      ...(settings.batchSize !== undefined ? { batchSize: settings.batchSize } : {}),
     },
     ports,
   )

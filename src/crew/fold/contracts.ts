@@ -34,6 +34,7 @@ export type FoldRequest = {
   verifyTimeoutMs?: number
   leases?: readonly string[]
   autoReconcile?: boolean
+  batchSize?: number
   name?: string
 }
 
