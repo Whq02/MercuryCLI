@@ -405,7 +405,7 @@ console.log('\n── a helper never fails because Mercury forced the choice ─
   }
   const strictContract = { schema: CREWMATE_OUTCOME_SCHEMA as Record<string, unknown>, mode: 'strict' as const, source: 'dispatch' as const }
   const forcedIn = (body: Row | undefined): boolean => typeof body?.tool_choice === 'object' && body.tool_choice !== null
-  const lastTurn = async (road: Refusing, id: string): Promise<{ answered: AssistantMessage[]; bodies: Row[]; finalTurn: { forced?: boolean; why?: string } | undefined }> => {
+  const lastTurn = async (road: Refusing, id: string, more: { requests?: number; stopping?: AbortController } = {}): Promise<{ answered: AssistantMessage[]; bodies: Row[]; finalTurn: { forced?: boolean; why?: string } | undefined; threw: number }> => {
     wire = { chat: 'tool_calls', responses: 'response.completed', gemini: 'STOP', silent: false, catalogue: 'listed' }
     __resetOpenaiCatalogueForTest()
     const run = unarmedCrewmateRun()
@@ -419,8 +419,17 @@ console.log('\n── a helper never fails because Mercury forced the choice ─
     const call = paramsFor(road.model)
     Object.assign(call.options as Row, road.options?.() ?? {})
     sent.length = 0
-    const answered = await minted(callModelOf(run, { deps: { ...productionDeps(), callModel: road.lane as never }, agentId: asAgentId(id) })({ ...call, messages: rows } as never) as AsyncGenerator<unknown>)
-    return { answered, bodies: [...sent], finalTurn: repair.finalTurn }
+    const ask = callModelOf(run, { deps: { ...productionDeps(), callModel: road.lane as never }, agentId: asAgentId(id) })
+    const answered: AssistantMessage[] = []
+    let threw = 0
+    for (let n = 0; n < (more.requests ?? 1); n++) {
+      try {
+        answered.push(...(await minted(ask({ ...call, messages: rows, ...(more.stopping !== undefined ? { signal: more.stopping.signal } : {}) } as never) as AsyncGenerator<unknown>)))
+      } catch {
+        threw++
+      }
+    }
+    return { answered, bodies: [...sent], finalTurn: repair.finalTurn, threw }
   }
   for (const [at, road] of REFUSING.entries()) {
     refusesForced = true
@@ -434,6 +443,40 @@ console.log('\n── a helper never fails because Mercury forced the choice ─
   }
   const elsewhere = await lastTurn({ name: 'Anthropic, another model', model: 'claude-opus-4-8', lane: call => anthropicCallModel(call) as AsyncGenerator<unknown>, options: refusingAnthropic('claude-opus-4-8') }, 'aother001')
   check('the refusal is that model\'s alone: another model on the road is still forced', elsewhere.bodies.length === 1 && forcedIn(elsewhere.bodies[0]) && elsewhere.finalTurn?.forced === true, `${elsewhere.bodies.length} request(s), tool choice ${elsewhere.bodies.map(body => JSON.stringify(body.tool_choice) ?? 'none').join(' then ')}; finalTurn ${JSON.stringify(elsewhere.finalTurn)} — ${NET}`)
+
+  const TRUE_REASON = 'fix: callModelOf (src/tools/crewmate/run/watch.ts) writes why a last turn was not forced when the outcome of the request sent again is known (answered: the named choice was what the provider refused; refused again: both refusals and no cause; stopped before an answer: said so), and a forced request the provider refuses for size keeps its choice for the request the engine sends after the fold'
+  const OTHER = 'claude-opus-4-8'
+  const otherLane = (call: never): AsyncGenerator<unknown> => anthropicCallModel(call) as AsyncGenerator<unknown>
+  const refusal = (words: string, id: string): Response => new Response(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: words } }), { status: 400, headers: { 'content-type': 'application/json', 'request-id': id } })
+  const answering = (answer: (nth: number) => Response | Promise<Response>) => {
+    let nth = 0
+    return (): Row => ({
+      fetchOverride: (async (input: unknown, init?: RequestInit) => {
+        await noteSent(input, init)
+        return answer(nth++)
+      }) as never,
+      maxRetries: 0,
+      querySource: 'sdk',
+    })
+  }
+  const choices = (bodies: Row[]): string => bodies.map(body => JSON.stringify(body.tool_choice) ?? 'none').join(' then ')
+  const UNRELATED = 'messages.3: a fault in the request that has nothing to do with the tool choice'
+  const both = await lastTurn({ name: 'Anthropic, refused both ways', model: OTHER, lane: otherLane, options: answering(() => refusal(UNRELATED, 'req_refused_both')) }, 'aboth0001')
+  const bothWhy = String(both.finalTurn?.why ?? '')
+  check('a last turn refused with the named choice and again without it: the file says both, and does not say the choice was what the provider refused', both.bodies.length === 2 && forcedIn(both.bodies[0]) && !forcedIn(both.bodies[1]) && both.finalTurn?.forced === false && bothWhy.split(UNRELATED).length === 3 && !bothWhy.includes('refused the named tool choice'), `${both.bodies.length} request(s), tool choice ${choices(both.bodies)}; finalTurn ${JSON.stringify(both.finalTurn)} — ${TRUE_REASON}`)
+  const afterBoth = await lastTurn({ name: 'Anthropic, after a refusal that was not the choice\'s', model: OTHER, lane: otherLane, options: answering(() => sse(anthropicFrames(OTHER, 'tool_use', false))) }, 'aboth0002')
+  check('and the next helper on that model is still forced: a refusal that stands without the choice is not remembered as the choice\'s', afterBoth.bodies.length === 1 && forcedIn(afterBoth.bodies[0]) && afterBoth.finalTurn?.forced === true, `${afterBoth.bodies.length} request(s), tool choice ${choices(afterBoth.bodies)}; finalTurn ${JSON.stringify(afterBoth.finalTurn)} — ${TRUE_REASON}`)
+  const stopping = new AbortController()
+  const stopped = await lastTurn({ name: 'Anthropic, stopped while the request sent again waits', model: OTHER, lane: otherLane, options: answering(nth => {
+    if (nth === 0) return refusal(FORCED_REFUSAL, 'req_refused_then_stopped')
+    stopping.abort()
+    return new Promise<Response>((_resolve, reject) => setTimeout(() => reject(new DOMException('The operation was aborted.', 'AbortError')), 20))
+  }) }, 'astop0001', { stopping })
+  const stoppedWhy = String(stopped.finalTurn?.why ?? '')
+  check('a helper stopped while the request sent again waits: the file says the choice was refused and that request was not answered', stopped.bodies.length === 2 && stopped.finalTurn?.forced === false && stoppedWhy.includes(FORCED_REFUSAL) && /was not answered/.test(stoppedWhy), `${stopped.bodies.length} request(s), tool choice ${choices(stopped.bodies)}, ${stopped.threw} thrown; finalTurn ${JSON.stringify(stopped.finalTurn)} — ${TRUE_REASON}`)
+  const tooLong = await lastTurn({ name: 'Anthropic, too long once', model: OTHER, lane: otherLane, options: answering(nth => (nth === 0 ? refusal('prompt is too long: 250000 tokens > 200000 maximum', 'req_too_long') : sse(anthropicFrames(OTHER, 'tool_use', false)))) }, 'along0001', { requests: 3 })
+  const readAsOverflow = tooLong.answered.some(row => (row as Row).overflowSignal !== undefined)
+  check('a forced last turn the provider refuses for size: the request the engine sends after the fold names the tool again, the request after an answer does not, and the file says the turn was forced', readAsOverflow && tooLong.bodies.length === 3 && forcedIn(tooLong.bodies[0]) && forcedIn(tooLong.bodies[1]) && !forcedIn(tooLong.bodies[2]) && tooLong.finalTurn?.forced === true, `the refusal was read as an overflow: ${readAsOverflow}; ${tooLong.bodies.length} request(s), tool choice ${choices(tooLong.bodies)}; finalTurn ${JSON.stringify(tooLong.finalTurn)} — ${TRUE_REASON}`)
 }
 
 console.log('\n── a closing turn carries the tool choice the base carried ──')
