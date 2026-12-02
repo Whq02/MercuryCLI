@@ -12,7 +12,7 @@ type NamedToolFacts = { model: string; thinking: boolean; engine?: string }
 
 type NamedToolRule = { can: true; allowedTools?: true } | { can: false; why: string }
 
-export type ToolChoiceVerdict = { forced: true; route: string } | { forced: false; route: string; why: string }
+export type ToolChoiceVerdict = { forced: true; route: string; model: string } | { forced: false; route: string; why: string }
 
 type StrictFacts = { model: string; schema: unknown }
 
@@ -119,7 +119,8 @@ function moonshotNamed(facts: NamedToolFacts): NamedToolRule {
 
 function openrouterNamed(facts: NamedToolFacts): NamedToolRule {
   const leaf = facts.model.slice(facts.model.lastIndexOf('/') + 1).replace(/:.*$/, '').replaceAll('.', '-').toLowerCase()
-  return leaf.startsWith('claude-') ? anthropicNamed({ ...facts, model: leaf }) : CAN
+  if (leaf.startsWith('claude-')) return anthropicNamed({ ...facts, model: leaf })
+  return facts.thinking ? cannot('an OpenRouter upstream may reject a named tool choice while the model is thinking') : CAN
 }
 
 export const ROAD_TOOL_RULES: Record<CallModelRoute, RoadToolRule> = {
@@ -159,6 +160,12 @@ export function answeringRoute(answered: unknown, launched: string | undefined):
   return declared ?? (launched === undefined ? 'anthropic' : routeOfModel(launched))
 }
 
+const namedRefusals = new Map<string, string>()
+
+export function noteNamedRefusal(route: string, model: string, words: string): void {
+  namedRefusals.set(`${route}\n${model}`, words)
+}
+
 type ToolChoiceShapes<Wire> = {
   auto: Wire | undefined
   none: Wire | undefined
@@ -178,12 +185,18 @@ export function settleToolChoice<Wire>(args: {
   if (ask === undefined || ask.type === 'auto') return shapes.auto
   if (ask.type === 'none') return rule.none ? shapes.none : shapes.auto
   if (ask.type !== 'tool' || typeof ask.name !== 'string' || ask.name === '') return shapes.auto
-  const named: NamedToolRule = cannotCarry !== undefined ? cannot(cannotCarry) : rule.named(facts)
+  const refused = namedRefusals.get(`${route}\n${facts.model}`)
+  const named: NamedToolRule =
+    cannotCarry !== undefined
+      ? cannot(cannotCarry)
+      : refused !== undefined
+        ? cannot(`the provider refused a named tool choice for ${facts.model} in this run of Mercury (${refused})`)
+        : rule.named(facts)
   if (!named.can) {
     report?.({ forced: false, route, why: named.why })
     return shapes.auto
   }
-  report?.({ forced: true, route })
+  report?.({ forced: true, route, model: facts.model })
   return shapes.named(ask.name, named.allowedTools === true)
 }
 

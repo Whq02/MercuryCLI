@@ -1,6 +1,8 @@
 import { productionDeps } from '../../../engine/turn-entry/turnLoopDeps.js'
 import type { LegacyTurnYield } from '../../../engine/loop/project-legacy.js'
-import type { Message } from '../../../engine/message-shapes/message.js'
+import type { AssistantMessage, Message } from '../../../engine/message-shapes/message.js'
+import { extractTextContent } from '../../../engine/messages/messages.js'
+import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorPrefix.js'
 import type { AgentId } from '../../../sessions/transcripts/ids.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { DeadlineExceededError, armInactivityDeadline } from '../../../platform/async/deadline.js'
@@ -10,7 +12,7 @@ import { reviewerRefusal } from '../reviewerPolicy.js'
 import { scoutRefusal } from '../scoutPolicy.js'
 import type { crewmateStalledError, declaredRecoveryWaitMs, RecoveryAccountant, RunCrewmateParams } from '../runCrewmate.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../../platform/async/timers.js'
-import type { StrictToolAsk, ToolChoiceVerdict } from '../../../models/roads/toolRules.js'
+import { noteNamedRefusal, type StrictToolAsk, type ToolChoiceVerdict } from '../../../models/roads/toolRules.js'
 
 type ForcedToolAsk = { name: string; settled: (verdict: ToolChoiceVerdict) => void }
 
@@ -120,14 +122,37 @@ export function askLivelyOf(run: CrewmateRun, canUseTool: NonNullable<RunCrewmat
   }) as NonNullable<typeof canUseTool>
 }
 
+const REFUSED_STATUS = new RegExp(`^${API_ERROR_MESSAGE_PREFIX} \\((4\\d\\d)\\)`)
+
+function refusedRequestWords(message: { type: string }): string | null {
+  if (message.type !== 'assistant') return null
+  const row = message as AssistantMessage
+  if (row.isApiErrorMessage !== true || row.overflowSignal !== undefined || row.mediaRefusal !== undefined || row.busyRefusal !== undefined || row.apiError !== undefined) return null
+  const words = extractTextContent(row.message.content, '\n').trim()
+  if (row.error === 'invalid_request') return words
+  const status = row.error === 'unknown' ? REFUSED_STATUS.exec(words)?.[1] : undefined
+  return status !== undefined && status !== '401' && status !== '429' ? words : null
+}
+
 export function callModelOf(run: CrewmateRun, { deps, agentId, strictTool }: { deps: ReturnType<typeof productionDeps>; agentId: AgentId; strictTool?: StrictToolAsk }) {
   const callModel: typeof deps.callModel = async function* (called) {
     const asked = strictTool === undefined ? called : { ...called, options: { ...called.options, strictTool } }
     const forced = run.forcedTool
     run.forcedTool = null
-    const request =
+    const choice: { named: Extract<ToolChoiceVerdict, { forced: true }> | null; refused: { route: string; model: string; words: string } | null } = { named: null, refused: null }
+    let request: typeof asked =
       forced !== null && asked.options.toolChoice === undefined
-        ? { ...asked, options: { ...asked.options, toolChoice: { type: 'tool' as const, name: forced.name }, onToolChoiceSettled: forced.settled } }
+        ? {
+            ...asked,
+            options: {
+              ...asked.options,
+              toolChoice: { type: 'tool' as const, name: forced.name },
+              onToolChoiceSettled: (verdict: ToolChoiceVerdict) => {
+                choice.named = verdict.forced ? verdict : null
+                forced.settled(verdict)
+              },
+            },
+          }
         : asked
     let retried = false
     for (;;) {
@@ -137,6 +162,7 @@ export function callModelOf(run: CrewmateRun, { deps, agentId, strictTool }: { d
       else request.signal.addEventListener('abort', forwardAbort, { once: true })
       let produced = false
       let resend = false
+      let refusedAs: string | null = null
       run.stoppedAfterRetry = false
       run.retryStalledRequest = error => {
         if (request.signal.aborted) return false
@@ -151,7 +177,15 @@ export function callModelOf(run: CrewmateRun, { deps, agentId, strictTool }: { d
       try {
         for await (const message of deps.callModel({ ...request, signal: requestController.signal })) {
           if (resend) continue
+          if (choice.named !== null && !produced) {
+            refusedAs = refusedRequestWords(message)
+            if (refusedAs !== null) break
+          }
           if (message.type === 'assistant' || message.type === 'stream_event') produced = true
+          if (choice.refused !== null && (message.type === 'stream_event' || (message.type === 'assistant' && message.isApiErrorMessage !== true))) {
+            noteNamedRefusal(choice.refused.route, choice.refused.model, choice.refused.words)
+            choice.refused = null
+          }
           yield message
         }
       } catch (error) {
@@ -160,6 +194,14 @@ export function callModelOf(run: CrewmateRun, { deps, agentId, strictTool }: { d
         run.retryStalledRequest = null
         request.signal.removeEventListener('abort', forwardAbort)
         requestController.abort()
+      }
+      if (refusedAs !== null && choice.named !== null && forced !== null && !request.signal.aborted) {
+        logForDebugging(`runAgent: ${agentId} named tool choice refused on ${choice.named.model} — the request is sent once more without it`, { level: 'warn' })
+        choice.refused = { route: choice.named.route, model: choice.named.model, words: refusedAs }
+        forced.settled({ forced: false, route: choice.named.route, why: `the provider refused the named tool choice (${refusedAs}); the request was sent once more without it` })
+        choice.named = null
+        request = asked
+        continue
       }
       if (!resend || request.signal.aborted) return
     }
