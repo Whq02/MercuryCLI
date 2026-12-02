@@ -1,5 +1,5 @@
 import { copyFile, rename, rm } from 'node:fs/promises'
-import { basename } from 'node:path'
+import { basename, join } from 'node:path'
 import { sleep } from '../../platform/async/sleep.js'
 import { errorMessage, getErrnoCode } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -15,7 +15,7 @@ import { branchHead, changesBetween, dropRef, forgetMerge, mergeBaseOf, moveRef,
 import { climb, type Blocked } from './ladder.js'
 import { publishCandidate, releasePublish, undoPublish } from './publish.js'
 import { leaveConflictLive, reconcileRound, type LiveConflict } from './reconcile.js'
-import { openFoldStore, type FoldRecord, type FoldStore, type StoredLane } from './store.js'
+import { foldStoreFolder, openFoldStore, type FoldRecord, type FoldStore, type StoredLane } from './store.js'
 import { verifyTree } from './verify.js'
 
 const WAIT_STEP_MS = 40
@@ -58,7 +58,7 @@ function nextWords(reason: Reason, record: FoldRecord, words = ''): string {
   const again = 'then fold again'
   switch (reason) {
     case 'verify_failed':
-      return `Fix what the verify command reports in the lane's worktree, ${again}; the lane's commits are on ${lane}.`
+      return `Fix what the verify command reports in the lane's worktree, ${again}; its whole output is in ${join(foldStoreFolder(record.commonDir), 'verify', `${record.laneId}.log`)}.`
     case 'verify_timed_out':
       return `The verify command ran past its limit and was ended; shorten it or raise fold.verifyTimeoutSeconds, ${again}.`
     case 'diagnostics':
@@ -211,7 +211,8 @@ async function verifyLink(run: Run, facts: WorktreeFacts, whole: string, targetH
   if (record.candidate !== link.commit || (record.lane === undefined && record.handover === undefined)) await stageLane(run, facts, whole, { commit: link.commit, stage: link.stage })
   step(run, 'fold-verify')
   const changed = (await changesBetween(record.repository, targetHead, link.commit)).map(change => change.path)
-  return verifyTree(facts.root, changed, { command: record.request.verifyCmd, limitMs: record.request.verifyTimeoutMs ?? DEFAULT_VERIFY_LIMIT_MS }, ports)
+  const logPath = join(foldStoreFolder(record.commonDir), 'verify', `${link.laneId}.log`)
+  return verifyTree(facts.root, changed, { command: record.request.verifyCmd, limitMs: record.request.verifyTimeoutMs ?? DEFAULT_VERIFY_LIMIT_MS, logPath }, ports)
 }
 
 type Sifted = { landing: number; verification: FoldVerification; culprit: { link: Link; verification: FoldVerification } | null }
@@ -457,7 +458,8 @@ export async function foldLane(request: FoldRequest, ports: FoldPorts = {}): Pro
     let behindLeader: FoldVerdict | null = null
     const verdict = await settled(run, async () => {
       faultPoint('fold-enqueue', `${record.repository}#${record.laneId}`)
-      const refusal = await prepare(run)
+      const early = !store.unsettled().some(lane => lane.seq < run.lane.seq && lane.record.request.worktreePath === record.request.worktreePath)
+      const refusal = early ? await prepare(run) : null
       if (refusal !== null) return refusal
       const turn = await takeTurn(store, run.lane, ports)
       if (typeof turn !== 'number') {
@@ -465,7 +467,8 @@ export async function foldLane(request: FoldRequest, ports: FoldPorts = {}): Pro
         return turn
       }
       run.waitedMs = turn
-      return landLane(run)
+      const late = early ? null : await prepare(run)
+      return late ?? landLane(run)
     })
     return behindLeader === null ? verdict : await afterLeader(run, verdict)
   } finally {
