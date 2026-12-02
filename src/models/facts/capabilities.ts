@@ -245,10 +245,11 @@ export function modelSupportsMessageEffort(model: string): boolean {
 export function foldToolChoiceForModel<T extends { type: string }>(
   model: string,
   toolChoice: T | undefined,
+  thinking?: { type: string },
 ): T | { type: 'auto' } | undefined {
   if (toolChoice === undefined) return undefined
   if (toolChoice.type !== 'any' && toolChoice.type !== 'tool') return toolChoice
-  if (modelSupportsForcedToolChoice(model)) return toolChoice
+  if (modelSupportsForcedToolChoice(model) && thinking?.type !== 'enabled') return toolChoice
   return { type: 'auto' }
 }
 
