@@ -11,7 +11,7 @@ export async function runLspSidecarEntry(): Promise<never> {
   process.exit(code)
 }
 
-const directArg = process.argv[1] ?? ''
+const directArg = (process.argv[1] ?? '').replaceAll('\\', '/')
 if (
   directArg.endsWith('ts-sidecar/entry.ts') ||
   directArg.endsWith('ts-sidecar/entry.js')
