@@ -587,6 +587,15 @@ export function killProcessGroup(
   void end.then(settled, settled)
 }
 
+export function endProcessGroupOnly(groupId: number, signal: NodeJS.Signals = 'SIGKILL'): void {
+  if (!Number.isInteger(groupId) || groupId <= 1 || groupId === process.pid || groupId === ownProcessGroup) return
+  try {
+    process.kill(-groupId, signal)
+  } catch (error) {
+    passedOver(error)
+  }
+}
+
 export function strikeProcessGroupNow(childProcess: Pick<ChildProcess, 'pid'>, signal: NodeJS.Signals = 'SIGKILL'): void {
   const pid = childProcess.pid
   if (!pid || pid <= 1 || pid === process.pid) return

@@ -18,7 +18,8 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { errorMessage, getErrnoCode } from '../../platform/errors/errors.js'
 import { pathExists } from '../../platform/files/file.js'
 import { getPlatform } from '../../platform/environment/platform.js'
-import { endProcessTree } from '../../platform/processes/processGroup.js'
+import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
+import { endProcessGroupOnly, endProcessTree } from '../../platform/processes/processGroup.js'
 import { getHookEnvFilePath, hookEventWritesEnvFile } from '../../platform/environment/sessionEnvironment.js'
 import { getCachedPowerShellPath } from '../../platform/shell/powershellDetection.js'
 import { buildPowerShellArgs } from '../../platform/shell/powershellProvider.js'
@@ -51,6 +52,7 @@ type CommandHookRun = {
   source: CommandHookSource
   cwd?: string
   onOutput?: (snapshot: { stdout: string; stderr: string }) => void
+  ownGroup?: boolean
 }
 
 type CommandHookEnd =
@@ -138,7 +140,7 @@ async function spawnHook(run: CommandHookRun, prepared: { command: string; env: 
   }
   const shell = isWindows ? await hookBashShell(run.command) : true
   if (typeof shell === 'string' && windowsBashRoad().kind !== 'engine') return spawnUnderWindowsBash(shell, prepared)
-  return spawn(prepared.command, [], { env: isWindows ? hookBashEnv(prepared.env) : prepared.env, cwd: prepared.cwd, shell, windowsHide: true }) as ChildProcessWithoutNullStreams
+  return spawn(prepared.command, [], { env: isWindows ? hookBashEnv(prepared.env) : prepared.env, cwd: prepared.cwd, shell, windowsHide: true, ...(run.ownGroup === true && !isWindows ? { detached: true } : {}) }) as ChildProcessWithoutNullStreams
 }
 
 class HookNotHandedOver extends Error {}
@@ -186,6 +188,11 @@ export async function startCommandHook(run: CommandHookRun): Promise<CommandHook
     if (error instanceof HookNotHandedOver) return { pid: undefined, result: Promise.resolve({ kind: 'exited', code: 2, stdout: '', stderr: error.message, durationMs: Date.now() - startedAt }), kill: () => {} }
     return endedEarly(run, { status: 'failed', class: 'spawn', exit_code: 1, detail: errorMessage(error) }, startedAt)
   }
+  const groupId = run.ownGroup === true && getPlatform() !== 'windows' ? child.pid : undefined
+  const endGroup = (): void => {
+    if (groupId !== undefined) endProcessGroupOnly(groupId)
+  }
+  const forgetGroup = groupId === undefined ? undefined : registerCleanup(() => Promise.resolve(endGroup()))
   let stdout = ''
   let stderr = ''
   let timedOut = false
@@ -225,6 +232,7 @@ export async function startCommandHook(run: CommandHookRun): Promise<CommandHook
     run.onOutput?.({ stdout, stderr })
   })
   const finish = (end: CommandHookEnd): void => {
+    forgetGroup?.()
     stopTimeout(clock)
     run.signal?.removeEventListener('abort', onAbort)
     if (end.kind === 'ended' && run.source.kind === 'extension') recordHookFailure(run.source.id, run.command, end.ending.class === 'spawn' ? (end.ending.detail ?? 'could not run') : end.ending.class)
@@ -245,6 +253,7 @@ export async function startCommandHook(run: CommandHookRun): Promise<CommandHook
     finish({ kind: 'ended', ending: { status: 'failed', class: 'spawn', exit_code: 1, detail: errorMessage(error) }, stdout, stderr, durationMs: Date.now() - startedAt })
   })
   child.once('exit', code => {
+    endGroup()
     const grace = startTimeout(() => {
       child.stdout.destroy()
       child.stderr.destroy()
