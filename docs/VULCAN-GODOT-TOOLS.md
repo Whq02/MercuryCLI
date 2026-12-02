@@ -308,6 +308,9 @@ Releases this holder's leases, never another agent's. Session or crewmate termin
 releases its leases; a later reader prunes a holder whose process died.
 An engine run refuses changed files held elsewhere before it starts the
 engine on the frozen copy. A frozen `HEAD` run does not consume unrelated live edits.
+Leases are enforced across all Mercury write tools and shell commands, and
+`mcp__mercury__lease_transfer` hands them over atomically
+([CREW.md](CREW.md#file-leases)).
 
 ## The queue, cancel and results
 
