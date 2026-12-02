@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-type LocalRow = import('../../../src/tools/copyedit/engine.ts').CopyeditLocalRow
+type LocalRow = import('../../../src/tools/copyedit/engine.ts').CopyeditEngineRow
 type Recipe = import('../../../src/tools/copyedit/engine.ts').CopyeditRecipe
 type HostIo = import('../../../src/tools/copyedit/engines/local/host.ts').CopyeditHostIo
 
@@ -14,7 +14,7 @@ export const DRAFT = 'Mercury is a powerful, feature-rich terminal coding harnes
 
 export function fixtureRow(id: string, recipe: Recipe, words = id): LocalRow & { data: Buffer } {
   const data = Buffer.from(`GGUF fixture weights for ${words}`)
-  return { kind: 'local', id, label: `Fixture ${words}`, group: 'humanizer', repo: `fixture/${id}`, revision: 'a'.repeat(40), file: `${id}.gguf`, bytes: data.length, sha256: createHash('sha256').update(data).digest('hex'), cacheBytes: 0, recipe, data }
+  return { id, label: `Fixture ${words}`, group: 'humanizer', repo: `fixture/${id}`, revision: 'a'.repeat(40), file: `${id}.gguf`, bytes: data.length, sha256: createHash('sha256').update(data).digest('hex'), cacheBytes: 0, recipe, data }
 }
 
 export function placeInBank(bank: string, row: LocalRow & { data: Buffer }, data: Buffer = row.data): string {

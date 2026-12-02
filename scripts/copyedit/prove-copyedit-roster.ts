@@ -1,7 +1,14 @@
 #!/usr/bin/env bun
 import { proofHome } from '../lib/hermetic.ts'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { reporter } from './fixtures/world.ts'
+
+const home = join(proofHome, 'home')
+mkdirSync(home, { recursive: true })
+process.env.HOME = home
+process.env.USERPROFILE = home
+process.chdir(home)
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
@@ -17,7 +24,7 @@ const { getSystemPrompt } = await import('../../src/engine/system-prompt/default
 const roster = (): ReturnType<typeof getTools> => getTools(getEmptyToolPermissionContext())
 const told = async (): Promise<string> => {
   const tools = roster()
-  const prompts = await Promise.all(tools.map(tool => tool.prompt()))
+  const prompts = await Promise.all(tools.map(tool => tool.prompt({ getToolPermissionContext: async () => getEmptyToolPermissionContext(), tools, agents: [] })))
   return [...(await getSystemPrompt(tools, 'fable-5')), ...computeHarnessMapLines(), ...prompts, ...tools.map(tool => tool.name)].join('\n')
 }
 
@@ -34,20 +41,28 @@ check('no word of Copyedit in the system prompt, the harness map or any tool pro
 const session = await import('../../src/tools/copyedit/session.ts')
 const { runCopyeditVerb } = await import('../../src/commands/copyedit/copyedit.tsx')
 const { HUMANIZER_RECIPE } = await import('../../src/tools/copyedit/engines/local/recipes.ts')
-const { fixtureRow } = await import('./fixtures/world.ts')
+const { installCopyeditFile, locateCopyeditFile } = await import('../../src/tools/copyedit/engines/local/files.ts')
+const { fixtureRow, placeInBank } = await import('./fixtures/world.ts')
 const row = fixtureRow('fixture-humanizer', HUMANIZER_RECIPE)
-session.__pinCopyeditForTest({ rows: [row], host: { bank: join(proofHome, 'bank') } })
+session.__pinCopyeditForTest({ rows: [row] })
 
 section('Copyedit on: the tool is there with its lines')
 check('status says it is off and what turns it on', /off/i.test(runCopyeditVerb('status')) && /\/copyedit/.test(runCopyeditVerb('status')), runCopyeditVerb('status'))
 const refused = runCopyeditVerb('use no-such-engine')
 check('an engine that is not in the table is refused with what to do', !session.copyeditOn() && /\/copyedit/.test(refused), refused)
+const absent = runCopyeditVerb('use fixture-humanizer')
+check('an engine whose file is not downloaded is refused with what to do', !session.copyeditOn() && absent.includes(row.label) && /\/copyedit/.test(absent), absent)
+check('with no Bank yet the file is looked for in ~/mercury-model-bank', locateCopyeditFile(row).folder === join(home, 'mercury-model-bank'), locateCopyeditFile(row).folder)
+placeInBank(locateCopyeditFile(row).folder, row)
+await installCopyeditFile(row, { signal: new AbortController().signal })
 const onWords = runCopyeditVerb('use fixture-humanizer')
 check('use <engine> turns Copyedit on', session.copyeditOn() && onWords.includes(row.label), onWords)
+check('status says it is on, with which engine, and what turns it off', runCopyeditVerb('status').includes(row.label) && /\/copyedit off/.test(runCopyeditVerb('status')), runCopyeditVerb('status'))
+check('words that are no verb get the usage line', /usage: \/copyedit/.test(runCopyeditVerb('louder')) && session.copyeditOn(), runCopyeditVerb('louder'))
 const tool = roster().find(candidate => candidate.name === 'Copyedit')
 check('the Copyedit tool is in the roster', tool !== undefined)
 check('it is loaded in full, not deferred behind tool search', tool !== undefined && tool.shouldDefer !== true)
-const lines = tool === undefined ? '' : await tool.prompt()
+const lines = tool === undefined ? '' : await tool.prompt({ getToolPermissionContext: async () => getEmptyToolPermissionContext(), tools: roster(), agents: [] })
 for (const [what, pattern] of [
   ['UI text and user-facing prose only', /user-facing prose/i],
   ['never code, identifiers, commands or a code block', /never[^.]*code[^.]*identifiers[^.]*commands[^.]*code block/i],

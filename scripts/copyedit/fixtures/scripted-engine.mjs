@@ -21,6 +21,7 @@ if (old) {
   process.exit(1)
 }
 let served = 0
+let scripted = ''
 const server = createServer((req, res) => {
   res.setHeader('content-type', 'application/json')
   if (req.url === '/health') {
@@ -32,7 +33,10 @@ const server = createServer((req, res) => {
     body += chunk
   })
   req.on('end', () => {
-    const replies = JSON.parse(readFileSync(script, 'utf8'))
+    const text = readFileSync(script, 'utf8')
+    if (text !== scripted) served = 0
+    scripted = text
+    const replies = JSON.parse(text)
     const reply = replies[Math.min(served, replies.length - 1)]
     served++
     appendFileSync(capture, JSON.stringify({ path: req.url, body: JSON.parse(body) }) + '\n')
