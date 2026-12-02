@@ -15,10 +15,10 @@ type CallContract = { output_schema?: Record<string, unknown>; schema_mode?: Sch
 type DefinitionContract = { outputSchema?: Record<string, unknown>; schemaMode?: SchemaMode }
 
 export function resolveStructuredContract(call: CallContract, definition: DefinitionContract): StructuredContract {
-  const asked = call.schema_mode ?? definition.schemaMode
   if (call.output_schema !== undefined) {
-    return { schema: call.output_schema, mode: asked ?? 'strict', source: 'dispatch' }
+    return { schema: call.output_schema, mode: call.schema_mode ?? 'strict', source: 'dispatch' }
   }
+  const asked = call.schema_mode ?? definition.schemaMode
   if (definition.outputSchema !== undefined) {
     return { schema: definition.outputSchema, mode: asked ?? 'strict', source: 'agent-definition' }
   }
