@@ -629,7 +629,7 @@ function submoduleWrites(call: GitCall, [verb, ...asked]: readonly string[]): st
   const { workTree } = call
   const everything = [`${workTree}${path.sep}`]
   if (verb === 'add') return [path.join(topOf(workTree) ?? workTree, '.gitmodules'), ...(asked[1] ?? path.posix.basename((asked[0] ?? '').replace(/\.git$/, ''))).split('\0').filter(dir => dir !== '').map(dir => `${path.resolve(workTree, dir)}${path.sep}`)]
-  if (verb === 'foreach' || verb === 'absorbgitdirs') return call.carrying ? [] : everything
+  if (verb === 'foreach' || verb === 'absorbgitdirs') return everything
   if (verb !== 'update' && verb !== 'deinit') return []
   const status = gitText(workTree, ['submodule', 'status'])
   if (status === null) return everything
@@ -728,11 +728,15 @@ function gitWorkTreeWrites(call: GitCall): string[] {
       }
     }
     case 'cherry-pick':
+    case 'revert': {
       if (has(...GIT_RESUMERS) || known.length === 0) return []
-      if (!known.some(commit => commit.includes('..'))) return broughtIn(call, known.map(theirs => ({ base: `${theirs}^`, theirs })))
-      return namedBy(workTree, ['show', '--name-only', '--format=', '-z', ...known, '--'])
-    case 'revert':
-      return known.length === 0 ? [] : namedBy(workTree, ['show', '--name-only', '--format=', '-z', ...known, '--'])
+      const mainline = values.get('-m') ?? values.get('--mainline')
+      if (mainline !== undefined && !/^[1-9]\d*$/.test(mainline)) return everything
+      const single = !known.some(commit => commit.includes('..'))
+      if (subcommand === 'cherry-pick' && single) return broughtIn(call, known.map(theirs => ({ base: `${theirs}^${mainline ?? ''}`, theirs })))
+      if (mainline !== undefined && single) return known.flatMap(theirs => namedBy(workTree, ['diff', '--name-only', '-z', `${theirs}^${mainline}`, theirs, '--']))
+      return namedBy(workTree, ['show', '--name-only', '--format=', '-z', ...(mainline === undefined ? [] : ['-m']), ...known, '--'])
+    }
     case 'apply':
     case 'am': {
       if (has(...GIT_PATCH_READERS, ...GIT_RESUMERS) || (has('--cached') && !has('--index'))) return []
