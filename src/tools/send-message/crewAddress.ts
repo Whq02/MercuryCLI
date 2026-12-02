@@ -8,9 +8,11 @@ import { agentMessageNotice, agentMessageSummary, isCrewmateTask, type CrewmateT
 import { launchesNamed, namedLaunchReceipts, recordedLaunchesNamed, recordedNamedLaunches, type NamedLaunch } from '../../engine/tasks/local-agent/launchReceipts.js'
 import { isMainSessionTask } from '../../engine/tasks/mainSessionTask.js'
 import { MAIN_THREAD_AGENT } from '../../sessions/notices/unreadLedger.js'
+import { renderCrewPayloads, sentPayloads, withoutRecordHeads, writtenPayloads, type SealedPayload } from '../../crew/payloads/contracts.js'
+import { passedOnRecordsOf } from '../../crew/agent-results/observe.js'
 
 export type MessageOutput = { success: boolean; message: string }
-export type CrewMessageInput = { to: string; message: string }
+export type CrewMessageInput = { to: string; message: string; payloads?: unknown[] }
 type CrewMessageVerb = 'deliver to' | 'resume'
 type CrewmateAddress = {
   kind: 'agent'
@@ -24,7 +26,30 @@ type CrewAddress = { kind: 'main' } | { kind: 'unknown' } | CrewmateAddress
 export async function validateCrewMessage(input: CrewMessageInput): Promise<ValidationResult> {
   if (input.to.trim() === '') return { result: false, message: 'Recipient ("to") must not be empty.', errorCode: 9 }
   if (input.message.trim() === '') return { result: false, message: 'The message must not be empty.', errorCode: 9 }
+  const written = writtenPayloads(input.payloads)
+  if (!written.ok) return { result: false, message: `${written.reason}. Nothing was sent.`, errorCode: 9 }
   return { result: true }
+}
+
+export async function briefWithPayloads(prompt: string, payloads: unknown[] | undefined, context: ToolUseContext): Promise<{ ok: true; prompt: string } | { ok: false; reason: string }> {
+  const sent = await payloadsSentBy({ payloads }, context)
+  return sent.ok ? { ok: true, prompt: messageWithPayloads(prompt, sent.payloads) } : sent
+}
+
+export function payloadsSentBy(input: Pick<CrewMessageInput, 'payloads'>, context: ToolUseContext): ReturnType<typeof sentPayloads> {
+  return sentPayloads(input.payloads, {
+    agentNamed: async name => {
+      if (name === 'self') return context.agentId === undefined ? MAIN_THREAD_AGENT : String(context.agentId)
+      const address = await resolveCrewAddress(name, context)
+      return address.kind === 'main' ? MAIN_THREAD_AGENT : address.kind === 'agent' ? address.agentId : null
+    },
+    observedOf: passedOnRecordsOf,
+  })
+}
+
+export function messageWithPayloads(message: string, payloads: readonly SealedPayload[]): string {
+  const prose = withoutRecordHeads(message)
+  return payloads.length === 0 ? prose : `${prose}\n${renderCrewPayloads(payloads)}`
 }
 
 export function selfAddressRefusalText(to: string, context: ToolUseContext, verb: CrewMessageVerb, resolvedId?: string): string | null {

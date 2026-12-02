@@ -36,8 +36,8 @@ import { InterruptedByUser } from './InterruptedByUser.js'
 import { Markdown } from './Markdown.js'
 import { RateLimitMessage } from './RateLimitMessage.js'
 import { CrewmatePlateContext, TranscriptNameplate } from './TranscriptNameplate.js'
-import { ENVELOPE_TAG, type DeclaredEnvelope } from '../../crew/agent-results/contracts.js'
-import { parseDeclaration } from '../../crew/agent-results/normalize.js'
+import { crewmateCloseNoteOf } from '../../crew/agent-results/closeNote.js'
+import { holdsSavedCloseNote, savedCloseNoteIn } from './savedCloseNote.js'
 import { withoutMissionMetSentinel } from '../../sessions/mission/sentinel.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
@@ -126,17 +126,6 @@ function ErrorCard({
       {showAffordance ? <CtrlOToExpand /> : null}
     </Box>
   )
-}
-
-export function crewmateCloseNoteOf(declared: DeclaredEnvelope): string {
-  const parts: string[] = []
-  const summary = declared.summary?.replace(/\s+/g, ' ').trim() ?? ''
-  if (summary.length > 0) parts.push(summary)
-  if (declared.findings !== undefined && declared.findings.length > 0) parts.push(`${declared.findings.length} finding${declared.findings.length === 1 ? '' : 's'}`)
-  if (declared.unresolved !== undefined && declared.unresolved.length > 0) parts.push(`${declared.unresolved.length} unresolved: ${declared.unresolved.map(u => u.replace(/\s+/g, ' ').trim()).join('; ')}`)
-  if (declared.recommendedNextAction !== undefined && declared.recommendedNextAction.trim().length > 0) parts.push(`next: ${declared.recommendedNextAction.replace(/\s+/g, ' ').trim()}`)
-  if (declared.checks !== undefined) parts.push(declared.checks.length === 0 ? 'no checks named' : `checks: ${declared.checks.join(', ')}`)
-  return `close note — ${parts.length > 0 ? parts.join(' · ') : 'nothing declared'}`
 }
 
 export function AssistantTextMessage({
@@ -303,11 +292,11 @@ export function AssistantTextMessage({
     )
   }
 
-  const hasEnvelope = crewmatePlate !== null && text.includes(`<${ENVELOPE_TAG}>`)
+  const hasEnvelope = crewmatePlate !== null && holdsSavedCloseNote(text)
   let proseText = text
   let closeNote: string | null = null
   if (hasEnvelope) {
-    const parsed = parseDeclaration(text)
+    const parsed = savedCloseNoteIn(text)
     proseText = parsed.prose
     if (parsed.declared !== null) {
       closeNote = crewmateCloseNoteOf(parsed.declared)

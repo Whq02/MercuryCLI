@@ -64,15 +64,15 @@ console.log('— CRW-14 the landed toggle’s row says what the command’s rece
 
 console.log('— CRW-15 a helper’s closing envelope reads as a close note in its crew view —')
 {
-  const { crewmateCloseNoteOf } = await import('../../src/screen/messages/AssistantTextMessage.tsx')
-  const { parseDeclaration } = await import('../../src/crew/agent-results/normalize.ts')
+  const { crewmateCloseNoteOf } = await import('../../src/crew/agent-results/closeNote.ts')
+  const { savedCloseNoteIn } = await import('../../src/screen/messages/savedCloseNote.ts')
   const text = 'I could not ask.\n<mercury-envelope>{"summary":"AskUserQuestion is not available in this session, so the question went unasked.","unresolved":["the colour was never chosen"],"checks":[]}</mercury-envelope>'
-  const parsed = parseDeclaration(text)
-  check('the prose and the envelope split', parsed.prose === 'I could not ask.' && parsed.declared !== null, JSON.stringify(parsed) + ' — parseDeclaration in src/crew/agent-results/normalize.ts must split the prose from the mercury-envelope block')
+  const parsed = savedCloseNoteIn(text)
+  check('the prose and the envelope split', parsed.prose === 'I could not ask.' && parsed.declared !== null, JSON.stringify(parsed) + ' — savedCloseNoteIn in src/screen/messages/savedCloseNote.ts must split the prose from the mercury-envelope block')
   const note = crewmateCloseNoteOf(parsed.declared!)
-  check('the close note reads the summary, the unresolved items and the checks in words — no braces, no quotes', note === 'close note — AskUserQuestion is not available in this session, so the question went unasked. · 1 unresolved: the colour was never chosen · no checks named', note + ' — crewmateCloseNoteOf in src/screen/messages/AssistantTextMessage.tsx must read the summary, the unresolved items and the checks in words')
-  check('an empty declaration still reads as words', crewmateCloseNoteOf({}) === 'close note — nothing declared', crewmateCloseNoteOf({}) + ' — crewmateCloseNoteOf in src/screen/messages/AssistantTextMessage.tsx must read an empty declaration as nothing declared')
-  check('findings and the next action join the note', crewmateCloseNoteOf({ findings: ['a', 'b'], recommendedNextAction: 'rerun the suite', checks: ['typecheck'] }) === 'close note — 2 findings · next: rerun the suite · checks: typecheck', crewmateCloseNoteOf({ findings: ['a', 'b'], recommendedNextAction: 'rerun the suite', checks: ['typecheck'] }) + ' — crewmateCloseNoteOf in src/screen/messages/AssistantTextMessage.tsx must join findings, next action and checks')
+  check('the close note reads the summary, the unresolved items and the checks in words — no braces, no quotes', note === 'close note — AskUserQuestion is not available in this session, so the question went unasked. · 1 unresolved: the colour was never chosen · no checks named', note + ' — crewmateCloseNoteOf in src/crew/agent-results/closeNote.ts must read the summary, the unresolved items and the checks in words')
+  check('an empty declaration still reads as words', crewmateCloseNoteOf({}) === 'close note — nothing declared', crewmateCloseNoteOf({}) + ' — crewmateCloseNoteOf in src/crew/agent-results/closeNote.ts must read an empty declaration as nothing declared')
+  check('findings and the next action join the note', crewmateCloseNoteOf({ findings: ['a', 'b'], recommendedNextAction: 'rerun the suite', checks: ['typecheck'] }) === 'close note — 2 findings · next: rerun the suite · checks: typecheck', crewmateCloseNoteOf({ findings: ['a', 'b'], recommendedNextAction: 'rerun the suite', checks: ['typecheck'] }) + ' — crewmateCloseNoteOf in src/crew/agent-results/closeNote.ts must join findings, next action and checks')
 }
 
 console.log('— CRW-16 the CREW lane keeps the letters that tell helpers apart —')

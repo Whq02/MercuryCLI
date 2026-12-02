@@ -6,7 +6,8 @@ import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { SEND_MESSAGE_TOOL_NAME } from '../kit/names/sendMessage.js'
 import { DESCRIPTION, getPrompt } from './prompt.js'
 import { DELIVERED_MODEL_TAIL, NOT_DELIVERED_MODEL_TAIL, renderToolResultMessage, renderToolUseMessage } from './rows.js'
-import { endedWords, mapMessageResult, messageNoticeFor, resolveCrewAddress, selfAddressRefusalText, senderCrewmateTask, unknownCrewmateRefusal, validateCrewMessage, type CrewMessageInput, type MessageOutput } from './crewAddress.js'
+import { endedWords, mapMessageResult, messageNoticeFor, messageWithPayloads, payloadsSentBy, resolveCrewAddress, selfAddressRefusalText, senderCrewmateTask, unknownCrewmateRefusal, validateCrewMessage, type CrewMessageInput, type MessageOutput } from './crewAddress.js'
+import { crewPayloadsField } from '../../crew/payloads/contracts.js'
 
 export type SendMessageToolOutput = MessageOutput
 export type Input = CrewMessageInput
@@ -19,6 +20,7 @@ const inputSchema = lazySchema(() =>
         'The crewmate to send to: the id its launch receipt names or the name its launch gave it (a name two launches carried reaches the newest); "main" from a background crewmate reaches the agent that launched it',
       ),
     message: z.string().describe('The message'),
+    payloads: crewPayloadsField(),
   }),
 )
 type InputSchema = ReturnType<typeof inputSchema>
@@ -48,6 +50,9 @@ export const SendMessageTool: Tool<InputSchema, SendMessageToolOutput> = buildTo
   validateInput: validateCrewMessage,
   async call(input: Input, context: ToolUseContext) {
     const to = input.to.trim()
+    const sent = await payloadsSentBy(input, context)
+    if (!sent.ok) return { data: { success: false, message: `${sent.reason}. Nothing was sent.` } }
+    const body = messageWithPayloads(input.message, sent.payloads)
     const self = selfAddressRefusalText(to, context, 'deliver to')
     if (self !== null) return { data: { success: false, message: self } }
     const address = await resolveCrewAddress(to, context)
@@ -61,12 +66,12 @@ export const SendMessageTool: Tool<InputSchema, SendMessageToolOutput> = buildTo
           },
         }
       }
-      const board = swarmPeerMessage(context, 'main', input.message, false)
+      const board = swarmPeerMessage(context, 'main', input.message, false, false, sent.payloads)
       if (board.handled) return { data: board.result! }
       enqueueMessageToMainAgent({
         fromTaskId: sender.id,
         description: sender.description,
-        text: input.message,
+        text: body,
       })
       return {
         data: {
@@ -82,11 +87,11 @@ export const SendMessageTool: Tool<InputSchema, SendMessageToolOutput> = buildTo
     const resolvedSelf = selfAddressRefusalText(to, context, 'deliver to', address.agentId)
     if (resolvedSelf !== null) return { data: { success: false, message: resolvedSelf } }
     if (address.task?.status === 'running') {
-      const board = swarmPeerMessage(context, address.agentId, input.message, false)
+      const board = swarmPeerMessage(context, address.agentId, input.message, false, false, sent.payloads)
       if (board.handled) return { data: board.result! }
       queuePendingMessage(
         address.agentId,
-        messageNoticeFor(address.agentId, input.message, context),
+        messageNoticeFor(address.agentId, body, context),
         context.setAppStateForTasks ?? context.setAppState,
         { preservePause: swarmRoad(address.agentId) || swarmRoad(context.agentId) },
       )

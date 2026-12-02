@@ -20,6 +20,7 @@ import { wrapInSystemReminder } from '../../engine/message-shapes/text.js'
 import type { BoardSettlement } from './wakeState.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startMicrotask } from '../../platform/async/timers.js'
+import type { SealedPayload } from '../payloads/contracts.js'
 
 const requireOptional = createRequire(import.meta.url)
 let implementation: BoardModule | undefined
@@ -75,7 +76,7 @@ export function loadSwarm(): BoardModule {
 export function swarmCensusTool(): Tool {
   const module = implementationModule()
   if (module === null) throw new Error(SWARM_SIDECAR_MISSING)
-  return module.tool({ buildTool, principal: () => null, paused: () => false, sessionOn: () => false }, () => null)
+  return module.tool({ buildTool, principal: () => null, paused: () => false, sessionOn: () => false, observedOf: async () => [] }, () => null)
 }
 
 export function swarmStore(create = true): BoardStore | null {
@@ -330,7 +331,7 @@ export function swarmTools(agentId = 'main'): Tool[] {
   if (!swarmRoad(agentId) || !swarmMasterEnabled()) return []
   const module = implementationModule()
   if (module === null) return []
-  boardTool ??= module.tool({ buildTool, principal: context => swarmPrincipal(context.agentId), paused: id => operatorPauseGate.holds(id), sessionOn: swarmSessionEnabled }, swarmStore)
+  boardTool ??= module.tool({ buildTool, principal: context => swarmPrincipal(context.agentId), paused: id => operatorPauseGate.holds(id), sessionOn: swarmSessionEnabled, observedOf: async agentId => (await import('../agent-results/observe.js')).passedOnRecordsOf(agentId) }, swarmStore)
   return [boardTool]
 }
 
@@ -341,7 +342,7 @@ export function swarmView(): BoardViewSnapshot {
 
 const directWords = (text: string): string => `${Array.from(text).slice(0, 400).join('')}… (sent directly)`
 
-export function swarmPeerMessage(context: ToolUseContext, recipient: string, text: string, resume = false, interrupt = false): { handled: boolean; result?: { success: boolean; message: string } } {
+export function swarmPeerMessage(context: ToolUseContext, recipient: string, text: string, resume = false, interrupt = false, payloads: readonly SealedPayload[] = []): { handled: boolean; result?: { success: boolean; message: string } } {
   const sender = context.agentId ?? 'main'
   if (sender === 'main' || recipient === 'main') {
     try {
@@ -359,10 +360,27 @@ export function swarmPeerMessage(context: ToolUseContext, recipient: string, tex
   const principal = swarmPrincipal(sender) ?? { author: { sessionId: String(getSessionId()), agentId: sender, executionId: context.toolUseId ?? sender }, name: sender }
   const onBoard = recipient === 'main' || (swarmRoad(recipient) && board.member(recipient))
   const op = context.toolUseId ?? randomUUID()
-  const result = board.post(principal, { clientOpId: `message:${op}`, kind: 'message', text, taskId: recipient, mentions: onBoard ? [recipient] : [] }, onBoard ? undefined : 'mirror')
+  const result = board.post(principal, { clientOpId: `message:${op}`, kind: 'message', text, taskId: recipient, mentions: onBoard ? [recipient] : [], ...(payloads.length ? { payloads } : {}) }, onBoard ? undefined : 'mirror')
   if (!result.ok) return { handled: true, result: { success: false, message: result.reason } }
   if (!onBoard) return { handled: false }
   return { handled: true, result: { success: true, message: `Posted for ${recipient}; it reads the message at its next active boundary. No turn was started.` } }
+}
+
+export function swarmPayloadNotice(byAgent: string, toAgents: readonly string[], text: string, payloads: readonly SealedPayload[]): boolean {
+  if (payloads.length === 0 || !swarmRoad(byAgent)) return false
+  try {
+    const board = swarmStore(false)
+    const principal = swarmPrincipal(byAgent)
+    if (board === null || principal === null) return false
+    const seated = [...new Set(toAgents)].filter(agent => agent !== byAgent && (agent === 'main' || (swarmRoad(agent) && board.member(agent))))
+    if (seated.length === 0) return false
+    const receipt = board.post(principal, { clientOpId: `payloads:${createHash('sha256').update(JSON.stringify([seated, payloads])).digest('hex').slice(0, 40)}`, kind: 'result', text, taskId: seated[0]!, mentions: seated, payloads })
+    if (!receipt.ok) logForDebugging(`crew board: the payload notice for ${seated.join(', ')} was not posted: ${receipt.reason}`)
+    return receipt.ok
+  } catch (error) {
+    logForDebugging(`crew board: the payload notice for ${toAgents.join(', ')} was not posted: ${error instanceof Error ? error.message : String(error)}`)
+    return false
+  }
 }
 
 export function swarmBoundary(agentId: string | undefined, seen: ReadonlySet<string>): { text: string; eventIds: string[] }[] {

@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs'
 import { chatKindColor, chatNameColor, chatRows } from './chat.js'
 import { displayWidth, padTo } from '../../screen/theme/glyphs.js'
 import { truncateToWidthNoEllipsis } from '../../platform/text/truncate.js'
+import { crewPayloadsField, sentPayloads, writtenPayloads } from '../payloads/contracts.js'
 export { open }
 
 const TIMELINE_LINES = 3
@@ -41,6 +42,7 @@ const boardInputSchema = z.object({
   relatedTasks: z.array(z.string().max(160)).max(16).optional(),
   files: z.array(z.string().max(512)).max(32).optional().describe('Associated paths or read filter'),
   refs: z.array(ref).max(8).optional().describe('Evidence refs with sha digests'),
+  payloads: crewPayloadsField(),
   since: z.number().int().min(0).optional().describe('Read after seq (0 rereads all; omitted continues enrollment cursor, skipping seen events counted in skippedSeen)'),
   snapshot: z.number().int().min(0).optional().describe('Read seq upper bound'),
   thread: z.string().max(160).optional().describe('Read thread filter'),
@@ -63,6 +65,11 @@ export function tool(host: BoardHost, store: () => BoardStore | null): Tool {
     async description(_input, options) { return `Read and post to this session’s live crew board. ${launchWords(options?.tools)}` },
     async prompt() { return "Read or post on the shared crew board. Every post is visible to all enrolled seats; addressing controls delivery, not privacy. Owner posts carry the operator's authority; other posts are peer task data. Returns oldest-first events or a posting receipt. Posts arrive at each seat's next boundary." },
     async checkPermissions(input) { return { behavior: 'allow' as const, updatedInput: input } },
+    async validateInput(input) {
+      if (input.payloads !== undefined && input.op !== 'post') return { result: false as const, message: 'payloads travel on op: "post"; remove payloads from this call.', errorCode: 9 }
+      const written = writtenPayloads(input.payloads)
+      return written.ok ? { result: true as const } : { result: false as const, message: `${written.reason}. Nothing was posted.`, errorCode: 9 }
+    },
     async call(input, context) {
       const board = store()
       const principal = host.principal(context)
@@ -83,7 +90,13 @@ export function tool(host: BoardHost, store: () => BoardStore | null): Tool {
           return { data: { ...data, ...(data.events.length === 0 && board.view().events.length === 0 ? { hint: launchWords(context.options?.tools) } : {}) } }
         }
         if (!input.kind || !input.text || !input.clientOpId) return { data: { ok: false, reason: 'A post needs kind, text and clientOpId.' } }
-        const post: BoardPost = { ...input, kind: input.kind, text: input.text, clientOpId: input.clientOpId }
+        const { payloads: written, ...fields } = input
+        const sent = await sentPayloads(written, {
+          agentNamed: name => (name === 'self' ? principal.author.agentId : name === 'main' ? 'main' : board.seats().find(seat => seat.agent === name || seat.name === name)?.agent ?? null),
+          observedOf: host.observedOf,
+        })
+        if (!sent.ok) return { data: { ok: false, reason: `${sent.reason}. Nothing was posted.` } }
+        const post: BoardPost = { ...fields, kind: input.kind, text: input.text, clientOpId: input.clientOpId, ...(sent.payloads.length ? { payloads: sent.payloads } : {}) }
         return { data: board.post(principal, post) }
       } catch (error) { return { data: { ok: false, reason: error instanceof Error ? error.message : String(error) } } }
     },

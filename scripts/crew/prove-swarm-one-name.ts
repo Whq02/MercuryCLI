@@ -73,6 +73,8 @@ await check('one-mention-one-wake', () => world('one-mention-one-wake', w => {
   const live = w.say(peer, '@reviewer the sha is ready')
   assert.deepEqual(live.reach, { running: ['reviewer'], wakes: [], held: [], parked: 0 })
   assert.deepEqual(w.woken(), [], 'a post that names the running seat wakes nobody')
+  const read = w.board.boundary(fresh, new Set())
+  w.board.presented(fresh, read?.eventIds ?? [], 'fresh-request-1')
   w.park(fresh)
   const parked = w.say(peer, '@reviewer a second sha')
   assert.deepEqual(parked.reach, { running: [], wakes: ['reviewer'], held: [], parked: 0 })

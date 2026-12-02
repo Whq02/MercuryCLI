@@ -1,144 +1,151 @@
-
+import { dirname, resolve } from 'node:path'
 import { receiptsFor } from '../../tools/engines/change-transaction/receipts.js'
 import { evidenceFor } from '../../engine/runtime-kernel/evidencePlane.js'
+import { parseOwnerKey, type OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import { processOwnerForLane } from '../../engine/run-owner/resolveOwner.js'
-import { storeArtifact } from '../../sessions/artifacts/store.js'
-import { evidenceRecordsFor } from '../../platform/verification/verificationState.js'
-import {
-  CREWMATE_ENVELOPE_VERSION,
-  declaredEnvelopeSchema,
-  ENVELOPE_TAG,
-  type CrewmateResultEnvelope,
-  type DeclaredEnvelope,
-  type EnvelopeCheck,
-} from './contracts.js'
+import { findGitRoot } from '../../platform/git/gitRoot.js'
+import { evidenceRecordsFor, type EvidenceRecord } from '../../platform/verification/verificationState.js'
+import { renderCrewPayloads, withoutRecordHeads, type CrewPayload } from '../payloads/contracts.js'
+import { repositoryPath } from '../payloads/observed.js'
+import { CREWMATE_ENVELOPE_VERSION, type CrewmateResultEnvelope, type DeclaredOutcome, type EnvelopeCheck } from './contracts.js'
+import { observedPayloadsOf } from './observe.js'
+import { testRunTakenAt } from './observedLedger.js'
+import type { ToolPermissionContext } from '../../tools/kit/tool.js'
 
 const SUMMARY_CLIP = 500
+const DECLARED_SUMMARY_CLIP = 2000
+const DECLARED_ITEMS = 20
+const DECLARED_ITEM_CLIP = 500
+const DECLARED_CHECK_CLIP = 200
 
 export interface NormalizeInput {
   agentId: string
   agentType?: string
   status: 'completed' | 'failed' | 'stopped' | 'paused'
   finalText: string
+  declared?: DeclaredOutcome
   usage?: { totalTokens?: number; toolUseCount?: number; durationMs?: number }
+  permission?: ToolPermissionContext
 }
 
-interface ParsedDeclaration {
-  declared: DeclaredEnvelope | null
-  malformedRaw: string | null
-  prose: string
+export function proseForCaller(prose: string): string {
+  return withoutRecordHeads(prose).replace(/<(\/?)envelope\b/g, '<$1(prose) envelope')
 }
 
-export function parseDeclaration(finalText: string): ParsedDeclaration {
-  const open = `<${ENVELOPE_TAG}>`
-  const close = `</${ENVELOPE_TAG}>`
-  const start = finalText.lastIndexOf(open)
-  if (start === -1) return { declared: null, malformedRaw: null, prose: finalText }
-  const end = finalText.indexOf(close, start)
-  if (end === -1) return { declared: null, malformedRaw: null, prose: finalText }
-  const raw = finalText.slice(start + open.length, end).trim()
-  const prose = (finalText.slice(0, start) + finalText.slice(end + close.length)).trim()
-  try {
-    const parsed = declaredEnvelopeSchema.safeParse(JSON.parse(raw))
-    if (parsed.success) {
-      return { declared: parsed.data, malformedRaw: null, prose }
+const said = (text: string, clip: number): string => {
+  const collapsed = proseForCaller(text.replace(/\s+/g, ' ').trim())
+  return collapsed.length > clip ? `${collapsed.slice(0, clip)}…` : collapsed
+}
+const saidEach = (items: readonly string[] | undefined, clip: number): string[] => (items ?? []).slice(0, DECLARED_ITEMS).map(item => said(item, clip)).filter(item => item !== '')
+
+type Passed = (name: string, takenAt: number | undefined, detail: string, record?: string) => EnvelopeCheck
+
+function writtenAfter(owner: OwnerKey, takenAt: number): string[] {
+  const workspace = parseOwnerKey(owner).workspace
+  const written = new Set<string>()
+  for (const receipt of receiptsFor(owner)) {
+    if (receipt.effect.outcome !== 'succeeded' || receipt.startedAt <= takenAt) continue
+    for (const changed of receipt.effect.changedPaths) {
+      const absolute = resolve(changed)
+      const path = repositoryPath(findGitRoot(dirname(absolute)) ?? workspace, absolute)
+      if (path !== null) written.add(path)
     }
-    return { declared: null, malformedRaw: raw, prose }
-  } catch {
-    return { declared: null, malformedRaw: raw, prose }
+  }
+  return [...written]
+}
+
+function passedOn(owner: OwnerKey): Passed {
+  return (name, takenAt, detail, record) => {
+    const written = takenAt === undefined ? [] : writtenAfter(owner, takenAt)
+    const standing = written.length === 0
+    return {
+      name,
+      state: standing ? 'observed' : 'stale',
+      origin: 'observed',
+      detail: standing ? detail : `written after it passed: ${written.slice(0, 3).join(', ')}${written.length > 3 ? ` +${written.length - 3}` : ''}`,
+      ...(record === undefined ? {} : { record }),
+    }
   }
 }
 
-function clipSummary(text: string): string {
-  const collapsed = text.replace(/\s+/g, ' ').trim()
-  if (collapsed.length === 0) return '(no output)'
-  return collapsed.length > SUMMARY_CLIP ? collapsed.slice(0, SUMMARY_CLIP) + '…' : collapsed
+function testCheckOf(name: string, payloads: readonly CrewPayload[], owner: OwnerKey, passed: Passed): EnvelopeCheck | null {
+  const wanted = name.toLowerCase()
+  const runs = payloads.filter((payload): payload is CrewPayload<'test_results'> => payload.kind === 'test_results')
+  const named = runs.filter(candidate => wanted.includes(candidate.framework.toLowerCase()))
+  const matching = named.length > 0 ? named : /\btests?\b/.test(wanted) ? runs : []
+  const run = matching.find(candidate => candidate.failed > 0 || (candidate.errored ?? 0) > 0) ?? matching[0]
+  if (run === undefined) return null
+  const record = `mercury://test/run/${run.runId}`
+  const counts = `${run.passed} passed, ${run.failed} failed, ${run.skipped} skipped${run.errored ? `, ${run.errored} errored` : ''}`
+  if (run.failed > 0 || (run.errored ?? 0) > 0) return { name, state: 'failed', origin: 'observed', detail: counts, record }
+  if (run.verdict !== undefined || run.passed === 0) return { name, state: 'skipped', origin: 'observed', detail: `${run.verdict ?? 'no test ran'}: ${counts}`, record }
+  return run.exitCode === 0 || run.exitCode === undefined ? passed(name, testRunTakenAt(owner, run.runId), counts, record) : { name, state: 'failed', origin: 'observed', detail: `exit ${run.exitCode ?? 'none'}: ${counts}`, record }
 }
 
-export async function buildCrewmateResultEnvelope(
-  input: NormalizeInput,
-): Promise<CrewmateResultEnvelope> {
-  const { declared, malformedRaw, prose } = parseDeclaration(input.finalText)
+function latestOfEachCommand(owner: OwnerKey): EvidenceRecord[] {
+  const latest = new Map<string, EvidenceRecord>()
+  for (const record of evidenceRecordsFor(owner)) {
+    latest.delete(record.command)
+    latest.set(record.command, record)
+  }
+  return [...latest.values()]
+}
 
-  const owner = processOwnerForLane(input.agentId)
-  const receipts = receiptsFor(owner)
-  const changedPaths = [
-    ...new Set(
-      receipts
-        .filter(r => r.effect.outcome === 'succeeded')
-        .flatMap(r => r.effect.changedPaths),
-    ),
-  ]
-  const failedAttempts = receipts.filter(
-    r => r.effect.outcome === 'failed' || r.effect.outcome === 'indeterminate',
-  ).length
-
-  const evidence = evidenceRecordsFor(owner)
+function reconciledChecks(declared: readonly string[], owner: OwnerKey, payloads: readonly CrewPayload[]): EnvelopeCheck[] {
+  const evidence = latestOfEachCommand(owner)
+  const passed = passedOn(owner)
   const checks: EnvelopeCheck[] = []
   const matched = new Set<number>()
-  for (const name of declared?.checks ?? []) {
-    const idx = evidence.findIndex(
-      (r, i) => !matched.has(i) && (r.command.includes(name) || r.coverage.includes(name)),
-    )
-    if (idx === -1) {
-      checks.push({ name, state: 'unknown', detail: 'declared but not observed' })
-    } else {
+  for (const name of declared) {
+    const idx = evidence.findIndex((r, i) => !matched.has(i) && (r.command.includes(name) || r.coverage.includes(name)))
+    if (idx !== -1) {
       matched.add(idx)
       const r = evidence[idx]!
-      checks.push({
-        name,
-        state: r.ok ? 'observed' : 'failed',
-        detail: r.coverage,
-      })
+      checks.push(r.ok ? passed(name, r.ranAt, r.coverage) : { name, state: 'failed', origin: 'observed', detail: r.coverage })
+      continue
     }
+    checks.push(testCheckOf(name, payloads, owner, passed) ?? { name, state: 'unknown', origin: 'declared', detail: 'declared but not observed' })
   }
   evidence.forEach((r, i) => {
-    if (!matched.has(i)) {
-      checks.push({
-        name: r.coverage,
-        state: r.ok ? 'observed' : 'failed',
-        detail: r.command.slice(0, 120),
-      })
-    }
+    if (matched.has(i)) return
+    checks.push(r.ok ? passed(r.coverage, r.ranAt, r.command.slice(0, 120)) : { name: r.coverage, state: 'failed', origin: 'observed', detail: r.command.slice(0, 120) })
   })
+  return checks
+}
 
-  let malformedDeclarationRef: string | undefined
-  if (malformedRaw !== null) {
-    const { id } = await storeArtifact({
-      scope: 'agent-results',
-      name: `malformed-envelope-${input.agentId}`,
-      content: malformedRaw,
-      kind: 'malformed-declaration',
-    })
-    if (id) malformedDeclarationRef = `mercury://artifact/agent-results/${id}`
-  }
-
+export async function buildCrewmateResultEnvelope(input: NormalizeInput): Promise<CrewmateResultEnvelope> {
+  const owner = processOwnerForLane(input.agentId)
+  const receipts = receiptsFor(owner)
+  const changedPaths = [...new Set(receipts.filter(r => r.effect.outcome === 'succeeded').flatMap(r => r.effect.changedPaths))]
+  const failedAttempts = receipts.filter(r => r.effect.outcome === 'failed' || r.effect.outcome === 'indeterminate').length
+  const declared = input.declared
+  const saidText = [input.finalText, declared?.summary ?? '', ...(declared?.findings ?? []), ...(declared?.unresolved ?? []), declared?.recommendedNextAction ?? ''].filter(Boolean).join('\n')
+  const payloads = await observedPayloadsOf(input.agentId, { text: saidText, ...(input.permission === undefined ? {} : { permission: input.permission }) })
+  const summary = declared?.summary === undefined ? '' : said(declared.summary, DECLARED_SUMMARY_CLIP)
+  const next = declared?.recommendedNextAction === undefined ? '' : said(declared.recommendedNextAction, DECLARED_ITEM_CLIP)
+  const refs = evidenceFor(owner).filter(r => r.origin === 'observed' && r.state === 'present').slice(-16).map(r => `mercury://evidence/${r.id}`)
   return {
     version: CREWMATE_ENVELOPE_VERSION,
     agentId: input.agentId,
     ...(input.agentType ? { agentType: input.agentType } : {}),
     status: input.status,
-    summary: declared?.summary ?? clipSummary(prose),
-    findings: declared?.findings ?? [],
+    summary: summary !== '' ? summary : said(input.finalText, SUMMARY_CLIP) || '(no output)',
+    findings: saidEach(declared?.findings, DECLARED_ITEM_CLIP),
     changedPaths,
     failedAttempts,
-    artifacts: malformedDeclarationRef ? [malformedDeclarationRef] : [],
-    checks,
-    unresolved: declared?.unresolved ?? [],
-    ...(declared?.recommendedNextAction
-      ? { recommendedNextAction: declared.recommendedNextAction }
-      : {}),
+    checks: reconciledChecks(saidEach(declared?.checks, DECLARED_CHECK_CLIP), owner, payloads),
+    unresolved: saidEach(declared?.unresolved, DECLARED_ITEM_CLIP),
+    ...(next !== '' ? { recommendedNextAction: next } : {}),
     ...(input.usage ? { usage: input.usage } : {}),
     fullOutputRef: `mercury://agent/${input.agentId}`,
-    ...(() => {
-      const refs = evidenceFor(owner)
-        .filter(r => r.origin === 'observed' && r.state === 'present')
-        .slice(-16)
-        .map(r => `mercury://evidence/${r.id}`)
-      return refs.length > 0 ? { evidenceRefs: refs } : {}
-    })(),
-    ...(malformedDeclarationRef ? { malformedDeclarationRef } : {}),
+    ...(refs.length > 0 ? { evidenceRefs: refs } : {}),
+    payloads,
   }
+}
+
+function checkWords(check: EnvelopeCheck): string {
+  if (check.origin === 'declared') return `${check.name}:declared, no record`
+  return check.state === 'stale' && check.detail !== undefined ? `${check.name}:stale, ${check.detail}` : `${check.name}:${check.state}`
 }
 
 export function formatEnvelopeBlock(envelope: CrewmateResultEnvelope): string {
@@ -158,7 +165,7 @@ export function formatEnvelopeBlock(envelope: CrewmateResultEnvelope): string {
     lines.push(`failed/indeterminate attempts (observed): ${envelope.failedAttempts}`)
   }
   if (envelope.checks.length > 0) {
-    lines.push(`checks: ${envelope.checks.map(c => `${c.name}:${c.state}`).join(' · ')}`)
+    lines.push(`checks: ${envelope.checks.map(checkWords).join(' · ')}`)
   }
   if (envelope.unresolved.length > 0) {
     lines.push(`unresolved: ${envelope.unresolved.map(u => `· ${u}`).join(' ')}`)
@@ -166,8 +173,8 @@ export function formatEnvelopeBlock(envelope: CrewmateResultEnvelope): string {
   if (envelope.recommendedNextAction) {
     lines.push(`next: ${envelope.recommendedNextAction}`)
   }
-  if (envelope.malformedDeclarationRef) {
-    lines.push(`(the crewmate's structured declaration was malformed — raw preserved at ${envelope.malformedDeclarationRef})`)
+  if (envelope.payloads.length > 0) {
+    lines.push(renderCrewPayloads(envelope.payloads))
   }
   lines.push(
     `full output: ${envelope.fullOutputRef} · final report: Inspect ${envelope.fullOutputRef}?child=report`,
