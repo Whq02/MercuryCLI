@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { copyFile, link, lstat, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, posix } from 'node:path'
 import { sleep } from '../../platform/async/sleep.js'
 import { getErrnoCode } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -143,9 +143,7 @@ async function standsInTheWay(checkout: string, path: string, leaving: ReadonlyS
   const here = await kindAt(join(checkout, path))
   if (here === 'folder') return ![...leaving].some(gone => gone.startsWith(`${path}/`))
   if (here !== 'absent') return true
-  const parts = path.split('/')
-  for (let depth = parts.length - 1; depth > 0; depth--) {
-    const parent = parts.slice(0, depth).join('/')
+  for (let parent = posix.dirname(path); parent !== '.' && parent !== '/'; parent = posix.dirname(parent)) {
     const kind = await kindAt(join(checkout, parent))
     if (kind !== 'absent') return kind !== 'folder' && !leaving.has(parent)
   }
