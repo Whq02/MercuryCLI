@@ -349,7 +349,10 @@ export async function grantLaunchLeases(agentId: string, launch: { root: string;
     return { ok: true, strict, leases: [] }
   }
   const taken = await takeProjectLeases(launch.root, wanted, holder)
-  if (!taken.ok) return { ok: false, conflict: taken.conflict, message: `the launch's leases were not granted: ${taken.message}. Launch with other paths, or have that holder release them or hand them over (lease_release, lease_transfer)` }
+  if (!taken.ok) {
+    const seat = taken.conflict.holder.seat
+    return { ok: false, conflict: taken.conflict, message: `the launch's leases were not granted: ${taken.message}${seat ? `, seated as ${seat}` : ''}. Launch with other paths, or have that holder release them or hand them over (lease_release, lease_transfer)` }
+  }
   lifetime.strict = strict
   lifetime.untilSettled = launch.untilSettled === true
   return { ok: true, strict, leases: taken.leases }
