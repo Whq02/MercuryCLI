@@ -1491,6 +1491,7 @@ SessionFactsResultSwarmEventsItemPayloadsItemChoice4 = TypedDict("SessionFactsRe
     "omittedErrors": "NotRequired[float]",
     "checked": "NotRequired[float]",
     "unchecked": "NotRequired[list[str]]",
+    "omittedUnchecked": "NotRequired[float]",
     "origin": "Literal[\"declared\"]",
 })
 
@@ -1509,6 +1510,7 @@ SessionFactsResultSwarmEventsItemPayloadsItemChoice5 = TypedDict("SessionFactsRe
     "omittedErrors": "NotRequired[float]",
     "checked": "NotRequired[float]",
     "unchecked": "NotRequired[list[str]]",
+    "omittedUnchecked": "NotRequired[float]",
     "origin": "Literal[\"observed\"]",
     "source": "list[str]",
     "agent": "NotRequired[str]",
@@ -1569,6 +1571,7 @@ SessionFactsResultSwarmEventsItemPayloadsItemChoice8 = TypedDict("SessionFactsRe
     "laneBranch": "NotRequired[str]",
     "stage": "NotRequired[Literal[\"fast_forward\"] | Literal[\"disjoint\"] | Literal[\"line_merge\"] | Literal[\"reconciled\"]]",
     "conflicts": "NotRequired[list[SessionFactsResultSwarmEventsItemPayloadsItemChoice8ConflictsItem]]",
+    "omittedConflicts": "NotRequired[float]",
     "paths": "NotRequired[list[str]]",
     "omittedPaths": "NotRequired[float]",
     "verification": "NotRequired[SessionFactsResultSwarmEventsItemPayloadsItemChoice8Verification]",
@@ -1611,6 +1614,7 @@ SessionFactsResultSwarmEventsItemPayloadsItemChoice9 = TypedDict("SessionFactsRe
     "laneBranch": "NotRequired[str]",
     "stage": "NotRequired[Literal[\"fast_forward\"] | Literal[\"disjoint\"] | Literal[\"line_merge\"] | Literal[\"reconciled\"]]",
     "conflicts": "NotRequired[list[SessionFactsResultSwarmEventsItemPayloadsItemChoice9ConflictsItem]]",
+    "omittedConflicts": "NotRequired[float]",
     "paths": "NotRequired[list[str]]",
     "omittedPaths": "NotRequired[float]",
     "verification": "NotRequired[SessionFactsResultSwarmEventsItemPayloadsItemChoice9Verification]",
@@ -1718,6 +1722,7 @@ SessionFactsResultSwarmEventsItemPayloadsItemChoice10CitationsItemChoice0 = Type
     "sha256": "str",
     "text": "str",
     "omittedLines": "NotRequired[float]",
+    "changedSince": "NotRequired[Literal[True]]",
 })
 
 SessionFactsResultSwarmEventsItemPayloadsItemChoice10CitationsItemChoice1LineRange___unscopables_256 = TypedDict("SessionFactsResultSwarmEventsItemPayloadsItemChoice10CitationsItemChoice1LineRange___unscopables_256", {
@@ -1920,6 +1925,7 @@ SessionFactsResultSwarmEventsItemPayloadsItemChoice11CitationsItemChoice0 = Type
     "sha256": "str",
     "text": "str",
     "omittedLines": "NotRequired[float]",
+    "changedSince": "NotRequired[Literal[True]]",
 })
 
 SessionFactsResultSwarmEventsItemPayloadsItemChoice11CitationsItemChoice1LineRange___unscopables_256 = TypedDict("SessionFactsResultSwarmEventsItemPayloadsItemChoice11CitationsItemChoice1LineRange___unscopables_256", {

@@ -937,6 +937,7 @@ export type SessionFactsResult = {
         omittedErrors?: number
         checked?: number
         unchecked?: string[]
+        omittedUnchecked?: number
         origin: 'declared'
       } | {
         kind: 'diagnostics'
@@ -951,6 +952,7 @@ export type SessionFactsResult = {
         omittedErrors?: number
         checked?: number
         unchecked?: string[]
+        omittedUnchecked?: number
         origin: 'observed'
         source: string[]
         agent?: string
@@ -988,6 +990,7 @@ export type SessionFactsResult = {
           path: string
           regions?: number
         }>
+        omittedConflicts?: number
         paths?: string[]
         omittedPaths?: number
         verification?: {
@@ -1022,6 +1025,7 @@ export type SessionFactsResult = {
           path: string
           regions?: number
         }>
+        omittedConflicts?: number
         paths?: string[]
         omittedPaths?: number
         verification?: {
@@ -1214,6 +1218,7 @@ export type SessionFactsResult = {
           sha256: string
           text: string
           omittedLines?: number
+          changedSince?: true
         } | {
           path: string
           lineRange: {
@@ -1558,6 +1563,7 @@ export type SessionFactsResult = {
           sha256: string
           text: string
           omittedLines?: number
+          changedSince?: true
         } | {
           path: string
           lineRange: {
