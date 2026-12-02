@@ -18,6 +18,8 @@ interface Page {
   shownAfterMs?: number
   caret?: number
   ignores?: boolean
+  lineAt?: number
+  wholeOnSecond?: boolean
 }
 interface Shape {
   bundlePath?: string
@@ -79,10 +81,13 @@ async function stage(name: string, control: Node, page: Page, platform: NodeJS.P
   const type = driver.typeText.bind(driver)
   let chord: { at: number; early: number; modifiers: Parameters<typeof tap>[1] } | null = null
   let chords = 0
+  let pending = 0
+  let current = control.value ?? ''
   let shown: Promise<unknown> = Promise.resolve()
   driver.keyTap = async (key, modifiers, signal) => {
     if (key !== 'a' || modifiers.length !== 1) return tap(key, modifiers, signal)
     sent.push('select all')
+    pending += 1
     chord = { at: Date.now(), early: page.early[Math.min(chords++, page.early.length - 1)]!, modifiers }
     if (shape.interruptAfterMs !== undefined) setTimeout(() => context.abortController.abort(), shape.interruptAfterMs)
     const receipt: DesktopAnswer<DesktopActReceipt> = { ok: true, value: { act: 'keyTap', at: null, completedAt: Date.now() } }
@@ -92,11 +97,20 @@ async function stage(name: string, control: Node, page: Page, platform: NodeJS.P
     sent.push(`type ${text}`)
     const landing = chord
     chord = null
+    const taps = pending
+    pending = 0
     const arrives = page.rewrite ? page.rewrite(text) : text
     const waited = landing === null ? 0 : Date.now() - landing.at
     if (landing !== null) waits.push(waited)
     const land = async (): Promise<DesktopAnswer<DesktopActReceipt>> => {
       if (landing === null || page.ignores === true) return type(arrives, options, signal)
+      if (page.lineAt !== undefined) {
+        const rows = current.split('\n')
+        const at = Math.min(page.lineAt, rows.length - 1)
+        current = page.wholeOnSecond === true && taps > 1 ? arrives : [...rows.slice(0, at), arrives, ...rows.slice(at + 1)].join('\n')
+        const selected = await tap('a', landing.modifiers, signal)
+        return selected.ok ? type(current, options, signal) : selected
+      }
       const early = waited >= page.obeysAfterMs ? 0 : Math.min(landing.early, arrives.length)
       const was = control.value ?? ''
       const inside = early === arrives.length && page.caret !== undefined
@@ -210,6 +224,23 @@ section('a select-all that lands after the whole text leaves what the field held
   const doubling = await stage('doubling', box('abc'), { ...AT_ONCE, rewrite: typed => `${typed}${typed}` })
   const doubled = await doubling.fill('xyz')
   check('a value as long as what the field held and the text together, without being the one with the other in it, is answered as before', doubled.outcome === 'succeeded' && typings(doubling.sent) === 1 && says(doubled).startsWith(`fill ${BOX} ← 3 chars by keystrokes → value "xyzxyz"`), `${says(doubled)} · ${JSON.stringify(doubling.sent)}`)
+}
+
+section('an editor whose select-all takes only the line at the caret, as the Lexical playground on macOS does: the other lines it keeps are seen, and the fill is never answered as done while they stand')
+{
+  const WELCOME = 'Welcome to the playground\nIn case you were wondering\nThe playground is a demo'
+  const editor = (value: string): Node => field('AXTextArea', 'Editor', value)
+  const twice = await stage('line-twice', editor(WELCOME), { ...AT_ONCE, lineAt: 1, wholeOnSecond: true })
+  const filled = await twice.fill('second longer note here')
+  check('the field holds the text alone after a second typing with select-all pressed twice', filled.held === 'second longer note here', JSON.stringify(filled.held))
+  check('the answer says it was typed twice, how, and what the first typing left', filled.outcome === 'succeeded' && says(filled).startsWith('fill AXTextArea "Editor" ← 23 chars by keystrokes, twice with select-all pressed twice (the first typing left "Welcome to the playground\\nsecond longer note here\\nThe playground is a demo") → value "second longer note here"'), says(filled))
+  check('the second typing has two select-alls of its own and no second click', JSON.stringify(twice.sent) === JSON.stringify(['click', 'select all', 'type second longer note here', 'select all', 'select all', 'type second longer note here']), JSON.stringify(twice.sent))
+  const stuck = await stage('line-never', editor(WELCOME), { ...AT_ONCE, lineAt: 1 })
+  const kept = await stuck.fill('second longer note here')
+  check('where select-all takes one line however often it is pressed, the fill is a failure that says what the field holds', kept.outcome === 'failed' && typings(stuck.sent) === 2 && kept.result.startsWith('fill failed: "second longer note here" was typed into AXTextArea "Editor" by keystrokes twice and the field holds "Welcome to the playground\\nsecond longer note here\\nThe playground is a demo" — '), `${kept.result} · ${JSON.stringify(stuck.sent)}`)
+  const blank = await stage('line-blank', editor('An older line\n'), { ...AT_ONCE, lineAt: 0 })
+  const trailed = await blank.fill('second longer note here')
+  check('an editor that keeps a blank last line of its own has kept no line of text: the fill is typed once and answered done with what the field holds', trailed.outcome === 'succeeded' && typings(blank.sent) === 1 && trailed.held === 'second longer note here\n', `${says(trailed)} · ${JSON.stringify(blank.sent)}`)
 }
 
 section('an interrupt while the text waits ends the fill before any of it is typed')
