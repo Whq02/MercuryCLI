@@ -12,7 +12,7 @@ import type { crewmateStalledError, declaredRecoveryWaitMs, RecoveryAccountant, 
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../../platform/async/timers.js'
 import type { ToolChoiceVerdict } from '../../../models/roads/toolRules.js'
 
-export type ForcedToolAsk = { name: string; settled: (verdict: ToolChoiceVerdict) => void }
+type ForcedToolAsk = { name: string; settled: (verdict: ToolChoiceVerdict) => void }
 
 export interface CrewmateRun {
   eventsSeen: number

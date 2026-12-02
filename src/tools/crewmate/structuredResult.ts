@@ -8,8 +8,8 @@ import type { ContractSource, ResultStatus, StructuredContract } from '../struct
 import { isCrewmateOutcome, type CrewmateOutcome } from '../structured-output/crewmateOutcome.js'
 import { ROAD_TOOL_RULES, routeOfModel } from '../../models/roads/toolRules.js'
 
-export const NO_STRUCTURED_YIELD = `no structured yield: the crewmate never called ${STRUCTURED_OUTPUT_TOOL_NAME} with a conforming payload`
-export const FAILED_STRUCTURED_YIELD = `the last ${STRUCTURED_OUTPUT_TOOL_NAME} call failed schema validation`
+const NO_STRUCTURED_YIELD = `no structured yield: the crewmate never called ${STRUCTURED_OUTPUT_TOOL_NAME} with a conforming payload`
+const FAILED_STRUCTURED_YIELD = `the last ${STRUCTURED_OUTPUT_TOOL_NAME} call failed schema validation`
 
 export const REPAIR_TURNS = 2
 
@@ -18,9 +18,9 @@ const SCHEMA_ISSUE_WORDS_CAP = 300
 
 type StructuredYield = { valid: true; payload: unknown } | { valid: false; issues?: string } | null
 
-export type SettledYield = { status: ResultStatus; data?: unknown; issues?: string; repairTurns: number }
+type SettledYield = { status: ResultStatus; data?: unknown; issues?: string; repairTurns: number }
 
-export type StructuredFacts = {
+type StructuredFacts = {
   data?: unknown
   error?: string
   source: ContractSource
@@ -186,7 +186,7 @@ export function isRepairText(text: string): boolean {
   return text.startsWith(REPAIR_HEAD)
 }
 
-export function isRepairRow(message: Message): boolean {
+function isRepairRow(message: Message): boolean {
   if (message.type !== 'user' || message.isMeta !== true) return false
   const content = message.message.content
   return isRepairText(typeof content === 'string' ? content : extractTextContent(content, '\n'))

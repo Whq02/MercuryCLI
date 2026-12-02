@@ -85,7 +85,7 @@ export interface CompatChatRequest {
   extra?: Record<string, unknown>
 }
 
-export type CompatNamedToolChoice = { named: string; allowedTools: boolean }
+type CompatNamedToolChoice = { named: string; allowedTools: boolean }
 
 export interface CompatDeferralFacts {
   form: DeferralWireForm

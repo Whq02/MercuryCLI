@@ -1,7 +1,7 @@
 import { isRecord } from '../../platform/primitives/isRecord.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export type PointerRead = { found: true; value: unknown } | { found: false; stoppedAt: string; fieldsThere: string[] }
+type PointerRead = { found: true; value: unknown } | { found: false; stoppedAt: string; fieldsThere: string[] }
 
 const ARRAY_INDEX = /^(0|[1-9]\d*)$/
 

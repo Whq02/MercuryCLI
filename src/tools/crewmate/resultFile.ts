@@ -30,7 +30,7 @@ export type CrewmateResultFile = {
 
 const STATUSES: readonly ResultStatus[] = ['valid', 'repaired', 'missing', 'invalid']
 
-export function crewmateResultFilePath(agentId: AgentId): string {
+function crewmateResultFilePath(agentId: AgentId): string {
   return join(dirname(getCrewmateTranscriptPath(agentId)), `${agentId}.json`)
 }
 

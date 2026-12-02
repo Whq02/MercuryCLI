@@ -8,15 +8,15 @@ import { familyDefaultsModel } from '../facts/builtInModelTable.js'
 import { toOpenaiStrictToolSchema } from '../../engine/message-shapes/toolSchemaDialect.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
 
-export type ToolChoiceAsk = { type: 'auto' } | { type: 'none' } | { type: 'tool'; name: string }
+type ToolChoiceAsk = { type: 'auto' } | { type: 'none' } | { type: 'tool'; name: string }
 
-export type NamedToolFacts = { model: string; thinking: boolean; engine?: string }
+type NamedToolFacts = { model: string; thinking: boolean; engine?: string }
 
 type NamedToolRule = { can: true; allowedTools?: true } | { can: false; why: string }
 
 export type ToolChoiceVerdict = { forced: true; route: string } | { forced: false; route: string; why: string }
 
-export type StrictFacts = { model: string; schema: unknown }
+type StrictFacts = { model: string; schema: unknown }
 
 type StrictRule = { can: true } | { can: false; why: string }
 
