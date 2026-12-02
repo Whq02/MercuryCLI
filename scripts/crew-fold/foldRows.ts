@@ -74,10 +74,10 @@ export function world(label: string, files: Record<string, string>): World {
   }
 }
 
-export const VERIFY = `#!/bin/sh\nif [ -f planted-red ]; then echo "verify: planted-red"; exit 43; fi\nif [ -f hang ]; then sleep 600; fi\nif [ -f slow ]; then sleep 3; fi\nexit 0\n`
+const VERIFY = `#!/bin/sh\nif [ -f planted-red ]; then echo "verify: planted-red"; exit 43; fi\nif [ -f hang ]; then sleep 600; fi\nif [ -f slow ]; then sleep 3; fi\nexit 0\n`
 export const BASE = { 'app.txt': 'a\nb\nc\nd\ne\nf\ng\nh\n', 'verify.sh': VERIFY, 'other.txt': 'other\n', '.gitignore': '*.log\n.mercury/\n' }
 
-export type LaneSaid = { path: string; placed: string[]; verdict: { status: string; reason?: string; next?: string; laneBranch?: string } | null; line: string | null; words: string }
+type LaneSaid = { path: string; placed: string[]; verdict: { status: string; reason?: string; next?: string; laneBranch?: string } | null; line: string | null; words: string }
 export function laneRun(w: World, settings: Record<string, unknown>, ask: { mode: string; slug: string; mergeBack?: boolean; completed?: boolean; files?: Record<string, string> }): { said: LaneSaid | null; out: string } {
   const home = join(w.scratch, `home-${ask.slug}`)
   mkdirSync(home, { recursive: true })
