@@ -1,14 +1,16 @@
-import { createServer, type Server, type ServerResponse } from 'node:http'
+import { createServer } from 'node:http'
 
+import { withDeadline } from '../../../platform/async/deadline.js'
 import { logError } from '../../../platform/logs/errorLog.js'
-import { getOauthConfig } from './oauth.js'
-import { shouldUseClaudeAIAuth } from './client.js'
+import { createSignInResultSlot, type SignInResultSlot, type SignInVerdict } from '../../../platform/network/signInResultSlot.js'
+
+const TAB_FETCH_MS = 1_000
 
 export class AuthCodeListener {
-  private server: Server | null = null
+  private answers: SignInResultSlot | null = null
   private port = 0
   private readonly callbackPath: string
-  private pendingResponse: ServerResponse | null = null
+  private pendingVerdict: ((verdict: SignInVerdict) => void) | null = null
   private pendingResolve: ((code: string) => void) | null = null
   private pendingReject: ((error: Error) => void) | null = null
   private expectedState: string | null = null
@@ -19,11 +21,33 @@ export class AuthCodeListener {
 
   start(port: number = 0): Promise<number> {
     return new Promise<number>((resolvePromise, rejectPromise) => {
-      const server = createServer((request, response) => {
-        this.handleRequest(request.url ?? '/', request.headers.host, response)
+      const answers = createSignInResultSlot({
+        roadKind: 'sign-in',
+        providerName: 'Anthropic',
+        callbackPath: this.callbackPath,
+        expectedState: () => this.expectedState,
+        redeem: code =>
+          new Promise<SignInVerdict>(show => {
+            const resolve = this.pendingResolve
+            this.clearPending()
+            this.pendingVerdict = show
+            resolve?.(code)
+          }),
+        refused: ({ word }) => {
+          const reject = this.pendingReject
+          this.clearPending()
+          reject?.(new Error(`Anthropic refused the sign-in: ${word}. Sign in again to retry.`))
+          return {}
+        },
+        shut: () => {
+          server.removeAllListeners()
+          server.on('error', () => {})
+          server.close()
+        },
       })
+      const server = createServer((request, response) => answers.handle(request, response))
       server.on('error', (error: Error) => {
-        if (this.server === null) {
+        if (this.answers !== answers) {
           rejectPromise(new Error(`Failed to start the OAuth callback listener: ${error.message}`))
           return
         }
@@ -34,7 +58,7 @@ export class AuthCodeListener {
         reject?.(error)
       })
       server.listen(port, 'localhost', () => {
-        this.server = server
+        this.answers = answers
         const address = server.address()
         this.port = typeof address === 'object' && address !== null ? address.port : port
         resolvePromise(this.port)
@@ -47,7 +71,7 @@ export class AuthCodeListener {
   }
 
   hasPendingResponse(): boolean {
-    return this.pendingResponse !== null
+    return this.pendingVerdict !== null
   }
 
   waitForAuthorization(state: string, onReady?: () => void): Promise<string> {
@@ -59,59 +83,14 @@ export class AuthCodeListener {
     })
   }
 
-  private handleRequest(rawUrl: string, host: string | undefined, response: ServerResponse): void {
-    const url = new URL(rawUrl, `http://${host ?? 'localhost'}`)
-    if (url.pathname !== this.callbackPath) {
-      response.writeHead(404)
-      response.end()
-      return
-    }
-    const code = url.searchParams.get('code')
-    if (code === null || code === '') {
-      response.writeHead(400, { 'Content-Type': 'text/plain' })
-      response.end('No authorization code received')
-      const reject = this.pendingReject
-      this.clearPending()
-      reject?.(new Error('No authorization code received'))
-      return
-    }
-    if (this.expectedState !== null && url.searchParams.get('state') !== this.expectedState) {
-      response.writeHead(400, { 'Content-Type': 'text/plain' })
-      response.end('Invalid state parameter')
-      const reject = this.pendingReject
-      this.clearPending()
-      reject?.(new Error('Invalid state parameter'))
-      return
-    }
-    this.pendingResponse = response
-    const resolve = this.pendingResolve
-    this.pendingResolve = null
-    this.pendingReject = null
-    resolve?.(code)
+  answer(verdict: SignInVerdict): void {
+    const show = this.pendingVerdict
+    this.pendingVerdict = null
+    show?.(verdict)
   }
 
-  handleSuccessRedirect(scopes: string[], custom?: (response: ServerResponse) => void): void {
-    const response = this.pendingResponse
-    if (response === null) return
-    this.pendingResponse = null
-    if (custom !== undefined) {
-      custom(response)
-      return
-    }
-    const config = getOauthConfig()
-    const target = shouldUseClaudeAIAuth(scopes)
-      ? config.SUBSCRIPTION_SUCCESS_URL
-      : config.CONSOLE_SUCCESS_URL
-    response.writeHead(302, { Location: target })
-    response.end()
-  }
-
-  handleErrorRedirect(): void {
-    const response = this.pendingResponse
-    if (response === null) return
-    this.pendingResponse = null
-    response.writeHead(302, { Location: getOauthConfig().SUBSCRIPTION_SUCCESS_URL })
-    response.end()
+  delivered(): Promise<void> {
+    return this.answers === null ? Promise.resolve() : withDeadline(this.answers.closed(), TAB_FETCH_MS, () => undefined)
   }
 
   private clearPending(): void {
@@ -120,15 +99,8 @@ export class AuthCodeListener {
   }
 
   close(): void {
-    if (this.pendingResponse !== null) {
-      this.handleErrorRedirect()
-    }
-    if (this.server !== null) {
-      this.server.removeAllListeners()
-      this.server.on('error', () => {})
-      this.server.close()
-      this.server = null
-    }
+    this.answer({ outcome: 'late' })
+    this.answers?.end()
     this.clearPending()
     this.expectedState = null
   }
