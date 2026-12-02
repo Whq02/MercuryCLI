@@ -25,6 +25,8 @@ export type FoldStage = NonNullable<FoldFacts['stage']>
 export type FoldVerification = FoldFacts['verification']
 
 const LANE_BRANCH_PREFIX = 'mercury/lane/'
+export const FOLD_STORE_FOLDER = 'mercury-fold'
+export const FOLD_STORE_FILE = 'queue.sqlite'
 export const DEFAULT_VERIFY_LIMIT_MS = 30 * 60 * 1000
 
 export type FoldRequest = {
@@ -62,11 +64,13 @@ export type LeaseDoor = {
   settle(root: string): Promise<void>
 }
 
+type LaneDiagnosed = { errors: ReadonlyArray<{ path: string }>; checked: readonly string[]; unchecked: readonly string[] }
+
 export type FoldPorts = {
   onWaiting?: (waiting: FoldWaiting) => void
   reconcile?: (request: ReconcileRequest) => Promise<void>
   structuralMerge?: (file: StructuralFile) => Promise<StructuralAnswer | null>
-  diagnostics?: (request: { worktreePath: string; paths: string[] }) => Promise<number | null>
+  diagnostics?: (asked: { worktreePath: string; paths: string[] }) => Promise<LaneDiagnosed | null>
   leases?: LeaseDoor
 }
 

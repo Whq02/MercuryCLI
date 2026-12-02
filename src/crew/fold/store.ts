@@ -1,19 +1,18 @@
 import { mkdirSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { getProcessStartTokensAsync } from '../../daemon/control/ownerWatch.js'
 import { sleep } from '../../platform/async/sleep.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { holderAlive } from '../../platform/substrate/pidLock.js'
-import type { FoldRequest, FoldStage, FoldStep, FoldVerdict, FoldVerification, QueueRow } from './contracts.js'
+import { FOLD_STORE_FILE, FOLD_STORE_FOLDER, type FoldRequest, type FoldStage, type FoldStep, type FoldVerdict, type FoldVerification, type QueueRow } from './contracts.js'
 
 type SqlValue = string | number | null
 type SqlRow = Record<string, unknown>
 type Statement = { all(...values: SqlValue[]): SqlRow[]; get(...values: SqlValue[]): SqlRow | null | undefined; run(...values: SqlValue[]): unknown }
 type Database = { exec(sql: string): unknown; prepare(sql: string): Statement; close(): unknown }
 
-const STORE_FOLDER = 'mercury-fold'
-const STORE_FILE = 'queue.sqlite'
 const SETTLED_ROWS_KEPT = 200
 const OPEN_PATIENCE_MS = 20_000
 const OPEN_STEP_MS = 25
@@ -49,6 +48,8 @@ export type FoldRecord = {
   publish?: PublishFacts
   reconciled?: boolean
   prepared?: boolean
+  diagnosed?: { errors: number; checked: number; unchecked: number; paths: string[] }
+  strays?: { ref: string; files: number }
   batch?: { links: Array<{ seq: number; laneId: string; laneTip: string; commit: string; stage: FoldStage; baseSha: string }>; landing: number }
   recoveries?: number
   pending?: FoldVerdict
@@ -60,7 +61,7 @@ const live = new Set<string>()
 const liveKey = (file: string, seq: number): string => `${file}#${seq}`
 
 export function foldStoreFolder(commonDir: string): string {
-  return join(commonDir, STORE_FOLDER)
+  return join(commonDir, FOLD_STORE_FOLDER)
 }
 
 function prepared(db: Database): void {
@@ -71,10 +72,10 @@ function prepared(db: Database): void {
 }
 
 async function openDatabase(file: string): Promise<Database> {
-  const bunSqlite = 'bun:sqlite'
+  const load = createRequire(import.meta.url)
   const db: Database = process.versions.bun
-    ? new ((await import(bunSqlite)) as { Database: new (file: string) => Database }).Database(file)
-    : new (await import('node:sqlite')).DatabaseSync(file)
+    ? new (load('bun:sqlite') as { Database: new (file: string) => Database }).Database(file)
+    : new (load('node:sqlite') as typeof import('node:sqlite')).DatabaseSync(file)
   for (let waited = 0; ; waited += OPEN_STEP_MS) {
     try {
       prepared(db)
@@ -126,7 +127,7 @@ export type FoldStore = {
 export async function openFoldStore(commonDir: string): Promise<FoldStore> {
   const folder = foldStoreFolder(commonDir)
   mkdirSync(folder, { recursive: true, mode: 0o700 })
-  const file = join(folder, STORE_FILE)
+  const file = join(folder, FOLD_STORE_FILE)
   const db = await openDatabase(file)
   const transaction = <T>(change: () => T): T => {
     db.exec('BEGIN IMMEDIATE')
@@ -170,11 +171,11 @@ export async function openFoldStore(commonDir: string): Promise<FoldStore> {
       return taken
     },
     journal(seq, step, record) {
-      transaction(() => db.prepare('UPDATE lanes SET step = ?, record = ? WHERE seq = ?').run(step, JSON.stringify(record), seq))
+      transaction(() => db.prepare("UPDATE lanes SET step = ?, record = ? WHERE seq = ? AND state <> 'settled'").run(step, JSON.stringify(record), seq))
     },
     settle(seq, verdict) {
       transaction(() => {
-        db.prepare("UPDATE lanes SET state = 'settled', settled = ?, verdict = ? WHERE seq = ?").run(Date.now(), JSON.stringify(verdict), seq)
+        db.prepare("UPDATE lanes SET state = 'settled', settled = ?, verdict = ? WHERE seq = ? AND state <> 'settled'").run(Date.now(), JSON.stringify(verdict), seq)
         db.prepare("DELETE FROM lanes WHERE state = 'settled' AND seq <= (SELECT MAX(seq) FROM lanes) - ?").run(SETTLED_ROWS_KEPT)
       })
       live.delete(liveKey(file, seq))

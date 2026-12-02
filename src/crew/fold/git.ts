@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
@@ -7,6 +7,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { gitExe } from '../../platform/git/gitExe.js'
 import { parseWorktreeList } from '../../platform/git/worktrees.js'
 import { execFileNoThrowWithCwd } from '../../platform/processes/execFileNoThrow.js'
+import { FOLD_STORE_FOLDER } from './contracts.js'
 
 const OUTPUT_LIMIT_BYTES = 256 * 1024 * 1024
 const RUN_LIMIT_MS = 10 * 60 * 1000
@@ -139,6 +140,10 @@ export async function moveRef(cwd: string, ref: string, to: string, from: string
   return (await git(cwd, ['update-ref', '-m', why, ref, to, from ?? ''])).code === 0
 }
 
+export async function keepRef(cwd: string, ref: string, to: string, why: string): Promise<void> {
+  await gitSaid(cwd, ['update-ref', '-m', why, ref, to])
+}
+
 export async function dropRef(cwd: string, ref: string, from: string): Promise<boolean> {
   return (await git(cwd, ['update-ref', '-d', ref, from])).code === 0
 }
@@ -153,7 +158,7 @@ export async function unmergedPaths(cwd: string, index?: string): Promise<string
   return [...new Set(records(listed).map(record => record.slice(record.indexOf('\t') + 1)))]
 }
 
-type Snapshot = { tree: string; whole: string; nested: string[] }
+type Snapshot = { tree: string; whole: string; nested: string[]; dropped: string[] }
 
 type IndexEntry = { mode: string; blob: string }
 
@@ -175,7 +180,11 @@ async function entriesAt(cwd: string, paths: readonly string[], source: { index:
   return found
 }
 
-async function resetEntries(cwd: string, index: string, paths: readonly string[], head: string): Promise<void> {
+export async function blobsAt(cwd: string, tree: string, paths: readonly string[]): Promise<Map<string, string>> {
+  return new Map([...(await entriesAt(cwd, paths, { tree }))].map(([path, entry]) => [path, entry.blob]))
+}
+
+export async function leaveOutOfIndex(cwd: string, index: string, paths: readonly string[], head: string): Promise<void> {
   if (paths.length === 0) return
   const kept = await entriesAt(cwd, paths, { tree: head })
   const lines = paths.map(path => {
@@ -185,7 +194,7 @@ async function resetEntries(cwd: string, index: string, paths: readonly string[]
   await gitSaid(cwd, ['update-index', '-z', '--index-info'], { index, input: `${lines.join('\0')}\0` })
 }
 
-export async function snapshotWorktree(facts: WorktreeFacts, options: { spawnTree: string | null; baseTree: string | null; leaveOut: (path: string) => boolean }): Promise<Snapshot> {
+export async function snapshotWorktree(facts: WorktreeFacts, options: { spawnTree: string | null; baseTree: string | null; leaveOut: (path: string) => boolean; keepIndexAt?: string }): Promise<Snapshot> {
   const index = `${facts.indexPath}.mercury-fold-${randomUUID()}`
   try {
     await copyFile(facts.indexPath, index).catch(async () => {
@@ -205,12 +214,34 @@ export async function snapshotWorktree(facts: WorktreeFacts, options: { spawnTre
       }
     }
     const whole = (await gitSaid(facts.root, ['write-tree'], { index })).trim()
-    if (dropped.size === 0 && nested.length === 0) return { tree: whole, whole, nested }
-    await resetEntries(facts.root, index, [...dropped, ...nested], 'HEAD')
-    return { tree: (await gitSaid(facts.root, ['write-tree'], { index })).trim(), whole, nested }
+    const left = [...dropped, ...nested]
+    if (options.keepIndexAt !== undefined) {
+      await rename(index, options.keepIndexAt)
+      if (left.length > 0) await copyFile(options.keepIndexAt, index)
+    }
+    if (left.length === 0) return { tree: whole, whole, nested, dropped: [] }
+    await leaveOutOfIndex(facts.root, index, left, 'HEAD')
+    return { tree: (await gitSaid(facts.root, ['write-tree'], { index })).trim(), whole, nested, dropped: left }
   } finally {
     await rm(index, { force: true }).catch(passedOver)
   }
+}
+
+type Standing = { head: string | null; branch: string | null; touched: string[] }
+
+const afterFields = (record: string, fields: number): string => record.split(' ').slice(fields).join(' ')
+
+export async function standingUnder(root: string, index: string): Promise<Standing> {
+  const standing: Standing = { head: null, branch: null, touched: [] }
+  const [oid, name] = ['# branch.oid ', '# branch.head ']
+  for (const record of records(await gitSaid(root, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all', '--no-renames'], { index }))) {
+    if (record.startsWith(oid)) standing.head = record.slice(oid.length)
+    else if (record.startsWith(name)) standing.branch = record.slice(name.length) === '(detached)' ? null : record.slice(name.length)
+    else if (record.startsWith('? ')) standing.touched.push(record.slice(2))
+    else if (record.startsWith('u ')) standing.touched.push(afterFields(record, 10))
+    else if (record.startsWith('1 ') && record[3] !== '.') standing.touched.push(afterFields(record, 8))
+  }
+  return standing
 }
 
 export async function mergeHeads(facts: WorktreeFacts): Promise<string[]> {
@@ -317,7 +348,7 @@ export async function treeWithResolutions(cwd: string, commonDir: string, tree: 
   }
 }
 
-const quietHooks = (commonDir: string): string[] => ['-c', `core.hooksPath=${join(commonDir, 'mercury-fold', 'no-hooks')}`]
+const quietHooks = (commonDir: string): string[] => ['-c', `core.hooksPath=${join(commonDir, FOLD_STORE_FOLDER, 'no-hooks')}`]
 
 export async function placeAt(facts: WorktreeFacts, commit: string): Promise<void> {
   await gitSaid(facts.root, [...quietHooks(facts.commonDir), 'checkout', '--quiet', '--force', '--detach', commit])

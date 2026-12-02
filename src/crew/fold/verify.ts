@@ -4,7 +4,7 @@ import { startCommandHook } from '../../integrations/event-hooks/commandRunner.j
 import { getErrnoCode } from '../../platform/errors/errors.js'
 import { windowsPathToPosixPath } from '../../platform/files/windowsPaths.js'
 import { getPlatform } from '../../platform/environment/platform.js'
-import type { FoldPorts, FoldVerification } from './contracts.js'
+import type { FoldVerification } from './contracts.js'
 
 const OUTPUT_TAIL_BYTES = 4000
 
@@ -56,12 +56,14 @@ async function commandVerdict(worktreePath: string, command: string, limitMs: nu
   return { state: end.code === 0 ? 'verified' : 'failed', ...told, exitCode: end.code, ...(said !== '' ? { outputTail: said } : {}) }
 }
 
-export async function verifyTree(worktreePath: string, paths: string[], check: { command: string | undefined; limitMs: number; logPath: string; asLaneLeftIt: boolean }, ports: FoldPorts): Promise<FoldVerification> {
-  const diagnostics = ports.diagnostics === undefined || !check.asLaneLeftIt ? null : await ports.diagnostics({ worktreePath, paths })
-  const counted = diagnostics === null ? {} : { diagnostics }
+type Diagnosed = { errors: number; checked: number; unchecked: number }
+
+export async function verifyTree(worktreePath: string, check: { command: string | undefined; limitMs: number; logPath: string; diagnosed: Diagnosed | undefined }): Promise<FoldVerification> {
+  const { diagnosed } = check
+  const counted = diagnosed === undefined ? {} : { diagnostics: diagnosed.errors, checked: diagnosed.checked, unchecked: diagnosed.unchecked }
   if (check.command === undefined || check.command.trim() === '') {
-    if (diagnostics === null) return { state: 'unverified' }
-    return { state: diagnostics > 0 ? 'failed' : 'verified', ...counted }
+    if (diagnosed === undefined) return { state: 'unverified' }
+    return { state: diagnosed.errors > 0 ? 'failed' : 'diagnostics_clean', ...counted }
   }
   return { ...(await commandVerdict(worktreePath, check.command, check.limitMs, check.logPath)), ...counted }
 }

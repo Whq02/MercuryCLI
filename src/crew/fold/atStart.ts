@@ -3,13 +3,12 @@ import { join } from 'node:path'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { getCommonDir, resolveGitDir } from '../../platform/git/gitFilesystem.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-
-const QUEUE_FILE = join('mercury-fold', 'queue.sqlite')
+import { FOLD_STORE_FILE, FOLD_STORE_FOLDER } from './contracts.js'
 
 export async function foldQueueStands(from: string): Promise<boolean> {
   const gitDir = await resolveGitDir(from)
   if (gitDir === null) return false
-  return existsSync(join((await getCommonDir(gitDir)) ?? gitDir, QUEUE_FILE))
+  return existsSync(join((await getCommonDir(gitDir)) ?? gitDir, FOLD_STORE_FOLDER, FOLD_STORE_FILE))
 }
 
 export async function recoverFoldsAtStart(cwd: string): Promise<void> {
