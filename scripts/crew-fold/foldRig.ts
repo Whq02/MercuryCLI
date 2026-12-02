@@ -60,7 +60,13 @@ export interface FoldRun {
   stderr: string
   ms: number
 }
-type FoldOptions = { fault?: string; startFile?: string; verifyCmd?: string | null; verifyTimeoutMs?: number; target?: string; leases?: string[]; batchSize?: number }
+type FoldOptions = { fault?: string; startFile?: string; verifyCmd?: string | null; verifyTimeoutMs?: number; target?: string; leases?: string[]; batchSize?: number; onReady?: () => void; onWaiting?: (waiting: { position?: number }) => void }
+type RaceEntry = LaneSpec | { lane: LaneSpec; options?: Omit<FoldOptions, 'startFile' | 'onReady'> }
+export interface FoldRace {
+  ready: Promise<void>
+  go(): void
+  runs: Promise<FoldRun[]>
+}
 type VerifyRun = { pid: string; tree: string; outcome: 'green' | 'red' | 'open' }
 
 export interface FoldRig {
@@ -74,6 +80,7 @@ export interface FoldRig {
   put(base: string, rel: string, text: string): void
   lane(name: string, committed: Record<string, string>, loose?: Record<string, string>): LaneSpec
   fold(lane: LaneSpec, options?: FoldOptions): Promise<FoldRun>
+  race(entries: RaceEntry[]): FoldRace
   recover(): Promise<FoldRun>
   head(): string
   treeOf(rev: string): string
@@ -94,15 +101,40 @@ function walk(root: string, dir: string, out: Map<string, string>): void {
   }
 }
 
-function runDriver(options: Record<string, unknown>, env: Record<string, string>): Promise<FoldRun> {
+type DriverCallbacks = { onReady?: () => void; onWaiting?: (waiting: { position?: number }) => void }
+
+function runDriver(options: Record<string, unknown>, env: Record<string, string>, callbacks: DriverCallbacks = {}): Promise<FoldRun> {
   const started = performance.now()
   return new Promise(resolve => {
     const child = spawn(process.execPath, [DRIVER, JSON.stringify(options)], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
+    let pending = ''
     let stderr = ''
-    child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString('utf8') })
+    let readySeen = false
+    const handleLine = (line: string): void => {
+      if (!line.startsWith('fold:')) return
+      const parsed = JSON.parse(line.slice('fold:'.length)) as { ready?: boolean; waiting?: { position?: number } }
+      if (parsed.ready === true && !readySeen) {
+        readySeen = true
+        callbacks.onReady?.()
+      }
+      if (parsed.waiting !== undefined) callbacks.onWaiting?.(parsed.waiting)
+    }
+    child.stdout.on('data', (chunk: Buffer) => {
+      const text = chunk.toString('utf8')
+      out += text
+      pending += text
+      let cut = pending.indexOf('\n')
+      while (cut !== -1) {
+        handleLine(pending.slice(0, cut))
+        pending = pending.slice(cut + 1)
+        cut = pending.indexOf('\n')
+      }
+    })
     child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8') })
     child.on('close', (code, signal) => {
+      if (pending.length > 0) handleLine(pending)
+      if (!readySeen) callbacks.onReady?.()
       const rows = out.split('\n').filter(line => line.startsWith('fold:')).map(line => JSON.parse(line.slice('fold:'.length)) as { verdict?: Verdict; verdicts?: Verdict[]; waiting?: { position?: number }; missing?: string })
       resolve({
         verdict: rows.find(row => row.verdict !== undefined)?.verdict ?? null,
@@ -153,6 +185,39 @@ export function openFoldRig(label: string, target = 'working', at?: string): Fol
     }
     return [...runs.values()]
   }
+  const fold = (lane: LaneSpec, options: FoldOptions = {}): Promise<FoldRun> =>
+    runDriver(
+      {
+        op: 'fold',
+        ...(options.startFile !== undefined ? { startFile: options.startFile } : {}),
+        request: {
+          worktreePath: lane.path,
+          target: options.target ?? target,
+          ...(options.verifyCmd === null ? {} : { verifyCmd: options.verifyCmd ?? verifyCmd }),
+          ...(options.verifyTimeoutMs !== undefined ? { verifyTimeoutMs: options.verifyTimeoutMs } : {}),
+          ...(options.leases !== undefined ? { leases: options.leases } : {}),
+          ...(options.batchSize !== undefined ? { batchSize: options.batchSize } : {}),
+        },
+      },
+      options.fault !== undefined ? { MERCURY_FAULT_INJECT: options.fault } : {},
+      { onReady: options.onReady, onWaiting: options.onWaiting },
+    )
+  let raceSeq = 0
+  const race = (entries: RaceEntry[]): FoldRace => {
+    const startFile = join(scratch, `go-${++raceSeq}`)
+    const readyPromises: Array<Promise<void>> = []
+    const runPromises = entries.map(entry => {
+      const { lane, options } = 'lane' in entry ? entry : { lane: entry, options: {} }
+      let markReady!: () => void
+      readyPromises.push(new Promise<void>(resolve => { markReady = resolve }))
+      return fold(lane, { ...options, startFile, onReady: markReady })
+    })
+    return {
+      ready: Promise.all(readyPromises).then(() => {}),
+      go: () => writeFileSync(startFile, ''),
+      runs: Promise.all(runPromises),
+    }
+  }
   return {
     scratch,
     root,
@@ -176,22 +241,8 @@ export function openFoldRig(label: string, target = 'working', at?: string): Fol
       for (const [rel, text] of Object.entries(loose)) put(path, rel, text)
       return { id: name, path, branch: `lane-${name}`, commits, loose: Object.keys(loose) }
     },
-    fold: (lane, options = {}) =>
-      runDriver(
-        {
-          op: 'fold',
-          ...(options.startFile !== undefined ? { startFile: options.startFile } : {}),
-          request: {
-            worktreePath: lane.path,
-            target: options.target ?? target,
-            ...(options.verifyCmd === null ? {} : { verifyCmd: options.verifyCmd ?? verifyCmd }),
-            ...(options.verifyTimeoutMs !== undefined ? { verifyTimeoutMs: options.verifyTimeoutMs } : {}),
-            ...(options.leases !== undefined ? { leases: options.leases } : {}),
-            ...(options.batchSize !== undefined ? { batchSize: options.batchSize } : {}),
-          },
-        },
-        options.fault !== undefined ? { MERCURY_FAULT_INJECT: options.fault } : {},
-      ),
+    fold,
+    race,
     recover: () => runDriver({ op: 'recover', from: root }, {}),
     head: () => git(root, 'rev-parse', `refs/heads/${target}`),
     treeOf: rev => git(root, 'rev-parse', `${rev}^{tree}`),
