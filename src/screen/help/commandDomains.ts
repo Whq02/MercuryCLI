@@ -45,7 +45,7 @@ export const COMMAND_DOMAINS: readonly CommandDomain[] = [
     label: 'model & effort',
     names: [
       'model', 'effort', 'submodels', 'advise',
-      'caching', 'tensorfold',
+      'caching', 'tensorfold', 'copyedit',
     ],
   },
   {

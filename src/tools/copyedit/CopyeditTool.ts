@@ -26,7 +26,7 @@ export const CopyeditTool = buildTool({
     intents: ['make page copy sound less like AI', 'rewrite user-facing prose so it reads as a person wrote it'],
     units: ['prose-rewriting'],
     class: 'execution',
-    execution: { kind: 'copyedit-engine', representation: 'child-execution' },
+    execution: { kind: 'service', representation: 'full-execution-owner' },
     cancellation: 'cooperative',
     latency: 'interactive',
     conditions: ['/copyedit has picked an engine for this session'],
