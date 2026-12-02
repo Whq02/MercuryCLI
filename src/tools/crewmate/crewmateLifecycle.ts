@@ -429,7 +429,7 @@ export function finalizeCrewmateTool(
         ).filter(block => block.text.trim() !== '')
 
   let promotedNarration = false
-  const settledSummary = finalResponse !== null && !chantStopped && metadata.structuredSpec !== undefined ? settledSummaryOf(report, metadata.structuredSpec) : undefined
+  const settledSummary = finalResponse !== null && !chantStopped && metadata.structuredSpec !== undefined ? settledSummaryOf(report, metadata.structuredSpec, metadata.resolvedAgentModel) : undefined
   if (settledSummary !== undefined) content = [{ type: 'text' as const, text: settledSummary }]
   if (content.length === 0 && !chantStopped) {
     for (let i = report.length - 1; i >= 0; i--) {

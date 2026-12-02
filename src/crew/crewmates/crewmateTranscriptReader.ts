@@ -11,7 +11,7 @@ import { getTokenCountFromUsage } from '../../engine/context-window/tokenUsage.j
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../../tools/kit/names/structuredOutput.js'
 import { isCrewmateOutcome } from '../../tools/structured-output/crewmateOutcome.js'
-import { isRepairText } from '../../tools/crewmate/structuredResult.js'
+import { isRepairText, ownWordsOn } from '../../tools/crewmate/structuredResult.js'
 
 export const PROMPT_CAP_CHARS = 8_000
 export const ACTIVITY_LAST_N = 40
@@ -301,7 +301,7 @@ export async function readCrewmateTranscript(
         if (startsWithApiErrorPrefix(t)) apiError = true
         if (t.trim().length > 0) {
           spoke = true
-          if (!apiError && e.roadNote !== true) response.words.push(t)
+          if (!apiError && e.roadNote !== true && ownWordsOn(model, block)) response.words.push(t)
           if (!apiError && !repairing) finalText = t
         }
       }

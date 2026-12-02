@@ -6,6 +6,7 @@ import { isSyntheticApiErrorMessage } from '../../engine/message-shapes/factorie
 import type { SchemaMode } from '../../crew/agents/agentDefinition.js'
 import type { ContractSource, ResultStatus, StructuredContract } from '../structured-output/contract.js'
 import { isCrewmateOutcome, type CrewmateOutcome } from '../structured-output/crewmateOutcome.js'
+import { ROAD_TOOL_RULES, routeOfModel } from '../../models/roads/toolRules.js'
 
 export const NO_STRUCTURED_YIELD = `no structured yield: the crewmate never called ${STRUCTURED_OUTPUT_TOOL_NAME} with a conforming payload`
 export const FAILED_STRUCTURED_YIELD = `the last ${STRUCTURED_OUTPUT_TOOL_NAME} call failed schema validation`
@@ -106,26 +107,29 @@ function acceptedYieldIds(messages: readonly Message[]): Set<string> {
   return accepted
 }
 
-type YieldBlock = { type?: string; id?: string; name?: string; input?: unknown; text?: string }
+type YieldBlock = { type?: string; id?: string; name?: string; input?: unknown; text?: string; phase?: string }
 
-function acceptedYieldOf(response: readonly Message[], results: readonly Message[]): { input: unknown; said: string } | null {
+type YieldRoad = Pick<(typeof ROAD_TOOL_RULES)[keyof typeof ROAD_TOOL_RULES], 'ownWords' | 'settlesOnCall'>
+
+function acceptedYieldOf(response: readonly Message[], results: readonly Message[], road: YieldRoad): { input: unknown; said: string } | null {
   const blocksOf = (rows: readonly Message[]): YieldBlock[] => rows.flatMap(message => (message.type === 'assistant' && Array.isArray(message.message.content) ? (message.message.content as YieldBlock[]) : []))
   const calls = blocksOf(response).filter(block => block.type === 'tool_use')
   const call = calls[0]
   if (calls.length !== 1 || call === undefined || call.name !== STRUCTURED_OUTPUT_TOOL_NAME || call.id === undefined || !acceptedYieldIds(results).has(call.id)) return null
-  const own = blocksOf(response.filter(message => message.type === 'assistant' && message.roadNote !== true))
-  return { input: call.input, said: own.flatMap(block => (block.type === 'text' && typeof block.text === 'string' && block.text.trim() !== '' ? [block.text] : [])).join('\n') }
+  const own = blocksOf(response.filter(message => message.type === 'assistant' && message.roadNote !== true)).filter(block => block.type === 'text' && road.ownWords(block))
+  return { input: call.input, said: own.flatMap(block => (typeof block.text === 'string' && block.text.trim() !== '' ? [block.text] : [])).join('\n') }
 }
 
 function summaryOf(contract: Pick<StructuredContract, 'source'>, input: unknown): string {
   return contract.source === 'built-in' && isCrewmateOutcome(input) ? input.summary.trim() : ''
 }
 
-export function settledAnswerField(contract: Pick<StructuredContract, 'source'> | undefined, repair: { turns: number }, heard?: (words: string) => void): { settledAnswer?: (response: readonly Message[], results: readonly Message[]) => string | undefined } {
-  if (contract === undefined) return {}
+export function settledAnswerField(contract: Pick<StructuredContract, 'source'> | undefined, repair: { turns: number }, model: string, heard?: (words: string) => void): { settledAnswer?: (response: readonly Message[], results: readonly Message[]) => string | undefined } {
+  const road = ROAD_TOOL_RULES[routeOfModel(model)]
+  if (contract === undefined || !road.settlesOnCall()) return {}
   return {
     settledAnswer: (response, results) => {
-      const found = acceptedYieldOf(response, results)
+      const found = acceptedYieldOf(response, results, road)
       if (found === null) return undefined
       const words = found.said !== '' ? found.said : summaryOf(contract, found.input)
       if (words !== '') heard?.(words)
@@ -134,9 +138,9 @@ export function settledAnswerField(contract: Pick<StructuredContract, 'source'> 
   }
 }
 
-export function settledSummaryOf(messages: readonly Message[], contract: Pick<StructuredContract, 'source'>): string | undefined {
+export function settledSummaryOf(messages: readonly Message[], contract: Pick<StructuredContract, 'source'>, model: string): string | undefined {
   const final = responsesOf(messages).at(-1)
-  const found = final === undefined ? null : acceptedYieldOf(final, messages)
+  const found = final === undefined ? null : acceptedYieldOf(final, messages, ROAD_TOOL_RULES[routeOfModel(model)])
   const summary = found === null || found.said !== '' ? '' : summaryOf(contract, found.input)
   return summary !== '' ? summary : undefined
 }
@@ -172,6 +176,10 @@ export function saidTextOf(messages: readonly Message[], contract: Pick<Structur
   const declared = contract?.source === 'built-in' && isCrewmateOutcome(data) ? data : undefined
   const prose = [...carried, ...closing].join('\n') || (declared?.summary ?? '')
   return [prose, declared?.summary ?? '', ...(declared?.findings ?? []), ...(declared?.unresolved ?? []), declared?.recommendedNextAction ?? ''].filter(Boolean).join('\n')
+}
+
+export function ownWordsOn(model: string | undefined, block: { phase?: string }): boolean {
+  return model === undefined || ROAD_TOOL_RULES[routeOfModel(model)].ownWords(block)
 }
 
 export function isRepairText(text: string): boolean {
