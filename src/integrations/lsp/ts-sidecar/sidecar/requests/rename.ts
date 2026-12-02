@@ -13,8 +13,8 @@ export function willRenameFilesRequest(params: unknown, requireState: RequireSta
     const newFile = st.normalize(fromUri(f.newUri))
     const project = st.projectFor(oldFile)
     const changes = project.service.getEditsForFileRename(
-      oldFile,
-      newFile,
+      oldFile.replaceAll('\\', '/'),
+      newFile.replaceAll('\\', '/'),
       FORMAT_OPTIONS,
       {},
     )
