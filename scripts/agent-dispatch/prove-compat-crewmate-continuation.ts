@@ -87,7 +87,7 @@ if (childAt !== -1) {
       const launch = await child('launch')
       const resumed = await child('resume')
       const bodies = f.captures.slice(before).map(row => row.body)
-      check('launch and fresh-process resume use the inherited endpoint and exact model', bodies.length === 2 && bodies.every(body => body.model === f.model) && launch.metadata?.model === model && resumed.metadata?.model === model)
+      check('launch and fresh-process resume use the inherited endpoint and exact model', bodies.length === 6 && bodies.every(body => body.model === f.model) && launch.metadata?.model === model && resumed.metadata?.model === model)
       check('enabled thinking and the exact budget survive a parent that now disables it', JSON.stringify(launch.metadata?.thinkingConfig) === JSON.stringify(thinking) && JSON.stringify(resumed.metadata?.thinkingConfig) === JSON.stringify(thinking))
       check('the original resolved max effort survives the new low default', launch.metadata?.effort === 'max' && resumed.metadata?.effort === 'max')
       check('every served effort remains max, never none or low', dialect === 'lmstudio' || bodies.every(body => (body.reasoning_effort ?? body.chat_template_kwargs?.reasoning_effort) === 'max'), bodies.map(body => body.reasoning_effort ?? body.chat_template_kwargs?.reasoning_effort))
