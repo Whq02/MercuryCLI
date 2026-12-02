@@ -154,7 +154,7 @@ export function fileLeasesCheck(): CheckSpec {
       return {
         status: 'ok',
         evidence: held === null || held.leases === 0 ? 'no lease held in this project' : `${held.leases} lease(s), ${held.holders} holder(s) in ${held.file}`,
-        detail: 'A lease is enforced in every write tool and in a shell command that shows or names the path. A write a program computes while it runs (an encoded command, a build tool, a path worked out at run time) is not stopped on this build, and a lease does not reach a process that was already running when it was taken: an isolated worktree keeps it in the lane’s own tree, and the fold refuses a lane whose change reaches outside its leases.',
+        detail: 'A lease is enforced in every write tool and in a shell command that shows or names the path. A write a program computes while it runs (an encoded command, a build tool, a path worked out at run time) is not stopped on this build, nor is one a Godot or Unity editor or an outside MCP server makes when a tool asks it to, and a lease does not reach a process that was already running when it was taken: an isolated worktree keeps it in the lane’s own tree, and the fold refuses a lane whose change reaches outside its leases.',
       }
     },
   }
