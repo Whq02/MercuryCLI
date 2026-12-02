@@ -169,7 +169,7 @@ try {
     const fires = firesOf(by[key]!)
     return fires.length === 1 && fires[0]!.answer === words && fires[0]!.again === false
   }
-  const SETTLED: Array<[string, string]> = [['settle', 'SETTLE-REPORT-WORDS'], ['rounds', 'ROUNDS-REPORT-WORDS'], ['summary', 'SUMMARY-IS-THE-REPORT'], ['explicitsaid', 'EXPLICIT-REPORT-WORDS'], ['explicitsilent', 'EXPLICIT-CLOSING-WORDS'], ['refused', 'REFUSED-THEN-FIXED-WORDS'], ['beside', 'BESIDE-CLOSING-WORDS'], ['twocalls', 'TWOCALLS-FINAL-WORDS'], ['background', 'BACKGROUND-REPORT-WORDS']]
+  const SETTLED: Array<[string, string]> = [['settle', 'SETTLE-REPORT-WORDS'], ['rounds', 'ROUNDS-REPORT-WORDS'], ['summary', 'SUMMARY-IS-THE-REPORT'], ['explicitsaid', 'EXPLICIT-REPORT-WORDS'], ['explicitsilent', 'EXPLICIT-CLOSING-WORDS'], ['refused', 'REFUSED-THEN-FIXED-WORDS'], ['beside', 'BESIDE-REPORT-WORDS\nBESIDE-CLOSING-WORDS'], ['twocalls', 'TWOCALLS-FINAL-WORDS'], ['background', 'BACKGROUND-REPORT-WORDS']]
   const misfired = SETTLED.filter(([key, words]) => !once(key, words))
   check('turn.answer is asked exactly once for each helper, with exactly its report as the answer and as a first asking', misfired.length === 0, misfired.map(([key, words]) => `${key} wanted one asking with ${JSON.stringify(words)} and got ${shown(firesOf(by[key]!))}`).join('; '))
   const blocked = childBodies(by.blocked!)
