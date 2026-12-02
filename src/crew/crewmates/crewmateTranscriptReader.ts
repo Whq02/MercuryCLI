@@ -141,6 +141,7 @@ type RawEntry = {
   type?: unknown
   timestamp?: unknown
   isApiErrorMessage?: unknown
+  roadNote?: unknown
   message?: {
     id?: unknown
     role?: unknown
@@ -300,7 +301,7 @@ export async function readCrewmateTranscript(
         if (startsWithApiErrorPrefix(t)) apiError = true
         if (t.trim().length > 0) {
           spoke = true
-          if (!apiError) response.words.push(t)
+          if (!apiError && e.roadNote !== true) response.words.push(t)
           if (!apiError && !repairing) finalText = t
         }
       }

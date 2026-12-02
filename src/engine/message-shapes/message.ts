@@ -133,6 +133,7 @@ export type AssistantMessage = {
   retracted?: true
   research?: unknown
   refusedToolCalls?: RefusedToolCall[]
+  roadNote?: true
   reasoningOnly?: boolean
   effortAdjusted?: EffortAdjustedV1
   effort?: EffortStampV1

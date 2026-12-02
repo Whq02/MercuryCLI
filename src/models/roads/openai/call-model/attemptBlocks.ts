@@ -168,7 +168,10 @@ export function openAttemptBlocks(ctx: OpenaiAttemptCtx) {
       { type: 'text', text: note, citations: null },
       [{ type: 'text_delta', text: note }],
       { type: 'text', text: '', citations: null },
-      decorate,
+      message => {
+        message.roadNote = true
+        decorate?.(message)
+      },
     )
   }
   let leadingNotesEmitted = false

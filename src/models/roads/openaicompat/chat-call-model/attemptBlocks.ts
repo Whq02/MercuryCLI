@@ -211,6 +211,9 @@ export function openCompatBlocks(ctx: CompatAttemptCtx, requestStartedAtMs: numb
         { type: 'text', text: note, citations: null },
         [{ type: 'text_delta', text: note }],
         { type: 'text', text: '', citations: null },
+        message => {
+          message.roadNote = true
+        },
       )
     }
   }

@@ -857,7 +857,7 @@ export async function* runCrewmate(
         querySource,
         ...(effectiveMaxTurns !== undefined ? { maxTurns: effectiveMaxTurns } : {}),
         deps: wrappedDeps,
-        ...settledAnswerField(params.structuredOutputSpec, repair),
+        ...settledAnswerField(params.structuredOutputSpec, repair, words => { crewmateRun.answer = words }),
       }
       const turnStream = toolUseContext.startTurn(turnParams)
       const settled = settledSidechainMessages(turnStream, observeProgress)
