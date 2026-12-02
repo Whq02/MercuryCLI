@@ -28,7 +28,7 @@ usage                   │ │ credits: not reported by the provider           
                         │ │ works too).                                                                              │ │
                         │ │                                                                                          │ │
                         │ │                                                                                          │ │
-                        │ │ ↓ 22 more · OpenRouter · Gemini · Moonshot · DeepSeek · xAI · Meta · Custom endpoint · … │ │
+                        │ │ ↓ 23 more · OpenRouter · Gemini · Moonshot · DeepSeek · xAI · Meta · Custom endpoint · … │ │
                         │ │                                                                                          │ │
                         │ │ ↑↓ scroll · pgup/pgdn page · esc or click outside closes                                 │ │
                         │ ╰──────────────────────────────────────────────────────────────────────────────────────────╯ │
