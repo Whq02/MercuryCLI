@@ -81,6 +81,21 @@ const offWords = runCopyeditVerb('off')
 check('off turns Copyedit off', !session.copyeditOn() && /off/i.test(offWords), offWords)
 check('no Copyedit tool in the roster', !roster().some(candidate => candidate.name === 'Copyedit'))
 
+section('typed in a session, the words run through the slash-command door and answer in the transcript')
+const { processSlashCommand } = await import('../../src/engine/user-input/processSlashCommand.tsx')
+const typed = async (line: string): Promise<string> => {
+  const context = { options: { commands: builtinCommands(), isNonInteractiveSession: true } }
+  const rows = (await processSlashCommand(line, [], [], context as never, () => {})).messages as Array<{ type: string; content?: unknown; message?: { content?: unknown } }>
+  return rows.map(row => (typeof row.content === 'string' ? row.content : typeof row.message?.content === 'string' ? row.message.content : '')).join('\n')
+}
+const typedOn = await typed('/copyedit use fixture-humanizer')
+check('/copyedit use <engine> turns Copyedit on and says so', session.copyeditOn() && typedOn.includes(`Copyedit is on with ${row.label}`), typedOn)
+check('/copyedit status answers with the engine', (await typed('/copyedit status')).includes(row.label))
+const typedOff = await typed('/copyedit off')
+check('/copyedit off turns it off and says so', !session.copyeditOn() && typedOff.includes('Copyedit is off'), typedOff)
+const bare = await typed('/copyedit')
+check('bare /copyedit where there is no screen to open answers with the words it takes', !session.copyeditOn() && bare.includes('usage: /copyedit use <engine>|off|status'), bare)
+
 section('the switch belongs to the session: a second process of the same session finds it on, and off removes its file')
 const { copyeditSwitchOf } = session
 const { getSessionId } = await import('../../src/boot/process-state/processState.ts')

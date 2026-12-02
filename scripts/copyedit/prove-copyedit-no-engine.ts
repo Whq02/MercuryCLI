@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { proofHome } from '../lib/hermetic.ts'
 import { join } from 'node:path'
-import { DRAFT, MAC_48, fixtureRow, oneSentence, placeInBank, reporter, scriptedHost } from './fixtures/world.ts'
+import { DRAFT, MAC_48, fixtureRow, oneSentence, placeInBank, reporter, scriptedHost, dispatch } from './fixtures/world.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
@@ -15,14 +15,9 @@ const { installCopyeditFile } = await import('../../src/tools/copyedit/engines/l
 
 const bank = join(proofHome, 'bank')
 const row = { ...fixtureRow('fixture-humanizer', HUMANIZER_RECIPE), needsBuild: 11335 }
-const context = { abortController: new AbortController() } as never
 const refusal = async (): Promise<string> => {
-  try {
-    await CopyeditTool.call({ text: DRAFT }, context, (async () => ({ behavior: 'allow' })) as never, {} as never)
-    return ''
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error)
-  }
+  const result = await dispatch(CopyeditTool, { text: DRAFT })
+  return result.refused ? result.told : ''
 }
 const tells = (label: string, words: string, pattern: RegExp): void => {
   check(`${label}: the error is one sentence`, oneSentence(words), words)
