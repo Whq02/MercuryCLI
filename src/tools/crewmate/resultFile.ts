@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import type { SchemaMode } from '../../crew/agents/agentDefinition.js'
 import type { CrewPayload } from '../../crew/payloads/contracts.js'
 import { isFsInaccessible } from '../../platform/errors/errors.js'
+import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
 import { durableAtomicPublish } from '../../platform/substrate/durablePublish.js'
 import type { AgentId } from '../../sessions/transcripts/ids.js'
@@ -20,10 +21,11 @@ export type CrewmateResultFile = {
   status: ResultStatus
   data?: unknown
   issues?: string
+  acceptedAt?: string
   contract?: { source: ContractSource; mode: SchemaMode }
   road: { route: string; model: string; strictArguments: boolean; unconstrainedWhy?: string }
   repair: { turns: number; finalTurn?: RepairFinalTurn }
-  run: { ended: RunEnd }
+  run: { ended: RunEnd; yielded: ResultStatus; issues?: string }
   payloads: CrewPayload[]
   settledAt: string
 }
@@ -49,6 +51,14 @@ export async function readCrewmateResultFile(agentId: AgentId): Promise<Crewmate
   const parsed: unknown = JSON.parse(content)
   if (!isRecord(parsed) || parsed.schema !== 1 || !STATUSES.includes(parsed.status as ResultStatus)) return null
   return parsed as CrewmateResultFile
+}
+
+type AcceptedOutcome = Required<Pick<CrewmateResultFile, 'status' | 'acceptedAt'>> & Pick<CrewmateResultFile, 'data'>
+
+export async function acceptedOutcomeOf(agentId: AgentId): Promise<AcceptedOutcome | null> {
+  const file = await readCrewmateResultFile(agentId).catch(passedOverAs(null))
+  if (file === null || (file.status !== 'valid' && file.status !== 'repaired')) return null
+  return { status: file.status, data: file.data, acceptedAt: file.acceptedAt ?? file.settledAt }
 }
 
 export async function amendCrewmateResultPayloads(agentId: AgentId, payloads: CrewPayload[]): Promise<void> {

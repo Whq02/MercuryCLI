@@ -8,7 +8,7 @@ import { errorMessage } from '../../../platform/errors/errors.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../../kit/names/structuredOutput.js'
 import type { StructuredContract } from '../../structured-output/contract.js'
 import { refusalRetryRowOf } from '../refusalRetry.js'
-import { writeCrewmateResultFile, type RepairFinalTurn, type RunEnd } from '../resultFile.js'
+import { acceptedOutcomeOf, writeCrewmateResultFile, type RepairFinalTurn, type RunEnd } from '../resultFile.js'
 import { REPAIR_TURNS, repairOwed, repairRowOf, saidTextOf, settleStructuredYield } from '../structuredResult.js'
 import type { ToolPermissionContext } from '../../kit/tool.js'
 import type { CrewmateRun } from './watch.js'
@@ -71,20 +71,26 @@ export async function publishCrewmateResult(args: {
   const { agentId, contract, repair } = args
   const settled = settleStructuredYield(args.runRows)
   const payloads = await settleObservedPayloads(agentId, { text: saidTextOf(args.runRows, contract), permission: args.permission })
+  const settledAt = new Date().toISOString()
   try {
+    const accepted = settled.status === 'valid' || settled.status === 'repaired'
+    const kept = accepted ? null : await acceptedOutcomeOf(agentId)
     await writeCrewmateResultFile(agentId, {
       schema: 1,
       agentId,
       agentType: args.agentType,
-      status: settled.status,
-      ...(settled.data !== undefined ? { data: settled.data } : {}),
-      ...(settled.issues !== undefined ? { issues: settled.issues } : {}),
+      ...(kept ?? {
+        status: settled.status,
+        ...(settled.data !== undefined ? { data: settled.data } : {}),
+        ...(settled.issues !== undefined ? { issues: settled.issues } : {}),
+        ...(accepted ? { acceptedAt: settledAt } : {}),
+      }),
       ...(contract !== undefined ? { contract: { source: contract.source, mode: contract.mode } } : {}),
       road: { route: routeOfModel(args.model), model: args.model, ...(contract !== undefined ? strictArgumentsOf(routeOfModel(args.model), { model: args.model, schema: contract.schema }) : { strictArguments: false }) },
       repair: { turns: repair.turns, ...(repair.finalTurn !== undefined ? { finalTurn: repair.finalTurn } : {}) },
-      run: { ended: args.ended },
+      run: { ended: args.ended, yielded: settled.status, ...(kept !== null && settled.issues !== undefined ? { issues: settled.issues } : {}) },
       payloads,
-      settledAt: new Date().toISOString(),
+      settledAt,
     })
   } catch (error) {
     logForDebugging(`runAgent: the result file of crewmate ${agentId} could not be written: ${errorMessage(error)}`, { level: 'error' })
