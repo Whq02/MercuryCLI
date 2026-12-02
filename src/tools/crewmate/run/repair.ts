@@ -95,7 +95,7 @@ export async function publishCrewmateResult(args: {
 }): Promise<void> {
   const { agentId, contract, repair } = args
   const settled = settleStructuredYield(args.runRows)
-  const payloads = await settleObservedPayloads(agentId, { text: saidTextOf(args.runRows, contract), permission: args.permission })
+  const payloads = await settleObservedPayloads(agentId, { text: saidTextOf(args.runRows, contract, args.model), permission: args.permission })
   const settledAt = new Date().toISOString()
   try {
     const accepted = settled.status === 'valid' || settled.status === 'repaired'

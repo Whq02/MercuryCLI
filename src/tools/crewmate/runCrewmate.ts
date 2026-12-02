@@ -49,7 +49,7 @@ import { AbortError, errorMessage } from '../../platform/errors/errors.js'
 import { createUserMessage } from '../../engine/messages/messages.js'
 import { isFoldBoundaryMessage } from '../../engine/message-shapes/systemMessages.js'
 import { followUpRowOf, publishCrewmateResult, strictToolField, type RepairLedger } from './run/repair.js'
-import { ownTextOf, settledAnswerField } from './structuredResult.js'
+import { ownTextOf, repairTurnAfter, sendsOn, settledAnswerField } from './structuredResult.js'
 import type { StructuredContract } from '../structured-output/contract.js'
 import { getCrewmateModel } from '../../models/catalogue/crewmateModel.js'
 import { readCatalogueIfPending } from '../../models/roads/catalogueOnDemand.js'
@@ -848,6 +848,15 @@ export async function* runCrewmate(
     const brandedSystemPrompt = asSystemPrompt(systemPrompt)
     const retriedRefusals = new Set<string>()
     let stoppedEarly = false
+    const turnWords = { repairing: preparedMessages.reduce(repairTurnAfter, false), wrote: false }
+    const stepWords = (row: Message): void => {
+      if (sendsOn(row)) turnWords.wrote = false
+      turnWords.repairing = repairTurnAfter(turnWords.repairing, row)
+    }
+    const heard = (said: string): void => {
+      crewmateRun.answer = said
+      turnWords.wrote = true
+    }
 
     for (;;) {
       const turnParams: TurnParams = {
@@ -860,7 +869,7 @@ export async function* runCrewmate(
         querySource,
         ...(effectiveMaxTurns !== undefined ? { maxTurns: effectiveMaxTurns } : {}),
         deps: wrappedDeps,
-        ...settledAnswerField(params.structuredOutputSpec, repair, resolvedAgentModel, words => { crewmateRun.answer = words }),
+        ...settledAnswerField(params.structuredOutputSpec, resolvedAgentModel, { repairing: () => turnWords.repairing, wrote: () => turnWords.wrote, heard }),
       }
       const turnStream = toolUseContext.startTurn(turnParams)
       const settled = settledSidechainMessages(turnStream, observeProgress)
@@ -874,6 +883,7 @@ export async function* runCrewmate(
           if (message.type === 'attachment') {
             lastRecordedUuid = await landCrewmateTranscriptRows([message], agentId, lastRecordedUuid)
             conversationRows.push(message)
+            stepWords(message)
             yield message
             if (message.attachment.type === 'max_turns_reached' || message.attachment.type === 'loop_stopped') {
               if (message.attachment.type === 'max_turns_reached') {
@@ -890,10 +900,15 @@ export async function* runCrewmate(
           }
           if (!recordableRow(message)) continue
           lastRecordedUuid = await landCrewmateTranscriptRows([message], agentId, lastRecordedUuid)
-          if (message.type !== 'progress') conversationRows.push(message)
+          if (message.type !== 'progress') {
+            conversationRows.push(message)
+            stepWords(message)
+          }
           if (message.type === 'assistant') {
             lastAssistant = message
             recordAssistantStats(crewmateRun, message)
+            const said = ownTextOf(message)
+            if (said !== '' && !turnWords.repairing) heard(said)
           }
           yield message
         }
@@ -908,6 +923,7 @@ export async function* runCrewmate(
       if (followUp === null) break
       lastRecordedUuid = await landCrewmateTranscriptRows([followUp], agentId, lastRecordedUuid)
       runRows.push(followUp)
+      stepWords(followUp)
       yield followUp
       currentMessages = [...historyFromLatestFoldBoundary(conversationRows), followUp]
     }
@@ -967,7 +983,6 @@ function recordAssistantStats(
   crewmateRun: {
     usage: typeof EMPTY_USAGE
     steps: number
-    answer: string | undefined
   },
   message: AssistantMessage,
 ): void {
@@ -975,10 +990,6 @@ function recordAssistantStats(
   const msgUsage = message.message.usage
   if (msgUsage !== undefined) {
     crewmateRun.usage = accumulateUsage(crewmateRun.usage, updateUsage(EMPTY_USAGE, msgUsage))
-  }
-  const text = ownTextOf(message)
-  if (text !== '') {
-    crewmateRun.answer = text
   }
 }
 

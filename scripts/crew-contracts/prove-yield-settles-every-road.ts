@@ -178,7 +178,7 @@ async function decide(rows: AssistantMessage[], model: string, source: 'built-in
   const planted = await t.plantReply({ tools: [{ name: TOOL, result: 'Structured output provided successfully' }], script: [f.yields(...rows)] })
   try {
     let answer: string | undefined
-    const settle = settledAnswerField({ source }, { turns: 0 }, model).settledAnswer
+    const settle = settledAnswerField({ source }, model).settledAnswer
     ;(planted.run.params as Row).settledAnswer = (response: never, results: never): string | undefined => {
       answer = settle?.(response, results)
       return answer

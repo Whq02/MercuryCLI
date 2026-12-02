@@ -11,7 +11,7 @@ import { getTokenCountFromUsage } from '../../engine/context-window/tokenUsage.j
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../../tools/kit/names/structuredOutput.js'
 import { crewmateOutcomeOf } from '../../tools/structured-output/crewmateOutcome.js'
-import { isRepairText, ownWordsOn, yieldAnswerOf } from '../../tools/crewmate/structuredResult.js'
+import { ownWordsOn, repairTurnAfter, sendsOn, yieldAnswerOf } from '../../tools/crewmate/structuredResult.js'
 
 export const PROMPT_CAP_CHARS = 8_000
 export const ACTIVITY_LAST_N = 40
@@ -125,19 +125,19 @@ function toolResultText(content: unknown): string {
 
 type ResponseView = { id: string | undefined; calls: Array<{ id: string | undefined; name: string; input: unknown }>; texts: string[]; own: boolean }
 
-function answersAYield(response: ResponseView | null, results: readonly unknown[], accepted: boolean): boolean {
+function answersAYield(response: ResponseView | null, results: readonly unknown[]): boolean {
   return results.some(b => {
     const block = b && typeof b === 'object' ? (b as Record<string, unknown>) : undefined
-    if (block === undefined || block.type !== 'tool_result' || (accepted && block.is_error === true)) return false
+    if (block === undefined || block.type !== 'tool_result' || block.is_error === true) return false
     return response !== null && response.calls.some(call => call.name === STRUCTURED_OUTPUT_TOOL_NAME && call.id !== undefined && call.id === block.tool_use_id)
   })
 }
 
-function yieldWordsOf(response: ResponseView | null, results: readonly unknown[], repairing: boolean): string | null {
+function yieldWordsOf(response: ResponseView | null, results: readonly unknown[]): { words: string; summary: string } | null {
   const call = response !== null && response.calls.length === 1 ? response.calls[0] : undefined
-  if (response === null || call === undefined || !answersAYield(response, results, true)) return null
-  const words = yieldAnswerOf({ texts: response.texts, own: response.own, summary: crewmateOutcomeOf(call.input)?.summary.trim() ?? '' }).join('\n')
-  return words !== '' || repairing ? words : null
+  if (response === null || call === undefined || !answersAYield(response, results)) return null
+  const summary = crewmateOutcomeOf(call.input)?.summary.trim() ?? ''
+  return { words: yieldAnswerOf({ texts: response.texts, own: response.own, summary }).join('\n'), summary }
 }
 
 type RawEntry = {
@@ -198,18 +198,17 @@ export async function readCrewmateTranscript(
   const seenToolUseIds = new Set<string>()
   let end: CrewmateTranscriptEnd = OPEN_END
   let repairing = false
+  let wrote = false
   let response: ResponseView | null = null
 
   for (const e of entries) {
+    if (sendsOn(e)) wrote = false
+    repairing = repairTurnAfter(repairing, e)
     const msg = e.message
     const content = msg?.content
     if (e.type === 'user') {
       end = OPEN_END
-      const asked = typeof content === 'string' ? [content] : Array.isArray(content) ? content.flatMap(b => (b && typeof b === 'object' && (b as Record<string, unknown>).type === 'text' ? [String((b as Record<string, unknown>).text ?? '')] : [])) : []
-      if (asked.some(isRepairText)) repairing = true
-      else if (asked.some(text => text.trim() !== '')) repairing = false
-      const yielded = Array.isArray(content) ? yieldWordsOf(response, content, repairing) : null
-      const closesRepair = repairing && Array.isArray(content) && answersAYield(response, content, false)
+      const yielded = Array.isArray(content) ? yieldWordsOf(response, content) : null
       response = null
       const cutOf = (text: string): void => {
         const cut = turnCutOfText(text)
@@ -246,16 +245,18 @@ export async function readCrewmateTranscript(
           }
         }
       }
-      if (yielded !== null && end === OPEN_END) {
+      const said = yielded === null ? '' : repairing ? (wrote ? '' : yielded.summary) : yielded.words
+      if (yielded !== null && (said !== '' || repairing) && end === OPEN_END) {
         end = COMPLETED_END
-        if (!repairing && yielded !== '') finalText = yielded
+        if (said !== '') {
+          finalText = said
+          wrote = true
+        }
       }
-      if (closesRepair) repairing = false
       continue
     }
     if (e.type === 'attachment' && e.attachment?.type === 'queued_command') {
       end = OPEN_END
-      repairing = false
       response = null
       continue
     }
@@ -317,7 +318,10 @@ export async function readCrewmateTranscript(
             response.texts.push(t)
             if (ownWordsOn(model, block)) response.own = true
           }
-          if (!apiError && !repairing) finalText = t
+          if (!apiError && !repairing) {
+            finalText = t
+            wrote = true
+          }
         }
       }
     }

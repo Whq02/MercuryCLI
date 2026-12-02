@@ -87,7 +87,7 @@ import { proseForCaller } from '../../crew/agent-results/normalize.js'
 import { CREWMATE_TOOL_NAME, MERCURY_SCOUT_AGENT_TYPE } from '../kit/names/crewmate.js'
 import type { AgentDefinition, SchemaMode } from '../../crew/agents/agentDefinition.js'
 import type { ContractSource } from '../structured-output/contract.js'
-import { declaredOutcomeOf, settleStructuredYield, settledAnswerOf, structuredBlockShown, structuredFactsOf, structuredResultBlock, withoutRepairTurns, yieldReplyText } from './structuredResult.js'
+import { declaredOutcomeOf, reportOf, responsesOf, settleStructuredYield, structuredBlockShown, structuredFactsOf, structuredResultBlock, withoutRepairTurns } from './structuredResult.js'
 import type { RunEnd } from './resultFile.js'
 import type { OutcomeStatus } from '../../engine/rows/vocabulary.js'
 import type { CrewmateOutcome } from '../structured-output/crewmateOutcome.js'
@@ -296,24 +296,13 @@ export const PROMOTED_NARRATION_NOTE =
 
 const SETTLED_STOP_REASONS: ReadonlySet<string> = new Set(['end_turn', 'stop_sequence'])
 
+function stamped(messages: Message[]): { messages: Message[]; stopReason: string | null } {
+  const last = messages.findLast(message => message.type === 'assistant' && typeof message.message.stop_reason === 'string')
+  return { messages, stopReason: last?.type === 'assistant' ? (last.message.stop_reason ?? null) : null }
+}
+
 export function finalResponseOf(messages: readonly Message[]): { messages: Message[]; stopReason: string | null } {
-  const run: Message[] = []
-  let stopReason: string | null = null
-  let id: string | undefined
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i]!
-    if (message.type !== 'assistant') {
-      if (run.length > 0 && message.type === 'user') break
-      continue
-    }
-    const messageId = typeof message.message.id === 'string' && message.message.id !== '' ? message.message.id : undefined
-    if (run.length > 0 && (id === undefined || messageId !== id)) break
-    id = messageId
-    run.unshift(message)
-    if (stopReason === null && typeof message.message.stop_reason === 'string') stopReason = message.message.stop_reason
-    if (messageId === undefined) break
-  }
-  return { messages: run, stopReason }
+  return stamped(responsesOf(messages).at(-1) ?? [])
 }
 
 export function stoppedPartWay(response: { messages: readonly Message[]; stopReason: string | null }): boolean {
@@ -383,18 +372,6 @@ const EMPTY_USAGE: CrewmateToolResult['usage'] = {
   cache_creation: null,
 }
 
-function textBlocksOf(message: Message | undefined): { type: 'text'; text: string }[] {
-  if (!message || message.type !== 'assistant') return []
-  const content = message.message.content
-  if (!Array.isArray(content)) return []
-  return content
-    .filter(
-      (block): block is Extract<typeof block, { type: 'text' }> =>
-        block.type === 'text',
-    )
-    .map(block => ({ type: 'text' as const, text: block.text }))
-}
-
 type StructuredSpec = { mode: SchemaMode; source: ContractSource }
 
 export function finalizeCrewmateTool(
@@ -427,37 +404,9 @@ export function finalizeCrewmateTool(
     outcome.reason === 'loop-stopped' &&
     (loopStoppedRecordOf(report)?.cycle ?? []).join() === 'reply'
 
-  const finalResponse = outcome.status === 'completed' ? finalResponseOf(report) : null
-  let content = chantStopped
-    ? []
-    : finalResponse !== null
-      ? finalResponse.messages.flatMap(message => textBlocksOf(message)).filter(block => block.text.trim() !== '')
-      : textBlocksOf(
-          outcome.status === 'failed' ? lastReal : anchor,
-        ).filter(block => block.text.trim() !== '')
-
-  let promotedNarration = false
-  const settledAnswer = finalResponse !== null && !chantStopped && metadata.structuredSpec !== undefined ? settledAnswerOf(report, metadata.structuredSpec, metadata.resolvedAgentModel) : undefined
-  if (settledAnswer !== undefined) content = settledAnswer.map(text => ({ type: 'text' as const, text }))
-  if (content.length === 0 && !chantStopped) {
-    for (let i = report.length - 1; i >= 0; i--) {
-      const message = report[i]!
-      if (message.type !== 'assistant') continue
-      if (isSyntheticApiErrorMessage(message)) continue
-      const blocks = textBlocksOf(message).filter(
-        block => block.text.trim() !== '',
-      )
-      if (blocks.length > 0) {
-        content = blocks
-        promotedNarration = finalResponse === null || stoppedPartWay(finalResponse)
-        break
-      }
-    }
-  }
-  if (finalResponse !== null && !chantStopped) {
-    const carried = yieldReplyText(report).filter(text => !content.some(block => block.text === text))
-    content = [...carried.map(text => ({ type: 'text' as const, text })), ...content]
-  }
+  const said = chantStopped ? null : reportOf(messages, metadata.structuredSpec, metadata.resolvedAgentModel, outcome.status === 'completed')
+  const content = (said?.blocks ?? []).map(text => ({ type: 'text' as const, text }))
+  const promotedNarration = said !== null && said.narrated && stoppedPartWay(stamped(said.final))
 
   const finalOutcome: CrewmateTerminalOutcome =
     outcome.status === 'completed'

@@ -206,17 +206,23 @@ const proseOf = (scene: typeof KEPT, text: string): ScriptedTurn => ({ kind: 'te
 const SILENT = sceneOf('silent')
 const FILLER = sceneOf('filler')
 const CORRECTED = sceneOf('corrected')
+const PLAINARM = sceneOf('plainarm')
+const WORDLESS = sceneOf('wordless')
 const REPAIRED: Array<typeof KEPT & { child: ScriptedTurn[] }> = [
   { ...SILENT, child: [readFirst(SILENT), proseOf(SILENT, 'SILENT-REPORT-WORDS'), { ...call('e5-silent-yield', outcome('SILENT-SUMMARY-OF-THE-CALL')), whenSaid: SILENT.brief } as ScriptedTurn, proseOf(SILENT, 'SILENT-SPARE-PROSE')] },
   { ...FILLER, child: [readFirst(FILLER), proseOf(FILLER, 'FILLER-REPORT-WORDS'), { ...call('e5-filler-yield', outcome('FILLER-SUMMARY-OF-THE-CALL'), 'FILLER-BESIDE-THE-REPAIR-CALL'), whenSaid: FILLER.brief } as ScriptedTurn, proseOf(FILLER, 'FILLER-SPARE-PROSE')] },
   { ...CORRECTED, child: [readFirst(CORRECTED), proseOf(CORRECTED, 'CORRECTED-REPORT-WORDS'), { ...call('e5-corrected-bad', { ...outcome('CORRECTED-FIRST-TRY'), outcome: 'finished' }), whenSaid: CORRECTED.brief } as ScriptedTurn, { ...call('e5-corrected-yield', outcome('CORRECTED-SUMMARY-OF-THE-CALL'), 'CORRECTED-AFTER-THE-REFUSAL'), whenSaid: CORRECTED.brief } as ScriptedTurn, proseOf(CORRECTED, 'CORRECTED-SPARE-PROSE')] },
+  { ...PLAINARM, child: [readFirst(PLAINARM), proseOf(PLAINARM, 'PLAINARM-REPORT-WORDS'), proseOf(PLAINARM, 'PLAINARM-ON-THE-REPAIR-TURN'), { ...call('e5-plainarm-yield', outcome('PLAINARM-SUMMARY-OF-THE-CALL')), whenSaid: PLAINARM.brief } as ScriptedTurn, proseOf(PLAINARM, 'PLAINARM-SPARE-PROSE')] },
 ]
+const WORDLESS_CHILD: ScriptedTurn[] = [readFirst(WORDLESS), proseOf(WORDLESS, ''), { ...call('e5-wordless-yield', outcome('WORDLESS-SUMMARY-BLOCKME')), whenSaid: WORDLESS.brief } as ScriptedTurn, proseOf(WORDLESS, 'WORDLESS-REPORT-AFTER-THE-BLOCK'), proseOf(WORDLESS, 'WORDLESS-SPARE-PROSE')]
 const kept = await makeWorld('crew-yield-edges-kept', [
   ...Array.from({ length: 5 }, () => ({ kind: 'text' as const, text: 'MISS-PROSE-AND-NO-CALL', whenSaid: MISS.brief })),
   ...Array.from({ length: 3 }, (_, at) => [{ ...call(`e5-bad-yield-${at}`, { wrong: at }), whenSaid: BAD.brief } as ScriptedTurn, { kind: 'text' as const, text: 'BAD-PROSE-AFTER-A-REFUSED-CALL', whenSaid: BAD.brief }]).flat(),
   ...Array.from({ length: 3 }, () => ({ kind: 'text' as const, text: 'BAD-SPARE-PROSE', whenSaid: BAD.brief })),
   ...REPAIRED.flatMap(scene => scene.child),
+  ...WORDLESS_CHILD,
   ...REPAIRED.flatMap(scene => leadTurnsOf(scene, {})),
+  ...leadTurnsOf(WORDLESS, {}),
   ...leadTurnsOf(MISS, { output_schema: ANSWER_SCHEMA }),
   ...leadTurnsOf(BAD, { output_schema: ANSWER_SCHEMA, model: FORCING_MODEL }),
   { ...call('e5-kept-yield', outcome('KEPT-FIRST-OUTCOME'), 'KEPT-FIRST-REPORT'), whenSaid: KEPT.brief } as ScriptedTurn,
@@ -229,7 +235,8 @@ const kept = await makeWorld('crew-yield-edges-kept', [
   ...Array.from({ length: 12 }, () => ({ kind: 'text' as const, text: 'FIXTURE-SPARE-TURN' })),
 ], { repairAsks: 'script' })
 const keptHooks = join(kept.dir, 'hooks.jsonl')
-writeFileSync(join(kept.config, 'settings.json'), JSON.stringify({ events: { hooks: Object.fromEntries(['turn.answer', 'turn.end', 'crewmate.end'].map(event => [event, [{ name: `${event} log`, run: `payload="$(cat)"; printf '%s %s\\n' '${event}' "$payload" >> '${keptHooks}'` }]])) } }))
+const blockOnce = `; case "$payload" in *BLOCKME*) if [ ! -e '${join(kept.dir, 'blocked-once')}' ]; then : > '${join(kept.dir, 'blocked-once')}'; echo 'WORDLESS-HOOK-WORDS' >&2; exit 2; fi;; esac`
+writeFileSync(join(kept.config, 'settings.json'), JSON.stringify({ events: { hooks: Object.fromEntries(['turn.answer', 'turn.end', 'crewmate.end'].map(event => [event, [{ name: `${event} log`, run: `payload="$(cat)"; printf '%s %s\\n' '${event}' "$payload" >> '${keptHooks}'${event === 'turn.answer' ? blockOnce : ''}` }]])) } }))
 const keptSession = bootLead(kept, ['--sovereign', '--session-id', randomUUID()], ['Crewmate', 'ResumeCrewmate'])
 try {
   type Kept = { status?: unknown; data?: Record<string, unknown>; issues?: unknown; acceptedAt?: unknown; settledAt?: unknown; repair?: { turns?: unknown; finalTurn?: { forced?: unknown; why?: unknown } }; run?: { ended?: unknown; yielded?: unknown; issues?: unknown } }
@@ -273,14 +280,21 @@ try {
   type Fire = { answer?: unknown; again?: unknown }
   const firesOf = (event: string, mark: string): Fire[] => (existsSync(keptHooks) ? readFileSync(keptHooks, 'utf8').split('\n') : []).filter(line => line.startsWith(`${event} `) && line.includes(mark)).map(line => JSON.parse(line.slice(event.length + 1)) as Fire)
   const shownFires = (fires: Fire[]): string => JSON.stringify(fires.map(fire => ({ answer: fire.answer, again: fire.again })))
-  for (const [scene, mark, report, requests] of [[SILENT, 'SILENT-', 'SILENT-REPORT-WORDS', 3], [FILLER, 'FILLER-', 'FILLER-REPORT-WORDS', 3], [CORRECTED, 'CORRECTED-', 'CORRECTED-REPORT-WORDS', 4]] as const) {
+  for (const [scene, mark, report, requests] of [[SILENT, 'SILENT-', 'SILENT-REPORT-WORDS', 3], [FILLER, 'FILLER-', 'FILLER-REPORT-WORDS', 3], [CORRECTED, 'CORRECTED-', 'CORRECTED-REPORT-WORDS', 4], [PLAINARM, 'PLAINARM-', 'PLAINARM-REPORT-WORDS', 4]] as const) {
     const made = childBodies(kept, { opening: scene.brief, parent: scene.parent })
     const handed = toolResultOf(kept, `${scene.name}-launch`)
     const asked = firesOf('turn.answer', mark)
-    check(`${scene.name}: the caller is handed the report written before the ask and nothing written on the repair turn`, made.length === requests && fileOf(scene)?.status === 'repaired' && handed?.isError === false && handed.text.includes(report) && !/BESIDE-THE-REPAIR-CALL|AFTER-THE-REFUSAL/.test(handed.text), `the helper made ${made.length} request(s); file status ${String(fileOf(scene)?.status)}; result: ${JSON.stringify(handed)?.slice(0, 400)} — ${RULE}`)
+    check(`${scene.name}: the caller is handed the report written before the ask and nothing written on the repair turn`, made.length === requests && fileOf(scene)?.status === 'repaired' && handed?.isError === false && handed.text.includes(report) && !/BESIDE-THE-REPAIR-CALL|AFTER-THE-REFUSAL|ON-THE-REPAIR-TURN/.test(handed.text), `the helper made ${made.length} request(s); file status ${String(fileOf(scene)?.status)}; result: ${JSON.stringify(handed)?.slice(0, 400)} — ${RULE}`)
     check(`${scene.name}: turn.answer is asked once, with that report`, asked.length === 1 && asked[0]!.answer === report && asked[0]!.again === false, `${shownFires(asked)} — ${RULE}`)
     check(`${scene.name}: turn.end and crewmate.end carry that report as the answer`, ['turn.end', 'crewmate.end'].every(event => firesOf(event, mark).length === 1 && firesOf(event, mark)[0]!.answer === report), `turn.end ${shownFires(firesOf('turn.end', mark))}; crewmate.end ${shownFires(firesOf('crewmate.end', mark))} — ${RULE}`)
   }
+  keptSession.submit(WORDLESS.parent)
+  await keptSession.waitFor('the lead saw the run of wordless', () => keptSession.stdout().includes(`${WORDLESS.name}-PARENT-SAW-ONE`))
+  const wordlessMade = childBodies(kept, { opening: WORDLESS.brief, parent: WORDLESS.parent })
+  const wordlessHanded = toolResultOf(kept, `${WORDLESS.name}-launch`)
+  const wordlessAsked = firesOf('turn.answer', 'WORDLESS-')
+  check('wordless: a run that wrote nothing before the ask is asked once, with the accepted outcome\'s summary', wordlessMade.length === 4 && wordlessAsked[0]?.answer === 'WORDLESS-SUMMARY-BLOCKME' && wordlessAsked[0].again === false && wordlessAsked.filter(fire => fire.answer === 'WORDLESS-SUMMARY-BLOCKME').length === 1, `the helper made ${wordlessMade.length} request(s); ${shownFires(wordlessAsked)} — ${RULE}`)
+  check('wordless: a hook that blocks that answer sends the helper on, and the reply after it is the report the caller, turn.answer, turn.end and crewmate.end all carry', wordlessAsked.length === 2 && wordlessAsked[1]!.answer === 'WORDLESS-REPORT-AFTER-THE-BLOCK' && wordlessAsked[1]!.again === true && wordlessHanded?.isError === false && wordlessHanded.text.includes('WORDLESS-REPORT-AFTER-THE-BLOCK') && ['turn.end', 'crewmate.end'].every(event => firesOf(event, 'WORDLESS-').length === 1 && firesOf(event, 'WORDLESS-')[0]!.answer === 'WORDLESS-REPORT-AFTER-THE-BLOCK'), `${shownFires(wordlessAsked)}; turn.end ${shownFires(firesOf('turn.end', 'WORDLESS-'))}; crewmate.end ${shownFires(firesOf('crewmate.end', 'WORDLESS-'))}; result: ${JSON.stringify(wordlessHanded)?.slice(0, 300)} — ${RULE}`)
   console.log('\n── a later run that ends with no accepted call keeps the last accepted outcome ──')
   for (const scene of [KEPT, KEPTX]) {
     keptSession.submit(scene.parent)
@@ -361,8 +375,8 @@ console.log('\n── a road-minted note is not the helper\'s words ──')
   }
   const note = (id: string): Message => row(id, { type: 'text', text: 'Groq model list unavailable — using the dated pins; the provider decides access.', citations: null }, { roadNote: true })
   const accepted = (id: string): Message => createUserMessage({ content: [{ type: 'tool_result', tool_use_id: id, content: 'Structured output provided successfully' }] as never }) as Message
-  const explicit = settledAnswerField({ source: 'dispatch' }, { turns: 0 }, 'claude-opus-4-6').settledAnswer!
-  const builtIn = settledAnswerField({ source: 'built-in' }, { turns: 0 }, 'claude-opus-4-6').settledAnswer!
+  const explicit = settledAnswerField({ source: 'dispatch' }, 'claude-opus-4-6').settledAnswer!
+  const builtIn = settledAnswerField({ source: 'built-in' }, 'claude-opus-4-6').settledAnswer!
   const silent = [note('n1'), row('n1', { type: 'tool_use', id: 'n1-yield', name: TOOL, input: { answer: 'silent' } })]
   check('an explicit-schema helper whose call stands beside a road note alone is not settled: its closing request is made', explicit(silent, [accepted('n1-yield')]) === undefined, `the answer was ${JSON.stringify(explicit(silent, [accepted('n1-yield')]))}`)
   const summarised = [note('n2'), row('n2', { type: 'tool_use', id: 'n2-yield', name: TOOL, input: outcome('NOTE-ROW-SUMMARY') })]
@@ -373,8 +387,8 @@ console.log('\n── a road-minted note is not the helper\'s words ──')
 
   console.log('\n── text a provider labels commentary is not the report ──')
   const OPENAI = 'gpt-5.2'
-  const openExplicit = settledAnswerField({ source: 'dispatch' }, { turns: 0 }, OPENAI).settledAnswer!
-  const openBuiltIn = settledAnswerField({ source: 'built-in' }, { turns: 0 }, OPENAI).settledAnswer!
+  const openExplicit = settledAnswerField({ source: 'dispatch' }, OPENAI).settledAnswer!
+  const openBuiltIn = settledAnswerField({ source: 'built-in' }, OPENAI).settledAnswer!
   const commentary = (id: string): Message => row(id, { type: 'text', text: 'COMMENTARY-BESIDE-THE-CALL', citations: null, phase: 'commentary' })
   const commentedExplicit = [commentary('c1'), row('c1', { type: 'tool_use', id: 'c1-yield', name: TOOL, input: { answer: 'beside commentary' } })]
   check('on the OpenAI road an explicit-schema call beside commentary alone is not settled: its closing request is made', openExplicit(commentedExplicit, [accepted('c1-yield')]) === undefined, `the answer was ${JSON.stringify(openExplicit(commentedExplicit, [accepted('c1-yield')]))} — the road table (src/models/roads/toolRules.ts) says which text is a response's own words`)
@@ -404,12 +418,31 @@ console.log('\n── a road-minted note is not the helper\'s words ──')
   console.log('\n── a road that can carry a later message only inside the call\'s result does not settle on a call ──')
   for (const name of ['GOOGLE_API_KEY', 'GEMINI_API_KEY']) delete process.env[name]
   writeFileSync(join(proofHome, '.gemini-auth.json'), JSON.stringify({ version: 1, preferredSource: 'plan', plan: { tokens: { accessToken: 'ya29.plan-fixture', refreshToken: '1//refresh-fixture', accessTokenExpiresAtMs: Date.now() + 3_600_000 }, projectId: 'project-fixture-123', tier: { paid: { id: 'g1-ultra-tier', name: 'Google AI Ultra' } }, tierReadAtMs: Date.now() } }))
-  const planLaunch = settledAnswerField({ source: 'built-in' }, { turns: 0 }, 'gemini-3-pro').settledAnswer
+  const planLaunch = settledAnswerField({ source: 'built-in' }, 'gemini-3-pro').settledAnswer
   const worded = (id: string): Message[] => [row(id, { type: 'text', text: 'PLAN-ROAD-WORDS', citations: null }), row(id, { type: 'tool_use', id: `${id}-yield`, name: TOOL, input: outcome('PLAN-ROAD-SUMMARY') })]
   check('on the Gemini plan road no helper settles on its call: the closing request is paid', planLaunch !== undefined && planLaunch(worded('g1'), [accepted('g1-yield')]) === undefined, `${planLaunch === undefined ? 'the field is not set, so a response another road answers could never settle' : `the answer was ${JSON.stringify(planLaunch(worded('g1'), [accepted('g1-yield')]))}`} — the settlesOnCall cell of the gemini row in src/models/roads/toolRules.ts, read per response; ${ANSWERED}`)
   check('a response a Gemini model answered under that sign-in does not settle, whatever model launched the helper', builtIn(answeredBy('gemini-3-pro', worded('g2')), [accepted('g2-yield')]) === undefined, `the answer was ${JSON.stringify(builtIn(answeredBy('gemini-3-pro', worded('g2')), [accepted('g2-yield')]))} — ${ANSWERED}`)
   check('a response a Claude model answered settles under a Gemini plan launch', planLaunch?.(answeredBy('claude-opus-4-6', worded('g3')), [accepted('g3-yield')]) === 'PLAN-ROAD-WORDS', `the answer was ${JSON.stringify(planLaunch?.(answeredBy('claude-opus-4-6', worded('g3')), [accepted('g3-yield')]))} — ${ANSWERED}`)
   check('the same sign-in changes nothing for another road', builtIn(worded('g4'), [accepted('g4-yield')]) === 'PLAN-ROAD-WORDS')
+
+  console.log('\n── on a repair turn the settle asks nothing new ──')
+  const ASKED = 'settledAnswerField in src/tools/crewmate/structuredResult.ts: while the run says it is on a repair turn the settle answers the empty string (the loop settles and asks no turn.answer, src/engine/turn-entry/stopHooks.ts) and hears nothing; when nothing was written before the ask it answers the built-in outcome\'s summary, once; answerStands tells the plain-reply arm (src/engine/loop/turn/noToolReply.ts) the same'
+  const heardWords: string[] = []
+  const state = { repairing: true, wrote: true }
+  const onRepair = settledAnswerField({ source: 'built-in' }, 'claude-opus-4-6', { repairing: () => state.repairing, wrote: () => state.wrote, heard: words => { heardWords.push(words); state.wrote = true } })
+  const filler = [row('r1', { type: 'text', text: 'FILLER-BESIDE-THE-CALL', citations: null }), row('r1', { type: 'tool_use', id: 'r1-yield', name: TOOL, input: outcome('REPAIR-TURN-SUMMARY') })]
+  const onRepairSaid = onRepair.settledAnswer!(filler, [accepted('r1-yield')])
+  check('a call on a repair turn settles with no words, whatever stands beside it, and moves no answer', onRepairSaid === '' && heardWords.length === 0 && onRepair.answerStands!() === true, `${JSON.stringify(onRepairSaid)}; heard ${JSON.stringify(heardWords)} — ${ASKED}`)
+  state.wrote = false
+  const firstAsking = onRepair.settledAnswer!(filler, [accepted('r1-yield')])
+  const secondAsking = onRepair.settledAnswer!(filler, [accepted('r1-yield')])
+  check('with nothing written before the ask the built-in outcome\'s summary is the answer, asked once', firstAsking === 'REPAIR-TURN-SUMMARY' && secondAsking === '' && heardWords.join() === 'REPAIR-TURN-SUMMARY', `${JSON.stringify([firstAsking, secondAsking])}; heard ${JSON.stringify(heardWords)} — ${ASKED}`)
+  const ownSchema = settledAnswerField({ source: 'dispatch' }, 'claude-opus-4-6', { repairing: () => true, wrote: () => false, heard: words => { heardWords.push(words) } })
+  const ownSaid = ownSchema.settledAnswer!([row('r2', { type: 'text', text: 'FILLER', citations: null }), row('r2', { type: 'tool_use', id: 'r2-yield', name: TOOL, input: { answer: 'x' } })], [accepted('r2-yield')])
+  check('a caller\'s schema has no summary: its repair-turn call settles with no words', ownSaid === '' && heardWords.length === 1, `${JSON.stringify(ownSaid)}; heard ${JSON.stringify(heardWords)} — ${ASKED}`)
+  state.repairing = false
+  check('once something new has sent the helper on, the words beside a call are the answer again', onRepair.settledAnswer!(filler, [accepted('r1-yield')]) === 'FILLER-BESIDE-THE-CALL' && onRepair.answerStands!() === false, ASKED)
+  check('a helper with no contract sets neither field', Object.keys(settledAnswerField(undefined, 'claude-opus-4-6')).length === 0, ASKED)
 
   console.log('\n── a repair turn hides the report only inside its own run ──')
   const { createAttachmentMessage } = await import('../../src/engine/attachments/attachments.ts')
