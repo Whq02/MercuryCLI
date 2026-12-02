@@ -537,12 +537,13 @@ async function decideBashPermission(
   context: ToolPermissionContext,
   depth = 0,
   inheritedHasCd = false,
+  whole = true,
 ): Promise<PermissionResult> {
   const command = input.command
   const cwd = resolveShellCwd(input.cwd)
   const selfProtection = await shellSelfProtectionReason(command, false, cwd)
   if (selfProtection !== null) return { behavior: 'deny', message: selfProtection, decisionReason: { type: 'other', reason: selfProtection } }
-  const leased = depth === 0 ? await shellLeaseDenial(command, false, cwd) : null
+  const leased = depth === 0 && whole ? await shellLeaseDenial(command, false, cwd) : null
   if (leased !== null) return leased
   const hidden = hiddenCommandCharacterReason(command)
   if (hidden !== null) return { behavior: 'deny', message: hidden, decisionReason: { type: 'safetyCheck', reason: hidden, operatorOnly: true } }
@@ -609,7 +610,7 @@ async function decideBashPermission(
 
   const operator = await checkCommandOperatorPermissions(
     input,
-    segmentInput => decideBashPermission(segmentInput, context, depth, inheritedHasCd),
+    segmentInput => decideBashPermission(segmentInput, context, depth, inheritedHasCd, false),
     compoundHasCd ? identityCheckers : { ...identityCheckers, isDirectoryChange: () => false },
     astRoot,
   )

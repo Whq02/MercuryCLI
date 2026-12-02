@@ -958,7 +958,8 @@ function filesText(files: readonly string[], here: string): string | null {
 async function feedOf(stage: Stage): Promise<string | null> {
   const { simple, feeders, here } = stage
   if (feeders.length === 0) {
-    const read = filesText(simple.redirects.filter(redirect => redirect.op === '<').map(redirect => redirect.target), here)
+    const files = simple.redirects.filter(redirect => redirect.op === '<').map(redirect => redirect.target)
+    const read = files.length === 0 && simple.input === undefined ? null : filesText(files, here)
     return read === null ? null : `${simple.input ?? ''}\n${read}`
   }
   const [feeder] = feeders
@@ -1064,24 +1065,28 @@ async function stageShown(stage: Stage): Promise<void> {
   for (const [at, found] of layers.entries()) {
     const inFind = found.wrappers.includes('find')
     const inXargs = found.wrappers.includes('xargs')
-    if (found.program === 'xargs' && !inXargs) xargs = xargsRead(found.argv.slice(0, found.argv.length - (layers[at + 1]?.argv.length ?? 0)))
+    const feeds = found.program === 'xargs' && !inXargs
+    const own = feeds ? found.argv.slice(0, found.argv.length - (layers[at + 1]?.argv.length ?? 0)) : found.argv
+    if (feeds) xargs = xargsRead(own)
     if (found.program === 'find' && !inFind && !inXargs) {
       finder = findShown(stage, found)
       continue
     }
     if (!inFind && !inXargs) {
-      await layerShown(stage, found)
+      await layerShown(stage, feeds ? { ...found, argv: own } : found)
       continue
     }
     const token = inFind ? '{}' : xargs?.token
+    const unfed = token === undefined ? { ...found, argv: [...found.argv, UNREAD_PART] } : { ...found, argv: found.argv.map(word => word.split(token).join(UNREAD_PART)) }
     const reached = [...(inFind ? finder?.roots ?? [] : []), ...(inXargs ? feederPaths(stage.feeders, stage.here) : [])]
     if (!binds(stage) && !reached.some(leasesMayBind)) {
-      await layerShown(stage, token === undefined ? found : { ...found, argv: found.argv.filter(word => !word.includes(token)) })
+      await layerShown(stage, unfed)
       continue
     }
     const items = inFind && inXargs ? null : inFind ? (finder === undefined ? null : matchesOf(stage, finder)) : await fedItems(stage, xargs)
     if (items === null) {
       unless(stage, reached, found.argv, 'written')
+      await layerShown(stage, unfed)
       continue
     }
     if (SHELLS.test(found.program)) unless(stage, items.map(item => path.resolve(stage.here, item)), found.argv, 'written')
