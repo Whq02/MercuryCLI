@@ -122,18 +122,19 @@ export type SymbolChangeFact = {
   previousName?: string
   previousSignature?: string
 }
-export type ChangedFileFact = { path: string; sha256: string | null; symbols: readonly SymbolChangeFact[] }
+export type ChangedFileFact = { path: string; sha256: string | null; since?: string; symbols: readonly SymbolChangeFact[] }
 type SymbolDeltaFact = { receipts: readonly string[]; base: string | null; files: readonly ChangedFileFact[] }
 
 export function observedChangedSymbols(delta: SymbolDeltaFact): ObservedPayload<'changed_symbols'> | null {
   if (delta.files.length === 0 || delta.receipts.length === 0) return null
-  const files = delta.files.slice(0, CREW_PAYLOAD_BOUNDS.files).map(file => ({ path: file.path, sha256: file.sha256, symbols: file.symbols.slice(0, CREW_PAYLOAD_BOUNDS.symbolsPerFile), omitted: Math.max(0, file.symbols.length - CREW_PAYLOAD_BOUNDS.symbolsPerFile) }))
+  const files = delta.files.slice(0, CREW_PAYLOAD_BOUNDS.files).map(file => ({ path: file.path, sha256: file.sha256, since: file.since, symbols: file.symbols.slice(0, CREW_PAYLOAD_BOUNDS.symbolsPerFile), omitted: Math.max(0, file.symbols.length - CREW_PAYLOAD_BOUNDS.symbolsPerFile) }))
   let omittedFiles = delta.files.length - files.length
   const build = (): ObservedPayload<'changed_symbols'> => stamp('changed_symbols', delta.receipts.slice(-CREW_PAYLOAD_BOUNDS.sources).map(id => `mercury://receipt/${id}`), {
     ...(delta.base !== null && /^[a-f0-9]{7,64}$/.test(delta.base) ? { base: delta.base } : {}),
     files: files.map(file => ({
       path: file.path,
       sha256: file.sha256,
+      ...(file.since === undefined ? {} : { since: file.since }),
       symbols: file.symbols.map(entry => ({
         name: clip(entry.name, 200),
         kind: entry.kind,
