@@ -7,7 +7,7 @@ import { UNITY_BRIDGE_DIGEST, UNITY_BRIDGE_FILES } from './bridgeFiles.generated
 import { probeLoopbackPortReachable } from '../../platform/network/loopbackReachable.js'
 import { getUnityBridgeClient, unityBridgeHint } from './bridgeClient.js'
 import { ensureUnityBridgeToken, readUnityBridgeToken, unityBridgeTokenPath } from './bridgeToken.js'
-import { assertLeaseAllowsWrite } from '../../crew/leases/door.js'
+import { writeUnderLease } from '../../crew/leases/door.js'
 
 const PACKAGE_DIR = path.join('Packages', 'com.mercury.unity-bridge')
 const SETTINGS_REL = path.join('ProjectSettings', 'MercuryUnityBridge.json')
@@ -57,24 +57,26 @@ export function applyUnityBridgeInstall(projectRoot: string): string {
     return 'the bridge bundle is empty (a dev build before regen-bridge ran) — run: node scripts/unity-bridge/regen-bridge.mjs and rebuild'
   }
   const packageRoot = path.join(projectRoot, PACKAGE_DIR)
-  assertLeaseAllowsWrite(projectRoot, [`${PACKAGE_DIR}${path.sep}`, SETTINGS_REL, unityBridgeTokenPath(projectRoot)])
-  for (const f of UNITY_BRIDGE_FILES) {
-    const target = path.join(packageRoot, f.path)
-    mkdirSync(path.dirname(target), { recursive: true })
-    writeFileSync(target, f.content)
-  }
   const port = unityBridgePort()
   const settingsFile = path.join(projectRoot, SETTINGS_REL)
-  let portNote = ''
-  if (port !== UNITY_BRIDGE_DEFAULT_PORT) {
-    mkdirSync(path.dirname(settingsFile), { recursive: true })
-    writeFileSync(settingsFile, JSON.stringify({ port }) + '\n')
-    portNote = `; ${SETTINGS_REL} set to ${port} (matches MERCURY_UNITY_BRIDGE_PORT)`
-  } else if (existsSync(settingsFile)) {
-    rmSync(settingsFile, { force: true })
-    portNote = `; ${SETTINGS_REL} removed (both halves on the default ${UNITY_BRIDGE_DEFAULT_PORT})`
-  }
-  ensureUnityBridgeToken(projectRoot)
+  const portNote = writeUnderLease([`${packageRoot}${path.sep}`, settingsFile, unityBridgeTokenPath(projectRoot)], () => {
+    for (const f of UNITY_BRIDGE_FILES) {
+      const target = path.join(packageRoot, f.path)
+      mkdirSync(path.dirname(target), { recursive: true })
+      writeFileSync(target, f.content)
+    }
+    let note = ''
+    if (port !== UNITY_BRIDGE_DEFAULT_PORT) {
+      mkdirSync(path.dirname(settingsFile), { recursive: true })
+      writeFileSync(settingsFile, JSON.stringify({ port }) + '\n')
+      note = `; ${SETTINGS_REL} set to ${port} (matches MERCURY_UNITY_BRIDGE_PORT)`
+    } else if (existsSync(settingsFile)) {
+      rmSync(settingsFile, { force: true })
+      note = `; ${SETTINGS_REL} removed (both halves on the default ${UNITY_BRIDGE_DEFAULT_PORT})`
+    }
+    ensureUnityBridgeToken(projectRoot)
+    return note
+  })
   return [
     `installed ${UNITY_BRIDGE_FILES.length} package files under ${PACKAGE_DIR}/ (bundle ${UNITY_BRIDGE_DIGEST.slice(0, 12)}…; embedded package — no manifest entry needed)`,
     `session token ready (${path.join('Library', 'mercury-unity-bridge-token')})${portNote}`,
@@ -85,13 +87,14 @@ export function applyUnityBridgeInstall(projectRoot: string): string {
 export function applyUnityBridgeUninstall(projectRoot: string): string {
   const packageRoot = path.join(projectRoot, PACKAGE_DIR)
   const existed = existsSync(packageRoot)
-  assertLeaseAllowsWrite(projectRoot, [`${PACKAGE_DIR}${path.sep}`, `${PACKAGE_DIR}.meta`, SETTINGS_REL, unityBridgeTokenPath(projectRoot)])
-  rmSync(packageRoot, { recursive: true, force: true })
-  rmSync(packageRoot + '.meta', { force: true })
-  rmSync(unityBridgeTokenPath(projectRoot), { force: true })
   const settingsFile = path.join(projectRoot, SETTINGS_REL)
   const hadSettings = existsSync(settingsFile)
-  rmSync(settingsFile, { force: true })
+  writeUnderLease([`${packageRoot}${path.sep}`, `${packageRoot}.meta`, settingsFile, unityBridgeTokenPath(projectRoot)], () => {
+    rmSync(packageRoot, { recursive: true, force: true })
+    rmSync(packageRoot + '.meta', { force: true })
+    rmSync(unityBridgeTokenPath(projectRoot), { force: true })
+    rmSync(settingsFile, { force: true })
+  })
   const settingsNote = hadSettings ? ', port-alignment file removed' : ''
   return existed
     ? `com.mercury.unity-bridge removed: package files deleted, token file removed${settingsNote} — the editor drops the compiled assembly on its next refresh`

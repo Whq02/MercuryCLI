@@ -914,7 +914,7 @@ function settleRow(
     if (after.row === null) throw new Error(`The row of "${target.table}" could not be read back after the write.`)
     return { applied, after }
   })
-  const { applied, after } = tx()
+  const { applied, after } = writeUnderLease([target.hostPath], tx)
   const address = rowAddressAfter(target, state.matchColumn, after.row!)
   recordWritten(context, target, address.keys, after.text, after.identity ?? undefined)
   const evidence = applied.inserted
@@ -937,7 +937,7 @@ async function deleteSqliteRow(
   try {
     return await withSqliteRow(target, async (db, state) => {
       let others = 0
-      const deleted = db.transaction(() => {
+      const deleted = writeUnderLease([target.hostPath], db.transaction(() => {
         context.abortController.signal.throwIfAborted()
         const fresh = readSqliteRowState(db, target.hostPath, target.table, target.selector)
         if (fresh.schema !== state.schema || fresh.identity !== state.identity || (expected && (fresh.schema !== expected.schema || fresh.identity !== expected.identity))) throw new Error(modifiedSinceReadMessage())
@@ -956,7 +956,7 @@ async function deleteSqliteRow(
         others = changed() - before - 1
         if (readSqliteRowState(db, target.hostPath, target.table, target.selector).row !== null) throw new Error(`The row of "${target.table}" is still present after deletion; rolled back.`)
         return true
-      })()
+      }))
       for (const key of cacheKeys(context.readFileState)) {
         if (key === rowPath || (key.startsWith(`${target.hostPath}:${target.table}/`) && context.readFileState.get(key)?.content === state.text)) context.readFileState.delete(key)
       }

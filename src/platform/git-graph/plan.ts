@@ -14,7 +14,7 @@ import type { GitPlan, GitPlanGroup, GitPlanState } from './contracts.js'
 import { git, gitStatus, hunkId, isGitRepo } from './observe.js'
 import { gitArgs, gitFilterSkipMessages } from '../git/spawnArgs.js'
 import { passedOver } from '../errors/passedOver.js'
-import { leaseRefusalFor } from '../../crew/leases/door.js'
+import { LeaseRefusedError, leaseRefusalFor, writeUnderLease } from '../../crew/leases/door.js'
 
 const PLAN_RING = 16
 
@@ -595,6 +595,7 @@ export function resolveConflict(
   }
   const leased = leaseRefusalFor(root, [path])
   if (leased !== null) return { state: 'refused', reason: `${leased.message} Nothing written` }
+  const target = (require('node:path') as typeof import('node:path')).join(root, path)
   try {
     if ('take' in resolution && (resolution.take === 'base' || resolution.take === 'both')) {
       const { closeSync, openSync, readSync, writeSync } = require('node:fs') as typeof import('node:fs')
@@ -625,32 +626,35 @@ export function resolveConflict(
           })
           if (leads[0] === leads[1] && (width === 4 ? ['0000feff', 'fffe0000'] : ['feff', 'fffe']).includes(leads[0]!)) repeated = width
         }
-        const out = openSync(join(root, path), 'w')
-        try {
-          const piece = Buffer.allocUnsafe(1 << 20)
-          for (const side of sides) {
-            const from = openSync(side.file, 'r')
-            try {
-              if (side.n === 3 && repeated) readSync(from, piece, 0, repeated, null)
-              for (let read = readSync(from, piece, 0, piece.length, null); read > 0; read = readSync(from, piece, 0, piece.length, null)) {
-                for (let done = 0; done < read; ) done += writeSync(out, piece, done, read - done)
+        writeUnderLease([target], () => {
+          const out = openSync(target, 'w')
+          try {
+            const piece = Buffer.allocUnsafe(1 << 20)
+            for (const side of sides) {
+              const from = openSync(side.file, 'r')
+              try {
+                if (side.n === 3 && repeated) readSync(from, piece, 0, repeated, null)
+                for (let read = readSync(from, piece, 0, piece.length, null); read > 0; read = readSync(from, piece, 0, piece.length, null)) {
+                  for (let done = 0; done < read; ) done += writeSync(out, piece, done, read - done)
+                }
+              } finally {
+                closeSync(from)
               }
-            } finally {
-              closeSync(from)
             }
+          } finally {
+            closeSync(out)
           }
-        } finally {
-          closeSync(out)
-        }
+        })
       } finally {
         for (const side of sides) rmSync(side.file, { force: true })
       }
     } else if ('take' in resolution) {
-      git(root, ['checkout', resolution.take === 'ours' ? '--ours' : '--theirs', '--', path])
+      const side = resolution.take === 'ours' ? '--ours' : '--theirs'
+      writeUnderLease([target], () => git(root, ['checkout', side, '--', path]))
     } else {
       const { writeFileSync } = require('node:fs') as typeof import('node:fs')
-      const { join } = require('node:path') as typeof import('node:path')
-      writeFileSync(join(root, path), resolution.content)
+      const content = resolution.content
+      writeUnderLease([target], () => writeFileSync(target, content))
     }
     git(root, ['add', '--', path])
     const ev = recordCanonicalEvidence({
@@ -662,6 +666,7 @@ export function resolveConflict(
     })
     return { state: 'ok', detail: [`resolved '${path}' — staged; evidence mercury://evidence/${ev.id}`, ...gitFilterSkipMessages(root)].join('\n') }
   } catch (err) {
+    if (err instanceof LeaseRefusedError) return { state: 'refused', reason: `${err.message} Nothing written` }
     return { state: 'refused', reason: `resolve failed: ${(err as Error).message.slice(0, 200)}` }
   }
 }
