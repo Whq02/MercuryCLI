@@ -32,121 +32,117 @@ const verifiedTrees = (rig: FoldRig): Set<string> => new Set(rig.verifyRuns().fi
 const gitAs = (rig: FoldRig, args: string): string => `git -C ${shPath(rig.root)} -c user.name=proof -c user.email=proof@example.invalid ${args}`
 
 try {
-  console.log('\n── the fold at the head of the queue dies while others wait ──')
-  {
-    const rig = rigFor('dead-head')
-    const lanes = ['doomed', 'second', 'third'].map(name => rig.lane(name, { [`lanes/${name}.txt`]: `committed by ${name}\n` }))
-    writeFileSync(rig.hookPath, `while [ ! -f ${shPath(join(rig.scratch, 'release'))} ]; do sleep 0.02; done\n`)
-    const head = rig.fold(lanes[0]!, { fault: 'fold-cas@doomed:kill' })
-    for (let waited = 0; rig.verifyRuns().length === 0 && waited < 20_000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20))
-    const notified = new Set<string>()
-    const behind = [
-      rig.fold(lanes[1]!, { onWaiting: () => { notified.add('second') } }),
-      rig.fold(lanes[2]!, { onWaiting: () => { notified.add('third') } }),
-    ]
-    for (let waited = 0; (await door.foldQueueRows(rig.root)).length < 3 && waited < 30_000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20))
-    for (let waited = 0; notified.size < 2 && waited < 5_000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20))
-    writeFileSync(join(rig.scratch, 'release'), '')
-    const [doomed, second, third] = await Promise.all([head, ...behind])
-    check('the two lanes queued behind the doomed one while it verified', second!.waiting.length > 0 && third!.waiting.length > 0, `waiting rows: ${second!.waiting.length} and ${third!.waiting.length}`)
-    check('the doomed process is killed mid-publish and the two behind it still land', doomed!.signal === 'SIGKILL' && second!.verdict?.status === 'landed' && third!.verdict?.status === 'landed', `doomed: signal ${doomed!.signal}; second: ${JSON.stringify(second!.verdict)} ${second!.stderr.slice(-200)}; third: ${JSON.stringify(third!.verdict)} ${third!.stderr.slice(-200)}`)
-    const landedAt = rig.head()
-    check('the target is a verified tree, its checkout is clean and unlocked, and both survivors are on it', verifiedTrees(rig).has(rig.treeOf(landedAt)) && rig.status() === '' && !existsSync(join(rig.root, '.git', 'index.lock')) && ['second', 'third'].every(name => rig.gitOk(rig.root, 'cat-file', '-e', `${landedAt}:lanes/${name}.txt`)), `tree ${rig.treeOf(landedAt)}; verified ${[...verifiedTrees(rig)].join(' ')}; status ${JSON.stringify(rig.status())}; lock ${existsSync(join(rig.root, '.git', 'index.lock'))}`)
-    const again = await rig.fold(lanes[0]!)
-    check('the dead lane lost nothing: folding it again lands it on top', again.verdict?.status === 'landed' && rig.gitOk(rig.root, 'cat-file', '-e', `${rig.head()}:lanes/doomed.txt`) && rig.status() === '' && rig.laneBranches().length === 0, `${JSON.stringify(again.verdict)}; lane branches ${rig.laneBranches().join(', ')}`)
-  }
-
-  console.log('\n── one lane folded by two processes at once ──')
-  {
-    const rig = rigFor('twice')
-    const lane = rig.lane('twin', { 'lanes/twin.txt': 'committed\n' }, { 'lanes/twin-loose.txt': 'uncommitted\n' })
-    const base = rig.head()
-    const racing = rig.race([lane, lane])
-    await racing.ready
-    racing.go()
-    const [one, two] = await racing.runs
-    const head = rig.head()
-    check('both answer, the lane is on the target once, and nothing is left half-done', one!.verdict !== null && two!.verdict !== null && [one, two].some(run => run!.verdict?.status === 'landed') && rig.gitOk(rig.root, 'cat-file', '-e', `${head}:lanes/twin-loose.txt`) && Number(rig.git(rig.root, 'rev-list', '--count', `${base}..${head}`)) <= 2 && rig.status() === '' && !existsSync(join(rig.root, '.git', 'index.lock')) && rig.laneBranches().length === 0, `${JSON.stringify(one!.verdict)} | ${JSON.stringify(two!.verdict)}; commits added: ${rig.git(rig.root, 'rev-list', '--count', `${base}..${head}`)}; status ${JSON.stringify(rig.status())}; lane branches ${rig.laneBranches().join(', ')}`)
-  }
-
-  console.log('\n── a lane id met a second time ──')
-  {
-    const rig = rigFor('reused-id')
-    const first = rig.lane('dup', { 'lanes/first-dup.txt': 'the first lane named dup\n', 'planted-red': 'fails verify\n' })
-    const aside = await rig.fold(first)
-    check('the first lane named dup is set aside on mercury/lane/dup', aside.verdict?.status === 'set_aside' && rig.laneBranches().includes('mercury/lane/dup'), JSON.stringify(aside.verdict))
-    rig.git(rig.root, 'worktree', 'remove', '--force', first.path)
-    rig.git(rig.root, 'update-ref', '-d', 'refs/heads/lane-dup')
-    const second = rig.lane('dup', { 'lanes/second-dup.txt': 'another lane, same name\n' })
-    const landed = await rig.fold(second)
-    check('a new lane with the same name lands', landed.verdict?.status === 'landed' && rig.gitOk(rig.root, 'cat-file', '-e', `${rig.head()}:lanes/second-dup.txt`) && !rig.gitOk(rig.root, 'cat-file', '-e', `${rig.head()}:planted-red`), JSON.stringify(landed.verdict))
-    check('and every commit of the first lane is still reachable from a branch', first.commits.every(commit => rig.git(rig.root, 'branch', '--all', '--contains', commit) !== ''), `branches: ${rig.git(rig.root, 'branch', '--all', '--format=%(refname:short)').replaceAll('\n', ' ')}`)
-  }
-
-  console.log('\n── what the verify command leaves behind ──')
-  {
-    const rig = rigFor('debris-green')
-    const lane = rig.lane('builder', { 'lanes/builder.txt': 'committed\n' })
-    writeFileSync(rig.hookPath, "mkdir -p build && printf 'built\\n' > build/out.txt && printf 'verify scribbled here\\n' >> app.txt\n")
-    const run = await rig.fold(lane)
-    const head = rig.head()
-    check('a green lane lands as it was captured: nothing verify wrote is in the published commit or the target checkout', run.verdict?.status === 'landed' && !rig.gitOk(rig.root, 'cat-file', '-e', `${head}:build/out.txt`) && rig.git(rig.root, 'show', `${head}:app.txt`) === 'base' && readFileSync(join(rig.root, 'app.txt'), 'utf8') === 'base\n' && !existsSync(join(rig.root, 'build/out.txt')) && rig.status() === '', `${JSON.stringify(run.verdict)}; app.txt on the target: ${JSON.stringify(rig.git(rig.root, 'show', `${head}:app.txt`))}; status ${JSON.stringify(rig.status())}`)
-  }
-  {
-    const rig = rigFor('debris-red')
-    const lane = rig.lane('breaker', { 'lanes/breaker.txt': 'committed\n', 'planted-red': 'fails verify\n' }, { 'lanes/breaker-loose.txt': 'uncommitted\n' })
-    writeFileSync(rig.hookPath, "printf 'verify scribbled here\\n' >> app.txt\n")
-    const run = await rig.fold(lane)
-    check('a red lane\'s worktree gets its tracked files back as the lane left them, and the rescue branch holds none of verify\'s edits', run.verdict?.status === 'set_aside' && readFileSync(join(lane.path, 'app.txt'), 'utf8') === 'base\n' && existsSync(join(lane.path, 'lanes/breaker-loose.txt')) && rig.git(rig.root, 'show', 'mercury/lane/breaker:app.txt') === 'base', `${JSON.stringify(run.verdict)}; app.txt in the lane: ${JSON.stringify(readFileSync(join(lane.path, 'app.txt'), 'utf8'))}`)
-  }
-
-  console.log('\n── a verify command that floods its output ──')
-  {
-    const rig = rigFor('flood')
-    const lane = rig.lane('noisy', { 'lanes/noisy.txt': 'committed\n', 'planted-red': 'fails verify\n' })
-    writeFileSync(rig.hookPath, 'yes "a line of verify output that repeats" | head -c 20000000\n')
-    const run = await rig.fold(lane)
-    const tail = String(run.verdict?.verification?.outputTail ?? '')
-    check('twenty megabytes of output end in a verdict with a short tail, in seconds', run.verdict?.status === 'set_aside' && run.verdict.reason === 'verify_failed' && tail.length > 0 && tail.length <= 4096 && tail.includes('planted-red') && run.ms < 60_000, `${Math.round(run.ms)} ms; tail of ${tail.length} characters: ${JSON.stringify(tail.slice(-160))}; verdict status ${run.verdict?.status} ${run.verdict?.reason}`)
-  }
-
-  console.log('\n── the user commits to the target while verify runs ──')
-  {
-    const rig = rigFor('user-conflict')
-    const lane = rig.lane('late', { 'app.txt': 'changed by the lane\n' })
-    const onceFlag = shPath(join(rig.scratch, 'once'))
-    writeFileSync(rig.hookPath, `if [ ! -f ${onceFlag} ]; then touch ${onceFlag}; printf 'changed by the user\\n' > ${shPath(join(rig.root, 'app.txt'))}; ${gitAs(rig, 'commit -q -am "the user edits app.txt"')}; fi\n`)
-    const run = await rig.fold(lane)
-    check('a commit that conflicts with the lane blocks the fold on its second attempt and stays the target\'s head', run.verdict?.status === 'merge_blocked' && run.verdict.reason === 'conflicts' && rig.git(rig.root, 'show', `${rig.head()}:app.txt`) === 'changed by the user' && rig.status() === '' && rig.gitOk(rig.root, 'merge-base', '--is-ancestor', lane.commits[0]!, 'mercury/lane/late'), `${JSON.stringify(run.verdict)}; app.txt on the target: ${rig.git(rig.root, 'show', `${rig.head()}:app.txt`)}; status ${JSON.stringify(rig.status())}`)
-  }
-  {
-    const rig = rigFor('user-edit')
-    const lane = rig.lane('racer', { 'app.txt': 'changed by the lane\n' })
-    writeFileSync(rig.hookPath, `printf 'the user is typing\\n' > ${shPath(join(rig.root, 'app.txt'))}\n`)
-    const before = rig.head()
-    const run = await rig.fold(lane)
-    check('an uncommitted edit the user makes while verify runs refuses the publish and survives it', run.verdict?.reason === 'target_overlap' && rig.head() === before && readFileSync(join(rig.root, 'app.txt'), 'utf8') === 'the user is typing\n' && rig.laneBranches().includes('mercury/lane/racer'), `${JSON.stringify(run.verdict)}; app.txt in the checkout: ${JSON.stringify(readFileSync(join(rig.root, 'app.txt'), 'utf8'))}`)
-  }
-
-  console.log('\n── a lane with no branch, a lane that is gone, a target that is gone ──')
-  {
-    const rig = rigFor('odd-lanes')
-    const detachedPath = join(rig.scratch, 'lanes', 'detached')
-    rig.git(rig.root, 'worktree', 'add', '--quiet', '--detach', detachedPath, rig.target)
-    rig.put(detachedPath, 'lanes/detached.txt', 'committed on a detached HEAD\n')
-    rig.git(detachedPath, 'add', '--all')
-    rig.git(detachedPath, 'commit', '--quiet', '-m', 'detached work')
-    const detached = { id: 'detached', path: detachedPath, branch: '', commits: [rig.git(detachedPath, 'rev-parse', 'HEAD')], loose: [] }
-    const run = await rig.fold(detached)
-    check('a lane on a detached HEAD lands', run.verdict?.status === 'landed' && rig.gitOk(rig.root, 'cat-file', '-e', `${rig.head()}:lanes/detached.txt`) && rig.status() === '', JSON.stringify(run.verdict))
-    const gone = rig.lane('gone', { 'lanes/gone.txt': 'committed\n' })
-    removeScratch(gone.path)
-    const missing = await rig.fold(gone)
-    check('a lane whose worktree is gone is answered lane_unreadable and its branch keeps its commit', missing.verdict?.reason === 'lane_unreadable' && rig.gitOk(rig.root, 'merge-base', '--is-ancestor', gone.commits[0]!, 'lane-gone'), JSON.stringify(missing.verdict))
-    const orphan = rig.lane('orphan', { 'lanes/orphan.txt': 'committed\n' })
-    const nowhere = await rig.fold(orphan, { target: 'no-such-branch' })
-    check('a target that does not exist is answered no_target and the lane keeps its commit on its lane branch', nowhere.verdict?.reason === 'no_target' && nowhere.verdict.status !== 'landed' && rig.git(rig.root, 'branch', '--all', '--contains', orphan.commits[0]!) !== '', JSON.stringify(nowhere.verdict))
-  }
+  await Promise.all([
+    (async () => {
+      console.log('\n── the fold at the head of the queue dies while others wait ──')
+      const rig = rigFor('dead-head')
+      const lanes = ['doomed', 'second', 'third'].map(name => rig.lane(name, { [`lanes/${name}.txt`]: `committed by ${name}\n` }))
+      writeFileSync(rig.hookPath, `while [ ! -f ${shPath(join(rig.scratch, 'release'))} ]; do sleep 0.02; done\n`)
+      const head = rig.fold(lanes[0]!, { fault: 'fold-cas@doomed:kill' })
+      for (let waited = 0; rig.verifyRuns().length === 0 && waited < 20_000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20))
+      const notified = new Set<string>()
+      const behind = [
+        rig.fold(lanes[1]!, { onWaiting: () => { notified.add('second') } }),
+        rig.fold(lanes[2]!, { onWaiting: () => { notified.add('third') } }),
+      ]
+      for (let waited = 0; (await door.foldQueueRows(rig.root)).length < 3 && waited < 30_000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20))
+      for (let waited = 0; notified.size < 2 && waited < 5_000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20))
+      writeFileSync(join(rig.scratch, 'release'), '')
+      const [doomed, second, third] = await Promise.all([head, ...behind])
+      check('the two lanes queued behind the doomed one while it verified', second!.waiting.length > 0 && third!.waiting.length > 0, `waiting rows: ${second!.waiting.length} and ${third!.waiting.length}`)
+      check('the doomed process is killed mid-publish and the two behind it still land', doomed!.signal === 'SIGKILL' && second!.verdict?.status === 'landed' && third!.verdict?.status === 'landed', `doomed: signal ${doomed!.signal}; second: ${JSON.stringify(second!.verdict)} ${second!.stderr.slice(-200)}; third: ${JSON.stringify(third!.verdict)} ${third!.stderr.slice(-200)}`)
+      const landedAt = rig.head()
+      check('the target is a verified tree, its checkout is clean and unlocked, and both survivors are on it', verifiedTrees(rig).has(rig.treeOf(landedAt)) && rig.status() === '' && !existsSync(join(rig.root, '.git', 'index.lock')) && ['second', 'third'].every(name => rig.gitOk(rig.root, 'cat-file', '-e', `${landedAt}:lanes/${name}.txt`)), `tree ${rig.treeOf(landedAt)}; verified ${[...verifiedTrees(rig)].join(' ')}; status ${JSON.stringify(rig.status())}; lock ${existsSync(join(rig.root, '.git', 'index.lock'))}`)
+      const again = await rig.fold(lanes[0]!)
+      check('the dead lane lost nothing: folding it again lands it on top', again.verdict?.status === 'landed' && rig.gitOk(rig.root, 'cat-file', '-e', `${rig.head()}:lanes/doomed.txt`) && rig.status() === '' && rig.laneBranches().length === 0, `${JSON.stringify(again.verdict)}; lane branches ${rig.laneBranches().join(', ')}`)
+    })(),
+    (async () => {
+      console.log('\n── one lane folded by two processes at once ──')
+      const rig = rigFor('twice')
+      const lane = rig.lane('twin', { 'lanes/twin.txt': 'committed\n' }, { 'lanes/twin-loose.txt': 'uncommitted\n' })
+      const base = rig.head()
+      const racing = rig.race([lane, lane])
+      await racing.ready
+      racing.go()
+      const [one, two] = await racing.runs
+      const head = rig.head()
+      check('both answer, the lane is on the target once, and nothing is left half-done', one!.verdict !== null && two!.verdict !== null && [one, two].some(run => run!.verdict?.status === 'landed') && rig.gitOk(rig.root, 'cat-file', '-e', `${head}:lanes/twin-loose.txt`) && Number(rig.git(rig.root, 'rev-list', '--count', `${base}..${head}`)) <= 2 && rig.status() === '' && !existsSync(join(rig.root, '.git', 'index.lock')) && rig.laneBranches().length === 0, `${JSON.stringify(one!.verdict)} | ${JSON.stringify(two!.verdict)}; commits added: ${rig.git(rig.root, 'rev-list', '--count', `${base}..${head}`)}; status ${JSON.stringify(rig.status())}; lane branches ${rig.laneBranches().join(', ')}`)
+    })(),
+    (async () => {
+      console.log('\n── a lane id met a second time ──')
+      const rig = rigFor('reused-id')
+      const first = rig.lane('dup', { 'lanes/first-dup.txt': 'the first lane named dup\n', 'planted-red': 'fails verify\n' })
+      const aside = await rig.fold(first)
+      check('the first lane named dup is set aside on mercury/lane/dup', aside.verdict?.status === 'set_aside' && rig.laneBranches().includes('mercury/lane/dup'), JSON.stringify(aside.verdict))
+      rig.git(rig.root, 'worktree', 'remove', '--force', first.path)
+      rig.git(rig.root, 'update-ref', '-d', 'refs/heads/lane-dup')
+      const second = rig.lane('dup', { 'lanes/second-dup.txt': 'another lane, same name\n' })
+      const landed = await rig.fold(second)
+      check('a new lane with the same name lands', landed.verdict?.status === 'landed' && rig.gitOk(rig.root, 'cat-file', '-e', `${rig.head()}:lanes/second-dup.txt`) && !rig.gitOk(rig.root, 'cat-file', '-e', `${rig.head()}:planted-red`), JSON.stringify(landed.verdict))
+      check('and every commit of the first lane is still reachable from a branch', first.commits.every(commit => rig.git(rig.root, 'branch', '--all', '--contains', commit) !== ''), `branches: ${rig.git(rig.root, 'branch', '--all', '--format=%(refname:short)').replaceAll('\n', ' ')}`)
+    })(),
+    (async () => {
+      console.log('\n── what the verify command leaves behind ──')
+      const rig = rigFor('debris-green')
+      const lane = rig.lane('builder', { 'lanes/builder.txt': 'committed\n' })
+      writeFileSync(rig.hookPath, "mkdir -p build && printf 'built\\n' > build/out.txt && printf 'verify scribbled here\\n' >> app.txt\n")
+      const run = await rig.fold(lane)
+      const head = rig.head()
+      check('a green lane lands as it was captured: nothing verify wrote is in the published commit or the target checkout', run.verdict?.status === 'landed' && !rig.gitOk(rig.root, 'cat-file', '-e', `${head}:build/out.txt`) && rig.git(rig.root, 'show', `${head}:app.txt`) === 'base' && readFileSync(join(rig.root, 'app.txt'), 'utf8') === 'base\n' && !existsSync(join(rig.root, 'build/out.txt')) && rig.status() === '', `${JSON.stringify(run.verdict)}; app.txt on the target: ${JSON.stringify(rig.git(rig.root, 'show', `${head}:app.txt`))}; status ${JSON.stringify(rig.status())}`)
+    })(),
+    (async () => {
+      const rig = rigFor('debris-red')
+      const lane = rig.lane('breaker', { 'lanes/breaker.txt': 'committed\n', 'planted-red': 'fails verify\n' }, { 'lanes/breaker-loose.txt': 'uncommitted\n' })
+      writeFileSync(rig.hookPath, "printf 'verify scribbled here\\n' >> app.txt\n")
+      const run = await rig.fold(lane)
+      check('a red lane\'s worktree gets its tracked files back as the lane left them, and the rescue branch holds none of verify\'s edits', run.verdict?.status === 'set_aside' && readFileSync(join(lane.path, 'app.txt'), 'utf8') === 'base\n' && existsSync(join(lane.path, 'lanes/breaker-loose.txt')) && rig.git(rig.root, 'show', 'mercury/lane/breaker:app.txt') === 'base', `${JSON.stringify(run.verdict)}; app.txt in the lane: ${JSON.stringify(readFileSync(join(lane.path, 'app.txt'), 'utf8'))}`)
+    })(),
+    (async () => {
+      console.log('\n── a verify command that floods its output ──')
+      const rig = rigFor('flood')
+      const lane = rig.lane('noisy', { 'lanes/noisy.txt': 'committed\n', 'planted-red': 'fails verify\n' })
+      writeFileSync(rig.hookPath, 'yes "a line of verify output that repeats" | head -c 20000000\n')
+      const run = await rig.fold(lane)
+      const tail = String(run.verdict?.verification?.outputTail ?? '')
+      check('twenty megabytes of output end in a verdict with a short tail, in seconds', run.verdict?.status === 'set_aside' && run.verdict.reason === 'verify_failed' && tail.length > 0 && tail.length <= 4096 && tail.includes('planted-red') && run.ms < 60_000, `${Math.round(run.ms)} ms; tail of ${tail.length} characters: ${JSON.stringify(tail.slice(-160))}; verdict status ${run.verdict?.status} ${run.verdict?.reason}`)
+    })(),
+    (async () => {
+      console.log('\n── the user commits to the target while verify runs ──')
+      const rig = rigFor('user-conflict')
+      const lane = rig.lane('late', { 'app.txt': 'changed by the lane\n' })
+      const onceFlag = shPath(join(rig.scratch, 'once'))
+      writeFileSync(rig.hookPath, `if [ ! -f ${onceFlag} ]; then touch ${onceFlag}; printf 'changed by the user\\n' > ${shPath(join(rig.root, 'app.txt'))}; ${gitAs(rig, 'commit -q -am "the user edits app.txt"')}; fi\n`)
+      const run = await rig.fold(lane)
+      check('a commit that conflicts with the lane blocks the fold on its second attempt and stays the target\'s head', run.verdict?.status === 'merge_blocked' && run.verdict.reason === 'conflicts' && rig.git(rig.root, 'show', `${rig.head()}:app.txt`) === 'changed by the user' && rig.status() === '' && rig.gitOk(rig.root, 'merge-base', '--is-ancestor', lane.commits[0]!, 'mercury/lane/late'), `${JSON.stringify(run.verdict)}; app.txt on the target: ${rig.git(rig.root, 'show', `${rig.head()}:app.txt`)}; status ${JSON.stringify(rig.status())}`)
+    })(),
+    (async () => {
+      const rig = rigFor('user-edit')
+      const lane = rig.lane('racer', { 'app.txt': 'changed by the lane\n' })
+      writeFileSync(rig.hookPath, `printf 'the user is typing\\n' > ${shPath(join(rig.root, 'app.txt'))}\n`)
+      const before = rig.head()
+      const run = await rig.fold(lane)
+      check('an uncommitted edit the user makes while verify runs refuses the publish and survives it', run.verdict?.reason === 'target_overlap' && rig.head() === before && readFileSync(join(rig.root, 'app.txt'), 'utf8') === 'the user is typing\n' && rig.laneBranches().includes('mercury/lane/racer'), `${JSON.stringify(run.verdict)}; app.txt in the checkout: ${JSON.stringify(readFileSync(join(rig.root, 'app.txt'), 'utf8'))}`)
+    })(),
+    (async () => {
+      console.log('\n── a lane with no branch, a lane that is gone, a target that is gone ──')
+      const rig = rigFor('odd-lanes')
+      const detachedPath = join(rig.scratch, 'lanes', 'detached')
+      rig.git(rig.root, 'worktree', 'add', '--quiet', '--detach', detachedPath, rig.target)
+      rig.put(detachedPath, 'lanes/detached.txt', 'committed on a detached HEAD\n')
+      rig.git(detachedPath, 'add', '--all')
+      rig.git(detachedPath, 'commit', '--quiet', '-m', 'detached work')
+      const detached = { id: 'detached', path: detachedPath, branch: '', commits: [rig.git(detachedPath, 'rev-parse', 'HEAD')], loose: [] }
+      const run = await rig.fold(detached)
+      check('a lane on a detached HEAD lands', run.verdict?.status === 'landed' && rig.gitOk(rig.root, 'cat-file', '-e', `${rig.head()}:lanes/detached.txt`) && rig.status() === '', JSON.stringify(run.verdict))
+      const gone = rig.lane('gone', { 'lanes/gone.txt': 'committed\n' })
+      removeScratch(gone.path)
+      const missing = await rig.fold(gone)
+      check('a lane whose worktree is gone is answered lane_unreadable and its branch keeps its commit', missing.verdict?.reason === 'lane_unreadable' && rig.gitOk(rig.root, 'merge-base', '--is-ancestor', gone.commits[0]!, 'lane-gone'), JSON.stringify(missing.verdict))
+      const orphan = rig.lane('orphan', { 'lanes/orphan.txt': 'committed\n' })
+      const nowhere = await rig.fold(orphan, { target: 'no-such-branch' })
+      check('a target that does not exist is answered no_target and the lane keeps its commit on its lane branch', nowhere.verdict?.reason === 'no_target' && nowhere.verdict.status !== 'landed' && rig.git(rig.root, 'branch', '--all', '--contains', orphan.commits[0]!) !== '', JSON.stringify(nowhere.verdict))
+    })(),
+  ])
 
   console.log('\n── twenty lanes at once ──')
   {

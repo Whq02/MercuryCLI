@@ -1,30 +1,36 @@
 #!/usr/bin/env bun
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { BASE, SELF, TREE, check, childEnv, childFold, git, gitOk, laneRun, put, state, world, runRows, type World } from './foldRows.ts'
+import { BASE, SELF, TREE, check, childEnv, childFold, gateCmd, git, gitOk, laneRun, put, shPath, state, world, runRows, type World } from './foldRows.ts'
 
 const { foldLane, foldRecover, foldQueueRows, foldLeftIn } = await import(join(TREE, 'src/crew/fold/door.ts'))
 
 const scenarios: Record<string, () => Promise<void>> = {
   async laneMoves() {
-    const SLOW = `#!/bin/sh\nif [ -f slow ]; then sleep 2; fi\nexit 0\n`
+    const waitStep = async (w: World, laneId: string, step?: string): Promise<void> => {
+      for (let waited = 0; waited < 400; waited++) {
+        const rows = (await foldQueueRows(w.root)) as Array<{ laneId: string; step: string; state: string }>
+        if (rows.some(row => row.laneId === laneId && (step === undefined || (row.step === step && row.state !== 'settled')))) return
+        await new Promise(resolve => setTimeout(resolve, 20))
+      }
+    }
     for (const size of [1, undefined] as const) {
       const label = size === 1 ? 'own turn' : 'batched'
-      const w = world('moves', { ...BASE, 'verify.sh': SLOW })
+      const w = world('moves', BASE)
       const first = w.lane('first')
       put(first, 'first.txt', 'first\n')
-      put(first, 'slow', 'x\n')
       const waiting = w.lane('waiting')
       put(waiting, 'kept.txt', 'as captured\n')
-      const request = (worktreePath: string) => ({ worktreePath, target: 'working', verifyCmd: 'sh verify.sh', ...(size !== undefined ? { batchSize: size } : {}) })
-      const leading = foldLane(request(first))
-      await new Promise(resolve => setTimeout(resolve, 500))
+      const release = join(w.scratch, 'release')
+      const request = (worktreePath: string, verifyCmd = 'sh verify.sh') => ({ worktreePath, target: 'working', verifyCmd, ...(size !== undefined ? { batchSize: size } : {}) })
+      const leading = foldLane(request(first, gateCmd(release)))
+      await waitStep(w, 'first', 'fold-verify')
       const second = w.lane('second')
       put(second, 'second.txt', 'second\n')
       const between = size === 1 ? null : foldLane(request(second))
-      await new Promise(resolve => setTimeout(resolve, 80))
+      if (size !== 1) await waitStep(w, 'second')
       let edited = false
       const following = foldLane(request(waiting), {
         onWaiting: () => {
@@ -32,6 +38,7 @@ const scenarios: Record<string, () => Promise<void>> = {
           edited = true
           put(waiting, 'kept.txt', 'as captured\nedited while it waited\n')
           put(waiting, 'late.txt', 'made while it waited\n')
+          writeFileSync(release, '')
         },
       })
       const [lead, v, mid] = await Promise.all([leading, following, between])
@@ -50,14 +57,14 @@ const scenarios: Record<string, () => Promise<void>> = {
       check(`laneMoves ${label}: no capture index is left behind`, !existsSync(`${join(git(waiting, 'rev-parse', '--absolute-git-dir'), 'index')}.mercury-fold-capture`) && !existsSync(`${join(git(first, 'rev-parse', '--absolute-git-dir'), 'index')}.mercury-fold-capture`))
       rmSync(w.scratch, { recursive: true, force: true })
     }
-    const w = world('moves-commit', { ...BASE, 'verify.sh': SLOW })
+    const w = world('moves-commit', BASE)
     const first = w.lane('first')
     put(first, 'first.txt', 'first\n')
-    put(first, 'slow', 'x\n')
     const waiting = w.lane('waiting')
     put(waiting, 'kept.txt', 'as captured\n')
-    const leading = foldLane({ worktreePath: first, target: 'working', verifyCmd: 'sh verify.sh', batchSize: 1 })
-    await new Promise(resolve => setTimeout(resolve, 500))
+    const release = join(w.scratch, 'release')
+    const leading = foldLane({ worktreePath: first, target: 'working', verifyCmd: gateCmd(release), batchSize: 1 })
+    await waitStep(w, 'first', 'fold-verify')
     let committed = ''
     const following = foldLane({ worktreePath: waiting, target: 'working', verifyCmd: 'sh verify.sh', batchSize: 1 }, {
       onWaiting: () => {
@@ -65,6 +72,7 @@ const scenarios: Record<string, () => Promise<void>> = {
         git(waiting, 'add', 'kept.txt')
         git(waiting, 'commit', '-qm', 'committed while it waited')
         committed = git(waiting, 'rev-parse', 'HEAD')
+        writeFileSync(release, '')
       },
     })
     const [, v] = await Promise.all([leading, following])
@@ -72,7 +80,7 @@ const scenarios: Record<string, () => Promise<void>> = {
     rmSync(w.scratch, { recursive: true, force: true })
   },
   async strays() {
-    const MARKED = `#!/bin/sh\n: > ../../../../verify-started\nif [ -f slow ]; then sleep 2; fi\nif [ -f junk ]; then echo made > by-verify.txt; fi\nif [ -f planted-red ]; then echo "verify: planted-red"; exit 43; fi\nexit 0\n`
+    const MARKED = `#!/bin/sh\n: > ../../../../verify-started\nif [ -f slow ]; then while [ ! -f ../../../../release ]; do sleep 0.02; done; fi\nif [ -f junk ]; then echo made > by-verify.txt; fi\nif [ -f planted-red ]; then echo "verify: planted-red"; exit 43; fi\nexit 0\n`
     const REF = (name: string): string => `refs/mercury-fold/verify/${name}`
     for (const outcome of ['landed', 'set_aside'] as const) {
       const w = world('strays', { ...BASE, 'verify.sh': MARKED })
@@ -85,6 +93,7 @@ const scenarios: Record<string, () => Promise<void>> = {
       for (let waited = 0; waited < 200 && !existsSync(join(w.scratch, 'verify-started')); waited++) await new Promise(resolve => setTimeout(resolve, 25))
       put(lane, 'kept.txt', 'as captured\nedited during verify\n')
       put(lane, 'during.txt', 'made during verify\n')
+      writeFileSync(join(w.scratch, 'release'), '')
       const v = await folding
       const shown = (rel: string): string => (gitOk(w.root, 'cat-file', '-e', `${REF('l1')}:${rel}`) ? git(w.root, 'show', `${REF('l1')}:${rel}`) : '(absent)')
       check(`strays ${outcome}: (setup) the fold ended ${outcome} and the edits were made while verify ran`, v.status === outcome && existsSync(join(w.scratch, 'verify-started')), JSON.stringify(v))
@@ -254,27 +263,29 @@ const scenarios: Record<string, () => Promise<void>> = {
   },
   async launch() {
     const launched = laneRun
-    {
-      const w = world('launch-auto', BASE)
-      put(w.root, 'local-data/big.bin', 'not ignored, not tracked\n')
-      const { said, out } = launched(w, { fold: { auto: true }, workspace: { worktree: { symlinkDirectories: ['local-data'] } } }, { mode: 'crew', slug: 'agent-aaaa1111' })
-      check('launch: a folder the launch links into a lane, which git does not ignore, is recorded as placed', said !== null && said.placed.includes('local-data'), `${JSON.stringify(said)} ${out}`)
-      check('launch: with fold.auto set, a finished lane with no merge_back word folds onto the branch it was cut from, without the link', said?.verdict?.status === 'landed' && gitOk(w.root, 'cat-file', '-e', 'working:made.txt') && !gitOk(w.root, 'cat-file', '-e', 'working:local-data') && readFileSync(join(w.root, 'local-data/big.bin'), 'utf8') === 'not ignored, not tracked\n', `${JSON.stringify(said)} ${out}`)
-      check('launch: the lane\'s result line reads the fold', (said?.line ?? '').startsWith('Fold landed'), said?.line ?? out)
-      rmSync(w.scratch, { recursive: true, force: true })
-    }
-    {
-      const w = world('launch-plain', BASE)
-      const { said, out } = launched(w, {}, { mode: 'crew', slug: 'agent-bbbb2222' })
-      check('launch: with fold.auto unset and no merge_back word, a finished lane is not folded and its worktree is kept', said !== null && said.verdict === null && !gitOk(w.root, 'cat-file', '-e', 'working:made.txt') && existsSync(join(said.path, 'made.txt')) && (said.line ?? '').startsWith('Worktree kept'), `${JSON.stringify(said)} ${out}`)
-      rmSync(w.scratch, { recursive: true, force: true })
-    }
-    {
-      const w = world('launch-trust', BASE)
-      const { said, out } = launched(w, { workspace: { worktree: { prepare: 'echo made > made-by-prepare.txt' } } }, { mode: 'session', slug: 'held' })
-      check('launch: what a prepare command held for trust makes is recorded as placed once it has run', said !== null && existsSync(join(said.path, 'made-by-prepare.txt')) && said.placed.includes('made-by-prepare.txt'), `${JSON.stringify(said)} ${out}`)
-      rmSync(w.scratch, { recursive: true, force: true })
-    }
+    await Promise.all([
+      (async () => {
+        const w = world('launch-auto', BASE)
+        put(w.root, 'local-data/big.bin', 'not ignored, not tracked\n')
+        const { said, out } = await launched(w, { fold: { auto: true }, workspace: { worktree: { symlinkDirectories: ['local-data'] } } }, { mode: 'crew', slug: 'agent-aaaa1111' })
+        check('launch: a folder the launch links into a lane, which git does not ignore, is recorded as placed', said !== null && said.placed.includes('local-data'), `${JSON.stringify(said)} ${out}`)
+        check('launch: with fold.auto set, a finished lane with no merge_back word folds onto the branch it was cut from, without the link', said?.verdict?.status === 'landed' && gitOk(w.root, 'cat-file', '-e', 'working:made.txt') && !gitOk(w.root, 'cat-file', '-e', 'working:local-data') && readFileSync(join(w.root, 'local-data/big.bin'), 'utf8') === 'not ignored, not tracked\n', `${JSON.stringify(said)} ${out}`)
+        check('launch: the lane\'s result line reads the fold', (said?.line ?? '').startsWith('Fold landed'), said?.line ?? out)
+        rmSync(w.scratch, { recursive: true, force: true })
+      })(),
+      (async () => {
+        const w = world('launch-plain', BASE)
+        const { said, out } = await launched(w, {}, { mode: 'crew', slug: 'agent-bbbb2222' })
+        check('launch: with fold.auto unset and no merge_back word, a finished lane is not folded and its worktree is kept', said !== null && said.verdict === null && !gitOk(w.root, 'cat-file', '-e', 'working:made.txt') && existsSync(join(said.path, 'made.txt')) && (said.line ?? '').startsWith('Worktree kept'), `${JSON.stringify(said)} ${out}`)
+        rmSync(w.scratch, { recursive: true, force: true })
+      })(),
+      (async () => {
+        const w = world('launch-trust', BASE)
+        const { said, out } = await launched(w, { workspace: { worktree: { prepare: 'echo made > made-by-prepare.txt' } } }, { mode: 'session', slug: 'held' })
+        check('launch: what a prepare command held for trust makes is recorded as placed once it has run', said !== null && existsSync(join(said.path, 'made-by-prepare.txt')) && said.placed.includes('made-by-prepare.txt'), `${JSON.stringify(said)} ${out}`)
+        rmSync(w.scratch, { recursive: true, force: true })
+      })(),
+    ])
   },
   async left() {
     const door = await import(join(TREE, 'src/crew/fold/door.ts'))
@@ -282,15 +293,7 @@ const scenarios: Record<string, () => Promise<void>> = {
       for (let waited = 0; waited < 400 && !told.waiting; waited++) await new Promise(resolve => setTimeout(resolve, 25))
       return told.waiting
     }
-    const settledRow = async (w: World, laneId: string): Promise<boolean> => {
-      for (let waited = 0; waited < 2000; waited++) {
-        const rows = (await foldQueueRows(w.root)) as Array<{ laneId: string; state: string }>
-        if (rows.some(row => row.laneId === laneId && row.state === 'settled')) return true
-        await new Promise(resolve => setTimeout(resolve, 5))
-      }
-      return false
-    }
-    const behindALeader = async (label: string): Promise<{ w: World; follower: string; first: Promise<unknown>; one: Promise<{ status: string }>; two: Promise<{ status: string; commitSha?: string; laneTip?: string; next?: string }>; waiting: boolean }> => {
+    const behindALeader = async (label: string): Promise<{ w: World; follower: string; release: string; first: Promise<unknown>; one: Promise<{ status: string }>; two: Promise<{ status: string; commitSha?: string; laneTip?: string; next?: string }>; waiting: boolean }> => {
       const w = world(label, BASE)
       const head = w.lane('head')
       put(head, 'head.txt', 'head\n')
@@ -298,17 +301,23 @@ const scenarios: Record<string, () => Promise<void>> = {
       put(leader, 'lead.txt', 'leader\n')
       const follower = w.lane('follower')
       put(follower, 'e1.txt', 'e1\n')
-      const first = foldLane({ worktreePath: head, target: 'working', verifyCmd: 'sleep 3' })
-      await new Promise(resolve => setTimeout(resolve, 600))
+      const release = join(w.scratch, 'release')
+      const first = foldLane({ worktreePath: head, target: 'working', verifyCmd: gateCmd(release) })
+      for (let waited = 0; waited < 400; waited++) {
+        const rows = (await foldQueueRows(w.root)) as Array<{ laneId: string; step: string; state: string }>
+        if (rows.some(row => row.laneId === 'head' && row.step === 'fold-verify' && row.state !== 'settled')) break
+        await new Promise(resolve => setTimeout(resolve, 20))
+      }
       const [toldOne, toldTwo] = [{ waiting: false }, { waiting: false }]
       const one = foldLane({ worktreePath: leader, target: 'working', verifyCmd: 'sh verify.sh' }, { onWaiting: () => { toldOne.waiting = true } })
       const leaderWaits = await heard(toldOne)
       const two = foldLane({ worktreePath: follower, target: 'working', verifyCmd: 'sh verify.sh' }, { onWaiting: () => { toldTwo.waiting = true } })
-      return { w, follower, first, one, two, waiting: leaderWaits && (await heard(toldTwo)) }
+      return { w, follower, release, first, one, two, waiting: leaderWaits && (await heard(toldTwo)) }
     }
     {
-      const { w, follower, first, one, two, waiting } = await behindALeader('changed-after-capture')
+      const { w, follower, release, first, one, two, waiting } = await behindALeader('changed-after-capture')
       put(follower, 'extra.txt', 'made after the capture\n')
+      writeFileSync(release, '')
       const [, v1, v2] = await Promise.all([first, one, two])
       const left = typeof door.foldLeftIn === 'function' ? await door.foldLeftIn(follower, v2) : null
       check('a worktree that changed after its capture is reported with what it holds beyond the fold', waiting && v1.status === 'landed' && v2.status === 'landed' && left !== null && JSON.stringify(left.files) === '["extra.txt"]' && left.commits === 0 && existsSync(join(follower, 'extra.txt')) && !gitOk(w.root, 'cat-file', '-e', 'working:extra.txt') && gitOk(w.root, 'cat-file', '-e', 'working:e1.txt'), `${JSON.stringify(v2)} left ${JSON.stringify(left)}`)
@@ -350,21 +359,25 @@ const scenarios: Record<string, () => Promise<void>> = {
         }
         return false
       }
-      const head = child(headLane, { verifyCmd: 'sleep 6' })
+      const releaseHead = join(w.scratch, 'release-head')
+      const releaseX = join(w.scratch, 'release-x')
+      const head = child(headLane, { verifyCmd: gateCmd(releaseHead) })
       const headVerifies = await seen('head', 'fold-verify')
       const one = child(leaderLane)
       const leaderQueued = await seen('leader')
       const told = { waiting: false }
       const two = foldLane({ worktreePath: follower, target: 'working', verifyCmd: 'sh verify.sh' }, { onWaiting: () => { told.waiting = true } })
       const followerWaits = await heard(told)
-      const four = child(slowLane, { verifyCmd: 'sleep 5' })
+      const four = child(slowLane, { verifyCmd: gateCmd(releaseX) })
       const ordered = (await seen('x')) && (await rowOf('head'))?.state !== 'settled'
+      writeFileSync(releaseHead, '')
       const queue = new Database(join(w.root, '.git', 'mercury-fold', 'queue.sqlite'), { readonly: true })
       const settled = blockedUntil(() => (queue.query("SELECT state FROM lanes WHERE lane = 'follower'").get() as { state: string } | null)?.state === 'settled', 30_000)
       queue.close()
       put(follower, 'e2.txt', 'e2\n')
       const three = child(follower)
       const captured = blockedUntil(() => gitOk(w.root, 'cat-file', '-e', 'mercury/lane/follower:e2.txt'), 20_000)
+      writeFileSync(releaseX, '')
       const [, r1, v2, , r3] = await Promise.all([head, one, two, four, three])
       const [v1, v3] = [said(r1), said(r3)]
       check('a second fold of a worktree, captured before the first fold of it wakes to find a leader landed it, loses nothing made in between', headVerifies && leaderQueued && followerWaits && ordered && settled && captured && v1.status === 'landed' && v2.status === 'landed' && v3.status === 'landed' && gitOk(w.root, 'cat-file', '-e', 'working:e1.txt') && gitOk(w.root, 'cat-file', '-e', 'working:e2.txt'), `${headVerifies} ${leaderQueued} ${followerWaits} ${ordered} ${settled} ${captured} v1 ${v1.status} v2 ${v2.status} v3 ${JSON.stringify(v3).slice(0, 420)} e2 on working: ${gitOk(w.root, 'cat-file', '-e', 'working:e2.txt')} e2 in the lane: ${existsSync(join(follower, 'e2.txt'))}`)
@@ -438,78 +451,85 @@ const scenarios: Record<string, () => Promise<void>> = {
     }
   },
   async groups() {
-    {
-      const w = world('exit', BASE)
-      const lane = w.lane('l1')
-      put(lane, 'new.txt', 'new\n')
-      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: '( (sleep 2; echo leaked > leaked.txt) & ) ; exit 0' })
-      await new Promise(resolve => setTimeout(resolve, 3500))
-      check('what a verify command left running is ended when the command exits', v.status === 'landed' && !existsSync(join(lane, 'leaked.txt')), `${JSON.stringify(v).slice(0, 300)} leaked: ${existsSync(join(lane, 'leaked.txt'))}`)
-      rmSync(w.scratch, { recursive: true, force: true })
-    }
-    {
-      const w = world('timeout', BASE)
-      const lane = w.lane('l1')
-      put(lane, 'new.txt', 'new\n')
-      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: '( (sleep 3; echo late > late.txt) & ) ; sleep 600', verifyTimeoutMs: 1000 })
-      await new Promise(resolve => setTimeout(resolve, 4500))
-      check('what a verify command left running is ended when the command is ended at its limit', v.status === 'set_aside' && v.reason === 'verify_timed_out' && !existsSync(join(lane, 'late.txt')), `${JSON.stringify(v).slice(0, 300)} late: ${existsSync(join(lane, 'late.txt'))}`)
-      rmSync(w.scratch, { recursive: true, force: true })
-    }
-    {
-      const w = world('exit-program', BASE)
-      const lane = w.lane('l1')
-      put(lane, 'new.txt', 'new\n')
-      const late = join(w.scratch, 'late.txt')
-      const program = `'${process.execPath.replaceAll('\\', '/')}' -e "setTimeout(() => require('fs').writeFileSync('../../../../late.txt', 'late'), 3000)"`
-      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: `${program} & exit 0` })
-      await new Promise(resolve => setTimeout(resolve, 3500))
-      check('a program a verify command started and left running is ended when the command exits', v.status === 'landed' && !existsSync(late), `${JSON.stringify(v).slice(0, 300)} late: ${existsSync(late)}`)
-      rmSync(w.scratch, { recursive: true, force: true })
-    }
+    await Promise.all([
+      (async () => {
+        const w = world('exit', BASE)
+        const lane = w.lane('l1')
+        put(lane, 'new.txt', 'new\n')
+        const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: '( (sleep 0.3; echo leaked > leaked.txt) & ) ; exit 0' })
+        await new Promise(resolve => setTimeout(resolve, 700))
+        check('what a verify command left running is ended when the command exits', v.status === 'landed' && !existsSync(join(lane, 'leaked.txt')), `${JSON.stringify(v).slice(0, 300)} leaked: ${existsSync(join(lane, 'leaked.txt'))}`)
+        rmSync(w.scratch, { recursive: true, force: true })
+      })(),
+      (async () => {
+        const w = world('timeout', BASE)
+        const lane = w.lane('l1')
+        put(lane, 'new.txt', 'new\n')
+        const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: '( (sleep 1.2; echo late > late.txt) & ) ; sleep 600', verifyTimeoutMs: 600 })
+        await new Promise(resolve => setTimeout(resolve, 1000))
+        check('what a verify command left running is ended when the command is ended at its limit', v.status === 'set_aside' && v.reason === 'verify_timed_out' && !existsSync(join(lane, 'late.txt')), `${JSON.stringify(v).slice(0, 300)} late: ${existsSync(join(lane, 'late.txt'))}`)
+        rmSync(w.scratch, { recursive: true, force: true })
+      })(),
+      (async () => {
+        const w = world('exit-program', BASE)
+        const lane = w.lane('l1')
+        put(lane, 'new.txt', 'new\n')
+        const late = join(w.scratch, 'late.txt')
+        const program = `'${process.execPath.replaceAll('\\', '/')}' -e "setTimeout(() => require('fs').writeFileSync('../../../../late.txt', 'late'), 3000)"`
+        const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: `${program} & exit 0` })
+        await new Promise(resolve => setTimeout(resolve, 3500))
+        check('a program a verify command started and left running is ended when the command exits', v.status === 'landed' && !existsSync(late), `${JSON.stringify(v).slice(0, 300)} late: ${existsSync(late)}`)
+        rmSync(w.scratch, { recursive: true, force: true })
+      })(),
+    ])
   },
   async groupEnds() {
     const { startCommandHook } = await import(join(TREE, 'src/integrations/event-hooks/commandRunner.ts'))
-    {
-      const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'fold-rows-groups-')))
-      const groupOf = (pid: number): string => execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim()
-      const hook = (file: string, more: Record<string, unknown>) => startCommandHook({ command: `ps -o pgid= -p $$; ( (sleep 1; echo x > ${file}) & ) ; exit 0`, shell: 'bash', name: 'row', event: 'row', index: 0, payloadJson: '', timeoutMs: 10_000, source: { kind: 'settings' }, cwd: scratch, ...more })
-      const plain = await hook('plain.txt', {})
-      const plainEnd = await plain.result
-      const grouped = await hook('grouped.txt', { ownGroup: true })
-      const groupedEnd = await grouped.result
-      await new Promise(resolve => setTimeout(resolve, 2200))
-      check('a hook that does not ask for its own group runs in Mercury\'s, and what it left running is not ended', plainEnd.stdout.trim() === groupOf(process.pid) && existsSync(join(scratch, 'plain.txt')), `hook group ${plainEnd.stdout.trim()} mercury group ${groupOf(process.pid)} left file: ${existsSync(join(scratch, 'plain.txt'))}`)
-      check('a command that asks for its own group leads it, and what it left running is ended with it', groupedEnd.stdout.trim() === String(grouped.pid) && groupedEnd.stdout.trim() !== groupOf(process.pid) && !existsSync(join(scratch, 'grouped.txt')), `command group ${groupedEnd.stdout.trim()} its pid ${grouped.pid} left file: ${existsSync(join(scratch, 'grouped.txt'))}`)
-      rmSync(scratch, { recursive: true, force: true })
-    }
-    {
-      const w = world('stop', BASE)
-      const lane = w.lane('l1')
-      put(lane, 'new.txt', 'new\n')
-      const before = git(lane, 'status', '--porcelain')
-      const stop = new AbortController()
-      const started = Date.now()
-      const fold = foldLane({ worktreePath: lane, target: 'working', verifyCmd: '( (sleep 3; echo late > late.txt) & ) ; sleep 8' }, { signal: stop.signal })
-      await new Promise(resolve => setTimeout(resolve, 1200))
-      stop.abort()
-      const v = await fold
-      const tookMs = Date.now() - started
-      await new Promise(resolve => setTimeout(resolve, 3000))
-      check('a session that stops the fold while its verify command runs ends the command and what it started, and the lane is as it was', v.status === 'set_aside' && v.reason === 'interrupted' && tookMs < 6000 && !existsSync(join(lane, 'late.txt')) && git(lane, 'status', '--porcelain') === before && !gitOk(w.root, 'cat-file', '-e', 'working:new.txt'), `${JSON.stringify(v).slice(0, 400)} took ${tookMs}ms late: ${existsSync(join(lane, 'late.txt'))} status: ${git(lane, 'status', '--porcelain')}`)
-      rmSync(w.scratch, { recursive: true, force: true })
-    }
-    {
-      const w = world('exit', BASE)
-      const lane = w.lane('l1')
-      put(lane, 'new.txt', 'new\n')
-      const before = git(lane, 'status', '--porcelain')
-      const run = await childFold(lane, { FOLD_ROWS_EXIT_AFTER_MS: '1500' }, { verifyCmd: '( (sleep 3; echo late > late.txt) & ) ; sleep 30' })
-      await new Promise(resolve => setTimeout(resolve, 3500))
-      const recovered = await foldRecover(w.root)
-      check('when Mercury exits while the verify command runs, the command and what it started end with it', run.status === 0 && !existsSync(join(lane, 'late.txt')) && recovered.length === 1 && recovered[0].status === 'set_aside' && git(lane, 'status', '--porcelain') === before, `exit ${run.status} signal ${run.signal} late: ${existsSync(join(lane, 'late.txt'))} ${JSON.stringify(recovered).slice(0, 300)} status: ${git(lane, 'status', '--porcelain')}`)
-      rmSync(w.scratch, { recursive: true, force: true })
-    }
+    await Promise.all([
+      (async () => {
+        const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'fold-rows-groups-')))
+        const groupOf = (pid: number): string => execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim()
+        const hook = (file: string, more: Record<string, unknown>) => startCommandHook({ command: `ps -o pgid= -p $$; ( (sleep 0.3; echo x > ${file}) & ) ; exit 0`, shell: 'bash', name: 'row', event: 'row', index: 0, payloadJson: '', timeoutMs: 10_000, source: { kind: 'settings' }, cwd: scratch, ...more })
+        const plain = await hook('plain.txt', {})
+        const plainEnd = await plain.result
+        const grouped = await hook('grouped.txt', { ownGroup: true })
+        const groupedEnd = await grouped.result
+        for (let waited = 0; waited < 3000 && !existsSync(join(scratch, 'plain.txt')); waited += 25) await new Promise(resolve => setTimeout(resolve, 25))
+        await new Promise(resolve => setTimeout(resolve, 200))
+        check('a hook that does not ask for its own group runs in Mercury\'s, and what it left running is not ended', plainEnd.stdout.trim() === groupOf(process.pid) && existsSync(join(scratch, 'plain.txt')), `hook group ${plainEnd.stdout.trim()} mercury group ${groupOf(process.pid)} left file: ${existsSync(join(scratch, 'plain.txt'))}`)
+        check('a command that asks for its own group leads it, and what it left running is ended with it', groupedEnd.stdout.trim() === String(grouped.pid) && groupedEnd.stdout.trim() !== groupOf(process.pid) && !existsSync(join(scratch, 'grouped.txt')), `command group ${groupedEnd.stdout.trim()} its pid ${grouped.pid} left file: ${existsSync(join(scratch, 'grouped.txt'))}`)
+        rmSync(scratch, { recursive: true, force: true })
+      })(),
+      (async () => {
+        const w = world('stop', BASE)
+        const lane = w.lane('l1')
+        put(lane, 'new.txt', 'new\n')
+        const before = git(lane, 'status', '--porcelain')
+        const stop = new AbortController()
+        const startedMarker = join(w.scratch, 'verify-started')
+        const started = Date.now()
+        const fold = foldLane({ worktreePath: lane, target: 'working', verifyCmd: `( (sleep 0.6; echo late > late.txt) & ) ; : > ${shPath(startedMarker)} ; sleep 8` }, { signal: stop.signal })
+        for (let waited = 0; waited < 10_000 && !existsSync(startedMarker); waited += 20) await new Promise(resolve => setTimeout(resolve, 20))
+        stop.abort()
+        const v = await fold
+        const tookMs = Date.now() - started
+        await new Promise(resolve => setTimeout(resolve, 900))
+        check('a session that stops the fold while its verify command runs ends the command and what it started, and the lane is as it was', v.status === 'set_aside' && v.reason === 'interrupted' && tookMs < 6000 && !existsSync(join(lane, 'late.txt')) && git(lane, 'status', '--porcelain') === before && !gitOk(w.root, 'cat-file', '-e', 'working:new.txt'), `${JSON.stringify(v).slice(0, 400)} took ${tookMs}ms late: ${existsSync(join(lane, 'late.txt'))} status: ${git(lane, 'status', '--porcelain')}`)
+        rmSync(w.scratch, { recursive: true, force: true })
+      })(),
+      (async () => {
+        const w = world('exit', BASE)
+        const lane = w.lane('l1')
+        put(lane, 'new.txt', 'new\n')
+        const before = git(lane, 'status', '--porcelain')
+        const startedMarker = join(w.scratch, 'verify-started')
+        const run = await childFold(lane, { FOLD_ROWS_EXIT_ON_FILE: startedMarker }, { verifyCmd: `( (sleep 0.6; echo late > late.txt) & ) ; : > ${shPath(startedMarker)} ; sleep 30` })
+        await new Promise(resolve => setTimeout(resolve, 900))
+        const recovered = await foldRecover(w.root)
+        check('when Mercury exits while the verify command runs, the command and what it started end with it', run.status === 0 && !existsSync(join(lane, 'late.txt')) && recovered.length === 1 && recovered[0].status === 'set_aside' && git(lane, 'status', '--porcelain') === before, `exit ${run.status} signal ${run.signal} late: ${existsSync(join(lane, 'late.txt'))} ${JSON.stringify(recovered).slice(0, 300)} status: ${git(lane, 'status', '--porcelain')}`)
+        rmSync(w.scratch, { recursive: true, force: true })
+      })(),
+    ])
   },
 }
 
