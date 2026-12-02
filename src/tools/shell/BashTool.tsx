@@ -43,6 +43,7 @@ import { firstCommandWord } from '../kit/shellTools.js'
 import { isSedInPlaceEdit, parseSedEditCommand } from './sedEditParser.js'
 import { prepareBashReadOnly, preparedBashReadsOnly } from './readOnlyValidation.js'
 import { bashToolHasPermission } from './bashPermissions.js'
+import { assertShellLeases } from './leaseTargets.js'
 import {
   parseForSecurity,
   splitCommandFromRoot,
@@ -565,6 +566,7 @@ async function launchShell(args: {
   onProgress: (recentLines: string, allLines: string, numLines: number, numBytes: number, incomplete: boolean) => void
 }): Promise<{ shellCommand: ShellCommand; editorTerminalNote: string | undefined }> {
   const { input, context, cwd, effectiveTimeout, shouldAutoBackground, isBackgroundRequest, closing, owner, onProgress } = args
+  await assertShellLeases(input.command, false, cwd)
   const verificationStart = captureVerificationStart(input.command, cwd, owner)
   let editorTerminalNote: string | undefined
   let shellCommand: ShellCommand | null = null
