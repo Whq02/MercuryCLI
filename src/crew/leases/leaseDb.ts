@@ -27,7 +27,7 @@ export type LeaseDatabase = {
 }
 
 export type HolderRow = { session: string; agent: string; pid: number; proc_start: string | null }
-export type Conflict = { lease: ProjectLease; message: string }
+type Conflict = { lease: ProjectLease; message: string }
 
 const SCHEMA_VERSION = 2
 const HOLDER_COLUMNS: Record<string, string> = { session: 'TEXT', agent: 'TEXT', pid: 'INTEGER', proc_start: 'TEXT' }

@@ -51,7 +51,7 @@ function globMatches(directory: string, pattern: string): string[] | null {
   }
 }
 
-export function shellOperandPaths(raw: string, cwd: string): string[] {
+function shellOperandPaths(raw: string, cwd: string): string[] {
   const operand = homeExpanded(unquoted(raw))
   if (operand === '' || /[$`]/.test(operand)) return []
   const native = msysDrivePathToNative(operand, true, rememberedPlatform())

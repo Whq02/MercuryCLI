@@ -12,7 +12,6 @@ import {
   foreignLeasesCovering,
   foreignLeasesInside,
   hasUnreadHolders,
-  leaseGenerationOf,
   leaseNoticesOf,
   migrateLeaseSchema,
   noteLeaseStoreSetAside,
@@ -373,7 +372,7 @@ function insideScratchpad(absolute: string, scratchpad: (() => string) | undefin
   return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
 }
 
-function routeVerdict(route: StoreRoute, absolute: string, holder: LeaseHolder, strictHere: boolean, targets: () => LeaseTarget[]): LeaseRefusal | null {
+function routeVerdict(route: StoreRoute, holder: LeaseHolder, strictHere: boolean, targets: () => LeaseTarget[]): LeaseRefusal | null {
   const handle = handleFor(route)
   if (handle !== null) refreshed(handle)
   if (handle === null && !strictHere) return null
@@ -407,7 +406,7 @@ function verdictFor(absolute: string, holder: LeaseHolder, owned: { home: string
   for (const route of routes) {
     for (let mended = false; ; mended = true) {
       try {
-        const refusal = routeVerdict(route, absolute, holder, route.root === home, targets)
+        const refusal = routeVerdict(route, holder, route.root === home, targets)
         if (refusal !== null) return refusal
         break
       } catch (error) {
@@ -474,37 +473,49 @@ export function leaseFenceRefusalFor(directories: readonly string[]): LeaseRefus
   return null
 }
 
+function atTheGate<T>(check: () => T): T {
+  try {
+    return check()
+  } finally {
+    if (callsInFlight === 0) closeUnheldHandles()
+  }
+}
+
 export function leasesMayBind(directory: string): boolean {
   const absolute = absoluteTarget(getStartingCwd(), directory)
-  for (const route of storeRoutesOf(absolute)) {
-    try {
-      const handle = handleFor(route)
-      if (handle !== null && !storeIsEmpty(refreshed(handle))) return true
-    } catch (error) {
-      logForDebugging(`lease gate: ${route.file} could not be read, so its leases are taken to bind: ${String(error)}`)
-      return true
+  return atTheGate(() => {
+    for (const route of storeRoutesOf(absolute)) {
+      try {
+        const handle = handleFor(route)
+        if (handle !== null && !storeIsEmpty(refreshed(handle))) return true
+      } catch (error) {
+        logForDebugging(`lease gate: ${route.file} could not be read, so its leases are taken to bind: ${String(error)}`)
+        return true
+      }
     }
-  }
-  return actingLeaseScope()?.requireOwned === true || leaseHolderStrictHere(actingLeaseHolder())
+    return actingLeaseScope()?.requireOwned === true || leaseHolderStrictHere(actingLeaseHolder())
+  })
 }
 
 export function leaseNoticeFor(root: string, holder: LeaseHolder = actingLeaseHolder()): string | null {
   const route = primaryStoreRoute(root)
-  try {
-    const handle = handleFor(route)
-    return handle === null ? null : untoldNotice(refreshed(handle), route, holder)?.words ?? null
-  } catch (error) {
-    logForDebugging(`lease gate: ${route.file} could not be read for its notices: ${String(error)}`)
-    return null
-  }
+  return atTheGate(() => {
+    try {
+      const handle = handleFor(route)
+      return handle === null ? null : untoldNotice(refreshed(handle), route, holder)?.words ?? null
+    } catch (error) {
+      logForDebugging(`lease gate: ${route.file} could not be read for its notices: ${String(error)}`)
+      return null
+    }
+  })
 }
 
 export function leaseRefusalFor(root: string, targetPaths: readonly string[], holder?: LeaseHolder): LeaseRefusal | null {
-  return refusalAmong(root, targetPaths, holder)
+  return atTheGate(() => refusalAmong(root, targetPaths, holder))
 }
 
 export function assertLeaseAllowsWrite(root: string, targetPaths: readonly string[], currentHolder?: LeaseHolder): void {
-  const refusal = refusalAmong(root, targetPaths, currentHolder)
+  const refusal = leaseRefusalFor(root, targetPaths, currentHolder)
   if (refusal !== null) throw new LeaseRefusedError(refusal)
 }
 
@@ -537,26 +548,24 @@ function unpin(handle: GateHandle): void {
 
 export function writeUnderLease<T>(targetPaths: readonly string[], write: () => T, holder?: LeaseHolder): T {
   const pinned: GateHandle[] = []
-  try {
-    const files = new Map<string, StoreRoute>()
-    for (const target of targetPaths) for (const route of storeRoutesOf(absoluteTarget(getStartingCwd(), target))) files.set(route.file, route)
-    for (const file of [...files.keys()].sort()) {
-      let handle: GateHandle | null = null
-      try {
-        handle = handleFor(files.get(file)!)
-      } catch (error) {
-        logForDebugging(`lease gate: ${file} could not be opened to hold it: ${String(error)}`)
+  return atTheGate(() => {
+    try {
+      const files = new Map<string, StoreRoute>()
+      for (const target of targetPaths) for (const route of storeRoutesOf(absoluteTarget(getStartingCwd(), target))) files.set(route.file, route)
+      for (const file of [...files.keys()].sort()) {
+        let handle: GateHandle | null = null
+        try {
+          handle = handleFor(files.get(file)!)
+        } catch (error) {
+          logForDebugging(`lease gate: ${file} could not be opened to hold it: ${String(error)}`)
+        }
+        if (handle !== null && pin(handle)) pinned.push(handle)
       }
-      if (handle !== null && pin(handle)) pinned.push(handle)
+      const refusal = refusalAmong(getStartingCwd(), targetPaths, holder)
+      if (refusal !== null) throw new LeaseRefusedError(refusal)
+      return write()
+    } finally {
+      for (const handle of pinned.reverse()) unpin(handle)
     }
-    assertLeaseAllowsWrite(getStartingCwd(), targetPaths, holder)
-    return write()
-  } finally {
-    for (const handle of pinned.reverse()) unpin(handle)
-  }
-}
-
-export function leaseGeneration(root: string): number {
-  const handle = handleFor(primaryStoreRoute(root))
-  return handle === null ? 0 : leaseGenerationOf(handle.db)
+  })
 }
