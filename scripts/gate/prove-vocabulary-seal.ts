@@ -216,6 +216,8 @@ const ALLOW: Array<[string, string, string]> = [
   ['scripts/permissions/prove-flow-leftover-ask.ts', 'option-run-words', "git init's own --bare flag on the fixture remote"],
   ['src/platform/shell/bash/specs/pyright.ts', 'run-short', 'pyright project selection'],
   ['src/tools/shell/pathValidation.ts', 'run-short', 'pyright project selection (the path-check grammar)'],
+  ['src/tools/shell/leaseTargets.ts', 'run-short,run-print', "the lease floor reads a shell command's own flag grammar (node, git merge-file, git apply)"],
+  ['src/crew/fold/git.ts', 'run-short', 'git commit-tree names each parent with -p and has no long form'],
   ['docs/MCP-SERVER.md', 'words', "ChatGPT's own name for its hosted apps, quoted with its links"],
   ['src/tools/crewmate/reviewerPolicy.ts', 'run-short', 'mktemp scratch selection'],
   ['src/platform/processes/processGroup.ts', 'run-short', 'POSIX process inspection'],
