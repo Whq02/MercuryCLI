@@ -125,6 +125,15 @@ function parsedJson(text: string): unknown {
   }
 }
 
+const KIND_FIELDS: Record<CrewPayloadKind, string> = {
+  changed_symbols: '{files: [{path, sha256, symbols: [{name, kind, signature, action: added|removed|modified|renamed, lineRange: [first, last], previousName?, previousSignature?}]}], base?}',
+  test_results: '{runId, framework, passed, failed, skipped, failures: [{node, file?, line?, message, digest}], errored?, exitCode?, verdict?, command?, tree?}',
+  diagnostics: '{errors: [{path, line, code?, message, source?}], checked?, unchecked?}',
+  lease_handoff: '{paths, fromAgent, toAgent, commitSha}',
+  merge_verdict: '{laneId, status: landed|set_aside|merge_blocked, reason?, target?, baseSha?, laneTip?, commitSha?, laneBranch?, stage?, conflicts?: [{path, regions?}], paths?, verification?: {state, command?, exitCode?, durationMs?}, next?}',
+  cited_source: '{citations: [{path, lineRange: [first, last], sha256, text} or {path, lineRange, unresolved}]}',
+}
+
 const UNDERSTOOD = `this Mercury understands schema ${CREW_PAYLOAD_SCHEMA} with kinds ${CREW_PAYLOAD_KINDS.join(', ')}`
 const utf8Bytes = (text: string): number => Buffer.byteLength(text, 'utf8')
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -156,7 +165,7 @@ export function parseCrewPayloadBody(where: string, value: unknown): { ok: true;
   if (value.schema !== CREW_PAYLOAD_SCHEMA) return { ok: false, reason: `${where}.schema is ${JSON.stringify(value.schema) ?? 'missing'}; ${UNDERSTOOD}. Resend it as schema ${CREW_PAYLOAD_SCHEMA}, or put what it cannot hold in the message text` }
   if (!isKind(value.kind)) return { ok: false, reason: `${where}.kind is ${JSON.stringify(value.kind) ?? 'missing'}; ${UNDERSTOOD}. Use one of those kinds, or put the rest in the message text` }
   const parsed = bodies[value.kind].safeParse(value)
-  if (!parsed.success) return { ok: false, reason: parsed.error.issues.slice(0, 6).map(issue => issueWords(where, issue)).join('; ') }
+  if (!parsed.success) return { ok: false, reason: `${parsed.error.issues.slice(0, 6).map(issue => issueWords(where, issue)).join('; ')}. ${value.kind} takes ${KIND_FIELDS[value.kind]}` }
   return { ok: true, body: parsed.data }
 }
 
@@ -201,7 +210,7 @@ export function storedCrewPayloads(column: unknown): CrewPayload[] {
   return payloads
 }
 
-const CREW_PAYLOADS_FIELD_WORDS = `Typed records the receiver can act on without re-deriving them, at most ${CREW_PAYLOAD_LIMITS.count}, each {schema: ${CREW_PAYLOAD_SCHEMA}, kind, ...}: changed_symbols {files: [{path, sha256, symbols: [{name, kind, signature, action, lineRange}]}]} · test_results {runId, framework, passed, failed, skipped, failures: [{node, file, line, message, digest}]} · diagnostics {errors: [{path, line, code, message, source}]} · lease_handoff {paths, fromAgent, toAgent, commitSha} · merge_verdict {laneId, status, commitSha, conflicts} · cited_source {citations: [{path, lineRange, sha256, text}]}. A record you write is delivered as declared; origin is stamped by Mercury and is refused in input.`
+const CREW_PAYLOADS_FIELD_WORDS = `Typed records the receiver can act on without re-deriving them, at most ${CREW_PAYLOAD_LIMITS.count}, each {schema: ${CREW_PAYLOAD_SCHEMA}, kind, ...}; kinds: ${CREW_PAYLOAD_KINDS.join(', ')}. A malformed record is refused with its kind's fields. A record you write is delivered as declared; origin is stamped by Mercury and is refused in input.`
 
 export function crewPayloadsField() {
   return z.array(z.looseObject({ schema: z.number(), kind: z.string() })).optional().describe(CREW_PAYLOADS_FIELD_WORDS)
