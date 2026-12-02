@@ -4,7 +4,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
-import { headerFaults, ownerRuleFaults, pageFaults, statusUnderHost, textOf, visitAsTab, type TabVisit } from '../lib/signInTab.ts'
+import { headerFaults, ownerRuleFaults, pageFaults, textOf, visitAsTab, visitUnderHost, type TabVisit } from '../lib/signInTab.ts'
 
 const SCRATCH = mkdtempSync(join(tmpdir(), 'mcp-oauth-result-page-'))
 process.env.MERCURY_CONFIG_DIR = join(SCRATCH, 'home')
@@ -156,8 +156,8 @@ if (begin !== undefined) {
     const head = await asked599(hit(attempt, { code: 'head-code', state: attempt.state }), { method: 'HEAD' })
     const elsewhere = await asked599(new URL('/elsewhere', attempt.callback))
     check('POST is 405 naming GET and HEAD, HEAD is an empty 200 that redeems nothing, another path is 404, none stored', posted.status === 405 && posted.headers.get('allow') === 'GET, HEAD' && head.status === 200 && (await head.text()) === '' && elsewhere.status === 404 && elsewhere.headers.get('cache-control') === 'no-store' && endpoint.asked === asked && attempt.outcome.said === 'waiting', `${posted.status} ${posted.headers.get('allow')} / ${head.status} / ${elsewhere.status} / ${endpoint.asked - asked} exchange(s)`)
-    const rebound = [await statusUnderHost(hit(attempt, { code: 'rebound-code', state: attempt.state }), 'rebind.example'), await statusUnderHost(new URL('/done', attempt.callback).href, `rebind.example:${new URL(attempt.callback).port}`)]
-    check('a request that names another host is answered 421 on the callback and on the result address, and redeems nothing', rebound.join(' ') === '421 421' && endpoint.asked === asked && attempt.outcome.said === 'waiting', `${rebound.join(' ')} / ${endpoint.asked - asked} exchange(s) / ${attempt.outcome.said}`)
+    const aliased = await visitUnderHost(hit(attempt, { code: 'forged-code', state: 'not-this-attempt' }), `alias.example:${new URL(attempt.callback).port}`)
+    check('a callback that reaches the listener under another host name is answered as any other: 303, then its page', aliased.hop === 303 && aliased.status === 400 && aliased.body.includes('<title>State mismatch - linear - Mercury</title>') && endpoint.asked === asked && attempt.outcome.said === 'waiting', `${aliased.hop} then ${aliased.status} / ${endpoint.asked - asked} exchange(s) / ${attempt.outcome.said}`)
     const icon = await asked599(new URL('/favicon.ico', attempt.callback))
     const mark = await icon.text()
     check("the tab's icon is Mercury's mark, light and dark", icon.status === 200 && (icon.headers.get('content-type') ?? '').startsWith('image/svg+xml') && mark.includes('prefers-color-scheme') && mark.includes('M4 20 L4 7 L12 15 L20 7 L20 20'), `${icon.status} ${icon.headers.get('content-type')}`)
@@ -170,11 +170,12 @@ if (begin !== undefined) {
     const second = await visitAsTab(hit(attempt, { code: 'second-code', state: attempt.state }))
     check('a second tab during the exchange is told the sign-in is underway, 409, at an address of its own', second.status === 409 && titleOf(second) === 'In progress - linear - Mercury' && /\/done\/[0-9a-f]{16}$/.test(second.url) && ours(second, attempt).length === 0, `${second.status} ${titleOf(second)} ${second.url} ${ours(second, attempt).join('; ')}`)
     const missing = await visitAsTab(new URL('/done/0000000000000000', attempt.callback).href)
-    check('an address that holds no page answers 410 with the sign-in-ended page', missing.status === 410 && titleOf(missing) === 'Sign-in ended - linear - Mercury', `${missing.status} ${titleOf(missing)}`)
+    const guess = await visitAsTab(new URL('/done', attempt.callback).href)
+    check('an address that holds no page answers 410 with the sign-in-ended page, /done among them', missing.status === 410 && titleOf(missing) === 'Sign-in ended - linear - Mercury' && guess.status === 410 && titleOf(guess) === 'Sign-in ended - linear - Mercury', `${missing.status} ${titleOf(missing)} | /done ${guess.status} ${titleOf(guess)}`)
     check('the first tab is still unanswered and the code was redeemed once', asking && !answered && endpoint.asked === asked + 1, `asked=${asking} answered=${answered}, ${endpoint.asked - asked} exchange(s)`)
     gate.release()
     const connected = await first
-    check('after the exchange succeeds the tab is redirected once, 303, to /done with no query', connected.hops.length === 1 && connected.hops[0]!.status === 303 && connected.hops[0]!.location === '/done' && connected.url === new URL('/done', attempt.callback).href, JSON.stringify(connected.hops.map(hop => `${hop.status} ${hop.location}`)))
+    check('after the exchange succeeds the tab is redirected once, 303, to an address of its own with no query', connected.hops.length === 1 && connected.hops[0]!.status === 303 && /^\/done\/[0-9a-f]{16}$/.test(connected.hops[0]!.location) && connected.url === new URL(connected.hops[0]!.location, attempt.callback).href, JSON.stringify(connected.hops.map(hop => `${hop.status} ${hop.location}`)))
     check('the page there is the connected page, 200, with the eight headers, closing the connection', connected.status === 200 && titleOf(connected) === 'Connected - linear - Mercury' && connected.headers.get('connection') === 'close' && rowOf(connected, 'Credentials') === 'Saved locally for Mercury CLI' && ours(connected, attempt).length === 0, `${connected.status} ${titleOf(connected)} ${connected.headers.get('connection')} ${ours(connected, attempt).join('; ')}`)
     check('neither the page nor its address carries the code', !connected.body.includes('first-code') && !connected.url.includes('first-code') && !/[?&](code|state)=/.test(connected.url))
     check('the sign-in completed', await until(() => attempt.outcome.said === 'signed in'), attempt.outcome.said)
@@ -194,7 +195,7 @@ if (begin !== undefined) {
     gate.release()
     const refused = await tab
     endpoint.refuses = false
-    check('the tab is shown a failed sign-in, 400, as an alert, pointing at /mcp, and never as connected', refused.status === 400 && titleOf(refused) === 'Sign-in failed - linear - Mercury' && refused.body.includes('role="alert"') && wordsOf(refused).includes('Close this tab and run /mcp in Mercury to retry.') && !/Connected|is connected/.test(wordsOf(refused)) && refused.url.endsWith('/done') && ours(refused, attempt).length === 0, `${refused.status} ${titleOf(refused)} ${ours(refused, attempt).join('; ')}`)
+    check('the tab is shown a failed sign-in, 400, as an alert, pointing at /mcp, and never as connected', refused.status === 400 && titleOf(refused) === 'Sign-in failed - linear - Mercury' && refused.body.includes('role="alert"') && wordsOf(refused).includes('Close this tab and run /mcp in Mercury to retry.') && !/Connected|is connected/.test(wordsOf(refused)) && refused.headers.get('connection') === 'close' && ours(refused, attempt).length === 0, `${refused.status} ${titleOf(refused)} ${ours(refused, attempt).join('; ')}`)
     check("the reason is the authorization server's own word, and the page carries none of its other text", rowOf(refused, 'Reason') === 'invalid_grant The authorization code expired or was already used.' && rowOf(refused, 'Terminal') === 'Sign-in ended; no credentials saved', `${rowOf(refused, 'Reason')} | ${rowOf(refused, 'Terminal')}`)
     check("the sign-in ended in Mercury with the server's words", (await until(() => attempt.outcome.said !== 'waiting')) && attempt.outcome.said.includes('the code was not accepted'), attempt.outcome.said)
     check('once its last page is read the listener is gone', await gone(attempt))
@@ -204,7 +205,7 @@ if (begin !== undefined) {
   {
     const attempt = await begin('linear')
     const refusal = await visitAsTab(hit(attempt, { error: 'access_denied', error_description: 'Account <b>not</b> allowed', state: attempt.state }))
-    check("the tab is shown the refusal with the server's word and its description as text, 400", refusal.status === 400 && titleOf(refusal) === 'Refused - linear - Mercury' && refusal.body.includes('<span class="code">access_denied</span><span class="detail">Account &lt;b&gt;not&lt;/b&gt; allowed</span>') && rowOf(refusal, 'Terminal') === 'Sign-in ended; nothing was saved' && refusal.url.endsWith('/done') && ours(refusal, attempt).length === 0, `${refusal.status} ${titleOf(refusal)} ${rowOf(refusal, 'Reason')} ${ours(refusal, attempt).join('; ')}`)
+    check("the tab is shown the refusal with the server's word and its description as text, 400", refusal.status === 400 && titleOf(refusal) === 'Refused - linear - Mercury' && refusal.body.includes('<span class="code">access_denied</span><span class="detail">Account &lt;b&gt;not&lt;/b&gt; allowed</span>') && rowOf(refusal, 'Terminal') === 'Sign-in ended; nothing was saved' && refusal.headers.get('connection') === 'close' && ours(refusal, attempt).length === 0, `${refusal.status} ${titleOf(refusal)} ${rowOf(refusal, 'Reason')} ${ours(refusal, attempt).join('; ')}`)
     check('the sign-in ended in Mercury with the same word and description', (await until(() => attempt.outcome.said !== 'waiting')) && attempt.outcome.said === 'OAuth error: access_denied — Account <b>not</b> allowed', attempt.outcome.said)
     check('once its last page is read the listener is gone', await gone(attempt))
   }

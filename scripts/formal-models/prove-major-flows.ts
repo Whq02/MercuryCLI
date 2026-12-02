@@ -1417,7 +1417,7 @@ async function checkSignInReceiptCancelModel(): Promise<void> {
       const hadPending = listener.hasPendingResponse()
       listener.close()
       const closed = await held
-      if (wait.said !== 'resolved fixture-auth-code' || !hadPending || listener.hasPendingResponse() || closed !== '303 /done 410 Sign-in ended - Anthropic - Mercury') {
+      if (wait.said !== 'resolved fixture-auth-code' || !hadPending || listener.hasPendingResponse() || closed !== '303 /done/<slot> 410 Sign-in ended - Anthropic - Mercury') {
         listenerErr = `valid/close mismatch wait=${wait.said} hadPending=${hadPending} afterClose=${listener.hasPendingResponse()} tab=${closed}`
       }
     }

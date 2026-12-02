@@ -20,16 +20,25 @@ export async function visitAsTab(address: string, init: RequestInit = {}): Promi
   }
 }
 
-export function statusUnderHost(address: string, host: string): Promise<number> {
+function askUnderHost(address: string, host: string): Promise<{ status: number; location: string; body: string }> {
   const url = new URL(address)
   return new Promise(resolve => {
     const asked = request({ hostname: url.hostname, port: url.port, path: `${url.pathname}${url.search}`, method: 'GET', headers: { host } }, response => {
-      response.resume()
-      response.on('end', () => resolve(response.statusCode ?? 0))
+      let body = ''
+      response.setEncoding('utf8')
+      response.on('data', (chunk: string) => { body += chunk })
+      response.on('end', () => resolve({ status: response.statusCode ?? 0, location: response.headers.location ?? '', body }))
     })
-    asked.on('error', () => resolve(0))
+    asked.on('error', () => resolve({ status: 0, location: '', body: '' }))
     asked.end()
   })
+}
+
+export async function visitUnderHost(address: string, host: string): Promise<{ hop: number; status: number; body: string }> {
+  const first = await askUnderHost(address, host)
+  if (first.status < 300 || first.status >= 400 || first.location === '') return { hop: first.status, status: first.status, body: first.body }
+  const page = await askUnderHost(new URL(first.location, address).href, host)
+  return { hop: first.status, status: page.status, body: page.body }
 }
 
 export const SIGN_IN_PAGE_HEADERS: Record<string, string> = {
@@ -53,7 +62,7 @@ export function headerFaults(visit: TabVisit): string[] {
   }
   for (const hop of visit.hops) {
     if (hop.status !== 303) faults.push(`the callback answered ${hop.status}, wanted 303`)
-    if (!/^\/done(?:\/[0-9a-f]{16})?$/.test(hop.location)) faults.push(`the callback redirected to ${JSON.stringify(hop.location)}, wanted /done or /done/<16 hex>`)
+    if (!/^\/done\/[0-9a-f]{16}$/.test(hop.location)) faults.push(`the callback redirected to ${JSON.stringify(hop.location)}, wanted /done/<16 hex>`)
     for (const name of REDIRECT_HEADERS) {
       const got = hop.headers.get(name)
       if (got !== SIGN_IN_PAGE_HEADERS[name]) faults.push(`redirect header ${name} is ${JSON.stringify(got)}, wanted ${JSON.stringify(SIGN_IN_PAGE_HEADERS[name])}`)
