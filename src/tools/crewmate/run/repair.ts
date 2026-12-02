@@ -10,8 +10,8 @@ import type { StructuredContract } from '../../structured-output/contract.js'
 import { refusalRetryRowOf } from '../refusalRetry.js'
 import { acceptedOutcomeOf, readCrewmateResultFile, writeCrewmateResultFile, type CrewmateResultFile, type RepairFinalTurn, type RunEnd } from '../resultFile.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
-import { REPAIR_TURNS, repairOwed, repairRowOf, saidTextOf, settleStructuredYield } from '../structuredResult.js'
-import type { ToolPermissionContext } from '../../kit/tool.js'
+import { REPAIR_TURNS, repairOwed, repairRowOf, reportStands, saidTextOf, settleStructuredYield } from '../structuredResult.js'
+import type { ToolPermissionContext, ToolUseContext } from '../../kit/tool.js'
 import type { CrewmateRun } from './watch.js'
 
 export type RepairLedger = { turns: number; finalTurn?: RepairFinalTurn }
@@ -90,7 +90,11 @@ export function followUpRowOf(args: {
     }
   }
   logForDebugging(`runAgent: ${agentId} ended with a ${owed.status} ${STRUCTURED_OUTPUT_TOOL_NAME} — repair turn ${repair.turns} of ${REPAIR_TURNS}`)
-  return repairRowOf(owed, contract.mode)
+  return repairRowOf(owed, contract, reportStands(args.runRows, contract, args.model))
+}
+
+export function citingPermissionOf(helper: ToolUseContext | undefined, launcher: ToolUseContext): ToolPermissionContext {
+  return (helper ?? launcher).getAppState().toolPermissionContext
 }
 
 export async function publishCrewmateResult(args: {

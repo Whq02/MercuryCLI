@@ -34,7 +34,7 @@ import {
 } from '../../engine/connector/crewFacts.js'
 import type { CrewmateToolOutput } from './CrewmateTool.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { closeNoteRowsOf } from '../../crew/crewmates/crewmateTranscriptReader.js'
+import { closeNoteRowsHeld } from '../../crew/crewmates/crewmateTranscriptReader.js'
 import { countsAsToolUse } from '../../engine/tasks/local-agent/crewmateTask.js'
 import type { OutcomeDrawing } from '../structured-output/contract.js'
 
@@ -103,7 +103,7 @@ function messagesOf(progressMessages: readonly ProgressMessage[]): ProgressRow[]
     if (!hasProgressMessage(data)) continue
     rows.push({ progress, data })
   }
-  return closeNoteRowsOf(rows, rows.find(row => row.data.outcomeDrawing !== undefined)?.data.outcomeDrawing, {
+  return closeNoteRowsHeld(rows, rows.find(row => row.data.outcomeDrawing !== undefined)?.data.outcomeDrawing, {
     of: row => row.data.message,
     with: (row, message) => ({ ...row, data: { ...row.data, message } }),
   })

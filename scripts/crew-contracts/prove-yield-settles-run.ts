@@ -169,7 +169,7 @@ try {
     const fires = firesOf(by[key]!)
     return fires.length === 1 && fires[0]!.answer === words && fires[0]!.again === false
   }
-  const SETTLED: Array<[string, string]> = [['settle', 'SETTLE-REPORT-WORDS'], ['rounds', 'ROUNDS-REPORT-WORDS'], ['summary', 'SUMMARY-IS-THE-REPORT'], ['explicitsaid', 'EXPLICIT-REPORT-WORDS'], ['explicitsilent', 'EXPLICIT-CLOSING-WORDS'], ['refused', 'REFUSED-THEN-FIXED-WORDS'], ['beside', 'BESIDE-REPORT-WORDS\nBESIDE-CLOSING-WORDS'], ['twocalls', 'TWOCALLS-FINAL-WORDS'], ['background', 'BACKGROUND-REPORT-WORDS']]
+  const SETTLED: Array<[string, string]> = [['settle', 'SETTLE-REPORT-WORDS'], ['rounds', 'ROUNDS-REPORT-WORDS'], ['summary', 'SUMMARY-IS-THE-REPORT'], ['explicitsaid', 'EXPLICIT-REPORT-WORDS'], ['explicitsilent', 'EXPLICIT-CLOSING-WORDS'], ['refused', 'REFUSED-FIRST-WORDS\nREFUSED-THEN-FIXED-WORDS'], ['beside', 'BESIDE-REPORT-WORDS\nBESIDE-CLOSING-WORDS'], ['twocalls', 'TWOCALLS-FIRST-WORDS\nTWOCALLS-FINAL-WORDS'], ['background', 'BACKGROUND-REPORT-WORDS']]
   const misfired = SETTLED.filter(([key, words]) => !once(key, words))
   check('turn.answer is asked exactly once for each helper, with exactly its report as the answer and as a first asking', misfired.length === 0, misfired.map(([key, words]) => `${key} wanted one asking with ${JSON.stringify(words)} and got ${shown(firesOf(by[key]!))}`).join('; '))
   const blocked = childBodies(by.blocked!)
@@ -214,14 +214,14 @@ try {
   const beforeAfterStop = childBodies(by.stopped!).length
   await ask(AFTER_STOP_PARENT, 'PARENT-AFTER-STOP-DONE')
   const afterStop = toolResultOf(world, 'y5-after-stop')
-  if (afterStop !== null && !afterStop.isError) await session.waitFor('the stopped helper, resumed, made a request', () => childBodies(by.stopped!).length > beforeAfterStop)
+  if (afterStop !== null && !afterStop.isError) await session.waitFor('the stopped helper, resumed, made the request that carries the new message', () => childBodies(by.stopped!).some(request => request.raw.includes('Y5-RESUME-AFTER-THE-STOP')))
   check('it is resumable: its next request holds the accepted call\'s result and then the new message', afterStop !== null && !afterStop.isError && resultThenWords(childBodies(by.stopped!)[beforeAfterStop]?.body, 'y5-stopped-yield', 'Y5-RESUME-AFTER-THE-STOP'), `ResumeCrewmate: ${JSON.stringify(afterStop)?.slice(0, 300)}`)
 
   console.log('\n── a settled helper can be resumed ──')
   const before = childBodies(by.settle!).length
   await ask(RESUME_PARENT, 'PARENT-RESUME-DONE')
   const resumed = toolResultOf(world, 'y5-resume')
-  if (resumed !== null && !resumed.isError) await session.waitFor('the resumed helper made a request', () => childBodies(by.settle!).length > before)
+  if (resumed !== null && !resumed.isError) await session.waitFor('the resumed helper made the request that carries the new message', () => childBodies(by.settle!).some(request => request.raw.includes('Y5-RESUME-AFTER-SETTLE')))
   const next = childBodies(by.settle!)[before]
   check('ResumeCrewmate resumes it and its next request holds the call\'s accepted result, then the new message', resumed !== null && !resumed.isError && resultThenWords(next?.body, 'y5-settle-yield', 'Y5-RESUME-AFTER-SETTLE'), `ResumeCrewmate: ${JSON.stringify(resumed)?.slice(0, 200)}; the resumed request ${next === undefined ? 'was never made' : `was made; its last message: ${JSON.stringify(next.body.messages?.at(-1)).slice(0, 400)}`}`)
 
@@ -253,7 +253,7 @@ try {
   const beforeLater = childBodies(by.rounds!).length
   await laterAsk(LATER.resume, 'LATER-RESUME-DONE')
   const laterResumed = toolResultOf(world, 'y5-later-resume')
-  if (laterResumed !== null && !laterResumed.isError) await later.waitFor('the helper resumed from its transcript made a request', () => childBodies(by.rounds!).length > beforeLater)
+  if (laterResumed !== null && !laterResumed.isError) await later.waitFor('the helper resumed from its transcript made the request that carries the new message', () => childBodies(by.rounds!).some(request => request.raw.includes('Y5-LATER-RESUME')))
   const laterNext = childBodies(by.rounds!)[beforeLater]
   check('ResumeCrewmate says it had completed and resumes it from its transcript: the call\'s accepted result, then the new message', laterResumed !== null && !laterResumed.isError && /\bcompleted\b/.test(laterResumed.text) && !cut.test(laterResumed.text) && resultThenWords(laterNext?.body, 'y5-rounds-yield', 'Y5-LATER-RESUME'), `ResumeCrewmate: ${JSON.stringify(laterResumed)?.slice(0, 300)}; the resumed request ${laterNext === undefined ? 'was never made' : 'was made'}`)
 
