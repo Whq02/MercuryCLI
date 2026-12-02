@@ -3,3 +3,4 @@ prove-fold-killed-at-every-step.ts
 prove-fold-five-lanes.ts
 prove-fold-target-states.ts
 prove-fold-hard-cases.ts
+prove-fold-recovers-at-next-start.ts

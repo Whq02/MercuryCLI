@@ -118,12 +118,12 @@ function runDriver(options: Record<string, unknown>, env: Record<string, string>
   })
 }
 
-export function openFoldRig(label: string, target = 'working'): FoldRig {
+export function openFoldRig(label: string, target = 'working', at?: string): FoldRig {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), `${label}-`)))
-  const root = join(scratch, 'repo')
+  const root = at === undefined ? join(scratch, 'repo') : realpathSync(at)
   const verifyLog = join(scratch, 'verify.log')
   const hookPath = join(scratch, 'verify-hook.sh')
-  mkdirSync(root)
+  mkdirSync(root, { recursive: true })
   const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, env: { ...process.env, ...GIT_ENV }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
   const gitOk = (cwd: string, ...args: string[]): boolean => {
     try {
