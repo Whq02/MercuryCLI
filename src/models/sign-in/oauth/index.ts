@@ -63,7 +63,7 @@ export class OAuthService {
             void (async () => {
               await authUrlHandler(autoUrl, manualUrl)
               if (options?.skipBrowserOpen !== true) {
-                logForDebugging(`oauth: opening browser to ${autoUrl}`)
+                logForDebugging(`oauth: opening browser to ${autoUrl.split('?')[0]}`)
                 const opened = await openBrowser(autoUrl)
                 options?.onBrowserOpen?.(opened)
               }

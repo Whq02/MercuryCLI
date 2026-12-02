@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { jest } from 'bun:test'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
-import { headerFaults, ownerRuleFaults, pageFaults, statusUnderHost, textOf, visitAsTab, type TabVisit } from '../lib/signInTab.ts'
+import { headerFaults, ownerRuleFaults, pageFaults, textOf, visitAsTab, visitUnderHost, type TabVisit } from '../lib/signInTab.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.NODE_ENV = 'test'
@@ -13,6 +14,7 @@ process.env.MERCURY_CONFIG_DIR = HOME
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.MERCURY_DESKTOP_DRIVER = 'none'
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+process.env.BROWSER ||= '/usr/bin/true'
 
 const FIX = "change the callback answers in src/platform/network/signInResultSlot.ts (the one door every listener answers through) or the page in src/platform/network/signInPage.ts; a road's own facts are in its listener: src/models/sign-in/oauth/auth-code-listener.ts with src/models/sign-in/oauth/index.ts, src/models/roads/devin/devinAccounts.ts, src/models/roads/gemini/geminiAccounts.ts, src/models/roads/openai/openaiAccounts.ts, src/models/roads/openrouter/openrouterAccounts.ts"
 let checks = 0
@@ -103,7 +105,7 @@ type Road = {
   words: boolean
   retries: boolean
   stores: boolean
-  begin: () => Promise<Attempt>
+  begin: (flow?: Record<string, unknown>) => Promise<Attempt>
   stored: () => boolean
   forget: () => void
 }
@@ -138,11 +140,11 @@ try {
       stores: false,
       stored: () => false,
       forget: () => {},
-      begin: async () => {
+      begin: async (flow = { skipBrowserOpen: true }) => {
         const service = new OAuthService()
         const outcome = { said: 'waiting' }
         let address = ''
-        service.startOAuthFlow(async autoUrl => { address = autoUrl }, { loginWithClaudeAi: true, skipBrowserOpen: true }).then(() => { outcome.said = 'signed in' }, (error: Error) => { outcome.said = error.message })
+        service.startOAuthFlow(async autoUrl => { address = autoUrl }, { loginWithClaudeAi: true, ...flow }).then(() => { outcome.said = 'signed in' }, (error: Error) => { outcome.said = error.message })
         await until(() => address !== '')
         const authorize = new URL(address)
         return { callback: authorize.searchParams.get('redirect_uri') ?? '', state: authorize.searchParams.get('state'), outcome, cancel: () => service.cleanup() }
@@ -179,6 +181,7 @@ async function gone(attempt: Attempt): Promise<boolean> {
   return false
 }
 
+const lastPages: string[] = []
 for (const road of roads) {
   console.log(`\n${'─'.repeat(76)}\n${road.name}\n${'─'.repeat(76)}`)
   endpoint.refuses = false
@@ -196,8 +199,8 @@ for (const road of roads) {
     const head = await networkFetch(genuine(attempt, 'head-code'), { method: 'HEAD' })
     const elsewhere = await networkFetch(new URL('/elsewhere', attempt.callback))
     check('POST is 405 naming GET and HEAD, HEAD is an empty 200 that redeems nothing, another path is 404, none stored', posted.status === 405 && posted.headers.get('allow') === 'GET, HEAD' && head.status === 200 && (await head.text()) === '' && elsewhere.status === 404 && elsewhere.headers.get('cache-control') === 'no-store' && endpoint.asked === asked && attempt.outcome.said === 'waiting', `${posted.status} ${posted.headers.get('allow')} / ${head.status} / ${elsewhere.status} ${elsewhere.headers.get('cache-control')} / ${endpoint.asked - asked} exchange(s)`)
-    const rebound = [await statusUnderHost(genuine(attempt, 'rebound-code'), 'rebind.example'), await statusUnderHost(new URL('/done', attempt.callback).href, `rebind.example:${new URL(attempt.callback).port}`)]
-    check('a request that names another host is answered 421 on the callback and on the result address, and redeems nothing', rebound.join(' ') === '421 421' && endpoint.asked === asked && attempt.outcome.said === 'waiting', `${rebound.join(' ')} / ${endpoint.asked - asked} exchange(s) / ${attempt.outcome.said}`)
+    const aliased = await visitUnderHost(hit(attempt, attempt.state === null ? {} : { code: 'forged-code', state: 'not-this-attempt' }), `alias.example:${new URL(attempt.callback).port}`)
+    check('a callback that reaches the listener under another host name is answered as any other: 303, then its page', aliased.hop === 303 && aliased.status === 400 && aliased.body.includes(`<title>State mismatch - ${road.name} - Mercury</title>`) && endpoint.asked === asked && attempt.outcome.said === 'waiting', `${aliased.hop} then ${aliased.status} / ${endpoint.asked - asked} exchange(s) / ${attempt.outcome.said}`)
     const icon = await networkFetch(new URL('/favicon.ico', attempt.callback))
     const mark = await icon.text()
     check("the tab's icon is Mercury's mark, light and dark", icon.status === 200 && (icon.headers.get('content-type') ?? '').startsWith('image/svg+xml') && mark.includes('prefers-color-scheme') && mark.includes('M4 20 L4 7 L12 15 L20 7 L20 20') && !/<script|https?:\/\/(?!www\.w3\.org)/.test(mark), `${icon.status} ${icon.headers.get('content-type')}`)
@@ -216,11 +219,11 @@ for (const road of roads) {
     check('nothing was stored', !road.stored())
     endpoint.refuses = false
     if (road.retries) {
-      check('the sign-in is still waiting and the tab says so, at an address of its own', attempt.outcome.said === 'waiting' && rowOf(refused, 'Terminal') === 'Still waiting; retry or paste the redirected URL' && /\/done\/[0-9a-f]{16}$/.test(refused.url) && wordsOf(refused).includes('finish in the tab Mercury opened, or run /logins to retry.'), `${attempt.outcome.said} | ${rowOf(refused, 'Terminal')} | ${refused.url}`)
+      check('the sign-in is still waiting and the tab says so, at an address of its own', attempt.outcome.said === 'waiting' && rowOf(refused, 'Terminal') === 'Still waiting; retry or paste the redirected URL' && /\/done\/[0-9a-f]{16}$/.test(refused.url) && refused.headers.get('connection') !== 'close' && wordsOf(refused).includes('finish in the tab Mercury opened, or run /logins to retry.'), `${attempt.outcome.said} | ${rowOf(refused, 'Terminal')} | ${refused.url}`)
       const again = await visitAsTab(genuine(attempt, 'second-code'))
       check('the next callback on the same listener completes it', again.status === 200 && titleOf(again) === `Connected - ${road.name} - Mercury` && (await until(() => attempt.outcome.said === 'signed in')) && road.stored(), `${again.status} ${titleOf(again)} ${attempt.outcome.said}`)
     } else {
-      check('the sign-in ended in the terminal and the tab says so', (await until(() => attempt.outcome.said !== 'waiting')) && attempt.outcome.said !== 'signed in' && rowOf(refused, 'Terminal') === 'Sign-in ended; no credentials saved' && refused.url.endsWith('/done'), `${attempt.outcome.said} | ${rowOf(refused, 'Terminal')} | ${refused.url}`)
+      check('the sign-in ended in the terminal and the tab says so', (await until(() => attempt.outcome.said !== 'waiting')) && attempt.outcome.said !== 'signed in' && rowOf(refused, 'Terminal') === 'Sign-in ended; no credentials saved' && refused.headers.get('connection') === 'close', `${attempt.outcome.said} | ${rowOf(refused, 'Terminal')} | ${refused.url} | connection ${refused.headers.get('connection')}`)
     }
     if (road.name === 'OpenAI') check("OpenAI's page for a refused code is the owner's page byte for byte", refused.body === design('exchange-failed'))
     check('once its last page is read the listener is gone', await gone(attempt))
@@ -253,12 +256,25 @@ for (const road of roads) {
     check('the first tab is still unanswered and the code was redeemed once', asking && !answered && endpoint.asked === asked + 1, `asked=${asking} answered=${answered}, ${endpoint.asked - asked} exchange(s)`)
     gate.release()
     const connected = await first
-    check('after the exchange succeeds the tab is redirected once, 303, to /done with no query', connected.hops.length === 1 && connected.hops[0]!.status === 303 && connected.hops[0]!.location === '/done' && connected.url === new URL('/done', attempt.callback).href, JSON.stringify(connected.hops.map(hop => `${hop.status} ${hop.location}`)))
+    check('after the exchange succeeds the tab is redirected once, 303, to an address of its own with no query', connected.hops.length === 1 && connected.hops[0]!.status === 303 && /^\/done\/[0-9a-f]{16}$/.test(connected.hops[0]!.location) && connected.url === new URL(connected.hops[0]!.location, attempt.callback).href, JSON.stringify(connected.hops.map(hop => `${hop.status} ${hop.location}`)))
+    lastPages.push(connected.hops[0]?.location ?? '')
     check('the page there is the connected page, 200, with the eight headers, closing the connection', connected.status === 200 && titleOf(connected) === `Connected - ${road.name} - Mercury` && connected.headers.get('connection') === 'close' && ours(connected, attempt).length === 0, `${connected.status} ${titleOf(connected)} ${connected.headers.get('connection')} ${ours(connected, attempt).join('; ')}`)
     check('neither the page nor its address carries the code or the state', !connected.body.includes('first-code') && !connected.url.includes('first-code') && !/[?&](code|state)=/.test(connected.url))
     check('the terminal sign-in completed', (await until(() => attempt.outcome.said === 'signed in')) && (road.stored() || !road.stores), attempt.outcome.said)
     if (road.name === 'Anthropic') check("Anthropic's connected page, for alex@example.com on Max, is the owner's page byte for byte", connected.body === design('connected'))
     check('once its last page is read the listener is gone', await gone(attempt))
+    road.forget()
+  }
+
+  {
+    const attempt = await road.begin()
+    const redirected = await networkFetch(genuine(attempt, 'own-code'), { redirect: 'manual' })
+    const own = redirected.headers.get('location') ?? ''
+    const guess = await visitAsTab(new URL('/done', attempt.callback).href)
+    const page = await visitAsTab(new URL(own === '' ? '/done' : own, attempt.callback).href)
+    check('the last page waits at an address of its own, and a request for /done is not handed it', redirected.status === 303 && /^\/done\/[0-9a-f]{16}$/.test(own) && guess.status === 410 && titleOf(guess) === `Sign-in ended - ${road.name} - Mercury` && page.status === 200 && titleOf(page) === `Connected - ${road.name} - Mercury`, `${redirected.status} ${own} | /done answered ${guess.status} ${titleOf(guess)} | its own address ${page.status} ${titleOf(page)}`)
+    lastPages.push(own)
+    await until(() => attempt.outcome.said !== 'waiting')
     road.forget()
   }
 
@@ -270,7 +286,7 @@ for (const road of roads) {
       check('with no state to prove who sent it, the refusal does not end the sign-in, and the tab says it is still waiting', attempt.outcome.said === 'waiting' && rowOf(refusal, 'Terminal') === 'Still waiting; retry or paste the redirected URL' && /\/done\/[0-9a-f]{16}$/.test(refusal.url), `${attempt.outcome.said} | ${rowOf(refusal, 'Terminal')}`)
       attempt.cancel()
     } else {
-      check("the terminal sign-in ended with the provider's word", (await until(() => attempt.outcome.said !== 'waiting')) && attempt.outcome.said.includes('access_denied') && rowOf(refusal, 'Terminal') === 'Sign-in ended; nothing was saved' && refusal.url.endsWith('/done'), `${attempt.outcome.said} | ${rowOf(refusal, 'Terminal')}`)
+      check("the terminal sign-in ended with the provider's word", (await until(() => attempt.outcome.said !== 'waiting')) && attempt.outcome.said.includes('access_denied') && rowOf(refusal, 'Terminal') === 'Sign-in ended; nothing was saved' && refusal.headers.get('connection') === 'close', `${attempt.outcome.said} | ${rowOf(refusal, 'Terminal')} | connection ${refusal.headers.get('connection')}`)
     }
     check('nothing was stored', !road.stored())
     if (road.name === 'Google Gemini') {
@@ -292,9 +308,22 @@ for (const road of roads) {
       check('cancelled in the terminal while the exchange ran, and the exchange stored a credential: the tab says so, 410, and not connected', asking && page.status === 410 && titleOf(page) === `Sign-in ended - ${road.name} - Mercury` && rowOf(page, 'Effect') === 'Credentials were saved by this request' && rowOf(page, 'Terminal') === 'Cancelled in terminal after exchange started; credentials were saved' && wordsOf(page).includes('Close this tab and run /logins in Mercury to verify or sign out.') && !/Connected|is connected/.test(wordsOf(page)) && ours(page, attempt).length === 0, `${page.status} ${titleOf(page)} | ${rowOf(page, 'Effect')} | ${rowOf(page, 'Terminal')} | ${ours(page, attempt).join('; ')}`)
       check('the credential is stored, as the tab said, and the terminal sign-in stayed cancelled', road.stored() && attempt.outcome.said === 'cancelled in the terminal', attempt.outcome.said)
     } else {
-      check('closed in the terminal while the exchange ran: the waiting tab is shown the sign-in-ended page, 410, on this listener', asking && page.status === 410 && titleOf(page) === `Sign-in ended - ${road.name} - Mercury` && rowOf(page, 'Effect') === 'No credentials were changed by this request' && page.hops.length === 1 && page.hops[0]!.location === '/done' && ours(page, attempt).length === 0, `${page.status} ${titleOf(page)} | ${JSON.stringify(page.hops.map(hop => `${hop.status} ${hop.location}`))} | ${ours(page, attempt).join('; ')}`)
+      check('closed in the terminal while the exchange ran: the waiting tab is shown the sign-in-ended page, 410, on this listener', asking && page.status === 410 && titleOf(page) === `Sign-in ended - ${road.name} - Mercury` && rowOf(page, 'Effect') === 'No credentials were changed by this request' && page.hops.length === 1 && page.headers.get('connection') === 'close' && ours(page, attempt).length === 0, `${page.status} ${titleOf(page)} | ${JSON.stringify(page.hops.map(hop => `${hop.status} ${hop.location}`))} | ${ours(page, attempt).join('; ')}`)
     }
     road.forget()
+  }
+
+  if (road.name === 'Anthropic') {
+    const logs = await import('../../src/platform/logs/debugLog.ts')
+    delete process.env.NODE_ENV
+    logs.enableDebugLogging()
+    const attempt = await road.begin({})
+    await until(() => false, 200)
+    await logs.flushDebugLogs()
+    process.env.NODE_ENV = 'test'
+    const lines = (existsSync(logs.getDebugLogPath()) ? readFileSync(logs.getDebugLogPath(), 'utf8') : '').split('\n').filter(line => line.includes('opening browser'))
+    check('the debug log names the page the browser was sent to without its query: no state and no code challenge', lines.length === 1 && lines[0]!.endsWith(`oauth: opening browser to ${origin}/oauth/authorize`) && !lines[0]!.includes(attempt.state ?? '?'), `${lines.length} line(s): ${lines.map(line => line.replace(attempt.state ?? ' ', '<the state>').slice(0, 160)).join(' | ')}`)
+    attempt.cancel()
   }
 
   if (road.name === 'Devin') {
@@ -304,8 +333,31 @@ for (const road of roads) {
     const late = await visitAsTab(genuine(attempt, 'late-code'))
     check("a tab that arrives after the sign-in ended is shown the owner's sign-in-ended page byte for byte, 410", late.status === 410 && late.body === design('late') && ours(late, attempt).length === 0, `${late.status} ${titleOf(late)} ${ours(late, attempt).join('; ')}`)
     await networkFetch(new URL(owed.headers.get('location') ?? '/done', attempt.callback))
+
+    const answers = (address: string): Promise<boolean> => loopbackFetch(address, { method: 'HEAD' }).then(() => true, () => false)
+    const unfetched = await road.begin()
+    jest.useFakeTimers()
+    await loopbackFetch(hit(unfetched, { code: 'forged-code', state: 'not-this-attempt' }), { redirect: 'manual' })
+    unfetched.cancel()
+    jest.advanceTimersByTime(4_900)
+    const standing = await answers(unfetched.callback)
+    jest.advanceTimersByTime(200)
+    jest.useRealTimers()
+    check('a redirect nobody fetched holds the listener for 5 s after the sign-in ended, and no longer', standing && (await gone(unfetched)), `standing at 4.9 s: ${standing}`)
+
+    const pestered = await road.begin()
+    jest.useFakeTimers()
+    await loopbackFetch(hit(pestered, { code: 'forged-code', state: 'not-this-attempt' }), { redirect: 'manual' })
+    pestered.cancel()
+    jest.advanceTimersByTime(4_000)
+    const late303 = (await loopbackFetch(genuine(pestered, 'late-code'), { redirect: 'manual' }).catch(() => new Response(null, { status: 599 }))).status
+    jest.advanceTimersByTime(1_500)
+    jest.useRealTimers()
+    check('a request that comes after the sign-in ended is answered and does not put the close off', late303 === 303 && (await gone(pestered)), `late request answered ${late303}`)
   }
 }
+
+if (roads.length > 0) check('no two sign-ins left their last page at the same address', lastPages.length === roads.length * 2 && new Set(lastPages).size === lastPages.length, lastPages.join(' '))
 
 provider.stop(true)
 removeScratch(HOME)

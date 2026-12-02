@@ -922,7 +922,8 @@ export async function performMCPOAuthFlow(
       `mcp auth [${serverName}]: authorized (tokens ${saved?.accessToken ? `saved, length ${saved.accessToken.length}, expires ${new Date(saved.expiresAt).toISOString()}` : 'not saved'})`,
     )
     emitFlowEvent('success')
-    showOutcome?.({ outcome: 'connected' })
+    const stored = Boolean(saved?.accessToken)
+    showOutcome?.(abortSignal?.aborted === true ? { outcome: 'late', saved: stored } : { outcome: 'connected', credentialsSaved: stored })
   } catch (err) {
     const reason = classifyFlowFailure(err, true)
     emitFlowEvent(reason)

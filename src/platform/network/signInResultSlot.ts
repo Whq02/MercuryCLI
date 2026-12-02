@@ -45,10 +45,9 @@ export interface SignInResultSlot {
 const RESULT_PATH = '/done'
 const FAVICON_PATH = '/favicon.ico'
 const LINGER_MS = 5_000
-const SIDE_PAGES = 32
+const KEPT_PAGES = 32
 const STILL_WAITING = 'Still waiting; retry or paste the redirected URL'
 const OAUTH_WORD = /^[a-z][a-z0-9_]{2,63}$/
-const LOOPBACK_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i
 
 function exchangeFault(failure: unknown): Pick<SignInPageInput, 'reasonCode' | 'reasonDetail' | 'upstream'> {
   const fields = isRecord(failure) ? failure : {}
@@ -74,10 +73,10 @@ export function createSignInResultSlot(options: SignInResultSlotOptions): SignIn
     ...(mcp && options.hostBadge !== undefined ? { planBadge: options.hostBadge } : {}),
   }
   const waitingStep: SignInNextStep = { beforeCommand: 'Close this tab, finish in the tab Mercury opened, or run', command: mcp ? '/mcp' : '/logins', afterCommand: 'to retry.' }
-  const side = new Map<string, SignInPageResponse>()
+  const pages = new Map<string, SignInPageResponse>()
   const owed = new Set<string>()
   const waiters: Array<() => void> = []
-  let last: SignInPageResponse | undefined
+  let last: string | undefined
   let ended = false
   let shutDown = false
   let held = 0
@@ -98,31 +97,33 @@ export function createSignInResultSlot(options: SignInResultSlotOptions): SignIn
 
   const redirect = (response: ServerResponse, input: SignInPageInput, terminal: boolean): void => {
     const page = renderSignInPage(input)
-    const path = terminal && last === undefined ? RESULT_PATH : `${RESULT_PATH}/${randomBytes(8).toString('hex')}`
-    if (path === RESULT_PATH) last = page
-    else {
-      side.set(path, page)
-      for (const stale of side.keys()) {
-        if (side.size <= SIDE_PAGES) break
-        side.delete(stale)
-        owed.delete(stale)
-      }
+    const path = `${RESULT_PATH}/${randomBytes(8).toString('hex')}`
+    if (terminal) last ??= path
+    pages.set(path, page)
+    for (const stale of pages.keys()) {
+      if (pages.size <= KEPT_PAGES) break
+      if (stale === last) continue
+      pages.delete(stale)
+      owed.delete(stale)
     }
+    const lingers = terminal || !ended
     if (terminal) ended = true
     owed.add(path)
-    stopTimeout(linger)
-    linger = startTimeout(() => {
-      owed.clear()
-      shutWhenDelivered()
-    }, LINGER_MS)
-    linger.unref()
+    if (lingers) {
+      stopTimeout(linger)
+      linger = startTimeout(() => {
+        owed.clear()
+        shutWhenDelivered()
+      }, LINGER_MS)
+      linger.unref()
+    }
     response.writeHead(303, { Location: path, ...signInSharedHeaders(), 'Content-Length': '0' })
     response.end()
   }
 
   const result = (path: string, response: ServerResponse, head: boolean): void => {
-    const page = (path === RESULT_PATH ? last : side.get(path)) ?? renderSignInPage({ ...road, outcome: 'late' })
-    response.writeHead(page.status, { ...page.headers, ...(path === RESULT_PATH && last !== undefined ? { Connection: 'close' } : {}) })
+    const page = pages.get(path) ?? renderSignInPage({ ...road, outcome: 'late' })
+    response.writeHead(page.status, { ...page.headers, ...(path === last ? { Connection: 'close' } : {}) })
     if (head) {
       response.end()
       return
@@ -217,10 +218,6 @@ export function createSignInResultSlot(options: SignInResultSlotOptions): SignIn
 
   return {
     handle(request: IncomingMessage, response: ServerResponse): void {
-      if (!LOOPBACK_HOST.test(request.headers.host ?? '')) {
-        bare(response, 421)
-        return
-      }
       const target = request.url ?? '/'
       if (!URL.canParse(target, 'http://localhost')) {
         bare(response, 400)
