@@ -366,18 +366,19 @@ export function swarmPeerMessage(context: ToolUseContext, recipient: string, tex
   return { handled: true, result: { success: true, message: `Posted for ${recipient}; it reads the message at its next active boundary. No turn was started.` } }
 }
 
-export function swarmPayloadNotice(fromAgent: string, toAgent: string, text: string, payloads: readonly SealedPayload[]): boolean {
-  if (payloads.length === 0 || !swarmRoad(fromAgent)) return false
+export function swarmPayloadNotice(byAgent: string, toAgents: readonly string[], text: string, payloads: readonly SealedPayload[]): boolean {
+  if (payloads.length === 0 || !swarmRoad(byAgent)) return false
   try {
     const board = swarmStore(false)
-    const principal = swarmPrincipal(fromAgent)
+    const principal = swarmPrincipal(byAgent)
     if (board === null || principal === null) return false
-    if (toAgent !== 'main' && !(swarmRoad(toAgent) && board.member(toAgent))) return false
-    const receipt = board.post(principal, { clientOpId: `payloads:${createHash('sha256').update(JSON.stringify([toAgent, payloads])).digest('hex').slice(0, 40)}`, kind: 'result', text, taskId: toAgent, mentions: [toAgent], payloads })
-    if (!receipt.ok) logForDebugging(`crew board: the payload notice for ${toAgent} was not posted: ${receipt.reason}`)
+    const seated = [...new Set(toAgents)].filter(agent => agent !== byAgent && (agent === 'main' || (swarmRoad(agent) && board.member(agent))))
+    if (seated.length === 0) return false
+    const receipt = board.post(principal, { clientOpId: `payloads:${createHash('sha256').update(JSON.stringify([seated, payloads])).digest('hex').slice(0, 40)}`, kind: 'result', text, taskId: seated[0]!, mentions: seated, payloads })
+    if (!receipt.ok) logForDebugging(`crew board: the payload notice for ${seated.join(', ')} was not posted: ${receipt.reason}`)
     return receipt.ok
   } catch (error) {
-    logForDebugging(`crew board: the payload notice for ${toAgent} was not posted: ${error instanceof Error ? error.message : String(error)}`)
+    logForDebugging(`crew board: the payload notice for ${toAgents.join(', ')} was not posted: ${error instanceof Error ? error.message : String(error)}`)
     return false
   }
 }
