@@ -53,7 +53,7 @@ const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool
 const { getSchemaBoundStructuredOutputTool } = await import('../../src/tools/structured-output/StructuredOutputTool.ts')
 const { CREWMATE_OUTCOME_SCHEMA } = await import('../../src/tools/structured-output/crewmateOutcome.ts')
 await import('../../src/tools/crewmate/CrewmateTool.tsx')
-const { settledAnswerField, ownTextOf } = await import('../../src/tools/crewmate/structuredResult.ts')
+const { settledAnswerField, answerOf } = (await import('../../src/tools/crewmate/structuredResult.ts')) as unknown as { settledAnswerField: typeof import('../../src/tools/crewmate/structuredResult.ts').settledAnswerField; answerOf?: (rows: readonly Message[], contract: { source: 'built-in' | 'dispatch' } | undefined, model: string, completed?: boolean) => string }
 const { finalizeCrewmateTool } = await import('../../src/tools/crewmate/crewmateLifecycle.ts')
 const { followUpRowOf, publishCrewmateResult } = await import('../../src/tools/crewmate/run/repair.ts')
 const { callModelOf, unarmedCrewmateRun } = await import('../../src/tools/crewmate/run/watch.ts')
@@ -303,7 +303,8 @@ console.log('\n── a note a lane mints beside a silent call is not the helper
   check('the compat lane\'s leading note does not settle an explicit-schema helper: its closing request is made', compatExplicit.said === 'hand_over next_turn' && compatExplicit.answer === undefined, `${compatExplicit.said} · answer ${JSON.stringify(compatExplicit.answer)} · ${shape(compat)} — ${NOTED}`)
   const compatBuiltIn = await decide(compat, 'kimi-k3')
   check('and a built-in helper beside it settles on its summary alone, which is also what the caller is handed', compatBuiltIn.answer === OUTCOME.summary && reportOf(compat, 'kimi-k3') === OUTCOME.summary, `answer ${JSON.stringify(compatBuiltIn.answer)} · report ${JSON.stringify(reportOf(compat, 'kimi-k3'))} — ${NOTED}`)
-  check('the end hooks of a run that does not settle never take that note for the helper\'s answer', typeof ownTextOf === 'function' && compat.filter(row => (row as Row).roadNote === true).length > 0 && compat.every(row => ownTextOf(row) === ''), `${typeof ownTextOf === 'function' ? JSON.stringify(compat.map(row => ownTextOf(row))) : 'ownTextOf is not exported'} — recordAssistantStats in src/tools/crewmate/runCrewmate.ts must take a row's words from ownTextOf (src/tools/crewmate/structuredResult.ts), which answers nothing for a row a road minted`)
+  const hooksOf = (source: 'built-in' | 'dispatch'): string => (typeof answerOf === 'function' ? answerOf([user('brief'), ...compat, acceptedRow(callsOf(compat)[0]?.id ?? 'no-call')], { source }, 'kimi-k3') : 'answerOf is not exported')
+  check('the end hooks never take that note for the helper\'s answer: none under a caller\'s schema, the summary under the built-in outcome', compat.filter(row => (row as Row).roadNote === true).length > 0 && hooksOf('dispatch') === '' && hooksOf('built-in') === OUTCOME.summary, `${JSON.stringify([hooksOf('dispatch'), hooksOf('built-in')])} — answerOf in src/tools/crewmate/structuredResult.ts says the answer turn.answer, turn.end and crewmate.end carry: the report the caller is handed with the rows a road marked left out`)
 
   wire = { ...wire, responses: 'response.completed', silent: true, catalogue: 'down' }
   __resetOpenaiCatalogueForTest()
