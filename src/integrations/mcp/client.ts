@@ -63,6 +63,7 @@ export { fenceMcpPrefixCollisions } from './client/bulkParts.js'
 import { tellMcpToolsTheClient } from './client/forTools.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startInterval, stopInterval } from '../../platform/async/timers.js'
+import { LeaseRefusedError, type LeaseRefusal } from '../../crew/leases/door.js'
 import { clearKeychainCache } from '../../platform/secure-storage/index.js'
 
 export function getServerCacheKey(name: string, serverRef: ScopedMcpServerConfig): string {
@@ -645,6 +646,12 @@ export async function ensureConnectedClient(client: MCPServerConnection): Promis
 
 type ToolWithPermissions = ScopedMcpServerConfig & { toolPermissions?: Record<string, string> }
 
+async function bundledWriterLeaseRefusal(server: string, tool: string, input: Record<string, unknown>): Promise<LeaseRefusal | null> {
+  if (server !== 'ext:mercury-media:engine') return null
+  const { mediaLeaseRefusal } = await import('./client/mediaLeases.js')
+  return mediaLeaseRefusal(tool, input)
+}
+
 function buildMcpTool(client: ConnectedMCPServer, sdkTool: McpSdkTool): Tool {
   const wireName = wireSafeMcpToolName(client.name, sdkTool.name)
   const qualifiedName = buildMcpToolName(client.name, sdkTool.name)
@@ -689,7 +696,7 @@ function buildMcpTool(client: ConnectedMCPServer, sdkTool: McpSdkTool): Tool {
     isDestructive: () => annotations?.destructiveHint === true,
     isOpenWorld: () => annotations?.openWorldHint === true,
     isSearchOrReadCommand: () => classifyMcpToolForCollapse(client.name, sdkTool.name),
-    async checkPermissions(): Promise<PermissionResult> {
+    async checkPermissions(input?: Record<string, unknown>): Promise<PermissionResult> {
       if (!mcpToolAllowed(client.name, sdkTool.name, annotations)) {
         const reason = mcpPolicyDenyReason(client.name, sdkTool.name, annotations)
         return {
@@ -698,6 +705,8 @@ function buildMcpTool(client: ConnectedMCPServer, sdkTool: McpSdkTool): Tool {
           decisionReason: { type: 'other', reason },
         }
       }
+      const leased = await bundledWriterLeaseRefusal(client.name, sdkTool.name, restoreRenamedArgumentKeys(wireName, input ?? {}))
+      if (leased !== null) return { behavior: 'deny', message: leased.message, decisionReason: { type: 'lease', reason: leased.message, refusal: leased } }
       return {
         behavior: 'passthrough',
         message: `Allow ${qualifiedName}?`,
@@ -726,6 +735,8 @@ function buildMcpTool(client: ConnectedMCPServer, sdkTool: McpSdkTool): Tool {
         callArgs = mediaPipelineArguments(client.name, sdkTool.name, callArgs, cwd)
         discovery = await mediaPipelineDiscoveryContent(client.name, sdkTool.name, callArgs, cwd)
       }
+      const leased = await bundledWriterLeaseRefusal(client.name, sdkTool.name, callArgs)
+      if (leased !== null) throw new LeaseRefusedError(leased)
       const contextHandler = toolUseContext.handleElicitation
       const handleUrlElicitation = contextHandler
         ? async (elicitation: UrlElicitation): Promise<'accept' | 'decline' | 'cancel'> => {
