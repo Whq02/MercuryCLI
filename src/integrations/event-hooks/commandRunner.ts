@@ -19,7 +19,9 @@ import { errorMessage, getErrnoCode } from '../../platform/errors/errors.js'
 import { pathExists } from '../../platform/files/file.js'
 import { getPlatform } from '../../platform/environment/platform.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
-import { endProcessGroupOnly, endProcessTree } from '../../platform/processes/processGroup.js'
+import { endMsysGroupBeside, endProcessGroupOnly, endProcessTree } from '../../platform/processes/processGroup.js'
+import { loginGroupMarkLine } from '../../platform/host-os/loginShell.js'
+import { childGetsOwnProcessGroup } from '../../platform/host-os/processes.js'
 import { getHookEnvFilePath, hookEventWritesEnvFile } from '../../platform/environment/sessionEnvironment.js'
 import { getCachedPowerShellPath } from '../../platform/shell/powershellDetection.js'
 import { buildPowerShellArgs } from '../../platform/shell/powershellProvider.js'
@@ -33,6 +35,8 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 export const HOOK_OUTPUT_MAX_BYTES = 10 * 1024 * 1024
 export const HOOK_STREAM_SETTLE_GRACE_MS = 2_000
 const TRUNCATION_NOTE = '\n[hook output truncated at 10MB]'
+const GROUP_MARK = '__MERCURY_HOOK_GROUP__'
+const GROUP_LINE = new RegExp(`${GROUP_MARK}=(\\d+)\\n`)
 
 export type CommandHookSource =
   | { kind: 'extension'; id: string; root: string }
@@ -120,6 +124,8 @@ async function prepareCommand(run: CommandHookRun): Promise<{ command: string; e
   if (isWindows && !isPowerShell) command = winShHookCommand(command)
   const prefix = flagEnv('MERCURY_SHELL_PREFIX')
   if (!isPowerShell && prefix) command = formatShellPrefixCommand(prefix, isWindows ? command : shStartLine(command))
+  const groupMark = run.ownGroup === true && !isPowerShell ? loginGroupMarkLine(GROUP_MARK) : undefined
+  if (groupMark !== undefined) command = `${groupMark}\n${command}`
   if (!isPowerShell && hookEventWritesEnvFile(run.event)) {
     stampFlagOnEnv(env, 'MERCURY_ENV_FILE', await getHookEnvFilePath(run.event, run.index))
   }
@@ -188,11 +194,20 @@ export async function startCommandHook(run: CommandHookRun): Promise<CommandHook
     if (error instanceof HookNotHandedOver) return { pid: undefined, result: Promise.resolve({ kind: 'exited', code: 2, stdout: '', stderr: error.message, durationMs: Date.now() - startedAt }), kill: () => {} }
     return endedEarly(run, { status: 'failed', class: 'spawn', exit_code: 1, detail: errorMessage(error) }, startedAt)
   }
-  const groupId = run.ownGroup === true && getPlatform() !== 'windows' ? child.pid : undefined
+  const groupId = run.ownGroup === true && childGetsOwnProcessGroup() ? child.pid : undefined
+  const expectsMsysGroup = run.ownGroup === true && run.shell !== 'powershell' && groupId === undefined
+  let msysGroup: number | undefined
+  let groupEnding: Promise<unknown> = Promise.resolve()
+  let exited = false
   const endGroup = (): void => {
     if (groupId !== undefined) endProcessGroupOnly(groupId)
+    else if (msysGroup !== undefined) groupEnding = endMsysGroupBeside(child.spawnfile, msysGroup).catch((error: unknown) => logForDebugging(`hook ${run.name}: what it left in its group was not ended: ${errorMessage(error)}`))
   }
-  const forgetGroup = groupId === undefined ? undefined : registerCleanup(() => Promise.resolve(endGroup()))
+  const forgetGroup = run.ownGroup === true ? registerCleanup(() => {
+    if (groupId !== undefined || msysGroup !== undefined) endGroup()
+    else if (!exited && child.pid !== undefined) groupEnding = endProcessTree(child, 'SIGKILL').catch((error: unknown) => logForDebugging(`hook ${run.name}: its process tree was not ended: ${errorMessage(error)}`))
+    return groupEnding.then(() => {})
+  }) : undefined
   let stdout = ''
   let stderr = ''
   let timedOut = false
@@ -225,6 +240,12 @@ export async function startCommandHook(run: CommandHookRun): Promise<CommandHook
   child.stderr.setEncoding('utf8')
   child.stdout.on('data', (chunk: string) => {
     stdout = bounded(stdout, chunk)
+    const said = expectsMsysGroup && msysGroup === undefined ? GROUP_LINE.exec(stdout) : null
+    if (said !== null) {
+      msysGroup = Number(said[1])
+      stdout = stdout.replace(said[0], '')
+      if (exited) endGroup()
+    }
     run.onOutput?.({ stdout, stderr })
   })
   child.stderr.on('data', (chunk: string) => {
@@ -253,16 +274,17 @@ export async function startCommandHook(run: CommandHookRun): Promise<CommandHook
     finish({ kind: 'ended', ending: { status: 'failed', class: 'spawn', exit_code: 1, detail: errorMessage(error) }, stdout, stderr, durationMs: Date.now() - startedAt })
   })
   child.once('exit', code => {
+    exited = true
     endGroup()
     const grace = startTimeout(() => {
       child.stdout.destroy()
       child.stderr.destroy()
-      finish(endOf(code))
+      void groupEnding.then(() => finish(endOf(code)))
     }, HOOK_STREAM_SETTLE_GRACE_MS)
     grace.unref?.()
     void streamsEnded.then(() => {
       stopTimeout(grace)
-      finish(endOf(code))
+      void groupEnding.then(() => finish(endOf(code)))
     })
   })
   child.stdin.on('error', error => {
