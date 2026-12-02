@@ -8,8 +8,9 @@ import { sleep } from '../../../../platform/async/sleep.js'
 import { passedOver } from '../../../../platform/errors/passedOver.js'
 import { getCwd } from '../../../../platform/files/cwd.js'
 import { logForDebugging } from '../../../../platform/logs/debugLog.js'
+import { pidAlive } from '../../../../platform/processes/pidAlive.js'
 import type { ServiceSpec } from '../../../engines/project-services/contracts.js'
-import { readRecord, reconcileRecord, startService, stopService, waitForReady } from '../../../engines/project-services/serviceManager.js'
+import { listRecords, readRecord, reconcileRecord, startService, stopService, waitForReady } from '../../../engines/project-services/serviceManager.js'
 import type { CopyeditEngine, CopyeditEngineRow, CopyeditReply } from '../../engine.js'
 import { proseParts } from '../../prose.js'
 import { copyeditFilePath, copyeditFileRefusal, locateCopyeditFile } from './files.js'
@@ -28,6 +29,20 @@ const ANSWER_WAIT_MS = 10 * 60_000
 const PROBE_WAIT_MS = 2000
 const UPSTREAM_BUILD_FLOOR = 1000
 const LONGEST_PART = 4
+const SERVICE_PREFIX = 'copyedit-'
+const KEEPER_MARK = 'copyedit-engine'
+const KEEPER = `const { spawn } = require('node:child_process')
+const [command, ...args] = process.argv.slice(process.argv.indexOf('${KEEPER_MARK}') + 2)
+const engine = spawn(command, args, { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true })
+const end = () => {
+  engine.kill()
+  setTimeout(() => engine.kill('SIGKILL'), 5000).unref()
+}
+process.stdin.on('end', end).on('close', end).on('error', end).resume()
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, end)
+engine.on('error', () => process.exit(127))
+engine.on('exit', (code, signal) => process.exit(code ?? (signal ? 1 : 0)))
+`
 const wordCount = (text: string): number => text.trim().split(/\s+/).filter(Boolean).length + (text.match(/[\u3400-\u9fff]/g)?.length ?? 0)
 
 function freePort(): Promise<number> {
@@ -86,6 +101,20 @@ async function buildOf(command: string, io: CopyeditHostIo): Promise<{ version: 
   }
 }
 
+function ownerGone(args: readonly string[]): boolean {
+  const at = args.indexOf(KEEPER_MARK)
+  const owner = at < 0 ? Number.NaN : Number(args[at + 1])
+  return Number.isInteger(owner) && owner > 0 && owner !== process.pid && !pidAlive(owner)
+}
+
+export async function stopOrphanedCopyeditEngines(cwd: string = getCwd()): Promise<void> {
+  for (const record of listRecords(cwd)) {
+    if (!record.spec.name.startsWith(SERVICE_PREFIX) || record.pid === null || !ownerGone(record.spec.args)) continue
+    const stopped = await stopService(cwd, record.spec.name)
+    if ('error' in stopped || stopped.note) logForDebugging(`[copyedit] ${record.spec.name}, whose owner is gone, was not stopped cleanly: ${'error' in stopped ? stopped.error : stopped.note}`)
+  }
+}
+
 export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo = {}): CopyeditEngine {
   let served: Served | undefined
   let spawned: { spec: ServiceSpec; agent: Agent } | undefined
@@ -111,6 +140,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
     const command = await findLlamaServer(io)
     if (command === undefined) return { sentence: 'Copyedit runs its local engines on llama.cpp and none is installed: install it (macOS: brew install llama.cpp; Windows: winget install llama.cpp), then run Copyedit again.' }
     const cwd = io.cwd ?? getCwd()
+    await stopOrphanedCopyeditEngines(cwd)
     let available: number | undefined
     try {
       available = await availableGgufMemory(io)
@@ -123,9 +153,9 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
     const port = io.port ?? (await freePort())
     const file = copyeditFilePath(row, place.folder)
     const spec: ServiceSpec = {
-      name: 'copyedit-' + String(getSessionId()).slice(0, 8),
-      command,
-      args: [...(io.serverArgs ?? []), '-m', file, '-c', String(COPYEDIT_WINDOW), '-np', '1', ...(copyeditOnCpu(row, machine) ? ['-ngl', '0', '--no-repack'] : []), '--host', '127.0.0.1', '--port', String(port)],
+      name: SERVICE_PREFIX + String(getSessionId()).slice(0, 8),
+      command: process.execPath,
+      args: ['-e', KEEPER, '--', KEEPER_MARK, String(process.pid), command, ...(io.serverArgs ?? []), '-m', file, '-c', String(COPYEDIT_WINDOW), '-np', '1', ...(copyeditOnCpu(row, machine) ? ['-ngl', '0', '--no-repack'] : []), '--host', '127.0.0.1', '--port', String(port)],
       cwd,
       lifecycle: 'session',
       readiness: [{ kind: 'tcp', port }],

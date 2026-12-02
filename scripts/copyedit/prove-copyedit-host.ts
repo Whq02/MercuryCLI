@@ -1,8 +1,10 @@
 #!/usr/bin/env bun
 import { proofHome } from '../lib/hermetic.ts'
+import { spawn } from 'node:child_process'
+import { mkdirSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { DRAFT, MAC_48, dispatch, fixtureRow, placeInBank, reporter, scriptedHost } from './fixtures/world.ts'
+import { DRAFT, MAC_48, deadPid, dispatch, endProcess, fixtureRow, goneWithin, placeInBank, plantEngine, reporter, scriptedHost } from './fixtures/world.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
@@ -10,9 +12,11 @@ const { check, section, done } = reporter('change the host in src/tools/copyedit
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
 const session = await import('../../src/tools/copyedit/session.ts')
+const host = await import('../../src/tools/copyedit/engines/local/host.ts')
 const { CopyeditTool } = await import('../../src/tools/copyedit/CopyeditTool.ts')
 const { HUMANIZER_RECIPE } = await import('../../src/tools/copyedit/engines/local/recipes.ts')
 const { installCopyeditFile } = await import('../../src/tools/copyedit/engines/local/files.ts')
+const { readRecord } = await import('../../src/tools/engines/project-services/serviceManager.ts')
 const { pidAlive } = await import('../../src/platform/processes/pidAlive.ts')
 
 const CLEAN = 'Mercury is a terminal coding harness. 187 suites ship with it. Start with the guide: https://example.test/docs/start.'
@@ -21,13 +25,6 @@ const row = fixtureRow('fixture-humanizer', HUMANIZER_RECIPE)
 placeInBank(bank, row)
 await installCopyeditFile(row, { signal: new AbortController().signal, bank })
 const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
-const gone = async (pid: number, withinMs: number): Promise<boolean> => {
-  for (const until = Date.now() + withinMs; Date.now() < until; await pause(100)) if (!pidAlive(pid)) return true
-  return !pidAlive(pid)
-}
-const end = (pid: number | undefined): void => {
-  if (pid !== undefined && pidAlive(pid)) process.kill(pid)
-}
 const use = (name: string, replies: string[], extra: string[] = []): ReturnType<typeof scriptedHost> => {
   const scripted = scriptedHost(proofHome, name, replies, extra)
   session.__pinCopyeditForTest({ rows: [row], host: { ...scripted.io, bank, machine: MAC_48 }, idleMs: 600_000 })
@@ -75,9 +72,41 @@ section('the server that answers must be this engine\'s own: one that serves ano
   check('the tool refuses in one sentence that says to run it again', result.refused && /again/.test(result.told) && !result.told.includes(CLEAN), result.told)
   check('the draft was not sent', scripted.captured().every(entry => entry.path !== '/completion'), JSON.stringify(scripted.captured().map(entry => entry.path ?? 'start')))
   const pid = scripted.captured().find(entry => entry.pid !== undefined)?.pid
-  check('and that server is stopped', pid !== undefined && (await gone(pid, 6000)), String(pid))
-  end(pid)
+  check('and that server is stopped', pid !== undefined && (await goneWithin(pid, 6000)), String(pid))
+  await endProcess(pid)
   await session.closeCopyeditEngine()
+}
+
+section('a Mercury that is killed leaves no engine behind')
+{
+  const scratch = join(proofHome, 'killed')
+  mkdirSync(scratch, { recursive: true })
+  const child = spawn(process.execPath, [join(import.meta.dir, 'fixtures', 'owner.ts'), JSON.stringify({ scratch, name: 'killed' })], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, MERCURY_CONFIG_DIR: join(proofHome, 'killed-home') } })
+  let out = ''
+  child.stdout.on('data', chunk => (out += String(chunk)))
+  child.stderr.on('data', chunk => (out += String(chunk)))
+  for (const until = Date.now() + 60_000; Date.now() < until && !out.includes('READY ') && child.exitCode === null; ) await pause(100)
+  const captured = scriptedHost(scratch, 'killed', ['unused']).captured()
+  const pid = captured.find(entry => entry.pid !== undefined)?.pid
+  check('the owner started an engine and got its rewrite', out.includes('READY {"refused":false') && pid !== undefined && pidAlive(pid), out.slice(-600))
+  child.kill('SIGKILL')
+  check('with its owner killed outright, the engine exits by itself', pid !== undefined && (await goneWithin(pid, 8000)), String(pid))
+  await endProcess(pid)
+}
+
+section('an engine whose owner is gone is stopped at the next start, and one whose owner lives is left alone')
+{
+  const cwd = join(proofHome, 'project')
+  const dead = await deadPid()
+  const orphan = await plantEngine(cwd, 'copyedit-0rphan01', dead)
+  const owned = await plantEngine(cwd, 'copyedit-0wned001', process.pid)
+  const other = await plantEngine(cwd, 'preview-server', dead)
+  await host.stopOrphanedCopyeditEngines(cwd)
+  check('the engine whose owner is gone is stopped', await goneWithin(orphan, 100), String(orphan))
+  check('its record says stopped', readRecord(cwd, 'copyedit-0rphan01')?.state === 'stopped', JSON.stringify(readRecord(cwd, 'copyedit-0rphan01')?.state))
+  check('the engine of a live owner is left running', pidAlive(owned) && readRecord(cwd, 'copyedit-0wned001')?.state === 'ready')
+  check('a service that is not Copyedit\'s is left running, whoever owned it', pidAlive(other) && readRecord(cwd, 'preview-server')?.state === 'ready')
+  for (const pid of [orphan, owned, other]) await endProcess(pid)
 }
 
 done('prove-copyedit-host')

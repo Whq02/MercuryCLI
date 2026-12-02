@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -37,6 +38,41 @@ export function scriptedHost(scratch: string, name: string, replies: string[], e
     captured: () => (existsSync(capture) ? readFileSync(capture, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as Captured) : []),
     reply: next => writeFileSync(script, JSON.stringify(next)),
   }
+}
+
+const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
+
+export async function goneWithin(pid: number, ms: number): Promise<boolean> {
+  const { pidAlive } = await import('../../../src/platform/processes/pidAlive.ts')
+  for (const until = Date.now() + ms; Date.now() < until; await pause(100)) if (!pidAlive(pid)) return true
+  return !pidAlive(pid)
+}
+
+export async function endProcess(pid: number | undefined): Promise<void> {
+  const { pidAlive } = await import('../../../src/platform/processes/pidAlive.ts')
+  if (pid !== undefined && pidAlive(pid)) process.kill(pid)
+}
+
+export async function deadPid(): Promise<number> {
+  const child = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' })
+  await new Promise<void>(resolve => child.on('exit', () => resolve()))
+  return child.pid!
+}
+
+export async function plantEngine(cwd: string, name: string, owner: number): Promise<number> {
+  const { servicesDir } = await import('../../../src/tools/engines/project-services/serviceManager.ts')
+  const { getProcessStartToken } = await import('../../../src/daemon/control/ownerWatch.ts')
+  const stray = spawn(process.execPath, ['-e', 'setInterval(() => {}, 60000)'], { stdio: 'ignore', detached: true })
+  stray.unref()
+  const pid = stray.pid!
+  let token: string | null = null
+  for (const until = Date.now() + 5000; Date.now() < until && !token; await pause(50)) token = getProcessStartToken(pid)
+  mkdirSync(servicesDir(cwd), { recursive: true })
+  writeFileSync(
+    join(servicesDir(cwd), `${name}.json`),
+    JSON.stringify({ schema: 1, spec: { name, command: process.execPath, args: ['-e', 'keeper', '--', 'copyedit-engine', String(owner), 'llama-server'], cwd, readiness: [], readinessMode: 'all', restart: 'never', lifecycle: 'session' }, state: 'ready', pid, startToken: token, startedAt: Date.now(), stoppedAt: null, lastExitCode: null, explicitStop: false, restartCount: 0, readiness: [], logFile: join(servicesDir(cwd), `${name}.log`), ownerSessionId: null, updatedAt: Date.now() }),
+  )
+  return pid
 }
 
 export type Dispatched = { refused: boolean; told: string; shown: unknown }

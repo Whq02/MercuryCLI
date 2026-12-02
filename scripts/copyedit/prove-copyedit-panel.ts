@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { KEY, mountOffscreen, pinScratchHome, releaseScratchHome, settle, waitFor } from '../lib/settingsPopupHarness.ts'
-import { AIR_8, MAC_48, WIN_16, reporter } from './fixtures/world.ts'
+import { AIR_8, MAC_48, WIN_16, deadPid, endProcess, goneWithin, plantEngine, reporter } from './fixtures/world.ts'
 
 const argAfter = (flag: string): string | undefined => {
   const at = process.argv.indexOf(flag)
@@ -187,6 +187,19 @@ section('enter on a downloaded row picks it at once; the off row turns Copyedit 
   await waitFor(() => again.sent.length > 0, 5000)
   check('the off row tells the session to turn it off and keeps the remembered engine', again.sent.join() === '/copyedit off' && again.remembered.length === 0 && again.closed.length === 1, JSON.stringify(again))
   n.unmount()
+}
+
+section('opening the panel stops an engine a killed Mercury left behind')
+{
+  const { getCwd } = await import('../../src/platform/files/cwd.ts')
+  const orphan = await plantEngine(getCwd(), 'copyedit-0rphan02', await deadPid())
+  const kept = await plantEngine(getCwd(), 'copyedit-0wned002', process.pid)
+  const m = await open(MAC_48, world({}), 120, 40)
+  check('the engine whose owner is gone is stopped', await goneWithin(orphan, 8000), String(orphan))
+  check('the engine of a live owner is left running', !(await goneWithin(kept, 300)), String(kept))
+  m.unmount()
+  await endProcess(orphan)
+  await endProcess(kept)
 }
 
 await releaseScratchHome(home)
