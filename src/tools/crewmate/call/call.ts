@@ -37,6 +37,7 @@ import { getSchemaBoundStructuredOutputTool } from '../../structured-output/Stru
 import { resolveStructuredContract, type StructuredContract } from '../../structured-output/contract.js'
 import { foldReconcilerOf } from '../../../crew/fold/door.js'
 import { foldLaneAtSettle, laneAskOf } from '../laneSettle.js'
+import { briefWithPayloads } from '../../send-message/crewAddress.js'
 import { buildFrozenWorktreeNotice } from '../frozenWorktreeNotice.js'
 import { buildWorktreePrepareNotice } from '../worktreePrepareNotice.js'
 import type { AgentDefinition } from '../../../crew/agents/agentDefinition.js'
@@ -133,6 +134,9 @@ export async function crewmateToolCall(
     throw new Error(authority.reason)
   }
 
+  const brief = await briefWithPayloads(input.prompt, input.payloads, context)
+  if (!brief.ok) throw new Error(`Crewmate dispatch refused: ${brief.reason}. Nothing was launched.`)
+
   const typedModel = input.model
   const matchedModel = typedModel ? matchReachableModelName(typedModel, 'pass') : null
   if (matchedModel !== null && (matchedModel.kind === 'ambiguous' || matchedModel.kind === 'none')) {
@@ -189,7 +193,7 @@ export async function crewmateToolCall(
 
   if (agentDef.color) setAgentColor(agentDef.agentType, agentDef.color)
 
-  let promptMessages: Message[] = [createUserMessage({ content: input.prompt })]
+  let promptMessages: Message[] = [createUserMessage({ content: brief.prompt })]
   let systemPromptOverride: string[] | undefined
 
   const crewmateTools = resolveCrewmateTools(

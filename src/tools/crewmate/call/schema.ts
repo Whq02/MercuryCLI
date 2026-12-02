@@ -6,6 +6,7 @@ import { crewmateToolResultSchema } from '../crewmateLifecycle.js'
 import { MERCURY_CREW_AGENT_TYPE } from '../../kit/names/crewmate.js'
 import type { CrewmateToolProgress, ShellProgress } from '../../kit/toolProgress.js'
 import type { describeAgentRuntimeRef } from '../../../models/roads/primaryBackend.js'
+import { CREW_PAYLOADS_BRIEF_WORDS, crewPayloadsField } from '../../../crew/payloads/contracts.js'
 export type Progress = CrewmateToolProgress | ShellProgress
 
 export const BACKGROUND_TASKS_DISABLED = false
@@ -15,6 +16,7 @@ export const DEFAULT_AGENT_TYPE = MERCURY_CREW_AGENT_TYPE
 export type CrewmateToolInput = {
   description: string
   prompt: string
+  payloads?: string[]
   name?: string
   team?: string
   crewmate_type?: string
@@ -48,6 +50,7 @@ export const inputSchema = lazySchema(() =>
         .describe(
           'Task brief: objective, evidence, boundaries, acceptance criteria and whether to implement or research.',
         ),
+      payloads: crewPayloadsField(CREW_PAYLOADS_BRIEF_WORDS),
       crewmate_type: z
         .string()
         .optional()
