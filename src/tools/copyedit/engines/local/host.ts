@@ -153,7 +153,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
     const port = io.port ?? (await freePort())
     const file = copyeditFilePath(row, place.folder)
     const spec: ServiceSpec = {
-      name: SERVICE_PREFIX + String(getSessionId()).slice(0, 8),
+      name: SERVICE_PREFIX + String(getSessionId()).slice(0, 8).toLowerCase(),
       command: process.execPath,
       args: ['-e', KEEPER, '--', KEEPER_MARK, String(process.pid), command, ...(io.serverArgs ?? []), '-m', file, '-c', String(COPYEDIT_WINDOW), '-np', '1', ...(copyeditOnCpu(row, machine) ? ['-ngl', '0', '--no-repack'] : []), '--host', '127.0.0.1', '--port', String(port)],
       cwd,

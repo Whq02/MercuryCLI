@@ -18,6 +18,8 @@ const { HUMANIZER_RECIPE } = await import('../../src/tools/copyedit/engines/loca
 const { installCopyeditFile } = await import('../../src/tools/copyedit/engines/local/files.ts')
 const { readRecord } = await import('../../src/tools/engines/project-services/serviceManager.ts')
 const { pidAlive } = await import('../../src/platform/processes/pidAlive.ts')
+const { switchSession } = await import('../../src/boot/process-state/processState.ts')
+const { asSessionId } = await import('../../src/sessions/transcripts/ids.ts')
 
 const CLEAN = 'Mercury is a terminal coding harness. 187 suites ship with it. Start with the guide: https://example.test/docs/start.'
 const bank = join(proofHome, 'bank')
@@ -107,6 +109,16 @@ section('an engine whose owner is gone is stopped at the next start, and one who
   check('the engine of a live owner is left running', pidAlive(owned) && readRecord(cwd, 'copyedit-0wned001')?.state === 'ready')
   check('a service that is not Copyedit\'s is left running, whoever owned it', pidAlive(other) && readRecord(cwd, 'preview-server')?.state === 'ready')
   for (const pid of [orphan, owned, other]) await endProcess(pid)
+}
+
+section('a session id in upper case still starts the engine')
+{
+  switchSession(asSessionId('5F2A9C1E-1B2C-4D3E-8F90-ABCDEF012345'))
+  const scripted = use('upper', [CLEAN])
+  const result = await dispatch(CopyeditTool, { text: DRAFT })
+  check('the rewrite arrives', !result.refused && result.told.includes(CLEAN), result.told)
+  check('the service is named in lower case', readRecord(proofHome, 'copyedit-5f2a9c1e') !== null, JSON.stringify(scripted.captured().map(entry => entry.path ?? 'start')))
+  await session.closeCopyeditEngine()
 }
 
 done('prove-copyedit-host')
