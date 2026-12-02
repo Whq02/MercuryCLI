@@ -700,12 +700,12 @@ console.log('\n§13 w10-13 — held-file rename refusals (R4, R5, R7, R10) show 
   const r10a = runR10Child(`
     const { mock } = await import('bun:test')
     const realFile = await import(SRC + '/platform/files/file.ts')
-    const origWrite = realFile.writeFileAndFlushAtomically
+    const origWrite = realFile.writeMercuryConfigFileAtomically
     const AtomicWriteRefusal = realFile.AtomicWriteRefusal
     let held = true
     mock.module(SRC + '/platform/files/file.js', () => ({
       ...realFile,
-      writeFileAndFlushAtomically: (targetPath, content, opts) => {
+      writeMercuryConfigFileAtomically: (targetPath, content, opts) => {
         if (held) throw new AtomicWriteRefusal('rename', targetPath, Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }))
         return origWrite(targetPath, content, opts)
       },
@@ -735,7 +735,7 @@ console.log('\n§13 w10-13 — held-file rename refusals (R4, R5, R7, R10) show 
     const AtomicWriteRefusal = realFile.AtomicWriteRefusal
     mock.module(SRC + '/platform/files/file.js', () => ({
       ...realFile,
-      writeFileAndFlushAtomically: (targetPath) => {
+      writeMercuryConfigFileAtomically: (targetPath) => {
         throw new AtomicWriteRefusal('rename', targetPath, Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }))
       },
     }))
@@ -768,7 +768,7 @@ console.log('\n§13 w10-13 — held-file rename refusals (R4, R5, R7, R10) show 
     const AtomicWriteRefusal = realFile.AtomicWriteRefusal
     mock.module(SRC + '/platform/files/file.js', () => ({
       ...realFile,
-      writeFileAndFlushAtomically: (targetPath) => {
+      writeMercuryConfigFileAtomically: (targetPath) => {
         throw new AtomicWriteRefusal('rename', targetPath, Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }))
       },
     }))
@@ -796,7 +796,7 @@ console.log('\n§13 w10-13 — held-file rename refusals (R4, R5, R7, R10) show 
     const AtomicWriteRefusal = realFile.AtomicWriteRefusal
     mock.module(SRC + '/platform/files/file.js', () => ({
       ...realFile,
-      writeFileAndFlushAtomically: (targetPath) => {
+      writeMercuryConfigFileAtomically: (targetPath) => {
         throw new AtomicWriteRefusal('rename', targetPath, Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }))
       },
     }))

@@ -47,6 +47,7 @@ import type { PermissionDecision } from '../../permissions/rules/permissionResul
 import {
   checkReadPermissionForTool,
   checkWritePermissionForTool,
+  isLeaseDenial,
   getResolvedWorkingDirPaths,
   matchingRuleForInput,
   ruleMatcherFor,
@@ -304,12 +305,12 @@ async function astEditCall(input: Input, context: ToolUseContext, parentMessage:
     const decision = checkWritePermissionForTool(pathShim, { file_path: f.abs }, permCtx)
     if (decision.behavior === 'allow') continue
     if (decision.behavior === 'deny') {
-      denied.push(f.rel)
+      denied.push(`${f.rel} — ${isLeaseDenial(decision) ? decision.message : 'denied by a rule'}`)
       continue
     }
   }
   if (denied.length > 0) {
-    const rows = denied.map(p => `  ${p} — denied by a rule`)
+    const rows = denied.map(row => `  ${row}`)
     throw new Error(
       `Apply refused — ${rows.length} ${plural(rows.length, 'file')} not writable:\n${rows.join('\n')}\nNothing was written (a denied path refuses the whole edit). Adjust permission rules, then apply again.`,
     )

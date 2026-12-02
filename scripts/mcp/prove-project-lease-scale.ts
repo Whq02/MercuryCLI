@@ -16,7 +16,8 @@ switchSession('00000000-0000-4000-8000-000000000051' as never, root)
 const { procStartToken } = await import('../../src/platform/processes/processLiveness.ts')
 const { getProcessStartTokenAsync } = await import('../../src/daemon/control/ownerWatch.ts')
 const leases = await import('../../src/crew/leases/door.ts')
-const { createMercuryServer, withMercuryLeaseHolder } = await import('../../src/integrations/mcp/mercuryServer.ts')
+const { createMercuryServer } = await import('../../src/integrations/mcp/mercuryServer.ts')
+const { withActingLeaseHolder } = await import('../../src/crew/leases/door.ts')
 const { createLinkedTransportPair } = await import('../../src/integrations/mcp/InProcessTransport.ts')
 
 const ROWS = 150_000
@@ -81,7 +82,7 @@ const server = await createMercuryServer()
 const client = new Client({ name: 'lease-scale-proof', version: '0' })
 const [a, b] = createLinkedTransportPair()
 type LeaseCallResult = CallToolResult & { structuredContent?: Record<string, unknown> }
-const call = (name: string, args: Record<string, unknown>, agentId?: string): Promise<LeaseCallResult> => withMercuryLeaseHolder(agentId, () => client.callTool({ name, arguments: args })) as Promise<LeaseCallResult>
+const call = (name: string, args: Record<string, unknown>, agentId?: string): Promise<LeaseCallResult> => withActingLeaseHolder(agentId, () => client.callTool({ name, arguments: args })) as Promise<LeaseCallResult>
 
 try {
   await Promise.all([server.connect(a), client.connect(b)])

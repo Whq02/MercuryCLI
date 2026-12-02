@@ -16,6 +16,12 @@ export interface LeaseHolder {
   agentId: string
   pid: number
   procStart?: string
+  seat?: string
+}
+
+export interface LeaseScope {
+  requireOwned: boolean
+  scratchpad?: () => string
 }
 
 type OwnerDirectoryContext = {
@@ -30,6 +36,7 @@ type OwnerContext = {
   authHome?: string
   fetchSession?: OwnerKey
   leaseHolder?: LeaseHolder
+  leaseScope?: LeaseScope
 }
 
 const ownerContextStorage = new AsyncLocalStorage<OwnerContext>()

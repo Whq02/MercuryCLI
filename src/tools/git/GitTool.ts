@@ -11,7 +11,7 @@ import { isEnvDefinedFalsy } from '../../platform/environment/envUtils.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { stat } from 'node:fs/promises'
 import { expandPath } from '../../platform/files/path.js'
-import { checkReadPermissionForTool, checkWritePermissionForTool } from '../../permissions/rules/filesystem.js'
+import { checkReadPermissionForTool, checkWritePermissionForTool, isLeaseDenial } from '../../permissions/rules/filesystem.js'
 import { repositoryDenied, repositoryReadDecision, withheldLine } from '../../integrations/resources/referencePaths.js'
 import { resolveRepoFolder } from '../../platform/git-graph/repoFolder.js'
 import { gitFilterSkipMessages } from '../../platform/git/spawnArgs.js'
@@ -573,7 +573,7 @@ function resolutionFor(input: Input, root: string, owner: ReturnType<typeof owne
 
 function editDenial(file: string, root: string, input: Input, context: ToolUseContext) {
   const judged = checkWritePermissionForTool({ name: 'Git', getPath: () => path.resolve(root, file) }, input, context.getAppState().toolPermissionContext)
-  return judged.behavior === 'deny' && judged.decisionReason?.type === 'rule' ? judged : null
+  return judged.behavior === 'deny' && (judged.decisionReason?.type === 'rule' || isLeaseDenial(judged)) ? judged : null
 }
 
 function showResolution(input: Input, plan: ResolutionPlan): void {
