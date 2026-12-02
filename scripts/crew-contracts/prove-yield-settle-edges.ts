@@ -221,6 +221,38 @@ try {
   await closeWorld(stopped)
 }
 
+const BACKED_BRIEF = 'E5-backed-child-brief'
+const BACKED_PARENT = 'E5-backed-parent-ask'
+const LAUNCH_ENGINE = 'claude-opus-4-6'
+const BACKUP_ENGINE = 'claude-sonnet-4-5'
+const backed = await makeWorld('crew-yield-edges-backup', [
+  ...Array.from({ length: 2 }, () => ({ kind: 'error' as const, status: 500, errorType: 'api_error', message: 'BACKED-LAUNCH-ENGINE-DOWN', headers: { 'x-should-retry': 'false' }, whenSaid: BACKED_BRIEF, whenModel: LAUNCH_ENGINE })),
+  { kind: 'tool_use', name: TOOL, id: 'e5-backed-yield', input: outcome('BACKED-SUMMARY'), preText: 'BACKED-REPORT-WORDS', whenSaid: BACKED_BRIEF, whenModel: BACKUP_ENGINE },
+  ...Array.from({ length: 4 }, () => ({ kind: 'text' as const, text: 'BACKED-EXTRA-TURN', whenSaid: BACKED_BRIEF })),
+  { kind: 'tool_use', name: 'Crewmate', id: 'e5-backed-launch', input: { description: 'backed helper', prompt: BACKED_BRIEF, model: LAUNCH_ENGINE }, whenSaid: BACKED_PARENT, model: LEAD_MODEL },
+  { kind: 'text', text: 'BACKED-PARENT-SAW-ONE', whenSaid: BACKED_PARENT, model: LEAD_MODEL },
+  ...Array.from({ length: 12 }, () => ({ kind: 'text' as const, text: 'FIXTURE-SPARE-TURN' })),
+])
+writeFileSync(join(backed.config, 'settings.json'), JSON.stringify({ engine: { backups: [BACKUP_ENGINE] } }))
+const backedSession = bootLead(backed, ['--sovereign', '--session-id', randomUUID()], ['Crewmate'])
+try {
+  console.log('\n── the result file names the engine that answered ──')
+  backedSession.submit(BACKED_PARENT)
+  await backedSession.waitFor('the lead saw the backed helper end', () => backedSession.stdout().includes('BACKED-PARENT-SAW-ONE'), 60_000)
+  const asked = childBodies(backed, { opening: BACKED_BRIEF, parent: BACKED_PARENT }).map(request => String((request.body as { model?: unknown }).model ?? ''))
+  const backedProjects = join(backed.config, 'projects')
+  const backedTranscript = (existsSync(backedProjects) ? (readdirSync(backedProjects, { recursive: true }) as string[]) : []).find(file => /agent-a[0-9a-z-]+\.jsonl$/.test(file) && readFileSync(join(backedProjects, file), 'utf8').includes(BACKED_BRIEF))
+  const backedRecord = backedTranscript === undefined ? undefined : join(backedProjects, backedTranscript).replace(/agent-(a[0-9a-z-]+)\.jsonl$/, '$1.json')
+  const backedFile = backedRecord !== undefined && existsSync(backedRecord) ? (JSON.parse(readFileSync(backedRecord, 'utf8')) as { status?: unknown; road?: { route?: unknown; model?: unknown } }) : null
+  const servedAs = backedTranscript === undefined ? [] : [...readFileSync(join(backedProjects, backedTranscript), 'utf8').matchAll(/"model":"([^"]+)"/g)].map(match => match[1])
+  check('a helper whose launch engine cannot be reached, taken by a backup engine on the same road: its result is valid and the file names the backup as the model that answered', toolResultOf(backed, 'e5-backed-launch')?.isError === false && asked.length === 3 && asked[0]!.includes(LAUNCH_ENGINE) && asked[1]!.includes(LAUNCH_ENGINE) && asked[2]!.includes(BACKUP_ENGINE) && backedFile?.status === 'valid' && backedFile.road?.route === 'anthropic' && backedFile.road.model === BACKUP_ENGINE, `requests went to ${JSON.stringify(asked)}; the rows say they were served as ${JSON.stringify([...new Set(servedAs)])}; result ${JSON.stringify(toolResultOf(backed, 'e5-backed-launch'))?.slice(0, 200)}; file ${JSON.stringify(backedFile?.road ?? null)} — the runner notes the engine each row of its run was minted on (the helper's engineModel, which the engine moves to a backup in src/engine/loop/turn/callPolicy.ts) and roadOf in src/tools/crewmate/run/repair.ts writes the engine of the accepted call's row; engine.backups may name a model on the launch model's own road`)
+} catch (error) {
+  check('the backup-engine journey ran to its end', false, String(error))
+} finally {
+  await backedSession.terminate()
+  await closeWorld(backed)
+}
+
 const KEPT = { brief: 'E5-kept-child-brief', parent: 'E5-kept-parent-ask', resume: 'E5-kept-resume-ask', name: 'keeper' }
 const KEPTX = { brief: 'E5-keptx-child-brief', parent: 'E5-keptx-parent-ask', resume: 'E5-keptx-resume-ask', name: 'keeperx' }
 const ANSWER_SCHEMA = { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false }

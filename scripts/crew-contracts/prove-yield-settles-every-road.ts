@@ -523,18 +523,28 @@ console.log('\n── a closing turn carries the tool choice the base carried �
 
 console.log('\n── the result file names the road that answered ──')
 {
-  const ANSWERED = 'fix: roadOf in src/tools/crewmate/run/repair.ts takes route and model from the model on the accepted call\'s row when another road answered (answeringRoute in src/models/roads/toolRules.ts), and keeps the launch model\'s spelling when the same road did'
+  const ANSWERED = 'fix: the runner notes the engine each row of its run was minted on (the helper\'s engineModel as the row arrives, src/tools/crewmate/runCrewmate.ts), settleStructuredYield hands on the row that carried the accepted call (src/tools/crewmate/structuredResult.ts), and roadOf in src/tools/crewmate/run/repair.ts writes that engine and its road; the name a provider serves a model under decides nothing'
   const builtInContract = { schema: CREWMATE_OUTCOME_SCHEMA as Record<string, unknown>, mode: 'permissive' as const, source: 'built-in' as const }
-  const roadOfFile = async (id: string, answeredBy: string): Promise<{ route?: string; model?: string } | undefined> => {
+  type RoadCell = { route?: string; model?: string; strictArguments?: boolean; unconstrainedWhy?: string }
+  const roadOfFile = async (id: string, served: string, engine: string | undefined, strictTool?: Row): Promise<RoadCell | undefined> => {
     const calling = createAssistantMessage({ content: [{ type: 'tool_use', id: `${id}-yield`, name: TOOL, input: OUTCOME }] as never }) as Message
-    Object.assign((calling as { message: Record<string, unknown> }).message, { id: `msg-${id}`, model: answeredBy, stop_reason: 'tool_use' })
-    await publishCrewmateResult({ agentId: asAgentId(id), agentType: 'mercury-crew', model: 'claude-opus-4-6', contract: builtInContract, runRows: [user('brief'), calling, acceptedRow(`${id}-yield`)], repair: { turns: 0 } as never, ended: 'completed', permission: getEmptyToolPermissionContext(), strictTool: undefined })
-    return ((await readCrewmateResultFile(asAgentId(id))) as { road?: { route?: string; model?: string } } | null)?.road
+    Object.assign((calling as { message: Record<string, unknown> }).message, { id: `msg-${id}`, model: served, stop_reason: 'tool_use' })
+    await publishCrewmateResult({ agentId: asAgentId(id), agentType: 'mercury-crew', model: 'claude-opus-4-6', contract: builtInContract, runRows: [user('brief'), calling, acceptedRow(`${id}-yield`)], repair: { turns: 0 } as never, ended: 'completed', permission: getEmptyToolPermissionContext(), strictTool: strictTool as never, engineOf: (row: Message) => (row === calling ? engine : undefined) } as never)
+    return ((await readCrewmateResultFile(asAgentId(id))) as { road?: RoadCell } | null)?.road
   }
-  const backup = await roadOfFile('aroad0001', 'gpt-5.6-sol')
+  const backup = await roadOfFile('aroad0001', 'gpt-5.6-sol', 'gpt-5.6-sol')
   check('a call a backup engine on another road answered: the file names that road and that model', backup?.route === 'openai' && backup.model === 'gpt-5.6-sol', `${JSON.stringify(backup)} — ${ANSWERED}`)
-  const same = await roadOfFile('aroad0002', 'claude-opus-4-6')
+  const same = await roadOfFile('aroad0002', 'claude-opus-4-6', 'claude-opus-4-6')
   check('a call the launch road answered: the file names the launch model', same?.route === 'anthropic' && same.model === 'claude-opus-4-6', `${JSON.stringify(same)} — ${ANSWERED}`)
+  const sameRoad = await roadOfFile('aroad0003', 'claude-sonnet-4-5', 'claude-sonnet-4-5')
+  check('a call a backup engine on the launch model\'s own road answered: the file names the backup, not the launch model', sameRoad?.route === 'anthropic' && sameRoad.model === 'claude-sonnet-4-5', `${JSON.stringify(sameRoad)} — ${ANSWERED}`)
+  const heldForBackup = await roadOfFile('aroad0004', 'claude-sonnet-4-5', 'claude-sonnet-4-5', { name: TOOL, schema: CREWMATE_OUTCOME_SCHEMA, held: { model: 'claude-sonnet-4-5', strict: false, why: 'THE-BACKUP-REFUSED-THE-FLAG' }, sent: { flagged: 1, plain: 1 }, accepted: false })
+  check('and what the road held for that backup is what the file says of its arguments', heldForBackup?.model === 'claude-sonnet-4-5' && heldForBackup.strictArguments === false && heldForBackup.unconstrainedWhy === 'THE-BACKUP-REFUSED-THE-FLAG', `${JSON.stringify(heldForBackup)} — ${ANSWERED}`)
+  const servedElsewhere = await roadOfFile('aroad0005', 'gpt-5.6-sol', 'claude-opus-4-6')
+  const servedRenamed = await roadOfFile('aroad0006', 'claude-opus-4-8', 'claude-opus-4-6')
+  check('a launch engine its provider serves under another name, one that reads as another road\'s or another model\'s: the file names the launch engine and its road', servedElsewhere?.route === 'anthropic' && servedElsewhere.model === 'claude-opus-4-6' && servedRenamed?.route === 'anthropic' && servedRenamed.model === 'claude-opus-4-6', `${JSON.stringify([servedElsewhere, servedRenamed])} — ${ANSWERED}`)
+  const backupRenamed = await roadOfFile('aroad0007', 'a-name-the-provider-serves-it-under', 'gpt-5.6-sol')
+  check('a backup on another road served under a name that declares no road: the file names the backup engine and its road', backupRenamed?.route === 'openai' && backupRenamed.model === 'gpt-5.6-sol', `${JSON.stringify(backupRenamed)} — ${ANSWERED}`)
 }
 
 globalThis.fetch = realFetch
