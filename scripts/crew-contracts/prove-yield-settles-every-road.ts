@@ -512,7 +512,7 @@ console.log('\n── a closing turn carries the tool choice the base carried �
     const closing = await bodyOf(transport.start, 'none')
     check(`${transport.name}: a closing turn's Responses request carries no tool choice, as on 1.1.2`, closing !== null && closing.failed === undefined && Array.isArray(closing.tools) && !('tool_choice' in closing), `${JSON.stringify(closing === null ? null : { failed: closing.failed, tool_choice: closing.tool_choice, keys: Object.keys(closing) })} — ${CLOSING}`)
     const named = await bodyOf(transport.start, { named: TOOL, allowedTools: false })
-    check(`${transport.name}: a named tool ${transport.names ? 'still travels in the Responses shape' : 'never travels: the road\'s cell cannot force'}`, named !== null && (transport.names ? JSON.stringify(named.tool_choice) === JSON.stringify({ type: 'function', name: TOOL }) : !('tool_choice' in named)), `${JSON.stringify(named === null ? null : { failed: named.failed, tool_choice: named.tool_choice })} — ${CLOSING}`)
+    check(`${transport.name}: a named tool ${transport.names ? 'still travels in the Responses shape' : 'never travels: the road\'s cell cannot force'}`, named !== null && named.failed === undefined && Array.isArray(named.tools) && (transport.names ? JSON.stringify(named.tool_choice) === JSON.stringify({ type: 'function', name: TOOL }) : !('tool_choice' in named)), `${JSON.stringify(named === null ? null : { failed: named.failed, tool_choice: named.tool_choice })} — ${CLOSING}`)
   }
   sent.length = 0
   const metaCall = paramsFor('muse-fixture-1')
