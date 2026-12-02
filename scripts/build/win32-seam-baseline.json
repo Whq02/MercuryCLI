@@ -32,8 +32,6 @@
  "src/integrations/vulcan/addonInstaller.ts :: split-slash": 1,
  "src/integrations/vulcan/engine/argv.ts :: platform-check": 1,
  "src/integrations/vulcan/engine/debuggerProfile.ts :: split-slash": 1,
- "src/integrations/vulcan/engine/leases.ts :: platform-check": 2,
- "src/integrations/vulcan/engine/leases.ts :: split-slash": 2,
  "src/integrations/vulcan/engine/liveness.ts :: split-slash": 1,
  "src/integrations/vulcan/engine/media.ts :: split-slash": 1,
  "src/integrations/vulcan/engine/spawn.ts :: kill-signal": 2,
