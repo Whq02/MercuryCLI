@@ -1,13 +1,15 @@
+import { Agent, request } from 'node:http'
 import { createServer } from 'node:net'
 import { getSessionId } from '../../../../boot/process-state/processState.js'
 import { gibWords } from '../../../../models/local-server/localServerMemory.js'
 import { availableGgufMemory, findLlamaServer, type GgufServerIo } from '../../../../models/local-setup/ggufServer.js'
 import { resolveSetupIo } from '../../../../models/local-setup/setupIo.js'
+import { sleep } from '../../../../platform/async/sleep.js'
 import { passedOver } from '../../../../platform/errors/passedOver.js'
 import { getCwd } from '../../../../platform/files/cwd.js'
 import { logForDebugging } from '../../../../platform/logs/debugLog.js'
 import type { ServiceSpec } from '../../../engines/project-services/contracts.js'
-import { readRecord, startService, stopService, waitForReady } from '../../../engines/project-services/serviceManager.js'
+import { readRecord, reconcileRecord, startService, stopService, waitForReady } from '../../../engines/project-services/serviceManager.js'
 import type { CopyeditEngine, CopyeditEngineRow, CopyeditReply } from '../../engine.js'
 import { proseParts } from '../../prose.js'
 import { copyeditFilePath, copyeditFileRefusal, locateCopyeditFile } from './files.js'
@@ -19,10 +21,11 @@ export interface CopyeditHostIo extends GgufServerIo {
 }
 
 type Refusal = { sentence: string }
-type Served = { root: string; spec: ServiceSpec }
+type Served = { port: number; agent: Agent; spec: ServiceSpec }
 
 const START_WAIT_MS = 5 * 60_000
 const ANSWER_WAIT_MS = 10 * 60_000
+const PROBE_WAIT_MS = 2000
 const UPSTREAM_BUILD_FLOOR = 1000
 const LONGEST_PART = 4
 const wordCount = (text: string): number => text.trim().split(/\s+/).filter(Boolean).length + (text.match(/[\u3400-\u9fff]/g)?.length ?? 0)
@@ -38,6 +41,40 @@ function freePort(): Promise<number> {
   })
 }
 
+function ask(agent: Agent, port: number, path: string, body: string | undefined, signal: AbortSignal, waitMs: number): Promise<{ status: number; text: string }> {
+  return new Promise((resolve, reject) => {
+    const sent = request(
+      {
+        host: '127.0.0.1',
+        port,
+        path,
+        method: body === undefined ? 'GET' : 'POST',
+        agent,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(waitMs)]),
+        headers: body === undefined ? {} : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
+      },
+      response => {
+        const chunks: Buffer[] = []
+        response.on('data', (chunk: Buffer) => chunks.push(chunk))
+        response.on('error', reject)
+        response.on('end', () => resolve({ status: response.statusCode ?? 0, text: Buffer.concat(chunks).toString('utf8') }))
+      },
+    )
+    sent.on('error', reject)
+    sent.end(body)
+  })
+}
+
+function servedFile(props: string): string | undefined {
+  try {
+    const path = (JSON.parse(props) as { model_path?: unknown } | null)?.model_path
+    return typeof path === 'string' ? path : undefined
+  } catch (error) {
+    passedOver(error)
+    return undefined
+  }
+}
+
 async function buildOf(command: string, io: CopyeditHostIo): Promise<{ version: string; build: number } | undefined> {
   try {
     const ran = await resolveSetupIo(io).exec(command, [...(io.serverArgs ?? []), '--version'], { timeoutMs: 5000 })
@@ -51,15 +88,16 @@ async function buildOf(command: string, io: CopyeditHostIo): Promise<{ version: 
 
 export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo = {}): CopyeditEngine {
   let served: Served | undefined
-  let spawned: ServiceSpec | undefined
+  let spawned: { spec: ServiceSpec; agent: Agent } | undefined
 
   const stop = async (): Promise<void> => {
-    const spec = spawned
+    const mine = spawned
     spawned = undefined
     served = undefined
-    if (spec === undefined) return
-    const stopped = await stopService(spec.cwd, spec.name)
-    if ('error' in stopped || stopped.note) logForDebugging(`[copyedit] ${spec.name} was not stopped cleanly: ${'error' in stopped ? stopped.error : stopped.note}`)
+    if (mine === undefined) return
+    mine.agent.destroy()
+    const stopped = await stopService(mine.spec.cwd, mine.spec.name)
+    if ('error' in stopped || stopped.note) logForDebugging(`[copyedit] ${mine.spec.name} was not stopped cleanly: ${'error' in stopped ? stopped.error : stopped.note}`)
   }
 
   const start = async (signal: AbortSignal): Promise<Served | Refusal> => {
@@ -72,6 +110,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
     if (refusal !== undefined) return { sentence: refusal }
     const command = await findLlamaServer(io)
     if (command === undefined) return { sentence: 'Copyedit runs its local engines on llama.cpp and none is installed: install it (macOS: brew install llama.cpp; Windows: winget install llama.cpp), then run Copyedit again.' }
+    const cwd = io.cwd ?? getCwd()
     let available: number | undefined
     try {
       available = await availableGgufMemory(io)
@@ -82,30 +121,43 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
     if (available !== undefined && available < needed) return { sentence: `${row.label} needs ${gibWords(needed)} free and ${gibWords(available)} is free right now: close other apps and run Copyedit again, or rewrite with /paraphrase (enable paraphrase in /extensions).` }
     signal.throwIfAborted()
     const port = io.port ?? (await freePort())
-    const root = 'http://127.0.0.1:' + port
+    const file = copyeditFilePath(row, place.folder)
     const spec: ServiceSpec = {
       name: 'copyedit-' + String(getSessionId()).slice(0, 8),
       command,
-      args: [...(io.serverArgs ?? []), '-m', copyeditFilePath(row, place.folder), '-c', String(COPYEDIT_WINDOW), '-np', '1', ...(copyeditOnCpu(row, machine) ? ['-ngl', '0', '--no-repack'] : []), '--host', '127.0.0.1', '--port', String(port)],
-      cwd: io.cwd ?? getCwd(),
+      args: [...(io.serverArgs ?? []), '-m', file, '-c', String(COPYEDIT_WINDOW), '-np', '1', ...(copyeditOnCpu(row, machine) ? ['-ngl', '0', '--no-repack'] : []), '--host', '127.0.0.1', '--port', String(port)],
+      cwd,
       lifecycle: 'session',
-      readiness: [{ kind: 'http', url: root + '/health' }],
+      readiness: [{ kind: 'tcp', port }],
       readinessMode: 'all',
       restart: 'never',
     }
     if (readRecord(spec.cwd, spec.name) !== null) await stopService(spec.cwd, spec.name)
     const started = await startService({ spec, sessionId: getSessionId(), ...(io.owner !== undefined ? { owner: io.owner } : {}) })
     if ('error' in started) return { sentence: `llama-server did not start (${started.error.replace(/[.\s]+$/, '')}): run Copyedit again.` }
-    spawned = spec
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 })
+    spawned = { spec, agent }
+    const answers = async (path: string): Promise<{ status: number; text: string } | undefined> => {
+      try {
+        return await ask(agent, port, path, undefined, signal, PROBE_WAIT_MS)
+      } catch (error) {
+        signal.throwIfAborted()
+        passedOver(error)
+        return undefined
+      }
+    }
     const now = resolveSetupIo(io).now
     const deadline = now() + (io.startWaitMs ?? START_WAIT_MS)
     try {
       for (;;) {
         signal.throwIfAborted()
         const ready = await waitForReady(spec.cwd, spec.name, 500)
-        if (ready.ready) break
         const gone = !ready.record || ['failed', 'stopped'].includes(ready.record.state)
-        if (!gone && now() < deadline) continue
+        if (!gone && ready.ready && (await answers('/health'))?.status === 200) break
+        if (!gone && now() < deadline) {
+          if (ready.ready) await sleep(250, signal)
+          continue
+        }
         const log = started.record.logFile
         await stop()
         const found = gone && row.needsBuild !== undefined ? await buildOf(command, io) : undefined
@@ -114,23 +166,24 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
         }
         return { sentence: gone ? `llama-server stopped while loading ${row.label}: read its log at ${log}, then run Copyedit again.` : `llama-server has not loaded ${row.label} in time: read its log at ${log}, then run Copyedit again.` }
       }
+      const own = reconcileRecord(spec.cwd, spec.name)
+      const props = await answers('/props')
+      if (own === null || own.pid === null || !['starting', 'ready', 'running'].includes(own.state) || props?.status !== 200 || servedFile(props.text) !== file) {
+        await stop()
+        return { sentence: `Another server answered on port ${port} while ${row.label} was loading: run Copyedit again.` }
+      }
     } catch (error) {
       await stop()
       throw error
     }
-    served = { root, spec }
+    served = { port, agent, spec }
     return served
   }
 
-  const sample = async (root: string, text: string, signal: AbortSignal): Promise<string> => {
-    const response = await resolveSetupIo(io).fetchImpl(root + row.recipe.path, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(row.recipe.body(text)),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(ANSWER_WAIT_MS)]),
-    })
-    if (!response.ok) throw new Error(`llama-server answered ${response.status}`)
-    return (row.recipe.read(await response.json()) ?? '').trim()
+  const sample = async (ready: Served, text: string, signal: AbortSignal): Promise<string> => {
+    const answer = await ask(ready.agent, ready.port, row.recipe.path, JSON.stringify(row.recipe.body(text)), signal, ANSWER_WAIT_MS)
+    if (answer.status !== 200) throw new Error(`llama-server answered ${answer.status}`)
+    return (row.recipe.read(JSON.parse(answer.text)) ?? '').trim()
   }
 
   return {
@@ -144,7 +197,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
       for (const part of parts) {
         let reply: CopyeditReply
         try {
-          reply = await row.recipe.settle(part.text, () => sample(ready.root, part.text, signal))
+          reply = await row.recipe.settle(part.text, () => sample(ready, part.text, signal))
         } catch (error) {
           signal.throwIfAborted()
           logForDebugging(`[copyedit] ${row.id} did not answer: ${error instanceof Error ? error.message : String(error)}`)

@@ -26,7 +26,7 @@ export function placeInBank(bank: string, row: LocalRow & { data: Buffer }, data
   return join(folder, row.file)
 }
 
-export type Captured = { started?: string[]; stopped?: true; path?: string; body?: Record<string, unknown> }
+export type Captured = { started?: string[]; pid?: number; stopped?: true; path?: string; body?: Record<string, unknown> }
 
 export function scriptedHost(scratch: string, name: string, replies: string[], extra: string[] = []): { io: HostIo; captured: () => Captured[]; reply: (next: string[]) => void } {
   const capture = join(scratch, `${name}.capture.jsonl`)

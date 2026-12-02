@@ -4,3 +4,4 @@ prove-copyedit-no-engine.ts
 prove-copyedit-fit.ts
 prove-copyedit-bank.ts
 prove-copyedit-panel.ts
+prove-copyedit-host.ts
