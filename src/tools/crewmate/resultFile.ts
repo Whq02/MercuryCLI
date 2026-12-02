@@ -24,7 +24,7 @@ export type CrewmateResultFile = {
   issues?: string
   acceptedAt?: string
   contract?: { source: ContractSource; mode: SchemaMode }
-  road: { route: string; model: string; strictArguments: boolean; unconstrainedWhy?: string; strict?: { flagged: number; plain: number; resend?: NonNullable<StrictToolAsk['resend']> } }
+  road: { route: string; model: string; strictArguments: boolean; unconstrainedWhy?: string; strict?: { flagged: number; plain: number; accepted: boolean; resend?: NonNullable<StrictToolAsk['resend']> } }
   repair: { turns: number; finalTurn?: RepairFinalTurn }
   run: { ended: RunEnd; yielded: ResultStatus; issues?: string }
   payloads: CrewPayload[]

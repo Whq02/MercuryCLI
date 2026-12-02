@@ -24,7 +24,7 @@ export async function strictToolField(agentId: AgentId, model: string, contract:
     strictTool: {
       name: STRUCTURED_OUTPUT_TOOL_NAME,
       schema: contract.schema,
-      ...(held ? { held: { model, strict: before.strictArguments, ...(before.unconstrainedWhy !== undefined ? { why: before.unconstrainedWhy } : {}) }, accepted: before.strictArguments && before.strict!.flagged > 0 } : {}),
+      ...(held ? { held: { model, strict: before.strictArguments, ...(before.unconstrainedWhy !== undefined ? { why: before.unconstrainedWhy } : {}) }, accepted: before.strict!.accepted === true } : {}),
     },
   }
 }
@@ -38,7 +38,7 @@ function roadOf(model: string, contract: StructuredContract | undefined, asked: 
     route,
     model,
     ...(held === undefined ? strictArgumentsOf(route, { model, schema: contract.schema }) : { strictArguments: held.strict, ...(held.why !== undefined ? { unconstrainedWhy: held.why } : {}) }),
-    strict: { flagged: asked.sent?.flagged ?? 0, plain: asked.sent?.plain ?? 0, ...(asked.resend !== undefined ? { resend: asked.resend } : {}) },
+    strict: { flagged: asked.sent?.flagged ?? 0, plain: asked.sent?.plain ?? 0, accepted: asked.accepted === true, ...(asked.resend !== undefined ? { resend: asked.resend } : {}) },
   }
 }
 
