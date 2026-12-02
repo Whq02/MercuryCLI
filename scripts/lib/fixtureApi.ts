@@ -135,7 +135,7 @@ type ScriptedTurnBody =
     }
   | { kind: 'error'; status: number; errorType: string; message: string; headers?: Record<string, string> }
   | { kind: 'hang'; deltas: string[] }
-  | { kind: 'paced'; deltas: string[]; gapMs: number; stopReason?: string; startDelayMs?: number; settleDelayMs?: number }
+  | { kind: 'paced'; deltas: string[]; gapMs: number; stopReason?: string; startDelayMs?: number; settleDelayMs?: number; gate?: Promise<void> }
   | { kind: 'die'; deltas: string[]; settled?: Array<string | { thinking: string }>; gapMs?: number }
   | {
       kind: 'paced_tool_use'
@@ -791,8 +791,8 @@ export async function startFixtureApi(
         })
       }
       const holdsHeaders =
-        (turn.kind === 'paced' && turn.startDelayMs) ||
-        (turn.kind === 'stream' && turn.headerDelayMs)
+        (turn.kind === 'paced' && Boolean(turn.startDelayMs || turn.gate)) ||
+        (turn.kind === 'stream' && Boolean(turn.headerDelayMs))
       if (!holdsHeaders) writeSseHead()
       if (turn.kind === 'hang') {
         openResponses.add(res)
@@ -1100,7 +1100,17 @@ export async function startFixtureApi(
           i++
         }, turn.gapMs)
         }
-        if (turn.startDelayMs) {
+        if (turn.gate) {
+          openResponses.add(res)
+          void turn.gate.then(() => {
+            if (res.destroyed || res.socket?.destroyed) {
+              openResponses.delete(res)
+              return
+            }
+            writeSseHead()
+            serve()
+          })
+        } else if (turn.startDelayMs) {
           const hold = setTimeout(() => {
             if (res.destroyed || res.socket?.destroyed) return
             writeSseHead()
