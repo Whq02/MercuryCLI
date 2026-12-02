@@ -10,7 +10,7 @@ import { type RecoveryBudget, RecoveryBudgetSpentError, recoveryAnswerRefills, r
 import { heldBusyRetryNotice } from '../../../models/roads/busyRetry.js'
 import { reviewerRefusal } from '../reviewerPolicy.js'
 import { scoutRefusal } from '../scoutPolicy.js'
-import { yieldAskStands } from '../structuredResult.js'
+import { FORCED_REFUSALS, refusedYieldsSinceAsk, yieldAskStands } from '../structuredResult.js'
 import type { crewmateStalledError, declaredRecoveryWaitMs, RecoveryAccountant, RunCrewmateParams } from '../runCrewmate.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../../platform/async/timers.js'
 import { noteNamedRefusal, routeOfModel, type StrictToolAsk, type ToolChoiceVerdict } from '../../../models/roads/toolRules.js'
@@ -124,6 +124,7 @@ export function askLivelyOf(run: CrewmateRun, canUseTool: NonNullable<RunCrewmat
 }
 
 const CLOSING_REQUEST = 'the helper reached its turn limit, and the closing request can call no tool'
+const ASK_GIVEN_UP = `the ask was given up: the schema refused ${FORCED_REFUSALS} outcome calls in the last repair turn, and the request after them named no tool`
 const REFUSED_STATUS = new RegExp(`^${API_ERROR_MESSAGE_PREFIX} \\((4\\d\\d)\\)`)
 
 function refusedRequestWords(message: { type: string }): string | null {
@@ -139,7 +140,10 @@ function refusedRequestWords(message: { type: string }): string | null {
 export function callModelOf(run: CrewmateRun, { deps, agentId, strictTool }: { deps: ReturnType<typeof productionDeps>; agentId: AgentId; strictTool?: StrictToolAsk }) {
   const callModel: typeof deps.callModel = async function* (called) {
     const asked = strictTool === undefined ? called : { ...called, options: { ...called.options, strictTool } }
-    const forced = run.forcedTool !== null && yieldAskStands(called.messages) ? run.forcedTool : null
+    const armed = run.forcedTool !== null && yieldAskStands(called.messages) ? run.forcedTool : null
+    const givenUp = armed !== null && refusedYieldsSinceAsk(called.messages) >= FORCED_REFUSALS
+    if (givenUp) armed.settled({ forced: false, route: routeOfModel(asked.options.model), why: ASK_GIVEN_UP })
+    const forced = givenUp ? null : armed
     if (forced === null) run.forcedTool = null
     else if (asked.options.toolChoice !== undefined) forced.settled({ forced: false, route: routeOfModel(asked.options.model), why: CLOSING_REQUEST })
     const choice: { named: Extract<ToolChoiceVerdict, { forced: true }> | null; refused: { route: string; model: string; words: string } | null } = { named: null, refused: null }

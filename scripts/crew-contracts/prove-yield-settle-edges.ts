@@ -266,6 +266,7 @@ const MISS = { brief: 'E5-miss-child-brief', parent: 'E5-miss-parent-ask', resum
 const BAD = { brief: 'E5-bad-child-brief', parent: 'E5-bad-parent-ask', resume: 'E5-bad-resume-ask', name: 'badder' }
 const FORCING_MODEL = 'claude-opus-4-6'
 const sceneOf = (name: string): typeof KEPT => ({ brief: `E5-${name}-child-brief`, parent: `E5-${name}-parent-ask`, resume: `E5-${name}-resume-ask`, name })
+const CAPPED = sceneOf('capped')
 const readFirst = (scene: typeof KEPT): ScriptedTurn => ({ kind: 'tool_use', name: 'Read', id: `e5-${scene.name}-read`, input: { file_path: 'README.md' }, whenSaid: scene.brief }) as ScriptedTurn
 const proseOf = (scene: typeof KEPT, text: string): ScriptedTurn => ({ kind: 'text', text, whenSaid: scene.brief })
 const SILENT = sceneOf('silent')
@@ -304,6 +305,9 @@ const kept = await makeWorld('crew-yield-edges-kept', [
   ...Array.from({ length: 5 }, () => ({ kind: 'text' as const, text: 'MISS-PROSE-AND-NO-CALL', whenSaid: MISS.brief })),
   ...Array.from({ length: 3 }, (_, at) => [{ ...call(`e5-bad-yield-${at}`, { wrong: at }), whenSaid: BAD.brief } as ScriptedTurn, { kind: 'text' as const, text: 'BAD-PROSE-AFTER-A-REFUSED-CALL', whenSaid: BAD.brief }]).flat(),
   ...Array.from({ length: 3 }, () => ({ kind: 'text' as const, text: 'BAD-SPARE-PROSE', whenSaid: BAD.brief })),
+  ...[0, 1].flatMap(at => [{ ...call(`e5-capped-yield-${at}`, { wrong: at }), whenSaid: CAPPED.brief } as ScriptedTurn, { kind: 'text' as const, text: 'CAPPED-PROSE-AFTER-A-REFUSED-CALL', whenSaid: CAPPED.brief }]),
+  ...[2, 3, 4].map(at => ({ ...call(`e5-capped-yield-${at}`, { wrong: at }), whenSaid: CAPPED.brief }) as ScriptedTurn),
+  ...Array.from({ length: 3 }, () => ({ kind: 'text' as const, text: 'CAPPED-PROSE-ONCE-THE-ASK-IS-GIVEN-UP', whenSaid: CAPPED.brief })),
   ...REPAIRED.flatMap(scene => scene.child),
   ...WORDLESS_CHILD,
   ...ANSWERED.flatMap(scene => scene.child),
@@ -314,6 +318,7 @@ const kept = await makeWorld('crew-yield-edges-kept', [
   ...ANSWERED.flatMap(scene => leadTurnsOf(scene, {})),
   ...leadTurnsOf(MISS, { output_schema: ANSWER_SCHEMA }),
   ...leadTurnsOf(BAD, { output_schema: ANSWER_SCHEMA, model: FORCING_MODEL }),
+  ...leadTurnsOf(CAPPED, { output_schema: ANSWER_SCHEMA, model: FORCING_MODEL }),
   { ...call('e5-kept-yield', outcome('KEPT-FIRST-OUTCOME'), 'KEPT-FIRST-REPORT'), whenSaid: KEPT.brief } as ScriptedTurn,
   ...Array.from({ length: 3 }, () => ({ kind: 'text' as const, text: 'KEPT-SECOND-PROSE', whenSaid: KEPT.brief })),
   { ...call('e5-keptx-yield', { answer: 'KEPTX-FIRST-ANSWER' }, 'KEPTX-FIRST-REPORT'), whenSaid: KEPTX.brief } as ScriptedTurn,
@@ -345,7 +350,7 @@ try {
   const FIRST = 'publishCrewmateResult in src/tools/crewmate/run/repair.ts: with no accepted outcome to keep, the file\'s top-level status is what the run yielded (missing: no call; invalid: the last call failed its schema, with its issues), and repair says how many repair turns were spent and whether the last one was forced (followUpRowOf sets it, the road reports through onToolChoiceSettled); a model that cannot be forced gets the tool choice its plain turns carry (the auto shape in src/models/roads/anthropic/stream-core/wireParams.ts)'
   type Wire = { body: { tool_choice?: { type?: string; name?: string } } }
   const forcedOn = (request: Wire | undefined): boolean => request?.body.tool_choice?.type === 'tool' && request.body.tool_choice.name === TOOL
-  for (const scene of [MISS, BAD]) {
+  for (const scene of [MISS, BAD, CAPPED]) {
     keptSession.submit(scene.parent)
     await keptSession.waitFor(`the lead saw the run of ${scene.name}`, () => keptSession.stdout().includes(`${scene.name}-PARENT-SAW-ONE`))
   }
@@ -360,6 +365,9 @@ try {
   check('a helper whose every call fails its schema: the file says invalid at its top and carries the schema\'s issues, with no data and no acceptedAt', badRequests.length === 6 && badFile?.status === 'invalid' && typeof badFile.issues === 'string' && badFile.issues !== '' && badFile.data === undefined && badFile.acceptedAt === undefined && badFile.repair?.turns === 2 && badFile.run?.ended === 'completed' && badFile.run.yielded === 'invalid', `the helper made ${badRequests.length} request(s); file: ${JSON.stringify(badFile)?.slice(0, 500)} — ${FIRST}`)
   const lastRepair = badRequests[4]
   check(`on ${FORCING_MODEL} the last repair turn names the tool on its request and again on the request after its refused call, no earlier request does, and the file says it was forced`, badRequests.length === 6 && badFile?.repair?.finalTurn?.forced === true && forcedOn(lastRepair) && forcedOn(badRequests[5]) && badRequests.slice(0, 4).every(request => !forcedOn(request)), `tool_choice per request: ${badRequests.map(request => JSON.stringify(request.body.tool_choice)).join(' ')}; repair: ${JSON.stringify(badFile?.repair)} — ${FIRST}`)
+  const cappedRequests = childBodies(kept, { opening: CAPPED.brief, parent: CAPPED.parent }) as Wire[]
+  const cappedFile = fileOf(CAPPED)
+  check(`on ${FORCING_MODEL} a helper that sends a new refused payload on every request is asked by name three times in its last repair turn and no more: the request after the third refusal names no tool, the run ends invalid, and the file says the ask was given up and why`, cappedRequests.length === 8 && cappedRequests.slice(0, 4).every(request => !forcedOn(request)) && cappedRequests.slice(4, 7).every(forcedOn) && !forcedOn(cappedRequests[7]) && cappedFile?.status === 'invalid' && cappedFile.repair?.turns === 2 && cappedFile.repair.finalTurn?.forced === false && /given up/.test(String(cappedFile.repair.finalTurn.why)), `the helper made ${cappedRequests.length} request(s); tool_choice per request: ${cappedRequests.map(request => JSON.stringify(request.body.tool_choice)).join(' ')}; file status ${JSON.stringify(cappedFile?.status)}; repair: ${JSON.stringify(cappedFile?.repair)} — fix: callModelOf (src/tools/crewmate/run/watch.ts) counts the outcome calls refused since the last repair ask (refusedYieldsSinceAsk in src/tools/crewmate/structuredResult.ts) and at FORCED_REFUSALS gives the ask up: the request names no tool, prose ends the run, and the file's repair.finalTurn says the ask was given up and why`)
   console.log('\n── a repair turn changes the outcome and never the report ──')
   const RULE = 'a repair turn changes the outcome and never the report: from the repair ask until something new sends the helper on, turn.answer is not asked (settledAnswerField in src/tools/crewmate/structuredResult.ts, read in src/engine/loop/turn/afterTools.ts and noToolReply.ts), the end hooks\' answer does not move (answerOf there leaves a repair turn\'s rows out, as reportOf does for the caller)'
   for (const scene of REPAIRED) {
