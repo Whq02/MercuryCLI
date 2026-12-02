@@ -1048,7 +1048,7 @@ interface Stage {
 }
 
 function binds(stage: Stage): boolean {
-  return stage.bound ??= leasesMayBind(stage.here)
+  return stage.bound ??= stage.lane !== null || leasesMayBind(stage.here)
 }
 
 function write(stage: Stage, operands: readonly string[]): void {
