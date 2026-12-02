@@ -16,6 +16,7 @@
     "build": "bun run build.ts",
     "start": "node dist/mercury.mjs",
     "typecheck": "bash scripts/typecheck/run-all.sh",
+    "lint": "bash scripts/lint/run-all.sh",
     "verify:fast": "bun run scripts/verify/fast.ts",
     "gate:ledger": "bun run scripts/gate/ledger.ts",
     "verify": "bash scripts/run-all-suites.sh",
