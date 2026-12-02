@@ -222,7 +222,8 @@ export async function startCommandHook(run: CommandHookRun): Promise<CommandHook
     }
   })
   const kill = (): void => {
-    void endProcessTree(child, 'SIGKILL')
+    if (exited && run.ownGroup === true) endGroup()
+    else void endProcessTree(child, 'SIGKILL')
     const grace = startTimeout(() => finish(endOf(null)), HOOK_STREAM_SETTLE_GRACE_MS)
     grace.unref?.()
   }

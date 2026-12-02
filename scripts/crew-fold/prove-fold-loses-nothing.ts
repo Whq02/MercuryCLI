@@ -529,6 +529,29 @@ const scenarios: Record<string, () => Promise<void>> = {
         check('when Mercury exits while the verify command runs, the command and what it started end with it', run.status === 0 && !existsSync(join(lane, 'late.txt')) && recovered.length === 1 && recovered[0].status === 'set_aside' && git(lane, 'status', '--porcelain') === before, `exit ${run.status} signal ${run.signal} late: ${existsSync(join(lane, 'late.txt'))} ${JSON.stringify(recovered).slice(0, 300)} status: ${git(lane, 'status', '--porcelain')}`)
         rmSync(w.scratch, { recursive: true, force: true })
       })(),
+      (async () => {
+        const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'fold-rows-ended-')))
+        const ended = await startCommandHook({ command: 'exit 0', shell: 'bash', name: 'row', event: 'row', index: 0, payloadJson: '', timeoutMs: 10_000, source: { kind: 'settings' }, cwd: scratch, ownGroup: true })
+        await ended.result
+        const struck: number[] = []
+        const kill = process.kill
+        let atBarePid: () => void = () => {}
+        const bare = new Promise<void>(resolve => (atBarePid = resolve))
+        process.kill = ((pid: number, signal?: string | number) => {
+          if (signal === 0 || (pid !== ended.pid && pid !== -ended.pid)) return kill.call(process, pid, signal)
+          struck.push(pid)
+          if (pid === ended.pid) atBarePid()
+          return true
+        }) as typeof process.kill
+        try {
+          ended.kill()
+          await Promise.race([bare, new Promise(resolve => setTimeout(resolve, 2000))])
+        } finally {
+          process.kill = kill
+        }
+        check('a late kill of a command that led its own group and has ended strikes the group only, never the pid the command had', ended.pid !== undefined && !struck.includes(ended.pid), `struck after the command ended: ${JSON.stringify(struck)}; its pid was ${ended.pid}, which another program may hold by now`)
+        rmSync(scratch, { recursive: true, force: true })
+      })(),
     ])
   },
 }
