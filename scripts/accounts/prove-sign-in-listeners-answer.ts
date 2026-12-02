@@ -375,13 +375,14 @@ for (const road of roads) {
     const plainWords = (visit: TabVisit): string => wordsOf(visit).replaceAll('\u2011', '-')
     let stored!: () => void
     const storing = new Promise<void>(resolve => { stored = resolve })
-    const exchanged = endpoint.asked
-    const held = await road.begin({ settle: () => storing })
+    let saveBegan!: () => void
+    const saveBegun = new Promise<boolean>(resolve => { saveBegan = () => resolve(true) })
+    const held = await road.begin({ settle: () => { saveBegan(); return storing } })
     let answered = false
     const tab = visitAsTab(genuine(held, 'saved-code')).then(visit => { answered = true; return visit })
-    await until(() => endpoint.asked > exchanged)
+    const exchanged = await Promise.race([saveBegun, sleep(3_000).then(() => false)])
     await sleep(150)
-    check('after the exchange, while the credentials are still being saved, the tab has been told nothing', endpoint.asked > exchanged && !answered, `exchanged=${endpoint.asked > exchanged} answered=${answered}`)
+    check('after the exchange, while the credentials are still being saved, the tab has been told nothing', exchanged && !answered, `save begun=${exchanged} answered=${answered}`)
     stored()
     const saved = await tab
     check('once they are saved the page says connected, and that they are saved', saved.status === 200 && titleOf(saved) === 'Connected - Anthropic - Mercury' && rowOf(saved, 'Credentials') === 'Saved locally for Mercury CLI' && (await until(() => held.outcome.said === 'signed in')), `${saved.status} ${titleOf(saved)} | ${rowOf(saved, 'Credentials')} | ${held.outcome.said}`)
@@ -397,14 +398,15 @@ for (const road of roads) {
 
     let finished!: () => void
     const finishing = new Promise<void>(resolve => { finished = resolve })
-    let began = 0
-    const cancelled = await road.begin({ settle: () => { began++; return finishing } })
+    let keepBegan!: () => void
+    const keepBegun = new Promise<boolean>(resolve => { keepBegan = () => resolve(true) })
+    const cancelled = await road.begin({ settle: () => { keepBegan(); return finishing } })
     const waiting = visitAsTab(genuine(cancelled, 'kept-code'))
-    await until(() => began === 1)
+    const began = await Promise.race([keepBegun, sleep(3_000).then(() => false)])
     cancelled.cancel()
     finished()
     const kept = await waiting
-    check('cancelled in the terminal while the credentials were being saved: the tab says they were saved, 410, and not connected', began === 1 && kept.status === 410 && titleOf(kept) === 'Sign-in ended - Anthropic - Mercury' && rowOf(kept, 'Effect') === 'Credentials were saved by this request' && rowOf(kept, 'Terminal') === 'Cancelled in terminal after exchange started; credentials were saved' && !/Connected|is connected/.test(plainWords(kept)) && ours(kept, cancelled).length === 0, `${kept.status} ${titleOf(kept)} | ${rowOf(kept, 'Effect')} | ${rowOf(kept, 'Terminal')} | ${ours(kept, cancelled).join('; ')}`)
+    check('cancelled in the terminal while the credentials were being saved: the tab says they were saved, 410, and not connected', began && kept.status === 410 && titleOf(kept) === 'Sign-in ended - Anthropic - Mercury' && rowOf(kept, 'Effect') === 'Credentials were saved by this request' && rowOf(kept, 'Terminal') === 'Cancelled in terminal after exchange started; credentials were saved' && !/Connected|is connected/.test(plainWords(kept)) && ours(kept, cancelled).length === 0, `${kept.status} ${titleOf(kept)} | ${rowOf(kept, 'Effect')} | ${rowOf(kept, 'Terminal')} | ${ours(kept, cancelled).join('; ')}`)
 
     const turns = async (): Promise<void> => { for (let turn = 0; turn < 60; turn++) await Promise.resolve() }
     const unread = await road.begin()
