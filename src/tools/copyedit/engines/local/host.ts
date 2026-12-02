@@ -24,7 +24,8 @@ type Served = { root: string; spec: ServiceSpec }
 const START_WAIT_MS = 5 * 60_000
 const ANSWER_WAIT_MS = 10 * 60_000
 const UPSTREAM_BUILD_FLOOR = 1000
-const wordCount = (text: string): number => text.trim().split(/\s+/).filter(Boolean).length
+const LONGEST_PART = 4
+const wordCount = (text: string): number => text.trim().split(/\s+/).filter(Boolean).length + (text.match(/[\u3400-\u9fff]/g)?.length ?? 0)
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -78,14 +79,14 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
       passedOver(error)
     }
     const needed = copyeditNeededBytes(row)
-    if (available !== undefined && available < needed) return { sentence: `${row.label} needs ${gibWords(needed)} and ${gibWords(available)} is free right now: close something, or pick a smaller engine in /copyedit.` }
+    if (available !== undefined && available < needed) return { sentence: `${row.label} needs ${gibWords(needed)} free and ${gibWords(available)} is free right now: close other apps and run Copyedit again, or rewrite with /paraphrase (enable paraphrase in /extensions).` }
     signal.throwIfAborted()
     const port = io.port ?? (await freePort())
     const root = 'http://127.0.0.1:' + port
     const spec: ServiceSpec = {
       name: 'copyedit-' + String(getSessionId()).slice(0, 8),
       command,
-      args: [...(io.serverArgs ?? []), '-m', copyeditFilePath(row, place.folder), '-c', String(COPYEDIT_WINDOW), '-np', '1', ...(copyeditOnCpu(row, machine) ? ['-ngl', '0', '--no-repack'] : ['-ngl', '99']), '--host', '127.0.0.1', '--port', String(port)],
+      args: [...(io.serverArgs ?? []), '-m', copyeditFilePath(row, place.folder), '-c', String(COPYEDIT_WINDOW), '-np', '1', ...(copyeditOnCpu(row, machine) ? ['-ngl', '0', '--no-repack'] : []), '--host', '127.0.0.1', '--port', String(port)],
       cwd: io.cwd ?? getCwd(),
       lifecycle: 'session',
       readiness: [{ kind: 'http', url: root + '/health' }],
@@ -134,9 +135,11 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
 
   return {
     async rewrite({ text, signal }): Promise<CopyeditReply> {
+      const parts = wordCount(text) <= row.recipe.partWords ? [{ text, gap: '' }] : proseParts(text, candidate => wordCount(candidate) <= row.recipe.partWords)
+      const long = parts.find(part => wordCount(part.text) > row.recipe.partWords * LONGEST_PART)
+      if (long !== undefined) return { ok: false, sentence: `One sentence of this piece runs to ${wordCount(long.text)} words, more than ${row.label} can take at once: break it up, then run Copyedit again.` }
       const ready = await start(signal)
       if ('sentence' in ready) return { ok: false, sentence: ready.sentence }
-      const parts = wordCount(text) <= row.recipe.partWords ? [{ text, gap: '' }] : proseParts(text, candidate => wordCount(candidate) <= row.recipe.partWords)
       let whole = ''
       for (const part of parts) {
         let reply: CopyeditReply

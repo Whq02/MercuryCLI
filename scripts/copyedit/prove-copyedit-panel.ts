@@ -61,7 +61,8 @@ const open = async (machine: typeof MAC_48, w: World, columns: number, tall: num
   return m
 }
 const flat = (lines: string[]): string => lines.map(line => line.replace(/[│╭╮╰╯─]/g, ' ').replace(/\s+/g, ' ').trim()).join('\n')
-const lineOf = (lines: string[], label: string): string => flat(lines).split('\n').find(line => line.includes(label) && !line.startsWith('Copyedit is')) ?? ''
+const isRow = (line: string, label: string): boolean => line.includes(`${label} `) && /\d GB /.test(line)
+const lineOf = (lines: string[], label: string): string => flat(lines).split('\n').find(line => isRow(line, label)) ?? ''
 const press = async (m: { push: (data: string) => void }, key: string, times = 1): Promise<void> => {
   for (let at = 0; at < times; at++) {
     m.push(key)
@@ -88,6 +89,7 @@ for (const [columns, tall] of [[140, 44], [100, 30]] as const) {
   check(`${columns} wide: a file found in the Bank and not yet checked says so`, /in the Bank/.test(lineOf(lines, q6.label)), lineOf(lines, q6.label))
   check(`${columns} wide: the best fit is marked on Q8_0 and nowhere else`, /best fit/.test(lineOf(lines, q8.label)) && text.split('best fit').length === 2, lineOf(lines, q8.label))
   check(`${columns} wide: it says the text is rewritten on this machine and nothing is sent anywhere`, /rewritten on this machine/.test(text) && /Nothing is sent anywhere/.test(text) && !/sent to/.test(text), text.slice(0, 500))
+  check(`${columns} wide: a machine with room and a GPU is told nothing of /paraphrase`, !/paraphrase/.test(text) && !/slow/.test(text) && !/close other apps/.test(text), text.slice(0, 500))
   check(`${columns} wide: every row says the memory it needs`, local.every(row => /needs \d+(\.\d)? GiB/.test(lineOf(lines, row.label))), text)
   check(`${columns} wide: a row turns Copyedit off`, /Off/.test(text) && /turn Copyedit off/i.test(text), text.slice(-500))
   check(`${columns} wide: the focused row's card says the memory it needs`, /needs \d+(\.\d)? GiB/.test(text), text)
@@ -104,8 +106,11 @@ section('a small machine (8 GB): what does not fit says so, the best fit moves')
   check('it shows 8 GiB and what a model can use', /8(\.0)? GiB memory/.test(text) && /5\.3 GiB/.test(text), text.slice(0, 400))
   check('it says Copyedit is off', /Copyedit is off/.test(text), text.slice(0, 400))
   check('Q8_0 does not fit', /does not fit/.test(lineOf(lines, q8.label)), lineOf(lines, q8.label))
-  check('the smallest humanizer fits and is the best fit', /\bfits\b/.test(lineOf(lines, smallest.label)) && /best fit/.test(lineOf(lines, smallest.label)), lineOf(lines, smallest.label))
-  check('a machine with a GPU is told nothing about speed', !/slow/.test(text) && !/paraphrase/.test(text), text.slice(0, 500))
+  const joined = text.replace(/\n/g, ' ')
+  check('the smallest humanizer fits and no row is marked the best fit: 8 GB leaves no room beside an engine', /\bfits\b/.test(lineOf(lines, smallest.label)) && !/best fit/.test(text), lineOf(lines, smallest.label))
+  check('one plain line says what the small file needs free and to close other apps first', joined.includes(`${smallest.label} needs 4.3 GiB free on this machine: close other apps before a rewrite.`), joined.slice(0, 700))
+  check('it names /paraphrase and how to turn it on', /\/paraphrase/.test(joined) && /enable paraphrase in \/extensions \(press space on paraphrase\)/.test(joined), joined.slice(0, 700))
+  check('a machine with a GPU is told nothing about speed', !/slow/.test(text), text.slice(0, 500))
   check('the cursor opens on the best fit', lineOf(lines, smallest.label).includes('❯') || /^[›❯>]/.test(lineOf(lines, smallest.label)), lineOf(lines, smallest.label))
 
   section('enter on a row that needs a download asks once, with its size and where it goes')
@@ -152,8 +157,8 @@ section('enter on a row that does not fit: the fit\'s sentence, nothing download
 {
   const w = world({})
   const m = await open(AIR_8, w, 120, 40)
-  const first = flat(m.lines()).split('\n').findIndex(line => line.includes(q8.label))
-  const at = flat(m.lines()).split('\n').findIndex(line => line.includes(smallest.label))
+  const first = flat(m.lines()).split('\n').findIndex(line => isRow(line, q8.label))
+  const at = flat(m.lines()).split('\n').findIndex(line => isRow(line, smallest.label))
   await press(m, KEY.up, at - first)
   await press(m, KEY.enter)
   const text = flat(m.lines()).replace(/\n/g, ' ')

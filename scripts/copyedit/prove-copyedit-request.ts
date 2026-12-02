@@ -2,7 +2,7 @@
 import { proofHome } from '../lib/hermetic.ts'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
-import { DRAFT, MAC_48, fixtureRow, placeInBank, reporter, scriptedHost } from './fixtures/world.ts'
+import { DRAFT, MAC_48, dispatch, fixtureRow, placeInBank, reporter, scriptedHost } from './fixtures/world.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
@@ -18,12 +18,11 @@ const bank = join(proofHome, 'bank')
 const humanizer = fixtureRow('fixture-humanizer', HUMANIZER_RECIPE)
 placeInBank(bank, humanizer)
 await installCopyeditFile(humanizer, { signal: new AbortController().signal, bank })
-const context = { abortController: new AbortController() } as never
 const call = async (text: string): Promise<{ text: string; check: string; told: string; shown: string }> => {
-  const result = await CopyeditTool.call({ text }, context, (async () => ({ behavior: 'allow' })) as never, {} as never)
-  const block = CopyeditTool.mapToolResultToToolResultBlockParam(result.data, 'toolu_proof')
-  const [prose, check] = result.data
-  return { text: prose.text, check: check.text, told: typeof block.content === 'string' ? block.content : JSON.stringify(block.content), shown: result.data.map(part => `${part.type}:${part.text}`).join('\n') }
+  const result = await dispatch(CopyeditTool, { text })
+  if (result.refused) throw new Error(result.told)
+  const [prose, check] = result.shown as Array<{ type: string; text: string }>
+  return { text: prose!.text, check: check!.text, told: result.told, shown: (result.shown as Array<{ type: string; text: string }>).map(part => `${part.type}:${part.text}`).join('\n') }
 }
 const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -38,8 +37,8 @@ const after = (flag: string): string | undefined => (started.includes(flag) ? st
 check('the engine was started on demand with the banked file', after('-m') === join(bank, 'fixture--fixture-humanizer', 'fixture-humanizer.gguf'), started.join(' '))
 check('it listens on loopback', after('--host') === '127.0.0.1', started.join(' '))
 check('its port is not 8080, the local model\'s', after('--port') !== undefined && after('--port') !== '8080' && Number(after('--port')) > 1023, String(after('--port')))
-check('one slot holds the whole 8192-token window', after('-c') === '8192' && after('-np') === '1', started.join(' '))
-check('every layer goes to the GPU that can hold the file', after('-ngl') === '99' && !started.includes('--no-repack'), started.join(' '))
+check('one slot, with a window sized to one piece of prose and its rewrite: 4,096 tokens', after('-c') === '4096' && after('-np') === '1', started.join(' '))
+check('the engine is left to place the layers: none is forced onto the GPU', !started.includes('-ngl') && !started.includes('--no-repack'), started.join(' '))
 const requests = first.captured().filter(row => row.path !== undefined)
 check('one request went to /completion', requests.length === 1 && requests[0]!.path === '/completion', JSON.stringify(requests.map(row => row.path)))
 const body = requests[0]?.body ?? {}
@@ -70,6 +69,25 @@ first.reply(['这是一段完全用中文写成的改写文本，里面没有英
 const mark = first.captured().filter(row => row.path !== undefined).length
 const third = await call(DRAFT)
 check('the Chinese answer was dropped and the English one returned', third.text === CLEAN && first.captured().filter(row => row.path !== undefined).length - mark === 2, third.text)
+
+section('a long piece is rewritten part by part at sentence ends, and its paragraph breaks come back')
+const SENTENCE = 'Mercury ships 187 suites and the guide is at https://example.test/docs/start for every reader who wants one today.'
+const LONG = [Array(12).fill(SENTENCE).join(' '), Array(12).fill(SENTENCE).join(' ')].join('\n\n')
+const REWRITTEN = Array(12).fill('There are 187 suites in Mercury, and anyone after the guide can find it today at https://example.test/docs/start.').join(' ')
+first.reply([REWRITTEN])
+const mark2 = first.captured().filter(row => row.path !== undefined).length
+const long = await call(LONG)
+const sent = first.captured().filter(row => row.path !== undefined).slice(mark2)
+check('the piece went as two requests, each within the recipe\'s part size', sent.length === 2 && sent.every(row => String(row.body?.prompt).split(/\s+/).length < 450), String(sent.length))
+check('no request cuts a sentence', sent.every(row => String(row.body?.prompt).includes('wants one today.\n\n### Rewritten:')), sent.map(row => String(row.body?.prompt).slice(-60)).join(' | '))
+check('the paragraph break is back between the two rewrites', long.text === `${REWRITTEN}\n\n${REWRITTEN}`, long.text.slice(0, 200))
+let tooLong = ''
+try {
+  await call(Array(1500).fill('word').join(' '))
+} catch (error) {
+  tooLong = error instanceof Error ? error.message : String(error)
+}
+check('one sentence too long for the engine is refused with what to do, and nothing is sent', /1500 words/.test(tooLong) && /break it up/.test(tooLong) && first.captured().filter(row => row.path !== undefined).length === mark2 + 2, tooLong)
 
 section('idle: the engine is stopped, and the next call starts it again')
 await pause(2500)

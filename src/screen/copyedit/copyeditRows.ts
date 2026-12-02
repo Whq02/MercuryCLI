@@ -13,6 +13,7 @@ interface CopyeditCell {
 export const COPYEDIT_WORDS = {
   local: 'Your text is rewritten on this machine. Nothing is sent anywhere.',
   slow: 'No GPU on this machine can hold an engine: a rewrite will be slow here.',
+  nothingFits: 'No engine fits the memory of this machine.',
   paraphrase: "For this machine there is /paraphrase, which rewrites on Scribbr's site: enable paraphrase in /extensions (press space on paraphrase), then use /paraphrase.",
   off: 'Off',
   offWords: 'turn Copyedit off',
@@ -32,6 +33,14 @@ export function copyeditMachineWords(facts: CopyeditFacts): string {
 export function copyeditStateWords(facts: CopyeditFacts): string {
   if (facts.on === undefined) return 'Copyedit is off'
   return `Copyedit is on · ${facts.rows.find(candidate => candidate.row.id === facts.on)?.row.label ?? facts.on}`
+}
+
+export function copyeditAdvice(facts: CopyeditFacts): string[] {
+  if (facts.rows.some(candidate => candidate.best)) return []
+  const smallest = facts.rows.findLast(candidate => candidate.fit.fits)
+  if (smallest === undefined) return [COPYEDIT_WORDS.nothingFits, COPYEDIT_WORDS.paraphrase]
+  if (facts.slow) return [COPYEDIT_WORDS.slow, COPYEDIT_WORDS.paraphrase]
+  return [`${smallest.row.label} needs ${gibWords(smallest.fit.neededBytes)} free on this machine: close other apps before a rewrite.`, COPYEDIT_WORDS.paraphrase]
 }
 
 export function copyeditLabelWidth(facts: CopyeditFacts): number {

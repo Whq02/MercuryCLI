@@ -15,7 +15,7 @@ type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums'; row: string;
 
 const made = (id: string, repo: string, file: string, recipe: Row['recipe']): Row & { data: Buffer } => {
   const data = Buffer.from(`GGUF fixture weights for ${id}`)
-  return { id, label: `Fixture ${id}`, repo, revision: 'a'.repeat(40), file, bytes: data.length, sha256: createHash('sha256').update(data).digest('hex'), cacheBytes: 0, recipe, data }
+  return { id, label: `Fixture ${id}`, repo, revision: 'a'.repeat(40), file, bytes: data.length, sha256: createHash('sha256').update(data).digest('hex'), kvBytesPerToken: 0, recipe, data }
 }
 const rows = [
   made('a', 'fixture/humanizer', 'humanizer-a.gguf', HUMANIZER_RECIPE),

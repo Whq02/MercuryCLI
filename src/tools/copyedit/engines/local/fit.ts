@@ -3,10 +3,12 @@ import { hostRunner, inspectBoxMachine } from '../../../../models/hosting/ssh.js
 import { gibWords } from '../../../../models/local-server/localServerMemory.js'
 import { readTensorFoldMachineTruth, type MachineIo } from '../../../../models/tensorfold/fit.js'
 import { passedOver } from '../../../../platform/errors/passedOver.js'
+import { hostOsFamily } from '../../../../platform/host-os/programs.js'
 import type { CopyeditEngineRow } from '../../engine.js'
 
-export const COPYEDIT_WINDOW = 8192
+export const COPYEDIT_WINDOW = 4096
 const COPYEDIT_RUNTIME_BYTES = 512 * 1024 ** 2
+const COPYEDIT_ROOM_SHARE = 0.5
 const ADAPTERS_WAIT_MS = 20_000
 
 export interface CopyeditMachine {
@@ -35,12 +37,12 @@ async function windowsGpuBytes(io: CopyeditMachineIo): Promise<number | undefine
 
 export async function readCopyeditMachine(io: CopyeditMachineIo = {}): Promise<CopyeditMachine> {
   const truth = await readTensorFoldMachineTruth(io)
-  const gpuBytes = truth.usableSource === 'metal' ? truth.usableBytes : truth.gpu !== undefined ? truth.gpu.memoryBytes : truth.platform === 'win32' ? await windowsGpuBytes(io) : undefined
+  const gpuBytes = truth.usableSource === 'metal' ? truth.usableBytes : truth.gpu !== undefined ? truth.gpu.memoryBytes : hostOsFamily(truth.platform) === 'windows' ? await windowsGpuBytes(io) : undefined
   return { ramBytes: truth.ramBytes, usableBytes: truth.usableBytes, ...(gpuBytes !== undefined ? { gpuBytes } : {}) }
 }
 
 export function copyeditNeededBytes(row: CopyeditEngineRow): number {
-  return row.bytes + row.cacheBytes + COPYEDIT_RUNTIME_BYTES
+  return row.bytes + row.kvBytesPerToken * COPYEDIT_WINDOW + COPYEDIT_RUNTIME_BYTES
 }
 
 export function copyeditFit(row: CopyeditEngineRow, machine: CopyeditMachine): CopyeditFit {
@@ -56,7 +58,11 @@ export function copyeditOnCpu(row: CopyeditEngineRow, machine: CopyeditMachine):
   return machine.gpuBytes !== undefined && row.bytes > machine.gpuBytes
 }
 
+function copyeditHasRoom(row: CopyeditEngineRow, machine: CopyeditMachine): boolean {
+  return copyeditNeededBytes(row) <= machine.ramBytes * COPYEDIT_ROOM_SHARE
+}
+
 export function bestCopyeditFit(rows: readonly CopyeditEngineRow[], machine: CopyeditMachine): string | undefined {
-  const fitting = rows.filter(row => copyeditFit(row, machine).fits && !copyeditOnCpu(row, machine))
+  const fitting = rows.filter(row => copyeditFit(row, machine).fits && !copyeditOnCpu(row, machine) && copyeditHasRoom(row, machine))
   return fitting.sort((a, b) => b.bytes - a.bytes)[0]?.id
 }
