@@ -64,10 +64,10 @@ export async function readWorktreeTarget(worktreePath: string): Promise<string |
   return recorded === null || recorded === '' ? null : recorded
 }
 
-async function isPlacedFile(path: string): Promise<boolean> {
+async function isPlacedEntry(path: string): Promise<boolean> {
   try {
     const entry = await lstat(path)
-    return entry.isFile() || entry.isSymbolicLink()
+    return entry.isFile() || entry.isSymbolicLink() || entry.isDirectory()
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
     if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error
@@ -78,7 +78,7 @@ async function isPlacedFile(path: string): Promise<boolean> {
 async function placedAndTracked(worktreePath: string, placed: readonly string[]): Promise<string[]> {
   const seen: string[] = []
   for (const path of placed) {
-    if ((await isPlacedFile(join(worktreePath, path))) && (await runGit(['check-ignore', '-q', '--', path], worktreePath)).code !== 0) seen.push(path)
+    if ((await isPlacedEntry(join(worktreePath, path))) && (await runGit(['check-ignore', '-q', '--', path], worktreePath)).code !== 0) seen.push(path)
   }
   return seen
 }
@@ -93,7 +93,7 @@ export async function writeWorktreeSpawnTree(worktreePath: string, spawned: { pr
   try {
     if (spawned.prepared) await copyFile(join(adminDir, 'index'), asSpawned)
     else await runGit(['read-tree', (beside ? await readWorktreeSpawnTree(worktreePath) : null) ?? 'HEAD'], worktreePath, { env })
-    const staged = await runGit(spawned.prepared ? ['add', '--all'] : ['update-index', '--add', '--', ...placed], worktreePath, { env })
+    const staged = await runGit(spawned.prepared ? ['add', '--all'] : ['add', '--all', '--', ...placed], worktreePath, { env })
     const tree = staged.code === 0 ? await runGit(['write-tree'], worktreePath, { env }) : staged
     if (tree.code !== 0 || !OBJECT_ID.test(tree.stdout.trim())) {
       logForDebugging(`worktree spawn tree not written for ${worktreePath}: ${tree.stderr.trim()}`)
