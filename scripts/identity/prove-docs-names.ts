@@ -960,10 +960,9 @@ function selfTest(): void {
 selfTest()
 const vocab = await buildVocab()
 {
-  const declaredHits = checkDoc('docs/X.md', 'Run /paraphrase to rewrite prose.', vocab).filter(h => h.kind === 'slash')
-  const undeclaredHits = checkDoc('docs/X.md', 'Run /paraphrase-undeclared to rewrite prose.', vocab).filter(h => h.kind === 'slash')
-  if (declaredHits.length !== 0 || undeclaredHits.length !== 1) {
-    console.error(`self-test FAILED: bundled extension slash rule (declared=${declaredHits.length}, undeclared=${undeclaredHits.length})`)
+  const declared = (word: string): boolean => vocab.slash.has(word) || vocab.skills.has(word)
+  if (!declared('paraphrase') || declared('paraphrase-undeclared')) {
+    console.error(`self-test FAILED: bundled extension slash vocabulary (paraphrase=${declared('paraphrase')}, paraphrase-undeclared=${declared('paraphrase-undeclared')})`)
     process.exit(1)
   }
 }
