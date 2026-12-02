@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import * as path from 'node:path'
-import { LeaseRefusedError, leaseFenceRefusalFor, leaseRefusalFor, leaseRefusalForNamed, leasesMayBind, type LeaseRefusal } from '../../crew/leases/door.js'
-import { UNREAD_PART, layersOf, pinnedCommandAnalysis, printedBy, wordKnown, type CommandReading, type Layer, type ReadCommand } from '../../permissions/rules/decision/commandAnalysis.js'
+import { LeaseRefusedError, leaseFenceRefusalFor, leaseLaneWorktree, leaseRefusalFor, leaseRefusalForNamed, leasesMayBind, shellCommandsShown, type LeaseRefusal } from '../../crew/leases/door.js'
+import { UNREAD_PART, layersOf, pinnedCommandAnalysis, printedBy, programOf, wordKnown, type CommandReading, type Layer, type ReadCommand } from '../../permissions/rules/decision/commandAnalysis.js'
 import type { PermissionResult } from '../../permissions/rules/permissionResult.js'
 import { foldersAfter } from '../../permissions/rules/shell-protected-paths/folders.js'
 import { readForFloors } from '../../permissions/rules/shell-protected-paths/homes.js'
@@ -53,6 +53,113 @@ const SED_WRITES = /(?:^|[;{}\s/])w\s+([^\s;}'"]+)/g
 const AWK_WRITES = />>?\s*"([^"]+)"/g
 const PATCH_PATHS = /^(?:\+\+\+ b|--- a)\/(.+)$/gm
 const GLOB_CAP = 512
+const CARRY_CAP = 2000
+const PULL_PROBE = 'refs/mercury/lease-probe'
+const INCOMING = new Set(['merge', 'rebase', 'pull', 'cherry-pick', 'checkout', 'switch'])
+const TEST_REWRITES = /^(?:-u|--update|--updateSnapshot|--update-snapshots|--snapshot-update)$/
+const RUNNERS: ReadonlyArray<{ names: RegExp; inline: RegExp; valued: ReadonlySet<string> }> = [
+  { names: /^(?:node|nodejs|bun|deno|tsx|ts-node)$/, inline: /^(?:-e|--eval|-p|--print)$/, valued: new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions', '--env-file', '--cwd']) },
+  { names: /^python[\d.]*$/, inline: /^-[A-Za-z]*[cm]$/, valued: new Set(['-W', '-X']) },
+  { names: /^(?:perl|ruby)$/, inline: /^-[A-Za-z0-9]*[eE]$/, valued: new Set(['-I', '-r']) },
+  { names: /^(?:php|lua)$/, inline: /^-[er]$/, valued: new Set(['-d', '-l']) },
+  { names: SHELLS, inline: /^-[A-Za-z]*c$/, valued: new Set(['-o', '-O']) },
+]
+
+interface ReadForm {
+  writes: string[]
+  inside: string[]
+}
+
+const READS_ALL: ReadForm = { writes: [], inside: [] }
+
+function flagged(argv: readonly string[], ...flags: string[]): boolean {
+  return argv.some(word => flags.includes(word))
+}
+
+function valueAfter(argv: readonly string[], ...names: string[]): string | undefined {
+  for (const [at, word] of argv.entries()) {
+    if (names.includes(word)) return argv[at + 1]
+    const joined = names.find(name => name.startsWith('--') && word.startsWith(`${name}=`))
+    if (joined !== undefined) return word.slice(joined.length + 1)
+  }
+  return undefined
+}
+
+function firstPlain(argv: readonly string[]): string | undefined {
+  return argv.slice(1).find(word => !word.startsWith('-'))
+}
+
+function tarForm(argv: readonly string[]): ReadForm | null {
+  const bundle = argv[1] !== undefined && !argv[1].startsWith('--') ? argv[1].replace(/^-/, '') : ''
+  const extracts = flagged(argv, '--extract', '--get') || bundle.includes('x')
+  const makes = flagged(argv, '--create', '--append', '--update') || /[cru]/.test(bundle)
+  if (flagged(argv, '--remove-files') || (!extracts && !makes && !flagged(argv, '--list') && !bundle.includes('t'))) return null
+  if (extracts) return { writes: [], inside: [valueAfter(argv, '-C', '--directory') ?? '.'] }
+  if (!makes) return READS_ALL
+  const archive = bundle.includes('f') ? argv[2] : valueAfter(argv, '-f', '--file')
+  return { writes: archive === undefined || archive === '-' ? [] : [archive], inside: [] }
+}
+
+function testForm(argv: readonly string[]): ReadForm | null {
+  return argv.some(word => TEST_REWRITES.test(word)) ? null : READS_ALL
+}
+
+const READ_FORMS: Record<string, (argv: readonly string[]) => ReadForm | null> = {
+  tar: tarForm,
+  bsdtar: tarForm,
+  gtar: tarForm,
+  zip: argv => (flagged(argv, '-m', '--move') ? null : { writes: argv.slice(1).filter(word => !word.startsWith('-')).slice(0, 1), inside: [] }),
+  unzip: argv => (flagged(argv, '-l', '-t', '-Z', '-p') ? READS_ALL : { writes: [], inside: [valueAfter(argv, '-d') ?? '.'] }),
+  tsc: argv => (flagged(argv, '--noEmit') ? READS_ALL : null),
+  eslint: argv => (argv.some(word => /^--fix|^-o$|^--output-file/.test(word)) ? null : READS_ALL),
+  prettier: argv => (flagged(argv, '--check', '-c', '--list-different', '-l') && !flagged(argv, '--write', '-w') ? READS_ALL : null),
+  ruff: argv => ((argv[1] === 'check' && !argv.some(word => word.startsWith('--fix') || word === '--unsafe-fixes')) || (argv[1] === 'format' && flagged(argv, '--check', '--diff')) ? READS_ALL : null),
+  biome: argv => (/^(?:check|lint|format|ci)$/.test(argv[1] ?? '') && !argv.some(word => /^--(?:write|apply|fix)/.test(word)) ? READS_ALL : null),
+  mypy: () => READS_ALL,
+  shellcheck: () => READS_ALL,
+  flake8: () => READS_ALL,
+  pylint: () => READS_ALL,
+  rustfmt: argv => (flagged(argv, '--check') ? READS_ALL : null),
+  gofmt: argv => (flagged(argv, '-w') ? null : READS_ALL),
+  go: argv => (/^(?:test|vet)$/.test(argv[1] ?? '') ? READS_ALL : null),
+  cargo: argv => (/^(?:test|check|clippy)$/.test(argv[1] ?? '') && !flagged(argv, '--fix') ? READS_ALL : null),
+  pytest: testForm,
+  jest: testForm,
+  vitest: testForm,
+  mocha: testForm,
+  ava: testForm,
+  bun: argv => (firstPlain(argv) === 'test' ? testForm(argv) : null),
+  deno: argv => (/^(?:test|check|lint)$/.test(firstPlain(argv) ?? '') ? READS_ALL : null),
+  node: argv => (flagged(argv, '--test', '--check', '-c') ? READS_ALL : null),
+  npm: argv => (firstPlain(argv) === 'test' ? READS_ALL : null),
+  pnpm: argv => (firstPlain(argv) === 'test' ? READS_ALL : null),
+  yarn: argv => (firstPlain(argv) === 'test' ? READS_ALL : null),
+}
+
+function readFormOf(layer: Layer): ReadForm | null {
+  if (/^python[\d.]*$/.test(layer.program)) return /^(?:pytest|unittest)$/.test(valueAfter(layer.argv, '-m') ?? '') ? testForm(layer.argv) : null
+  return Object.hasOwn(READ_FORMS, layer.program) ? READ_FORMS[layer.program]!(layer.argv) : null
+}
+
+function launched(layer: Layer): Layer {
+  const skip = /^(?:bunx|npx)$/.test(layer.program) ? 1 : /^(?:bun|pnpm|yarn|npm)$/.test(layer.program) && /^(?:x|exec|dlx)$/.test(layer.argv[1] ?? '') ? 2 : 0
+  const rest = layer.argv.slice(skip)
+  while (skip > 0 && rest[0]?.startsWith('-')) rest.shift()
+  return skip === 0 || rest.length === 0 ? layer : { ...layer, argv: rest, program: programOf(rest[0]!) }
+}
+
+function ranOperand(layer: Layer): number {
+  const runner = RUNNERS.find(found => found.names.test(layer.program))
+  if (runner === undefined || layer.argv.slice(1).some(word => runner.inline.test(word))) return -1
+  let afterRun = false
+  for (let at = 1; at < layer.argv.length; at++) {
+    const word = layer.argv[at]!
+    if (runner.valued.has(word)) at++
+    else if (!afterRun && word === 'run' && /^(?:bun|deno)$/.test(layer.program)) afterRun = true
+    else if (!word.startsWith('-')) return at
+  }
+  return -1
+}
 const BRACE_CAP = 64
 const SCRIPT_BYTES = 262_144
 const SCRIPT_DEPTH = 2
@@ -181,6 +288,7 @@ function checkoutOfGitDir(gitDir: string): string {
 
 interface GitCall {
   workTree: string
+  carrying: boolean
   cwd: string
   named: string[]
   subcommand: string
@@ -215,7 +323,7 @@ function gitCallOf(argv: readonly string[], env: GitEnv, cwd: string, fed: strin
     named.push(workTree)
   }
   const sub = gitSubcommandIndex([...args])
-  return { workTree, cwd, named, subcommand: args[sub] ?? '', rest: args.slice(sub + 1), fed }
+  return { workTree, carrying: false, cwd, named, subcommand: args[sub] ?? '', rest: args.slice(sub + 1), fed }
 }
 
 function operandsOf(rest: readonly string[]): { paths: string[]; afterDashes: boolean; flags: Set<string> } {
@@ -231,6 +339,78 @@ function movedTo(workTree: string, rest: readonly string[], paths: readonly stri
   const asked = made === -1 ? paths[0] : rest.slice(made + 2).find(word => !word.startsWith('-'))
   const target = asked === '-' ? '@{-1}' : asked
   return target === undefined || !wordKnown(target) ? [] : namedBy(workTree, ['diff', '--name-only', '-z', 'HEAD', target, '--'])
+}
+
+interface Incoming {
+  path: string
+  from: string
+  to: string
+}
+
+function blobOf(sha: string | undefined): string {
+  return sha === undefined || /^0+$/.test(sha) ? '' : sha
+}
+
+function incomingBetween(workTree: string, base: string, theirs: string): Incoming[] | null {
+  const raw = gitLines(workTree, ['diff-tree', '-r', '-z', '--raw', '--no-abbrev', '--no-commit-id', base, theirs])
+  if (raw === null) return null
+  const changes: Incoming[] = []
+  for (let at = 0; at + 1 < raw.length; at += 2) {
+    const meta = raw[at]!.split(' ')
+    changes.push({ path: raw[at + 1]!, from: blobOf(meta[2]), to: blobOf(meta[3]) })
+  }
+  return changes
+}
+
+function blendedInto(workTree: string, steps: ReadonlyArray<Incoming[] | null>): string[] | null {
+  const changes: Incoming[] = []
+  for (const step of steps) {
+    if (step === null) return null
+    changes.push(...step)
+  }
+  const paths = [...new Set(changes.map(change => change.path))]
+  if (paths.length === 0) return []
+  const top = topOf(workTree)
+  const listed = paths.length > CARRY_CAP || top === null ? null : gitLines(workTree, ['ls-tree', '-r', '-z', '--full-tree', 'HEAD', '--', ...paths])
+  if (listed === null || top === null) return null
+  const held = new Map(listed.map(entry => [entry.slice(entry.indexOf('\t') + 1), blobOf(entry.slice(0, entry.indexOf('\t')).split(' ')[2])]))
+  const mixed = new Set<string>()
+  for (const change of changes) {
+    const have = held.get(change.path) ?? ''
+    if (have === change.from || have === change.to) held.set(change.path, change.to)
+    else mixed.add(change.path)
+  }
+  return [...mixed].map(file => path.join(top, file))
+}
+
+function broughtIn(call: GitCall, moves: ReadonlyArray<{ base?: string; theirs: string }>): string[] {
+  const { workTree } = call
+  if (call.carrying) {
+    const mixed = blendedInto(workTree, moves.map(move => {
+      const base = move.base ?? gitLines(workTree, ['merge-base', 'HEAD', move.theirs])?.[0]?.trim()
+      return base === undefined ? null : incomingBetween(workTree, base, move.theirs)
+    }))
+    if (mixed !== null) return mixed
+  }
+  return moves.flatMap(move => namedBy(workTree, ['diff', '--name-only', '-z', ...(move.base === undefined ? [`HEAD...${move.theirs}`] : [move.base, move.theirs]), '--']))
+}
+
+function pulledFrom(workTree: string, known: readonly string[]): string | null {
+  const [source, branch] = known
+  if (source === undefined || branch === undefined) return '@{upstream}'
+  if (source === '.') return branch
+  if (!/^\.|[\\/]/.test(source) || !existsSync(path.resolve(workTree, source))) return `${source}/${branch}`
+  return gitLines(workTree, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', path.resolve(workTree, source), `+${branch}:${PULL_PROBE}`]) === null ? null : PULL_PROBE
+}
+
+function sameDirectory(one: string | null, other: string): boolean {
+  if (one === null) return false
+  try {
+    return realpathSync(one) === realpathSync(other)
+  } catch (error) {
+    passedOver(error)
+    return false
+  }
 }
 
 function gitWorkTreeWrites(call: GitCall): string[] {
@@ -254,19 +434,26 @@ function gitWorkTreeWrites(call: GitCall): string[] {
       if (afterDashes) return changedUnder(workTree, rest.slice(0, rest.indexOf('--')).filter(word => !word.startsWith('-')).slice(0, 1), paths)
       const named = standing(paths)
       if (named.length > 0) return changedUnder(workTree, [], named)
-      return [...(has('-f', '--force') ? changedUnder(workTree, [], WHOLE_REPOSITORY) : []), ...movedTo(workTree, rest, paths)]
+      return [...(has('-f', '--force') ? changedUnder(workTree, [], WHOLE_REPOSITORY) : []), ...(call.carrying ? [] : movedTo(workTree, rest, paths))]
     }
     case 'switch':
-      return [...(has('-f', '--force', '--discard-changes') ? changedUnder(workTree, [], WHOLE_REPOSITORY) : []), ...movedTo(workTree, rest, paths)]
+      return [...(has('-f', '--force', '--discard-changes') ? changedUnder(workTree, [], WHOLE_REPOSITORY) : []), ...(call.carrying ? [] : movedTo(workTree, rest, paths))]
     case 'reset':
       return has('--hard', '--merge', '--keep') ? changedUnder(workTree, [paths[0] ?? 'HEAD'], WHOLE_REPOSITORY) : []
     case 'merge':
-      return known.flatMap(commit => namedBy(workTree, ['diff', '--name-only', '-z', `HEAD...${commit}`, '--']))
+      return has(...GIT_RESUMERS) ? [] : broughtIn(call, known.map(theirs => ({ theirs })))
     case 'rebase':
-      return has(...GIT_RESUMERS) ? [] : namedBy(workTree, ['diff', '--name-only', '-z', `HEAD...${known[0] ?? '@{upstream}'}`, '--'])
-    case 'pull':
-      return namedBy(workTree, ['diff', '--name-only', '-z', `HEAD...${known.length >= 2 ? `${known[0]}/${known[1]}` : '@{upstream}'}`, '--'])
+      return has(...GIT_RESUMERS) ? [] : broughtIn(call, [{ theirs: known[0] ?? '@{upstream}' }])
+    case 'pull': {
+      const pulled = pulledFrom(workTree, known)
+      const changed = pulled === null ? [] : broughtIn(call, [{ theirs: pulled }])
+      if (pulled === PULL_PROBE) gitLines(workTree, ['update-ref', '-d', PULL_PROBE])
+      return changed
+    }
     case 'cherry-pick':
+      if (has(...GIT_RESUMERS) || known.length === 0) return []
+      if (!known.some(commit => commit.includes('..'))) return broughtIn(call, known.map(theirs => ({ base: `${theirs}^`, theirs })))
+      return namedBy(workTree, ['show', '--name-only', '--format=', '-z', ...known, '--'])
     case 'revert':
       return known.length === 0 ? [] : namedBy(workTree, ['show', '--name-only', '--format=', '-z', ...known, '--'])
     case 'apply':
@@ -300,6 +487,7 @@ function standsAsDirectory(operand: string, here: string): boolean {
 function shownTargets(layer: Layer, powershell: boolean, here: string): string[] {
   if (MAKERS.has(layer.program)) return plainOperands(layer.argv)
   const named = writeOperands(layer.argv, powershell)
+  if (layer.program === 'rsync' && layer.argv.includes('--remove-source-files')) return [...named, ...plainOperands(layer.argv).slice(0, -1)]
   if (!PLACERS.has(layer.program)) return named
   const plain = plainOperands(layer.argv)
   const destination = plain.at(-1)
@@ -326,9 +514,10 @@ function pathsNamedBy(layer: Layer, here: string): string[] {
   if (PRINTERS.has(layer.program) || (layer.program.endsWith('awk') && !layer.argv.slice(1).some(word => AWK_ACTS.test(word)))) return []
   const named: string[] = scriptWrites(layer, here)
   const scripted = SCRIPTED.test(layer.program)
-  for (const word of layer.argv.slice(1)) {
+  const ran = ranOperand(layer)
+  for (const [at, word] of layer.argv.entries()) {
     const value = /^--?[\w-]+=/.test(word) ? word.slice(word.indexOf('=') + 1) : word
-    if (value === '' || value.startsWith('-') || !wordKnown(value) || /^[a-z][a-z0-9+.-]*:\/\//i.test(value)) continue
+    if (at === 0 || at === ran || value === '' || value.startsWith('-') || !wordKnown(value) || /^[a-z][a-z0-9+.-]*:\/\//i.test(value)) continue
     if (/\s/.test(value)) {
       if (scripted) named.push(...pathsInText(value, here))
       continue
@@ -364,6 +553,13 @@ function wordsAsPrinted(read: CommandReading, simple: ReadCommand): string[] {
   })
 }
 
+function redirectAsPrinted(read: CommandReading, at: number, target: string): string {
+  const inner = read.commands[at - 1]
+  if (target.split(UNREAD_PART).length !== 2 || inner?.substituted !== true || read.commands[at]!.inner.flat().includes(at - 1)) return target
+  const printed = printedBy(inner)?.trim()
+  return printed === undefined || printed === '' || /\s/.test(printed) ? target : target.replace(UNREAD_PART, printed)
+}
+
 function gitEnvOf(read: CommandReading, simple: ReadCommand, layer: Layer): GitEnv {
   const exported = GIT_PLACES.flatMap(name => (read.exported.get(name) ?? []).map(value => ({ name, value })))
   return [...layer.env, ...simple.env, ...exported]
@@ -377,10 +573,11 @@ function writesShownBy(read: CommandReading, cwd: string): ShownWrites {
   const write = (operands: readonly string[], here: string): void => {
     for (const operand of operands) for (const target of shellOperandPaths(operand, here)) written.add(target)
   }
+  const lane = leaseLaneWorktree()
   read.commands.forEach((simple, at) => {
     const powershell = simple.dialect === 'powershell'
     for (const here of foldersAfter(read, at, cwd).folders) {
-      for (const redirect of simple.redirects) if (WRITE_REDIRECTS.has(redirect.op)) write([redirect.target], here)
+      for (const redirect of simple.redirects) if (WRITE_REDIRECTS.has(redirect.op)) write([redirectAsPrinted(read, at, redirect.target)], here)
       for (const found of layersOf(wordsAsPrinted(read, simple))) {
         if (found.wrappers.includes('find')) continue
         const fed = found.wrappers.includes('xargs') ? pipedPrinterOperands(printedTo(read, simple)).flatMap(word => word.split(/\\n|\s+/)).filter(word => word !== '') : []
@@ -390,7 +587,9 @@ function writesShownBy(read: CommandReading, cwd: string): ShownWrites {
           const call = gitCallOf(layer.argv, gitEnvOf(read, simple, layer), here, `${simple.input ?? ''}\n${printedText(printedTo(read, simple))}`)
           if (!GIT_CHECKOUT_WRITERS.has(call.subcommand)) continue
           for (const directory of call.named) checkouts.add(`${directory}${path.sep}`)
-          if (leasesMayBind(call.workTree)) for (const target of gitWorkTreeWrites(call)) written.add(target)
+          if (!leasesMayBind(call.workTree)) continue
+          call.carrying = lane !== null && INCOMING.has(call.subcommand) && sameDirectory(topOf(call.workTree), lane)
+          for (const target of gitWorkTreeWrites(call)) written.add(target)
           continue
         }
         if ((WRITERS.has(layer.program) || MAKERS.has(layer.program)) && !NAMED_ONLY.has(layer.program)) {
@@ -399,12 +598,19 @@ function writesShownBy(read: CommandReading, cwd: string): ShownWrites {
           for (const target of scriptWrites(layer, here)) named.push({ path: target, stage: simple, argv: layer.argv })
           continue
         }
-        for (const target of pathsNamedBy(layer, here)) named.push({ path: target, stage: simple, argv: layer.argv })
+        const tool = launched(layer)
+        const form = readFormOf(tool)
+        if (form !== null) {
+          write(form.writes, here)
+          for (const folder of form.inside) for (const target of shellOperandPaths(folder, here)) named.push({ path: target, stage: simple, argv: layer.argv })
+          continue
+        }
+        for (const target of pathsNamedBy(tool, here)) named.push({ path: target, stage: simple, argv: layer.argv })
         const script = inlineScriptOf(layer)
         if (script !== null) write(inlineScriptWrites(script), here)
-        if (SHELLS.test(layer.program)) {
-          const file = plainOperands(layer.argv)[0]
-          const text = simple.input ?? (file === undefined || layer.argv.includes('-c') || !leasesMayBind(here) ? null : fileText(path.resolve(here, file)))
+        const ranFile = SHELLS.test(layer.program) ? layer.argv[ranOperand(layer)] : /[\\/]/.test(layer.argv[0] ?? '') && /\.(?:sh|bash)$/.test(layer.argv[0]!) ? layer.argv[0] : undefined
+        if (SHELLS.test(layer.program) || ranFile !== undefined) {
+          const text = (SHELLS.test(layer.program) ? simple.input : undefined) ?? (ranFile === undefined || !leasesMayBind(here) ? null : fileText(path.resolve(here, ranFile)))
           if (text !== null) scripts.push({ text, here })
         } else if (SCRIPTED.test(layer.program) && simple.input !== undefined) {
           write(inlineScriptWrites(simple.input), here)
@@ -454,6 +660,7 @@ async function refusalShownBy(command: string, powershell: boolean, cwd: string,
 }
 
 export async function shellLeaseDenial(command: string, powershell: boolean, cwd: string): Promise<PermissionResult | null> {
+  shellCommandsShown()?.set(JSON.stringify([command, powershell, cwd]), { command, powershell, cwd })
   const refusal = await shellLeaseRefusal(command, powershell, cwd)
   return refusal === null ? null : { behavior: 'deny', message: refusal.message, decisionReason: { type: 'lease', reason: refusal.message, refusal } }
 }
@@ -461,4 +668,8 @@ export async function shellLeaseDenial(command: string, powershell: boolean, cwd
 export async function assertShellLeases(command: string, powershell: boolean, cwd: string): Promise<void> {
   const refusal = await shellLeaseRefusal(command, powershell, cwd)
   if (refusal !== null) throw new LeaseRefusedError(refusal)
+}
+
+export async function assertShownShellLeases(): Promise<void> {
+  for (const shown of [...(shellCommandsShown()?.values() ?? [])]) await assertShellLeases(shown.command, shown.powershell, shown.cwd)
 }

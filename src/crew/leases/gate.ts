@@ -1,6 +1,6 @@
 import { lstatSync, renameSync } from 'node:fs'
 import * as path from 'node:path'
-import type { LeaseHolder } from '../../engine/run-owner/ownerContext.js'
+import type { LeaseHolder, LeaseScope } from '../../engine/run-owner/ownerContext.js'
 import { getStartingCwd } from '../../platform/files/cwd.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
@@ -485,6 +485,14 @@ export function leaseFenceRefusalFor(directories: readonly string[]): LeaseRefus
     if (escaped !== null) return escaped
   }
   return null
+}
+
+export function leaseLaneWorktree(): string | null {
+  return fenceOf(actingLeaseHolder())?.top ?? null
+}
+
+export function shellCommandsShown(): NonNullable<LeaseScope['shellShown']> | undefined {
+  return actingLeaseScope()?.shellShown
 }
 
 function atTheGate<T>(check: () => T): T {

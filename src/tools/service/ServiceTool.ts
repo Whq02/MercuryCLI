@@ -1,6 +1,7 @@
 import { z } from 'zod/v4'
 import { buildTool, type ToolUseContext } from '../kit/tool.js'
 import { startedCommandVerdict } from '../shell/bashPermissions.js'
+import { assertShownShellLeases } from '../shell/leaseTargets.js'
 import { startedProgramIsShell } from '../shell/denyRuleReach.js'
 import { evalCodePermission } from '../../permissions/rules/shellProtectedPaths.js'
 import { shellCommandText } from '../../permissions/rules/decision/commandAnalysis.js'
@@ -391,6 +392,7 @@ export const ServiceTool = buildTool({
     return result
   },
   async call(input: Input, context: ToolUseContext) {
+    await assertShownShellLeases()
     const startedAt = Date.now()
     const sessionId = String(getSessionId())
     let output: Output

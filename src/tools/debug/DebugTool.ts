@@ -4,6 +4,7 @@ import { whichSync } from '../../platform/processes/which.js'
 import { provisionDebugAdapter } from '../../integrations/debugger/adapterInstallConsent.js'
 import { type CanUseToolFn, type ToolUseContext, buildTool } from '../kit/tool.js'
 import { startedCommandVerdict } from '../shell/bashPermissions.js'
+import { assertShownShellLeases } from '../shell/leaseTargets.js'
 import { startedCommandText } from '../../platform/shell/bash/ast.js'
 import { runtimeProcessRefusal } from '../../permissions/rules/runtimeProtection.js'
 import { debuggerShellCommand } from '../../permissions/rules/flowLaw.js'
@@ -746,6 +747,7 @@ export const DebugTool = buildTool({
     return { result: true as const }
   },
   async call(input: Input, context: ToolUseContext, canUseTool?: CanUseToolFn, assistantMessage?: AssistantMessage) {
+    await assertShownShellLeases()
     const owner = ownerFromToolUseContext(context)
     const startedAt = Date.now()
     let op: OpResult

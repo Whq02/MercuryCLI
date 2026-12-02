@@ -21,7 +21,7 @@ export function actingLeaseScope(): LeaseScope | undefined {
 export function asActingLeaseHolder<T>(agentId: string | undefined, work: () => T, acting: { seat?: string; requireOwned?: boolean; scratchpad?: () => string }): T {
   const holder = projectLeaseHolder(agentId)
   if (acting.seat) holder.seat = acting.seat
-  return withOwnerContext({ leaseHolder: holder, leaseScope: { requireOwned: acting.requireOwned === true, scratchpad: acting.scratchpad } }, work)
+  return withOwnerContext({ leaseHolder: holder, leaseScope: { requireOwned: acting.requireOwned === true, scratchpad: acting.scratchpad, shellShown: new Map() } }, work)
 }
 
 export function validateHolder(holder: LeaseHolder): void {
