@@ -770,6 +770,7 @@ export async function* runCrewmate(
   }
   const runRows: Message[] = []
   const repair: RepairLedger = { turns: 0 }
+  const strict: Awaited<ReturnType<typeof strictToolField>> = {}
   let deadlineTimer: ReturnType<typeof setTimeout> | null = null
 
   try {
@@ -832,9 +833,10 @@ export async function* runCrewmate(
     let lastRecordedUuid: UUID | undefined = writtenChainTail(currentMessages)
     const effectiveMaxTurns = maxTurns ?? agentDefinition.maxTurns
     const baseDeps = productionDeps()
+    Object.assign(strict, await strictToolField(agentId, resolvedAgentModel, params.structuredOutputSpec))
     const wrappedDeps = {
       ...baseDeps,
-      callModel: callModelOf(run, { deps: baseDeps, agentId, ...strictToolField(params.structuredOutputSpec) }),
+      callModel: callModelOf(run, { deps: baseDeps, agentId, ...strict }),
     }
     const observeProgress = observeProgressOf(run, {
       recovery,
@@ -956,6 +958,7 @@ export async function* runCrewmate(
       contract: params.structuredOutputSpec,
       runRows,
       repair,
+      strictTool: strict.strictTool,
     })
   }
 }
@@ -1008,6 +1011,7 @@ async function teardownCrewmateRun(args: {
   contract: StructuredContract | undefined
   runRows: readonly Message[]
   repair: RepairLedger
+  strictTool: Awaited<ReturnType<typeof strictToolField>>['strictTool']
 }): Promise<void> {
   const {
     endProjectLeases,
@@ -1071,6 +1075,6 @@ async function teardownCrewmateRun(args: {
     await endEngineSessionFor(owner).catch(passedOver)
     await disposeOwnerProcesses(owner).catch(passedOver)
     releaseDiagnosticsWriter(owner, worktreePath)
-    await publishCrewmateResult({ agentId, agentType: agentDefinition.agentType, model: args.resolvedAgentModel, contract: args.contract, runRows: args.runRows, repair: args.repair, ended, permission: toolUseContext.getAppState().toolPermissionContext })
+    await publishCrewmateResult({ agentId, agentType: agentDefinition.agentType, model: args.resolvedAgentModel, contract: args.contract, runRows: args.runRows, repair: args.repair, ended, permission: toolUseContext.getAppState().toolPermissionContext, strictTool: args.strictTool })
   }
 }

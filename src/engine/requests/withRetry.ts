@@ -37,7 +37,6 @@ import { jitterRetryDelay } from './retryJitter.js'
 import { APIError, APIUserAbortError } from '../request-parts/sdkErrors.js'
 import { deepestErrorDetail, isStaleSocketCode, transportCutOf, transportCutWords } from '../request-parts/transportEvidence.js'
 import { messageEffortRefusedBy } from '../../models/roads/anthropic/messageEffort.js'
-import { strictToolRefusedBy } from '../../models/roads/anthropic/strictTools.js'
 import { passedOverAs } from '../../platform/errors/passedOver.js'
 const BASE_DELAY_MS = 500
 const MAX_DELAY_MS = 32_000
@@ -346,15 +345,6 @@ export async function* withRetry<T>(
       if (messageEffortRefusedBy(error)) {
         logForDebugging(
           `per-message effort: the provider refused the request that carried it (${errorMessage(error)}); this process sends it no more and the request goes out again without it`,
-          { level: 'warn' },
-        )
-        attempt--
-        continue
-      }
-
-      if (strictToolRefusedBy(error)) {
-        logForDebugging(
-          `strict tool arguments: the provider refused the request that carried the flag (${errorMessage(error)}); this session sends it no more and the request goes out again without it`,
           { level: 'warn' },
         )
         attempt--

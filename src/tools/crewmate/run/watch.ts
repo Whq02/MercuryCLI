@@ -10,7 +10,7 @@ import { reviewerRefusal } from '../reviewerPolicy.js'
 import { scoutRefusal } from '../scoutPolicy.js'
 import type { crewmateStalledError, declaredRecoveryWaitMs, RecoveryAccountant, RunCrewmateParams } from '../runCrewmate.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../../platform/async/timers.js'
-import type { ToolChoiceVerdict } from '../../../models/roads/toolRules.js'
+import type { StrictToolAsk, ToolChoiceVerdict } from '../../../models/roads/toolRules.js'
 
 type ForcedToolAsk = { name: string; settled: (verdict: ToolChoiceVerdict) => void }
 
@@ -120,7 +120,7 @@ export function askLivelyOf(run: CrewmateRun, canUseTool: NonNullable<RunCrewmat
   }) as NonNullable<typeof canUseTool>
 }
 
-export function callModelOf(run: CrewmateRun, { deps, agentId, strictTool }: { deps: ReturnType<typeof productionDeps>; agentId: AgentId; strictTool?: { name: string; schema: unknown } }) {
+export function callModelOf(run: CrewmateRun, { deps, agentId, strictTool }: { deps: ReturnType<typeof productionDeps>; agentId: AgentId; strictTool?: StrictToolAsk }) {
   const callModel: typeof deps.callModel = async function* (called) {
     const asked = strictTool === undefined ? called : { ...called, options: { ...called.options, strictTool } }
     const forced = run.forcedTool

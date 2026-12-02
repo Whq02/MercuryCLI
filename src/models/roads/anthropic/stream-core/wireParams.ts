@@ -43,11 +43,11 @@ type WireInputs = {
   effort: ReturnType<typeof resolveAppliedEffort>
 }
 
-export function wireParamsFor(call: CallState, wire: WireInputs): (context: RetryContext) => BetaMessageStreamParams {
+export function wireParamsFor(call: CallState, wire: WireInputs): (context: RetryContext, plain?: boolean) => BetaMessageStreamParams {
   let attributionLine = wire.planned.attributionLine
   let system = wire.planned.system
 
-  return (context: RetryContext): BetaMessageStreamParams => {
+  return (context: RetryContext, plain = false): BetaMessageStreamParams => {
     const nextAttribution = getAttributionHeader(wire.planned.fingerprint)
     if (nextAttribution !== attributionLine) {
       attributionLine = nextAttribution
@@ -127,8 +127,6 @@ export function wireParamsFor(call: CallState, wire: WireInputs): (context: Retr
 
     const enablePromptCaching = wire.options.enablePromptCaching ?? getPromptCachingEnabled(context.model)
 
-    const emitBetas = requestBetas.length > 0
-
     const askedToolChoice = wire.options.toolChoice
     const settledToolChoice = settleToolChoice<BetaMessageStreamParams['tool_choice']>({
       route: 'anthropic',
@@ -147,9 +145,10 @@ export function wireParamsFor(call: CallState, wire: WireInputs): (context: Retr
 
     let wirePrefix: WirePrefixParts = {
       system,
-      tools: withStrictTool(wire.planned.allTools as Array<{ name?: string }>, requestBetas, wire.options.model, wire.options.strictTool) as typeof wire.planned.allTools,
+      tools: withStrictTool(wire.planned.allTools as Array<{ name?: string }>, requestBetas, wire.options.model, wire.options.strictTool, plain) as typeof wire.planned.allTools,
       messages: addCacheBreakpoints(wire.planned.messagesForAPI, enablePromptCaching, wire.options.skipCacheWrite),
     }
+    const emitBetas = requestBetas.length > 0
     const inducedEdit = resolveInducedPrefixEdit()
     if (inducedEdit !== null && inducedEditApplies(wire.messages)) {
       wirePrefix = applyInducedPrefixEdit(wirePrefix, inducedEdit)

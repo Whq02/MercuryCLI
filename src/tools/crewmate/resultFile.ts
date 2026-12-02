@@ -9,6 +9,7 @@ import { durableAtomicPublish } from '../../platform/substrate/durablePublish.js
 import type { AgentId } from '../../sessions/transcripts/ids.js'
 import { getCrewmateTranscriptPath } from '../../sessions/transcripts/paths.js'
 import type { ContractSource, ResultStatus } from '../structured-output/contract.js'
+import type { StrictToolAsk } from '../../models/roads/toolRules.js'
 
 export type RepairFinalTurn = { forced: true } | { forced: false; why: string }
 
@@ -23,7 +24,7 @@ export type CrewmateResultFile = {
   issues?: string
   acceptedAt?: string
   contract?: { source: ContractSource; mode: SchemaMode }
-  road: { route: string; model: string; strictArguments: boolean; unconstrainedWhy?: string }
+  road: { route: string; model: string; strictArguments: boolean; unconstrainedWhy?: string; strict?: { flagged: number; plain: number; resend?: NonNullable<StrictToolAsk['resend']> } }
   repair: { turns: number; finalTurn?: RepairFinalTurn }
   run: { ended: RunEnd; yielded: ResultStatus; issues?: string }
   payloads: CrewPayload[]

@@ -2,21 +2,44 @@ import type { Message, UserMessage } from '../../../engine/message-shapes/messag
 import type { AgentId } from '../../../sessions/transcripts/ids.js'
 import { swarmStore } from '../../../crew/board/seam.js'
 import { settleObservedPayloads } from '../../../crew/agent-results/observe.js'
-import { routeOfModel, strictArgumentsOf } from '../../../models/roads/toolRules.js'
+import { routeOfModel, strictArgumentsOf, type StrictToolAsk } from '../../../models/roads/toolRules.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../../kit/names/structuredOutput.js'
 import type { StructuredContract } from '../../structured-output/contract.js'
 import { refusalRetryRowOf } from '../refusalRetry.js'
-import { acceptedOutcomeOf, writeCrewmateResultFile, type RepairFinalTurn, type RunEnd } from '../resultFile.js'
+import { acceptedOutcomeOf, readCrewmateResultFile, writeCrewmateResultFile, type CrewmateResultFile, type RepairFinalTurn, type RunEnd } from '../resultFile.js'
+import { passedOverAs } from '../../../platform/errors/passedOver.js'
 import { REPAIR_TURNS, repairOwed, repairRowOf, saidTextOf, settleStructuredYield } from '../structuredResult.js'
 import type { ToolPermissionContext } from '../../kit/tool.js'
 import type { CrewmateRun } from './watch.js'
 
 export type RepairLedger = { turns: number; finalTurn?: RepairFinalTurn }
 
-export function strictToolField(contract: StructuredContract | undefined): { strictTool?: { name: string; schema: unknown } } {
-  return contract === undefined ? {} : { strictTool: { name: STRUCTURED_OUTPUT_TOOL_NAME, schema: contract.schema } }
+export async function strictToolField(agentId: AgentId, model: string, contract: StructuredContract | undefined): Promise<{ strictTool?: StrictToolAsk }> {
+  if (contract === undefined) return {}
+  const before = (await readCrewmateResultFile(agentId).catch(passedOverAs(null)))?.road
+  const held = before !== undefined && before.route === 'anthropic' && before.model === model && before.strict !== undefined
+  return {
+    strictTool: {
+      name: STRUCTURED_OUTPUT_TOOL_NAME,
+      schema: contract.schema,
+      ...(held ? { held: { model, strict: before.strictArguments, ...(before.unconstrainedWhy !== undefined ? { why: before.unconstrainedWhy } : {}) }, accepted: before.strictArguments && before.strict!.flagged > 0 } : {}),
+    },
+  }
+}
+
+function roadOf(model: string, contract: StructuredContract | undefined, asked: StrictToolAsk | undefined): CrewmateResultFile['road'] {
+  const route = routeOfModel(model)
+  if (contract === undefined) return { route, model, strictArguments: false }
+  if (route !== 'anthropic' || asked === undefined) return { route, model, ...strictArgumentsOf(route, { model, schema: contract.schema }) }
+  const held = asked.held?.model === model ? asked.held : undefined
+  return {
+    route,
+    model,
+    ...(held === undefined ? strictArgumentsOf(route, { model, schema: contract.schema }) : { strictArguments: held.strict, ...(held.why !== undefined ? { unconstrainedWhy: held.why } : {}) }),
+    strict: { flagged: asked.sent?.flagged ?? 0, plain: asked.sent?.plain ?? 0, ...(asked.resend !== undefined ? { resend: asked.resend } : {}) },
+  }
 }
 
 function seatHoldsWait(agentId: AgentId): boolean {
@@ -67,6 +90,7 @@ export async function publishCrewmateResult(args: {
   repair: RepairLedger
   ended: RunEnd
   permission: ToolPermissionContext
+  strictTool: StrictToolAsk | undefined
 }): Promise<void> {
   const { agentId, contract, repair } = args
   const settled = settleStructuredYield(args.runRows)
@@ -86,7 +110,7 @@ export async function publishCrewmateResult(args: {
         ...(accepted ? { acceptedAt: settledAt } : {}),
       }),
       ...(contract !== undefined ? { contract: { source: contract.source, mode: contract.mode } } : {}),
-      road: { route: routeOfModel(args.model), model: args.model, ...(contract !== undefined ? strictArgumentsOf(routeOfModel(args.model), { model: args.model, schema: contract.schema }) : { strictArguments: false }) },
+      road: roadOf(args.model, contract, args.strictTool),
       repair: { turns: repair.turns, ...(repair.finalTurn !== undefined ? { finalTurn: repair.finalTurn } : {}) },
       run: { ended: args.ended, yielded: settled.status, ...(kept !== null && settled.issues !== undefined ? { issues: settled.issues } : {}) },
       payloads,

@@ -1,10 +1,8 @@
 import type { CallModelRoute } from '../facts/providerRoute.js'
-import { modelSupportsAdaptiveThinking, modelSupportsForcedToolChoice, modelSupportsThinking } from '../facts/capabilities.js'
+import { modelSupportsAdaptiveThinking, modelSupportsForcedToolChoice, modelSupportsStructuredOutputs, modelSupportsThinking } from '../facts/capabilities.js'
 import { kimiDisplayPin } from '../facts/pins/kimiPins.js'
 import { declaredRouteOf } from './routeLaw.js'
 import { resolveGeminiAccount } from './gemini/geminiAccounts.js'
-import { getCanonicalName } from '../facts/modelNames.js'
-import { familyDefaultsModel } from '../facts/builtInModelTable.js'
 import { toOpenaiStrictToolSchema } from '../../engine/message-shapes/toolSchemaDialect.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
 
@@ -20,6 +18,15 @@ type StrictFacts = { model: string; schema: unknown }
 
 type StrictRule = { can: true } | { can: false; why: string }
 
+export type StrictToolAsk = {
+  name: string
+  schema: unknown
+  held?: { model: string; strict: boolean; why?: string }
+  accepted?: boolean
+  sent?: { flagged: number; plain: number }
+  resend?: { outcome: 'accepted' | 'refused' | 'unrelated'; words: string }
+}
+
 type RoadToolRule = {
   named(facts: NamedToolFacts): NamedToolRule
   none: boolean
@@ -31,27 +38,14 @@ type RoadToolRule = {
 const UNPROBED: StrictRule = { can: false, why: 'strict tool arguments are not sent on this road until its live probe passes; the call is checked here' }
 const PLAIN: Pick<RoadToolRule, 'ownWords' | 'settlesOnCall' | 'strict'> = { ownWords: () => true, settlesOnCall: () => true, strict: () => UNPROBED }
 
-const STRICT_TOOL_MODELS: ReadonlySet<string> = new Set([
-  'claude-fable-5-2',
-  'claude-fable-5-1',
-  'claude-fable-5',
-  'claude-opus-5-5',
-  'claude-opus-5',
-  'claude-opus-4-6',
-  'claude-opus-4-5',
-  'claude-sonnet-5-5',
-  'claude-sonnet-5',
-  'claude-sonnet-4-6',
-  'claude-haiku-5-5',
-  'claude-haiku-4-5',
-])
 const STRICT_NODE_KEYS: ReadonlySet<string> = new Set(['type', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'description', 'title'])
 const STRICT_LEAF_TYPES: ReadonlySet<string> = new Set(['string', 'number', 'integer', 'boolean'])
 const STRICT_DEPTH = 5
-const strictRefusals = new Map<CallModelRoute, string>()
+const strictRefusals = new Map<string, string>()
+const refusalKey = (model: string, schema?: unknown): string => (schema === undefined ? model : `${model}\n${JSON.stringify(schema)}`)
 
-export function noteStrictRefusal(route: CallModelRoute, why: string): void {
-  strictRefusals.set(route, why)
+export function noteStrictRefusal(model: string, words: string, schema?: unknown): void {
+  strictRefusals.set(refusalKey(model, schema), words)
 }
 
 function strictSubsetProblem(node: unknown, at: string, depth: number): string | null {
@@ -59,13 +53,16 @@ function strictSubsetProblem(node: unknown, at: string, depth: number): string |
   if (depth > STRICT_DEPTH) return `${at} nests deeper than ${STRICT_DEPTH} levels`
   const foreign = Object.keys(node).find(key => !STRICT_NODE_KEYS.has(key))
   if (foreign !== undefined) return `${at} uses ${foreign}`
-  if (node.enum !== undefined) return node.type === 'string' && Array.isArray(node.enum) && node.enum.every(value => typeof value === 'string') ? null : `${at} has an enum that is not a list of strings`
+  if (node.enum !== undefined) return node.type === 'string' && Array.isArray(node.enum) && node.enum.length > 0 && node.enum.every(value => typeof value === 'string') ? null : `${at} has an enum that is not a list of one or more strings`
   if (typeof node.type === 'string' && STRICT_LEAF_TYPES.has(node.type)) return null
   if (node.type === 'array') return strictSubsetProblem(node.items, `${at}/items`, depth + 1)
   if (node.type !== 'object') return `${at} has a type outside object, array, string, number, integer and boolean`
   if (!isRecord(node.properties)) return `${at} is an object with no properties`
   if (node.additionalProperties !== false) return `${at} is an open object`
-  const required = Array.isArray(node.required) ? node.required : []
+  const required: unknown[] = Array.isArray(node.required) ? node.required : []
+  const properties = node.properties
+  const stray = required.find(key => typeof key !== 'string' || !Object.hasOwn(properties, key))
+  if (stray !== undefined) return `${at} requires ${String(stray)}, which is missing from its properties`
   const optional = Object.keys(node.properties).find(key => !required.includes(key))
   if (optional !== undefined) return `${at}/${optional} is optional`
   for (const [key, child] of Object.entries(node.properties)) {
@@ -76,9 +73,11 @@ function strictSubsetProblem(node: unknown, at: string, depth: number): string |
 }
 
 function anthropicStrict(facts: StrictFacts): StrictRule {
-  const refused = strictRefusals.get('anthropic')
-  if (refused !== undefined) return { can: false, why: `the provider refused the strict flag this session (${refused})` }
-  if (!STRICT_TOOL_MODELS.has(getCanonicalName(familyDefaultsModel(facts.model)))) return { can: false, why: 'the model is not on the strict tool use list' }
+  const forModel = strictRefusals.get(refusalKey(facts.model))
+  if (forModel !== undefined) return { can: false, why: `the provider refused the strict flag for ${facts.model} in this run of Mercury (${forModel})` }
+  const forSchema = strictRefusals.get(refusalKey(facts.model, facts.schema))
+  if (forSchema !== undefined) return { can: false, why: `the provider refused this schema with the strict flag for ${facts.model} in this run of Mercury (${forSchema})` }
+  if (!modelSupportsStructuredOutputs(facts.model)) return { can: false, why: 'the model does not support structured outputs' }
   const problem = strictSubsetProblem(facts.schema, 'the schema', 0)
   return problem === null ? { can: true } : { can: false, why: `${problem}, which is outside the strict subset Mercury sends` }
 }
