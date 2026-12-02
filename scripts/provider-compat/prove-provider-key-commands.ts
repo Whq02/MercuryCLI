@@ -163,6 +163,7 @@ try {
     ['groq', () => require(`${root}/src/models/roads/groq/groqAccounts.ts`).resolveGroqApiKey()?.key, () => secrets.writeStoredGroqApiKey('stored-groq'), () => secrets.writeStoredGroqApiKey(null), 'GROQ_API_KEY', 'env-groq'],
     ['cerebras', () => require(`${root}/src/models/roads/cerebras/cerebrasAccounts.ts`).resolveCerebrasApiKey()?.key, () => secrets.writeStoredCerebrasApiKey('stored-cerebras'), () => secrets.writeStoredCerebrasApiKey(null), 'CEREBRAS_API_KEY', 'env-cerebras'],
     ['fireworks', () => require(`${root}/src/models/roads/fireworks/fireworksAccounts.ts`).resolveFireworksApiKey()?.key, () => secrets.writeStoredFireworksApiKey('stored-fireworks'), () => secrets.writeStoredFireworksApiKey(null), 'FIREWORKS_API_KEY', 'env-fireworks'],
+    ['bedrock', () => require(`${root}/src/models/roads/bedrock/bedrockAccounts.ts`).resolveBedrockApiKey()?.key, () => secrets.writeStoredBedrockApiKey('stored-bedrock'), () => secrets.writeStoredBedrockApiKey(null), 'AWS_BEARER_TOKEN_BEDROCK', 'env-bedrock'],
   ]
 
   for (const [family, resolveKey, writeStored, clearStored, envName, envVal] of familyResolvers) {
