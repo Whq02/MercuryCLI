@@ -87,7 +87,7 @@ import { proseForCaller } from '../../crew/agent-results/normalize.js'
 import { CREWMATE_TOOL_NAME, MERCURY_SCOUT_AGENT_TYPE } from '../kit/names/crewmate.js'
 import type { AgentDefinition, SchemaMode } from '../../crew/agents/agentDefinition.js'
 import type { ContractSource } from '../structured-output/contract.js'
-import { beforeRepairTurns, declaredOutcomeOf, settleStructuredYield, structuredBlockShown, structuredFactsOf, structuredResultBlock, yieldReplyText } from './structuredResult.js'
+import { beforeRepairTurns, declaredOutcomeOf, settleStructuredYield, settledSummaryOf, structuredBlockShown, structuredFactsOf, structuredResultBlock, yieldReplyText } from './structuredResult.js'
 import type { CrewmateOutcome } from '../structured-output/crewmateOutcome.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
@@ -295,7 +295,7 @@ export function finalResponseOf(messages: readonly Message[]): { messages: Messa
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]!
     if (message.type !== 'assistant') {
-      if (run.length > 0) break
+      if (run.length > 0 && message.type === 'user') break
       continue
     }
     const messageId = typeof message.message.id === 'string' && message.message.id !== '' ? message.message.id : undefined
@@ -429,6 +429,8 @@ export function finalizeCrewmateTool(
         ).filter(block => block.text.trim() !== '')
 
   let promotedNarration = false
+  const settledSummary = content.length === 0 && finalResponse !== null && metadata.structuredSpec !== undefined ? settledSummaryOf(report, metadata.structuredSpec) : undefined
+  if (settledSummary !== undefined) content = [{ type: 'text' as const, text: settledSummary }]
   if (content.length === 0 && !chantStopped) {
     for (let i = report.length - 1; i >= 0; i--) {
       const message = report[i]!

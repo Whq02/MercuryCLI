@@ -81,6 +81,7 @@ function responsesOf(messages: readonly Message[]): Message[][] {
     id = undefined
   }
   for (const message of messages) {
+    if (message.type === 'attachment' || message.type === 'progress' || message.type === 'system') continue
     if (message.type !== 'assistant' || isSyntheticApiErrorMessage(message)) {
       close()
       continue
@@ -105,9 +106,42 @@ function acceptedYieldIds(messages: readonly Message[]): Set<string> {
   return accepted
 }
 
+type YieldBlock = { type?: string; id?: string; name?: string; input?: unknown; text?: string }
+
+function acceptedYieldOf(response: readonly Message[], results: readonly Message[]): { input: unknown; said: string } | null {
+  const blocks = response.flatMap(message => (message.type === 'assistant' && Array.isArray(message.message.content) ? (message.message.content as YieldBlock[]) : []))
+  const calls = blocks.filter(block => block.type === 'tool_use')
+  const call = calls[0]
+  if (calls.length !== 1 || call === undefined || call.name !== STRUCTURED_OUTPUT_TOOL_NAME || call.id === undefined || !acceptedYieldIds(results).has(call.id)) return null
+  return { input: call.input, said: blocks.flatMap(block => (block.type === 'text' && typeof block.text === 'string' && block.text.trim() !== '' ? [block.text] : [])).join('\n') }
+}
+
+function summaryOf(contract: Pick<StructuredContract, 'source'>, input: unknown): string {
+  return contract.source === 'built-in' && isCrewmateOutcome(input) ? input.summary.trim() : ''
+}
+
+export function settledAnswerField(contract: Pick<StructuredContract, 'source'> | undefined, repair: { turns: number }): { settledAnswer?: (response: readonly Message[], results: readonly Message[]) => string | undefined } {
+  if (contract === undefined) return {}
+  return {
+    settledAnswer: (response, results) => {
+      const found = acceptedYieldOf(response, results)
+      if (found === null) return undefined
+      const words = found.said !== '' ? found.said : summaryOf(contract, found.input)
+      return words !== '' || repair.turns > 0 ? words : undefined
+    },
+  }
+}
+
+export function settledSummaryOf(messages: readonly Message[], contract: Pick<StructuredContract, 'source'>): string | undefined {
+  const final = responsesOf(messages).at(-1)
+  const found = final === undefined ? null : acceptedYieldOf(final, messages)
+  const summary = found === null ? '' : summaryOf(contract, found.input)
+  return summary !== '' ? summary : undefined
+}
+
 export function yieldReplyText(messages: readonly Message[]): string[] {
   const responses = responsesOf(messages)
-  if (responses.length < 2) return []
+  if (responses.length < 2 || responses[responses.length - 1]!.some(callsATool)) return []
   const carrier = responses[responses.length - 2]!
   const accepted = acceptedYieldIds(messages)
   const carries = carrier.some(
@@ -134,7 +168,8 @@ export function saidTextOf(messages: readonly Message[], contract: Pick<Structur
   const carried = yieldReplyText(report).filter(text => !closing.includes(text))
   const data = settleStructuredYield(messages).data
   const declared = contract?.source === 'built-in' && isCrewmateOutcome(data) ? data : undefined
-  return [[...carried, ...closing].join('\n'), declared?.summary ?? '', ...(declared?.findings ?? []), ...(declared?.unresolved ?? []), declared?.recommendedNextAction ?? ''].filter(Boolean).join('\n')
+  const prose = [...carried, ...closing].join('\n') || (declared?.summary ?? '')
+  return [prose, declared?.summary ?? '', ...(declared?.findings ?? []), ...(declared?.unresolved ?? []), declared?.recommendedNextAction ?? ''].filter(Boolean).join('\n')
 }
 
 export function isRepairRow(message: Message): boolean {
