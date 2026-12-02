@@ -238,6 +238,18 @@ console.log('── the store, a seat at a time: what a seat left unread when it
     const claim = wake === undefined ? null : store.claimWake(lead, wake)
     const carried = claim === null ? null : store.wakePacket(lead, claim)
     check('…and once it is told, the one wake carries the post', wakesFor(early.author.agentId).length === 0 && claim !== null && claim.eventId === named && carried !== null && carried.text.includes('WORDS-BEFORE-THE-NOTICE'), { wake, claim, carried: carried?.text.slice(0, 200) })
+
+    const twice = seat('atwice01', 'twice')
+    store.enroll(twice)
+    posted(mate, 'twice-one', 'result', '@twice FIRST-WORDS')
+    posted(mate, 'twice-two', 'result', '@twice SECOND-WORDS')
+    store.settle(twice)
+    store.complete(twice, 'completed')
+    const first = store.pendingWakes().find(candidate => candidate.agent === twice.author.agentId)
+    const held = first === undefined ? null : store.claimWake(lead, first)
+    const both = held === null ? null : store.wakePacket(lead, held)
+    const second = store.pendingWakes().find(candidate => candidate.agent === twice.author.agentId)
+    check('two posts that name a seat while it wrote are one wake: its packet carries both and no second wake waits behind it', held !== null && both !== null && both.text.includes('FIRST-WORDS') && both.text.includes('SECOND-WORDS') && second === undefined, { held, second, packet: both?.text.slice(0, 300) })
   } finally {
     store.close()
   }
