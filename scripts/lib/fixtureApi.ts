@@ -88,13 +88,13 @@ function calledInThisRun(items: RepairItem[]): boolean {
   return false
 }
 
-export function compliantRepairOf(body: unknown, fixtureCallIds: ReadonlySet<string>): { call: Record<string, unknown> } | { closing: string } | null {
+export function compliantRepairOf(body: unknown, repairCallIds: ReadonlySet<string>): { call: Record<string, unknown> } | { closing: string } | null {
   const request = body as OutcomeRequest | null
   const items = Array.isArray(request?.messages) ? request.messages : []
   const last = items.at(-1)
   if (last?.role !== 'user') return null
   const spoken = textsOfItem(last).filter(text => !text.trimStart().startsWith('<system-reminder>'))
-  if (Array.isArray(last.content) && (last.content as RepairBlock[]).some(block => block.type === 'tool_result' && fixtureCallIds.has(String(block.tool_use_id)))) return spoken.length > 0 ? null : { closing: reportBefore(items) }
+  if (Array.isArray(last.content) && (last.content as RepairBlock[]).some(block => block.type === 'tool_result' && repairCallIds.has(String(block.tool_use_id)))) return spoken.length > 0 ? null : { closing: reportBefore(items) }
   if (!spoken.some(text => text.trimStart().startsWith(REPAIR_ASK_HEAD))) return null
   const call = smallestCallOf(request, reportBefore(items))
   return call === null ? null : { call }
@@ -538,7 +538,7 @@ export async function startFixtureApi(
   },
 ): Promise<FixtureApi> {
   const queue = [...turns]
-  const fixtureCallIds = new Set<string>()
+  const repairCallIds = new Set<string>()
   const requests: CapturedRequest[] = []
   const usage: UsageEndpointControl = { mode: 'ok', status: 500, payload: () => ({}) }
   const usageRequests: FixtureApi['usageRequests'] = []
@@ -668,7 +668,7 @@ export async function startFixtureApi(
         (candidate.whenModel === undefined || requestedModel.includes(candidate.whenModel)) &&
         (candidate.whenBody === undefined || bodyText.includes(candidate.whenBody)) &&
         (candidate.whenSaid === undefined || bodyText.includes(saidBlock(candidate.whenSaid)))
-      const repair = opts?.repairAsks === 'script' ? null : compliantRepairOf(body, fixtureCallIds)
+      const repair = opts?.repairAsks === 'script' ? null : compliantRepairOf(body, repairCallIds)
       let pick = repair !== null ? -1 : queue.findIndex(candidate => gated(candidate) && admits(candidate))
       if (pick === -1 && repair === null) {
         pick = queue.findIndex(candidate => !gated(candidate))
@@ -676,7 +676,7 @@ export async function startFixtureApi(
       let turn = pick === -1 ? undefined : queue.splice(pick, 1)[0]
       if (repair !== null && 'call' in repair) {
         const id = `toolu_fixture_repair_${msgSeq}`
-        fixtureCallIds.add(id)
+        repairCallIds.add(id)
         turn = { kind: 'tool_use', name: REPAIR_TOOL, id, input: repair.call, ...(requestedModel !== '' ? { model: requestedModel } : {}) }
       } else if (repair !== null) {
         turn = { kind: 'text', text: repair.closing === '' ? 'Done.' : repair.closing, ...(requestedModel !== '' ? { model: requestedModel } : {}) }
@@ -684,7 +684,6 @@ export async function startFixtureApi(
         const beside = compliantCallBeside(body, turn.text)
         if (beside !== null) {
           const id = `toolu_fixture_outcome_${msgSeq}`
-          fixtureCallIds.add(id)
           turn = { kind: 'tool_use', name: REPAIR_TOOL, id, input: beside, preText: turn.text, ...(turn.thinking !== undefined ? { thinking: turn.thinking } : {}), ...(turn.model !== undefined ? { model: turn.model } : {}), ...(turn.usage !== undefined ? { usage: turn.usage } : {}), ...(turn.signature !== undefined ? { signature: turn.signature } : {}), ...(turn.inputTransformations !== undefined ? { inputTransformations: turn.inputTransformations } : {}) }
         }
       }
