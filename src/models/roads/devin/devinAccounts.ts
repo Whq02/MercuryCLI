@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { createServer, type Server, type ServerResponse } from 'node:http'
+import { createServer, type Server } from 'node:http'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
+import { createSignInResultSlot, type SignInResultSlot, type SignInVerdict } from '../../../platform/network/signInResultSlot.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { recordSignIn } from '../../sign-in/account-ledger/signInLedger.js'
 import { errorMessageWithCause } from '../../../platform/errors/errors.js'
@@ -22,7 +23,6 @@ export const DEVIN_ENV_KEY = 'WINDSURF_API_KEY'
 export const DEVIN_SIGN_IN_EXPIRED_WORDS = 'sign-in expired — /logins devin signs in again'
 const LOGIN_EXCHANGE_TIMEOUT_MS = 15_000
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', '[::1]', 'localhost'])
-const TAB_PAGE = { 'content-type': 'text/plain; charset=utf-8' }
 
 function loopbackSeam(name: 'MERCURY_DEVIN_AUTH_BASE' | 'MERCURY_DEVIN_API_BASE' | 'MERCURY_DEVIN_SERVER_BASE', env: NodeJS.ProcessEnv): string | undefined {
   const value = flagEnv(name, env)?.trim()
@@ -187,12 +187,13 @@ export function beginDevinConnect(opts?: {
     fail = reject
   })
   let server: Server | undefined
+  let tab: SignInResultSlot | undefined
   let done = false
   let exchangeInFlight = false
   let cancelledMidExchange = false
   let settled = false
   const closeListener = (): void => {
-    server?.close()
+    tab?.end()
     server = undefined
   }
   const doFail = (error: unknown): void => {
@@ -232,24 +233,17 @@ export function beginDevinConnect(opts?: {
     }
   }
 
-  const finishFromListener = async (code: string, res: ServerResponse): Promise<void> => {
-    if (done || exchangeInFlight) {
-      res.writeHead(409, TAB_PAGE).end('Mercury: a sign-in exchange is already underway — return to the terminal.')
-      return
-    }
+  const finishFromListener = async (code: string): Promise<SignInVerdict> => {
     try {
       await signIn(code)
-      done = true
-      res.writeHead(200, TAB_PAGE).end('Mercury: Devin signed in. You can close this tab.')
-      closeListener()
     } catch (error) {
-      if (done) {
-        res.writeHead(409, TAB_PAGE).end('Mercury: Devin refused this authorization code and the sign-in already ended in the terminal — start again from /logins.')
-        return
-      }
-      res.writeHead(400, TAB_PAGE).end('Mercury: Devin refused this authorization code — the sign-in is still waiting; retry from the terminal or paste the redirected URL.')
+      if (done) return { outcome: 'exchange-failed', failure: error }
       opts?.onListenerIssue?.(`a loopback code was refused (${error instanceof Error ? error.message : String(error)}) — still listening; the paste route also completes the sign-in`)
+      return { outcome: 'exchange-failed', failure: error, stillWaiting: true }
     }
+    done = true
+    closeListener()
+    return cancelledMidExchange ? { outcome: 'late', saved: true } : { outcome: 'connected', accountLabel: DEVIN_SIGN_IN_LABEL }
   }
 
   const portOf = (bound: Server | undefined): number | undefined => {
@@ -271,26 +265,21 @@ export function beginDevinConnect(opts?: {
   }
 
   if (mode === 'browser') {
-    const listener = createServer((req, res) => {
-      const url = new URL(req.url ?? '/', 'http://127.0.0.1')
-      if (url.pathname !== DEVIN_CALLBACK_PATH) {
-        res.writeHead(404).end()
-        return
-      }
-      const refused = url.searchParams.get('error')
-      const code = url.searchParams.get('code')
-      if (url.searchParams.get('state') !== state || !(refused || code)) {
-        res.writeHead(400, TAB_PAGE).end('Mercury: sign-in state mismatch — return to the terminal and retry.')
-        return
-      }
-      if (refused) {
-        const word = /^\w{1,40}$/.test(refused) ? refused : 'error'
-        res.writeHead(200, TAB_PAGE).end(`Mercury: Devin answered ${word} — return to the terminal and retry.`)
+    const answers = createSignInResultSlot({
+      roadKind: 'sign-in',
+      providerName: 'Devin',
+      callbackPath: DEVIN_CALLBACK_PATH,
+      expectedState: () => state,
+      exchanging: () => exchangeInFlight,
+      redeem: finishFromListener,
+      refused: ({ word }) => {
         failTerminal(new Error(`devin sign-in refused: ${word}`))
-        return
-      }
-      if (code) void finishFromListener(code, res)
+        return {}
+      },
+      shut: () => listener.close(),
     })
+    const listener = createServer((req, res) => answers.handle(req, res))
+    tab = answers
     server = listener
     listener.on('error', error => {
       if (done) return

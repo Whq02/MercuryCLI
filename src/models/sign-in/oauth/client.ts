@@ -104,7 +104,7 @@ export async function exchangeCodeForTokens(
     return response.data
   } catch (error) {
     if (error instanceof AxiosError && error.response?.status === 401) {
-      throw new Error('Authentication failed: the authorization code is invalid or expired')
+      throw Object.assign(new Error('Authentication failed: the authorization code is invalid or expired'), { httpStatus: 401 })
     }
     if (error instanceof AxiosError && error.response !== undefined) {
       throw new Error(

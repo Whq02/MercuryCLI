@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
+import { createSignInResultSlot } from '../../../platform/network/signInResultSlot.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { chmodSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -464,6 +465,8 @@ async function exchangeAuthorizationCode(
   return tokensFromExchange(raw)
 }
 
+type OpenaiExchangeEnd = { end: 'settled' | 'disclosed'; ref: OpenaiAccountRef } | { end: 'failed'; failure: unknown } | { end: 'ignored' }
+
 export function beginOpenaiBrowserConnect(opts?: {
   fetchImpl?: typeof fetch
   env?: NodeJS.ProcessEnv
@@ -502,8 +505,13 @@ export function beginOpenaiBrowserConnect(opts?: {
     fail(error)
   }
 
-  const finish = async (code: string): Promise<'settled' | 'disclosed' | 'failed' | 'ignored'> => {
-    if (done) return 'ignored'
+  const closeListener = (): void => {
+    answers.end()
+    server = undefined
+  }
+
+  const finish = async (code: string): Promise<OpenaiExchangeEnd> => {
+    if (done) return { end: 'ignored' }
     done = true
     exchangeInFlight = true
     try {
@@ -531,17 +539,16 @@ export function beginOpenaiBrowserConnect(opts?: {
             }
       if (cancelledMidExchange) {
         opts?.onSettledAfterCancel?.(ref)
-        return 'disclosed'
+        return { end: 'disclosed', ref }
       }
       doSettle(ref)
-      return 'settled'
+      return { end: 'settled', ref }
     } catch (error) {
       doFail(error instanceof Error ? error : new Error(String(error)))
-      return 'failed'
+      return { end: 'failed', failure: error }
     } finally {
       exchangeInFlight = false
-      server?.close()
-      server = undefined
+      closeListener()
     }
   }
 
@@ -559,51 +566,45 @@ export function beginOpenaiBrowserConnect(opts?: {
     }
   }
 
-  server = createServer((req, res) => {
-    const url = new URL(req.url ?? '/', `http://localhost:${requestedPort}`)
-    if (url.pathname !== '/auth/callback') {
-      res.writeHead(404).end()
-      return
-    }
-    const gotState = url.searchParams.get('state')
-    const code = url.searchParams.get('code')
-    if (!code || gotState !== state) {
-      res
-        .writeHead(400, { 'content-type': 'text/plain' })
-        .end('Mercury: sign-in state mismatch — return to the terminal and retry.')
-      return
-    }
-    void (async () => {
-      const end = await finish(code)
-      if (end === 'settled' || end === 'disclosed') {
-        res
-          .writeHead(200, { 'content-type': 'text/plain' })
-          .end('Mercury: OpenAI account connected. You can close this tab.')
-        return
+  const answers = createSignInResultSlot({
+    roadKind: 'sign-in',
+    providerName: 'OpenAI',
+    callbackPath: '/auth/callback',
+    expectedState: () => state,
+    exchanging: () => exchangeInFlight,
+    redeem: async code => {
+      const ended = await finish(code)
+      if (ended.end === 'settled') {
+        return ended.ref.email
+          ? { outcome: 'connected', accountLabel: ended.ref.email, ...(ended.ref.planType ? { planBadge: ended.ref.planType } : {}) }
+          : { outcome: 'connected', accountLabel: ended.ref.label }
       }
-      if (end === 'ignored') {
-        res
-          .writeHead(409, { 'content-type': 'text/plain' })
-          .end('Mercury: a sign-in exchange is already underway — return to the terminal.')
-        return
+      if (ended.end === 'failed') return { outcome: 'exchange-failed', failure: ended.failure }
+      return { outcome: 'late', saved: ended.end === 'disclosed' }
+    },
+    refused: ({ word }) => {
+      if (!done) {
+        done = true
+        closeListener()
+        doFail(new Error(`OpenAI refused the sign-in: ${word}`))
       }
-      res
-        .writeHead(400, { 'content-type': 'text/plain' })
-        .end('Mercury: the OpenAI sign-in could not complete — the terminal has the reason; retry from /logins.')
-    })()
+      return {}
+    },
+    shut: () => listener.close(),
   })
-  server.on('error', error => {
-    server?.close()
-    server = undefined
+  const listener = createServer((req, res) => answers.handle(req, res))
+  server = listener
+  listener.on('error', error => {
+    closeListener()
     opts?.onListenerIssue?.(
       `loopback listener unavailable (${error instanceof Error ? error.message : String(error)}) — finish by pasting the redirected URL`,
     )
     if (!opts?.skipBrowserOpen) void openBrowser(authorizeUrl)
   })
-  server.listen(requestedPort, '127.0.0.1', () => {
+  listener.listen(requestedPort, '127.0.0.1', () => {
     if (!opts?.skipBrowserOpen) void openBrowser(authorizeUrl)
   })
-  server.unref?.()
+  listener.unref?.()
 
   return {
     authorizeUrl,
@@ -612,15 +613,13 @@ export function beginOpenaiBrowserConnect(opts?: {
       const extracted = extractCode(pasted)
       if (!extracted.code) {
         done = true
-        server?.close()
-        server = undefined
+        closeListener()
         doFail(new Error('no authorization code found in the pasted value'))
         return
       }
       if (extracted.state && extracted.state !== state) {
         done = true
-        server?.close()
-        server = undefined
+        closeListener()
         doFail(new Error('pasted state does not match this sign-in attempt'))
         return
       }
@@ -629,8 +628,7 @@ export function beginOpenaiBrowserConnect(opts?: {
     cancel(reason?: string): void {
       if (exchangeInFlight) cancelledMidExchange = true
       done = true
-      server?.close()
-      server = undefined
+      closeListener()
       doFail(new Error(reason ?? 'openai connect cancelled'))
     },
     boundLoopbackPort(): number | undefined {

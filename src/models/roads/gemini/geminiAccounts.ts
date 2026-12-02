@@ -1,4 +1,5 @@
 import { createServer, type Server } from 'node:http'
+import { createSignInResultSlot, type SignInRefusalAnswer } from '../../../platform/network/signInResultSlot.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -635,6 +636,22 @@ export function geminiOauthErrorRemedy(code: string, description?: string): stri
   return `Google refused the sign-in: ${code}${detail} — fix the OAuth app in Google Cloud Console, then retry from /logins.`
 }
 
+function geminiRefusalAnswer(code: string): SignInRefusalAnswer {
+  if (code === 'access_denied') {
+    return {
+      reasonDetail: 'This Google account is not listed under Test users for your OAuth client.',
+      nextStep: { beforeCommand: 'Add this account under Test users in Google Cloud Console, then run', command: '/logins', afterCommand: 'in Mercury.' },
+    }
+  }
+  if (code === 'org_internal') {
+    return {
+      reasonDetail: 'This OAuth client is restricted to its own Google Workspace organization.',
+      nextStep: { beforeCommand: 'Sign in with an account from that organization, or set the user type to External in Google Cloud Console, then run', command: '/logins', afterCommand: 'in Mercury.' },
+    }
+  }
+  return { nextStep: { beforeCommand: 'Fix the OAuth client in Google Cloud Console, then run', command: '/logins', afterCommand: 'in Mercury.' } }
+}
+
 export interface GeminiConnectOptions {
   fetchImpl?: typeof fetch
   env?: NodeJS.ProcessEnv
@@ -650,8 +667,11 @@ interface GoogleLoopbackRoad {
   authorizeUrl: string
   state: string
   exchange: (code: string) => Promise<GeminiAccountRef>
-  connectedTabWords: string
+  ownClient: boolean
+  landed: (ref: GeminiAccountRef) => { accountLabel: string; planBadge?: string }
 }
+
+type GoogleExchangeEnd = { end: 'settled' | 'disclosed'; ref: GeminiAccountRef } | { end: 'failed'; failure: unknown } | { end: 'ignored' }
 
 function runGoogleLoopbackConnect(road: GoogleLoopbackRoad, opts: GeminiConnectOptions | undefined): GeminiConnectHandles {
   const { requestedPort, authorizeUrl, state } = road
@@ -677,25 +697,29 @@ function runGoogleLoopbackConnect(road: GoogleLoopbackRoad, opts: GeminiConnectO
     fail(error)
   }
 
-  const finish = async (code: string): Promise<'settled' | 'disclosed' | 'failed' | 'ignored'> => {
-    if (done) return 'ignored'
+  const closeListener = (): void => {
+    answers.end()
+    server = undefined
+  }
+
+  const finish = async (code: string): Promise<GoogleExchangeEnd> => {
+    if (done) return { end: 'ignored' }
     done = true
     exchangeInFlight = true
     try {
       const ref = await road.exchange(code)
       if (cancelledMidExchange) {
         opts?.onSettledAfterCancel?.(ref)
-        return 'disclosed'
+        return { end: 'disclosed', ref }
       }
       doSettle(ref)
-      return 'settled'
+      return { end: 'settled', ref }
     } catch (error) {
       doFail(error instanceof Error ? error : new Error(String(error)))
-      return 'failed'
+      return { end: 'failed', failure: error }
     } finally {
       exchangeInFlight = false
-      server?.close()
-      server = undefined
+      closeListener()
     }
   }
 
@@ -716,69 +740,45 @@ function runGoogleLoopbackConnect(road: GoogleLoopbackRoad, opts: GeminiConnectO
     }
   }
 
-  server = createServer((req, res) => {
-    const url = new URL(req.url ?? '/', `http://127.0.0.1:${requestedPort}`)
-    if (url.pathname !== road.callbackPath) {
-      res.writeHead(404).end()
-      return
-    }
-    const oauthError = url.searchParams.get('error')
-    if (oauthError) {
-      const remedy = geminiOauthErrorRemedy(
-        oauthError,
-        url.searchParams.get('error_description') ?? undefined,
-      )
-      res.writeHead(200, { 'content-type': 'text/plain' }).end(`Mercury: ${remedy}`)
-      failTerminal(new Error(remedy))
-      return
-    }
-    const gotState = url.searchParams.get('state')
-    const code = url.searchParams.get('code')
-    if (!code || gotState !== state) {
-      res
-        .writeHead(400, { 'content-type': 'text/plain' })
-        .end('Mercury: sign-in state mismatch — return to the terminal and retry.')
-      return
-    }
-    void (async () => {
-      const end = await finish(code)
-      if (end === 'settled' || end === 'disclosed') {
-        res
-          .writeHead(200, { 'content-type': 'text/plain' })
-          .end(road.connectedTabWords)
-        return
-      }
-      if (end === 'ignored') {
-        res
-          .writeHead(409, { 'content-type': 'text/plain' })
-          .end('Mercury: a sign-in exchange is already underway — return to the terminal.')
-        return
-      }
-      res
-        .writeHead(400, { 'content-type': 'text/plain' })
-        .end('Mercury: the Google sign-in could not complete — the terminal has the reason; retry from /logins.')
-    })()
+  const failTerminal = (error: Error): void => {
+    if (done) return
+    done = true
+    closeListener()
+    doFail(error)
+  }
+
+  const answers = createSignInResultSlot({
+    roadKind: 'sign-in',
+    providerName: 'Google Gemini',
+    authorityName: 'Google',
+    callbackPath: road.callbackPath,
+    expectedState: () => state,
+    exchanging: () => exchangeInFlight,
+    redeem: async code => {
+      const ended = await finish(code)
+      if (ended.end === 'settled') return { outcome: 'connected', ...road.landed(ended.ref) }
+      if (ended.end === 'failed') return { outcome: 'exchange-failed', failure: ended.failure }
+      return { outcome: 'late', saved: ended.end === 'disclosed' }
+    },
+    refused: ({ word, query }) => {
+      failTerminal(new Error(geminiOauthErrorRemedy(word, query.get('error_description') ?? undefined)))
+      return road.ownClient ? geminiRefusalAnswer(word) : {}
+    },
+    shut: () => listener.close(),
   })
-  server.on('error', error => {
-    server?.close()
-    server = undefined
+  const listener = createServer((req, res) => answers.handle(req, res))
+  server = listener
+  listener.on('error', error => {
+    closeListener()
     opts?.onListenerIssue?.(
       `loopback listener unavailable (${error instanceof Error ? error.message : String(error)}) — finish by pasting the redirected URL`,
     )
     if (!opts?.skipBrowserOpen) void openBrowser(authorizeUrl)
   })
-  server.listen(requestedPort, '127.0.0.1', () => {
+  listener.listen(requestedPort, '127.0.0.1', () => {
     if (!opts?.skipBrowserOpen) void openBrowser(authorizeUrl)
   })
-  server.unref?.()
-
-  const failTerminal = (error: Error): void => {
-    if (done) return
-    done = true
-    server?.close()
-    server = undefined
-    doFail(error)
-  }
+  listener.unref?.()
 
   return {
     authorizeUrl,
@@ -802,8 +802,7 @@ function runGoogleLoopbackConnect(road: GoogleLoopbackRoad, opts: GeminiConnectO
     cancel(reason?: string): void {
       if (exchangeInFlight) cancelledMidExchange = true
       done = true
-      server?.close()
-      server = undefined
+      closeListener()
       doFail(new Error(reason ?? 'gemini connect cancelled'))
     },
     boundLoopbackPort(): number | undefined {
@@ -869,7 +868,8 @@ export function beginGeminiBrowserConnect(opts?: GeminiConnectOptions): GeminiCo
       authorizeUrl,
       state,
       exchange,
-      connectedTabWords: 'Mercury: Google account connected for Gemini. You can close this tab.',
+      ownClient: true,
+      landed: ref => ({ accountLabel: ref.label }),
     },
     opts,
   )
@@ -962,7 +962,11 @@ export function beginGeminiPlanBrowserConnect(opts?: GeminiConnectOptions & { sl
       authorizeUrl,
       state,
       exchange,
-      connectedTabWords: 'Mercury: Google sign-in connected for Gemini. You can close this tab.',
+      ownClient: false,
+      landed: ref => {
+        const facts = geminiPlanFacts()
+        return facts?.email ? { accountLabel: facts.email, ...(facts.tier ? { planBadge: geminiPlanTierWords(facts.tier) } : {}) } : { accountLabel: ref.label }
+      },
     },
     opts,
   )

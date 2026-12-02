@@ -19,7 +19,7 @@ import {
 } from '../mcp-shapes/sdk.js'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
-import { createServer, type Server } from 'node:http'
+import { createServer } from 'node:http'
 import { join } from 'node:path'
 
 import { MCP_CLIENT_METADATA_URL } from '../../models/sign-in/oauth/oauth.js'
@@ -37,6 +37,7 @@ import { sleep } from '../../platform/async/sleep.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { portListenerLookupCommand } from '../../platform/host-os/words.js'
+import { createSignInResultSlot, type SignInResultSlot, type SignInVerdict } from '../../platform/network/signInResultSlot.js'
 
 
 
@@ -704,10 +705,6 @@ export function wrapFetchWithStepUpDetection(baseFetch: FetchLike, provider: Mer
 }
 
 
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
-}
-
 function classifyFlowFailure(err: unknown, codeObtained: boolean): FlowFailureReason {
   if (err instanceof AuthenticationCancelledError) return 'cancelled'
   if (codeObtained) return 'token_exchange_failed'
@@ -759,19 +756,13 @@ export async function performMCPOAuthFlow(
   const expectedState = provider.state()
 
   let codeObtained = false
-  let server: Server | undefined
+  let tab: SignInResultSlot | undefined
   let timeout: NodeJS.Timeout | undefined
   let settled = false
   let onAbort: (() => void) | undefined
-  let showOutcome: ((outcome: { ok: true } | { ok: false; reason: string }) => void) | undefined
+  let showOutcome: ((verdict: SignInVerdict) => void) | undefined
 
-  const closeServer = (): void => {
-    if (!server) return
-    server.removeAllListeners()
-    server.on('error', () => {})
-    server.close()
-    server = undefined
-  }
+  const closeServer = (): void => tab?.end()
   const stopWaiting = (): void => {
     if (timeout) stopTimeout(timeout)
     if (onAbort && abortSignal) abortSignal.removeEventListener('abort', onAbort)
@@ -797,44 +788,26 @@ export async function performMCPOAuthFlow(
     }
     abortSignal?.addEventListener('abort', onAbort, { once: true })
 
-    server = createServer((req, res) => {
-      const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`)
-      if (url.pathname !== CALLBACK_PATH) {
-        res.writeHead(404)
-        res.end()
-        return
-      }
-      if (req.method !== 'GET') {
-        res.writeHead(204)
-        res.end()
-        return
-      }
-      const error = url.searchParams.get('error')
-      const received = url.searchParams.get('code')
-      const state = url.searchParams.get('state')
-      if (error === null && received === null) {
-        res.writeHead(400)
-        res.end()
-        return
-      }
-      if (state !== expectedState) {
-        res.writeHead(400, { 'Content-Type': 'text/html' })
-        res.end('<html><body><h1>Sign-in state mismatch</h1><p>Close this window and retry from Mercury.</p></body></html>')
-        if (error === null) {
+    const answers = createSignInResultSlot({
+      roadKind: 'mcp-oauth',
+      providerName: serverName,
+      ...(URL.canParse(serverUrl) ? { hostBadge: new URL(serverUrl).host } : {}),
+      callbackPath: CALLBACK_PATH,
+      expectedState: () => expectedState,
+      redeem: (received, query) =>
+        new Promise<SignInVerdict>(show => {
+          const iss = query.get('iss') ?? undefined
           settle(() => {
-            cleanup()
-            reject(new Error('OAuth state mismatch (possible CSRF) — retry the sign-in'))
+            stopWaiting()
+            codeObtained = true
+            showOutcome = show
+            resolve({ code: received, ...(iss === undefined ? {} : { iss }) })
           })
-        }
-        return
-      }
-      if (error) {
-        const description = url.searchParams.get('error_description')
-        const errorUri = url.searchParams.get('error_uri')
-        res.writeHead(200, { 'Content-Type': 'text/html' })
-        res.end(
-          `<html><body><h1>Authentication error: ${escapeHtml(error)}</h1><p>${escapeHtml(description ?? '')}</p><p>You can close this window.</p></body></html>`,
-        )
+        }),
+      refused: ({ word, query }) => {
+        const error = query.get('error') ?? word
+        const description = query.get('error_description')
+        const errorUri = query.get('error_uri')
         settle(() => {
           cleanup()
           reject(
@@ -843,29 +816,16 @@ export async function performMCPOAuthFlow(
             ),
           )
         })
-        return
-      }
-      if (received === null || settled) {
-        res.writeHead(400)
-        res.end()
-        return
-      }
-      const iss = url.searchParams.get('iss') ?? undefined
-      settle(() => {
-        stopWaiting()
-        codeObtained = true
-        showOutcome = outcome => {
-          res.writeHead(outcome.ok ? 200 : 400, { 'Content-Type': 'text/html' })
-          res.end(
-            outcome.ok
-              ? '<html><body><h1>Authentication successful</h1><p>You can close this window and return to Mercury.</p></body></html>'
-              : `<html><body><h1>Sign-in failed</h1><p>${escapeHtml(outcome.reason)}</p><p>Close this window and retry from Mercury.</p></body></html>`,
-          )
-          closeServer()
-        }
-        resolve({ code: received, ...(iss === undefined ? {} : { iss }) })
-      })
+        return {}
+      },
+      shut: () => {
+        server.removeAllListeners()
+        server.on('error', () => {})
+        server.close()
+      },
     })
+    const server = createServer((req, res) => answers.handle(req, res))
+    tab = answers
     server.on('error', (err: NodeJS.ErrnoException) => {
       settle(() => {
         cleanup()
@@ -962,7 +922,7 @@ export async function performMCPOAuthFlow(
       `mcp auth [${serverName}]: authorized (tokens ${saved?.accessToken ? `saved, length ${saved.accessToken.length}, expires ${new Date(saved.expiresAt).toISOString()}` : 'not saved'})`,
     )
     emitFlowEvent('success')
-    showOutcome?.({ ok: true })
+    showOutcome?.({ outcome: 'connected' })
   } catch (err) {
     const reason = classifyFlowFailure(err, true)
     emitFlowEvent(reason)
@@ -973,7 +933,7 @@ export async function performMCPOAuthFlow(
     if (isInvalidClient(err)) {
       provider.invalidateCredentials('client')
     }
-    showOutcome?.({ ok: false, reason: err instanceof Error ? err.message : String(err) })
+    showOutcome?.({ outcome: 'exchange-failed', failure: err })
     throw err
   } finally {
     closeServer()

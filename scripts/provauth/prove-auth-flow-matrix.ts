@@ -1113,10 +1113,10 @@ const within = <T,>(p: Promise<T>, ms = 900): Promise<T | 'timed-out'> =>
     'openrouter listener refused-after-cancel: the flow stays rejected, the tab names the ENDED sign-in (never "still waiting"), no "still listening" note',
     flow === 'rejected' &&
       tab !== 'timed-out' &&
-      (tab as Response).status === 409 &&
-      /already ended in the terminal/.test(tabText) &&
+      (tab as Response).status === 400 &&
+      tabText.includes('<dt>Terminal</dt><dd>Sign&#8209;in ended; no credentials saved</dd>') &&
       /\/logins/.test(tabText) &&
-      !/still waiting/.test(tabText) &&
+      !/still waiting/i.test(tabText) &&
       !issues.some(m => m.includes('still listening')) &&
       openrouter.readMintedOpenrouterKey() === undefined,
     `flow=${String(flow)} status=${tab !== 'timed-out' ? (tab as Response).status : 'timeout'} tab=${JSON.stringify(tabText)} issues=${JSON.stringify(issues)}`,
@@ -1152,7 +1152,8 @@ const within = <T,>(p: Promise<T>, ms = 900): Promise<T | 'timed-out'> =>
     flow === 'rejected' &&
       tab !== 'timed-out' &&
       (tab as Response).status === 400 &&
-      /could not complete/.test(tabText) &&
+      tabText.includes('<title>Sign-in failed - Google Gemini - Mercury</title>') &&
+      tabText.includes('<dt>Terminal</dt>') &&
       /\/logins/.test(tabText) &&
       !/connected/.test(tabText),
     `flow=${String(flow)} status=${tab !== 'timed-out' ? (tab as Response).status : 'timeout'} tab=${JSON.stringify(tabText)}`,
@@ -1187,7 +1188,8 @@ const within = <T,>(p: Promise<T>, ms = 900): Promise<T | 'timed-out'> =>
     flow === 'rejected' &&
       tab !== 'timed-out' &&
       (tab as Response).status === 400 &&
-      /could not complete/.test(tabText) &&
+      tabText.includes('<title>Sign-in failed - OpenAI - Mercury</title>') &&
+      tabText.includes('<dt>Terminal</dt>') &&
       /\/logins/.test(tabText) &&
       !/connected/.test(tabText),
     `flow=${String(flow)} status=${tab !== 'timed-out' ? (tab as Response).status : 'timeout'} tab=${JSON.stringify(tabText)}`,

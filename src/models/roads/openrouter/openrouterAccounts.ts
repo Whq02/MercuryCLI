@@ -1,5 +1,6 @@
-import { createServer, type Server, type ServerResponse } from 'node:http'
+import { createServer, type Server } from 'node:http'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
+import { createSignInResultSlot, type SignInResultSlot, type SignInVerdict } from '../../../platform/network/signInResultSlot.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { chmodSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -348,10 +349,15 @@ export function beginOpenrouterConnect(opts?: {
     fail = reject
   })
   let server: Server | undefined
+  let tab: SignInResultSlot | undefined
   let done = false
   let exchangeInFlight = false
   let cancelledMidExchange = false
   let settled = false
+  const closeListener = (): void => {
+    tab?.end()
+    server = undefined
+  }
   const doSettle = (ref: OpenrouterAccountRef): void => {
     if (settled) return
     settled = true
@@ -397,46 +403,25 @@ export function beginOpenrouterConnect(opts?: {
     } catch (error) {
       doFail(error instanceof Error ? error : new Error(String(error)))
     } finally {
-      server?.close()
-      server = undefined
+      closeListener()
     }
   }
 
-  const finishFromListener = async (code: string, res: ServerResponse): Promise<void> => {
-    if (done || exchangeInFlight) {
-      res
-        .writeHead(409, { 'content-type': 'text/plain' })
-        .end('Mercury: a sign-in exchange is already underway — return to the terminal.')
-      return
-    }
+  const finishFromListener = async (code: string): Promise<SignInVerdict> => {
     exchangeInFlight = true
     try {
       await mint(code)
-      done = true
-      res
-        .writeHead(200, { 'content-type': 'text/plain' })
-        .end('Mercury: OpenRouter connected. You can close this tab.')
-      server?.close()
-      server = undefined
     } catch (error) {
       exchangeInFlight = false
-      if (done) {
-        res
-          .writeHead(409, { 'content-type': 'text/plain' })
-          .end(
-            'Mercury: OpenRouter refused this authorization code and the sign-in already ended in the terminal — start again from /logins.',
-          )
-        return
-      }
-      res
-        .writeHead(400, { 'content-type': 'text/plain' })
-        .end(
-          'Mercury: OpenRouter refused this authorization code — the sign-in is still waiting; retry from the terminal or paste the redirected URL.',
-        )
+      if (done) return { outcome: 'exchange-failed', failure: error }
       opts?.onListenerIssue?.(
         `a loopback code was refused (${error instanceof Error ? error.message : String(error)}) — still listening; the paste route also completes the sign-in`,
       )
+      return { outcome: 'exchange-failed', failure: error, stillWaiting: true }
     }
+    done = true
+    closeListener()
+    return cancelledMidExchange ? { outcome: 'late', saved: true } : { outcome: 'connected', accountLabel: 'OAuth-minted key' }
   }
 
   const portOf = (bound: Server | undefined): number | undefined => {
@@ -463,26 +448,22 @@ export function beginOpenrouterConnect(opts?: {
       opts?.onAuthorizeUrl?.(authorizeUrl)
       if (!opts?.skipBrowserOpen) void openBrowser(authorizeUrl)
     }
-    const listener = createServer((req, res) => {
-      const url = new URL(req.url ?? '/', 'http://127.0.0.1')
-      if (url.pathname !== '/auth/callback') {
-        res.writeHead(404).end()
-        return
-      }
-      const code = url.searchParams.get('code')
-      if (!code) {
-        res
-          .writeHead(400, { 'content-type': 'text/plain' })
-          .end('Mercury: no authorization code on the callback — return to the terminal and retry.')
-        return
-      }
-      void finishFromListener(code, res)
+    const answers = createSignInResultSlot({
+      roadKind: 'sign-in',
+      providerName: 'OpenRouter',
+      keyExchange: true,
+      callbackPath: '/auth/callback',
+      exchanging: () => exchangeInFlight,
+      redeem: finishFromListener,
+      refused: () => ({ stillWaiting: true }),
+      shut: () => listener.close(),
     })
+    const listener = createServer((req, res) => answers.handle(req, res))
+    tab = answers
     server = listener
     listener.on('error', error => {
       if (done) return
-      server?.close()
-      server = undefined
+      closeListener()
       opts?.onListenerIssue?.(
         `loopback listener unavailable (${error instanceof Error ? error.message : String(error)}) — finish by pasting the redirected URL`,
       )
@@ -497,8 +478,7 @@ export function beginOpenrouterConnect(opts?: {
   const failTerminal = (error: Error): void => {
     if (done) return
     done = true
-    server?.close()
-    server = undefined
+    closeListener()
     doFail(error)
   }
 
@@ -518,8 +498,7 @@ export function beginOpenrouterConnect(opts?: {
     cancel(reason?: string): void {
       if (exchangeInFlight) cancelledMidExchange = true
       done = true
-      server?.close()
-      server = undefined
+      closeListener()
       doFail(new Error(reason ?? 'openrouter connect cancelled'))
     },
     boundLoopbackPort: () => portOf(server),
