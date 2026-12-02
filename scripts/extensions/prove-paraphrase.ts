@@ -391,6 +391,19 @@ try {
     check('browser session closed after multi-part rewrite', liveBrowserSessionCensus().every(row => row.lane !== 'paraphrase'))
 
     fixture.resetHits()
+    const slowSecondTool = createParaphraseTools({ url: `${fixture.origin}/idle-before-answer`, loadTimeoutMs: 15_000, rewriteTimeoutMs: 15_000 }).paraphraseTool
+    const slowSecond = await dispatchTool(slowSecondTool, { text: longDraft })
+    const slowText = (slowSecond.shown as Array<{ text: string }> | undefined)?.[0]?.text ?? ''
+    const slowParts = fixture.hits.map((hit, idx) => `FLUENT-${idx + 1}: ${hit.text}`)
+    check(
+      'two parts whose second answer is slow each return their own rewrite, once and in order',
+      slowSecond.refused === false &&
+        slowParts.length >= 2 &&
+        slowParts.every((part, idx) => slowText.split(part).length === 2 && (idx === 0 || slowText.indexOf(part) > slowText.indexOf(slowParts[idx - 1]!))),
+      JSON.stringify({ parts: slowParts.length, text: slowText.slice(0, 300), told: slowSecond.told.slice(0, 200) }),
+    )
+
+    fixture.resetHits()
     const alterTool = createParaphraseTools({ url: `${fixture.origin}/paraphrase-alter-name`, loadTimeoutMs: 15_000, rewriteTimeoutMs: 15_000 }).paraphraseTool
     const alterDraft = 'Our team at Mercury shipped release 42 with docs at https://example.org/docs for readers.'
     const altered = await alterTool.call({ text: alterDraft }, fakeContext())

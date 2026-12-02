@@ -204,7 +204,7 @@ async function armAndSubmit(page: Page): Promise<boolean> {
     const output = root.querySelector('#paraphraser-output-box') as HTMLElement | null
     const prev = host.__mercuryCopyeditObserver as { disconnect(): void } | undefined
     prev?.disconnect()
-    const state = { beforeOutput: (output?.innerText ?? '').trim(), sawBusy: false, sawOutputMutation: false }
+    const state = { beforeOutput: (output?.innerText ?? '').trim(), sawBusy: false }
     const noticesOf = (): string => {
       const boxes = [root.querySelector('#paraphraser-input-box') ?? root.querySelector('[contenteditable="true"]'), root.querySelector('#paraphraser-output-box')]
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
@@ -212,12 +212,10 @@ async function armAndSubmit(page: Page): Promise<boolean> {
       for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) if (!boxes.some(box => box?.contains(node))) notices += node.textContent ?? ''
       return notices
     }
-    const observer = new MutationObserver(records => {
+    const observer = new MutationObserver(() => {
       const btnNow = (root.querySelector('[data-testid="pphr/input_footer/paraphrase_button"]') ??
         Array.from(root.querySelectorAll('button')).find(btn => /^(paraphrase|rephrase)$/i.test((btn.textContent ?? '').trim()))) as HTMLButtonElement | null
       if (btnNow?.disabled) state.sawBusy = true
-      const outNow = root.querySelector('#paraphraser-output-box')
-      if (outNow && records.some(rec => rec.target === outNow || outNow.contains(rec.target))) state.sawOutputMutation = true
       if (/\b\d+\s*\/\s*\d+\s+Paraphrased\b/i.test(noticesOf())) state.sawBusy = true
     })
     observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true })
@@ -249,18 +247,13 @@ async function pollSubmission(page: Page): Promise<WatchPollResult> {
       Array.from(root.querySelectorAll('button')).find(btn => /^(paraphrase|rephrase)$/i.test((btn.textContent ?? '').trim()))) as HTMLButtonElement | null
     if (!submit) return { missingControls: true, missingOutput: false, refused: false, done: false, outputText: '' }
     const output = root.querySelector('#paraphraser-output-box') as HTMLElement | null
-    const state = (host.__mercuryCopyeditState as { beforeOutput: string; sawBusy: boolean; sawOutputMutation: boolean } | undefined) ?? {
-      beforeOutput: '',
-      sawBusy: false,
-      sawOutputMutation: false,
-    }
+    const state = (host.__mercuryCopyeditState as { beforeOutput: string; sawBusy: boolean } | undefined) ?? { beforeOutput: '', sawBusy: false }
     const loadingText = /\b\d+\s*\/\s*\d+\s+Paraphrased\b/i.test(notices)
     if (submit.disabled || loadingText) state.sawBusy = true
     const isBusy = submit.disabled || loadingText
     const outputText = (output?.innerText ?? '').trim()
     if (!isBusy && state.sawBusy && !output) return { missingControls: false, missingOutput: true, refused: false, done: false, outputText: '' }
-    const progressed = state.sawBusy || state.sawOutputMutation || (outputText !== '' && outputText !== state.beforeOutput)
-    if (!isBusy && progressed && output && outputText !== '') return { missingControls: false, missingOutput: false, refused: false, done: true, outputText }
+    if (!isBusy && output && outputText !== '' && outputText !== state.beforeOutput) return { missingControls: false, missingOutput: false, refused: false, done: true, outputText }
     return { missingControls: false, missingOutput: !output, refused: false, done: false, outputText }
   }, [...REFUSAL_PATTERN_SOURCES])
 }
