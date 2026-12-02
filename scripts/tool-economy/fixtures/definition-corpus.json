@@ -1,5 +1,5 @@
 {
-  "base": "1a8b61f2bfc77d2779fce31ac214d603deb8be2b",
+  "base": "2b91d72c9f9cbdf5ef9ee5ea2fc50d48acb18b13",
   "model": "gpt-6-astra",
   "definitions": [
     {
@@ -15,6 +15,13 @@
           "prompt": {
             "type": "string",
             "description": "Task brief: objective, evidence, boundaries, acceptance criteria and whether to implement or research."
+          },
+          "payloads": {
+            "description": "Records that open the brief, written as in SendMessage payloads; {\"schema\":1,\"from\":\"<crewmate, self or main>\"} passes on what Mercury observed of that agent's work.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "crewmate_type": {
             "description": "Crewmate type (default mercury-crew).",
@@ -61,6 +68,21 @@
             "description": "With isolation 'worktree': commit ref for a detached, frozen worktree.",
             "type": "string"
           },
+          "merge_back": {
+            "description": "With isolation 'worktree': true folds the finished lane onto the branch it was cut from, landing only when fold.verifyCmd passes (the result carries the verdict); false keeps the worktree even when fold.auto is on.",
+            "type": "boolean"
+          },
+          "leases": {
+            "description": "Project-relative files, or directories ending in '/', leased to the crewmate before its first turn: it writes in the repository only under them, and another agent's write to them is refused. A path another live holder leases fails the launch, naming the holder.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "strict_leases": {
+            "description": "false: the leases still protect its files, and it may also write elsewhere (default true when leases are given).",
+            "type": "boolean"
+          },
           "cwd": {
             "description": "Absolute starting directory. Starting outside the session's folder asks for permission; with isolation, its repository supplies the worktree that becomes the child's directory.",
             "type": "string"
@@ -70,7 +92,7 @@
             "type": "string"
           },
           "output_schema": {
-            "description": "JSON Schema for the final answer. The result carries the checked JSON with status valid, missing or invalid; valid means schema-valid, not independently verified.",
+            "description": "JSON Schema for the final answer; it overrides the agent definition's outputSchema. The result carries the checked JSON with status valid, repaired (valid after a repair turn), missing or invalid; valid means schema-valid, not independently verified.",
             "type": "object",
             "propertyNames": {
               "type": "string"
@@ -78,7 +100,7 @@
             "additionalProperties": {}
           },
           "schema_mode": {
-            "description": "With output_schema: 'strict' fails the call when none passed; 'permissive' (default) returns the prose under status \"missing\" or \"invalid\".",
+            "description": "'strict' (default with a schema from this call or the agent definition) fails the call when no payload passed after two repair turns; 'permissive' returns the prose under status \"missing\" or \"invalid\".",
             "type": "string",
             "enum": [
               "permissive",
@@ -3764,7 +3786,7 @@
     },
     {
       "name": "ExitWorktree",
-      "description": "Exits the worktree this session created and restores its original cwd on the user's explicit ask (worktrees from by-hand git or earlier sessions are untouched; no-op if none active). keep leaves directory, branch and any attached tmux session (returning its name); remove deletes directory and branch and kills that tmux session. Clears cwd-dependent caches.",
+      "description": "Exits the worktree this session created and restores its original cwd on the user's explicit ask (worktrees from by-hand git or earlier sessions are untouched; no-op if none active). keep leaves directory, branch and any attached tmux session (returning its name); remove deletes directory and branch and kills that tmux session; merge folds the worktree's commits and uncommitted changes onto the branch the session entered from: captured on mercury/lane/<name>, merged away from that checkout, checked with fold.verifyCmd, landed only when it passes (then the worktree is removed), otherwise nothing moves, the session stays in the worktree and the result's verdict says why and what to do next. Clears cwd-dependent caches.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -3772,7 +3794,8 @@
             "type": "string",
             "enum": [
               "keep",
-              "remove"
+              "remove",
+              "merge"
             ]
           },
           "discard_changes": {
@@ -3837,6 +3860,13 @@
           "message": {
             "type": "string",
             "description": "The message"
+          },
+          "payloads": {
+            "description": "Typed records for the receiver, at most 8, each a JSON object as text: {\"schema\":1,\"kind\":…}. Kinds: changed_symbols, test_results, diagnostics, lease_handoff, merge_verdict, cited_source; a refusal names the kind's fields. Yours arrive as declared: Mercury alone stamps origin. {\"schema\":1,\"from\":\"<crewmate, self or main>\"} passes on the records Mercury observed of that agent's work.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -3970,6 +4000,13 @@
               "additionalProperties": false
             }
           },
+          "payloads": {
+            "description": "Typed records for the receiver, at most 8, each a JSON object as text: {\"schema\":1,\"kind\":…}. Kinds: changed_symbols, test_results, diagnostics, lease_handoff, merge_verdict, cited_source; a refusal names the kind's fields. Yours arrive as declared: Mercury alone stamps origin. {\"schema\":1,\"from\":\"<crewmate, self or main>\"} passes on the records Mercury observed of that agent's work.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "since": {
             "description": "Read after seq (0 rereads all; omitted continues enrollment cursor, skipping seen events counted in skippedSeen)",
             "type": "integer",
@@ -4027,6 +4064,13 @@
           "message": {
             "type": "string",
             "description": "Its next turn: what to do, written as you would brief it"
+          },
+          "payloads": {
+            "description": "Typed records for the receiver, at most 8, each a JSON object as text: {\"schema\":1,\"kind\":…}. Kinds: changed_symbols, test_results, diagnostics, lease_handoff, merge_verdict, cited_source; a refusal names the kind's fields. Yours arrive as declared: Mercury alone stamps origin. {\"schema\":1,\"from\":\"<crewmate, self or main>\"} passes on the records Mercury observed of that agent's work.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "model": {
             "description": "Model for the resumed turn of a finished crewmate; omitted, its recorded model stays. Read mercury://models for available ids.",

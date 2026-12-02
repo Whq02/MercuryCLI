@@ -244,12 +244,19 @@ src/commands/voice/voice.ts	setupGeneration	process	module	monotonic generation 
 src/commands/whisper/index.ts	whisper	process	module	Load-time table with no local writer
 src/commands/workbench/index.ts	workbenchCommand	process	module	Load-time table with no local writer
 src/commands/zen/zen.tsx	ZEN_WORDS	process	module	Load-time list with no local writer
-src/crew/agent-results/contracts.ts	declaredEnvelopeSchema	process	module	Load-time definition shared by all callers
+src/crew/agent-results/citations.ts	TEXT_ENDINGS	process	module	load-time lookup; no local writer
 src/crew/agent-results/ingest.ts	envelopes	process	module	Shared process registry or process-lifetime configuration
 src/crew/agent-results/lifecycle.ts	LIVE	process	module	Load-time lookup with no local writer
 src/crew/agent-results/lifecycle.ts	TERMINAL_ABORTED	process	module	Load-time lookup with no local writer
+src/crew/agent-results/observe.ts	KEPT_FIRST	process	module	load-time data; no local writer
+src/crew/agent-results/observedLedger.ts	store	owner	store	agent; OwnerScopedStore 'observed-payloads', registered with registerOwnerScopedStore, cap 32, disposed on owner end
+src/crew/agent-results/symbols.ts	BODIES	process	module	load-time lookup; no local writer
+src/crew/agent-results/symbols.ts	CLASS	process	module	load-time data; no local writer
+src/crew/agent-results/symbols.ts	FN	process	module	load-time data; no local writer
+src/crew/agent-results/symbols.ts	GRAMMAR_SHAPES	process	module	load-time data; no local writer
 src/crew/agents/agentMemory.ts	MEMORY_GRANT_TOOL_NAMES	process	module	Load-time list with no local writer
 src/crew/agents/agentMemory.ts	SCOPE_GUIDELINES	process	module	Load-time table with no local writer
+src/crew/agents/codec.ts	SCHEMA_MODES	process	module	load-time data; no local writer
 src/crew/agents/contracts.ts	KNOWN_AGENT_KEYS	process	module	Load-time list with no local writer
 src/crew/agents/forkedAgent.ts	EMPTY_FORK_USAGE_FOLD	process	module	immutable initial fold constant object (census write is local let fold reassignment)
 src/crew/agents/forkedAgent.ts	lastCacheSafeParams	owner	module	Session state retained in this module
@@ -308,6 +315,7 @@ src/crew/crewmates/conversations.ts	CONVERSATION_KINDS	process	module	Load-time 
 src/crew/crewmates/conversations.ts	conversationStore	process	module	stateless defineStore disk-store factory
 src/crew/crewmates/crewAccountChange.ts	ledgerArmed	process	module	one-shot guard subscribing to subscribeSignInEpoch
 src/crew/crewmates/crewAccountChange.ts	listeners	process	module	process-wide subscriber Set for shared account sign-in changes
+src/crew/crewmates/crewWorktreeReminder.ts	folded	process	module	process-wide last fold line cache keyed by absolute worktree path
 src/crew/crewmates/crewWorktreeReminder.ts	noted	process	module	process-wide leftover crew worktree cache keyed by absolute worktree path
 src/crew/crewmates/crewmateTranscriptReader.ts	COMPLETED_END	process	module	Load-time table with no local writer
 src/crew/crewmates/crewmateTranscriptReader.ts	FAILED_END	process	module	Load-time table with no local writer
@@ -350,6 +358,56 @@ src/crew/crewmates/projection.ts	snapshot	process	module	foreground TUI cached c
 src/crew/crewmates/projection.ts	sourceFaults	process	module	foreground TUI sticky-fault counters per projection source, reset on teardown
 src/crew/crewmates/projection.ts	unsubs	process	module	foreground TUI upstream unsubscribe handles for crew projection
 src/crew/crewmates/seatBridge.ts	seats	process	module	process-wide external-seat attachment registry keyed by seatId
+src/crew/fold/contracts.ts	FOLD_STEPS	process	module	load-time data; no local writer
+src/crew/fold/git.ts	LOGGED	process	module	load-time data; no local writer
+src/crew/fold/git.ts	MERGE_FILES	process	module	load-time data; no local writer
+src/crew/fold/publish.ts	NO_HARD_LINKS	process	module	load-time data; no local writer
+src/crew/fold/publish.ts	OPERATIONS	process	module	load-time data; no local writer
+src/crew/fold/queue.ts	NO_OLDER_COPIES	process	module	load-time data; no local writer
+src/crew/fold/store.ts	live	process	module	queue rows this process is currently running
+src/crew/leases/gate.ts	callsInFlight	process	module	count of tool calls in flight in this process; the lease-store handles close when it returns to zero
+src/crew/leases/gate.ts	closedAtExit	process	module	one-time latch registering the exit cleanup that closes the lease-store handles
+src/crew/leases/gate.ts	handles	process	module	open lease-store handles by store file, closed when the last tool call in flight ends and at process exit
+src/crew/leases/leaseDb.ts	HOLDER_COLUMNS	process	module	load-time data; no local writer
+src/crew/leases/leaseDb.ts	requireRuntime	process	module	load-time require bound to this module for the runtime's sqlite binding; no local writer
+src/crew/leases/leaseKeys.ts	LEASE_SIDECAR_NAMES	process	module	load-time data; no local writer
+src/crew/leases/leaseKeys.ts	LEASE_STORAGE_NAMES	process	module	load-time data; no local writer
+src/crew/leases/leaseRoutes.ts	caseFolding	process	module	memo per store root of whether the disk folds case there, probed once
+src/crew/leases/leaseRoutes.ts	pathFacts	process	module	cache of what the disk says about a path (real path, repository, store route), emptied whole every 3 s or past 2048 entries
+src/crew/leases/leaseRoutes.ts	pathFactsBornAt	process	module	when the path facts cache was last emptied
+src/crew/leases/leaseRoutes.ts	plainRoots	process	module	project folders outside git for which this process has opened a lease-store route
+src/crew/leases/leaseRoutes.ts	sessionPlain	process	module	single-slot memo keyed by the session's project folder: that folder when it lies outside git, recomputed when the folder changes
+src/crew/leases/store.ts	closing	process	module	process-wide shutdown latch rejecting new project leases during exit cleanup
+src/crew/leases/store.ts	crewmateLifetimes	owner	module	Agent state retained in this module
+src/crew/leases/store.ts	ended	owner	module	Session state retained in this module
+src/crew/leases/store.ts	hooksInstalled	process	module	idempotent one-time guard installing lease cleanup and session-switch listeners
+src/crew/leases/store.ts	owned	owner	module	Agent state retained in this module
+src/crew/leases/store.ts	sessionRevision	process	module	process-wide monotonic session-switch generation counter for lease acquisition race checks
+src/crew/payloads/contracts.ts	CREW_MERGE_REASONS	process	module	load-time data; no local writer
+src/crew/payloads/contracts.ts	CREW_MERGE_STAGES	process	module	load-time data; no local writer
+src/crew/payloads/contracts.ts	CREW_MERGE_STATUSES	process	module	load-time data; no local writer
+src/crew/payloads/contracts.ts	CREW_PAYLOAD_BOUNDS	process	module	load-time data; no local writer
+src/crew/payloads/contracts.ts	CREW_PAYLOAD_KINDS	process	module	load-time data; no local writer
+src/crew/payloads/contracts.ts	CREW_PAYLOAD_LIMITS	process	module	load-time data; no local writer
+src/crew/payloads/contracts.ts	CREW_SYMBOL_ACTIONS	process	module	load-time data; no local writer
+src/crew/payloads/contracts.ts	CREW_SYMBOL_KINDS	process	module	load-time data; no local writer
+src/crew/payloads/contracts.ts	CREW_VERIFICATION_STATES	process	module	load-time data; no local writer
+src/crew/payloads/contracts.ts	KIND_FIELDS	process	module	load-time data; no local writer
+src/crew/payloads/contracts.ts	RECORD_HEAD	process	module	load-time lookup; no local writer
+src/crew/payloads/contracts.ts	SIGIL	process	module	load-time data; no local writer
+src/crew/payloads/contracts.ts	STAMPED_KEYS	process	module	load-time lookup; no local writer
+src/crew/payloads/contracts.ts	bodies	process	module	load-time data; no local writer
+src/crew/payloads/contracts.ts	citedPath	process	module	module definition evaluated once
+src/crew/payloads/contracts.ts	commitId	process	module	module definition evaluated once
+src/crew/payloads/contracts.ts	count	process	module	module definition evaluated once
+src/crew/payloads/contracts.ts	head	process	module	load-time data; no local writer
+src/crew/payloads/contracts.ts	lineNumber	process	module	module definition evaluated once
+src/crew/payloads/contracts.ts	lineRange	process	module	module definition evaluated once
+src/crew/payloads/contracts.ts	passOn	process	module	module definition evaluated once
+src/crew/payloads/contracts.ts	relativePath	process	module	module definition evaluated once
+src/crew/payloads/contracts.ts	sha256	process	module	module definition evaluated once
+src/crew/payloads/contracts.ts	symbol	process	module	module definition evaluated once
+src/crew/payloads/contracts.ts	treeId	process	module	module definition evaluated once
 src/daemon/concourse-workers/admission.ts	SEAT_FREEING_MOVES	process	module	Load-time list with no local writer
 src/daemon/concourse-workers/concourseDispatch.ts	CONTROL_OP_OUTCOMES	process	module	Load-time lookup with no local writer
 src/daemon/concourse-workers/concourseDispatch.ts	UNCONFIRMED	process	module	load-time data; no local writer
@@ -724,6 +782,7 @@ src/engine/loop/turn/makeRequest.ts	PRUNE_PROJECTION	process	module	load-time da
 src/engine/loop/turn/noToolReply.ts	EMPTY_STOP_HOOK_RESULT	process	module	Load-time table with no local writer
 src/engine/loop/turn/noToolReply.ts	NO_TOOL_RULES	process	module	Load-time list with no local writer
 src/engine/loop/turn/noToolReply.ts	OUTPUT_LIMIT_STOP_WORDS	process	module	Load-time table with no local writer
+src/engine/loop/turn/noToolReply.ts	YIELD_RULES	process	module	load-time data; no local writer
 src/engine/loop/turn/readStream.ts	busyRecoveriesReceipted	owner	module	agent/session (module, keyed by message uuid, missing end)
 src/engine/loop/turn/readStream.ts	responsesClassified	process	module	FIFO-bounded (cap 64) dedupe set keyed by unique provider response message.id
 src/engine/loop/turn/runToolCalls.ts	MAX_TURNS_CUT	process	module	Load-time table with no local writer
@@ -1288,6 +1347,7 @@ src/integrations/lsp/LSPDiagnosticRegistry.ts	publishListeners	process	module	pr
 src/integrations/lsp/LSPDiagnosticRegistry.ts	reportListeners	process	module	process-wide subscriber set for LSP diagnostic reports
 src/integrations/lsp/LSPDiagnosticRegistry.ts	resetAllLSPDiagnosticState	reset-export
 src/integrations/lsp/LSPDiagnosticRegistry.ts	roots	owner	module	agent level (module): Map<OwnerKey, root> bounded by MAX_ROOT_CLAIMS (64) with ended-owner eviction
+src/integrations/lsp/LSPDiagnosticRegistry.ts	toolWriteListeners	process	module	process-wide subscriber set for tool write snapshots
 src/integrations/lsp/LSPDiagnosticRegistry.ts	writeBaselines	process	module	LRUCache (max 256) of pre-write diagnostic baselines keyed by normalized file path and server name
 src/integrations/lsp/LSPDiagnosticRegistry.ts	writers	owner	module	agent level (module): LRUCache (max 500) mapping fileKey to writing OwnerKey
 src/integrations/lsp/builtinServers.ts	TS_EXTENSION_TO_LANGUAGE	process	module	Load-time table with no local writer
@@ -1594,14 +1654,6 @@ src/integrations/vulcan/engine/compileGate.ts	SHADER_SUFFIXES	process	module	Loa
 src/integrations/vulcan/engine/frames.ts	CRC_TABLE	process	module	Load-time definition shared by all callers
 src/integrations/vulcan/engine/frames.ts	PNG_SIGNATURE	process	module	Load-time definition shared by all callers
 src/integrations/vulcan/engine/frozenTree.ts	NON_ASSET_SUFFIXES	process	module	Load-time list with no local writer
-src/integrations/vulcan/engine/leases.ts	HOLDER_COLUMNS	process	module	Load-time table with no local writer
-src/integrations/vulcan/engine/leases.ts	LEASE_STORAGE_NAMES	process	module	Load-time list with no local writer
-src/integrations/vulcan/engine/leases.ts	closing	process	module	process-wide shutdown latch rejecting new project leases during exit cleanup
-src/integrations/vulcan/engine/leases.ts	crewmateLifetimes	owner	module	Agent state retained in this module
-src/integrations/vulcan/engine/leases.ts	ended	owner	module	Session state retained in this module
-src/integrations/vulcan/engine/leases.ts	hooksInstalled	process	module	idempotent one-time guard installing lease cleanup and session-switch listeners
-src/integrations/vulcan/engine/leases.ts	owned	owner	module	Agent state retained in this module
-src/integrations/vulcan/engine/leases.ts	sessionRevision	process	module	process-wide monotonic session-switch generation counter for lease acquisition race checks
 src/integrations/vulcan/engine/logs.ts	ANSI_RE	process	module	Load-time lookup with no local writer
 src/integrations/vulcan/engine/ops.ts	ENGINE_OPS	process	module	Load-time lookup with no local writer
 src/integrations/vulcan/engine/service.ts	ACTIVE_SERVICES	process	module	process-wide set of EngineJobServices with live Godot workers for quiet-machine guard
@@ -2004,6 +2056,8 @@ src/models/roads/anthropic/prefixLedger.ts	writeTimer	owner	module	session level
 src/models/roads/anthropic/rateLimitMessages.ts	RATE_LIMIT_ERROR_PREFIXES	process	module	Load-time list with no local writer
 src/models/roads/anthropic/requestParams.ts	FIRST_PARTY_WIRE_EFFORTS	process	module	Load-time list with no local writer
 src/models/roads/anthropic/stream-core/streamEvents.ts	resetStreamAttempt	reset-export
+src/models/roads/anthropic/strictTools.ts	MOVING_WORDS	process	module	load-time lookup; no local writer
+src/models/roads/anthropic/strictTools.ts	gatewayTookTheFlag	process	module	one-way flag noting the gateway accepted the structured-outputs flag
 src/models/roads/anthropic/thinkingBinding.ts	DROP_KINDS	process	module	Load-time lookup with no local writer
 src/models/roads/anthropic/thinkingBinding.ts	SETTING_LABELS	process	module	Load-time table with no local writer
 src/models/roads/anthropic/thinkingBinding.ts	THINKING_READ_BY	process	module	Load-time table with no local writer
@@ -2434,6 +2488,15 @@ src/models/roads/toolEconomy.ts	clearToolRosterRestore	reset-export
 src/models/roads/toolEconomy.ts	heldAtLastPlan	owner	module	agent level (module): Map<owner|firstRow, string[]> held newly-joined tools per conversation
 src/models/roads/toolEconomy.ts	lastArmedRosterRestore	owner	module	Agent state retained in this module
 src/models/roads/toolEconomy.ts	rosterLatches	owner	module	Agent state retained in this module
+src/models/roads/toolRules.ts	CAN	process	module	load-time data; no local writer
+src/models/roads/toolRules.ts	ENGINES_THAT_FORCE	process	module	load-time lookup; no local writer
+src/models/roads/toolRules.ts	PLAIN	process	module	load-time data; no local writer
+src/models/roads/toolRules.ts	ROAD_TOOL_RULES	process	module	load-time data; no local writer
+src/models/roads/toolRules.ts	STRICT_LEAF_TYPES	process	module	load-time lookup; no local writer
+src/models/roads/toolRules.ts	STRICT_NODE_KEYS	process	module	load-time lookup; no local writer
+src/models/roads/toolRules.ts	UNPROBED	process	module	load-time data; no local writer
+src/models/roads/toolRules.ts	namedRefusals	process	module	process-wide memo of named tool-choice refusals keyed by route and model
+src/models/roads/toolRules.ts	strictRefusals	process	module	process-wide memo of strict-argument refusals keyed by model and schema
 src/models/roads/toolSchemaCache.ts	clearConversationToolSchemas	reset-export
 src/models/roads/toolSchemaCache.ts	clearToolSchemaCache	reset-export
 src/models/roads/toolSchemaCache.ts	conversationSchemas	owner	module	agent; Map<boundKey, Map<toolName, json>> freezing per-conversation tool schemas; cleared via clearConversationToolSchemas(owner); leaks unless called at agent end
@@ -2888,6 +2951,7 @@ src/permissions/rules/shell-protected-paths/selfProtection.ts	PATTERN_READERS	pr
 src/permissions/rules/shell-protected-paths/words.ts	COPY_SWITCHES	process	module	Load-time list with no local writer
 src/permissions/rules/shell-protected-paths/words.ts	COPY_VALUED	process	module	Load-time list with no local writer
 src/permissions/rules/shell-protected-paths/words.ts	COPY_VALUED_ALIASES	process	module	Load-time lookup with no local writer
+src/permissions/rules/shell-protected-paths/words.ts	CURL_LONG_VALUED	process	module	load-time lookup; no local writer
 src/permissions/rules/shell-protected-paths/words.ts	OTHER_WRITERS	process	module	Load-time lookup with no local writer
 src/permissions/rules/shell-protected-paths/words.ts	PIPED_PRINTERS	process	module	Fixed print command names used when reading pipelines
 src/permissions/rules/shell-protected-paths/words.ts	READ_FILE_LETTERS	process	module	Load-time table with no local writer
@@ -2998,6 +3062,7 @@ src/platform/editor/externalEditor.ts	EDITOR_DISPLAY_NAMES	process	module	Load-t
 src/platform/editor/externalEditor.ts	GUI_EDITOR_ARGS	process	module	load-time data; no local writer
 src/platform/editor/externalEditor.ts	NON_EDITOR_NAMES	process	module	Load-time lookup with no local writer
 src/platform/editor/externalEditor.ts	getExternalEditor	process	module	memoized process external editor resolution from VISUAL/EDITOR/PATH
+src/platform/environment/env.ts	GLOBAL_CONFIG_NAMES	process	module	load-time data; no local writer
 src/platform/environment/env.ts	JETBRAINS_IDES	process	module	Load-time list with no local writer
 src/platform/environment/env.ts	detectDeploymentEnvironment	process	module	memoized host deployment environment classification from env and host markers
 src/platform/environment/env.ts	env	process	module	process host environment facade containing memoized host probes (package managers, runtimes, bun, wsl)
@@ -4246,6 +4311,8 @@ src/screen/messages/nullRenderingAttachments.ts	NULL_RENDERING_ATTACHMENT_TYPES	
 src/screen/messages/nullRenderingAttachments.ts	NULL_RENDERING_SET	process	module	Load-time lookup with no local writer
 src/screen/messages/nullRenderingAttachments.ts	NULL_RENDERING_SYSTEM_SET	process	module	Load-time lookup with no local writer
 src/screen/messages/nullRenderingAttachments.ts	NULL_RENDERING_SYSTEM_SUBTYPES	process	module	Load-time list with no local writer
+src/screen/messages/savedCloseNote.ts	drawnCloseNoteSchema	process	module	module definition evaluated once
+src/screen/messages/savedCloseNote.ts	savedCloseNoteSchema	process	module	module definition evaluated once
 src/screen/messages/transcriptMemory.ts	NO_ROWS	process	module	Load-time lookup with no local writer
 src/screen/messages/transcriptMemory.ts	listeners	process	module	single-TUI subscriber map for expanded transcript rows (entries deleted on unmount)
 src/screen/messages/transcriptMemory.ts	memories	owner	module	session; expanded transcript rows and scroll anchor keyed by transcript view id; bounded cap 64
@@ -4967,6 +5034,7 @@ src/tools/apollo-review/ApolloReviewTool.tsx	inputSchema	process	module	Load-tim
 src/tools/apollo-review/ApolloReviewTool.tsx	modelInputSchema	process	module	Load-time definition shared by all callers
 src/tools/apollo-review/ApolloReviewTool.tsx	outputSchema	process	module	Load-time definition shared by all callers
 src/tools/aseprite/AsepriteTool.ts	AsepriteTool	process	module	Load-time definition shared by all callers
+src/tools/aseprite/AsepriteTool.ts	LUA_WRITES	process	module	load-time data; no local writer
 src/tools/aseprite/AsepriteTool.ts	OPS	process	module	Load-time list with no local writer
 src/tools/aseprite/AsepriteTool.ts	SHEET_TYPES	process	module	Load-time list with no local writer
 src/tools/aseprite/AsepriteTool.ts	TIMEOUTS	process	module	Load-time table with no local writer
@@ -5056,7 +5124,6 @@ src/tools/crewmate/built-in/mercuryCrewAgent.ts	MERCURY_CREW_AGENT	process	modul
 src/tools/crewmate/built-in/mercuryScoutAgent.ts	MERCURY_SCOUT_AGENT	process	module	Load-time table with no local writer
 src/tools/crewmate/call/schema.ts	inputSchema	process	module	Load-time definition shared by all callers
 src/tools/crewmate/call/schema.ts	outputSchema	process	module	Load-time definition shared by all callers
-src/tools/crewmate/crewmateDoctrine.ts	FIXED_OUTPUT_AGENT_TYPES	process	module	Load-time lookup with no local writer
 src/tools/crewmate/crewmateLifecycle.ts	EMPTY_USAGE	process	module	Load-time table with no local writer
 src/tools/crewmate/crewmateLifecycle.ts	SETTLED_STOP_REASONS	process	module	Load-time lookup with no local writer
 src/tools/crewmate/crewmateLifecycle.ts	WRITE_TOOL_NAMES	process	module	Load-time lookup with no local writer
@@ -5075,8 +5142,10 @@ src/tools/crewmate/loadAgentsDir.ts	clearAgentDefinitionsCache	reset-export
 src/tools/crewmate/loadAgentsDir.ts	definitionsCache	owner	module	Session agent-definition cache refreshed on reload
 src/tools/crewmate/loadAgentsDir.ts	jsonAgentSchema	process	module	Load-time definition shared by all callers
 src/tools/crewmate/loadAgentsDir.ts	toolRuleSchema	process	module	Load-time definition shared by all callers
+src/tools/crewmate/resultFile.ts	STATUSES	process	module	load-time data; no local writer
 src/tools/crewmate/reviewerPolicy.ts	GIT_READ_INSERTS	process	module	Load-time lookup with no local writer
 src/tools/crewmate/rows.tsx	EMPTY_SET	process	module	Load-time lookup with no local writer
+src/tools/crewmate/run/watch.ts	REFUSED_STATUS	process	module	load-time lookup; no local writer
 src/tools/crewmate/run/worktreeReadiness.ts	HOOKS_BEHIND_THE_GATE	process	module	Load-time lookup with no local writer
 src/tools/crewmate/run/worktreeReadiness.ts	holds	owner	module	agent; Map<agentId, Promise<void>> holding agent tool execution until worktree clone completes; deleted when settled or releaseToolHold
 src/tools/crewmate/runCrewmate.ts	executorClaims	call	module	maps active agentId to per-invocation symbol guarding cleanup ownership
@@ -5245,7 +5314,7 @@ src/tools/git/GitTool.ts	inputSchema	process	module	Load-time definition shared 
 src/tools/glob/GlobTool.ts	GlobTool	process	module	Load-time definition shared by all callers
 src/tools/glob/GlobTool.ts	inputSchema	process	module	Load-time definition shared by all callers
 src/tools/glob/GlobTool.ts	outputSchema	process	module	Load-time definition shared by all callers
-src/tools/godot/GodotTool.ts	FILE_MUTATES	process	module	Load-time lookup with no local writer
+src/tools/godot/GodotTool.ts	BRIDGE_FILE_MUTATES	process	module	load-time lookup; no local writer
 src/tools/godot/GodotTool.ts	GodotTool	process	module	Load-time definition shared by all callers
 src/tools/godot/GodotTool.ts	UNREACHABLE_CODES	process	module	Load-time lookup with no local writer
 src/tools/godot/GodotTool.ts	inputSchema	process	module	Load-time definition shared by all callers
@@ -5485,6 +5554,43 @@ src/tools/shell/denyRuleReach.ts	SHELLS	process	module	Load-time lookup with no 
 src/tools/shell/gitPrintedNames.ts	HARMLESS_VARIABLE	process	module	Load-time lookup with no local writer
 src/tools/shell/gitPrintedNames.ts	NAMES_ONLY	process	module	Load-time list with no local writer
 src/tools/shell/gitPrintedNames.ts	VALUED	process	module	Load-time lookup with no local writer
+src/tools/shell/leaseTargets.ts	FIND_FILES	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	FIND_PRINTS	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	FIND_RUNS	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	GIT_ASKED_EXACTLY	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	GIT_CHECKOUT_WRITERS	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	GIT_FEEDS	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	GIT_MERGE_VALUED	process	module	load-time data; no local writer
+src/tools/shell/leaseTargets.ts	GIT_NEW_BRANCH	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	GIT_PATCHERS	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	GIT_PATCH_READERS	process	module	load-time data; no local writer
+src/tools/shell/leaseTargets.ts	GIT_PATCH_VALUED	process	module	load-time data; no local writer
+src/tools/shell/leaseTargets.ts	GIT_PLACES	process	module	load-time data; no local writer
+src/tools/shell/leaseTargets.ts	GIT_RESUMERS	process	module	load-time data; no local writer
+src/tools/shell/leaseTargets.ts	GIT_STANDS_STILL	process	module	load-time data; no local writer
+src/tools/shell/leaseTargets.ts	GIT_VALUED	process	module	load-time data; no local writer
+src/tools/shell/leaseTargets.ts	GIT_VALUE_OPTIONS	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	INCOMING	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	MAKERS	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	MAKER_VALUED	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	MOVERS	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	NAMED_ONLY	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	PATCH_FLAGS	process	module	load-time data; no local writer
+src/tools/shell/leaseTargets.ts	PLACERS	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	PRINTERS	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	READS_ALL	process	module	load-time data; no local writer
+src/tools/shell/leaseTargets.ts	READ_FORMS	process	module	load-time data; no local writer
+src/tools/shell/leaseTargets.ts	RUNNERS	process	module	load-time data; no local writer
+src/tools/shell/leaseTargets.ts	STASH_RESTORERS	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	STASH_SAVERS	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	TAR_VALUED	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	WHOLE_REPOSITORY	process	module	load-time data; no local writer
+src/tools/shell/leaseTargets.ts	WRITE_REDIRECTS	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	XARGS_VALUED	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	ZIP_LISTS	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	ZIP_LOGGED	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	ZIP_PLACED	process	module	load-time lookup; no local writer
+src/tools/shell/leaseTargets.ts	ZIP_VALUED	process	module	load-time lookup; no local writer
 src/tools/shell/maxOutputChars.ts	maxOutputCharsField	process	module	Load-time definition shared by all callers
 src/tools/shell/modeValidation.ts	IMPLEMENT_MODE_COMMANDS	process	module	Load-time lookup with no local writer
 src/tools/shell/pathValidation.ts	ARGV_WRAPPERS	process	module	Load-time lookup with no local writer
@@ -5564,6 +5670,8 @@ src/tools/structured-output/StructuredOutputTool.ts	StructuredOutputTool	process
 src/tools/structured-output/StructuredOutputTool.ts	inputSchema	process	module	Load-time definition shared by all callers
 src/tools/structured-output/StructuredOutputTool.ts	outputSchema	process	module	Load-time definition shared by all callers
 src/tools/structured-output/StructuredOutputTool.ts	schemaBoundCache	process	module	WeakMap memo compiling JSON schema object into validated Tool wrapper
+src/tools/structured-output/crewmateOutcome.ts	CREWMATE_OUTCOME_SCHEMA	process	module	load-time data; no local writer
+src/tools/structured-output/crewmateOutcome.ts	OUTCOMES	process	module	load-time data; no local writer
 src/tools/task-create/TaskCreateTool.ts	TaskCreateTool	process	module	Load-time definition shared by all callers
 src/tools/task-create/TaskCreateTool.ts	inputSchema	process	module	Load-time definition shared by all callers
 src/tools/task-create/TaskCreateTool.ts	outputSchema	process	module	Load-time definition shared by all callers
