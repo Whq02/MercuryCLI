@@ -186,14 +186,15 @@ try {
     ['the suite runner under that lease, by name', 'sh proofs/run-all.sh'],
     ['a test file under that lease, handed to a test runner', 'node --test proofs/ledger.test.mjs'],
   ]
-  for (const [what, command] of RUNS) {
-    const own = await proofsLane.call('Bash', { command })
-    if (own.isError || !own.text.includes('PROOF-RAN')) {
-      console.log(`  [SKIP] ${what}: the command does not run on this machine even for the lease's holder — ${own.text.slice(0, 160).replace(/\n/g, ' ')}`)
-      continue
+  if (Bun.which('node') === null) {
+    console.log('  [SKIP] running another lane\'s proof: node is not on PATH on this machine')
+  } else {
+    for (const [what, command] of RUNS) {
+      const own = await proofsLane.call('Bash', { command })
+      check(`${what}: runs for its own lease holder`, !own.isError && own.text.includes('PROOF-RAN'), `it read: ${JSON.stringify(own.text.slice(0, 300))}; the command: ${command}`)
+      const result = await carrier.lane.call('Bash', { command })
+      check(`${what}: runs for a strict lane that does not hold it`, !result.isError && result.text.includes('PROOF-RAN'), `it read: ${JSON.stringify(result.text.slice(0, 300))}; the command: ${command}`)
     }
-    const result = await carrier.lane.call('Bash', { command })
-    check(`${what}: runs for a strict lane that does not hold it`, !result.isError && result.text.includes('PROOF-RAN'), `it read: ${JSON.stringify(result.text.slice(0, 300))}; the command: ${command}`)
   }
   const STAYS: Array<[string, string, string]> = [
     ['text typed into the command that writes a leased path', `node -e "require('node:fs').writeFileSync('proofs/prove-ledger.mjs', 'x')"`, 'proofs/prove-ledger.mjs'],
