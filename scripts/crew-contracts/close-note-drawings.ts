@@ -226,6 +226,26 @@ async function nested(variant: Variant, transcript: boolean): Promise<Drawing> {
   return drawn(30, await renderToString(h(AppStateProvider, { initialState: getDefaultAppState(), children: h(ThemeProvider, null, node) }), W))
 }
 
+function walked(place: 'running' | 'transcript' | 'settled'): number {
+  const agentId = nextId()
+  let reads = 0
+  const progress = stamped(agentId, YIELDED.outcome!.rows).slice(1).map((message, n) => {
+    const data = { type: 'agent_progress', message, prompt: BRIEF, agentId, outcomeDrawing: 'note' }
+    const row = { type: 'progress', uuid: `10000000-0000-4000-8000-${String(serial * 100 + n).padStart(12, '0')}`, timestamp: '2026-06-19T12:00:00.000Z', toolUseID: 'launch-1', parentToolUseID: 'launch-1' }
+    if (n !== 1) return { ...row, data }
+    return Object.defineProperty(row, 'data', {
+      enumerable: true,
+      get: () => {
+        reads++
+        return data
+      },
+    })
+  })
+  if (place === 'running') rows.renderToolUseProgressMessage(progress, { tools, verbose: false, terminalSize: { columns: W, rows: 30 }, inProgressToolCallCount: 1, isTranscriptMode: false, toolUseID: 'launch-1' })
+  else rows.renderToolResultMessage({ status: 'completed', prompt: BRIEF, agentId, content: [{ type: 'text', text: PROSE }], totalToolUseCount: 1, totalDurationMs: 1200, totalTokens: 0 }, progress, { tools, verbose: false, isTranscriptMode: place === 'transcript' })
+  return reads
+}
+
 const places: Record<string, Drawing> = {}
 const tallies: Record<string, { tracker: number; launch: number }> = {}
 const given: Record<string, Note> = {}
@@ -249,7 +269,8 @@ try {
 } finally {
   releaseFocusedSessionConnector()
 }
-writeFileSync(OUT, JSON.stringify({ places, tallies, given }, null, 1) + '\n')
+const walks = { running: walked('running'), transcript: walked('transcript'), settled: walked('settled') }
+writeFileSync(OUT, JSON.stringify({ places, tallies, given, walks }, null, 1) + '\n')
 for (const [name, drawing] of Object.entries(places)) {
   console.log(`\n── ${name}`)
   drawing.lines.forEach((line, y) => {
@@ -259,4 +280,5 @@ for (const [name, drawing] of Object.entries(places)) {
   console.log(`  inks: ${drawing.inks.map((key, n) => `${LETTERS[n]}=${key}`).join(' · ')}`)
 }
 console.log(`\ntallies: ${JSON.stringify(tallies)}`)
+console.log(`walks: ${JSON.stringify(walks)}`)
 process.exit(0)
