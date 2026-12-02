@@ -341,14 +341,21 @@ export async function grantLaunchLeases(agentId: string, launch: { root: string;
   const holder = projectLeaseHolder(agentId)
   if (launch.seat) holder.seat = launch.seat
   const lifetime = crewmateLifetimes.get(crewmateKey(holder))
-  if (lifetime === undefined || lifetime.ended) throw new Error(`agent ${agentId} has no open lease lifetime: beginCrewmateProjectLeases comes first`)
+  if (lifetime === undefined) throw new Error(`agent ${agentId} has no lease lifetime: beginCrewmateProjectLeases comes first`)
   const wanted = launch.leases ?? []
   const strict = launch.strict_leases ?? wanted.length > 0
+  if (lifetime.ended) return { ok: true, strict, leases: [] }
   if (wanted.length === 0) {
     lifetime.strict = strict
     return { ok: true, strict, leases: [] }
   }
-  const taken = await takeProjectLeases(launch.root, wanted, holder)
+  let taken: ProjectLeaseTakeResult
+  try {
+    taken = await takeProjectLeases(launch.root, wanted, holder)
+  } catch (error) {
+    if (lifetime.ended) return { ok: true, strict, leases: [] }
+    throw error
+  }
   if (!taken.ok) {
     const seat = taken.conflict.holder.seat
     return { ok: false, conflict: taken.conflict, message: `the launch's leases were not granted: ${taken.message}${seat ? `, seated as ${seat}` : ''}. Launch with other paths, or have that holder release them or hand them over (lease_release, lease_transfer)` }
