@@ -54,6 +54,7 @@ export type TurnParams = {
   skipCacheWrite?: boolean
   deps?: TurnLoopDeps
   settledAnswer?: (response: readonly AssistantMessage[], results: readonly Message[]) => string | undefined
+  answerStands?: () => boolean
 }
 
 export async function* runEventCore(
