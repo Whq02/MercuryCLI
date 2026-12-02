@@ -176,6 +176,7 @@ export function settleToolChoice<Wire>(args: {
   const rule = ROAD_TOOL_RULES[route]
   if (ask === undefined || ask.type === 'auto') return shapes.auto
   if (ask.type === 'none') return rule.none ? shapes.none : shapes.auto
+  if (ask.type !== 'tool' || typeof ask.name !== 'string' || ask.name === '') return shapes.auto
   const named: NamedToolRule = cannotCarry !== undefined ? cannot(cannotCarry) : rule.named(facts)
   if (!named.can) {
     report?.({ forced: false, route, why: named.why })
