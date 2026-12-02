@@ -12,7 +12,7 @@ import { getTokenCountFromUsage } from '../../engine/context-window/tokenUsage.j
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../../tools/kit/names/structuredOutput.js'
 import { crewmateOutcomeOf } from '../../tools/structured-output/crewmateOutcome.js'
-import { ownWordsOn, repairTurnAfter, sendsOn, yieldAnswerOf } from '../../tools/crewmate/structuredResult.js'
+import { ownWordsOn, repairTurnAfter, yieldAnswerOf } from '../../tools/crewmate/structuredResult.js'
 import type { ContractSource, OutcomeDrawing } from '../../tools/structured-output/contract.js'
 import { ONE_SHOT_BUILTIN_AGENT_TYPES } from '../../tools/kit/names/crewmate.js'
 import { changeTransactionEnabled } from '../../tools/engines/change-transaction/contracts.js'
@@ -207,8 +207,9 @@ export async function readCrewmateTranscript(
   let response: ResponseView | null = null
 
   for (const e of entries) {
-    if (sendsOn(e)) wrote = false
+    const opened = repairing
     repairing = repairTurnAfter(repairing, e)
+    if (repairing && !opened) wrote = response !== null && response.texts.length > 0
     const msg = e.message
     const content = msg?.content
     if (e.type === 'user') {
@@ -323,10 +324,7 @@ export async function readCrewmateTranscript(
             response.texts.push(t)
             if (ownWordsOn(model, block)) response.own = true
           }
-          if (!apiError && !repairing) {
-            finalText = t
-            wrote = true
-          }
+          if (!apiError && !repairing) finalText = t
         }
       }
     }

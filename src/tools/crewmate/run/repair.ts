@@ -47,6 +47,17 @@ function seatHoldsWait(agentId: AgentId): boolean {
   return swarmStore(false)?.seats().find(seat => seat.agent === agentId)?.wait !== undefined
 }
 
+function repairOwedTo(args: { agentId: AgentId; contract: StructuredContract; rows: readonly Message[]; swarm: boolean }): ReturnType<typeof repairOwed> {
+  return repairOwed({ contract: args.contract, rows: args.rows, parked: args.swarm && seatHoldsWait(args.agentId) })
+}
+
+export function repairAskOwed(args: { agentId: AgentId; rows: readonly Message[]; retriedRefusals: ReadonlySet<string>; model: string; contract: StructuredContract | undefined; swarm: boolean }): boolean {
+  const { contract } = args
+  if (contract === undefined) return false
+  const lastAssistant = args.rows.findLast(row => row.type === 'assistant')
+  return refusalRetryRowOf(lastAssistant, args.retriedRefusals, args.model) === null && repairOwedTo({ agentId: args.agentId, contract, rows: args.rows, swarm: args.swarm }) !== null
+}
+
 export function followUpRowOf(args: {
   agentId: AgentId
   lastAssistant: Message | undefined
@@ -66,7 +77,7 @@ export function followUpRowOf(args: {
     return retry.row
   }
   if (contract === undefined) return null
-  const owed = repairOwed({ contract, rows: args.runRows, parked: args.swarm && seatHoldsWait(agentId) })
+  const owed = repairOwedTo({ agentId, contract, rows: args.runRows, swarm: args.swarm })
   if (owed === null) return null
   repair.turns = owed.repairTurns + 1
   if (repair.turns >= REPAIR_TURNS) {

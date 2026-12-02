@@ -122,10 +122,6 @@ export function yieldAnswerOf(said: { texts: readonly string[]; own: boolean; su
   return said.summary === '' ? [] : [...said.texts, said.summary]
 }
 
-export function ownTextOf(message: AssistantMessage): string {
-  return message.roadNote === true ? '' : extractTextContent(message.message.content, '\n').trim()
-}
-
 function summaryOf(contract: Pick<StructuredContract, 'source'>, input: unknown): string {
   return contract.source === 'built-in' ? (crewmateOutcomeOf(input)?.summary.trim() ?? '') : ''
 }
@@ -143,30 +139,55 @@ function yieldOf(response: readonly Message[], results: readonly Message[], cont
   return { road, summary, answer: yieldAnswerOf({ texts: texts.map(block => block.text), own: texts.some(block => road.ownWords(block)), summary }) }
 }
 
-type RunWords = { repairing(): boolean; wrote(): boolean; heard(words: string): void }
+type RunRows = { rows(): readonly Message[]; repairOwed(rows: readonly Message[]): boolean }
 
-export function settledAnswerField(contract: Pick<StructuredContract, 'source'> | undefined, model: string, run?: RunWords): { settledAnswer?: (response: readonly Message[], results: readonly Message[]) => string | undefined; answerStands?: () => boolean } {
-  if (contract === undefined) return {}
-  const repairing = (): boolean => run?.repairing() === true
+export function settledAnswerField(
+  contract: Pick<StructuredContract, 'source'> | undefined,
+  model: string,
+  run?: RunRows,
+): {
+  settledAnswer?: (response: readonly Message[], results: readonly Message[]) => string | null | undefined
+  repliedAnswer: (response: readonly Message[], results: readonly Message[]) => string | null
+} {
+  const rowsWith = (response: readonly Message[], results: readonly Message[]): Message[] => {
+    const known = run?.rows() ?? []
+    const seen = new Set(known.map(row => row.uuid))
+    return [...known, ...[...response, ...results].filter(row => !seen.has(row.uuid))]
+  }
+  const stands = (rows: readonly Message[]): { repairing: boolean; wordless: boolean } => ({
+    repairing: stretchOf(rows).some(isRepairRow),
+    wordless: !reportParts(rows, contract, model, true).worded,
+  })
+  const repliedAnswer = (response: readonly Message[], results: readonly Message[]): string | null => {
+    const rows = rowsWith(response, results)
+    const { repairing, wordless } = stands(rows)
+    const owed = run?.repairOwed(rows) === true
+    const asks = repairing ? wordless && !owed : !(wordless && owed)
+    return asks ? answerOf(rows, contract, model) : null
+  }
+  if (contract === undefined) return { repliedAnswer }
   return {
-    answerStands: repairing,
+    repliedAnswer,
     settledAnswer: (response, results) => {
       const found = yieldOf(response, results, contract, model)
       if (found === null || !found.road.settlesOnCall()) return undefined
-      const words = repairing() ? (run!.wrote() ? '' : found.summary) : found.answer.join('\n')
-      if (words !== '') run?.heard(words)
-      return words !== '' || repairing() ? words : undefined
+      const rows = rowsWith(response, results)
+      const { repairing, wordless } = stands(rows)
+      if (!repairing) return found.answer.length > 0 ? answerOf(rows, contract, model) : undefined
+      return wordless ? answerOf(rows, contract, model) : null
     },
   }
 }
 
-function saidIn(message: Message): string[] {
-  return message.type === 'assistant' && Array.isArray(message.message.content)
-    ? message.message.content.flatMap(block => (block.type === 'text' && block.text.trim() !== '' ? [block.text] : []))
-    : []
+type Said = { text: string; road: boolean }
+
+function saidIn(message: Message): Said[] {
+  if (message.type !== 'assistant' || !Array.isArray(message.message.content)) return []
+  const road = message.roadNote === true
+  return message.message.content.flatMap(block => (block.type === 'text' && block.text.trim() !== '' ? [{ text: block.text, road }] : []))
 }
 
-function yieldReplyText(messages: readonly Message[]): string[] {
+function yieldReplyText(messages: readonly Message[]): Said[] {
   const responses = responsesOf(messages)
   if (responses.length < 2 || responses[responses.length - 1]!.some(callsATool)) return []
   const carrier = responses[responses.length - 2]!
@@ -180,7 +201,7 @@ function yieldReplyText(messages: readonly Message[]): string[] {
   return carries ? carrier.flatMap(saidIn) : []
 }
 
-function narrationOf(messages: readonly Message[]): string[] {
+function narrationOf(messages: readonly Message[]): Said[] {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]!
     if (message.type !== 'assistant' || isSyntheticApiErrorMessage(message)) continue
@@ -190,27 +211,44 @@ function narrationOf(messages: readonly Message[]): string[] {
   return []
 }
 
-export function reportOf(messages: readonly Message[], contract: Pick<StructuredContract, 'source'> | undefined, model: string, completed = true): { blocks: string[]; narrated: boolean; final: Message[] } {
-  const turn = messages.slice(messages.findLastIndex(sendsOn) + 1)
+function stretchOf(messages: readonly Message[]): Message[] {
+  return messages.slice(messages.findLastIndex(sendsOn) + 1)
+}
+
+function reportParts(messages: readonly Message[], contract: Pick<StructuredContract, 'source'> | undefined, model: string, completed: boolean): { said: Said[]; narrated: boolean; final: Message[]; worded: boolean } {
+  const turn = stretchOf(messages)
   const own = withoutRepairTurns(turn)
   const final = completed ? (responsesOf(own).at(-1) ?? []) : []
   const found = contract !== undefined && final.length > 0 ? yieldOf(final, own, contract, model) : null
-  let blocks = found !== null && found.answer.length > 0 ? found.answer : final.flatMap(saidIn)
-  let narrated = false
-  if (blocks.length === 0) {
-    blocks = narrationOf(own)
-    narrated = blocks.length > 0
-  }
-  if (completed) blocks = [...yieldReplyText(own).filter(text => !blocks.includes(text)), ...blocks]
-  if (blocks.length === 0 && contract?.source === 'built-in') {
-    const summary = crewmateOutcomeOf(settleStructuredYield(turn).data)?.summary.trim() ?? ''
-    if (summary !== '') blocks = [summary]
-  }
-  if (blocks.length === 0) {
-    blocks = narrationOf(withoutRepairTurns(messages))
-    narrated = blocks.length > 0
-  }
-  return { blocks, narrated, final }
+  const last = found !== null && found.answer.length > 0 ? found.answer.map(text => ({ text, road: false })) : final.flatMap(saidIn)
+  const carried = completed ? yieldReplyText(own) : []
+  const written = [...carried.filter(part => !last.some(kept => kept.text === part.text)), ...last]
+  const worded = written.some(part => !part.road)
+  const promoted = last.length === 0 && carried.length > 0
+  if (worded) return { said: written, narrated: promoted, final, worded }
+  const narration = narrationOf(own)
+  if (!completed && narration.length > 0) return { said: narration, narrated: true, final, worded }
+  const summary = contract?.source === 'built-in' ? (crewmateOutcomeOf(settleStructuredYield(turn).data)?.summary.trim() ?? '') : ''
+  if (summary !== '') return { said: [{ text: summary, road: false }], narrated: false, final, worded }
+  if (written.length > 0) return { said: written, narrated: promoted, final, worded }
+  const earlier = narration.length > 0 ? narration : narrationOf(withoutRepairTurns(messages))
+  return { said: earlier, narrated: earlier.length > 0, final, worded }
+}
+
+export function reportOf(messages: readonly Message[], contract: Pick<StructuredContract, 'source'> | undefined, model: string, completed = true): { blocks: string[]; narrated: boolean; final: Message[] } {
+  const report = reportParts(messages, contract, model, completed)
+  return { blocks: report.said.map(part => part.text), narrated: report.narrated, final: report.final }
+}
+
+export function answerOf(messages: readonly Message[], contract: Pick<StructuredContract, 'source'> | undefined, model: string, completed = true): string {
+  const ending = withoutRepairTurns(stretchOf(messages)).findLast(message => message.type === 'assistant')
+  const failed = ending !== undefined && isSyntheticApiErrorMessage(ending) ? extractTextContent(ending.message.content, '\n').trim() : ''
+  if (failed !== '') return failed
+  return reportParts(messages, contract, model, completed)
+    .said.filter(part => !part.road)
+    .map(part => part.text)
+    .join('\n')
+    .trim()
 }
 
 export function saidTextOf(messages: readonly Message[], contract: Pick<StructuredContract, 'source'> | undefined, model: string): string {
@@ -238,7 +276,7 @@ function isRepairRow(row: TurnRow): boolean {
   return row.type === 'user' && row.isMeta === true && isRepairText(wordsOf(row.message?.content))
 }
 
-export function sendsOn(row: TurnRow): boolean {
+function sendsOn(row: TurnRow): boolean {
   if (row.type === 'attachment') {
     const attached = row.attachment
     return attached?.type === 'queued_command' || (attached?.type === 'hook' && attached.outcome === 'block' && attached.event === 'turn.answer')

@@ -48,8 +48,8 @@ import { createChildAbortController } from '../../platform/async/abortController
 import { AbortError, errorMessage } from '../../platform/errors/errors.js'
 import { createUserMessage } from '../../engine/messages/messages.js'
 import { isFoldBoundaryMessage } from '../../engine/message-shapes/systemMessages.js'
-import { followUpRowOf, publishCrewmateResult, strictToolField, type RepairLedger } from './run/repair.js'
-import { ownTextOf, repairTurnAfter, sendsOn, settledAnswerField } from './structuredResult.js'
+import { followUpRowOf, publishCrewmateResult, repairAskOwed, strictToolField, type RepairLedger } from './run/repair.js'
+import { answerOf, settledAnswerField } from './structuredResult.js'
 import type { StructuredContract } from '../structured-output/contract.js'
 import { getCrewmateModel } from '../../models/catalogue/crewmateModel.js'
 import { readCatalogueIfPending } from '../../models/roads/catalogueOnDemand.js'
@@ -758,17 +758,16 @@ export async function* runCrewmate(
   const crewmateRun: {
     usage: typeof EMPTY_USAGE
     steps: number
-    answer: string | undefined
     endedBy: OutcomeStatus
     reason: string | undefined
   } = {
     usage: { ...EMPTY_USAGE },
     steps: 0,
-    answer: undefined,
     endedBy: 'completed',
     reason: undefined,
   }
   const runRows: Message[] = []
+  const turnRows: Message[] = []
   const repair: RepairLedger = { turns: 0 }
   const strict: Awaited<ReturnType<typeof strictToolField>> = {}
   let deadlineTimer: ReturnType<typeof setTimeout> | null = null
@@ -848,15 +847,6 @@ export async function* runCrewmate(
     const brandedSystemPrompt = asSystemPrompt(systemPrompt)
     const retriedRefusals = new Set<string>()
     let stoppedEarly = false
-    const turnWords = { repairing: preparedMessages.reduce(repairTurnAfter, false), wrote: false }
-    const stepWords = (row: Message): void => {
-      if (sendsOn(row)) turnWords.wrote = false
-      turnWords.repairing = repairTurnAfter(turnWords.repairing, row)
-    }
-    const heard = (said: string): void => {
-      crewmateRun.answer = said
-      turnWords.wrote = true
-    }
 
     for (;;) {
       const turnParams: TurnParams = {
@@ -869,13 +859,15 @@ export async function* runCrewmate(
         querySource,
         ...(effectiveMaxTurns !== undefined ? { maxTurns: effectiveMaxTurns } : {}),
         deps: wrappedDeps,
-        ...settledAnswerField(params.structuredOutputSpec, resolvedAgentModel, { repairing: () => turnWords.repairing, wrote: () => turnWords.wrote, heard }),
+        ...settledAnswerField(params.structuredOutputSpec, resolvedAgentModel, {
+          rows: () => [...runRows, ...turnRows],
+          repairOwed: rows => repairAskOwed({ agentId, rows, retriedRefusals, model: resolvedAgentModel, contract: params.structuredOutputSpec, swarm }),
+        }),
       }
       const turnStream = toolUseContext.startTurn(turnParams)
       const settled = settledSidechainMessages(turnStream, observeProgress)
       let lastAssistant: Message | undefined
       const conversationRows: Message[] = [...currentMessages]
-      const before = conversationRows.length
       try {
         for await (const raw of settled) {
           if (raw.type === 'stream_event' || raw.type === 'stream_request_start' || raw.type === 'tombstone') continue
@@ -883,7 +875,7 @@ export async function* runCrewmate(
           if (message.type === 'attachment') {
             lastRecordedUuid = await landCrewmateTranscriptRows([message], agentId, lastRecordedUuid)
             conversationRows.push(message)
-            stepWords(message)
+            turnRows.push(message)
             yield message
             if (message.attachment.type === 'max_turns_reached' || message.attachment.type === 'loop_stopped') {
               if (message.attachment.type === 'max_turns_reached') {
@@ -902,20 +894,18 @@ export async function* runCrewmate(
           lastRecordedUuid = await landCrewmateTranscriptRows([message], agentId, lastRecordedUuid)
           if (message.type !== 'progress') {
             conversationRows.push(message)
-            stepWords(message)
+            turnRows.push(message)
           }
           if (message.type === 'assistant') {
             lastAssistant = message
             recordAssistantStats(crewmateRun, message)
-            const said = ownTextOf(message)
-            if (said !== '' && !turnWords.repairing) heard(said)
           }
           yield message
         }
       } finally {
         await settled.return(undefined).catch(passedOver)
       }
-      runRows.push(...conversationRows.slice(before))
+      runRows.push(...turnRows.splice(0))
 
       if (stoppedEarly || run.watchdog.fired || run.throttled !== null || abortController.signal.aborted) break
 
@@ -923,7 +913,6 @@ export async function* runCrewmate(
       if (followUp === null) break
       lastRecordedUuid = await landCrewmateTranscriptRows([followUp], agentId, lastRecordedUuid)
       runRows.push(followUp)
-      stepWords(followUp)
       yield followUp
       currentMessages = [...historyFromLatestFoldBoundary(conversationRows), followUp]
     }
@@ -973,6 +962,7 @@ export async function* runCrewmate(
       resolvedAgentModel,
       contract: params.structuredOutputSpec,
       runRows,
+      turnRows,
       repair,
       strictTool: strict.strictTool,
     })
@@ -999,7 +989,6 @@ async function teardownCrewmateRun(args: {
   crewmateRun: {
     usage: typeof EMPTY_USAGE
     steps: number
-    answer: string | undefined
     endedBy: OutcomeStatus
     reason: string | undefined
   }
@@ -1021,6 +1010,7 @@ async function teardownCrewmateRun(args: {
   resolvedAgentModel: string
   contract: StructuredContract | undefined
   runRows: readonly Message[]
+  turnRows: readonly Message[]
   repair: RepairLedger
   strictTool: Awaited<ReturnType<typeof strictToolField>>['strictTool']
 }): Promise<void> {
@@ -1049,6 +1039,7 @@ async function teardownCrewmateRun(args: {
   await fireCrewmateEndOf({
     abortController,
     crewmateRun,
+    answer: answerOf([...args.runRows, ...args.turnRows], args.contract, args.resolvedAgentModel, ended === 'completed'),
     ended,
     startedAt,
     hookScope,

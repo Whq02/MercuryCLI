@@ -53,8 +53,8 @@ export type TurnParams = {
   maxTurns?: number
   skipCacheWrite?: boolean
   deps?: TurnLoopDeps
-  settledAnswer?: (response: readonly AssistantMessage[], results: readonly Message[]) => string | undefined
-  answerStands?: () => boolean
+  settledAnswer?: (response: readonly AssistantMessage[], results: readonly Message[]) => string | null | undefined
+  repliedAnswer?: (response: readonly AssistantMessage[], results: readonly Message[]) => string | null
 }
 
 export async function* runEventCore(

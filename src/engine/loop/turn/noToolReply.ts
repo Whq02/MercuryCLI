@@ -256,7 +256,7 @@ export type NoToolReading = {
   reasoningOnly: ReasoningOnlyTurn | null
   emptyKind: EmptyReplyKind | undefined
   silentAlone: boolean
-  said?: string
+  said?: string | null
 }
 
 export type NoToolRule = (run: RunCtx, iter: IterationState, reply: NoToolReading) => AsyncGenerator<RunEvent, SettledDecision | undefined>
@@ -738,6 +738,7 @@ async function* stopHooks(run: RunCtx, iter: IterationState, reply: NoToolReadin
   const { emit, querySource, systemPrompt, userContext, systemContext } = run
   const { toolUseContext, messagesForRequest, tracking, overflowEpisode, assistantMessages } = iter
   const { streamFaultRecoveryCount, toolCallRefusalRecoveryCount, stopHookActive, turnCount } = iter.state
+  const said = reply.said !== undefined ? reply.said : run.params.repliedAnswer?.(assistantMessages, iter.toolResults)
   const stopHookResult = yield* runStopHookGate(
     handleStopHooks(
       messagesForRequest,
@@ -748,7 +749,7 @@ async function* stopHooks(run: RunCtx, iter: IterationState, reply: NoToolReadin
       toolUseContext,
       querySource,
       stopHookActive,
-      reply.said !== undefined ? { said: reply.said, results: iter.toolResults } : run.params.answerStands?.() === true ? { said: '', results: iter.toolResults } : undefined,
+      said !== undefined ? { said, results: iter.toolResults } : undefined,
     ),
     emit,
   )
@@ -905,7 +906,7 @@ export const NO_TOOL_RULES: ReadonlyArray<{ name: string; decide: NoToolRule }> 
 
 const YIELD_RULES: readonly NoToolRule[] = [stopHooks, checkpointSettleGuard, queuedMessage]
 
-export async function* yieldStands(run: RunCtx, iter: IterationState, said: string): AsyncGenerator<RunEvent, SettledDecision> {
+export async function* yieldStands(run: RunCtx, iter: IterationState, said: string | null): AsyncGenerator<RunEvent, SettledDecision> {
   const reply: NoToolReading = { lastMessage: iter.assistantMessages.at(-1), chant: null, reasoningOnly: null, emptyKind: undefined, silentAlone: false, said }
   for (const decide of YIELD_RULES) {
     const decision = yield* decide(run, iter, reply)
