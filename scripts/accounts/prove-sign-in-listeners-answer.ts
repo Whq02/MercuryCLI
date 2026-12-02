@@ -48,7 +48,7 @@ const PROFILE = {
   organization: { uuid: 'organization-fixture', organization_type: 'claude_max', rate_limit_tier: 'default_claude_max_5x', billing_type: 'stripe_subscription', subscription_created_at: '2025-01-01T00:00:00Z' },
 }
 type Gate = { started: Promise<boolean>; release: () => void }
-const endpoint = { refuses: false, asked: 0, gate: null as null | { begun: () => void; released: Promise<void> } }
+const endpoint = { refuses: false, empty: false, asked: 0, gate: null as null | { begun: () => void; released: Promise<void> } }
 function hold(): Gate {
   let begun!: () => void
   let release!: () => void
@@ -72,6 +72,7 @@ const provider = Bun.serve({
       gate.begun()
       await gate.released
     }
+    if (endpoint.empty) return Response.json({})
     return endpoint.refuses ? Response.json({ error: 'invalid_grant', error_description: 'the code was not accepted' }, { status: 400 }) : Response.json(GRANTS[path])
   },
 })
@@ -223,6 +224,17 @@ for (const road of roads) {
     }
     if (road.name === 'OpenAI') check("OpenAI's page for a refused code is the owner's page byte for byte", refused.body === design('exchange-failed'))
     check('once its last page is read the listener is gone', await gone(attempt))
+    road.forget()
+  }
+
+  {
+    const attempt = await road.begin()
+    endpoint.empty = true
+    const tab = await visitAsTab(genuine(attempt, 'empty-code'))
+    endpoint.empty = false
+    const ended = road.retries ? attempt.outcome.said === 'waiting' : (await until(() => attempt.outcome.said !== 'waiting')) && attempt.outcome.said !== 'signed in'
+    check('a 2xx answer with no token in it is shown as a failed sign-in, never as connected, and nothing is stored', tab.status === 400 && titleOf(tab) === `Sign-in failed - ${road.name} - Mercury` && !/Connected|is connected/.test(wordsOf(tab)) && !road.stored() && ended && ours(tab, attempt).length === 0, `${tab.status} ${titleOf(tab)} | ${attempt.outcome.said} | ${ours(tab, attempt).join('; ')}`)
+    attempt.cancel()
     road.forget()
   }
 
