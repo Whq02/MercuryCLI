@@ -83,6 +83,7 @@ const MASKS: Array<[string | null, (typeof FIELDS)[number], RegExp, string]> = [
   ['seats', 'evidence', /([\d.]+) GB available/, 'the free memory of this machine at that second'],
   ['seats', 'evidence', /^(\d+) · /, 'the seats that memory allows at that second'],
   ['seats', 'evidence', /reading: (\d+) seats/, 'the seats that memory allows at that second'],
+  ['seats', 'evidence', /(\d+) delegated lanes? for the crew/, 'the lanes that memory allows at that second'],
   ['mercury-processes', 'evidence', /^([\s\S]*)$/, 'the other Mercury processes on this machine'],
   ['mercury-processes', 'detail', /^([\s\S]*)$/, 'the other Mercury processes on this machine'],
   ['js-debugger', 'evidence', /127\.0\.0\.1:(\d+)/, 'the port the operating system handed out'],
