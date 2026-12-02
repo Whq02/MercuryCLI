@@ -94,12 +94,10 @@ function hasProgressMessage(
   return Boolean(data && data.message)
 }
 
-function messagesOf(progressMessages: readonly ProgressMessage[]): Array<{
-  progress: ProgressMessage
-  data: CrewmateProgressDataWithMessage
-}> {
-  const rows: Array<{ progress: ProgressMessage; data: CrewmateProgressDataWithMessage }> =
-    []
+type ProgressRow = { progress: ProgressMessage; data: CrewmateProgressDataWithMessage }
+
+function messagesOf(progressMessages: readonly ProgressMessage[]): ProgressRow[] {
+  const rows: ProgressRow[] = []
   for (const progress of progressMessages) {
     const data = (progress as { data?: CrewmateProgressData }).data
     if (!hasProgressMessage(data)) continue
@@ -111,10 +109,15 @@ function messagesOf(progressMessages: readonly ProgressMessage[]): Array<{
   })
 }
 
-function displayRows(progressMessages: readonly ProgressMessage[]) {
-  return messagesOf(progressMessages).filter(
-    row => row.data.message!.type !== 'user',
-  )
+function displayRowsOf(rows: readonly ProgressRow[]): ProgressRow[] {
+  return rows.filter(row => row.data.message.type !== 'user')
+}
+
+function hiddenToolUsesIn(display: readonly ProgressRow[]): number {
+  if (display.length <= VISIBLE_TAIL) return 0
+  return display
+    .slice(0, display.length - VISIBLE_TAIL)
+    .filter(row => hasToolUseBlock(row.data.message)).length
 }
 
 function latestTokenTotal(
@@ -254,11 +257,7 @@ export function hiddenCrewmateToolUses(
   tools: Tools,
 ): number {
   void tools
-  const rows = displayRows(progressMessages)
-  if (rows.length <= VISIBLE_TAIL) return 0
-  return rows
-    .slice(0, rows.length - VISIBLE_TAIL)
-    .filter(row => hasToolUseBlock(row.data.message)).length
+  return hiddenToolUsesIn(displayRowsOf(messagesOf(progressMessages)))
 }
 
 const VISIBLE_TAIL = 3
@@ -311,12 +310,10 @@ export function renderToolUseProgressMessage(
     )
   }
 
-  const allDisplay = displayRows(progressMessages)
+  const allDisplay = displayRowsOf(allMessages)
   const showAll = Boolean(options.isTranscriptMode || options.verbose)
   const visible = showAll ? allDisplay : allDisplay.slice(-VISIBLE_TAIL)
-  const hiddenToolUseCount = showAll
-    ? 0
-    : hiddenCrewmateToolUses(progressMessages, options.tools)
+  const hiddenToolUseCount = showAll ? 0 : hiddenToolUsesIn(allDisplay)
 
   if (visible.length === 0) {
     return (
@@ -444,10 +441,8 @@ export function renderToolResultMessage(
     typeof data.prompt === 'string' && data.prompt !== ''
       ? data.prompt
       : firstProgressPrompt(progressMessages)
-  const allMessages = messagesOf(progressMessages)
-  const transcriptRows = options.isTranscriptMode
-    ? displayRows(progressMessages)
-    : []
+  const allMessages = options.isTranscriptMode ? messagesOf(progressMessages) : []
+  const transcriptRows = displayRowsOf(allMessages)
   const transcriptLookups =
     transcriptRows.length > 0
       ? buildNestedLookups(
