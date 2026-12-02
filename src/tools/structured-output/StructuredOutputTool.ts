@@ -70,9 +70,6 @@ export const StructuredOutputTool = buildTool({
       content: output,
     }
   },
-  userFacingName(input) {
-    return crewmateOutcomeOf(input) !== undefined ? '' : STRUCTURED_OUTPUT_TOOL_NAME
-  },
   renderToolUseMessage(input) {
     return headerOf(input)
   },
@@ -85,12 +82,18 @@ export const StructuredOutputTool = buildTool({
   renderToolUseErrorMessage() {
     return React.createElement(Text, { color: 'error' }, 'Structured output failed')
   },
-  renderToolResultMessage(output, _progress, options) {
-    const input = (options as { input?: unknown } | undefined)?.input
-    const declared = crewmateOutcomeOf(input)
-    return declared !== undefined ? React.createElement(Text, { dimColor: true }, crewmateCloseNoteOf(declared)) : React.createElement(Text, null, output)
+  renderToolResultMessage(output) {
+    return React.createElement(Text, null, output)
   },
 } satisfies ToolDef<InputSchema, Output>)
+
+const outcomeRows: Pick<Tool, 'userFacingName' | 'renderToolResultMessage'> = {
+  userFacingName: input => (crewmateOutcomeOf(input) !== undefined ? '' : STRUCTURED_OUTPUT_TOOL_NAME),
+  renderToolResultMessage(output, _progress, options) {
+    const declared = crewmateOutcomeOf((options as { input?: unknown } | undefined)?.input)
+    return declared !== undefined ? React.createElement(Text, { dimColor: true }, crewmateCloseNoteOf(declared)) : React.createElement(Text, null, String(output))
+  },
+}
 
 export class SchemaMismatchError extends Error {
   constructor(message: string) {
@@ -128,5 +131,16 @@ export function getSchemaBoundStructuredOutputTool(jsonSchema: object): SchemaBo
   }
   const result: SchemaBoundResult = { ok: true, tool }
   schemaBoundCache.set(jsonSchema, result)
+  return result
+}
+
+const outcomeBoundCache = new WeakMap<object, SchemaBoundResult>()
+
+export function getOutcomeBoundStructuredOutputTool(jsonSchema: object): SchemaBoundResult {
+  const cached = outcomeBoundCache.get(jsonSchema)
+  if (cached !== undefined) return cached
+  const bound = getSchemaBoundStructuredOutputTool(jsonSchema)
+  const result: SchemaBoundResult = bound.ok ? { ok: true, tool: { ...bound.tool, ...outcomeRows } } : bound
+  outcomeBoundCache.set(jsonSchema, result)
   return result
 }

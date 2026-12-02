@@ -500,23 +500,33 @@ console.log('\n── the mode a contract takes ──')
 
 console.log('\n── the close note belongs to the tool bound to the built-in outcome ──')
 {
-  const { getSchemaBoundStructuredOutputTool } = await import('../../src/tools/structured-output/StructuredOutputTool.ts')
+  const { getOutcomeBoundStructuredOutputTool, getSchemaBoundStructuredOutputTool } = await import('../../src/tools/structured-output/StructuredOutputTool.ts')
   const { CREWMATE_OUTCOME_SCHEMA } = await import('../../src/tools/structured-output/crewmateOutcome.ts')
+  const { crewmateToolsOf } = await import('../../src/tools/crewmate/run/setup.ts')
   const list = { type: 'array', items: { type: 'string' } }
   const sixKeys = { type: 'object', properties: { outcome: { type: 'string', enum: ['done', 'partial', 'blocked'] }, summary: { type: 'string' }, findings: list, unresolved: list, checks: list, recommendedNextAction: { type: 'string' } }, required: ['outcome', 'summary', 'findings', 'unresolved', 'checks', 'recommendedNextAction'] }
   const payload = outcome('SIX-KEYS-OF-A-CALLER')
   const SAID = 'Structured output provided successfully'
-  const drawn = (schema: object): { name: string; text: string } => {
-    const bound = getSchemaBoundStructuredOutputTool(schema)
-    if (!bound.ok) return { name: `unbound: ${bound.error}`, text: '' }
-    const element = bound.tool.renderToolResultMessage?.(SAID as never, [], { input: payload } as never) as { props?: { children?: unknown } } | null
-    return { name: bound.tool.userFacingName(payload as never), text: String(element?.props?.children ?? '') }
+  type Bound = { userFacingName(input: never): string; renderToolResultMessage?: (...call: never[]) => unknown }
+  const drawn = (tool: Bound | undefined): { name: string; text: string } => {
+    if (tool === undefined) return { name: '(no tool bound)', text: '' }
+    const element = (tool.renderToolResultMessage as ((output: unknown, progress: unknown[], options: unknown) => unknown) | undefined)?.(SAID, [], { input: payload }) as { props?: { children?: unknown } } | null | undefined
+    return { name: tool.userFacingName(payload as never), text: String(element?.props?.children ?? '') }
   }
-  const BOUND = 'getSchemaBoundStructuredOutputTool in src/tools/structured-output/StructuredOutputTool.ts gives the close note and the empty name to the tool it binds to CREWMATE_OUTCOME_SCHEMA alone; a tool bound to any other schema is named and drawn plainly, whatever its input looks like'
-  const own = drawn(sixKeys)
-  const builtIn = drawn(CREWMATE_OUTCOME_SCHEMA)
-  check('a schema of the caller\'s whose object carries the six keys is named and drawn as any other', own.name === TOOL && own.text === SAID, `${JSON.stringify(own)} — ${BOUND}`)
-  check('the tool bound to the built-in outcome draws the close note under no name', builtIn.name === '' && builtIn.text.includes('SIX-KEYS-OF-A-CALLER') && builtIn.text !== SAID, `${JSON.stringify(builtIn)} — ${BOUND}`)
+  const helperToolOf = (schema: Record<string, unknown>, source: 'built-in' | 'dispatch' | 'agent-definition'): Bound | undefined =>
+    crewmateToolsOf({ availableTools: [], swarm: false, mcp: { tools: [] }, structuredOutputSpec: { schema, mode: 'permissive', source }, reviewReceipt: undefined, worktreePath: undefined, readOnlyScout: false } as never).find(tool => tool.name === TOOL) as Bound | undefined
+  const BOUND = 'the close note and the empty name are the rows of the tool bound to a built-in contract (getOutcomeBoundStructuredOutputTool in src/tools/structured-output/StructuredOutputTool.ts, chosen by the contract\'s source in crewmateToolsOf, src/tools/crewmate/run/setup.ts); getSchemaBoundStructuredOutputTool names and draws every other bound tool plainly, whatever its input looks like'
+  const mainSession = getSchemaBoundStructuredOutputTool(sixKeys)
+  const main = drawn(mainSession.ok ? (mainSession.tool as Bound) : undefined)
+  const own = drawn(helperToolOf(sixKeys, 'dispatch'))
+  const defined = drawn(helperToolOf(sixKeys, 'agent-definition'))
+  check('a --schema whose object carries the six keys is named and drawn as any other', main.name === TOOL && main.text === SAID, `${JSON.stringify(main)} — ${BOUND}`)
+  check('so is a helper\'s tool bound to a schema of the caller\'s or of its definition that carries them', own.name === TOOL && own.text === SAID && defined.name === TOOL && defined.text === SAID, `${JSON.stringify([own, defined])} — ${BOUND}`)
+  const builtIn = drawn(helperToolOf(CREWMATE_OUTCOME_SCHEMA, 'built-in'))
+  const restored = drawn(helperToolOf(JSON.parse(JSON.stringify(CREWMATE_OUTCOME_SCHEMA)) as Record<string, unknown>, 'built-in'))
+  check('the tool bound to the built-in outcome draws the close note under no name, and so does the copy a resumed helper restores', [builtIn, restored].every(row => row.name === '' && row.text.includes('SIX-KEYS-OF-A-CALLER') && row.text !== SAID), `${JSON.stringify([builtIn, restored])} — ${BOUND}`)
+  const unbound = getOutcomeBoundStructuredOutputTool(CREWMATE_OUTCOME_SCHEMA)
+  check('a call the built-in outcome\'s tool refused keeps the tool\'s name', unbound.ok && unbound.tool.userFacingName({ outcome: 'finished' } as never) === TOOL, BOUND)
 }
 
 console.log('\n── a one-shot helper\'s result names where its typed result is ──')
