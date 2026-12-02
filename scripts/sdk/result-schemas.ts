@@ -31,6 +31,10 @@ export async function resultSchemas(root: string): Promise<Record<string, Schema
     if (type.flags & (ts.TypeFlags.Never | ts.TypeFlags.Undefined)) return {}
     if (seen.has(type)) throw new Error(`recursive SDK result type: ${checker.typeToString(type)}`)
     const next = new Set(seen).add(type)
+    if (checker.isTupleType(type)) {
+      const members = new Map(checker.getTypeArguments(type as ts.TypeReference).map(member => shape(member, next)).map(member => [JSON.stringify(member), member]))
+      return { type: 'array', items: members.size === 1 ? [...members.values()][0]! : { anyOf: [...members.values()] } }
+    }
     if (checker.isArrayType(type)) return { type: 'array', items: shape(checker.getTypeArguments(type as ts.TypeReference)[0]!, next) }
     if (!(type.flags & ts.TypeFlags.Object) && !type.isIntersection()) throw new Error(`unsupported SDK result type: ${checker.typeToString(type)}`)
     const properties: Record<string, Schema> = {}
