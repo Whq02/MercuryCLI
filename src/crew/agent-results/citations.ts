@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { basename, isAbsolute, relative, resolve, sep } from 'node:path'
 import { findGitRoot } from '../../platform/git/gitRoot.js'
-import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
+import { errorMessage, isENOENT, isFsInaccessible } from '../../platform/errors/errors.js'
 import type { ToolPermissionContext } from '../../tools/kit/tool.js'
 import { CREW_PAYLOAD_BOUNDS } from '../payloads/contracts.js'
 import { repositoryPath, type CitationFact } from '../payloads/observed.js'
@@ -44,7 +44,12 @@ const within = (root: string, file: string): boolean => {
 }
 
 async function present(file: string): Promise<boolean> {
-  return stat(file).then(facts => facts.isFile(), () => false)
+  try {
+    return (await stat(file)).isFile()
+  } catch (error) {
+    if (isFsInaccessible(error)) return false
+    throw error
+  }
 }
 
 async function resolved(cited: Cited, root: string, roots: readonly string[], denied: (file: string) => boolean, known: readonly string[]): Promise<CitationFact> {
