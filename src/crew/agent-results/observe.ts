@@ -152,7 +152,7 @@ type SaidResult = { text: string; permission?: ToolPermissionContext }
 async function citedSourceFor(agentId: string, owner: OwnerKey, said: SaidResult, changed: readonly ChangedFile[]): Promise<ObservedPayload<'cited_source'> | null> {
   const workspace = parseOwnerKey(owner).workspace
   const launch = await readCrewmateMetadata(asAgentId(agentId))
-  return observedCitedSource(`mercury://agent/${agentId}?child=report`, await citedSourceOf(said.text, launch?.worktreePath ?? launch?.cwd ?? workspace, workspace, said.permission, changed.map(file => file.absolute)))
+  return observedCitedSource(`mercury://agent/${agentId}?child=report`, await citedSourceOf(said.text, launch?.worktreePath ?? launch?.cwd ?? workspace, said.permission, changed.map(file => file.absolute)))
 }
 
 async function settledOf(agentId: string, owner: OwnerKey, changed: readonly ChangedFile[]): Promise<SettledRecords> {
