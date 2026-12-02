@@ -152,7 +152,7 @@ type ScriptedTurnBody =
       firstChunkDelayMs?: number
       usage?: FixtureUsage
       model?: string
-      tools?: { name: string; input: Record<string, unknown>; id?: string }[]
+      tools?: { name: string; input: Record<string, unknown>; id?: string; rawInput?: string }[]
     }
 
 export interface CapturedRequest {
@@ -255,6 +255,7 @@ function toolUseBlocks(
   name: string,
   input: Record<string, unknown>,
   index: number,
+  rawInput?: string,
 ): string {
   return (
     sseEvent('content_block_start', {
@@ -265,7 +266,7 @@ function toolUseBlocks(
     sseEvent('content_block_delta', {
       type: 'content_block_delta',
       index,
-      delta: { type: 'input_json_delta', partial_json: JSON.stringify(input) },
+      delta: { type: 'input_json_delta', partial_json: rawInput ?? JSON.stringify(input) },
     }) +
     sseEvent('content_block_stop', { type: 'content_block_stop', index })
   )
@@ -961,7 +962,7 @@ export async function startFixtureApi(
         const streamTools = turn.tools ?? []
         streamTools.forEach((tool, ti) => {
           const id = tool.id ?? `toolu_fixture_${turnNo}_${ti}`
-          chunks.push({ payload: toolUseBlocks(id, tool.name, tool.input, turn.blocks.length + ti), tool: { name: tool.name, id } })
+          chunks.push({ payload: toolUseBlocks(id, tool.name, tool.input, turn.blocks.length + ti, tool.rawInput), tool: { name: tool.name, id } })
         })
         const streamStop = turn.stopReason ?? (streamTools.length > 0 ? 'tool_use' : 'end_turn')
         const pump = (): void => {
