@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { jest } from 'bun:test'
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -318,6 +319,27 @@ for (const road of roads) {
     const late = await visitAsTab(genuine(attempt, 'late-code'))
     check("a tab that arrives after the sign-in ended is shown the owner's sign-in-ended page byte for byte, 410", late.status === 410 && late.body === design('late') && ours(late, attempt).length === 0, `${late.status} ${titleOf(late)} ${ours(late, attempt).join('; ')}`)
     await networkFetch(new URL(owed.headers.get('location') ?? '/done', attempt.callback))
+
+    const answers = (address: string): Promise<boolean> => loopbackFetch(address, { method: 'HEAD' }).then(() => true, () => false)
+    const unfetched = await road.begin()
+    jest.useFakeTimers()
+    await loopbackFetch(hit(unfetched, { code: 'forged-code', state: 'not-this-attempt' }), { redirect: 'manual' })
+    unfetched.cancel()
+    jest.advanceTimersByTime(4_900)
+    const standing = await answers(unfetched.callback)
+    jest.advanceTimersByTime(200)
+    jest.useRealTimers()
+    check('a redirect nobody fetched holds the listener for 5 s after the sign-in ended, and no longer', standing && (await gone(unfetched)), `standing at 4.9 s: ${standing}`)
+
+    const pestered = await road.begin()
+    jest.useFakeTimers()
+    await loopbackFetch(hit(pestered, { code: 'forged-code', state: 'not-this-attempt' }), { redirect: 'manual' })
+    pestered.cancel()
+    jest.advanceTimersByTime(4_000)
+    const late303 = (await loopbackFetch(genuine(pestered, 'late-code'), { redirect: 'manual' }).catch(() => new Response(null, { status: 599 }))).status
+    jest.advanceTimersByTime(1_500)
+    jest.useRealTimers()
+    check('a request that comes after the sign-in ended is answered and does not put the close off', late303 === 303 && (await gone(pestered)), `late request answered ${late303}`)
   }
 }
 

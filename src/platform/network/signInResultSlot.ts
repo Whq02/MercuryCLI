@@ -108,14 +108,17 @@ export function createSignInResultSlot(options: SignInResultSlotOptions): SignIn
         owed.delete(stale)
       }
     }
+    const lingers = terminal || !ended
     if (terminal) ended = true
     owed.add(path)
-    stopTimeout(linger)
-    linger = startTimeout(() => {
-      owed.clear()
-      shutWhenDelivered()
-    }, LINGER_MS)
-    linger.unref()
+    if (lingers) {
+      stopTimeout(linger)
+      linger = startTimeout(() => {
+        owed.clear()
+        shutWhenDelivered()
+      }, LINGER_MS)
+      linger.unref()
+    }
     response.writeHead(303, { Location: path, ...signInSharedHeaders(), 'Content-Length': '0' })
     response.end()
   }
