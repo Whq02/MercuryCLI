@@ -44,8 +44,8 @@ pinned to one revision). Larger files keep more of the model's quality.
 
 | Engine | File | On disk | Memory needed |
 | --- | --- | --- | --- |
-| `humanizer-q8-0` | `humanizer-12b-Q8_0.gguf` | 12.7 GB | 12.5 GiB |
-| `humanizer-q6-k` | `humanizer-12b-Q6_K.gguf` | 10.0 GB | 10.1 GiB |
+| `humanizer-q8-0` | `humanizer-12b-Q8_0.gguf` | 13 GB | 12.5 GiB |
+| `humanizer-q6-k` | `humanizer-12b-Q6_K.gguf` | 10 GB | 10.1 GiB |
 | `humanizer-q4-k-m` | `humanizer-12b-Q4_K_M.gguf` | 7.6 GB | 7.8 GiB |
 | `humanizer-q3-qat` | `humanizer-12b-Q3-QAT.gguf` | 5.6 GB | 5.9 GiB |
 | `humanizer-iq2-xs-qat` | `humanizer-12b-IQ2_XS-QAT.gguf` | 3.9 GB | 4.3 GiB |
