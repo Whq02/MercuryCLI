@@ -277,12 +277,11 @@ cover it.
 
 Limits of the fold queue:
 
-- On Windows, `fold.verifyCmd` has no process group of its own: child processes
-  it leaves behind keep running after a normal exit, and timeout termination
-  follows parent links only. On Unix, `SIGKILL` of Mercury leaves the verify
-  group running, and a child that calls `setsid` outlives it. The session's
-  abort signal stops a running verify command, never a fold waiting its turn in
-  the queue.
+- On Windows, a bash `fold.verifyCmd` ends its MSYS process group when it
+  exits (falling back to parent-link tree termination if no group id was
+  reported); on Unix, `SIGKILL` of Mercury leaves the verify group running, and
+  a child that calls `setsid` outlives it. The session's abort signal stops a
+  running verify command, never a fold waiting its turn in the queue.
 - Between releasing the lane's leases and granting the reconciler's leases,
   another holder can take a conflicted path; a directory lease is released whole
   for the reconciler round.
@@ -323,14 +322,21 @@ two repair turns; `permissive` returns the prose with status `missing` or
 Every run yields: a resumed or woken crewmate calls `StructuredOutput` again
 when its new work is done. A run that ends with no conforming call is asked
 again, at most twice; under the built-in outcome, repair turns run only when
-the run used a tool and the crewmate is not parked on a wait. The last repair
-ask names the tool in the request where the provider and model allow it. A
-repair turn changes the outcome and never the report.
+the run used a tool and the crewmate is not parked on a wait. A repair ask
+tells the crewmate whether its report already stands; when none does, under the
+built-in outcome the summary it gives is the report. In the last repair turn,
+every request that still asks for the call names the tool where the provider
+and model allow it (after a stream fault, empty reply, schema-refused call,
+nudge or context overflow), until an outcome call is accepted or a new message
+sends the crewmate on. A repair turn changes the outcome and never the report.
 
-The report is the crewmate's own words in its last response; a crewmate that
-wrote none is reported by its outcome's `summary`, and one with neither falls
-back to any provider road notes of that response (for the caller and
-`?child=report`), else narration promoted from earlier in the stretch.
+The report is the crewmate's own words in its last response, with any words it
+wrote beside an earlier attempt at the `StructuredOutput` call carried ahead of
+them (a call the schema refused, or a call followed by a closing reply;
+repeated identical text is kept once). A crewmate that wrote none is reported
+by its outcome's `summary`, and one with neither falls back to any provider
+road notes of that response (for the caller and `?child=report`), else
+narration promoted from earlier in the stretch.
 
 A value that differs from one member of an enum only by letter case is taken as
 that member (`"Done"` becomes `done`); an exact member is unchanged; an enum
@@ -346,17 +352,20 @@ Every such read states in its summary line the status (`valid`, `repaired`,
 `missing` or `invalid`), whose contract it was and the route; when a later run
 yielded no conforming result, it also states when the kept outcome was accepted
 and how the latest run ended. `repair`, `road` and `run` are top-level fields
-of the file itself, read as a file. `mercury://agent/<id>?child=report` stays
-the prose report. A one-shot crewmate's result ends with one line naming
+of the file itself, read as a file. `mercury://agent/<id>?child=report` returns
+the same report handed to the caller (reading the contract source and launch
+model from the sidecar). A one-shot crewmate's result ends with one line naming
 `mercury://agent/<id>/<json-pointer>` when a typed result was written.
 
 In `<agentId>.json`, `road` names the engine that answered: the launch model,
 or the backup engine (`engine.backups`) that took the turn, on whichever road
-it runs on. `repair.finalTurn` states whether the last ask forced the tool
-choice, and when it did not, why: the road or model cannot be made to; the
-provider refused the named choice and answered without it (remembered for that
-route and model for the process); the provider refused the request with the
-choice and again without it; or the request sent again was not answered.
+it runs on. `repair.finalTurn` speaks of the last request that asked for the
+call, stating whether it forced the tool choice and, when it did not, why: the
+road or model cannot be made to; the provider refused the named choice and
+answered without it (remembered for that route and model for the process); the
+provider refused the request with the choice and again without it; the request
+sent again was not answered; or the crewmate reached its turn limit and the
+closing request can call no tool.
 
 On a Claude model that supports structured outputs on the Anthropic road, the
 call's arguments are constrained by the provider; elsewhere Mercury checks them
@@ -398,10 +407,6 @@ Limits of structured results:
 - Automatic resend without a forced tool choice fires only when the provider
   refusal is classified as `invalid_request` or a generic 4xx status other than
   401 and 429; refusals classified otherwise are not resent.
-- Keeping a forced tool choice across retries applies to context overflow
-  alone: continuations after a stream fault and nudges after an empty reply
-  inside a forced last turn send recovery requests without naming the tool,
-  while the file still records `forced: true` for the turn's initial request.
 - Strict argument constraints are sent on the Anthropic road only.
 - A sidecar written before this build carries no drawing choice and falls back
   to the viewing session's rule.
@@ -479,9 +484,9 @@ launches carried reaches the newest.
 
 ### Typed payloads and observed records
 
-`SendMessage`, `ResumeCrewmate`, `CrewBoard` posts and `Crewmate` launches (where
-records open the brief) accept a `payloads` field: up to 8 typed records, 8 KB
-each and 24 KB together, each written as one JSON object in text
+`SendMessage`, `ResumeCrewmate`, `CrewBoard` posts and `Crewmate` launches
+(where records follow the prompt) accept a `payloads` field: up to 8 typed
+records, 8 KB each and 24 KB together, each written as one JSON object in text
 (`{"schema":1,"kind":…}`). The six kinds are `changed_symbols`, `test_results`,
 `diagnostics`, `lease_handoff`, `merge_verdict` and `cited_source`.
 
@@ -489,19 +494,21 @@ A record an agent writes arrives marked `declared`. Only Mercury marks a record
 `observed`, and an input that sets `origin`, `source` or `agent` is refused. A
 malformed record, an unknown kind or another schema number refuses the whole
 call in words that name the field and the kind's fields, and nothing is sent or
-stored. A record head (`[test_results observed …`) or an `<envelope` tag that a
-model writes in its own text is delivered as `[test_results (prose) observed …`
-and `<(prose) envelope`, and line breaks inside declared fields cannot forge an
-observed record head.
+stored. A record head (`[test_results observed …`) or the legend
+`records Mercury observed` in any letter case or spacing, and an `<envelope`
+tag in any case, are delivered marked `(prose)`; line breaks inside fields of a
+written record are folded onto one row so they cannot start a new line.
 
 `{"schema":1,"from":"<a crewmate's id or name, self or main>"}` (with an
 optional `kinds` list) passes on the records Mercury observed of that agent's
-work in this run of Mercury, including `cited_source` records (which note when
-the file changed after the citation was taken). Passed-on records arrive still
-marked `observed`, under a line that names the agent. When Mercury holds no
-observed records for that agent (including after a restart, when finished
-crewmates' records remain as text in their result files), the pass-on is
-refused.
+work in this run of Mercury, including `cited_source` records
+(`{"schema":1,"from":"…","kinds":["cited_source"]}`). When passed on, a
+citation whose file has changed or gone since says `(the file has changed since
+these lines were taken)` with `changedSince: true` while still showing the
+lines as taken. Passed-on records arrive still marked `observed`, under a line
+that names the agent. When Mercury holds no observed records for that agent
+(including after a restart, when finished crewmates' records remain as text in
+their result files), the pass-on is refused.
 
 A crewmate's result carries the records Mercury observed of its work:
 
@@ -511,27 +518,38 @@ A crewmate's result carries the records Mercury observed of its work:
 - `test_results`: `Test` tool runs with counts, command, pre-run tree digest
   and each failing test.
 - `diagnostics`: language-server errors for changed files (counting a server
-  report only when it is at least as new as the file) and which changed files
-  had no report.
+  report only when it is at least as new as the file) and every changed file
+  with no fresh report (`no language-server report for …`); when no server
+  reported on any changed file, no `diagnostics` record is emitted.
 - `lease_handoff`: atomic lease transfers.
 - `merge_verdict`: the fold queue's verdict.
 - `cited_source`: lines the report cites as `path:line`, read back by Mercury
-  and attached when the citing agent's own `Read` would be allowed without
-  asking on the real path (otherwise reported as unresolved with the reason,
-  without asking).
+  and attached only where the citing agent's own `Read` would run without
+  asking, judged on both the path as written and the real path it links to (at
+  teardown using the crewmate's own permission context, or its launcher's when
+  the run ended before it had one); under a posture that answers its own asks
+  (`sovereign`) an ask does not hold a citation back, while a deny always does.
+  Otherwise the citation is shown `unresolved` with the reason, and nothing
+  asks.
 
-Per-kind caps keep records bounded (32 files, 48 symbols per file, 20 failures,
-40 errors, 12 citations of 12 lines), counting whatever is omitted. When a
-crewmate produces more than 8 records, `merge_verdict`, `changed_symbols` and
-`test_results` stay while `lease_handoff` and `cited_source` drop first.
+Every record Mercury derives is bounded to fit within 8 KB (with room reserved
+for the agent stamp) alongside per-kind caps (32 files, 48 symbols per file, 20
+failures, 40 errors, 12 citations of 12 lines), counting whatever it omits
+(`omittedFiles`, `omittedSymbols`, `omittedFailures`, `omittedErrors`,
+`omittedUnchecked`, `omittedConflicts`, `omittedPaths`, `omittedLines`,
+`omittedCitations`). When a crewmate produces more than 8 records,
+`merge_verdict`, `changed_symbols` and `test_results` stay while
+`lease_handoff` and `cited_source` drop first.
 
 The result's checks line states what stands behind each claimed check:
 `observed`, `failed`, `skipped`, `stale, written after it passed: <files>` when
 the crewmate wrote after the check passed, and `declared, no record` when
-nothing was recorded. Only the latest run of a command is listed, and a failing
-test run outranks an earlier pass while a newer pass supersedes an older
-failure.
-
+nothing was recorded. A test run that did not pass (failing or erroring tests,
+a non-zero exit with no failing case, or a `no-match`, `zero-run` or
+`uncollected` verdict) outranks a later passing run of another selection, while
+running the same selection again and passing replaces it. A pass is dated from
+the moment its run started, so a file written while the tests ran makes it
+`stale`.
 Limits of typed payloads and observed records:
 
 - After a restart the observed ledger is empty, so passing on a finished
@@ -577,7 +595,7 @@ A read without `since` continues from the seat's cursor, starting at its enrollm
 
 A `correction` names an earlier event id in `corrects` and appends the replacement words beside the original in its thread. The earlier post stays readable and links to its correction.
 
-A post's `payloads` records are stored with the post and every reader receives them under its text; Crew chat on screen renders the post as before. Only a completed run turns unread posts that name a seat while it wrote its last reply into a wake once the seat parks; after a failed or stopped run, those posts wait for the next resume or a new post. A post that names nobody waits for the seat's next boundary and starts nothing.
+A post's `payloads` records are stored with the post and every reader receives them under its text; Crew chat on screen renders the post as before. A board notice carrying more than 8 records or 24 KB of them (such as a large lease transfer) arrives as several posts, each marked `(n of m)`. Only a completed run turns unread posts that name a seat while it wrote its last reply into a wake once the seat parks; after a failed or stopped run, those posts wait for the next resume or for a new post that names the seat. A post that names nobody waits for the seat's next boundary and starts nothing.
 
 ## File leases
 
@@ -645,10 +663,12 @@ ordinary permission rules.
 
 A worktree fence prevents any crewmate running in a linked worktree from
 writing into another checkout of the same repository; the main agent is not
-fenced. The fence holds even when no lease exists anywhere: a fenced crewmate
-is refused `unzip -d`, `tar -x -C`, `curl` (`-o`, `-O`, output-directory
-flags), `patch` (`-d` or after `cd`), `find`, `xargs`, archive extractions and
-scripts targeting another checkout.
+fenced. The fence holds whether or not any lease exists, because a fenced
+crewmate's shell commands are always read exactly: it is refused `rm`,
+`find -delete`, `find -exec rm`, `xargs rm`, a script of its own run by `sh`,
+`unzip -d`, `tar -x -C`, `curl` (`-o`, `-O`, output-directory flags) and
+`patch` (`-d` or after `cd`) targeting another checkout, while the same
+commands run inside its own worktree.
 
 Shell commands are checked once on the whole command at permission time and
 again right before execution (and for commands launched by `Monitor`,
@@ -705,9 +725,9 @@ Some shell forms cannot be narrowed to one file at permission time and refuse a
 wider target; use the exact form to pass:
 
 - `curl` without a determinable filename (`-J`, a URL glob without `-g`, `#N`
-  in `-o`, a URL with no file part, or no URL): the destination folder counts
-  as written, refusing when another holder leases anything inside it (`-o
-  <name>` is exact).
+  in `-o`, a URL with no file part, no URL, or an unrecognised flag): the
+  destination folder counts as written, refusing when another holder leases
+  anything inside it (`-o <name>` is exact).
 - `patch` with `-p<n>` other than `1`, with `-d`, or with a patch unreadable at
   the permission check: the folder counts as written (`-p1` with a patch file,
   or `git apply`, is exact).
@@ -741,16 +761,18 @@ Shell:
   are refused, while a filename taken implicitly from the URL (landing on a
   leased name not yet on disk) and downloads after `cd` into a leased folder
   are not seen by the lease gate or the worktree fence.
-- `curl -K <config file>`: outputs named inside a config file are not read.
+- `curl -K <config file>`: outputs named inside a config file are not read by
+  the lease gate or by the worktree fence.
 - `patch` by-products: backup files (`-b`, `.orig`, `-B`, `-z`, `-Y`, `-V`) and
   default reject files (`<name>.rej`), which land beside a file the agent was
   allowed to patch.
 - `git format-patch`: output files generated from commit subjects in the
   working folder (`-o <leased folder>` is refused by mention, and output
-  redirected to a file is checked as a redirect).
+  redirected to a file is checked as a redirect). A fenced crewmate aiming
+  `git -C` at another checkout is still refused by the fence.
 - `git worktree remove <path>`: removing another checkout is not checked by the
-  lease gate (git itself refuses dirty worktrees unless forced and never
-  removes the main checkout).
+  lease gate or the worktree fence (git itself refuses dirty worktrees unless
+  forced and never removes the main checkout).
 - PowerShell: parsed once on the whole command by the same shell floor, with
   floor-level coverage only (untested live on Windows).
 
