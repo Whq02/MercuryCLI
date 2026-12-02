@@ -308,6 +308,15 @@ export function foreignLeasesInside(db: LeaseDatabase, target: string, holder: L
   return db.prepare(`SELECT record FROM leases WHERE path >= ? AND path < ? AND NOT ${own.sql} ORDER BY path LIMIT ? OFFSET ?`).all(target, directoryUpperBound(target), ...own.values, limit, offset).map(parseLease)
 }
 
+export function foreignNamesIn(db: LeaseDatabase, directory: string, holder: LeaseHolder, limit: number): string[] {
+  const own = holderWhere(holder)
+  const direct = "instr(rtrim(substr(path, length(?) + 1), '/'), '/') = 0"
+  const rows = directory === WHOLE_TREE
+    ? db.prepare(`SELECT path FROM leases WHERE ${direct} AND NOT ${own.sql} LIMIT ?`).all(directory, ...own.values, limit)
+    : db.prepare(`SELECT path FROM leases WHERE path >= ? AND path < ? AND ${direct} AND NOT ${own.sql} LIMIT ?`).all(directory, directoryUpperBound(directory), directory, ...own.values, limit)
+  return rows.map(row => String(row.path).slice(directory.length).replace(/\/$/, '')).filter(name => name !== '')
+}
+
 export function statementCaching(db: LeaseDatabase): LeaseDatabase {
   const statements = new Map<string, LeaseStatement>()
   return {

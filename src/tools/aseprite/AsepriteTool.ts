@@ -213,10 +213,18 @@ function outputsCensus(outputPath: string): string {
   }
 }
 
+const LUA_WRITES = [
+  /\bsave(?:Copy)?As\s*\(\s*(['"])([^'"\r\n]+)\1/g,
+  /\bio\.open\s*\(\s*(['"])([^'"\r\n]+)\1\s*,\s*['"][^'"\r\n]*[wa+]/g,
+  /\bos\.(?:remove|rename)\s*\(\s*(['"])([^'"\r\n]+)\1/g,
+  /\bos\.rename\s*\(\s*(['"])[^'"\r\n]+\1\s*,\s*(['"])([^'"\r\n]+)\2/g,
+]
+
 function leaseReachOf(input: Input): { text: string; written: string[] } {
   const scripted = input.op === 'run-script'
+  const text = scripted ? input.source ?? '' : ''
   const named = [isArtOp(input.op) || scripted ? input.file : undefined, input.op === 'export' || input.op === 'create' ? input.output : undefined, input.op === 'export' ? input.dataOutput : undefined]
-  return { text: scripted ? input.source ?? '' : '', written: named.filter((target): target is string => typeof target === 'string' && target !== '') }
+  return { text, written: [...named.filter((target): target is string => typeof target === 'string' && target !== ''), ...LUA_WRITES.flatMap(call => [...text.matchAll(call)].map(found => found.at(-1)!))] }
 }
 
 function firstSourceLine(source: string | undefined): string {

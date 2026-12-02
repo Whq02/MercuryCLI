@@ -11,6 +11,7 @@ import {
   deleteHolderRows,
   foreignLeasesCovering,
   foreignLeasesInside,
+  foreignNamesIn,
   hasUnreadHolders,
   leaseNoticesOf,
   leaseStoreFaultOf,
@@ -72,6 +73,8 @@ const READ_BUSY_MS = 3000
 const DEAD_PAGE = 32
 const FREE_LIMIT = 512
 const SHOWN_OWN_LEASES = 6
+const HELD_NAMES = 256
+const NAME_IN_QUOTES = /(['"`])([^'"`\\/\r\n]+)\1/g
 const handles = new Map<string, GateHandle>()
 let closedAtExit = false
 let callsInFlight = 0
@@ -530,8 +533,31 @@ export function leaseRefusalForNewFilesIn(root: string, folders: readonly string
   return atTheGate(() => refusalAmong(root, folders.map(folder => `${folder}${path.sep}`), undefined, 'added'))
 }
 
+function namesOthersHoldIn(directory: string, holder: LeaseHolder): Set<string> {
+  const names = new Set<string>()
+  for (const target of leaseTargetsOf(`${path.resolve(directory)}${path.sep}`)) {
+    if (target.storage !== undefined) continue
+    try {
+      const handle = handleFor(target.route)
+      if (handle === null || storeIsEmpty(refreshed(handle))) continue
+      for (const name of foreignNamesIn(handle.db, target.rel, holder, HELD_NAMES)) names.add(name.toLowerCase())
+    } catch (error) {
+      logForDebugging(`lease gate: ${target.route.file} could not be read for the names other agents lease in ${directory}: ${String(error)}`)
+    }
+  }
+  return names
+}
+
+export function leasePathsNamedIn(text: string, root: string): string[] {
+  const named = pathsNamedIn(text, root)
+  const held = atTheGate(() => namesOthersHoldIn(root, actingLeaseHolder()))
+  if (held.size === 0) return named
+  for (const found of text.matchAll(NAME_IN_QUOTES)) if (held.has(found[2]!.normalize('NFC').toLowerCase())) named.push(path.resolve(root, found[2]!))
+  return named
+}
+
 export function leaseRefusalForProgram(root: string, text: string, written: readonly string[]): LeaseRefusal | null {
-  return leaseRefusalFor(root, written) ?? leaseRefusalForNamed(root, pathsNamedIn(text, root))
+  return leaseRefusalFor(root, written) ?? leaseRefusalForNamed(root, leasePathsNamedIn(text, root))
 }
 
 export function assertLeaseAllowsWrite(root: string, targetPaths: readonly string[], currentHolder?: LeaseHolder): void {
