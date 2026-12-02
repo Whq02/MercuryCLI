@@ -1,5 +1,5 @@
 
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -212,6 +212,20 @@ interface Loc {
 
 async function main(): Promise<void> {
   console.log('prove-lsp-e2e: spawning mercury-ts sidecar against the fixture project')
+  const direct = spawnSync(bun, ['run', entry], {
+    cwd: fixtureRoot,
+    encoding: 'utf8',
+    timeout: 30_000,
+    input: [
+      { id: 1, method: 'initialize', params: { processId: process.pid, rootUri: uriOf(fixtureRoot), capabilities: {} } },
+      { id: 2, method: 'shutdown', params: null },
+      { method: 'exit', params: null },
+    ].map(message => {
+      const body = JSON.stringify({ jsonrpc: '2.0', ...message })
+      return `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`
+    }).join(''),
+  })
+  check('entry: run directly, the sidecar starts and answers initialize', (direct.stdout ?? '').includes('"mercury-ts"'), `exit ${direct.status}, stdout ${JSON.stringify((direct.stdout ?? '').slice(0, 160))}; the self-start test at the foot of src/integrations/lsp/ts-sidecar/entry.ts must recognise the path it was run by`)
   const client = new SidecarClient()
   const overallTimer = setTimeout(() => {
     console.error('OVERALL TIMEOUT — dumping state (no full run in 120s; find the request that never answered in src/integrations/lsp/ts-sidecar/sidecar.ts handleRequest and the stderr below)')
