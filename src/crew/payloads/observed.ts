@@ -33,9 +33,12 @@ function stamp<K extends CrewPayloadKind>(kind: K, source: readonly string[], fi
   return payload
 }
 
+const AGENT_STAMP_ROOM = 512
+const RECORD_BUDGET = CREW_PAYLOAD_LIMITS.payloadBytes - AGENT_STAMP_ROOM
+
 function fitted<K extends CrewPayloadKind>(room: number, build: (dropped: number) => ObservedPayload<K>): ObservedPayload<K> {
   let payload = build(0)
-  for (let dropped = 1; dropped <= room && bytesOf(payload) > CREW_PAYLOAD_LIMITS.payloadBytes; dropped++) payload = build(dropped)
+  for (let dropped = 1; dropped <= room && bytesOf(payload) > RECORD_BUDGET; dropped++) payload = build(dropped)
   return payload
 }
 
@@ -88,8 +91,8 @@ export function observedTestResults(record: TestRunFact, repositoryRoot?: string
   const command = record.command.length <= CREW_PAYLOAD_BOUNDS.command && record.command.every(word => word.length <= 400) ? [...record.command] : undefined
   const tree = record.tree === undefined || record.tree === null ? record.tree : /^[a-f0-9]{40,64}$/.test(record.tree) ? record.tree : null
   const keep = Math.min(all.length, CREW_PAYLOAD_BOUNDS.failures)
-  return fitted(keep, dropped => {
-    const shown = all.slice(0, keep - dropped)
+  return fitted(keep + 1, dropped => {
+    const shown = all.slice(0, Math.max(0, keep - dropped))
     return stamp('test_results', [`mercury://test/run/${record.id}`], {
       runId: clip(record.id, 120),
       framework: clip(record.framework, 40),
@@ -102,7 +105,7 @@ export function observedTestResults(record: TestRunFact, repositoryRoot?: string
       ...(command === undefined || dropped > keep / 2 ? {} : { command }),
       ...(tree === undefined ? {} : { tree }),
       failures: shown.map(entry => {
-        const file = entry.file === undefined ? null : repositoryPath(root, entry.file) ?? clip(entry.file, 512)
+        const file = entry.file === undefined || entry.file === '' ? null : repositoryPath(root, entry.file) ?? clip(entry.file, 512)
         const line = entry.line !== undefined && Number.isInteger(entry.line) && entry.line >= 1 ? entry.line : failureLine(entry.message ?? '', entry.file)
         return {
           node: clip(entry.id, 400),
@@ -153,7 +156,7 @@ export function observedChangedSymbols(delta: SymbolDeltaFact): ObservedPayload<
     ...(omittedFiles > 0 ? { omittedFiles } : {}),
   })
   let payload = build()
-  while (bytesOf(payload) > CREW_PAYLOAD_LIMITS.payloadBytes) {
+  while (bytesOf(payload) > RECORD_BUDGET) {
     const widest = files.reduce((best, file) => (file.symbols.length > best.symbols.length ? file : best), files[0]!)
     if (widest.symbols.length > 0) {
       widest.symbols = widest.symbols.slice(0, -1)
@@ -172,9 +175,11 @@ type DiagnosticReportFact = { servers: readonly string[]; errors: readonly Diagn
 
 export function observedDiagnostics(report: DiagnosticReportFact): ObservedPayload<'diagnostics'> {
   const keep = Math.min(report.errors.length, CREW_PAYLOAD_BOUNDS.errors)
+  const named = Math.min(report.unchecked.length, CREW_PAYLOAD_BOUNDS.unchecked)
   const source = report.servers.length > 0 ? report.servers.map(server => `lsp-diagnostics:${server}`) : ['lsp-diagnostics']
-  return fitted(keep, dropped => {
-    const shown = report.errors.slice(0, keep - dropped)
+  return fitted(keep + named, dropped => {
+    const shown = report.errors.slice(0, Math.max(0, keep - dropped))
+    const listed = report.unchecked.slice(0, Math.max(0, named - Math.max(0, dropped - keep)))
     return stamp('diagnostics', source, {
       errors: shown.map(error => ({
         path: error.path,
@@ -185,7 +190,8 @@ export function observedDiagnostics(report: DiagnosticReportFact): ObservedPaylo
       })),
       ...(report.errors.length > shown.length ? { omittedErrors: report.errors.length - shown.length } : {}),
       checked: report.checked,
-      ...(report.unchecked.length > 0 ? { unchecked: report.unchecked.slice(0, CREW_PAYLOAD_BOUNDS.unchecked) } : {}),
+      ...(listed.length > 0 ? { unchecked: listed } : {}),
+      ...(report.unchecked.length > listed.length ? { omittedUnchecked: report.unchecked.length - listed.length } : {}),
     })
   })
 }
@@ -225,9 +231,11 @@ export function observedMergeVerdict(verdict: MergeVerdictFact): ObservedPayload
   const paths = verdict.paths ?? []
   const conflicts = verdict.conflicts ?? []
   const keep = Math.min(paths.length, CREW_PAYLOAD_BOUNDS.paths)
+  const named = Math.min(conflicts.length, CREW_PAYLOAD_BOUNDS.conflicts)
   const whole = (value: number | undefined): number | undefined => (value === undefined ? undefined : Math.max(0, Math.round(value)))
-  return fitted(keep + 1, dropped => {
+  return fitted(keep + 1 + named, dropped => {
     const shown = paths.slice(0, Math.max(0, keep - dropped))
+    const clashing = conflicts.slice(0, Math.max(0, named - Math.max(0, dropped - keep - 1)))
     const tail = verdict.verification.outputTail === undefined ? undefined : clipTail(verdict.verification.outputTail, dropped > keep ? 200 : 600)
     const durationMs = whole(verdict.verification.durationMs)
     const waitedMs = whole(verdict.waitedMs)
@@ -241,7 +249,8 @@ export function observedMergeVerdict(verdict: MergeVerdictFact): ObservedPayload
       ...(verdict.commitSha === undefined ? {} : { commitSha: verdict.commitSha }),
       ...(verdict.laneBranch === undefined ? {} : { laneBranch: verdict.laneBranch }),
       ...(verdict.stage === undefined ? {} : { stage: verdict.stage }),
-      ...(conflicts.length === 0 ? {} : { conflicts: conflicts.slice(0, CREW_PAYLOAD_BOUNDS.conflicts).map(conflict => ({ path: conflict.path, ...(conflict.regions === undefined ? {} : { regions: conflict.regions }) })) }),
+      ...(clashing.length === 0 ? {} : { conflicts: clashing.map(conflict => ({ path: conflict.path, ...(conflict.regions === undefined ? {} : { regions: conflict.regions }) })) }),
+      ...(conflicts.length > clashing.length ? { omittedConflicts: conflicts.length - clashing.length } : {}),
       ...(shown.length === 0 ? {} : { paths: shown }),
       ...(paths.length > shown.length ? { omittedPaths: paths.length - shown.length } : {}),
       verification: {
@@ -268,19 +277,23 @@ export type CitationFact =
 export function observedCitedSource(record: string, cited: readonly CitationFact[]): ObservedPayload<'cited_source'> | null {
   if (cited.length === 0) return null
   const keep = Math.min(cited.length, CREW_PAYLOAD_BOUNDS.citations)
-  return fitted(keep - 1, dropped => {
-    const shown = cited.slice(0, keep - dropped)
+  return fitted(keep - 1 + CREW_PAYLOAD_BOUNDS.citedLines - 1, dropped => {
+    const shown = cited.slice(0, Math.max(1, keep - dropped))
+    const room = CREW_PAYLOAD_BOUNDS.citedLines - Math.max(0, dropped - (keep - 1))
     return stamp('cited_source', [record], {
-      citations: shown.map(citation => 'unresolved' in citation
-        ? { path: clip(citation.path, 512), lineRange: citation.lineRange, unresolved: clip(oneLine(citation.unresolved), 200) }
-        : {
-            path: clip(citation.path, 512),
-            lineRange: citation.lineRange,
-            sha256: citation.sha256,
-            text: citation.lines.slice(0, CREW_PAYLOAD_BOUNDS.citedLines).map(line => clip(line.replace(/[\r\n]+$/, ''), CREW_PAYLOAD_BOUNDS.citedLineChars)).join('\n'),
-            ...(citation.omittedLines > 0 ? { omittedLines: citation.omittedLines } : {}),
-            ...(citation.changedSince ? { changedSince: true as const } : {}),
-          }),
+      citations: shown.map(citation => {
+        if ('unresolved' in citation) return { path: clip(citation.path, 512), lineRange: citation.lineRange, unresolved: clip(oneLine(citation.unresolved), 200) }
+        const lines = citation.lines.slice(0, room)
+        const omitted = citation.omittedLines + citation.lines.length - lines.length
+        return {
+          path: clip(citation.path, 512),
+          lineRange: citation.lineRange,
+          sha256: citation.sha256,
+          text: lines.map(line => clip(line.replace(/[\r\n]+$/, ''), CREW_PAYLOAD_BOUNDS.citedLineChars)).join('\n'),
+          ...(omitted > 0 ? { omittedLines: omitted } : {}),
+          ...(citation.changedSince ? { changedSince: true as const } : {}),
+        }
+      }),
       ...(cited.length > shown.length ? { omittedCitations: cited.length - shown.length } : {}),
     })
   })

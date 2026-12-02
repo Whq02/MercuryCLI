@@ -100,11 +100,12 @@ async function diagnosticsOf(changed: readonly ChangedFile[]): Promise<Diagnosed
   const servers = new Set<string>()
   const unchecked: string[] = []
   const checked: CheckedFile[] = []
+  let served = false
   for (const file of changed) {
-    const reports = publishedReportsFor(file.absolute)
-    if (reports.length === 0) continue
     const written = await writtenAt(file.absolute)
     if (written === null) continue
+    const reports = publishedReportsFor(file.absolute)
+    if (reports.length > 0) served = true
     const fresh = reports.filter(report => report.sinceWrite && report.at >= Math.floor(written))
     if (fresh.length === 0) {
       unchecked.push(file.path)
@@ -121,7 +122,7 @@ async function diagnosticsOf(changed: readonly ChangedFile[]): Promise<Diagnosed
     }
   }
   const detail = { servers: [...servers].sort(), errors: [...errors.values()], checked }
-  return { record: checked.length === 0 && unchecked.length === 0 ? null : observedDiagnostics({ servers: detail.servers, errors: detail.errors, checked: checked.length, unchecked }), detail }
+  return { record: served ? observedDiagnostics({ servers: detail.servers, errors: detail.errors, checked: checked.length, unchecked }) : null, detail }
 }
 
 const KEPT_FIRST: Record<CrewPayloadKind, number> = { merge_verdict: 0, changed_symbols: 1, test_results: 2, diagnostics: 3, lease_handoff: 4, cited_source: 5 }
@@ -131,7 +132,7 @@ function withinLimits(payloads: readonly ObservedPayload[]): ObservedPayload[] {
   let bytes = 0
   for (const payload of [...payloads].sort((left, right) => KEPT_FIRST[left.kind] - KEPT_FIRST[right.kind])) {
     const size = Buffer.byteLength(JSON.stringify(payload), 'utf8')
-    if (kept.size >= CREW_PAYLOAD_LIMITS.count || bytes + size > CREW_PAYLOAD_LIMITS.totalBytes) continue
+    if (size > CREW_PAYLOAD_LIMITS.payloadBytes || kept.size >= CREW_PAYLOAD_LIMITS.count || bytes + size > CREW_PAYLOAD_LIMITS.totalBytes) continue
     kept.add(payload)
     bytes += size
   }
@@ -204,7 +205,7 @@ export async function passedOnRecordsOf(agentId: string): Promise<ObservedPayloa
   const changed = (await part('the changed files', agentId, () => changedFilesOf(owner))) ?? []
   const settled = (await part('the records to pass on', agentId, () => settledOf(agentId, owner, changed))) ?? { payloads: [], diagnostics: null }
   const cited = await part('cited_source', agentId, () => citedAsOfNow(owner))
-  return observedOf(agentId, withinLimits([...settled.payloads, ...notedPayloads(owner), ...(cited === null ? [] : [cited])]))
+  return withinLimits(observedOf(agentId, [...settled.payloads, ...notedPayloads(owner), ...(cited === null ? [] : [cited])]))
 }
 
 type LaneDiagnostics = { source: string[]; errors: DiagnosticFact[]; checked: string[]; unchecked: string[] }

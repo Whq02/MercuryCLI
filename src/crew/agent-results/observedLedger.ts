@@ -64,7 +64,21 @@ function mendedBy(earlier: ObservedPayload<'test_results'>, passing: ReadonlySet
   return earlier.failures.length > 0 && (earlier.omittedFailures ?? 0) === 0 && earlier.failures.every(failure => passing.has(failure.node))
 }
 
-export function noteObservedTestRun(owner: OwnerKey, record: TestRunFact & { selection: string }): void {
+export function testRunStanding(run: Pick<ObservedPayload<'test_results'>, 'passed' | 'failed' | 'errored' | 'exitCode' | 'verdict'>): 'failed' | 'skipped' | 'passed' {
+  if (run.failed > 0 || (run.errored ?? 0) > 0) return 'failed'
+  if (run.verdict !== undefined) return 'skipped'
+  if (run.exitCode !== 0 && run.exitCode !== undefined) return 'failed'
+  return run.passed === 0 ? 'skipped' : 'passed'
+}
+
+export function noteObservedTestRun(owner: OwnerKey, record: TestRunFact & { selection: string; startedAt?: number }): void {
+  let taken: ObservedPayload<'test_results'>
+  try {
+    taken = observedTestResults(record, findGitRoot(record.cwd) ?? record.cwd)
+  } catch (error) {
+    logForDebugging(`observed payloads: the test run ${record.id} is left out of the record: ${error instanceof Error ? error.message : String(error)}`)
+    return
+  }
   const state = store.get(owner)
   const scope = `${record.cwd}\u0000${record.framework}\u0000`
   const key = `${scope}${record.selection}`
@@ -72,8 +86,11 @@ export function noteObservedTestRun(owner: OwnerKey, record: TestRunFact & { sel
   for (const [kept, earlier] of [...state.testRuns]) {
     if (kept === key || (kept.startsWith(scope) && mendedBy(earlier.record, passing))) state.testRuns.delete(kept)
   }
-  state.testRuns.set(key, { record: observedTestResults(record, findGitRoot(record.cwd) ?? record.cwd), takenAt: Date.now() })
-  while (state.testRuns.size > TEST_RUNS_KEPT) state.testRuns.delete(state.testRuns.keys().next().value as string)
+  state.testRuns.set(key, { record: taken, takenAt: record.startedAt ?? Date.now() })
+  while (state.testRuns.size > TEST_RUNS_KEPT) {
+    const kept = [...state.testRuns.keys()]
+    state.testRuns.delete(kept.find(candidate => testRunStanding(state.testRuns.get(candidate)!.record) === 'passed') ?? kept[0]!)
+  }
   state.version++
 }
 

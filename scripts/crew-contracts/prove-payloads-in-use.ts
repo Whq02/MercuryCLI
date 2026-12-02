@@ -51,8 +51,8 @@ const { recordEvidence } = await import('../../src/platform/verification/verific
 const { noteObservedTestRun, noteObservedPayloads } = await import('../../src/crew/agent-results/observedLedger.ts')
 const { observedDiagnosticsOf, passedOnRecordsOf, settleObservedPayloads } = await import('../../src/crew/agent-results/observe.ts')
 const { buildCrewmateResultEnvelope, formatEnvelopeBlock, proseForCaller } = await import('../../src/crew/agent-results/normalize.ts')
-const { observedLeaseHandoffs, observedMergeVerdict } = await import('../../src/crew/payloads/observed.ts')
-const { renderCrewPayloads, sentPayloads, storedCrewPayloads } = await import('../../src/crew/payloads/contracts.ts')
+const { observedCitedSource, observedDiagnostics, observedLeaseHandoffs, observedMergeVerdict, observedOf, observedTestResults } = await import('../../src/crew/payloads/observed.ts')
+const { CREW_PAYLOAD_LIMITS, crewPayloadLimitRefusal, renderCrewPayloads, sentPayloads, storedCrewPayloads } = await import('../../src/crew/payloads/contracts.ts')
 const { messageWithPayloads } = await import('../../src/tools/send-message/crewAddress.ts')
 const { buildTool, getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 const boardModule = await import('../../src/crew/board/implementation.ts')
@@ -67,9 +67,10 @@ async function wrote(owner: Owner, file: string, was: string | null, now: string
   observeToolTerminal({ owner, toolName: 'Edit', toolUseId: `write-${++serial}`, input: { file_path: file }, ok: true, durationMs: 1, cwd: project, effect: { outcome: 'succeeded', operation: 'file.edit', changedPaths: [file], evidence: 'fixture', startedAt: Date.now(), completedAt: Date.now() } })
   await tick()
 }
-function ran(owner: Owner, id: string, selection: string, cases: Array<[string, 'passed' | 'failed']>): void {
+type RunOverride = { exitCode?: number | null; startedAt?: number; file?: string }
+function ran(owner: Owner, id: string, selection: string, cases: Array<[string, 'passed' | 'failed']>, over: RunOverride = {}): void {
   const failed = cases.filter(([, outcome]) => outcome === 'failed')
-  noteObservedTestRun(owner, { schema: 1, id, framework: 'unittest', selection, command: ['python3', '-m', 'unittest', selection], cwd: project, interpreter: 'python3', startedAt: Date.now(), durationMs: 2, counts: { passed: cases.length - failed.length, failed: failed.length, skipped: 0, errored: 0 }, cases: cases.map(([node, outcome]) => ({ id: node, outcome, ...(outcome === 'failed' ? { message: 'AssertionError: 5 != 4' } : {}) })), failures: failed.map(([node]) => node), outputTail: [], exitCode: failed.length ? 1 : 0, tree: null })
+  noteObservedTestRun(owner, { schema: 1, id, framework: 'unittest', selection, command: ['python3', '-m', 'unittest', selection], cwd: project, interpreter: 'python3', startedAt: over.startedAt ?? Date.now(), durationMs: 2, counts: { passed: cases.length - failed.length, failed: failed.length, skipped: 0, errored: 0 }, cases: cases.map(([node, outcome]) => ({ id: node, outcome, ...(outcome === 'failed' ? { message: 'AssertionError: 5 != 4', ...(over.file === undefined ? {} : { file: over.file }) } : {}) })), failures: failed.map(([node]) => node), outputTail: [], exitCode: over.exitCode !== undefined ? over.exitCode : failed.length ? 1 : 0, tree: null })
 }
 async function checksLine(agentId: string, claimed: string[]): Promise<string> {
   const envelope = await buildCrewmateResultEnvelope({ agentId, status: 'completed', finalText: 'done', declared: { summary: 'done', checks: claimed } })
@@ -115,6 +116,45 @@ console.log('── a claimed check is shown with what stands behind it now ─�
   check('a later run in which every failing test of the earlier run passes retires the earlier record', mended === 'checks: unit tests:observed', mended, NORMALIZE)
 }
 
+{
+  const agentId = 'acheck03'
+  const owner = processOwnerForLane(agentId)
+  await wrote(owner, join(project, 'src', 'e.ts'), null, 'export const E = 1\n')
+  ran(owner, 'run-abort', 'all', [], { exitCode: 2 })
+  ran(owner, 'run-one', 't.A.x', [['t.A.x', 'passed']])
+  const aborted = await checksLine(agentId, ['unit tests'])
+  check('a suite that stopped with exit 2 before any case is not answered by a later run that passes one test: the claim reads failed', aborted === 'checks: unit tests:failed', aborted, NORMALIZE)
+  for (const letter of ['p', 'q', 'r', 's']) ran(owner, `run-${letter}`, `only-${letter}`, [[`t.P.${letter}`, 'passed']])
+  const crowded = await checksLine(agentId, ['unit tests'])
+  check('…and four later passing selections do not push the failing run out of the record', crowded === 'checks: unit tests:failed', crowded, NORMALIZE)
+  ran(owner, 'run-again', 'all', [['t.A.x', 'passed'], ['t.A.y', 'passed']])
+  const again = await checksLine(agentId, ['unit tests'])
+  check('…and the same selection run again and passing replaces it', again === 'checks: unit tests:observed', again, NORMALIZE)
+}
+{
+  const agentId = 'acheck04'
+  const owner = processOwnerForLane(agentId)
+  const began = Date.now()
+  await wrote(owner, join(project, 'src', 'f.ts'), null, 'export const F = 1\n')
+  ran(owner, 'run-during', 'all', [['t.A.x', 'passed']], { startedAt: began })
+  const during = await checksLine(agentId, ['unit tests'])
+  check('a file written while the tests ran makes their pass stale: the record is dated from the run\'s start', during === 'checks: unit tests:stale, written after it passed: src/f.ts', during, NORMALIZE)
+}
+{
+  const agentId = 'atest010'
+  const owner = processOwnerForLane(agentId)
+  let threw = ''
+  try {
+    ran(owner, 'run-nofile', 'all', [['t.N.x', 'failed']], { file: '' })
+    ran(owner, '', 'none', [['t.N.y', 'passed']])
+  } catch (error) {
+    threw = error instanceof Error ? error.message : String(error)
+  }
+  const kept = await settleObservedPayloads(agentId)
+  const only = kept.length === 1 && kept[0]!.kind === 'test_results' ? kept[0]! : null
+  check('a failing test whose runner names no file is recorded without one, and a run Mercury cannot stamp is left out: the observation never throws into the Test tool', threw === '' && only !== null && only.failed === 1 && only.failures.length === 1 && only.failures[0]!.file === undefined, { threw, kept }, 'observedTestResults in src/crew/payloads/observed.ts; noteObservedTestRun in src/crew/agent-results/observedLedger.ts')
+}
+
 console.log('\n── the records of a helper stay as taken when it settled ──')
 const laneA = 'alanea01'
 {
@@ -131,6 +171,12 @@ const laneA = 'alanea01'
   ran(owner, 'run-77', 'all', [['test_ledger.LedgerTest.test_overdraft', 'failed'], ['test_ledger.LedgerTest.test_balance', 'passed']])
   const atSettle = await settleObservedPayloads(laneA, { text: 'done' })
   check('a helper that wrote, ran a test and had a server report settles with the three records', kindsOf(atSettle) === 'changed_symbols,test_results,diagnostics', kindsOf(atSettle), SETTLE)
+  const diagnosed = atSettle.find(payload => payload.kind === 'diagnostics')
+  check('a changed file that no server reported on is named beside the count of the files one checked', diagnosed !== undefined && diagnosed.kind === 'diagnostics' && diagnosed.checked === 2 && diagnosed.unchecked?.join() === 'src/silent.md' && renderCrewPayloads([diagnosed]).includes('1 error in 2 checked files; no language-server report for src/silent.md'), diagnosed, 'diagnosticsOf in src/crew/agent-results/observe.ts; bodyLines in src/crew/payloads/contracts.ts')
+  const quiet = processOwnerForLane('aquiet01')
+  await wrote(quiet, join(project, 'src', 'quiet.md'), null, 'a note in a tree where no server reported at all\n')
+  const quietKinds = kindsOf(await settleObservedPayloads('aquiet01', { text: 'done' }))
+  check('…and a helper whose files drew no report from any server carries no diagnostics record at all', quietKinds !== '' && !quietKinds.includes('diagnostics'), quietKinds, 'diagnosticsOf in src/crew/agent-results/observe.ts')
   releaseDiagnosticsWriter(owner, undefined)
   await disposeOwnerProcesses(owner)
   const asked = await observedDiagnosticsOf(laneA, ['src/ledger.ts', 'src/clean.ts', 'src/silent.md', 'src/elsewhere.ts'])
@@ -202,6 +248,29 @@ console.log('\n── a cited line is attached only where the citing agent\'s ow
   check('once a cited file has changed, the passed-on citation says so beside the lines as they were taken, and an unchanged file says nothing', /src\/plain\.ts:1 sha256 [a-f0-9]{12} \(the file has changed since these lines were taken\)/.test(afterTheChange) && afterTheChange.includes('1| export const PLAIN = 1') && /src\/ledger\.ts:1-3 sha256 [a-f0-9]{12}\n/.test(afterTheChange), afterTheChange, 'citedAsOfNow in src/crew/agent-results/observe.ts; bodyLines in src/crew/payloads/contracts.ts')
   const amended = await settleObservedPayloads('aciter01')
   check('a later settle with no new report keeps the citations the helper\'s result carried', amended.some(payload => payload.kind === 'cited_source'), kindsOf(amended), 'observedPayloadsOf in src/crew/agent-results/observe.ts')
+}
+
+console.log('\n── a record Mercury derives fits the limit a passed-on record is held to ──')
+{
+  const FIT = 'fitted and the observed constructors in src/crew/payloads/observed.ts'
+  const wide = (letter: string, length: number): string => letter.repeat(length)
+  const longPath = (index: number): string => `src/${wide('d', 480)}/file-${index}.ts`
+  const sized: Array<[string, { kind: string } | null]> = [
+    ['a passing run started by a command of 64 long words', observedTestResults({ id: 'run-wide', framework: 'unittest', command: Array.from({ length: 64 }, (_, index) => `--word-${index}-${wide('w', 380)}`), cwd: project, counts: { passed: 3, failed: 0, skipped: 0, errored: 0 }, cases: [], failures: [], exitCode: 0 })],
+    ['one citation of twelve lines of 200 characters that JSON writes in six bytes each', observedCitedSource('mercury://agent/awide001?child=report', [{ path: 'src/wide.md', lineRange: [1, 12], sha256: wide('a', 64), lines: Array.from({ length: 12 }, () => wide('\u0001', 200)), omittedLines: 0 }])],
+    ['a verdict with 64 conflicts on long paths', observedMergeVerdict({ record: 'fold-queue:9', laneId: 'wide', status: 'merge_blocked', reason: 'conflicts', target: 'main', conflicts: Array.from({ length: 64 }, (_, index) => ({ path: longPath(index), regions: 2 })), verification: { state: 'unverified' } })],
+    ['a diagnostics record with 30 unchecked long paths', observedDiagnostics({ servers: ['typescript'], errors: [], checked: 1, unchecked: Array.from({ length: 30 }, (_, index) => longPath(index)) })],
+  ]
+  const agent = wide('a', 160)
+  const over = sized.map(([what, record]) => {
+    if (record === null) return `${what}: no record`
+    const stamped = observedOf(agent, [record as never])
+    const bytes = Buffer.byteLength(JSON.stringify(stamped[0]), 'utf8')
+    return bytes <= CREW_PAYLOAD_LIMITS.payloadBytes && crewPayloadLimitRefusal(stamped) === null ? '' : `${what}: ${bytes} bytes`
+  }).filter(Boolean)
+  check('each stays within 8192 bytes once the agent it is of is stamped on it, so passing it on is never refused for its size', over.length === 0, over, FIT)
+  const counted = JSON.stringify(sized.map(([, record]) => record))
+  check('…and what was left out to make it fit is counted in the record', counted.includes('"omittedConflicts":') && counted.includes('"omittedUnchecked":') && counted.includes('"omittedLines":') && !counted.includes('--word-0-'), counted.slice(0, 300), FIT)
 }
 
 console.log('\n── what a sender writes cannot draw a line that Mercury draws ──')
