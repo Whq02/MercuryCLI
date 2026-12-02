@@ -486,8 +486,13 @@ const scenarios: Record<string, () => Promise<void>> = {
   },
   async groupEnds() {
     const { startCommandHook } = await import(join(TREE, 'src/integrations/event-hooks/commandRunner.ts'))
+    const { childGetsOwnProcessGroup } = await import(join(TREE, 'src/platform/host-os/processes.ts'))
     await Promise.all([
       (async () => {
+        if (!childGetsOwnProcessGroup()) {
+          for (const row of ['a hook that does not ask for its own group runs in Mercury\'s, and what it left running is not ended', 'a command that asks for its own group leads it, and what it left running is ended with it']) console.log(`  [SKIP] ${row} — POSIX process groups do not apply here: a command gets no process group of its own on this platform`)
+          return
+        }
         const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'fold-rows-groups-')))
         const groupOf = (pid: number): string => execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim()
         const hook = (file: string, more: Record<string, unknown>) => startCommandHook({ command: `ps -o pgid= -p $$; ( (sleep 0.3; echo x > ${file}) & ) ; exit 0`, shell: 'bash', name: 'row', event: 'row', index: 0, payloadJson: '', timeoutMs: 10_000, source: { kind: 'settings' }, cwd: scratch, ...more })
@@ -506,14 +511,10 @@ const scenarios: Record<string, () => Promise<void>> = {
         const lane = w.lane('l1')
         put(lane, 'new.txt', 'new\n')
         const before = git(lane, 'status', '--porcelain')
-        const stop = new AbortController()
         const startedMarker = join(w.scratch, 'verify-started')
-        const started = Date.now()
-        const fold = foldLane({ worktreePath: lane, target: 'working', verifyCmd: `( (sleep 0.6; echo late > late.txt) & ) ; : > ${shPath(startedMarker)} ; sleep 8` }, { signal: stop.signal })
-        for (let waited = 0; waited < 10_000 && !existsSync(startedMarker); waited += 20) await new Promise(resolve => setTimeout(resolve, 20))
-        stop.abort()
-        const v = await fold
-        const tookMs = Date.now() - started
+        const run = await childFold(lane, { FOLD_ROWS_ABORT_ON_FILE: startedMarker }, { verifyCmd: `( (sleep 0.6; echo late > late.txt) & ) ; : > ${shPath(startedMarker)} ; sleep 8` })
+        const v = run.stdout.includes('VERDICT ') ? JSON.parse(run.stdout.slice(run.stdout.indexOf('VERDICT ') + 8)) : { status: `no verdict: ${run.stdout.slice(-200)} ${run.stderr.slice(-300)}` }
+        const tookMs = Number(/STOPPED (\d+)/.exec(run.stdout)?.[1] ?? Infinity)
         await new Promise(resolve => setTimeout(resolve, 900))
         check('a session that stops the fold while its verify command runs ends the command and what it started, and the lane is as it was', v.status === 'set_aside' && v.reason === 'interrupted' && tookMs < 6000 && !existsSync(join(lane, 'late.txt')) && git(lane, 'status', '--porcelain') === before && !gitOk(w.root, 'cat-file', '-e', 'working:new.txt'), `${JSON.stringify(v).slice(0, 400)} took ${tookMs}ms late: ${existsSync(join(lane, 'late.txt'))} status: ${git(lane, 'status', '--porcelain')}`)
         rmSync(w.scratch, { recursive: true, force: true })
