@@ -1,0 +1,150 @@
+# Copyedit: `/copyedit` and the `Copyedit` tool
+
+Copyedit rewrites user-facing prose with a separate open model, so page copy
+stops reading as machine-written. The model that writes your session never
+does the rewriting: it hands a piece of its prose to the engine you picked,
+puts what comes back in place, and corrects it only as it would correct your
+own draft.
+
+Your text is rewritten on this machine. Nothing is sent anywhere. Copyedit is
+off until you turn it on in a session, and a session that never turns it on
+carries no tool and no instructions for it.
+
+## Turn it on
+
+Run `/copyedit`. The panel shows this machine's memory and how much of it a
+model can use, whether Copyedit is on, and the engines as rows. Each row gives
+the file's size on disk, the memory it needs once loaded, whether it fits this
+machine, and whether the file is downloaded, in the Bank but not yet checked,
+or not downloaded. One row is marked as the best fit.
+
+Use the arrow keys and Enter. Enter on a row picks it:
+
+- a downloaded engine turns Copyedit on at once;
+- a file found in the Bank is checked against its digest first, with no
+  download;
+- an engine that is not downloaded asks once, with its size and the folder it
+  goes to, and downloads after a second Enter;
+- an engine that does not fit this machine says what it needs and what the
+  machine has, and nothing else happens.
+
+Picking an engine turns Copyedit on for this session. The **Off** row turns it
+off. Escape leaves everything as it was. The engine you picked is remembered:
+the panel opens on it the next time, in any session.
+
+The typed forms do the same without the panel: `/copyedit use <engine>`,
+`/copyedit off` and `/copyedit status`. They also work in a run with no
+screen.
+
+## The engines
+
+Every engine is one size of the humanizer, an Apache-2.0 fine-tune of Gemma 4
+12B that rewrites English and Chinese (`jialinyyzz/humanizer` on Hugging Face,
+pinned to one revision). Larger files keep more of the model's quality.
+
+| Engine | File | On disk | Memory needed |
+| --- | --- | --- | --- |
+| `humanizer-q8-0` | `humanizer-12b-Q8_0.gguf` | 12.7 GB | 12.5 GiB |
+| `humanizer-q6-k` | `humanizer-12b-Q6_K.gguf` | 10.0 GB | 10.1 GiB |
+| `humanizer-q4-k-m` | `humanizer-12b-Q4_K_M.gguf` | 7.6 GB | 7.8 GiB |
+| `humanizer-q3-qat` | `humanizer-12b-Q3-QAT.gguf` | 5.6 GB | 5.9 GiB |
+| `humanizer-iq2-xs-qat` | `humanizer-12b-IQ2_XS-QAT.gguf` | 3.9 GB | 4.3 GiB |
+
+The memory needed is the file, the engine's 4,096-token context and half a
+gibibyte for the engine itself.
+
+## Which engine is the best fit
+
+An engine fits when the memory it needs is within what this machine can give a
+model: the Metal working set on a Mac, the graphics card's memory on Linux
+with an NVIDIA card, and 70% of memory elsewhere.
+
+The best fit is the largest engine that fits, that a graphics processor here
+can hold, and that takes no more than half of the machine's memory, so the
+rest stays free for your other work. In practice that is the Q3-QAT file on
+12 GB, Q4_K_M on 16 GB, Q6_K on 24 GB and Q8_0 from 32 GB.
+
+Two kinds of machine get no best fit, and the panel says why:
+
+- **8 GB of memory.** The smallest engine fits but leaves too little beside
+  it. The panel says how much it needs free and to close other apps first.
+- **No graphics processor that can hold an engine.** A rewrite runs on the
+  processor and is slow. On Windows this is read from the display adapters;
+  where Mercury cannot tell what graphics processor a machine has, it says
+  nothing about speed.
+
+On both the panel also names the paraphrase extension as the road for that
+machine and says how to enable it; that extension rewrites on a website, so it
+is a separate choice. The rows stay pickable either way: the mark is a
+recommendation, never a refusal.
+
+Just before an engine is loaded, Mercury reads how much memory is free. When
+the engine needs more than that, it is not loaded: the tool answers with how
+much is needed, how much is free and what to do.
+
+## What the model does with it
+
+While Copyedit is on, the model has one more tool, `Copyedit`, which takes one
+piece of prose as `text`. It is told to:
+
+- use it for interface text and user-facing prose only, never for code,
+  identifiers, commands or anything in a code block;
+- use it when you ask for copy to sound less like AI, or more natural or
+  human;
+- offer it once after writing page copy, and otherwise say nothing about it;
+- put what comes back in place;
+- correct anything that is off the way it would correct a user's draft, with
+  the smallest change, keeping the engine's wording, and never rewrite it in
+  its own voice.
+
+The result is the engine's prose and, beside it, one line for the model to
+check: every name, number and link of the draft that is missing or changed in
+the rewrite, or that there is nothing to check. The tool reads and writes no
+file of your project and does not ask for permission.
+
+A long piece is rewritten in parts of about 350 words, cut at sentence ends,
+and joined again with its paragraph breaks.
+
+## Where the files live
+
+Engine files live in the Bank, the model folder Mercury shares between every
+profile on this machine (see [LLM-HOST.md](LLM-HOST.md)). A second profile
+finds a file the first one downloaded and downloads nothing. Mercury looks in
+the Bank folder it uses and in every other Bank folder on this machine, and
+with no Bank yet it creates `~/mercury-model-bank` when you accept a download.
+
+A file you place yourself is adopted, never fetched again: put it at
+`<Bank>/jialinyyzz--humanizer/<file>` and press Enter on its row. Mercury
+hashes it once against the pinned digest and writes `SHA256SUMS` beside it. A
+file with another digest is refused and left untouched.
+
+A download uses the Bank's Hugging Face downloader, which needs Python 3, and
+is pinned to the repository revision and the one file. An interrupted download
+stays in the Bank and resumes on the next pick.
+
+## The engine process
+
+Engines run on llama.cpp's `llama-server`: Mercury's own built llama.cpp when
+present, then `llama-server` on `PATH`, then Homebrew's. The humanizer needs
+llama.cpp build 11335 or newer.
+
+The server is started at the first `Copyedit` call of a session, so that call
+waits for the file to load. It listens on the loopback address only, on a free
+port that is never your local model's. It is stopped after ten minutes without
+a call and when the session ends; the next call starts it again.
+
+## When it cannot answer
+
+Each refusal is one sentence that says what to do:
+
+- Copyedit is off, or its engine is no longer one of the engines: open
+  `/copyedit` and pick one.
+- The engine's file is not downloaded, or is in the Bank unchecked: press
+  Enter on its row in `/copyedit`.
+- The engine does not fit this machine, or the memory free right now: pick a
+  smaller engine, or close other apps and run it again.
+- llama.cpp is not installed: install it (`brew install llama.cpp` on macOS,
+  `winget install llama.cpp` on Windows).
+- The installed llama.cpp is older than the engine needs: the sentence gives
+  the build found and the build needed; update it.
+- The engine answered nothing, or stopped answering: run it again.
