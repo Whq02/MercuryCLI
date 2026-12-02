@@ -1,10 +1,15 @@
+import { dirname, resolve } from 'node:path'
 import { receiptsFor } from '../../tools/engines/change-transaction/receipts.js'
 import { evidenceFor } from '../../engine/runtime-kernel/evidencePlane.js'
+import { parseOwnerKey, type OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import { processOwnerForLane } from '../../engine/run-owner/resolveOwner.js'
-import { evidenceRecordsFor } from '../../platform/verification/verificationState.js'
+import { findGitRoot } from '../../platform/git/gitRoot.js'
+import { evidenceRecordsFor, type EvidenceRecord } from '../../platform/verification/verificationState.js'
 import { renderCrewPayloads, withoutRecordHeads, type CrewPayload } from '../payloads/contracts.js'
+import { repositoryPath } from '../payloads/observed.js'
 import { CREWMATE_ENVELOPE_VERSION, type CrewmateResultEnvelope, type DeclaredOutcome, type EnvelopeCheck } from './contracts.js'
 import { observedPayloadsOf } from './observe.js'
+import { testRunTakenAt } from './observedLedger.js'
 import type { ToolPermissionContext } from '../../tools/kit/tool.js'
 
 const SUMMARY_CLIP = 500
@@ -33,20 +38,62 @@ const said = (text: string, clip: number): string => {
 }
 const saidEach = (items: readonly string[] | undefined, clip: number): string[] => (items ?? []).slice(0, DECLARED_ITEMS).map(item => said(item, clip)).filter(item => item !== '')
 
-function testCheckOf(name: string, payloads: readonly CrewPayload[]): EnvelopeCheck | null {
+type Passed = (name: string, takenAt: number | undefined, detail: string, record?: string) => EnvelopeCheck
+
+function writtenAfter(owner: OwnerKey, takenAt: number): string[] {
+  const workspace = parseOwnerKey(owner).workspace
+  const written = new Set<string>()
+  for (const receipt of receiptsFor(owner)) {
+    if (receipt.effect.outcome !== 'succeeded' || receipt.startedAt <= takenAt) continue
+    for (const changed of receipt.effect.changedPaths) {
+      const absolute = resolve(changed)
+      const path = repositoryPath(findGitRoot(dirname(absolute)) ?? workspace, absolute)
+      if (path !== null) written.add(path)
+    }
+  }
+  return [...written]
+}
+
+function passedOn(owner: OwnerKey): Passed {
+  return (name, takenAt, detail, record) => {
+    const written = takenAt === undefined ? [] : writtenAfter(owner, takenAt)
+    const standing = written.length === 0
+    return {
+      name,
+      state: standing ? 'observed' : 'stale',
+      origin: 'observed',
+      detail: standing ? detail : `written after it passed: ${written.slice(0, 3).join(', ')}${written.length > 3 ? ` +${written.length - 3}` : ''}`,
+      ...(record === undefined ? {} : { record }),
+    }
+  }
+}
+
+function testCheckOf(name: string, payloads: readonly CrewPayload[], owner: OwnerKey, passed: Passed): EnvelopeCheck | null {
   const wanted = name.toLowerCase()
   const runs = payloads.filter((payload): payload is CrewPayload<'test_results'> => payload.kind === 'test_results')
-  const run = runs.find(candidate => wanted.includes(candidate.framework.toLowerCase())) ?? (/\btests?\b/.test(wanted) ? runs[0] : undefined)
+  const named = runs.filter(candidate => wanted.includes(candidate.framework.toLowerCase()))
+  const matching = named.length > 0 ? named : /\btests?\b/.test(wanted) ? runs : []
+  const run = matching.find(candidate => candidate.failed > 0 || (candidate.errored ?? 0) > 0) ?? matching[0]
   if (run === undefined) return null
   const record = `mercury://test/run/${run.runId}`
   const counts = `${run.passed} passed, ${run.failed} failed, ${run.skipped} skipped${run.errored ? `, ${run.errored} errored` : ''}`
   if (run.failed > 0 || (run.errored ?? 0) > 0) return { name, state: 'failed', origin: 'observed', detail: counts, record }
   if (run.verdict !== undefined || run.passed === 0) return { name, state: 'skipped', origin: 'observed', detail: `${run.verdict ?? 'no test ran'}: ${counts}`, record }
-  return run.exitCode === 0 || run.exitCode === undefined ? { name, state: 'observed', origin: 'observed', detail: counts, record } : { name, state: 'failed', origin: 'observed', detail: `exit ${run.exitCode ?? 'none'}: ${counts}`, record }
+  return run.exitCode === 0 || run.exitCode === undefined ? passed(name, testRunTakenAt(owner, run.runId), counts, record) : { name, state: 'failed', origin: 'observed', detail: `exit ${run.exitCode ?? 'none'}: ${counts}`, record }
 }
 
-function reconciledChecks(declared: readonly string[], owner: ReturnType<typeof processOwnerForLane>, payloads: readonly CrewPayload[]): EnvelopeCheck[] {
-  const evidence = evidenceRecordsFor(owner)
+function latestOfEachCommand(owner: OwnerKey): EvidenceRecord[] {
+  const latest = new Map<string, EvidenceRecord>()
+  for (const record of evidenceRecordsFor(owner)) {
+    latest.delete(record.command)
+    latest.set(record.command, record)
+  }
+  return [...latest.values()]
+}
+
+function reconciledChecks(declared: readonly string[], owner: OwnerKey, payloads: readonly CrewPayload[]): EnvelopeCheck[] {
+  const evidence = latestOfEachCommand(owner)
+  const passed = passedOn(owner)
   const checks: EnvelopeCheck[] = []
   const matched = new Set<number>()
   for (const name of declared) {
@@ -54,13 +101,14 @@ function reconciledChecks(declared: readonly string[], owner: ReturnType<typeof 
     if (idx !== -1) {
       matched.add(idx)
       const r = evidence[idx]!
-      checks.push({ name, state: r.ok ? 'observed' : 'failed', origin: 'observed', detail: r.coverage })
+      checks.push(r.ok ? passed(name, r.ranAt, r.coverage) : { name, state: 'failed', origin: 'observed', detail: r.coverage })
       continue
     }
-    checks.push(testCheckOf(name, payloads) ?? { name, state: 'unknown', origin: 'declared', detail: 'declared but not observed' })
+    checks.push(testCheckOf(name, payloads, owner, passed) ?? { name, state: 'unknown', origin: 'declared', detail: 'declared but not observed' })
   }
   evidence.forEach((r, i) => {
-    if (!matched.has(i)) checks.push({ name: r.coverage, state: r.ok ? 'observed' : 'failed', origin: 'observed', detail: r.command.slice(0, 120) })
+    if (matched.has(i)) return
+    checks.push(r.ok ? passed(r.coverage, r.ranAt, r.command.slice(0, 120)) : { name: r.coverage, state: 'failed', origin: 'observed', detail: r.command.slice(0, 120) })
   })
   return checks
 }
@@ -95,7 +143,10 @@ export async function buildCrewmateResultEnvelope(input: NormalizeInput): Promis
   }
 }
 
-const checkWords = (check: EnvelopeCheck): string => (check.origin === 'declared' ? `${check.name}:declared, no record` : `${check.name}:${check.state}`)
+function checkWords(check: EnvelopeCheck): string {
+  if (check.origin === 'declared') return `${check.name}:declared, no record`
+  return check.state === 'stale' && check.detail !== undefined ? `${check.name}:stale, ${check.detail}` : `${check.name}:${check.state}`
+}
 
 export function formatEnvelopeBlock(envelope: CrewmateResultEnvelope): string {
   const lines: string[] = [

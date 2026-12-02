@@ -20,7 +20,7 @@ export type SettledRecords = { payloads: ObservedPayload[]; diagnostics: { serve
 type Observed = {
   baselines: Map<string, string | null>
   baselineBytes: number
-  testRuns: Map<string, ObservedPayload<'test_results'>>
+  testRuns: Map<string, { record: ObservedPayload<'test_results'>; takenAt: number }>
   noted: ObservedPayload[]
   version: number
   settled: ({ stamp: string } & SettledRecords) | null
@@ -58,17 +58,30 @@ export function contentBeforeFirstWrite(owner: OwnerKey, path: string): { known:
   return baselines?.has(key) ? { known: true, text: baselines.get(key) ?? null } : { known: false }
 }
 
+function mendedBy(earlier: ObservedPayload<'test_results'>, passing: ReadonlySet<string>): boolean {
+  return earlier.failures.length > 0 && (earlier.omittedFailures ?? 0) === 0 && earlier.failures.every(failure => passing.has(failure.node))
+}
+
 export function noteObservedTestRun(owner: OwnerKey, record: TestRunFact & { selection: string }): void {
   const state = store.get(owner)
-  const key = `${record.cwd}\u0000${record.framework}\u0000${record.selection}`
-  state.testRuns.delete(key)
-  state.testRuns.set(key, observedTestResults(record, findGitRoot(record.cwd) ?? record.cwd))
+  const scope = `${record.cwd}\u0000${record.framework}\u0000`
+  const key = `${scope}${record.selection}`
+  const passing = new Set(record.cases.filter(entry => entry.outcome === 'passed').map(entry => entry.id))
+  for (const [kept, earlier] of [...state.testRuns]) {
+    if (kept === key || (kept.startsWith(scope) && mendedBy(earlier.record, passing))) state.testRuns.delete(kept)
+  }
+  state.testRuns.set(key, { record: observedTestResults(record, findGitRoot(record.cwd) ?? record.cwd), takenAt: Date.now() })
   while (state.testRuns.size > TEST_RUNS_KEPT) state.testRuns.delete(state.testRuns.keys().next().value as string)
   state.version++
 }
 
 export function observedTestRuns(owner: OwnerKey): ObservedPayload<'test_results'>[] {
-  return [...(store.peek(owner)?.testRuns.values() ?? [])].reverse()
+  return [...(store.peek(owner)?.testRuns.values() ?? [])].reverse().map(kept => kept.record)
+}
+
+export function testRunTakenAt(owner: OwnerKey, runId: string): number | undefined {
+  for (const kept of store.peek(owner)?.testRuns.values() ?? []) if (kept.record.runId === runId) return kept.takenAt
+  return undefined
 }
 
 export function noteObservedPayloads(agentId: string, payloads: readonly ObservedPayload[]): void {
