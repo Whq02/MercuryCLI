@@ -44,6 +44,8 @@ const LAUNCHES: Launch[] = [
   launchOf('cut', {}, [streamed('CUT-REPORT-WORDS', [{ name: TOOL, id: 'e5-cut', input: outcome('cut at the output limit after the call') }], 'max_tokens'), { kind: 'text', text: 'CUT-CLOSING-WORDS' }]),
   launchOf('refusalstop', {}, [streamed('REFUSALSTOP-REPORT-WORDS', [{ name: TOOL, id: 'e5-refusalstop', input: outcome('a refusal stop after the call') }], 'refusal'), { kind: 'text', text: 'REFUSALSTOP-CLOSING-WORDS' }]),
   launchOf('endwords', {}, [{ kind: 'tool_use', name: 'Read', id: 'e5-end-read', input: { file_path: 'README.md' }, preText: 'ENDWORDS-EARLY-NARRATION' }, call('e5-end-yield', outcome('ENDWORDS-SUMMARY-IS-THE-ANSWER'))]),
+  launchOf('cased', {}, [call('e5-cased-yield', { ...outcome('CASED-SUMMARY'), outcome: 'Done' }, 'CASED-REPORT-WORDS')]),
+  launchOf('casedx', { output_schema: { type: 'object', properties: { level: { type: 'string', enum: ['low', 'high'] } }, required: ['level'], additionalProperties: false } }, [call('e5-casedx-yield', { level: 'HIGH' }, 'CASEDX-REPORT-WORDS')]),
   launchOf('limit', { output_schema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false } }, [call('e5-limit-yield', { answer: 'LIMIT-ACCEPTED-ANSWER' }), { kind: 'error', status: 429, errorType: 'rate_limit_error', message: 'LIMIT-CLOSING-REQUEST-REFUSED', headers: { 'x-should-retry': 'false' } }]),
   launchOf('bare', { crewmate_type: 'plain-talker' }, [{ kind: 'error', status: 429, errorType: 'rate_limit_error', message: 'BARE-ONLY-REQUEST-REFUSED', headers: { 'x-should-retry': 'false' } }]),
 ]
@@ -71,10 +73,11 @@ const agentIdOf = (launch: Launch): string => {
   }
   return ''
 }
-const resultFileOf = (launch: Launch): { status?: unknown; run?: { ended?: unknown; yielded?: unknown } } | null => {
+type ResultFile = { status?: unknown; data?: Record<string, unknown>; repair?: { turns?: unknown }; run?: { ended?: unknown; yielded?: unknown } }
+const resultFileOf = (launch: Launch): ResultFile | null => {
   const transcript = findFiles(projects, `agent-${agentIdOf(launch)}.jsonl`)[0]
   const file = transcript === undefined ? undefined : join(dirname(transcript), `${agentIdOf(launch)}.json`)
-  return file !== undefined && existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { status?: unknown; run?: { ended?: unknown; yielded?: unknown } }) : null
+  return file !== undefined && existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as ResultFile) : null
 }
 const endLines = (): string[] => (existsSync(endsLog) ? readFileSync(endsLog, 'utf8').split('\n').filter(Boolean) : [])
 
@@ -104,6 +107,31 @@ try {
   const endwords = childBodies(world, by.endwords!)
   const ends = endLines().filter(line => line.includes('ENDWORDS'))
   check('a helper that settled on its summary: turn.end and crewmate.end carry the summary as the answer, not its earlier narration', endwords.length === 2 && ['turn.end', 'crewmate.end'].every(event => ends.some(line => line.startsWith(`${event} `) && line.includes('"answer":"ENDWORDS-SUMMARY-IS-THE-ANSWER"'))), `the helper made ${endwords.length} request(s); end hook lines: ${ends.map(line => line.slice(0, 200)).join(' | ') || '(none)'}`)
+
+  console.log('\n── a string that differs from its enum member only by case is taken as that member ──')
+  const CASE = 'conformEnumCase (src/tools/structured-output/enumCase.ts) runs in the bound tool\'s call before the schema check (getSchemaBoundStructuredOutputTool in src/tools/structured-output/StructuredOutputTool.ts), and the delivered value is what the result file and the structured block hold (structuredYieldOf in src/tools/crewmate/structuredResult.ts)'
+  const cased = childBodies(world, by.cased!)
+  const casedFile = resultFileOf(by.cased!)
+  check('a built-in outcome sent as "Done" is valid at once: one request, no repair turn', cased.length === 1 && casedFile?.status === 'valid' && casedFile.repair?.turns === 0 && resultOf('cased')?.isError === false, `the helper made ${cased.length} request(s); file: ${JSON.stringify(casedFile)?.slice(0, 300)} — ${CASE}`)
+  check('and the file and the launch result hold done', casedFile?.data?.outcome === 'done' && /"outcome":\s*"done"/.test(resultOf('cased')?.text ?? ''), `file data: ${JSON.stringify(casedFile?.data)?.slice(0, 200)}; result: ${JSON.stringify(resultOf('cased'))?.slice(0, 400)} — ${CASE}`)
+  const casedx = childBodies(world, by.casedx!)
+  const casedxFile = resultFileOf(by.casedx!)
+  check('a caller\'s enum is treated the same: "HIGH" is taken as high, valid at once', casedx.length === 1 && casedxFile?.status === 'valid' && casedxFile.data?.level === 'high' && /"level":\s*"high"/.test(resultOf('casedx')?.text ?? ''), `the helper made ${casedx.length} request(s); file: ${JSON.stringify(casedxFile)?.slice(0, 300)}; result: ${JSON.stringify(resultOf('casedx'))?.slice(0, 300)} — ${CASE}`)
+  {
+    const { getSchemaBoundStructuredOutputTool } = await import('../../src/tools/structured-output/StructuredOutputTool.ts')
+    const twins = getSchemaBoundStructuredOutputTool({ type: 'object', properties: { level: { type: 'string', enum: ['Ab', 'aB'] }, tags: { type: 'array', items: { type: 'string', enum: ['x', 'y'] } } }, required: ['level', 'tags'], additionalProperties: false })
+    const given = async (input: Record<string, unknown>): Promise<string> => {
+      if (!twins.ok) return `the schema did not bind: ${twins.error}`
+      try {
+        return JSON.stringify(((await twins.tool.call(input as never, {} as never, undefined as never, undefined as never)) as { structured_output?: unknown }).structured_output)
+      } catch (error) {
+        return `refused: ${String(error instanceof Error ? error.message : error).slice(0, 120)}`
+      }
+    }
+    check('an enum whose members differ only by case is left alone: an exact member passes as written', await given({ level: 'aB', tags: [] }) === '{"level":"aB","tags":[]}', await given({ level: 'aB', tags: [] }))
+    check('and a string that matches two of them is not guessed: the call is refused as before', (await given({ level: 'AB', tags: [] })).startsWith('refused:'), await given({ level: 'AB', tags: [] }))
+    check('members inside an array are taken the same way', await given({ level: 'Ab', tags: ['X', 'y'] }) === '{"level":"Ab","tags":["x","y"]}', `${await given({ level: 'Ab', tags: ['X', 'y'] })} — ${CASE}`)
+  }
 
   console.log('\n── how a run ended is one fact for the file, the end hook and the launch ──')
   const ENDED = 'runEndOf in src/tools/crewmate/crewmateLifecycle.ts is the one source: publishCrewmateResult (src/tools/crewmate/run/repair.ts) writes it as run.ended, fireCrewmateEndOf (src/tools/crewmate/run/crewmateEnd.ts) says it as crewmate.end\'s status, and it reads the rows the launch result reads'
