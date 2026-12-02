@@ -101,7 +101,7 @@ const world = await makeWorld('crew-agent-output-schema', [
   missTurn,
   { kind: 'text', text: 'PARENT-MISS-DONE', whenSaid: MISS_PARENT, model: LEAD_MODEL },
   ...Array.from({ length: 12 }, () => ({ kind: 'text' as const, text: 'FIXTURE-SPARE-TURN' })),
-])
+], { repairAsks: 'script' })
 mkdirSync(join(world.project, '.mercury', 'agents'), { recursive: true })
 writeFileSync(join(world.project, '.mercury', 'agents', 'schema-reviewer.md'), agentFile('schema-reviewer', DEFINITION_YAML))
 writeFileSync(join(world.project, '.mercury', 'agents', 'loose-reviewer.md'), agentFile('loose-reviewer', `${DEFINITION_YAML}\nschemaMode: permissive`))
