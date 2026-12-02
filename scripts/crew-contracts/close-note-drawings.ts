@@ -1,8 +1,10 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 process.env.TZ = 'UTC'
 const R = process.argv[2] ?? join(import.meta.dir, '..', '..')
+const RU = pathToFileURL(R).href
 const OUT = process.argv[3]
 const SAVED_ONLY = process.argv[4] === 'saved'
 const home = process.env.MERCURY_CONFIG_DIR
@@ -13,31 +15,31 @@ if (OUT === undefined || home === undefined) {
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 Object.assign(process.env, { MERCURY_LIVE_GLYPHS: '0', MERCURY_LIVE_CLOCK: '0', MERCURY_REDUCED_MOTION: '1', FORCE_COLOR: '3', MERCURY_CRITTER_IDLE: '0', MERCURY_CRITTER_GAZE: '0', MERCURY_CRITTER_SLEEP: '0', MERCURY_RECESS: '0' })
 
-const { mountOffscreen, settle, waitFor } = await import(`${R}/scripts/lib/settingsPopupHarness.ts`)
-const { encodeSeedTranscript } = await import(`${R}/scripts/lib/seedTranscript.ts`)
-const { AnsiEmulator } = await import(`${R}/scripts/ink-runtime/ansiEmulator.ts`)
-const React = (await import(`${R}/node_modules/react/index.js`)).default
-;(await import(`${R}/src/platform/config/globalConfig.js`)).enableConfigs()
-;(await import(`${R}/src/boot/doors/registerDoors.js`)).registerBootDoors()
-await import(`${R}/src/tools/crewmate/CrewmateTool.js`)
-const { default: instances } = await import(`${R}/src/screen/renderer/instances.js`)
-const { renderToString } = await import(`${R}/src/screen/renderer/staticRender.js`)
-const { Box, Text } = await import(`${R}/src/screen/themedRenderer.js`)
-const { AppStateProvider, getDefaultAppState, useSetAppState } = await import(`${R}/src/screen/app-state/AppState.js`)
-const { ThemeProvider } = await import(`${R}/src/screen/theme/ThemeProvider.js`)
-const { KeybindingSetup } = await import(`${R}/src/screen/keys/KeybindingProviderSetup.js`)
-const { TerminalSizeContext } = await import(`${R}/src/screen/renderer/elements/TerminalSizeContext.js`)
-const { TranscriptSwap } = await import(`${R}/src/screen/chat/CrewmateTranscript.js`)
-const { CrewmateDetailDialog } = await import(`${R}/src/screen/tasks/CrewmateDetailDialog.js`)
-const { crewmateTranscriptFile, useCrewmateTranscript } = await import(`${R}/src/screen/tasks/useCrewmateTranscript.js`)
-const { useViewedCrewmate } = await import(`${R}/src/screen/tasks/useCrewmateView.js`)
-const { outcomeDrawingOf } = (await import(`${R}/src/crew/crewmates/crewmateTranscriptReader.js`)) as { outcomeDrawingOf?: (source: Source | undefined, agentType: string) => string | undefined }
-const { createProgressTracker, updateProgressFromMessage, getProgressUpdate } = await import(`${R}/src/engine/tasks/local-agent/crewmateTask.js`)
-const { countToolUses } = await import(`${R}/src/tools/crewmate/crewmateLifecycle.js`)
-const rows = await import(`${R}/src/tools/crewmate/rows.js`)
-const { getAllBaseTools } = await import(`${R}/src/tools/kit/toolList.js`)
-const { noSessionConnector } = await import(`${R}/src/engine/connector/noSessionConnector.js`)
-const { setFocusedSessionConnector, releaseFocusedSessionConnector } = await import(`${R}/src/engine/connector/focusedConnector.js`)
+const { mountOffscreen, settle, waitFor } = await import(`${RU}/scripts/lib/settingsPopupHarness.ts`)
+const { encodeSeedTranscript } = await import(`${RU}/scripts/lib/seedTranscript.ts`)
+const { AnsiEmulator } = await import(`${RU}/scripts/ink-runtime/ansiEmulator.ts`)
+const React = (await import(`${RU}/node_modules/react/index.js`)).default
+;(await import(`${RU}/src/platform/config/globalConfig.js`)).enableConfigs()
+;(await import(`${RU}/src/boot/doors/registerDoors.js`)).registerBootDoors()
+await import(`${RU}/src/tools/crewmate/CrewmateTool.js`)
+const { default: instances } = await import(`${RU}/src/screen/renderer/instances.js`)
+const { renderToString } = await import(`${RU}/src/screen/renderer/staticRender.js`)
+const { Box, Text } = await import(`${RU}/src/screen/themedRenderer.js`)
+const { AppStateProvider, getDefaultAppState, useSetAppState } = await import(`${RU}/src/screen/app-state/AppState.js`)
+const { ThemeProvider } = await import(`${RU}/src/screen/theme/ThemeProvider.js`)
+const { KeybindingSetup } = await import(`${RU}/src/screen/keys/KeybindingProviderSetup.js`)
+const { TerminalSizeContext } = await import(`${RU}/src/screen/renderer/elements/TerminalSizeContext.js`)
+const { TranscriptSwap } = await import(`${RU}/src/screen/chat/CrewmateTranscript.js`)
+const { CrewmateDetailDialog } = await import(`${RU}/src/screen/tasks/CrewmateDetailDialog.js`)
+const { crewmateTranscriptFile, useCrewmateTranscript } = await import(`${RU}/src/screen/tasks/useCrewmateTranscript.js`)
+const { useViewedCrewmate } = await import(`${RU}/src/screen/tasks/useCrewmateView.js`)
+const { outcomeDrawingOf } = (await import(`${RU}/src/crew/crewmates/crewmateTranscriptReader.js`)) as { outcomeDrawingOf?: (source: Source | undefined, agentType: string) => string | undefined }
+const { createProgressTracker, updateProgressFromMessage, getProgressUpdate } = await import(`${RU}/src/engine/tasks/local-agent/crewmateTask.js`)
+const { countToolUses } = await import(`${RU}/src/tools/crewmate/crewmateLifecycle.js`)
+const rows = await import(`${RU}/src/tools/crewmate/rows.js`)
+const { getAllBaseTools } = await import(`${RU}/src/tools/kit/toolList.js`)
+const { noSessionConnector } = await import(`${RU}/src/engine/connector/noSessionConnector.js`)
+const { setFocusedSessionConnector, releaseFocusedSessionConnector } = await import(`${RU}/src/engine/connector/focusedConnector.js`)
 
 const h = React.createElement
 const W = 100
