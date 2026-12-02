@@ -103,18 +103,17 @@ export function splitCarriedOperatorTail(messages: readonly Message[]): {
     if (!Array.isArray(content)) return false
     return !content.some(block => (block as { type?: string }).type === 'tool_result')
   }
-  const hasToolResult = tail.some(
-    m =>
-      m.type === 'user' &&
-      Array.isArray((m as { message: { content: unknown } }).message.content) &&
-      ((m as { message: { content: Array<{ type?: string }> } }).message.content).some(b => b.type === 'tool_result'),
-  )
+  const carriesToolResult = (m: Message): boolean =>
+    m.type === 'user' &&
+    Array.isArray((m as { message: { content: unknown } }).message.content) &&
+    ((m as { message: { content: Array<{ type?: string }> } }).message.content).some(b => b.type === 'tool_result')
+  const answered = tail.findLastIndex(carriesToolResult) + 1
   const operatorTurns = tail.filter(isOperatorTurn)
-  if (hasToolResult || operatorTurns.length !== 1) {
+  if (operatorTurns.length !== 1 || tail.indexOf(operatorTurns[0]!) < answered) {
     return { head: [...messages], carry: [], hasHistory: lastAssistant !== -1 }
   }
-  const head = messages.slice(0, lastAssistant + 1)
-  return { head, carry: tail, hasHistory: lastAssistant !== -1 }
+  const head = messages.slice(0, lastAssistant + 1 + answered)
+  return { head, carry: tail.slice(answered), hasHistory: lastAssistant !== -1 }
 }
 
 
