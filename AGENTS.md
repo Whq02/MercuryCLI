@@ -27,7 +27,8 @@ Config and sessions live in `~/.mercury` (or `MERCURY_CONFIG_DIR`); the build ne
 ## Checks
 
 ```sh
-bun run typecheck                  # strict; zero new diagnostics
+bun run typecheck                  # TypeScript 7 (@typescript/native); zero new diagnostics
+bun run lint                       # oxlint structural guardrails; zero violations
 bash scripts/<suite>/run-all.sh    # one suite under scripts/
 bun run verify                     # every non-drive suite, pooled; exit 0 is green
 bash scripts/run-drives.sh         # drive suites (gate-class: pty), run once
