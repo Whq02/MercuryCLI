@@ -403,7 +403,7 @@ function writesShownBy(read: CommandReading, cwd: string): ShownWrites {
         if (script !== null) write(inlineScriptWrites(script), here)
         if (SHELLS.test(layer.program)) {
           const file = plainOperands(layer.argv)[0]
-          const text = simple.input ?? (file === undefined || layer.argv.includes('-c') ? null : fileText(path.resolve(here, file)))
+          const text = simple.input ?? (file === undefined || layer.argv.includes('-c') || !leasesMayBind(here) ? null : fileText(path.resolve(here, file)))
           if (text !== null) scripts.push({ text, here })
         } else if (SCRIPTED.test(layer.program) && simple.input !== undefined) {
           write(inlineScriptWrites(simple.input), here)
