@@ -9,11 +9,14 @@ type Options = { op: 'fold' | 'recover'; request?: Record<string, unknown>; from
 const options = JSON.parse(process.argv[2] ?? '{}') as Options
 const say = (row: Record<string, unknown>): void => console.log(`fold:${JSON.stringify(row)}`)
 
-while (options.startFile !== undefined && !existsSync(options.startFile)) await new Promise(resolve => setTimeout(resolve, 5))
 const door = await import('../../src/crew/fold/door.ts').catch((error: unknown) => {
   say({ missing: String(error) })
   process.exit(3)
 })
+if (options.startFile !== undefined) {
+  say({ ready: true })
+  while (!existsSync(options.startFile)) await new Promise(resolve => setTimeout(resolve, 5))
+}
 if (options.op === 'recover') {
   say({ verdicts: await door.foldRecover(options.from ?? process.cwd()) })
 } else {

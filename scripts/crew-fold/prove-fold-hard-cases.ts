@@ -21,6 +21,7 @@ const watchdog = setTimeout(() => {
 }, 300_000)
 watchdog.unref?.()
 
+const door = await import('../../src/crew/fold/door.ts')
 const rigs: FoldRig[] = []
 function rigFor(label: string): FoldRig {
   const rig = openFoldRig(`fold-hard-${label}`)
@@ -35,10 +36,17 @@ try {
   {
     const rig = rigFor('dead-head')
     const lanes = ['doomed', 'second', 'third'].map(name => rig.lane(name, { [`lanes/${name}.txt`]: `committed by ${name}\n` }))
-    writeFileSync(rig.hookPath, 'sleep 0.6\n')
+    writeFileSync(rig.hookPath, `while [ ! -f "${rig.scratch}/release" ]; do sleep 0.02; done\n`)
     const head = rig.fold(lanes[0]!, { fault: 'fold-cas@doomed:kill' })
     for (let waited = 0; rig.verifyRuns().length === 0 && waited < 20_000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20))
-    const behind = [rig.fold(lanes[1]!), rig.fold(lanes[2]!)]
+    const notified = new Set<string>()
+    const behind = [
+      rig.fold(lanes[1]!, { onWaiting: () => { notified.add('second') } }),
+      rig.fold(lanes[2]!, { onWaiting: () => { notified.add('third') } }),
+    ]
+    for (let waited = 0; (await door.foldQueueRows(rig.root)).length < 3 && waited < 30_000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20))
+    for (let waited = 0; notified.size < 2 && waited < 5_000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20))
+    writeFileSync(join(rig.scratch, 'release'), '')
     const [doomed, second, third] = await Promise.all([head, ...behind])
     check('the two lanes queued behind the doomed one while it verified', second!.waiting.length > 0 && third!.waiting.length > 0, `waiting rows: ${second!.waiting.length} and ${third!.waiting.length}`)
     check('the doomed process is killed mid-publish and the two behind it still land', doomed!.signal === 'SIGKILL' && second!.verdict?.status === 'landed' && third!.verdict?.status === 'landed', `doomed: signal ${doomed!.signal}; second: ${JSON.stringify(second!.verdict)} ${second!.stderr.slice(-200)}; third: ${JSON.stringify(third!.verdict)} ${third!.stderr.slice(-200)}`)
@@ -53,10 +61,10 @@ try {
     const rig = rigFor('twice')
     const lane = rig.lane('twin', { 'lanes/twin.txt': 'committed\n' }, { 'lanes/twin-loose.txt': 'uncommitted\n' })
     const base = rig.head()
-    const go = join(rig.scratch, 'go')
-    const racing = [rig.fold(lane, { startFile: go }), rig.fold(lane, { startFile: go })]
-    writeFileSync(go, '')
-    const [one, two] = await Promise.all(racing)
+    const racing = rig.race([lane, lane])
+    await racing.ready
+    racing.go()
+    const [one, two] = await racing.runs
     const head = rig.head()
     check('both answer, the lane is on the target once, and nothing is left half-done', one!.verdict !== null && two!.verdict !== null && [one, two].some(run => run!.verdict?.status === 'landed') && rig.gitOk(rig.root, 'cat-file', '-e', `${head}:lanes/twin-loose.txt`) && Number(rig.git(rig.root, 'rev-list', '--count', `${base}..${head}`)) <= 2 && rig.status() === '' && !existsSync(join(rig.root, '.git', 'index.lock')) && rig.laneBranches().length === 0, `${JSON.stringify(one!.verdict)} | ${JSON.stringify(two!.verdict)}; commits added: ${rig.git(rig.root, 'rev-list', '--count', `${base}..${head}`)}; status ${JSON.stringify(rig.status())}; lane branches ${rig.laneBranches().join(', ')}`)
   }
@@ -143,11 +151,11 @@ try {
   {
     const rig = rigFor('twenty')
     const lanes = Array.from({ length: 20 }, (_, at) => rig.lane(`lane${at}`, { [`lanes/lane${at}.txt`]: `committed by lane${at}\n` }))
-    const go = join(rig.scratch, 'go')
-    const racing = lanes.map(lane => rig.fold(lane, { startFile: go }))
+    const racing = rig.race(lanes)
+    await racing.ready
     const started = performance.now()
-    writeFileSync(go, '')
-    const runs = await Promise.all(racing)
+    racing.go()
+    const runs = await racing.runs
     const seconds = (performance.now() - started) / 1000
     const head = rig.head()
     check(`all twenty land (${seconds.toFixed(1)} s), each on a verified tree, with a clean checkout and no lane branch left`, runs.every(run => run.verdict?.status === 'landed') && lanes.every(lane => rig.gitOk(rig.root, 'cat-file', '-e', `${head}:lanes/${lane.id}.txt`)) && runs.every(run => verifiedTrees(rig).has(rig.treeOf(String(run.verdict?.commitSha)))) && rig.status() === '' && rig.laneBranches().length === 0 && !rig.verifyOverlapped(), `${runs.filter(run => run.verdict?.status !== 'landed').map(run => `${JSON.stringify(run.verdict)} ${run.stderr.slice(-200)}`).join(' | ') || 'all landed'}; status ${JSON.stringify(rig.status())}; lane branches ${rig.laneBranches().length}; overlap ${rig.verifyOverlapped()}`)

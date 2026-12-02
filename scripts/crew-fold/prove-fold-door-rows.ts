@@ -349,6 +349,8 @@ const scenarios: Record<string, () => Promise<void>> = {
   },
   async asked() {
     const cells: Array<{ label: string; settings: Record<string, unknown>; ask: { mergeBack?: boolean; completed?: boolean }; detached?: boolean; expect: 'folded' | 'kept' | 'no_target' }> = [
+      { label: 'no merge_back word with fold.auto unset', settings: {}, ask: {}, expect: 'kept' },
+      { label: 'no merge_back word with fold.auto true', settings: { fold: { auto: true } }, ask: {}, expect: 'folded' },
       { label: 'merge_back false with fold.auto set', settings: { fold: { auto: true } }, ask: { mergeBack: false }, expect: 'kept' },
       { label: 'merge_back true with fold.auto unset', settings: {}, ask: { mergeBack: true }, expect: 'folded' },
       { label: 'merge_back true with fold.auto false', settings: { fold: { auto: false } }, ask: { mergeBack: true }, expect: 'folded' },
@@ -444,7 +446,7 @@ const scenarios: Record<string, () => Promise<void>> = {
     check('reminder: the words for what a worktree still holds name three files, count the rest, and count commits', foldLeftWords({ files: ['a', 'b', 'c', 'd'], commits: 2 }, 'main') === 'The worktree holds 4 files (a, b, c, …) and 2 commits that main does not have, made after the fold captured it: fold again to land them', foldLeftWords({ files: ['a', 'b', 'c', 'd'], commits: 2 }, 'main'))
   },
   async bounds() {
-    const { foldReconcilerOf } = await import(join(TREE, 'src/crew/fold/door.ts'))
+    const { foldReconcilerOf, foldWithSettings } = await import(join(TREE, 'src/crew/fold/door.ts'))
     const good = 'TARGET LANE\na\nb\nc\nd\ne\nf\ng\nh\n'
     const conflictWorld = (label: string) => {
       const w = world(label, { ...BASE, 'app.txt': 'legacyRate\na\nb\nc\nd\ne\nf\ng\nh\n' })
@@ -475,8 +477,15 @@ const scenarios: Record<string, () => Promise<void>> = {
       const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' }, { reconcile: session(calls, 'completed', true) })
       const call = calls[0] ?? {}
       const prompt = String(call.prompt ?? '')
-      check("bounds: the reconciler is launched once, in the lane's worktree, in the foreground, under strict leases on the conflicted files alone", v.status === 'landed' && v.stage === 'reconciled' && calls.length === 1 && call.cwd === lane && JSON.stringify(call.leases) === '["app.txt"]' && call.strict_leases === true && call.run_in_background === false, `${JSON.stringify(v)} ${JSON.stringify(call).slice(0, 300)}`)
+      check("bounds: the reconciler is launched once, in the lane's worktree, in the foreground, under strict leases on the conflicted files alone", v.status === 'landed' && v.stage === 'reconciled' && v.reconciler?.ran === true && calls.length === 1 && call.cwd === lane && JSON.stringify(call.leases) === '["app.txt"]' && call.strict_leases === true && call.run_in_background === false, `${JSON.stringify(v)} ${JSON.stringify(call).slice(0, 300)}`)
       check('bounds: its brief names the only files it may change, where the conflict is, the verify command, and that it must not commit', prompt.includes('the only files you may change: app.txt.') && /- app\.txt: lines 1-\d+/.test(prompt) && prompt.includes('sh verify.sh') && prompt.includes('Do not commit'), prompt)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    {
+      const { w, lane } = conflictWorld('bounds-default-on')
+      const calls: Array<Record<string, unknown>> = []
+      const v = await foldWithSettings({ worktreePath: lane, target: 'working' }, { reconcile: session(calls, 'completed', true) })
+      check('bounds: fold.autoReconcile defaults to on through foldWithSettings and the verdict records the round ran', v.status === 'landed' && v.stage === 'reconciled' && v.reconciler?.ran === true && calls.length === 1, `${JSON.stringify(v)} calls ${calls.length}`)
       rmSync(w.scratch, { recursive: true, force: true })
     }
     for (const [label, status, said] of [['that ends failed', 'failed', '(the reconciler did not finish: it ended failed)'], ['that is still running in the background', 'async_launched', '(the reconciler did not finish: it ended async_launched)']] as const) {

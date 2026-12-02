@@ -22,6 +22,13 @@ const watchdog = setTimeout(() => {
 watchdog.unref?.()
 
 const door = await import('../../src/crew/fold/door.ts').catch(() => null)
+const until = async (what: string, test: () => boolean | Promise<boolean>, ms = 30_000): Promise<void> => {
+  for (let waited = 0; waited < ms; waited += 20) {
+    if (await test()) return
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  throw new Error(`${what} did not happen within ${ms} ms`)
+}
 const rig = openFoldRig('fold-five-lanes')
 const pair = openFoldRig('fold-two-on-one-file')
 const single = openFoldRig('fold-one-a-turn')
@@ -32,11 +39,15 @@ try {
   const base = rig.head()
   const NAMES = ['north', 'east', 'south', 'west', 'red']
   const lanes = NAMES.map(name => rig.lane(name, { [`lanes/${name}.txt`]: `committed by ${name}\n`, ...(name === 'red' ? { 'planted-red': 'fails verify\n' } : {}) }, { [`lanes/${name}-loose.txt`]: `left uncommitted by ${name}\n` }))
-  writeFileSync(rig.hookPath, 'sleep 0.25\n')
-  const go = join(rig.scratch, 'go')
-  const racing = lanes.map(lane => rig.fold(lane, { startFile: go }))
-  writeFileSync(go, '')
-  const runs: FoldRun[] = await Promise.all(racing)
+  writeFileSync(rig.hookPath, `while [ ! -f "${rig.scratch}/release" ]; do sleep 0.02; done\n`)
+  const waited = new Set<string>()
+  const racing = rig.race(lanes.map(lane => ({ lane, options: { onWaiting: row => { if ((row.position ?? 0) >= 1) waited.add(lane.id) } } })))
+  await racing.ready
+  racing.go()
+  await until('all five lanes joined the queue', async () => door !== null && (await door.foldQueueRows(rig.root)).length === lanes.length)
+  await until('waiting lanes were notified', () => waited.size >= 3, 5_000).catch(() => {})
+  writeFileSync(join(rig.scratch, 'release'), '')
+  const runs: FoldRun[] = await racing.runs
   const green = lanes.filter(lane => lane.id !== 'red')
   const verdictOf = (id: string): FoldRun['verdict'] => runs[NAMES.indexOf(id)]!.verdict
   check('every process answers with a verdict', runs.every(run => run.code === 0 && run.verdict !== null), runs.map(run => `code ${run.code} signal ${run.signal} ${run.stderr.slice(-160)}`).join(' | '))
@@ -60,11 +71,13 @@ try {
 
   console.log('\n── with a batch size of one, each lane takes its own turn ──')
   const singles = ['uno', 'due', 'tre'].map(name => single.lane(name, { [`lanes/${name}.txt`]: `committed by ${name}\n` }))
-  writeFileSync(single.hookPath, 'sleep 0.15\n')
-  const singleGo = join(single.scratch, 'go')
-  const singleRacing = singles.map(lane => single.fold(lane, { startFile: singleGo, batchSize: 1 }))
-  writeFileSync(singleGo, '')
-  const singleRuns = await Promise.all(singleRacing)
+  writeFileSync(single.hookPath, `while [ ! -f "${single.scratch}/release" ]; do sleep 0.02; done\n`)
+  const singleRacing = single.race(singles.map(lane => ({ lane, options: { batchSize: 1 } })))
+  await singleRacing.ready
+  singleRacing.go()
+  await until('all three single-turn lanes joined the queue', async () => door !== null && (await door.foldQueueRows(single.root)).length === singles.length)
+  writeFileSync(join(single.scratch, 'release'), '')
+  const singleRuns = await singleRacing.runs
   const singleRows: Array<{ seq: number; state: string; startedAt: number | null; settledAt: number | null }> = door === null ? [] : [...(await door.foldQueueRows(single.root))].sort((a, b) => a.seq - b.seq)
   check('three lanes land on three verify runs, each turn starting after the one before it settled', singleRuns.every(run => run.verdict?.status === 'landed') && single.verifyRuns().length === 3 && !single.verifyOverlapped() && singleRows.length === 3 && singleRows.every((row, at) => row.startedAt !== null && (at === 0 || (singleRows[at - 1]!.settledAt ?? Infinity) <= row.startedAt)), `${singleRuns.map(run => run.verdict?.status).join(', ')}; ${single.verifyRuns().length} verify run(s); rows ${JSON.stringify(singleRows.map(row => ({ seq: row.seq, startedAt: row.startedAt, settledAt: row.settledAt })))}`)
 
@@ -72,10 +85,10 @@ try {
   const first = pair.lane('first', { 'app.txt': 'changed by first\n' })
   const second = pair.lane('second', { 'app.txt': 'changed by second\n' })
   const pairBase = pair.head()
-  const pairGo = join(pair.scratch, 'go')
-  const pairRacing = [pair.fold(first, { startFile: pairGo }), pair.fold(second, { startFile: pairGo })]
-  writeFileSync(pairGo, '')
-  const [one, two] = await Promise.all(pairRacing)
+  const pairRacing = pair.race([first, second])
+  await pairRacing.ready
+  pairRacing.go()
+  const [one, two] = await pairRacing.runs
   const winners = [one, two].filter(run => run!.verdict?.status === 'landed')
   const blocked = [one, two].filter(run => run!.verdict?.status === 'merge_blocked')
   check('exactly one lands and the other is blocked on the conflict, naming app.txt', winners.length === 1 && blocked.length === 1 && Array.isArray(blocked[0]!.verdict?.paths) && (blocked[0]!.verdict!.paths as string[]).includes('app.txt'), `${JSON.stringify(one!.verdict)} | ${JSON.stringify(two!.verdict)}`)
