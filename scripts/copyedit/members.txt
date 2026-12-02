@@ -5,3 +5,4 @@ prove-copyedit-fit.ts
 prove-copyedit-bank.ts
 prove-copyedit-panel.ts
 prove-copyedit-host.ts
+prove-copyedit-check.ts

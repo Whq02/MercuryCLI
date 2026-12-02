@@ -9,7 +9,7 @@ export function getCopyeditPrompt(): string {
     '- Use it when the user asks for copy to sound less like AI, or more natural or human.',
     '- Offer it once after writing page copy, and otherwise say nothing about it.',
     '- One call is one piece of prose. Put what comes back in place.',
-    '- The result names every name, number and link of your draft that is missing or changed: check those.',
+    '- The result lists the names, numbers and links it read in your draft and finds missing or changed: check those, and read the prose yourself for what it cannot read.',
     "- If something in it is off, correct it the way you would correct a user's draft, with the smallest change, keeping its wording. Never rewrite it in your own voice.",
   ].join('\n')
 }
