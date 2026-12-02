@@ -172,11 +172,14 @@ export function saidTextOf(messages: readonly Message[], contract: Pick<Structur
   return [prose, declared?.summary ?? '', ...(declared?.findings ?? []), ...(declared?.unresolved ?? []), declared?.recommendedNextAction ?? ''].filter(Boolean).join('\n')
 }
 
+export function isRepairText(text: string): boolean {
+  return text.startsWith(REPAIR_HEAD)
+}
+
 export function isRepairRow(message: Message): boolean {
   if (message.type !== 'user' || message.isMeta !== true) return false
   const content = message.message.content
-  const text = typeof content === 'string' ? content : extractTextContent(content, '\n')
-  return text.startsWith(REPAIR_HEAD)
+  return isRepairText(typeof content === 'string' ? content : extractTextContent(content, '\n'))
 }
 
 export function beforeRepairTurns(messages: readonly Message[]): readonly Message[] {

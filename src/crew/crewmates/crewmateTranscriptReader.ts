@@ -9,6 +9,9 @@ import type { ApiUsage } from '../../engine/message-shapes/wire.js'
 import { turnCutOfText, turnCutResultText } from '../../engine/message-shapes/turnCut.js'
 import { getTokenCountFromUsage } from '../../engine/context-window/tokenUsage.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { STRUCTURED_OUTPUT_TOOL_NAME } from '../../tools/kit/names/structuredOutput.js'
+import { isCrewmateOutcome } from '../../tools/structured-output/crewmateOutcome.js'
+import { isRepairText } from '../../tools/crewmate/structuredResult.js'
 
 export const PROMPT_CAP_CHARS = 8_000
 export const ACTIVITY_LAST_N = 40
@@ -120,6 +123,20 @@ function toolResultText(content: unknown): string {
   return ''
 }
 
+type ResponseView = { id: string | undefined; calls: Array<{ id: string | undefined; name: string; input: unknown }>; words: string[] }
+
+function yieldWordsOf(response: ResponseView | null, results: readonly unknown[], repairing: boolean): string | null {
+  const call = response !== null && response.calls.length === 1 ? response.calls[0] : undefined
+  if (response === null || call === undefined || call.name !== STRUCTURED_OUTPUT_TOOL_NAME || call.id === undefined) return null
+  const accepted = results.some(b => {
+    const block = b && typeof b === 'object' ? (b as Record<string, unknown>) : undefined
+    return block !== undefined && block.type === 'tool_result' && block.tool_use_id === call.id && block.is_error !== true
+  })
+  if (!accepted) return null
+  const words = response.words.join('\n') || (isCrewmateOutcome(call.input) ? call.input.summary.trim() : '')
+  return words !== '' || repairing ? words : null
+}
+
 type RawEntry = {
   type?: unknown
   timestamp?: unknown
@@ -175,12 +192,19 @@ export async function readCrewmateTranscript(
   const seenUsageIds = new Set<string>()
   const seenToolUseIds = new Set<string>()
   let end: CrewmateTranscriptEnd = OPEN_END
+  let repairing = false
+  let response: ResponseView | null = null
 
   for (const e of entries) {
     const msg = e.message
     const content = msg?.content
     if (e.type === 'user') {
       end = OPEN_END
+      const asked = typeof content === 'string' ? [content] : Array.isArray(content) ? content.flatMap(b => (b && typeof b === 'object' && (b as Record<string, unknown>).type === 'text' ? [String((b as Record<string, unknown>).text ?? '')] : [])) : []
+      if (asked.some(isRepairText)) repairing = true
+      else if (asked.some(text => text.trim() !== '')) repairing = false
+      const yielded = Array.isArray(content) ? yieldWordsOf(response, content, repairing) : null
+      response = null
       const cutOf = (text: string): void => {
         const cut = turnCutOfText(text)
         if (cut === null) return
@@ -216,6 +240,10 @@ export async function readCrewmateTranscript(
           }
         }
       }
+      if (yielded !== null && end === OPEN_END) {
+        end = COMPLETED_END
+        if (!repairing && yielded !== '') finalText = yielded
+      }
       continue
     }
     if (e.type !== 'assistant') continue
@@ -239,6 +267,7 @@ export async function readCrewmateTranscript(
       } as ApiUsage)
     }
     if (!Array.isArray(content)) continue
+    if (response === null || mid === undefined || response.id !== mid) response = { id: mid, calls: [], words: [] }
     let opensCall = false
     let apiError = e.isApiErrorMessage === true
     let spoke = false
@@ -258,6 +287,7 @@ export async function readCrewmateTranscript(
           timestamp: typeof e.timestamp === 'string' ? e.timestamp : undefined,
         }
         toolCallsAll.push(call)
+        response.calls.push({ id, name: call.name, input: block.input })
         if (id !== undefined) pendingResults.set(id, call)
       } else if (block.type === 'thinking') {
         const t = String(block.thinking ?? '')
@@ -270,7 +300,8 @@ export async function readCrewmateTranscript(
         if (startsWithApiErrorPrefix(t)) apiError = true
         if (t.trim().length > 0) {
           spoke = true
-          if (!apiError) finalText = t
+          if (!apiError) response.words.push(t)
+          if (!apiError && !repairing) finalText = t
         }
       }
     }
