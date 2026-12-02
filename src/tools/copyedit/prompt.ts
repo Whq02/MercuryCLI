@@ -11,5 +11,6 @@ export function getCopyeditPrompt(): string {
     '- One call is one piece of prose. Put what comes back in place.',
     '- The result lists the names, numbers and links it read in your draft and finds missing or changed: check those, and read the prose yourself for what it cannot read.',
     "- If something in it is off, correct it the way you would correct a user's draft, with the smallest change, keeping its wording. Never rewrite it in your own voice.",
+    '- When the tool answers with an error, tell the user what it said and do not rewrite the prose yourself.',
   ].join('\n')
 }
