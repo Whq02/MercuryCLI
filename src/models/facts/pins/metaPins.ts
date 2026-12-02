@@ -1,3 +1,5 @@
+import { deriveLiveModelName } from '../liveModelName.js'
+
 export const META_OBSERVED_AT = '2026-10-31'
 export const META_PRICING_PAGE = 'https://dev.meta.ai/docs/pricing-rate-limits'
 export const META_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh'] as const
@@ -54,5 +56,5 @@ export function metaDisplayPin(id: string): MetaDisplayPin | undefined {
 }
 
 export function metaDisplayName(id: string): string {
-  return metaDisplayPin(id)?.displayName ?? (isMetaContributorModel(id) ? `${id} (training permitted)` : id)
+  return metaDisplayPin(id)?.displayName ?? (isMetaContributorModel(id) ? `${deriveLiveModelName(id)} (training permitted)` : deriveLiveModelName(id))
 }

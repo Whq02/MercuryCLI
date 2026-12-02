@@ -1,3 +1,5 @@
+import { deriveLiveModelName } from '../liveModelName.js'
+
 export function isXaiModelId(model: string): boolean {
   const id = model.trim().toLowerCase()
   return id === 'grok' || id.startsWith('grok-')
@@ -74,7 +76,7 @@ export function xaiDisplayPin(id: string): XaiDisplayPin | undefined {
   return XAI_DISPLAY_PINS.find(pin => pin.id === xaiCurrentModelId(id.trim().toLowerCase()))
 }
 export function xaiDisplayName(id: string): string {
-  return xaiDisplayPin(id)?.displayName ?? id
+  return xaiDisplayPin(id)?.displayName ?? deriveLiveModelName(id)
 }
 
 export function isXaiChatModelId(id: string): boolean {

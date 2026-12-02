@@ -1,3 +1,5 @@
+import { deriveLiveModelName } from '../liveModelName.js'
+
 export const CEREBRAS_OBSERVED_AT = '2026-10-18'
 const CEREBRAS_MODEL_PREFIX = 'cerebras/'
 
@@ -44,7 +46,7 @@ export function cerebrasDisplayPin(id: string): CerebrasDisplayPin | undefined {
 }
 
 export function cerebrasDisplayName(id: string): string {
-  return cerebrasDisplayPin(id)?.displayName ?? cerebrasWireId(id)
+  return cerebrasDisplayPin(id)?.displayName ?? deriveLiveModelName(id)
 }
 
 export function cerebrasEffortVocabulary(id: string): readonly string[] {
