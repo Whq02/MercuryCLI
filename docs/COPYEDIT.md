@@ -6,8 +6,8 @@ does the rewriting: it hands a piece of its prose to the engine you picked,
 puts what comes back in place, and corrects it only as it would correct your
 own draft.
 
-Your text is rewritten on this machine. Nothing is sent anywhere. Copyedit is
-off until you turn it on in a session, and a session that never turns it on
+Copyedit rewrites your text on this machine and sends it nowhere. It is off
+until you turn it on in a session, and a session that never turns it on
 carries no tool and no instructions for it.
 
 ## Turn it on
@@ -74,9 +74,9 @@ Two kinds of machine get no best fit, and the panel says why:
   nothing about speed.
 
 On both the panel also names the paraphrase extension as the road for that
-machine and says how to enable it; that extension rewrites on a website, so it
-is a separate choice. The rows stay pickable either way: the mark is a
-recommendation, never a refusal.
+machine and says how to enable it; that extension sends your text to Scribbr's
+site to rewrite it, so it is a separate choice. The rows stay pickable either
+way: the mark is a recommendation, never a refusal.
 
 Just before an engine is loaded, Mercury reads how much memory is free. When
 the engine needs more than that, it is not loaded: the tool answers with how
@@ -95,12 +95,17 @@ piece of prose as `text`. It is told to:
 - put what comes back in place;
 - correct anything that is off the way it would correct a user's draft, with
   the smallest change, keeping the engine's wording, and never rewrite it in
-  its own voice.
+  its own voice;
+- tell you what the tool said when it answers with an error, and not rewrite
+  the prose itself.
 
 The result is the engine's prose and, beside it, one line for the model to
-check: every name, number and link of the draft that is missing or changed in
-the rewrite, or that there is nothing to check. The tool reads and writes no
-file of your project and does not ask for permission.
+check. It lists the names, numbers and links the check read in the draft and
+finds missing or changed in the rewrite: a name, a first word of a sentence
+that is gone, a word with a dot or a slash inside it, a number that appears
+fewer times. With nothing to list it says how many of each it compared, or
+that it read none; it does not read meaning. The tool reads and writes no file
+of your project and does not ask for permission.
 
 A long piece is rewritten in parts of about 350 words, cut at sentence ends,
 and joined again with its paragraph breaks.
@@ -122,6 +127,10 @@ A download uses the Bank's Hugging Face downloader, which needs Python 3, and
 is pinned to the repository revision and the one file. An interrupted download
 stays in the Bank and resumes on the next pick.
 
+Copyedit never changes which folder is your Bank. When that folder is on a
+drive that is not connected, the question before a download says so and names
+the folder the file would go to.
+
 ## The engine process
 
 Engines run on llama.cpp's `llama-server`: Mercury's own built llama.cpp when
@@ -130,8 +139,15 @@ llama.cpp build 11335 or newer.
 
 The server is started at the first `Copyedit` call of a session, so that call
 waits for the file to load. It listens on the loopback address only, on a free
-port that is never your local model's. It is stopped after ten minutes without
-a call and when the session ends; the next call starts it again.
+port that is never your local model's, and Mercury reaches it directly: a
+proxy you have configured never sees the request. Before a draft is sent,
+Mercury checks that the server answering on that port is its own and serves
+the engine's file.
+
+It is stopped after ten minutes without a call and when the session ends; the
+next call starts it again. A server also ends by itself when the Mercury that
+started it dies, and one that was left behind is stopped the next time an
+engine starts or `/copyedit` opens in that project.
 
 ## When it cannot answer
 

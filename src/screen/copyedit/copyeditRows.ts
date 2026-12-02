@@ -11,10 +11,10 @@ interface CopyeditCell {
 }
 
 export const COPYEDIT_WORDS = {
-  local: 'Your text is rewritten on this machine. Nothing is sent anywhere.',
+  local: 'Copyedit rewrites your text on this machine and sends it nowhere.',
   slow: 'No GPU on this machine can hold an engine: a rewrite will be slow here.',
   nothingFits: 'No engine fits the memory of this machine.',
-  paraphrase: "For this machine there is /paraphrase, which rewrites on Scribbr's site: enable paraphrase in /extensions (press space on paraphrase), then use /paraphrase.",
+  paraphrase: "For this machine there is /paraphrase, which sends your text to Scribbr's site to rewrite it: enable paraphrase in /extensions (press space on paraphrase), then use /paraphrase.",
   off: 'Off',
   offWords: 'turn Copyedit off',
   footer: '↑↓ select · ↵ pick · esc closes',
