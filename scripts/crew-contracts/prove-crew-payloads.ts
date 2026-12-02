@@ -149,10 +149,9 @@ try {
   await ask('C4-board')
   await ask('C4-live')
   await session.waitFor('the live helper took its next turn after the signal', () => childRaws(LIVE).length >= 2)
-  const beforeResume = childRaws(MAKER).length
   await ask('C4-resume')
   const resumed = toolResultOf(world, 'c4-resume-typed')
-  if (resumed !== null && !resumed.isError) await session.waitFor('the resumed maker made a request', () => childRaws(MAKER).length > beforeResume)
+  if (resumed !== null && !resumed.isError) await session.waitFor('the resumed maker carried C4-TYPED-RESUME', () => childRaws(MAKER).some(raw => raw.includes('C4-TYPED-RESUME')))
 
   console.log('\n── every kind round-trips through a board post ──')
   const plain = refusal('c4-post-plain')
