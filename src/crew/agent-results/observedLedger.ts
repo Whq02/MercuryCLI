@@ -8,6 +8,7 @@ import { findGitRoot } from '../../platform/git/gitRoot.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { observedTestResults, type DiagnosticFact, type TestRunFact } from '../payloads/observed.js'
 import type { ObservedPayload } from '../payloads/contracts.js'
+import type { TakenCitation } from './citations.js'
 
 const BASELINE_FILES = 256
 const BASELINE_BYTES = 4 * 1024 * 1024
@@ -22,13 +23,14 @@ type Observed = {
   baselineBytes: number
   testRuns: Map<string, { record: ObservedPayload<'test_results'>; takenAt: number }>
   noted: ObservedPayload[]
+  cited: { record: string; citations: TakenCitation[] } | null
   version: number
   settled: ({ stamp: string } & SettledRecords) | null
 }
 
 const store = new OwnerScopedStore<Observed>({
   name: 'observed-payloads',
-  create: () => ({ baselines: new Map(), baselineBytes: 0, testRuns: new Map(), noted: [], version: 0, settled: null }),
+  create: () => ({ baselines: new Map(), baselineBytes: 0, testRuns: new Map(), noted: [], cited: null, version: 0, settled: null }),
   cap: 32,
 })
 registerOwnerScopedStore(store)
@@ -92,6 +94,14 @@ export function noteObservedPayloads(agentId: string, payloads: readonly Observe
 
 export function notedPayloads(owner: OwnerKey): ObservedPayload[] {
   return [...(store.peek(owner)?.noted ?? [])].reverse()
+}
+
+export function keepCitations(owner: OwnerKey, record: string, citations: TakenCitation[]): void {
+  store.get(owner).cited = citations.length === 0 ? null : { record, citations }
+}
+
+export function citationsTaken(owner: OwnerKey): { record: string; citations: TakenCitation[] } | null {
+  return store.peek(owner)?.cited ?? null
 }
 
 export function observedVersion(owner: OwnerKey): number {

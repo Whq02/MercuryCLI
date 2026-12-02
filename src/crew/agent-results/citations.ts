@@ -14,6 +14,7 @@ const CITATION = /(?<![\w./\\:@~-])((?:\.{1,2}[\\/]|[\\/]|[A-Za-z]:[\\/])?(?:[\w
 const TEXT_ENDINGS = new Set(['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'py', 'pyi', 'rs', 'go', 'java', 'kt', 'kts', 'swift', 'c', 'h', 'cc', 'cpp', 'cxx', 'hpp', 'hh', 'cs', 'rb', 'php', 'sh', 'bash', 'zsh', 'ps1', 'sql', 'md', 'mdx', 'txt', 'json', 'jsonc', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf', 'xml', 'html', 'htm', 'css', 'scss', 'less', 'vue', 'svelte', 'lua', 'pl', 'r', 'scala', 'dart', 'zig', 'ex', 'exs', 'erl', 'hs', 'ml', 'tf', 'gradle', 'cmake', 'mk', 'proto', 'graphql', 'tsv', 'csv', 'gd', 'm', 'mm', 'sbt', 'clj', 'el', 'vim', 'nix', 'lock', 'snap'])
 
 type Cited = { spelled: string; first: number; last: number }
+export type TakenCitation = { fact: CitationFact; file: string | null }
 
 function citationsIn(text: string): Cited[] {
   const found = new Map<string, Cited>()
@@ -63,18 +64,19 @@ async function present(file: string): Promise<boolean> {
   }
 }
 
-async function resolved(cited: Cited, root: string, ownRead: OwnRead, known: readonly string[]): Promise<CitationFact> {
+async function resolved(cited: Cited, root: string, ownRead: OwnRead, known: readonly string[]): Promise<TakenCitation> {
   const lineRange: [number, number] = [cited.first, cited.last]
   const literal = isAbsolute(cited.spelled) ? resolve(cited.spelled) : resolve(root, cited.spelled)
   const namesakes = /[\\/]/.test(cited.spelled) || (await present(literal)) ? [] : [...new Set(known.filter(file => basename(file) === cited.spelled))]
   const absolute = namesakes.length === 1 ? namesakes[0]! : literal
   const path = repositoryPath(findGitRoot(root) ?? root, absolute) ?? cited.spelled
-  const unresolved = (why: string): CitationFact => ({ path, lineRange, unresolved: why })
+  const unresolved = (why: string): TakenCitation => ({ fact: { path, lineRange, unresolved: why }, file: null })
   const refused = ownRead(absolute)
   if (refused !== null) return unresolved(refused)
   let bytes: Buffer
+  let real: string
   try {
-    const real = await realpath(absolute)
+    real = await realpath(absolute)
     const refusedThere = real === absolute ? null : ownRead(real)
     if (refusedThere !== null) return unresolved(refusedThere)
     const facts = await stat(real)
@@ -90,15 +92,15 @@ async function resolved(cited: Cited, root: string, ownRead: OwnRead, known: rea
   if (cited.first > lines.length) return unresolved(`line ${cited.first} is past the end: the file has ${lines.length} lines`)
   if (cited.last > lines.length) return unresolved(`lines ${cited.first}-${cited.last} run past the end: the file has ${lines.length} lines`)
   const span = lines.slice(cited.first - 1, cited.last)
-  return { path, lineRange, sha256: createHash('sha256').update(bytes).digest('hex'), lines: span.slice(0, CREW_PAYLOAD_BOUNDS.citedLines), omittedLines: Math.max(0, span.length - CREW_PAYLOAD_BOUNDS.citedLines) }
+  return { fact: { path, lineRange, sha256: createHash('sha256').update(bytes).digest('hex'), lines: span.slice(0, CREW_PAYLOAD_BOUNDS.citedLines), omittedLines: Math.max(0, span.length - CREW_PAYLOAD_BOUNDS.citedLines) }, file: real }
 }
 
-export async function citedSourceOf(text: string, root: string, permission: ToolPermissionContext | undefined, changed: readonly string[]): Promise<CitationFact[]> {
+export async function citedSourceOf(text: string, root: string, permission: ToolPermissionContext | undefined, changed: readonly string[]): Promise<TakenCitation[]> {
   const cited = citationsIn(text)
   if (cited.length === 0) return []
   const ownRead = await ownReadOf(permission, root)
   const known = [...changed, ...cited.filter(citation => /[\\/]/.test(citation.spelled)).map(citation => (isAbsolute(citation.spelled) ? resolve(citation.spelled) : resolve(root, citation.spelled)))]
-  const facts: CitationFact[] = []
-  for (const citation of cited) facts.push(await resolved(citation, root, ownRead, known))
-  return facts
+  const taken: TakenCitation[] = []
+  for (const citation of cited) taken.push(await resolved(citation, root, ownRead, known))
+  return taken
 }
