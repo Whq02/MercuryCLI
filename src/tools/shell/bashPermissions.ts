@@ -63,6 +63,7 @@ import { checkPreparedReadOnlyConstraints, checkReadOnlyConstraints, cutPart, no
 import { checkSedConstraints } from '../../permissions/rules/shell-commands/sedValidation.js'
 import { shellCredentialWritePath, shellMercurySecretPath, shellSelfProtectionReason } from '../../permissions/rules/shellProtectedPaths.js'
 import { credentialStoreWriteRefusal, isInstructionEstatePath } from '../../permissions/rules/filesystem.js'
+import { shellLeaseDenial } from './leaseTargets.js'
 import { credentialStorePath } from '../../permissions/rules/protectedPaths.js'
 import { gitArgs, gitSubcommandIndex } from '../../platform/git/spawnArgs.js'
 import { isCurrentDirectoryBareGitRepo } from '../../platform/git/git.js'
@@ -536,11 +537,14 @@ async function decideBashPermission(
   context: ToolPermissionContext,
   depth = 0,
   inheritedHasCd = false,
+  whole = true,
 ): Promise<PermissionResult> {
   const command = input.command
   const cwd = resolveShellCwd(input.cwd)
   const selfProtection = await shellSelfProtectionReason(command, false, cwd)
   if (selfProtection !== null) return { behavior: 'deny', message: selfProtection, decisionReason: { type: 'other', reason: selfProtection } }
+  const leased = depth === 0 && whole ? await shellLeaseDenial(command, false, cwd) : null
+  if (leased !== null) return leased
   const hidden = hiddenCommandCharacterReason(command)
   if (hidden !== null) return { behavior: 'deny', message: hidden, decisionReason: { type: 'safetyCheck', reason: hidden, operatorOnly: true } }
   const upload = credentialUploadReason(command)
@@ -606,7 +610,7 @@ async function decideBashPermission(
 
   const operator = await checkCommandOperatorPermissions(
     input,
-    segmentInput => decideBashPermission(segmentInput, context, depth, inheritedHasCd),
+    segmentInput => decideBashPermission(segmentInput, context, depth, inheritedHasCd, false),
     compoundHasCd ? identityCheckers : { ...identityCheckers, isDirectoryChange: () => false },
     astRoot,
   )

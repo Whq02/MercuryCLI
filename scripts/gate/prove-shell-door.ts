@@ -138,7 +138,6 @@ const UNREAD: Array<[string, number]> = [
   ['src/integrations/media/settings.ts', 2],
   ['src/integrations/voice-pack/voicePack.ts', 1],
   ['src/integrations/voice/whisperPack.ts', 1],
-  ['src/integrations/vulcan/engine/leases.ts', 1],
   ['src/platform/grammars/grammarFacility.ts', 1],
   ['src/platform/shell/bash/commandSpecs.ts', 1],
   ['src/sessions/mneme/embedPack.ts', 1],

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { proofHome } from '../lib/hermetic.ts'
-import { mkdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { spawn } from 'node:child_process'
@@ -15,14 +15,14 @@ const store = join(root, '.mercury', 'project-leases.sqlite')
 const { switchSession, setOriginalCwd } = await import('../../src/boot/process-state/processState.ts')
 setOriginalCwd(root)
 switchSession('00000000-0000-4000-8000-000000000053' as never, root)
-const leases = await import('../../src/integrations/vulcan/engine/leases.ts')
+const leases = await import('../../src/crew/leases/door.ts')
 const { runEngineOp } = await import('../../src/integrations/vulcan/engine/ops.ts')
-const { createMercuryServer, withMercuryLeaseHolder } = await import('../../src/integrations/mcp/mercuryServer.ts')
+const { createMercuryServer, mercuryCallMeta } = await import('../../src/integrations/mcp/mercuryServer.ts')
 const { createLinkedTransportPair } = await import('../../src/integrations/mcp/InProcessTransport.ts')
 
 let checks = 0
 let failures = 0
-const FAULT_HINT = 'change the project lease store handling in src/integrations/vulcan/engine/leases.ts (takeProjectLeases, describeProjectLeases, releaseProjectLeases) and the lease tools in src/integrations/mcp/mercuryServer.ts so a store fault is refused by name and the service resumes after it'
+const FAULT_HINT = 'change the project lease store handling in src/crew/leases/store.ts (takeProjectLeases, describeProjectLeases, releaseProjectLeases) and the lease tools in src/integrations/mcp/mercuryServer.ts so the verb that meets a damaged store sets it aside and answers from a fresh one, a store another writer holds is refused by name after the wait, and the service resumes'
 function check(label: string, ok: boolean, detail: unknown = ''): void {
   checks++
   if (!ok) failures++
@@ -36,16 +36,21 @@ const server = await createMercuryServer()
 const client = new Client({ name: 'lease-fault-proof', version: '0' })
 const [a, b] = createLinkedTransportPair()
 type LeaseCallResult = CallToolResult & { structuredContent?: Record<string, unknown> }
-const call = (name: string, args: Record<string, unknown>, agentId?: string): Promise<LeaseCallResult> => withMercuryLeaseHolder(agentId, () => client.callTool({ name, arguments: args })) as Promise<LeaseCallResult>
+const call = (name: string, args: Record<string, unknown>, agentId?: string): Promise<LeaseCallResult> => client.callTool({ name, arguments: args, _meta: mercuryCallMeta(agentId) }) as Promise<LeaseCallResult>
 const textOf = (result: LeaseCallResult): string => (result.content as Array<{ text?: string }>).map(block => block.text ?? '').join('')
 const refused = (result: LeaseCallResult, verb: string, words: string): boolean => result.isError === true && textOf(result).startsWith(`${verb} failed: `) && textOf(result).includes(words)
-async function everyVerbRefuses(fault: string, words: string): Promise<void> {
+const setAside = (): number => readdirSync(join(root, '.mercury')).filter(name => name.includes('.set-aside-')).length
+async function everyVerbMends(fault: string, damage: () => void): Promise<void> {
+  const before = setAside()
+  damage()
   const take = await call('lease_take', { paths: ['src/a.ts'] })
+  check(`${fault}: lease_take sets the store aside, takes the lease in a fresh one and says so`, !take.isError && textOf(take).includes('"ok": true') && textOf(take).includes('was set aside') && setAside() === before + 1, textOf(take))
+  damage()
   const list = await call('lease_list', {})
+  check(`${fault}: lease_list sets the store aside and answers from a fresh one`, !list.isError && list.structuredContent?.total === 0 && setAside() === before + 2, textOf(list))
+  damage()
   const release = await call('lease_release', {})
-  check(`${fault}: lease_take is a refusal row naming the fault`, refused(take, 'lease_take', words), textOf(take))
-  check(`${fault}: lease_list is a refusal row naming the fault`, refused(list, 'lease_list', words), textOf(list))
-  check(`${fault}: lease_release is a refusal row naming the fault`, refused(release, 'lease_release', words), textOf(release))
+  check(`${fault}: lease_release sets the store aside and answers`, !release.isError && setAside() === before + 3, textOf(release))
 }
 async function serviceResumes(after: string): Promise<void> {
   const take = await call('lease_take', { paths: ['src/a.ts'] })
@@ -58,16 +63,14 @@ try {
   await Promise.all([server.connect(a), client.connect(b)])
   await serviceResumes('before any fault')
 
-  writeFileSync(store, randomBytes(4096))
-  await everyVerbRefuses('a store that is not a database', 'not a database')
-  rmSync(store)
-  await serviceResumes('after the broken store is removed')
+  await everyVerbMends('a store that is not a database', () => writeFileSync(store, randomBytes(4096)))
+  await serviceResumes('after a store that was not a database')
 
-  rmSync(store)
-  mkdirSync(store)
-  await everyVerbRefuses('a directory in the store\'s place', 'project lease storage must be a regular file')
-  rmdirSync(store)
-  await serviceResumes('after the directory is removed')
+  await everyVerbMends('a directory in the store\'s place', () => {
+    rmSync(store, { recursive: true, force: true })
+    mkdirSync(store)
+  })
+  await serviceResumes('after a directory stood in the store\'s place')
 
   const writer = new Database(store)
   writer.exec('BEGIN IMMEDIATE')

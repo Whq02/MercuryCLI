@@ -5,7 +5,7 @@ import { z } from 'zod/v4'
 import { buildTool, type ToolPermissionContext } from '../kit/tool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { getCwd } from '../../platform/files/cwd.js'
-import { checkReadPermissionForTool, readDenialFilter } from '../../permissions/rules/filesystem.js'
+import { assertLeasesAllowProgram, checkReadPermissionForTool, leaseDenialForProgram, readDenialFilter } from '../../permissions/rules/filesystem.js'
 import {
   ASEPRITE_INSTALL_REMEDY,
   discoverSpriteFiles,
@@ -211,6 +211,20 @@ function outputsCensus(outputPath: string): string {
   } catch {
     return `${outputPath}: NOTHING LANDED (directory unreadable)`
   }
+}
+
+const LUA_WRITES = [
+  /\bsave(?:Copy)?As\s*\(\s*(['"])([^'"\r\n]+)\1/g,
+  /\bio\.open\s*\(\s*(['"])([^'"\r\n]+)\1\s*,\s*['"][^'"\r\n]*[wa+]/g,
+  /\bos\.(?:remove|rename)\s*\(\s*(['"])([^'"\r\n]+)\1/g,
+  /\bos\.rename\s*\(\s*(['"])[^'"\r\n]+\1\s*,\s*(['"])([^'"\r\n]+)\2/g,
+]
+
+function leaseReachOf(input: Input): { text: string; written: string[] } {
+  const scripted = input.op === 'run-script'
+  const text = scripted ? input.source ?? '' : ''
+  const named = [isArtOp(input.op) || scripted ? input.file : undefined, input.op === 'export' || input.op === 'create' ? input.output : undefined, input.op === 'export' ? input.dataOutput : undefined]
+  return { text, written: [...named.filter((target): target is string => typeof target === 'string' && target !== ''), ...LUA_WRITES.flatMap(call => [...text.matchAll(call)].map(found => found.at(-1)!))] }
 }
 
 function firstSourceLine(source: string | undefined): string {
@@ -453,11 +467,11 @@ export const AsepriteTool = buildTool({
         if (read.behavior === 'deny') return read
       }
     }
-    if (isArtRead(input.op)) return { behavior: 'allow' as const, updatedInput: input }
+    if (isArtRead(input.op) || input.op === 'status' || input.op === 'info') return { behavior: 'allow' as const, updatedInput: input }
+    const reach = leaseReachOf(input)
+    const leased = leaseDenialForProgram(reach.text, reach.written)
+    if (leased !== null) return leased
     if (isArtOp(input.op)) return { behavior: 'ask' as const, message: artAsk(input) }
-    if (input.op === 'status' || input.op === 'info') {
-      return { behavior: 'allow' as const, updatedInput: input }
-    }
     if (input.op === 'export') {
       const opts = exportOptionsSummary(input)
       return {
@@ -491,6 +505,10 @@ export const AsepriteTool = buildTool({
   },
   async call(input: Input, context) {
     let result: string
+    if (input.op !== 'status' && input.op !== 'info' && !isArtRead(input.op)) {
+      const reach = leaseReachOf(input)
+      assertLeasesAllowProgram(reach.text, reach.written)
+    }
     try {
       if (isArtOp(input.op)) {
         const resolution = resolveAseprite()

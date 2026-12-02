@@ -12,7 +12,7 @@ import { McpServer } from '@modelcontextprotocol/server'
 import { urlElicitationVerdict } from '../../src/integrations/mcp-shapes/toolPolicy.js'
 import { registerElicitationHandler, type ElicitationRequestEvent } from '../../src/integrations/mcp/elicitationHandler.js'
 import { createLinkedTransportPair } from '../../src/integrations/mcp/InProcessTransport.js'
-import { createMercuryServer } from '../../src/integrations/mcp/mercuryServer.js'
+import { createMercuryServer, mercuryCallMeta } from '../../src/integrations/mcp/mercuryServer.js'
 import { summarizeMcpAuthCurrency } from '../../src/integrations/mcp/auth.js'
 import {
   isEnumSchema,
@@ -181,7 +181,7 @@ await (async () => {
     check(`${verb} declares outputSchema`, byName.get(verb)?.outputSchema !== undefined, `the ${verb} tool registered by createMercuryServer in src/integrations/mcp/mercuryServer.ts must declare an outputSchema`)
   }
   check('the server serves the project lease verbs and render_tui, and no crew verb', ['lease_take', 'lease_release', 'lease_list', 'render_tui'].every(v => byName.has(v)) && !byName.has('lease_claim') && !byName.has('brief') && !byName.has('coord_say'), `${[...byName.keys()].join(',')} (createMercuryServer in src/integrations/mcp/mercuryServer.ts must register exactly lease_take, lease_release, lease_list and render_tui, with no crew verb)`)
-  const r = await client.callTool({ name: 'lease_list', arguments: {} })
+  const r = await client.callTool({ name: 'lease_list', arguments: {}, _meta: mercuryCallMeta(undefined) })
   const sc = r.structuredContent as { ok?: boolean; reason?: string } | undefined
   check('lease_list answers structured {ok:true, leases:[]} on a fresh project', !!sc && sc.ok === true && Array.isArray(sc.leases) && sc.leases.length === 0, `${JSON.stringify(sc)} (the lease_list tool in src/integrations/mcp/mercuryServer.ts must return structuredContent {ok:true, leases:[]} when no lease is held)`)
   await close()

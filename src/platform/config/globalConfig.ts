@@ -7,7 +7,7 @@ import { getGlobalMercuryFile } from '../environment/env.js'
 import { getMercuryHome } from '../environment/envUtils.js'
 import { ConfigParseError, ConfigReadError, errorMessage, getErrnoCode } from '../errors/errors.js'
 import { isReadOnlyDiagnostic } from '../logs/diagnosticReadOnly.js'
-import { AtomicWriteRefusal, writeFileAndFlushAtomically } from '../files/file.js'
+import { AtomicWriteRefusal, writeMercuryConfigFileAtomically } from '../files/file.js'
 import { getFsImplementation } from '../files/fsOperations.js'
 import { safeParseJSON } from '../storage/json.js'
 import { stripBOM } from '../storage/jsonRead.js'
@@ -422,7 +422,7 @@ export function getGlobalConfig(): GlobalConfig {
 function writeConfigFile<A extends object>(file: string, config: A, defaultConfig: A): void {
   const defaults = new Map<string, unknown>(Object.entries(defaultConfig))
   const kept = pickBy(config, (value, key) => jsonStringify(value) !== jsonStringify(defaults.get(key)))
-  writeFileAndFlushAtomically(file, jsonStringify(kept, null, 2), { encoding: 'utf-8', mode: 0o600 })
+  writeMercuryConfigFileAtomically(file, jsonStringify(kept, null, 2), { encoding: 'utf-8', mode: 0o600 })
 }
 
 function noteGlobalConfigWritten(config: GlobalConfig): void {

@@ -4,7 +4,7 @@ import { scratchLeasesCheck, sessionScratchCheck, lifecycleCollectionCheck } fro
 import { daemonSignInsCheck, daemonCheck, mercuryProcessesCheck } from './crew/daemon.js'
 import { bootBeaconCheck, launchSpineCheck, invocationRecordCheck, invocationTraceCheck, activityCheck } from './crew/boot.js'
 import { historyCheck, cacheClockCheck, pidLockReleaseCheck } from './crew/appends.js'
-import { permissionPostureCheck, imageDecodeCheck, agentDefinitionsCheck, seatsCheck, swarmCheck, spawnSwitchesCheck } from './crew/crewmates.js'
+import { permissionPostureCheck, imageDecodeCheck, agentDefinitionsCheck, seatsCheck, swarmCheck, fileLeasesCheck, spawnSwitchesCheck } from './crew/crewmates.js'
 
 export function crewChecks(): CheckSpec[] {
   return [
@@ -32,6 +32,7 @@ export function crewChecks(): CheckSpec[] {
     agentDefinitionsCheck(),
     seatsCheck(),
     swarmCheck(),
+    fileLeasesCheck(),
     spawnSwitchesCheck(),
   ]
 }

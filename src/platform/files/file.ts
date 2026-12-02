@@ -32,6 +32,8 @@ import { isTransientHeldFileCode } from '../host-os/files.js'
 import { foldPathCase, toNativeSeparators } from '../host-os/paths.js'
 import { passedOver } from '../errors/passedOver.js'
 import { sleepSync } from '../async/timers.js'
+import { LeaseRefusedError, writeUnderLease } from '../../crew/leases/door.js'
+import { isGlobalConfigFile } from '../environment/env.js'
 
 export { detectFileEncoding, needsPowerShellBom } from './fileEncoding.js'
 
@@ -289,10 +291,40 @@ function guardedDirectWriteSync(target: string, content: string | Buffer, encodi
   }
 }
 
+type Publish = (target: string, write: () => void) => void
+
+function publishUnderLease(target: string, write: () => void): void {
+  writeUnderLease([target], write)
+}
+
+function publishMercuryState(_target: string, write: () => void): void {
+  write()
+}
+
 export function writeFileAndFlushAtomically(
   filePath: string,
   content: string | Buffer,
   options?: { encoding?: BufferEncoding; mode?: number },
+): void {
+  atomicWrite(filePath, content, options, publishUnderLease)
+}
+
+export function writeMercuryConfigFileAtomically(
+  filePath: string,
+  content: string | Buffer,
+  options?: { encoding?: BufferEncoding; mode?: number },
+): void {
+  if (!isGlobalConfigFile(filePath)) {
+    throw new Error(`${filePath} is not a Mercury home's own config file: a project file is written with writeFileAndFlushAtomically, which checks its file leases`)
+  }
+  atomicWrite(filePath, content, options, publishMercuryState)
+}
+
+function atomicWrite(
+  filePath: string,
+  content: string | Buffer,
+  options: { encoding?: BufferEncoding; mode?: number } | undefined,
+  publish: Publish,
 ): void {
   const encoding = options?.encoding ?? 'utf-8'
   let target = filePath
@@ -311,6 +343,7 @@ export function writeFileAndFlushAtomically(
   } catch (error) {
     if (!isENOENT(error)) throw error
   }
+  publish(target, () => undefined)
   for (let attempt = 1; ; attempt++) {
     const temp = `${target}.tmp.${process.pid}.${Date.now()}.${attempt}`
     let phase: AtomicWritePhase = 'temp-write'
@@ -320,7 +353,7 @@ export function writeFileAndFlushAtomically(
       writeFileSync(temp, content, { encoding, flag: 'wx', mode: currentMode ?? options?.mode, flush: true })
       if (currentMode !== undefined) chmodSync(temp, currentMode)
       phase = 'rename'
-      renameWithWin32RetrySync(temp, target)
+      publish(target, () => renameWithWin32RetrySync(temp, target))
     } catch (error) {
       logForDebugging(`atomic write failed for ${target} at ${phase}: ${String(error)}`, { level: 'error' })
       const code = getErrnoCode(error)
@@ -331,6 +364,7 @@ export function writeFileAndFlushAtomically(
           if (!isENOENT(cleanupError)) logForDebugging(`atomic write: temp cleanup failed: ${String(cleanupError)}`)
         }
       }
+      if (error instanceof LeaseRefusedError) throw error
       const next = classifyAtomicWriteFailure(code, { attempt, isNewFile: currentMode === undefined, phase })
       if (next === 'retry-atomic') {
         sleepSyncMs(WIN32_RENAME_RETRY_DELAYS_MS[Math.min(attempt, WIN32_RENAME_RETRY_DELAYS_MS.length) - 1] ?? 50)
@@ -351,7 +385,7 @@ export function writeFileAndFlushAtomically(
       }
       logForDebugging(`atomic write: guarded direct write to ${target} (the directory refused a sibling)`)
       try {
-        return guardedDirectWriteSync(target, content, encoding, previous)
+        return publish(target, () => guardedDirectWriteSync(target, content, encoding, previous))
       } catch (directError) {
         logError(directError)
         throw directError

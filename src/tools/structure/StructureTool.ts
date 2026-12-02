@@ -2,6 +2,7 @@ import { z } from 'zod/v4'
 import { buildTool, type ToolEffectOutcome, type ToolUseContext } from '../kit/tool.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { getCwd } from '../../platform/files/cwd.js'
+import { leaseDenialForWrite } from '../../permissions/rules/filesystem.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { controlCharacterPathRefusal } from '../../platform/files/path.js'
 import {
@@ -352,10 +353,13 @@ export const StructureTool = buildTool({
   isReadOnly(input: Input) {
     return input?.op !== 'apply'
   },
-  async checkPermissions(input: Input) {
+  async checkPermissions(input: Input, context: ToolUseContext) {
     if (input.op !== 'apply') {
       return { behavior: 'allow' as const, updatedInput: input }
     }
+    const preview = input.previewId ? getPreview(ownerFromToolUseContext(context), input.previewId) : undefined
+    const leased = preview === undefined ? null : leaseDenialForWrite(preview.files.map(file => path.join(preview.root, file.file)))
+    if (leased !== null) return leased
     const message = `Structure apply${input.previewId ? ` ${input.previewId}` : ''} (writes the previewed multi-file transformation)`
     return { behavior: 'passthrough' as const, message, decisionReason: { type: 'other' as const, reason: message } }
   },

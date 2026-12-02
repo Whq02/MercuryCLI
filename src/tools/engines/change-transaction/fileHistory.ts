@@ -335,7 +335,7 @@ export function fileHistoryCanRestore(state: FileHistoryState, messageId: UUID):
 type FileHistoryRestoreRefusalKind = 'no-checkpoint' | 'drift' | 'backup-missing' | 'restore-failed'
 
 type FileHistoryRestoreResult =
-  | { ok: true; changed: string[]; insertions: number; deletions: number; dryRun: boolean }
+  | { ok: true; changed: string[]; insertions: number; deletions: number; dryRun: boolean; leasesWrittenThrough?: string[] }
   | { ok: false; kind: FileHistoryRestoreRefusalKind; paths: string[]; detail: string }
 
 interface RestoreDriftEntry {
@@ -570,7 +570,16 @@ export async function fileHistoryRestore(
         const { rewindUndo: _prior, ...next } = prev
         return undo === undefined ? next : { ...next, rewindUndo: undo }
       })
-      return { ok: true, changed, insertions, deletions, dryRun: false }
+      return {
+        ok: true,
+        changed,
+        insertions,
+        deletions,
+        dryRun: false,
+        ...(outcome.kind === 'committed' && outcome.leasesWrittenThrough !== undefined
+          ? { leasesWrittenThrough: outcome.leasesWrittenThrough.map(lease => `${lease.leasedPath ?? lease.target} (agent ${lease.holder?.agentId ?? 'unknown'}, session ${lease.holder?.sessionId ?? 'unknown'}, pid ${lease.holder?.pid ?? 0})`) }
+          : {}),
+      }
     case 'stale':
       return {
         ok: false,

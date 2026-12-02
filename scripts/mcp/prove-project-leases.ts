@@ -11,22 +11,22 @@ mkdirSync(root, { recursive: true })
 const { switchSession, setOriginalCwd } = await import('../../src/boot/process-state/processState.ts')
 setOriginalCwd(root)
 switchSession('00000000-0000-4000-8000-000000000045' as never, root)
-const { createMercuryServer, withMercuryLeaseHolder } = await import('../../src/integrations/mcp/mercuryServer.ts')
+const { createMercuryServer, mercuryCallMeta } = await import('../../src/integrations/mcp/mercuryServer.ts')
 const { createLinkedTransportPair } = await import('../../src/integrations/mcp/InProcessTransport.ts')
-const { projectLeaseHolder, takeProjectLeases, releaseProjectLeases, listProjectLeases } = await import('../../src/integrations/vulcan/engine/leases.ts')
+const { projectLeaseHolder, takeProjectLeases, releaseProjectLeases, listProjectLeases } = await import('../../src/crew/leases/door.ts')
 
 let checks = 0
 let failures = 0
 function check(label: string, ok: boolean, detail: unknown = ''): void {
   checks++
   if (!ok) failures++
-  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${!ok ? ` — ${JSON.stringify(detail)} — change the lease_take, lease_release or lease_list handler in src/integrations/mcp/mercuryServer.ts, or the lease store in src/integrations/vulcan/engine/leases.ts` : ''}`)
+  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${!ok ? ` — ${JSON.stringify(detail)} — change the lease_take, lease_release or lease_list handler in src/integrations/mcp/mercuryServer.ts, or the lease store in src/crew/leases/store.ts` : ''}`)
 }
 const server = await createMercuryServer()
 const client = new Client({ name: 'lease-proof', version: '0' })
 const [a, b] = createLinkedTransportPair()
 type LeaseCallResult = CallToolResult & { structuredContent?: Record<string, unknown> }
-const call = (name: string, args: Record<string, unknown>, agentId?: string): Promise<LeaseCallResult> => withMercuryLeaseHolder(agentId, () => client.callTool({ name, arguments: args })) as Promise<LeaseCallResult>
+const call = (name: string, args: Record<string, unknown>, agentId?: string): Promise<LeaseCallResult> => client.callTool({ name, arguments: args, _meta: mercuryCallMeta(agentId) }) as Promise<LeaseCallResult>
 const textOf = (result: Awaited<ReturnType<typeof call>>): string => JSON.stringify(result.content)
 const paths = async (): Promise<string[]> => (await listProjectLeases(root)).map(lease => lease.path).sort()
 const foreign = { ...projectLeaseHolder('foreign'), sessionId: 'other-session' }

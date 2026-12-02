@@ -42,6 +42,7 @@ import { credentialUploadReason } from '../../permissions/rules/commandContent.j
 import { getDestructiveCommandWarning } from '../../permissions/rules/shell-commands/destructiveCommandWarning.js'
 import { shellCredentialWritePath, shellMercurySecretPath, shellSelfProtectionReason } from '../../permissions/rules/shellProtectedPaths.js'
 import { credentialStoreWriteRefusal } from '../../permissions/rules/filesystem.js'
+import { shellLeaseDenial } from '../shell/leaseTargets.js'
 
 const TOOL_NAME = 'PowerShell'
 
@@ -175,6 +176,8 @@ async function decidePowerShellPermission(
   if (selfProtect) {
     return { behavior: 'deny', message: selfProtect, decisionReason: other(selfProtect) }
   }
+  const leased = await shellLeaseDenial(trimmed, true, effectiveCwd)
+  if (leased !== null) return leased
 
   if (trimmed === '') {
     return { behavior: 'allow', updatedInput: input, decisionReason: other('Nothing to run.') }

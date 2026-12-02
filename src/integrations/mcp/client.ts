@@ -34,7 +34,7 @@ import { isMcpCatalogueMember } from './membership.js'
 import { elicitationPausedClock } from './elicitationHandler.js'
 import { buildMcpToolName, wireSafeMcpToolName } from '../mcp-shapes/mcpToolNames.js'
 import { normalizeNameForMCP } from '../mcp-shapes/normalization.js'
-import { isMercuryServerEnabled, isMercuryServer, withMercuryLeaseHolder } from './mercuryServer.js'
+import { isMercuryServerEnabled, isMercuryServer, mercuryCallMeta } from './mercuryServer.js'
 import { withMcpToolCardHeader } from '../mcp-shapes/toolCard.js'
 import { mcpPolicyDenyReason, mcpToolAllowed, type McpToolAnnotations } from '../mcp-shapes/toolPolicy.js'
 import type { ConnectedMCPServer, MCPServerConnection, ScopedMcpServerConfig, ServerResource } from '../mcp-shapes/mcpServerRecords.js'
@@ -63,6 +63,7 @@ export { fenceMcpPrefixCollisions } from './client/bulkParts.js'
 import { tellMcpToolsTheClient } from './client/forTools.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startInterval, stopInterval } from '../../platform/async/timers.js'
+import { LeaseRefusedError, type LeaseRefusal } from '../../crew/leases/door.js'
 import { clearKeychainCache } from '../../platform/secure-storage/index.js'
 
 export function getServerCacheKey(name: string, serverRef: ScopedMcpServerConfig): string {
@@ -645,6 +646,12 @@ export async function ensureConnectedClient(client: MCPServerConnection): Promis
 
 type ToolWithPermissions = ScopedMcpServerConfig & { toolPermissions?: Record<string, string> }
 
+async function bundledWriterLeaseRefusal(server: string, tool: string, input: Record<string, unknown>): Promise<LeaseRefusal | null> {
+  if (server !== 'ext:mercury-media:engine') return null
+  const { mediaLeaseRefusal } = await import('./client/mediaLeases.js')
+  return mediaLeaseRefusal(tool, input)
+}
+
 function buildMcpTool(client: ConnectedMCPServer, sdkTool: McpSdkTool): Tool {
   const wireName = wireSafeMcpToolName(client.name, sdkTool.name)
   const qualifiedName = buildMcpToolName(client.name, sdkTool.name)
@@ -689,7 +696,7 @@ function buildMcpTool(client: ConnectedMCPServer, sdkTool: McpSdkTool): Tool {
     isDestructive: () => annotations?.destructiveHint === true,
     isOpenWorld: () => annotations?.openWorldHint === true,
     isSearchOrReadCommand: () => classifyMcpToolForCollapse(client.name, sdkTool.name),
-    async checkPermissions(): Promise<PermissionResult> {
+    async checkPermissions(input?: Record<string, unknown>): Promise<PermissionResult> {
       if (!mcpToolAllowed(client.name, sdkTool.name, annotations)) {
         const reason = mcpPolicyDenyReason(client.name, sdkTool.name, annotations)
         return {
@@ -698,6 +705,8 @@ function buildMcpTool(client: ConnectedMCPServer, sdkTool: McpSdkTool): Tool {
           decisionReason: { type: 'other', reason },
         }
       }
+      const leased = await bundledWriterLeaseRefusal(client.name, sdkTool.name, restoreRenamedArgumentKeys(wireName, input ?? {}))
+      if (leased !== null) return { behavior: 'deny', message: leased.message, decisionReason: { type: 'lease', reason: leased.message, refusal: leased } }
       return {
         behavior: 'passthrough',
         message: `Allow ${qualifiedName}?`,
@@ -726,6 +735,8 @@ function buildMcpTool(client: ConnectedMCPServer, sdkTool: McpSdkTool): Tool {
         callArgs = mediaPipelineArguments(client.name, sdkTool.name, callArgs, cwd)
         discovery = await mediaPipelineDiscoveryContent(client.name, sdkTool.name, callArgs, cwd)
       }
+      const leased = await bundledWriterLeaseRefusal(client.name, sdkTool.name, callArgs)
+      if (leased !== null) throw new LeaseRefusedError(leased)
       const contextHandler = toolUseContext.handleElicitation
       const handleUrlElicitation = contextHandler
         ? async (elicitation: UrlElicitation): Promise<'accept' | 'decline' | 'cancel'> => {
@@ -748,10 +759,9 @@ function buildMcpTool(client: ConnectedMCPServer, sdkTool: McpSdkTool): Tool {
           setAppState: toolUseContext.setAppState,
           isNonInteractive: toolUseContext.options?.isNonInteractiveSession,
           handleUrlElicitation,
+          ...(isMercuryServer(client.name) ? { requestMeta: mercuryCallMeta(toolUseContext.agentId) } : {}),
         })
-      const result = isMercuryServer(client.name)
-        ? await withMercuryLeaseHolder(toolUseContext.agentId, invoke)
-        : await invoke()
+      const result = await invoke()
       if (discovery.length === 0) return { data: result.content }
       const existing: ContentBlockParam[] =
         result.content === undefined
@@ -916,6 +926,7 @@ async function callToolOnce(
   toolUseId: string | undefined,
   onProgress: ((event: McpProgressEvent) => void) | undefined,
   toolDefinition: McpSdkTool | undefined,
+  requestMeta: Record<string, unknown> | undefined,
 ): Promise<MCPToolCallResult> {
   if (signal.aborted) return { content: undefined }
 
@@ -961,12 +972,11 @@ async function callToolOnce(
       return { content: undefined }
     }
     const cleanedArgs = withoutNullOptionals(args, toolDefinition?.inputSchema)
+    const toolUseMeta = toolUseId !== undefined && toolUseId !== '' ? { [MCP_TOOL_USE_ID_META_KEY]: toolUseId, progressToken: toolUseId } : undefined
     const callParams: Parameters<ConnectedMCPServer['client']['callTool']>[0] = {
       name: tool,
       arguments: cleanedArgs,
-      ...(toolUseId !== undefined && toolUseId !== ''
-        ? { _meta: { [MCP_TOOL_USE_ID_META_KEY]: toolUseId, progressToken: toolUseId } }
-        : {}),
+      ...(toolUseMeta !== undefined || requestMeta !== undefined ? { _meta: { ...requestMeta, ...toolUseMeta } } : {}),
     }
     const callOptions: Parameters<ConnectedMCPServer['client']['callTool']>[1] = {
       timeout: timeoutMs,
@@ -1094,6 +1104,7 @@ export async function callMCPToolWithUrlElicitationRetry(params: {
   setAppState?: (updater: (prev: AppState) => AppState) => void
   isNonInteractive?: boolean
   handleUrlElicitation?: (elicitation: UrlElicitation) => Promise<'accept' | 'decline' | 'cancel'>
+  requestMeta?: Record<string, unknown>
   callFn?: (attemptClient: ConnectedMCPServer, toolUseId: string | undefined, onProgress: ((event: McpProgressEvent) => void) | undefined) => Promise<MCPToolCallResult>
 }): Promise<MCPToolCallResult> {
   const { client, tool, args, signal, parentMessage, toolDefinition } = params
@@ -1122,7 +1133,7 @@ export async function callMCPToolWithUrlElicitationRetry(params: {
       try {
         return params.callFn
           ? await params.callFn(connected, toolUseId, progressSink)
-          : await callToolOnce(connected, tool, args, signal, toolUseId, progressSink, toolDefinition)
+          : await callToolOnce(connected, tool, args, signal, toolUseId, progressSink, toolDefinition, params.requestMeta)
       } catch (err) {
         if (err instanceof McpSessionExpiredError && !sessionRetried) {
           sessionRetried = true

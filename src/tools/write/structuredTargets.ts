@@ -1,10 +1,11 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { crc32, deflateRawSync } from 'node:zlib'
 
+import { assertLeaseAllowsWrite, writeUnderLease } from '../../crew/leases/door.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { recordNoChangeOutcome, serializeIntentDigest } from '../engines/change-transaction/repetitionPolicy.js'
 import { checkAnchor, mintFileAnchor } from '../engines/change-transaction/snapshotAnchor.js'
@@ -415,10 +416,11 @@ function replaceFileAtomically(hostPath: string, bytes: Buffer): void {
   const existing = statSync(hostPath, { throwIfNoEntry: false })
   const target = existing === undefined ? hostPath : realpathSync(hostPath)
   const tmpPath = `${target}.mercury-${process.pid}-${Date.now().toString(36)}.tmp`
+  assertLeaseAllowsWrite(dirname(target), [target])
   try {
     writeFileSync(tmpPath, bytes)
     if (existing !== undefined) chmodSync(tmpPath, existing.mode)
-    renameSync(tmpPath, target)
+    writeUnderLease([target], () => renameSync(tmpPath, target))
   } catch (err) {
     try {
       unlinkSync(tmpPath)
@@ -488,6 +490,7 @@ type SqliteWriteDb = SqliteDb & {
 
 function openSqliteForWrite(hostPath: string, readOnly = false): SqliteWriteDb {
   statBoundedContainer(hostPath, Infinity)
+  if (!readOnly) assertLeaseAllowsWrite(dirname(hostPath), [hostPath])
   const load = createRequire(import.meta.url)
   const url = pathToFileURL(hostPath)
   const immutable = readOnly && (!existsSync(`${hostPath}-wal`) || statSync(`${hostPath}-wal`).size <= 32) && !existsSync(`${hostPath}-journal`)
@@ -911,7 +914,7 @@ function settleRow(
     if (after.row === null) throw new Error(`The row of "${target.table}" could not be read back after the write.`)
     return { applied, after }
   })
-  const { applied, after } = tx()
+  const { applied, after } = writeUnderLease([target.hostPath], tx)
   const address = rowAddressAfter(target, state.matchColumn, after.row!)
   recordWritten(context, target, address.keys, after.text, after.identity ?? undefined)
   const evidence = applied.inserted
@@ -934,7 +937,7 @@ async function deleteSqliteRow(
   try {
     return await withSqliteRow(target, async (db, state) => {
       let others = 0
-      const deleted = db.transaction(() => {
+      const deleted = writeUnderLease([target.hostPath], db.transaction(() => {
         context.abortController.signal.throwIfAborted()
         const fresh = readSqliteRowState(db, target.hostPath, target.table, target.selector)
         if (fresh.schema !== state.schema || fresh.identity !== state.identity || (expected && (fresh.schema !== expected.schema || fresh.identity !== expected.identity))) throw new Error(modifiedSinceReadMessage())
@@ -953,7 +956,7 @@ async function deleteSqliteRow(
         others = changed() - before - 1
         if (readSqliteRowState(db, target.hostPath, target.table, target.selector).row !== null) throw new Error(`The row of "${target.table}" is still present after deletion; rolled back.`)
         return true
-      })()
+      }))
       for (const key of cacheKeys(context.readFileState)) {
         if (key === rowPath || (key.startsWith(`${target.hostPath}:${target.table}/`) && context.readFileState.get(key)?.content === state.text)) context.readFileState.delete(key)
       }

@@ -1,6 +1,7 @@
 import { z } from 'zod/v4'
 import { buildTool, type ToolUseContext } from '../kit/tool.js'
 import { startedCommandVerdict } from '../shell/bashPermissions.js'
+import { assertShownShellLeases } from '../shell/leaseTargets.js'
 import { startedProgramIsShell } from '../shell/denyRuleReach.js'
 import { evalCodePermission } from '../../permissions/rules/shellProtectedPaths.js'
 import { shellCommandText } from '../../permissions/rules/decision/commandAnalysis.js'
@@ -347,10 +348,12 @@ export const ServiceTool = buildTool({
         behavior: 'ask' as const,
         message: `Service ${input.op}: ${input.name ?? '?'}${input.command ? ` — ${input.command} ${(input.args ?? []).join(' ')}` : ''}`,
       }
-      const started = input.op === 'start' ? startedCommandText(input.command, input.args) : undefined
+      const spec = input.op === 'start' ? input : input.name === undefined ? undefined : readRecord(getOriginalCwd(), input.name)?.spec
+      const started = spec === undefined ? undefined : startedCommandText(spec.command, spec.args)
       if (started === undefined) return own
-      const readings = [started, ...startedUnderEnvironment(started, input.env)]
-      return startedCommandVerdict(readings.map(command => (input.cwd === undefined ? { command } : { command, cwd: input.cwd })), context, own)
+      const folder = spec?.cwd
+      const readings = [started, ...startedUnderEnvironment(started, spec?.env)]
+      return startedCommandVerdict(readings.map(command => (folder === undefined ? { command } : { command, cwd: folder })), context, own)
     }
     if (input.op === 'input') {
       const own = {
@@ -391,6 +394,7 @@ export const ServiceTool = buildTool({
     return result
   },
   async call(input: Input, context: ToolUseContext) {
+    await assertShownShellLeases()
     const startedAt = Date.now()
     const sessionId = String(getSessionId())
     let output: Output

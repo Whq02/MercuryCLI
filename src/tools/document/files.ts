@@ -3,6 +3,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSyn
 import { basename, dirname, join, resolve } from 'node:path'
 import { marked } from 'marked'
 import type { ToolPermissionContext } from '../kit/tool.js'
+import { assertLeaseAllowsWrite, writeUnderLease } from '../../crew/leases/door.js'
 import { controlCharacterPathRefusal, expandPath } from '../../platform/files/path.js'
 import { checkReadPermissionForTool, checkWritePermissionForTool } from '../../permissions/rules/filesystem.js'
 import { memoryWriteRefusal } from '../../sessions/memory-shapes/memoryFileDetection.js'
@@ -72,6 +73,7 @@ export function commitDocuments(product: DocumentProduct, targets: Destination[]
   }
   try {
     targets.forEach(check)
+    assertLeaseAllowsWrite(dirname(targets[0]?.path ?? '.'), targets.map(target => target.path))
     for (const file of product.files) {
       const target = wanted.get(file.path)!
       mkdirSync(dirname(target.path), { recursive: true })
@@ -80,10 +82,12 @@ export function commitDocuments(product: DocumentProduct, targets: Destination[]
       writeFileSync(temp, file.bytes, { flag: 'wx', mode: target.mode ?? 0o600 })
     }
     targets.forEach(check)
-    for (const { temp, target } of staged) {
-      renameSync(temp, target.path)
-      changed.push(target)
-    }
+    writeUnderLease(staged.map(({ target }) => target.path), () => {
+      for (const { temp, target } of staged) {
+        renameSync(temp, target.path)
+        changed.push(target)
+      }
+    })
     for (const file of product.files) if (!readFileSync(file.path).equals(Buffer.from(file.bytes))) throw new Error(`Document read-back differs: ${file.path}`)
     return changed.map(t => t.path)
   } catch (error) {

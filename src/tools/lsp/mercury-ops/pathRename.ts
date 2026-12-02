@@ -1,5 +1,7 @@
-import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
+import { renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdir, readFile, stat } from 'node:fs/promises'
 import { dirname, resolve, sep } from 'node:path'
+import { writeUnderLease } from '../../../crew/leases/door.js'
 import { pathToFileURL } from 'node:url'
 import { formatEditPreview, type NormalizedFileEdits, type WorkspaceEditLike } from '../../../integrations/lsp/workspaceEditApply.js'
 import { snapshotDiagnosticsBeforeWrite } from '../../../integrations/lsp/LSPDiagnosticRegistry.js'
@@ -7,7 +9,7 @@ import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.
 import { renameWithWin32Retry } from '../../../platform/substrate/durablePublish.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { errorMessage, getErrnoCode } from '../../../platform/errors/errors.js'
-import { checkWritePermissionForTool, pathInAllowedWorkingPath } from '../../../permissions/rules/filesystem.js'
+import { checkWritePermissionForTool, isLeaseDenial, pathInAllowedWorkingPath } from '../../../permissions/rules/filesystem.js'
 import { modeBypassesPermissions } from '../../../permissions/rules/permissionMode.js'
 import type { MercuryLspOpOutput, OpEnv } from './types.js'
 import { PATH_RENAME_FILE_CAP, displayPathFor, uriToFilePath, syncFileFromDisk } from './shared.js'
@@ -208,11 +210,11 @@ export async function opPathRename(env: OpEnv): Promise<MercuryLspOpOutput> {
       env.tool,
       { ...env.input, filePath: endpoint },
       permissionContext,
-    ) as { behavior: string }
+    )
     const endpointDisplay = displayPathFor(env.cwd, endpoint)
     if (decision.behavior === 'deny') {
       return {
-        result: `LspMoveFile refused: ${endpointDisplay} is denied by a rule. Nothing moved.`,
+        result: isLeaseDenial(decision) ? `LspMoveFile refused: ${decision.message} Nothing moved.` : `LspMoveFile refused: ${endpointDisplay} is denied by a rule. Nothing moved.`,
         resultCount: 0,
         fileCount: 0,
         effect: {
@@ -260,15 +262,18 @@ export async function opPathRename(env: OpEnv): Promise<MercuryLspOpOutput> {
     }
   }
 
+  const moved = isDirectory ? [`${oldPath}${sep}`, `${newPath}${sep}`] : [oldPath, newPath]
   try {
     await mkdir(dirname(newPath), { recursive: true })
     try {
-      await renameWithWin32Retry(oldPath, newPath)
+      await renameWithWin32Retry(oldPath, newPath, async (from, to) => writeUnderLease(moved, () => renameSync(from, to)))
     } catch (error) {
       if ((error as { code?: string }).code === 'EXDEV' && !isDirectory) {
         const oldBytes = await readFile(oldPath)
-        await writeFile(newPath, oldBytes)
-        await unlink(oldPath)
+        writeUnderLease(moved, () => {
+          writeFileSync(newPath, oldBytes)
+          unlinkSync(oldPath)
+        })
       } else if ((error as { code?: string }).code === 'EXDEV') {
         throw new Error(
           'cross-device directory move is not supported — move the tree with Bash (cp -R + rm) and re-run imports per file',

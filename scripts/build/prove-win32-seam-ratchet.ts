@@ -39,7 +39,6 @@ const SINGLE: Array<[file: string, checks: number, reason: string]> = [
   ['src/integrations/voice/capture.ts', 3, 'the input format of ffmpeg on each platform, and its install words'],
   ['src/integrations/voice/whisperPack.ts', 2, 'Windows keeps no instruction-set list to read'],
   ['src/integrations/vulcan/engine/argv.ts', 1, 'the console sibling of the Godot executable exists on Windows only'],
-  ['src/integrations/vulcan/engine/leases.ts', 2, 'a lease path is probed on disk and may not name a drive off Windows'],
   ['src/models/hosting/ssh.ts', 1, 'the OS of a box decides its inspection script'],
   ['src/models/local-server/localServerTruth.ts', 2, 'how a local server is launched and what memory it may use is told for each platform'],
   ['src/models/tensorfold/adapter/llama.ts', 2, 'the adapter installs the Windows x64 build of llama.cpp only, and names the missing-DLL exit of Windows'],

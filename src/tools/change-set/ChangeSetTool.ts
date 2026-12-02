@@ -73,7 +73,7 @@ import {
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { controlCharacterPathRefusal, expandPath } from '../../platform/files/path.js'
 import { semanticBoolean } from '../kit/semanticBoolean.js'
-import { checkWritePermissionForTool, checkUncPathPermission } from '../../permissions/rules/filesystem.js'
+import { checkWritePermissionForTool, checkUncPathPermission, isLeaseDenial } from '../../permissions/rules/filesystem.js'
 import type { PermissionDecision } from '../../permissions/rules/permissionResult.js'
 import { reasonForRule, refusalWithReason, ruleWords } from '../../permissions/rules/ruleReason.js'
 import {
@@ -88,6 +88,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 export const CHANGESET_TOOL_NAME = 'ChangeSet'
 
 const OPS = ['preview', 'apply', 'status', 'discard'] as const
+const RULE_DENIED = 'denied by a rule'
 
 const baseShape = () => ({
   op: z.enum(OPS),
@@ -274,7 +275,7 @@ function planContext(
     },
     scopeCheck: (canonicalPath: string) => {
       const decision = checkWritePermissionForTool(pathShim, { file_path: canonicalPath }, permCtx)
-      if (decision.behavior === 'deny') return 'denied by a rule'
+      if (decision.behavior === 'deny') return isLeaseDenial(decision) ? decision.message : RULE_DENIED
       return null
     },
     lastRead: (canonicalPath: string, requestedPath: string) => {
@@ -524,22 +525,22 @@ async function runApply(
     return noChangeAnswer(owner, plan)
   }
 
-  const denied: string[] = []
+  const denied: Array<{ path: string; why: string }> = []
   for (const t of changedTargets) {
     const decision = checkWritePermissionForTool(pathShim, { file_path: t.canonicalPath }, permCtx)
     if (decision.behavior === 'allow') continue
     if (decision.behavior === 'deny') {
-      denied.push(t.canonicalPath)
+      denied.push({ path: t.canonicalPath, why: isLeaseDenial(decision) ? decision.message : RULE_DENIED })
       continue
     }
   }
   if (denied.length > 0) {
-    const lines = denied.map(p => `  ${displayPath(p)} — denied by a rule`)
+    const lines = denied.map(row => `  ${displayPath(row.path)} — ${row.why}`)
     return {
       op: 'apply',
       result:
         `Apply refused (${lines.length} file(s) not writable):\n${lines.join('\n')}\n` +
-        `Nothing was written (a denied path refuses the full set). Adjust permission rules, then re-apply.`,
+        `Nothing was written (a denied path refuses the full set). ${denied.some(row => row.why === RULE_DENIED) ? 'Adjust permission rules, then re-apply.' : 'Re-apply once the paths above are free.'}`,
       outcome: 'failed',
       planId: plan.id,
       effectOperation: 'file.changeSet',

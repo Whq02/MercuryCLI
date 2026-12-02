@@ -28,7 +28,7 @@ import {
   resetEraVerdictMemo,
 } from '../../src/integrations/mcp/eraVerdictCache.js'
 import { createLinkedTransportPair } from '../../src/integrations/mcp/InProcessTransport.js'
-import { createMercuryServer } from '../../src/integrations/mcp/mercuryServer.js'
+import { createMercuryServer, mercuryCallMeta } from '../../src/integrations/mcp/mercuryServer.js'
 import type { JSONRPCMessage, Transport } from '../../src/integrations/mcp-shapes/sdk.js'
 import { getMercuryHome } from '../../src/platform/environment/envUtils.js'
 
@@ -220,7 +220,7 @@ await (async () => {
   check('the mercury server lands on the current era', client.getProtocolEra() === 'modern', `${String(client.getProtocolEra())} · createMercuryServer in src/integrations/mcp/mercuryServer.ts must serve through serveStdio so an auto-negotiating client lands on the current era`)
   const listed = await client.listTools()
   check('its verbs are listed on the current era', listed.tools.some(t => t.name === 'lease_list'), `${listed.tools.map(t => t.name).join(',')} · createMercuryServer in src/integrations/mcp/mercuryServer.ts must register lease_list`)
-  const r = await client.callTool({ name: 'lease_list', arguments: {} })
+  const r = await client.callTool({ name: 'lease_list', arguments: {}, _meta: mercuryCallMeta(undefined) })
   const sc = r.structuredContent as { ok?: boolean; reason?: string } | undefined
   check(
     'lease_list answers structured {ok:true, leases:[]} on the current era',

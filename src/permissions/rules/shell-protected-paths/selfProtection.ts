@@ -32,7 +32,7 @@ function valuesOf(argv: string[], ...names: string[]): string[] {
   return out
 }
 
-function plainOperands(argv: string[]): string[] {
+export function plainOperands(argv: string[]): string[] {
   return argv.slice(1).filter(word => !word.startsWith('-'))
 }
 

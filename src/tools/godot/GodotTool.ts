@@ -1,5 +1,8 @@
 import type { UUID } from 'node:crypto'
+import { join } from 'node:path'
 import { z } from 'zod/v4'
+import { LeaseRefusedError, assertLeaseAllowsWrite } from '../../crew/leases/door.js'
+import { leaseDenialForWrite } from '../../permissions/rules/filesystem.js'
 import { buildTool, type ToolUseContext } from '../kit/tool.js'
 import type { AssistantMessage } from '../../engine/message-shapes/message.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
@@ -37,7 +40,13 @@ type Output = {
 
 const UNREACHABLE_CODES = new Set(['HANDSHAKE_CLOSED', 'CONNECTION_LOST', 'CLIENT_CLOSED'])
 
-const FILE_MUTATES = new Set(['import_set', 'refactor_rename_signal', 'refactor_rename_export', 'vulcan_install', 'vulcan_uninstall'])
+const BRIDGE_FILE_MUTATES = new Set(['import_set', 'refactor_rename_signal', 'refactor_rename_export'])
+
+function filesNamedBy(root: string, op: string, args: Record<string, unknown> | undefined): string[] {
+  const placed = (value: unknown): string[] => (typeof value === 'string' && value.startsWith('res://') ? [join(root, value.slice('res://'.length))] : [])
+  if (op === 'import_set') return placed(args?.path).map(asset => `${asset}.import`)
+  return args?.dry_run === true ? [] : placed(args?.script)
+}
 
 function changeRecordRoad(context: ToolUseContext, parentMessage: AssistantMessage): ChangeRecordRoad {
   return {
@@ -72,7 +81,7 @@ async function runLocalOp(
   }
   const { ENGINE_OPS, runEngineOp } = await import('../../integrations/vulcan/engine/ops.js')
   if (ENGINE_OPS.has(op)) {
-    const { projectLeaseHolder } = await import('../../integrations/vulcan/engine/leases.js')
+    const { projectLeaseHolder } = await import('../../crew/leases/door.js')
     return runEngineOp(op, args, root, projectLeaseHolder(context.agentId))
   }
   switch (op) {
@@ -216,12 +225,19 @@ export const GodotTool = buildTool({
       }
     }
     if (input.op === 'vulcan_install' || input.op === 'vulcan_uninstall') {
+      const root = findGodotProjectRoot()
+      const { vulcanInstallerWrites } = await import('../../integrations/vulcan/addonInstaller.js')
+      const leased = root ? leaseDenialForWrite(vulcanInstallerWrites(root, input.op === 'vulcan_uninstall')) : null
+      if (leased !== null) return leased
       return {
         behavior: 'ask' as const,
         message: `Godot mutate: ${input.op} — writes addons/mercury_vulcan/ and project.godot rows (each row receipted; no editor undo step)${input.op === 'vulcan_install' ? '; with a bridge already up it reloads the editor plugin' : ''}`,
       }
     }
-    if (FILE_MUTATES.has(input.op)) {
+    if (BRIDGE_FILE_MUTATES.has(input.op)) {
+      const root = findGodotProjectRoot()
+      const leased = root ? leaseDenialForWrite(filesNamedBy(root, input.op, input.args)) : null
+      if (leased !== null) return leased
       return {
         behavior: 'ask' as const,
         message: `Godot mutate: ${input.op}${summarizeBridgeArgs(input.args) ? ` (${summarizeBridgeArgs(input.args)})` : ''} — writes project files; the receipt lists previous values (no editor undo step)`,
@@ -239,10 +255,13 @@ export const GodotTool = buildTool({
     return { result: true as const }
   },
   async call(input: Input, context: ToolUseContext, _canUseTool, parentMessage: AssistantMessage) {
+    const root = BRIDGE_FILE_MUTATES.has(input.op) ? findGodotProjectRoot() : null
+    if (root) assertLeaseAllowsWrite(root, filesNamedBy(root, input.op, input.args))
     let result: string
     try {
       result = await runOp(input, context, parentMessage)
     } catch (err) {
+      if (err instanceof LeaseRefusedError) throw err
       result = `${input.op} failed: ${(err as Error).message}\nhint: op:"vulcan_status" lists available instances; name the intended instance explicitly`
     }
     const output: Output = { op: input.op, result }

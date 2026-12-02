@@ -1,5 +1,7 @@
 import { constants as fsConstants, existsSync, readFileSync, statSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import { assertLeaseAllowsWrite } from '../../crew/leases/door.js'
 import { getFsImplementation } from '../../platform/files/fsOperations.js'
 import { runtimeKernel } from '../../engine/runtime-kernel/runtimeKernel.js'
 import type { ParamsOf, ResultOf } from '../../daemon/runner-wire/methods.js'
@@ -198,6 +200,7 @@ export async function writeTextViaIdeWithReadBack(
   if (!ideWriteTextAvailable() || activeDoor === null) return null
   const door = activeDoor
   const payload = keepBom && content.charCodeAt(0) !== 0xfeff ? `\uFEFF${content}` : content
+  assertLeaseAllowsWrite(dirname(resolvedPath), [resolvedPath])
   await door.writeTextFile({ path: resolvedPath, content: payload }, signal)
   const normalizedWritten = content.replaceAll('\r\n', '\n')
   let finalContent = normalizedWritten
