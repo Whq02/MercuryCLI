@@ -55,7 +55,7 @@ import { BackgroundHint } from '../shell/rows.js'
 import { READ_TOOL_NAME } from '../kit/names/read.js'
 import { noteOverloadDeath, overloadDeathNotifies, overloadNoticeWords } from '../../engine/tasks/local-agent/crewmateOverload.js'
 import {
-  deriveCrewmateTerminalOutcome,
+  type CrewmateTerminalOutcome,
   emitTaskProgress,
   armBudgetCutResume,
   armOverloadProbe,
@@ -243,6 +243,7 @@ export async function runForegroundCrewmateExecution(
   let hintShown = false
   let heldError: unknown
   let seatPause: CrewmatePauseV1 | null = null
+  let finalized: CrewmateToolResult | undefined
   let worktreeFields: WorktreeFields = {}
 
   try {
@@ -378,12 +379,20 @@ export async function runForegroundCrewmateExecution(
   } finally {
     toolUseContext.setToolJSX?.(null)
     removeTurnAbortListener?.()
+    if (!backgrounded && heldError === undefined) {
+      try {
+        finalized = finalizeCrewmateTool(agentMessages, syncAgentId, metadata)
+      } catch (error) {
+        heldError = error
+      }
+    }
     if (foregroundTask !== undefined) {
       if (backgrounded) {
         unregisterCrewmateForeground(foregroundTask.taskId, rootSetAppState)
       } else {
         seatPause = foregroundSeatSettled({
           heldError,
+          verdict: finalized?.outcome ?? null,
           agentMessages,
           foregroundTask,
           rootSetAppState,
@@ -404,6 +413,7 @@ export async function runForegroundCrewmateExecution(
   return settleForegroundResult({
     agentMessages,
     heldError,
+    finalized,
     seatPause,
     syncAgentId,
     metadata,
@@ -457,6 +467,7 @@ function forwardForegroundProgress(args: {
 async function settleForegroundResult(args: {
   agentMessages: Message[]
   heldError: unknown
+  finalized: CrewmateToolResult | undefined
   seatPause: CrewmatePauseV1 | null
   syncAgentId: AgentId
   metadata: ForegroundCrewmateMetadata
@@ -502,7 +513,7 @@ async function settleForegroundResult(args: {
         }
       : undefined
 
-  const finalized = finalizeCrewmateTool(agentMessages, syncAgentId, metadata, terminalFailure)
+  const finalized = args.finalized ?? finalizeCrewmateTool(agentMessages, syncAgentId, metadata, terminalFailure)
   const { failureText, data } = foregroundAnswerOf({
     heldError,
     seatPause,
@@ -890,14 +901,14 @@ type DetachedNeeds = {
 }
 
 type SeatSettledNeeds = {
-  heldError: unknown; agentMessages: Message[]; foregroundTask: ForegroundTaskHandle; rootSetAppState: SetAppState; tracker: ReturnType<typeof createProgressTracker>
+  heldError: unknown; verdict: CrewmateTerminalOutcome | null; agentMessages: Message[]; foregroundTask: ForegroundTaskHandle; rootSetAppState: SetAppState; tracker: ReturnType<typeof createProgressTracker>
   metadata: ForegroundCrewmateMetadata; description: string; toolUseContext: ToolUseContext; agentStartTime: number
 }
 
 function foregroundSeatSettled(needs: SeatSettledNeeds): CrewmatePauseV1 | null {
-  const { heldError, agentMessages, foregroundTask, rootSetAppState, tracker, metadata, description, toolUseContext, agentStartTime } = needs
+  const { heldError, verdict, agentMessages, foregroundTask, rootSetAppState, tracker, metadata, description, toolUseContext, agentStartTime } = needs
   let seatPause: CrewmatePauseV1 | null = null
-  const outcome = heldError === undefined ? deriveCrewmateTerminalOutcome(agentMessages) : null
+  const outcome = heldError === undefined ? verdict : null
   const status: 'completed' | 'failed' | 'stopped' =
     heldError instanceof AbortError
       ? 'stopped'
