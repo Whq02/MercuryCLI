@@ -359,6 +359,31 @@ function refusalAmong(root: string, targetPaths: readonly string[], named: Lease
   return null
 }
 
+export function leaseFenceRefusalFor(directories: readonly string[]): LeaseRefusal | null {
+  const fence = fenceOf(actingLeaseHolder())
+  if (fence === null) return null
+  for (const directory of directories) {
+    const absolute = absoluteTarget(getStartingCwd(), directory)
+    const escaped = fenceRefusal(absolute, storeRoutesOf(absolute), fence)
+    if (escaped !== null) return escaped
+  }
+  return null
+}
+
+export function leasesMayBind(directory: string): boolean {
+  const absolute = absoluteTarget(getStartingCwd(), directory)
+  for (const route of storeRoutesOf(absolute)) {
+    try {
+      const handle = handleFor(route)
+      if (handle !== null && !storeIsEmpty(refreshed(handle))) return true
+    } catch (error) {
+      logForDebugging(`lease gate: ${route.file} could not be read, so its leases are taken to bind: ${String(error)}`)
+      return true
+    }
+  }
+  return actingLeaseScope()?.requireOwned === true || leaseHolderStrictHere(actingLeaseHolder())
+}
+
 export function leaseRefusalFor(root: string, targetPaths: readonly string[], holder?: LeaseHolder): LeaseRefusal | null {
   return refusalAmong(root, targetPaths, holder)
 }
