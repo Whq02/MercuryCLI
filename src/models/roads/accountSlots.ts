@@ -10,7 +10,7 @@ import type { FamilySlotGroup, AccountSlotReads } from './account-slots/shapes.j
 export type { SlotRemoval, AccountSlot, FamilySlotGroup, AccountSlotReads, SlotRemovalOwners } from './account-slots/shapes.js'
 export { familyDisplayName, familySigninCeiling, type SlotIdentityRead, type SlotIdentities, type SlotSigninBasis, type SlotSigninState, slotSigninState, scopeSlotTail, familyRouteWords, familyAbsentWords, type FamilySigninSummary, familySigninSummary, familySigninCount, type SigninCeilingRefusal, signinCeilingRefusal } from './account-slots/signin.js'
 export { type MainLoopIdentityBasis, type MainLoopIdentity, type MainLoopIdentityInput, mainLoopIdentity } from './account-slots/mainLoopIdentity.js'
-import { mistralSlots, nousSlots, zenSlots, minimaxSlots, togetherSlots, cohereSlots, groqSlots, meliousSlots, orcarouterSlots, cerebrasSlots, fireworksSlots, qwenSlots, deepseekSlots } from './account-slots/keyLane.js'
+import { mistralSlots, nousSlots, zenSlots, minimaxSlots, togetherSlots, cohereSlots, groqSlots, meliousSlots, orcarouterSlots, cerebrasSlots, fireworksSlots, bedrockSlots, qwenSlots, deepseekSlots } from './account-slots/keyLane.js'
 export { looksLikeProofFixtureKey } from './account-slots/keyLane.js'
 import { anthropicSlots } from './account-slots/anthropic.js'
 import { openaiSlots } from './account-slots/openai.js'
@@ -79,6 +79,8 @@ export function deriveFamilySlotGroups(
                             ? qwenSlots(reads)
                           : family.id === 'devin'
                             ? devinSlots(reads)
+                          : family.id === 'bedrock'
+                            ? bedrockSlots(reads)
                           : family.id === 'openai-compat'
                             ? compatSlots(reads)
                             : family.id === 'huggingface'

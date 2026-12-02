@@ -142,6 +142,8 @@ export function parseFamilyFocus(token: string | undefined): LoginFamilyFocus | 
       return 'qwen'
     case 'devin':
       return 'devin'
+    case 'bedrock':
+      return 'bedrock'
     default:
       return undefined
   }

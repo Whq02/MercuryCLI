@@ -23,4 +23,5 @@ export const PROVIDER_MODEL_PAGES: Readonly<Record<string, string>> = {
   fireworks: 'https://fireworks.ai/models',
   qwen: 'https://www.alibabacloud.com/help/en/model-studio/models',
   devin: 'https://docs.devin.ai/cli/models',
+  bedrock: 'https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html',
 }

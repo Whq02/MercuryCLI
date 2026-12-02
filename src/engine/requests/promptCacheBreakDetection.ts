@@ -41,6 +41,7 @@ export type CacheLane =
   | 'cerebras'
   | 'fireworks'
   | 'devin'
+  | 'bedrock'
 
 type PromptStateSnapshot = {
   system: ReadonlyArray<{ text: string; cache_control?: unknown }>

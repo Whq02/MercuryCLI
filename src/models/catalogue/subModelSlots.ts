@@ -151,6 +151,8 @@ export function subModelConnectHome(route: CallModelRoute | string): {
       return { command: '/logins qwen', note: 'connect — /logins (API key)' }
     case 'devin':
       return { command: '/logins devin', note: 'sign in — /logins' }
+    case 'bedrock':
+      return { command: '/logins bedrock', note: 'connect — /logins (API key)' }
     case 'openai-compat':
       return { note: 'MERCURY_COMPAT_BASE_URL configures the endpoint (key optional — MERCURY_COMPAT_API_KEY)' }
     case 'huggingface':

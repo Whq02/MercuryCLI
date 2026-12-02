@@ -149,6 +149,7 @@ export const ROAD_TOOL_RULES: Record<CallModelRoute, RoadToolRule> = {
   fireworks: { named: always({ can: true, allowedTools: true }), none: true, ...PLAIN },
   qwen: { named: unlessThinking('Qwen'), none: true, ...PLAIN },
   devin: { named: always(cannot('the Devin road carries no tool choice')), none: false, ...PLAIN },
+  bedrock: { named: always(cannot('Amazon documents no tool_choice for this model')), none: false, ...PLAIN },
 }
 
 export function routeOfModel(model: string): CallModelRoute {

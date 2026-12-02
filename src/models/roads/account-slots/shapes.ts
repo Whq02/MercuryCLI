@@ -43,6 +43,7 @@ export type SlotRemoval =
   | { route: 'qwen-stored-key' }
   | { route: 'devin-signin' }
   | { route: 'devin-stored-key' }
+  | { route: 'bedrock-stored-key' }
   | { route: 'compat-stored-key'; endpoint?: string }
   | { route: 'huggingface-oauth' }
   | { route: 'huggingface-stored-key' }
@@ -148,6 +149,8 @@ export interface AccountSlotReads {
   devinEnvKey?: () => string | undefined
   devinSignIn?: () => import('../devin/devinAccounts.js').DevinSignIn | undefined
   devinStoredKey?: () => string | undefined
+  bedrockEnvKey?: () => string | undefined
+  bedrockStoredKey?: () => string | undefined
   compatEnvKey?: () => string | undefined
   compatStoredKey?: () => string | undefined
   huggingfaceEnvKey?: () => string | undefined
@@ -193,6 +196,7 @@ export interface SlotRemovalOwners {
   clearStoredQwenKey?: () => void
   disconnectDevinSignIn?: () => void
   clearStoredDevinKey?: () => void
+  clearStoredBedrockKey?: () => void
   clearStoredCompatKey?: () => void
   disconnectHuggingfaceOauth?: () => void
   clearStoredHuggingfaceKey?: () => void

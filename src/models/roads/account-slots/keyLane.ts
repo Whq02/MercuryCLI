@@ -1,6 +1,6 @@
 import type { SlotRemoval, AccountSlot, AccountSlotReads } from './shapes.js'
 import { maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
-import { readStoredMistralApiKey, readStoredMistralAdminApiKey, readStoredNousApiKey, readStoredZenApiKey, readStoredMinimaxApiKey, readStoredTogetherApiKey, readStoredCohereApiKey, readStoredGroqApiKey, readStoredMeliousApiKey, readStoredOrcarouterApiKey, readStoredCerebrasApiKey, readStoredFireworksApiKey, readStoredQwenApiKey, readStoredDeepseekApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
+import { readStoredMistralApiKey, readStoredMistralAdminApiKey, readStoredNousApiKey, readStoredZenApiKey, readStoredMinimaxApiKey, readStoredTogetherApiKey, readStoredCohereApiKey, readStoredGroqApiKey, readStoredMeliousApiKey, readStoredOrcarouterApiKey, readStoredCerebrasApiKey, readStoredFireworksApiKey, readStoredBedrockApiKey, readStoredQwenApiKey, readStoredDeepseekApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { nousStoredTokens, readPreferredNousSource, nousSigninRefusal, NOUS_SIGNIN_EXPIRED_LINE } from '../nous/nousOauth.js'
 import { qwenBoundPlanLabel } from '../qwen/qwenAccounts.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -139,6 +139,12 @@ export function fireworksSlots(reads: AccountSlotReads): AccountSlot[] {
   const envKey = reads.fireworksEnvKey ? reads.fireworksEnvKey() : hostEnv().FIREWORKS_API_KEY?.trim() || undefined
   const storedKey = (reads.fireworksStoredKey ?? readStoredFireworksApiKey)()
   return keyLaneSlots({ family: 'fireworks', envVar: 'FIREWORKS_API_KEY', envKey, storedKey, storedRemoval: { route: 'fireworks-stored-key' } })
+}
+
+export function bedrockSlots(reads: AccountSlotReads): AccountSlot[] {
+  const envKey = reads.bedrockEnvKey ? reads.bedrockEnvKey() : hostEnv().AWS_BEARER_TOKEN_BEDROCK?.trim() || undefined
+  const storedKey = (reads.bedrockStoredKey ?? readStoredBedrockApiKey)()
+  return keyLaneSlots({ family: 'bedrock', envVar: 'AWS_BEARER_TOKEN_BEDROCK', envKey, storedKey, storedRemoval: { route: 'bedrock-stored-key' } })
 }
 
 export function qwenSlots(reads: AccountSlotReads): AccountSlot[] {

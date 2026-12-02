@@ -21,6 +21,7 @@ import { MeliousConnect } from '../../roads/melious/MeliousConnect.js'
 import { OrcarouterConnect } from '../../roads/orcarouter/OrcarouterConnect.js'
 import { CerebrasConnect } from '../../roads/cerebras/CerebrasConnect.js'
 import { DevinConnect } from '../../roads/devin/DevinConnect.js'
+import { BedrockConnect } from '../../roads/bedrock/BedrockConnect.js'
 import { FireworksConnect } from '../../roads/fireworks/FireworksConnect.js'
 import { QwenConnect } from '../../roads/qwen/QwenConnect.js'
 import { AnthropicKeyLeg } from './AnthropicKeyLeg.js'
@@ -54,6 +55,7 @@ export type EngineLeg =
   | 'fireworks'
   | 'qwen'
   | 'devin'
+  | 'bedrock'
   | `compat/${string}`
 
 export function legCard({
@@ -183,6 +185,9 @@ export function legCard({
     case 'devin':
       if (onOpenaiDone === undefined) return frame(<Text dimColor>Devin login unavailable here.</Text>)
       return frame(<DevinConnect onResult={settleLeg} />)
+    case 'bedrock':
+      if (onOpenaiDone === undefined) return frame(<Text dimColor>Amazon Bedrock login unavailable here.</Text>)
+      return frame(<BedrockConnect onResult={settleLeg} onBack={() => setLeg(null)} />)
     case 'deepseek':
       if (onOpenaiDone === undefined) return frame(<Text dimColor>DeepSeek login unavailable here.</Text>)
       return frame(<DeepseekConnect onResult={settleLeg} onBack={() => setLeg(null)} />)

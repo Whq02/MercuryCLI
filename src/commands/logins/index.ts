@@ -5,7 +5,7 @@ import { shouldNavCommandBeImmediate } from '../catalogue/immediateCommand.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 const SIGN_IN_FAMILIES =
-  'Anthropic · OpenAI ChatGPT · OpenRouter · Gemini · Hugging Face · Kimi · GLM · DeepSeek · xAI · Meta · Mistral · Nous Portal · MiniMax · Together AI · Cohere · Groq · Melious AI · OrcaRouter · Cerebras · Fireworks · Qwen · Devin · API keys'
+  'Anthropic · OpenAI ChatGPT · OpenRouter · Gemini · Hugging Face · Kimi · GLM · DeepSeek · xAI · Meta · Mistral · Nous Portal · MiniMax · Together AI · Cohere · Groq · Melious AI · OrcaRouter · Cerebras · Fireworks · Qwen · Devin · Amazon Bedrock · API keys'
 
 export default () =>
   ({
@@ -20,7 +20,7 @@ export default () =>
         return `Sign in (${SIGN_IN_FAMILIES})`
       }
     },
-    argumentHint: '[anthropic|openai|console|openrouter|gemini|huggingface|kimi|glm|deepseek|xai|meta|mistral|nous|zen|minimax|together|cohere|groq|orcarouter|melious|cerebras|fireworks|qwen|devin]',
+    argumentHint: '[anthropic|openai|console|openrouter|gemini|huggingface|kimi|glm|deepseek|xai|meta|mistral|nous|zen|minimax|together|cohere|groq|orcarouter|melious|cerebras|fireworks|qwen|devin|bedrock]',
     isEnabled: () => flagEnabled('MERCURY_LOGIN_COMMAND'),
     get immediate() {
       return shouldNavCommandBeImmediate()
