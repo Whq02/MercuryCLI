@@ -134,6 +134,7 @@ export type AssistantMessage = {
   research?: unknown
   refusedToolCalls?: RefusedToolCall[]
   roadNote?: true
+  cutFinish?: string
   reasoningOnly?: boolean
   effortAdjusted?: EffortAdjustedV1
   effort?: EffortStampV1

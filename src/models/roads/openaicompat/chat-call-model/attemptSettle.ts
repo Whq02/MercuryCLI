@@ -142,5 +142,6 @@ export function settleCompatUsage(ctx: CompatAttemptCtx, settleUsage: (faultCode
       null,
     )
   }
-  return { stopReason, finalUsage } as const
+  const cutFinish = finish !== undefined && finish.reason !== 'stop' && finish.reason !== 'tool_calls' ? (finish.rawReason ?? finish.reason) : undefined
+  return { stopReason, finalUsage, cutFinish } as const
 }

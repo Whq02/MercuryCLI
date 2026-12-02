@@ -307,6 +307,9 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
       { type: 'text', text: terminationNote, citations: null },
       [{ type: 'text_delta', text: terminationNote }],
       { type: 'text', text: '', citations: null },
+      message => {
+        message.roadNote = true
+      },
     )
   }
   if (minted.length === 0) {
@@ -317,11 +320,12 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
     )
   }
 
-  const { stopReason, finalUsage } = settleCompatUsage(ctx, settleUsage, { finish: w.finish, fault, usageSeen: w.usageSeen, runtimeSeen, served, accepted, answered })
+  const { stopReason, finalUsage, cutFinish } = settleCompatUsage(ctx, settleUsage, { finish: w.finish, fault, usageSeen: w.usageSeen, runtimeSeen, served, accepted, answered })
   const lastMessage = minted.at(-1)
   if (lastMessage) {
     lastMessage.message.usage = finalUsage as AssistantMessage['message']['usage']
     lastMessage.message.stop_reason = stopReason as AssistantMessage['message']['stop_reason']
+    if (cutFinish !== undefined) lastMessage.cutFinish = cutFinish
     if (typedEnd !== null) lastMessage.streamEnd = typedEnd
     if (ctx.servedByTensorFold && typeof request.extra?.max_tokens === 'number') lastMessage.outputLimit = request.extra.max_tokens
     if (preserveKimi && !fault && w.finish && accepted.length === completed.length) {

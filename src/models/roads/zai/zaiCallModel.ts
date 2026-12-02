@@ -541,6 +541,9 @@ async function* streamOneZaiAttempt(ctx: {
       { type: 'text', text: terminationNote, citations: null },
       [{ type: 'text_delta', text: terminationNote }],
       { type: 'text', text: '', citations: null },
+      message => {
+        message.roadNote = true
+      },
     )
   }
   if (minted.length === 0) {
@@ -831,6 +834,7 @@ function settleZaiUsage(
   if (lastMessage) {
     lastMessage.message.usage = finalUsage as AssistantMessage['message']['usage']
     lastMessage.message.stop_reason = stopReason as AssistantMessage['message']['stop_reason']
+    if (finish !== undefined && finish.reason !== 'stop' && finish.reason !== 'tool_calls') lastMessage.cutFinish = finish.rawReason ?? finish.reason
     if (typedEnd !== null) lastMessage.streamEnd = typedEnd
     void settleTranscriptMessage(lastMessage)
   }
