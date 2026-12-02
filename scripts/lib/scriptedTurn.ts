@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { join } from 'node:path'
 import { DIST, MODEL, NODE, PROBE_KEY, bootRunner, bound, childEnv, configKeyOf, isOutcome, type AskHost } from '../daemon/dupline-world.ts'
 import { inputLine, parseFrame, promptRow } from './rows.ts'
-import { compliantRepairOf, HANDOFF_ASK_MARK } from './fixtureApi.ts'
+import { compliantCallBeside, compliantRepairOf, HANDOFF_ASK_MARK } from './fixtureApi.ts'
 
 export type WireBlock = { type: 'text'; text: string } | { type: 'tool_use'; name: string; input: Record<string, unknown> }
 export type SeenResult = { toolUseId: string; text: string; isError: boolean }
@@ -155,7 +155,7 @@ function sseAnswer(n: number, model: string, blocks: WireBlock[]): string {
 export async function startScriptedFixture(script: Script, options: ScriptedFixtureOptions = {}): Promise<ScriptedFixture> {
   const requests: ScriptedRequest[] = []
   const asks: ScriptedRequest[] = []
-  const repairCallIds = new Set<string>()
+  const fixtureCallIds = new Set<string>()
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     const chunks: Buffer[] = []
     req.on('data', c => chunks.push(c as Buffer))
@@ -178,10 +178,10 @@ export async function startScriptedFixture(script: Script, options: ScriptedFixt
       const described = describeRequest(body, (closing ? asks : requests).length + 1)
       ;(closing ? asks : requests).push(described)
       let blocks: WireBlock[]
-      const repair = closing || options.repairAsks === 'script' ? null : compliantRepairOf(body, repairCallIds)
+      const repair = closing || options.repairAsks === 'script' ? null : compliantRepairOf(body, fixtureCallIds)
       if (closing) blocks = [{ type: 'text', text: 'The note for the next session.' }]
       else if (repair !== null && 'call' in repair) {
-        repairCallIds.add(`toolu_st_${described.n}_0`)
+        fixtureCallIds.add(`toolu_st_${described.n}_0`)
         blocks = [{ type: 'tool_use', name: 'StructuredOutput', input: repair.call }]
       } else if (repair !== null) blocks = [{ type: 'text', text: repair.closing === '' ? 'Done.' : repair.closing }]
       else {
@@ -189,6 +189,11 @@ export async function startScriptedFixture(script: Script, options: ScriptedFixt
           blocks = script(described)
         } catch (err) {
           blocks = [{ type: 'text', text: `fixture script failed: ${err instanceof Error ? err.message : String(err)}` }]
+        }
+        const beside = options.repairAsks === 'script' || blocks.length === 0 || blocks.some(block => block.type !== 'text') ? null : compliantCallBeside(body, blocks.map(block => (block.type === 'text' ? block.text : '')).join(''))
+        if (beside !== null) {
+          fixtureCallIds.add(`toolu_st_${described.n}_${blocks.length}`)
+          blocks = [...blocks, { type: 'tool_use', name: 'StructuredOutput', input: beside }]
         }
       }
       const answer = (): void => {
