@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -13,6 +13,7 @@ process.env.MERCURY_CONFIG_DIR = HOME
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.MERCURY_DESKTOP_DRIVER = 'none'
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+process.env.BROWSER ||= '/usr/bin/true'
 
 const FIX = "change the callback answers in src/platform/network/signInResultSlot.ts (the one door every listener answers through) or the page in src/platform/network/signInPage.ts; a road's own facts are in its listener: src/models/sign-in/oauth/auth-code-listener.ts with src/models/sign-in/oauth/index.ts, src/models/roads/devin/devinAccounts.ts, src/models/roads/gemini/geminiAccounts.ts, src/models/roads/openai/openaiAccounts.ts, src/models/roads/openrouter/openrouterAccounts.ts"
 let checks = 0
@@ -103,7 +104,7 @@ type Road = {
   words: boolean
   retries: boolean
   stores: boolean
-  begin: () => Promise<Attempt>
+  begin: (flow?: Record<string, unknown>) => Promise<Attempt>
   stored: () => boolean
   forget: () => void
 }
@@ -138,11 +139,11 @@ try {
       stores: false,
       stored: () => false,
       forget: () => {},
-      begin: async () => {
+      begin: async (flow = { skipBrowserOpen: true }) => {
         const service = new OAuthService()
         const outcome = { said: 'waiting' }
         let address = ''
-        service.startOAuthFlow(async autoUrl => { address = autoUrl }, { loginWithClaudeAi: true, skipBrowserOpen: true }).then(() => { outcome.said = 'signed in' }, (error: Error) => { outcome.said = error.message })
+        service.startOAuthFlow(async autoUrl => { address = autoUrl }, { loginWithClaudeAi: true, ...flow }).then(() => { outcome.said = 'signed in' }, (error: Error) => { outcome.said = error.message })
         await until(() => address !== '')
         const authorize = new URL(address)
         return { callback: authorize.searchParams.get('redirect_uri') ?? '', state: authorize.searchParams.get('state'), outcome, cancel: () => service.cleanup() }
@@ -295,6 +296,19 @@ for (const road of roads) {
       check('closed in the terminal while the exchange ran: the waiting tab is shown the sign-in-ended page, 410, on this listener', asking && page.status === 410 && titleOf(page) === `Sign-in ended - ${road.name} - Mercury` && rowOf(page, 'Effect') === 'No credentials were changed by this request' && page.hops.length === 1 && page.hops[0]!.location === '/done' && ours(page, attempt).length === 0, `${page.status} ${titleOf(page)} | ${JSON.stringify(page.hops.map(hop => `${hop.status} ${hop.location}`))} | ${ours(page, attempt).join('; ')}`)
     }
     road.forget()
+  }
+
+  if (road.name === 'Anthropic') {
+    const logs = await import('../../src/platform/logs/debugLog.ts')
+    delete process.env.NODE_ENV
+    logs.enableDebugLogging()
+    const attempt = await road.begin({})
+    await until(() => false, 200)
+    await logs.flushDebugLogs()
+    process.env.NODE_ENV = 'test'
+    const lines = (existsSync(logs.getDebugLogPath()) ? readFileSync(logs.getDebugLogPath(), 'utf8') : '').split('\n').filter(line => line.includes('opening browser'))
+    check('the debug log names the page the browser was sent to without its query: no state and no code challenge', lines.length === 1 && lines[0]!.endsWith(`oauth: opening browser to ${origin}/oauth/authorize`) && !lines[0]!.includes(attempt.state ?? '?'), `${lines.length} line(s): ${lines.map(line => line.replace(attempt.state ?? ' ', '<the state>').slice(0, 160)).join(' | ')}`)
+    attempt.cancel()
   }
 
   if (road.name === 'Devin') {
