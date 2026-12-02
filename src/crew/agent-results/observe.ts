@@ -132,7 +132,7 @@ function withinLimits(payloads: readonly ObservedPayload[]): ObservedPayload[] {
   let bytes = 0
   for (const payload of [...payloads].sort((left, right) => KEPT_FIRST[left.kind] - KEPT_FIRST[right.kind])) {
     const size = Buffer.byteLength(JSON.stringify(payload), 'utf8')
-    if (kept.size >= CREW_PAYLOAD_LIMITS.count || bytes + size > CREW_PAYLOAD_LIMITS.totalBytes) continue
+    if (size > CREW_PAYLOAD_LIMITS.payloadBytes || kept.size >= CREW_PAYLOAD_LIMITS.count || bytes + size > CREW_PAYLOAD_LIMITS.totalBytes) continue
     kept.add(payload)
     bytes += size
   }
@@ -205,7 +205,7 @@ export async function passedOnRecordsOf(agentId: string): Promise<ObservedPayloa
   const changed = (await part('the changed files', agentId, () => changedFilesOf(owner))) ?? []
   const settled = (await part('the records to pass on', agentId, () => settledOf(agentId, owner, changed))) ?? { payloads: [], diagnostics: null }
   const cited = await part('cited_source', agentId, () => citedAsOfNow(owner))
-  return observedOf(agentId, withinLimits([...settled.payloads, ...notedPayloads(owner), ...(cited === null ? [] : [cited])]))
+  return withinLimits(observedOf(agentId, [...settled.payloads, ...notedPayloads(owner), ...(cited === null ? [] : [cited])]))
 }
 
 type LaneDiagnostics = { source: string[]; errors: DiagnosticFact[]; checked: string[]; unchecked: string[] }

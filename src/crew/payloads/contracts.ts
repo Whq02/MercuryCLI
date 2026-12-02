@@ -86,6 +86,7 @@ const bodies = {
     laneBranch: z.string().min(1).max(200).optional(),
     stage: z.enum(CREW_MERGE_STAGES).optional(),
     conflicts: z.array(z.strictObject({ path: relativePath, regions: count.optional() })).max(CREW_PAYLOAD_BOUNDS.conflicts).optional(),
+    omittedConflicts: count.optional(),
     paths: z.array(relativePath).max(CREW_PAYLOAD_BOUNDS.paths).optional(),
     omittedPaths: count.optional(),
     verification: z.strictObject({ state: z.enum(CREW_VERIFICATION_STATES), command: z.string().min(1).max(400).optional(), exitCode: z.number().int().nullable().optional(), durationMs: count.optional(), diagnostics: count.optional(), checked: count.optional(), unchecked: count.optional(), outputTail: z.string().max(600).optional() }).optional(),
@@ -299,8 +300,9 @@ function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
   }
   if (payload.kind === 'diagnostics') {
     const total = payload.errors.length + (payload.omittedErrors ?? 0)
+    const unreported = (payload.unchecked?.length ?? 0) + (payload.omittedUnchecked ?? 0)
     return {
-      head: `${total} ${total === 1 ? 'error' : 'errors'}${payload.checked === undefined ? '' : ` in ${payload.checked} checked ${payload.checked === 1 ? 'file' : 'files'}`}${payload.unchecked?.length ? `; no language-server report for ${payload.unchecked.join(', ')}${payload.omittedUnchecked ? ` and ${payload.omittedUnchecked} more` : ''}` : ''}`,
+      head: `${total} ${total === 1 ? 'error' : 'errors'}${payload.checked === undefined ? '' : ` in ${payload.checked} checked ${payload.checked === 1 ? 'file' : 'files'}`}${unreported === 0 ? '' : `; no language-server report for ${payload.unchecked?.length ? `${payload.unchecked.join(', ')}${payload.omittedUnchecked ? ` and ${payload.omittedUnchecked} more` : ''}` : `${unreported} changed ${unreported === 1 ? 'file' : 'files'}`}`}`,
       rows: [...payload.errors.map(error => `  ${error.path}:${error.line}${error.code === undefined ? '' : ` ${error.code}`}${error.source === undefined ? '' : ` (${error.source})`}: ${error.message}`), ...more(payload.omittedErrors, 'errors')],
     }
   }
@@ -337,6 +339,7 @@ function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
     ].join('; '),
     rows: [
       ...(payload.conflicts ?? []).map(conflict => `  conflict ${conflict.path}${conflict.regions === undefined ? '' : ` (${conflict.regions} ${conflict.regions === 1 ? 'region' : 'regions'})`}`),
+      ...more(payload.omittedConflicts, 'conflicts'),
       ...(payload.paths?.length ? [`  paths: ${payload.paths.join(', ')}${payload.omittedPaths ? ` and ${payload.omittedPaths} more` : ''}`] : []),
       ...(verification?.outputTail ? verification.outputTail.split('\n').map(line => `  | ${line}`) : []),
     ],

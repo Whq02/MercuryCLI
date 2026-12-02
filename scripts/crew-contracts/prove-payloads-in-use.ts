@@ -51,8 +51,8 @@ const { recordEvidence } = await import('../../src/platform/verification/verific
 const { noteObservedTestRun, noteObservedPayloads } = await import('../../src/crew/agent-results/observedLedger.ts')
 const { observedDiagnosticsOf, passedOnRecordsOf, settleObservedPayloads } = await import('../../src/crew/agent-results/observe.ts')
 const { buildCrewmateResultEnvelope, formatEnvelopeBlock, proseForCaller } = await import('../../src/crew/agent-results/normalize.ts')
-const { observedLeaseHandoffs, observedMergeVerdict } = await import('../../src/crew/payloads/observed.ts')
-const { renderCrewPayloads, sentPayloads, storedCrewPayloads } = await import('../../src/crew/payloads/contracts.ts')
+const { observedCitedSource, observedDiagnostics, observedLeaseHandoffs, observedMergeVerdict, observedOf, observedTestResults } = await import('../../src/crew/payloads/observed.ts')
+const { CREW_PAYLOAD_LIMITS, crewPayloadLimitRefusal, renderCrewPayloads, sentPayloads, storedCrewPayloads } = await import('../../src/crew/payloads/contracts.ts')
 const { messageWithPayloads } = await import('../../src/tools/send-message/crewAddress.ts')
 const { buildTool, getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 const boardModule = await import('../../src/crew/board/implementation.ts')
@@ -248,6 +248,29 @@ console.log('\n── a cited line is attached only where the citing agent\'s ow
   check('once a cited file has changed, the passed-on citation says so beside the lines as they were taken, and an unchanged file says nothing', /src\/plain\.ts:1 sha256 [a-f0-9]{12} \(the file has changed since these lines were taken\)/.test(afterTheChange) && afterTheChange.includes('1| export const PLAIN = 1') && /src\/ledger\.ts:1-3 sha256 [a-f0-9]{12}\n/.test(afterTheChange), afterTheChange, 'citedAsOfNow in src/crew/agent-results/observe.ts; bodyLines in src/crew/payloads/contracts.ts')
   const amended = await settleObservedPayloads('aciter01')
   check('a later settle with no new report keeps the citations the helper\'s result carried', amended.some(payload => payload.kind === 'cited_source'), kindsOf(amended), 'observedPayloadsOf in src/crew/agent-results/observe.ts')
+}
+
+console.log('\n── a record Mercury derives fits the limit a passed-on record is held to ──')
+{
+  const FIT = 'fitted and the observed constructors in src/crew/payloads/observed.ts'
+  const wide = (letter: string, length: number): string => letter.repeat(length)
+  const longPath = (index: number): string => `src/${wide('d', 480)}/file-${index}.ts`
+  const sized: Array<[string, { kind: string } | null]> = [
+    ['a passing run started by a command of 64 long words', observedTestResults({ id: 'run-wide', framework: 'unittest', command: Array.from({ length: 64 }, (_, index) => `--word-${index}-${wide('w', 380)}`), cwd: project, counts: { passed: 3, failed: 0, skipped: 0, errored: 0 }, cases: [], failures: [], exitCode: 0 })],
+    ['one citation of twelve lines of 200 characters that JSON writes in six bytes each', observedCitedSource('mercury://agent/awide001?child=report', [{ path: 'src/wide.md', lineRange: [1, 12], sha256: wide('a', 64), lines: Array.from({ length: 12 }, () => wide('\u0001', 200)), omittedLines: 0 }])],
+    ['a verdict with 64 conflicts on long paths', observedMergeVerdict({ record: 'fold-queue:9', laneId: 'wide', status: 'merge_blocked', reason: 'conflicts', target: 'main', conflicts: Array.from({ length: 64 }, (_, index) => ({ path: longPath(index), regions: 2 })), verification: { state: 'unverified' } })],
+    ['a diagnostics record with 30 unchecked long paths', observedDiagnostics({ servers: ['typescript'], errors: [], checked: 1, unchecked: Array.from({ length: 30 }, (_, index) => longPath(index)) })],
+  ]
+  const agent = wide('a', 160)
+  const over = sized.map(([what, record]) => {
+    if (record === null) return `${what}: no record`
+    const stamped = observedOf(agent, [record as never])
+    const bytes = Buffer.byteLength(JSON.stringify(stamped[0]), 'utf8')
+    return bytes <= CREW_PAYLOAD_LIMITS.payloadBytes && crewPayloadLimitRefusal(stamped) === null ? '' : `${what}: ${bytes} bytes`
+  }).filter(Boolean)
+  check('each stays within 8192 bytes once the agent it is of is stamped on it, so passing it on is never refused for its size', over.length === 0, over, FIT)
+  const counted = JSON.stringify(sized.map(([, record]) => record))
+  check('…and what was left out to make it fit is counted in the record', counted.includes('"omittedConflicts":') && counted.includes('"omittedUnchecked":') && counted.includes('"omittedLines":') && !counted.includes('--word-0-'), counted.slice(0, 300), FIT)
 }
 
 console.log('\n── what a sender writes cannot draw a line that Mercury draws ──')
