@@ -618,9 +618,10 @@ async function settled(run: Run, work: () => Promise<FoldVerdict>): Promise<Fold
 
 async function recoverHead(store: FoldStore, head: StoredLane, ports: FoldPorts): Promise<FoldVerdict | null> {
   if (!(await store.take(head))) return null
+  const taken = store.one(head.seq) ?? head
   try {
-    const run: Run = { store, lane: head, record: head.record, ports: { ...(ports.leases !== undefined ? { leases: ports.leases } : {}) }, waitedMs: 0, at: 'fold-recover' }
-    const verdict = await putBackOrGiveUp(run, `The process folding it ended at ${head.step}.`)
+    const run: Run = { store, lane: taken, record: taken.record, ports: { ...(ports.leases !== undefined ? { leases: ports.leases } : {}) }, waitedMs: 0, at: 'fold-recover' }
+    const verdict = await putBackOrGiveUp(run, `The process folding it ended at ${taken.step}.`)
     store.settle(head.seq, verdict)
     const facts = await worktreeFacts(head.record.request.worktreePath)
     if (facts !== null) await rm(captureIndexOf(facts, head.seq), { force: true })
