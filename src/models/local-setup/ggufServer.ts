@@ -16,7 +16,7 @@ import type { SetupIo } from './setupTypes.js'
 import { executableName } from '../../platform/host-os/programs.js'
 
 export interface GgufServerIo extends SetupIo { cwd?: string; port?: number; owner?: OwnerKey; serverCommand?: string; serverArgs?: string[]; availableMemory?: () => Promise<number> }
-async function llamaBinary(seam: GgufServerIo = {}): Promise<string> {
+export async function findLlamaServer(seam: GgufServerIo = {}): Promise<string | undefined> {
   if (seam.serverCommand) return seam.serverCommand
   const io = resolveSetupIo(seam)
   const built = join(io.home, '.local', 'share', 'mercury-host', 'runtime', 'llama.cpp', 'build', 'bin', executableName('llama-server', io.platform))
@@ -24,9 +24,14 @@ async function llamaBinary(seam: GgufServerIo = {}): Promise<string> {
   const path = await io.which('llama-server')
   if (path) return path
   if (io.platform === 'darwin') for (const path of ['/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server']) if (io.exists(path)) return path
+  return undefined
+}
+async function llamaBinary(seam: GgufServerIo = {}): Promise<string> {
+  const found = await findLlamaServer(seam)
+  if (found) return found
   throw new Error('Install llama.cpp, then open /localsetup again. On macOS: brew install llama.cpp.')
 }
-async function availableGgufMemory(seam: GgufServerIo): Promise<number> {
+export async function availableGgufMemory(seam: GgufServerIo): Promise<number> {
   if (seam.availableMemory) return seam.availableMemory()
   const io = resolveSetupIo(seam)
   if (io.platform === 'darwin') {
