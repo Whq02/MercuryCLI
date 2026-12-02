@@ -25,7 +25,7 @@ const pushDir = path.join(wsRoot, 'push')
 const peerDir = path.join(wsRoot, 'peer')
 const dualDir = path.join(wsRoot, 'dual')
 for (const dir of [pullDir, pushDir, peerDir, dualDir]) mkdirSync(dir, { recursive: true })
-symlinkSync(path.join(repo, 'node_modules'), path.join(wsRoot, 'node_modules'), 'dir')
+symlinkSync(path.join(repo, 'node_modules'), path.join(wsRoot, 'node_modules'), 'junction')
 
 process.env.MERCURY_LSP_SIDECAR_ENTRY = stubPath
 process.env.MERCURY_LSP_SERVERS = JSON.stringify({

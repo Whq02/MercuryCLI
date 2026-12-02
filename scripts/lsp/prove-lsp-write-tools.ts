@@ -4,7 +4,7 @@ import { armScratch, check, cleanup, finish, openToolDoor, REPO, TS_PROBE_FILES,
 
 const scratch = armScratch('lsp-write-tools')
 const project = writeProject(scratch, 'project', { ...TS_PROBE_FILES, 'folder/value.ts': 'export const value = 1\n', 'user.ts': 'import { value } from "./folder/value"\nexport const seen = value\n' })
-symlinkSync(join(REPO, 'node_modules'), join(project, 'node_modules'), 'dir')
+symlinkSync(join(REPO, 'node_modules'), join(project, 'node_modules'), 'junction')
 process.env.MERCURY_LSP_SIDECAR_ENTRY = TS_SIDECAR_ENTRY
 const available = await import('../../src/tools/lsp/lspTools.ts')
 if (!('LspRenameTool' in available)) {
