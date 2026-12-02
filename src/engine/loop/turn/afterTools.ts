@@ -58,7 +58,7 @@ async function* drainQueuedCommands(run: RunCtx, iter: IterationState, toolUseCo
 }
 
 function standsClean(iter: IterationState): boolean {
-  if (iter.allRefusedToolCalls.length > 0 || iter.assistantMessages.some(message => message.isApiErrorMessage === true)) return false
+  if (iter.allRefusedToolCalls.length > 0 || iter.assistantMessages.some(message => message.isApiErrorMessage === true || message.streamEnd !== undefined)) return false
   return iter.assistantMessages.findLast(message => message.message.stop_reason != null)?.message.stop_reason === 'tool_use'
 }
 

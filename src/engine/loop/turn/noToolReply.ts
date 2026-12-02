@@ -749,7 +749,7 @@ async function* stopHooks(run: RunCtx, iter: IterationState, reply: NoToolReadin
       toolUseContext,
       querySource,
       stopHookActive,
-      reply.said,
+      reply.said !== undefined ? { said: reply.said, results: iter.toolResults } : undefined,
     ),
     emit,
   )
