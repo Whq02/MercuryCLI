@@ -179,6 +179,13 @@ section('§E the transcript\'s own end — one fact for every verb once the regi
   check('a report beside a refused call and words beside the corrected one, then such a row: the report and then those words', refusedWordsThenNote === 'the report beside the refused call\nCorrected.', `final=${JSON.stringify(refusedWordsThenNote)} — ${LAST_ROW}`)
   const closingThenNote = await thenNote('closing-first-turn-then-note', [prompt, said('m65', [{ type: 'text', text: 'the report beside the accepted call' }]), yielded('m65', 'y65', outcome), result('y65'), said('m66', [{ type: 'text', text: 'Done.' }])])
   check('a report beside an accepted call and a closing reply (the Gemini plan road), then such a row: the report and then the closing reply', closingThenNote === 'the report beside the accepted call\nDone.', `final=${JSON.stringify(closingThenNote)} — ${LAST_ROW}`)
+  const { passedOverSoFar } = await import('../../src/platform/errors/passedOver.ts')
+  const processLog = join(dir, 'b12345.output')
+  writeFileSync(processLog, [prompt, yielded('m67', 'y67', outcome), result('y67')].join('\n') + '\n')
+  const passedBefore = passedOverSoFar().count
+  const logView = await readCrewmateTranscript(processLog)
+  const passed = passedOverSoFar()
+  check('a file that is no transcript (a process\'s <id>.output) is read through the reader\'s windows alone, never whole as its own sidecar', logView?.finalText === outcome.summary && passed.count === passedBefore, `final=${JSON.stringify(logView?.finalText)}; errors the read passed over: ${passed.count - passedBefore}${passed.count > passedBefore ? ` (the last: ${String(passed.last).slice(0, 160)})` : ''} — to fix: contractBeside (src/crew/crewmates/crewmateTranscriptReader.ts) answers its default for a path that does not end in .jsonl, where swapping the ending does nothing and the file read would be the file itself, whole and synchronous`)
   check('the disk words every verb speaks', transcriptEndWords(completed) === 'completed (transcript on disk)' && transcriptEndWords(undefined) === 'transcript on disk (unreadable)')
   rmSync(dir, { recursive: true, force: true })
 }

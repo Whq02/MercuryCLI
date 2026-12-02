@@ -159,14 +159,17 @@ function failedEntry(entry: RawEntry): boolean {
   return Array.isArray(content) && content.some(block => block !== null && typeof block === 'object' && (block as { type?: unknown }).type === 'text' && startsWithApiErrorPrefix(String((block as { text?: unknown }).text ?? '')))
 }
 
+const NO_SIDECAR = { source: 'built-in', model: undefined } as const
+
 function contractBeside(file: string): { source: ContractSource; model: string | undefined } {
+  if (!file.endsWith('.jsonl')) return NO_SIDECAR
   try {
     const sidecar = JSON.parse(readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8')) as { model?: unknown; structuredOutputSpec?: { source?: unknown } } | null
     const source = sidecar?.structuredOutputSpec?.source
     return { source: source === 'dispatch' || source === 'agent-definition' ? source : 'built-in', model: typeof sidecar?.model === 'string' ? sidecar.model : undefined }
   } catch (error) {
     passedOver(error)
-    return { source: 'built-in', model: undefined }
+    return NO_SIDECAR
   }
 }
 
