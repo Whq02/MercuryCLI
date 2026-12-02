@@ -1,0 +1,59 @@
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+type LocalRow = import('../../../src/tools/copyedit/engine.ts').CopyeditLocalRow
+type Recipe = import('../../../src/tools/copyedit/engine.ts').CopyeditRecipe
+type HostIo = import('../../../src/tools/copyedit/engines/local/host.ts').CopyeditHostIo
+
+export const GIB = 1024 ** 3
+export const MAC_48 = { ramBytes: 48 * GIB, usableBytes: 37.44 * GIB }
+export const AIR_8 = { ramBytes: 8 * GIB, usableBytes: 5.33 * GIB }
+export const ENGINE = join(import.meta.dir, 'scripted-engine.mjs')
+export const DRAFT = 'Mercury is a powerful, feature-rich terminal coding harness designed to seamlessly streamline your development workflow. It ships 187 suites, and the guide is at https://example.test/docs/start.'
+
+export function fixtureRow(id: string, recipe: Recipe, words = id): LocalRow & { data: Buffer } {
+  const data = Buffer.from(`GGUF fixture weights for ${words}`)
+  return { kind: 'local', id, label: `Fixture ${words}`, group: 'humanizer', repo: `fixture/${id}`, revision: 'a'.repeat(40), file: `${id}.gguf`, bytes: data.length, sha256: createHash('sha256').update(data).digest('hex'), cacheBytes: 0, recipe, data }
+}
+
+export function placeInBank(bank: string, row: LocalRow & { data: Buffer }, data: Buffer = row.data): string {
+  const folder = join(bank, row.repo.replaceAll('/', '--'))
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, row.file), data)
+  return join(folder, row.file)
+}
+
+export type Captured = { started?: string[]; stopped?: true; path?: string; body?: Record<string, unknown> }
+
+export function scriptedHost(scratch: string, name: string, replies: string[], extra: string[] = []): { io: HostIo; captured: () => Captured[]; reply: (next: string[]) => void } {
+  const capture = join(scratch, `${name}.capture.jsonl`)
+  const script = join(scratch, `${name}.replies.json`)
+  writeFileSync(script, JSON.stringify(replies))
+  return {
+    io: { serverCommand: process.execPath, serverArgs: [ENGINE, ...extra, '--capture', capture, '--script', script], availableMemory: async () => 64 * GIB, cwd: scratch },
+    captured: () => (existsSync(capture) ? readFileSync(capture, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as Captured) : []),
+    reply: next => writeFileSync(script, JSON.stringify(next)),
+  }
+}
+
+export function oneSentence(text: string): boolean {
+  return /^[A-Z][^\n]*[.]$/.test(text) && !/[.!?] [A-Z]/.test(text.replace(/\b(?:e\.g|i\.e|GB|GiB)\. /g, ' '))
+}
+
+export function reporter(where: string): { check: (label: string, cond: boolean, detail?: string) => void; section: (title: string) => void; done: (name: string) => never } {
+  let failures = 0
+  return {
+    check(label, cond, detail = '') {
+      if (!cond) failures++
+      console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${cond ? '' : ` — ${where}${detail ? ` · ${detail.slice(0, 700)}` : ''}`}`)
+    },
+    section(title) {
+      console.log('\n' + '─'.repeat(76) + '\n' + title)
+    },
+    done(name) {
+      console.log(`\n${failures === 0 ? 'GREEN' : 'RED'} ${name}: ${failures} failure${failures === 1 ? '' : 's'}`)
+      process.exit(failures === 0 ? 0 : 1)
+    },
+  }
+}
