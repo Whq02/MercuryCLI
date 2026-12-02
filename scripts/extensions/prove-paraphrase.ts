@@ -422,6 +422,16 @@ try {
     check('changed shape (missing Fluency) gives one plain sentence', isOneSentence(shapeFluency) && /changed shape/i.test(shapeFluency), shapeFluency)
     check('changed shape (missing output) gives one plain sentence', isOneSentence(shapeOutput) && /changed shape/i.test(shapeOutput), shapeOutput)
 
+    fixture.resetHits()
+    const partialDraft = 'Every release note names the change, the command that shows it, the file it touches and the person who asked for it, so a reader can check it.'
+    const partialTool = createParaphraseTools({ url: `${fixture.origin}/partial-input`, loadTimeoutMs: 5000, rewriteTimeoutMs: 5000 }).paraphraseTool
+    const partialRun = await dispatchTool(partialTool, { text: partialDraft })
+    check(
+      'a part the page took only partly is never submitted and ends with the changed-page sentence',
+      partialRun.refused === true && isOneSentence(partialRun.told) && /changed shape/i.test(partialRun.told) && fixture.hits.length === 0,
+      JSON.stringify({ told: partialRun.told, hits: fixture.hits }),
+    )
+
     const refusedHttp = await expectError(`${fixture.origin}/refused-http`, 5000)
     const refusedApi = await expectError(`${fixture.origin}/refused-api`, 5000)
     const refusedWall = await expectError(`${fixture.origin}/refused-wall`, 5000)

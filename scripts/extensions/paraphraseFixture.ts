@@ -26,6 +26,7 @@ function widgetHtml(opts: {
   apiPath?: string
   wordLimit?: number
   delayMs?: number
+  inputWordLimit?: number
 }): string {
   const includeWidget = opts.includeWidget ?? true
   const includeFluency = opts.includeFluency ?? true
@@ -91,6 +92,8 @@ function widgetHtml(opts: {
         const output = root.querySelector('#paraphraser-output-box');
         const status = root.querySelector('#output-status');
         const alertBox = root.querySelector('#alert-box');
+        const inputWordLimit = ${opts.inputWordLimit ?? 0};
+        const keep = text => inputWordLimit > 0 ? text.trim().split(/\\s+/).slice(0, inputWordLimit).join(' ') : text;
         const updateWords = () => {
           const raw = (input.innerText || '').trim();
           const n = raw === '' ? 0 : raw.split(/\\s+/).length;
@@ -105,10 +108,14 @@ function widgetHtml(opts: {
         input.addEventListener('paste', event => {
           event.preventDefault();
           const pasted = event.clipboardData ? event.clipboardData.getData('text/plain') : '';
-          input.textContent = pasted;
+          input.textContent = keep(pasted);
           updateWords();
         });
-        input.addEventListener('input', updateWords);
+        input.addEventListener('input', () => {
+          const raw = (input.innerText || '').trim();
+          if (inputWordLimit > 0 && raw !== '' && raw.split(/\\s+/).length > inputWordLimit) input.textContent = keep(raw);
+          updateWords();
+        });
         submit.addEventListener('click', async () => {
           const text = (input.innerText || '').trim();
           if (!text) return;
@@ -196,6 +203,11 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
     if (req.method === 'GET' && url.pathname === '/slow-paraphrase') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
       res.end(widgetHtml({ apiPath: '/api/paraphrase-slow', wordLimit, delayMs: 10 }))
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/partial-input') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(widgetHtml({ wordLimit, inputWordLimit: 12 }))
       return
     }
     if (req.method === 'GET' && url.pathname === '/changed-missing-widget') {

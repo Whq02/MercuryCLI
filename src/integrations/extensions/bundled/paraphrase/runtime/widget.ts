@@ -12,6 +12,7 @@ import {
   isWidgetHost,
   matchesRefusal,
 } from './errors.js'
+import { wordCount } from './split.js'
 
 export type ParaphraseReply = { ok: true; text: string } | { ok: false; sentence: string }
 
@@ -189,7 +190,7 @@ async function fillInput(page: Page, chunk: string, signal: AbortSignal): Promis
     if (signal.aborted) throw abortReason(signal)
     if (normalizeWhitespace(await readInputText(page)) === want) return true
   }
-  return normalizeWhitespace(await readInputText(page)).length > 0
+  return wordCount(await readInputText(page)) === wordCount(chunk)
 }
 
 async function armAndSubmit(page: Page): Promise<boolean> {
