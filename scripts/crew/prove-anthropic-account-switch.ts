@@ -30,7 +30,7 @@ world.onMessage((body, res) => {
     if (request.step === 0) pending.set(opening, res)
     else {
       completed.add(opening)
-      send(res, { kind: 'text', text: `${opening} finished`, model: MODEL })
+      send(res, { kind: 'tool_use', name: 'StructuredOutput', input: { outcome: 'done', summary: `${opening} finished`, findings: [], unresolved: [], checks: [], recommendedNextAction: '' }, preText: `${opening} finished`, model: MODEL })
     }
     return true
   }
