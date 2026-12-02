@@ -42,6 +42,7 @@ export function checkedLeaseStorage(file: string, create: boolean): boolean {
   const dir = path.dirname(file)
   try {
     const st = lstatSync(dir)
+    if ((st.isSymbolicLink() || !st.isDirectory()) && !create) return false
     if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('project .mercury must be a real directory')
   } catch (error) {
     if (errnoOf(error) !== 'ENOENT') throw error
@@ -123,6 +124,7 @@ export function migrateLeaseSchema(db: LeaseDatabase): void {
     db.exec('CREATE INDEX IF NOT EXISTS leases_holder_path ON leases (session, agent, pid, proc_start, path)')
     db.exec('CREATE TABLE IF NOT EXISTS lease_state (id INTEGER PRIMARY KEY CHECK (id = 1), generation INTEGER NOT NULL)')
     db.exec('INSERT OR IGNORE INTO lease_state (id, generation) VALUES (1, 0)')
+    db.exec('CREATE TABLE IF NOT EXISTS lease_notices (at TEXT PRIMARY KEY, words TEXT NOT NULL)')
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
     db.exec('COMMIT')
   } catch (error) {
@@ -138,6 +140,21 @@ export function hasUnreadHolders(db: LeaseDatabase): boolean {
 export function readHoldersFromRecords(db: LeaseDatabase): void {
   db.exec(`UPDATE leases SET session = json_extract(record, '$.holder.sessionId'), agent = json_extract(record, '$.holder.agentId'), pid = json_extract(record, '$.holder.pid'), proc_start = json_extract(record, '$.holder.procStart') WHERE session IS NULL AND ${READABLE_HOLDER}`)
   db.exec('DELETE FROM leases WHERE session IS NULL')
+}
+
+export interface LeaseNotice {
+  at: string
+  words: string
+}
+
+const NOTICES_KEPT = 4
+
+export function leaseNoticesOf(db: LeaseDatabase): LeaseNotice[] {
+  return db.prepare(`SELECT at, words FROM lease_notices ORDER BY at DESC LIMIT ${NOTICES_KEPT}`).all().map(row => ({ at: String(row.at), words: String(row.words) }))
+}
+
+export function noteLeaseStoreSetAside(db: LeaseDatabase, words: string): void {
+  db.prepare('INSERT OR REPLACE INTO lease_notices (at, words) VALUES (?, ?)').run(new Date().toISOString(), words)
 }
 
 export function leaseGenerationOf(db: LeaseDatabase): number {

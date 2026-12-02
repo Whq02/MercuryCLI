@@ -65,7 +65,7 @@ type Sealed<T> = (result: T, generation: number) => T
 export const LEASE_DETAIL_LIMIT = 100
 
 const STORE_BUSY_MS = 5000
-const owned = new Map<string, { route: StoreRoute; holder: LeaseHolder }>()
+const owned = new Map<string, { route: StoreRoute; holder: LeaseHolder; since: number }>()
 const ended = new Set<string>()
 const crewmateLifetimes = new Map<string, LaneLifetime>()
 let closing = false
@@ -78,6 +78,10 @@ export function leaseHolderEndedHere(root: string, holder: LeaseHolder): boolean
 
 export function leaseHolderStrictHere(holder: LeaseHolder): boolean {
   return crewmateLifetimes.get(crewmateKey(holder))?.strict === true
+}
+
+export function leaseHolderSince(root: string, holder: LeaseHolder): number | undefined {
+  return owned.get(holderKey(root, holder))?.since
 }
 
 export function leaseHolderIdleHere(holder: LeaseHolder): boolean {
@@ -175,7 +179,7 @@ function releaseHeldBy(route: StoreRoute, holder: LeaseHolder): Promise<number> 
 function remember(route: StoreRoute, holder: LeaseHolder): void {
   if (holder.pid !== process.pid) return
   const key = holderKey(route.root, holder)
-  owned.set(key, { route, holder })
+  owned.set(key, { route, holder, since: owned.get(key)?.since ?? Date.now() })
   if (hooksInstalled) return
   hooksInstalled = true
   registerCleanup(async () => {

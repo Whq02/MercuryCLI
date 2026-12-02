@@ -1,4 +1,4 @@
-import { lstatSync } from 'node:fs'
+import { lstatSync, renameSync } from 'node:fs'
 import * as path from 'node:path'
 import type { LeaseHolder } from '../../engine/run-owner/ownerContext.js'
 import { startInterval, stopInterval } from '../../platform/async/timers.js'
@@ -14,22 +14,25 @@ import {
   foreignLeasesInside,
   hasUnreadHolders,
   leaseGenerationOf,
+  leaseNoticesOf,
   migrateLeaseSchema,
+  noteLeaseStoreSetAside,
   openLeaseDatabase,
   ownCovering,
   ownLeasePaths,
   readHoldersFromRecords,
   statementCaching,
   type LeaseDatabase,
+  type LeaseNotice,
   type ProjectLease,
 } from './leaseDb.js'
 import { MAIN_AGENT, actingLeaseHolder, actingLeaseScope, crewmateKey, holderName, otherProcessHolderAlive, validateHolder } from './leaseHolders.js'
-import { WHOLE_TREE, coveringDirectories } from './leaseKeys.js'
+import { LEASE_SIDECAR_NAMES, WHOLE_TREE, coveringDirectories } from './leaseKeys.js'
 import { checkoutOf, leaseTargetsOf, primaryStoreRoute, storeRoutesOf, type LeaseTarget, type StoreRoute } from './leaseRoutes.js'
-import { leaseHolderEndedHere, leaseHolderIdleHere, leaseHolderStrictHere } from './store.js'
+import { leaseHolderEndedHere, leaseHolderIdleHere, leaseHolderSince, leaseHolderStrictHere } from './store.js'
 
 export interface LeaseRefusal {
-  kind: 'held' | 'unowned' | 'outside_workspace' | 'store_unreadable'
+  kind: 'held' | 'unowned' | 'outside_workspace' | 'leases_lost' | 'store_busy' | 'store_unreadable'
   target: string
   leasedPath?: string
   holder?: LeaseHolder
@@ -53,6 +56,7 @@ interface GateHandle {
   dev: number
   version: number
   empty: boolean | undefined
+  notices: LeaseNotice[] | undefined
   free: Set<string>
   pinned: number
   usedAt: number
@@ -63,12 +67,16 @@ interface Fence {
   top: string
 }
 
-const GATE_BUSY_MS = 200
+type StoreFault = 'damaged' | 'busy' | 'unreadable'
+
+const READ_BUSY_MS = 3000
+const PIN_BUSY_MS = 100
 const HANDLE_IDLE_MS = 5000
 const DEAD_PAGE = 32
 const FREE_LIMIT = 512
 const SHOWN_OWN_LEASES = 6
 const handles = new Map<string, GateHandle>()
+const toldNotices = new Set<string>()
 let sweeper: ReturnType<typeof startInterval> | undefined
 let closedAtExit = false
 
@@ -94,16 +102,60 @@ function closeHandlesAtExit(): void {
   })
 }
 
-function openHandle(route: StoreRoute, ino: number, dev: number): GateHandle | null {
+function faultOf(error: unknown): StoreFault {
+  const words = error instanceof Error ? error.message : String(error)
+  if (/not a database|malformed|disk image|is encrypted|must be a regular file/i.test(words)) return 'damaged'
+  return /locked|busy/i.test(words) ? 'busy' : 'unreadable'
+}
+
+function tellTheLead(words: string): void {
+  void Promise.all([import('../../daemon/runner/messageQueueManager.js'), import('../../engine/message-shapes/text.js')]).then(([queue, text]) => {
+    queue.enqueuePendingNotification({ value: text.wrapInSystemReminder(words), mode: 'task-notification', priority: 'next', isMeta: true })
+  }).catch(error => logForDebugging(`lease gate: the lead could not be told that a lease store was set aside: ${String(error)}`))
+}
+
+function setAside(route: StoreRoute, why: unknown): void {
+  const reason = why instanceof Error ? why.message : String(why)
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')
+  const slug = reason.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)
+  const aside = `${route.file}.set-aside-${stamp}-${slug}`
+  try {
+    renameSync(route.file, aside)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw error
+  }
+  for (const name of LEASE_SIDECAR_NAMES) {
+    const sidecar = path.join(path.dirname(route.file), name)
+    try {
+      renameSync(sidecar, `${aside}${name.slice(path.basename(route.file).length)}`)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') logForDebugging(`lease gate: ${sidecar} stayed beside the set-aside store: ${String(error)}`)
+    }
+  }
+  const words = `The lease store ${route.file} could not be read (${reason}) and was set aside as ${path.basename(aside)}. Every lease it held is gone, in every worktree of this repository: each agent takes its leases again with lease_take before it writes.`
+  const fresh = openLeaseDatabase(route.file, true, READ_BUSY_MS)
+  try {
+    migrateLeaseSchema(fresh)
+    noteLeaseStoreSetAside(fresh, words)
+  } finally {
+    closeLeaseDatabase(fresh)
+  }
+  logForDebugging(`lease gate: ${words}`, { level: 'error' })
+  tellTheLead(words)
+}
+
+function openHandle(route: StoreRoute): GateHandle | null {
   if (!checkedLeaseStorage(route.file, false)) return null
-  const raw = openLeaseDatabase(route.file, false, GATE_BUSY_MS)
+  const entry = lstatSync(route.file)
+  const raw = openLeaseDatabase(route.file, false, READ_BUSY_MS)
   try {
     migrateLeaseSchema(raw)
   } catch (error) {
     closeLeaseDatabase(raw)
     throw error
   }
-  const handle: GateHandle = { file: route.file, db: statementCaching(raw), ino, dev, version: -1, empty: undefined, free: new Set(), pinned: 0, usedAt: Date.now() }
+  const handle: GateHandle = { file: route.file, db: statementCaching(raw), ino: entry.ino, dev: entry.dev, version: -1, empty: undefined, notices: undefined, free: new Set(), pinned: 0, usedAt: Date.now() }
   handles.set(route.file, handle)
   closeHandlesAtExit()
   if (sweeper === undefined) {
@@ -128,11 +180,12 @@ function handleFor(route: StoreRoute): GateHandle | null {
     }
     closeHandle(known)
   }
-  return openHandle(route, entry.ino, entry.dev)
+  return openHandle(route)
 }
 
 function forgetVerdicts(handle: GateHandle): void {
   handle.empty = undefined
+  handle.notices = undefined
   handle.free.clear()
 }
 
@@ -215,9 +268,9 @@ function liveForeignLease(handle: GateHandle, route: StoreRoute, target: string,
   return found
 }
 
-function sameAgentWords(holder: LeaseHolder, acting: LeaseHolder): string {
+function remedyFor(holder: LeaseHolder, acting: LeaseHolder): string {
   if (holder.pid !== process.pid || holder.sessionId !== acting.sessionId) {
-    return `It belongs to another Mercury session: wait until that session releases it, or ask whoever runs it to release it or hand it over (lease_transfer); lease_list shows every holder.`
+    return 'It belongs to another Mercury session: wait until that session releases it, or ask whoever runs it to release it or hand it over (lease_transfer); lease_list shows every holder.'
   }
   const who = holderName(holder)
   if (leaseHolderIdleHere(holder)) return `${who} has finished its run and holds the path until its work is folded: wait for the fold, or ask the lead on the crew board to release it (lease_release with agentId ${holder.agentId}); lease_list shows every holder.`
@@ -232,7 +285,7 @@ function heldRefusal(target: LeaseTarget, lease: ProjectLease, acting: LeaseHold
       : target.rel === WHOLE_TREE || lease.path.startsWith(target.rel)
         ? `${lease.path} lies inside it and is`
         : `${lease.path} is the same path and is`
-  const remedy = sameAgentWords(lease.holder, acting)
+  const remedy = remedyFor(lease.holder, acting)
   const shown = target.rel === WHOLE_TREE ? target.route.top : target.rel
   return {
     kind: 'held',
@@ -271,20 +324,71 @@ function fenceRefusal(absolute: string, routes: readonly StoreRoute[], fence: Fe
   }
 }
 
-function unreadableRefusal(absolute: string, route: StoreRoute, error: unknown): LeaseRefusal {
-  const remedy = `Repair or remove ${route.file}, then write again.`
+function faultRefusal(absolute: string, route: StoreRoute, fault: StoreFault, error: unknown): LeaseRefusal {
+  const reason = error instanceof Error ? error.message : String(error)
+  if (fault === 'busy') {
+    const remedy = 'This passes by itself: write again.'
+    return {
+      kind: 'store_busy',
+      target: absolute,
+      remedy,
+      message: `Writing ${absolute} is held back: the lease store ${route.file} stayed locked by another process for ${READ_BUSY_MS / 1000} seconds, so nothing shows yet whether another agent holds this path. ${remedy}`,
+    }
+  }
+  const remedy = `Make ${route.file} readable and writable for this user, or remove it, then write again.`
   return {
     kind: 'store_unreadable',
     target: absolute,
     remedy,
-    message: `Writing ${absolute} is refused: the lease store ${route.file} cannot be read (${error instanceof Error ? error.message : String(error)}), so nothing shows whether another agent holds this path. ${remedy}`,
+    message: `Writing ${absolute} is refused: the lease store ${route.file} cannot be opened (${reason}), so nothing shows whether another agent holds this path. ${remedy}`,
   }
+}
+
+function untoldNotice(handle: GateHandle, route: StoreRoute, holder: LeaseHolder): LeaseNotice | null {
+  handle.notices ??= leaseNoticesOf(handle.db)
+  if (handle.notices.length === 0) return null
+  const since = leaseHolderSince(route.root, holder)
+  if (since === undefined) return null
+  for (const notice of handle.notices) {
+    const key = `${route.file}\0${notice.at}\0${crewmateKey(holder)}`
+    if (toldNotices.has(key) || Date.parse(notice.at) < since) continue
+    toldNotices.add(key)
+    return notice
+  }
+  return null
+}
+
+function lostRefusal(target: LeaseTarget, notice: LeaseNotice): LeaseRefusal {
+  const remedy = 'Take your leases again with lease_take, then write again.'
+  return { kind: 'leases_lost', target: target.rel, remedy, message: `Writing ${target.rel} is held back once: ${notice.words} ${remedy}` }
 }
 
 function insideScratchpad(absolute: string, scratchpad: (() => string) | undefined): boolean {
   if (scratchpad === undefined) return false
   const rel = path.relative(scratchpad(), absolute)
   return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
+}
+
+function routeVerdict(route: StoreRoute, absolute: string, holder: LeaseHolder, strictHere: boolean, targets: () => LeaseTarget[]): LeaseRefusal | null {
+  const handle = handleFor(route)
+  if (handle !== null) refreshed(handle)
+  if (handle === null && !strictHere) return null
+  const target = targets().find(candidate => candidate.route === route)
+  if (target === undefined) return null
+  if (handle !== null) {
+    const notice = untoldNotice(handle, route, holder)
+    if (notice !== null) return lostRefusal(target, notice)
+    if (!storeIsEmpty(handle)) {
+      const key = `${crewmateKey(holder)}\0${holder.procStart ?? ''}\0${target.rel}`
+      if (!handle.free.has(key)) {
+        const lease = liveForeignLease(handle, route, target.rel, holder)
+        if (lease !== null) return heldRefusal(target, lease, holder)
+        if (handle.free.size > FREE_LIMIT) handle.free.clear()
+        handle.free.add(key)
+      }
+    }
+  }
+  return strictHere && (handle === null || ownCovering(handle.db, target.rel, holder) === null) ? unownedRefusal(handle, target, holder) : null
 }
 
 function verdictFor(absolute: string, holder: LeaseHolder, owned: { home: string; scratchpad?: () => string } | null, fence: Fence | null): LeaseRefusal | null {
@@ -294,30 +398,26 @@ function verdictFor(absolute: string, holder: LeaseHolder, owned: { home: string
     if (escaped !== null) return escaped
   }
   const home = owned !== null && routes.some(route => route.root === owned.home) && !insideScratchpad(absolute, owned.scratchpad) ? owned.home : null
-  let targets: LeaseTarget[] | undefined
+  let known: LeaseTarget[] | undefined
+  const targets = (): LeaseTarget[] => known ??= leaseTargetsOf(absolute)
   for (const route of routes) {
-    let handle: GateHandle | null
-    try {
-      handle = handleFor(route)
-      if (handle !== null) refreshed(handle)
-    } catch (error) {
-      return unreadableRefusal(absolute, route, error)
-    }
-    const strictHere = route.root === home
-    if (handle === null && !strictHere) continue
-    targets ??= leaseTargetsOf(absolute)
-    const target = targets.find(candidate => candidate.route === route)
-    if (target === undefined) continue
-    if (handle !== null && !storeIsEmpty(handle)) {
-      const key = `${crewmateKey(holder)}\0${holder.procStart ?? ''}\0${target.rel}`
-      if (!handle.free.has(key)) {
-        const lease = liveForeignLease(handle, route, target.rel, holder)
-        if (lease !== null) return heldRefusal(target, lease, holder)
-        if (handle.free.size > FREE_LIMIT) handle.free.clear()
-        handle.free.add(key)
+    for (let mended = false; ; mended = true) {
+      try {
+        const refusal = routeVerdict(route, absolute, holder, route.root === home, targets)
+        if (refusal !== null) return refusal
+        break
+      } catch (error) {
+        const fault = faultOf(error)
+        const open = handles.get(route.file)
+        if (open !== undefined && open.pinned === 0) closeHandle(open)
+        if (fault !== 'damaged' || mended) return faultRefusal(absolute, route, fault, error)
+        try {
+          setAside(route, error)
+        } catch (failure) {
+          return faultRefusal(absolute, route, 'unreadable', failure)
+        }
       }
     }
-    if (strictHere && (handle === null || ownCovering(handle.db, target.rel, holder) === null)) return unownedRefusal(handle, target, holder)
   }
   return null
 }
@@ -384,6 +484,17 @@ export function leasesMayBind(directory: string): boolean {
   return actingLeaseScope()?.requireOwned === true || leaseHolderStrictHere(actingLeaseHolder())
 }
 
+export function leaseNoticeFor(root: string, holder: LeaseHolder = actingLeaseHolder()): string | null {
+  const route = primaryStoreRoute(root)
+  try {
+    const handle = handleFor(route)
+    return handle === null ? null : untoldNotice(refreshed(handle), route, holder)?.words ?? null
+  } catch (error) {
+    logForDebugging(`lease gate: ${route.file} could not be read for its notices: ${String(error)}`)
+    return null
+  }
+}
+
 export function leaseRefusalFor(root: string, targetPaths: readonly string[], holder?: LeaseHolder): LeaseRefusal | null {
   return refusalAmong(root, targetPaths, holder)
 }
@@ -399,8 +510,9 @@ function pin(handle: GateHandle): boolean {
     return true
   }
   try {
-    handle.db.exec('BEGIN IMMEDIATE')
+    handle.db.exec(`PRAGMA busy_timeout = ${PIN_BUSY_MS}; BEGIN IMMEDIATE; PRAGMA busy_timeout = ${READ_BUSY_MS}`)
   } catch (error) {
+    handle.db.exec(`PRAGMA busy_timeout = ${READ_BUSY_MS}`)
     logForDebugging(`lease gate: ${handle.file} is busy, so this write is checked without holding it: ${String(error)}`)
     return false
   }

@@ -7,7 +7,7 @@ import type { McpServerConfig } from '../mcp-shapes/mcpServerRecords.js'
 import { renderTui } from './renderTuiTool.js'
 import { getOriginalCwd, getSessionProjectDir } from '../../boot/process-state/processState.js'
 import { getStartingCwd } from '../../platform/files/cwd.js'
-import { actingLeaseHolder, describeProjectLeases, listProjectLeases, projectLeaseHolder, releaseProjectLeases, takeProjectLeases, transferProjectLeases, workspaceViewOf, type LeaseHolder } from '../../crew/leases/door.js'
+import { actingLeaseHolder, describeProjectLeases, leaseNoticeFor, listProjectLeases, projectLeaseHolder, releaseProjectLeases, takeProjectLeases, transferProjectLeases, workspaceViewOf, type LeaseHolder } from '../../crew/leases/door.js'
 import { observedLeaseHandoffs } from '../../crew/payloads/observed.js'
 import { renderCrewPayloads } from '../../crew/payloads/contracts.js'
 
@@ -83,6 +83,11 @@ function projectRoot(): string {
   return workspaceViewOf(getSessionProjectDir() ?? getOriginalCwd(), getStartingCwd())
 }
 
+function noticed(): { notice?: string } {
+  const notice = leaseNoticeFor(projectRoot())
+  return notice === null ? {} : { notice }
+}
+
 export async function createMercuryServer(): Promise<{
   connect: (transport: Transport) => Promise<void>
   close: () => Promise<void>
@@ -118,7 +123,7 @@ export async function createMercuryServer(): Promise<{
     },
     async ({ paths }): Promise<CallToolResult> => {
       try {
-        return jsonResult(await takeProjectLeases(projectRoot(), paths, await leaseHolder()))
+        return jsonResult({ ...await takeProjectLeases(projectRoot(), paths, await leaseHolder()), ...noticed() })
       } catch (e) {
         return errorResult(`lease_take failed: ${errorMessage(e)}`)
       }
@@ -139,6 +144,7 @@ export async function createMercuryServer(): Promise<{
         ok: z.boolean(),
         agentId: z.string().optional(),
         released: z.boolean().optional(),
+        notice: z.string().optional(),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
@@ -146,7 +152,7 @@ export async function createMercuryServer(): Promise<{
       try {
         const holder = actingLeaseHolder()
         const result = await releaseProjectLeases(projectRoot(), holder, paths ?? undefined, { agentId: agentId ?? undefined, all: all ?? undefined })
-        return structuredJsonResult({ ok: true, ...(all ? {} : { agentId: agentId ?? holder.agentId }), released: result.released > 0 })
+        return structuredJsonResult({ ok: true, ...(all ? {} : { agentId: agentId ?? holder.agentId }), released: result.released > 0, ...noticed() })
       } catch (e) {
         return errorResult(`lease_release failed: ${errorMessage(e)}`)
       }
@@ -208,12 +214,13 @@ export async function createMercuryServer(): Promise<{
         total: z.number(),
         holders: z.array(holderSummaryShape),
         leases: z.array(leaseShape).optional(),
+        notice: z.string().optional(),
       }),
       annotations: { readOnlyHint: true },
     },
     async ({ agentId, sessionId }): Promise<CallToolResult> => {
       try {
-        return structuredJsonResult({ ok: true, ...await describeProjectLeases(projectRoot(), { agentId: agentId ?? undefined, sessionId: sessionId ?? undefined }) })
+        return structuredJsonResult({ ok: true, ...await describeProjectLeases(projectRoot(), { agentId: agentId ?? undefined, sessionId: sessionId ?? undefined }), ...noticed() })
       } catch (e) {
         return errorResult(`lease_list failed: ${errorMessage(e)}`)
       }
