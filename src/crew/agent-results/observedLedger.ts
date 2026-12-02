@@ -6,7 +6,7 @@ import { processOwnerForLane } from '../../engine/run-owner/resolveOwner.js'
 import { subscribeToolWrites } from '../../integrations/lsp/LSPDiagnosticRegistry.js'
 import { findGitRoot } from '../../platform/git/gitRoot.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { observedTestResults, type TestRunFact } from '../payloads/observed.js'
+import { observedTestResults, type DiagnosticFact, type TestRunFact } from '../payloads/observed.js'
 import type { ObservedPayload } from '../payloads/contracts.js'
 
 const BASELINE_FILES = 256
@@ -14,13 +14,16 @@ const BASELINE_BYTES = 4 * 1024 * 1024
 const TEST_RUNS_KEPT = 4
 const NOTED_KEPT = 8
 
+export type CheckedFile = { path: string; absolute: string; reportedAt: number }
+export type SettledRecords = { payloads: ObservedPayload[]; diagnostics: { servers: string[]; errors: DiagnosticFact[]; checked: CheckedFile[] } | null }
+
 type Observed = {
   baselines: Map<string, string | null>
   baselineBytes: number
   testRuns: Map<string, ObservedPayload<'test_results'>>
   noted: ObservedPayload[]
   version: number
-  settled: { stamp: string; payloads: ObservedPayload[] } | null
+  settled: ({ stamp: string } & SettledRecords) | null
 }
 
 const store = new OwnerScopedStore<Observed>({
@@ -72,7 +75,6 @@ export function noteObservedPayloads(agentId: string, payloads: readonly Observe
   if (payloads.length === 0) return
   const state = store.get(processOwnerForLane(agentId))
   state.noted = [...state.noted, ...payloads].slice(-NOTED_KEPT)
-  state.version++
 }
 
 export function notedPayloads(owner: OwnerKey): ObservedPayload[] {
@@ -83,11 +85,11 @@ export function observedVersion(owner: OwnerKey): number {
   return store.peek(owner)?.version ?? 0
 }
 
-export function settledPayloads(owner: OwnerKey, stamp: string): ObservedPayload[] | null {
+export function settledRecords(owner: OwnerKey, stamp: string): SettledRecords | null {
   const settled = store.peek(owner)?.settled
-  return settled !== null && settled !== undefined && settled.stamp === stamp ? settled.payloads : null
+  return settled !== null && settled !== undefined && settled.stamp === stamp ? settled : null
 }
 
-export function keepSettledPayloads(owner: OwnerKey, stamp: string, payloads: ObservedPayload[]): void {
-  store.get(owner).settled = { stamp, payloads }
+export function keepSettledRecords(owner: OwnerKey, stamp: string, records: SettledRecords): void {
+  store.get(owner).settled = { stamp, ...records }
 }
