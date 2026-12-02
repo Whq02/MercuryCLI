@@ -17,7 +17,7 @@ function ExitWorktreeResultCard({ output }: { output: Output }): React.ReactNode
     <Box flexDirection="column">
       <Text>
         <ToolCardMarker />
-        {output.action === 'keep' ? 'Kept worktree' : 'Removed worktree'}
+        {output.action === 'keep' ? 'Kept worktree' : output.action === 'remove' ? 'Removed worktree' : output.verdict?.status === 'landed' ? 'Folded worktree' : output.verdict?.status === 'merge_blocked' ? 'Fold blocked' : 'Fold set aside'}
         {output.worktreeBranch ? (
           <>
             {' (branch '}
@@ -28,7 +28,7 @@ function ExitWorktreeResultCard({ output }: { output: Output }): React.ReactNode
           </>
         ) : null}
       </Text>
-      <Text dimColor>Returned to {output.originalCwd}</Text>
+      <Text dimColor>{output.action === 'merge' && (output.verdict?.status !== 'landed' || output.worktreeKept === true) ? `Still in ${output.worktreePath}` : `Returned to ${output.originalCwd}`}</Text>
     </Box>
   )
 }

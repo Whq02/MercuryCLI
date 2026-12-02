@@ -17,15 +17,27 @@ type RegionChoice = { region: string; take?: ConflictSide; content?: string }
 const PLAN_RING = 16
 const digest = (bytes: string | Buffer): string => createHash('sha256').update(bytes).digest('hex')
 
-function markerBlockRemains(text: string): boolean {
-  const opened = new Set<number>()
-  for (const line of text.split('\n')) {
-    const marker = /^(<{7,}|>{7,})(?: .*)?\r?$/.exec(line)
+export function conflictBlockLines(text: string): Array<[number, number]> {
+  const opened = new Map<number, number>()
+  const blocks: Array<[number, number]> = []
+  const lines = text.split('\n')
+  for (let index = 0; index < lines.length; index++) {
+    const marker = /^(<{7,}|>{7,})(?: .*)?\r?$/.exec(lines[index]!)
     if (!marker) continue
-    if (marker[1]![0] === '<') opened.add(marker[1]!.length)
-    else if (opened.has(marker[1]!.length)) return true
+    const width = marker[1]!.length
+    const from = opened.get(width)
+    if (marker[1]![0] === '<') {
+      if (from === undefined) opened.set(width, index + 1)
+    } else if (from !== undefined) {
+      blocks.push([from, index + 1])
+      opened.delete(width)
+    }
   }
-  return false
+  return blocks
+}
+
+function markerBlockRemains(text: string): boolean {
+  return conflictBlockLines(text).length > 0
 }
 
 function conflictRegion(owner: OwnerKey, root: string, id: string): ConflictRegion | undefined {

@@ -1,0 +1,98 @@
+import type { LeaseHolder } from '../leases/door.js'
+import type { MergeVerdictFact } from '../payloads/observed.js'
+import type { ObservedPayload } from '../payloads/contracts.js'
+
+export const FOLD_STEPS = [
+  'fold-enqueue',
+  'fold-capture',
+  'fold-merge',
+  'fold-stage',
+  'fold-verify',
+  'fold-sync',
+  'fold-index',
+  'fold-cas',
+  'fold-unlock',
+  'fold-cleanup',
+  'fold-settle',
+  'fold-restore',
+  'fold-recover',
+] as const
+
+export type FoldStep = (typeof FOLD_STEPS)[number]
+export type FoldVerdict = ObservedPayload<'merge_verdict'>
+export type FoldFacts = Omit<MergeVerdictFact, 'record'>
+export type FoldReason = NonNullable<FoldFacts['reason']>
+export type FoldStage = NonNullable<FoldFacts['stage']>
+export type FoldVerification = FoldFacts['verification']
+
+const LANE_BRANCH_PREFIX = 'mercury/lane/'
+export const FOLD_STORE_FOLDER = 'mercury-fold'
+export const FOLD_STORE_FILE = 'queue.sqlite'
+export const DEFAULT_VERIFY_LIMIT_MS = 30 * 60 * 1000
+
+export type FoldRequest = {
+  worktreePath: string
+  target?: string
+  verifyCmd?: string
+  verifyTimeoutMs?: number
+  leases?: readonly string[]
+  autoReconcile?: boolean
+  batchSize?: number
+  name?: string
+  again?: string
+}
+
+export type FoldWaiting = {
+  laneId: string
+  position: number
+  ahead: Array<{ laneId: string; step: string; ownerPid: number; forMs: number }>
+}
+
+export type ReconcileConflict = { path: string; regions: Array<{ startLine: number; endLine: number }>; lane?: string[]; target?: string[] }
+
+export type ReconcileRequest = {
+  laneId: string
+  worktreePath: string
+  target: string
+  paths: string[]
+  conflicts: ReconcileConflict[]
+  verifyCmd?: string
+}
+
+type StructuralFile = { path: string; base: string | null; ours: string | null; theirs: string | null }
+type StructuralAnswer = { outcome: 'PROVEN' | 'VERIFIED'; blob: string }
+
+export type LeaseDoor = {
+  holder?: LeaseHolder
+  outside(root: string, leases: readonly string[], paths: readonly string[]): string[]
+  heldElsewhere(root: string, paths: readonly string[], holder?: LeaseHolder): { unowned: boolean; paths: string[]; words: string; holders?: string[] } | null
+  handOver(root: string, paths: readonly string[]): Promise<(() => Promise<void>) | void>
+  settle(root: string): Promise<void>
+}
+
+type LaneDiagnosed = { errors: ReadonlyArray<{ path: string }>; checked: readonly string[]; unchecked: readonly string[] }
+
+export type FoldPorts = {
+  onWaiting?: (waiting: FoldWaiting) => void
+  reconcile?: (request: ReconcileRequest) => Promise<void>
+  structuralMerge?: (file: StructuralFile) => Promise<StructuralAnswer | null>
+  diagnostics?: (asked: { worktreePath: string; paths: string[] }) => Promise<LaneDiagnosed | null>
+  leases?: LeaseDoor
+  signal?: AbortSignal | undefined
+}
+
+export type QueueRow = {
+  seq: number
+  laneId: string
+  state: 'queued' | 'running' | 'settled'
+  step: string
+  ownerPid: number
+  enqueuedAt: number
+  startedAt: number | null
+  settledAt: number | null
+  verdict: FoldVerdict | null
+}
+
+export function laneBranchOf(laneId: string): string {
+  return `${LANE_BRANCH_PREFIX}${laneId}`
+}

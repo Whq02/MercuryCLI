@@ -3,7 +3,7 @@ import { runGit } from './git.js'
 
 const MERCURY_EPHEMERAL_PREFIXES = ['.mercury/cache-clock/']
 
-function isMercuryEphemeralLanePath(relPath: string): boolean {
+export function isMercuryEphemeralLanePath(relPath: string): boolean {
   return MERCURY_EPHEMERAL_PREFIXES.some(prefix => relPath.startsWith(prefix))
 }
 
