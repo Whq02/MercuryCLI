@@ -50,7 +50,9 @@ const LAUNCHES: Launch[] = [
   launchOf('casedx', { output_schema: { type: 'object', properties: { level: { type: 'string', enum: ['low', 'high'] } }, required: ['level'], additionalProperties: false } }, [call('e5-casedx-yield', { level: 'HIGH' }, 'CASEDX-REPORT-WORDS')]),
   launchOf('limit', { output_schema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false } }, [call('e5-limit-yield', { answer: 'LIMIT-ACCEPTED-ANSWER' }), { kind: 'error', status: 429, errorType: 'rate_limit_error', message: 'LIMIT-CLOSING-REQUEST-REFUSED', headers: { 'x-should-retry': 'false' } }]),
   launchOf('bare', { crewmate_type: 'plain-talker' }, [{ kind: 'error', status: 429, errorType: 'rate_limit_error', message: 'BARE-ONLY-REQUEST-REFUSED', headers: { 'x-should-retry': 'false' } }]),
+  launchOf('refused', {}, Array.from({ length: 4 }, (_, n) => ({ kind: 'stream', blocks: [], gapMs: 1, tools: [{ name: 'Read', id: `e5-refused-read-${n}`, input: {}, rawInput: '{"file_path":"READ' }] }))),
 ]
+const REFUSED_REPORT = { ask: 'E5-refused-report-ask', id: 'e5-refused-report', input: { ref: '' } }
 
 const world = await makeWorld('crew-yield-edges', [
   ...LAUNCHES.flatMap(launch => [
@@ -58,6 +60,8 @@ const world = await makeWorld('crew-yield-edges', [
     { kind: 'tool_use' as const, name: 'Crewmate', id: launch.launchId, input: launch.input, whenSaid: launch.parent, model: LEAD_MODEL },
     { kind: 'text' as const, text: `PARENT-SAW-${launch.key}`, whenSaid: launch.parent, model: LEAD_MODEL },
   ]),
+  { kind: 'tool_use' as const, name: 'Inspect', id: REFUSED_REPORT.id, input: REFUSED_REPORT.input, whenSaid: REFUSED_REPORT.ask, model: LEAD_MODEL },
+  { kind: 'text' as const, text: 'PARENT-SAW-THE-REPORT', whenSaid: REFUSED_REPORT.ask, model: LEAD_MODEL },
   ...Array.from({ length: 12 }, () => ({ kind: 'text' as const, text: 'FIXTURE-SPARE-TURN' })),
 ])
 const endsLog = join(world.dir, 'ends.jsonl')
@@ -82,8 +86,13 @@ const resultFileOf = (launch: Launch): ResultFile | null => {
   return file !== undefined && existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as ResultFile) : null
 }
 const endLines = (): string[] => (existsSync(endsLog) ? readFileSync(endsLog, 'utf8').split('\n').filter(Boolean) : [])
+type Fired = { event: string; payload: { crewmate_id?: unknown; crewmate_transcript_path?: unknown; answer?: unknown; again?: unknown; status?: unknown } }
+const firedBy = (lines: string[], agentId: string): Fired[] =>
+  lines
+    .map(line => ({ event: line.slice(0, line.indexOf(' ')), payload: JSON.parse(line.slice(line.indexOf(' ') + 1)) as Fired['payload'] }))
+    .filter(fired => agentId !== '' && (fired.payload.crewmate_id === agentId || String(fired.payload.crewmate_transcript_path ?? '').endsWith(`agent-${agentId}.jsonl`)))
 
-const session = bootLead(world, ['--sovereign', '--session-id', randomUUID()], ['Crewmate'])
+const session = bootLead(world, ['--sovereign', '--session-id', randomUUID()], ['Crewmate', 'Inspect'])
 let outcomes = 0
 const ask = async (words: string): Promise<void> => {
   session.submit(words)
@@ -95,6 +104,8 @@ try {
   const by = Object.fromEntries(LAUNCHES.map(launch => [launch.key, launch])) as Record<string, Launch>
   for (const launch of LAUNCHES) await ask(launch.parent)
   const resultOf = (key: string): { text: string; isError: boolean } | null => toolResultOf(world, by[key]!.launchId)
+  REFUSED_REPORT.input.ref = `mercury://agent/${agentIdOf(by.refused!)}?child=report`
+  await ask(REFUSED_REPORT.ask)
 
   console.log('\n── a response that is not clean does not settle the run ──')
   const cutcall = childBodies(world, by.cutcall!)
@@ -146,6 +157,17 @@ try {
   const bare = childBodies(world, by.bare!)
   const bareEnds = endLines().filter(line => line.startsWith('crewmate.end ') && line.includes(agentIdOf(by.bare!)))
   check('a helper with no contract whose only request the provider refused: crewmate.end says failed too, where 1.1.2 said finished beside a failed launch', bare.length === 1 && bare[0]!.body.tools?.some(tool => tool.name === TOOL) !== true && bareEnds.length === 1 && bareEnds[0]!.includes('"status":"failed"'), `the helper made ${bare.length} request(s), ${bare[0]?.body.tools?.some(tool => tool.name === TOOL) === true ? 'offered' : 'not offered'} ${TOOL}; crewmate.end lines: ${bareEnds.map(line => line.slice(0, 260)).join(' | ') || '(none)'} — ${ENDED}; this is one of the four blessed differences with no settle asked`)
+
+  console.log('\n── a note about a refused call is the road\'s, not the helper\'s answer ──')
+  const NOTED = 'the lane marks the note it mints about a refused call as the road\'s (roadNote, set where refusedToolCalls is set: src/models/roads/anthropic/streamCore.ts at content_block_stop), and the end hooks\' answer leaves a road\'s rows out (src/tools/crewmate/structuredResult.ts); the launch result and the transcript reader keep them'
+  const NOTE_WORDS = 'the provider emitted a malformed tool call (Read)'
+  const refused = childBodies(world, by.refused!)
+  const refusedFired = firedBy(endLines(), agentIdOf(by.refused!))
+  check('a helper whose every call is refused ends its turn on the lane\'s note: four requests, three corrections, and the launch does not fail', refused.length === 4 && resultOf('refused')?.isError === false, `the helper made ${refused.length} request(s); result: ${JSON.stringify(resultOf('refused'))?.slice(0, 300)}`)
+  check('the end hooks are handed no note: turn.end and crewmate.end fire once each for that helper, with no answer', ['turn.end', 'crewmate.end'].every(event => refusedFired.filter(fired => fired.event === event).length === 1 && refusedFired.find(fired => fired.event === event)!.payload.answer === undefined), `${JSON.stringify(refusedFired.map(fired => ({ event: fired.event, answer: fired.payload.answer })))} — ${NOTED}`)
+  check('the launch result still shows the note, as it shows a road\'s other notes', resultOf('refused')?.text.includes(NOTE_WORDS) === true, `${JSON.stringify(resultOf('refused'))?.slice(0, 400)} — ${NOTED}`)
+  const refusedReport = toolResultOf(world, REFUSED_REPORT.id)
+  check('and so does ?child=report', refusedReport?.isError === false && refusedReport.text.includes(NOTE_WORDS), `${JSON.stringify(refusedReport)?.slice(0, 400)} — ${NOTED}`)
 } catch (error) {
   check('the scripted journey ran to its end', false, String(error))
 } finally {

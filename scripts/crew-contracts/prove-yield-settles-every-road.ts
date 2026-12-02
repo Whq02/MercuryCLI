@@ -91,16 +91,18 @@ const sse = (frames: string[]): Response => {
   return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream', 'request-id': 'req_road_fixture' } })
 }
 const data = (body: unknown): string => `data: ${JSON.stringify(body)}\n\n`
-const chatFrames = (model: string, finish: string, silent: boolean): string[] => [
+const chatFrames = (model: string, finish: string, silent: boolean, twice: boolean): string[] => [
   data({ id: 'c1', object: 'chat.completion.chunk', created: 1, model, choices: [{ index: 0, delta: silent ? { role: 'assistant' } : { role: 'assistant', content: WORDS }, finish_reason: null }] }),
   data({ id: 'c1', object: 'chat.completion.chunk', created: 1, model, choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call_road_1', type: 'function', function: { name: TOOL, arguments: ARGS } }] }, finish_reason: null }] }),
+  ...(twice ? [data({ id: 'c1', object: 'chat.completion.chunk', created: 1, model, choices: [{ index: 0, delta: { tool_calls: [{ index: 1, id: 'call_road_1', type: 'function', function: { name: TOOL, arguments: ARGS } }] }, finish_reason: null }] })] : []),
   data({ id: 'c1', object: 'chat.completion.chunk', created: 1, model, choices: [{ index: 0, delta: {}, finish_reason: finish }] }),
   data({ id: 'c1', object: 'chat.completion.chunk', created: 1, model, choices: [], usage: { prompt_tokens: 90, completion_tokens: 30, total_tokens: 120 } }),
   'data: [DONE]\n\n',
 ]
-const responsesFrames = (terminal: 'response.completed' | 'response.incomplete', said: { phase?: 'commentary' | 'final_answer'; silent: boolean }): string[] => {
+const responsesFrames = (terminal: 'response.completed' | 'response.incomplete', said: { phase?: 'commentary' | 'final_answer'; silent: boolean; twice: boolean }): string[] => {
   const message = { id: 'msg_road_1', type: 'message', role: 'assistant', status: 'in_progress', content: [], ...(said.phase !== undefined ? { phase: said.phase } : {}) }
   const call = { id: 'fc_road_1', type: 'function_call', call_id: 'call_road_1', name: TOOL, arguments: '' }
+  const again = { ...call, id: 'fc_road_2' }
   const usage = { input_tokens: 120, output_tokens: 30, input_tokens_details: { cached_tokens: 0 } }
   const at = said.silent ? 0 : 1
   return [
@@ -117,13 +119,21 @@ const responsesFrames = (terminal: 'response.completed' | 'response.incomplete',
     data({ type: 'response.function_call_arguments.delta', output_index: at, item_id: 'fc_road_1', delta: ARGS }),
     data({ type: 'response.function_call_arguments.done', output_index: at, item_id: 'fc_road_1', arguments: ARGS }),
     data({ type: 'response.output_item.done', output_index: at, item: { ...call, arguments: ARGS } }),
+    ...(said.twice
+      ? [
+          data({ type: 'response.output_item.added', output_index: at + 1, item: again }),
+          data({ type: 'response.function_call_arguments.delta', output_index: at + 1, item_id: 'fc_road_2', delta: ARGS }),
+          data({ type: 'response.function_call_arguments.done', output_index: at + 1, item_id: 'fc_road_2', arguments: ARGS }),
+          data({ type: 'response.output_item.done', output_index: at + 1, item: { ...again, arguments: ARGS } }),
+        ]
+      : []),
     data({ type: terminal, response: { id: 'resp_road_1', status: terminal === 'response.completed' ? 'completed' : 'incomplete', ...(terminal === 'response.incomplete' ? { incomplete_details: { reason: 'max_output_tokens' } } : {}), output: [], usage } }),
   ]
 }
 const geminiFrames = (finishReason: string): string[] => [
   data({ candidates: [{ content: { role: 'model', parts: [{ text: WORDS }, { functionCall: { name: TOOL, args: OUTCOME } }] }, finishReason }], usageMetadata: { promptTokenCount: 90, candidatesTokenCount: 30 } }),
 ]
-const anthropicFrames = (model: string, stop: string): string[] => {
+const anthropicFrames = (model: string, stop: string, cut: boolean): string[] => {
   const event = (name: string, body: unknown): string => `event: ${name}\ndata: ${JSON.stringify(body)}\n\n`
   const usage = { input_tokens: 500, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1 }
   return [
@@ -134,12 +144,19 @@ const anthropicFrames = (model: string, stop: string): string[] => {
     event('content_block_start', { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'toolu_road_1', name: TOOL, input: {} } }),
     event('content_block_delta', { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: ARGS } }),
     event('content_block_stop', { type: 'content_block_stop', index: 1 }),
+    ...(cut
+      ? [
+          event('content_block_start', { type: 'content_block_start', index: 2, content_block: { type: 'tool_use', id: 'toolu_road_2', name: TOOL, input: {} } }),
+          event('content_block_delta', { type: 'content_block_delta', index: 2, delta: { type: 'input_json_delta', partial_json: ARGS.slice(0, 24) } }),
+          event('content_block_stop', { type: 'content_block_stop', index: 2 }),
+        ]
+      : []),
     event('message_delta', { type: 'message_delta', delta: { stop_reason: stop, stop_sequence: null }, usage: { ...usage, output_tokens: 40 } }),
     event('message_stop', { type: 'message_stop' }),
   ]
 }
 
-let wire: { chat: string; responses: 'response.completed' | 'response.incomplete'; gemini: string; phase?: 'commentary' | 'final_answer'; silent: boolean; catalogue: 'listed' | 'down' } = { chat: 'tool_calls', responses: 'response.completed', gemini: 'STOP', silent: false, catalogue: 'listed' }
+let wire: { chat: string; responses: 'response.completed' | 'response.incomplete'; gemini: string; phase?: 'commentary' | 'final_answer'; silent: boolean; twice: boolean; catalogue: 'listed' | 'down' } = { chat: 'tool_calls', responses: 'response.completed', gemini: 'STOP', silent: false, twice: false, catalogue: 'listed' }
 const sent: Row[] = []
 const FORCED_REFUSAL = 'tool_choice: a forced tool is not supported with this configuration'
 let refusesForced = false
@@ -164,8 +181,8 @@ globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
   const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Row) : {}
   if (url.endsWith('/responses') || url.includes('/chat/completions')) await noteSent(input, init)
   if (refusesForced && typeof body.tool_choice === 'object' && body.tool_choice !== null) return Response.json({ error: { message: FORCED_REFUSAL, type: 'invalid_request_error', code: 'invalid_request_error' } }, { status: 400 })
-  if (url.endsWith('/responses')) return sse(responsesFrames(wire.responses, { silent: wire.silent, ...(wire.phase !== undefined ? { phase: wire.phase } : {}) }))
-  if (url.includes('/chat/completions')) return sse(chatFrames(String(body.model ?? 'm'), wire.chat, wire.silent))
+  if (url.endsWith('/responses')) return sse(responsesFrames(wire.responses, { silent: wire.silent, twice: wire.twice, ...(wire.phase !== undefined ? { phase: wire.phase } : {}) }))
+  if (url.includes('/chat/completions')) return sse(chatFrames(String(body.model ?? 'm'), wire.chat, wire.silent, wire.twice))
   return Response.json({ error: 'unexpected fixture url' }, { status: 404 })
 }) as typeof fetch
 
@@ -200,21 +217,21 @@ const reportOf = (rows: AssistantMessage[], model: string, source: 'built-in' | 
   finalizeCrewmateTool([user('brief'), ...rows, acceptedRow(callsOf(rows)[0]?.id ?? 'no-call')], 'a-road-report', { prompt: 'p', resolvedAgentModel: model, isBuiltInAgent: true, startTime: Date.now() - 50, agentType: 'mercury-crew', isAsync: false, structuredSpec: { mode: 'permissive', source } }).content.map(block => block.text).join('\n')
 
 type Road = { name: string; model: string; clean: () => AsyncGenerator<unknown>; cuts: Array<{ words: string; note: boolean | 'refusal'; make: () => AsyncGenerator<unknown> }> }
-const anthropic = (stop: string): AsyncGenerator<unknown> => {
+const anthropic = (stop: string, cut = false): AsyncGenerator<unknown> => {
   const model = 'claude-opus-4-6'
   const call = paramsFor(model)
-  ;(call.options as Row).fetchOverride = (async () => sse(anthropicFrames(model, stop))) as never
+  ;(call.options as Row).fetchOverride = (async () => sse(anthropicFrames(model, stop, cut))) as never
   ;(call.options as Row).maxRetries = 0
   ;(call.options as Row).querySource = 'sdk'
   return anthropicCallModel(call as never) as AsyncGenerator<unknown>
 }
-const openai = (terminal: typeof wire.responses): AsyncGenerator<unknown> => {
-  wire = { ...wire, responses: terminal }
+const openai = (terminal: typeof wire.responses, twice = false): AsyncGenerator<unknown> => {
+  wire = { ...wire, responses: terminal, twice }
   __resetOpenaiCatalogueForTest()
   return openaiCallModel(paramsFor('gpt-5.6-sol') as never) as AsyncGenerator<unknown>
 }
-const chat = (lane: 'compat' | 'zai', finish: string): AsyncGenerator<unknown> => {
-  wire = { ...wire, chat: finish }
+const chat = (lane: 'compat' | 'zai', finish: string, twice = false): AsyncGenerator<unknown> => {
+  wire = { ...wire, chat: finish, twice }
   return (lane === 'zai' ? zaiCallModel(paramsFor('glm-5.3') as never) : compatChatCallModel(moonshotLaneProfile, paramsFor('kimi-k3') as never)) as AsyncGenerator<unknown>
 }
 const gemini = (finish: string): AsyncGenerator<unknown> => {
@@ -222,13 +239,14 @@ const gemini = (finish: string): AsyncGenerator<unknown> => {
   return geminiCallModel(paramsFor('gemini-4-argon') as never) as AsyncGenerator<unknown>
 }
 const ROADS: Road[] = [
-  { name: 'Anthropic', model: 'claude-opus-4-6', clean: () => anthropic('tool_use'), cuts: [{ words: 'stop reason max_tokens', note: false, make: () => anthropic('max_tokens') }, { words: 'stop reason refusal', note: false, make: () => anthropic('refusal') }] },
-  { name: 'OpenAI Responses', model: 'gpt-5.6-sol', clean: () => openai('response.completed'), cuts: [{ words: 'response.incomplete at max_output_tokens', note: false, make: () => openai('response.incomplete') }] },
-  { name: 'compat chat (Kimi lane)', model: 'kimi-k3', clean: () => chat('compat', 'tool_calls'), cuts: [{ words: 'finish_reason length', note: false, make: () => chat('compat', 'length') }, { words: 'an unmapped finish_reason', note: true, make: () => chat('compat', 'paused_for_review') }, { words: 'finish_reason content_filter', note: true, make: () => chat('compat', 'content_filter') }] },
-  { name: 'Z.AI', model: 'glm-5.3', clean: () => chat('zai', 'tool_calls'), cuts: [{ words: 'finish_reason length', note: false, make: () => chat('zai', 'length') }, { words: 'finish_reason sensitive', note: true, make: () => chat('zai', 'sensitive') }, { words: 'an unmapped finish_reason', note: true, make: () => chat('zai', 'paused_for_review') }] },
+  { name: 'Anthropic', model: 'claude-opus-4-6', clean: () => anthropic('tool_use'), cuts: [{ words: 'stop reason max_tokens', note: false, make: () => anthropic('max_tokens') }, { words: 'stop reason refusal', note: false, make: () => anthropic('refusal') }, { words: 'a second call cut before its arguments closed', note: 'refusal', make: () => anthropic('tool_use', true) }] },
+  { name: 'OpenAI Responses', model: 'gpt-5.6-sol', clean: () => openai('response.completed'), cuts: [{ words: 'response.incomplete at max_output_tokens', note: false, make: () => openai('response.incomplete') }, { words: 'a second call under a call id already used', note: 'refusal', make: () => openai('response.completed', true) }] },
+  { name: 'compat chat (Kimi lane)', model: 'kimi-k3', clean: () => chat('compat', 'tool_calls'), cuts: [{ words: 'finish_reason length', note: false, make: () => chat('compat', 'length') }, { words: 'an unmapped finish_reason', note: true, make: () => chat('compat', 'paused_for_review') }, { words: 'finish_reason content_filter', note: true, make: () => chat('compat', 'content_filter') }, { words: 'a second call under a call id already used', note: 'refusal', make: () => chat('compat', 'tool_calls', true) }] },
+  { name: 'Z.AI', model: 'glm-5.3', clean: () => chat('zai', 'tool_calls'), cuts: [{ words: 'finish_reason length', note: false, make: () => chat('zai', 'length') }, { words: 'finish_reason sensitive', note: true, make: () => chat('zai', 'sensitive') }, { words: 'an unmapped finish_reason', note: true, make: () => chat('zai', 'paused_for_review') }, { words: 'a second call under a call id already used', note: 'refusal', make: () => chat('zai', 'tool_calls', true) }] },
   { name: 'Gemini', model: 'gemini-4-argon', clean: () => gemini('STOP'), cuts: [{ words: 'finishReason MAX_TOKENS', note: false, make: () => gemini('MAX_TOKENS') }, { words: 'finishReason SAFETY', note: true, make: () => gemini('SAFETY') }, { words: 'an unmapped finishReason', note: true, make: () => gemini('PAUSED_FOR_REVIEW') }, { words: 'finishReason MALFORMED_FUNCTION_CALL', note: 'refusal', make: () => gemini('MALFORMED_FUNCTION_CALL') }] },
 ]
 const ENTRY = 'each ending in ROADS (this file) says whether its lane mints a note about it: a lane that stops minting one, or starts, changes that entry in the same commit, and a minted note carries roadNote'
+const REFUSED = 'a note about a refused call is the road\'s text on every road: the lane sets roadNote on the row where it sets refusedToolCalls (src/models/roads/anthropic/streamCore.ts at content_block_stop, src/models/roads/openaicompat/chat-call-model/attempt.ts, src/models/roads/zai/zaiCallModel.ts; emitNoteBlock in src/models/roads/openai/call-model/attemptBlocks.ts marks the OpenAI lane\'s)'
 
 for (const road of ROADS) {
   console.log(`\n── ${road.name} ──`)
@@ -243,11 +261,15 @@ for (const road of ROADS) {
     const went = await decide(cutRows, road.model)
     check(`${cut.words} after a whole call does not settle: the run goes on to another request`, whole && went.said === 'hand_over next_turn' && went.answer === undefined, `${whole ? '' : 'the lane dropped the call · '}${went.said} · answer ${JSON.stringify(went.answer)} · ${shape(cutRows)}`)
     const notes = notesOf(cutRows)
-    if (cut.note === 'refusal') check(`the lane says a call was refused at ${cut.words} on a row that names the refused call, and mints no other text`, notes.length === 1 && Array.isArray((notes[0] as Row).refusedToolCalls) && ((notes[0] as Row).refusedToolCalls as unknown[]).length === 1, `${notes.length} note row(s), ${notes.filter(row => Array.isArray((row as Row).refusedToolCalls)).length} naming a refused call · ${shape(cutRows)} — the refused call beside the whole one is what keeps the run from settling (standsClean in src/engine/loop/turn/afterTools.ts tests the response's refused calls)`)
+    if (cut.note === 'refusal') {
+      check(`the lane says a call was refused at ${cut.words} on a row that names the refused call, and mints no other text`, notes.length === 1 && Array.isArray((notes[0] as Row).refusedToolCalls) && ((notes[0] as Row).refusedToolCalls as unknown[]).length === 1, `${notes.length} note row(s), ${notes.filter(row => Array.isArray((row as Row).refusedToolCalls)).length} naming a refused call · ${shape(cutRows)} — the refused call beside the whole one is what keeps the run from settling (standsClean in src/engine/loop/turn/afterTools.ts tests the response's refused calls)`)
+      check('and that note is marked as the road\'s, not the helper\'s words', notes.length === 1 && (notes[0] as Row).roadNote === true, `${notes.filter(row => (row as Row).roadNote === true).length} of ${notes.length} note row(s) marked · ${shape(cutRows)} — ${REFUSED}`)
+    }
     else if (cut.note) check(`the lane mints a note about ${cut.words}, and every text it minted is marked as the road's, not the helper's words`, notes.length > 0 && notes.every(row => (row as Row).roadNote === true), `${notes.length} note row(s), ${notes.filter(row => (row as Row).roadNote === true).length} marked · ${shape(cutRows)} — ${ENTRY}`)
     else check(`the lane mints no text of its own about ${cut.words}`, notes.length === 0, `${notes.length} note row(s): ${JSON.stringify(notes.map(row => textsOf(row).map(block => (block.text ?? '').slice(0, 80))))} · ${shape(cutRows)} — ${ENTRY}`)
   }
 }
+wire = { ...wire, twice: false }
 
 const ANSWER = 'fix: the one answer is defined once, yieldAnswerOf in src/tools/crewmate/structuredResult.ts (own words beside the call; with only commentary beside it, that text followed by a built-in outcome\'s summary; with no text, the summary), and settledAnswerField, finalizeCrewmateTool (src/tools/crewmate/crewmateLifecycle.ts) and the transcript reader read it'
 console.log('\n── a report the provider labels commentary arrives whole ──')
