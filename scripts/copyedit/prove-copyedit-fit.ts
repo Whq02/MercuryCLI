@@ -79,7 +79,7 @@ const tight = scriptedHost(proofHome, 'tight', ['unused'])
 session.__pinCopyeditForTest({ rows: [row], host: { ...tight.io, bank, machine: MAC_48, availableMemory: async () => 0.2 * GIB } })
 session.turnCopyeditOn(row.id)
 const busy = await refusal()
-check('the sentence says how much is needed, how much is free and what to do, and names /paraphrase', oneSentence(busy) && /needs \d+(\.\d)? [MG]iB free/.test(busy) && /0\.2 GiB is free right now/.test(busy) && /close other apps/.test(busy) && /\/paraphrase/.test(busy), busy)
+check('the sentence says how much is needed, how much is free and what to do, and names /paraphrase', oneSentence(busy) && /needs \d+(\.\d)? [MG]iB free/.test(busy) && /0\.2 GiB is free right now/.test(busy) && /close other apps/.test(busy) && /\/paraphrase, which sends the text to Scribbr's site/.test(busy), busy)
 check('no engine was started', tight.captured().length === 0)
 await session.closeCopyeditEngine()
 

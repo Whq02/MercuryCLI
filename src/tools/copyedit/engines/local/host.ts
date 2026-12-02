@@ -148,7 +148,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
       passedOver(error)
     }
     const needed = copyeditNeededBytes(row)
-    if (available !== undefined && available < needed) return { sentence: `${row.label} needs ${gibWords(needed)} free and ${gibWords(available)} is free right now: close other apps and run Copyedit again, or rewrite with /paraphrase (enable paraphrase in /extensions).` }
+    if (available !== undefined && available < needed) return { sentence: `${row.label} needs ${gibWords(needed)} free and ${gibWords(available)} is free right now: close other apps and run Copyedit again, or use /paraphrase, which sends the text to Scribbr's site (enable paraphrase in /extensions).` }
     signal.throwIfAborted()
     const port = io.port ?? (await freePort())
     const file = copyeditFilePath(row, place.folder)
