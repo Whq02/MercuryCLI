@@ -128,9 +128,12 @@ itself, and only while the file has not changed since. A file another profile
 downloaded or hashed, or that sits in another Bank folder, is hashed once on
 its first pick; nothing is downloaded.
 
-A download uses the Bank's Hugging Face downloader, which needs Python 3, and
-is pinned to the repository revision and the one file. An interrupted download
-stays in the Bank and resumes on the next pick.
+A download uses the Bank's Hugging Face downloader, which needs Python 3: it
+installs the `huggingface_hub` package from PyPI into Mercury's own folder
+`~/.local/share/mercury-host/hf` and runs its `hf download`, pinned to the
+repository revision and the one file. The repository is public, so Mercury
+hands the download none of the Hugging Face sign-ins it stores. An interrupted
+download stays in the Bank and resumes on the next pick.
 
 Copyedit never changes which folder is your Bank. When that folder is on a
 drive that is not connected, the question before a download says so and names

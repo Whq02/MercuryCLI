@@ -4,7 +4,6 @@ import { dirname, join, resolve } from 'node:path'
 import { bankCandidates, bankFolder, bankFree, bankModelPath, bytesWords, folderBytes, readBankRegistry, sealBank } from '../../../../models/hosting/bank.js'
 import { pullIntoBank } from '../../../../models/hosting/bankPull.js'
 import { parseBankSums } from '../../../../models/hosting/boxBank.js'
-import { huggingFaceTokenRead } from '../../../../models/hosting/hfRecipes.js'
 import { HOST_RECIPES, type HostRecipe } from '../../../../models/hosting/recipes.js'
 import { hostRecipeSchema } from '../../../../models/hosting/recipesFile.js'
 import { volumeModel } from '../../../../models/hosting/volumes.js'
@@ -131,11 +130,9 @@ export async function installCopyeditFile(row: CopyeditEngineRow, options: Copye
   const folder = bankModelPath(place.folder, recipe)
   const before = folderBytes(folder) - folderBytes(join(folder, '.cache'))
   const mark = options.progress
-  const token = huggingFaceTokenRead()
   try {
     await pullIntoBank(recipe, place.folder, {
       signal: options.signal,
-      ...(token.state === 'ok' ? { token: token.token } : {}),
       ...(options.runner !== undefined ? { runner: options.runner } : {}),
       ...(mark !== undefined ? { progress: () => mark(`downloading ${bytesWords(Math.max(0, folderBytes(folder) - before))} of ${bytesWords(row.bytes)}`), hashProgress: mark } : {}),
     })

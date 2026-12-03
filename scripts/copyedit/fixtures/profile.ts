@@ -28,12 +28,14 @@ const rows = [
 ]
 const rowOf = (id: string): Row & { data: Buffer } => rows.find(row => row.id === id)!
 let downloads = 0
+let handed: Record<string, string> | undefined
 const runnerThat = (fail: string | undefined) => ({
   tunnel() {
     throw new Error('no tunnel')
   },
-  async run(_command: string, args: string[]) {
+  async run(_command: string, args: string[], _signal: AbortSignal, _timeoutMs?: number, env?: Record<string, string>) {
     downloads++
+    handed = env
     if (fail !== undefined) throw new Error(fail)
     const script = args.join(' ')
     const row = rows.find(candidate => script.includes(candidate.file))
@@ -78,7 +80,7 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
     const said: string[] = []
     try {
       await files.installCopyeditFile(row, { signal: new AbortController().signal, runner: runnerThat(step.fail) as never, progress: words => said.push(words) })
-      out.push({ ok: true, downloads: downloads - before, said })
+      out.push({ ok: true, downloads: downloads - before, said, env: handed ?? {} })
     } catch (error) {
       out.push({ ok: false, downloads: downloads - before, words: error instanceof Error ? error.message : String(error) })
     }

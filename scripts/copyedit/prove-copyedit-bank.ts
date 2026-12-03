@@ -11,12 +11,12 @@ mkdirSync(home, { recursive: true })
 const PROFILE = join(import.meta.dir, 'fixtures', 'profile.ts')
 type Step = { op: string; row: string; in?: string; fail?: string }
 type Place = { folder: string; state: string }
-type Installed = { ok: boolean; downloads: number; said?: string[]; words?: string }
-const inProfile = (profile: string, steps: Step[], homeDir = home): unknown[] => {
+type Installed = { ok: boolean; downloads: number; said?: string[]; words?: string; env?: Record<string, string> }
+const inProfile = (profile: string, steps: Step[], homeDir = home, extra: Record<string, string> = {}): unknown[] => {
   const config = join(proofHome, profile)
   mkdirSync(config, { recursive: true })
   mkdirSync(homeDir, { recursive: true })
-  const ran = spawnSync(process.execPath, [PROFILE, JSON.stringify(steps)], { encoding: 'utf8', env: { ...process.env, HOME: homeDir, USERPROFILE: homeDir, MERCURY_CONFIG_DIR: config, MERCURY_LOCAL_PROBE_TARGETS: 'none' } })
+  const ran = spawnSync(process.execPath, [PROFILE, JSON.stringify(steps)], { encoding: 'utf8', env: { ...process.env, HOME: homeDir, USERPROFILE: homeDir, MERCURY_CONFIG_DIR: config, MERCURY_LOCAL_PROBE_TARGETS: 'none', ...extra } })
   const line = ran.stdout.split('\n').findLast(row => row.startsWith('RESULT '))
   if (ran.status !== 0 || line === undefined) throw new Error(`the profile run failed (${ran.status}): ${ran.stderr.slice(-1200)}${ran.stdout.slice(-400)}`)
   return JSON.parse(line.slice('RESULT '.length)) as unknown[]
@@ -79,6 +79,10 @@ check('picking it refuses and downloads nothing', refused.ok === false && refuse
 check('the refusal is one sentence that says what to do', oneSentence(refused.words ?? '') && /move|remove/i.test(refused.words ?? ''), refused.words)
 check('it names the file', (refused.words ?? '').includes(join('fixture--light', 'gguf', 'light-c.gguf')), refused.words)
 check('it is not ready after', (spoiled[3] as Place).state !== 'ready', JSON.stringify(spoiled[3]))
+
+section('a download of this public repository sends no Hugging Face token')
+const tokenless = inProfile('profile-8', [{ op: 'install', row: 'e' }], join(proofHome, 'home-with-a-token'), { HF_TOKEN: 'hf_proof_token_not_real' })[0] as Installed
+check('with a Hugging Face token set, the download is handed none', tokenless.ok === true && tokenless.downloads === 1 && !Object.keys(tokenless.env ?? {}).includes('HF_TOKEN'), JSON.stringify(tokenless.env))
 
 section('the first download checks the room on the disk before the Bank folder exists')
 const roomless = inProfile('profile-7', [{ op: 'where', row: 'g' }, { op: 'install', row: 'g' }], join(proofHome, 'home-with-no-bank'))
