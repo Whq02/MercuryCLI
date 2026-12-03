@@ -78,10 +78,14 @@ if (scenario !== null) {
   mounted.push(KEY.enter)
   await shot('catalogue', /sign in · 2\/\d/)
   const focusedLine = (): string => mounted.screen().split('\n').find(line => /[▸❯]/.test(line)) ?? ''
+  const walked = [mounted.screen()]
   for (let i = 0; i <= loginFamilyRows({ engineLegs: true, tensorfold: { kind: 'host' } }).length && !focusedLine().includes('Sign in later'); i++) {
     mounted.push(KEY.down)
     await settle(60)
+    walked.push(mounted.screen())
   }
+  frames['walk'] = walked.join('\n')
+  frames['hosted'] = JSON.stringify(loginFamilyRows({ engineLegs: true }).map(row => row.label))
   if (withServer) await until('or run a local model')
   await settle(300)
   frames['focused'] = mounted.screen()
@@ -159,7 +163,11 @@ console.log('§1 a local server answers while the sign-in station paints: the la
   check('the station is offered (sign in · 2/N on the rail)', /sign in · 2\/\d/.test(catalogue), catalogue.split('\n').slice(0, 3).join(' / ') + ' — the sign-in station did not paint; if this text is a child exit status and stderr, the scenario crashed, so fix what it names (the station is src/boot/first-run/Onboarding.tsx)')
   check(`the last row reads "Sign in later to look around, ${LOCAL_WORDS}"`, flat(frames.focused ?? '').includes(`Sign in later to look around, ${LOCAL_WORDS}`), 'change signInLaterRow in src/models/sign-in/flow-cards/loginFamilyRows.ts, or the local discovery that feeds it; the focused frame ends: ' + flat(frames.focused ?? '').slice(-400))
   check('the words "Sign-in is required to run the agent" are nowhere on the frame', !flat(catalogue).includes('Sign-in is required to run the agent'), 'remove the words from the sign-in station text; the later-row words are owned by src/models/sign-in/flow-cards/loginFamilyRows.ts')
-  check('the fourteen hosted rows still stand above it', flat(catalogue).includes('OpenAI — ChatGPT subscription') && flat(catalogue).includes('OpenCode Zen'), 'restore the hosted rows that loginFamilyRows in src/models/sign-in/flow-cards/loginFamilyRows.ts returns to the sign-in station')
+  const hosted = JSON.parse(frames.hosted ?? '[]') as string[]
+  const walk = flat(frames.walk ?? '')
+  const laterAt = walk.indexOf('Sign in later to look around')
+  const missing = hosted.filter(label => walk.indexOf(label) < 0 || laterAt < 0 || walk.indexOf(label) > laterAt)
+  check('every hosted family row stands above it, read down the list to its end', hosted.length > 0 && missing.length === 0, `not above the later row: ${missing.join(' · ') || 'the later row itself'} — restore the hosted rows that loginFamilyRows in src/models/sign-in/flow-cards/loginFamilyRows.ts returns to the sign-in station in src/models/sign-in/flow-cards/SignInFlow.tsx`)
   check('↓ to the end focuses the local row', focusedRow(frames.focused ?? '').startsWith('Sign in later to look around, or run a local model'), focusedRow(frames.focused ?? '') + ' — the last row must be the sign-in-later row from signInLaterRow in src/models/sign-in/flow-cards/loginFamilyRows.ts')
   check('Enter continues the walk credential-free (Guardrails next)', (frames.after ?? '').includes('Guardrails'), (frames.after ?? '').split('\n').slice(0, 3).join(' / ') + ' — Enter on the later row must move on to the Guardrails step; see the later-row branch in src/models/sign-in/flow-cards/SignInFlow.tsx')
   check("Enter armed the 'model' face door: the home face opens the model picker on arrival", frames.door === 'model', `door=${frames.door} probed=${frames.probed} — the later-row branch in src/models/sign-in/flow-cards/SignInFlow.tsx must call armFaceDoorDeepLink('model') when localRoadOpen is true`)
