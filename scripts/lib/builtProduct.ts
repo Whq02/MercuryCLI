@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { sessionFactsFromWire } from '../../src/engine/connector/seatWire.ts'
@@ -195,6 +195,103 @@ export async function fixtureCli(turns: ScriptedTurn[], args: readonly string[],
     await api.close()
     dropScratch(made)
   }
+}
+
+export type AnthropicStandIn = {
+  origin: string
+  refreshToken: string
+  modes: { authorize: 'ok' | 'refuse' | 'stray-once'; token: 'ok' | 'refuse' | 'hold'; roles: 'absent' | 'hold' }
+  asked: { token: number; roles: number }
+  release: () => void
+  stop: () => void
+}
+
+export function startAnthropicStandIn(): AnthropicStandIn {
+  const held: Array<() => void> = []
+  const hold = (): Promise<void> => new Promise(resume => { held.push(resume) })
+  const account = { uuid: 'account-fixture', email: 'alex@example.com' }
+  const standIn: AnthropicStandIn = {
+    origin: '',
+    refreshToken: 'fixture-login-refresh-token',
+    modes: { authorize: 'ok', token: 'ok', roles: 'absent' },
+    asked: { token: 0, roles: 0 },
+    release: () => { for (const resume of held.splice(0)) resume() },
+    stop: () => server.stop(true),
+  }
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    idleTimeout: 120,
+    async fetch(request: Request) {
+      const url = new URL(request.url)
+      if (request.method === 'GET' && url.pathname === '/oauth/authorize') {
+        const back = new URL(url.searchParams.get('redirect_uri') ?? DEAD_ADDRESS)
+        const state = url.searchParams.get('state') ?? ''
+        if (standIn.modes.authorize === 'refuse') {
+          back.searchParams.set('error', 'access_denied')
+          back.searchParams.set('error_description', 'The person declined at the provider.')
+          back.searchParams.set('state', state)
+        } else {
+          back.searchParams.set('code', 'fixture-login-code')
+          back.searchParams.set('state', standIn.modes.authorize === 'stray-once' ? 'not-this-attempt' : state)
+          if (standIn.modes.authorize === 'stray-once') standIn.modes.authorize = 'ok'
+        }
+        return new Response(null, { status: 302, headers: { location: back.href } })
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/oauth/token') {
+        await request.text()
+        standIn.asked.token++
+        if (standIn.modes.token === 'hold') await hold()
+        if (standIn.modes.token === 'refuse') return Response.json({ error: 'invalid_grant', error_description: 'The code was already used.' }, { status: 400 })
+        return Response.json({ access_token: 'fixture-login-access-token', refresh_token: standIn.refreshToken, expires_in: 3600, scope: 'user:profile user:inference', account: { uuid: account.uuid, email_address: account.email }, organization: { uuid: 'organization-fixture' } })
+      }
+      if (request.method === 'GET' && url.pathname === '/api/oauth/profile') {
+        return Response.json({ account: { ...account, display_name: 'Alex', created_at: '2025-01-01T00:00:00Z' }, organization: { uuid: 'organization-fixture', organization_type: 'claude_max', rate_limit_tier: 'default_claude_max_5x', billing_type: 'stripe_subscription', subscription_created_at: '2025-01-01T00:00:00Z' } })
+      }
+      if (request.method === 'GET' && url.pathname === '/api/oauth/claude_cli/roles') {
+        standIn.asked.roles++
+        if (standIn.modes.roles === 'hold') {
+          await hold()
+          return Response.json({ organization_role: 'admin', workspace_role: null, organization_name: 'Fixture' })
+        }
+      }
+      return Response.json({ error: 'not an address of this stand-in' }, { status: 404 })
+    },
+  })
+  standIn.origin = `http://127.0.0.1:${server.port}`
+  return standIn
+}
+
+type AuthLoginRun = { address: string; configDir: string; ended: Promise<BuiltCliAnswer> }
+
+export async function builtAuthLogin(standIn: AnthropicStandIn, opts: Drive & { config?: Record<string, unknown>; prepare?: (configDir: string) => void } = {}): Promise<AuthLoginRun> {
+  const dist = bundle(opts.tree)
+  const made = scratch('login')
+  const configDir = made.env.MERCURY_CONFIG_DIR!
+  writeFileSync(join(configDir, '.mercury.json'), JSON.stringify({ hasCompletedOnboarding: true, ...opts.config }))
+  opts.prepare?.(configDir)
+  const opened = join(made.cwd, 'opened-address')
+  const browser = join(made.cwd, 'browser.sh')
+  writeFileSync(browser, `#!/bin/sh\nprintf '%s' "$1" > '${opened}'\n`, { mode: 0o755 })
+  const child = spawnInOwnGroup(nodeBinPath(), [dist, 'auth', 'login'], { cwd: made.cwd, env: cliEnv(made, { MERCURY_ANTHROPIC_OAUTH_BASE: standIn.origin, MERCURY_BOOT_PREFLIGHT: '0', BROWSER: browser, ...opts.env }), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+  track(child, made.cwd)
+  let stdout = ''
+  let stderr = ''
+  child.stdout!.on('data', chunk => (stdout += String(chunk)))
+  child.stderr!.on('data', chunk => (stderr += String(chunk)))
+  const ceiling = setTimeout(() => endProcessGroup(child), 120_000)
+  const ended = new Promise<BuiltCliAnswer>(done => {
+    child.once('close', status => {
+      clearTimeout(ceiling)
+      endProcessGroup(child)
+      settled(child)
+      dropScratch(made)
+      done({ status, stdout, stderr })
+    })
+  })
+  const address = (): string => (existsSync(opened) ? readFileSync(opened, 'utf8') : '')
+  for (const deadline = Date.now() + 45_000; address() === '' && child.exitCode === null && Date.now() < deadline; ) await new Promise(resume => setTimeout(resume, 25))
+  return { address: address(), configDir, ended }
 }
 
 type RunnerRefusal = { code?: number; message: string; data?: { kind?: string } }
