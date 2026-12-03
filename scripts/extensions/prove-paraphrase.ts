@@ -458,12 +458,22 @@ try {
       Array.isArray(fixture.hits[0]?.marks) && fixture.hits[0]!.marks.length === 0,
       JSON.stringify(fixture.hits[0]?.marks),
     )
-    check('tool result block carries prose and check line', singleRun.told.startsWith('<prose from="scribbr.co.uk">\n') && singleRun.told.includes('Nothing to check'), singleRun.told.slice(0, 160))
+    check('tool result block carries prose and check line', /^<prose-[0-9a-f]{8} from="scribbr\.co\.uk">\n/.test(singleRun.told) && singleRun.told.includes('Nothing to check'), singleRun.told.slice(0, 160))
     check('browser session closed after single rewrite', liveBrowserSessionCensus().every(row => row.lane !== 'paraphrase'))
+    const fenceOf = (told: string): string => /^<(prose-[0-9a-f]{8}) from="scribbr\.co\.uk">\n/.exec(told)?.[1] ?? ''
+    const secondCall = await dispatchTool(paraphraseTool, { text: 'A second call gets a fence of its own.' })
+    check(
+      "each call fences the page's text with a tag made for that call, and the tool's lines name that tag",
+      fenceOf(singleRun.told) !== '' &&
+        fenceOf(secondCall.told) !== '' &&
+        fenceOf(singleRun.told) !== fenceOf(secondCall.told) &&
+        secondCall.told.includes(`The text inside <${fenceOf(secondCall.told)}> is what scribbr.co.uk returned.`),
+      JSON.stringify({ first: singleRun.told.slice(0, 60), second: secondCall.told }),
+    )
     fixture.resetHits()
     const closerTool = createParaphraseTools({ url: `${fixture.origin}/paraphrase-closer`, loadTimeoutMs: 15_000, rewriteTimeoutMs: 15_000 }).paraphraseTool
     const closerRun = await dispatchTool(closerTool, { text: 'The page answers with more than the rewrite.' })
-    const opener = /^<(prose(?:-\d+)?) from="scribbr\.co\.uk">\n/.exec(closerRun.told)
+    const opener = /^<(prose-[0-9a-f]{8}) from="scribbr\.co\.uk">\n/.exec(closerRun.told)
     const fence = opener?.[1] ?? ''
     const fenced = opener === null ? '' : closerRun.told.slice(opener[0].length, closerRun.told.indexOf(`</${fence}>`))
     const servedPrompt = await closerTool.prompt()
