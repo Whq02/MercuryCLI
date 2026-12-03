@@ -376,11 +376,21 @@ console.log('\n2. Turned ON: tools, permissions, and /paraphrase appear with req
     )
   }
 
+  const { getLspServerManager, initializeLspServerManager, shutdownLspServerManager, waitForInitialization } = await import('../../src/integrations/lsp/serverManagerLifecycle.ts')
+  initializeLspServerManager()
+  await waitForInitialization()
+  const languageServers = getLspServerManager()
   setSwitch('paraphrase@mercury', false)
   await reloadExtensions({ cwd })
   clearCommandsCache()
   check('turning extension off removes Paraphrase tool', !getAllBaseTools().some(tool => tool.name === 'Paraphrase'))
   check('turning extension off makes /paraphrase unknown again', findCommand('paraphrase', await getCommands(cwd)) === undefined)
+  check(
+    "a reload that changes no extension's language server leaves the session's language servers running",
+    languageServers !== undefined && getLspServerManager() === languageServers,
+    languageServers === undefined ? 'the language server manager did not start' : 'the manager was started again',
+  )
+  await shutdownLspServerManager()
   if (paraphraseTool) {
     const savedFlag = process.env.MERCURY_BROWSER
     process.env.MERCURY_BROWSER = '0'
