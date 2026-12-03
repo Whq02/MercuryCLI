@@ -33,11 +33,14 @@ check('picking it again downloads nothing', fetched(first[3], 0), JSON.stringify
 check('the Bank holds the file under the repository\'s folder', existsSync(join(bank, 'fixture--humanizer', 'humanizer-a.gguf')))
 check('the file is not inside the profile', !existsSync(join(proofHome, 'profile-1', 'fixture--humanizer')))
 
-section('a second profile finds the banked file and downloads nothing')
-const second = inProfile('profile-2', [{ op: 'where', row: 'a' }, { op: 'install', row: 'a' }])
+section('a second profile finds the banked file, hashes it once and downloads nothing')
+const hashed = (step: unknown): boolean => (step as Installed).said?.some(words => /hashing/.test(words)) === true
+const second = inProfile('profile-2', [{ op: 'where', row: 'a' }, { op: 'install', row: 'a' }, { op: 'where', row: 'a' }, { op: 'install', row: 'a' }])
 check('the second profile finds the same Bank', (second[0] as Place).folder === bank, JSON.stringify(second[0]))
-check('the file is ready there with no download and no hashing', (second[0] as Place).state === 'ready', JSON.stringify(second[0]))
-check('picking it downloads nothing', fetched(second[1], 0), JSON.stringify(second[1]))
+check('the file is there and this profile has not checked it yet', (second[0] as Place).state === 'unchecked', JSON.stringify(second[0]))
+check('picking it downloads nothing and hashes it once', fetched(second[1], 0) && hashed(second[1]), JSON.stringify(second[1]))
+check('it is ready after', (second[2] as Place).state === 'ready', JSON.stringify(second[2]))
+check('picking it again neither downloads nor hashes', fetched(second[3], 0) && !hashed(second[3]), JSON.stringify(second[3]))
 
 section('a file already present with the right digest is adopted, never fetched')
 const adopted = inProfile('profile-2', [{ op: 'place', row: 'b' }, { op: 'where', row: 'b' }, { op: 'install', row: 'b' }, { op: 'where', row: 'b' }, { op: 'sums', row: 'b' }, { op: 'where', row: 'a' }])
@@ -48,7 +51,7 @@ check('it is ready after', (adopted[3] as Place).state === 'ready', JSON.stringi
 check('SHA256SUMS lists both files of the repository', String(adopted[4]).includes('humanizer-a.gguf') && String(adopted[4]).includes('humanizer-b.gguf'), String(adopted[4]))
 check('the first file stays ready', (adopted[5] as Place).state === 'ready', JSON.stringify(adopted[5]))
 const third = inProfile('profile-3', [{ op: 'where', row: 'b' }])
-check('a third profile finds the adopted file ready', (third[0] as Place).state === 'ready', JSON.stringify(third[0]))
+check('a third profile finds the adopted file and checks it before its first use', (third[0] as Place).state === 'unchecked', JSON.stringify(third[0]))
 
 section('a file in another Bank folder of this machine is found there, not fetched into the first')
 const elsewhere = inProfile('profile-3', [{ op: 'place', row: 'd', in: 'models' }, { op: 'where', row: 'd' }, { op: 'install', row: 'd' }, { op: 'where', row: 'd' }])
@@ -56,7 +59,16 @@ check('the file in ~/models is found', (elsewhere[1] as Place).folder === join(h
 check('picking it adopts it where it is: no download', fetched(elsewhere[2], 0), JSON.stringify(elsewhere[2]))
 check('it is ready in ~/models', (elsewhere[3] as Place).folder === join(home, 'models') && (elsewhere[3] as Place).state === 'ready' && !existsSync(join(bank, 'fixture--humanizer', 'humanizer-d.gguf')), JSON.stringify(elsewhere[3]))
 const fourth = inProfile('profile-4', [{ op: 'where', row: 'd' }, { op: 'where', row: 'a' }])
-check('a fresh profile finds both Banks\' files ready', (fourth[0] as Place).state === 'ready' && (fourth[1] as Place).state === 'ready', JSON.stringify(fourth))
+check('a fresh profile finds both Banks\' files, each to be checked once', (fourth[0] as Place).state === 'unchecked' && (fourth[0] as Place).folder === join(home, 'models') && (fourth[1] as Place).state === 'unchecked' && (fourth[1] as Place).folder === bank, JSON.stringify(fourth))
+
+section('a file is taken without hashing only on this profile\'s own receipt')
+const forged = inProfile('profile-6', [{ op: 'spoil', row: 'f', in: 'models' }, { op: 'forge', row: 'f', in: 'models' }, { op: 'where', row: 'f' }, { op: 'install', row: 'f' }, { op: 'where', row: 'f' }])
+check('a file of the pinned size whose SHA256SUMS row was written by hand is not ready', (forged[2] as Place).state === 'unchecked', JSON.stringify(forged[2]))
+check('picking it hashes it and refuses it: nothing is loaded and nothing downloaded', (forged[3] as Installed).ok === false && (forged[3] as Installed).downloads === 0 && /is not the one Copyedit expects/.test((forged[3] as Installed).words ?? ''), JSON.stringify(forged[3]))
+check('it stays not ready', (forged[4] as Place).state !== 'ready', JSON.stringify(forged[4]))
+const replaced = inProfile('profile-1', [{ op: 'where', row: 'a' }, { op: 'touch', row: 'a' }, { op: 'where', row: 'a' }])
+check('a file this profile hashed is ready', (replaced[0] as Place).state === 'ready', JSON.stringify(replaced[0]))
+check('once the file changes after that, it is checked again before its next use', (replaced[2] as Place).state === 'unchecked', JSON.stringify(replaced[2]))
 
 section('a file with the wrong digest is refused, not adopted and not overwritten')
 const spoiled = inProfile('profile-3', [{ op: 'spoil', row: 'c' }, { op: 'where', row: 'c' }, { op: 'install', row: 'c' }, { op: 'where', row: 'c' }])

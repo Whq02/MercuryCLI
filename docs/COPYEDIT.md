@@ -123,6 +123,11 @@ A file you place yourself is adopted, never fetched again: put it at
 hashes it once against the pinned digest and writes `SHA256SUMS` beside it. A
 file with another digest is refused and left untouched.
 
+A profile uses a file without hashing it only after that profile has hashed it
+itself, and only while the file has not changed since. A file another profile
+downloaded or hashed, or that sits in another Bank folder, is hashed once on
+its first pick; nothing is downloaded.
+
 A download uses the Bank's Hugging Face downloader, which needs Python 3, and
 is pinned to the repository revision and the one file. An interrupted download
 stays in the Bank and resumes on the next pick.

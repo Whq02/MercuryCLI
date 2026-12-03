@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -11,7 +11,7 @@ enableConfigs()
 const files = await import('../../../src/tools/copyedit/engines/local/files.ts')
 const { HUMANIZER_RECIPE } = await import('../../../src/tools/copyedit/engines/local/recipes.ts')
 type Row = import('../../../src/tools/copyedit/engine.ts').CopyeditEngineRow
-type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'remember' | 'registry' | 'disconnected'; row: string; in?: string; fail?: string }
+type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected'; row: string; in?: string; fail?: string }
 
 const made = (id: string, repo: string, file: string, recipe: Row['recipe']): Row & { data: Buffer } => {
   const data = Buffer.from(`GGUF fixture weights for ${id}`)
@@ -23,6 +23,7 @@ const rows = [
   made('c', 'fixture/light', 'gguf/light-c.gguf', HUMANIZER_RECIPE),
   made('d', 'fixture/humanizer', 'humanizer-d.gguf', HUMANIZER_RECIPE),
   made('e', 'fixture/humanizer', 'humanizer-e.gguf', HUMANIZER_RECIPE),
+  made('f', 'fixture/humanizer', 'humanizer-f.gguf', HUMANIZER_RECIPE),
 ]
 const rowOf = (id: string): Row & { data: Buffer } => rows.find(row => row.id === id)!
 let downloads = 0
@@ -59,6 +60,15 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
   if (step.op === 'place' || step.op === 'spoil') {
     mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, step.op === 'place' ? row.data : Buffer.from(row.data.toString('latin1').toUpperCase(), 'latin1'))
+    out.push(path)
+  }
+  if (step.op === 'forge') {
+    writeFileSync(join(folder, row.repo.replaceAll('/', '--'), 'SHA256SUMS'), `${row.sha256}  ${row.file}\n`)
+    out.push(row.sha256)
+  }
+  if (step.op === 'touch') {
+    const later = Date.now() / 1000 + 120
+    utimesSync(path, later, later)
     out.push(path)
   }
   if (step.op === 'sums') out.push(readFileSync(join(folder, row.repo.replaceAll('/', '--'), 'SHA256SUMS'), 'utf8'))

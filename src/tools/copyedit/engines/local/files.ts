@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { bankCandidates, bankFolder, bankFree, bankModelPath, bytesWords, folderBytes, readBankRegistry, sealBank } from '../../../../models/hosting/bank.js'
 import { pullIntoBank } from '../../../../models/hosting/bankPull.js'
 import { parseBankSums } from '../../../../models/hosting/boxBank.js'
 import { huggingFaceTokenRead } from '../../../../models/hosting/hfRecipes.js'
 import { HOST_RECIPES, type HostRecipe } from '../../../../models/hosting/recipes.js'
 import { hostRecipeSchema } from '../../../../models/hosting/recipesFile.js'
+import { volumeModel } from '../../../../models/hosting/volumes.js'
 import type { HostRunner } from '../../../../models/hosting/ssh.js'
 import { errorMessage, isENOENT } from '../../../../platform/errors/errors.js'
 import { userHomeDir } from '../../../../platform/host-os/files.js'
@@ -68,14 +69,19 @@ export function copyeditFilePath(row: CopyeditEngineRow, folder: string): string
 }
 
 function copyeditFileState(row: CopyeditEngineRow, folder: string): CopyeditFileState {
-  const directory = bankModelPath(folder, hostRecipeOf(row))
+  const recipe = hostRecipeOf(row)
+  const directory = bankModelPath(folder, recipe)
+  let changedAt: number
   try {
     const stat = lstatSync(join(directory, row.file))
     if (!stat.isFile() || stat.size !== row.bytes) return 'absent'
+    changedAt = stat.mtimeMs
   } catch (error) {
     if (isENOENT(error) || (error as NodeJS.ErrnoException).code === 'ENOTDIR') return 'absent'
     throw error
   }
+  const receipt = readBankRegistry().models[volumeModel(recipe)]
+  if (receipt?.verifiedAt === undefined || resolve(receipt.path) !== resolve(directory) || Date.parse(receipt.verifiedAt) < changedAt) return 'unchecked'
   try {
     return parseBankSums(readFileSync(join(directory, 'SHA256SUMS'), 'utf8')).get(row.file) === row.sha256 ? 'ready' : 'unchecked'
   } catch (error) {
