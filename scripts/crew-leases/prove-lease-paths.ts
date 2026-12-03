@@ -2,6 +2,7 @@
 import '../lib/hermetic.ts'
 import { existsSync, readFileSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
+import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { armLaneEnvironment, openLaneWorld, type Driven } from './laneWorld.ts'
 
@@ -28,6 +29,7 @@ const watchdog = setTimeout(() => {
 }, 240_000)
 watchdog.unref?.()
 
+let links = true
 const world = await openLaneWorld('crew-lease-paths', SESSION, {
   'package.json': JSON.stringify({ name: 'lease-paths-probe', private: true }),
   'tsconfig.json': JSON.stringify({ compilerOptions: { strict: true, noEmit: true, skipLibCheck: true }, include: ['**/*.ts'] }),
@@ -50,8 +52,9 @@ const world = await openLaneWorld('crew-lease-paths', SESSION, {
   'fan/decl.ts': 'export const fanBudget: number = 1\n',
   'fan/held/user.ts': 'import { fanBudget } from "../decl"\nexport const fanTwice: number = fanBudget * 2\n',
 }, seed => {
+  links = accountLinks(seed.root)
   symlinkSync('../owned', join(seed.root, 'free', 'door'), 'junction')
-  symlinkSync('../owned/aliased.ts', join(seed.root, 'free', 'alias.ts'), 'file')
+  if (links) symlinkSync('../owned/aliased.ts', join(seed.root, 'free', 'alias.ts'), 'file')
   seed.git('add', '--all')
   seed.git('commit', '--quiet', '-m', 'links')
 })
@@ -82,7 +85,9 @@ try {
   })
   await refused('Write of a new file through the same symlink is refused', 'owned/', () => intruder.call('Write', { file_path: abs('free/door/created.ts'), content: 'export const created = 1\n' }))
   await refused('a shell redirect through the same symlink is refused', 'owned/', () => intruder.call('Bash', { command: "printf 'through the door\\n' > free/door/shell.txt" }))
-  await refused('Edit of a file symlink (free/alias.ts) whose target is leased is refused', 'owned/', async () => {
+  const throughFileLink = 'Edit of a file symlink (free/alias.ts) whose target is leased is refused'
+  if (!links) skip(throughFileLink, LINK_PRIVILEGE)
+  else await refused(throughFileLink, 'owned/', async () => {
     await intruder.call('Read', { file_path: abs('free/alias.ts') })
     return intruder.call('Edit', { file_path: abs('free/alias.ts'), old_string: "'base'", new_string: "'through the alias'" })
   })

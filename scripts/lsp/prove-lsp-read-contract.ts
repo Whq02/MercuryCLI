@@ -1,5 +1,6 @@
 import { symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 import { armScratch, check, cleanup, finish, openToolDoor, REPO, TS_PROBE_FILES, TS_SIDECAR_ENTRY, writeProject } from './lspProofDoor.ts'
 
 const scratch = armScratch('lsp-read-contract')
@@ -91,11 +92,13 @@ try {
     manager.sendRequest = async () => [hit(join(outside, 'outside.ts'))] as never
     const concealed = await door.drive({ operation: 'findReferences', filePath: lib, line: 1, character: 14 })
     check('an outside target keeps its position but not unread source', concealed.text.includes('outside.ts:1:1') && !concealed.text.includes('export const outside'), concealed.text)
-    const linked = join(project, 'linked.ts')
-    symlinkSync(join(outside, 'outside.ts'), linked)
-    manager.sendRequest = async () => [hit(linked)] as never
-    const escaped = await door.drive({ operation: 'goToDefinition', filePath: lib, line: 1, character: 14 })
-    check('source-line permission follows an escaping symlink', !escaped.text.includes('export const outside'), escaped.text)
+    if (accountLinks(scratch)) {
+      const linked = join(project, 'linked.ts')
+      symlinkSync(join(outside, 'outside.ts'), linked)
+      manager.sendRequest = async () => [hit(linked)] as never
+      const escaped = await door.drive({ operation: 'goToDefinition', filePath: lib, line: 1, character: 14 })
+      check('source-line permission follows an escaping symlink', !escaped.text.includes('export const outside'), escaped.text)
+    } else console.log(`  [SKIP] source-line permission follows an escaping symlink — ${LINK_PRIVILEGE}`)
     manager.sendRequest = async () => [hit(join(project, 'gone.ts'))] as never
     const absent = await door.drive({ operation: 'goToDefinition', filePath: lib, line: 1, character: 14 })
     check('an unreadable definition still has its position', !absent.isError && absent.text.includes('gone.ts:1:1'), absent.text)
