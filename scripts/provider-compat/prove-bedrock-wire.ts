@@ -276,7 +276,7 @@ try {
     mode = 'text'; envelope = 'aws-header'
   }
   await refused('key', 'authentication_failed', 1, ['/logins bedrock', 'AWS_BEARER_TOKEN_BEDROCK', 'eu-central-1', 'MERCURY_BEDROCK_REGION'])
-  await refused('access', 'authentication_failed', 1, ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'])
+  await refused('access', 'authentication_failed', 1, ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream', 'on the two Amazon Ergo inference profiles and the foundation model amazon.ergo-1.0 to that identity'])
   await refused('throttle', 'rate_limit', 2, ['quota', '32,000', 'set models["bedrock/global.amazon.ergo-1.0"].maxOutputTokens in settings below 32,000 (8,192 at least)', 'quota increase'])
   await refused('region', 'invalid_request', 1, [WRONG_ID_WORDS, 'eu-central-1', 'MERCURY_BEDROCK_REGION'])
   await refused('base-id', 'invalid_request', 1, [GLOBAL, US])
