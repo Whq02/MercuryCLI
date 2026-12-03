@@ -556,6 +556,18 @@ const scenarios: Record<string, () => Promise<void>> = {
       })(),
     ])
   },
+  async removed() {
+    const { removeEntry } = await import(join(TREE, 'src/crew/fold/git.ts'))
+    const w = world('removed', BASE)
+    const outside = join(w.scratch, 'outside.txt')
+    writeFileSync(outside, 'stands\n')
+    put(w.root, 'inside/added.txt', 'added\n')
+    const refused = await removeEntry(w.root, '../outside.txt').then(() => null, (error: unknown) => String(error))
+    check('removed: a path that leaves the checkout is refused and the file it names stands', refused !== null && existsSync(outside), `refused: ${refused}; ${outside} stands: ${existsSync(outside)}`)
+    await removeEntry(w.root, 'inside/added.txt')
+    check('removed: a path inside the checkout is removed with the folder it left empty', !existsSync(join(w.root, 'inside')) && existsSync(join(w.root, 'app.txt')), `inside/ stands: ${existsSync(join(w.root, 'inside'))}`)
+    rmSync(w.scratch, { recursive: true, force: true })
+  },
 }
 
 const WHERE: Record<string, string> = {
@@ -570,6 +582,7 @@ const WHERE: Record<string, string> = {
   rounds: "blockedRoad in src/crew/fold/queue.ts, putRoundAway in src/crew/fold/kept.ts, conflictFacts in src/crew/fold/reconcile.ts and reconcilerBrief in src/crew/fold/reconcilerLaunch.ts",
   groups: "commandVerdict in src/crew/fold/verify.ts asks for ownGroup; startCommandHook in src/integrations/event-hooks/commandRunner.ts ends the group",
   groupEnds: "startCommandHook in src/integrations/event-hooks/commandRunner.ts and endProcessGroupOnly in src/platform/processes/processGroup.ts; commandVerdict in src/crew/fold/verify.ts passes the session's signal",
+  removed: "removeEntry in src/crew/fold/git.ts removes only a path inside the root it is given, whatever path git reports",
 }
 
 await runRows(scenarios, WHERE)
