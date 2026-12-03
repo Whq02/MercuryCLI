@@ -173,6 +173,9 @@ function makeParaphraseStatusTool(options: ParaphraseEngineOptions = {}) {
     interruptBehavior() {
       return 'cancel' as const
     },
+    async validateInput() {
+      return paraphraseExtensionOn() ? { result: true as const } : { result: false as const, message: SWITCHED_OFF_SENTENCE, errorCode: 2 }
+    },
     async call(input: StatusInput, context): Promise<{ data: ParaphraseStatusResult }> {
       const { checkParaphraseStatus } = await import('./runtime/engine.js')
       const data = await checkParaphraseStatus({ ...options, offline: input.offline }, context.abortController.signal)
