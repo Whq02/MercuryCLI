@@ -12,7 +12,7 @@ const { check, section, done } = reporter('change the Bank work in src/tools/cop
 const home = join(proofHome, 'home')
 mkdirSync(home, { recursive: true })
 const PROFILE = join(import.meta.dir, 'fixtures', 'profile.ts')
-type Step = { op: string; row: string; caller?: string; in?: string; fail?: string; stop?: boolean; python?: string; pick?: { project: string; global?: string } }
+type Step = { op: string; row: string; caller?: string; in?: string; fail?: string; stop?: boolean; python?: string; banner?: boolean; pick?: { project: string; global?: string } }
 type Place = { folder: string; state: string }
 type Installed = { ok: boolean; downloads: number; said?: string[]; words?: string; env?: Record<string, string> }
 const inProfile = (profile: string, steps: Step[], homeDir = home, extra: Record<string, string> = {}): unknown[] => {
@@ -194,6 +194,8 @@ else {
       const picked = inProfile(`profile-picked-${caller}-${leg.name}`, [{ op: 'planted', row: 'e', caller, pick: leg.pick }], join(proofHome, `home-picked-${caller}-${leg.name}`), { PIP_NO_INDEX: '1' })[0] as { ran: string[]; made: boolean; version: string | null; words: string }
       check(`${caller === 'box' ? '/llmhost\'s download on this computer' : 'Copyedit\'s download, the Bank pull of /localsetup and /llmhost'} in ${leg.words}: the project's Python builds Mercury's folder, and no module of the project ran`, picked.made && picked.version === version(leg.pick.project) && picked.ran.length === 0, `${JSON.stringify(picked)} — resolve the interpreter in the session's folder with -I, then run it with -I -m venv in Mercury's own folder: ${caller === 'box' ? 'startBoxEngine in src/models/hosting/boxEngine.ts' : 'bankDownloadScript in src/models/hosting/bank.ts'}`)
     }
+    const bannered = inProfile(`profile-bannered-${caller}`, [{ op: 'planted', row: 'e', caller, python: onPath, banner: true }], join(proofHome, `home-bannered-${caller}`), { PIP_NO_INDEX: '1' })[0] as { ran: string[]; made: boolean; version: string | null; words: string }
+    check(`${caller === 'box' ? '/llmhost\'s download on this computer' : 'Copyedit\'s download, the Bank pull of /localsetup and /llmhost'} with a python3 that prints a line of its own before it starts: that Python still builds Mercury's folder, and no module of the project ran`, bannered.made && bannered.version === version(onPath) && bannered.ran.length === 0, `${JSON.stringify(bannered)} — take the last line the interpreter prints, and fall back when it is not a program: hfVenvSteps in src/models/hosting/bank.ts`)
   }
 }
 
