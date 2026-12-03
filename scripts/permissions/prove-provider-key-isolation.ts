@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
-import { mkdtempSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -142,7 +143,35 @@ section('§5 a name other tools read too stays in every child, as in 1.1.2: lang
   delete process.env.DEEPSEEK_API_KEY
 }
 
-section('§6 the wiring, structural')
+section('§6 under a managing host, the user\'s own settings still give helper programs a name other tools read, as in 1.1.2; every other provider spelling stays the host\'s')
+{
+  cleanTriggers()
+  const names = [...SHARED, 'DEEPSEEK_API_KEY']
+  for (const name of names) delete process.env[name]
+  writeFileSync(join(proofHome, 'settings.json'), JSON.stringify({ environment: { values: { ...Object.fromEntries(SHARED.map(name => [name, `fixture-settings-${name}`])), DEEPSEEK_API_KEY: 'fixture-settings-deepseek' } } }))
+  const { resetSettingsCache } = await import('../../src/platform/settings/settingsCache.ts')
+  const settingsEnv = await import('../../src/platform/environment/settingsEnv.ts')
+  const helperSees = (): Record<string, string | null> => {
+    resetSettingsCache()
+    settingsEnv.applySafeConfigEnvironmentVariables()
+    settingsEnv.applyConfigEnvironmentVariables()
+    const helper = spawnSync(process.execPath, ['-e', `process.stdout.write(JSON.stringify(Object.fromEntries(${JSON.stringify(names)}.map(name => [name, process.env[name] ?? null]))))`], { env: subEnvModule.subprocessEnv(), encoding: 'utf8' })
+    for (const name of names) delete process.env[name]
+    return JSON.parse(helper.stdout || '{}') as Record<string, string | null>
+  }
+  const shown = (seen: Record<string, string | null>): string => names.map(name => `${name}: ${typeof seen[name] === 'string' ? 'present' : 'absent'}`).join(', ')
+  const plain = helperSees()
+  process.env.MERCURY_PROVIDER_MANAGED_BY_HOST = '1'
+  const hosted = helperSees()
+  delete process.env.MERCURY_PROVIDER_MANAGED_BY_HOST
+  check('with no managing host, a helper program reads both from the user\'s own settings.json, as in 1.1.2', SHARED.every(name => plain[name] === `fixture-settings-${name}`) && plain.DEEPSEEK_API_KEY === 'fixture-settings-deepseek', `${shown(plain)} — applyConfigEnvironmentVariables in src/platform/environment/settingsEnv.ts`)
+  check(`a helper program reads ${SHARED.join(', ')} from the user's own settings.json under MERCURY_PROVIDER_MANAGED_BY_HOST, as in 1.1.2`, SHARED.every(name => hosted[name] === `fixture-settings-${name}`), `${shown(hosted)} — PROVIDER_MANAGED_EXACT in src/platform/environment/managedEnvVars.ts must leave out the names other tools read (SHARED_CREDENTIAL_ENV_VARS in src/models/sign-in/credentials/credentialEnvSpellings.ts)`)
+  check('…while DEEPSEEK_API_KEY from the same file stays the host\'s, as in 1.1.2', hosted.DEEPSEEK_API_KEY === null, `${shown(hosted)} — PROVIDER_MANAGED_EXACT in src/platform/environment/managedEnvVars.ts must keep every other provider spelling`)
+  rmSync(join(proofHome, 'settings.json'), { force: true })
+  resetSettingsCache()
+}
+
+section('§7 the wiring, structural')
 {
   const isolationRow = getFlagSpec('MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION')
   check('the isolation flag is registered with its off arm', isolationRow !== undefined && isolationRow.off.includes('ambient inheritance, byte-identical'), 'register MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION with an off text containing "ambient inheritance, byte-identical" in FLAG_REGISTRY')

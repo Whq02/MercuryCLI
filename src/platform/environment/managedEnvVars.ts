@@ -1,4 +1,4 @@
-import { ALL_PROVIDER_CREDENTIAL_ENV_VARS } from '../../models/sign-in/credentials/credentialEnvSpellings.js'
+import { CHILD_WITHHELD_CREDENTIAL_ENV_VARS } from '../../models/sign-in/credentials/credentialEnvSpellings.js'
 
 const PROVIDER_MANAGED_EXACT: ReadonlySet<string> = new Set([
   'ANTHROPIC_BASE_URL',
@@ -18,7 +18,7 @@ const PROVIDER_MANAGED_EXACT: ReadonlySet<string> = new Set([
   'MERCURY_EXTRA_METADATA',
   'MERCURY_COMPAT_BASE_URL',
   'MERCURY_LOCAL_BASE_URL',
-  ...ALL_PROVIDER_CREDENTIAL_ENV_VARS,
+  ...CHILD_WITHHELD_CREDENTIAL_ENV_VARS,
 ])
 
 export function isProviderManagedEnvVar(key: string): boolean {
