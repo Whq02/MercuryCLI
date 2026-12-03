@@ -36,6 +36,7 @@ prove-operator-note-reads-as-the-operators.ts
 prove-operator-stop.ts
 prove-overload-pause-carried.ts
 prove-owner-chat-notification.ts
+prove-park-one-notice.ts
 prove-pause-wire.ts
 prove-paused-chat-answers.ts
 prove-paused-crewmate-stop-and-carry.ts
