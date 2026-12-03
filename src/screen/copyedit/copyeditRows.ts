@@ -78,7 +78,7 @@ function copyeditFolder(row: CopyeditRowFacts): string {
 export function copyeditCard(facts: CopyeditFacts, row: CopyeditRowFacts): string {
   if (!row.fit.fits) return `needs ${gibWords(row.fit.neededBytes)}, and this machine can give a model ${gibWords(facts.machine.usableBytes)}`
   if (row.place.state === 'absent') return `↵ downloads ${bytesWords(row.row.bytes)} to ${shortFolder(copyeditFolder(row))}, then turns Copyedit on`
-  if (row.place.state === 'unchecked') return '↵ checks the file against its digest, with no download, then turns Copyedit on'
+  if (row.place.state === 'unchecked') return "↵ checks the file, with no download, and turns Copyedit on if it is the engine's"
   return facts.on === row.row.id ? "this session's engine" : '↵ turns Copyedit on with this engine'
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -10,9 +10,11 @@ process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
 const { enableConfigs } = await import('../../../src/platform/settings/config.ts')
 enableConfigs()
 const files = await import('../../../src/tools/copyedit/engines/local/files.ts')
+const { bytesWords } = await import('../../../src/models/hosting/bank.ts')
+const { hostRunner } = await import('../../../src/models/hosting/ssh.ts')
 const { HUMANIZER_RECIPE } = await import('../../../src/tools/copyedit/engines/local/recipes.ts')
 type Row = import('../../../src/tools/copyedit/engine.ts').CopyeditEngineRow
-type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept' | 'realinstall' | 'realstop' | 'reused' | 'room' | 'llmhost'; row: string; in?: string; fail?: string; stop?: boolean }
+type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept' | 'realinstall' | 'realstop' | 'realdeadline' | 'reused' | 'room' | 'llmhost' | 'aged' | 'counted'; row: string; in?: string; fail?: string; stop?: boolean }
 
 const made = (id: string, repo: string, file: string, recipe: Row['recipe']): Row & { data: Buffer } => {
   const data = Buffer.from(`GGUF fixture weights for ${id}`)
@@ -40,7 +42,7 @@ const plantPart = (row: Row, stamp: string, ageMs = 0): void => {
   const at = (Date.now() - ageMs) / 1000
   utimesSync(part, at, at)
 }
-const runnerThat = (fail: string | undefined, stop?: AbortController) => ({
+const runnerThat = (fail: string | undefined, stop?: AbortController, slowMs?: number) => ({
   tunnel() {
     throw new Error('no tunnel')
   },
@@ -58,10 +60,37 @@ const runnerThat = (fail: string | undefined, stop?: AbortController) => ({
     if (row === undefined || !script.includes(row.revision) || !script.includes(row.repo)) throw new Error(`the download command names no pinned file: ${script.slice(0, 200)}`)
     const target = files.copyeditFilePath(row, files.locateCopyeditFile(row).folder)
     mkdirSync(dirname(target), { recursive: true })
+    if (slowMs !== undefined) {
+      mkdirSync(partsOf(row), { recursive: true })
+      const part = join(partsOf(row), `Xh3Kf.${row.sha256}.slow.incomplete`)
+      writeFileSync(part, row.data.subarray(0, row.data.length - 5))
+      await new Promise(resolve => setTimeout(resolve, slowMs))
+      rmSync(part, { force: true })
+    }
     writeFileSync(target, row.data)
     return ''
   },
 })
+const partNames = (row: Row): string[] => {
+  try {
+    return readdirSync(partsOf(row)).filter(name => name.endsWith('.incomplete')).sort()
+  } catch {
+    return []
+  }
+}
+const holdingDownloader = (row: Row): { hfPid: string; sleepPid: string } => {
+  const bin = join(homedir(), 'stand-in-bin')
+  const venv = join(homedir(), '.local', 'share', 'mercury-host', 'hf', 'bin')
+  const hfPid = join(homedir(), 'hf.pid')
+  const sleepPid = join(homedir(), 'sleep.pid')
+  for (const dir of [bin, venv]) mkdirSync(dir, { recursive: true })
+  writeFileSync(join(bin, 'python3'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  writeFileSync(join(venv, 'pip'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  writeFileSync(join(venv, 'hf'), `#!/bin/sh\necho $$ > '${hfPid}'\nwhile [ $# -gt 0 ]; do case "$1" in --local-dir) dir="$2"; shift;; --include) file="$2"; shift;; esac; shift; done\nparts="$dir/.cache/huggingface/download/$(dirname "$file")"\nmkdir -p "$parts"\nprintf part > "$parts/Xh3Kf.${row.sha256}.incomplete"\nsleep 30 &\necho $! > '${sleepPid}'\nwait\n`, { mode: 0o755 })
+  process.env.PATH = `${bin}:${process.env.PATH ?? ''}`
+  return { hfPid, sleepPid }
+}
+const ended = (pid: number): boolean => !/^\s*[^Z\s]/.test(spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout ?? '')
 const until = async (done: () => boolean, ms: number): Promise<boolean> => {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 100))) if (done()) return true
   return done()
@@ -122,7 +151,7 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
       words = error instanceof Error ? error.message : String(error)
     }
     const env = Object.fromEntries(readFileSync(record, 'utf8').split('\n').filter(line => line.includes('=')).map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]))
-    out.push({ words, implicitTokenOff: env.HF_HUB_DISABLE_IMPLICIT_TOKEN ?? null, state: files.locateCopyeditFile(row).state })
+    out.push({ words, implicitTokenOff: env.HF_HUB_DISABLE_IMPLICIT_TOKEN ?? null, sealed: Object.fromEntries(['HF_ENDPOINT', 'HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'PIP_INDEX_URL'].map(name => [name, env[name] ?? null])), state: files.locateCopyeditFile(row).state })
   }
   if (step.op === 'kept') {
     const stat = lstatSync(path)
@@ -153,30 +182,48 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
     const control = new AbortController()
     let words = ''
     try {
-      await files.installCopyeditFile(row, { signal: control.signal, runner: runnerThat(undefined) as never, free: () => (readdirSync(partsOf(row)).some(name => name.includes('.agedpart.')) ? 1000 : 5096) })
+      await files.installCopyeditFile(row, { signal: control.signal, rows, runner: runnerThat(undefined) as never, free: () => (readdirSync(partsOf(row)).some(name => name.includes('.agedpart.')) ? 1000 : 5096) })
     } catch (error) {
       words = error instanceof Error ? error.message : String(error)
     }
     out.push(words)
   }
-  if (step.op === 'realstop') {
-    const bin = join(homedir(), 'stand-in-bin')
-    const venv = join(homedir(), '.local', 'share', 'mercury-host', 'hf', 'bin')
-    const hfPid = join(homedir(), 'hf.pid')
-    const sleepPid = join(homedir(), 'sleep.pid')
-    for (const dir of [bin, venv]) mkdirSync(dir, { recursive: true })
-    writeFileSync(join(bin, 'python3'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
-    writeFileSync(join(venv, 'pip'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
-    writeFileSync(join(venv, 'hf'), `#!/bin/sh\necho $$ > '${hfPid}'\nsleep 30 &\necho $! > '${sleepPid}'\nwait\n`, { mode: 0o755 })
-    process.env.PATH = `${bin}:${process.env.PATH ?? ''}`
+  if (step.op === 'realstop' || step.op === 'realdeadline') {
+    const { hfPid, sleepPid } = holdingDownloader(row)
     const control = new AbortController()
-    const running = files.installCopyeditFile(row, { signal: control.signal }).then(() => '', (error: unknown) => (error instanceof Error ? error.message : String(error)))
+    const runner = step.op === 'realstop' ? hostRunner : { ...hostRunner, run: (command: string, args: string[], signal: AbortSignal, _timeoutMs?: number, env?: Record<string, string>) => hostRunner.run(command, args, signal, 3_000, env) }
+    const running = files.installCopyeditFile(row, { signal: control.signal, rows, runner }).then(() => '', (error: unknown) => (error instanceof Error ? error.message : String(error)))
     const started = await until(() => existsSync(hfPid) && existsSync(sleepPid), 15_000)
     const [hf, sleeper] = [hfPid, sleepPid].map(file => Number(readFileSync(file, 'utf8'))) as [number, number]
-    control.abort()
+    if (step.op === 'realstop') control.abort()
     const words = await running
-    const ended = await until(() => !alive(hf) && !alive(sleeper), 6_000)
-    out.push({ started, words, hfGone: !alive(hf), sleepGone: !alive(sleeper), ended })
+    out.push({ started, words, hfGone: ended(hf), sleepGone: ended(sleeper), parts: partNames(row) })
+    for (const pid of [hf, sleeper]) {
+      try {
+        process.kill(pid, 'SIGKILL')
+      } catch {}
+    }
+  }
+  if (step.op === 'aged') {
+    plantPart(row, 'agedself', 120_000)
+    plantPart(rowOf('a'), 'agedother', 120_000)
+    out.push(partNames(row))
+  }
+  if (step.op === 'counted') {
+    const other = rowOf('a')
+    mkdirSync(partsOf(other), { recursive: true })
+    const beside = join(partsOf(other), `Xh3Kf.${other.sha256}.sparse.incomplete`)
+    writeFileSync(beside, '')
+    truncateSync(beside, 2e9)
+    const said: string[] = []
+    let words = ''
+    try {
+      await files.installCopyeditFile(row, { signal: new AbortController().signal, rows, runner: runnerThat(undefined, undefined, 2_200) as never, progress: line => said.push(line) })
+    } catch (error) {
+      words = error instanceof Error ? error.message : String(error)
+    }
+    rmSync(beside, { force: true })
+    out.push({ words, said, own: `downloading ${bytesWords(row.data.length - 5)} of ${bytesWords(row.bytes)}` })
   }
   if (step.op === 'reused') {
     const bin = join(homedir(), 'stand-in-bin')
@@ -219,19 +266,13 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
     }, { home: homedir(), cwd: homedir(), totalMemoryBytes: 48 * 1024 ** 3 })) if (event.type === 'done') ending = `${event.summary.reason}: ${event.summary.words ?? ''}`
     out.push({ offered, ending })
   }
-  if (step.op === 'parts') {
-    let names: string[] = []
-    try {
-      names = readdirSync(partsOf(row)).filter(name => name.endsWith('.incomplete')).sort()
-    } catch {}
-    out.push(names)
-  }
+  if (step.op === 'parts') out.push(partNames(row))
   if (step.op === 'install') {
     const before = downloads
     const said: string[] = []
     const control = new AbortController()
     try {
-      await files.installCopyeditFile(row, { signal: control.signal, runner: runnerThat(step.fail, step.stop === true ? control : undefined) as never, progress: words => said.push(words) })
+      await files.installCopyeditFile(row, { signal: control.signal, rows, runner: runnerThat(step.fail, step.stop === true ? control : undefined) as never, progress: words => said.push(words) })
       out.push({ ok: true, downloads: downloads - before, said, env: handed ?? {} })
     } catch (error) {
       out.push({ ok: false, downloads: downloads - before, words: error instanceof Error ? error.message : String(error) })

@@ -46,6 +46,7 @@ const FAULT_WORDS: Record<CopyeditFault, string> = {
   unchanged: 'the draft handed back unchanged or nearly so',
   echo: 'the instruction or an example handed back',
   placeholder: "a name's placeholder made up, doubled or lost",
+  brace: 'a brace the draft does not have',
 }
 const SERVICE_PREFIX = 'copyedit-'
 const KEEPER_MARK = 'copyedit-engine'

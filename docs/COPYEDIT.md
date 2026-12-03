@@ -142,6 +142,7 @@ returned; a try that fails a check is never handed back. A try fails when:
   judged on this;
 - it holds a placeholder the draft's names do not, holds one twice or lacks
   one; names in another order are no fault;
+- with the names put back, it holds more `{` or `}` than the draft;
 - with a voice, it shares a run of five words with the voice's examples that
   the draft does not have.
 
@@ -210,10 +211,11 @@ installs the `huggingface_hub` package from PyPI into Mercury's own folder
 repository revision and the one file. The repository is public, so Mercury
 hands the download none of the Hugging Face sign-ins it stores, and runs it with
 Hugging Face's implicit token off, so a token in your shell or in `hf`'s own
-login is not sent either. Escape stops the download and every process it
-started. The part it leaves is removed at a later pick once nothing has written
-it for a minute, so a download still running in another window keeps its part,
-and the room on the disk is measured after that.
+login is not sent either. Escape, or a download still running after 12 hours,
+stops it and every process it started, and then removes the part it wrote. Any
+pick removes the parts of Copyedit's files that nothing has written for a
+minute, so a download still running in another window keeps its part, and the
+room on the disk is measured after that.
 
 Copyedit never changes which folder is your Bank. When that folder is on a
 drive that is not connected, the question before a download says so and names

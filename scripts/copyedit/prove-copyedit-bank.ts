@@ -3,6 +3,7 @@ import { proofHome } from '../lib/hermetic.ts'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { CLOSED_ADDRESS, SEALED_ENV } from '../tensorfold/fixtures/world.ts'
 import { oneSentence, reporter } from './fixtures/world.ts'
 
 const { check, section, done } = reporter('change the Bank work in src/tools/copyedit/engines/local/files.ts')
@@ -16,7 +17,7 @@ const inProfile = (profile: string, steps: Step[], homeDir = home, extra: Record
   const config = join(proofHome, profile)
   mkdirSync(config, { recursive: true })
   mkdirSync(homeDir, { recursive: true })
-  const ran = spawnSync(process.execPath, [PROFILE, JSON.stringify(steps)], { encoding: 'utf8', env: { ...process.env, HOME: homeDir, USERPROFILE: homeDir, MERCURY_CONFIG_DIR: config, MERCURY_LOCAL_PROBE_TARGETS: 'none', ...extra } })
+  const ran = spawnSync(process.execPath, [PROFILE, JSON.stringify(steps)], { encoding: 'utf8', env: { ...process.env, HOME: homeDir, USERPROFILE: homeDir, MERCURY_CONFIG_DIR: config, MERCURY_LOCAL_PROBE_TARGETS: 'none', ...SEALED_ENV, PIP_INDEX_URL: CLOSED_ADDRESS, ...extra } })
   const line = ran.stdout.split('\n').findLast(row => row.startsWith('RESULT '))
   if (ran.status !== 0 || line === undefined) throw new Error(`the profile run failed (${ran.status}): ${ran.stderr.slice(-1200)}${ran.stdout.slice(-400)}`)
   return JSON.parse(line.slice('RESULT '.length)) as unknown[]
@@ -105,17 +106,26 @@ try {
 }
 check('the file in the Bank is still found beside a folder that cannot be read', (passedBy[1] as Place | undefined)?.state === 'unchecked' && (passedBy[3] as Place | undefined)?.state === 'ready', JSON.stringify(passedBy).slice(0, 600))
 
-section('a stopped download stops: Escape ends the downloader\'s whole tree, and a part is removed only once nothing has written it for a minute')
+section('a stopped download stops: Escape or the deadline ends the downloader\'s whole tree before the stop is answered and removes the part that pull made, and any pick removes every Copyedit file\'s parts nothing has written for a minute')
 {
-  const stopped = inProfile('profile-real-stop', [{ op: 'realstop', row: 'e' }], join(proofHome, 'home-real-stop'))[0] as { started: boolean; words: string; hfGone: boolean; sleepGone: boolean }
-  check('Escape ends the downloader and the process it started, not only its shell', stopped.started && stopped.hfGone && stopped.sleepGone && /Stopped/.test(stopped.words), JSON.stringify(stopped))
+  type Held = { started: boolean; words: string; hfGone: boolean; sleepGone: boolean; parts: string[] }
+  const stopped = inProfile('profile-real-stop', [{ op: 'realstop', row: 'e' }], join(proofHome, 'home-real-stop'))[0] as Held
+  check('when Escape is answered, the downloader and the process it started have ended, not only its shell', stopped.started && stopped.hfGone && stopped.sleepGone && /Stopped/.test(stopped.words), JSON.stringify(stopped))
+  check('and the part the stopped pull made is gone, so Escape then Enter finds none', stopped.started && stopped.parts.length === 0, JSON.stringify(stopped))
+  const late = inProfile('profile-real-deadline', [{ op: 'realdeadline', row: 'e' }], join(proofHome, 'home-real-deadline'))[0] as Held
+  check('at the runner\'s deadline the same: the tree has ended when the failure is answered, and the part that pull made is gone', late.started && late.hfGone && late.sleepGone && /timed out/.test(late.words) && late.parts.length === 0, JSON.stringify(late))
   const reused = inProfile('profile-reused-pid', [{ op: 'reused', row: 'e' }], join(proofHome, 'home-reused-pid'))[0] as { started: boolean; exited: boolean; words: string; walked: boolean; victimAlive: boolean }
-  check('Escape after the downloader\'s shell has exited, while a process it started still holds its output, signals nothing: a process under the shell\'s old pid, as if that pid were reused, is left alone', reused.started && reused.exited && /Stopped/.test(reused.words) && !reused.walked && reused.victimAlive, `${JSON.stringify(reused)} — the stop is end() in hostRunner.run, src/models/hosting/ssh.ts`)
+  check('Escape after the downloader\'s shell has exited, while a process it started still holds its output, signals nothing: a process under the shell\'s old pid, as if that pid were reused, is left alone', reused.started && reused.exited && /Stopped/.test(reused.words) && !reused.walked && reused.victimAlive, `${JSON.stringify(reused)} — the stop is in hostRunner.run, src/models/hosting/ssh.ts`)
 }
-const stopping = inProfile('profile-10', [{ op: 'install', row: 'e', stop: true }, { op: 'parts', row: 'e' }, { op: 'leftover', row: 'e' }, { op: 'install', row: 'e' }, { op: 'parts', row: 'e' }, { op: 'where', row: 'e' }], join(proofHome, 'home-stopped'))
-check('right after Escape the stopped part is left: a part written within the minute may be another Mercury\'s live download', (stopping[1] as string[]).length === 1, JSON.stringify(stopping[1]))
-check('at the next start a part of the file nothing has written for a minute is removed; one written within the minute stays, and another file\'s part is left alone', (stopping[4] as string[]).some(name => name.includes('.cafebabe.')) && !(stopping[4] as string[]).some(name => name.includes('.deadbeef.')) && (stopping[4] as string[]).some(name => name.includes('.feedface.')), JSON.stringify(stopping[4]))
+const stopping = inProfile('profile-10', [{ op: 'install', row: 'e', stop: true }, { op: 'parts', row: 'e' }, { op: 'leftover', row: 'e' }, { op: 'install', row: 'e' }, { op: 'parts', row: 'e' }, { op: 'where', row: 'e' }, { op: 'aged', row: 'e' }, { op: 'install', row: 'e' }, { op: 'parts', row: 'e' }], join(proofHome, 'home-stopped'))
+const named = (step: unknown, stamp: string): boolean => (step as string[]).some(name => name.includes(`.${stamp}.`))
+check('right after Escape no part of the stopped pull is left', (stopping[1] as string[]).length === 0, JSON.stringify(stopping[1]))
+check('at the next pick the parts nothing has written for a minute are removed, this file\'s and another Copyedit file\'s; one written within the minute stays', named(stopping[4], 'cafebabe') && !named(stopping[4], 'deadbeef') && !named(stopping[4], 'feedface'), JSON.stringify(stopping[4]))
 check('the next pick downloads the file whole', (stopping[3] as Installed).ok === true && (stopping[5] as Place).state === 'ready', JSON.stringify([stopping[3], stopping[5]]))
+check('a pick of a file that is ready removes such parts too, its own and another file\'s', named(stopping[6], 'agedself') && named(stopping[6], 'agedother') && fetched(stopping[7], 0) && !named(stopping[8], 'agedself') && !named(stopping[8], 'agedother') && named(stopping[8], 'cafebabe'), JSON.stringify([stopping[6], stopping[7], stopping[8]]))
+const counted = inProfile('profile-counted', [{ op: 'counted', row: 'f' }], join(proofHome, 'home-counted'))[0] as { words: string; said: string[]; own: string }
+const ticks = counted.said.filter(line => line.startsWith('downloading'))
+check('the progress counts this file\'s part alone, not another file\'s 2 GB part beside it', counted.words === '' && ticks.length > 0 && ticks.every(line => line === counted.own), JSON.stringify(counted))
 const roomy = inProfile('profile-room-after-parts', [{ op: 'room', row: 'k' }], join(proofHome, 'home-room-after-parts'))[0] as string
 check('the room on the disk is measured after the stale parts are removed, so a leftover part does not refuse a download that fits', !/free some space/.test(roomy), roomy)
 
@@ -133,8 +143,9 @@ check('with a Hugging Face token set, the download is handed none', tokenless.ok
 
 section('the real downloader runs with Hugging Face\'s implicit token off, even with the user\'s own token in the shell')
 {
-  const real = inProfile('profile-real-child', [{ op: 'realinstall', row: 'e' }], join(proofHome, 'home-real-child'), { HF_TOKEN: 'hf_users_own_token_in_the_shell' })[0] as { words: string; implicitTokenOff: string | null; state: string }
+  const real = inProfile('profile-real-child', [{ op: 'realinstall', row: 'e' }], join(proofHome, 'home-real-child'), { HF_TOKEN: 'hf_users_own_token_in_the_shell' })[0] as { words: string; implicitTokenOff: string | null; sealed: Record<string, string | null>; state: string }
   check('the downloader\'s own environment holds HF_HUB_DISABLE_IMPLICIT_TOKEN=1', real.implicitTokenOff === '1', JSON.stringify(real))
+  check('the profile run is sealed from the network: the real downloader finds Hugging Face, every proxy and the package index at a closed address', Object.values(real.sealed).every(value => value === CLOSED_ADDRESS), `${JSON.stringify(real.sealed)} — the seal is inProfile in scripts/copyedit/prove-copyedit-bank.ts`)
   check('and the download it ran is in the Bank and checked', real.words === '' && real.state === 'ready', JSON.stringify(real))
 }
 
