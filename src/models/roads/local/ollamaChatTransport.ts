@@ -1,9 +1,9 @@
-import { Agent } from 'undici'
+import { Agent, type Dispatcher } from 'undici'
 import type { AssistantMessage } from '../../../engine/message-shapes/message.js'
 import { requestTurnOf } from '../../../engine/rows/request.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { buildApiAgentOptions, getApiDispatcher, getApiFetch } from '../../../platform/network/proxy.js'
-import { localFetchOptions } from './localFetch.js'
+import { leftThisMachine, localFetchOptions, redirectedOffMachine } from './localFetch.js'
 import { getUserAgent } from '../requestHeaders.js'
 import { outageCauseOfFetchFailure } from '../../../engine/requests/reconnectLadder.js'
 import { markEmptyReply, type EmptyReplyKind } from '../emptyReply.js'
@@ -202,12 +202,16 @@ export function localApiAgentOptions(): ReturnType<typeof buildApiAgentOptions> 
   return { ...buildApiAgentOptions(), headersTimeout: LOCAL_REQUEST_CAP_MS, bodyTimeout: LOCAL_REQUEST_CAP_MS }
 }
 
-let localDispatcher: { api: unknown; agent: unknown } | null = null
+let localDispatcher: { api: unknown; agent: Dispatcher } | null = null
 
-export function withLocalDispatcher(fetchOptions: Record<string, unknown>, api: unknown, build: () => unknown): Record<string, unknown> {
-  if (!('dispatcher' in fetchOptions) || fetchOptions.dispatcher !== api) return fetchOptions
+function localAgent(api: unknown, build: () => Dispatcher): Dispatcher {
   if (localDispatcher === null || localDispatcher.api !== api) localDispatcher = { api, agent: build() }
-  return { ...fetchOptions, dispatcher: localDispatcher.agent }
+  return localDispatcher.agent
+}
+
+export function withLocalDispatcher(fetchOptions: Record<string, unknown>, api: unknown, build: () => Dispatcher): Record<string, unknown> {
+  if (!('dispatcher' in fetchOptions) || fetchOptions.dispatcher !== api) return fetchOptions
+  return { ...fetchOptions, dispatcher: localAgent(api, build) }
 }
 
 class LineSplitter {
@@ -447,7 +451,8 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
     }
     try {
       const fetchImpl = options.fetchImpl ?? getApiFetch()
-      const fetchOptions = options.fetchImpl ? {} : withLocalDispatcher(localFetchOptions(options.url), getApiDispatcher(), () => new Agent(localApiAgentOptions()))
+      const build = (): Dispatcher => new Agent(localApiAgentOptions())
+      const fetchOptions = options.fetchImpl ? {} : withLocalDispatcher(localFetchOptions(options.url, () => localAgent(getApiDispatcher(), build)), getApiDispatcher(), build)
       response = await fetchImpl(options.url, {
         method: 'POST',
         headers: {
@@ -476,6 +481,11 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
       }
       if (!cancelled && firstByteFired) {
         yield fault({ kind: 'timeout', code: 'first-byte-timeout', message: firstByteTimeoutLine(wait), retryable: true })
+        return
+      }
+      const left = cancelled ? undefined : leftThisMachine(error)
+      if (left !== undefined) {
+        yield fault({ kind: 'transport-error', code: 'redirected-off-machine', message: redirectedOffMachine(options.url, left.target, describeTransportFailure(left.cause, undefined)), retryable: false })
         return
       }
       const outage = cancelled ? null : outageCauseOfFetchFailure(error)
