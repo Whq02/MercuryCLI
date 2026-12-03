@@ -39,6 +39,10 @@ interface ControlServerNeeds {
 
 export function controlServerDeps(state: DaemonRunState, { roster, handover, handoverRef, controlKey, countBirth, concourseAdmitHandler, concourseDispatchHandler, warmDeps, liveWorkers, requestShutdown, restartNeeds, bootStartInstant }: ControlServerNeeds): ControlServerDeps {
   const { breaker, dir, startedAt, maxInflight: MAX_INFLIGHT, readyPromise, foreground, bootBuildTree } = state
+  const relayToPredecessors = (row: { op: string; bornAt: number }, fields: Record<string, unknown> = {}) => {
+    const frame = JSON.stringify({ ...fields, op: row.op, proto: row.bornAt, auth: controlKey, forwarded: true })
+    return Promise.all((handover?.predecessorPids() ?? []).map(pid => forwardFrame(predecessorSockPath(pid), frame, PREDECESSOR_RELAY_MS)))
+  }
   return {
     ...(handoverRef !== null
       ? {
@@ -126,17 +130,15 @@ export function controlServerDeps(state: DaemonRunState, { roster, handover, han
         for (const short of told) requestSessionFacts(short, state.roster, { immediate: true })
         if (told.length > 0) logForDebugging(`[daemon] a credential moved in the screen: told ${told.length} runner(s) to read the account again — ${told.join(', ')}`)
       }
+      if (opts.refresh && !opts.forwarded) void relayToPredecessors(SESSION_VERBS.signIns.daemon, { refresh: true })
       return view
     },
     extensionsChanged: async forwarded => {
       const told = state.roster === null ? [] : relayToLongLivedRunners(state.roster, SESSION_VERBS.extensionsChanged.runner.name)
       if (told.length > 0) logForDebugging(`[daemon] extensions were reloaded in the screen: told ${told.length} runner(s) to reload theirs — ${told.join(', ')}`)
       if (forwarded) return told.length
-      const frame = JSON.stringify({ op: SESSION_VERBS.extensionsChanged.daemon.op, proto: SESSION_VERBS.extensionsChanged.daemon.bornAt, auth: controlKey, forwarded: true })
-      const relayed = await Promise.all(
-        (handover?.predecessorPids() ?? []).map(pid => forwardFrame(predecessorSockPath(pid), frame, PREDECESSOR_RELAY_MS).then(reply => (reply.ok && reply.op === SESSION_VERBS.extensionsChanged.daemon.op ? reply.told : 0))),
-      )
-      return relayed.reduce((sum, count) => sum + count, told.length)
+      const relayed = await relayToPredecessors(SESSION_VERBS.extensionsChanged.daemon)
+      return relayed.reduce((sum, reply) => sum + (reply.ok && reply.op === SESSION_VERBS.extensionsChanged.daemon.op ? reply.told : 0), told.length)
     },
     restartWhenIdle: by => restartWhenIdle(state, restartNeeds, by),
     processSweep: request => processSweep(state, { liveWorkers, requestShutdown: signal => requestShutdown(signal), bootStartInstant }, request),

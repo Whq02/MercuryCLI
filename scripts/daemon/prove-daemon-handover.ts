@@ -196,6 +196,8 @@ workers.updateConcourseWorkers(workers => {
   } as never
 })
 let predecessorTells = false
+let predecessorStalls = false
+const OLD_VIEW_HOME = 'the sign-ins the old daemon read'
 const helloReply = (): Record<string, unknown> => ({ ok: true, op: 'hello', proto: protocol.MERCURY_DAEMON_PROTO, minProto: 1, ready: true, version: '1.0.0-beta.23', buildTree: OLD_TREE, pid: process.pid, startedAt, ownerPid: null, foreground: false, live: 1, liveSessions: 1, warm: 0, restartArmed: true })
 const fixture = net.createServer(conn => {
   protocol.readControlFrame(
@@ -215,6 +217,8 @@ const fixture = net.createServer(conn => {
       if (op === 'sessionControl' || op === 'concourseControl') return answer({ ok: true, op: 'sessionControl', outcome: 'applied', detail: `answered by the predecessor for ${String(req.sessionId)}` })
       if (op === 'shutdown') return answer({ ok: true, op: 'shutdown', reaped: 0, workers: [] })
       if (op === 'extensionsChanged' && predecessorTells) return answer({ ok: true, op: 'extensionsChanged', told: 1 })
+      if (op === 'signIns' && predecessorStalls) return
+      if (op === 'signIns') return answer({ ok: true, op: 'signIns', view: { home: OLD_VIEW_HOME, store: 'file', defaultFamily: null, readAt: startedAt, refreshed: true, families: [] } })
       return answer({ ok: false, code: 'EUNKNOWN', error: `unknown op: ${op}` })
     },
     () => conn.destroy(),
@@ -297,6 +301,31 @@ check(
 predecessorTells = true
 const relayedAnswer = await switchAnswer()
 check('…and the runners an old daemon that knows the op tells are counted in the answer', relayedAnswer.told === olderAnswer.told + 1 && relayedAnswer.framed.length === 1, `${RELAY_TO_PREDECESSORS} — ${text({ olderAnswer, relayedAnswer })}`)
+const RELEASE_112_PROTO = 19
+const CREDENTIAL_RELAY = "signIns in src/daemon/run/control.ts must, when refresh is set and the frame was not itself forwarded, send { op: 'signIns', refresh: true, forwarded: true } under the control key, at the op's own birth protocol (7, which 1.1.2 accepts), to each live predecessor (predecessorPids of the handover state, forwardFrame on predecessorSockPath in src/daemon/control/handover.ts), answer with its own view without waiting on that send, and send nothing on for a forwarded frame; the signIns case in src/daemon/control/controlServer.ts hands it the frame's forwarded flag"
+const relayedRefreshes = (): Array<Record<string, unknown>> => received.filter(r => r.op === 'signIns')
+const credentialChange = async (frame: Record<string, unknown>): Promise<{ ok: boolean; home: string | null; ms: number }> => {
+  const t0 = Date.now()
+  const reply = await sock.daemonControlRpc({ op: 'signIns', refresh: true, ...frame } as never, { timeoutMs: 10_000 })
+  return { ok: reply.ok && reply.op === 'signIns', home: reply.ok && reply.op === 'signIns' ? reply.view.home : null, ms: Date.now() - t0 }
+}
+const changed = await credentialChange({})
+await until(() => relayedRefreshes().length > 0, 5000)
+await sleep(1000)
+const relayedOnce = relayedRefreshes()
+const relayedProto = relayedOnce[0]?.proto
+check(
+  "a credential change in the screen reaches the old daemon too, once: a refresh under the screens' key, marked as forwarded, at a protocol 1.1.2's daemon accepts; the screen's answer stays the successor's own view",
+  changed.ok && changed.home !== OLD_VIEW_HOME && relayedOnce.length === 1 && relayedOnce[0]?.refresh === true && relayedOnce[0]?.forwarded === true && relayedOnce[0]?.auth === oldKey && typeof relayedProto === 'number' && relayedProto <= RELEASE_112_PROTO,
+  `${CREDENTIAL_RELAY} — ${text({ changed, relayedOnce })}`,
+)
+const asRelayed = await credentialChange({ forwarded: true })
+await sleep(1500)
+check('…and a credential change that reached a daemon as a relay goes no further', asRelayed.ok && relayedRefreshes().length === relayedOnce.length, `${CREDENTIAL_RELAY} — ${text({ asRelayed, sentOn: relayedRefreshes().slice(relayedOnce.length) })}`)
+predecessorStalls = true
+const unanswered = await credentialChange({})
+predecessorStalls = false
+check("…and the screen's answer does not wait on an old daemon that does not answer", unanswered.ok && unanswered.ms < 2500, `${CREDENTIAL_RELAY} — ${text(unanswered)}`)
 
 section('§3 the predecessor leaves: the successor takes the lock; a restart successor finding the plane served stands down')
 await lock?.release()
