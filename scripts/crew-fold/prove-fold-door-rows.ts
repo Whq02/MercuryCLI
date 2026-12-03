@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { BASE, SELF, TREE, check, childEnv, gateCmd, git, gitOk, laneRun, pool, put, spawnAsync, state, world, runRows, type World } from './foldRows.ts'
+import { BASE, SELF, TREE, check, childEnv, childFold, gateCmd, git, gitOk, laneRun, pool, put, spawnAsync, state, world, runRows, type World } from './foldRows.ts'
 
 const { foldLane, foldQueueRows } = await import(join(TREE, 'src/crew/fold/door.ts'))
 
@@ -539,6 +540,91 @@ const scenarios: Record<string, () => Promise<void>> = {
     check('timed: with no verify command nothing is timed and the fold reads unverified', u.status === 'landed' && u.verification.state === 'unverified' && u.verification.durationMs === undefined && u.verification.command === undefined && u.verification.exitCode === undefined && foldVerdictLine(u).includes('unverified: no fold.verifyCmd is set'), `${JSON.stringify(u.verification)} ${foldVerdictLine(u)}`)
     rmSync(w.scratch, { recursive: true, force: true })
   },
+  async stopped() {
+    const { foldVerdictLine } = await import(join(TREE, 'src/crew/fold/door.ts'))
+    const verdictIn = (out: string) => (out.includes('VERDICT ') ? JSON.parse(out.slice(out.indexOf('VERDICT ') + 8)) : null)
+    const lineOf = (run: { stdout: string; stderr: string }): { v: { status?: string; verification?: { state?: string } } | null; line: string } => {
+      const v = verdictIn(run.stdout)
+      return { v, line: v === null ? `no verdict: ${run.stderr.slice(-300)}` : foldVerdictLine(v) }
+    }
+    const indexOf = (lane: string): string => join(git(lane, 'rev-parse', '--absolute-git-dir'), 'index')
+    {
+      const w = world('stopped', BASE)
+      const lane = w.lane('stalled')
+      put(lane, 'stalled.txt', 'stalled\n')
+      const index = readFileSync(indexOf(lane))
+      const status = git(lane, 'status', '--porcelain')
+      const { v, line } = lineOf(await childFold(lane, { MERCURY_FAULT_INJECT: 'fold-capture@stalled:throw;fold-recover@stalled:throw' }))
+      check("stopped: a fold that stopped before it made the lane's branch never says the lane's work is on it, and says where the work is", v?.status === 'set_aside' && !gitOk(w.root, 'rev-parse', '--verify', '--quiet', 'refs/heads/mercury/lane/stalled') && !line.includes('mercury/lane/stalled') && line.includes("The lane's work stays in its worktree"), line)
+      check('stopped: a fold whose verify command was set and never ran says it did not run, not that none is set', v?.verification?.state === 'unverified' && line.includes('unverified: sh verify.sh did not run') && !line.includes('no fold.verifyCmd is set'), line)
+      check('stopped: a fold that changed nothing never says it could not be put back; it says where it stopped and why', readFileSync(indexOf(lane)).equals(index) && git(lane, 'status', '--porcelain') === status && !line.includes('could not be put back') && line.includes('The fold stopped at fold-capture: injected fault at fold-capture.'), line)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    {
+      const w = world('stopped-staged', BASE)
+      const lane = w.lane('staged')
+      put(lane, 'staged.txt', 'staged\n')
+      const index = readFileSync(indexOf(lane))
+      const { v, line } = lineOf(await childFold(lane, { MERCURY_FAULT_INJECT: 'fold-stage@staged:throw;fold-recover@staged:throw' }))
+      check("stopped: a fold that staged its lane but changed nothing in it never says it could not be put back, and its lane's branch holds the work", v?.status === 'set_aside' && readFileSync(indexOf(lane)).equals(index) && !line.includes('could not be put back') && line.includes('The fold stopped at fold-stage: injected fault at fold-stage.') && gitOk(w.root, 'cat-file', '-e', 'mercury/lane/staged:staged.txt') && line.includes("The lane's work is on mercury/lane/staged"), line)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    {
+      const { foldRecover } = await import(join(TREE, 'src/crew/fold/door.ts'))
+      const moved = `${BASE['app.txt']}the target moved on\n`
+      const stoppedWhilePlacing = async (label: string): Promise<{ lane: string; scratch: string; dead: { signal: string | null } }> => {
+        const w = world(label, BASE)
+        const lane = w.lane(label)
+        put(lane, 'placing.txt', 'placing\n')
+        put(w.root, 'app.txt', moved)
+        git(w.root, 'commit', '-qam', 'the target moves on')
+        const dead = await childFold(lane, { MERCURY_FAULT_INJECT: `fold-stage@${label}:kill` })
+        put(lane, 'app.txt', moved)
+        return { lane, scratch: w.scratch, dead }
+      }
+      {
+        const { lane, scratch, dead } = await stoppedWhilePlacing('placing')
+        const [v] = await foldRecover(join(lane, '..', '..', '..'))
+        check('stopped: a lane stopped while its candidate was being placed is put back to what the capture held, and says only why it stopped', dead.signal === 'SIGKILL' && readFileSync(join(lane, 'app.txt'), 'utf8') === BASE['app.txt'] && existsSync(join(lane, 'placing.txt')) && v !== undefined && !foldVerdictLine(v).includes('could not be put back'), `signal ${dead.signal}; app.txt ${JSON.stringify(readFileSync(join(lane, 'app.txt'), 'utf8'))}; ${v === undefined ? 'no verdict' : foldVerdictLine(v)}`)
+        rmSync(scratch, { recursive: true, force: true })
+      }
+      {
+        const { lane, scratch, dead } = await stoppedWhilePlacing('placing-held')
+        const index = indexOf(lane)
+        renameSync(index, `${index}.aside`)
+        mkdirSync(index)
+        const [v] = await foldRecover(join(lane, '..', '..', '..'))
+        rmSync(index, { recursive: true, force: true })
+        renameSync(`${index}.aside`, index)
+        check('stopped: when that restore fails, the lane is no longer what the capture held, and the verdict says it could not be put back', dead.signal === 'SIGKILL' && v !== undefined && foldVerdictLine(v).includes('could not be put back'), v === undefined ? 'no verdict' : foldVerdictLine(v))
+        rmSync(scratch, { recursive: true, force: true })
+      }
+    }
+    {
+      const w = world('stopped-synced', BASE)
+      const lane = w.lane('synced')
+      put(lane, 'synced.txt', 'synced\n')
+      const { v, line } = lineOf(await childFold(lane, { MERCURY_FAULT_INJECT: 'fold-index@synced:throw;fold-recover@synced:throw' }))
+      check("stopped: a fold that changed the target's checkout and then could not put it back still says so", v?.status === 'set_aside' && line.includes('could not be put back (injected fault at fold-recover)'), line)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    {
+      const name = 'held-index-a-lane-named-long-enough-to-carry-the-cause-past-any-cut'
+      const w = world('stopped-cut', BASE)
+      const lane = w.lane(name)
+      put(lane, 'held.txt', 'held\n')
+      const index = indexOf(lane)
+      renameSync(index, `${index}.aside`)
+      mkdirSync(index)
+      const said = spawnSync('git', ['ls-files', '--unmerged', '-z'], { cwd: lane, encoding: 'utf8' }).stderr
+      const cause = said.includes('/index: ') ? said.slice(said.indexOf('/index: ') + '/index: '.length).split('\n')[0]!.trim() : ''
+      const { line } = lineOf(await childFold(lane, {}))
+      rmSync(index, { recursive: true, force: true })
+      renameSync(`${index}.aside`, index)
+      check('stopped: the cause of a stop is kept whole, and the path in front of it is what is shortened', cause !== '' && line.includes(`…/.git/worktrees/${name}/index: ${cause}`), `${line} — git's own cause: ${cause || said.slice(0, 200)}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+  },
   async diagnosed() {
     const { foldVerdictLine, foldFinishedLane } = await import(join(TREE, 'src/crew/fold/door.ts'))
     const { statSync } = await import('node:fs')
@@ -673,6 +759,7 @@ const WHERE: Record<string, string> = {
   reminder: "foldFinishedLane, foldVerdictLine and foldLeftWords in src/crew/fold/door.ts; noteCrewWorktreeFold and crewWorktreeResultLine in src/crew/crewmates/crewWorktreeReminder.ts",
   bounds: "foldReconcilerOf in src/crew/fold/reconcilerLaunch.ts launches the round; reconcileRound and tokensHeld in src/crew/fold/reconcile.ts bound what it may leave",
   timed: "commandVerdict in src/crew/fold/verify.ts records the exit code and the time; checkedWords in src/crew/fold/door.ts says them",
+  stopped: "nextWords, briefWords, givenUp, settleLaneWorktree and causeWithin in src/crew/fold/queue.ts build what a stopped fold says from its record; checkedWords in src/crew/fold/door.ts says whether a verify command ran",
   diagnosed: "attempt in src/crew/fold/queue.ts asks the diagnostics port for a lane as it left it; verifyTree in src/crew/fold/verify.ts never reads diagnostics as verified",
   besideCommand: "verifyTree in src/crew/fold/verify.ts lets the command decide with the count beside it; waitingBehind in src/crew/fold/batch.ts chains nothing without a command",
 }

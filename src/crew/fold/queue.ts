@@ -1,5 +1,5 @@
 import { copyFile, rename, rm, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { sleep } from '../../platform/async/sleep.js'
 import { errorMessage, getErrnoCode } from '../../platform/errors/errors.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
@@ -30,6 +30,7 @@ const NAMED_BESIDE = 3
 const REASON_CHARS = 60
 const REASON_CHARS_ALONE = 120
 const NEXT_CHARS = 300
+const CAUSE_CHARS = 120
 const NO_OLDER_COPIES = { target: [], lane: [] }
 
 type Run = { store: FoldStore; lane: StoredLane; record: FoldRecord; ports: FoldPorts; waitedMs: number; at: FoldStep; facts?: WorktreeFacts; whole?: string; capture?: KeptCapture; recapture?: boolean }
@@ -48,6 +49,11 @@ function withinNext(remedy: string, brief: string | undefined, kept: readonly st
     [...kept, older.counted, short],
   ].map(parts => parts.filter(part => part !== '').join(' '))
   return forms.find(form => form.length <= NEXT_CHARS) ?? forms.at(-1)!
+}
+
+function unverifiedOf(record: FoldRecord): FoldVerification {
+  const command = record.request.verifyCmd
+  return command === undefined || command.trim() === '' ? { state: 'unverified' } : { state: 'unverified', command }
 }
 
 function verdictOf(run: Pick<Run, 'lane' | 'record' | 'waitedMs'>, outcome: Outcome): FoldVerdict {
@@ -70,7 +76,7 @@ function verdictOf(run: Pick<Run, 'lane' | 'record' | 'waitedMs'>, outcome: Outc
     ...(record.laneTip !== undefined ? { laneTip: record.laneTip } : {}),
     ...(record.laneTip !== undefined && said.status !== 'landed' ? { laneBranch: laneBranchOf(record.laneId) } : {}),
     ...(record.stage !== undefined ? { stage: record.stage } : {}),
-    verification: record.verification ?? { state: 'unverified' },
+    verification: record.verification ?? unverifiedOf(record),
     ...(record.reconciled !== undefined ? { reconciler: { ran: record.reconciled } } : {}),
     waitedMs: run.waitedMs,
     ...said,
@@ -85,8 +91,9 @@ function step(run: Run, name: FoldStep, patch: Partial<FoldRecord> = {}): void {
   faultPoint(name, `${run.record.repository}#${run.record.laneId}`)
 }
 
+const laneWords = (record: FoldRecord): string => (record.laneTip !== undefined ? `The lane's work is on ${laneBranchOf(record.laneId)}; fold again.` : "The lane's work stays in its worktree; fold again.")
+
 function nextWords(reason: Reason, record: FoldRecord, words = ''): string {
-  const lane = laneBranchOf(record.laneId)
   const again = 'then fold again'
   switch (reason) {
     case 'verify_failed':
@@ -113,7 +120,7 @@ function nextWords(reason: Reason, record: FoldRecord, words = ''): string {
     case 'lane_unreadable':
       return `${words}.`
     case 'interrupted':
-      return `${words} The lane's work is on ${lane}; fold again.`.trim()
+      return `${words} ${laneWords(record)}`.trim()
   }
 }
 
@@ -133,7 +140,7 @@ function briefWords(reason: Reason, record: FoldRecord): string | undefined {
     case 'target_busy':
       return 'The target is in the middle of another git operation: let it finish, then fold again.'
     case 'interrupted':
-      return `The fold stopped before it finished. The lane's work is on ${laneBranchOf(record.laneId)}; fold again.`
+      return `The fold stopped before it finished. ${laneWords(record)}`
     default:
       return undefined
   }
@@ -209,12 +216,15 @@ class LaneMoved extends Error {
   }
 }
 
-async function asCaptured(run: Run, facts: WorktreeFacts): Promise<boolean> {
-  const { capture, record } = run
-  if (capture === undefined || record.home === undefined) return false
-  if (!(await stat(capture.index).then(() => true, passedOverAs(false)))) return false
-  const standing = await standingUnder(facts.root, capture.index)
+async function standsAsCaptured(record: FoldRecord, facts: WorktreeFacts, index: string): Promise<boolean> {
+  if (record.home === undefined) return false
+  if (!(await stat(index).then(() => true, passedOverAs(false)))) return false
+  const standing = await standingUnder(facts.root, index)
   return standing.touched.length === 0 && standing.head === record.home.head && standing.branch === record.home.branch
+}
+
+async function asCaptured(run: Run, facts: WorktreeFacts): Promise<boolean> {
+  return run.capture !== undefined && (await standsAsCaptured(run.record, facts, run.capture.index))
 }
 
 async function enterCaptured(run: Run, facts: WorktreeFacts): Promise<void> {
@@ -584,11 +594,30 @@ async function settleInterrupted(run: Run, why: string): Promise<FoldVerdict> {
   return verdictOf(run, aside(run, 'interrupted', { words: why }))
 }
 
-async function givenUp(run: Run, failure: string): Promise<FoldVerdict> {
+async function givenUp(run: Run, why: string, failure: string): Promise<FoldVerdict> {
   const { record } = run
   if (record.pending !== undefined) return record.pending
   if (await hasLanded(record)) return verdictOf(run, { status: 'landed', commitSha: record.candidate!, next: `It landed, and what follows a landing did not finish (${failure}).` })
-  return verdictOf(run, aside(run, 'interrupted', { words: `The fold stopped and could not be put back (${failure}).` }))
+  return verdictOf(run, aside(run, 'interrupted', { words: (await nothingToPutBack(run)) ? why : `The fold stopped and could not be put back (${failure}).` }))
+}
+
+async function nothingToPutBack(run: Run): Promise<boolean> {
+  const { record } = run
+  if (record.publish !== undefined) return false
+  if (record.lane === undefined && record.placed === undefined && record.handover === undefined) return true
+  const facts = await worktreeFacts(record.request.worktreePath)
+  return facts !== null && (await standsAsCaptured(record, facts, captureIndexOf(facts, run.lane.seq)).catch(passedOverAs(false)))
+}
+
+function causeWithin(message: string, record: FoldRecord): string {
+  const roots = [record.commonDir, record.request.worktreePath, record.publish?.checkout].filter((root): root is string => root !== undefined && root !== '').sort((one, other) => other.length - one.length)
+  let said = message
+  for (const root of roots) {
+    if (said.length <= CAUSE_CHARS) break
+    const forward = root.replaceAll('\\', '/')
+    said = said.replaceAll(forward, `…/${basename(root)}`).replaceAll(forward.replaceAll('/', '\\'), `…\\${basename(root)}`)
+  }
+  return said
 }
 
 async function putBackOrGiveUp(run: Run, why: string): Promise<FoldVerdict> {
@@ -599,7 +628,7 @@ async function putBackOrGiveUp(run: Run, why: string): Promise<FoldVerdict> {
       return verdict
     } catch (error) {
       logForDebugging(`fold of lane ${run.record.laneId} could not be put back at ${run.at}: ${errorMessage(error)}`)
-      if ((run.record.recoveries ?? 0) >= RECOVERY_TRIES) return givenUp(run, errorMessage(error).slice(0, 120))
+      if ((run.record.recoveries ?? 0) >= RECOVERY_TRIES) return givenUp(run, why, causeWithin(errorMessage(error), run.record))
     }
   }
 }
@@ -611,7 +640,7 @@ async function settled(run: Run, work: () => Promise<FoldVerdict>): Promise<Fold
     step(run, 'fold-settle', { pending: verdict })
   } catch (error) {
     logForDebugging(`fold of lane ${run.record.laneId} stopped at ${run.at}: ${errorMessage(error)}`)
-    verdict = await putBackOrGiveUp(run, `The fold stopped at ${run.at}: ${errorMessage(error).slice(0, 120)}.`)
+    verdict = await putBackOrGiveUp(run, `The fold stopped at ${run.at}: ${causeWithin(errorMessage(error), run.record)}.`)
   }
   run.store.settle(run.lane.seq, verdict)
   return verdict

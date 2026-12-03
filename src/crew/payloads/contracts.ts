@@ -345,7 +345,9 @@ function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
     ? []
     : verification.state === 'diagnostics_clean'
       ? [`diagnostics clean${covered} (no verify command)`]
-      : [`${verification.state}${verification.command === undefined ? '' : ` by ${verification.command}`}${verification.exitCode === undefined ? '' : `: exit ${verification.exitCode ?? 'none'}`}${verification.durationMs === undefined ? '' : ` in ${verification.durationMs}ms`}${verification.diagnostics === undefined ? '' : `, ${verification.diagnostics} diagnostics${covered}`}`]
+      : verification.state === 'unverified' && verification.command !== undefined
+        ? [`unverified: ${verification.command} did not run`]
+        : [`${verification.state}${verification.command === undefined ? '' : ` by ${verification.command}`}${verification.exitCode === undefined ? '' : `: exit ${verification.exitCode ?? 'none'}`}${verification.durationMs === undefined ? '' : ` in ${verification.durationMs}ms`}${verification.diagnostics === undefined ? '' : `, ${verification.diagnostics} diagnostics${covered}`}`]
   return {
     head: [
       `${payload.laneId} ${payload.status}${payload.reason === undefined ? '' : ` ${payload.reason}`}${payload.commitSha === undefined ? '' : ` ${short(payload.commitSha)}`}${payload.target === undefined ? '' : ` on ${payload.target}`}${payload.stage === undefined ? '' : ` (${payload.stage})`}`,
