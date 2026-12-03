@@ -51,4 +51,4 @@ jobs:
         run: ~/.bun/bin/bun run scripts/vendor/build-native.ts --pack desktop
 
       - name: Desktop suite under a virtual X server (the acts allowed)
-        run: xvfb-run -a -s "-screen 0 1280x800x24" env MERCURY_SUITE_DESKTOP_LIVE=acts MERCURY_CREDENTIAL_STORE=file bash scripts/desktop/run-all.sh
+        run: xvfb-run -a -s "-screen 0 1280x800x24 -noreset" env MERCURY_SUITE_DESKTOP_LIVE=acts MERCURY_CREDENTIAL_STORE=file bash scripts/desktop/run-all.sh
