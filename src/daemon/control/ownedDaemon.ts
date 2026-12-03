@@ -18,6 +18,7 @@ import { stampSpawnReceipt } from '../../platform/substrate/envStamps.js'
 import type { Socket } from 'node:net'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
+import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import { supportsGracefulSigterm } from '../../platform/host-os/processes.js'
 
 const OWNER_PIPE_STDIO_INDEX = 3
@@ -208,7 +209,7 @@ export async function restartOwnedDaemonForFreshSignin(opts?: {
   return 'asked'
 }
 
-type DaemonPoke = { op: 'signIns'; refresh: true } | { op: 'extensionsChanged' }
+type DaemonPoke = { op: 'signIns'; refresh: true } | { op: typeof SESSION_VERBS.extensionsChanged.daemon.op }
 type PokeRoad = { rpc?: (req: DaemonPoke, o: { timeoutMs: number }) => Promise<unknown> }
 
 function pokeDaemon(req: DaemonPoke, opts?: PokeRoad): Promise<void> {
@@ -241,7 +242,7 @@ export function armDaemonExtensionsPoke(opts?: PokeRoad): void {
   extensionsPokeArmed = true
   void import('../../integrations/extensions/boot.js').then(boot => {
     boot.onExtensionsReloaded(() => {
-      void pokeDaemon({ op: 'extensionsChanged' }, opts)
+      void pokeDaemon({ op: SESSION_VERBS.extensionsChanged.daemon.op }, opts)
     })
   }, passedOver)
 }
