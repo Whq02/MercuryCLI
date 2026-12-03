@@ -1,5 +1,8 @@
 import http from 'node:http'
 
+export const SAMPLE_PARAGRAPH =
+  'A terminal harness reads and edits files, runs shell commands and steps through tests while you choose the model. Each session writes a handoff note when it ends, and the next session reads that note once at startup, so earlier work is carried forward without filling the context window.'
+
 interface ParaphraseFixtureHit {
   text: string
   mode: string

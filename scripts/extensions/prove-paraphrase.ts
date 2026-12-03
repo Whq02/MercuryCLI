@@ -3,7 +3,7 @@ import { proofHome } from '../lib/hermetic.ts'
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { closedLoopbackUrl, startParaphraseFixture } from './paraphraseFixture.ts'
+import { SAMPLE_PARAGRAPH, closedLoopbackUrl, startParaphraseFixture } from './paraphraseFixture.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const SCRATCH_BROWSERS = join(proofHome, 'browsers')
@@ -118,8 +118,6 @@ async function dispatchTool(
     shown: row?.toolUseResult,
   }
 }
-const SAMPLE_PARAGRAPH =
-  'A terminal harness reads and edits files, runs shell commands and steps through tests while you choose the model. Each session writes a handoff note when it ends, and the next session reads that note once at startup, so earlier work is carried forward without filling the context window.'
 
 console.log('\n1. Default OFF: no tool, no /paraphrase, nothing materialized or fetched')
 {
