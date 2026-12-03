@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { boxScriptText } from '../../host/bankDownloadFixture.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
@@ -47,17 +48,17 @@ const runnerThat = (fail: string | undefined, stop?: AbortController, slowMs?: n
   tunnel() {
     throw new Error('no tunnel')
   },
-  async run(_command: string, args: string[], _signal: AbortSignal, _timeoutMs?: number, env?: Record<string, string>, onStop?: () => void) {
+  async run(command: string, args: string[], _signal: AbortSignal, _timeoutMs?: number, env?: Record<string, string>, onStop?: () => void) {
     downloads++
     handed = env
     if (stop !== undefined) {
-      plantPart(rows.find(candidate => args.join(' ').includes(candidate.file))!, '0a1b2c3d')
+      plantPart(rows.find(candidate => boxScriptText(command, args).includes(candidate.file))!, '0a1b2c3d')
       onStop?.()
       stop.abort()
       throw new Error('Stopped')
     }
     if (fail !== undefined) throw new Error(fail)
-    const script = args.join(' ')
+    const script = boxScriptText(command, args)
     const row = rows.find(candidate => script.includes(candidate.file))
     if (row === undefined || !script.includes(row.revision) || !script.includes(row.repo)) throw new Error(`the download command names no pinned file: ${script.slice(0, 200)}`)
     const target = files.copyeditFilePath(row, files.locateCopyeditFile(row).folder)
