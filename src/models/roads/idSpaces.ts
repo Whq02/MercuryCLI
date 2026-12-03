@@ -2,6 +2,8 @@ import type { CallModelRoute } from '../facts/providerRoute.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { MODEL_ALIASES } from '../facts/aliases.js'
 import { MISTRAL_HOSTED_DEEPSEEK_IDS } from '../facts/pins/mistralPins.js'
+import { BEDROCK_QUALIFIED_IDS } from '../facts/pins/bedrockPins.js'
+import { isFirstPartyAnthropicBaseUrl } from '../facts/providers.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
@@ -10,6 +12,7 @@ export type { CallModelRoute }
 export interface ProviderIdSpace {
   route: Exclude<CallModelRoute, 'anthropic'>
   qualifiedPrefix?: string
+  heldIds?: readonly string[]
   barePrefixes?: readonly string[]
   bareAliases?: readonly string[]
   bareModelIds?: readonly string[]
@@ -40,7 +43,7 @@ export const PROVIDER_ID_SPACES: readonly ProviderIdSpace[] = [
   { route: 'fireworks', qualifiedPrefix: 'fireworks/', innerGrammar: 'named' },
   { route: 'qwen', barePrefixes: ['qwen-', 'qwen4', 'qwen3', 'qwen2', 'qwq-', 'qvq-'], bareAliases: ['qwen'] },
   { route: 'devin', qualifiedPrefix: 'devin/', innerGrammar: 'named' },
-  { route: 'bedrock', qualifiedPrefix: 'bedrock/', innerGrammar: 'named' },
+  { route: 'bedrock', qualifiedPrefix: 'bedrock/', innerGrammar: 'named', heldIds: BEDROCK_QUALIFIED_IDS },
   { route: 'zen', qualifiedPrefix: 'zen/', innerGrammar: 'named' },
 ]
 
@@ -98,10 +101,10 @@ export function liveListedRouteOf(
   return undefined
 }
 
-export function qualifiedIdSpaceOf(model: string): ProviderIdSpace | undefined {
+export function qualifiedIdSpaceOf(model: string, env: Record<string, string | undefined> = hostEnv()): ProviderIdSpace | undefined {
   const lowered = model.trim().toLowerCase()
   return PROVIDER_ID_SPACES.find(
-    space => space.qualifiedPrefix !== undefined && lowered.startsWith(space.qualifiedPrefix),
+    space => space.qualifiedPrefix !== undefined && lowered.startsWith(space.qualifiedPrefix) && (space.heldIds === undefined || space.heldIds.includes(lowered.replace(ANNOTATION_RE, '')) || isFirstPartyAnthropicBaseUrl(env)),
   )
 }
 
@@ -148,7 +151,7 @@ export function recognizeModelId(
 ): ModelIdRecognition {
   const bare = model.trim().replace(ANNOTATION_RE, '')
   const lowered = bare.toLowerCase()
-  const qualified = qualifiedIdSpaceOf(lowered)
+  const qualified = qualifiedIdSpaceOf(lowered, env)
   if (qualified !== undefined) return { kind: 'declared', route: qualified.route }
   const exact = PROVIDER_ID_SPACES.find(space => space.bareModelIds?.includes(lowered))
   if (exact !== undefined) return { kind: 'declared', route: exact.route }

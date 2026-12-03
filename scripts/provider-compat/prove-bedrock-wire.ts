@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod/v4'
@@ -169,6 +169,29 @@ try {
   await run(params(US))
   check('the US row sends the US inference profile id', last().model === 'us.amazon.ergo-1.0')
   check('Agent dispatch keeps the qualified id, and the family word picks the global row', (await resolveEngineDispatch(US))?.model === US && (await resolveEngineDispatch('bedrock'))?.model === GLOBAL)
+  const { computedDefault, resetComputedDefaultMemo } = await import('../../src/models/catalogue/computedDefault.ts')
+  const { resetProviderSnapshotMemo } = await import('../../src/models/roads/modelRegistry.ts')
+  const { switchDefaultProvider } = await import('../../src/models/facts/defaultProviderRung.ts')
+  const { signInRecordRestorer } = await import('../../src/models/sign-in/account-ledger/signInLedger.ts')
+  const decide = () => { resetProviderSnapshotMemo(); resetComputedDefaultMemo(); return computedDefault() }
+  const ambient = decide()
+  console.log(`  ${ambient.source}: ${ambient.why}`)
+  check('AWS_BEARER_TOKEN_BEDROCK alone, a variable other tools read too, makes no default: with no other sign-in the default is the keyless one, as in 1.1.2 - fix the default\'s candidates in gatherComputedDefaultFacts (src/models/catalogue/computedDefault.ts) or keyInSharedVariable and SHARED_CREDENTIAL_ENV_VARS (src/models/sign-in/credentials/credentialEnvSpellings.ts)', ambient.source === 'keyless' && ambient.provider === null && !ambient.considered.some(row => row.family === 'bedrock'))
+  const restoreLedger = signInRecordRestorer('bedrock')
+  switchDefaultProvider('bedrock')
+  const switched = decide()
+  restoreLedger()
+  check('/defaultprovider bedrock then makes Amazon Ergo the default', switched.provider === 'bedrock' && switched.setting === GLOBAL)
+  const { resetSettingsCache } = await import('../../src/platform/settings/settingsCache.ts')
+  const keyCommand = (command: string | null): void => { writeFileSync(join(proofHome, 'settings.json'), JSON.stringify(command === null ? {} : { credentials: { keyCommands: { bedrock: command } } })); resetSettingsCache() }
+  keyCommand('printf proof-key-bedrock-command-fixture-not-a-real-key')
+  const besideCommand = decide()
+  delete process.env.AWS_BEARER_TOKEN_BEDROCK
+  const commandAlone = decide()
+  process.env.AWS_BEARER_TOKEN_BEDROCK = bearer
+  keyCommand(null)
+  check('beside a key command the variable still makes no default, as the variable is the key a turn would be billed to', besideCommand.source === 'keyless' && !besideCommand.considered.some(row => row.family === 'bedrock'))
+  check('a key command alone makes Amazon Ergo the default, as any family\'s own key does', commandAlone.provider === 'bedrock')
   const known = (await knownModelsReference()).providers.find(row => row.provider === 'bedrock')
   check('the models resource carries both rows under the family word', known?.familyWord === 'bedrock' && known.models.map(row => row.id).join(',') === `${GLOBAL},${US}`)
 
@@ -212,6 +235,7 @@ try {
   check('an empty paste stores nothing', (await storeBedrockApiKeyLogin('   ')).stored === false && readStoredBedrockApiKey() === undefined)
   const login = await storeBedrockApiKeyLogin('  proof-key-bedrock-stored-fixture-not-a-real-key  ')
   console.log(`  ${login.receipt}`)
+  check('a stored key makes Amazon Ergo the default', decide().provider === 'bedrock')
   check('a pasted key is stored trimmed, and the receipt says it was not checked and names the Region', login.ok && login.stored && readStoredBedrockApiKey() === 'proof-key-bedrock-stored-fixture-not-a-real-key' && login.receipt.includes('not checked') && login.receipt.includes('us-west-2') && login.receipt.includes('MERCURY_BEDROCK_REGION') && !login.receipt.includes('proof-key'))
   bearer = 'proof-key-bedrock-stored-fixture-not-a-real-key'
   const stored = await run()
@@ -260,6 +284,36 @@ try {
   delete process.env.AWS_REGION; delete process.env.MERCURY_BEDROCK_REGION
   process.env.MERCURY_BEDROCK_API_BASE = seam
   check('without the proof seam the product itself asks bedrock-runtime in the set Region, with the bearer', textOf(routed) === 'ERGO-FIXTURE-SETTLED' && outbound.join(' ') === address('us-east-2') && captures.at(-1)?.authorization === `Bearer ${bearer}`)
+
+  console.log('\na gateway\'s bedrock/ ids on a re-pointed home base, as in 1.1.2')
+  const GATEWAY_ID = 'bedrock/us.anthropic.claude-sonnet-4-6'
+  const { startFixtureApi } = await import('../lib/fixtureApi.ts')
+  const gateway = await startFixtureApi([{ kind: 'text', text: 'GATEWAY-SETTLED' }], {})
+  process.env.ANTHROPIC_BASE_URL = gateway.url
+  process.env.ANTHROPIC_API_KEY = 'proof-key-gateway-fixture-not-a-real-key'
+  const beforeGateway = captures.length
+  const viaGateway = await run(params(GATEWAY_ID, null, false))
+  const gatewayBody = gateway.messageRequests()[0]?.body as Record<string, unknown> | undefined
+  console.log(`  ${JSON.stringify({ model: gatewayBody?.model, temperature: gatewayBody?.temperature, max_tokens: gatewayBody?.max_tokens, said: words(viaGateway) || textOf(viaGateway) })}`)
+  check('with ANTHROPIC_BASE_URL at a gateway, a bedrock/ id the pins do not hold rides the home lane to the gateway with the request 1.1.2 sent (temperature 1, max_tokens 32,000), and Amazon Bedrock sends nothing - fix heldIds and qualifiedIdSpaceOf in src/models/roads/idSpaces.ts, or isBedrockModelId in src/models/facts/pins/bedrockPins.ts', gateway.messageRequests().length === 1 && gatewayBody?.model === GATEWAY_ID && gatewayBody.temperature === 1 && gatewayBody.max_tokens === 32_000 && textOf(viaGateway) === 'GATEWAY-SETTLED' && captures.length === beforeGateway)
+  await run(params(GLOBAL))
+  check('on the same re-pointed base Mercury\'s two ids keep the Amazon Bedrock road', captures.length === beforeGateway + 1 && last().model === 'global.amazon.ergo-1.0' && gateway.messageRequests().length === 1)
+  const { unrecognisedModelWordRefusal } = await import('../../src/crew/crewmates/engineDispatch.ts')
+  const { modelChoiceOf } = await import('../../src/commands/model/picker/rows.ts')
+  const seen = async (id: string): Promise<string> => {
+    const { id: _id, name: _name, ...row } = modelChoiceOf({ value: id, label: id, description: 'fixture' } as never, undefined)
+    return JSON.stringify({ dispatch: await resolveEngineDispatch(id), refusal: unrecognisedModelWordRefusal(id)?.replaceAll(id, '<id>') ?? null, row })
+  }
+  const gatewaySeen = await seen(GATEWAY_ID)
+  console.log(`  ${gatewaySeen}`)
+  check('there Agent dispatch and the picker treat it as any carrier id, as in 1.1.2 - fix qualifiedIdSpaceOf in src/models/roads/idSpaces.ts, which both read', gatewaySeen === await seen('acme/fixture-model'))
+  delete process.env.ANTHROPIC_BASE_URL
+  delete process.env.ANTHROPIC_API_KEY
+  await gateway.close()
+  await quiet('on the first-party base the same id is Amazon Bedrock\'s to refuse, with both ids named, before any request', params(GATEWAY_ID), [GLOBAL, US])
+  const launch = await resolveEngineDispatch(GATEWAY_ID).then(dispatch => JSON.stringify(dispatch), (error: Error) => error.message)
+  console.log(`  ${launch}`)
+  check('and Agent dispatch refuses it, naming both ids: nothing is launched - fix the Amazon Bedrock branch of resolveEngineDispatch in src/crew/crewmates/engineDispatch.ts', launch.startsWith(`Amazon Bedrock model '${GATEWAY_ID}' is not on Mercury's list`) && launch.includes(GLOBAL) && launch.includes(US))
 
   console.log('\nthe stream\'s ends')
   mode = 'no-done'

@@ -29,8 +29,9 @@ const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(r
 
 section('the humanizer: the exact prompt and sampling, on a loopback port that is not the local model\'s')
 const NAME_SLIP = 'Merge is a terminal coding harness that makes the work go quicker. It ships 187 suites, and the guide is at https://example.test/docs/start.'
+const CLEAN = 'Mercury is a terminal coding harness. 187 suites ship with it. Start with the guide: https://example.test/docs/start.'
 const HELD_DRAFT = copyeditKeepNames(DRAFT).text
-const first = scriptedHost(proofHome, 'humanizer', [`  ${engineSide(DRAFT, NAME_SLIP)}\n`])
+const first = scriptedHost(proofHome, 'humanizer', [`  ${engineSide(DRAFT, NAME_SLIP)}\n`, `  ${engineSide(DRAFT, CLEAN)}\n`])
 session.__pinCopyeditForTest({ rows: [humanizer], host: { ...first.io, bank, machine: MAC_48 }, idleMs: 600 })
 session.turnCopyeditOn(humanizer.id)
 const answered = await call(`\n${DRAFT}  `)
@@ -42,7 +43,7 @@ check('its port is not 8080, the local model\'s', after('--port') !== undefined 
 check('one slot, with a window sized to one piece of prose and its rewrite: 4,096 tokens', after('-c') === '4096' && after('-np') === '1', started.join(' '))
 check('the engine is left to place the layers: none is forced onto the GPU', !started.includes('-ngl') && !started.includes('--no-repack'), started.join(' '))
 const requests = first.captured().filter(row => row.path === '/completion')
-check('the answer dropped the placeholder of a name, so it was drawn once more: two requests to /completion', requests.length === 2 && requests.every(row => row.path === '/completion'), JSON.stringify(requests.map(row => row.path)))
+check('the first try dropped the placeholder of a name and failed its checks, the second passed: two requests to /completion', requests.length === 2 && requests.every(row => row.path === '/completion'), JSON.stringify(requests.map(row => row.path)))
 const body = requests[0]?.body ?? {}
 const prompt = String(body.prompt ?? '')
 check('the prompt carries the trimmed draft, its name and link held back as {1} and {2}', prompt.includes(`\n\n${HELD_DRAFT}\n\n`) && !prompt.includes(`${HELD_DRAFT}  `) && !prompt.includes('Mercury') && /\{1\}/.test(HELD_DRAFT) && /\{2\}/.test(HELD_DRAFT), HELD_DRAFT)
@@ -56,14 +57,13 @@ check('a short draft gets the floor of 32, and the longest gets the card\'s 2,04
 check('nothing else is sent: no stop string, no system prompt', Object.keys(body).sort().join(',') === 'min_p,n_predict,prompt,repeat_penalty,temperature,top_k,top_p', Object.keys(body).sort().join(','))
 
 section('the result: the engine\'s prose, and what to check beside it')
-check('the tool returns the engine\'s prose, trimmed', answered.text === NAME_SLIP, answered.text)
-check('the name the engine changed is listed', /missing or changed: the name Mercury\.$/.test(answered.check), answered.check)
+check('the tool returns the engine\'s prose from the try that passed, trimmed', answered.text === CLEAN, answered.text)
+check('the try that lost a name is never handed back', !answered.text.includes('Merge') && !answered.told.includes('Merge'), answered.told)
 check('a number and a link that survived are not listed', !answered.check.includes('187') && !answered.check.includes('example.test'), answered.check)
-check('the model is handed the prose, marked off from the list', answered.told === `<prose>\n${NAME_SLIP}\n</prose>\n${answered.check}` && !answered.told.includes(DRAFT), answered.told)
-check('the screen is handed the prose and the list as two plain texts, with no markup', answered.shown === `text:${NAME_SLIP}\ntext:${answered.check}`, answered.shown)
+check('the model is handed the prose, marked off from the list', answered.told === `<prose>\n${CLEAN}\n</prose>\n${answered.check}` && !answered.told.includes(DRAFT), answered.told)
+check('the screen is handed the prose and the list as two plain texts, with no markup', answered.shown === `text:${CLEAN}\ntext:${answered.check}`, answered.shown)
 
-section('a number or a link that went missing is sampled again once, and the better answer is kept')
-const CLEAN = 'Mercury is a terminal coding harness. 187 suites ship with it. Start with the guide: https://example.test/docs/start.'
+section('a try that loses a number or a link fails, and the next one that passes every check is returned')
 first.reply([engineSide(DRAFT, 'Mercury is a harness with 190 suites. The guide is on the site.'), engineSide(DRAFT, CLEAN)])
 const before = first.captured().filter(row => row.path === '/completion').length
 const second = await call(DRAFT)
@@ -164,7 +164,7 @@ section('a piece that is mostly names, links and code is returned as written, an
   await session.closeCopyeditEngine()
 }
 
-section('an answer that reaches its length limit is thrown away and drawn once more, and a second returns the piece as written')
+section('an answer that reaches its length limit fails its length check like any answer too long')
 {
   const capped = (content: string): { content: string; stop_type: string } => ({ content, stop_type: 'limit' })
   const RAMBLE = engineSide(DRAFT, `${CLEAN} ${CLEAN} Mercury is a terminal`)
@@ -173,14 +173,14 @@ section('an answer that reaches its length limit is thrown away and drawn once m
   session.turnCopyeditOn(humanizer.id)
   const asked = (): number => limits.captured().filter(row => row.path === '/completion').length
   const within = await call(DRAFT)
-  check('an answer that ends on its own is returned, from one request', within.text === CLEAN && asked() === 1, JSON.stringify([within.text, asked()]))
+  check('an answer that ends on its own and passes every check is returned, from one request', within.text === CLEAN && asked() === 1, JSON.stringify([within.text, asked()]))
   limits.reply([capped(RAMBLE), engineSide(DRAFT, CLEAN)])
   const once = await call(DRAFT)
-  check('an answer cut at its limit is thrown away and the next one returned', once.text === CLEAN && asked() === 3, JSON.stringify([once.text, asked()]))
-  limits.reply([capped(RAMBLE), capped(RAMBLE)])
+  check('an answer cut at its limit fails, and the next try is returned', once.text === CLEAN && asked() === 3, JSON.stringify([once.text, asked()]))
+  limits.reply([capped(RAMBLE)])
   const twice = await call(DRAFT)
-  check('two cut in a row: the piece comes back as written', twice.text === DRAFT && asked() === 5, JSON.stringify([twice.text, asked()]))
-  check('with one line that says why and what to do', twice.check === 'Copyedit returned this as written: two answers in a row ran on well past the length of the draft and were thrown away. Run Copyedit on it again, or leave it as it is.' && twice.told.endsWith(twice.check), twice.check)
+  check('four cut in a row: the piece comes back as written after four tries', twice.text === DRAFT && asked() === 7, JSON.stringify([twice.text, asked()]))
+  check('with one line that names the check every try failed', twice.check === 'Copyedit returned this as written: none of its 4 tries passed every check (too short or too long in 4).' && twice.told.endsWith(twice.check), twice.check)
   await session.closeCopyeditEngine()
 }
 

@@ -122,7 +122,7 @@ export function modelSupportsISP(model: string): boolean {
 function baseModelSupportsThinking(model: string): boolean {
   if (isOrcarouterModelId(model)) return true
   if (isDevinModelId(model)) return false
-  if (isBedrockModelId(model)) return bedrockDisplayPin(model) !== undefined
+  if (isBedrockModelId(model)) return true
   if (isXaiModelId(model)) {
     const facts = xaiModelFacts(model)
     return facts?.reasoning ?? (facts?.efforts?.some(effort => effort !== 'none') === true)
@@ -209,7 +209,7 @@ export function modelThinkingAlwaysOn(model: string): boolean {
   if (isQwenModelId(model)) return false
   if (isTogetherModelId(model)) return togetherThinkingDial(model) === 'effort'
   if (isCohereModelId(model)) return false
-  if (isBedrockModelId(model)) return bedrockDisplayPin(model) !== undefined
+  if (isBedrockModelId(model)) return true
   if (isCarrierShapedId(model)) return false
   const canonical = getCanonicalName(familyDefaultsModel(model))
   return (
