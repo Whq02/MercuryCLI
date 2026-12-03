@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { basename, delimiter, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, delimiter, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { validateAgentIdentifier } from '../../../crew/agents/codec.js'
 import { parseFrontmatter, type FrontmatterData } from '../../../platform/text/frontmatterParser.js'
 import { bundledReleaseMissingFor } from '../bundled/index.js'
@@ -15,6 +15,7 @@ import {
 import { substituteRootAndData } from '../options.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { isExecutableFile, isExecutablePath, pathExtensions } from '../../../platform/host-os/programs.js'
+import { toPosixSeparators } from '../../../platform/host-os/paths.js'
 
 
 type ResolvedSkill = { name: string; skillName: string; dir: string; file: string; body: string; frontmatter: FrontmatterData }
@@ -149,7 +150,7 @@ function contentFiles(root: string, shipped: ShippedFiles | undefined): ContentF
   if (shipped === undefined || existsSync(root)) return diskFiles
   const inside = (path: string): string | null => {
     const rel = relative(root, path)
-    return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel)) ? rel.split(sep).join('/') : null
+    return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel)) ? toPosixSeparators(rel) : null
   }
   const under = (rel: string): string[] => Object.keys(shipped).filter(key => rel === '' || key.startsWith(`${rel}/`))
   return {
@@ -158,8 +159,10 @@ function contentFiles(root: string, shipped: ShippedFiles | undefined): ContentF
       if (rel === null) return diskFiles.list(dir)
       const children = new Map<string, boolean>()
       for (const key of under(rel)) {
-        const [head = '', ...rest] = (rel === '' ? key : key.slice(rel.length + 1)).split('/')
-        children.set(head, (children.get(head) ?? false) || rest.length > 0)
+        const tail = rel === '' ? key : key.slice(rel.length + 1)
+        const cut = tail.indexOf('/')
+        const head = cut === -1 ? tail : tail.slice(0, cut)
+        children.set(head, (children.get(head) ?? false) || cut !== -1)
       }
       return children.size === 0 ? { ok: false, missing: true } : { ok: true, entries: [...children].map(([name, isDir]) => ({ name, isDir })) }
     },
