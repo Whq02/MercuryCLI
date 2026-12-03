@@ -123,12 +123,18 @@ export async function runScribbrParaphrase(
       const loadResult = await loadScribbrWidget(page, url, loadTimeoutMs, signal)
       if (!loadResult.ok) return loadResult
       const parts = splitForScribbr(text, maxWords)
+      const rewritten = new Map<string, string>()
       let joined = ''
       for (const part of parts) {
         if (signal.aborted) throw abortReason(signal)
-        const reply = await paraphraseChunk(page, part.text, targetOrigin, rewriteTimeoutMs, signal)
-        if (!reply.ok) return reply
-        joined += reply.text + part.gap
+        let rewrite = rewritten.get(part.text)
+        if (rewrite === undefined) {
+          const reply = await paraphraseChunk(page, part.text, targetOrigin, rewriteTimeoutMs, signal)
+          if (!reply.ok) return reply
+          rewrite = reply.text
+          rewritten.set(part.text, rewrite)
+        }
+        joined += rewrite + part.gap
       }
       return { ok: true, text: joined }
     } finally {
