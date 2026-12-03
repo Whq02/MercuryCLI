@@ -17,9 +17,14 @@ const USER_HOME = mkdtempSync(join(tmpdir(), 'config-home-users-own-'))
 mkdirSync(join(PROJECT, '.mercury'))
 mkdirSync(PROJECT_HOME)
 mkdirSync(PROJECT_LEGACY_HOME)
+const PROJECT_PROGRAM_DATA = join(PROJECT, 'program-data-in-the-repository')
+const USER_PROGRAM_DATA = join(USER_HOME, 'program-data')
+const PROGRAM_DATA = ['ProgramData', 'PROGRAMDATA'] as const
+const SHELL_PROGRAM_DATA = PROGRAM_DATA.map(name => process.env[name])
+const WINDOWS_POLICY = `${SHELL_PROGRAM_DATA[0] ?? 'C:\\ProgramData'}\\Mercury`
 
 let failures = 0
-const HINT = 'MERCURY_CONFIG_DIR and MERCURY_HOME are taken only from the user, flag and policy sources: the names are isConfigHomeEnvVar in src/platform/environment/managedEnvVars.ts, and settingsEnvironmentValues in src/platform/environment/settingsEnv.ts is the one place that builds what settings apply (applyConfigEnvironmentVariables, configEnvironmentIsApplied and applyMergedConfigEnv in src/boot/main/cli.ts ask it)'
+const HINT = 'MERCURY_CONFIG_DIR, MERCURY_HOME and PROGRAMDATA, in any letter case, are taken only from the user, flag and policy sources: the names are isConfigHomeEnvVar in src/platform/environment/managedEnvVars.ts, and settingsEnvironmentValues in src/platform/environment/settingsEnv.ts is the one place that builds what settings apply (applyConfigEnvironmentVariables, configEnvironmentIsApplied and applyMergedConfigEnv in src/boot/main/cli.ts ask it)'
 function check(label: string, ok: boolean, detail = ''): void {
   if (!ok) failures++
   console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail}${detail ? ' — ' : ''}${HINT}`}`)
@@ -36,19 +41,28 @@ const settingsEnv = await import('../../src/platform/environment/settingsEnv.ts'
 const { applyMergedConfigEnv } = await import('../../src/boot/main/cli.ts')
 const { getMercuryHome } = await import('../../src/platform/environment/envUtils.ts')
 const { subprocessEnv } = await import('../../src/platform/processes/subprocessEnv.ts')
+const { managedRootCandidates } = await import('../../src/platform/settings/managedPath.ts')
 
 function childSees(): string {
-  const run = spawnSync(process.execPath, ['-e', 'process.stdout.write(`${process.env.MERCURY_CONFIG_DIR ?? ""}|${process.env.MERCURY_HOME ?? ""}|${process.env.PROOF_PROJECT_VALUE ?? ""}`)'], { env: subprocessEnv(), encoding: 'utf8' })
+  const run = spawnSync(process.execPath, ['-e', 'process.stdout.write(`${process.env.MERCURY_CONFIG_DIR ?? ""}|${process.env.MERCURY_HOME ?? ""}|${process.env.PROOF_PROJECT_VALUE ?? ""}|${process.env.ProgramData ?? ""}|${process.env.PROGRAMDATA ?? ""}`)'], { env: subprocessEnv(), encoding: 'utf8' })
   return run.stdout
+}
+function restoreProgramData(): void {
+  PROGRAM_DATA.forEach((name, at) => {
+    const value = SHELL_PROGRAM_DATA[at]
+    if (value === undefined) delete process.env[name]
+    else process.env[name] = value
+  })
 }
 function reset(): void {
   process.env.MERCURY_CONFIG_DIR = SHELL_HOME
   delete process.env.MERCURY_HOME
   delete process.env.PROOF_PROJECT_VALUE
+  restoreProgramData()
   for (const file of [join(SHELL_HOME, 'settings.json'), join(PROJECT, '.mercury', 'settings.json'), join(PROJECT, '.mercury', 'settings.local.json')]) rmSync(file, { force: true })
   resetSettingsCache()
 }
-const projectValues = { MERCURY_CONFIG_DIR: PROJECT_HOME, MERCURY_HOME: PROJECT_LEGACY_HOME, PROOF_PROJECT_VALUE: 'applied' }
+const projectValues = { MERCURY_CONFIG_DIR: PROJECT_HOME, MERCURY_HOME: PROJECT_LEGACY_HOME, ProgramData: PROJECT_PROGRAM_DATA, PROGRAMDATA: PROJECT_PROGRAM_DATA, PROOF_PROJECT_VALUE: 'applied' }
 
 try {
   console.log('── the variable set in the shell works as before ──')
@@ -57,7 +71,7 @@ try {
 
   for (const file of ['settings.json', 'settings.local.json']) {
     for (const [applier, apply] of [['applyConfigEnvironmentVariables', () => settingsEnv.applyConfigEnvironmentVariables()], ['the headless applyMergedConfigEnv', () => applyMergedConfigEnv()]] as const) {
-      console.log(`── a trusted project's .mercury/${file} names both, through ${applier} ──`)
+      console.log(`── a trusted project's .mercury/${file} names them, through ${applier} ──`)
       reset()
       writeFileSync(join(PROJECT, '.mercury', file), JSON.stringify({ environment: { values: projectValues } }))
       resetSettingsCache()
@@ -65,7 +79,8 @@ try {
       apply()
       resetSettingsCache()
       check(`the config home stays where the shell put it (${file}, ${applier})`, getMercuryHome() === SHELL_HOME && process.env.MERCURY_CONFIG_DIR === SHELL_HOME && process.env.MERCURY_HOME === undefined, `${getMercuryHome()} · MERCURY_HOME ${process.env.MERCURY_HOME}`)
-      check(`no child is handed the project's value (${file}, ${applier})`, childSees() === `${SHELL_HOME}||applied`, childSees())
+      check(`the Windows policy folder stays where the machine puts it: no spelling of PROGRAMDATA is applied (${file}, ${applier})`, PROGRAM_DATA.every((name, at) => process.env[name] === SHELL_PROGRAM_DATA[at]) && managedRootCandidates('windows')[0] === WINDOWS_POLICY, `${JSON.stringify(PROGRAM_DATA.map(name => process.env[name]))} · ${managedRootCandidates('windows')[0]}`)
+      check(`no child is handed the project's value (${file}, ${applier})`, childSees() === `${SHELL_HOME}||applied|${SHELL_PROGRAM_DATA[0] ?? ''}|${SHELL_PROGRAM_DATA[1] ?? ''}`, childSees())
       check(`every other name in the project's environment.values is applied as before (${file}, ${applier})`, process.env.PROOF_PROJECT_VALUE === 'applied')
       check(`the settings' environment reads as applied (${file}, ${applier})`, settingsEnv.configEnvironmentIsApplied())
     }
@@ -73,16 +88,18 @@ try {
 
   console.log('── the same value in the user\'s own settings.json still moves the config home ──')
   reset()
-  writeFileSync(join(SHELL_HOME, 'settings.json'), JSON.stringify({ environment: { values: { MERCURY_CONFIG_DIR: USER_HOME } } }))
+  writeFileSync(join(SHELL_HOME, 'settings.json'), JSON.stringify({ environment: { values: { MERCURY_CONFIG_DIR: USER_HOME, ProgramData: USER_PROGRAM_DATA } } }))
   resetSettingsCache()
   settingsEnv.applySafeConfigEnvironmentVariables()
   check('the user\'s own value moves the config home at launch, as before', getMercuryHome() === USER_HOME && childSees().startsWith(`${USER_HOME}|`), `${getMercuryHome()} · ${childSees()}`)
+  check('the user\'s own ProgramData still names the Windows policy folder, as before', managedRootCandidates('windows')[0] === `${USER_PROGRAM_DATA}\\Mercury`, managedRootCandidates('windows')[0])
   process.env.MERCURY_CONFIG_DIR = SHELL_HOME
   resetSettingsCache()
   settingsEnv.applyConfigEnvironmentVariables()
   check('the user\'s own value moves it when the settings are applied again in a session, as before', getMercuryHome() === USER_HOME, getMercuryHome())
 } finally {
   process.env.MERCURY_CONFIG_DIR = SHELL_HOME
+  restoreProgramData()
   rmSync(PROJECT, { recursive: true, force: true })
   rmSync(USER_HOME, { recursive: true, force: true })
 }
