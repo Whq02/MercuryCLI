@@ -165,6 +165,13 @@ proxy you have configured never sees the request. Before a draft is sent,
 Mercury checks that the server answering on that port is its own and serves
 the engine's file.
 
+Each part goes with the prompt and sampling the humanizer's own guide gives,
+with one change: an answer may run to twice the part's length in the engine's
+tokens, at least 32 and at most 2,048, where the guide sends 2,048 for every
+draft. An answer that reaches that length is thrown away and drawn once more;
+when two in a row reach it, the piece comes back as written with a line that
+says so.
+
 It is stopped after ten minutes without a call and when the session ends; the
 next call starts it again. A server also ends by itself when the Mercury that
 started it dies, and one that was left behind is stopped the next time an

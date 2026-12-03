@@ -12,7 +12,7 @@ import { pidAlive } from '../../../../platform/processes/pidAlive.js'
 import type { ServiceSpec } from '../../../engines/project-services/contracts.js'
 import { listRecords, readRecord, reconcileRecord, startService, stopService, waitForReady } from '../../../engines/project-services/serviceManager.js'
 import { copyeditKeepNames, copyeditPutBack } from '../../check.js'
-import type { CopyeditEngine, CopyeditEngineRow, CopyeditReply } from '../../engine.js'
+import type { CopyeditEngine, CopyeditEngineRow, CopyeditReply, CopyeditSample } from '../../engine.js'
 import { proseParts } from '../../prose.js'
 import { copyeditFilePath, copyeditFileRefusal, locateCopyeditFile } from './files.js'
 import { COPYEDIT_WINDOW, copyeditFit, copyeditNeededBytes, copyeditOnCpu, readCopyeditMachine, type CopyeditMachine } from './fit.js'
@@ -215,10 +215,18 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
     return served
   }
 
-  const sample = async (ready: Served, text: string, signal: AbortSignal): Promise<string> => {
-    const answer = await ask(ready.agent, ready.port, row.recipe.path, JSON.stringify(row.recipe.body(text)), signal, ANSWER_WAIT_MS)
+  const tokensOf = async (ready: Served, text: string, signal: AbortSignal): Promise<number> => {
+    const answer = await ask(ready.agent, ready.port, '/tokenize', JSON.stringify({ content: text }), signal, ANSWER_WAIT_MS)
+    const tokens = answer.status === 200 ? (JSON.parse(answer.text) as { tokens?: unknown } | null)?.tokens : undefined
+    if (!Array.isArray(tokens)) throw new Error(`llama-server answered ${answer.status} to /tokenize`)
+    return tokens.length
+  }
+
+  const sample = async (ready: Served, text: string, tokens: number, signal: AbortSignal): Promise<CopyeditSample> => {
+    const answer = await ask(ready.agent, ready.port, row.recipe.path, JSON.stringify(row.recipe.body(text, tokens)), signal, ANSWER_WAIT_MS)
     if (answer.status !== 200) throw new Error(`llama-server answered ${answer.status}`)
-    return (row.recipe.read(JSON.parse(answer.text)) ?? '').trim()
+    const read = row.recipe.read(JSON.parse(answer.text))
+    return { text: (read?.text ?? '').trim(), capped: read?.capped ?? false }
   }
 
   return {
@@ -234,7 +242,8 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
       for (const part of parts) {
         let reply: CopyeditReply
         try {
-          reply = await row.recipe.settle(part.text, () => sample(ready, part.text, signal))
+          const tokens = await tokensOf(ready, part.text, signal)
+          reply = await row.recipe.settle(part.text, () => sample(ready, part.text, tokens, signal))
         } catch (error) {
           signal.throwIfAborted()
           logForDebugging(`[copyedit] ${row.id} did not answer: ${error instanceof Error ? error.message : String(error)}`)
@@ -242,6 +251,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
           return { ok: false, sentence: `${row.label} stopped answering: run Copyedit again and it starts afresh.` }
         }
         if (!reply.ok) return reply
+        if (reply.asWritten !== undefined) return { ok: true, text, asWritten: reply.asWritten }
         whole += reply.text + part.gap
       }
       return { ok: true, text: copyeditPutBack(whole, held.kept) }
