@@ -1,16 +1,19 @@
+import type { CopyeditVoicePair } from './voice.js'
+
 export type CopyeditReply = { ok: true; text: string; asWritten?: string } | { ok: false; sentence: string }
+export type CopyeditSample = { text: string; capped: boolean }
 
 export interface CopyeditEngine {
-  rewrite(request: { text: string; signal: AbortSignal }): Promise<CopyeditReply>
+  rewrite(request: { text: string; signal: AbortSignal; voice?: readonly CopyeditVoicePair[] }): Promise<CopyeditReply>
   close(): Promise<void>
 }
 
 export interface CopyeditRecipe {
   path: string
   partWords: number
-  body(text: string): Record<string, unknown>
-  read(answer: unknown): string | undefined
-  settle(draft: string, sample: () => Promise<string>): Promise<CopyeditReply>
+  body(text: string, tokens: number, voice?: readonly CopyeditVoicePair[]): Record<string, unknown>
+  examples(voice: readonly CopyeditVoicePair[]): string
+  read(answer: unknown): CopyeditSample | undefined
 }
 
 export interface CopyeditEngineRow {

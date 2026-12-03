@@ -4,6 +4,8 @@ import type { ModelOption } from './modelOptions.js'
 import { catalogueEpoch } from '../roads/catalogueEpoch.js'
 import { readSignInLedger, signInLedgerEpoch, type SignInKind } from '../sign-in/account-ledger/signInLedger.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { hostEnv } from '../../platform/environment/hostEnv.js'
+import { keyInSharedVariable } from '../sign-in/credentials/credentialEnvSpellings.js'
 
 export type ComputedDefaultSource = 'sign-in' | 'fallthrough' | 'keyless'
 
@@ -336,9 +338,11 @@ function pickerRowFor(family: string, rows: ModelOption[] | null): LaneRowVerdic
 }
 
 function liveKeyless(): KeylessFact {
+  const { geminiPlanHeld } = require('../roads/gemini/geminiAccounts.js') as typeof import('../roads/gemini/geminiAccounts.js')
+  const { googleSignInOffWords } = require('../roads/gemini/googleSignIn.js') as typeof import('../roads/gemini/googleSignIn.js')
   return {
     setting: CHOOSE_A_MODEL_ID,
-    why: 'no provider is signed in yet — /logins signs one in, and its newest usable row becomes the default',
+    why: geminiPlanHeld() !== undefined ? googleSignInOffWords() : 'no provider is signed in yet — /logins signs one in, and its newest usable row becomes the default',
   }
 }
 
@@ -391,7 +395,7 @@ export function gatherComputedDefaultFacts(): ComputedDefaultFacts & { degraded:
   const providers = buildProviderSnapshot().providers
   const ledger = readSignInLedger()
   const credentials: CredentialFact[] = providerFamilyPresences(providers)
-    .filter(presence => presence.credentialed)
+    .filter(presence => presence.credentialed && (ledger[presence.id] !== undefined || !keyInSharedVariable(presence.id, hostEnv())))
     .map(presence => {
       const record = ledger[presence.id]
       return {

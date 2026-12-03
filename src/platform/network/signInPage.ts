@@ -13,12 +13,11 @@ export interface SignInNextStep {
 export interface SignInPageLook {
   band: string
   bandDeep: string
-  scheme: 'dark'
 }
 
 export interface SignInPageInput {
   roadKind: SignInRoadKind
-  look?: SignInPageLook | null
+  look: SignInPageLook | null
   providerName: string
   authorityName?: string
   accountLabel?: string
@@ -225,8 +224,8 @@ function factRows(input: SignInPageInput, provider: string): string {
   return rows + row('Terminal', shown(plain(input.terminalStatus, 120) || defaultTerminal(input.outcome)))
 }
 
-function styleFor(look: SignInPageLook | null | undefined): string {
-  if (look === undefined || look === null) return `${SIGN_IN_PAGE_DARK}\n${SIGN_IN_PAGE_LIGHT_SWITCH}\n${SIGN_IN_PAGE_STYLE_REST}`
+function styleFor(look: SignInPageLook | null): string {
+  if (look === null) return `${SIGN_IN_PAGE_DARK}\n${SIGN_IN_PAGE_LIGHT_SWITCH}\n${SIGN_IN_PAGE_STYLE_REST}`
   const band = [
     ...(HEX_COLOUR.test(look.band) ? [`--terra:${look.band}`] : []),
     ...(HEX_COLOUR.test(look.bandDeep) ? [`--claw:${look.bandDeep}`] : []),
@@ -244,7 +243,7 @@ export function renderSignInPage(input: SignInPageInput): SignInPageResponse {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="${input.look ? input.look.scheme : 'dark light'}">
+<meta name="color-scheme" content="${input.look === null ? 'dark light' : 'dark'}">
 <meta name="referrer" content="no-referrer">
 <title>${escaped(`${face.word} - ${provider} - Mercury`)}</title>
 <style>${styleFor(input.look)}</style>

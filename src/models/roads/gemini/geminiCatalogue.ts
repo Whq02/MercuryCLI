@@ -11,6 +11,7 @@ import { declaredRouteOf } from '../routeLaw.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import {
   geminiPlanFacts,
+  geminiPlanHeld,
   geminiSourceIdentity,
   maskGeminiSecrets,
   resolveGeminiAccount,
@@ -19,6 +20,7 @@ import {
   type GeminiSourceKind,
 } from './geminiAccounts.js'
 import { fetchGeminiPlanRoster, GeminiPlanHttpError, geminiPlanTierWords, type GeminiPlanRoster } from './geminiPlanAccess.js'
+import { googleSignInOffWords } from './googleSignIn.js'
 import { GEMINI_TIER_ROW, geminiRequestPin } from '../../facts/pins/geminiPins.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -372,6 +374,7 @@ export function geminiEffortVocabularyFor(
 
 export type GeminiDisabledWhy =
   | 'no-account'
+  | 'sign-in-off'
   | 'auth-invalid'
   | 'catalogue-pending'
   | 'catalogue-error'
@@ -532,6 +535,7 @@ function httpStatusIn(message: string): number | undefined {
 export function getGeminiAvailability(env: NodeJS.ProcessEnv = hostEnv()): GeminiAvailability {
   const account = resolveGeminiAccount(env)
   if (!account) {
+    if (geminiPlanHeld() !== undefined) return { state: 'disabled', why: 'sign-in-off', reason: googleSignInOffWords() }
     return {
       state: 'disabled',
       why: 'no-account',
@@ -608,7 +612,7 @@ export function geminiRowLabels(models: ReadonlyArray<Pick<GeminiLiveModel, 'id'
 export function getGeminiModelOptions(env: NodeJS.ProcessEnv = hostEnv()): ModelOption[] {
   const availability = getGeminiAvailability(env)
   if (availability.state === 'disabled') {
-    const signIn = availability.why === 'no-account' || availability.why === 'auth-invalid'
+    const signIn = availability.why === 'no-account' || availability.why === 'auth-invalid' || availability.why === 'sign-in-off'
     return [
       {
         value: GEMINI_CONNECT_OPTION_VALUE,
@@ -621,15 +625,19 @@ export function getGeminiModelOptions(env: NodeJS.ProcessEnv = hostEnv()): Model
               : availability.why === 'no-generate-models'
                 ? 'Gemini — no chat models served'
                 : 'Gemini — connecting…',
-        description: signIn
-          ? `${connectToBrowseReason('gemini')} (Sign in with Google, an API key, or your own OAuth client) — ↵ runs /logins`
-          : availability.why === 'traffic-off'
-            ? availability.reason
-            : `rows appear when the live catalogue lands (${availability.reason})${availability.why === 'catalogue-pending' ? ' — ↵ retries now' : ''}`,
+        description: availability.why === 'sign-in-off'
+          ? `${availability.reason} ↵ runs /logins`
+          : signIn
+            ? `${connectToBrowseReason('gemini')} (Sign in with Google, an API key, or your own OAuth client) — ↵ runs /logins`
+            : availability.why === 'traffic-off'
+              ? availability.reason
+              : `rows appear when the live catalogue lands (${availability.reason})${availability.why === 'catalogue-pending' ? ' — ↵ retries now' : ''}`,
         descriptionForModel:
-          availability.why === 'traffic-off'
-            ? `Catalogue traffic is switched off (${availability.reason}); no model-list request is made and the live-only Gemini list stays empty until it is re-enabled.`
-            : 'The Gemini group is not connected — no catalogue is fetched while signed out; the operator signs in with /logins and the model list then derives live from the Gemini models endpoint.',
+          availability.why === 'sign-in-off'
+            ? availability.reason
+            : availability.why === 'traffic-off'
+              ? `Catalogue traffic is switched off (${availability.reason}); no model-list request is made and the live-only Gemini list stays empty until it is re-enabled.`
+              : 'The Gemini group is not connected — no catalogue is fetched while signed out; the operator signs in with /logins and the model list then derives live from the Gemini models endpoint.',
         group: GEMINI_MODEL_GROUP,
       },
     ]

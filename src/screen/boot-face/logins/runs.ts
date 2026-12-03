@@ -154,13 +154,19 @@ export function startHandlesRunOf(ctx: LoginsFlowContext, leg: HandlesLegId): vo
   const devinLeg = leg === 'devin-browser' || leg === 'devin-headless';
   const legFamily = leg === 'openai-browser' ? 'openai' : leg === 'gemini-oauth' || leg === 'gemini-plan' ? 'gemini' : devinLeg ? 'devin' : 'openrouter';
   const onSettledAfterCancel = (): void => discloseLateSettle(lateSettleNotice(legFamily));
+  const planStart = leg === 'gemini-plan' ? beginGeminiPlanBrowserConnect({ onListenerIssue, onSettledAfterCancel }) : undefined;
+  if (planStart !== undefined && 'off' in planStart) {
+    setDraft('');
+    setFlow({ kind: 'receipt', receipt: planStart.off, ok: false });
+    return;
+  }
   const handles =
     leg === 'openai-browser'
       ? beginOpenaiBrowserConnect({ onListenerIssue, onSettledAfterCancel })
       : leg === 'gemini-oauth'
         ? beginGeminiBrowserConnect({ onListenerIssue, onSettledAfterCancel })
-        : leg === 'gemini-plan'
-          ? beginGeminiPlanBrowserConnect({ onListenerIssue, onSettledAfterCancel })
+        : planStart !== undefined
+          ? planStart.handles
           : devinLeg
             ? beginDevinConnect({ mode: leg === 'devin-browser' ? 'browser' : 'headless', onListenerIssue, onAuthorizeUrl, onSettledAfterCancel })
             : beginOpenrouterConnect({ mode: leg === 'openrouter-browser' ? 'browser' : 'headless', onListenerIssue, onAuthorizeUrl, onSettledAfterCancel });

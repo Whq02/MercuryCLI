@@ -1,7 +1,8 @@
 import { API_BILLING_TIER, CREDITS_UNREPORTED } from './shared.js'
 import type { ActiveSourceUsage, ActiveUsageReads, ProviderSessionSpend, UsageFigureView } from '../providerUsage.js'
 import { GEMINI_PLAN_USAGE_ABSENCE_NOTE, GEMINI_USAGE_ABSENCE_NOTE, geminiLimitWindow } from '../gemini/geminiUsageState.js'
-import { geminiPlanFacts, resolveGeminiAccount } from '../gemini/geminiAccounts.js'
+import { geminiPlanFacts, geminiPlanHeld, resolveGeminiAccount } from '../gemini/geminiAccounts.js'
+import { googleSignInOffWords } from '../gemini/googleSignIn.js'
 import { geminiPlanQuotaReadNote } from '../gemini/geminiPlanQuota.js'
 import { geminiPlanTierWords } from '../gemini/geminiPlanAccess.js'
 import { getCachedGeminiCatalogue } from '../gemini/geminiCatalogue.js'
@@ -34,7 +35,7 @@ export function geminiPlanUsageFigures(plan: NonNullable<ReturnType<typeof gemin
 export function geminiUsageView(provider: 'gemini', spend: ProviderSessionSpend, reads: ActiveUsageReads | undefined): ActiveSourceUsage {
   const account = reads?.geminiAccount ? reads.geminiAccount() : resolveGeminiAccount()
   if (!account) {
-    return { provider, sourceKind: 'none', label: 'Gemini usage', shape: 'none', windows: [], pools: [], spend, whyNot: 'not connected — /logins adds Gemini' }
+    return { provider, sourceKind: 'none', label: 'Gemini usage', shape: 'none', windows: [], pools: [], spend, whyNot: geminiPlanHeld() !== undefined ? googleSignInOffWords() : 'not connected — /logins adds Gemini' }
   }
   const limitedWindow = (reads?.geminiLimited ?? geminiLimitWindow)()
   const plan = account.kind === 'plan' ? geminiPlanFacts() : undefined

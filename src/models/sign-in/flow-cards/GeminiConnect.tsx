@@ -17,6 +17,7 @@ import {
   writeGeminiOauthClientConfig,
   type GeminiConnectHandles,
 } from '../../roads/gemini/geminiAccounts.js'
+import { googleSignInOffWords, googleSignInOn } from '../../roads/gemini/googleSignIn.js'
 import {
   GEMINI_CONNECT_CANCELLED_RECEIPT,
   GEMINI_CONNECT_STOPPED_RECEIPT,
@@ -209,9 +210,14 @@ export function GeminiConnect({
     }
     if (leg === 'guide' && step !== 6) return
     const plan = leg === 'plan'
-    const handles = plan
+    const start = plan
       ? beginGeminiPlanBrowserConnect({ onListenerIssue: message => setListenerNote(message) })
-      : beginGeminiBrowserConnect({ onListenerIssue: message => setListenerNote(message) })
+      : { handles: beginGeminiBrowserConnect({ onListenerIssue: message => setListenerNote(message) }) }
+    if ('off' in start) {
+      settle(start.off)
+      return
+    }
+    const handles = start.handles
     handlesRef.current = handles
     setAuthorizeUrl(handles.authorizeUrl || undefined)
     setPhase('waiting')
@@ -320,6 +326,10 @@ export function GeminiConnect({
               return
             }
             if (value === 'plan') {
+              if (!googleSignInOn()) {
+                settle(googleSignInOffWords())
+                return
+              }
               setPhase('starting')
               setAuthorizeUrl(undefined)
               setListenerNote(undefined)

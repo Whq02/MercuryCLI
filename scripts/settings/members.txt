@@ -15,6 +15,7 @@ prove-config-contention-refusal.ts
 prove-config-field-shape.ts
 prove-config-first-save-locked.ts
 prove-config-helper-model.ts
+prove-config-home-own-sources.ts
 prove-config-local-server.ts
 prove-config-mode-row.ts
 prove-config-patience.ts

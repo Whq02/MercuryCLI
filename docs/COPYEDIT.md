@@ -33,8 +33,8 @@ off. Escape leaves everything as it was. The engine you picked is remembered:
 the panel opens on it the next time, in any session.
 
 The typed forms do the same without the panel: `/copyedit use <engine>`,
-`/copyedit off` and `/copyedit status`. They also work in a run with no
-screen.
+`/copyedit off` and `/copyedit status`, and `/copyedit voice` sets a voice
+(below). They also work in a run with no screen.
 
 ## The engines
 
@@ -111,17 +111,62 @@ fewer times. With nothing to list it says how many of each it compared, or
 that it read none; it does not read meaning. The tool reads and writes no file
 of your project and does not ask for permission.
 
+Each piece gets up to four tries, and the first that passes every check is
+returned; a try that fails a check is never handed back. A try fails when:
+
+- a name, number, link or piece of code of the draft is missing, or a
+  command, a handle or a word with a digit in it is not there exactly as
+  written;
+- a name with a capital in the draft comes back only in lower case;
+- a sentence starts with a small letter, unless it starts with a command, a
+  file name or a word a sentence of the draft starts with;
+- a hyphen, a double hyphen or a dash stands between words where the draft
+  has none;
+- it is under 0.6 or over 1.4 times the draft's length in words, or the
+  engine stopped at its length limit;
+- it uses a praise word the draft does not, "powerful" or "seamless" for
+  instance;
+- it says "we", "us" or "our" where the draft does not;
+- a draft in the Latin alphabet comes back in another alphabet;
+- with a voice, it shares a run of five words with the voice's examples that
+  the draft does not have.
+
+When all four tries fail, the piece comes back as written, and the line beside
+it names the checks that failed and in how many tries.
+
 The names, links and code spans of the draft never reach the engine: each goes
 as a numbered placeholder such as `{1}` and is put back where the engine leaves
-it, and an answer that drops one is drawn once more. A draft that already holds
-a number in braces goes as written. A draft in the Latin alphabet whose answer
-comes back in another alphabet, Chinese or Russian for instance, is drawn
-again, at most four times in all. A piece that is 80% or more names, links and
-code is not sent at all: it comes back as written, and the line beside it says
-so in place of the check.
+it. A draft that already holds a number in braces goes as written. A piece
+that is 80% or more names, links and code is not sent at all: it comes back as
+written, and the line beside it says so in place of the check.
 
 A long piece is rewritten in parts of about 350 words, cut at sentence ends,
 and joined again with its paragraph breaks.
+
+## A voice
+
+A voice is a file of your own writing that the engine takes your manner from:
+pairs, each a bland version of a paragraph beside the same paragraph in your
+own words. `/copyedit voice <file>` sets it, `/copyedit voice off` clears it,
+and `/copyedit voice` says which one is set. It is remembered like the engine,
+for every session, and the panel says in one line which voice is set and how
+many examples it holds. Mercury ships no voice.
+
+The file is JSON with a `pairs` list. Each pair holds `bland` and one more
+text field with your own words, named as you like:
+
+```json
+{ "pairs": [{ "bland": "Users are able to configure the settings.", "words": "Change the settings to suit you." }] }
+```
+
+With a voice set, each pair goes before the piece as a worked example in the
+engine's own format: the instruction, the bland version, `### Rewritten:`,
+your words and three newlines. Then come the instruction, the piece and the
+separator. The request runs at temperature 0.6 rather than 1.0, and stops if
+the engine starts another example. When the examples leave too little of the
+engine's 4,096-token window for a piece and its answer, the call is refused
+with how many tokens to cut. A voice file that cannot be read stops every
+rewrite until it is fixed or cleared.
 
 ## Where the files live
 
@@ -165,6 +210,11 @@ proxy you have configured never sees the request. Before a draft is sent,
 Mercury checks that the server answering on that port is its own and serves
 the engine's file.
 
+Each part goes with the prompt and sampling the humanizer's own guide gives,
+with one change: an answer may run to twice the part's length in the engine's
+tokens, at least 32 and at most 2,048, where the guide sends 2,048 for every
+draft. An answer that reaches that length fails its try.
+
 It is stopped after ten minutes without a call and when the session ends; the
 next call starts it again. A server also ends by itself when the Mercury that
 started it dies, and one that was left behind is stopped the next time an
@@ -184,4 +234,8 @@ Each refusal is one sentence that says what to do:
   `winget install llama.cpp` on Windows).
 - The installed llama.cpp is older than the engine needs: the sentence gives
   the build found and the build needed; update it.
-- The engine answered nothing, or stopped answering: run it again.
+- The engine stopped answering: run it again.
+- The voice's file cannot be read: fix it, or clear it with
+  `/copyedit voice off`.
+- The voice's examples leave too little of the engine's window for the piece
+  and its answer: the sentence says how many tokens to cut from them.

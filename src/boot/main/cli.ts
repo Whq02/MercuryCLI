@@ -3,7 +3,7 @@ import { MERCURY_VERSION } from '../../platform/product/product.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { releaseLauncherAltHoldNow } from '../../screen/renderer/launcherAltHold.js'
 import { binaryName } from '../../platform/settings/config.js'
-import { getInitialSettings } from '../../platform/settings/settings.js'
+import { settingsEnvironmentValues } from '../../platform/environment/settingsEnv.js'
 import chalk from 'chalk'
 import { formatPrintsOutcomeRow, refusedOutcome } from '../../daemon/runner/refusalEnvelope.js'
 import { inspectSessionArgs as inspectRunArgs } from '../sessionArgs.js'
@@ -11,8 +11,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 export function applyMergedConfigEnv(): void {
-  const env = getInitialSettings().environment?.values ?? {}
-  for (const [key, value] of Object.entries(env)) {
+  for (const [key, value] of Object.entries(settingsEnvironmentValues())) {
     hostEnv()[key] = String(value)
   }
 }
