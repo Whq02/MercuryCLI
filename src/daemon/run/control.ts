@@ -125,6 +125,7 @@ export function controlServerDeps(state: DaemonRunState, { roster, handover, han
     }),
     signIns: opts => {
       const view = composeSignInView(opts)
+      if (opts.readOnly) return view
       if (opts?.refresh === true && state.roster !== null) {
         const told = relayToLongLivedRunners(state.roster, SESSION_VERBS.credentialsChanged.runner.name)
         for (const short of told) requestSessionFacts(short, state.roster, { immediate: true })
