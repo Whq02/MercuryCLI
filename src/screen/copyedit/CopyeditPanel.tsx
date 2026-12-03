@@ -187,7 +187,7 @@ export function CopyeditPanel({ onDone, io = {} }: { onDone: (words?: string) =>
                   ))}
                 </Text>
                 {on && !compact ? <Box paddingLeft={4}><Text color={SAND} wrap="truncate-end">{copyeditCard(facts, candidate)}</Text></Box> : null}
-                {on && !compact && copyeditMemoryHint(facts, candidate) !== undefined ? <Box paddingLeft={4}><Text color={SAND} wrap="truncate-end">{copyeditMemoryHint(facts, candidate)}</Text></Box> : null}
+                {on && !compact && copyeditMemoryHint(facts, candidate) !== undefined ? <Box paddingLeft={4}><Text color={SAND} wrap="wrap">{copyeditMemoryHint(facts, candidate)}</Text></Box> : null}
               </Box>
             </InteractiveRow>
           )
