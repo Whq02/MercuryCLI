@@ -23,7 +23,7 @@ export function rewarmAfterFirstLine(deps: ConcourseAdmitDeps, runnerId: string 
   const unheard = runnerId === undefined ? undefined : deps.roster()?.afterFirstLine?.(runnerId, rewarm)
 }
 
-export async function warmSeatAnswer({ req, deps, workspaceId, effectiveIsolation, kind, modelKey, modelDisplayName, kit, preset, retainedNote, runnerId, claimSessionId, claimEffort, claimPosture, snapshot, pidFields, claimed }: AdmitSeat & { runnerId: string; claimSessionId: string; claimEffort: string; claimPosture: ReturnType<typeof seatInitialPermissionMode>; snapshot: ReturnType<typeof resolveEffectiveSettingsSnapshot>; pidFields: ReturnType<typeof pidFieldsOf>; claimed: Extract<Awaited<ReturnType<NonNullable<ConcourseAdmitDeps['claimWarm']>>>, { claimed: true }> }): Promise<ConcourseAdmitResult> {
+export async function warmSeatAnswer({ req, deps, workspaceId, effectiveIsolation, kind, modelKey, modelSignOuts, modelDisplayName, kit, preset, retainedNote, runnerId, claimSessionId, claimEffort, claimPosture, snapshot, pidFields, claimed }: AdmitSeat & { runnerId: string; claimSessionId: string; claimEffort: string; claimPosture: ReturnType<typeof seatInitialPermissionMode>; snapshot: ReturnType<typeof resolveEffectiveSettingsSnapshot>; pidFields: ReturnType<typeof pidFieldsOf>; claimed: Extract<Awaited<ReturnType<NonNullable<ConcourseAdmitDeps['claimWarm']>>>, { claimed: true }> }): Promise<ConcourseAdmitResult> {
   const inspectedKind = inspectWorkspaceKind(workspaceId)
   let note = retainedNote
   if (inspectedKind.kind === 'plain-folder' && inspectedKind.gitCheckError !== undefined) {
@@ -40,6 +40,7 @@ export async function warmSeatAnswer({ req, deps, workspaceId, effectiveIsolatio
         workspaceId,
         isolation: effectiveIsolation,
         modelKey,
+        ...(modelSignOuts !== undefined ? { modelSignOuts } : {}),
         effort: claimEffort,
         ...(typeof req.agentName === 'string' && req.agentName.trim().length > 0
           ? { agentName: req.agentName.trim().slice(0, 24) }

@@ -31,9 +31,9 @@ import {
   type WeeklyPoolClaim,
 } from './anthropic/anthropicLimits.js'
 import { rateLimitWindowName } from './anthropic/rateLimitMessages.js'
-import { readSignInRecord, subscribeSignInEpoch, withdrawnSwitchAt } from '../sign-in/account-ledger/signInLedger.js'
+import { defaultPickCount, readSignInRecord, signOutCount, subscribeSignInEpoch, withdrawnSwitchAt } from '../sign-in/account-ledger/signInLedger.js'
 import { recordUsageObservations } from '../usage/usageHistory.js'
-import { PROVIDER_CREDENTIAL_ENV_VARS, keyInSharedVariable } from '../sign-in/credentials/credentialEnvSpellings.js'
+import { PROVIDER_CREDENTIAL_ENV_VARS, SHARED_CREDENTIAL_ENV_VARS, familyHasSharedVariable, keyInSharedVariable } from '../sign-in/credentials/credentialEnvSpellings.js'
 import { familyHoldsStoredKey } from '../sign-in/account-ledger/providerSecrets.js'
 import { configuredProviderKeyCommand } from './providerKeyCommand.js'
 import { credentialFingerprint } from '../sign-in/account-ledger/credentialIdentity.js'
@@ -279,6 +279,27 @@ export function signedInPresences(providers: ProviderSnapshot['providers'] = bui
 function userWordStands(family: string): boolean {
   const record = readSignInRecord(family)
   return (record?.kind === 'operator-switch' && record.at !== withdrawnSwitchAt(family)) || configuredProviderKeyCommand(family) !== undefined || familyHoldsStoredKey(family)
+}
+
+function signedOutSinceChoice(family: string, signOutsAtChoice: number, env: Record<string, string | undefined>): boolean {
+  return keyInSharedVariable(family, env) && signOutsAtChoice !== signOutCount(family) && !userWordStands(family)
+}
+
+export function choiceSignOuts(modelId: string): number | undefined {
+  const family = declaredRouteOf(modelId)
+  return family !== null && familyHasSharedVariable(family) ? signOutCount(family) : undefined
+}
+
+export function withdrawnChoiceFamily(modelId: string, signOutsAtChoice: number | undefined): string | undefined {
+  const family = declaredRouteOf(modelId)
+  return family !== null && signedOutSinceChoice(family, signOutsAtChoice ?? 0, hostEnv()) ? family : undefined
+}
+
+export function savedDefaultWithdrawn(setting: string): boolean {
+  const env = hostEnv()
+  if (!SHARED_CREDENTIAL_ENV_VARS.some(name => Boolean(env[name]?.trim()))) return false
+  const family = declaredRouteOf(setting)
+  return family !== null && signedOutSinceChoice(family, defaultPickCount(family), env)
 }
 
 export function namedOnlyFamilies(providers: ProviderSnapshot['providers'] = buildProviderSnapshot().providers): ReadonlySet<string> {

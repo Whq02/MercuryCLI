@@ -1,4 +1,4 @@
-import { saveSessionModel } from '../../../sessions/transcripts/sessionStorage.js'
+import { saveSessionModelChoice } from '../model.js'
 import { getEngineModel } from '../../../models/catalogue/engineModel.js'
 import { settleClearModel } from '../../switchboard/sessionReceipts.js'
 import { dirname } from 'node:path'
@@ -34,7 +34,7 @@ class BoundedUuidSet {
 function run(ports: RunnerPorts): BootMade<'settleClearBirth' | 'receivedUuids' | 'interruptOutcomes' | 'landAdvisorQuiet'> {
   const { agents, asks, commands, isConcourseWorker, live, messages, options } = ports
   live.activeModel = live.bootModel
-  saveSessionModel(live.activeModel ?? getEngineModel())
+  saveSessionModelChoice(live.activeModel ?? getEngineModel())
   const settleClearBirth = (): void => {
     try {
       const row = settleClearModel(dirname(getTranscriptPath()), String(getSessionId()), live.activeModel ?? getEngineModel())
