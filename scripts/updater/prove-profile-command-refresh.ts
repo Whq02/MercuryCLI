@@ -363,7 +363,7 @@ function runWindowsBytesScene(): void {
   process.argv[1] = activeBundle
   const out1 = reconcileManagedCommands(winRoots)
   const afterCmd2 = readFileSync(cmd2Path, 'utf8')
-  check('SUBMIT 493: marked old 6ce324b43d mercury2.cmd becomes exact current commandFiles bytes (+23 bytes chcp 65001 >nul 2>nul)', out1 !== null && afterCmd2 === exp2[0]!.text && Buffer.byteLength(afterCmd2) - Buffer.byteLength(staleCmd2) === 23, show([Buffer.byteLength(staleCmd2), Buffer.byteLength(afterCmd2)]))
+  check('SUBMIT 493: marked old 6ce324b43d mercury2.cmd becomes exact current commandFiles bytes (+51 bytes "%SystemRoot%\\System32\\chcp.com" 65001 >nul 2>nul)', out1 !== null && afterCmd2 === exp2[0]!.text && Buffer.byteLength(afterCmd2) - Buffer.byteLength(staleCmd2) === 51, show([Buffer.byteLength(staleCmd2), Buffer.byteLength(afterCmd2)]))
   check('marked stale Windows Git Bash mercury2 becomes exact current bytes with execute mode', readFileSync(sh2Path, 'utf8') === exp2[1]!.text && (statSync(sh2Path).mode & 0o777) === 0o755)
   check('marked stale Windows mercury2.ps1 (with BOM) becomes exact current bytes (BOM + CRLF + marker)', readFileSync(ps12Path, 'utf8') === exp2[2]!.text && readFileSync(ps12Path, 'utf8').startsWith('\uFEFF# mercury-managed-profile 2\r\n'))
 
