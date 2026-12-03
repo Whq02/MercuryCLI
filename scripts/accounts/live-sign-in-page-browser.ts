@@ -2,6 +2,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import '../lib/hermetic.ts'
 import puppeteer, { type Browser } from 'puppeteer-core'
 import { builtAuthLogin, startAnthropicStandIn } from '../lib/builtProduct.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
