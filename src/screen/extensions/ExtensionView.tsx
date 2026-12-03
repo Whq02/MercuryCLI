@@ -21,7 +21,7 @@ import { packFooter } from '../widgets/footerHint.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import { useOpenEventGate } from '../widgets/useOpenEventGate.js'
 import { charWord, resolveExtensionsBindings } from './bindings.js'
-import { trustWord } from './rowWords.js'
+import { switchWords, trustWord } from './rowWords.js'
 
 const KIND_LETTER: Record<SwitchKind, string> = {
   skills: 's',
@@ -227,8 +227,7 @@ export function ExtensionView({
             <Fact k="approved">
               {entry.record?.approval ? (
                 <Text color={tokens.textPrimary}>
-                  {entry.record.approval.at.slice(0, 10)} for {entry.record.approval.version} · switch:{' '}
-                  {entry.switchScope === 'project' ? 'this project' : entry.switchScope === 'everywhere' ? 'everywhere' : 'off'}
+                  {entry.record.approval.at.slice(0, 10)} for {entry.record.approval.version} · switch: {switchWords(entry)}
                   {entry.changedSinceApproval ? <Text color={tokens.warning}> · changed — re-approve</Text> : null}
                 </Text>
               ) : bundled ? (
@@ -253,7 +252,7 @@ export function ExtensionView({
               <Text color={tokens.textMuted}>  nothing — the manifest declares no contributions</Text>
             ) : (
               addLines.map((line, i) => {
-                const on = switches[line.kind]
+                const on = entry.switchedOn && switches[line.kind]
                 return (
                   <Box key={i} height={1} overflow="hidden">
                     <Box width={2} flexShrink={0}>

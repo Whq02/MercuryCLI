@@ -137,6 +137,10 @@ function isActiveByRecords(entry: RosterEntry): boolean {
   return entry.approved && entry.switchedOn && entry.blockedBy === null && entry.manifest !== null && !entry.changedSinceApproval
 }
 
+export function switchNow(entry: RosterEntry): RosterEntry['switchScope'] {
+  return entry.switchedOn ? entry.switchScope : 'off'
+}
+
 export function trustStateOf(entry: RosterEntry): TrustState {
   if (entry.blockedBy !== null) return 'blocked'
   if (entry.home === 'proposal') return 'found'

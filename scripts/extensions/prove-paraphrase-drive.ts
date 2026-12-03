@@ -121,6 +121,7 @@ const sentAt = (needle: string): number | undefined => records.find(record => re
 const moments = [
   ['ask', sentAt('~Do you want to proceed')],
   ['cardBeforeOn', sentAt('scribbr.co.uk')],
+  ['cardOff', records.filter(record => record.after === 'Second session answered' && record.sent !== undefined)[3]?.sent],
 ]
   .filter((moment): moment is [string, number] => moment[1] !== undefined)
   .map(([name, at]) => [name, at - t0 - 80] as const)
@@ -134,6 +135,7 @@ const screens = (JSON.parse(grab.stdout) as { screens: { rows: string[] }[] }).s
 const screenAt = (name: string): string => screens[moments.findIndex(([moment]) => moment === name)] ?? ''
 const askScreen = screenAt('ask')
 const cardBeforeOnScreen = screenAt('cardBeforeOn')
+const cardOffScreen = screenAt('cardOff')
 const lastScreen = screens.at(-1) ?? ''
 const flat = (screen: string): string => screen.replace(/[│╭╮╰╯─]/g, ' ').replace(/\s+/g, ' ')
 const requestWith = (words: string): { tools?: Array<{ name?: string }> } | undefined =>
@@ -181,6 +183,12 @@ check(
   flat(cardBeforeOnScreen).includes('/paraphrase:paraphrase') && !flat(cardBeforeOnScreen).includes('declares no contributions'),
   cardBeforeOnScreen,
   'the card reads a bundled extension that is not unpacked yet from the payload shipped with Mercury (shippedFilesOf in src/integrations/extensions/bundled/index.ts, read through contentFiles in src/integrations/extensions/load/contributions.ts by src/screen/extensions/ExtensionView.tsx)',
+)
+check(
+  'turned off again, its card says the switch is off and so is its skill',
+  flat(cardOffScreen).includes('switch: off') && /paraphrase:paraphrase off/.test(flat(cardOffScreen)),
+  cardOffScreen,
+  'the card spells the switch from whether it is on (switchWords in src/screen/extensions/rowWords.ts), and a kind reads on only while the extension is on',
 )
 const prefixOf = (body: unknown): string => JSON.stringify({ system: (body as { system?: unknown }).system, tools: (body as { tools?: unknown }).tools })
 if (second !== undefined && offTurn !== undefined) {
