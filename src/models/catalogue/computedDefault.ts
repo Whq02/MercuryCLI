@@ -4,6 +4,8 @@ import type { ModelOption } from './modelOptions.js'
 import { catalogueEpoch } from '../roads/catalogueEpoch.js'
 import { readSignInLedger, signInLedgerEpoch, type SignInKind } from '../sign-in/account-ledger/signInLedger.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { hostEnv } from '../../platform/environment/hostEnv.js'
+import { keyInSharedVariable } from '../sign-in/credentials/credentialEnvSpellings.js'
 
 export type ComputedDefaultSource = 'sign-in' | 'fallthrough' | 'keyless'
 
@@ -391,7 +393,7 @@ export function gatherComputedDefaultFacts(): ComputedDefaultFacts & { degraded:
   const providers = buildProviderSnapshot().providers
   const ledger = readSignInLedger()
   const credentials: CredentialFact[] = providerFamilyPresences(providers)
-    .filter(presence => presence.credentialed)
+    .filter(presence => presence.credentialed && (ledger[presence.id] !== undefined || !keyInSharedVariable(presence.id, hostEnv())))
     .map(presence => {
       const record = ledger[presence.id]
       return {

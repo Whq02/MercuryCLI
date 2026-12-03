@@ -13,8 +13,9 @@ delete process.env.MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION
 delete process.env.MERCURY_BARE
 const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
 enableConfigs()
-const { ALL_PROVIDER_CREDENTIAL_ENV_VARS: keys } = await import('../../src/models/sign-in/credentials/credentialEnvSpellings.ts')
+const { ALL_PROVIDER_CREDENTIAL_ENV_VARS: keys, SHARED_CREDENTIAL_ENV_VARS: shared } = await import('../../src/models/sign-in/credentials/credentialEnvSpellings.ts')
 for (const key of keys) process.env[key] = `fixture-${key}`
+const sharedOnly = JSON.stringify(Object.fromEntries(keys.filter(key => shared.includes(key)).map(key => [key, `fixture-${key}`])))
 const { startCommandHook } = await import('../../src/integrations/event-hooks/commandRunner.ts')
 const { connectToServer, clearServerCache } = await import('../../src/integrations/mcp/client.ts')
 const { setIsInteractive } = await import('../../src/boot/process-state/processState.ts')
@@ -34,10 +35,10 @@ const check = (name: string, passed: boolean, detail = '') => { console.log(`${p
 try {
   const hook = await startCommandHook({ name: 'fixture', command: `"${process.execPath}" "${script}" hook`, shell: 'bash', event: 'tool.before', index: 0, payloadJson: '{}', timeoutMs: 10_000, source: { kind: 'settings' }, cwd: home })
   const ended = await hook.result
-  check('headless hook runs without inherited provider credentials', ended.kind === 'exited' && ended.code === 0 && ended.stdout.trim() === '{}', 'the hook child env in startCommandHook (src/integrations/event-hooks/commandRunner.ts) must come from subprocessEnv({ stripProviderCredentials: true }), which deletes ALL_PROVIDER_CREDENTIAL_ENV_VARS (src/platform/processes/subprocessEnv.ts)')
+  check(`headless hook runs without Mercury's own provider keys and keeps the ones other tools read too (${shared.join(', ')}), as 1.1.2 did`, ended.kind === 'exited' && ended.code === 0 && ended.stdout.trim() === sharedOnly, `got ${ended.kind === 'exited' ? ended.stdout.trim() : ended.kind}; a name other tools read too belongs in SHARED_CREDENTIAL_ENV_VARS and CHILD_WITHHELD_CREDENTIAL_ENV_VARS in src/models/sign-in/credentials/credentialEnvSpellings.ts, which the hook's subprocessEnv({ stripProviderCredentials: true }) reads; otherwise `+ 'the hook child env in startCommandHook (src/integrations/event-hooks/commandRunner.ts) must come from subprocessEnv({ stripProviderCredentials: true }), which deletes ALL_PROVIDER_CREDENTIAL_ENV_VARS (src/platform/processes/subprocessEnv.ts)')
   const server = await connectToServer('env-fixture', config)
   assert.equal(server.type, 'connected', JSON.stringify(server))
-  check('MCP child receives no inherited provider credentials', readFileSync(join(home, 'mcp-env.json'), 'utf8') === '{}', 'the MCP stdio child env in src/integrations/mcp/client/transports.ts must come from subprocessEnv({ stripProviderCredentials: true }), which deletes ALL_PROVIDER_CREDENTIAL_ENV_VARS (src/platform/processes/subprocessEnv.ts)')
+  check(`an MCP stdio server receives none of Mercury's own provider keys and reads the ones other tools read too (${shared.join(', ')}), as 1.1.2 did`, readFileSync(join(home, 'mcp-env.json'), 'utf8') === sharedOnly, `got ${readFileSync(join(home, 'mcp-env.json'), 'utf8')}; a name other tools read too belongs in SHARED_CREDENTIAL_ENV_VARS and CHILD_WITHHELD_CREDENTIAL_ENV_VARS in src/models/sign-in/credentials/credentialEnvSpellings.ts, which the MCP child's subprocessEnv({ stripProviderCredentials: true }) reads; otherwise `+ 'the MCP stdio child env in src/integrations/mcp/client/transports.ts must come from subprocessEnv({ stripProviderCredentials: true }), which deletes ALL_PROVIDER_CREDENTIAL_ENV_VARS (src/platform/processes/subprocessEnv.ts)')
   const { BashTool } = await import('../../src/tools/shell/BashTool.tsx')
   const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
   const { runWithCwdOverride } = await import('../../src/platform/files/cwd.ts')

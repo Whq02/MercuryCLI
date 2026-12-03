@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod/v4'
@@ -169,6 +169,29 @@ try {
   await run(params(US))
   check('the US row sends the US inference profile id', last().model === 'us.amazon.ergo-1.0')
   check('Agent dispatch keeps the qualified id, and the family word picks the global row', (await resolveEngineDispatch(US))?.model === US && (await resolveEngineDispatch('bedrock'))?.model === GLOBAL)
+  const { computedDefault, resetComputedDefaultMemo } = await import('../../src/models/catalogue/computedDefault.ts')
+  const { resetProviderSnapshotMemo } = await import('../../src/models/roads/modelRegistry.ts')
+  const { switchDefaultProvider } = await import('../../src/models/facts/defaultProviderRung.ts')
+  const { signInRecordRestorer } = await import('../../src/models/sign-in/account-ledger/signInLedger.ts')
+  const decide = () => { resetProviderSnapshotMemo(); resetComputedDefaultMemo(); return computedDefault() }
+  const ambient = decide()
+  console.log(`  ${ambient.source}: ${ambient.why}`)
+  check('AWS_BEARER_TOKEN_BEDROCK alone, a variable other tools read too, makes no default: with no other sign-in the default is the keyless one, as in 1.1.2 - fix the default\'s candidates in gatherComputedDefaultFacts (src/models/catalogue/computedDefault.ts) or keyInSharedVariable and SHARED_CREDENTIAL_ENV_VARS (src/models/sign-in/credentials/credentialEnvSpellings.ts)', ambient.source === 'keyless' && ambient.provider === null && !ambient.considered.some(row => row.family === 'bedrock'))
+  const restoreLedger = signInRecordRestorer('bedrock')
+  switchDefaultProvider('bedrock')
+  const switched = decide()
+  restoreLedger()
+  check('/defaultprovider bedrock then makes Amazon Ergo the default', switched.provider === 'bedrock' && switched.setting === GLOBAL)
+  const { resetSettingsCache } = await import('../../src/platform/settings/settingsCache.ts')
+  const keyCommand = (command: string | null): void => { writeFileSync(join(proofHome, 'settings.json'), JSON.stringify(command === null ? {} : { credentials: { keyCommands: { bedrock: command } } })); resetSettingsCache() }
+  keyCommand('printf proof-key-bedrock-command-fixture-not-a-real-key')
+  const besideCommand = decide()
+  delete process.env.AWS_BEARER_TOKEN_BEDROCK
+  const commandAlone = decide()
+  process.env.AWS_BEARER_TOKEN_BEDROCK = bearer
+  keyCommand(null)
+  check('beside a key command the variable still makes no default, as the variable is the key a turn would be billed to', besideCommand.source === 'keyless' && !besideCommand.considered.some(row => row.family === 'bedrock'))
+  check('a key command alone makes Amazon Ergo the default, as any family\'s own key does', commandAlone.provider === 'bedrock')
   const known = (await knownModelsReference()).providers.find(row => row.provider === 'bedrock')
   check('the models resource carries both rows under the family word', known?.familyWord === 'bedrock' && known.models.map(row => row.id).join(',') === `${GLOBAL},${US}`)
 
@@ -212,6 +235,7 @@ try {
   check('an empty paste stores nothing', (await storeBedrockApiKeyLogin('   ')).stored === false && readStoredBedrockApiKey() === undefined)
   const login = await storeBedrockApiKeyLogin('  proof-key-bedrock-stored-fixture-not-a-real-key  ')
   console.log(`  ${login.receipt}`)
+  check('a stored key makes Amazon Ergo the default', decide().provider === 'bedrock')
   check('a pasted key is stored trimmed, and the receipt says it was not checked and names the Region', login.ok && login.stored && readStoredBedrockApiKey() === 'proof-key-bedrock-stored-fixture-not-a-real-key' && login.receipt.includes('not checked') && login.receipt.includes('us-west-2') && login.receipt.includes('MERCURY_BEDROCK_REGION') && !login.receipt.includes('proof-key'))
   bearer = 'proof-key-bedrock-stored-fixture-not-a-real-key'
   const stored = await run()
