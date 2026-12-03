@@ -312,6 +312,17 @@ try {
   console.log(`  ${envRefused}`)
   console.log(`  ${storedRefused}`)
   check('a refused key from the environment is named before /logins bedrock - fix authRemedy in src/models/roads/bedrock/bedrockCallModel.ts', envRefused.includes('Put a current key in AWS_BEARER_TOKEN_BEDROCK, which wins over a key stored with /logins bedrock, or set MERCURY_BEDROCK_REGION to the Region that issued it.'))
+  delete process.env.AWS_BEARER_TOKEN_BEDROCK
+  bearer = 'proof-key-bedrock-command-fixture-not-a-real-key'
+  keyCommand(`printf ${bearer}`)
+  mode = 'key'
+  const commandRefused = words(await run())
+  mode = 'text'
+  keyCommand(null)
+  bearer = 'proof-key-bedrock-wire-fixture-not-a-real-key'
+  process.env.AWS_BEARER_TOKEN_BEDROCK = bearer
+  console.log(`  ${commandRefused}`)
+  check('a refused key from a key command names credentials.keyCommands.bedrock first, since a stored key cannot win over the command - fix authRemedy in src/models/roads/bedrock/bedrockCallModel.ts', commandRefused.includes('Make credentials.keyCommands.bedrock print a current key, which wins over a key stored with /logins bedrock, or set MERCURY_BEDROCK_REGION to the Region that issued it.'))
   check('a refused stored key is sent to /logins bedrock first', storedRefused.includes('Store a current key with /logins bedrock or set AWS_BEARER_TOKEN_BEDROCK, or set MERCURY_BEDROCK_REGION to the Region that issued it.'))
   await refused('access', 'authentication_failed', 1, ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream', 'on the two Amazon Ergo inference profiles and the foundation model amazon.ergo-1.0 to that identity'])
   await refused('throttle', 'rate_limit', 2, ['quota', '32,000', 'set models["bedrock/global.amazon.ergo-1.0"].maxOutputTokens in settings below 32,000 (8,192 at least)', 'quota increase'])
