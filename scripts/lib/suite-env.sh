@@ -54,7 +54,7 @@ suite_env_guard() {
 }
 
 suite_home_physical() {
-  local path="$1" rest="" hops=0 link
+  local path="$1" rest="" hops=0 link up
   while [ -n "$path" ] && [ "$path" != / ]; do
     if [ -L "$path" ] && [ "$hops" -lt 40 ]; then
       link="$(readlink "$path")"
@@ -62,7 +62,9 @@ suite_home_physical() {
       case "$link" in /*) path="$link" ;; *) path="$(dirname "$path")/$link" ;; esac
     else
       rest="/$(basename "$path")$rest"
-      path="$(dirname "$path")"
+      up="$(dirname "$path")"
+      [ "$up" = "$path" ] && break
+      path="$up"
     fi
   done
   printf '%s\n' "${rest:-/}"
