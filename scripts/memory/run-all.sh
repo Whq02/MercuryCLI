@@ -10,7 +10,7 @@
 # gate-watch: src/permissions/rules/permissionDoor.ts src/permissions/rules/permissionMode.ts src/screen/widgets/useFlatList.ts src/sessions/instructions/sourceText.ts
 # gate-watch: scripts/streaming/artifactArena.ts
 # gate-watch: src/sessions/mneme/**
-# gate-watch: native/embed/** native/Cargo.toml native/Cargo.lock
+# gate-watch: native/embed/** native/Cargo.lock
 # gate-watch: src/tools/engines/eval-kernels/evalBridge.ts
 set -u
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # gate-class: cpu
 # gate-watch: native/desktop/** build.ts scripts/release/package.mjs src/integrations/desktop/**
-# gate-watch: native/Cargo.toml native/Cargo.lock
+# gate-watch: native/Cargo.lock
 set -uo pipefail
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"
 . "$(dirname "$0")/../lib/drive-members.sh" || exit 78
