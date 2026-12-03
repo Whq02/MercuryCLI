@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 import { proofHome } from '../lib/hermetic.ts'
+import { KEY, mountOffscreen, pinSourceRef, settle } from '../lib/settingsPopupHarness.ts'
 import { mock } from 'bun:test'
+import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect, createServer as createNetServer } from 'node:net'
@@ -8,12 +10,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createElement } from 'react'
 
+pinSourceRef()
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
 for (const name of ['GOOGLE_API_KEY', 'GEMINI_API_KEY', 'MERCURY_GEMINI_OAUTH_CLIENT_ID', 'MERCURY_GEMINI_OAUTH_CLIENT_SECRET', 'MERCURY_DISABLE_NONESSENTIAL_TRAFFIC', 'BROWSER']) delete process.env[name]
 
 let failures = 0
-const HINT = 'the switch and its one message are src/models/roads/gemini/googleSignIn.ts; the stored plan is read only through planOf and geminiPlanHeld, and the sign-in starts only through beginGeminiPlanBrowserConnect, in src/models/roads/gemini/geminiAccounts.ts; the refused turn is geminiCallModel in geminiCallModel.ts; the doors are startHandlesRunOf in src/screen/boot-face/logins/runs.ts and the plan leg of src/models/sign-in/flow-cards/GeminiConnect.tsx'
+const HINT = 'the switch and its one message are src/models/roads/gemini/googleSignIn.ts; the stored plan is read only through planOf and geminiPlanHeld, a held plan keeps its place in resolveGeminiAccount so no other credential answers for it, and the sign-in starts only through beginGeminiPlanBrowserConnect, in src/models/roads/gemini/geminiAccounts.ts; the refused turn is geminiCallModel in geminiCallModel.ts; the doors are startHandlesRunOf in src/screen/boot-face/logins/runs.ts and the plan leg of src/models/sign-in/flow-cards/GeminiConnect.tsx'
 function check(label: string, ok: boolean, detail = ''): void {
   if (!ok) failures++
   console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail}${detail ? ' — ' : ''}${HINT}`}`)
@@ -101,7 +104,7 @@ state.setOriginalCwd(PROJECT)
 state.setSessionTrustAccepted(true)
 state.setAllowedSettingSources(['userSettings', 'projectSettings', 'localSettings'])
 const { resetSettingsCache } = await import('../../src/platform/settings/settingsCache.ts')
-const { getEnabledSettingSources } = await import('../../src/platform/settings/settingSources.ts')
+const { getSettingsForSource } = await import('../../src/platform/settings/settings.ts')
 const settingsEnv = await import('../../src/platform/environment/settingsEnv.ts')
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
@@ -133,9 +136,9 @@ const slots = await import('../../src/models/roads/accountSlots.ts')
 const modelsReference = await import('../../src/integrations/resources/adapters/models.ts')
 const computedDefault = await import('../../src/models/catalogue/computedDefault.ts')
 const runs = await import('../../src/screen/boot-face/logins/runs.ts')
+const connectGuide = await import('../../src/models/sign-in/gemini-connect/geminiConnectGuide.ts')
 const { asSystemPrompt } = await import('../../src/engine/system-prompt/systemPromptType.ts')
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
-const { KEY, mountOffscreen, settle, waitFor } = await import('../lib/settingsPopupHarness.ts')
 const { GeminiConnect } = await import('../../src/models/sign-in/flow-cards/GeminiConnect.tsx')
 const { KeybindingSetup } = await import('../../src/screen/keys/KeybindingProviderSetup.tsx')
 const { AppStateProvider } = await import('../../src/screen/app-state/AppState.tsx')
@@ -174,11 +177,11 @@ async function listening(port: number): Promise<boolean> {
   })
 }
 type Start = ReturnType<typeof accounts.beginGeminiPlanBrowserConnect>
-const offOf = (start: Start): string | undefined => (start as { off?: string }).off
+const offOf = (start: Start): string | undefined => ('off' in start ? start.off : undefined)
 function stopStart(start: Start): void {
-  const handles = (start as { handles?: { cancel(reason?: string): void; result: Promise<unknown> } }).handles ?? (start as unknown as { cancel?(reason?: string): void; result?: Promise<unknown> })
-  handles.result?.catch(() => undefined)
-  handles.cancel?.('proof done')
+  if (!('handles' in start)) return
+  start.handles.result.catch(() => undefined)
+  start.handles.cancel('proof done')
 }
 async function logins(): Promise<{ flows: Array<Record<string, unknown>>; handles: unknown }> {
   const flows: Array<Record<string, unknown>> = []
@@ -196,7 +199,7 @@ async function logins(): Promise<{ flows: Array<Record<string, unknown>>; handle
   ctx.handlesRef.current?.cancel('proof done')
   return { flows, handles }
 }
-async function card(): Promise<{ results: unknown[]; screens: string[] }> {
+async function card(moves: string[] = []): Promise<{ results: unknown[]; screens: string[] }> {
   const results: unknown[] = []
   const board = await mountOffscreen(createElement(AppStateProvider, null,
     createElement(KeybindingSetup, null,
@@ -204,6 +207,10 @@ async function card(): Promise<{ results: unknown[]; screens: string[] }> {
         createElement(GeminiConnect, { onResult: (result: unknown) => results.push(result) })))), 110, 32)
   try {
     await settle(150)
+    for (const move of moves) {
+      board.push(move)
+      await settle(60)
+    }
     const screens: string[] = []
     board.push(KEY.enter)
     for (const until = Date.now() + 1500; results.length === 0 && Date.now() < until; await new Promise(resolve => setTimeout(resolve, 1))) {
@@ -214,6 +221,23 @@ async function card(): Promise<{ results: unknown[]; screens: string[] }> {
   } finally {
     board.unmount()
     await settle(60)
+  }
+}
+async function surfaces(): Promise<Record<string, string | undefined>> {
+  const availability = catalogue.getGeminiAvailability()
+  const row = catalogue.getGeminiModelOptions()[0]
+  const usage = providerUsage.usageForProvider('gemini')
+  const account = registry.buildProviderSnapshot().providers.find(p => p.id === 'gemini')?.description.account
+  const reference = await modelsReference.liveModelsReference({ engineModel: undefined }, { boundMs: 200 })
+  computedDefault.resetComputedDefaultMemo()
+  const chosen = computedDefault.computedDefault()
+  return {
+    'the picker heading: Gemini is not ready and its reason is': availability.state === 'disabled' ? availability.reason : j(availability),
+    'the picker row: ↵ runs /logins, and the row and the model both read': row?.value === catalogue.GEMINI_CONNECT_OPTION_VALUE && (row.description ?? '').startsWith(WORDS) ? row.descriptionForModel : j(row),
+    '/usage: no source, and the why is': usage.sourceKind === 'none' ? usage.whyNot : j({ sourceKind: usage.sourceKind, whyNot: usage.whyNot }),
+    'health: the Gemini auth row has no credential, and its account line is': account?.kind === 'none' ? account.label : j(account),
+    'mercury models: Gemini is among the families not signed in, and the line under them is': reference.notSignedIn.includes('Gemini') && modelsReference.liveModelsReferenceText(reference).includes(`\nGemini: ${WORDS}\n`) ? reference.googleSignInOff : j({ notSignedIn: reference.notSignedIn, googleSignInOff: reference.googleSignInOff }),
+    'the default-model choice: no provider, and the why is': chosen.provider === null ? chosen.why : j({ provider: chosen.provider, why: chosen.why }),
   }
 }
 
@@ -255,19 +279,7 @@ try {
   check('the doors opened no browser and sent nothing', opened.length === 0 && hits.length === doorStart, `${j(opened)} · ${where(hits.slice(doorStart))}`)
 
   console.log('── the picker, /usage, health and /accounts treat the road as not signed in and say why ──')
-  const availability = catalogue.getGeminiAvailability()
-  check('the picker heading: Gemini is not ready and its reason is the message', availability.state === 'disabled' && availability.reason === WORDS, j(availability))
-  const row = catalogue.getGeminiModelOptions()[0]
-  check('the picker row: ↵ runs /logins, and the row and the model both read the message', row?.value === catalogue.GEMINI_CONNECT_OPTION_VALUE && (row.description ?? '').startsWith(WORDS) && row.descriptionForModel === WORDS, j(row))
-  const usage = providerUsage.usageForProvider('gemini')
-  check('/usage: no source, and the why is the message', usage.sourceKind === 'none' && usage.whyNot === WORDS, j({ sourceKind: usage.sourceKind, whyNot: usage.whyNot }))
-  const provider = registry.buildProviderSnapshot().providers.find(p => p.id === 'gemini')
-  check('health: the Gemini auth row has no credential, and its account line is the message', provider?.description.account.kind === 'none' && provider.description.account.label === WORDS, j(provider?.description.account))
-  const reference = await modelsReference.liveModelsReference({ engineModel: undefined }, { boundMs: 200 })
-  check('mercury models: Gemini is among the families not signed in, and the next line says why', reference.notSignedIn.includes('Gemini') && reference.googleSignInOff === WORDS && modelsReference.liveModelsReferenceText(reference).includes(`\nGemini: ${WORDS}\n`), j({ notSignedIn: reference.notSignedIn, googleSignInOff: reference.googleSignInOff }))
-  computedDefault.resetComputedDefaultMemo()
-  const chosenDefault = computedDefault.computedDefault()
-  check('the default-model choice: no provider, and the why is the message', chosenDefault.provider === null && chosenDefault.why === WORDS, j({ provider: chosenDefault.provider, why: chosenDefault.why }))
+  for (const [surface, said] of Object.entries(await surfaces())) check(`${surface} the message`, said === WORDS, said ?? 'nothing')
   const planSlot = slots.deriveFamilySlotGroups().flatMap(group => group.slots).find(slot => slot.id === 'gemini:plan')
   check('/accounts and Logins keep the stored sign-in as a slot that is not signed in, not active, says why, and can be removed', planSlot !== undefined && !planSlot.signedIn && !planSlot.active && planSlot.expired !== true && planSlot.stateNote === WORDS && planSlot.removal.route === 'gemini-plan' && planSlot.signInEmail === 'plan@example.invalid', j(planSlot))
   check('the stored sign-in stays on disk byte for byte', readFileSync(AUTH_FILE, 'utf8') === STORED_BYTES)
@@ -291,9 +303,16 @@ try {
   check('nor through an environment value: a project\'s MERCURY_CONFIG_DIR leaves the config home where it was, so a settings.json it ships is never read as yours', process.env.MERCURY_CONFIG_DIR === proofHome && accounts.resolveGeminiAccount() === undefined && offOf(envDoor) === WORDS, `MERCURY_CONFIG_DIR ${process.env.MERCURY_CONFIG_DIR} · ${j(accounts.resolveGeminiAccount())} · settingsEnvironmentValues in src/platform/environment/settingsEnv.ts takes the config home only from the user, flag and policy sources`)
   stopStart(envDoor)
 
-  console.log('── the setting in the user\'s own local file, or the user\'s own file, turns it on ──')
-  settingsAt({ project: ON, local: ON })
-  check('settings.local.json turns it on: the stored sign-in is the Gemini source again', accounts.resolveGeminiAccount()?.kind === 'plan', `${j(accounts.resolveGeminiAccount())} · the setting sources this session reads: ${j(getEnabledSettingSources())}`)
+  console.log('── only the user\'s own settings.json turns it on ──')
+  spawnSync('git', ['init', '-q'], { cwd: PROJECT })
+  for (const tracked of [false, true]) {
+    settingsAt({ local: ON })
+    if (tracked) spawnSync('git', ['add', '-f', '.mercury/settings.local.json'], { cwd: PROJECT })
+    const isTracked = spawnSync('git', ['ls-files', '--error-unmatch', '.mercury/settings.local.json'], { cwd: PROJECT }).status === 0
+    const localDoor = accounts.beginGeminiPlanBrowserConnect({ loopbackPort: await freePort() })
+    check(`a project's settings.local.json that git ${tracked ? 'tracks' : 'does not track'} is read and leaves it off: not the source, the door answers the message`, isTracked === tracked && getSettingsForSource('localSettings')?.credentials?.googleSignInAtOwnRisk === true && accounts.resolveGeminiAccount() === undefined && offOf(localDoor) === WORDS, `tracked ${isTracked} · local ${j(getSettingsForSource('localSettings'))} · ${j(accounts.resolveGeminiAccount())} · ${j(localDoor)}`)
+    stopStart(localDoor)
+  }
   settingsAt({ user: ON })
   check('the user\'s own settings.json turns it on', accounts.resolveGeminiAccount()?.kind === 'plan', j(accounts.resolveGeminiAccount()))
   const onPort = await freePort()
@@ -310,21 +329,34 @@ try {
   const generate = onWire.find(hit => hit.path === '/v1internal:streamGenerateContent?alt=sse')
   check('with it on, a turn rides the stored sign-in as in 1.1.2: the refresh under Antigravity\'s client, the roster, the answer under Antigravity\'s User-Agent', onTurn.answered.join('').includes('OK from the plan fixture') && refresh?.form?.client_id === contract.ANTIGRAVITY_OAUTH_CLIENT_ID && refresh.form.refresh_token === '1//stored-plan-refresh' && onWire.some(hit => hit.path === '/v1internal:fetchAvailableModels') && generate?.headers['user-agent'] === contract.antigravityUserAgent() && generate.body?.project === 'project-fixture-123', `${j(onTurn)} · ${where(onWire)}`)
 
-  console.log('── with the setting off, the Gemini API key and the user\'s own OAuth client are untouched ──')
+  console.log('── with the setting off and the sign-in the preferred source, no other credential answers for it ──')
   settingsAt({})
   catalogue.__resetGeminiCatalogueForTest()
+  writeFileSync(AUTH_FILE, STORED_BYTES, { mode: 0o600 })
+  process.env.GEMINI_API_KEY = 'AIzaSyFixtureKeyForTheProofOnly0000000'
+  const heldStart = hits.length
+  const keyHeld = await turn('gemini-2.5-flash')
+  check('with GEMINI_API_KEY set, no Gemini account is resolved, and a turn on gemini-2.5-flash sends nothing and answers the message', accounts.resolveGeminiAccount() === undefined && keyHeld.refused[0] === REFUSED && keyHeld.answered.length === 0 && hits.length === heldStart, `${j(accounts.resolveGeminiAccount())} · ${j(keyHeld)} · ${where(hits.slice(heldStart))}`)
+  for (const [surface, said] of Object.entries(await surfaces())) check(`with GEMINI_API_KEY set, ${surface} the message`, said === WORDS, said ?? 'nothing')
   writeFileSync(AUTH_FILE, `${JSON.stringify({ version: 1, plan: STORED_PLAN, client: { clientId: 'own-client.apps.googleusercontent.com', clientSecret: 'own-client-secret' }, tokens: { accessToken: 'ya29.own-access', refreshToken: '1//own-refresh', accessTokenExpiresAtMs: 1 }, preferredSource: 'plan' }, null, 2)}\n`, { mode: 0o600 })
+  const clientHeld = await turn('gemini-2.5-flash')
+  check('with the own OAuth client signed in too, still no account is resolved, and the turn sends nothing and answers the message', accounts.resolveGeminiAccount() === undefined && clientHeld.refused[0] === REFUSED && clientHeld.answered.length === 0 && hits.length === heldStart, `${j(accounts.resolveGeminiAccount())} · ${j(clientHeld)} · ${where(hits.slice(heldStart))}`)
+  const rows = connectGuide.geminiConnectRows(connectGuide.liveGeminiConnectFacts()).map(row => row.label)
+  check('Logins offers the key and the own client as not active, ↵ makes either active, and the sign-in\'s row stays the one that answers the message', j(rows) === j([connectGuide.GEMINI_PLAN_ROW, 'API key — GEMINI_API_KEY in the environment, not active · ↵ makes it active', 'Google account — connected, not active · ↵ makes it active', 'Change the stored client id (step 5 again)']), j(rows))
+  check('the turns and the reads sent nothing', hits.length === heldStart, where(hits.slice(heldStart)))
+
+  console.log('── ↵ on the own client\'s row or the key\'s row in Logins is the user\'s ask to change source ──')
+  const ownPick = await card([KEY.down, KEY.down])
   const ownStart = hits.length
   const ownAccount = accounts.resolveGeminiAccount()
   const ownTokens = await accounts.currentGeminiTokens()
   const ownRefresh = hits.slice(ownStart).find(hit => hit.fixture === 'google' && hit.form?.grant_type === 'refresh_token')
-  check('the own OAuth client is the source and refreshes under its own client id', ownAccount?.kind === 'oauth' && ownTokens?.accessToken.startsWith('ya29.fixture-') === true && ownRefresh?.form?.client_id === 'own-client.apps.googleusercontent.com' && ownRefresh.form.refresh_token === '1//own-refresh' && planHits(ownStart).length === 0, `${j(ownAccount)} · ${where(hits.slice(ownStart))}`)
-  accounts.disconnectGeminiOauth()
-  process.env.GEMINI_API_KEY = 'AIzaSyFixtureKeyForTheProofOnly0000000'
+  check('↵ on the own client\'s row makes it the preferred source, and it refreshes under its own client id', j(ownPick.results.map(result => (result as { ok: boolean }).ok)) === j([true]) && accounts.readPreferredGeminiSource() === 'oauth' && ownAccount?.kind === 'oauth' && ownTokens?.accessToken.startsWith('ya29.fixture-') === true && ownRefresh?.form?.client_id === 'own-client.apps.googleusercontent.com' && ownRefresh.form.refresh_token === '1//own-refresh' && planHits(ownStart).length === 0, `${j(ownPick.results)} · ${j(ownAccount)} · ${where(hits.slice(ownStart))}`)
+  const keyPick = await card([KEY.down])
   const keyStart = hits.length
   const keyTurn = await turn('gemini-2.5-flash')
   const keyGenerate = hits.slice(keyStart).find(hit => hit.fixture === 'api' && hit.path.startsWith('/models/gemini-2.5-flash:streamGenerateContent'))
-  check('the Gemini API key is the source and a turn rides it to the API with the key', accounts.resolveGeminiAccount()?.kind === 'api-key' && keyTurn.answered.join('').includes('OK from the key fixture') && keyGenerate?.headers['x-goog-api-key'] === process.env.GEMINI_API_KEY && planHits(keyStart).length === 0, `${j(keyTurn)} · ${where(hits.slice(keyStart))}`)
+  check('↵ on the key\'s row makes it the preferred source, and a turn rides it to the API with the key', j(keyPick.results.map(result => (result as { ok: boolean }).ok)) === j([true]) && accounts.readPreferredGeminiSource() === 'api-key' && accounts.resolveGeminiAccount()?.kind === 'api-key' && keyTurn.answered.join('').includes('OK from the key fixture') && keyGenerate?.headers['x-goog-api-key'] === process.env.GEMINI_API_KEY && planHits(keyStart).length === 0, `${j(keyPick.results)} · ${j(keyTurn)} · ${where(hits.slice(keyStart))}`)
   const onlyPlanStart = hits.length
   const onlyPlan = await turn('google/claude-sonnet-4-6')
   check('beside the key, a model only the Google sign-in reaches is refused with the message before any request', onlyPlan.refused[0] === REFUSED && hits.length === onlyPlanStart, `${j(onlyPlan)} · ${where(hits.slice(onlyPlanStart))}`)

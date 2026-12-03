@@ -6,7 +6,7 @@ import { isSettingSourceEnabled } from '../../../platform/settings/settingSource
 const GOOGLE_SIGN_IN_SETTING = 'credentials.googleSignInAtOwnRisk'
 
 export function googleSignInOn(): boolean {
-  return (['userSettings', 'localSettings'] as const).some(source => getSettingsForSource(source)?.credentials?.googleSignInAtOwnRisk === true && isSettingSourceEnabled(source))
+  return getSettingsForSource('userSettings')?.credentials?.googleSignInAtOwnRisk === true && isSettingSourceEnabled('userSettings')
 }
 
 export function googleSignInOffWords(): string {
