@@ -267,9 +267,13 @@ export function providerFamilyPresences(
   })
 }
 
+export function presenceSignedIn(presence: ProviderFamilyPresence, env: Record<string, string | undefined> = hostEnv()): boolean {
+  return presence.credentialed && (!keyInSharedVariable(presence.id, env) || userWordStands(presence.id))
+}
+
 export function signedInPresences(providers: ProviderSnapshot['providers'] = buildProviderSnapshot().providers): ProviderFamilyPresence[] {
   const env = hostEnv()
-  return providerFamilyPresences(providers).filter(presence => presence.credentialed && (!keyInSharedVariable(presence.id, env) || userWordStands(presence.id)))
+  return providerFamilyPresences(providers).filter(presence => presenceSignedIn(presence, env))
 }
 
 function userWordStands(family: string): boolean {

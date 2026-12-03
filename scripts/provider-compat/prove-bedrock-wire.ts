@@ -193,6 +193,13 @@ try {
   const unsetKind = bedrockAccountKind()
   process.env.AWS_BEARER_TOKEN_BEDROCK = bearer
   check('the provider snapshot keys on the variable, so a key set mid-session is seen at once, as every other spelling is - fix credentialEnvNames in src/models/sign-in/account-ledger/providerSecrets.ts', unsetKind === 'none' && bedrockAccountKind() === 'api-key')
+  const { liveModelsReference } = await import('../../src/integrations/resources/adapters/models.ts')
+  const { composeSignInView } = await import('../../src/daemon/session-seat/signInView.ts')
+  const modelsPage = await liveModelsReference({ engineModel: undefined } as never)
+  const daemonRow = composeSignInView().families.find(row => row.family === 'bedrock')
+  console.log(`  mercury://models signed in: [${modelsPage.providers.map(row => row.provider).join(', ')}], not signed in: [${modelsPage.notSignedIn.join(', ')}] · the daemon's bedrock row: ${daemonRow?.why}`)
+  check('the variable alone is no sign-in in mercury://models either: Amazon Bedrock is listed as not signed in - fix liveModelsReference in src/integrations/resources/adapters/models.ts, which must ask presenceSignedIn in src/models/roads/providerUsage.ts', !modelsPage.providers.some(row => row.provider === 'bedrock') && modelsPage.notSignedIn.includes('Amazon Bedrock'))
+  check('and the daemon\'s sign-in view gives the true reason, not a read that missed it - fix composeSignInView in src/daemon/session-seat/signInView.ts, which must ask presenceSignedIn', daemonRow !== undefined && daemonRow.usable === false && String(daemonRow.why).includes('AWS_BEARER_TOKEN_BEDROCK') && !String(daemonRow.why).includes('did not enumerate'))
   const restoreLedger = signInRecordRestorer('bedrock')
   switchDefaultProvider('bedrock')
   const switched = decide()
