@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect, createServer as createNetServer } from 'node:net'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createElement } from 'react'
 
@@ -109,6 +109,8 @@ const settingsEnv = await import('../../src/platform/environment/settingsEnv.ts'
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
 const USER_SETTINGS = join(proofHome, 'settings.json')
+const { displayConfigHome } = await import('../../src/platform/environment/envUtils.ts')
+const SHOWN_SETTINGS = join(displayConfigHome(), 'settings.json')
 const PROJECT_SETTINGS = join(PROJECT, '.mercury', 'settings.json')
 const LOCAL_SETTINGS = join(PROJECT, '.mercury', 'settings.local.json')
 const ON = { credentials: { googleSignInAtOwnRisk: true } }
@@ -144,7 +146,7 @@ const { KeybindingSetup } = await import('../../src/screen/keys/KeybindingProvid
 const { AppStateProvider } = await import('../../src/screen/app-state/AppState.tsx')
 const { PopupCompactContext } = await import('../../src/screen/overlays/popupFormContext.ts')
 
-const WORDS = `Sign in with Google is off: Google's terms do not permit a third-party tool to use it. To turn it on at your own risk, set credentials.googleSignInAtOwnRisk to true in ${USER_SETTINGS}. A Gemini API key works today.`
+const WORDS = `Sign in with Google is off: Google's terms do not permit a third-party tool to use it. To turn it on at your own risk, set credentials.googleSignInAtOwnRisk to true in ${SHOWN_SETTINGS}. A Gemini API key works today.`
 const REFUSED = `API Error: ${WORDS}`
 const planHits = (from: number): Hit[] => hits.slice(from).filter(hit => hit.fixture === 'assist' || hit.fixture === 'manifest' || (hit.fixture === 'google' && hit.form?.client_id !== 'own-client.apps.googleusercontent.com'))
 const where = (list: Hit[]): string => list.map(hit => `${hit.fixture} ${hit.method} ${hit.path}`).join(' | ') || 'none'
@@ -267,7 +269,7 @@ try {
   const start = accounts.beginGeminiPlanBrowserConnect({ loopbackPort: port })
   await settle(80)
   const bound = await listening(port)
-  check('the sign-in answers the message instead of handles, and the message names the settings.json of the config home this Mercury runs with, not ~/.mercury', offOf(start) === WORDS && WORDS.includes(` in ${join(proofHome, 'settings.json')}. `), j(start))
+  check('the sign-in answers the message instead of handles, and the message names the settings.json of the config home this Mercury runs with, not ~/.mercury', offOf(start) === WORDS && WORDS.includes(` in ${SHOWN_SETTINGS}. `) && SHOWN_SETTINGS.replace(/^~/, homedir()) === USER_SETTINGS, j(start))
   check('no listener, no browser, no manifest read, no request', !bound && opened.length === 0 && hits.length === doorStart && !existsSync(CONTRACT_FILE), `listener ${bound} · browser ${j(opened)} · ${where(hits.slice(doorStart))} · contract file ${existsSync(CONTRACT_FILE)}`)
   stopStart(start)
   const loginsDoor = await logins()
