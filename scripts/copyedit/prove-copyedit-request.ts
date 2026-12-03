@@ -130,6 +130,16 @@ section('names, links and code are held back from the engine and come back in pl
   await session.closeCopyeditEngine()
 }
 
+section('an English draft that comes back in another script is sampled again')
+{
+  const russian = scriptedHost(proofHome, 'russian', [engineSide(DRAFT, 'Mercury — это терминальная среда для программистов: 187 наборов проверок, руководство здесь: https://example.test/docs/start.'), engineSide(DRAFT, CLEAN)])
+  session.__pinCopyeditForTest({ rows: [humanizer], host: { ...russian.io, bank, machine: MAC_48 }, idleMs: 60_000 })
+  session.turnCopyeditOn(humanizer.id)
+  const answered = await call(DRAFT)
+  check('the Russian answer was dropped and the English one returned', answered.text === CLEAN && russian.captured().filter(row => row.path !== undefined).length === 2, answered.text)
+  await session.closeCopyeditEngine()
+}
+
 section('a machine whose GPU cannot be read: the engine is left to place its layers')
 {
   const unread = scriptedHost(proofHome, 'unread', [engineSide(DRAFT, CLEAN)])
