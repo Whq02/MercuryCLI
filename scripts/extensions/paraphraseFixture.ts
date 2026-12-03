@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto'
 import http from 'node:http'
 import type { Browser, HTTPRequest, LaunchOptions, Page } from 'puppeteer-core'
 
-export type RecordedRequest = { at: number; method: string; host: string; path: string; type: string; carriesText: boolean; status?: number; failed?: string }
+export type RecordedRequest = { at: number; method: string; host: string; path: string; type: string; carriesText: boolean; unreadBody: boolean; status?: number; failed?: string }
 
 export function browserRecorder(marks: readonly string[], onPage: (page: Page) => void = () => undefined): { requests: RecordedRequest[]; launch: (options: LaunchOptions) => Promise<Browser> } {
   const started = Date.now()
@@ -13,7 +14,8 @@ export function browserRecorder(marks: readonly string[], onPage: (page: Page) =
       if (!URL.canParse(request.url())) return
       const url = new URL(request.url())
       if (!['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol)) return
-      const row: RecordedRequest = { at: Date.now() - started, method: request.method(), host: url.host, path: url.pathname, type: request.resourceType(), carriesText: carries(request.url()) || carries(request.postData() ?? '') }
+      const body = request.postData()
+      const row: RecordedRequest = { at: Date.now() - started, method: request.method(), host: url.host, path: url.pathname, type: request.resourceType(), carriesText: carries(request.url()) || carries(body ?? ''), unreadBody: request.hasPostData() && body === undefined }
       requests.push(row)
       rows.set(request, row)
     })
@@ -25,6 +27,18 @@ export function browserRecorder(marks: readonly string[], onPage: (page: Page) =
       const row = rows.get(request)
       if (row !== undefined) row.failed = request.failure()?.errorText ?? 'failed'
     })
+    void page.createCDPSession().then(async cdp => {
+      const sockets = new Map<string, URL>()
+      cdp.on('Network.webSocketCreated', ({ requestId, url }) => {
+        if (URL.canParse(url)) sockets.set(requestId, new URL(url))
+      })
+      cdp.on('Network.webSocketFrameSent', ({ requestId, response }) => {
+        const socket = sockets.get(requestId)
+        const payload = response.opcode === 2 ? Buffer.from(response.payloadData, 'base64').toString('utf8') : response.payloadData
+        requests.push({ at: Date.now() - started, method: 'SEND', host: socket?.host ?? '', path: socket?.pathname ?? '', type: 'websocket frame', carriesText: carries(payload), unreadBody: false })
+      })
+      await cdp.send('Network.enable')
+    }, () => undefined)
     onPage(page)
   }
   return {
@@ -82,6 +96,7 @@ function widgetHtml(opts: {
   beacon?: boolean
   analytics?: boolean
   noticeAfterText?: string
+  sideChannels?: boolean
 }): string {
   const includeWidget = opts.includeWidget ?? true
   const includeFluency = opts.includeFluency ?? true
@@ -186,6 +201,7 @@ function widgetHtml(opts: {
           if (!text) return;
           submit.disabled = true;
           ${opts.analytics === true ? "navigator.sendBeacon('/collect', 'seen'); new Image().src = '/pixel-drop?at=' + Date.now();" : ''}
+          ${opts.sideChannels === true ? "const socket = new WebSocket('ws://' + location.host + '/ws'); socket.onopen = () => socket.send(text); navigator.sendBeacon('/collect', new Blob([text], { type: 'application/octet-stream' }));" : ''}
           alertBox.hidden = true;
           alertBox.textContent = '';
           if (humanCheck) {
@@ -277,6 +293,11 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
     if (req.method === 'GET' && url.pathname === '/slow-paraphrase') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
       res.end(widgetHtml({ apiPath: '/api/paraphrase-slow', wordLimit, delayMs: 10 }))
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/socket-and-blob') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(widgetHtml({ wordLimit, sideChannels: true, delayMs: 400 }))
       return
     }
     if (req.method === 'GET' && url.pathname === '/analytics-fails') {
@@ -463,6 +484,12 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
     }
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
     res.end('not found')
+  })
+  server.on('upgrade', (req, socket) => {
+    const accept = createHash('sha1').update(`${req.headers['sec-websocket-key'] ?? ''}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')
+    socket.on('error', () => undefined)
+    socket.on('data', () => undefined)
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`)
   })
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)

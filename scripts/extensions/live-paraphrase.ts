@@ -83,6 +83,8 @@ finished = true
 const hosts: Record<string, number> = {}
 for (const seen of requests) hosts[seen.host] = (hosts[seen.host] ?? 0) + 1
 const textWentTo = [...new Set(requests.filter(seen => seen.carriesText).map(seen => seen.host))]
+const unreadBodies: Record<string, number> = {}
+for (const seen of requests) if (seen.unreadBody) unreadBodies[seen.host] = (unreadBodies[seen.host] ?? 0) + 1
 const cardNetwork = bundledMetadata.paraphrase?.manifest.needs?.network ?? []
 const offTheCard = textWentTo.filter(host => !cardNetwork.includes(host))
 console.log(JSON.stringify({
@@ -91,6 +93,9 @@ console.log(JSON.stringify({
   result,
   hosts,
   textWentTo,
+  searched: `the URL and the body postData() gives of every page request, and every WebSocket frame a page sent, for ${MARKS.join(', ')}`,
+  notSearched: ['bodies postData() does not give, such as a Blob, a stream or a large upload: counted by host in unreadBodies', 'compressed or encoded bodies, searched only as the bytes they were sent in', 'requests a service worker or another process makes'],
+  unreadBodies,
   cardNetwork,
   calls: requests.filter(seen => seen.type === 'xhr' || seen.type === 'fetch' || seen.method !== 'GET'),
   failed: requests.filter(seen => seen.failed !== undefined),
