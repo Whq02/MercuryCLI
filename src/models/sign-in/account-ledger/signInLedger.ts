@@ -161,11 +161,10 @@ function stampIn(file: SignInLedgerFile | null, name: string): number {
 export function recordSignOut(families: readonly string[], io?: SignInLedgerIo): boolean {
   const existing = readFile(io)
   const records = readSignInLedger(io)
-  const withdrawn = families.flatMap(family => normaliseFamily(family) ?? []).filter(name => records[name]?.kind === 'operator-switch' && records[name].at > stampIn(existing, name))
+  const withdrawn = families.flatMap(family => normaliseFamily(family) ?? []).filter(name => records[name]?.kind === 'operator-switch' && records[name].at !== stampIn(existing, name))
   if (withdrawn.length === 0) return false
   try {
-    const at = io?.now?.() ?? Date.now()
-    const signOuts: Record<string, unknown> = { ...stampsOf(existing), ...Object.fromEntries(withdrawn.map(name => [name, at])) }
+    const signOuts: Record<string, unknown> = { ...stampsOf(existing), ...Object.fromEntries(withdrawn.map(name => [name, records[name]!.at])) }
     durableAtomicPublishSync(ledgerPath(io), JSON.stringify({ ...(existing ?? {}), version: SIGN_IN_LEDGER_VERSION, signOuts }, null, 2) + '\n', { mode: 0o600 })
     return true
   } catch (error) {
@@ -174,7 +173,7 @@ export function recordSignOut(families: readonly string[], io?: SignInLedgerIo):
   }
 }
 
-export function signedOutAt(family: string, io?: SignInLedgerIo): number {
+export function withdrawnSwitchAt(family: string, io?: SignInLedgerIo): number {
   const name = normaliseFamily(family)
   return name === undefined ? 0 : stampIn(readFile(io), name)
 }

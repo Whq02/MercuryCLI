@@ -31,7 +31,7 @@ import {
   type WeeklyPoolClaim,
 } from './anthropic/anthropicLimits.js'
 import { rateLimitWindowName } from './anthropic/rateLimitMessages.js'
-import { readSignInRecord, signedOutAt, subscribeSignInEpoch } from '../sign-in/account-ledger/signInLedger.js'
+import { readSignInRecord, subscribeSignInEpoch, withdrawnSwitchAt } from '../sign-in/account-ledger/signInLedger.js'
 import { recordUsageObservations } from '../usage/usageHistory.js'
 import { PROVIDER_CREDENTIAL_ENV_VARS, keyInSharedVariable } from '../sign-in/credentials/credentialEnvSpellings.js'
 import { familyHoldsStoredKey } from '../sign-in/account-ledger/providerSecrets.js'
@@ -278,7 +278,7 @@ export function signedInPresences(providers: ProviderSnapshot['providers'] = bui
 
 function userWordStands(family: string): boolean {
   const record = readSignInRecord(family)
-  return (record?.kind === 'operator-switch' && record.at > signedOutAt(family)) || configuredProviderKeyCommand(family) !== undefined || familyHoldsStoredKey(family)
+  return (record?.kind === 'operator-switch' && record.at !== withdrawnSwitchAt(family)) || configuredProviderKeyCommand(family) !== undefined || familyHoldsStoredKey(family)
 }
 
 export function namedOnlyFamilies(providers: ProviderSnapshot['providers'] = buildProviderSnapshot().providers): ReadonlySet<string> {

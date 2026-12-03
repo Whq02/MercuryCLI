@@ -206,7 +206,7 @@ try {
   check('in a session, /defaultprovider bedrock with only the variable set makes Amazon Ergo the default', switched.result.status === 0 && switchReceipt.includes('Default provider set to Amazon Bedrock — default model now bedrock/global.amazon.ergo-1.0'), `${switched.result.stderr.slice(-400)} ${excerpt(switched.marks.get('receipt') ?? '')}`)
   await built('switch-logout', ['auth', 'logout'], {}, switchHome)
   const afterSwitchLogout = await headless('after-switch-logout', { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, [], switchHome)
-  check('and after mercury auth logout that switch no longer stands: the run asks for a model and sends nothing', afterSwitchLogout.code !== 0 && afterSwitchLogout.said.includes('choose a model') && afterSwitchLogout.hits.length === 0, `${afterSwitchLogout.said.slice(-600)} · userWordStands in src/models/roads/providerUsage.ts, signedOutAt and recordSignOut in src/models/sign-in/account-ledger/signInLedger.ts`)
+  check('and after mercury auth logout that switch no longer stands: the run asks for a model and sends nothing', afterSwitchLogout.code !== 0 && afterSwitchLogout.said.includes('choose a model') && afterSwitchLogout.hits.length === 0, `${afterSwitchLogout.said.slice(-600)} · userWordStands in src/models/roads/providerUsage.ts, withdrawnSwitchAt and recordSignOut in src/models/sign-in/account-ledger/signInLedger.ts`)
   const statedHome = join(ROOT, 'run-stated-output')
   mkdirSync(statedHome, { recursive: true })
   writeFileSync(join(statedHome, 'settings.json'), JSON.stringify({ models: { [GLOBAL]: { maxOutputTokens: 16_000 } } }))
