@@ -149,25 +149,34 @@ export function signInRecordRestorer(family: string, io?: SignInLedgerIo): () =>
   }
 }
 
-export function recordSignOut(families: readonly string[], io?: SignInLedgerIo): void {
-  const names = families.flatMap(family => normaliseFamily(family) ?? [])
-  if (names.length === 0) return
+function stampsOf(file: SignInLedgerFile | null): Record<string, unknown> {
+  return typeof file?.signOuts === 'object' && file.signOuts !== null ? file.signOuts : {}
+}
+
+function stampIn(file: SignInLedgerFile | null, name: string): number {
+  const at = stampsOf(file)[name]
+  return typeof at === 'number' && Number.isFinite(at) ? at : 0
+}
+
+export function recordSignOut(families: readonly string[], io?: SignInLedgerIo): boolean {
+  const existing = readFile(io)
+  const records = readSignInLedger(io)
+  const withdrawn = families.flatMap(family => normaliseFamily(family) ?? []).filter(name => records[name]?.kind === 'operator-switch' && records[name].at > stampIn(existing, name))
+  if (withdrawn.length === 0) return false
   try {
-    const existing = readFile(io)
-    const kept = existing !== null && typeof existing.signOuts === 'object' && existing.signOuts !== null ? existing.signOuts : {}
     const at = io?.now?.() ?? Date.now()
-    const signOuts: Record<string, unknown> = { ...kept, ...Object.fromEntries(names.map(name => [name, at])) }
+    const signOuts: Record<string, unknown> = { ...stampsOf(existing), ...Object.fromEntries(withdrawn.map(name => [name, at])) }
     durableAtomicPublishSync(ledgerPath(io), JSON.stringify({ ...(existing ?? {}), version: SIGN_IN_LEDGER_VERSION, signOuts }, null, 2) + '\n', { mode: 0o600 })
-    bumpEpoch()
+    return true
   } catch (error) {
-    logForDebugging(`[accounts] the sign-out of ${names.join(', ')} could not be recorded in the sign-in ledger, so an earlier /defaultprovider switch still stands: ${errorMessage(error)}`, { level: 'warn' })
+    logForDebugging(`[accounts] the sign-out of ${withdrawn.join(', ')} could not be recorded in the sign-in ledger, so an earlier /defaultprovider switch still stands: ${errorMessage(error)}`, { level: 'warn' })
+    return false
   }
 }
 
 export function signedOutAt(family: string, io?: SignInLedgerIo): number {
   const name = normaliseFamily(family)
-  const at = name === undefined ? undefined : readFile(io)?.signOuts?.[name]
-  return typeof at === 'number' && Number.isFinite(at) ? at : 0
+  return name === undefined ? 0 : stampIn(readFile(io), name)
 }
 
 export function recordSignIn(family: string, kind: SignInKind, io?: SignInLedgerIo): boolean {

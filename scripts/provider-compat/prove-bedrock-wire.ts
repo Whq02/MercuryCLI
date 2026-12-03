@@ -175,7 +175,7 @@ try {
   const { computedDefault, resetComputedDefaultMemo } = await import('../../src/models/catalogue/computedDefault.ts')
   const { resetProviderSnapshotMemo } = await import('../../src/models/roads/modelRegistry.ts')
   const { switchDefaultProvider } = await import('../../src/models/facts/defaultProviderRung.ts')
-  const { signInRecordRestorer } = await import('../../src/models/sign-in/account-ledger/signInLedger.ts')
+  const { signInRecordRestorer, signInLedgerEpoch } = await import('../../src/models/sign-in/account-ledger/signInLedger.ts')
   const decide = () => { resetProviderSnapshotMemo(); resetComputedDefaultMemo(); return computedDefault() }
   const ambient = decide()
   console.log(`  ${ambient.source}: ${ambient.why}`)
@@ -248,13 +248,19 @@ try {
   await tick()
   switchDefaultProvider('bedrock')
   await tick()
+  const beforeEnvRow = signInLedgerEpoch()
   const envRowSaid = executeSlotRemoval(bedrockSlot('env')).note
+  const envRowMoves = signInLedgerEpoch() - beforeEnvRow
   const afterEnvRow = decide()
+  const beforeSecondEnvRow = signInLedgerEpoch()
+  executeSlotRemoval(bedrockSlot('env'))
+  const secondEnvRowMoves = signInLedgerEpoch() - beforeSecondEnvRow
   restoreDoors()
   console.log(`  mercury auth logout bedrock with nothing stored: ${verbSaid} -> ${afterVerb.source}`)
   console.log(`  the environment row removed: ${envRowSaid} -> ${afterEnvRow.source}`)
   check('mercury auth logout bedrock with only the variable keeps its words and still withdraws the earlier switch - fix providerAuthLogout in src/commands/verbs/providerAuth.ts, which must stamp the sign-out', verbSaid.includes('unset it in your shell') && afterVerb.source === 'keyless')
   check('the environment row removed in Logins keeps its words and still withdraws the earlier switch - fix the env branch of routeSlotRemoval in src/models/roads/account-slots/removal.ts, which must stamp the sign-out', envRowSaid.includes('unset it in your shell') && afterEnvRow.source === 'keyless')
+  check('that withdrawal is one move, announced once, and the same removal with no switch left to withdraw announces nothing - fix recordSignOut in src/models/sign-in/account-ledger/signInLedger.ts, which writes only a switch it withdraws, and the env branch of routeSlotRemoval, which announces it', envRowMoves === 1 && secondEnvRowMoves === 0, JSON.stringify({ envRowMoves, secondEnvRowMoves }))
   delete process.env.AWS_BEARER_TOKEN_BEDROCK
   process.env.DEEPSEEK_API_KEY = 'proof-key-deepseek-env-fixture-not-a-real-key'
   process.env.GROQ_API_KEY = 'proof-key-groq-env-fixture-not-a-real-key'
@@ -357,7 +363,9 @@ try {
   const restoreStoredSwitch = signInRecordRestorer('bedrock')
   switchDefaultProvider('bedrock')
   await tick()
+  const beforeRemoval = signInLedgerEpoch()
   executeSlotRemoval(deriveFamilySlotGroups().flatMap(group => group.slots).find(slot => slot.family === 'bedrock' && slot.removal.route === 'bedrock-stored-key')!)
+  const removalMoves = signInLedgerEpoch() - beforeRemoval
   const afterRemoval = decide()
   await tick()
   switchDefaultProvider('bedrock')
@@ -365,6 +373,7 @@ try {
   restoreStoredSwitch()
   console.log(`  /defaultprovider bedrock, then the stored key removed in Logins: ${afterRemoval.source}`)
   check('the same with the stored key removed in Logins in place of /logout: the earlier switch no longer stands, and one made after it does', readStoredBedrockApiKey() === undefined && afterRemoval.source === 'keyless' && afterRemovalAgain.provider === 'bedrock')
+  check('one removal is one move: the stamp rides the store\'s own announcement, so the epoch moved once - fix recordSignOut in src/models/sign-in/account-ledger/signInLedger.ts, which must not announce on its own, and afterCredentialLeft in src/models/roads/account-slots/removal.ts', removalMoves === 1, `the epoch moved ${removalMoves} times`)
   await storeBedrockApiKeyLogin('proof-key-bedrock-stored-fixture-not-a-real-key')
 
   console.log('\nAmazon\'s refusals as sentences')
