@@ -496,6 +496,7 @@ src/daemon/control/handshake.ts	resetHandoverAsksForTesting	reset-export
 src/daemon/control/handshake.ts	subscribers	process	module	process-wide listener set subscribed to daemon handshake changes
 src/daemon/control/otherBuilds.ts	BUNDLE_AT_LOAD	process	module	Identity of the running bundle captured when the module loads
 src/daemon/control/ownedDaemon.ts	envKeptAuthAtSpawn	process	module	process-wide latch recording whether the owned daemon inherited env auth vars at spawn
+src/daemon/control/ownedDaemon.ts	extensionsPokeArmed	process	module	one-shot process guard subscribing to extension reloads to poke the daemon
 src/daemon/control/ownedDaemon.ts	freshSigninRestartAsked	process	module	process-wide latch preventing duplicate post-signin daemon restart asks
 src/daemon/control/ownedDaemon.ts	ownedSpawnLabelThisProcess	process	module	process-wide label of the owned daemon spawned by this client process
 src/daemon/control/ownedDaemon.ts	ownerPipeEnds	process	module	process-wide set of open owner-pipe sockets to auto-started daemon children, deleted on close
@@ -1257,6 +1258,8 @@ src/integrations/extensions/boot.ts	bootPromise	process	module	single-flight pro
 src/integrations/extensions/boot.ts	lastSnapshot	process	module	last serialized extension settings snapshot for settingsChangeDetector subscriber
 src/integrations/extensions/boot.ts	pending	process	module	process-wide flag noting extension settings changed since last reload
 src/integrations/extensions/boot.ts	pendingListeners	process	module	UI subscriber Set for pending extension reload state, bounded by caller unsubscribe
+src/integrations/extensions/boot.ts	reloadedCommands	process	module	process-wide commands read after the last extension reload, with its version
+src/integrations/extensions/boot.ts	reloadedListeners	process	module	subscriber Set for finished extension reloads, bounded by caller unsubscribe
 src/integrations/extensions/boot.ts	subscribed	process	module	one-time guard for installing settingsChangeDetector subscription
 src/integrations/extensions/bundled/content.generated.ts	bundledMetadata	process	module	Load-time table with no local writer
 src/integrations/extensions/bundled/content.generated.ts	bundledPayloads	process	module	Load-time table with no local writer
