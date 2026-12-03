@@ -346,6 +346,16 @@ for (const road of roads) {
     road.forget()
   }
 
+  {
+    const closing = await road.begin()
+    const hop = await networkFetch(genuine(closing, 'closing-code'), { redirect: 'manual' })
+    const ended = await until(() => closing.outcome.said !== 'waiting')
+    closing.cancel()
+    const page = await visitAsTab(new URL(hop.headers.get('location') ?? '/done', closing.callback).href)
+    check('a cancel that comes after the sign-in ended, as every sign-in card sends when it closes, keeps the last page for the tab that has not read it yet', hop.status === 303 && ended && closing.outcome.said === 'signed in' && page.status === 200 && titleOf(page) === `Connected - ${road.name} - Mercury` && (await gone(closing)), `${hop.status} | ${closing.outcome.said} | then ${page.status} ${titleOf(page)}`)
+    road.forget()
+  }
+
   if (road.fixedPort === true) {
     const cancelled = await road.begin()
     const port = new URL(cancelled.callback).port
