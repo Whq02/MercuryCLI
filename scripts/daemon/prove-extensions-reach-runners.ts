@@ -280,6 +280,33 @@ try {
     toolNames('gamma four'),
     'a turn waits for a reload still applying before it assembles its tools (serializeMcpChange before assembleTools in src/daemon/runner/runnerTurn.ts)',
   )
+  const busy = (sid: string): boolean | undefined => {
+    try {
+      return (JSON.parse(readFileSync(join(daemonDir, 'session-facts', `${sid}.json`), 'utf8')) as { busy?: boolean }).busy
+    } catch {
+      return undefined
+    }
+  }
+  switchGamma(false)
+  await poke()
+  await sleep(2_000)
+  writeFileSync(holdFile, '')
+  switchGamma(true)
+  await poke()
+  await say(gamma, 'gamma five', sidG)
+  const waiting = await until(() => busy(sidG) === true, 10_000)
+  await sleep(500)
+  const interruptedAt = Date.now()
+  await daemonControlRpc({ op: 'sessionControl', action: 'interrupt', sessionId: sidG, by: 'operator' } as never, { timeoutMs: 10_000 })
+  const ended = await until(() => busy(sidG) === false, 5_000)
+  const endedIn = Date.now() - interruptedAt
+  rmSync(holdFile, { force: true })
+  check(
+    'Escape while a turn waits for a reload still dialling an extension server ends that turn at once, and nothing is sent',
+    waiting && ended && endedIn <= 2_000 && requestsWith('gamma five').length === 0,
+    JSON.stringify({ waiting, ended, endedIn, requests: requestsWith('gamma five').length }),
+    "the wait at a turn's start ends with the turn's abort signal (the serializeMcpChange wait in runWithWorkload, src/daemon/runner/runnerTurn.ts)",
+  )
 } finally {
   await daemonControlRpc({ op: 'shutdown', reapWorkers: true } as never, { timeoutMs: 8_000 }).catch(() => undefined)
   await sleep(500)
