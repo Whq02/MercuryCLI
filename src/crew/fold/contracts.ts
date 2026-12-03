@@ -1,3 +1,4 @@
+import { basename } from 'node:path'
 import type { LeaseHolder } from '../leases/door.js'
 import type { MergeVerdictFact } from '../payloads/observed.js'
 import type { ObservedPayload } from '../payloads/contracts.js'
@@ -29,6 +30,7 @@ const LANE_BRANCH_PREFIX = 'mercury/lane/'
 export const FOLD_STORE_FOLDER = 'mercury-fold'
 export const FOLD_STORE_FILE = 'queue.sqlite'
 export const DEFAULT_VERIFY_LIMIT_MS = 30 * 60 * 1000
+export const FOREIGN_RECORD_WORDS = "This queue row names a worktree, file or commit that is not this repository's own, so nothing it names was touched; it is set aside."
 
 export type FoldRequest = {
   worktreePath: string
@@ -95,4 +97,8 @@ export type QueueRow = {
 
 export function laneBranchOf(laneId: string): string {
   return `${LANE_BRANCH_PREFIX}${laneId}`
+}
+
+export function laneIdOf(worktreePath: string): string {
+  return basename(worktreePath)
 }

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { copyFile, mkdtemp, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { getErrnoCode } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -216,6 +217,10 @@ export async function keepRef(cwd: string, ref: string, to: string, why: string)
 
 export async function dropRef(cwd: string, ref: string, from: string): Promise<boolean> {
   return (await git(cwd, ['update-ref', '-d', ref, from])).code === 0
+}
+
+export async function worktreeRoots(cwd: string): Promise<string[]> {
+  return parseWorktreeList(await gitSaid(cwd, ['worktree', 'list', '--porcelain'])).map(worktree => worktree.path)
 }
 
 export async function checkoutOfBranch(cwd: string, branch: string): Promise<string | null> {
@@ -456,36 +461,36 @@ export async function treeWithResolutions(cwd: string, commonDir: string, tree: 
   }
 }
 
-const quietHooks = (commonDir: string): string[] => ['-c', `core.hooksPath=${join(commonDir, FOLD_STORE_FOLDER, 'no-hooks')}`]
+const quietHooks = (): string[] => ['-c', `core.hooksPath=${join(getMercuryHome(), FOLD_STORE_FOLDER, 'no-hooks')}`]
 
 export async function placeAt(facts: WorktreeFacts, commit: string): Promise<void> {
-  await gitSaid(facts.root, [...quietHooks(facts.commonDir), 'checkout', '--quiet', '--force', '--detach', commit])
+  await gitSaid(facts.root, [...quietHooks(), 'checkout', '--quiet', '--force', '--detach', commit])
 }
 
 export async function placeOnBranch(facts: WorktreeFacts, branch: string, commit: string): Promise<void> {
-  await gitSaid(facts.root, [...quietHooks(facts.commonDir), 'checkout', '--quiet', '--force', '-B', branch, commit])
+  await gitSaid(facts.root, [...quietHooks(), 'checkout', '--quiet', '--force', '-B', branch, commit])
 }
 
 export async function putBack(facts: WorktreeFacts, whole: string, head: { branch: string } | { commit: string }): Promise<void> {
-  await gitSaid(facts.root, [...quietHooks(facts.commonDir), 'read-tree', '--reset', '-u', whole])
+  await gitSaid(facts.root, [...quietHooks(), 'read-tree', '--reset', '-u', whole])
   if ('branch' in head) await gitSaid(facts.root, ['symbolic-ref', 'HEAD', `refs/heads/${head.branch}`])
   else await gitSaid(facts.root, ['update-ref', '--no-deref', 'HEAD', head.commit])
 }
 
 export async function mergeInto(facts: WorktreeFacts, commit: string): Promise<string[]> {
-  await git(facts.root, [...quietHooks(facts.commonDir), 'merge', '--no-commit', '--no-ff', '--no-verify', commit])
+  await git(facts.root, [...quietHooks(), 'merge', '--no-commit', '--no-ff', '--no-verify', commit])
   return unmergedPaths(facts.root)
 }
 
 export async function settleFrom(facts: WorktreeFacts, commit: string, paths: readonly string[]): Promise<void> {
   if (paths.length === 0) return
   const there = await entriesAt(facts.root, paths, { tree: commit })
-  for (const literal of literalChunks(paths.filter(path => there.has(path)))) await gitSaid(facts.root, [...quietHooks(facts.commonDir), 'checkout', '--quiet', commit, '--', ...literal])
+  for (const literal of literalChunks(paths.filter(path => there.has(path)))) await gitSaid(facts.root, [...quietHooks(), 'checkout', '--quiet', commit, '--', ...literal])
   for (const literal of literalChunks(paths.filter(path => !there.has(path)))) await gitSaid(facts.root, ['rm', '--force', '--quiet', '--ignore-unmatch', '--', ...literal])
 }
 
-export async function checkoutSyncs(checkout: string, commonDir: string, index: string, from: string, to: string, dryRun: boolean): Promise<GitAnswer> {
-  return git(checkout, [...quietHooks(commonDir), 'read-tree', ...(dryRun ? ['--dry-run'] : []), '-m', '-u', from, to], { index })
+export async function checkoutSyncs(checkout: string, index: string, from: string, to: string, dryRun: boolean): Promise<GitAnswer> {
+  return git(checkout, [...quietHooks(), 'read-tree', ...(dryRun ? ['--dry-run'] : []), '-m', '-u', from, to], { index })
 }
 
 export async function differingFrom(checkout: string, index: string): Promise<Set<string>> {

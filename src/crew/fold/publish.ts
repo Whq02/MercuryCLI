@@ -6,6 +6,7 @@ import { getErrnoCode } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import type { FoldReason, FoldStep } from './contracts.js'
 import { GITLINK_MODE, branchHead, changesBetween, checkoutOfBranch, checkoutSyncs, differingFrom, dirtyPaths, indexOfCommit, moveRef, removeEntry, restoreFromIndex, worktreeFacts, type TreeChange } from './git.js'
+import { publishPathsOf } from './ownRecord.js'
 import type { PublishFacts } from './store.js'
 
 const LOCK_PATIENCE_MS = 3000
@@ -209,9 +210,9 @@ async function syncCheckout(run: PublishRun, publish: PublishFacts, gitDir: stri
   if (overlap.length > 0) return refuse(publish, 'target_overlap', overlap, `Uncommitted work in ${publish.checkout} overlaps the fold`)
   await copyFile(publish.indexPath, publish.keptIndex)
   await copyFile(publish.indexPath, publish.nextIndex)
-  const rehearsal = await checkoutSyncs(publish.checkout, run.commonDir, publish.nextIndex, run.targetHead, run.candidate, true)
+  const rehearsal = await checkoutSyncs(publish.checkout, publish.nextIndex, run.targetHead, run.candidate, true)
   if (rehearsal.code !== 0) return refuse(publish, 'target_overlap', namedEntries(rehearsal.stderr), rehearsal.stderr.trim().split('\n')[0] ?? `git would not update ${publish.checkout}`)
-  const synced = await checkoutSyncs(publish.checkout, run.commonDir, publish.nextIndex, run.targetHead, run.candidate, false)
+  const synced = await checkoutSyncs(publish.checkout, publish.nextIndex, run.targetHead, run.candidate, false)
   if (synced.code !== 0) {
     await undoPublish(run.repository, publish, run.targetHead, run.candidate)
     return refuse(publish, 'target_overlap', namedEntries(synced.stderr), synced.stderr.trim().split('\n')[0] ?? `git could not update ${publish.checkout}`)
@@ -239,14 +240,5 @@ export async function publishCandidate(run: PublishRun): Promise<PublishOutcome>
     const moved = await moveRef(run.repository, `refs/heads/${run.target}`, run.candidate, run.targetHead, `mercury fold: land lane ${run.laneId}`)
     return moved ? { landed: true } : { moved: true }
   }
-  const token = randomUUID()
-  const publish: PublishFacts = {
-    checkout: facts.root,
-    indexPath: facts.indexPath,
-    lockPath: `${facts.indexPath}.lock`,
-    token,
-    keptIndex: `${facts.indexPath}.mercury-fold-kept-${token}`,
-    nextIndex: `${facts.indexPath}.mercury-fold-next-${token}`,
-  }
-  return syncCheckout(run, publish, facts.gitDir)
+  return syncCheckout(run, publishPathsOf(facts.root, facts.indexPath, randomUUID()), facts.gitDir)
 }
