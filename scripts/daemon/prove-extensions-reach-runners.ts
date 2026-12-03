@@ -59,7 +59,8 @@ section('§1 a runner that predates extensions/changed drops it without a fault'
 }
 
 const { seedFirstRun, FIXTURE_API_KEY } = await import('../lib/firstRunSeed.ts')
-const { startFixtureApi } = await import('../lib/fixtureApi.ts')
+const { saidBlock, startFixtureApi } = await import('../lib/fixtureApi.ts')
+const { wireSafeMcpToolName } = await import('../../src/integrations/mcp-shapes/mcpToolNames.ts')
 const scratch = mkdtempSync(join(tmpdir(), 'ext-reach-'))
 const home = join(scratch, 'home')
 const daemonDir = join(scratch, 'daemon')
@@ -94,6 +95,8 @@ process.env.MERCURY_CREDENTIAL_STORE = 'file'
 const { daemonControlRpc } = await import('../../src/daemon/control/controlSocket.ts')
 
 const opus = 'opus'
+const HELD_PROMPT = 'Probe the held tool twice, waiting between the two calls.'
+const HELD_TOOL = wireSafeMcpToolName('ext:dialslow:held', 'fix_ping')
 const fixture = await startFixtureApi([
   { kind: 'text', text: 'Alpha one answered.', whenModel: opus, whenBody: 'alpha one' },
   { kind: 'text', text: 'Beta one answered.', whenModel: opus, whenBody: 'beta one' },
@@ -112,6 +115,13 @@ const fixture = await startFixtureApi([
   { kind: 'paced', deltas: Array.from({ length: 8 }, () => 'still answering. '), gapMs: 500, whenModel: opus, whenBody: 'gamma six' },
   { kind: 'text', text: 'Gamma seven answered.', whenModel: opus, whenBody: 'gamma seven' },
   { kind: 'text', text: 'Gamma nine answered.', whenModel: opus, whenBody: 'gamma nine' },
+  { kind: 'tool_use', name: 'Crewmate', input: { description: 'a held tool probe', prompt: HELD_PROMPT, run_in_background: true }, id: 'tu-held-crew', whenModel: opus, whenBody: 'gamma ten' },
+  { kind: 'text', text: 'Launched.', whenModel: opus, whenBody: 'tu-held-crew' },
+  { kind: 'tool_use', name: HELD_TOOL, input: {}, id: 'tu-held-ping-1', whenSaid: HELD_PROMPT },
+  { kind: 'tool_use', name: 'Sleep', input: { seconds: 8 }, id: 'tu-held-wait', whenSaid: HELD_PROMPT },
+  { kind: 'tool_use', name: HELD_TOOL, input: {}, id: 'tu-held-ping-2', whenSaid: HELD_PROMPT },
+  { kind: 'text', text: 'held probe finished', whenSaid: HELD_PROMPT },
+  { kind: 'text', text: 'Noted.', whenModel: opus, whenBody: 'held probe finished' },
 ])
 const vendoredNode = join(dirname(DIST), 'vendor', 'node', 'bin', 'node')
 const nodeBin = existsSync(vendoredNode) ? vendoredNode : (Bun.which('node') ?? 'node')
@@ -164,8 +174,8 @@ const poke = async (): Promise<number> => {
 const RELAY = 'the daemon relays extensions/changed to every long-lived runner (extensionsChanged in src/daemon/run/control.ts, relayToLongLivedRunners in src/daemon/session-seat/door.ts), and each runner reloads for its own folder (reloadSessionExtensions in src/daemon/runner/mcpArms.ts)'
 type HostedFrame = { id?: number; method?: string; result?: unknown; params?: { type?: string; text?: string } }
 const hostedRunners: Array<{ end: () => void }> = []
-const hostRunner = (folder: string, env: NodeJS.ProcessEnv = {}) => {
-  const child = spawn(nodeBin, [DIST, 'runner', '--model', 'claude-opus-4-8'], {
+const hostRunner = (folder: string, env: NodeJS.ProcessEnv = {}, argv: string[] = []) => {
+  const child = spawn(nodeBin, [DIST, 'runner', '--model', 'claude-opus-4-8', ...argv], {
     cwd: folder,
     env: { ...process.env, ANTHROPIC_BASE_URL: fixture.url, ANTHROPIC_API_KEY: FIXTURE_API_KEY, OPENAI_API_KEY: '', MERCURY_LOCAL_PROBE_TARGETS: 'none', ...env },
     stdio: ['pipe', 'pipe', 'ignore'],
@@ -422,6 +432,42 @@ try {
     toolNames('gamma nine'),
     'with no set published, reloadSessionExtensions in src/daemon/runner/mcpArms.ts takes the servers it had as none, as reloadExtensions does for language servers; reading them computes and publishes the new set, and the dial then finds nothing new',
   )
+
+  section("§8 off means off: a crewmate that holds an extension server's tool from before the switch-off is refused at its next call, and nothing is started")
+  const OFF_MEANS_OFF = "a call to a tool of an extension server that left the active set is refused at the tool's input check, and nothing connects to that server again (validateInput of buildMcpTool, and ensureConnectedClient, in src/integrations/mcp/client.ts)"
+  const crewRequests = (): number => fixture.messageRequests().filter(row => JSON.stringify(row.body).includes(saidBlock(HELD_PROMPT))).length
+  const spawned = (): number => (existsSync(spawnLog) ? readFileSync(spawnLog, 'utf8').split('\n').filter(Boolean).length : 0)
+  const resultOf = (id: string): { is_error?: boolean; content?: unknown } | undefined => {
+    for (const row of fixture.messageRequests()) {
+      for (const message of (row.body as { messages?: Array<{ content?: unknown }> }).messages ?? []) {
+        if (!Array.isArray(message.content)) continue
+        const block = (message.content as Array<{ type?: string; tool_use_id?: string; is_error?: boolean; content?: unknown }>).find(part => part.type === 'tool_result' && part.tool_use_id === id)
+        if (block !== undefined) return block
+      }
+    }
+    return undefined
+  }
+  rmSync(holdFile, { force: true })
+  switchGamma(true)
+  const holding = hostRunner(gamma, { MERCURY_EXTENSIONS_BUNDLED_FIXTURE: bundledFixture }, ['--mode', 'sovereign'])
+  await holding.started()
+  holding.prompt('gamma ten')
+  const sleeping = await until(() => crewRequests() >= 2, 90_000)
+  const spawnedBefore = spawned()
+  switchGamma(false)
+  holding.notify('extensions/changed')
+  await until(() => crewRequests() >= 4, 60_000)
+  const secondCall = resultOf('tu-held-ping-2')
+  const spawnedAfter = spawned()
+  holding.end()
+  const refusal = JSON.stringify(secondCall?.content ?? '')
+  check(
+    "a crewmate's call to a server tool it holds from before the extension was switched off is refused, in words that name the extension and /extensions",
+    sleeping && resultOf('tu-held-ping-1') !== undefined && secondCall?.is_error === true && refusal.includes('dialslow') && refusal.includes('/extensions'),
+    JSON.stringify({ sleeping, crewRequests: crewRequests(), firstCall: resultOf('tu-held-ping-1'), secondCall }),
+    OFF_MEANS_OFF,
+  )
+  check('…and no server is started for it', sleeping && spawnedAfter === spawnedBefore, JSON.stringify({ spawnedBefore, spawnedAfter }), OFF_MEANS_OFF)
 } finally {
   for (const runner of hostedRunners) runner.end()
   await daemonControlRpc({ op: 'shutdown', reapWorkers: true } as never, { timeoutMs: 8_000 }).catch(() => undefined)
@@ -444,7 +490,7 @@ const inProcessPorts = (told: string[]) => ({
   resolveServerConfigFromAllSources: () => undefined,
 })
 
-section('§8 a reload that changed nothing but the order of the extensions clears no roster latch and restarts no language server (in process)')
+section('§9 a reload that changed nothing but the order of the extensions clears no roster latch and restarts no language server (in process)')
 {
   const reorder = join(scratch, 'reorder')
   for (const name of ['zebra', 'aardvark']) {
@@ -511,7 +557,7 @@ section('§8 a reload that changed nothing but the order of the extensions clear
   delete process.env.MERCURY_EXTENSIONS_BUNDLED_FIXTURE
 }
 
-section('§9 a reload that fails after the set is published says what is true of it (in process, a loader made to throw once)')
+section('§10 a reload that fails after the set is published says what is true of it (in process, a loader made to throw once)')
 {
   const hooksPath = join(REPO, 'src/integrations/extensions/load/hooks.ts')
   const realHooks = (await import(hooksPath)) as { loadExtensionHooks: () => unknown }

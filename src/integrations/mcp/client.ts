@@ -31,6 +31,9 @@ import { clearEraVerdict, readEraVerdict, recordEraVerdict } from './eraVerdictC
 import { getAllMcpConfigs } from './serverConfigs.js'
 import { mcpStdioCommandRefusal } from './stdioCommandSafety.js'
 import { isMcpCatalogueMember } from './membership.js'
+import { hasActiveSet } from '../extensions/active.js'
+import { getExtensionMcpServers } from '../extensions/load/servers.js'
+import { parseServerRuntimeName } from '../extensions/manifest.js'
 import { elicitationPausedClock } from './elicitationHandler.js'
 import { buildMcpToolName, wireSafeMcpToolName } from '../mcp-shapes/mcpToolNames.js'
 import { normalizeNameForMCP } from '../mcp-shapes/normalization.js'
@@ -635,7 +638,15 @@ export async function clearServerCache(name: string, serverRef: ScopedMcpServerC
   return cleanupError !== undefined ? { cleanupError } : {}
 }
 
+function extensionServerOffWords(client: MCPServerConnection): string | null {
+  if (client.config.extensionSource === undefined || !hasActiveSet() || Object.hasOwn(getExtensionMcpServers(), client.name)) return null
+  const extension = parseServerRuntimeName(client.name)?.name ?? client.config.extensionSource
+  return `The extension ${extension} is switched off in this session, so ${client.name} was not started and nothing was run; it works again once ${extension} is turned on in /extensions.`
+}
+
 export async function ensureConnectedClient(client: MCPServerConnection): Promise<ConnectedMCPServer> {
+  const off = extensionServerOffWords(client)
+  if (off !== null) throw new Error(off)
   const current = await connectToServer(client.name, client.config)
   if (current.type !== 'connected') {
     throw new Error(`MCP server "${client.name}" is not connected`)
@@ -696,6 +707,10 @@ function buildMcpTool(client: ConnectedMCPServer, sdkTool: McpSdkTool): Tool {
     isDestructive: () => annotations?.destructiveHint === true,
     isOpenWorld: () => annotations?.openWorldHint === true,
     isSearchOrReadCommand: () => classifyMcpToolForCollapse(client.name, sdkTool.name),
+    async validateInput() {
+      const off = extensionServerOffWords(client)
+      return off === null ? { result: true as const } : { result: false as const, message: off, errorCode: 1 }
+    },
     async checkPermissions(input?: Record<string, unknown>): Promise<PermissionResult> {
       if (!mcpToolAllowed(client.name, sdkTool.name, annotations)) {
         const reason = mcpPolicyDenyReason(client.name, sdkTool.name, annotations)
