@@ -6,6 +6,14 @@ fn refuse(words: &str) -> TokenStream {
     format!("::core::compile_error!({words:?});").parse().unwrap()
 }
 
+fn fixed(source: &str) -> Vec<TokenTree> {
+    source.parse::<TokenStream>().unwrap().into_iter().collect()
+}
+
+fn grouped(delimiter: Delimiter, tokens: Vec<TokenTree>) -> TokenTree {
+    TokenTree::Group(Group::new(delimiter, tokens.into_iter().collect()))
+}
+
 fn named(tokens: &[TokenTree], word: &str) -> bool {
     tokens.iter().any(|token| matches!(token, TokenTree::Ident(ident) if ident.to_string() == word))
 }
@@ -67,7 +75,7 @@ pub fn export(args: TokenStream, item: TokenStream) -> TokenStream {
     };
     let (head, returns): (Vec<TokenTree>, Vec<TokenTree>) = match arrow(&tokens) {
         Some(at) => (tokens[..at].to_vec(), tokens[at + 2..].to_vec()),
-        None => (tokens, "()".parse::<TokenStream>().unwrap().into_iter().collect()),
+        None => (tokens, fixed("()")),
     };
     if named(&returns, "where") {
         return refuse("#[export] takes no where clause: an exported function has no type parameters");
@@ -76,15 +84,30 @@ pub fn export(args: TokenStream, item: TokenStream) -> TokenStream {
         return refuse("an exported task crosses the boundary guarded: write AsyncTask<Guarded<…>> and AsyncTask::new(Guarded(…))");
     }
     let fallible = matches!(returns.first(), Some(TokenTree::Ident(first)) if first.to_string() == "Result");
-    let returns: TokenStream = returns.into_iter().collect();
-    let body = TokenStream::from(TokenTree::Group(body));
-    let shell: TokenStream = if fallible {
-        format!("-> {returns} {{ ::mercury_boundary::caught(move || -> {returns} {body}) }}")
+    let closure = |answers: &[TokenTree], block: TokenTree| -> Vec<TokenTree> {
+        let mut tokens = fixed("move || ->");
+        tokens.extend(answers.iter().cloned());
+        tokens.push(block);
+        tokens
+    };
+    let mut shell = fixed("->");
+    let guarded = if fallible {
+        shell.extend(returns.iter().cloned());
+        closure(&returns, TokenTree::Group(body))
     } else {
-        format!("-> ::mercury_boundary::Result<{returns}> {{ ::mercury_boundary::caught(move || {{ let answer: {returns} = (move || -> {returns} {body})(); ::mercury_boundary::Result::Ok(answer) }}) }}")
-    }
-    .parse()
-    .unwrap();
+        shell.extend(fixed("::mercury_boundary::Result<"));
+        shell.extend(returns.iter().cloned());
+        shell.extend(fixed(">"));
+        let mut run = fixed("let answer:");
+        run.extend(returns.iter().cloned());
+        run.extend(fixed("="));
+        run.push(grouped(Delimiter::Parenthesis, closure(&returns, TokenTree::Group(body))));
+        run.extend(fixed("(); ::mercury_boundary::Result::Ok(answer)"));
+        closure(&fixed("::mercury_boundary::Result<_>"), grouped(Delimiter::Brace, run))
+    };
+    let mut call = fixed("::mercury_boundary::caught");
+    call.push(grouped(Delimiter::Parenthesis, guarded));
+    shell.push(grouped(Delimiter::Brace, call));
     out.extend(head);
     out.extend(shell);
     out

@@ -129,6 +129,19 @@ if (mainFile !== undefined) {
   check('a file listed for a pack it does not hold is refused, naming the pack', wrongPack.state === 'unavailable' && wrongPack.note.includes('holds no desktop namespace') && wrongPack.note.endsWith(`rebuild it: ${NATIVE_BUILD_COMMAND}`), noteOf(wrongPack), LOADER_FIX)
 }
 
+const goneFile = manifest.files.find(file => file.packs.includes('desktop'))
+if (goneFile !== undefined) {
+  const holed = nativePackWith(NATIVE_PACKS, join(scratch, 'one-file-gone'))
+  rmSync(join(holed, goneFile.file))
+  const answer = pinned(holed, () => ({ desktop: loadNativePack('desktop'), tty: loadNativePack('tty').state, embed: loadNativePack('embed').state }))
+  check(
+    'with one file gone from the folder, the packs in the other files load and the pack in that file names it',
+    answer.tty === 'ok' && answer.embed === 'ok' && answer.desktop.state === 'unavailable' && answer.desktop.note === `the manifest at ${holed} names ${goneFile.file} but the file is absent`,
+    `tty ${answer.tty} · embed ${answer.embed} · ${noteOf(answer.desktop)}`,
+    'resolveNativePack in src/platform/native/loader.ts',
+  )
+}
+
 console.log('§4 a second open in one process')
 if (mainFile !== undefined) {
   const twice = [

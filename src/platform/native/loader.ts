@@ -10,6 +10,7 @@ import {
   NATIVE_BUILD_COMMAND,
   NATIVE_PACK_PATH,
   nativeCheckoutRoot,
+  nativeFileAbsentNote,
   nativePackDirFor,
   nativePlatform,
   type NativeManifest,
@@ -98,7 +99,9 @@ export function resolveNativePack(pack: NativePack): NativePackResolution {
   if (entry === undefined || record === undefined) {
     return { state: 'unavailable', note: `${nativePackAbsentPrefix(pack)}${platform}: the native pack at ${found.dir} was built without it` }
   }
-  return { state: 'ok', dir: found.dir, manifest: found.manifest, source: found.source, file: path.join(found.dir, entry.file), packs: entry.packs, record }
+  const file = path.join(found.dir, entry.file)
+  if (!existsSync(file)) return { state: 'unavailable', note: nativeFileAbsentNote(found.dir, entry.file) }
+  return { state: 'ok', dir: found.dir, manifest: found.manifest, source: found.source, file, packs: entry.packs, record }
 }
 
 type Opened = { state: 'ok'; exports: Record<string, unknown> } | { state: 'failed'; message: string }

@@ -10,6 +10,7 @@ export type NativePack = (typeof NATIVE_PACKS)[number]
 export const NATIVE_PACK_PATH = 'vendor/native'
 export const NATIVE_PACK_NAME = 'mercury-native'
 export const NATIVE_MANIFEST_FILE = '.vendor-manifest.json'
+export const NATIVE_WORKSPACE_PATH = 'native'
 export const NATIVE_BUILD_COMMAND = 'bun run scripts/vendor/build-native.ts'
 
 export function nativePlatform(platform: string = process.platform, arch: string = process.arch): string {
@@ -182,9 +183,25 @@ export function walkDigests(dir: string, base: string, skip: (rel: string) => bo
   return out
 }
 
+function holdsNoLibrary(dir: string): boolean {
+  return existsSync(path.join(dir, 'Cargo.toml')) && !existsSync(path.join(dir, 'src', 'lib.rs'))
+}
+
+export function nativeSourceTreeDigest(workspaceDir: string): string {
+  const lines = walkDigests(workspaceDir, workspaceDir, rel => {
+    const name = rel.split('/').pop()
+    return name === 'target' || name === '.gitignore' || holdsNoLibrary(path.join(workspaceDir, ...rel.split('/')))
+  })
+  return createHash('sha256').update(lines.join('\n')).digest('hex')
+}
+
 export function nativePackTreeDigest(dir: string): { fileCount: number; treeDigest: string } {
   const lines = walkDigests(dir, dir, rel => rel === NATIVE_MANIFEST_FILE)
   return { fileCount: lines.length, treeDigest: createHash('sha256').update(lines.join('\n')).digest('hex') }
+}
+
+export function nativeFileAbsentNote(dir: string, file: string): string {
+  return `the manifest at ${dir} names ${file} but the file is absent`
 }
 
 type NativePackCheck = { state: 'ok'; manifest: NativeManifest } | { state: 'absent'; note: string } | { state: 'mismatch'; note: string }
@@ -198,10 +215,10 @@ export function checkNativePackDir(dir: string, opts: { digest?: boolean; platfo
   if (manifest.platform !== platform) {
     return { state: 'mismatch', note: `the pack at ${dir} was built for ${manifest.platform}, this host is ${platform}` }
   }
+  if (!opts.digest) return { state: 'ok', manifest }
   for (const entry of manifest.files) {
     const file = path.join(dir, entry.file)
-    if (!existsSync(file)) return { state: 'mismatch', note: `the manifest at ${dir} names ${entry.file} but the file is absent` }
-    if (!opts.digest) continue
+    if (!existsSync(file)) return { state: 'mismatch', note: nativeFileAbsentNote(dir, entry.file) }
     const actual = sha256OfFile(file)
     if (actual !== entry.sha256) {
       return { state: 'mismatch', note: `${entry.file} does not match the manifest digest (expected ${entry.sha256.slice(0, 12)}…, got ${actual.slice(0, 12)}…)` }
