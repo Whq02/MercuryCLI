@@ -112,7 +112,7 @@ export function copyeditPutBack(text: string, kept: readonly string[]): string {
   return kept.length === 0 ? text : text.replace(HELD, (whole, at: string) => kept[Number(at) - 1] ?? whole)
 }
 
-export type CopyeditFault = 'missing' | 'lowered' | 'small start' | 'dash' | 'length' | 'praise' | 'we' | 'voice' | 'script' | 'unchanged' | 'echo' | 'placeholder'
+export type CopyeditFault = 'missing' | 'lowered' | 'small start' | 'dash' | 'length' | 'praise' | 'we' | 'voice' | 'script' | 'unchanged' | 'echo' | 'placeholder' | 'brace'
 
 const trimToken = (token: string): string => token.replace(/^[("'\[]+/, '').replace(/[)"'\].,;:!?]+$/, '')
 const wordsIn = (text: string): string[] => text.split(/\s+/).filter(Boolean)
@@ -155,6 +155,7 @@ function exactTokens(draft: string): string[] {
 }
 
 const placeholdersIn = (text: string): string => [...text.matchAll(HELD)].map(match => match[0]).sort().join(' ')
+const bracesIn = (text: string, brace: string): number => text.split(brace).length - 1
 
 export function copyeditFaults(draft: string, answer: string, more: { examples?: readonly string[]; instruction?: string; capped?: boolean; placeholders?: { sent: string; answer: string } } = {}): CopyeditFault[] {
   const faults = new Set<CopyeditFault>()
@@ -186,6 +187,7 @@ export function copyeditFaults(draft: string, answer: string, more: { examples?:
   const asked = [...(more.instruction !== undefined ? [more.instruction] : []), ...(more.examples ?? [])]
   if (asked.length > 0 && echoed(draft, answer, asked)) faults.add('echo')
   if (more.placeholders !== undefined && placeholdersIn(more.placeholders.sent) !== placeholdersIn(more.placeholders.answer)) faults.add('placeholder')
+  if (['{', '}'].some(brace => bracesIn(answer, brace) > bracesIn(draft, brace))) faults.add('brace')
   return [...faults]
 }
 

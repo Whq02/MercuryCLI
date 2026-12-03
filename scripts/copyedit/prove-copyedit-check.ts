@@ -99,6 +99,9 @@ section('a placeholder the draft\'s map does not hold, one twice, or one lost fa
   check('a placeholder written twice fails', judge(both.replace('{2}', '{1}')).includes('placeholder'), JSON.stringify(judge(both.replace('{2}', '{1}'))))
   check('a lost placeholder fails', judge(both.replace(' or {2}', '')).includes('placeholder'), JSON.stringify(judge(both.replace(' or {2}', ''))))
   check('the two in swapped order are no fault of their own', !judge(both.replace('{1}', '{X}').replace('{2}', '{1}').replace('{X}', '{2}')).includes('placeholder'), JSON.stringify(judge(both.replace('{1}', '{X}').replace('{2}', '{1}').replace('{X}', '{2}'))))
+  const spun = ['{{1}}', '{1}}', '{{1}'].map(placeholder => both.replace('{1}', placeholder))
+  check('a brace beside a placeholder fails once the names are put back: {{1}}, {1}} and {{1}', spun.every(raw => judge(raw).includes('brace')), JSON.stringify(spun.map(raw => [copyeditPutBack(raw, held.kept), judge(raw)])))
+  check('braces the draft has are no fault', !copyeditFaults('Write {name} in the field, then save it.', 'Type {name} in the field and save it.').includes('brace'), JSON.stringify(copyeditFaults('Write {name} in the field, then save it.', 'Type {name} in the field and save it.')))
 }
 
 done('prove-copyedit-check')

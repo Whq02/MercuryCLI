@@ -142,6 +142,7 @@ returned; a try that fails a check is never handed back. A try fails when:
   judged on this;
 - it holds a placeholder the draft's names do not, holds one twice or lacks
   one; names in another order are no fault;
+- with the names put back, it holds more `{` or `}` than the draft;
 - with a voice, it shares a run of five words with the voice's examples that
   the draft does not have.
 
