@@ -226,7 +226,7 @@ try {
   check('the session still answers after the failed reload', answered, 'no request carried "alpha six"', RELAY)
   check('and keeps the set it had: its next request still offers Paraphrase', offers(requestsWith('alpha six')[0]), JSON.stringify((requestsWith('alpha six')[0]?.tools ?? []).map(tool => tool.name)), 'a failed reload must leave the published set as it was (reloadSessionExtensions in src/daemon/runner/mcpArms.ts)')
 
-  section('§5 an extension with a server and a hook: on and off reach the session')
+  section('§5 an extension with a server and a hook: on and off reach the session, and a turn that starts mid-reload waits for it')
   const offersHeld = (body: { tools?: Array<{ name?: string }> } | undefined): boolean => (body?.tools ?? []).some(tool => (tool.name ?? '').endsWith('fix_ping'))
   const toolNames = (words: string): string => JSON.stringify((requestsWith(words)[0]?.tools ?? []).map(tool => tool.name).filter(name => (name ?? '').startsWith('mcp__')))
   const marks = (): number => (existsSync(hookMarks) ? readFileSync(hookMarks, 'utf8').split('\n').filter(Boolean).length : 0)
@@ -267,6 +267,19 @@ try {
   check("switched off, the next request offers none of the server's tools", requestsWith('gamma three').length > 0 && !offersHeld(requestsWith('gamma three')[0]), toolNames('gamma three'), 'the reload disconnects servers that left the set (dialMcpServers in src/daemon/runner/mcpArms.ts)')
   check('and the server process has ended', serverPids.length > 0 && serverPids.every(pid => !alive(pid)), JSON.stringify(serverPids.map(pid => ({ pid, alive: alive(pid) }))), 'disconnecting a stdio server must end its process (clearServerCache in src/integrations/mcp/client.ts)')
   check('and its hook no longer runs', marks() === marksOn, `${marksOn} → ${marks()}`, 'reloadExtensions clears extension hooks before it registers the new set (loadExtensionHooks in src/integrations/extensions/load/hooks.ts)')
+  writeFileSync(holdFile, '')
+  switchGamma(true)
+  await poke()
+  await say(gamma, 'gamma four', sidG)
+  await sleep(1_500)
+  rmSync(holdFile, { force: true })
+  await until(() => requestsWith('gamma four').length > 0, 60_000)
+  check(
+    "a turn that starts while the reload still dials an extension's server waits for it: its first request offers that server's tools",
+    offersHeld(requestsWith('gamma four')[0]),
+    toolNames('gamma four'),
+    'a turn waits for a reload still applying before it assembles its tools (serializeMcpChange before assembleTools in src/daemon/runner/runnerTurn.ts)',
+  )
 } finally {
   await daemonControlRpc({ op: 'shutdown', reapWorkers: true } as never, { timeoutMs: 8_000 }).catch(() => undefined)
   await sleep(500)

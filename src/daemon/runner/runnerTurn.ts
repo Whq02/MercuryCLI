@@ -200,6 +200,7 @@ export async function runTurn(command: QueuedCommand, batch: QueuedCommand[], on
   const workload = command.workload ?? options.workload
   try {
     await runWithWorkload(workload, async () => {
+      await ports.serializeMcpChange(async () => undefined)
       const state = getAppState()
       const turnClients: MCPServerConnection[] = [
         ...state.mcp.clients,
