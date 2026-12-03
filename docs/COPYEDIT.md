@@ -116,7 +116,9 @@ as a numbered placeholder such as `{1}` and is put back where the engine leaves
 it, and an answer that drops one is drawn once more. A draft that already holds
 a number in braces goes as written. A draft in the Latin alphabet whose answer
 comes back in another alphabet, Chinese or Russian for instance, is drawn
-again, at most four times in all.
+again, at most four times in all. A piece that is 80% or more names, links and
+code is not sent at all: it comes back as written, and the line beside it says
+so in place of the check.
 
 A long piece is rewritten in parts of about 350 words, cut at sentence ends,
 and joined again with its paragraph breaks.

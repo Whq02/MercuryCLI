@@ -30,6 +30,7 @@ const ANSWER_WAIT_MS = 10 * 60_000
 const PROBE_WAIT_MS = 2000
 const UPSTREAM_BUILD_FLOOR = 1000
 const LONGEST_PART = 4
+const MOSTLY_NAMES = 0.8
 const SERVICE_PREFIX = 'copyedit-'
 const KEEPER_MARK = 'copyedit-engine'
 const KEEPER = `const { spawn } = require('node:child_process')
@@ -223,6 +224,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
   return {
     async rewrite({ text, signal }): Promise<CopyeditReply> {
       const held = copyeditKeepNames(text)
+      if (held.share >= MOSTLY_NAMES) return { ok: true, text, asWritten: `Copyedit returned this as written: ${Math.round(held.share * 100)}% of it is names, links and code, which never go to its engine, so too little prose was left to rewrite.` }
       const parts = wordCount(held.text) <= row.recipe.partWords ? [{ text: held.text, gap: '' }] : proseParts(held.text, candidate => wordCount(candidate) <= row.recipe.partWords)
       const long = parts.find(part => wordCount(part.text) > row.recipe.partWords * LONGEST_PART)
       if (long !== undefined) return { ok: false, sentence: `One sentence of this piece runs to ${wordCount(long.text)} words, more than ${row.label} can take at once: break it up, then run Copyedit again.` }

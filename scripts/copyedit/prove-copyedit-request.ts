@@ -140,6 +140,25 @@ section('an English draft that comes back in another script is sampled again')
   await session.closeCopyeditEngine()
 }
 
+section('a piece that is mostly names, links and code is returned as written, and one at 63% is still sent')
+{
+  const CATALOGUE = 'See [docs/README.md](docs/README.md) for the full documentation catalogue ([docs/TRUST.md](docs/TRUST.md), [docs/KIT.md](docs/KIT.md), [docs/EXTENSIONS.md](docs/EXTENSIONS.md), [docs/HEALTH-CERTIFICATE.md](docs/HEALTH-CERTIFICATE.md), [docs/APOLLO-MODE.md](docs/APOLLO-MODE.md), [docs/DURABILITY.md](docs/DURABILITY.md), [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).'
+  const AUTHOR = 'Developed by **Waleed Al Qusous** ([@dubsthedev](https://x.com/dubsthedev)). [GitHub](https://github.com/Whq02) · [mercury-cli.ai](https://mercury-cli.ai)'
+  const LICENCE = 'The Mercury CLI is licensed under the Apache License 2.0 (`Apache-2.0`); see [LICENSE.md](LICENSE.md). The TypeScript and Python SDKs use the same licence ([sdk/LICENSE](sdk/LICENSE) and [sdk-py/LICENSE](sdk-py/LICENSE)).'
+  const names = scriptedHost(proofHome, 'mostly-names', ['unused'], ['--echo'])
+  session.__pinCopyeditForTest({ rows: [humanizer], host: { ...names.io, bank, machine: MAC_48 }, idleMs: 60_000 })
+  session.turnCopyeditOn(humanizer.id)
+  for (const [label, piece, share] of [['the README\'s catalogue line', CATALOGUE, 85], ['the README\'s author line', AUTHOR, 84]] as const) {
+    const answered = await call(piece)
+    check(`${label} comes back unchanged`, answered.text === piece, answered.text)
+    check(`${label} carries one line that says why: ${share}% of it is names, links and code`, answered.check === `Copyedit returned this as written: ${share}% of it is names, links and code, which never go to its engine, so too little prose was left to rewrite.` && answered.told.endsWith(answered.check), answered.check)
+  }
+  check('for them no engine was started and nothing was sent', names.captured().length === 0, JSON.stringify(names.captured().map(row => row.path ?? 'start')))
+  const sent = await call(LICENCE)
+  check('the README\'s licence line, 63% names, links and code, is still sent', names.captured().some(row => row.path === '/completion') && sent.text === LICENCE, JSON.stringify(names.captured().map(row => row.path ?? 'start')))
+  await session.closeCopyeditEngine()
+}
+
 section('a machine whose GPU cannot be read: the engine is left to place its layers')
 {
   const unread = scriptedHost(proofHome, 'unread', [engineSide(DRAFT, CLEAN)])
