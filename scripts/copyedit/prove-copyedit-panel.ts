@@ -298,6 +298,13 @@ section('a row that fits this machine but needs more than is free now says so un
   await press(n, KEY.up, 3)
   check('with 12 GiB free, Q6_K reads as today: its card and no hint', lineOf(n.lines(), q6.label).includes('❯') && hintOf(n.lines()) === '' && flat(n.lines()).includes('↵ downloads'), flat(n.lines()).slice(-700))
   n.unmount()
+  const whole = `needs ${gibWords(copyeditNeededBytes(q6))} free and ${gibWords(10 * GIB)} is free right now: close other apps before a rewrite`
+  for (const columns of [100, 93, 80]) {
+    const p = await open(WIN_16, { ...world({}), available: 10 * GIB }, columns, 40)
+    await press(p, KEY.up, 3)
+    check(`${columns} columns wide (100 is the narrowest full layout; a pane beside the panel leaves it less, 93 in the Windows box's 120-column console): the line with the widest figures is never cut, the whole sentence is there, wrapped or not`, lineOf(p.lines(), q6.label).includes('❯') && flat(p.lines()).replace(/\s+/g, ' ').includes(whole), `${whole} · ${flat(p.lines()).slice(-700)}`)
+    p.unmount()
+  }
   const running = { ...world({ [q6.id]: 'ready' }, q6.id), available: 6 * GIB }
   const o = await open(WIN_16, running, 120, 40)
   check('this session\'s own engine gets no hint: its process may hold the memory that is not free', lineOf(o.lines(), q6.label).includes('❯') && hintOf(o.lines()) === '' && flat(o.lines()).includes("this session's engine"), flat(o.lines()).slice(-700))
