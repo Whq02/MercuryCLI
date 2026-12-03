@@ -1,0 +1,10 @@
+[package]
+name = "mercury_boundary_macros"
+version = "0.1.0"
+edition.workspace = true
+description = "The #[export] attribute: the one way a native pack exports a function to Node"
+publish.workspace = true
+workspace = "../../native"
+
+[lib]
+proc-macro = true
