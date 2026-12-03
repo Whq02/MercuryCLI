@@ -13,7 +13,8 @@ import { createElement } from 'react'
 pinSourceRef()
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
-for (const name of ['GOOGLE_API_KEY', 'GEMINI_API_KEY', 'MERCURY_GEMINI_OAUTH_CLIENT_ID', 'MERCURY_GEMINI_OAUTH_CLIENT_SECRET', 'MERCURY_DISABLE_NONESSENTIAL_TRAFFIC', 'BROWSER']) delete process.env[name]
+const { ALL_PROVIDER_CREDENTIAL_ENV_VARS } = await import('../../src/models/sign-in/credentials/credentialEnvSpellings.ts')
+for (const name of [...ALL_PROVIDER_CREDENTIAL_ENV_VARS, 'MERCURY_GEMINI_OAUTH_CLIENT_ID', 'MERCURY_GEMINI_OAUTH_CLIENT_SECRET', 'MERCURY_DISABLE_NONESSENTIAL_TRAFFIC', 'BROWSER']) delete process.env[name]
 
 let failures = 0
 const HINT = 'the switch and its one message are src/models/roads/gemini/googleSignIn.ts; the stored plan is read only through planOf and geminiPlanHeld, a held plan keeps its place in resolveGeminiAccount so no other credential answers for it, and the sign-in starts only through beginGeminiPlanBrowserConnect, in src/models/roads/gemini/geminiAccounts.ts; the refused turn is geminiCallModel in geminiCallModel.ts; the doors are startHandlesRunOf in src/screen/boot-face/logins/runs.ts and the plan leg of src/models/sign-in/flow-cards/GeminiConnect.tsx'
