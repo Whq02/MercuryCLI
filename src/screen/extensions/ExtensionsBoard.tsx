@@ -30,7 +30,7 @@ import {
 import { boardActions, installCardActions, rowSourceActions } from './board/actions.js'
 import { boardColumns } from './board/columns.js'
 import { boardRowActions } from './board/rowActions.js'
-import { ExtensionSidePane, SourceSidePane } from './board/SidePanes.js'
+import { ExtensionSidePane, SourceSidePane, extensionSidePaneRows } from './board/SidePanes.js'
 import { slotParts } from './board/slot.js'
 import { rowKeyOf, type BoardRow, type BoardSeed, type Slot, type View } from './board/shapes.js'
 
@@ -181,6 +181,8 @@ export function ExtensionsBoard({
     if (r.kind === 'ext') return <ExtensionSidePane entry={r.entry} health={healthOf(r.entry.id)} />
     return <SourceSidePane row={r.row} />
   }
+  const sideInfoRows = (r: BoardRow, width: number): number =>
+    r.kind === 'ext' ? extensionSidePaneRows(r.entry, healthOf(r.entry.id), tokens, width) : 0
 
   if (view.kind === 'source') {
     return (
@@ -295,6 +297,7 @@ export function ExtensionsBoard({
       }}
       rowActions={rowActions}
       sideInfo={sideInfo}
+      sideInfoRows={sideInfoRows}
       footerHints={footerHints}
       headerRight={
         <Text color={tokens.textMuted} wrap="truncate-end">

@@ -44,6 +44,7 @@ export type NavigablePanesProps<Row> = {
   maxContentWidth?: number
   headerRight?: React.ReactNode
   sideInfo?: (row: Row) => React.ReactNode
+  sideInfoRows?: (row: Row, width: number) => number
   detailTitle?: (row: Row) => string
   regionChrome?: {
     headerBlock: React.ReactNode

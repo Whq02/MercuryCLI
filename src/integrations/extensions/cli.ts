@@ -21,7 +21,7 @@ import { isOptionSet } from './options.js'
 import { CATALOGUE_FILE, MANIFEST_FILE, PROJECT_EXTENSIONS_DIR } from './paths.js'
 import { MERCURY_PROJECT_DIR } from '../../platform/settings/projectConfig.js'
 import { installedOrEmpty, sourcesOrEmpty } from './records.js'
-import { findEntry, switchNow, trustStateOf } from './roster.js'
+import { computeRoster, findEntry, switchNow, trustStateOf } from './roster.js'
 import { addSource, installedFromSource, listSources, refreshSource, removeSource } from './sources.js'
 import { formatBytes } from './tree.js'
 import type { RosterEntry } from './types.js'
@@ -415,6 +415,8 @@ export async function enableVerb(id: string, options: { project?: boolean }, io:
     return { exit: 1 }
   }
   io.out(`${id} on (${options.project ? 'this project' : 'everywhere'}) — r reloads`)
+  const about = findEntry(computeRoster().entries, id)?.manifest?.description
+  if (about) io.out(`about     ${about}`)
   return { exit: 0 }
 }
 

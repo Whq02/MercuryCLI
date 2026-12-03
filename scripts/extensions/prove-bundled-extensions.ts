@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { bundledMetadata } from '../../src/integrations/extensions/bundled/content.generated.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
@@ -96,6 +97,8 @@ console.log('[2] disable writes the settings key; enable restores')
   check('the row reads off', parsed.extensions.find(e => e.id === 'bundle-probe@mercury')?.trust === 'off', 'a disabled bundled row must read trust off in extensions list --json (src/integrations/extensions/cli.ts)')
   const on = run(['extensions', 'enable', 'bundle-probe@mercury'], withFixture)
   check('enable exits 0 and restores', on.code === 0, 'extensions enable must exit 0 for a bundled id (src/integrations/extensions/cli.ts); ' + on.stderr.slice(0, 120))
+  const probeAbout = (JSON.parse(readFileSync(join(FIXTURE, 'bundle-probe', 'mercury-extension.json'), 'utf8')) as { description: string }).description
+  check("enable prints the extension's own description on one line, word for word", on.stdout.split('\n').some(line => line.includes(probeAbout)), 'enableVerb in src/integrations/extensions/cli.ts prints the manifest description of the extension it switched on, after the switch line; stdout: ' + on.stdout.slice(0, 240))
 }
 
 console.log('[3] a bundled row cannot be uninstalled or updated')
@@ -140,6 +143,16 @@ console.log('[7] the built bundle carries the new literals and none of the retir
   ] as const) {
     check(`dist ships no ${label}`, !dist.includes(needle), 'dist/mercury.mjs still carries ' + label + '; remove it from src, then rebuild with bun run build.ts')
   }
+}
+
+console.log('[8] enable prints the description of the bundled extension that sends text out')
+{
+  const about = bundledMetadata.paraphrase!.manifest.description
+  const on = run(['extensions', 'enable', 'paraphrase@mercury'])
+  check('enable paraphrase@mercury exits 0', on.code === 0, 'extensions enable must exit 0 for paraphrase@mercury (enableVerb in src/integrations/extensions/cli.ts); ' + on.stderr.slice(0, 160))
+  check("and prints paraphrase's manifest description on one line, word for word", on.stdout.split('\n').some(line => line.includes(about)), 'enableVerb in src/integrations/extensions/cli.ts prints the manifest description of the extension it switched on, after the switch line; stdout: ' + on.stdout.slice(0, 240))
+  const off = run(['extensions', 'disable', 'paraphrase@mercury'])
+  check('disable paraphrase@mercury puts it back off', off.code === 0, 'extensions disable must exit 0 for paraphrase@mercury (disableVerb in src/integrations/extensions/cli.ts); ' + off.stderr.slice(0, 160))
 }
 
 removeScratch(scratch)

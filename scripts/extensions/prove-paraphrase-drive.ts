@@ -8,6 +8,7 @@ import { afterBootFace } from '../lib/bootFace.ts'
 import { posixPtyDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { countTokensFixtureFigure, startFixtureApi } from '../lib/fixtureApi.ts'
+import { bundledMetadata } from '../../src/integrations/extensions/bundled/content.generated.ts'
 
 const driver = posixPtyDriverOrSkip('paraphrase-drive')
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -24,6 +25,8 @@ const ROWS = 40
 const FIRST = 'Polish this line: the drive asks first.'
 const SECOND = 'Polish the second line.'
 const OFF_PROMPT = 'Say hello.'
+const ABOUT = bundledMetadata.paraphrase!.manifest.description
+const ABOUT_FIX = 'an extension prints its manifest description, wrapped and never cut, on the about line of its card (ExtensionView in src/screen/extensions/ExtensionView.tsx) and of the side pane (ExtensionSidePane in src/screen/extensions/board/SidePanes.tsx)'
 const FIX = 'after a reload the screen reads its commands again (onExtensionsReloaded in src/screen/chat/useChatTools.ts) and pokes the daemon (armDaemonExtensionsPoke in src/daemon/control/ownedDaemon.ts), which sends extensions/changed to each runner (relayToLongLivedRunners in src/daemon/session-seat/door.ts); the runner reloads on fresh settings (reloadSessionExtensions in src/daemon/runner/mcpArms.ts)'
 const LATCH_FIX = 'when a reload changes the base tools, reloadSessionExtensions in src/daemon/runner/mcpArms.ts clears the roster latches (clearToolRosterLatches in src/models/roads/toolEconomy.ts) and declares the prefix change; a latch left standing keeps the tools'
 let failures = 0
@@ -121,6 +124,7 @@ const sentAt = (needle: string): number | undefined => records.find(record => re
 const moments = [
   ['ask', sentAt('~Do you want to proceed')],
   ['cardBeforeOn', sentAt('scribbr.co.uk')],
+  ['board', sentAt('~r reload · f filter · esc close')],
   ['cardOff', records.filter(record => record.after === 'Second session answered' && record.sent !== undefined)[3]?.sent],
 ]
   .filter((moment): moment is [string, number] => moment[1] !== undefined)
@@ -135,9 +139,22 @@ const screens = (JSON.parse(grab.stdout) as { screens: { rows: string[] }[] }).s
 const screenAt = (name: string): string => screens[moments.findIndex(([moment]) => moment === name)] ?? ''
 const askScreen = screenAt('ask')
 const cardBeforeOnScreen = screenAt('cardBeforeOn')
+const boardScreen = screenAt('board')
 const cardOffScreen = screenAt('cardOff')
 const lastScreen = screens.at(-1) ?? ''
 const flat = (screen: string): string => screen.replace(/[│╭╮╰╯─]/g, ' ').replace(/\s+/g, ' ')
+const sidePaneOf = (screen: string): string => {
+  const rows = screen.split('\n')
+  const top = rows.findIndex(row => row.lastIndexOf('╭') > 0)
+  if (top < 0) return ''
+  const left = rows[top]!.lastIndexOf('╭')
+  const inside: string[] = []
+  for (const row of rows.slice(top + 1)) {
+    if (row[left] === '╰') break
+    inside.push(row.slice(left + 1).split('│')[0] ?? '')
+  }
+  return inside.join('\n')
+}
 const requestWith = (words: string): { tools?: Array<{ name?: string }> } | undefined =>
   fixture.messageRequests().find(row => JSON.stringify(row.body).includes(words))?.body as { tools?: Array<{ name?: string }> } | undefined
 const offered = (body: { tools?: Array<{ name?: string }> } | undefined): string[] => (body?.tools ?? []).map(tool => tool.name ?? '')
@@ -189,6 +206,18 @@ check(
   flat(cardOffScreen).includes('switch: off') && /paraphrase:paraphrase off/.test(flat(cardOffScreen)),
   cardOffScreen,
   'the card spells the switch from whether it is on (switchWords in src/screen/extensions/rowWords.ts), and a kind reads on only while the extension is on',
+)
+check(
+  "where paraphrase is switched on, its card prints its manifest's own description word for word",
+  flat(cardBeforeOnScreen).includes(ABOUT),
+  cardBeforeOnScreen,
+  ABOUT_FIX,
+)
+check(
+  'and so does the side pane of /extensions beside its row',
+  flat(sidePaneOf(boardScreen)).includes(ABOUT),
+  sidePaneOf(boardScreen) || boardScreen,
+  ABOUT_FIX,
 )
 const prefixOf = (body: unknown): string => JSON.stringify({ system: (body as { system?: unknown }).system, tools: (body as { tools?: unknown }).tools })
 if (second !== undefined && offTurn !== undefined) {
