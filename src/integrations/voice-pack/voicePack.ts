@@ -34,13 +34,13 @@ export function voiceCargoTriple(packPlatform: string): string | null {
   }
 }
 
-export interface VoicePackCrate {
+interface VoicePackCrate {
   name: string
   version: string
   license: string
 }
 
-export interface VoicePackManifest {
+interface VoicePackManifest {
   name: typeof VOICE_PACK_NAME
   version: string
   platform: string
