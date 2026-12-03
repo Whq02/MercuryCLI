@@ -11,7 +11,7 @@ enableConfigs()
 const files = await import('../../../src/tools/copyedit/engines/local/files.ts')
 const { HUMANIZER_RECIPE } = await import('../../../src/tools/copyedit/engines/local/recipes.ts')
 type Row = import('../../../src/tools/copyedit/engine.ts').CopyeditEngineRow
-type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept'; row: string; in?: string; fail?: string; stop?: boolean }
+type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept' | 'realinstall'; row: string; in?: string; fail?: string; stop?: boolean }
 
 const made = (id: string, repo: string, file: string, recipe: Row['recipe']): Row & { data: Buffer } => {
   const data = Buffer.from(`GGUF fixture weights for ${id}`)
@@ -86,6 +86,26 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
       symlinkSync(elsewhere, path)
     }
     out.push(path)
+  }
+  if (step.op === 'realinstall') {
+    const bin = join(homedir(), 'stand-in-bin')
+    const venv = join(homedir(), '.local', 'share', 'mercury-host', 'hf', 'bin')
+    const record = join(homedir(), 'hf-child-env.txt')
+    const data = join(homedir(), 'stand-in-data')
+    for (const dir of [bin, venv]) mkdirSync(dir, { recursive: true })
+    writeFileSync(data, row.data)
+    writeFileSync(join(bin, 'python3'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+    writeFileSync(join(venv, 'pip'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+    writeFileSync(join(venv, 'hf'), `#!/bin/sh\nenv > '${record}'\nwhile [ $# -gt 0 ]; do case "$1" in --local-dir) dir="$2"; shift;; --include) file="$2"; shift;; esac; shift; done\nmkdir -p "$dir"\ncp '${data}' "$dir/$file"\n`, { mode: 0o755 })
+    process.env.PATH = `${bin}:${process.env.PATH ?? ''}`
+    let words = ''
+    try {
+      await files.installCopyeditFile(row, { signal: new AbortController().signal })
+    } catch (error) {
+      words = error instanceof Error ? error.message : String(error)
+    }
+    const env = Object.fromEntries(readFileSync(record, 'utf8').split('\n').filter(line => line.includes('=')).map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]))
+    out.push({ words, implicitTokenOff: env.HF_HUB_DISABLE_IMPLICIT_TOKEN ?? null, state: files.locateCopyeditFile(row).state })
   }
   if (step.op === 'kept') {
     const stat = lstatSync(path)

@@ -121,6 +121,13 @@ section('a download of this public repository sends no Hugging Face token')
 const tokenless = inProfile('profile-8', [{ op: 'install', row: 'e' }], join(proofHome, 'home-with-a-token'), { HF_TOKEN: 'hf_proof_token_not_real' })[0] as Installed
 check('with a Hugging Face token set, the download is handed none', tokenless.ok === true && tokenless.downloads === 1 && !Object.keys(tokenless.env ?? {}).includes('HF_TOKEN'), JSON.stringify(tokenless.env))
 
+section('the real downloader runs with Hugging Face\'s implicit token off, even with the user\'s own token in the shell')
+{
+  const real = inProfile('profile-real-child', [{ op: 'realinstall', row: 'e' }], join(proofHome, 'home-real-child'), { HF_TOKEN: 'hf_users_own_token_in_the_shell' })[0] as { words: string; implicitTokenOff: string | null; state: string }
+  check('the downloader\'s own environment holds HF_HUB_DISABLE_IMPLICIT_TOKEN=1', real.implicitTokenOff === '1', JSON.stringify(real))
+  check('and the download it ran is in the Bank and checked', real.words === '' && real.state === 'ready', JSON.stringify(real))
+}
+
 section('the first download checks the room on the disk before the Bank folder exists')
 const roomless = inProfile('profile-7', [{ op: 'where', row: 'g' }, { op: 'install', row: 'g' }], join(proofHome, 'home-with-no-bank'))
 check('with no Bank folder yet the download would make ~/mercury-model-bank', (roomless[0] as Place).folder === join(proofHome, 'home-with-no-bank', 'mercury-model-bank') && (roomless[0] as Place).state === 'absent', JSON.stringify(roomless[0]))

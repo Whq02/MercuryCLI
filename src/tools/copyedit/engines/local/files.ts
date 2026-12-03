@@ -165,6 +165,7 @@ export async function installCopyeditFile(row: CopyeditEngineRow, options: Copye
   try {
     await pullIntoBank(recipe, place.folder, {
       signal: options.signal,
+      env: { HF_HUB_DISABLE_IMPLICIT_TOKEN: '1' },
       ...(options.runner !== undefined ? { runner: options.runner } : {}),
       ...(mark !== undefined ? { progress: () => mark(`downloading ${bytesWords(Math.max(0, folderBytes(folder) - before))} of ${bytesWords(row.bytes)}`), hashProgress: mark } : {}),
     })
