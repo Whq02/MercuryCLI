@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Page } from 'puppeteer-core'
 import { makeOwnerKey } from '../../../../../engine/run-owner/ownerKey.js'
 import { driverNodeGate, resolveBrowser } from '../../../../browser/browserResolver.js'
-import { beginBrowserActivity, disposeBrowserOwner, ensureBrowserSession, originOf } from '../../../../browser/browserSession.js'
+import { beginBrowserActivity, disposeBrowserOwner, ensureBrowserSession } from '../../../../browser/browserSession.js'
 import { passedOver } from '../../../../../platform/errors/passedOver.js'
 import { flagEnabled } from '../../../../../platform/substrate/flagRegistry.js'
 import {
@@ -100,7 +100,6 @@ export async function runScribbrParaphrase(
   if (unavailable !== undefined) return { ok: false, sentence: unavailable }
 
   const url = options.url ?? SCRIBBR_URL
-  const targetOrigin = originOf(url)
   const maxWords = options.maxWords ?? DEFAULT_MAX_WORDS
   const loadTimeoutMs = options.loadTimeoutMs ?? DEFAULT_LOAD_TIMEOUT_MS
   const rewriteTimeoutMs = options.rewriteTimeoutMs ?? DEFAULT_REWRITE_TIMEOUT_MS
@@ -129,7 +128,7 @@ export async function runScribbrParaphrase(
         if (signal.aborted) throw abortReason(signal)
         let rewrite = rewritten.get(part.text)
         if (rewrite === undefined) {
-          const reply = await paraphraseChunk(page, part.text, targetOrigin, rewriteTimeoutMs, signal)
+          const reply = await paraphraseChunk(page, part.text, rewriteTimeoutMs, signal)
           if (!reply.ok) return reply
           rewrite = reply.text
           rewritten.set(part.text, rewrite)

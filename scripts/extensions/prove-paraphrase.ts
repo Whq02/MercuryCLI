@@ -689,7 +689,7 @@ try {
     const analyticsTool = createParaphraseTools({ url: `${fixture.origin}/analytics-fails`, loadTimeoutMs: 5000, rewriteTimeoutMs: 5000 }).paraphraseTool
     const analyticsRun = await dispatchTool(analyticsTool, { text: 'A beacon the page fires may fail.' })
     check(
-      'a refused beacon and a dropped pixel during the rewrite end nothing: only the request that carries the rewrite counts',
+      "a refused beacon, a dropped pixel and a failed fetch to the page's own origin that carries none of the text end nothing: only the request that carries the part's text counts",
       analyticsRun.refused === false && (analyticsRun.shown as Array<{ text: string }>)[0]?.text === 'FLUENT-1: A beacon the page fires may fail.',
       analyticsRun.told,
     )

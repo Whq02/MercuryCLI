@@ -200,7 +200,7 @@ function widgetHtml(opts: {
           const text = (input.innerText || '').trim();
           if (!text) return;
           submit.disabled = true;
-          ${opts.analytics === true ? "navigator.sendBeacon('/collect', 'seen'); new Image().src = '/pixel-drop?at=' + Date.now();" : ''}
+          ${opts.analytics === true ? "navigator.sendBeacon('/collect', 'seen'); new Image().src = '/pixel-drop?at=' + Date.now(); fetch('/collect-json', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ event: 'paraphrase' }) }).catch(() => undefined);" : ''}
           ${opts.sideChannels === true ? "const socket = new WebSocket('ws://' + location.host + '/ws'); socket.onopen = () => socket.send(text); navigator.sendBeacon('/collect', new Blob([text], { type: 'application/octet-stream' }));" : ''}
           alertBox.hidden = true;
           alertBox.textContent = '';
@@ -309,6 +309,12 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
       await readBody(req)
       res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' })
       res.end('refused')
+      return
+    }
+    if (url.pathname === '/collect-json') {
+      await readBody(req)
+      res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' })
+      res.end('unavailable')
       return
     }
     if (url.pathname === '/pixel-drop') {
