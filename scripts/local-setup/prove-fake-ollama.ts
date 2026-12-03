@@ -238,13 +238,15 @@ try {
   server.kill('SIGTERM')
 }
 await sleep(300)
-check('SIGTERM removes the pidfile', !existsSync(pidfile))
+if (process.platform === 'win32') console.log('  [SKIP] SIGTERM removes the pidfile: on Windows kill() ends the fixture server at once, so no handler of its own can remove the pidfile')
+else check('SIGTERM removes the pidfile', !existsSync(pidfile))
 
 section('the fixture binary, the installer and the fixture Homebrew: steps 2b and 3 run for real inside a scratch prefix')
 const listing = (dir: string): string => (existsSync(dir) ? readdirSync(dir).sort().join(',') : '(absent)')
 const fixturesBefore = listing(FIXTURES)
 const agentsBefore = listing(join(homedir(), 'Library', 'LaunchAgents'))
-{
+if (process.platform === 'win32') console.log('  [SKIP] the fixture Homebrew, the fixture ollama and its installer are shell scripts on a POSIX PATH, the macOS and Linux road; Windows finds Ollama by its own installer\'s path (setup-road\'s win32 rows, prove-setup-windows-start-quoting.ts)')
+else {
   const world = join(HOME, 'world')
   const bin = join(world, 'bin')
   const state = join(world, 'state')

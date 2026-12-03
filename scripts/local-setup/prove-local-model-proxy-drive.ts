@@ -11,7 +11,7 @@ import { seedFirstRun } from '../lib/firstRunSeed.ts'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const at = process.argv.indexOf('--dist')
 const dist = resolve(at >= 0 ? process.argv[at + 1]! : join(ROOT, 'dist', 'mercury.mjs'))
-const node = join(dirname(dist), 'vendor', 'node', 'bin', 'node')
+const node = join(dirname(dist), 'vendor', 'node', ...(process.platform === 'win32' ? ['node.exe'] : ['bin', 'node']))
 if (!existsSync(dist) || !existsSync(node)) {
   console.error(`x built bundle absent: ${dist}; run bun run build.ts first`)
   process.exit(2)
