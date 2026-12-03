@@ -24,7 +24,7 @@ const SHELL_PROGRAM_DATA = PROGRAM_DATA.map(name => process.env[name])
 const WINDOWS_POLICY = `${SHELL_PROGRAM_DATA[0] ?? 'C:\\ProgramData'}\\Mercury`
 
 let failures = 0
-const HINT = 'MERCURY_CONFIG_DIR, MERCURY_HOME and PROGRAMDATA, in any letter case, are taken only from the user, flag and policy sources: the names are isConfigHomeEnvVar in src/platform/environment/managedEnvVars.ts, and settingsEnvironmentValues in src/platform/environment/settingsEnv.ts is the one place that builds what settings apply (applyConfigEnvironmentVariables, configEnvironmentIsApplied and applyMergedConfigEnv in src/boot/main/cli.ts ask it)'
+const HINT = 'MERCURY_CONFIG_DIR, MERCURY_HOME and PROGRAMDATA, in any letter case, are taken only from the user, flag and policy sources: the names are isOwnSourceEnvVar in src/platform/environment/managedEnvVars.ts, and settingsEnvironmentValues in src/platform/environment/settingsEnv.ts is the one place that builds what settings apply (applyConfigEnvironmentVariables, configEnvironmentIsApplied and applyMergedConfigEnv in src/boot/main/cli.ts ask it)'
 function check(label: string, ok: boolean, detail = ''): void {
   if (!ok) failures++
   console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail}${detail ? ' — ' : ''}${HINT}`}`)
