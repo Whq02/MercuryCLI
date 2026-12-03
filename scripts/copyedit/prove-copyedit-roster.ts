@@ -109,6 +109,18 @@ check('/copyedit off turns it off and says so', !session.copyeditOn() && typedOf
 const bare = await typed('/copyedit')
 check('bare /copyedit where there is no screen to open answers with the words it takes', !session.copyeditOn() && bare.includes('usage: /copyedit use <engine>|voice <file>|voice off|off|status'), bare)
 
+section('in a run with no screen, /copyedit voice answers like the other typed forms')
+{
+  const { setIsInteractive, getIsNonInteractiveSession } = await import('../../src/boot/process-state/processState.ts')
+  const was = getIsNonInteractiveSession()
+  setIsInteractive(false)
+  const headless = await typed('/copyedit voice')
+  setIsInteractive(!was)
+  check('/copyedit voice is a headless form, not refused as interactive', headless.includes('Copyedit has no voice') && !/interactive in this form/.test(headless), headless)
+  const copyedit = builtinCommands().find(command => command.name === 'copyedit') as { argumentHint?: string } | undefined
+  check('its hint names voice beside use, off and status', copyedit?.argumentHint === '[use <engine>|voice <file>|voice off|off|status]', String(copyedit?.argumentHint))
+}
+
 section('the switch belongs to the session: a second process of the same session finds it on, and off removes its file')
 const { copyeditSwitchOf } = session
 const { getSessionId } = await import('../../src/boot/process-state/processState.ts')
