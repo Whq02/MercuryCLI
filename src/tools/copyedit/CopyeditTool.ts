@@ -69,7 +69,7 @@ export const CopyeditTool = buildTool({
     const prose = reply.text.trim()
     const data: Output = [
       { type: 'text', text: prose },
-      { type: 'text', text: checkLine(draft, prose) },
+      { type: 'text', text: reply.asWritten ?? checkLine(draft, prose) },
     ]
     return { data }
   },

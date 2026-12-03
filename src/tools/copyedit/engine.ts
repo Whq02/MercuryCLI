@@ -1,4 +1,4 @@
-export type CopyeditReply = { ok: true; text: string } | { ok: false; sentence: string }
+export type CopyeditReply = { ok: true; text: string; asWritten?: string } | { ok: false; sentence: string }
 
 export interface CopyeditEngine {
   rewrite(request: { text: string; signal: AbortSignal }): Promise<CopyeditReply>
