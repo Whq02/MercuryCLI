@@ -207,6 +207,22 @@ try {
   await run(params(GLOBAL, 'high', true, [ask], { maxOutputTokensOverride: 500_000 }))
   check('an oversized limit is held at the model\'s 131,072', last().max_completion_tokens === 131072)
   check('with no limit asked the road sends 32,000, since Amazon reserves the whole limit against quota', JSON.stringify(buildBedrockExtras(bedrockDisplayPin(GLOBAL), { wireModel: 'global.amazon.ergo-1.0', effortValue: undefined, thinkingEnabled: true, maxOutputTokensOverride: undefined })) === '{"stream_options":{"include_usage":true},"reasoning_effort":"medium","max_completion_tokens":32000}')
+  const OTHER_ROAD = 'deepseek-v4-pro'
+  const otherBefore = getModelMaxOutputTokens(OTHER_ROAD)
+  const stateOutput = (value: number | null, id = GLOBAL): void => { writeFileSync(join(proofHome, 'settings.json'), JSON.stringify(value === null ? {} : { models: { [id]: { maxOutputTokens: value } } })); resetSettingsCache() }
+  const askedWith = async (value: number): Promise<unknown> => { stateOutput(value); await run(params(GLOBAL)); return last().max_completion_tokens }
+  const asks = { 4096: await askedWith(4_096), 16000: await askedWith(16_000), 64000: await askedWith(64_000), 200000: await askedWith(200_000) }
+  stateOutput(16_000)
+  const lowered = getModelMaxOutputTokens(GLOBAL)
+  stateOutput(16_000, OTHER_ROAD)
+  const otherStated = getModelMaxOutputTokens(OTHER_ROAD)
+  stateOutput(null)
+  console.log(`  ${JSON.stringify({ asks, lowered, otherBefore, otherStated })}`)
+  check('a stated models["bedrock/global.amazon.ergo-1.0"].maxOutputTokens is the ask, so Amazon\'s advice for a 429 works: 16,000 asks 16,000 and 64,000 asks 64,000 - fix statedAskFloor in getModelMaxOutputTokens (src/models/facts/capabilities.ts)', asks[16000] === 16_000 && asks[64000] === 64_000)
+  check('a stated value under 8,192 asks 8,192, the least Ergo answers in: 4,096 asks 8,192', asks[4096] === 8192)
+  check('a stated value at or above the ceiling asks the ceiling: 200,000 asks 131,072', asks[200000] === 131_072)
+  check('a lower stated value leaves 131,072 as the ceiling a cut tool call is retried up to', lowered.default === 16_000 && lowered.upperLimit === 131_072)
+  check('no other road\'s ask moves: a stated 16,000 on deepseek-v4-pro asks its recorded ceiling, by the shared rule', otherStated.default === otherBefore.upperLimit && otherStated.upperLimit === otherBefore.upperLimit && otherBefore.upperLimit > 16_000)
   let verdict: { forced?: boolean; why?: string } | undefined
   await run(params(GLOBAL, 'high', true, [ask], { toolChoice: { type: 'tool', name: 'FixtureEcho' }, onToolChoiceSettled: (settled: typeof verdict) => { verdict = settled } }))
   check('a named tool choice is reported as not carried, and no tool_choice is sent', verdict?.forced === false && /Amazon/.test(verdict.why ?? '') && !('tool_choice' in last()))
@@ -260,8 +276,8 @@ try {
     mode = 'text'; envelope = 'aws-header'
   }
   await refused('key', 'authentication_failed', 1, ['/logins bedrock', 'AWS_BEARER_TOKEN_BEDROCK', 'eu-central-1', 'MERCURY_BEDROCK_REGION'])
-  await refused('access', 'authentication_failed', 1, ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'])
-  await refused('throttle', 'rate_limit', 2, ['quota', '32,000'])
+  await refused('access', 'authentication_failed', 1, ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream', 'on the two Amazon Ergo inference profiles and the foundation model amazon.ergo-1.0 to that identity'])
+  await refused('throttle', 'rate_limit', 2, ['quota', '32,000', 'set models["bedrock/global.amazon.ergo-1.0"].maxOutputTokens in settings below 32,000 (8,192 at least)', 'quota increase'])
   await refused('region', 'invalid_request', 1, [WRONG_ID_WORDS, 'eu-central-1', 'MERCURY_BEDROCK_REGION'])
   await refused('base-id', 'invalid_request', 1, [GLOBAL, US])
   bearer = 'proof-key-bedrock-rotated-fixture-not-a-real-key'
