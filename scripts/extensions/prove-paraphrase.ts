@@ -440,7 +440,8 @@ if (resolved.state !== 'ok') {
 }
 
 console.log(`  driving: ${resolved.source} — ${resolved.executablePath}`)
-const recorder = browserRecorder([])
+const SIDE_MARK = 'harbour lantern'
+const recorder = browserRecorder([SIDE_MARK])
 setBrowserLaunchDriverForProof(recorder.launch)
 const fixture = await startParaphraseFixture(125)
 const closedUrl = await closedLoopbackUrl()
@@ -665,6 +666,12 @@ try {
     check('browser session is closed at the end', liveBrowserSessionCensus().every(row => row.lane !== 'paraphrase'))
     const ownersLeft = ownerStates.owners().filter(owner => parseOwnerKey(owner).lane === 'paraphrase')
     check('no call, ended by success, a failure sentence or an abort, leaves its owner record in the browser store', ownersLeft.length === 0, `${ownersLeft.length} left`)
+
+    const sideTool = createParaphraseTools({ url: `${fixture.origin}/socket-and-blob`, loadTimeoutMs: 5000, rewriteTimeoutMs: 5000 }).paraphraseTool
+    await dispatchTool(sideTool, { text: `The ${SIDE_MARK} also leaves by a socket and a beacon.` })
+    const sideRows = recorder.requests.filter(row => row.type === 'websocket frame' || row.path === '/collect')
+    check("the request recorder finds the text in a WebSocket frame the page sent", sideRows.some(row => row.type === 'websocket frame' && row.carriesText), JSON.stringify(sideRows))
+    check("the request recorder counts a request body it could not read, the page's Blob beacon", sideRows.some(row => row.path === '/collect' && row.unreadBody === true), JSON.stringify(sideRows))
 
     const plantedHost = `localhost:${new URL(fixture.origin).port}`
     const beaconTool = createParaphraseTools({ url: `${fixture.origin}/planted-beacon`, loadTimeoutMs: 5000, rewriteTimeoutMs: 5000 }).paraphraseTool
