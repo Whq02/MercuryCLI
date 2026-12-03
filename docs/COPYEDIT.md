@@ -190,8 +190,10 @@ rewrite until it is fixed or cleared.
 Engine files live in the Bank, the model folder Mercury shares between every
 profile on this machine (see [LLM-HOST.md](LLM-HOST.md)). A second profile
 finds a file the first one downloaded and downloads nothing. Mercury looks in
-the Bank folder it uses and in every other Bank folder on this machine, and
-with no Bank yet it creates `~/mercury-model-bank` when you accept a download.
+the Bank folder it uses, in `~/mercury-model-bank` and `~/models`, and in
+`/Volumes/<drive>/mercury-model-bank` and `/mnt/<drive>/mercury-model-bank` for
+each drive there, and with no Bank yet it creates `~/mercury-model-bank` when
+you accept a download.
 
 A file you place yourself is adopted, never fetched again: put it at
 `<Bank>/jialinyyzz--humanizer/<file>` and press Enter on its row. Mercury
@@ -208,10 +210,12 @@ its first pick; nothing is downloaded.
 A download uses the Bank's Hugging Face downloader, which needs Python 3: it
 installs the `huggingface_hub` package from PyPI into Mercury's own folder
 `~/.local/share/mercury-host/hf` and runs its `hf download`, pinned to the
-repository revision and the one file. The repository is public, so Mercury
-hands the download none of the Hugging Face sign-ins it stores, and runs it with
-Hugging Face's implicit token off, so a token in your shell or in `hf`'s own
-login is not sent either. Escape, or a download still running after 12 hours,
+repository revision and the one file. The download starts in
+`~/.local/share/mercury-host` with Python's isolated mode, so no file in your
+project folder is taken for one of Python's own modules. The repository is
+public, so Mercury hands the download none of the Hugging Face sign-ins it
+stores, and runs it with Hugging Face's implicit token off, so a token in your
+shell or in `hf`'s own login is not sent either. Escape, or a download still running after 12 hours,
 stops it and every process it started, and then removes the part it wrote. Any
 pick that downloads or checks a file removes the parts of Copyedit's files that
 nothing has written for a minute, so a download still running in another window
@@ -230,9 +234,10 @@ llama.cpp build 11335 or newer.
 The server is started at the first `Copyedit` call of a session, so that call
 waits for the file to load. It listens on the loopback address only, on a free
 port that is never your local model's, and Mercury reaches it directly: a
-proxy you have configured never sees the request. Before a draft is sent,
+proxy you have configured never sees the request. When it starts the server,
 Mercury checks that the server answering on that port is its own and serves
-the engine's file.
+the engine's file; before each later draft it checks that this server is still
+running, and starts a fresh one if it is not.
 
 Each part goes with the prompt and sampling the humanizer's own guide gives,
 with one change: an answer may run to twice the part's length in the engine's

@@ -269,9 +269,14 @@ the lane's worktree: enter the worktree (`EnterWorktree`), resolve it with `Git`
 `action: "merge"`.
 
 If a Mercury process ends in the middle of a fold, the next session started in
-that repository settles the unfinished fold before its first turn, clears the
-stale lock, preserves the lane's work on its branch and queues a notice
-reporting each verdict. A write a shell program computes while it runs is not
+that repository settles the unfinished fold before its first turn, once the
+folder is trusted: an interactive start waits for the trust prompt's yes, and a
+headless run in a folder never trusted leaves it to the next fold or trusted
+start there. It clears the stale lock, keeps the lane's work, and queues a
+notice naming each lane and where it landed or why it did not. A queue row that
+names a worktree, file, commit or branch that is not the repository's own is
+set aside, and nothing it names is touched. The fold's own checkouts and merges
+run no git hooks. A write a shell program computes while it runs is not
 stopped by a lease; an isolated worktree and the fold's out-of-lease refusal
 cover it.
 

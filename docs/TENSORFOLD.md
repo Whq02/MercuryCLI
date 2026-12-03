@@ -564,9 +564,10 @@ about three `GET /health` lines a second: those lines are the read-ahead
 looking, and they are expected.
 `/usage`, cost and the context figure do not count it. It goes only to an
 engine on this machine that shows its requests on `/health` (one started with
-an API key does not). A crewmate's conversation and one due a fold are left
-alone. Set `MERCURY_LOCAL_NEXT_TURN_PREFILL=0` in your
-environment to turn it off.
+an API key does not), and it goes there directly, like the turn it follows,
+also when the proxy in `HTTPS_PROXY` or `HTTP_PROXY` is on another host. A
+crewmate's conversation and one due a fold are left alone. Set
+`MERCURY_LOCAL_NEXT_TURN_PREFILL=0` in your environment to turn it off.
 
 ## The support line and `/health`
 

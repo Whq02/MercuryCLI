@@ -31,10 +31,13 @@ The Bank uses the configured folder or an existing model-bank folder; otherwise
 it creates `~/mercury-model-bank` after you accept the pull.
 
 Downloads use the Bank's Hugging Face downloader, pinned to the repository
-revision and selected files. Interrupted downloads remain in the Bank and
-resume on the next pull. File sizes and hashes must match the repository
-manifest before the model starts. Gated repositories use your Hugging Face
-sign-in from `/logins huggingface`; accept the repository's access terms first.
+revision and selected files. The downloader starts in Mercury's own folder
+`~/.local/share/mercury-host` with Python's isolated mode, so no file in your
+project folder is taken for one of Python's own modules. Interrupted downloads
+remain in the Bank and resume on the next pull. File sizes and hashes must
+match the repository manifest before the model starts. Gated repositories use
+your Hugging Face sign-in from `/logins huggingface`; accept the repository's
+access terms first.
 
 The next question shows the llama-server command and its memory requirement.
 Mercury uses its locally built llama.cpp engine when present, then
