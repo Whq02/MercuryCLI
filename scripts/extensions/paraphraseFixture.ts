@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import http from 'node:http'
 import type { Browser, HTTPRequest, LaunchOptions, Page } from 'puppeteer-core'
 
-export type RecordedRequest = { at: number; method: string; host: string; path: string; type: string; carriesText: boolean; unreadBody: boolean; status?: number; failed?: string }
+type RecordedRequest = { at: number; method: string; host: string; path: string; type: string; carriesText: boolean; unreadBody: boolean; status?: number; failed?: string }
 
 export function browserRecorder(marks: readonly string[], onPage: (page: Page) => void = () => undefined): { requests: RecordedRequest[]; launch: (options: LaunchOptions) => Promise<Browser> } {
   const started = Date.now()
