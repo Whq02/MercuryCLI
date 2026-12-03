@@ -224,14 +224,21 @@ try {
   const asks = { 4096: await askedWith(4_096), 16000: await askedWith(16_000), 64000: await askedWith(64_000), 200000: await askedWith(200_000) }
   stateOutput(16_000)
   const lowered = getModelMaxOutputTokens(GLOBAL)
+  stateOutput(200_000)
+  const above = getModelMaxOutputTokens(GLOBAL)
+  const { decideCutToolCallRecovery } = await import('../../src/engine/loop/turn/judgements.ts')
+  const retryAfterCutAt = (cutAt: number) => decideCutToolCallRecovery({ recoveryCount: 0, sentCap: undefined, cutAt, upperLimit: above.upperLimit, room: 1_000_000, routeTakesCap: true })
+  const retries = { at100000: retryAfterCutAt(100_000), at131072: retryAfterCutAt(131_072) }
   stateOutput(16_000, OTHER_ROAD)
   const otherStated = getModelMaxOutputTokens(OTHER_ROAD)
   stateOutput(null)
+  console.log(`  stated 200,000: ${JSON.stringify({ above, retries })}`)
   console.log(`  ${JSON.stringify({ asks, lowered, otherBefore, otherStated })}`)
   check('a stated models["bedrock/global.amazon.ergo-1.0"].maxOutputTokens is the ask, so Amazon\'s advice for a 429 works: 16,000 asks 16,000 and 64,000 asks 64,000 - fix statedAskFloor in getModelMaxOutputTokens (src/models/facts/capabilities.ts)', asks[16000] === 16_000 && asks[64000] === 64_000)
   check('a stated value under 8,192 asks 8,192, the least Ergo answers in: 4,096 asks 8,192', asks[4096] === 8192)
   check('a stated value at or above the ceiling asks the ceiling: 200,000 asks 131,072', asks[200000] === 131_072)
   check('a lower stated value leaves 131,072 as the ceiling a cut tool call is retried up to', lowered.default === 16_000 && lowered.upperLimit === 131_072)
+  check('a stated 200,000 is held at 131,072 wherever it is read: the recorded limit, and a tool call cut at 100,000 is asked again with room for 131,072, while one cut at 131,072 is not sent again - fix statedAskFloor in getModelMaxOutputTokens (src/models/facts/capabilities.ts)', above.default === 131_072 && above.upperLimit === 131_072 && retries.at100000.kind === 'retry' && retries.at100000.outputTokens === 131_072 && retries.at131072.kind === 'surface')
   check('no other road\'s ask moves: a stated 16,000 on deepseek-v4-pro asks its recorded ceiling, by the shared rule', otherStated.default === otherBefore.upperLimit && otherStated.upperLimit === otherBefore.upperLimit && otherBefore.upperLimit > 16_000)
   let verdict: { forced?: boolean; why?: string } | undefined
   await run(params(GLOBAL, 'high', true, [ask], { toolChoice: { type: 'tool', name: 'FixtureEcho' }, onToolChoiceSettled: (settled: typeof verdict) => { verdict = settled } }))
