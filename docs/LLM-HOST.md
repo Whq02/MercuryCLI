@@ -122,7 +122,9 @@ provider's volume.
   `hf download` for the recipe's revision and file list (passing your stored
   Hugging Face token in `HF_TOKEN` when signed in so gated repositories
   download), hashes every file in one streaming pass, writes `SHA256SUMS`,
-  verifies the files, and posts a chat notice when done. Interrupted downloads
+  verifies the files, and posts a chat notice when done. The job starts Python
+  in `~/.local/share/mercury-host` in its isolated mode, so no file in the
+  project folder is taken for one of Python's own modules. Interrupted downloads
   leave partial files in the folder; `b` resumes. If already banked, `b` lets you
   choose `Verify instead (no download)` or
   `Bank again`.
@@ -488,7 +490,9 @@ weights), and installs a user login service (`launchd` on macOS,
 `systemd --user` on Linux, Scheduled Task on Windows) bound to loopback. For
 remote computers it also opens a persistent SSH tunnel, and for every computer
 it registers `compat/box-<name>/<model>` across all sessions sharing the config
-home.
+home. A download runs Python from that computer's own
+`~/.local/share/mercury-host` in its isolated mode, so no file in the folder the
+command starts in is taken for one of Python's own modules.
 
 The computer screen and `mercury host status` report the engine, model, busy
 slots and last measured token rate. When you stop the service, the model row

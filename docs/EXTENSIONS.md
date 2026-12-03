@@ -74,7 +74,7 @@ model reads and is passed only to hook and server environments.
 |---|---|---|---|
 | `name` | string | yes | The extension's name — half of its id (<name>@<source label>) and the namespace of every contribution. lowercase letters, digits and hyphens, 1–40 characters, starting with a letter or digit. |
 | `version` | string | yes | Any non-empty string without whitespace. Keys updates and approval; Mercury detects "different", the catalogue says which is newer. |
-| `description` | string | yes | One line, at most 200 characters; painted on the row. |
+| `description` | string | yes | One line, at most 200 characters; shown as `about` on the approval card, on the extension's card and in the side pane of `/extensions`, and printed by `mercury extensions enable`. |
 | `author` | object | no | Shown in the detail pane. |
 | `author.name` | string | yes | The author's name. |
 | `author.url` | string | no | The author's URL. |
@@ -184,6 +184,10 @@ what each extension needs, who maintains it, and the licence.
   menu adds a second switch: an extension's master row there turns its
   contributions off for sessions started in that repository, and a session loads
   an extension only when both switches are on ([KIT.md](KIT.md)).
+- A switch reaches every open session, sessions an earlier Mercury (1.1.3 or later)
+  still runs after an update included. Once an extension is off, a call to one of
+  its server's tools that a session or crewmate still holds is refused, naming the
+  extension and `/extensions`, and the server is not started again.
 - `u`/`refresh` refreshes a source to check for a newer version;
   `U`/`update` applies one; the previous version is kept until the first clean load and
   `--previous` swaps back.
@@ -208,7 +212,7 @@ what each extension needs, who maintains it, and the licence.
 | `refresh [<label>]` | refresh one or every source; prints the updates found |
 | `install <name>[@label] [--yes] [--project]` | fetch + the card + the switch |
 | `trust <id> [--yes] [--project]` | the card for an installed-off or found extension |
-| `enable <id> [--project]` / `disable <id> [--project]` | the switch |
+| `enable <id> [--project]` / `disable <id> [--project]` | the switch; `enable` also prints the extension's description |
 | `update <id>\|--all [--yes]` / `update <id> --previous` | apply a known update / swap back |
 | `uninstall <id> [--keep-data]` | remove with no residue |
 | `fence <id\|label\|url>` / `unfence …` | the blocklist |
@@ -222,9 +226,9 @@ Mercury ships a bundled `paraphrase` extension (`paraphrase@mercury`) that is **
 - Turn it on in Mercury: open `/extensions`, select `paraphrase`, press `space`, then `r` to reload.
 - Turn it on from the terminal: `mercury extensions enable paraphrase@mercury`.
 
-A reload reaches every open session: one that is idle takes it at once, and one in the middle of a turn takes it when that turn ends, so turning `paraphrase` off never stops a `Paraphrase` call already under way.
+A reload reaches every open session: one that is idle takes it at once, and one in the middle of a turn takes it when that turn ends, so turning `paraphrase` off never stops a `Paraphrase` call already under way. A prompt sent while a reload is still connecting an extension's servers waits for it, and Escape ends that wait.
 
-Only your own settings and the project's local settings can turn it on: a repository's shared settings cannot. Only an allow rule you set yourself, in your own or local settings, in the session or on the command line, lets `Paraphrase` run without asking; a rule from a repository's shared settings, a skill's `allowed-tools` or a managed policy still asks before any text is sent.
+Only your own settings and the project's local settings can turn it on: a repository's shared settings cannot. Only an allow rule you set yourself, in your own or local settings, in the session or on the command line, or Sovereign mode, in which nothing asks, lets `Paraphrase` run without asking; a rule from a repository's shared settings, a skill's `allowed-tools` or a managed policy still asks before any text is sent.
 
 When enabled, sessions gain the `/paraphrase` command and the `Paraphrase` and `ParaphraseStatus` tools. Text passed to `Paraphrase` is sent to `scribbr.co.uk`, whose paraphrasing tool runs on QuillBot, driven headless in fluency mode through Mercury's bundled browser driver; a piece is up to 125 words and longer text goes in pieces; their terms apply.
 

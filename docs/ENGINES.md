@@ -65,12 +65,12 @@ while catalogue traffic is switched off. A listed id the table knows changes
 nothing, with one exception: a listed Mythos id gets its own row under its
 Fable counterpart, named, selectable and served with that counterpart's
 window, effort levels, launch effort and prices. An id the table does not
-know paints as one row under its raw id at
-the end of its family's block, selectable, served with its family's newest
-defaults (the cost as an estimate at that row's rates, its effort ladder,
-its window, its launch effort, its wire laws) and with no invented display
-name or knowledge cutoff. A new generation never folds onto an older one:
-`claude-opus-5-7` keeps its own identity while a dated snapshot or a gateway
+know paints as one row at the end of its family's block, under a name made
+from the id (`claude-opus-5-7` reads Claude Opus 5.7) with the id beside it,
+selectable, served with its family's newest defaults (the cost as an estimate
+at that row's rates, its effort ladder, its window, its launch effort, its wire
+laws) and with no knowledge cutoff. A new generation never folds onto an older
+one: `claude-opus-5-7` keeps its own identity while a dated snapshot or a gateway
 spelling of a known generation still reads as that generation. A row the
 lists do not carry remains available (a list can be partial per door, and a
 door whose list the endpoint refuses is that door's own catalogue error,
@@ -658,9 +658,13 @@ as read **2026-12-02**. `/usage` counts session tokens and spend at Amazon's
 listed prices; account spend and quotas are shown in the AWS console.
 
 Other AWS tools read `AWS_BEARER_TOKEN_BEDROCK` too, so the variable alone
-counts as no sign-in and never makes Amazon Ergo the default model, and the
-MCP servers, hooks, language servers and Eval kernels that Mercury starts keep
-it in their environment, where every other provider key is withheld. The
+counts as no sign-in and never makes Amazon Ergo the default model, and nothing
+picks Ergo on it by itself: a new session with no other sign-in starts with no
+model and asks for one and for a sign-in, first-run setup keeps its sign-in
+step, and a compaction of a conversation Ergo answered runs on the session's
+own model. The MCP servers, hooks, language servers and Eval kernels that
+Mercury starts keep the variable in their environment, where every other
+provider key is withheld. The
 picker still lists the Ergo rows, and `/model bedrock/global.amazon.ergo-1.0`
 (or `--model`) runs a turn on that key. A word from you makes Bedrock a
 sign-in beside the variable, and Ergo a candidate for the default, for as long
@@ -893,9 +897,11 @@ temperature), output-knob names, and usage-field spellings. The local lane
 serves discovered servers (llama.cpp, Ollama, LM Studio, vLLM, and TensorFold
 in [TENSORFOLD.md](TENSORFOLD.md)) at each
 model's own base URL, omitting what a server kind does not support. A server
-on this machine (`localhost`, a `127.x.x.x` address or `[::1]`) is reached
-directly when the proxy in `HTTPS_PROXY` / `HTTP_PROXY` is on another host; a
-proxy on this machine still carries the request. Its
+of the local lane on this machine (`localhost`, a `127.x.x.x` address or
+`[::1]`) is reached directly, its chat and the TensorFold read-ahead included,
+when the proxy in `HTTPS_PROXY` / `HTTP_PROXY` is on another host; a proxy on
+this machine still carries the request, and a custom endpoint follows the
+proxy settings as a whole, on this machine or not. A local model's
 context window is never a number Mercury decides: a model's served window is
 read from the server before a request is judged against it (Ollama loads the
 model and `/api/ps` states the window; LM Studio's loaded instance, vLLM's
@@ -1104,7 +1110,10 @@ Run `/accounts` to see every connected account and API key across all providers:
   manifest. A turn on a model only that sign-in reaches (a `google/<id>` of
   another vendor, or an effort row such as `gemini-4-neon-high`) is refused
   before any request with the same message, and the session stays on its
-  model. While that sign-in is the active Gemini source, no other Gemini
+  model. A session resumed on such a model continues on the default model,
+  with a note that gives the same message and says what the session continues
+  on, and a launch that names such a model is refused with the same message.
+  While that sign-in is the active Gemini source, no other Gemini
   credential takes its place: a turn on any Gemini model is refused the same
   way, and `/model`, the default-model choice, `/usage`, `/accounts`, the
   health check and `mercury models` treat Gemini as not signed in and give
