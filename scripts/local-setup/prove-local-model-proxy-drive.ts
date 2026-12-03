@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { startTensorFoldPromptFixture } from '../provider-compat/tensorfoldPromptFixture.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const at = process.argv.indexOf('--dist')
@@ -19,11 +20,13 @@ if (!existsSync(dist) || !existsSync(node)) {
 const ELSEWHERE = 'http://proxy-elsewhere.invalid:3128'
 const FIXTURES = join(ROOT, 'scripts', 'provider-compat', 'fixtures', 'llamacpp-single-model')
 const MODEL = 'qwen3.5:9b'
+const TENSORFOLD_MODEL = 'qwen3.5-2b'
 const ASKED = 'what are you'
 let failures = 0
-const check = (label: string, ok: boolean, detail = ''): void => {
+const LOCAL_RULE = 'the rule lives in localFetchOptions of src/models/roads/local/localFetch.ts, which a request its road marks localRoad takes in sendCompatRequest of src/models/roads/openaicompat/compatChatClient.ts'
+const check = (label: string, ok: boolean, detail = '', where = LOCAL_RULE): void => {
   if (!ok) failures++
-  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail.slice(0, 900)} — the proxy rule lives in src/platform/network/proxy.ts (withLoopbackDirect)`}`)
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail.slice(0, 900)} — ${where}`}`)
 }
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'local-model-proxy-')))
@@ -70,7 +73,7 @@ async function recordingProxy(host: string): Promise<Recording> {
   return { url: `http://${host}:${port}`, seen, close: () => proxy.close() }
 }
 
-type Model = { kind: 'ollama' | 'llamacpp'; root: string; chats: () => number; close: () => void }
+type Model = { kind: 'ollama' | 'llamacpp' | 'tensorfold'; root: string; chats: () => number; close: () => void }
 async function ollama(host: string): Promise<Model> {
   const port = await freePort(host)
   const log = join(scratch, `ollama-${host}-${port}.jsonl`)
@@ -112,17 +115,29 @@ async function llamacpp(host: string): Promise<Model> {
   const port = await listen(server, host)
   return { kind: 'llamacpp', root: `http://${host}:${port}`, chats: () => chats, close: () => server.close() }
 }
+function tensorfold(): Model & { background: () => number } {
+  const engine = startTensorFoldPromptFixture({ model: TENSORFOLD_MODEL, template: 'after-last-user', capabilities: { prompt_cache: true, warm_turns: false } })
+  return { kind: 'tensorfold', root: engine.root, chats: () => engine.requests.filter(request => !request.background).length, background: () => engine.requests.filter(request => request.background).length, close: () => engine.stop() }
+}
 
-async function turn(model: Model, proxy: Recording | string): Promise<{ answer: string; proxied: string[]; direct: number }> {
-  const env: NodeJS.ProcessEnv = { HOME: scratch, PATH: `/usr/bin:/bin:${dirname(node)}`, MERCURY_CONFIG_DIR: home, MERCURY_LOCAL_PROBE_TARGETS: `${model.kind}=${model.root}`, MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1', MERCURY_CREDENTIAL_STORE: 'file', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1' }
+type More = { id?: string; env?: NodeJS.ProcessEnv; heldAfterMs?: number }
+async function turn(model: Model, proxy: Recording | string, more: More = {}): Promise<{ answer: string; proxied: string[]; direct: number }> {
+  const env: NodeJS.ProcessEnv = { HOME: scratch, PATH: `/usr/bin:/bin:${dirname(node)}`, MERCURY_CONFIG_DIR: home, MERCURY_LOCAL_PROBE_TARGETS: `${model.kind}=${model.root}`, MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1', MERCURY_CREDENTIAL_STORE: 'file', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', ...more.env }
   for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']) env[name] = typeof proxy === 'string' ? proxy : proxy.url
   const before = typeof proxy === 'string' ? 0 : proxy.seen.length
   const chatsBefore = model.chats()
-  const child = spawn(node, [dist, 'run', '--model', `local/${MODEL}`, ASKED], { cwd, env })
+  const rows = more.heldAfterMs !== undefined
+  const child = spawn(node, [dist, 'run', '--model', more.id ?? `local/${MODEL}`, ...(rows ? ['--input', 'rows', '--format', 'rows'] : [ASKED])], { cwd, env })
   let said = ''
   child.stdout.on('data', chunk => (said += chunk))
   child.stderr.on('data', chunk => (said += chunk))
   const ceiling = setTimeout(() => child.kill('SIGKILL'), 120_000)
+  if (rows) {
+    child.stdin.write(`${JSON.stringify({ type: 'prompt', content: ASKED })}\n`)
+    for (let waited = 0; waited < 110_000 && !said.includes('"type":"outcome"'); waited += 100) await new Promise(done => setTimeout(done, 100))
+    await new Promise(done => setTimeout(done, more.heldAfterMs))
+    child.stdin.end()
+  }
   await new Promise(done => child.on('close', done))
   clearTimeout(ceiling)
   return { answer: said.trim(), proxied: typeof proxy === 'string' ? [] : proxy.seen.slice(before), direct: model.chats() - chatsBefore }
@@ -141,7 +156,11 @@ check('the same on the OpenAI-compatible road (llama.cpp): the turn reaches the 
 const onLoop = await turn(loopOllama, near)
 check('a proxy that is itself on loopback still sees the turn, its chat request included, and the turn answers, as before', onLoop.proxied.some(line => line.includes('/api/chat')) && answered(onLoop, loopOllama), JSON.stringify({ proxied: onLoop.proxied, answer: onLoop.answer.slice(-300) }))
 
-for (const each of [loopOllama, loopLlama]) each.close()
+const engine = tensorfold()
+const offEngine = await turn(engine, ELSEWHERE, { id: `local/${TENSORFOLD_MODEL}`, heldAfterMs: 4_000 })
+check('a proxy on another host: a turn on a TensorFold engine that ends is followed by its read-ahead, and both reach the engine direct', offEngine.direct === 1 && engine.background() >= 1, JSON.stringify({ direct: offEngine.direct, readAhead: engine.background(), answer: offEngine.answer.slice(-300) }), `the read-ahead's options are built by readAhead in src/models/roads/local/tensorfoldPrefill.ts and must carry localRoad; ${LOCAL_RULE}`)
+
+for (const each of [loopOllama, loopLlama, engine]) each.close()
 near.close()
 console.log(`\n${failures === 0 ? 'OK' : 'FAIL'} prove-local-model-proxy-drive: ${failures} failure(s)`)
 if (failures === 0) rmSync(scratch, { recursive: true, force: true })
