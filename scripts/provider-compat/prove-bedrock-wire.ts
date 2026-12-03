@@ -175,7 +175,7 @@ try {
   const { computedDefault, resetComputedDefaultMemo } = await import('../../src/models/catalogue/computedDefault.ts')
   const { resetProviderSnapshotMemo } = await import('../../src/models/roads/modelRegistry.ts')
   const { switchDefaultProvider } = await import('../../src/models/facts/defaultProviderRung.ts')
-  const { signInRecordRestorer, signInLedgerEpoch } = await import('../../src/models/sign-in/account-ledger/signInLedger.ts')
+  const { signInRecordRestorer, signInLedgerEpoch, recordSignIn } = await import('../../src/models/sign-in/account-ledger/signInLedger.ts')
   const decide = () => { resetProviderSnapshotMemo(); resetComputedDefaultMemo(); return computedDefault() }
   const ambient = decide()
   console.log(`  ${ambient.source}: ${ambient.why}`)
@@ -261,6 +261,15 @@ try {
   check('mercury auth logout bedrock with only the variable keeps its words and still withdraws the earlier switch - fix providerAuthLogout in src/commands/verbs/providerAuth.ts, which must stamp the sign-out', verbSaid.includes('unset it in your shell') && afterVerb.source === 'keyless')
   check('the environment row removed in Logins keeps its words and still withdraws the earlier switch - fix the env branch of routeSlotRemoval in src/models/roads/account-slots/removal.ts, which must stamp the sign-out', envRowSaid.includes('unset it in your shell') && afterEnvRow.source === 'keyless')
   check('that withdrawal is one move, announced once, and the same removal with no switch left to withdraw announces nothing - fix recordSignOut in src/models/sign-in/account-ledger/signInLedger.ts, which writes only a switch it withdraws, and the env branch of routeSlotRemoval, which announces it', envRowMoves === 1 && secondEnvRowMoves === 0, JSON.stringify({ envRowMoves, secondEnvRowMoves }))
+  const restoreClock = signInRecordRestorer('bedrock')
+  recordSignIn('bedrock', 'operator-switch', { now: () => Date.now() + 60_000 })
+  signOutEveryEngineCredential()
+  const aheadThenSignOut = decide()
+  recordSignIn('bedrock', 'operator-switch', { now: () => Date.now() - 60_000 })
+  const behindAfterSignOut = decide()
+  restoreClock()
+  check('a /defaultprovider bedrock written by a clock a minute ahead is withdrawn by the next sign-out, as the stamp names that switch and compares no times - fix recordSignOut and withdrawnSwitchAt in src/models/sign-in/account-ledger/signInLedger.ts and userWordStands in src/models/roads/providerUsage.ts', aheadThenSignOut.source === 'keyless', `${aheadThenSignOut.source}: ${aheadThenSignOut.why}`)
+  check('and a switch made after that sign-out stands though the clock has stepped back a minute', behindAfterSignOut.provider === 'bedrock', `${behindAfterSignOut.source}: ${behindAfterSignOut.why}`)
   delete process.env.AWS_BEARER_TOKEN_BEDROCK
   process.env.DEEPSEEK_API_KEY = 'proof-key-deepseek-env-fixture-not-a-real-key'
   process.env.GROQ_API_KEY = 'proof-key-groq-env-fixture-not-a-real-key'

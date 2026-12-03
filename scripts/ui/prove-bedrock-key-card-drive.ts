@@ -188,6 +188,16 @@ try {
   const health = await built('health', ['health', '--json'], { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY })
   const anthropicRow = (JSON.parse(health.stdout) as { sections: Array<{ checks: Array<{ id: string; status: string; evidence?: string }> }> }).sections.flatMap(section => section.checks).find(row => row.id === 'auth-anthropic')
   check('with the variable alone, mercury health says no turn can run, and does not say the session routes to Amazon Bedrock', anthropicRow?.status === 'warn' && !String(anthropicRow.evidence).includes('bedrock'), `${JSON.stringify(anthropicRow)} · signedInPresences in src/models/roads/providerUsage.ts, read by routedAuthFamily in src/platform/health/sections/auth.ts`)
+  const keylessHome = join(ROOT, 'keyless-120x40')
+  seedFirstRun(keylessHome, [CWD])
+  writeFileSync(join(keylessHome, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } } }))
+  const keylessEnv = ptyEnv(keylessHome)
+  delete keylessEnv.ANTHROPIC_API_KEY
+  keylessEnv.AWS_BEARER_TOKEN_BEDROCK = ENV_KEY
+  const beforeKeyless = hits.length
+  const keyless = await ptyLeg('keyless-120x40', keylessHome, keylessEnv, [faceGate('\r', 'face'), gate('? for shortcuts', 'hello\r', 'chat'), witness('choose a model · /model', 'answer')], 'choose a model · /model', 120, 40)
+  const keylessAnswer = (keyless.marks.get('answer') ?? '').replace(/\s+/g, ' ')
+  check('in a new interactive session with only AWS_BEARER_TOKEN_BEDROCK exported, the prompt meets no model and a sign-in is asked for, and Amazon Bedrock is sent nothing', keyless.result.status === 0 && keylessAnswer.includes('choose a model · /model') && keylessAnswer.includes('not signed in · /logins') && hits.length === beforeKeyless, `${keyless.result.stderr.slice(-400)} ${excerpt(keyless.marks.get('answer') ?? '')} requests: ${hits.length - beforeKeyless} · defaultWorkerModelId and unnamedLaunchNoAccount in src/screen/concourse-model/workerModels.ts ask namedOnlyFamilies and anyProviderSignedIn in src/models/roads/providerUsage.ts`)
   const switchHome = join(ROOT, 'switch-120x50')
   seedFirstRun(switchHome, [CWD])
   writeFileSync(join(switchHome, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } } }))
@@ -196,7 +206,7 @@ try {
   check('in a session, /defaultprovider bedrock with only the variable set makes Amazon Ergo the default', switched.result.status === 0 && switchReceipt.includes('Default provider set to Amazon Bedrock — default model now bedrock/global.amazon.ergo-1.0'), `${switched.result.stderr.slice(-400)} ${excerpt(switched.marks.get('receipt') ?? '')}`)
   await built('switch-logout', ['auth', 'logout'], {}, switchHome)
   const afterSwitchLogout = await headless('after-switch-logout', { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, [], switchHome)
-  check('and after mercury auth logout that switch no longer stands: the run asks for a model and sends nothing', afterSwitchLogout.code !== 0 && afterSwitchLogout.said.includes('choose a model') && afterSwitchLogout.hits.length === 0, `${afterSwitchLogout.said.slice(-600)} · userWordStands in src/models/roads/providerUsage.ts, signedOutAt and recordSignOut in src/models/sign-in/account-ledger/signInLedger.ts`)
+  check('and after mercury auth logout that switch no longer stands: the run asks for a model and sends nothing', afterSwitchLogout.code !== 0 && afterSwitchLogout.said.includes('choose a model') && afterSwitchLogout.hits.length === 0, `${afterSwitchLogout.said.slice(-600)} · userWordStands in src/models/roads/providerUsage.ts, withdrawnSwitchAt and recordSignOut in src/models/sign-in/account-ledger/signInLedger.ts`)
   const statedHome = join(ROOT, 'run-stated-output')
   mkdirSync(statedHome, { recursive: true })
   writeFileSync(join(statedHome, 'settings.json'), JSON.stringify({ models: { [GLOBAL]: { maxOutputTokens: 16_000 } } }))
