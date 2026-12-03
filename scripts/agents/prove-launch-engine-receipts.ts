@@ -55,7 +55,7 @@ try {
     }
   }
   for (const space of PROVIDER_ID_SPACES) {
-    const model = `${space.qualifiedPrefix ?? space.barePrefixes?.[0]}fixture/model`
+    const model = space.heldIds?.[0] ?? `${space.qualifiedPrefix ?? space.barePrefixes?.[0]}fixture/model`
     const expected = `engine: ${providerDisplayName(space.route)} (${model}) via the native in-process transport`
     for (const dispatch of [true, false]) {
       const plan = buildCrewmateLaunchPlan(base(dispatch ? { engineDispatch: { backend: space.route, model } } : { engineModel: model }))

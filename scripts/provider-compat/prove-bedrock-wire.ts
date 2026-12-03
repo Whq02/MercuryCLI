@@ -285,6 +285,36 @@ try {
   process.env.MERCURY_BEDROCK_API_BASE = seam
   check('without the proof seam the product itself asks bedrock-runtime in the set Region, with the bearer', textOf(routed) === 'ERGO-FIXTURE-SETTLED' && outbound.join(' ') === address('us-east-2') && captures.at(-1)?.authorization === `Bearer ${bearer}`)
 
+  console.log('\na gateway\'s bedrock/ ids on a re-pointed home base, as in 1.1.2')
+  const GATEWAY_ID = 'bedrock/us.anthropic.claude-sonnet-4-6'
+  const { startFixtureApi } = await import('../lib/fixtureApi.ts')
+  const gateway = await startFixtureApi([{ kind: 'text', text: 'GATEWAY-SETTLED' }], {})
+  process.env.ANTHROPIC_BASE_URL = gateway.url
+  process.env.ANTHROPIC_API_KEY = 'proof-key-gateway-fixture-not-a-real-key'
+  const beforeGateway = captures.length
+  const viaGateway = await run(params(GATEWAY_ID, null, false))
+  const gatewayBody = gateway.messageRequests()[0]?.body as Record<string, unknown> | undefined
+  console.log(`  ${JSON.stringify({ model: gatewayBody?.model, temperature: gatewayBody?.temperature, max_tokens: gatewayBody?.max_tokens, said: words(viaGateway) || textOf(viaGateway) })}`)
+  check('with ANTHROPIC_BASE_URL at a gateway, a bedrock/ id the pins do not hold rides the home lane to the gateway with the request 1.1.2 sent (temperature 1, max_tokens 32,000), and Amazon Bedrock sends nothing - fix heldIds and qualifiedIdSpaceOf in src/models/roads/idSpaces.ts, or isBedrockModelId in src/models/facts/pins/bedrockPins.ts', gateway.messageRequests().length === 1 && gatewayBody?.model === GATEWAY_ID && gatewayBody.temperature === 1 && gatewayBody.max_tokens === 32_000 && textOf(viaGateway) === 'GATEWAY-SETTLED' && captures.length === beforeGateway)
+  await run(params(GLOBAL))
+  check('on the same re-pointed base Mercury\'s two ids keep the Amazon Bedrock road', captures.length === beforeGateway + 1 && last().model === 'global.amazon.ergo-1.0' && gateway.messageRequests().length === 1)
+  const { unrecognisedModelWordRefusal } = await import('../../src/crew/crewmates/engineDispatch.ts')
+  const { modelChoiceOf } = await import('../../src/commands/model/picker/rows.ts')
+  const seen = async (id: string): Promise<string> => {
+    const { id: _id, name: _name, ...row } = modelChoiceOf({ value: id, label: id, description: 'fixture' } as never, undefined)
+    return JSON.stringify({ dispatch: await resolveEngineDispatch(id), refusal: unrecognisedModelWordRefusal(id)?.replaceAll(id, '<id>') ?? null, row })
+  }
+  const gatewaySeen = await seen(GATEWAY_ID)
+  console.log(`  ${gatewaySeen}`)
+  check('there Agent dispatch and the picker treat it as any carrier id, as in 1.1.2 - fix qualifiedIdSpaceOf in src/models/roads/idSpaces.ts, which both read', gatewaySeen === await seen('acme/fixture-model'))
+  delete process.env.ANTHROPIC_BASE_URL
+  delete process.env.ANTHROPIC_API_KEY
+  await gateway.close()
+  await quiet('on the first-party base the same id is Amazon Bedrock\'s to refuse, with both ids named, before any request', params(GATEWAY_ID), [GLOBAL, US])
+  const launch = await resolveEngineDispatch(GATEWAY_ID).then(dispatch => JSON.stringify(dispatch), (error: Error) => error.message)
+  console.log(`  ${launch}`)
+  check('and Agent dispatch refuses it, naming both ids: nothing is launched - fix the Amazon Bedrock branch of resolveEngineDispatch in src/crew/crewmates/engineDispatch.ts', launch.startsWith(`Amazon Bedrock model '${GATEWAY_ID}' is not on Mercury's list`) && launch.includes(GLOBAL) && launch.includes(US))
+
   console.log('\nthe stream\'s ends')
   mode = 'no-done'
   check('an answer that ends on finish_reason without [DONE] settles', textOf(await run()) === 'ERGO-FIXTURE-SETTLED')
