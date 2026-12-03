@@ -152,6 +152,18 @@ section('a small machine (8 GB): what does not fit says so, the best fit moves')
   m.unmount()
 }
 
+section('a machine whose GPU cannot be read: no best fit, one line says so and that the processor alone is slow, /paraphrase named')
+{
+  const w = world({})
+  const m = await open({ ramBytes: 32 * 1024 ** 3, usableBytes: 22.4 * 1024 ** 3 }, w, 120, 40)
+  const joined = flat(m.lines()).replace(/\n/g, ' ')
+  save('unread', 120, m.lines())
+  check('no row is marked the best fit', !/best fit/.test(joined), joined.slice(0, 700))
+  check('one line says Mercury cannot read this GPU and that the processor alone is slow', joined.includes("Mercury cannot read this machine's GPU, and a rewrite on the processor alone is slow."), joined.slice(0, 700))
+  check('it names /paraphrase', /\/paraphrase/.test(joined), joined.slice(0, 700))
+  m.unmount()
+}
+
 section('a machine with the memory and no GPU: no best fit, a slow rewrite said, /paraphrase named, rows still pickable')
 {
   const w = world({})
