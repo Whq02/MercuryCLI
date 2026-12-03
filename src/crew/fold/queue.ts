@@ -1,5 +1,5 @@
 import { copyFile, rename, rm, stat } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import { sleep } from '../../platform/async/sleep.js'
 import { errorMessage, getErrnoCode } from '../../platform/errors/errors.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
@@ -11,10 +11,11 @@ import { foldQueueStands } from './atStart.js'
 import { chainBehind, waitingBehind, type Link } from './batch.js'
 import { carriedFrom, freedBy, leaseFaults, shortRef, type WaitingCarry } from './carried.js'
 import { captureIndexOf, captureLane, dropStaleCaptures, laneSnapshot, type KeptCapture } from './capture.js'
-import { DEFAULT_VERIFY_LIMIT_MS, FOLD_STORE_FOLDER, laneBranchOf, type FoldFacts, type FoldPorts, type FoldRequest, type FoldStage, type FoldStep, type FoldVerdict, type QueueRow } from './contracts.js'
+import { DEFAULT_VERIFY_LIMIT_MS, FOLD_STORE_FOLDER, FOREIGN_RECORD_WORDS, laneBranchOf, laneIdOf, type FoldFacts, type FoldPorts, type FoldRequest, type FoldStage, type FoldStep, type FoldVerdict, type QueueRow } from './contracts.js'
 import { branchHead, changesBetween, dropRef, forgetMerge, headUnborn, isAncestor, leaveOutOfIndex, mergeUnderWay, moveRef, placeAt, placeOnBranch, putBack, resumeMerge, standingUnder, worktreeFacts, type TreeChange, type WorktreeFacts } from './git.js'
 import { keepStrays, putRoundAway } from './kept.js'
 import { climb, foldSubject, type Blocked } from './ladder.js'
+import { isOwnRecord, laneKeptIndexOf } from './ownRecord.js'
 import { publishCandidate, releasePublish, undoPublish } from './publish.js'
 import { conflictFacts, leaveConflictLive, reconcileRound, type LiveConflict } from './reconcile.js'
 import { foldStoreFolder, openFoldStore, type FoldRecord, type FoldStore, type StoredLane } from './store.js'
@@ -237,7 +238,7 @@ function placedAt(run: Run, commit: string): void {
 
 async function stageLane(run: Run, facts: WorktreeFacts, whole: string, candidate: Candidate): Promise<void> {
   const { record } = run
-  const keptIndex = `${facts.indexPath}.mercury-fold-kept`
+  const keptIndex = laneKeptIndexOf(facts.indexPath)
   const first = record.lane === undefined && record.handover === undefined
   if (first) {
     if (!(await asCaptured(run, facts))) throw new LaneMoved()
@@ -620,6 +621,11 @@ async function recoverHead(store: FoldStore, head: StoredLane, ports: FoldPorts)
   if (!(await store.take(head))) return null
   const taken = store.one(head.seq) ?? head
   try {
+    if (!(await isOwnRecord(store.commonDir, taken.record))) {
+      const verdict = observedMergeVerdict({ record: `fold-queue:${taken.seq}`, laneId: taken.laneId, status: 'set_aside', reason: 'lane_unreadable', target: '(none)', verification: { state: 'unverified' }, next: FOREIGN_RECORD_WORDS })
+      store.settle(head.seq, verdict)
+      return verdict
+    }
     const run: Run = { store, lane: taken, record: taken.record, ports: { ...(ports.leases !== undefined ? { leases: ports.leases } : {}) }, waitedMs: 0, at: 'fold-recover' }
     const verdict = await putBackOrGiveUp(run, `The process folding it ended at ${taken.step}.`)
     store.settle(head.seq, verdict)
@@ -654,10 +660,6 @@ async function takeTurn(store: FoldStore, mine: StoredLane, ports: FoldPorts): P
     ports.onWaiting?.({ laneId: mine.laneId, position: ahead.length, ahead: ahead.map(lane => ({ laneId: lane.laneId, step: lane.step, ownerPid: lane.ownerPid, forMs: Date.now() - (lane.startedAt ?? lane.enqueuedAt) })) })
     await sleep(Math.min(WAIT_STEP_MS * (naps + 1), WAIT_CEILING_MS))
   }
-}
-
-export function laneIdOf(worktreePath: string): string {
-  return basename(worktreePath)
 }
 
 export async function foldLane(request: FoldRequest, ports: FoldPorts = {}): Promise<FoldVerdict> {

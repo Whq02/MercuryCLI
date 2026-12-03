@@ -142,6 +142,7 @@ async function ownStartToken(): Promise<string | null> {
 
 export type FoldStore = {
   file: string
+  commonDir: string
   enqueue(record: FoldRecord): Promise<StoredLane>
   one(seq: number): StoredLane | null
   unsettled(): StoredLane[]
@@ -177,6 +178,7 @@ export async function openFoldStore(commonDir: string): Promise<FoldStore> {
   const unsettled = (): StoredLane[] => db.prepare("SELECT * FROM lanes WHERE state <> 'settled' ORDER BY seq").all().map(laneOf)
   return {
     file,
+    commonDir,
     async enqueue(record) {
       const start = await ownStartToken()
       const seq = transaction(() => {
