@@ -75,6 +75,7 @@ engine-pass-drives	11	bundle,unseen
 eval	6	bundle,deep,lazy
 exit-handle	2	bundle
 extensions	9	deep,lazy,unseen
+extensions-drives	1	lazy
 formal-models	4	deep,unseen
 gate	19	bundle,deep,lazy,unseen
 golden-journeys	11	lazy,unseen

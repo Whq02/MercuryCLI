@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # gate-class: pty
 # gate-env: MERCURY_EXTUI_CAPTURE_DIR MERCURY_EXTUI_ONLY
+# gate-watch: src/screen/widgets/navigable-panes/views.tsx
 set -uo pipefail
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"
 . "$(dirname "$0")/../lib/drive-members.sh" || exit 78
