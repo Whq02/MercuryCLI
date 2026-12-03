@@ -85,9 +85,7 @@ function namesOf(text: string): Name[] {
   return names
 }
 
-export type CopyeditHeld = { text: string; kept: string[]; share: number }
-
-export function copyeditKeepNames(draft: string): CopyeditHeld {
+export function copyeditKeepNames(draft: string): { text: string; kept: string[]; share: number } {
   if (/\{\d+\}/.test(draft)) return { text: draft, kept: [], share: 0 }
   const kept: string[] = []
   let held = 0
@@ -185,8 +183,4 @@ export function copyeditChecks(draft: string, result: string): string[] {
 
 export function copyeditCompared(draft: string): { names: number; numbers: number; links: number } {
   return { names: new Set(namesOf(draft).map(name => name.words)).size, numbers: numbersOf(draft).length, links: new Set(linksOf(draft)).size }
-}
-
-export function copyeditFactSlips(draft: string, result: string): number {
-  return copyeditChecks(draft, result).filter(line => line.startsWith('the number ') || line.startsWith('the link ')).length
 }

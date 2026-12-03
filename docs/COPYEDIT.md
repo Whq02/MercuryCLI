@@ -125,7 +125,7 @@ returned; a try that fails a check is never handed back. A try fails when:
   has none;
 - it is under 0.6 or over 1.4 times the draft's length in words, or the
   engine stopped at its length limit;
-- it uses a praise word the draft does not, "powerful" or "seamless" for
+- it uses a praise word the draft does not, "powerful" or "great" for
   instance;
 - it says "we", "us" or "our" where the draft does not;
 - a draft in the Latin alphabet comes back in another alphabet;
@@ -163,8 +163,8 @@ text field with your own words, named as you like:
 With a voice set, each pair goes before the piece as a worked example in the
 engine's own format: the instruction, the bland version, `### Rewritten:`,
 your words and three newlines. Then come the instruction, the piece and the
-separator. The request runs at temperature 0.6 rather than 1.0, and stops if
-the engine starts another example. When the examples leave too little of the
+separator. The request runs at temperature 0.6 instead of the card's 1.0, and
+stops if the engine starts another example. When the examples leave too little of the
 engine's 4,096-token window for a piece and its answer, the call is refused
 with how many tokens to cut. A voice file that cannot be read stops every
 rewrite until it is fixed or cleared.

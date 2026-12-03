@@ -5147,11 +5147,14 @@ src/tools/context-left/ContextLeftTool.ts	WINDOW_SOURCE_WORDS	process	module	Loa
 src/tools/context-left/ContextLeftTool.ts	inputSchema	process	module	Load-time definition shared by all callers
 src/tools/copyedit/CopyeditTool.ts	CopyeditTool	process	module	module definition evaluated once
 src/tools/copyedit/CopyeditTool.ts	inputSchema	process	module	module definition evaluated once
+src/tools/copyedit/check.ts	EXACT	process	module	load-time data; no local writer
 src/tools/copyedit/check.ts	HONORIFICS	process	module	load-time lookup; no local writer
 src/tools/copyedit/check.ts	OPENERS	process	module	load-time lookup; no local writer
+src/tools/copyedit/check.ts	PRAISE	process	module	load-time lookup; no local writer
 src/tools/copyedit/check.ts	SUBJECT_VERBS	process	module	load-time lookup; no local writer
-src/tools/copyedit/engines/local/recipes.ts	EMPTY	process	module	load-time data; no local writer
+src/tools/copyedit/engines/local/host.ts	FAULT_WORDS	process	module	load-time data; no local writer
 src/tools/copyedit/engines/local/recipes.ts	HUMANIZER_RECIPE	process	module	load-time data; no local writer
+src/tools/copyedit/engines/local/recipes.ts	HUMANIZER_VOICE_STOPS	process	module	load-time data; no local writer
 src/tools/copyedit/engines/table.ts	COPYEDIT_ROWS	process	module	load-time data; no local writer
 src/tools/copyedit/session.ts	session	process	module	single process-wide local copyedit engine host, serialized rewrite queue, idle timer and active-session switch memo
 src/tools/crewmate/CrewmateTool.tsx	CrewmateTool	process	module	Load-time definition shared by all callers
