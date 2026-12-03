@@ -22,6 +22,8 @@ try {
 } catch {
   SEAM_PRESENT = false
 }
+const { getPlatform } = await import(join(SRC, 'platform/environment/platform.ts'))
+const DEVICE_ORIGIN = getPlatform() === 'windows' ? 'hklm' : 'plist'
 
 const POLICY = { guardrails: { deny: ['Bash(rm *)'], disableSovereignMode: true }, events: { managedOnly: true } }
 
@@ -81,7 +83,7 @@ else {
   const tier = r.tier as { keys: string[]; origin: string | null }
   const merged = r.merged as { deny: string[] | null; sovereignLock: boolean | null; hooksLock: boolean | null }
   check('the mdm tier carries the policy keys', tier.keys.includes('guardrails') && tier.keys.includes('events'), JSON.stringify(tier), 'ensureMdmSettingsLoaded in src/platform/settings/mdm/settings.ts must fill the tier from the raw read so getMdmSettings returns the policy keys')
-  check('the policy origin is the plist tier', tier.origin === 'plist', `origin=${tier.origin}`, 'getPolicySettingsOrigin in src/platform/settings/settings.ts must report plist when the policy came from the plist read')
+  check(`the policy origin is the device tier (${DEVICE_ORIGIN} on this host)`, tier.origin === DEVICE_ORIGIN, `origin=${tier.origin}`, `getPolicySettingsOrigin in src/platform/settings/settings.ts must report ${DEVICE_ORIGIN} when the policy came from the device read`)
   check('the merged settings carry the deny rule, the sovereign lock and the hooks lock', merged.deny?.[0] === 'Bash(rm *)' && merged.sovereignLock === true && merged.hooksLock === true, JSON.stringify(merged), 'after ensureMdmSettingsLoaded and resetSettingsCache the merge in getSettingsWithErrors in src/platform/settings/settings.ts must include the mdm tier')
   check('the load reused the one in-flight startup read', r.reads === 1, `reads=${r.reads}`, 'ensureMdmSettingsLoaded in src/platform/settings/mdm/settings.ts must reuse the in-flight read from getMdmRawReadPromise, not start a second one')
 }

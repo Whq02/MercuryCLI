@@ -95,7 +95,8 @@ console.log('S4 setPathTrusted → isPathTrusted round-trips on a fresh home')
     out.before = trust.isPathTrusted(dir)
     trust.setPathTrusted(dir)
     out.after = trust.isPathTrusted(dir)
-    out.disk = readDisk()?.projects?.[dir]?.hasTrustDialogAccepted === true
+    const keys = await import(${JSON.stringify(join(HERE, '../../src/platform/files/path.ts'))})
+    out.disk = readDisk()?.projects?.[keys.normalizePathForConfigKey(path.resolve(dir))]?.hasTrustDialogAccepted === true
   `)
   check('a fresh folder is untrusted', r.before === false)
   check('the grant persists — the operator\'s trust decision is no longer silently dropped', r.after === true && r.disk === true)

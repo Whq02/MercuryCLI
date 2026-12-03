@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const HOME = realpathSync(mkdtempSync(join(tmpdir(), 'excl-scope-home-')))
 const PROJ = realpathSync(mkdtempSync(join(tmpdir(), 'excl-scope-proj-')))
@@ -46,8 +47,8 @@ check(
   convention.isExcluded(userFile, 'User' as never) === true,
 )
 
-rmSync(HOME, { recursive: true, force: true })
-rmSync(PROJ, { recursive: true, force: true })
+removeScratch(HOME)
+removeScratch(PROJ)
 if (failures > 0) {
   console.error(`\nprove-excludes-scope-honest: ${failures} FAILURE(S)`)
   process.exit(1)

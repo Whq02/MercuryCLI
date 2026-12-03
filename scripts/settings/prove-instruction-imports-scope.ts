@@ -2,6 +2,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const HOME = realpathSync(mkdtempSync(join(tmpdir(), 'imports-scope-home-')))
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), 'imports-scope-root-')))
@@ -140,8 +141,8 @@ section('§3 FN-015 rank 44 — an @import spelled with Windows separators compo
   check('…and is not reported as missing (it exists)', !diag3.some(d => d.kind === 'missing-import-target'), JSON.stringify(diag3))
 }
 
-rmSync(HOME, { recursive: true, force: true })
-rmSync(ROOT, { recursive: true, force: true })
+removeScratch(HOME)
+removeScratch(ROOT)
 
 {
   const { processInstructionFile } = discovery as unknown as {
@@ -194,12 +195,12 @@ rmSync(ROOT, { recursive: true, force: true })
   const localFiles = (mercuryNativeConvention as { localDirFiles?: (d: string) => string[] }).localDirFiles?.(dir) ?? []
   check(
     'FC-101: the project roster is the NON-EMPTY canonical pair (root MERCURY.md and .mercury/MERCURY.md)',
-    JSON.stringify(projectFiles) === JSON.stringify(['/proj/MERCURY.md', '/proj/.mercury/MERCURY.md']),
+    JSON.stringify(projectFiles) === JSON.stringify([join(dir, 'MERCURY.md'), join(dir, '.mercury', 'MERCURY.md')]),
     JSON.stringify(projectFiles),
   )
   check(
     'FC-101: the local roster is the NON-EMPTY canonical pair beside it',
-    JSON.stringify(localFiles) === JSON.stringify(['/proj/MERCURY.local.md', '/proj/.mercury/MERCURY.local.md']),
+    JSON.stringify(localFiles) === JSON.stringify([join(dir, 'MERCURY.local.md'), join(dir, '.mercury', 'MERCURY.local.md')]),
     JSON.stringify(localFiles),
   )
   check(

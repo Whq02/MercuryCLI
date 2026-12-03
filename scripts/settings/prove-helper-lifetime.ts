@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer as listenTcp } from 'node:net'
 import { join } from 'node:path'
 import { pinScratchHome, releaseScratchHome } from '../lib/settingsPopupHarness.ts'
-import { FAKE_BIN, GIB, MAC_48, fakeWorld } from '../tensorfold/fixtures/world.ts'
+import { GIB, MAC_48, fakeWorld } from '../tensorfold/fixtures/world.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 process.chdir(REPO)
@@ -280,14 +280,14 @@ section('§5 the real road: the helper\'s own seam drives serve.startTensorFold 
     const realPath = process.env.PATH
     process.env.PATH = world.env.PATH
     engine.__pinTensorFoldMachineForTest(MAC_48)
-    const serveIo = { binary: `${FAKE_BIN}/tensorfold`, cwd: world.cwd, sessionId: 'proof', env: world.env, serviceEnv: world.serviceEnv, servedFile: join(world.home, 'served.json'), machine: MAC_48, app: async () => ({ running: false }), freeMemoryBytes: async () => 40 * GIB, startWaitMs: 30_000 }
+    const serveIo = { binary: world.tensorfold, cwd: world.cwd, sessionId: 'proof', env: world.env, serviceEnv: world.serviceEnv, servedFile: join(world.home, 'served.json'), machine: MAC_48, app: async () => ({ running: false }), freeMemoryBytes: async () => 40 * GIB, startWaitMs: 30_000 }
     helper.__pinHelperServeIoForTest(serveIo)
     helper.writeHelperModelSetting({ size: '2b' })
     await probeOnly27b()
     await helper.ensureHelperServing()
     const record = helper.helperServedRecord()
     const service = manager.readRecord(world.cwd, 'tensorfold-helper')
-    check('a real tensorfold-helper service started through serve.startTensorFold: a live record with a pid, lifecycle session', record !== undefined && service !== null && alive(service.pid) && service.spec.lifecycle === 'session' && service.spec.command === `${FAKE_BIN}/tensorfold`, JSON.stringify({ record, state: service?.state, lifecycle: service?.spec.lifecycle, failure: helper.helperFailureWords() }))
+    check('a real tensorfold-helper service started through serve.startTensorFold: a live record with a pid, lifecycle session', record !== undefined && service !== null && alive(service.pid) && service.spec.lifecycle === 'session' && service.spec.command === world.tensorfold, JSON.stringify({ record, state: service?.state, lifecycle: service?.spec.lifecycle, failure: helper.helperFailureWords() }))
     check('the hosts file is byte-identical after the real start (red with the no-op rememberPort hook removed from the seam)', readFileSync(hostsFile, 'utf8') === before, readFileSync(hostsFile, 'utf8'))
     check('readHelperPort reads the real record; discovery lists the port; the catalogue carries the 2B the fake serves there', record !== undefined && helper.readHelperPort() === record.port && discovery.localProbeTargets().some(target => target.root === `http://127.0.0.1:${record.port}`) && discovery.cachedLocalModels().some(model => model.id === 'qwen3.5-2b' && model.baseUrl === `http://127.0.0.1:${record.port}/v1`), JSON.stringify(discovery.cachedLocalModels().map(model => [model.id, model.baseUrl])))
     helper.__resetHelperForTest()
