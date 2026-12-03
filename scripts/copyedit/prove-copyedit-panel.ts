@@ -25,6 +25,7 @@ const { CopyeditPanel } = await import('../../src/screen/copyedit/CopyeditPanel.
 const { readCopyeditFacts } = await import('../../src/screen/copyedit/copyeditFacts.ts')
 const { COPYEDIT_ROWS } = await import('../../src/tools/copyedit/engines/table.ts')
 const { copyeditFit } = await import('../../src/tools/copyedit/engines/local/fit.ts')
+const { sleep } = await import('../../src/platform/async/sleep.ts')
 type Row = import('../../src/tools/copyedit/engine.ts').CopyeditEngineRow
 type FileState = import('../../src/tools/copyedit/engines/local/files.ts').CopyeditFileState
 
@@ -38,10 +39,13 @@ const save = (name: string, columns: number, lines: string[]): void => {
   if (FRAMES !== undefined) writeFileSync(join(FRAMES, `${name}-${columns}.txt`), lines.map(line => line.replace(/\s+$/, '')).join('\n') + '\n')
 }
 const shell = (columns: number, rowsTall: number, child: unknown): unknown => h(AppStateProvider as never, {}, h(ThemeProvider as never, {}, h(Box, { flexDirection: 'column', width: columns, height: rowsTall, justifyContent: 'center' }, child as never)))
-type World = { sent: string[]; installed: string[]; remembered: string[]; closed: Array<string | undefined>; states: Record<string, FileState>; on?: string; disconnected?: string }
-const world = (states: Record<string, FileState>, on?: string): World => ({ sent: [], installed: [], remembered: [], closed: [], states, ...(on !== undefined ? { on } : {}) })
+type World = { sent: string[]; installed: string[]; remembered: string[]; closed: Array<string | undefined>; states: Record<string, FileState>; read: number; on?: string; disconnected?: string }
+const world = (states: Record<string, FileState>, on?: string): World => ({ sent: [], installed: [], remembered: [], closed: [], states, read: 0, ...(on !== undefined ? { on } : {}) })
 const io = (machine: typeof MAC_48, w: World) => ({
-  facts: () => readCopyeditFacts({ rows, machine, bank, on: w.on, disconnected: w.disconnected, state: (row: Row) => w.states[row.id] ?? 'absent' }),
+  facts: () => {
+    w.read++
+    return readCopyeditFacts({ rows, machine, bank, on: w.on, disconnected: w.disconnected, state: (row: Row) => w.states[row.id] ?? 'absent' })
+  },
   install: async (row: Row) => {
     w.installed.push(row.id)
     w.states[row.id] = 'ready'
@@ -54,8 +58,25 @@ const io = (machine: typeof MAC_48, w: World) => ({
     w.remembered.push(id)
   },
 })
-const open = async (machine: typeof MAC_48, w: World, columns: number, tall: number) => {
-  const m = await mountOffscreen(shell(columns, tall, h(CopyeditPanel as never, { onDone: (words?: string) => { w.closed.push(words) }, io: io(machine, w) } as never)), columns, tall)
+type Redraw = { hold: number; holder: { redraw?: () => void; draws?: number } }
+const Redrawing = ({ seams, hold, holder, onDone }: Redraw & { seams: ReturnType<typeof io>; onDone: (words?: string) => void }): unknown => {
+  const [draws, setDraws] = React.useState(0)
+  holder.draws = draws
+  holder.redraw = () => setDraws(count => count + 1)
+  const install = async (row: Row, _progress: (words: string) => void, signal: AbortSignal): Promise<void> => {
+    setDraws(count => count + 1)
+    await sleep(hold, signal)
+    signal.throwIfAborted()
+    await seams.install(row)
+  }
+  return h(CopyeditPanel as never, { onDone, io: { ...seams, install } } as never)
+}
+const open = async (machine: typeof MAC_48, w: World, columns: number, tall: number, redrawn?: Redraw) => {
+  const onDone = (words?: string): void => {
+    w.closed.push(words)
+  }
+  const panel = redrawn === undefined ? h(CopyeditPanel as never, { onDone, io: io(machine, w) } as never) : h(Redrawing as never, { ...redrawn, seams: io(machine, w), onDone } as never)
+  const m = await mountOffscreen(shell(columns, tall, panel), columns, tall)
   await waitFor(() => m.lines().some(line => line.includes(q8.label)), 10_000)
   await settle(200)
   return m
@@ -187,6 +208,58 @@ section('enter on a downloaded row picks it at once; the off row turns Copyedit 
   await waitFor(() => again.sent.length > 0, 5000)
   check('the off row tells the session to turn it off and keeps the remembered engine', again.sent.join() === '/copyedit off' && again.remembered.length === 0 && again.closed.length === 1, JSON.stringify(again))
   n.unmount()
+}
+
+section('mounted as the product mounts it, its seams a new object at every draw: a check or a download runs to its end')
+const stopped = (m: { lines: () => string[] }): boolean => flat(m.lines()).includes('Stopped')
+{
+  const w = world({ [q8.id]: 'unchecked' })
+  const m = await open(MAC_48, w, 120, 40, { hold: 300, holder: {} })
+  check('the cursor opens on the file in the Bank, whose card says enter checks it', flat(m.lines()).includes('↵ checks the file against its digest'), flat(m.lines()).slice(-600))
+  await press(m, KEY.enter)
+  await waitFor(() => w.sent.length > 0 || stopped(m), 5000)
+  check('a file in the Bank: enter runs the check to its end', w.installed.join() === q8.id, JSON.stringify(w))
+  check('the engine is remembered, the session is told to use it and the panel closes', w.remembered.join() === q8.id && w.sent.join() === `/copyedit use ${q8.id}` && w.closed.length === 1, JSON.stringify(w))
+  check('the panel never says Stopped', !stopped(m), flat(m.lines()).slice(-400))
+  m.unmount()
+}
+{
+  const w = world({})
+  const m = await open(MAC_48, w, 120, 40, { hold: 300, holder: {} })
+  await press(m, KEY.enter)
+  check('a file not downloaded: enter asks first', flat(m.lines()).replace(/\n/g, ' ').includes(`Download ${q8.label},`), flat(m.lines()).slice(-600))
+  await press(m, KEY.enter)
+  await waitFor(() => w.sent.length > 0 || stopped(m), 5000)
+  check('enter again: the download runs to its end, the engine is remembered and the session is told to use it', w.installed.join() === q8.id && w.remembered.join() === q8.id && w.sent.join() === `/copyedit use ${q8.id}` && w.closed.length === 1, JSON.stringify(w))
+  check('the panel never says Stopped', !stopped(m), flat(m.lines()).slice(-400))
+  m.unmount()
+}
+
+section('the facts are read once at open, however often the panel is redrawn')
+{
+  const w = world({ [q8.id]: 'ready' })
+  const holder: Redraw['holder'] = {}
+  const m = await open(MAC_48, w, 120, 40, { hold: 0, holder })
+  for (let draw = 0; draw < 5; draw++) {
+    holder.redraw?.()
+    await settle(60)
+  }
+  check('five redraws, one read', holder.draws === 5 && w.read === 1, `${holder.draws} redraws, ${w.read} reads`)
+  m.unmount()
+}
+
+section('escape while a check runs stops it and says so')
+{
+  const w = world({ [q8.id]: 'unchecked' })
+  const m = await open(MAC_48, w, 120, 40, { hold: 10_000, holder: {} })
+  await press(m, KEY.enter)
+  check('while the check runs the footer says esc stops it', flat(m.lines()).includes('esc stops'), flat(m.lines()).slice(-300))
+  await press(m, KEY.esc)
+  await waitFor(() => stopped(m), 5000)
+  const said = flat(m.lines()).replace(/\n/g, ' ')
+  check('escape stops the check and says so', said.includes(`Stopped: ${q8.label} is not ready`), said.slice(-400))
+  check('nothing is checked, remembered or sent, and the panel stays open', w.installed.length === 0 && w.remembered.length === 0 && w.sent.length === 0 && w.closed.length === 0, JSON.stringify(w))
+  m.unmount()
 }
 
 section('the Bank\'s drive is not connected: the question before a download says so and where the file would go')
