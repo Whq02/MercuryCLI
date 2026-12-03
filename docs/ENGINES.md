@@ -658,20 +658,24 @@ as read **2026-12-02**. `/usage` counts session tokens and spend at Amazon's
 listed prices; account spend and quotas are shown in the AWS console.
 
 Other AWS tools read `AWS_BEARER_TOKEN_BEDROCK` too, so the variable alone
-never makes Amazon Ergo the default model. The picker still lists the Ergo
-rows, and `/model bedrock/global.amazon.ergo-1.0` (or `--model`) runs a turn
-on that key. Storing a key with `/logins bedrock`, or `/defaultprovider bedrock`,
-makes Ergo the default; a key command in `credentials.keyCommands.bedrock`
-counts toward the default as any family's key does, unless the variable is set
-beside it. With `ANTHROPIC_BASE_URL` pointed anywhere but `api.anthropic.com`,
-any other `bedrock/` id goes to that gateway on the Anthropic lane, sent as
-written; with no `ANTHROPIC_BASE_URL`, or with `api.anthropic.com`, such an id
-is refused before any request, and the refusal names the Ergo ids. With no value
+counts as no sign-in and never makes Amazon Ergo the default model, and the
+MCP servers, hooks, language servers and Eval kernels that Mercury starts keep
+it in their environment, where every other provider key is withheld. The
+picker still lists the Ergo rows, and `/model bedrock/global.amazon.ergo-1.0`
+(or `--model`) runs a turn on that key. A word from you makes Bedrock a
+sign-in beside the variable, and Ergo a candidate for the default, for as long
+as it stands: a key stored with `/logins bedrock`, a key command in
+`credentials.keyCommands.bedrock`, or `/defaultprovider bedrock`. With
+`ANTHROPIC_BASE_URL` pointed anywhere but `api.anthropic.com`, any other
+`bedrock/` id goes to that gateway on the Anthropic lane, sent as written;
+with no `ANTHROPIC_BASE_URL`, or with `api.anthropic.com`, such an id is
+refused before any request, and the refusal names the Ergo ids. With no value
 stated, each request asks for an output limit of 32,000 tokens, and Amazon
 reserves the whole limit against the account's quota. A stated
 `models["bedrock/global.amazon.ergo-1.0"].maxOutputTokens` (or the US id's) is
-what each request asks for, from 8,192 to 131,072, Ergo's maximum, and an
-answer of HTTP 429 names that setting beside a quota increase.
+what each request asks for, held between 8,192 and 131,072, Ergo's maximum,
+the retry after a cut tool call included, and an answer of HTTP 429 names that
+setting beside a quota increase.
 
 Moonshot's default, picker and specialist choices follow the account's live
 model list. An API key reads the platform list; a Kimi sign-in reads its

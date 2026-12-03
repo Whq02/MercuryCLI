@@ -223,7 +223,7 @@ New Session에서 `Enter`를 누르면 기본 모델로 현재 폴더에 세션�
 - **OpenAI:** ChatGPT 구독 또는 API 키.
 - **Anthropic:** Claude 구독, Console 로그인 또는 API 키.
 - **OpenRouter:** OAuth 또는 API 키로 카탈로그에 접근합니다. 모델 요청은 데이터 수집을 거부하고 처음부터 모든 파라미터를 요구합니다. `/config → OpenRouter routing policy`에서 폴백과 데이터 보존 없음(zero-data-retention) 선택을 설정하며, open을 고르면 정책을 완화하고 라우팅을 OpenRouter에 맡깁니다.
-- **Google Gemini:** Sign in with Google, API 키, 또는 직접 만든 OAuth 클라이언트를 사용합니다. Sign in with Google은 Google 계정이 가진 요금제(무료 계정, Google AI Pro 또는 Google AI Ultra)의 할당량으로 Gemini를 실행하며, 이때 Google 고유의 Antigravity 클라이언트를 사용합니다. 프롬프트, 도구 스키마, 도구 결과는 그 클라이언트와 로그인한 계정으로 Google의 Code Assist 엔드포인트에 전송되며, `/model`에는 Google이 그 계정에 제공하는 모델 목록이 표시됩니다. API 키나 자체 OAuth 클라이언트를 사용하면 대신 Cloud 프로젝트에 과금됩니다.
+- **Google Gemini:** API 키 또는 직접 만든 OAuth 클라이언트를 사용합니다. Sign in with Google은 위험을 직접 감수하고 `credentials.googleSignInAtOwnRisk`로 켜지 않는 한 꺼져 있습니다([docs/ENGINES.md](../ENGINES.md#auth)). Sign in with Google은 Google 계정이 가진 요금제(무료 계정, Google AI Pro 또는 Google AI Ultra)의 할당량으로 Gemini를 실행하며, 이때 Google 고유의 Antigravity 클라이언트를 사용합니다. 프롬프트, 도구 스키마, 도구 결과는 그 클라이언트와 로그인한 계정으로 Google의 Code Assist 엔드포인트에 전송되며, `/model`에는 Google이 그 계정에 제공하는 모델 목록이 표시됩니다. API 키나 자체 OAuth 클라이언트를 사용하면 대신 Cloud 프로젝트에 과금됩니다.
 - **Hugging Face:** 기기 코드 로그인 또는 Hub 토큰.
 - **Kimi (Moonshot):** 기기 코드 로그인 또는 API 키.
 - **GLM (Z.AI):** GLM Coding Plan 구독 키 또는 일반 종량제 API 키. `/logins zai`는 둘 중 하나를 저장하고 요금제를 기록합니다. `ZAI_API_KEY`도 동작하며, `ZAI_KEY_PLAN=coding|general`로 요금제를 지정합니다(설정하지 않으면 Mercury가 키 자체의 모델 목록에서 요금제를 읽습니다).
