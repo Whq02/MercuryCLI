@@ -39,12 +39,12 @@ const save = (name: string, columns: number, lines: string[]): void => {
   if (FRAMES !== undefined) writeFileSync(join(FRAMES, `${name}-${columns}.txt`), lines.map(line => line.replace(/\s+$/, '')).join('\n') + '\n')
 }
 const shell = (columns: number, rowsTall: number, child: unknown): unknown => h(AppStateProvider as never, {}, h(ThemeProvider as never, {}, h(Box, { flexDirection: 'column', width: columns, height: rowsTall, justifyContent: 'center' }, child as never)))
-type World = { sent: string[]; installed: string[]; remembered: string[]; closed: Array<string | undefined>; states: Record<string, FileState>; read: number; on?: string; disconnected?: string }
+type World = { sent: string[]; installed: string[]; remembered: string[]; closed: Array<string | undefined>; states: Record<string, FileState>; read: number; on?: string; disconnected?: string; voice?: { path: string; pairs: Array<{ bland: string; words: string }> } | { error: string } }
 const world = (states: Record<string, FileState>, on?: string): World => ({ sent: [], installed: [], remembered: [], closed: [], states, read: 0, ...(on !== undefined ? { on } : {}) })
 const io = (machine: typeof MAC_48, w: World) => ({
   facts: () => {
     w.read++
-    return readCopyeditFacts({ rows, machine, bank, on: w.on, disconnected: w.disconnected, state: (row: Row) => w.states[row.id] ?? 'absent' })
+    return readCopyeditFacts({ rows, machine, bank, on: w.on, disconnected: w.disconnected, voice: w.voice, state: (row: Row) => w.states[row.id] ?? 'absent' })
   },
   install: async (row: Row) => {
     w.installed.push(row.id)
@@ -115,6 +115,25 @@ for (const [columns, tall] of [[140, 44], [100, 30]] as const) {
   check(`${columns} wide: a row turns Copyedit off`, /Off/.test(text) && /turn Copyedit off/i.test(text), text.slice(-500))
   check(`${columns} wide: the focused row's card says the memory it needs`, /needs \d+(\.\d)? GiB/.test(text), text)
   m.unmount()
+}
+
+section('a voice set: one line says which voice and how many examples it holds; with none, no line')
+{
+  const quiet = world({ [q8.id]: 'ready' }, q8.id)
+  const plain = await open(MAC_48, quiet, 120, 40)
+  check('with no voice the panel has no voice line', !/Voice:|voice cannot be read/.test(flat(plain.lines())), flat(plain.lines()).slice(0, 600))
+  plain.unmount()
+  const voiced = world({ [q8.id]: 'ready' }, q8.id)
+  voiced.voice = { path: '/writing/voice.json', pairs: [{ bland: 'A plain line.', words: 'Mine.' }, { bland: 'Another plain line.', words: 'Also mine.' }] }
+  const m = await open(MAC_48, voiced, 120, 40)
+  save('voice', 120, m.lines())
+  check('the panel says which voice is set and how many examples it holds', flat(m.lines()).includes('Voice: /writing/voice.json, 2 examples.'), flat(m.lines()).slice(0, 600))
+  m.unmount()
+  const broken = world({ [q8.id]: 'ready' }, q8.id)
+  broken.voice = { error: '/writing/gone.json does not exist' }
+  const b = await open(MAC_48, broken, 120, 40)
+  check('a voice that cannot be read says so and what to do', flat(b.lines()).replace(/\n/g, ' ').includes('The voice cannot be read: /writing/gone.json does not exist. /copyedit voice <file> sets another, and /copyedit voice off clears it.'), flat(b.lines()).slice(0, 800))
+  b.unmount()
 }
 
 section('a small machine (8 GB): what does not fit says so, the best fit moves')
