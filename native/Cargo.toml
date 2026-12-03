@@ -5,6 +5,7 @@ members = [
   "desktop",
   "embed",
   "whisper",
+  "../crates/vt-harness",
 ]
 exclude = ["windows-launcher"]
 
