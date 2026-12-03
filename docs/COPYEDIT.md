@@ -187,7 +187,9 @@ with no Bank yet it creates `~/mercury-model-bank` when you accept a download.
 A file you place yourself is adopted, never fetched again: put it at
 `<Bank>/jialinyyzz--humanizer/<file>` and press Enter on its row. Mercury
 hashes it once against the pinned digest and writes `SHA256SUMS` beside it. A
-file with another digest is refused and left untouched.
+file with another digest is refused and left untouched, and so is a link or a
+file of another size at that path, before any hashing; nothing is downloaded
+over it.
 
 A profile uses a file without hashing it only after that profile has hashed it
 itself, and only while the file has not changed since. A file another profile

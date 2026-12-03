@@ -80,6 +80,16 @@ check('the refusal is one sentence that says what to do', oneSentence(refused.wo
 check('it names the file', (refused.words ?? '').includes(join('fixture--light', 'gguf', 'light-c.gguf')), refused.words)
 check('it is not ready after', (spoiled[3] as Place).state !== 'ready', JSON.stringify(spoiled[3]))
 
+section('a file the user placed at an engine\'s path is never deleted: another size or a link is refused, and nothing is downloaded over it')
+for (const [label, op, row] of [['a file of another size', 'short', 'd'], ['a link to the right file elsewhere', 'link', 'b']] as const) {
+  const placed = inProfile(`profile-placed-${op}`, [{ op, row }, { op: 'where', row }, { op: 'install', row }, { op: 'kept', row }, { op: 'where', row }], join(proofHome, `home-placed-${op}`))
+  const tried = placed[2] as Installed
+  check(`${label} reads as in the Bank, never as not downloaded`, (placed[1] as Place).state === 'unchecked', JSON.stringify(placed[1]))
+  check(`${label} is refused with the sentence that says to move it away, and no download runs`, !tried.ok && /move it away/.test(tried.words ?? '') && tried.downloads === 0, JSON.stringify(tried))
+  const bytes = Buffer.from(`GGUF fixture weights for ${row}`).length
+  check(`${label} is still there as it was`, JSON.stringify(placed[3]) === JSON.stringify(op === 'short' ? { link: false, bytes: bytes - 3 } : { link: true, bytes }), JSON.stringify(placed[3]))
+}
+
 section('a Bank folder of this machine that cannot be read is passed over')
 const shut = join(proofHome, 'home-with-a-shut-folder')
 mkdirSync(join(shut, 'mercury-model-bank'), { recursive: true })
