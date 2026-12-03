@@ -223,7 +223,7 @@ Boot Menu 的 Performance 区域包含一项 Motion 设置：`auto`、`full`、`
 - **OpenAI：** ChatGPT 订阅或 API 密钥。
 - **Anthropic：** Claude 订阅、Console 登录或 API 密钥。
 - **OpenRouter：** 通过 OAuth 或 API 密钥访问模型目录；模型请求会拒绝数据收集，并从一开始就要求所有参数都受支持。`/config → OpenRouter routing policy` 用于设置回退（fallback）和零数据保留（zero-data-retention）选项；选择 open 即可放宽策略，把路由交由 OpenRouter 处理。
-- **Google Gemini：** 可以使用 Sign in with Google、API 密钥，或你自己的 OAuth 客户端登录。Sign in with Google 会通过 Google 自家的 Antigravity 客户端，使用 Google 账户所持套餐（免费账户、Google AI Pro 或 Google AI Ultra）的配额运行 Gemini：提示词、工具架构（tool schemas）和工具结果会在该客户端与已登录账户的身份下发送至 Google 的 Code Assist 端点，`/model` 则会列出 Google 为该账户提供的模型清单。API 密钥或你自己的 OAuth 客户端则改为向一个 Cloud 项目计费。
+- **Google Gemini：** 可以使用 API 密钥或你自己的 OAuth 客户端登录；Sign in with Google 默认关闭，除非你自担风险用 `credentials.googleSignInAtOwnRisk` 开启（[docs/ENGINES.md](../ENGINES.md#auth)）。Sign in with Google 会通过 Google 自家的 Antigravity 客户端，使用 Google 账户所持套餐（免费账户、Google AI Pro 或 Google AI Ultra）的配额运行 Gemini：提示词、工具架构（tool schemas）和工具结果会在该客户端与已登录账户的身份下发送至 Google 的 Code Assist 端点，`/model` 则会列出 Google 为该账户提供的模型清单。API 密钥或你自己的 OAuth 客户端则改为向一个 Cloud 项目计费。
 - **Hugging Face：** 设备码登录或 Hub token。
 - **Kimi（Moonshot）：** 设备码登录或 API 密钥。
 - **GLM（Z.AI）：** 可使用 GLM Coding Plan 订阅密钥，或通用的按量付费 API 密钥。`/logins zai` 会保存其中任意一种并记录所属套餐；`ZAI_API_KEY` 同样可用，并可通过 `ZAI_KEY_PLAN=coding|general` 指定套餐（未设置时，Mercury 会从该密钥自身的模型列表中读取）。
