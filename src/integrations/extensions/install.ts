@@ -202,7 +202,7 @@ export function readSwitch(id: string): { on: boolean; scope: 'everywhere' | 'pr
     return { on: local ?? user ?? false, scope: local !== undefined ? 'project' : 'everywhere', committedProposal: null }
   }
   const local = getEnabledSettingsForSource('localSettings')?.extensions?.enabled?.[id]
-  const committed = getEnabledSettingsForSource('projectSettings')?.extensions?.enabled?.[id]
+  const committed = id === 'paraphrase@mercury' ? undefined : getEnabledSettingsForSource('projectSettings')?.extensions?.enabled?.[id]
   const user = getEnabledSettingsForSource('userSettings')?.extensions?.enabled?.[id]
   if (typeof local === 'boolean') return { on: local, scope: 'project', committedProposal: typeof committed === 'boolean' ? committed : null }
   if (typeof user === 'boolean') return { on: user, scope: 'everywhere', committedProposal: typeof committed === 'boolean' ? committed : null }

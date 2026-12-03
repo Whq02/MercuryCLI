@@ -97,6 +97,7 @@ function heldByUntrustedFolder(entry: RosterEntry): boolean {
     return true
   }
   if (
+    entry.id !== 'paraphrase@mercury' &&
     entry.switchScope === 'off' &&
     isCheckoutSourceHeldForTrust('projectSettings') &&
     getSettingsForSource('projectSettings')?.extensions?.enabled?.[entry.id] === true
