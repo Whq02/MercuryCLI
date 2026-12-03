@@ -27,7 +27,7 @@ function judged(tree: string | undefined): Verdict {
   return inputs.stale ? { refusal: `${inputs.line}: build first (\`bun run build.ts\` in ${root}), then run this proof again` } : { dist }
 }
 
-function bundle(tree?: string): string {
+export function builtDist(tree?: string): string {
   const key = tree ?? process.env.MERCURY_PROOF_DIST ?? TREE
   let verdict = verdicts.get(key)
   if (verdict === undefined) {
@@ -152,7 +152,7 @@ function fixtureEnv(api: FixtureApi, extra: Env = {}): Env {
 type BuiltCliAnswer = { status: number | null; stdout: string; stderr: string }
 
 export function builtCli(args: readonly string[], opts: Drive & { timeoutMs?: number } = {}): BuiltCliAnswer {
-  const dist = bundle(opts.tree)
+  const dist = builtDist(opts.tree)
   const made = scratch('cli')
   try {
     const ran = spawnSync(nodeBinPath(), [dist, ...args], { cwd: made.cwd, env: cliEnv(made, opts.env), input: '', encoding: 'utf8', timeout: opts.timeoutMs ?? 120_000, windowsHide: true })
@@ -167,13 +167,12 @@ export function builtHelp(...path: string[]): string {
   return `${answer.stdout}${answer.stderr}`.replace(/\s+/g, ' ')
 }
 
-export async function fixtureCli(turns: ScriptedTurn[], args: readonly string[], opts: Drive & { timeoutMs?: number } = {}): Promise<BuiltCliAnswer & { api: FixtureApi }> {
-  const dist = bundle(opts.tree)
-  const made = scratch('fix')
-  const api = await startFixtureApi(turns)
+export async function builtRun(args: readonly string[], opts: Drive & { timeoutMs?: number } = {}): Promise<BuiltCliAnswer> {
+  const dist = builtDist(opts.tree)
+  const made = scratch('run')
   let started: ChildProcess | null = null
   try {
-    const child = spawnInOwnGroup(nodeBinPath(), [dist, ...args], { cwd: made.cwd, env: cliEnv(made, fixtureEnv(api, opts.env)), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    const child = spawnInOwnGroup(nodeBinPath(), [dist, ...args], { cwd: made.cwd, env: cliEnv(made, opts.env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     started = child
     track(child, made.cwd)
     let stdout = ''
@@ -186,14 +185,23 @@ export async function fixtureCli(turns: ScriptedTurn[], args: readonly string[],
       child.once('error', () => done(null))
     })
     clearTimeout(ceiling)
-    return { status, stdout, stderr, api }
+    return { status, stdout, stderr }
   } finally {
     if (started !== null) {
       endProcessGroup(started)
       settled(started)
     }
-    await api.close()
     dropScratch(made)
+  }
+}
+
+export async function fixtureCli(turns: ScriptedTurn[], args: readonly string[], opts: Drive & { timeoutMs?: number } = {}): Promise<BuiltCliAnswer & { api: FixtureApi }> {
+  builtDist(opts.tree)
+  const api = await startFixtureApi(turns)
+  try {
+    return { ...(await builtRun(args, { ...opts, env: fixtureEnv(api, opts.env) })), api }
+  } finally {
+    await api.close()
   }
 }
 
@@ -265,7 +273,7 @@ export function startAnthropicStandIn(): AnthropicStandIn {
 type AuthLoginRun = { address: string; configDir: string; ended: Promise<BuiltCliAnswer> }
 
 export async function builtAuthLogin(standIn: AnthropicStandIn, opts: Drive & { config?: Record<string, unknown>; prepare?: (configDir: string) => void } = {}): Promise<AuthLoginRun> {
-  const dist = bundle(opts.tree)
+  const dist = builtDist(opts.tree)
   const made = scratch('login')
   const configDir = made.env.MERCURY_CONFIG_DIR!
   writeFileSync(join(configDir, '.mercury.json'), JSON.stringify({ hasCompletedOnboarding: true, ...opts.config }))
@@ -306,7 +314,7 @@ export async function refusalOf(answer: Promise<unknown>): Promise<RunnerRefusal
 }
 
 export async function withLiveRunner<T>(use: (runner: HostedRunner) => Promise<T>, opts: Drive & { argv?: string[]; initialize?: boolean } = {}): Promise<T> {
-  const dist = bundle(opts.tree)
+  const dist = builtDist(opts.tree)
   const made = scratch('run')
   const runner = hostRunner({ dist, node: nodeBinPath(), cwd: made.cwd, home: made.home, env: scratchEnv(made, opts.env), argv: opts.argv ?? [], report: () => {} })
   track(runner.child, made.cwd)

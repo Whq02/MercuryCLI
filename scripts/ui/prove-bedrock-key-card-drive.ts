@@ -1,21 +1,23 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, watch, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
+import { builtDist, builtRun } from '../lib/builtProduct.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const arg = (name: string): string | undefined => {
   const at = process.argv.indexOf(name)
   return at < 0 ? undefined : process.argv[at + 1]
 }
-const BIN = arg('--dist') ?? join(REPO, 'dist', 'mercury.mjs')
+const BIN = arg('--dist') ?? builtDist()
 const FRAMES = arg('--frames')
-if (!existsSync(BIN)) throw new Error(`${BIN} is missing: build with bun run build.ts first, since this drive runs the built bundle`)
+const { reapDaemonFoldersSync } = createRequire(import.meta.url)('../lib/proofScratch.cjs') as { reapDaemonFoldersSync: (folders: string[], graceMs?: number) => void }
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), 'bedrock-key-card-drive-')))
 const CWD = join(ROOT, 'project')
 mkdirSync(CWD)
@@ -53,42 +55,6 @@ function faceGate(data: string, mark?: string): Send {
 }
 function witness(awaitText: string, mark: string): Send {
   return { requireAwait: true, awaitText, awaitSettleTicks: 3, data: '', mark }
-}
-function pidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
-async function untilGone(pid: number, dir: string, ceilingMs: number): Promise<void> {
-  if (!pidAlive(pid)) return
-  try {
-    for await (const _event of watch(dir, { signal: AbortSignal.timeout(ceilingMs) })) {
-      if (!pidAlive(pid)) return
-    }
-  } catch {
-  }
-}
-async function endOwnedDaemon(home: string): Promise<void> {
-  const dir = join(home, 'daemon')
-  const record = join(dir, 'daemon.json')
-  if (!existsSync(record)) return
-  let pid = 0
-  try {
-    pid = Number((JSON.parse(readFileSync(record, 'utf8')) as { pid?: number }).pid ?? 0)
-  } catch {
-    return
-  }
-  if (!Number.isInteger(pid) || pid <= 1) return
-  await untilGone(pid, dir, vshotBudgetMs(10_000))
-  if (!pidAlive(pid)) return
-  try {
-    process.kill(pid, 'SIGTERM')
-  } catch {
-  }
-  await untilGone(pid, dir, vshotBudgetMs(5_000))
 }
 function capture(cfgPath: string, env: NodeJS.ProcessEnv, budgetMs: number): Promise<{ status: number | null; stderr: string }> {
   return new Promise(resolve => {
@@ -138,21 +104,17 @@ const standIn = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req: Req
 } })
 const SEAM = `http://127.0.0.1:${standIn.port}/openai/v1`
 
-async function headless(tag: string, extra: Record<string, string>, args: string[], home = join(ROOT, `run-${tag}`)): Promise<{ code: number | null; said: string; hits: Hit[] }> {
-  mkdirSync(join(home, 'tmp'), { recursive: true })
+async function built(tag: string, argv: string[], extra: Record<string, string>, home = join(ROOT, `run-${tag}`)): Promise<{ code: number | null; stdout: string; said: string; hits: Hit[] }> {
+  mkdirSync(home, { recursive: true })
   const before = hits.length
-  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: home, TMPDIR: join(home, 'tmp'), LANG: 'en_US.UTF-8', MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_BOOT_PREFLIGHT: '0', MERCURY_MAX_RETRIES: '0', BROWSER: '/usr/bin/true', MERCURY_BEDROCK_API_BASE: SEAM, ...extra }
-  const child = spawn(NODE, [BIN, 'run', 'say the word', ...args], { cwd: CWD, env, stdio: ['ignore', 'pipe', 'pipe'] })
-  let said = ''
-  child.stdout.on('data', (chunk: Buffer) => { said += chunk.toString('utf8') })
-  child.stderr.on('data', (chunk: Buffer) => { said += chunk.toString('utf8') })
-  const wall = setTimeout(() => child.kill('SIGKILL'), vshotBudgetMs(120_000))
-  const code = await new Promise<number | null>(resolve => child.on('close', resolve))
-  clearTimeout(wall)
-  await endOwnedDaemon(home)
-  console.log(`  ${tag} (exit ${code}): ${said.trim().split('\n').slice(-3).join(' / ')}`)
-  return { code, said, hits: hits.slice(before) }
+  const ran = await builtRun(argv, { env: { HOME: home, MERCURY_CONFIG_DIR: home, MERCURY_DAEMON_DIR: join(home, 'daemon'), MERCURY_BOOT_PREFLIGHT: '0', MERCURY_MAX_RETRIES: '0', BROWSER: '/usr/bin/true', MERCURY_BEDROCK_API_BASE: SEAM, ...extra }, timeoutMs: vshotBudgetMs(120_000) })
+  reapDaemonFoldersSync([home])
+  const said = `${ran.stdout}${ran.stderr}`
+  console.log(`  ${tag} (exit ${ran.status}): ${said.trim().split('\n').slice(-3).join(' / ').slice(0, 400)}`)
+  return { code: ran.status, stdout: ran.stdout, said, hits: hits.slice(before) }
 }
+
+const headless = (tag: string, extra: Record<string, string>, args: string[], home?: string) => built(tag, ['run', 'say the word', ...args], extra, home)
 
 try {
   console.log(`bundle ${BIN}; scratch ${ROOT}; Amazon Bedrock is a stand-in at ${SEAM}, and no request goes to Amazon`)
@@ -184,7 +146,7 @@ try {
     writeFileSync(cfg, JSON.stringify({ argv: [NODE, BIN], cwd: CWD, cols, rows, total: 420, sends, readyText: 'Amazon Bedrock API key stored', readySettleTicks: 3, stableTicks: 3, out }))
     const before = hits.length
     const result = await capture(cfg, env, vshotBudgetMs(240_000))
-    await endOwnedDaemon(home)
+    reapDaemonFoldersSync([home])
     const captured = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) as { grid: Grid; marks?: Array<{ label: string; grid: Grid }> } : null
     const marks = new Map(captured?.marks?.map(m => [m.label, textOf(m.grid)]) ?? [])
     const excerpt = (text: string): string => text.split('\n').filter(l => l.trim()).slice(0, 16).join('\n')
@@ -210,6 +172,12 @@ try {
   check(`the same home with --model ${GLOBAL} sends the turn on that key and prints the answer`, picked.code === 0 && picked.said.includes(SETTLED) && picked.hits.length === 1 && picked.hits[0]!.authorization === `Bearer ${ENV_KEY}` && picked.hits[0]!.body.model === 'global.amazon.ergo-1.0', `${picked.said.slice(-600)} ${JSON.stringify(picked.hits.map(hit => [hit.path, hit.authorization, hit.body.model]))}`)
   const stored = await headless('stored-key', {}, [], homes.get('region')!)
   check('the key stored on the card makes Amazon Ergo the default, and the turn carries that key', stored.code === 0 && stored.said.includes(SETTLED) && stored.hits.length === 1 && stored.hits[0]!.authorization === `Bearer ${CARD_KEY}` && stored.hits[0]!.body.model === 'global.amazon.ergo-1.0', `${stored.said.slice(-600)} ${JSON.stringify(stored.hits.map(hit => [hit.path, hit.authorization, hit.body.model]))}`)
+  await built('logout', ['auth', 'logout'], {}, homes.get('region')!)
+  const afterLogout = await headless('after-logout', { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, [], homes.get('region')!)
+  check('after the card stored a key and mercury auth logout signed out, the variable still exported is no word: the run asks for a model and sends nothing', afterLogout.code !== 0 && afterLogout.said.includes('choose a model') && afterLogout.hits.length === 0, `${afterLogout.said.slice(-600)} · userWordStands in src/models/roads/providerUsage.ts`)
+  const health = await built('health', ['health', '--json'], { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY })
+  const anthropicRow = (JSON.parse(health.stdout) as { sections: Array<{ checks: Array<{ id: string; status: string; evidence?: string }> }> }).sections.flatMap(section => section.checks).find(row => row.id === 'auth-anthropic')
+  check('with the variable alone, mercury health says no turn can run, and does not say the session routes to Amazon Bedrock', anthropicRow?.status === 'warn' && !String(anthropicRow.evidence).includes('bedrock'), `${JSON.stringify(anthropicRow)} · signedInPresences in src/models/roads/providerUsage.ts, read by routedAuthFamily in src/platform/health/sections/auth.ts`)
   const statedHome = join(ROOT, 'run-stated-output')
   mkdirSync(statedHome, { recursive: true })
   writeFileSync(join(statedHome, 'settings.json'), JSON.stringify({ models: { [GLOBAL]: { maxOutputTokens: 16_000 } } }))
