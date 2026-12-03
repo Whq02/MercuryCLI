@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import { withDeadline } from '../../../platform/async/deadline.js'
 import { logError } from '../../../platform/logs/errorLog.js'
 import { createSignInResultSlot, type SignInResultSlot, type SignInVerdict } from '../../../platform/network/signInResultSlot.js'
+import { signInPageLook } from '../../../screen/widgets/signInPageLook.js'
 
 const TAB_FETCH_MS = 1_000
 
@@ -23,6 +24,7 @@ export class AuthCodeListener {
     return new Promise<number>((resolvePromise, rejectPromise) => {
       const answers = createSignInResultSlot({
         roadKind: 'sign-in',
+        look: signInPageLook(),
         providerName: 'Anthropic',
         callbackPath: this.callbackPath,
         expectedState: () => this.expectedState,

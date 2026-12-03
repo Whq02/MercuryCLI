@@ -1,4 +1,4 @@
-export const SIGN_IN_PAGE_STYLE = `:root{
+export const SIGN_IN_PAGE_DARK = `:root{
   --bg:#0D181B;
   --line:#233A40;
   --ink:#EDE8DD;
@@ -14,8 +14,9 @@ export const SIGN_IN_PAGE_STYLE = `:root{
   --sans:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   --mono:ui-monospace,"SFMono-Regular",Menlo,Consolas,"Liberation Mono",monospace;
   color-scheme:dark;
-}
-@media (prefers-color-scheme:light){
+}`
+
+export const SIGN_IN_PAGE_LIGHT_SWITCH = `@media (prefers-color-scheme:light){
   :root{
     --bg:#FFFFFF;
     --line:#E2E6EA;
@@ -31,8 +32,9 @@ export const SIGN_IN_PAGE_STYLE = `:root{
     --err:#B32438;
     color-scheme:light;
   }
-}
-*{box-sizing:border-box}
+}`
+
+export const SIGN_IN_PAGE_STYLE_REST = `*{box-sizing:border-box}
 html,body{margin:0;min-height:100%}
 body{
   min-height:100dvh;

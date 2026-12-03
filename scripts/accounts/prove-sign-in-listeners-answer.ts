@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
-import { headerFaults, ownerRuleFaults, pageFaults, textOf, visitAsTab, visitUnderHost, type TabVisit } from '../lib/signInTab.ts'
+import { headerFaults, outsideLook, ownerRuleFaults, pageFaults, rootVars, textOf, visitAsTab, visitUnderHost, type TabVisit } from '../lib/signInTab.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.NODE_ENV = 'test'
@@ -130,6 +130,8 @@ async function attemptOf(handles: Handles, path: string, stateless = false): Pro
 try {
   const { enableConfigs } = await import('../../src/platform/settings/config.ts')
   enableConfigs()
+  const accent = await import('../../src/screen/widgets/sessionAccent.ts')
+  accent.setSessionCritter('octopus')
   const { OAuthService } = await import('../../src/models/sign-in/oauth/index.ts')
   const devin = await import('../../src/models/roads/devin/devinAccounts.ts')
   const gemini = await import('../../src/models/roads/gemini/geminiAccounts.ts')
@@ -196,7 +198,13 @@ const design = (state: string): string => readFileSync(join(import.meta.dir, 'fi
 const titleOf = (visit: TabVisit): string => /<title>(.*?)<\/title>/.exec(visit.body)?.[1] ?? `(no page, status ${visit.status})`
 const wordsOf = (visit: TabVisit): string => textOf(visit.body.replace(/<style>.*?<\/style>/s, '').replace(/<svg\b.*?<\/svg>/gs, '')).replace(/\s+/g, ' ')
 const rowOf = (visit: TabVisit, label: string): string => textOf(new RegExp(`<dt>${label}</dt><dd>(.*?)</dd>`).exec(visit.body)?.[1] ?? '(no row)').replace(/\s+/g, ' ').trim().replaceAll('\u2011', '-')
+const headOf = (body: string, prefers: 'light' | 'dark'): string => {
+  const vars = rootVars(body, prefers)
+  return [vars['--bg'], vars['--h-main'], vars['--terra'], vars['--claw']].join(' ')
+}
+const VIOLET_HEAD = '#0D181B #EDE8DD #B07BE0 #6E4BA0'
 const ours = (visit: TabVisit, attempt: Attempt): string[] => [
+  ...(headOf(visit.body, 'light') === VIOLET_HEAD && headOf(visit.body, 'dark') === VIOLET_HEAD ? [] : [`the page does not carry the head of this Mercury: ${headOf(visit.body, 'light')}`]),
   ...headerFaults(visit),
   ...pageFaults(visit.body),
   ...ownerRuleFaults(visit.body),
@@ -258,7 +266,7 @@ for (const road of roads) {
     } else {
       check('the sign-in ended in the terminal and the tab says so', (await until(() => attempt.outcome.said !== 'waiting')) && attempt.outcome.said !== 'signed in' && rowOf(refused, 'Terminal') === 'Sign-in ended; no credentials saved' && refused.headers.get('connection') === 'close', `${attempt.outcome.said} | ${rowOf(refused, 'Terminal')} | ${refused.url} | connection ${refused.headers.get('connection')}`)
     }
-    if (road.name === 'OpenAI') check("OpenAI's page for a refused code is the owner's page byte for byte", refused.body === design('exchange-failed'))
+    if (road.name === 'OpenAI') check("OpenAI's page for a refused code is the owner's page byte for byte, with this Mercury's head", outsideLook(refused.body) === outsideLook(design('exchange-failed')))
     check('once its last page is read the listener is gone', await gone(attempt))
     road.forget()
   }
@@ -283,7 +291,7 @@ for (const road of roads) {
     const asking = await gate.started
     const second = await visitAsTab(genuine(attempt, 'second-code'))
     check('a second tab during the exchange is told the sign-in is underway, 409, at an address of its own', second.status === 409 && titleOf(second) === `In progress - ${road.name} - Mercury` && /\/done\/[0-9a-f]{16}$/.test(second.url) && ours(second, attempt).length === 0, `${second.status} ${titleOf(second)} ${second.url} ${ours(second, attempt).join('; ')}`)
-    if (road.name === 'OpenRouter') check("OpenRouter's page for a second tab is the owner's page byte for byte", second.body === design('in-progress'))
+    if (road.name === 'OpenRouter') check("OpenRouter's page for a second tab is the owner's page byte for byte, with this Mercury's head", outsideLook(second.body) === outsideLook(design('in-progress')))
     const missing = await visitAsTab(new URL('/done/0000000000000000', attempt.callback).href)
     check('an address that holds no page answers 410 with the sign-in-ended page', missing.status === 410 && titleOf(missing) === `Sign-in ended - ${road.name} - Mercury`, `${missing.status} ${titleOf(missing)}`)
     check('the first tab is still unanswered and the code was redeemed once', asking && !answered && endpoint.asked === asked + 1, `asked=${asking} answered=${answered}, ${endpoint.asked - asked} exchange(s)`)
@@ -294,7 +302,7 @@ for (const road of roads) {
     check('the page there is the connected page, 200, with the eight headers, closing the connection', connected.status === 200 && titleOf(connected) === `Connected - ${road.name} - Mercury` && connected.headers.get('connection') === 'close' && ours(connected, attempt).length === 0, `${connected.status} ${titleOf(connected)} ${connected.headers.get('connection')} ${ours(connected, attempt).join('; ')}`)
     check('neither the page nor its address carries the code or the state', !connected.body.includes('first-code') && !connected.url.includes('first-code') && !/[?&](code|state)=/.test(connected.url))
     check('the terminal sign-in completed', (await until(() => attempt.outcome.said === 'signed in')) && (road.stored() || !road.stores), attempt.outcome.said)
-    if (road.name === 'Anthropic') check("Anthropic's connected page, for alex@example.com on Max, is the owner's page byte for byte", connected.body === design('connected'))
+    if (road.name === 'Anthropic') check("Anthropic's connected page, for alex@example.com on Max, is the owner's page byte for byte, with this Mercury's head", outsideLook(connected.body) === outsideLook(design('connected')))
     check('once its last page is read the listener is gone', await gone(attempt))
     road.forget()
   }
@@ -325,7 +333,7 @@ for (const road of roads) {
     if (road.name === 'Google Gemini') {
       const plain = await road.begin()
       const page = await visitAsTab(hit(plain, { error: 'access_denied', state: plain.state ?? '' }))
-      check("Gemini's page for access_denied is the owner's page byte for byte", page.body === design('refused'))
+      check("Gemini's page for access_denied is the owner's page byte for byte, with this Mercury's head", outsideLook(page.body) === outsideLook(design('refused')) && ours(page, plain).length === 0, ours(page, plain).join('; '))
     }
   }
 
@@ -488,7 +496,7 @@ for (const road of roads) {
     const owed = await networkFetch(hit(attempt, { code: 'forged-code', state: 'not-this-attempt' }), { redirect: 'manual' })
     attempt.cancel()
     const late = await visitAsTab(genuine(attempt, 'late-code'))
-    check("a tab that arrives after the sign-in ended is shown the owner's sign-in-ended page byte for byte, 410", late.status === 410 && late.body === design('late') && ours(late, attempt).length === 0, `${late.status} ${titleOf(late)} ${ours(late, attempt).join('; ')}`)
+    check("a tab that arrives after the sign-in ended is shown the owner's sign-in-ended page byte for byte, 410", late.status === 410 && outsideLook(late.body) === outsideLook(design('late')) && ours(late, attempt).length === 0, `${late.status} ${titleOf(late)} ${ours(late, attempt).join('; ')}`)
     await networkFetch(new URL(owed.headers.get('location') ?? '/done', attempt.callback))
 
     const answers = (address: string): Promise<boolean> => loopbackFetch(address, { method: 'HEAD' }).then(() => true, () => false)
@@ -512,6 +520,30 @@ for (const road of roads) {
     jest.useRealTimers()
     check('a request that comes after the sign-in ended is answered and does not put the close off', late303 === 303 && (await gone(pestered)), `late request answered ${late303}`)
   }
+}
+
+const devinRoad = roads.find(road => road.name === 'Devin')
+if (devinRoad !== undefined) {
+  console.log(`\n${'─'.repeat(76)}\nthe head of the Mercury that started the sign-in\n${'─'.repeat(76)}`)
+  const { saveGlobalConfig } = await import('../../src/platform/settings/config.ts')
+  const accent = await import('../../src/screen/widgets/sessionAccent.ts')
+  const strayPage = async (headers: Record<string, string> = {}): Promise<TabVisit> => {
+    const attempt = await devinRoad.begin()
+    const page = await visitAsTab(hit(attempt, { code: 'forged-code', state: 'not-this-attempt' }), { headers })
+    attempt.cancel()
+    return page
+  }
+  const askedLight = await strayPage({ 'Sec-CH-Prefers-Color-Scheme': 'light', 'Sec-CH-UA-Mobile': '?0' })
+  const askedNothing = await strayPage()
+  check('a dark Mercury gives the dark ground and its own band whatever the request says the browser prefers', headOf(askedLight.body, 'light') === VIOLET_HEAD && outsideLook(askedLight.body).replace(/\/done\/[0-9a-f]{16}/g, '') === outsideLook(askedNothing.body).replace(/\/done\/[0-9a-f]{16}/g, '') && askedLight.body.includes('<meta name="color-scheme" content="dark">') && !askedLight.body.includes('prefers-color-scheme'), headOf(askedLight.body, 'light'))
+  accent.setSessionCritter('crab')
+  const crabPage = await strayPage()
+  check('a Mercury with the default head gives the default band on the dark ground', headOf(crabPage.body, 'light') === '#0D181B #EDE8DD #DD4444 #7B3232' && headOf(crabPage.body, 'dark') === headOf(crabPage.body, 'light'), headOf(crabPage.body, 'light'))
+  saveGlobalConfig(current => ({ ...current, theme: 'mono' }))
+  const monoPage = await strayPage()
+  check('a Mercury with no ground of its own (black and white) leaves the page as the owner drew it: the browser chooses, the band is the default', headOf(monoPage.body, 'light') === '#FFFFFF #142327 #C53030 #7B2A2A' && headOf(monoPage.body, 'dark') === '#0D181B #EDE8DD #DD4444 #7B3232' && monoPage.body.includes('<meta name="color-scheme" content="dark light">') && pageFaults(monoPage.body).length === 0, `${headOf(monoPage.body, 'light')} | ${headOf(monoPage.body, 'dark')}`)
+  saveGlobalConfig(current => ({ ...current, theme: 'true-black' }))
+  accent.setSessionCritter('octopus')
 }
 
 if (roads.length > 0) check('no two sign-ins left their last page at the same address', lastPages.length === roads.length * 2 && new Set(lastPages).size === lastPages.length, lastPages.join(' '))
