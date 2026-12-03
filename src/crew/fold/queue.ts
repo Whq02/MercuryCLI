@@ -446,6 +446,8 @@ function unverified(run: Run, said: FoldVerification): Outcome {
 async function attempt(run: Run, facts: WorktreeFacts, whole: string): Promise<FoldVerdict | 'moved'> {
   const { record, ports } = run
   const target = record.target!
+  delete record.verification
+  delete record.stage
   const targetHead = await branchHead(record.repository, target)
   if (targetHead === null) return finishAside(run, aside(run, 'no_target', { words: `The branch ${target} does not exist` }))
   const untouched = record.lane === undefined && record.handover === undefined
