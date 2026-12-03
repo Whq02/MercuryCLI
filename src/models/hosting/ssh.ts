@@ -15,6 +15,7 @@ import { tensorFoldEngineScript, tensorFoldReadyCommand } from './tensorfoldRele
 import { hostEngineOomWords, type HostEngineDeathFacts } from '../../commands/llmhost/words.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
+import { endProcessTree } from '../../platform/processes/processGroup.js'
 export interface SshTarget { host: string; user?: string; key?: string; port?: number }
 export interface HostRunner {
   run(command: string, args: string[], signal: AbortSignal, timeoutMs?: number, env?: Record<string, string>): Promise<string>
@@ -35,8 +36,9 @@ export const hostRunner: HostRunner = {
       const grace = new AbortController()
       const finish = (error?: Error): void => { if (settled) return; settled = true; stopTimeout(timer); grace.abort(); signal.removeEventListener('abort', abort); children.delete(child); if (error) reject(error); else resolve(output) }
       const ended = (code: number | null): void => finish(code === 0 ? undefined : new Error(command + ' exited ' + code + '. ' + output.slice(-2000)))
-      const abort = (): void => { child.kill(); finish(new Error('Stopped')) }
-      const timer = startTimeout(() => { child.kill(); finish(new Error(command + ' timed out. ' + output.slice(-2000))) }, timeoutMs)
+      const end = (): void => { void endProcessTree(child, 'SIGTERM').catch(passedOver) }
+      const abort = (): void => { end(); finish(new Error('Stopped')) }
+      const timer = startTimeout(() => { end(); finish(new Error(command + ' timed out. ' + output.slice(-2000))) }, timeoutMs)
       signal.addEventListener('abort', abort, { once: true })
       child.stdout.on('data', data => { output = (output + String(data)).slice(-12000) })
       child.stderr.on('data', data => { output = (output + String(data)).slice(-12000) })

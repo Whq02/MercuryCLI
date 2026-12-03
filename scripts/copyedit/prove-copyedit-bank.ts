@@ -105,11 +105,17 @@ try {
 }
 check('the file in the Bank is still found beside a folder that cannot be read', (passedBy[1] as Place | undefined)?.state === 'unchecked' && (passedBy[3] as Place | undefined)?.state === 'ready', JSON.stringify(passedBy).slice(0, 600))
 
-section('a stopped download leaves nothing behind, and the next pick starts it again')
+section('a stopped download stops: Escape ends the downloader\'s whole tree, and a part is removed only once nothing has written it for a minute')
+{
+  const stopped = inProfile('profile-real-stop', [{ op: 'realstop', row: 'e' }], join(proofHome, 'home-real-stop'))[0] as { started: boolean; words: string; hfGone: boolean; sleepGone: boolean }
+  check('Escape ends the downloader and the process it started, not only its shell', stopped.started && stopped.hfGone && stopped.sleepGone && /Stopped/.test(stopped.words), JSON.stringify(stopped))
+}
 const stopping = inProfile('profile-10', [{ op: 'install', row: 'e', stop: true }, { op: 'parts', row: 'e' }, { op: 'leftover', row: 'e' }, { op: 'install', row: 'e' }, { op: 'parts', row: 'e' }, { op: 'where', row: 'e' }], join(proofHome, 'home-stopped'))
-check('a stopped download leaves no part of its file in the Bank', JSON.stringify(stopping[1]) === '[]', JSON.stringify(stopping[1]))
-check('a part of that file a killed Mercury left is removed when the next download starts, and another file\'s part is left alone', (stopping[4] as string[]).length === 1 && (stopping[4] as string[])[0]!.includes('.feedface.'), JSON.stringify(stopping[4]))
+check('right after Escape the stopped part is left: a part written within the minute may be another Mercury\'s live download', (stopping[1] as string[]).length === 1, JSON.stringify(stopping[1]))
+check('at the next start a part of the file nothing has written for a minute is removed; one written within the minute stays, and another file\'s part is left alone', (stopping[4] as string[]).some(name => name.includes('.cafebabe.')) && !(stopping[4] as string[]).some(name => name.includes('.deadbeef.')) && (stopping[4] as string[]).some(name => name.includes('.feedface.')), JSON.stringify(stopping[4]))
 check('the next pick downloads the file whole', (stopping[3] as Installed).ok === true && (stopping[5] as Place).state === 'ready', JSON.stringify([stopping[3], stopping[5]]))
+const roomy = inProfile('profile-room-after-parts', [{ op: 'room', row: 'k' }], join(proofHome, 'home-room-after-parts'))[0] as string
+check('the room on the disk is measured after the stale parts are removed, so a leftover part does not refuse a download that fits', !/free some space/.test(roomy), roomy)
 
 section('/localsetup does not offer a Copyedit file as a chat model')
 const listed = inProfile('profile-11', [{ op: 'place', row: 'h' }, { op: 'install', row: 'h' }, { op: 'where', row: 'h' }, { op: 'localsetup', row: 'h' }], join(proofHome, 'home-localsetup'))
