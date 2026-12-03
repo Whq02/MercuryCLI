@@ -22,8 +22,7 @@ import { keepTurnLiveWhileHostAnswers } from './hostAskLiveness.js'
 import { runWithWorkload } from '../../models/roads/workloadContext.js'
 import type { MCPServerConnection } from '../../integrations/mcp-shapes/mcpServerRecords.js'
 import { processMainOwner } from '../../engine/run-owner/resolveOwner.js'
-import { clearToolRosterLatches, clearToolRosterRestore } from '../../models/roads/toolEconomy.js'
-import { declareLawfulPrefixChange } from '../../models/roads/lawfulPrefixChange.js'
+import { declareRosterChange } from '../../models/roads/toolEconomy.js'
 import { getSessionId } from '../../boot/process-state/processState.js'
 import { sessionFactsOf, ask } from '../../engine/rows/turn.js'
 import { getCwd } from '../../platform/files/cwd.js'
@@ -200,6 +199,7 @@ export async function runTurn(command: QueuedCommand, batch: QueuedCommand[], on
   const workload = command.workload ?? options.workload
   try {
     await runWithWorkload(workload, async () => {
+      await ports.serializeMcpChange(async () => undefined)
       const state = getAppState()
       const turnClients: MCPServerConnection[] = [
         ...state.mcp.clients,
@@ -209,9 +209,7 @@ export async function runTurn(command: QueuedCommand, batch: QueuedCommand[], on
       const answerSchemaKey = answerSchema === undefined ? '' : JSON.stringify(answerSchema)
       if (live.lastAnswerSchemaKey !== null && answerSchemaKey !== live.lastAnswerSchemaKey) {
         const owner = String(processMainOwner())
-        clearToolRosterLatches(owner)
-        clearToolRosterRestore()
-        declareLawfulPrefixChange(owner, answerSchema === undefined ? 'this turn asked for no structured output' : 'this turn asked for its own structured-output schema')
+        declareRosterChange(owner, answerSchema === undefined ? 'this turn asked for no structured output' : 'this turn asked for its own structured-output schema')
       }
       live.lastAnswerSchemaKey = answerSchemaKey
       const assembledTools = assembleTools(state, command.schema)

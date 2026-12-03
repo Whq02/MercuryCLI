@@ -4,6 +4,7 @@ import type { AgentDefinition } from '../../crew/agents/agentDefinition.js'
 import { defersOnCloudFor, defersOnLocalFor, isDeferredTool, loadsInFullFor, TOOL_SEARCH_TOOL_NAME } from '../../tools/tool-search/prompt.js'
 import type { AssistantMessage, Message, UserMessage } from '../../engine/message-shapes/message.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
+import { declareLawfulPrefixChange } from './lawfulPrefixChange.js'
 import { clearConversationToolSchemas, resetConversationToolSchemas, restoreConversationToolSchema } from './toolSchemaCache.js'
 import {
   extractDiscoveredToolNames,
@@ -76,6 +77,12 @@ export function pendingToolRosterRestore(): RosterRestore | null {
 export function clearToolRosterRestore(): void {
   armedRosterRestores.clear()
   lastArmedRosterRestore = null
+}
+
+export function declareRosterChange(owner: string, reason: string): void {
+  clearToolRosterLatches(owner)
+  clearToolRosterRestore()
+  declareLawfulPrefixChange(owner, reason)
 }
 
 function armedRestoreFor(latchKey: string): RosterRestore | null {

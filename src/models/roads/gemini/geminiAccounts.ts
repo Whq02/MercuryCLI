@@ -112,9 +112,17 @@ function storedPlanOf(file: GeminiAuthFile | null): GeminiPlanStored | undefined
   return plan
 }
 
-function planOf(file: GeminiAuthFile | null): GeminiPlanStored | undefined {
+function livePlanOf(file: GeminiAuthFile | null): GeminiPlanStored | undefined {
   const plan = storedPlanOf(file)
-  return plan?.tokens.refreshToken && googleSignInOn() ? plan : undefined
+  return plan?.tokens.refreshToken ? plan : undefined
+}
+
+function planOf(file: GeminiAuthFile | null): GeminiPlanStored | undefined {
+  return googleSignInOn() ? livePlanOf(file) : undefined
+}
+
+function heldPlanOf(file: GeminiAuthFile | null): GeminiPlanStored | undefined {
+  return googleSignInOn() ? undefined : livePlanOf(file)
 }
 
 function authFilePath(): string {
@@ -231,15 +239,15 @@ export function geminiPlanFacts(): GeminiPlanFacts | undefined {
 }
 
 export function geminiPlanHeld(): GeminiPlanFacts | undefined {
-  const plan = storedPlanOf(readAuthFile())
-  return plan === undefined || googleSignInOn() ? undefined : planFactsOf(plan)
+  const plan = heldPlanOf(readAuthFile())
+  return plan === undefined ? undefined : planFactsOf(plan)
 }
 
 export function geminiExpiredSignIns(): { plan?: GeminiPlanFacts; oauth: boolean } {
   const file = readAuthFile()
   const plan = storedPlanOf(file)
   return {
-    ...(plan && plan.tokens.refreshToken === '' && googleSignInOn() ? { plan: planFactsOf(plan) } : {}),
+    ...(plan && plan.tokens.refreshToken === '' ? { plan: planFactsOf(plan) } : {}),
     oauth: file?.tokens?.refreshToken === '',
   }
 }
@@ -251,7 +259,7 @@ export function geminiPlanLabel(facts: Pick<GeminiPlanFacts, 'tier'> | undefined
 function planSourceOf(file: GeminiAuthFile | null): GeminiAccountRef | null | undefined {
   const plan = planOf(file)
   if (plan !== undefined) return { provider: 'gemini', kind: 'plan', label: geminiPlanLabel(planFactsOf(plan)) }
-  return storedPlanOf(file) !== undefined && !googleSignInOn() ? null : undefined
+  return heldPlanOf(file) === undefined ? undefined : null
 }
 
 export function disconnectGeminiPlan(): void {
