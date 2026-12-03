@@ -101,6 +101,12 @@ check('a stopped download leaves no part of its file in the Bank', JSON.stringif
 check('a part of that file a killed Mercury left is removed when the next download starts, and another file\'s part is left alone', (stopping[4] as string[]).length === 1 && (stopping[4] as string[])[0]!.includes('.feedface.'), JSON.stringify(stopping[4]))
 check('the next pick downloads the file whole', (stopping[3] as Installed).ok === true && (stopping[5] as Place).state === 'ready', JSON.stringify([stopping[3], stopping[5]]))
 
+section('/localsetup does not offer a Copyedit file as a chat model')
+const listed = inProfile('profile-11', [{ op: 'place', row: 'h' }, { op: 'install', row: 'h' }, { op: 'where', row: 'h' }, { op: 'localsetup', row: 'h' }], join(proofHome, 'home-localsetup'))
+const road = listed[3] as { offered: string[]; ending: string }
+check('the Copyedit file is ready in the Bank', (listed[2] as Place).state === 'ready', JSON.stringify(listed[2]))
+check('the GGUF road\'s Bank list leaves it out', !road.offered.some(tag => tag.includes('jialinyyzz/humanizer')) && /No GGUF models in the Bank/.test(road.ending), JSON.stringify(road))
+
 section('a download of this public repository sends no Hugging Face token')
 const tokenless = inProfile('profile-8', [{ op: 'install', row: 'e' }], join(proofHome, 'home-with-a-token'), { HF_TOKEN: 'hf_proof_token_not_real' })[0] as Installed
 check('with a Hugging Face token set, the download is handed none', tokenless.ok === true && tokenless.downloads === 1 && !Object.keys(tokenless.env ?? {}).includes('HF_TOKEN'), JSON.stringify(tokenless.env))

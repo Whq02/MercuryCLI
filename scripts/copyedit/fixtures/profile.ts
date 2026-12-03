@@ -11,7 +11,7 @@ enableConfigs()
 const files = await import('../../../src/tools/copyedit/engines/local/files.ts')
 const { HUMANIZER_RECIPE } = await import('../../../src/tools/copyedit/engines/local/recipes.ts')
 type Row = import('../../../src/tools/copyedit/engine.ts').CopyeditEngineRow
-type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts'; row: string; in?: string; fail?: string; stop?: boolean }
+type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup'; row: string; in?: string; fail?: string; stop?: boolean }
 
 const made = (id: string, repo: string, file: string, recipe: Row['recipe']): Row & { data: Buffer } => {
   const data = Buffer.from(`GGUF fixture weights for ${id}`)
@@ -25,6 +25,7 @@ const rows = [
   made('e', 'fixture/humanizer', 'humanizer-e.gguf', HUMANIZER_RECIPE),
   made('f', 'fixture/humanizer', 'humanizer-f.gguf', HUMANIZER_RECIPE),
   { ...made('g', 'fixture/humanizer', 'humanizer-g.gguf', HUMANIZER_RECIPE), bytes: 2 ** 52 },
+  made('h', 'jialinyyzz/humanizer', 'humanizer-fixture.gguf', HUMANIZER_RECIPE),
 ]
 const rowOf = (id: string): Row & { data: Buffer } => rows.find(row => row.id === id)!
 let downloads = 0
@@ -89,6 +90,17 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
     plantPart(row, 'deadbeef')
     plantPart(rowOf('a'), 'feedface')
     out.push(readdirSync(partsOf(row)).sort())
+  }
+  if (step.op === 'localsetup') {
+    const { runLocalSetupRoad } = await import('../../../src/models/local-setup/ggufRoad.ts')
+    const offered: string[] = []
+    let ending = ''
+    for await (const event of runLocalSetupRoad(async plan => {
+      if (plan.label === '1') return { pick: 'Bank' }
+      offered.push(...(plan.rows ?? []).map(choice => choice.tag))
+      return 'stop'
+    }, { home: homedir(), cwd: homedir(), totalMemoryBytes: 48 * 1024 ** 3 })) if (event.type === 'done') ending = `${event.summary.reason}: ${event.summary.words ?? ''}`
+    out.push({ offered, ending })
   }
   if (step.op === 'parts') {
     let names: string[] = []
