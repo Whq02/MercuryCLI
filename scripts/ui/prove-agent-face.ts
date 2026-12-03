@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
-import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checker, waitUntil } from '../engine-durability/harness.ts'
@@ -547,15 +547,80 @@ t.section('§7 — THE FRONTIER PASS (the authoring guidance · the availability
 
   const { FIELD_ROWS: fieldRows } = await import('../../src/screen/agents/studio/studioEditorModel.js')
   const { KNOWN_AGENT_KEYS } = await import('../../src/crew/agents/contracts.js')
-  const preserved = new Set(['mcpServers', 'hooks', 'specVersion'])
-  const formKeys = new Set(fieldRows.map(r => r.id).filter(id => id !== 'body'))
-  const contractKeys = new Set(KNOWN_AGENT_KEYS.filter(k => !preserved.has(k)))
+  const preserved = new Set(['mcpServers', 'hooks', 'outputSchema', 'schemaMode', 'specVersion'])
+  const formKeys = new Set<string>(fieldRows.map(r => r.id).filter(id => id !== 'body'))
+  const contractKeys = new Set<string>(KNOWN_AGENT_KEYS.filter(k => !preserved.has(k)))
+  const unformed = [...contractKeys].filter(k => !formKeys.has(k))
+  const strays = [...formKeys].filter(k => !contractKeys.has(k))
   t.check(
-    'the form covers the WHOLE agent contract minus the three preserved-as-is keys',
-    formKeys.size === contractKeys.size && [...contractKeys].every(k => formKeys.has(k)),
-    `form=${[...formKeys].join(',')} vs contract=${[...contractKeys].join(',')}`,
+    `the form covers the WHOLE agent contract minus the preserved-as-is keys (${[...preserved].join(', ')})`,
+    unformed.length === 0 && strays.length === 0,
+    `contract keys with no form row: ${unformed.join(', ') || 'none'} — give each a FIELD_ROWS row in src/screen/agents/studio/studioEditorModel.ts, or, when the form's save carries it untouched, add it to the preserved list here; form rows the contract lacks: ${strays.join(', ') || 'none'} — add each to KNOWN_AGENT_KEYS in src/crew/agents/contracts.ts`,
   )
   t.check("the body rides as the form's own row", fieldRows.some(r => r.id === 'body'))
+  {
+    const typedRaw = [
+      '---',
+      'name: typed-scout',
+      "description: A scout whose result is typed, saved through the form's own save.",
+      'outputSchema:',
+      '  type: object',
+      '  properties:',
+      '    def_line:',
+      '      type: integer',
+      '  required:',
+      '    - def_line',
+      'schemaMode: strict',
+      'maxTurns: 7',
+      'mcpServers:',
+      '  - github',
+      'hooks:',
+      '  Stop:',
+      '    - hooks:',
+      '        - type: command',
+      '          command: echo done',
+      'specVersion: 1',
+      '---',
+      'You are the typed scout. Report the definition line and nothing else.',
+      '',
+    ].join('\n')
+    const typedPath = join(cwdDir, '.mercury', 'agents', 'typed-scout.md')
+    writeFileSync(typedPath, typedRaw)
+    const typedSaves: string[] = []
+    const typedMachine = createStudioEditorMachine(
+      {
+        mode: 'edit',
+        base: {
+          identity: { filePath: typedPath, revision: revisionDigest(typedRaw) },
+          agent: { agentType: 'typed-scout', whenToUse: 'x', getSystemPrompt: () => '', source: 'projectSettings', filePath: typedPath },
+        },
+        cwd: cwdDir,
+        getExistingAgents: () => [],
+        getParentModel: () => 'claude-fable-5',
+        onSaved: (m: string) => typedSaves.push(m),
+        onCancel: () => {},
+      } as never,
+      () => {},
+    )
+    typedMachine.commitTextField('description', 'The typed scout, its description edited through the form.')
+    typedMachine.commitTextField('maxTurns', '9')
+    await typedMachine.save()
+    typedMachine.dispose()
+    const savedRaw = readFileSync(typedPath, 'utf8')
+    const entryOf = (raw: string, key: string): string => {
+      const doc = decodeAgentDocument(raw, typedPath)
+      const span = doc.entries.find(e => e.key === key)
+      return span === undefined ? '' : doc.frontmatterLines.slice(span.startLine, span.endLine).join('\n')
+    }
+    const readBack = decodeAgentDocument(savedRaw, typedPath)
+    const unheld = [...preserved].filter(key => entryOf(typedRaw, key) === '')
+    const lost = [...preserved].filter(key => entryOf(typedRaw, key) !== '' && entryOf(savedRaw, key) !== entryOf(typedRaw, key))
+    t.check(
+      'an edit saved through the form carries every preserved-as-is key untouched, read back from disk',
+      typedSaves.length === 1 && readBack.fields.description.startsWith('The typed scout, its description edited') && readBack.fields.maxTurns === 9 && readBack.diagnostics.every(d => d.severity !== 'error') && unheld.length === 0 && lost.length === 0,
+      `saves=${typedSaves.length}; preserved keys the definition here does not hold: ${unheld.join(', ') || 'none'} — add each to typedRaw; keys the save dropped or rewrote: ${lost.join(', ') || 'none'} — the form's save writes the raw of patchAgentDocument (src/crew/agents/codec.ts) through saveAgentDocument (src/crew/agents/store.ts)`,
+    )
+  }
 }
 
 t.section('§8 — THE SIGN-IN WALK, DRIVEN (AGENTVERIFY A3: the face swap on a live mount, never needles alone)')
