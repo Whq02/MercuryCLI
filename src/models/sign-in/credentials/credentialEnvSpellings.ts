@@ -37,6 +37,10 @@ export const SHARED_CREDENTIAL_ENV_VARS: readonly string[] = PROVIDER_CREDENTIAL
 
 export const CHILD_WITHHELD_CREDENTIAL_ENV_VARS: readonly string[] = ALL_PROVIDER_CREDENTIAL_ENV_VARS.filter(name => !SHARED_CREDENTIAL_ENV_VARS.includes(name))
 
+export function keyInSharedVariable(family: string, env: Record<string, string | undefined>): boolean {
+  return Object.entries(PROVIDER_CREDENTIAL_ENV_VARS).some(([route, names]) => route === family && names.some(name => SHARED_CREDENTIAL_ENV_VARS.includes(name) && Boolean(env[name]?.trim())))
+}
+
 type CredentialValueShape = { readonly pattern: RegExp; readonly marker: string } | null
 
 export const PROVIDER_CREDENTIAL_VALUE_SHAPES: Record<CallModelRoute, CredentialValueShape> = {
