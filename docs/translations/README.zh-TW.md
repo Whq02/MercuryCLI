@@ -236,7 +236,7 @@ Boot Menu 的 Performance 區段包含 Motion 設定：`auto`、`full`、`reduce
 - **Together AI** 與 **Cohere：** API 金鑰。
 - **Groq**、**Cerebras** 與 **Fireworks AI：** API 金鑰；任何供應商系列的金鑰，也可以來自 `credentials.keyCommands.<family>` 所指定的指令。
 
-Mistral、Nous Portal 與 OpenCode Zen 也能透過 `/logins` 連結，總計 24 個登入供應商系列。本機模型伺服器（Ollama、LM Studio、vLLM 與 llama.cpp）以及自訂的 OpenAI 相容端點，無需供應商登入即可使用。執行 `/localsetup` 可安裝或啟動 Ollama、拉取適合你記憶體容量的模型、設定其上下文視窗，或連接正在執行的 LM Studio、vLLM 或 llama.cpp 伺服器（[docs/LOCAL-SETUP.md](../LOCAL-SETUP.md)）。每個供應商都使用自己的協定、憑證與錯誤處理方式，請求絕不會改由其他供應商處理。參見 [docs/ENGINES.md](../ENGINES.md)。
+Mistral、Nous Portal、OpenCode Zen、Melious AI、OrcaRouter、Devin 與 Amazon Bedrock 也能透過 `/logins` 連結，總計 24 個登入供應商系列。本機模型伺服器（Ollama、LM Studio、vLLM 與 llama.cpp）以及自訂的 OpenAI 相容端點，無需供應商登入即可使用。執行 `/localsetup` 可安裝或啟動 Ollama、拉取適合你記憶體容量的模型、設定其上下文視窗，或連接正在執行的 LM Studio、vLLM 或 llama.cpp 伺服器（[docs/LOCAL-SETUP.md](../LOCAL-SETUP.md)）。每個供應商都使用自己的協定、憑證與錯誤處理方式，請求絕不會改由其他供應商處理。參見 [docs/ENGINES.md](../ENGINES.md)。
 
 `/llmhost` 會列出你可以代管的模型，並顯示每個模型目前可在何處執行：在從 Runpod、Vast.ai、Lambda、Hugging Face Inference Endpoints、Hyperstack、Verda 或 DigitalOcean 租用的 GPU 上、在你自己的電腦或已儲存的 SSH 電腦（`mercury host`）上，或在既有的模型伺服器上。每個模型頁面都會顯示量化選項、GPU 顯示記憶體預算如何分配給平行對話（`conversations × context`），以及預設的思考層級（`/effort` 可依請求變更）。租用 GPU 需要明確確認每小時價格；若你關閉彈出視窗，設定會在背景繼續進行。在 Runpod 上，你還可以在租用前或在執行中的 pod 上（`Tune`）調整品質、上下文分配與思考設定，將權重保存在快速載入的磁碟區上，並設定 5 秒級的庫存監看。參見 [docs/LLM-HOST.md](../LLM-HOST.md)。
 
@@ -317,7 +317,7 @@ docker run --rm mercury --version
 
 映像檔內含建置套件、其 Node 24 執行階段（位於 `PATH` 上）、內附的搜尋、shell、偵錯器、語言與圖像工具、`git`，以及憑證存放區；沒有進入畫面，也沒有登入流程。它以非 root 使用者 `mercury` 執行，設定目錄位於容器內（`MERCURY_CONFIG_DIR`），工作目錄為 `/work`。色彩與滑鼠遵循產品本身的終端機偵測；`--user 0` 會以 root 執行，並顯示上述的 sovereign 通知。
 
-供應商金鑰以環境變數傳入，拼寫與產品各處讀取的完全相同：`ANTHROPIC_API_KEY` 或 `ANTHROPIC_AUTH_TOKEN`、`OPENAI_API_KEY`、`GEMINI_API_KEY` 或 `GOOGLE_API_KEY`、`XAI_API_KEY`（用量計量另可使用 `XAI_MANAGEMENT_API_KEY`）、`DEEPSEEK_API_KEY`、`MOONSHOT_API_KEY`、`ZAI_API_KEY`、`OPENROUTER_API_KEY`、`HF_TOKEN`、`MISTRAL_API_KEY`（組織用量計量另可使用 `MISTRAL_ADMIN_API_KEY`）、`NOUS_API_KEY`、`OPENCODE_API_KEY`、`MINIMAX_API_KEY`、`TOGETHER_API_KEY` 或 `TOGETHER_AI_API_KEY`、`COHERE_API_KEY` 或 `CO_API_KEY`、`GROQ_API_KEY`、`CEREBRAS_API_KEY`、`FIREWORKS_API_KEY`、`DASHSCOPE_API_KEY`、`WINDSURF_API_KEY`、`MODEL_API_KEY` 或 `META_API_KEY`、自訂 OpenAI 相容端點使用的 `MERCURY_COMPAT_API_KEY`，以及本機伺服器使用的 `MERCURY_LOCAL_API_KEY`。若沒有任何金鑰，執行會以一行訊息拒絕，並以代碼 1 結束。`docker run -i … mercury run -` 會從 stdin 讀取提示詞。
+供應商金鑰以環境變數傳入，拼寫與產品各處讀取的完全相同：`ANTHROPIC_API_KEY` 或 `ANTHROPIC_AUTH_TOKEN`、`OPENAI_API_KEY`、`GEMINI_API_KEY` 或 `GOOGLE_API_KEY`、`XAI_API_KEY`（用量計量另可使用 `XAI_MANAGEMENT_API_KEY`）、`DEEPSEEK_API_KEY`、`MOONSHOT_API_KEY`、`ZAI_API_KEY`、`OPENROUTER_API_KEY`、`HF_TOKEN`、`MISTRAL_API_KEY`（組織用量計量另可使用 `MISTRAL_ADMIN_API_KEY`）、`NOUS_API_KEY`、`OPENCODE_API_KEY`、`MINIMAX_API_KEY`、`TOGETHER_API_KEY` 或 `TOGETHER_AI_API_KEY`、`COHERE_API_KEY` 或 `CO_API_KEY`、`GROQ_API_KEY`、`MELIOUS_API_KEY`、`ORCAROUTER_API_KEY`、`CEREBRAS_API_KEY`、`FIREWORKS_API_KEY`、`DASHSCOPE_API_KEY`、`WINDSURF_API_KEY`、`AWS_BEARER_TOKEN_BEDROCK`、`MODEL_API_KEY` 或 `META_API_KEY`、自訂 OpenAI 相容端點使用的 `MERCURY_COMPAT_API_KEY`，以及本機伺服器使用的 `MERCURY_LOCAL_API_KEY`。若沒有任何金鑰，執行會以一行訊息拒絕，並以代碼 1 結束。`docker run -i … mercury run -` 會從 stdin 讀取提示詞。
 
 ### 代管工作階段
 
