@@ -44,6 +44,7 @@ arm.
 | `fireworks` | `fireworks/<model-id>` (qualified; text models only) | Fireworks |
 | `qwen` | `qwen-*`, `qwen4*`, `qwen3*`, `qwen2*`, `qwq-*`, `qvq-*`, alias `qwen` (QwenCloud and Alibaba Cloud Model Studio's own Qwen text models; the speech, image, video, embedding and rerank ids refuse here) | Qwen |
 | `devin` | `devin/<model>` (qualified; the model ids the signed-in account's own list names) | Devin |
+| `bedrock` | `bedrock/<model-id>` (qualified; stripped before the wire; Mercury serves `global.amazon.ergo-1.0` and `us.amazon.ergo-1.0`, and refuses any other id here unless `ANTHROPIC_BASE_URL` points at a gateway, where it rides the Anthropic lane) | Amazon Bedrock |
 
 Display names have the same one-owner rule: every surface that names a
 family derives its label from it, and an unknown id shows itself. Persisted
@@ -636,6 +637,42 @@ ledger counts tokens without a price. A refused credential asks for a new
 sign-in. Devin's [models page](https://docs.devin.ai/cli/models) was read
 **2026-11-29**.
 
+Amazon Bedrock connects through `/logins bedrock` or `AWS_BEARER_TOKEN_BEDROCK`,
+with an Amazon Bedrock API key from
+[console.aws.amazon.com/bedrock](https://console.aws.amazon.com/bedrock).
+While `AWS_BEARER_TOKEN_BEDROCK` is set, every Bedrock request uses it, ahead
+of a key command or a stored key. Mercury does not check the key until the
+first turn, because Amazon's bedrock-runtime has no call that tests a key
+without running a model. Requests go to
+`https://bedrock-runtime.<region>.amazonaws.com/openai/v1/chat/completions`,
+Amazon's OpenAI-compatible Chat Completions, with the key as the bearer token.
+The Region is `MERCURY_BEDROCK_REGION`, else `AWS_REGION`, else
+`AWS_DEFAULT_REGION`, else `us-west-2`; a value that is not an AWS Region name
+refuses the turn before any request, and a short-term key works only in
+the Region that issued it. The models are Amazon Ergo-1.0 on its global and
+US inference profiles, `bedrock/global.amazon.ergo-1.0` and
+`bedrock/us.amazon.ergo-1.0`. Amazon's bedrock-runtime has no model list call,
+so their rows come from
+[Amazon's model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html)
+as read **2026-12-02**. `/usage` counts session tokens and spend at Amazon's
+listed prices; account spend and quotas are shown in the AWS console.
+
+Other AWS tools read `AWS_BEARER_TOKEN_BEDROCK` too, so the variable alone
+never makes Amazon Ergo the default model. The picker still lists the Ergo
+rows, and `/model bedrock/global.amazon.ergo-1.0` (or `--model`) runs a turn
+on that key. Storing a key with `/logins bedrock`, or `/defaultprovider bedrock`,
+makes Ergo the default; a key command in `credentials.keyCommands.bedrock`
+counts toward the default as any family's key does, unless the variable is set
+beside it. With `ANTHROPIC_BASE_URL` pointed anywhere but `api.anthropic.com`,
+any other `bedrock/` id goes to that gateway on the Anthropic lane, sent as
+written; with no `ANTHROPIC_BASE_URL`, or with `api.anthropic.com`, such an id
+is refused before any request, and the refusal names the Ergo ids. With no value
+stated, each request asks for an output limit of 32,000 tokens, and Amazon
+reserves the whole limit against the account's quota. A stated
+`models["bedrock/global.amazon.ergo-1.0"].maxOutputTokens` (or the US id's) is
+what each request asks for, from 8,192 to 131,072, Ergo's maximum, and an
+answer of HTTP 429 names that setting beside a quota increase.
+
 Moonshot's default, picker and specialist choices follow the account's live
 model list. An API key reads the platform list; a Kimi sign-in reads its
 region's coding list with the same credential used for chat. The newest
@@ -721,7 +758,7 @@ Three wire families serve the providers:
 - **The OpenAI-compatible chat wire**: Moonshot/Kimi, DeepSeek, xAI's Grok
   models on an API key, Meta, Mistral, Nous Portal, OpenCode Zen (chat-completions rows),
   MiniMax, Together AI, Cohere, Groq, Melious AI, Cerebras, Fireworks AI, Qwen,
-  custom `compat/` endpoints, OpenRouter, OrcaRouter,
+  Amazon Bedrock, custom `compat/` endpoints, OpenRouter, OrcaRouter,
   Hugging Face (the Hub router, Hub slugs with an optional backend suffix),
   and local servers.
 
@@ -1031,6 +1068,7 @@ during setup:
 - **Qwen:** a QwenCloud key (Token Plan or pay-as-you-go) or an Alibaba Cloud Model Studio key (pay-as-you-go, Token Plan or Coding Plan).
 - **MiniMax:** an Open Platform key or an M Plan API key.
 - **Devin:** sign in with your Devin account in the browser, or an API token (`/logins devin`, or `WINDSURF_API_KEY`).
+- **Amazon Bedrock:** an API key from the Amazon Bedrock console (`/logins bedrock`, or `AWS_BEARER_TOKEN_BEDROCK`).
 - **Mistral**, **Nous Portal**, **OpenCode Zen**, **Together AI**, **Cohere**, **Groq**, **Cerebras**, **Fireworks AI**, **Melious AI** and **OrcaRouter:** sign in or API key through `/logins`; any family's key can also come from a command named in `credentials.keyCommands.<family>`.
 
 Provider access remains subject to the provider's own terms and availability.
@@ -1795,7 +1833,7 @@ no plan reads "usage: not on a coding plan".
 The cost ledger prices every request at its own provider's published rates
 from one pricing owner per family: the first-party tier table; the GPT,
 DeepSeek, xAI, Meta, Mistral, Kimi, GLM, Gemini, OpenCode Zen, MiniMax,
-Together AI, Cohere, Groq, Cerebras, Fireworks AI and Qwen price tables (a
+Together AI, Cohere, Groq, Cerebras, Fireworks AI, Qwen and Amazon Bedrock price tables (a
 longer-prompt tier applied per request); the OpenRouter and OrcaRouter catalogue rows when the
 wire states no cost of its own, and the Nous Portal catalogue row; the Hugging Face listed floor as a flagged estimate; a recorded zero for
 a local server. A turn on a model with no rate on file lands in the ledger
