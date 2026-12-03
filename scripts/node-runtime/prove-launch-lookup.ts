@@ -29,8 +29,10 @@ const windir = process.env.SystemRoot ?? process.env.WINDIR ?? 'C:\\Windows'
 const scratch = mkdtempSync(join(tmpdir(), 'prove-launch-lookup-'))
 const folder = join(scratch, 'untrusted')
 const noProgramFiles = join(scratch, 'program-files')
+const home = join(scratch, 'home')
 mkdirSync(folder)
 mkdirSync(noProgramFiles)
+mkdirSync(home)
 
 const source = join(scratch, 'standin.cs')
 writeFileSync(
@@ -67,7 +69,7 @@ const env: Record<string, string> = {}
 for (const [key, value] of Object.entries(process.env)) {
   if (value === undefined) continue
   if (/^(NoDefaultCurrentDirectoryInExePath|NODE_OPTIONS)$/i.test(key) || /(_API_KEY|_AUTH_TOKEN)$/i.test(key)) continue
-  if (/^MERCURY_/i.test(key) && !/^MERCURY_(CONFIG_DIR|CREDENTIAL_STORE|DESKTOP_DRIVER)$/i.test(key)) continue
+  if (/^MERCURY_/i.test(key) && !/^MERCURY_(CREDENTIAL_STORE|DESKTOP_DRIVER)$/i.test(key)) continue
   env[key] = value
 }
 const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH') ?? 'PATH'
@@ -75,6 +77,7 @@ env[pathKey] = (env[pathKey] ?? '')
   .split(delimiter)
   .filter(dir => dir && !existsSync(join(dir, 'pwsh.exe')))
   .join(delimiter)
+env.MERCURY_CONFIG_DIR = home
 env.MERCURY_DAEMON_DIR = join(scratch, 'daemon')
 env.NODE_OPTIONS = `--import=${pathToFileURL(preload).href}`
 
