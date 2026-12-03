@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { jest } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -50,7 +50,7 @@ const PROFILE = {
   organization: { uuid: 'organization-fixture', organization_type: 'claude_max', rate_limit_tier: 'default_claude_max_5x', billing_type: 'stripe_subscription', subscription_created_at: '2025-01-01T00:00:00Z' },
 }
 type Gate = { started: Promise<boolean>; release: () => void }
-const endpoint = { refuses: false, empty: false, asked: 0, gate: null as null | { begun: () => void; released: Promise<void> } }
+const endpoint = { refuses: false, empty: false, noRefresh: false, asked: 0, gate: null as null | { begun: () => void; released: Promise<void> } }
 function hold(): Gate {
   let begun!: () => void
   let release!: () => void
@@ -75,6 +75,7 @@ const provider = Bun.serve({
       await gate.released
     }
     if (endpoint.empty) return Response.json({})
+    if (endpoint.noRefresh) return Response.json(Object.fromEntries(Object.entries(GRANTS[path] as Record<string, unknown>).filter(([name]) => name !== 'refresh_token')))
     return endpoint.refuses ? Response.json({ error: 'invalid_grant', error_description: 'the code was not accepted' }, { status: 400 }) : Response.json(GRANTS[path])
   },
 })
@@ -176,7 +177,7 @@ try {
         const service = new OAuthService()
         const outcome = { said: 'waiting' }
         let address = ''
-        service.startOAuthFlow(async autoUrl => { address = autoUrl }, { loginWithClaudeAi: true, skipBrowserOpen: true, settle: async () => { saves.count++ }, ...flow }).then(() => { outcome.said = 'signed in' }, (error: Error) => { outcome.said = error.message })
+        service.startOAuthFlow(async autoUrl => { address = autoUrl }, { loginWithClaudeAi: true, skipBrowserOpen: true, settle: async () => { saves.count++; return { stored: true } }, ...flow }).then(() => { outcome.said = 'signed in' }, (error: Error) => { outcome.said = error.message })
         await until(() => address !== '')
         const authorize = new URL(address)
         return { callback: authorize.searchParams.get('redirect_uri') ?? '', state: authorize.searchParams.get('state'), outcome, cancel: () => service.cleanup() }
@@ -346,6 +347,16 @@ for (const road of roads) {
     road.forget()
   }
 
+  {
+    const closing = await road.begin()
+    const hop = await networkFetch(genuine(closing, 'closing-code'), { redirect: 'manual' })
+    const ended = await until(() => closing.outcome.said !== 'waiting')
+    closing.cancel()
+    const page = await visitAsTab(new URL(hop.headers.get('location') ?? '/done', closing.callback).href)
+    check('a cancel that comes after the sign-in ended, as every sign-in card sends when it closes, keeps the last page for the tab that has not read it yet', hop.status === 303 && ended && closing.outcome.said === 'signed in' && page.status === 200 && titleOf(page) === `Connected - ${road.name} - Mercury` && (await gone(closing)), `${hop.status} | ${closing.outcome.said} | then ${page.status} ${titleOf(page)}`)
+    road.forget()
+  }
+
   if (road.fixedPort === true) {
     const cancelled = await road.begin()
     const port = new URL(cancelled.callback).port
@@ -374,7 +385,7 @@ for (const road of roads) {
   if (road.name === 'Anthropic') {
     const plainWords = (visit: TabVisit): string => wordsOf(visit).replaceAll('\u2011', '-')
     let stored!: () => void
-    const storing = new Promise<void>(resolve => { stored = resolve })
+    const storing = new Promise<{ stored: boolean }>(resolve => { stored = () => resolve({ stored: true }) })
     let saveBegan!: () => void
     const saveBegun = new Promise<boolean>(resolve => { saveBegan = () => resolve(true) })
     const held = await road.begin({ settle: () => { saveBegan(); return storing } })
@@ -397,7 +408,7 @@ for (const road of roads) {
     check('a sign-in that hands the flow nothing to save is connected with no word about saved credentials', bare.status === 200 && titleOf(bare) === 'Connected - Anthropic - Mercury' && !bare.body.includes('<dt>Credentials</dt>') && !bare.body.includes('Saved locally'), `${bare.status} ${titleOf(bare)} | ${rowOf(bare, 'Credentials')}`)
 
     let finished!: () => void
-    const finishing = new Promise<void>(resolve => { finished = resolve })
+    const finishing = new Promise<{ stored: boolean }>(resolve => { finished = () => resolve({ stored: true }) })
     let keepBegan!: () => void
     const keepBegun = new Promise<boolean>(resolve => { keepBegan = () => resolve(true) })
     const cancelled = await road.begin({ settle: () => { keepBegan(); return finishing } })
@@ -428,9 +439,37 @@ for (const road of roads) {
       const refusedByStore = await screenSignIn(() => { writes++; return { success: false, warning: 'the keychain is locked' } })
       check('the sign-in screen hands its save to the flow: a store that refuses the write is shown to the tab as not saved and to the screen as its own error', writes === 1 && refusedByStore.tab.status === 500 && rowOf(refusedByStore.tab, 'Reason') === 'The credentials could not be saved.' && refusedByStore.flow.name === 'error' && refusedByStore.flow.message === 'the keychain is locked', `${writes} write(s) | ${refusedByStore.tab.status} ${titleOf(refusedByStore.tab)} | screen ${refusedByStore.flow.name}: ${refusedByStore.flow.message}`)
       writes = 0
-      const taken = await screenSignIn(() => { writes++; return { success: true } })
+      const taken = await screenSignIn(() => { writes++; return { success: true, stored: true } })
       check('and a store that takes it is shown as connected and saved, with one write', writes === 1 && taken.tab.status === 200 && rowOf(taken.tab, 'Credentials') === 'Saved locally for Mercury CLI' && taken.flow.name === 'success', `${writes} write(s) | ${taken.tab.status} ${titleOf(taken.tab)} | ${rowOf(taken.tab, 'Credentials')} | screen ${taken.flow.name}`)
+      const skipped = await screenSignIn(() => ({ success: true, stored: false }))
+      check('a save step that stored nothing is shown as connected with no word about saved credentials', skipped.tab.status === 200 && titleOf(skipped.tab) === 'Connected - Anthropic - Mercury' && !skipped.tab.body.includes('<dt>Credentials</dt>') && skipped.flow.name === 'success', `${skipped.tab.status} ${titleOf(skipped.tab)} | Credentials: ${rowOf(skipped.tab, 'Credentials')} | screen ${skipped.flow.name}`)
     }
+
+    const acp = await import('../../src/integrations/acp/acpSignIn.ts')
+    const { credentialsPath } = await import('../../src/platform/secure-storage/index.ts')
+    const storedRefresh = (): string => {
+      if (!existsSync(credentialsPath())) return '(no store)'
+      const store = JSON.parse(readFileSync(credentialsPath(), 'utf8')) as { claudeAiOauth?: { refreshToken?: unknown } }
+      return typeof store.claudeAiOauth?.refreshToken === 'string' ? store.claudeAiOauth.refreshToken : '(none)'
+    }
+    const acpSignIn = async (): Promise<{ tab: TabVisit; storedAtPage: string; ended: string }> => {
+      let address = ''
+      const client = { request: async (_method: unknown, params: { url?: string }) => { address = params.url ?? address; return { action: 'accept' } }, notify: async () => {} }
+      const ending = acp.acpAuthenticate({ params: { methodId: 'claude' }, requestId: 1, signal: new AbortController().signal, client: client as never }, { terminalAuth: false, urlElicitation: true }).then(() => 'signed in', (error: Error) => error.message)
+      await until(() => address !== '')
+      const authorize = new URL(address)
+      const tab = await visitAsTab(`${authorize.searchParams.get('redirect_uri')}?${new URLSearchParams({ code: 'acp-code', state: authorize.searchParams.get('state') ?? '' })}`)
+      const storedAtPage = storedRefresh()
+      return { tab, storedAtPage, ended: await ending }
+    }
+    const viaAcp = await acpSignIn()
+    check('an editor sign-in over ACP saves the credentials before the tab is told connected and saved', viaAcp.ended === 'signed in' && viaAcp.tab.status === 200 && titleOf(viaAcp.tab) === 'Connected - Anthropic - Mercury' && rowOf(viaAcp.tab, 'Credentials') === 'Saved locally for Mercury CLI' && viaAcp.storedAtPage === 'anthropic-refresh-fixture', `${viaAcp.ended} | ${viaAcp.tab.status} ${titleOf(viaAcp.tab)} | Credentials: ${rowOf(viaAcp.tab, 'Credentials')} | store when the page came: ${viaAcp.storedAtPage}`)
+    rmSync(credentialsPath(), { force: true })
+    endpoint.noRefresh = true
+    const noRefresh = await acpSignIn()
+    endpoint.noRefresh = false
+    check('a token answer with no refresh token stores nothing, and the tab is not told it was saved', noRefresh.tab.status === 200 && titleOf(noRefresh.tab) === 'Connected - Anthropic - Mercury' && !noRefresh.tab.body.includes('<dt>Credentials</dt>') && noRefresh.storedAtPage !== 'anthropic-refresh-fixture' && storedRefresh() !== 'anthropic-refresh-fixture', `${noRefresh.ended} | ${noRefresh.tab.status} ${titleOf(noRefresh.tab)} | Credentials: ${rowOf(noRefresh.tab, 'Credentials')} | store: ${storedRefresh()}`)
+    rmSync(credentialsPath(), { force: true })
 
     const logs = await import('../../src/platform/logs/debugLog.ts')
     delete process.env.NODE_ENV

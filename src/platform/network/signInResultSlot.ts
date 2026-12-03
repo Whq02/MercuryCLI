@@ -262,8 +262,8 @@ export function createSignInResultSlot(options: SignInResultSlotOptions): SignIn
     },
     release(): void {
       ended = true
-      owed.clear()
-      shut()
+      for (const path of owed) if (path !== last) owed.delete(path)
+      if (last === undefined || !owed.has(last)) shut()
     },
     closed(): Promise<void> {
       return shutDown ? Promise.resolve() : new Promise<void>(resolve => { waiters.push(resolve) })

@@ -112,7 +112,7 @@ export interface AnthropicOAuthServiceLike {
       orgUUID?: string
       loginMethod?: string
       onBrowserOpen?: (opened: boolean) => void
-      settle?: (tokens: OAuthTokens) => Promise<void>
+      settle?: (tokens: OAuthTokens) => Promise<{ stored: boolean }>
     },
   ): Promise<OAuthTokens>
   handleManualAuthCodeInput(input: { authorizationCode: string; state: string }): void
@@ -121,7 +121,7 @@ export interface AnthropicOAuthServiceLike {
 
 export interface AnthropicLoginDeps {
   createService: () => AnthropicOAuthServiceLike
-  saveTokens: (tokens: OAuthTokens) => { success: boolean; warning?: string }
+  saveTokens: (tokens: OAuthTokens) => { success: boolean; stored: boolean; warning?: string }
   usesClaudeAiAuth: (scopes: string[]) => boolean
   mintApiKey: (accessToken: string) => Promise<unknown>
   validateOrg: () => Promise<unknown>
@@ -164,6 +164,7 @@ interface Saved {
   saveWarning: string | undefined
   landed: AccountInfo | undefined
   subscription: boolean
+  stored: boolean
 }
 
 export interface AnthropicLoginMachineOptions {
@@ -268,7 +269,7 @@ export function createAnthropicLoginMachine(
       const minted = await deps.mintApiKey(tokens.accessToken)
       if (!minted) throw new Error(MINT_NO_KEY_ERROR)
     }
-    return { saveWarning: saved.warning, landed, subscription }
+    return { saveWarning: saved.warning, landed, subscription, stored: saved.stored || !subscription }
   }
 
   const succeed = async (tokens: OAuthTokens, gen: number, saving: Promise<Saved> | undefined): Promise<void> => {
@@ -342,7 +343,7 @@ export function createAnthropicLoginMachine(
             : {
                 settle: async (tokens: OAuthTokens) => {
                   saving = { tokens, done: save(tokens, gen) }
-                  await saving.done
+                  return { stored: (await saving.done).stored }
                 },
               }),
           ...(forcedOrg ? { orgUUID: forcedOrg } : {}),

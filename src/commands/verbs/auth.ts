@@ -56,7 +56,7 @@ function logoutPreservingOnboarding(): void {
   }
 }
 
-export async function installOAuthTokens(tokens: OAuthTokens): Promise<{ daemonRestartError?: string }> {
+export async function installOAuthTokens(tokens: OAuthTokens): Promise<{ stored: boolean; daemonRestartError?: string }> {
   logoutPreservingOnboarding()
 
   const rawProfile = tokens.profile
@@ -117,8 +117,9 @@ export async function installOAuthTokens(tokens: OAuthTokens): Promise<{ daemonR
 
   clearOAuthTokenCache()
   clearApiKeyHelperCache()
+  const stored = saved.stored || !shouldUseClaudeAIAuth(tokens.scopes)
   const daemonRestartError = await awaitStoredOAuthDaemonRestart()
-  return daemonRestartError !== null ? { daemonRestartError } : {}
+  return daemonRestartError !== null ? { stored, daemonRestartError } : { stored }
 }
 
 function sslHintFor(error: unknown): string | undefined {
@@ -183,7 +184,7 @@ export async function authLogin(opts: {
   }
 
   const service = new OAuthService()
-  let installed: { daemonRestartError?: string } = {}
+  let installed: { stored: boolean; daemonRestartError?: string } = { stored: false }
   try {
     await service.startOAuthFlow(
       async (autoUrl, manualUrl) => {
@@ -197,6 +198,7 @@ export async function authLogin(opts: {
         ...(forcedOrgUUID ? { orgUUID: forcedOrgUUID } : {}),
         settle: async tokens => {
           installed = await installOAuthTokens(tokens)
+          return installed
         },
       },
     )

@@ -114,9 +114,9 @@ async function claudeRoad(io: { showUrl: (url: string) => boolean; signal: Abort
               fail(new Error('the browser did not open — sign in from a terminal'))
             }
           },
-          settle: async tokens => {
+          settle: tokens => {
             io.signal.removeEventListener('abort', onAbort)
-            await installOAuthTokens(tokens)
+            return installOAuthTokens(tokens)
           },
         },
       ),
