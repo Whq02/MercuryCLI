@@ -115,7 +115,7 @@ export function CopyeditPanel({ onDone, io = {} }: { onDone: (words?: string) =>
       } catch (error) {
         if (!alive.current) return
         setBusy(false)
-        setNotice(control.signal.aborted ? `Stopped: ${picked.row.label} is not ready, and ↵ on its row carries on.` : errorMessage(error))
+        setNotice(control.signal.aborted ? `Stopped: ${picked.row.label} is not ready, and ↵ on its row starts it again.` : errorMessage(error))
         void read()
         return
       }

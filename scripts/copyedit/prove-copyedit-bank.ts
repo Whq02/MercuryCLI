@@ -9,7 +9,7 @@ const { check, section, done } = reporter('change the Bank work in src/tools/cop
 const home = join(proofHome, 'home')
 mkdirSync(home, { recursive: true })
 const PROFILE = join(import.meta.dir, 'fixtures', 'profile.ts')
-type Step = { op: string; row: string; in?: string; fail?: string }
+type Step = { op: string; row: string; in?: string; fail?: string; stop?: boolean }
 type Place = { folder: string; state: string }
 type Installed = { ok: boolean; downloads: number; said?: string[]; words?: string; env?: Record<string, string> }
 const inProfile = (profile: string, steps: Step[], homeDir = home, extra: Record<string, string> = {}): unknown[] => {
@@ -94,6 +94,12 @@ try {
   chmodSync(join(shut, 'models'), 0o755)
 }
 check('the file in the Bank is still found beside a folder that cannot be read', (passedBy[1] as Place | undefined)?.state === 'unchecked' && (passedBy[3] as Place | undefined)?.state === 'ready', JSON.stringify(passedBy).slice(0, 600))
+
+section('a stopped download leaves nothing behind, and the next pick starts it again')
+const stopping = inProfile('profile-10', [{ op: 'install', row: 'e', stop: true }, { op: 'parts', row: 'e' }, { op: 'leftover', row: 'e' }, { op: 'install', row: 'e' }, { op: 'parts', row: 'e' }, { op: 'where', row: 'e' }], join(proofHome, 'home-stopped'))
+check('a stopped download leaves no part of its file in the Bank', JSON.stringify(stopping[1]) === '[]', JSON.stringify(stopping[1]))
+check('a part of that file a killed Mercury left is removed when the next download starts, and another file\'s part is left alone', (stopping[4] as string[]).length === 1 && (stopping[4] as string[])[0]!.includes('.feedface.'), JSON.stringify(stopping[4]))
+check('the next pick downloads the file whole', (stopping[3] as Installed).ok === true && (stopping[5] as Place).state === 'ready', JSON.stringify([stopping[3], stopping[5]]))
 
 section('a download of this public repository sends no Hugging Face token')
 const tokenless = inProfile('profile-8', [{ op: 'install', row: 'e' }], join(proofHome, 'home-with-a-token'), { HF_TOKEN: 'hf_proof_token_not_real' })[0] as Installed

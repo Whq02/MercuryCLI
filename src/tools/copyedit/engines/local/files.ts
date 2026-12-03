@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { bankCandidates, bankFolder, bankFree, bankModelPath, bytesWords, folderBytes, readBankRegistry, sealBank } from '../../../../models/hosting/bank.js'
 import { pullIntoBank } from '../../../../models/hosting/bankPull.js'
@@ -31,6 +31,25 @@ interface CopyeditInstallOptions {
 
 function copyeditBank(): string {
   return bankFolder() ?? join(userHomeDir(), 'mercury-model-bank')
+}
+
+function removeStoppedParts(row: CopyeditEngineRow, repoFolder: string): void {
+  const parts = dirname(join(repoFolder, '.cache', 'huggingface', 'download', row.file))
+  let names: string[]
+  try {
+    names = readdirSync(parts)
+  } catch (error) {
+    passedOver(error)
+    return
+  }
+  for (const name of names) {
+    if (!name.endsWith('.incomplete') || !name.includes(`.${row.sha256}.`)) continue
+    try {
+      rmSync(join(parts, name), { force: true })
+    } catch (error) {
+      passedOver(error)
+    }
+  }
 }
 
 function freeBytesFor(folder: string): number | undefined {
@@ -136,6 +155,7 @@ export async function installCopyeditFile(row: CopyeditEngineRow, options: Copye
   const free = freeBytesFor(place.folder)
   if (free !== undefined && free < row.bytes) throw new Error(`${row.label} is ${bytesWords(row.bytes)} and ${place.folder} has ${bytesWords(free)} free: free some space, then pick the engine again.`)
   const folder = bankModelPath(place.folder, recipe)
+  removeStoppedParts(row, folder)
   const before = folderBytes(folder) - folderBytes(join(folder, '.cache'))
   const mark = options.progress
   try {
@@ -145,10 +165,11 @@ export async function installCopyeditFile(row: CopyeditEngineRow, options: Copye
       ...(mark !== undefined ? { progress: () => mark(`downloading ${bytesWords(Math.max(0, folderBytes(folder) - before))} of ${bytesWords(row.bytes)}`), hashProgress: mark } : {}),
     })
   } catch (error) {
+    removeStoppedParts(row, folder)
     if (options.signal.aborted) throw error
     const words = errorMessage(error)
     if (NO_PYTHON.test(words)) throw new Error(`Downloading ${row.label} needs Python 3 and this machine has none: install Python 3, then pick the engine again.`)
     const last = words.split('\n').map(line => line.trim()).filter(Boolean).at(-1) ?? 'no reason given'
-    throw new Error(`The download of ${row.label} did not finish (${last.slice(0, 200).replace(/[.:\s]+$/, '').replace(/[.!?] (?=[A-Z])/g, ', ')}): check the connection, then pick the engine again and it resumes.`)
+    throw new Error(`The download of ${row.label} did not finish (${last.slice(0, 200).replace(/[.:\s]+$/, '').replace(/[.!?] (?=[A-Z])/g, ', ')}): check the connection, then pick the engine again to download it again.`)
   }
 }
