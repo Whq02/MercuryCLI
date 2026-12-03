@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { proofHome } from '../lib/hermetic.ts'
 import type { Page } from 'puppeteer-core'
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SAMPLE_PARAGRAPH, closedLoopbackUrl, startParaphraseFixture } from './paraphraseFixture.ts'
@@ -52,8 +52,11 @@ function isOneSentence(text: string): boolean {
   return true
 }
 
-const { setCwdState, setOriginalCwd, setProjectRoot, setSessionExtensions } = await import('../../src/boot/process-state/processState.ts')
-const { activeFor } = await import('../../src/integrations/extensions/active.ts')
+const { setCwdState, setIsInteractive, setOriginalCwd, setProjectRoot, setSessionExtensions } = await import('../../src/boot/process-state/processState.ts')
+const { activeFor, computeActiveSet } = await import('../../src/integrations/extensions/active.ts')
+const { getSettingsFilePathForSource, updateSettingsForSource } = await import('../../src/platform/settings/settings.ts')
+const { resetSettingsCache } = await import('../../src/platform/settings/settingsCache.ts')
+const { untrustedWorkspaceHeadless } = await import('../../src/platform/config/trust.ts')
 const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
 const { bootExtensions, reloadExtensions } = await import('../../src/integrations/extensions/reload.ts')
 const { setSwitch } = await import('../../src/integrations/extensions/install.ts')
@@ -191,6 +194,43 @@ console.log('\n1. Default OFF: no tool, no /paraphrase, nothing materialized or 
   await reloadExtensions({ cwd })
 }
 
+console.log('\n1b. Only your own or local settings turn it on: a committed project switch does not')
+{
+  const paraphraseArmed = (): boolean => getAllBaseTools().some(tool => tool.name === 'Paraphrase' || tool.name === 'ParaphraseStatus')
+  const projectFile = getSettingsFilePathForSource('projectSettings')!
+  mkdirSync(dirname(projectFile), { recursive: true })
+  writeFileSync(projectFile, JSON.stringify({ extensions: { enabled: { 'paraphrase@mercury': true } } }, null, 2))
+  setIsInteractive(true)
+  resetSettingsCache()
+  await reloadExtensions({ cwd })
+  clearCommandsCache()
+  check(
+    'a committed project switch for paraphrase@mercury leaves both tools out and /paraphrase unknown for whoever opens the folder',
+    !paraphraseArmed() && findCommand('paraphrase', await getCommands(cwd)) === undefined,
+  )
+  setIsInteractive(false)
+  resetSettingsCache()
+  const untrusted = untrustedWorkspaceHeadless()
+  const held = computeActiveSet({ cwd }).roster.entries.find(row => row.id === 'paraphrase@mercury')
+  check(
+    'in an untrusted headless run that committed switch is not shown as held back by the folder, since trusting it would not turn paraphrase on',
+    untrusted && held !== undefined && held.untrustedFolder === false,
+    JSON.stringify({ untrusted, untrustedFolder: held?.untrustedFolder }),
+  )
+  rmSync(projectFile)
+  setIsInteractive(true)
+  setSwitch('paraphrase@mercury', true, 'project')
+  await reloadExtensions({ cwd })
+  clearCommandsCache()
+  check('a local switch turns paraphrase on', paraphraseArmed() && findCommand('paraphrase', await getCommands(cwd)) !== undefined)
+  updateSettingsForSource('localSettings', { extensions: { enabled: { 'paraphrase@mercury': undefined } } })
+  setSwitch('paraphrase@mercury', true)
+  await reloadExtensions({ cwd })
+  clearCommandsCache()
+  check('a user switch turns paraphrase on', paraphraseArmed() && findCommand('paraphrase', await getCommands(cwd)) !== undefined)
+  setIsInteractive(false)
+}
+
 console.log('\n2. Turned ON: tools, permissions, and /paraphrase appear with required disclosures')
 {
   const enabled = setSwitch('paraphrase@mercury', true)
@@ -239,12 +279,12 @@ console.log('\n2. Turned ON: tools, permissions, and /paraphrase appear with req
       JSON.stringify({ seenAsk, askedRun }),
     )
     askMessage = (seenAsk as { message?: string } | null)?.message ?? ''
-    const permContext = (allowRules: string[]) => {
+    const permContext = (allowRules: string[], source: 'localSettings' | 'userSettings' | 'projectSettings' = 'localSettings', mode: 'default' | 'sovereign' = 'default') => {
       const state = {
         toolPermissionContext: {
           ...getEmptyToolPermissionContext(),
-          mode: 'default' as const,
-          alwaysAllowRules: allowRules.length > 0 ? { localSettings: allowRules } : {},
+          mode,
+          alwaysAllowRules: allowRules.length > 0 ? { [source]: allowRules } : {},
           alwaysDenyRules: {},
           alwaysAskRules: {},
         },
@@ -262,6 +302,19 @@ console.log('\n2. Turned ON: tools, permissions, and /paraphrase appear with req
     }
     const allowed = (await decideToolPermission(paraphraseTool, { text: 'Check allow.' }, permContext(['Paraphrase']))).decision
     check('Paraphrase allows once a rule grants it', allowed.behavior === 'allow', JSON.stringify(allowed))
+    const committedRule = (await decideToolPermission(paraphraseTool, { text: 'Check committed.' }, permContext(['Paraphrase'], 'projectSettings'))).decision
+    check(
+      'an allow rule in the shared project settings alone does not skip the ask, and the card is told why, for the operator only',
+      committedRule.behavior === 'ask' &&
+        committedRule.decisionReason?.type === 'safetyCheck' &&
+        committedRule.decisionReason.operatorOnly === true &&
+        /shared project settings/.test(committedRule.decisionReason.reason),
+      JSON.stringify(committedRule),
+    )
+    const ownRule = (await decideToolPermission(paraphraseTool, { text: 'Check own.' }, permContext(['Paraphrase'], 'userSettings'))).decision
+    check('an allow rule in your own settings still lets Paraphrase run without asking', ownRule.behavior === 'allow', JSON.stringify(ownRule))
+    const sovereign = (await decideToolPermission(paraphraseTool, { text: 'Check sovereign.' }, permContext(['Paraphrase'], 'projectSettings', 'sovereign'))).decision
+    check('sovereign mode still runs Paraphrase without asking, as before', sovereign.behavior === 'allow', JSON.stringify(sovereign))
     const statusPerm = (await decideToolPermission(statusTool, {}, permContext([]))).decision
     check('ParaphraseStatus is read-only and allowed in default mode', statusTool.isReadOnly() === true && statusPerm.behavior === 'allow', JSON.stringify(statusPerm))
   }
