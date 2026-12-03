@@ -15,7 +15,7 @@ export function daemonSignInsCheck(): CheckSpec {
       }
       const { daemonControlRpc, restartDaemonWords } = await import('../../../../daemon/control/controlSocket.js')
       const { compareSignInViews, composeSignInView, summarizeSignInView } = await import('../../../../daemon/session-seat/signInView.js')
-      const reply = await daemonControlRpc({ op: 'signIns', refresh: true }, { timeoutMs: 3000 })
+      const reply = await daemonControlRpc({ op: 'signIns', refresh: true, readOnly: true }, { timeoutMs: 3000 })
       const restart = restartDaemonWords(binaryName())
       if (!reply.ok) {
         return {

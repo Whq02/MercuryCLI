@@ -77,7 +77,7 @@ export interface ControlServerDeps {
   onShutdown: (reapWorkers: boolean, forwarded: boolean) => ShutdownReceipt | Promise<ShutdownReceipt>
   hello?: () => DaemonHelloFacts
   restartWhenIdle?: (by: string) => { state: 'restarting' | 'armed' | 'refused'; live: number; detail?: string }
-  signIns?: (opts: { refresh: boolean; forwarded: boolean }) => DaemonSignInViewV1
+  signIns?: (opts: { refresh: boolean; forwarded: boolean; readOnly: boolean }) => DaemonSignInViewV1
   extensionsChanged?: (forwarded: boolean) => Promise<number>
   processSweep?: (request: { action: 'facts' | 'end'; expected?: ProcessSweepEntry }) => Promise<Extract<DaemonReply, { op: DaemonOpFor<'processSweep'> }>>
   handover?: {
@@ -784,7 +784,7 @@ async function routeControlRequest(
       if (!deps.signIns) {
         return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon has no sign-in view' })
       }
-      return answer(sock, { ok: true, op: SESSION_VERBS.signIns.daemon.op, view: deps.signIns({ refresh: raw.refresh === true, forwarded: raw.forwarded === true }) })
+      return answer(sock, { ok: true, op: SESSION_VERBS.signIns.daemon.op, view: deps.signIns({ refresh: raw.refresh === true, forwarded: raw.forwarded === true, readOnly: raw.readOnly === true }) })
     }
 
     case SESSION_VERBS.extensionsChanged.daemon.op: {
