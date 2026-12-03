@@ -4,7 +4,7 @@ import { proofHome } from '../lib/hermetic.ts'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 
 const RELEASED_SRC_TREE = '73ff6d3d2c0978b79aa0adcccee8d6a658665492'
 const repo = resolve(import.meta.dir, '..', '..')
@@ -34,7 +34,7 @@ function unpackReleasedSource(): void {
   const tar = join(proofHome, 'released.tar')
   const archived = spawnSync('git', ['-C', repo, 'archive', '--format=tar', '--prefix=src/', '-o', tar, RELEASED_SRC_TREE], { encoding: 'utf8' })
   if (archived.status !== 0) throw new Error(`git archive of the released source ended ${archived.status}: ${archived.stderr.trim()}`)
-  const unpacked = spawnSync('tar', ['-xf', tar, '-C', roots.released], { encoding: 'utf8' })
+  const unpacked = spawnSync('tar', ['-xf', basename(tar), '-C', basename(roots.released)], { encoding: 'utf8', cwd: proofHome })
   if (unpacked.status !== 0) throw new Error(`tar of the released source ended ${unpacked.status}: ${unpacked.stderr.trim()}`)
   writeFileSync(join(roots.released, 'tsconfig.json'), JSON.stringify({ compilerOptions: { baseUrl: '.' } }))
   symlinkSync(join(repo, 'node_modules'), join(roots.released, 'node_modules'), 'junction')

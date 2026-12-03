@@ -5,7 +5,7 @@ import { trustStateOf } from '../../../integrations/extensions/roster.js'
 import type { SourceRow } from '../../../integrations/extensions/sources.js'
 import type { Health, RosterEntry } from '../../../integrations/extensions/types.js'
 import { useMercuryTokens } from '../../widgets/useMercuryTokens.js'
-import { age, plainRowText, sourceStateWord, trustWord } from '../rowWords.js'
+import { age, plainRowText, sourceStateWord, switchWords, trustWord } from '../rowWords.js'
 
 export function ExtensionSidePane({ entry, health }: { entry: RosterEntry; health: Health | null }): React.ReactNode {
   const tokens = useMercuryTokens()
@@ -32,7 +32,7 @@ export function ExtensionSidePane({ entry, health }: { entry: RosterEntry; healt
     if (needs?.env?.length) lines.push({ k: needs.binaries?.length ? '' : 'needs', v: needs.env.join(' · ') })
     if (entry.record?.approval) lines.push({ k: 'approved', v: `${entry.record.approval.at.slice(0, 10)} · ${entry.record.approval.version}` })
     else if (entry.home !== 'bundled') lines.push({ k: 'approved', v: 'not yet · i approves' })
-    lines.push({ k: 'switch', v: entry.switchScope === 'project' ? 'this project' : entry.switchScope === 'everywhere' ? 'everywhere' : 'off' })
+    lines.push({ k: 'switch', v: switchWords(entry) })
     if (entry.availableVersion) lines.push({ k: 'update', v: `↑ ${entry.availableVersion} · U applies`, tone: tokens.warning })
   }
   return (

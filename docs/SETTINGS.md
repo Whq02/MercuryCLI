@@ -120,7 +120,7 @@ or make an unavailable model selectable.
 | Key under `models.<id>` | What it states |
 | --- | --- |
 | `contextWindow` | The context window in tokens, a positive integer. |
-| `maxOutputTokens` | The output ceiling in tokens, a positive integer. |
+| `maxOutputTokens` | The output ceiling in tokens, a positive integer; on Amazon Bedrock, the output limit each request asks for ([ENGINES.md](ENGINES.md)). |
 | `prices.input`, `prices.output` | Input and output prices in USD per million tokens; zero is allowed. |
 | `prices.cacheRead`, `prices.cacheWrite` | Cache-read and cache-write prices in USD per million tokens. |
 | `efforts` | The supported words from `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`. |

@@ -53,7 +53,12 @@ for (const special of specials) {
   seedScratchHome(world.runHome, world.cwd)
   const settings = join(world.runHome, 'settings.json')
   rmSync(settings)
-  special.make(settings)
+  try {
+    special.make(settings)
+  } catch (error) {
+    console.log(`  [SKIP] settings.json replaced by ${special.name}: this host cannot make one (${String((error as Error).message ?? error).split('\n')[0]})`)
+    continue
+  }
   const f = await bootExits(special.name, world.runHome, world.cwd)
   tally.check(`the seat exits (refusing ${special.name}) instead of blocking forever on it`, f.exited, f.exited ? `code ${f.code} after ${f.ms} ms` : `hung past ${DEADLINE_MS} ms (the control took ${c.ms} ms); readSettingsFileUncached in src/platform/settings/settings.ts must refuse a non-regular settings file through readFileSync in src/platform/files/syncFileRead.ts instead of opening it`)
   tally.check('and it still answered the turn: one completed outcome row carrying the answer', answered(f), `code ${f.code}; outcome ${JSON.stringify(f.outcome ?? null)}; stdout ${f.stdout.slice(0, 160)}; a refused special settings file must report an error and the boot must go on, see readSettingsFileUncached in src/platform/settings/settings.ts`)

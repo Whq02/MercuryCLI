@@ -2,7 +2,8 @@ import { Agent } from 'undici'
 import type { AssistantMessage } from '../../../engine/message-shapes/message.js'
 import { requestTurnOf } from '../../../engine/rows/request.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
-import { buildApiAgentOptions, getApiDispatcher, getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
+import { buildApiAgentOptions, getApiDispatcher, getApiFetch } from '../../../platform/network/proxy.js'
+import { localFetchOptions } from './localFetch.js'
 import { getUserAgent } from '../requestHeaders.js'
 import { outageCauseOfFetchFailure } from '../../../engine/requests/reconnectLadder.js'
 import { markEmptyReply, type EmptyReplyKind } from '../emptyReply.js'
@@ -207,12 +208,6 @@ export function withLocalDispatcher(fetchOptions: Record<string, unknown>, api: 
   if (!('dispatcher' in fetchOptions) || fetchOptions.dispatcher !== api) return fetchOptions
   if (localDispatcher === null || localDispatcher.api !== api) localDispatcher = { api, agent: build() }
   return { ...fetchOptions, dispatcher: localDispatcher.agent }
-}
-
-export function localFetchOptions(): Record<string, unknown> {
-  const options = getProxyFetchOptions()
-  if (!('dispatcher' in options)) return options
-  return withLocalDispatcher(options, getApiDispatcher(), () => new Agent(localApiAgentOptions()))
 }
 
 class LineSplitter {
@@ -452,7 +447,7 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
     }
     try {
       const fetchImpl = options.fetchImpl ?? getApiFetch()
-      const fetchOptions = options.fetchImpl ? {} : localFetchOptions()
+      const fetchOptions = options.fetchImpl ? {} : withLocalDispatcher(localFetchOptions(options.url), getApiDispatcher(), () => new Agent(localApiAgentOptions()))
       response = await fetchImpl(options.url, {
         method: 'POST',
         headers: {

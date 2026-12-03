@@ -1,3 +1,4 @@
+import './noStartFolderLookup.js'
 import { mkdirSync, writeSync } from 'node:fs'
 import { constants, enableCompileCache } from 'node:module'
 import { join } from 'node:path'

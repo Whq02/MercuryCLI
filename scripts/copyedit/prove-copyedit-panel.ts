@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { KEY, mountOffscreen, pinScratchHome, releaseScratchHome, settle, waitFor } from '../lib/settingsPopupHarness.ts'
-import { AIR_8, MAC_48, WIN_16, deadPid, endProcess, goneWithin, plantEngine, reporter } from './fixtures/world.ts'
+import { AIR_8, GIB, MAC_48, WIN_16, deadPid, endProcess, goneWithin, plantEngine, reporter } from './fixtures/world.ts'
 
 const argAfter = (flag: string): string | undefined => {
   const at = process.argv.indexOf(flag)
@@ -24,7 +24,8 @@ const { ThemeProvider } = await import('../../src/screen/theme/ThemeProvider.tsx
 const { CopyeditPanel } = await import('../../src/screen/copyedit/CopyeditPanel.tsx')
 const { readCopyeditFacts } = await import('../../src/screen/copyedit/copyeditFacts.ts')
 const { COPYEDIT_ROWS } = await import('../../src/tools/copyedit/engines/table.ts')
-const { copyeditFit } = await import('../../src/tools/copyedit/engines/local/fit.ts')
+const { copyeditFit, copyeditNeededBytes } = await import('../../src/tools/copyedit/engines/local/fit.ts')
+const { gibWords } = await import('../../src/models/local-server/localServerMemory.ts')
 const { sleep } = await import('../../src/platform/async/sleep.ts')
 type Row = import('../../src/tools/copyedit/engine.ts').CopyeditEngineRow
 type FileState = import('../../src/tools/copyedit/engines/local/files.ts').CopyeditFileState
@@ -39,12 +40,12 @@ const save = (name: string, columns: number, lines: string[]): void => {
   if (FRAMES !== undefined) writeFileSync(join(FRAMES, `${name}-${columns}.txt`), lines.map(line => line.replace(/\s+$/, '')).join('\n') + '\n')
 }
 const shell = (columns: number, rowsTall: number, child: unknown): unknown => h(AppStateProvider as never, {}, h(ThemeProvider as never, {}, h(Box, { flexDirection: 'column', width: columns, height: rowsTall, justifyContent: 'center' }, child as never)))
-type World = { sent: string[]; installed: string[]; remembered: string[]; closed: Array<string | undefined>; states: Record<string, FileState>; read: number; on?: string; disconnected?: string; voice?: { path: string; pairs: Array<{ bland: string; words: string }> } | { error: string } }
+type World = { sent: string[]; installed: string[]; remembered: string[]; closed: Array<string | undefined>; states: Record<string, FileState>; read: number; on?: string; disconnected?: string; available?: number; voice?: { path: string; pairs: Array<{ bland: string; words: string }> } | { error: string } }
 const world = (states: Record<string, FileState>, on?: string): World => ({ sent: [], installed: [], remembered: [], closed: [], states, read: 0, ...(on !== undefined ? { on } : {}) })
 const io = (machine: typeof MAC_48, w: World) => ({
   facts: () => {
     w.read++
-    return readCopyeditFacts({ rows, machine, bank, on: w.on, disconnected: w.disconnected, voice: w.voice, state: (row: Row) => w.states[row.id] ?? 'absent' })
+    return readCopyeditFacts({ rows, machine, bank, on: w.on, disconnected: w.disconnected, voice: w.voice, available: w.available ?? machine.ramBytes, state: (row: Row) => w.states[row.id] ?? 'absent' })
   },
   install: async (row: Row) => {
     w.installed.push(row.id)
@@ -84,6 +85,7 @@ const open = async (machine: typeof MAC_48, w: World, columns: number, tall: num
 const flat = (lines: string[]): string => lines.map(line => line.replace(/[│╭╮╰╯─]/g, ' ').replace(/\s+/g, ' ').trim()).join('\n')
 const isRow = (line: string, label: string): boolean => line.includes(`${label} `) && /\d GB /.test(line)
 const lineOf = (lines: string[], label: string): string => flat(lines).split('\n').find(line => isRow(line, label)) ?? ''
+const hintOf = (lines: string[]): string => flat(lines).split('\n').find(line => line.startsWith('needs ') && line.includes('is free right now')) ?? ''
 const press = async (m: { push: (data: string) => void }, key: string, times = 1): Promise<void> => {
   for (let at = 0; at < times; at++) {
     m.push(key)
@@ -138,7 +140,7 @@ section('a voice set: one line says which voice and how many examples it holds; 
 
 section('a small machine (8 GB): what does not fit says so, the best fit moves')
 {
-  const w = world({})
+  const w = { ...world({}), available: 1.4 * GIB }
   const m = await open(AIR_8, w, 120, 40)
   const lines = m.lines()
   save('small', 120, lines)
@@ -148,7 +150,7 @@ section('a small machine (8 GB): what does not fit says so, the best fit moves')
   check('Q8_0 does not fit', /does not fit/.test(lineOf(lines, q8.label)), lineOf(lines, q8.label))
   const joined = text.replace(/\n/g, ' ')
   check('the smallest humanizer fits and no row is marked the best fit: 8 GB leaves no room beside an engine', /\bfits\b/.test(lineOf(lines, smallest.label)) && !/best fit/.test(text), lineOf(lines, smallest.label))
-  check('one plain line says what the small file needs free and to close other apps first', joined.includes(`${smallest.label} needs 4.3 GiB free on this machine: close other apps before a rewrite.`), joined.slice(0, 700))
+  check('with 1.4 GiB free, the line under the small file under the cursor says what it needs, what is free right now and to close other apps first, and no line above the rows says it again', hintOf(lines) === `needs 4.3 GiB free and ${gibWords(1.4 * GIB)} is free right now: close other apps before a rewrite` && !/free on this machine/.test(joined), joined.slice(0, 900))
   check('it names /paraphrase and how to turn it on', /\/paraphrase/.test(joined) && /enable paraphrase in \/extensions \(press space on paraphrase\)/.test(joined), joined.slice(0, 700))
   check('a machine with a GPU is told nothing about speed', !/slow/.test(text), text.slice(0, 500))
   check('the cursor opens on the best fit', lineOf(lines, smallest.label).includes('❯') || /^[›❯>]/.test(lineOf(lines, smallest.label)), lineOf(lines, smallest.label))
@@ -246,7 +248,8 @@ const stopped = (m: { lines: () => string[] }): boolean => flat(m.lines()).inclu
 {
   const w = world({ [q8.id]: 'unchecked' })
   const m = await open(MAC_48, w, 120, 40, { hold: 300, holder: {} })
-  check('the cursor opens on the file in the Bank, whose card says enter checks it', flat(m.lines()).includes('↵ checks the file against its digest'), flat(m.lines()).slice(-600))
+  check('the cursor opens on the file in the Bank, whose card says enter checks it and turns Copyedit on only if it is the engine\'s', flat(m.lines()).includes("↵ checks the file, with no download, and turns Copyedit on if it is the engine's"), flat(m.lines()).slice(-600))
+  check('the card promises no digest check, which a link or a file of another size never gets', !flat(m.lines()).includes('digest'), flat(m.lines()).slice(-600))
   await press(m, KEY.enter)
   await waitFor(() => w.sent.length > 0 || stopped(m), 5000)
   check('a file in the Bank: enter runs the check to its end', w.installed.join() === q8.id, JSON.stringify(w))
@@ -277,6 +280,35 @@ section('the facts are read once at open, however often the panel is redrawn')
   }
   check('five redraws, one read', holder.draws === 5 && w.read === 1, `${holder.draws} redraws, ${w.read} reads`)
   m.unmount()
+}
+
+section('a row that fits this machine but needs more than is free now says so under the cursor, by the start check\'s reading')
+{
+  const short = { ...world({}), available: 6 * GIB }
+  const m = await open(WIN_16, short, 120, 40)
+  await press(m, KEY.up, 3)
+  const want = `needs ${gibWords(copyeditNeededBytes(q6))} free and ${gibWords(6 * GIB)} is free right now: close other apps before a rewrite`
+  check('on a 16 GB machine with 6 GiB free, the hint under Q6_K gives what it needs and what is free now', lineOf(m.lines(), q6.label).includes('❯') && hintOf(m.lines()) === want, `${want} · ${flat(m.lines()).slice(-700)}`)
+  check('the row still says fits, and its card still says what Enter does', /\bfits\b/.test(lineOf(m.lines(), q6.label)) && !/does not fit/.test(lineOf(m.lines(), q6.label)) && flat(m.lines()).includes('↵ downloads'), flat(m.lines()).slice(-700))
+  await press(m, KEY.down, 3)
+  check('under a row that needs less than is free there is no hint', lineOf(m.lines(), smallest.label).includes('❯') && hintOf(m.lines()) === '', flat(m.lines()).slice(-700))
+  m.unmount()
+  const roomy = { ...world({}), available: 12 * GIB }
+  const n = await open(WIN_16, roomy, 120, 40)
+  await press(n, KEY.up, 3)
+  check('with 12 GiB free, Q6_K reads as today: its card and no hint', lineOf(n.lines(), q6.label).includes('❯') && hintOf(n.lines()) === '' && flat(n.lines()).includes('↵ downloads'), flat(n.lines()).slice(-700))
+  n.unmount()
+  const whole = `needs ${gibWords(copyeditNeededBytes(q6))} free and ${gibWords(10 * GIB)} is free right now: close other apps before a rewrite`
+  for (const columns of [100, 93, 80]) {
+    const p = await open(WIN_16, { ...world({}), available: 10 * GIB }, columns, 40)
+    await press(p, KEY.up, 3)
+    check(`${columns} columns wide (100 is the narrowest full layout; a pane beside the panel leaves it less, 93 in the Windows box's 120-column console): the line with the widest figures is never cut, the whole sentence is there, wrapped or not`, lineOf(p.lines(), q6.label).includes('❯') && flat(p.lines()).replace(/\s+/g, ' ').includes(whole), `${whole} · ${flat(p.lines()).slice(-700)}`)
+    p.unmount()
+  }
+  const running = { ...world({ [q6.id]: 'ready' }, q6.id), available: 6 * GIB }
+  const o = await open(WIN_16, running, 120, 40)
+  check('this session\'s own engine gets no hint: its process may hold the memory that is not free', lineOf(o.lines(), q6.label).includes('❯') && hintOf(o.lines()) === '' && flat(o.lines()).includes("this session's engine"), flat(o.lines()).slice(-700))
+  o.unmount()
 }
 
 section('escape while a check runs stops it and says so')

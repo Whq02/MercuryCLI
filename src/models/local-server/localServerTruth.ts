@@ -4,7 +4,7 @@ import { freemem, homedir, totalmem, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fetchWithProviderDeadline } from '../roads/fetchDeadline.js'
 import { localProbeTargets, type LocalServerKind } from '../roads/local/localDiscovery.js'
-import { getApiFetch } from '../../platform/network/proxy.js'
+import { localFetch } from '../roads/local/localFetch.js'
 import { getUserAgent } from '../roads/requestHeaders.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { kvGeometryOf, type KvGeometry } from './localServerMemory.js'
@@ -199,7 +199,7 @@ function defaultUid(): number | undefined {
 export function resolveLocalServerIo(io: LocalServerIo): Required<Omit<LocalServerIo, 'uid'>> & { uid?: number } {
   return {
     env: io.env ?? hostEnv(),
-    fetchImpl: io.fetchImpl ?? getApiFetch(),
+    fetchImpl: io.fetchImpl ?? localFetch,
     timeoutMs: io.timeoutMs ?? LOCAL_SERVER_READ_TIMEOUT_MS,
     now: io.now ?? Date.now,
     platform: io.platform ?? process.platform,

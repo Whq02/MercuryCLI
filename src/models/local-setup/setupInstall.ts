@@ -1,7 +1,7 @@
-import { join } from 'node:path'
 import { resolveSetupIo, seconds, shellArgv, type ResolvedSetupIo } from './setupIo.js'
 import { SETUP_EXEC_TIMEOUT_MS, SETUP_INSTALL_POLL_MS, type ExecResult, type InstallPlan, type InstallVia, type OllamaInstallFound, type SetupIo, type SetupPlatform } from './setupTypes.js'
 import { ollamaWindowsExeCandidate } from '../../platform/host-os/vendors.js'
+import { pathModuleFor } from '../../platform/host-os/paths.js'
 
 export type InstallDoc = { platform: SetupPlatform; via: InstallVia; url: string; excerpt: string; command: string }
 
@@ -42,7 +42,7 @@ export function windowsAppExe(env: NodeJS.ProcessEnv): string {
 }
 
 function appPaths(io: ResolvedSetupIo): string[] {
-  return ['/Applications/Ollama.app', join(io.home, 'Applications', 'Ollama.app')]
+  return ['/Applications/Ollama.app', pathModuleFor(io.platform).join(io.home, 'Applications', 'Ollama.app')]
 }
 
 async function brewListing(io: ResolvedSetupIo): Promise<string | undefined> {

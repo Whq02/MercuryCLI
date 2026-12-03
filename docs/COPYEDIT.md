@@ -16,7 +16,10 @@ Run `/copyedit`. The panel shows this machine's memory and how much of it a
 model can use, whether Copyedit is on, and the engines as rows. Each row gives
 the file's size on disk, the memory it needs once loaded, whether it fits this
 machine, and whether the file is downloaded, in the Bank but not yet checked,
-or not downloaded. One row is marked as the best fit.
+or not downloaded. One row is marked as the best fit. When the row under the
+cursor fits this machine but needs more memory than is free right now, the
+line under it says what the engine needs and what is free right now, read the
+way the engine's start reads it.
 
 Use the arrow keys and Enter. Enter on a row picks it:
 
@@ -66,10 +69,12 @@ can hold, and that takes no more than half of the machine's memory, so the
 rest stays free for your other work. In practice that is the Q3-QAT file on
 12 GB, Q4_K_M on 16 GB, Q6_K on 24 GB and Q8_0 from 32 GB.
 
-Three kinds of machine get no best fit, and the panel says why:
+Three kinds of machine get no best fit, and for the second and third the panel
+says why:
 
 - **8 GB of memory.** The smallest engine fits but leaves too little beside
-  it. The panel says how much it needs free and to close other apps first.
+  it. When it needs more than is free right now, the line under it says so
+  and to close other apps first.
 - **No graphics processor that can hold an engine.** A rewrite runs on the
   processor and is slow. On Windows this is read from the display adapters.
 - **A graphics processor Mercury cannot read.** On Linux with no answer from
@@ -135,15 +140,11 @@ returned; a try that fails a check is never handed back. A try fails when:
 - it is the draft handed back unchanged or nearly so: nine in ten of its runs
   of five words are the draft's, and nine in ten of the draft's runs are its
   own;
-- it is nearer the request than the draft: of its words of three letters
-  or more, other than words like "the" or "with", the share found in the
-  instruction or in one of the voice's examples tops the share found in the
-  draft by more than 0.25. An answer with fewer than four such words is not
-  judged on this;
+- it holds five words in a row of the instruction, or of one of the voice's
+  examples, that the draft does not hold;
 - it holds a placeholder the draft's names do not, holds one twice or lacks
   one; names in another order are no fault;
-- with a voice, it shares a run of five words with the voice's examples that
-  the draft does not have.
+- with the names put back, it holds more `{` or `}` than the draft.
 
 When all four tries fail, the piece comes back as written, and the line beside
 it names the checks that failed and in how many tries.
@@ -210,10 +211,11 @@ installs the `huggingface_hub` package from PyPI into Mercury's own folder
 repository revision and the one file. The repository is public, so Mercury
 hands the download none of the Hugging Face sign-ins it stores, and runs it with
 Hugging Face's implicit token off, so a token in your shell or in `hf`'s own
-login is not sent either. Escape stops the download and every process it
-started. The part it leaves is removed at a later pick once nothing has written
-it for a minute, so a download still running in another window keeps its part,
-and the room on the disk is measured after that.
+login is not sent either. Escape, or a download still running after 12 hours,
+stops it and every process it started, and then removes the part it wrote. Any
+pick that downloads or checks a file removes the parts of Copyedit's files that
+nothing has written for a minute, so a download still running in another window
+keeps its part, and the room on the disk is measured after that.
 
 Copyedit never changes which folder is your Bank. When that folder is on a
 drive that is not connected, the question before a download says so and names

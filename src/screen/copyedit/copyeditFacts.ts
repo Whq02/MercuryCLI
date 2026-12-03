@@ -1,4 +1,6 @@
 import { conversationIdHere } from '../../engine/connector/focusedConnector.js'
+import { availableGgufMemory } from '../../models/local-setup/ggufServer.js'
+import { passedOver } from '../../platform/errors/passedOver.js'
 import { getGlobalConfig } from '../../platform/settings/config.js'
 import type { CopyeditEngineRow } from '../../tools/copyedit/engine.js'
 import { disconnectedCopyeditBank, locateCopyeditFile, type CopyeditFilePlace, type CopyeditFileState } from '../../tools/copyedit/engines/local/files.js'
@@ -16,6 +18,7 @@ export interface CopyeditRowFacts {
 
 export interface CopyeditFacts {
   machine: CopyeditMachine
+  available: number | undefined
   slow: boolean
   on: string | undefined
   remembered: string | undefined
@@ -27,6 +30,7 @@ export interface CopyeditFacts {
 interface CopyeditFactsIo {
   rows?: readonly CopyeditEngineRow[]
   machine?: CopyeditMachine
+  available?: number | undefined
   bank?: string
   on?: string | undefined
   remembered?: string | undefined
@@ -35,12 +39,22 @@ interface CopyeditFactsIo {
   state?: (row: CopyeditEngineRow) => CopyeditFileState
 }
 
+async function availableNow(): Promise<number | undefined> {
+  try {
+    return await availableGgufMemory({})
+  } catch (error) {
+    passedOver(error)
+    return undefined
+  }
+}
+
 export async function readCopyeditFacts(io: CopyeditFactsIo = {}): Promise<CopyeditFacts> {
   const rows = io.rows ?? COPYEDIT_ROWS
   const machine = io.machine ?? (await readCopyeditMachine())
   const best = bestCopyeditFit(rows, machine)
   return {
     machine,
+    available: 'available' in io ? io.available : await availableNow(),
     slow: rows.length > 0 && rows.every(row => copyeditOnCpu(row, machine)),
     on: 'on' in io ? io.on : copyeditSwitchOf(conversationIdHere()),
     remembered: 'remembered' in io ? io.remembered : getGlobalConfig().copyeditEngine,

@@ -60,7 +60,7 @@ check('a dash is allowed where the draft has one', !faults('Mercury runs — fas
 check('under 0.6 or over 1.4 times the draft\'s words fails, and so does an answer cut at its limit', faults('Mercury searches with Brave, Tavily, `mercury run`, /llmhost, 118 MB, macOS, 187.').includes('length') && faults(`${TRY_GOOD} ${TRY_GOOD}`).includes('length') && faults(TRY_GOOD, { capped: true }).includes('length'), JSON.stringify([faults('Mercury searches with Brave, Tavily, `mercury run`, /llmhost, 118 MB, macOS, 187.'), faults(TRY_GOOD, { capped: true })]))
 check('a praise word the draft does not use fails', JSON.stringify(faults(TRY_GOOD.replace('keys.', 'keys, a powerful pair.'))) === '["praise"]', JSON.stringify(faults(TRY_GOOD.replace('keys.', 'keys, a powerful pair.'))))
 check('"we", "us" or "our" where the draft has none fails', JSON.stringify(faults(TRY_GOOD.replace('It runs', 'We run'))) === '["we"]' && !faults('Our tool runs.', {}, 'Our tool works.').includes('we'), JSON.stringify(faults(TRY_GOOD.replace('It runs', 'We run'))))
-check('five words in a row from the voice examples fail, unless the draft has them too', JSON.stringify(faults(TRY_GOOD.replace('with 187 suites', 'and keeps your repo rules as law, with 187 suites'), { examples: ['Keeps your repo rules as law and finds past decisions.'] })) === '["voice"]' && faults(TRY_GOOD, { examples: ['It ships 187 suites in all.'] }).length === 0, JSON.stringify(faults(TRY_GOOD.replace('with 187 suites', 'and keeps your repo rules as law, with 187 suites'), { examples: ['Keeps your repo rules as law and finds past decisions.'] })))
+check('five words in a row from the voice examples fail as an example handed back, unless the draft has them too', JSON.stringify(faults(TRY_GOOD.replace('with 187 suites', 'and keeps your repo rules as law, with 187 suites'), { examples: ['Keeps your repo rules as law and finds past decisions.'] })) === '["echo"]' && faults(TRY_GOOD, { examples: ['It ships 187 suites in all.'] }).length === 0, JSON.stringify(faults(TRY_GOOD.replace('with 187 suites', 'and keeps your repo rules as law, with 187 suites'), { examples: ['Keeps your repo rules as law and finds past decisions.'] })))
 check('an answer in another alphabet fails', faults('Mercury ищет с Brave или Tavily, запускает `mercury run` и /llmhost, хранит 118 MB на macOS, 187 наборов.').includes('script'), JSON.stringify(faults('Mercury ищет с Brave или Tavily, запускает `mercury run` и /llmhost, хранит 118 MB на macOS, 187 наборов.')))
 check('an empty answer fails on its length', faults('').includes('length'), JSON.stringify(faults('')))
 
@@ -83,10 +83,16 @@ check('a draft with the sentence that only announces what comes next cut passes:
 const BLAND = 'The application provides a comprehensive set of features for its users.'
 const OWN_WORDS = 'It does a lot, and it does it well enough.'
 check('the voice pair\'s own words judged as a rewrite of its bland line pass, though they keep none of its words', faults(OWN_WORDS, ASKED, BLAND).length === 0, JSON.stringify(faults(OWN_WORDS, ASKED, BLAND)))
-check('"Get started today." rewritten as "Start today." passes: two words are too few to tell', faults('Start today.', ASKED, 'Get started today.').length === 0, JSON.stringify(faults('Start today.', ASKED, 'Get started today.')))
+check('"Get started today." rewritten as "Start today." passes', faults('Start today.', ASKED, 'Get started today.').length === 0, JSON.stringify(faults('Start today.', ASKED, 'Get started today.')))
+const READY = 'Results show up as soon as they are ready.'
+const MOMENT = "You'll see each one the moment it comes in."
+check('a rewrite whose ordinary words are also the instruction\'s passes: it holds no five words in a row of it', faults(MOMENT, ASKED, READY).length === 0, JSON.stringify(faults(MOMENT, ASKED, READY)))
 const ABOUT_COPY = 'Good page copy reads like a person wrote it, not a machine. Cut the hedging and the throat-clearing, vary the length of each sentence, and prefer the concrete word over the abstract one. Say what the product does, keep every fact, and stop when you are done.'
-check('the instruction written back for a 47-word draft about writing copy fails: it is nearer the instruction than the draft', JSON.stringify(faults(HUMANIZER_RECIPE.instruction, ASKED, ABOUT_COPY)) === '["echo"]', JSON.stringify(faults(HUMANIZER_RECIPE.instruction, ASKED, ABOUT_COPY)))
-check('an example handed back for another draft fails: it is nearer the example than the draft', faults(OWN_WORDS, { ...ASKED, examples: [`${BLAND}\n${OWN_WORDS}`] }, 'Set up local models on your own computer in a few minutes.').includes('echo'), JSON.stringify(faults(OWN_WORDS, { ...ASKED, examples: [`${BLAND}\n${OWN_WORDS}`] }, 'Set up local models on your own computer in a few minutes.')))
+check('the instruction written back for a 47-word draft about writing copy fails: it holds five words in a row of the instruction that the draft does not', JSON.stringify(faults(HUMANIZER_RECIPE.instruction, ASKED, ABOUT_COPY)) === '["echo"]', JSON.stringify(faults(HUMANIZER_RECIPE.instruction, ASKED, ABOUT_COPY)))
+check('an example handed back for another draft fails: it holds five words in a row of the example that the draft does not', faults(OWN_WORDS, { ...ASKED, examples: [`${BLAND}\n${OWN_WORDS}`] }, 'Set up local models on your own computer in a few minutes.').includes('echo'), JSON.stringify(faults(OWN_WORDS, { ...ASKED, examples: [`${BLAND}\n${OWN_WORDS}`] }, 'Set up local models on your own computer in a few minutes.')))
+
+const ABOUT_COPY_REWRITTEN = 'Good copy reads like a person wrote it, not a machine. Drop the hedging and the throat-clearing, mix long sentences with short ones, and choose plain words over abstract ones. Say what the product does, keep every fact, and stop when you are done.'
+check('a rewrite of that draft keeping a run the draft shares with the instruction passes', faults(ABOUT_COPY_REWRITTEN, ASKED, ABOUT_COPY).length === 0, JSON.stringify(faults(ABOUT_COPY_REWRITTEN, ASKED, ABOUT_COPY)))
 
 section('a placeholder the draft\'s map does not hold, one twice, or one lost fails the try; a swapped order does not')
 {
@@ -99,6 +105,9 @@ section('a placeholder the draft\'s map does not hold, one twice, or one lost fa
   check('a placeholder written twice fails', judge(both.replace('{2}', '{1}')).includes('placeholder'), JSON.stringify(judge(both.replace('{2}', '{1}'))))
   check('a lost placeholder fails', judge(both.replace(' or {2}', '')).includes('placeholder'), JSON.stringify(judge(both.replace(' or {2}', ''))))
   check('the two in swapped order are no fault of their own', !judge(both.replace('{1}', '{X}').replace('{2}', '{1}').replace('{X}', '{2}')).includes('placeholder'), JSON.stringify(judge(both.replace('{1}', '{X}').replace('{2}', '{1}').replace('{X}', '{2}'))))
+  const spun = ['{{1}}', '{1}}', '{{1}'].map(placeholder => both.replace('{1}', placeholder))
+  check('a brace beside a placeholder fails once the names are put back: {{1}}, {1}} and {{1}', spun.every(raw => judge(raw).includes('brace')), JSON.stringify(spun.map(raw => [copyeditPutBack(raw, held.kept), judge(raw)])))
+  check('braces the draft has are no fault', !copyeditFaults('Write {name} in the field, then save it.', 'Type {name} in the field and save it.').includes('brace'), JSON.stringify(copyeditFaults('Write {name} in the field, then save it.', 'Type {name} in the field and save it.')))
 }
 
 done('prove-copyedit-check')

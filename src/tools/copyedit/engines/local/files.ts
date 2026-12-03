@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { bankCandidates, bankFolder, bankFree, bankModelPath, bytesWords, folderBytes, readBankRegistry, sealBank } from '../../../../models/hosting/bank.js'
+import { bankCandidates, bankFolder, bankFree, bankModelPath, bytesWords, readBankRegistry, sealBank } from '../../../../models/hosting/bank.js'
 import { pullIntoBank } from '../../../../models/hosting/bankPull.js'
 import { parseBankSums } from '../../../../models/hosting/boxBank.js'
 import { HOST_RECIPES, type HostRecipe } from '../../../../models/hosting/recipes.js'
@@ -12,6 +12,7 @@ import { errorMessage, isENOENT } from '../../../../platform/errors/errors.js'
 import { passedOver } from '../../../../platform/errors/passedOver.js'
 import { userHomeDir } from '../../../../platform/host-os/files.js'
 import type { CopyeditEngineRow } from '../../engine.js'
+import { COPYEDIT_ROWS } from '../table.js'
 
 export type CopyeditFileState = 'ready' | 'unchecked' | 'absent'
 
@@ -26,6 +27,7 @@ export interface CopyeditFilePlace {
 interface CopyeditInstallOptions {
   signal: AbortSignal
   bank?: string
+  rows?: readonly CopyeditEngineRow[]
   runner?: HostRunner
   progress?: (words: string) => void
   free?: (folder: string) => number | undefined
@@ -35,25 +37,29 @@ function copyeditBank(): string {
   return bankFolder() ?? join(userHomeDir(), 'mercury-model-bank')
 }
 
-function removeStoppedParts(row: CopyeditEngineRow, repoFolder: string): void {
+function partsOf(row: CopyeditEngineRow, repoFolder: string): string[] {
   const parts = dirname(join(repoFolder, '.cache', 'huggingface', 'download', row.file))
   let names: string[]
   try {
     names = readdirSync(parts)
   } catch (error) {
     passedOver(error)
-    return
+    return []
   }
-  for (const name of names) {
-    if (!name.endsWith('.incomplete') || !name.includes(`.${row.sha256}.`)) continue
+  return names.filter(name => name.endsWith('.incomplete') && name.includes(`.${row.sha256}.`)).map(name => join(parts, name))
+}
+
+function removeStaleParts(parts: readonly string[]): void {
+  for (const part of parts) {
     try {
-      if (Date.now() - statSync(join(parts, name)).mtimeMs < STALE_PART_MS) continue
-      rmSync(join(parts, name), { force: true })
+      if (Date.now() - statSync(part).mtimeMs >= STALE_PART_MS) rmSync(part, { force: true })
     } catch (error) {
       passedOver(error)
     }
   }
 }
+
+const bytesAt = (path: string): number => statSync(path, { throwIfNoEntry: false })?.size ?? 0
 
 function freeBytesFor(folder: string): number | undefined {
   let at = folder
@@ -143,6 +149,8 @@ export function copyeditFileRefusal(row: CopyeditEngineRow, place: CopyeditFileP
 }
 
 export async function installCopyeditFile(row: CopyeditEngineRow, options: CopyeditInstallOptions): Promise<void> {
+  const bank = options.bank ?? copyeditBank()
+  for (const each of options.rows ?? COPYEDIT_ROWS) removeStaleParts(partsOf(each, bankModelPath(bank, hostRecipeOf(each))))
   const place = locateCopyeditFile(row, options.bank)
   if (place.state === 'ready') return
   const recipe = hostRecipeOf(row)
@@ -160,20 +168,17 @@ export async function installCopyeditFile(row: CopyeditEngineRow, options: Copye
     return
   }
   const folder = bankModelPath(place.folder, recipe)
-  removeStoppedParts(row, folder)
   const free = (options.free ?? freeBytesFor)(place.folder)
   if (free !== undefined && free < row.bytes) throw new Error(`${row.label} is ${bytesWords(row.bytes)} and ${place.folder} has ${bytesWords(free)} free: free some space, then pick the engine again.`)
-  const before = folderBytes(folder) - folderBytes(join(folder, '.cache'))
   const mark = options.progress
   try {
     await pullIntoBank(recipe, place.folder, {
       signal: options.signal,
       env: { HF_HUB_DISABLE_IMPLICIT_TOKEN: '1' },
       ...(options.runner !== undefined ? { runner: options.runner } : {}),
-      ...(mark !== undefined ? { progress: () => mark(`downloading ${bytesWords(Math.max(0, folderBytes(folder) - before))} of ${bytesWords(row.bytes)}`), hashProgress: mark } : {}),
+      ...(mark !== undefined ? { progress: () => mark(`downloading ${bytesWords(partsOf(row, folder).reduce((sum, part) => sum + bytesAt(part), 0) + bytesAt(copyeditFilePath(row, place.folder)))} of ${bytesWords(row.bytes)}`), hashProgress: mark } : {}),
     })
   } catch (error) {
-    removeStoppedParts(row, folder)
     if (options.signal.aborted) throw error
     const words = errorMessage(error)
     if (NO_PYTHON.test(words)) throw new Error(`Downloading ${row.label} needs Python 3 and this machine has none: install Python 3, then pick the engine again.`)

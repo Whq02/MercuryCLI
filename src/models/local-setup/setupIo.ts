@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from 'node:fs'
 import { homedir, totalmem } from 'node:os'
 import { dirname, join } from 'node:path'
-import { getApiFetch } from '../../platform/network/proxy.js'
+import { localFetch } from '../roads/local/localFetch.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { sleep } from '../../platform/async/sleep.js'
 import { writeLocalWindowSetting } from '../roads/local/localWindow.js'
@@ -154,7 +154,7 @@ export function resolveSetupIo(io: SetupIo = {}): ResolvedSetupIo {
   const platform = io.platform ?? process.platform
   const exists = io.exists ?? ((path: string) => existsSync(path))
   const home = io.home ?? homedir()
-  const fetchImpl = io.fetchImpl ?? getApiFetch()
+  const fetchImpl = io.fetchImpl ?? localFetch
   const timeoutMs = io.timeoutMs ?? SETUP_READ_TIMEOUT_MS
   const totalMemoryBytes = io.totalMemoryBytes ?? totalmem()
   const parallelSlots = io.parallelSlots ?? defaultParallelSlots()

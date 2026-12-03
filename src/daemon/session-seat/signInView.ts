@@ -1,5 +1,5 @@
 import { readSignInRefusal, signInRefusalWords } from '../../models/roads/signInRefusal.js'
-import { providerFamilyPresences } from '../../models/roads/providerUsage.js'
+import { presenceSignedIn, providerFamilyPresences } from '../../models/roads/providerUsage.js'
 import { readModelListFacts } from '../../models/roads/typedModelIds.js'
 import { dropCredentialMemos } from '../../models/sign-in/lifecycle/oauthLifecycle.js'
 import { getAuthConfigHomeDir } from '../../platform/environment/envUtils.js'
@@ -48,7 +48,7 @@ export function composeSignInView(opts?: { refresh?: boolean }): DaemonSignInVie
       credentialed: presence.credentialed,
       ...(presence.credentialLabel !== undefined ? { label: presence.credentialLabel } : {}),
       usable: false,
-      why: presence.credentialed ? 'a credential is present but the read did not enumerate it' : 'no credential',
+      why: !presence.credentialed ? 'no credential' : presenceSignedIn(presence) ? 'a credential is present but the read did not enumerate it' : `${presence.credentialLabel ?? 'its key'} is a variable other tools read too, so it is no sign-in`,
     })
   }
   return {

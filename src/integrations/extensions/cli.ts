@@ -21,7 +21,7 @@ import { isOptionSet } from './options.js'
 import { CATALOGUE_FILE, MANIFEST_FILE, PROJECT_EXTENSIONS_DIR } from './paths.js'
 import { MERCURY_PROJECT_DIR } from '../../platform/settings/projectConfig.js'
 import { installedOrEmpty, sourcesOrEmpty } from './records.js'
-import { findEntry, trustStateOf } from './roster.js'
+import { findEntry, switchNow, trustStateOf } from './roster.js'
 import { addSource, installedFromSource, listSources, refreshSource, removeSource } from './sources.js'
 import { formatBytes } from './tree.js'
 import type { RosterEntry } from './types.js'
@@ -117,7 +117,7 @@ export function listRows(): { rows: ListRow[]; problems: string[] } {
       health: health ? { outcome: health.outcome, reasons: health.reasons, notes: health.notes } : null,
       note: noteFor(entry),
       approved: entry.approved,
-      switch: entry.switchScope,
+      switch: switchNow(entry),
       blocked: entry.blockedBy,
       shadowedBy: entry.shadowedBy,
       pending: entry.pending,

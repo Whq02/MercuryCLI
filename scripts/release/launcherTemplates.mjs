@@ -249,6 +249,7 @@ exec "$node_bin" "$dir/mercury.mjs" "$@"
 export function cmdLauncher(p) {
   return `@echo off\r
 setlocal\r
+set "NoDefaultCurrentDirectoryInExePath=1"\r
 set "DIR=%~dp0"\r
 rem Console UTF-8: Mercury's frame delivery writes raw UTF-8 to the console\r
 rem fd, decoded under the console codepage — the CP437/850 legacy default\r

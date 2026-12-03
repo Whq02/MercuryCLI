@@ -7,6 +7,7 @@ import { MERCURY_VERSION } from '../../../platform/product/product.js'
 import { bundledMetadata, bundledPayloads } from './content.generated.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { vendorPlatformTag } from '../../../platform/host-os/programs.js'
+import type { ShippedFiles } from '../load/contributions.js'
 
 type BundledExtensionDefinition = {
   name: string
@@ -39,6 +40,10 @@ function materialize(name: string, files: Record<string, BundledPayload>): strin
   } finally { rmSync(stage, { recursive: true, force: true }) }
 }
 
+export function shippedFilesOf(name: string): ShippedFiles | undefined {
+  return bundledPayloads[name]
+}
+
 function payloadRoot(name: string): string {
   return join(getBundledDir(), name, `${MERCURY_VERSION}-${bundledMetadata[name]!.digest}`)
 }
@@ -53,12 +58,12 @@ function craftPlatform(): string {
   return vendorPlatformTag()
 }
 
-export function bundledReleaseMissingFor(root: string, name: string): string | null {
+export function bundledReleaseMissingFor(root: string, name: string, files: { exists: (path: string) => boolean; read: (path: string) => string }): string | null {
   const lock = join(root, 'server', `${name}.lock.json`)
-  if (!existsSync(lock)) return null
+  if (!files.exists(lock)) return null
   let platforms: Record<string, unknown> | undefined
   try {
-    platforms = (JSON.parse(readFileSync(lock, 'utf8')) as { platforms?: Record<string, unknown> }).platforms
+    platforms = (JSON.parse(files.read(lock)) as { platforms?: Record<string, unknown> }).platforms
   } catch (error) {
     passedOver(error)
     return null

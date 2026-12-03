@@ -75,6 +75,7 @@ check('it is loaded in full, not deferred behind tool search', tool !== undefine
 const lines = tool === undefined ? '' : await tool.prompt({ getToolPermissionContext: async () => getEmptyToolPermissionContext(), tools: roster(), agents: [] })
 for (const [what, pattern] of [
   ['prose paragraphs of user-facing text are what it is for', /prose paragraphs of user-facing text/i],
+  ['what comes back is the engine\'s writing, unless it is returned as written', /separate from you[^.]*its writing, unless it is returned as written/i],
   ['list items, table cells and headings stay as written and are not sent', /leave list items, table cells and headings as written and do not send them/i],
   ['never code, identifiers, commands or a code block', /never[^.]*code[^.]*identifiers[^.]*commands[^.]*code block/i],
   ['when the user asks for less AI, more natural or more human', /less like AI[^.]*natural[^.]*human/i],

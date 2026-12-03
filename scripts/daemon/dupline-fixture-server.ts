@@ -182,6 +182,10 @@ const answerSleep = (res: ServerResponse, n: number, model: string, id: string, 
   answerTool(res, n, model, id, 'Bash', { command: `sleep ${seconds}`, description: `a ${seconds}s sleep` }, u)
 const answerAgent = (res: ServerResponse, n: number, model: string, id: string, prompt: string, extra: Record<string, unknown> = {}): void =>
   answerTool(res, n, model, id, 'Crewmate', { description: AGENT_DESCRIPTION, prompt, ...extra })
+const answerDone = (res: ServerResponse, n: number, model: string, text: string, offered: readonly string[]): void =>
+  offered.includes('StructuredOutput')
+    ? answerTools(res, n, model, [{ id: `toolu_outcome_c${n}`, name: 'StructuredOutput', input: { outcome: 'done', summary: text, findings: [], unresolved: [], checks: [], recommendedNextAction: '' } }], requestUsage.get(n) ?? usage, text)
+    : answerText(res, n, model, text)
 const FOLD_DELTAS = [
   '<analysis>the walk</analysis>',
   '<summary>1. Operator Intent: ',
@@ -320,22 +324,22 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
         return answerText(res, n, model, doneText(RELAUNCH_TURN_ASK), true)
       case 'subwork':
         if (step === 0) return answerSleep(res, n, model, `toolu_sub_c${n}`, AGENT_SLEEP_SECONDS)
-        return answerText(res, n, model, 'agent done: the sub agent finished')
+        return answerDone(res, n, model, 'agent done: the sub agent finished', toolNames)
       case 'subsleep':
         if (step === 0) return answerTool(res, n, model, `toolu_subsleep_c${n}`, 'Sleep', { seconds: AGENT_SLEEP_SECONDS })
-        return answerText(res, n, model, 'agent done: the sleeping sub agent finished')
+        return answerDone(res, n, model, 'agent done: the sleeping sub agent finished', toolNames)
       case 'subfold':
         if (!folded) {
           if (step === 0) return answerTools(res, n, model, [{ id: `toolu_prefill_c${n}`, name: 'Bash', input: { command: 'true', description: 'read the completed notes' } }], usage, Array.from({ length: 8000 }, (_, index) => `Module ${index}: revision ${(index * 7919 + n * 104729).toString(36)} was read and its checks were recorded in full.`).join('\n'))
           if (step === 1) return answerSleep(res, n, model, `toolu_prefold_c${n}`, 3, { ...usage, input_tokens: FOLD_TRIGGER_INPUT_TOKENS })
-          return answerText(res, n, model, 'agent done: the sub agent finished without folding')
+          return answerDone(res, n, model, 'agent done: the sub agent finished without folding', toolNames)
         }
         if (step === 0) return answerSleep(res, n, model, `toolu_postfold_c${n}`, 2)
-        return answerText(res, n, model, 'agent done: the folded sub agent finished')
+        return answerDone(res, n, model, 'agent done: the folded sub agent finished', toolNames)
       case 'subnested':
         if (step === 0) return answerSleep(res, n, model, `toolu_subnest_c${n}`, AGENT_SLEEP_SECONDS)
         if (step === 1) return answerTool(res, n, model, `toolu_deeper_c${n}`, 'Crewmate', { description: 'deeper work', prompt: DEEPER_PROMPT })
-        return answerText(res, n, model, 'agent done: the nesting sub agent finished')
+        return answerDone(res, n, model, 'agent done: the nesting sub agent finished', toolNames)
       case 'deeper':
         return answerText(res, n, model, DEEPER_DONE)
       case 'forkwork':
@@ -345,7 +349,7 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
       case 'subrelaunch':
         if (step === 0) return answerSleep(res, n, model, `toolu_relaunch1_c${n}`, AGENT_SLEEP_SECONDS)
         if (step === 1) return answerSleep(res, n, model, `toolu_relaunch2_c${n}`, MAIN_SLEEP_SECONDS * 4)
-        return answerText(res, n, model, 'agent done: the relaunch sub agent finished')
+        return answerDone(res, n, model, 'agent done: the relaunch sub agent finished', toolNames)
       case 'agentbgsleep':
         if (step === 0) return answerAgent(res, n, model, `toolu_bgagent_c${n}`, BG_SLEEP_PROMPT, { description: BG_SLEEP_DESCRIPTION, run_in_background: true })
         if (step === 1) return answerTool(res, n, model, `toolu_bgwait_c${n}`, 'Sleep', { seconds: BG_MAIN_SLEEP_SECONDS })
@@ -353,7 +357,7 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
       case 'subbgsleep':
         if (step === 0) return answerTool(res, n, model, `toolu_bgshell_c${n}`, 'Bash', { command: `sleep ${BG_SHELL_SECONDS}`, description: BG_SHELL_DESCRIPTION, run_in_background: true })
         if (step === 1) return answerTool(res, n, model, `toolu_bgsub_c${n}`, 'Sleep', { seconds: BG_SUB_SLEEP_SECONDS })
-        return answerText(res, n, model, BG_SLEEP_DONE)
+        return answerDone(res, n, model, BG_SLEEP_DONE, toolNames)
       case 'three':
         if (step === 0) return answerSleep(res, n, model, `toolu_r1_c${n}`, MAIN_SLEEP_SECONDS)
         if (step === 1) return answerSleep(res, n, model, `toolu_r2_c${n}`, 3)

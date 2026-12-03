@@ -15,7 +15,8 @@ const arg = (name: string): string | undefined => {
   const at = process.argv.indexOf(name)
   return at < 0 ? undefined : process.argv[at + 1]
 }
-const BIN = arg('--dist') ?? builtDist()
+for (let at = 2; at < process.argv.length; at += 2) if (process.argv[at] !== '--frames') throw new Error(`unknown argument ${process.argv[at]}: this drive takes --frames <dir> and runs every leg on the bundle builtDist names`)
+const BIN = builtDist()
 const FRAMES = arg('--frames')
 const { reapDaemonFoldersSync } = createRequire(import.meta.url)('../lib/proofScratch.cjs') as { reapDaemonFoldersSync: (folders: string[], graceMs?: number) => void }
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), 'bedrock-key-card-drive-')))
@@ -82,6 +83,30 @@ function rightPane(text: string): string {
   return rows.slice(top).map(line => line.slice(right + 1)).join('\n')
 }
 
+async function ptyLeg(id: string, home: string, env: NodeJS.ProcessEnv, sends: Send[], readyText: string, cols: number, rows: number): Promise<{ result: { status: number | null; stderr: string }; marks: Map<string, string> }> {
+  const out = join(ROOT, `${id}.json`)
+  const cfg = join(ROOT, `${id}.cfg.json`)
+  writeFileSync(cfg, JSON.stringify({ argv: [NODE, BIN], cwd: CWD, cols, rows, total: 420, sends, readyText, readySettleTicks: 3, stableTicks: 3, out }))
+  const result = await capture(cfg, env, vshotBudgetMs(240_000))
+  reapDaemonFoldersSync([home])
+  const captured = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) as { grid: Grid; marks?: Array<{ label: string; grid: Grid }> } : null
+  const marks = new Map(captured?.marks?.map(m => [m.label, textOf(m.grid)]) ?? [])
+  if (FRAMES) {
+    mkdirSync(FRAMES, { recursive: true })
+    if (captured) writeFileSync(join(FRAMES, `${id}.json`), JSON.stringify(captured))
+    for (const [mark, text] of marks) writeFileSync(join(FRAMES, `${id}-${mark}.txt`), text + '\n')
+  }
+  return { result, marks }
+}
+function ptyEnv(home: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, ANTHROPIC_API_KEY: FIXTURE_API_KEY, MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', BROWSER: '/usr/bin/true', MERCURY_DAEMON_DIR: join(home, 'daemon'), MERCURY_HOME: join(home, 'home'), MERCURY_HEALTH_STATE_DIR: join(home, 'health'), MERCURY_BOOT_PREFLIGHT: '0', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_LIVE_GLYPHS: '0', MERCURY_LIVE_CLOCK: '0', MERCURY_CRITTER_GAZE: '0', MERCURY_CRITTER_IDLE: '0', MERCURY_CRITTER_SLEEP: '0', TERM_PROGRAM: 'vscode' }
+  for (const k of WITHHELD) delete env[k]
+  env.ANTHROPIC_API_KEY = FIXTURE_API_KEY
+  env.MERCURY_BEDROCK_API_BASE = SEAM
+  return env
+}
+const excerpt = (text: string): string => text.split('\n').filter(l => l.trim()).slice(0, 16).join('\n')
+
 type Hit = { path: string; authorization: string | null; body: Record<string, unknown> }
 const hits: Hit[] = []
 let answer: 'text' | 'access' | 'throttle' | 'key' = 'text'
@@ -127,10 +152,7 @@ try {
     homes.set(leg, home)
     seedFirstRun(home, [CWD])
     writeFileSync(join(home, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } } }))
-    const env: NodeJS.ProcessEnv = { ...process.env, ANTHROPIC_API_KEY: FIXTURE_API_KEY, MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', BROWSER: '/usr/bin/true', MERCURY_DAEMON_DIR: join(home, 'daemon'), MERCURY_HOME: join(home, 'home'), MERCURY_HEALTH_STATE_DIR: join(home, 'health'), MERCURY_BOOT_PREFLIGHT: '0', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_LIVE_GLYPHS: '0', MERCURY_LIVE_CLOCK: '0', MERCURY_CRITTER_GAZE: '0', MERCURY_CRITTER_IDLE: '0', MERCURY_CRITTER_SLEEP: '0', TERM_PROGRAM: 'vscode' }
-    for (const k of WITHHELD) delete env[k]
-    env.ANTHROPIC_API_KEY = FIXTURE_API_KEY
-    env.MERCURY_BEDROCK_API_BASE = SEAM
+    const env = ptyEnv(home)
     if (leg === 'bad-region') env.AWS_REGION = BAD_REGION
     const sends: Send[] = [
       faceGate(`${ESC}[B`, 'face'),
@@ -141,20 +163,8 @@ try {
       gate('key: •', '\r'),
       witness('Amazon Bedrock API key stored', 'receipt'),
     ]
-    const out = join(ROOT, `${id}.json`)
-    const cfg = join(ROOT, `${id}.cfg.json`)
-    writeFileSync(cfg, JSON.stringify({ argv: [NODE, BIN], cwd: CWD, cols, rows, total: 420, sends, readyText: 'Amazon Bedrock API key stored', readySettleTicks: 3, stableTicks: 3, out }))
     const before = hits.length
-    const result = await capture(cfg, env, vshotBudgetMs(240_000))
-    reapDaemonFoldersSync([home])
-    const captured = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) as { grid: Grid; marks?: Array<{ label: string; grid: Grid }> } : null
-    const marks = new Map(captured?.marks?.map(m => [m.label, textOf(m.grid)]) ?? [])
-    const excerpt = (text: string): string => text.split('\n').filter(l => l.trim()).slice(0, 16).join('\n')
-    if (FRAMES) {
-      mkdirSync(FRAMES, { recursive: true })
-      if (captured) writeFileSync(join(FRAMES, `${id}.json`), JSON.stringify(captured))
-      for (const [mark, text] of marks) writeFileSync(join(FRAMES, `${id}-${mark}.txt`), text + '\n')
-    }
+    const { result, marks } = await ptyLeg(id, home, env, sends, 'Amazon Bedrock API key stored', cols, rows)
     const card = rightPane(marks.get('card') ?? '')
     const receipt = rightPane(marks.get('receipt') ?? '')
     console.log(`  ${id} card: ${card.split('\n').map(line => line.trim()).filter(Boolean).join(' ')}`)
@@ -167,7 +177,7 @@ try {
   }
 
   const alone = await headless('variable-alone', { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, [])
-  check('AWS_BEARER_TOKEN_BEDROCK alone makes no default: the run asks for a model, as with no sign-in, and sends nothing', alone.code !== 0 && alone.said.includes('choose a model') && alone.hits.length === 0, `${alone.said.slice(-600)} · the default's candidates are in gatherComputedDefaultFacts (src/models/catalogue/computedDefault.ts), with keyInSharedVariable in src/models/sign-in/credentials/credentialEnvSpellings.ts`)
+  check('AWS_BEARER_TOKEN_BEDROCK alone makes no default: the run asks for a model, as with no sign-in, and sends nothing', alone.code !== 0 && alone.said.includes('choose a model') && alone.hits.length === 0, `${alone.said.slice(-600)} · the default's candidates read presenceSignedIn and userWordStands in src/models/roads/providerUsage.ts`)
   const picked = await headless('variable-model', { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, ['--model', GLOBAL])
   check(`the same home with --model ${GLOBAL} sends the turn on that key and prints the answer`, picked.code === 0 && picked.said.includes(SETTLED) && picked.hits.length === 1 && picked.hits[0]!.authorization === `Bearer ${ENV_KEY}` && picked.hits[0]!.body.model === 'global.amazon.ergo-1.0', `${picked.said.slice(-600)} ${JSON.stringify(picked.hits.map(hit => [hit.path, hit.authorization, hit.body.model]))}`)
   const stored = await headless('stored-key', {}, [], homes.get('region')!)
@@ -178,6 +188,15 @@ try {
   const health = await built('health', ['health', '--json'], { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY })
   const anthropicRow = (JSON.parse(health.stdout) as { sections: Array<{ checks: Array<{ id: string; status: string; evidence?: string }> }> }).sections.flatMap(section => section.checks).find(row => row.id === 'auth-anthropic')
   check('with the variable alone, mercury health says no turn can run, and does not say the session routes to Amazon Bedrock', anthropicRow?.status === 'warn' && !String(anthropicRow.evidence).includes('bedrock'), `${JSON.stringify(anthropicRow)} · signedInPresences in src/models/roads/providerUsage.ts, read by routedAuthFamily in src/platform/health/sections/auth.ts`)
+  const switchHome = join(ROOT, 'switch-120x50')
+  seedFirstRun(switchHome, [CWD])
+  writeFileSync(join(switchHome, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } } }))
+  const switched = await ptyLeg('switch-120x50', switchHome, { ...ptyEnv(switchHome), AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, [faceGate('\r', 'face'), gate('? for shortcuts', '/defaultprovider bedrock\r'), witness('Default provider set to Amazon Bedrock', 'receipt')], 'Default provider set to Amazon Bedrock', 120, 50)
+  const switchReceipt = (switched.marks.get('receipt') ?? '').replace(/\s+/g, ' ')
+  check('in a session, /defaultprovider bedrock with only the variable set makes Amazon Ergo the default', switched.result.status === 0 && switchReceipt.includes('Default provider set to Amazon Bedrock — default model now bedrock/global.amazon.ergo-1.0'), `${switched.result.stderr.slice(-400)} ${excerpt(switched.marks.get('receipt') ?? '')}`)
+  await built('switch-logout', ['auth', 'logout'], {}, switchHome)
+  const afterSwitchLogout = await headless('after-switch-logout', { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, [], switchHome)
+  check('and after mercury auth logout that switch no longer stands: the run asks for a model and sends nothing', afterSwitchLogout.code !== 0 && afterSwitchLogout.said.includes('choose a model') && afterSwitchLogout.hits.length === 0, `${afterSwitchLogout.said.slice(-600)} · userWordStands in src/models/roads/providerUsage.ts, signedOutAt and recordSignOut in src/models/sign-in/account-ledger/signInLedger.ts`)
   const statedHome = join(ROOT, 'run-stated-output')
   mkdirSync(statedHome, { recursive: true })
   writeFileSync(join(statedHome, 'settings.json'), JSON.stringify({ models: { [GLOBAL]: { maxOutputTokens: 16_000 } } }))

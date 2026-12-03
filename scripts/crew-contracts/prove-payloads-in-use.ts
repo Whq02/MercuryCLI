@@ -238,7 +238,8 @@ console.log('\n── a cited line is attached only where the citing agent\'s ow
     return { whole: JSON.stringify(record ?? null), at: path => citations.find(citation => citation.path === path), found: record !== undefined }
   }
   const asking = await citedBy('aciter01', rules)
-  linkCheck('a line cited in a file of the tree is attached, and so is one reached through a link that stays in the tree', asking.at('src/plain.ts')?.text === 'export const PLAIN = 1' && asking.at('src/alias.ts')?.text === 'export const PLAIN = 1', asking.whole, CITED)
+  check('a line cited in a file of the tree is attached', asking.at('src/plain.ts')?.text === 'export const PLAIN = 1', asking.whole, CITED)
+  linkCheck('…and so is one reached through a link that stays in the tree', asking.at('src/alias.ts')?.text === 'export const PLAIN = 1', asking.whole, CITED)
   linkCheck('a link that leaves the tree is judged on its real path: the lines outside are not attached and the citation says why', asking.at('src/leak.ts')?.unresolved?.includes('would have asked first') === true && !asking.whole.includes('OUTSIDE-SECRET'), asking.at('src/leak.ts') ?? asking.whole, CITED)
   check('a .env file the agent\'s own Read would ask about is not attached', asking.at('.env.local')?.unresolved?.includes('would have asked first') === true && !asking.whole.includes('ENV-SECRET'), asking.at('.env.local') ?? asking.whole, CITED)
   check('a path under an ask rule is not attached, and one under a deny rule says it is refused', asking.at('src/asked.ts')?.unresolved?.includes('would have asked first') === true && asking.at('config/denied.key')?.unresolved?.includes('is refused') === true && !asking.whole.includes('ASKED = 1') && !asking.whole.includes('DENIED-KEY-LINE'), { asked: asking.at('src/asked.ts'), denied: asking.at('config/denied.key') }, CITED)

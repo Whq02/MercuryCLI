@@ -1266,6 +1266,7 @@ src/integrations/extensions/bundled/content.generated.ts	bundledPayloads	process
 src/integrations/extensions/bundled/paraphrase/runtime/check.ts	HONORIFICS	process	module	load-time lookup; no local writer
 src/integrations/extensions/bundled/paraphrase/runtime/check.ts	OPENERS	process	module	load-time lookup; no local writer
 src/integrations/extensions/bundled/paraphrase/runtime/check.ts	SUBJECT_VERBS	process	module	load-time lookup; no local writer
+src/integrations/extensions/bundled/paraphrase/runtime/errors.ts	FUNCTION_WORDS	process	module	load-time lookup; no local writer
 src/integrations/extensions/bundled/paraphrase/runtime/errors.ts	REFUSAL_PATTERNS	process	module	load-time data; no local writer
 src/integrations/extensions/bundled/paraphrase/runtime/errors.ts	REFUSAL_PATTERN_SOURCES	process	module	load-time data; no local writer
 src/integrations/extensions/bundled/paraphrase/tools.ts	ParaphraseStatusTool	process	module	module definition evaluated once
@@ -1289,6 +1290,7 @@ src/integrations/extensions/load/commands.ts	clearExtensionCommandCaches	reset-e
 src/integrations/extensions/load/commands.ts	commandsMemo	process	module	process cache of extension slash commands built from activeFor('skills'), cleared on extension reload
 src/integrations/extensions/load/commands.ts	skillsMemo	process	module	process cache of extension skill commands built from activeFor('skills'), cleared on extension reload
 src/integrations/extensions/load/contributions.ts	INTERPRETERS	process	module	Load-time lookup with no local writer
+src/integrations/extensions/load/contributions.ts	diskFiles	process	module	load-time data; no local writer
 src/integrations/extensions/load/language.ts	clearExtensionLspServerCache	reset-export
 src/integrations/extensions/load/language.ts	memo	process	module	process cache of extension LSP server configs built from activeFor('language'), cleared on extension reload
 src/integrations/extensions/load/servers.ts	clearExtensionMcpServerCache	reset-export
@@ -3323,7 +3325,6 @@ src/platform/network/mtls.ts	getMTLSAgent	process	module	memoize of process-wide
 src/platform/network/mtls.ts	getMTLSConfig	process	module	memoize of process-wide mTLS cert/key material from env vars, cleared on managedEnv apply
 src/platform/network/mtls.ts	mtlsReadErrors	process	module	process-wide mTLS cert/key read diagnostics cleared on clearMTLSCache (managedEnv apply)
 src/platform/network/mtls.ts	mtlsReportedStartup	process	module	process-wide dedup set for stderr startup mTLS failure lines
-src/platform/network/proxy.ts	LOOPBACK_HOSTS	process	module	load-time data; no local writer
 src/platform/network/proxy.ts	apiDispatcher	process	module	process-wide undici HTTP/1.1 connection pool (resetApiConnectionPool is production retry hook
 src/platform/network/proxy.ts	clearProxyCache	reset-export
 src/platform/network/proxy.ts	globalInterceptorId	process	module	active axios global request interceptor handle replaced in configureGlobalAgents

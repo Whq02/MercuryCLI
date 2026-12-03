@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { accountLinks } from '../lib/cloneRoad.ts'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -57,7 +58,7 @@ try {
     const homeLink = join(scratch, 'home-link')
     mkdirSync(configDir, { recursive: true })
     mkdirSync(untrustedRepo, { recursive: true })
-    symlinkSync(fakeHome, homeLink)
+    symlinkSync(fakeHome, homeLink, accountLinks(scratch) ? 'dir' : 'junction')
 
     const env = { HOME: fakeHome, USERPROFILE: fakeHome, MERCURY_CREDENTIAL_STORE: 'file' }
 

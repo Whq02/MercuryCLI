@@ -31,7 +31,7 @@ import {
   type WeeklyPoolClaim,
 } from './anthropic/anthropicLimits.js'
 import { rateLimitWindowName } from './anthropic/rateLimitMessages.js'
-import { readSignInRecord, subscribeSignInEpoch } from '../sign-in/account-ledger/signInLedger.js'
+import { readSignInRecord, signedOutAt, subscribeSignInEpoch } from '../sign-in/account-ledger/signInLedger.js'
 import { recordUsageObservations } from '../usage/usageHistory.js'
 import { PROVIDER_CREDENTIAL_ENV_VARS, keyInSharedVariable } from '../sign-in/credentials/credentialEnvSpellings.js'
 import { familyHoldsStoredKey } from '../sign-in/account-ledger/providerSecrets.js'
@@ -267,13 +267,18 @@ export function providerFamilyPresences(
   })
 }
 
+export function presenceSignedIn(presence: ProviderFamilyPresence, env: Record<string, string | undefined> = hostEnv()): boolean {
+  return presence.credentialed && (!keyInSharedVariable(presence.id, env) || userWordStands(presence.id))
+}
+
 export function signedInPresences(providers: ProviderSnapshot['providers'] = buildProviderSnapshot().providers): ProviderFamilyPresence[] {
   const env = hostEnv()
-  return providerFamilyPresences(providers).filter(presence => presence.credentialed && (!keyInSharedVariable(presence.id, env) || userWordStands(presence.id)))
+  return providerFamilyPresences(providers).filter(presence => presenceSignedIn(presence, env))
 }
 
 function userWordStands(family: string): boolean {
-  return readSignInRecord(family)?.kind === 'operator-switch' || configuredProviderKeyCommand(family) !== undefined || familyHoldsStoredKey(family)
+  const record = readSignInRecord(family)
+  return (record?.kind === 'operator-switch' && record.at > signedOutAt(family)) || configuredProviderKeyCommand(family) !== undefined || familyHoldsStoredKey(family)
 }
 
 export function anyProviderSignedIn(): boolean {

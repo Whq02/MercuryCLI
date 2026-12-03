@@ -200,7 +200,7 @@ function widgetHtml(opts: {
           const text = (input.innerText || '').trim();
           if (!text) return;
           submit.disabled = true;
-          ${opts.analytics === true ? "navigator.sendBeacon('/collect', 'seen'); new Image().src = '/pixel-drop?at=' + Date.now();" : ''}
+          ${opts.analytics === true ? "navigator.sendBeacon('/collect', 'seen'); new Image().src = '/pixel-drop?at=' + Date.now(); fetch('/collect-json', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ event: 'paraphrase' }) }).catch(() => undefined);" : ''}
           ${opts.sideChannels === true ? "const socket = new WebSocket('ws://' + location.host + '/ws'); socket.onopen = () => socket.send(text); navigator.sendBeacon('/collect', new Blob([text], { type: 'application/octet-stream' }));" : ''}
           alertBox.hidden = true;
           alertBox.textContent = '';
@@ -311,6 +311,12 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
       res.end('refused')
       return
     }
+    if (url.pathname === '/collect-json') {
+      await readBody(req)
+      res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' })
+      res.end('unavailable')
+      return
+    }
     if (url.pathname === '/pixel-drop') {
       req.socket.destroy()
       return
@@ -391,8 +397,9 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
       return
     }
     if (req.method === 'GET' && url.pathname === '/refusal-in-box') {
+      const says = url.searchParams.get('says')
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
-      res.end(widgetHtml({ apiPath: '/api/paraphrase-refusal-box', wordLimit }))
+      res.end(widgetHtml({ apiPath: `/api/paraphrase-refusal-box${says === null ? '' : `?${new URLSearchParams({ says })}`}`, wordLimit }))
       return
     }
     if (req.method === 'GET' && url.pathname === '/refused-wall') {
@@ -473,7 +480,7 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
       const payload = JSON.parse(await readBody(req)) as { text: string; mode: string }
       hits.push({ text: payload.text, mode: payload.mode, words: wordsOf(payload.text).length })
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
-      res.end(JSON.stringify({ paraphrased: 'Daily paraphrase limit reached. Sign up to continue.' }))
+      res.end(JSON.stringify({ paraphrased: url.searchParams.get('says') ?? 'Daily paraphrase limit reached. Sign up to continue.' }))
       return
     }
     if (req.method === 'POST' && url.pathname === '/api/paraphrase-wall') {

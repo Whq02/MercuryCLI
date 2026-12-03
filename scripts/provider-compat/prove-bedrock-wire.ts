@@ -179,7 +179,7 @@ try {
   const decide = () => { resetProviderSnapshotMemo(); resetComputedDefaultMemo(); return computedDefault() }
   const ambient = decide()
   console.log(`  ${ambient.source}: ${ambient.why}`)
-  check('AWS_BEARER_TOKEN_BEDROCK alone, a variable other tools read too, makes no default: with no other sign-in the default is the keyless one, as in 1.1.2 - fix the default\'s candidates in gatherComputedDefaultFacts (src/models/catalogue/computedDefault.ts) or keyInSharedVariable and SHARED_CREDENTIAL_ENV_VARS (src/models/sign-in/credentials/credentialEnvSpellings.ts)', ambient.source === 'keyless' && ambient.provider === null && !ambient.considered.some(row => row.family === 'bedrock'))
+  check('AWS_BEARER_TOKEN_BEDROCK alone, a variable other tools read too, makes no default: with no other sign-in the default is the keyless one, as in 1.1.2 - fix presenceSignedIn and userWordStands in src/models/roads/providerUsage.ts, which the default\'s candidates read, or SHARED_CREDENTIAL_ENV_VARS in src/models/sign-in/credentials/credentialEnvSpellings.ts', ambient.source === 'keyless' && ambient.provider === null && !ambient.considered.some(row => row.family === 'bedrock'))
   const { recentSignIns } = await import('../../src/models/catalogue/computedDefault.ts')
   const { acpSignInRequired } = await import('../../src/integrations/acp/acpSignIn.ts')
   const { authChecks } = await import('../../src/platform/health/sections/auth.ts')
@@ -193,6 +193,18 @@ try {
   const unsetKind = bedrockAccountKind()
   process.env.AWS_BEARER_TOKEN_BEDROCK = bearer
   check('the provider snapshot keys on the variable, so a key set mid-session is seen at once, as every other spelling is - fix credentialEnvNames in src/models/sign-in/account-ledger/providerSecrets.ts', unsetKind === 'none' && bedrockAccountKind() === 'api-key')
+  const { liveModelsReference } = await import('../../src/integrations/resources/adapters/models.ts')
+  const { composeSignInView } = await import('../../src/daemon/session-seat/signInView.ts')
+  const modelsPage = await liveModelsReference({ engineModel: undefined } as never)
+  const daemonRow = composeSignInView().families.find(row => row.family === 'bedrock')
+  console.log(`  mercury://models signed in: [${modelsPage.providers.map(row => row.provider).join(', ')}], not signed in: [${modelsPage.notSignedIn.join(', ')}] · the daemon's bedrock row: ${daemonRow?.why}`)
+  check('the variable alone is no sign-in in mercury://models either: Amazon Bedrock is listed as not signed in - fix liveModelsReference in src/integrations/resources/adapters/models.ts, which must ask presenceSignedIn in src/models/roads/providerUsage.ts', !modelsPage.providers.some(row => row.provider === 'bedrock') && modelsPage.notSignedIn.includes('Amazon Bedrock'))
+  check('and the daemon\'s sign-in view gives the true reason, not a read that missed it - fix composeSignInView in src/daemon/session-seat/signInView.ts, which must ask presenceSignedIn', daemonRow !== undefined && daemonRow.usable === false && String(daemonRow.why).includes('AWS_BEARER_TOKEN_BEDROCK') && !String(daemonRow.why).includes('did not enumerate'))
+  const { defaultProviderRowWords } = await import('../../src/commands/defaultprovider/defaultprovider.tsx')
+  const { providerFamilyPresences } = await import('../../src/models/roads/providerUsage.ts')
+  const pickerWords = defaultProviderRowWords('bedrock', providerFamilyPresences().find(presence => presence.id === 'bedrock'))
+  console.log(`  /defaultprovider\'s Amazon Bedrock row: ${pickerWords}`)
+  check('/defaultprovider\'s row for Amazon Bedrock on the variable alone stays pickable and does not read as a sign-in - fix defaultProviderRowWords in src/commands/defaultprovider/defaultprovider.tsx, which must ask presenceSignedIn', pickerWords === 'AWS_BEARER_TOKEN_BEDROCK (env) is set, not a sign-in until you pick it here')
   const restoreLedger = signInRecordRestorer('bedrock')
   switchDefaultProvider('bedrock')
   const switched = decide()
@@ -209,6 +221,55 @@ try {
   const commandRemoved = decide()
   check('beside the variable a key command is a word that stands, so Amazon Ergo is the default', besideCommand.provider === 'bedrock')
   check('with the command removed, the variable alone is no candidate again', commandRemoved.source === 'keyless' && !commandRemoved.considered.some(row => row.family === 'bedrock'))
+  const { signOutEveryEngineCredential, executeSlotRemoval } = await import('../../src/models/roads/account-slots/removal.ts')
+  const { deriveFamilySlotGroups } = await import('../../src/models/roads/accountSlots.ts')
+  const { recentSignIns: signInOrder } = await import('../../src/models/catalogue/computedDefault.ts')
+  const tick = (): Promise<void> => Bun.sleep(2)
+  const restoreSwitch = signInRecordRestorer('bedrock')
+  switchDefaultProvider('bedrock')
+  const switchedBeforeLogout = decide()
+  await tick()
+  signOutEveryEngineCredential()
+  const switchAfterLogout = decide()
+  await tick()
+  switchDefaultProvider('bedrock')
+  const switchedAgain = decide()
+  restoreSwitch()
+  console.log(`  /defaultprovider bedrock, then /logout: ${switchAfterLogout.source}: ${switchAfterLogout.why}`)
+  check('with only the variable set, /defaultprovider bedrock and then /logout leave the default keyless, as a switch stands only while it is newer than the last sign-out - fix userWordStands in src/models/roads/providerUsage.ts or the stamp recordSignOut writes in src/models/sign-in/account-ledger/signInLedger.ts', switchedBeforeLogout.provider === 'bedrock' && switchAfterLogout.source === 'keyless' && !switchAfterLogout.considered.some(row => row.family === 'bedrock'))
+  check('a /defaultprovider bedrock made after the sign-out stands: Amazon Ergo is the default again', switchedAgain.provider === 'bedrock')
+  const { providerAuthLogout } = await import('../../src/commands/verbs/providerAuth.ts')
+  const bedrockSlot = (route: string) => deriveFamilySlotGroups().flatMap(group => group.slots).find(slot => slot.family === 'bedrock' && slot.removal.route === route)!
+  const restoreDoors = signInRecordRestorer('bedrock')
+  switchDefaultProvider('bedrock')
+  await tick()
+  const verbSaid = (await providerAuthLogout('bedrock', { writeOut: () => {}, writeErr: () => {} })).receipt
+  const afterVerb = decide()
+  await tick()
+  switchDefaultProvider('bedrock')
+  await tick()
+  const envRowSaid = executeSlotRemoval(bedrockSlot('env')).note
+  const afterEnvRow = decide()
+  restoreDoors()
+  console.log(`  mercury auth logout bedrock with nothing stored: ${verbSaid} -> ${afterVerb.source}`)
+  console.log(`  the environment row removed: ${envRowSaid} -> ${afterEnvRow.source}`)
+  check('mercury auth logout bedrock with only the variable keeps its words and still withdraws the earlier switch - fix providerAuthLogout in src/commands/verbs/providerAuth.ts, which must stamp the sign-out', verbSaid.includes('unset it in your shell') && afterVerb.source === 'keyless')
+  check('the environment row removed in Logins keeps its words and still withdraws the earlier switch - fix the env branch of routeSlotRemoval in src/models/roads/account-slots/removal.ts, which must stamp the sign-out', envRowSaid.includes('unset it in your shell') && afterEnvRow.source === 'keyless')
+  delete process.env.AWS_BEARER_TOKEN_BEDROCK
+  process.env.DEEPSEEK_API_KEY = 'proof-key-deepseek-env-fixture-not-a-real-key'
+  process.env.GROQ_API_KEY = 'proof-key-groq-env-fixture-not-a-real-key'
+  const restoreOthers = [signInRecordRestorer('deepseek'), signInRecordRestorer('groq')]
+  switchDefaultProvider('groq')
+  await tick()
+  signOutEveryEngineCredential()
+  const others = decide()
+  const otherOrder = signInOrder().map(row => row.family).join(',')
+  for (const restore of restoreOthers) restore()
+  delete process.env.DEEPSEEK_API_KEY
+  delete process.env.GROQ_API_KEY
+  process.env.AWS_BEARER_TOKEN_BEDROCK = bearer
+  console.log(`  other families after /logout: ${others.provider} (${others.setting}) · ${otherOrder}`)
+  check('two other families signed in by their environment keys, a switch to one, then /logout: the default and the order are what they were before the stamp - fix userWordStands in src/models/roads/providerUsage.ts, which reads the stamp for a shared-variable family only', others.provider === 'deepseek' && otherOrder === 'groq,deepseek')
   check('a key command alone makes Amazon Ergo the default, as any family\'s own key does', commandAlone.provider === 'bedrock')
   const known = (await knownModelsReference()).providers.find(row => row.provider === 'bedrock')
   check('the models resource carries both rows under the family word', known?.familyWord === 'bedrock' && known.models.map(row => row.id).join(',') === `${GLOBAL},${US}`)
@@ -287,12 +348,23 @@ try {
   await run()
   check('AWS_BEARER_TOKEN_BEDROCK wins over the stored key, and the receipt says so', captures.at(-1)?.authorization === `Bearer ${bearer}` && shadowed.receipt.includes('AWS_BEARER_TOKEN_BEDROCK is set and wins'))
   check('beside the variable a stored key is a word that stands, so Amazon Ergo stays the default', decide().provider === 'bedrock')
-  const { signOutEveryEngineCredential } = await import('../../src/models/roads/account-slots/removal.ts')
   const { readSignInLedger } = await import('../../src/models/sign-in/account-ledger/signInLedger.ts')
   signOutEveryEngineCredential()
   const signedOut = decide()
   console.log(`  after /logout: ${signedOut.source}: ${signedOut.why}`)
   check('after /logout, with the variable still exported, the record the ledger keeps is no word: the default is not Amazon Ergo, so nothing is billed - fix userWordStands in src/models/roads/providerUsage.ts', readStoredBedrockApiKey() === undefined && readSignInLedger().bedrock !== undefined && signedOut.provider !== 'bedrock' && !recentSignIns().some(row => row.family === 'bedrock'))
+  await storeBedrockApiKeyLogin('proof-key-bedrock-stored-fixture-not-a-real-key')
+  const restoreStoredSwitch = signInRecordRestorer('bedrock')
+  switchDefaultProvider('bedrock')
+  await tick()
+  executeSlotRemoval(deriveFamilySlotGroups().flatMap(group => group.slots).find(slot => slot.family === 'bedrock' && slot.removal.route === 'bedrock-stored-key')!)
+  const afterRemoval = decide()
+  await tick()
+  switchDefaultProvider('bedrock')
+  const afterRemovalAgain = decide()
+  restoreStoredSwitch()
+  console.log(`  /defaultprovider bedrock, then the stored key removed in Logins: ${afterRemoval.source}`)
+  check('the same with the stored key removed in Logins in place of /logout: the earlier switch no longer stands, and one made after it does', readStoredBedrockApiKey() === undefined && afterRemoval.source === 'keyless' && afterRemovalAgain.provider === 'bedrock')
   await storeBedrockApiKeyLogin('proof-key-bedrock-stored-fixture-not-a-real-key')
 
   console.log('\nAmazon\'s refusals as sentences')
@@ -331,6 +403,29 @@ try {
   process.env.AWS_BEARER_TOKEN_BEDROCK = bearer
   console.log(`  ${commandRefused}`)
   check('a refused key from a key command names credentials.keyCommands.bedrock first, since a stored key cannot win over the command - fix authRemedy in src/models/roads/bedrock/bedrockCallModel.ts', commandRefused.includes('Make credentials.keyCommands.bedrock print a current key, which wins over a key stored with /logins bedrock, or set MERCURY_BEDROCK_REGION to the Region that issued it.'))
+  const rotating = join(proofHome, 'rotating-key.sh')
+  const counter = join(proofHome, 'rotating-key.count')
+  writeFileSync(rotating, `n=$(( $(cat '${counter}' 2>/dev/null || echo 0) + 1 )); echo $n > '${counter}'; printf proof-key-bedrock-rotating-$n`)
+  delete process.env.AWS_BEARER_TOKEN_BEDROCK
+  const rotatingRun = async (refusal: string): Promise<{ said: string; sent: string[] }> => {
+    writeFileSync(counter, '0')
+    keyCommand(`sh '${rotating}' ${refusal}`)
+    bearer = 'proof-key-bedrock-rotating-1'
+    mode = refusal
+    const before = captures.length
+    const said = words(await run())
+    mode = 'text'
+    keyCommand(null)
+    return { said, sent: captures.slice(before).map(capture => capture.authorization ?? '') }
+  }
+  const accessRotating = await rotatingRun('access')
+  const keyRotating = await rotatingRun('key')
+  bearer = 'proof-key-bedrock-wire-fixture-not-a-real-key'
+  process.env.AWS_BEARER_TOKEN_BEDROCK = bearer
+  console.log(`  a command that prints a new key each run, access: ${accessRotating.sent.join(' then ')}: ${accessRotating.said}`)
+  console.log(`  a command that prints a new key each run, key: ${keyRotating.sent.join(' then ')}: ${keyRotating.said}`)
+  check('an access refusal is not asked again with a fresh key, so the IAM sentence shows - fix bedrockEvents in src/models/roads/bedrock/bedrockCallModel.ts, which takes a fresh command key for a refused key only', accessRotating.sent.length === 1 && accessRotating.said.includes('its IAM identity may not call this model') && !accessRotating.said.includes('sign-in expired'))
+  check('a refused key from a command that prints a new key each run is asked again once with the fresh key, and the second refusal reads the lane\'s sentence, not the shared sign-in wall - fix bedrockEvents in src/models/roads/bedrock/bedrockCallModel.ts', keyRotating.sent.join(',') === 'Bearer proof-key-bedrock-rotating-1,Bearer proof-key-bedrock-rotating-2' && keyRotating.said.includes('Make credentials.keyCommands.bedrock print a current key') && !keyRotating.said.includes('sign-in expired'))
   check('a refused stored key is sent to /logins bedrock first', storedRefused.includes('Store a current key with /logins bedrock or set AWS_BEARER_TOKEN_BEDROCK, or set MERCURY_BEDROCK_REGION to the Region that issued it.'))
   await refused('access', 'authentication_failed', 1, ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream', 'on the two Amazon Ergo inference profiles and the foundation model amazon.ergo-1.0 to that identity'])
   await refused('throttle', 'rate_limit', 2, ['quota', '32,000', 'set models["bedrock/global.amazon.ergo-1.0"].maxOutputTokens in settings below 32,000 (8,192 at least)', 'quota increase'])

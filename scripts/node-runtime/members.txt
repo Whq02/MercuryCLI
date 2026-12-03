@@ -12,3 +12,5 @@ prove-broken-pipe-uniform.ts
 prove-platform-modules.ts
 prove-session-env-own-stamps.ts
 prove-static-banner-colour.ts
+prove-launch-lookup.ts
+prove-profile-launcher-lookup.ts

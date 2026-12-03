@@ -58,7 +58,7 @@ section('§1 a settings file that parsed and then stops parsing: the last good s
   check('one fault names the malformed JSON', broken.errors.length === 1 && /malformed JSON/.test(broken.errors[0]?.message ?? ''), j(broken.errors))
   check('…graded held, not a value skip and not a whole-file skip', broken.errors[0]?.severity === 'held', j(broken.errors))
   const line = settingsFaultLine(broken.errors[0]!)
-  check('the one-line form says what happened and what stands', /settings: .*\.mercury\/settings\.json · The settings file contains malformed JSON \(or is empty\) — the file cannot be read; the last good settings stay in force$/.test(line), line)
+  check('the one-line form says what happened and what stands', /settings: .*\.mercury[\\/]settings\.json · The settings file contains malformed JSON \(or is empty\) — the file cannot be read; the last good settings stay in force$/.test(line), line)
   const merged = getSettingsWithErrors()
   check('the merged view keeps the project hooks after the break', holdsGuard(merged.settings), j(hooksOf(merged.settings)))
   check('…and carries the held fault once', merged.errors.filter(e => e.severity === 'held').length === 1, j(merged.errors))

@@ -206,7 +206,7 @@ async function extractArchive(where: string, remote: boolean, format: 'zip' | 't
     } else {
       const archivePath = join(dirname(into), `${basename(into)}.tgz`)
       writeFileSync(archivePath, bytes)
-      const result = await execFileNoThrowWithCwd('tar', ['-xzf', archivePath, '-C', into], { timeout: SOURCE_FETCH_TIMEOUT_MS, preserveOutputOnError: true })
+      const result = await execFileNoThrowWithCwd('tar', ['-xzf', basename(archivePath), '-C', basename(into)], { cwd: dirname(into), timeout: SOURCE_FETCH_TIMEOUT_MS, preserveOutputOnError: true })
       rmSync(archivePath, { force: true })
       if (result.code !== 0) throw new Error(result.stderr.trim() || 'tar failed')
     }

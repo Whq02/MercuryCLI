@@ -86,8 +86,6 @@ export async function main(): Promise<void> {
     process.exit(0)
   }
 
-  hostEnv().NoDefaultCurrentDirectoryInExePath = '1'
-
   const { initializeWarningHandler } = await import('./warningHandler.js')
   initializeWarningHandler()
   process.on('exit', () => {

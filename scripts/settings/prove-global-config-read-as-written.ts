@@ -98,7 +98,7 @@ if (!existsSync(DIST)) {
     ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
   }
   const result = await new Promise<{ code: number | null; err: string }>(resolve => {
-    const child = spawn('node', [DIST, 'health', '--json'], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawn('node', [DIST, 'health', '--json'], { cwd, env, stdio: ['pipe', 'ignore', 'pipe'] })
     let err = ''
     child.stderr.on('data', d => (err += d))
     child.stdin.end()

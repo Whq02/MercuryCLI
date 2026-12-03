@@ -13,12 +13,11 @@ import {
   readsAsRefusal,
 } from './errors.js'
 import { lettersAndDigits } from './split.js'
-import { bundledMetadata } from '../../content.generated.js'
 
 export type ParaphraseReply = { ok: true; text: string } | { ok: false; sentence: string }
 
 const POLL_MS = 60
-const PAGE_HOSTS: readonly string[] = bundledMetadata.paraphrase?.manifest.needs?.network ?? []
+const OPENING_WORDS = 5
 const SETTLE_MS = 150
 
 interface WidgetInspectResult {
@@ -248,21 +247,15 @@ async function pollSubmission(page: Page, before: string): Promise<WatchPollResu
   return { missingControls: false, missingOutput: seen.output === null, refused: false, done: false, outputText }
 }
 
-function carriesTheRewrite(request: HTTPRequest, targetOrigin: string): boolean {
+function carriesThePart(request: HTTPRequest, chunk: string): boolean {
   if (request.resourceType() !== 'fetch' && request.resourceType() !== 'xhr') return false
-  if (request.url().startsWith(targetOrigin)) return true
-  try {
-    return PAGE_HOSTS.includes(new URL(request.url()).hostname.toLowerCase())
-  } catch (error) {
-    passedOver(error)
-    return false
-  }
+  const opening = lettersAndDigits(chunk).split(' ').slice(0, OPENING_WORDS).join(' ')
+  return opening !== '' && lettersAndDigits(request.postData() ?? '').includes(opening)
 }
 
 export async function paraphraseChunk(
   page: Page,
   chunk: string,
-  targetOrigin: string,
   rewriteTimeoutMs: number,
   signal: AbortSignal,
 ): Promise<ParaphraseReply> {
@@ -279,10 +272,10 @@ export async function paraphraseChunk(
   let connectionLost = false
   const onResponse = (res: HTTPResponse): void => {
     const status = res.status()
-    if ((status === 403 || status === 429 || status >= 500) && carriesTheRewrite(res.request(), targetOrigin)) httpRefused = true
+    if ((status === 403 || status === 429 || status >= 500) && carriesThePart(res.request(), chunk)) httpRefused = true
   }
   const onFailed = (req: HTTPRequest): void => {
-    if (carriesTheRewrite(req, targetOrigin) && isConnectionError(req.failure()?.errorText ?? '')) connectionLost = true
+    if (carriesThePart(req, chunk) && isConnectionError(req.failure()?.errorText ?? '')) connectionLost = true
   }
   page.on('response', onResponse)
   page.on('requestfailed', onFailed)
