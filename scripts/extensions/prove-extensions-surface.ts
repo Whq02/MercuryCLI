@@ -707,34 +707,58 @@ drives.push({
 
 const PARAPHRASE_ABOUT = bundledMetadata.paraphrase!.manifest.description
 
-function paneUnderList(lines: string[]): string {
+function paneBox(lines: string[]): { top: number; rows: string[] } {
   const top = lines.findIndex(line => line.indexOf('╭') > 0)
-  if (top < 0) return ''
+  if (top < 0) return { top: -1, rows: [] }
   const left = lines[top]!.indexOf('╭')
   const right = lines[top]!.indexOf('╮', left)
-  const inside: string[] = []
+  const rows: string[] = []
   for (const line of lines.slice(top + 1)) {
     if (line[left] === '╰') break
-    inside.push(line.slice(left + 1, right))
+    rows.push(line.slice(left + 1, right))
   }
-  return inside.join(' ').replace(/\s+/g, ' ')
+  return { top, rows }
 }
 
-drives.push({
-  id: 'paraphrase-pane-80x30',
-  cols: 80,
-  rows: 30,
-  freshHome: true,
-  sends: [...openBoard, g(FRESH_INSTALLED, DOWN.repeat(BUNDLED_NAMES.length - 1))],
-  ready: '▸ ○ off       paraphrase',
-  assert: (_text, lines) => {
-    const id = 'paraphrase-pane-80x30'
-    const pane = paneUnderList(lines).trim()
-    const fix = 'ExtensionSidePane in src/screen/extensions/board/SidePanes.tsx prints the description whole, and NavigablePanes in src/screen/widgets/NavigablePanes.tsx gives the pane under the list the rows its description lacks (sideInfoLack)'
-    check(`${id}: the pane under the list holds paraphrase's manifest description word for word`, pane.includes(PARAPHRASE_ABOUT), pane, fix)
-    check(`${id}: and every line from its title to its switch line`, pane.startsWith('paraphrase 1.0.0 ') && pane.endsWith(' switch off'), pane, fix)
-  },
-})
+function paneUnderList(lines: string[]): string {
+  return paneBox(lines).rows.join(' ').replace(/\s+/g, ' ')
+}
+
+function aboutHangs(rows: string[]): boolean {
+  const at = rows.findIndex(row => /^\s*about\s/.test(row))
+  if (at < 0) return false
+  const column = rows[at]!.indexOf(PARAPHRASE_ABOUT.split(' ')[0]!)
+  const later = rows.slice(at + 1).filter(row => row.trim() !== '' && PARAPHRASE_ABOUT.includes(row.trim()))
+  return column > 0 && later.length > 0 && later.every(row => row.search(/\S/) === column)
+}
+
+for (const [cols, rows] of [
+  [80, 30],
+  [100, 30],
+  [120, 40],
+] as const) {
+  const id = `paraphrase-pane-${cols}x${rows}`
+  drives.push({
+    id,
+    cols,
+    rows,
+    freshHome: true,
+    sends: [...openBoard, g(FRESH_INSTALLED, DOWN.repeat(BUNDLED_NAMES.length - 1))],
+    ready: '▸ ○ off       paraphrase',
+    assert: (_text, lines) => {
+      const box = paneBox(lines)
+      const pane = paneUnderList(lines).trim()
+      const fix = 'ExtensionSidePane in src/screen/extensions/board/SidePanes.tsx prints the description whole under its key, and NavigablePanes in src/screen/widgets/NavigablePanes.tsx gives the pane under the list the frame\'s spare rows before any row of the list (sideInfoLack)'
+      check(`${id}: the side pane holds paraphrase's manifest description word for word`, pane.includes(PARAPHRASE_ABOUT), pane, fix)
+      check(`${id}: and every line from its title to its switch line`, pane.startsWith('paraphrase 1.0.0 ') && pane.endsWith(' switch off'), pane, fix)
+      check(`${id}: the description's later lines start under its first line's text`, aboutHangs(box.rows), box.rows.join(' | '), fix)
+      if (cols < 120) {
+        const listPart = lines.slice(0, box.top)
+        check(`${id}: the list above the pane keeps every row in view`, BUNDLED_NAMES.every(name => listPart.some(line => line.includes(name))) && !listPart.some(line => line.includes('↑')), listPart.join(' | '), fix)
+      }
+    },
+  })
+}
 
 const FILMCRAFT_ABOUT = bundledMetadata.filmcraft!.manifest.description
 const flatGrid = (text: string): string => text.replace(/[│╭╮╰╯─]/g, ' ').replace(/\s+/g, ' ')

@@ -10,8 +10,10 @@ import { age, plainRowText, sourceStateWord, switchWords, trustWord } from '../r
 
 type PaneLine = { k: string; v: string; tone?: string; wrap?: boolean }
 
+const PANE_KEY_WIDTH = 10
+
 function paneKey(k: string): string {
-  return (k + '          ').slice(0, 10)
+  return k.padEnd(PANE_KEY_WIDTH).slice(0, PANE_KEY_WIDTH)
 }
 
 function extensionPaneLines(entry: RosterEntry, health: Health | null, tokens: MercuryThemeTokens): PaneLine[] {
@@ -46,7 +48,7 @@ function extensionPaneLines(entry: RosterEntry, health: Health | null, tokens: M
 }
 
 export function extensionSidePaneLack(entry: RosterEntry, health: Health | null, tokens: MercuryThemeTokens, width: number, rows: number): number {
-  const heights = extensionPaneLines(entry, health, tokens).map(l => ({ wrap: l.wrap === true, rows: l.wrap ? wrapText(paneKey(l.k) + l.v, Math.max(1, width), 'wrap').split('\n').length : 1 }))
+  const heights = extensionPaneLines(entry, health, tokens).map(l => ({ wrap: l.wrap === true, rows: l.wrap ? wrapText(l.v, Math.max(1, width - PANE_KEY_WIDTH), 'wrap').split('\n').length : 1 }))
   const need = heights.reduce((sum, line) => sum + line.rows, 1)
   const about = heights.find(line => line.wrap)?.rows ?? 0
   return Math.min(about, Math.max(0, need - rows))
@@ -59,12 +61,25 @@ export function ExtensionSidePane({ entry, health }: { entry: RosterEntry; healt
       <Text bold color={tokens.accent} wrap="truncate-end">
         {entry.name} {entry.version}
       </Text>
-      {extensionPaneLines(entry, health, tokens).map((l, i) => (
-        <Text key={i} wrap={l.wrap ? 'wrap' : 'truncate-end'}>
-          <Text color={tokens.textMuted}>{paneKey(l.k)}</Text>
-          <Text color={l.tone ?? tokens.textPrimary}>{l.v}</Text>
-        </Text>
-      ))}
+      {extensionPaneLines(entry, health, tokens).map((l, i) =>
+        l.wrap ? (
+          <Box key={i}>
+            <Box width={PANE_KEY_WIDTH} flexShrink={0}>
+              <Text color={tokens.textMuted}>{l.k}</Text>
+            </Box>
+            <Box flexGrow={1}>
+              <Text color={l.tone ?? tokens.textPrimary} wrap="wrap">
+                {l.v}
+              </Text>
+            </Box>
+          </Box>
+        ) : (
+          <Text key={i} wrap="truncate-end">
+            <Text color={tokens.textMuted}>{paneKey(l.k)}</Text>
+            <Text color={l.tone ?? tokens.textPrimary}>{l.v}</Text>
+          </Text>
+        ),
+      )}
     </Box>
   )
 }
