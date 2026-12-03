@@ -16,7 +16,10 @@ Run `/copyedit`. The panel shows this machine's memory and how much of it a
 model can use, whether Copyedit is on, and the engines as rows. Each row gives
 the file's size on disk, the memory it needs once loaded, whether it fits this
 machine, and whether the file is downloaded, in the Bank but not yet checked,
-or not downloaded. One row is marked as the best fit.
+or not downloaded. One row is marked as the best fit. When the row under the
+cursor fits this machine but needs more memory than is free right now, the
+line under it says what the engine needs and what is free now, read the way
+the engine's start reads it.
 
 Use the arrow keys and Enter. Enter on a row picks it:
 

@@ -82,6 +82,11 @@ export function copyeditCard(facts: CopyeditFacts, row: CopyeditRowFacts): strin
   return facts.on === row.row.id ? "this session's engine" : '↵ turns Copyedit on with this engine'
 }
 
+export function copyeditMemoryHint(facts: CopyeditFacts, row: CopyeditRowFacts): string | undefined {
+  if (!row.fit.fits || facts.on === row.row.id || facts.available === undefined || facts.available >= row.fit.neededBytes) return undefined
+  return `needs ${gibWords(row.fit.neededBytes)} free and ${gibWords(facts.available)} is free now: close other apps before a rewrite`
+}
+
 export function copyeditAskWords(facts: CopyeditFacts, row: CopyeditRowFacts): string {
   const what = `${row.row.label}, ${bytesWords(row.row.bytes)}, to ${copyeditFolder(row)}`
   return facts.disconnected === undefined ? `Download ${what}?` : `The Bank at ${facts.disconnected} is not connected: download ${what} instead?`
