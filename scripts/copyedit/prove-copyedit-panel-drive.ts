@@ -21,6 +21,8 @@ if (!existsSync(dist) || !nodeBin) {
 }
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 const { COPYEDIT_ROWS } = await import('../../src/tools/copyedit/engines/table.ts')
+const { copyeditFit, readCopyeditMachine } = await import('../../src/tools/copyedit/engines/local/fit.ts')
+const machine = await readCopyeditMachine()
 
 const COLS = 120
 const ROWS = 40
@@ -126,6 +128,7 @@ const before = (step: number): string => (walked.find(record => record.step === 
 const flat = (screen: string): string => screen.replace(/[│╭╮╰╯─]/g, ' ').replace(/\s+/g, ' ')
 const joined = (screen: string): string => screen.replace(/[│╭╮╰╯─\s]/g, '')
 check('every step of the drive found the screen it waits for', walked.length === STEPS.length, `${walked.length} of ${STEPS.length} steps ran: ${said.slice(-1500)}`)
+check('each row the drive presses Enter on fits this machine, so its Enter reaches the check or the question', [ready, unchecked, absent].every(candidate => copyeditFit(candidate, machine).fits), [ready, unchecked, absent].map(candidate => copyeditFit(candidate, machine).sentence).join(' | '))
 
 const opened = flat(before(3))
 const lineOf = (screen: string, label: string): string => screen.split('\n').find(line => line.includes(`${label} `)) ?? ''
