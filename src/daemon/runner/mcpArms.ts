@@ -7,8 +7,7 @@ import type { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import type { RunnerPorts } from './runnerPorts.js'
 import { mcpToolsUnlistedAnswer, mcpToolsAnswerOf } from '../../integrations/mcp/toolsAnswer.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
-import { clearToolRosterLatches, clearToolRosterRestore, heldToolsAtLastPlan } from '../../models/roads/toolEconomy.js'
-import { declareLawfulPrefixChange } from '../../models/roads/lawfulPrefixChange.js'
+import { declareRosterChange, heldToolsAtLastPlan } from '../../models/roads/toolEconomy.js'
 import { getAllBaseTools } from '../../tools/kit/toolList.js'
 import { processMainOwner } from '../../engine/run-owner/resolveOwner.js'
 import { filterToolsByServer } from '../../integrations/mcp/utils.js'
@@ -169,10 +168,7 @@ export function reloadSessionExtensions(ports: RunnerPorts): Promise<void> {
     }
     const serversAfter = Object.keys(getExtensionMcpServers())
     if (getAllBaseTools().map(tool => tool.name).join('\n') !== toolsBefore || serversAfter.join('\n') !== serversBefore.join('\n')) {
-      const owner = String(processMainOwner())
-      clearToolRosterLatches(owner)
-      clearToolRosterRestore()
-      declareLawfulPrefixChange(owner, 'an extension was switched on or off in this session')
+      declareRosterChange(String(processMainOwner()), 'an extension was switched on or off in this session')
     }
     await dialMcpServers(ports, {
       connect: serversAfter.filter(name => !serversBefore.includes(name) && isMcpCatalogueMember(name)),
