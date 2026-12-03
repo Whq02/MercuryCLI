@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { bundledPayloads } from '../../src/integrations/extensions/bundled/content.generated.ts'
+import { bundledMetadata, bundledPayloads } from '../../src/integrations/extensions/bundled/content.generated.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const BUNDLED_NAMES = Object.keys(bundledPayloads).sort()
@@ -482,6 +482,7 @@ for (const [cols, rows] of [
     assert: text => {
       const id = `extension-view-${sz}`
       has(id, text, 'review-tools 1.2.0')
+      has(id, text, String(REVIEW_12.description))
       has(id, text, '● on')
       has(id, text, 'hooks')
       has(id, text, 'tool.after')
@@ -701,6 +702,37 @@ drives.push({
     has(id, text, 'keybindings.json')
     hasNot(id, text, '◐ reload', 'the declined action never fires on its default')
     hasNot(id, text, 'space off', 'a declined action is never advertised')
+  },
+})
+
+const PARAPHRASE_ABOUT = bundledMetadata.paraphrase!.manifest.description
+
+function paneUnderList(lines: string[]): string {
+  const top = lines.findIndex(line => line.indexOf('╭') > 0)
+  if (top < 0) return ''
+  const left = lines[top]!.indexOf('╭')
+  const right = lines[top]!.indexOf('╮', left)
+  const inside: string[] = []
+  for (const line of lines.slice(top + 1)) {
+    if (line[left] === '╰') break
+    inside.push(line.slice(left + 1, right))
+  }
+  return inside.join(' ').replace(/\s+/g, ' ')
+}
+
+drives.push({
+  id: 'paraphrase-pane-80x30',
+  cols: 80,
+  rows: 30,
+  freshHome: true,
+  sends: [...openBoard, g(FRESH_INSTALLED, DOWN.repeat(BUNDLED_NAMES.length - 1))],
+  ready: '▸ ○ off       paraphrase',
+  assert: (_text, lines) => {
+    const id = 'paraphrase-pane-80x30'
+    const pane = paneUnderList(lines).trim()
+    const fix = 'ExtensionSidePane in src/screen/extensions/board/SidePanes.tsx prints the description whole, and NavigablePanes in src/screen/widgets/NavigablePanes.tsx gives the pane under the list the rows it lacks (sideInfoRows)'
+    check(`${id}: the pane under the list holds paraphrase's manifest description word for word`, pane.includes(PARAPHRASE_ABOUT), pane, fix)
+    check(`${id}: and every line from its title to its switch line`, pane.startsWith('paraphrase 1.0.0 ') && pane.endsWith(' switch off'), pane, fix)
   },
 })
 

@@ -224,6 +224,13 @@ export function ExtensionView({
                       : `${entry.label}${entry.source?.where ? ` · ${entry.source.where}` : ''}${entry.record?.commit ? ` · commit ${entry.record.commit.slice(0, 7)}` : ''}${entry.record ? ` · installed ${entry.record.installedAt.slice(0, 10)}` : ''}`}
               </Text>
             </Fact>
+            {entry.manifest?.description ? (
+              <Fact k="about" wrap>
+                <Text color={tokens.textPrimary} wrap="wrap">
+                  {entry.manifest.description}
+                </Text>
+              </Fact>
+            ) : null}
             <Fact k="approved">
               {entry.record?.approval ? (
                 <Text color={tokens.textPrimary}>
@@ -335,10 +342,10 @@ function shortRoot(line: string, root: string | null): string {
   return root ? line.split(root).join('<root>') : line
 }
 
-function Fact({ k, children }: { k: string; children: React.ReactNode }): React.ReactNode {
+function Fact({ k, children, wrap = false }: { k: string; children: React.ReactNode; wrap?: boolean }): React.ReactNode {
   const tokens = useMercuryTokens()
   return (
-    <Box height={1} overflow="hidden">
+    <Box height={wrap ? undefined : 1} overflow="hidden">
       <Box width={11} flexShrink={0}>
         <Text color={tokens.textMuted}>{k}</Text>
       </Box>

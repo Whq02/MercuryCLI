@@ -248,6 +248,7 @@ export function NavigablePanes<Row>({
   maxContentWidth,
   headerRight,
   sideInfo,
+  sideInfoRows,
   detailTitle,
   composerSlot,
   onTypeToCompose,
@@ -488,12 +489,17 @@ export function NavigablePanes<Row>({
     const next = computeGeometry(geo.measuredFooterRows)
     geo = next.measuredFooterRows !== geo.measuredFooterRows ? computeGeometry(next.measuredFooterRows) : next
   }
-  const { viewportBudget, listHeight, slackRows, footerTailText, footerText, measuredFooterRows } = geo
+  const { viewportBudget, slackRows, footerTailText, footerText, measuredFooterRows } = geo
   const splitDetailHeight = detailBaseRows + slackRows
-  const idleSlack =
+  const idleRows =
     !detailVisible && (layout === 'fold' || layout === 'inline') && !!sideInfo
-      ? Math.max(0, viewportBudget - listHeight - 3)
+      ? Math.max(0, viewportBudget - geo.listHeight - 3)
       : 0
+  const sideInfoLack =
+    idleRows >= 6 && selectedRow && sideInfoRows ? Math.max(0, sideInfoRows(selectedRow, innerWidth - 4) - (idleRows - 2)) : 0
+  const listGives = Math.min(sideInfoLack, Math.max(0, geo.listHeight - 1))
+  const listHeight = geo.listHeight - listGives
+  const idleSlack = idleRows + listGives
 
   const N = sectionRows.length
   const winSpan = listHeight + 2 * ROW_OVERSCAN
