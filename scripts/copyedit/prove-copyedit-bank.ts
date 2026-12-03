@@ -12,10 +12,11 @@ const PROFILE = join(import.meta.dir, 'fixtures', 'profile.ts')
 type Step = { op: string; row: string; in?: string; fail?: string }
 type Place = { folder: string; state: string }
 type Installed = { ok: boolean; downloads: number; said?: string[]; words?: string }
-const inProfile = (profile: string, steps: Step[]): unknown[] => {
+const inProfile = (profile: string, steps: Step[], homeDir = home): unknown[] => {
   const config = join(proofHome, profile)
   mkdirSync(config, { recursive: true })
-  const ran = spawnSync(process.execPath, [PROFILE, JSON.stringify(steps)], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, MERCURY_CONFIG_DIR: config, MERCURY_LOCAL_PROBE_TARGETS: 'none' } })
+  mkdirSync(homeDir, { recursive: true })
+  const ran = spawnSync(process.execPath, [PROFILE, JSON.stringify(steps)], { encoding: 'utf8', env: { ...process.env, HOME: homeDir, USERPROFILE: homeDir, MERCURY_CONFIG_DIR: config, MERCURY_LOCAL_PROBE_TARGETS: 'none' } })
   const line = ran.stdout.split('\n').findLast(row => row.startsWith('RESULT '))
   if (ran.status !== 0 || line === undefined) throw new Error(`the profile run failed (${ran.status}): ${ran.stderr.slice(-1200)}${ran.stdout.slice(-400)}`)
   return JSON.parse(line.slice('RESULT '.length)) as unknown[]
@@ -78,6 +79,11 @@ check('picking it refuses and downloads nothing', refused.ok === false && refuse
 check('the refusal is one sentence that says what to do', oneSentence(refused.words ?? '') && /move|remove/i.test(refused.words ?? ''), refused.words)
 check('it names the file', (refused.words ?? '').includes(join('fixture--light', 'gguf', 'light-c.gguf')), refused.words)
 check('it is not ready after', (spoiled[3] as Place).state !== 'ready', JSON.stringify(spoiled[3]))
+
+section('the first download checks the room on the disk before the Bank folder exists')
+const roomless = inProfile('profile-7', [{ op: 'where', row: 'g' }, { op: 'install', row: 'g' }], join(proofHome, 'home-with-no-bank'))
+check('with no Bank folder yet the download would make ~/mercury-model-bank', (roomless[0] as Place).folder === join(proofHome, 'home-with-no-bank', 'mercury-model-bank') && (roomless[0] as Place).state === 'absent', JSON.stringify(roomless[0]))
+check('a file larger than the room on that disk is refused before anything is downloaded', (roomless[1] as Installed).ok === false && (roomless[1] as Installed).downloads === 0 && /free some space/.test((roomless[1] as Installed).words ?? ''), JSON.stringify(roomless[1]))
 
 section('a download that cannot run says what to do')
 const noPython = inProfile('profile-4', [{ op: 'install', row: 'e', fail: 'sh: python3: command not found' }])[0] as Installed

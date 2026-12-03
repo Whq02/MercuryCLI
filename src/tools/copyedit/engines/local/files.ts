@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { bankCandidates, bankFolder, bankFree, bankModelPath, bytesWords, folderBytes, readBankRegistry, sealBank } from '../../../../models/hosting/bank.js'
 import { pullIntoBank } from '../../../../models/hosting/bankPull.js'
 import { parseBankSums } from '../../../../models/hosting/boxBank.js'
@@ -31,6 +31,12 @@ interface CopyeditInstallOptions {
 
 function copyeditBank(): string {
   return bankFolder() ?? join(userHomeDir(), 'mercury-model-bank')
+}
+
+function freeBytesFor(folder: string): number | undefined {
+  let at = folder
+  while (!existsSync(at) && dirname(at) !== at) at = dirname(at)
+  return bankFree(at)
 }
 
 export function disconnectedCopyeditBank(): string | undefined {
@@ -120,7 +126,7 @@ export async function installCopyeditFile(row: CopyeditEngineRow, options: Copye
     }
     return
   }
-  const free = bankFree(place.folder)
+  const free = freeBytesFor(place.folder)
   if (free !== undefined && free < row.bytes) throw new Error(`${row.label} is ${bytesWords(row.bytes)} and ${place.folder} has ${bytesWords(free)} free: free some space, then pick the engine again.`)
   const folder = bankModelPath(place.folder, recipe)
   const before = folderBytes(folder) - folderBytes(join(folder, '.cache'))

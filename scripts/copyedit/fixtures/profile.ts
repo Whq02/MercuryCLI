@@ -24,6 +24,7 @@ const rows = [
   made('d', 'fixture/humanizer', 'humanizer-d.gguf', HUMANIZER_RECIPE),
   made('e', 'fixture/humanizer', 'humanizer-e.gguf', HUMANIZER_RECIPE),
   made('f', 'fixture/humanizer', 'humanizer-f.gguf', HUMANIZER_RECIPE),
+  { ...made('g', 'fixture/humanizer', 'humanizer-g.gguf', HUMANIZER_RECIPE), bytes: 2 ** 52 },
 ]
 const rowOf = (id: string): Row & { data: Buffer } => rows.find(row => row.id === id)!
 let downloads = 0
