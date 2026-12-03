@@ -74,7 +74,8 @@ check('the Copyedit tool is in the roster', tool !== undefined)
 check('it is loaded in full, not deferred behind tool search', tool !== undefined && tool.shouldDefer !== true)
 const lines = tool === undefined ? '' : await tool.prompt({ getToolPermissionContext: async () => getEmptyToolPermissionContext(), tools: roster(), agents: [] })
 for (const [what, pattern] of [
-  ['UI text and user-facing prose only', /user-facing prose/i],
+  ['prose paragraphs of user-facing text are what it is for', /prose paragraphs of user-facing text/i],
+  ['list items, table cells and headings stay as written and are not sent', /leave list items, table cells and headings as written and do not send them/i],
   ['never code, identifiers, commands or a code block', /never[^.]*code[^.]*identifiers[^.]*commands[^.]*code block/i],
   ['when the user asks for less AI, more natural or more human', /less like AI[^.]*natural[^.]*human/i],
   ['offer it once after page copy, otherwise say nothing', /offer[^.]*once[^.]*page copy[^.]*otherwise say nothing/i],
