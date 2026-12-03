@@ -355,6 +355,26 @@ section('W4 the fold-model owner: the source wins only when the seat does not ho
   })
 }
 
+section('W4b a history Amazon Ergo wrote folds on Ergo only while Amazon Bedrock is signed in, never on a variable alone')
+{
+  const ERGO = 'bedrock/global.amazon.ergo-1.0'
+  const { writeStoredBedrockApiKey } = await import('../../src/models/sign-in/account-ledger/providerSecrets.ts')
+  const { resetProviderSnapshotMemo } = await import('../../src/models/roads/modelRegistry.ts')
+  primeWindow(WINDOW)
+  const messages = seed(ERGO) as never
+  process.env.AWS_BEARER_TOKEN_BEDROCK = 'proof-key-bedrock-fold-not-a-real-key'
+  resetProviderSnapshotMemo()
+  const variableAlone = fold(messages, SEATED, { forced: true })
+  check('with only AWS_BEARER_TOKEN_BEDROCK set the seat writes the summary, so nothing is billed to that variable - foldModelFor in src/engine/compaction/autoFold.ts asks namedOnlyFamilies in src/models/roads/providerUsage.ts', variableAlone.source === 'seated' && variableAlone.model === SEATED, JSON.stringify(variableAlone))
+  writeStoredBedrockApiKey('proof-key-bedrock-fold-stored-not-a-real-key')
+  resetProviderSnapshotMemo()
+  const stored = fold(messages, SEATED, { forced: true })
+  writeStoredBedrockApiKey(null)
+  delete process.env.AWS_BEARER_TOKEN_BEDROCK
+  resetProviderSnapshotMemo()
+  check("with a stored key, Bedrock's own sign-in, the history's Ergo writes it, as for any signed-in family", stored.source === 'history' && stored.model === ERGO, JSON.stringify(stored))
+}
+
 section('W5 the notice and the refusal without a measured count keep their shape')
 {
   const bare = { source: 'provider' as const, family: 'openai' as const, shape: 'context-length-exceeded' as const }

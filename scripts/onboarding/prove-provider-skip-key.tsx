@@ -65,7 +65,7 @@ const check = (label: string, cond: boolean, detail = ''): void => {
 }
 const DEAD = 'http://127.0.0.1:9'
 const SCRATCH = mkdtempSync(join(tmpdir(), 'provider-skip-key-'))
-const run = (tag: string, size = '120x40'): Record<string, string> => {
+const run = (tag: string, size = '120x40', extra: Record<string, string> = {}): Record<string, string> => {
   const home = mkdtempSync(join(SCRATCH, `${tag}-home-`))
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -99,6 +99,7 @@ const run = (tag: string, size = '120x40'): Record<string, string> => {
   for (const key of Object.keys(env)) {
     if (/^(ANTHROPIC_AUTH_TOKEN|ANTHROPIC_API_KEY|MERCURY_OAUTH_TOKEN|MERCURY_API_KEY_FILE_DESCRIPTOR|OPENAI_API_KEY|ZAI_API_KEY|OPENROUTER_API_KEY|GOOGLE_API_KEY|GEMINI_API_KEY|MOONSHOT_API_KEY|DEEPSEEK_API_KEY|HF_TOKEN|XAI_API_KEY|MODEL_API_KEY|MERCURY_COMPAT_BASE_URL|MERCURY_LOCAL_BASE_URL|MERCURY_LOCAL_PROBE_TARGETS|CURSOR_TRACE_ID|VSCODE_GIT_ASKPASS_MAIN|__CFBundleIdentifier|VisualStudioVersion|TERMINAL_EMULATOR)$/.test(key)) delete env[key]
   }
+  Object.assign(env, extra)
   const r = spawnSync(process.execPath, ['run', SELF, '--scenario', tag, '--size', size], { encoding: 'utf8', env, timeout: 120_000 })
   rmSync(home, { recursive: true, force: true })
   const start = r.stdout.indexOf('{"theme"')
@@ -139,6 +140,19 @@ console.log('§2b esc on the provider station itself keeps its meaning (backs a 
   check('80x24: esc on the station backs a step (theme paints again)', afterEsc.includes('Choose your theme'), afterEsc.split('\n').slice(0, 3).join(' / '))
 }
 
+
+console.log('§3 a key in a variable other tools read too is no sign-in, so the station stays; every other key counts as in 1.1.2')
+{
+  const variable = run('skip-then-esc', '120x40', { AWS_BEARER_TOKEN_BEDROCK: 'proof-key-bedrock-skip-key-not-a-real-key' })
+  const offered = variable.firstScreen ?? variable.error ?? ''
+  check('with only AWS_BEARER_TOKEN_BEDROCK set the sign-in station is offered (sign in · 2/N) — Onboarding asks namedOnlyFamilies in src/models/roads/providerUsage.ts beside its local-lane rule', /sign in · 2\/\d/.test(offered), offered.split('\n').slice(0, 3).join(' / '))
+  const deepseek = run('skip-then-esc', '120x40', { DEEPSEEK_API_KEY: 'fixture-deepseek-key-for-the-skip' })
+  const skipped = deepseek.firstScreen ?? deepseek.error ?? ''
+  check('with only DEEPSEEK_API_KEY set the walk skips the sign-in station as in 1.1.2', !/sign in · 2\/\d/.test(skipped) && skipped.includes('Guardrails'), skipped.split('\n').slice(0, 3).join(' / '))
+  const openai = run('skip-then-esc', '120x40', { OPENAI_API_KEY: 'fixture-openai-key-for-the-skip' })
+  const kept = openai.firstScreen ?? openai.error ?? ''
+  check('with only OPENAI_API_KEY set the station is offered as in 1.1.2, since that lane is not usable before its model list is read', /sign in · 2\/\d/.test(kept), kept.split('\n').slice(0, 3).join(' / '))
+}
 
 rmSync(SCRATCH, { recursive: true, force: true })
 console.log(failures === 0 ? '\nprove-provider-skip-key: ALL GREEN' : `\nprove-provider-skip-key: ${failures} FAILURE(S)`)

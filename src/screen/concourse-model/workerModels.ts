@@ -24,6 +24,7 @@ export interface WorkerModelEntryV1 {
   effort?: 'high'
   isOperatorDefault?: true
   isNeutralDefault?: true
+  namedOnly?: true
 }
 
 interface WorkerModelRegistryV1 {
@@ -148,6 +149,11 @@ async function readCredentialPresences(): Promise<CredentialReads> {
   return map
 }
 
+async function readNamedOnlyFamilies(): Promise<ReadonlySet<string>> {
+  const { namedOnlyFamilies } = await import('../../models/roads/providerUsage.js')
+  return namedOnlyFamilies()
+}
+
 type CompatCredentialReader = ReturnType<typeof import('../../models/roads/openaicompat/compatAccounts.js').compatCredentialReader>
 type CompatReaderResult =
   | { ok: true; reader: CompatCredentialReader }
@@ -263,6 +269,8 @@ export async function composeWorkerModelRegistry(reads: WorkerRegistryReads = {}
   const { declaredRouteOf } = await import('../../models/roads/routeLaw.js')
   const options = reads.modelOptions !== undefined ? reads.modelOptions() : getModelOptions()
   const credentials = await readCredentialPresences()
+  const namedOnly = await readNamedOnlyFamilies()
+  const namedOnlyMark = (route: string): { namedOnly?: true } => (namedOnly.has(route) ? { namedOnly: true } : {})
   const entries: WorkerModelEntryV1[] = []
   const seen = new Set<string>()
   let operatorDefaultId: string | undefined
@@ -290,7 +298,8 @@ export async function composeWorkerModelRegistry(reads: WorkerRegistryReads = {}
     const displayName = typeof o.label === 'string' && o.label.length > 0 ? o.label : modelId
     const operatorMark = modelId === operatorDefaultId ? ({ isOperatorDefault: true } as const) : {}
     const neutralMark = modelId === neutralDefaultId ? ({ isNeutralDefault: true } as const) : {}
-    const arms = composeArms(modelId, credentials, declaredRouteOf(modelId) ?? 'unrecognised')
+    const route = declaredRouteOf(modelId) ?? 'unrecognised'
+    const arms = composeArms(modelId, credentials, route)
     entries.push({
       modelId,
       displayName,
@@ -298,11 +307,14 @@ export async function composeWorkerModelRegistry(reads: WorkerRegistryReads = {}
       ...(arms.session.availability === 'available' ? ({ effort: 'high' } as const) : {}),
       ...operatorMark,
       ...neutralMark,
+      ...namedOnlyMark(route),
     })
   }
   if (neutralDefaultId !== undefined && !seen.has(neutralDefaultId)) {
-    const arms = composeArms(neutralDefaultId, credentials, declaredRouteOf(neutralDefaultId) ?? 'unrecognised')
+    const route = declaredRouteOf(neutralDefaultId) ?? 'unrecognised'
+    const arms = composeArms(neutralDefaultId, credentials, route)
     entries.unshift({
+      ...namedOnlyMark(route),
       modelId: neutralDefaultId,
       displayName: neutral?.row ?? neutralDefaultId,
       ...arms,
@@ -313,8 +325,10 @@ export async function composeWorkerModelRegistry(reads: WorkerRegistryReads = {}
     seen.add(neutralDefaultId)
   }
   if (operatorDefaultId !== undefined && !seen.has(operatorDefaultId)) {
-    const arms = composeArms(operatorDefaultId, credentials, declaredRouteOf(operatorDefaultId) ?? 'unrecognised')
+    const route = declaredRouteOf(operatorDefaultId) ?? 'unrecognised'
+    const arms = composeArms(operatorDefaultId, credentials, route)
     entries.unshift({
+      ...namedOnlyMark(route),
       modelId: operatorDefaultId,
       displayName: isChooseAModel(operatorDefaultId) ? CHOOSE_A_MODEL_WORDS : `${operatorDefaultId} · default`,
       ...arms,
@@ -331,7 +345,7 @@ export function defaultWorkerModelId(registry: WorkerModelRegistryV1, arm: Worke
   if (operatorDefault !== undefined) return operatorDefault.modelId
   const neutralDefault = registry.entries.find(e => e.isNeutralDefault === true && e[arm].availability === 'available')
   if (neutralDefault !== undefined) return neutralDefault.modelId
-  const firstAvailable = registry.entries.find(e => e[arm].availability === 'available')
+  const firstAvailable = registry.entries.find(e => e[arm].availability === 'available' && e.namedOnly !== true)
   if (firstAvailable !== undefined) return firstAvailable.modelId
   const operatorRow = registry.entries.find(e => e.isOperatorDefault === true)
   if (operatorRow !== undefined) return operatorRow.modelId
@@ -520,9 +534,8 @@ async function unnamedLaunchNoAccount(
 ): Promise<{ reason: typeof NO_ACCOUNT_REFUSAL; detail: string; action: string } | undefined> {
   try {
     const { computedDefault } = await import('../../models/catalogue/computedDefault.js')
-    const credentials = await readCredentialPresences()
-    const anyCredentialed = [...credentials.values()].some(present => present === true)
-    return noAccountRefusal(refusal, computedDefault().provider ?? undefined, anyCredentialed)
+    const { anyProviderSignedIn } = await import('../../models/roads/providerUsage.js')
+    return noAccountRefusal(refusal, computedDefault().provider ?? undefined, anyProviderSignedIn())
   } catch (error) {
     passedOver(error)
     return undefined
