@@ -3323,6 +3323,7 @@ src/platform/network/mtls.ts	getMTLSAgent	process	module	memoize of process-wide
 src/platform/network/mtls.ts	getMTLSConfig	process	module	memoize of process-wide mTLS cert/key material from env vars, cleared on managedEnv apply
 src/platform/network/mtls.ts	mtlsReadErrors	process	module	process-wide mTLS cert/key read diagnostics cleared on clearMTLSCache (managedEnv apply)
 src/platform/network/mtls.ts	mtlsReportedStartup	process	module	process-wide dedup set for stderr startup mTLS failure lines
+src/platform/network/proxy.ts	LOOPBACK_HOSTS	process	module	load-time data; no local writer
 src/platform/network/proxy.ts	apiDispatcher	process	module	process-wide undici HTTP/1.1 connection pool (resetApiConnectionPool is production retry hook
 src/platform/network/proxy.ts	clearProxyCache	reset-export
 src/platform/network/proxy.ts	globalInterceptorId	process	module	active axios global request interceptor handle replaced in configureGlobalAgents
