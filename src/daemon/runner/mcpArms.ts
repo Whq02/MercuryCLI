@@ -167,13 +167,13 @@ export function reloadSessionExtensions(ports: RunnerPorts): Promise<void> {
       enqueueRow(noticeRow(liveScope(), 'warning', extensionsKeptWords(error)))
       return
     }
-    if (getAllBaseTools().map(tool => tool.name).join('\n') !== toolsBefore) {
+    const serversAfter = Object.keys(getExtensionMcpServers())
+    if (getAllBaseTools().map(tool => tool.name).join('\n') !== toolsBefore || serversAfter.join('\n') !== serversBefore.join('\n')) {
       const owner = String(processMainOwner())
       clearToolRosterLatches(owner)
       clearToolRosterRestore()
       declareLawfulPrefixChange(owner, 'an extension was switched on or off in this session')
     }
-    const serversAfter = Object.keys(getExtensionMcpServers())
     await dialMcpServers(ports, {
       connect: serversAfter.filter(name => !serversBefore.includes(name) && isMcpCatalogueMember(name)),
       disconnect: serversBefore.filter(name => !serversAfter.includes(name)),
