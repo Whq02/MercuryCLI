@@ -45,6 +45,7 @@ const FAULT_WORDS: Record<CopyeditFault, string> = {
   script: 'another alphabet',
   unchanged: 'the draft handed back unchanged',
   unrelated: 'too little of the draft in it',
+  placeholder: "a name's placeholder made up, doubled or lost",
 }
 const SERVICE_PREFIX = 'copyedit-'
 const KEEPER_MARK = 'copyedit-engine'
@@ -275,7 +276,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
           while (kept === undefined && failed.length < TRIES) {
             const answer = await sample(ready, body, signal)
             const text = copyeditPutBack(answer.text, held.kept)
-            const faults = copyeditFaults(draft, text, { ...(examples !== undefined ? { examples } : {}), capped: answer.capped })
+            const faults = copyeditFaults(draft, text, { ...(examples !== undefined ? { examples } : {}), capped: answer.capped, placeholders: { sent: part.text, answer: answer.text } })
             if (faults.length === 0) kept = text
             else failed.push(faults)
           }

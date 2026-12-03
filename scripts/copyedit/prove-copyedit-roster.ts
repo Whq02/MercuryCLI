@@ -109,6 +109,18 @@ check('/copyedit off turns it off and says so', !session.copyeditOn() && typedOf
 const bare = await typed('/copyedit')
 check('bare /copyedit where there is no screen to open answers with the words it takes', !session.copyeditOn() && bare.includes('usage: /copyedit use <engine>|voice <file>|voice off|off|status'), bare)
 
+section('in a run with no screen, /copyedit voice answers like the other typed forms')
+{
+  const { setIsInteractive, getIsNonInteractiveSession } = await import('../../src/boot/process-state/processState.ts')
+  const was = getIsNonInteractiveSession()
+  setIsInteractive(false)
+  const headless = await typed('/copyedit voice')
+  setIsInteractive(!was)
+  check('/copyedit voice is a headless form, not refused as interactive', headless.includes('Copyedit has no voice') && !/interactive in this form/.test(headless), headless)
+  const copyedit = builtinCommands().find(command => command.name === 'copyedit') as { argumentHint?: string } | undefined
+  check('its hint names voice beside use, off and status', copyedit?.argumentHint === '[use <engine>|voice <file>|voice off|off|status]', String(copyedit?.argumentHint))
+}
+
 section('the switch belongs to the session: a second process of the same session finds it on, and off removes its file')
 const { copyeditSwitchOf } = session
 const { getSessionId } = await import('../../src/boot/process-state/processState.ts')
@@ -133,6 +145,9 @@ section('/copyedit voice <file> sets a voice for every session of this user, and
   writeFileSync(join(home, 'not-a-voice.json'), JSON.stringify({ pairs: [{ bland: 'Only a plain version.' }] }))
   const refusedVoice = await runCopyeditVerb('voice not-a-voice.json')
   check('a file whose pair lacks the person\'s own words is refused with the shape a voice takes, and the set voice stays', refusedVoice.includes(`pair 1 of ${toTildePath(join(home, 'not-a-voice.json'))} does not hold "bland" and one more field`) && /A voice file is JSON with a "pairs" list/.test(refusedVoice) && getGlobalConfig().copyeditVoice === voiceFile, refusedVoice)
+  writeFileSync(join(home, 'broken-voice.json'), '{"pairs": [\n  {"bland": "the secret plan", "words": "mine"}\n  {"bland": "b", "words": "c"}\n]}')
+  const broken = await runCopyeditVerb(`voice ${join(home, 'broken-voice.json')}`)
+  check('a file that does not parse is refused with where it fails, and none of its text', broken.includes(`${toTildePath(join(home, 'broken-voice.json'))} is not valid JSON at line 3, column 3`) && !broken.includes('secret') && getGlobalConfig().copyeditVoice === voiceFile, broken)
   const missingVoice = await runCopyeditVerb(`voice ${join(home, 'nowhere.json')}`)
   check('a file that does not exist is refused', missingVoice.includes(`${toTildePath(join(home, 'nowhere.json'))} does not exist`), missingVoice)
   const cleared = await runCopyeditVerb('voice off')

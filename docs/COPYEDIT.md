@@ -32,9 +32,11 @@ Picking an engine turns Copyedit on for this session. The **Off** row turns it
 off. Escape leaves everything as it was. The engine you picked is remembered:
 the panel opens on it the next time, in any session.
 
-The typed forms do the same without the panel: `/copyedit use <engine>`,
-`/copyedit off` and `/copyedit status`, and `/copyedit voice` sets a voice
-(below). They also work in a run with no screen.
+The typed forms work without the panel, in a session or a run with no screen.
+`/copyedit use <engine>` turns on an engine whose file is downloaded, or checks
+a file in the Bank first; it does not download, and it does not change the
+engine the panel remembers. `/copyedit off` and `/copyedit status` do what they
+say, and `/copyedit voice` sets a voice (below).
 
 ## The engines
 
@@ -136,15 +138,19 @@ returned; a try that fails a check is never handed back. A try fails when:
   instruction written back, an example or text about something else: fewer
   than four in ten of the draft's words of three letters or more, other than
   words like "the" or "with";
+- it holds a placeholder the draft's names do not, holds one twice or lacks
+  one; names in another order are no fault;
 - with a voice, it shares a run of five words with the voice's examples that
   the draft does not have.
 
 When all four tries fail, the piece comes back as written, and the line beside
 it names the checks that failed and in how many tries.
 
-The names, links and code spans of the draft never reach the engine: each goes
-as a numbered placeholder such as `{1}` and is put back where the engine leaves
-it. A draft that already holds a number in braces goes as written. A piece
+The names, links and code spans of the draft go to the engine only as numbered
+placeholders such as `{1}`, put back where the engine leaves them. A
+capitalised word that opens a sentence and appears nowhere else may be an
+ordinary word, so it goes as written; if a try changes it, the line beside the
+result names it. A draft that already holds a number in braces goes as written. A piece
 that is 80% or more names, links and code is not sent at all: it comes back as
 written, and the line beside it says so in place of the check.
 
