@@ -377,6 +377,10 @@
         },
         "organisation": {
           "type": "string"
+        },
+        "googleSignInAtOwnRisk": {
+          "description": "True turns on Sign in with Google, at your own risk: Google's terms do not permit a third-party tool to use it; off by default, and honoured from your own settings.json and a project's settings.local.json only",
+          "type": "boolean"
         }
       },
       "additionalProperties": {}
