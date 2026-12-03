@@ -643,6 +643,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "mercury_boundary"
+version = "0.1.0"
+dependencies = [
+ "mercury_boundary_macros",
+ "napi",
+ "napi-derive",
+]
+
+[[package]]
+name = "mercury_boundary_macros"
+version = "0.1.0"
+
+[[package]]
 name = "mercury_desktop"
 version = "0.1.0"
 dependencies = [
@@ -665,6 +678,16 @@ dependencies = [
  "napi",
  "napi-build",
  "napi-derive",
+]
+
+[[package]]
+name = "mercury_native"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "mercury_boundary",
+ "napi",
+ "napi-build",
 ]
 
 [[package]]
