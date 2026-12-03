@@ -3,6 +3,7 @@ import { lazySchema } from '../../../../platform/primitives/lazySchema.js'
 import { buildTool } from '../../../../tools/kit/tool.js'
 import { renderToolResultMessage, renderToolUseMessage } from '../../../../tools/mcp/rows.js'
 import { activeFor, hasActiveSet } from '../../active.js'
+import { bundledMetadata } from '../content.generated.js'
 import type { ParaphraseEngineOptions, ParaphraseStatusResult } from './runtime/engine.js'
 
 const PARAPHRASE_DESCRIPTION =
@@ -42,8 +43,9 @@ function fenceFor(text: string): string {
 
 export function paraphraseExtensionOn(): boolean {
   if (!hasActiveSet()) return false
+  const shipped = bundledMetadata.paraphrase?.contributionsHash
   return activeFor('skills').some(
-    ext => ext.entry.id === 'paraphrase@mercury' && ext.entry.home === 'bundled',
+    ext => ext.entry.id === 'paraphrase@mercury' && ext.entry.home === 'bundled' && shipped !== undefined && ext.entry.contributionsHash === shipped,
   )
 }
 

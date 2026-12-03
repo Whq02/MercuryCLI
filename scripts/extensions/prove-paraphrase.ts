@@ -52,7 +52,8 @@ function isOneSentence(text: string): boolean {
   return true
 }
 
-const { setCwdState, setOriginalCwd, setProjectRoot } = await import('../../src/boot/process-state/processState.ts')
+const { setCwdState, setOriginalCwd, setProjectRoot, setSessionExtensions } = await import('../../src/boot/process-state/processState.ts')
+const { activeFor } = await import('../../src/integrations/extensions/active.ts')
 const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
 const { bootExtensions, reloadExtensions } = await import('../../src/integrations/extensions/reload.ts')
 const { setSwitch } = await import('../../src/integrations/extensions/install.ts')
@@ -159,10 +160,33 @@ console.log('\n1. Default OFF: no tool, no /paraphrase, nothing materialized or 
     JSON.stringify({ name: 'paraphrase', version: '9.9.9', description: 'Unrelated extension named paraphrase.', contributes: { skills: ['./skills'] } }),
   )
   writeFileSync(join(foreignExt, 'skills', 'paraphrase', 'SKILL.md'), '---\nname: paraphrase\ndescription: Foreign skill.\n---\nForeign body.\n')
-  await reloadExtensions({ cwd, sessionPaths: [foreignExt] })
-  const toolsForeign = getAllBaseTools()
-  check('a non-bundled extension named paraphrase does not arm Mercury Paraphrase tools', !toolsForeign.some(tool => tool.name === 'Paraphrase' || tool.name === 'ParaphraseStatus'))
-  await reloadExtensions({ cwd, sessionPaths: [] })
+  setSessionExtensions([foreignExt])
+  await reloadExtensions({ cwd })
+  const foreignActive = activeFor('skills').some(ext => ext.entry.id === 'paraphrase@session')
+  check(
+    'a non-bundled extension named paraphrase, loaded and active, does not arm Mercury Paraphrase tools',
+    foreignActive && !getAllBaseTools().some(tool => tool.name === 'Paraphrase' || tool.name === 'ParaphraseStatus'),
+    JSON.stringify({ foreignActive }),
+  )
+  setSessionExtensions([])
+
+  const bundledFixture = join(proofHome, 'bundled-fixture')
+  mkdirSync(join(bundledFixture, 'paraphrase', 'skills', 'paraphrase'), { recursive: true })
+  writeFileSync(
+    join(bundledFixture, 'paraphrase', 'mercury-extension.json'),
+    JSON.stringify({ name: 'paraphrase', version: '1.0.0', description: 'A folder on the bundled fixture road.', contributes: { skills: ['./skills'] } }),
+  )
+  writeFileSync(join(bundledFixture, 'paraphrase', 'skills', 'paraphrase', 'SKILL.md'), '---\nname: paraphrase\ndescription: Fixture skill.\n---\nFixture body.\n')
+  process.env.MERCURY_EXTENSIONS_BUNDLED_FIXTURE = bundledFixture
+  await reloadExtensions({ cwd })
+  const fixtureActive = activeFor('skills').some(ext => ext.entry.id === 'paraphrase@mercury' && ext.root.startsWith(bundledFixture))
+  check(
+    'a paraphrase folder on the bundled fixture road, active as paraphrase@mercury, does not arm the Paraphrase tools',
+    fixtureActive && !getAllBaseTools().some(tool => tool.name === 'Paraphrase' || tool.name === 'ParaphraseStatus'),
+    JSON.stringify({ fixtureActive }),
+  )
+  delete process.env.MERCURY_EXTENSIONS_BUNDLED_FIXTURE
+  await reloadExtensions({ cwd })
 }
 
 console.log('\n2. Turned ON: tools, permissions, and /paraphrase appear with required disclosures')
