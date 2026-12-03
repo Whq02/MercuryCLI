@@ -48,6 +48,7 @@ export function openCompatEvents(
     ...(ctx.deferral !== undefined ? { deferral: ctx.deferral } : {}),
   }
   if (profile.lane === 'local') {
+    streamOptions.localRoad = true
     const law = localStreamLawFor({ wireModel: request.model, cold: streamOptions.firstByte!.cold, promptTokens: streamOptions.firstByte!.promptTokens })
     if (law !== undefined) streamOptions.local = law
   }
