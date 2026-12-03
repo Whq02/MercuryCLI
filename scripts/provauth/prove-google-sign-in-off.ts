@@ -352,6 +352,7 @@ try {
   const ownTokens = await accounts.currentGeminiTokens()
   const ownRefresh = hits.slice(ownStart).find(hit => hit.fixture === 'google' && hit.form?.grant_type === 'refresh_token')
   check('↵ on the own client\'s row makes it the preferred source, and it refreshes under its own client id', j(ownPick.results.map(result => (result as { ok: boolean }).ok)) === j([true]) && accounts.readPreferredGeminiSource() === 'oauth' && ownAccount?.kind === 'oauth' && ownTokens?.accessToken.startsWith('ya29.fixture-') === true && ownRefresh?.form?.client_id === 'own-client.apps.googleusercontent.com' && ownRefresh.form.refresh_token === '1//own-refresh' && planHits(ownStart).length === 0, `${j(ownPick.results)} · ${j(ownAccount)} · ${where(hits.slice(ownStart))}`)
+  writeFileSync(AUTH_FILE, STORED_BYTES, { mode: 0o600 })
   const keyPick = await card([KEY.down])
   const keyStart = hits.length
   const keyTurn = await turn('gemini-2.5-flash')
@@ -360,6 +361,36 @@ try {
   const onlyPlanStart = hits.length
   const onlyPlan = await turn('google/claude-sonnet-4-6')
   check('beside the key, a model only the Google sign-in reaches is refused with the message before any request', onlyPlan.refused[0] === REFUSED && hits.length === onlyPlanStart, `${j(onlyPlan)} · ${where(hits.slice(onlyPlanStart))}`)
+
+  console.log('── with the setting turned on, ↵ on the sign-in\'s row puts the stored sign-in back ──')
+  settingsAt({ user: ON })
+  const backStart = hits.length
+  const openedBefore = opened.length
+  const backPick = await card()
+  const backBytes = readFileSync(AUTH_FILE, 'utf8')
+  const backTurn = await turn('gemini-4-argon')
+  const backRefresh = hits.slice(backStart).find(hit => hit.fixture === 'google' && hit.form?.grant_type === 'refresh_token')
+  check('↵ on the sign-in\'s row makes it active with no new sign-in: no browser, no code exchange, the file byte for byte as stored, and a turn rides the stored sign-in', j(backPick.results.map(result => (result as { ok: boolean }).ok)) === j([true]) && opened.length === openedBefore && !hits.slice(backStart).some(hit => hit.form?.grant_type === 'authorization_code') && backBytes === STORED_BYTES && backTurn.answered.join('').includes('OK from the plan fixture') && backRefresh?.form?.client_id === contract.ANTIGRAVITY_OAUTH_CLIENT_ID && backRefresh.form.refresh_token === '1//stored-plan-refresh', `${j(backPick.results)} · opened ${j(opened.slice(openedBefore))} · file ${backBytes === STORED_BYTES ? 'as stored' : backBytes} · ${j(backTurn)} · ${where(hits.slice(backStart))}`)
+
+  console.log('── a sign-in whose refresh Google refused is passed over, the setting off or on, as in 1.1.2 ──')
+  settingsAt({})
+  writeFileSync(AUTH_FILE, `${JSON.stringify({ version: 1, plan: { ...STORED_PLAN, tokens: { ...STORED_PLAN.tokens, refreshToken: '' } }, preferredSource: 'plan' }, null, 2)}\n`, { mode: 0o600 })
+  await catalogue.refreshGeminiCatalogue('api-key', { force: true })
+  const deadStart = hits.length
+  const deadTurn = await turn('gemini-2.5-flash')
+  const deadGenerate = hits.slice(deadStart).find(hit => hit.fixture === 'api' && hit.path.startsWith('/models/gemini-2.5-flash:streamGenerateContent'))
+  check('with the setting off and a refused sign-in preferred, GEMINI_API_KEY answers the turn and nothing reaches the sign-in\'s fixture', accounts.resolveGeminiAccount()?.kind === 'api-key' && deadTurn.answered.join('').includes('OK from the key fixture') && deadGenerate?.headers['x-goog-api-key'] === process.env.GEMINI_API_KEY && planHits(deadStart).length === 0, `${j(accounts.resolveGeminiAccount())} · ${j(deadTurn)} · ${where(hits.slice(deadStart))}`)
+  const deadSlot = slots.deriveFamilySlotGroups().flatMap(group => group.slots).find(slot => slot.id === 'gemini:plan')
+  check('/accounts keeps the refused sign-in as an expired slot, as in 1.1.2', deadSlot?.expired === true && deadSlot.stateNote === 'sign-in expired — /logins gemini signs in again', j(deadSlot))
+  const deadSaid = await surfaces()
+  const deadFile = readFileSync(AUTH_FILE, 'utf8')
+  rmSync(AUTH_FILE)
+  const keyAlone = await surfaces()
+  writeFileSync(AUTH_FILE, deadFile, { mode: 0o600 })
+  check('the picker, /usage, health, mercury models and the default choice say what they say with the key alone, not the message', j(deadSaid) === j(keyAlone) && !Object.values(deadSaid).includes(WORDS), `${j(deadSaid)} · with the key alone ${j(keyAlone)}`)
+  settingsAt({ user: ON })
+  check('with the setting on it is passed over as before', accounts.resolveGeminiAccount()?.kind === 'api-key', j(accounts.resolveGeminiAccount()))
+  settingsAt({})
   delete process.env.GEMINI_API_KEY
 } finally {
   check('the tripwire: no request went to a Google host', tripped.length === 0, tripped.join(' | '))
