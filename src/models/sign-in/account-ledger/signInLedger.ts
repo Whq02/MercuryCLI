@@ -6,6 +6,7 @@ import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { getAuthConfigHomeDir } from '../../../platform/environment/envUtils.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
+import { familyHasSharedVariable } from '../credentials/credentialEnvSpellings.js'
 import { startMicrotask } from '../../../platform/async/timers.js'
 
 export const SIGN_IN_LEDGER_FILE = '.sign-ins.json'
@@ -161,7 +162,7 @@ function stampIn(file: SignInLedgerFile | null, name: string): number {
 export function recordSignOut(families: readonly string[], io?: SignInLedgerIo): boolean {
   const existing = readFile(io)
   const records = readSignInLedger(io)
-  const withdrawn = families.flatMap(family => normaliseFamily(family) ?? []).filter(name => records[name]?.kind === 'operator-switch' && records[name].at !== stampIn(existing, name))
+  const withdrawn = families.flatMap(family => normaliseFamily(family) ?? []).filter(name => familyHasSharedVariable(name) && records[name]?.kind === 'operator-switch' && records[name].at !== stampIn(existing, name))
   if (withdrawn.length === 0) return false
   try {
     const signOuts: Record<string, unknown> = { ...stampsOf(existing), ...Object.fromEntries(withdrawn.map(name => [name, records[name]!.at])) }

@@ -11,6 +11,7 @@ import { tensorFoldShortName } from '../../models/tensorfold/starting.js'
 import { canonicalWorkspaceId } from './admission.js'
 import { readSessionWorkers } from './store.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { describeSignInRead } from '../session-seat/signInView.js'
 
 export function resumeModelKeyOf(sessionId: string, workspaceDir: string, dir?: string): string | undefined {
   const fromRecord = Object.values(readSessionWorkers(dir))
@@ -62,6 +63,18 @@ export async function laneOffNote(refusal: string): Promise<string | undefined> 
   const { getGeminiAvailability } = await import('../../models/roads/gemini/geminiCatalogue.js')
   const gemini = getGeminiAvailability()
   return gemini.state === 'disabled' && gemini.why === 'sign-in-off' ? gemini.reason : undefined
+}
+
+export function dashJoined(clauses: readonly string[]): string {
+  return clauses.map((clause, at) => (at < clauses.length - 1 ? clause.replace(/\.$/, '') : clause)).join(' — ')
+}
+
+export async function modelRefusalWords(refusal: { reason: string; action?: string; detail?: string }): Promise<string> {
+  const laneOff = await laneOffNote(refusal.reason)
+  const said = laneOff ?? refusal.detail
+  const family = refusal.reason.startsWith('no-credential:') ? refusal.reason.slice('no-credential:'.length) : undefined
+  const head = `model refused (${refusal.reason})${laneOff === undefined && refusal.action !== undefined ? ` · ${refusal.action}` : ''}`
+  return dashJoined([head, ...(said !== undefined ? [said] : []), ...(family !== undefined ? [describeSignInRead(family)] : [])])
 }
 
 export function localModelNotServedNote(id: string): string {

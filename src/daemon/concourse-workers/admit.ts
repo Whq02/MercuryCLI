@@ -15,13 +15,13 @@ import { readSessionWorkers, unwrittenSessionRecordsRefusalRidingOut } from './s
 import { reactivateConcourseSession } from './reactivate.js'
 import type { ConcourseWorkerRecordV1 } from './record.js'
 import { validateWorkerModelChoice, canonicalWorkerModelId } from '../../screen/concourse-model/workerModels.js'
-import { refreshSignInReads, describeSignInRead, signInStoreOpened } from '../session-seat/signInView.js'
+import { refreshSignInReads, signInStoreOpened } from '../session-seat/signInView.js'
 import { isLocalModelId } from '../../models/roads/local/localCatalogue.js'
 import { partiallySanitizeUnicode } from '../../platform/text/unicodeSanitization.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { resolveEffectiveSettingsSnapshot } from '../../platform/substrate/startupMenu.js'
 import { seatInitialPermissionMode } from './spec.js'
-import { resumeModelKeyOf, localModelNotServedNote, laneOffNote } from './admitModel.js'
+import { resumeModelKeyOf, localModelNotServedNote, laneOffNote, dashJoined, modelRefusalWords } from './admitModel.js'
 import { rewarmAfterFirstLine, warmSeatAnswer } from './admitWarm.js'
 import { coldRunnerIdOf, coldSpecOf, coldSeatAnswer } from './admitCold.js'
 import { randomUUID } from '../../platform/primitives/crypto.js'
@@ -172,7 +172,7 @@ export function makeConcourseAdmitHandler(
       if (unnamed.ok) {
         admission = unnamed
         const continues = unnamed.keyless === true ? 'the first model send picks the neutral default; /model chooses' : `it continues on ${unnamed.entry.displayName} (the neutral default); /model chooses`
-        retainedNote = `${(await laneOffNote(validated.reason)) ?? `the session's model ${retainedModelKey} has no credential here`} — ${continues}`
+        retainedNote = dashJoined([(await laneOffNote(validated.reason)) ?? `the session's model ${retainedModelKey} has no credential here`, continues])
       }
     }
     const named = req.modelKey ?? retainedModelKey
@@ -183,10 +183,7 @@ export function makeConcourseAdmitHandler(
       retainedNote = localModelNotServedNote(id)
     }
     if (!admission.ok) {
-      const read = admission.reason.startsWith('no-credential:') ? ` — ${describeSignInRead(admission.reason.slice('no-credential:'.length))}` : ''
-      const laneOff = await laneOffNote(admission.reason)
-      const said = laneOff !== undefined ? ` — ${laneOff}` : `${admission.action !== undefined ? ` · ${admission.action}` : ''}${admission.detail !== undefined ? ` — ${admission.detail}` : ''}`
-      const error = `model refused (${admission.reason})${said}${read} (got ${JSON.stringify(req.modelKey ?? retainedModelKey ?? '(unset → registry default)')}${retainedModelKey !== undefined && req.modelKey === undefined ? ' — the model this session ran on; --model picks another' : ''})`
+      const error = `${await modelRefusalWords(admission)} (got ${JSON.stringify(req.modelKey ?? retainedModelKey ?? '(unset → registry default)')}${retainedModelKey !== undefined && req.modelKey === undefined ? ' — the model this session ran on; --model picks another' : ''})`
       console.error(`[daemon] admission refused: ${error}`)
       return { ok: false, code: 'invalid-request', error }
     }

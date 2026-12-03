@@ -2,7 +2,8 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import { updateConcourseWorkers, type ConcourseWorkerRecordV1, workerPidAlive, reviveConcourseWorker } from '../concourse-workers/concourseWorkers.js'
 import type { RunnerChildSpec } from '../runner-link/headlessRun.js'
-import { refreshSignInReads, describeSignInRead } from './signInView.js'
+import { refreshSignInReads } from './signInView.js'
+import { modelRefusalWords } from '../concourse-workers/admitModel.js'
 import { validateWorkerModelChoice } from '../../screen/concourse-model/workerModels.js'
 import { getMarketingNameForModel } from '../../models/catalogue/engineModel.js'
 import { seatOf, type SeatRosterPort, liveRecordByShort, liveRecordBySession, seatBusyForSwitch } from './state.js'
@@ -120,10 +121,9 @@ async function respawnOnModel(rec: ConcourseWorkerRecordV1, model: string, roste
   refreshSignInReads(true)
   const validated = await validateWorkerModelChoice(model, 'session')
   if (!validated.ok) {
-    const read = validated.reason.startsWith('no-credential:') ? ` — ${describeSignInRead(validated.reason.slice('no-credential:'.length))}` : ''
     return {
       outcome: 'refused',
-      detail: `${goneRunnerWords(rec, row)} and cannot restart on ${model}: model refused (${validated.reason})${validated.action !== undefined ? ` · ${validated.action}` : ''}${validated.detail !== undefined ? ` — ${validated.detail}` : ''}${read}`,
+      detail: `${goneRunnerWords(rec, row)} and cannot restart on ${model}: ${await modelRefusalWords(validated)}`,
     }
   }
   const name = ((): string => {
