@@ -14,7 +14,7 @@ import {
   matchesRefusal,
   readsAsRefusal,
 } from './errors.js'
-import { wordCount } from './split.js'
+import { lettersAndDigits } from './split.js'
 
 export type ParaphraseReply = { ok: true; text: string } | { ok: false; sentence: string }
 
@@ -208,7 +208,7 @@ async function fillInput(page: Page, chunk: string, signal: AbortSignal): Promis
     if (signal.aborted) throw abortReason(signal)
     if (normalizeWhitespace(await readInputText(page)) === want) return true
   }
-  return wordCount(await readInputText(page)) === wordCount(chunk)
+  return lettersAndDigits(await readInputText(page)) === lettersAndDigits(chunk)
 }
 
 async function clickSubmit(page: Page): Promise<{ before: string } | null> {

@@ -570,6 +570,14 @@ try {
       partialRun.refused === true && isOneSentence(partialRun.told) && /changed shape/i.test(partialRun.told) && fixture.hits.length === 0,
       JSON.stringify({ told: partialRun.told, hits: fixture.hits }),
     )
+    fixture.resetHits()
+    const cutTool = createParaphraseTools({ url: `${fixture.origin}/cut-input?chars=${partialDraft.length - 2}`, loadTimeoutMs: 5000, rewriteTimeoutMs: 5000 }).paraphraseTool
+    const cutRun = await dispatchTool(cutTool, { text: partialDraft })
+    check(
+      'a part the page cut inside its last word, with the word count unchanged, is never submitted',
+      cutRun.refused === true && /changed shape/i.test(cutRun.told) && fixture.hits.length === 0,
+      JSON.stringify({ told: cutRun.told, hits: fixture.hits }),
+    )
 
     const refusedHttp = await expectError(`${fixture.origin}/refused-http`, 5000)
     const refusedApi = await expectError(`${fixture.origin}/refused-api`, 5000)

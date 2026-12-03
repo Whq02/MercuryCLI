@@ -31,6 +31,7 @@ function widgetHtml(opts: {
   wordLimit?: number
   delayMs?: number
   inputWordLimit?: number
+  inputCharLimit?: number
   idleEarly?: boolean
   recaptcha?: 'badge' | 'challenge'
   beacon?: boolean
@@ -102,9 +103,10 @@ function widgetHtml(opts: {
         const status = root.querySelector('#output-status');
         const alertBox = root.querySelector('#alert-box');
         const inputWordLimit = ${opts.inputWordLimit ?? 0};
+        const inputCharLimit = ${opts.inputCharLimit ?? 0};
         const idleEarly = ${opts.idleEarly === true};
         const humanCheck = ${opts.recaptcha === 'challenge'};
-        const keep = text => inputWordLimit > 0 ? text.trim().split(/\\s+/).slice(0, inputWordLimit).join(' ') : text;
+        const keep = text => inputCharLimit > 0 ? text.slice(0, inputCharLimit) : inputWordLimit > 0 ? text.trim().split(/\\s+/).slice(0, inputWordLimit).join(' ') : text;
         const updateWords = () => {
           const raw = (input.innerText || '').trim();
           const n = raw === '' ? 0 : raw.split(/\\s+/).length;
@@ -121,6 +123,9 @@ function widgetHtml(opts: {
           const pasted = event.clipboardData ? event.clipboardData.getData('text/plain') : '';
           input.textContent = keep(pasted);
           updateWords();
+        });
+        input.addEventListener('beforeinput', event => {
+          if (inputCharLimit > 0 && event.inputType.startsWith('insert') && (input.innerText || '').length >= inputCharLimit) event.preventDefault();
         });
         input.addEventListener('input', () => {
           const raw = (input.innerText || '').trim();
@@ -258,6 +263,11 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
     if (req.method === 'GET' && url.pathname === '/partial-input') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
       res.end(widgetHtml({ wordLimit, inputWordLimit: 12 }))
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/cut-input') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(widgetHtml({ wordLimit, inputCharLimit: Number(url.searchParams.get('chars')) }))
       return
     }
     if (req.method === 'GET' && url.pathname === '/changed-missing-widget') {
