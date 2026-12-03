@@ -114,6 +114,8 @@ section('a stopped download stops: Escape or the deadline ends the downloader\'s
   check('and the part the stopped pull made is gone, so Escape then Enter finds none', stopped.started && stopped.parts.length === 0, JSON.stringify(stopped))
   const late = inProfile('profile-real-deadline', [{ op: 'realdeadline', row: 'e' }], join(proofHome, 'home-real-deadline'))[0] as Held
   check('at the runner\'s deadline the same: the tree has ended when the failure is answered, and the part that pull made is gone', late.started && late.hfGone && late.sleepGone && /timed out/.test(late.words) && late.parts.length === 0, JSON.stringify(late))
+  const hung = inProfile('profile-hung-stop', [{ op: 'hungstop', row: 'e' }], join(proofHome, 'home-hung-stop'))[0] as { started: boolean; words: string; answeredMs: number }
+  check('a tree end that never returns still lets the stop be answered within two seconds and a little', hung.started && /Stopped/.test(hung.words) && hung.answeredMs < 3_000, `${JSON.stringify(hung)} — the wait for the tree's end is in hostRunner.run, src/models/hosting/ssh.ts`)
   const reused = inProfile('profile-reused-pid', [{ op: 'reused', row: 'e' }], join(proofHome, 'home-reused-pid'))[0] as { started: boolean; exited: boolean; words: string; walked: boolean; victimAlive: boolean }
   check('Escape after the downloader\'s shell has exited, while a process it started still holds its output, signals nothing: a process under the shell\'s old pid, as if that pid were reused, is left alone', reused.started && reused.exited && /Stopped/.test(reused.words) && !reused.walked && reused.victimAlive, `${JSON.stringify(reused)} — the stop is in hostRunner.run, src/models/hosting/ssh.ts`)
 }

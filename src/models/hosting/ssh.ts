@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { join, posix, resolve } from 'node:path'
 import { createServer } from 'node:net'
 import { sleep } from '../../platform/async/sleep.js'
-import { pollUntil } from '../../platform/async/deadline.js'
+import { pollUntil, withDeadline } from '../../platform/async/deadline.js'
 import { hostDirectory } from './store.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
@@ -25,6 +25,7 @@ export class HostRunTimedOut extends Error {}
 const tunnels = new Map<string, ReturnType<HostRunner['tunnel']>>()
 const children = new Set<ChildProcess>()
 const EXIT_OUTPUT_GRACE_MS = 2000
+const TREE_END_WAIT_MS = 2000
 process.once('exit', () => { for (const child of children) child.kill() })
 export const hostRunner: HostRunner = {
   run(command, args, signal, timeoutMs = 30_000, env) {
@@ -38,7 +39,7 @@ export const hostRunner: HostRunner = {
       const grace = new AbortController()
       const finish = (error?: Error): void => { if (settled) return; settled = true; stopTimeout(timer); grace.abort(); signal.removeEventListener('abort', abort); children.delete(child); if (error) reject(error); else resolve(output) }
       const ended = (code: number | null): void => { if (!stopping) finish(code === 0 ? undefined : new Error(command + ' exited ' + code + '. ' + output.slice(-2000))) }
-      const stop = (reason: Error): void => { if (stopping) return; stopping = true; void (child.exitCode === null && child.signalCode === null ? endProcessTree(child, 'SIGTERM').catch(passedOver) : Promise.resolve()).then(() => finish(reason)) }
+      const stop = (reason: Error): void => { if (stopping) return; stopping = true; void withDeadline(child.exitCode === null && child.signalCode === null ? endProcessTree(child, 'SIGTERM').catch(passedOver) : Promise.resolve(), TREE_END_WAIT_MS, () => undefined, { unref: true }).then(() => finish(reason)) }
       const abort = (): void => stop(new Error('Stopped'))
       const timer = startTimeout(() => stop(new HostRunTimedOut(command + ' timed out. ' + output.slice(-2000))), timeoutMs)
       signal.addEventListener('abort', abort, { once: true })

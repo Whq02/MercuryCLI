@@ -14,7 +14,7 @@ const { bytesWords } = await import('../../../src/models/hosting/bank.ts')
 const { hostRunner } = await import('../../../src/models/hosting/ssh.ts')
 const { HUMANIZER_RECIPE } = await import('../../../src/tools/copyedit/engines/local/recipes.ts')
 type Row = import('../../../src/tools/copyedit/engine.ts').CopyeditEngineRow
-type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept' | 'realinstall' | 'realstop' | 'realdeadline' | 'reused' | 'room' | 'llmhost' | 'aged' | 'counted'; row: string; in?: string; fail?: string; stop?: boolean }
+type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept' | 'realinstall' | 'realstop' | 'realdeadline' | 'reused' | 'hungstop' | 'room' | 'llmhost' | 'aged' | 'counted'; row: string; in?: string; fail?: string; stop?: boolean }
 
 const made = (id: string, repo: string, file: string, recipe: Row['recipe']): Row & { data: Buffer } => {
   const data = Buffer.from(`GGUF fixture weights for ${id}`)
@@ -199,6 +199,26 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
     const words = await running
     out.push({ started, words, hfGone: ended(hf), sleepGone: ended(sleeper), parts: partNames(row) })
     for (const pid of [hf, sleeper]) {
+      try {
+        process.kill(pid, 'SIGKILL')
+      } catch {}
+    }
+  }
+  if (step.op === 'hungstop') {
+    const { hfPid, sleepPid } = holdingDownloader(row)
+    const psPids = join(homedir(), 'ps.pids')
+    const bin = join(homedir(), 'stand-in-bin')
+    writeFileSync(join(bin, 'ps'), `#!/bin/sh\necho $$ >> '${psPids}'\nexec sleep 20\n`, { mode: 0o755 })
+    const control = new AbortController()
+    const running = files.installCopyeditFile(row, { signal: control.signal, rows }).then(() => '', (error: unknown) => (error instanceof Error ? error.message : String(error)))
+    const started = await until(() => existsSync(hfPid) && existsSync(sleepPid), 15_000)
+    const stoppedAt = Date.now()
+    control.abort()
+    const words = await Promise.race([running, new Promise<string>(resolve => setTimeout(() => resolve('no answer within 8 s'), 8_000))])
+    const answeredMs = Date.now() - stoppedAt
+    out.push({ started, words, answeredMs })
+    const pids = [...(existsSync(psPids) ? readFileSync(psPids, 'utf8').trim().split('\n').map(Number) : []), ...[hfPid, sleepPid].map(file => Number(readFileSync(file, 'utf8')))]
+    for (const pid of pids) {
       try {
         process.kill(pid, 'SIGKILL')
       } catch {}
