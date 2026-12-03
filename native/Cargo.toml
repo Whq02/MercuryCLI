@@ -5,10 +5,10 @@ members = [
   "desktop",
   "embed",
   "whisper",
-  "../crates/boundary",
-  "../crates/boundary-macros",
-  "../crates/napi",
-  "../crates/vt-harness",
+  "crates/boundary",
+  "crates/boundary-macros",
+  "crates/napi",
+  "crates/vt-harness",
 ]
 exclude = ["windows-launcher"]
 
@@ -21,8 +21,8 @@ napi = { version = "3.14.2", default-features = false, features = ["napi6"] }
 napi-derive = "3.6.12"
 napi-build = "2"
 libc = "0.2"
-mercury_boundary = { path = "../crates/boundary" }
-mercury_boundary_macros = { path = "../crates/boundary-macros" }
+mercury_boundary = { path = "crates/boundary" }
+mercury_boundary_macros = { path = "crates/boundary-macros" }
 
 [profile.release]
 lto = true

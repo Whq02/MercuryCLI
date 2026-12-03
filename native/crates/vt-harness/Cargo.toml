@@ -4,7 +4,6 @@ version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
 description = "Mercury's headless terminal for proofs: it replays the bytes Mercury writes into a VT screen (alacritty_terminal) and reports each cell that differs from the golden corpus by row and column"
-workspace = "../../native"
 
 [dependencies]
 alacritty_terminal = "=0.26.0"
