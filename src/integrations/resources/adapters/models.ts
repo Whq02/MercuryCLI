@@ -12,7 +12,7 @@ import { isLocalModelId } from '../../../models/roads/local/localCatalogue.js'
 import { declaredRouteOf, providerDisplayName } from '../../../models/roads/routeLaw.js'
 import { readCataloguesForOtherFamilies } from '../../../models/roads/catalogueOnDemand.js'
 import { isProviderDisabled } from '../../../models/roads/disabledProviders.js'
-import { presenceIdentityWords, providerFamilyPresences } from '../../../models/roads/providerUsage.js'
+import { presenceIdentityWords, presenceSignedIn, providerFamilyPresences } from '../../../models/roads/providerUsage.js'
 import type { ParsedRef, ResourceAdapter, ResourceContext, ResourceResult } from '../contracts.js'
 import { configuredCompatEndpoints, resolveCompatAccount } from '../../../models/roads/openaicompat/compatAccounts.js'
 import { cachedCompatCatalogue } from '../../../models/roads/openaicompat/compatCatalogue.js'
@@ -248,7 +248,7 @@ export async function liveModelsReference(ctx: Pick<ResourceContext, 'engineMode
     if (route === undefined) continue
     byRoute.set(route, [...(byRoute.get(route) ?? []), option])
   }
-  const signedIn = presences.filter(presence => presence.credentialed)
+  const signedIn = presences.filter(presence => presenceSignedIn(presence, env))
   const providers: LiveProviderPage[] = []
   for (const presence of signedIn) {
     const route = presence.id
@@ -277,7 +277,7 @@ export async function liveModelsReference(ctx: Pick<ResourceContext, 'engineMode
       models: (byRoute.get(route) ?? []).map(option => rowOf(option, ctx.engineModel, familyWordHeads)),
     })
   }
-  const notSignedIn = presences.filter(presence => !presence.credentialed && isOneOf(SIGN_IN_FAMILIES, presence.id)).map(presence => providerDisplayName(presence.id))
+  const notSignedIn = presences.filter(presence => !presenceSignedIn(presence, env) && isOneOf(SIGN_IN_FAMILIES, presence.id)).map(presence => providerDisplayName(presence.id))
   const googleSignInOff = presences.some(presence => presence.id === 'gemini' && !presence.credentialed) ? await googleSignInOffIfHeld() : undefined
   return { readAt: stampLocal(new Date().toISOString()), providers, notSignedIn, ...(googleSignInOff !== undefined ? { googleSignInOff } : {}) }
 }
