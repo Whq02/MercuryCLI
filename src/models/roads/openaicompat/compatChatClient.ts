@@ -1,5 +1,5 @@
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
-import { localFetchOptions } from '../local/localFetch.js'
+import { leftThisMachine, localFetchOptions, redirectedOffMachine } from '../local/localFetch.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { sendWithCacheField } from '../cacheFieldRetry.js'
 import { wrapFetchWithWireDump } from '../../../engine/requests/dumpPrompts.js'
@@ -926,6 +926,13 @@ function fetchFailureEvent(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 
     return {
       type: 'stream-fault',
       fault: { kind: 'timeout', code: 'first-byte-timeout', message: s.slotWords !== null ? `${waited} — ${s.slotWords}` : waited, retryable: true },
+    }
+  }
+  const left = cancelled ? undefined : leftThisMachine(error)
+  if (left !== undefined) {
+    return {
+      type: 'stream-fault',
+      fault: { kind: 'transport-error', code: 'redirected-off-machine', message: redirectedOffMachine(options.url, left.target, describeTransportFailure(left.cause, undefined)), retryable: false },
     }
   }
   const outage = cancelled ? null : outageCauseOfFetchFailure(error)
