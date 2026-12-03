@@ -97,7 +97,7 @@ function bedrockLaneProfile(pin: BedrockPin, region: string): CompatLaneProfile 
       const after = /[.!?]$/.test(fault.message.trim()) ? ' ' : '. '
       if (seen.refusal === 'region') return `${after}The request went to Region ${region}, which does not serve ${pin.id} to this account: set MERCURY_BEDROCK_REGION to a Region where the key has access to it (us.amazon.ergo-1.0 runs only from US Regions), or request access to the model in the Amazon Bedrock console.`
       if (seen.refusal === 'base-id') return `${after}Amazon serves this model only as ${bedrockRowIds()}: /model picks one.`
-      if (seen.refusal === 'quota') return ` Amazon counts each request’s whole output limit (${Number(extra?.max_completion_tokens).toLocaleString('en-US')} tokens here) against the account’s quota: when this keeps happening, request a quota increase for the model from AWS.`
+      if (seen.refusal === 'quota') return ` Amazon counts each request’s whole output limit (${Number(extra?.max_completion_tokens).toLocaleString('en-US')} tokens here) against the account’s quota: to reserve less, set models["${bedrockQualifiedId(pin.id)}"].maxOutputTokens in settings below ${pin.outputDefault.toLocaleString('en-US')} (${pin.outputFloor.toLocaleString('en-US')} at least); when this keeps happening, request a quota increase for the model from AWS.`
       return undefined
     },
   }

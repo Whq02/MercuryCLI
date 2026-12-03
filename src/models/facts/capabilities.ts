@@ -951,6 +951,7 @@ export function getModelInputCeiling(model: string, betas?: string[]): number {
 function baseGetModelMaxOutputTokens(model: string): {
   default: number
   upperLimit: number
+  statedAskFloor?: number
 } {
   const deepseekOut = declaredRouteOf(model) === 'deepseek' ? deepseekModelFacts(normalizeForEnginePins(model))?.outputMax : undefined
   if (deepseekOut !== undefined) return statedOutputTokens(deepseekOut)
@@ -975,7 +976,7 @@ function baseGetModelMaxOutputTokens(model: string): {
   const devinOut = isDevinModelId(model) ? devinOutputMaxFor(model) : undefined
   if (devinOut !== undefined) return statedOutputTokens(devinOut)
   const bedrockPin = isBedrockModelId(model) ? bedrockDisplayPin(model) : undefined
-  if (bedrockPin !== undefined) return { default: bedrockPin.outputDefault, upperLimit: bedrockPin.outputMax }
+  if (bedrockPin !== undefined) return { default: bedrockPin.outputDefault, upperLimit: bedrockPin.outputMax, statedAskFloor: bedrockPin.outputFloor }
   const qwenOut = isQwenModelId(model) ? qwenModelFacts(model).outputMax : undefined
   if (qwenOut !== undefined) return statedOutputTokens(qwenOut)
   let upperLimit: number | undefined
@@ -1405,6 +1406,7 @@ export function getModelMaxOutputTokens(model: string): { default: number; upper
   const base = baseGetModelMaxOutputTokens(model)
   const stated = operatorModelFacts(model)?.maxOutputTokens
   if (stated === undefined) return base
+  if (base.statedAskFloor !== undefined && stated < base.upperLimit) return { default: Math.max(base.statedAskFloor, stated), upperLimit: base.upperLimit }
   const upperLimit = Math.max(stated, modelHasRecordedFacts(model) ? base.upperLimit : 0)
   return { default: upperLimit, upperLimit }
 }
