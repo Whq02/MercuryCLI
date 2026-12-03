@@ -11,6 +11,7 @@ export interface CopyeditEngine {
 export interface CopyeditRecipe {
   path: string
   partWords: number
+  instruction: string
   body(text: string, tokens: number, voice?: readonly CopyeditVoicePair[]): Record<string, unknown>
   examples(voice: readonly CopyeditVoicePair[]): string
   read(answer: unknown): CopyeditSample | undefined
