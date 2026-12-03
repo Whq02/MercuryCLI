@@ -18,8 +18,8 @@ the file's size on disk, the memory it needs once loaded, whether it fits this
 machine, and whether the file is downloaded, in the Bank but not yet checked,
 or not downloaded. One row is marked as the best fit. When the row under the
 cursor fits this machine but needs more memory than is free right now, the
-line under it says what the engine needs and what is free now, read the way
-the engine's start reads it.
+line under it says what the engine needs and what is free right now, read the
+way the engine's start reads it.
 
 Use the arrow keys and Enter. Enter on a row picks it:
 
@@ -72,7 +72,8 @@ rest stays free for your other work. In practice that is the Q3-QAT file on
 Three kinds of machine get no best fit, and the panel says why:
 
 - **8 GB of memory.** The smallest engine fits but leaves too little beside
-  it. The panel says how much it needs free and to close other apps first.
+  it. When it needs more than is free right now, the line under it says so
+  and to close other apps first.
 - **No graphics processor that can hold an engine.** A rewrite runs on the
   processor and is slow. On Windows this is read from the display adapters.
 - **A graphics processor Mercury cannot read.** On Linux with no answer from

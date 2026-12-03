@@ -46,7 +46,7 @@ export function copyeditAdvice(facts: CopyeditFacts): string[] {
   if (smallest === undefined) return [COPYEDIT_WORDS.nothingFits, COPYEDIT_WORDS.paraphrase]
   if (facts.machine.gpuBytes === undefined) return [COPYEDIT_WORDS.unreadGpu, COPYEDIT_WORDS.paraphrase]
   if (facts.slow) return [COPYEDIT_WORDS.slow, COPYEDIT_WORDS.paraphrase]
-  return [`${smallest.row.label} needs ${gibWords(smallest.fit.neededBytes)} free on this machine: close other apps before a rewrite.`, COPYEDIT_WORDS.paraphrase]
+  return [COPYEDIT_WORDS.paraphrase]
 }
 
 export function copyeditLabelWidth(facts: CopyeditFacts): number {
@@ -84,7 +84,7 @@ export function copyeditCard(facts: CopyeditFacts, row: CopyeditRowFacts): strin
 
 export function copyeditMemoryHint(facts: CopyeditFacts, row: CopyeditRowFacts): string | undefined {
   if (!row.fit.fits || facts.on === row.row.id || facts.available === undefined || facts.available >= row.fit.neededBytes) return undefined
-  return `needs ${gibWords(row.fit.neededBytes)} free and ${gibWords(facts.available)} is free now: close other apps before a rewrite`
+  return `needs ${gibWords(row.fit.neededBytes)} free and ${gibWords(facts.available)} is free right now: close other apps before a rewrite`
 }
 
 export function copyeditAskWords(facts: CopyeditFacts, row: CopyeditRowFacts): string {
