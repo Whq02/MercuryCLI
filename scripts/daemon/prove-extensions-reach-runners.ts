@@ -111,6 +111,7 @@ const fixture = await startFixtureApi([
   { kind: 'text', text: 'Alpha nine answered.', whenModel: opus, whenBody: 'alpha nine' },
   { kind: 'paced', deltas: Array.from({ length: 8 }, () => 'still answering. '), gapMs: 500, whenModel: opus, whenBody: 'gamma six' },
   { kind: 'text', text: 'Gamma seven answered.', whenModel: opus, whenBody: 'gamma seven' },
+  { kind: 'text', text: 'Gamma nine answered.', whenModel: opus, whenBody: 'gamma nine' },
 ])
 const vendoredNode = join(dirname(DIST), 'vendor', 'node', 'bin', 'node')
 const nodeBin = existsSync(vendoredNode) ? vendoredNode : (Bun.which('node') ?? 'node')
@@ -399,6 +400,28 @@ try {
     JSON.stringify({ escaped, escapedIn, sevenAsked: requestsWith('gamma seven').length }),
     TURN_END,
   )
+
+  section('§7 a session whose extension set failed at its boot takes the extension servers at the first reload that computes the set')
+  rmSync(holdFile, { force: true })
+  writeFileSync(gammaSwitch, JSON.stringify({ extensions: { enabled: { 'dialslow@mercury': true, 'paraphrase@mercury': true } } }))
+  if (payload !== undefined) writeFileSync(payload, `${original}\nchanged before the session started\n`)
+  const recovered = hostRunner(gamma, { MERCURY_EXTENSIONS_BUNDLED_FIXTURE: bundledFixture })
+  await recovered.started()
+  recovered.prompt('gamma eight')
+  await until(() => recovered.outcomes() >= 1 || recovered.exited(), 60_000)
+  if (payload !== undefined) writeFileSync(payload, original)
+  recovered.notify('extensions/changed')
+  await sleep(3_000)
+  recovered.prompt('gamma nine')
+  await until(() => requestsWith('gamma nine').length > 0 || recovered.exited(), 60_000)
+  recovered.end()
+  switchGamma(false)
+  check(
+    "put right, the set computes at the next reload, which dials the extension's server: the next request offers its tools",
+    payload !== undefined && offersHeld(requestsWith('gamma nine')[0]),
+    toolNames('gamma nine'),
+    'with no set published, reloadSessionExtensions in src/daemon/runner/mcpArms.ts takes the servers it had as none, as reloadExtensions does for language servers; reading them computes and publishes the new set, and the dial then finds nothing new',
+  )
 } finally {
   for (const runner of hostedRunners) runner.end()
   await daemonControlRpc({ op: 'shutdown', reapWorkers: true } as never, { timeoutMs: 8_000 }).catch(() => undefined)
@@ -421,7 +444,7 @@ const inProcessPorts = (told: string[]) => ({
   resolveServerConfigFromAllSources: () => undefined,
 })
 
-section('§7 a reload that changed nothing but the order of the extensions clears no roster latch and restarts no language server (in process)')
+section('§8 a reload that changed nothing but the order of the extensions clears no roster latch and restarts no language server (in process)')
 {
   const reorder = join(scratch, 'reorder')
   for (const name of ['zebra', 'aardvark']) {
@@ -488,7 +511,7 @@ section('§7 a reload that changed nothing but the order of the extensions clear
   delete process.env.MERCURY_EXTENSIONS_BUNDLED_FIXTURE
 }
 
-section('§8 a reload that fails after the set is published says what is true of it (in process, a loader made to throw once)')
+section('§9 a reload that fails after the set is published says what is true of it (in process, a loader made to throw once)')
 {
   const hooksPath = join(REPO, 'src/integrations/extensions/load/hooks.ts')
   const realHooks = (await import(hooksPath)) as { loadExtensionHooks: () => unknown }
