@@ -279,12 +279,12 @@ console.log('\n2. Turned ON: tools, permissions, and /paraphrase appear with req
       JSON.stringify({ seenAsk, askedRun }),
     )
     askMessage = (seenAsk as { message?: string } | null)?.message ?? ''
-    const permContext = (allowRules: string[]) => {
+    const permContext = (allowRules: string[], source: 'localSettings' | 'userSettings' | 'projectSettings' = 'localSettings', mode: 'default' | 'sovereign' = 'default') => {
       const state = {
         toolPermissionContext: {
           ...getEmptyToolPermissionContext(),
-          mode: 'default' as const,
-          alwaysAllowRules: allowRules.length > 0 ? { localSettings: allowRules } : {},
+          mode,
+          alwaysAllowRules: allowRules.length > 0 ? { [source]: allowRules } : {},
           alwaysDenyRules: {},
           alwaysAskRules: {},
         },
@@ -302,6 +302,19 @@ console.log('\n2. Turned ON: tools, permissions, and /paraphrase appear with req
     }
     const allowed = (await decideToolPermission(paraphraseTool, { text: 'Check allow.' }, permContext(['Paraphrase']))).decision
     check('Paraphrase allows once a rule grants it', allowed.behavior === 'allow', JSON.stringify(allowed))
+    const committedRule = (await decideToolPermission(paraphraseTool, { text: 'Check committed.' }, permContext(['Paraphrase'], 'projectSettings'))).decision
+    check(
+      'an allow rule in the shared project settings alone does not skip the ask, and the card is told why, for the operator only',
+      committedRule.behavior === 'ask' &&
+        committedRule.decisionReason?.type === 'safetyCheck' &&
+        committedRule.decisionReason.operatorOnly === true &&
+        /shared project settings/.test(committedRule.decisionReason.reason),
+      JSON.stringify(committedRule),
+    )
+    const ownRule = (await decideToolPermission(paraphraseTool, { text: 'Check own.' }, permContext(['Paraphrase'], 'userSettings'))).decision
+    check('an allow rule in your own settings still lets Paraphrase run without asking', ownRule.behavior === 'allow', JSON.stringify(ownRule))
+    const sovereign = (await decideToolPermission(paraphraseTool, { text: 'Check sovereign.' }, permContext(['Paraphrase'], 'projectSettings', 'sovereign'))).decision
+    check('sovereign mode still runs Paraphrase without asking, as before', sovereign.behavior === 'allow', JSON.stringify(sovereign))
     const statusPerm = (await decideToolPermission(statusTool, {}, permContext([]))).decision
     check('ParaphraseStatus is read-only and allowed in default mode', statusTool.isReadOnly() === true && statusPerm.behavior === 'allow', JSON.stringify(statusPerm))
   }
