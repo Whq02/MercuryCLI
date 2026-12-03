@@ -1099,8 +1099,9 @@ Run `/accounts` to see every connected account and API key across all providers:
   way, and `/model`, the default-model choice, `/usage`, `/accounts`, the
   health check and `mercury models` treat Gemini as not signed in and give
   that message, until ↵ on the API key's or your own OAuth client's row in
-  `/logins` makes that one active. An API key and your own OAuth client work
-  as before. With the setting on,
+  `/logins` makes that one active. A sign-in whose refresh Google has refused
+  is passed over as before, and `/accounts` shows it as expired. An API key
+  and your own OAuth client work as before. With the setting on,
   Sign in with Google runs Gemini on the plan of the Google
   account you pick (a free account, Google AI Pro, Google AI Ultra, or a
   Gemini Code Assist licence) the way Google's own Antigravity client does:
