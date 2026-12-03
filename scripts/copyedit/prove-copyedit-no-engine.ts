@@ -58,10 +58,14 @@ tells('old build', tooOld, /update/i)
 check('old build: it names the build found and the build needed', tooOld.includes('11146') && tooOld.includes('11335'), tooOld)
 check('old build: the load was tried once', old.captured().filter(entry => entry.started).length === 1)
 
-section('the engine answers nothing')
+section('the engine answers nothing: four empty tries, and the piece comes back as written with one line')
 const empty = scriptedHost(proofHome, 'empty', ['   '])
 session.__pinCopyeditForTest({ rows: [row], host: { ...empty.io, bank, machine: MAC_48 } })
-tells('empty answer', await refusal(), /again|\/copyedit/)
+const nothing = await dispatch(CopyeditTool, { text: DRAFT })
+const [kept, line] = nothing.shown as Array<{ type: string; text: string }>
+check('empty answer: no error, the draft as written', !nothing.refused && kept?.text === DRAFT, nothing.told)
+check('empty answer: one line says no try passed and why', line?.text === 'Copyedit returned this as written: none of its 4 tries passed every check (a name, number, link or code of the draft missing in 4 and too short or too long in 4).', line?.text ?? '')
+check('empty answer: four tries were asked for', empty.captured().filter(entry => entry.path === '/completion').length === 4, JSON.stringify(empty.captured().map(entry => entry.path ?? 'start')))
 await session.closeCopyeditEngine()
 
 done('prove-copyedit-no-engine')

@@ -5,6 +5,24 @@ const WORD = /[\p{L}\p{N}][\p{L}\p{N}'’._/-]*/gu
 const MARKDOWN_LINK = /\[[^\]\n]+\]\([^)\s]+\)/g
 const CODE_SPAN = /`[^`\n]+`/g
 const HELD = /\{(\d+)\}/g
+const EXACT: ReadonlyArray<readonly [RegExp, boolean]> = [
+  [/`[^`\n]+`/g, false],
+  [/\]\([^)\s]+\)/g, false],
+  [/https?:\/\/[^\s)>\]]+/g, true],
+  [/(?<![\w/.:])\/[a-z][\w-]+/g, false],
+  [/(?<![\w.])@[A-Za-z_]\w+/g, false],
+  [/\S*\d\S*/g, true],
+  [/\b(?:[A-Z][a-z]+[A-Z]\w*|[A-Z]{2,}\w*|[a-z]+[A-Z]\w*)\b/g, false],
+]
+const SENTENCES = /(?<=[.!?…])\s+|\n+/u
+const LEADING = /^(?:[\s"“‘'(\[*_>]|[-•–—]\s)+/u
+const DASH = /[^\s|] (?:-{1,2}|–|—) [^\s|-]|—|–/gu
+const PRAISE = new Set('powerful great amazing awesome incredible seamless seamlessly robust cutting-edge innovative revolutionary game-changing world-class best-in-class stunning effortless effortlessly superb excellent fantastic remarkable impressive elegant beautiful beautifully state-of-the-art blazing lightning-fast ultimate brilliant exceptional outstanding unparalleled unmatched supercharged delightful magical wonderful'.split(' '))
+const FIRST_PERSON = /\b(?:we|us|our|ours|ourselves)\b|\bwe['’](?:re|ve|ll|d)\b/iu
+const OTHER_SCRIPT = /(?!\p{Script=Latin})\p{L}/gu
+const LENGTH_FLOOR = 0.6
+const LENGTH_CEILING = 1.4
+const SHARED_RUN = 5
 const OPENERS = new Set('a an the this that these those it its we you they he she i my our your their his her in on at by for from with without to of as and but or so if when while whether because every each all no not there here what why how who where which then now yes please thanks hi hello dear'.split(' '))
 const HONORIFICS = new Set('dr mr mrs ms prof'.split(' '))
 const SUBJECT_VERBS = new Set('is are was were has have had does did can will would lets helps makes gives keeps runs ships works turns takes ensures offers brings'.split(' '))
@@ -88,6 +106,57 @@ export function copyeditKeepNames(draft: string): CopyeditHeld {
 
 export function copyeditPutBack(text: string, kept: readonly string[]): string {
   return kept.length === 0 ? text : text.replace(HELD, (whole, at: string) => kept[Number(at) - 1] ?? whole)
+}
+
+export type CopyeditFault = 'missing' | 'lowered' | 'small start' | 'dash' | 'length' | 'praise' | 'we' | 'voice' | 'script'
+
+const trimToken = (token: string): string => token.replace(/^[("'\[]+/, '').replace(/[)"'\].,;:!?]+$/, '')
+const wordsIn = (text: string): string[] => text.split(/\s+/).filter(Boolean)
+const runsOf = (text: string): Set<string> => {
+  const words = text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []
+  const runs = new Set<string>()
+  for (let at = 0; at + SHARED_RUN <= words.length; at++) runs.add(words.slice(at, at + SHARED_RUN).join(' '))
+  return runs
+}
+const otherScriptCount = (text: string): number => text.match(OTHER_SCRIPT)?.length ?? 0
+const sentenceStarts = (text: string): string[] => text.split(SENTENCES).map(sentence => sentence.replace(LEADING, '')).filter(Boolean).map(sentence => sentence.split(/\s/)[0]!)
+
+function exactTokens(draft: string): string[] {
+  const tokens = new Set<string>()
+  for (const [pattern, trimmed] of EXACT) for (const match of draft.matchAll(pattern)) {
+    const token = trimmed ? trimToken(match[0]) : match[0]
+    if (token.length > 1) tokens.add(token)
+  }
+  return [...tokens]
+}
+
+export function copyeditFaults(draft: string, answer: string, more: { examples?: readonly string[]; capped?: boolean } = {}): CopyeditFault[] {
+  const faults = new Set<CopyeditFault>()
+  const folded = fold(answer)
+  const lost = (token: string): void => {
+    faults.add(folded.includes(fold(token)) ? 'lowered' : 'missing')
+  }
+  for (const line of copyeditChecks(draft, answer)) {
+    if (line.startsWith('the opening word ')) continue
+    if (line.startsWith('the name ')) lost(line.slice('the name '.length))
+    else faults.add('missing')
+  }
+  for (const token of exactTokens(draft)) if (!answer.includes(token)) lost(token)
+  const allowed = new Set(sentenceStarts(draft).filter(word => /^\p{Ll}/u.test(word)))
+  if (sentenceStarts(answer).some(word => /^\p{Ll}/u.test(word) && !allowed.has(word) && !/[./\\_\-\d@]/.test(word.replace(/[.,;:!?…]+$/u, '')))) faults.add('small start')
+  if ((draft.match(DASH)?.length ?? 0) === 0 && (answer.match(DASH)?.length ?? 0) > 0) faults.add('dash')
+  const ratio = wordsIn(answer).length / Math.max(1, wordsIn(draft).length)
+  if (more.capped === true || ratio < LENGTH_FLOOR || ratio > LENGTH_CEILING) faults.add('length')
+  const draftWords = new Set(draft.toLowerCase().match(/[\p{L}-]+/gu) ?? [])
+  if ((answer.toLowerCase().match(/[\p{L}-]+/gu) ?? []).some(word => PRAISE.has(word) && !draftWords.has(word))) faults.add('praise')
+  if (!FIRST_PERSON.test(draft) && FIRST_PERSON.test(answer)) faults.add('we')
+  if (more.examples !== undefined && more.examples.length > 0) {
+    const own = runsOf(draft)
+    const shown = runsOf(more.examples.join('\n'))
+    if ([...runsOf(answer)].some(run => shown.has(run) && !own.has(run))) faults.add('voice')
+  }
+  if (otherScriptCount(draft) <= 3 && otherScriptCount(answer) > 3) faults.add('script')
+  return [...faults]
 }
 
 function tally(items: readonly string[]): Map<string, number> {

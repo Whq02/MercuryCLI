@@ -11,7 +11,6 @@ export interface CopyeditRecipe {
   partWords: number
   body(text: string, tokens: number): Record<string, unknown>
   read(answer: unknown): CopyeditSample | undefined
-  settle(draft: string, sample: () => Promise<CopyeditSample>): Promise<CopyeditReply>
 }
 
 export interface CopyeditEngineRow {
