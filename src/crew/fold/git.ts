@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { copyFile, mkdtemp, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { getErrnoCode } from '../../platform/errors/errors.js'
@@ -515,9 +515,11 @@ export async function dirtyPaths(checkout: string): Promise<DirtyPath[]> {
 }
 
 export async function removeEntry(root: string, path: string, asFolder = false): Promise<void> {
-  if (asFolder) await rmdir(join(root, path)).catch(passedOver)
-  else await rm(join(root, path), { force: true })
-  for (let folder = dirname(path); folder !== '.' && folder !== '/' && folder !== ''; folder = dirname(folder)) {
+  const inside = relative(root, resolve(root, path))
+  if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) throw new Error(`${path} is not inside ${root}, so the fold did not remove it`)
+  if (asFolder) await rmdir(join(root, inside)).catch(passedOver)
+  else await rm(join(root, inside), { force: true })
+  for (let folder = dirname(inside); folder !== '.' && folder !== '/' && folder !== ''; folder = dirname(folder)) {
     try {
       await rmdir(join(root, folder))
     } catch (error) {

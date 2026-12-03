@@ -3,6 +3,7 @@ import { readWorktreeTarget } from '../../platform/git/worktree/baseline.js'
 import { getInitialSettings } from '../../platform/settings/settings.js'
 import { observedDiagnosticsOf } from '../agent-results/observe.js'
 import { noteCrewWorktreeFold } from '../crewmates/crewWorktreeReminder.js'
+import { unverifiedWords } from '../payloads/contracts.js'
 import { leftBeyond } from './capture.js'
 import { DEFAULT_VERIFY_LIMIT_MS, type FoldPorts, type FoldRequest, type FoldVerdict, type FoldWaiting } from './contracts.js'
 import { laneLeaseDoor } from './leases.js'
@@ -93,7 +94,7 @@ export async function foldFinishedLane(lane: FinishedLane, ports: FoldPorts = {}
 }
 
 function checkedWords(verification: FoldVerdict['verification']): string {
-  if (verification === undefined || verification.state === 'unverified') return verification?.command === undefined ? 'unverified: no fold.verifyCmd is set' : `unverified: ${verification.command} did not run`
+  if (verification === undefined || verification.state === 'unverified') return verification?.command === undefined ? 'unverified: no fold.verifyCmd is set' : unverifiedWords(verification.command, verification.exitCode)
   const errors = verification.diagnostics ?? 0
   const covered = verification.checked === undefined ? '' : ` in ${verification.checked} of ${verification.checked + (verification.unchecked ?? 0)} changed files`
   const reported = `${errors} ${errors === 1 ? 'error' : 'errors'} from the language server${covered}`

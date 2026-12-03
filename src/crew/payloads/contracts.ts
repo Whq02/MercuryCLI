@@ -283,6 +283,10 @@ const RENDERED_COMMAND = 100
 const SIGIL: Record<(typeof CREW_SYMBOL_ACTIONS)[number], string> = { added: '+', removed: '-', modified: '~', renamed: '>' }
 const more = (omitted: number | undefined, noun: string): string[] => omitted ? [`  … ${omitted} more ${noun}`] : []
 
+export function unverifiedWords(command: string, exitCode: number | null | undefined): string {
+  return `unverified: ${command} ${exitCode === null ? 'did not finish' : 'did not run'}`
+}
+
 function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
   if (payload.kind === 'changed_symbols') {
     return {
@@ -346,7 +350,7 @@ function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
     : verification.state === 'diagnostics_clean'
       ? [`diagnostics clean${covered} (no verify command)`]
       : verification.state === 'unverified' && verification.command !== undefined
-        ? [`unverified: ${verification.command} did not run`]
+        ? [unverifiedWords(verification.command, verification.exitCode)]
         : [`${verification.state}${verification.command === undefined ? '' : ` by ${verification.command}`}${verification.exitCode === undefined ? '' : `: exit ${verification.exitCode ?? 'none'}`}${verification.durationMs === undefined ? '' : ` in ${verification.durationMs}ms`}${verification.diagnostics === undefined ? '' : `, ${verification.diagnostics} diagnostics${covered}`}`]
   return {
     head: [

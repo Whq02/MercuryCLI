@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { BASE, SELF, TREE, check, childEnv, childFold, gateCmd, git, gitOk, laneRun, pool, put, spawnAsync, state, world, runRows, type World } from './foldRows.ts'
+import { BASE, SELF, TREE, check, childEnv, childFold, gateCmd, git, gitOk, laneRun, pool, put, shPath, spawnAsync, state, world, runRows, type World } from './foldRows.ts'
 
 const { foldLane, foldQueueRows } = await import(join(TREE, 'src/crew/fold/door.ts'))
 
@@ -624,6 +624,90 @@ const scenarios: Record<string, () => Promise<void>> = {
       check('stopped: the cause of a stop is kept whole, and the path in front of it is what is shortened', cause !== '' && line.includes(`…/.git/worktrees/${name}/index: ${cause}`), `${line} — git's own cause: ${cause || said.slice(0, 200)}`)
       rmSync(w.scratch, { recursive: true, force: true })
     }
+    {
+      const { foldRecover } = await import(join(TREE, 'src/crew/fold/door.ts'))
+      const { renderCrewPayloads } = await import(join(TREE, 'src/crew/payloads/contracts.ts'))
+      const recoveredLine = async (w: World): Promise<string> => {
+        const [v] = await foldRecover(w.root)
+        return v === undefined ? 'no verdict' : foldVerdictLine(v)
+      }
+      await Promise.all([
+        (async () => {
+          const w = world('stopped-unstarted', BASE)
+          const lane = w.lane('unstarted')
+          put(lane, 'unstarted.txt', 'unstarted\n')
+          const dead = await childFold(lane, { MERCURY_FAULT_INJECT: 'fold-verify@unstarted:kill' })
+          const line = await recoveredLine(w)
+          check('stopped: a fold killed at fold-verify, before its command started, says once recovered that the command did not run', dead.signal === 'SIGKILL' && line.includes('unverified: sh verify.sh did not run') && !line.includes('did not finish'), `signal ${dead.signal}; ${line}`)
+          rmSync(w.scratch, { recursive: true, force: true })
+        })(),
+        (async () => {
+          const w = world('stopped-verifying', BASE)
+          const lane = w.lane('verifying')
+          put(lane, 'verifying.txt', 'verifying\n')
+          const started = join(w.scratch, 'verify-started')
+          const command = `: > ${shPath(started)} ; sleep 8`
+          const { v, line } = lineOf(await childFold(lane, { FOLD_ROWS_ABORT_ON_FILE: started }, { verifyCmd: command }))
+          const rendered = v === null ? '' : String(renderCrewPayloads([v]))
+          check('stopped: a fold the session stopped while its verify command ran says the command did not finish, in its line and in its payload alike', v?.status === 'set_aside' && line.includes(`unverified: ${command} did not finish`) && !line.includes('did not run') && rendered.includes(`unverified: ${command} did not finish`), `${line} | ${rendered}`)
+          rmSync(w.scratch, { recursive: true, force: true })
+        })(),
+        (async () => {
+          const w = world('stopped-ended', BASE)
+          const lane = w.lane('ended')
+          put(lane, 'ended.txt', 'ended\n')
+          const started = join(w.scratch, 'verify-started')
+          const command = `: > ${shPath(started)} ; sleep 30`
+          const run = await childFold(lane, { FOLD_ROWS_EXIT_ON_FILE: started }, { verifyCmd: command })
+          const line = await recoveredLine(w)
+          check('stopped: a fold whose process ended while its verify command ran says once recovered that the command did not finish', run.status === 0 && line.includes(`unverified: ${command} did not finish`) && !line.includes('did not run'), `exit ${run.status}; ${line}`)
+          rmSync(w.scratch, { recursive: true, force: true })
+        })(),
+        (async () => {
+          const w = world('stopped-unborn', BASE)
+          const unborn = join(w.scratch, 'unborn')
+          mkdirSync(unborn)
+          git(unborn, 'init', '--quiet')
+          const v = await foldLane({ worktreePath: unborn, target: 'working', verifyCmd: 'sh verify.sh' })
+          const line = foldVerdictLine(v)
+          check('stopped: a fold refused before it is queued names the verify command it was given and says it did not run', v.status === 'set_aside' && v.verification.command === 'sh verify.sh' && line.includes('unverified: sh verify.sh did not run') && !line.includes('no fold.verifyCmd is set') && line.includes('has no commit yet'), line)
+          rmSync(w.scratch, { recursive: true, force: true })
+        })(),
+        (async () => {
+          const w = world('stopped-vanished', BASE)
+          const lane = w.lane('vanished')
+          put(lane, 'vanished.txt', 'vanished\n')
+          const dead = await childFold(lane, { MERCURY_FAULT_INJECT: 'fold-capture@vanished:kill' })
+          rmSync(lane, { recursive: true, force: true })
+          const line = await recoveredLine(w)
+          check('stopped: a fold whose lane worktree is removed before anything of it was captured says the worktree is gone and nothing was captured, never that the work stays in it', dead.signal === 'SIGKILL' && line.includes("The lane's worktree is gone and nothing of the lane was captured.") && !line.includes('stays in its worktree') && !line.includes('mercury/lane/vanished'), `signal ${dead.signal}; ${line}`)
+          rmSync(w.scratch, { recursive: true, force: true })
+        })(),
+      ])
+    }
+  },
+  async retried() {
+    const { foldVerdictLine } = await import(join(TREE, 'src/crew/fold/door.ts'))
+    const userGit = (w: World): string => `git -C ${shPath(w.root)} -c user.name=p -c user.email=p@e.invalid`
+    const movedWhileVerified = async (name: string, laneEdit: (lane: string) => void, firstRun: (w: World) => string) => {
+      const w = world(`retried-${name}`, BASE)
+      const lane = w.lane(name)
+      laneEdit(lane)
+      const once = join(w.scratch, 'once')
+      const verifyCmd = `if [ ! -f ${shPath(once)} ]; then : > ${shPath(once)}; ${firstRun(w)}; fi`
+      const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd })
+      rmSync(w.scratch, { recursive: true, force: true })
+      return { v, line: foldVerdictLine(v), verifyCmd }
+    }
+    const [renamed, merged, clash] = await Promise.all([
+      movedWhileVerified('renamed', lane => put(lane, 'renamed.txt', 'renamed\n'), w => `${userGit(w)} branch -m working renamed`),
+      movedWhileVerified('merged', lane => put(lane, 'merged.txt', 'merged\n'), w => `printf 'the user\\n' > ${shPath(join(w.root, 'user.txt'))} && ${userGit(w)} add user.txt && ${userGit(w)} commit -qm 'the user commits' && ${userGit(w)} merge -q --no-edit mercury/lane/merged`),
+      movedWhileVerified('clash', lane => put(lane, 'app.txt', BASE['app.txt'].replace('a\n', 'the lane\n')), w => `printf '%s\\n' 'the user' b c d e f g h > ${shPath(join(w.root, 'app.txt'))} && ${userGit(w)} commit -qam 'the user edits app.txt'`),
+    ])
+    const saysUnrun = (said: { v: { verification: { state: string; command?: string; exitCode?: number | null } }; line: string }): boolean => said.v.verification.state === 'unverified' && said.v.verification.exitCode === undefined && said.line.includes(`unverified: ${said.v.verification.command} did not run`) && !said.line.includes('verified by')
+    check('retried: a fold whose target branch is renamed while its first candidate is verified stops with no target, and never says the verify command passed', renamed.v.status === 'set_aside' && renamed.v.reason === 'no_target' && saysUnrun(renamed), renamed.line)
+    check('retried: a fold whose lane the user merged into the target while its first candidate was verified lands with nothing to merge, and says neither that first stage nor that it was verified', merged.v.status === 'landed' && merged.line.includes('(nothing to merge; ') && saysUnrun(merged), merged.line)
+    check('retried: a fold blocked on a conflict the target took while its first candidate was verified never says the conflicted candidate was verified', clash.v.status === 'merge_blocked' && clash.v.reason === 'conflicts' && saysUnrun(clash), clash.line)
   },
   async diagnosed() {
     const { foldVerdictLine, foldFinishedLane } = await import(join(TREE, 'src/crew/fold/door.ts'))
@@ -759,7 +843,8 @@ const WHERE: Record<string, string> = {
   reminder: "foldFinishedLane, foldVerdictLine and foldLeftWords in src/crew/fold/door.ts; noteCrewWorktreeFold and crewWorktreeResultLine in src/crew/crewmates/crewWorktreeReminder.ts",
   bounds: "foldReconcilerOf in src/crew/fold/reconcilerLaunch.ts launches the round; reconcileRound and tokensHeld in src/crew/fold/reconcile.ts bound what it may leave",
   timed: "commandVerdict in src/crew/fold/verify.ts records the exit code and the time; checkedWords in src/crew/fold/door.ts says them",
-  stopped: "nextWords, briefWords, givenUp, settleLaneWorktree and causeWithin in src/crew/fold/queue.ts build what a stopped fold says from its record; checkedWords in src/crew/fold/door.ts says whether a verify command ran",
+  stopped: "nextWords, briefWords, givenUp, settleLaneWorktree and causeWithin in src/crew/fold/queue.ts build what a stopped fold says from its record; verifyLink in src/crew/fold/queue.ts records that a verify command was started and unverifiedOf says so; unverifiedWords in src/crew/payloads/contracts.ts says whether it ran or finished, for checkedWords in src/crew/fold/door.ts and for the payload's own lines",
+  retried: "attempt in src/crew/fold/queue.ts starts each attempt with no verification and no stage left from the attempt before it",
   diagnosed: "attempt in src/crew/fold/queue.ts asks the diagnostics port for a lane as it left it; verifyTree in src/crew/fold/verify.ts never reads diagnostics as verified",
   besideCommand: "verifyTree in src/crew/fold/verify.ts lets the command decide with the count beside it; waitingBehind in src/crew/fold/batch.ts chains nothing without a command",
 }
