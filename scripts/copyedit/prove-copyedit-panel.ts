@@ -246,7 +246,8 @@ const stopped = (m: { lines: () => string[] }): boolean => flat(m.lines()).inclu
 {
   const w = world({ [q8.id]: 'unchecked' })
   const m = await open(MAC_48, w, 120, 40, { hold: 300, holder: {} })
-  check('the cursor opens on the file in the Bank, whose card says enter checks it', flat(m.lines()).includes('↵ checks the file against its digest'), flat(m.lines()).slice(-600))
+  check('the cursor opens on the file in the Bank, whose card says enter checks it and turns Copyedit on only if it is the engine\'s', flat(m.lines()).includes("↵ checks the file, with no download, and turns Copyedit on if it is the engine's"), flat(m.lines()).slice(-600))
+  check('the card promises no digest check, which a link or a file of another size never gets', !flat(m.lines()).includes('digest'), flat(m.lines()).slice(-600))
   await press(m, KEY.enter)
   await waitFor(() => w.sent.length > 0 || stopped(m), 5000)
   check('a file in the Bank: enter runs the check to its end', w.installed.join() === q8.id, JSON.stringify(w))
