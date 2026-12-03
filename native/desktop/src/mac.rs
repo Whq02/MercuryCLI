@@ -440,7 +440,7 @@ unsafe fn window_facts(pid: i32, wanted: Option<u32>, exact: Option<&BoundsRecor
     found
 }}
 
-unsafe fn terminal_window_id(identity: &str, tty: &str, front: Option<u32>) -> Option<u32> {
+unsafe fn terminal_window_id(identity: &str, tty: &str, front: Option<u32>) -> Option<u32> { unsafe {
     if identity != "com.apple.Terminal" && identity != "com.googlecode.iterm2" {
         return None;
     }
@@ -468,7 +468,7 @@ unsafe fn terminal_window_id(identity: &str, tty: &str, front: Option<u32>) -> O
     }
     let value: Option<Retained<NSString>> = msg_send![&*result, stringValue];
     value?.to_string().parse::<u32>().ok().filter(|n| *n != 0)
-}
+}}
 
 unsafe fn ax_attribute(element: CFTypeRef, name: &str) -> CFTypeRef { unsafe {
     let key = cf_string(name);
@@ -1364,7 +1364,7 @@ unsafe fn settled_value(element: CFTypeRef, text: &str) -> Option<String> { unsa
     value
 }}
 
-unsafe fn frontmost_pid() -> Option<i32> {
+unsafe fn frontmost_pid() -> Option<i32> { unsafe {
     let class = AnyClass::get(c"NSWorkspace")?;
     let workspace: *mut AnyObject = msg_send![class, sharedWorkspace];
     if workspace.is_null() { return None; }
@@ -1372,7 +1372,7 @@ unsafe fn frontmost_pid() -> Option<i32> {
     if app.is_null() { return None; }
     let pid: i32 = msg_send![&*app, processIdentifier];
     Some(pid)
-}
+}}
 
 unsafe fn pid_under(x: f64, y: f64) -> Option<i32> { unsafe {
     let system = AXUIElementCreateSystemWide();
