@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
-import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
+import { parse as parseJson, type ParseError } from 'jsonc-parser'
+import { isENOENT } from '../../platform/errors/errors.js'
 import { toTildePath } from '../../platform/files/path.js'
 import { getGlobalConfig } from '../../platform/settings/config.js'
 
@@ -10,11 +11,17 @@ export const COPYEDIT_VOICE_SHAPE = 'A voice file is JSON with a "pairs" list, e
 
 export function readCopyeditVoice(path: string): CopyeditVoice | { error: string } {
   const shown = toTildePath(path)
-  let raw: unknown
+  let text: string
   try {
-    raw = JSON.parse(readFileSync(path, 'utf8'))
+    text = readFileSync(path, 'utf8')
   } catch (error) {
-    return { error: isENOENT(error) ? `${shown} does not exist` : `${shown} cannot be read as JSON (${errorMessage(error).replace(/[.\s]+$/, '')})` }
+    return { error: isENOENT(error) ? `${shown} does not exist` : `${shown} cannot be read (${(error as NodeJS.ErrnoException).code ?? 'an error with no code'})` }
+  }
+  const errors: ParseError[] = []
+  const raw: unknown = parseJson(text, errors, { disallowComments: true, allowTrailingComma: false })
+  if (errors.length > 0) {
+    const before = text.slice(0, errors[0]!.offset).split('\n')
+    return { error: `${shown} is not valid JSON at line ${before.length}, column ${before.at(-1)!.length + 1}` }
   }
   const pairs = (raw as { pairs?: unknown } | null)?.pairs
   if (!Array.isArray(pairs) || pairs.length === 0) return { error: `${shown} has no "pairs" list` }

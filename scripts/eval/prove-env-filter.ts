@@ -8,6 +8,7 @@ const hintedCheck = (label: string, cond: boolean, detail: string | undefined, h
   check(label, cond, cond ? detail : `${detail ? `${detail}; ` : ''}${hint}`)
 const { credentialEnvNames } = await import('../../src/models/sign-in/account-ledger/providerSecrets.js')
 const { isDeniedKernelEnvName, buildKernelEnv } = await import('../../src/tools/engines/eval-kernels/kernelEnv.js')
+const { SHARED_CREDENTIAL_ENV_VARS: shared } = await import('../../src/models/sign-in/credentials/credentialEnvSpellings.js')
 const { evalKernelManager } = await loadEval()
 
 section('the enumeration mirrors real resolvers (anti-drift)')
@@ -31,7 +32,10 @@ for (const name of names) {
 }
 
 section('the pure filter: derived names, suffix belt, allowed rest')
-for (const name of names) hintedCheck(`${name} denied`, isDeniedKernelEnvName(name), undefined, 'isDeniedKernelEnvName in src/tools/engines/eval-kernels/kernelEnv.ts must deny every name credentialEnvNames returns')
+for (const name of names) {
+  if (shared.includes(name)) hintedCheck(`${name} kept, as other tools read it too, as in 1.1.2`, !isDeniedKernelEnvName(name), undefined, 'isDeniedKernelEnvName in src/tools/engines/eval-kernels/kernelEnv.ts must keep SHARED_CREDENTIAL_ENV_VARS (src/models/sign-in/credentials/credentialEnvSpellings.ts)')
+  else hintedCheck(`${name} denied`, isDeniedKernelEnvName(name), undefined, 'isDeniedKernelEnvName in src/tools/engines/eval-kernels/kernelEnv.ts must deny every name credentialEnvNames returns but SHARED_CREDENTIAL_ENV_VARS')
+}
 hintedCheck('generic _TOKEN suffix denied', isDeniedKernelEnvName('SOME_VENDOR_TOKEN'), undefined, 'SECRET_SUFFIX in src/tools/engines/eval-kernels/kernelEnv.ts must match names ending in _TOKEN')
 hintedCheck('generic _SECRET suffix denied', isDeniedKernelEnvName('MY_APP_SECRET'), undefined, 'SECRET_SUFFIX in src/tools/engines/eval-kernels/kernelEnv.ts must match names ending in _SECRET')
 hintedCheck('GITHUB_TOKEN denied (extra belt)', isDeniedKernelEnvName('GITHUB_TOKEN'), undefined, 'EXTRA_DENY in src/tools/engines/eval-kernels/kernelEnv.ts must list GITHUB_TOKEN')
@@ -61,14 +65,14 @@ try {
       cwd: work,
       input: {
         language: 'py',
-        code: `leaked = [n for n in ${JSON.stringify([...planted, 'EVIL_EXTRA_TOKEN'])} if n in env]\nok = env.get('EVAL_PROVER_INNOCENT')\nrepr((leaked, ok))`,
+        code: `leaked = sorted(n for n in ${JSON.stringify([...planted, 'EVIL_EXTRA_TOKEN'])} if n in env)\nok = env.get('EVAL_PROVER_INNOCENT')\nrepr((leaked, ok))`,
       },
       abortSignal: new AbortController().signal,
       serveBridge: refusingBridge(),
     }),
   )
   hintedCheck('probe cell ran', probe.status === 'ok', JSON.stringify(probe.error ?? probe.annotations), 'the py kernel did not run the probe cell; read the error above and src/tools/engines/eval-kernels/kernelManager.ts runCell')
-  hintedCheck('ZERO credentials visible in the kernel', (probe.resultRepr ?? '').includes('([], '), probe.resultRepr, 'the kernel env still holds a planted name; the kernel must start from buildKernelEnv in src/tools/engines/eval-kernels/kernelEnv.ts')
+  hintedCheck('no credential is visible in the kernel but those other tools read too, as in 1.1.2', (probe.resultRepr ?? '').includes(`([${[...shared].sort().map(name => `'${name}'`).join(', ')}], `), probe.resultRepr, 'the kernel env still holds a planted name; the kernel must start from buildKernelEnv in src/tools/engines/eval-kernels/kernelEnv.ts')
   hintedCheck('the innocent var passed through', (probe.resultRepr ?? '').includes("'visible'"), probe.resultRepr, 'buildKernelEnv in src/tools/engines/eval-kernels/kernelEnv.ts removed a name it should keep, or the kernel does not use it')
 } finally {
   for (const name of planted) delete process.env[name]

@@ -248,10 +248,10 @@ export function geminiPlanLabel(facts: Pick<GeminiPlanFacts, 'tier'> | undefined
   return `Google sign-in (${geminiPlanTierWords(facts?.tier)})`
 }
 
-export function geminiPlanRef(): GeminiAccountRef | undefined {
-  const facts = geminiPlanFacts()
-  if (!facts) return undefined
-  return { provider: 'gemini', kind: 'plan', label: geminiPlanLabel(facts) }
+function planSourceOf(file: GeminiAuthFile | null): GeminiAccountRef | null | undefined {
+  const plan = planOf(file)
+  if (plan !== undefined) return { provider: 'gemini', kind: 'plan', label: geminiPlanLabel(planFactsOf(plan)) }
+  return storedPlanOf(file) !== undefined && !googleSignInOn() ? null : undefined
 }
 
 export function disconnectGeminiPlan(): void {
@@ -357,12 +357,12 @@ export function resolveGeminiAccount(
           keySource: key.source,
         }
       : undefined
-  const plan = geminiPlanRef()
+  const plan = planSourceOf(readAuthFile())
+  const first = (...sources: Array<GeminiAccountRef | null | undefined>): GeminiAccountRef | undefined => sources.find(source => source !== undefined) ?? undefined
   const preferred = readPreferredGeminiSource()
-  if (preferred === 'api-key') return keyRef() ?? plan ?? oauth
-  if (preferred === 'oauth') return oauth ?? plan ?? keyRef()
-  if (preferred === 'plan') return plan ?? oauth ?? keyRef()
-  return plan ?? oauth ?? keyRef()
+  if (preferred === 'api-key') return first(keyRef(), plan, oauth)
+  if (preferred === 'oauth') return first(oauth, plan, keyRef())
+  return first(plan, oauth, keyRef())
 }
 
 

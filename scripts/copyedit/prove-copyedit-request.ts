@@ -181,7 +181,17 @@ section('an answer that reaches its length limit fails its length check like any
   limits.reply([capped(RAMBLE)])
   const twice = await call(DRAFT)
   check('four cut in a row: the piece comes back as written after four tries', twice.text === DRAFT && asked() === 7, JSON.stringify([twice.text, asked()]))
-  check('with one line that names the check every try failed', twice.check === 'Copyedit returned this as written: none of its 4 tries passed every check (too short or too long in 4). Keep it as written; do not rewrite it yourself.' && twice.told.endsWith(twice.check), twice.check)
+  check('with one line that names the check every try failed', twice.check === "Copyedit returned this as written: none of its 4 tries passed every check (too short or too long in 4 and a name's placeholder made up, doubled or lost in 4). Keep it as written; do not rewrite it yourself." && twice.told.endsWith(twice.check), twice.check)
+  await session.closeCopyeditEngine()
+}
+
+section('a try that makes up a placeholder fails, so nothing of the form reaches the page')
+{
+  const stray = scriptedHost(proofHome, 'stray', [`${engineSide(DRAFT, CLEAN)} See {7}.`, engineSide(DRAFT, CLEAN)])
+  session.__pinCopyeditForTest({ rows: [humanizer], host: { ...stray.io, bank, machine: MAC_48 }, idleMs: 60_000 })
+  session.turnCopyeditOn(humanizer.id)
+  const answered = await call(DRAFT)
+  check('the try with {7} failed and the next was returned', answered.text === CLEAN && stray.captured().filter(row => row.path === '/completion').length === 2 && !/\{\d+\}/.test(answered.told), JSON.stringify(answered))
   await session.closeCopyeditEngine()
 }
 

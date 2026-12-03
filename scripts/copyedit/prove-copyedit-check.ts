@@ -80,4 +80,17 @@ check('the instruction written back fails as too little of the draft', faults(IN
 const ELSEWHERE = 'The trademark policy covers the use of the product name and its marks, and the licences of bundled code are listed apart.'
 check('text about something else fails as too little of the draft', faults(ELSEWHERE, {}, PLAIN).includes('unrelated'), JSON.stringify(faults(ELSEWHERE, {}, PLAIN)))
 
+section('a placeholder the draft\'s map does not hold, one twice, or one lost fails the try; a swapped order does not')
+{
+  const SWAP = 'Pick Brave or Tavily for search.'
+  const held = copyeditKeepNames(SWAP)
+  const judge = (raw: string): string[] => copyeditFaults(SWAP, copyeditPutBack(raw, held.kept), { placeholders: { sent: held.text, answer: raw } })
+  const both = held.text
+  check('the held draft holds two placeholders', /\{1\}/.test(both) && /\{2\}/.test(both), both)
+  check('an invented placeholder fails', judge(`${both} Or {3}.`).includes('placeholder'), JSON.stringify(judge(`${both} Or {3}.`)))
+  check('a placeholder written twice fails', judge(both.replace('{2}', '{1}')).includes('placeholder'), JSON.stringify(judge(both.replace('{2}', '{1}'))))
+  check('a lost placeholder fails', judge(both.replace(' or {2}', '')).includes('placeholder'), JSON.stringify(judge(both.replace(' or {2}', ''))))
+  check('the two in swapped order are no fault of their own', !judge(both.replace('{1}', '{X}').replace('{2}', '{1}').replace('{X}', '{2}')).includes('placeholder'), JSON.stringify(judge(both.replace('{1}', '{X}').replace('{2}', '{1}').replace('{X}', '{2}'))))
+}
+
 done('prove-copyedit-check')

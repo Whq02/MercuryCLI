@@ -1406,7 +1406,7 @@ export function getModelMaxOutputTokens(model: string): { default: number; upper
   const base = baseGetModelMaxOutputTokens(model)
   const stated = operatorModelFacts(model)?.maxOutputTokens
   if (stated === undefined) return base
-  if (base.statedAskFloor !== undefined && stated < base.upperLimit) return { default: Math.max(base.statedAskFloor, stated), upperLimit: base.upperLimit }
+  if (base.statedAskFloor !== undefined) return { default: Math.min(base.upperLimit, Math.max(base.statedAskFloor, stated)), upperLimit: base.upperLimit }
   const upperLimit = Math.max(stated, modelHasRecordedFacts(model) ? base.upperLimit : 0)
   return { default: upperLimit, upperLimit }
 }

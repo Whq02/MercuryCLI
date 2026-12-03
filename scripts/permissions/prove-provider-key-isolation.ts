@@ -39,6 +39,8 @@ section('§1 the strip set derives from the route-law family table')
 {
   const shared = spellings.SHARED_CREDENTIAL_ENV_VARS
   check('the names other tools read too are credential spellings of a declared family', shared.length > 0 && shared.every(name => spellings.ALL_PROVIDER_CREDENTIAL_ENV_VARS.includes(name)), JSON.stringify(shared) + ' — SHARED_CREDENTIAL_ENV_VARS in src/models/sign-in/credentials/credentialEnvSpellings.ts must name spellings of PROVIDER_CREDENTIAL_ENV_VARS')
+  const { credentialEnvNames } = await import('../../src/models/sign-in/account-ledger/providerSecrets.ts')
+  check('credentialEnvNames names every provider spelling, the shared ones too, so the memos key on each', spellings.ALL_PROVIDER_CREDENTIAL_ENV_VARS.every(name => credentialEnvNames().includes(name)), 'credentialEnvNames in src/models/sign-in/account-ledger/providerSecrets.ts must name every ALL_PROVIDER_CREDENTIAL_ENV_VARS spelling; an Eval kernel withholds that list less SHARED_CREDENTIAL_ENV_VARS (isDeniedKernelEnvName in src/tools/engines/eval-kernels/kernelEnv.ts)')
   check('the withheld set is every spelling but those', JSON.stringify(spellings.CHILD_WITHHELD_CREDENTIAL_ENV_VARS) === JSON.stringify(spellings.ALL_PROVIDER_CREDENTIAL_ENV_VARS.filter(name => !shared.includes(name))), 'CHILD_WITHHELD_CREDENTIAL_ENV_VARS in src/models/sign-in/credentials/credentialEnvSpellings.ts must be derived as ALL_PROVIDER_CREDENTIAL_ENV_VARS minus SHARED_CREDENTIAL_ENV_VARS')
 }
 

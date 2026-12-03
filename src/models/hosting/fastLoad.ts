@@ -16,6 +16,7 @@ import { createKeptVolume, deleteKeptVolume, fullCheckMinutes, keptDiskPrice, ke
 import type { VastClient } from './vendors/vast.js'
 import { VAST_VOLUME_DOOR, mirrorToVastVolume, reconcileVastVolumes, vastKeptVolumes, vastVolumeDeleteDoor, vastVolumeFor, vastVolumeState } from './vastVolumes.js'
 import { BANK_DOOR, bankCandidateWords, bankCandidates, bankFolder, bankFree, bankState, bankedHostRecipes, bootMinutes, bytesWords, rememberBankFolder, shortFolder, sizeWords, type BankState } from './bank.js'
+import { isCopyeditModel } from '../../tools/copyedit/engines/table.js'
 
 export { BANK_DOOR }
 const FAST_LOAD_DOOR = 'Fast-load volume'
@@ -30,7 +31,7 @@ const pad = (text: string, width: number): string => text.length >= width ? text
 const fit = (text: string, width: number): string => text.length <= width ? text : text.slice(0, Math.max(1, width - 1)) + '…'
 export const fastLoadRecipes = (): HostRecipe[] => {
   const current = currentHostRecipes()
-  const saved = [...bankedHostRecipes(), ...keptVolumes().flatMap(volume => volume.state !== 'gone' && volume.recipeRow && matchesVolume(volume, volume.recipeRow) ? [volume.recipeRow] : [])]
+  const saved = [...bankedHostRecipes().filter(recipe => !isCopyeditModel(recipe.model)), ...keptVolumes().flatMap(volume => volume.state !== 'gone' && volume.recipeRow && matchesVolume(volume, volume.recipeRow) ? [volume.recipeRow] : [])]
   for (const recipe of saved) if (!current.some(row => row.id === recipe.id)) rememberSessionHostRecipe(recipe)
   return [...new Map(currentHostRecipes().map(row => [volumeModel(row), row])).values()]
 }
