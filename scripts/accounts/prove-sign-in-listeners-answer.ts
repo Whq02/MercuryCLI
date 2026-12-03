@@ -203,6 +203,10 @@ const headOf = (body: string, prefers: 'light' | 'dark'): string => {
   return [vars['--bg'], vars['--h-main'], vars['--terra'], vars['--claw']].join(' ')
 }
 const VIOLET_HEAD = '#0D181B #EDE8DD #B07BE0 #6E4BA0'
+const headsOf = (body: string): string => {
+  const both = [headOf(body, 'light'), headOf(body, 'dark')]
+  return both[0] === both[1] ? both[0]! : both.join(' | ')
+}
 const ours = (visit: TabVisit, attempt: Attempt): string[] => [
   ...(headOf(visit.body, 'light') === VIOLET_HEAD && headOf(visit.body, 'dark') === VIOLET_HEAD ? [] : [`the page does not carry the head of this Mercury: ${headOf(visit.body, 'light')}`]),
   ...headerFaults(visit),
@@ -544,6 +548,14 @@ if (devinRoad !== undefined) {
   check('a Mercury with no ground of its own (black and white) leaves the page as the owner drew it: the browser chooses, the band is the default', headOf(monoPage.body, 'light') === '#FFFFFF #142327 #C53030 #7B2A2A' && headOf(monoPage.body, 'dark') === '#0D181B #EDE8DD #DD4444 #7B3232' && monoPage.body.includes('<meta name="color-scheme" content="dark light">') && pageFaults(monoPage.body).length === 0, `${headOf(monoPage.body, 'light')} | ${headOf(monoPage.body, 'dark')}`)
   saveGlobalConfig(current => ({ ...current, theme: 'true-black' }))
   accent.setSessionCritter('octopus')
+  process.env.MERCURY_THEME_PIN = 'mono'
+  const pinnedPage = await strayPage()
+  delete process.env.MERCURY_THEME_PIN
+  check("a Mercury launched with its screen pinned to black and white gives the page what it gives the screen: the owner's page, led by the browser", headsOf(pinnedPage.body) === '#FFFFFF #142327 #C53030 #7B2A2A | #0D181B #EDE8DD #DD4444 #7B3232' && pinnedPage.body.includes('<meta name="color-scheme" content="dark light">'), headsOf(pinnedPage.body))
+  saveGlobalConfig(current => ({ ...current, theme: 'sepia' }))
+  const unknownPage = await strayPage()
+  saveGlobalConfig(current => ({ ...current, theme: 'true-black' }))
+  check("a saved theme name that is no longer one of Mercury's three gives the page what the screen falls back to: the dark ground and this Mercury's band", headsOf(unknownPage.body) === VIOLET_HEAD && unknownPage.body.includes('<meta name="color-scheme" content="dark">'), headsOf(unknownPage.body))
 }
 
 if (roads.length > 0) check('no two sign-ins left their last page at the same address', lastPages.length === roads.length * 2 && new Set(lastPages).size === lastPages.length, lastPages.join(' '))
