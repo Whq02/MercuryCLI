@@ -350,7 +350,7 @@ export async function runTurn(command: QueuedCommand, batch: QueuedCommand[], on
     }
     if (live.extensionsReloadAtTurnEnd) {
       live.extensionsReloadAtTurnEnd = false
-      await reloadSessionExtensions(ports)
+      void reloadSessionExtensions(ports)
     }
     if (live.deferredAdvisorQuiet.length > 0) {
       const quiets = live.deferredAdvisorQuiet
