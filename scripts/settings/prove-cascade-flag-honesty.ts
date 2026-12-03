@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const HOME = realpathSync(mkdtempSync(join(tmpdir(), 'cascade-honesty-home-')))
 const PROJ = realpathSync(mkdtempSync(join(tmpdir(), 'cascade-honesty-proj-')))
@@ -59,8 +60,8 @@ section('§2 FC-028 — both flag spellings read')
 }
 
 
-rmSync(HOME, { recursive: true, force: true })
-rmSync(PROJ, { recursive: true, force: true })
+removeScratch(HOME)
+removeScratch(PROJ)
 if (failures > 0) {
   console.error(`\nprove-cascade-flag-honesty: ${failures} FAILURE(S)`)
   process.exit(1)
