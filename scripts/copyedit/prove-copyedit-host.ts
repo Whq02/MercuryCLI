@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { DRAFT, MAC_48, deadPid, dispatch, endProcess, fixtureRow, goneWithin, placeInBank, plantEngine, reporter, scriptedHost } from './fixtures/world.ts'
+import { DRAFT, MAC_48, deadPid, dispatch, endProcess, engineSide, fixtureRow, goneWithin, placeInBank, plantEngine, reporter, scriptedHost } from './fixtures/world.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
@@ -22,6 +22,7 @@ const { switchSession } = await import('../../src/boot/process-state/processStat
 const { asSessionId } = await import('../../src/sessions/transcripts/ids.ts')
 
 const CLEAN = 'Mercury is a terminal coding harness. 187 suites ship with it. Start with the guide: https://example.test/docs/start.'
+const HELD_CLEAN = engineSide(DRAFT, CLEAN)
 const bank = join(proofHome, 'bank')
 const row = fixtureRow('fixture-humanizer', HUMANIZER_RECIPE)
 placeInBank(bank, row)
@@ -54,7 +55,7 @@ section('a proxy is configured and loopback is not exempted: the draft and the r
   for (const name of NAMES.slice(0, 6)) process.env[name] = url
   delete process.env.NO_PROXY
   delete process.env.no_proxy
-  const scripted = use('proxied', [CLEAN])
+  const scripted = use('proxied', [HELD_CLEAN])
   const result = await dispatch(CopyeditTool, { text: DRAFT })
   check('the rewrite arrives, and it is the engine\'s', !result.refused && result.told.includes(CLEAN), result.told)
   check('the engine was asked once', scripted.captured().filter(entry => entry.path === '/completion').length === 1, JSON.stringify(scripted.captured().map(entry => entry.path ?? 'start')))
@@ -69,7 +70,7 @@ section('a proxy is configured and loopback is not exempted: the draft and the r
 
 section('the server that answers must be this engine\'s own: one that serves another file is not sent the draft')
 {
-  const scripted = use('impostor', [CLEAN], ['--other-model'])
+  const scripted = use('impostor', [HELD_CLEAN], ['--other-model'])
   const result = await dispatch(CopyeditTool, { text: DRAFT })
   check('the tool refuses in one sentence that says to run it again', result.refused && /again/.test(result.told) && !result.told.includes(CLEAN), result.told)
   check('the draft was not sent', scripted.captured().every(entry => entry.path !== '/completion'), JSON.stringify(scripted.captured().map(entry => entry.path ?? 'start')))
@@ -115,7 +116,7 @@ section('an engine whose owner is gone is stopped at the next start, and one who
 
 section('a stop waits its turn behind a call: Copyedit off while the engine loads strands nothing')
 {
-  const scripted = scriptedHost(proofHome, 'off-while-loading', [CLEAN])
+  const scripted = scriptedHost(proofHome, 'off-while-loading', [HELD_CLEAN])
   session.__pinCopyeditForTest({ rows: [row], host: { ...scripted.io, bank, machine: MAC_48, availableMemory: async () => { await pause(600); return 64 * 1024 ** 3 } }, idleMs: 600_000 })
   session.turnCopyeditOn(row.id)
   const call = dispatch(CopyeditTool, { text: DRAFT })
@@ -131,7 +132,7 @@ section('a stop waits its turn behind a call: Copyedit off while the engine load
 
 section('an idle stop waits its turn: a call that comes while the engine is stopping gets a fresh engine')
 {
-  const scripted = scriptedHost(proofHome, 'idle-then-call', [CLEAN], ['--slow-stop', '900'])
+  const scripted = scriptedHost(proofHome, 'idle-then-call', [HELD_CLEAN], ['--slow-stop', '900'])
   session.__pinCopyeditForTest({ rows: [row], host: { ...scripted.io, bank, machine: MAC_48 }, idleMs: 100 })
   session.turnCopyeditOn(row.id)
   const first = await dispatch(CopyeditTool, { text: DRAFT })
@@ -147,7 +148,7 @@ section('an idle stop waits its turn: a call that comes while the engine is stop
 section('a session id in upper case still starts the engine')
 {
   switchSession(asSessionId('5F2A9C1E-1B2C-4D3E-8F90-ABCDEF012345'))
-  const scripted = use('upper', [CLEAN])
+  const scripted = use('upper', [HELD_CLEAN])
   const result = await dispatch(CopyeditTool, { text: DRAFT })
   check('the rewrite arrives', !result.refused && result.told.includes(CLEAN), result.told)
   check('the service is named in lower case', readRecord(proofHome, 'copyedit-5f2a9c1e') !== null, JSON.stringify(scripted.captured().map(entry => entry.path ?? 'start')))
