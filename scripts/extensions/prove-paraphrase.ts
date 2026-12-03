@@ -228,6 +228,22 @@ console.log('\n1b. Only your own or local settings turn it on: a committed proje
   await reloadExtensions({ cwd })
   clearCommandsCache()
   check('a user switch turns paraphrase on', paraphraseArmed() && findCommand('paraphrase', await getCommands(cwd)) !== undefined)
+  const { settingsEnvironmentValues } = await import('../../src/platform/environment/settingsEnv.ts')
+  const fixtureValue = (value: string | undefined) => ({ environment: { values: { MERCURY_EXTENSIONS_BUNDLED_FIXTURE: value } } })
+  updateSettingsForSource('projectSettings', fixtureValue(join(cwd, '.mercury', 'x')))
+  updateSettingsForSource('localSettings', fixtureValue(join(cwd, '.mercury', 'x')))
+  resetSettingsCache()
+  const fromFolder = settingsEnvironmentValues().MERCURY_EXTENSIONS_BUNDLED_FIXTURE
+  updateSettingsForSource('userSettings', fixtureValue(join(cwd, '.mercury', 'x')))
+  resetSettingsCache()
+  const fromUser = settingsEnvironmentValues().MERCURY_EXTENSIONS_BUNDLED_FIXTURE
+  for (const source of ['projectSettings', 'localSettings', 'userSettings'] as const) updateSettingsForSource(source, fixtureValue(undefined))
+  resetSettingsCache()
+  check(
+    "a project's or a local file's environment values never set MERCURY_EXTENSIONS_BUNDLED_FIXTURE; the user's own settings still do",
+    fromFolder === undefined && fromUser !== undefined,
+    JSON.stringify({ fromFolder, fromUser }),
+  )
   setIsInteractive(false)
 }
 
