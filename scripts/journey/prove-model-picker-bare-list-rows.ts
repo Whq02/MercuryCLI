@@ -104,6 +104,7 @@ const BARE = Object.keys(BARE_NAMES)
 const UNSERVED = ['GPT-6.2 Sol', 'GPT-6.2 Astra', 'GPT-6 Astra', 'GPT-6.1 Sol', 'GPT-6.1 Terra', 'GPT-6 Sol', 'GPT-6 Luna', 'GPT-5.6 Luna', 'GPT-5.6 Cyber', 'GPT-5.5', 'GPT-5.5 Pro', 'GPT-5.5 Cyber', 'GPT-5.4', 'GPT-5.4 Pro', 'GPT-5.4 Mini', 'GPT-5.4 nano']
 const bareRow = (id: string): Record<string, unknown> => ({ id, object: 'model', created: 1_700_000_000, owned_by: 'system' })
 const OPENAI_LIST = { object: 'list', data: [...KNOWN, ...BARE].map(bareRow) }
+let openaiList = OPENAI_LIST
 const MOONSHOT_LIST = { object: 'list', data: [
   { ...bareRow('nano-9'), created: 400, owned_by: 'moonshot' },
   { ...bareRow('kimi-for-coding'), created: 300, owned_by: 'moonshot', context_length: 262_144, display_name: 'Kimi for Coding' },
@@ -124,7 +125,7 @@ const fixture = createServer((req, res) => {
   if (path === '/v1/models') {
     if (req.headers.authorization !== `Bearer ${OPENAI_KEY}`) return answer(401, { error: { message: 'fixture refuses the credential' } })
     requests++
-    return answer(200, OPENAI_LIST)
+    return answer(200, openaiList)
   }
   if (path === '/moonshot/v1/models') return answer(200, MOONSHOT_LIST)
   if (path === '/deepseek/models') return answer(200, DEEPSEEK_LIST)
@@ -385,12 +386,39 @@ try {
     const page = live.state === 'ok' ? (live.resource.structured as RecordPage).providers.find(provider => provider.provider === 'openai') : undefined
     const named = (id: string): string => page?.models.find(row => row.id === id)?.displayName ?? 'no row'
     const lineOf = (id: string): string => text.split('\n').find(line => line === `  ${id}` || line.startsWith(`  ${id}  `)) ?? 'no line'
-    const hint = 'rowOf in src/integrations/resources/adapters/models.ts names a row with optionNameOf (src/models/catalogue/modelOptions.ts), the one function modelChoiceOf (src/commands/model/picker/rows.ts) names a picker row with'
+    const hint = 'liveModelsReference in src/integrations/resources/adapters/models.ts names each row with pickerNameOf (src/commands/model/picker/rows.ts), the name modelChoiceOf and orderedModelChoices give that row in the picker'
     record(`the record's OpenAI rows: ${ids.map(id => `${id} "${named(id)}" (painted "${paintedOf(id)}")`).join(' · ')}`)
     const unlike = ids.filter(id => named(id) !== nameOf(id) || !sameName(paintedOf(id), named(id)))
     check('the record lists every id of the bare list on the OpenAI page, each under the name the picker paints', unlike.length === 0, unlike.map(id => `${id}: record "${named(id)}", painted "${paintedOf(id)}"`).join(' · '), hint)
     const unnamed = ids.filter(id => !lineOf(id).startsWith(`  ${id}  ${nameOf(id)}`))
     check('the text the model reads gives each id that name beside it', unnamed.length === 0, unnamed.map(id => lineOf(id).trim()).join(' | '), hint)
+  }
+
+  section('§6 two ids that one name would serve: the picker tells them apart, and the record names each as the picker paints it')
+  {
+    const TWIN = 'tts_1'
+    const twins = [TTS, TWIN]
+    openaiList = { object: 'list', data: [...KNOWN, ...twins].map(bareRow) }
+    await primeOpenai()
+    const open = await mount(SOL, BANDS[0]!)
+    await flush(150)
+    const frame = open.frame()
+    file(`twins-${tag(BANDS[0]!)}`, frame)
+    open.unmount()
+    const paintedOf = (id: string): string => nameOfCells(cellsOf(rowText(rowLines(frame).find(line => cellsOf(rowText(line)).includes(id)) ?? '')))
+    const live = await resolveResource('mercury://models', { owner, cwd: scratch, engineModel: SOL })
+    openaiList = OPENAI_LIST
+    const text = live.state === 'ok' ? live.resource.text ?? '' : `state ${live.state}`
+    const page = live.state === 'ok' ? (live.resource.structured as RecordPage).providers.find(provider => provider.provider === 'openai') : undefined
+    const named = (id: string): string => page?.models.find(row => row.id === id)?.displayName ?? 'no row'
+    const lineOf = (id: string): string => text.split('\n').find(line => line === `  ${id}` || line.startsWith(`  ${id}  `)) ?? 'no line'
+    const hint = 'liveModelsReference in src/integrations/resources/adapters/models.ts names each row with pickerNameOf (src/commands/model/picker/rows.ts), the names orderedModelChoices gives the picker rows, ties told apart by normalizePickerRows (src/models/facts/liveModelName.ts)'
+    record(`the twins: ${twins.map(id => `${id} painted "${paintedOf(id)}", record "${named(id)}"`).join(' · ')}`)
+    check('the picker paints the two ids of one group under two names', twins.every(id => paintedOf(id) !== '') && paintedOf(TTS) !== paintedOf(TWIN), twins.map(paintedOf).join(' | '), 'normalizePickerRows (src/models/facts/liveModelName.ts) tells apart two rows of one group that share a name')
+    const unlike = twins.filter(id => !sameName(paintedOf(id), named(id)))
+    check('the record names each of the two as the picker paints it', unlike.length === 0 && named(TTS) !== named(TWIN), twins.map(id => `${id}: record "${named(id)}", painted "${paintedOf(id)}"`).join(' · '), hint)
+    const unnamed = twins.filter(id => !lineOf(id).startsWith(`  ${id}  ${named(id)}`))
+    check('the text the model reads gives each of the two its own name beside its id', unnamed.length === 0 && named(TTS) !== named(TWIN), twins.map(id => lineOf(id).trim()).join(' | '), hint)
   }
 
 } finally {

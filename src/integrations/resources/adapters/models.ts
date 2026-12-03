@@ -1,7 +1,7 @@
 import { MERCURY_VERSION } from '../../../platform/product/product.js'
 import { stampLocal } from '../../../sessions/mneme/entryPage.js'
 import { BARE_FAMILY_WORDS, bareFamilyWordOfRoute, type BareFamilyWordRow } from '../../../models/catalogue/bareFamilyWords.js'
-import { getModelOptions, isProviderActionRow, optionNameOf, stripContext1m, type ModelOption } from '../../../models/catalogue/modelOptions.js'
+import { getModelOptions, isProviderActionRow, stripContext1m, type ModelOption } from '../../../models/catalogue/modelOptions.js'
 import { getContextWindowForModel, modelSupportsEffort } from '../../../models/facts/capabilities.js'
 import { operatorModelFacts } from '../../../models/catalogue/modelOverrides.js'
 import { liveCount } from '../../../models/facts/modelPickerGroups.js'
@@ -209,7 +209,7 @@ function routeOfRow(option: ModelOption): string | undefined {
   return declaredRouteOf(bare) ?? undefined
 }
 
-function rowOf(option: ModelOption, current: string | undefined, familyWordHeads: Map<string, string>): LiveModelRow {
+function rowOf(option: ModelOption, displayName: string, current: string | undefined, familyWordHeads: Map<string, string>): LiveModelRow {
   const id = option.value
   const bare = normalizeModelStringForAPI(id)
   let efforts: string[] | undefined
@@ -222,7 +222,7 @@ function rowOf(option: ModelOption, current: string | undefined, familyWordHeads
   const contextWindow = operatorModelFacts(bare)?.contextWindow !== undefined ? getContextWindowForModel(bare) : option.statedContextWindow
   return {
     id,
-    displayName: optionNameOf(option),
+    displayName,
     ...(current !== undefined && (normalizeModelStringForAPI(current) === bare || current === id) ? { current: true } : {}),
     ...(familyWord !== undefined ? { familyWord } : {}),
     ...(contextWindow !== undefined ? { contextWindow } : {}),
@@ -237,6 +237,8 @@ export async function liveModelsReference(ctx: Pick<ResourceContext, 'engineMode
   await readCataloguesForOtherFamilies(null, { boundMs: opts?.boundMs ?? 5_000 })
   const presences = providerFamilyPresences().filter(presence => !isProviderDisabled(presence.id))
   const options = getModelOptions().filter(option => !isProviderActionRow(option.value))
+  const { pickerNameOf } = await import('../../../commands/model/picker/rows.js')
+  const nameOf = pickerNameOf(options)
   const familyWordHeads = new Map<string, string>()
   for (const entry of BARE_FAMILY_WORDS) {
     if (isProviderDisabled(entry.route)) continue
@@ -262,7 +264,7 @@ export async function liveModelsReference(ctx: Pick<ResourceContext, 'engineMode
             : cached?.fetchedAtMs ? { kind: 'live', count: cached.models.length, readAt: stampLocal(new Date(cached.fetchedAtMs).toISOString()) }
               : { kind: 'unread', ...(cached?.error ? { error: cached.error } : {}) }
           providers.push({ provider: `openai-compat/${endpoint.name}`, providerName: `${endpoint.label} (${endpoint.name})`, account: resolveCompatAccount(env, endpoint.name)?.label ?? `the endpoint '${endpoint.name}' needs a key: /logins compat/${endpoint.name}`, list,
-            models: (byRoute.get(route) ?? []).filter(option => option.value.startsWith(`compat/${endpoint.name}/`)).map(option => rowOf(option, ctx.engineModel, familyWordHeads)) })
+            models: (byRoute.get(route) ?? []).filter(option => option.value.startsWith(`compat/${endpoint.name}/`)).map(option => rowOf(option, nameOf(option), ctx.engineModel, familyWordHeads)) })
         }
         continue
       }
@@ -275,7 +277,7 @@ export async function liveModelsReference(ctx: Pick<ResourceContext, 'engineMode
       account: presenceIdentityWords(presence) ?? presence.credentialLabel ?? 'signed in',
       list,
       ...(knownDefault !== undefined ? { knownDefault } : {}),
-      models: (byRoute.get(route) ?? []).map(option => rowOf(option, ctx.engineModel, familyWordHeads)),
+      models: (byRoute.get(route) ?? []).map(option => rowOf(option, nameOf(option), ctx.engineModel, familyWordHeads)),
     })
   }
   const notSignedIn = presences.filter(presence => !presenceSignedIn(presence, env) && isOneOf(SIGN_IN_FAMILIES, presence.id)).map(presence => providerDisplayName(presence.id))

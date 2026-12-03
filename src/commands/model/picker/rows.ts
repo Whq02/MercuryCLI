@@ -214,6 +214,14 @@ export function orderedModelChoices(models: ModelChoice[], currentRowId: string)
   }), namedByTheUser)
 }
 
+export function pickerNameOf(options: readonly ModelOption[]): (option: ModelOption) => string {
+  const names = new Map<string, string>()
+  for (const row of orderedModelChoices(options.map(opt => modelChoiceOf(opt, undefined)), '')) {
+    if (!names.has(row.id)) names.set(row.id, row.name)
+  }
+  return option => names.get(option.value) ?? optionNameOf(option)
+}
+
 export function servedByTensorFold(choice: Pick<ModelChoice, 'id' | 'group'>, podEndpoints: ReadonlySet<string>): boolean {
   const endpoint = /^(?:__mercury_connect__:)?compat\/([^/]+)(?:\/|$)/.exec(choice.id)?.[1]
   return (choice.group === LOCAL_MODEL_GROUP && localRecordFor(choice.id)?.server === 'tensorfold') || (endpoint !== undefined && podEndpoints.has(endpoint))
