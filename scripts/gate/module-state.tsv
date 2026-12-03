@@ -3111,7 +3111,7 @@ src/platform/environment/knownAgentClis.ts	HARNESS_REL_SEGMENTS	process	module	L
 src/platform/environment/knownAgentClis.ts	HARNESS_ROSTER_REL	process	module	immutable relative path string derived at load
 src/platform/environment/knownAgentClis.ts	HARNESS_ROSTER_SEGMENTS	process	module	Load-time list with no local writer
 src/platform/environment/knownAgentClis.ts	KNOWN_AGENT_CLIS	process	module	Load-time list with no local writer
-src/platform/environment/managedEnvVars.ts	CONFIG_HOME_ENV_VARS	process	module	load-time lookup; no local writer
+src/platform/environment/managedEnvVars.ts	OWN_SOURCE_ENV_VARS	process	module	load-time lookup; no local writer
 src/platform/environment/managedEnvVars.ts	PROVIDER_MANAGED_EXACT	process	module	Load-time lookup with no local writer
 src/platform/environment/managedEnvVars.ts	SAFE_ENV_VARS	process	module	Load-time lookup with no local writer
 src/platform/environment/platform.ts	getLinuxDistroInfo	process	module	process-constant /etc/os-release distro info memoized via memoize
