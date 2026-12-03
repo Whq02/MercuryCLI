@@ -577,6 +577,8 @@ try {
     check('refused (HTTP 429) gives one plain sentence', isOneSentence(refusedHttp) && /(refused|rate-limited)/i.test(refusedHttp), refusedHttp)
     check('refused (API 429) gives one plain sentence', isOneSentence(refusedApi) && /(refused|rate-limited)/i.test(refusedApi), refusedApi)
     check('refused (account wall) gives one plain sentence', isOneSentence(refusedWall) && /(refused|rate-limited)/i.test(refusedWall), refusedWall)
+    const refusedInBox = await expectError(`${fixture.origin}/refusal-in-box`, 5000)
+    check('a refusal the page writes into its output box is the refused sentence, never a rewrite', refusedInBox === refusedApi, refusedInBox === '' ? 'the refusal came back as the rewrite' : refusedInBox)
 
     const offlineMsg = await expectError(closedUrl, 5000)
     check('no connection gives one plain sentence', isOneSentence(offlineMsg) && /connection/i.test(offlineMsg), offlineMsg)
