@@ -97,7 +97,10 @@ const TERRA = 'gpt-5.6-terra'
 const NOVA = 'gpt-5.7-nova'
 const KNOWN = [SOL, TERRA, NOVA]
 const KNOWN_NAMES: Record<string, string> = { [SOL]: 'GPT-5.6 Sol', [TERRA]: 'GPT-5.6 Terra', [NOVA]: 'GPT-5.7 Nova' }
-const BARE = ['whisper-1', 'tts-1', 'dall-e-3', 'text-embedding-3-large', 'omni-moderation-latest', 'babbage-002', 'gpt-image-1']
+const WHISPER = 'whisper-1'
+const TTS = 'tts-1'
+const BARE_NAMES: Record<string, string> = { [WHISPER]: 'Whisper 1', [TTS]: 'TTS 1', 'dall-e-3': 'Dall E 3', 'text-embedding-3-large': 'Text Embedding 3 Large', 'omni-moderation-latest': 'Omni Moderation Latest', 'babbage-002': 'Babbage 002', 'gpt-image-1': 'GPT Image 1' }
+const BARE = Object.keys(BARE_NAMES)
 const UNSERVED = ['GPT-6.2 Sol', 'GPT-6.2 Astra', 'GPT-6 Astra', 'GPT-6.1 Sol', 'GPT-6.1 Terra', 'GPT-6 Sol', 'GPT-6 Luna', 'GPT-5.6 Luna', 'GPT-5.6 Cyber', 'GPT-5.5', 'GPT-5.5 Pro', 'GPT-5.5 Cyber', 'GPT-5.4', 'GPT-5.4 Pro', 'GPT-5.4 Mini', 'GPT-5.4 nano']
 const bareRow = (id: string): Record<string, unknown> => ({ id, object: 'model', created: 1_700_000_000, owned_by: 'system' })
 const OPENAI_LIST = { object: 'list', data: [...KNOWN, ...BARE].map(bareRow) }
@@ -204,7 +207,9 @@ const focusOf = (frame: string): string => {
 }
 const cardWords = (frame: string): string => (cardOf(frame)[1] ?? '').trim()
 const ctxCell = (frame: string, name: string): string => cellsOf(rowText(rowLine(frame, name))).find(cell => / ctx$/.test(cell)) ?? ''
-const tailOf = (frame: string, name: string): string => cellsOf(rowText(rowLine(frame, name))).find(cell => cell === 'new · no alias' || /^new · n/.test(cell)) ?? ''
+const blankCtx = (frame: string, ids: string[]): boolean => ids.every(id => hasRow(frame, BARE_NAMES[id]!) && ctxCell(frame, BARE_NAMES[id]!) === '')
+const ctxWords = (frame: string, ids: string[]): string => ids.map(id => `${BARE_NAMES[id]} "${hasRow(frame, BARE_NAMES[id]!) ? ctxCell(frame, BARE_NAMES[id]!) : 'no row'}"`).join(' · ')
+const NAME_HINT = 'the names this proof expects are BARE_NAMES in this file, the names modelChoiceOf (src/commands/model/picker/rows.ts) takes from deriveLiveModelName (src/models/facts/liveModelName.ts)'
 const ctxCol = (frame: string, name: string): number => rowLine(frame, name).indexOf(ctxCell(frame, name))
 const liveOf = (frame: string, title: string): number => Number(/· (\d+) live/.exec(headingOf(frame, title))?.[1] ?? -1)
 const fits = (frame: string, columns: number, rows: number): boolean => linesOf(frame).length <= rows && linesOf(frame).every(line => stringWidth(line) <= columns)
@@ -277,28 +282,29 @@ try {
     await flush(100)
     const frame = open.frame()
     file(`open-${tag(band)}-whisper`, frame)
-    record(`${tag(band)} open · heading "${headingOf(frame, OPENAI_TITLE)}" · rows ${rowNames(frame).join(',')} · card "${cardOf(frame).join(' / ')}" · cells whisper-1 "${ctxCell(frame, 'whisper-1')}" tts-1 "${ctxCell(frame, 'tts-1')}" ${KNOWN_NAMES[NOVA]} "${ctxCell(frame, KNOWN_NAMES[NOVA]!)}" · live ${liveOf(frame, OPENAI_TITLE)}`)
+    record(`${tag(band)} open · heading "${headingOf(frame, OPENAI_TITLE)}" · rows ${rowNames(frame).join(',')} · card "${cardOf(frame).join(' / ')}" · ${WHISPER} row "${cellsOf(rowText(rowLine(frame, BARE_NAMES[WHISPER]!))).join(' | ')}" · cells ${ctxWords(frame, [WHISPER, TTS])} ${KNOWN_NAMES[NOVA]} "${ctxCell(frame, KNOWN_NAMES[NOVA]!)}" · live ${liveOf(frame, OPENAI_TITLE)}`)
     check(`${tag(band)}: the open reads the list once and the frame fits`, requests === before + 1 && fits(frame, band.columns, band.rows), `requests ${requests - before}`, 'opening the picker (call in src/commands/model/mercuryModel.tsx) must read the OpenAI list exactly once and draw a frame that fits the band; see the frame record above')
     check(`${tag(band)}: the heading counts every live id, the seven included`, /^[▾❯] OPENAI · .+ · 10 live$/.test(headingOf(frame, OPENAI_TITLE)), headingOf(frame, OPENAI_TITLE), 'the OpenAI heading painted by the picker (src/commands/model/mercuryModel.tsx) must count all ten live ids, the seven unknown ones included')
     const painted = rowNames(frame)
-    const order = [...KNOWN.map(id => KNOWN_NAMES[id]!), ...BARE, ...UNSERVED]
+    const order = [...KNOWN.map(id => KNOWN_NAMES[id]!), ...BARE.map(id => BARE_NAMES[id]!), ...UNSERVED]
     const shown = order.slice(0, 12)
     const hidden = order.length - shown.length
     const windowStart = order.findIndex(name => painted.length > 0 && sameName(painted[0]!, name))
     const inOrder = band.rows >= 40
       ? painted.length >= shown.length && shown.every((name, index) => sameName(painted[index]!, name)) && (hidden === 0 || frame.includes(`↓ ${hidden} more · ↵ unfolds the rest`))
-      : painted.length >= 3 && painted.includes('whisper-1') && windowStart >= 0 && windowStart <= KNOWN.length && painted.every((name, index) => order[windowStart + index] !== undefined && sameName(name, order[windowStart + index]!))
-    check(`${tag(band)}: the rows paint in provenance order after the gpt rows${band.rows >= 40 ? ' (all seven, then the unserved pins; the top group shows twelve and names the rest)' : ' (the window around the current row)'}`, inOrder, painted.join(','), 'the picker rows (src/commands/model/mercuryModel.tsx) must paint the gpt rows, then the bare ids in list order, then the unserved pins; compare with order in this file')
-    check(`${tag(band)}: the current mark sits on whisper-1, a selectable row under its raw id with the no-alias note`, focusOf(frame) === 'whisper-1' && cellsOf(rowText(rowLine(frame, 'whisper-1'))).includes('current') && tailOf(frame, 'whisper-1') !== '' && hasRow(frame, 'whisper-1'), `${focusOf(frame)} · ${rowText(rowLine(frame, 'whisper-1'))}`)
+      : painted.length >= 3 && painted.some(name => sameName(name, BARE_NAMES[WHISPER]!)) && windowStart >= 0 && windowStart <= KNOWN.length && painted.every((name, index) => order[windowStart + index] !== undefined && sameName(name, order[windowStart + index]!))
+    check(`${tag(band)}: the rows paint in provenance order after the gpt rows${band.rows >= 40 ? ' (all seven, then the unserved pins; the top group shows twelve and names the rest)' : ' (the window around the current row)'}`, inOrder, painted.join(','), `the picker rows (src/commands/model/mercuryModel.tsx) must paint the gpt rows, then the bare ids in list order, then the unserved pins; compare with order in this file; ${NAME_HINT}`)
+    const whisperCells = cellsOf(rowText(rowLine(frame, BARE_NAMES[WHISPER]!)))
+    check(`${tag(band)}: the current mark sits on ${WHISPER}, a selectable row painted under its name with its raw id beside it`, focusOf(frame) === BARE_NAMES[WHISPER] && hasRow(frame, BARE_NAMES[WHISPER]!) && whisperCells.includes(WHISPER) && whisperCells.includes('current'), `${focusOf(frame)} · ${rowText(rowLine(frame, BARE_NAMES[WHISPER]!))}`, `the picker (src/commands/model/mercuryModel.tsx) must open on the current row ${WHISPER} and paint its name, its raw id and the current mark; ${NAME_HINT}`)
     check(`${tag(band)}: the focused unknown row carries the marker as its words`, cardWords(frame) === MARKER, `card "${cardOf(frame).join(' / ')}"`, 'the focused-row card of the picker (src/commands/model/mercuryModel.tsx) must show the description of an unknown row, the MARKER text')
     check(`${tag(band)}: the heading counts the seven as live`, liveOf(frame, OPENAI_TITLE) === liveOpenaiRows().length, `${liveOf(frame, OPENAI_TITLE)} vs ${liveOpenaiRows().length}`)
-    check(`${tag(band)}: an unknown row's context cell is blank, focused or not — the resolver's borrowed default never paints`, ctxCell(frame, 'whisper-1') === '' && ctxCell(frame, 'tts-1') === '', `whisper-1 "${ctxCell(frame, 'whisper-1')}" · tts-1 "${ctxCell(frame, 'tts-1')}"`, 'the picker (src/commands/model/mercuryModel.tsx) must leave the context cell of a liveUnknown row blank, never the resolver default')
+    check(`${tag(band)}: an unknown row's context cell is blank, focused or not — the resolver's borrowed default never paints`, blankCtx(frame, [WHISPER, TTS]), ctxWords(frame, [WHISPER, TTS]), `the picker (src/commands/model/mercuryModel.tsx) must leave the context cell of a liveUnknown row blank, never the resolver default; a row read "no row" is not painted under its name: ${NAME_HINT}`)
     check(`${tag(band)}: the known rows keep their column and the rows still align (one ctx column)`, ctxCell(frame, KNOWN_NAMES[NOVA]!) === '200k ctx' && ctxCol(frame, KNOWN_NAMES[NOVA]!) > 0 && rowNames(frame).filter(name => ctxCell(frame, name) !== '').every(name => ctxCol(frame, name) === ctxCol(frame, KNOWN_NAMES[NOVA]!)), `${KNOWN_NAMES[NOVA]} "${ctxCell(frame, KNOWN_NAMES[NOVA]!)}" · ctx columns ${rowNames(frame).filter(name => ctxCell(frame, name) !== '').map(name => `${name}:${ctxCol(frame, name)}`).join(' ')}`)
     await open.press('\x1b[B')
     const next = open.frame()
     file(`walk-${tag(band)}-tts`, next)
-    check(`${tag(band)}: the marker follows the cursor onto the next unknown row`, focusOf(next) === 'tts-1' && cardWords(next) === MARKER, `focus "${focusOf(next)}" · card "${cardOf(next).join(' / ')}"`, 'after the down key the picker (src/commands/model/mercuryModel.tsx) must move focus to tts-1 and show the MARKER words in the card')
-    check(`${tag(band)}: the focused unknown row's cell stays blank on the walk`, ctxCell(next, 'tts-1') === '' && ctxCell(next, 'whisper-1') === '', `tts-1 "${ctxCell(next, 'tts-1')}" · whisper-1 "${ctxCell(next, 'whisper-1')}"`)
+    check(`${tag(band)}: the marker follows the cursor onto the next unknown row`, focusOf(next) === BARE_NAMES[TTS] && cardWords(next) === MARKER, `focus "${focusOf(next)}" · card "${cardOf(next).join(' / ')}"`, `after the down key the picker (src/commands/model/mercuryModel.tsx) must move focus to ${TTS}, painted as ${BARE_NAMES[TTS]}, and show the MARKER words in the card; ${NAME_HINT}`)
+    check(`${tag(band)}: the focused unknown row's cell stays blank on the walk`, blankCtx(next, [TTS, WHISPER]), ctxWords(next, [TTS, WHISPER]), `the picker (src/commands/model/mercuryModel.tsx) must keep the context cell of a liveUnknown row blank while the cursor walks; a row read "no row" is not painted under its name: ${NAME_HINT}`)
     await open.press('\x1b[A')
     await open.press('\x1b[A')
     const known = open.frame()
@@ -316,7 +322,7 @@ try {
       const pick = await mount(SOL, BANDS[0]!)
       await flush(150)
       for (let step = 0; step < steps; step++) await pick.press('\x1b[B')
-      check(`the cursor reaches ${name} from the current gpt row`, focusOf(pick.frame()) === name, focusOf(pick.frame()))
+      check(`the cursor reaches ${name} from the current gpt row`, focusOf(pick.frame()) === name, focusOf(pick.frame()), `the down key in the picker (src/commands/model/mercuryModel.tsx) must walk the rows in the order of this file; ${NAME_HINT}`)
       await pick.press('\r', false)
       await until(() => pick.done.length > 0, 3000)
       const frame = pick.frame()
@@ -324,8 +330,8 @@ try {
       return { answer: pick.done[0] ?? '', frame }
     }
     const known = await settle(1, KNOWN_NAMES[TERRA]!)
-    const unknown = await settle(3, 'whisper-1')
-    record(`↵ on ${TERRA} settles "${known.answer}" · ↵ on whisper-1 settles "${unknown.answer}"`)
+    const unknown = await settle(3, BARE_NAMES[WHISPER]!)
+    record(`↵ on ${TERRA} settles "${known.answer}" · ↵ on ${WHISPER} settles "${unknown.answer}"`)
     check('↵ on the unknown row takes the very road a known row takes: the switch road answers both with one sentence, and the picker refuses neither as gated', unknown.answer !== '' && unknown.answer === known.answer && !unknown.frame.includes('not selectable') && !known.frame.includes('not selectable'), `known "${known.answer}" · unknown "${unknown.answer}"`, 'enter on an unknown row in the picker (src/commands/model/mercuryModel.tsx) must settle through the same switch road as a known row, with the same answer and no not selectable gate')
   }
 
