@@ -1262,10 +1262,11 @@ did not match; another tab arrived while the exchange was running; or the
 sign-in had already ended) and the command to run next, `/logins`, or `/mcp`
 for a server. A callback whose state does not match is shown that page and
 never ends the sign-in waiting in the terminal. The page wears the head of
-the Mercury that started the sign-in: the band in its accent, on the dark
-ground of its theme whatever the browser prefers; with the black-and-white
-theme the page keeps its default colours and follows the browser. The page
-loads nothing from the network and carries no script.
+the Mercury that started the sign-in: the band in its accent, on the page's
+own dark ground whenever that Mercury's screen is in a dark theme, whatever
+the browser prefers; with the black-and-white theme the page keeps its
+default colours and follows the browser. The page loads nothing from the
+network and carries no script.
 
 A claude.ai sign-in stores the account it landed, taken from the profile the
 token exchange returned, beside the credential the moment the credential

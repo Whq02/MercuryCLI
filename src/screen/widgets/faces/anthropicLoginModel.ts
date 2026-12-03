@@ -12,6 +12,7 @@ import {
   awaitStoredOAuthDaemonRestart,
   daemonRestartFailedNotice,
 } from '../../../models/sign-in/oauth/refresh.js'
+import { errorMessage } from '../../../platform/errors/errors.js'
 import type { OAuthTokens } from '../../../models/sign-in/oauth-shapes/types.js'
 import { PROFILE_SCOPE } from '../../../models/sign-in/oauth/oauth.js'
 import { loginShadowWarning } from '../../../models/sign-in/credentials/auth.js'
@@ -253,7 +254,14 @@ export function createAnthropicLoginMachine(
     }
     const landed = accountInfoFromTokens(tokens)
     const subscription = deps.usesClaudeAiAuth(tokens.scopes)
-    if (subscription && landed !== undefined) deps.storeAccount(landed)
+    let accountWarning: string | undefined
+    if (subscription && landed !== undefined) {
+      try {
+        deps.storeAccount(landed)
+      } catch (error) {
+        accountWarning = `signed in, but the account could not be recorded (${errorMessage(error)}) — the credentials are saved`
+      }
+    }
     const fetchRoles = deps.fetchRoles
     if (subscription && landed !== undefined && fetchRoles !== undefined && tokens.scopes.includes(PROFILE_SCOPE)) {
       rolesRequest?.abort()
@@ -269,7 +277,8 @@ export function createAnthropicLoginMachine(
       const minted = await deps.mintApiKey(tokens.accessToken)
       if (!minted) throw new Error(MINT_NO_KEY_ERROR)
     }
-    return { saveWarning: saved.warning, landed, subscription, stored: saved.stored || !subscription }
+    const saveWarning = [saved.warning, accountWarning].filter((item): item is string => item !== undefined).join('\n') || undefined
+    return { saveWarning, landed, subscription, stored: saved.stored || !subscription }
   }
 
   const succeed = async (tokens: OAuthTokens, gen: number, saving: Promise<Saved> | undefined): Promise<void> => {
