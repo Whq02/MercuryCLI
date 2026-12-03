@@ -985,6 +985,9 @@ export interface MethodParams {
   "credentials/changed": {
 
 }
+  "extensions/changed": {
+
+}
   "$/cancel_request": {
   request_id: number
   reason?: string
@@ -1226,6 +1229,9 @@ export interface MethodResults {
   "credentials/changed": {
 
 }
+  "extensions/changed": {
+
+}
   "$/cancel_request": {
 
 }
@@ -1311,7 +1317,7 @@ export type MethodName = keyof MethodParams
 export type ParamsOf<M extends MethodName> = MethodParams[M]
 export type ResultOf<M extends MethodName> = MethodResults[M]
 export type HostRequestName = "initialize" | "session/claim" | "project/query" | "session/facts" | "session/set_model" | "session/set_effort" | "session/set_mode" | "session/set_spawn_switch" | "mcp/action" | "mcp/tools" | "session/set_kit" | "session/rewind" | "session/file_restore" | "session/pause_gate" | "session/board_post" | "session/quiesce" | "session/leave" | "queue/add" | "queue/withdraw" | "turn/interrupt" | "agent/stop" | "agent/resume" | "shell/background" | "session/send_now" | "schedule/roster"
-export type HostNotificationName = "credentials/changed" | "$/cancel_request"
+export type HostNotificationName = "credentials/changed" | "extensions/changed" | "$/cancel_request"
 export type RunnerRequestName = "schedule/edit" | "permission/request" | "elicitation/request" | "fs/read_text_file" | "fs/write_text_file" | "terminal/create" | "terminal/output" | "terminal/wait_for_exit" | "terminal/kill" | "terminal/release"
 export type RunnerNotificationName = "$/cancel_request" | "row" | "session/applied" | "elicitation/complete"
 export type MethodSchema = { from: string; kind: string; scope: string; deadlineMs: number | null; capability?: string; params: JsonSchema; result: JsonSchema }
@@ -2799,6 +2805,20 @@ export const METHODS: Record<MethodName, MethodSchema> = {
     }
   },
   "credentials/changed": {
+    "from": "host",
+    "kind": "notification",
+    "scope": "none",
+    "deadlineMs": null,
+    "params": {
+      "type": "object",
+      "properties": {}
+    },
+    "result": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  "extensions/changed": {
     "from": "host",
     "kind": "notification",
     "scope": "none",
