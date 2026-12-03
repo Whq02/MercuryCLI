@@ -9,6 +9,7 @@ import { rotatingTokenServer } from './lib/rotating-token-server.ts'
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 const home = join(proofHome, 'home')
 mkdirSync(home)
+writeFileSync(join(home, 'settings.json'), JSON.stringify({ credentials: { googleSignInAtOwnRisk: true } }))
 process.env.MERCURY_CONFIG_DIR = home
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
 const { ALL_PROVIDER_CREDENTIAL_ENV_VARS } = await import('../../src/models/sign-in/credentials/credentialEnvSpellings.ts')

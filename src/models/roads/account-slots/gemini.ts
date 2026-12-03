@@ -1,6 +1,7 @@
 import { looksLikeProofFixtureKey, label } from './keyLane.js'
 import type { AccountSlotReads, AccountSlot } from './shapes.js'
-import { geminiExpiredSignIns, geminiOauthConnected, geminiPlanFacts, resolveGeminiAccount, geminiPlanLabel } from '../gemini/geminiAccounts.js'
+import { geminiExpiredSignIns, geminiOauthConnected, geminiPlanFacts, geminiPlanHeld, resolveGeminiAccount, geminiPlanLabel } from '../gemini/geminiAccounts.js'
+import { googleSignInOffWords } from '../gemini/googleSignIn.js'
 import { readStoredGeminiApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -17,8 +18,9 @@ function geminiStoredNote(storedKey: string, shadowed: boolean): string | undefi
 export function geminiSlots(reads: AccountSlotReads): AccountSlot[] {
   const oauthConnected = (reads.geminiOauthConnected ?? geminiOauthConnected)()
   const plan = (reads.geminiPlanFacts ?? geminiPlanFacts)()
+  const held = (reads.geminiPlanHeld ?? geminiPlanHeld)()
   const expired = (reads.geminiExpiredSignIns ?? geminiExpiredSignIns)()
-  const planRow = plan ?? expired.plan
+  const planRow = plan ?? held ?? expired.plan
   const active = (reads.geminiActiveAccount ?? resolveGeminiAccount)()
   const envGoogle = reads.geminiEnvGoogleKey
     ? reads.geminiEnvGoogleKey()
@@ -40,7 +42,7 @@ export function geminiSlots(reads: AccountSlotReads): AccountSlot[] {
       active: active?.kind === 'plan',
       envPinned: false,
       signedIn: plan !== undefined,
-      ...(plan === undefined ? { expired: true, stateNote: GEMINI_SIGNIN_EXPIRED_NOTE } : {}),
+      ...(plan !== undefined ? {} : held !== undefined ? { stateNote: googleSignInOffWords() } : { expired: true, stateNote: GEMINI_SIGNIN_EXPIRED_NOTE }),
       removal: { route: 'gemini-plan' },
     })
   }

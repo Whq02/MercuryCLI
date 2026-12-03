@@ -6,15 +6,17 @@ import {
 } from '../openaicompat/compatChatCallModel.js'
 import { buildGeminiExtras } from '../openaicompat/compatWire.js'
 import { createHash } from 'node:crypto'
-import { geminiApiBase, resolveGeminiAccount, resolveGeminiRequestAuth } from './geminiAccounts.js'
+import { geminiApiBase, geminiPlanHeld, resolveGeminiAccount, resolveGeminiRequestAuth } from './geminiAccounts.js'
+import { googleSignInOffWords, googleSignInOn } from './googleSignIn.js'
+import { GEMINI_TIER_ROW } from '../../facts/pins/geminiPins.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
-import { geminiEffortVocabularyFor, geminiOutputTokenLimitFor, geminiPlanRosterKin, geminiPlanRosterKinWords, geminiPlanWireModel, getCachedGeminiCatalogue, refreshGeminiCatalogue, type GeminiPlanRosterKin } from './geminiCatalogue.js'
+import { cachedLiveIds, GEMINI_PLAN_ROSTER_PREFIX, geminiEffortVocabularyFor, geminiOutputTokenLimitFor, geminiPlanRosterKin, geminiPlanRosterKinWords, geminiPlanWireModel, getCachedGeminiCatalogue, refreshGeminiCatalogue, type GeminiPlanRosterKin } from './geminiCatalogue.js'
 import { geminiLaneModelsByLastUse } from './geminiPlanQuota.js'
 import { clearGeminiUsageLimit, recordGeminiRateHeaders } from './geminiUsageState.js'
 import type { CompatStreamEvent } from '../openaicompat/compatChatClient.js'
 import { geminiPlanStreamUrl, streamGeminiContent, type GeminiPlanWire } from './geminiClient.js'
 import { geminiPlanServesClaude, type GeminiTurnItem } from './geminiCodec.js'
-import { qualifiedWireId } from '../routeLaw.js'
+import { declaredRouteOf, qualifiedWireId } from '../routeLaw.js'
 import { unansweredRefusals } from '../toolCallGate.js'
 import { mapMessagesToZai } from '../zai/zaiCodec.js'
 import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
@@ -305,8 +307,18 @@ async function rosterReadBounded(force: boolean, waitMs: number, signal?: AbortS
   await withDeadline(read, waitMs, () => undefined, { signal, onAbort: () => undefined, unref: true })
 }
 
+function geminiPlanOnlyModel(model: string): boolean {
+  const bare = model.trim().replace(/\[[^\]]*\]/g, '').toLowerCase()
+  const inner = bare.startsWith(GEMINI_PLAN_ROSTER_PREFIX) ? bare.slice(GEMINI_PLAN_ROSTER_PREFIX.length) : bare
+  return declaredRouteOf(inner) !== 'gemini' || (GEMINI_TIER_ROW.test(inner) && !cachedLiveIds().has(inner))
+}
+
 export async function* geminiCallModel(params: CallModelParams): CallModelStream {
   const kind = resolveGeminiAccount()?.kind
+  if (!googleSignInOn() && (geminiPlanOnlyModel(params.options.model) || (kind === undefined && geminiPlanHeld() !== undefined))) {
+    yield createAssistantAPIErrorMessage({ content: `${API_ERROR_MESSAGE_PREFIX}: ${googleSignInOffWords()}` })
+    return
+  }
   if (kind === 'plan') {
     yield* geminiPlanCallModel(params)
     return

@@ -133,6 +133,7 @@ export const SettingsSchema = lazySchema(() => {
       keyCommands: z.record(z.string().min(1), z.string()).optional(),
       signInRoute: z.enum(['claudeai', 'console']).optional(),
       organisation: z.string().optional(),
+      googleSignInAtOwnRisk: z.boolean().optional().describe("True turns on Sign in with Google, at your own risk: Google's terms do not permit a third-party tool to use it; off by default, and honoured from your own settings.json and a project's settings.local.json only"),
     }).passthrough().optional(),
     files: z.object({
       suggester: z.object({ type: z.literal('command'), command: z.string() }).optional(),

@@ -31,7 +31,7 @@ const begin = () => {
 mock.module('../../src/models/roads/gemini/geminiAccounts.js', () => ({
   ...geminiAccounts,
   beginGeminiBrowserConnect: begin,
-  beginGeminiPlanBrowserConnect: begin,
+  beginGeminiPlanBrowserConnect: () => ({ handles: begin() }),
 }))
 mock.module('../../src/models/roads/gemini/geminiLogin.js', () => ({ ...geminiLogin, storeGeminiApiKeyLogin: store }))
 const failDevice = async () => { throw new Error('fixture sign-in failed') }

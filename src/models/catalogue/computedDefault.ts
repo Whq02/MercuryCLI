@@ -336,9 +336,11 @@ function pickerRowFor(family: string, rows: ModelOption[] | null): LaneRowVerdic
 }
 
 function liveKeyless(): KeylessFact {
+  const { geminiPlanHeld } = require('../roads/gemini/geminiAccounts.js') as typeof import('../roads/gemini/geminiAccounts.js')
+  const { googleSignInOffWords } = require('../roads/gemini/googleSignIn.js') as typeof import('../roads/gemini/googleSignIn.js')
   return {
     setting: CHOOSE_A_MODEL_ID,
-    why: 'no provider is signed in yet — /logins signs one in, and its newest usable row becomes the default',
+    why: geminiPlanHeld() !== undefined ? googleSignInOffWords() : 'no provider is signed in yet — /logins signs one in, and its newest usable row becomes the default',
   }
 }
 
