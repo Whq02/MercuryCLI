@@ -1574,7 +1574,8 @@ reads the site's public, keyless API first and falls back to the page itself
 when that API cannot answer.
 
 Fetch requests leave your machine for the site and use the standard
-`HTTPS_PROXY` / `HTTP_PROXY` and `NO_PROXY` settings. When sparse HTML needs a
+`HTTPS_PROXY` / `HTTP_PROXY` and `NO_PROXY` settings. A request to `localhost`,
+`127.0.0.1` or `[::1]` is not sent to a proxy on another host. When sparse HTML needs a
 browser, Mercury may send the page's full URL, query string included, to the
 hosted reader **r.jina.ai**; the result says "read through r.jina.ai". No cookies, credentials or
 conversation are sent to the reader. `MERCURY_FETCH_READER=0` disables it;
