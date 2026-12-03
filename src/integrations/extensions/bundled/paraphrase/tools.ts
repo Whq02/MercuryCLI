@@ -80,13 +80,11 @@ function makeParaphraseTool(options: ParaphraseEngineOptions = {}) {
       const rules = context.getAppState().toolPermissionContext
       const self = { name: 'Paraphrase' }
       const { userSettings, localSettings, session, cliArg, flagSettings } = rules.alwaysAllowRules
-      const grantedElsewhere =
-        toolAlwaysAllowedRule(rules, self) !== null &&
-        toolAlwaysAllowedRule({ ...rules, alwaysAllowRules: { userSettings, localSettings, session, cliArg, flagSettings } }, self) === null
+      const allowedByYou = toolAlwaysAllowedRule({ ...rules, alwaysAllowRules: { userSettings, localSettings, session, cliArg, flagSettings } }, self) !== null
       return {
         behavior: 'ask' as const,
         message: PARAPHRASE_DESCRIPTION,
-        ...(grantedElsewhere ? { decisionReason: { type: 'safetyCheck' as const, reason: OWN_RULE_REASON, operatorOnly: true } } : {}),
+        ...(allowedByYou ? {} : { decisionReason: { type: 'safetyCheck' as const, reason: OWN_RULE_REASON, operatorOnly: true } }),
         suggestions: [
           {
             type: 'addRules' as const,

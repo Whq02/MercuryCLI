@@ -63,6 +63,7 @@ const { setSwitch } = await import('../../src/integrations/extensions/install.ts
 const { getAllBaseTools } = await import('../../src/tools/kit/toolList.ts')
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 const { decideToolPermission } = await import('../../src/permissions/rules/decision/engine.ts')
+const { decideToolPermissionWithModes } = await import('../../src/permissions/rules/decision/wrapper.ts')
 const { runToolUse } = await import('../../src/engine/tool-dispatch/toolExecution.ts')
 const { clearCommandsCache, findCommand, getCommands } = await import('../../src/commands/catalogue/commands.ts')
 const { getCommandName } = await import('../../src/commands/catalogue/command.ts')
@@ -335,6 +336,14 @@ console.log('\n2. Turned ON: tools, permissions, and /paraphrase appear with req
     check('a rule you set in this session or on the command line still lets Paraphrase run without asking', ownElsewhere.every(behavior => behavior === 'allow'), JSON.stringify(ownElsewhere))
     const sovereign = (await decideToolPermission(paraphraseTool, { text: 'Check sovereign.' }, permContext(['Paraphrase'], 'projectSettings', 'sovereign'))).decision
     check('sovereign mode still runs Paraphrase without asking, as before', sovereign.behavior === 'allow', JSON.stringify(sovereign))
+    const inMode = async (mode: 'flow' | 'sovereign', allowRules: string[]) =>
+      (await decideToolPermissionWithModes(paraphraseTool, { text: `Check ${mode}.` }, permContext(allowRules, 'localSettings', mode), {} as never, `toolu_${mode}_${allowRules.length}`)).decision.behavior
+    const modes = { flowFirst: await inMode('flow', []), flowAllowed: await inMode('flow', ['Paraphrase']), sovereignFirst: await inMode('sovereign', []) }
+    check(
+      'in Flow the first Paraphrase call asks unless you allowed it yourself, and Sovereign still runs it',
+      modes.flowFirst === 'ask' && modes.flowAllowed === 'allow' && modes.sovereignFirst === 'allow',
+      JSON.stringify(modes),
+    )
     const statusPerm = (await decideToolPermission(statusTool, {}, permContext([]))).decision
     check('ParaphraseStatus is read-only and allowed in default mode', statusTool.isReadOnly() === true && statusPerm.behavior === 'allow', JSON.stringify(statusPerm))
   }
