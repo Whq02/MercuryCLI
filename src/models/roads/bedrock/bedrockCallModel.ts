@@ -35,17 +35,29 @@ function bedrockRefusalOf(fault: CompatFault, headers: Headers): BedrockRefusal 
   return fault.status === 401 || fault.status === 403 ? 'key' : undefined
 }
 
-async function* bedrockEvents(options: CompatStreamOptions, seen: { refusal?: BedrockRefusal }): AsyncGenerator<CompatStreamEvent> {
-  let headers = new Headers()
-  for await (const event of streamCompatChat({ ...options, onResponseHeaders: (value, status) => { headers = value; options.onResponseHeaders?.(value, status) } })) {
-    if (event.type !== 'stream-fault') {
-      yield event
-      continue
+function freshCommandKey(refused: string | undefined): string | undefined {
+  return configuredProviderKeyCommand('bedrock') ? recoverProviderKeyCommand('bedrock', refused) : undefined
+}
+
+async function* bedrockEvents(options: CompatStreamOptions, seen: { refusal?: BedrockRefusal; source?: 'env' | 'stored' }): AsyncGenerator<CompatStreamEvent> {
+  let apiKey = options.apiKey
+  for (let renewed = false; ; renewed = true) {
+    let headers = new Headers()
+    let fresh: string | undefined
+    for await (const event of streamCompatChat({ ...options, apiKey, onResponseHeaders: (value, status) => { headers = value; options.onResponseHeaders?.(value, status) } })) {
+      if (event.type !== 'stream-fault') {
+        yield event
+        continue
+      }
+      const redact = (text: string): string => apiKey ? withoutKey(text, apiKey) : text
+      const fault = { ...event.fault, message: redact(event.fault.message), ...(event.fault.wireMessage === undefined ? {} : { wireMessage: redact(event.fault.wireMessage) }) }
+      seen.refusal = bedrockRefusalOf(fault, headers)
+      fresh = !renewed && seen.refusal === 'key' && seen.source !== 'env' ? freshCommandKey(apiKey) : undefined
+      if (fresh !== undefined) break
+      yield { ...event, fault }
     }
-    const redact = (text: string): string => options.apiKey ? withoutKey(text, options.apiKey) : text
-    const fault = { ...event.fault, message: redact(event.fault.message), ...(event.fault.wireMessage === undefined ? {} : { wireMessage: redact(event.fault.wireMessage) }) }
-    seen.refusal = bedrockRefusalOf(fault, headers)
-    yield { ...event, fault }
+    if (fresh === undefined) return
+    apiKey = fresh
   }
 }
 
@@ -78,20 +90,13 @@ function freshKeyWords(source: 'env' | 'stored' | undefined): string {
 }
 
 function bedrockLaneProfile(pin: BedrockPin, region: string): CompatLaneProfile {
-  const seen: { refusal?: BedrockRefusal; source?: 'env' | 'stored'; key?: string } = {}
+  const seen: { refusal?: BedrockRefusal; source?: 'env' | 'stored' } = {}
   return {
     lane: 'bedrock', providerLabel: 'Amazon Bedrock',
     resolveCredential: () => {
       const key = resolveBedrockApiKey()
       seen.source = key?.source
-      seen.key = key?.key
       return key ? { apiKey: key.key } : undefined
-    },
-    recoverCredential: async () => {
-      if (!configuredProviderKeyCommand('bedrock')) return null
-      const fresh = recoverProviderKeyCommand('bedrock')
-      if (fresh !== undefined && fresh === seen.key) return null
-      return fresh ? { apiKey: fresh } : undefined
     },
     get credentialHint(): string {
       return missingKeyWords()

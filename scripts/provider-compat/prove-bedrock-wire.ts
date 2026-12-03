@@ -398,6 +398,29 @@ try {
   process.env.AWS_BEARER_TOKEN_BEDROCK = bearer
   console.log(`  ${commandRefused}`)
   check('a refused key from a key command names credentials.keyCommands.bedrock first, since a stored key cannot win over the command - fix authRemedy in src/models/roads/bedrock/bedrockCallModel.ts', commandRefused.includes('Make credentials.keyCommands.bedrock print a current key, which wins over a key stored with /logins bedrock, or set MERCURY_BEDROCK_REGION to the Region that issued it.'))
+  const rotating = join(proofHome, 'rotating-key.sh')
+  const counter = join(proofHome, 'rotating-key.count')
+  writeFileSync(rotating, `n=$(( $(cat '${counter}' 2>/dev/null || echo 0) + 1 )); echo $n > '${counter}'; printf proof-key-bedrock-rotating-$n`)
+  delete process.env.AWS_BEARER_TOKEN_BEDROCK
+  const rotatingRun = async (refusal: string): Promise<{ said: string; sent: string[] }> => {
+    writeFileSync(counter, '0')
+    keyCommand(`sh '${rotating}' ${refusal}`)
+    bearer = 'proof-key-bedrock-rotating-1'
+    mode = refusal
+    const before = captures.length
+    const said = words(await run())
+    mode = 'text'
+    keyCommand(null)
+    return { said, sent: captures.slice(before).map(capture => capture.authorization ?? '') }
+  }
+  const accessRotating = await rotatingRun('access')
+  const keyRotating = await rotatingRun('key')
+  bearer = 'proof-key-bedrock-wire-fixture-not-a-real-key'
+  process.env.AWS_BEARER_TOKEN_BEDROCK = bearer
+  console.log(`  a command that prints a new key each run, access: ${accessRotating.sent.join(' then ')}: ${accessRotating.said}`)
+  console.log(`  a command that prints a new key each run, key: ${keyRotating.sent.join(' then ')}: ${keyRotating.said}`)
+  check('an access refusal is not asked again with a fresh key, so the IAM sentence shows - fix bedrockEvents in src/models/roads/bedrock/bedrockCallModel.ts, which takes a fresh command key for a refused key only', accessRotating.sent.length === 1 && accessRotating.said.includes('its IAM identity may not call this model') && !accessRotating.said.includes('sign-in expired'))
+  check('a refused key from a command that prints a new key each run is asked again once with the fresh key, and the second refusal reads the lane\'s sentence, not the shared sign-in wall - fix bedrockEvents in src/models/roads/bedrock/bedrockCallModel.ts', keyRotating.sent.join(',') === 'Bearer proof-key-bedrock-rotating-1,Bearer proof-key-bedrock-rotating-2' && keyRotating.said.includes('Make credentials.keyCommands.bedrock print a current key') && !keyRotating.said.includes('sign-in expired'))
   check('a refused stored key is sent to /logins bedrock first', storedRefused.includes('Store a current key with /logins bedrock or set AWS_BEARER_TOKEN_BEDROCK, or set MERCURY_BEDROCK_REGION to the Region that issued it.'))
   await refused('access', 'authentication_failed', 1, ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream', 'on the two Amazon Ergo inference profiles and the foundation model amazon.ergo-1.0 to that identity'])
   await refused('throttle', 'rate_limit', 2, ['quota', '32,000', 'set models["bedrock/global.amazon.ergo-1.0"].maxOutputTokens in settings below 32,000 (8,192 at least)', 'quota increase'])
