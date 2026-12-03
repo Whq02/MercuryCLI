@@ -557,21 +557,26 @@ try {
     }
     delete process.env.MELIOUS_API_KEY
 
-    const carrierStatic: Array<{ road: string; group: string; ids: string[] }> = [
+    const carrierStatic: Array<{ road: string; group: string; ids: string[]; given?: Record<string, string> }> = [
       { road: 'huggingface', group: 'Mercury — HuggingFace models', ids: ['hf/Qwen/Qwen3-Coder-480B', 'hf/meta-llama/Llama-4-Scout'] },
       { road: 'devin', group: 'Mercury — Devin models', ids: ['devin/swe-1.5', 'devin/swe-2-preview'] },
-      { road: 'local', group: 'Mercury — Local models', ids: ['local/qwen3.5-35b-a3b', 'local/llama-4-scout'] },
-      { road: 'compat', group: 'Mercury — Custom endpoints', ids: ['compat/myhost/custom-model-v2-high', 'compat/myhost/custom-model-v2-low'] },
+      { road: 'local', group: 'Mercury — Local models', ids: ['local/qwen3.5-35b-a3b', 'local/llama-4-scout'], given: { 'local/qwen3.5-35b-a3b': 'qwen3.5-35b-a3b', 'local/llama-4-scout': 'Llama 4 Scout 17B' } },
+      { road: 'compat', group: 'Mercury — Custom endpoints', ids: ['compat/myhost/custom-model-v2-high', 'compat/myhost/custom-model-v2-low'], given: { 'compat/myhost/custom-model-v2-high': 'custom-model-v2-high', 'compat/myhost/custom-model-v2-low': 'custom-model-v2-low' } },
     ]
     for (const carrier of carrierStatic) {
       const choices = buildPickerChoices(carrier.ids.map(id => ({
         value: id,
-        label: id,
+        label: carrier.given?.[id] ?? id,
         description: '',
         group: carrier.group,
         liveUnknown: true,
       })))
-      checkGroupNameInvariants(carrier.road, choices)
+      if (carrier.given === undefined) checkGroupNameInvariants(carrier.road, choices)
+      else {
+        const rows = choices.filter(isModelRow)
+        const renamed = rows.filter(row => row.name !== carrier.given?.[row.id])
+        check(`${carrier.road}: every row keeps the name its catalogue gives it, the user's id or the server's own name, as 1.1.2 painted it`, rows.length === carrier.ids.length && renamed.length === 0, `${renamed.map(row => `${row.id} -> ${JSON.stringify(row.name)}`).join(', ')} — choiceNameOf in src/commands/model/picker/rows.ts must name a local or configured-endpoint row by its label, and normalizePickerRows in src/models/facts/liveModelName.ts must keep it`)
+      }
       if (carrier.road === 'local') {
         for (const level of ['low', 'medium', 'high', 'max']) {
           const extra = buildLocalExtras({ wireModel: 'qwen3.5-35b-a3b', effortValue: level, thinkingEnabled: true, maxOutputTokensOverride: undefined, server: 'ollama', acceptsEffort: true })
@@ -579,6 +584,8 @@ try {
         }
       }
       if (carrier.road === 'compat') {
+        const order = choices.filter(isModelRow).map(row => row.id)
+        check('compat: the endpoint\'s -high and -low ids come out in the order the catalogue gave them, not sorted as effort tiers', order.join(',') === carrier.ids.join(','), `${order.join(',')} — orderVariantSiblings in src/models/facts/liveModelName.ts must leave a row namedByTheUser (src/commands/model/picker/rows.ts) in the catalogue's order`)
         for (const level of ['low', 'medium', 'high']) {
           const extra = buildHostedExtras({ wireModel: 'custom-model-v2', effortValue: level, thinkingEnabled: true, maxOutputTokensOverride: undefined, dialect: 'vllm', vocabulary: ['low', 'medium', 'high'] })
           check(`compat effort wire: vllm ${level}`, extra.reasoning_effort === level, JSON.stringify(extra))
