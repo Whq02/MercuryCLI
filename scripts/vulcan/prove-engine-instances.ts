@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -153,12 +153,14 @@ try {
   check('lease_list exposes the live project holder without a crew', JSON.stringify(listed).includes(holder.sessionId), listed, 'the lease_list op in src/integrations/vulcan/engine/ops.ts must report the live holder from listProjectLeases')
   const wrongRelease = await releaseProjectLeases(leasedRoot, other)
   check('another holder cannot release the lease', wrongRelease.released === 0 && (await listProjectLeases(leasedRoot)).length === 1, '', 'releaseProjectLeases in src/crew/leases/store.ts must release only the calling holder lease')
-  if (links) {
+  {
     let escaped = false
-    symlinkSync(scratch, join(leasedRoot, 'outside-link'), 'dir')
+    const outsideLink = join(leasedRoot, 'outside-link')
+    symlinkSync(scratch, outsideLink, links ? 'dir' : 'junction')
     try { await takeProjectLeases(leasedRoot, ['outside-link/file.gd'], other) } catch { escaped = true }
+    if (!links) rmSync(outsideLink)
     check('a lease cannot escape the project through a symbolic link', escaped, '', 'takeProjectLeases in src/crew/leases/store.ts must throw for a path that resolves outside the project through a symbolic link')
-  } else console.log(`[SKIP] a lease cannot escape the project through a symbolic link: ${LINK_PRIVILEGE}`)
+  }
   if (godot) {
     const source = join(leasedRoot, 'tests', 'runtime_checks.gd')
     writeFileSync(source, readFileSync(source, 'utf8') + '\n')
