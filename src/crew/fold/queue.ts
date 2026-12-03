@@ -91,7 +91,7 @@ function step(run: Run, name: FoldStep, patch: Partial<FoldRecord> = {}): void {
   faultPoint(name, `${run.record.repository}#${run.record.laneId}`)
 }
 
-const laneWords = (record: FoldRecord): string => (record.laneTip !== undefined ? `The lane's work is on ${laneBranchOf(record.laneId)}; fold again.` : "The lane's work stays in its worktree; fold again.")
+const laneWords = (record: FoldRecord): string => (record.laneTip !== undefined ? `The lane's work is on ${laneBranchOf(record.laneId)}; fold again.` : record.laneGone === true ? "The lane's worktree is gone and nothing of the lane was captured." : "The lane's work stays in its worktree; fold again.")
 
 function nextWords(reason: Reason, record: FoldRecord, words = ''): string {
   const again = 'then fold again'

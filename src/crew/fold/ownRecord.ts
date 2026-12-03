@@ -83,5 +83,5 @@ export async function ownRecord(commonDir: string, record: FoldRecord): Promise<
   }
   if (lane !== null) return record
   const { lane: _lane, ...kept } = record
-  return kept
+  return { ...kept, laneGone: true }
 }

@@ -673,6 +673,16 @@ const scenarios: Record<string, () => Promise<void>> = {
           check('stopped: a fold refused before it is queued names the verify command it was given and says it did not run', v.status === 'set_aside' && v.verification.command === 'sh verify.sh' && line.includes('unverified: sh verify.sh did not run') && !line.includes('no fold.verifyCmd is set') && line.includes('has no commit yet'), line)
           rmSync(w.scratch, { recursive: true, force: true })
         })(),
+        (async () => {
+          const w = world('stopped-vanished', BASE)
+          const lane = w.lane('vanished')
+          put(lane, 'vanished.txt', 'vanished\n')
+          const dead = await childFold(lane, { MERCURY_FAULT_INJECT: 'fold-capture@vanished:kill' })
+          rmSync(lane, { recursive: true, force: true })
+          const line = await recoveredLine(w)
+          check('stopped: a fold whose lane worktree is removed before anything of it was captured says the worktree is gone and nothing was captured, never that the work stays in it', dead.signal === 'SIGKILL' && line.includes("The lane's worktree is gone and nothing of the lane was captured.") && !line.includes('stays in its worktree') && !line.includes('mercury/lane/vanished'), `signal ${dead.signal}; ${line}`)
+          rmSync(w.scratch, { recursive: true, force: true })
+        })(),
       ])
     }
   },
