@@ -21,6 +21,7 @@ export interface HostRunner {
   run(command: string, args: string[], signal: AbortSignal, timeoutMs?: number, env?: Record<string, string>): Promise<string>
   tunnel(args: string[]): { stop(): void; failed(): string | undefined }
 }
+export class HostRunTimedOut extends Error {}
 const tunnels = new Map<string, ReturnType<HostRunner['tunnel']>>()
 const children = new Set<ChildProcess>()
 const EXIT_OUTPUT_GRACE_MS = 2000
@@ -33,12 +34,13 @@ export const hostRunner: HostRunner = {
       children.add(child)
       let output = ''
       let settled = false
+      let stopping = false
       const grace = new AbortController()
       const finish = (error?: Error): void => { if (settled) return; settled = true; stopTimeout(timer); grace.abort(); signal.removeEventListener('abort', abort); children.delete(child); if (error) reject(error); else resolve(output) }
-      const ended = (code: number | null): void => finish(code === 0 ? undefined : new Error(command + ' exited ' + code + '. ' + output.slice(-2000)))
-      const end = (): void => { if (child.exitCode === null && child.signalCode === null) void endProcessTree(child, 'SIGTERM').catch(passedOver) }
-      const abort = (): void => { end(); finish(new Error('Stopped')) }
-      const timer = startTimeout(() => { end(); finish(new Error(command + ' timed out. ' + output.slice(-2000))) }, timeoutMs)
+      const ended = (code: number | null): void => { if (!stopping) finish(code === 0 ? undefined : new Error(command + ' exited ' + code + '. ' + output.slice(-2000))) }
+      const stop = (reason: Error): void => { if (stopping) return; stopping = true; void (child.exitCode === null && child.signalCode === null ? endProcessTree(child, 'SIGTERM').catch(passedOver) : Promise.resolve()).then(() => finish(reason)) }
+      const abort = (): void => stop(new Error('Stopped'))
+      const timer = startTimeout(() => stop(new HostRunTimedOut(command + ' timed out. ' + output.slice(-2000))), timeoutMs)
       signal.addEventListener('abort', abort, { once: true })
       child.stdout.on('data', data => { output = (output + String(data)).slice(-12000) })
       child.stderr.on('data', data => { output = (output + String(data)).slice(-12000) })
