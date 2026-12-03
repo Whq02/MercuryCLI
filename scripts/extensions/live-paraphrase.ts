@@ -14,6 +14,7 @@ const { setCwdState, setOriginalCwd, setProjectRoot } = await import('../../src/
 const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
 const { setBrowserLaunchDriverForProof } = await import('../../src/integrations/browser/browserSession.ts')
 const { createParaphraseTools } = await import('../../src/integrations/extensions/bundled/paraphrase/tools.ts')
+const { bundledMetadata } = await import('../../src/integrations/extensions/bundled/content.generated.ts')
 setCwdState(proofHome)
 setOriginalCwd(proofHome)
 setProjectRoot(proofHome)
@@ -121,14 +122,22 @@ try {
 finished = true
 const hosts: Record<string, number> = {}
 for (const seen of requests) hosts[seen.host] = (hosts[seen.host] ?? 0) + 1
+const textWentTo = [...new Set(requests.filter(seen => seen.carriesText).map(seen => seen.host))]
+const cardNetwork = bundledMetadata.paraphrase?.manifest.needs?.network ?? []
+const offTheCard = textWentTo.filter(host => !cardNetwork.includes(host))
 console.log(JSON.stringify({
   elapsedMs: at(),
   sentWords: SAMPLE_PARAGRAPH.trim().split(/\s+/).length,
   result,
   hosts,
-  textWentTo: [...new Set(requests.filter(seen => seen.carriesText).map(seen => seen.host))],
+  textWentTo,
+  cardNetwork,
   calls: requests.filter(seen => seen.type === 'xhr' || seen.type === 'fetch' || seen.method !== 'GET'),
   failed: requests.filter(seen => seen.failed !== undefined),
   timeline,
 }, null, 1))
-process.exit(0)
+if (offTheCard.length > 0) {
+  console.error(`The text went to ${offTheCard.join(', ')}, which needs.network in src/integrations/extensions/bundled/paraphrase/mercury-extension.json does not name; add it there and run bun scripts/extensions/gen-bundled.ts.`)
+  process.exit(1)
+}
+process.exit(result.ok === true ? 0 : 1)

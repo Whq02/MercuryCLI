@@ -1,6 +1,6 @@
 ---
 name: paraphrase
-description: "Paraphrase user-facing prose via scribbr.co.uk, whose tool runs on QuillBot (up to 125 words per piece; longer text goes in pieces; their terms apply). Use when the user asks to paraphrase or wants copy to read less like a model wrote it."
+description: "Paraphrase user-facing prose: the text is sent to scribbr.co.uk, whose tool runs on QuillBot; a piece is up to 125 words and longer text goes in pieces; their terms apply. Use when the user asks to paraphrase or wants copy to read less like a model wrote it."
 argument-hint: "[prose or file]"
 ---
 
