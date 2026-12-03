@@ -3,12 +3,12 @@ import { getSystemPromptSectionCache, setSystemPromptSectionCacheEntry } from '.
 import type { BoundPrefixSection } from '../message-shapes/message.js'
 import { isOwnerKey, parseOwnerKey } from '../run-owner/ownerKey.js'
 import { prefixLedgerPath } from '../../models/roads/anthropic/prefixRecordStore.js'
-import { MERCURY_CONSTITUTION, MERCURY_HEADLESS_CONSTITUTION } from './mercuryContract.js'
+import { MERCURY_CONSTITUTION, MERCURY_HEADLESS_CONSTITUTION, MERCURY_SHORT_MAIN } from './mercuryContract.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 const STATIC_SET = 'static-composition'
 const RECORDED_WHOLE = 'recorded-composition'
-const currentStaticSets = [MERCURY_CONSTITUTION, MERCURY_HEADLESS_CONSTITUTION].map(law => JSON.stringify(['head', 'constitution-by-session', law]))
+const currentStaticSets = [MERCURY_CONSTITUTION, MERCURY_HEADLESS_CONSTITUTION, MERCURY_SHORT_MAIN].map(law => JSON.stringify(['head', 'constitution-by-session', law]))
 
 export function recordCurrentStaticComposition(law: string = MERCURY_CONSTITUTION): void {
   setSystemPromptSectionCacheEntry(STATIC_SET, JSON.stringify(['head', 'constitution-by-session', law]), null)
