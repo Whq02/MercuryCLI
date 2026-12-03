@@ -1122,7 +1122,7 @@ export function enqueueCrewmateNotification(args: {
 </${TASK_NOTIFICATION_TAG}>`
 
   const outcome = successorHolds ? undefined : args.statusWord === 'paused' ? 'paused' : args.status === 'completed' ? 'completed' : args.status === 'failed' ? 'failed' : 'stopped'
-  const mirrored = mirrorSwarmNotice(args.taskId, message, summary, outcome)
+  const mirrored = mirrorSwarmNotice(args.taskId, message, summary, outcome, args.finalMessage ? boundNotificationResult(args.finalMessage) : undefined)
   if (mirrored.receipt && !mirrored.receipt.ok) logForDebugging(`crew board: ${mirrored.receipt.reason}`)
   if (replyTarget === 'operator') return
   enqueuePendingNotification({

@@ -423,14 +423,15 @@ export function swarmPresented(agentId: string | undefined, messages: readonly M
   if (principal && (ids.length || packets.length)) swarmStore()?.presented(principal, ids, requestId, packets)
 }
 
-export function mirrorSwarmNotice(agentId: string, text: string, summary: string, outcome?: BoardSettlement): { receipt: BoardReceipt | null; parked: boolean } {
+export function mirrorSwarmNotice(agentId: string, text: string, summary: string, outcome?: BoardSettlement, result?: string): { receipt: BoardReceipt | null; parked: boolean } {
   if (!swarmRoad(agentId)) return { receipt: null, parked: false }
   try {
     const principal = swarmPrincipal(agentId)
     if (!principal) return { receipt: null, parked: false }
     const hash = createHash('sha256').update(text).digest('hex')
     const store = swarmStore()
-    const lifecycle = outcome === undefined || store?.member(agentId) !== true ? undefined : store?.complete(principal, outcome)
+    const settled = outcome === undefined || store?.member(agentId) !== true ? undefined : store?.complete(principal, outcome)
+    const lifecycle = settled?.kind === 'parked' && result ? { ...settled, result } : settled
     const receipt = store?.post(principal, { clientOpId: `notice:${hash}`, kind: 'notice', text: summary, taskId: agentId, refs: [{ uri: `mercury://agent/${agentId}`, digest: hash }], ...(lifecycle ? { lifecycle } : {}) }, 'mirror') ?? null
     return { receipt, parked: lifecycle?.kind === 'parked' }
   } catch (error) {

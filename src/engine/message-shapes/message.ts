@@ -489,7 +489,7 @@ export type SystemLocalCommandMessage = {
 export type CrewChatKind = 'ask' | 'answer' | 'blocker' | 'result' | 'correction' | 'notice'
 export type CrewChatRole = 'peer' | 'lead' | 'owner' | 'system'
 export type CrewChatChannel = { kind: 'general' } | { kind: 'team' | 'whisper'; target: string }
-export type CrewChatLifecycle = { kind: 'launched' | 'joined' | 'done' } | { kind: 'parked'; event: string }
+export type CrewChatLifecycle = { kind: 'launched' | 'joined' | 'done' } | { kind: 'parked'; event: string; result?: string }
 
 export type SystemCrewChatMessage = {
   type: 'system'
