@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
@@ -8,16 +8,17 @@ function check(label: string, ok: boolean, detail = ''): void {
 }
 
 const SCRIPTS = join(import.meta.dir, '..')
-const HOME_DOORS = [join(SCRIPTS, 'lib', 'hermetic.ts'), join(SCRIPTS, 'lib', 'builtProduct.ts')]
+const HERMETIC = join(SCRIPTS, 'lib', 'hermetic.ts')
+const BUILT_PRODUCT = join(SCRIPTS, 'lib', 'builtProduct.ts')
+const HOME_DOORS = [HERMETIC, BUILT_PRODUCT]
+const SRC = join(SCRIPTS, '..', 'src')
 const IMPORTED = /\bimport\s+(?!type\s)(?:[\w*{}\s,]+?\s+from\s+)?['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)/g
 const NOT_PINNED = 'pins neither a config home nor scenario() — it would write the REAL operator home'
 
 function importsAHomeDoor(file: string, body: string): boolean {
-  for (const match of body.matchAll(IMPORTED)) {
-    const specifier = match[1] ?? match[2] ?? ''
-    if (specifier.startsWith('.') && HOME_DOORS.includes(resolve(dirname(file), specifier))) return true
-  }
-  return false
+  const imported = [...body.matchAll(IMPORTED)].map(match => match[1] ?? match[2] ?? '').filter(specifier => specifier.startsWith('.')).map(specifier => resolve(dirname(file), specifier))
+  if (imported.includes(HERMETIC)) return true
+  return imported.includes(BUILT_PRODUCT) && !imported.some(path => path.startsWith(SRC + sep))
 }
 
 function isHermetic(file: string, body: string): boolean {
@@ -31,6 +32,8 @@ for (const door of HOME_DOORS) {
 }
 const unpinned = isHermetic(planted, `import type { Drive } from '../lib/builtProduct.ts'\nconst note = '../lib/hermetic.ts'\nexport type { Drive }\n`)
 check('self-test: a driver that only names a door or imports a type from it still fails', !unpinned, unpinned ? 'it was counted as pinned' : '')
+const productInProcess = isHermetic(planted, `import { builtAuthLogin } from '../lib/builtProduct.ts'\nimport { setSwitch } from '../../src/integrations/extensions/install.ts'\n`)
+check("self-test: a driver that imports lib/builtProduct.ts and also runs product code from src/ in its own process still fails", !productInProcess, productInProcess ? 'it was counted as pinned' : '')
 
 const liveScripts: string[] = []
 function walk(dir: string): void {
