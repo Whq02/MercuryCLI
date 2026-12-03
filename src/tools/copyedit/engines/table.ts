@@ -24,6 +24,10 @@ export const COPYEDIT_ROWS: readonly CopyeditEngineRow[] = [
   humanizer('IQ2_XS-QAT', 3_893_632_896, '383e5ca8f1f48ab5f65013adbc1965fa70d1d1afa6c45d932c34b854e38edbb5'),
 ]
 
+export function isCopyeditModel(model: string): boolean {
+  return COPYEDIT_ROWS.some(row => row.repo === model)
+}
+
 export function copyeditRow(id: string, rows: readonly CopyeditEngineRow[] = COPYEDIT_ROWS): CopyeditEngineRow | undefined {
   return rows.find(row => row.id === id)
 }
