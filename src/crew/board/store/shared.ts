@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { BoardPost } from '../contracts.js'
+import type { BoardEvent, BoardPost } from '../contracts.js'
 import { withoutRecordHeads } from '../../payloads/contracts.js'
 
 export const digest = (text: string): string => createHash('sha256').update(text).digest('hex')
@@ -17,3 +17,4 @@ export const normalize = (input: BoardPost) => ({
   ...(input.payloads?.length ? { payloads: [...input.payloads] } : {}),
 })
 export const validTeam = (team: string): boolean => /^[\p{L}\p{N}_][\p{L}\p{N}_.-]{0,79}$/u.test(team) && !['all', 'general'].includes(team.toLowerCase())
+export const withoutParkedResult = (event: BoardEvent): BoardEvent => (event.lifecycle?.kind === 'parked' ? { ...event, lifecycle: { kind: 'parked', event: event.lifecycle.event } } : event)

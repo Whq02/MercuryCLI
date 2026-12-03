@@ -75,6 +75,13 @@ try {
   await session.waitFor('the lead never received the finished completion', () => leadBodies().some(body => body.includes('WAITER-FINISHED-REPORT')), 30_000).catch(() => undefined)
   const mixed = leadBodies().find(body => body.includes('WAITER-FINISHED-REPORT'))
   tally.check('a parked seat\'s meta completion delivered in one batch with a finished seat\'s spoken one: the lead\'s next request holds the parked seat\'s final message', mixed !== undefined && mixed.includes('WAITER-PARKED-REPORT'), `the request with the finished report ${mixed === undefined ? 'never came' : 'lacks the parked report'} — foldNotifications in src/daemon/runner/turnDriver.ts and recordNoticeRows in src/daemon/runner/boot/bindTurnInputs.ts must still hand a meta completion to the model`)
+  const lastBody = leadBodies().at(-1) ?? ''
+  const notifications = lastBody.match(/<task-notification>[\s\S]*?<\/task-notification>/g) ?? []
+  const outside = notifications.reduce((rest, block) => rest.replace(block, ''), lastBody)
+  const carriers = (words: string): number => notifications.filter(block => block.includes(words)).length
+  const once = carriers('WAITER-PARKED-REPORT') === 1 && carriers('LONG-HEAD') === 1 && !outside.includes('WAITER-PARKED-REPORT') && !outside.includes('LONG-HEAD')
+  tally.check('the lead\'s request holds each parked seat\'s final message in one notification and nowhere else: the chat row that carries it is never sent to the model', once, `notifications carrying the waiter's: ${carriers('WAITER-PARKED-REPORT')}, longwind's: ${carriers('LONG-HEAD')}; outside a notification: waiter ${outside.includes('WAITER-PARKED-REPORT')}, longwind ${outside.includes('LONG-HEAD')} — a crew_chat row must stay out of the request, or its result is paid for on every turn`)
+  record('lead-last-request.json', leadBodies().at(-1) ?? '')
   await session.end()
 
   const transcript = join(dirname(sessionDir), `${sid}.jsonl`)

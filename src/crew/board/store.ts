@@ -8,7 +8,7 @@ import type { CrewChatLifecycle } from '../../engine/message-shapes/message.js'
 import { sleep } from '../../platform/async/sleep.js'
 import { resolveWatchRoot } from '../../platform/processes/watchRoot.js'
 import { createWakeState } from './wakeState.js'
-import { digest, normalize, validTeam } from './store/shared.js'
+import { digest, normalize, validTeam, withoutParkedResult } from './store/shared.js'
 import type { Database, StoreContext } from './store/context.js'
 import { settle, complete, resumeAdmitted, claimWake, wakePacket, admitWake, holdWake } from './store/wakes.js'
 import { reserveEnrollment, cancelEnrollment, enroll, assignCaptain, assignTeam } from './store/enrollment.js'
@@ -252,8 +252,7 @@ export function open(path: string, sessionId: string, now: () => number = Date.n
     const teams = [...labels.values()].sort()
     const names = db.prepare("SELECT name FROM members UNION SELECT COALESCE(json_extract(record, '$.authorName'), json_extract(record, '$.author.agentId')) AS name FROM events").all().map(row => String(row.name))
     const duplicateMinutes = db.prepare("SELECT substr(json_extract(record, '$.createdAt'), 1, 16) AS minute FROM events GROUP BY minute HAVING COUNT(*) > 1").all().map(row => String(row.minute))
-    const shown = events(db.prepare(`SELECT record FROM events WHERE ${filter} ORDER BY seq DESC LIMIT 32`).all(...values)).reverse().map(event => (event.lifecycle?.kind === 'parked' ? { ...event, lifecycle: { kind: 'parked' as const, event: event.lifecycle.event } } : event))
-    return { on: true, events: shown, seats: seats(), teams, names, duplicateMinutes, snapshot: top, omitted: Math.max(0, count - 32), later: Math.max(0, top - end + 1), chat: chat(), peerTurns: wakes.turns(), record: { path, sessionId } }
+    return { on: true, events: events(db.prepare(`SELECT record FROM events WHERE ${filter} ORDER BY seq DESC LIMIT 32`).all(...values)).reverse().map(withoutParkedResult), seats: seats(), teams, names, duplicateMinutes, snapshot: top, omitted: Math.max(0, count - 32), later: Math.max(0, top - end + 1), chat: chat(), peerTurns: wakes.turns(), record: { path, sessionId } }
   }
   const chat = (): BoardChat => {
     const row = hasChat ? db.prepare('SELECT switched, filter FROM chat_state WHERE id = 1').get() : null
