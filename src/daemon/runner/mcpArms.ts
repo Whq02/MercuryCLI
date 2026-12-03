@@ -161,11 +161,13 @@ const extensionsPartWords = (error: unknown): string =>
 export function reloadSessionExtensions(ports: RunnerPorts): Promise<void> {
   const { enqueueRow, live, liveScope, serializeMcpChange, setAppState } = ports
   return serializeMcpChange(async () => {
-    const serversBefore = Object.keys(getExtensionMcpServers())
-    const toolsBefore = getAllBaseTools().map(tool => tool.name)
-    resetSettingsCache()
+    let serversBefore: string[]
+    let toolsBefore: string[]
     let set: ActiveSet
     try {
+      serversBefore = Object.keys(getExtensionMcpServers())
+      toolsBefore = getAllBaseTools().map(tool => tool.name)
+      resetSettingsCache()
       set = computeActiveSet({ cwd: getCwd() })
     } catch (error) {
       enqueueRow(noticeRow(liveScope(), 'warning', extensionsKeptWords(error)))

@@ -107,6 +107,10 @@ const fixture = await startFixtureApi([
   { kind: 'text', text: 'Gamma one answered.', whenModel: opus, whenBody: 'gamma one' },
   { kind: 'text', text: 'Gamma two answered.', whenModel: opus, whenBody: 'gamma two' },
   { kind: 'text', text: 'Gamma three answered.', whenModel: opus, whenBody: 'gamma three' },
+  { kind: 'paced', deltas: Array.from({ length: 8 }, () => 'still answering. '), gapMs: 500, whenModel: opus, whenBody: 'alpha eight' },
+  { kind: 'text', text: 'Alpha nine answered.', whenModel: opus, whenBody: 'alpha nine' },
+  { kind: 'paced', deltas: Array.from({ length: 8 }, () => 'still answering. '), gapMs: 500, whenModel: opus, whenBody: 'gamma six' },
+  { kind: 'text', text: 'Gamma seven answered.', whenModel: opus, whenBody: 'gamma seven' },
 ])
 const vendoredNode = join(dirname(DIST), 'vendor', 'node', 'bin', 'node')
 const nodeBin = existsSync(vendoredNode) ? vendoredNode : (Bun.which('node') ?? 'node')
@@ -157,6 +161,55 @@ const poke = async (): Promise<number> => {
   return reply.ok === true ? (reply.told ?? 0) : -1
 }
 const RELAY = 'the daemon relays extensions/changed to every long-lived runner (extensionsChanged in src/daemon/run/control.ts, relayToLongLivedRunners in src/daemon/session-seat/door.ts), and each runner reloads for its own folder (reloadSessionExtensions in src/daemon/runner/mcpArms.ts)'
+type HostedFrame = { id?: number; method?: string; result?: unknown; params?: { type?: string; text?: string } }
+const hostedRunners: Array<{ end: () => void }> = []
+const hostRunner = (folder: string, env: NodeJS.ProcessEnv = {}) => {
+  const child = spawn(nodeBin, [DIST, 'runner', '--model', 'claude-opus-4-8'], {
+    cwd: folder,
+    env: { ...process.env, ANTHROPIC_BASE_URL: fixture.url, ANTHROPIC_API_KEY: FIXTURE_API_KEY, OPENAI_API_KEY: '', MERCURY_LOCAL_PROBE_TARGETS: 'none', ...env },
+    stdio: ['pipe', 'pipe', 'ignore'],
+  })
+  const frames: HostedFrame[] = []
+  let pending = ''
+  let exitCode: number | null | undefined
+  child.on('exit', code => {
+    exitCode = code
+  })
+  child.stdout!.on('data', chunk => {
+    pending += String(chunk)
+    const lines = pending.split('\n')
+    pending = lines.pop() ?? ''
+    for (const line of lines) if (line.trim() !== '') frames.push(JSON.parse(line) as HostedFrame)
+  })
+  const send = (frame: Record<string, unknown>): void => {
+    if (exitCode === undefined) child.stdin!.write(`${JSON.stringify({ jsonrpc: '2.0', ...frame })}\n`)
+  }
+  let nextId = 0
+  const request = (method: string, params: Record<string, unknown>): number => {
+    nextId++
+    send({ id: nextId, method, params })
+    return nextId
+  }
+  const rows = (type: string): HostedFrame[] => frames.filter(frame => frame.method === 'row' && frame.params?.type === type)
+  const runner = {
+    request,
+    notify: (method: string): void => send({ method, params: {} }),
+    prompt: (words: string): number => request('queue/add', { type: 'prompt', content: words, id: words.replace(/ /g, '-') }),
+    started: (): Promise<boolean> => {
+      const id = request('initialize', { protocol: 1, host: { name: 'proof', version: '0' }, capabilities: { holds_asks: true, elicitation: false, partial_rows: false } })
+      return until(() => frames.some(frame => frame.id === id && frame.result !== undefined), 60_000)
+    },
+    outcomes: (): number => rows('outcome').length,
+    notices: (): string[] => rows('notice').map(frame => frame.params?.text ?? ''),
+    exited: (): boolean => exitCode !== undefined,
+    exitCode: (): number | null | undefined => exitCode,
+    end: (): void => {
+      if (exitCode === undefined && child.stdin!.writable) child.stdin!.end()
+    },
+  }
+  hostedRunners.push(runner)
+  return runner
+}
 
 try {
   check('the daemon from the bundle serves', await until(() => existsSync(join(daemonDir, 'control.sock')), 30_000), readdirSync(daemonDir).join(', '), `read ${join(scratch, 'daemon.log')} for why it did not start`)
@@ -188,41 +241,24 @@ try {
 
   section('§4 a reload that fails in the runner keeps the session as it was and says so in it')
   localSwitch(alpha, true)
-  const hosted = spawn(nodeBin, [DIST, 'runner', '--model', 'claude-opus-4-8'], {
-    cwd: alpha,
-    env: { ...process.env, ANTHROPIC_BASE_URL: fixture.url, ANTHROPIC_API_KEY: FIXTURE_API_KEY, OPENAI_API_KEY: '', MERCURY_LOCAL_PROBE_TARGETS: 'none' },
-    stdio: ['pipe', 'pipe', 'ignore'],
-  })
-  const frames: Array<{ id?: number; method?: string; result?: unknown; params?: { type?: string; text?: string } }> = []
-  let pending = ''
-  hosted.stdout!.on('data', chunk => {
-    pending += String(chunk)
-    const lines = pending.split('\n')
-    pending = lines.pop() ?? ''
-    for (const line of lines) if (line.trim() !== '') frames.push(JSON.parse(line) as (typeof frames)[number])
-  })
-  const send = (frame: Record<string, unknown>): void => {
-    hosted.stdin!.write(`${JSON.stringify({ jsonrpc: '2.0', ...frame })}\n`)
-  }
-  const outcomes = (): number => frames.filter(frame => frame.method === 'row' && frame.params?.type === 'outcome').length
-  send({ id: 1, method: 'initialize', params: { protocol: 1, host: { name: 'proof', version: '0' }, capabilities: { holds_asks: true, elicitation: false, partial_rows: false } } })
-  await until(() => frames.some(frame => frame.id === 1 && frame.result !== undefined), 60_000)
-  send({ id: 2, method: 'queue/add', params: { type: 'prompt', content: 'alpha five', id: 'alpha-five' } })
-  await until(() => outcomes() >= 1, 60_000)
+  const hosted = hostRunner(alpha)
+  await hosted.started()
+  hosted.prompt('alpha five')
+  await until(() => hosted.outcomes() >= 1, 60_000)
   const bundled = join(home, 'extensions', 'bundled', 'paraphrase')
   const payload = existsSync(bundled) ? readdirSync(bundled).map(name => join(bundled, name, 'skills', 'paraphrase', 'SKILL.md')).find(file => existsSync(file)) : undefined
   const original = payload === undefined ? '' : readFileSync(payload, 'utf8')
   if (payload !== undefined) writeFileSync(payload, `${original}\nchanged on disk\n`)
-  send({ method: 'extensions/changed', params: {} })
-  const noticed = await until(() => frames.some(frame => frame.method === 'row' && frame.params?.type === 'notice' && (frame.params.text ?? '').startsWith('Extensions were not reloaded in this session')), 15_000)
-  send({ id: 3, method: 'queue/add', params: { type: 'prompt', content: 'alpha six', id: 'alpha-six' } })
-  const answered = await until(() => outcomes() >= 2 && requestsWith('alpha six').length > 0, 60_000)
+  hosted.notify('extensions/changed')
+  const noticed = await until(() => hosted.notices().some(text => text.startsWith('Extensions were not reloaded in this session')), 15_000)
+  hosted.prompt('alpha six')
+  const answered = await until(() => hosted.outcomes() >= 2 && requestsWith('alpha six').length > 0, 60_000)
   if (payload !== undefined) writeFileSync(payload, original)
-  hosted.stdin!.end()
-  const notice = frames.find(frame => frame.method === 'row' && frame.params?.type === 'notice' && (frame.params.text ?? '').startsWith('Extensions were not reloaded'))?.params?.text ?? ''
+  hosted.end()
+  const notice = hosted.notices().find(text => text.startsWith('Extensions were not reloaded')) ?? ''
   console.log(`  note: the session was told: ${notice}`)
   check('the payload changed on disk was found and changed', payload !== undefined, bundled, 'the bundled paraphrase payload materializes under <config home>/extensions/bundled/paraphrase once switched on')
-  check('the session was told, in a notice row, that its extensions were not reloaded and why', noticed && notice.includes('Bundled extension file changed'), JSON.stringify(frames.filter(frame => frame.method === 'row' && frame.params?.type === 'notice')), 'reloadSessionExtensions in src/daemon/runner/mcpArms.ts enqueues the notice row when the reload throws')
+  check('the session was told, in a notice row, that its extensions were not reloaded and why', noticed && notice.includes('Bundled extension file changed'), JSON.stringify(hosted.notices()), 'reloadSessionExtensions in src/daemon/runner/mcpArms.ts enqueues the notice row when the reload throws')
   check('the session still answers after the failed reload', answered, 'no request carried "alpha six"', RELAY)
   check('and keeps the set it had: its next request still offers Paraphrase', offers(requestsWith('alpha six')[0]), JSON.stringify((requestsWith('alpha six')[0]?.tools ?? []).map(tool => tool.name)), 'a failed reload must leave the published set as it was (reloadSessionExtensions in src/daemon/runner/mcpArms.ts)')
 
@@ -307,7 +343,64 @@ try {
     JSON.stringify({ waiting, ended, endedIn, requests: requestsWith('gamma five').length }),
     "the wait at a turn's start ends with the turn's abort signal (the serializeMcpChange wait in runWithWorkload, src/daemon/runner/runnerTurn.ts)",
   )
+
+  section("§6 a reload put off to a turn's end runs after that turn, never in it: a set that cannot be computed leaves the runner up, and Escape reaches the next prompt while the reload still dials")
+  const TURN_END = "a turn's end starts the reload it put off and does not await it (the extensionsReloadAtTurnEnd branch in runTurn's finally, src/daemon/runner/runnerTurn.ts); awaited there, a rejection leaves finally after the answer and the driver ends the runner, and a slow dial holds the next prompt where no interrupt reaches it"
+  if (payload !== undefined) writeFileSync(payload, `${original}\nchanged before the session started\n`)
+  const unloaded = hostRunner(alpha)
+  await unloaded.started()
+  unloaded.prompt('alpha seven')
+  await until(() => unloaded.outcomes() >= 1 || unloaded.exited(), 60_000)
+  unloaded.prompt('alpha eight')
+  await until(() => requestsWith('alpha eight').length > 0 || unloaded.exited(), 60_000)
+  unloaded.notify('extensions/changed')
+  await until(() => unloaded.outcomes() >= 2 || unloaded.exited(), 60_000)
+  await sleep(1_000)
+  unloaded.prompt('alpha nine')
+  await until(() => (unloaded.outcomes() >= 3 && requestsWith('alpha nine').length > 0) || unloaded.exited(), 60_000)
+  const lived = !unloaded.exited() && requestsWith('alpha nine').length > 0
+  if (payload !== undefined) writeFileSync(payload, original)
+  unloaded.end()
+  check(
+    "a reload put off to a turn's end, in a session whose extension set cannot be computed, leaves the runner up, and it answers the next prompt",
+    lived,
+    JSON.stringify({ exitCode: unloaded.exitCode(), outcomes: unloaded.outcomes(), nineAsked: requestsWith('alpha nine').length }),
+    TURN_END,
+  )
+  check(
+    'and that session is told its extensions were not reloaded and why',
+    unloaded.notices().some(text => text.startsWith('Extensions were not reloaded in this session') && text.includes('Bundled extension file changed')),
+    JSON.stringify(unloaded.notices()),
+    'reloadSessionExtensions in src/daemon/runner/mcpArms.ts reads the servers and tools it had inside the try that tells the kept sentence, so a set that cannot be computed is told on every arm',
+  )
+  switchGamma(false)
+  rmSync(holdFile, { force: true })
+  const dialling = hostRunner(gamma, { MERCURY_EXTENSIONS_BUNDLED_FIXTURE: bundledFixture })
+  await dialling.started()
+  dialling.prompt('gamma six')
+  await until(() => requestsWith('gamma six').length > 0, 60_000)
+  writeFileSync(holdFile, '')
+  switchGamma(true)
+  dialling.notify('extensions/changed')
+  await until(() => dialling.outcomes() >= 1, 60_000)
+  await sleep(500)
+  dialling.prompt('gamma seven')
+  await sleep(700)
+  const escapedAt = Date.now()
+  dialling.request('turn/interrupt', {})
+  const escaped = await until(() => dialling.outcomes() >= 2, 5_000)
+  const escapedIn = Date.now() - escapedAt
+  rmSync(holdFile, { force: true })
+  await sleep(1_500)
+  dialling.end()
+  check(
+    "Escape on the prompt that follows a turn whose end took a reload still dialling an extension's server ends that prompt at once, and nothing is sent",
+    escaped && escapedIn <= 2_000 && requestsWith('gamma seven').length === 0,
+    JSON.stringify({ escaped, escapedIn, sevenAsked: requestsWith('gamma seven').length }),
+    TURN_END,
+  )
 } finally {
+  for (const runner of hostedRunners) runner.end()
   await daemonControlRpc({ op: 'shutdown', reapWorkers: true } as never, { timeoutMs: 8_000 }).catch(() => undefined)
   await sleep(500)
   daemon.kill('SIGTERM')
@@ -328,7 +421,7 @@ const inProcessPorts = (told: string[]) => ({
   resolveServerConfigFromAllSources: () => undefined,
 })
 
-section('§6 a reload that changed nothing but the order of the extensions clears no roster latch and restarts no language server (in process)')
+section('§7 a reload that changed nothing but the order of the extensions clears no roster latch and restarts no language server (in process)')
 {
   const reorder = join(scratch, 'reorder')
   for (const name of ['zebra', 'aardvark']) {
@@ -395,7 +488,7 @@ section('§6 a reload that changed nothing but the order of the extensions clear
   delete process.env.MERCURY_EXTENSIONS_BUNDLED_FIXTURE
 }
 
-section('§7 a reload that fails after the set is published says what is true of it (in process, a loader made to throw once)')
+section('§8 a reload that fails after the set is published says what is true of it (in process, a loader made to throw once)')
 {
   const hooksPath = join(REPO, 'src/integrations/extensions/load/hooks.ts')
   const realHooks = (await import(hooksPath)) as { loadExtensionHooks: () => unknown }
