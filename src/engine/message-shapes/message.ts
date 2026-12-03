@@ -498,6 +498,7 @@ export type SystemCrewChatMessage = {
   level: SystemMessageLevel
   seq: number
   name: string
+  agent?: string
   slot?: number
   team?: string
   captain?: true

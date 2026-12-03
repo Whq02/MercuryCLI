@@ -1123,12 +1123,13 @@ export function enqueueCrewmateNotification(args: {
 
   const outcome = successorHolds ? undefined : args.statusWord === 'paused' ? 'paused' : args.status === 'completed' ? 'completed' : args.status === 'failed' ? 'failed' : 'stopped'
   const mirrored = mirrorSwarmNotice(args.taskId, message, summary, outcome)
-  if (mirrored && !mirrored.ok) logForDebugging(`crew board: ${mirrored.reason}`)
+  if (mirrored.receipt && !mirrored.receipt.ok) logForDebugging(`crew board: ${mirrored.receipt.reason}`)
   if (replyTarget === 'operator') return
   enqueuePendingNotification({
     value: message,
     mode: 'task-notification',
     priority: 'next',
+    ...(mirrored.parked ? { isMeta: true as const } : {}),
     ...(completedAt !== undefined ? { sentAt: new Date(completedAt).toISOString() } : {}),
     ...(resultSection !== '' ? { agentCompletion: { agentId: args.taskId, start: prefix.length + '\n<result>'.length, end: prefix.length + resultSection.length - '</result>'.length } } : {}),
   })
