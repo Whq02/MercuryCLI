@@ -25,6 +25,12 @@ export function isProviderManagedEnvVar(key: string): boolean {
   return PROVIDER_MANAGED_EXACT.has(key.toUpperCase())
 }
 
+const CONFIG_HOME_ENV_VARS: ReadonlySet<string> = new Set(['MERCURY_CONFIG_DIR', 'MERCURY_HOME'])
+
+export function isConfigHomeEnvVar(key: string): boolean {
+  return CONFIG_HOME_ENV_VARS.has(key.toUpperCase())
+}
+
 export const SAFE_ENV_VARS: Set<string> = new Set([
   'MERCURY_PROVIDER_HEADERS',
   'MERCURY_CUSTOM_MODEL_OPTION',

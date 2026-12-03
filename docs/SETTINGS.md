@@ -274,7 +274,7 @@ learned across sessions; [MNEME.md](MNEME.md) describes its tools and shelf.
 | `credentials.signInRoute` | The required Anthropic sign-in route: `claudeai` or `console`. |
 | `credentials.organisation` | The required organisation for Anthropic sign-in. |
 | `credentials.googleSignInAtOwnRisk` | `true` turns on Sign in with Google for Gemini, at your own risk: Google's terms do not permit a third-party tool to use it. Off by default; read from your own `settings.json` and a project's `settings.local.json` only, never from a project's committed `settings.json`. While it is off, a stored Google sign-in is kept and not used ([ENGINES.md](ENGINES.md#auth)). |
-| `environment.values` | Environment variable names and values for Mercury; string, number and boolean values become strings. |
+| `environment.values` | Environment variable names and values for Mercury; string, number and boolean values become strings. `MERCURY_CONFIG_DIR` and `MERCURY_HOME` are taken only from your own `settings.json`, `--config` and managed policy, never from a project's `settings.json` or `settings.local.json`. |
 | `credit.mercury` | Mercury's commit and pull-request attribution is on unless this is `false`. |
 | `credit.lines.commit`, `credit.lines.pr` | Custom attribution text. An empty string omits that line; when `credit.lines` is present, an omitted member uses its default. This object takes precedence over `credit.mercury`. |
 
