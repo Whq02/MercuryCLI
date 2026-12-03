@@ -12,7 +12,7 @@ const { check, section, done } = reporter('change the Bank work in src/tools/cop
 const home = join(proofHome, 'home')
 mkdirSync(home, { recursive: true })
 const PROFILE = join(import.meta.dir, 'fixtures', 'profile.ts')
-type Step = { op: string; row: string; caller?: string; in?: string; fail?: string; stop?: boolean; python?: string }
+type Step = { op: string; row: string; caller?: string; in?: string; fail?: string; stop?: boolean; python?: string; pick?: { project: string; global?: string } }
 type Place = { folder: string; state: string }
 type Installed = { ok: boolean; downloads: number; said?: string[]; words?: string; env?: Record<string, string> }
 const inProfile = (profile: string, steps: Step[], homeDir = home, extra: Record<string, string> = {}): unknown[] => {
@@ -175,6 +175,24 @@ else {
       const name = `${caller}-${python === undefined ? 'path' : 'clt'}`
       const planted = inProfile(`profile-planted-${name}`, [{ op: 'planted', row: 'e', caller, ...(python === undefined ? {} : { python }) }], join(proofHome, `home-planted-${name}`), { PIP_NO_INDEX: '1' })[0] as { ran: string[]; made: boolean; words: string }
       check(`${caller === 'box' ? '/llmhost\'s download on this computer' : 'Copyedit\'s download, the Bank pull of /localsetup and /llmhost'} with ${python ?? `the ${PYTHON3} on the PATH`}: no module of the project ran, and Python's own venv made Mercury's folder`, planted.ran.length === 0 && planted.made, `${JSON.stringify(planted)} — start Python with -I in Mercury's own folder: ${caller === 'box' ? 'startBoxEngine in src/models/hosting/boxEngine.ts' : 'bankDownloadScript in src/models/hosting/bank.ts'}`)
+    }
+  }
+}
+
+section('a download builds its Python folder with the interpreter the session\'s folder picks, as a version manager reads that folder, and still takes nothing of that folder for Python\'s own')
+if (process.platform === 'win32' || spawnSync(PYTHON3, ['-I', '-c', 'import venv'], { cwd: proofHome, stdio: 'ignore' }).status !== 0) console.log(`  [SKIP] ${process.platform === 'win32' ? 'the stand-in version manager is a POSIX shell script; the Windows string follows the same rule' : `no ${PYTHON3} with venv on this machine`}`)
+else {
+  const asked = (python: string, code: string): string => spawnSync(python, ['-I', '-c', code], { cwd: proofHome, encoding: 'utf8' }).stdout.trim()
+  const versions = new Map<string, string>()
+  const version = (python: string): string => versions.get(python) ?? versions.set(python, asked(python, 'import platform; print(platform.python_version())')).get(python)!
+  const onPath = asked(PYTHON3, 'import sys; print(sys.executable)')
+  const clt = '/Library/Developer/CommandLineTools/usr/bin/python3'
+  const legs: Array<{ name: string; pick: { project: string; global?: string }; words: string }> = [{ name: 'alone', pick: { project: onPath }, words: `a project that pins its Python (${version(onPath)}) where nothing else is picked` }]
+  if (process.platform === 'darwin' && existsSync(clt) && version(clt) !== version(onPath)) legs.push({ name: 'global', pick: { project: clt, global: onPath }, words: `a project that pins ${version(clt)} beside a global pick of ${version(onPath)}` })
+  for (const caller of ['copyedit', 'box']) {
+    for (const leg of legs) {
+      const picked = inProfile(`profile-picked-${caller}-${leg.name}`, [{ op: 'planted', row: 'e', caller, pick: leg.pick }], join(proofHome, `home-picked-${caller}-${leg.name}`), { PIP_NO_INDEX: '1' })[0] as { ran: string[]; made: boolean; version: string | null; words: string }
+      check(`${caller === 'box' ? '/llmhost\'s download on this computer' : 'Copyedit\'s download, the Bank pull of /localsetup and /llmhost'} in ${leg.words}: the project's Python builds Mercury's folder, and no module of the project ran`, picked.made && picked.version === version(leg.pick.project) && picked.ran.length === 0, `${JSON.stringify(picked)} — resolve the interpreter in the session's folder with -I, then run it with -I -m venv in Mercury's own folder: ${caller === 'box' ? 'startBoxEngine in src/models/hosting/boxEngine.ts' : 'bankDownloadScript in src/models/hosting/bank.ts'}`)
     }
   }
 }
