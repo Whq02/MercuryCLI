@@ -15,7 +15,8 @@ const arg = (name: string): string | undefined => {
   const at = process.argv.indexOf(name)
   return at < 0 ? undefined : process.argv[at + 1]
 }
-const BIN = arg('--dist') ?? builtDist()
+for (let at = 2; at < process.argv.length; at += 2) if (process.argv[at] !== '--frames') throw new Error(`unknown argument ${process.argv[at]}: this drive takes --frames <dir> and runs every leg on the bundle builtDist names`)
+const BIN = builtDist()
 const FRAMES = arg('--frames')
 const { reapDaemonFoldersSync } = createRequire(import.meta.url)('../lib/proofScratch.cjs') as { reapDaemonFoldersSync: (folders: string[], graceMs?: number) => void }
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), 'bedrock-key-card-drive-')))
