@@ -111,11 +111,11 @@ export async function* bedrockCallModel(params: CallModelParams): CallModelStrea
   if (params.signal.aborted) return
   const refuse = (words: string, error: 'invalid_request' | 'unknown' = 'invalid_request') => createAssistantAPIErrorMessage({ content: `${API_ERROR_MESSAGE_PREFIX}: ${words}`, error })
   const verdict = canonicalWireModelId(params.options.model)
-  if (!isBedrockModelId(params.options.model) || !verdict.ok) {
-    yield refuse(verdict.ok ? `Amazon Bedrock runs a model qualified as bedrock/<id>: /model lists ${bedrockRowIds()}.` : verdict.reason)
+  if (!verdict.ok) {
+    yield refuse(verdict.reason)
     return
   }
-  const pin = bedrockDisplayPin(verdict.wireId)
+  const pin = isBedrockModelId(params.options.model) ? bedrockDisplayPin(verdict.wireId) : undefined
   if (pin === undefined) {
     yield refuse(`Amazon Bedrock model '${verdict.wireId}' is not on Mercury's list, which holds ${bedrockRowIds()}: /model picks one.`)
     return

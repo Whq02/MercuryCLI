@@ -1,5 +1,6 @@
 export const BEDROCK_OBSERVED_AT = '2026-12-02'
 const BEDROCK_MODEL_PREFIX = 'bedrock/'
+const ANNOTATIONS = /\[(?:[0-9]+m|served)\]/gi
 
 interface BedrockDisplayPin {
   id: string
@@ -23,13 +24,15 @@ export const BEDROCK_DISPLAY_PINS: readonly BedrockDisplayPin[] = [
   { ...ergo, id: 'us.amazon.ergo-1.0', displayName: 'Amazon Ergo-1.0 (US)', costInPerMtok: 1.1, costOutPerMtok: 3.3, cachedInPerMtok: 0.033, cacheWritePerMtok: 1.375 },
 ]
 
+export const BEDROCK_QUALIFIED_IDS: readonly string[] = BEDROCK_DISPLAY_PINS.map(pin => `${BEDROCK_MODEL_PREFIX}${pin.id}`)
+
 export function isBedrockModelId(model: string): boolean {
-  return model.trim().toLowerCase().startsWith(BEDROCK_MODEL_PREFIX)
+  return BEDROCK_QUALIFIED_IDS.includes(model.trim().replace(ANNOTATIONS, '').toLowerCase())
 }
 
 function bedrockWireId(model: string): string {
-  const trimmed = model.trim().replace(/\[(?:[0-9]+m|served)\]/gi, '')
-  return isBedrockModelId(trimmed) ? trimmed.slice(BEDROCK_MODEL_PREFIX.length) : trimmed
+  const trimmed = model.trim().replace(ANNOTATIONS, '')
+  return trimmed.toLowerCase().startsWith(BEDROCK_MODEL_PREFIX) ? trimmed.slice(BEDROCK_MODEL_PREFIX.length) : trimmed
 }
 
 export function bedrockQualifiedId(id: string): string {

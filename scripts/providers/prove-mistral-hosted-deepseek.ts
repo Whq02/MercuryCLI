@@ -50,7 +50,7 @@ try {
   assert.equal(cat.decodeMistralModel({ ...hosted, capabilities: { completion_chat: false } }), undefined)
   assert.equal(cat.decodeMistralModel({ ...hosted, id: 'deepseek-unpublished' }), undefined)
   for (const space of PROVIDER_ID_SPACES) {
-    if (!space.qualifiedPrefix) continue
+    if (!space.qualifiedPrefix || space.heldIds !== undefined) continue
     const inner = space.innerGrammar === 'segments-2' ? `deepseek/${id}` : id
     const qualified = `${space.qualifiedPrefix}${inner}`
     assert.deepEqual(classifyModelRoute(qualified), { kind: 'route', route: space.route })
