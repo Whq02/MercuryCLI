@@ -1,13 +1,15 @@
 #!/usr/bin/env bun
 import '../lib/hermetic.ts'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { heldFileRetriesApply } from '../../src/platform/host-os/files.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { diedByKill } from './foldKill.ts'
-import { openFoldRig, shPath, type FoldRig } from './foldRig.ts'
+import { openFoldRig, shPath, type FoldRig, type LaneSpec } from './foldRig.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
-const WHERE = 'fix: a waiting fold finishes or undoes a dead head before its own turn (recoverHead in src/crew/fold/queue.ts); a lane id met again keeps the earlier capture under its own ref (keepLaneRef in src/crew/fold/capture.ts); what verify leaves behind never reaches the published commit, and the lane\'s worktree is put back as it was (restoreLane in src/crew/fold/queue.ts)'
+const WHERE = 'fix: a waiting fold finishes or undoes a dead head before its own turn (recoverHead in src/crew/fold/queue.ts); a lane id met again keeps the earlier capture under its own ref (keepLaneRef in src/crew/fold/capture.ts); what verify leaves behind never reaches the published commit, and the lane\'s worktree is put back as it was (restoreLane in src/crew/fold/queue.ts); an index another program holds open is put in place through renameWithWin32Retry (enterCaptured and settleLaneWorktree in src/crew/fold/queue.ts, syncCheckout and undoPublish in src/crew/fold/publish.ts)'
 
 let checks = 0
 let failures = 0
@@ -23,7 +25,9 @@ const watchdog = setTimeout(() => {
 watchdog.unref?.()
 
 const door = await import('../../src/crew/fold/door.ts')
+const { openFoldStore } = await import('../../src/crew/fold/store.ts')
 const rigs: FoldRig[] = []
+const holders: ChildProcess[] = []
 function rigFor(label: string): FoldRig {
   const rig = openFoldRig(`fold-hard-${label}`)
   rigs.push(rig)
@@ -31,6 +35,32 @@ function rigFor(label: string): FoldRig {
 }
 const verifiedTrees = (rig: FoldRig): Set<string> => new Set(rig.verifyRuns().filter(run => run.outcome === 'green').map(run => run.tree))
 const gitAs = (rig: FoldRig, args: string): string => `git -C ${shPath(rig.root)} -c user.name=proof -c user.email=proof@example.invalid ${args}`
+const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
+const INDEXES = [["a lane's index", 'fold-stage'], ["the target checkout's index", 'fold-index']] as const
+const indexFolder = (rig: FoldRig, lane: LaneSpec, step: string): string => (step === 'fold-stage' ? rig.git(lane.path, 'rev-parse', '--absolute-git-dir') : join(rig.root, '.git'))
+const leftBeside = (folder: string): string[] => readdirSync(folder).filter(name => name.startsWith('index.')).sort()
+async function holdOpen(path: string): Promise<{ held: boolean; letGo: () => Promise<void> }> {
+  const child = spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', `$held = [System.IO.File]::Open('${path.replace(/'/g, "''")}', 'Open', 'Read', 'ReadWrite'); [Console]::Out.WriteLine('HELD'); [Console]::Out.Flush(); [System.Threading.Thread]::Sleep(120000)`], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+  holders.push(child)
+  const gone = new Promise<void>(resolve => {
+    child.once('exit', () => resolve())
+    child.once('error', () => resolve())
+  })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const held = await Promise.race([
+    new Promise<boolean>(resolve => child.stdout?.on('data', (chunk: Buffer) => { if (chunk.toString('utf8').includes('HELD')) resolve(true) })),
+    gone.then(() => false),
+    new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), 30_000) }),
+  ])
+  clearTimeout(timer)
+  return {
+    held,
+    letGo: async () => {
+      if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) process.kill(child.pid)
+      await gone
+    },
+  }
+}
 
 try {
   await Promise.all([
@@ -145,6 +175,47 @@ try {
     })(),
   ])
 
+  console.log('\n── an index another program holds open without delete sharing ──')
+  if (!heldFileRetriesApply()) console.log("  [SKIP] a lane's index and the target checkout's index held open by another program — an open file never stands in the way of a rename here (heldFileRetriesApply)")
+  else {
+    for (const [what, step] of INDEXES) {
+      const rig = rigFor(`held-${step}`)
+      const lane = rig.lane(`brief-${step}`, { [`lanes/${step}.txt`]: 'committed\n' }, { [`lanes/${step}-loose.txt`]: 'uncommitted\n' })
+      const folder = indexFolder(rig, lane, step)
+      const store = await openFoldStore(join(rig.root, '.git'))
+      const holder = await holdOpen(join(folder, 'index'))
+      let answered = false
+      const folding = rig.fold(lane).finally(() => { answered = true })
+      let reached = false
+      for (let waited = 0; !reached && !answered && waited < 120_000; waited += 5) {
+        reached = store.rows().some(row => row.laneId === lane.id && row.step === step)
+        if (!reached) await pause(5)
+      }
+      await pause(200)
+      await holder.letGo()
+      const run = await folding
+      store.close()
+      check(`${what} another program holds open without delete sharing until about 200 ms after the fold goes to put it in place: the fold lands and nothing of it is left beside that index`, holder.held && reached && run.verdict?.status === 'landed' && rig.gitOk(rig.root, 'cat-file', '-e', `${rig.head()}:lanes/${step}-loose.txt`) && rig.status() === '' && rig.status(lane.path) === '' && leftBeside(folder).length === 0, `holder ${holder.held ? 'held' : 'never held'} the index; ${step} ${reached ? 'reached' : 'never reached'}; ${JSON.stringify(run.verdict)}; status ${JSON.stringify(rig.status())}; left beside the index: ${leftBeside(folder).join(', ') || 'nothing'}`)
+    }
+    for (const [what, step] of INDEXES) {
+      const rig = rigFor(`kept-${step}`)
+      const lane = rig.lane(`kept-${step}`, { [`lanes/${step}.txt`]: 'committed\n' }, { [`lanes/${step}-loose.txt`]: 'uncommitted\n' })
+      const folder = indexFolder(rig, lane, step)
+      const index = join(folder, 'index')
+      const watched = step === 'fold-stage' ? lane.path : rig.root
+      const before = { head: rig.head(), laneHead: rig.git(lane.path, 'rev-parse', 'HEAD'), index: readFileSync(index), files: rig.files(watched) }
+      const holder = await holdOpen(index)
+      const run = await rig.fold(lane)
+      const after = { head: rig.head(), laneHead: rig.git(lane.path, 'rev-parse', 'HEAD'), index: readFileSync(index), files: rig.files(watched), left: leftBeside(folder) }
+      await holder.letGo()
+      const changed = [...new Set([...before.files.keys(), ...after.files.keys()])].filter(name => before.files.get(name) !== after.files.get(name))
+      check(`${what} held open for good: the fold is set aside, the target does not move, and that index, its files and the lane's commits are as they were`, holder.held && run.verdict?.status === 'set_aside' && run.verdict.reason === 'interrupted' && after.head === before.head && after.laneHead === before.laneHead && after.index.equals(before.index) && changed.length === 0 && rig.gitOk(rig.root, 'merge-base', '--is-ancestor', lane.commits[0]!, `mercury/lane/${lane.id}`) && rig.gitOk(rig.root, 'cat-file', '-e', `mercury/lane/${lane.id}:lanes/${step}-loose.txt`), `holder ${holder.held ? 'held' : 'never held'} the index; ${JSON.stringify(run.verdict)}; target ${before.head} -> ${after.head}; lane HEAD ${before.laneHead} -> ${after.laneHead}; index same ${after.index.equals(before.index)}; files that differ: ${changed.join(', ') || 'none'}`)
+      check(`${what} held open for good: nothing of the fold is left beside that index, no capture of it, no copy kept of it and no lock`, after.left.length === 0, `left beside the index: ${after.left.join(', ')}`)
+      const again = await rig.fold(lane)
+      check(`${what}: once the other program lets go, the same lane lands`, again.verdict?.status === 'landed' && rig.gitOk(rig.root, 'cat-file', '-e', `${rig.head()}:lanes/${step}-loose.txt`) && rig.status() === '' && leftBeside(folder).length === 0, `${JSON.stringify(again.verdict)}; status ${JSON.stringify(rig.status())}; left beside the index: ${leftBeside(folder).join(', ') || 'nothing'}`)
+    }
+  }
+
   console.log('\n── twenty lanes at once ──')
   {
     const rig = rigFor('twenty')
@@ -159,6 +230,7 @@ try {
     check(`all twenty land (${seconds.toFixed(1)} s), each on a verified tree, with a clean checkout and no lane branch left`, runs.every(run => run.verdict?.status === 'landed') && lanes.every(lane => rig.gitOk(rig.root, 'cat-file', '-e', `${head}:lanes/${lane.id}.txt`)) && runs.every(run => verifiedTrees(rig).has(rig.treeOf(String(run.verdict?.commitSha)))) && rig.status() === '' && rig.laneBranches().length === 0 && !rig.verifyOverlapped(), `${runs.filter(run => run.verdict?.status !== 'landed').map(run => `${JSON.stringify(run.verdict)} ${run.stderr.slice(-200)}`).join(' | ') || 'all landed'}; status ${JSON.stringify(rig.status())}; lane branches ${rig.laneBranches().length}; overlap ${rig.verifyOverlapped()}`)
   }
 } finally {
+  for (const child of holders) if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) process.kill(child.pid)
   for (const rig of rigs) removeScratch(rig.scratch)
 }
 console.log(`\n${checks} checks, ${failures} failures`)

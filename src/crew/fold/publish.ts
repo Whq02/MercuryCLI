@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { copyFile, link, lstat, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { copyFile, link, lstat, open, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, posix } from 'node:path'
 import { sleep } from '../../platform/async/sleep.js'
 import { getErrnoCode } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { renameWithWin32Retry } from '../../platform/substrate/fileStore.js'
 import type { FoldReason, FoldStep } from './contracts.js'
 import { GITLINK_MODE, branchHead, changesBetween, checkoutOfBranch, checkoutSyncs, differingFrom, dirtyPaths, indexOfCommit, moveRef, removeEntry, restoreFromIndex, worktreeFacts, type TreeChange } from './git.js'
 import { publishPathsOf } from './ownRecord.js'
@@ -170,7 +171,7 @@ export async function undoPublish(repository: string, publish: PublishFacts, tar
   if (publish.installed !== undefined && (await present(publish.indexPath)) && (await digestOf(publish.indexPath)) === publish.installed) {
     const back = `${publish.keptIndex}.back`
     await copyFile(publish.keptIndex, back)
-    await rename(back, publish.indexPath)
+    await renameWithWin32Retry(back, publish.indexPath)
   }
   const probe = `${publish.indexPath}.mercury-fold-probe-${randomUUID()}`
   try {
@@ -219,7 +220,7 @@ async function syncCheckout(run: PublishRun, publish: PublishFacts, gitDir: stri
   }
   publish.installed = await digestOf(publish.nextIndex)
   run.journal('fold-index', publish)
-  await rename(publish.nextIndex, publish.indexPath)
+  await renameWithWin32Retry(publish.nextIndex, publish.indexPath)
   run.journal('fold-cas', publish)
   if (!(await moveRef(run.repository, `refs/heads/${run.target}`, run.candidate, run.targetHead, `mercury fold: land lane ${run.laneId}`))) {
     await undoPublish(run.repository, publish, run.targetHead, run.candidate)
