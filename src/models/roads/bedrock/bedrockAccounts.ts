@@ -8,23 +8,23 @@ const BEDROCK_DEFAULT_REGION = 'us-west-2'
 const BEDROCK_ENV_KEY = 'AWS_BEARER_TOKEN_BEDROCK'
 const BEDROCK_REGION_NAMES = ['MERCURY_BEDROCK_REGION', 'AWS_REGION', 'AWS_DEFAULT_REGION'] as const
 
-export function bedrockRegion(env: NodeJS.ProcessEnv = hostEnv()): { region: string; refusal?: string } {
+export function bedrockRegion(env: NodeJS.ProcessEnv = hostEnv()): { region: string } | { refusal: string } {
   for (const name of BEDROCK_REGION_NAMES) {
     const value = (name === 'MERCURY_BEDROCK_REGION' ? flagEnv(name, env) : env[name])?.trim().toLowerCase()
     if (!value) continue
     if (/^[a-z]{2,}(?:-[a-z]+)+-\d+$/.test(value)) return { region: value }
-    return { region: BEDROCK_DEFAULT_REGION, refusal: `${name} is '${value}', which is no AWS Region name such as ${BEDROCK_DEFAULT_REGION}: correct it, or set MERCURY_BEDROCK_REGION to the Region the Amazon Bedrock key works in.` }
+    return { refusal: `${name} is '${value}', which is no AWS Region name such as ${BEDROCK_DEFAULT_REGION}: correct it, or set MERCURY_BEDROCK_REGION to the Region the Amazon Bedrock key works in.` }
   }
   return { region: BEDROCK_DEFAULT_REGION }
 }
 
-function bedrockApiBase(env: NodeJS.ProcessEnv = hostEnv()): string {
+function bedrockApiBase(region: string, env: NodeJS.ProcessEnv): string {
   const seam = flagEnv('MERCURY_BEDROCK_API_BASE', env)?.trim()
-  return (seam && isLoopbackUrl(seam) ? seam : `https://bedrock-runtime.${bedrockRegion(env).region}.amazonaws.com/openai/v1`).replace(/\/+$/, '')
+  return (seam && isLoopbackUrl(seam) ? seam : `https://bedrock-runtime.${region}.amazonaws.com/openai/v1`).replace(/\/+$/, '')
 }
 
-export function bedrockChatCompletionsUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${bedrockApiBase(env)}/chat/completions`
+export function bedrockChatCompletionsUrl(region: string, env: NodeJS.ProcessEnv = hostEnv()): string {
+  return `${bedrockApiBase(region, env)}/chat/completions`
 }
 
 export function bedrockEnvKey(env: NodeJS.ProcessEnv = hostEnv()): { key: string; name: 'AWS_BEARER_TOKEN_BEDROCK' } | undefined {

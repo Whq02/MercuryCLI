@@ -73,11 +73,12 @@ function missingKeyWords(): string {
 }
 
 function bedrockLaneProfile(pin: BedrockPin, region: string): CompatLaneProfile {
-  const seen: { refusal?: BedrockRefusal } = {}
+  const seen: { refusal?: BedrockRefusal; source?: 'env' | 'stored' } = {}
   return {
     lane: 'bedrock', providerLabel: 'Amazon Bedrock',
     resolveCredential: () => {
       const key = resolveBedrockApiKey()
+      seen.source = key?.source
       return key ? { apiKey: key.key } : undefined
     },
     recoverCredential: async () => {
@@ -91,9 +92,9 @@ function bedrockLaneProfile(pin: BedrockPin, region: string): CompatLaneProfile 
     get authRemedy(): string {
       return seen.refusal === 'access'
         ? 'the key is recognised but its IAM identity may not call this model: add bedrock:InvokeModel and bedrock:InvokeModelWithResponseStream on the two Amazon Ergo inference profiles and the foundation model amazon.ergo-1.0 to that identity in the AWS console, then retry.'
-        : `the key is not accepted in Region ${region}: it is mistyped, expired (a short-term key lasts at most 12 hours) or was issued in another Region. Store a current key with /logins bedrock or set AWS_BEARER_TOKEN_BEDROCK, or set MERCURY_BEDROCK_REGION to the Region that issued it.`
+        : `the key is not accepted in Region ${region}: it is mistyped, expired (a short-term key lasts at most 12 hours) or was issued in another Region. ${seen.source === 'env' ? 'Put a current key in AWS_BEARER_TOKEN_BEDROCK, which wins over a key stored with /logins bedrock' : 'Store a current key with /logins bedrock or set AWS_BEARER_TOKEN_BEDROCK'}, or set MERCURY_BEDROCK_REGION to the Region that issued it.`
     },
-    requestUrl: () => bedrockChatCompletionsUrl(),
+    requestUrl: () => bedrockChatCompletionsUrl(region),
     wrapFetch: bedrockFetch,
     wireModelId: () => pin.id,
     omitsToolChoice: true,
@@ -128,7 +129,7 @@ export async function* bedrockCallModel(params: CallModelParams): CallModelStrea
     return
   }
   const where = bedrockRegion()
-  if (where.refusal !== undefined) {
+  if ('refusal' in where) {
     yield refuse(where.refusal)
     return
   }
