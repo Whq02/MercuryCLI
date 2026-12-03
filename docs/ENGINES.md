@@ -1081,9 +1081,9 @@ Run `/accounts` to see every connected account and API key across all providers:
   own OAuth client. Sign in with Google is off unless you turn it on:
   Google's Antigravity terms, changed on December 1, 2026, do not permit a
   third-party tool to use Antigravity's sign-in. `credentials.googleSignInAtOwnRisk`
-  set to `true` in your own `settings.json`, or in a project's
-  `settings.local.json`, turns it on at your own risk ([SETTINGS.md](SETTINGS.md));
-  a project's committed `.mercury/settings.json` cannot turn it on. While it
+  set to `true` in your own `settings.json` turns it on at your own risk
+  ([SETTINGS.md](SETTINGS.md)); a project's `.mercury/settings.json` or
+  `.mercury/settings.local.json` cannot turn it on. While it
   is off, picking Sign in with Google (the Logins screen, `/logins`, the first
   run and the ACP sign-in) opens no browser and starts no listener, and
   answers one message: that it is off, that Google's terms do not permit a
@@ -1092,12 +1092,15 @@ Run `/accounts` to see every connected account and API key across all providers:
   stays on disk unchanged and is not used: no token refresh, no usage or tier
   read, no model list, no request, and no read of Antigravity's update
   manifest. A turn on a model only that sign-in reaches (a `google/<id>` of
-  another vendor, an effort row such as `gemini-4-neon-high`, or any Gemini
-  model when no other Gemini credential is stored) is refused before any
-  request with the same message, and the session stays on its model.
-  `/model`, the default-model choice, `/usage`, `/accounts`, the health check
-  and `mercury models` treat Gemini as not signed in and give that message.
-  An API key and your own OAuth client work as before. With the setting on,
+  another vendor, or an effort row such as `gemini-4-neon-high`) is refused
+  before any request with the same message, and the session stays on its
+  model. While that sign-in is the active Gemini source, no other Gemini
+  credential takes its place: a turn on any Gemini model is refused the same
+  way, and `/model`, the default-model choice, `/usage`, `/accounts`, the
+  health check and `mercury models` treat Gemini as not signed in and give
+  that message, until ↵ on the API key's or your own OAuth client's row in
+  `/logins` makes that one active. An API key and your own OAuth client work
+  as before. With the setting on,
   Sign in with Google runs Gemini on the plan of the Google
   account you pick (a free account, Google AI Pro, Google AI Ultra, or a
   Gemini Code Assist licence) the way Google's own Antigravity client does:

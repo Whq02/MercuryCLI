@@ -1,4 +1,4 @@
-import { geminiOauthClientConfig, geminiOauthConnected, geminiPlanFacts, resolveGeminiAccount, resolveGeminiApiKey } from '../../roads/gemini/geminiAccounts.js'
+import { geminiOauthClientConfig, geminiOauthConnected, geminiPlanFacts, geminiPlanHeld, resolveGeminiAccount, resolveGeminiApiKey } from '../../roads/gemini/geminiAccounts.js'
 import { geminiPlanTierWords } from '../../roads/gemini/geminiPlanAccess.js'
 import { geminiPlanUsageFigures } from '../../roads/providerUsage.js'
 import { geminiLaneModelsByLastUse } from '../../roads/gemini/geminiPlanQuota.js'
@@ -96,6 +96,7 @@ export interface GeminiConnectFacts {
   clientSource?: 'env' | 'stored'
   oauthConnected: boolean
   planConnected?: boolean
+  planHeld?: boolean
   planTier?: string
   planTierReadAtMs?: number
   planActiveQuota?: string
@@ -107,7 +108,7 @@ type GeminiConnectRowAction = 'activate' | 'enter'
 type GeminiConnectRowValue = 'plan' | 'key' | 'google' | 'client'
 
 function storedSourceCount(facts: GeminiConnectFacts): number {
-  return (facts.planConnected ? 1 : 0) + (facts.oauthConnected ? 1 : 0) + (facts.keySource !== undefined ? 1 : 0)
+  return (facts.planConnected || facts.planHeld ? 1 : 0) + (facts.oauthConnected ? 1 : 0) + (facts.keySource !== undefined ? 1 : 0)
 }
 
 export function geminiConnectRowAction(facts: GeminiConnectFacts, value: GeminiConnectRowValue): GeminiConnectRowAction {
@@ -278,6 +279,7 @@ export function liveGeminiConnectFacts(): GeminiConnectFacts {
     ...(client ? { clientSource: client.source } : {}),
     oauthConnected: geminiOauthConnected(),
     planConnected: plan !== undefined,
+    ...(geminiPlanHeld() !== undefined ? { planHeld: true } : {}),
     ...(plan ? { planTier: geminiPlanTierWords(plan.tier) } : {}),
     ...(plan?.tierReadAtMs !== undefined ? { planTierReadAtMs: plan.tierReadAtMs } : {}),
     ...(active !== undefined ? { active } : {}),
