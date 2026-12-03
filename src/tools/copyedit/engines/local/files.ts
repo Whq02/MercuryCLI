@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { bankCandidates, bankFolder, bankFree, bankModelPath, bytesWords, folderBytes, readBankRegistry, sealBank } from '../../../../models/hosting/bank.js'
 import { pullIntoBank } from '../../../../models/hosting/bankPull.js'
@@ -15,6 +15,7 @@ import type { CopyeditEngineRow } from '../../engine.js'
 
 export type CopyeditFileState = 'ready' | 'unchecked' | 'absent'
 
+const STALE_PART_MS = 60_000
 const NO_PYTHON = /python3?(\.exe)?['"]?:? (command )?not found|python3?['"]? is not recognized|Python was not found|No developer tools were found/i
 
 export interface CopyeditFilePlace {
@@ -27,6 +28,7 @@ interface CopyeditInstallOptions {
   bank?: string
   runner?: HostRunner
   progress?: (words: string) => void
+  free?: (folder: string) => number | undefined
 }
 
 function copyeditBank(): string {
@@ -45,6 +47,7 @@ function removeStoppedParts(row: CopyeditEngineRow, repoFolder: string): void {
   for (const name of names) {
     if (!name.endsWith('.incomplete') || !name.includes(`.${row.sha256}.`)) continue
     try {
+      if (Date.now() - statSync(join(parts, name)).mtimeMs < STALE_PART_MS) continue
       rmSync(join(parts, name), { force: true })
     } catch (error) {
       passedOver(error)
@@ -156,15 +159,16 @@ export async function installCopyeditFile(row: CopyeditEngineRow, options: Copye
     }
     return
   }
-  const free = freeBytesFor(place.folder)
-  if (free !== undefined && free < row.bytes) throw new Error(`${row.label} is ${bytesWords(row.bytes)} and ${place.folder} has ${bytesWords(free)} free: free some space, then pick the engine again.`)
   const folder = bankModelPath(place.folder, recipe)
   removeStoppedParts(row, folder)
+  const free = (options.free ?? freeBytesFor)(place.folder)
+  if (free !== undefined && free < row.bytes) throw new Error(`${row.label} is ${bytesWords(row.bytes)} and ${place.folder} has ${bytesWords(free)} free: free some space, then pick the engine again.`)
   const before = folderBytes(folder) - folderBytes(join(folder, '.cache'))
   const mark = options.progress
   try {
     await pullIntoBank(recipe, place.folder, {
       signal: options.signal,
+      env: { HF_HUB_DISABLE_IMPLICIT_TOKEN: '1' },
       ...(options.runner !== undefined ? { runner: options.runner } : {}),
       ...(mark !== undefined ? { progress: () => mark(`downloading ${bytesWords(Math.max(0, folderBytes(folder) - before))} of ${bytesWords(row.bytes)}`), hashProgress: mark } : {}),
     })

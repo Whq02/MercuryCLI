@@ -200,8 +200,12 @@ A download uses the Bank's Hugging Face downloader, which needs Python 3: it
 installs the `huggingface_hub` package from PyPI into Mercury's own folder
 `~/.local/share/mercury-host/hf` and runs its `hf download`, pinned to the
 repository revision and the one file. The repository is public, so Mercury
-hands the download none of the Hugging Face sign-ins it stores. An interrupted
-download is removed, and the next pick starts it again.
+hands the download none of the Hugging Face sign-ins it stores, and runs it with
+Hugging Face's implicit token off, so a token in your shell or in `hf`'s own
+login is not sent either. Escape stops the download and every process it
+started. The part it leaves is removed at a later pick once nothing has written
+it for a minute, so a download still running in another window keeps its part,
+and the room on the disk is measured after that.
 
 Copyedit never changes which folder is your Bank. When that folder is on a
 drive that is not connected, the question before a download says so and names
