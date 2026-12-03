@@ -153,6 +153,9 @@ const moonshot = await import('../../src/models/roads/moonshot/moonshotCatalogue
 const deepseek = await import('../../src/models/roads/deepseek/deepseekCatalogue.ts')
 const options = await import('../../src/models/catalogue/modelOptions.ts')
 const { getModelOptions, isProviderActionRow, OPENAI_MODEL_GROUP, MOONSHOT_MODEL_GROUP, DEEPSEEK_MODEL_GROUP, ZAI_MODEL_GROUP } = options
+const { resolveResource } = await import('../../src/integrations/resources/registry.ts')
+const owner = (await import('../../src/engine/run-owner/resolveOwner.ts')).ownerFromToolUseContext({})
+type RecordPage = { providers: { provider: string; models: { id: string; displayName: string }[] }[] }
 
 let failures = 0
 let checks = 0
@@ -364,6 +367,30 @@ try {
     process.env.MERCURY_DEEPSEEK_API_BASE = DEAD
     moonshot.__resetMoonshotCatalogueForTest()
     deepseek.__resetDeepseekCatalogueForTest()
+  }
+
+  section('§5 the model record: mercury://models names each row with the name the picker paints')
+  {
+    await primeOpenai()
+    const open = await mount(WHISPER, BANDS[0]!)
+    await flush(150)
+    const frame = open.frame()
+    file(`record-${tag(BANDS[0]!)}-whisper`, frame)
+    open.unmount()
+    const ids = [...KNOWN, ...BARE]
+    const nameOf = (id: string): string => KNOWN_NAMES[id] ?? BARE_NAMES[id]!
+    const paintedOf = (id: string): string => nameOfCells(cellsOf(rowText(rowLines(frame).find(line => cellsOf(rowText(line)).includes(id)) ?? '')))
+    const live = await resolveResource('mercury://models', { owner, cwd: scratch, engineModel: WHISPER })
+    const text = live.state === 'ok' ? live.resource.text ?? '' : `state ${live.state}`
+    const page = live.state === 'ok' ? (live.resource.structured as RecordPage).providers.find(provider => provider.provider === 'openai') : undefined
+    const named = (id: string): string => page?.models.find(row => row.id === id)?.displayName ?? 'no row'
+    const lineOf = (id: string): string => text.split('\n').find(line => line === `  ${id}` || line.startsWith(`  ${id}  `)) ?? 'no line'
+    const hint = 'rowOf in src/integrations/resources/adapters/models.ts names a row with optionNameOf (src/models/catalogue/modelOptions.ts), the one function modelChoiceOf (src/commands/model/picker/rows.ts) names a picker row with'
+    record(`the record's OpenAI rows: ${ids.map(id => `${id} "${named(id)}" (painted "${paintedOf(id)}")`).join(' · ')}`)
+    const unlike = ids.filter(id => named(id) !== nameOf(id) || !sameName(paintedOf(id), named(id)))
+    check('the record lists every id of the bare list on the OpenAI page, each under the name the picker paints', unlike.length === 0, unlike.map(id => `${id}: record "${named(id)}", painted "${paintedOf(id)}"`).join(' · '), hint)
+    const unnamed = ids.filter(id => !lineOf(id).startsWith(`  ${id}  ${nameOf(id)}`))
+    check('the text the model reads gives each id that name beside it', unnamed.length === 0, unnamed.map(id => lineOf(id).trim()).join(' | '), hint)
   }
 
 } finally {

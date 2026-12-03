@@ -3,14 +3,13 @@ import { getContextWindowForModel } from '../../../engine/compaction-window/cont
 import { normalizeModelStringForAPI, parseUserSpecifiedModel, renderModelName } from '../../../models/catalogue/engineModel.js'
 import { providerFamilyOfSetting } from '../../../models/catalogue/modelTransition.js'
 import { getFocusedSessionConnector, subscribeThroughFocused } from '../../../engine/connector/focusedConnector.js'
-import { ANTHROPIC_MODEL_GROUP, applyModelAllowlist, focusedOptionSupports1m, getModelOptions, isProviderActionRow, type ModelOption, OPENAI_MODEL_GROUP, parseKeyConnectValue, stripContext1m, withContext1m } from '../../../models/catalogue/modelOptions.js'
+import { ANTHROPIC_MODEL_GROUP, applyModelAllowlist, focusedOptionSupports1m, getModelOptions, isProviderActionRow, type ModelOption, namedByTheUser, OPENAI_MODEL_GROUP, optionNameOf, parseKeyConnectValue, stripContext1m, withContext1m } from '../../../models/catalogue/modelOptions.js'
 import { OPENROUTER_MODEL_GROUP, getOpenrouterFullModelOptions } from '../../../models/roads/openrouter/openrouterCatalogue.js'
 import { NOUS_MODEL_GROUP, getNousFullModelOptions } from '../../../models/roads/nous/nousCatalogue.js'
 import { qualifiedIdSpaceOf } from '../../../models/roads/idSpaces.js'
 import { anthropicDoors, anthropicListedModel, type AnthropicDoor } from '../../../models/roads/anthropic/anthropicCatalogue.js'
 import { HUGGINGFACE_MODEL_GROUP, getHuggingfaceFullModelOptions } from '../../../models/roads/huggingface/huggingfaceCatalogue.js'
 import { isLocalModelId, LOCAL_MODEL_GROUP, localRecordFor } from '../../../models/roads/local/localCatalogue.js'
-import { isCompatModelId } from '../../../models/roads/routeLaw.js'
 import { onTensorFoldAct } from '../../tensorfold/tensorfold.js'
 import type { TensorFoldAct } from '../../../screen/tensorfold/tensorfoldRows.js'
 import type { ModelTensorFold } from '../../../screen/tensorfold/tensorfoldModelFacts.js'
@@ -21,7 +20,7 @@ import { paintSlotSwitchReceipt } from '../../../models/roads/slotSwitchReceipt.
 import { configuredCompatEndpoints, isCompatEndpointCredentialed } from '../../../models/roads/openaicompat/compatAccounts.js'
 import { cachedCompatCatalogue, compatCatalogueStatusWords, compatEndpointModelIds, compatEndpointPodTerminated, refreshCompatCatalogues } from '../../../models/roads/openaicompat/compatCatalogue.js'
 import { orderPickerRows } from '../../../models/facts/modelPickerGroups.js'
-import { deriveLiveModelName, normalizePickerRows, providerDisplayNameFromOption } from '../../../models/facts/liveModelName.js'
+import { normalizePickerRows } from '../../../models/facts/liveModelName.js'
 import { readModelUseLedger, recordModelUse } from '../../../models/facts/modelUseLedger.js'
 import { has1mContext } from '../../../engine/compaction-window/contextFill.js'
 import { familyOfModelGroup, groupOfFamily, anthropicDoorLabel } from './headings.js'
@@ -68,14 +67,6 @@ export function getFocusedModelKey(): string {
   return `${facts.effective}|${facts.setting ?? ''}|${facts.pendingSwitch ? (facts.pendingSwitch.setting ?? 'default') : ''}`
 }
 
-function namedByTheUser(id: string): boolean {
-  return isLocalModelId(id) || isCompatModelId(id)
-}
-
-function choiceNameOf(opt: ModelOption): string {
-  return namedByTheUser(opt.value) ? opt.label : deriveLiveModelName(opt.value, providerDisplayNameFromOption(opt))
-}
-
 function rowGate(opt: ModelOption): Pick<ModelChoice, 'gated' | 'pending' | 'gatedReason'> {
   if (opt.unavailable === undefined) return {}
   return opt.cataloguePending === true
@@ -99,7 +90,7 @@ export function modelChoiceOf(opt: ModelOption, betas: string[] | undefined): Mo
       ...(opt.catalogueDoor ? { expand: { group, family: opt.catalogueDoor.family, total: opt.catalogueDoor.total } } : {}),
     }
   }
-  const displayName = choiceNameOf(opt)
+  const displayName = optionNameOf(opt)
   if (opt.unavailable !== undefined && parseGptModelId(opt.value)) {
     return { id: opt.value, name: displayName, tag: opt.description, ctx: '', group: opt.group ?? ANTHROPIC_MODEL_GROUP, ...rowGate(opt) }
   }
@@ -160,7 +151,7 @@ export function pickLabelOf(options: ModelOption[], id: string): string {
       .flatMap(rows => rows())
       .find(o => o.value === id)
   if (opt !== undefined) {
-    return isProviderActionRow(opt.value) ? opt.label : choiceNameOf(opt)
+    return isProviderActionRow(opt.value) ? opt.label : optionNameOf(opt)
   }
   return id
 }
