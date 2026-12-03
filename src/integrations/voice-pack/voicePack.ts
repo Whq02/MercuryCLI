@@ -69,11 +69,9 @@ function walkDigests(dir: string, base: string, skip: (rel: string) => boolean):
   return out
 }
 
-const NATIVE_WORKSPACE_FILES = ['Cargo.toml', 'Cargo.lock']
-
 export function voiceSourceTreeDigest(nativeDir: string): string {
   const workspace = path.dirname(nativeDir)
-  const shared = NATIVE_WORKSPACE_FILES.filter(name => existsSync(path.join(workspace, name))).map(name => `../${name} ${createHash('sha256').update(readFileSync(path.join(workspace, name))).digest('hex')}`)
+  const shared = ['Cargo.toml', 'Cargo.lock'].filter(name => existsSync(path.join(workspace, name))).map(name => `../${name} ${createHash('sha256').update(readFileSync(path.join(workspace, name))).digest('hex')}`)
   const lines = [...shared, ...walkDigests(nativeDir, nativeDir, rel => rel === 'target' || rel.startsWith('target/') || rel === '.gitignore')]
   return createHash('sha256').update(lines.join('\n')).digest('hex')
 }
