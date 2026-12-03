@@ -16,7 +16,7 @@ const { bytesWords } = await import('../../../src/models/hosting/bank.ts')
 const { hostRunner } = await import('../../../src/models/hosting/ssh.ts')
 const { HUMANIZER_RECIPE } = await import('../../../src/tools/copyedit/engines/local/recipes.ts')
 type Row = import('../../../src/tools/copyedit/engine.ts').CopyeditEngineRow
-type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept' | 'realinstall' | 'realstop' | 'realdeadline' | 'reused' | 'hungstop' | 'pullstop' | 'twosession' | 'room' | 'llmhost' | 'aged' | 'counted' | 'planted' | 'pipfail' | 'venvfail'; row: string; caller?: string; in?: string; fail?: string; stop?: boolean; python?: string }
+type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept' | 'realinstall' | 'realstop' | 'realdeadline' | 'reused' | 'hungstop' | 'pullstop' | 'twosession' | 'room' | 'llmhost' | 'aged' | 'counted' | 'planted' | 'pipfail' | 'venvfail'; row: string; caller?: string; in?: string; fail?: string; stop?: boolean; python?: string; pick?: { project: string; global?: string } }
 
 const made = (id: string, repo: string, file: string, recipe: Row['recipe']): Row & { data: Buffer } => {
   const data = Buffer.from(`GGUF fixture weights for ${id}`)
@@ -416,6 +416,16 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
       writeFileSync(join(bin, 'python3'), `#!/bin/sh\nexec '${step.python}' "$@"\n`, { mode: 0o755 })
       process.env.PATH = `${bin}${delimiter}${process.env.PATH ?? ''}`
     }
+    if (step.pick !== undefined) {
+      const bin = join(homedir(), 'stand-in-bin')
+      const picks = join(homedir(), 'python-picks')
+      for (const dir of [bin, picks]) mkdirSync(dir, { recursive: true })
+      writeFileSync(join(picks, 'project'), step.pick.project)
+      if (step.pick.global !== undefined) writeFileSync(join(picks, 'global'), step.pick.global)
+      writeFileSync(join(project, '.python-version'), 'project\n')
+      writeFileSync(join(bin, 'python3'), `#!/bin/sh\ndir=$(pwd)\nwhile :; do\n  if [ -f "$dir/.python-version" ]; then exec "$(cat '${picks}'/"$(cat "$dir/.python-version")")" "$@"; fi\n  [ "$dir" = / ] && break\n  dir=$(dirname "$dir")\ndone\nif [ -f '${join(picks, 'global')}' ]; then exec "$(cat '${join(picks, 'global')}')" "$@"; fi\necho "python3: no Python version is set for $(pwd)" >&2\nexit 127\n`, { mode: 0o755 })
+      process.env.PATH = `${bin}${delimiter}${process.env.PATH ?? ''}`
+    }
     process.chdir(project)
     let words = ''
     try {
@@ -435,7 +445,8 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
     } catch (error) {
       words = error instanceof Error ? error.message : String(error)
     }
-    out.push({ ran: readdirSync(marks).sort(), made: existsSync(join(homedir(), '.local', 'share', 'mercury-host', 'hf', 'pyvenv.cfg')), words: words.slice(-400) })
+    const config = join(homedir(), '.local', 'share', 'mercury-host', 'hf', 'pyvenv.cfg')
+    out.push({ ran: readdirSync(marks).sort(), made: existsSync(config), version: existsSync(config) ? (/^version\s*=\s*(\S+)/m.exec(readFileSync(config, 'utf8'))?.[1] ?? null) : null, words: words.slice(-400) })
   }
   if (step.op === 'pipfail' || step.op === 'venvfail') {
     const record = join(homedir(), 'hf-child-env.txt')

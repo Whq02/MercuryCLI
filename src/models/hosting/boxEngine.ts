@@ -83,7 +83,7 @@ export async function startBoxEngine(box: HostBox, recipe: BoxRecipe, options: B
       const venv = boxJoin(box, own, 'hf')
       const hf = boxJoin(box, venv, 'bin/hf')
       step('downloading ' + recipe.downloadGb + ' GB from https://huggingface.co/' + recipe.model + ' to ' + destination + ' (hours on a slow line; the download resumes if it stops)')
-      const script = 'mkdir -p ' + shQuote(own) + '; cd ' + shQuote(own) + '; python3 -I -m venv ' + shQuote(venv) + '; ' + shQuote(boxJoin(box, venv, 'bin/pip')) + ' install huggingface_hub; ' + shQuote(hf) + ' download ' + shQuote(recipe.model) + (recipe.revision ? ' --revision ' + shQuote(recipe.revision) : '') + ' --include ' + recipe.files!.map(shQuote).join(' ') + ' --local-dir ' + shQuote(destination)
+      const script = 'mkdir -p ' + shQuote(own) + '; py=$(python3 -I -c ' + shQuote('import sys; print(sys.executable)') + ' 2>/dev/null) && [ -n "$py" ] || py=python3; cd ' + shQuote(own) + '; "$py" -I -m venv ' + shQuote(venv) + '; ' + shQuote(boxJoin(box, venv, 'bin/pip')) + ' install huggingface_hub; ' + shQuote(hf) + ' download ' + shQuote(recipe.model) + (recipe.revision ? ' --revision ' + shQuote(recipe.revision) : '') + ' --include ' + recipe.files!.map(shQuote).join(' ') + ' --local-dir ' + shQuote(destination)
       await runBoxScript(box, script, runner, signal, 12 * 3600_000)
       await sealDownloadedBank(box, recipe, destination, runner, signal)
     }
