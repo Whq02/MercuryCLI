@@ -1,4 +1,5 @@
 export type CopyeditReply = { ok: true; text: string; asWritten?: string } | { ok: false; sentence: string }
+export type CopyeditSample = { text: string; capped: boolean }
 
 export interface CopyeditEngine {
   rewrite(request: { text: string; signal: AbortSignal }): Promise<CopyeditReply>
@@ -8,9 +9,9 @@ export interface CopyeditEngine {
 export interface CopyeditRecipe {
   path: string
   partWords: number
-  body(text: string): Record<string, unknown>
-  read(answer: unknown): string | undefined
-  settle(draft: string, sample: () => Promise<string>): Promise<CopyeditReply>
+  body(text: string, tokens: number): Record<string, unknown>
+  read(answer: unknown): CopyeditSample | undefined
+  settle(draft: string, sample: () => Promise<CopyeditSample>): Promise<CopyeditReply>
 }
 
 export interface CopyeditEngineRow {

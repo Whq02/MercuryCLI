@@ -34,7 +34,9 @@ export function engineSide(draft: string, reply: string): string {
 
 export type Captured = { started?: string[]; pid?: number; stopped?: true; path?: string; body?: Record<string, unknown> }
 
-export function scriptedHost(scratch: string, name: string, replies: string[], extra: string[] = []): { io: HostIo; captured: () => Captured[]; reply: (next: string[]) => void } {
+type Scripted = string | { content: string; stop_type: string }
+
+export function scriptedHost(scratch: string, name: string, replies: Scripted[], extra: string[] = []): { io: HostIo; captured: () => Captured[]; reply: (next: Scripted[]) => void } {
   const capture = join(scratch, `${name}.capture.jsonl`)
   const script = join(scratch, `${name}.replies.json`)
   writeFileSync(script, JSON.stringify(replies))

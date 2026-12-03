@@ -41,13 +41,18 @@ check('it listens on loopback', after('--host') === '127.0.0.1', started.join(' 
 check('its port is not 8080, the local model\'s', after('--port') !== undefined && after('--port') !== '8080' && Number(after('--port')) > 1023, String(after('--port')))
 check('one slot, with a window sized to one piece of prose and its rewrite: 4,096 tokens', after('-c') === '4096' && after('-np') === '1', started.join(' '))
 check('the engine is left to place the layers: none is forced onto the GPU', !started.includes('-ngl') && !started.includes('--no-repack'), started.join(' '))
-const requests = first.captured().filter(row => row.path !== undefined)
+const requests = first.captured().filter(row => row.path === '/completion')
 check('the answer dropped the placeholder of a name, so it was drawn once more: two requests to /completion', requests.length === 2 && requests.every(row => row.path === '/completion'), JSON.stringify(requests.map(row => row.path)))
 const body = requests[0]?.body ?? {}
 const prompt = String(body.prompt ?? '')
 check('the prompt carries the trimmed draft, its name and link held back as {1} and {2}', prompt.includes(`\n\n${HELD_DRAFT}\n\n`) && !prompt.includes(`${HELD_DRAFT}  `) && !prompt.includes('Mercury') && /\{1\}/.test(HELD_DRAFT) && /\{2\}/.test(HELD_DRAFT), HELD_DRAFT)
 check('around the draft, the prompt is the card\'s: fingerprint cc51d66b4c593fbe', createHash('sha256').update(prompt.replace(HELD_DRAFT, 'X')).digest('hex').slice(0, 16) === 'cc51d66b4c593fbe', createHash('sha256').update(prompt.replace(HELD_DRAFT, 'X')).digest('hex').slice(0, 16))
-check('its sampling: temperature 1.0, top_p 0.95, top_k 0, min_p 0, repeat_penalty 1.0, n_predict 2048', body.temperature === 1 && body.top_p === 0.95 && body.top_k === 0 && body.min_p === 0 && body.repeat_penalty === 1 && body.n_predict === 2048, JSON.stringify({ ...body, prompt: '…' }))
+const counted = first.captured().find(row => row.path === '/tokenize')
+const draftTokens = HELD_DRAFT.split(/\s+/).length
+check('the held draft was counted in the engine\'s own tokens first', counted?.body?.content === HELD_DRAFT, JSON.stringify(counted))
+check('its sampling is the card\'s: temperature 1.0, top_p 0.95, top_k 0, min_p 0, repeat_penalty 1.0', body.temperature === 1 && body.top_p === 0.95 && body.top_k === 0 && body.min_p === 0 && body.repeat_penalty === 1, JSON.stringify({ ...body, prompt: '…' }))
+check('the one departure from the card: n_predict is twice the draft\'s tokens, at least 32 and at most the card\'s 2,048', body.n_predict === Math.max(32, 2 * draftTokens) && draftTokens > 16, JSON.stringify({ n_predict: body.n_predict, draftTokens }))
+check('a short draft gets the floor of 32, and the longest gets the card\'s 2,048', HUMANIZER_RECIPE.body('Set up.', 3).n_predict === 32 && HUMANIZER_RECIPE.body('word', 1900).n_predict === 2048, JSON.stringify([HUMANIZER_RECIPE.body('Set up.', 3).n_predict, HUMANIZER_RECIPE.body('word', 1900).n_predict]))
 check('nothing else is sent: no stop string, no system prompt', Object.keys(body).sort().join(',') === 'min_p,n_predict,prompt,repeat_penalty,temperature,top_k,top_p', Object.keys(body).sort().join(','))
 
 section('the result: the engine\'s prose, and what to check beside it')
@@ -60,9 +65,9 @@ check('the screen is handed the prose and the list as two plain texts, with no m
 section('a number or a link that went missing is sampled again once, and the better answer is kept')
 const CLEAN = 'Mercury is a terminal coding harness. 187 suites ship with it. Start with the guide: https://example.test/docs/start.'
 first.reply([engineSide(DRAFT, 'Mercury is a harness with 190 suites. The guide is on the site.'), engineSide(DRAFT, CLEAN)])
-const before = first.captured().filter(row => row.path !== undefined).length
+const before = first.captured().filter(row => row.path === '/completion').length
 const second = await call(DRAFT)
-check('two samples were taken', first.captured().filter(row => row.path !== undefined).length - before === 2)
+check('two samples were taken', first.captured().filter(row => row.path === '/completion').length - before === 2)
 check('the one that kept the number and the link is returned', second.text === CLEAN, JSON.stringify(second))
 check('with nothing listed the result says what it compared and never "Nothing to check"', second.check === 'Of the 1 name, 1 number and 1 link this check read in your draft, none is missing or changed.' && second.told.endsWith(second.check), second.check)
 first.reply(['a plain line with nothing in it'])
@@ -74,18 +79,18 @@ check('the trial\'s own slip is listed: Mercury gone from "Mercury deletes nothi
 
 section('an English draft that comes back in Chinese is sampled again')
 first.reply(['这是一段完全用中文写成的改写文本，里面没有英文。', engineSide(DRAFT, CLEAN)])
-const mark = first.captured().filter(row => row.path !== undefined).length
+const mark = first.captured().filter(row => row.path === '/completion').length
 const third = await call(DRAFT)
-check('the Chinese answer was dropped and the English one returned', third.text === CLEAN && first.captured().filter(row => row.path !== undefined).length - mark === 2, third.text)
+check('the Chinese answer was dropped and the English one returned', third.text === CLEAN && first.captured().filter(row => row.path === '/completion').length - mark === 2, third.text)
 
 section('a long piece is rewritten part by part at sentence ends, and its paragraph breaks come back')
 const SENTENCE = 'Mercury ships 187 suites and the guide is at https://example.test/docs/start for every reader who wants one today.'
 const LONG = [Array(12).fill(SENTENCE).join(' '), Array(12).fill(SENTENCE).join(' ')].join('\n\n')
 const REWRITTEN = Array(12).fill('There are 187 suites in Mercury, and anyone after the guide can find it today at https://example.test/docs/start.').join(' ')
 first.reply([engineSide(LONG, REWRITTEN)])
-const mark2 = first.captured().filter(row => row.path !== undefined).length
+const mark2 = first.captured().filter(row => row.path === '/completion').length
 const long = await call(LONG)
-const sent = first.captured().filter(row => row.path !== undefined).slice(mark2)
+const sent = first.captured().filter(row => row.path === '/completion').slice(mark2)
 check('the piece went as two requests, each within the recipe\'s part size', sent.length === 2 && sent.every(row => String(row.body?.prompt).split(/\s+/).length < 450), String(sent.length))
 check('no request cuts a sentence', sent.every(row => String(row.body?.prompt).includes('wants one today.\n\n### Rewritten:')), sent.map(row => String(row.body?.prompt).slice(-60)).join(' | '))
 check('the paragraph break is back between the two rewrites', long.text === `${REWRITTEN}\n\n${REWRITTEN}`, long.text.slice(0, 200))
@@ -95,7 +100,7 @@ try {
 } catch (error) {
   tooLong = error instanceof Error ? error.message : String(error)
 }
-check('one sentence too long for the engine is refused with what to do, and nothing is sent', /1500 words/.test(tooLong) && /break it up/.test(tooLong) && first.captured().filter(row => row.path !== undefined).length === mark2 + 2, tooLong)
+check('one sentence too long for the engine is refused with what to do, and nothing is sent', /1500 words/.test(tooLong) && /break it up/.test(tooLong) && first.captured().filter(row => row.path === '/completion').length === mark2 + 2, tooLong)
 
 section('idle: the engine is stopped, and the next call starts it again')
 await pause(2500)
@@ -124,7 +129,7 @@ section('names, links and code are held back from the engine and come back in pl
   session.turnCopyeditOn(humanizer.id)
   const DENSE = 'Search with Brave or Tavily keys through `mercury run`, and read https://example.test/docs/start for the rest.'
   const answered = await call(DENSE)
-  const sent = String(echo.captured().find(row => row.path !== undefined)?.body?.prompt ?? '')
+  const sent = String(echo.captured().find(row => row.path === '/completion')?.body?.prompt ?? '')
   check('the engine is sent placeholders, not the names, the code or the link', !/Brave|Tavily|mercury run|example\.test/.test(sent) && /\{\d+\}/.test(sent), sent.slice(-260))
   check('each comes back where the engine left its placeholder', answered.text === DENSE, answered.text)
   await session.closeCopyeditEngine()
@@ -136,7 +141,7 @@ section('an English draft that comes back in another script is sampled again')
   session.__pinCopyeditForTest({ rows: [humanizer], host: { ...russian.io, bank, machine: MAC_48 }, idleMs: 60_000 })
   session.turnCopyeditOn(humanizer.id)
   const answered = await call(DRAFT)
-  check('the Russian answer was dropped and the English one returned', answered.text === CLEAN && russian.captured().filter(row => row.path !== undefined).length === 2, answered.text)
+  check('the Russian answer was dropped and the English one returned', answered.text === CLEAN && russian.captured().filter(row => row.path === '/completion').length === 2, answered.text)
   await session.closeCopyeditEngine()
 }
 
@@ -156,6 +161,26 @@ section('a piece that is mostly names, links and code is returned as written, an
   check('for them no engine was started and nothing was sent', names.captured().length === 0, JSON.stringify(names.captured().map(row => row.path ?? 'start')))
   const sent = await call(LICENCE)
   check('the README\'s licence line, 63% names, links and code, is still sent', names.captured().some(row => row.path === '/completion') && sent.text === LICENCE, JSON.stringify(names.captured().map(row => row.path ?? 'start')))
+  await session.closeCopyeditEngine()
+}
+
+section('an answer that reaches its length limit is thrown away and drawn once more, and a second returns the piece as written')
+{
+  const capped = (content: string): { content: string; stop_type: string } => ({ content, stop_type: 'limit' })
+  const RAMBLE = engineSide(DRAFT, `${CLEAN} ${CLEAN} Mercury is a terminal`)
+  const limits = scriptedHost(proofHome, 'limits', [engineSide(DRAFT, CLEAN)])
+  session.__pinCopyeditForTest({ rows: [humanizer], host: { ...limits.io, bank, machine: MAC_48 }, idleMs: 60_000 })
+  session.turnCopyeditOn(humanizer.id)
+  const asked = (): number => limits.captured().filter(row => row.path === '/completion').length
+  const within = await call(DRAFT)
+  check('an answer that ends on its own is returned, from one request', within.text === CLEAN && asked() === 1, JSON.stringify([within.text, asked()]))
+  limits.reply([capped(RAMBLE), engineSide(DRAFT, CLEAN)])
+  const once = await call(DRAFT)
+  check('an answer cut at its limit is thrown away and the next one returned', once.text === CLEAN && asked() === 3, JSON.stringify([once.text, asked()]))
+  limits.reply([capped(RAMBLE), capped(RAMBLE)])
+  const twice = await call(DRAFT)
+  check('two cut in a row: the piece comes back as written', twice.text === DRAFT && asked() === 5, JSON.stringify([twice.text, asked()]))
+  check('with one line that says why and what to do', twice.check === 'Copyedit returned this as written: two answers in a row ran on well past the length of the draft and were thrown away. Run Copyedit on it again, or leave it as it is.' && twice.told.endsWith(twice.check), twice.check)
   await session.closeCopyeditEngine()
 }
 
