@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { ggufHeaderBytes } from '../host/hfFixture.mjs'
+import { boxScriptText } from '../host/bankDownloadFixture.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
@@ -64,9 +65,9 @@ let interrupt = true
 let switched = ''
 const bankRunner: GgufSetupIo['bankRunner'] = {
   tunnel() { throw new Error('no tunnel') },
-  async run(_command, args) {
+  async run(command, args) {
     downloads++
-    const script = args.join(' ')
+    const script = boxScriptText(command, args)
     assert.ok(script.includes('--revision') && script.includes(revision), `src/models/local-setup/ggufRoad.ts download command missing --revision ${revision}: ${script.slice(0, 140)}`)
     assert.ok(script.includes('Any-Q6_K.gguf') && script.includes('mmproj-BF16.gguf'), `src/models/local-setup/ggufRoad.ts download command missing selected gguf/mmproj: ${script.slice(0, 140)}`)
     assert.ok(!script.includes('Any-BF16.gguf'), `src/models/local-setup/ggufRoad.ts download command unexpectedly requested unselected Any-BF16.gguf: ${script.slice(0, 140)}`)
