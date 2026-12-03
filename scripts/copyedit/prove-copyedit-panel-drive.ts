@@ -172,7 +172,7 @@ check('every step of the drive found the screen it waits for', walks.every(done 
 check('each row the drive presses Enter on fits this machine, so its Enter reaches the check or the question', [ready, unchecked, absent].every(candidate => copyeditFit(candidate, machine).fits), [ready, unchecked, absent].map(candidate => copyeditFit(candidate, machine).sentence).join(' | '))
 
 const opened = flat(seen.opened)
-const lineOf = (screen: string, label: string): string => screen.split('\n').find(line => line.includes(`${label} `) && !line.includes(`${label} needs`)) ?? ''
+const lineOf = (screen: string, label: string): string => screen.split('\n').find(line => line.includes(`${label} `)) ?? ''
 const states = [lineOf(seen.listed[0], ready.label), lineOf(seen.listed[1], unchecked.label), lineOf(seen.listed[2], absent.label)]
 check('the panel lists the planted Bank: one row downloaded, one in the Bank unchecked, one not downloaded', /\bdownloaded\b/.test(states[0]!) && !/not downloaded/.test(states[0]!) && /in the Bank/.test(states[1]!) && /not downloaded/.test(states[2]!), states.join(' | '))
 check('it says Copyedit is off and that it rewrites on this machine', /Copyedit is off/.test(opened) && /Copyedit rewrites your text on this machine\./.test(opened), opened)
