@@ -182,6 +182,8 @@ const answerSleep = (res: ServerResponse, n: number, model: string, id: string, 
   answerTool(res, n, model, id, 'Bash', { command: `sleep ${seconds}`, description: `a ${seconds}s sleep` }, u)
 const answerAgent = (res: ServerResponse, n: number, model: string, id: string, prompt: string, extra: Record<string, unknown> = {}): void =>
   answerTool(res, n, model, id, 'Crewmate', { description: AGENT_DESCRIPTION, prompt, ...extra })
+const answerDone = (res: ServerResponse, n: number, model: string, text: string): void =>
+  answerTools(res, n, model, [{ id: `toolu_outcome_c${n}`, name: 'StructuredOutput', input: { outcome: 'done', summary: text, findings: [], unresolved: [], checks: [], recommendedNextAction: '' } }], requestUsage.get(n) ?? usage, text)
 const FOLD_DELTAS = [
   '<analysis>the walk</analysis>',
   '<summary>1. Operator Intent: ',
@@ -320,7 +322,7 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
         return answerText(res, n, model, doneText(RELAUNCH_TURN_ASK), true)
       case 'subwork':
         if (step === 0) return answerSleep(res, n, model, `toolu_sub_c${n}`, AGENT_SLEEP_SECONDS)
-        return answerText(res, n, model, 'agent done: the sub agent finished')
+        return answerDone(res, n, model, 'agent done: the sub agent finished')
       case 'subsleep':
         if (step === 0) return answerTool(res, n, model, `toolu_subsleep_c${n}`, 'Sleep', { seconds: AGENT_SLEEP_SECONDS })
         return answerText(res, n, model, 'agent done: the sleeping sub agent finished')
@@ -353,7 +355,7 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
       case 'subbgsleep':
         if (step === 0) return answerTool(res, n, model, `toolu_bgshell_c${n}`, 'Bash', { command: `sleep ${BG_SHELL_SECONDS}`, description: BG_SHELL_DESCRIPTION, run_in_background: true })
         if (step === 1) return answerTool(res, n, model, `toolu_bgsub_c${n}`, 'Sleep', { seconds: BG_SUB_SLEEP_SECONDS })
-        return answerText(res, n, model, BG_SLEEP_DONE)
+        return answerDone(res, n, model, BG_SLEEP_DONE)
       case 'three':
         if (step === 0) return answerSleep(res, n, model, `toolu_r1_c${n}`, MAIN_SLEEP_SECONDS)
         if (step === 1) return answerSleep(res, n, model, `toolu_r2_c${n}`, 3)
