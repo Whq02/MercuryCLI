@@ -111,6 +111,11 @@ fewer times. With nothing to list it says how many of each it compared, or
 that it read none; it does not read meaning. The tool reads and writes no file
 of your project and does not ask for permission.
 
+The names, links and code spans of the draft never reach the engine: each goes
+as a numbered placeholder such as `{1}` and is put back where the engine leaves
+it, and an answer that drops one is drawn once more. A draft that already holds
+a number in braces goes as written.
+
 A long piece is rewritten in parts of about 350 words, cut at sentence ends,
 and joined again with its paragraph breaks.
 

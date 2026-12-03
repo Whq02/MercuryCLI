@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { copyeditKeepNames } from '../../../src/tools/copyedit/check.ts'
 
 type LocalRow = import('../../../src/tools/copyedit/engine.ts').CopyeditEngineRow
 type Recipe = import('../../../src/tools/copyedit/engine.ts').CopyeditRecipe
@@ -25,6 +26,10 @@ export function placeInBank(bank: string, row: LocalRow & { data: Buffer }, data
   mkdirSync(folder, { recursive: true })
   writeFileSync(join(folder, row.file), data)
   return join(folder, row.file)
+}
+
+export function engineSide(draft: string, reply: string): string {
+  return copyeditKeepNames(draft).kept.reduce((text, span, at) => text.split(span).join(`{${at + 1}}`), reply)
 }
 
 export type Captured = { started?: string[]; pid?: number; stopped?: true; path?: string; body?: Record<string, unknown> }

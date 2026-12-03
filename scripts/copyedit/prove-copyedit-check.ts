@@ -2,7 +2,7 @@
 import { reporter } from './fixtures/world.ts'
 
 const { check, section, done } = reporter('change the check in src/tools/copyedit/check.ts')
-const { copyeditChecks } = await import('../../src/tools/copyedit/check.ts')
+const { copyeditChecks, copyeditKeepNames, copyeditPutBack } = await import('../../src/tools/copyedit/check.ts')
 
 const listed = (draft: string, result: string): string => copyeditChecks(draft, result).join('; ')
 
@@ -28,5 +28,18 @@ section('the noise stays small: what is still there is not listed')
 check('an ordinary first word that comes back in lower case is not listed', listed('Coding agents can edit your repo.', 'Your repo can be edited by coding agents.') === '', listed('Coding agents can edit your repo.', 'Your repo can be edited by coding agents.'))
 check('a first word that is a function word is never listed', listed('The guide is here. This is it.', 'Here is a guide for you.') === '', listed('The guide is here. This is it.', 'Here is a guide for you.'))
 check('a first word that is gone is listed as an opening word, not as a name', listed('Build faster with us.', 'Go faster with us.') === 'the opening word Build', listed('Build faster with us.', 'Go faster with us.'))
+
+section('names, links and code are held back from the engine and put back after')
+const DENSE = 'Search with Brave or Tavily keys through `mercury run`, read [the guide](docs/ENGINES.md) and https://example.test/docs/start, or crates.io and GitHub.'
+const kept = copyeditKeepNames(DENSE)
+check('the text the engine gets holds none of them', !/Brave|Tavily|mercury run|ENGINES|example\.test|crates\.io|GitHub/.test(kept.text) && /\{1\}/.test(kept.text), kept.text)
+check('the words around them stay as written', kept.text.startsWith('Search with ') && kept.text.includes(' keys through '), kept.text)
+check('put back, the text is the draft again', copyeditPutBack(kept.text, kept.kept) === DENSE, copyeditPutBack(kept.text, kept.kept))
+check('a name the engine moved comes back where the engine put it', copyeditPutBack('Use {2} or {1}.', ['Brave', 'Tavily']) === 'Use Tavily or Brave.')
+const lost = copyeditPutBack(kept.text.replace(/\{1\}/, 'it'), kept.kept)
+check('a placeholder the engine dropped leaves its name out, and the check line lists it', copyeditChecks(DENSE, lost).length >= 1, JSON.stringify(copyeditChecks(DENSE, lost)))
+const braced = 'Fill in {1} with your name.'
+check('a draft that already holds a {number} is sent as written', copyeditKeepNames(braced).text === braced && copyeditKeepNames(braced).kept.length === 0, JSON.stringify(copyeditKeepNames(braced)))
+check('an opening word is not held back', !copyeditKeepNames('Build faster with us.').kept.includes('Build'), JSON.stringify(copyeditKeepNames('Build faster with us.')))
 
 done('prove-copyedit-check')

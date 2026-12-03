@@ -2,6 +2,9 @@ const LINK = /\bhttps?:\/\/[^\s<>"')\]]+|\bwww\.[^\s<>"')\]]+|\b[\w.+-]+@[\w-]+(
 const BARE_LINK = /(?<![\p{L}\p{N}@/._-])(?=[\p{L}\p{N}_./-]*\p{L})[\p{L}\p{N}_-]{2,}(?:[./][\p{L}\p{N}_-]{2,})+(?![\p{L}\p{N}_-])/gu
 const NUMBER = /(?<![\p{L}\p{N}.,:/-]|\p{L}[-.])\d+(?:[.,:/-]\d+)*(?:\s?%)?(?![\p{L}\p{N}]|[-.,:/]\p{N}|[-.]\p{L})/gu
 const WORD = /[\p{L}\p{N}][\p{L}\p{N}'’._/-]*/gu
+const MARKDOWN_LINK = /\[[^\]\n]+\]\([^)\s]+\)/g
+const CODE_SPAN = /`[^`\n]+`/g
+const HELD = /\{(\d+)\}/g
 const OPENERS = new Set('a an the this that these those it its we you they he she i my our your their his her in on at by for from with without to of as and but or so if when while whether because every each all no not there here what why how who where which then now yes please thanks hi hello dear'.split(' '))
 const HONORIFICS = new Set('dr mr mrs ms prof'.split(' '))
 const SUBJECT_VERBS = new Set('is are was were has have had does did can will would lets helps makes gives keeps runs ships works turns takes ensures offers brings'.split(' '))
@@ -59,6 +62,32 @@ function namesOf(text: string): Name[] {
     names.push({ words: run.map(token => token.word).join(' '), opener: lone !== undefined && !lone.marked && lone.start && !elsewhere.has(lone.word) && !subject })
   }
   return names
+}
+
+export type CopyeditHeld = { text: string; kept: string[]; share: number }
+
+export function copyeditKeepNames(draft: string): CopyeditHeld {
+  if (/\{\d+\}/.test(draft)) return { text: draft, kept: [], share: 0 }
+  const kept: string[] = []
+  let held = 0
+  const hold = (span: string): string => {
+    held += span.length
+    const at = kept.indexOf(span)
+    if (at >= 0) return `{${at + 1}}`
+    kept.push(span)
+    return `{${kept.length}}`
+  }
+  let text = draft.replace(MARKDOWN_LINK, hold).replace(CODE_SPAN, hold).replace(LINK, hold).replace(BARE_LINK, hold)
+  const names = [...new Set(namesOf(text).filter(name => !name.opener).map(name => name.words.replace(/['’]s$/u, '')))].sort((a, b) => b.length - a.length)
+  for (const name of names) {
+    const words = name.split(' ').map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+')
+    text = text.replace(new RegExp(`(?<![\\p{L}\\p{N}])${words}(?![\\p{L}\\p{N}])`, 'gu'), hold)
+  }
+  return { text, kept, share: held / Math.max(1, draft.length) }
+}
+
+export function copyeditPutBack(text: string, kept: readonly string[]): string {
+  return kept.length === 0 ? text : text.replace(HELD, (whole, at: string) => kept[Number(at) - 1] ?? whole)
 }
 
 function tally(items: readonly string[]): Map<string, number> {

@@ -11,6 +11,7 @@ import { logForDebugging } from '../../../../platform/logs/debugLog.js'
 import { pidAlive } from '../../../../platform/processes/pidAlive.js'
 import type { ServiceSpec } from '../../../engines/project-services/contracts.js'
 import { listRecords, readRecord, reconcileRecord, startService, stopService, waitForReady } from '../../../engines/project-services/serviceManager.js'
+import { copyeditKeepNames, copyeditPutBack } from '../../check.js'
 import type { CopyeditEngine, CopyeditEngineRow, CopyeditReply } from '../../engine.js'
 import { proseParts } from '../../prose.js'
 import { copyeditFilePath, copyeditFileRefusal, locateCopyeditFile } from './files.js'
@@ -221,7 +222,8 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
 
   return {
     async rewrite({ text, signal }): Promise<CopyeditReply> {
-      const parts = wordCount(text) <= row.recipe.partWords ? [{ text, gap: '' }] : proseParts(text, candidate => wordCount(candidate) <= row.recipe.partWords)
+      const held = copyeditKeepNames(text)
+      const parts = wordCount(held.text) <= row.recipe.partWords ? [{ text: held.text, gap: '' }] : proseParts(held.text, candidate => wordCount(candidate) <= row.recipe.partWords)
       const long = parts.find(part => wordCount(part.text) > row.recipe.partWords * LONGEST_PART)
       if (long !== undefined) return { ok: false, sentence: `One sentence of this piece runs to ${wordCount(long.text)} words, more than ${row.label} can take at once: break it up, then run Copyedit again.` }
       const ready = await start(signal)
@@ -240,7 +242,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
         if (!reply.ok) return reply
         whole += reply.text + part.gap
       }
-      return { ok: true, text: whole }
+      return { ok: true, text: copyeditPutBack(whole, held.kept) }
     },
     close: stop,
   }

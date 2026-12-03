@@ -41,7 +41,8 @@ const server = createServer((req, res) => {
     if (text !== scripted) served = 0
     scripted = text
     const replies = JSON.parse(text)
-    const reply = replies[Math.min(served, replies.length - 1)]
+    const sent = String(JSON.parse(body).prompt ?? '')
+    const reply = args.includes('--echo') ? sent.slice(sent.indexOf('unchanged.\n\n') + 'unchanged.\n\n'.length, sent.lastIndexOf('\n\n### Rewritten:')) : replies[Math.min(served, replies.length - 1)]
     served++
     appendFileSync(capture, JSON.stringify({ path: req.url, body: JSON.parse(body) }) + '\n')
     res.end(JSON.stringify({ content: reply }))

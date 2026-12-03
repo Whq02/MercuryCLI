@@ -2,7 +2,7 @@
 import { proofHome } from '../lib/hermetic.ts'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
-import { DRAFT, MAC_48, dispatch, fixtureRow, placeInBank, reporter, scriptedHost } from './fixtures/world.ts'
+import { DRAFT, MAC_48, dispatch, engineSide, fixtureRow, placeInBank, reporter, scriptedHost } from './fixtures/world.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
@@ -13,6 +13,7 @@ const session = await import('../../src/tools/copyedit/session.ts')
 const { CopyeditTool } = await import('../../src/tools/copyedit/CopyeditTool.ts')
 const { HUMANIZER_RECIPE } = await import('../../src/tools/copyedit/engines/local/recipes.ts')
 const { installCopyeditFile } = await import('../../src/tools/copyedit/engines/local/files.ts')
+const { copyeditKeepNames } = await import('../../src/tools/copyedit/check.ts')
 
 const bank = join(proofHome, 'bank')
 const humanizer = fixtureRow('fixture-humanizer', HUMANIZER_RECIPE)
@@ -28,7 +29,8 @@ const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(r
 
 section('the humanizer: the exact prompt and sampling, on a loopback port that is not the local model\'s')
 const NAME_SLIP = 'Merge is a terminal coding harness that makes the work go quicker. It ships 187 suites, and the guide is at https://example.test/docs/start.'
-const first = scriptedHost(proofHome, 'humanizer', [`  ${NAME_SLIP}\n`])
+const HELD_DRAFT = copyeditKeepNames(DRAFT).text
+const first = scriptedHost(proofHome, 'humanizer', [`  ${engineSide(DRAFT, NAME_SLIP)}\n`])
 session.__pinCopyeditForTest({ rows: [humanizer], host: { ...first.io, bank, machine: MAC_48 }, idleMs: 600 })
 session.turnCopyeditOn(humanizer.id)
 const answered = await call(`\n${DRAFT}  `)
@@ -40,11 +42,11 @@ check('its port is not 8080, the local model\'s', after('--port') !== undefined 
 check('one slot, with a window sized to one piece of prose and its rewrite: 4,096 tokens', after('-c') === '4096' && after('-np') === '1', started.join(' '))
 check('the engine is left to place the layers: none is forced onto the GPU', !started.includes('-ngl') && !started.includes('--no-repack'), started.join(' '))
 const requests = first.captured().filter(row => row.path !== undefined)
-check('one request went to /completion', requests.length === 1 && requests[0]!.path === '/completion', JSON.stringify(requests.map(row => row.path)))
+check('the answer dropped the placeholder of a name, so it was drawn once more: two requests to /completion', requests.length === 2 && requests.every(row => row.path === '/completion'), JSON.stringify(requests.map(row => row.path)))
 const body = requests[0]?.body ?? {}
 const prompt = String(body.prompt ?? '')
-check('the prompt carries the trimmed draft', prompt.includes(`\n\n${DRAFT}\n\n`) && !prompt.includes(`${DRAFT}  `))
-check('the prompt has the fingerprint cc51d66b4c593fbe', createHash('sha256').update(prompt.replace(DRAFT, 'X')).digest('hex').slice(0, 16) === 'cc51d66b4c593fbe', createHash('sha256').update(prompt.replace(DRAFT, 'X')).digest('hex').slice(0, 16))
+check('the prompt carries the trimmed draft, its name and link held back as {1} and {2}', prompt.includes(`\n\n${HELD_DRAFT}\n\n`) && !prompt.includes(`${HELD_DRAFT}  `) && !prompt.includes('Mercury') && /\{1\}/.test(HELD_DRAFT) && /\{2\}/.test(HELD_DRAFT), HELD_DRAFT)
+check('around the draft, the prompt is the card\'s: fingerprint cc51d66b4c593fbe', createHash('sha256').update(prompt.replace(HELD_DRAFT, 'X')).digest('hex').slice(0, 16) === 'cc51d66b4c593fbe', createHash('sha256').update(prompt.replace(HELD_DRAFT, 'X')).digest('hex').slice(0, 16))
 check('its sampling: temperature 1.0, top_p 0.95, top_k 0, min_p 0, repeat_penalty 1.0, n_predict 2048', body.temperature === 1 && body.top_p === 0.95 && body.top_k === 0 && body.min_p === 0 && body.repeat_penalty === 1 && body.n_predict === 2048, JSON.stringify({ ...body, prompt: '…' }))
 check('nothing else is sent: no stop string, no system prompt', Object.keys(body).sort().join(',') === 'min_p,n_predict,prompt,repeat_penalty,temperature,top_k,top_p', Object.keys(body).sort().join(','))
 
@@ -57,7 +59,7 @@ check('the screen is handed the prose and the list as two plain texts, with no m
 
 section('a number or a link that went missing is sampled again once, and the better answer is kept')
 const CLEAN = 'Mercury is a terminal coding harness. 187 suites ship with it. Start with the guide: https://example.test/docs/start.'
-first.reply(['Mercury is a harness with 190 suites. The guide is on the site.', CLEAN])
+first.reply([engineSide(DRAFT, 'Mercury is a harness with 190 suites. The guide is on the site.'), engineSide(DRAFT, CLEAN)])
 const before = first.captured().filter(row => row.path !== undefined).length
 const second = await call(DRAFT)
 check('two samples were taken', first.captured().filter(row => row.path !== undefined).length - before === 2)
@@ -71,7 +73,7 @@ const slip = await call('Mercury deletes nothing.')
 check('the trial\'s own slip is listed: Mercury gone from "Mercury deletes nothing."', /\bMercury\b/.test(slip.check) && /^Check against your draft/.test(slip.check), slip.check)
 
 section('an English draft that comes back in Chinese is sampled again')
-first.reply(['这是一段完全用中文写成的改写文本，里面没有英文。', CLEAN])
+first.reply(['这是一段完全用中文写成的改写文本，里面没有英文。', engineSide(DRAFT, CLEAN)])
 const mark = first.captured().filter(row => row.path !== undefined).length
 const third = await call(DRAFT)
 check('the Chinese answer was dropped and the English one returned', third.text === CLEAN && first.captured().filter(row => row.path !== undefined).length - mark === 2, third.text)
@@ -80,7 +82,7 @@ section('a long piece is rewritten part by part at sentence ends, and its paragr
 const SENTENCE = 'Mercury ships 187 suites and the guide is at https://example.test/docs/start for every reader who wants one today.'
 const LONG = [Array(12).fill(SENTENCE).join(' '), Array(12).fill(SENTENCE).join(' ')].join('\n\n')
 const REWRITTEN = Array(12).fill('There are 187 suites in Mercury, and anyone after the guide can find it today at https://example.test/docs/start.').join(' ')
-first.reply([REWRITTEN])
+first.reply([engineSide(LONG, REWRITTEN)])
 const mark2 = first.captured().filter(row => row.path !== undefined).length
 const long = await call(LONG)
 const sent = first.captured().filter(row => row.path !== undefined).slice(mark2)
@@ -98,14 +100,14 @@ check('one sentence too long for the engine is refused with what to do, and noth
 section('idle: the engine is stopped, and the next call starts it again')
 await pause(2500)
 check('the engine was stopped after its idle time', first.captured().some(row => row.stopped === true), JSON.stringify(first.captured().map(row => Object.keys(row)[0])))
-first.reply([CLEAN])
+first.reply([engineSide(DRAFT, CLEAN)])
 const again = await call(DRAFT)
 check('the next call starts it again and answers', again.text === CLEAN && first.captured().filter(row => row.started).length === 2)
 await session.closeCopyeditEngine()
 check('closing the session\'s engine stops it', first.captured().filter(row => row.stopped === true).length === 2)
 
 section('a machine where no GPU can hold the file: the engine is started on the CPU, with no repacked copy of the weights')
-const cpuHost = scriptedHost(proofHome, 'cpu', [CLEAN])
+const cpuHost = scriptedHost(proofHome, 'cpu', [engineSide(DRAFT, CLEAN)])
 session.__pinCopyeditForTest({ rows: [humanizer], host: { ...cpuHost.io, bank, machine: { ...MAC_48, gpuBytes: 0 } }, idleMs: 60_000 })
 const onCpu = await call(DRAFT)
 const cpuArgs = cpuHost.captured().find(row => row.started)?.started ?? []
@@ -115,9 +117,22 @@ check('the weights are not repacked', cpuArgs.includes('--no-repack'), cpuArgs.j
 await session.closeCopyeditEngine()
 check('the engine is stopped at close', cpuHost.captured().some(row => row.stopped === true))
 
+section('names, links and code are held back from the engine and come back in place')
+{
+  const echo = scriptedHost(proofHome, 'echo', ['unused'], ['--echo'])
+  session.__pinCopyeditForTest({ rows: [humanizer], host: { ...echo.io, bank, machine: MAC_48 }, idleMs: 60_000 })
+  session.turnCopyeditOn(humanizer.id)
+  const DENSE = 'Search with Brave or Tavily keys through `mercury run`, and read https://example.test/docs/start for the rest.'
+  const answered = await call(DENSE)
+  const sent = String(echo.captured().find(row => row.path !== undefined)?.body?.prompt ?? '')
+  check('the engine is sent placeholders, not the names, the code or the link', !/Brave|Tavily|mercury run|example\.test/.test(sent) && /\{\d+\}/.test(sent), sent.slice(-260))
+  check('each comes back where the engine left its placeholder', answered.text === DENSE, answered.text)
+  await session.closeCopyeditEngine()
+}
+
 section('a machine whose GPU cannot be read: the engine is left to place its layers')
 {
-  const unread = scriptedHost(proofHome, 'unread', [CLEAN])
+  const unread = scriptedHost(proofHome, 'unread', [engineSide(DRAFT, CLEAN)])
   session.__pinCopyeditForTest({ rows: [humanizer], host: { ...unread.io, bank, machine: { ramBytes: MAC_48.ramBytes, usableBytes: MAC_48.usableBytes } }, idleMs: 60_000 })
   session.turnCopyeditOn(humanizer.id)
   const answered = await call(DRAFT)
