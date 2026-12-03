@@ -5,6 +5,7 @@ import { AlternateScreen } from '../renderer/elements/AlternateScreen.js'
 import ScrollBox from '../renderer/elements/ScrollBox.js'
 import { useTerminalSize } from '../fullscreen-layout/useTerminalSize.js'
 import { getRuntimeFacts } from '../../integrations/extensions/active.js'
+import { shippedFilesOf } from '../../integrations/extensions/bundled/index.js'
 import { setKindSwitch } from '../../integrations/extensions/install.js'
 import { realProbes, resolveContributions, type Resolution } from '../../integrations/extensions/load/contributions.js'
 import { type SwitchKind } from '../../integrations/extensions/manifest.js'
@@ -77,9 +78,9 @@ export function ExtensionView({
       entry.manifest,
       entry.root,
       entry.id,
-      realProbes({ optionSet: key => isOptionSet(entry.id, entry.manifest?.needs?.options, key) }),
+      realProbes({ optionSet: key => isOptionSet(entry.id, entry.manifest?.needs?.options, key), shipped: bundled ? shippedFilesOf(entry.name) : undefined }),
     )
-  }, [entry.manifest, entry.root, entry.id, entry.contributionsHash])
+  }, [entry.manifest, entry.root, entry.id, entry.contributionsHash, bundled, entry.name])
 
   const toggleKind = (kind: SwitchKind): void => {
     if (entry.record === null) return

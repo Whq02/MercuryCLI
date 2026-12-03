@@ -136,6 +136,20 @@ console.log('\n1. Default OFF: no tool, no /paraphrase, nothing materialized or 
   check('paraphrase@mercury is in the bundled roster', entry?.id === 'paraphrase@mercury' && entry.home === 'bundled', JSON.stringify(entry))
   check('paraphrase@mercury is off by default', entry?.switchedOn === false, String(entry?.switchedOn))
   check('paraphrase@mercury is not materialized while off', Boolean(entry?.root) && !existsSync(entry!.root!), String(entry?.root))
+  const { shippedFilesOf } = await import('../../src/integrations/extensions/bundled/index.ts')
+  const { realProbes, resolveContributions } = await import('../../src/integrations/extensions/load/contributions.ts')
+  const { contributionCounts } = await import('../../src/integrations/extensions/manifest.ts')
+  const notUnpacked = boot.set.roster.entries.filter(row => row.home === 'bundled' && row.root !== null && !existsSync(row.root) && row.manifest !== null && Object.keys(contributionCounts(row.manifest)).length > 0)
+  const silent = notUnpacked.filter(row => {
+    const read = resolveContributions(row.manifest!, row.root!, row.id, realProbes({ shipped: shippedFilesOf(row.name) }))
+    return [read.skills, read.commands, read.agents, read.hooks, read.servers, read.language, read.keybindings].every(kind => kind.length === 0)
+  })
+  check(
+    'every bundled extension not yet unpacked has its declared contributions read from the payload shipped with Mercury, as its card shows them',
+    notUnpacked.some(row => row.id === 'paraphrase@mercury') && silent.length === 0,
+    JSON.stringify({ notUnpacked: notUnpacked.map(row => row.id), silent: silent.map(row => row.id) }),
+  )
+  check('reading them unpacks nothing', Boolean(entry?.root) && !existsSync(entry!.root!), String(entry?.root))
   check(
     'extension description names scribbr.co.uk, QuillBot, 125 words, and terms',
     Boolean(entry?.manifest?.description) &&

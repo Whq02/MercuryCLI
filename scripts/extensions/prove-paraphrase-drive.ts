@@ -80,7 +80,7 @@ const sends = [
   'after:Unknown command:900:/extensions paraphrase',
   'after:/extensions paraphrase:600:\\r',
   'after:scribbr.co.uk:1200: ',
-  'after:~space off · esc back:900:\\x1b',
+  'after:~space off ·:900:\\x1b',
   'after:~r reload · f filter · esc close:900:r',
   'after:~extensions. 4 on · 0 partial:900:\\x1b',
   `after:~extensions. 4 on · 0 partial:3200:/paraphrase ${FIRST}`,
@@ -118,15 +118,22 @@ await fixture.close()
 const records = readFileSync(log, 'utf8').split('\n').filter(line => line.trim() !== '').map(line => JSON.parse(line) as { ts?: number; sent?: number; after?: string })
 const t0 = records.find(record => record.ts !== undefined)?.ts ?? 0
 const sentAt = (needle: string): number | undefined => records.find(record => record.after === needle)?.sent
-const askAnswered = sentAt('~Do you want to proceed')
-const stops = [askAnswered === undefined ? -1 : askAnswered - t0 - 80, -1]
-const grab = spawnSync(driver.python, [join(ROOT, 'scripts', 'streaming', 'screengrab.py'), log, String(COLS), String(ROWS), ...stops.map(String)], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+const moments = [
+  ['ask', sentAt('~Do you want to proceed')],
+  ['cardBeforeOn', sentAt('scribbr.co.uk')],
+]
+  .filter((moment): moment is [string, number] => moment[1] !== undefined)
+  .map(([name, at]) => [name, at - t0 - 80] as const)
+  .sort((a, b) => a[1] - b[1])
+const grab = spawnSync(driver.python, [join(ROOT, 'scripts', 'streaming', 'screengrab.py'), log, String(COLS), String(ROWS), ...moments.map(([, at]) => String(at)), '-1'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
 if (grab.stdout.trim() === '') {
   console.error(`the launch left no screen to read (screengrab: ${grab.stderr.slice(-800)}; ptydrive: ${said.slice(-800)}); the driver is scripts/streaming/ptydrive.py`)
   process.exit(1)
 }
 const screens = (JSON.parse(grab.stdout) as { screens: { rows: string[] }[] }).screens.map(screen => screen.rows.map(row => row.trimEnd()).join('\n'))
-const askScreen = screens[0] ?? ''
+const screenAt = (name: string): string => screens[moments.findIndex(([moment]) => moment === name)] ?? ''
+const askScreen = screenAt('ask')
+const cardBeforeOnScreen = screenAt('cardBeforeOn')
 const lastScreen = screens.at(-1) ?? ''
 const flat = (screen: string): string => screen.replace(/[│╭╮╰╯─]/g, ' ').replace(/\s+/g, ' ')
 const requestWith = (words: string): { tools?: Array<{ name?: string }> } | undefined =>
@@ -168,6 +175,12 @@ check(
   skillGone !== null,
   JSON.stringify(offTurn ?? {}).match(/no longer available[^}]{0,200}/)?.[0] ?? 'no removal notice in the request',
   'the skill listing sends removedNames for a skill that left the session (src/engine/attachment-shapes/skillListing.ts), read after the reload re-reads the commands (readActiveCommands in src/daemon/runner/mcpArms.ts)',
+)
+check(
+  "before paraphrase was ever on, its card lists the skill its manifest declares",
+  flat(cardBeforeOnScreen).includes('/paraphrase:paraphrase') && !flat(cardBeforeOnScreen).includes('declares no contributions'),
+  cardBeforeOnScreen,
+  'the card reads a bundled extension that is not unpacked yet from the payload shipped with Mercury (shippedFilesOf in src/integrations/extensions/bundled/index.ts, read through contentFiles in src/integrations/extensions/load/contributions.ts by src/screen/extensions/ExtensionView.tsx)',
 )
 const prefixOf = (body: unknown): string => JSON.stringify({ system: (body as { system?: unknown }).system, tools: (body as { tools?: unknown }).tools })
 if (second !== undefined && offTurn !== undefined) {
