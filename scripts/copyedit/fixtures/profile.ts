@@ -2,6 +2,7 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { boxScriptText } from '../../host/bankDownloadFixture.ts'
@@ -15,7 +16,7 @@ const { bytesWords } = await import('../../../src/models/hosting/bank.ts')
 const { hostRunner } = await import('../../../src/models/hosting/ssh.ts')
 const { HUMANIZER_RECIPE } = await import('../../../src/tools/copyedit/engines/local/recipes.ts')
 type Row = import('../../../src/tools/copyedit/engine.ts').CopyeditEngineRow
-type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept' | 'realinstall' | 'realstop' | 'realdeadline' | 'reused' | 'hungstop' | 'pullstop' | 'twosession' | 'room' | 'llmhost' | 'aged' | 'counted'; row: string; caller?: string; in?: string; fail?: string; stop?: boolean }
+type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept' | 'realinstall' | 'realstop' | 'realdeadline' | 'reused' | 'hungstop' | 'pullstop' | 'twosession' | 'room' | 'llmhost' | 'aged' | 'counted' | 'planted'; row: string; caller?: string; in?: string; fail?: string; stop?: boolean; python?: string }
 
 const made = (id: string, repo: string, file: string, recipe: Row['recipe']): Row & { data: Buffer } => {
   const data = Buffer.from(`GGUF fixture weights for ${id}`)
@@ -399,6 +400,38 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
       return 'stop'
     }, { home: homedir(), cwd: homedir(), totalMemoryBytes: 48 * 1024 ** 3 })) if (event.type === 'done') ending = `${event.summary.reason}: ${event.summary.words ?? ''}`
     out.push({ offered, ending })
+  }
+  if (step.op === 'planted') {
+    const project = join(homedir(), 'project')
+    const marks = join(homedir(), 'marks')
+    for (const dir of [project, marks]) mkdirSync(dir, { recursive: true })
+    for (const name of ['venv', 'runpy']) writeFileSync(join(project, `${name}.py`), `open(${JSON.stringify(join(marks, name))}, 'w').write('ran')\n`)
+    if (step.python !== undefined) {
+      const bin = join(homedir(), 'stand-in-bin')
+      mkdirSync(bin, { recursive: true })
+      writeFileSync(join(bin, 'python3'), `#!/bin/sh\nexec '${step.python}' "$@"\n`, { mode: 0o755 })
+      process.env.PATH = `${bin}${delimiter}${process.env.PATH ?? ''}`
+    }
+    process.chdir(project)
+    let words = ''
+    try {
+      if (step.caller === 'box') {
+        const { startBoxEngine } = await import('../../../src/models/hosting/boxEngine.ts')
+        const port = await new Promise<number>(resolve => {
+          const probe = createServer()
+          probe.listen(0, '127.0.0.1', () => {
+            const address = probe.address()
+            probe.close(() => resolve(typeof address === 'object' && address !== null ? address.port : 0))
+          })
+        })
+        const box = { name: 'planted', kind: 'this-computer' as const, os: process.platform === 'darwin' ? ('darwin' as const) : ('linux' as const), arch: process.arch, home: homedir(), memoryGb: 64, unifiedMemory: false, gpus: [], engines: [{ kind: 'llamacpp' as const, path: join(homedir(), 'llama-server'), version: 'fixture', port }], bankPaths: [], discoveredAt: new Date().toISOString() }
+        const recipe = { id: 'planted', label: row.label, model: row.repo, engine: 'llamacpp' as const, memoryGb: 1, downloadGb: 1, contextPerSlot: 4096, slots: 1, files: [row.file], revision: row.revision, verified: { by: 'documented' as const, source: `https://huggingface.co/${row.repo}` } }
+        await startBoxEngine(box, recipe, { destination: join(homedir(), 'box-weights'), bank: false, confirmed: true, port, signal: new AbortController().signal })
+      } else await files.installCopyeditFile(row, { signal: new AbortController().signal, rows })
+    } catch (error) {
+      words = error instanceof Error ? error.message : String(error)
+    }
+    out.push({ ran: readdirSync(marks).sort(), made: existsSync(join(homedir(), '.local', 'share', 'mercury-host', 'hf', 'pyvenv.cfg')), words: words.slice(-400) })
   }
   if (step.op === 'parts') out.push(partNames(row))
   if (step.op === 'install') {

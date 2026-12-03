@@ -35,7 +35,7 @@ for (const windows of [false, true]) {
       assert.deepEqual(words.slice(1), ['download', recipe.model, '--revision', recipe.weightManifest.revision, '--include', ...files.map(file => file.path), '--local-dir', destination])
       if (windows) {
         encoded = args[3]!
-        assert.ok(script.includes('python -m venv ') && script.includes('Scripts') && script.includes('pip.exe') && script.includes('hf.exe'), 'Windows bank download script missing python venv/Scripts/pip.exe/hf.exe setup; check bankDownloadScript')
+        assert.ok(script.includes('python -I -m venv ') && script.includes('Scripts') && script.includes('pip.exe') && script.includes('hf.exe'), 'Windows bank download script missing python venv/Scripts/pip.exe/hf.exe setup; check bankDownloadScript')
       }
       return 'fixture download'
     },
@@ -51,6 +51,7 @@ for (const windows of [false, true]) {
     assert.throws(() => bankDownloadWords('powershell.exe', argsFor(script.replace('if ($LASTEXITCODE -ne 0) { throw "download failed" }', ''))))
     assert.throws(() => bankDownloadWords('powershell.exe', argsFor(script.replace("'fixture/download'", '$model'))))
     assert.throws(() => bankDownloadWords('powershell.exe', argsFor(script + 'unexpected\n')))
+    assert.throws(() => bankDownloadWords('powershell.exe', argsFor(script.replace('python -I -m venv ', 'python -m venv '))))
   }
   checks++
   console.log('PASS ' + (windows ? 'PowerShell UTF-16LE venv + hf.exe' : 'POSIX shell venv + hf') + ' download keeps the revision, every file, quoted destination and environment-only token')
