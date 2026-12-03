@@ -285,6 +285,11 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
       res.end(widgetHtml({ apiPath: '/api/paraphrase-429', wordLimit }))
       return
     }
+    if (req.method === 'GET' && url.pathname === '/refusal-in-box') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(widgetHtml({ apiPath: '/api/paraphrase-refusal-box', wordLimit }))
+      return
+    }
     if (req.method === 'GET' && url.pathname === '/refused-wall') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
       res.end(widgetHtml({ apiPath: '/api/paraphrase-wall', wordLimit }))
@@ -350,6 +355,13 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
       await readBody(req)
       res.writeHead(429, { 'content-type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify({ refused: true, message: 'Unusual activity detected, try again in 1-2 mins' }))
+      return
+    }
+    if (req.method === 'POST' && url.pathname === '/api/paraphrase-refusal-box') {
+      const payload = JSON.parse(await readBody(req)) as { text: string; mode: string }
+      hits.push({ text: payload.text, mode: payload.mode, words: wordsOf(payload.text).length })
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ paraphrased: 'Daily paraphrase limit reached. Sign up to continue.' }))
       return
     }
     if (req.method === 'POST' && url.pathname === '/api/paraphrase-wall') {

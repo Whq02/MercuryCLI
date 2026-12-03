@@ -12,6 +12,7 @@ import {
   isConnectionError,
   isWidgetHost,
   matchesRefusal,
+  readsAsRefusal,
 } from './errors.js'
 import { wordCount } from './split.js'
 
@@ -289,7 +290,7 @@ export async function paraphraseChunk(
       if (connectionLost) return { ok: false, sentence: NO_CONNECTION_SENTENCE }
       if (poll.refused || httpRefused) return { ok: false, sentence: REFUSED_SENTENCE }
       if (poll.missingControls) return { ok: false, sentence: CHANGED_SHAPE_SENTENCE }
-      if (poll.done) return { ok: true, text: poll.outputText }
+      if (poll.done) return readsAsRefusal(poll.outputText, chunk) ? { ok: false, sentence: REFUSED_SENTENCE } : { ok: true, text: poll.outputText }
       if (poll.missingOutput && Date.now() + 400 >= deadline) return { ok: false, sentence: CHANGED_SHAPE_SENTENCE }
       await sleep(POLL_MS, signal)
       if (signal.aborted) throw abortReason(signal)

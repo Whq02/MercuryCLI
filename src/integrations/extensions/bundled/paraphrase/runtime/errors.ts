@@ -1,5 +1,6 @@
 import { errorMessage } from '../../../../../platform/errors/errors.js'
 import { passedOver } from '../../../../../platform/errors/passedOver.js'
+import { lettersAndDigits } from './split.js'
 
 export const NO_CONNECTION_SENTENCE =
   'Could not reach scribbr.co.uk; check your internet connection and try again.'
@@ -46,6 +47,14 @@ export function abortReason(signal: AbortSignal): unknown {
 
 export function matchesRefusal(text: string): boolean {
   return REFUSAL_PATTERNS.some(pattern => pattern.test(text))
+}
+
+export function readsAsRefusal(output: string, part: string): boolean {
+  if (!matchesRefusal(output)) return false
+  const wordsOf = (text: string): Set<string> => new Set(lettersAndDigits(text).split(' ').filter(word => word.length > 2))
+  const kept = wordsOf(output)
+  const own = [...wordsOf(part)]
+  return own.filter(word => kept.has(word)).length * 5 <= own.length
 }
 
 export function isConnectionError(error: unknown): boolean {
