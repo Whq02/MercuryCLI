@@ -25,7 +25,7 @@ vendor/whisper-models
 vendor/desktop
 vendor/embed
 vendor/embed-models
-native/target/
+native/**/target/
 vendor/platform-packages
 release-out/
 
@@ -45,4 +45,3 @@ docs/REACHABILITY-MANIFEST.json
 docs/REACHABILITY-MAP.md
 scripts/render-continuity/receipts/.last/
 docs/CAPABILITY-GRADUATION-MATRIX.md
-native/windows-launcher/target/
