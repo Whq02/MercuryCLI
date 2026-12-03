@@ -6,7 +6,7 @@ import { PopupForm } from '../../screen/overlays/PopupForm.js'
 import { Select } from '../../screen/select/index.js'
 import { useMercuryTokens } from '../../screen/widgets/useMercuryTokens.js'
 import { providerDisplayName } from '../../models/roads/routeLaw.js'
-import { presenceIdentityWords, providerFamilyPresences } from '../../models/roads/providerUsage.js'
+import { presenceIdentityWords, presenceSignedIn, providerFamilyPresences, type ProviderFamilyPresence } from '../../models/roads/providerUsage.js'
 import {
   knownDefaultProviderFamilies,
   switchDefaultProvider,
@@ -101,6 +101,12 @@ function loginsWord(family: string): string {
   return family === 'openai-compat' ? 'compat' : family
 }
 
+export function defaultProviderRowWords(id: string, presence: ProviderFamilyPresence | undefined): string {
+  if (presence?.credentialed !== true) return `not connected — /logins ${loginsWord(id)} signs it in first`
+  if (!presenceSignedIn(presence)) return `${presence.credentialLabel ?? 'a key'} is set, not a sign-in until you pick it here`
+  return presenceIdentityWords(presence) ?? 'signed in'
+}
+
 function standing(decision: ComputedDefault): string {
   return decision.provider === null
     ? decision.row
@@ -139,11 +145,7 @@ function DefaultProviderPicker({ onDone }: { onDone: LocalJSXCommandOnDone }): R
     const presence = presences.find(p => p.id === id)
     const marks: string[] = []
     if (id === current) marks.push('current')
-    marks.push(
-      presence?.credentialed
-        ? (presenceIdentityWords(presence) ?? 'signed in')
-        : `not connected — /logins ${loginsWord(id)} signs it in first`,
-    )
+    marks.push(defaultProviderRowWords(id, presence))
     return { label: `${providerDisplayName(id)} — ${marks.join(' · ')}`, value: id }
   })
   const explanation = `${currentLine(decision)} The default is the provider of the most recent sign-in; a switch here is your word that a provider is the most recent, and the next sign-in moves it again. Explicit /model picks always win.`
