@@ -177,7 +177,7 @@ export const STARTUP_MENU: readonly MenuRow[] = [
     kind: 'toggle',
     options: ['1'],
     defaultLabel: 'off',
-    summary: 'every model gets the short system prompt — weaker models can do worse with it',
+    summary: 'every model gets the short prompt — weaker models can do worse with it',
     detail: {
       controls: 'The system prompt of the sessions started after this choice. Off (the default): Opus, Astra, Carbon, Fable and Mythos models released on or after 2 September 2026 get the short prompt, and every other model gets the full one. Local models have their own row.',
       on: ['every model gets the short prompt', 'weaker models can do worse with it'],
@@ -191,7 +191,7 @@ export const STARTUP_MENU: readonly MenuRow[] = [
     kind: 'toggle',
     options: ['1'],
     defaultLabel: 'off',
-    summary: 'a local model gets a light system prompt in place of the local rules — a small model can do worse without them',
+    summary: 'local models get the light prompt — a small model can do worse with it',
     detail: {
       controls: 'The system prompt a local model gets in the sessions started after this choice, its crewmates included. Off (the default): the local rules. On: a light prompt of 813 characters in their place.',
       on: ['a local model gets the light prompt in place of the local rules', 'a small model can do worse without them'],
