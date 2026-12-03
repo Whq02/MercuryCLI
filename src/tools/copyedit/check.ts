@@ -40,14 +40,17 @@ const numbersOf = (text: string): string[] => [...unlinked(text).matchAll(NUMBER
 function tokensOf(text: string): Token[] {
   const prose = unlinked(text)
   const tokens: Token[] = []
+  let after = 0
   for (const match of prose.matchAll(WORD)) {
     const word = strip(match[0])
+    const between = prose.slice(after, match.index)
+    after = match.index + word.length
     if (word === '') continue
     const before = prose.slice(0, match.index).trimEnd()
     tokens.push({
       word,
       start: before === '' || /[.!?…:\n]["'”’)\]]*$/u.test(before) || /\n\s*$/u.test(prose.slice(0, match.index)),
-      broken: /[,;()—–"“”]$/u.test(before),
+      broken: /\S/u.test(between),
       capital: /^\p{Lu}/u.test(word),
       marked: /\p{Ll}\p{Lu}|\p{L}\d|\d\p{L}/u.test(word) || /^\p{Lu}[\p{Lu}\d-]+$/u.test(word),
     })
