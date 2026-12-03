@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { createServer, type Server } from 'node:http'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const scratch = mkdtempSync(join(tmpdir(), 'mercury-ext-sources-'))
@@ -83,7 +83,7 @@ async function zipOf(dir: string): Promise<Buffer> {
   return Buffer.from(zipSync(files))
 }
 function tgzOf(dir: string, out: string): Buffer {
-  execFileSync('tar', ['-czf', out, '-C', dir, '.'], { stdio: 'ignore' })
+  execFileSync('tar', ['-czf', basename(out), '-C', dir, '.'], { cwd: dirname(out), stdio: 'ignore' })
   return readFileSync(out)
 }
 function git(args: string[], at: string): string {
