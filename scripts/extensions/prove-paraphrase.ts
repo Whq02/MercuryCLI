@@ -119,10 +119,13 @@ async function dispatchTool(
   }
 }
 
+const PLAIN_WORDS = 'is sent to scribbr.co.uk, whose tool runs on QuillBot'
+let manifestDescription = ''
 console.log('\n1. Default OFF: no tool, no /paraphrase, nothing materialized or fetched')
 {
   const boot = await bootExtensions({ cwd })
   const entry = boot.set.roster.entries.find(row => row.name === 'paraphrase')
+  manifestDescription = entry?.manifest?.description ?? ''
   check('paraphrase@mercury is in the bundled roster', entry?.id === 'paraphrase@mercury' && entry.home === 'bundled', JSON.stringify(entry))
   check('paraphrase@mercury is off by default', entry?.switchedOn === false, String(entry?.switchedOn))
   check('paraphrase@mercury is not materialized while off', Boolean(entry?.root) && !existsSync(entry!.root!), String(entry?.root))
@@ -184,6 +187,7 @@ console.log('\n2. Turned ON: tools, permissions, and /paraphrase appear with req
     servedDesc,
   )
 
+  let askMessage = ''
   if (paraphraseTool && statusTool) {
     let seenAsk: { behavior: string; message?: string } | null = null
     const askedRun = await dispatchTool(
@@ -207,6 +211,7 @@ console.log('\n2. Turned ON: tools, permissions, and /paraphrase appear with req
         askedRun.told.includes('scribbr.co.uk'),
       JSON.stringify({ seenAsk, askedRun }),
     )
+    askMessage = (seenAsk as { message?: string } | null)?.message ?? ''
     const permContext = (allowRules: string[]) => {
       const state = {
         toolPermissionContext: {
@@ -236,6 +241,12 @@ console.log('\n2. Turned ON: tools, permissions, and /paraphrase appear with req
   const commandsOn = await getCommands(cwd)
   const cmd = findCommand('paraphrase', commandsOn)
   check('/paraphrase resolves directly when extension is on', cmd !== undefined && cmd.type === 'prompt' && getCommandName(cmd) === 'paraphrase', cmd?.name)
+  const skillDescription = cmd?.type === 'prompt' ? cmd.description : ''
+  check(
+    'the consent card, the ask, the manifest and the skill each say the text is sent to scribbr.co.uk, whose tool runs on QuillBot',
+    servedDesc.includes(PLAIN_WORDS) && askMessage === servedDesc && manifestDescription.includes(PLAIN_WORDS) && skillDescription.includes(PLAIN_WORDS),
+    JSON.stringify({ servedDesc, askMessage, manifestDescription, skillDescription }),
+  )
   if (cmd && cmd.type === 'prompt') {
     check(
       'skill description names scribbr.co.uk and QuillBot',
