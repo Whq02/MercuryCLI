@@ -418,6 +418,15 @@ console.log('\n2. Turned ON: tools, permissions, and /paraphrase appear with req
       heldCall.told,
     )
   }
+  if (statusTool) {
+    const hitsBefore = fetchHits.length
+    const heldStatus = await dispatchTool(statusTool, {})
+    check(
+      'a ParaphraseStatus tool held from before the switch refuses once paraphrase is off, before it reaches for scribbr.co.uk',
+      heldStatus.refused === true && /switched off/.test(heldStatus.told) && fetchHits.length === hitsBefore,
+      JSON.stringify({ told: heldStatus.told, fetched: fetchHits.slice(hitsBefore) }),
+    )
+  }
   setSwitch('paraphrase@mercury', true)
   await reloadExtensions({ cwd })
   clearCommandsCache()
