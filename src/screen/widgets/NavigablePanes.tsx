@@ -248,7 +248,7 @@ export function NavigablePanes<Row>({
   maxContentWidth,
   headerRight,
   sideInfo,
-  sideInfoRows,
+  sideInfoLack,
   detailTitle,
   composerSlot,
   onTypeToCompose,
@@ -495,9 +495,8 @@ export function NavigablePanes<Row>({
     !detailVisible && (layout === 'fold' || layout === 'inline') && !!sideInfo
       ? Math.max(0, viewportBudget - geo.listHeight - 3)
       : 0
-  const sideInfoLack =
-    idleRows >= 6 && selectedRow && sideInfoRows ? Math.max(0, sideInfoRows(selectedRow, innerWidth - 4) - (idleRows - 2)) : 0
-  const listGives = Math.min(sideInfoLack, Math.max(0, geo.listHeight - 1))
+  const paneLacks = idleRows >= 6 && selectedRow && sideInfoLack ? sideInfoLack(selectedRow, innerWidth - 4, idleRows - 2) : 0
+  const listGives = Math.min(paneLacks, Math.max(0, geo.listHeight - 1))
   const listHeight = geo.listHeight - listGives
   const idleSlack = idleRows + listGives
 

@@ -730,7 +730,7 @@ drives.push({
   assert: (_text, lines) => {
     const id = 'paraphrase-pane-80x30'
     const pane = paneUnderList(lines).trim()
-    const fix = 'ExtensionSidePane in src/screen/extensions/board/SidePanes.tsx prints the description whole, and NavigablePanes in src/screen/widgets/NavigablePanes.tsx gives the pane under the list the rows it lacks (sideInfoRows)'
+    const fix = 'ExtensionSidePane in src/screen/extensions/board/SidePanes.tsx prints the description whole, and NavigablePanes in src/screen/widgets/NavigablePanes.tsx gives the pane under the list the rows its description lacks (sideInfoLack)'
     check(`${id}: the pane under the list holds paraphrase's manifest description word for word`, pane.includes(PARAPHRASE_ABOUT), pane, fix)
     check(`${id}: and every line from its title to its switch line`, pane.startsWith('paraphrase 1.0.0 ') && pane.endsWith(' switch off'), pane, fix)
   },

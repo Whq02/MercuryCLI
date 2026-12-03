@@ -45,8 +45,11 @@ function extensionPaneLines(entry: RosterEntry, health: Health | null, tokens: M
   return lines
 }
 
-export function extensionSidePaneRows(entry: RosterEntry, health: Health | null, tokens: MercuryThemeTokens, width: number): number {
-  return extensionPaneLines(entry, health, tokens).reduce((rows, l) => rows + (l.wrap ? wrapText(paneKey(l.k) + l.v, Math.max(1, width), 'wrap').split('\n').length : 1), 1)
+export function extensionSidePaneLack(entry: RosterEntry, health: Health | null, tokens: MercuryThemeTokens, width: number, rows: number): number {
+  const heights = extensionPaneLines(entry, health, tokens).map(l => ({ wrap: l.wrap === true, rows: l.wrap ? wrapText(paneKey(l.k) + l.v, Math.max(1, width), 'wrap').split('\n').length : 1 }))
+  const need = heights.reduce((sum, line) => sum + line.rows, 1)
+  const about = heights.find(line => line.wrap)?.rows ?? 0
+  return Math.min(about, Math.max(0, need - rows))
 }
 
 export function ExtensionSidePane({ entry, health }: { entry: RosterEntry; health: Health | null }): React.ReactNode {
