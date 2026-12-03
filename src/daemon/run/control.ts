@@ -5,7 +5,7 @@ import { listConcourseWorkers, readSessionWorkers, settleConcourseWorker } from 
 import type { ControlServerDeps } from '../control/controlServer.js'
 import { currentVersion } from '../control/controlSocket.js'
 import type { HandoverStateV1 } from '../control/handover.js'
-import { handoverRoadOf } from '../control/handover.js'
+import { forwardFrame, handoverRoadOf, predecessorSockPath } from '../control/handover.js'
 import { isProcessAlive } from '../control/ownerWatch.js'
 import type { TaskRoster } from '../roster/roster.js'
 import { requestSessionFacts, rewindSession, relayToLongLivedRunners } from '../session-seat/sessionSeat.js'
@@ -19,6 +19,8 @@ import { stopVerb } from './shutdown.js'
 import type { DaemonRunState } from './state.js'
 import { processSweep } from './sweep.js'
 import { startTimeout } from '../../platform/async/timers.js'
+
+const PREDECESSOR_RELAY_MS = 3_000
 
 interface ControlServerNeeds {
   roster: TaskRoster
@@ -126,11 +128,15 @@ export function controlServerDeps(state: DaemonRunState, { roster, handover, han
       }
       return view
     },
-    extensionsChanged: () => {
-      if (state.roster === null) return 0
-      const told = relayToLongLivedRunners(state.roster, SESSION_VERBS.extensionsChanged.runner.name)
+    extensionsChanged: async forwarded => {
+      const told = state.roster === null ? [] : relayToLongLivedRunners(state.roster, SESSION_VERBS.extensionsChanged.runner.name)
       if (told.length > 0) logForDebugging(`[daemon] extensions were reloaded in the screen: told ${told.length} runner(s) to reload theirs — ${told.join(', ')}`)
-      return told.length
+      if (forwarded) return told.length
+      const frame = JSON.stringify({ op: SESSION_VERBS.extensionsChanged.daemon.op, proto: SESSION_VERBS.extensionsChanged.daemon.bornAt, auth: controlKey, forwarded: true })
+      const relayed = await Promise.all(
+        (handover?.predecessorPids() ?? []).map(pid => forwardFrame(predecessorSockPath(pid), frame, PREDECESSOR_RELAY_MS).then(reply => (reply.ok && reply.op === SESSION_VERBS.extensionsChanged.daemon.op ? reply.told : 0))),
+      )
+      return relayed.reduce((sum, count) => sum + count, told.length)
     },
     restartWhenIdle: by => restartWhenIdle(state, restartNeeds, by),
     processSweep: request => processSweep(state, { liveWorkers, requestShutdown: signal => requestShutdown(signal), bootStartInstant }, request),
