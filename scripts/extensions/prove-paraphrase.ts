@@ -65,6 +65,8 @@ const { clearCommandsCache, findCommand, getCommands } = await import('../../src
 const { getCommandName } = await import('../../src/commands/catalogue/command.ts')
 const { resolveBrowser } = await import('../../src/integrations/browser/browserResolver.ts')
 const { liveBrowserSessionCensus, setBrowserLaunchDriverForProof } = await import('../../src/integrations/browser/browserSession.ts')
+const { ownerStates } = await import('../../src/integrations/browser/session/owners.ts')
+const { parseOwnerKey } = await import('../../src/engine/run-owner/ownerKey.ts')
 const { createParaphraseTools } = await import('../../src/integrations/extensions/bundled/paraphrase/tools.ts')
 const cwd = join(proofHome, 'workspace')
 mkdirSync(cwd, { recursive: true })
@@ -547,6 +549,8 @@ try {
     const abortMs = Date.now() - abortAt
     check('mid-flight abort stops the call promptly with abort reason', abortedErr instanceof Error && abortedErr.message === 'operator-stopped' && abortMs < 4000, `${String(abortedErr)} (${abortMs}ms)`)
     check('browser session is closed at the end', liveBrowserSessionCensus().every(row => row.lane !== 'paraphrase'))
+    const ownersLeft = ownerStates.owners().filter(owner => parseOwnerKey(owner).lane === 'paraphrase')
+    check('no call, ended by success, a failure sentence or an abort, leaves its owner record in the browser store', ownersLeft.length === 0, `${ownersLeft.length} left`)
 
     const plantedHost = `localhost:${new URL(fixture.origin).port}`
     const beaconTool = createParaphraseTools({ url: `${fixture.origin}/planted-beacon`, loadTimeoutMs: 5000, rewriteTimeoutMs: 5000 }).paraphraseTool

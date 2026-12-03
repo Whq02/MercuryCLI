@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Page } from 'puppeteer-core'
 import { makeOwnerKey } from '../../../../../engine/run-owner/ownerKey.js'
 import { driverNodeGate, resolveBrowser } from '../../../../browser/browserResolver.js'
-import { beginBrowserActivity, closeBrowserSession, ensureBrowserSession, originOf } from '../../../../browser/browserSession.js'
+import { beginBrowserActivity, disposeBrowserOwner, ensureBrowserSession, originOf } from '../../../../browser/browserSession.js'
 import { passedOver } from '../../../../../platform/errors/passedOver.js'
 import { flagEnabled } from '../../../../../platform/substrate/flagRegistry.js'
 import {
@@ -107,8 +107,9 @@ export async function runScribbrParaphrase(
   const owner = makeOwnerKey({ workspace: 'paraphrase', sessionId: randomUUID(), lane: 'paraphrase' })
 
   let launchAttempted = false
+  let teardown: Promise<void> | null = null
   const onAbort = (): void => {
-    if (launchAttempted) void closeBrowserSession(owner)
+    if (launchAttempted) teardown ??= disposeBrowserOwner(owner)
   }
   signal.addEventListener('abort', onAbort, { once: true })
   try {
@@ -138,12 +139,6 @@ export async function runScribbrParaphrase(
     throw error
   } finally {
     signal.removeEventListener('abort', onAbort)
-    if (launchAttempted) {
-      try {
-        await closeBrowserSession(owner)
-      } catch (error) {
-        passedOver(error)
-      }
-    }
+    if (launchAttempted) await (teardown ?? disposeBrowserOwner(owner))
   }
 }
