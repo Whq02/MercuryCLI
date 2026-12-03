@@ -25,7 +25,7 @@ import { getCwd } from '../../platform/files/cwd.js'
 import { pruneSkillSessionHooks, liveSkillRootsOf } from '../../integrations/event-hooks/sessionHooks.js'
 import { getSessionId } from '../../boot/process-state/processState.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
-import { computeActiveSet, type ActiveSet } from '../../integrations/extensions/active.js'
+import { computeActiveSet, hasActiveSet, type ActiveSet } from '../../integrations/extensions/active.js'
 import { reloadExtensions } from '../../integrations/extensions/reload.js'
 import { getExtensionMcpServers } from '../../integrations/extensions/load/servers.js'
 import { resetSettingsCache } from '../../platform/settings/settingsCache.js'
@@ -161,11 +161,13 @@ const extensionsPartWords = (error: unknown): string =>
 export function reloadSessionExtensions(ports: RunnerPorts): Promise<void> {
   const { enqueueRow, live, liveScope, serializeMcpChange, setAppState } = ports
   return serializeMcpChange(async () => {
-    const serversBefore = Object.keys(getExtensionMcpServers())
-    const toolsBefore = getAllBaseTools().map(tool => tool.name)
-    resetSettingsCache()
+    let serversBefore: string[]
+    let toolsBefore: string[]
     let set: ActiveSet
     try {
+      serversBefore = hasActiveSet() ? Object.keys(getExtensionMcpServers()) : []
+      toolsBefore = getAllBaseTools().map(tool => tool.name)
+      resetSettingsCache()
       set = computeActiveSet({ cwd: getCwd() })
     } catch (error) {
       enqueueRow(noticeRow(liveScope(), 'warning', extensionsKeptWords(error)))
