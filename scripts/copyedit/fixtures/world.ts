@@ -55,6 +55,13 @@ export async function goneWithin(pid: number, ms: number): Promise<boolean> {
   return !pidAlive(pid)
 }
 
+export async function stoppedEngines(captured: Captured[]): Promise<number> {
+  const { supportsGracefulSigterm } = await import('../../../src/platform/host-os/processes.ts')
+  if (supportsGracefulSigterm()) return captured.filter(entry => entry.stopped === true).length
+  const pids = captured.filter(entry => entry.started !== undefined && entry.pid !== undefined).map(entry => entry.pid!)
+  return (await Promise.all(pids.map(pid => goneWithin(pid, 3000)))).filter(Boolean).length
+}
+
 export async function endProcess(pid: number | undefined): Promise<void> {
   const { pidAlive } = await import('../../../src/platform/processes/pidAlive.ts')
   if (pid !== undefined && pidAlive(pid)) process.kill(pid)
