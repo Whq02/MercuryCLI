@@ -42,7 +42,8 @@ const statusRow = (rows: string[] | null): string => (rows ?? []).find(l => /(?:
 const unfired = (run: ArenaRun): string => `${run.outcome.reason ?? 'complete'} · unfired ${JSON.stringify(run.outcome.report?.unfired ?? [])}`
 
 async function drive(tag: string, signedIn: boolean, sendPrompt: boolean): Promise<void> {
-  const sends = sendPrompt ? [`after:${COMPOSER_READY}:1500:${PROMPT}`, `after:${COMPOSER_READY}:2600:\\r`] : []
+  const chatWords = signedIn ? 'ready · Opus 5.5 ·' : 'not signed in · /logins ·'
+  const sends = sendPrompt ? [`after:~${chatWords}:1500:${PROMPT}`, `after:~${chatWords}:2600:\\r`] : []
   const run = await runArtifactArena({
     turns: [],
     sends,
@@ -60,13 +61,14 @@ async function drive(tag: string, signedIn: boolean, sendPrompt: boolean): Promi
   })
   try {
     const home = screenAfter(run, painted(run, FACE_READY))
-    const chatPaint = painted(run, signedIn ? 'ready · Opus 5.5 ·' : 'not signed in · /logins ·')
+    const chatPaint = painted(run, chatWords)
     const chat = screenAfter(run, chatPaint)
     const resting = signedIn ? chat : screenAfter(run, painted(run, 'not signed in · /logins ·')) ?? chat
     if (home) saveFrame(`${tag}-home`, home)
     if (chat) saveFrame(`${tag}-chat`, chat)
     check(`${tag}: the boot face painted its ready line`, home !== null && home.some(l => l.includes('New Session')), unfired(run))
     check(`${tag}: the chat painted its composer`, chat !== null && chat.some(l => l.includes(COMPOSER_READY)), unfired(run))
+    check(`${tag}: the frame the composer check reads holds none of the proof's own typing`, chat !== null && !chat.some(l => l.includes(`❯ ${PROMPT}`)), rowsWith(chat, '❯').join(' | '))
     if (!signedIn) {
       check(`${tag}: the boot face status line says no sign-in yet`, rowsWith(home, 'Model ').some(l => l.includes('no sign-in yet')), rowsWith(home, 'Model ').join(' | '))
       check(`${tag}: the chat's hero row says not signed in and names /logins`, rowsWith(chat, 'not signed in').some(l => l.includes('○ not signed in · /logins connects')), rowsWith(chat, 'signed in').join(' | '))
