@@ -39,9 +39,6 @@ function gate(awaitText: string, data: string, mark?: string): Send {
 function faceGate(data: string, mark?: string): Send {
   return { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 3, data, ...(mark ? { mark } : {}) }
 }
-function after(ticks: number, data: string, mark?: string): Send {
-  return { afterPrevTicks: ticks, data, ...(mark ? { mark } : {}) }
-}
 function witness(awaitText: string, mark: string): Send {
   return { requireAwait: true, awaitText, awaitSettleTicks: 3, data: '', mark }
 }
@@ -153,20 +150,21 @@ try {
     if (leg === 'off') writeFileSync(join(home, '.gemini-auth.json'), STORED_PLAN, { mode: 0o600 })
     const env: NodeJS.ProcessEnv = { ...process.env, ANTHROPIC_API_KEY: FIXTURE_API_KEY, MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', BROWSER: browser, MERCURY_DAEMON_DIR: join(home, 'daemon'), MERCURY_HOME: join(home, 'home'), MERCURY_HEALTH_STATE_DIR: join(home, 'health'), MERCURY_BOOT_PREFLIGHT: '0', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_LIVE_GLYPHS: '0', MERCURY_LIVE_CLOCK: '0', MERCURY_CRITTER_GAZE: '0', MERCURY_CRITTER_IDLE: '0', MERCURY_CRITTER_SLEEP: '0', TERM_PROGRAM: 'vscode', MERCURY_GEMINI_API_BASE: `${base}/v1beta`, MERCURY_GEMINI_OAUTH_TOKEN_BASE: `${base}/token`, MERCURY_GEMINI_OAUTH_AUTH_BASE: `${base}/auth`, MERCURY_GOOGLE_USERINFO_BASE: base, MERCURY_ANTIGRAVITY_CODE_ASSIST_BASE: base, MERCURY_ANTIGRAVITY_MANIFEST_BASE: base }
     for (const k of ['ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'ZAI_API_KEY', 'OPENROUTER_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_API_KEY', 'MOONSHOT_API_KEY', 'DEEPSEEK_API_KEY', 'HF_TOKEN', 'MERCURY_OAUTH_TOKEN', 'MERCURY_MODEL', 'NODE_ENV']) delete env[k]
-    const picked = leg === 'off' ? witness('Sign in with Google is off', 'answer') : witness('If nothing opened, visit:', 'answer')
+    const answerNeedle = leg === 'off' ? 'Sign in with Google is off' : 'If nothing opened, visit:'
+    const backNeedle = leg === 'off' ? 'state: not signed in' : '↵ pick · esc back'
     const sends: Send[] = [
       { ...faceGate(click, 'face'), targetText: 'Logins/Keys' },
-      after(4, '\r'),
+      gate('❯ Logins/Keys', '\r'),
       { ...gate('↵ sign in · esc back', click, 'landed'), targetText: GEMINI_ROW },
-      after(4, '\r'),
+      gate(`❯ ${GEMINI_ROW}`, '\r'),
       gate(PLAN_ROW, '\r', 'card'),
-      picked,
-      after(4, ESC),
-      after(12, '', 'after'),
+      witness(answerNeedle, 'answer'),
+      gate(answerNeedle, ESC),
+      witness(backNeedle, 'after'),
     ]
     const out = join(ROOT, `${id}.json`)
     const cfg = join(ROOT, `${id}.cfg.json`)
-    writeFileSync(cfg, JSON.stringify({ argv: [NODE, BIN], cwd: CWD, cols, rows, total: 360, sends, stableTicks: 3, out }))
+    writeFileSync(cfg, JSON.stringify({ argv: [NODE, BIN], cwd: CWD, cols, rows, total: 360, sends, readyText: backNeedle, stableTicks: 3, out }))
     const hitsBefore = fixture.hits.length
     const result = await capture(cfg, env, vshotBudgetMs(180_000))
     await endOwnedDaemon(home)
