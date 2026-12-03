@@ -453,6 +453,11 @@ try {
     const singleData = singleRun.shown as Array<{ type: string; text: string }>
     check('single rewrite hit fixture once in fluency mode', singleRun.refused === false && fixture.hits.length === 1 && fixture.hits[0]!.mode === 'fluency', JSON.stringify(fixture.hits))
     check('single rewrite returned fixture prose', singleData[0]!.text === `FLUENT-1: ${SAMPLE_PARAGRAPH}`, singleData[0]?.text.slice(0, 120))
+    check(
+      "Mercury leaves no property of its own on the page's widget element when it submits",
+      Array.isArray(fixture.hits[0]?.marks) && fixture.hits[0]!.marks.length === 0,
+      JSON.stringify(fixture.hits[0]?.marks),
+    )
     check('tool result block carries prose and check line', singleRun.told.startsWith('<prose from="scribbr.co.uk">\n') && singleRun.told.includes('Nothing to check'), singleRun.told.slice(0, 160))
     check('browser session closed after single rewrite', liveBrowserSessionCensus().every(row => row.lane !== 'paraphrase'))
     fixture.resetHits()

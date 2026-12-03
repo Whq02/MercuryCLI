@@ -7,6 +7,7 @@ interface ParaphraseFixtureHit {
   text: string
   mode: string
   words: number
+  marks?: string[]
 }
 
 interface ParaphraseFixtureServer {
@@ -127,6 +128,7 @@ function widgetHtml(opts: {
           updateWords();
         });
         submit.addEventListener('click', async () => {
+          const marks = Object.keys(this).filter(key => key.startsWith('__mercury'));
           const text = (input.innerText || '').trim();
           if (!text) return;
           submit.disabled = true;
@@ -149,7 +151,7 @@ function widgetHtml(opts: {
             const resp = await fetch('${apiPath}', {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ text, mode: currentMode }),
+              body: JSON.stringify({ text, mode: currentMode, marks }),
             });
             const body = await resp.json();
             if (!resp.ok || body.refused) {
@@ -289,9 +291,9 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
       return
     }
     if (req.method === 'POST' && url.pathname === '/api/paraphrase') {
-      const payload = JSON.parse(await readBody(req)) as { text: string; mode: string }
+      const payload = JSON.parse(await readBody(req)) as { text: string; mode: string; marks: string[] }
       const words = wordsOf(payload.text)
-      hits.push({ text: payload.text, mode: payload.mode, words: words.length })
+      hits.push({ text: payload.text, mode: payload.mode, words: words.length, marks: payload.marks })
       seq++
       const kept = words.slice(0, wordLimit).join(' ')
       const prefix = payload.mode === 'fluency' ? `FLUENT-${seq}:` : `WRONG-MODE-${payload.mode}:`

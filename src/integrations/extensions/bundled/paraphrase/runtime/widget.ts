@@ -210,47 +210,25 @@ async function fillInput(page: Page, chunk: string, signal: AbortSignal): Promis
   return wordCount(await readInputText(page)) === wordCount(chunk)
 }
 
-async function armAndSubmit(page: Page): Promise<boolean> {
+async function clickSubmit(page: Page): Promise<{ before: string } | null> {
   return page.evaluate(() => {
-    const host = document.querySelector('paraphraser-embed') as (Element & Record<string, unknown>) | null
-    const root = host?.shadowRoot
-    if (!host || !root) return false
+    const root = document.querySelector('paraphraser-embed')?.shadowRoot
+    if (!root) return null
     const submit = (root.querySelector('[data-testid="pphr/input_footer/paraphrase_button"]') ??
       Array.from(root.querySelectorAll('button')).find(btn => /^(paraphrase|rephrase)$/i.test((btn.textContent ?? '').trim()))) as HTMLButtonElement | null
-    if (!submit) return false
-    const output = root.querySelector('#paraphraser-output-box') as HTMLElement | null
-    const prev = host.__mercuryCopyeditObserver as { disconnect(): void } | undefined
-    prev?.disconnect()
-    const state = { beforeOutput: (output?.innerText ?? '').trim(), sawBusy: false }
-    const noticesOf = (): string => {
-      const boxes = [root.querySelector('#paraphraser-input-box') ?? root.querySelector('[contenteditable="true"]'), root.querySelector('#paraphraser-output-box')]
-      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-      let notices = ''
-      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) if (!boxes.some(box => box?.contains(node))) notices += node.textContent ?? ''
-      return notices
-    }
-    const observer = new MutationObserver(() => {
-      const btnNow = (root.querySelector('[data-testid="pphr/input_footer/paraphrase_button"]') ??
-        Array.from(root.querySelectorAll('button')).find(btn => /^(paraphrase|rephrase)$/i.test((btn.textContent ?? '').trim()))) as HTMLButtonElement | null
-      if (btnNow?.disabled) state.sawBusy = true
-      if (/\b\d+\s*\/\s*\d+\s+Paraphrased\b/i.test(noticesOf())) state.sawBusy = true
-    })
-    observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true })
-    host.__mercuryCopyeditObserver = observer
-    host.__mercuryCopyeditState = state
+    if (!submit) return null
+    const before = ((root.querySelector('#paraphraser-output-box') as HTMLElement | null)?.innerText ?? '').trim()
     submit.click()
-    if (submit.disabled) state.sawBusy = true
-    return true
+    return { before }
   })
 }
 
-async function pollSubmission(page: Page): Promise<WatchPollResult> {
-  return page.evaluate(patterns => {
+async function pollSubmission(page: Page, before: string): Promise<WatchPollResult> {
+  return page.evaluate(({ patterns, before }) => {
     const regexes = patterns.map(src => new RegExp(src, 'i'))
     const isRefusal = (text: string): boolean => regexes.some(r => r.test(text))
-    const host = document.querySelector('paraphraser-embed') as (Element & Record<string, unknown>) | null
-    const root = host?.shadowRoot
-    if (!host || !root) return { missingControls: true, missingOutput: true, refused: false, done: false, outputText: '' }
+    const root = document.querySelector('paraphraser-embed')?.shadowRoot
+    if (!root) return { missingControls: true, missingOutput: true, refused: false, done: false, outputText: '' }
     const alerts = Array.from(root.querySelectorAll('[role="alert"]'))
       .filter(el => !(el as HTMLElement).hidden && (el.textContent ?? '').trim() !== '')
       .map(el => el.textContent ?? '')
@@ -264,32 +242,11 @@ async function pollSubmission(page: Page): Promise<WatchPollResult> {
       Array.from(root.querySelectorAll('button')).find(btn => /^(paraphrase|rephrase)$/i.test((btn.textContent ?? '').trim()))) as HTMLButtonElement | null
     if (!submit) return { missingControls: true, missingOutput: false, refused: false, done: false, outputText: '' }
     const output = root.querySelector('#paraphraser-output-box') as HTMLElement | null
-    const state = (host.__mercuryCopyeditState as { beforeOutput: string; sawBusy: boolean } | undefined) ?? { beforeOutput: '', sawBusy: false }
-    const loadingText = /\b\d+\s*\/\s*\d+\s+Paraphrased\b/i.test(notices)
-    if (submit.disabled || loadingText) state.sawBusy = true
-    const isBusy = submit.disabled || loadingText
+    const isBusy = submit.disabled || /\b\d+\s*\/\s*\d+\s+Paraphrased\b/i.test(notices)
     const outputText = (output?.innerText ?? '').trim()
-    if (!isBusy && state.sawBusy && !output) return { missingControls: false, missingOutput: true, refused: false, done: false, outputText: '' }
-    if (!isBusy && output && outputText !== '' && outputText !== state.beforeOutput) return { missingControls: false, missingOutput: false, refused: false, done: true, outputText }
+    if (!isBusy && output && outputText !== '' && outputText !== before) return { missingControls: false, missingOutput: false, refused: false, done: true, outputText }
     return { missingControls: false, missingOutput: !output, refused: false, done: false, outputText }
-  }, [...REFUSAL_PATTERN_SOURCES])
-}
-
-async function cleanupObserver(page: Page): Promise<void> {
-  try {
-    if (page.isClosed()) return
-    await page.evaluate(() => {
-      const host = document.querySelector('paraphraser-embed') as (Element & Record<string, unknown>) | null
-      const observer = host?.__mercuryCopyeditObserver as { disconnect(): void } | undefined
-      observer?.disconnect()
-      if (host) {
-        delete host.__mercuryCopyeditObserver
-        delete host.__mercuryCopyeditState
-      }
-    })
-  } catch (error) {
-    passedOver(error)
-  }
+  }, { patterns: [...REFUSAL_PATTERN_SOURCES], before })
 }
 
 export async function paraphraseChunk(
@@ -320,15 +277,15 @@ export async function paraphraseChunk(
   page.on('response', onResponse)
   page.on('requestfailed', onFailed)
   try {
-    const submitted = await armAndSubmit(page)
-    if (!submitted) return { ok: false, sentence: CHANGED_SHAPE_SENTENCE }
+    const submitted = await clickSubmit(page)
+    if (submitted === null) return { ok: false, sentence: CHANGED_SHAPE_SENTENCE }
     const deadline = Date.now() + rewriteTimeoutMs
     while (Date.now() < deadline) {
       if (signal.aborted) throw abortReason(signal)
       if (connectionLost) return { ok: false, sentence: NO_CONNECTION_SENTENCE }
       if (await humanCheckShown(page)) return { ok: false, sentence: HUMAN_CHECK_SENTENCE }
       if (httpRefused) return { ok: false, sentence: REFUSED_SENTENCE }
-      const poll = await pollSubmission(page)
+      const poll = await pollSubmission(page, submitted.before)
       if (connectionLost) return { ok: false, sentence: NO_CONNECTION_SENTENCE }
       if (poll.refused || httpRefused) return { ok: false, sentence: REFUSED_SENTENCE }
       if (poll.missingControls) return { ok: false, sentence: CHANGED_SHAPE_SENTENCE }
@@ -344,6 +301,5 @@ export async function paraphraseChunk(
   } finally {
     page.off('response', onResponse)
     page.off('requestfailed', onFailed)
-    await cleanupObserver(page)
   }
 }
