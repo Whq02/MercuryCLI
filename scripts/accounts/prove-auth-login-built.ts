@@ -108,18 +108,21 @@ async function login(name: string, config: Record<string, unknown>): Promise<Log
 
 const titleOf = (visit: TabVisit): string => /<title>(.*?)<\/title>/.exec(visit.body)?.[1] ?? `(no page, status ${visit.status})`
 const rowOf = (visit: TabVisit, label: string): string => textOf(new RegExp(`<dt>${label}</dt><dd>(.*?)</dd>`).exec(visit.body)?.[1] ?? '(no row)').replace(/\s+/g, ' ').trim()
-const headOf = (visit: TabVisit, prefers: 'light' | 'dark'): string => {
-  const vars = rootVars(visit.body, prefers)
-  return [vars['--bg'], vars['--h-main'], vars['--terra'], vars['--claw']].join(' ')
+const headOf = (visit: TabVisit): string => {
+  const heads = (['light', 'dark'] as const).map(prefers => {
+    const vars = rootVars(visit.body, prefers)
+    return [vars['--bg'], vars['--h-main'], vars['--terra'], vars['--claw']].join(' ')
+  })
+  return heads[0] === heads[1] ? heads[0]! : heads.join(' | ')
 }
 
 try {
   console.log('`mercury auth login` on the built bundle, against a loopback stand-in for the provider')
   const configured = await login('configured', { theme: 'dark', defaultCritter: 'jellyfish' })
   check('the verb saves the credentials before the tab is told connected and saved, then says it is signed in', configured.status === 0 && configured.stdout.includes('Signed in') && configured.tab.status === 200 && titleOf(configured.tab) === 'Connected - Anthropic - Mercury' && rowOf(configured.tab, 'Credentials') === 'Saved locally for Mercury CLI' && configured.storedAtPage === REFRESH, `exit ${configured.status} | ${titleOf(configured.tab)} | Credentials: ${rowOf(configured.tab, 'Credentials')} | store when the page came: ${configured.storedAtPage} | ${configured.stderr.slice(-300)}`)
-  check("with no screen running, the verb's page takes the configured theme and variant: the jellyfish band on the dark ground, whatever the browser prefers", headOf(configured.tab, 'light') === '#0D181B #EDE8DD #6FC7E8 #3F7E96' && headOf(configured.tab, 'dark') === headOf(configured.tab, 'light') && configured.tab.body.includes('<meta name="color-scheme" content="dark">'), `${headOf(configured.tab, 'light')} | ${headOf(configured.tab, 'dark')}`)
+  check("with no screen running, the verb's page takes the configured theme and variant: the jellyfish band on the dark ground, whatever the browser prefers", headOf(configured.tab) === '#0D181B #EDE8DD #6FC7E8 #3F7E96' && configured.tab.body.includes('<meta name="color-scheme" content="dark">'), headOf(configured.tab))
   const plain = await login('unconfigured', {})
-  check("with no theme and no variant configured, the verb's page takes the default head on the dark ground", plain.status === 0 && headOf(plain.tab, 'light') === '#0D181B #EDE8DD #DD4444 #7B3232' && headOf(plain.tab, 'dark') === headOf(plain.tab, 'light'), `exit ${plain.status} | ${headOf(plain.tab, 'light')} | ${plain.stderr.slice(-300)}`)
+  check("with no theme and no variant configured, the verb's page takes the default head on the dark ground", plain.status === 0 && headOf(plain.tab) === '#0D181B #EDE8DD #DD4444 #7B3232', `exit ${plain.status} | ${headOf(plain.tab)} | ${plain.stderr.slice(-300)}`)
 } finally {
   provider.stop(true)
   removeScratch(scratch)
