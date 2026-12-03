@@ -26,6 +26,10 @@ const STATE_WORDS = { ready: 'downloaded', unchecked: 'in the Bank', absent: 'no
 const GAP = 2
 const DROP_ORDER = ['needs', 'size', 'best'] as const
 
+export function copyeditReadFailure(error: string): string {
+  return `Copyedit could not read its engines here (${error.replace(/[.\s]+$/, '')}): Escape closes this, and /copyedit tries again.`
+}
+
 export function copyeditMachineWords(facts: CopyeditFacts): string {
   return `${gibWords(facts.machine.ramBytes)} memory · ${gibWords(facts.machine.usableBytes)} for a model`
 }

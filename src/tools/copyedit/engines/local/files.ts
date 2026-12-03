@@ -9,6 +9,7 @@ import { hostRecipeSchema } from '../../../../models/hosting/recipesFile.js'
 import { volumeModel } from '../../../../models/hosting/volumes.js'
 import type { HostRunner } from '../../../../models/hosting/ssh.js'
 import { errorMessage, isENOENT } from '../../../../platform/errors/errors.js'
+import { passedOver } from '../../../../platform/errors/passedOver.js'
 import { userHomeDir } from '../../../../platform/host-os/files.js'
 import type { CopyeditEngineRow } from '../../engine.js'
 
@@ -99,7 +100,14 @@ export function locateCopyeditFile(row: CopyeditEngineRow, bank?: string): Copye
   const target = bank ?? copyeditBank()
   let present: string | undefined
   for (const folder of bank !== undefined ? [bank] : new Set([target, ...bankCandidates()])) {
-    const state = copyeditFileState(row, folder)
+    let state: CopyeditFileState
+    try {
+      state = copyeditFileState(row, folder)
+    } catch (error) {
+      if (folder === target) throw error
+      passedOver(error)
+      continue
+    }
     if (state === 'ready') return { folder, state }
     if (state === 'unchecked') present ??= folder
   }
