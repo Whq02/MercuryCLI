@@ -195,12 +195,12 @@ removeScratch(ROOT)
   const localFiles = (mercuryNativeConvention as { localDirFiles?: (d: string) => string[] }).localDirFiles?.(dir) ?? []
   check(
     'FC-101: the project roster is the NON-EMPTY canonical pair (root MERCURY.md and .mercury/MERCURY.md)',
-    JSON.stringify(projectFiles) === JSON.stringify(['/proj/MERCURY.md', '/proj/.mercury/MERCURY.md']),
+    JSON.stringify(projectFiles) === JSON.stringify([join(dir, 'MERCURY.md'), join(dir, '.mercury', 'MERCURY.md')]),
     JSON.stringify(projectFiles),
   )
   check(
     'FC-101: the local roster is the NON-EMPTY canonical pair beside it',
-    JSON.stringify(localFiles) === JSON.stringify(['/proj/MERCURY.local.md', '/proj/.mercury/MERCURY.local.md']),
+    JSON.stringify(localFiles) === JSON.stringify([join(dir, 'MERCURY.local.md'), join(dir, '.mercury', 'MERCURY.local.md')]),
     JSON.stringify(localFiles),
   )
   check(

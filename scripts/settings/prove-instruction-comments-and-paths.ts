@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { join } from 'node:path'
+import { basename, join, relative, resolve, sep } from 'node:path'
 
 const SRC = process.env.PROVE_SRC ?? join(import.meta.dir, '../../src')
 const { parseFrontmatterPaths, parseInstructionFileContent } = await import(join(SRC, 'sessions/instructions/sourceText.ts'))
@@ -11,7 +11,8 @@ const check = (label: string, ok: boolean, detail = ''): void => {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok ? ` — ${detail ? `${detail} · ` : ''}${INSTRUCTION_PARSE_FIX_HINT}` : ''}`)
 }
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-const guide = '/proof/project/MERCURY.md'
+const project = resolve('/proof/project')
+const guide = join(project, 'MERCURY.md')
 const parse = (text: string) => parseInstructionFileContent(text, guide, 'Project', guide)
 
 console.log('frontmatter paths')
@@ -55,10 +56,10 @@ const walked = parse([
   '',
   'Hello @alice and @scope/pkg.',
 ].join('\n') + '\n')
-const names = walked.includePaths.map((p: string) => p.slice('/proof/project/'.length))
+const names = walked.includePaths.map((p: string) => relative(project, p).split(sep).join('/'))
 check('prose mentions and included files are collected in reading order', same(names, ['docs/intro.md', 'setup.md', 'docs/after.md', 'docs/listed.md', 'docs/nested.md', 'scope/pkg']), JSON.stringify(names))
 check('a fenced block, a code span, a comment interior and a plain html block contribute nothing', !names.some((n: string) => /in-fence|in-span|hidden|in-html/.test(n)))
-check('a bare mention rides beside the includes, not among them; a scoped name with a slash is path evidence', walked.bareMentionPaths.some((p: string) => p.endsWith('/alice')) && !walked.includePaths.some((p: string) => p.endsWith('/alice')) && walked.bareMentionPaths.length === 1, JSON.stringify(walked.bareMentionPaths))
+check('a bare mention rides beside the includes, not among them; a scoped name with a slash is path evidence', walked.bareMentionPaths.some((p: string) => basename(p) === 'alice') && !walked.includePaths.some((p: string) => basename(p) === 'alice') && walked.bareMentionPaths.length === 1, JSON.stringify(walked.bareMentionPaths))
 
 console.log('the parse entry')
 const refused = parseInstructionFileContent('bytes', '/proof/project/diagram.PNG', 'Project', '/proof/project/diagram.PNG')
