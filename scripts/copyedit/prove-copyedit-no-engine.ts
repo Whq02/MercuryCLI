@@ -64,7 +64,7 @@ session.__pinCopyeditForTest({ rows: [row], host: { ...empty.io, bank, machine: 
 const nothing = await dispatch(CopyeditTool, { text: DRAFT })
 const [kept, line] = nothing.shown as Array<{ type: string; text: string }>
 check('empty answer: no error, the draft as written', !nothing.refused && kept?.text === DRAFT, nothing.told)
-check('empty answer: one line says no try passed and why', line?.text?.startsWith('Copyedit returned this as written: none of its 4 tries passed every check (a name, number, link or code of the draft missing in 4, too short or too long in 4 and a name\'s placeholder made up, doubled or lost in 4). Keep it as written; do not rewrite it yourself.'), line?.text ?? '')
+check('empty answer: one line says no try passed and why', line?.text === 'Copyedit returned this as written: none of its 4 tries passed every check (a name, number, link or code of the draft missing in 4, too short or too long in 4 and a name\'s placeholder made up, doubled or lost in 4). Keep it as written; do not rewrite it yourself.', line?.text ?? '')
 check('empty answer: four tries were asked for', empty.captured().filter(entry => entry.path === '/completion').length === 4, JSON.stringify(empty.captured().map(entry => entry.path ?? 'start')))
 await session.closeCopyeditEngine()
 
