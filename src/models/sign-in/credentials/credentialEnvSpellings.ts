@@ -33,6 +33,10 @@ export const ALL_PROVIDER_CREDENTIAL_ENV_VARS: readonly string[] = [
   ...new Set(Object.values(PROVIDER_CREDENTIAL_ENV_VARS).flat()),
 ]
 
+export const SHARED_CREDENTIAL_ENV_VARS: readonly string[] = PROVIDER_CREDENTIAL_ENV_VARS.bedrock
+
+export const CHILD_WITHHELD_CREDENTIAL_ENV_VARS: readonly string[] = ALL_PROVIDER_CREDENTIAL_ENV_VARS.filter(name => !SHARED_CREDENTIAL_ENV_VARS.includes(name))
+
 type CredentialValueShape = { readonly pattern: RegExp; readonly marker: string } | null
 
 export const PROVIDER_CREDENTIAL_VALUE_SHAPES: Record<CallModelRoute, CredentialValueShape> = {
