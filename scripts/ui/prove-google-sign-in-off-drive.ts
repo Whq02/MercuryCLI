@@ -24,7 +24,7 @@ if (driver.kind !== 'posix-pty') throw new Error(`capture unavailable: ${driver.
 const ESC = '\x1b'
 const click = `${ESC}[<0;{X};{Y}M${ESC}[<0;{X};{Y}m`
 const GEMINI_ROW = 'Google Gemini — Google sign-in, API key'
-const PLAN_ROW = "your plan's quota"
+const PLAN_ROW = "Sign in with Google — your plan's quota"
 type Send = Record<string, unknown>
 type Grid = Array<Array<{ c: string }>>
 const textOf = (grid: Grid): string => grid.map(row => row.map(cell => cell.c).join('')).join('\n')
@@ -180,7 +180,7 @@ try {
     const browserSaw = existsSync(opened) ? readFileSync(opened, 'utf8').trim().split('\n').filter(Boolean) : []
     check(`${id}: every send delivered`, result.status === 0, `${result.stderr.slice(-800)} · the capture engine exited early or hit its wall; a gate text it awaited never painted; rerun with --frames <dir> and read the marks`)
     const card = marks.get('card') ?? ''
-    check(`${id}: Logins → Google Gemini shows the Sign in with Google row where it stands, first on the card`, card.includes("Sign in with Google — your plan's quota") && card.indexOf('Sign in with Google') < card.indexOf('API key — the easiest'), excerpt(card))
+    check(`${id}: Logins → Google Gemini shows the Sign in with Google row where it stands, first on the card`, card.includes(PLAN_ROW) && card.indexOf(PLAN_ROW) < card.indexOf('API key — the easiest'), excerpt(card))
     const answer = rightPane(marks.get('answer') ?? '')
     if (leg === 'off') {
       const words = `Sign in with Google is off: Google's terms do not permit a third-party tool to use it. To turn it on at your own risk, set credentials.googleSignInAtOwnRisk to true in ${join(home, 'settings.json')}. A Gemini API key works today.`
