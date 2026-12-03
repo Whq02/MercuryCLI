@@ -1,7 +1,7 @@
 import { flagEnv } from '../substrate/flagRegistry.js'
 import { clearCACertsCache } from '../network/caCerts.js'
 import { isEnvTruthy } from './envUtils.js'
-import { isConfigHomeEnvVar, isProviderManagedEnvVar, SAFE_ENV_VARS } from './managedEnvVars.js'
+import { isOwnSourceEnvVar, isProviderManagedEnvVar, SAFE_ENV_VARS } from './managedEnvVars.js'
 import { clearMTLSCache } from '../network/mtls.js'
 import { clearProxyCache, configureGlobalAgents } from '../network/proxy.js'
 import { isSettingSourceEnabled, type SettingSource } from '../settings/settingSources.js'
@@ -54,10 +54,10 @@ export function applySafeConfigEnvironmentVariables(): void {
 
 
 export function settingsEnvironmentValues(): EnvObject {
-  const values: EnvObject = Object.fromEntries(Object.entries(getInitialSettings().environment?.values ?? {}).filter(([key]) => !isConfigHomeEnvVar(key)))
+  const values: EnvObject = Object.fromEntries(Object.entries(getInitialSettings().environment?.values ?? {}).filter(([key]) => !isOwnSourceEnvVar(key)))
   for (const source of [...TRUSTED_SOURCES_BEFORE_POLICY.filter(source => isSettingSourceEnabled(source)), 'policySettings' as const]) {
     for (const [key, value] of Object.entries(getSettingsForSource(source)?.environment?.values ?? {})) {
-      if (isConfigHomeEnvVar(key)) values[key] = value
+      if (isOwnSourceEnvVar(key)) values[key] = value
     }
   }
   return values

@@ -35,6 +35,7 @@ function widgetHtml(opts: {
   idleEarly?: boolean
   recaptcha?: 'badge' | 'challenge'
   beacon?: boolean
+  analytics?: boolean
 }): string {
   const includeWidget = opts.includeWidget ?? true
   const includeFluency = opts.includeFluency ?? true
@@ -137,6 +138,7 @@ function widgetHtml(opts: {
           const text = (input.innerText || '').trim();
           if (!text) return;
           submit.disabled = true;
+          ${opts.analytics === true ? "navigator.sendBeacon('/collect', 'seen'); new Image().src = '/pixel-drop?at=' + Date.now();" : ''}
           alertBox.hidden = true;
           alertBox.textContent = '';
           if (humanCheck) {
@@ -228,6 +230,21 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
     if (req.method === 'GET' && url.pathname === '/slow-paraphrase') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
       res.end(widgetHtml({ apiPath: '/api/paraphrase-slow', wordLimit, delayMs: 10 }))
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/analytics-fails') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(widgetHtml({ wordLimit, analytics: true, delayMs: 400 }))
+      return
+    }
+    if (url.pathname === '/collect') {
+      await readBody(req)
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' })
+      res.end('refused')
+      return
+    }
+    if (url.pathname === '/pixel-drop') {
+      req.socket.destroy()
       return
     }
     if (req.method === 'GET' && url.pathname === '/planted-beacon') {

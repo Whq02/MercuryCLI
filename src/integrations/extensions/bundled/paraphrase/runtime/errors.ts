@@ -1,5 +1,4 @@
 import { errorMessage } from '../../../../../platform/errors/errors.js'
-import { passedOver } from '../../../../../platform/errors/passedOver.js'
 import { lettersAndDigits } from './split.js'
 
 export const NO_CONNECTION_SENTENCE =
@@ -59,22 +58,4 @@ export function readsAsRefusal(output: string, part: string): boolean {
 
 export function isConnectionError(error: unknown): boolean {
   return CONNECTION_ERROR_PATTERN.test(errorMessage(error))
-}
-
-export function isWidgetHost(responseUrl: string, targetOrigin: string): boolean {
-  if (responseUrl.startsWith(targetOrigin)) return true
-  try {
-    const host = new URL(responseUrl).hostname.toLowerCase()
-    return (
-      host === 'scribbr.co.uk' ||
-      host.endsWith('.scribbr.co.uk') ||
-      host === 'scribbr.com' ||
-      host.endsWith('.scribbr.com') ||
-      host === 'quillbot.com' ||
-      host.endsWith('.quillbot.com')
-    )
-  } catch (error) {
-    passedOver(error)
-    return false
-  }
 }
