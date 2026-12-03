@@ -13,7 +13,7 @@ import { pickOf, runSetupRoad, streamed } from './setupRoad.js'
 import type { SetupConsentFn, SetupEvent, SetupStepLabel, SetupStepPlan, SetupSummary } from './setupTypes.js'
 import { closeSettingsPopup } from '../../screen/cockpit/settingsPopup.js'
 import { requestCommandDispatch } from '../../screen/cockpit/helmFocus.js'
-import { COPYEDIT_ROWS } from '../../tools/copyedit/engines/table.js'
+import { isCopyeditModel } from '../../tools/copyedit/engines/table.js'
 
 const TENSORFOLD_SOURCE = 'TensorFold'
 
@@ -63,7 +63,7 @@ export async function* runLocalSetupRoad(consent: SetupConsentFn, seam: GgufSetu
     let folder = bankFolder() ?? join(io.home, 'mercury-model-bank')
     let model: GgufModel
     if (source === 'Bank') {
-      const recipes = bankedHostRecipes(folder).filter(row => row.engine === 'llamacpp' && row.weightFile && !COPYEDIT_ROWS.some(engine => engine.repo === row.model) && bankState(row, folder).banked)
+      const recipes = bankedHostRecipes(folder).filter(row => row.engine === 'llamacpp' && row.weightFile && !isCopyeditModel(row.model) && bankState(row, folder).banked)
       if (!recipes.length) throw new Error('No GGUF models in the Bank. Choose Hugging Face to pull one.')
       const models: GgufModel[] = []
       for (const recipe of recipes) models.push(await bankGgufModel(recipe, folder, io.totalMemoryBytes, io.platform, signal))

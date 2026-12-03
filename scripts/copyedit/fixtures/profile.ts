@@ -11,7 +11,7 @@ enableConfigs()
 const files = await import('../../../src/tools/copyedit/engines/local/files.ts')
 const { HUMANIZER_RECIPE } = await import('../../../src/tools/copyedit/engines/local/recipes.ts')
 type Row = import('../../../src/tools/copyedit/engine.ts').CopyeditEngineRow
-type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept' | 'realinstall' | 'realstop' | 'room'; row: string; in?: string; fail?: string; stop?: boolean }
+type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept' | 'realinstall' | 'realstop' | 'room' | 'llmhost'; row: string; in?: string; fail?: string; stop?: boolean }
 
 const made = (id: string, repo: string, file: string, recipe: Row['recipe']): Row & { data: Buffer } => {
   const data = Buffer.from(`GGUF fixture weights for ${id}`)
@@ -130,6 +130,10 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
     plantPart(row, 'cafebabe')
     plantPart(rowOf('a'), 'feedface', 120_000)
     out.push(readdirSync(partsOf(row)).sort())
+  }
+  if (step.op === 'llmhost') {
+    const { fastLoadRecipes } = await import('../../../src/models/hosting/fastLoad.ts')
+    out.push(fastLoadRecipes().map(recipe => recipe.model))
   }
   if (step.op === 'room') {
     plantPart(row, 'agedpart', 120_000)
