@@ -13,6 +13,7 @@ writeFileSync(
   [
     `export * from '${join(repo, 'src/platform/network/proxy.ts')}'`,
     `export { getMTLSAgent, clearMTLSCache } from '${join(repo, 'src/platform/network/mtls.ts')}'`,
+    `export { localFetchOptions } from '${join(repo, 'src/models/roads/local/localFetch.ts')}'`,
     '',
   ].join('\n'),
 )

@@ -892,7 +892,10 @@ sends from: reasoning-effort vocabularies, sampling restrictions
 temperature), output-knob names, and usage-field spellings. The local lane
 serves discovered servers (llama.cpp, Ollama, LM Studio, vLLM, and TensorFold
 in [TENSORFOLD.md](TENSORFOLD.md)) at each
-model's own base URL, omitting what a server kind does not support. Its
+model's own base URL, omitting what a server kind does not support. A server
+on this machine (`localhost`, a `127.x.x.x` address or `[::1]`) is reached
+directly when the proxy in `HTTPS_PROXY` / `HTTP_PROXY` is on another host; a
+proxy on this machine still carries the request. Its
 context window is never a number Mercury decides: a model's served window is
 read from the server before a request is judged against it (Ollama loads the
 model and `/api/ps` states the window; LM Studio's loaded instance, vLLM's
@@ -1582,8 +1585,7 @@ reads the site's public, keyless API first and falls back to the page itself
 when that API cannot answer.
 
 Fetch requests leave your machine for the site and use the standard
-`HTTPS_PROXY` / `HTTP_PROXY` and `NO_PROXY` settings. A request to `localhost`,
-`127.0.0.1` or `[::1]` is not sent to a proxy on another host. When sparse HTML needs a
+`HTTPS_PROXY` / `HTTP_PROXY` and `NO_PROXY` settings. When sparse HTML needs a
 browser, Mercury may send the page's full URL, query string included, to the
 hosted reader **r.jina.ai**; the result says "read through r.jina.ai". No cookies, credentials or
 conversation are sent to the reader. `MERCURY_FETCH_READER=0` disables it;
