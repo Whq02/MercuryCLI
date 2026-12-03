@@ -1,18 +1,24 @@
 import * as React from 'react'
-import { Box, Text } from '../../themedRenderer.js'
+import { Box, Text, wrapText } from '../../themedRenderer.js'
 import { contributionCounts } from '../../../integrations/extensions/manifest.js'
 import { trustStateOf } from '../../../integrations/extensions/roster.js'
 import type { SourceRow } from '../../../integrations/extensions/sources.js'
 import type { Health, RosterEntry } from '../../../integrations/extensions/types.js'
+import type { MercuryThemeTokens } from '../../theme/mercuryTokens.js'
 import { useMercuryTokens } from '../../widgets/useMercuryTokens.js'
 import { age, plainRowText, sourceStateWord, switchWords, trustWord } from '../rowWords.js'
 
-export function ExtensionSidePane({ entry, health }: { entry: RosterEntry; health: Health | null }): React.ReactNode {
-  const tokens = useMercuryTokens()
+type PaneLine = { k: string; v: string; tone?: string; wrap?: boolean }
+
+function paneKey(k: string): string {
+  return (k + '          ').slice(0, 10)
+}
+
+function extensionPaneLines(entry: RosterEntry, health: Health | null, tokens: MercuryThemeTokens): PaneLine[] {
   const w = trustWord(trustStateOf(entry), health)
   const counts = entry.manifest ? contributionCounts(entry.manifest) : {}
   const addsParts = Object.entries(counts).map(([kind, n]) => `${n} ${n === 1 ? kind.replace(/s$/, '') : kind}`)
-  const lines: Array<{ k: string; v: string; tone?: string }> = []
+  const lines: PaneLine[] = []
   if (entry.home === 'proposal') {
     lines.push({ k: 'found', v: 'proposed by this project' })
     lines.push({ k: 'from', v: entry.proposal?.source ?? '' })
@@ -21,6 +27,7 @@ export function ExtensionSidePane({ entry, health }: { entry: RosterEntry; healt
     lines.push({ k: 'from', v: entry.home === 'project' ? 'this project' : entry.label })
     if (entry.source?.where) lines.push({ k: '', v: entry.source.where })
     else if (entry.home === 'project' && entry.root) lines.push({ k: '', v: entry.root })
+    if (entry.manifest?.description) lines.push({ k: 'about', v: entry.manifest.description, wrap: true })
     lines.push({ k: 'health', v: `${w.glyph} ${w.word}`, tone: tokens[w.role] })
     for (const reason of (health?.reasons ?? []).slice(0, 3)) lines.push({ k: '', v: reason, tone: tokens[w.role] })
     if (addsParts.length > 0) {
@@ -35,14 +42,23 @@ export function ExtensionSidePane({ entry, health }: { entry: RosterEntry; healt
     lines.push({ k: 'switch', v: switchWords(entry) })
     if (entry.availableVersion) lines.push({ k: 'update', v: `↑ ${entry.availableVersion} · U applies`, tone: tokens.warning })
   }
+  return lines
+}
+
+export function extensionSidePaneRows(entry: RosterEntry, health: Health | null, tokens: MercuryThemeTokens, width: number): number {
+  return extensionPaneLines(entry, health, tokens).reduce((rows, l) => rows + (l.wrap ? wrapText(paneKey(l.k) + l.v, Math.max(1, width), 'wrap').split('\n').length : 1), 1)
+}
+
+export function ExtensionSidePane({ entry, health }: { entry: RosterEntry; health: Health | null }): React.ReactNode {
+  const tokens = useMercuryTokens()
   return (
     <Box flexDirection="column">
       <Text bold color={tokens.accent} wrap="truncate-end">
         {entry.name} {entry.version}
       </Text>
-      {lines.map((l, i) => (
-        <Text key={i} wrap="truncate-end">
-          <Text color={tokens.textMuted}>{(l.k + '          ').slice(0, 10)}</Text>
+      {extensionPaneLines(entry, health, tokens).map((l, i) => (
+        <Text key={i} wrap={l.wrap ? 'wrap' : 'truncate-end'}>
+          <Text color={tokens.textMuted}>{paneKey(l.k)}</Text>
           <Text color={l.tone ?? tokens.textPrimary}>{l.v}</Text>
         </Text>
       ))}
