@@ -65,7 +65,6 @@ for (const key of [
 ]) {
   delete process.env[key]
 }
-for (const key of (await import('../../src/models/sign-in/credentials/credentialEnvSpellings.js')).ALL_PROVIDER_CREDENTIAL_ENV_VARS) delete process.env[key]
 delete process.env.NODE_ENV
 const scratch = mkdtempSync(join(tmpdir(), 'prove-sovereign-home-'))
 const home = join(scratch, 'home')
@@ -73,6 +72,7 @@ mkdirSync(home, { recursive: true })
 process.env.MERCURY_CONFIG_DIR = home
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+for (const key of (await import('../../src/models/sign-in/credentials/credentialEnvSpellings.js')).ALL_PROVIDER_CREDENTIAL_ENV_VARS) delete process.env[key]
 
 const HOME_MODEL = 'openrouter/nvidia/nemotron-nano-9b-v2:free'
 const HOME_SLUG = 'nvidia/nemotron-nano-9b-v2:free'
