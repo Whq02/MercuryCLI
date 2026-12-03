@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { RequestError, methods } from '@agentclientprotocol/sdk'
 import type { AgentContext, AuthMethod } from '@agentclientprotocol/sdk'
-import { installOAuthTokens } from '../../commands/verbs/auth.js'
+import { finishOAuthInstall, installOAuthTokens } from '../../commands/verbs/auth.js'
 import { getInitialSettings } from '../../platform/settings/settings.js'
 import { OAuthService } from '../../models/sign-in/oauth/index.js'
 import { refreshLocalDiscovery } from '../../models/roads/local/localDiscovery.js'
@@ -100,7 +100,7 @@ async function claudeRoad(io: { showUrl: (url: string) => boolean; signal: Abort
   }
   io.signal.addEventListener('abort', onAbort, { once: true })
   try {
-    await Promise.race([
+    const tokens = await Promise.race([
       service.startOAuthFlow(
         autoUrl => {
           shown = io.showUrl(autoUrl)
@@ -122,6 +122,7 @@ async function claudeRoad(io: { showUrl: (url: string) => boolean; signal: Abort
       ),
       gate,
     ])
+    await finishOAuthInstall(tokens)
   } finally {
     io.signal.removeEventListener('abort', onAbort)
     service.cleanup()

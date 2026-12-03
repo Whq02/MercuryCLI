@@ -489,7 +489,7 @@ console.log('\nw05-4 — storeOAuthAccountInfo keeps daemon restart failure for 
     out.syncReturn = ret === undefined
     out.firstRestartErr = out.hasAwaitExport ? await refresh.awaitStoredOAuthDaemonRestart() : null
 
-    const installed = await authCli.installOAuthTokens({
+    const installing = {
       accessToken: 'fake-at-4',
       refreshToken: 'fake-rt-4',
       expiresAt: 4102444800000,
@@ -497,8 +497,9 @@ console.log('\nw05-4 — storeOAuthAccountInfo keeps daemon restart failure for 
       subscriptionType: 'pro',
       rateLimitTier: null,
       tokenAccount: { uuid: 'u-2', emailAddress: 'fake2@example.com' },
-    })
-    out.installed = installed ?? null
+    }
+    await authCli.installOAuthTokens(installing)
+    out.installed = await authCli.finishOAuthInstall(installing)
 
     let snapshot = null
     const ctrl = createAnthropicLoginMachine(
@@ -544,8 +545,7 @@ console.log('\nw05-4 — storeOAuthAccountInfo keeps daemon restart failure for 
     out.okRestartErr = out.hasAwaitExport ? await refresh.awaitStoredOAuthDaemonRestart() : 'missing'
   `)
   check('w05-4: storeOAuthAccountInfo stays synchronous and exposes failed daemon restart error', r.hasAwaitExport === true && r.syncReturn === true && r.firstRestartErr === 'daemon-socket-gone' && r.okRestartErr === null, JSON.stringify({ has: r.hasAwaitExport, sync: r.syncReturn, first: r.firstRestartErr, ok: r.okRestartErr }))
-  const inst = r.installed as { daemonRestartError?: string } | null
-  check('w05-4: installOAuthTokens returns daemonRestartError when daemon restart fails', inst !== null && inst.daemonRestartError === 'daemon-socket-gone', JSON.stringify(inst))
+  check('w05-4: the sign-in install, finished after the flow, returns the daemon restart error when the restart fails', r.installed === 'daemon-socket-gone', JSON.stringify(r.installed))
   const lf = r.loginFlow as { name?: string; warning?: string } | null
   check(
     'w05-4: anthropicLoginModel success receipt carries the daemon restart warning sentence',
