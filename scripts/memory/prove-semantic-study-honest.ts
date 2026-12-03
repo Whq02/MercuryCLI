@@ -90,7 +90,7 @@ console.log('\n[M] the fixture\'s similarities are the shipped model\'s own')
   const { EMBED_MODELS, EMBED_MODELS_VENDOR_PATH, embedDefaultModel } = await import('../../src/sessions/mneme/embedModels.js')
   const recorder = openRecorder(ROOT)
   if (recorder === null) {
-    warn('no embed pack on this host — the in-process leg is skipped (bun run scripts/vendor/build-embed.ts builds it)')
+    warn('no embed pack on this host — the in-process leg is skipped (bun run scripts/vendor/build-native.ts --pack embed builds it)')
   } else {
     const names = [embedDefaultModel().name, ...Object.keys(corpus.similaritiesByModel).filter(n => n !== embedDefaultModel().name)]
     for (const name of names) {

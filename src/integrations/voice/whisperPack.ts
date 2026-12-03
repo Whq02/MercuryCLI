@@ -153,7 +153,7 @@ type WhisperPackResolution =
 
 export function whisperPackAbsentNote(checkoutRoot: string | null = voiceCheckoutRoot()): string {
   let remedy = checkoutRoot !== null
-    ? 'bun run scripts/vendor/build-whisper.ts builds it (cargo and cmake)'
+    ? 'bun run scripts/vendor/build-native.ts --pack whisper builds it (cargo and cmake)'
     : 'install the complete Mercury archive for this platform'
   if (checkoutRoot === null) {
     try {
@@ -368,7 +368,7 @@ type WhisperAddonLoad =
 
 let loaded: WhisperAddonLoad | null = null
 
-const REBUILD = 'rebuild it: bun run scripts/vendor/build-whisper.ts'
+const REBUILD = 'rebuild it: bun run scripts/vendor/build-native.ts --pack whisper'
 
 export function loadWhisperAddon(): WhisperAddonLoad {
   if (loaded !== null) return loaded

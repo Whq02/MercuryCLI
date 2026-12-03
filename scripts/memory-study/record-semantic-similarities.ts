@@ -52,7 +52,7 @@ if (import.meta.main) {
   const write = args.includes('--write')
   const recorder = openRecorder()
   if (recorder === null) {
-    console.error('record-semantic-similarities: no embed pack on this host — bun run scripts/vendor/build-embed.ts builds it')
+    console.error('record-semantic-similarities: no embed pack on this host — bun run scripts/vendor/build-native.ts --pack embed builds it')
     process.exit(2)
   }
   const corpus = loadStudyCorpus(path)

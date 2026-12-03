@@ -234,7 +234,7 @@ console.log('\n[4] the native bridge: a stub addon shows what the driver sends a
   else {
     const scrolled = await broken.driver.scrollToVisible!(app, untitled, signal())
     const set = await broken.driver.setValue!(app, untitled, 'x', signal())
-    check('an answer outside the contract is a defect naming the rebuild', !scrolled.ok && scrolled.error.kind === 'defect' && scrolled.error.note.includes('build-desktop') && !set.ok && set.error.kind === 'defect', JSON.stringify([scrolled, set]))
+    check('an answer outside the contract is a defect naming the rebuild', !scrolled.ok && scrolled.error.kind === 'defect' && scrolled.error.note.includes('build-native.ts --pack desktop') && !set.ok && set.error.kind === 'defect', JSON.stringify([scrolled, set]))
   }
   const unsupported = usePack(stubPack("scrollToVisible: () => { throw new Error('scrolling an element into view is unsupported on this platform (no accessibility actions in this release)') }, setValue: () => { throw new Error('the element is no longer unique in a complete window tree — read tree again') }"))
   if (unsupported.state !== 'ok') check('the stub pack resolves', false, unsupported.note)

@@ -266,7 +266,7 @@ export function loadVoiceAddon(): VoiceAddonLoad {
     const raw = req(target) as Partial<VoiceAddon>
     for (const fn of VOICE_ADDON_EXPORTS) {
       if (typeof raw[fn] !== 'function') {
-        loaded = { state: 'unavailable', note: `the voice addon at ${resolution.addonPath} exports no ${fn}() — rebuild it: bun run scripts/vendor/build-voice.ts` }
+        loaded = { state: 'unavailable', note: `the voice addon at ${resolution.addonPath} exports no ${fn}() — rebuild it: bun run scripts/vendor/build-native.ts --pack voice` }
         return loaded
       }
     }
@@ -274,7 +274,7 @@ export function loadVoiceAddon(): VoiceAddonLoad {
   } catch (error) {
     loaded = {
       state: 'unavailable',
-      note: `the voice addon at ${resolution.addonPath} failed to load: ${error instanceof Error ? error.message : String(error)} — rebuild it: bun run scripts/vendor/build-voice.ts`,
+      note: `the voice addon at ${resolution.addonPath} failed to load: ${error instanceof Error ? error.message : String(error)} — rebuild it: bun run scripts/vendor/build-native.ts --pack voice`,
     }
   }
   return loaded

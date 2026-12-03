@@ -17,7 +17,7 @@ process.chdir(ROOT)
 
 let failures = 0
 const check = (label: string, cond: boolean, detail = ''): void => {
-  console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond ? ` — ${detail ? `${detail.slice(0, 400)} — ` : ''}fix the embedding model catalogue and download in src/sessions/mneme/embedModels.ts (and its lock file), the native pack loader in src/sessions/mneme/embedPack.ts, or the vendor scripts scripts/vendor/build-embed.ts and scripts/vendor/fetch-embed-models.ts` : ''}`)
+  console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond ? ` — ${detail ? `${detail.slice(0, 400)} — ` : ''}fix the embedding model catalogue and download in src/sessions/mneme/embedModels.ts (and its lock file), the native pack loader in src/sessions/mneme/embedPack.ts, or the vendor scripts scripts/vendor/build-native.ts and scripts/vendor/fetch-embed-models.ts` : ''}`)
   if (!cond) failures++
 }
 const warn = (line: string): void => console.log(`  [WARN] ${line}`)
@@ -139,7 +139,7 @@ console.log('\n[P] the pack — the manifest, the surface, the honest degrade')
   const manifestFile = join(PACK_DIR, pack.EMBED_PACK_MANIFEST_FILE)
   const built = existsSync(manifestFile)
   if (!built) {
-    warn(`vendor/embed/${PLATFORM} is absent on this host — the pack legs run against the pack owner's refusal only (bun run scripts/vendor/build-embed.ts builds it)`)
+    warn(`vendor/embed/${PLATFORM} is absent on this host — the pack legs run against the pack owner's refusal only (bun run scripts/vendor/build-native.ts --pack embed builds it)`)
   }
   const resolution = pack.resolveEmbedPackDir()
   check('the pack owner answers ok when the pack is built, unavailable naming the platform when not', built ? resolution.state === 'ok' : resolution.state === 'unavailable' && resolution.note.includes(PLATFORM), JSON.stringify(resolution.state === 'ok' ? resolution.manifest.version : resolution.note))
@@ -229,7 +229,7 @@ console.log('\n[P] the pack — the manifest, the surface, the honest degrade')
 
 console.log('\n[B] the build seam')
 {
-  const buildCheck = spawnSync(BUN, ['run', 'scripts/vendor/build-embed.ts', '--check'], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, BROWSER: '/usr/bin/true' } })
+  const buildCheck = spawnSync(BUN, ['run', 'scripts/vendor/build-native.ts', '--pack', 'embed', '--check'], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, BROWSER: '/usr/bin/true' } })
   if (cargo !== null && existsSync(join(PACK_DIR, pack.EMBED_PACK_MANIFEST_FILE))) {
     check("the vendor build's --check certifies the pack on a cargo host", buildCheck.status === 0 && buildCheck.stdout.includes('OK'), `rc=${String(buildCheck.status)} ${buildCheck.stdout.trim().slice(0, 120)}`)
   } else {

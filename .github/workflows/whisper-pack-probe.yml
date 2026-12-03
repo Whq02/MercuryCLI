@@ -94,10 +94,10 @@ jobs:
           PACK_TARGET: ${{ matrix.target }}
         run: |
           mkdir -p "$RUNNER_TEMP/whisper-probe"
-          bun run scripts/vendor/build-whisper.ts --plan --verbose --target "$PACK_TARGET" | tee "$RUNNER_TEMP/whisper-probe/plan.json"
+          bun run scripts/vendor/build-native.ts --pack whisper --plan --verbose --target "$PACK_TARGET" | tee "$RUNNER_TEMP/whisper-probe/plan.json"
           rustc -vV | tee "$RUNNER_TEMP/whisper-probe/rust.txt"
-          bun run scripts/vendor/build-whisper.ts --target "$PACK_TARGET" --force --verbose 2>&1 | tee "$RUNNER_TEMP/whisper-probe/build.log"
-          bun run scripts/vendor/build-whisper.ts --check --target "$PACK_TARGET" 2>&1 | tee "$RUNNER_TEMP/whisper-probe/check.log"
+          bun run scripts/vendor/build-native.ts --pack whisper --target "$PACK_TARGET" --force --verbose 2>&1 | tee "$RUNNER_TEMP/whisper-probe/build.log"
+          bun run scripts/vendor/build-native.ts --pack whisper --check --target "$PACK_TARGET" 2>&1 | tee "$RUNNER_TEMP/whisper-probe/check.log"
           if [[ "$PACK_TARGET" == windows-* ]] && grep -Eq 'Using bundled bindings.rs|no libclang found' "$RUNNER_TEMP/whisper-probe/build.log"; then
             echo 'Windows requires bindings generated for its own target' >&2
             exit 1
@@ -147,7 +147,7 @@ jobs:
           path: |
             vendor/whisper/
             ${{ runner.temp }}/whisper-probe/
-            native/whisper/target/**/build/whisper-rs-sys-*/out/bindings.rs
-            native/whisper/target/**/build/whisper-rs-sys-*/out/build/CMakeCache.txt
-            native/whisper/target/**/build/whisper-rs-sys-*/out/build/CMakeFiles/CMakeConfigureLog.yaml
+            native/target/**/build/whisper-rs-sys-*/out/bindings.rs
+            native/target/**/build/whisper-rs-sys-*/out/build/CMakeCache.txt
+            native/target/**/build/whisper-rs-sys-*/out/build/CMakeFiles/CMakeConfigureLog.yaml
           if-no-files-found: error

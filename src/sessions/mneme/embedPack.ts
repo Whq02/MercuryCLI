@@ -212,7 +212,7 @@ type EmbedAddonLoad =
 
 let loaded: EmbedAddonLoad | null = null
 
-const REBUILD = 'rebuild it: bun run scripts/vendor/build-embed.ts'
+const REBUILD = 'rebuild it: bun run scripts/vendor/build-native.ts --pack embed'
 
 export function loadEmbedAddon(): EmbedAddonLoad {
   if (loaded !== null) return loaded
