@@ -101,6 +101,7 @@ const STAND_IN = [
   '    AppContext.SetSwitch("Switch.System.IO.BlockLongPaths", false);',
   '    string self = Process.GetCurrentProcess().MainModule.FileName;',
   '    if (args.Length == 1 && args[0] == "--hold") { Thread.Sleep(30000); return 0; }',
+  '    if (Path.GetFileNameWithoutExtension(self).Equals("taskkill", StringComparison.OrdinalIgnoreCase)) { File.AppendAllText(File.ReadAllText(Path.Combine(Path.GetDirectoryName(self), "taskkill.plan")), Process.GetCurrentProcess().Id + "\\n"); Thread.Sleep(20000); return 0; }',
   '    if (!Path.GetFileNameWithoutExtension(self).Equals("hf", StringComparison.OrdinalIgnoreCase)) return 0;',
   '    string[] plan = File.ReadAllLines(Path.Combine(Path.GetDirectoryName(self), "hf.plan"));',
   '    string dir = After(args, "--local-dir");',
@@ -283,13 +284,22 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
     const psPids = join(homedir(), 'ps.pids')
     const bin = join(homedir(), 'stand-in-bin')
     writeFileSync(join(bin, 'ps'), `#!/bin/sh\necho $$ >> '${psPids}'\nexec sleep 20\n`, { mode: 0o755 })
+    const root = join(homedir(), 'stand-in-root')
+    if (process.platform === 'win32') {
+      mkdirSync(join(root, 'System32'), { recursive: true })
+      copyFileSync(join(bin, 'python.exe'), join(root, 'System32', 'taskkill.exe'))
+      writeFileSync(join(root, 'System32', 'taskkill.plan'), psPids)
+    }
     const control = new AbortController()
     const running = files.installCopyeditFile(row, { signal: control.signal, rows }).then(() => '', (error: unknown) => (error instanceof Error ? error.message : String(error)))
     const started = await until(() => existsSync(hfPid) && existsSync(sleepPid), 15_000)
+    const systemRoot = process.env.SystemRoot
+    if (process.platform === 'win32') process.env.SystemRoot = root
     const stoppedAt = Date.now()
     control.abort()
     const words = await Promise.race([running, new Promise<string>(resolve => setTimeout(() => resolve('no answer within 8 s'), 8_000))])
     const answeredMs = Date.now() - stoppedAt
+    if (process.platform === 'win32') process.env.SystemRoot = systemRoot
     out.push({ started, words, answeredMs })
     const pids = [...(existsSync(psPids) ? readFileSync(psPids, 'utf8').trim().split('\n').map(Number) : []), ...[hfPid, sleepPid].map(file => Number(readFileSync(file, 'utf8')))]
     for (const pid of pids) {
@@ -315,10 +325,9 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
       running = (step.caller === 'llmhost' ? pullIntoBank(recipe, folder, { signal: control.signal, token: 'hf_fixture_token_not_real', progress: () => {}, pollMs: 1000 }) : pullIntoBank(recipe, folder, { signal: control.signal, hashProgress: () => {}, progress: () => {} })).then(() => '', told)
     }
     const started = await until(() => existsSync(hfPid) && existsSync(sleepPid), 15_000)
-    const other = process.platform === 'win32' && step.op === 'twosession' ? until(() => !alive(Number(readFileSync(hfPid, 'utf8'))), 15_000).then(() => writeFileSync(join(partsOf(row), hfPart(row, 'bbbbbbbb')), 'other')) : undefined
     control.abort()
+    if (process.platform === 'win32' && step.op === 'twosession') writeFileSync(join(partsOf(row), hfPart(row, 'bbbbbbbb')), 'other')
     const words = await running
-    await other
     out.push({ started, words, parts: partNames(row) })
     for (const pid of [hfPid, sleepPid].map(file => Number(readFileSync(file, 'utf8')))) {
       try {
