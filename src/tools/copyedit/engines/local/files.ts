@@ -99,7 +99,7 @@ function copyeditFileState(row: CopyeditEngineRow, folder: string): CopyeditFile
   let changedAt: number
   try {
     const stat = lstatSync(join(directory, row.file))
-    if (!stat.isFile() || stat.size !== row.bytes) return 'absent'
+    if (!stat.isFile() || stat.size !== row.bytes) return 'unchecked'
     changedAt = stat.mtimeMs
   } catch (error) {
     if (isENOENT(error) || (error as NodeJS.ErrnoException).code === 'ENOTDIR') return 'absent'
@@ -144,6 +144,10 @@ export async function installCopyeditFile(row: CopyeditEngineRow, options: Copye
   if (place.state === 'ready') return
   const recipe = hostRecipeOf(row)
   if (place.state === 'unchecked') {
+    const path = copyeditFilePath(row, place.folder)
+    const stat = lstatSync(path)
+    const misplaced = stat.isSymbolicLink() ? 'a link, not a file' : !stat.isFile() ? 'not a file' : stat.size !== row.bytes ? `${stat.size.toLocaleString('en')} bytes, where the engine's file is ${row.bytes.toLocaleString('en')}` : undefined
+    if (misplaced !== undefined) throw new Error(`The file at ${path} is not the one Copyedit expects (${misplaced}): move it away, then pick the engine again to download it.`)
     try {
       await sealBank(recipe, place.folder, options.signal, options.progress)
     } catch (error) {

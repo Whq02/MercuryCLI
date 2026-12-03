@@ -23,6 +23,8 @@ const OTHER_SCRIPT = /(?!\p{Script=Latin})\p{L}/gu
 const LENGTH_FLOOR = 0.6
 const LENGTH_CEILING = 1.4
 const SHARED_RUN = 5
+const UNCHANGED = 0.9
+const UNRELATED = 0.4
 const OPENERS = new Set('a an the this that these those it its we you they he she i my our your their his her in on at by for from with without to of as and but or so if when while whether because every each all no not there here what why how who where which then now yes please thanks hi hello dear'.split(' '))
 const HONORIFICS = new Set('dr mr mrs ms prof'.split(' '))
 const SUBJECT_VERBS = new Set('is are was were has have had does did can will would lets helps makes gives keeps runs ships works turns takes ensures offers brings'.split(' '))
@@ -109,18 +111,33 @@ export function copyeditPutBack(text: string, kept: readonly string[]): string {
   return kept.length === 0 ? text : text.replace(HELD, (whole, at: string) => kept[Number(at) - 1] ?? whole)
 }
 
-export type CopyeditFault = 'missing' | 'lowered' | 'small start' | 'dash' | 'length' | 'praise' | 'we' | 'voice' | 'script'
+export type CopyeditFault = 'missing' | 'lowered' | 'small start' | 'dash' | 'length' | 'praise' | 'we' | 'voice' | 'script' | 'unchanged' | 'unrelated'
 
 const trimToken = (token: string): string => token.replace(/^[("'\[]+/, '').replace(/[)"'\].,;:!?]+$/, '')
 const wordsIn = (text: string): string[] => text.split(/\s+/).filter(Boolean)
+const plainWords = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []
 const runsOf = (text: string): Set<string> => {
-  const words = text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []
+  const words = plainWords(text)
   const runs = new Set<string>()
   for (let at = 0; at + SHARED_RUN <= words.length; at++) runs.add(words.slice(at, at + SHARED_RUN).join(' '))
   return runs
 }
 const otherScriptCount = (text: string): number => text.match(OTHER_SCRIPT)?.length ?? 0
 const sentenceStarts = (text: string): string[] => text.split(SENTENCES).map(sentence => sentence.replace(LEADING, '')).filter(Boolean).map(sentence => sentence.split(/\s/)[0]!)
+
+function copiedShare(draft: string, answer: string): number {
+  const runs = runsOf(answer)
+  if (runs.size === 0) return plainWords(answer).join(' ') === plainWords(draft).join(' ') ? 1 : 0
+  const own = runsOf(draft)
+  return [...runs].filter(run => own.has(run)).length / runs.size
+}
+
+function draftKept(draft: string, answer: string): number {
+  const content = new Set(plainWords(draft).filter(word => word.length >= 3 && !functionWord(word)))
+  if (content.size === 0) return 1
+  const said = new Set(plainWords(answer))
+  return [...content].filter(word => said.has(word)).length / content.size
+}
 
 function exactTokens(draft: string): string[] {
   const tokens = new Set<string>()
@@ -157,6 +174,8 @@ export function copyeditFaults(draft: string, answer: string, more: { examples?:
     if ([...runsOf(answer)].some(run => shown.has(run) && !own.has(run))) faults.add('voice')
   }
   if (otherScriptCount(draft) <= 3 && otherScriptCount(answer) > 3) faults.add('script')
+  if (copiedShare(draft, answer) >= UNCHANGED) faults.add('unchanged')
+  if (draftKept(draft, answer) < UNRELATED) faults.add('unrelated')
   return [...faults]
 }
 

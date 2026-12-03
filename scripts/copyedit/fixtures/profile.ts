@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -11,7 +11,7 @@ enableConfigs()
 const files = await import('../../../src/tools/copyedit/engines/local/files.ts')
 const { HUMANIZER_RECIPE } = await import('../../../src/tools/copyedit/engines/local/recipes.ts')
 type Row = import('../../../src/tools/copyedit/engine.ts').CopyeditEngineRow
-type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup'; row: string; in?: string; fail?: string; stop?: boolean }
+type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept'; row: string; in?: string; fail?: string; stop?: boolean }
 
 const made = (id: string, repo: string, file: string, recipe: Row['recipe']): Row & { data: Buffer } => {
   const data = Buffer.from(`GGUF fixture weights for ${id}`)
@@ -75,6 +75,21 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
     mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, step.op === 'place' ? row.data : Buffer.from(row.data.toString('latin1').toUpperCase(), 'latin1'))
     out.push(path)
+  }
+  if (step.op === 'short' || step.op === 'link') {
+    mkdirSync(dirname(path), { recursive: true })
+    if (step.op === 'short') writeFileSync(path, row.data.subarray(0, row.data.length - 3))
+    else {
+      const elsewhere = join(homedir(), 'elsewhere', row.file)
+      mkdirSync(dirname(elsewhere), { recursive: true })
+      writeFileSync(elsewhere, row.data)
+      symlinkSync(elsewhere, path)
+    }
+    out.push(path)
+  }
+  if (step.op === 'kept') {
+    const stat = lstatSync(path)
+    out.push({ link: stat.isSymbolicLink(), bytes: stat.isSymbolicLink() ? readFileSync(path).length : stat.size })
   }
   if (step.op === 'forge') {
     writeFileSync(join(folder, row.repo.replaceAll('/', '--'), 'SHA256SUMS'), `${row.sha256}  ${row.file}\n`)
