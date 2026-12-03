@@ -115,4 +115,15 @@ check('the weights are not repacked', cpuArgs.includes('--no-repack'), cpuArgs.j
 await session.closeCopyeditEngine()
 check('the engine is stopped at close', cpuHost.captured().some(row => row.stopped === true))
 
+section('a machine whose GPU cannot be read: the engine is left to place its layers')
+{
+  const unread = scriptedHost(proofHome, 'unread', [CLEAN])
+  session.__pinCopyeditForTest({ rows: [humanizer], host: { ...unread.io, bank, machine: { ramBytes: MAC_48.ramBytes, usableBytes: MAC_48.usableBytes } }, idleMs: 60_000 })
+  session.turnCopyeditOn(humanizer.id)
+  const answered = await call(DRAFT)
+  const args = unread.captured().find(row => row.started)?.started ?? []
+  check('it answers, with no layer count forced and no repack switch', answered.text === CLEAN && !args.includes('-ngl') && !args.includes('--no-repack'), args.join(' '))
+  await session.closeCopyeditEngine()
+}
+
 done('prove-copyedit-request')

@@ -64,16 +64,20 @@ can hold, and that takes no more than half of the machine's memory, so the
 rest stays free for your other work. In practice that is the Q3-QAT file on
 12 GB, Q4_K_M on 16 GB, Q6_K on 24 GB and Q8_0 from 32 GB.
 
-Two kinds of machine get no best fit, and the panel says why:
+Three kinds of machine get no best fit, and the panel says why:
 
 - **8 GB of memory.** The smallest engine fits but leaves too little beside
   it. The panel says how much it needs free and to close other apps first.
 - **No graphics processor that can hold an engine.** A rewrite runs on the
-  processor and is slow. On Windows this is read from the display adapters;
-  where Mercury cannot tell what graphics processor a machine has, it says
-  nothing about speed.
+  processor and is slow. On Windows this is read from the display adapters.
+- **A graphics processor Mercury cannot read.** On Linux with no answer from
+  `nvidia-smi`, on Windows when the adapters cannot be read or a card other
+  than NVIDIA reports the 4 GB ceiling of its adapter memory, the panel says
+  that Mercury cannot read this machine's graphics processor and that a
+  rewrite on the processor alone is slow. On a Mac the graphics processor
+  shares the memory, so the mark stands.
 
-On both the panel also names the paraphrase extension as the road for that
+On each of them the panel also names the paraphrase extension as the road for that
 machine and says how to enable it; that extension sends your text to Scribbr's
 site to rewrite it, so it is a separate choice. The rows stay pickable either
 way: the mark is a recommendation, never a refusal.
