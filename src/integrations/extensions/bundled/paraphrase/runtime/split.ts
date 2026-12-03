@@ -9,7 +9,11 @@ const ABBREVIATION = /(?:^|[\s(])(?:e\.g|i\.e|etc|vs|cf|Mr|Mrs|Ms|Dr|Prof|St|No|
 const SENTENCE_END = /[.!?…]+["'”’)\]]*(\s+)(?=[^\sa-z])|[。！？]+["'”’」』)\]]*(\s*)(?=\S)/gu
 const CLAUSE_BREAK = /([;:,]\s+|\s+[—–-]\s+)/
 
-export function wordCount(text: string): number {
+export function lettersAndDigits(text: string): string {
+  return text.normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase()
+}
+
+function wordCount(text: string): number {
   const trimmed = text.trim()
   return trimmed === '' ? 0 : trimmed.split(/\s+/).length
 }

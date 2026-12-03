@@ -8,7 +8,8 @@ import type { HandoverStateV1 } from '../control/handover.js'
 import { handoverRoadOf } from '../control/handover.js'
 import { isProcessAlive } from '../control/ownerWatch.js'
 import type { TaskRoster } from '../roster/roster.js'
-import { requestSessionFacts, rewindSession, relayCredentialChange } from '../session-seat/sessionSeat.js'
+import { requestSessionFacts, rewindSession, relayToLongLivedRunners } from '../session-seat/sessionSeat.js'
+import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import { composeSignInView } from '../session-seat/signInView.js'
 import type { WarmRunnerDeps } from '../runner-link/warmRunner.js'
 import { ensureWarmRunner, warmRunnerCount } from '../runner-link/warmRunner.js'
@@ -119,11 +120,17 @@ export function controlServerDeps(state: DaemonRunState, { roster, handover, han
     signIns: opts => {
       const view = composeSignInView(opts)
       if (opts?.refresh === true && state.roster !== null) {
-        const told = relayCredentialChange(state.roster)
+        const told = relayToLongLivedRunners(state.roster, SESSION_VERBS.credentialsChanged.runner.name)
         for (const short of told) requestSessionFacts(short, state.roster, { immediate: true })
         if (told.length > 0) logForDebugging(`[daemon] a credential moved in the screen: told ${told.length} runner(s) to read the account again — ${told.join(', ')}`)
       }
       return view
+    },
+    extensionsChanged: () => {
+      if (state.roster === null) return 0
+      const told = relayToLongLivedRunners(state.roster, SESSION_VERBS.extensionsChanged.runner.name)
+      if (told.length > 0) logForDebugging(`[daemon] extensions were reloaded in the screen: told ${told.length} runner(s) to reload theirs — ${told.join(', ')}`)
+      return told.length
     },
     restartWhenIdle: by => restartWhenIdle(state, restartNeeds, by),
     processSweep: request => processSweep(state, { liveWorkers, requestShutdown: signal => requestShutdown(signal), bootStartInstant }, request),

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { afterBootFace } from '../lib/bootFace.ts'
 import { posixPtyDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
-import { startFixtureApi } from '../lib/fixtureApi.ts'
+import { countTokensFixtureFigure, startFixtureApi } from '../lib/fixtureApi.ts'
 
 const driver = posixPtyDriverOrSkip('paraphrase-drive')
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -21,11 +21,15 @@ if (!existsSync(dist) || !nodeBin) {
 
 const COLS = 120
 const ROWS = 40
-const PROSE = 'Polish this line: the drive asks first.'
+const FIRST = 'Polish this line: the drive asks first.'
+const SECOND = 'Polish the second line.'
+const OFF_PROMPT = 'Say hello.'
+const FIX = 'after a reload the screen reads its commands again (onExtensionsReloaded in src/screen/chat/useChatTools.ts) and pokes the daemon (armDaemonExtensionsPoke in src/daemon/control/ownedDaemon.ts), which sends extensions/changed to each runner (relayToLongLivedRunners in src/daemon/session-seat/door.ts); the runner reloads on fresh settings (reloadSessionExtensions in src/daemon/runner/mcpArms.ts)'
+const LATCH_FIX = 'when a reload changes the base tools, reloadSessionExtensions in src/daemon/runner/mcpArms.ts clears the roster latches (clearToolRosterLatches in src/models/roads/toolEconomy.ts) and declares the prefix change; a latch left standing keeps the tools'
 let failures = 0
-const check = (label: string, ok: boolean, detail = ''): void => {
+const check = (label: string, ok: boolean, detail = '', fix = FIX): void => {
   if (!ok) failures++
-  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail}`}`)
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail} — to fix: ${fix}`}`)
 }
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'paraphrase-drive-')))
@@ -37,6 +41,9 @@ mkdirSync(daemonDir, { recursive: true })
 seedFirstRun(home, [cwd])
 const fixture = await startFixtureApi([
   { kind: 'tool_use', name: 'Paraphrase', input: { text: 'The drive asks before any text leaves.' }, whenModel: 'opus' },
+  { kind: 'text', text: 'Left as it was.', whenModel: 'opus' },
+  { kind: 'text', text: 'Second session answered.', whenModel: 'opus' },
+  { kind: 'text', text: 'Hello from the fixture.', whenModel: 'opus' },
 ])
 const env: NodeJS.ProcessEnv = {
   HOME: home,
@@ -66,31 +73,7 @@ const env: NodeJS.ProcessEnv = {
   BROWSER: '/usr/bin/true',
 }
 
-async function launch(name: string, sends: string[]): Promise<{ screen: string; sent: string[] }> {
-  const log = join(scratch, `${name}.jsonl`)
-  let said = ''
-  await new Promise<void>(done => {
-    const child = spawn(
-      driver.python,
-      [join(ROOT, 'scripts', 'streaming', 'ptydrive.py'), '--cols', String(COLS), '--rows', String(ROWS), '--seconds', String(Math.ceil(vshotBudgetMs(30_000) / 1000)), '--out', log, ...sends.flatMap(send => ['--send', send]), '--', nodeBin!, dist, '--model', 'claude-opus-4-8'],
-      { cwd, env },
-    )
-    child.stdout.on('data', chunk => (said += chunk))
-    child.stderr.on('data', chunk => (said += chunk))
-    child.on('close', () => done())
-  })
-  const grab = spawnSync(driver.python, [join(ROOT, 'scripts', 'streaming', 'screengrab.py'), log, String(COLS), String(ROWS), '-1'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
-  if (grab.stdout.trim() === '') {
-    console.error(`the ${name} launch left no screen to read (screengrab: ${grab.stderr.slice(-800)}; ptydrive: ${said.slice(-800)}); the driver is scripts/streaming/ptydrive.py`)
-    process.exit(1)
-  }
-  const screen = (JSON.parse(grab.stdout) as { screens: { rows: string[] }[] }).screens.at(-1)!.rows.map(row => row.trimEnd()).join('\n')
-  const sent = readFileSync(log, 'utf8').split('\n').filter(line => line.includes('"after"')).map(line => (JSON.parse(line) as { after: string }).after)
-  return { screen, sent }
-}
-
-console.log(`paraphrase drive — bundle ${dist}`)
-const toggle = await launch('toggle', [
+const sends = [
   afterBootFace(900, '\\r'),
   'after:Type a prompt:800:/paraphrase',
   'after:/paraphrase:600:\\r',
@@ -100,32 +83,89 @@ const toggle = await launch('toggle', [
   'after:~space off · esc back:900:\\x1b',
   'after:~r reload · f filter · esc close:900:r',
   'after:~extensions. 4 on · 0 partial:900:\\x1b',
-])
-check('off, which is the default: /paraphrase answers as an unknown command', toggle.screen.includes('Unknown command: /paraphrase'), toggle.screen)
-check(
-  '/extensions paraphrase, space and r turn it on: the board reloads with paraphrase among 4 on',
-  toggle.sent.includes('~extensions. 4 on · 0 partial'),
-  JSON.stringify(toggle.sent),
-)
-
-const asked = await launch('ask', [
-  afterBootFace(900, '\\r'),
-  `after:Type a prompt:800:/paraphrase ${PROSE}`,
+  `after:~extensions. 4 on · 0 partial:3200:/paraphrase ${FIRST}`,
   'after:~/paraphrase Polish this line:700:\\r',
-])
+  'after:~Do you want to proceed:1500:\\x1b',
+  'after:Left as it was:1200:\\x1b[1;2D',
+  'after:Left as it was:4200:n',
+  `after:Left as it was:9000:/paraphrase ${SECOND}`,
+  'after:~/paraphrase Polish the second line:700:\\r',
+  'after:Second session answered:1200:/extensions paraphrase',
+  'after:Second session answered:1900:\\r',
+  'after:Second session answered:4200: ',
+  'after:Second session answered:5700:\\x1b',
+  'after:Second session answered:7200:r',
+  'after:Second session answered:9200:\\x1b',
+  `after:Second session answered:11500:${OFF_PROMPT}`,
+  'after:~Say hello:700:\\r',
+  'after:Hello from the fixture:1200:/paraphrase',
+  'after:Hello from the fixture:1900:\\r',
+]
+const log = join(scratch, 'session.jsonl')
+let said = ''
+await new Promise<void>(done => {
+  const child = spawn(
+    driver.python,
+    [join(ROOT, 'scripts', 'streaming', 'ptydrive.py'), '--cols', String(COLS), '--rows', String(ROWS), '--seconds', String(Math.ceil(vshotBudgetMs(75_000) / 1000)), '--out', log, ...sends.flatMap(send => ['--send', send]), '--', nodeBin, dist, '--model', 'claude-opus-4-8'],
+    { cwd, env },
+  )
+  child.stdout.on('data', chunk => (said += chunk))
+  child.stderr.on('data', chunk => (said += chunk))
+  child.on('close', () => done())
+})
 await fixture.close()
-const request = fixture.messageRequests().find(row => JSON.stringify(row.body).includes(PROSE))
-const body = (request?.body ?? {}) as { tools?: Array<{ name?: string }> }
-const offered = (body.tools ?? []).map(tool => tool.name)
-check('in the next session /paraphrase is a command: its prompt reached the model with the skill', request !== undefined && JSON.stringify(body).includes('User-facing prose only'), `${fixture.messageRequests().length} model requests`)
-check('that request offers the model both tools, Paraphrase and ParaphraseStatus', offered.includes('Paraphrase') && offered.includes('ParaphraseStatus'), JSON.stringify(offered))
-console.log(asked.screen.split('\n').filter(row => row.trim() !== '').join('\n'))
-const flat = asked.screen.replace(/[│╭╮╰╯─]/g, ' ').replace(/\s+/g, ' ')
+
+const records = readFileSync(log, 'utf8').split('\n').filter(line => line.trim() !== '').map(line => JSON.parse(line) as { ts?: number; sent?: number; after?: string })
+const t0 = records.find(record => record.ts !== undefined)?.ts ?? 0
+const sentAt = (needle: string): number | undefined => records.find(record => record.after === needle)?.sent
+const askAnswered = sentAt('~Do you want to proceed')
+const stops = [askAnswered === undefined ? -1 : askAnswered - t0 - 80, -1]
+const grab = spawnSync(driver.python, [join(ROOT, 'scripts', 'streaming', 'screengrab.py'), log, String(COLS), String(ROWS), ...stops.map(String)], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+if (grab.stdout.trim() === '') {
+  console.error(`the launch left no screen to read (screengrab: ${grab.stderr.slice(-800)}; ptydrive: ${said.slice(-800)}); the driver is scripts/streaming/ptydrive.py`)
+  process.exit(1)
+}
+const screens = (JSON.parse(grab.stdout) as { screens: { rows: string[] }[] }).screens.map(screen => screen.rows.map(row => row.trimEnd()).join('\n'))
+const askScreen = screens[0] ?? ''
+const lastScreen = screens.at(-1) ?? ''
+const flat = (screen: string): string => screen.replace(/[│╭╮╰╯─]/g, ' ').replace(/\s+/g, ' ')
+const requestWith = (words: string): { tools?: Array<{ name?: string }> } | undefined =>
+  fixture.messageRequests().find(row => JSON.stringify(row.body).includes(words))?.body as { tools?: Array<{ name?: string }> } | undefined
+const offered = (body: { tools?: Array<{ name?: string }> } | undefined): string[] => (body?.tools ?? []).map(tool => tool.name ?? '')
+
+console.log(`paraphrase drive — bundle ${dist}`)
+check('off, which is the default: /paraphrase answers as an unknown command', sentAt('Unknown command') !== undefined, `the sends that fired: ${JSON.stringify(records.filter(record => record.sent !== undefined).map(record => record.after))}`)
+check('/extensions paraphrase, space and r turn it on: the board reloads with paraphrase among 4 on', sentAt('~extensions. 4 on · 0 partial') !== undefined)
+const first = requestWith(FIRST)
 check(
-  "the ask on screen names the tool and says the text is sent to scribbr.co.uk, whose tool runs on QuillBot",
-  flat.includes('Paraphrase') && flat.includes('the text is sent to scribbr.co.uk, whose tool runs on QuillBot'),
-  asked.screen,
+  'in the same session, /paraphrase reaches the model with its skill, and the request offers both tools',
+  first !== undefined && JSON.stringify(first).includes('User-facing prose only') && offered(first).includes('Paraphrase') && offered(first).includes('ParaphraseStatus'),
+  first === undefined ? `no request carried "${FIRST}" (${fixture.messageRequests().length} model requests)` : JSON.stringify(offered(first)),
 )
+console.log(askScreen.split('\n').filter(row => row.trim() !== '').join('\n'))
+check(
+  'the ask on screen names the tool and says the text is sent to scribbr.co.uk, whose tool runs on QuillBot',
+  flat(askScreen).includes('Paraphrase') && flat(askScreen).includes('the text is sent to scribbr.co.uk, whose tool runs on QuillBot'),
+  'the ask was not on screen before its answer',
+)
+const second = requestWith(SECOND)
+check(
+  'a new session in the same launch, on a runner warmed before the switch, has /paraphrase and both tools',
+  second !== undefined && JSON.stringify(second).includes('User-facing prose only') && offered(second).includes('Paraphrase') && offered(second).includes('ParaphraseStatus'),
+  second === undefined ? `no request carried "${SECOND}"` : JSON.stringify(offered(second)),
+)
+const offTurn = requestWith(OFF_PROMPT)
+check(
+  'switched off in that session, its next request offers neither tool',
+  offTurn !== undefined && !offered(offTurn).includes('Paraphrase') && !offered(offTurn).includes('ParaphraseStatus'),
+  offTurn === undefined ? `no request carried "${OFF_PROMPT}"` : JSON.stringify(offered(offTurn)),
+  LATCH_FIX,
+)
+check('and /paraphrase is an unknown command again in that session', offTurn !== undefined && flat(lastScreen).includes('Unknown command: /paraphrase'), lastScreen)
+const prefixOf = (body: unknown): string => JSON.stringify({ system: (body as { system?: unknown }).system, tools: (body as { tools?: unknown }).tools })
+if (second !== undefined && offTurn !== undefined) {
+  console.log(`  note: the switch moves the prefix every request opens with (system and tools) from ${countTokensFixtureFigure(prefixOf(second))} to ${countTokensFixtureFigure(prefixOf(offTurn))} tokens at four bytes a token; the next request cannot reuse the prefix the session sent before it`)
+}
 
 process.env.MERCURY_CONFIG_DIR = home
 process.env.MERCURY_DAEMON_DIR = daemonDir

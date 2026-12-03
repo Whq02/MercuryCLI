@@ -39,6 +39,7 @@ import { logError } from '../../platform/logs/errorLog.js'
 import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { registerMcpListChanged } from './boot/watchLiveMcp.js'
+import { reloadSessionExtensions } from './mcpArms.js'
 
 const DEFAULT_HEADLESS_IDLE_MINUTES = 20
 
@@ -348,6 +349,10 @@ export async function runTurn(command: QueuedCommand, batch: QueuedCommand[], on
         landSpawnSwitch(toggle.kind, toggle.on)
         io.outbound.enqueue({ method: SESSION_VERBS.sessionApplied.runner.name, params: { request_id: toggle.requestId, verb: 'set_spawn_switch', switch: toggle.kind, on: toggle.on } })
       }
+    }
+    if (live.extensionsReloadAtTurnEnd) {
+      live.extensionsReloadAtTurnEnd = false
+      await reloadSessionExtensions(ports)
     }
     if (live.deferredAdvisorQuiet.length > 0) {
       const quiets = live.deferredAdvisorQuiet

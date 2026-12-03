@@ -206,7 +206,7 @@ try {
   })
   landAnthropicSignIn(Date.now() + 3_600_000)
   await Promise.resolve()
-  check('the sign-in landing pokes the daemon (signIns with refresh) through the ledger epoch', pokes.length === 1 && pokes[0]?.op === 'signIns' && pokes[0]?.refresh === true, `${JSON.stringify(pokes)} (a sign-in must poke the daemon once with signIns refresh: see armDaemonSignInPoke and pokeDaemonSignIns in src/daemon/control/ownedDaemon.ts and the sign-in ledger epoch in src/models/sign-in/account-ledger/signInLedger.ts)`)
+  check('the sign-in landing pokes the daemon (signIns with refresh) through the ledger epoch', pokes.length === 1 && pokes[0]?.op === 'signIns' && pokes[0]?.refresh === true, `${JSON.stringify(pokes)} (a sign-in must poke the daemon once with signIns refresh: see armDaemonSignInPoke and pokeDaemon in src/daemon/control/ownedDaemon.ts and the sign-in ledger epoch in src/models/sign-in/account-ledger/signInLedger.ts)`)
   clientModel = screenBirthModel()
   check('the client now computes a Claude birth model (the screen would send it)', clientModel !== undefined && /claude/.test(clientModel ?? ''), `${String(clientModel)} (screenBirthModel in src/daemon/switchboard/bootBirthFacts.ts must return a Claude model once the Anthropic sign-in is stored)`)
   console.log(`  the screen's birth model after the sign-in: ${clientModel}`)

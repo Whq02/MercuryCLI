@@ -18,6 +18,7 @@ import { stampSpawnReceipt } from '../../platform/substrate/envStamps.js'
 import type { Socket } from 'node:net'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
+import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import { supportsGracefulSigterm } from '../../platform/host-os/processes.js'
 
 const OWNER_PIPE_STDIO_INDEX = 3
@@ -208,16 +209,17 @@ export async function restartOwnedDaemonForFreshSignin(opts?: {
   return 'asked'
 }
 
-function pokeDaemonSignIns(opts?: {
-  rpc?: (req: { op: 'signIns'; refresh: true }, o: { timeoutMs: number }) => Promise<unknown>
-}): Promise<void> {
+type DaemonPoke = { op: 'signIns'; refresh: true } | { op: typeof SESSION_VERBS.extensionsChanged.daemon.op }
+type PokeRoad = { rpc?: (req: DaemonPoke, o: { timeoutMs: number }) => Promise<unknown> }
+
+function pokeDaemon(req: DaemonPoke, opts?: PokeRoad): Promise<void> {
   const rpc =
     opts?.rpc ??
-    (async (req, o) => {
+    (async (asked, o) => {
       const { daemonControlRpc } = await import('./controlSocket.js')
-      return daemonControlRpc(req, o)
+      return daemonControlRpc(asked, o)
     })
-  return rpc({ op: 'signIns', refresh: true }, { timeoutMs: 3000 }).then(
+  return rpc(req, { timeoutMs: 3000 }).then(
     () => undefined,
     passedOverAs(undefined),
   )
@@ -225,12 +227,24 @@ function pokeDaemonSignIns(opts?: {
 
 let signInPokeArmed = false
 
-export function armDaemonSignInPoke(opts?: Parameters<typeof pokeDaemonSignIns>[0]): void {
+export function armDaemonSignInPoke(opts?: PokeRoad): void {
   if (signInPokeArmed) return
   signInPokeArmed = true
   subscribeSignInEpoch(() => {
-    void pokeDaemonSignIns(opts)
+    void pokeDaemon({ op: 'signIns', refresh: true }, opts)
   })
+}
+
+let extensionsPokeArmed = false
+
+export function armDaemonExtensionsPoke(opts?: PokeRoad): void {
+  if (extensionsPokeArmed) return
+  extensionsPokeArmed = true
+  void import('../../integrations/extensions/boot.js').then(boot => {
+    boot.onExtensionsReloaded(() => {
+      void pokeDaemon({ op: SESSION_VERBS.extensionsChanged.daemon.op }, opts)
+    })
+  }, passedOver)
 }
 
 

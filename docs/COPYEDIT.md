@@ -101,8 +101,9 @@ piece of prose as `text`. It is told to:
 - correct anything that is off the way it would correct a user's draft, with
   the smallest change, keeping the engine's wording, and never rewrite it in
   its own voice;
-- tell you what the tool said when it answers with an error, and not rewrite
-  the prose itself.
+- tell you what the tool said when it answers with an error or returns the
+  piece as written, keep the piece as written, and not rewrite the prose
+  itself.
 
 The result is the engine's prose and, beside it, one line for the model to
 check. It lists the names, numbers and links the check read in the draft and
@@ -129,6 +130,12 @@ returned; a try that fails a check is never handed back. A try fails when:
   instance;
 - it says "we", "us" or "our" where the draft does not;
 - a draft in the Latin alphabet comes back in another alphabet;
+- it is the draft handed back unchanged: nine in ten of its runs of five words
+  are the draft's;
+- it holds too little of the draft to be a rewrite of it, such as the
+  instruction written back, an example or text about something else: fewer
+  than four in ten of the draft's words of three letters or more, other than
+  words like "the" or "with";
 - with a voice, it shares a run of five words with the voice's examples that
   the draft does not have.
 
@@ -180,7 +187,9 @@ with no Bank yet it creates `~/mercury-model-bank` when you accept a download.
 A file you place yourself is adopted, never fetched again: put it at
 `<Bank>/jialinyyzz--humanizer/<file>` and press Enter on its row. Mercury
 hashes it once against the pinned digest and writes `SHA256SUMS` beside it. A
-file with another digest is refused and left untouched.
+file with another digest is refused and left untouched, and so is a link or a
+file of another size at that path, before any hashing; nothing is downloaded
+over it.
 
 A profile uses a file without hashing it only after that profile has hashed it
 itself, and only while the file has not changed since. A file another profile
@@ -191,8 +200,12 @@ A download uses the Bank's Hugging Face downloader, which needs Python 3: it
 installs the `huggingface_hub` package from PyPI into Mercury's own folder
 `~/.local/share/mercury-host/hf` and runs its `hf download`, pinned to the
 repository revision and the one file. The repository is public, so Mercury
-hands the download none of the Hugging Face sign-ins it stores. An interrupted
-download is removed, and the next pick starts it again.
+hands the download none of the Hugging Face sign-ins it stores, and runs it with
+Hugging Face's implicit token off, so a token in your shell or in `hf`'s own
+login is not sent either. Escape stops the download and every process it
+started. The part it leaves is removed at a later pick once nothing has written
+it for a minute, so a download still running in another window keeps its part,
+and the room on the disk is measured after that.
 
 Copyedit never changes which folder is your Bank. When that folder is on a
 drive that is not connected, the question before a download says so and names
