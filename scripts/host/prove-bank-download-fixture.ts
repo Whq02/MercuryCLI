@@ -52,6 +52,7 @@ for (const windows of [false, true]) {
     assert.throws(() => bankDownloadWords('powershell.exe', argsFor(script.replace("'fixture/download'", '$model'))))
     assert.throws(() => bankDownloadWords('powershell.exe', argsFor(script + 'unexpected\n')))
     assert.throws(() => bankDownloadWords('powershell.exe', argsFor(script.replace('python -I -m venv ', 'python -m venv '))))
+    assert.throws(() => bankDownloadWords('powershell.exe', argsFor(script.replace('if ($LASTEXITCODE -ne 0) { throw "python -m venv failed" }\n', ''))), Error, 'bankDownloadWords accepts a Windows download script that goes on to pip.exe after a failed python -I -m venv; check bankDownloadScript in src/models/hosting/bank.ts')
   }
   checks++
   console.log('PASS ' + (windows ? 'PowerShell UTF-16LE venv + hf.exe' : 'POSIX shell venv + hf') + ' download keeps the revision, every file, quoted destination and environment-only token')

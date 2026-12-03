@@ -25,6 +25,21 @@ const tunnels = new Map<string, ReturnType<HostRunner['tunnel']>>()
 const children = new Set<ChildProcess>()
 const EXIT_OUTPUT_GRACE_MS = 2000
 const TREE_END_WAIT_MS = 2000
+const XML_CHARACTERS: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" }
+function powershellErrorWords(output: string): string {
+  return output.replace(/#< CLIXML\r?\n?(<Objs\b[\s\S]*?<\/Objs>)/g, (_block, objs: string) => {
+    const lines = [...objs.matchAll(/<S S="Error">([\s\S]*?)<\/S>/g)].map(match => match[1]!.replace(/&(lt|gt|amp|quot|apos);/g, (_entity, name: string) => XML_CHARACTERS[name]!).replace(/_x([0-9A-Fa-f]{4})_/g, (_escape, hex: string) => String.fromCharCode(parseInt(hex, 16))).replace(/\r?\n$/, ''))
+    const said: string[] = []
+    let record = ''
+    for (const line of [...lines, '']) {
+      if (line.trim() === '') {
+        if (record.trim() !== '') said.push(record.trim())
+        record = ''
+      } else if (!/^\s|^\+|^At .+ char:\d+$/.test(line)) record += line
+    }
+    return said.length > 0 ? '\n' + said.join('\n') : ''
+  })
+}
 process.once('exit', () => { for (const child of children) child.kill() })
 export const hostRunner: HostRunner = {
   run(command, args, signal, timeoutMs = 30_000, env, onStop) {
@@ -37,10 +52,10 @@ export const hostRunner: HostRunner = {
       let stopping = false
       const grace = new AbortController()
       const finish = (error?: Error): void => { if (settled) return; settled = true; stopTimeout(timer); grace.abort(); signal.removeEventListener('abort', abort); children.delete(child); if (error) reject(error); else resolve(output) }
-      const ended = (code: number | null): void => { if (!stopping) finish(code === 0 ? undefined : new Error(command + ' exited ' + code + '. ' + output.slice(-2000))) }
+      const ended = (code: number | null): void => { if (!stopping) finish(code === 0 ? undefined : new Error(command + ' exited ' + code + '. ' + powershellErrorWords(output).slice(-2000))) }
       const stop = (reason: Error): void => { if (stopping) return; stopping = true; onStop?.(); void withDeadline(child.exitCode === null && child.signalCode === null ? endProcessTree(child, 'SIGTERM').catch(passedOver) : Promise.resolve(), TREE_END_WAIT_MS, () => undefined, { unref: true }).then(() => finish(reason)) }
       const abort = (): void => stop(new Error('Stopped'))
-      const timer = startTimeout(() => stop(new Error(command + ' timed out. ' + output.slice(-2000))), timeoutMs)
+      const timer = startTimeout(() => stop(new Error(command + ' timed out. ' + powershellErrorWords(output).slice(-2000))), timeoutMs)
       signal.addEventListener('abort', abort, { once: true })
       child.stdout.on('data', data => { output = (output + String(data)).slice(-12000) })
       child.stderr.on('data', data => { output = (output + String(data)).slice(-12000) })

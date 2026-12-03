@@ -192,6 +192,16 @@ const cut = offline[0] as Installed
 check('with no connection the sentence carries the reason and says the pick resumes it', cut.ok === false && oneSentence(cut.words ?? '') && /ConnectError/.test(cut.words ?? '') && /again/.test(cut.words ?? ''), cut.words)
 check('the file is still not there', (offline[1] as Place).state === 'absent', JSON.stringify(offline[1]))
 
+section('a Windows download whose script fails says the script\'s own words, and a failed venv stops it before pip')
+if (process.platform !== 'win32') console.log('  [SKIP] the download script is PowerShell only on Windows')
+else {
+  type Failed = { words: string; ran: string[]; state: string }
+  const pipFailed = inProfile('profile-pip-fails', [{ op: 'pipfail', row: 'e' }], join(proofHome, 'home-pip-fails'))[0] as Failed
+  check('when pip fails, the sentence carries the script\'s own words and no PowerShell error record', pipFailed.words.includes('(pip install failed)') && !pipFailed.words.includes('<Objs') && !pipFailed.words.includes('CLIXML'), `${pipFailed.words} — PowerShell's error record is read in hostRunner.run, src/models/hosting/ssh.ts`)
+  const venvFailed = inProfile('profile-venv-fails', [{ op: 'venvfail', row: 'e' }], join(proofHome, 'home-venv-fails'))[0] as Failed
+  check('when python -I -m venv fails, the script stops there: pip never starts, and the sentence says the venv failed', venvFailed.ran.includes('python') && !venvFailed.ran.includes('pip') && venvFailed.words.includes('python -m venv failed'), `${JSON.stringify(venvFailed)} — the Windows script is bankDownloadScript in src/models/hosting/bank.ts`)
+}
+
 section('the Bank\'s drive is not connected: a download goes to the home folder and the Bank is not re-pointed')
 const unplugged = join(home, 'unplugged', 'mercury-model-bank')
 const away = inProfile('profile-5', [{ op: 'remember', row: 'e', in: join('unplugged', 'mercury-model-bank') }, { op: 'disconnected', row: 'e' }, { op: 'where', row: 'e' }, { op: 'install', row: 'e' }, { op: 'registry', row: 'e' }, { op: 'where', row: 'e' }])

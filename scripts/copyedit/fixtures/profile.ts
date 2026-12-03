@@ -16,7 +16,7 @@ const { bytesWords } = await import('../../../src/models/hosting/bank.ts')
 const { hostRunner } = await import('../../../src/models/hosting/ssh.ts')
 const { HUMANIZER_RECIPE } = await import('../../../src/tools/copyedit/engines/local/recipes.ts')
 type Row = import('../../../src/tools/copyedit/engine.ts').CopyeditEngineRow
-type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept' | 'realinstall' | 'realstop' | 'realdeadline' | 'reused' | 'hungstop' | 'pullstop' | 'twosession' | 'room' | 'llmhost' | 'aged' | 'counted' | 'planted'; row: string; caller?: string; in?: string; fail?: string; stop?: boolean; python?: string }
+type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept' | 'realinstall' | 'realstop' | 'realdeadline' | 'reused' | 'hungstop' | 'pullstop' | 'twosession' | 'room' | 'llmhost' | 'aged' | 'counted' | 'planted' | 'pipfail' | 'venvfail'; row: string; caller?: string; in?: string; fail?: string; stop?: boolean; python?: string }
 
 const made = (id: string, repo: string, file: string, recipe: Row['recipe']): Row & { data: Buffer } => {
   const data = Buffer.from(`GGUF fixture weights for ${id}`)
@@ -103,6 +103,10 @@ const STAND_IN = [
   '    string self = Process.GetCurrentProcess().MainModule.FileName;',
   '    if (args.Length == 1 && args[0] == "--hold") { Thread.Sleep(30000); return 0; }',
   '    if (Path.GetFileNameWithoutExtension(self).Equals("taskkill", StringComparison.OrdinalIgnoreCase)) { File.AppendAllText(File.ReadAllText(Path.Combine(Path.GetDirectoryName(self), "taskkill.plan")), Process.GetCurrentProcess().Id + "\\n"); Thread.Sleep(20000); return 0; }',
+  '    string ran = Path.Combine(Path.GetDirectoryName(self), "ran.log");',
+  '    if (File.Exists(ran)) File.AppendAllText(ran, Path.GetFileNameWithoutExtension(self).ToLowerInvariant() + "\\n");',
+  '    string exitCode = Path.Combine(Path.GetDirectoryName(self), Path.GetFileNameWithoutExtension(self) + ".exit");',
+  '    if (File.Exists(exitCode)) return int.Parse(File.ReadAllText(exitCode).Trim());',
   '    if (!Path.GetFileNameWithoutExtension(self).Equals("hf", StringComparison.OrdinalIgnoreCase)) return 0;',
   '    string[] plan = File.ReadAllLines(Path.Combine(Path.GetDirectoryName(self), "hf.plan"));',
   '    string dir = After(args, "--local-dir");',
@@ -432,6 +436,22 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
       words = error instanceof Error ? error.message : String(error)
     }
     out.push({ ran: readdirSync(marks).sort(), made: existsSync(join(homedir(), '.local', 'share', 'mercury-host', 'hf', 'pyvenv.cfg')), words: words.slice(-400) })
+  }
+  if (step.op === 'pipfail' || step.op === 'venvfail') {
+    const record = join(homedir(), 'hf-child-env.txt')
+    const data = join(homedir(), 'stand-in-data')
+    writeFileSync(data, row.data)
+    windowsStandIns(['install', record, data])
+    const logs = [join(homedir(), 'stand-in-bin'), join(homedir(), '.local', 'share', 'mercury-host', 'hf', 'Scripts')].map(dir => join(dir, 'ran.log'))
+    for (const log of logs) writeFileSync(log, '')
+    writeFileSync(step.op === 'pipfail' ? join(dirname(logs[1]!), 'pip.exit') : join(dirname(logs[0]!), 'python.exit'), '1')
+    let words = ''
+    try {
+      await files.installCopyeditFile(row, { signal: new AbortController().signal })
+    } catch (error) {
+      words = error instanceof Error ? error.message : String(error)
+    }
+    out.push({ words, ran: logs.flatMap(log => readFileSync(log, 'utf8').split(/\r?\n/).filter(Boolean)), state: files.locateCopyeditFile(row).state })
   }
   if (step.op === 'parts') out.push(partNames(row))
   if (step.op === 'install') {
