@@ -37,6 +37,7 @@ computer	5	deep,unseen
 computer-drives	11	bundle,unseen
 consistency-census	5	bundle,deep,unseen
 context	7	deep,unseen
+copyedit-drives	3	bundle,future
 core-runtime	13	deep,lazy,unseen
 core-runtime-drives	13	bundle,future,unseen
 crew	53	bundle,deep,future,lazy,unseen
