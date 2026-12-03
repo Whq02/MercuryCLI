@@ -8,6 +8,7 @@ import { join } from 'node:path'
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
 delete process.env.MERCURY_EFFORT_LEVEL
 
+writeFileSync(join(proofHome, 'settings.json'), JSON.stringify({ credentials: { googleSignInAtOwnRisk: true } }))
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
 
