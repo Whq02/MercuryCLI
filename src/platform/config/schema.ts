@@ -214,6 +214,7 @@ type ModelChoices = {
     compaction?: boolean
   }
   copyeditEngine?: string
+  copyeditVoice?: string
   jev?: {
     enabled?: boolean
     subagents?: boolean

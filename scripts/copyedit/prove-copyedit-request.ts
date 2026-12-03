@@ -1,13 +1,14 @@
 #!/usr/bin/env bun
 import { proofHome } from '../lib/hermetic.ts'
 import { createHash } from 'node:crypto'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DRAFT, MAC_48, dispatch, engineSide, fixtureRow, placeInBank, reporter, scriptedHost } from './fixtures/world.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
 const { check, section, done } = reporter('change the recipe in src/tools/copyedit/engines/local/recipes.ts, the host in src/tools/copyedit/engines/local/host.ts or the result in src/tools/copyedit/CopyeditTool.ts')
-const { enableConfigs } = await import('../../src/platform/settings/config.ts')
+const { enableConfigs, saveGlobalConfig } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
 const session = await import('../../src/tools/copyedit/session.ts')
 const { CopyeditTool } = await import('../../src/tools/copyedit/CopyeditTool.ts')
@@ -193,6 +194,71 @@ section('a machine whose GPU cannot be read: the engine is left to place its lay
   const args = unread.captured().find(row => row.started)?.started ?? []
   check('it answers, with no layer count forced and no repack switch', answered.text === CLEAN && !args.includes('-ngl') && !args.includes('--no-repack'), args.join(' '))
   await session.closeCopyeditEngine()
+}
+
+section('with a voice: the worked examples go before the piece, at temperature 0.6, with stop strings')
+const INSTRUCTION = String(HUMANIZER_RECIPE.body('XXXX', 1).prompt).split('\n\nXXXX')[0]!
+const VOICE = [
+  { bland: 'The application provides a comprehensive set of features for its users.', words: 'It does a lot, and it does it well enough.' },
+  { bland: 'Users are able to configure the settings according to their preferences.', words: 'Change the settings to suit yourself.' },
+]
+const voiceFile = join(proofHome, 'voice.json')
+writeFileSync(voiceFile, JSON.stringify({ pairs: VOICE.map(pair => ({ bland: pair.bland, words: pair.words })) }))
+saveGlobalConfig(current => ({ ...current, copyeditVoice: voiceFile }))
+{
+  const voiced = scriptedHost(proofHome, 'voiced', [engineSide(DRAFT, CLEAN)])
+  session.__pinCopyeditForTest({ rows: [humanizer], host: { ...voiced.io, bank, machine: MAC_48 }, idleMs: 60_000 })
+  session.turnCopyeditOn(humanizer.id)
+  const answered = await call(DRAFT)
+  const sent = voiced.captured().find(row => row.path === '/completion')?.body ?? {}
+  const prompt = String(sent.prompt ?? '')
+  const shots = VOICE.map(pair => `${INSTRUCTION}\n\n${pair.bland}\n\n### Rewritten:\n\n${pair.words}\n\n\n`).join('')
+  check('each example is the instruction, its bland version, the separator, the person\'s words and three newlines, and then come the instruction, the piece and the separator', prompt === `${shots}${INSTRUCTION}\n\n${HELD_DRAFT}\n\n### Rewritten:\n\n`, prompt.slice(0, 400))
+  check('temperature 0.6, the card\'s top_p and the rest, and n_predict as without a voice', sent.temperature === 0.6 && sent.top_p === 0.95 && sent.top_k === 0 && sent.min_p === 0 && sent.repeat_penalty === 1 && sent.n_predict === Math.max(32, 2 * HELD_DRAFT.split(/\s+/).length), JSON.stringify({ ...sent, prompt: '…' }))
+  check('the stop strings end the answer if the engine starts another example', JSON.stringify(sent.stop) === JSON.stringify(['\n\n\nRewrite the text below', 'Rewrite the text below so it reads', '### Rewritten:']), JSON.stringify(sent.stop))
+  check('the answer comes back', answered.text === CLEAN, answered.text)
+  voiced.reply([engineSide(DRAFT, `${CLEAN} It does a lot, and it does it well enough.`), engineSide(DRAFT, CLEAN)])
+  const before = voiced.captured().filter(row => row.path === '/completion').length
+  const copied = await call(DRAFT)
+  check('a try with five words in a row from the examples fails, and the next is returned', copied.text === CLEAN && voiced.captured().filter(row => row.path === '/completion').length - before === 2, JSON.stringify(copied))
+  await session.closeCopyeditEngine()
+}
+
+section('a voice too big for the window is refused with what to cut, and nothing is asked of the engine')
+{
+  const longVoice = join(proofHome, 'long-voice.json')
+  writeFileSync(longVoice, JSON.stringify({ pairs: [{ bland: Array(2200).fill('word').join(' '), words: Array(2200).fill('mine').join(' ') }, { bland: 'Short.', words: 'Shorter.' }] }))
+  saveGlobalConfig(current => ({ ...current, copyeditVoice: longVoice }))
+  const crowded = scriptedHost(proofHome, 'crowded', [engineSide(DRAFT, CLEAN)])
+  session.__pinCopyeditForTest({ rows: [humanizer], host: { ...crowded.io, bank, machine: MAC_48 }, idleMs: 60_000 })
+  session.turnCopyeditOn(humanizer.id)
+  let refusal = ''
+  try {
+    await call(DRAFT)
+  } catch (error) {
+    refusal = error instanceof Error ? error.message : String(error)
+  }
+  check('it is refused with how much the examples take and how much to cut', /^The voice's 2 examples take \d+ of the engine's 4096 tokens, which leaves too little for this piece and its answer: cut about \d+ tokens from the examples, or send a shorter piece\.$/.test(refusal), refusal)
+  check('no answer was asked for', crowded.captured().every(row => row.path !== '/completion'), JSON.stringify(crowded.captured().map(row => row.path ?? 'start')))
+  await session.closeCopyeditEngine()
+}
+
+section('a voice file that cannot be read is refused with what to do, before any engine starts')
+{
+  const gone = join(proofHome, 'gone-voice.json')
+  saveGlobalConfig(current => ({ ...current, copyeditVoice: gone }))
+  const idle = scriptedHost(proofHome, 'voice-gone', [engineSide(DRAFT, CLEAN)])
+  session.__pinCopyeditForTest({ rows: [humanizer], host: { ...idle.io, bank, machine: MAC_48 }, idleMs: 60_000 })
+  session.turnCopyeditOn(humanizer.id)
+  let refusal = ''
+  try {
+    await call(DRAFT)
+  } catch (error) {
+    refusal = error instanceof Error ? error.message : String(error)
+  }
+  check('the refusal names the file and says to fix it or clear the voice', refusal.startsWith("Copyedit's voice cannot be used: ") && refusal.includes('does not exist') && refusal.endsWith('Fix the file, or clear the voice with /copyedit voice off.'), refusal)
+  check('no engine was started', idle.captured().length === 0, JSON.stringify(idle.captured()))
+  saveGlobalConfig(current => ({ ...current, copyeditVoice: undefined }))
 }
 
 done('prove-copyedit-request')

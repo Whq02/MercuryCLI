@@ -1,6 +1,9 @@
 import { getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js'
 import { errorMessage } from '../../platform/errors/errors.js'
+import { getCwd } from '../../platform/files/cwd.js'
+import { expandPath, toTildePath } from '../../platform/files/path.js'
 import { logError } from '../../platform/logs/errorLog.js'
+import { saveGlobalConfig } from '../../platform/settings/config.js'
 import { claimModelPickerPopup } from '../../screen/cockpit/modelPickerPopup.js'
 import { CopyeditPanel } from '../../screen/copyedit/CopyeditPanel.js'
 import { ModelPickerPopupLease } from '../../screen/overlays/ModelPickerPopupSlot.js'
@@ -8,10 +11,11 @@ import { copyeditFileRefusal, installCopyeditFile, locateCopyeditFile } from '..
 import { copyeditFit } from '../../tools/copyedit/engines/local/fit.js'
 import { copyeditRow } from '../../tools/copyedit/engines/table.js'
 import { copyeditEngineOfSession, copyeditMachine, copyeditRows, turnCopyeditOff, turnCopyeditOn } from '../../tools/copyedit/session.js'
+import { COPYEDIT_VOICE_SHAPE, copyeditVoiceOfUser, copyeditVoiceWords, readCopyeditVoice } from '../../tools/copyedit/voice.js'
 import type { LocalJSXCommandCall } from '../catalogue/command.js'
 
-const VERBS = ['use', 'off', 'status']
-const USAGE = 'usage: /copyedit use <engine>|off|status — /copyedit opens the engines'
+const VERBS = ['use', 'voice', 'off', 'status']
+const USAGE = 'usage: /copyedit use <engine>|voice <file>|voice off|off|status — /copyedit opens the engines'
 const OFF = 'Copyedit is off — /copyedit picks an engine.'
 
 function statusWords(): string {
@@ -21,8 +25,22 @@ function statusWords(): string {
   return row === undefined ? `Copyedit is on with ${id}, which is no longer one of its engines — /copyedit picks another.` : `Copyedit is on with ${row.label} — /copyedit off turns it off.`
 }
 
+function voiceVerb(words: string): string {
+  if (words === '') return copyeditVoiceWords(copyeditVoiceOfUser()) ?? 'Copyedit has no voice: /copyedit voice <file> sets one.'
+  if (words === 'off') {
+    saveGlobalConfig(current => ({ ...current, copyeditVoice: undefined }))
+    return 'Copyedit has no voice now: the engine writes in its own manner.'
+  }
+  const path = expandPath(words, getCwd())
+  const voice = readCopyeditVoice(path)
+  if ('error' in voice) return `Copyedit cannot use that voice: ${voice.error}. ${COPYEDIT_VOICE_SHAPE}`
+  saveGlobalConfig(current => ({ ...current, copyeditVoice: path }))
+  return `Copyedit now writes in the voice of ${toTildePath(path)}, from its ${voice.pairs.length} example${voice.pairs.length === 1 ? '' : 's'}: /copyedit voice off clears it.`
+}
+
 export async function runCopyeditVerb(raw: string): Promise<string> {
   const [verb = '', id = '', ...rest] = raw.trim().split(/\s+/)
+  if (verb === 'voice') return voiceVerb(raw.trim().slice('voice'.length).trim())
   if (verb === 'status' && id === '') return statusWords()
   if (verb === 'off' && id === '') {
     void turnCopyeditOff().catch(logError)

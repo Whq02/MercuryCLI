@@ -10,6 +10,7 @@ import { saveGlobalConfig } from '../../platform/settings/config.js'
 import type { CopyeditEngineRow } from '../../tools/copyedit/engine.js'
 import { installCopyeditFile } from '../../tools/copyedit/engines/local/files.js'
 import { stopOrphanedCopyeditEngines } from '../../tools/copyedit/engines/local/host.js'
+import { copyeditVoiceWords } from '../../tools/copyedit/voice.js'
 import { useLoad } from '../effects/effects.js'
 import { useTerminalSize } from '../fullscreen-layout/useTerminalSize.js'
 import { useModalOrTerminalSize } from '../overlays/modalContext.js'
@@ -168,6 +169,7 @@ export function CopyeditPanel({ onDone, io = {} }: { onDone: (words?: string) =>
         <Text color={FAINT} wrap="truncate-end">{copyeditMachineWords(facts)}</Text>
         <Text color={facts.on === undefined ? FAINT : IVORY} wrap="truncate-end">{copyeditStateWords(facts)}</Text>
         <Text color={FAINT} wrap="truncate-end">{W.local}</Text>
+        {copyeditVoiceWords(facts.voice) !== undefined ? <Text color={FAINT}>{copyeditVoiceWords(facts.voice)}</Text> : null}
         {copyeditAdvice(facts).map(line => (
           <Text key={line} color={SAND}>{line}</Text>
         ))}

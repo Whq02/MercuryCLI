@@ -33,8 +33,8 @@ off. Escape leaves everything as it was. The engine you picked is remembered:
 the panel opens on it the next time, in any session.
 
 The typed forms do the same without the panel: `/copyedit use <engine>`,
-`/copyedit off` and `/copyedit status`. They also work in a run with no
-screen.
+`/copyedit off` and `/copyedit status`, and `/copyedit voice` sets a voice
+(below). They also work in a run with no screen.
 
 ## The engines
 
@@ -127,7 +127,9 @@ returned; a try that fails a check is never handed back. A try fails when:
 - it uses a praise word the draft does not, "powerful" or "seamless" for
   instance;
 - it says "we", "us" or "our" where the draft does not;
-- a draft in the Latin alphabet comes back in another alphabet.
+- a draft in the Latin alphabet comes back in another alphabet;
+- with a voice, it shares a run of five words with the voice's examples that
+  the draft does not have.
 
 When all four tries fail, the piece comes back as written, and the line beside
 it names the checks that failed and in how many tries.
@@ -140,6 +142,31 @@ written, and the line beside it says so in place of the check.
 
 A long piece is rewritten in parts of about 350 words, cut at sentence ends,
 and joined again with its paragraph breaks.
+
+## A voice
+
+A voice is a file of your own writing that the engine takes your manner from:
+pairs, each a bland version of a paragraph beside the same paragraph in your
+own words. `/copyedit voice <file>` sets it, `/copyedit voice off` clears it,
+and `/copyedit voice` says which one is set. It is remembered like the engine,
+for every session, and the panel says in one line which voice is set and how
+many examples it holds. Mercury ships no voice.
+
+The file is JSON with a `pairs` list. Each pair holds `bland` and one more
+text field with your own words, named as you like:
+
+```json
+{ "pairs": [{ "bland": "Users are able to configure the settings.", "words": "Change the settings to suit you." }] }
+```
+
+With a voice set, each pair goes before the piece as a worked example in the
+engine's own format: the instruction, the bland version, `### Rewritten:`,
+your words and three newlines. Then come the instruction, the piece and the
+separator. The request runs at temperature 0.6 rather than 1.0, and stops if
+the engine starts another example. When the examples leave too little of the
+engine's 4,096-token window for a piece and its answer, the call is refused
+with how many tokens to cut. A voice file that cannot be read stops every
+rewrite until it is fixed or cleared.
 
 ## Where the files live
 
@@ -208,3 +235,7 @@ Each refusal is one sentence that says what to do:
 - The installed llama.cpp is older than the engine needs: the sentence gives
   the build found and the build needed; update it.
 - The engine stopped answering: run it again.
+- The voice's file cannot be read: fix it, or clear it with
+  `/copyedit voice off`.
+- The voice's examples leave too little of the engine's window for the piece
+  and its answer: the sentence says how many tokens to cut from them.
