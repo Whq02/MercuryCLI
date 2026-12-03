@@ -168,7 +168,7 @@ providers	22	bundle,deep,future,lazy,unseen
 release	5	unseen
 reliability	6	bundle,unseen
 remote-files	13	deep,lazy,unseen
-render-continuity	8	deep,unseen
+render-continuity	9	deep,unseen
 render-continuity-drives	10	bundle,deep,lazy,unseen
 repetition-guard	7	deep,unseen
 repetition-guard-drives	4	bundle,lazy,unseen
