@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
+import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 import { distBuildInputs } from '../lib/distProvenance.ts'
 import { bootLead, closeWorld, LEAD_MODEL, makeWorld, ROOT, toolResultOf, TURN_MS } from '../crew/crew-world.ts'
 import type { ScriptedTurn } from '../lib/fixtureApi.ts'
@@ -219,8 +220,15 @@ console.log('\n── a cited line is attached only where the citing agent\'s ow
   writeFileSync(join(project, 'src', 'asked.ts'), 'export const ASKED = 1\n')
   writeFileSync(join(project, 'config', 'denied.key'), 'DENIED-KEY-LINE\n')
   writeFileSync(join(project, '.env.local'), 'ENV-SECRET=1\n')
-  symlinkSync(join(outside, 'secret.txt'), join(project, 'src', 'leak.ts'))
-  symlinkSync(join(project, 'src', 'plain.ts'), join(project, 'src', 'alias.ts'))
+  const links = accountLinks(scratch)
+  if (links) {
+    symlinkSync(join(outside, 'secret.txt'), join(project, 'src', 'leak.ts'))
+    symlinkSync(join(project, 'src', 'plain.ts'), join(project, 'src', 'alias.ts'))
+  }
+  const linkCheck = (label: string, ok: boolean, detail: unknown = '', where = ''): void => {
+    if (links) check(label, ok, detail, where)
+    else console.log(`  [SKIP] ${label} — ${LINK_PRIVILEGE}`)
+  }
   const rules = { ...getEmptyToolPermissionContext(), alwaysDenyRules: { session: ['Read(config/**)'] }, alwaysAskRules: { session: ['Read(src/asked.ts)'] } }
   const report = 'See src/plain.ts:1, src/alias.ts:1, src/leak.ts:1-2, ./.env.local:1, config/denied.key:1, src/asked.ts:1, src/ledger.ts:1-3 and gone.ts:5-0.'
   type Cited = { path: string; text?: string; unresolved?: string }
@@ -230,20 +238,20 @@ console.log('\n── a cited line is attached only where the citing agent\'s ow
     return { whole: JSON.stringify(record ?? null), at: path => citations.find(citation => citation.path === path), found: record !== undefined }
   }
   const asking = await citedBy('aciter01', rules)
-  check('a line cited in a file of the tree is attached, and so is one reached through a link that stays in the tree', asking.at('src/plain.ts')?.text === 'export const PLAIN = 1' && asking.at('src/alias.ts')?.text === 'export const PLAIN = 1', asking.whole, CITED)
-  check('a link that leaves the tree is judged on its real path: the lines outside are not attached and the citation says why', asking.at('src/leak.ts')?.unresolved?.includes('would have asked first') === true && !asking.whole.includes('OUTSIDE-SECRET'), asking.at('src/leak.ts') ?? asking.whole, CITED)
+  linkCheck('a line cited in a file of the tree is attached, and so is one reached through a link that stays in the tree', asking.at('src/plain.ts')?.text === 'export const PLAIN = 1' && asking.at('src/alias.ts')?.text === 'export const PLAIN = 1', asking.whole, CITED)
+  linkCheck('a link that leaves the tree is judged on its real path: the lines outside are not attached and the citation says why', asking.at('src/leak.ts')?.unresolved?.includes('would have asked first') === true && !asking.whole.includes('OUTSIDE-SECRET'), asking.at('src/leak.ts') ?? asking.whole, CITED)
   check('a .env file the agent\'s own Read would ask about is not attached', asking.at('.env.local')?.unresolved?.includes('would have asked first') === true && !asking.whole.includes('ENV-SECRET'), asking.at('.env.local') ?? asking.whole, CITED)
   check('a path under an ask rule is not attached, and one under a deny rule says it is refused', asking.at('src/asked.ts')?.unresolved?.includes('would have asked first') === true && asking.at('config/denied.key')?.unresolved?.includes('is refused') === true && !asking.whole.includes('ASKED = 1') && !asking.whole.includes('DENIED-KEY-LINE'), { asked: asking.at('src/asked.ts'), denied: asking.at('config/denied.key') }, CITED)
   check('a range that ends in line 0 is passed over and the report\'s other citations stand', asking.found && asking.at('gone.ts') === undefined && asking.at('src/ledger.ts')?.text?.split('\n').length === 3, asking.whole.slice(0, 400), 'citationsIn in src/crew/agent-results/citations.ts')
   const answering = await citedBy('aciter02', { ...rules, mode: 'sovereign' })
-  check('under a posture that answers its own asks the agent\'s Read runs unasked, so those lines are attached, and a deny still stands', answering.at('.env.local')?.text === 'ENV-SECRET=1' && answering.at('src/asked.ts')?.text === 'export const ASKED = 1' && answering.at('src/leak.ts')?.text === 'OUTSIDE-SECRET-1\nOUTSIDE-SECRET-2' && answering.at('config/denied.key')?.unresolved?.includes('is refused') === true, answering.whole.slice(0, 600), CITED)
+  linkCheck('under a posture that answers its own asks the agent\'s Read runs unasked, so those lines are attached, and a deny still stands', answering.at('.env.local')?.text === 'ENV-SECRET=1' && answering.at('src/asked.ts')?.text === 'export const ASKED = 1' && answering.at('src/leak.ts')?.text === 'OUTSIDE-SECRET-1\nOUTSIDE-SECRET-2' && answering.at('config/denied.key')?.unresolved?.includes('is refused') === true, answering.whole.slice(0, 600), CITED)
   const citers = { agentNamed: (name: string): string | null => (name === 'citer' ? 'aciter01' : null), observedOf: passedOnRecordsOf }
   const byReference = async (): Promise<string> => {
     const sent = await sentPayloads(['{"schema":1,"from":"citer","kinds":["cited_source"]}'], citers)
     return sent.ok ? renderCrewPayloads(sent.payloads) : `refused: ${sent.reason}`
   }
   const handedOn = await byReference()
-  check('the lines Mercury read back for a report pass on by reference, observed, under the line that says whose they are', handedOn.includes('records Mercury observed of mercury://agent/aciter01:') && handedOn.includes('[cited_source observed mercury://agent/aciter01?child=report]') && handedOn.includes('1| export const PLAIN = 1') && handedOn.includes('src/leak.ts:1-2 unresolved:') && !handedOn.includes('has changed since'), handedOn, `passedOnRecordsOf in src/crew/agent-results/observe.ts; ${CITED}`)
+  linkCheck('the lines Mercury read back for a report pass on by reference, observed, under the line that says whose they are', handedOn.includes('records Mercury observed of mercury://agent/aciter01:') && handedOn.includes('[cited_source observed mercury://agent/aciter01?child=report]') && handedOn.includes('1| export const PLAIN = 1') && handedOn.includes('src/leak.ts:1-2 unresolved:') && !handedOn.includes('has changed since'), handedOn, `passedOnRecordsOf in src/crew/agent-results/observe.ts; ${CITED}`)
   writeFileSync(join(project, 'src', 'plain.ts'), 'export const PLAIN = 2\n')
   const afterTheChange = await byReference()
   check('once a cited file has changed, the passed-on citation says so beside the lines as they were taken, and an unchanged file says nothing', /src\/plain\.ts:1 sha256 [a-f0-9]{12} \(the file has changed since these lines were taken\)/.test(afterTheChange) && afterTheChange.includes('1| export const PLAIN = 1') && /src\/ledger\.ts:1-3 sha256 [a-f0-9]{12}\n/.test(afterTheChange), afterTheChange, 'citedAsOfNow in src/crew/agent-results/observe.ts; bodyLines in src/crew/payloads/contracts.ts')
