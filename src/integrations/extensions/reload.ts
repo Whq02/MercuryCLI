@@ -51,69 +51,67 @@ function languageServerEntries(): string[] {
 export async function reloadExtensions(options: { cwd?: string; set?: ActiveSet; onServersChanged?: () => void } = {}): Promise<ReloadResult> {
   if (reloading) return reloading
   reloading = (async () => {
-    try {
-      const set = options.set ?? computeActiveSet({ cwd: options.cwd })
-      const languageBefore = hasActiveSet() ? languageServerEntries() : null
-      publishActiveSet(set)
-      clearExtensionCommandCaches()
-      clearCommandMemoizationCaches()
-      const skills = getExtensionSkills()
-      const commands = getExtensionCommands()
-      clearExtensionAgentCache()
-      clearAgentDefinitionsCache()
-      const hooks = loadExtensionHooks()
-      clearExtensionMcpServerCache()
-      const { servers, warnings } = loadExtensionMcpServers()
-      options.onServersChanged?.()
-      clearExtensionLspServerCache()
-      const language = getExtensionLspServers()
-      if (languageBefore === null || !sameMembers(languageServerEntries(), languageBefore)) void reinitializeLspServerManager()
-      invalidateKeybindingsCache()
-      const snapshot: ActiveSnapshot = new Map()
-      for (const entry of activeEntries(set.roster.entries)) snapshot.set(entry.id, { version: entry.version, contributionsHash: entry.contributionsHash ?? '' })
-      setActiveSnapshot(snapshot)
-      for (const entry of set.roster.entries) {
-        if (entry.record?.pendingFirstLoad && entry.home === 'installed') {
-          const health = set.healthById.get(entry.id)
-          settleFirstLoad(entry.id, health?.outcome === 'broken')
-        }
+    const set = options.set ?? computeActiveSet({ cwd: options.cwd })
+    const languageBefore = hasActiveSet() ? languageServerEntries() : null
+    publishActiveSet(set)
+    clearExtensionCommandCaches()
+    clearCommandMemoizationCaches()
+    const skills = getExtensionSkills()
+    const commands = getExtensionCommands()
+    clearExtensionAgentCache()
+    clearAgentDefinitionsCache()
+    const hooks = loadExtensionHooks()
+    clearExtensionMcpServerCache()
+    const { servers, warnings } = loadExtensionMcpServers()
+    options.onServersChanged?.()
+    clearExtensionLspServerCache()
+    const language = getExtensionLspServers()
+    if (languageBefore === null || !sameMembers(languageServerEntries(), languageBefore)) void reinitializeLspServerManager()
+    invalidateKeybindingsCache()
+    const snapshot: ActiveSnapshot = new Map()
+    for (const entry of activeEntries(set.roster.entries)) snapshot.set(entry.id, { version: entry.version, contributionsHash: entry.contributionsHash ?? '' })
+    setActiveSnapshot(snapshot)
+    for (const entry of set.roster.entries) {
+      if (entry.record?.pendingFirstLoad && entry.home === 'installed') {
+        const health = set.healthById.get(entry.id)
+        settleFirstLoad(entry.id, health?.outcome === 'broken')
       }
-      let on = 0
-      let partial = 0
-      let broken = 0
-      let off = 0
-      let keybindings = 0
-      for (const [, health] of set.healthById) {
-        if (health === null) off++
-        else if (health.outcome === 'loads') on++
-        else if (health.outcome === 'partial') partial++
-        else broken++
-      }
-      for (const ext of set.active) {
-        keybindings += ext.switches.keybindings ? ext.resolution.keybindings.filter(k => !k.taken).length : 0
-      }
-      const agents = (await import('./load/agents.js')).getExtensionAgents().length
-      const counts: ReloadCounts = {
-        on,
-        partial,
-        broken,
-        off,
-        skills: skills.length,
-        commands: commands.length,
-        agents,
-        hooks: hooks.hookCount,
-        servers: Object.keys(servers).length,
-        language: Object.keys(language).length,
-        keybindings,
-      }
-      const baseLine = reloadLine(counts)
-      const line = warnings.length > 0 ? `${baseLine} · ${warnings.join(' · ')}` : baseLine
-      logForDebugging(line)
-      return warnings.length > 0 ? { set, counts, line, warnings } : { set, counts, line }
-    } finally {
-      reloading = null
     }
-  })()
+    let on = 0
+    let partial = 0
+    let broken = 0
+    let off = 0
+    let keybindings = 0
+    for (const [, health] of set.healthById) {
+      if (health === null) off++
+      else if (health.outcome === 'loads') on++
+      else if (health.outcome === 'partial') partial++
+      else broken++
+    }
+    for (const ext of set.active) {
+      keybindings += ext.switches.keybindings ? ext.resolution.keybindings.filter(k => !k.taken).length : 0
+    }
+    const agents = (await import('./load/agents.js')).getExtensionAgents().length
+    const counts: ReloadCounts = {
+      on,
+      partial,
+      broken,
+      off,
+      skills: skills.length,
+      commands: commands.length,
+      agents,
+      hooks: hooks.hookCount,
+      servers: Object.keys(servers).length,
+      language: Object.keys(language).length,
+      keybindings,
+    }
+    const baseLine = reloadLine(counts)
+    const line = warnings.length > 0 ? `${baseLine} · ${warnings.join(' · ')}` : baseLine
+    logForDebugging(line)
+    return warnings.length > 0 ? { set, counts, line, warnings } : { set, counts, line }
+  })().finally(() => {
+    reloading = null
+  })
   return reloading
 }
 

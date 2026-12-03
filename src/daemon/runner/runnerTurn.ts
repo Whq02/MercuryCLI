@@ -3,7 +3,7 @@ import type { ConnectedMCPServer } from '../../integrations/mcp-shapes/mcpServer
 import type { AppState } from '../../screen/app-state/AppStateStore.js'
 import type { QueuedCommand } from '../../screen/composer/input-core/textInput.js'
 import type { RowDraft } from '../../engine/rows/project.js'
-import { minutesKnobToMs, armInactivityDeadline, holdDeadlineUntil, declaredWaitEnd, DeadlineExceededError } from '../../platform/async/deadline.js'
+import { minutesKnobToMs, armInactivityDeadline, holdDeadlineUntil, declaredWaitEnd, DeadlineExceededError, withDeadline } from '../../platform/async/deadline.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { withElicitationEntered } from '../../integrations/mcp/elicitationHandler.js'
 import { mcpToolPartition, getTools, toolsWithheldByDeny, getAllBaseTools } from '../../tools/kit/toolList.js'
@@ -199,7 +199,7 @@ export async function runTurn(command: QueuedCommand, batch: QueuedCommand[], on
   const workload = command.workload ?? options.workload
   try {
     await runWithWorkload(workload, async () => {
-      await ports.serializeMcpChange(async () => undefined)
+      await withDeadline(ports.serializeMcpChange(async () => undefined), Number.POSITIVE_INFINITY, () => undefined, { signal: turnAbort.signal, onAbort: () => undefined })
       const state = getAppState()
       const turnClients: MCPServerConnection[] = [
         ...state.mcp.clients,

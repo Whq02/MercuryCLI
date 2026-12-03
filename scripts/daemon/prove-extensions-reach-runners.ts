@@ -280,6 +280,33 @@ try {
     toolNames('gamma four'),
     'a turn waits for a reload still applying before it assembles its tools (serializeMcpChange before assembleTools in src/daemon/runner/runnerTurn.ts)',
   )
+  const busy = (sid: string): boolean | undefined => {
+    try {
+      return (JSON.parse(readFileSync(join(daemonDir, 'session-facts', `${sid}.json`), 'utf8')) as { busy?: boolean }).busy
+    } catch {
+      return undefined
+    }
+  }
+  switchGamma(false)
+  await poke()
+  await sleep(2_000)
+  writeFileSync(holdFile, '')
+  switchGamma(true)
+  await poke()
+  await say(gamma, 'gamma five', sidG)
+  const waiting = await until(() => busy(sidG) === true, 10_000)
+  await sleep(500)
+  const interruptedAt = Date.now()
+  await daemonControlRpc({ op: 'sessionControl', action: 'interrupt', sessionId: sidG, by: 'operator' } as never, { timeoutMs: 10_000 })
+  const ended = await until(() => busy(sidG) === false, 5_000)
+  const endedIn = Date.now() - interruptedAt
+  rmSync(holdFile, { force: true })
+  check(
+    'Escape while a turn waits for a reload still dialling an extension server ends that turn at once, and nothing is sent',
+    waiting && ended && endedIn <= 2_000 && requestsWith('gamma five').length === 0,
+    JSON.stringify({ waiting, ended, endedIn, requests: requestsWith('gamma five').length }),
+    "the wait at a turn's start ends with the turn's abort signal (the serializeMcpChange wait in runWithWorkload, src/daemon/runner/runnerTurn.ts)",
+  )
 } finally {
   await daemonControlRpc({ op: 'shutdown', reapWorkers: true } as never, { timeoutMs: 8_000 }).catch(() => undefined)
   await sleep(500)
@@ -374,9 +401,11 @@ section('§7 a reload that fails after the set is published says what is true of
   const realHooks = (await import(hooksPath)) as { loadExtensionHooks: () => unknown }
   const realLoad = realHooks.loadExtensionHooks
   let throwOnce = false
+  let loaderCalls = 0
   mock.module(hooksPath, () => ({
     ...realHooks,
     loadExtensionHooks: () => {
+      loaderCalls++
       if (!throwOnce) return realLoad()
       throwOnce = false
       throw new Error('a hook loader failed')
@@ -392,6 +421,35 @@ section('§7 a reload that fails after the set is published says what is true of
     told.some(text => text.startsWith('Extensions were reloaded in this session, but')) && !told.some(text => text.includes('It keeps the extensions it had')),
     JSON.stringify(told),
     'only the computing of the set sits inside the catch that says the session kept what it had (reloadSessionExtensions in src/daemon/runner/mcpArms.ts)',
+  )
+  const FREED = 'reloadExtensions in src/integrations/extensions/reload.ts frees its in-flight promise with .finally on that promise, after it is stored; a reset inside the body runs before the store when the body throws before its first await, and the rejection then answers every later reload'
+  const callsAfterThrow = loaderCalls
+  await reloadSessionExtensions(ports as never)
+  const partWay = told.filter(text => text.includes('loading stopped part way')).length
+  check(
+    'the next reload runs its loaders again and applies, and the session is not told a second time that loading stopped part way',
+    loaderCalls > callsAfterThrow && partWay === 1,
+    JSON.stringify({ loaderCalls, callsAfterThrow, told }),
+    FREED,
+  )
+  const { reloadExtensions } = (await import(join(REPO, 'src/integrations/extensions/reload.ts'))) as { reloadExtensions: (options: { cwd?: string }) => Promise<unknown> }
+  const { setSwitch } = await import(join(REPO, 'src/integrations/extensions/install.ts'))
+  const { getActiveSet } = (await import(join(REPO, 'src/integrations/extensions/active.ts'))) as { getActiveSet: () => { active: Array<{ entry: { id: string }; root: string }> } }
+  const outcome = (run: Promise<unknown>): Promise<string> => run.then(() => 'applied', (error: unknown) => (error instanceof Error ? error.message : String(error)))
+  setSwitch('paraphrase@mercury', true)
+  const switchedOn = await outcome(reloadExtensions({ cwd: process.cwd() }))
+  const root = getActiveSet().active.find(ext => ext.entry.id === 'paraphrase@mercury')?.root
+  const skill = root === undefined ? undefined : join(root, 'skills', 'paraphrase', 'SKILL.md')
+  const body = skill === undefined ? '' : readFileSync(skill, 'utf8')
+  if (skill !== undefined) writeFileSync(skill, `${body}\nchanged on disk\n`)
+  const refused = await outcome(reloadExtensions({ cwd: process.cwd() }))
+  if (skill !== undefined) writeFileSync(skill, body)
+  const restored = await outcome(reloadExtensions({ cwd: process.cwd() }))
+  check(
+    "on the screen's road, a reload refused because a bundled file changed on disk applies again once the file is put back",
+    switchedOn === 'applied' && refused.startsWith('Bundled extension file changed') && restored === 'applied',
+    JSON.stringify({ switchedOn, skill, refused, restored }),
+    FREED,
   )
 }
 console.log(`\n${failures === 0 ? 'OK' : 'FAIL'} prove-extensions-reach-runners: ${failures} failure(s)`)
