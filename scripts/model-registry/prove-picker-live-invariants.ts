@@ -53,6 +53,7 @@ const { refreshOrcarouterCatalogue, orcarouterCatalogueRows } = await import('..
 const { refreshOpenrouterCatalogue, getOpenrouterModelOptions, openrouterEffortVocabularyFor } = await import('../../src/models/roads/openrouter/openrouterCatalogue.ts')
 const { refreshNousCatalogue, getNousModelOptions, nousEffortVocabularyFor } = await import('../../src/models/roads/nous/nousCatalogue.ts')
 const { registerDefaultProviderCapabilities } = await import('../../src/models/roads/registerCapabilities.ts')
+const { knownModelsReference } = await import('../../src/integrations/resources/adapters/models.ts')
 
 type ModelOption = import('../../src/models/catalogue/modelOptions.ts').ModelOption
 type ModelChoice = import('../../src/commands/model/picker/MercuryModelPicker.tsx').ModelChoice
@@ -592,6 +593,34 @@ try {
         }
       }
     }
+  }
+
+  console.log('— §6 the known page (mercury://models/known): every pin of every family, signed in or not, reads as the picker reads that id —')
+  {
+    const known = await knownModelsReference()
+    const pins = known.providers.flatMap(page => page.models.map(row => ({ provider: page.provider, id: row.id, name: row.displayName })))
+    const fix = 'knownModelsReference (src/integrations/resources/adapters/models.ts) names each pin with deriveLiveModelName (src/models/facts/liveModelName.ts), the function modelChoiceOf names a hosted picker row with'
+    const unnamed = pins.filter(pin => [pin.id, stripPrefix(pin.id), ''].includes(pin.name.trim()))
+    check(`known: each of the ${pins.length} pins carries a name, never empty or its raw id`, pins.length > 0 && unnamed.length === 0, `${unnamed.map(pin => `${pin.provider} ${pin.id} -> ${JSON.stringify(pin.name)}`).join(', ')} — ${fix}`)
+    const pickerName = (id: string, label: string): string => buildPickerChoices([{ value: id, label, description: '' }]).find(row => row.id === id)?.name ?? ''
+    const unlike = pins.filter(pin => pickerName(pin.id, pin.name) !== pin.name)
+    check('known: each pin reads as the picker names that id under that name', unlike.length === 0, `${unlike.map(pin => `${pin.provider} ${pin.id}: page "${pin.name}", picker "${pickerName(pin.id, pin.name)}"`).join(', ')} — ${fix}`)
+    const gemini = pins.filter(pin => pin.provider === 'gemini')
+    process.env.GEMINI_API_KEY = 'AIza-INVARIANTS-000000000000000'
+    process.env.MERCURY_GEMINI_API_BASE = 'https://fixture.invalid/v1beta'
+    __resetGeminiCatalogueForTest()
+    await refreshGeminiCatalogue('api-key', {
+      force: true,
+      fetchImpl: (async () => new Response(JSON.stringify({
+        models: gemini.map(pin => ({ name: `models/${pin.id}`, inputTokenLimit: 1_048_576, supportedGenerationMethods: ['generateContent'], thinking: true })),
+      }), { status: 200, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch,
+    })
+    const painted = new Map(buildPickerChoices(getGeminiModelOptions()).filter(isModelRow).map(row => [row.id, row.name]))
+    const geminiUnlike = gemini.filter(pin => painted.get(pin.id) !== pin.name)
+    check(`known: each of the ${gemini.length} Gemini pins reads as the picker paints that id from a live list that names none`, gemini.length > 0 && geminiUnlike.length === 0, `${geminiUnlike.map(pin => `${pin.id}: page "${pin.name}", picker "${painted.get(pin.id) ?? 'no row'}"`).join(', ')} — ${fix}`)
+    delete process.env.GEMINI_API_KEY
+    delete process.env.MERCURY_GEMINI_API_BASE
+    __resetGeminiCatalogueForTest()
   }
 } finally {
   rmSync(proofHome, { recursive: true, force: true })

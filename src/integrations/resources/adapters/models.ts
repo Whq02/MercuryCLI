@@ -5,6 +5,7 @@ import { getModelOptions, isProviderActionRow, optionNameOf, stripContext1m, typ
 import { getContextWindowForModel, modelSupportsEffort } from '../../../models/facts/capabilities.js'
 import { operatorModelFacts } from '../../../models/catalogue/modelOverrides.js'
 import { liveCount } from '../../../models/facts/modelPickerGroups.js'
+import { deriveLiveModelName } from '../../../models/facts/liveModelName.js'
 import { selectableEffortLevels } from '../../../models/effort/effort.js'
 import { normalizeModelStringForAPI } from '../../../models/catalogue/engineModel.js'
 import { contextWindowLabel } from '../../../engine/context-window/contextFill.js'
@@ -361,7 +362,7 @@ export async function knownModelsReference(): Promise<KnownModelsReference> {
   providers.push({ provider: 'fireworks', providerName: providerDisplayName('fireworks'), familyWord: 'fireworks', models: FIREWORKS_DISPLAY_PINS.map(pin => ({ id: fireworksQualifiedId(pin.id), displayName: pin.displayName })) })
   const { BEDROCK_DISPLAY_PINS, bedrockQualifiedId } = await import('../../../models/facts/pins/bedrockPins.js')
   providers.push({ provider: 'bedrock', providerName: providerDisplayName('bedrock'), familyWord: 'bedrock', models: BEDROCK_DISPLAY_PINS.map(pin => ({ id: bedrockQualifiedId(pin.id), displayName: pin.displayName })) })
-  return { version: MERCURY_VERSION, providers }
+  return { version: MERCURY_VERSION, providers: providers.map(page => ({ ...page, models: page.models.map(row => ({ ...row, displayName: deriveLiveModelName(row.id, row.displayName) })) })) }
 }
 
 export function knownModelsReferenceText(reference: KnownModelsReference): string {
