@@ -129,6 +129,12 @@ returned; a try that fails a check is never handed back. A try fails when:
   instance;
 - it says "we", "us" or "our" where the draft does not;
 - a draft in the Latin alphabet comes back in another alphabet;
+- it is the draft handed back unchanged: nine in ten of its runs of five words
+  are the draft's;
+- it holds too little of the draft to be a rewrite of it, such as the
+  instruction written back, an example or text about something else: fewer
+  than four in ten of the draft's words of three letters or more, other than
+  words like "the" or "with";
 - with a voice, it shares a run of five words with the voice's examples that
   the draft does not have.
 

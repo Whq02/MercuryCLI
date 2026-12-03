@@ -123,7 +123,7 @@ check('the weights are not repacked', cpuArgs.includes('--no-repack'), cpuArgs.j
 await session.closeCopyeditEngine()
 check('the engine is stopped at close', cpuHost.captured().some(row => row.stopped === true))
 
-section('names, links and code are held back from the engine and come back in place')
+section('names, links and code are held back from the engine; an echo of the draft is no rewrite and comes back as written')
 {
   const echo = scriptedHost(proofHome, 'echo', ['unused'], ['--echo'])
   session.__pinCopyeditForTest({ rows: [humanizer], host: { ...echo.io, bank, machine: MAC_48 }, idleMs: 60_000 })
@@ -132,7 +132,7 @@ section('names, links and code are held back from the engine and come back in pl
   const answered = await call(DENSE)
   const sent = String(echo.captured().find(row => row.path === '/completion')?.body?.prompt ?? '')
   check('the engine is sent placeholders, not the names, the code or the link', !/Brave|Tavily|mercury run|example\.test/.test(sent) && /\{\d+\}/.test(sent), sent.slice(-260))
-  check('each comes back where the engine left its placeholder', answered.text === DENSE, answered.text)
+  check('an echo is the draft unchanged in every try, so the piece comes back as written and the line says so', answered.text === DENSE && /^Copyedit returned this as written: none of its 4 tries passed every check \(the draft handed back unchanged in 4\)/.test(answered.check), JSON.stringify(answered))
   await session.closeCopyeditEngine()
 }
 

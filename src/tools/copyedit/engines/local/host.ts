@@ -42,6 +42,8 @@ const FAULT_WORDS: Record<CopyeditFault, string> = {
   we: '"we", "us" or "our" where the draft has none',
   voice: 'five words in a row from the voice examples',
   script: 'another alphabet',
+  unchanged: 'the draft handed back unchanged',
+  unrelated: 'too little of the draft in it',
 }
 const SERVICE_PREFIX = 'copyedit-'
 const KEEPER_MARK = 'copyedit-engine'
