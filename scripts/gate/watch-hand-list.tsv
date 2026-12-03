@@ -117,7 +117,7 @@ journey-drives	20	bundle,deep,future,lazy,unseen
 language-sidecars	8	future,lazy,unseen
 lint	1	future
 local-setup	6	deep,lazy,unseen
-local-setup-drives	5	bundle,unseen
+local-setup-drives	6	bundle,unseen
 longrun-invariants	21	deep,lazy,unseen
 lsp	5	bundle,deep,unseen
 mcp	14	bundle,deep,lazy,unseen
