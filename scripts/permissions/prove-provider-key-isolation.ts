@@ -1,7 +1,12 @@
 #!/usr/bin/env bun
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
+const proofHome = mkdtempSync(join(tmpdir(), 'prove-provider-key-isolation-'))
+process.env.MERCURY_CONFIG_DIR = proofHome
 
 let failures = 0
 const check = (label: string, cond: boolean, detail = ''): void => {
@@ -143,6 +148,7 @@ section('§6 the wiring, structural')
   check('the isolation flag is registered with its off arm', isolationRow !== undefined && isolationRow.off.includes('ambient inheritance, byte-identical'), 'register MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION with an off text containing "ambient inheritance, byte-identical" in FLAG_REGISTRY')
 }
 
+removeScratch(proofHome)
 console.log('\n' + '='.repeat(60))
 if (failures > 0) {
   console.log(`❌ prove-provider-key-isolation — ${failures} check(s) failed`)

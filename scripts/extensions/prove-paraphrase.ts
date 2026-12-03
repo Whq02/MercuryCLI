@@ -381,6 +381,19 @@ console.log('\n2. Turned ON: tools, permissions, and /paraphrase appear with req
   clearCommandsCache()
   check('turning extension off removes Paraphrase tool', !getAllBaseTools().some(tool => tool.name === 'Paraphrase'))
   check('turning extension off makes /paraphrase unknown again', findCommand('paraphrase', await getCommands(cwd)) === undefined)
+  if (paraphraseTool) {
+    const savedFlag = process.env.MERCURY_BROWSER
+    process.env.MERCURY_BROWSER = '0'
+    const hitsBefore = fetchHits.length
+    const heldCall = await dispatchTool(paraphraseTool, { text: 'A crewmate holds this tool from before the switch.' })
+    if (savedFlag === undefined) delete process.env.MERCURY_BROWSER
+    else process.env.MERCURY_BROWSER = savedFlag
+    check(
+      'a Paraphrase tool held from before the switch, as a running crewmate holds it, refuses once paraphrase is off, before any text leaves',
+      heldCall.refused === true && /switched off/.test(heldCall.told) && fetchHits.length === hitsBefore,
+      heldCall.told,
+    )
+  }
   setSwitch('paraphrase@mercury', true)
   await reloadExtensions({ cwd })
   clearCommandsCache()
