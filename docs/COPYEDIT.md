@@ -111,14 +111,32 @@ fewer times. With nothing to list it says how many of each it compared, or
 that it read none; it does not read meaning. The tool reads and writes no file
 of your project and does not ask for permission.
 
+Each piece gets up to four tries, and the first that passes every check is
+returned; a try that fails a check is never handed back. A try fails when:
+
+- a name, number, link or piece of code of the draft is missing, or a
+  command, a handle or a word with a digit in it is not there exactly as
+  written;
+- a name with a capital in the draft comes back only in lower case;
+- a sentence starts with a small letter, unless it starts with a command, a
+  file name or a word a sentence of the draft starts with;
+- a hyphen, a double hyphen or a dash stands between words where the draft
+  has none;
+- it is under 0.6 or over 1.4 times the draft's length in words, or the
+  engine stopped at its length limit;
+- it uses a praise word the draft does not, "powerful" or "seamless" for
+  instance;
+- it says "we", "us" or "our" where the draft does not;
+- a draft in the Latin alphabet comes back in another alphabet.
+
+When all four tries fail, the piece comes back as written, and the line beside
+it names the checks that failed and in how many tries.
+
 The names, links and code spans of the draft never reach the engine: each goes
 as a numbered placeholder such as `{1}` and is put back where the engine leaves
-it, and an answer that drops one is drawn once more. A draft that already holds
-a number in braces goes as written. A draft in the Latin alphabet whose answer
-comes back in another alphabet, Chinese or Russian for instance, is drawn
-again, at most four times in all. A piece that is 80% or more names, links and
-code is not sent at all: it comes back as written, and the line beside it says
-so in place of the check.
+it. A draft that already holds a number in braces goes as written. A piece
+that is 80% or more names, links and code is not sent at all: it comes back as
+written, and the line beside it says so in place of the check.
 
 A long piece is rewritten in parts of about 350 words, cut at sentence ends,
 and joined again with its paragraph breaks.
@@ -168,9 +186,7 @@ the engine's file.
 Each part goes with the prompt and sampling the humanizer's own guide gives,
 with one change: an answer may run to twice the part's length in the engine's
 tokens, at least 32 and at most 2,048, where the guide sends 2,048 for every
-draft. An answer that reaches that length is thrown away and drawn once more;
-when two in a row reach it, the piece comes back as written with a line that
-says so.
+draft. An answer that reaches that length fails its try.
 
 It is stopped after ten minutes without a call and when the session ends; the
 next call starts it again. A server also ends by itself when the Mercury that
@@ -191,4 +207,4 @@ Each refusal is one sentence that says what to do:
   `winget install llama.cpp` on Windows).
 - The installed llama.cpp is older than the engine needs: the sentence gives
   the build found and the build needed; update it.
-- The engine answered nothing, or stopped answering: run it again.
+- The engine stopped answering: run it again.
