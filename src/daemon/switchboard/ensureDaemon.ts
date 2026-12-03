@@ -165,7 +165,10 @@ export async function ensureOwnedDaemon(options: { sleep?: Pause } = {}): Promis
 async function ensureOwnedDaemonInner(options: { sleep?: Pause }): Promise<boolean> {
   const pause = options.sleep ?? sleep
   void import('../control/ownedDaemon.js')
-    .then(m => m.armDaemonSignInPoke())
+    .then(m => {
+      m.armDaemonSignInPoke()
+      m.armDaemonExtensionsPoke()
+    })
     .catch(passedOver)
   if (usableMemoActive() && !daemonHaltStanddownActive()) return true
   const hs = await import('../control/handshake.js')

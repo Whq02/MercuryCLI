@@ -5,15 +5,16 @@ import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import type { Verb } from '../runner-link/runnerConnection.js'
 import type { SeatRosterPort } from './state.js'
 
-export function relayCredentialChange(
+export function relayToLongLivedRunners(
   roster: Pick<SeatRosterPort, 'door'> & { liveWorkerFacts(): ReadonlyArray<{ short: string; kind: 'long-lived' | 'one-shot' }> },
+  method: typeof SESSION_VERBS.credentialsChanged.runner.name | typeof SESSION_VERBS.extensionsChanged.runner.name,
 ): string[] {
   const told: string[] = []
   for (const worker of roster.liveWorkerFacts()) {
     if (worker.kind !== 'long-lived') continue
     const door = roster.door(worker.short)
     if (door === undefined || door.closed) continue
-    door.notify(SESSION_VERBS.credentialsChanged.runner.name, {})
+    door.notify(method, {})
     told.push(worker.short)
   }
   return told

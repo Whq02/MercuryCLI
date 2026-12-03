@@ -219,8 +219,10 @@ what each extension needs, who maintains it, and the licence.
 
 Mercury ships a bundled `paraphrase` extension (`paraphrase@mercury`) that is **off by default** and does nothing until you enable it:
 
-- Turn it on in Mercury: open `/extensions`, select `paraphrase`, and press `space`.
+- Turn it on in Mercury: open `/extensions`, select `paraphrase`, press `space`, then `r` to reload.
 - Turn it on from the terminal: `mercury extensions enable paraphrase@mercury`.
+
+A reload reaches every open session: one that is idle takes it at once, and one in the middle of a turn takes it when that turn ends, so turning `paraphrase` off never stops a `Paraphrase` call already under way.
 
 Only your own settings and the project's local settings can turn it on: a repository's shared settings cannot, and an allow rule for `Paraphrase` there still asks before any text is sent.
 
