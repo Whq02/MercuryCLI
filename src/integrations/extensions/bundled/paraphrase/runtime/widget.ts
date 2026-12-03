@@ -6,7 +6,6 @@ import {
   CHANGED_SHAPE_SENTENCE,
   HUMAN_CHECK_SENTENCE,
   NO_CONNECTION_SENTENCE,
-  REFUSAL_PATTERN_SOURCES,
   REFUSED_SENTENCE,
   abortReason,
   isConnectionError,
@@ -39,36 +38,53 @@ function normalizeWhitespace(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
 }
 
-async function inspectWidget(page: Page): Promise<WidgetInspectResult> {
-  return page.evaluate(patterns => {
-    const regexes = patterns.map(src => new RegExp(src, 'i'))
-    const isRefusal = (text: string): boolean => regexes.some(r => r.test(text))
-    const host = document.querySelector('paraphraser-embed')
-    const root = host?.shadowRoot ?? null
-    if (!root) {
-      const pageText = `${document.title}\n${(document.body?.innerText ?? '').slice(0, 2000)}`
-      return { refused: isRefusal(pageText), ready: false }
-    }
+interface WidgetState {
+  present: boolean
+  pageText: string
+  alerts: string
+  notices: string
+  fluency: boolean | null
+  input: string | null
+  submit: { label: string; disabled: boolean } | null
+  output: string | null
+}
+
+export async function readWidget(page: Page): Promise<WidgetState> {
+  return page.evaluate(() => {
+    const root = document.querySelector('paraphraser-embed')?.shadowRoot ?? null
+    if (root === null) return { present: false, pageText: `${document.title}\n${(document.body?.innerText ?? '').slice(0, 2000)}`, alerts: '', notices: '', fluency: null, input: null, submit: null, output: null }
+    const input = (root.querySelector('#paraphraser-input-box') ?? root.querySelector('[contenteditable="true"]')) as HTMLElement | null
+    const output = root.querySelector('#paraphraser-output-box') as HTMLElement | null
+    const submit = (root.querySelector('[data-testid="pphr/input_footer/paraphrase_button"]') ??
+      Array.from(root.querySelectorAll('button')).find(btn => /^(paraphrase|rephrase)$/i.test((btn.textContent ?? '').trim()))) as HTMLButtonElement | null
+    const fluency =
+      root.querySelector('[data-testid="pphr/header/modes/fluency"]') ??
+      Array.from(root.querySelectorAll('[role="tab"], button')).find(el => /\bfluency\b/i.test(`${el.textContent ?? ''} ${el.getAttribute('aria-label') ?? ''}`))
     const alerts = Array.from(root.querySelectorAll('[role="alert"]'))
       .filter(el => !(el as HTMLElement).hidden && (el.textContent ?? '').trim() !== '')
       .map(el => el.textContent ?? '')
       .join('\n')
-    const boxes = [root.querySelector('#paraphraser-input-box') ?? root.querySelector('[contenteditable="true"]'), root.querySelector('#paraphraser-output-box')]
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
     let notices = ''
-    for (let node = walker.nextNode(); node !== null && notices.length < 4000; node = walker.nextNode()) if (!boxes.some(box => box?.contains(node))) notices += node.textContent ?? ''
-    if (isRefusal(alerts) || isRefusal(notices)) return { refused: true, ready: false }
-    const fluency =
-      root.querySelector('[data-testid="pphr/header/modes/fluency"]') ??
-      Array.from(root.querySelectorAll('[role="tab"], button')).find(el =>
-        /\bfluency\b/i.test(`${el.textContent ?? ''} ${el.getAttribute('aria-label') ?? ''}`),
-      )
-    const input = root.querySelector('#paraphraser-input-box') ?? root.querySelector('[contenteditable="true"]')
-    const submit =
-      root.querySelector('[data-testid="pphr/input_footer/paraphrase_button"]') ??
-      Array.from(root.querySelectorAll('button')).find(btn => /^(paraphrase|rephrase)$/i.test((btn.textContent ?? '').trim()))
-    return { refused: false, ready: Boolean(fluency && input && submit) }
-  }, [...REFUSAL_PATTERN_SOURCES])
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) if (![input, output].some(box => box?.contains(node))) notices += node.textContent ?? ''
+    return {
+      present: true,
+      pageText: '',
+      alerts,
+      notices,
+      fluency: fluency === undefined || fluency === null ? null : fluency.getAttribute('aria-selected') === 'true',
+      input: input === null ? null : (input.innerText ?? input.textContent ?? '').trim(),
+      submit: submit === null ? null : { label: (submit.textContent ?? '').trim(), disabled: submit.disabled },
+      output: output === null ? null : (output.innerText ?? '').trim(),
+    }
+  })
+}
+
+async function inspectWidget(page: Page): Promise<WidgetInspectResult> {
+  const seen = await readWidget(page)
+  if (!seen.present) return { refused: matchesRefusal(seen.pageText), ready: false }
+  if (matchesRefusal(seen.alerts) || matchesRefusal(seen.notices)) return { refused: true, ready: false }
+  return { refused: false, ready: seen.fluency !== null && seen.input !== null && seen.submit !== null }
 }
 
 async function humanCheckShown(page: Page): Promise<boolean> {
@@ -177,11 +193,7 @@ async function clearAndFocusInput(page: Page, signal: AbortSignal): Promise<bool
 }
 
 async function readInputText(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    const root = document.querySelector('paraphraser-embed')?.shadowRoot
-    const input = (root?.querySelector('#paraphraser-input-box') ?? root?.querySelector('[contenteditable="true"]')) as HTMLElement | null
-    return (input?.innerText ?? input?.textContent ?? '').trim()
-  })
+  return (await readWidget(page)).input ?? ''
 }
 
 async function fillInput(page: Page, chunk: string, signal: AbortSignal): Promise<boolean> {
@@ -226,29 +238,14 @@ async function clickSubmit(page: Page): Promise<{ before: string } | null> {
 }
 
 async function pollSubmission(page: Page, before: string): Promise<WatchPollResult> {
-  return page.evaluate(({ patterns, before }) => {
-    const regexes = patterns.map(src => new RegExp(src, 'i'))
-    const isRefusal = (text: string): boolean => regexes.some(r => r.test(text))
-    const root = document.querySelector('paraphraser-embed')?.shadowRoot
-    if (!root) return { missingControls: true, missingOutput: true, refused: false, done: false, outputText: '' }
-    const alerts = Array.from(root.querySelectorAll('[role="alert"]'))
-      .filter(el => !(el as HTMLElement).hidden && (el.textContent ?? '').trim() !== '')
-      .map(el => el.textContent ?? '')
-      .join('\n')
-    const boxes = [root.querySelector('#paraphraser-input-box') ?? root.querySelector('[contenteditable="true"]'), root.querySelector('#paraphraser-output-box')]
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-    let notices = ''
-    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) if (!boxes.some(box => box?.contains(node))) notices += node.textContent ?? ''
-    if (isRefusal(alerts) || isRefusal(notices)) return { missingControls: false, missingOutput: false, refused: true, done: false, outputText: '' }
-    const submit = (root.querySelector('[data-testid="pphr/input_footer/paraphrase_button"]') ??
-      Array.from(root.querySelectorAll('button')).find(btn => /^(paraphrase|rephrase)$/i.test((btn.textContent ?? '').trim()))) as HTMLButtonElement | null
-    if (!submit) return { missingControls: true, missingOutput: false, refused: false, done: false, outputText: '' }
-    const output = root.querySelector('#paraphraser-output-box') as HTMLElement | null
-    const isBusy = submit.disabled || /\b\d+\s*\/\s*\d+\s+Paraphrased\b/i.test(notices)
-    const outputText = (output?.innerText ?? '').trim()
-    if (!isBusy && output && outputText !== '' && outputText !== before) return { missingControls: false, missingOutput: false, refused: false, done: true, outputText }
-    return { missingControls: false, missingOutput: !output, refused: false, done: false, outputText }
-  }, { patterns: [...REFUSAL_PATTERN_SOURCES], before })
+  const seen = await readWidget(page)
+  if (!seen.present) return { missingControls: true, missingOutput: true, refused: false, done: false, outputText: '' }
+  if (matchesRefusal(seen.alerts) || matchesRefusal(seen.notices)) return { missingControls: false, missingOutput: false, refused: true, done: false, outputText: '' }
+  if (seen.submit === null) return { missingControls: true, missingOutput: false, refused: false, done: false, outputText: '' }
+  const busy = seen.submit.disabled || /\b\d+\s*\/\s*\d+\s+Paraphrased\b/i.test(seen.notices)
+  const outputText = seen.output ?? ''
+  if (!busy && seen.output !== null && outputText !== '' && outputText !== before) return { missingControls: false, missingOutput: false, refused: false, done: true, outputText }
+  return { missingControls: false, missingOutput: seen.output === null, refused: false, done: false, outputText }
 }
 
 function carriesTheRewrite(request: HTTPRequest, targetOrigin: string): boolean {

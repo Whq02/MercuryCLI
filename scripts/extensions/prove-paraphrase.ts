@@ -1,10 +1,9 @@
 #!/usr/bin/env bun
 import { proofHome } from '../lib/hermetic.ts'
-import type { Page } from 'puppeteer-core'
 import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { SAMPLE_PARAGRAPH, closedLoopbackUrl, startParaphraseFixture } from './paraphraseFixture.ts'
+import { SAMPLE_PARAGRAPH, browserRecorder, closedLoopbackUrl, startParaphraseFixture } from './paraphraseFixture.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const SCRATCH_BROWSERS = join(proofHome, 'browsers')
@@ -441,23 +440,8 @@ if (resolved.state !== 'ok') {
 }
 
 console.log(`  driving: ${resolved.source} — ${resolved.executablePath}`)
-const browserHosts: string[] = []
-const recordHosts = (page: Page): void => {
-  page.on('request', request => {
-    const url = new URL(request.url())
-    if (url.protocol === 'http:' || url.protocol === 'https:' || url.protocol === 'ws:' || url.protocol === 'wss:') browserHosts.push(url.host)
-  })
-}
-setBrowserLaunchDriverForProof(async options => {
-  const browser = await (await import('puppeteer-core')).default.launch(options)
-  for (const page of await browser.pages()) recordHosts(page)
-  browser.on('targetcreated', target => {
-    void target.page().then(page => {
-      if (page !== null) recordHosts(page)
-    }, () => undefined)
-  })
-  return browser
-})
+const recorder = browserRecorder([])
+setBrowserLaunchDriverForProof(recorder.launch)
 const fixture = await startParaphraseFixture(125)
 const closedUrl = await closedLoopbackUrl()
 
@@ -634,6 +618,13 @@ try {
     check('refused (account wall) gives one plain sentence', isOneSentence(refusedWall) && /(refused|rate-limited)/i.test(refusedWall), refusedWall)
     const refusedInBox = await expectError(`${fixture.origin}/refusal-in-box`, 5000)
     check('a refusal the page writes into its output box is the refused sentence, never a rewrite', refusedInBox === refusedApi, refusedInBox === '' ? 'the refusal came back as the rewrite' : refusedInBox)
+    fixture.resetHits()
+    const refusedBehindText = await expectError(`${fixture.origin}/refused-behind-text`, 5000)
+    check(
+      "a refusal the page shows at load, past a long stretch of the widget's own text, refuses before any text is sent",
+      refusedBehindText === refusedApi && fixture.hits.length === 0,
+      JSON.stringify({ said: refusedBehindText, hits: fixture.hits.length }),
+    )
 
     const offlineMsg = await expectError(closedUrl, 5000)
     check('no connection gives one plain sentence', isOneSentence(offlineMsg) && /connection/i.test(offlineMsg), offlineMsg)
@@ -678,6 +669,7 @@ try {
     const plantedHost = `localhost:${new URL(fixture.origin).port}`
     const beaconTool = createParaphraseTools({ url: `${fixture.origin}/planted-beacon`, loadTimeoutMs: 5000, rewriteTimeoutMs: 5000 }).paraphraseTool
     await dispatchTool(beaconTool, { text: 'A page that calls another host.' })
+    const browserHosts = recorder.requests.map(row => row.host)
     check('the browser recorder sees a request the page makes to a host other than the fixture', browserHosts.includes(plantedHost), JSON.stringify(browserHosts))
     const offFixture = browserHosts.filter(host => host !== plantedHost && new URL(`http://${host}`).hostname !== '127.0.0.1')
     check(
