@@ -28,7 +28,7 @@ import { useElevatedSurface } from '../widgets/useElevatedSurface.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import { useOpenEventGate } from '../widgets/useOpenEventGate.js'
 import { readCopyeditFacts, type CopyeditFacts } from './copyeditFacts.js'
-import { COPYEDIT_WORDS as W, copyeditAdvice, copyeditAskWords, copyeditReadFailure, copyeditCard, copyeditCells, copyeditLabelWidth, copyeditLanding, copyeditMachineWords, copyeditStateWords } from './copyeditRows.js'
+import { COPYEDIT_WORDS as W, copyeditAdvice, copyeditAskWords, copyeditReadFailure, copyeditCard, copyeditCells, copyeditLabelWidth, copyeditLanding, copyeditMachineWords, copyeditMemoryHint, copyeditStateWords } from './copyeditRows.js'
 
 interface CopyeditPanelIo {
   facts?: () => Promise<CopyeditFacts>
@@ -187,6 +187,7 @@ export function CopyeditPanel({ onDone, io = {} }: { onDone: (words?: string) =>
                   ))}
                 </Text>
                 {on && !compact ? <Box paddingLeft={4}><Text color={SAND} wrap="truncate-end">{copyeditCard(facts, candidate)}</Text></Box> : null}
+                {on && !compact && copyeditMemoryHint(facts, candidate) !== undefined ? <Box paddingLeft={4}><Text color={SAND} wrap="truncate-end">{copyeditMemoryHint(facts, candidate)}</Text></Box> : null}
               </Box>
             </InteractiveRow>
           )
