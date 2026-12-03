@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { basename, delimiter, extname, isAbsolute, join, resolve } from 'node:path'
+import { basename, delimiter, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { validateAgentIdentifier } from '../../../crew/agents/codec.js'
 import { parseFrontmatter, type FrontmatterData } from '../../../platform/text/frontmatterParser.js'
 import { bundledReleaseMissingFor } from '../bundled/index.js'
@@ -42,11 +42,14 @@ export type Resolution = {
   notes: string[]
 }
 
+export type ShippedFiles = Readonly<Record<string, string | { base64: string; executable: boolean }>>
+
 export type Probes = {
   onPath: (binary: string) => boolean
   envSet: (name: string) => boolean
   chordTaken: (chord: string) => boolean
   optionSet: (key: string) => boolean
+  shipped?: ShippedFiles
 }
 
 
@@ -94,10 +97,10 @@ type MarkdownRead =
   | { ok: true; body: string; frontmatter: FrontmatterData; parsed: boolean }
   | { ok: false; reason: string }
 
-function readMarkdown(file: string): MarkdownRead {
+function readMarkdown(files: ContentFiles, file: string): MarkdownRead {
   let raw: string
   try {
-    raw = readFileSync(file, 'utf8')
+    raw = files.read(file)
   } catch (error) {
     return { ok: false, reason: error instanceof Error ? error.message : String(error) }
   }
@@ -133,8 +136,51 @@ function listDir(dir: string): DirListing {
   }
 }
 
-function isExecutable(path: string): boolean {
-  return isExecutablePath(path)
+type ContentFiles = {
+  list: (dir: string) => DirListing
+  exists: (path: string) => boolean
+  read: (path: string) => string
+  executable: (path: string) => boolean
+}
+
+const diskFiles: ContentFiles = { list: listDir, exists: existsSync, read: file => readFileSync(file, 'utf8'), executable: isExecutablePath }
+
+function contentFiles(root: string, shipped: ShippedFiles | undefined): ContentFiles {
+  if (shipped === undefined || existsSync(root)) return diskFiles
+  const inside = (path: string): string | null => {
+    const rel = relative(root, path)
+    return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel)) ? rel.split(sep).join('/') : null
+  }
+  const under = (rel: string): string[] => Object.keys(shipped).filter(key => rel === '' || key.startsWith(`${rel}/`))
+  return {
+    list: dir => {
+      const rel = inside(dir)
+      if (rel === null) return diskFiles.list(dir)
+      const children = new Map<string, boolean>()
+      for (const key of under(rel)) {
+        const [head = '', ...rest] = (rel === '' ? key : key.slice(rel.length + 1)).split('/')
+        children.set(head, (children.get(head) ?? false) || rest.length > 0)
+      }
+      return children.size === 0 ? { ok: false, missing: true } : { ok: true, entries: [...children].map(([name, isDir]) => ({ name, isDir })) }
+    },
+    exists: path => {
+      const rel = inside(path)
+      return rel === null ? diskFiles.exists(path) : shipped[rel] !== undefined || under(rel).length > 0
+    },
+    read: path => {
+      const rel = inside(path)
+      if (rel === null) return diskFiles.read(path)
+      const value = shipped[rel]
+      if (value === undefined) throw new Error(`${rel} is not in the payload shipped with Mercury`)
+      return typeof value === 'string' ? value : Buffer.from(value.base64, 'base64').toString('utf8')
+    },
+    executable: path => {
+      const rel = inside(path)
+      if (rel === null) return diskFiles.executable(path)
+      const value = shipped[rel]
+      return typeof value === 'object' && value.executable
+    },
+  }
 }
 
 const INTERPRETERS = new Set(['sh', 'bash', 'zsh', 'node', 'bun', 'python', 'python3', 'ruby', 'perl', 'pwsh', 'powershell', 'deno'])
@@ -209,23 +255,24 @@ export function resolveContributions(
     notes,
   }
   const substitute = (text: string): string => substituteRootAndData(text, root, id)
+  const files = contentFiles(root, probes.shipped)
 
   for (const dir of c.skills ?? []) {
     const abs = resolveInsideRoot(root, dir)
     if (abs === null) continue
-    const listed = listDir(abs)
+    const listed = files.list(abs)
     if (!listed.ok) {
       defects.push(listed.missing ? `skills ${dir}: folder missing` : `skills ${dir}: folder unreadable: ${listed.reason}`)
       continue
     }
     let loaded = 0
-    const own = existsSync(join(abs, SKILL_FILE)) ? [{ name: basename(abs), isDir: true, self: true }] : []
+    const own = files.exists(join(abs, SKILL_FILE)) ? [{ name: basename(abs), isDir: true, self: true }] : []
     const candidates = own.length > 0 ? own : listed.entries.filter(e => e.isDir).map(e => ({ ...e, self: false }))
     for (const entry of candidates) {
       const skillDir = entry.self ? abs : join(abs, entry.name)
       const file = join(skillDir, SKILL_FILE)
-      if (!existsSync(file)) continue
-      const md = readMarkdown(file)
+      if (!files.exists(file)) continue
+      const md = readMarkdown(files, file)
       if (!md.ok) {
         defects.push(`skill ${dir}/${entry.name}/${SKILL_FILE}: file unreadable: ${md.reason} — skipped`)
         continue
@@ -249,14 +296,14 @@ export function resolveContributions(
   for (const dir of c.commands ?? []) {
     const abs = resolveInsideRoot(root, dir)
     if (abs === null) continue
-    const listed = listDir(abs)
+    const listed = files.list(abs)
     if (!listed.ok) {
       defects.push(listed.missing ? `commands ${dir}: folder missing` : `commands ${dir}: folder unreadable: ${listed.reason}`)
       continue
     }
     let loaded = 0
     const holdsMarkdownAnywhere = (folder: string, namespace: string[]): boolean => {
-      const sub = listDir(folder)
+      const sub = files.list(folder)
       if (!sub.ok) {
         if (!sub.missing) defects.push(`command ${dir}/${namespace.join('/')}: folder unreadable: ${sub.reason}`)
         return false
@@ -271,7 +318,7 @@ export function resolveContributions(
       return false
     }
     const visit = (folder: string, namespace: string[], depth: number): void => {
-      const sub = listDir(folder)
+      const sub = files.list(folder)
       if (!sub.ok) {
         if (!sub.missing) defects.push(`command ${dir}/${namespace.join('/')}: folder unreadable: ${sub.reason}`)
         return
@@ -289,7 +336,7 @@ export function resolveContributions(
         }
         if (extname(item.name).toLowerCase() !== '.md') continue
         const file = join(folder, item.name)
-        const md = readMarkdown(file)
+        const md = readMarkdown(files, file)
         if (!md.ok) {
           defects.push(`command ${dir}/${[...namespace, item.name].join('/')}: file unreadable: ${md.reason} — skipped`)
           continue
@@ -311,7 +358,7 @@ export function resolveContributions(
   for (const dir of c.agents ?? []) {
     const abs = resolveInsideRoot(root, dir)
     if (abs === null) continue
-    const listed = listDir(abs)
+    const listed = files.list(abs)
     if (!listed.ok) {
       defects.push(listed.missing ? `agents ${dir}: folder missing` : `agents ${dir}: folder unreadable: ${listed.reason}`)
       continue
@@ -320,7 +367,7 @@ export function resolveContributions(
     for (const entry of listed.entries) {
       if (entry.isDir || extname(entry.name).toLowerCase() !== '.md') continue
       const file = join(abs, entry.name)
-      const md = readMarkdown(file)
+      const md = readMarkdown(files, file)
       if (!md.ok) {
         defects.push(`agent ${dir}/${entry.name}: file unreadable: ${md.reason} — skipped`)
         continue
@@ -358,11 +405,11 @@ export function resolveContributions(
       let scriptPath: string | null = null
       if (script) {
         scriptPath = script.path
-        if (!existsSync(script.path)) {
+        if (!files.exists(script.path)) {
           defects.push(`hook ${basename(script.path)}: file missing (${event})`)
           continue
         }
-        if (script.direct && !isExecutable(script.path)) {
+        if (script.direct && !files.executable(script.path)) {
           defects.push(`hook ${basename(script.path)}: not executable (${event}) — chmod +x fixes it`)
           continue
         }
@@ -378,11 +425,11 @@ export function resolveContributions(
       const declaredCommand = (config as { command: string }).command
       const command = declaredCommand === '${MERCURY_NODE}' ? process.execPath : substitute(declaredCommand)
       const isPath = command.includes('/') || command.includes('\\')
-      if (isPath ? !existsSync(command) : !probes.onPath(command)) {
+      if (isPath ? !files.exists(command) : !probes.onPath(command)) {
         defects.push(`server ${key}: ${command} not on PATH`)
         continue
       }
-      const missing = parseExtensionId(id)?.label === 'mercury' ? bundledReleaseMissingFor(root, name) : null
+      const missing = parseExtensionId(id)?.label === 'mercury' ? bundledReleaseMissingFor(root, name, files) : null
       if (missing !== null) {
         defects.push(`server ${key}: no release for ${missing}`)
         continue
@@ -393,7 +440,7 @@ export function resolveContributions(
   for (const [key, config] of Object.entries(c.language ?? {})) {
     const command = substitute(config.command)
     const isPath = command.includes('/') || command.includes('\\')
-    if (isPath ? !existsSync(command) : !probes.onPath(command)) {
+    if (isPath ? !files.exists(command) : !probes.onPath(command)) {
       defects.push(`language ${key}: ${command} not on PATH`)
       continue
     }

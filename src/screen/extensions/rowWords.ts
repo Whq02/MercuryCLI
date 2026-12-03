@@ -2,7 +2,7 @@ import { MERCURY_PROJECT_DIR } from '../../platform/settings/projectConfig.js'
 import { stripTerminalControls } from '../../platform/text/strings.js'
 import { healthWord } from '../../integrations/extensions/health.js'
 import { PROJECT_EXTENSIONS_DIR } from '../../integrations/extensions/paths.js'
-import { trustStateOf } from '../../integrations/extensions/roster.js'
+import { switchNow, trustStateOf } from '../../integrations/extensions/roster.js'
 import type { SourceRow, SourceState } from '../../integrations/extensions/sources.js'
 import type { RosterSummary, Health, RosterEntry, TrustState } from '../../integrations/extensions/types.js'
 
@@ -89,6 +89,10 @@ export function sourceStateWord(state: SourceState): StateWord {
     default:
       return { glyph: '○', word: 'unchecked', role: 'textMuted' }
   }
+}
+
+export function switchWords(entry: RosterEntry): string {
+  return { everywhere: 'everywhere', project: 'this project', off: 'off' }[switchNow(entry)]
 }
 
 export function age(iso: string | null | undefined): string {
