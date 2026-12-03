@@ -85,7 +85,7 @@ const FAMILIES: Record<FamilyName, FamilySpec> = {
     keys: { HF_TOKEN: 'hf_fixture_refresh_token_000001' },
     before: [hfRow('fixture-org/refresh-alpha'), hfRow('fixture-org/refresh-beta')],
     after: [hfRow('fixture-org/refresh-gamma'), hfRow('fixture-org/refresh-alpha')],
-    delayMs: 3000, oldName: 'refresh-beta', newName: 'refresh-gamma', keepName: 'refresh-alpha',
+    delayMs: 3000, oldName: 'Refresh Beta', newName: 'Refresh Gamma', keepName: 'Refresh Alpha',
   },
   local: {
     name: 'local', word: 'Local', model: 'local/refresh-alpha',
