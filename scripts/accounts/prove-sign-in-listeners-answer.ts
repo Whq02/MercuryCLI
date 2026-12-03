@@ -113,7 +113,7 @@ type Road = {
 }
 const roads: Road[] = []
 const saves = { count: 0 }
-let screenSignIn: ((saveTokens: () => { success: boolean; warning?: string }) => Promise<{ tab: TabVisit; flow: { name: string; message?: string } }>) | undefined
+let screenSignIn: ((saveTokens: () => { success: boolean; warning?: string }, storeAccount?: () => void) => Promise<{ tab: TabVisit; flow: { name: string; message?: string; warning?: string } }>) | undefined
 type Handles = { authorizeUrl: string; result: Promise<unknown>; cancel: (reason?: string) => void; boundLoopbackPort: () => number | undefined }
 async function attemptOf(handles: Handles, path: string, stateless = false): Promise<Attempt> {
   const outcome = { said: 'waiting' }
@@ -138,7 +138,7 @@ try {
   const openai = await import('../../src/models/roads/openai/openaiAccounts.ts')
   const openrouter = await import('../../src/models/roads/openrouter/openrouterAccounts.ts')
   const { createAnthropicLoginMachine } = await import('../../src/screen/widgets/faces/anthropicLoginModel.ts')
-  screenSignIn = async saveTokens => {
+  screenSignIn = async (saveTokens, storeAccount = () => {}) => {
     let address = ''
     const machine = createAnthropicLoginMachine({ onDone() {} }, () => {}, {
       createService: () => {
@@ -150,7 +150,7 @@ try {
         }
       },
       saveTokens,
-      storeAccount: () => {},
+      storeAccount,
       awaitDaemonRestart: async () => null,
       recordSignIn: () => {},
       shadowWarning: () => null,
@@ -162,7 +162,7 @@ try {
     const authorize = new URL(address)
     const tab = await visitAsTab(`${authorize.searchParams.get('redirect_uri')}?${new URLSearchParams({ code: 'screen-code', state: authorize.searchParams.get('state') ?? '' })}`)
     await until(() => ['success', 'error'].includes(machine.snapshot().flow.name))
-    const flow = machine.snapshot().flow as { name: string; message?: string }
+    const flow = machine.snapshot().flow as { name: string; message?: string; warning?: string }
     machine.dispose()
     return { tab, flow }
   }
@@ -455,6 +455,8 @@ for (const road of roads) {
       check('and a store that takes it is shown as connected and saved, with one write', writes === 1 && taken.tab.status === 200 && rowOf(taken.tab, 'Credentials') === 'Saved locally for Mercury CLI' && taken.flow.name === 'success', `${writes} write(s) | ${taken.tab.status} ${titleOf(taken.tab)} | ${rowOf(taken.tab, 'Credentials')} | screen ${taken.flow.name}`)
       const skipped = await screenSignIn(() => ({ success: true, stored: false }))
       check('a save step that stored nothing is shown as connected with no word about saved credentials', skipped.tab.status === 200 && titleOf(skipped.tab) === 'Connected - Anthropic - Mercury' && !skipped.tab.body.includes('<dt>Credentials</dt>') && skipped.flow.name === 'success', `${skipped.tab.status} ${titleOf(skipped.tab)} | Credentials: ${rowOf(skipped.tab, 'Credentials')} | screen ${skipped.flow.name}`)
+      const unrecorded = await screenSignIn(() => ({ success: true, stored: true }), () => { throw new Error("EACCES: permission denied, open '.mercury.json'") })
+      check('a config that will not take the account after the credentials are stored is a warning on the screen, and the tab is told connected and saved', unrecorded.tab.status === 200 && rowOf(unrecorded.tab, 'Credentials') === 'Saved locally for Mercury CLI' && unrecorded.flow.name === 'success' && (unrecorded.flow.warning ?? '').includes('EACCES'), `${unrecorded.tab.status} ${titleOf(unrecorded.tab)} | ${unrecorded.flow.name}: ${unrecorded.flow.warning ?? unrecorded.flow.message ?? ''}`)
     }
 
     const acp = await import('../../src/integrations/acp/acpSignIn.ts')
