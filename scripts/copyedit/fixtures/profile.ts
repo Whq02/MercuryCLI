@@ -151,7 +151,7 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
       words = error instanceof Error ? error.message : String(error)
     }
     const env = Object.fromEntries(readFileSync(record, 'utf8').split('\n').filter(line => line.includes('=')).map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]))
-    out.push({ words, implicitTokenOff: env.HF_HUB_DISABLE_IMPLICIT_TOKEN ?? null, state: files.locateCopyeditFile(row).state })
+    out.push({ words, implicitTokenOff: env.HF_HUB_DISABLE_IMPLICIT_TOKEN ?? null, sealed: Object.fromEntries(['HF_ENDPOINT', 'HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'PIP_INDEX_URL'].map(name => [name, env[name] ?? null])), state: files.locateCopyeditFile(row).state })
   }
   if (step.op === 'kept') {
     const stat = lstatSync(path)

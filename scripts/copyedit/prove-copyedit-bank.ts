@@ -3,6 +3,7 @@ import { proofHome } from '../lib/hermetic.ts'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { CLOSED_ADDRESS, SEALED_ENV } from '../tensorfold/fixtures/world.ts'
 import { oneSentence, reporter } from './fixtures/world.ts'
 
 const { check, section, done } = reporter('change the Bank work in src/tools/copyedit/engines/local/files.ts')
@@ -16,7 +17,7 @@ const inProfile = (profile: string, steps: Step[], homeDir = home, extra: Record
   const config = join(proofHome, profile)
   mkdirSync(config, { recursive: true })
   mkdirSync(homeDir, { recursive: true })
-  const ran = spawnSync(process.execPath, [PROFILE, JSON.stringify(steps)], { encoding: 'utf8', env: { ...process.env, HOME: homeDir, USERPROFILE: homeDir, MERCURY_CONFIG_DIR: config, MERCURY_LOCAL_PROBE_TARGETS: 'none', ...extra } })
+  const ran = spawnSync(process.execPath, [PROFILE, JSON.stringify(steps)], { encoding: 'utf8', env: { ...process.env, HOME: homeDir, USERPROFILE: homeDir, MERCURY_CONFIG_DIR: config, MERCURY_LOCAL_PROBE_TARGETS: 'none', ...SEALED_ENV, PIP_INDEX_URL: CLOSED_ADDRESS, ...extra } })
   const line = ran.stdout.split('\n').findLast(row => row.startsWith('RESULT '))
   if (ran.status !== 0 || line === undefined) throw new Error(`the profile run failed (${ran.status}): ${ran.stderr.slice(-1200)}${ran.stdout.slice(-400)}`)
   return JSON.parse(line.slice('RESULT '.length)) as unknown[]
@@ -142,8 +143,9 @@ check('with a Hugging Face token set, the download is handed none', tokenless.ok
 
 section('the real downloader runs with Hugging Face\'s implicit token off, even with the user\'s own token in the shell')
 {
-  const real = inProfile('profile-real-child', [{ op: 'realinstall', row: 'e' }], join(proofHome, 'home-real-child'), { HF_TOKEN: 'hf_users_own_token_in_the_shell' })[0] as { words: string; implicitTokenOff: string | null; state: string }
+  const real = inProfile('profile-real-child', [{ op: 'realinstall', row: 'e' }], join(proofHome, 'home-real-child'), { HF_TOKEN: 'hf_users_own_token_in_the_shell' })[0] as { words: string; implicitTokenOff: string | null; sealed: Record<string, string | null>; state: string }
   check('the downloader\'s own environment holds HF_HUB_DISABLE_IMPLICIT_TOKEN=1', real.implicitTokenOff === '1', JSON.stringify(real))
+  check('the profile run is sealed from the network: the real downloader finds Hugging Face, every proxy and the package index at a closed address', Object.values(real.sealed).every(value => value === CLOSED_ADDRESS), `${JSON.stringify(real.sealed)} — the seal is inProfile in scripts/copyedit/prove-copyedit-bank.ts`)
   check('and the download it ran is in the Bank and checked', real.words === '' && real.state === 'ready', JSON.stringify(real))
 }
 
