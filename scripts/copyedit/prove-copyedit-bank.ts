@@ -10,7 +10,7 @@ const { check, section, done } = reporter('change the Bank work in src/tools/cop
 const home = join(proofHome, 'home')
 mkdirSync(home, { recursive: true })
 const PROFILE = join(import.meta.dir, 'fixtures', 'profile.ts')
-type Step = { op: string; row: string; in?: string; fail?: string; stop?: boolean }
+type Step = { op: string; row: string; caller?: string; in?: string; fail?: string; stop?: boolean }
 type Place = { folder: string; state: string }
 type Installed = { ok: boolean; downloads: number; said?: string[]; words?: string; env?: Record<string, string> }
 const inProfile = (profile: string, steps: Step[], homeDir = home, extra: Record<string, string> = {}): unknown[] => {
@@ -116,6 +116,13 @@ section('a stopped download stops: Escape or the deadline ends the downloader\'s
   check('at the runner\'s deadline the same: the tree has ended when the failure is answered, and the part that pull made is gone', late.started && late.hfGone && late.sleepGone && /timed out/.test(late.words) && late.parts.length === 0, JSON.stringify(late))
   const hung = inProfile('profile-hung-stop', [{ op: 'hungstop', row: 'e' }], join(proofHome, 'home-hung-stop'))[0] as { started: boolean; words: string; answeredMs: number }
   check('a tree end that never returns still lets the stop be answered within two seconds and a little', hung.started && /Stopped/.test(hung.words) && hung.answeredMs < 3_000, `${JSON.stringify(hung)} — the wait for the tree's end is in hostRunner.run, src/models/hosting/ssh.ts`)
+  type Pulled = { started: boolean; words: string; parts: string[] }
+  for (const caller of ['localsetup', 'llmhost']) {
+    const pulled = inProfile(`profile-pull-${caller}`, [{ op: 'pullstop', row: 'e', caller }], join(proofHome, `home-pull-${caller}`))[0] as Pulled
+    check(`a stop of the ${caller === 'localsetup' ? '/localsetup' : '/llmhost worker\'s'} Bank pull leaves no part of it: the pull lists its own parts at the stop and removes them once the tree has ended`, pulled.started && /Stopped/.test(pulled.words) && pulled.parts.length === 0, `${JSON.stringify(pulled)} — the part handling is in pullIntoBank, src/models/hosting/bankPull.ts`)
+  }
+  const two = inProfile('profile-two-sessions', [{ op: 'twosession', row: 'e' }], join(proofHome, 'home-two-sessions'))[0] as Pulled
+  check('a part another session makes after the stop, as its downloader takes the lock, is never removed by the stop; the stopped pull\'s own part is', two.started && /Stopped/.test(two.words) && two.parts.length === 1 && two.parts[0]!.includes('.bbbbbbbb.'), `${JSON.stringify(two)} — the part handling is in pullIntoBank, src/models/hosting/bankPull.ts`)
   const reused = inProfile('profile-reused-pid', [{ op: 'reused', row: 'e' }], join(proofHome, 'home-reused-pid'))[0] as { started: boolean; exited: boolean; words: string; walked: boolean; victimAlive: boolean }
   check('Escape after the downloader\'s shell has exited, while a process it started still holds its output, signals nothing: a process under the shell\'s old pid, as if that pid were reused, is left alone', reused.started && reused.exited && /Stopped/.test(reused.words) && !reused.walked && reused.victimAlive, `${JSON.stringify(reused)} — the stop is in hostRunner.run, src/models/hosting/ssh.ts`)
 }

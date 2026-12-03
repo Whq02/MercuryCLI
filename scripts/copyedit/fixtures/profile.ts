@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
@@ -14,7 +14,7 @@ const { bytesWords } = await import('../../../src/models/hosting/bank.ts')
 const { hostRunner } = await import('../../../src/models/hosting/ssh.ts')
 const { HUMANIZER_RECIPE } = await import('../../../src/tools/copyedit/engines/local/recipes.ts')
 type Row = import('../../../src/tools/copyedit/engine.ts').CopyeditEngineRow
-type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept' | 'realinstall' | 'realstop' | 'realdeadline' | 'reused' | 'hungstop' | 'room' | 'llmhost' | 'aged' | 'counted'; row: string; in?: string; fail?: string; stop?: boolean }
+type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept' | 'realinstall' | 'realstop' | 'realdeadline' | 'reused' | 'hungstop' | 'pullstop' | 'twosession' | 'room' | 'llmhost' | 'aged' | 'counted'; row: string; caller?: string; in?: string; fail?: string; stop?: boolean }
 
 const made = (id: string, repo: string, file: string, recipe: Row['recipe']): Row & { data: Buffer } => {
   const data = Buffer.from(`GGUF fixture weights for ${id}`)
@@ -35,9 +35,10 @@ const rowOf = (id: string): Row & { data: Buffer } => rows.find(row => row.id ==
 let downloads = 0
 let handed: Record<string, string> | undefined
 const partsOf = (row: Row): string => join(dirname(files.copyeditFilePath(row, files.locateCopyeditFile(row).folder)), '.cache', 'huggingface', 'download')
+const hfPart = (row: Row, stamp: string): string => `${createHash('sha1').update(`${basename(row.file)}.metadata`).digest('base64').replace(/\+/g, '-').replace(/\//g, '_')}.${row.sha256}.${stamp}.incomplete`
 const plantPart = (row: Row, stamp: string, ageMs = 0): void => {
   mkdirSync(partsOf(row), { recursive: true })
-  const part = join(partsOf(row), `Xh3Kf.${row.sha256}.${stamp}.incomplete`)
+  const part = join(partsOf(row), hfPart(row, stamp))
   writeFileSync(part, Buffer.alloc(4096, 1))
   const at = (Date.now() - ageMs) / 1000
   utimesSync(part, at, at)
@@ -46,11 +47,12 @@ const runnerThat = (fail: string | undefined, stop?: AbortController, slowMs?: n
   tunnel() {
     throw new Error('no tunnel')
   },
-  async run(_command: string, args: string[], _signal: AbortSignal, _timeoutMs?: number, env?: Record<string, string>) {
+  async run(_command: string, args: string[], _signal: AbortSignal, _timeoutMs?: number, env?: Record<string, string>, onStop?: () => void) {
     downloads++
     handed = env
     if (stop !== undefined) {
       plantPart(rows.find(candidate => args.join(' ').includes(candidate.file))!, '0a1b2c3d')
+      onStop?.()
       stop.abort()
       throw new Error('Stopped')
     }
@@ -62,7 +64,7 @@ const runnerThat = (fail: string | undefined, stop?: AbortController, slowMs?: n
     mkdirSync(dirname(target), { recursive: true })
     if (slowMs !== undefined) {
       mkdirSync(partsOf(row), { recursive: true })
-      const part = join(partsOf(row), `Xh3Kf.${row.sha256}.slow.incomplete`)
+      const part = join(partsOf(row), hfPart(row, 'slow'))
       writeFileSync(part, row.data.subarray(0, row.data.length - 5))
       await new Promise(resolve => setTimeout(resolve, slowMs))
       rmSync(part, { force: true })
@@ -78,7 +80,7 @@ const partNames = (row: Row): string[] => {
     return []
   }
 }
-const holdingDownloader = (row: Row): { hfPid: string; sleepPid: string } => {
+const holdingDownloader = (row: Row, another = false): { hfPid: string; sleepPid: string } => {
   const bin = join(homedir(), 'stand-in-bin')
   const venv = join(homedir(), '.local', 'share', 'mercury-host', 'hf', 'bin')
   const hfPid = join(homedir(), 'hf.pid')
@@ -86,7 +88,7 @@ const holdingDownloader = (row: Row): { hfPid: string; sleepPid: string } => {
   for (const dir of [bin, venv]) mkdirSync(dir, { recursive: true })
   writeFileSync(join(bin, 'python3'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
   writeFileSync(join(venv, 'pip'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
-  writeFileSync(join(venv, 'hf'), `#!/bin/sh\necho $$ > '${hfPid}'\nwhile [ $# -gt 0 ]; do case "$1" in --local-dir) dir="$2"; shift;; --include) file="$2"; shift;; esac; shift; done\nparts="$dir/.cache/huggingface/download/$(dirname "$file")"\nmkdir -p "$parts"\nprintf part > "$parts/Xh3Kf.${row.sha256}.incomplete"\nsleep 30 &\necho $! > '${sleepPid}'\nwait\n`, { mode: 0o755 })
+  writeFileSync(join(venv, 'hf'), `#!/bin/sh\necho $$ > '${hfPid}'\nwhile [ $# -gt 0 ]; do case "$1" in --local-dir) dir="$2"; shift;; --include) file="$2"; shift;; esac; shift; done\nparts="$dir/.cache/huggingface/download/$(dirname "$file")"\nmkdir -p "$parts"\n${another ? `trap 'printf other > "$parts/${hfPart(row, 'bbbbbbbb')}"; exit 143' TERM\n` : ''}printf part > "$parts/${hfPart(row, 'aaaaaaaa')}"\nsleep 30 &\necho $! > '${sleepPid}'\nwait\n`, { mode: 0o755 })
   process.env.PATH = `${bin}:${process.env.PATH ?? ''}`
   return { hfPid, sleepPid }
 }
@@ -191,7 +193,7 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
   if (step.op === 'realstop' || step.op === 'realdeadline') {
     const { hfPid, sleepPid } = holdingDownloader(row)
     const control = new AbortController()
-    const runner = step.op === 'realstop' ? hostRunner : { ...hostRunner, run: (command: string, args: string[], signal: AbortSignal, _timeoutMs?: number, env?: Record<string, string>) => hostRunner.run(command, args, signal, 3_000, env) }
+    const runner = step.op === 'realstop' ? hostRunner : { ...hostRunner, run: (command: string, args: string[], signal: AbortSignal, _timeoutMs?: number, env?: Record<string, string>, onStop?: () => void) => hostRunner.run(command, args, signal, 3_000, env, onStop) }
     const running = files.installCopyeditFile(row, { signal: control.signal, rows, runner }).then(() => '', (error: unknown) => (error instanceof Error ? error.message : String(error)))
     const started = await until(() => existsSync(hfPid) && existsSync(sleepPid), 15_000)
     const [hf, sleeper] = [hfPid, sleepPid].map(file => Number(readFileSync(file, 'utf8'))) as [number, number]
@@ -224,6 +226,32 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
       } catch {}
     }
   }
+  if (step.op === 'pullstop' || step.op === 'twosession') {
+    const { hfPid, sleepPid } = holdingDownloader(row, step.op === 'twosession')
+    const control = new AbortController()
+    let running: Promise<string>
+    const told = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+    if (step.op === 'twosession') running = files.installCopyeditFile(row, { signal: control.signal, rows }).then(() => '', told)
+    else {
+      const { pullIntoBank } = await import('../../../src/models/hosting/bankPull.ts')
+      const { HOST_RECIPES } = await import('../../../src/models/hosting/recipes.ts')
+      const { hostRecipeSchema } = await import('../../../src/models/hosting/recipesFile.ts')
+      const template = HOST_RECIPES.find(recipe => recipe.engine === 'llamacpp')!
+      const source = `https://huggingface.co/${row.repo}`
+      const recipe = hostRecipeSchema.parse({ image: template.image, cuda: template.cuda, install: template.install, engine: 'llamacpp', gpu: 'local', count: 1, vramGb: 1, diskGb: 1, id: `local-fixture-${row.id}`, label: row.label, model: row.repo, weightFile: row.file, include: row.file, weightsGb: row.bytes / 1e9, weightManifest: { model: row.repo, revision: row.revision, include: row.file, files: [{ path: row.file, size: row.bytes, sha256: row.sha256 }] }, source, verification: 'Hugging Face file manifest', verified: { by: 'unverified', source }, flags: [] })
+      const folder = join(homedir(), 'mercury-model-bank')
+      running = (step.caller === 'llmhost' ? pullIntoBank(recipe, folder, { signal: control.signal, token: 'hf_fixture_token_not_real', progress: () => {}, pollMs: 1000 }) : pullIntoBank(recipe, folder, { signal: control.signal, hashProgress: () => {}, progress: () => {} })).then(() => '', told)
+    }
+    const started = await until(() => existsSync(hfPid) && existsSync(sleepPid), 15_000)
+    control.abort()
+    const words = await running
+    out.push({ started, words, parts: partNames(row) })
+    for (const pid of [hfPid, sleepPid].map(file => Number(readFileSync(file, 'utf8')))) {
+      try {
+        process.kill(pid, 'SIGKILL')
+      } catch {}
+    }
+  }
   if (step.op === 'aged') {
     plantPart(row, 'agedself', 120_000)
     plantPart(rowOf('a'), 'agedother', 120_000)
@@ -232,7 +260,7 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
   if (step.op === 'counted') {
     const other = rowOf('a')
     mkdirSync(partsOf(other), { recursive: true })
-    const beside = join(partsOf(other), `Xh3Kf.${other.sha256}.sparse.incomplete`)
+    const beside = join(partsOf(other), hfPart(other, 'sparse'))
     writeFileSync(beside, '')
     truncateSync(beside, 2e9)
     const said: string[] = []
