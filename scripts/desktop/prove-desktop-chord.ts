@@ -52,7 +52,7 @@ if (process.platform !== 'darwin') {
   const binary = join(SCRATCH, 'chord')
   writeFileSync(source, `${readFileSync(join(import.meta.dir, 'nativeChordFixture.rs'), 'utf8')}\n${body}`)
   writeFileSync(join(SCRATCH, 'keys.rs'), readFileSync(join(ROOT, 'native/desktop/src/keys.rs')))
-  const build = spawnSync(rustc, ['--edition=2021', '--test', source, '-o', binary], { encoding: 'utf8', timeout: 120_000, env: process.env })
+  const build = spawnSync(rustc, ['--edition=2024', '--test', source, '-o', binary], { encoding: 'utf8', timeout: 120_000, env: process.env })
   check('the key road of mac.rs (flags_of · keycode · key) compiles against a post that reads the event back', build.status === 0, `${build.stdout ?? ''}${build.stderr ?? ''}`)
   if (build.status === 0) {
     const result = spawnSync(binary, ['--test-threads=1'], { encoding: 'utf8', timeout: 60_000, env: process.env })
