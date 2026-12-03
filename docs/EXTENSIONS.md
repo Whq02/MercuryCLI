@@ -224,7 +224,7 @@ Mercury ships a bundled `paraphrase` extension (`paraphrase@mercury`) that is **
 
 A reload reaches every open session: one that is idle takes it at once, and one in the middle of a turn takes it when that turn ends, so turning `paraphrase` off never stops a `Paraphrase` call already under way.
 
-Only your own settings and the project's local settings can turn it on: a repository's shared settings cannot, and an allow rule for `Paraphrase` there still asks before any text is sent.
+Only your own settings and the project's local settings can turn it on: a repository's shared settings cannot. Only an allow rule you set yourself, in your own or local settings, in the session or on the command line, lets `Paraphrase` run without asking; a rule from a repository's shared settings, a skill's `allowed-tools` or a managed policy still asks before any text is sent.
 
 When enabled, sessions gain the `/paraphrase` command and the `Paraphrase` and `ParaphraseStatus` tools. Text passed to `Paraphrase` is sent to `scribbr.co.uk`, whose paraphrasing tool runs on QuillBot, driven headless in fluency mode through Mercury's bundled browser driver; a piece is up to 125 words and longer text goes in pieces; their terms apply.
 
