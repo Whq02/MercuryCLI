@@ -2,6 +2,7 @@ import { structuredPatch } from 'diff'
 import { readFileSync } from 'node:fs'
 import {
   decodeAgentDocument,
+  isNestedField,
   patchAgentDocument,
   serializeAgentMarkdown,
 } from '../../../crew/agents/codec.js'
@@ -882,7 +883,7 @@ function studioSaveMethods(
         const theirs = decodeAgentDocument(state.conflict.currentRaw, base?.identity.filePath)
         const edits: Partial<AgentSpecFields> = {}
         for (const key of new Set([...Object.keys(state.baseDocument.fields), ...Object.keys(state.doc.fields)]) as Set<keyof AgentSpecFields>) {
-          if (key === 'mcpServers' || key === 'hooks') continue
+          if (isNestedField(key)) continue
           if (JSON.stringify(state.doc.fields[key]) !== JSON.stringify(state.baseDocument.fields[key])) {
             copySpecField(edits, state.doc.fields, key)
           }

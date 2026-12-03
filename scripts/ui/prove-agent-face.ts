@@ -620,6 +620,45 @@ t.section('§7 — THE FRONTIER PASS (the authoring guidance · the availability
       typedSaves.length === 1 && readBack.fields.description.startsWith('The typed scout, its description edited') && readBack.fields.maxTurns === 9 && readBack.diagnostics.every(d => d.severity !== 'error') && unheld.length === 0 && lost.length === 0,
       `saves=${typedSaves.length}; preserved keys the definition here does not hold: ${unheld.join(', ') || 'none'} — add each to typedRaw; keys the save dropped or rewrote: ${lost.join(', ') || 'none'} — the form's save writes the raw of patchAgentDocument (src/crew/agents/codec.ts) through saveAgentDocument (src/crew/agents/store.ts)`,
     )
+    const mergePath = join(cwdDir, '.mercury', 'agents', 'merge-scout.md')
+    writeFileSync(mergePath, typedRaw)
+    const mergeMachine = createStudioEditorMachine(
+      {
+        mode: 'edit',
+        base: {
+          identity: { filePath: mergePath, revision: revisionDigest(typedRaw) },
+          agent: { agentType: 'typed-scout', whenToUse: 'x', getSystemPrompt: () => '', source: 'projectSettings', filePath: mergePath },
+        },
+        cwd: cwdDir,
+        getExistingAgents: () => [],
+        getParentModel: () => 'claude-fable-5',
+        onSaved: () => {},
+        onCancel: () => {},
+      } as never,
+      () => {},
+    )
+    mergeMachine.loadRaw(typedRaw.replace('      type: integer', '      type: string').replace("description: A scout whose result is typed, saved through the form's own save.", 'description: The typed scout, its schema and description edited in the raw view.').replace('schemaMode: strict', 'schemaMode: permissive').replace('specVersion: 1', 'specVersion: 2'))
+    const theirsRaw = typedRaw.replace('You are the typed scout.', 'You are their typed scout, edited on disk.')
+    writeFileSync(mergePath, theirsRaw)
+    await mergeMachine.save()
+    const conflicted = mergeMachine.snapshot().conflict !== null
+    mergeMachine.mergeOntoTheirs()
+    const merged = mergeMachine.snapshot()
+    await mergeMachine.save()
+    mergeMachine.dispose()
+    const mergedRaw = readFileSync(mergePath, 'utf8')
+    const mergedDoc = decodeAgentDocument(mergedRaw, mergePath)
+    const nestedRewritten = ['mcpServers', 'hooks', 'outputSchema'].filter(key => entryOf(mergedRaw, key) !== entryOf(theirsRaw, key))
+    t.check(
+      'a conflict merge after a raw-view edit carries the nested keys as the file on disk holds them and re-applies the edited description',
+      conflicted && merged.conflict === null && nestedRewritten.length === 0 && mergedDoc.fields.description.startsWith('The typed scout, its schema and description edited') && mergedRaw.includes('You are their typed scout'),
+      `conflicted=${conflicted}; after the merge: ${merged.note?.text ?? 'no note'}; nested keys the merge rewrote: ${nestedRewritten.join(', ') || 'none'} — mergeOntoTheirs (src/screen/agents/studio/studioEditorModel.ts) passes over every key isNestedField (src/crew/agents/codec.ts) names`,
+    )
+    t.check(
+      'and a raw-view edit of schemaMode and of specVersion is re-applied in that merge, as every scalar is',
+      merged.conflict === null && mergedDoc.fields.schemaMode === 'permissive' && mergedDoc.fields.specVersion === 2,
+      `schemaMode ${String(mergedDoc.fields.schemaMode)}, specVersion ${String(mergedDoc.fields.specVersion)} — mergeOntoTheirs (src/screen/agents/studio/studioEditorModel.ts) re-applies every edited key the codec can patch`,
+    )
   }
 }
 

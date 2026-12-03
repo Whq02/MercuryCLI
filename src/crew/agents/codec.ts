@@ -34,6 +34,11 @@ import type { SchemaMode } from './agentDefinition.js'
 
 const YAML_SPECIAL_CHARS = /[{}[\]*&#!|>%@`'"]|: /
 const TOP_LEVEL_KEY = /^([A-Za-z0-9_-]+)\s*:(.*)$/
+const NESTED_FIELDS = ['mcpServers', 'hooks', 'outputSchema'] as const
+
+export function isNestedField(field: keyof AgentSpecFields): field is (typeof NESTED_FIELDS)[number] {
+  return isOneOf(NESTED_FIELDS, field)
+}
 
 function keyForField(field: string): string {
   return field
@@ -539,6 +544,12 @@ function emitEntryLines(
 ): string[] {
   const key = keyForField(field)
   if (value === undefined) return []
+  if (isNestedField(field)) {
+    throw new AgentCodecPatchError(
+      `Field '${key}' is a nested structure — edit it in the raw view; the codec preserves it but never rewrites it`,
+      key,
+    )
+  }
   switch (field) {
     case 'name':
     case 'model':
@@ -571,13 +582,6 @@ function emitEntryLines(
       }
       return [`${key}: ${items.join(', ')}`]
     }
-    case 'mcpServers':
-    case 'hooks':
-    case 'outputSchema':
-      throw new AgentCodecPatchError(
-        `Field '${key}' is a nested structure — edit it in the raw view; the codec preserves it but never rewrites it`,
-        key,
-      )
     default:
       throw new AgentCodecPatchError(`Unpatchable field '${String(field)}'`, key)
   }
@@ -699,10 +703,10 @@ export function serializeAgentMarkdown(
   fields: AgentSpecFields,
   body: string,
 ): string {
-  const nested = (['mcpServers', 'hooks', 'outputSchema'] as const).find(field => fields[field] !== undefined)
+  const nested = NESTED_FIELDS.find(field => fields[field] !== undefined)
   if (nested !== undefined) {
     throw new AgentCodecPatchError(
-      'serializeAgentMarkdown cannot author nested structures (mcpServers/hooks/outputSchema) — clone the source document instead',
+      `serializeAgentMarkdown cannot author nested structures (${NESTED_FIELDS.join('/')}) — clone the source document instead`,
       nested,
     )
   }
