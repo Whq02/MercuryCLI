@@ -184,6 +184,21 @@ mod tests {
     }
 
     #[test]
+    fn what_no_one_sees_on_a_space_is_no_difference() {
+        let (answer, clean) = run(&request("a\x1b[1;31m \x1b[0mb", "a b")).unwrap();
+        assert!(clean);
+        assert_eq!(first(&answer)["differences"], 0);
+    }
+
+    #[test]
+    fn an_underlined_space_keeps_its_colour() {
+        let (answer, _) = run(&request("a\x1b[4;31m \x1b[0mb", "a\x1b[4m \x1b[0mb")).unwrap();
+        assert_eq!(first(&answer)["differences"], 1);
+        assert_eq!(first(&answer)["shown"][0]["col"], 1);
+        assert_eq!(first(&answer)["shown"][0]["what"], "fg");
+    }
+
+    #[test]
     fn a_wide_glyph_takes_two_columns() {
         let (answer, _) = run(&request("\u{6f22}a", "a\u{6f22}")).unwrap();
         let shown = &first(&answer)["shown"];

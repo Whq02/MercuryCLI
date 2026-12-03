@@ -1,4 +1,8 @@
-use crate::screen::{Glyph, Screen, describe};
+use alacritty_terminal::term::cell::Flags;
+
+use crate::screen::{Glyph, Screen, Width, describe};
+
+const MARKS_A_SPACE: Flags = Flags::INVERSE.union(Flags::STRIKEOUT).union(Flags::ALL_UNDERLINES);
 
 pub struct Difference {
     pub row: Option<i32>,
@@ -19,7 +23,12 @@ fn cursor_words(screen: &Screen) -> String {
     format!("row {} col {} {shown}", screen.cursor.row, screen.cursor.col)
 }
 
+fn inkless(cell: &Glyph) -> bool {
+    cell.text == " " && cell.width == Width::Narrow && !cell.attrs.intersects(MARKS_A_SPACE)
+}
+
 fn fields(golden: &Glyph, now: &Glyph) -> Vec<&'static str> {
+    let ink = !(inkless(golden) && inkless(now));
     let mut what = Vec::new();
     if golden.text != now.text {
         what.push("glyph");
@@ -27,16 +36,16 @@ fn fields(golden: &Glyph, now: &Glyph) -> Vec<&'static str> {
     if golden.width != now.width {
         what.push("width");
     }
-    if golden.fg != now.fg {
+    if ink && golden.fg != now.fg {
         what.push("fg");
     }
     if golden.bg != now.bg {
         what.push("bg");
     }
-    if golden.underline != now.underline {
+    if ink && golden.underline != now.underline {
         what.push("underline-color");
     }
-    if golden.attrs != now.attrs {
+    if ink && golden.attrs != now.attrs {
         what.push("attributes");
     }
     if golden.link != now.link {
@@ -60,11 +69,11 @@ impl Tally {
     fn rows(&mut self, limit: usize, row: i32, golden: &[Glyph], now: &[Glyph]) {
         for (col, (left, right)) in golden.iter().zip(now.iter()).enumerate() {
             self.cells += 1;
-            if left == right {
+            let what = fields(left, right);
+            if what.is_empty() {
                 continue;
             }
-            let what = fields(left, right).join(",");
-            self.note(limit, Difference { row: Some(row), col: Some(col), what, golden: describe(left), now: describe(right) });
+            self.note(limit, Difference { row: Some(row), col: Some(col), what: what.join(","), golden: describe(left), now: describe(right) });
         }
     }
 }
