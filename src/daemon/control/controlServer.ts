@@ -78,7 +78,7 @@ export interface ControlServerDeps {
   hello?: () => DaemonHelloFacts
   restartWhenIdle?: (by: string) => { state: 'restarting' | 'armed' | 'refused'; live: number; detail?: string }
   signIns?: (opts: { refresh: boolean }) => DaemonSignInViewV1
-  extensionsChanged?: () => number
+  extensionsChanged?: (forwarded: boolean) => Promise<number>
   processSweep?: (request: { action: 'facts' | 'end'; expected?: ProcessSweepEntry }) => Promise<Extract<DaemonReply, { op: DaemonOpFor<'processSweep'> }>>
   handover?: {
     roadOf: (op: string, raw: Record<string, unknown>) => 'here' | 'predecessor'
@@ -792,7 +792,7 @@ async function routeControlRequest(
       if (!deps.extensionsChanged) {
         return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon relays no extensions change' })
       }
-      return answer(sock, { ok: true, op: SESSION_VERBS.extensionsChanged.daemon.op, told: deps.extensionsChanged() })
+      return answer(sock, { ok: true, op: SESSION_VERBS.extensionsChanged.daemon.op, told: await deps.extensionsChanged(raw.forwarded === true) })
     }
 
     case SESSION_VERBS.processSweep.daemon.op: {
