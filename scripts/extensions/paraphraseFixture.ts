@@ -1,4 +1,63 @@
+import { createHash } from 'node:crypto'
 import http from 'node:http'
+import type { Browser, HTTPRequest, LaunchOptions, Page } from 'puppeteer-core'
+
+type RecordedRequest = { at: number; method: string; host: string; path: string; type: string; carriesText: boolean; unreadBody: boolean; status?: number; failed?: string }
+
+export function browserRecorder(marks: readonly string[], onPage: (page: Page) => void = () => undefined): { requests: RecordedRequest[]; launch: (options: LaunchOptions) => Promise<Browser> } {
+  const started = Date.now()
+  const requests: RecordedRequest[] = []
+  const carries = (text: string): boolean => marks.some(mark => text.includes(mark))
+  const watch = (page: Page): void => {
+    const rows = new Map<HTTPRequest, RecordedRequest>()
+    page.on('request', request => {
+      if (!URL.canParse(request.url())) return
+      const url = new URL(request.url())
+      if (!['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol)) return
+      const body = request.postData()
+      const row: RecordedRequest = { at: Date.now() - started, method: request.method(), host: url.host, path: url.pathname, type: request.resourceType(), carriesText: carries(request.url()) || carries(body ?? ''), unreadBody: request.hasPostData() && body === undefined }
+      requests.push(row)
+      rows.set(request, row)
+    })
+    page.on('response', response => {
+      const row = rows.get(response.request())
+      if (row !== undefined) row.status = response.status()
+    })
+    page.on('requestfailed', request => {
+      const row = rows.get(request)
+      if (row !== undefined) row.failed = request.failure()?.errorText ?? 'failed'
+    })
+    void page.createCDPSession().then(async cdp => {
+      const sockets = new Map<string, URL>()
+      cdp.on('Network.webSocketCreated', ({ requestId, url }) => {
+        if (URL.canParse(url)) sockets.set(requestId, new URL(url))
+      })
+      cdp.on('Network.webSocketFrameSent', ({ requestId, response }) => {
+        const socket = sockets.get(requestId)
+        const payload = response.opcode === 2 ? Buffer.from(response.payloadData, 'base64').toString('utf8') : response.payloadData
+        requests.push({ at: Date.now() - started, method: 'SEND', host: socket?.host ?? '', path: socket?.pathname ?? '', type: 'websocket frame', carriesText: carries(payload), unreadBody: false })
+      })
+      await cdp.send('Network.enable')
+    }, () => undefined)
+    onPage(page)
+  }
+  return {
+    requests,
+    async launch(options) {
+      const browser = await (await import('puppeteer-core')).default.launch(options)
+      for (const page of await browser.pages()) watch(page)
+      browser.on('targetcreated', target => {
+        void target.page().then(
+          page => {
+            if (page !== null) watch(page)
+          },
+          () => undefined,
+        )
+      })
+      return browser
+    },
+  }
+}
 
 export const SAMPLE_PARAGRAPH =
   'A terminal harness reads and edits files, runs shell commands and steps through tests while you choose the model. Each session writes a handoff note when it ends, and the next session reads that note once at startup, so earlier work is carried forward without filling the context window.'
@@ -36,6 +95,8 @@ function widgetHtml(opts: {
   recaptcha?: 'badge' | 'challenge'
   beacon?: boolean
   analytics?: boolean
+  noticeAfterText?: string
+  sideChannels?: boolean
 }): string {
   const includeWidget = opts.includeWidget ?? true
   const includeFluency = opts.includeFluency ?? true
@@ -83,6 +144,7 @@ function widgetHtml(opts: {
             <button id="submit-btn" type="button" data-testid="pphr/input_footer/paraphrase_button">Paraphrase</button>
             <div id="alert-box" role="alert" hidden></div>
             ${includeOutput ? '<div id="paraphraser-output-box"></div><div id="output-status"></div>' : ''}
+            ${opts.noticeAfterText === undefined ? '' : `<div>${'Paraphrasing tips for clearer prose. '.repeat(120)}</div><div>${opts.noticeAfterText}</div>`}
           </main>
         \`;
         let currentMode = 'standard';
@@ -139,6 +201,7 @@ function widgetHtml(opts: {
           if (!text) return;
           submit.disabled = true;
           ${opts.analytics === true ? "navigator.sendBeacon('/collect', 'seen'); new Image().src = '/pixel-drop?at=' + Date.now();" : ''}
+          ${opts.sideChannels === true ? "const socket = new WebSocket('ws://' + location.host + '/ws'); socket.onopen = () => socket.send(text); navigator.sendBeacon('/collect', new Blob([text], { type: 'application/octet-stream' }));" : ''}
           alertBox.hidden = true;
           alertBox.textContent = '';
           if (humanCheck) {
@@ -232,6 +295,11 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
       res.end(widgetHtml({ apiPath: '/api/paraphrase-slow', wordLimit, delayMs: 10 }))
       return
     }
+    if (req.method === 'GET' && url.pathname === '/socket-and-blob') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(widgetHtml({ wordLimit, sideChannels: true, delayMs: 400 }))
+      return
+    }
     if (req.method === 'GET' && url.pathname === '/analytics-fails') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
       res.end(widgetHtml({ wordLimit, analytics: true, delayMs: 400 }))
@@ -315,6 +383,11 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
     if (req.method === 'GET' && url.pathname === '/paraphrase-steady') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
       res.end(widgetHtml({ apiPath: '/api/paraphrase-steady', wordLimit }))
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/refused-behind-text') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(widgetHtml({ wordLimit, delayMs: 0, noticeAfterText: 'Too many requests. Try again in a minute.' }))
       return
     }
     if (req.method === 'GET' && url.pathname === '/refusal-in-box') {
@@ -411,6 +484,12 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
     }
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
     res.end('not found')
+  })
+  server.on('upgrade', (req, socket) => {
+    const accept = createHash('sha1').update(`${req.headers['sec-websocket-key'] ?? ''}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')
+    socket.on('error', () => undefined)
+    socket.on('data', () => undefined)
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`)
   })
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)

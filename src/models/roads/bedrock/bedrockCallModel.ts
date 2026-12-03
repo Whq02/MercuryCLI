@@ -7,9 +7,8 @@ import { streamCompatChat, type CompatFault, type CompatStreamEvent, type Compat
 import { thinkingOffWireEffort, type LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { nearestSupportedWireEffort } from '../../facts/pins/gptPins.js'
 import { sendWithCacheField } from '../cacheFieldRetry.js'
-import { createSecretRedactor } from '../../../platform/secrets/redactSecrets.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
-import { bedrockChatCompletionsUrl, bedrockRegion, resolveBedrockApiKey } from './bedrockAccounts.js'
+import { bedrockChatCompletionsUrl, bedrockRegion, resolveBedrockApiKey, withoutKey } from './bedrockAccounts.js'
 import { BEDROCK_DISPLAY_PINS, bedrockDisplayPin, bedrockQualifiedId, isBedrockModelId } from '../../facts/pins/bedrockPins.js'
 
 type BedrockPin = (typeof BEDROCK_DISPLAY_PINS)[number]
@@ -43,7 +42,7 @@ async function* bedrockEvents(options: CompatStreamOptions, seen: { refusal?: Be
       yield event
       continue
     }
-    const redact = createSecretRedactor(options.apiKey === undefined ? [] : [options.apiKey])
+    const redact = (text: string): string => options.apiKey ? withoutKey(text, options.apiKey) : text
     const fault = { ...event.fault, message: redact(event.fault.message), ...(event.fault.wireMessage === undefined ? {} : { wireMessage: redact(event.fault.wireMessage) }) }
     seen.refusal = bedrockRefusalOf(fault, headers)
     yield { ...event, fault }
@@ -72,18 +71,26 @@ function missingKeyWords(): string {
   return `Amazon Bedrock has no API key${failure ? ` because the configured ${failure.message}` : ''}: enter one in Logins/Keys (/logins bedrock) or set AWS_BEARER_TOKEN_BEDROCK.`
 }
 
+function freshKeyWords(source: 'env' | 'stored' | undefined): string {
+  if (source === 'env') return 'Put a current key in AWS_BEARER_TOKEN_BEDROCK, which wins over a key stored with /logins bedrock'
+  if (configuredProviderKeyCommand('bedrock')) return 'Make credentials.keyCommands.bedrock print a current key, which wins over a key stored with /logins bedrock'
+  return 'Store a current key with /logins bedrock or set AWS_BEARER_TOKEN_BEDROCK'
+}
+
 function bedrockLaneProfile(pin: BedrockPin, region: string): CompatLaneProfile {
-  const seen: { refusal?: BedrockRefusal; source?: 'env' | 'stored' } = {}
+  const seen: { refusal?: BedrockRefusal; source?: 'env' | 'stored'; key?: string } = {}
   return {
     lane: 'bedrock', providerLabel: 'Amazon Bedrock',
     resolveCredential: () => {
       const key = resolveBedrockApiKey()
       seen.source = key?.source
+      seen.key = key?.key
       return key ? { apiKey: key.key } : undefined
     },
     recoverCredential: async () => {
       if (!configuredProviderKeyCommand('bedrock')) return null
       const fresh = recoverProviderKeyCommand('bedrock')
+      if (fresh !== undefined && fresh === seen.key) return null
       return fresh ? { apiKey: fresh } : undefined
     },
     get credentialHint(): string {
@@ -92,7 +99,7 @@ function bedrockLaneProfile(pin: BedrockPin, region: string): CompatLaneProfile 
     get authRemedy(): string {
       return seen.refusal === 'access'
         ? 'the key is recognised but its IAM identity may not call this model: add bedrock:InvokeModel and bedrock:InvokeModelWithResponseStream on the two Amazon Ergo inference profiles and the foundation model amazon.ergo-1.0 to that identity in the AWS console, then retry.'
-        : `the key is not accepted in Region ${region}: it is mistyped, expired (a short-term key lasts at most 12 hours) or was issued in another Region. ${seen.source === 'env' ? 'Put a current key in AWS_BEARER_TOKEN_BEDROCK, which wins over a key stored with /logins bedrock' : 'Store a current key with /logins bedrock or set AWS_BEARER_TOKEN_BEDROCK'}, or set MERCURY_BEDROCK_REGION to the Region that issued it.`
+        : `the key is not accepted in Region ${region}: it is mistyped, expired (a short-term key lasts at most 12 hours) or was issued in another Region. ${freshKeyWords(seen.source)}, or set MERCURY_BEDROCK_REGION to the Region that issued it.`
     },
     requestUrl: () => bedrockChatCompletionsUrl(region),
     wrapFetch: bedrockFetch,

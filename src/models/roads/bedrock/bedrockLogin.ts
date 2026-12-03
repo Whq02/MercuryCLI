@@ -1,7 +1,7 @@
 import { errorMessageWithCause } from '../../../platform/errors/errors.js'
 import { recordSignIn } from '../../sign-in/account-ledger/signInLedger.js'
 import { writeStoredBedrockApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
-import { bedrockEnvKey, bedrockRegion } from './bedrockAccounts.js'
+import { bedrockEnvKey, bedrockRegion, withoutKey } from './bedrockAccounts.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 const regionGoesTo = (region: string): string => `Requests go to Region ${region}; MERCURY_BEDROCK_REGION changes it.`
@@ -25,7 +25,7 @@ export async function storeBedrockApiKeyLogin(key: string, io?: { env?: NodeJS.P
     writeStoredBedrockApiKey(key)
     recordSignIn('bedrock', 'api-key')
   } catch (error) {
-    return { ok: false, stored: false, receipt: `Could not store the key: ${errorMessageWithCause(error).split(key).join('[redacted]')}` }
+    return { ok: false, stored: false, receipt: `Could not store the key: ${withoutKey(errorMessageWithCause(error), key)}` }
   }
   const ambient = bedrockEnvKey(env)
   const shadow = ambient ? ` NOTE: ${ambient.name} is set and wins over this stored key.` : ''

@@ -24,7 +24,8 @@ const LENGTH_FLOOR = 0.6
 const LENGTH_CEILING = 1.4
 const SHARED_RUN = 5
 const UNCHANGED = 0.9
-const UNRELATED = 0.4
+const ECHO_MARGIN = 0.25
+const ECHO_FLOOR = 4
 const OPENERS = new Set('a an the this that these those it its we you they he she i my our your their his her in on at by for from with without to of as and but or so if when while whether because every each all no not there here what why how who where which then now yes please thanks hi hello dear'.split(' '))
 const HONORIFICS = new Set('dr mr mrs ms prof'.split(' '))
 const SUBJECT_VERBS = new Set('is are was were has have had does did can will would lets helps makes gives keeps runs ships works turns takes ensures offers brings'.split(' '))
@@ -111,7 +112,7 @@ export function copyeditPutBack(text: string, kept: readonly string[]): string {
   return kept.length === 0 ? text : text.replace(HELD, (whole, at: string) => kept[Number(at) - 1] ?? whole)
 }
 
-export type CopyeditFault = 'missing' | 'lowered' | 'small start' | 'dash' | 'length' | 'praise' | 'we' | 'voice' | 'script' | 'unchanged' | 'unrelated' | 'placeholder'
+export type CopyeditFault = 'missing' | 'lowered' | 'small start' | 'dash' | 'length' | 'praise' | 'we' | 'voice' | 'script' | 'unchanged' | 'echo' | 'placeholder'
 
 const trimToken = (token: string): string => token.replace(/^[("'\[]+/, '').replace(/[)"'\].,;:!?]+$/, '')
 const wordsIn = (text: string): string[] => text.split(/\s+/).filter(Boolean)
@@ -125,18 +126,23 @@ const runsOf = (text: string): Set<string> => {
 const otherScriptCount = (text: string): number => text.match(OTHER_SCRIPT)?.length ?? 0
 const sentenceStarts = (text: string): string[] => text.split(SENTENCES).map(sentence => sentence.replace(LEADING, '')).filter(Boolean).map(sentence => sentence.split(/\s/)[0]!)
 
-function copiedShare(draft: string, answer: string): number {
-  const runs = runsOf(answer)
-  if (runs.size === 0) return plainWords(answer).join(' ') === plainWords(draft).join(' ') ? 1 : 0
-  const own = runsOf(draft)
-  return [...runs].filter(run => own.has(run)).length / runs.size
+const contentWords = (text: string): Set<string> => new Set(plainWords(text).filter(word => word.length >= 3 && !functionWord(word)))
+
+function runsKept(from: string, into: string): number {
+  const runs = runsOf(from)
+  if (runs.size === 0) return plainWords(from).join(' ') === plainWords(into).join(' ') ? 1 : 0
+  const other = runsOf(into)
+  return [...runs].filter(run => other.has(run)).length / runs.size
 }
 
-function draftKept(draft: string, answer: string): number {
-  const content = new Set(plainWords(draft).filter(word => word.length >= 3 && !functionWord(word)))
-  if (content.size === 0) return 1
-  const said = new Set(plainWords(answer))
-  return [...content].filter(word => said.has(word)).length / content.size
+function echoed(draft: string, answer: string, asked: readonly string[]): boolean {
+  const said = contentWords(answer)
+  if (said.size < ECHO_FLOOR) return false
+  const near = (text: string): number => {
+    const words = contentWords(text)
+    return [...said].filter(word => words.has(word)).length / said.size
+  }
+  return Math.max(...asked.map(near)) - near(draft) > ECHO_MARGIN
 }
 
 function exactTokens(draft: string): string[] {
@@ -150,7 +156,7 @@ function exactTokens(draft: string): string[] {
 
 const placeholdersIn = (text: string): string => [...text.matchAll(HELD)].map(match => match[0]).sort().join(' ')
 
-export function copyeditFaults(draft: string, answer: string, more: { examples?: readonly string[]; capped?: boolean; placeholders?: { sent: string; answer: string } } = {}): CopyeditFault[] {
+export function copyeditFaults(draft: string, answer: string, more: { examples?: readonly string[]; instruction?: string; capped?: boolean; placeholders?: { sent: string; answer: string } } = {}): CopyeditFault[] {
   const faults = new Set<CopyeditFault>()
   const folded = fold(answer)
   const lost = (token: string): void => {
@@ -176,8 +182,9 @@ export function copyeditFaults(draft: string, answer: string, more: { examples?:
     if ([...runsOf(answer)].some(run => shown.has(run) && !own.has(run))) faults.add('voice')
   }
   if (otherScriptCount(draft) <= 3 && otherScriptCount(answer) > 3) faults.add('script')
-  if (copiedShare(draft, answer) >= UNCHANGED) faults.add('unchanged')
-  if (draftKept(draft, answer) < UNRELATED) faults.add('unrelated')
+  if (runsKept(answer, draft) >= UNCHANGED && runsKept(draft, answer) >= UNCHANGED) faults.add('unchanged')
+  const asked = [...(more.instruction !== undefined ? [more.instruction] : []), ...(more.examples ?? [])]
+  if (asked.length > 0 && echoed(draft, answer, asked)) faults.add('echo')
   if (more.placeholders !== undefined && placeholdersIn(more.placeholders.sent) !== placeholdersIn(more.placeholders.answer)) faults.add('placeholder')
   return [...faults]
 }

@@ -92,7 +92,7 @@ import { isClaudeAISubscriber } from '../../models/sign-in/credentials/auth.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { isFirstPartyAnthropicBaseUrl } from '../../models/facts/providers.js'
-import { anyProviderCredentialed } from '../../models/roads/providerUsage.js'
+import { anyProviderSignedIn } from '../../models/roads/providerUsage.js'
 import { clearExtensionCommandCaches, getExtensionCommands, getExtensionSkills } from '../../integrations/extensions/load/commands.js'
 import { getSourceDisplayName } from '../../platform/settings/settingSources.js'
 
@@ -250,7 +250,7 @@ export function meetsAvailabilityRequirement(cmd: Command): boolean {
       case 'console':
         return !isClaudeAISubscriber() && isFirstPartyAnthropicBaseUrl()
       case 'any-provider-credential':
-        return anyProviderCredentialed()
+        return anyProviderSignedIn()
       default:
         return false
     }

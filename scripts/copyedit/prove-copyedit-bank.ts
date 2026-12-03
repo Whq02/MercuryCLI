@@ -109,6 +109,8 @@ section('a stopped download stops: Escape ends the downloader\'s whole tree, and
 {
   const stopped = inProfile('profile-real-stop', [{ op: 'realstop', row: 'e' }], join(proofHome, 'home-real-stop'))[0] as { started: boolean; words: string; hfGone: boolean; sleepGone: boolean }
   check('Escape ends the downloader and the process it started, not only its shell', stopped.started && stopped.hfGone && stopped.sleepGone && /Stopped/.test(stopped.words), JSON.stringify(stopped))
+  const reused = inProfile('profile-reused-pid', [{ op: 'reused', row: 'e' }], join(proofHome, 'home-reused-pid'))[0] as { started: boolean; exited: boolean; words: string; walked: boolean; victimAlive: boolean }
+  check('Escape after the downloader\'s shell has exited, while a process it started still holds its output, signals nothing: a process under the shell\'s old pid, as if that pid were reused, is left alone', reused.started && reused.exited && /Stopped/.test(reused.words) && !reused.walked && reused.victimAlive, `${JSON.stringify(reused)} — the stop is end() in hostRunner.run, src/models/hosting/ssh.ts`)
 }
 const stopping = inProfile('profile-10', [{ op: 'install', row: 'e', stop: true }, { op: 'parts', row: 'e' }, { op: 'leftover', row: 'e' }, { op: 'install', row: 'e' }, { op: 'parts', row: 'e' }, { op: 'where', row: 'e' }], join(proofHome, 'home-stopped'))
 check('right after Escape the stopped part is left: a part written within the minute may be another Mercury\'s live download', (stopping[1] as string[]).length === 1, JSON.stringify(stopping[1]))
@@ -117,11 +119,13 @@ check('the next pick downloads the file whole', (stopping[3] as Installed).ok ==
 const roomy = inProfile('profile-room-after-parts', [{ op: 'room', row: 'k' }], join(proofHome, 'home-room-after-parts'))[0] as string
 check('the room on the disk is measured after the stale parts are removed, so a leftover part does not refuse a download that fits', !/free some space/.test(roomy), roomy)
 
-section('/localsetup does not offer a Copyedit file as a chat model')
-const listed = inProfile('profile-11', [{ op: 'place', row: 'h' }, { op: 'install', row: 'h' }, { op: 'where', row: 'h' }, { op: 'localsetup', row: 'h' }], join(proofHome, 'home-localsetup'))
+section('/localsetup and /llmhost do not offer a Copyedit file as a model')
+const listed = inProfile('profile-11', [{ op: 'place', row: 'h' }, { op: 'install', row: 'h' }, { op: 'where', row: 'h' }, { op: 'localsetup', row: 'h' }, { op: 'llmhost', row: 'h' }], join(proofHome, 'home-localsetup'))
 const road = listed[3] as { offered: string[]; ending: string }
 check('the Copyedit file is ready in the Bank', (listed[2] as Place).state === 'ready', JSON.stringify(listed[2]))
 check('the GGUF road\'s Bank list leaves it out', !road.offered.some(tag => tag.includes('jialinyyzz/humanizer')) && /No GGUF models in the Bank/.test(road.ending), JSON.stringify(road))
+
+check('/llmhost\'s list of models to host leaves it out too', !(listed[4] as string[]).includes('jialinyyzz/humanizer'), JSON.stringify(listed[4]))
 
 section('a download of this public repository sends no Hugging Face token')
 const tokenless = inProfile('profile-8', [{ op: 'install', row: 'e' }], join(proofHome, 'home-with-a-token'), { HF_TOKEN: 'hf_proof_token_not_real' })[0] as Installed

@@ -4,8 +4,7 @@ import type { ModelOption } from './modelOptions.js'
 import { catalogueEpoch } from '../roads/catalogueEpoch.js'
 import { readSignInLedger, signInLedgerEpoch, type SignInKind } from '../sign-in/account-ledger/signInLedger.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { hostEnv } from '../../platform/environment/hostEnv.js'
-import { keyInSharedVariable } from '../sign-in/credentials/credentialEnvSpellings.js'
+import type { ProviderSnapshot } from '../roads/modelRegistry.js'
 
 export type ComputedDefaultSource = 'sign-in' | 'fallthrough' | 'keyless'
 
@@ -346,17 +345,11 @@ function liveKeyless(): KeylessFact {
   }
 }
 
-export function recentSignIns(): CredentialFact[] {
-  const { providerFamilyPresences } =
+function signedInCredentials(providers: ProviderSnapshot['providers']): CredentialFact[] {
+  const { signedInPresences } =
     require('../roads/providerUsage.js') as typeof import('../roads/providerUsage.js')
-  const { buildProviderSnapshot } =
-    require('../roads/modelRegistry.js') as typeof import('../roads/modelRegistry.js')
-  const { configuredDefaultProvider } =
-    require('../facts/defaultProviderRung.js') as typeof import('../facts/defaultProviderRung.js')
-  const providers = buildProviderSnapshot().providers
   const ledger = readSignInLedger()
-  const credentials: CredentialFact[] = providerFamilyPresences(providers)
-    .filter(presence => presence.credentialed)
+  return signedInPresences(providers)
     .map(presence => {
       const record = ledger[presence.id]
       return {
@@ -366,6 +359,15 @@ export function recentSignIns(): CredentialFact[] {
         ...(presence.credentialLabel !== undefined ? { label: presence.credentialLabel } : {}),
       }
     })
+}
+
+export function recentSignIns(): CredentialFact[] {
+  const { buildProviderSnapshot } =
+    require('../roads/modelRegistry.js') as typeof import('../roads/modelRegistry.js')
+  const { configuredDefaultProvider } =
+    require('../facts/defaultProviderRung.js') as typeof import('../facts/defaultProviderRung.js')
+  const providers = buildProviderSnapshot().providers
+  const credentials = signedInCredentials(providers)
   const recorded = configuredDefaultProvider()
   return orderCredentials({
     credentials,
@@ -384,8 +386,6 @@ export function mostRecentSignInFamily(): string | undefined {
 }
 
 export function gatherComputedDefaultFacts(): ComputedDefaultFacts & { degraded: boolean } {
-  const { providerFamilyPresences } =
-    require('../roads/providerUsage.js') as typeof import('../roads/providerUsage.js')
   const { buildProviderSnapshot } =
     require('../roads/modelRegistry.js') as typeof import('../roads/modelRegistry.js')
   const { configuredDefaultProvider } =
@@ -393,18 +393,7 @@ export function gatherComputedDefaultFacts(): ComputedDefaultFacts & { degraded:
   const { providerDisplayName } =
     require('../roads/routeLaw.js') as typeof import('../roads/routeLaw.js')
   const providers = buildProviderSnapshot().providers
-  const ledger = readSignInLedger()
-  const credentials: CredentialFact[] = providerFamilyPresences(providers)
-    .filter(presence => presence.credentialed && (ledger[presence.id] !== undefined || !keyInSharedVariable(presence.id, hostEnv())))
-    .map(presence => {
-      const record = ledger[presence.id]
-      return {
-        family: presence.id,
-        at: record !== undefined ? record.at : null,
-        ...(record !== undefined ? { kind: record.kind } : {}),
-        ...(presence.credentialLabel !== undefined ? { label: presence.credentialLabel } : {}),
-      }
-    })
+  const credentials = signedInCredentials(providers)
   const recorded = configuredDefaultProvider()
   let rows: ModelOption[] | null | undefined
   const facts: ComputedDefaultFacts & { degraded: boolean } = {

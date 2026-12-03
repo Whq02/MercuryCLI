@@ -20,7 +20,7 @@ const { configProviderRows, mainLoopPointerText } = await import(
 
 let failures = 0
 const NEUTRAL_FAILURE_HINT =
-  'fix the family enumeration in src/models/roads/providerUsage.ts (providerFamilyPresences, anyProviderCredentialed), the /usage sections in src/screen/settings/usage/plan.ts (usageSectionPlan), the /config rows in src/screen/settings/config/configRowFacts.ts (configProviderRows, mainLoopPointerText), or the availability gate in src/commands/catalogue/commands.ts (meetsAvailabilityRequirement), whichever this check names'
+  'fix the family enumeration in src/models/roads/providerUsage.ts (providerFamilyPresences, anyProviderSignedIn), the /usage sections in src/screen/settings/usage/plan.ts (usageSectionPlan), the /config rows in src/screen/settings/config/configRowFacts.ts (configProviderRows, mainLoopPointerText), or the availability gate in src/commands/catalogue/commands.ts (meetsAvailabilityRequirement), whichever this check names'
 function check(label: string, cond: boolean, detail = ''): void {
   if (!cond) failures++
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond ? ` — ${detail ? `${detail}; ` : ''}${NEUTRAL_FAILURE_HINT}` : ''}`)
@@ -215,13 +215,13 @@ section('(5) the gate under an ISOLATED credential world (fresh child, file stor
       ;(globalThis).MACRO = { VERSION: '1.0.0' }
       const { enableConfigs } = await import(${JSON.stringify(join(import.meta.dir, '../../src/platform/settings/config.ts'))})
       enableConfigs()
-      const { providerFamilyPresences, anyProviderCredentialed } = await import(${JSON.stringify(join(import.meta.dir, '../../src/models/roads/providerUsage.ts'))})
+      const { providerFamilyPresences, anyProviderSignedIn } = await import(${JSON.stringify(join(import.meta.dir, '../../src/models/roads/providerUsage.ts'))})
       const { meetsAvailabilityRequirement } = await import(${JSON.stringify(join(import.meta.dir, '../../src/commands/catalogue/commands.ts'))})
       const fams = providerFamilyPresences()
       console.log(JSON.stringify({
         credentialed: fams.filter(f => f.credentialed).map(f => f.id),
         labels: Object.fromEntries(fams.filter(f => f.credentialed).map(f => [f.id, f.credentialLabel ?? null])),
-        any: anyProviderCredentialed(),
+        any: anyProviderSignedIn(),
         gate: meetsAvailabilityRequirement({ name: 'usage', description: '', availability: ['any-provider-credential'] }),
       }))
     `
@@ -240,7 +240,7 @@ section('(5) the gate under an ISOLATED credential world (fresh child, file stor
   const none = isolatedWorld(emptyHome)
   check('isolated world, no credentials: the child ran', none.childFailed === undefined && none.parseError === undefined, JSON.stringify(none))
   check('isolated world, no credentials: NO family is credentialed', Array.isArray(none.credentialed) && (none.credentialed as string[]).length === 0, JSON.stringify(none.credentialed))
-  check('isolated world, no credentials: anyProviderCredentialed() is false and the gate refuses', none.any === false && none.gate === false, JSON.stringify(none))
+  check('isolated world, no credentials: anyProviderSignedIn() is false and the gate refuses', none.any === false && none.gate === false, JSON.stringify(none))
   const openaiHome = mkdtempSync(join(tmpdir(), 'neutral-surfaces-openai-'))
   writeFileSync(join(openaiHome, '.openai-auth.json'), JSON.stringify({ version: 1, tokens: { idToken: '', accessToken: 'fixture-access', refreshToken: 'fixture-refresh', accountId: 'acct_fixture', planType: 'plus' } }))
   const only = isolatedWorld(openaiHome)

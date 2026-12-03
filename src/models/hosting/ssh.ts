@@ -36,7 +36,7 @@ export const hostRunner: HostRunner = {
       const grace = new AbortController()
       const finish = (error?: Error): void => { if (settled) return; settled = true; stopTimeout(timer); grace.abort(); signal.removeEventListener('abort', abort); children.delete(child); if (error) reject(error); else resolve(output) }
       const ended = (code: number | null): void => finish(code === 0 ? undefined : new Error(command + ' exited ' + code + '. ' + output.slice(-2000)))
-      const end = (): void => { void endProcessTree(child, 'SIGTERM').catch(passedOver) }
+      const end = (): void => { if (child.exitCode === null && child.signalCode === null) void endProcessTree(child, 'SIGTERM').catch(passedOver) }
       const abort = (): void => { end(); finish(new Error('Stopped')) }
       const timer = startTimeout(() => { end(); finish(new Error(command + ' timed out. ' + output.slice(-2000))) }, timeoutMs)
       signal.addEventListener('abort', abort, { once: true })

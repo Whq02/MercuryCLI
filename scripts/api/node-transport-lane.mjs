@@ -247,6 +247,65 @@ section('§5 NO_PROXY bypass: a bypassed host does NOT traverse the fixture')
 }
 
 
+section('§6 a loopback target never goes to a proxy that is not itself on loopback; everything else as before')
+{
+  const elsewhere = 'http://proxy-elsewhere.invalid:3128'
+  clearProxyEnv()
+  process.env.HTTPS_PROXY = elsewhere
+  process.env.HTTP_PROXY = elsewhere
+  clearProxyCache()
+  let direct
+  try {
+    direct = await fetchText(`${targetUrl}/loopback-direct`, { dispatcher: getProxyFetchOptions().dispatcher })
+  } catch (err) {
+    direct = `rejected: ${err?.cause?.code ?? err?.code ?? err?.message}`
+  }
+  check('with the proxy on another host and no NO_PROXY, a fetch to 127.0.0.1 reaches its target direct', direct === 'ok:/loopback-direct', direct)
+  const loopbacks = ['ws://localhost:1/x', 'ws://127.0.0.1:1/x', 'ws://[::1]:1/x']
+  check('the WebSocket chooser hands no proxy for localhost, 127.0.0.1 or [::1]', loopbacks.every(url => getWebSocketProxyUrl(url) === undefined), JSON.stringify(loopbacks.map(url => getWebSocketProxyUrl(url) ?? null)))
+  check('…and still hands it for a host that is not loopback', getWebSocketProxyUrl('wss://example.invalid/x') === elsewhere, String(getWebSocketProxyUrl('wss://example.invalid/x')))
+  configureGlobalAgents()
+  let viaAxios
+  try {
+    viaAxios = (await axios.get(`${targetUrl}/loopback-axios`)).data
+  } catch (err) {
+    viaAxios = `rejected: ${err?.code ?? err?.message}`
+  }
+  check('axios to 127.0.0.1 reaches its target direct too', viaAxios === 'ok:/loopback-axios', String(viaAxios))
+  clearProxyEnv()
+  process.env.HTTPS_PROXY = proxyUrl
+  process.env.HTTP_PROXY = proxyUrl
+  clearProxyCache()
+  configureGlobalAgents()
+  let before = seen.length
+  const kept = await fetchText(`${targetUrl}/loopback-proxy`, { dispatcher: getProxyFetchOptions().dispatcher })
+  check('a proxy that is itself on loopback still sees a request to 127.0.0.1, as before', kept === 'ok:/loopback-proxy' && seen.length > before && getWebSocketProxyUrl('ws://127.0.0.1:1/x') === proxyUrl, JSON.stringify(seen.slice(before)))
+  const sawAway = from => seen.slice(from).some(entry => (entry.kind === 'connect' && entry.target.startsWith('away.invalid')) || (entry.kind === 'request' && entry.url.includes('away.invalid')))
+  const tryAway = async () => {
+    try {
+      await fetchText('http://away.invalid/x', { dispatcher: getProxyFetchOptions().dispatcher })
+    } catch {
+      return
+    }
+  }
+  before = seen.length
+  await tryAway()
+  check('a target that is not loopback still goes through that proxy, as before', sawAway(before), JSON.stringify(seen.slice(before)))
+  process.env.NO_PROXY = 'away.invalid'
+  clearProxyCache()
+  before = seen.length
+  await tryAway()
+  check('NO_PROXY naming the host still sends it direct, as before', !sawAway(before), JSON.stringify(seen.slice(before)))
+  process.env.NO_PROXY = '*'
+  clearProxyCache()
+  before = seen.length
+  await tryAway()
+  check('NO_PROXY=* still sends every target direct, as before', !sawAway(before) && getWebSocketProxyUrl('wss://away.invalid/x') === undefined, JSON.stringify(seen.slice(before)))
+  clearProxyEnv()
+  clearProxyCache()
+  configureGlobalAgents()
+}
+
 section('§7 getAddressFamily over the DNS lookup-options domain')
 {
   check('0/4/6 pass through', getAddressFamily({ family: 0 }) === 0 && getAddressFamily({ family: 4 }) === 4 && getAddressFamily({ family: 6 }) === 6)

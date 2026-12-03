@@ -132,7 +132,7 @@ section('names, links and code are held back from the engine; an echo of the dra
   const answered = await call(DENSE)
   const sent = String(echo.captured().find(row => row.path === '/completion')?.body?.prompt ?? '')
   check('the engine is sent placeholders, not the names, the code or the link', !/Brave|Tavily|mercury run|example\.test/.test(sent) && /\{\d+\}/.test(sent), sent.slice(-260))
-  check('an echo is the draft unchanged in every try, so the piece comes back as written and the line says so', answered.text === DENSE && /^Copyedit returned this as written: none of its 4 tries passed every check \(the draft handed back unchanged in 4\)/.test(answered.check), JSON.stringify(answered))
+  check('an echo is the draft unchanged in every try, so the piece comes back as written and the line says so', answered.text === DENSE && /^Copyedit returned this as written: none of its 4 tries passed every check \(the draft handed back unchanged or nearly so in 4\)/.test(answered.check), JSON.stringify(answered))
   await session.closeCopyeditEngine()
 }
 
@@ -207,7 +207,7 @@ section('a machine whose GPU cannot be read: the engine is left to place its lay
 }
 
 section('with a voice: the worked examples go before the piece, at temperature 0.6, with stop strings')
-const INSTRUCTION = String(HUMANIZER_RECIPE.body('XXXX', 1).prompt).split('\n\nXXXX')[0]!
+const INSTRUCTION = HUMANIZER_RECIPE.instruction
 const VOICE = [
   { bland: 'The application provides a comprehensive set of features for its users.', words: 'It does a lot, and it does it well enough.' },
   { bland: 'Users are able to configure the settings according to their preferences.', words: 'Change the settings to suit yourself.' },

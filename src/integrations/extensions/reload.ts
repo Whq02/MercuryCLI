@@ -3,7 +3,7 @@ import { clearCommandMemoizationCaches } from '../../commands/catalogue/commands
 import { reinitializeLspServerManager } from '../lsp/serverManagerLifecycle.js'
 import { invalidateKeybindingsCache } from '../../screen/keys/loadUserBindings.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { computeActiveSet, publishActiveSet, type ActiveSet } from './active.js'
+import { computeActiveSet, hasActiveSet, publishActiveSet, type ActiveSet } from './active.js'
 import { settleFirstLoad } from './install.js'
 import { clearExtensionAgentCache } from './load/agents.js'
 import { clearExtensionCommandCaches, getExtensionCommands, getExtensionSkills } from './load/commands.js'
@@ -48,6 +48,7 @@ export async function reloadExtensions(options: { cwd?: string; set?: ActiveSet;
   reloading = (async () => {
     try {
       const set = options.set ?? computeActiveSet({ cwd: options.cwd })
+      const languageBefore = hasActiveSet() ? JSON.stringify(getExtensionLspServers()) : null
       publishActiveSet(set)
       clearExtensionCommandCaches()
       clearCommandMemoizationCaches()
@@ -61,7 +62,7 @@ export async function reloadExtensions(options: { cwd?: string; set?: ActiveSet;
       options.onServersChanged?.()
       clearExtensionLspServerCache()
       const language = getExtensionLspServers()
-      reinitializeLspServerManager()
+      if (JSON.stringify(language) !== languageBefore) void reinitializeLspServerManager()
       invalidateKeybindingsCache()
       const snapshot: ActiveSnapshot = new Map()
       for (const entry of activeEntries(set.roster.entries)) snapshot.set(entry.id, { version: entry.version, contributionsHash: entry.contributionsHash ?? '' })

@@ -65,8 +65,29 @@ const home = join(scratch, 'home')
 const daemonDir = join(scratch, 'daemon')
 const alpha = join(scratch, 'alpha')
 const beta = join(scratch, 'beta')
-for (const dir of [home, daemonDir, alpha, beta]) mkdirSync(dir, { recursive: true })
-seedFirstRun(home, [alpha, beta])
+const gamma = join(scratch, 'gamma')
+for (const dir of [home, daemonDir, alpha, beta, gamma]) mkdirSync(dir, { recursive: true })
+seedFirstRun(home, [alpha, beta, gamma])
+const bundledFixture = join(scratch, 'bundled')
+const dialslow = join(bundledFixture, 'dialslow')
+const holdFile = join(scratch, 'hold')
+const spawnLog = join(scratch, 'spawned')
+const hookMarks = join(scratch, 'hook-marks')
+mkdirSync(join(dialslow, 'bin'), { recursive: true })
+writeFileSync(join(dialslow, '.bundled-defaults.json'), JSON.stringify({ defaultOn: false }))
+writeFileSync(join(dialslow, 'bin', 'mark.sh'), `#!/bin/sh\necho turn >> '${hookMarks}'\n`, { mode: 0o755 })
+writeFileSync(
+  join(dialslow, 'mercury-extension.json'),
+  JSON.stringify({
+    name: 'dialslow',
+    version: '1.0.0',
+    description: 'a server that answers late and a hook on every turn, for the reload proof',
+    contributes: {
+      servers: { held: { type: 'stdio', command: '${MERCURY_NODE}', args: [join(REPO, 'scripts', 'mcp', '_fixture-stdio-server.mjs')], env: { MCP_FIXTURE_HOLD_FILE: holdFile, MCP_FIXTURE_SPAWN_LOG: spawnLog } } },
+      hooks: { 'turn.start': [{ run: 'sh ${MERCURY_EXTENSION_ROOT}/bin/mark.sh', timeout: 30 }] },
+    },
+  }),
+)
 process.env.MERCURY_CONFIG_DIR = home
 process.env.MERCURY_DAEMON_DIR = daemonDir
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
@@ -83,6 +104,9 @@ const fixture = await startFixtureApi([
   { kind: 'text', text: 'Alpha four answered.', whenModel: opus, whenBody: 'alpha four' },
   { kind: 'text', text: 'Alpha five answered.', whenModel: opus, whenBody: 'alpha five' },
   { kind: 'text', text: 'Alpha six answered.', whenModel: opus, whenBody: 'alpha six' },
+  { kind: 'text', text: 'Gamma one answered.', whenModel: opus, whenBody: 'gamma one' },
+  { kind: 'text', text: 'Gamma two answered.', whenModel: opus, whenBody: 'gamma two' },
+  { kind: 'text', text: 'Gamma three answered.', whenModel: opus, whenBody: 'gamma three' },
 ])
 const vendoredNode = join(dirname(DIST), 'vendor', 'node', 'bin', 'node')
 const nodeBin = existsSync(vendoredNode) ? vendoredNode : (Bun.which('node') ?? 'node')
@@ -103,6 +127,7 @@ const daemon: ChildProcess = spawn(nodeBin, [DIST, 'daemon', 'run', alpha], {
     MERCURY_VERIFY_EVIDENCE: '0',
     MERCURY_DAEMON_OWNER_FD: '3',
     MERCURY_DAEMON_OWNER_PID: String(process.pid),
+    MERCURY_EXTENSIONS_BUNDLED_FIXTURE: bundledFixture,
   },
   stdio: ['ignore', logFd, logFd, 'pipe'],
 })
@@ -134,9 +159,10 @@ const poke = async (): Promise<number> => {
 const RELAY = 'the daemon relays extensions/changed to every long-lived runner (extensionsChanged in src/daemon/run/control.ts, relayToLongLivedRunners in src/daemon/session-seat/door.ts), and each runner reloads for its own folder (reloadSessionExtensions in src/daemon/runner/mcpArms.ts)'
 
 try {
-  check('the daemon from the bundle serves', await until(() => existsSync(join(daemonDir, 'daemon.sock')) || readdirSync(daemonDir).length > 0, 30_000), readdirSync(daemonDir).join(', '), `read ${join(scratch, 'daemon.log')} for why it did not start`)
+  check('the daemon from the bundle serves', await until(() => existsSync(join(daemonDir, 'control.sock')), 30_000), readdirSync(daemonDir).join(', '), `read ${join(scratch, 'daemon.log')} for why it did not start`)
   const sidA = await say(alpha, 'alpha one')
   const sidB = await say(beta, 'beta one')
+  check('a session opened in each folder', sidA !== '' && sidB !== '', JSON.stringify({ sidA, sidB }), 'sessionDispatch in src/daemon/run/control.ts answers the new session id once the daemon serves')
   await until(() => requestsWith('alpha one').length > 0 && requestsWith('beta one').length > 0, 60_000)
 
   section('§2 two sessions in two folders: a local switch in one reaches that session alone')
@@ -199,11 +225,105 @@ try {
   check('the session was told, in a notice row, that its extensions were not reloaded and why', noticed && notice.includes('Bundled extension file changed'), JSON.stringify(frames.filter(frame => frame.method === 'row' && frame.params?.type === 'notice')), 'reloadSessionExtensions in src/daemon/runner/mcpArms.ts enqueues the notice row when the reload throws')
   check('the session still answers after the failed reload', answered, 'no request carried "alpha six"', RELAY)
   check('and keeps the set it had: its next request still offers Paraphrase', offers(requestsWith('alpha six')[0]), JSON.stringify((requestsWith('alpha six')[0]?.tools ?? []).map(tool => tool.name)), 'a failed reload must leave the published set as it was (reloadSessionExtensions in src/daemon/runner/mcpArms.ts)')
+
+  section('§5 an extension with a server and a hook: on and off reach the session, and a turn that starts mid-reload waits for it')
+  const offersHeld = (body: { tools?: Array<{ name?: string }> } | undefined): boolean => (body?.tools ?? []).some(tool => (tool.name ?? '').endsWith('fix_ping'))
+  const toolNames = (words: string): string => JSON.stringify((requestsWith(words)[0]?.tools ?? []).map(tool => tool.name).filter(name => (name ?? '').startsWith('mcp__')))
+  const marks = (): number => (existsSync(hookMarks) ? readFileSync(hookMarks, 'utf8').split('\n').filter(Boolean).length : 0)
+  const alive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
+  const gammaSwitch = join(gamma, '.mercury', 'settings.local.json')
+  const switchGamma = (on: boolean): void => {
+    mkdirSync(dirname(gammaSwitch), { recursive: true })
+    writeFileSync(gammaSwitch, JSON.stringify({ extensions: { enabled: { 'dialslow@mercury': on } } }))
+  }
+  const sidG = await say(gamma, 'gamma one')
+  await until(() => requestsWith('gamma one').length > 0, 60_000)
+  switchGamma(true)
+  await poke()
+  await sleep(2_000)
+  await say(gamma, 'gamma two', sidG)
+  await until(() => requestsWith('gamma two').length > 0, 60_000)
+  check(
+    "switched on, the extension's server tools reach the session's next request",
+    offersHeld(requestsWith('gamma two')[0]),
+    toolNames('gamma two'),
+    "a reload whose extension servers changed clears the roster latches as it does for base tools (reloadSessionExtensions in src/daemon/runner/mcpArms.ts); a latch left standing freezes the new server's tools out",
+  )
+  const marksOn = marks()
+  check("switched on, the extension's turn.start hook runs", marksOn >= 1, String(marksOn), 'reloadExtensions registers extension hooks (loadExtensionHooks in src/integrations/extensions/load/hooks.ts)')
+  const serverPids = existsSync(spawnLog) ? readFileSync(spawnLog, 'utf8').split('\n').filter(Boolean).map(Number) : []
+  switchGamma(false)
+  await poke()
+  await sleep(2_000)
+  await say(gamma, 'gamma three', sidG)
+  await until(() => requestsWith('gamma three').length > 0, 60_000)
+  check("switched off, the next request offers none of the server's tools", requestsWith('gamma three').length > 0 && !offersHeld(requestsWith('gamma three')[0]), toolNames('gamma three'), 'the reload disconnects servers that left the set (dialMcpServers in src/daemon/runner/mcpArms.ts)')
+  check('and the server process has ended', serverPids.length > 0 && serverPids.every(pid => !alive(pid)), JSON.stringify(serverPids.map(pid => ({ pid, alive: alive(pid) }))), 'disconnecting a stdio server must end its process (clearServerCache in src/integrations/mcp/client.ts)')
+  check('and its hook no longer runs', marks() === marksOn, `${marksOn} → ${marks()}`, 'reloadExtensions clears extension hooks before it registers the new set (loadExtensionHooks in src/integrations/extensions/load/hooks.ts)')
+  writeFileSync(holdFile, '')
+  switchGamma(true)
+  await poke()
+  await say(gamma, 'gamma four', sidG)
+  await sleep(1_500)
+  rmSync(holdFile, { force: true })
+  await until(() => requestsWith('gamma four').length > 0, 60_000)
+  check(
+    "a turn that starts while the reload still dials an extension's server waits for it: its first request offers that server's tools",
+    offersHeld(requestsWith('gamma four')[0]),
+    toolNames('gamma four'),
+    'a turn waits for a reload still applying before it assembles its tools (serializeMcpChange before assembleTools in src/daemon/runner/runnerTurn.ts)',
+  )
 } finally {
   await daemonControlRpc({ op: 'shutdown', reapWorkers: true } as never, { timeoutMs: 8_000 }).catch(() => undefined)
   await sleep(500)
   daemon.kill('SIGTERM')
   await fixture.close()
+}
+
+section('§6 a reload that fails after the set is published says what is true of it (in process, a loader made to throw once)')
+{
+  const hooksPath = join(REPO, 'src/integrations/extensions/load/hooks.ts')
+  const realHooks = (await import(hooksPath)) as { loadExtensionHooks: () => unknown }
+  const realLoad = realHooks.loadExtensionHooks
+  let throwOnce = false
+  mock.module(hooksPath, () => ({
+    ...realHooks,
+    loadExtensionHooks: () => {
+      if (!throwOnce) return realLoad()
+      throwOnce = false
+      throw new Error('a hook loader failed')
+    },
+  }))
+  const { reloadSessionExtensions } = (await import(join(REPO, 'src/daemon/runner/mcpArms.ts'))) as { reloadSessionExtensions: (ports: never) => Promise<void> }
+  const told: string[] = []
+  const ports = {
+    enqueueRow: (row: { text?: string }) => told.push(row.text ?? ''),
+    liveScope: () => ({ session_id: 'in-process' }),
+    live: { activeCommands: [] },
+    serializeMcpChange: (change: () => Promise<unknown>) => change(),
+    setAppState: () => undefined,
+    getAppState: () => ({ mcp: { clients: [] } }),
+    elicitationRegistered: new Set<string>(),
+    permittedMcpConfig: async () => undefined,
+    applyReconnectedClient: async () => undefined,
+    registerPerTurnHandlers: () => undefined,
+    resolveServerConfigFromAllSources: () => undefined,
+  }
+  throwOnce = true
+  await reloadSessionExtensions(ports as never)
+  check(
+    'the session is told the set changed and what stopped, not that it kept the extensions it had',
+    told.some(text => text.startsWith('Extensions were reloaded in this session, but')) && !told.some(text => text.includes('It keeps the extensions it had')),
+    JSON.stringify(told),
+    'only the computing of the set sits inside the catch that says the session kept what it had (reloadSessionExtensions in src/daemon/runner/mcpArms.ts)',
+  )
 }
 console.log(`\n${failures === 0 ? 'OK' : 'FAIL'} prove-extensions-reach-runners: ${failures} failure(s)`)
 if (failures === 0) rmSync(scratch, { recursive: true, force: true })

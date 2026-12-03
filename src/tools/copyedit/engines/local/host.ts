@@ -43,8 +43,8 @@ const FAULT_WORDS: Record<CopyeditFault, string> = {
   we: '"we", "us" or "our" where the draft has none',
   voice: 'five words in a row from the voice examples',
   script: 'another alphabet',
-  unchanged: 'the draft handed back unchanged',
-  unrelated: 'too little of the draft in it',
+  unchanged: 'the draft handed back unchanged or nearly so',
+  echo: 'the instruction or an example handed back',
   placeholder: "a name's placeholder made up, doubled or lost",
 }
 const SERVICE_PREFIX = 'copyedit-'
@@ -261,7 +261,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
       if (long !== undefined) return { ok: false, sentence: `One sentence of this piece runs to ${wordCount(long.text)} words, more than ${row.label} can take at once: break it up, then run Copyedit again.` }
       const ready = await start(signal)
       if ('sentence' in ready) return { ok: false, sentence: ready.sentence }
-      const examples = voice?.flatMap(pair => [pair.bland, pair.words])
+      const examples = voice?.map(pair => `${pair.bland}\n${pair.words}`)
       let whole = ''
       for (const part of parts) {
         const draft = copyeditPutBack(part.text, held.kept)
@@ -276,7 +276,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
           while (kept === undefined && failed.length < TRIES) {
             const answer = await sample(ready, body, signal)
             const text = copyeditPutBack(answer.text, held.kept)
-            const faults = copyeditFaults(draft, text, { ...(examples !== undefined ? { examples } : {}), capped: answer.capped, placeholders: { sent: part.text, answer: answer.text } })
+            const faults = copyeditFaults(draft, text, { instruction: row.recipe.instruction, ...(examples !== undefined ? { examples } : {}), capped: answer.capped, placeholders: { sent: part.text, answer: answer.text } })
             if (faults.length === 0) kept = text
             else failed.push(faults)
           }

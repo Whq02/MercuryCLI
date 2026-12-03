@@ -3,6 +3,7 @@ import axios, { type InternalAxiosRequestConfig } from 'axios'
 import { HttpsProxyAgent, type HttpsProxyAgentOptions } from 'https-proxy-agent'
 import { Agent, EnvHttpProxyAgent, fetch as undiciFetch, setGlobalDispatcher, type Dispatcher } from 'undici'
 
+import { isLoopbackUrl } from '../../models/roads/privacyLevel.js'
 import { logForDebugging } from '../logs/debugLog.js'
 import { flagEnv } from '../substrate/flagRegistry.js'
 import { apiTimeoutMsOverride } from '../environment/envValidation.js'
@@ -14,6 +15,8 @@ import { hostEnv } from '../environment/hostEnv.js'
 
 type EnvLike = Record<string, string | undefined>
 
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]']
+
 export function getProxyUrl(env: EnvLike = hostEnv()): string | undefined {
   return env.https_proxy || env.HTTPS_PROXY || env.http_proxy || env.HTTP_PROXY || undefined
 }
@@ -22,7 +25,13 @@ function getNoProxy(env: EnvLike = hostEnv()): string | undefined {
   return env.no_proxy || env.NO_PROXY || undefined
 }
 
-export function shouldBypassProxy(url: string, noProxy: string | undefined = getNoProxy()): boolean {
+function withLoopbackDirect(noProxy: string | undefined, proxy: string | undefined): string | undefined {
+  if (noProxy?.trim() === '*') return noProxy
+  const entries = [noProxy?.trim(), ...(proxy !== undefined && !isLoopbackUrl(proxy) ? LOOPBACK_HOSTS : [])].filter(entry => entry !== undefined && entry !== '')
+  return entries.length === 0 ? undefined : entries.join(',')
+}
+
+export function shouldBypassProxy(url: string, noProxy: string | undefined = withLoopbackDirect(getNoProxy(), getProxyUrl())): boolean {
   if (!noProxy || noProxy.trim() === '') return false
   if (noProxy.trim() === '*') return true
   let host: string
@@ -40,7 +49,7 @@ export function shouldBypassProxy(url: string, noProxy: string | undefined = get
     .map(entry => entry.trim().toLowerCase())
     .filter(entry => entry !== '')
   for (const entry of entries) {
-    if (entry.includes(':')) {
+    if (/^(?:\[[^\]]+\]|[^:]+):\d+$/.test(entry)) {
       if (entry === `${host}:${port}`) return true
       continue
     }
@@ -215,7 +224,7 @@ type ProxyDispatcherOptions = {
 
 export function buildProxyAgentOptions(uri: string): ProxyDispatcherOptions {
   const knobs = resolveTransportKnobs()
-  const noProxy = noProxyUppercaseFirst()
+  const noProxy = withLoopbackDirect(noProxyUppercaseFirst(), uri)
   const material = tlsConnectMaterial()
   return {
     httpProxy: uri,

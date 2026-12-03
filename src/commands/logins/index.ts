@@ -1,6 +1,6 @@
 import type { Command } from '../catalogue/commands.js'
 import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
-import { anyProviderCredentialed } from '../../models/roads/providerUsage.js'
+import { anyProviderSignedIn } from '../../models/roads/providerUsage.js'
 import { shouldNavCommandBeImmediate } from '../catalogue/immediateCommand.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
@@ -14,7 +14,7 @@ export default () =>
     aliases: ['login'],
     get description() {
       try {
-        return anyProviderCredentialed() ? `Re-login or add accounts (${SIGN_IN_FAMILIES})` : `Sign in (${SIGN_IN_FAMILIES})`
+        return anyProviderSignedIn() ? `Re-login or add accounts (${SIGN_IN_FAMILIES})` : `Sign in (${SIGN_IN_FAMILIES})`
       } catch (error) {
         passedOver(error)
         return `Sign in (${SIGN_IN_FAMILIES})`
