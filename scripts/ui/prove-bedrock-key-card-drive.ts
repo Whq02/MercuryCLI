@@ -1,0 +1,241 @@
+#!/usr/bin/env bun
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, watch, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
+import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { startFixtureApi } from '../lib/fixtureApi.ts'
+
+const REPO = join(import.meta.dir, '..', '..')
+const arg = (name: string): string | undefined => {
+  const at = process.argv.indexOf(name)
+  return at < 0 ? undefined : process.argv[at + 1]
+}
+const BIN = arg('--dist') ?? join(REPO, 'dist', 'mercury.mjs')
+const FRAMES = arg('--frames')
+if (!existsSync(BIN)) throw new Error(`${BIN} is missing: build with bun run build.ts first, since this drive runs the built bundle`)
+const ROOT = realpathSync(mkdtempSync(join(tmpdir(), 'bedrock-key-card-drive-')))
+const CWD = join(ROOT, 'project')
+mkdirSync(CWD)
+const NODE = existsSync(join(dirname(BIN), 'vendor/node/bin/node')) ? join(dirname(BIN), 'vendor/node/bin/node') : 'node'
+const driver = resolveCaptureDriver()
+if (driver.kind !== 'posix-pty') throw new Error(`capture unavailable: ${driver.kind}`)
+const ESC = '\x1b'
+const click = `${ESC}[<0;{X};{Y}M${ESC}[<0;{X};{Y}m`
+const BEDROCK_ROW = 'Amazon Bedrock — API key'
+const CARD_KEY = 'proof-key-bedrock-card-fixture-not-a-real-key'
+const ENV_KEY = 'proof-key-bedrock-env-fixture-not-a-real-key'
+const BAD_REGION = 'us-west-2.fixture.example/x'
+const GLOBAL = 'bedrock/global.amazon.ergo-1.0'
+const GATEWAY_ID = 'bedrock/us.anthropic.claude-sonnet-4-6'
+const SETTLED = 'ERGO-DRIVE-SETTLED'
+const GOOD_REGION_WORDS = 'Requests go to Region us-west-2; MERCURY_BEDROCK_REGION changes it.'
+const BAD_REGION_WORDS = `AWS_REGION is '${BAD_REGION}', which is no AWS Region name such as us-west-2: correct it, or set MERCURY_BEDROCK_REGION to the Region the Amazon Bedrock key works in.`
+const CARD_WORDS = (region: string): string => `Stored auth-scoped (mode 600), unchecked until the first turn; AWS_BEARER_TOKEN_BEDROCK wins. ${region} Short-term keys work only in the Region that issued them.`
+const RECEIPT_WORDS = (region: string): string => region === GOOD_REGION_WORDS ? `Amazon Bedrock API key stored (auth-scoped, mode 600) · not checked: bedrock-runtime has no call that tests a key without running a model, so the first turn tests it. ${region}` : `Amazon Bedrock API key stored, not checked. ${region}`
+const WITHHELD = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'OPENAI_API_KEY', 'ZAI_API_KEY', 'OPENROUTER_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_API_KEY', 'MOONSHOT_API_KEY', 'DEEPSEEK_API_KEY', 'HF_TOKEN', 'MERCURY_OAUTH_TOKEN', 'MERCURY_MODEL', 'NODE_ENV', 'AWS_BEARER_TOKEN_BEDROCK', 'AWS_REGION', 'AWS_DEFAULT_REGION', 'MERCURY_BEDROCK_REGION', 'MERCURY_BEDROCK_API_BASE']
+type Send = Record<string, unknown>
+type Grid = Array<Array<{ c: string }>>
+const textOf = (grid: Grid): string => grid.map(row => row.map(cell => cell.c).join('')).join('\n')
+const squeeze = (text: string): string => text.replace(/[│╭╮╰╯─]/g, '').replace(/\s+/g, '')
+let failures = 0
+function check(label: string, ok: boolean, detail = ''): void {
+  if (!ok) failures++
+  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${!ok ? ` ${detail}` : ''}`)
+}
+function gate(awaitText: string, data: string, mark?: string): Send {
+  return { requireAwait: true, awaitText, awaitSettleTicks: 3, data, ...(mark ? { mark } : {}) }
+}
+function faceGate(data: string, mark?: string): Send {
+  return { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 3, data, ...(mark ? { mark } : {}) }
+}
+function witness(awaitText: string, mark: string): Send {
+  return { requireAwait: true, awaitText, awaitSettleTicks: 3, data: '', mark }
+}
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+async function untilGone(pid: number, dir: string, ceilingMs: number): Promise<void> {
+  if (!pidAlive(pid)) return
+  try {
+    for await (const _event of watch(dir, { signal: AbortSignal.timeout(ceilingMs) })) {
+      if (!pidAlive(pid)) return
+    }
+  } catch {
+  }
+}
+async function endOwnedDaemon(home: string): Promise<void> {
+  const dir = join(home, 'daemon')
+  const record = join(dir, 'daemon.json')
+  if (!existsSync(record)) return
+  let pid = 0
+  try {
+    pid = Number((JSON.parse(readFileSync(record, 'utf8')) as { pid?: number }).pid ?? 0)
+  } catch {
+    return
+  }
+  if (!Number.isInteger(pid) || pid <= 1) return
+  await untilGone(pid, dir, vshotBudgetMs(10_000))
+  if (!pidAlive(pid)) return
+  try {
+    process.kill(pid, 'SIGTERM')
+  } catch {
+  }
+  await untilGone(pid, dir, vshotBudgetMs(5_000))
+}
+function capture(cfgPath: string, env: NodeJS.ProcessEnv, budgetMs: number): Promise<{ status: number | null; stderr: string }> {
+  return new Promise(resolve => {
+    const child = spawn(driver.python, [captureEngineEntry(driver, REPO), cfgPath], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    let stderr = ''
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString('utf8')
+    })
+    child.stdout.on('data', () => {})
+    const wall = setTimeout(() => {
+      stderr += '\nthe capture wall was reached; the engine was killed'
+      child.kill('SIGKILL')
+    }, budgetMs)
+    child.on('exit', code => {
+      clearTimeout(wall)
+      resolve({ status: code, stderr })
+    })
+  })
+}
+function rightPane(text: string): string {
+  const rows = text.split('\n')
+  const top = rows.findIndex(line => line.includes('╭') && line.includes('╮'))
+  if (top < 0) return text
+  const right = rows[top]!.indexOf('╮')
+  return rows.slice(top).map(line => line.slice(right + 1)).join('\n')
+}
+
+type Hit = { path: string; authorization: string | null; body: Record<string, unknown> }
+const hits: Hit[] = []
+let answer: 'text' | 'access' | 'throttle' | 'key' = 'text'
+const amazonRefusal = (status: number, name: string, message: string): Response =>
+  Response.json({ message }, { status, headers: { 'x-amzn-errortype': `${name}:http://internal.amazon.com/coral/com.amazon.bedrock/` } })
+const standIn = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req: Request) {
+  const body = req.method === 'POST' ? await req.json().catch(() => ({})) as Record<string, unknown> : {}
+  const authorization = req.headers.get('authorization')
+  hits.push({ path: new URL(req.url).pathname, authorization, body })
+  if (answer === 'access') return amazonRefusal(403, 'AccessDeniedException', 'fixture: access denied')
+  if (answer === 'throttle') return amazonRefusal(429, 'ThrottlingException', 'fixture: too many tokens')
+  if (answer === 'key') return amazonRefusal(403, 'UnrecognizedClientException', `fixture: the security token ${(authorization ?? '').replace(/^Bearer /, '')} included in the request is invalid`)
+  const chunk = (fields: Record<string, unknown>): string => `data: ${JSON.stringify({ id: 'chatcmpl-drive', object: 'chat.completion.chunk', created: 1, model: body.model, ...fields })}\n\n`
+  const stream = chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }] })
+    + chunk({ choices: [{ index: 0, delta: { content: SETTLED }, finish_reason: null }] })
+    + chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })
+    + chunk({ choices: [], usage: { prompt_tokens: 120, completion_tokens: 4, total_tokens: 124 } })
+    + 'data: [DONE]\n\n'
+  return new Response(stream, { headers: { 'content-type': 'text/event-stream' } })
+} })
+const SEAM = `http://127.0.0.1:${standIn.port}/openai/v1`
+
+async function headless(tag: string, extra: Record<string, string>, args: string[], home = join(ROOT, `run-${tag}`)): Promise<{ code: number | null; said: string; hits: Hit[] }> {
+  mkdirSync(join(home, 'tmp'), { recursive: true })
+  const before = hits.length
+  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: home, TMPDIR: join(home, 'tmp'), LANG: 'en_US.UTF-8', MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_BOOT_PREFLIGHT: '0', MERCURY_MAX_RETRIES: '0', BROWSER: '/usr/bin/true', MERCURY_BEDROCK_API_BASE: SEAM, ...extra }
+  const child = spawn(NODE, [BIN, 'run', 'say the word', ...args], { cwd: CWD, env, stdio: ['ignore', 'pipe', 'pipe'] })
+  let said = ''
+  child.stdout.on('data', (chunk: Buffer) => { said += chunk.toString('utf8') })
+  child.stderr.on('data', (chunk: Buffer) => { said += chunk.toString('utf8') })
+  const wall = setTimeout(() => child.kill('SIGKILL'), vshotBudgetMs(120_000))
+  const code = await new Promise<number | null>(resolve => child.on('close', resolve))
+  clearTimeout(wall)
+  await endOwnedDaemon(home)
+  console.log(`  ${tag} (exit ${code}): ${said.trim().split('\n').slice(-3).join(' / ')}`)
+  return { code, said, hits: hits.slice(before) }
+}
+
+try {
+  console.log(`bundle ${BIN}; scratch ${ROOT}; Amazon Bedrock is a stand-in at ${SEAM}, and no request goes to Amazon`)
+  const homes = new Map<string, string>()
+  for (const leg of ['region', 'bad-region'] as const) {
+    const cols = 120
+    const rows = 50
+    const id = `${leg}-${cols}x${rows}`
+    const home = join(ROOT, id)
+    homes.set(leg, home)
+    seedFirstRun(home, [CWD])
+    writeFileSync(join(home, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } } }))
+    const env: NodeJS.ProcessEnv = { ...process.env, ANTHROPIC_API_KEY: FIXTURE_API_KEY, MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', BROWSER: '/usr/bin/true', MERCURY_DAEMON_DIR: join(home, 'daemon'), MERCURY_HOME: join(home, 'home'), MERCURY_HEALTH_STATE_DIR: join(home, 'health'), MERCURY_BOOT_PREFLIGHT: '0', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_LIVE_GLYPHS: '0', MERCURY_LIVE_CLOCK: '0', MERCURY_CRITTER_GAZE: '0', MERCURY_CRITTER_IDLE: '0', MERCURY_CRITTER_SLEEP: '0', TERM_PROGRAM: 'vscode' }
+    for (const k of WITHHELD) delete env[k]
+    env.ANTHROPIC_API_KEY = FIXTURE_API_KEY
+    env.MERCURY_BEDROCK_API_BASE = SEAM
+    if (leg === 'bad-region') env.AWS_REGION = BAD_REGION
+    const sends: Send[] = [
+      faceGate(`${ESC}[B`, 'face'),
+      gate('❯ Logins/Keys', '\r'),
+      { ...gate('↵ sign in · esc back', click, 'landed'), targetText: BEDROCK_ROW },
+      gate(`❯ ${BEDROCK_ROW}`, '\r'),
+      gate('↵ stores it · esc back', CARD_KEY, 'card'),
+      gate('key: •', '\r'),
+      witness('Amazon Bedrock API key stored', 'receipt'),
+    ]
+    const out = join(ROOT, `${id}.json`)
+    const cfg = join(ROOT, `${id}.cfg.json`)
+    writeFileSync(cfg, JSON.stringify({ argv: [NODE, BIN], cwd: CWD, cols, rows, total: 420, sends, readyText: 'Amazon Bedrock API key stored', readySettleTicks: 3, stableTicks: 3, out }))
+    const before = hits.length
+    const result = await capture(cfg, env, vshotBudgetMs(240_000))
+    await endOwnedDaemon(home)
+    const captured = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) as { grid: Grid; marks?: Array<{ label: string; grid: Grid }> } : null
+    const marks = new Map(captured?.marks?.map(m => [m.label, textOf(m.grid)]) ?? [])
+    const excerpt = (text: string): string => text.split('\n').filter(l => l.trim()).slice(0, 16).join('\n')
+    if (FRAMES) {
+      mkdirSync(FRAMES, { recursive: true })
+      if (captured) writeFileSync(join(FRAMES, `${id}.json`), JSON.stringify(captured))
+      for (const [mark, text] of marks) writeFileSync(join(FRAMES, `${id}-${mark}.txt`), text + '\n')
+    }
+    const card = rightPane(marks.get('card') ?? '')
+    const receipt = rightPane(marks.get('receipt') ?? '')
+    console.log(`  ${id} card: ${card.split('\n').map(line => line.trim()).filter(Boolean).join(' ')}`)
+    console.log(`  ${id} receipt: ${receipt.split('\n').map(line => line.trim()).filter(Boolean).join(' ')}`)
+    const region = leg === 'region' ? GOOD_REGION_WORDS : BAD_REGION_WORDS
+    check(`${id}: every send delivered`, result.status === 0, `${result.stderr.slice(-800)} · a gate text never painted; rerun with --frames <dir> and read the marks`)
+    check(`${id}: Logins → Amazon Bedrock opens the key card, which says how the key is kept and ${leg === 'region' ? 'the Region requests go to' : 'that the Region value is no Region name'}`, squeeze(card).includes(squeeze('Amazon Bedrock API key')) && squeeze(card).includes(squeeze(CARD_WORDS(region))) && (leg === 'region' || !card.includes('Requests go to')), `${excerpt(card)} · the card's words are bedrockKeyStoreLine in src/models/roads/bedrock/bedrockLogin.ts, drawn by keyPromptPaneLines in src/screen/boot-face/logins/pickLines.ts`)
+    check(`${id}: the made-up key is stored, and the receipt says it was not checked and ${leg === 'region' ? 'names the Region' : 'says the Region refusal'}, with nothing cut`, squeeze(receipt).includes(squeeze(RECEIPT_WORDS(region))) && (leg === 'region' || !receipt.includes('Requests go to')) && !receipt.includes('…') && !receipt.includes(CARD_KEY), `${excerpt(receipt)} · the receipt is storeBedrockApiKeyLogin in src/models/roads/bedrock/bedrockLogin.ts`)
+    check(`${id}: storing the key sent nothing to Amazon Bedrock`, hits.length === before, JSON.stringify(hits.slice(before).map(hit => hit.path)))
+  }
+
+  const alone = await headless('variable-alone', { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, [])
+  check('AWS_BEARER_TOKEN_BEDROCK alone makes no default: the run asks for a model, as with no sign-in, and sends nothing', alone.code !== 0 && alone.said.includes('choose a model') && alone.hits.length === 0, `${alone.said.slice(-600)} · the default's candidates are in gatherComputedDefaultFacts (src/models/catalogue/computedDefault.ts), with keyInSharedVariable in src/models/sign-in/credentials/credentialEnvSpellings.ts`)
+  const picked = await headless('variable-model', { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, ['--model', GLOBAL])
+  check(`the same home with --model ${GLOBAL} sends the turn on that key and prints the answer`, picked.code === 0 && picked.said.includes(SETTLED) && picked.hits.length === 1 && picked.hits[0]!.authorization === `Bearer ${ENV_KEY}` && picked.hits[0]!.body.model === 'global.amazon.ergo-1.0', `${picked.said.slice(-600)} ${JSON.stringify(picked.hits.map(hit => [hit.path, hit.authorization, hit.body.model]))}`)
+  const stored = await headless('stored-key', {}, [], homes.get('region')!)
+  check('the key stored on the card makes Amazon Ergo the default, and the turn carries that key', stored.code === 0 && stored.said.includes(SETTLED) && stored.hits.length === 1 && stored.hits[0]!.authorization === `Bearer ${CARD_KEY}` && stored.hits[0]!.body.model === 'global.amazon.ergo-1.0', `${stored.said.slice(-600)} ${JSON.stringify(stored.hits.map(hit => [hit.path, hit.authorization, hit.body.model]))}`)
+  const statedHome = join(ROOT, 'run-stated-output')
+  mkdirSync(statedHome, { recursive: true })
+  writeFileSync(join(statedHome, 'settings.json'), JSON.stringify({ models: { [GLOBAL]: { maxOutputTokens: 16_000 } } }))
+  const stated = await headless('stated-output', { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, ['--model', GLOBAL], statedHome)
+  check('a stated models["bedrock/global.amazon.ergo-1.0"].maxOutputTokens of 16,000 is the ask on the wire', stated.hits.length === 1 && stated.hits[0]!.body.max_completion_tokens === 16_000, `${JSON.stringify(stated.hits.map(hit => hit.body.max_completion_tokens))} · statedAskFloor in getModelMaxOutputTokens (src/models/facts/capabilities.ts)`)
+  for (const [refusal, words] of [
+    ['access', 'add bedrock:InvokeModel and bedrock:InvokeModelWithResponseStream on the two Amazon Ergo inference profiles and the foundation model amazon.ergo-1.0 to that identity in the AWS console, then retry.'],
+    ['throttle', 'to reserve less, set models["bedrock/global.amazon.ergo-1.0"].maxOutputTokens in settings below 32,000 (8,192 at least); when this keeps happening, request a quota increase for the model from AWS.'],
+    ['key', 'Put a current key in AWS_BEARER_TOKEN_BEDROCK, which wins over a key stored with /logins bedrock, or set MERCURY_BEDROCK_REGION to the Region that issued it.'],
+  ] as const) {
+    answer = refusal
+    const refused = await headless(`refused-${refusal}`, { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, ['--model', GLOBAL])
+    answer = 'text'
+    check(`Amazon's ${refusal} refusal prints the sentence that says what to do${refusal === 'key' ? ', with the echoed key replaced' : ''}`, refused.code !== 0 && squeeze(refused.said).includes(squeeze(words)) && (refusal !== 'key' || (refused.said.includes('fixture: the security token [redacted] included') && !refused.said.includes(ENV_KEY))), `${refused.said.slice(-900)} · the sentences are in bedrockLaneProfile and bedrockEvents (src/models/roads/bedrock/bedrockCallModel.ts)`)
+  }
+  const gateway = await startFixtureApi([{ kind: 'text', text: 'GATEWAY-DRIVE-SETTLED' }], {})
+  try {
+    const viaGateway = await headless('gateway', { ANTHROPIC_BASE_URL: gateway.url, ANTHROPIC_API_KEY: FIXTURE_API_KEY, AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, ['--model', GATEWAY_ID])
+    const sent = gateway.messageRequests().map(request => (request.body as Record<string, unknown>).model)
+    check(`with ANTHROPIC_BASE_URL at a gateway, ${GATEWAY_ID} rides the home lane to the gateway and Amazon Bedrock is sent nothing`, viaGateway.said.includes('GATEWAY-DRIVE-SETTLED') && sent.includes(GATEWAY_ID) && viaGateway.hits.length === 0, `${viaGateway.said.slice(-600)} gateway saw ${JSON.stringify(sent)} · heldIds and qualifiedIdSpaceOf in src/models/roads/idSpaces.ts`)
+  } finally {
+    await gateway.close()
+  }
+} finally {
+  standIn.stop(true)
+  rmSync(ROOT, { recursive: true, force: true })
+}
+console.log(`${failures} failures`)
+process.exit(failures === 0 ? 0 : 1)
