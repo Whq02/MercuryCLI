@@ -321,7 +321,7 @@ try {
   const proceeded = await untilAsync(() => sinceHits(before4).some(h => h.kind === 'anthropic' && h.status === 200 && (h.ask ?? '').includes(SUBAGENT_ASK)), 90_000)
   check('the delegate reached the Anthropic wire on the Opus row and was answered', proceeded && sinceHits(before4).some(h => h.kind === 'anthropic' && h.model === DELEGATE_MODEL), JSON.stringify(sinceHits(before4)))
   check("the transcript carries the delegate's reply, not a refusal", await untilAsync(() => rowsSince(sid, rows4).includes(SUBAGENT_REPLY) && turnEnded(sid), 90_000) && !rowsSince(sid, rows4).includes('usage window is reached'), unescaped(rowsSince(sid, rows4)).match(/the delegate reported:[^"\\]{0,200}/)?.[0] ?? '(no report)')
-  check("the runner's facts name account B", await untilAsync(() => readFacts(sid)?.identity?.accountEmail === ACCOUNTS.b.email, 60_000), JSON.stringify(readFacts(sid)?.identity), 'the signIns verb in src/daemon/run/control.ts must call relayCredentialChange (src/daemon/session-seat/door.ts) so the runner reads the new account')
+  check("the runner's facts name account B", await untilAsync(() => readFacts(sid)?.identity?.accountEmail === ACCOUNTS.b.email, 60_000), JSON.stringify(readFacts(sid)?.identity), 'the signIns verb in src/daemon/run/control.ts must call relayToLongLivedRunners with credentials/changed (src/daemon/session-seat/door.ts) so the runner reads the new account')
 
   section('§5 B observes its own provider refusal; its next dispatch also reaches the provider')
   const before5 = hits().length
@@ -355,7 +355,7 @@ try {
   const rows7 = transcriptLines(sid).length
   await say(DELEGATE_ASK, sid)
   check('the delegate proceeds on account C and is answered on the wire', await untilAsync(() => sinceHits(before7).some(h => h.kind === 'anthropic' && h.status === 200 && (h.ask ?? '').includes(SUBAGENT_ASK)) && rowsSince(sid, rows7).includes(SUBAGENT_REPLY) && turnEnded(sid), 90_000), JSON.stringify(sinceHits(before7)))
-  check("the runner's facts name account C", await untilAsync(() => readFacts(sid)?.identity?.accountEmail === ACCOUNTS.c.email, 60_000), JSON.stringify(readFacts(sid)?.identity), 'the signIns verb in src/daemon/run/control.ts must call relayCredentialChange (src/daemon/session-seat/door.ts) so the runner reads the new account')
+  check("the runner's facts name account C", await untilAsync(() => readFacts(sid)?.identity?.accountEmail === ACCOUNTS.c.email, 60_000), JSON.stringify(readFacts(sid)?.identity), 'the signIns verb in src/daemon/run/control.ts must call relayToLongLivedRunners with credentials/changed (src/daemon/session-seat/door.ts) so the runner reads the new account')
 } finally {
   await cleanup()
 }

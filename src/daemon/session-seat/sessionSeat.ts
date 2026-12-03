@@ -1,6 +1,6 @@
 export { seatGenerationOf, seatTurnOpen, switchAppliesWhileAgentsHold } from './state.js'
 export type { SeatRosterPort } from './state.js'
-export { relayCredentialChange, doorFailureOf, NO_DOOR_DETAIL, askSeat, SEAT_VERB_ANSWER_DEADLINE_MS } from './door.js'
+export { relayToLongLivedRunners, doorFailureOf, NO_DOOR_DETAIL, askSeat, SEAT_VERB_ANSWER_DEADLINE_MS } from './door.js'
 export type { DoorFailure, SeatVerbOutcome } from './door.js'
 export { spawnPostureWordOf, queueReadinessFacts, publishSeatFacts, requestSessionFacts, pushScheduleRoster, pushScheduleRosterForSession, onFactsAnswer, answerSeatScheduleEdit, applySeatScheduleControl } from './facts.js'
 export { REWIND_ANSWER_DEADLINE_MS, rewindSession, CREWMATE_VERB_ANSWER_DEADLINE_MS, controlSessionCrewmate, isGenericSeatVerb, forwardGenericSeatVerb, pauseSessionGate, postSessionBoard, LEAVE_ANSWER_DEADLINE_MS, leaveSession, QUIESCE_ANSWER_DEADLINE_MS, quiesceSessionRunner, WITHDRAW_ANSWER_DEADLINE_MS, withdrawSessionSend, actOnSessionMcp, listSessionMcpTools, PERMISSION_MODE_ANSWER_DEADLINE_MS, setSessionPermissionMode, refreshSessionFacts } from './verbs.js'

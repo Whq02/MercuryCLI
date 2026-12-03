@@ -1,6 +1,8 @@
 import { existsSync, rmSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { getCommands, type Command } from '../../commands/catalogue/commands.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
+import { getCwd } from '../../platform/files/cwd.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { settingsChangeDetector } from '../../platform/settings/changeDetector.js'
 import { getSettingsForSource } from '../../platform/settings/settings.js'
@@ -22,8 +24,31 @@ export function ensureExtensionsLoaded(options: { cwd?: string } = {}): Promise<
   return bootPromise
 }
 
+const reloadedListeners = new Set<() => void>()
+let reloadedCommands: { version: number; commands: Command[] } = { version: 0, commands: [] }
+
+export function onExtensionsReloaded(listener: () => void): () => void {
+  reloadedListeners.add(listener)
+  return () => {
+    reloadedListeners.delete(listener)
+  }
+}
+
+export function commandsAfterLastReload(): { version: number; commands: Command[] } {
+  return reloadedCommands
+}
+
 export function noteReloaded(result: Promise<ReloadResult>): void {
   bootPromise = result
+  const tell = (): void => {
+    for (const listener of reloadedListeners) listener()
+  }
+  void result
+    .then(() => getCommands(getCwd()))
+    .then(commands => {
+      reloadedCommands = { version: reloadedCommands.version + 1, commands }
+    })
+    .then(tell, tell)
 }
 
 export { reloadExtensions }

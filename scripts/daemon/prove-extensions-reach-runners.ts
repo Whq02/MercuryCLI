@@ -1,0 +1,211 @@
+#!/usr/bin/env bun
+;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
+
+import { mock } from 'bun:test'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { PassThrough } from 'node:stream'
+
+const REPO = join(import.meta.dir, '..', '..')
+const DIST = process.argv[2] ?? join(REPO, 'dist', 'mercury.mjs')
+if (!existsSync(DIST)) {
+  console.error(`x ${DIST} missing: run bun run build.ts first, or name a bundle as the first argument`)
+  process.exit(1)
+}
+if (process.platform === 'win32') {
+  console.log('prove-extensions-reach-runners: the daemon is held on a POSIX owner pipe here; nothing to drive on win32')
+  process.exit(0)
+}
+
+let failures = 0
+const check = (label: string, ok: boolean, detail: string, fix: string): void => {
+  if (!ok) failures++
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail} — to fix: ${fix}`}`)
+}
+const section = (title: string): void => console.log(`\n${'─'.repeat(76)}\n${title}`)
+const sleep = (ms: number): Promise<void> => new Promise(done => setTimeout(done, ms))
+const until = async (cond: () => boolean, ms: number): Promise<boolean> => {
+  const deadline = Date.now() + ms
+  while (!cond()) {
+    if (Date.now() > deadline) return false
+    await sleep(100)
+  }
+  return true
+}
+
+section('§1 a runner that predates extensions/changed drops it without a fault')
+{
+  const methodsPath = join(REPO, 'src/daemon/runner-wire/methods.ts')
+  const real = (await import(methodsPath)) as { METHODS: Record<string, unknown> }
+  const older = Object.fromEntries(Object.entries(real.METHODS).filter(([name]) => name !== 'extensions/changed'))
+  mock.module(methodsPath, () => ({ ...real, METHODS: older, isMethodName: (name: string) => Object.hasOwn(older, name) }))
+  const { Peer } = (await import(join(REPO, 'src/daemon/runner-wire/peer.ts'))) as { Peer: new (options: Record<string, unknown>) => { closed: boolean } }
+  const toRunner = new PassThrough()
+  const toHost = new PassThrough()
+  const written: string[] = []
+  toHost.on('data', chunk => written.push(String(chunk)))
+  const said: string[] = []
+  const runner = new Peer({ input: toRunner, output: toHost, side: 'runner', log: (line: string) => said.push(line) })
+  toRunner.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'extensions/changed', params: {} })}\n`)
+  await sleep(50)
+  check(
+    'it logs the notification as one it does not read, answers nothing and stays open',
+    said.some(line => line.includes('notification extensions/changed is not one this side reads')) && written.join('') === '' && runner.closed !== true,
+    JSON.stringify({ said, written }),
+    'an unknown notification must stay a log line in the runner wire, src/daemon/runner-wire/peer.ts (the branch for a method this side does not read)',
+  )
+}
+
+const { seedFirstRun, FIXTURE_API_KEY } = await import('../lib/firstRunSeed.ts')
+const { startFixtureApi } = await import('../lib/fixtureApi.ts')
+const scratch = mkdtempSync(join(tmpdir(), 'ext-reach-'))
+const home = join(scratch, 'home')
+const daemonDir = join(scratch, 'daemon')
+const alpha = join(scratch, 'alpha')
+const beta = join(scratch, 'beta')
+for (const dir of [home, daemonDir, alpha, beta]) mkdirSync(dir, { recursive: true })
+seedFirstRun(home, [alpha, beta])
+process.env.MERCURY_CONFIG_DIR = home
+process.env.MERCURY_DAEMON_DIR = daemonDir
+process.env.MERCURY_CREDENTIAL_STORE = 'file'
+const { daemonControlRpc } = await import('../../src/daemon/control/controlSocket.ts')
+
+const opus = 'opus'
+const fixture = await startFixtureApi([
+  { kind: 'text', text: 'Alpha one answered.', whenModel: opus, whenBody: 'alpha one' },
+  { kind: 'text', text: 'Beta one answered.', whenModel: opus, whenBody: 'beta one' },
+  { kind: 'text', text: 'Alpha two answered.', whenModel: opus, whenBody: 'alpha two' },
+  { kind: 'text', text: 'Beta two answered.', whenModel: opus, whenBody: 'beta two' },
+  { kind: 'paced_tool_use', preDeltas: ['Looking', ' for', ' the', ' notes', '.'], gapMs: 600, tools: [{ name: 'Glob', input: { pattern: '*.md' } }], whenModel: opus, whenBody: 'alpha three' },
+  { kind: 'text', text: 'Alpha three answered.', whenModel: opus, whenBody: 'alpha three' },
+  { kind: 'text', text: 'Alpha four answered.', whenModel: opus, whenBody: 'alpha four' },
+  { kind: 'text', text: 'Alpha five answered.', whenModel: opus, whenBody: 'alpha five' },
+  { kind: 'text', text: 'Alpha six answered.', whenModel: opus, whenBody: 'alpha six' },
+])
+const vendoredNode = join(dirname(DIST), 'vendor', 'node', 'bin', 'node')
+const nodeBin = existsSync(vendoredNode) ? vendoredNode : (Bun.which('node') ?? 'node')
+const logFd = openSync(join(scratch, 'daemon.log'), 'a')
+const daemon: ChildProcess = spawn(nodeBin, [DIST, 'daemon', 'run', alpha], {
+  cwd: alpha,
+  env: {
+    ...process.env,
+    MERCURY_CONFIG_DIR: home,
+    MERCURY_DAEMON_DIR: daemonDir,
+    MERCURY_CREDENTIAL_STORE: 'file',
+    ANTHROPIC_BASE_URL: fixture.url,
+    ANTHROPIC_API_KEY: FIXTURE_API_KEY,
+    OPENAI_API_KEY: '',
+    MERCURY_LOCAL_PROBE_TARGETS: 'none',
+    MERCURY_TERMINAL_TITLE: '0',
+    MERCURY_TURN_RECEIPT: '0',
+    MERCURY_VERIFY_EVIDENCE: '0',
+    MERCURY_DAEMON_OWNER_FD: '3',
+    MERCURY_DAEMON_OWNER_PID: String(process.pid),
+  },
+  stdio: ['ignore', logFd, logFd, 'pipe'],
+})
+
+const requestsWith = (words: string): Array<{ tools?: Array<{ name?: string }> }> =>
+  fixture.messageRequests().filter(row => JSON.stringify(row.body).includes(words)).map(row => row.body as { tools?: Array<{ name?: string }> })
+const offers = (body: { tools?: Array<{ name?: string }> } | undefined): boolean => (body?.tools ?? []).some(tool => tool.name === 'Paraphrase')
+const say = async (folder: string, prompt: string, target?: string): Promise<string> => {
+  const reply = (await daemonControlRpc(
+    { op: 'sessionDispatch', clientMessageId: `reach-${Math.random().toString(36).slice(2, 10)}`, prompt, workspaceDir: folder, model: 'claude-opus-4-8', ...(target !== undefined ? { targetSessionId: target } : { title: prompt }) } as never,
+    { timeoutMs: 30_000 },
+  )) as { sessionId?: string }
+  return reply.sessionId ?? ''
+}
+const localSwitch = (folder: string, on: boolean): void => {
+  const file = join(folder, '.mercury', 'settings.local.json')
+  if (!on) {
+    rmSync(file, { force: true })
+    return
+  }
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, JSON.stringify({ extensions: { enabled: { 'paraphrase@mercury': true } } }))
+}
+const poke = async (): Promise<number> => {
+  const reply = (await daemonControlRpc({ op: 'extensionsChanged' } as never, { timeoutMs: 10_000 })) as { ok?: boolean; told?: number }
+  await sleep(1_500)
+  return reply.ok === true ? (reply.told ?? 0) : -1
+}
+const RELAY = 'the daemon relays extensions/changed to every long-lived runner (extensionsChanged in src/daemon/run/control.ts, relayToLongLivedRunners in src/daemon/session-seat/door.ts), and each runner reloads for its own folder (reloadSessionExtensions in src/daemon/runner/mcpArms.ts)'
+
+try {
+  check('the daemon from the bundle serves', await until(() => existsSync(join(daemonDir, 'daemon.sock')) || readdirSync(daemonDir).length > 0, 30_000), readdirSync(daemonDir).join(', '), `read ${join(scratch, 'daemon.log')} for why it did not start`)
+  const sidA = await say(alpha, 'alpha one')
+  const sidB = await say(beta, 'beta one')
+  await until(() => requestsWith('alpha one').length > 0 && requestsWith('beta one').length > 0, 60_000)
+
+  section('§2 two sessions in two folders: a local switch in one reaches that session alone')
+  localSwitch(alpha, true)
+  const told = await poke()
+  await say(alpha, 'alpha two', sidA)
+  await say(beta, 'beta two', sidB)
+  await until(() => requestsWith('alpha two').length > 0 && requestsWith('beta two').length > 0, 60_000)
+  check('the daemon told both runners', told >= 2, String(told), RELAY)
+  check("alpha's session, whose folder holds the local switch, now offers Paraphrase", offers(requestsWith('alpha two')[0]), JSON.stringify((requestsWith('alpha two')[0]?.tools ?? []).map(tool => tool.name)), RELAY)
+  check("beta's session, whose folder holds none, does not", requestsWith('beta two').length > 0 && !offers(requestsWith('beta two')[0]), JSON.stringify((requestsWith('beta two')[0]?.tools ?? []).map(tool => tool.name)), RELAY)
+
+  section('§3 switched off while a turn is running: that turn keeps its tools to its end, the next turn has none')
+  await say(alpha, 'alpha three', sidA)
+  await until(() => requestsWith('alpha three').length > 0, 60_000)
+  localSwitch(alpha, false)
+  await poke()
+  await until(() => requestsWith('alpha three').length > 1, 60_000)
+  check('the turn that was running asks its next request with Paraphrase still offered', offers(requestsWith('alpha three')[1]), JSON.stringify((requestsWith('alpha three')[1]?.tools ?? []).map(tool => tool.name)), 'a turn keeps the tools assembleTurnTools in src/daemon/runner/runnerTurn.ts gave it at its start; a reload must not reach into a turn in flight')
+  await say(alpha, 'alpha four', sidA)
+  await until(() => requestsWith('alpha four').length > 0, 60_000)
+  check('the next turn offers no Paraphrase', requestsWith('alpha four').length > 0 && !offers(requestsWith('alpha four')[0]), JSON.stringify((requestsWith('alpha four')[0]?.tools ?? []).map(tool => tool.name)), 'a reload that arrives during a turn waits for its end (extensionsReloadAtTurnEnd in src/daemon/runner/runnerArms.ts and runnerTurn.ts); applied mid-turn, the turn latches the roster it started with again (src/models/roads/toolEconomy.ts)')
+
+  section('§4 a reload that fails in the runner keeps the session as it was and says so in it')
+  localSwitch(alpha, true)
+  const hosted = spawn(nodeBin, [DIST, 'runner', '--model', 'claude-opus-4-8'], {
+    cwd: alpha,
+    env: { ...process.env, ANTHROPIC_BASE_URL: fixture.url, ANTHROPIC_API_KEY: FIXTURE_API_KEY, OPENAI_API_KEY: '', MERCURY_LOCAL_PROBE_TARGETS: 'none' },
+    stdio: ['pipe', 'pipe', 'ignore'],
+  })
+  const frames: Array<{ id?: number; method?: string; result?: unknown; params?: { type?: string; text?: string } }> = []
+  let pending = ''
+  hosted.stdout!.on('data', chunk => {
+    pending += String(chunk)
+    const lines = pending.split('\n')
+    pending = lines.pop() ?? ''
+    for (const line of lines) if (line.trim() !== '') frames.push(JSON.parse(line) as (typeof frames)[number])
+  })
+  const send = (frame: Record<string, unknown>): void => {
+    hosted.stdin!.write(`${JSON.stringify({ jsonrpc: '2.0', ...frame })}\n`)
+  }
+  const outcomes = (): number => frames.filter(frame => frame.method === 'row' && frame.params?.type === 'outcome').length
+  send({ id: 1, method: 'initialize', params: { protocol: 1, host: { name: 'proof', version: '0' }, capabilities: { holds_asks: true, elicitation: false, partial_rows: false } } })
+  await until(() => frames.some(frame => frame.id === 1 && frame.result !== undefined), 60_000)
+  send({ id: 2, method: 'queue/add', params: { type: 'prompt', content: 'alpha five', id: 'alpha-five' } })
+  await until(() => outcomes() >= 1, 60_000)
+  const bundled = join(home, 'extensions', 'bundled', 'paraphrase')
+  const payload = existsSync(bundled) ? readdirSync(bundled).map(name => join(bundled, name, 'skills', 'paraphrase', 'SKILL.md')).find(file => existsSync(file)) : undefined
+  const original = payload === undefined ? '' : readFileSync(payload, 'utf8')
+  if (payload !== undefined) writeFileSync(payload, `${original}\nchanged on disk\n`)
+  send({ method: 'extensions/changed', params: {} })
+  const noticed = await until(() => frames.some(frame => frame.method === 'row' && frame.params?.type === 'notice' && (frame.params.text ?? '').startsWith('Extensions were not reloaded in this session')), 15_000)
+  send({ id: 3, method: 'queue/add', params: { type: 'prompt', content: 'alpha six', id: 'alpha-six' } })
+  const answered = await until(() => outcomes() >= 2 && requestsWith('alpha six').length > 0, 60_000)
+  if (payload !== undefined) writeFileSync(payload, original)
+  hosted.stdin!.end()
+  const notice = frames.find(frame => frame.method === 'row' && frame.params?.type === 'notice' && (frame.params.text ?? '').startsWith('Extensions were not reloaded'))?.params?.text ?? ''
+  console.log(`  note: the session was told: ${notice}`)
+  check('the payload changed on disk was found and changed', payload !== undefined, bundled, 'the bundled paraphrase payload materializes under <config home>/extensions/bundled/paraphrase once switched on')
+  check('the session was told, in a notice row, that its extensions were not reloaded and why', noticed && notice.includes('Bundled extension file changed'), JSON.stringify(frames.filter(frame => frame.method === 'row' && frame.params?.type === 'notice')), 'reloadSessionExtensions in src/daemon/runner/mcpArms.ts enqueues the notice row when the reload throws')
+  check('the session still answers after the failed reload', answered, 'no request carried "alpha six"', RELAY)
+  check('and keeps the set it had: its next request still offers Paraphrase', offers(requestsWith('alpha six')[0]), JSON.stringify((requestsWith('alpha six')[0]?.tools ?? []).map(tool => tool.name)), 'a failed reload must leave the published set as it was (reloadSessionExtensions in src/daemon/runner/mcpArms.ts)')
+} finally {
+  await daemonControlRpc({ op: 'shutdown', reapWorkers: true } as never, { timeoutMs: 8_000 }).catch(() => undefined)
+  await sleep(500)
+  daemon.kill('SIGTERM')
+  await fixture.close()
+}
+console.log(`\n${failures === 0 ? 'OK' : 'FAIL'} prove-extensions-reach-runners: ${failures} failure(s)`)
+if (failures === 0) rmSync(scratch, { recursive: true, force: true })
+else console.log(`world kept for reading: ${scratch}`)
+process.exit(failures === 0 ? 0 : 1)

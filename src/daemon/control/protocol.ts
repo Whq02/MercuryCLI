@@ -4,7 +4,7 @@ import type { SessionKitEditV1, SessionKitV1 } from '../session-seat/sessionKit.
 import type { DurablePublishHealth } from '../../platform/substrate/fileStore.js'
 import { DAEMON_VERB_BORN_AT, type DaemonOpFor, type SessionControlAction } from '../runner-wire/sessionVerbs.js'
 
-export const MERCURY_DAEMON_PROTO = 19
+export const MERCURY_DAEMON_PROTO = 20
 
 export const MIN_PROTO = 1
 
@@ -265,6 +265,11 @@ export type DaemonRequest =
       refresh?: true
     }
   | {
+      op: DaemonOpFor<'extensionsChanged'>
+      proto?: number
+      auth?: string
+    }
+  | {
       op: DaemonOpFor<'processSweep'>
       proto?: number
       auth?: string
@@ -406,6 +411,7 @@ export type DaemonReply =
   | ({ ok: true; op: DaemonOpFor<'hello'>; proto: number; minProto: number; ready: boolean } & DaemonHelloFacts)
   | { ok: true; op: DaemonOpFor<'restartWhenIdle'>; state: 'restarting' | 'armed' | 'refused'; live: number; detail?: string }
   | { ok: true; op: DaemonOpFor<'signIns'>; view: DaemonSignInViewV1 }
+  | { ok: true; op: DaemonOpFor<'extensionsChanged'>; told: number }
   | { ok: true; op: DaemonOpFor<'processSweep'>; action: 'facts'; facts: ProcessSweepDaemonAnswer }
   | { ok: true; op: DaemonOpFor<'processSweep'>; action: 'end'; ended: boolean; road: 'daemon' | 'none'; reason: string }
   | {

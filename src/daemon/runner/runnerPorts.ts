@@ -83,6 +83,7 @@ type RunnerState = {
   heldSeatModel: { requestId: number; model: string; words?: string; replacedDefault?: string } | null
   heldSeatEffort: { requestId: number; effort: string } | null
   deferredSpawnSwitches: Array<{ kind: 'subagents'; on: boolean; requestId: number }>
+  extensionsReloadAtTurnEnd: boolean
   lastOutcome: OutcomeRow | null
   lastOutcomeWritten: Promise<unknown>
   signalCode: number | null
@@ -133,6 +134,7 @@ export function createRunnerState(): RunnerState {
     heldSeatModel: null,
     heldSeatEffort: null,
     deferredSpawnSwitches: [],
+    extensionsReloadAtTurnEnd: false,
     lastOutcome: null,
     lastOutcomeWritten: Promise.resolve(),
     signalCode: null,
