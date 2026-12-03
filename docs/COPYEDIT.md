@@ -132,12 +132,14 @@ returned; a try that fails a check is never handed back. A try fails when:
   instance;
 - it says "we", "us" or "our" where the draft does not;
 - a draft in the Latin alphabet comes back in another alphabet;
-- it is the draft handed back unchanged: nine in ten of its runs of five words
-  are the draft's;
-- it holds too little of the draft to be a rewrite of it, such as the
-  instruction written back, an example or text about something else: fewer
-  than four in ten of the draft's words of three letters or more, other than
-  words like "the" or "with";
+- it is the draft handed back unchanged or nearly so: nine in ten of its runs
+  of five words are the draft's, and nine in ten of the draft's runs are its
+  own;
+- it is nearer the request than the draft: of its words of three letters
+  or more, other than words like "the" or "with", the share found in the
+  instruction or in one of the voice's examples tops the share found in the
+  draft by more than 0.25. An answer with fewer than four such words is not
+  judged on this;
 - it holds a placeholder the draft's names do not, holds one twice or lacks
   one; names in another order are no fault;
 - with a voice, it shares a run of five words with the voice's examples that

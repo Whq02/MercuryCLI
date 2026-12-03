@@ -3,6 +3,7 @@ import { reporter } from './fixtures/world.ts'
 
 const { check, section, done } = reporter('change the check in src/tools/copyedit/check.ts')
 const { copyeditChecks, copyeditFaults, copyeditKeepNames, copyeditPutBack } = await import('../../src/tools/copyedit/check.ts')
+const { HUMANIZER_RECIPE } = await import('../../src/tools/copyedit/engines/local/recipes.ts')
 
 const listed = (draft: string, result: string): string => copyeditChecks(draft, result).join('; ')
 
@@ -45,7 +46,7 @@ check('an opening word is not held back', !copyeditKeepNames('Build faster with 
 section('each try is judged on every check, and each fault is named')
 const TRY_DRAFT = 'Mercury searches with Brave or Tavily keys, runs `mercury run` and /llmhost, and keeps 118 MB of embeddings on macOS. It ships 187 suites.'
 const TRY_GOOD = 'Mercury searches with Brave or Tavily keys. It runs `mercury run` and /llmhost and keeps 118 MB of embeddings on macOS, with 187 suites.'
-const faults = (answer: string, more: { examples?: string[]; capped?: boolean } = {}, draft = TRY_DRAFT): string[] => copyeditFaults(draft, answer, more)
+const faults = (answer: string, more: { examples?: string[]; instruction?: string; capped?: boolean } = {}, draft = TRY_DRAFT): string[] => copyeditFaults(draft, answer, more)
 check('a rewrite that keeps everything passes', faults(TRY_GOOD).length === 0, JSON.stringify(faults(TRY_GOOD)))
 check('a name gone is a missing name', JSON.stringify(faults(TRY_GOOD.replace('Tavily', 'other'))) === '["missing"]', JSON.stringify(faults(TRY_GOOD.replace('Tavily', 'other'))))
 check('a number gone is missing', JSON.stringify(faults(TRY_GOOD.replace('187', 'many'))) === '["missing"]', JSON.stringify(faults(TRY_GOOD.replace('187', 'many'))))
@@ -69,16 +70,23 @@ for (const draft of ['Open /mcp for MCPs & Skills in the boot menu.', 'Keyless `
 }
 check('a name of several words still reads as one: Apache License, Session Manager', JSON.stringify(copyeditChecks('It is under the Apache License and opens the Session Manager.', 'It is under a licence and opens a manager.')) === JSON.stringify(['the name Apache License', 'the name Session Manager']), JSON.stringify(copyeditChecks('It is under the Apache License and opens the Session Manager.', 'It is under a licence and opens a manager.')))
 
-section('an answer that is not a rewrite of the draft fails: the draft unchanged, or too little of it')
+section('an answer that is no rewrite of the draft fails: the draft handed back unchanged or nearly so, or the request\'s own words handed back')
 const PLAIN = 'Set up local image and video models on your own computer in a few minutes, and keep them running between sessions.'
 const REWORDED = 'Get local image and video models running on your own computer in minutes, and they stay up between sessions.'
-check('a rewrite of a draft with no name, number or link passes', faults(REWORDED, {}, PLAIN).length === 0, JSON.stringify(faults(REWORDED, {}, PLAIN)))
-check('the draft handed back unchanged fails', JSON.stringify(faults(PLAIN, {}, PLAIN)) === '["unchanged"]', JSON.stringify(faults(PLAIN, {}, PLAIN)))
-check('the draft with only its punctuation and spacing changed reads as unchanged', JSON.stringify(faults(PLAIN.replace(',', ' —').replace('.', '!'), {}, PLAIN).filter(fault => fault !== 'dash')) === '["unchanged"]', JSON.stringify(faults(PLAIN.replace(',', ' —').replace('.', '!'), {}, PLAIN)))
-const INSTRUCTION_BACK = 'Rewrite the text below so it reads like a person wrote it, not a language model, and vary the length of each sentence.'
-check('the instruction written back fails as too little of the draft', faults(INSTRUCTION_BACK, {}, PLAIN).includes('unrelated'), JSON.stringify(faults(INSTRUCTION_BACK, {}, PLAIN)))
-const ELSEWHERE = 'The trademark policy covers the use of the product name and its marks, and the licences of bundled code are listed apart.'
-check('text about something else fails as too little of the draft', faults(ELSEWHERE, {}, PLAIN).includes('unrelated'), JSON.stringify(faults(ELSEWHERE, {}, PLAIN)))
+const ASKED = { instruction: HUMANIZER_RECIPE.instruction }
+check('a rewrite of a draft with no name, number or link passes', faults(REWORDED, ASKED, PLAIN).length === 0, JSON.stringify(faults(REWORDED, ASKED, PLAIN)))
+check('the draft handed back unchanged fails', JSON.stringify(faults(PLAIN, ASKED, PLAIN)) === '["unchanged"]', JSON.stringify(faults(PLAIN, ASKED, PLAIN)))
+check('the draft with only its punctuation and spacing changed reads as unchanged', JSON.stringify(faults(PLAIN.replace(',', ' —').replace('.', '!'), ASKED, PLAIN).filter(fault => fault !== 'dash')) === '["unchanged"]', JSON.stringify(faults(PLAIN.replace(',', ' —').replace('.', '!'), ASKED, PLAIN)))
+const ANNOUNCED = 'In this guide, we explain how the panel works. The panel lists every engine with its size, the memory it needs and whether it fits.'
+const CUT = 'The panel lists every engine with its size, the memory it needs and whether it fits.'
+check('a draft with the sentence that only announces what comes next cut passes: all of the answer is the draft\'s, not all of the draft the answer\'s', faults(CUT, ASKED, ANNOUNCED).length === 0, JSON.stringify(faults(CUT, ASKED, ANNOUNCED)))
+const BLAND = 'The application provides a comprehensive set of features for its users.'
+const OWN_WORDS = 'It does a lot, and it does it well enough.'
+check('the voice pair\'s own words judged as a rewrite of its bland line pass, though they keep none of its words', faults(OWN_WORDS, ASKED, BLAND).length === 0, JSON.stringify(faults(OWN_WORDS, ASKED, BLAND)))
+check('"Get started today." rewritten as "Start today." passes: two words are too few to tell', faults('Start today.', ASKED, 'Get started today.').length === 0, JSON.stringify(faults('Start today.', ASKED, 'Get started today.')))
+const ABOUT_COPY = 'Good page copy reads like a person wrote it, not a machine. Cut the hedging and the throat-clearing, vary the length of each sentence, and prefer the concrete word over the abstract one. Say what the product does, keep every fact, and stop when you are done.'
+check('the instruction written back for a 47-word draft about writing copy fails: it is nearer the instruction than the draft', JSON.stringify(faults(HUMANIZER_RECIPE.instruction, ASKED, ABOUT_COPY)) === '["echo"]', JSON.stringify(faults(HUMANIZER_RECIPE.instruction, ASKED, ABOUT_COPY)))
+check('an example handed back for another draft fails: it is nearer the example than the draft', faults(OWN_WORDS, { ...ASKED, examples: [`${BLAND}\n${OWN_WORDS}`] }, 'Set up local models on your own computer in a few minutes.').includes('echo'), JSON.stringify(faults(OWN_WORDS, { ...ASKED, examples: [`${BLAND}\n${OWN_WORDS}`] }, 'Set up local models on your own computer in a few minutes.')))
 
 section('a placeholder the draft\'s map does not hold, one twice, or one lost fails the try; a swapped order does not')
 {
