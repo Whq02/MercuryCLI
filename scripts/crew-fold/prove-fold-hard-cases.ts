@@ -173,6 +173,25 @@ try {
       const nowhere = await rig.fold(orphan, { target: 'no-such-branch' })
       check('a target that does not exist is answered no_target and the lane keeps its commit on its lane branch', nowhere.verdict?.reason === 'no_target' && nowhere.verdict.status !== 'landed' && rig.git(rig.root, 'branch', '--all', '--contains', orphan.commits[0]!) !== '', JSON.stringify(nowhere.verdict))
     })(),
+    (async () => {
+      console.log('\n── a fold killed mid-publish whose lane is removed before the recovery ──')
+      const rig = rigFor('lane-removed')
+      const lane = rig.lane('removed', { 'lanes/removed.txt': 'committed\n' }, { 'lanes/removed-loose.txt': 'uncommitted\n' })
+      const before = { head: rig.head(), files: rig.files() }
+      const lock = join(rig.root, '.git', 'index.lock')
+      const dead = await rig.fold(lane, { fault: 'fold-cas@removed:kill' })
+      check("the fold is killed holding the target checkout's index.lock, its ref not moved", diedByKill(dead) && existsSync(lock) && rig.head() === before.head, `signal ${dead.signal}, code ${dead.code}; index.lock present: ${existsSync(lock)}; target ${before.head} -> ${rig.head()}`)
+      removeScratch(lane.path)
+      const recovered = await rig.recover()
+      const verdict = recovered.verdicts[0]
+      const status = rig.gitOk(rig.root, 'status', '--porcelain') ? rig.status() : 'git status fails'
+      const after = rig.files()
+      const changed = [...new Set([...before.files.keys(), ...after.keys()])].filter(name => before.files.get(name) !== after.get(name))
+      check("with its lane removed, the recovery releases the lock, puts the checkout's index and files back and says the fold was interrupted", recovered.verdicts.length === 1 && verdict?.status === 'set_aside' && verdict.reason === 'interrupted' && !existsSync(lock) && status === '' && changed.length === 0 && rig.head() === before.head, `${JSON.stringify(recovered.verdicts)}; index.lock present: ${existsSync(lock)}; status ${JSON.stringify(status)}; files that differ: ${changed.join(', ') || 'none'}; a record whose lane worktree no longer exists is the repository's own with its lane part dropped (ownRecord in src/crew/fold/ownRecord.ts)`)
+      check("and the lane's commit and uncommitted file are on the branch the verdict names", verdict?.laneBranch === 'mercury/lane/removed' && rig.gitOk(rig.root, 'merge-base', '--is-ancestor', lane.commits[0]!, 'mercury/lane/removed') && rig.gitOk(rig.root, 'cat-file', '-e', 'mercury/lane/removed:lanes/removed-loose.txt'), JSON.stringify(verdict))
+      const later = await rig.fold(rig.lane('later', { 'lanes/later.txt': 'committed\n' }))
+      check('a later fold onto that target lands and is not answered target_busy', later.verdict?.status === 'landed' && rig.gitOk(rig.root, 'cat-file', '-e', `${rig.head()}:lanes/later.txt`) && rig.status() === '' && !existsSync(lock), `${JSON.stringify(later.verdict)}; stderr ${later.stderr.slice(-200)}`)
+    })(),
   ])
 
   console.log('\n── an index another program holds open without delete sharing ──')

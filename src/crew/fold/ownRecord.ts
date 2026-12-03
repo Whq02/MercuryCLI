@@ -1,5 +1,6 @@
-import { realpath } from 'node:fs/promises'
+import { lstat, realpath } from 'node:fs/promises'
 import { basename, dirname } from 'node:path'
+import { getErrnoCode } from '../../platform/errors/errors.js'
 import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 import { CREW_MERGE_REASONS, CREW_MERGE_STATUSES } from '../payloads/contracts.js'
@@ -20,6 +21,8 @@ export function laneKeptIndexOf(indexPath: string): string {
 }
 
 const realOf = (path: string): Promise<string | null> => realpath(path).catch(passedOverAs(null))
+
+const gone = (path: string): Promise<boolean> => lstat(path).then(() => false, (error: unknown) => getErrnoCode(error) === 'ENOENT')
 
 async function sameFolder(path: string, other: string): Promise<boolean> {
   const [one, two] = await Promise.all([realOf(path), realOf(other)])
@@ -57,10 +60,10 @@ function pendingIsOwn(record: FoldRecord): boolean {
   return pending.laneId === record.laneId && pending.target === (record.target ?? '(none)') && isOneOf(CREW_MERGE_STATUSES, pending.status) && (pending.reason === undefined || isOneOf(CREW_MERGE_REASONS, pending.reason))
 }
 
-export async function isOwnRecord(commonDir: string, record: FoldRecord): Promise<boolean> {
-  if (!idsOf(record).every(id => id === undefined || OBJECT_ID.test(id)) || !pendingIsOwn(record)) return false
-  if (![record.target, record.home?.branch].every(name => name === null || name === undefined || BRANCH.test(name))) return false
-  if (!(await sameFolder(record.commonDir, commonDir)) || !(await sameFolder(record.repository, commonDir))) return false
+export async function ownRecord(commonDir: string, record: FoldRecord): Promise<FoldRecord | null> {
+  if (!idsOf(record).every(id => id === undefined || OBJECT_ID.test(id)) || !pendingIsOwn(record)) return null
+  if (![record.target, record.home?.branch].every(name => name === null || name === undefined || BRANCH.test(name))) return null
+  if (!(await sameFolder(record.commonDir, commonDir)) || !(await sameFolder(record.repository, commonDir))) return null
   const roots = await Promise.all((await worktreeRoots(commonDir)).map(realOf))
   const ownWorktree = async (path: string): Promise<WorktreeFacts | null> => {
     const real = await realOf(path)
@@ -69,12 +72,16 @@ export async function isOwnRecord(commonDir: string, record: FoldRecord): Promis
     return facts !== null && (await sameFolder(facts.commonDir, commonDir)) ? facts : null
   }
   const lane = await ownWorktree(record.request.worktreePath)
-  if (lane === null || record.laneId !== laneIdOf(record.request.worktreePath)) return false
-  if (record.lane !== undefined && !(await samePlace(record.lane.keptIndex, laneKeptIndexOf(lane.indexPath)))) return false
+  if (record.laneId !== laneIdOf(record.request.worktreePath) || (lane === null && !(await gone(record.request.worktreePath)))) return null
+  if (lane !== null && record.lane !== undefined && !(await samePlace(record.lane.keptIndex, laneKeptIndexOf(lane.indexPath)))) return null
   const { publish } = record
-  if (publish === undefined) return true
-  const checkout = TOKEN.test(publish.token) ? await ownWorktree(publish.checkout) : null
-  if (checkout === null || !(await samePlace(publish.indexPath, checkout.indexPath))) return false
-  const built = publishPathsOf(publish.checkout, publish.indexPath, publish.token)
-  return publish.lockPath === built.lockPath && publish.keptIndex === built.keptIndex && publish.nextIndex === built.nextIndex
+  if (publish !== undefined) {
+    const checkout = TOKEN.test(publish.token) ? await ownWorktree(publish.checkout) : null
+    if (checkout === null || !(await samePlace(publish.indexPath, checkout.indexPath))) return null
+    const built = publishPathsOf(publish.checkout, publish.indexPath, publish.token)
+    if (publish.lockPath !== built.lockPath || publish.keptIndex !== built.keptIndex || publish.nextIndex !== built.nextIndex) return null
+  }
+  if (lane !== null) return record
+  const { lane: _lane, ...kept } = record
+  return kept
 }

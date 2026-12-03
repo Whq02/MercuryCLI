@@ -15,7 +15,7 @@ import { DEFAULT_VERIFY_LIMIT_MS, FOLD_STORE_FOLDER, FOREIGN_RECORD_WORDS, laneB
 import { branchHead, changesBetween, dropRef, forgetMerge, headUnborn, isAncestor, leaveOutOfIndex, mergeUnderWay, moveRef, placeAt, placeOnBranch, putBack, resumeMerge, standingUnder, worktreeFacts, type TreeChange, type WorktreeFacts } from './git.js'
 import { keepStrays, putRoundAway } from './kept.js'
 import { climb, foldSubject, type Blocked } from './ladder.js'
-import { isOwnRecord, laneKeptIndexOf } from './ownRecord.js'
+import { laneKeptIndexOf, ownRecord } from './ownRecord.js'
 import { publishCandidate, releasePublish, undoPublish } from './publish.js'
 import { conflictFacts, leaveConflictLive, reconcileRound, type LiveConflict } from './reconcile.js'
 import { foldStoreFolder, openFoldStore, type FoldRecord, type FoldStore, type StoredLane } from './store.js'
@@ -653,12 +653,13 @@ async function recoverHead(store: FoldStore, head: StoredLane, ports: FoldPorts)
   if (!(await store.take(head))) return null
   const taken = store.one(head.seq) ?? head
   try {
-    if (!(await isOwnRecord(store.commonDir, taken.record))) {
+    const record = await ownRecord(store.commonDir, taken.record)
+    if (record === null) {
       const verdict = observedMergeVerdict({ record: `fold-queue:${taken.seq}`, laneId: taken.laneId, status: 'set_aside', reason: 'lane_unreadable', target: '(none)', verification: { state: 'unverified' }, next: FOREIGN_RECORD_WORDS })
       store.settle(head.seq, verdict)
       return verdict
     }
-    const run: Run = { store, lane: taken, record: taken.record, ports: { ...(ports.leases !== undefined ? { leases: ports.leases } : {}) }, waitedMs: 0, at: 'fold-recover' }
+    const run: Run = { store, lane: taken, record, ports: { ...(ports.leases !== undefined ? { leases: ports.leases } : {}) }, waitedMs: 0, at: 'fold-recover' }
     const verdict = await putBackOrGiveUp(run, `The process folding it ended at ${taken.step}.`)
     store.settle(head.seq, verdict)
     const facts = await worktreeFacts(head.record.request.worktreePath)
