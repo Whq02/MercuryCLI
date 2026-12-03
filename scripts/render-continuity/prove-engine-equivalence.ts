@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import os from 'node:os'
 import tty from 'node:tty'
 import { dirname, join, resolve } from 'node:path'
@@ -42,7 +42,7 @@ if (seatAt >= 0) {
 
 const t: ReturnType<typeof checker> = checker()
 const record = process.argv.includes('--record')
-const oracle = /name = "alacritty_terminal"\nversion = "([^"]+)"/.exec(readFileSync(LOCK, 'utf8'))?.[1] ?? 'absent from native/Cargo.lock'
+const oracle = (existsSync(LOCK) && /name = "alacritty_terminal"\nversion = "([^"]+)"/.exec(readFileSync(LOCK, 'utf8'))?.[1]) || 'absent from native/Cargo.lock'
 console.log(`engine equivalence: ${record ? 'record' : 'check'} · ${SCENES.length} scenes · ${PROFILES.length} terminal profiles · oracle alacritty_terminal ${oracle} · load ${load()}`)
 
 const built = buildHarness(MANIFEST, ROOT)
