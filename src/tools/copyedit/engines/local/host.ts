@@ -249,7 +249,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
   }
 
   return {
-    async rewrite({ text, signal }): Promise<CopyeditReply> {
+    async rewrite({ text, signal, voice }): Promise<CopyeditReply> {
       const held = copyeditKeepNames(text)
       if (held.share >= MOSTLY_NAMES) return { ok: true, text, asWritten: `Copyedit returned this as written: ${Math.round(held.share * 100)}% of it is names, links and code, which never go to its engine, so too little prose was left to rewrite.` }
       const parts = wordCount(held.text) <= row.recipe.partWords ? [{ text: held.text, gap: '' }] : proseParts(held.text, candidate => wordCount(candidate) <= row.recipe.partWords)
@@ -257,17 +257,22 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
       if (long !== undefined) return { ok: false, sentence: `One sentence of this piece runs to ${wordCount(long.text)} words, more than ${row.label} can take at once: break it up, then run Copyedit again.` }
       const ready = await start(signal)
       if ('sentence' in ready) return { ok: false, sentence: ready.sentence }
+      const examples = voice?.flatMap(pair => [pair.bland, pair.words])
       let whole = ''
       for (const part of parts) {
         const draft = copyeditPutBack(part.text, held.kept)
         const failed: CopyeditFault[][] = []
         let kept: string | undefined
         try {
-          const body = row.recipe.body(part.text, await tokensOf(ready, part.text, signal))
+          const body = row.recipe.body(part.text, await tokensOf(ready, part.text, signal), voice)
+          if (voice !== undefined && voice.length > 0) {
+            const over = (await tokensOf(ready, String(body.prompt), signal)) + Number(body.n_predict) - COPYEDIT_WINDOW
+            if (over > 0) return { ok: false, sentence: `The voice's ${voice.length} examples take ${await tokensOf(ready, row.recipe.examples(voice), signal)} of the engine's ${COPYEDIT_WINDOW} tokens, which leaves too little for this piece and its answer: cut about ${over} tokens from the examples, or send a shorter piece.` }
+          }
           while (kept === undefined && failed.length < TRIES) {
             const answer = await sample(ready, body, signal)
             const text = copyeditPutBack(answer.text, held.kept)
-            const faults = copyeditFaults(draft, text, { capped: answer.capped })
+            const faults = copyeditFaults(draft, text, { ...(examples !== undefined ? { examples } : {}), capped: answer.capped })
             if (faults.length === 0) kept = text
             else failed.push(faults)
           }

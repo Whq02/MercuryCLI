@@ -5,6 +5,7 @@ import { disconnectedCopyeditBank, locateCopyeditFile, type CopyeditFilePlace, t
 import { bestCopyeditFit, copyeditFit, copyeditOnCpu, readCopyeditMachine, type CopyeditFit, type CopyeditMachine } from '../../tools/copyedit/engines/local/fit.js'
 import { COPYEDIT_ROWS } from '../../tools/copyedit/engines/table.js'
 import { copyeditSwitchOf } from '../../tools/copyedit/session.js'
+import { copyeditVoiceOfUser, type CopyeditVoice } from '../../tools/copyedit/voice.js'
 
 export interface CopyeditRowFacts {
   row: CopyeditEngineRow
@@ -19,6 +20,7 @@ export interface CopyeditFacts {
   on: string | undefined
   remembered: string | undefined
   disconnected: string | undefined
+  voice: CopyeditVoice | { error: string } | undefined
   rows: CopyeditRowFacts[]
 }
 
@@ -29,6 +31,7 @@ interface CopyeditFactsIo {
   on?: string | undefined
   remembered?: string | undefined
   disconnected?: string | undefined
+  voice?: CopyeditVoice | { error: string } | undefined
   state?: (row: CopyeditEngineRow) => CopyeditFileState
 }
 
@@ -42,6 +45,7 @@ export async function readCopyeditFacts(io: CopyeditFactsIo = {}): Promise<Copye
     on: 'on' in io ? io.on : copyeditSwitchOf(conversationIdHere()),
     remembered: 'remembered' in io ? io.remembered : getGlobalConfig().copyeditEngine,
     disconnected: 'disconnected' in io ? io.disconnected : disconnectedCopyeditBank(),
+    voice: 'voice' in io ? io.voice : copyeditVoiceOfUser(),
     rows: rows.map(row => {
       const place = locateCopyeditFile(row, io.bank)
       return { row, fit: copyeditFit(row, machine), place: io.state === undefined ? place : { folder: place.folder, state: io.state(row) }, best: row.id === best }

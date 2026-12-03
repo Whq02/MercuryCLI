@@ -1755,6 +1755,7 @@ src/models/facts/modelNames.ts	DECLARED_CANONICALS	process	module	immutable sort
 src/models/facts/modelPickerGroups.ts	MODEL_PICKER_PANEL	process	module	Load-time table with no local writer
 src/models/facts/modelUseLedger.ts	ledgerStore	process	module	defineStore disk-file store factory keyed by explicit home path argument
 src/models/facts/pins/bedrockPins.ts	BEDROCK_DISPLAY_PINS	process	module	load-time data; no local writer
+src/models/facts/pins/bedrockPins.ts	BEDROCK_QUALIFIED_IDS	process	module	load-time data; no local writer
 src/models/facts/pins/bedrockPins.ts	ergo	process	module	load-time data; no local writer
 src/models/facts/pins/cerebrasPins.ts	CEREBRAS_DISPLAY_PINS	process	module	Load-time list with no local writer
 src/models/facts/pins/cerebrasPins.ts	shared	process	module	Load-time table with no local writer
@@ -2611,6 +2612,7 @@ src/models/sign-in/credentials/auth.ts	unsavedRefresh	process	module	single-acco
 src/models/sign-in/credentials/authFileDescriptor.ts	apiKeySlot	process	module	one-shot process-inherited FD cache for MERCURY_API_KEY_FILE_DESCRIPTOR (fd readable once per process)
 src/models/sign-in/credentials/authFileDescriptor.ts	oauthTokenSlot	process	module	one-shot process-inherited FD cache for MERCURY_OAUTH_TOKEN_FILE_DESCRIPTOR (fd readable once per process)
 src/models/sign-in/credentials/credentialEnvSpellings.ts	ALL_PROVIDER_CREDENTIAL_ENV_VARS	process	module	load-time data; no local writer
+src/models/sign-in/credentials/credentialEnvSpellings.ts	CHILD_WITHHELD_CREDENTIAL_ENV_VARS	process	module	load-time data; no local writer
 src/models/sign-in/credentials/credentialEnvSpellings.ts	CREDENTIAL_VALUE_PASSES	process	module	load-time data; no local writer
 src/models/sign-in/credentials/credentialEnvSpellings.ts	PROVIDER_CREDENTIAL_ENV_VARS	process	module	load-time data; no local writer
 src/models/sign-in/credentials/credentialEnvSpellings.ts	PROVIDER_CREDENTIAL_VALUE_SHAPES	process	module	load-time data; no local writer
@@ -3106,6 +3108,7 @@ src/platform/environment/knownAgentClis.ts	HARNESS_REL_SEGMENTS	process	module	L
 src/platform/environment/knownAgentClis.ts	HARNESS_ROSTER_REL	process	module	immutable relative path string derived at load
 src/platform/environment/knownAgentClis.ts	HARNESS_ROSTER_SEGMENTS	process	module	Load-time list with no local writer
 src/platform/environment/knownAgentClis.ts	KNOWN_AGENT_CLIS	process	module	Load-time list with no local writer
+src/platform/environment/managedEnvVars.ts	CONFIG_HOME_ENV_VARS	process	module	load-time lookup; no local writer
 src/platform/environment/managedEnvVars.ts	PROVIDER_MANAGED_EXACT	process	module	Load-time lookup with no local writer
 src/platform/environment/managedEnvVars.ts	SAFE_ENV_VARS	process	module	Load-time lookup with no local writer
 src/platform/environment/platform.ts	getLinuxDistroInfo	process	module	process-constant /etc/os-release distro info memoized via memoize
@@ -5147,11 +5150,14 @@ src/tools/context-left/ContextLeftTool.ts	WINDOW_SOURCE_WORDS	process	module	Loa
 src/tools/context-left/ContextLeftTool.ts	inputSchema	process	module	Load-time definition shared by all callers
 src/tools/copyedit/CopyeditTool.ts	CopyeditTool	process	module	module definition evaluated once
 src/tools/copyedit/CopyeditTool.ts	inputSchema	process	module	module definition evaluated once
+src/tools/copyedit/check.ts	EXACT	process	module	load-time data; no local writer
 src/tools/copyedit/check.ts	HONORIFICS	process	module	load-time lookup; no local writer
 src/tools/copyedit/check.ts	OPENERS	process	module	load-time lookup; no local writer
+src/tools/copyedit/check.ts	PRAISE	process	module	load-time lookup; no local writer
 src/tools/copyedit/check.ts	SUBJECT_VERBS	process	module	load-time lookup; no local writer
-src/tools/copyedit/engines/local/recipes.ts	EMPTY	process	module	load-time data; no local writer
+src/tools/copyedit/engines/local/host.ts	FAULT_WORDS	process	module	load-time data; no local writer
 src/tools/copyedit/engines/local/recipes.ts	HUMANIZER_RECIPE	process	module	load-time data; no local writer
+src/tools/copyedit/engines/local/recipes.ts	HUMANIZER_VOICE_STOPS	process	module	load-time data; no local writer
 src/tools/copyedit/engines/table.ts	COPYEDIT_ROWS	process	module	load-time data; no local writer
 src/tools/copyedit/session.ts	session	process	module	single process-wide local copyedit engine host, serialized rewrite queue, idle timer and active-session switch memo
 src/tools/crewmate/CrewmateTool.tsx	CrewmateTool	process	module	Load-time definition shared by all callers

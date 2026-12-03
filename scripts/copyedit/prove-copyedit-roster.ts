@@ -74,7 +74,8 @@ check('the Copyedit tool is in the roster', tool !== undefined)
 check('it is loaded in full, not deferred behind tool search', tool !== undefined && tool.shouldDefer !== true)
 const lines = tool === undefined ? '' : await tool.prompt({ getToolPermissionContext: async () => getEmptyToolPermissionContext(), tools: roster(), agents: [] })
 for (const [what, pattern] of [
-  ['UI text and user-facing prose only', /user-facing prose/i],
+  ['prose paragraphs of user-facing text are what it is for', /prose paragraphs of user-facing text/i],
+  ['list items, table cells and headings stay as written and are not sent', /leave list items, table cells and headings as written and do not send them/i],
   ['never code, identifiers, commands or a code block', /never[^.]*code[^.]*identifiers[^.]*commands[^.]*code block/i],
   ['when the user asks for less AI, more natural or more human', /less like AI[^.]*natural[^.]*human/i],
   ['offer it once after page copy, otherwise say nothing', /offer[^.]*once[^.]*page copy[^.]*otherwise say nothing/i],
@@ -105,7 +106,7 @@ check('/copyedit status answers with the engine', (await typed('/copyedit status
 const typedOff = await typed('/copyedit off')
 check('/copyedit off turns it off and says so', !session.copyeditOn() && typedOff.includes('Copyedit is off'), typedOff)
 const bare = await typed('/copyedit')
-check('bare /copyedit where there is no screen to open answers with the words it takes', !session.copyeditOn() && bare.includes('usage: /copyedit use <engine>|off|status'), bare)
+check('bare /copyedit where there is no screen to open answers with the words it takes', !session.copyeditOn() && bare.includes('usage: /copyedit use <engine>|voice <file>|voice off|off|status'), bare)
 
 section('the switch belongs to the session: a second process of the same session finds it on, and off removes its file')
 const { copyeditSwitchOf } = session
@@ -115,5 +116,26 @@ check('the screen can read the switch of this session', copyeditSwitchOf(String(
 check('another session reads none', copyeditSwitchOf('00000000-0000-4000-8000-000000000000') === undefined)
 await runCopyeditVerb('off')
 check('off leaves no file behind', copyeditSwitchOf(String(getSessionId())) === undefined)
+
+section('/copyedit voice <file> sets a voice for every session of this user, and /copyedit voice off clears it')
+{
+  const { writeFileSync } = await import('node:fs')
+  const { getGlobalConfig } = await import('../../src/platform/settings/config.ts')
+  const { toTildePath } = await import('../../src/platform/files/path.ts')
+  const voiceFile = join(home, 'my-voice.json')
+  const shown = toTildePath(voiceFile)
+  writeFileSync(voiceFile, JSON.stringify({ pairs: [{ bland: 'The application provides a comprehensive set of features.', words: 'It does a lot.' }, { bland: 'Users are able to configure the settings.', words: 'You can change the settings.' }] }))
+  check('with none set, it says there is none and what sets one', (await runCopyeditVerb('voice')) === 'Copyedit has no voice: /copyedit voice <file> sets one.', await runCopyeditVerb('voice'))
+  const set = await runCopyeditVerb('voice my-voice.json')
+  check('a readable file is set, by its full path, and the answer names it and its examples', getGlobalConfig().copyeditVoice === voiceFile && set === `Copyedit now writes in the voice of ${shown}, from its 2 examples: /copyedit voice off clears it.`, JSON.stringify([getGlobalConfig().copyeditVoice, set]))
+  check('asked again, it says which voice is set and how many examples it holds', (await runCopyeditVerb('voice')) === `Voice: ${shown}, 2 examples.`, await runCopyeditVerb('voice'))
+  writeFileSync(join(home, 'not-a-voice.json'), JSON.stringify({ pairs: [{ bland: 'Only a plain version.' }] }))
+  const refusedVoice = await runCopyeditVerb('voice not-a-voice.json')
+  check('a file whose pair lacks the person\'s own words is refused with the shape a voice takes, and the set voice stays', refusedVoice.includes(`pair 1 of ${toTildePath(join(home, 'not-a-voice.json'))} does not hold "bland" and one more field`) && /A voice file is JSON with a "pairs" list/.test(refusedVoice) && getGlobalConfig().copyeditVoice === voiceFile, refusedVoice)
+  const missingVoice = await runCopyeditVerb(`voice ${join(home, 'nowhere.json')}`)
+  check('a file that does not exist is refused', missingVoice.includes(`${toTildePath(join(home, 'nowhere.json'))} does not exist`), missingVoice)
+  const cleared = await runCopyeditVerb('voice off')
+  check('off clears it', getGlobalConfig().copyeditVoice === undefined && cleared === 'Copyedit has no voice now: the engine writes in its own manner.', JSON.stringify([getGlobalConfig().copyeditVoice, cleared]))
+}
 
 done('prove-copyedit-roster')

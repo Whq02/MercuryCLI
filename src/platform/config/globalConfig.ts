@@ -249,6 +249,7 @@ const OPTIONAL_GLOBAL_CONFIG_FIELD_SHAPES: Record<string, ConfigFieldShape> = {
   localModelBatch: 'object',
   helperModel: 'object',
   copyeditEngine: 'string',
+  copyeditVoice: 'string',
   inheritedSkillsOff: 'list',
 }
 

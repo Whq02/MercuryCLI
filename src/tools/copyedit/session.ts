@@ -13,6 +13,7 @@ import type { CopyeditEngine, CopyeditEngineRow, CopyeditReply } from './engine.
 import { readCopyeditMachine, type CopyeditMachine } from './engines/local/fit.js'
 import { localCopyeditEngine, type CopyeditHostIo } from './engines/local/host.js'
 import { COPYEDIT_ROWS, copyeditRow } from './engines/table.js'
+import { copyeditVoiceOfUser } from './voice.js'
 
 const IDLE_MS = 10 * 60_000
 const GONE_SESSION_GRACE_MS = 24 * 60 * 60_000
@@ -115,6 +116,8 @@ async function rewriteNow(text: string, signal: AbortSignal): Promise<CopyeditRe
   if (id === undefined) return { ok: false, sentence: 'Copyedit is off: open /copyedit and pick an engine.' }
   const row = copyeditRow(id, copyeditRows())
   if (row === undefined) return { ok: false, sentence: `The engine ${id} is no longer one of the Copyedit engines: open /copyedit and pick another.` }
+  const voice = copyeditVoiceOfUser()
+  if (voice !== undefined && 'error' in voice) return { ok: false, sentence: `Copyedit's voice cannot be used: ${voice.error}. Fix the file, or clear the voice with /copyedit voice off.` }
   if (session.open !== undefined && (session.open.id !== id || session.open.epoch !== session.epoch)) await closeCopyeditEngine()
   if (session.idle !== undefined) stopTimeout(session.idle)
   session.idle = undefined
@@ -124,7 +127,7 @@ async function rewriteNow(text: string, signal: AbortSignal): Promise<CopyeditRe
   }
   session.open ??= { id, epoch: session.epoch, engine: localCopyeditEngine(row, session.seam.host) }
   try {
-    return await session.open.engine.rewrite({ text, signal })
+    return await session.open.engine.rewrite({ text, signal, ...(voice !== undefined ? { voice: voice.pairs } : {}) })
   } catch (error) {
     if (signal.aborted || isAbortError(error)) throw error
     logError(error)

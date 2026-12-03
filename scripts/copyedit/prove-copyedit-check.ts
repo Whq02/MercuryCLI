@@ -63,4 +63,10 @@ check('five words in a row from the voice examples fail, unless the draft has th
 check('an answer in another alphabet fails', faults('Mercury ищет с Brave или Tavily, запускает `mercury run` и /llmhost, хранит 118 MB на macOS, 187 наборов.').includes('script'), JSON.stringify(faults('Mercury ищет с Brave или Tavily, запускает `mercury run` и /llmhost, хранит 118 MB на macOS, 187 наборов.')))
 check('an empty answer fails on its length', faults('').includes('length'), JSON.stringify(faults('')))
 
+section('a name is capitalised words with nothing but spaces between them, so a draft checked against itself lists nothing')
+for (const draft of ['Open /mcp for MCPs & Skills in the boot menu.', 'Keyless `WebSearch` and markdown `WebFetch` search for you.', 'Bridges for [Unity](docs/UNITY.md), [Blender](docs/BLENDER.md) and [Godot](docs/GODOT.md) ship too.']) {
+  check(`nothing is missing from "${draft}" against itself`, copyeditChecks(draft, draft).length === 0 && copyeditFaults(draft, draft).length === 0, JSON.stringify([copyeditChecks(draft, draft), copyeditFaults(draft, draft)]))
+}
+check('a name of several words still reads as one: Apache License, Session Manager', JSON.stringify(copyeditChecks('It is under the Apache License and opens the Session Manager.', 'It is under a licence and opens a manager.')) === JSON.stringify(['the name Apache License', 'the name Session Manager']), JSON.stringify(copyeditChecks('It is under the Apache License and opens the Session Manager.', 'It is under a licence and opens a manager.')))
+
 done('prove-copyedit-check')

@@ -30,7 +30,7 @@ function checkLine(draft: string, prose: string): string {
 export const CopyeditTool = buildTool({
   name: COPYEDIT_TOOL_NAME,
   get searchHint() {
-    return 'copyedit humanise humanize rewrite page copy UI text so it sounds less like AI, more natural, more human'
+    return 'copyedit humanise humanize rewrite page copy prose paragraphs so they sound less like AI, more natural, more human'
   },
   capability: {
     intents: ['make page copy sound less like AI', 'rewrite user-facing prose so it reads as a person wrote it'],

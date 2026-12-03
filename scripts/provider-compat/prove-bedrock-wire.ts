@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod/v4'
@@ -32,6 +32,7 @@ const captures: Capture[] = []
 const documented = { baseId: 0, effortNone: 0, underLimit: 0 }
 let strays = 0
 let mode = 'text'
+let echoWords = ''
 let envelope = 'aws-header'
 const refuse = (status: number, name: string | null, message: string): Response => {
   const headers = { 'x-request-id': 'fixture-request-id' }
@@ -53,6 +54,7 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req) {
   if (body.reasoning_effort === 'none') { documented.effortNone++; return refuse(400, null, NAME_ONLY) }
   if (refusesUsageOption && 'stream_options' in body) return Response.json({ error: { message: 'Unsupported parameter: stream_options', type: 'invalid_request_error', param: 'stream_options' } }, { status: 400 })
   if (mode === 'key') return refuse(403, 'UnrecognizedClientException', NAME_ONLY)
+  if (mode === 'echo') return refuse(403, 'UnrecognizedClientException', echoWords.replace('KEY', bearer))
   if (mode === 'access') return refuse(403, 'AccessDeniedException', NAME_ONLY)
   if (mode === 'throttle') return refuse(429, 'ThrottlingException', NAME_ONLY)
   if (mode === 'region') return refuse(400, null, WRONG_ID_WORDS)
@@ -156,9 +158,9 @@ try {
   const { knownModelsReference } = await import('../../src/integrations/resources/adapters/models.ts')
   const { readStoredBedrockApiKey } = await import('../../src/models/sign-in/account-ledger/providerSecrets.ts')
   const { bedrockDisplayPin } = await import(new URL('../../src/models/facts/pins/bedrockPins.ts', import.meta.url).href)
-  const { bedrockChatCompletionsUrl } = await import(new URL('../../src/models/roads/bedrock/bedrockAccounts.ts', import.meta.url).href)
+  const { bedrockChatCompletionsUrl, bedrockRegion } = await import(new URL('../../src/models/roads/bedrock/bedrockAccounts.ts', import.meta.url).href)
   const { buildBedrockExtras, bedrockCallModel } = await import(new URL('../../src/models/roads/bedrock/bedrockCallModel.ts', import.meta.url).href)
-  const { storeBedrockApiKeyLogin } = await import(new URL('../../src/models/roads/bedrock/bedrockLogin.ts', import.meta.url).href)
+  const { storeBedrockApiKeyLogin, bedrockKeyStoreLine } = await import(new URL('../../src/models/roads/bedrock/bedrockLogin.ts', import.meta.url).href)
   check('both qualified ids are declared, and a bare Amazon id belongs to no family', classifyModelRoute(GLOBAL).route === 'bedrock' && classifyModelRoute(US).route === 'bedrock' && classifyModelRoute('global.amazon.ergo-1.0').kind === 'unrecognised')
   check('readiness is ready only after a settled turn', resolvePrimaryAgentBackend(GLOBAL)?.readiness().state === 'ready')
   check('the picker lists the two rows from the tree, named, as a pinned list', keyLanePins('bedrock').map(pin => pin.id).join(',') === `${GLOBAL},${US}` && keyLanePins('bedrock').every(pin => pin.displayName.startsWith('Amazon Ergo') && pin.contextWindow === 1_048_568) && keyLaneListState('bedrock').kind === 'pin')
@@ -207,6 +209,22 @@ try {
   await run(params(GLOBAL, 'high', true, [ask], { maxOutputTokensOverride: 500_000 }))
   check('an oversized limit is held at the model\'s 131,072', last().max_completion_tokens === 131072)
   check('with no limit asked the road sends 32,000, since Amazon reserves the whole limit against quota', JSON.stringify(buildBedrockExtras(bedrockDisplayPin(GLOBAL), { wireModel: 'global.amazon.ergo-1.0', effortValue: undefined, thinkingEnabled: true, maxOutputTokensOverride: undefined })) === '{"stream_options":{"include_usage":true},"reasoning_effort":"medium","max_completion_tokens":32000}')
+  const OTHER_ROAD = 'deepseek-v4-pro'
+  const otherBefore = getModelMaxOutputTokens(OTHER_ROAD)
+  const stateOutput = (value: number | null, id = GLOBAL): void => { writeFileSync(join(proofHome, 'settings.json'), JSON.stringify(value === null ? {} : { models: { [id]: { maxOutputTokens: value } } })); resetSettingsCache() }
+  const askedWith = async (value: number): Promise<unknown> => { stateOutput(value); await run(params(GLOBAL)); return last().max_completion_tokens }
+  const asks = { 4096: await askedWith(4_096), 16000: await askedWith(16_000), 64000: await askedWith(64_000), 200000: await askedWith(200_000) }
+  stateOutput(16_000)
+  const lowered = getModelMaxOutputTokens(GLOBAL)
+  stateOutput(16_000, OTHER_ROAD)
+  const otherStated = getModelMaxOutputTokens(OTHER_ROAD)
+  stateOutput(null)
+  console.log(`  ${JSON.stringify({ asks, lowered, otherBefore, otherStated })}`)
+  check('a stated models["bedrock/global.amazon.ergo-1.0"].maxOutputTokens is the ask, so Amazon\'s advice for a 429 works: 16,000 asks 16,000 and 64,000 asks 64,000 - fix statedAskFloor in getModelMaxOutputTokens (src/models/facts/capabilities.ts)', asks[16000] === 16_000 && asks[64000] === 64_000)
+  check('a stated value under 8,192 asks 8,192, the least Ergo answers in: 4,096 asks 8,192', asks[4096] === 8192)
+  check('a stated value at or above the ceiling asks the ceiling: 200,000 asks 131,072', asks[200000] === 131_072)
+  check('a lower stated value leaves 131,072 as the ceiling a cut tool call is retried up to', lowered.default === 16_000 && lowered.upperLimit === 131_072)
+  check('no other road\'s ask moves: a stated 16,000 on deepseek-v4-pro asks its recorded ceiling, by the shared rule', otherStated.default === otherBefore.upperLimit && otherStated.upperLimit === otherBefore.upperLimit && otherBefore.upperLimit > 16_000)
   let verdict: { forced?: boolean; why?: string } | undefined
   await run(params(GLOBAL, 'high', true, [ask], { toolChoice: { type: 'tool', name: 'FixtureEcho' }, onToolChoiceSettled: (settled: typeof verdict) => { verdict = settled } }))
   check('a named tool choice is reported as not carried, and no tool_choice is sent', verdict?.forced === false && /Amazon/.test(verdict.why ?? '') && !('tool_choice' in last()))
@@ -260,10 +278,40 @@ try {
     mode = 'text'; envelope = 'aws-header'
   }
   await refused('key', 'authentication_failed', 1, ['/logins bedrock', 'AWS_BEARER_TOKEN_BEDROCK', 'eu-central-1', 'MERCURY_BEDROCK_REGION'])
-  await refused('access', 'authentication_failed', 1, ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'])
-  await refused('throttle', 'rate_limit', 2, ['quota', '32,000'])
+  mode = 'key'
+  const envRefused = words(await run())
+  delete process.env.AWS_BEARER_TOKEN_BEDROCK
+  bearer = readStoredBedrockApiKey()!
+  const storedRefused = words(await run())
+  bearer = 'proof-key-bedrock-wire-fixture-not-a-real-key'
+  process.env.AWS_BEARER_TOKEN_BEDROCK = bearer
+  mode = 'text'
+  console.log(`  ${envRefused}`)
+  console.log(`  ${storedRefused}`)
+  check('a refused key from the environment is named before /logins bedrock - fix authRemedy in src/models/roads/bedrock/bedrockCallModel.ts', envRefused.includes('Put a current key in AWS_BEARER_TOKEN_BEDROCK, which wins over a key stored with /logins bedrock, or set MERCURY_BEDROCK_REGION to the Region that issued it.'))
+  check('a refused stored key is sent to /logins bedrock first', storedRefused.includes('Store a current key with /logins bedrock or set AWS_BEARER_TOKEN_BEDROCK, or set MERCURY_BEDROCK_REGION to the Region that issued it.'))
+  await refused('access', 'authentication_failed', 1, ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream', 'on the two Amazon Ergo inference profiles and the foundation model amazon.ergo-1.0 to that identity'])
+  await refused('throttle', 'rate_limit', 2, ['quota', '32,000', 'set models["bedrock/global.amazon.ergo-1.0"].maxOutputTokens in settings below 32,000 (8,192 at least)', 'quota increase'])
   await refused('region', 'invalid_request', 1, [WRONG_ID_WORDS, 'eu-central-1', 'MERCURY_BEDROCK_REGION'])
   await refused('base-id', 'invalid_request', 1, [GLOBAL, US])
+  const debugLog = await import('../../src/platform/logs/debugLog.ts')
+  const { readSignInRefusal } = await import('../../src/models/roads/signInRefusal.ts')
+  debugLog.enableDebugLogging()
+  delete process.env.AWS_BEARER_TOKEN_BEDROCK
+  bearer = readStoredBedrockApiKey()!
+  const echo = async (said: string): Promise<string> => { echoWords = said; mode = 'echo'; const rows = await run(); mode = 'text'; return words(rows) }
+  const plain = await echo('fixture: the security token KEY included in the request is invalid')
+  const recorded = JSON.stringify(readSignInRefusal('bedrock') ?? null)
+  const walled = await echo('fixture: a revoked token, KEY, was included in the request')
+  const echoedKey = bearer
+  bearer = 'proof-key-bedrock-wire-fixture-not-a-real-key'
+  process.env.AWS_BEARER_TOKEN_BEDROCK = bearer
+  await debugLog.flushDebugLogs()
+  const logged = readFileSync(debugLog.getDebugLogPath(), 'utf8').split('\n').filter(line => line.includes('fixture: a revoked token')).join('\n')
+  console.log(`  ${plain}`)
+  console.log(`  refusal record: ${recorded}`)
+  console.log(`  debug log: ${logged}`)
+  check('a refusal that echoes the key reaches the error row, the refusal record and the debug log with the key replaced - fix bedrockEvents in src/models/roads/bedrock/bedrockCallModel.ts', plain.includes('fixture: the security token [redacted] included') && recorded.includes('fixture: the security token [redacted] included') && logged.includes('fixture: a revoked token, [redacted], was included') && ![plain, recorded, walled, logged].some(text => text.includes(echoedKey)))
   bearer = 'proof-key-bedrock-rotated-fixture-not-a-real-key'
   const stale = await run()
   bearer = 'proof-key-bedrock-wire-fixture-not-a-real-key'
@@ -272,9 +320,17 @@ try {
 
   console.log('\nthe Region and the address')
   const address = (region: string): string => `https://bedrock-runtime.${region}.amazonaws.com/openai/v1/chat/completions`
-  check('the Region is MERCURY_BEDROCK_REGION, then AWS_REGION, then AWS_DEFAULT_REGION, then us-west-2', bedrockChatCompletionsUrl({}) === address('us-west-2') && bedrockChatCompletionsUrl({ AWS_DEFAULT_REGION: 'eu-west-1' }) === address('eu-west-1') && bedrockChatCompletionsUrl({ AWS_REGION: 'us-east-2', AWS_DEFAULT_REGION: 'eu-west-1' }) === address('us-east-2') && bedrockChatCompletionsUrl({ MERCURY_BEDROCK_REGION: 'ap-southeast-2', AWS_REGION: 'us-east-2', AWS_DEFAULT_REGION: 'eu-west-1' }) === address('ap-southeast-2'))
-  check('the proof seam is honoured for a loopback host only, so no setting sends the key to another host', bedrockChatCompletionsUrl({ MERCURY_BEDROCK_API_BASE: 'https://fixture.example/openai/v1' }) === address('us-west-2') && bedrockChatCompletionsUrl({ MERCURY_BEDROCK_API_BASE: `${loopback}/openai/v1` }) === `${loopback}/openai/v1/chat/completions`)
-  check('a host that only looks like loopback is not the seam: a name that begins 127. or localhost., or a loopback address written as the user of another host, gets the Region\'s own address, while another 127 address, [::1] and localhost are still the seam', ['https://127.0.0.1.fixture.example/openai/v1', 'https://127.fixture.example/v1', 'http://localhost.fixture.example/v1', 'http://127.0.0.1@fixture.example/v1'].every(look => bedrockChatCompletionsUrl({ MERCURY_BEDROCK_API_BASE: look }) === address('us-west-2')) && ['http://127.0.0.2:9/v1', 'http://[::1]:9/v1', 'http://localhost:9/v1'].every(real => bedrockChatCompletionsUrl({ MERCURY_BEDROCK_API_BASE: real }) === `${real}/chat/completions`))
+  const badRegion = { ...process.env, AWS_REGION: 'us-west-2.fixture.example/x' }
+  const card = bedrockKeyStoreLine(badRegion)
+  const receipt = (await storeBedrockApiKeyLogin(readStoredBedrockApiKey()!, { env: badRegion })).receipt
+  console.log(`  ${card}`)
+  console.log(`  ${receipt}`)
+  const { receiptPaneLines } = await import('../../src/screen/boot-face/logins/anthropicLines.ts')
+  check('with a Region value that is no Region name, the card and the store receipt say the refusal, not a Region requests go to, and the receipt fits the Logins pane uncut beside the variable\'s note - fix bedrockKeyStoreLine and storeBedrockApiKeyLogin in src/models/roads/bedrock/bedrockLogin.ts', [card, receipt].every(text => text.includes("AWS_REGION is 'us-west-2.fixture.example/x', which is no AWS Region name such as us-west-2: correct it, or set MERCURY_BEDROCK_REGION to the Region the Amazon Bedrock key works in.") && !text.includes('Requests go to Region')) && receipt.includes('NOTE: AWS_BEARER_TOKEN_BEDROCK is set') && !receiptPaneLines(receipt, true).includes('…'))
+  const urlFor = (env: NodeJS.ProcessEnv): string => { const where = bedrockRegion(env); return 'region' in where ? bedrockChatCompletionsUrl(where.region, env) : where.refusal }
+  check('the Region is MERCURY_BEDROCK_REGION, then AWS_REGION, then AWS_DEFAULT_REGION, then us-west-2', urlFor({}) === address('us-west-2') && urlFor({ AWS_DEFAULT_REGION: 'eu-west-1' }) === address('eu-west-1') && urlFor({ AWS_REGION: 'us-east-2', AWS_DEFAULT_REGION: 'eu-west-1' }) === address('us-east-2') && urlFor({ MERCURY_BEDROCK_REGION: 'ap-southeast-2', AWS_REGION: 'us-east-2', AWS_DEFAULT_REGION: 'eu-west-1' }) === address('ap-southeast-2'))
+  check('the proof seam is honoured for a loopback host only, so no setting sends the key to another host', urlFor({ MERCURY_BEDROCK_API_BASE: 'https://fixture.example/openai/v1' }) === address('us-west-2') && urlFor({ MERCURY_BEDROCK_API_BASE: `${loopback}/openai/v1` }) === `${loopback}/openai/v1/chat/completions`)
+  check('a host that only looks like loopback is not the seam: a name that begins 127. or localhost., or a loopback address written as the user of another host, gets the Region\'s own address, while another 127 address, [::1] and localhost are still the seam', ['https://127.0.0.1.fixture.example/openai/v1', 'https://127.fixture.example/v1', 'http://localhost.fixture.example/v1', 'http://127.0.0.1@fixture.example/v1'].every(look => urlFor({ MERCURY_BEDROCK_API_BASE: look }) === address('us-west-2')) && ['http://127.0.0.2:9/v1', 'http://[::1]:9/v1', 'http://localhost:9/v1'].every(real => urlFor({ MERCURY_BEDROCK_API_BASE: real }) === `${real}/chat/completions`))
   const seam = process.env.MERCURY_BEDROCK_API_BASE
   delete process.env.MERCURY_BEDROCK_API_BASE
   process.env.AWS_REGION = 'eu-west-1'; process.env.MERCURY_BEDROCK_REGION = 'us-east-2'

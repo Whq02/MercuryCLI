@@ -7,6 +7,7 @@ import { streamCompatChat, type CompatFault, type CompatStreamEvent, type Compat
 import { thinkingOffWireEffort, type LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { nearestSupportedWireEffort } from '../../facts/pins/gptPins.js'
 import { sendWithCacheField } from '../cacheFieldRetry.js'
+import { createSecretRedactor } from '../../../platform/secrets/redactSecrets.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { bedrockChatCompletionsUrl, bedrockRegion, resolveBedrockApiKey } from './bedrockAccounts.js'
 import { BEDROCK_DISPLAY_PINS, bedrockDisplayPin, bedrockQualifiedId, isBedrockModelId } from '../../facts/pins/bedrockPins.js'
@@ -38,8 +39,14 @@ function bedrockRefusalOf(fault: CompatFault, headers: Headers): BedrockRefusal 
 async function* bedrockEvents(options: CompatStreamOptions, seen: { refusal?: BedrockRefusal }): AsyncGenerator<CompatStreamEvent> {
   let headers = new Headers()
   for await (const event of streamCompatChat({ ...options, onResponseHeaders: (value, status) => { headers = value; options.onResponseHeaders?.(value, status) } })) {
-    if (event.type === 'stream-fault') seen.refusal = bedrockRefusalOf(event.fault, headers)
-    yield event
+    if (event.type !== 'stream-fault') {
+      yield event
+      continue
+    }
+    const redact = createSecretRedactor(options.apiKey === undefined ? [] : [options.apiKey])
+    const fault = { ...event.fault, message: redact(event.fault.message), ...(event.fault.wireMessage === undefined ? {} : { wireMessage: redact(event.fault.wireMessage) }) }
+    seen.refusal = bedrockRefusalOf(fault, headers)
+    yield { ...event, fault }
   }
 }
 
@@ -66,11 +73,12 @@ function missingKeyWords(): string {
 }
 
 function bedrockLaneProfile(pin: BedrockPin, region: string): CompatLaneProfile {
-  const seen: { refusal?: BedrockRefusal } = {}
+  const seen: { refusal?: BedrockRefusal; source?: 'env' | 'stored' } = {}
   return {
     lane: 'bedrock', providerLabel: 'Amazon Bedrock',
     resolveCredential: () => {
       const key = resolveBedrockApiKey()
+      seen.source = key?.source
       return key ? { apiKey: key.key } : undefined
     },
     recoverCredential: async () => {
@@ -83,10 +91,10 @@ function bedrockLaneProfile(pin: BedrockPin, region: string): CompatLaneProfile 
     },
     get authRemedy(): string {
       return seen.refusal === 'access'
-        ? 'the key is recognised but its IAM identity may not call this model: add bedrock:InvokeModel and bedrock:InvokeModelWithResponseStream on the Amazon Ergo inference profiles to that identity in the AWS console, then retry.'
-        : `the key is not accepted in Region ${region}: it is mistyped, expired (a short-term key lasts at most 12 hours) or was issued in another Region. Store a current key with /logins bedrock or set AWS_BEARER_TOKEN_BEDROCK, or set MERCURY_BEDROCK_REGION to the Region that issued it.`
+        ? 'the key is recognised but its IAM identity may not call this model: add bedrock:InvokeModel and bedrock:InvokeModelWithResponseStream on the two Amazon Ergo inference profiles and the foundation model amazon.ergo-1.0 to that identity in the AWS console, then retry.'
+        : `the key is not accepted in Region ${region}: it is mistyped, expired (a short-term key lasts at most 12 hours) or was issued in another Region. ${seen.source === 'env' ? 'Put a current key in AWS_BEARER_TOKEN_BEDROCK, which wins over a key stored with /logins bedrock' : 'Store a current key with /logins bedrock or set AWS_BEARER_TOKEN_BEDROCK'}, or set MERCURY_BEDROCK_REGION to the Region that issued it.`
     },
-    requestUrl: () => bedrockChatCompletionsUrl(),
+    requestUrl: () => bedrockChatCompletionsUrl(region),
     wrapFetch: bedrockFetch,
     wireModelId: () => pin.id,
     omitsToolChoice: true,
@@ -97,7 +105,7 @@ function bedrockLaneProfile(pin: BedrockPin, region: string): CompatLaneProfile 
       const after = /[.!?]$/.test(fault.message.trim()) ? ' ' : '. '
       if (seen.refusal === 'region') return `${after}The request went to Region ${region}, which does not serve ${pin.id} to this account: set MERCURY_BEDROCK_REGION to a Region where the key has access to it (us.amazon.ergo-1.0 runs only from US Regions), or request access to the model in the Amazon Bedrock console.`
       if (seen.refusal === 'base-id') return `${after}Amazon serves this model only as ${bedrockRowIds()}: /model picks one.`
-      if (seen.refusal === 'quota') return ` Amazon counts each request’s whole output limit (${Number(extra?.max_completion_tokens).toLocaleString('en-US')} tokens here) against the account’s quota: when this keeps happening, request a quota increase for the model from AWS.`
+      if (seen.refusal === 'quota') return ` Amazon counts each request’s whole output limit (${Number(extra?.max_completion_tokens).toLocaleString('en-US')} tokens here) against the account’s quota: to reserve less, set models["${bedrockQualifiedId(pin.id)}"].maxOutputTokens in settings below ${pin.outputDefault.toLocaleString('en-US')} (${pin.outputFloor.toLocaleString('en-US')} at least); when this keeps happening, request a quota increase for the model from AWS.`
       return undefined
     },
   }
@@ -121,7 +129,7 @@ export async function* bedrockCallModel(params: CallModelParams): CallModelStrea
     return
   }
   const where = bedrockRegion()
-  if (where.refusal !== undefined) {
+  if ('refusal' in where) {
     yield refuse(where.refusal)
     return
   }

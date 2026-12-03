@@ -58,6 +58,7 @@ interface Vocab {
   enums: Map<string, string[]>
   hookEvents: Set<string>
   envCorpus: Set<string>
+  keySpellings: Set<string>
   chords: string[]
   srcChords: Set<string>
   pathSegments: Set<string>
@@ -303,17 +304,30 @@ function checkDoc(file: string, text: string, v: Vocab): Hit[] {
   const base = file.split('/').pop() ?? file
   const isTranslation = file.startsWith('docs/translations/')
 
+  let keyList = { line: 1, names: new Set<string>() }
+  const keyLists = [keyList]
   for (const { line, text: l } of textLines(text)) {
+    if (l.trim() === '') {
+      keyList = { line: line + 1, names: new Set<string>() }
+      keyLists.push(keyList)
+    }
     for (const flag of longFlagsOf(l)) {
       if (v.cliFlags.has(flag) || v.fastFlags.has(flag) || v.toolingFlags.has(flag) || EXTERNAL_FLAGS.has(flag)) continue
       add(line, 'flag', flag, 'no verb of the command line, no fast-path usage and no tooling script carries this flag')
     }
     for (const m of l.matchAll(ENV_RE)) {
       const name = m[0]
+      if (v.keySpellings.has(name)) keyList.names.add(name)
       const after = l[(m.index ?? 0) + name.length] ?? ''
       if (after === '.' && /^\.[a-z]{2,4}\b/.test(l.slice((m.index ?? 0) + name.length))) continue
       if (ENV_NOT_NAMES.has(name) || EXTERNAL_ENV_NAMES.has(`${file}:${name}`) || v.envCorpus.has(name)) continue
       add(line, 'env', name, 'no source file carries this name')
+    }
+  }
+  if (isTranslation || file === 'docs/AUTOMATION.md') {
+    const list = keyLists.reduce((most, next) => (next.names.size > most.names.size ? next : most))
+    for (const name of v.keySpellings) {
+      if (!list.names.has(name)) add(list.line, 'key-spelling', name, 'the code reads this provider key (PROVIDER_CREDENTIAL_ENV_VARS in src/models/sign-in/credentials/credentialEnvSpellings.ts) and the paragraph that lists the key variables leaves it out: add it there')
     }
   }
 
@@ -530,7 +544,7 @@ function checkDoc(file: string, text: string, v: Vocab): Hit[] {
     const leadAt = lead === undefined ? 0 : text.split('\n').indexOf(lead) + 1
     for (const { line, text: l } of textLines(text)) {
       if (!l.includes('OpenCode Zen')) continue
-      for (const m of l.matchAll(/(?<![\w.])(\d{2})(?![\w.])/g)) {
+      for (const m of l.matchAll(/(?<![\w.])(\d{2})(?!\w|\.\d)/g)) {
         if (Number(m[1]) < 15 || Number(m[1]) > 40) continue
         if (Number(m[1]) !== v.providerCount) add(line, 'count', m[1] ?? '', `the code has ${v.providerCount} provider families`)
       }
@@ -824,6 +838,7 @@ async function buildVocab(): Promise<Vocab> {
 
   const { READINESS_ROWS } = await import('../../src/models/sign-in/flow-cards/readiness.tsx')
   const providerCount = READINESS_ROWS.filter(row => row.id !== 'local' && row.id !== 'openai-compat').length
+  const { ALL_PROVIDER_CREDENTIAL_ENV_VARS } = await import('../../src/models/sign-in/credentials/credentialEnvSpellings.ts')
 
   const english = readText('README.md')
   const list = english.match(/keep all \d+ providers signed in at once \(([^)]*)\)/)?.[1] ?? ''
@@ -850,6 +865,7 @@ async function buildVocab(): Promise<Vocab> {
     enums,
     hookEvents,
     envCorpus,
+    keySpellings: new Set(ALL_PROVIDER_CREDENTIAL_ENV_VARS),
     chords,
     srcChords,
     pathSegments,
@@ -875,7 +891,7 @@ function fakeVocab(): Vocab {
     cliFlags: new Set(['--model', '--format', '--json', '--all']),
     fastFlags: new Set(),
     toolingFlags: new Set(),
-    slash: new Set(['health', 'logins']),
+    slash: new Set(['health', 'logins', 'llmhost', 'localsetup']),
     skills: new Set(['loop']),
     loginWord: w => w === 'zai',
     tools: new Set(['Bash', 'Read']),
@@ -884,7 +900,8 @@ function fakeVocab(): Vocab {
     settingsTop: new Set(['engine', 'compatProvider']),
     enums: new Map([['compatProvider.*.dialect', ['chat-completions', 'sglang']]]),
     hookEvents: new Set(['tool.before']),
-    envCorpus: new Set(['MERCURY_CONFIG_DIR']),
+    envCorpus: new Set(['MERCURY_CONFIG_DIR', 'GROQ_API_KEY', 'MELIOUS_API_KEY']),
+    keySpellings: new Set(['GROQ_API_KEY', 'MELIOUS_API_KEY']),
     chords: ['ctrl+x y', 'shift+tab'],
     srcChords: new Set(),
     pathSegments: new Set(['settings.json', 'runtime']),
@@ -923,6 +940,9 @@ function selfTest(): void {
     ['count', 'We keep all 20 providers signed in at once (A, B).', 'README.md'],
     ['count', '- **20 X, `/llmhost` `/localsetup`:** A, OpenCode Zen, Melious AI\n\n20 families in total with OpenCode Zen', 'docs/translations/README.xx.md'],
     ['provider-name', '- **22 X, `/llmhost` `/localsetup`:** A, OpenCode Zen', 'docs/translations/README.xx.md'],
+    ['count', '- **22 X, `/llmhost` `/localsetup`:** A, OpenCode Zen, Melious AI\n\nWith OpenCode Zen the families come to 23.', 'docs/translations/README.xx.md'],
+    ['key-spelling', 'Keys: `GROQ_API_KEY`.', 'docs/translations/README.xx.md'],
+    ['key-spelling', 'Keys: `GROQ_API_KEY`.\n\nThen `MELIOUS_API_KEY` alone.', 'docs/AUTOMATION.md'],
   ]
   for (const [kind, fixture, file] of red) {
     const found = checkDoc(file, fixture, v).filter(h => h.kind === kind)
@@ -949,6 +969,7 @@ function selfTest(): void {
   const cleanHits = [
     ...checkDoc('docs/SETTINGS.md', clean, v),
     ...checkDoc('docs/INSTALL.md', 'The npm launcher accepts `MERCURYCLI_PIN=1`.', v),
+    ...checkDoc('docs/translations/README.xx.md', '- **22 X, `/llmhost` `/localsetup`:** A, OpenCode Zen, Melious AI\n\nWith OpenCode Zen the families come to 22. Qwen 23.5 stays out.\n\nKeys: `GROQ_API_KEY`, `MELIOUS_API_KEY`.', v),
   ]
   if (cleanHits.length > 0) {
     console.error('self-test FAILED: clean text was flagged:')
