@@ -1909,6 +1909,7 @@ src/models/hosting/runpod.ts	networkVolumeSchema	process	module	Load-time defini
 src/models/hosting/runpod.ts	podSchema	process	module	Load-time definition shared by all callers
 src/models/hosting/runpod.ts	refusalStatuses	process	module	Load-time list with no local writer
 src/models/hosting/runpod.ts	volumeId	process	module	Load-time definition shared by all callers
+src/models/hosting/ssh.ts	XML_CHARACTERS	process	module	load-time data; no local writer
 src/models/hosting/ssh.ts	children	process	module	process-wide active SSH/SCP ChildProcess set killed on process.once(exit)
 src/models/hosting/ssh.ts	hostRunner	process	module	Load-time table with no local writer
 src/models/hosting/ssh.ts	tunnels	process	module	process-wide open SSH tunnel handles keyed by host id
