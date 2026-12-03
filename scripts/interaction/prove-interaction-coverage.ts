@@ -225,6 +225,7 @@ reg(
     'src/screen/settings/LocalServer.tsx',
     'src/commands/llmhost/LlmHostDialog.tsx',
     'src/commands/localsetup/LocalSetupDialog.tsx',
+    'src/screen/copyedit/CopyeditPanel.tsx',
     'src/screen/tasks/CrewmateDetailDialog.tsx',
     'src/screen/tasks/BackgroundTasksDialog.tsx',
     'src/screen/tasks/ShellDetailDialog.tsx',
