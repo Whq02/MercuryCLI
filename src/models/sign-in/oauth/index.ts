@@ -19,7 +19,7 @@ type OAuthFlowOptions = {
   loginMethod?: string
   skipBrowserOpen?: boolean
   onBrowserOpen?: (opened: boolean) => void
-  settle?: (tokens: OAuthTokens) => Promise<void>
+  settle?: (tokens: OAuthTokens) => Promise<{ stored: boolean }>
 }
 
 type AuthUrlHandler = (autoUrl: string, manualUrl: string) => void | Promise<void>
@@ -112,9 +112,10 @@ export class OAuthService {
             : {}),
         }
         const settle = this.cancelled ? undefined : options?.settle
+        let stored = false
         if (settle !== undefined) {
           try {
-            await settle(tokens)
+            stored = (await settle(tokens)).stored
           } catch (error) {
             this.listener.answer({ outcome: 'unsaved' })
             throw error
@@ -123,12 +124,12 @@ export class OAuthService {
         const email = response.account?.email_address ?? profile?.profile.account.email
         this.listener.answer(
           this.cancelled
-            ? { outcome: 'late', saved: settle !== undefined }
+            ? { outcome: 'late', saved: stored }
             : {
                 outcome: 'connected',
                 ...(email ? { accountLabel: email } : {}),
                 ...(profile?.subscriptionType ? { planBadge: profile.subscriptionType } : {}),
-                credentialsSaved: settle !== undefined,
+                credentialsSaved: stored,
               },
         )
         await this.listener.delivered()
