@@ -6,9 +6,9 @@ const MARKDOWN_LINK = /\[[^\]\n]+\]\([^)\s]+\)/g
 const CODE_SPAN = /`[^`\n]+`/g
 const HELD = /\{(\d+)\}/g
 const EXACT: ReadonlyArray<readonly [RegExp, boolean]> = [
-  [/`[^`\n]+`/g, false],
-  [/\]\([^)\s]+\)/g, false],
-  [/https?:\/\/[^\s)>\]]+/g, true],
+  [CODE_SPAN, false],
+  [MARKDOWN_LINK, false],
+  [LINK, true],
   [/(?<![\w/.:])\/[a-z][\w-]+/g, false],
   [/(?<![\w.])@[A-Za-z_]\w+/g, false],
   [/\S*\d\S*/g, true],
