@@ -85,6 +85,7 @@ const open = async (machine: typeof MAC_48, w: World, columns: number, tall: num
 const flat = (lines: string[]): string => lines.map(line => line.replace(/[│╭╮╰╯─]/g, ' ').replace(/\s+/g, ' ').trim()).join('\n')
 const isRow = (line: string, label: string): boolean => line.includes(`${label} `) && /\d GB /.test(line)
 const lineOf = (lines: string[], label: string): string => flat(lines).split('\n').find(line => isRow(line, label)) ?? ''
+const hintOf = (lines: string[]): string => flat(lines).split('\n').find(line => line.startsWith('needs ') && line.includes('is free right now')) ?? ''
 const press = async (m: { push: (data: string) => void }, key: string, times = 1): Promise<void> => {
   for (let at = 0; at < times; at++) {
     m.push(key)
@@ -139,7 +140,7 @@ section('a voice set: one line says which voice and how many examples it holds; 
 
 section('a small machine (8 GB): what does not fit says so, the best fit moves')
 {
-  const w = world({})
+  const w = { ...world({}), available: 1.4 * GIB }
   const m = await open(AIR_8, w, 120, 40)
   const lines = m.lines()
   save('small', 120, lines)
@@ -149,7 +150,7 @@ section('a small machine (8 GB): what does not fit says so, the best fit moves')
   check('Q8_0 does not fit', /does not fit/.test(lineOf(lines, q8.label)), lineOf(lines, q8.label))
   const joined = text.replace(/\n/g, ' ')
   check('the smallest humanizer fits and no row is marked the best fit: 8 GB leaves no room beside an engine', /\bfits\b/.test(lineOf(lines, smallest.label)) && !/best fit/.test(text), lineOf(lines, smallest.label))
-  check('one plain line says what the small file needs free and to close other apps first', joined.includes(`${smallest.label} needs 4.3 GiB free on this machine: close other apps before a rewrite.`), joined.slice(0, 700))
+  check('with 1.4 GiB free, the line under the small file under the cursor says what it needs, what is free right now and to close other apps first, and no line above the rows says it again', hintOf(lines) === `needs 4.3 GiB free and ${gibWords(1.4 * GIB)} is free right now: close other apps before a rewrite` && !/free on this machine/.test(joined), joined.slice(0, 900))
   check('it names /paraphrase and how to turn it on', /\/paraphrase/.test(joined) && /enable paraphrase in \/extensions \(press space on paraphrase\)/.test(joined), joined.slice(0, 700))
   check('a machine with a GPU is told nothing about speed', !/slow/.test(text), text.slice(0, 500))
   check('the cursor opens on the best fit', lineOf(lines, smallest.label).includes('❯') || /^[›❯>]/.test(lineOf(lines, smallest.label)), lineOf(lines, smallest.label))
@@ -283,11 +284,10 @@ section('the facts are read once at open, however often the panel is redrawn')
 
 section('a row that fits this machine but needs more than is free now says so under the cursor, by the start check\'s reading')
 {
-  const hintOf = (lines: string[]): string => flat(lines).split('\n').find(line => line.startsWith('needs ') && line.includes('is free now')) ?? ''
   const short = { ...world({}), available: 6 * GIB }
   const m = await open(WIN_16, short, 120, 40)
   await press(m, KEY.up, 3)
-  const want = `needs ${gibWords(copyeditNeededBytes(q6))} free and ${gibWords(6 * GIB)} is free now: close other apps before a rewrite`
+  const want = `needs ${gibWords(copyeditNeededBytes(q6))} free and ${gibWords(6 * GIB)} is free right now: close other apps before a rewrite`
   check('on a 16 GB machine with 6 GiB free, the hint under Q6_K gives what it needs and what is free now', lineOf(m.lines(), q6.label).includes('❯') && hintOf(m.lines()) === want, `${want} · ${flat(m.lines()).slice(-700)}`)
   check('the row still says fits, and its card still says what Enter does', /\bfits\b/.test(lineOf(m.lines(), q6.label)) && !/does not fit/.test(lineOf(m.lines(), q6.label)) && flat(m.lines()).includes('↵ downloads'), flat(m.lines()).slice(-700))
   await press(m, KEY.down, 3)
