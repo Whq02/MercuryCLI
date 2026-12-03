@@ -1,11 +1,11 @@
-import { copyFile, rename, rm, stat } from 'node:fs/promises'
+import { copyFile, rm, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { sleep } from '../../platform/async/sleep.js'
 import { errorMessage, getErrnoCode } from '../../platform/errors/errors.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { readWorktreeTarget } from '../../platform/git/worktree/baseline.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { faultPoint } from '../../platform/substrate/fileStore.js'
+import { faultPoint, renameWithWin32Retry } from '../../platform/substrate/fileStore.js'
 import { observedMergeVerdict } from '../payloads/observed.js'
 import { foldQueueStands } from './atStart.js'
 import { chainBehind, waitingBehind, type Link } from './batch.js'
@@ -203,7 +203,7 @@ async function settleLaneWorktree(record: FoldRecord, known?: WorktreeFacts): Pr
         return false
       },
     )
-    if (kept) await rename(back, facts.indexPath)
+    if (kept) await renameWithWin32Retry(back, facts.indexPath)
     if (home.merging !== undefined) await resumeMerge(facts, home.merging)
   }
   await dropLaneState(record)
@@ -230,9 +230,9 @@ async function asCaptured(run: Run, facts: WorktreeFacts): Promise<boolean> {
 async function enterCaptured(run: Run, facts: WorktreeFacts): Promise<void> {
   const { capture } = run
   if (capture === undefined) return
-  delete run.capture
   if (capture.dropped.length > 0) await leaveOutOfIndex(facts.root, capture.index, capture.dropped, 'HEAD')
-  await rename(capture.index, facts.indexPath)
+  await renameWithWin32Retry(capture.index, facts.indexPath)
+  delete run.capture
 }
 
 async function dropCapture(run: Run): Promise<void> {
@@ -259,7 +259,10 @@ async function stageLane(run: Run, facts: WorktreeFacts, whole: string, candidat
   delete record.placed
   step(run, 'fold-stage', { candidate: candidate.commit, stage: candidate.stage, ...(first ? { lane: { whole, keptIndex } } : {}) })
   if (first) {
-    await enterCaptured(run, facts)
+    await enterCaptured(run, facts).catch(async (error: unknown) => {
+      await dropLaneState(record)
+      throw error
+    })
     await forgetMerge(facts)
   }
   await placeAt(facts, candidate.commit)
