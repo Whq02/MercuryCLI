@@ -308,6 +308,7 @@ const MARKER_WIDE_NAV = new Map([['extensions', 177], ['workbench', 204]])
 const diffListsFiles = (lines: string[]): boolean => region(lines).some(line => /Mercury — diff · \d+ files? /.test(line))
 const markerExpected = (name: string, cols: number, stage: 'open' | 'walked', frame: string[] = []): boolean =>
   MARKER_ALWAYS.has(name) || (MARKER_AFTER_WALK.has(name) && stage === 'walked') || cols >= (MARKER_WIDE_NAV.get(name) ?? Number.POSITIVE_INFINITY) || (name === 'diff' && diffListsFiles(frame))
+const MARKER_TABLE_FIX = 'the table is MARKER_ALWAYS, MARKER_AFTER_WALK and MARKER_WIDE_NAV in scripts/ui/prove-modal-routes-reach.ts: put a route that opens with its cursor on a row in MARKER_ALWAYS, or mend the panel if it should paint none'
 const markerPainted = (lines: string[], name = ''): boolean => glyphMarker(lines) || ((name === 'model' || name === 'tensorfold') && boxedMarker(lines))
 const LOADING_LINE = /Loading conversations|loading…|examining the harness|◐ Checking…/
 function routeOpenPainted(name: string, cols: number, mark: RegExp, frame: string[]): boolean {
@@ -373,15 +374,15 @@ for (const command of routes) {
     if (scene === null) continue
     const opening = frameLaws(`${label} open`, scene, cols, rows)
     save(`${command.name}-${cols}x${rows}-open`, opening)
-    check(`${label}: the selection marker on open reads as the table says (${markerExpected(command.name, cols, 'open', opening) ? 'painted' : 'none'})`, markerPainted(opening, command.name) === markerExpected(command.name, cols, 'open', opening), describe(opening))
+    check(`${label}: the selection marker on open reads as the table says (${markerExpected(command.name, cols, 'open', opening) ? 'painted' : 'none'})`, markerPainted(opening, command.name) === markerExpected(command.name, cols, 'open', opening), `${describe(opening)} — ${MARKER_TABLE_FIX}`)
     for (let index = 0; index < DOWNS; index++) { scene.push(DOWN); await painted(60) }
     await settled(scene.lines)
     const moved = frameLaws(`${label} after ↓ ×${DOWNS}`, scene, cols, rows)
     save(`${command.name}-${cols}x${rows}-down`, moved)
     const walkedMarker = markerExpected(command.name, cols, 'walked', moved) || (command.name === 'help' && cols >= 100)
     if (command.name === 'help' && cols >= 100) check(`${label}: ↓ entered the commands tab from the fitting general body`, moved.some(line => line.includes('Browse default commands')), describe(moved))
-    if (walkedMarker) check(`${label}: after ↓ ×${DOWNS} the selected row is still painted (the panel followed it)`, markerPainted(moved, command.name), describe(moved))
-    else check(`${label}: after ↓ ×${DOWNS} no selection marker appears (the table says none)`, !markerPainted(moved, command.name), describe(moved))
+    if (walkedMarker) check(`${label}: after ↓ ×${DOWNS} the selected row is still painted (the panel followed it)`, markerPainted(moved, command.name), `${describe(moved)} — ${MARKER_TABLE_FIX}`)
+    else check(`${label}: after ↓ ×${DOWNS} no selection marker appears (the table says none)`, !markerPainted(moved, command.name), `${describe(moved)} — ${MARKER_TABLE_FIX}`)
     check(`${label}: no render fault`, !scene.faults().some(line => /render fault|Rendered (?:more|fewer) hooks|Minified React error|RENDER ERROR/.test(line)), scene.faults().join(' | ').slice(0, 300))
     await scene.close()
   }
