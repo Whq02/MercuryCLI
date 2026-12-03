@@ -9,6 +9,7 @@ import { logError } from '../../../platform/logs/errorLog.js'
 import { refuseProofWriteIntoAccountStore } from '../../roads/proofHomeGuard.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
+import { entriesOf } from '../../../platform/primitives/entriesOf.js'
 
 const PROVIDER_SECRETS_VERSION = 1
 const FILE_NAME = '.provider-secrets.json'
@@ -321,6 +322,10 @@ const KEY_FIELD_FAMILY: Partial<Record<StoredKeyField, string>> = {
   qwenApiKey: 'qwen',
   devinApiKey: 'devin',
   bedrockApiKey: 'bedrock',
+}
+
+export function familyHoldsStoredKey(family: string): boolean {
+  return entriesOf(KEY_FIELD_FAMILY).some(([field, owner]) => owner === family && readStoredKey(field) !== undefined)
 }
 
 function writeStoredKey(field: StoredKeyField, key: string | null): void {

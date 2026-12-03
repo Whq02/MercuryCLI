@@ -198,7 +198,9 @@ try {
   const commandAlone = decide()
   process.env.AWS_BEARER_TOKEN_BEDROCK = bearer
   keyCommand(null)
-  check('beside a key command the variable still makes no default, as the variable is the key a turn would be billed to', besideCommand.source === 'keyless' && !besideCommand.considered.some(row => row.family === 'bedrock'))
+  const commandRemoved = decide()
+  check('beside the variable a key command is a word that stands, so Amazon Ergo is the default', besideCommand.provider === 'bedrock')
+  check('with the command removed, the variable alone is no candidate again', commandRemoved.source === 'keyless' && !commandRemoved.considered.some(row => row.family === 'bedrock'))
   check('a key command alone makes Amazon Ergo the default, as any family\'s own key does', commandAlone.provider === 'bedrock')
   const known = (await knownModelsReference()).providers.find(row => row.provider === 'bedrock')
   check('the models resource carries both rows under the family word', known?.familyWord === 'bedrock' && known.models.map(row => row.id).join(',') === `${GLOBAL},${US}`)
@@ -269,6 +271,14 @@ try {
   const shadowed = await storeBedrockApiKeyLogin('proof-key-bedrock-stored-fixture-not-a-real-key')
   await run()
   check('AWS_BEARER_TOKEN_BEDROCK wins over the stored key, and the receipt says so', captures.at(-1)?.authorization === `Bearer ${bearer}` && shadowed.receipt.includes('AWS_BEARER_TOKEN_BEDROCK is set and wins'))
+  check('beside the variable a stored key is a word that stands, so Amazon Ergo stays the default', decide().provider === 'bedrock')
+  const { signOutEveryEngineCredential } = await import('../../src/models/roads/account-slots/removal.ts')
+  const { readSignInLedger } = await import('../../src/models/sign-in/account-ledger/signInLedger.ts')
+  signOutEveryEngineCredential()
+  const signedOut = decide()
+  console.log(`  after /logout: ${signedOut.source}: ${signedOut.why}`)
+  check('after /logout, with the variable still exported, the record the ledger keeps is no word: the default is not Amazon Ergo, so nothing is billed - fix userWordStands in src/models/roads/providerUsage.ts', readStoredBedrockApiKey() === undefined && readSignInLedger().bedrock !== undefined && signedOut.provider !== 'bedrock' && !recentSignIns().some(row => row.family === 'bedrock'))
+  await storeBedrockApiKeyLogin('proof-key-bedrock-stored-fixture-not-a-real-key')
 
   console.log('\nAmazon\'s refusals as sentences')
   process.env.MERCURY_BEDROCK_REGION = 'eu-central-1'

@@ -34,6 +34,8 @@ import { rateLimitWindowName } from './anthropic/rateLimitMessages.js'
 import { readSignInRecord, subscribeSignInEpoch } from '../sign-in/account-ledger/signInLedger.js'
 import { recordUsageObservations } from '../usage/usageHistory.js'
 import { PROVIDER_CREDENTIAL_ENV_VARS, keyInSharedVariable } from '../sign-in/credentials/credentialEnvSpellings.js'
+import { familyHoldsStoredKey } from '../sign-in/account-ledger/providerSecrets.js'
+import { configuredProviderKeyCommand } from './providerKeyCommand.js'
 import { credentialFingerprint } from '../sign-in/account-ledger/credentialIdentity.js'
 import { activeWalletEntry, anthropicCredentialAccount, walletEntries, type WalletEntry } from '../wallet/wallet.js'
 import { accountIdentityShown, familyAccountWord } from '../wallet/identityWords.js'
@@ -271,7 +273,7 @@ export function signedInPresences(providers: ProviderSnapshot['providers'] = bui
 }
 
 function userWordStands(family: string): boolean {
-  return readSignInRecord(family) !== undefined
+  return readSignInRecord(family)?.kind === 'operator-switch' || configuredProviderKeyCommand(family) !== undefined || familyHoldsStoredKey(family)
 }
 
 export function anyProviderSignedIn(): boolean {
