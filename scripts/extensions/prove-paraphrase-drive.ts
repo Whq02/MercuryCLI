@@ -162,6 +162,13 @@ check(
   LATCH_FIX,
 )
 check('and /paraphrase is an unknown command again in that session', offTurn !== undefined && flat(lastScreen).includes('Unknown command: /paraphrase'), lastScreen)
+const skillGone = /no longer available \(dialled off or removed\)[^}]*?paraphrase/.exec(JSON.stringify(offTurn ?? {}))
+check(
+  "and that request tells the model the paraphrase skill is no longer available",
+  skillGone !== null,
+  JSON.stringify(offTurn ?? {}).match(/no longer available[^}]{0,200}/)?.[0] ?? 'no removal notice in the request',
+  'the skill listing sends removedNames for a skill that left the session (src/engine/attachment-shapes/skillListing.ts), read after the reload re-reads the commands (readActiveCommands in src/daemon/runner/mcpArms.ts)',
+)
 const prefixOf = (body: unknown): string => JSON.stringify({ system: (body as { system?: unknown }).system, tools: (body as { tools?: unknown }).tools })
 if (second !== undefined && offTurn !== undefined) {
   console.log(`  note: the switch moves the prefix every request opens with (system and tools) from ${countTokensFixtureFigure(prefixOf(second))} to ${countTokensFixtureFigure(prefixOf(offTurn))} tokens at four bytes a token; the next request cannot reuse the prefix the session sent before it`)

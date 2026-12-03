@@ -226,7 +226,7 @@ try {
   check('the session still answers after the failed reload', answered, 'no request carried "alpha six"', RELAY)
   check('and keeps the set it had: its next request still offers Paraphrase', offers(requestsWith('alpha six')[0]), JSON.stringify((requestsWith('alpha six')[0]?.tools ?? []).map(tool => tool.name)), 'a failed reload must leave the published set as it was (reloadSessionExtensions in src/daemon/runner/mcpArms.ts)')
 
-  section('§5 an extension with a server and a hook: on and off reach the session')
+  section('§5 an extension with a server and a hook: on and off reach the session, and a turn that starts mid-reload waits for it')
   const offersHeld = (body: { tools?: Array<{ name?: string }> } | undefined): boolean => (body?.tools ?? []).some(tool => (tool.name ?? '').endsWith('fix_ping'))
   const toolNames = (words: string): string => JSON.stringify((requestsWith(words)[0]?.tools ?? []).map(tool => tool.name).filter(name => (name ?? '').startsWith('mcp__')))
   const marks = (): number => (existsSync(hookMarks) ? readFileSync(hookMarks, 'utf8').split('\n').filter(Boolean).length : 0)
@@ -267,11 +267,63 @@ try {
   check("switched off, the next request offers none of the server's tools", requestsWith('gamma three').length > 0 && !offersHeld(requestsWith('gamma three')[0]), toolNames('gamma three'), 'the reload disconnects servers that left the set (dialMcpServers in src/daemon/runner/mcpArms.ts)')
   check('and the server process has ended', serverPids.length > 0 && serverPids.every(pid => !alive(pid)), JSON.stringify(serverPids.map(pid => ({ pid, alive: alive(pid) }))), 'disconnecting a stdio server must end its process (clearServerCache in src/integrations/mcp/client.ts)')
   check('and its hook no longer runs', marks() === marksOn, `${marksOn} → ${marks()}`, 'reloadExtensions clears extension hooks before it registers the new set (loadExtensionHooks in src/integrations/extensions/load/hooks.ts)')
+  writeFileSync(holdFile, '')
+  switchGamma(true)
+  await poke()
+  await say(gamma, 'gamma four', sidG)
+  await sleep(1_500)
+  rmSync(holdFile, { force: true })
+  await until(() => requestsWith('gamma four').length > 0, 60_000)
+  check(
+    "a turn that starts while the reload still dials an extension's server waits for it: its first request offers that server's tools",
+    offersHeld(requestsWith('gamma four')[0]),
+    toolNames('gamma four'),
+    'a turn waits for a reload still applying before it assembles its tools (serializeMcpChange before assembleTools in src/daemon/runner/runnerTurn.ts)',
+  )
 } finally {
   await daemonControlRpc({ op: 'shutdown', reapWorkers: true } as never, { timeoutMs: 8_000 }).catch(() => undefined)
   await sleep(500)
   daemon.kill('SIGTERM')
   await fixture.close()
+}
+
+section('§6 a reload that fails after the set is published says what is true of it (in process, a loader made to throw once)')
+{
+  const hooksPath = join(REPO, 'src/integrations/extensions/load/hooks.ts')
+  const realHooks = (await import(hooksPath)) as { loadExtensionHooks: () => unknown }
+  const realLoad = realHooks.loadExtensionHooks
+  let throwOnce = false
+  mock.module(hooksPath, () => ({
+    ...realHooks,
+    loadExtensionHooks: () => {
+      if (!throwOnce) return realLoad()
+      throwOnce = false
+      throw new Error('a hook loader failed')
+    },
+  }))
+  const { reloadSessionExtensions } = (await import(join(REPO, 'src/daemon/runner/mcpArms.ts'))) as { reloadSessionExtensions: (ports: never) => Promise<void> }
+  const told: string[] = []
+  const ports = {
+    enqueueRow: (row: { text?: string }) => told.push(row.text ?? ''),
+    liveScope: () => ({ session_id: 'in-process' }),
+    live: { activeCommands: [] },
+    serializeMcpChange: (change: () => Promise<unknown>) => change(),
+    setAppState: () => undefined,
+    getAppState: () => ({ mcp: { clients: [] } }),
+    elicitationRegistered: new Set<string>(),
+    permittedMcpConfig: async () => undefined,
+    applyReconnectedClient: async () => undefined,
+    registerPerTurnHandlers: () => undefined,
+    resolveServerConfigFromAllSources: () => undefined,
+  }
+  throwOnce = true
+  await reloadSessionExtensions(ports as never)
+  check(
+    'the session is told the set changed and what stopped, not that it kept the extensions it had',
+    told.some(text => text.startsWith('Extensions were reloaded in this session, but')) && !told.some(text => text.includes('It keeps the extensions it had')),
+    JSON.stringify(told),
+    'only the computing of the set sits inside the catch that says the session kept what it had (reloadSessionExtensions in src/daemon/runner/mcpArms.ts)',
+  )
 }
 console.log(`\n${failures === 0 ? 'OK' : 'FAIL'} prove-extensions-reach-runners: ${failures} failure(s)`)
 if (failures === 0) rmSync(scratch, { recursive: true, force: true })

@@ -7,8 +7,7 @@ import type { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import type { RunnerPorts } from './runnerPorts.js'
 import { mcpToolsUnlistedAnswer, mcpToolsAnswerOf } from '../../integrations/mcp/toolsAnswer.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
-import { clearToolRosterLatches, clearToolRosterRestore, heldToolsAtLastPlan } from '../../models/roads/toolEconomy.js'
-import { declareLawfulPrefixChange } from '../../models/roads/lawfulPrefixChange.js'
+import { declareRosterChange, heldToolsAtLastPlan } from '../../models/roads/toolEconomy.js'
 import { getAllBaseTools } from '../../tools/kit/toolList.js'
 import { processMainOwner } from '../../engine/run-owner/resolveOwner.js'
 import { filterToolsByServer } from '../../integrations/mcp/utils.js'
@@ -26,7 +25,7 @@ import { getCwd } from '../../platform/files/cwd.js'
 import { pruneSkillSessionHooks, liveSkillRootsOf } from '../../integrations/event-hooks/sessionHooks.js'
 import { getSessionId } from '../../boot/process-state/processState.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
-import { computeActiveSet } from '../../integrations/extensions/active.js'
+import { computeActiveSet, type ActiveSet } from '../../integrations/extensions/active.js'
 import { reloadExtensions } from '../../integrations/extensions/reload.js'
 import { getExtensionMcpServers } from '../../integrations/extensions/load/servers.js'
 import { resetSettingsCache } from '../../platform/settings/settingsCache.js'
@@ -155,24 +154,28 @@ export async function readActiveCommands(live: RunnerPorts['live']): Promise<voi
 const extensionsKeptWords = (error: unknown): string =>
   `Extensions were not reloaded in this session: ${errorMessage(error)}. It keeps the extensions it had; /extensions shows what is wrong.`
 
+const extensionsPartWords = (error: unknown): string =>
+  `Extensions were reloaded in this session, but loading stopped part way: ${errorMessage(error)}; /extensions shows what is wrong.`
+
 export function reloadSessionExtensions(ports: RunnerPorts): Promise<void> {
   const { enqueueRow, live, liveScope, serializeMcpChange, setAppState } = ports
   return serializeMcpChange(async () => {
     const serversBefore = Object.keys(getExtensionMcpServers())
     const toolsBefore = getAllBaseTools().map(tool => tool.name).join('\n')
     resetSettingsCache()
+    let set: ActiveSet
     try {
-      await reloadExtensions({ set: computeActiveSet({ cwd: getCwd() }) })
+      set = computeActiveSet({ cwd: getCwd() })
     } catch (error) {
       enqueueRow(noticeRow(liveScope(), 'warning', extensionsKeptWords(error)))
       return
     }
+    await reloadExtensions({ set }).catch((error: unknown) => {
+      enqueueRow(noticeRow(liveScope(), 'warning', extensionsPartWords(error)))
+    })
     const serversAfter = Object.keys(getExtensionMcpServers())
     if (getAllBaseTools().map(tool => tool.name).join('\n') !== toolsBefore || serversAfter.join('\n') !== serversBefore.join('\n')) {
-      const owner = String(processMainOwner())
-      clearToolRosterLatches(owner)
-      clearToolRosterRestore()
-      declareLawfulPrefixChange(owner, 'an extension was switched on or off in this session')
+      declareRosterChange(String(processMainOwner()), 'an extension was switched on or off in this session')
     }
     await dialMcpServers(ports, {
       connect: serversAfter.filter(name => !serversBefore.includes(name) && isMcpCatalogueMember(name)),
