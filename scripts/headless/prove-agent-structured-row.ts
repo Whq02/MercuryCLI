@@ -26,6 +26,12 @@ const HIT_CHILD = 'the child that submits through StructuredOutput'
 const MISS_CHILD = 'the child that answers in prose alone'
 const HIT_PROSE = 'The structured answer is submitted: compute_201 at line 1205.'
 const MISS_PROSE = 'compute_201 is defined at line 1205, said in prose alone.'
+const TYPED_HEAD = 'Typed result: '
+const typedLine = (childId: string): string => `${TYPED_HEAD}mercury://agent/${childId}/<json-pointer> reads one field of it.`
+const withoutTyped = (text: string, separator: string): { result: string; typed: string } => {
+  const at = text.lastIndexOf(`${separator}${TYPED_HEAD}`)
+  return at === -1 ? { result: text, typed: '' } : { result: text.slice(0, at), typed: text.slice(at + separator.length) }
+}
 type Frame = Record<string, unknown>
 const isHitChild = (req: ScriptedRequest): boolean => req.opening.trim() === HIT_CHILD
 const isMissChild = (req: ScriptedRequest): boolean => req.opening.trim() === MISS_CHILD
@@ -63,12 +69,20 @@ const childYieldResult = childYield === undefined ? undefined : runner.frames.fi
 tally.check('the bound tool accepted the payload', childYieldResult !== undefined && childYieldResult.status === 'ok' && String(childYieldResult.output ?? '').includes('Structured output provided successfully'), JSON.stringify(childYieldResult).slice(0, 200))
 const hitRow = runner.frames.find(f => f.type === 'tool_result' && f.call_id === hitCallId)
 const hitOutput = hitRow === undefined ? '' : String(hitRow.output ?? '')
+const hitChildId = String(runner.frames.find(f => f.type === 'task' && f.call_id === hitCallId)?.task_id ?? '')
+const hitParts = withoutTyped(hitOutput, '\n')
 tally.check('the Agent tool_result row is ok', hitRow !== undefined && hitRow.status === 'ok', JSON.stringify(hitRow).slice(0, 200))
 tally.check('its output begins with the valid block, the checked JSON on one line', hitOutput.startsWith(`${VALID_BLOCK}\n`), JSON.stringify(hitOutput.slice(0, 160)))
-tally.check('the child\'s prose follows the block', hitOutput === `${VALID_BLOCK}\n${HIT_PROSE}`, JSON.stringify(hitOutput.slice(0, 300)))
+tally.check('the child\'s prose follows the block', hitParts.result === `${VALID_BLOCK}\n${HIT_PROSE}`, JSON.stringify(hitParts.result.slice(0, 300)))
 const parentAfterHit = fixture.requests.find(req => isParent(req) && req.ask.includes(HIT_ASK) && req.step === 1)
 const parentSawHit = parentAfterHit?.results.find(r => r.toolUseId === hitCallId)
-tally.check('the parent model read the block first in its tool_result, the prose as the block after it', parentSawHit !== undefined && parentSawHit.text.startsWith(VALID_BLOCK) && parentSawHit.text.endsWith(HIT_PROSE) && parentSawHit.isError === false, JSON.stringify(parentSawHit).slice(0, 200))
+const parentParts = withoutTyped(parentSawHit?.text ?? '', '')
+tally.check('the parent model read the block first in its tool_result, the prose as the block after it', parentSawHit !== undefined && parentParts.result.startsWith(VALID_BLOCK) && parentParts.result.endsWith(HIT_PROSE) && parentSawHit.isError === false, JSON.stringify(parentSawHit).slice(0, 200))
+tally.check(
+  'the result ends on the typed-result line: it follows the prose and names the child\'s id, in the row and in what the parent read',
+  hitChildId !== '' && hitParts.typed === typedLine(hitChildId) && hitOutput.endsWith(`${HIT_PROSE}\n${hitParts.typed}`) && parentParts.typed === hitParts.typed,
+  `${JSON.stringify({ childId: hitChildId, row: hitParts.typed, parent: parentParts.typed })} — the line is written in the one-shot branch of src/tools/crewmate/call/resultBlock.ts`,
+)
 tally.check('the row vocabulary is unchanged: the Agent result row carries no structured key', hitRow !== undefined && !('structured' in hitRow), Object.keys(hitRow ?? {}).join(','))
 
 tally.section('a child that answers in prose alone: the row opens with the missing block and the parent is told what was not checked')
