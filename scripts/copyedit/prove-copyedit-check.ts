@@ -65,8 +65,19 @@ check('an empty answer fails on its length', faults('').includes('length'), JSON
 
 section('a name is capitalised words with nothing but spaces between them, so a draft checked against itself lists nothing')
 for (const draft of ['Open /mcp for MCPs & Skills in the boot menu.', 'Keyless `WebSearch` and markdown `WebFetch` search for you.', 'Bridges for [Unity](docs/UNITY.md), [Blender](docs/BLENDER.md) and [Godot](docs/GODOT.md) ship too.']) {
-  check(`nothing is missing from "${draft}" against itself`, copyeditChecks(draft, draft).length === 0 && copyeditFaults(draft, draft).length === 0, JSON.stringify([copyeditChecks(draft, draft), copyeditFaults(draft, draft)]))
+  check(`nothing is missing from "${draft}" against itself, and the one fault is that it is unchanged`, copyeditChecks(draft, draft).length === 0 && JSON.stringify(copyeditFaults(draft, draft)) === '["unchanged"]', JSON.stringify([copyeditChecks(draft, draft), copyeditFaults(draft, draft)]))
 }
 check('a name of several words still reads as one: Apache License, Session Manager', JSON.stringify(copyeditChecks('It is under the Apache License and opens the Session Manager.', 'It is under a licence and opens a manager.')) === JSON.stringify(['the name Apache License', 'the name Session Manager']), JSON.stringify(copyeditChecks('It is under the Apache License and opens the Session Manager.', 'It is under a licence and opens a manager.')))
+
+section('an answer that is not a rewrite of the draft fails: the draft unchanged, or too little of it')
+const PLAIN = 'Set up local image and video models on your own computer in a few minutes, and keep them running between sessions.'
+const REWORDED = 'Get local image and video models running on your own computer in minutes, and they stay up between sessions.'
+check('a rewrite of a draft with no name, number or link passes', faults(REWORDED, {}, PLAIN).length === 0, JSON.stringify(faults(REWORDED, {}, PLAIN)))
+check('the draft handed back unchanged fails', JSON.stringify(faults(PLAIN, {}, PLAIN)) === '["unchanged"]', JSON.stringify(faults(PLAIN, {}, PLAIN)))
+check('the draft with only its punctuation and spacing changed reads as unchanged', JSON.stringify(faults(PLAIN.replace(',', ' —').replace('.', '!'), {}, PLAIN).filter(fault => fault !== 'dash')) === '["unchanged"]', JSON.stringify(faults(PLAIN.replace(',', ' —').replace('.', '!'), {}, PLAIN)))
+const INSTRUCTION_BACK = 'Rewrite the text below so it reads like a person wrote it, not a language model, and vary the length of each sentence.'
+check('the instruction written back fails as too little of the draft', faults(INSTRUCTION_BACK, {}, PLAIN).includes('unrelated'), JSON.stringify(faults(INSTRUCTION_BACK, {}, PLAIN)))
+const ELSEWHERE = 'The trademark policy covers the use of the product name and its marks, and the licences of bundled code are listed apart.'
+check('text about something else fails as too little of the draft', faults(ELSEWHERE, {}, PLAIN).includes('unrelated'), JSON.stringify(faults(ELSEWHERE, {}, PLAIN)))
 
 done('prove-copyedit-check')
