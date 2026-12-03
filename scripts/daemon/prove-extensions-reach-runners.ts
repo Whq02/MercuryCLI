@@ -286,6 +286,45 @@ try {
   daemon.kill('SIGTERM')
   await fixture.close()
 }
+
+section('§6 a reload that fails after the set is published says what is true of it (in process, a loader made to throw once)')
+{
+  const hooksPath = join(REPO, 'src/integrations/extensions/load/hooks.ts')
+  const realHooks = (await import(hooksPath)) as { loadExtensionHooks: () => unknown }
+  const realLoad = realHooks.loadExtensionHooks
+  let throwOnce = false
+  mock.module(hooksPath, () => ({
+    ...realHooks,
+    loadExtensionHooks: () => {
+      if (!throwOnce) return realLoad()
+      throwOnce = false
+      throw new Error('a hook loader failed')
+    },
+  }))
+  const { reloadSessionExtensions } = (await import(join(REPO, 'src/daemon/runner/mcpArms.ts'))) as { reloadSessionExtensions: (ports: never) => Promise<void> }
+  const told: string[] = []
+  const ports = {
+    enqueueRow: (row: { text?: string }) => told.push(row.text ?? ''),
+    liveScope: () => ({ session_id: 'in-process' }),
+    live: { activeCommands: [] },
+    serializeMcpChange: (change: () => Promise<unknown>) => change(),
+    setAppState: () => undefined,
+    getAppState: () => ({ mcp: { clients: [] } }),
+    elicitationRegistered: new Set<string>(),
+    permittedMcpConfig: async () => undefined,
+    applyReconnectedClient: async () => undefined,
+    registerPerTurnHandlers: () => undefined,
+    resolveServerConfigFromAllSources: () => undefined,
+  }
+  throwOnce = true
+  await reloadSessionExtensions(ports as never)
+  check(
+    'the session is told the set changed and what stopped, not that it kept the extensions it had',
+    told.some(text => text.startsWith('Extensions were reloaded in this session, but')) && !told.some(text => text.includes('It keeps the extensions it had')),
+    JSON.stringify(told),
+    'only the computing of the set sits inside the catch that says the session kept what it had (reloadSessionExtensions in src/daemon/runner/mcpArms.ts)',
+  )
+}
 console.log(`\n${failures === 0 ? 'OK' : 'FAIL'} prove-extensions-reach-runners: ${failures} failure(s)`)
 if (failures === 0) rmSync(scratch, { recursive: true, force: true })
 else console.log(`world kept for reading: ${scratch}`)
