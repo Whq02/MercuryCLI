@@ -27,11 +27,12 @@ try {
 }
 
 const SAMPLES: ReadonlyArray<readonly [Outcome, number, Input]> = [
-  ['connected', 200, { roadKind: 'sign-in', providerName: 'Anthropic', accountLabel: 'alex@example.com', planBadge: 'Max', outcome: 'connected' }],
+  ['connected', 200, { look: null, roadKind: 'sign-in', providerName: 'Anthropic', accountLabel: 'alex@example.com', planBadge: 'Max', outcome: 'connected' }],
   [
     'refused',
     400,
     {
+      look: null,
       roadKind: 'sign-in',
       providerName: 'Google Gemini',
       authorityName: 'Google',
@@ -41,10 +42,10 @@ const SAMPLES: ReadonlyArray<readonly [Outcome, number, Input]> = [
       nextStep: { beforeCommand: 'Add this account under Test users in Google Cloud Console, then run', command: '/logins', afterCommand: 'in Mercury.' },
     },
   ],
-  ['mismatch', 400, { roadKind: 'mcp-oauth', providerName: 'Linear', planBadge: 'mcp.linear.app', outcome: 'mismatch' }],
-  ['exchange-failed', 400, { roadKind: 'sign-in', providerName: 'OpenAI', outcome: 'exchange-failed', reasonCode: 'invalid_grant', reasonDetail: 'The authorization code expired or was already used (HTTP 400).' }],
-  ['late', 410, { roadKind: 'sign-in', providerName: 'Devin', outcome: 'late' }],
-  ['in-progress', 409, { roadKind: 'sign-in', providerName: 'OpenRouter', outcome: 'in-progress', terminalStatus: 'Finishing key exchange' }],
+  ['mismatch', 400, { look: null, roadKind: 'mcp-oauth', providerName: 'Linear', planBadge: 'mcp.linear.app', outcome: 'mismatch' }],
+  ['exchange-failed', 400, { look: null, roadKind: 'sign-in', providerName: 'OpenAI', outcome: 'exchange-failed', reasonCode: 'invalid_grant', reasonDetail: 'The authorization code expired or was already used (HTTP 400).' }],
+  ['late', 410, { look: null, roadKind: 'sign-in', providerName: 'Devin', outcome: 'late' }],
+  ['in-progress', 409, { look: null, roadKind: 'sign-in', providerName: 'OpenRouter', outcome: 'in-progress', terminalStatus: 'Finishing key exchange' }],
 ]
 
 function firstDifference(got: string, want: string): string {
@@ -87,32 +88,33 @@ if (page !== undefined) {
   for (const roadKind of ['sign-in', 'mcp-oauth'] as const) {
     for (const outcome of OUTCOMES) {
       for (const [shape, extra] of [['bare', {}], ['full', full]] as const) {
-        const got = render({ roadKind, providerName: 'Linear', outcome, ...extra })
+        const got = render({ look: null, roadKind, providerName: 'Linear', outcome, ...extra })
         const faults = [...pageFaults(got.body), ...ownerRuleFaults(got.body)]
         check(`${roadKind} ${outcome} (${shape}): one self-contained page inside the owner's twenty rules`, faults.length === 0, faults.join('; '))
       }
     }
   }
-  const bareConnected = render({ roadKind: 'sign-in', providerName: 'OpenRouter', outcome: 'connected' })
+  const bareConnected = render({ look: null, roadKind: 'sign-in', providerName: 'OpenRouter', outcome: 'connected' })
   check('with no account known the connected page has no Account row and still says where the credentials are', !bareConnected.body.includes('<dt>Account</dt>') && bareConnected.body.includes('<dt>Credentials</dt><dd>Saved locally for Mercury CLI</dd>'))
-  const unsaved = render({ roadKind: 'sign-in', providerName: 'Anthropic', outcome: 'connected', accountLabel: 'alex@example.com', credentialsSaved: false })
+  const unsaved = render({ look: null, roadKind: 'sign-in', providerName: 'Anthropic', outcome: 'connected', accountLabel: 'alex@example.com', credentialsSaved: false })
   check('a sign-in that stored nothing does not say credentials were saved', !unsaved.body.includes('Saved locally'))
-  const upstream = render({ roadKind: 'sign-in', providerName: 'OpenAI', outcome: 'exchange-failed', upstream: true })
-  check('an exchange the provider failed to answer is 502, any other failed exchange 400', upstream.status === 502 && render({ roadKind: 'sign-in', providerName: 'OpenAI', outcome: 'exchange-failed' }).status === 400, `status ${upstream.status}`)
-  const mcp = render({ roadKind: 'mcp-oauth', providerName: 'Linear', planBadge: 'mcp.linear.app', outcome: 'late' })
+  const upstream = render({ look: null, roadKind: 'sign-in', providerName: 'OpenAI', outcome: 'exchange-failed', upstream: true })
+  check('an exchange the provider failed to answer is 502, any other failed exchange 400', upstream.status === 502 && render({ look: null, roadKind: 'sign-in', providerName: 'OpenAI', outcome: 'exchange-failed' }).status === 400, `status ${upstream.status}`)
+  const mcp = render({ look: null, roadKind: 'mcp-oauth', providerName: 'Linear', planBadge: 'mcp.linear.app', outcome: 'late' })
   check('an MCP sign-in names the server and its host and points at /mcp', mcp.body.includes('<dt>MCP server</dt>') && mcp.body.includes('<span class="meta">mcp.linear.app</span>') && mcp.body.includes('<code>/mcp</code>') && !mcp.body.includes('/logins'))
-  const notSaved = render({ roadKind: 'sign-in', providerName: 'Anthropic', outcome: 'unsaved', reasonCode: 'invalid_grant', reasonDetail: 'The authorization code expired or was already used (HTTP 400).' })
+  const notSaved = render({ look: null, roadKind: 'sign-in', providerName: 'Anthropic', outcome: 'unsaved', reasonCode: 'invalid_grant', reasonDetail: 'The authorization code expired or was already used (HTTP 400).' })
   const unsavedWords = textOf(notSaved.body.replace(/<style>.*?<\/style>/s, '').replace(/<svg\b.*?<\/svg>/gs, '')).replace(/\s+/g, ' ').replaceAll('\u2011', '-')
   check('a sign-in that was exchanged and could not be saved has a page of its own, 500, that says so and borrows no word of a refused code', notSaved.status === 500 && notSaved.body.includes('<title>Sign-in failed - Anthropic - Mercury</title>') && unsavedWords.includes('Anthropic sign-in was not saved') && unsavedWords.includes('Mercury received the redirect and the token exchange succeeded.') && notSaved.body.includes('<dt>Reason</dt><dd>The credentials could not be saved.</dd>') && unsavedWords.includes('Sign-in ended; no credentials saved') && !/refused|invalid_grant|expired|token exchange failed/.test(unsavedWords), unsavedWords.slice(0, 400))
-  const success = OUTCOMES.filter(outcome => render({ roadKind: 'sign-in', providerName: 'OpenAI', outcome }).status < 300)
+  const success = OUTCOMES.filter(outcome => render({ look: null, roadKind: 'sign-in', providerName: 'OpenAI', outcome }).status < 300)
   check('only the connected state answers 2xx', success.join(' ') === 'connected', success.join(' '))
-  const sayingConnected = OUTCOMES.filter(outcome => /Connected|is connected/.test(textOf(render({ roadKind: 'sign-in', providerName: 'OpenAI', outcome, ...full }).body.replace(/<style>.*?<\/style>/s, ''))))
+  const sayingConnected = OUTCOMES.filter(outcome => /Connected|is connected/.test(textOf(render({ look: null, roadKind: 'sign-in', providerName: 'OpenAI', outcome, ...full }).body.replace(/<style>.*?<\/style>/s, ''))))
   check('only the connected state says connected', sayingConnected.join(' ') === 'connected', sayingConnected.join(' '))
 
   section('§3 hostile values change the words on the page and nothing else')
   const hostile = `<script>alert(1)</script>"'><img src=x onerror=alert(1)>\r\n\t\u0000\u001b[31m see https://evil.example/steal?code=abc&state=def javascript://x `
   const long = `${'x'.repeat(1990)} <b>tail</b>`
   const benign = (outcome: Outcome): Input => ({
+    look: null,
     roadKind: 'sign-in',
     providerName: 'P',
     authorityName: 'A',
@@ -154,8 +156,8 @@ if (page !== undefined) {
   check('a next step can name /logins or /mcp and no other command', !command.includes('<code>') && markupOf(command) === markupOf(render({ ...benign('refused'), nextStep: { beforeCommand: 'run' } }).body))
 
   section('§4 the head of the Mercury that started the sign-in')
-  const octopus = { band: '#B07BE0', bandDeep: '#6E4BA0', scheme: 'dark' as const }
-  const crab = { band: '#DD4444', bandDeep: '#7B3232', scheme: 'dark' as const }
+  const octopus = { band: '#B07BE0', bandDeep: '#6E4BA0' }
+  const crab = { band: '#DD4444', bandDeep: '#7B3232' }
   const seen = (body: string, prefers: 'light' | 'dark'): string => {
     const vars = rootVars(body, prefers)
     return [vars['--bg'], vars['--h-main'], vars['--h-shade'], vars['--terra'], vars['--claw'], vars['color-scheme']].join(' ')
@@ -170,8 +172,8 @@ if (page !== undefined) {
   const plain = render(SAMPLES[0]![2]).body
   const defaulted = render({ ...SAMPLES[0]![2], look: crab }).body
   check("a Mercury with the default head gets the default band on the dark ground; with nothing known the page is the owner's page and the browser chooses", seen(defaulted, 'light') === '#0D181B #EDE8DD #A89880 #DD4444 #7B3232 dark' && seen(plain, 'light') === '#FFFFFF #142327 #5B6E73 #C53030 #7B2A2A light' && seen(plain, 'dark') === '#0D181B #EDE8DD #A89880 #DD4444 #7B3232 dark', `${seen(defaulted, 'light')} | ${seen(plain, 'light')} | ${seen(plain, 'dark')}`)
-  const hostileLook = render({ ...SAMPLES[0]![2], look: { band: '#B07BE0;}</style><script>alert(1)</script>', bandDeep: 'url(https://evil.example/x.png)', scheme: 'dark' } }).body
-  const short = render({ ...SAMPLES[0]![2], look: { band: '#B7E', bandDeep: 'violet', scheme: 'dark' } }).body
+  const hostileLook = render({ ...SAMPLES[0]![2], look: { band: '#B07BE0;}</style><script>alert(1)</script>', bandDeep: 'url(https://evil.example/x.png)' } }).body
+  const short = render({ ...SAMPLES[0]![2], look: { band: '#B7E', bandDeep: 'violet' } }).body
   check('a band value that is not #rrggbb never reaches the page: the band falls back to the default and the markup is unchanged', seen(hostileLook, 'light') === '#0D181B #EDE8DD #A89880 #DD4444 #7B3232 dark' && seen(short, 'light') === seen(hostileLook, 'light') && outsideLook(hostileLook) === outsideLook(plain) && markupOf(hostileLook) === markupOf(defaulted) && !hostileLook.includes('<script') && !hostileLook.includes('evil.example') && pageFaults(hostileLook).length === 0, `${seen(hostileLook, 'light')} | ${seen(short, 'light')} | ${pageFaults(hostileLook).join('; ')}`)
 }
 

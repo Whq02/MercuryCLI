@@ -162,7 +162,7 @@ if (begin !== undefined) {
       const stray = await visitAsTab(hit(attempt, query))
       check(`${what} is shown the state-mismatch page at an address of its own, 400`, stray.status === 400 && titleOf(stray) === 'State mismatch - linear - Mercury' && /\/done\/[0-9a-f]{16}$/.test(stray.url) && ours(stray, attempt).length === 0, `${stray.status} ${titleOf(stray)} ${stray.url} ${ours(stray, attempt).join('; ')}`)
       if (what === 'a code under another state') {
-        check('that page is the page the one renderer writes for this server and host, with the head of this Mercury', stray.body === render?.({ roadKind: 'mcp-oauth', providerName: 'linear', planBadge: HOST, outcome: 'mismatch', look: { band: '#6FC7E8', bandDeep: '#3F7E96', scheme: 'dark' } }).body && wordsOf(stray).includes('or run /mcp to retry.'))
+        check('that page is the page the one renderer writes for this server and host, with the head of this Mercury', stray.body === render?.({ roadKind: 'mcp-oauth', providerName: 'linear', planBadge: HOST, outcome: 'mismatch', look: { band: '#6FC7E8', bandDeep: '#3F7E96' } }).body && wordsOf(stray).includes('or run /mcp to retry.'))
       }
     }
     check('none of them ended the sign-in or reached the token endpoint', attempt.outcome.said === 'waiting' && endpoint.asked === asked, `${attempt.outcome.said}, ${endpoint.asked - asked} exchange(s)`)

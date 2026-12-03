@@ -17,5 +17,5 @@ export function signInPageLook(): SignInPageLook | null {
   const theme = screenTheme()
   if (theme === null || !isDarkThemeFamily(theme)) return null
   const head = getSessionAccent()
-  return { band: head.accent, bandDeep: head.accentDeep, scheme: 'dark' }
+  return { band: head.accent, bandDeep: head.accentDeep }
 }
