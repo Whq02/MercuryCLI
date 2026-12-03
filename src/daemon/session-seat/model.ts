@@ -4,6 +4,8 @@ import { updateConcourseWorkers, type ConcourseWorkerRecordV1, workerPidAlive, r
 import type { RunnerChildSpec } from '../runner-link/headlessRun.js'
 import { refreshSignInReads } from './signInView.js'
 import { modelRefusalWords } from '../concourse-workers/admitModel.js'
+import { stampModelChoice } from '../concourse-workers/record.js'
+import { choiceSignOuts } from '../../models/roads/providerUsage.js'
 import { validateWorkerModelChoice } from '../../screen/concourse-model/workerModels.js'
 import { getMarketingNameForModel } from '../../models/catalogue/engineModel.js'
 import { seatOf, type SeatRosterPort, liveRecordByShort, liveRecordBySession, seatBusyForSwitch } from './state.js'
@@ -42,7 +44,7 @@ export function landModel(rec: ConcourseWorkerRecordV1, model: string, roster: S
   updateConcourseWorkers(workers => {
     const w = workers[rec.runnerId]
     if (w && w.endedAt === undefined) {
-      w.modelKey = model
+      stampModelChoice(w, model, choiceSignOuts(model))
       delete w.pendingModelKey
     }
   }, dir)
@@ -138,7 +140,7 @@ async function respawnOnModel(rec: ConcourseWorkerRecordV1, model: string, roste
     updateConcourseWorkers(workers => {
       const w = workers[rec.runnerId]
       if (w && w.endedAt === undefined) {
-        w.modelKey = model
+        stampModelChoice(w, model, choiceSignOuts(model))
         delete w.pendingModelKey
       }
     }, dir)

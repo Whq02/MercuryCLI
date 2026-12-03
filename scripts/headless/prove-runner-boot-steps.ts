@@ -483,8 +483,8 @@ section('§6 the seat: the clear model, the catalogue, the warm, the freshness s
     j({ settle, recorded: recorded.length }),
   )
   check(
-    'the seat is set from the boot: the model the run boots on is saved and active, the commands, the agents and the thinking setting the run was given are the live ones, both ask hooks are set, and the memory of received ids is bounded and the map of interrupts is empty',
-    j(saved) === j([['the-boot-model']]) && born.live.activeModel === 'the-boot-model' && born.live.activeCommands === (born.commands as never) && born.live.activeAgents === (born.agents as never) && born.live.thinkingConfig === (born.thinkingConfig as never) && j(born.hooks) === j(['sent', 'resolved']) && born.made.interruptOutcomes instanceof Map && born.made.receivedUuids?.has('never-seen') === false && (born.made.receivedUuids?.add('seen-once'), born.made.receivedUuids?.has('seen-once')) === true,
+    'the seat is set from the boot: the model the run boots on is saved with no sign-out count, since no shared variable can hold its key, and active, the commands, the agents and the thinking setting the run was given are the live ones, both ask hooks are set, and the memory of received ids is bounded and the map of interrupts is empty',
+    saved.length === 1 && saved[0]![0] === 'the-boot-model' && saved[0]![1] === undefined && born.live.activeModel === 'the-boot-model' && born.live.activeCommands === (born.commands as never) && born.live.activeAgents === (born.agents as never) && born.live.thinkingConfig === (born.thinkingConfig as never) && j(born.hooks) === j(['sent', 'resolved']) && born.made.interruptOutcomes instanceof Map && born.made.receivedUuids?.has('never-seen') === false && (born.made.receivedUuids?.add('seen-once'), born.made.receivedUuids?.has('seen-once')) === true,
     j({ saved, hooks: born.hooks }),
   )
   const unclaimed = await seated({ worker: true, awaiting: true, row: null })

@@ -1,6 +1,6 @@
 import { getEngineModelOverride, setEngineModelOverride } from '../../../boot/process-state/processState.js'
 import { restoreConversationModel } from '../../../sessions/resume/sessionRestore.js'
-import { resolveHeadlessModel, bootModelRefusalLine } from '../model.js'
+import { resolveRecordedModel, bootModelRefusalLine } from '../model.js'
 import { parseUserSpecifiedModel, getEngineModel } from '../../../models/catalogue/engineModel.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { emitLoadError } from '../resume.js'
@@ -14,7 +14,7 @@ async function run(ports: RunnerPorts): Promise<BootMade<never>> {
     const recorded = restoreConversationModel({ messages, model: loaded.model })
     if (recorded && !options.userSpecifiedModel) {
       try {
-        live.bootModel = await resolveHeadlessModel(recorded)
+        live.bootModel = await resolveRecordedModel(recorded, recorded === loaded.model ? loaded.modelSignOuts : undefined)
         setEngineModelOverride(live.bootModel)
       } catch (error) {
         if (recorded.toLowerCase().startsWith('compat/')) {

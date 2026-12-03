@@ -266,8 +266,8 @@ export function saveSwarmSwitch(on: boolean): void {
   getProject().metadata.saveCached('swarm-switch', on)
 }
 
-export function saveSessionModel(model: string): void {
-  getProject().metadata.saveCached('model', model)
+export function saveSessionModel(model: string, signOuts?: number): void {
+  getProject().metadata.saveModel(model, signOuts)
 }
 
 export function saveWorktreeState(
@@ -372,6 +372,7 @@ export type ResumeFacts = Pick<
   | 'advisor'
   | 'swarm'
   | 'model'
+  | 'modelSignOuts'
   | 'worktreeSession'
   | 'prNumber'
   | 'prUrl'
@@ -417,6 +418,7 @@ export function resumeFactsOf(
     advisor: fold.advisorSwitches.get(sessionId),
     swarm: fold.swarmSwitches.get(sessionId),
     model: fold.sessionModels.get(sessionId),
+    modelSignOuts: fold.sessionModelSignOuts.get(sessionId),
     worktreeSession: fold.worktreeStates.has(sessionId) ? fold.worktreeStates.get(sessionId) : undefined,
     prNumber: fold.prNumbers.get(sessionId),
     prUrl: fold.prUrls.get(sessionId),

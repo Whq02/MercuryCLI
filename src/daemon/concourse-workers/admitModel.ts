@@ -14,10 +14,14 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { describeSignInRead } from '../session-seat/signInView.js'
 
 export function resumeModelKeyOf(sessionId: string, workspaceDir: string, dir?: string): string | undefined {
+  return resumeModelChoiceOf(sessionId, workspaceDir, dir)?.modelKey
+}
+
+export function resumeModelChoiceOf(sessionId: string, workspaceDir: string, dir?: string): { modelKey: string; signOuts?: number } | undefined {
   const fromRecord = Object.values(readSessionWorkers(dir))
     .filter(r => r.sessionId === sessionId && r.modelKey !== undefined && r.keyless !== true)
-    .sort((a, b) => b.spawnedAt - a.spawnedAt)[0]?.modelKey
-  if (fromRecord !== undefined) return fromRecord
+    .sort((a, b) => b.spawnedAt - a.spawnedAt)[0]
+  if (fromRecord !== undefined) return { modelKey: fromRecord.modelKey, ...(fromRecord.modelSignOuts !== undefined ? { signOuts: fromRecord.modelSignOuts } : {}) }
   let workspaceId = workspaceDir
   try {
     workspaceId = canonicalWorkspaceId(workspaceDir)
@@ -26,7 +30,7 @@ export function resumeModelKeyOf(sessionId: string, workspaceDir: string, dir?: 
   }
   const transcript = join(getProjectDir(workspaceId), `${sessionId}.jsonl`)
   if (!existsSync(transcript)) return undefined
-  let retained: string | undefined
+  let retained: { modelKey: string; signOuts?: number } | undefined
   try {
     scanTranscriptLinesBackward(transcript, line => {
       if (!line.includes('assistant') && !line.includes('output') && !line.includes('"metaKind":"model"')) return
@@ -36,15 +40,15 @@ export function resumeModelKeyOf(sessionId: string, workspaceDir: string, dir?: 
           typeof row.recordId === 'string' && row.payload !== undefined
             ? recordToEntry(row as MercuryRecord)
             : row
-        ) as { type?: unknown; model?: unknown; message?: { model?: unknown } }
+        ) as { type?: unknown; model?: unknown; signOuts?: unknown; message?: { model?: unknown } }
         const chosen = sessionModelOfEntry(entry)
         if (chosen !== undefined) {
-          retained = chosen
+          retained = { modelKey: chosen, ...(typeof entry.signOuts === 'number' ? { signOuts: entry.signOuts } : {}) }
           return true
         }
         const served = servedModelOfAssistantRow(entry)
         if (served !== undefined) {
-          retained = billingSafeRetainedForm(served)
+          retained = { modelKey: billingSafeRetainedForm(served) }
           return true
         }
       } catch (error) {

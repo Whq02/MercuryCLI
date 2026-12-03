@@ -1,4 +1,6 @@
-import { loginsActionFor } from '../../screen/concourse-model/workerModels.js'
+import { familyHoldsNoCredentialWords, loginsActionFor } from '../../screen/concourse-model/workerModels.js'
+import { choiceSignOuts, withdrawnChoiceFamily } from '../../models/roads/providerUsage.js'
+import { saveSessionModel } from '../../sessions/transcripts/sessionStorage.js'
 import { modelRefusalBeforeAnyRequest } from '../../models/roads/callModelRouter.js'
 import { compatModelRefusal } from '../../models/roads/openaicompat/compatAccounts.js'
 import { resolveEngineDispatch, unrecognisedModelWordRefusal } from '../../crew/crewmates/engineDispatch.js'
@@ -24,6 +26,17 @@ export async function resolveHeadlessModel(requested: string): Promise<string> {
     : await modelRefusalBeforeAnyRequest(model)
   if (refusal) throw new Error(refusal)
   return model
+}
+
+export async function resolveRecordedModel(recorded: string, signOutsAtChoice: number | undefined): Promise<string> {
+  const model = await resolveHeadlessModel(recorded)
+  const family = withdrawnChoiceFamily(model, signOutsAtChoice)
+  if (family !== undefined) throw new Error(familyHoldsNoCredentialWords(family))
+  return model
+}
+
+export function saveSessionModelChoice(model: string): void {
+  saveSessionModel(model, choiceSignOuts(model))
 }
 
 export function bootModelRefusalLine(model: string, refusal: string): string {

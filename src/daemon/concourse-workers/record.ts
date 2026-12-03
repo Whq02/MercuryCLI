@@ -7,6 +7,12 @@ import type { SessionKind } from './sessionKind.js'
 import type { WorkspaceIsolation } from './admission.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 
+export function stampModelChoice(rec: ConcourseWorkerRecordV1, modelKey: string, signOuts: number | undefined): void {
+  rec.modelKey = modelKey
+  if (signOuts === undefined) delete rec.modelSignOuts
+  else rec.modelSignOuts = signOuts
+}
+
 export interface ConcourseWorkerRecordV1 {
   schema: 1
   runnerId: string
@@ -14,6 +20,7 @@ export interface ConcourseWorkerRecordV1 {
   workspaceId: string
   isolation: WorkspaceIsolation
   modelKey: string
+  modelSignOuts?: number
   keyless?: true
   agentName?: string
   seatsMax?: 1 | 2

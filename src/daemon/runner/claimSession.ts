@@ -9,7 +9,7 @@ import { isEffortLevel } from '../../models/effort/effort.js'
 import { dropCredentialMemos } from '../../models/sign-in/lifecycle/oauthLifecycle.js'
 import { primeOpenaiCatalogue } from '../../models/roads/openai/openaiCatalogue.js'
 import { openaiCatalogueFromWire } from '../../engine/connector/seatWire.js'
-import { resolveHeadlessModel, bootModelRefusalLine } from './model.js'
+import { resolveHeadlessModel, resolveRecordedModel, bootModelRefusalLine, saveSessionModelChoice } from './model.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { consumeSessionHomePin } from '../../sessions/transcripts/sessionHomePin.js'
 import { join, dirname } from 'node:path'
@@ -30,7 +30,7 @@ import { restoreConversationModel, restoreSessionStateFromListing } from '../../
 import { parseUserSpecifiedModel, getEngineModel } from '../../models/catalogue/engineModel.js'
 import { noticeRow } from '../../engine/rows/project.js'
 import type { SessionId } from '../../sessions/transcripts/ids.js'
-import { resetSessionFilePointer, restoreSessionMetadata, saveSessionModel } from '../../sessions/transcripts/sessionStorage.js'
+import { resetSessionFilePointer, restoreSessionMetadata } from '../../sessions/transcripts/sessionStorage.js'
 import { reconstructContentReplacementState } from '../../engine/tool-dispatch/toolResultStorage.js'
 import { markSessionPermissionModeAtClaim } from '../../screen/cockpit/runtimePosture.js'
 import type { ParamsOf, ResultOf } from '../runner-wire/methods.js'
@@ -105,7 +105,7 @@ export async function claimSession(params: ParamsOf<typeof SESSION_VERBS.claim.r
         if (claimedModel === undefined) {
           const recorded = restoreConversationModel(resumed)
           if (recorded) {
-            try { claimedModel = await resolveHeadlessModel(recorded) }
+            try { claimedModel = await resolveRecordedModel(recorded, recorded === resumed.model ? resumed.modelSignOuts : undefined) }
             catch (error) {
               if (recorded.toLowerCase().startsWith('compat/')) {
                 claimedModel = parseUserSpecifiedModel(recorded)
@@ -132,7 +132,7 @@ export async function claimSession(params: ParamsOf<typeof SESSION_VERBS.claim.r
       if (claimedModel !== undefined) {
         live.activeModel = claimedModel
         setEngineModelOverride(claimedModel)
-        saveSessionModel(live.activeModel)
+        saveSessionModelChoice(live.activeModel)
         setFlagEnv('MERCURY_MODEL', claimedModel)
       }
       if (claimedEffort !== undefined) {
