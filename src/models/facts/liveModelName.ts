@@ -240,11 +240,11 @@ function variantSortRank(id: string): { base: string; rank: number } | undefined
   return { base: variant.base.toLowerCase(), rank: 20 }
 }
 
-function orderVariantSiblings<T extends PickerRow>(rows: T[]): T[] {
+function orderVariantSiblings<T extends PickerRow>(rows: T[], namedByTheUser: (id: string) => boolean): T[] {
   const groupsByBase = new Map<string, number[]>()
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!
-    if (!isModelRow(row)) continue
+    if (!isModelRow(row) || namedByTheUser(row.id)) continue
     const info = variantSortRank(row.id)
     if (!info) continue
     const list = groupsByBase.get(info.base) ?? []
@@ -253,7 +253,7 @@ function orderVariantSiblings<T extends PickerRow>(rows: T[]): T[] {
   }
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!
-    if (!isModelRow(row)) continue
+    if (!isModelRow(row) || namedByTheUser(row.id)) continue
     const bare = stripModelCarrierPrefix(row.id).toLowerCase()
     if (groupsByBase.has(bare) && !variantSortRank(row.id)) {
       groupsByBase.get(bare)!.push(i)
@@ -303,12 +303,12 @@ function distinguishingTag(id: string, peers: readonly string[]): string {
   return bare
 }
 
-function disambiguateBucket<T extends PickerRow>(rows: T[]): T[] {
+function disambiguateBucket<T extends PickerRow>(rows: T[], namedByTheUser: (id: string) => boolean): T[] {
   const out = rows.map(row => ({ ...row }))
   const byName = new Map<string, number[]>()
   for (let i = 0; i < out.length; i++) {
     const row = out[i]!
-    if (!isModelRow(row)) continue
+    if (!isModelRow(row) || namedByTheUser(row.id)) continue
     const key = row.name.trim().toLowerCase()
     const list = byName.get(key) ?? []
     list.push(i)
@@ -343,8 +343,8 @@ function disambiguateBucket<T extends PickerRow>(rows: T[]): T[] {
   return out
 }
 
-export function normalizePickerRows<T extends PickerRow>(rows: readonly T[]): T[] {
-  const named = rows.map(row => (isModelRow(row) ? { ...row, name: deriveLiveModelName(row.id, row.name) } : row))
+export function normalizePickerRows<T extends PickerRow>(rows: readonly T[], namedByTheUser: (id: string) => boolean): T[] {
+  const named = rows.map(row => (isModelRow(row) && !namedByTheUser(row.id) ? { ...row, name: deriveLiveModelName(row.id, row.name) } : row))
   const buckets = new Map<string, number[]>()
   for (let i = 0; i < named.length; i++) {
     const row = named[i]!
@@ -356,7 +356,7 @@ export function normalizePickerRows<T extends PickerRow>(rows: readonly T[]): T[
   const result = [...named]
   for (const indices of buckets.values()) {
     const slice = indices.map(idx => result[idx]!)
-    const normalized = disambiguateBucket(orderVariantSiblings(slice))
+    const normalized = disambiguateBucket(orderVariantSiblings(slice, namedByTheUser), namedByTheUser)
     for (let k = 0; k < indices.length; k++) {
       result[indices[k]!] = normalized[k]!
     }

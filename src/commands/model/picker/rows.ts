@@ -10,6 +10,7 @@ import { qualifiedIdSpaceOf } from '../../../models/roads/idSpaces.js'
 import { anthropicDoors, anthropicListedModel, type AnthropicDoor } from '../../../models/roads/anthropic/anthropicCatalogue.js'
 import { HUGGINGFACE_MODEL_GROUP, getHuggingfaceFullModelOptions } from '../../../models/roads/huggingface/huggingfaceCatalogue.js'
 import { isLocalModelId, LOCAL_MODEL_GROUP, localRecordFor } from '../../../models/roads/local/localCatalogue.js'
+import { isCompatModelId } from '../../../models/roads/routeLaw.js'
 import { onTensorFoldAct } from '../../tensorfold/tensorfold.js'
 import type { TensorFoldAct } from '../../../screen/tensorfold/tensorfoldRows.js'
 import type { ModelTensorFold } from '../../../screen/tensorfold/tensorfoldModelFacts.js'
@@ -67,6 +68,14 @@ export function getFocusedModelKey(): string {
   return `${facts.effective}|${facts.setting ?? ''}|${facts.pendingSwitch ? (facts.pendingSwitch.setting ?? 'default') : ''}`
 }
 
+function namedByTheUser(id: string): boolean {
+  return isLocalModelId(id) || isCompatModelId(id)
+}
+
+function choiceNameOf(opt: ModelOption): string {
+  return namedByTheUser(opt.value) ? opt.label : deriveLiveModelName(opt.value, providerDisplayNameFromOption(opt))
+}
+
 function rowGate(opt: ModelOption): Pick<ModelChoice, 'gated' | 'pending' | 'gatedReason'> {
   if (opt.unavailable === undefined) return {}
   return opt.cataloguePending === true
@@ -90,7 +99,7 @@ export function modelChoiceOf(opt: ModelOption, betas: string[] | undefined): Mo
       ...(opt.catalogueDoor ? { expand: { group, family: opt.catalogueDoor.family, total: opt.catalogueDoor.total } } : {}),
     }
   }
-  const displayName = deriveLiveModelName(opt.value, providerDisplayNameFromOption(opt))
+  const displayName = choiceNameOf(opt)
   if (opt.unavailable !== undefined && parseGptModelId(opt.value)) {
     return { id: opt.value, name: displayName, tag: opt.description, ctx: '', group: opt.group ?? ANTHROPIC_MODEL_GROUP, ...rowGate(opt) }
   }
@@ -141,7 +150,7 @@ export function modelChoiceOf(opt: ModelOption, betas: string[] | undefined): Mo
 }
 
 export function expandRowsOf(group: string, betas: string[] | undefined): ModelChoice[] {
-  return normalizePickerRows(applyModelAllowlist(CATALOGUE_DOORS[group]?.() ?? []).map(opt => modelChoiceOf(opt, betas)))
+  return normalizePickerRows(applyModelAllowlist(CATALOGUE_DOORS[group]?.() ?? []).map(opt => modelChoiceOf(opt, betas)), namedByTheUser)
 }
 
 export function pickLabelOf(options: ModelOption[], id: string): string {
@@ -151,7 +160,7 @@ export function pickLabelOf(options: ModelOption[], id: string): string {
       .flatMap(rows => rows())
       .find(o => o.value === id)
   if (opt !== undefined) {
-    return isProviderActionRow(opt.value) ? opt.label : deriveLiveModelName(opt.value, providerDisplayNameFromOption(opt))
+    return isProviderActionRow(opt.value) ? opt.label : choiceNameOf(opt)
   }
   return id
 }
@@ -211,7 +220,7 @@ export function orderedModelChoices(models: ModelChoice[], currentRowId: string)
       const family = familyOfModelGroup(group)
       return family === undefined ? undefined : uses[family]?.at
     },
-  }))
+  }), namedByTheUser)
 }
 
 export function servedByTensorFold(choice: Pick<ModelChoice, 'id' | 'group'>, podEndpoints: ReadonlySet<string>): boolean {
