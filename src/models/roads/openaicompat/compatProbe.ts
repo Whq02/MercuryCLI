@@ -1,7 +1,7 @@
 export { assignLlamacppSlot } from './compatSlots.js'
 import { outageCauseOfFetchFailure } from '../../../engine/requests/reconnectLadder.js'
 import { deepestErrorDetail, isStaleSocketCode } from '../../../engine/request-parts/transportEvidence.js'
-import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
+import { localFetch } from '../local/localFetch.js'
 import { getUserAgent } from '../requestHeaders.js'
 import { CompatEndpointSchema, type CompatEndpointSettings } from '../../../platform/settings/compatProvider.js'
 import type { CompatLivenessReading } from './compatChatClient.js'
@@ -107,8 +107,7 @@ export async function resolveLlamacppTotalSlots(
     timer.unref?.()
     try {
       const root = compatServerBase(endpoint.baseUrl).replace(/\/v1$/, '')
-      const response = await (opts.fetchImpl ?? getApiFetch())(`${root}${llamacppPropsPath(opts.model)}`, {
-        ...getProxyFetchOptions(),
+      const response = await (opts.fetchImpl ?? localFetch)(`${root}${llamacppPropsPath(opts.model)}`, {
         method: 'GET',
         headers: {
           ...endpoint.headers,
@@ -171,8 +170,7 @@ export async function readSelfHostedLiveness(
     const timer = startTimeout(() => controller.abort(), LLAMACPP_SLOT_PROBE_MS)
     timer.unref?.()
     try {
-      const response = await (opts.fetchImpl ?? getApiFetch())(url, {
-        ...getProxyFetchOptions(),
+      const response = await (opts.fetchImpl ?? localFetch)(url, {
         method: 'GET',
         headers: {
           ...endpoint.headers,
@@ -283,8 +281,7 @@ export async function inspectCompatServer(endpoint: CompatEndpointSettings & { b
   const timer = startTimeout(() => controller.abort(), 15_000)
   timer.unref?.()
   const request = async (url: string, body?: unknown): Promise<unknown> => {
-    const response = await (opts.fetchImpl ?? getApiFetch())(url, {
-      ...getProxyFetchOptions(),
+    const response = await (opts.fetchImpl ?? localFetch)(url, {
       method: body === undefined ? 'GET' : 'POST',
       headers: { ...endpoint.headers, accept: 'application/json', 'user-agent': getUserAgent(), ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(opts.key ? { authorization: `Bearer ${opts.key}` } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal, redirect: 'error',

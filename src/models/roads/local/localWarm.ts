@@ -9,7 +9,7 @@ import { resolveWireRequestedEffort } from '../../effort/effort.js'
 import type { CacheSafeParams } from '../../../crew/agents/forkedAgent.js'
 import { getUserAgent } from '../requestHeaders.js'
 import { getEngineModel, getPublicModelDisplayName } from '../../catalogue/engineModel.js'
-import { getApiFetch } from '../../../platform/network/proxy.js'
+import { localFetch } from './localFetch.js'
 import { asSystemPrompt } from '../../../engine/system-prompt/systemPromptType.js'
 import { rosterOwnerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
@@ -369,7 +369,7 @@ function startClock(record: LocalModelRecord): void {
 }
 
 async function probe(record: LocalModelRecord, path: string, init?: { method?: 'GET' | 'POST'; body?: unknown; timeoutMs?: number }): Promise<unknown> {
-  const fetchImpl = state.io.fetchImpl ?? getApiFetch()
+  const fetchImpl = state.io.fetchImpl ?? localFetch
   const key = resolveLocalApiKey()
   const response = await fetchWithProviderDeadline(fetchImpl, 'local', init?.timeoutMs ?? state.io.probeTimeoutMs ?? LOCAL_PROBE_TIMEOUT_MS, `${serverRootOf(record)}${path}`, {
     method: init?.method ?? 'GET',

@@ -41,7 +41,6 @@ const FAULT_WORDS: Record<CopyeditFault, string> = {
   length: 'too short or too long',
   praise: 'a praise word the draft does not use',
   we: '"we", "us" or "our" where the draft has none',
-  voice: 'five words in a row from the voice examples',
   script: 'another alphabet',
   unchanged: 'the draft handed back unchanged or nearly so',
   echo: 'the instruction or an example handed back',

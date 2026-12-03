@@ -96,6 +96,7 @@ const {
   clearProxyCache,
   getMTLSAgent,
   clearMTLSCache,
+  localFetchOptions,
 } = mod
 
 const fetchText = async (url, init) => {
@@ -247,23 +248,24 @@ section('§5 NO_PROXY bypass: a bypassed host does NOT traverse the fixture')
 }
 
 
-section('§6 a loopback target never goes to a proxy that is not itself on loopback; everything else as before')
+section('§6 behind a proxy on another host: a fetch, a WebSocket and axios to loopback follow it as in 1.1.2; the local roads\' options go direct')
 {
   const elsewhere = 'http://proxy-elsewhere.invalid:3128'
+  const reached = async (url, options) => {
+    try {
+      return await fetchText(url, options)
+    } catch (err) {
+      return `rejected: ${err?.cause?.code ?? err?.code ?? err?.message}`
+    }
+  }
   clearProxyEnv()
   process.env.HTTPS_PROXY = elsewhere
   process.env.HTTP_PROXY = elsewhere
   clearProxyCache()
-  let direct
-  try {
-    direct = await fetchText(`${targetUrl}/loopback-direct`, { dispatcher: getProxyFetchOptions().dispatcher })
-  } catch (err) {
-    direct = `rejected: ${err?.cause?.code ?? err?.code ?? err?.message}`
-  }
-  check('with the proxy on another host and no NO_PROXY, a fetch to 127.0.0.1 reaches its target direct', direct === 'ok:/loopback-direct', direct)
+  const plain = await reached(`${targetUrl}/loopback-plain`, { dispatcher: getProxyFetchOptions().dispatcher })
+  check('a plain fetch to 127.0.0.1 follows the proxy, as in 1.1.2: it fails at the proxy that cannot be reached', plain !== 'ok:/loopback-plain', plain)
   const loopbacks = ['ws://localhost:1/x', 'ws://127.0.0.1:1/x', 'ws://[::1]:1/x']
-  check('the WebSocket chooser hands no proxy for localhost, 127.0.0.1 or [::1]', loopbacks.every(url => getWebSocketProxyUrl(url) === undefined), JSON.stringify(loopbacks.map(url => getWebSocketProxyUrl(url) ?? null)))
-  check('…and still hands it for a host that is not loopback', getWebSocketProxyUrl('wss://example.invalid/x') === elsewhere, String(getWebSocketProxyUrl('wss://example.invalid/x')))
+  check('the WebSocket chooser hands the proxy for localhost, 127.0.0.1 and [::1], as in 1.1.2', loopbacks.every(url => getWebSocketProxyUrl(url) === elsewhere), JSON.stringify(loopbacks.map(url => getWebSocketProxyUrl(url) ?? null)))
   configureGlobalAgents()
   let viaAxios
   try {
@@ -271,15 +273,21 @@ section('§6 a loopback target never goes to a proxy that is not itself on loopb
   } catch (err) {
     viaAxios = `rejected: ${err?.code ?? err?.message}`
   }
-  check('axios to 127.0.0.1 reaches its target direct too', viaAxios === 'ok:/loopback-axios', String(viaAxios))
+  check('axios to 127.0.0.1 follows the proxy too, as in 1.1.2', viaAxios !== 'ok:/loopback-axios', String(viaAxios))
+  const local = await reached(`${targetUrl}/loopback-local`, localFetchOptions(`${targetUrl}/loopback-local`))
+  check('the local roads\' options for 127.0.0.1 go direct and reach the target', local === 'ok:/loopback-local', local)
+  const anyLoopback = ['http://localhost:1/x', 'http://127.0.0.2:1/x', 'http://[::1]:1/x'].map(url => localFetchOptions(url).dispatcher)
+  check('…and so do their options for localhost, any 127.x address and [::1]: the direct agent, not the proxy\'s', anyLoopback.every(dispatcher => dispatcher === getApiDispatcher()), String(anyLoopback.map(dispatcher => dispatcher === getProxyAgent(elsewhere) ? 'proxy' : dispatcher === getApiDispatcher() ? 'direct' : 'other')))
+  check('their options for a host that is not loopback still carry the proxy', localFetchOptions('http://away.invalid/x').dispatcher === getProxyAgent(elsewhere))
+  configureGlobalAgents()
   clearProxyEnv()
   process.env.HTTPS_PROXY = proxyUrl
   process.env.HTTP_PROXY = proxyUrl
   clearProxyCache()
   configureGlobalAgents()
   let before = seen.length
-  const kept = await fetchText(`${targetUrl}/loopback-proxy`, { dispatcher: getProxyFetchOptions().dispatcher })
-  check('a proxy that is itself on loopback still sees a request to 127.0.0.1, as before', kept === 'ok:/loopback-proxy' && seen.length > before && getWebSocketProxyUrl('ws://127.0.0.1:1/x') === proxyUrl, JSON.stringify(seen.slice(before)))
+  const kept = await reached(`${targetUrl}/loopback-proxy`, localFetchOptions(`${targetUrl}/loopback-proxy`))
+  check('a proxy that is itself on loopback still sees the local roads\' request to 127.0.0.1, as before', kept === 'ok:/loopback-proxy' && seen.length > before, JSON.stringify(seen.slice(before)))
   const sawAway = from => seen.slice(from).some(entry => (entry.kind === 'connect' && entry.target.startsWith('away.invalid')) || (entry.kind === 'request' && entry.url.includes('away.invalid')))
   const tryAway = async () => {
     try {

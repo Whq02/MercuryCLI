@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
-import { getApiFetch } from '../../platform/network/proxy.js'
+import { localFetch } from './local/localFetch.js'
 import { getUserAgent } from './requestHeaders.js'
 import { fetchWithProviderDeadline } from './fetchDeadline.js'
 import { resolveLocalApiKey } from './local/localAccounts.js'
@@ -274,7 +274,7 @@ export interface LocalProbeIo {
 }
 
 async function probeAnswer(url: string, io: LocalProbeIo): Promise<{ status: number; body: unknown } | null> {
-  const fetchImpl = io.fetchImpl ?? getApiFetch()
+  const fetchImpl = io.fetchImpl ?? localFetch
   const key = resolveLocalApiKey(io.env ?? hostEnv())
   try {
     const response = await fetchWithProviderDeadline(fetchImpl, 'local', io.timeoutMs ?? LOCAL_LIVENESS_PROBE_TIMEOUT_MS, url, {

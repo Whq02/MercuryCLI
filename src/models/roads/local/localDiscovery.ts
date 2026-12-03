@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
-import { getApiFetch } from '../../../platform/network/proxy.js'
+import { localFetch } from './localFetch.js'
 import { getUserAgent } from '../requestHeaders.js'
 import type { LocalServerKind } from '../openaicompat/compatWire.js'
 import { kvGeometryOf, type KvGeometry } from '../../local-server/localServerMemory.js'
@@ -163,7 +163,7 @@ async function probeJson(
   io: LocalDiscoveryIo,
   init?: { method?: 'GET' | 'POST'; body?: unknown; timeoutMs?: number },
 ): Promise<unknown | undefined> {
-  const fetchImpl = io.fetchImpl ?? getApiFetch()
+  const fetchImpl = io.fetchImpl ?? localFetch
   const timeoutMs = init?.timeoutMs ?? io.timeoutMs ?? LOCAL_PROBE_TIMEOUT_MS
   const key = resolveLocalApiKeyFor(probeRoot(url), io.env ?? hostEnv())
   try {
@@ -384,7 +384,7 @@ export interface TensorFoldAnswer {
 }
 
 export async function fetchTensorFold(url: string, io: LocalDiscoveryIo, key?: string): Promise<TensorFoldAnswer | undefined> {
-  const fetchImpl = io.fetchImpl ?? getApiFetch()
+  const fetchImpl = io.fetchImpl ?? localFetch
   const timeoutMs = io.timeoutMs ?? LOCAL_PROBE_TIMEOUT_MS
   try {
     const response = await fetchWithProviderDeadline(fetchImpl, 'local', timeoutMs, url, {
@@ -613,7 +613,7 @@ export async function discoverLocalServers(io: LocalDiscoveryIo = {}): Promise<L
   const results = await Promise.all(targets.map(async target => {
     if (target.kind !== 'llamacpp' || target.root !== 'http://127.0.0.1:8080' || flagEnv('MERCURY_LOCAL_PROBE_TARGETS', env)?.trim()) return probeTarget(target, io).catch(passedOverAs(undefined))
     let answered = false
-    const fetchImpl = io.fetchImpl ?? getApiFetch()
+    const fetchImpl = io.fetchImpl ?? localFetch
     const first = await probeLlamaCpp(target.root, { ...io, fetchImpl: (async (...args: Parameters<typeof fetch>) => {
       const response = await fetchImpl(...args)
       answered = true

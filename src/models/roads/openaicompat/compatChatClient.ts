@@ -1,4 +1,5 @@
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
+import { localFetchOptions } from '../local/localFetch.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { sendWithCacheField } from '../cacheFieldRetry.js'
 import { wrapFetchWithWireDump } from '../../../engine/requests/dumpPrompts.js'
@@ -886,7 +887,7 @@ function watchFirstByte(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 'lo
 function sendCompatRequest(options: CompatStreamOptions, request: CompatChatRequest, controller: AbortController): Promise<Response> {
   const sent = options.fetchImpl ?? wrapFetchWithWireDump(getApiFetch(), 'compat')
   const fetchImpl = options.wrapFetch?.(sent) ?? sent
-  const proxyOptions = options.fetchImpl ? {} : getProxyFetchOptions()
+  const proxyOptions = options.fetchImpl ? {} : options.local !== undefined ? localFetchOptions(options.url) : getProxyFetchOptions()
   const { extra, ...asked } = request
   const core = typeof asked.tool_choice === 'object' ? { ...asked, tool_choice: chatNamedToolChoice(asked.tool_choice.named, asked.tool_choice.allowedTools) } : asked
   return sendWithCacheField({ body: { ...core, ...(extra ?? {}), stream: true }, url: options.url, field: 'prompt_cache_key' }, body => fetchImpl(options.url, {
