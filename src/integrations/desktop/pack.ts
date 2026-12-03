@@ -29,13 +29,13 @@ export function desktopPackTreeDigest(dir: string): { fileCount: number; treeDig
   return voicePackTreeDigest(dir)
 }
 
-export interface DesktopPackCrate {
+interface DesktopPackCrate {
   name: string
   version: string
   license: string
 }
 
-export interface DesktopPackManifest {
+interface DesktopPackManifest {
   name: typeof DESKTOP_PACK_NAME
   version: string
   platform: string
