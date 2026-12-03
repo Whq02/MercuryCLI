@@ -56,7 +56,7 @@ function runRootBase(inherited, ownHome) {
   return ''
 }
 function sweepOwnRoot(outside) {
-  if (process.env.TMPDIR === ownRoot) process.env.TMPDIR = outside
+  for (const name of ['TMPDIR', 'TEMP', 'TMP']) if (process.env[name] === ownRoot) process.env[name] = outside
   const held = [...kept].filter(folder => folder === ownRoot || folder.startsWith(ownRoot + path.sep))
   if (held.length === 0) return removeScratchFolder(ownRoot)
   for (const name of fs.readdirSync(ownRoot)) {
@@ -149,6 +149,8 @@ function installProofScratch(options = {}) {
         ownRoot = sync(path.join(inherited, RUN_ROOT_PREFIX))
         noteScratchBirth(ownRoot)
         process.env.MERCURY_TMPDIR = ownRoot
+        process.env.TEMP = ownRoot
+        process.env.TMP = ownRoot
       } catch {
         ownRoot = ''
       }
