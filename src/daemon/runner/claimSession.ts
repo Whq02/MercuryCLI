@@ -9,7 +9,7 @@ import { isEffortLevel } from '../../models/effort/effort.js'
 import { dropCredentialMemos } from '../../models/sign-in/lifecycle/oauthLifecycle.js'
 import { primeOpenaiCatalogue } from '../../models/roads/openai/openaiCatalogue.js'
 import { openaiCatalogueFromWire } from '../../engine/connector/seatWire.js'
-import { resolveHeadlessModel, resolveRecordedModel, bootModelRefusalLine, saveSessionModelChoice } from './model.js'
+import { resolveHeadlessModel, resolveRecordedModel, bootModelRefusalLine, saveSessionModelChoice, recordedModelUnusableWords } from './model.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { consumeSessionHomePin } from '../../sessions/transcripts/sessionHomePin.js'
 import { join, dirname } from 'node:path'
@@ -27,7 +27,7 @@ import { clearSystemPromptSections } from '../../engine/system-prompt/systemProm
 import { loadConversationForResume } from '../../sessions/resume/conversationRecovery.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { restoreConversationModel, restoreSessionStateFromListing } from '../../sessions/resume/sessionRestore.js'
-import { parseUserSpecifiedModel, getEngineModel } from '../../models/catalogue/engineModel.js'
+import { parseUserSpecifiedModel } from '../../models/catalogue/engineModel.js'
 import { noticeRow } from '../../engine/rows/project.js'
 import type { SessionId } from '../../sessions/transcripts/ids.js'
 import { resetSessionFilePointer, restoreSessionMetadata } from '../../sessions/transcripts/sessionStorage.js'
@@ -111,7 +111,7 @@ export async function claimSession(params: ParamsOf<typeof SESSION_VERBS.claim.r
                 claimedModel = parseUserSpecifiedModel(recorded)
                 recordedModelRefusal = bootModelRefusalLine(claimedModel, errorMessage(error))
               } else {
-                enqueueRow(noticeRow(liveScope(), 'warning', `The resumed session's model '${recorded}' is not usable (${errorMessage(error)}) — this run uses ${getEngineModel()} instead.`))
+                enqueueRow(noticeRow(liveScope(), 'warning', recordedModelUnusableWords(recorded, errorMessage(error))))
               }
             }
           }

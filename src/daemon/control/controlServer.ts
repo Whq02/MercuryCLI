@@ -694,10 +694,11 @@ async function routeControlRequest(
         const { validateWorkerModelChoice } = await import('../../screen/concourse-model/workerModels.js')
         const validated = await validateWorkerModelChoice(model.trim(), 'session')
         if (!validated.ok) {
+          const { modelRefusalWords } = await import('../concourse-workers/admitModel.js')
           return answer(sock, {
             ok: false,
             code: 'EUNKNOWN',
-            error: `model refused (${validated.reason})${validated.action !== undefined ? ` · ${validated.action}` : ''}${validated.detail !== undefined ? ` — ${validated.detail}` : ''} (got ${JSON.stringify(model)})`,
+            error: `${await modelRefusalWords(validated)} (got ${JSON.stringify(model)})`,
           })
         }
         seatModel = validated.entry.modelId

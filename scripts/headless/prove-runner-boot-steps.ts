@@ -442,9 +442,11 @@ section('§5 the rows the boot sources: the fold, the mission, the samples, and 
     `${String(wire.live.bootModel)} · ${String(wire.live.bootModelRefusal)}`,
   )
   const other = await restored('some-retired-model', refusing, { wire: false, options: { resume: 'the-session' } })
+  const fallback = getEngineModel()
+  const { isChooseAModel } = await import('../../src/models/facts/chooseAModel.ts')
   check(
-    'the retention site skips a recorded model of another kind that the resolver refuses and enqueues the notice naming the fallback',
-    other.result !== BOOT_ENDS && other.result !== UNSETTLED && other.rows.length === 1 && other.rows[0]!.type === 'notice' && other.rows[0]!.level === 'warning' && other.rows[0]!.text === `The resumed session's model 'some-retired-model' is not usable (no endpoint is configured) — this run uses ${getEngineModel()} instead.` && other.live.bootModel === undefined && other.override === undefined && said('gracefulShutdownSync').length === 0,
+    'the retention site skips a recorded model of another kind that the resolver refuses and enqueues the notice naming the fallback, or saying that no default model is set when the run has none',
+    other.result !== BOOT_ENDS && other.result !== UNSETTLED && other.rows.length === 1 && other.rows[0]!.type === 'notice' && other.rows[0]!.level === 'warning' && other.rows[0]!.text === (isChooseAModel(fallback) ? "The resumed session's model 'some-retired-model' is not usable (no endpoint is configured), and no default model is set; name one with --model." : `The resumed session's model 'some-retired-model' is not usable (no endpoint is configured) — this run uses ${fallback} instead.`) && other.live.bootModel === undefined && other.override === undefined && said('gracefulShutdownSync').length === 0,
     j(other.rows),
   )
   const taken = await restored('the-recorded-model', async () => 'the-resolved-model', { wire: false, options: { resume: 'the-session' } })
