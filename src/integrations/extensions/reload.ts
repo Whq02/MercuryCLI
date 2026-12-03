@@ -3,6 +3,7 @@ import { clearCommandMemoizationCaches } from '../../commands/catalogue/commands
 import { reinitializeLspServerManager } from '../lsp/serverManagerLifecycle.js'
 import { invalidateKeybindingsCache } from '../../screen/keys/loadUserBindings.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
+import { sameMembers } from '../../platform/primitives/array.js'
 import { computeActiveSet, hasActiveSet, publishActiveSet, type ActiveSet } from './active.js'
 import { settleFirstLoad } from './install.js'
 import { clearExtensionAgentCache } from './load/agents.js'
@@ -43,12 +44,16 @@ function reloadLine(counts: ReloadCounts): string {
 
 let reloading: Promise<ReloadResult> | null = null
 
+function languageServerEntries(): string[] {
+  return Object.entries(getExtensionLspServers()).map(entry => JSON.stringify(entry))
+}
+
 export async function reloadExtensions(options: { cwd?: string; set?: ActiveSet; onServersChanged?: () => void } = {}): Promise<ReloadResult> {
   if (reloading) return reloading
   reloading = (async () => {
     try {
       const set = options.set ?? computeActiveSet({ cwd: options.cwd })
-      const languageBefore = hasActiveSet() ? JSON.stringify(getExtensionLspServers()) : null
+      const languageBefore = hasActiveSet() ? languageServerEntries() : null
       publishActiveSet(set)
       clearExtensionCommandCaches()
       clearCommandMemoizationCaches()
@@ -62,7 +67,7 @@ export async function reloadExtensions(options: { cwd?: string; set?: ActiveSet;
       options.onServersChanged?.()
       clearExtensionLspServerCache()
       const language = getExtensionLspServers()
-      if (JSON.stringify(language) !== languageBefore) void reinitializeLspServerManager()
+      if (languageBefore === null || !sameMembers(languageServerEntries(), languageBefore)) void reinitializeLspServerManager()
       invalidateKeybindingsCache()
       const snapshot: ActiveSnapshot = new Map()
       for (const entry of activeEntries(set.roster.entries)) snapshot.set(entry.id, { version: entry.version, contributionsHash: entry.contributionsHash ?? '' })

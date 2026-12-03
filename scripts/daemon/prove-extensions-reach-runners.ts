@@ -287,7 +287,88 @@ try {
   await fixture.close()
 }
 
-section('§6 a reload that fails after the set is published says what is true of it (in process, a loader made to throw once)')
+const inProcessPorts = (told: string[]) => ({
+  enqueueRow: (row: { text?: string }) => told.push(row.text ?? ''),
+  liveScope: () => ({ session_id: 'in-process' }),
+  live: { activeCommands: [] },
+  serializeMcpChange: (change: () => Promise<unknown>) => change(),
+  setAppState: () => undefined,
+  getAppState: () => ({ mcp: { clients: [] } }),
+  elicitationRegistered: new Set<string>(),
+  permittedMcpConfig: async () => undefined,
+  applyReconnectedClient: async () => undefined,
+  registerPerTurnHandlers: () => undefined,
+  resolveServerConfigFromAllSources: () => undefined,
+})
+
+section('§6 a reload that changed nothing but the order of the extensions clears no roster latch and restarts no language server (in process)')
+{
+  const reorder = join(scratch, 'reorder')
+  for (const name of ['zebra', 'aardvark']) {
+    mkdirSync(join(reorder, name), { recursive: true })
+    writeFileSync(join(reorder, name, '.bundled-defaults.json'), JSON.stringify({ defaultOn: false }))
+    writeFileSync(
+      join(reorder, name, 'mercury-extension.json'),
+      JSON.stringify({
+        name,
+        version: '1.0.0',
+        description: `${name}: a server and a language server, for the reorder rows`,
+        contributes: {
+          servers: { s: { type: 'stdio', command: process.execPath, args: ['--version'] } },
+          language: { l: { command: process.execPath, args: ['--version'], extensionToLanguage: { [`.${name}`]: name } } },
+        },
+      }),
+    )
+  }
+  process.env.MERCURY_EXTENSIONS_BUNDLED_FIXTURE = reorder
+  const { enableConfigs } = await import(join(REPO, 'src/platform/config/globalConfig.ts'))
+  enableConfigs()
+  const { setSwitch } = await import(join(REPO, 'src/integrations/extensions/install.ts'))
+  const { reloadSessionExtensions } = (await import(join(REPO, 'src/daemon/runner/mcpArms.ts'))) as { reloadSessionExtensions: (ports: never) => Promise<void> }
+  const { planToolPayload, toolRosterLatchFor } = await import(join(REPO, 'src/models/roads/toolEconomy.ts'))
+  const { processMainOwner } = await import(join(REPO, 'src/engine/run-owner/resolveOwner.ts'))
+  const { getEmptyToolPermissionContext } = await import(join(REPO, 'src/tools/kit/tool.ts'))
+  const languageServers = await import(join(REPO, 'src/integrations/lsp/serverManagerLifecycle.ts'))
+  const told: string[] = []
+  const ports = inProcessPorts(told)
+  const owner = String(processMainOwner())
+  const model = 'claude-opus-4-8'
+  const latched = (): boolean => toolRosterLatchFor(owner, [], model) !== undefined
+  setSwitch('zebra@mercury', true)
+  await reloadSessionExtensions(ports as never)
+  setSwitch('aardvark@mercury', true)
+  await reloadSessionExtensions(ports as never)
+  await planToolPayload({ model, tools: [], messages: [], getToolPermissionContext: async () => getEmptyToolPermissionContext(), agents: [], source: 'prove', latchKey: owner })
+  languageServers.initializeLspServerManager()
+  await languageServers.waitForInitialization()
+  const manager = languageServers.getLspServerManager()
+  const latchedBefore = latched()
+  await reloadSessionExtensions(ports as never)
+  check(
+    'after aardvark is switched on, sorting it after zebra in that set and before it from then on, the next reload leaves the roster latch standing',
+    latchedBefore && latched(),
+    JSON.stringify({ latchedBefore, latchedAfter: latched(), told }),
+    'reloadSessionExtensions in src/daemon/runner/mcpArms.ts compares the base tools and the extension servers before and after as sets (sameMembers in src/platform/primitives/array.ts)',
+  )
+  check(
+    'and leaves the language servers running',
+    manager !== undefined && languageServers.getLspServerManager() === manager,
+    manager === undefined ? 'the language server manager did not start' : 'the manager was started again',
+    'reloadExtensions in src/integrations/extensions/reload.ts compares the extension language servers before and after as sets (languageServerEntries and sameMembers)',
+  )
+  setSwitch('aardvark@mercury', false)
+  await reloadSessionExtensions(ports as never)
+  check(
+    'a reload that switches one of them off still clears the latch and restarts the language servers',
+    !latched() && languageServers.getLspServerManager() !== manager,
+    JSON.stringify({ latched: latched(), sameManager: languageServers.getLspServerManager() === manager }),
+    'a reload whose servers or language servers changed must still clear the latches (declareRosterChange in reloadSessionExtensions, src/daemon/runner/mcpArms.ts) and restart them (reinitializeLspServerManager in reloadExtensions, src/integrations/extensions/reload.ts)',
+  )
+  await languageServers.shutdownLspServerManager()
+  delete process.env.MERCURY_EXTENSIONS_BUNDLED_FIXTURE
+}
+
+section('§7 a reload that fails after the set is published says what is true of it (in process, a loader made to throw once)')
 {
   const hooksPath = join(REPO, 'src/integrations/extensions/load/hooks.ts')
   const realHooks = (await import(hooksPath)) as { loadExtensionHooks: () => unknown }
@@ -303,19 +384,7 @@ section('§6 a reload that fails after the set is published says what is true of
   }))
   const { reloadSessionExtensions } = (await import(join(REPO, 'src/daemon/runner/mcpArms.ts'))) as { reloadSessionExtensions: (ports: never) => Promise<void> }
   const told: string[] = []
-  const ports = {
-    enqueueRow: (row: { text?: string }) => told.push(row.text ?? ''),
-    liveScope: () => ({ session_id: 'in-process' }),
-    live: { activeCommands: [] },
-    serializeMcpChange: (change: () => Promise<unknown>) => change(),
-    setAppState: () => undefined,
-    getAppState: () => ({ mcp: { clients: [] } }),
-    elicitationRegistered: new Set<string>(),
-    permittedMcpConfig: async () => undefined,
-    applyReconnectedClient: async () => undefined,
-    registerPerTurnHandlers: () => undefined,
-    resolveServerConfigFromAllSources: () => undefined,
-  }
+  const ports = inProcessPorts(told)
   throwOnce = true
   await reloadSessionExtensions(ports as never)
   check(

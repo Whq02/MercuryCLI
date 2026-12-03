@@ -29,6 +29,7 @@ import { computeActiveSet, type ActiveSet } from '../../integrations/extensions/
 import { reloadExtensions } from '../../integrations/extensions/reload.js'
 import { getExtensionMcpServers } from '../../integrations/extensions/load/servers.js'
 import { resetSettingsCache } from '../../platform/settings/settingsCache.js'
+import { sameMembers } from '../../platform/primitives/array.js'
 
 export async function mcpAction(params: ParamsOf<typeof SESSION_VERBS.mcpAction.runner.name>, signal: AbortSignal, ports: RunnerPorts): Promise<ResultOf<typeof SESSION_VERBS.mcpAction.runner.name>> {
   const { enqueueRow, liveScope, mcpSignIns, permittedMcpConfig, reconnectLiveMcp, serializeMcpChange } = ports
@@ -161,7 +162,7 @@ export function reloadSessionExtensions(ports: RunnerPorts): Promise<void> {
   const { enqueueRow, live, liveScope, serializeMcpChange, setAppState } = ports
   return serializeMcpChange(async () => {
     const serversBefore = Object.keys(getExtensionMcpServers())
-    const toolsBefore = getAllBaseTools().map(tool => tool.name).join('\n')
+    const toolsBefore = getAllBaseTools().map(tool => tool.name)
     resetSettingsCache()
     let set: ActiveSet
     try {
@@ -174,7 +175,7 @@ export function reloadSessionExtensions(ports: RunnerPorts): Promise<void> {
       enqueueRow(noticeRow(liveScope(), 'warning', extensionsPartWords(error)))
     })
     const serversAfter = Object.keys(getExtensionMcpServers())
-    if (getAllBaseTools().map(tool => tool.name).join('\n') !== toolsBefore || serversAfter.join('\n') !== serversBefore.join('\n')) {
+    if (!sameMembers(getAllBaseTools().map(tool => tool.name), toolsBefore) || !sameMembers(serversAfter, serversBefore)) {
       declareRosterChange(String(processMainOwner()), 'an extension was switched on or off in this session')
     }
     await dialMcpServers(ports, {
