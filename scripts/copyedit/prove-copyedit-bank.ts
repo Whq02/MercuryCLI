@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { proofHome } from '../lib/hermetic.ts'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { oneSentence, reporter } from './fixtures/world.ts'
 
@@ -79,6 +79,21 @@ check('picking it refuses and downloads nothing', refused.ok === false && refuse
 check('the refusal is one sentence that says what to do', oneSentence(refused.words ?? '') && /move|remove/i.test(refused.words ?? ''), refused.words)
 check('it names the file', (refused.words ?? '').includes(join('fixture--light', 'gguf', 'light-c.gguf')), refused.words)
 check('it is not ready after', (spoiled[3] as Place).state !== 'ready', JSON.stringify(spoiled[3]))
+
+section('a Bank folder of this machine that cannot be read is passed over')
+const shut = join(proofHome, 'home-with-a-shut-folder')
+mkdirSync(join(shut, 'mercury-model-bank'), { recursive: true })
+mkdirSync(join(shut, 'models'), { recursive: true })
+chmodSync(join(shut, 'models'), 0)
+let passedBy: unknown[] = []
+try {
+  passedBy = inProfile('profile-9', [{ op: 'place', row: 'a' }, { op: 'where', row: 'a' }, { op: 'install', row: 'a' }, { op: 'where', row: 'a' }], shut)
+} catch (error) {
+  passedBy = [String(error)]
+} finally {
+  chmodSync(join(shut, 'models'), 0o755)
+}
+check('the file in the Bank is still found beside a folder that cannot be read', (passedBy[1] as Place | undefined)?.state === 'unchecked' && (passedBy[3] as Place | undefined)?.state === 'ready', JSON.stringify(passedBy).slice(0, 600))
 
 section('a download of this public repository sends no Hugging Face token')
 const tokenless = inProfile('profile-8', [{ op: 'install', row: 'e' }], join(proofHome, 'home-with-a-token'), { HF_TOKEN: 'hf_proof_token_not_real' })[0] as Installed

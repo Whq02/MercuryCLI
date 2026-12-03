@@ -275,6 +275,19 @@ section('the Bank\'s drive is not connected: the question before a download says
   m.unmount()
 }
 
+section('the panel shows an error it meets while reading, and Escape closes it')
+{
+  const w = world({})
+  const m = await mountOffscreen(shell(120, 40, h(CopyeditPanel as never, { onDone: (words?: string) => { w.closed.push(words) }, io: { facts: async () => { throw new Error('EACCES: permission denied, stat /Volumes/Shut/mercury-model-bank') } } } as never)), 120, 40)
+  await waitFor(() => m.lines().some(line => line.includes('Mercury · copyedit')), 10_000).catch(() => undefined)
+  await settle(200)
+  const shown = flat(m.lines()).replace(/\n/g, ' ')
+  check('the frame says what went wrong and what to do', shown.includes('Mercury · copyedit') && shown.includes('EACCES: permission denied, stat /Volumes/Shut/mercury-model-bank') && /\/copyedit/.test(shown), shown.slice(0, 600))
+  await press(m, KEY.esc)
+  check('Escape closes it', w.closed.length === 1, JSON.stringify(w.closed))
+  m.unmount()
+}
+
 section('opening the panel stops an engine a killed Mercury left behind')
 {
   const { getCwd } = await import('../../src/platform/files/cwd.ts')

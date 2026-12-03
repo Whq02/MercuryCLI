@@ -113,6 +113,37 @@ section('an engine whose owner is gone is stopped at the next start, and one who
   for (const pid of [orphan, owned, other]) await endProcess(pid)
 }
 
+section('a stop waits its turn behind a call: Copyedit off while the engine loads strands nothing')
+{
+  const scripted = scriptedHost(proofHome, 'off-while-loading', [CLEAN])
+  session.__pinCopyeditForTest({ rows: [row], host: { ...scripted.io, bank, machine: MAC_48, availableMemory: async () => { await pause(600); return 64 * 1024 ** 3 } }, idleMs: 600_000 })
+  session.turnCopyeditOn(row.id)
+  const call = dispatch(CopyeditTool, { text: DRAFT })
+  await pause(150)
+  const off = session.turnCopyeditOff()
+  const result = await call
+  await off
+  const pid = scripted.captured().find(entry => entry.pid !== undefined)?.pid
+  check('the call that was loading finishes', !result.refused && result.told.includes(CLEAN), result.told)
+  check('then the engine is stopped, not left running untracked', pid !== undefined && (await goneWithin(pid, 3000)), String(pid))
+  await endProcess(pid)
+}
+
+section('an idle stop waits its turn: a call that comes while the engine is stopping gets a fresh engine')
+{
+  const scripted = scriptedHost(proofHome, 'idle-then-call', [CLEAN], ['--slow-stop', '900'])
+  session.__pinCopyeditForTest({ rows: [row], host: { ...scripted.io, bank, machine: MAC_48 }, idleMs: 100 })
+  session.turnCopyeditOn(row.id)
+  const first = await dispatch(CopyeditTool, { text: DRAFT })
+  await pause(300)
+  const second = await dispatch(CopyeditTool, { text: DRAFT })
+  const starts = scripted.captured().filter(entry => entry.started).length
+  check('the first call answers', !first.refused && first.told.includes(CLEAN), first.told)
+  check('the second call answers on a second engine', !second.refused && second.told.includes(CLEAN) && starts === 2, `${second.told} · starts ${starts}`)
+  await session.closeCopyeditEngine()
+  for (const entry of scripted.captured()) if (entry.pid !== undefined) await endProcess(entry.pid)
+}
+
 section('a session id in upper case still starts the engine')
 {
   switchSession(asSessionId('5F2A9C1E-1B2C-4D3E-8F90-ABCDEF012345'))

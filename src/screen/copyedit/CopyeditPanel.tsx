@@ -27,7 +27,7 @@ import { useElevatedSurface } from '../widgets/useElevatedSurface.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import { useOpenEventGate } from '../widgets/useOpenEventGate.js'
 import { readCopyeditFacts, type CopyeditFacts } from './copyeditFacts.js'
-import { COPYEDIT_WORDS as W, copyeditAdvice, copyeditAskWords, copyeditCard, copyeditCells, copyeditLabelWidth, copyeditLanding, copyeditMachineWords, copyeditStateWords } from './copyeditRows.js'
+import { COPYEDIT_WORDS as W, copyeditAdvice, copyeditAskWords, copyeditReadFailure, copyeditCard, copyeditCells, copyeditLabelWidth, copyeditLanding, copyeditMachineWords, copyeditStateWords } from './copyeditRows.js'
 
 interface CopyeditPanelIo {
   facts?: () => Promise<CopyeditFacts>
@@ -43,6 +43,7 @@ export function CopyeditPanel({ onDone, io = {} }: { onDone: (words?: string) =>
   const accent = useSessionAccent().accent
   const tokens = useMercuryTokens()
   const [facts, setFacts] = React.useState<CopyeditFacts | null>(null)
+  const [failure, setFailure] = React.useState<string | null>(null)
   const [cursor, setCursor] = React.useState<number | null>(null)
   const [ask, setAsk] = React.useState<string | null>(null)
   const [notice, setNotice] = React.useState<string | null>(null)
@@ -50,8 +51,12 @@ export function CopyeditPanel({ onDone, io = {} }: { onDone: (words?: string) =>
   const life = React.useRef<AbortController | null>(null)
   const alive = React.useRef(true)
   const read = async (): Promise<void> => {
-    const next = await (io.facts ?? readCopyeditFacts)()
-    if (alive.current) setFacts(next)
+    try {
+      const next = await (io.facts ?? readCopyeditFacts)()
+      if (alive.current) setFacts(next)
+    } catch (error) {
+      if (alive.current) setFailure(copyeditReadFailure(errorMessage(error)))
+    }
   }
   useLoad(() => {
     alive.current = true
@@ -139,8 +144,18 @@ export function CopyeditPanel({ onDone, io = {} }: { onDone: (words?: string) =>
     else if (action === 'last') move(stops - 1)
     else if (action === 'activate' && pastOpenEvent()) void activate(at)
   })
-  if (facts === null) return null
   const panelWidth = Math.min(popup?.width ?? slot.columns, panelWidthFor(slot.columns, MODEL_PICKER_PANEL))
+  if (facts === null) {
+    if (failure === null) return null
+    return (
+      <Box flexDirection="column" alignItems={modelPickerCentred() ? 'center' : 'flex-start'}>
+        <Box ref={surfaceRef} flexDirection="column" borderStyle="round" borderColor={tokens.borderStrong} paddingX={1} width={panelWidth} flexShrink={0}>
+          <ProductLockup view="copyedit" separator=" · " plain />
+          <Text color={tokens.info}>{failure}</Text>
+        </Box>
+      </Box>
+    )
+  }
   const inner = panelWidth - 4
   const compact = slot.rows < COMPACT_ROWS
   const labelWidth = copyeditLabelWidth(facts)
