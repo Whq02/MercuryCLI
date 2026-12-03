@@ -4,7 +4,8 @@ import { saveGlobalConfig } from '../../../platform/config/globalConfig.js'
 import { clearScopeIdentitySnapshot, forgetScopeIdentity } from '../../sign-in/account-ledger/accountIdentity.js'
 import { removeApiKeySync } from '../../sign-in/credentials/auth.js'
 import { dropCredentialMemos } from '../../sign-in/lifecycle/oauthLifecycle.js'
-import { noteCredentialChange } from '../../sign-in/account-ledger/signInLedger.js'
+import { noteCredentialChange, recordSignOut } from '../../sign-in/account-ledger/signInLedger.js'
+import { PROVIDER_CREDENTIAL_ENV_VARS } from '../../sign-in/credentials/credentialEnvSpellings.js'
 import { resetUserCache } from '../../../platform/environment/user.js'
 import { revokeOAuthToken } from '../../sign-in/oauth/client.js'
 import type { AccountSlot, SlotRemovalOwners, AccountSlotKind } from './shapes.js'
@@ -150,6 +151,7 @@ export function familiesRefusedIn(notes: readonly string[]): string[] | null {
 }
 
 function afterCredentialLeft(slot: AccountSlot): void {
+  recordSignOut([slot.family])
   forgetFamilyObservations(slot.family, slot.kind)
   try {
     const { clearCapHandoffForFamily } = require('../capFailover.js') as typeof import('../capFailover.js')
@@ -429,5 +431,6 @@ export function signOutEveryEngineCredential(owners: SlotRemovalOwners = {}): st
   ] as const) {
     forgetFamilyObservations(family, kind)
   }
+  recordSignOut(Object.keys(PROVIDER_CREDENTIAL_ENV_VARS))
   return refused
 }

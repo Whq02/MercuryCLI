@@ -21,6 +21,7 @@ interface SignInRecord {
 interface SignInLedgerFile {
   version: number
   signIns?: Record<string, unknown>
+  signOuts?: Record<string, unknown>
   [k: string]: unknown
 }
 
@@ -146,6 +147,27 @@ export function signInRecordRestorer(family: string, io?: SignInLedgerIo): () =>
       logForDebugging(`[accounts] the sign-in of ${name} that was refused could not be taken out of the sign-in ledger: ${errorMessage(error)}`, { level: 'warn' })
     }
   }
+}
+
+export function recordSignOut(families: readonly string[], io?: SignInLedgerIo): void {
+  const names = families.flatMap(family => normaliseFamily(family) ?? [])
+  if (names.length === 0) return
+  try {
+    const existing = readFile(io)
+    const kept = existing !== null && typeof existing.signOuts === 'object' && existing.signOuts !== null ? existing.signOuts : {}
+    const at = io?.now?.() ?? Date.now()
+    const signOuts: Record<string, unknown> = { ...kept, ...Object.fromEntries(names.map(name => [name, at])) }
+    durableAtomicPublishSync(ledgerPath(io), JSON.stringify({ ...(existing ?? {}), version: SIGN_IN_LEDGER_VERSION, signOuts }, null, 2) + '\n', { mode: 0o600 })
+    bumpEpoch()
+  } catch (error) {
+    logForDebugging(`[accounts] the sign-out of ${names.join(', ')} could not be recorded in the sign-in ledger, so an earlier /defaultprovider switch still stands: ${errorMessage(error)}`, { level: 'warn' })
+  }
+}
+
+export function signedOutAt(family: string, io?: SignInLedgerIo): number {
+  const name = normaliseFamily(family)
+  const at = name === undefined ? undefined : readFile(io)?.signOuts?.[name]
+  return typeof at === 'number' && Number.isFinite(at) ? at : 0
 }
 
 export function recordSignIn(family: string, kind: SignInKind, io?: SignInLedgerIo): boolean {
