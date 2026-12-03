@@ -31,6 +31,7 @@ const PROBE_WAIT_MS = 2000
 const UPSTREAM_BUILD_FLOOR = 1000
 const LONGEST_PART = 4
 const MOSTLY_NAMES = 0.8
+const KEEP_AS_WRITTEN = ' Keep it as written; do not rewrite it yourself.'
 const TRIES = 4
 const FAULT_WORDS: Record<CopyeditFault, string> = {
   missing: 'a name, number, link or code of the draft missing',
@@ -68,7 +69,7 @@ function failedTries(tries: readonly CopyeditFault[][]): string {
   const counts = new Map<CopyeditFault, number>()
   for (const faults of tries) for (const fault of faults) counts.set(fault, (counts.get(fault) ?? 0) + 1)
   const listed = [...counts].sort((a, b) => b[1] - a[1]).map(([fault, count]) => `${FAULT_WORDS[fault]} in ${count}`)
-  return `Copyedit returned this as written: none of its ${tries.length} tries passed every check (${listed.length > 1 ? `${listed.slice(0, -1).join(', ')} and ${listed.at(-1)}` : listed[0]}).`
+  return `Copyedit returned this as written: none of its ${tries.length} tries passed every check (${listed.length > 1 ? `${listed.slice(0, -1).join(', ')} and ${listed.at(-1)}` : listed[0]}).${KEEP_AS_WRITTEN}`
 }
 
 function freePort(): Promise<number> {
@@ -253,7 +254,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
   return {
     async rewrite({ text, signal, voice }): Promise<CopyeditReply> {
       const held = copyeditKeepNames(text)
-      if (held.share >= MOSTLY_NAMES) return { ok: true, text, asWritten: `Copyedit returned this as written: ${Math.round(held.share * 100)}% of it is names, links and code, which never go to its engine, so too little prose was left to rewrite.` }
+      if (held.share >= MOSTLY_NAMES) return { ok: true, text, asWritten: `Copyedit returned this as written: ${Math.round(held.share * 100)}% of it is names, links and code, which never go to its engine, so too little prose was left to rewrite.${KEEP_AS_WRITTEN}` }
       const parts = wordCount(held.text) <= row.recipe.partWords ? [{ text: held.text, gap: '' }] : proseParts(held.text, candidate => wordCount(candidate) <= row.recipe.partWords)
       const long = parts.find(part => wordCount(part.text) > row.recipe.partWords * LONGEST_PART)
       if (long !== undefined) return { ok: false, sentence: `One sentence of this piece runs to ${wordCount(long.text)} words, more than ${row.label} can take at once: break it up, then run Copyedit again.` }

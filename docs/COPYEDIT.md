@@ -101,8 +101,9 @@ piece of prose as `text`. It is told to:
 - correct anything that is off the way it would correct a user's draft, with
   the smallest change, keeping the engine's wording, and never rewrite it in
   its own voice;
-- tell you what the tool said when it answers with an error, and not rewrite
-  the prose itself.
+- tell you what the tool said when it answers with an error or returns the
+  piece as written, keep the piece as written, and not rewrite the prose
+  itself.
 
 The result is the engine's prose and, beside it, one line for the model to
 check. It lists the names, numbers and links the check read in the draft and

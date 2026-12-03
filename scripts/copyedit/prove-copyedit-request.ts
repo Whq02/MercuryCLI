@@ -157,7 +157,7 @@ section('a piece that is mostly names, links and code is returned as written, an
   for (const [label, piece, share] of [['the README\'s catalogue line', CATALOGUE, 85], ['the README\'s author line', AUTHOR, 84]] as const) {
     const answered = await call(piece)
     check(`${label} comes back unchanged`, answered.text === piece, answered.text)
-    check(`${label} carries one line that says why: ${share}% of it is names, links and code`, answered.check === `Copyedit returned this as written: ${share}% of it is names, links and code, which never go to its engine, so too little prose was left to rewrite.` && answered.told.endsWith(answered.check), answered.check)
+    check(`${label} carries one line that says why: ${share}% of it is names, links and code`, answered.check === `Copyedit returned this as written: ${share}% of it is names, links and code, which never go to its engine, so too little prose was left to rewrite. Keep it as written; do not rewrite it yourself.` && answered.told.endsWith(answered.check), answered.check)
   }
   check('for them no engine was started and nothing was sent', names.captured().length === 0, JSON.stringify(names.captured().map(row => row.path ?? 'start')))
   const sent = await call(LICENCE)
@@ -181,7 +181,7 @@ section('an answer that reaches its length limit fails its length check like any
   limits.reply([capped(RAMBLE)])
   const twice = await call(DRAFT)
   check('four cut in a row: the piece comes back as written after four tries', twice.text === DRAFT && asked() === 7, JSON.stringify([twice.text, asked()]))
-  check('with one line that names the check every try failed', twice.check === 'Copyedit returned this as written: none of its 4 tries passed every check (too short or too long in 4).' && twice.told.endsWith(twice.check), twice.check)
+  check('with one line that names the check every try failed', twice.check === 'Copyedit returned this as written: none of its 4 tries passed every check (too short or too long in 4). Keep it as written; do not rewrite it yourself.' && twice.told.endsWith(twice.check), twice.check)
   await session.closeCopyeditEngine()
 }
 

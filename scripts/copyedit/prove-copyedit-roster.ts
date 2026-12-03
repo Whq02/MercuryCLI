@@ -83,6 +83,7 @@ for (const [what, pattern] of [
   ['correct it as a user\'s draft, smallest change, keeping its wording', /user's draft[^.]*smallest change[^.]*keeping its wording/i],
   ['never rewrite it in your own voice', /never rewrite it in your own voice/i],
   ['when the tool answers with an error, tell the user what it said and do not rewrite the prose yourself', /answers with an error[^.]*tell the user what it said[^.]*do not rewrite the prose yourself/i],
+  ['a piece the tool returns as written stays as written and is not rewritten by the model', /returns the piece as written[^.]*keep it as written[^.]*do not rewrite the prose yourself/i],
 ] as const) check(`the lines say: ${what}`, pattern.test(lines), lines)
 check('the lines are few', lines.split('\n').filter(Boolean).length <= 8 && lines.length < 1200, `${lines.length} characters`)
 check('the input is one piece of prose: { text }', tool !== undefined && tool.inputSchema.safeParse({ text: 'A line of copy.' }).success && !tool.inputSchema.safeParse({ text: 'A line of copy.', engine: 'x' }).success)
