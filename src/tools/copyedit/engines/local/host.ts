@@ -129,6 +129,11 @@ async function buildOf(command: string, io: CopyeditHostIo): Promise<{ version: 
   }
 }
 
+function recordAlive(spec: ServiceSpec): boolean {
+  const own = reconcileRecord(spec.cwd, spec.name)
+  return own !== null && own.pid !== null && ['starting', 'ready', 'running'].includes(own.state)
+}
+
 function ownerGone(args: readonly string[]): boolean {
   const at = args.indexOf(KEEPER_MARK)
   const owner = at < 0 ? Number.NaN : Number(args[at + 1])
@@ -158,7 +163,10 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
   }
 
   const start = async (signal: AbortSignal): Promise<Served | Refusal> => {
-    if (served !== undefined) return served
+    if (served !== undefined) {
+      if (recordAlive(served.spec)) return served
+      await stop()
+    }
     const machine = io.machine ?? (await readCopyeditMachine())
     const fit = copyeditFit(row, machine)
     if (!fit.fits) return { sentence: fit.sentence }
@@ -224,9 +232,9 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
         }
         return { sentence: gone ? `llama-server stopped while loading ${row.label}: read its log at ${log}, then run Copyedit again.` : `llama-server has not loaded ${row.label} in time: read its log at ${log}, then run Copyedit again.` }
       }
-      const own = reconcileRecord(spec.cwd, spec.name)
+      const alive = recordAlive(spec)
       const props = await answers('/props')
-      if (own === null || own.pid === null || !['starting', 'ready', 'running'].includes(own.state) || props?.status !== 200 || servedFile(props.text) !== file) {
+      if (!alive || props?.status !== 200 || servedFile(props.text) !== file) {
         await stop()
         return { sentence: `Another server answered on port ${port} while ${row.label} was loading: run Copyedit again.` }
       }

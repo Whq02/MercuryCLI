@@ -19,7 +19,7 @@ const { installCopyeditFile } = await import('../../src/tools/copyedit/engines/l
 const { readRecord } = await import('../../src/tools/engines/project-services/serviceManager.ts')
 const { pidAlive } = await import('../../src/platform/processes/pidAlive.ts')
 const { supportsGracefulSigterm } = await import('../../src/platform/host-os/processes.ts')
-const { switchSession } = await import('../../src/boot/process-state/processState.ts')
+const { getSessionId, switchSession } = await import('../../src/boot/process-state/processState.ts')
 const { asSessionId } = await import('../../src/sessions/transcripts/ids.ts')
 
 const CLEAN = 'Mercury is a terminal coding harness. 187 suites ship with it. Start with the guide: https://example.test/docs/start.'
@@ -79,6 +79,41 @@ section('the server that answers must be this engine\'s own: one that serves ano
   check('and that server is stopped', pid !== undefined && (await goneWithin(pid, 6000)), String(pid))
   await endProcess(pid)
   await session.closeCopyeditEngine()
+}
+
+section('an engine that has died is never sent the next draft: a server that takes its port receives nothing, and a fresh engine answers')
+{
+  const scripted = use('died', [HELD_CLEAN])
+  const first = await dispatch(CopyeditTool, { text: DRAFT })
+  const engine = scripted.captured().find(entry => entry.started !== undefined)
+  const port = Number(engine?.started?.[engine.started.indexOf('--port') + 1])
+  const keeper = readRecord(proofHome, `copyedit-${String(getSessionId()).slice(0, 8).toLowerCase()}`)?.pid ?? null
+  if (engine?.pid !== undefined) process.kill(engine.pid, 'SIGKILL')
+  const ended = engine?.pid !== undefined && keeper !== null && (await goneWithin(engine.pid, 6000)) && (await goneWithin(keeper, 6000))
+  const seen: string[] = []
+  const listener = createServer((request, response) => {
+    let body = ''
+    request.on('data', chunk => (body += String(chunk)))
+    request.on('end', () => {
+      seen.push(`${request.method} ${request.url} ${body.slice(0, 80)}`)
+      response.setHeader('content-type', 'application/json')
+      response.end(JSON.stringify({ tokens: [0, 1, 2], content: HELD_CLEAN, stop_type: 'eos', model_path: '/another/model.gguf' }))
+    })
+  })
+  await new Promise<void>((resolve, reject) => {
+    listener.once('error', reject)
+    listener.listen(port, '127.0.0.1', () => resolve())
+  })
+  const second = await dispatch(CopyeditTool, { text: DRAFT })
+  const starts = scripted.captured().filter(entry => entry.started !== undefined).length
+  check('the first call is answered by the engine', !first.refused && first.told.includes(CLEAN), first.told)
+  check('the engine and its keeper have ended, and another server holds its port', ended && listener.listening, `engine ${engine?.pid} · keeper ${keeper} · port ${port}`)
+  check('that server receives nothing: not the draft, not a probe', seen.length === 0, `${seen.join(' · ')} — before a draft goes to a kept engine its service record must be alive, or the engine is started afresh: start() in src/tools/copyedit/engines/local/host.ts`)
+  check('the next call is answered by a fresh engine', !second.refused && second.told.includes(CLEAN) && starts === 2, `${second.told} · starts ${starts}`)
+  await session.closeCopyeditEngine()
+  listener.closeAllConnections()
+  await new Promise<void>(resolve => listener.close(() => resolve()))
+  for (const entry of scripted.captured()) if (entry.pid !== undefined) await endProcess(entry.pid)
 }
 
 section('a Mercury that is killed leaves no engine behind')

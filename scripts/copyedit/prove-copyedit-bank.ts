@@ -4,6 +4,7 @@ import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { PYTHON3 } from '../lib/python3.ts'
 import { CLOSED_ADDRESS, SEALED_ENV } from '../tensorfold/fixtures/world.ts'
 import { oneSentence, reporter } from './fixtures/world.ts'
 
@@ -11,7 +12,7 @@ const { check, section, done } = reporter('change the Bank work in src/tools/cop
 const home = join(proofHome, 'home')
 mkdirSync(home, { recursive: true })
 const PROFILE = join(import.meta.dir, 'fixtures', 'profile.ts')
-type Step = { op: string; row: string; caller?: string; in?: string; fail?: string; stop?: boolean }
+type Step = { op: string; row: string; caller?: string; in?: string; fail?: string; stop?: boolean; python?: string }
 type Place = { folder: string; state: string }
 type Installed = { ok: boolean; downloads: number; said?: string[]; words?: string; env?: Record<string, string> }
 const inProfile = (profile: string, steps: Step[], homeDir = home, extra: Record<string, string> = {}): unknown[] => {
@@ -162,6 +163,20 @@ section('the real downloader runs with Hugging Face\'s implicit token off, even 
   check('the downloader\'s own environment holds HF_HUB_DISABLE_IMPLICIT_TOKEN=1', real.implicitTokenOff === '1', JSON.stringify(real))
   check('the profile run is sealed from the network: the real downloader finds Hugging Face, every proxy and the package index at a closed address', Object.values(real.sealed).every(value => value === CLOSED_ADDRESS), `${JSON.stringify(real.sealed)} — the seal is inProfile in scripts/copyedit/prove-copyedit-bank.ts`)
   check('and the download it ran is in the Bank and checked', real.words === '' && real.state === 'ready', JSON.stringify(real))
+}
+
+section('a download started in a project folder takes nothing of that folder for Python\'s own: a venv.py or a runpy.py there never runs')
+if (spawnSync(PYTHON3, ['-I', '-c', 'import venv'], { cwd: proofHome, stdio: 'ignore' }).status !== 0) console.log(`  [SKIP] no ${PYTHON3} with venv on this machine`)
+else {
+  const clt = '/Library/Developer/CommandLineTools/usr/bin/python3'
+  const pythons = [undefined, ...(process.platform === 'darwin' && existsSync(clt) ? [clt] : [])]
+  for (const caller of process.platform === 'win32' ? ['copyedit'] : ['copyedit', 'box']) {
+    for (const python of pythons) {
+      const name = `${caller}-${python === undefined ? 'path' : 'clt'}`
+      const planted = inProfile(`profile-planted-${name}`, [{ op: 'planted', row: 'e', caller, ...(python === undefined ? {} : { python }) }], join(proofHome, `home-planted-${name}`), { PIP_NO_INDEX: '1' })[0] as { ran: string[]; made: boolean; words: string }
+      check(`${caller === 'box' ? '/llmhost\'s download on this computer' : 'Copyedit\'s download, the Bank pull of /localsetup and /llmhost'} with ${python ?? `the ${PYTHON3} on the PATH`}: no module of the project ran, and Python's own venv made Mercury's folder`, planted.ran.length === 0 && planted.made, `${JSON.stringify(planted)} — start Python with -I in Mercury's own folder: ${caller === 'box' ? 'startBoxEngine in src/models/hosting/boxEngine.ts' : 'bankDownloadScript in src/models/hosting/bank.ts'}`)
+    }
+  }
 }
 
 section('the first download checks the room on the disk before the Bank folder exists')
