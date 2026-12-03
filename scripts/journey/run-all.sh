@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # gate-class: pure
 # gate-watch: scripts/lib/seedTranscript.ts
+# gate-watch: src/commands/model/picker/*
 # gate-watch: src/daemon/runner-wire/* src/engine/requests/dumpPrompts.ts src/engine/rows/*
 # gate-watch: src/models/catalogue/modelTransition.ts src/models/roads/accountSlots.ts src/models/roads/anthropic/**
 # gate-watch: src/models/roads/toolEconomy.ts src/models/sign-in/oauth/**
