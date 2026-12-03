@@ -186,6 +186,13 @@ try {
   const health = await (await authChecks()).find(spec => spec.id === 'auth-anthropic')!.run()
   console.log(`  /health: ${health.status} - ${health.evidence}`)
   check('the variable alone is no sign-in anywhere: the sign-in order the screens read, /health and the ACP gate agree with the default - fix signedInPresences in src/models/roads/providerUsage.ts, which recentSignIns and the default share', !recentSignIns().some(row => row.family === 'bedrock') && await acpSignInRequired() && health.status === 'warn' && !String(health.evidence).includes('bedrock'))
+  const { buildProviderSnapshot } = await import('../../src/models/roads/modelRegistry.ts')
+  const bedrockAccountKind = (): string | undefined => buildProviderSnapshot().providers.find(provider => provider.id === 'bedrock')?.description.account.kind
+  delete process.env.AWS_BEARER_TOKEN_BEDROCK
+  resetProviderSnapshotMemo()
+  const unsetKind = bedrockAccountKind()
+  process.env.AWS_BEARER_TOKEN_BEDROCK = bearer
+  check('the provider snapshot keys on the variable, so a key set mid-session is seen at once, as every other spelling is - fix credentialEnvNames in src/models/sign-in/account-ledger/providerSecrets.ts', unsetKind === 'none' && bedrockAccountKind() === 'api-key')
   const restoreLedger = signInRecordRestorer('bedrock')
   switchDefaultProvider('bedrock')
   const switched = decide()

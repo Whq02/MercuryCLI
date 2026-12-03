@@ -649,6 +649,7 @@ export function credentialEnvNames(): readonly string[] {
     'FIREWORKS_API_KEY',
     'DASHSCOPE_API_KEY',
     'WINDSURF_API_KEY',
+    'AWS_BEARER_TOKEN_BEDROCK',
     ...Object.keys(hostEnv()).filter(name => /^MERCURY_COMPAT_[A-Z0-9_]+_API_KEY$/.test(name)),
   ]
 }
