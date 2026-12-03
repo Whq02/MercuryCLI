@@ -177,7 +177,7 @@ try {
   }
 
   const alone = await headless('variable-alone', { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, [])
-  check('AWS_BEARER_TOKEN_BEDROCK alone makes no default: the run asks for a model, as with no sign-in, and sends nothing', alone.code !== 0 && alone.said.includes('choose a model') && alone.hits.length === 0, `${alone.said.slice(-600)} · the default's candidates are in gatherComputedDefaultFacts (src/models/catalogue/computedDefault.ts), with keyInSharedVariable in src/models/sign-in/credentials/credentialEnvSpellings.ts`)
+  check('AWS_BEARER_TOKEN_BEDROCK alone makes no default: the run asks for a model, as with no sign-in, and sends nothing', alone.code !== 0 && alone.said.includes('choose a model') && alone.hits.length === 0, `${alone.said.slice(-600)} · the default's candidates read presenceSignedIn and userWordStands in src/models/roads/providerUsage.ts`)
   const picked = await headless('variable-model', { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, ['--model', GLOBAL])
   check(`the same home with --model ${GLOBAL} sends the turn on that key and prints the answer`, picked.code === 0 && picked.said.includes(SETTLED) && picked.hits.length === 1 && picked.hits[0]!.authorization === `Bearer ${ENV_KEY}` && picked.hits[0]!.body.model === 'global.amazon.ergo-1.0', `${picked.said.slice(-600)} ${JSON.stringify(picked.hits.map(hit => [hit.path, hit.authorization, hit.body.model]))}`)
   const stored = await headless('stored-key', {}, [], homes.get('region')!)

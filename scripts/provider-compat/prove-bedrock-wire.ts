@@ -179,7 +179,7 @@ try {
   const decide = () => { resetProviderSnapshotMemo(); resetComputedDefaultMemo(); return computedDefault() }
   const ambient = decide()
   console.log(`  ${ambient.source}: ${ambient.why}`)
-  check('AWS_BEARER_TOKEN_BEDROCK alone, a variable other tools read too, makes no default: with no other sign-in the default is the keyless one, as in 1.1.2 - fix the default\'s candidates in gatherComputedDefaultFacts (src/models/catalogue/computedDefault.ts) or keyInSharedVariable and SHARED_CREDENTIAL_ENV_VARS (src/models/sign-in/credentials/credentialEnvSpellings.ts)', ambient.source === 'keyless' && ambient.provider === null && !ambient.considered.some(row => row.family === 'bedrock'))
+  check('AWS_BEARER_TOKEN_BEDROCK alone, a variable other tools read too, makes no default: with no other sign-in the default is the keyless one, as in 1.1.2 - fix presenceSignedIn and userWordStands in src/models/roads/providerUsage.ts, which the default\'s candidates read, or SHARED_CREDENTIAL_ENV_VARS in src/models/sign-in/credentials/credentialEnvSpellings.ts', ambient.source === 'keyless' && ambient.provider === null && !ambient.considered.some(row => row.family === 'bedrock'))
   const { recentSignIns } = await import('../../src/models/catalogue/computedDefault.ts')
   const { acpSignInRequired } = await import('../../src/integrations/acp/acpSignIn.ts')
   const { authChecks } = await import('../../src/platform/health/sections/auth.ts')
