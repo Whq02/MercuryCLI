@@ -18,6 +18,7 @@ const { HUMANIZER_RECIPE } = await import('../../src/tools/copyedit/engines/loca
 const { installCopyeditFile } = await import('../../src/tools/copyedit/engines/local/files.ts')
 const { readRecord } = await import('../../src/tools/engines/project-services/serviceManager.ts')
 const { pidAlive } = await import('../../src/platform/processes/pidAlive.ts')
+const { supportsGracefulSigterm } = await import('../../src/platform/host-os/processes.ts')
 const { switchSession } = await import('../../src/boot/process-state/processState.ts')
 const { asSessionId } = await import('../../src/sessions/transcripts/ids.ts')
 
@@ -95,7 +96,7 @@ section('a Mercury that is killed leaves no engine behind')
   child.kill('SIGKILL')
   check('with its owner killed outright, the engine exits by itself', pid !== undefined && (await goneWithin(pid, 8000)), String(pid))
   const stops = scriptedHost(scratch, 'killed', ['unused']).captured().filter(entry => entry.stopped === true).length
-  check('it was told to stop once, so it ends cleanly', stops === 1, String(stops))
+  check('it was told to stop once, so it ends cleanly', !supportsGracefulSigterm() || stops === 1, String(stops))
   await endProcess(pid)
 }
 

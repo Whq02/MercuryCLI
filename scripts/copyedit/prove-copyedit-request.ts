@@ -3,7 +3,7 @@ import { proofHome } from '../lib/hermetic.ts'
 import { createHash } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DRAFT, MAC_48, dispatch, engineSide, fixtureRow, placeInBank, reporter, scriptedHost } from './fixtures/world.ts'
+import { DRAFT, MAC_48, dispatch, engineSide, fixtureRow, placeInBank, reporter, scriptedHost, stoppedEngines } from './fixtures/world.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
@@ -105,12 +105,12 @@ check('one sentence too long for the engine is refused with what to do, and noth
 
 section('idle: the engine is stopped, and the next call starts it again')
 await pause(2500)
-check('the engine was stopped after its idle time', first.captured().some(row => row.stopped === true), JSON.stringify(first.captured().map(row => Object.keys(row)[0])))
+check('the engine was stopped after its idle time', (await stoppedEngines(first.captured())) >= 1, JSON.stringify(first.captured().map(row => Object.keys(row)[0])))
 first.reply([engineSide(DRAFT, CLEAN)])
 const again = await call(DRAFT)
 check('the next call starts it again and answers', again.text === CLEAN && first.captured().filter(row => row.started).length === 2)
 await session.closeCopyeditEngine()
-check('closing the session\'s engine stops it', first.captured().filter(row => row.stopped === true).length === 2)
+check('closing the session\'s engine stops it', (await stoppedEngines(first.captured())) === 2)
 
 section('a machine where no GPU can hold the file: the engine is started on the CPU, with no repacked copy of the weights')
 const cpuHost = scriptedHost(proofHome, 'cpu', [engineSide(DRAFT, CLEAN)])
@@ -121,7 +121,7 @@ check('it answers', onCpu.text === CLEAN, onCpu.text)
 check('no layer is sent to a GPU', cpuArgs.includes('-ngl') && cpuArgs[cpuArgs.indexOf('-ngl') + 1] === '0', cpuArgs.join(' '))
 check('the weights are not repacked', cpuArgs.includes('--no-repack'), cpuArgs.join(' '))
 await session.closeCopyeditEngine()
-check('the engine is stopped at close', cpuHost.captured().some(row => row.stopped === true))
+check('the engine is stopped at close', (await stoppedEngines(cpuHost.captured())) >= 1)
 
 section('names, links and code are held back from the engine; an echo of the draft is no rewrite and comes back as written')
 {
