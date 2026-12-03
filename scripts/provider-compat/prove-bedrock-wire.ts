@@ -55,6 +55,7 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req) {
   if (refusesUsageOption && 'stream_options' in body) return Response.json({ error: { message: 'Unsupported parameter: stream_options', type: 'invalid_request_error', param: 'stream_options' } }, { status: 400 })
   if (mode === 'key') return refuse(403, 'UnrecognizedClientException', NAME_ONLY)
   if (mode === 'echo') return refuse(403, 'UnrecognizedClientException', echoWords.replace('KEY', bearer))
+  if (mode === 'own-words') return refuse(400, 'ValidationException', "fixture: Invalid 'max_completion_tokens': integer below minimum value")
   if (mode === 'access') return refuse(403, 'AccessDeniedException', NAME_ONLY)
   if (mode === 'throttle') return refuse(429, 'ThrottlingException', NAME_ONLY)
   if (mode === 'region') return refuse(400, null, WRONG_ID_WORDS)
@@ -346,6 +347,12 @@ try {
   console.log(`  refusal record: ${recorded}`)
   console.log(`  debug log: ${logged}`)
   check('a refusal that echoes the key reaches the error row, the refusal record and the debug log with the key replaced - fix bedrockEvents in src/models/roads/bedrock/bedrockCallModel.ts', plain.includes('fixture: the security token [redacted] included') && recorded.includes('fixture: the security token [redacted] included') && logged.includes('fixture: a revoked token, [redacted], was included') && ![plain, recorded, walled, logged].some(text => text.includes(echoedKey)))
+  mode = 'own-words'
+  const ownWords = words(await run())
+  mode = 'text'
+  const { withoutKey } = await import(new URL('../../src/models/roads/bedrock/bedrockAccounts.ts', import.meta.url).href)
+  console.log(`  ${ownWords}`)
+  check('Amazon\'s own words reach the error row as Amazon wrote them, and the key is taken out of its plain and its JSON-escaped form alike - fix withoutKey in src/models/roads/bedrock/bedrockAccounts.ts, which bedrockEvents and the login receipt share', ownWords.includes("fixture: Invalid 'max_completion_tokens': integer below minimum value") && withoutKey('{"message":"key a\\"b refused, a"b too"}', 'a"b') === '{"message":"key [redacted] refused, [redacted] too"}')
   bearer = 'proof-key-bedrock-rotated-fixture-not-a-real-key'
   const stale = await run()
   bearer = 'proof-key-bedrock-wire-fixture-not-a-real-key'
