@@ -3,6 +3,7 @@ import { createInterface, type Interface } from 'node:readline'
 import { loginFamilyRows, keyPageLine, type KeyFamilyValue } from '../../models/sign-in/flow-cards/loginFamilyRows.js'
 import { deriveFamilySlotGroups, executeSlotRemoval, signOutAccountFileNoSlotReads, type AccountSlot } from '../../models/roads/accountSlots.js'
 import { readCatalogueIfPending } from '../../models/roads/catalogueOnDemand.js'
+import { recordSignOut } from '../../models/sign-in/account-ledger/signInLedger.js'
 import { configuredCompatEndpoints } from '../../models/roads/openaicompat/compatAccounts.js'
 import { storeCompatApiKeyLogin } from '../../models/roads/openaicompat/compatLogin.js'
 import { providerDisplayName, PROVIDER_ID_SPACES } from '../../models/roads/routeLaw.js'
@@ -419,6 +420,7 @@ export async function providerAuthLogout(familyRaw?: string, io: ProviderAuthIo 
   const fileOnly = signOutAccountFileNoSlotReads(targetFamily)
   const unread = fileOnly !== null && 'refused' in fileOnly ? fileOnly.refused : null
   if (removable.length === 0 && unread === null) {
+    recordSignOut([targetFamily])
     const envSlot = familySlots.find(slot => slot.removal.route === 'env')
     const note = envSlot && envSlot.removal.route === 'env'
       ? `${envSlot.removal.envVar} is set in the environment — unset it in your shell; no stored ${normalized} credential to remove.`

@@ -207,6 +207,7 @@ function routeSlotRemoval(
     case 'settings':
       return { note: removal.note, mutated: false }
     case 'env':
+      recordSignOut([slot.family])
       return {
         note: `${removal.envVar} is set in your shell — unset it in your shell to remove; Mercury never edits your environment`,
         mutated: false,

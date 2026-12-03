@@ -226,6 +226,23 @@ try {
   console.log(`  /defaultprovider bedrock, then /logout: ${switchAfterLogout.source}: ${switchAfterLogout.why}`)
   check('with only the variable set, /defaultprovider bedrock and then /logout leave the default keyless, as a switch stands only while it is newer than the last sign-out - fix userWordStands in src/models/roads/providerUsage.ts or the stamp recordSignOut writes in src/models/sign-in/account-ledger/signInLedger.ts', switchedBeforeLogout.provider === 'bedrock' && switchAfterLogout.source === 'keyless' && !switchAfterLogout.considered.some(row => row.family === 'bedrock'))
   check('a /defaultprovider bedrock made after the sign-out stands: Amazon Ergo is the default again', switchedAgain.provider === 'bedrock')
+  const { providerAuthLogout } = await import('../../src/commands/verbs/providerAuth.ts')
+  const bedrockSlot = (route: string) => deriveFamilySlotGroups().flatMap(group => group.slots).find(slot => slot.family === 'bedrock' && slot.removal.route === route)!
+  const restoreDoors = signInRecordRestorer('bedrock')
+  switchDefaultProvider('bedrock')
+  await tick()
+  const verbSaid = (await providerAuthLogout('bedrock', { writeOut: () => {}, writeErr: () => {} })).receipt
+  const afterVerb = decide()
+  await tick()
+  switchDefaultProvider('bedrock')
+  await tick()
+  const envRowSaid = executeSlotRemoval(bedrockSlot('env')).note
+  const afterEnvRow = decide()
+  restoreDoors()
+  console.log(`  mercury auth logout bedrock with nothing stored: ${verbSaid} -> ${afterVerb.source}`)
+  console.log(`  the environment row removed: ${envRowSaid} -> ${afterEnvRow.source}`)
+  check('mercury auth logout bedrock with only the variable keeps its words and still withdraws the earlier switch - fix providerAuthLogout in src/commands/verbs/providerAuth.ts, which must stamp the sign-out', verbSaid.includes('unset it in your shell') && afterVerb.source === 'keyless')
+  check('the environment row removed in Logins keeps its words and still withdraws the earlier switch - fix the env branch of routeSlotRemoval in src/models/roads/account-slots/removal.ts, which must stamp the sign-out', envRowSaid.includes('unset it in your shell') && afterEnvRow.source === 'keyless')
   delete process.env.AWS_BEARER_TOKEN_BEDROCK
   process.env.DEEPSEEK_API_KEY = 'proof-key-deepseek-env-fixture-not-a-real-key'
   process.env.GROQ_API_KEY = 'proof-key-groq-env-fixture-not-a-real-key'
