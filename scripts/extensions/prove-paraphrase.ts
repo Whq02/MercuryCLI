@@ -600,6 +600,14 @@ try {
     check('no connection gives one plain sentence', isOneSentence(offlineMsg) && /connection/i.test(offlineMsg), offlineMsg)
     const lostMsg = await expectError(`${fixture.origin}/connection-lost`, 5000)
     check('a connection lost after the page loaded gives the no-connection sentence', lostMsg === offlineMsg, lostMsg)
+    fixture.resetHits()
+    const analyticsTool = createParaphraseTools({ url: `${fixture.origin}/analytics-fails`, loadTimeoutMs: 5000, rewriteTimeoutMs: 5000 }).paraphraseTool
+    const analyticsRun = await dispatchTool(analyticsTool, { text: 'A beacon the page fires may fail.' })
+    check(
+      'a refused beacon and a dropped pixel during the rewrite end nothing: only the request that carries the rewrite counts',
+      analyticsRun.refused === false && (analyticsRun.shown as Array<{ text: string }>)[0]?.text === 'FLUENT-1: A beacon the page fires may fail.',
+      analyticsRun.told,
+    )
     const humanCheckMsg = await expectError(`${fixture.origin}/human-check`, 5000)
     check(
       'a reCAPTCHA challenge after the submit gives a sentence of its own that says Scribbr asked for a human check',
