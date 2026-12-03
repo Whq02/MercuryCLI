@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isDeadlineExceeded } from '../async/deadline.js'
 import { startTimeout, stopTimeout } from '../async/timers.js'
 import { isRecord } from '../primitives/isRecord.js'
-import { renderSignInPage, signInReasonCode, signInSharedHeaders, type SignInNextStep, type SignInPageInput, type SignInPageResponse, type SignInRoadKind } from './signInPage.js'
+import { renderSignInPage, signInReasonCode, signInSharedHeaders, type SignInNextStep, type SignInPageInput, type SignInPageLook, type SignInPageResponse, type SignInRoadKind } from './signInPage.js'
 import { SIGN_IN_PAGE_FAVICON } from './signInPageArt.js'
 
 export type SignInVerdict =
@@ -25,6 +25,7 @@ export interface SignInRefusalAnswer {
 
 interface SignInResultSlotOptions {
   roadKind: SignInRoadKind
+  look: SignInPageLook | null
   providerName: string
   authorityName?: string
   hostBadge?: string
@@ -68,8 +69,9 @@ function exchangeFault(failure: unknown): Pick<SignInPageInput, 'reasonCode' | '
 
 export function createSignInResultSlot(options: SignInResultSlotOptions): SignInResultSlot {
   const mcp = options.roadKind === 'mcp-oauth'
-  const road: Pick<SignInPageInput, 'roadKind' | 'providerName' | 'authorityName' | 'planBadge'> = {
+  const road: Pick<SignInPageInput, 'roadKind' | 'look' | 'providerName' | 'authorityName' | 'planBadge'> = {
     roadKind: options.roadKind,
+    look: options.look,
     providerName: options.providerName,
     ...(options.authorityName === undefined ? {} : { authorityName: options.authorityName }),
     ...(mcp && options.hostBadge !== undefined ? { planBadge: options.hostBadge } : {}),

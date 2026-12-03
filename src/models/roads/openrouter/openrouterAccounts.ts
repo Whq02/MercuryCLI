@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { createSignInResultSlot, type SignInResultSlot, type SignInVerdict } from '../../../platform/network/signInResultSlot.js'
+import { signInPageLook } from '../../../screen/widgets/signInPageLook.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { chmodSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -450,6 +451,7 @@ export function beginOpenrouterConnect(opts?: {
     }
     const answers = createSignInResultSlot({
       roadKind: 'sign-in',
+      look: signInPageLook(),
       providerName: 'OpenRouter',
       keyExchange: true,
       callbackPath: '/auth/callback',

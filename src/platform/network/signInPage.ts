@@ -1,4 +1,4 @@
-import { SIGN_IN_PAGE_HERMES, SIGN_IN_PAGE_ICONS, SIGN_IN_PAGE_STYLE, SIGN_IN_PAGE_WORDMARK } from './signInPageArt.js'
+import { SIGN_IN_PAGE_DARK, SIGN_IN_PAGE_HERMES, SIGN_IN_PAGE_ICONS, SIGN_IN_PAGE_LIGHT_SWITCH, SIGN_IN_PAGE_STYLE_REST, SIGN_IN_PAGE_WORDMARK } from './signInPageArt.js'
 
 export type SignInOutcome = 'connected' | 'refused' | 'mismatch' | 'exchange-failed' | 'unsaved' | 'late' | 'in-progress'
 
@@ -10,8 +10,15 @@ export interface SignInNextStep {
   afterCommand?: string
 }
 
+export interface SignInPageLook {
+  band: string
+  bandDeep: string
+  scheme: 'dark'
+}
+
 export interface SignInPageInput {
   roadKind: SignInRoadKind
+  look?: SignInPageLook | null
   providerName: string
   authorityName?: string
   accountLabel?: string
@@ -76,6 +83,7 @@ const MISMATCH_DETAIL = 'The callback state token was missing or came from an ol
 const UNSAVED_DETAIL = 'The credentials could not be saved.'
 const REASON_CODE_SHAPE = /^[A-Za-z0-9._:-]{1,64}$/
 const ADDRESS = /[a-z][a-z0-9+.-]*:\/\/\S*/gi
+const HEX_COLOUR = /^#[0-9a-f]{6}$/i
 
 function plain(value: string | undefined, limit: number): string {
   if (value === undefined) return ''
@@ -217,6 +225,15 @@ function factRows(input: SignInPageInput, provider: string): string {
   return rows + row('Terminal', shown(plain(input.terminalStatus, 120) || defaultTerminal(input.outcome)))
 }
 
+function styleFor(look: SignInPageLook | null | undefined): string {
+  if (look === undefined || look === null) return `${SIGN_IN_PAGE_DARK}\n${SIGN_IN_PAGE_LIGHT_SWITCH}\n${SIGN_IN_PAGE_STYLE_REST}`
+  const band = [
+    ...(HEX_COLOUR.test(look.band) ? [`--terra:${look.band}`] : []),
+    ...(HEX_COLOUR.test(look.bandDeep) ? [`--claw:${look.bandDeep}`] : []),
+  ]
+  return `${SIGN_IN_PAGE_DARK}\n${SIGN_IN_PAGE_STYLE_REST}${band.length === 0 ? '' : `\n:root{${band.join(';')}}`}`
+}
+
 export function renderSignInPage(input: SignInPageInput): SignInPageResponse {
   const face = FACES[input.outcome]
   const provider = plain(input.providerName, 80) || 'Provider'
@@ -227,10 +244,10 @@ export function renderSignInPage(input: SignInPageInput): SignInPageResponse {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark light">
+<meta name="color-scheme" content="${input.look ? input.look.scheme : 'dark light'}">
 <meta name="referrer" content="no-referrer">
 <title>${escaped(`${face.word} - ${provider} - Mercury`)}</title>
-<style>${SIGN_IN_PAGE_STYLE}</style>
+<style>${styleFor(input.look)}</style>
 </head>
 <body>
 <main class="sheet ${face.tone}">

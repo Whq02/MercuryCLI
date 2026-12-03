@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { createSignInResultSlot, type SignInResultSlot, type SignInVerdict } from '../../../platform/network/signInResultSlot.js'
+import { signInPageLook } from '../../../screen/widgets/signInPageLook.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { recordSignIn } from '../../sign-in/account-ledger/signInLedger.js'
 import { errorMessageWithCause } from '../../../platform/errors/errors.js'
@@ -267,6 +268,7 @@ export function beginDevinConnect(opts?: {
   if (mode === 'browser') {
     const answers = createSignInResultSlot({
       roadKind: 'sign-in',
+      look: signInPageLook(),
       providerName: 'Devin',
       callbackPath: DEVIN_CALLBACK_PATH,
       expectedState: () => state,

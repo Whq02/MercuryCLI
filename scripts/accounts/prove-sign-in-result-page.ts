@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { markupOf, ownerRuleFaults, pageFaults, SIGN_IN_PAGE_HEADERS, textOf } from '../lib/signInTab.ts'
+import { markupOf, outsideLook, ownerRuleFaults, pageFaults, rootVars, SIGN_IN_PAGE_HEADERS, textOf } from '../lib/signInTab.ts'
 
 const FIX = "change renderSignInPage in src/platform/network/signInPage.ts (the words, the rows, the escaping, the clamps) or the style and the art in src/platform/network/signInPageArt.ts; the page as the owner picked it is scripts/accounts/fixtures/sign-in-page/<state>.html"
 let checks = 0
@@ -152,6 +152,27 @@ if (page !== undefined) {
   check("the provider's error word is shown as sent when it is one short word, and as the word error when it is not", word('access_denied') === 'access_denied' && word('<b>x</b>') === 'error' && word('two words') === 'error' && word('w'.repeat(65)) === 'error', `${word('access_denied')} / ${word('<b>x</b>')} / ${word('two words')}`)
   const command = render({ ...benign('refused'), nextStep: { beforeCommand: 'run', command: '<script>alert(1)</script>' as never, afterCommand: 'now' } }).body
   check('a next step can name /logins or /mcp and no other command', !command.includes('<code>') && markupOf(command) === markupOf(render({ ...benign('refused'), nextStep: { beforeCommand: 'run' } }).body))
+
+  section('§4 the head of the Mercury that started the sign-in')
+  const octopus = { band: '#B07BE0', bandDeep: '#6E4BA0', scheme: 'dark' as const }
+  const crab = { band: '#DD4444', bandDeep: '#7B3232', scheme: 'dark' as const }
+  const seen = (body: string, prefers: 'light' | 'dark'): string => {
+    const vars = rootVars(body, prefers)
+    return [vars['--bg'], vars['--h-main'], vars['--h-shade'], vars['--terra'], vars['--claw'], vars['color-scheme']].join(' ')
+  }
+  for (const [state, , input] of SAMPLES) {
+    const want = readFileSync(join(import.meta.dir, 'fixtures', 'sign-in-page', `${state}.html`), 'utf8')
+    const own = render({ ...input, look: octopus }).body
+    const faults = [...pageFaults(own), ...ownerRuleFaults(own)]
+    check(`${state}: a Mercury whose head has a violet band gets that band and the ivory head on the dark ground, whatever the browser prefers`, seen(own, 'light') === '#0D181B #EDE8DD #A89880 #B07BE0 #6E4BA0 dark' && seen(own, 'dark') === seen(own, 'light') && own.includes('<meta name="color-scheme" content="dark">'), `${seen(own, 'light')} | ${seen(own, 'dark')}`)
+    check(`${state}: everything else on the page is the owner's page, and it keeps the owner's rules`, outsideLook(own) === outsideLook(want) && faults.length === 0, faults.join('; '))
+  }
+  const plain = render(SAMPLES[0]![2]).body
+  const defaulted = render({ ...SAMPLES[0]![2], look: crab }).body
+  check("a Mercury with the default head gets the default band on the dark ground; with nothing known the page is the owner's page and the browser chooses", seen(defaulted, 'light') === '#0D181B #EDE8DD #A89880 #DD4444 #7B3232 dark' && seen(plain, 'light') === '#FFFFFF #142327 #5B6E73 #C53030 #7B2A2A light' && seen(plain, 'dark') === '#0D181B #EDE8DD #A89880 #DD4444 #7B3232 dark', `${seen(defaulted, 'light')} | ${seen(plain, 'light')} | ${seen(plain, 'dark')}`)
+  const hostileLook = render({ ...SAMPLES[0]![2], look: { band: '#B07BE0;}</style><script>alert(1)</script>', bandDeep: 'url(https://evil.example/x.png)', scheme: 'dark' } }).body
+  const short = render({ ...SAMPLES[0]![2], look: { band: '#B7E', bandDeep: 'violet', scheme: 'dark' } }).body
+  check('a band value that is not #rrggbb never reaches the page: the band falls back to the default and the markup is unchanged', seen(hostileLook, 'light') === '#0D181B #EDE8DD #A89880 #DD4444 #7B3232 dark' && seen(short, 'light') === seen(hostileLook, 'light') && outsideLook(hostileLook) === outsideLook(plain) && markupOf(hostileLook) === markupOf(defaulted) && !hostileLook.includes('<script') && !hostileLook.includes('evil.example') && pageFaults(hostileLook).length === 0, `${seen(hostileLook, 'light')} | ${seen(short, 'light')} | ${pageFaults(hostileLook).join('; ')}`)
 }
 
 console.log(`\n ${checks} checks, ${failures} failures`)
