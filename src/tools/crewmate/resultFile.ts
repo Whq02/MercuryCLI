@@ -5,7 +5,7 @@ import type { CrewPayload } from '../../crew/payloads/contracts.js'
 import { isFsInaccessible } from '../../platform/errors/errors.js'
 import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
-import { durableAtomicPublish } from '../../platform/substrate/durablePublish.js'
+import { publishAtomic } from '../../platform/substrate/fileStore.js'
 import type { AgentId } from '../../sessions/transcripts/ids.js'
 import { getCrewmateTranscriptPath } from '../../sessions/transcripts/paths.js'
 import type { ContractSource, ResultStatus } from '../structured-output/contract.js'
@@ -38,7 +38,7 @@ function crewmateResultFilePath(agentId: AgentId): string {
 }
 
 export async function writeCrewmateResultFile(agentId: AgentId, file: CrewmateResultFile): Promise<void> {
-  await durableAtomicPublish(crewmateResultFilePath(agentId), JSON.stringify(file))
+  await publishAtomic(crewmateResultFilePath(agentId), JSON.stringify(file))
 }
 
 export async function readCrewmateResultFile(agentId: AgentId): Promise<CrewmateResultFile | null> {
