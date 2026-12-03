@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
-import { spawn, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, delimiter, dirname, join } from 'node:path'
 import { boxScriptText } from '../../host/bankDownloadFixture.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
@@ -81,11 +81,79 @@ const partNames = (row: Row): string[] => {
     return []
   }
 }
+const STAND_IN = [
+  'using System;',
+  'using System.Collections;',
+  'using System.Diagnostics;',
+  'using System.IO;',
+  'using System.Runtime.InteropServices;',
+  'using System.Text;',
+  'using System.Threading;',
+  'public static class StandIn {',
+  '  [StructLayout(LayoutKind.Sequential)]',
+  '  struct Basic { public IntPtr Exit; public IntPtr Peb; public IntPtr Affinity; public IntPtr Priority; public IntPtr Id; public IntPtr Parent; }',
+  '  [DllImport("ntdll.dll")]',
+  '  static extern int NtQueryInformationProcess(IntPtr process, int kind, ref Basic info, int size, out int written);',
+  '  static string After(string[] args, string name) { int at = Array.IndexOf(args, name); return at < 0 || at + 1 >= args.Length ? null : args[at + 1]; }',
+  '  static Process Holder(string self) { ProcessStartInfo start = new ProcessStartInfo(self, "--hold"); start.UseShellExecute = false; return Process.Start(start); }',
+  '  public static int Main(string[] args) {',
+  '    AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling", false);',
+  '    AppContext.SetSwitch("Switch.System.IO.BlockLongPaths", false);',
+  '    string self = Process.GetCurrentProcess().MainModule.FileName;',
+  '    if (args.Length == 1 && args[0] == "--hold") { Thread.Sleep(30000); return 0; }',
+  '    if (!Path.GetFileNameWithoutExtension(self).Equals("hf", StringComparison.OrdinalIgnoreCase)) return 0;',
+  '    string[] plan = File.ReadAllLines(Path.Combine(Path.GetDirectoryName(self), "hf.plan"));',
+  '    string dir = After(args, "--local-dir");',
+  '    string file = After(args, "--include");',
+  '    int me = Process.GetCurrentProcess().Id;',
+  '    if (plan[0] == "install") {',
+  '      StringBuilder env = new StringBuilder();',
+  '      foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables()) env.Append(entry.Key).Append(\'=\').Append(entry.Value).Append((char)10);',
+  '      File.WriteAllText(plan[1], env.ToString());',
+  '      string target = Path.Combine(dir, file);',
+  '      Directory.CreateDirectory(Path.GetDirectoryName(target));',
+  '      File.Copy(plan[2], target, true);',
+  '      return 0;',
+  '    }',
+  '    Process holder = Holder(self);',
+  '    if (plan[0] == "hold") {',
+  '      File.WriteAllText(plan[1], me.ToString());',
+  '      string parts = @"\\\\?\\" + Path.Combine(dir, ".cache", "huggingface", "download", Path.GetDirectoryName(file));',
+  '      Directory.CreateDirectory(parts);',
+  '      File.WriteAllText(Path.Combine(parts, plan[3]), "part");',
+  '      File.WriteAllText(plan[2], holder.Id.ToString());',
+  '      holder.WaitForExit();',
+  '      return 0;',
+  '    }',
+  '    Basic info = new Basic();',
+  '    int written;',
+  '    NtQueryInformationProcess(Process.GetCurrentProcess().Handle, 0, ref info, Marshal.SizeOf(info), out written);',
+  '    File.WriteAllText(plan[1], holder.Id.ToString());',
+  '    File.WriteAllText(plan[2], me + " " + info.Parent.ToInt64());',
+  '    return 0;',
+  '  }',
+  '}',
+].join('\n')
+const windowsStandIns = (plan: string[]): void => {
+  const bin = join(homedir(), 'stand-in-bin')
+  const scripts = join(homedir(), '.local', 'share', 'mercury-host', 'hf', 'Scripts')
+  for (const dir of [bin, scripts]) mkdirSync(dir, { recursive: true })
+  const source = join(bin, 'stand-in.cs')
+  writeFileSync(source, STAND_IN)
+  execFileSync(join(process.env.SystemRoot ?? process.env.WINDIR ?? 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'), ['/nologo', `/out:${join(bin, 'python.exe')}`, source], { stdio: 'pipe', timeout: 120_000 })
+  for (const name of ['pip.exe', 'hf.exe']) copyFileSync(join(bin, 'python.exe'), join(scripts, name))
+  writeFileSync(join(scripts, 'hf.plan'), plan.join('\n'))
+  process.env.PATH = `${bin}${delimiter}${process.env.PATH ?? ''}`
+}
 const holdingDownloader = (row: Row, another = false): { hfPid: string; sleepPid: string } => {
   const bin = join(homedir(), 'stand-in-bin')
   const venv = join(homedir(), '.local', 'share', 'mercury-host', 'hf', 'bin')
   const hfPid = join(homedir(), 'hf.pid')
   const sleepPid = join(homedir(), 'sleep.pid')
+  if (process.platform === 'win32') {
+    windowsStandIns(['hold', hfPid, sleepPid, hfPart(row, 'aaaaaaaa')])
+    return { hfPid, sleepPid }
+  }
   for (const dir of [bin, venv]) mkdirSync(dir, { recursive: true })
   writeFileSync(join(bin, 'python3'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
   writeFileSync(join(venv, 'pip'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
@@ -93,7 +161,7 @@ const holdingDownloader = (row: Row, another = false): { hfPid: string; sleepPid
   process.env.PATH = `${bin}:${process.env.PATH ?? ''}`
   return { hfPid, sleepPid }
 }
-const ended = (pid: number): boolean => !/^\s*[^Z\s]/.test(spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout ?? '')
+const ended = (pid: number): boolean => (process.platform === 'win32' ? !alive(pid) : !/^\s*[^Z\s]/.test(spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout ?? ''))
 const until = async (done: () => boolean, ms: number): Promise<boolean> => {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 100))) if (done()) return true
   return done()
@@ -143,10 +211,13 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
     const data = join(homedir(), 'stand-in-data')
     for (const dir of [bin, venv]) mkdirSync(dir, { recursive: true })
     writeFileSync(data, row.data)
-    writeFileSync(join(bin, 'python3'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
-    writeFileSync(join(venv, 'pip'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
-    writeFileSync(join(venv, 'hf'), `#!/bin/sh\nenv > '${record}'\nwhile [ $# -gt 0 ]; do case "$1" in --local-dir) dir="$2"; shift;; --include) file="$2"; shift;; esac; shift; done\nmkdir -p "$dir"\ncp '${data}' "$dir/$file"\n`, { mode: 0o755 })
-    process.env.PATH = `${bin}:${process.env.PATH ?? ''}`
+    if (process.platform === 'win32') windowsStandIns(['install', record, data])
+    else {
+      writeFileSync(join(bin, 'python3'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+      writeFileSync(join(venv, 'pip'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+      writeFileSync(join(venv, 'hf'), `#!/bin/sh\nenv > '${record}'\nwhile [ $# -gt 0 ]; do case "$1" in --local-dir) dir="$2"; shift;; --include) file="$2"; shift;; esac; shift; done\nmkdir -p "$dir"\ncp '${data}' "$dir/$file"\n`, { mode: 0o755 })
+      process.env.PATH = `${bin}:${process.env.PATH ?? ''}`
+    }
     let words = ''
     try {
       await files.installCopyeditFile(row, { signal: new AbortController().signal })
@@ -244,8 +315,10 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
       running = (step.caller === 'llmhost' ? pullIntoBank(recipe, folder, { signal: control.signal, token: 'hf_fixture_token_not_real', progress: () => {}, pollMs: 1000 }) : pullIntoBank(recipe, folder, { signal: control.signal, hashProgress: () => {}, progress: () => {} })).then(() => '', told)
     }
     const started = await until(() => existsSync(hfPid) && existsSync(sleepPid), 15_000)
+    const other = process.platform === 'win32' && step.op === 'twosession' ? until(() => !alive(Number(readFileSync(hfPid, 'utf8'))), 15_000).then(() => writeFileSync(join(partsOf(row), hfPart(row, 'bbbbbbbb')), 'other')) : undefined
     control.abort()
     const words = await running
+    await other
     out.push({ started, words, parts: partNames(row) })
     for (const pid of [hfPid, sleepPid].map(file => Number(readFileSync(file, 'utf8')))) {
       try {
@@ -283,11 +356,14 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
     const walked = join(homedir(), 'walked')
     for (const dir of [bin, venv]) mkdirSync(dir, { recursive: true })
     const victim = spawn('sleep', ['30'], { stdio: 'ignore' })
-    writeFileSync(join(bin, 'python3'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
-    writeFileSync(join(venv, 'pip'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
-    writeFileSync(join(venv, 'hf'), `#!/bin/sh\nsleep 30 &\necho $! > '${holderPid}'\necho "$$ $PPID" > '${pids}'\nexit 0\n`, { mode: 0o755 })
-    writeFileSync(join(bin, 'ps'), `#!/bin/sh\nreal=/bin/ps\n[ -x "$real" ] || real=/usr/bin/ps\nif [ "$1" = "-A" ] && [ -s '${reused}' ]; then\n  : > '${walked}'\n  "$real" "$@" | awk -v v=${victim.pid} -v p="$(cat '${reused}')" '$1 == v { print v, p, $3; next } { print }'\n  exit 0\nfi\nexec "$real" "$@"\n`, { mode: 0o755 })
-    process.env.PATH = `${bin}:${process.env.PATH ?? ''}`
+    if (process.platform === 'win32') windowsStandIns(['reuse', holderPid, pids])
+    else {
+      writeFileSync(join(bin, 'python3'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+      writeFileSync(join(venv, 'pip'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+      writeFileSync(join(venv, 'hf'), `#!/bin/sh\nsleep 30 &\necho $! > '${holderPid}'\necho "$$ $PPID" > '${pids}'\nexit 0\n`, { mode: 0o755 })
+      writeFileSync(join(bin, 'ps'), `#!/bin/sh\nreal=/bin/ps\n[ -x "$real" ] || real=/usr/bin/ps\nif [ "$1" = "-A" ] && [ -s '${reused}' ]; then\n  : > '${walked}'\n  "$real" "$@" | awk -v v=${victim.pid} -v p="$(cat '${reused}')" '$1 == v { print v, p, $3; next } { print }'\n  exit 0\nfi\nexec "$real" "$@"\n`, { mode: 0o755 })
+      process.env.PATH = `${bin}:${process.env.PATH ?? ''}`
+    }
     const control = new AbortController()
     const running = files.installCopyeditFile(row, { signal: control.signal }).then(() => '', (error: unknown) => (error instanceof Error ? error.message : String(error)))
     const started = await until(() => existsSync(pids) && existsSync(holderPid), 15_000)
