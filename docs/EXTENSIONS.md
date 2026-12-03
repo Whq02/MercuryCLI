@@ -74,7 +74,7 @@ model reads and is passed only to hook and server environments.
 |---|---|---|---|
 | `name` | string | yes | The extension's name — half of its id (<name>@<source label>) and the namespace of every contribution. lowercase letters, digits and hyphens, 1–40 characters, starting with a letter or digit. |
 | `version` | string | yes | Any non-empty string without whitespace. Keys updates and approval; Mercury detects "different", the catalogue says which is newer. |
-| `description` | string | yes | One line, at most 200 characters; painted on the row. |
+| `description` | string | yes | One line, at most 200 characters; shown on the approval card and on the extension's card and side pane in /extensions, and printed by mercury extensions enable. |
 | `author` | object | no | Shown in the detail pane. |
 | `author.name` | string | yes | The author's name. |
 | `author.url` | string | no | The author's URL. |

@@ -145,7 +145,7 @@ export const ExtensionManifestSchema = lazySchema(() =>
   z.object({
     name: z.string().regex(NAME_PATTERN, `name: ${NAME_RULE}`).describe(`The extension's name — half of its id (<name>@<source label>) and the namespace of every contribution. ${NAME_RULE}.`),
     version: z.string().min(1).regex(/^\S+$/, 'version: no whitespace').describe('Any non-empty string without whitespace. Keys updates and approval; Mercury detects "different", the catalogue says which is newer.'),
-    description: z.string().min(1).max(DESCRIPTION_MAX).refine(s => !s.includes('\n'), 'description: one line').describe(`One line, at most ${DESCRIPTION_MAX} characters; painted on the row.`),
+    description: z.string().min(1).max(DESCRIPTION_MAX).refine(s => !s.includes('\n'), 'description: one line').describe(`One line, at most ${DESCRIPTION_MAX} characters; shown on the approval card and on the extension's card and side pane in /extensions, and printed by mercury extensions enable.`),
     author: authorSchema().optional().describe('Shown in the detail pane.'),
     homepage: z.string().url().optional().describe('A URL, shown in the detail pane.'),
     license: z.string().optional().describe('The licence identifier, shown in the detail pane.'),
