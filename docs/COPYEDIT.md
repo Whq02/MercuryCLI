@@ -91,8 +91,9 @@ much is needed, how much is free and what to do.
 While Copyedit is on, the model has one more tool, `Copyedit`, which takes one
 piece of prose as `text`. It is told to:
 
-- use it for interface text and user-facing prose only, never for code,
-  identifiers, commands or anything in a code block;
+- use it for prose paragraphs of user-facing text, such as page copy and
+  messages; leave list items, table cells and headings as written and not send
+  them; never send code, identifiers, commands or anything in a code block;
 - use it when you ask for copy to sound less like AI, or more natural or
   human;
 - offer it once after writing page copy, and otherwise say nothing about it;
