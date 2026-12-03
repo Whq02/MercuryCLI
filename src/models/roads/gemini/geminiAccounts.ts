@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http'
 import { createSignInResultSlot, type SignInRefusalAnswer } from '../../../platform/network/signInResultSlot.js'
+import { signInPageLook } from '../../../screen/widgets/signInPageLook.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -755,6 +756,7 @@ function runGoogleLoopbackConnect(road: GoogleLoopbackRoad, opts: GeminiConnectO
 
   const answers = createSignInResultSlot({
     roadKind: 'sign-in',
+    look: signInPageLook(),
     providerName: 'Google Gemini',
     authorityName: 'Google',
     callbackPath: road.callbackPath,

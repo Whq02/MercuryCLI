@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -11,7 +11,7 @@ enableConfigs()
 const files = await import('../../../src/tools/copyedit/engines/local/files.ts')
 const { HUMANIZER_RECIPE } = await import('../../../src/tools/copyedit/engines/local/recipes.ts')
 type Row = import('../../../src/tools/copyedit/engine.ts').CopyeditEngineRow
-type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'remember' | 'registry' | 'disconnected'; row: string; in?: string; fail?: string }
+type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup'; row: string; in?: string; fail?: string; stop?: boolean }
 
 const made = (id: string, repo: string, file: string, recipe: Row['recipe']): Row & { data: Buffer } => {
   const data = Buffer.from(`GGUF fixture weights for ${id}`)
@@ -23,15 +23,30 @@ const rows = [
   made('c', 'fixture/light', 'gguf/light-c.gguf', HUMANIZER_RECIPE),
   made('d', 'fixture/humanizer', 'humanizer-d.gguf', HUMANIZER_RECIPE),
   made('e', 'fixture/humanizer', 'humanizer-e.gguf', HUMANIZER_RECIPE),
+  made('f', 'fixture/humanizer', 'humanizer-f.gguf', HUMANIZER_RECIPE),
+  { ...made('g', 'fixture/humanizer', 'humanizer-g.gguf', HUMANIZER_RECIPE), bytes: 2 ** 52 },
+  made('h', 'jialinyyzz/humanizer', 'humanizer-fixture.gguf', HUMANIZER_RECIPE),
 ]
 const rowOf = (id: string): Row & { data: Buffer } => rows.find(row => row.id === id)!
 let downloads = 0
-const runnerThat = (fail: string | undefined) => ({
+let handed: Record<string, string> | undefined
+const partsOf = (row: Row): string => join(dirname(files.copyeditFilePath(row, files.locateCopyeditFile(row).folder)), '.cache', 'huggingface', 'download')
+const plantPart = (row: Row, stamp: string): void => {
+  mkdirSync(partsOf(row), { recursive: true })
+  writeFileSync(join(partsOf(row), `Xh3Kf.${row.sha256}.${stamp}.incomplete`), Buffer.alloc(4096, 1))
+}
+const runnerThat = (fail: string | undefined, stop?: AbortController) => ({
   tunnel() {
     throw new Error('no tunnel')
   },
-  async run(_command: string, args: string[]) {
+  async run(_command: string, args: string[], _signal: AbortSignal, _timeoutMs?: number, env?: Record<string, string>) {
     downloads++
+    handed = env
+    if (stop !== undefined) {
+      plantPart(rows.find(candidate => args.join(' ').includes(candidate.file))!, '0a1b2c3d')
+      stop.abort()
+      throw new Error('Stopped')
+    }
     if (fail !== undefined) throw new Error(fail)
     const script = args.join(' ')
     const row = rows.find(candidate => script.includes(candidate.file))
@@ -61,13 +76,46 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
     writeFileSync(path, step.op === 'place' ? row.data : Buffer.from(row.data.toString('latin1').toUpperCase(), 'latin1'))
     out.push(path)
   }
+  if (step.op === 'forge') {
+    writeFileSync(join(folder, row.repo.replaceAll('/', '--'), 'SHA256SUMS'), `${row.sha256}  ${row.file}\n`)
+    out.push(row.sha256)
+  }
+  if (step.op === 'touch') {
+    const later = Date.now() / 1000 + 120
+    utimesSync(path, later, later)
+    out.push(path)
+  }
   if (step.op === 'sums') out.push(readFileSync(join(folder, row.repo.replaceAll('/', '--'), 'SHA256SUMS'), 'utf8'))
+  if (step.op === 'leftover') {
+    plantPart(row, 'deadbeef')
+    plantPart(rowOf('a'), 'feedface')
+    out.push(readdirSync(partsOf(row)).sort())
+  }
+  if (step.op === 'localsetup') {
+    const { runLocalSetupRoad } = await import('../../../src/models/local-setup/ggufRoad.ts')
+    const offered: string[] = []
+    let ending = ''
+    for await (const event of runLocalSetupRoad(async plan => {
+      if (plan.label === '1') return { pick: 'Bank' }
+      offered.push(...(plan.rows ?? []).map(choice => choice.tag))
+      return 'stop'
+    }, { home: homedir(), cwd: homedir(), totalMemoryBytes: 48 * 1024 ** 3 })) if (event.type === 'done') ending = `${event.summary.reason}: ${event.summary.words ?? ''}`
+    out.push({ offered, ending })
+  }
+  if (step.op === 'parts') {
+    let names: string[] = []
+    try {
+      names = readdirSync(partsOf(row)).filter(name => name.endsWith('.incomplete')).sort()
+    } catch {}
+    out.push(names)
+  }
   if (step.op === 'install') {
     const before = downloads
     const said: string[] = []
+    const control = new AbortController()
     try {
-      await files.installCopyeditFile(row, { signal: new AbortController().signal, runner: runnerThat(step.fail) as never, progress: words => said.push(words) })
-      out.push({ ok: true, downloads: downloads - before, said })
+      await files.installCopyeditFile(row, { signal: control.signal, runner: runnerThat(step.fail, step.stop === true ? control : undefined) as never, progress: words => said.push(words) })
+      out.push({ ok: true, downloads: downloads - before, said, env: handed ?? {} })
     } catch (error) {
       out.push({ ok: false, downloads: downloads - before, words: error instanceof Error ? error.message : String(error) })
     }

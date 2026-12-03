@@ -2,7 +2,7 @@
 import { reporter } from './fixtures/world.ts'
 
 const { check, section, done } = reporter('change the check in src/tools/copyedit/check.ts')
-const { copyeditChecks } = await import('../../src/tools/copyedit/check.ts')
+const { copyeditChecks, copyeditFaults, copyeditKeepNames, copyeditPutBack } = await import('../../src/tools/copyedit/check.ts')
 
 const listed = (draft: string, result: string): string => copyeditChecks(draft, result).join('; ')
 
@@ -28,5 +28,39 @@ section('the noise stays small: what is still there is not listed')
 check('an ordinary first word that comes back in lower case is not listed', listed('Coding agents can edit your repo.', 'Your repo can be edited by coding agents.') === '', listed('Coding agents can edit your repo.', 'Your repo can be edited by coding agents.'))
 check('a first word that is a function word is never listed', listed('The guide is here. This is it.', 'Here is a guide for you.') === '', listed('The guide is here. This is it.', 'Here is a guide for you.'))
 check('a first word that is gone is listed as an opening word, not as a name', listed('Build faster with us.', 'Go faster with us.') === 'the opening word Build', listed('Build faster with us.', 'Go faster with us.'))
+
+section('names, links and code are held back from the engine and put back after')
+const DENSE = 'Search with Brave or Tavily keys through `mercury run`, read [the guide](docs/ENGINES.md) and https://example.test/docs/start, or crates.io and GitHub.'
+const kept = copyeditKeepNames(DENSE)
+check('the text the engine gets holds none of them', !/Brave|Tavily|mercury run|ENGINES|example\.test|crates\.io|GitHub/.test(kept.text) && /\{1\}/.test(kept.text), kept.text)
+check('the words around them stay as written', kept.text.startsWith('Search with ') && kept.text.includes(' keys through '), kept.text)
+check('put back, the text is the draft again', copyeditPutBack(kept.text, kept.kept) === DENSE, copyeditPutBack(kept.text, kept.kept))
+check('a name the engine moved comes back where the engine put it', copyeditPutBack('Use {2} or {1}.', ['Brave', 'Tavily']) === 'Use Tavily or Brave.')
+const lost = copyeditPutBack(kept.text.replace(/\{1\}/, 'it'), kept.kept)
+check('a placeholder the engine dropped leaves its name out, and the check line lists it', copyeditChecks(DENSE, lost).length >= 1, JSON.stringify(copyeditChecks(DENSE, lost)))
+const braced = 'Fill in {1} with your name.'
+check('a draft that already holds a {number} is sent as written', copyeditKeepNames(braced).text === braced && copyeditKeepNames(braced).kept.length === 0, JSON.stringify(copyeditKeepNames(braced)))
+check('an opening word is not held back', !copyeditKeepNames('Build faster with us.').kept.includes('Build'), JSON.stringify(copyeditKeepNames('Build faster with us.')))
+
+section('each try is judged on every check, and each fault is named')
+const TRY_DRAFT = 'Mercury searches with Brave or Tavily keys, runs `mercury run` and /llmhost, and keeps 118 MB of embeddings on macOS. It ships 187 suites.'
+const TRY_GOOD = 'Mercury searches with Brave or Tavily keys. It runs `mercury run` and /llmhost and keeps 118 MB of embeddings on macOS, with 187 suites.'
+const faults = (answer: string, more: { examples?: string[]; capped?: boolean } = {}, draft = TRY_DRAFT): string[] => copyeditFaults(draft, answer, more)
+check('a rewrite that keeps everything passes', faults(TRY_GOOD).length === 0, JSON.stringify(faults(TRY_GOOD)))
+check('a name gone is a missing name', JSON.stringify(faults(TRY_GOOD.replace('Tavily', 'other'))) === '["missing"]', JSON.stringify(faults(TRY_GOOD.replace('Tavily', 'other'))))
+check('a number gone is missing', JSON.stringify(faults(TRY_GOOD.replace('187', 'many'))) === '["missing"]', JSON.stringify(faults(TRY_GOOD.replace('187', 'many'))))
+check('code that lost its backticks is missing', JSON.stringify(faults(TRY_GOOD.replace('`mercury run`', 'mercury run'))) === '["missing"]', JSON.stringify(faults(TRY_GOOD.replace('`mercury run`', 'mercury run'))))
+check('a command that lost its slash is missing', JSON.stringify(faults(TRY_GOOD.replace('/llmhost', 'llmhost'))) === '["missing"]', JSON.stringify(faults(TRY_GOOD.replace('/llmhost', 'llmhost'))))
+check('a name in lower case only is a lowered name', JSON.stringify(faults(TRY_GOOD.replace('Brave', 'brave'))) === '["lowered"]', JSON.stringify(faults(TRY_GOOD.replace('Brave', 'brave'))))
+check('a sentence that starts with a small letter fails', faults(TRY_GOOD.replace('It runs', 'it runs')).includes('small start'), JSON.stringify(faults(TRY_GOOD.replace('It runs', 'it runs'))))
+check('a sentence may start with a command, a file name or code', faults('Mercury searches with Brave or Tavily keys. /llmhost and `mercury run` work, and docs/README.md keeps 118 MB of embeddings on macOS, with 187 suites.').length === 0, JSON.stringify(faults('Mercury searches with Brave or Tavily keys. /llmhost and `mercury run` work, and docs/README.md keeps 118 MB of embeddings on macOS, with 187 suites.')))
+check('a dash between words where the draft has none fails, a hyphenated word does not', faults(TRY_GOOD.replace('keys. It', 'keys — it')).includes('dash') && !faults(TRY_GOOD.replace('searches', 'well-searched')).includes('dash'), JSON.stringify(faults(TRY_GOOD.replace('keys. It', 'keys — it'))))
+check('a dash is allowed where the draft has one', !faults('Mercury runs — fast.', {}, 'Mercury runs — quickly.').includes('dash'), JSON.stringify(faults('Mercury runs — fast.', {}, 'Mercury runs — quickly.')))
+check('under 0.6 or over 1.4 times the draft\'s words fails, and so does an answer cut at its limit', faults('Mercury searches with Brave, Tavily, `mercury run`, /llmhost, 118 MB, macOS, 187.').includes('length') && faults(`${TRY_GOOD} ${TRY_GOOD}`).includes('length') && faults(TRY_GOOD, { capped: true }).includes('length'), JSON.stringify([faults('Mercury searches with Brave, Tavily, `mercury run`, /llmhost, 118 MB, macOS, 187.'), faults(TRY_GOOD, { capped: true })]))
+check('a praise word the draft does not use fails', JSON.stringify(faults(TRY_GOOD.replace('keys.', 'keys, a powerful pair.'))) === '["praise"]', JSON.stringify(faults(TRY_GOOD.replace('keys.', 'keys, a powerful pair.'))))
+check('"we", "us" or "our" where the draft has none fails', JSON.stringify(faults(TRY_GOOD.replace('It runs', 'We run'))) === '["we"]' && !faults('Our tool runs.', {}, 'Our tool works.').includes('we'), JSON.stringify(faults(TRY_GOOD.replace('It runs', 'We run'))))
+check('five words in a row from the voice examples fail, unless the draft has them too', JSON.stringify(faults(TRY_GOOD.replace('with 187 suites', 'and keeps your repo rules as law, with 187 suites'), { examples: ['Keeps your repo rules as law and finds past decisions.'] })) === '["voice"]' && faults(TRY_GOOD, { examples: ['It ships 187 suites in all.'] }).length === 0, JSON.stringify(faults(TRY_GOOD.replace('with 187 suites', 'and keeps your repo rules as law, with 187 suites'), { examples: ['Keeps your repo rules as law and finds past decisions.'] })))
+check('an answer in another alphabet fails', faults('Mercury ищет с Brave или Tavily, запускает `mercury run` и /llmhost, хранит 118 MB на macOS, 187 наборов.').includes('script'), JSON.stringify(faults('Mercury ищет с Brave или Tavily, запускает `mercury run` и /llmhost, хранит 118 MB на macOS, 187 наборов.')))
+check('an empty answer fails on its length', faults('').includes('length'), JSON.stringify(faults('')))
 
 done('prove-copyedit-check')

@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
 import { jest } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
-import { headerFaults, ownerRuleFaults, pageFaults, textOf, visitAsTab, visitUnderHost, type TabVisit } from '../lib/signInTab.ts'
+import { headerFaults, outsideLook, ownerRuleFaults, pageFaults, rootVars, textOf, visitAsTab, visitUnderHost, type TabVisit } from '../lib/signInTab.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.NODE_ENV = 'test'
@@ -50,7 +50,7 @@ const PROFILE = {
   organization: { uuid: 'organization-fixture', organization_type: 'claude_max', rate_limit_tier: 'default_claude_max_5x', billing_type: 'stripe_subscription', subscription_created_at: '2025-01-01T00:00:00Z' },
 }
 type Gate = { started: Promise<boolean>; release: () => void }
-const endpoint = { refuses: false, empty: false, asked: 0, gate: null as null | { begun: () => void; released: Promise<void> } }
+const endpoint = { refuses: false, empty: false, noRefresh: false, asked: 0, gate: null as null | { begun: () => void; released: Promise<void> }, roles: null as null | Promise<void>, rolesAsked: 0 }
 function hold(): Gate {
   let begun!: () => void
   let release!: () => void
@@ -65,6 +65,13 @@ const provider = Bun.serve({
   async fetch(request: Request) {
     const path = new URL(request.url).pathname
     if (request.method === 'GET' && path === '/api/oauth/profile') return Response.json(PROFILE)
+    if (request.method === 'GET' && path === '/api/oauth/claude_cli/roles') {
+      endpoint.rolesAsked++
+      if (endpoint.roles !== null) {
+        await endpoint.roles
+        return Response.json({ organization_role: 'admin', workspace_role: null, organization_name: 'Fixture' })
+      }
+    }
     if (request.method !== 'POST' || !(path in GRANTS)) return new Response('not an address of this stand-in', { status: 404 })
     await request.text()
     endpoint.asked++
@@ -75,6 +82,7 @@ const provider = Bun.serve({
       await gate.released
     }
     if (endpoint.empty) return Response.json({})
+    if (endpoint.noRefresh) return Response.json(Object.fromEntries(Object.entries(GRANTS[path] as Record<string, unknown>).filter(([name]) => name !== 'refresh_token')))
     return endpoint.refuses ? Response.json({ error: 'invalid_grant', error_description: 'the code was not accepted' }, { status: 400 }) : Response.json(GRANTS[path])
   },
 })
@@ -112,7 +120,7 @@ type Road = {
 }
 const roads: Road[] = []
 const saves = { count: 0 }
-let screenSignIn: ((saveTokens: () => { success: boolean; warning?: string }) => Promise<{ tab: TabVisit; flow: { name: string; message?: string } }>) | undefined
+let screenSignIn: ((saveTokens: () => { success: boolean; warning?: string }, storeAccount?: () => void) => Promise<{ tab: TabVisit; flow: { name: string; message?: string; warning?: string } }>) | undefined
 type Handles = { authorizeUrl: string; result: Promise<unknown>; cancel: (reason?: string) => void; boundLoopbackPort: () => number | undefined }
 async function attemptOf(handles: Handles, path: string, stateless = false): Promise<Attempt> {
   const outcome = { said: 'waiting' }
@@ -129,13 +137,15 @@ async function attemptOf(handles: Handles, path: string, stateless = false): Pro
 try {
   const { enableConfigs } = await import('../../src/platform/settings/config.ts')
   enableConfigs()
+  const accent = await import('../../src/screen/widgets/sessionAccent.ts')
+  accent.setSessionCritter('octopus')
   const { OAuthService } = await import('../../src/models/sign-in/oauth/index.ts')
   const devin = await import('../../src/models/roads/devin/devinAccounts.ts')
   const gemini = await import('../../src/models/roads/gemini/geminiAccounts.ts')
   const openai = await import('../../src/models/roads/openai/openaiAccounts.ts')
   const openrouter = await import('../../src/models/roads/openrouter/openrouterAccounts.ts')
   const { createAnthropicLoginMachine } = await import('../../src/screen/widgets/faces/anthropicLoginModel.ts')
-  screenSignIn = async saveTokens => {
+  screenSignIn = async (saveTokens, storeAccount = () => {}) => {
     let address = ''
     const machine = createAnthropicLoginMachine({ onDone() {} }, () => {}, {
       createService: () => {
@@ -147,7 +157,7 @@ try {
         }
       },
       saveTokens,
-      storeAccount: () => {},
+      storeAccount,
       awaitDaemonRestart: async () => null,
       recordSignIn: () => {},
       shadowWarning: () => null,
@@ -159,7 +169,7 @@ try {
     const authorize = new URL(address)
     const tab = await visitAsTab(`${authorize.searchParams.get('redirect_uri')}?${new URLSearchParams({ code: 'screen-code', state: authorize.searchParams.get('state') ?? '' })}`)
     await until(() => ['success', 'error'].includes(machine.snapshot().flow.name))
-    const flow = machine.snapshot().flow as { name: string; message?: string }
+    const flow = machine.snapshot().flow as { name: string; message?: string; warning?: string }
     machine.dispose()
     return { tab, flow }
   }
@@ -176,7 +186,7 @@ try {
         const service = new OAuthService()
         const outcome = { said: 'waiting' }
         let address = ''
-        service.startOAuthFlow(async autoUrl => { address = autoUrl }, { loginWithClaudeAi: true, skipBrowserOpen: true, settle: async () => { saves.count++ }, ...flow }).then(() => { outcome.said = 'signed in' }, (error: Error) => { outcome.said = error.message })
+        service.startOAuthFlow(async autoUrl => { address = autoUrl }, { loginWithClaudeAi: true, skipBrowserOpen: true, settle: async () => { saves.count++; return { stored: true } }, ...flow }).then(() => { outcome.said = 'signed in' }, (error: Error) => { outcome.said = error.message })
         await until(() => address !== '')
         const authorize = new URL(address)
         return { callback: authorize.searchParams.get('redirect_uri') ?? '', state: authorize.searchParams.get('state'), outcome, cancel: () => service.cleanup() }
@@ -195,7 +205,17 @@ const design = (state: string): string => readFileSync(join(import.meta.dir, 'fi
 const titleOf = (visit: TabVisit): string => /<title>(.*?)<\/title>/.exec(visit.body)?.[1] ?? `(no page, status ${visit.status})`
 const wordsOf = (visit: TabVisit): string => textOf(visit.body.replace(/<style>.*?<\/style>/s, '').replace(/<svg\b.*?<\/svg>/gs, '')).replace(/\s+/g, ' ')
 const rowOf = (visit: TabVisit, label: string): string => textOf(new RegExp(`<dt>${label}</dt><dd>(.*?)</dd>`).exec(visit.body)?.[1] ?? '(no row)').replace(/\s+/g, ' ').trim().replaceAll('\u2011', '-')
+const headOf = (body: string, prefers: 'light' | 'dark'): string => {
+  const vars = rootVars(body, prefers)
+  return [vars['--bg'], vars['--h-main'], vars['--terra'], vars['--claw']].join(' ')
+}
+const VIOLET_HEAD = '#0D181B #EDE8DD #B07BE0 #6E4BA0'
+const headsOf = (body: string): string => {
+  const both = [headOf(body, 'light'), headOf(body, 'dark')]
+  return both[0] === both[1] ? both[0]! : both.join(' | ')
+}
 const ours = (visit: TabVisit, attempt: Attempt): string[] => [
+  ...(headOf(visit.body, 'light') === VIOLET_HEAD && headOf(visit.body, 'dark') === VIOLET_HEAD ? [] : [`the page does not carry the head of this Mercury: ${headOf(visit.body, 'light')}`]),
   ...headerFaults(visit),
   ...pageFaults(visit.body),
   ...ownerRuleFaults(visit.body),
@@ -257,7 +277,7 @@ for (const road of roads) {
     } else {
       check('the sign-in ended in the terminal and the tab says so', (await until(() => attempt.outcome.said !== 'waiting')) && attempt.outcome.said !== 'signed in' && rowOf(refused, 'Terminal') === 'Sign-in ended; no credentials saved' && refused.headers.get('connection') === 'close', `${attempt.outcome.said} | ${rowOf(refused, 'Terminal')} | ${refused.url} | connection ${refused.headers.get('connection')}`)
     }
-    if (road.name === 'OpenAI') check("OpenAI's page for a refused code is the owner's page byte for byte", refused.body === design('exchange-failed'))
+    if (road.name === 'OpenAI') check("OpenAI's page for a refused code is the owner's page byte for byte, with this Mercury's head", outsideLook(refused.body) === outsideLook(design('exchange-failed')))
     check('once its last page is read the listener is gone', await gone(attempt))
     road.forget()
   }
@@ -282,7 +302,7 @@ for (const road of roads) {
     const asking = await gate.started
     const second = await visitAsTab(genuine(attempt, 'second-code'))
     check('a second tab during the exchange is told the sign-in is underway, 409, at an address of its own', second.status === 409 && titleOf(second) === `In progress - ${road.name} - Mercury` && /\/done\/[0-9a-f]{16}$/.test(second.url) && ours(second, attempt).length === 0, `${second.status} ${titleOf(second)} ${second.url} ${ours(second, attempt).join('; ')}`)
-    if (road.name === 'OpenRouter') check("OpenRouter's page for a second tab is the owner's page byte for byte", second.body === design('in-progress'))
+    if (road.name === 'OpenRouter') check("OpenRouter's page for a second tab is the owner's page byte for byte, with this Mercury's head", outsideLook(second.body) === outsideLook(design('in-progress')))
     const missing = await visitAsTab(new URL('/done/0000000000000000', attempt.callback).href)
     check('an address that holds no page answers 410 with the sign-in-ended page', missing.status === 410 && titleOf(missing) === `Sign-in ended - ${road.name} - Mercury`, `${missing.status} ${titleOf(missing)}`)
     check('the first tab is still unanswered and the code was redeemed once', asking && !answered && endpoint.asked === asked + 1, `asked=${asking} answered=${answered}, ${endpoint.asked - asked} exchange(s)`)
@@ -293,7 +313,7 @@ for (const road of roads) {
     check('the page there is the connected page, 200, with the eight headers, closing the connection', connected.status === 200 && titleOf(connected) === `Connected - ${road.name} - Mercury` && connected.headers.get('connection') === 'close' && ours(connected, attempt).length === 0, `${connected.status} ${titleOf(connected)} ${connected.headers.get('connection')} ${ours(connected, attempt).join('; ')}`)
     check('neither the page nor its address carries the code or the state', !connected.body.includes('first-code') && !connected.url.includes('first-code') && !/[?&](code|state)=/.test(connected.url))
     check('the terminal sign-in completed', (await until(() => attempt.outcome.said === 'signed in')) && (road.stored() || !road.stores), attempt.outcome.said)
-    if (road.name === 'Anthropic') check("Anthropic's connected page, for alex@example.com on Max, is the owner's page byte for byte", connected.body === design('connected'))
+    if (road.name === 'Anthropic') check("Anthropic's connected page, for alex@example.com on Max, is the owner's page byte for byte, with this Mercury's head", outsideLook(connected.body) === outsideLook(design('connected')))
     check('once its last page is read the listener is gone', await gone(attempt))
     road.forget()
   }
@@ -324,7 +344,7 @@ for (const road of roads) {
     if (road.name === 'Google Gemini') {
       const plain = await road.begin()
       const page = await visitAsTab(hit(plain, { error: 'access_denied', state: plain.state ?? '' }))
-      check("Gemini's page for access_denied is the owner's page byte for byte", page.body === design('refused'))
+      check("Gemini's page for access_denied is the owner's page byte for byte, with this Mercury's head", outsideLook(page.body) === outsideLook(design('refused')) && ours(page, plain).length === 0, ours(page, plain).join('; '))
     }
   }
 
@@ -343,6 +363,16 @@ for (const road of roads) {
     } else {
       check('closed in the terminal while the exchange ran: the waiting tab is shown the sign-in-ended page, 410, on this listener', asking && page.status === 410 && titleOf(page) === `Sign-in ended - ${road.name} - Mercury` && rowOf(page, 'Effect') === 'No credentials were changed by this request' && page.hops.length === 1 && page.headers.get('connection') === 'close' && saves.count === savedBefore && ours(page, attempt).length === 0, `${page.status} ${titleOf(page)} | ${JSON.stringify(page.hops.map(hop => `${hop.status} ${hop.location}`))} | ${ours(page, attempt).join('; ')}`)
     }
+    road.forget()
+  }
+
+  {
+    const closing = await road.begin()
+    const hop = await networkFetch(genuine(closing, 'closing-code'), { redirect: 'manual' })
+    const ended = await until(() => closing.outcome.said !== 'waiting')
+    closing.cancel()
+    const page = await visitAsTab(new URL(hop.headers.get('location') ?? '/done', closing.callback).href)
+    check('a cancel that comes after the sign-in ended, as every sign-in card sends when it closes, keeps the last page for the tab that has not read it yet', hop.status === 303 && ended && closing.outcome.said === 'signed in' && page.status === 200 && titleOf(page) === `Connected - ${road.name} - Mercury` && (await gone(closing)), `${hop.status} | ${closing.outcome.said} | then ${page.status} ${titleOf(page)}`)
     road.forget()
   }
 
@@ -374,7 +404,7 @@ for (const road of roads) {
   if (road.name === 'Anthropic') {
     const plainWords = (visit: TabVisit): string => wordsOf(visit).replaceAll('\u2011', '-')
     let stored!: () => void
-    const storing = new Promise<void>(resolve => { stored = resolve })
+    const storing = new Promise<{ stored: boolean }>(resolve => { stored = () => resolve({ stored: true }) })
     let saveBegan!: () => void
     const saveBegun = new Promise<boolean>(resolve => { saveBegan = () => resolve(true) })
     const held = await road.begin({ settle: () => { saveBegan(); return storing } })
@@ -397,7 +427,7 @@ for (const road of roads) {
     check('a sign-in that hands the flow nothing to save is connected with no word about saved credentials', bare.status === 200 && titleOf(bare) === 'Connected - Anthropic - Mercury' && !bare.body.includes('<dt>Credentials</dt>') && !bare.body.includes('Saved locally'), `${bare.status} ${titleOf(bare)} | ${rowOf(bare, 'Credentials')}`)
 
     let finished!: () => void
-    const finishing = new Promise<void>(resolve => { finished = resolve })
+    const finishing = new Promise<{ stored: boolean }>(resolve => { finished = () => resolve({ stored: true }) })
     let keepBegan!: () => void
     const keepBegun = new Promise<boolean>(resolve => { keepBegan = () => resolve(true) })
     const cancelled = await road.begin({ settle: () => { keepBegan(); return finishing } })
@@ -428,9 +458,50 @@ for (const road of roads) {
       const refusedByStore = await screenSignIn(() => { writes++; return { success: false, warning: 'the keychain is locked' } })
       check('the sign-in screen hands its save to the flow: a store that refuses the write is shown to the tab as not saved and to the screen as its own error', writes === 1 && refusedByStore.tab.status === 500 && rowOf(refusedByStore.tab, 'Reason') === 'The credentials could not be saved.' && refusedByStore.flow.name === 'error' && refusedByStore.flow.message === 'the keychain is locked', `${writes} write(s) | ${refusedByStore.tab.status} ${titleOf(refusedByStore.tab)} | screen ${refusedByStore.flow.name}: ${refusedByStore.flow.message}`)
       writes = 0
-      const taken = await screenSignIn(() => { writes++; return { success: true } })
+      const taken = await screenSignIn(() => { writes++; return { success: true, stored: true } })
       check('and a store that takes it is shown as connected and saved, with one write', writes === 1 && taken.tab.status === 200 && rowOf(taken.tab, 'Credentials') === 'Saved locally for Mercury CLI' && taken.flow.name === 'success', `${writes} write(s) | ${taken.tab.status} ${titleOf(taken.tab)} | ${rowOf(taken.tab, 'Credentials')} | screen ${taken.flow.name}`)
+      const skipped = await screenSignIn(() => ({ success: true, stored: false }))
+      check('a save step that stored nothing is shown as connected with no word about saved credentials', skipped.tab.status === 200 && titleOf(skipped.tab) === 'Connected - Anthropic - Mercury' && !skipped.tab.body.includes('<dt>Credentials</dt>') && skipped.flow.name === 'success', `${skipped.tab.status} ${titleOf(skipped.tab)} | Credentials: ${rowOf(skipped.tab, 'Credentials')} | screen ${skipped.flow.name}`)
+      const unrecorded = await screenSignIn(() => ({ success: true, stored: true }), () => { throw new Error("EACCES: permission denied, open '.mercury.json'") })
+      check('a config that will not take the account after the credentials are stored is a warning on the screen, and the tab is told connected and saved', unrecorded.tab.status === 200 && rowOf(unrecorded.tab, 'Credentials') === 'Saved locally for Mercury CLI' && unrecorded.flow.name === 'success' && (unrecorded.flow.warning ?? '').includes('EACCES'), `${unrecorded.tab.status} ${titleOf(unrecorded.tab)} | ${unrecorded.flow.name}: ${unrecorded.flow.warning ?? unrecorded.flow.message ?? ''}`)
     }
+
+    const acp = await import('../../src/integrations/acp/acpSignIn.ts')
+    const { credentialsPath } = await import('../../src/platform/secure-storage/index.ts')
+    const storedRefresh = (): string => {
+      if (!existsSync(credentialsPath())) return '(no store)'
+      const store = JSON.parse(readFileSync(credentialsPath(), 'utf8')) as { claudeAiOauth?: { refreshToken?: unknown } }
+      return typeof store.claudeAiOauth?.refreshToken === 'string' ? store.claudeAiOauth.refreshToken : '(none)'
+    }
+    const acpSignIn = async (): Promise<{ tab: TabVisit; storedAtPage: string; ending: Promise<string> }> => {
+      let address = ''
+      const client = { request: async (_method: unknown, params: { url?: string }) => { address = params.url ?? address; return { action: 'accept' } }, notify: async () => {} }
+      const ending = acp.acpAuthenticate({ params: { methodId: 'claude' }, requestId: 1, signal: new AbortController().signal, client: client as never }, { terminalAuth: false, urlElicitation: true }).then(() => 'signed in', (error: Error) => error.message)
+      await until(() => address !== '')
+      const authorize = new URL(address)
+      const noPage: TabVisit = { hops: [], url: '', status: 0, headers: new Headers(), body: '' }
+      const tab = await Promise.race([visitAsTab(`${authorize.searchParams.get('redirect_uri')}?${new URLSearchParams({ code: 'acp-code', state: authorize.searchParams.get('state') ?? '' })}`), sleep(5_000).then(() => noPage)])
+      return { tab, storedAtPage: storedRefresh(), ending }
+    }
+    const viaAcp = { ...(await acpSignIn()), ended: '' }
+    viaAcp.ended = await viaAcp.ending
+    check('an editor sign-in over ACP saves the credentials before the tab is told connected and saved', viaAcp.ended === 'signed in' && viaAcp.tab.status === 200 && titleOf(viaAcp.tab) === 'Connected - Anthropic - Mercury' && rowOf(viaAcp.tab, 'Credentials') === 'Saved locally for Mercury CLI' && viaAcp.storedAtPage === 'anthropic-refresh-fixture', `${viaAcp.ended} | ${viaAcp.tab.status} ${titleOf(viaAcp.tab)} | Credentials: ${rowOf(viaAcp.tab, 'Credentials')} | store when the page came: ${viaAcp.storedAtPage}`)
+    rmSync(credentialsPath(), { force: true })
+    endpoint.noRefresh = true
+    const noRefresh = await acpSignIn()
+    endpoint.noRefresh = false
+    await noRefresh.ending
+    check('a token answer with no refresh token stores nothing, and the tab is not told it was saved', noRefresh.tab.status === 200 && titleOf(noRefresh.tab) === 'Connected - Anthropic - Mercury' && !noRefresh.tab.body.includes('<dt>Credentials</dt>') && noRefresh.storedAtPage !== 'anthropic-refresh-fixture' && storedRefresh() !== 'anthropic-refresh-fixture', `${noRefresh.ended} | ${noRefresh.tab.status} ${titleOf(noRefresh.tab)} | Credentials: ${rowOf(noRefresh.tab, 'Credentials')} | store: ${storedRefresh()}`)
+    rmSync(credentialsPath(), { force: true })
+    let releaseRoles!: () => void
+    endpoint.roles = new Promise<void>(resume => { releaseRoles = resume })
+    const rolesBefore = endpoint.rolesAsked
+    const rolesHeld = await acpSignIn()
+    releaseRoles()
+    endpoint.roles = null
+    const rolesHeldEnded = await rolesHeld.ending
+    check('an editor sign-in over ACP answers its tab once the credentials are saved, while the roles request is still unanswered; the roles are asked for after the flow, before the editor is answered', rolesHeld.tab.status === 200 && titleOf(rolesHeld.tab) === 'Connected - Anthropic - Mercury' && rowOf(rolesHeld.tab, 'Credentials') === 'Saved locally for Mercury CLI' && rolesHeldEnded === 'signed in' && endpoint.rolesAsked > rolesBefore, `${rolesHeld.tab.status === 0 ? 'no page 5 s after the callback, with the roles request held' : `${rolesHeld.tab.status} ${titleOf(rolesHeld.tab)}`} | roles asked ${endpoint.rolesAsked - rolesBefore} | ${rolesHeldEnded}`)
+    rmSync(credentialsPath(), { force: true })
 
     const logs = await import('../../src/platform/logs/debugLog.ts')
     delete process.env.NODE_ENV
@@ -449,7 +520,7 @@ for (const road of roads) {
     const owed = await networkFetch(hit(attempt, { code: 'forged-code', state: 'not-this-attempt' }), { redirect: 'manual' })
     attempt.cancel()
     const late = await visitAsTab(genuine(attempt, 'late-code'))
-    check("a tab that arrives after the sign-in ended is shown the owner's sign-in-ended page byte for byte, 410", late.status === 410 && late.body === design('late') && ours(late, attempt).length === 0, `${late.status} ${titleOf(late)} ${ours(late, attempt).join('; ')}`)
+    check("a tab that arrives after the sign-in ended is shown the owner's sign-in-ended page byte for byte, 410", late.status === 410 && outsideLook(late.body) === outsideLook(design('late')) && ours(late, attempt).length === 0, `${late.status} ${titleOf(late)} ${ours(late, attempt).join('; ')}`)
     await networkFetch(new URL(owed.headers.get('location') ?? '/done', attempt.callback))
 
     const answers = (address: string): Promise<boolean> => loopbackFetch(address, { method: 'HEAD' }).then(() => true, () => false)
@@ -473,6 +544,38 @@ for (const road of roads) {
     jest.useRealTimers()
     check('a request that comes after the sign-in ended is answered and does not put the close off', late303 === 303 && (await gone(pestered)), `late request answered ${late303}`)
   }
+}
+
+const devinRoad = roads.find(road => road.name === 'Devin')
+if (devinRoad !== undefined) {
+  console.log(`\n${'─'.repeat(76)}\nthe head of the Mercury that started the sign-in\n${'─'.repeat(76)}`)
+  const { saveGlobalConfig } = await import('../../src/platform/settings/config.ts')
+  const accent = await import('../../src/screen/widgets/sessionAccent.ts')
+  const strayPage = async (headers: Record<string, string> = {}): Promise<TabVisit> => {
+    const attempt = await devinRoad.begin()
+    const page = await visitAsTab(hit(attempt, { code: 'forged-code', state: 'not-this-attempt' }), { headers })
+    attempt.cancel()
+    return page
+  }
+  const askedLight = await strayPage({ 'Sec-CH-Prefers-Color-Scheme': 'light', 'Sec-CH-UA-Mobile': '?0' })
+  const askedNothing = await strayPage()
+  check('a dark Mercury gives the dark ground and its own band whatever the request says the browser prefers', headOf(askedLight.body, 'light') === VIOLET_HEAD && outsideLook(askedLight.body).replace(/\/done\/[0-9a-f]{16}/g, '') === outsideLook(askedNothing.body).replace(/\/done\/[0-9a-f]{16}/g, '') && askedLight.body.includes('<meta name="color-scheme" content="dark">') && !askedLight.body.includes('prefers-color-scheme'), headOf(askedLight.body, 'light'))
+  accent.setSessionCritter('crab')
+  const crabPage = await strayPage()
+  check('a Mercury with the default head gives the default band on the dark ground', headOf(crabPage.body, 'light') === '#0D181B #EDE8DD #DD4444 #7B3232' && headOf(crabPage.body, 'dark') === headOf(crabPage.body, 'light'), headOf(crabPage.body, 'light'))
+  saveGlobalConfig(current => ({ ...current, theme: 'mono' }))
+  const monoPage = await strayPage()
+  check('a Mercury with no ground of its own (black and white) leaves the page as the owner drew it: the browser chooses, the band is the default', headOf(monoPage.body, 'light') === '#FFFFFF #142327 #C53030 #7B2A2A' && headOf(monoPage.body, 'dark') === '#0D181B #EDE8DD #DD4444 #7B3232' && monoPage.body.includes('<meta name="color-scheme" content="dark light">') && pageFaults(monoPage.body).length === 0, `${headOf(monoPage.body, 'light')} | ${headOf(monoPage.body, 'dark')}`)
+  saveGlobalConfig(current => ({ ...current, theme: 'true-black' }))
+  accent.setSessionCritter('octopus')
+  process.env.MERCURY_THEME_PIN = 'mono'
+  const pinnedPage = await strayPage()
+  delete process.env.MERCURY_THEME_PIN
+  check("a Mercury launched with its screen pinned to black and white gives the page what it gives the screen: the owner's page, led by the browser", headsOf(pinnedPage.body) === '#FFFFFF #142327 #C53030 #7B2A2A | #0D181B #EDE8DD #DD4444 #7B3232' && pinnedPage.body.includes('<meta name="color-scheme" content="dark light">'), headsOf(pinnedPage.body))
+  saveGlobalConfig(current => ({ ...current, theme: 'sepia' }))
+  const unknownPage = await strayPage()
+  saveGlobalConfig(current => ({ ...current, theme: 'true-black' }))
+  check("a saved theme name that is no longer one of Mercury's three gives the page what the screen falls back to: the dark ground and this Mercury's band", headsOf(unknownPage.body) === VIOLET_HEAD && unknownPage.body.includes('<meta name="color-scheme" content="dark">'), headsOf(unknownPage.body))
 }
 
 if (roads.length > 0) check('no two sign-ins left their last page at the same address', lastPages.length === roads.length * 2 && new Set(lastPages).size === lastPages.length, lastPages.join(' '))

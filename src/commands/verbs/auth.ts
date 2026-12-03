@@ -56,7 +56,7 @@ function logoutPreservingOnboarding(): void {
   }
 }
 
-export async function installOAuthTokens(tokens: OAuthTokens): Promise<{ daemonRestartError?: string }> {
+export async function installOAuthTokens(tokens: OAuthTokens): Promise<{ stored: boolean }> {
   logoutPreservingOnboarding()
 
   const rawProfile = tokens.profile
@@ -98,12 +98,6 @@ export async function installOAuthTokens(tokens: OAuthTokens): Promise<{ daemonR
   }
   clearOAuthTokenCache()
 
-  try {
-    await fetchAndStoreUserRoles(tokens.accessToken)
-  } catch (error) {
-    logError(error)
-  }
-
   if (!shouldUseClaudeAIAuth(tokens.scopes)) {
     const apiKey = await createAndStoreApiKey(tokens.accessToken)
     if (!apiKey) {
@@ -117,8 +111,16 @@ export async function installOAuthTokens(tokens: OAuthTokens): Promise<{ daemonR
 
   clearOAuthTokenCache()
   clearApiKeyHelperCache()
-  const daemonRestartError = await awaitStoredOAuthDaemonRestart()
-  return daemonRestartError !== null ? { daemonRestartError } : {}
+  return { stored: saved.stored || !shouldUseClaudeAIAuth(tokens.scopes) }
+}
+
+export async function finishOAuthInstall(tokens: OAuthTokens): Promise<string | null> {
+  try {
+    await fetchAndStoreUserRoles(tokens.accessToken)
+  } catch (error) {
+    logError(error)
+  }
+  return awaitStoredOAuthDaemonRestart()
 }
 
 function sslHintFor(error: unknown): string | undefined {
@@ -153,7 +155,8 @@ export async function authLogin(opts: {
       const tokens = await refreshSignInGrant(envRefreshToken, {
         scopes: parseScopes(scopesRaw),
       })
-      const installed = await installOAuthTokens(tokens)
+      await installOAuthTokens(tokens)
+      const daemonRestartError = await finishOAuthInstall(tokens)
       const validation = await validateForceLoginOrg()
       if (!validation.valid) {
         console.error(validation.message)
@@ -164,8 +167,8 @@ export async function authLogin(opts: {
         writeSync(1, 'Signed in with the environment refresh token\n')
         const shadow = loginShadowWarning()
         if (shadow) writeSync(1, `${shadow}\n`)
-        if (installed.daemonRestartError !== undefined) {
-          writeSync(1, `${daemonRestartFailedNotice(installed.daemonRestartError)}\n`)
+        if (daemonRestartError !== null) {
+          writeSync(1, `${daemonRestartFailedNotice(daemonRestartError)}\n`)
         }
       } catch (error) {
         passedOver(error)
@@ -183,9 +186,8 @@ export async function authLogin(opts: {
   }
 
   const service = new OAuthService()
-  let installed: { daemonRestartError?: string } = {}
   try {
-    await service.startOAuthFlow(
+    const tokens = await service.startOAuthFlow(
       async (autoUrl, manualUrl) => {
         process.stdout.write('Opening the sign-in page in your browser…\n')
         process.stdout.write(`If it did not open, visit: ${manualUrl ?? autoUrl}\n`)
@@ -195,11 +197,10 @@ export async function authLogin(opts: {
         ...(opts.sso ? { loginMethod: 'sso' as const } : {}),
         ...(opts.email ? { loginHint: opts.email } : {}),
         ...(forcedOrgUUID ? { orgUUID: forcedOrgUUID } : {}),
-        settle: async tokens => {
-          installed = await installOAuthTokens(tokens)
-        },
+        settle: installOAuthTokens,
       },
     )
+    const daemonRestartError = await finishOAuthInstall(tokens)
     const validation = await validateForceLoginOrg()
     if (!validation.valid) {
       console.error(validation.message)
@@ -209,8 +210,8 @@ export async function authLogin(opts: {
       writeSync(1, 'Signed in\n')
       const shadow = loginShadowWarning()
       if (shadow) writeSync(1, `${shadow}\n`)
-      if (installed.daemonRestartError !== undefined) {
-        writeSync(1, `${daemonRestartFailedNotice(installed.daemonRestartError)}\n`)
+      if (daemonRestartError !== null) {
+        writeSync(1, `${daemonRestartFailedNotice(daemonRestartError)}\n`)
       }
     } catch (error) {
       passedOver(error)

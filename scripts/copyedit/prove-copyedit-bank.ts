@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { proofHome } from '../lib/hermetic.ts'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { oneSentence, reporter } from './fixtures/world.ts'
 
@@ -9,13 +9,14 @@ const { check, section, done } = reporter('change the Bank work in src/tools/cop
 const home = join(proofHome, 'home')
 mkdirSync(home, { recursive: true })
 const PROFILE = join(import.meta.dir, 'fixtures', 'profile.ts')
-type Step = { op: string; row: string; in?: string; fail?: string }
+type Step = { op: string; row: string; in?: string; fail?: string; stop?: boolean }
 type Place = { folder: string; state: string }
-type Installed = { ok: boolean; downloads: number; said?: string[]; words?: string }
-const inProfile = (profile: string, steps: Step[]): unknown[] => {
+type Installed = { ok: boolean; downloads: number; said?: string[]; words?: string; env?: Record<string, string> }
+const inProfile = (profile: string, steps: Step[], homeDir = home, extra: Record<string, string> = {}): unknown[] => {
   const config = join(proofHome, profile)
   mkdirSync(config, { recursive: true })
-  const ran = spawnSync(process.execPath, [PROFILE, JSON.stringify(steps)], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, MERCURY_CONFIG_DIR: config, MERCURY_LOCAL_PROBE_TARGETS: 'none' } })
+  mkdirSync(homeDir, { recursive: true })
+  const ran = spawnSync(process.execPath, [PROFILE, JSON.stringify(steps)], { encoding: 'utf8', env: { ...process.env, HOME: homeDir, USERPROFILE: homeDir, MERCURY_CONFIG_DIR: config, MERCURY_LOCAL_PROBE_TARGETS: 'none', ...extra } })
   const line = ran.stdout.split('\n').findLast(row => row.startsWith('RESULT '))
   if (ran.status !== 0 || line === undefined) throw new Error(`the profile run failed (${ran.status}): ${ran.stderr.slice(-1200)}${ran.stdout.slice(-400)}`)
   return JSON.parse(line.slice('RESULT '.length)) as unknown[]
@@ -33,11 +34,14 @@ check('picking it again downloads nothing', fetched(first[3], 0), JSON.stringify
 check('the Bank holds the file under the repository\'s folder', existsSync(join(bank, 'fixture--humanizer', 'humanizer-a.gguf')))
 check('the file is not inside the profile', !existsSync(join(proofHome, 'profile-1', 'fixture--humanizer')))
 
-section('a second profile finds the banked file and downloads nothing')
-const second = inProfile('profile-2', [{ op: 'where', row: 'a' }, { op: 'install', row: 'a' }])
+section('a second profile finds the banked file, hashes it once and downloads nothing')
+const hashed = (step: unknown): boolean => (step as Installed).said?.some(words => /hashing/.test(words)) === true
+const second = inProfile('profile-2', [{ op: 'where', row: 'a' }, { op: 'install', row: 'a' }, { op: 'where', row: 'a' }, { op: 'install', row: 'a' }])
 check('the second profile finds the same Bank', (second[0] as Place).folder === bank, JSON.stringify(second[0]))
-check('the file is ready there with no download and no hashing', (second[0] as Place).state === 'ready', JSON.stringify(second[0]))
-check('picking it downloads nothing', fetched(second[1], 0), JSON.stringify(second[1]))
+check('the file is there and this profile has not checked it yet', (second[0] as Place).state === 'unchecked', JSON.stringify(second[0]))
+check('picking it downloads nothing and hashes it once', fetched(second[1], 0) && hashed(second[1]), JSON.stringify(second[1]))
+check('it is ready after', (second[2] as Place).state === 'ready', JSON.stringify(second[2]))
+check('picking it again neither downloads nor hashes', fetched(second[3], 0) && !hashed(second[3]), JSON.stringify(second[3]))
 
 section('a file already present with the right digest is adopted, never fetched')
 const adopted = inProfile('profile-2', [{ op: 'place', row: 'b' }, { op: 'where', row: 'b' }, { op: 'install', row: 'b' }, { op: 'where', row: 'b' }, { op: 'sums', row: 'b' }, { op: 'where', row: 'a' }])
@@ -48,7 +52,7 @@ check('it is ready after', (adopted[3] as Place).state === 'ready', JSON.stringi
 check('SHA256SUMS lists both files of the repository', String(adopted[4]).includes('humanizer-a.gguf') && String(adopted[4]).includes('humanizer-b.gguf'), String(adopted[4]))
 check('the first file stays ready', (adopted[5] as Place).state === 'ready', JSON.stringify(adopted[5]))
 const third = inProfile('profile-3', [{ op: 'where', row: 'b' }])
-check('a third profile finds the adopted file ready', (third[0] as Place).state === 'ready', JSON.stringify(third[0]))
+check('a third profile finds the adopted file and checks it before its first use', (third[0] as Place).state === 'unchecked', JSON.stringify(third[0]))
 
 section('a file in another Bank folder of this machine is found there, not fetched into the first')
 const elsewhere = inProfile('profile-3', [{ op: 'place', row: 'd', in: 'models' }, { op: 'where', row: 'd' }, { op: 'install', row: 'd' }, { op: 'where', row: 'd' }])
@@ -56,7 +60,16 @@ check('the file in ~/models is found', (elsewhere[1] as Place).folder === join(h
 check('picking it adopts it where it is: no download', fetched(elsewhere[2], 0), JSON.stringify(elsewhere[2]))
 check('it is ready in ~/models', (elsewhere[3] as Place).folder === join(home, 'models') && (elsewhere[3] as Place).state === 'ready' && !existsSync(join(bank, 'fixture--humanizer', 'humanizer-d.gguf')), JSON.stringify(elsewhere[3]))
 const fourth = inProfile('profile-4', [{ op: 'where', row: 'd' }, { op: 'where', row: 'a' }])
-check('a fresh profile finds both Banks\' files ready', (fourth[0] as Place).state === 'ready' && (fourth[1] as Place).state === 'ready', JSON.stringify(fourth))
+check('a fresh profile finds both Banks\' files, each to be checked once', (fourth[0] as Place).state === 'unchecked' && (fourth[0] as Place).folder === join(home, 'models') && (fourth[1] as Place).state === 'unchecked' && (fourth[1] as Place).folder === bank, JSON.stringify(fourth))
+
+section('a file is taken without hashing only on this profile\'s own receipt')
+const forged = inProfile('profile-6', [{ op: 'spoil', row: 'f', in: 'models' }, { op: 'forge', row: 'f', in: 'models' }, { op: 'where', row: 'f' }, { op: 'install', row: 'f' }, { op: 'where', row: 'f' }])
+check('a file of the pinned size whose SHA256SUMS row was written by hand is not ready', (forged[2] as Place).state === 'unchecked', JSON.stringify(forged[2]))
+check('picking it hashes it and refuses it: nothing is loaded and nothing downloaded', (forged[3] as Installed).ok === false && (forged[3] as Installed).downloads === 0 && /is not the one Copyedit expects/.test((forged[3] as Installed).words ?? ''), JSON.stringify(forged[3]))
+check('it stays not ready', (forged[4] as Place).state !== 'ready', JSON.stringify(forged[4]))
+const replaced = inProfile('profile-1', [{ op: 'where', row: 'a' }, { op: 'touch', row: 'a' }, { op: 'where', row: 'a' }])
+check('a file this profile hashed is ready', (replaced[0] as Place).state === 'ready', JSON.stringify(replaced[0]))
+check('once the file changes after that, it is checked again before its next use', (replaced[2] as Place).state === 'unchecked', JSON.stringify(replaced[2]))
 
 section('a file with the wrong digest is refused, not adopted and not overwritten')
 const spoiled = inProfile('profile-3', [{ op: 'spoil', row: 'c' }, { op: 'where', row: 'c' }, { op: 'install', row: 'c' }, { op: 'where', row: 'c' }])
@@ -66,6 +79,42 @@ check('picking it refuses and downloads nothing', refused.ok === false && refuse
 check('the refusal is one sentence that says what to do', oneSentence(refused.words ?? '') && /move|remove/i.test(refused.words ?? ''), refused.words)
 check('it names the file', (refused.words ?? '').includes(join('fixture--light', 'gguf', 'light-c.gguf')), refused.words)
 check('it is not ready after', (spoiled[3] as Place).state !== 'ready', JSON.stringify(spoiled[3]))
+
+section('a Bank folder of this machine that cannot be read is passed over')
+const shut = join(proofHome, 'home-with-a-shut-folder')
+mkdirSync(join(shut, 'mercury-model-bank'), { recursive: true })
+mkdirSync(join(shut, 'models'), { recursive: true })
+chmodSync(join(shut, 'models'), 0)
+let passedBy: unknown[] = []
+try {
+  passedBy = inProfile('profile-9', [{ op: 'place', row: 'a' }, { op: 'where', row: 'a' }, { op: 'install', row: 'a' }, { op: 'where', row: 'a' }], shut)
+} catch (error) {
+  passedBy = [String(error)]
+} finally {
+  chmodSync(join(shut, 'models'), 0o755)
+}
+check('the file in the Bank is still found beside a folder that cannot be read', (passedBy[1] as Place | undefined)?.state === 'unchecked' && (passedBy[3] as Place | undefined)?.state === 'ready', JSON.stringify(passedBy).slice(0, 600))
+
+section('a stopped download leaves nothing behind, and the next pick starts it again')
+const stopping = inProfile('profile-10', [{ op: 'install', row: 'e', stop: true }, { op: 'parts', row: 'e' }, { op: 'leftover', row: 'e' }, { op: 'install', row: 'e' }, { op: 'parts', row: 'e' }, { op: 'where', row: 'e' }], join(proofHome, 'home-stopped'))
+check('a stopped download leaves no part of its file in the Bank', JSON.stringify(stopping[1]) === '[]', JSON.stringify(stopping[1]))
+check('a part of that file a killed Mercury left is removed when the next download starts, and another file\'s part is left alone', (stopping[4] as string[]).length === 1 && (stopping[4] as string[])[0]!.includes('.feedface.'), JSON.stringify(stopping[4]))
+check('the next pick downloads the file whole', (stopping[3] as Installed).ok === true && (stopping[5] as Place).state === 'ready', JSON.stringify([stopping[3], stopping[5]]))
+
+section('/localsetup does not offer a Copyedit file as a chat model')
+const listed = inProfile('profile-11', [{ op: 'place', row: 'h' }, { op: 'install', row: 'h' }, { op: 'where', row: 'h' }, { op: 'localsetup', row: 'h' }], join(proofHome, 'home-localsetup'))
+const road = listed[3] as { offered: string[]; ending: string }
+check('the Copyedit file is ready in the Bank', (listed[2] as Place).state === 'ready', JSON.stringify(listed[2]))
+check('the GGUF road\'s Bank list leaves it out', !road.offered.some(tag => tag.includes('jialinyyzz/humanizer')) && /No GGUF models in the Bank/.test(road.ending), JSON.stringify(road))
+
+section('a download of this public repository sends no Hugging Face token')
+const tokenless = inProfile('profile-8', [{ op: 'install', row: 'e' }], join(proofHome, 'home-with-a-token'), { HF_TOKEN: 'hf_proof_token_not_real' })[0] as Installed
+check('with a Hugging Face token set, the download is handed none', tokenless.ok === true && tokenless.downloads === 1 && !Object.keys(tokenless.env ?? {}).includes('HF_TOKEN'), JSON.stringify(tokenless.env))
+
+section('the first download checks the room on the disk before the Bank folder exists')
+const roomless = inProfile('profile-7', [{ op: 'where', row: 'g' }, { op: 'install', row: 'g' }], join(proofHome, 'home-with-no-bank'))
+check('with no Bank folder yet the download would make ~/mercury-model-bank', (roomless[0] as Place).folder === join(proofHome, 'home-with-no-bank', 'mercury-model-bank') && (roomless[0] as Place).state === 'absent', JSON.stringify(roomless[0]))
+check('a file larger than the room on that disk is refused before anything is downloaded', (roomless[1] as Installed).ok === false && (roomless[1] as Installed).downloads === 0 && /free some space/.test((roomless[1] as Installed).words ?? ''), JSON.stringify(roomless[1]))
 
 section('a download that cannot run says what to do')
 const noPython = inProfile('profile-4', [{ op: 'install', row: 'e', fail: 'sh: python3: command not found' }])[0] as Installed

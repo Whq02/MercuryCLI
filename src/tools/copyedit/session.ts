@@ -10,6 +10,7 @@ import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { getTranscriptPath } from '../../sessions/transcripts/paths.js'
 import type { CopyeditEngine, CopyeditEngineRow, CopyeditReply } from './engine.js'
+import { readCopyeditMachine, type CopyeditMachine } from './engines/local/fit.js'
 import { localCopyeditEngine, type CopyeditHostIo } from './engines/local/host.js'
 import { COPYEDIT_ROWS, copyeditRow } from './engines/table.js'
 
@@ -70,6 +71,10 @@ export function copyeditRows(): readonly CopyeditEngineRow[] {
   return session.seam.rows ?? COPYEDIT_ROWS
 }
 
+export async function copyeditMachine(): Promise<CopyeditMachine> {
+  return session.seam.host?.machine ?? readCopyeditMachine()
+}
+
 export function copyeditEngineOfSession(): string | undefined {
   const sessionId = String(getSessionId())
   if (session.held?.sessionId !== sessionId) session.held = { sessionId, engine: copyeditSwitchOf(sessionId) }
@@ -93,10 +98,16 @@ export function turnCopyeditOn(engine: string): void {
   writeSwitch(engine)
 }
 
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const run = session.queue.then(work)
+  session.queue = run.catch(passedOver)
+  return run
+}
+
 export async function turnCopyeditOff(): Promise<void> {
   session.held = { sessionId: String(getSessionId()), engine: undefined }
   writeSwitch(undefined)
-  await closeCopyeditEngine()
+  await inTurn(closeCopyeditEngine)
 }
 
 async function rewriteNow(text: string, signal: AbortSignal): Promise<CopyeditReply> {
@@ -122,7 +133,7 @@ async function rewriteNow(text: string, signal: AbortSignal): Promise<CopyeditRe
   } finally {
     if (session.open !== undefined) {
       session.idle = startTimeout(() => {
-        void closeCopyeditEngine().catch(logError)
+        void inTurn(closeCopyeditEngine).catch(logError)
       }, session.seam.idleMs ?? IDLE_MS)
       session.idle.unref()
     }
@@ -130,9 +141,7 @@ async function rewriteNow(text: string, signal: AbortSignal): Promise<CopyeditRe
 }
 
 export function copyeditRewrite(text: string, signal: AbortSignal): Promise<CopyeditReply> {
-  const run = session.queue.then(() => rewriteNow(text, signal))
-  session.queue = run.catch(passedOver)
-  return run
+  return inTurn(() => rewriteNow(text, signal))
 }
 
 export function __pinCopyeditForTest(seam: CopyeditSeam): void {

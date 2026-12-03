@@ -11,7 +11,8 @@ import { logForDebugging } from '../../../../platform/logs/debugLog.js'
 import { pidAlive } from '../../../../platform/processes/pidAlive.js'
 import type { ServiceSpec } from '../../../engines/project-services/contracts.js'
 import { listRecords, readRecord, reconcileRecord, startService, stopService, waitForReady } from '../../../engines/project-services/serviceManager.js'
-import type { CopyeditEngine, CopyeditEngineRow, CopyeditReply } from '../../engine.js'
+import { copyeditFaults, copyeditKeepNames, copyeditPutBack, type CopyeditFault } from '../../check.js'
+import type { CopyeditEngine, CopyeditEngineRow, CopyeditReply, CopyeditSample } from '../../engine.js'
 import { proseParts } from '../../prose.js'
 import { copyeditFilePath, copyeditFileRefusal, locateCopyeditFile } from './files.js'
 import { COPYEDIT_WINDOW, copyeditFit, copyeditNeededBytes, copyeditOnCpu, readCopyeditMachine, type CopyeditMachine } from './fit.js'
@@ -29,6 +30,19 @@ const ANSWER_WAIT_MS = 10 * 60_000
 const PROBE_WAIT_MS = 2000
 const UPSTREAM_BUILD_FLOOR = 1000
 const LONGEST_PART = 4
+const MOSTLY_NAMES = 0.8
+const TRIES = 4
+const FAULT_WORDS: Record<CopyeditFault, string> = {
+  missing: 'a name, number, link or code of the draft missing',
+  lowered: 'a name in lower case',
+  'small start': 'a sentence starting with a small letter',
+  dash: 'a dash between words',
+  length: 'too short or too long',
+  praise: 'a praise word the draft does not use',
+  we: '"we", "us" or "our" where the draft has none',
+  voice: 'five words in a row from the voice examples',
+  script: 'another alphabet',
+}
 const SERVICE_PREFIX = 'copyedit-'
 const KEEPER_MARK = 'copyedit-engine'
 const KEEPER = `const { spawn } = require('node:child_process')
@@ -47,6 +61,13 @@ engine.on('error', () => process.exit(127))
 engine.on('exit', (code, signal) => process.exit(code ?? (signal ? 1 : 0)))
 `
 const wordCount = (text: string): number => text.trim().split(/\s+/).filter(Boolean).length + (text.match(/[\u3400-\u9fff]/g)?.length ?? 0)
+
+function failedTries(tries: readonly CopyeditFault[][]): string {
+  const counts = new Map<CopyeditFault, number>()
+  for (const faults of tries) for (const fault of faults) counts.set(fault, (counts.get(fault) ?? 0) + 1)
+  const listed = [...counts].sort((a, b) => b[1] - a[1]).map(([fault, count]) => `${FAULT_WORDS[fault]} in ${count}`)
+  return `Copyedit returned this as written: none of its ${tries.length} tries passed every check (${listed.length > 1 ? `${listed.slice(0, -1).join(', ')} and ${listed.at(-1)}` : listed[0]}).`
+}
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -213,32 +234,51 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
     return served
   }
 
-  const sample = async (ready: Served, text: string, signal: AbortSignal): Promise<string> => {
-    const answer = await ask(ready.agent, ready.port, row.recipe.path, JSON.stringify(row.recipe.body(text)), signal, ANSWER_WAIT_MS)
+  const tokensOf = async (ready: Served, text: string, signal: AbortSignal): Promise<number> => {
+    const answer = await ask(ready.agent, ready.port, '/tokenize', JSON.stringify({ content: text }), signal, ANSWER_WAIT_MS)
+    const tokens = answer.status === 200 ? (JSON.parse(answer.text) as { tokens?: unknown } | null)?.tokens : undefined
+    if (!Array.isArray(tokens)) throw new Error(`llama-server answered ${answer.status} to /tokenize`)
+    return tokens.length
+  }
+
+  const sample = async (ready: Served, body: Record<string, unknown>, signal: AbortSignal): Promise<CopyeditSample> => {
+    const answer = await ask(ready.agent, ready.port, row.recipe.path, JSON.stringify(body), signal, ANSWER_WAIT_MS)
     if (answer.status !== 200) throw new Error(`llama-server answered ${answer.status}`)
-    return (row.recipe.read(JSON.parse(answer.text)) ?? '').trim()
+    const read = row.recipe.read(JSON.parse(answer.text))
+    return { text: (read?.text ?? '').trim(), capped: read?.capped ?? false }
   }
 
   return {
     async rewrite({ text, signal }): Promise<CopyeditReply> {
-      const parts = wordCount(text) <= row.recipe.partWords ? [{ text, gap: '' }] : proseParts(text, candidate => wordCount(candidate) <= row.recipe.partWords)
+      const held = copyeditKeepNames(text)
+      if (held.share >= MOSTLY_NAMES) return { ok: true, text, asWritten: `Copyedit returned this as written: ${Math.round(held.share * 100)}% of it is names, links and code, which never go to its engine, so too little prose was left to rewrite.` }
+      const parts = wordCount(held.text) <= row.recipe.partWords ? [{ text: held.text, gap: '' }] : proseParts(held.text, candidate => wordCount(candidate) <= row.recipe.partWords)
       const long = parts.find(part => wordCount(part.text) > row.recipe.partWords * LONGEST_PART)
       if (long !== undefined) return { ok: false, sentence: `One sentence of this piece runs to ${wordCount(long.text)} words, more than ${row.label} can take at once: break it up, then run Copyedit again.` }
       const ready = await start(signal)
       if ('sentence' in ready) return { ok: false, sentence: ready.sentence }
       let whole = ''
       for (const part of parts) {
-        let reply: CopyeditReply
+        const draft = copyeditPutBack(part.text, held.kept)
+        const failed: CopyeditFault[][] = []
+        let kept: string | undefined
         try {
-          reply = await row.recipe.settle(part.text, () => sample(ready, part.text, signal))
+          const body = row.recipe.body(part.text, await tokensOf(ready, part.text, signal))
+          while (kept === undefined && failed.length < TRIES) {
+            const answer = await sample(ready, body, signal)
+            const text = copyeditPutBack(answer.text, held.kept)
+            const faults = copyeditFaults(draft, text, { capped: answer.capped })
+            if (faults.length === 0) kept = text
+            else failed.push(faults)
+          }
         } catch (error) {
           signal.throwIfAborted()
           logForDebugging(`[copyedit] ${row.id} did not answer: ${error instanceof Error ? error.message : String(error)}`)
           await stop()
           return { ok: false, sentence: `${row.label} stopped answering: run Copyedit again and it starts afresh.` }
         }
-        if (!reply.ok) return reply
-        whole += reply.text + part.gap
+        if (kept === undefined) return { ok: true, text, asWritten: failedTries(failed) }
+        whole += kept + part.gap
       }
       return { ok: true, text: whole }
     },

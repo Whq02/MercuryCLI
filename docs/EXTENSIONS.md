@@ -222,6 +222,8 @@ Mercury ships a bundled `paraphrase` extension (`paraphrase@mercury`) that is **
 - Turn it on in Mercury: open `/extensions`, select `paraphrase`, and press `space`.
 - Turn it on from the terminal: `mercury extensions enable paraphrase@mercury`.
 
+Only your own settings and the project's local settings can turn it on: a repository's shared settings cannot, and an allow rule for `Paraphrase` there still asks before any text is sent.
+
 When enabled, sessions gain the `/paraphrase` command and the `Paraphrase` and `ParaphraseStatus` tools. Text passed to `Paraphrase` is sent to `scribbr.co.uk`, whose paraphrasing tool runs on QuillBot, driven headless in fluency mode through Mercury's bundled browser driver; a piece is up to 125 words and longer text goes in pieces; their terms apply.
 
 ## A worked example

@@ -36,8 +36,16 @@ section('§1 the strip set derives from the route-law family table')
   check('the seven previously-missing spellings are all covered', seven.every(name => spellings.ALL_PROVIDER_CREDENTIAL_ENV_VARS.includes(name)), 'missing: ' + seven.filter(name => !spellings.ALL_PROVIDER_CREDENTIAL_ENV_VARS.includes(name)).join(',') + ' — add them to PROVIDER_CREDENTIAL_ENV_VARS in src/models/sign-in/credentials/credentialEnvSpellings.ts')
 }
 
+{
+  const shared = spellings.SHARED_CREDENTIAL_ENV_VARS
+  check('the names other tools read too are credential spellings of a declared family', shared.length > 0 && shared.every(name => spellings.ALL_PROVIDER_CREDENTIAL_ENV_VARS.includes(name)), JSON.stringify(shared) + ' — SHARED_CREDENTIAL_ENV_VARS in src/models/sign-in/credentials/credentialEnvSpellings.ts must name spellings of PROVIDER_CREDENTIAL_ENV_VARS')
+  check('the withheld set is every spelling but those', JSON.stringify(spellings.CHILD_WITHHELD_CREDENTIAL_ENV_VARS) === JSON.stringify(spellings.ALL_PROVIDER_CREDENTIAL_ENV_VARS.filter(name => !shared.includes(name))), 'CHILD_WITHHELD_CREDENTIAL_ENV_VARS in src/models/sign-in/credentials/credentialEnvSpellings.ts must be derived as ALL_PROVIDER_CREDENTIAL_ENV_VARS minus SHARED_CREDENTIAL_ENV_VARS')
+}
+
 const subEnvModule = await import('../../src/platform/processes/subprocessEnv.ts')
 const SPELLINGS = [...spellings.ALL_PROVIDER_CREDENTIAL_ENV_VARS]
+const WITHHELD = [...spellings.CHILD_WITHHELD_CREDENTIAL_ENV_VARS]
+const SHARED = [...spellings.SHARED_CREDENTIAL_ENV_VARS]
 const cleanTriggers = (): void => {
   delete process.env.MERCURY_SUBPROCESS_ENV_SCRUB
   delete process.env.MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION
@@ -55,7 +63,7 @@ section('§2 language servers: stripped with NO flag armed; the default path unc
   process.env.DEEPSEEK_API_KEY = 'fixture-deepseek-secret'
   process.env.HF_TOKEN = 'fixture-hf-secret'
   const forLs = subEnvModule.languageServerEnv()
-  check('the language-server env carries NO provider key', SPELLINGS.every(name => forLs[name] === undefined), JSON.stringify(SPELLINGS.filter(n => forLs[n] !== undefined)))
+  check('the language-server env carries none of Mercury\'s own provider keys', WITHHELD.every(name => forLs[name] === undefined), JSON.stringify(WITHHELD.filter(n => forLs[n] !== undefined)))
   check('startup facts survive (PATH intact)', forLs.PATH === process.env.PATH, 'languageServerEnv in src/platform/processes/subprocessEnv.ts must delete only the provider credential names and keep PATH')
   const forChild = subEnvModule.subprocessEnv()
   check('the DEFAULT child path still inherits (unchanged this release)', forChild.DEEPSEEK_API_KEY === 'fixture-deepseek-secret' && forChild.HF_TOKEN === 'fixture-hf-secret', 'subprocessEnv in src/platform/processes/subprocessEnv.ts must keep provider keys when neither MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION nor the CI scrub is set; only languageServerEnv strips them unconditionally')
@@ -69,7 +77,7 @@ section('§3 the isolation flag and the hot path')
   process.env.OPENROUTER_API_KEY = 'fixture-openrouter-secret'
   process.env.MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION = '1'
   const isolated = subEnvModule.subprocessEnv()
-  check('armed: the provider set is absent from every child env', SPELLINGS.every(name => isolated[name] === undefined), 'with MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION=1 subprocessEnv in src/platform/processes/subprocessEnv.ts must delete every ALL_PROVIDER_CREDENTIAL_ENV_VARS name: ' + JSON.stringify(SPELLINGS.filter(n => isolated[n] !== undefined)))
+  check('armed: Mercury\'s own provider keys are absent from every child env', WITHHELD.every(name => isolated[name] === undefined), 'with MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION=1 subprocessEnv in src/platform/processes/subprocessEnv.ts must delete every ALL_PROVIDER_CREDENTIAL_ENV_VARS name: ' + JSON.stringify(SPELLINGS.filter(n => isolated[n] !== undefined)))
   check('armed: non-credential env survives', isolated.PATH === process.env.PATH, 'the isolation strip in subprocessEnv (src/platform/processes/subprocessEnv.ts) must delete only credential names')
   delete process.env.MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION
   const ambient = subEnvModule.subprocessEnv()
@@ -100,7 +108,34 @@ section('§4 the CI scrub armed: every spelling and its INPUT_ twin')
   delete process.env.MERCURY_SUBPROCESS_ENV_SCRUB
 }
 
-section('§5 the wiring, structural')
+section('§5 a name other tools read too stays in every child, as in 1.1.2: language servers, the isolation flag, Eval kernels; only the CI scrub takes it')
+{
+  cleanTriggers()
+  for (const name of SHARED) process.env[name] = `fixture-${name}`
+  process.env.DEEPSEEK_API_KEY = 'fixture-deepseek-secret'
+  const keeps = (label: string, env: NodeJS.ProcessEnv | Record<string, string>, how: string): void => check(`${label} keeps ${SHARED.join(', ')} and drops DEEPSEEK_API_KEY`, SHARED.every(name => env[name] === `fixture-${name}`) && env.DEEPSEEK_API_KEY === undefined, `${how} must withhold CHILD_WITHHELD_CREDENTIAL_ENV_VARS and keep SHARED_CREDENTIAL_ENV_VARS (src/models/sign-in/credentials/credentialEnvSpellings.ts)`)
+  keeps('a language server', subEnvModule.languageServerEnv(), 'languageServerEnv in src/platform/processes/subprocessEnv.ts')
+  process.env.MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION = '1'
+  keeps('the isolation flag', subEnvModule.subprocessEnv(), 'the isolation strip in subprocessEnv (src/platform/processes/subprocessEnv.ts)')
+  delete process.env.MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION
+  const { buildKernelEnv } = await import('../../src/tools/engines/eval-kernels/kernelEnv.ts')
+  keeps('an Eval kernel', buildKernelEnv(), 'isDeniedKernelEnvName in src/tools/engines/eval-kernels/kernelEnv.ts, through credentialEnvNames in src/models/sign-in/account-ledger/providerSecrets.ts, which names no shared spelling,')
+  process.env.MERCURY_SUBPROCESS_ENV_SCRUB = '1'
+  const scrubbed = subEnvModule.subprocessEnv()
+  check('the CI scrub still takes it, as in 1.1.2', SHARED.every(name => scrubbed[name] === undefined), 'CI_SCRUB_VARS in src/platform/processes/subprocessEnv.ts must keep every provider spelling, the shared ones too')
+  delete process.env.MERCURY_SUBPROCESS_ENV_SCRUB
+  const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
+  enableConfigs()
+  const redaction = await import('../../src/platform/secrets/redactSecrets.ts')
+  const shown = redaction.createShellResultRedactor()(SHARED.map(name => `${name}=fixture-${name}`).join('\n'))
+  check('its value is still redacted in shell output', SHARED.every(name => !shown.includes(`fixture-${name}`)), `${shown} — createShellResultRedactor in src/platform/secrets/redactSecrets.ts must redact the value of every ALL_PROVIDER_CREDENTIAL_ENV_VARS name, the shared ones too`)
+  const exported = redaction.createSecretRedactor(await redaction.sessionSecretValues())(SHARED.map(name => `the key is fixture-${name}`).join('\n'))
+  check('its value is still redacted in /export', SHARED.every(name => !exported.includes(`fixture-${name}`)), `${exported} — sessionSecretValues in src/platform/secrets/redactSecrets.ts, which /export redacts with, must collect the value of every ALL_PROVIDER_CREDENTIAL_ENV_VARS name, the shared ones too`)
+  for (const name of SHARED) delete process.env[name]
+  delete process.env.DEEPSEEK_API_KEY
+}
+
+section('§6 the wiring, structural')
 {
   const isolationRow = getFlagSpec('MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION')
   check('the isolation flag is registered with its off arm', isolationRow !== undefined && isolationRow.off.includes('ambient inheritance, byte-identical'), 'register MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION with an off text containing "ambient inheritance, byte-identical" in FLAG_REGISTRY')

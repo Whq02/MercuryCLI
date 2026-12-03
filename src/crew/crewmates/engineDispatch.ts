@@ -35,7 +35,6 @@ import { meliousCatalogueEntries, meliousCatalogueEntry } from '../../models/roa
 import { orcarouterCatalogueEntries, orcarouterCatalogueEntry } from '../../models/roads/orcarouter/orcarouterAdapter.js'
 import { isCerebrasModelId } from '../../models/facts/pins/cerebrasPins.js'
 import { isDevinModelId } from '../../models/facts/pins/devinPins.js'
-import { isBedrockModelId } from '../../models/facts/pins/bedrockPins.js'
 import { bedrockCatalogueEntries, bedrockCatalogueEntry } from '../../models/roads/bedrock/bedrockAdapter.js'
 import { devinCatalogueEntries, devinCatalogueEntry } from '../../models/roads/devin/devinAdapter.js'
 import { cerebrasCatalogueEntries, cerebrasCatalogueEntry } from '../../models/roads/cerebras/cerebrasAdapter.js'
@@ -113,7 +112,7 @@ export function isExactEngineModelId(v: unknown): v is string {
     isCerebrasModelId(v) ||
     isFireworksModelId(v) ||
     isDevinModelId(v) ||
-    isBedrockModelId(v) ||
+    declaredRouteOf(v) === 'bedrock' ||
     isGoogleRosterModelId(v)
   )
 }
@@ -751,7 +750,7 @@ export async function resolveEngineDispatch(
       if (!row) throw new Error(`Devin model '${id}' is not on the available list (${devinCatalogueEntries().map(row => row.id).join(', ')}) — mercury://models lists it; never switch to another provider on your own.`)
       return { backend: 'devin', model: row.id, displayLabel: row.displayLabel }
     }
-    if (isBedrockModelId(id)) {
+    if (declaredRouteOf(id) === 'bedrock') {
       await requireProviderAvailable('bedrock')
       const row = bedrockCatalogueEntry(id)
       if (!row) throw new Error(`Amazon Bedrock model '${id}' is not on Mercury's list (${bedrockCatalogueEntries().map(row => row.id).join(', ')}) — mercury://models lists it; never switch to another provider on your own.`)

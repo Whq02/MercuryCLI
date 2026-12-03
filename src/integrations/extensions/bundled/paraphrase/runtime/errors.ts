@@ -7,6 +7,8 @@ export const CHANGED_SHAPE_SENTENCE =
   'The Scribbr paraphrasing page has changed shape and Mercury could not drive it.'
 export const REFUSED_SENTENCE =
   'Scribbr refused or rate-limited the request; wait a moment and try again.'
+export const HUMAN_CHECK_SENTENCE =
+  'Scribbr asked for a human check (reCAPTCHA) that Mercury cannot answer; try again later.'
 export const BROWSER_DISABLED_SENTENCE =
   'Browser automation is disabled by MERCURY_BROWSER=0; unset it to use /paraphrase.'
 export const NODE_GATE_SENTENCE =

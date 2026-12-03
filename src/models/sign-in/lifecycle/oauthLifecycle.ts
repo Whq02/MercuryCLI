@@ -61,10 +61,11 @@ export function dropCredentialMemos(): void {
 
 export function saveOAuthTokensIfNeeded(tokens: OAuthTokens): {
   success: boolean
+  stored: boolean
   warning?: string
 } {
-  if (!shouldUseClaudeAIAuth(tokens.scopes)) return { success: true }
-  if (tokens.refreshToken === null || tokens.expiresAt === null) return { success: true }
+  if (!shouldUseClaudeAIAuth(tokens.scopes)) return { success: true, stored: false }
+  if (tokens.refreshToken === null || tokens.expiresAt === null) return { success: true, stored: false }
   try {
     const storage = getSecureStorage()
     const current = storage.read() ?? {}
@@ -81,10 +82,10 @@ export function saveOAuthTokensIfNeeded(tokens: OAuthTokens): {
     clearBetasWhereKept()
     clearToolSchemaCache()
     if (result.success) clearUnsavedRefresh()
-    return result
+    return { ...result, stored: result.success }
   } catch (error) {
     logError(error)
-    return { success: false, warning: 'Failed to save credentials to secure storage' }
+    return { success: false, stored: false, warning: 'Failed to save credentials to secure storage' }
   }
 }
 

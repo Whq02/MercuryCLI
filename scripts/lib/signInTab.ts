@@ -87,7 +87,6 @@ const REQUIRED: ReadonlyArray<readonly [RegExp, string]> = [
   [/<html[^>]*\slang=/i, 'no lang on <html>'],
   [/<title>[^<]+<\/title>/i, 'no <title>'],
   [/<meta[^>]*name=["']viewport/i, 'no viewport meta'],
-  [/prefers-color-scheme/i, 'no light and dark'],
   [/prefers-reduced-motion/i, 'no reduced-motion rule'],
   [/role=["'](status|alert)["']/i, 'no status or alert role'],
 ]
@@ -101,7 +100,39 @@ export function pageFaults(page: string): string[] {
   }
   for (const [pattern, why] of FORBIDDEN) if (pattern.test(page)) faults.push(why)
   for (const [pattern, why] of REQUIRED) if (!pattern.test(page)) faults.push(why)
+  const chosen = /<meta[^>]*name=["']color-scheme["'][^>]*content=["'](dark|light)["']/i.exec(page)?.[1]
+  const switches = /prefers-color-scheme/i.test(page)
+  if (chosen !== undefined && switches) faults.push(`chooses ${chosen} and still switches on prefers-color-scheme`)
+  if (chosen === undefined && !switches) faults.push('no light and dark')
   return faults
+}
+
+export function rootVars(page: string, prefers: 'light' | 'dark'): Record<string, string> {
+  const vars: Record<string, string> = {}
+  const walk = (text: string): void => {
+    let at = 0
+    for (let open = text.indexOf('{', at); open >= 0; open = text.indexOf('{', at)) {
+      let close = open + 1
+      for (let depth = 1; close < text.length && depth > 0; close++) depth += text[close] === '{' ? 1 : text[close] === '}' ? -1 : 0
+      const prelude = text.slice(at, open).trim()
+      const inner = text.slice(open + 1, close - 1)
+      if (prelude === ':root') {
+        for (const declaration of inner.split(';')) {
+          const colon = declaration.indexOf(':')
+          const name = declaration.slice(0, colon).trim()
+          if (colon > 0 && (name.startsWith('--') || name === 'color-scheme')) vars[name] = declaration.slice(colon + 1).trim()
+        }
+      }
+      if (prelude.startsWith('@media') && /prefers-color-scheme:\s*(light|dark)/.exec(prelude)?.[1] === prefers) walk(inner)
+      at = close
+    }
+  }
+  walk(/<style>([\s\S]*?)<\/style>/.exec(page)?.[1] ?? '')
+  return vars
+}
+
+export function outsideLook(page: string): string {
+  return page.replace(/<style>[\s\S]*?<\/style>/, '<style></style>').replace(/<meta name="color-scheme" content="[^"]*">/, '<meta name="color-scheme">')
 }
 
 export function markupOf(page: string): string {

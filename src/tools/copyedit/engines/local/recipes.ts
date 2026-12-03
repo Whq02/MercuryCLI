@@ -1,5 +1,4 @@
-import { copyeditFactSlips } from '../../check.js'
-import type { CopyeditRecipe, CopyeditReply } from '../../engine.js'
+import type { CopyeditRecipe } from '../../engine.js'
 
 const HUMANIZER_INSTRUCTION = `Rewrite the text below so it reads like a person wrote it, not a language model.
 
@@ -9,50 +8,16 @@ Prefer the concrete word over the abstract one. It is fine to sound uneven.
 
 Every fact, number, unit, date, name and quotation must survive unchanged.`
 const HUMANIZER_SEPARATOR = '\n\n### Rewritten:\n\n'
-const HUMANIZER_CHINESE_RETRIES = 3
-const CJK = /[\u3400-\u9fff]/g
-const EMPTY: CopyeditReply = { ok: false, sentence: 'The Copyedit engine answered with no text: run Copyedit again, or pick another engine in /copyedit.' }
-
-const chineseCount = (text: string): number => text.match(CJK)?.length ?? 0
-const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []
-
-function gramsOf(text: string, size = 5): Set<string> {
-  const words = wordsOf(text)
-  const grams = new Set<string>()
-  for (let at = 0; at + size <= words.length; at++) grams.add(words.slice(at, at + size).join(' '))
-  return grams
-}
-
-function copyShare(draft: string, result: string): number {
-  const grams = gramsOf(result)
-  if (grams.size === 0) return wordsOf(result).join(' ') === wordsOf(draft).join(' ') ? 1 : 0
-  const source = gramsOf(draft)
-  let shared = 0
-  for (const gram of grams) if (source.has(gram)) shared++
-  return shared / grams.size
-}
+const HUMANIZER_LENGTH_RATIO = 2
+const HUMANIZER_LENGTH_FLOOR = 32
+const HUMANIZER_LENGTH_CEILING = 2048
 
 export const HUMANIZER_RECIPE: CopyeditRecipe = {
   path: '/completion',
   partWords: 350,
-  body: text => ({ prompt: HUMANIZER_INSTRUCTION + '\n\n' + text.trim() + HUMANIZER_SEPARATOR, temperature: 1.0, top_p: 0.95, top_k: 0, min_p: 0, repeat_penalty: 1.0, n_predict: 2048 }),
-  read: answer => (typeof (answer as { content?: unknown } | null)?.content === 'string' ? (answer as { content: string }).content : undefined),
-  async settle(draft, sample) {
-    const english = chineseCount(draft) <= 3
-    const inLanguage = async (): Promise<string | undefined> => {
-      for (let attempt = 0; attempt <= HUMANIZER_CHINESE_RETRIES; attempt++) {
-        const text = await sample()
-        if (!english || chineseCount(text) <= 3) return text
-      }
-      return undefined
-    }
-    const first = await inLanguage()
-    if (first === undefined) return { ok: false, sentence: 'The humanizer answered in Chinese four times in a row: run Copyedit again, or pick another engine in /copyedit.' }
-    if (first === '') return EMPTY
-    if (copyeditFactSlips(draft, first) === 0 && copyShare(draft, first) <= 0.5) return { ok: true, text: first }
-    const second = await inLanguage()
-    if (second === undefined || second === '') return { ok: true, text: first }
-    const better = copyeditFactSlips(draft, second) < copyeditFactSlips(draft, first) || (copyeditFactSlips(draft, second) === copyeditFactSlips(draft, first) && copyShare(draft, second) < copyShare(draft, first))
-    return { ok: true, text: better ? second : first }
+  body: (text, tokens) => ({ prompt: HUMANIZER_INSTRUCTION + '\n\n' + text.trim() + HUMANIZER_SEPARATOR, temperature: 1.0, top_p: 0.95, top_k: 0, min_p: 0, repeat_penalty: 1.0, n_predict: Math.min(HUMANIZER_LENGTH_CEILING, Math.max(HUMANIZER_LENGTH_FLOOR, Math.ceil(HUMANIZER_LENGTH_RATIO * tokens))) }),
+  read: answer => {
+    const reply = answer as { content?: unknown; stop_type?: unknown } | null
+    return typeof reply?.content === 'string' ? { text: reply.content, capped: reply.stop_type === 'limit' } : undefined
   },
 }

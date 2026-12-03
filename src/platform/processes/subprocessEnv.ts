@@ -1,6 +1,6 @@
 import { flagEnv } from '../substrate/flagRegistry.js'
 import { getIsNonInteractiveSession } from '../../boot/process-state/processState.js'
-import { ALL_PROVIDER_CREDENTIAL_ENV_VARS } from '../../models/sign-in/credentials/credentialEnvSpellings.js'
+import { ALL_PROVIDER_CREDENTIAL_ENV_VARS, CHILD_WITHHELD_CREDENTIAL_ENV_VARS } from '../../models/sign-in/credentials/credentialEnvSpellings.js'
 import { isEnvTruthy } from '../environment/envUtils.js'
 import { AGENT_CLI_SESSION_ENV_VARS, AGENT_CLI_TOKEN_FD_ENV_VARS } from '../environment/knownAgentClis.js'
 import { hostEnv } from '../environment/hostEnv.js'
@@ -181,7 +181,7 @@ function scrub(clone: NodeJS.ProcessEnv, scrubForCI: boolean, isolateCredentials
     if (folded.startsWith('OTEL_') || folded.startsWith(BROWSER_SECRET_PREFIX) || isPlatformAskpassVar(key, value, platform)) delete clone[key]
   }
   if (isolateCredentials) {
-    deleteNames(clone, ALL_PROVIDER_CREDENTIAL_ENV_VARS, platform)
+    deleteNames(clone, CHILD_WITHHELD_CREDENTIAL_ENV_VARS, platform)
   }
   if (scrubForCI) {
     deleteNames(clone, CI_SCRUB_VARS.flatMap(name => [name, `INPUT_${name}`]), platform)
@@ -225,6 +225,6 @@ export function withLoginExports(
 
 export function languageServerEnv(): NodeJS.ProcessEnv {
   const clone: NodeJS.ProcessEnv = { ...subprocessEnv() }
-  deleteNames(clone, ALL_PROVIDER_CREDENTIAL_ENV_VARS)
+  deleteNames(clone, CHILD_WITHHELD_CREDENTIAL_ENV_VARS)
   return clone
 }

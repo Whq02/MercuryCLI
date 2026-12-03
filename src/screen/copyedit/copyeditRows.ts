@@ -11,9 +11,10 @@ interface CopyeditCell {
 }
 
 export const COPYEDIT_WORDS = {
-  local: 'Copyedit rewrites your text on this machine and sends it nowhere.',
+  local: 'Copyedit rewrites your text on this machine.',
   slow: 'No GPU on this machine can hold an engine: a rewrite will be slow here.',
   nothingFits: 'No engine fits the memory of this machine.',
+  unreadGpu: "Mercury cannot read this machine's GPU, and a rewrite on the processor alone is slow.",
   paraphrase: "For this machine there is /paraphrase, which sends your text to Scribbr's site to rewrite it: enable paraphrase in /extensions (press space on paraphrase), then use /paraphrase.",
   off: 'Off',
   offWords: 'turn Copyedit off',
@@ -25,6 +26,10 @@ export const COPYEDIT_WORDS = {
 const STATE_WORDS = { ready: 'downloaded', unchecked: 'in the Bank', absent: 'not downloaded' } as const
 const GAP = 2
 const DROP_ORDER = ['needs', 'size', 'best'] as const
+
+export function copyeditReadFailure(error: string): string {
+  return `Copyedit could not read its engines here (${error.replace(/[.\s]+$/, '')}): Escape closes this, and /copyedit tries again.`
+}
 
 export function copyeditMachineWords(facts: CopyeditFacts): string {
   return `${gibWords(facts.machine.ramBytes)} memory · ${gibWords(facts.machine.usableBytes)} for a model`
@@ -39,6 +44,7 @@ export function copyeditAdvice(facts: CopyeditFacts): string[] {
   if (facts.rows.some(candidate => candidate.best)) return []
   const smallest = facts.rows.findLast(candidate => candidate.fit.fits)
   if (smallest === undefined) return [COPYEDIT_WORDS.nothingFits, COPYEDIT_WORDS.paraphrase]
+  if (facts.machine.gpuBytes === undefined) return [COPYEDIT_WORDS.unreadGpu, COPYEDIT_WORDS.paraphrase]
   if (facts.slow) return [COPYEDIT_WORDS.slow, COPYEDIT_WORDS.paraphrase]
   return [`${smallest.row.label} needs ${gibWords(smallest.fit.neededBytes)} free on this machine: close other apps before a rewrite.`, COPYEDIT_WORDS.paraphrase]
 }

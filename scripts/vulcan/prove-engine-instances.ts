@@ -1,12 +1,14 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { once } from 'node:events'
+import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 
 const scratch = mkdtempSync(join(tmpdir(), 'engine-instances-'))
+const links = accountLinks(scratch)
 process.env.MERCURY_CONFIG_DIR = join(scratch, 'config')
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.BROWSER = '/usr/bin/true'
@@ -151,20 +153,26 @@ try {
   check('lease_list exposes the live project holder without a crew', JSON.stringify(listed).includes(holder.sessionId), listed, 'the lease_list op in src/integrations/vulcan/engine/ops.ts must report the live holder from listProjectLeases')
   const wrongRelease = await releaseProjectLeases(leasedRoot, other)
   check('another holder cannot release the lease', wrongRelease.released === 0 && (await listProjectLeases(leasedRoot)).length === 1, '', 'releaseProjectLeases in src/crew/leases/store.ts must release only the calling holder lease')
-  let escaped = false
-  symlinkSync(scratch, join(leasedRoot, 'outside-link'), 'dir')
-  try { await takeProjectLeases(leasedRoot, ['outside-link/file.gd'], other) } catch { escaped = true }
-  check('a lease cannot escape the project through a symbolic link', escaped, '', 'takeProjectLeases in src/crew/leases/store.ts must throw for a path that resolves outside the project through a symbolic link')
+  {
+    let escaped = false
+    const outsideLink = join(leasedRoot, 'outside-link')
+    symlinkSync(scratch, outsideLink, links ? 'dir' : 'junction')
+    try { await takeProjectLeases(leasedRoot, ['outside-link/file.gd'], other) } catch { escaped = true }
+    if (!links) rmSync(outsideLink)
+    check('a lease cannot escape the project through a symbolic link', escaped, '', 'takeProjectLeases in src/crew/leases/store.ts must throw for a path that resolves outside the project through a symbolic link')
+  }
   if (godot) {
     const source = join(leasedRoot, 'tests', 'runtime_checks.gd')
     writeFileSync(source, readFileSync(source, 'utf8') + '\n')
     const denied = await runEngineOp('engine_run', { suites: ['runtime_checks'], tree: 'working', wait: false }, leasedRoot, other)
     check('the engine refuses a run that consumes another holder\'s changed file', /leased by session first-session, agent first/.test(denied), denied, 'the engine_run op in src/integrations/vulcan/engine/ops.ts must refuse a working-tree run whose changed file is leased by another holder, naming that session and agent')
-    writeFileSync(join(scratch, 'outside-file.gd'), 'extends Node\n')
-    symlinkSync(join(scratch, 'outside-file.gd'), join(leasedRoot, 'escape.gd'), 'file')
-    const escaped = await runEngineOp('engine_run', { suites: ['runtime_checks'], tree: 'working', wait: false }, leasedRoot, other).then(text => ({ text }), error => ({ thrown: String(error) }))
-    const estateEntries = (dir: string): string[] => existsSync(dir) ? readdirSync(dir) : []
-    check('a working tree whose changed file escapes the project through a symlink is refused with the reason, not thrown, and leaves no tree or run behind', 'text' in escaped && /engine_run refused: .*escapes the project through a symlink/.test(escaped.text) && estateEntries(join(leasedRoot, '.mercury', 'engine', 'trees')).length === 0 && estateEntries(join(leasedRoot, '.mercury', 'engine', 'runs')).length === 0, { ...escaped, trees: estateEntries(join(leasedRoot, '.mercury', 'engine', 'trees')), runs: estateEntries(join(leasedRoot, '.mercury', 'engine', 'runs')) })
+    if (links) {
+      writeFileSync(join(scratch, 'outside-file.gd'), 'extends Node\n')
+      symlinkSync(join(scratch, 'outside-file.gd'), join(leasedRoot, 'escape.gd'), 'file')
+      const escaped = await runEngineOp('engine_run', { suites: ['runtime_checks'], tree: 'working', wait: false }, leasedRoot, other).then(text => ({ text }), error => ({ thrown: String(error) }))
+      const estateEntries = (dir: string): string[] => existsSync(dir) ? readdirSync(dir) : []
+      check('a working tree whose changed file escapes the project through a symlink is refused with the reason, not thrown, and leaves no tree or run behind', 'text' in escaped && /engine_run refused: .*escapes the project through a symlink/.test(escaped.text) && estateEntries(join(leasedRoot, '.mercury', 'engine', 'trees')).length === 0 && estateEntries(join(leasedRoot, '.mercury', 'engine', 'runs')).length === 0, { ...escaped, trees: estateEntries(join(leasedRoot, '.mercury', 'engine', 'trees')), runs: estateEntries(join(leasedRoot, '.mercury', 'engine', 'runs')) })
+    } else console.log(`[SKIP] a working tree whose changed file escapes the project through a symlink is refused with the reason: ${LINK_PRIVILEGE}`)
   }
 } finally {
   leaseChild.stdin.end()
@@ -182,7 +190,7 @@ const outsideTarget = join(scratch, 'protected-addon')
 mkdirSync(outsideTarget, { recursive: true })
 writeFileSync(join(outsideTarget, 'plugin.gd'), 'protected bytes')
 mkdirSync(join(containmentRoot, 'addons'), { recursive: true })
-symlinkSync(outsideTarget, join(containmentRoot, 'addons', 'mercury_vulcan'), 'dir')
+symlinkSync(outsideTarget, join(containmentRoot, 'addons', 'mercury_vulcan'), 'junction')
 let addonRefused = false
 try { await installVulcanWorkerAddon(containmentRoot) } catch { addonRefused = true }
 check('worker addon installation refuses a tracked-style symlink without writing outside', addonRefused && readFileSync(join(outsideTarget, 'plugin.gd'), 'utf8') === 'protected bytes', '', 'installVulcanWorkerAddon in src/integrations/vulcan/addonInstaller.ts must throw before writing when addons/mercury_vulcan is a symbolic link')

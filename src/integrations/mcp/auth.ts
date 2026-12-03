@@ -38,6 +38,7 @@ import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { portListenerLookupCommand } from '../../platform/host-os/words.js'
 import { createSignInResultSlot, type SignInResultSlot, type SignInVerdict } from '../../platform/network/signInResultSlot.js'
+import { signInPageLook } from '../../screen/widgets/signInPageLook.js'
 
 
 
@@ -790,6 +791,7 @@ export async function performMCPOAuthFlow(
 
     const answers = createSignInResultSlot({
       roadKind: 'mcp-oauth',
+      look: signInPageLook(),
       providerName: serverName,
       ...(URL.canParse(serverUrl) ? { hostBadge: new URL(serverUrl).host } : {}),
       callbackPath: CALLBACK_PATH,

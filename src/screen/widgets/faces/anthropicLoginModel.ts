@@ -12,6 +12,7 @@ import {
   awaitStoredOAuthDaemonRestart,
   daemonRestartFailedNotice,
 } from '../../../models/sign-in/oauth/refresh.js'
+import { errorMessage } from '../../../platform/errors/errors.js'
 import type { OAuthTokens } from '../../../models/sign-in/oauth-shapes/types.js'
 import { PROFILE_SCOPE } from '../../../models/sign-in/oauth/oauth.js'
 import { loginShadowWarning } from '../../../models/sign-in/credentials/auth.js'
@@ -112,7 +113,7 @@ export interface AnthropicOAuthServiceLike {
       orgUUID?: string
       loginMethod?: string
       onBrowserOpen?: (opened: boolean) => void
-      settle?: (tokens: OAuthTokens) => Promise<void>
+      settle?: (tokens: OAuthTokens) => Promise<{ stored: boolean }>
     },
   ): Promise<OAuthTokens>
   handleManualAuthCodeInput(input: { authorizationCode: string; state: string }): void
@@ -121,7 +122,7 @@ export interface AnthropicOAuthServiceLike {
 
 export interface AnthropicLoginDeps {
   createService: () => AnthropicOAuthServiceLike
-  saveTokens: (tokens: OAuthTokens) => { success: boolean; warning?: string }
+  saveTokens: (tokens: OAuthTokens) => { success: boolean; stored: boolean; warning?: string }
   usesClaudeAiAuth: (scopes: string[]) => boolean
   mintApiKey: (accessToken: string) => Promise<unknown>
   validateOrg: () => Promise<unknown>
@@ -164,6 +165,7 @@ interface Saved {
   saveWarning: string | undefined
   landed: AccountInfo | undefined
   subscription: boolean
+  stored: boolean
 }
 
 export interface AnthropicLoginMachineOptions {
@@ -252,7 +254,14 @@ export function createAnthropicLoginMachine(
     }
     const landed = accountInfoFromTokens(tokens)
     const subscription = deps.usesClaudeAiAuth(tokens.scopes)
-    if (subscription && landed !== undefined) deps.storeAccount(landed)
+    let accountWarning: string | undefined
+    if (subscription && landed !== undefined) {
+      try {
+        deps.storeAccount(landed)
+      } catch (error) {
+        accountWarning = `signed in, but the account could not be recorded (${errorMessage(error)}) — the credentials are saved`
+      }
+    }
     const fetchRoles = deps.fetchRoles
     if (subscription && landed !== undefined && fetchRoles !== undefined && tokens.scopes.includes(PROFILE_SCOPE)) {
       rolesRequest?.abort()
@@ -268,7 +277,8 @@ export function createAnthropicLoginMachine(
       const minted = await deps.mintApiKey(tokens.accessToken)
       if (!minted) throw new Error(MINT_NO_KEY_ERROR)
     }
-    return { saveWarning: saved.warning, landed, subscription }
+    const saveWarning = [saved.warning, accountWarning].filter((item): item is string => item !== undefined).join('\n') || undefined
+    return { saveWarning, landed, subscription, stored: saved.stored || !subscription }
   }
 
   const succeed = async (tokens: OAuthTokens, gen: number, saving: Promise<Saved> | undefined): Promise<void> => {
@@ -342,7 +352,7 @@ export function createAnthropicLoginMachine(
             : {
                 settle: async (tokens: OAuthTokens) => {
                   saving = { tokens, done: save(tokens, gen) }
-                  await saving.done
+                  return { stored: (await saving.done).stored }
                 },
               }),
           ...(forcedOrg ? { orgUUID: forcedOrg } : {}),

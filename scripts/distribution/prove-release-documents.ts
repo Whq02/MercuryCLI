@@ -58,9 +58,9 @@ try {
     check('the SDKs retain the same Apache text', SDK_DIRS.every(d => readFileSync(join(ROOT, d, 'LICENSE'), 'utf8') === APACHE))
     const readme = readFileSync(join(ROOT, 'README.md'), 'utf8')
     check('README.md badge names Apache-2.0 and links LICENSE.md', readme.includes('<a href="LICENSE.md"><img alt="licence Apache-2.0" src="https://img.shields.io/badge/licence-Apache--2.0-blue?style=flat"></a>'))
-    check('README.md top line names the CLI and SDKs under Apache License 2.0', readme.includes('Mercury is open source under the Apache License 2.0, as are the SDKs in [sdk/](sdk/) and [sdk-py/](sdk-py/).'))
+    check('README.md top line names the CLI and SDKs under Apache License 2.0', readme.includes('Mercury is open source under Apache License 2.0. So are the [sdk/](sdk/) and [sdk-py/](sdk-py/) SDKs.'))
     const readmeLicence = readme.split('\n## Licence\n\n')[1] ?? ''
-    check('README.md Licence section names Apache-2.0 and links the licence and trademark policy', readmeLicence.startsWith('The Mercury CLI is licensed under the Apache License 2.0 (`Apache-2.0`); see\n[LICENSE.md](LICENSE.md).') && readmeLicence.includes('[trademark policy](TRADEMARKS.md)') && readmeLicence.includes('[sdk/LICENSE](sdk/LICENSE)') && readmeLicence.includes('[sdk-py/LICENSE](sdk-py/LICENSE)'))
+    check('README.md Licence section names Apache-2.0 and links the licence and trademark policy', readmeLicence.startsWith('Mercury CLI is licensed under the Apache License 2.0 (`Apache-2.0`). See [LICENSE.md](LICENSE.md).') && readmeLicence.includes('[trademark policy](TRADEMARKS.md)') && readmeLicence.includes('[sdk/LICENSE](sdk/LICENSE)') && readmeLicence.includes('[sdk-py/LICENSE](sdk-py/LICENSE)'))
     const sdkLicenceSection = '## Licence\n\nLicensed under the Apache License 2.0 (`Apache-2.0`); see [LICENSE](LICENSE). The Mercury CLI is licensed under the same licence.'
     for (const d of SDK_DIRS) check(`${d}/README.md names the same licence for the CLI`, readFileSync(join(ROOT, d, 'README.md'), 'utf8').includes(sdkLicenceSection))
     const sdkPkg = JSON.parse(readFileSync(join(ROOT, 'sdk/package.json'), 'utf8')) as { name?: string; license?: string; files?: string[] }
