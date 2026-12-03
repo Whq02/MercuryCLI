@@ -423,10 +423,11 @@ $dir = $PSScriptRoot
 # the finally below on EVERY outcome (ready, cancel, refusal, child error).
 # Console encodings stay deliberately unrestored (the
 # rule: the runtime seam restores only what IT changes).
-$mercuryOwnedEnv = @('MERCURY_SPLASH_HANDOFF','MERCURY_ALT_HELD','MERCURY_LAUNCH_ID','MERCURY_WIN32_UTF8_PRESET','MERCURY_LAUNCHER','NODE_COMPILE_CACHE','NODE_DISABLE_COMPILE_CACHE')
+$mercuryOwnedEnv = @('MERCURY_SPLASH_HANDOFF','MERCURY_ALT_HELD','MERCURY_LAUNCH_ID','MERCURY_WIN32_UTF8_PRESET','MERCURY_LAUNCHER','NODE_COMPILE_CACHE','NODE_DISABLE_COMPILE_CACHE','NoDefaultCurrentDirectoryInExePath')
 $mercuryEnvSnapshot = @{}
 foreach ($k in $mercuryOwnedEnv) { $mercuryEnvSnapshot[$k] = [Environment]::GetEnvironmentVariable($k) }
 try {
+$env:NoDefaultCurrentDirectoryInExePath = '1'
 # The launcher marker: argv reached this script through PowerShell's own
 # parameter binder, which drops the first -- (the end-of-parameters token)
 # before any script sees it, so the runtime's option-boundary hint can say

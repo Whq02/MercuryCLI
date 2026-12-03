@@ -8,6 +8,7 @@ import { basename, dirname, join } from 'node:path'
 
 import { adoptGroundFamily, createSplashCore, emitCells, HEADSTD, WORD, MENU, MODEL_NAMES, GROUND, assembleCardRows, withProfilesRow, fmtAge, ACCENT_FAMILIES, DEFAULT_CRITTER, accentFamilyKeyOf, glowPhaseAt, glowSettled, GLOW_TICK_MS, WORD_W, cpWidth, MARK_RE, truecolorFingerprintOf, TRUECOLOR_QUERY, truecolorEchoOf, truecolorAskableOf, splashTierOf, isSessionFileName, isHuskTranscript } from './splash-core.mjs'
 
+process.env.NoDefaultCurrentDirectoryInExePath = '1'
 const out = process.stdout
 
 const TRUECOLOR_QUERY_MS = 50
