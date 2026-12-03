@@ -19,10 +19,10 @@ type CGDisplayModeRef = *mut c_void;
 type CGDirectDisplayID = u32;
 
 #[link(name = "AppKit", kind = "framework")]
-extern "C" {}
+unsafe extern "C" {}
 
 #[link(name = "CoreFoundation", kind = "framework")]
-extern "C" {
+unsafe extern "C" {
     fn CFRelease(cf: CFTypeRef);
     fn CFEqual(a: CFTypeRef, b: CFTypeRef) -> u8;
     fn CFArrayGetCount(array: CFTypeRef) -> isize;
@@ -53,7 +53,7 @@ extern "C" {
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
-extern "C" {
+unsafe extern "C" {
     fn CGGetActiveDisplayList(max: u32, displays: *mut CGDirectDisplayID, count: *mut u32) -> i32;
     fn CGMainDisplayID() -> CGDirectDisplayID;
     fn CGDisplayBounds(display: CGDirectDisplayID) -> CGRect;
@@ -91,7 +91,7 @@ extern "C" {
 }
 
 #[link(name = "ApplicationServices", kind = "framework")]
-extern "C" {
+unsafe extern "C" {
     fn AXIsProcessTrustedWithOptions(options: CFTypeRef) -> u8;
     fn AXIsProcessTrusted() -> bool;
     fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
@@ -1524,7 +1524,7 @@ mod type_char_tests {
     use std::cell::RefCell;
 
     #[link(name = "CoreGraphics", kind = "framework")]
-    extern "C" {
+    unsafe extern "C" {
         fn CGEventGetType(event: CGEventRef) -> u32;
         fn CGEventGetFlags(event: CGEventRef) -> u64;
         fn CGEventGetIntegerValueField(event: CGEventRef, field: u32) -> i64;
@@ -1603,7 +1603,7 @@ mod type_char_tests {
     }
 
     #[used]
-    #[link_section = "__DATA,__mod_init_func"]
+    #[unsafe(link_section = "__DATA,__mod_init_func")]
     static ON_THE_MAIN_THREAD: extern "C" fn() = {
         extern "C" fn before_main() {
             if std::env::args().nth(1).as_deref() == Some(THROUGH_APPKIT) {

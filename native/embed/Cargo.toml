@@ -1,7 +1,7 @@
 [package]
 name = "mercury_embed"
 version = "0.1.0"
-edition = "2021"
+edition.workspace = true
 description = "Mercury's on-device embedding engine, as a Node-API module: GGUF BERT and Nomic-BERT encoders running in-process with nothing leaving the machine"
 publish.workspace = true
 

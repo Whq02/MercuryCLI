@@ -24,11 +24,11 @@ fn without_metal_residency<T>(f: impl FnOnce() -> T) -> T {
     const SWITCH: &str = "GGML_METAL_NO_RESIDENCY";
     let was_unset = std::env::var_os(SWITCH).is_none();
     if was_unset {
-        std::env::set_var(SWITCH, "1");
+        unsafe { std::env::set_var(SWITCH, "1") };
     }
     let out = f();
     if was_unset {
-        std::env::remove_var(SWITCH);
+        unsafe { std::env::remove_var(SWITCH) };
     }
     out
 }

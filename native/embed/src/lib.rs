@@ -9,7 +9,7 @@ use napi_derive::napi;
 
 #[cfg(target_os = "macos")]
 #[link(name = "Accelerate", kind = "framework")]
-extern "C" {
+unsafe extern "C" {
     fn cblas_sgemm(
         order: i32,
         trans_a: i32,

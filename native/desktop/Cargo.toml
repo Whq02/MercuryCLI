@@ -1,7 +1,7 @@
 [package]
 name = "mercury_desktop"
 version = "0.1.0"
-edition = "2021"
+edition.workspace = true
 description = "Mercury's desktop driver, as a Node-API module: the screen captured to PNG, the displays, the frontmost application, the cursor, and the mouse and keyboard driven through the platform's own input layer, with the permission preflight beside them"
 publish.workspace = true
 
