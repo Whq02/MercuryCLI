@@ -45,6 +45,15 @@ export function call(asked: Asked, name: string, input: Record<string, unknown>)
   return { steps: [{ write: sse.start(asked.n) + sse.tool(0, id, name, input) + sse.end('tool_use') }, { end: true }] }
 }
 
+export function sayDone(asked: Asked, text: string): WireAnswer {
+  const offered = Array.isArray(asked.body.tools) && (asked.body.tools as Array<{ name?: unknown }>).some(tool => tool.name === 'StructuredOutput')
+  if (!offered) return say(asked, text)
+  const id = `toolu_alone_${asked.n}`
+  const input = { outcome: 'done', summary: text, findings: [], unresolved: [], checks: [], recommendedNextAction: '' }
+  if (!asked.streamed) return { json: { id: `msg_alone_${asked.n}`, type: 'message', role: 'assistant', model: REPLY_MODEL, content: [{ type: 'text', text }, { type: 'tool_use', id, name: 'StructuredOutput', input }], stop_reason: 'tool_use', stop_sequence: null, usage: { input_tokens: 25, output_tokens: 12 } } }
+  return { steps: [{ write: sse.start(asked.n) + sse.text(0, text) + sse.tool(1, id, 'StructuredOutput', input) + sse.end('tool_use') }, { end: true }] }
+}
+
 export const mark = (label: string): Record<string, unknown> => ({ command: `echo ${label} >> marks.txt`, description: label })
 
 function plainTexts(content: unknown): string[] {

@@ -2,7 +2,7 @@
 import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DIST, makeTally, SCRATCH_ROOT } from '../daemon/dupline-world.ts'
-import { call, hosted, mark, noticesOf, oneShot, recoveriesOf, say, sse, type Asked, type Ran, type WireAnswer } from './leftAlone.ts'
+import { call, hosted, mark, noticesOf, oneShot, recoveriesOf, say, sayDone, sse, type Asked, type Ran, type WireAnswer } from './leftAlone.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
@@ -171,7 +171,7 @@ section('§10 a crewmate that announces a step and ends its turn is asked once t
     if (asked.opening.includes('CREW-TASK-7Q')) {
       crewAsks++
       crewTails.push(asked.tail)
-      return crewAsks === 1 ? say(asked, 'Let me now run the tests.') : crewAsks === 2 ? call(asked, 'Bash', mark('crew')) : say(asked, 'The tests pass.')
+      return crewAsks === 1 ? say(asked, 'Let me now run the tests.') : crewAsks === 2 ? call(asked, 'Bash', mark('crew')) : sayDone(asked, 'The tests pass.')
     }
     return JSON.stringify(asked.body.messages ?? []).includes('tool_result') ? say(asked, 'The crewmate ran the tests and they pass.') : call(asked, 'Crewmate', { description: 'Run the tests', prompt: CREW_TASK, run_in_background: false })
   })
