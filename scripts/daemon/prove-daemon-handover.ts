@@ -195,6 +195,7 @@ workers.updateConcourseWorkers(workers => {
     title: 'a long session',
   } as never
 })
+let predecessorTells = false
 const helloReply = (): Record<string, unknown> => ({ ok: true, op: 'hello', proto: protocol.MERCURY_DAEMON_PROTO, minProto: 1, ready: true, version: '1.0.0-beta.23', buildTree: OLD_TREE, pid: process.pid, startedAt, ownerPid: null, foreground: false, live: 1, liveSessions: 1, warm: 0, restartArmed: true })
 const fixture = net.createServer(conn => {
   protocol.readControlFrame(
@@ -213,6 +214,7 @@ const fixture = net.createServer(conn => {
       }
       if (op === 'sessionControl' || op === 'concourseControl') return answer({ ok: true, op: 'sessionControl', outcome: 'applied', detail: `answered by the predecessor for ${String(req.sessionId)}` })
       if (op === 'shutdown') return answer({ ok: true, op: 'shutdown', reaped: 0, workers: [] })
+      if (op === 'extensionsChanged' && predecessorTells) return answer({ ok: true, op: 'extensionsChanged', told: 1 })
       return answer({ ok: false, code: 'EUNKNOWN', error: `unknown op: ${op}` })
     },
     () => conn.destroy(),
@@ -280,6 +282,21 @@ check("a verb for the newborn is the successor's own", ownVerb.ok === true && !S
 const list = await sock.daemonControlRpc({ op: 'sessionList' } as never, { timeoutMs: 5000 })
 const listed = list.ok && list.op === 'sessionList' ? list.workers.map(w => String(w.runnerId)) : []
 check("the session list carries the predecessor's live session beside the newborn", listed.includes('concourse-w1') && listed.length >= 2, `the sessionList answer (src/daemon/control/controlServer.ts) must list the predecessor live session beside the newborn — ${text(listed)}`)
+const switchAnswer = async (): Promise<{ told: number; framed: Array<Record<string, unknown>> }> => {
+  const before = received.filter(r => r.op === 'extensionsChanged').length
+  const reply = await sock.daemonControlRpc({ op: 'extensionsChanged' } as never, { timeoutMs: 10_000 })
+  return { told: reply.ok && reply.op === 'extensionsChanged' ? reply.told : -1, framed: received.filter(r => r.op === 'extensionsChanged').slice(before) }
+}
+const RELAY_TO_PREDECESSORS = 'extensionsChanged in src/daemon/run/control.ts forwards the op to each live predecessor (predecessorPids of the handover state, forwardFrame on predecessorSockPath in src/daemon/control/handover.ts) with the control key and forwarded: true, adds what each told, and passes over one that refuses it'
+const olderAnswer = await switchAnswer()
+check(
+  'an extensions switch reaches the old daemon as well, once, under the screens\' key and marked as forwarded; an old daemon that does not know the op leaves the answer standing',
+  olderAnswer.told >= 0 && olderAnswer.framed.length === 1 && olderAnswer.framed[0]?.auth === oldKey && olderAnswer.framed[0]?.forwarded === true,
+  `${RELAY_TO_PREDECESSORS} — ${text(olderAnswer)}`,
+)
+predecessorTells = true
+const relayedAnswer = await switchAnswer()
+check('…and the runners an old daemon that knows the op tells are counted in the answer', relayedAnswer.told === olderAnswer.told + 1 && relayedAnswer.framed.length === 1, `${RELAY_TO_PREDECESSORS} — ${text({ olderAnswer, relayedAnswer })}`)
 
 section('§3 the predecessor leaves: the successor takes the lock; a restart successor finding the plane served stands down')
 await lock?.release()
