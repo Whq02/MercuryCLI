@@ -1755,6 +1755,7 @@ src/models/facts/modelNames.ts	DECLARED_CANONICALS	process	module	immutable sort
 src/models/facts/modelPickerGroups.ts	MODEL_PICKER_PANEL	process	module	Load-time table with no local writer
 src/models/facts/modelUseLedger.ts	ledgerStore	process	module	defineStore disk-file store factory keyed by explicit home path argument
 src/models/facts/pins/bedrockPins.ts	BEDROCK_DISPLAY_PINS	process	module	load-time data; no local writer
+src/models/facts/pins/bedrockPins.ts	BEDROCK_QUALIFIED_IDS	process	module	load-time data; no local writer
 src/models/facts/pins/bedrockPins.ts	ergo	process	module	load-time data; no local writer
 src/models/facts/pins/cerebrasPins.ts	CEREBRAS_DISPLAY_PINS	process	module	Load-time list with no local writer
 src/models/facts/pins/cerebrasPins.ts	shared	process	module	Load-time table with no local writer
@@ -2611,6 +2612,7 @@ src/models/sign-in/credentials/auth.ts	unsavedRefresh	process	module	single-acco
 src/models/sign-in/credentials/authFileDescriptor.ts	apiKeySlot	process	module	one-shot process-inherited FD cache for MERCURY_API_KEY_FILE_DESCRIPTOR (fd readable once per process)
 src/models/sign-in/credentials/authFileDescriptor.ts	oauthTokenSlot	process	module	one-shot process-inherited FD cache for MERCURY_OAUTH_TOKEN_FILE_DESCRIPTOR (fd readable once per process)
 src/models/sign-in/credentials/credentialEnvSpellings.ts	ALL_PROVIDER_CREDENTIAL_ENV_VARS	process	module	load-time data; no local writer
+src/models/sign-in/credentials/credentialEnvSpellings.ts	CHILD_WITHHELD_CREDENTIAL_ENV_VARS	process	module	load-time data; no local writer
 src/models/sign-in/credentials/credentialEnvSpellings.ts	CREDENTIAL_VALUE_PASSES	process	module	load-time data; no local writer
 src/models/sign-in/credentials/credentialEnvSpellings.ts	PROVIDER_CREDENTIAL_ENV_VARS	process	module	load-time data; no local writer
 src/models/sign-in/credentials/credentialEnvSpellings.ts	PROVIDER_CREDENTIAL_VALUE_SHAPES	process	module	load-time data; no local writer
