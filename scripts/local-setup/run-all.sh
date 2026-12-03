@@ -8,6 +8,7 @@ set -u
 
 cd "$(dirname "$0")/../.." || exit 1
 here="scripts/local-setup"
+dist="${MERCURY_DIST:-dist/mercury.mjs}"
 fail=0
 export MERCURY_CREDENTIAL_STORE="${MERCURY_CREDENTIAL_STORE:-file}"
 drive_members local-setup 'scripts/local-setup/$name' "$here/members.txt" || fail=1

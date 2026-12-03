@@ -21,6 +21,7 @@ const shotsOf = (voice: readonly CopyeditVoicePair[]): string => voice.map(pair 
 export const HUMANIZER_RECIPE: CopyeditRecipe = {
   path: '/completion',
   partWords: 350,
+  instruction: HUMANIZER_INSTRUCTION,
   body(text, tokens, voice) {
     const card = { prompt: HUMANIZER_INSTRUCTION + '\n\n' + text.trim() + HUMANIZER_SEPARATOR, temperature: 1.0, top_p: 0.95, top_k: 0, min_p: 0, repeat_penalty: 1.0, n_predict: Math.min(HUMANIZER_LENGTH_CEILING, Math.max(HUMANIZER_LENGTH_FLOOR, Math.ceil(HUMANIZER_LENGTH_RATIO * tokens))) }
     return voice === undefined || voice.length === 0 ? card : { ...card, prompt: shotsOf(voice) + card.prompt, temperature: HUMANIZER_VOICE_TEMPERATURE, stop: HUMANIZER_VOICE_STOPS }
