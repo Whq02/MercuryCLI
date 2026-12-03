@@ -656,6 +656,23 @@ try {
     check('refused (account wall) gives one plain sentence', isOneSentence(refusedWall) && /(refused|rate-limited)/i.test(refusedWall), refusedWall)
     const refusedInBox = await expectError(`${fixture.origin}/refusal-in-box`, 5000)
     check('a refusal the page writes into its output box is the refused sentence, never a rewrite', refusedInBox === refusedApi, refusedInBox === '' ? 'the refusal came back as the rewrite' : refusedInBox)
+    const boxSays = (says?: string) =>
+      createParaphraseTools({ url: `${fixture.origin}/refusal-in-box${says === undefined ? '' : `?${new URLSearchParams({ says })}`}`, loadTimeoutMs: 5000, rewriteTimeoutMs: 5000 }).paraphraseTool
+    const rewriteOf = (run: { shown: unknown }): string | undefined => (run.shown as Array<{ text: string }> | undefined)?.[0]?.text
+    const signUp = await dispatchTool(boxSays(), { text: 'Sign up to continue reading.' })
+    const readDocs = await dispatchTool(boxSays('Something went wrong. Please refresh the page.'), { text: 'Read the docs.' })
+    check(
+      "a short line that shares words with the page's refusal in its output box ends with the refused sentence, not with that refusal as its rewrite",
+      signUp.refused && signUp.told === refusedApi && readDocs.refused && readDocs.told === refusedApi,
+      JSON.stringify({ signUp: signUp.refused ? signUp.told : rewriteOf(signUp), readDocs: readDocs.refused ? readDocs.told : rewriteOf(readDocs) }),
+    )
+    const rateLimit = await dispatchTool(boxSays('When you reach the rate limit, wait one minute before you try again.'), { text: 'If you hit the rate limit, wait a minute and try again.' })
+    const tooMany = await dispatchTool(boxSays('Too many requests were sent.'), { text: 'Too many requests.' })
+    check(
+      'a draft that speaks of limits keeps its rewrite, a short line of it too',
+      !rateLimit.refused && rewriteOf(rateLimit) === 'When you reach the rate limit, wait one minute before you try again.' && !tooMany.refused && rewriteOf(tooMany) === 'Too many requests were sent.',
+      JSON.stringify({ rateLimit: rateLimit.told, tooMany: tooMany.told }),
+    )
     fixture.resetHits()
     const refusedBehindText = await expectError(`${fixture.origin}/refused-behind-text`, 5000)
     check(
