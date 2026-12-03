@@ -4,7 +4,6 @@ version = "0.1.0"
 edition.workspace = true
 description = "Mercury's native library, as a Node-API module: the terminal hand-back, and each native pack the feature set names"
 publish.workspace = true
-workspace = "../../native"
 
 [lib]
 crate-type = ["cdylib"]
