@@ -1,3 +1,4 @@
+import './noStartFolderLookup.js'
 import { ADAPTER_FLAG } from '../../models/tensorfold/adapter/identity.js'
 import { runTensorFoldAdapter } from '../../models/tensorfold/adapter/main.js'
 

@@ -162,6 +162,7 @@ fn node_missing() -> String {
 }
 
 fn launch() -> Result<i32, String> {
+    env::set_var("NoDefaultCurrentDirectoryInExePath", "1");
     let exe = env::current_exe()
         .and_then(std::fs::canonicalize)
         .map_err(|e| e.to_string())?;

@@ -14,3 +14,4 @@ prove-session-env-own-stamps.ts
 prove-static-banner-colour.ts
 prove-launch-lookup.ts
 prove-profile-launcher-lookup.ts
+prove-launcher-lookup.ts
