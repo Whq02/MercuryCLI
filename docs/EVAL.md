@@ -84,9 +84,10 @@ means. `agent(…)` runs
 one crewmate, `parallel(…)` and `pipeline(…)` fan work out, `completion(…)`
 makes a tool-free model call, `display(…)` and its markdown, JSON and image
 forms put rich output beside stdout, and `read_file` / `write_file` are the
-Read and Write tools. Provider credentials never reach a kernel's
-environment; a cell that needs a secret receives it through an approved
-tool call.
+Read and Write tools. Provider credentials other than
+`AWS_BEARER_TOKEN_BEDROCK`, a variable other AWS tools read, never reach a
+kernel's environment, and what a cell prints is not redacted; a cell that
+needs a secret receives it through an approved tool call.
 
 `tool.Inspect({ref})` in JavaScript or `tool.Inspect(ref=ref)` in Python
 reads a `mercury://` reference through the normal tool permission path.

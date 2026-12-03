@@ -253,8 +253,10 @@ and the model reads the words; a `stop` ends the turn with its words; a
 session, survives a resume, and is painted by a daemon-hosted terminal UI from
 the session file.
 A `run` hook inherits your shell environment by default, the variables you
-exported, without provider keys; credentials in Mercury's own store are
-not added. Mercury removes provider keys, its own session stamps, session tokens, OpenTelemetry
+exported, without provider keys other than `AWS_BEARER_TOKEN_BEDROCK`, a
+variable other AWS tools read; credentials in Mercury's own store are
+not added, and what a hook prints is not redacted. Mercury removes the other
+provider keys, its own session stamps, session tokens, OpenTelemetry
 variables and browser-secret variables, then adds
 `MERCURY_PROJECT_DIR`, `MERCURY_SESSION_ID` and `MERCURY_HOOK_EVENT`; on
 `session.start` and `file.changed` also `MERCURY_ENV_FILE`, a file where

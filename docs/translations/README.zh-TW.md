@@ -223,7 +223,7 @@ Boot Menu 的 Performance 區段包含 Motion 設定：`auto`、`full`、`reduce
 - **OpenAI：** ChatGPT 訂閱或 API 金鑰。
 - **Anthropic：** Claude 訂閱、Console 登入或 API 金鑰。
 - **OpenRouter：** 透過 OAuth 或 API 金鑰存取模型目錄；模型請求會拒絕資料收集，並從一開始就要求所有參數都必須受支援。`/config → OpenRouter routing policy` 用來設定後備（fallback）與零資料保留（zero-data-retention）選項；選擇 open 可放寬政策，把路由交給 OpenRouter 處理。
-- **Google Gemini：** 可使用 Sign in with Google、API 金鑰，或你自己的 OAuth 用戶端登入。Sign in with Google 會透過 Google 自家的 Antigravity 用戶端，使用 Google 帳戶所持方案（免費帳戶、Google AI Pro 或 Google AI Ultra）的配額執行 Gemini：提示詞、工具結構描述（tool schemas）與工具結果，會在該用戶端與已登入帳戶的身分下傳送至 Google 的 Code Assist 端點；`/model` 則會列出 Google 為該帳戶提供的模型清單。API 金鑰或你自己的 OAuth 用戶端則改為向 Cloud 專案計費。
+- **Google Gemini：** 可使用 API 金鑰或你自己的 OAuth 用戶端登入；Sign in with Google 預設關閉，除非你自負風險以 `credentials.googleSignInAtOwnRisk` 開啟（[docs/ENGINES.md](../ENGINES.md#auth)）。Sign in with Google 會透過 Google 自家的 Antigravity 用戶端，使用 Google 帳戶所持方案（免費帳戶、Google AI Pro 或 Google AI Ultra）的配額執行 Gemini：提示詞、工具結構描述（tool schemas）與工具結果，會在該用戶端與已登入帳戶的身分下傳送至 Google 的 Code Assist 端點；`/model` 則會列出 Google 為該帳戶提供的模型清單。API 金鑰或你自己的 OAuth 用戶端則改為向 Cloud 專案計費。
 - **Hugging Face：** 裝置碼登入或 Hub token。
 - **Kimi（Moonshot）：** 裝置碼登入或 API 金鑰。
 - **GLM（Z.AI）：** 可使用 GLM Coding Plan 訂閱金鑰，或一般隨用隨付的 API 金鑰。`/logins zai` 會保存其中任一種並記錄方案；`ZAI_API_KEY` 也可使用，並可用 `ZAI_KEY_PLAN=coding|general` 指定方案（未設定時，Mercury 會從該金鑰自己的模型清單讀取）。
