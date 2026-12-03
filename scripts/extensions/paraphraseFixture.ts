@@ -1,4 +1,49 @@
 import http from 'node:http'
+import type { Browser, HTTPRequest, LaunchOptions, Page } from 'puppeteer-core'
+
+export type RecordedRequest = { at: number; method: string; host: string; path: string; type: string; carriesText: boolean; status?: number; failed?: string }
+
+export function browserRecorder(marks: readonly string[], onPage: (page: Page) => void = () => undefined): { requests: RecordedRequest[]; launch: (options: LaunchOptions) => Promise<Browser> } {
+  const started = Date.now()
+  const requests: RecordedRequest[] = []
+  const carries = (text: string): boolean => marks.some(mark => text.includes(mark))
+  const watch = (page: Page): void => {
+    const rows = new Map<HTTPRequest, RecordedRequest>()
+    page.on('request', request => {
+      if (!URL.canParse(request.url())) return
+      const url = new URL(request.url())
+      if (!['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol)) return
+      const row: RecordedRequest = { at: Date.now() - started, method: request.method(), host: url.host, path: url.pathname, type: request.resourceType(), carriesText: carries(request.url()) || carries(request.postData() ?? '') }
+      requests.push(row)
+      rows.set(request, row)
+    })
+    page.on('response', response => {
+      const row = rows.get(response.request())
+      if (row !== undefined) row.status = response.status()
+    })
+    page.on('requestfailed', request => {
+      const row = rows.get(request)
+      if (row !== undefined) row.failed = request.failure()?.errorText ?? 'failed'
+    })
+    onPage(page)
+  }
+  return {
+    requests,
+    async launch(options) {
+      const browser = await (await import('puppeteer-core')).default.launch(options)
+      for (const page of await browser.pages()) watch(page)
+      browser.on('targetcreated', target => {
+        void target.page().then(
+          page => {
+            if (page !== null) watch(page)
+          },
+          () => undefined,
+        )
+      })
+      return browser
+    },
+  }
+}
 
 export const SAMPLE_PARAGRAPH =
   'A terminal harness reads and edits files, runs shell commands and steps through tests while you choose the model. Each session writes a handoff note when it ends, and the next session reads that note once at startup, so earlier work is carried forward without filling the context window.'

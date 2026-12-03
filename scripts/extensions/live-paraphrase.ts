@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { proofHome } from '../lib/hermetic.ts'
-import type { Browser, HTTPRequest, Page } from 'puppeteer-core'
-import { SAMPLE_PARAGRAPH } from './paraphraseFixture.ts'
+import type { Page } from 'puppeteer-core'
+import { SAMPLE_PARAGRAPH, browserRecorder } from './paraphraseFixture.ts'
 
 if (!process.argv.includes('--send')) {
   console.error('live-paraphrase sends the proof sample paragraph to scribbr.co.uk once and prints what the page did; run it again with --send to do that.')
@@ -24,10 +24,6 @@ enableConfigs()
 const started = Date.now()
 const at = (): number => Date.now() - started
 const MARKS = ['handoff note', 'handoff%20note', 'handoff+note']
-const carries = (text: string): boolean => MARKS.some(mark => text.includes(mark))
-type Seen = { at: number; method: string; host: string; path: string; type: string; carriesText: boolean; status?: number; failed?: string }
-const requests: Seen[] = []
-const seenOf = new Map<HTTPRequest, Seen>()
 const timeline: Array<Record<string, unknown>> = []
 let finished = false
 
@@ -71,40 +67,9 @@ async function sample(page: Page): Promise<void> {
   }
 }
 
-function watch(page: Page): void {
-  page.on('request', request => {
-    let url: URL
-    try {
-      url = new URL(request.url())
-    } catch {
-      return
-    }
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return
-    const seen: Seen = { at: at(), method: request.method(), host: url.host, path: url.pathname, type: request.resourceType(), carriesText: carries(request.url()) || carries(request.postData() ?? '') }
-    requests.push(seen)
-    seenOf.set(request, seen)
-  })
-  page.on('response', response => {
-    const seen = seenOf.get(response.request())
-    if (seen !== undefined) seen.status = response.status()
-  })
-  page.on('requestfailed', request => {
-    const seen = seenOf.get(request)
-    if (seen !== undefined) seen.failed = request.failure()?.errorText ?? 'failed'
-  })
-  void sample(page)
-}
-
-setBrowserLaunchDriverForProof(async options => {
-  const browser: Browser = await (await import('puppeteer-core')).default.launch(options)
-  for (const page of await browser.pages()) watch(page)
-  browser.on('targetcreated', target => {
-    void target.page().then(page => {
-      if (page !== null) watch(page)
-    }, () => undefined)
-  })
-  return browser
-})
+const recorder = browserRecorder(MARKS, page => void sample(page))
+const { requests } = recorder
+setBrowserLaunchDriverForProof(recorder.launch)
 
 const { paraphraseTool } = createParaphraseTools()
 let result: Record<string, unknown>
