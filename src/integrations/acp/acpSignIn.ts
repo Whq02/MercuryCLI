@@ -5,7 +5,7 @@ import { finishOAuthInstall, installOAuthTokens } from '../../commands/verbs/aut
 import { getInitialSettings } from '../../platform/settings/settings.js'
 import { OAuthService } from '../../models/sign-in/oauth/index.js'
 import { refreshLocalDiscovery } from '../../models/roads/local/localDiscovery.js'
-import { anyProviderCredentialed } from '../../models/roads/providerUsage.js'
+import { anyProviderSignedIn } from '../../models/roads/providerUsage.js'
 import { providerDisplayName } from '../../models/roads/routeLaw.js'
 import { runHuggingfaceDeviceLogin } from '../../models/roads/huggingface/huggingfaceLogin.js'
 import { runMetaDeviceLogin } from '../../models/roads/meta/metaLogin.js'
@@ -75,7 +75,7 @@ function acpAuthMethodIds(facts: AcpClientAuthFacts): string[] {
 }
 
 export async function acpSignInRequired(): Promise<boolean> {
-  if (anyProviderCredentialed()) return false
+  if (anyProviderSignedIn()) return false
   const local = await refreshLocalDiscovery().catch(passedOverAs(null))
   return !(local !== null && local.servers.some(server => server.models.length > 0))
 }
