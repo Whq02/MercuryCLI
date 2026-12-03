@@ -69,7 +69,8 @@ can hold, and that takes no more than half of the machine's memory, so the
 rest stays free for your other work. In practice that is the Q3-QAT file on
 12 GB, Q4_K_M on 16 GB, Q6_K on 24 GB and Q8_0 from 32 GB.
 
-Three kinds of machine get no best fit, and the panel says why:
+Three kinds of machine get no best fit, and for the second and third the panel
+says why:
 
 - **8 GB of memory.** The smallest engine fits but leaves too little beside
   it. When it needs more than is free right now, the line under it says so
@@ -212,9 +213,9 @@ hands the download none of the Hugging Face sign-ins it stores, and runs it with
 Hugging Face's implicit token off, so a token in your shell or in `hf`'s own
 login is not sent either. Escape, or a download still running after 12 hours,
 stops it and every process it started, and then removes the part it wrote. Any
-pick removes the parts of Copyedit's files that nothing has written for a
-minute, so a download still running in another window keeps its part, and the
-room on the disk is measured after that.
+pick that downloads or checks a file removes the parts of Copyedit's files that
+nothing has written for a minute, so a download still running in another window
+keeps its part, and the room on the disk is measured after that.
 
 Copyedit never changes which folder is your Bank. When that folder is on a
 drive that is not connected, the question before a download says so and names
