@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { mock } from 'bun:test'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createElement } from 'react'
 import { KEY, mountOffscreen, pinSourceRef, settle, waitFor } from '../lib/settingsPopupHarness.js'
 
@@ -7,6 +10,9 @@ pinSourceRef()
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '0.0.0-prover' }
 for (const name of ['GOOGLE_API_KEY', 'GEMINI_API_KEY', 'MERCURY_GEMINI_OAUTH_CLIENT_ID', 'MERCURY_GEMINI_OAUTH_CLIENT_SECRET']) delete process.env[name]
+const home = mkdtempSync(join(tmpdir(), 'connect-lifecycle-'))
+process.env.MERCURY_CONFIG_DIR = home
+writeFileSync(join(home, 'settings.json'), JSON.stringify({ credentials: { googleSignInAtOwnRisk: true } }))
 
 const geminiAccounts = await import('../../src/models/roads/gemini/geminiAccounts.js')
 const geminiLogin = await import('../../src/models/roads/gemini/geminiLogin.js')
