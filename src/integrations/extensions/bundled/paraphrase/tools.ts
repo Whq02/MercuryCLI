@@ -17,6 +17,8 @@ const PARAPHRASE_PROMPT =
 const OWN_RULE_REASON =
   'Paraphrase asks before it sends text unless you allowed it yourself: in your own or local settings, in this session, or on the command line.'
 
+const SWITCHED_OFF_SENTENCE = 'Paraphrase is switched off, so nothing was sent; it works again once paraphrase is turned on in /extensions.'
+
 const STATUS_DESCRIPTION =
   'Check whether this machine can drive a browser and whether scribbr.co.uk, whose tool runs on QuillBot, is reachable for /paraphrase.'
 
@@ -99,6 +101,7 @@ function makeParaphraseTool(options: ParaphraseEngineOptions = {}) {
       return 'cancel' as const
     },
     async validateInput(input: ParaphraseInput) {
+      if (!paraphraseExtensionOn()) return { result: false as const, message: SWITCHED_OFF_SENTENCE, errorCode: 2 }
       if (input.text.trim() === '') {
         return { result: false as const, message: 'Paraphrase needs user-facing prose: pass it as text.', errorCode: 1 }
       }
