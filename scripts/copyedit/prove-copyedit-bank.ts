@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { proofHome } from '../lib/hermetic.ts'
+import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -82,7 +83,12 @@ check('it names the file', (refused.words ?? '').includes(join('fixture--light',
 check('it is not ready after', (spoiled[3] as Place).state !== 'ready', JSON.stringify(spoiled[3]))
 
 section('a file the user placed at an engine\'s path is never deleted: another size or a link is refused, and nothing is downloaded over it')
+const links = accountLinks(proofHome)
 for (const [label, op, row] of [['a file of another size', 'short', 'd'], ['a link to the right file elsewhere', 'link', 'b']] as const) {
+  if (op === 'link' && !links) {
+    console.log(`  [SKIP] ${label}: ${LINK_PRIVILEGE}`)
+    continue
+  }
   const placed = inProfile(`profile-placed-${op}`, [{ op, row }, { op: 'where', row }, { op: 'install', row }, { op: 'kept', row }, { op: 'where', row }], join(proofHome, `home-placed-${op}`))
   const tried = placed[2] as Installed
   check(`${label} reads as in the Bank, never as not downloaded`, (placed[1] as Place).state === 'unchecked', JSON.stringify(placed[1]))
