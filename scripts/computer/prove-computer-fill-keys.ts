@@ -241,6 +241,9 @@ section('an editor whose select-all takes only the line at the caret, as the Lex
   const blank = await stage('line-blank', editor('An older line\n'), { ...AT_ONCE, lineAt: 0 })
   const trailed = await blank.fill('second longer note here')
   check('an editor that keeps a blank last line of its own has kept no line of text: the fill is typed once and answered done with what the field holds', trailed.outcome === 'succeeded' && typings(blank.sent) === 1 && trailed.held === 'second longer note here\n', `${says(trailed)} · ${JSON.stringify(blank.sent)}`)
+  const leading = await stage('line-blank-first', editor('\nAn older line'), { ...AT_ONCE, lineAt: 1, wholeOnSecond: true })
+  const led = await leading.fill('second longer note here')
+  check('a blank line that stands before the text is one the old text left, as on the Lexical playground: the text is typed once more after two select-alls and the field holds it alone', led.held === 'second longer note here' && led.outcome === 'succeeded' && typings(leading.sent) === 2 && says(led).startsWith('fill AXTextArea "Editor" ← 23 chars by keystrokes, twice with select-all pressed twice (the first typing left "\\nsecond longer note here")'), `${says(led)} · ${JSON.stringify(leading.sent)} · ${JSON.stringify(led.held)}`)
 }
 
 section('an interrupt while the text waits ends the fill before any of it is typed')
