@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -11,7 +12,7 @@ enableConfigs()
 const files = await import('../../../src/tools/copyedit/engines/local/files.ts')
 const { HUMANIZER_RECIPE } = await import('../../../src/tools/copyedit/engines/local/recipes.ts')
 type Row = import('../../../src/tools/copyedit/engine.ts').CopyeditEngineRow
-type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept' | 'realinstall' | 'realstop' | 'room' | 'llmhost'; row: string; in?: string; fail?: string; stop?: boolean }
+type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept' | 'realinstall' | 'realstop' | 'reused' | 'room' | 'llmhost'; row: string; in?: string; fail?: string; stop?: boolean }
 
 const made = (id: string, repo: string, file: string, recipe: Row['recipe']): Row & { data: Buffer } => {
   const data = Buffer.from(`GGUF fixture weights for ${id}`)
@@ -61,6 +62,18 @@ const runnerThat = (fail: string | undefined, stop?: AbortController) => ({
     return ''
   },
 })
+const until = async (done: () => boolean, ms: number): Promise<boolean> => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 100))) if (done()) return true
+  return done()
+}
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
 const out: unknown[] = []
 for (const step of JSON.parse(process.argv[2]!) as Step[]) {
   const row = rowOf(step.row)
@@ -158,23 +171,42 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
     process.env.PATH = `${bin}:${process.env.PATH ?? ''}`
     const control = new AbortController()
     const running = files.installCopyeditFile(row, { signal: control.signal }).then(() => '', (error: unknown) => (error instanceof Error ? error.message : String(error)))
-    const until = async (done: () => boolean, ms: number): Promise<boolean> => {
-      for (const end = Date.now() + ms; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 100))) if (done()) return true
-      return done()
-    }
-    const alive = (file: string): boolean => {
-      try {
-        process.kill(Number(readFileSync(file, 'utf8')), 0)
-        return true
-      } catch {
-        return false
-      }
-    }
     const started = await until(() => existsSync(hfPid) && existsSync(sleepPid), 15_000)
+    const [hf, sleeper] = [hfPid, sleepPid].map(file => Number(readFileSync(file, 'utf8'))) as [number, number]
     control.abort()
     const words = await running
-    const ended = await until(() => !alive(hfPid) && !alive(sleepPid), 6_000)
-    out.push({ started, words, hfGone: !alive(hfPid), sleepGone: !alive(sleepPid), ended })
+    const ended = await until(() => !alive(hf) && !alive(sleeper), 6_000)
+    out.push({ started, words, hfGone: !alive(hf), sleepGone: !alive(sleeper), ended })
+  }
+  if (step.op === 'reused') {
+    const bin = join(homedir(), 'stand-in-bin')
+    const venv = join(homedir(), '.local', 'share', 'mercury-host', 'hf', 'bin')
+    const pids = join(homedir(), 'hf.pids')
+    const holderPid = join(homedir(), 'holder.pid')
+    const reused = join(homedir(), 'reused.pid')
+    const walked = join(homedir(), 'walked')
+    for (const dir of [bin, venv]) mkdirSync(dir, { recursive: true })
+    const victim = spawn('sleep', ['30'], { stdio: 'ignore' })
+    writeFileSync(join(bin, 'python3'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+    writeFileSync(join(venv, 'pip'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+    writeFileSync(join(venv, 'hf'), `#!/bin/sh\nsleep 30 &\necho $! > '${holderPid}'\necho "$$ $PPID" > '${pids}'\nexit 0\n`, { mode: 0o755 })
+    writeFileSync(join(bin, 'ps'), `#!/bin/sh\nreal=/bin/ps\n[ -x "$real" ] || real=/usr/bin/ps\nif [ "$1" = "-A" ] && [ -s '${reused}' ]; then\n  : > '${walked}'\n  "$real" "$@" | awk -v v=${victim.pid} -v p="$(cat '${reused}')" '$1 == v { print v, p, $3; next } { print }'\n  exit 0\nfi\nexec "$real" "$@"\n`, { mode: 0o755 })
+    process.env.PATH = `${bin}:${process.env.PATH ?? ''}`
+    const control = new AbortController()
+    const running = files.installCopyeditFile(row, { signal: control.signal }).then(() => '', (error: unknown) => (error instanceof Error ? error.message : String(error)))
+    const started = await until(() => existsSync(pids) && existsSync(holderPid), 15_000)
+    const [self, parent] = readFileSync(pids, 'utf8').trim().split(' ').map(Number) as [number, number]
+    const shell = parent === process.pid ? self : parent
+    const exited = await until(() => !alive(shell), 1_500)
+    writeFileSync(reused, String(shell))
+    control.abort()
+    const words = await running
+    await new Promise(resolve => setTimeout(resolve, 1_500))
+    out.push({ started, exited, words, walked: existsSync(walked), victimAlive: victim.exitCode === null && victim.signalCode === null, victimSignal: victim.signalCode })
+    victim.kill('SIGKILL')
+    try {
+      process.kill(Number(readFileSync(holderPid, 'utf8')), 'SIGKILL')
+    } catch {}
   }
   if (step.op === 'localsetup') {
     const { runLocalSetupRoad } = await import('../../../src/models/local-setup/ggufRoad.ts')
