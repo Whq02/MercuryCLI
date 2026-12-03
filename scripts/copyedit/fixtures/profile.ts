@@ -16,7 +16,7 @@ const { bytesWords } = await import('../../../src/models/hosting/bank.ts')
 const { hostRunner } = await import('../../../src/models/hosting/ssh.ts')
 const { HUMANIZER_RECIPE } = await import('../../../src/tools/copyedit/engines/local/recipes.ts')
 type Row = import('../../../src/tools/copyedit/engine.ts').CopyeditEngineRow
-type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept' | 'realinstall' | 'realstop' | 'realdeadline' | 'reused' | 'hungstop' | 'pullstop' | 'twosession' | 'room' | 'llmhost' | 'aged' | 'counted' | 'planted' | 'pipfail' | 'venvfail'; row: string; caller?: string; in?: string; fail?: string; stop?: boolean; python?: string; pick?: { project: string; global?: string } }
+type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected' | 'leftover' | 'parts' | 'localsetup' | 'short' | 'link' | 'kept' | 'realinstall' | 'realstop' | 'realdeadline' | 'reused' | 'hungstop' | 'pullstop' | 'twosession' | 'room' | 'llmhost' | 'aged' | 'counted' | 'planted' | 'pipfail' | 'venvfail'; row: string; caller?: string; in?: string; fail?: string; stop?: boolean; python?: string; banner?: boolean; pick?: { project: string; global?: string } }
 
 const made = (id: string, repo: string, file: string, recipe: Row['recipe']): Row & { data: Buffer } => {
   const data = Buffer.from(`GGUF fixture weights for ${id}`)
@@ -413,7 +413,7 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
     if (step.python !== undefined) {
       const bin = join(homedir(), 'stand-in-bin')
       mkdirSync(bin, { recursive: true })
-      writeFileSync(join(bin, 'python3'), `#!/bin/sh\nexec '${step.python}' "$@"\n`, { mode: 0o755 })
+      writeFileSync(join(bin, 'python3'), `#!/bin/sh\n${step.banner === true ? "echo 'Python wrapper: starting Python 3'\n" : ''}exec '${step.python}' "$@"\n`, { mode: 0o755 })
       process.env.PATH = `${bin}${delimiter}${process.env.PATH ?? ''}`
     }
     if (step.pick !== undefined) {
