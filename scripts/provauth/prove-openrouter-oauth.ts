@@ -35,6 +35,7 @@ process.env.MERCURY_OPENROUTER_API_BASE = 'https://fixture.invalid/api/v1'
 
 const accounts = await import('../../src/models/roads/openrouter/openrouterAccounts.js')
 const secrets = await import('../../src/models/sign-in/account-ledger/providerSecrets.js')
+const { posixFileModesApply } = await import('../../src/platform/host-os/files.ts')
 const {
   beginOpenrouterConnect,
   disconnectOpenrouterOauthKey,
@@ -110,8 +111,10 @@ async function opened(handles: ReturnType<typeof beginOpenrouterConnect>): Promi
   check('resolved ref: oauth-key kind, no secret in the label', ref.kind === 'oauth-key' && !ref.label.includes(FIXTURE_KEY))
   const minted = readMintedOpenrouterKey()
   check('minted key persisted with mintedAtMs', minted?.key === FIXTURE_KEY && typeof minted?.mintedAtMs === 'number')
-  const mode = statSync(openrouterAuthPathForDisplay()).mode & 0o777
-  check('auth store mode 600', mode === 0o600, `mode ${mode.toString(8)}`)
+  if (posixFileModesApply()) {
+    const mode = statSync(openrouterAuthPathForDisplay()).mode & 0o777
+    check('auth store mode 600', mode === 0o600, `mode ${mode.toString(8)}`)
+  } else console.log('  [SKIP] auth store mode 600 — POSIX file modes do not apply on this platform (posixFileModesApply)')
   check('resolution source is oauth', resolveOpenrouterApiKey()?.source === 'oauth')
   const auth = resolveOpenrouterRequestAuth()
   check('request auth: pinned base + bearer header', auth?.baseUrl === 'https://fixture.invalid/api/v1' && auth?.headers.authorization === `Bearer ${FIXTURE_KEY}`)

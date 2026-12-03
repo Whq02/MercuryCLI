@@ -146,6 +146,7 @@ const screen = await import('../../src/screen/boot-face/BootLoginsScreen.tsx')
 const secrets = await import('../../src/models/sign-in/account-ledger/providerSecrets.ts')
 const { asSystemPrompt } = await import('../../src/engine/system-prompt/systemPromptType.ts')
 const { createUserMessage } = await import('../../src/engine/messages/messages.ts')
+const { posixFileModesApply } = await import('../../src/platform/host-os/files.ts')
 const { routedCallModel } = await import('../../src/models/roads/callModelRouter.ts')
 const { validateModel } = await import('../../src/models/roads/validateModel.ts')
 
@@ -267,7 +268,7 @@ try {
     'grant is stored auth-scoped at .meta-auth.json with mode 600',
     authPath.startsWith(proofHome) &&
       authPath.endsWith('.meta-auth.json') &&
-      (statSync(authPath).mode & 0o777) === 0o600,
+      (!posixFileModesApply() || (statSync(authPath).mode & 0o777) === 0o600),
     authPath + ' — fix metaAuthPathForDisplay or the grant write in src/models/roads/meta/metaAccounts.ts (file name .meta-auth.json under the auth home, mode 600)',
   )
   check(
