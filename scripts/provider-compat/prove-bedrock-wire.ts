@@ -55,6 +55,7 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req) {
   if (refusesUsageOption && 'stream_options' in body) return Response.json({ error: { message: 'Unsupported parameter: stream_options', type: 'invalid_request_error', param: 'stream_options' } }, { status: 400 })
   if (mode === 'key') return refuse(403, 'UnrecognizedClientException', NAME_ONLY)
   if (mode === 'echo') return refuse(403, 'UnrecognizedClientException', echoWords.replace('KEY', bearer))
+  if (mode === 'own-words') return refuse(400, 'ValidationException', "fixture: Invalid 'max_completion_tokens': integer below minimum value")
   if (mode === 'access') return refuse(403, 'AccessDeniedException', NAME_ONLY)
   if (mode === 'throttle') return refuse(429, 'ThrottlingException', NAME_ONLY)
   if (mode === 'region') return refuse(400, null, WRONG_ID_WORDS)
@@ -179,6 +180,19 @@ try {
   const ambient = decide()
   console.log(`  ${ambient.source}: ${ambient.why}`)
   check('AWS_BEARER_TOKEN_BEDROCK alone, a variable other tools read too, makes no default: with no other sign-in the default is the keyless one, as in 1.1.2 - fix the default\'s candidates in gatherComputedDefaultFacts (src/models/catalogue/computedDefault.ts) or keyInSharedVariable and SHARED_CREDENTIAL_ENV_VARS (src/models/sign-in/credentials/credentialEnvSpellings.ts)', ambient.source === 'keyless' && ambient.provider === null && !ambient.considered.some(row => row.family === 'bedrock'))
+  const { recentSignIns } = await import('../../src/models/catalogue/computedDefault.ts')
+  const { acpSignInRequired } = await import('../../src/integrations/acp/acpSignIn.ts')
+  const { authChecks } = await import('../../src/platform/health/sections/auth.ts')
+  const health = await (await authChecks()).find(spec => spec.id === 'auth-anthropic')!.run()
+  console.log(`  /health: ${health.status} - ${health.evidence}`)
+  check('the variable alone is no sign-in anywhere: the sign-in order the screens read, /health and the ACP gate agree with the default - fix signedInPresences in src/models/roads/providerUsage.ts, which recentSignIns and the default share', !recentSignIns().some(row => row.family === 'bedrock') && await acpSignInRequired() && health.status === 'warn' && !String(health.evidence).includes('bedrock'))
+  const { buildProviderSnapshot } = await import('../../src/models/roads/modelRegistry.ts')
+  const bedrockAccountKind = (): string | undefined => buildProviderSnapshot().providers.find(provider => provider.id === 'bedrock')?.description.account.kind
+  delete process.env.AWS_BEARER_TOKEN_BEDROCK
+  resetProviderSnapshotMemo()
+  const unsetKind = bedrockAccountKind()
+  process.env.AWS_BEARER_TOKEN_BEDROCK = bearer
+  check('the provider snapshot keys on the variable, so a key set mid-session is seen at once, as every other spelling is - fix credentialEnvNames in src/models/sign-in/account-ledger/providerSecrets.ts', unsetKind === 'none' && bedrockAccountKind() === 'api-key')
   const restoreLedger = signInRecordRestorer('bedrock')
   switchDefaultProvider('bedrock')
   const switched = decide()
@@ -192,7 +206,9 @@ try {
   const commandAlone = decide()
   process.env.AWS_BEARER_TOKEN_BEDROCK = bearer
   keyCommand(null)
-  check('beside a key command the variable still makes no default, as the variable is the key a turn would be billed to', besideCommand.source === 'keyless' && !besideCommand.considered.some(row => row.family === 'bedrock'))
+  const commandRemoved = decide()
+  check('beside the variable a key command is a word that stands, so Amazon Ergo is the default', besideCommand.provider === 'bedrock')
+  check('with the command removed, the variable alone is no candidate again', commandRemoved.source === 'keyless' && !commandRemoved.considered.some(row => row.family === 'bedrock'))
   check('a key command alone makes Amazon Ergo the default, as any family\'s own key does', commandAlone.provider === 'bedrock')
   const known = (await knownModelsReference()).providers.find(row => row.provider === 'bedrock')
   check('the models resource carries both rows under the family word', known?.familyWord === 'bedrock' && known.models.map(row => row.id).join(',') === `${GLOBAL},${US}`)
@@ -216,14 +232,21 @@ try {
   const asks = { 4096: await askedWith(4_096), 16000: await askedWith(16_000), 64000: await askedWith(64_000), 200000: await askedWith(200_000) }
   stateOutput(16_000)
   const lowered = getModelMaxOutputTokens(GLOBAL)
+  stateOutput(200_000)
+  const above = getModelMaxOutputTokens(GLOBAL)
+  const { decideCutToolCallRecovery } = await import('../../src/engine/loop/turn/judgements.ts')
+  const retryAfterCutAt = (cutAt: number) => decideCutToolCallRecovery({ recoveryCount: 0, sentCap: undefined, cutAt, upperLimit: above.upperLimit, room: 1_000_000, routeTakesCap: true })
+  const retries = { at100000: retryAfterCutAt(100_000), at131072: retryAfterCutAt(131_072) }
   stateOutput(16_000, OTHER_ROAD)
   const otherStated = getModelMaxOutputTokens(OTHER_ROAD)
   stateOutput(null)
+  console.log(`  stated 200,000: ${JSON.stringify({ above, retries })}`)
   console.log(`  ${JSON.stringify({ asks, lowered, otherBefore, otherStated })}`)
   check('a stated models["bedrock/global.amazon.ergo-1.0"].maxOutputTokens is the ask, so Amazon\'s advice for a 429 works: 16,000 asks 16,000 and 64,000 asks 64,000 - fix statedAskFloor in getModelMaxOutputTokens (src/models/facts/capabilities.ts)', asks[16000] === 16_000 && asks[64000] === 64_000)
   check('a stated value under 8,192 asks 8,192, the least Ergo answers in: 4,096 asks 8,192', asks[4096] === 8192)
   check('a stated value at or above the ceiling asks the ceiling: 200,000 asks 131,072', asks[200000] === 131_072)
   check('a lower stated value leaves 131,072 as the ceiling a cut tool call is retried up to', lowered.default === 16_000 && lowered.upperLimit === 131_072)
+  check('a stated 200,000 is held at 131,072 wherever it is read: the recorded limit, and a tool call cut at 100,000 is asked again with room for 131,072, while one cut at 131,072 is not sent again - fix statedAskFloor in getModelMaxOutputTokens (src/models/facts/capabilities.ts)', above.default === 131_072 && above.upperLimit === 131_072 && retries.at100000.kind === 'retry' && retries.at100000.outputTokens === 131_072 && retries.at131072.kind === 'surface')
   check('no other road\'s ask moves: a stated 16,000 on deepseek-v4-pro asks its recorded ceiling, by the shared rule', otherStated.default === otherBefore.upperLimit && otherStated.upperLimit === otherBefore.upperLimit && otherBefore.upperLimit > 16_000)
   let verdict: { forced?: boolean; why?: string } | undefined
   await run(params(GLOBAL, 'high', true, [ask], { toolChoice: { type: 'tool', name: 'FixtureEcho' }, onToolChoiceSettled: (settled: typeof verdict) => { verdict = settled } }))
@@ -263,6 +286,14 @@ try {
   const shadowed = await storeBedrockApiKeyLogin('proof-key-bedrock-stored-fixture-not-a-real-key')
   await run()
   check('AWS_BEARER_TOKEN_BEDROCK wins over the stored key, and the receipt says so', captures.at(-1)?.authorization === `Bearer ${bearer}` && shadowed.receipt.includes('AWS_BEARER_TOKEN_BEDROCK is set and wins'))
+  check('beside the variable a stored key is a word that stands, so Amazon Ergo stays the default', decide().provider === 'bedrock')
+  const { signOutEveryEngineCredential } = await import('../../src/models/roads/account-slots/removal.ts')
+  const { readSignInLedger } = await import('../../src/models/sign-in/account-ledger/signInLedger.ts')
+  signOutEveryEngineCredential()
+  const signedOut = decide()
+  console.log(`  after /logout: ${signedOut.source}: ${signedOut.why}`)
+  check('after /logout, with the variable still exported, the record the ledger keeps is no word: the default is not Amazon Ergo, so nothing is billed - fix userWordStands in src/models/roads/providerUsage.ts', readStoredBedrockApiKey() === undefined && readSignInLedger().bedrock !== undefined && signedOut.provider !== 'bedrock' && !recentSignIns().some(row => row.family === 'bedrock'))
+  await storeBedrockApiKeyLogin('proof-key-bedrock-stored-fixture-not-a-real-key')
 
   console.log('\nAmazon\'s refusals as sentences')
   process.env.MERCURY_BEDROCK_REGION = 'eu-central-1'
@@ -289,6 +320,17 @@ try {
   console.log(`  ${envRefused}`)
   console.log(`  ${storedRefused}`)
   check('a refused key from the environment is named before /logins bedrock - fix authRemedy in src/models/roads/bedrock/bedrockCallModel.ts', envRefused.includes('Put a current key in AWS_BEARER_TOKEN_BEDROCK, which wins over a key stored with /logins bedrock, or set MERCURY_BEDROCK_REGION to the Region that issued it.'))
+  delete process.env.AWS_BEARER_TOKEN_BEDROCK
+  bearer = 'proof-key-bedrock-command-fixture-not-a-real-key'
+  keyCommand(`printf ${bearer}`)
+  mode = 'key'
+  const commandRefused = words(await run())
+  mode = 'text'
+  keyCommand(null)
+  bearer = 'proof-key-bedrock-wire-fixture-not-a-real-key'
+  process.env.AWS_BEARER_TOKEN_BEDROCK = bearer
+  console.log(`  ${commandRefused}`)
+  check('a refused key from a key command names credentials.keyCommands.bedrock first, since a stored key cannot win over the command - fix authRemedy in src/models/roads/bedrock/bedrockCallModel.ts', commandRefused.includes('Make credentials.keyCommands.bedrock print a current key, which wins over a key stored with /logins bedrock, or set MERCURY_BEDROCK_REGION to the Region that issued it.'))
   check('a refused stored key is sent to /logins bedrock first', storedRefused.includes('Store a current key with /logins bedrock or set AWS_BEARER_TOKEN_BEDROCK, or set MERCURY_BEDROCK_REGION to the Region that issued it.'))
   await refused('access', 'authentication_failed', 1, ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream', 'on the two Amazon Ergo inference profiles and the foundation model amazon.ergo-1.0 to that identity'])
   await refused('throttle', 'rate_limit', 2, ['quota', '32,000', 'set models["bedrock/global.amazon.ergo-1.0"].maxOutputTokens in settings below 32,000 (8,192 at least)', 'quota increase'])
@@ -312,6 +354,12 @@ try {
   console.log(`  refusal record: ${recorded}`)
   console.log(`  debug log: ${logged}`)
   check('a refusal that echoes the key reaches the error row, the refusal record and the debug log with the key replaced - fix bedrockEvents in src/models/roads/bedrock/bedrockCallModel.ts', plain.includes('fixture: the security token [redacted] included') && recorded.includes('fixture: the security token [redacted] included') && logged.includes('fixture: a revoked token, [redacted], was included') && ![plain, recorded, walled, logged].some(text => text.includes(echoedKey)))
+  mode = 'own-words'
+  const ownWords = words(await run())
+  mode = 'text'
+  const { withoutKey } = await import(new URL('../../src/models/roads/bedrock/bedrockAccounts.ts', import.meta.url).href)
+  console.log(`  ${ownWords}`)
+  check('Amazon\'s own words reach the error row as Amazon wrote them, and the key is taken out of its plain and its JSON-escaped form alike - fix withoutKey in src/models/roads/bedrock/bedrockAccounts.ts, which bedrockEvents and the login receipt share', ownWords.includes("fixture: Invalid 'max_completion_tokens': integer below minimum value") && withoutKey('{"message":"key a\\"b refused, a"b too"}', 'a"b') === '{"message":"key [redacted] refused, [redacted] too"}')
   bearer = 'proof-key-bedrock-rotated-fixture-not-a-real-key'
   const stale = await run()
   bearer = 'proof-key-bedrock-wire-fixture-not-a-real-key'

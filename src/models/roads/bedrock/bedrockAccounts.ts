@@ -27,6 +27,10 @@ export function bedrockChatCompletionsUrl(region: string, env: NodeJS.ProcessEnv
   return `${bedrockApiBase(region, env)}/chat/completions`
 }
 
+export function withoutKey(text: string, key: string): string {
+  return [key, JSON.stringify(key).slice(1, -1)].reduce((said, form) => said.split(form).join('[redacted]'), text)
+}
+
 export function bedrockEnvKey(env: NodeJS.ProcessEnv = hostEnv()): { key: string; name: 'AWS_BEARER_TOKEN_BEDROCK' } | undefined {
   const key = env[BEDROCK_ENV_KEY]?.trim()
   return key ? { key, name: BEDROCK_ENV_KEY } : undefined

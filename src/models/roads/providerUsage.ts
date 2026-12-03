@@ -33,7 +33,9 @@ import {
 import { rateLimitWindowName } from './anthropic/rateLimitMessages.js'
 import { readSignInRecord, subscribeSignInEpoch } from '../sign-in/account-ledger/signInLedger.js'
 import { recordUsageObservations } from '../usage/usageHistory.js'
-import { PROVIDER_CREDENTIAL_ENV_VARS } from '../sign-in/credentials/credentialEnvSpellings.js'
+import { PROVIDER_CREDENTIAL_ENV_VARS, keyInSharedVariable } from '../sign-in/credentials/credentialEnvSpellings.js'
+import { familyHoldsStoredKey } from '../sign-in/account-ledger/providerSecrets.js'
+import { configuredProviderKeyCommand } from './providerKeyCommand.js'
 import { credentialFingerprint } from '../sign-in/account-ledger/credentialIdentity.js'
 import { activeWalletEntry, anthropicCredentialAccount, walletEntries, type WalletEntry } from '../wallet/wallet.js'
 import { accountIdentityShown, familyAccountWord } from '../wallet/identityWords.js'
@@ -265,8 +267,17 @@ export function providerFamilyPresences(
   })
 }
 
-export function anyProviderCredentialed(): boolean {
-  return providerFamilyPresences().some(family => family.credentialed)
+export function signedInPresences(providers: ProviderSnapshot['providers'] = buildProviderSnapshot().providers): ProviderFamilyPresence[] {
+  const env = hostEnv()
+  return providerFamilyPresences(providers).filter(presence => presence.credentialed && (!keyInSharedVariable(presence.id, env) || userWordStands(presence.id)))
+}
+
+function userWordStands(family: string): boolean {
+  return readSignInRecord(family)?.kind === 'operator-switch' || configuredProviderKeyCommand(family) !== undefined || familyHoldsStoredKey(family)
+}
+
+export function anyProviderSignedIn(): boolean {
+  return signedInPresences().length > 0
 }
 
 export interface ModelSessionSpend {
@@ -1150,7 +1161,7 @@ function deriveUsageForProvider(
   if (provider === 'deepseek' || provider === 'openai-compat') return deepseekUsageView(provider, spend, reads)
 
   if (provider === 'unrecognised') {
-    const signedIn = (reads?.anySignedIn ?? anyProviderCredentialed)()
+    const signedIn = (reads?.anySignedIn ?? anyProviderSignedIn)()
     return {
       provider,
       sourceKind: 'none',
