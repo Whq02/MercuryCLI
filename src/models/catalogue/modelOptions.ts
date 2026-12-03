@@ -27,13 +27,13 @@ import {
   HUGGINGFACE_MODEL_GROUP,
   getHuggingfaceModelOptions,
 } from '../roads/huggingface/huggingfaceCatalogue.js'
-import { LOCAL_MODEL_GROUP, getLocalModelOptions } from '../roads/local/localCatalogue.js'
+import { LOCAL_MODEL_GROUP, getLocalModelOptions, isLocalModelId } from '../roads/local/localCatalogue.js'
 import { kickMoonshotCatalogue } from '../roads/moonshot/moonshotCatalogue.js'
 import { kickDeepseekCatalogue } from '../roads/deepseek/deepseekCatalogue.js'
 import { getContextWindowForModel } from '../facts/capabilities.js'
 import { operatorModelFacts } from './modelOverrides.js'
 import { isProviderDisabled } from '../roads/disabledProviders.js'
-import { declaredRouteOf } from '../roads/routeLaw.js'
+import { declaredRouteOf, isCompatModelId } from '../roads/routeLaw.js'
 import {
   getBestModel,
   getMarketingNameForModel,
@@ -43,6 +43,7 @@ import {
   renderModelName,
 } from './engineModel.js'
 import { getPinnedModelIds } from '../facts/pinnedModelIds.js'
+import { deriveLiveModelName, providerDisplayNameFromOption } from '../facts/liveModelName.js'
 import { CANONICAL_ID_TO_KEY, DECLARED_GENERATION_STEMS, familyDefaultsModel, mirrorTwinOf, parseFirstPartyGeneration, previousGenerationKeys } from '../facts/builtInModelTable.js'
 import { isModelAllowed } from './modelAllowlist.js'
 import { isClaudeAISubscriber, isMaxSubscriber, isCrewPremiumSubscriber } from '../sign-in/credentials/auth.js'
@@ -383,6 +384,14 @@ export function isProviderActionRow(value: string): boolean {
     /^__mercury_[a-z0-9-]+_connect__$/.test(value) ||
     isCatalogueDoorRow(value)
   )
+}
+
+export function namedByTheUser(id: string): boolean {
+  return isLocalModelId(id) || isCompatModelId(id)
+}
+
+export function optionNameOf(opt: ModelOption): string {
+  return namedByTheUser(opt.value) ? opt.label : deriveLiveModelName(opt.value, providerDisplayNameFromOption(opt))
 }
 
 function providerOfModelOption(opt: ModelOption): string | undefined {

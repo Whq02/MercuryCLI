@@ -1,7 +1,7 @@
 import { MERCURY_VERSION } from '../../../platform/product/product.js'
 import { stampLocal } from '../../../sessions/mneme/entryPage.js'
 import { BARE_FAMILY_WORDS, bareFamilyWordOfRoute, type BareFamilyWordRow } from '../../../models/catalogue/bareFamilyWords.js'
-import { getModelOptions, isProviderActionRow, stripContext1m, type ModelOption } from '../../../models/catalogue/modelOptions.js'
+import { getModelOptions, isProviderActionRow, optionNameOf, stripContext1m, type ModelOption } from '../../../models/catalogue/modelOptions.js'
 import { getContextWindowForModel, modelSupportsEffort } from '../../../models/facts/capabilities.js'
 import { operatorModelFacts } from '../../../models/catalogue/modelOverrides.js'
 import { liveCount } from '../../../models/facts/modelPickerGroups.js'
@@ -221,7 +221,7 @@ function rowOf(option: ModelOption, current: string | undefined, familyWordHeads
   const contextWindow = operatorModelFacts(bare)?.contextWindow !== undefined ? getContextWindowForModel(bare) : option.statedContextWindow
   return {
     id,
-    displayName: option.label,
+    displayName: optionNameOf(option),
     ...(current !== undefined && (normalizeModelStringForAPI(current) === bare || current === id) ? { current: true } : {}),
     ...(familyWord !== undefined ? { familyWord } : {}),
     ...(contextWindow !== undefined ? { contextWindow } : {}),
