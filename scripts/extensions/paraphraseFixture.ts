@@ -36,6 +36,7 @@ function widgetHtml(opts: {
   recaptcha?: 'badge' | 'challenge'
   beacon?: boolean
   analytics?: boolean
+  noticeAfterText?: string
 }): string {
   const includeWidget = opts.includeWidget ?? true
   const includeFluency = opts.includeFluency ?? true
@@ -83,6 +84,7 @@ function widgetHtml(opts: {
             <button id="submit-btn" type="button" data-testid="pphr/input_footer/paraphrase_button">Paraphrase</button>
             <div id="alert-box" role="alert" hidden></div>
             ${includeOutput ? '<div id="paraphraser-output-box"></div><div id="output-status"></div>' : ''}
+            ${opts.noticeAfterText === undefined ? '' : `<div>${'Paraphrasing tips for clearer prose. '.repeat(120)}</div><div>${opts.noticeAfterText}</div>`}
           </main>
         \`;
         let currentMode = 'standard';
@@ -315,6 +317,11 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
     if (req.method === 'GET' && url.pathname === '/paraphrase-steady') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
       res.end(widgetHtml({ apiPath: '/api/paraphrase-steady', wordLimit }))
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/refused-behind-text') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(widgetHtml({ wordLimit, delayMs: 0, noticeAfterText: 'Too many requests. Try again in a minute.' }))
       return
     }
     if (req.method === 'GET' && url.pathname === '/refusal-in-box') {

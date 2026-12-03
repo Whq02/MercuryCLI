@@ -14,6 +14,7 @@ const { setCwdState, setOriginalCwd, setProjectRoot } = await import('../../src/
 const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
 const { setBrowserLaunchDriverForProof } = await import('../../src/integrations/browser/browserSession.ts')
 const { createParaphraseTools } = await import('../../src/integrations/extensions/bundled/paraphrase/tools.ts')
+const { readWidget } = await import('../../src/integrations/extensions/bundled/paraphrase/runtime/widget.ts')
 const { bundledMetadata } = await import('../../src/integrations/extensions/bundled/content.generated.ts')
 setCwdState(proofHome)
 setOriginalCwd(proofHome)
@@ -30,43 +31,37 @@ const seenOf = new Map<HTTPRequest, Seen>()
 const timeline: Array<Record<string, unknown>> = []
 let finished = false
 
-const READ = (): Record<string, unknown> => {
+const FRAMES = (): Array<Record<string, unknown>> => {
   const root = document.querySelector('paraphraser-embed')?.shadowRoot ?? null
-  const input = (root?.querySelector('#paraphraser-input-box') ?? root?.querySelector('[contenteditable="true"]') ?? null) as HTMLElement | null
-  const output = (root?.querySelector('#paraphraser-output-box') ?? null) as HTMLElement | null
-  const submit = (root?.querySelector('[data-testid="pphr/input_footer/paraphrase_button"]') ??
-    Array.from(root?.querySelectorAll('button') ?? []).find(btn => /^(paraphrase|rephrase)$/i.test((btn.textContent ?? '').trim())) ??
-    null) as HTMLButtonElement | null
-  const words = (text: string): number => (text.trim() === '' ? 0 : text.trim().split(/\s+/).length)
-  let notices = ''
-  if (root !== null) {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) if (![input, output].some(box => box?.contains(node))) notices += `${node.textContent ?? ''} `
-  }
-  const frames = [document, ...(root === null ? [] : [root])].flatMap(scope => Array.from(scope.querySelectorAll('iframe'))).map(frame => {
+  return [document, ...(root === null ? [] : [root])].flatMap(scope => Array.from(scope.querySelectorAll('iframe'))).map(frame => {
     const box = frame.getBoundingClientRect()
     const style = getComputedStyle(frame)
     return { src: `${frame.src.replace(/[?#].*$/, '')}${/[?&]size=[a-z]+/.exec(frame.src)?.[0] ?? ''}`, w: Math.round(box.width), h: Math.round(box.height), x: Math.round(box.left), y: Math.round(box.top), visibility: style.visibility, opacity: style.opacity }
   })
-  const outputText = (output?.innerText ?? '').trim()
+}
+const words = (text: string | null): number => (text === null || text.trim() === '' ? 0 : text.trim().split(/\s+/).length)
+
+async function read(page: Page): Promise<Record<string, unknown> | null> {
+  const widget = await readWidget(page).catch(() => null)
+  if (widget === null) return null
   return {
-    url: location.href.replace(/[?#].*$/, ''),
-    widget: root !== null,
-    fluency: root?.querySelector('[data-testid="pphr/header/modes/fluency"]')?.getAttribute('aria-selected') ?? null,
-    inputWords: words(input?.innerText ?? ''),
-    outputWords: words(outputText),
-    outputHead: outputText.slice(0, 70),
-    submit: submit === null ? null : `${(submit.textContent ?? '').trim()}${submit.disabled ? ' (disabled)' : ''}`,
-    alerts: Array.from(root?.querySelectorAll('[role="alert"]') ?? []).filter(el => !(el as HTMLElement).hidden && (el.textContent ?? '').trim() !== '').map(el => (el.textContent ?? '').trim()),
-    notices: notices.replace(/\s+/g, ' ').trim().slice(0, 400),
-    frames,
+    url: page.url().replace(/[?#].*$/, ''),
+    widget: widget.present,
+    fluency: widget.fluency,
+    inputWords: words(widget.input),
+    outputWords: words(widget.output),
+    outputHead: (widget.output ?? '').slice(0, 70),
+    submit: widget.submit === null ? null : `${widget.submit.label}${widget.submit.disabled ? ' (disabled)' : ''}`,
+    alerts: widget.alerts,
+    notices: widget.notices.replace(/\s+/g, ' ').trim().slice(0, 400),
+    frames: await page.evaluate(FRAMES).catch(() => []),
   }
 }
 
 async function sample(page: Page): Promise<void> {
   let last = ''
   while (!finished && !page.isClosed()) {
-    const state = await page.evaluate(READ).catch(() => null)
+    const state = await read(page)
     const key = JSON.stringify(state)
     if (state !== null && key !== last) {
       last = key

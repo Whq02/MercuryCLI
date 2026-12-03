@@ -634,6 +634,13 @@ try {
     check('refused (account wall) gives one plain sentence', isOneSentence(refusedWall) && /(refused|rate-limited)/i.test(refusedWall), refusedWall)
     const refusedInBox = await expectError(`${fixture.origin}/refusal-in-box`, 5000)
     check('a refusal the page writes into its output box is the refused sentence, never a rewrite', refusedInBox === refusedApi, refusedInBox === '' ? 'the refusal came back as the rewrite' : refusedInBox)
+    fixture.resetHits()
+    const refusedBehindText = await expectError(`${fixture.origin}/refused-behind-text`, 5000)
+    check(
+      "a refusal the page shows at load, past a long stretch of the widget's own text, refuses before any text is sent",
+      refusedBehindText === refusedApi && fixture.hits.length === 0,
+      JSON.stringify({ said: refusedBehindText, hits: fixture.hits.length }),
+    )
 
     const offlineMsg = await expectError(closedUrl, 5000)
     check('no connection gives one plain sentence', isOneSentence(offlineMsg) && /connection/i.test(offlineMsg), offlineMsg)

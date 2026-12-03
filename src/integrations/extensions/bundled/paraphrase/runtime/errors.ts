@@ -20,7 +20,7 @@ export const NO_BROWSER_SENTENCE =
 export const SESSION_REFUSED_SENTENCE =
   'Could not start a browser session for Scribbr; close unused browser tabs and try again.'
 
-export const REFUSAL_PATTERN_SOURCES = [
+const REFUSAL_PATTERN_SOURCES = [
   'unusual activity',
   'suspicious activity',
   'too many requests',
