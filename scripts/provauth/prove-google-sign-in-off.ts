@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect, createServer as createNetServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { createElement } from 'react'
 
 pinSourceRef()
@@ -395,6 +395,42 @@ try {
   check('with the setting on it is passed over as before', accounts.resolveGeminiAccount()?.kind === 'api-key', j(accounts.resolveGeminiAccount()))
   settingsAt({})
   delete process.env.GEMINI_API_KEY
+
+  console.log('── a resumed session whose model was a plan model continues on the neutral default, and its note is the message ──')
+  writeFileSync(AUTH_FILE, STORED_BYTES, { mode: 0o600 })
+  process.env.DEEPSEEK_API_KEY = 'fixture-deepseek-key-for-the-resume'
+  const { saveGlobalConfig } = await import('../../src/platform/config/globalConfig.ts')
+  saveGlobalConfig(config => ({ ...config, switchboardCapacity: { askedAt: Date.now(), allowed: true, recommendedSeats: 8 } }))
+  const workers = await import('../../src/daemon/concourse-workers/concourseWorkers.ts')
+  const daemonDir = mkdtempSync(join(tmpdir(), 'google-sign-in-off-daemon-'))
+  const resumedId = '00000000-0000-4000-8000-00000000a1a1'
+  const resumedRecord = { schema: 1, runnerId: 'concourse-plan', sessionId: resumedId, workspaceId: PROJECT, isolation: 'shared', modelKey: 'gemini-4-neon-high', spawnedAt: Date.now() - 120_000, lastLiveAt: Date.now() - 60_000, endedAt: Date.now() - 30_000, title: 'plan session' }
+  workers.updateConcourseWorkers(all => void (all['concourse-plan'] = resumedRecord as never), daemonDir)
+  const resumedTranscript = workers.concourseTranscriptPath(resumedRecord as never)
+  mkdirSync(dirname(resumedTranscript), { recursive: true })
+  writeFileSync(resumedTranscript, '')
+  const roster = { has: () => ({ present: false, alive: false, ready: false }), list: () => [], registerLongLived: () => ({ ok: true, pid: process.pid }), control: () => true, kill: () => true }
+  const resumeStart = hits.length
+  const resumed = await workers.makeConcourseAdmitHandler({ roster: () => roster as never, dir: daemonDir })({ workspaceDir: PROJECT, resumeSessionId: resumedId })
+  const { googleSignInOffWords } = await import('../../src/models/roads/gemini/googleSignIn.ts')
+  const resumedNote = resumed.ok ? resumed.note ?? '' : ''
+  check('a resumed session whose model was a plan model continues on the neutral default, and its note is the message, then what the session continues on - fix the resume road in src/daemon/concourse-workers/admit.ts, which takes the words from the Gemini lane', resumed.ok && resumedNote.startsWith(`${googleSignInOffWords()} — it continues on `) && resumedNote.includes('(the neutral default); /model chooses') && !resumedNote.includes('has no credential here') && resumed.modelId !== 'gemini-4-neon-high' && hits.length === resumeStart, j(resumed))
+  const namedStart = hits.length
+  const named = await workers.makeConcourseAdmitHandler({ roster: () => roster as never, dir: daemonDir })({ workspaceDir: PROJECT, modelKey: 'gemini-4-neon-high' })
+  const namedSaid = named.ok ? '' : named.error
+  check('a launch that names a plan model while the sign-in is off is refused with the message, not a door to the switched-off sign-in - fix the named refusal in src/daemon/concourse-workers/admit.ts', !named.ok && namedSaid.includes(`model refused (no-credential:gemini) — ${googleSignInOffWords()}`) && !namedSaid.includes('the gemini family holds no credential') && hits.length === namedStart, j(named))
+  rmSync(AUTH_FILE)
+  const plainId = '00000000-0000-4000-8000-00000000b2b2'
+  const plainRecord = { ...resumedRecord, runnerId: 'concourse-plain', sessionId: plainId, title: 'plain session' }
+  workers.updateConcourseWorkers(all => void (all['concourse-plain'] = plainRecord as never), daemonDir)
+  writeFileSync(workers.concourseTranscriptPath(plainRecord as never), '')
+  const plain = await workers.makeConcourseAdmitHandler({ roster: () => roster as never, dir: daemonDir })({ workspaceDir: PROJECT, resumeSessionId: plainId })
+  check('with no sign-in held, the same resume keeps the note it gave in 1.1.2', plain.ok && (plain.note ?? '').startsWith('the session\'s model gemini-4-neon-high has no credential here — it continues on'), j(plain))
+  const plainNamed = await workers.makeConcourseAdmitHandler({ roster: () => roster as never, dir: daemonDir })({ workspaceDir: PROJECT, modelKey: 'gemini-4-neon-high' })
+  check('…and the named launch keeps its 1.1.2 words', !plainNamed.ok && plainNamed.error.includes('the gemini family holds no credential on this account'), j(plainNamed))
+  writeFileSync(AUTH_FILE, STORED_BYTES, { mode: 0o600 })
+  delete process.env.DEEPSEEK_API_KEY
+  rmSync(daemonDir, { recursive: true, force: true })
 } finally {
   check('the tripwire: no request went to a Google host', tripped.length === 0, tripped.join(' | '))
   googleServer.stop(true)

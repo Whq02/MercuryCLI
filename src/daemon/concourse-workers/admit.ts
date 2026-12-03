@@ -21,7 +21,7 @@ import { partiallySanitizeUnicode } from '../../platform/text/unicodeSanitizatio
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { resolveEffectiveSettingsSnapshot } from '../../platform/substrate/startupMenu.js'
 import { seatInitialPermissionMode } from './spec.js'
-import { resumeModelKeyOf, localModelNotServedNote } from './admitModel.js'
+import { resumeModelKeyOf, localModelNotServedNote, laneOffNote } from './admitModel.js'
 import { rewarmAfterFirstLine, warmSeatAnswer } from './admitWarm.js'
 import { coldRunnerIdOf, coldSpecOf, coldSeatAnswer } from './admitCold.js'
 import { randomUUID } from '../../platform/primitives/crypto.js'
@@ -171,10 +171,8 @@ export function makeConcourseAdmitHandler(
       const unnamed = await validateWorkerModelChoice(undefined, 'session')
       if (unnamed.ok) {
         admission = unnamed
-        retainedNote =
-          unnamed.keyless === true
-            ? `the session's model ${retainedModelKey} has no credential here — the first model send picks the neutral default; /model chooses`
-            : `the session's model ${retainedModelKey} has no credential here — it continues on ${unnamed.entry.displayName} (the neutral default); /model chooses`
+        const continues = unnamed.keyless === true ? 'the first model send picks the neutral default; /model chooses' : `it continues on ${unnamed.entry.displayName} (the neutral default); /model chooses`
+        retainedNote = `${(await laneOffNote(validated.reason)) ?? `the session's model ${retainedModelKey} has no credential here`} — ${continues}`
       }
     }
     const named = req.modelKey ?? retainedModelKey
@@ -186,7 +184,9 @@ export function makeConcourseAdmitHandler(
     }
     if (!admission.ok) {
       const read = admission.reason.startsWith('no-credential:') ? ` — ${describeSignInRead(admission.reason.slice('no-credential:'.length))}` : ''
-      const error = `model refused (${admission.reason})${admission.action !== undefined ? ` · ${admission.action}` : ''}${admission.detail !== undefined ? ` — ${admission.detail}` : ''}${read} (got ${JSON.stringify(req.modelKey ?? retainedModelKey ?? '(unset → registry default)')}${retainedModelKey !== undefined && req.modelKey === undefined ? ' — the model this session ran on; --model picks another' : ''})`
+      const laneOff = await laneOffNote(admission.reason)
+      const said = laneOff !== undefined ? ` — ${laneOff}` : `${admission.action !== undefined ? ` · ${admission.action}` : ''}${admission.detail !== undefined ? ` — ${admission.detail}` : ''}`
+      const error = `model refused (${admission.reason})${said}${read} (got ${JSON.stringify(req.modelKey ?? retainedModelKey ?? '(unset → registry default)')}${retainedModelKey !== undefined && req.modelKey === undefined ? ' — the model this session ran on; --model picks another' : ''})`
       console.error(`[daemon] admission refused: ${error}`)
       return { ok: false, code: 'invalid-request', error }
     }

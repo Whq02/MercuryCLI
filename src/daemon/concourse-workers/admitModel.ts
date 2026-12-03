@@ -57,6 +57,13 @@ export function resumeModelKeyOf(sessionId: string, workspaceDir: string, dir?: 
   return retained
 }
 
+export async function laneOffNote(refusal: string): Promise<string | undefined> {
+  if (refusal !== 'no-credential:gemini') return undefined
+  const { getGeminiAvailability } = await import('../../models/roads/gemini/geminiCatalogue.js')
+  const gemini = getGeminiAvailability()
+  return gemini.state === 'disabled' && gemini.why === 'sign-in-off' ? gemini.reason : undefined
+}
+
 export function localModelNotServedNote(id: string): string {
   const wire = localWireId(id).toLowerCase()
   const servedHere = rememberedTensorFoldRepos().some(repo => tensorFoldShortName(repo).toLowerCase() === wire)
