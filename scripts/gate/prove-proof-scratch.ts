@@ -104,12 +104,17 @@ if (process.env.MERCURY_TMPDIR) { const p = path.join(process.env.MERCURY_TMPDIR
 Object.defineProperty(process, 'platform', { value: 'win32' });
 require(${JSON.stringify(join(root, 'scripts/lib/proofScratch.cjs'))}).installProofScratch();
 const made = process.env.MERCURY_TMPDIR || '';
-if (process.argv[3] !== 'empty' && made !== '') fs.mkdirSync(path.join(made, 'mercury', 'session'), { recursive: true });
+if (!['empty', 'from-root'].includes(process.argv[3]) && made !== '') fs.mkdirSync(path.join(made, 'mercury', 'session'), { recursive: true });
+if (process.argv[3] === 'from-root') {
+  process.chdir(made);
+  process.on('exit', () => fs.writeFileSync(process.argv[2], JSON.stringify({ productTmp: made, tmp: process.env.TEMP || '', stood: fs.existsSync(made), names: [process.env.TMPDIR, process.env.TEMP, process.env.TMP] })));
+  process.exit(1);
+}
 fs.writeFileSync(process.argv[2], JSON.stringify({ productTmp: made, tmp: process.env.TEMP || '', stood: made !== '' && fs.existsSync(made) }));
 process.exit(process.argv[3] === 'red' ? 1 : 0);
 `)
     const { MERCURY_TMPDIR: _productTmp, MERCURY_SUITE_OF_ONE: _owner, ...plain } = bareEnv
-    type Stood = { productTmp: string; tmp: string; stood: boolean }
+    type Stood = { productTmp: string; tmp: string; stood: boolean; names?: Array<string | null> }
     const asWin32 = (runtime: string, name: string, mode: string, extra: Record<string, string> = {}): { code: number | null; facts: Stood | undefined; said: string } => {
       const receipt = join(dir, `${basename(runtime)}-${name}.json`)
       const run = spawnSync(runtime, [standIn, receipt, mode], { cwd: dir, env: { ...plain, TMPDIR: dir, TEMP: dir, TMP: dir, ...extra }, encoding: 'utf8' })
@@ -123,6 +128,8 @@ process.exit(process.argv[3] === 'red' ? 1 : 0);
       check(`${label}: that root goes with what the product wrote into it when the proof ends green`, green.facts !== undefined && green.facts.productTmp !== '' && !existsSync(green.facts.productTmp), `${green.facts?.productTmp}`)
       const red = asWin32(runtime, 'red', 'red')
       check(`${label}: it stays for reading when the proof ends red`, red.code === 1 && red.facts !== undefined && inTempDir(red.facts.productTmp) && existsSync(join(red.facts.productTmp, 'mercury', 'session')), `rc=${red.code} ${JSON.stringify(red.facts)}`)
+      const fromRoot = asWin32(runtime, 'from-root', 'from-root')
+      check(`${label}: a red end with nothing left to read, standing in the run root, leaves no root behind and hands TMPDIR, TEMP and TMP back to the caller's values`, fromRoot.code === 1 && fromRoot.facts !== undefined && inTempDir(fromRoot.facts.productTmp) && !fromRoot.facts.stood && JSON.stringify(fromRoot.facts.names) === JSON.stringify([dir, dir, dir]), `rc=${fromRoot.code} ${JSON.stringify(fromRoot.facts)}`)
       for (const name of readdirSync(dir).filter(name => name.startsWith('mercury-proof-run.'))) rmSync(join(dir, name), { recursive: true, force: true })
       const given = join(dir, `given-${basename(runtime)}`)
       const kept = asWin32(runtime, 'given', 'empty', { MERCURY_TMPDIR: given })

@@ -55,8 +55,7 @@ function runRootBase(inherited, ownHome) {
   }
   return ''
 }
-function sweepOwnRoot(outside) {
-  for (const name of ['TMPDIR', 'TEMP', 'TMP']) if (process.env[name] === ownRoot) process.env[name] = outside
+function sweepOwnRoot() {
   const held = [...kept].filter(folder => folder === ownRoot || folder.startsWith(ownRoot + path.sep))
   if (held.length === 0) return removeScratchFolder(ownRoot)
   for (const name of fs.readdirSync(ownRoot)) {
@@ -190,6 +189,7 @@ function installProofScratch(options = {}) {
   }
   process.on('exit', code => {
     if (guest) return
+    if (ownRoot) for (const name of ['TMPDIR', 'TEMP', 'TMP']) if (process.env[name] === ownRoot) process.env[name] = outside
     if ((code !== 0 && !stopped) || keepAsked()) {
       if (ownRoot && !kept.has(ownRoot) && holdsNothingToRead()) {
         try { reapDaemonFoldersSync([ownRoot]) } catch {}
@@ -205,7 +205,7 @@ function installProofScratch(options = {}) {
       }
     }
     if (!ownRoot) return
-    try { sweepOwnRoot(outside) } catch (error) {
+    try { sweepOwnRoot() } catch (error) {
       process.stderr.write(`proof scratch left behind: ${ownRoot}: ${error.message}\n`)
     }
   })
