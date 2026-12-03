@@ -109,7 +109,7 @@ for (const [columns, tall] of [[140, 44], [100, 30]] as const) {
   check(`${columns} wide: a row whose file is not there says not downloaded`, /not downloaded/.test(lineOf(lines, smallest.label)), lineOf(lines, smallest.label))
   check(`${columns} wide: a file found in the Bank and not yet checked says so`, /in the Bank/.test(lineOf(lines, q6.label)), lineOf(lines, q6.label))
   check(`${columns} wide: the best fit is marked on Q8_0 and nowhere else`, /best fit/.test(lineOf(lines, q8.label)) && text.split('best fit').length === 2, lineOf(lines, q8.label))
-  check(`${columns} wide: its first line names its subject: Copyedit rewrites on this machine and sends the text nowhere`, text.includes('Copyedit rewrites your text on this machine and sends it nowhere.') && !/Scribbr/.test(text), text.slice(0, 500))
+  check(`${columns} wide: its first line names its subject: Copyedit rewrites your text on this machine`, text.includes('Copyedit rewrites your text on this machine.') && !/Scribbr/.test(text), text.slice(0, 500))
   check(`${columns} wide: a machine with room and a GPU is told nothing of /paraphrase`, !/paraphrase/.test(text) && !/slow/.test(text) && !/close other apps/.test(text), text.slice(0, 500))
   check(`${columns} wide: every row says the memory it needs`, local.every(row => /needs \d+(\.\d)? GiB/.test(lineOf(lines, row.label))), text)
   check(`${columns} wide: a row turns Copyedit off`, /Off/.test(text) && /turn Copyedit off/i.test(text), text.slice(-500))
