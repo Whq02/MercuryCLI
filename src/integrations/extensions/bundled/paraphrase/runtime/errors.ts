@@ -1,5 +1,5 @@
 import { errorMessage } from '../../../../../platform/errors/errors.js'
-import { passedOver } from '../../../../../platform/errors/passedOver.js'
+import { lettersAndDigits } from './split.js'
 
 export const NO_CONNECTION_SENTENCE =
   'Could not reach scribbr.co.uk; check your internet connection and try again.'
@@ -48,24 +48,14 @@ export function matchesRefusal(text: string): boolean {
   return REFUSAL_PATTERNS.some(pattern => pattern.test(text))
 }
 
-export function isConnectionError(error: unknown): boolean {
-  return CONNECTION_ERROR_PATTERN.test(errorMessage(error))
+export function readsAsRefusal(output: string, part: string): boolean {
+  if (!matchesRefusal(output)) return false
+  const wordsOf = (text: string): Set<string> => new Set(lettersAndDigits(text).split(' ').filter(word => word.length > 2))
+  const kept = wordsOf(output)
+  const own = [...wordsOf(part)]
+  return own.filter(word => kept.has(word)).length * 5 <= own.length
 }
 
-export function isWidgetHost(responseUrl: string, targetOrigin: string): boolean {
-  if (responseUrl.startsWith(targetOrigin)) return true
-  try {
-    const host = new URL(responseUrl).hostname.toLowerCase()
-    return (
-      host === 'scribbr.co.uk' ||
-      host.endsWith('.scribbr.co.uk') ||
-      host === 'scribbr.com' ||
-      host.endsWith('.scribbr.com') ||
-      host === 'quillbot.com' ||
-      host.endsWith('.quillbot.com')
-    )
-  } catch (error) {
-    passedOver(error)
-    return false
-  }
+export function isConnectionError(error: unknown): boolean {
+  return CONNECTION_ERROR_PATTERN.test(errorMessage(error))
 }

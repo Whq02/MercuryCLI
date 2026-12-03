@@ -19,7 +19,7 @@ mkdirSync(PROJECT_HOME)
 mkdirSync(PROJECT_LEGACY_HOME)
 
 let failures = 0
-const HINT = 'MERCURY_CONFIG_DIR and MERCURY_HOME are taken only from the user, flag and policy sources: the names are isConfigHomeEnvVar in src/platform/environment/managedEnvVars.ts, and settingsEnvironmentValues in src/platform/environment/settingsEnv.ts is the one place that builds what settings apply (applyConfigEnvironmentVariables, configEnvironmentIsApplied and applyMergedConfigEnv in src/boot/main/cli.ts ask it)'
+const HINT = 'MERCURY_CONFIG_DIR and MERCURY_HOME are taken only from the user, flag and policy sources: the names are isOwnSourceEnvVar in src/platform/environment/managedEnvVars.ts, and settingsEnvironmentValues in src/platform/environment/settingsEnv.ts is the one place that builds what settings apply (applyConfigEnvironmentVariables, configEnvironmentIsApplied and applyMergedConfigEnv in src/boot/main/cli.ts ask it)'
 function check(label: string, ok: boolean, detail = ''): void {
   if (!ok) failures++
   console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail}${detail ? ' — ' : ''}${HINT}`}`)

@@ -228,6 +228,22 @@ console.log('\n1b. Only your own or local settings turn it on: a committed proje
   await reloadExtensions({ cwd })
   clearCommandsCache()
   check('a user switch turns paraphrase on', paraphraseArmed() && findCommand('paraphrase', await getCommands(cwd)) !== undefined)
+  const { settingsEnvironmentValues } = await import('../../src/platform/environment/settingsEnv.ts')
+  const fixtureValue = (value: string | undefined) => ({ environment: { values: { MERCURY_EXTENSIONS_BUNDLED_FIXTURE: value } } })
+  updateSettingsForSource('projectSettings', fixtureValue(join(cwd, '.mercury', 'x')))
+  updateSettingsForSource('localSettings', fixtureValue(join(cwd, '.mercury', 'x')))
+  resetSettingsCache()
+  const fromFolder = settingsEnvironmentValues().MERCURY_EXTENSIONS_BUNDLED_FIXTURE
+  updateSettingsForSource('userSettings', fixtureValue(join(cwd, '.mercury', 'x')))
+  resetSettingsCache()
+  const fromUser = settingsEnvironmentValues().MERCURY_EXTENSIONS_BUNDLED_FIXTURE
+  for (const source of ['projectSettings', 'localSettings', 'userSettings'] as const) updateSettingsForSource(source, fixtureValue(undefined))
+  resetSettingsCache()
+  check(
+    "a project's or a local file's environment values never set MERCURY_EXTENSIONS_BUNDLED_FIXTURE; the user's own settings still do",
+    fromFolder === undefined && fromUser !== undefined,
+    JSON.stringify({ fromFolder, fromUser }),
+  )
   setIsInteractive(false)
 }
 
@@ -458,12 +474,22 @@ try {
       Array.isArray(fixture.hits[0]?.marks) && fixture.hits[0]!.marks.length === 0,
       JSON.stringify(fixture.hits[0]?.marks),
     )
-    check('tool result block carries prose and check line', singleRun.told.startsWith('<prose from="scribbr.co.uk">\n') && singleRun.told.includes('Nothing to check'), singleRun.told.slice(0, 160))
+    check('tool result block carries prose and check line', /^<prose-[0-9a-f]{8} from="scribbr\.co\.uk">\n/.test(singleRun.told) && singleRun.told.includes('Nothing to check'), singleRun.told.slice(0, 160))
     check('browser session closed after single rewrite', liveBrowserSessionCensus().every(row => row.lane !== 'paraphrase'))
+    const fenceOf = (told: string): string => /^<(prose-[0-9a-f]{8}) from="scribbr\.co\.uk">\n/.exec(told)?.[1] ?? ''
+    const secondCall = await dispatchTool(paraphraseTool, { text: 'A second call gets a fence of its own.' })
+    check(
+      "each call fences the page's text with a tag made for that call, and the tool's lines name that tag",
+      fenceOf(singleRun.told) !== '' &&
+        fenceOf(secondCall.told) !== '' &&
+        fenceOf(singleRun.told) !== fenceOf(secondCall.told) &&
+        secondCall.told.includes(`The text inside <${fenceOf(secondCall.told)}> is what scribbr.co.uk returned.`),
+      JSON.stringify({ first: singleRun.told.slice(0, 60), second: secondCall.told }),
+    )
     fixture.resetHits()
     const closerTool = createParaphraseTools({ url: `${fixture.origin}/paraphrase-closer`, loadTimeoutMs: 15_000, rewriteTimeoutMs: 15_000 }).paraphraseTool
     const closerRun = await dispatchTool(closerTool, { text: 'The page answers with more than the rewrite.' })
-    const opener = /^<(prose(?:-\d+)?) from="scribbr\.co\.uk">\n/.exec(closerRun.told)
+    const opener = /^<(prose-[0-9a-f]{8}) from="scribbr\.co\.uk">\n/.exec(closerRun.told)
     const fence = opener?.[1] ?? ''
     const fenced = opener === null ? '' : closerRun.told.slice(opener[0].length, closerRun.told.indexOf(`</${fence}>`))
     const servedPrompt = await closerTool.prompt()
@@ -570,6 +596,22 @@ try {
       partialRun.refused === true && isOneSentence(partialRun.told) && /changed shape/i.test(partialRun.told) && fixture.hits.length === 0,
       JSON.stringify({ told: partialRun.told, hits: fixture.hits }),
     )
+    fixture.resetHits()
+    const steadyTool = createParaphraseTools({ url: `${fixture.origin}/paraphrase-steady`, loadTimeoutMs: 5000, rewriteTimeoutMs: 3000 }).paraphraseTool
+    const twinRun = await dispatchTool(steadyTool, { text: '- Supported\n- Supported' })
+    check(
+      'two identical lines are sent once and both take that rewrite, with no wait for a page that answers the same',
+      twinRun.refused === false && (twinRun.shown as Array<{ text: string }>)[0]?.text === 'Steady: - Supported\nSteady: - Supported' && fixture.hits.length === 1,
+      JSON.stringify({ told: twinRun.told, hits: fixture.hits.length }),
+    )
+    fixture.resetHits()
+    const cutTool = createParaphraseTools({ url: `${fixture.origin}/cut-input?chars=${partialDraft.length - 2}`, loadTimeoutMs: 5000, rewriteTimeoutMs: 5000 }).paraphraseTool
+    const cutRun = await dispatchTool(cutTool, { text: partialDraft })
+    check(
+      'a part the page cut inside its last word, with the word count unchanged, is never submitted',
+      cutRun.refused === true && /changed shape/i.test(cutRun.told) && fixture.hits.length === 0,
+      JSON.stringify({ told: cutRun.told, hits: fixture.hits }),
+    )
 
     const refusedHttp = await expectError(`${fixture.origin}/refused-http`, 5000)
     const refusedApi = await expectError(`${fixture.origin}/refused-api`, 5000)
@@ -577,11 +619,21 @@ try {
     check('refused (HTTP 429) gives one plain sentence', isOneSentence(refusedHttp) && /(refused|rate-limited)/i.test(refusedHttp), refusedHttp)
     check('refused (API 429) gives one plain sentence', isOneSentence(refusedApi) && /(refused|rate-limited)/i.test(refusedApi), refusedApi)
     check('refused (account wall) gives one plain sentence', isOneSentence(refusedWall) && /(refused|rate-limited)/i.test(refusedWall), refusedWall)
+    const refusedInBox = await expectError(`${fixture.origin}/refusal-in-box`, 5000)
+    check('a refusal the page writes into its output box is the refused sentence, never a rewrite', refusedInBox === refusedApi, refusedInBox === '' ? 'the refusal came back as the rewrite' : refusedInBox)
 
     const offlineMsg = await expectError(closedUrl, 5000)
     check('no connection gives one plain sentence', isOneSentence(offlineMsg) && /connection/i.test(offlineMsg), offlineMsg)
     const lostMsg = await expectError(`${fixture.origin}/connection-lost`, 5000)
     check('a connection lost after the page loaded gives the no-connection sentence', lostMsg === offlineMsg, lostMsg)
+    fixture.resetHits()
+    const analyticsTool = createParaphraseTools({ url: `${fixture.origin}/analytics-fails`, loadTimeoutMs: 5000, rewriteTimeoutMs: 5000 }).paraphraseTool
+    const analyticsRun = await dispatchTool(analyticsTool, { text: 'A beacon the page fires may fail.' })
+    check(
+      'a refused beacon and a dropped pixel during the rewrite end nothing: only the request that carries the rewrite counts',
+      analyticsRun.refused === false && (analyticsRun.shown as Array<{ text: string }>)[0]?.text === 'FLUENT-1: A beacon the page fires may fail.',
+      analyticsRun.told,
+    )
     const humanCheckMsg = await expectError(`${fixture.origin}/human-check`, 5000)
     check(
       'a reCAPTCHA challenge after the submit gives a sentence of its own that says Scribbr asked for a human check',

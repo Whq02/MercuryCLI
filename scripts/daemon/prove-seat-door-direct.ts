@@ -262,7 +262,7 @@ section('§4 rows once, verbs landed through session/applied, deliveries as rows
   const rich = await dispatch.buildConcoursePromptRow('', { content: [{ type: 'text', text: 'see:' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }] })
   check("rich content rides as the row's blocks (text, image with its bytes)", rich.type === 'prompt' && j(rich.content) === j([{ type: 'text', text: 'see:' }, { type: 'image', media_type: 'image/png', data: 'AAAA' }]), j(rich))
 
-  const told = seatModule.relayCredentialChange({ door: roster.door, liveWorkerFacts: () => [{ short: RUNNER, kind: 'long-lived' }, { short: 'one-shot', kind: 'one-shot' }] })
+  const told = seatModule.relayToLongLivedRunners({ door: roster.door, liveWorkerFacts: () => [{ short: RUNNER, kind: 'long-lived' }, { short: 'one-shot', kind: 'one-shot' }] }, 'credentials/changed')
   await tick()
   check('the credential poke is the credentials/changed notification to every long-lived seat', j(told) === j([RUNNER]) && stand.notifications.some(n => n.method === 'credentials/changed'), j(stand.notifications))
   const stoppedId = '67b4f070-0a93-4072-b165-36dd8ed1520b'

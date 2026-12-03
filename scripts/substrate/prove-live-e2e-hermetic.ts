@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
@@ -8,6 +8,30 @@ function check(label: string, ok: boolean, detail = ''): void {
 }
 
 const SCRIPTS = join(import.meta.dir, '..')
+const HOME_DOORS = [join(SCRIPTS, 'lib', 'hermetic.ts'), join(SCRIPTS, 'lib', 'builtProduct.ts')]
+const IMPORTED = /\bimport\s+(?!type\s)(?:[\w*{}\s,]+?\s+from\s+)?['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)/g
+const NOT_PINNED = 'pins neither a config home nor scenario() — it would write the REAL operator home'
+
+function importsAHomeDoor(file: string, body: string): boolean {
+  for (const match of body.matchAll(IMPORTED)) {
+    const specifier = match[1] ?? match[2] ?? ''
+    if (specifier.startsWith('.') && HOME_DOORS.includes(resolve(dirname(file), specifier))) return true
+  }
+  return false
+}
+
+function isHermetic(file: string, body: string): boolean {
+  return body.includes('MERCURY_HOME') || body.includes('MERCURY_CONFIG_DIR') || body.includes('renderScenarios') || importsAHomeDoor(file, body)
+}
+
+const planted = join(SCRIPTS, 'planted', 'live-planted.ts')
+for (const door of HOME_DOORS) {
+  const name = door.slice(SCRIPTS.length + 1)
+  check(`self-test: a driver that imports ${name} counts as pinned`, isHermetic(planted, `import { x } from '../lib/${name.slice('lib/'.length)}'\n`))
+}
+const unpinned = isHermetic(planted, `import type { Drive } from '../lib/builtProduct.ts'\nconst note = '../lib/hermetic.ts'\nexport type { Drive }\n`)
+check('self-test: a driver that only names a door or imports a type from it still fails', !unpinned, unpinned ? 'it was counted as pinned' : '')
+
 const liveScripts: string[] = []
 function walk(dir: string): void {
   for (const name of readdirSync(dir)) {
@@ -21,13 +45,8 @@ walk(SCRIPTS)
 
 check('live-E2E scripts discovered', liveScripts.length > 0, `${liveScripts.length} found`)
 for (const p of liveScripts) {
-  const body = readFileSync(p, 'utf8')
-  const hermetic =
-    body.includes('MERCURY_HOME') ||
-    body.includes('MERCURY_CONFIG_DIR') ||
-    body.includes('renderScenarios')
-  check(`hermetic home: ${p.slice(SCRIPTS.length + 1)}`, hermetic,
-    hermetic ? '' : 'pins neither a config home nor scenario() — it would write the REAL operator home')
+  const hermetic = isHermetic(p, readFileSync(p, 'utf8'))
+  check(`hermetic home: ${p.slice(SCRIPTS.length + 1)}`, hermetic, hermetic ? '' : NOT_PINNED)
 }
 
 console.log('')

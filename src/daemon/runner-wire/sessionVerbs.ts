@@ -362,6 +362,10 @@ export const SESSION_VERBS = {
   credentialsChanged: {
     runner: { name: 'credentials/changed', from: 'host', kind: 'notification', scope: 'none', deadlineMs: null, params: k => k.empty(), result: k => k.empty() },
   },
+  extensionsChanged: {
+    daemon: { op: 'extensionsChanged', bornAt: 20 },
+    runner: { name: 'extensions/changed', from: 'host', kind: 'notification', scope: 'none', deadlineMs: null, params: k => k.empty(), result: k => k.empty() },
+  },
   cancelRequest: {
     runner: { name: '$/cancel_request', from: 'both', kind: 'notification', scope: 'none', deadlineMs: null, params: k => k.z.object({ request_id: k.z.number().int().positive(), reason: k.z.string().optional() }), result: k => k.empty() },
   },

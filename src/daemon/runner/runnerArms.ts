@@ -1,6 +1,6 @@
 import { claimSession } from './claimSession.js'
 import { answerSessionFacts } from './sessionFactsArm.js'
-import { mcpAction, mcpTools, setSessionKit } from './mcpArms.js'
+import { mcpAction, mcpTools, reloadSessionExtensions, setSessionKit } from './mcpArms.js'
 import { popById, holdQueuedWordsForTurnEnd } from './messageQueueManager.js'
 import { resolvePermissionModeTransition, handleRewindSession, handleFileRestoreSession } from './controlHandlers.js'
 import type { PermissionMode as WirePermissionMode } from '../../permissions/rules/permissions.js'
@@ -165,6 +165,13 @@ export function runnerArmsOf(ports: RunnerPorts): RunnerArms {
       dropCredentialMemos()
       readOpenaiAccountAgain()
       noteCrewAccountChange()
+    },
+    [SESSION_VERBS.extensionsChanged.runner.name]: () => {
+      if (live.inFlightAbort !== null) {
+        live.extensionsReloadAtTurnEnd = true
+        return
+      }
+      void reloadSessionExtensions(ports)
     },
     [SESSION_VERBS.mcpAction.runner.name]: (params, _ref, signal) => mcpAction(params, signal, ports),
     [SESSION_VERBS.mcpTools.runner.name]: params => mcpTools(params, ports),

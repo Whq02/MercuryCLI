@@ -43,11 +43,11 @@ function reloadLine(counts: ReloadCounts): string {
 
 let reloading: Promise<ReloadResult> | null = null
 
-export async function reloadExtensions(options: { cwd?: string; onServersChanged?: () => void } = {}): Promise<ReloadResult> {
+export async function reloadExtensions(options: { cwd?: string; set?: ActiveSet; onServersChanged?: () => void } = {}): Promise<ReloadResult> {
   if (reloading) return reloading
   reloading = (async () => {
     try {
-      const set = computeActiveSet({ cwd: options.cwd })
+      const set = options.set ?? computeActiveSet({ cwd: options.cwd })
       publishActiveSet(set)
       clearExtensionCommandCaches()
       clearCommandMemoizationCaches()

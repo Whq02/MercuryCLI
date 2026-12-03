@@ -10,14 +10,16 @@ import {
   REFUSED_SENTENCE,
   abortReason,
   isConnectionError,
-  isWidgetHost,
   matchesRefusal,
+  readsAsRefusal,
 } from './errors.js'
-import { wordCount } from './split.js'
+import { lettersAndDigits } from './split.js'
+import { bundledMetadata } from '../../content.generated.js'
 
 export type ParaphraseReply = { ok: true; text: string } | { ok: false; sentence: string }
 
 const POLL_MS = 60
+const PAGE_HOSTS: readonly string[] = bundledMetadata.paraphrase?.manifest.needs?.network ?? []
 const SETTLE_MS = 150
 
 interface WidgetInspectResult {
@@ -207,7 +209,7 @@ async function fillInput(page: Page, chunk: string, signal: AbortSignal): Promis
     if (signal.aborted) throw abortReason(signal)
     if (normalizeWhitespace(await readInputText(page)) === want) return true
   }
-  return wordCount(await readInputText(page)) === wordCount(chunk)
+  return lettersAndDigits(await readInputText(page)) === lettersAndDigits(chunk)
 }
 
 async function clickSubmit(page: Page): Promise<{ before: string } | null> {
@@ -249,6 +251,17 @@ async function pollSubmission(page: Page, before: string): Promise<WatchPollResu
   }, { patterns: [...REFUSAL_PATTERN_SOURCES], before })
 }
 
+function carriesTheRewrite(request: HTTPRequest, targetOrigin: string): boolean {
+  if (request.resourceType() !== 'fetch' && request.resourceType() !== 'xhr') return false
+  if (request.url().startsWith(targetOrigin)) return true
+  try {
+    return PAGE_HOSTS.includes(new URL(request.url()).hostname.toLowerCase())
+  } catch (error) {
+    passedOver(error)
+    return false
+  }
+}
+
 export async function paraphraseChunk(
   page: Page,
   chunk: string,
@@ -269,10 +282,10 @@ export async function paraphraseChunk(
   let connectionLost = false
   const onResponse = (res: HTTPResponse): void => {
     const status = res.status()
-    if ((status === 403 || status === 429 || status >= 500) && isWidgetHost(res.url(), targetOrigin)) httpRefused = true
+    if ((status === 403 || status === 429 || status >= 500) && carriesTheRewrite(res.request(), targetOrigin)) httpRefused = true
   }
   const onFailed = (req: HTTPRequest): void => {
-    if (isWidgetHost(req.url(), targetOrigin) && isConnectionError(req.failure()?.errorText ?? '')) connectionLost = true
+    if (carriesTheRewrite(req, targetOrigin) && isConnectionError(req.failure()?.errorText ?? '')) connectionLost = true
   }
   page.on('response', onResponse)
   page.on('requestfailed', onFailed)
@@ -289,7 +302,7 @@ export async function paraphraseChunk(
       if (connectionLost) return { ok: false, sentence: NO_CONNECTION_SENTENCE }
       if (poll.refused || httpRefused) return { ok: false, sentence: REFUSED_SENTENCE }
       if (poll.missingControls) return { ok: false, sentence: CHANGED_SHAPE_SENTENCE }
-      if (poll.done) return { ok: true, text: poll.outputText }
+      if (poll.done) return readsAsRefusal(poll.outputText, chunk) ? { ok: false, sentence: REFUSED_SENTENCE } : { ok: true, text: poll.outputText }
       if (poll.missingOutput && Date.now() + 400 >= deadline) return { ok: false, sentence: CHANGED_SHAPE_SENTENCE }
       await sleep(POLL_MS, signal)
       if (signal.aborted) throw abortReason(signal)
