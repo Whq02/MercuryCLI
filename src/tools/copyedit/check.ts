@@ -111,7 +111,7 @@ export function copyeditPutBack(text: string, kept: readonly string[]): string {
   return kept.length === 0 ? text : text.replace(HELD, (whole, at: string) => kept[Number(at) - 1] ?? whole)
 }
 
-export type CopyeditFault = 'missing' | 'lowered' | 'small start' | 'dash' | 'length' | 'praise' | 'we' | 'voice' | 'script' | 'unchanged' | 'unrelated'
+export type CopyeditFault = 'missing' | 'lowered' | 'small start' | 'dash' | 'length' | 'praise' | 'we' | 'voice' | 'script' | 'unchanged' | 'unrelated' | 'placeholder'
 
 const trimToken = (token: string): string => token.replace(/^[("'\[]+/, '').replace(/[)"'\].,;:!?]+$/, '')
 const wordsIn = (text: string): string[] => text.split(/\s+/).filter(Boolean)
@@ -148,7 +148,9 @@ function exactTokens(draft: string): string[] {
   return [...tokens]
 }
 
-export function copyeditFaults(draft: string, answer: string, more: { examples?: readonly string[]; capped?: boolean } = {}): CopyeditFault[] {
+const placeholdersIn = (text: string): string => [...text.matchAll(HELD)].map(match => match[0]).sort().join(' ')
+
+export function copyeditFaults(draft: string, answer: string, more: { examples?: readonly string[]; capped?: boolean; placeholders?: { sent: string; answer: string } } = {}): CopyeditFault[] {
   const faults = new Set<CopyeditFault>()
   const folded = fold(answer)
   const lost = (token: string): void => {
@@ -176,6 +178,7 @@ export function copyeditFaults(draft: string, answer: string, more: { examples?:
   if (otherScriptCount(draft) <= 3 && otherScriptCount(answer) > 3) faults.add('script')
   if (copiedShare(draft, answer) >= UNCHANGED) faults.add('unchanged')
   if (draftKept(draft, answer) < UNRELATED) faults.add('unrelated')
+  if (more.placeholders !== undefined && placeholdersIn(more.placeholders.sent) !== placeholdersIn(more.placeholders.answer)) faults.add('placeholder')
   return [...faults]
 }
 

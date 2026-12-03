@@ -136,6 +136,8 @@ returned; a try that fails a check is never handed back. A try fails when:
   instruction written back, an example or text about something else: fewer
   than four in ten of the draft's words of three letters or more, other than
   words like "the" or "with";
+- it holds a placeholder the draft's names do not, holds one twice or lacks
+  one; names in another order are no fault;
 - with a voice, it shares a run of five words with the voice's examples that
   the draft does not have.
 
