@@ -7,6 +7,7 @@ import { streamCompatChat, type CompatFault, type CompatStreamEvent, type Compat
 import { thinkingOffWireEffort, type LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { nearestSupportedWireEffort } from '../../facts/pins/gptPins.js'
 import { sendWithCacheField } from '../cacheFieldRetry.js'
+import { createSecretRedactor } from '../../../platform/secrets/redactSecrets.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { bedrockChatCompletionsUrl, bedrockRegion, resolveBedrockApiKey } from './bedrockAccounts.js'
 import { BEDROCK_DISPLAY_PINS, bedrockDisplayPin, bedrockQualifiedId, isBedrockModelId } from '../../facts/pins/bedrockPins.js'
@@ -38,8 +39,14 @@ function bedrockRefusalOf(fault: CompatFault, headers: Headers): BedrockRefusal 
 async function* bedrockEvents(options: CompatStreamOptions, seen: { refusal?: BedrockRefusal }): AsyncGenerator<CompatStreamEvent> {
   let headers = new Headers()
   for await (const event of streamCompatChat({ ...options, onResponseHeaders: (value, status) => { headers = value; options.onResponseHeaders?.(value, status) } })) {
-    if (event.type === 'stream-fault') seen.refusal = bedrockRefusalOf(event.fault, headers)
-    yield event
+    if (event.type !== 'stream-fault') {
+      yield event
+      continue
+    }
+    const redact = createSecretRedactor(options.apiKey === undefined ? [] : [options.apiKey])
+    const fault = { ...event.fault, message: redact(event.fault.message), ...(event.fault.wireMessage === undefined ? {} : { wireMessage: redact(event.fault.wireMessage) }) }
+    seen.refusal = bedrockRefusalOf(fault, headers)
+    yield { ...event, fault }
   }
 }
 

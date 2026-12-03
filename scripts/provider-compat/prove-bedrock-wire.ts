@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod/v4'
@@ -32,6 +32,7 @@ const captures: Capture[] = []
 const documented = { baseId: 0, effortNone: 0, underLimit: 0 }
 let strays = 0
 let mode = 'text'
+let echoWords = ''
 let envelope = 'aws-header'
 const refuse = (status: number, name: string | null, message: string): Response => {
   const headers = { 'x-request-id': 'fixture-request-id' }
@@ -53,6 +54,7 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req) {
   if (body.reasoning_effort === 'none') { documented.effortNone++; return refuse(400, null, NAME_ONLY) }
   if (refusesUsageOption && 'stream_options' in body) return Response.json({ error: { message: 'Unsupported parameter: stream_options', type: 'invalid_request_error', param: 'stream_options' } }, { status: 400 })
   if (mode === 'key') return refuse(403, 'UnrecognizedClientException', NAME_ONLY)
+  if (mode === 'echo') return refuse(403, 'UnrecognizedClientException', echoWords.replace('KEY', bearer))
   if (mode === 'access') return refuse(403, 'AccessDeniedException', NAME_ONLY)
   if (mode === 'throttle') return refuse(429, 'ThrottlingException', NAME_ONLY)
   if (mode === 'region') return refuse(400, null, WRONG_ID_WORDS)
@@ -280,6 +282,24 @@ try {
   await refused('throttle', 'rate_limit', 2, ['quota', '32,000', 'set models["bedrock/global.amazon.ergo-1.0"].maxOutputTokens in settings below 32,000 (8,192 at least)', 'quota increase'])
   await refused('region', 'invalid_request', 1, [WRONG_ID_WORDS, 'eu-central-1', 'MERCURY_BEDROCK_REGION'])
   await refused('base-id', 'invalid_request', 1, [GLOBAL, US])
+  const debugLog = await import('../../src/platform/logs/debugLog.ts')
+  const { readSignInRefusal } = await import('../../src/models/roads/signInRefusal.ts')
+  debugLog.enableDebugLogging()
+  delete process.env.AWS_BEARER_TOKEN_BEDROCK
+  bearer = readStoredBedrockApiKey()!
+  const echo = async (said: string): Promise<string> => { echoWords = said; mode = 'echo'; const rows = await run(); mode = 'text'; return words(rows) }
+  const plain = await echo('fixture: the security token KEY included in the request is invalid')
+  const recorded = JSON.stringify(readSignInRefusal('bedrock') ?? null)
+  const walled = await echo('fixture: a revoked token, KEY, was included in the request')
+  const echoedKey = bearer
+  bearer = 'proof-key-bedrock-wire-fixture-not-a-real-key'
+  process.env.AWS_BEARER_TOKEN_BEDROCK = bearer
+  await debugLog.flushDebugLogs()
+  const logged = readFileSync(debugLog.getDebugLogPath(), 'utf8').split('\n').filter(line => line.includes('fixture: a revoked token')).join('\n')
+  console.log(`  ${plain}`)
+  console.log(`  refusal record: ${recorded}`)
+  console.log(`  debug log: ${logged}`)
+  check('a refusal that echoes the key reaches the error row, the refusal record and the debug log with the key replaced - fix bedrockEvents in src/models/roads/bedrock/bedrockCallModel.ts', plain.includes('fixture: the security token [redacted] included') && recorded.includes('fixture: the security token [redacted] included') && logged.includes('fixture: a revoked token, [redacted], was included') && ![plain, recorded, walled, logged].some(text => text.includes(echoedKey)))
   bearer = 'proof-key-bedrock-rotated-fixture-not-a-real-key'
   const stale = await run()
   bearer = 'proof-key-bedrock-wire-fixture-not-a-real-key'
