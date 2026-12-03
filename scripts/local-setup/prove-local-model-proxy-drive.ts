@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpServer, request as httpRequest, type Server } from 'node:http'
 import { createServer, connect } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -89,10 +89,12 @@ async function ollama(host: string): Promise<Model> {
   }
   return { kind: 'ollama', root, chats: () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(line => line.includes('/api/chat')).length : 0), close: () => child.kill() }
 }
-async function llamacpp(host: string): Promise<Model> {
+async function llamacpp(host: string): Promise<Model & { heard: string[] }> {
   const bytes = (name: string): string => readFileSync(join(FIXTURES, name), 'utf8')
   let chats = 0
+  const heard: string[] = []
   const server = createHttpServer((request, response) => {
+    heard.push(`${request.method} ${request.url}`)
     let body = ''
     request.on('data', chunk => (body += String(chunk)))
     request.on('end', () => {
@@ -113,7 +115,7 @@ async function llamacpp(host: string): Promise<Model> {
     })
   })
   const port = await listen(server, host)
-  return { kind: 'llamacpp', root: `http://${host}:${port}`, chats: () => chats, close: () => server.close() }
+  return { kind: 'llamacpp', root: `http://${host}:${port}`, chats: () => chats, heard, close: () => server.close() }
 }
 function tensorfold(): Model & { background: () => number } {
   const engine = startTensorFoldPromptFixture({ model: TENSORFOLD_MODEL, template: 'after-last-user', capabilities: { prompt_cache: true, warm_turns: false } })
@@ -160,7 +162,16 @@ const engine = tensorfold()
 const offEngine = await turn(engine, ELSEWHERE, { id: `local/${TENSORFOLD_MODEL}`, heldAfterMs: 4_000 })
 check('a proxy on another host: a turn on a TensorFold engine that ends is followed by its read-ahead, and both reach the engine direct', offEngine.direct === 1 && engine.background() >= 1, JSON.stringify({ direct: offEngine.direct, readAhead: engine.background(), answer: offEngine.answer.slice(-300) }), `the read-ahead's options are built by readAhead in src/models/roads/local/tensorfoldPrefill.ts and must carry localRoad; ${LOCAL_RULE}`)
 
-for (const each of [loopOllama, loopLlama, engine]) each.close()
+const endpoint = await llamacpp('127.0.0.1')
+writeFileSync(join(home, 'settings.json'), JSON.stringify({ compatProvider: { baseUrl: `${endpoint.root}/v1`, dialect: 'llamacpp' } }))
+const asEndpoint: More = { id: `compat/default/${MODEL}`, env: { MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_COMPAT_API_KEY: 'fixture-endpoint-key' } }
+await turn(endpoint, ELSEWHERE, asEndpoint)
+const ENDPOINT_RULE = "a configured endpoint's probes are sent by src/models/roads/openaicompat/compatProbe.ts and compatPrefill.ts, with getApiFetch and getProxyFetchOptions as every provider's requests are; its chat takes no localRoad"
+check('a configured llama.cpp endpoint on this machine follows the proxy whole, as in 1.1.2: behind a proxy on another host it hears nothing, neither its slot read nor its chat', endpoint.heard.length === 0, JSON.stringify(endpoint.heard), ENDPOINT_RULE)
+const nearEndpoint = await turn(endpoint, near, asEndpoint)
+check('a proxy on this machine sees that endpoint\'s slot read and its chat, as before', nearEndpoint.proxied.some(line => line.includes('/props')) && nearEndpoint.proxied.some(line => line.includes('/v1/chat/completions')), JSON.stringify(nearEndpoint.proxied), ENDPOINT_RULE)
+
+for (const each of [loopOllama, loopLlama, engine, endpoint]) each.close()
 near.close()
 console.log(`\n${failures === 0 ? 'OK' : 'FAIL'} prove-local-model-proxy-drive: ${failures} failure(s)`)
 if (failures === 0) rmSync(scratch, { recursive: true, force: true })
