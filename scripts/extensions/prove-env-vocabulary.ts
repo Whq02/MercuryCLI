@@ -26,6 +26,7 @@ const loadServers = await import('../../src/integrations/extensions/load/servers
 const loadLanguage = await import('../../src/integrations/extensions/load/language.ts')
 const loadCommands = await import('../../src/integrations/extensions/load/commands.ts')
 const { startCommandHook } = await import('../../src/integrations/event-hooks/commandRunner.ts')
+const { nativePathToShell } = await import('../../src/platform/host-os/paths.ts')
 const runHook = async (command: string, name: string): Promise<{ status: number }> => {
   const process_ = await startCommandHook({ command, shell: 'bash', name, event: 'tool.after', index: 0, payloadJson: '{}', timeoutMs: 20_000, source: { kind: 'extension', id: ID, root: installed.ok ? installed.root : '' } })
   const end = await process_.result
@@ -60,11 +61,11 @@ await reloadMod.reloadExtensions({ cwd })
 console.log('[1] the hook child receives the three spellings and nothing retired')
 {
   const out = join(scratch, 'env-dump.txt')
-  const result = await runHook(`sh -c 'env > ${out}'`, 'env-probe')
+  const result = await runHook(`sh -c 'env > "${nativePathToShell(out)}"'`, 'env-probe')
   check('the hook ran', result.status === 0, `status=${result.status}`)
   const env = readFileSync(out, 'utf8')
-  check('MERCURY_EXTENSION_ROOT is the extension folder', env.includes(`MERCURY_EXTENSION_ROOT=${installed.ok ? installed.root : ''}`), 'the extension branch of startCommandHook in src/integrations/event-hooks/commandRunner.ts must stamp MERCURY_EXTENSION_ROOT with the extension folder')
-  check('MERCURY_EXTENSION_DATA is the data folder', env.includes(`MERCURY_EXTENSION_DATA=${paths.getExtensionDataDir(ID)}`), 'the extension branch of startCommandHook in src/integrations/event-hooks/commandRunner.ts must stamp MERCURY_EXTENSION_DATA with getExtensionDataDir(id)')
+  check('MERCURY_EXTENSION_ROOT is the extension folder', env.includes(`MERCURY_EXTENSION_ROOT=${nativePathToShell(installed.ok ? installed.root : '')}`), 'the extension branch of startCommandHook in src/integrations/event-hooks/commandRunner.ts must stamp MERCURY_EXTENSION_ROOT with the extension folder')
+  check('MERCURY_EXTENSION_DATA is the data folder', env.includes(`MERCURY_EXTENSION_DATA=${nativePathToShell(paths.getExtensionDataDir(ID))}`), 'the extension branch of startCommandHook in src/integrations/event-hooks/commandRunner.ts must stamp MERCURY_EXTENSION_DATA with getExtensionDataDir(id)')
   check('each option arrives as MERCURY_EXTENSION_OPTION_<KEY>', env.includes('MERCURY_EXTENSION_OPTION_FIXTURE_TOKEN=secret-value') && env.includes('MERCURY_EXTENSION_OPTION_FIXTURE_NAME=ada'), 'startCommandHook in src/integrations/event-hooks/commandRunner.ts must merge optionEnv() from src/integrations/extensions/options.ts into the hook env')
   check('no retired spelling reaches the child', !env.includes(RETIRED_ROOT) && !env.includes(RETIRED_DATA) && !env.includes(RETIRED_OPTION), 'a retired spelling reached the hook env; remove it from src/integrations/event-hooks/commandRunner.ts or src/integrations/extensions/options.ts')
 }
@@ -72,11 +73,11 @@ console.log('[1] the hook child receives the three spellings and nothing retired
 console.log('[2] the three templates substitute; every other ${…} stays literal')
 {
   const out = join(scratch, 'template-dump.txt')
-  const result = await runHook(`sh -c 'echo "root=\${MERCURY_EXTENSION_ROOT} data=\${MERCURY_EXTENSION_DATA} opt=\${option.FIXTURE_NAME} other=\${NOT_A_TEMPLATE} home=\$HOME" > ${out}'`, 'template-probe')
+  const result = await runHook(`sh -c 'echo "root=\${MERCURY_EXTENSION_ROOT} data=\${MERCURY_EXTENSION_DATA} opt=\${option.FIXTURE_NAME} other=\${NOT_A_TEMPLATE} home=\$HOME" > "${nativePathToShell(out)}"'`, 'template-probe')
   check('the hook ran', result.status === 0, `status=${result.status}; startCommandHook in src/integrations/event-hooks/commandRunner.ts did not run the probe`)
   const line = readFileSync(out, 'utf8')
-  check('${MERCURY_EXTENSION_ROOT} substituted', line.includes(`root=${installed.ok ? installed.root : ''}`), `got: ${line.trim()}; the substitution in startCommandHook (src/integrations/event-hooks/commandRunner.ts) must replace the template`)
-  check('${MERCURY_EXTENSION_DATA} substituted', line.includes(`data=${paths.getExtensionDataDir(ID)}`), `got: ${line.trim()}; the substitution in startCommandHook (src/integrations/event-hooks/commandRunner.ts) must replace the template`)
+  check('${MERCURY_EXTENSION_ROOT} substituted', line.includes(`root=${nativePathToShell(installed.ok ? installed.root : '')}`), `got: ${line.trim()}; the substitution in startCommandHook (src/integrations/event-hooks/commandRunner.ts) must replace the template`)
+  check('${MERCURY_EXTENSION_DATA} substituted', line.includes(`data=${nativePathToShell(paths.getExtensionDataDir(ID))}`), `got: ${line.trim()}; the substitution in startCommandHook (src/integrations/event-hooks/commandRunner.ts) must replace the template`)
   check('${option.KEY} substituted', line.includes('opt=ada'), `got: ${line.trim()}; substituteOptionsInCommand in src/integrations/extensions/options.ts must replace the option template`)
   check('an unknown ${…} stays for the SHELL (literal to Mercury)', !line.includes('NOT_A_TEMPLATE=mercury-substituted'), `got: ${line.trim()}; the command substitution in src/integrations/event-hooks/commandRunner.ts must touch only the three template spellings`)
 }
