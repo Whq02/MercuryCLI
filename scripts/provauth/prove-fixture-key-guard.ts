@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, symlinkSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { accountLinks } from '../lib/cloneRoad.ts'
 
 const savedEnv: Record<string, string | undefined> = {}
 for (const key of ['GOOGLE_API_KEY', 'GEMINI_API_KEY', 'MERCURY_CONFIG_DIR', 'MERCURY_HOME', 'MERCURY_AUTH_SCOPE_DIR', 'MERCURY_GEMINI_API_BASE']) {
@@ -48,7 +49,7 @@ const fixtureHint = 'fix looksLikeProofFixtureKey in src/models/roads/account-sl
   const account: string = process.platform === 'win32' ? homedir() : accountHome()
   check("configHomeIsReal: beside the default home, a folder whose name begins .mercury is the operator's too (a profile's store) and one whose name does not is not", configHomeIsReal({ MERCURY_CONFIG_DIR: join(account, '.mercury-proof') }) && configHomeIsReal({ MERCURY_CONFIG_DIR: join(account, '.mercury2', 'nested') }) && !configHomeIsReal({ MERCURY_CONFIG_DIR: join(account, 'mercury-proof') }), homeHint)
   const alias = join(process.env.MERCURY_CONFIG_DIR!, 'home-link')
-  symlinkSync(defaultConfigHome(), alias, 'dir')
+  symlinkSync(defaultConfigHome(), alias, accountLinks(process.env.MERCURY_CONFIG_DIR!) ? 'dir' : 'junction')
   try {
     check('configHomeIsReal: a symlink to the real store is real', configHomeIsReal({ MERCURY_CONFIG_DIR: alias }), homeHint)
     check('configHomeIsReal: a missing leaf under that symlink is real', configHomeIsReal({ MERCURY_CONFIG_DIR: join(alias, 'missing', 'leaf') }), homeHint)
@@ -115,8 +116,9 @@ const fixtureHint = 'fix looksLikeProofFixtureKey in src/models/roads/account-sl
   }
   const outside = mkdtempSync(join(tmpdir(), 'prove-fixture-outside-'))
   mkdirSync(join(outside, 'a-store-moved-out'))
-  symlinkSync(join(outside, 'a-store-moved-out'), join(standIn, '.mercury4'), 'dir')
-  symlinkSync(standIn, join(outside, 'home-by-a-link'), 'dir')
+  const linkKind = accountLinks(outside) ? 'dir' : 'junction'
+  symlinkSync(join(outside, 'a-store-moved-out'), join(standIn, '.mercury4'), linkKind)
+  symlinkSync(standIn, join(outside, 'home-by-a-link'), linkKind)
   for (const [how, home, pin] of [['the home named as it stands, the pin through a link to that home', standIn, join(outside, 'home-by-a-link', '.mercury4')], ['the home named through a link, the pin under the home as it stands', join(outside, 'home-by-a-link'), join(standIn, '.mercury4')]] as const) {
     const got = proofWrites(pin, home)
     check(`a profile's store that is itself a link out of the home is the account's own under either spelling of that home (${how}): the write is refused and nothing is written behind the link`, got.said === 'EPROOFHOME' && got.left.length === 0, `${JSON.stringify(got)} — ${productHint}`)
