@@ -454,6 +454,16 @@ try {
     check('no connection gives one plain sentence', isOneSentence(offlineMsg) && /connection/i.test(offlineMsg), offlineMsg)
     const lostMsg = await expectError(`${fixture.origin}/connection-lost`, 5000)
     check('a connection lost after the page loaded gives the no-connection sentence', lostMsg === offlineMsg, lostMsg)
+    const humanCheckMsg = await expectError(`${fixture.origin}/human-check`, 5000)
+    check(
+      'a reCAPTCHA challenge after the submit gives a sentence of its own that says Scribbr asked for a human check',
+      isOneSentence(humanCheckMsg) && /Scribbr asked for a human check/.test(humanCheckMsg) && ![refusedHttp, shapeWidget, offlineMsg].includes(humanCheckMsg),
+      humanCheckMsg,
+    )
+    fixture.resetHits()
+    const badgeTool = createParaphraseTools({ url: `${fixture.origin}/recaptcha-badge`, loadTimeoutMs: 5000, rewriteTimeoutMs: 5000 }).paraphraseTool
+    const badgeRun = await dispatchTool(badgeTool, { text: 'The badge in the corner is not a wall.' })
+    check('a reCAPTCHA badge alone is not a human check: the part is rewritten', badgeRun.refused === false && (badgeRun.shown as Array<{ text: string }>)[0]?.text === 'FLUENT-1: The badge in the corner is not a wall.', badgeRun.told)
     check('changed shape, refused, and offline sentences are distinct', shapeWidget !== refusedHttp && shapeWidget !== offlineMsg && refusedHttp !== offlineMsg)
 
     const slowTool = createParaphraseTools({ url: `${fixture.origin}/slow-paraphrase`, loadTimeoutMs: 15_000, rewriteTimeoutMs: 15_000 }).paraphraseTool

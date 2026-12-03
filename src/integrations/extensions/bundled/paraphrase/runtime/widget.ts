@@ -4,6 +4,7 @@ import { sleep } from '../../../../../platform/async/sleep.js'
 import { passedOver, passedOverAs } from '../../../../../platform/errors/passedOver.js'
 import {
   CHANGED_SHAPE_SENTENCE,
+  HUMAN_CHECK_SENTENCE,
   NO_CONNECTION_SENTENCE,
   REFUSAL_PATTERN_SOURCES,
   REFUSED_SENTENCE,
@@ -68,6 +69,20 @@ async function inspectWidget(page: Page): Promise<WidgetInspectResult> {
   }, [...REFUSAL_PATTERN_SOURCES])
 }
 
+async function humanCheckShown(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const widgetRoot = document.querySelector('paraphraser-embed')?.shadowRoot
+    const frames = [document, ...(widgetRoot ? [widgetRoot] : [])].flatMap(scope => Array.from(scope.querySelectorAll('iframe')))
+    return frames.some(frame => {
+      const challenge = /\/recaptcha\/(?:api2|enterprise)\/bframe/.test(frame.src)
+      const checkbox = /\/recaptcha\/(?:api2|enterprise)\/anchor/.test(frame.src) && !/[?&]size=invisible/.test(frame.src)
+      if (!challenge && !checkbox) return false
+      const box = frame.getBoundingClientRect()
+      return box.width > 0 && box.height > 0 && box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth && getComputedStyle(frame).visibility !== 'hidden'
+    })
+  })
+}
+
 async function selectFluency(page: Page): Promise<{ ok: boolean; changed: boolean }> {
   return page.evaluate(() => {
     const root = document.querySelector('paraphraser-embed')?.shadowRoot
@@ -106,6 +121,7 @@ export async function loadScribbrWidget(
   const deadline = Date.now() + loadTimeoutMs
   while (Date.now() < deadline) {
     if (signal.aborted) throw abortReason(signal)
+    if (await humanCheckShown(page)) return { ok: false, sentence: HUMAN_CHECK_SENTENCE }
     const state = await inspectWidget(page)
     if (state.refused) return { ok: false, sentence: REFUSED_SENTENCE }
     if (state.ready) {
@@ -120,6 +136,7 @@ export async function loadScribbrWidget(
     await sleep(POLL_MS, signal)
     if (signal.aborted) throw abortReason(signal)
   }
+  if (await humanCheckShown(page)) return { ok: false, sentence: HUMAN_CHECK_SENTENCE }
   const finalState = await inspectWidget(page)
   if (finalState.refused) return { ok: false, sentence: REFUSED_SENTENCE }
   const title = await page.title().catch(passedOverAs(''))
@@ -309,6 +326,7 @@ export async function paraphraseChunk(
     while (Date.now() < deadline) {
       if (signal.aborted) throw abortReason(signal)
       if (connectionLost) return { ok: false, sentence: NO_CONNECTION_SENTENCE }
+      if (await humanCheckShown(page)) return { ok: false, sentence: HUMAN_CHECK_SENTENCE }
       if (httpRefused) return { ok: false, sentence: REFUSED_SENTENCE }
       const poll = await pollSubmission(page)
       if (connectionLost) return { ok: false, sentence: NO_CONNECTION_SENTENCE }
@@ -320,6 +338,7 @@ export async function paraphraseChunk(
       if (signal.aborted) throw abortReason(signal)
     }
     if (connectionLost) return { ok: false, sentence: NO_CONNECTION_SENTENCE }
+    if (await humanCheckShown(page)) return { ok: false, sentence: HUMAN_CHECK_SENTENCE }
     if (httpRefused) return { ok: false, sentence: REFUSED_SENTENCE }
     return { ok: false, sentence: CHANGED_SHAPE_SENTENCE }
   } finally {
