@@ -38,6 +38,7 @@ process.env.MERCURY_GEMINI_OAUTH_TOKEN_BASE = 'https://fixture.invalid/token'
 
 const accounts = await import('../../src/models/roads/gemini/geminiAccounts.js')
 const secrets = await import('../../src/models/sign-in/account-ledger/providerSecrets.js')
+const { posixFileModesApply } = await import('../../src/platform/host-os/files.ts')
 const {
   beginGeminiBrowserConnect,
   currentGeminiTokens,
@@ -114,8 +115,10 @@ const {
   const exchange = seen[0]!
   check('exchange body: authorization_code grant + verifier + client pair', exchange.body.get('grant_type') === 'authorization_code' && exchange.body.get('code') === 'FIXTURE-CODE' && (exchange.body.get('code_verifier') ?? '').length >= 40 && exchange.body.get('client_secret') === 'stored-secret')
   check('tokens persisted; oauth connected', geminiOauthConnected())
-  const mode = statSync(geminiAuthPathForDisplay()).mode & 0o777
-  check('auth store mode 600', mode === 0o600, `mode ${mode.toString(8)}`)
+  if (posixFileModesApply()) {
+    const mode = statSync(geminiAuthPathForDisplay()).mode & 0o777
+    check('auth store mode 600', mode === 0o600, `mode ${mode.toString(8)}`)
+  } else console.log('  [SKIP] auth store mode 600 — POSIX file modes do not apply on this platform (posixFileModesApply)')
   const oauthAuth = await resolveGeminiRequestAuth({ fetchImpl: tokenFetch })
   check('oauth request auth: bearer header on the pinned API base', oauthAuth?.headers.authorization === 'Bearer FIXTURE-ACCESS' && oauthAuth?.baseUrl === 'https://fixture.invalid/v1beta')
 }
