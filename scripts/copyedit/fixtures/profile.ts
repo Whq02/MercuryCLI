@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -11,7 +11,7 @@ enableConfigs()
 const files = await import('../../../src/tools/copyedit/engines/local/files.ts')
 const { HUMANIZER_RECIPE } = await import('../../../src/tools/copyedit/engines/local/recipes.ts')
 type Row = import('../../../src/tools/copyedit/engine.ts').CopyeditEngineRow
-type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'remember' | 'registry' | 'disconnected'; row: string; in?: string; fail?: string }
+type Step = { op: 'where' | 'install' | 'place' | 'spoil' | 'sums' | 'forge' | 'touch' | 'remember' | 'registry' | 'disconnected'; row: string; in?: string; fail?: string }
 
 const made = (id: string, repo: string, file: string, recipe: Row['recipe']): Row & { data: Buffer } => {
   const data = Buffer.from(`GGUF fixture weights for ${id}`)
@@ -23,15 +23,19 @@ const rows = [
   made('c', 'fixture/light', 'gguf/light-c.gguf', HUMANIZER_RECIPE),
   made('d', 'fixture/humanizer', 'humanizer-d.gguf', HUMANIZER_RECIPE),
   made('e', 'fixture/humanizer', 'humanizer-e.gguf', HUMANIZER_RECIPE),
+  made('f', 'fixture/humanizer', 'humanizer-f.gguf', HUMANIZER_RECIPE),
+  { ...made('g', 'fixture/humanizer', 'humanizer-g.gguf', HUMANIZER_RECIPE), bytes: 2 ** 52 },
 ]
 const rowOf = (id: string): Row & { data: Buffer } => rows.find(row => row.id === id)!
 let downloads = 0
+let handed: Record<string, string> | undefined
 const runnerThat = (fail: string | undefined) => ({
   tunnel() {
     throw new Error('no tunnel')
   },
-  async run(_command: string, args: string[]) {
+  async run(_command: string, args: string[], _signal: AbortSignal, _timeoutMs?: number, env?: Record<string, string>) {
     downloads++
+    handed = env
     if (fail !== undefined) throw new Error(fail)
     const script = args.join(' ')
     const row = rows.find(candidate => script.includes(candidate.file))
@@ -61,13 +65,22 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
     writeFileSync(path, step.op === 'place' ? row.data : Buffer.from(row.data.toString('latin1').toUpperCase(), 'latin1'))
     out.push(path)
   }
+  if (step.op === 'forge') {
+    writeFileSync(join(folder, row.repo.replaceAll('/', '--'), 'SHA256SUMS'), `${row.sha256}  ${row.file}\n`)
+    out.push(row.sha256)
+  }
+  if (step.op === 'touch') {
+    const later = Date.now() / 1000 + 120
+    utimesSync(path, later, later)
+    out.push(path)
+  }
   if (step.op === 'sums') out.push(readFileSync(join(folder, row.repo.replaceAll('/', '--'), 'SHA256SUMS'), 'utf8'))
   if (step.op === 'install') {
     const before = downloads
     const said: string[] = []
     try {
       await files.installCopyeditFile(row, { signal: new AbortController().signal, runner: runnerThat(step.fail) as never, progress: words => said.push(words) })
-      out.push({ ok: true, downloads: downloads - before, said })
+      out.push({ ok: true, downloads: downloads - before, said, env: handed ?? {} })
     } catch (error) {
       out.push({ ok: false, downloads: downloads - before, words: error instanceof Error ? error.message : String(error) })
     }

@@ -10,6 +10,7 @@ import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { getTranscriptPath } from '../../sessions/transcripts/paths.js'
 import type { CopyeditEngine, CopyeditEngineRow, CopyeditReply } from './engine.js'
+import { readCopyeditMachine, type CopyeditMachine } from './engines/local/fit.js'
 import { localCopyeditEngine, type CopyeditHostIo } from './engines/local/host.js'
 import { COPYEDIT_ROWS, copyeditRow } from './engines/table.js'
 
@@ -68,6 +69,10 @@ function writeSwitch(engine: string | undefined): void {
 
 export function copyeditRows(): readonly CopyeditEngineRow[] {
   return session.seam.rows ?? COPYEDIT_ROWS
+}
+
+export async function copyeditMachine(): Promise<CopyeditMachine> {
+  return session.seam.host?.machine ?? readCopyeditMachine()
 }
 
 export function copyeditEngineOfSession(): string | undefined {
