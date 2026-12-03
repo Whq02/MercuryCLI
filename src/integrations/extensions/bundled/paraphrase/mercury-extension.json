@@ -6,6 +6,6 @@
     "skills": ["./skills"]
   },
   "needs": {
-    "network": ["www.scribbr.co.uk", "quillbot.scribbr.com"]
+    "network": ["www.scribbr.co.uk", "quillbot.scribbr.co.uk"]
   }
 }
