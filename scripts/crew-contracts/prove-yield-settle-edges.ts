@@ -594,6 +594,8 @@ console.log('\n── a road-minted note is not the helper\'s words ──')
   for (const name of ['GOOGLE_API_KEY', 'GEMINI_API_KEY']) delete process.env[name]
   process.env.MERCURY_GEMINI_OAUTH_TOKEN_BASE = 'https://gemini.fixture.invalid/token'
   writeFileSync(join(proofHome, '.gemini-auth.json'), JSON.stringify({ version: 1, preferredSource: 'plan', plan: { tokens: { accessToken: 'ya29.plan-fixture', refreshToken: '1//refresh-fixture', accessTokenExpiresAtMs: Date.now() + 3_600_000 }, projectId: 'project-fixture-123', tier: { paid: { id: 'g1-ultra-tier', name: 'Google AI Ultra' } }, tierReadAtMs: Date.now() } }))
+  writeFileSync(join(proofHome, 'settings.json'), JSON.stringify({ credentials: { googleSignInAtOwnRisk: true } }))
+  ;(await import('../../src/platform/settings/settingsCache.ts')).resetSettingsCache()
   const planLaunch = settledAnswerField({ source: 'built-in' }, 'gemini-3-pro').settledAnswer
   const worded = (id: string): Message[] => [row(id, { type: 'text', text: 'PLAN-ROAD-WORDS', citations: null }), row(id, { type: 'tool_use', id: `${id}-yield`, name: TOOL, input: outcome('PLAN-ROAD-SUMMARY') })]
   check('on the Gemini plan road no helper settles on its call: the closing request is paid', planLaunch !== undefined && planLaunch(worded('g1'), [accepted('g1-yield')]) === undefined, `${planLaunch === undefined ? 'the field is not set, so a response another road answers could never settle' : `the answer was ${JSON.stringify(planLaunch(worded('g1'), [accepted('g1-yield')]))}`} — the settlesOnCall cell of the gemini row in src/models/roads/toolRules.ts, read per response; ${ANSWERED}`)
