@@ -147,7 +147,7 @@ jobs:
           path: |
             vendor/whisper/
             ${{ runner.temp }}/whisper-probe/
-            native/target/**/build/whisper-rs-sys-*/out/bindings.rs
-            native/target/**/build/whisper-rs-sys-*/out/build/CMakeCache.txt
-            native/target/**/build/whisper-rs-sys-*/out/build/CMakeFiles/CMakeConfigureLog.yaml
+            native/target/**/build/whisper-rs-sys*/**/out/bindings.rs
+            native/target/**/build/whisper-rs-sys*/**/out/build/CMakeCache.txt
+            native/target/**/build/whisper-rs-sys*/**/out/build/CMakeFiles/CMakeConfigureLog.yaml
           if-no-files-found: error
