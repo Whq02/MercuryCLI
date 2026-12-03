@@ -64,6 +64,7 @@ for (const key of [
 ]) {
   delete process.env[key]
 }
+for (const key of (await import('../../src/models/sign-in/credentials/credentialEnvSpellings.js')).ALL_PROVIDER_CREDENTIAL_ENV_VARS) delete process.env[key]
 delete process.env.NODE_ENV
 const scratch = mkdtempSync(join(tmpdir(), 'prove-sovereign-home-'))
 const home = join(scratch, 'home')
@@ -417,6 +418,32 @@ section("§8 the operator's sighting: a fresh box's New Session is born keyless;
     const named = await wm.validateWorkerModelChoice(otherEntry.modelId, 'session')
     check(`a named NON-default id (${otherEntry.modelId}) keeps its own family's refusal`, !named.ok && named.reason !== 'no-credential:any', named.ok ? 'ok' : `${named.reason}`)
   }
+
+  const { switchDefaultProvider } = await import('../../src/models/facts/defaultProviderRung.js')
+  const { signOutEveryEngineCredential } = await import('../../src/models/roads/account-slots/removal.js')
+  const { signInRecordRestorer } = await import('../../src/models/sign-in/account-ledger/signInLedger.js')
+  const launchLine = (answer: Awaited<ReturnType<typeof wm.validateWorkerModelChoice>>): string => answer.ok ? `ok · keyless=${String(answer.keyless)} · ${answer.entry.modelId} · ${answer.entry.displayName}` : `${answer.reason} — ${answer.detail ?? ''}`
+  process.env.AWS_BEARER_TOKEN_BEDROCK = 'proof-key-bedrock-neutral-home-not-a-real-key'
+  resetComputedDefaultMemo()
+  const variableAlone = await wm.validateWorkerModelChoice(undefined, 'session')
+  check('LIVE: with only AWS_BEARER_TOKEN_BEDROCK set, a variable other tools read too, the unnamed launch is born keyless as on the fresh box, never on Amazon Ergo (the first-available rung and anyCredentialed ask presenceSignedIn in src/models/roads/providerUsage.ts)', variableAlone.ok && variableAlone.keyless === true && variableAlone.entry.displayName === 'no sign-in yet', launchLine(variableAlone))
+  const namedErgo = await wm.validateWorkerModelChoice('bedrock/global.amazon.ergo-1.0', 'session')
+  check('…while a named Ergo id still runs on that variable, as /model does', namedErgo.ok && namedErgo.keyless !== true && namedErgo.entry.modelId === 'bedrock/global.amazon.ergo-1.0', launchLine(namedErgo))
+  const restoreSwitch = signInRecordRestorer('bedrock')
+  switchDefaultProvider('bedrock')
+  signOutEveryEngineCredential()
+  resetComputedDefaultMemo()
+  const afterSignOut = await wm.validateWorkerModelChoice(undefined, 'session')
+  restoreSwitch()
+  check('…and after /defaultprovider bedrock and a sign-out the unnamed launch is keyless again', afterSignOut.ok && afterSignOut.keyless === true && afterSignOut.entry.displayName === 'no sign-in yet', launchLine(afterSignOut))
+  delete process.env.AWS_BEARER_TOKEN_BEDROCK
+  process.env.OPENAI_API_KEY = 'fixture-openai-key-for-the-launch'
+  resetComputedDefaultMemo()
+  const openaiAlone = await wm.validateWorkerModelChoice(undefined, 'session')
+  console.log(`  OPENAI_API_KEY alone: ${launchLine(openaiAlone)}`)
+  check('an OPENAI_API_KEY alone counts at the unnamed launch exactly as in 1.1.2: it lands on an OpenAI row', openaiAlone.ok && openaiAlone.keyless !== true && declaredRouteOf(openaiAlone.entry.modelId) === 'openai', launchLine(openaiAlone))
+  delete process.env.OPENAI_API_KEY
+  resetComputedDefaultMemo()
 
   process.env.OPENROUTER_API_KEY = 'sk-or-fixture-sovereign-home'
   seedHome(HOME_MODEL)

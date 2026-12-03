@@ -19,6 +19,7 @@ import { setLastSummarizedMessageId } from '../../sessions/session-memory/extrac
 import type { OverflowSignal } from '../requests/overflowSignal.js'
 import { notifyFold } from '../requests/promptCacheBreakDetection.js'
 import { usabilityForRoute } from '../../models/roads/providerUsability.js'
+import { namedOnlyFamilies } from '../../models/roads/providerUsage.js'
 import { declaredRouteOf } from '../../models/roads/routeLaw.js'
 import { foldBreakerAllows, decideFold, percentUsedFromPercentLeft, type FoldPolicyState } from './foldPolicy.js'
 import {
@@ -151,7 +152,7 @@ export function foldModelFor(messages: readonly Message[], seated: string, opts:
   const stamped = usageAnchorModel(messages)
   if (stamped === undefined || stamped === seated) return onSeat
   const route = declaredRouteOf(stamped)
-  if (route === null || !usabilityForRoute(route).usable) return onSeat
+  if (route === null || !usabilityForRoute(route).usable || namedOnlyFamilies().has(route)) return onSeat
   if (count >= getBlockingLimit(stamped)) return onSeat
   return { model: stamped, source: 'history', count }
 }

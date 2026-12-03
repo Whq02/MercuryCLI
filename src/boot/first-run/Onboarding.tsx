@@ -7,6 +7,7 @@ import { useTerminalSize } from '../../screen/fullscreen-layout/useTerminalSize.
 import { Box, Text, usePreviewTheme, useTheme, useThemeSetting } from '../../screen/themedRenderer.js'
 import { isAnthropicAuthEnabled } from '../../models/sign-in/credentials/auth.js'
 import { resolveProviderUsability } from '../../models/roads/providerUsability.js'
+import { namedOnlyFamilies } from '../../models/roads/providerUsage.js'
 import { normalizeApiKeyForConfig } from '../../models/sign-in/credentials/authPortable.js'
 import { getCustomApiKeyStatus } from '../../platform/settings/config.js'
 import { env } from '../../platform/environment/env.js'
@@ -376,7 +377,10 @@ type Props = {
 
 export function Onboarding({ onDone }: Props): React.ReactNode {
   const [stepIndex, setStepIndex] = useState(0)
-  const [oauthEnabled] = useState(() => isAnthropicAuthEnabled() && !Object.values(resolveProviderUsability()).some(lane => lane.provider !== 'local' && lane.usable))
+  const [oauthEnabled] = useState(() => {
+    const namedOnly = namedOnlyFamilies()
+    return isAnthropicAuthEnabled() && !Object.values(resolveProviderUsability()).some(lane => lane.provider !== 'local' && lane.usable && !namedOnly.has(lane.provider))
+  })
   const [theme] = useTheme()
   const exitState = useExitChord(() => {
     void gracefulShutdown(0)

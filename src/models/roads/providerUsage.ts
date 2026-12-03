@@ -281,6 +281,11 @@ function userWordStands(family: string): boolean {
   return (record?.kind === 'operator-switch' && record.at > signedOutAt(family)) || configuredProviderKeyCommand(family) !== undefined || familyHoldsStoredKey(family)
 }
 
+export function namedOnlyFamilies(providers: ProviderSnapshot['providers'] = buildProviderSnapshot().providers): ReadonlySet<string> {
+  const env = hostEnv()
+  return new Set(providerFamilyPresences(providers).filter(presence => presence.credentialed && !presenceSignedIn(presence, env)).map(presence => presence.id))
+}
+
 export function anyProviderSignedIn(): boolean {
   return signedInPresences().length > 0
 }
