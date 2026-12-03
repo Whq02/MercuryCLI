@@ -1,4 +1,4 @@
-import { localFetch } from '../local/localFetch.js'
+import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { getUserAgent } from '../requestHeaders.js'
 import type { CompatEndpointSettings } from '../../../platform/settings/compatProvider.js'
 import { SGLANG_LEGACY_MODEL_INFO_PATH, SGLANG_MODEL_INFO_PATH, compatServerBase } from './compatProbe.js'
@@ -50,8 +50,8 @@ export async function readCompatPrefillSpeed(
   const timer = startTimeout(() => controller.abort(), 1000)
   timer.unref?.()
   const read = async (path: string): Promise<string | undefined> => {
-    const response = await (opts.fetchImpl ?? localFetch)(`${root}${path}`, {
-      method: 'GET', redirect: 'error', signal,
+    const response = await (opts.fetchImpl ?? getApiFetch())(`${root}${path}`, {
+      ...getProxyFetchOptions(), method: 'GET', redirect: 'error', signal,
       headers: { ...endpoint.headers, accept: 'text/plain, application/json', 'user-agent': getUserAgent(), ...(opts.key ? { authorization: `Bearer ${opts.key}` } : {}) },
     } as RequestInit)
     if (!response.ok) { await response.body?.cancel(); return undefined }

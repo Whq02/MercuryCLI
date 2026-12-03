@@ -285,6 +285,7 @@ export interface CompatStreamOptions {
   onResponseHeaders?: (headers: Headers, status?: number) => void
   timers?: StreamTimers
   local?: LocalStreamLaw
+  localRoad?: boolean
   imagesSupported?: boolean
   requireDone?: boolean
   onResponseChunk?(chunk: unknown): void
@@ -887,7 +888,7 @@ function watchFirstByte(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 'lo
 function sendCompatRequest(options: CompatStreamOptions, request: CompatChatRequest, controller: AbortController): Promise<Response> {
   const sent = options.fetchImpl ?? wrapFetchWithWireDump(getApiFetch(), 'compat')
   const fetchImpl = options.wrapFetch?.(sent) ?? sent
-  const proxyOptions = options.fetchImpl ? {} : options.local !== undefined ? localFetchOptions(options.url) : getProxyFetchOptions()
+  const proxyOptions = options.fetchImpl ? {} : options.localRoad === true ? localFetchOptions(options.url) : getProxyFetchOptions()
   const { extra, ...asked } = request
   const core = typeof asked.tool_choice === 'object' ? { ...asked, tool_choice: chatNamedToolChoice(asked.tool_choice.named, asked.tool_choice.allowedTools) } : asked
   return sendWithCacheField({ body: { ...core, ...(extra ?? {}), stream: true }, url: options.url, field: 'prompt_cache_key' }, body => fetchImpl(options.url, {

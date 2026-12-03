@@ -298,6 +298,7 @@ async function readAhead(offer: Offer, rows: readonly CompatWireMessage[], signa
     request,
     signal: own.signal,
     idleTimeoutMs: streamIdleTimeoutMsForRoute('local'),
+    localRoad: true,
     firstByte: { cold: true, promptTokens: estimateRequestTokens({ messages: rows.slice(offer.from) }, offer.model), model: offer.model },
   }
   let read = 0
