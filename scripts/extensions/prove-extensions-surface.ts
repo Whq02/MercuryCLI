@@ -736,6 +736,83 @@ drives.push({
   },
 })
 
+const FILMCRAFT_ABOUT = bundledMetadata.filmcraft!.manifest.description
+const flatGrid = (text: string): string => text.replace(/[│╭╮╰╯─]/g, ' ').replace(/\s+/g, ' ')
+const NOTE_FIX = "toggleRow in src/screen/extensions/board/actions.ts sets the board's note to the extension's description when the switch turns on, and src/screen/extensions/board/slot.tsx wraps the note's rows"
+
+drives.push({
+  id: 'paraphrase-switched-on-80x24',
+  cols: 80,
+  rows: 24,
+  freshHome: true,
+  sends: [...openBoard, g(FRESH_INSTALLED, DOWN.repeat(BUNDLED_NAMES.length - 1)), g('▸ ○ off       paraphrase', ' ')],
+  ready: '◐ reload',
+  assert: text => {
+    const id = 'paraphrase-switched-on-80x24'
+    check(`${id}: switched on from its row where no pane shows, the board holds paraphrase's manifest description word for word`, flatGrid(text).includes(PARAPHRASE_ABOUT), flatGrid(text), NOTE_FIX)
+  },
+})
+
+drives.push({
+  id: 'paraphrase-switched-on-80x30',
+  cols: 80,
+  rows: 30,
+  freshHome: true,
+  sends: [...openBoard, g(FRESH_INSTALLED, DOWN.repeat(BUNDLED_NAMES.length - 1)), g('▸ ○ off       paraphrase', ' ')],
+  ready: '◐ reload',
+  assert: (text, lines) => {
+    const id = 'paraphrase-switched-on-80x30'
+    const pane = paneUnderList(lines).trim()
+    check(`${id}: switched on, the pane under the list still holds every line from its title to its switch line`, pane.startsWith('paraphrase 1.0.0 ') && /\sswitch\s/.test(` ${pane} `) && pane.includes(PARAPHRASE_ABOUT), pane, NOTE_FIX)
+    check(`${id}: and the board's note holds the description too`, flatGrid(text).split(PARAPHRASE_ABOUT).length > 2, flatGrid(text), NOTE_FIX)
+  },
+})
+
+drives.push({
+  id: 'filmcraft-switched-off-80x24',
+  cols: 80,
+  rows: 24,
+  freshHome: true,
+  sends: [...openBoard, g(FRESH_INSTALLED, ' ')],
+  ready: '◐ reload',
+  assert: text => {
+    const id = 'filmcraft-switched-off-80x24'
+    check(`${id}: a switch turned off sets no description on the board`, !flatGrid(text).includes(FILMCRAFT_ABOUT), flatGrid(text), NOTE_FIX)
+  },
+})
+
+const NOTE_ROOM_FIX = 'the note in src/screen/extensions/board/slot.tsx takes from the list only the rows beyond the two the frame always keeps spare; NavigablePanes reserves composerSlot.rows'
+const frameWhole = (lines: string[]): boolean => (lines[1] ?? '').startsWith('╭') && (lines.filter(line => line.trim() !== '').at(-1) ?? '').startsWith('╰')
+
+drives.push({
+  id: 'nothing-to-reload-80x24',
+  cols: 80,
+  rows: 24,
+  freshHome: true,
+  sends: [...openBoard, g(FRESH_INSTALLED, 'r')],
+  ready: 'nothing to reload',
+  assert: (text, lines) => {
+    const id = 'nothing-to-reload-80x24'
+    check(`${id}: the error note is whole`, flatGrid(text).includes('nothing to reload — the records match the running session'), flatGrid(text), NOTE_ROOM_FIX)
+    check(`${id}: the list keeps every row it showed`, BUNDLED_NAMES.every(name => text.includes(name)), BUNDLED_NAMES.filter(name => !text.includes(name)).join(', '), NOTE_ROOM_FIX)
+    check(`${id}: and the frame stays whole on the screen`, frameWhole(lines), `${lines[1] ?? ''} | ${lines.at(-1) ?? ''}`, NOTE_ROOM_FIX)
+  },
+})
+
+drives.push({
+  id: 'paraphrase-switched-on-long-list-80x24',
+  cols: 80,
+  rows: 24,
+  sends: [...openBoard, g(INSTALLED, DOWN.repeat(9)), g('▸ ○ off       paraphrase', ' ')],
+  ready: '◐ reload',
+  assert: (text, lines) => {
+    const id = 'paraphrase-switched-on-long-list-80x24'
+    check(`${id}: over a list longer than the board, the note holds the description whole`, flatGrid(text).includes(PARAPHRASE_ABOUT), flatGrid(text), NOTE_ROOM_FIX)
+    check(`${id}: and the footer and the whole frame stay on the screen`, frameWhole(lines) && text.includes('esc close'), `${lines[1] ?? ''} | ${lines.slice(-3).join(' | ')}`, NOTE_ROOM_FIX)
+    check(`${id}: and the selected row stays in view`, lines.some(line => /▸ ◐ reload\s+paraphrase/.test(line)), '', NOTE_ROOM_FIX)
+  },
+})
+
 console.log('============================================================')
 console.log(' the /extensions surface — render-verified (prover 8)')
 console.log('============================================================')

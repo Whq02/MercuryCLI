@@ -296,7 +296,7 @@ export function rowSourceActions({ setNote, setSlot, setView, busyRef, entries, 
       setNote(out.reason)
       return
     }
-    setNote(null)
+    setNote(entry.switchedOn ? null : (entry.manifest?.description ?? null))
     refresh()
   }
 

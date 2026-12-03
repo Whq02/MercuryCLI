@@ -178,7 +178,8 @@ what each extension needs, who maintains it, and the licence.
   card over the manifest. `--yes` is the only scripted approval. Approval is per
   exact contributions hash: a version bump that changes nothing carries approval over;
   an update that adds a hook shows the diff and asks again.
-- `space`/`enable`/`disable`: toggle the switch, everywhere or per project; `b` blocks;
+- `space`/`enable`/`disable`: toggle the switch, everywhere or per project; switching an
+  extension on from its row shows its description below the list; `b` blocks;
   `x`/`uninstall` removes everything (files, records, switches, options, secrets, and data,
   or keeps the data on request). Per repository, Boot Menu's MCPs & Skills
   menu adds a second switch: an extension's master row there turns its

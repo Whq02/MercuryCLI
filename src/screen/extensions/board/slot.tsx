@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Box, Text } from '../../themedRenderer.js'
+import { Box, Text, wrapText } from '../../themedRenderer.js'
 import { saveOptionValues, type OptionValue } from '../../../integrations/extensions/options.js'
 import type { useMercuryTokens } from '../../widgets/useMercuryTokens.js'
 import { bytesWord } from '../ExtensionView.js'
@@ -218,9 +218,9 @@ export function slotParts({ slot, setSlot, setFilterText, setNote, note, cols, t
         }
       }
       noteRows.push(current)
-      const shown = noteRows.slice(0, 3)
+      const shown = noteRows.flatMap(row => (row.length <= budget ? [row] : wrapText(row, budget, 'wrap').split('\n'))).slice(0, 3)
       return {
-        rows: shown.length,
+        rows: Math.max(0, shown.length - 2),
         node: (
           <Box flexDirection="column">
             {shown.map((line, i) => (
