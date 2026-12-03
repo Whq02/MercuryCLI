@@ -257,6 +257,7 @@ src/crew/agent-results/symbols.ts	FN	process	module	load-time data; no local wri
 src/crew/agent-results/symbols.ts	GRAMMAR_SHAPES	process	module	load-time data; no local writer
 src/crew/agents/agentMemory.ts	MEMORY_GRANT_TOOL_NAMES	process	module	Load-time list with no local writer
 src/crew/agents/agentMemory.ts	SCOPE_GUIDELINES	process	module	Load-time table with no local writer
+src/crew/agents/codec.ts	NESTED_FIELDS	process	module	load-time data; no local writer
 src/crew/agents/codec.ts	SCHEMA_MODES	process	module	load-time data; no local writer
 src/crew/agents/contracts.ts	KNOWN_AGENT_KEYS	process	module	Load-time list with no local writer
 src/crew/agents/forkedAgent.ts	EMPTY_FORK_USAGE_FOLD	process	module	immutable initial fold constant object (census write is local let fold reassignment)
