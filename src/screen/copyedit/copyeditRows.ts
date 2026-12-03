@@ -11,7 +11,7 @@ interface CopyeditCell {
 }
 
 export const COPYEDIT_WORDS = {
-  local: 'Copyedit rewrites your text on this machine and sends it nowhere.',
+  local: 'Copyedit rewrites your text on this machine.',
   slow: 'No GPU on this machine can hold an engine: a rewrite will be slow here.',
   nothingFits: 'No engine fits the memory of this machine.',
   paraphrase: "For this machine there is /paraphrase, which sends your text to Scribbr's site to rewrite it: enable paraphrase in /extensions (press space on paraphrase), then use /paraphrase.",

@@ -49,10 +49,10 @@ export function CopyeditPanel({ onDone, io = {} }: { onDone: (words?: string) =>
   const [busy, setBusy] = React.useState(false)
   const life = React.useRef<AbortController | null>(null)
   const alive = React.useRef(true)
-  const read = React.useCallback(async (): Promise<void> => {
+  const read = async (): Promise<void> => {
     const next = await (io.facts ?? readCopyeditFacts)()
     if (alive.current) setFacts(next)
-  }, [io])
+  }
   useLoad(() => {
     alive.current = true
     void stopOrphanedCopyeditEngines().catch(logError)
@@ -61,7 +61,7 @@ export function CopyeditPanel({ onDone, io = {} }: { onDone: (words?: string) =>
       alive.current = false
       life.current?.abort()
     }
-  }, [read])
+  }, [])
   const { columns, rows: terminalRows } = useTerminalSize()
   const slot = useModalOrTerminalSize({ rows: terminalRows, columns })
   const popup = React.useContext(PopupFrameContext)
