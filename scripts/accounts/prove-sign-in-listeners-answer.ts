@@ -50,7 +50,7 @@ const PROFILE = {
   organization: { uuid: 'organization-fixture', organization_type: 'claude_max', rate_limit_tier: 'default_claude_max_5x', billing_type: 'stripe_subscription', subscription_created_at: '2025-01-01T00:00:00Z' },
 }
 type Gate = { started: Promise<boolean>; release: () => void }
-const endpoint = { refuses: false, empty: false, noRefresh: false, asked: 0, gate: null as null | { begun: () => void; released: Promise<void> } }
+const endpoint = { refuses: false, empty: false, noRefresh: false, asked: 0, gate: null as null | { begun: () => void; released: Promise<void> }, roles: null as null | Promise<void>, rolesAsked: 0 }
 function hold(): Gate {
   let begun!: () => void
   let release!: () => void
@@ -65,6 +65,13 @@ const provider = Bun.serve({
   async fetch(request: Request) {
     const path = new URL(request.url).pathname
     if (request.method === 'GET' && path === '/api/oauth/profile') return Response.json(PROFILE)
+    if (request.method === 'GET' && path === '/api/oauth/claude_cli/roles') {
+      endpoint.rolesAsked++
+      if (endpoint.roles !== null) {
+        await endpoint.roles
+        return Response.json({ organization_role: 'admin', workspace_role: null, organization_name: 'Fixture' })
+      }
+    }
     if (request.method !== 'POST' || !(path in GRANTS)) return new Response('not an address of this stand-in', { status: 404 })
     await request.text()
     endpoint.asked++
@@ -466,23 +473,34 @@ for (const road of roads) {
       const store = JSON.parse(readFileSync(credentialsPath(), 'utf8')) as { claudeAiOauth?: { refreshToken?: unknown } }
       return typeof store.claudeAiOauth?.refreshToken === 'string' ? store.claudeAiOauth.refreshToken : '(none)'
     }
-    const acpSignIn = async (): Promise<{ tab: TabVisit; storedAtPage: string; ended: string }> => {
+    const acpSignIn = async (): Promise<{ tab: TabVisit; storedAtPage: string; ending: Promise<string> }> => {
       let address = ''
       const client = { request: async (_method: unknown, params: { url?: string }) => { address = params.url ?? address; return { action: 'accept' } }, notify: async () => {} }
       const ending = acp.acpAuthenticate({ params: { methodId: 'claude' }, requestId: 1, signal: new AbortController().signal, client: client as never }, { terminalAuth: false, urlElicitation: true }).then(() => 'signed in', (error: Error) => error.message)
       await until(() => address !== '')
       const authorize = new URL(address)
-      const tab = await visitAsTab(`${authorize.searchParams.get('redirect_uri')}?${new URLSearchParams({ code: 'acp-code', state: authorize.searchParams.get('state') ?? '' })}`)
-      const storedAtPage = storedRefresh()
-      return { tab, storedAtPage, ended: await ending }
+      const noPage: TabVisit = { hops: [], url: '', status: 0, headers: new Headers(), body: '' }
+      const tab = await Promise.race([visitAsTab(`${authorize.searchParams.get('redirect_uri')}?${new URLSearchParams({ code: 'acp-code', state: authorize.searchParams.get('state') ?? '' })}`), sleep(5_000).then(() => noPage)])
+      return { tab, storedAtPage: storedRefresh(), ending }
     }
-    const viaAcp = await acpSignIn()
+    const viaAcp = { ...(await acpSignIn()), ended: '' }
+    viaAcp.ended = await viaAcp.ending
     check('an editor sign-in over ACP saves the credentials before the tab is told connected and saved', viaAcp.ended === 'signed in' && viaAcp.tab.status === 200 && titleOf(viaAcp.tab) === 'Connected - Anthropic - Mercury' && rowOf(viaAcp.tab, 'Credentials') === 'Saved locally for Mercury CLI' && viaAcp.storedAtPage === 'anthropic-refresh-fixture', `${viaAcp.ended} | ${viaAcp.tab.status} ${titleOf(viaAcp.tab)} | Credentials: ${rowOf(viaAcp.tab, 'Credentials')} | store when the page came: ${viaAcp.storedAtPage}`)
     rmSync(credentialsPath(), { force: true })
     endpoint.noRefresh = true
     const noRefresh = await acpSignIn()
     endpoint.noRefresh = false
+    await noRefresh.ending
     check('a token answer with no refresh token stores nothing, and the tab is not told it was saved', noRefresh.tab.status === 200 && titleOf(noRefresh.tab) === 'Connected - Anthropic - Mercury' && !noRefresh.tab.body.includes('<dt>Credentials</dt>') && noRefresh.storedAtPage !== 'anthropic-refresh-fixture' && storedRefresh() !== 'anthropic-refresh-fixture', `${noRefresh.ended} | ${noRefresh.tab.status} ${titleOf(noRefresh.tab)} | Credentials: ${rowOf(noRefresh.tab, 'Credentials')} | store: ${storedRefresh()}`)
+    rmSync(credentialsPath(), { force: true })
+    let releaseRoles!: () => void
+    endpoint.roles = new Promise<void>(resume => { releaseRoles = resume })
+    const rolesBefore = endpoint.rolesAsked
+    const rolesHeld = await acpSignIn()
+    releaseRoles()
+    endpoint.roles = null
+    const rolesHeldEnded = await rolesHeld.ending
+    check('an editor sign-in over ACP answers its tab once the credentials are saved, while the roles request is still unanswered; the roles are asked for after the flow, before the editor is answered', rolesHeld.tab.status === 200 && titleOf(rolesHeld.tab) === 'Connected - Anthropic - Mercury' && rowOf(rolesHeld.tab, 'Credentials') === 'Saved locally for Mercury CLI' && rolesHeldEnded === 'signed in' && endpoint.rolesAsked > rolesBefore, `${rolesHeld.tab.status === 0 ? 'no page 5 s after the callback, with the roles request held' : `${rolesHeld.tab.status} ${titleOf(rolesHeld.tab)}`} | roles asked ${endpoint.rolesAsked - rolesBefore} | ${rolesHeldEnded}`)
     rmSync(credentialsPath(), { force: true })
 
     const logs = await import('../../src/platform/logs/debugLog.ts')

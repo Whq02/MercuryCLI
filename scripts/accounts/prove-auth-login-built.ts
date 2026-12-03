@@ -48,6 +48,19 @@ try {
   check("with no screen running, the verb's page takes the configured theme and variant: the jellyfish band on the dark ground, whatever the browser prefers", headOf(configured.tab) === '#0D181B #EDE8DD #6FC7E8 #3F7E96' && configured.tab.body.includes('<meta name="color-scheme" content="dark">'), headOf(configured.tab))
   const plain = await login({})
   check("with no theme and no variant configured, the verb's page takes the default head on the dark ground", plain.status === 0 && headOf(plain.tab) === '#0D181B #EDE8DD #DD4444 #7B3232', `exit ${plain.status} | ${headOf(plain.tab)} | ${plain.stderr.slice(-300)}`)
+  standIn.modes.roles = 'hold'
+  const rolesBefore = standIn.asked.roles
+  const held = await builtAuthLogin(standIn)
+  let exited = false
+  void held.ended.then(() => { exited = true })
+  const noPage: TabVisit = { hops: [], url: '', status: 0, headers: new Headers(), body: '' }
+  const tab = await Promise.race([visitAsTab(held.address), new Promise<TabVisit>(resume => setTimeout(() => resume(noPage), 5_000))])
+  for (const deadline = Date.now() + 10_000; standIn.asked.roles === rolesBefore && Date.now() < deadline; ) await new Promise(resume => setTimeout(resume, 25))
+  const waitedOnRoles = standIn.asked.roles > rolesBefore && !exited
+  standIn.release()
+  standIn.modes.roles = 'absent'
+  const heldEnd = await held.ended
+  check("the verb's tab is answered once the credentials are saved, while the roles request is still unanswered; the verb answers it before it exits", tab.status === 200 && titleOf(tab) === 'Connected - Anthropic - Mercury' && waitedOnRoles && heldEnd.status === 0 && heldEnd.stdout.includes('Signed in'), `${tab.status === 0 ? 'no page 5 s after the callback, with the roles request held' : `${tab.status} ${titleOf(tab)}`} | roles asked ${standIn.asked.roles - rolesBefore}, the verb ${waitedOnRoles ? 'still running' : 'already gone'} then | exit ${heldEnd.status}`)
 } catch (error) {
   check('the built bundle can be driven', false, error instanceof Error ? error.message : String(error), '')
 } finally {
