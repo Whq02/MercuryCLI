@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { proofHome } from '../lib/hermetic.ts'
+import type { Page } from 'puppeteer-core'
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -62,7 +63,7 @@ const { runToolUse } = await import('../../src/engine/tool-dispatch/toolExecutio
 const { clearCommandsCache, findCommand, getCommands } = await import('../../src/commands/catalogue/commands.ts')
 const { getCommandName } = await import('../../src/commands/catalogue/command.ts')
 const { resolveBrowser } = await import('../../src/integrations/browser/browserResolver.ts')
-const { liveBrowserSessionCensus } = await import('../../src/integrations/browser/browserSession.ts')
+const { liveBrowserSessionCensus, setBrowserLaunchDriverForProof } = await import('../../src/integrations/browser/browserSession.ts')
 const { createParaphraseTools } = await import('../../src/integrations/extensions/bundled/paraphrase/tools.ts')
 const cwd = join(proofHome, 'workspace')
 mkdirSync(cwd, { recursive: true })
@@ -332,6 +333,23 @@ if (resolved.state !== 'ok') {
 }
 
 console.log(`  driving: ${resolved.source} — ${resolved.executablePath}`)
+const browserHosts: string[] = []
+const recordHosts = (page: Page): void => {
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.protocol === 'http:' || url.protocol === 'https:' || url.protocol === 'ws:' || url.protocol === 'wss:') browserHosts.push(url.host)
+  })
+}
+setBrowserLaunchDriverForProof(async options => {
+  const browser = await (await import('puppeteer-core')).default.launch(options)
+  for (const page of await browser.pages()) recordHosts(page)
+  browser.on('targetcreated', target => {
+    void target.page().then(page => {
+      if (page !== null) recordHosts(page)
+    }, () => undefined)
+  })
+  return browser
+})
 const fixture = await startParaphraseFixture(125)
 const closedUrl = await closedLoopbackUrl()
 
@@ -505,9 +523,20 @@ try {
     const abortMs = Date.now() - abortAt
     check('mid-flight abort stops the call promptly with abort reason', abortedErr instanceof Error && abortedErr.message === 'operator-stopped' && abortMs < 4000, `${String(abortedErr)} (${abortMs}ms)`)
     check('browser session is closed at the end', liveBrowserSessionCensus().every(row => row.lane !== 'paraphrase'))
-    check('no request left for any host other than the local fixture', foreignFetches.length === 0, JSON.stringify(foreignFetches))
+
+    const plantedHost = `localhost:${new URL(fixture.origin).port}`
+    const beaconTool = createParaphraseTools({ url: `${fixture.origin}/planted-beacon`, loadTimeoutMs: 5000, rewriteTimeoutMs: 5000 }).paraphraseTool
+    await dispatchTool(beaconTool, { text: 'A page that calls another host.' })
+    check('the browser recorder sees a request the page makes to a host other than the fixture', browserHosts.includes(plantedHost), JSON.stringify(browserHosts))
+    const offFixture = browserHosts.filter(host => host !== plantedHost && new URL(`http://${host}`).hostname !== '127.0.0.1')
+    check(
+      'no request left the browser or Node for any host but the local fixture',
+      foreignFetches.length === 0 && browserHosts.length > 0 && offFixture.length === 0,
+      JSON.stringify({ foreignFetches, offFixture, browserRequests: browserHosts.length }),
+    )
   }
 } finally {
+  setBrowserLaunchDriverForProof(null)
   await fixture.close()
 }
 

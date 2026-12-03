@@ -32,6 +32,7 @@ function widgetHtml(opts: {
   inputWordLimit?: number
   idleEarly?: boolean
   recaptcha?: 'badge' | 'challenge'
+  beacon?: boolean
 }): string {
   const includeWidget = opts.includeWidget ?? true
   const includeFluency = opts.includeFluency ?? true
@@ -51,6 +52,7 @@ function widgetHtml(opts: {
 <body>
   <header><h1>Paraphrasing Tool</h1></header>
   <paraphraser-embed></paraphraser-embed>
+  ${opts.beacon === true ? "<script>new Image().src = 'http://localhost:' + location.port + '/beacon';</script>" : ''}
   ${opts.recaptcha === undefined ? '' : '<div class="grecaptcha-badge" style="position:fixed;bottom:14px;right:-186px;width:256px;height:60px"><iframe title="reCAPTCHA" width="256" height="60" src="/recaptcha/api2/anchor?ar=1&k=fixture&size=invisible"></iframe></div><div id="rc-challenge" style="visibility:hidden;position:absolute;left:0;top:-10000px"><iframe title="recaptcha challenge expires in two minutes" width="400" height="580" src="/recaptcha/api2/bframe?k=fixture"></iframe></div>'}
   <script>
     class ParaphraserEmbed extends HTMLElement {
@@ -219,6 +221,11 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
     if (req.method === 'GET' && url.pathname === '/slow-paraphrase') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
       res.end(widgetHtml({ apiPath: '/api/paraphrase-slow', wordLimit, delayMs: 10 }))
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/planted-beacon') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(widgetHtml({ wordLimit, beacon: true }))
       return
     }
     if (req.method === 'GET' && url.pathname === '/paraphrase-closer') {
