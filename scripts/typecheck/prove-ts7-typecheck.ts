@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import '../lib/hermetic.ts'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -58,6 +58,21 @@ try {
     'typecheck runner reports TypeScript 7 even when PATH shadows tsc',
     ver.status === 0 && /^Version 7\./m.test(ver.out),
     `rc=${ver.status} out=${ver.out.trim().slice(0, 160)}`,
+  )
+
+  const manifest = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')) as { devDependencies?: Record<string, string> }
+  const pin = manifest.devDependencies?.['@typescript/native'] ?? ''
+  const pinned = /^npm:typescript@((\d+)\.(\d+)\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(pin)
+  check(
+    'package.json pins the type check to one exact TypeScript version, 7.1 or later',
+    pinned !== null && (Number(pinned[2]) > 7 || (Number(pinned[2]) === 7 && Number(pinned[3]) >= 1)),
+    `package.json devDependencies["@typescript/native"] is ${JSON.stringify(pin)}; write it as "npm:typescript@<one exact version, 7.1 or later>" with no range, then run bun install`,
+  )
+  const installed = /^Version (\S+)$/m.exec(ver.out)?.[1] ?? 'none'
+  check(
+    'typecheck runner runs the TypeScript version package.json pins',
+    pinned !== null && installed === pinned[1],
+    `installed: TypeScript ${installed} in node_modules/@typescript/native; pinned: ${pinned?.[1] ?? JSON.stringify(pin)} in package.json; run bun install in this tree so the type check runs the pinned compiler`,
   )
 
   const ts6 = spawnSync(process.execPath, [TS6_BIN, '--version'], { cwd: REPO, encoding: 'utf8', timeout: 30_000 })

@@ -104,7 +104,7 @@
     "@types/shell-quote": "^1.7.5",
     "@types/turndown": "^5.0.6",
     "@types/ws": "^8.18.1",
-    "@typescript/native": "npm:typescript@7.0.2",
+    "@typescript/native": "npm:typescript@7.1.0-beta",
     "@vscode/ripgrep": "^1.18.0",
     "@vscode/tree-sitter-wasm": "0.3.1",
     "fast-check": "4.9.0",
