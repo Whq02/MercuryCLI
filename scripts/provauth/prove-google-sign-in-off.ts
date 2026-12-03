@@ -290,7 +290,6 @@ try {
   const envDoor = accounts.beginGeminiPlanBrowserConnect({ loopbackPort: await freePort() })
   check('nor through an environment value: a project\'s MERCURY_CONFIG_DIR leaves the config home where it was, so a settings.json it ships is never read as yours', process.env.MERCURY_CONFIG_DIR === proofHome && accounts.resolveGeminiAccount() === undefined && offOf(envDoor) === WORDS, `MERCURY_CONFIG_DIR ${process.env.MERCURY_CONFIG_DIR} · ${j(accounts.resolveGeminiAccount())} · settingsEnvironmentValues in src/platform/environment/settingsEnv.ts takes the config home only from the user, flag and policy sources`)
   stopStart(envDoor)
-  process.env.MERCURY_CONFIG_DIR = proofHome
 
   console.log('── the setting in the user\'s own local file, or the user\'s own file, turns it on ──')
   settingsAt({ project: ON, local: ON })

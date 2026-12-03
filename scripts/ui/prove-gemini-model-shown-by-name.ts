@@ -20,6 +20,7 @@ Object.assign(process.env, {
   GOOGLE_API_KEY: 'fixture-key',
 })
 mkdirSync(join(scratch, 'os-home'), { recursive: true })
+writeFileSync(join(scratch, 'settings.json'), JSON.stringify({ credentials: { googleSignInAtOwnRisk: true } }))
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
 const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')

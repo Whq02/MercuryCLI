@@ -4,7 +4,7 @@
 
 import { mock } from 'bun:test'
 import { EventEmitter } from 'node:events'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -16,6 +16,7 @@ import type { LocalJSXCommandContext } from '../../src/commands/catalogue/comman
 
 const scratch = mkdtempSync(join(tmpdir(), 'mercury-logins-sign-in-small-'))
 process.env['MERCURY_CONFIG_DIR'] = scratch
+writeFileSync(join(scratch, 'settings.json'), JSON.stringify({ credentials: { googleSignInAtOwnRisk: true } }))
 process.env['MERCURY_CREDENTIAL_STORE'] = 'file'
 process.env['FORCE_COLOR'] = '0'
 process.env['MERCURY_CRITTER_IDLE'] = '0'

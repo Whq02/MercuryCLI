@@ -87,7 +87,7 @@ process.env.MERCURY_ANTIGRAVITY_CODE_ASSIST_BASE = base
 process.env.MERCURY_ANTIGRAVITY_MANIFEST_BASE = base
 writeFileSync(join(home, '.mercury.json'), JSON.stringify({ compatProvider: { llama: { baseUrl: `${base}/v1`, dialect: 'llamacpp', models: ['fixture'] } } }))
 const VERB = 'Debugging the sphinx'
-writeFileSync(join(home, 'settings.json'), JSON.stringify({ activity: { verbs: { mode: 'replace', verbs: [VERB] } } }))
+writeFileSync(join(home, 'settings.json'), JSON.stringify({ activity: { verbs: { mode: 'replace', verbs: [VERB] } }, credentials: { googleSignInAtOwnRisk: true } }))
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
 const { compatChatCallModel } = await import('../../src/models/roads/openaicompat/compatChatCallModel.ts')
