@@ -277,7 +277,7 @@ section('§6 behind a proxy on another host: a fetch, a WebSocket and axios to l
   const local = await reached(`${targetUrl}/loopback-local`, localFetchOptions(`${targetUrl}/loopback-local`))
   check('the local roads\' options for 127.0.0.1 go direct and reach the target', local === 'ok:/loopback-local', local)
   const anyLoopback = ['http://localhost:1/x', 'http://127.0.0.2:1/x', 'http://[::1]:1/x'].map(url => localFetchOptions(url).dispatcher)
-  check('…and so do their options for localhost, any 127.x address and [::1]: the direct agent, not the proxy\'s', anyLoopback.every(dispatcher => dispatcher === getApiDispatcher()), String(anyLoopback.map(dispatcher => dispatcher === getProxyAgent(elsewhere) ? 'proxy' : dispatcher === getApiDispatcher() ? 'direct' : 'other')))
+  check('…and so do their options for localhost, any 127.x address and [::1]: not the proxy\'s agent, which takes only a hop that leaves this machine', anyLoopback.every(dispatcher => dispatcher !== undefined && dispatcher !== getProxyAgent(elsewhere)), String(anyLoopback.map(dispatcher => dispatcher === getProxyAgent(elsewhere) ? 'proxy' : dispatcher === undefined ? 'none' : 'local')))
   check('their options for a host that is not loopback still carry the proxy', localFetchOptions('http://away.invalid/x').dispatcher === getProxyAgent(elsewhere))
   configureGlobalAgents()
   clearProxyEnv()

@@ -1,6 +1,7 @@
 export type ModelConfig = {
   firstParty: string
   canonical?: string
+  released?: string
   observedAt?: string
   source?: string
 }
@@ -16,27 +17,29 @@ export const ALL_MODEL_CONFIGS = {
   sonnet46: { firstParty: 'claude-sonnet-4-6' },
   sonnet5: { firstParty: 'claude-sonnet-5' },
   sonnet55: { firstParty: 'claude-sonnet-5-5' },
-  opus40: { firstParty: 'claude-opus-4-20250514', canonical: 'claude-opus-4' },
-  opus41: { firstParty: 'claude-opus-4-1-20250805', canonical: 'claude-opus-4-1' },
-  opus45: { firstParty: 'claude-opus-4-5-20251101', canonical: 'claude-opus-4-5' },
-  opus46: { firstParty: 'claude-opus-4-6' },
-  opus47: { firstParty: 'claude-opus-4-7', canonical: 'claude-opus-4-6' },
-  opus48: { firstParty: 'claude-opus-4-8', canonical: 'claude-opus-4-6' },
-  opus5: { firstParty: 'claude-opus-5' },
-  opus55: { firstParty: 'claude-opus-5-5' },
-  fable5: { firstParty: 'claude-fable-5' },
-  fable51: { firstParty: 'claude-fable-5-1' },
-  fable52: { firstParty: 'claude-fable-5-2' },
-  mythos5: { firstParty: 'claude-mythos-5', canonical: 'claude-fable-5' },
+  opus40: { firstParty: 'claude-opus-4-20250514', canonical: 'claude-opus-4', released: '2025-05-22' },
+  opus41: { firstParty: 'claude-opus-4-1-20250805', canonical: 'claude-opus-4-1', released: '2025-08-05' },
+  opus45: { firstParty: 'claude-opus-4-5-20251101', canonical: 'claude-opus-4-5', released: '2025-11-24' },
+  opus46: { firstParty: 'claude-opus-4-6', released: '2026-02-05' },
+  opus47: { firstParty: 'claude-opus-4-7', canonical: 'claude-opus-4-6', released: '2026-04-16' },
+  opus48: { firstParty: 'claude-opus-4-8', canonical: 'claude-opus-4-6', released: '2026-05-28' },
+  opus5: { firstParty: 'claude-opus-5', released: '2026-07-24' },
+  opus55: { firstParty: 'claude-opus-5-5', released: '2026-09-22' },
+  fable5: { firstParty: 'claude-fable-5', released: '2026-06-09' },
+  fable51: { firstParty: 'claude-fable-5-1', released: '2026-09-01' },
+  fable52: { firstParty: 'claude-fable-5-2', released: '2026-11-09' },
+  mythos5: { firstParty: 'claude-mythos-5', canonical: 'claude-fable-5', released: '2026-06-09' },
   mythos51: {
     firstParty: 'claude-mythos-5-1',
     canonical: 'claude-fable-5-1',
+    released: '2026-09-01',
     observedAt: '2026-10-25',
     source: 'https://platform.claude.com/docs/en/models/mythos-5-1/overview',
   },
   mythos52: {
     firstParty: 'claude-mythos-5-2',
     canonical: 'claude-fable-5-2',
+    released: '2026-11-09',
     observedAt: '2026-11-09',
     source: 'https://platform.claude.com/docs/en/models/mythos-5-2/overview',
   },

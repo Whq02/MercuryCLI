@@ -62,6 +62,7 @@ type LoadInitialMessagesResult = {
   brief?: string
   briefAdd?: string
   model?: string
+  modelSignOuts?: number
 }
 
 type LoadedConversation = NonNullable<Awaited<ReturnType<typeof loadConversationForResume>>>
@@ -117,6 +118,7 @@ export async function loadInitialMessages(
       brief: result.brief,
       briefAdd: result.briefAdd,
       model: result.model,
+      modelSignOuts: result.modelSignOuts,
     }
   }
 

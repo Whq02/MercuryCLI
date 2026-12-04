@@ -221,8 +221,10 @@ bun run setup
 fetched packs in step 7, and builds the native addons (`native/voice`, `native/whisper`,
 `native/desktop` and `native/embed`) plus the default embedding model whenever
 Rust (`cargo`, and `cmake` for `native/whisper`) is installed, skipping any
-pack whose toolchain is absent. On Windows, compile the `brush` shell engine
-separately with `bun run scripts/vendor/build-brush.ts` when Rust is installed.
+pack whose toolchain is absent. `native/whisper` also needs LLVM's libclang,
+and without it `bun run setup` stops at that pack (step 7 says why). On
+Windows, compile the `brush` shell engine separately with
+`bun run scripts/vendor/build-brush.ts` when Rust is installed.
 
 If you prefer to run the steps one at a time, start with `bun install`:
 
@@ -288,8 +290,10 @@ bun run scripts/vendor/fetch-bash-win.ts
 Four more packs are built from source, each with a Rust toolchain
 installed (https://rustup.rs, the MSVC toolchain): the voice capture addon
 (`bun run scripts/vendor/build-voice.ts`), the on-device transcriber addon
-(`bun run scripts/vendor/build-whisper.ts`, which also needs cmake beside
-cargo: `winget install Kitware.CMake`), the shell engine
+(`bun run scripts/vendor/build-whisper.ts`, which also needs cmake and LLVM's
+libclang beside cargo: `winget install Kitware.CMake` and `winget install LLVM.LLVM`;
+the build looks for `C:\Program Files\LLVM\bin\libclang.dll`, where LLVM's installer
+puts it, or for the file `LIBCLANG_PATH` names), the shell engine
 (`bun run scripts/vendor/build-brush.ts`; upstream publishes no Windows
 binary, so the engine is compiled from its published crate and the first build
 takes several minutes), and the local semantic memory embedding addon and
@@ -298,7 +302,11 @@ takes several minutes), and the local semantic memory embedding addon and
 memory lookup runs word match only). Without cargo, or without cmake for the
 transcriber, each says so and skips: Mercury runs without voice input, voice
 takes go to a remote transcriber, memory runs word match only, and the Bash tool
-keeps Git for Windows' bash (the health check names each remedy). A release
+keeps Git for Windows' bash (the health check names each remedy). Without
+libclang the transcriber does not skip: `build-whisper.ts` falls back to the
+bindings whisper-rs ships, which are generated for Linux, cargo stops at
+`whisper-rs-sys` with `error[E0080]` on their size checks, and `bun run setup`
+stops there, before the desktop and embedding packs. A release
 archive always carries the engine, the embedding pack and the model; only a
 source build without cargo lacks them. On Windows the embedding pack runs a
 vectorised maths kernel, so a Recall by meaning takes about a tenth of a

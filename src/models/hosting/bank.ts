@@ -295,6 +295,8 @@ export function bankDownloadPlan(recipe: HostRecipe): { revision?: string; inclu
   if (recipe.weightFile) return { include: [posix.dirname(recipe.weightFile) === '.' ? '*.gguf' : posix.dirname(recipe.weightFile) + '/*'] }
   return { include: [] }
 }
+const sh = (value: string): string => "'" + value.replaceAll("'", "'\\''") + "'"
+export const hfVenvSteps = (own: string, venv: string): string[] => ['mkdir -p ' + sh(own), 'py=$(python3 -I -c ' + sh('import sys; print(sys.executable)') + ' 2>/dev/null | tail -n 1)', '[ -f "$py" ] && [ -x "$py" ] || py=python3', 'cd ' + sh(own), '"$py" -I -m venv ' + sh(venv)]
 export function bankDownloadScript(recipe: HostRecipe, path: string, windows = hostScriptDialect() === 'powershell'): string {
   const plan = bankDownloadPlan(recipe)
   const home = homeDirectory()
@@ -303,13 +305,12 @@ export function bankDownloadScript(recipe: HostRecipe, path: string, windows = h
     const own = join(home, '.local', 'share', 'mercury-host')
     const venv = join(own, 'hf')
     const args = [ps(recipe.model), ...(plan.revision ? ['--revision', ps(plan.revision)] : []), ...(plan.include.length ? ['--include', ...plan.include.map(ps)] : []), '--local-dir', ps(path)].join(' ')
-    return '[IO.Directory]::CreateDirectory(' + ps(own) + ') | Out-Null\nSet-Location -LiteralPath ' + ps(own) + '\npython -I -m venv ' + ps(venv) + '\nif ($LASTEXITCODE -ne 0) { throw "python -m venv failed" }\n& ' + ps(join(venv, 'Scripts', 'pip.exe')) + ' install --upgrade huggingface_hub\nif ($LASTEXITCODE -ne 0) { throw "pip install failed" }\n& ' + ps(join(venv, 'Scripts', 'hf.exe')) + ' download ' + args + '\nif ($LASTEXITCODE -ne 0) { throw "download failed" }\n'
+    return '[IO.Directory]::CreateDirectory(' + ps(own) + ') | Out-Null\n$py = ' + ps('python') + '\ntry { $found = & python -I -c ' + ps('import base64, sys; print(base64.b64encode(sys.executable.encode()).decode())') + ' | Select-Object -Last 1; if ($LASTEXITCODE -eq 0 -and $found) { $py = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($found)) } } catch { }\nSet-Location -LiteralPath ' + ps(own) + '\n& $py -I -m venv ' + ps(venv) + '\nif ($LASTEXITCODE -ne 0) { throw "python -m venv failed" }\n& ' + ps(join(venv, 'Scripts', 'pip.exe')) + ' install --upgrade huggingface_hub\nif ($LASTEXITCODE -ne 0) { throw "pip install failed" }\n& ' + ps(join(venv, 'Scripts', 'hf.exe')) + ' download ' + args + '\nif ($LASTEXITCODE -ne 0) { throw "download failed" }\n'
   }
-  const sh = (value: string): string => "'" + value.replaceAll("'", "'\\''") + "'"
   const own = resolve(home, '.local/share/mercury-host')
   const venv = join(own, 'hf')
   const args = [sh(recipe.model), ...(plan.revision ? ['--revision', sh(plan.revision)] : []), ...(plan.include.length ? ['--include', ...plan.include.map(sh)] : []), '--local-dir', sh(resolve(path))].join(' ')
-  return 'mkdir -p ' + sh(own) + '\ncd ' + sh(own) + '\npython3 -I -m venv ' + sh(venv) + '\n' + sh(venv + '/bin/pip') + ' install --upgrade huggingface_hub\n' + sh(venv + '/bin/hf') + ' download ' + args + '\n'
+  return hfVenvSteps(own, venv).join('\n') + '\n' + sh(venv + '/bin/pip') + ' install --upgrade huggingface_hub\n' + sh(venv + '/bin/hf') + ' download ' + args + '\n'
 }
 export function folderBytes(path: string): number {
   let total = 0

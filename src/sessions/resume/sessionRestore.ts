@@ -29,6 +29,7 @@ export type ResumedConversationListing = {
   advisor?: boolean
   swarm?: boolean
   model?: string
+  modelSignOuts?: number
   worktreeSession?: PersistedWorktreeSession | null
   prNumber?: number
   prUrl?: string

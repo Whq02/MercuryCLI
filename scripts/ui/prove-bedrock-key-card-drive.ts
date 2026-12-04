@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -141,6 +141,29 @@ async function built(tag: string, argv: string[], extra: Record<string, string>,
 
 const headless = (tag: string, extra: Record<string, string>, args: string[], home?: string) => built(tag, ['run', 'say the word', ...args], extra, home)
 
+function inProject(tag: string, argv: string[], extra: Record<string, string>, home: string): Promise<{ code: number | null; said: string; hits: Hit[] }> {
+  const before = hits.length
+  return new Promise(resolve => {
+    const env = { PATH: process.env.PATH ?? '', TMPDIR: process.env.TMPDIR ?? tmpdir(), HOME: home, MERCURY_CONFIG_DIR: home, MERCURY_DAEMON_DIR: join(home, 'daemon'), MERCURY_CREDENTIAL_STORE: 'file', MERCURY_BOOT_PREFLIGHT: '0', MERCURY_MAX_RETRIES: '0', MERCURY_LOCAL_PROBE_TARGETS: 'none', BROWSER: '/usr/bin/true', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', MERCURY_BEDROCK_API_BASE: SEAM, ...extra }
+    const child = spawn(NODE, [BIN, ...argv], { cwd: CWD, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    let said = ''
+    child.stdout.on('data', (chunk: Buffer) => (said += chunk.toString('utf8')))
+    child.stderr.on('data', (chunk: Buffer) => (said += chunk.toString('utf8')))
+    const wall = setTimeout(() => child.kill('SIGKILL'), vshotBudgetMs(120_000))
+    child.on('close', code => {
+      clearTimeout(wall)
+      reapDaemonFoldersSync([home])
+      console.log(`  ${tag} (exit ${code}): ${said.trim().split('\n').slice(-3).join(' / ').slice(0, 400)}`)
+      resolve({ code, said, hits: hits.slice(before) })
+    })
+  })
+}
+
+function newestSession(home: string): string {
+  const transcripts = readdirSync(join(home, 'projects')).flatMap(dir => readdirSync(join(home, 'projects', dir)).filter(name => /^[0-9a-f-]{36}\.jsonl$/.test(name)).map(name => join(home, 'projects', dir, name)))
+  return (transcripts.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.jsonl$/, '')
+}
+
 try {
   console.log(`bundle ${BIN}; scratch ${ROOT}; Amazon Bedrock is a stand-in at ${SEAM}, and no request goes to Amazon`)
   const homes = new Map<string, string>()
@@ -182,9 +205,28 @@ try {
   check(`the same home with --model ${GLOBAL} sends the turn on that key and prints the answer`, picked.code === 0 && picked.said.includes(SETTLED) && picked.hits.length === 1 && picked.hits[0]!.authorization === `Bearer ${ENV_KEY}` && picked.hits[0]!.body.model === 'global.amazon.ergo-1.0', `${picked.said.slice(-600)} ${JSON.stringify(picked.hits.map(hit => [hit.path, hit.authorization, hit.body.model]))}`)
   const stored = await headless('stored-key', {}, [], homes.get('region')!)
   check('the key stored on the card makes Amazon Ergo the default, and the turn carries that key', stored.code === 0 && stored.said.includes(SETTLED) && stored.hits.length === 1 && stored.hits[0]!.authorization === `Bearer ${CARD_KEY}` && stored.hits[0]!.body.model === 'global.amazon.ergo-1.0', `${stored.said.slice(-600)} ${JSON.stringify(stored.hits.map(hit => [hit.path, hit.authorization, hit.body.model]))}`)
+  const regionHome = homes.get('region')!
+  const bornBefore = await inProject('born-before', ['run', 'say the word'], {}, regionHome)
+  const beforeId = newestSession(regionHome)
+  const bornBeforeToo = await inProject('born-before-too', ['run', 'say the word'], {}, regionHome)
+  check('premise: two sessions in the project are born on Amazon Ergo on the stored key before the sign-out', [bornBefore, bornBeforeToo].every(run => run.code === 0 && run.hits.length === 1 && run.hits[0]!.authorization === `Bearer ${CARD_KEY}`) && beforeId !== newestSession(regionHome), JSON.stringify([bornBefore, bornBeforeToo].map(run => run.hits.map(hit => hit.authorization))))
   await built('logout', ['auth', 'logout'], {}, homes.get('region')!)
   const afterLogout = await headless('after-logout', { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, [], homes.get('region')!)
   check('after the card stored a key and mercury auth logout signed out, the variable still exported is no word: the run asks for a model and sends nothing', afterLogout.code !== 0 && afterLogout.said.includes('choose a model') && afterLogout.hits.length === 0, `${afterLogout.said.slice(-600)} · userWordStands in src/models/roads/providerUsage.ts`)
+  const continueEnv = { ...ptyEnv(regionHome), AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }
+  delete continueEnv.ANTHROPIC_API_KEY
+  const beforeContinue = hits.length
+  const continued = await ptyLeg('continue-after-logout-120x50', regionHome, continueEnv, [faceGate(`${ESC}[B`, 'face'), gate('❯ Continue Last Session', '\r'), gate('? for shortcuts', 'hello\r', 'chat'), witness('choose a model · /model', 'answer')], 'choose a model · /model', 120, 50)
+  const continuedAnswer = continued.marks.get('answer') ?? ''
+  check(`after mercury auth logout, with AWS_BEARER_TOKEN_BEDROCK exported, Continue Last Session on a session born on Amazon Ergo says its model has no credential here, and "hello" sends Amazon Bedrock nothing (base: it resumed on ${GLOBAL} and the turn was billed to the variable's key)`, continued.result.status === 0 && squeeze(continuedAnswer).includes(squeeze(`the session's model ${GLOBAL} has no credential here`)) && hits.length === beforeContinue, `${continued.result.stderr.slice(-400)} ${excerpt(continuedAnswer)} requests: ${JSON.stringify(hits.slice(beforeContinue).map(hit => hit.authorization))} · choiceWithdrawn in src/models/roads/providerUsage.ts, read by the resume road in src/daemon/concourse-workers/admit.ts`)
+  const resumedBefore = await inProject('resume-before', ['run', '--resume', beforeId, '--format', 'rows', 'say the word'], { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, regionHome)
+  check(`a headless --resume of a session from before the sign-out says its model is not usable and that no default model is set, and sends Amazon Bedrock nothing (base: it resumed on ${GLOBAL} with the variable's key)`, resumedBefore.hits.length === 0 && resumedBefore.said.includes(`The resumed session's model '${GLOBAL}' is not usable (the bedrock family holds no credential on this account), and no default model is set; name one with --model.`), `${resumedBefore.said.slice(-600)} requests: ${JSON.stringify(resumedBefore.hits.map(hit => hit.authorization))} · resolveHeadlessModel in src/daemon/runner/model.ts asks choiceWithdrawn with the count the transcript's model row holds`)
+  const newestBeforeRename = newestSession(regionHome)
+  const renamed = await inProject('continue-named-again', ['run', '--continue', '--model', GLOBAL, 'say the word'], { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, regionHome)
+  check('mercury run --continue --model on that same session, with only the variable set, names Amazon Ergo again and runs on the variable', newestBeforeRename === beforeId && renamed.code === 0 && renamed.said.includes(SETTLED) && renamed.hits.length === 1 && renamed.hits[0]!.authorization === `Bearer ${ENV_KEY}`, `newest ${newestBeforeRename} · ${renamed.said.slice(-600)} ${JSON.stringify(renamed.hits.map(hit => [hit.authorization, hit.body.model]))}`)
+  const namedAfter = await inProject('named-after', ['run', 'say the word', '--model', GLOBAL], { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, regionHome)
+  const continuedAfter = await inProject('continue-after', ['run', '--continue', 'say the word'], { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, regionHome)
+  check('a session started on the variable after the sign-out resumes on Amazon Ergo with a headless --continue, on the variable', namedAfter.code === 0 && namedAfter.hits.length === 1 && continuedAfter.code === 0 && continuedAfter.said.includes(SETTLED) && continuedAfter.hits.length === 1 && continuedAfter.hits[0]!.authorization === `Bearer ${ENV_KEY}` && continuedAfter.hits[0]!.body.model === 'global.amazon.ergo-1.0', `${continuedAfter.said.slice(-600)} ${JSON.stringify(continuedAfter.hits.map(hit => [hit.authorization, hit.body.model]))} · the transcript's model row carries the sign-out count (saveSessionModel in src/sessions/transcripts/sessionListings.ts)`)
   const health = await built('health', ['health', '--json'], { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY })
   const anthropicRow = (JSON.parse(health.stdout) as { sections: Array<{ checks: Array<{ id: string; status: string; evidence?: string }> }> }).sections.flatMap(section => section.checks).find(row => row.id === 'auth-anthropic')
   check('with the variable alone, mercury health says no turn can run, and does not say the session routes to Amazon Bedrock', anthropicRow?.status === 'warn' && !String(anthropicRow.evidence).includes('bedrock'), `${JSON.stringify(anthropicRow)} · signedInPresences in src/models/roads/providerUsage.ts, read by routedAuthFamily in src/platform/health/sections/auth.ts`)

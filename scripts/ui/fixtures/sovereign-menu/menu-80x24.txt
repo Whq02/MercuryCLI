@@ -15,9 +15,9 @@
     Samples                         default (off)
   agents
     Crewmates                       default (on)
-  miscellaneous
-    Launch animation                default (on)
-  ↓ 10 more
+  system prompt
+    Light prompt                    default (off)
+  ↓ 13 more
 
   no permission question is asked — not for files, commands, or computer use;…
   ↑↓ move · ↵ change · ⌫ default · a receipts · esc back
