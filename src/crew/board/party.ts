@@ -1,5 +1,5 @@
 import type { UUID } from 'crypto'
-import type { BoardEvent, BoardSeat } from './contracts.js'
+import { boardLabelKey, boardNamesIn, type BoardEvent, type BoardSeat } from './contracts.js'
 import type { CrewChatChannel, CrewChatKind, CrewChatLifecycle, CrewChatRole, SystemCrewChatMessage } from '../../engine/message-shapes/message.js'
 import { chatSeatSlot, parkedWords } from './chat.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -34,6 +34,13 @@ function lifecycleWords(lifecycle: CrewChatLifecycle, team: string | undefined):
   return lifecycle.kind === 'launched' ? 'Swarm launched' : 'done'
 }
 
+function addressedWords(event: ScreenEvent): string {
+  const said = new Set(boardNamesIn(event.text).map(boardLabelKey))
+  const names = (event.addresses ?? []).filter(address => !said.has(boardLabelKey(address))).map(address => event.recipients?.find(seat => seat.agent === address || boardLabelKey(seat.name) === boardLabelKey(address))?.name ?? address)
+  const unsaid = [...new Set(names)].filter(name => !said.has(boardLabelKey(name)))
+  return unsaid.length === 0 ? event.text : `${unsaid.map(name => `@${name}`).join(' ')} ${event.text}`
+}
+
 function partyRow(event: ScreenEvent, seats: readonly BoardSeat[], turnId?: string): SystemCrewChatMessage {
   const authorRole: CrewChatRole = event.lifecycle ? 'system' : event.authorRole ?? (event.author.agentId === 'main' ? 'lead' : 'peer')
   const label = event.channel === undefined ? undefined : event.channel.kind === 'general' ? 'all' : event.channel.target
@@ -46,7 +53,7 @@ function partyRow(event: ScreenEvent, seats: readonly BoardSeat[], turnId?: stri
     isMeta: false,
     uuid: event.eventId as UUID,
     timestamp: event.createdAt,
-    content: event.lifecycle !== undefined ? lifecycleWords(event.lifecycle, event.team) : authorRole === 'owner' && label !== undefined ? `@${label} ${event.text}` : event.text,
+    content: event.lifecycle !== undefined ? lifecycleWords(event.lifecycle, event.team) : authorRole === 'owner' && label !== undefined ? `@${label} ${event.text}` : addressedWords(event),
     seq: event.seq,
     name: authorRole === 'lead' ? 'main' : event.authorName ?? event.author.agentId,
     ...(lifeRow(event) ? { agent: event.author.agentId } : {}),
