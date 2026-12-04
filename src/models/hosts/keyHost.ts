@@ -44,9 +44,9 @@ export function keyHostEnvNames(): readonly string[] {
   return [...new Set(keyHosts().flatMap(host => host.keyEnv))]
 }
 
-export function keyHostDocuments(host: KeyHost, baseUrl: string): boolean {
+export function keyHostAlsoAt(host: KeyHost, baseUrl: string): boolean {
   const address = (value: string): string => (URL.canParse(value) ? new URL(value).href : value).replace(/\/+$/, '')
-  return [host.baseUrl, ...(host.otherAddresses ?? [])].some(documented => address(documented) === address(baseUrl))
+  return (host.otherAddresses ?? []).some(documented => address(documented) === address(baseUrl))
 }
 
 export function keyHostSkips(host: KeyHost, modelId: string): boolean {

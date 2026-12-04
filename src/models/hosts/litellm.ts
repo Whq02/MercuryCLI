@@ -10,7 +10,6 @@ export const host: KeyHost = {
   models: [],
   liveList: true,
   skip: ['embed', 'rerank', 'tts', 'whisper', 'transcri', 'moderation'],
-  note: 'is a gateway you run yourself, at http://localhost:4000 unless you move it',
   addressIsYours: true,
   sources: [
     { url: 'https://docs.litellm.ai/docs/proxy/docker_quick_start', read: '2026-12-04' },

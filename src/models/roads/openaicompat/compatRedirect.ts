@@ -7,15 +7,20 @@ const MAX_REDIRECTS = 20
 
 export function keepHeadersWithinOrigin(fetchImpl: typeof fetch): typeof fetch {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
-    let url = new URL(typeof input === 'string' || input instanceof URL ? String(input) : input.url)
-    let request: RequestInit = { ...init, redirect: 'manual' }
+    if (init?.redirect !== undefined && init.redirect !== 'follow') return fetchImpl(input, init)
+    const asked = typeof input === 'string' || input instanceof URL ? undefined : input
+    let url = new URL(asked === undefined ? String(input) : asked.url)
+    let request: RequestInit = asked === undefined
+      ? { ...init, redirect: 'manual' }
+      : { method: asked.method, headers: asked.headers, signal: asked.signal, ...(asked.body === null ? {} : { body: await asked.clone().arrayBuffer() }), ...init, redirect: 'manual' }
     for (let hop = 0; ; hop++) {
       const response = await fetchImpl(url.href, request)
       const location = REDIRECT_STATUSES.has(response.status) ? response.headers.get('location') : null
       if (location === null) return response
       void response.body?.cancel().catch(passedOver)
       if (hop === MAX_REDIRECTS) throw new TypeError(`fetch failed: ${url.origin} redirected more than ${MAX_REDIRECTS} times`)
-      const next = new URL(location, url)
+      const next = URL.canParse(location, url) ? new URL(location, url) : undefined
+      if (next === undefined || (next.protocol !== 'http:' && next.protocol !== 'https:')) throw new TypeError(`fetch failed: ${url.origin} redirected to an address that is not http or https`)
       const headers = new Headers(request.headers)
       const method = (request.method ?? 'GET').toUpperCase()
       const asGet = (response.status === 303 && method !== 'GET' && method !== 'HEAD') || ((response.status === 301 || response.status === 302) && method === 'POST')
