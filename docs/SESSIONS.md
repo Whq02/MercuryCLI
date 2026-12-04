@@ -957,7 +957,11 @@ that headroom anyway, the turn recovers instead of ending:
 - If it still does not fit, one plain line states what was tried and what to
   do: shorten or split an oversized message, use `/compact` to fold by hand,
   `/clear` to start fresh, or `/model` to pick a larger window. A headless run
-  reports the same reason with headless remedies.
+  reports the same reason with headless remedies. With an Auto-compact window
+  chosen below the model's own, a conversation the fold cannot bring under that
+  window carries on under the model's own window instead, and one line names
+  the conversation's size and both windows, and that `/config` changes the
+  window and `/clear` starts fresh.
 
 Each step runs at most once per stretch of work; a completed tool round
 starts a fresh one. The

@@ -21,10 +21,13 @@ the project's compiler has no executable for this machine it reads
 its nearest `tsconfig.json` nor a project that one refers to lists keeps the
 packaged compiler's answer, and a workspace with two compilers uses the one
 nearest its root. Another program's write to a TypeScript 7 project's files,
-a file it makes or removes there included, shows in diagnostics at the first
-ask made two seconds or more after the sidecar last checked that project's
-files on disk; a first file in a folder that held none of them shows at the
-first ask after the project's file list is 30 seconds old.
+a file it makes or removes there included, and to the files its compiler lists
+for its program, a dependency's declarations under `node_modules` among them,
+shows in diagnostics at the first ask made two seconds or more after the
+sidecar last checked them on disk; a first file in a folder that held none of
+the project's files shows at the first ask after its file list is 30 seconds
+old. A package installed after an import of it failed shows in the first
+diagnostics after it arrives.
 
 `LspRead` asks those servers about definitions, references, types,
 documentation, callers, callees, symbols, diagnostics and server status. It
