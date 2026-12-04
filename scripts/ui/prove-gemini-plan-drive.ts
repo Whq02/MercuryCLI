@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const arg = (name: string): string | undefined => {
@@ -18,7 +19,7 @@ const FRAMES = arg('--frames')
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), 'gemini-plan-drive-')))
 const CWD = join(ROOT, 'project')
 mkdirSync(CWD)
-const NODE = existsSync(join(dirname(BIN), 'vendor/node/bin/node')) ? join(dirname(BIN), 'vendor/node/bin/node') : 'node'
+const NODE = existsSync(vendoredNodeIn(dirname(BIN))) ? vendoredNodeIn(dirname(BIN)) : 'node'
 const driver = resolveCaptureDriver()
 if (driver.kind !== 'posix-pty') throw new Error(`capture unavailable: ${driver.kind}`)
 const ESC = '\x1b'

@@ -202,8 +202,9 @@ they finish` (a new background daemon starts on the new version for new
 sessions while the old daemon finishes any running sessions and exits when they
 end); `moves to v… when its N live sessions finish`; `already on v…`; `none running in this home — the next
 session here starts one on v…`; or `` could not be moved — <why>;
-`mercury daemon stop` ends it and the next session starts one on v… ``. The final
-line notes that any open Mercury terminal window continues running on the build
+`mercury daemon stop` ends it and the next session starts one on v… ``. A sign-in
+or sign-out in Logins reaches the sessions the old daemon still runs as well.
+The final line notes that any open Mercury terminal window continues running on the build
 it started with until you close and reopen it: existing sessions keep running,
 and at its next daemon check the open window shows a notice that a newer
 version is installed. `--json` reports the same two fields:

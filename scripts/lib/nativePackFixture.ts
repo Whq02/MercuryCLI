@@ -2,11 +2,12 @@ import { spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { CpuFloorProbe } from '../../src/platform/native/cpuFloor.ts'
+import { NATIVE_PACK_DIR_FLAG } from '../../src/platform/native/loader.ts'
 import { NATIVE_BUILD_COMMAND, NATIVE_MANIFEST_FILE, NATIVE_PACK_NAME, NATIVE_PACKS, nativePackDirFor, nativePackTreeDigest, nativePlatform, readNativeManifest, sha256OfFile, type NativeManifest, type NativePack, type NativePackRecord } from '../../src/platform/native/pack.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 
-export const NATIVE_PACK_DIR_FLAG = 'MERCURY_NATIVE_PACK_DIR'
+export { NATIVE_PACK_DIR_FLAG }
 
 export function builtNativePackDir(): string {
   return nativePackDirFor(ROOT)
@@ -85,7 +86,7 @@ function inChild<T>(dir: string | null, body: string): T {
   return JSON.parse(child.stdout) as T
 }
 
-export interface ChildLoad {
+interface ChildLoad {
   state: 'ok' | 'unavailable'
   note: string
   file: string

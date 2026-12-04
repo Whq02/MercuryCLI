@@ -8,7 +8,7 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { pollUntil } from '../../platform/async/deadline.js'
 import { sleep } from '../../platform/async/sleep.js'
 import type { desktop } from '../../platform/native/bindings.js'
-import { loadNativePack, NATIVE_PACK_DIR_FLAG, nativeChildOpen, nativePackAbsentPrefix, resetNativeForTest, resolveNativePack, type NativeAddon } from '../../platform/native/loader.js'
+import { loadNativePack, NATIVE_PACK_DIR_FLAG, nativeChildOpen, nativePackAbsentPrefix, resolveNativePack, type NativeAddon } from '../../platform/native/loader.js'
 import { nativeBuildCommandFor, nativeCheckoutRoot } from '../../platform/native/pack.js'
 import { desktopGrantWordsForPlatform } from '../../platform/host-os/words.js'
 import { computerAccessWords } from './computerAccess.js'
@@ -71,7 +71,7 @@ const TERMINAL_IDENTITIES: Record<string, string> = {
   vscode: 'com.microsoft.VSCode',
 }
 const DESKTOP_TYPE_GAP_CAP_MS = 1_000
-export const DESKTOP_BUILD_COMMAND = nativeBuildCommandFor('desktop')
+const DESKTOP_BUILD_COMMAND = nativeBuildCommandFor('desktop')
 const OPEN_DESKTOP = nativeChildOpen('desktop')
 
 export function desktopPackAbsentNote(checkoutRoot: string | null = nativeCheckoutRoot()): string {
@@ -959,7 +959,6 @@ export function resolveNativeDesktopDriver(): DesktopDriverLoad {
 
 export function resetNativeDesktopDriverForTest(): void {
   driverLoad = null
-  resetNativeForTest()
 }
 
 function computerUseSwitchOn(): boolean {

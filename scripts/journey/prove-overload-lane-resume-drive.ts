@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const arg = (name: string): string | undefined => {
   const at = process.argv.indexOf(name)
@@ -21,7 +22,7 @@ if (!existsSync(BIN)) {
   console.error(`✗ ${BIN} missing — run \`bun run build.ts\` first`)
   process.exit(1)
 }
-const vendoredNode = join(dirname(BIN), 'vendor', 'node', 'bin', 'node')
+const vendoredNode = vendoredNodeIn(dirname(BIN))
 const NODE = existsSync(vendoredNode) ? vendoredNode : 'node'
 const { seedFirstRun } = await import('../lib/firstRunSeed.ts')
 const { vshotBudgetMs, resolveCaptureDriver } = await import('../lib/captureDriver.ts')

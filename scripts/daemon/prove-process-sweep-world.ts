@@ -8,6 +8,7 @@ import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { requirePositivePid } from '../lib/processGroup.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const SCRATCH_ROOT = process.platform === 'darwin' ? '/private/tmp/mw' : tmpdir()
 mkdirSync(SCRATCH_ROOT, { recursive: true })
@@ -22,7 +23,7 @@ const argAfter = (flag: string): string | undefined => {
   return at >= 0 ? process.argv[at + 1] : undefined
 }
 const DIST = argAfter('--dist') ?? join(REPO, 'dist', 'mercury.mjs')
-const VENDORED_NODE = join(REPO, 'dist', 'vendor', 'node', 'bin', 'node')
+const VENDORED_NODE = vendoredNodeIn(join(REPO, 'dist'))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : 'node'
 if (!existsSync(DIST)) {
   console.error('✗ dist/mercury.mjs missing — run `bun run build.ts` first')

@@ -16,12 +16,6 @@ export function nativeFileName(spec: NativeFileSpec, platform: string): string {
   return `${spec.stem}.${platform}.node`
 }
 
-export function nativeFileOf(pack: NativePack): NativeFileSpec {
-  const spec = NATIVE_FILES.find(file => file.packs.includes(pack))
-  if (spec === undefined) throw new Error(`no native file holds ${pack}: add it to NATIVE_FILES in scripts/vendor/nativeFiles.ts`)
-  return spec
-}
-
 export const NATIVE_PACK_CRATES: Record<NativePack, string> = {
   tty: 'mercury_native',
   embed: 'mercury_embed',

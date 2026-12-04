@@ -17,9 +17,10 @@ impl Task for Later {
     }
 }
 
+const PANICS_DOOR: u32 = line!() + 1;
 #[export(namespace = "probe")]
 pub fn panics() -> u32 {
-    panic!("planted in a call at line {}", line!())
+    panic!("planted in a call at line {} under the door at line {}", line!(), PANICS_DOOR)
 }
 
 #[export(namespace = "probe", ts_return_type = "Promise<number>")]

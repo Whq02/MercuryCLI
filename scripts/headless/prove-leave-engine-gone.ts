@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -15,7 +16,7 @@ if (!existsSync(DIST)) {
   process.exit(0)
 }
 console.log(`build under proof: ${DIST}`)
-const VENDORED_NODE = join(DIST, '..', 'vendor', 'node', 'bin', 'node')
+const VENDORED_NODE = vendoredNodeIn(join(DIST, '..'))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : (Bun.which('node') ?? 'node')
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), 'leave-engine-gone-')))
 process.env.MERCURY_CONFIG_DIR = join(ROOT, 'proof-home')

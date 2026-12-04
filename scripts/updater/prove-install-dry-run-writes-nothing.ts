@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { stageInstall } from '../lib/stagedInstall.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 if (process.platform === 'win32') {
   console.log('prove-install-dry-run-writes-nothing: [SKIP] the staged release archive is the POSIX one; the Windows launchers are walked by hand')
@@ -20,7 +21,7 @@ const TREE = resolve(import.meta.dir, '..', '..')
 const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'dry-')))
 const archive = stageInstall('release', join(SCRATCH, 'archive'))
 const launcher = join(dirname(archive.bundle), 'mercury')
-const node = join(dirname(archive.bundle), 'vendor', 'node', 'bin', 'node')
+const node = vendoredNodeIn(dirname(archive.bundle))
 const NOTE = 'note: no changes made (dry run); configuration and sessions are never touched'
 
 const run = (command: string, home: string, args: string[]): { status: number | null; stdout: string; stderr: string } =>

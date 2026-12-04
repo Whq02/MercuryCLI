@@ -8,6 +8,7 @@ import { vshotBudgetMs, resolveCaptureDriver } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { childEnv, startFixture } from '../daemon/dupline-world.ts'
 import { keyHintLabel } from '../../src/screen/widgets/keyHintLabel.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -17,7 +18,7 @@ const argAfter = (flag: string): string | undefined => {
 const BIN = argAfter('--dist') ?? join(REPO, 'dist', 'mercury.mjs')
 const FRAMES = argAfter('--frames')
 const VSHOT = join(REPO, 'scripts', 'ui', 'vshot.py')
-const vendoredNode = join(BIN, '../vendor/node/bin/node')
+const vendoredNode = vendoredNodeIn(join(BIN, '..'))
 const NODE = existsSync(vendoredNode) ? vendoredNode : 'node'
 if (!existsSync(BIN)) throw new Error('dist/mercury.mjs missing — run the build first')
 const driver = resolveCaptureDriver()

@@ -9,6 +9,7 @@ import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { untilAsync } from '../lib/untilAsync.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { FAKE_BIN, FIXTURES, fakeWorld } from './fixtures/world.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -49,7 +50,7 @@ if (driver.kind !== 'posix-pty') {
   process.exit(1)
 }
 const PYTHON = driver.python
-const VENDORED_NODE = join(dirname(BIN), 'vendor', 'node', 'bin', 'node')
+const VENDORED_NODE = vendoredNodeIn(dirname(BIN))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : (Bun.which('node') ?? 'node')
 
 process.env.ANTHROPIC_API_KEY = KEY

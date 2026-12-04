@@ -42,10 +42,16 @@ Pressing `m` on the home screen opens the default model and effort picker whenev
 (`Content-rule wards`, `Debug tool`, `C/C++ IDE lane (clangd)`,
 `Sovereign mode`), **COMPUTER USE** (`Computer use`, `Access type`),
 **SAMPLES** (`Samples`), **AGENTS** (`Crewmates`, `Crewmates while
-backgrounded`, `JEV`), **MISCELLANEOUS** (`Launch animation`, `Godot language
-lanes`, `Godot control surface (VULCAN)`, `Unity dev lanes`, `Blender dev
-lanes`, `Aseprite dev lanes`, `Cap failover posture`, `Session Manager at
-boot`, `Seats`), and **PERFORMANCE** (`Motion`). The Boot Menu's Performance
+backgrounded`, `JEV`), **SYSTEM PROMPT** (`Light prompt`, `Light local
+prompt`), **MISCELLANEOUS** (`Launch animation`, `Godot language lanes`,
+`Godot control surface (VULCAN)`, `Unity dev lanes`, `Blender dev lanes`,
+`Aseprite dev lanes`, `Cap failover posture`, `Session Manager at boot`,
+`Seats`), and **PERFORMANCE** (`Motion`). In System prompt, `Light prompt`
+gives every hosted model the short prompt that Opus, Astra, Carbon, Fable and
+Mythos models released on or after 2 September 2026 get by default, and
+`Light local prompt` gives a local model a light prompt in place of the local
+rules; both are off by default and apply to the sessions started after the
+choice. The Boot Menu's Performance
 section includes a Motion setting: `auto`, `full`, `reduced` or `off`. It
 controls idle animation in the interface and is also available in `/config`. Browsing these screens does not create a chat. A chat opens when you choose New Session, Continue Last Session, or a session on the board.
 

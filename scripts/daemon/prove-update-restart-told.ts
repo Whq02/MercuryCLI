@@ -23,6 +23,7 @@ import { dirname, join } from 'node:path'
 import { processGone, silentSeatReport } from '../lib/seatForensics.ts'
 import { nodeBinPath, requireLiveDaemon } from '../lib/nodeBin.ts'
 import { copyDistChunks } from '../lib/copyDistChunks.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const DIST = process.env.MERCURY_PROOF_DIST ?? join(REPO, 'dist', 'mercury.mjs')
@@ -31,7 +32,7 @@ if (!existsSync(DIST)) {
   process.exit(1)
 }
 const NODE = nodeBinPath()
-const PACK_NODE = join(dirname(DIST), 'vendor', 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node')
+const PACK_NODE = vendoredNodeIn(dirname(DIST))
 const STANDALONE = existsSync(PACK_NODE)
 const KEEP = process.env.UPDATE_RESTART_KEEP === '1'
 let failures = 0
@@ -125,14 +126,14 @@ const SHORT_W = TREE_W.slice(0, 12)
 
 const mkBuild = (name: string, tree: string, buildTime: string): string => {
   const dir = join(builds, name)
-  mkdirSync(join(dir, 'vendor', 'node', 'bin'), { recursive: true })
+  mkdirSync(dirname(vendoredNodeIn(dir)), { recursive: true })
   copyDistChunks(dirname(DIST), dir)
   const manifest = JSON.parse(readFileSync(join(dirname(DIST), 'manifest.json'), 'utf8')) as Record<string, unknown>
   manifest.buildTree = tree
   manifest.buildTime = buildTime
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2))
   if (STANDALONE) {
-    const nodeAt = join(dir, 'vendor', 'node', 'bin', 'node')
+    const nodeAt = vendoredNodeIn(dir)
     try {
       linkSync(PACK_NODE, nodeAt)
     } catch {
