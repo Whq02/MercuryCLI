@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { builtNativeManifest, builtNativePackDir, cpuFloorInChild, loadPacksInChild, NATIVE_PACK_DIR_FLAG, nativePackOfOneFile, nativePackWith, nativePackWithout, nativeStandInPack } from '../lib/nativePackFixture.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
-import { cpuFloorRoadWords } from '../../src/platform/native/cpuFloor.ts'
-import { loadNativePack, nativeCpuFloor, nativeExportsEverywhere, nativePackAbsentPrefix, resetNativeForTest, resolveNativePack } from '../../src/platform/native/loader.ts'
+import { cpuFloorRoadWords, seedCpuFloorProbeForTest } from '../../src/platform/native/cpuFloor.ts'
+import { loadNativePack, nativeCpuFloor, nativeExportsEverywhere, nativePackAbsentPrefix, resolveNativePack } from '../../src/platform/native/loader.ts'
 import { NATIVE_BUILD_COMMAND, NATIVE_PACKS, nativeBuildCommandFor, nativePlatform, type NativePack } from '../../src/platform/native/pack.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -27,12 +27,10 @@ function finish(): never {
 const noteOf = (answer: { state: string; note?: string }): string => (answer.state === 'unavailable' ? (answer.note ?? '') : `state ${answer.state}`)
 const unusable = (dir: string, pack: NativePack): ReturnType<typeof resolveNativePack> => {
   process.env[NATIVE_PACK_DIR_FLAG] = dir
-  resetNativeForTest()
   try {
     return resolveNativePack(pack)
   } finally {
     delete process.env[NATIVE_PACK_DIR_FLAG]
-    resetNativeForTest()
   }
 }
 
@@ -74,6 +72,18 @@ for (const pack of NATIVE_PACKS) {
   check(`${pack} loads through loadNativePack and answers one call`, load.state === 'ok' && threw === '' && answer !== undefined, load.state === 'ok' ? `the call ${threw ? `threw ${threw}` : `answered ${JSON.stringify(answer)}`}` : load.note, LOADER_FIX)
   check(`${pack} is loaded once: a second ask answers the same record`, loadNativePack(pack) === load, '', LOADER_FIX)
 }
+process.env[NATIVE_PACK_DIR_FLAG] = join(ROOT, 'no-such-native-pack')
+const elsewhere = loadNativePack('tty')
+check('under another pin the same ask is answered anew, and that answer is kept for that pin', elsewhere.state === 'unavailable' && elsewhere.note.startsWith(`${NATIVE_PACK_DIR_FLAG} is unusable (`) && loadNativePack('tty') === elsewhere, noteOf(elsewhere), 'loadNativePack in src/platform/native/loader.ts')
+delete process.env[NATIVE_PACK_DIR_FLAG]
+const mainLoad = loadNativePack('tty')
+check('with the pin gone the first record answers again', mainLoad.state === 'ok' && mainLoad.file === files.get('tty') && loadNativePack('tty') === mainLoad, noteOf(mainLoad), 'loadNativePack in src/platform/native/loader.ts')
+const embedLoad = loadNativePack('embed')
+seedCpuFloorProbeForTest({ state: 'unmet', via: 'flags', missing: ['avx2'] })
+const below = loadNativePack('embed')
+seedCpuFloorProbeForTest(null)
+check('a CPU floor read as unmet after a pack has loaded refuses that pack, and the hand-back in the same file still answers', embedLoad.state === 'ok' && below.state === 'unavailable' && below.note.includes('AVX2') && loadNativePack('tty') === mainLoad, noteOf(below), 'loadNativePack in src/platform/native/loader.ts')
+check('the refusal is not kept: with the floor met again the same record answers', loadNativePack('embed') === embedLoad, noteOf(loadNativePack('embed')), 'loadNativePack in src/platform/native/loader.ts')
 check('the hand-back and embeddings share the main file, and desktop has its own', files.get('tty') !== undefined && files.get('tty') === files.get('embed') && files.get('desktop') !== files.get('tty'), [...files].map(([pack, file]) => `${pack}=${file}`).join(' · '), BUILD_FIX)
 
 const vendoredNode = (): string | null => {
@@ -171,7 +181,6 @@ if (mainFile !== undefined) {
 
 console.log('§5 the CPU floor: a file that holds the transcriber is asked in a helper, any other in this process')
 const WINDOWS_X64 = { arch: 'x64', platform: 'win32' }
-resetNativeForTest()
 const embedFloor = nativeCpuFloor('embed', WINDOWS_X64)
 check('where the system keeps no flag list, the embedder\'s floor is read from the main file in this process', embedFloor.state === 'met' && embedFloor.via === 'library', JSON.stringify(embedFloor), 'floorOf in src/platform/native/loader.ts')
 check('and its road reads so', cpuFloorRoadWords(embedFloor, 'x64') === 'x86-64 with AVX2, FMA and F16C — met, read from the CPU by the native library', cpuFloorRoadWords(embedFloor, 'x64'), 'cpuFloorRoadWords in src/platform/native/cpuFloor.ts')

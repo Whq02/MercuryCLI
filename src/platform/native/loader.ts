@@ -3,7 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { flagEnv } from '../substrate/flagRegistry.js'
 import type * as bindings from './bindings.js'
-import { cpuFloorRefusal, probeCpuFloor, resetCpuFloorForTest, type CpuFloorAnswer, type CpuFloorProbe } from './cpuFloor.js'
+import { cpuFloorRefusal, probeCpuFloor, type CpuFloorAnswer, type CpuFloorProbe } from './cpuFloor.js'
 import { NATIVE_EXPORTS } from './exports.js'
 import { nativeOpenScript, openNativeFile } from './open.js'
 import {
@@ -183,37 +183,31 @@ function floorRefusal(pack: NativePack, resolved: Resolved): Unavailable | null 
   return { state: 'unavailable', note: pack === 'embed' ? `${cpuFloorRefusal(floor)}; word match serves` : cpuFloorRefusal(floor) }
 }
 
-function loadResolved(pack: NativePack, resolved: { state: 'ok' } & Resolved): NativePackLoad<NativePack> {
-  const askedInHelper = resolved.packs.includes('whisper')
-  const before = askedInHelper ? floorRefusal(pack, resolved) : null
-  if (before !== null) return before
+function openResolved(pack: NativePack, resolved: { state: 'ok' } & Resolved): NativePackLoad<NativePack> {
   const library = open(resolved.file)
   if (library.state === 'failed') {
     return { state: 'unavailable', note: `the ${ADDON_WORDS[pack]} addon at ${resolved.file} failed to load: ${library.message} — ${loadRemedy(pack, library.message)}` }
   }
   const refusal = stampRefusal(pack, resolved, library.exports) ?? exportRefusal(pack, resolved, library.exports)
   if (refusal !== null) return { state: 'unavailable', note: refusal }
-  return (askedInHelper ? null : floorRefusal(pack, resolved)) ?? { ...resolved, addon: library.exports[pack] as NativeAddon<NativePack> }
+  return { ...resolved, addon: library.exports[pack] as NativeAddon<NativePack> }
 }
 
-const loads = new Map<NativePack, NativePackLoad<NativePack>>()
+const loads = new Map<string, NativePackLoad<NativePack>>()
 
 export function loadNativePack<P extends NativePack>(pack: P): NativePackLoad<P> {
-  const known = loads.get(pack)
-  if (known !== undefined) return known as NativePackLoad<P>
-  const resolution = resolveNativePack(pack)
-  if (resolution.state === 'unavailable') return resolution
-  const load = loadResolved(pack, resolution)
-  loads.set(pack, load)
-  return load as NativePackLoad<P>
+  const pinned = `${pack}\n${flagEnv(NATIVE_PACK_DIR_FLAG) ?? ''}`
+  let load = loads.get(pinned)
+  if (load === undefined) {
+    const resolution = resolveNativePack(pack)
+    const heldBack = resolution.state === 'ok' && resolution.packs.includes('whisper') ? floorRefusal(pack, resolution) : null
+    if (heldBack !== null) return heldBack
+    load = resolution.state === 'ok' ? openResolved(pack, resolution) : resolution
+    loads.set(pinned, load)
+  }
+  return ((load.state === 'ok' ? floorRefusal(pack, load) : null) ?? load) as NativePackLoad<P>
 }
 
 export function nativeChildOpen(pack: NativePack): string {
   return `${nativeOpenScript()}.${pack}`
-}
-
-export function resetNativeForTest(): void {
-  loads.clear()
-  for (const [file, result] of opened) if (result.state === 'failed') opened.delete(file)
-  resetCpuFloorForTest()
 }

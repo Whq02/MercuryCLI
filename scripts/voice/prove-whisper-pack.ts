@@ -45,7 +45,6 @@ const PACK_DIR = pack.nativePackDirFor(ROOT, PLATFORM)
 const pin = (dir: string | null): void => {
   if (dir === null) delete process.env[loader.NATIVE_PACK_DIR_FLAG]
   else process.env[loader.NATIVE_PACK_DIR_FLAG] = dir
-  loader.resetNativeForTest()
 }
 const CACHE_DIR = join(ROOT, 'vendor', 'whisper-models')
 const BUN = process.execPath
@@ -271,18 +270,17 @@ console.log('\n[F] the CPU floor — the helper-process probe, the decision per 
   check('the health row says why', readiness.detail.includes('fixture: nothing reported') && readiness.detail.includes('could not be read'), readiness.detail)
   const door = await speak.call('on', {} as never)
   check('/voice on refuses: nothing to download while the on-device transcriber cannot run here', door.type === 'text' && door.value.includes('could not be read') && door.value.startsWith('/voice on:') && !voiceSession.voiceInputEnabled(), door.type === 'text' ? door.value : door.type)
-  loader.resetNativeForTest()
   floors.seedCpuFloorProbeForTest({ state: 'unmet', via: 'helper', missing: [], faulted: true })
   l = loader.loadNativePack('whisper')
   check('a fault in the helper: unavailable naming the fault, the junk file never loaded', l.state === 'unavailable' && l.note.includes('loading it in a helper process faulted') && !l.note.includes('failed to load'), l.state === 'unavailable' ? l.note : 'ok')
   r = transcribe.localTranscriberRead()
   check('…and the on-device read is CPU below the on-device floor', r.state === 'absent' && r.reason === 'cpu' && r.short === 'CPU below the on-device floor', JSON.stringify(r))
-  loader.resetNativeForTest()
   floors.seedCpuFloorProbeForTest({ state: 'met', via: 'flags' })
   l = loader.loadNativePack('whisper')
   check('only met reaches the require: the junk file fails to load, with the rebuild remedy', l.state === 'unavailable' && l.note.includes('failed to load') && l.note.includes('build-native.ts --pack whisper'), l.state === 'unavailable' ? l.note : 'ok')
   pin(null)
-  check('the seed is lifted with the reset', floors.probeCpuFloor({ platform: 'win32', arch: 'x64', file: meets, pack: 'whisper' }).via === 'helper')
+  floors.seedCpuFloorProbeForTest(null)
+  check('the seed is lifted when it is taken back', floors.probeCpuFloor({ platform: 'win32', arch: 'x64', file: meets, pack: 'whisper' }).via === 'helper')
 }
 
 console.log('\n[1] the vendor build')

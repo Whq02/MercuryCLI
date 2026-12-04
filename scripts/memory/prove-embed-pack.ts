@@ -39,7 +39,6 @@ const PACK_DIR = pack.nativePackDirFor(ROOT, PLATFORM)
 const pin = (dir: string | null): void => {
   if (dir === null) delete process.env[loader.NATIVE_PACK_DIR_FLAG]
   else process.env[loader.NATIVE_PACK_DIR_FLAG] = dir
-  loader.resetNativeForTest()
 }
 const CACHE_DIR = join(ROOT, models.EMBED_MODELS_VENDOR_PATH)
 const BUN = process.execPath
