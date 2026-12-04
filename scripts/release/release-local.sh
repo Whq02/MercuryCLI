@@ -18,7 +18,7 @@ options
   --logs <dir>             per-step logs (default: <root>/release-out/release-local-logs/<target>)
   --unsigned               ship without the release key, by decision (the name says -unsigned)
   --skip <steps>           comma list to leave out: install, fetch, node-pin, rosetta,
-                           shell-engine, shell-bash, native (rust-target voice cmake whisper
+                           shell-engine, shell-bash, native (rust-target cmake voice whisper
                            desktop embed
                            embed-model), build, package, verify, collect, bridge
                            (bridge-rosetta bridge-journey bridge-reader)
@@ -234,8 +234,8 @@ step shell-engine 0 bun run scripts/vendor/fetch-brush.ts --platform "$NODE_PACK
 step shell-bash 0 bun run scripts/vendor/build-bash.ts --target "$TARGET"
 step shell-bash-win 0 bun run scripts/vendor/fetch-bash-win.ts --target "$TARGET"
 [ "$CROSS" = 1 ] && step rust-target 1 rust_target
-step voice 1 bun run scripts/vendor/build-native.ts --pack voice --target "$TARGET"
 step cmake 1 cmake_check
+step voice 1 bun run scripts/vendor/build-native.ts --pack voice --target "$TARGET"
 step whisper 1 bun run scripts/vendor/build-native.ts --pack whisper --target "$TARGET"
 step desktop 1 bun run scripts/vendor/build-native.ts --pack desktop --target "$TARGET"
 step embed 1 bun run scripts/vendor/build-native.ts --pack embed --target "$TARGET"

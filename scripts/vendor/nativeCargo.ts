@@ -115,9 +115,36 @@ export function transcriberPlanEnv(platform: string, arch: string): Record<strin
   return { ...kernelFloorEnv(arch), ...toolchainEnv(platform, arch) }
 }
 
-export function transcriberBuildEnv(platform: string, arch: string): Record<string, string> {
+export function sourcePathMaps(platform: string, targetDirectory: string): string[] {
+  if (platform === 'win32') return []
+  return [[ROOT, '.'], [targetDirectory, 'target']].filter(([from]) => !/\s/.test(from!)).map(([from, to]) => `-ffile-prefix-map=${from}=${to}`)
+}
+
+export function transcriberBuildEnv(platform: string, arch: string, maps: readonly string[]): Record<string, string> {
   const libclang = libclangFound()
-  return { ...transcriberPlanEnv(platform, arch), ...(libclang === null ? { WHISPER_DONT_GENERATE_BINDINGS: '1' } : { LIBCLANG_PATH: libclang }) }
+  const withMaps = (given: string | undefined): string => [given, ...maps].filter(Boolean).join(' ')
+  return {
+    ...transcriberPlanEnv(platform, arch),
+    ...(maps.length === 0 ? {} : { CFLAGS: withMaps(process.env.CFLAGS), CXXFLAGS: withMaps(process.env.CXXFLAGS) }),
+    ...(libclang === null ? { WHISPER_DONT_GENERATE_BINDINGS: '1' } : { LIBCLANG_PATH: libclang }),
+  }
+}
+
+const BUILD_FOLDER = /(?:^|[^\w.\-\\/])(?:\/|[A-Za-z]:[\\/])[^\s"'<>|]*[\\/](?:build[\\/][\w.-]+-[0-9a-f]{16}[\\/]out|registry[\\/]src|rustlib[\\/]src[\\/]rust)[\\/]/
+
+export function machinePathsIn(bytes: Uint8Array, folders: readonly string[]): string[] {
+  const found: string[] = []
+  let run = ''
+  const settle = (): void => {
+    if (run.length >= 8 && (folders.some(folder => folder !== '' && run.includes(folder)) || BUILD_FOLDER.test(run))) found.push(run)
+    run = ''
+  }
+  for (const byte of bytes) {
+    if (byte >= 0x20 && byte < 0x7f) run += String.fromCharCode(byte)
+    else settle()
+  }
+  settle()
+  return found
 }
 
 function pathNeutralEnv(): Record<string, string> {
@@ -145,19 +172,25 @@ interface NativeFacadeRequest {
 type NativeFacadeBuild = { ok: true; file: string; ids: Set<string>; outDirs: Map<string, string>; seconds: number } | { ok: false; why: string; stderr: string }
 
 const HANDED_TO_CMAKE = /^(GGML|CMAKE|WHISPER)_/
+const COMPILER_FLAGS = ['CMAKE_C_FLAGS', 'CMAKE_CXX_FLAGS']
 
-export function cmakeOffPlan(cmakeCache: string, plan: Record<string, string>): string[] {
+export function cmakeOffPlan(cmakeCache: string, plan: Record<string, string>, maps: readonly string[] = []): string[] {
   const held = new Map<string, string>()
   for (const line of cmakeCache.split(/\r?\n/)) {
     const entry = /^([A-Za-z0-9_]+):[A-Z]+=(.*)$/.exec(line)
     if (entry !== null) held.set(entry[1]!, entry[2]!)
   }
-  return Object.entries(plan).flatMap(([name, wanted]) => {
+  const variables = Object.entries(plan).flatMap(([name, wanted]) => {
     if (!HANDED_TO_CMAKE.test(name)) return []
     const built = held.get(name)
     const program = built?.split(/[\\/]/).pop()?.replace(/\.exe$/i, '')
     return built === wanted || program === wanted ? [] : [`${name}=${built ?? 'unset'} where the plan says ${wanted}`]
   })
+  const flags = COMPILER_FLAGS.flatMap(name => {
+    const given = (held.get(name) ?? '').split(/\s+/)
+    return maps.filter(map => !given.includes(map)).map(map => `${name} without ${map}`)
+  })
+  return [...variables, ...flags]
 }
 
 export function nativeFacadeArgs(request: NativeFacadeRequest): string[] {
