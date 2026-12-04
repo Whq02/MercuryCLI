@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -14,6 +14,14 @@ process.env.NODE_ENV = 'test'
 for (const key of ['MERCURY_NATIVE_PACK_DIR', 'MERCURY_EMBED_MODEL', 'MERCURY_HOME']) delete process.env[key]
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.chdir(ROOT)
+const { removeScratch } = await import('../lib/removeScratch.ts')
+const removeOwnScratch = (): void => {
+  try {
+    removeScratch(SCRATCH)
+  } catch (error) {
+    console.log(`  [WARN] ${SCRATCH} could not be removed and is left for the system: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
 
 let failures = 0
 const check = (label: string, cond: boolean, detail = ''): void => {
@@ -22,7 +30,7 @@ const check = (label: string, cond: boolean, detail = ''): void => {
 }
 const warn = (line: string): void => console.log(`  [WARN] ${line}`)
 const finish = (note: string): never => {
-  rmSync(SCRATCH, { recursive: true, force: true })
+  removeOwnScratch()
   console.log(failures > 0 ? `\nprove-embed-pack: RED (${failures})` : `\nprove-embed-pack: green${note ? ` (${note})` : ''}`)
   process.exit(failures > 0 ? 1 : 0)
 }
@@ -184,26 +192,36 @@ console.log('\n[P] the pack — the manifest, the surface, the honest degrade')
   }
   pin(null)
 
-  const distModels = join(ROOT, 'dist', 'vendor', 'embed-models', models.embedDefaultModel().file)
-  const distPack = pack.nativePackDirFor(join(ROOT, 'dist'), PLATFORM)
-  if (existsSync(distModels) && pack.readNativeManifest(distPack)?.files.some(file => file.packs.includes('embed')) === true) {
-    const repoCache = join(CACHE_DIR, models.embedDefaultModel().file)
-    const stashed = join(SCRATCH, 'stashed-model')
-    let moved = false
-    if (existsSync(repoCache)) {
-      copyFileSync(repoCache, stashed)
-      rmSync(repoCache)
-      moved = true
+  const dist = join(ROOT, 'dist')
+  const distModels = join(dist, 'vendor', 'embed-models', models.embedDefaultModel().file)
+  if (existsSync(distModels) && pack.readNativeManifest(pack.nativePackDirFor(dist, PLATFORM))?.files.some(file => file.packs.includes('embed')) === true) {
+    const bundle = join(SCRATCH, 'bundle')
+    mkdirSync(join(bundle, 'vendor'), { recursive: true })
+    for (const name of readdirSync(dist)) if (statSync(join(dist, name)).isFile()) copyFileSync(join(dist, name), join(bundle, name))
+    for (const name of readdirSync(join(dist, 'vendor'))) symlinkSync(join(dist, 'vendor', name), join(bundle, 'vendor', name), 'junction')
+    const { nodeBinPath } = await import('../lib/nodeBin.ts')
+    const emptyHome = join(SCRATCH, 'empty-home2')
+    mkdirSync(join(emptyHome, '.mercury'), { recursive: true })
+    const embedderRow = (): string => {
+      const ran = spawnSync(nodeBinPath(), [join(bundle, 'mercury.mjs'), 'health', '--json'], {
+        cwd: emptyHome,
+        env: { PATH: process.env.PATH, HOME: emptyHome, TERM: 'dumb', MERCURY_CONFIG_DIR: join(emptyHome, '.mercury'), MERCURY_DAEMON_DIR: join(emptyHome, 'daemon'), MERCURY_LOCAL_PROBE_TARGETS: 'none' },
+        encoding: 'utf8',
+        timeout: 180_000,
+        maxBuffer: 64 * 1024 * 1024,
+      })
+      try {
+        const rows = (JSON.parse(ran.stdout ?? '') as { sections: Array<{ checks: Array<{ id: string; evidence: string }> }> }).sections.flatMap(section => section.checks)
+        return rows.find(row => row.id === 'memory-embedder')?.evidence ?? 'health holds no memory-embedder row'
+      } catch {
+        return `health ended ${String(ran.status)}: ${(ran.stderr ?? '').trim().split('\n').slice(-2).join(' | ')}`
+      }
     }
-    try {
-      pin(distPack)
-      models.seedEmbedModelForTest(null)
-      const fromDist = models.checkEmbedModel({ kind: 'catalogue', row: models.embedDefaultModel(), pinned: false }, { home: join(SCRATCH, 'empty-home2') })
-      check('a stripped install resolves the model that rides the artifact (no checkout cache, no home copy)', fromDist.state === 'present' && fromDist.path === distModels, JSON.stringify(fromDist))
-    } finally {
-      pin(null)
-      if (moved) copyFileSync(stashed, repoCache)
-    }
+    const riding = embedderRow()
+    check('a stripped install resolves the model that rides the artifact (a copy of the bundle outside the checkout, an empty home)', riding.startsWith(`present: ${models.embedDefaultModel().name} `), riding)
+    removeScratch(join(bundle, 'vendor', 'embed-models'))
+    const without = embedderRow()
+    check('…and it is that copy that serves: with the model folder gone from beside the bundle the row is degraded', without.startsWith('degraded: '), without)
   } else {
     warn('no built dist on this host — the rides-the-artifact leg is skipped (bun run build.ts vendors it)')
   }

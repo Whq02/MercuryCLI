@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
 import { buildNativeFacade, NATIVE_WORKSPACE_MANIFEST, nativeToolVersion, runInNativeWorkspace } from '../vendor/nativeCargo.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -87,5 +88,5 @@ check('a panic in a task rejects that task\'s promise, with its place', placed('
 check('neither is written to the terminal', !stderr.includes('planted in a call') && !stderr.includes('planted in a task'), stderr.trim().slice(0, 300), DOOR_FIX)
 check('a panic on a thread outside the boundary still reaches the hook that was there', stderr.includes('planted on another thread'), stderr.trim().slice(0, 300), DOOR_FIX)
 
-rmSync(scratch, { recursive: true, force: true })
+removeScratch(scratch)
 finish()

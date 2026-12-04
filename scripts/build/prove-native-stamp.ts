@@ -90,7 +90,7 @@ if (dist !== null && (shipped === null || beside === undefined)) {
   const bundle = join(scratch, 'bundle')
   mkdirSync(join(bundle, 'vendor'), { recursive: true })
   for (const name of readdirSync(dist)) if (statSync(join(dist, name)).isFile()) copyFileSync(join(dist, name), join(bundle, name))
-  for (const name of readdirSync(join(dist, 'vendor'))) if (name !== 'native') symlinkSync(join(dist, 'vendor', name), join(bundle, 'vendor', name))
+  for (const name of readdirSync(join(dist, 'vendor'))) if (name !== 'native') symlinkSync(join(dist, 'vendor', name), join(bundle, 'vendor', name), 'junction')
   cpSync(nativePackDirFor(dist), nativePackDirFor(bundle), { recursive: true })
   const other = shipped.stamp === '0.0.1' ? '0.0.2' : '0.0.1'
   const moved = stampNativeFile(join(nativePackDirFor(bundle), beside.file), other)

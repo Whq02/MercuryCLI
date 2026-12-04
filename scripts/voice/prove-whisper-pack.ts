@@ -14,6 +14,14 @@ process.env.NODE_ENV = 'test'
 for (const key of ['MERCURY_VOICE_BACKEND', 'MERCURY_VOICE_FIXTURE_WAV', 'MERCURY_NATIVE_PACK_DIR', 'MERCURY_VOICE_DEBUG_WAV_DIR', 'MERCURY_WHISPER_MODEL', 'MERCURY_HOME']) delete process.env[key]
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.chdir(ROOT)
+const { removeScratch } = await import('../lib/removeScratch.ts')
+const removeOwnScratch = (): void => {
+  try {
+    removeScratch(SCRATCH)
+  } catch (error) {
+    console.log(`  [WARN] ${SCRATCH} could not be removed and is left for the system: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
 
 let failures = 0
 const check = (label: string, cond: boolean, detail = ''): void => {
@@ -22,7 +30,7 @@ const check = (label: string, cond: boolean, detail = ''): void => {
 }
 const warn = (line: string): void => console.log(`  [WARN] ${line}`)
 const finish = (note: string): never => {
-  rmSync(SCRATCH, { recursive: true, force: true })
+  removeOwnScratch()
   console.log(failures > 0 ? `\nprove-whisper-pack: RED (${failures})` : `\nprove-whisper-pack: green${note ? ` (${note})` : ''}`)
   process.exit(failures > 0 ? 1 : 0)
 }

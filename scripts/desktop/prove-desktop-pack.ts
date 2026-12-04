@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 
@@ -15,6 +15,14 @@ const LIVE = (process.env.MERCURY_SUITE_DESKTOP_LIVE ?? '').trim()
 for (const key of ['MERCURY_NATIVE_PACK_DIR', 'MERCURY_DESKTOP_DRIVER', 'MERCURY_COMPUTER_USE', 'MERCURY_HOME']) delete process.env[key]
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.chdir(ROOT)
+const { removeScratch } = await import('../lib/removeScratch.ts')
+const removeOwnScratch = (): void => {
+  try {
+    removeScratch(SCRATCH)
+  } catch (error) {
+    console.log(`  [WARN] ${SCRATCH} could not be removed and is left for the system: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
 
 let failures = 0
 const check = (label: string, cond: boolean, detail = ''): void => {
@@ -28,7 +36,7 @@ const DRIVER_HINT = 'fix src/integrations/desktop/nativeDriver.ts or the addon u
 const HEALTH_HINT = 'fix describeDesktopDriver in src/integrations/desktop/nativeDriver.ts or the iface-computer-use row in src/platform/health/sections/interface.ts'
 const warn = (line: string): void => console.log(`  [WARN] ${line}`)
 const finish = (note: string): never => {
-  rmSync(SCRATCH, { recursive: true, force: true })
+  removeOwnScratch()
   console.log(failures > 0 ? `\nprove-desktop-pack: RED (${failures})` : `\nprove-desktop-pack: green${note ? ` (${note})` : ''}`)
   process.exit(failures > 0 ? 1 : 0)
 }
