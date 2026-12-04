@@ -9,6 +9,7 @@ import { createAssistantAPIErrorMessage } from '../../../engine/messages/message
 import { compatKeyEnvName, compatModelEndpoint, compatModelRefusal } from './compatAccounts.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { compatResponsesTransport } from './compatResponsesTransport.js'
+import { keepHeadersWithinOrigin } from './compatRedirect.js'
 import { assignLlamacppSlot, invalidateLlamacppTotalSlots, readSelfHostedLiveness, resolveLlamacppTotalSlots } from './compatProbe.js'
 import { readCompatPrefillSpeed } from './compatPrefill.js'
 import { buildHostedExtras, buildLocalExtras, buildMoonshotExtras } from './compatWire.js'
@@ -153,6 +154,7 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
         }
       : {}),
     extraHeaders: () => ({ ...endpoint.headers, ...(endpoint.sessionAffinityHeader ? { [endpoint.sessionAffinityHeader]: getSessionId() } : {}) }),
+    wrapFetch: keepHeadersWithinOrigin,
     ...(dialect === 'responses' ? { streamTransport: (options, messages) => compatResponsesTransport(options, messages, `${endpoint.name}:${endpoint.baseUrl}`) } : {}),
     ...(dialect === 'ollama' ? { omitsToolChoice: true, outputCeiling: (modelId: string) => getMaxOutputTokensForModel(modelId) } : {}),
     ...(dialect !== 'chat-completions' && dialect !== 'responses' ? { engine: dialect } : {}),

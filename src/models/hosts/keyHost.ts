@@ -1,6 +1,6 @@
 import * as all from './all.js'
 
-export interface KeyHostModel {
+interface KeyHostModel {
   id: string
   contextWindow?: number
   maxOutputTokens?: number
@@ -12,11 +12,13 @@ export interface KeyHost {
   id: string
   label: string
   baseUrl: string
+  otherAddresses?: readonly string[]
   dialect: 'chat-completions' | 'responses'
   keyEnv: readonly string[]
   keyPage: string
   keyPrefix?: string
   headers?: Readonly<Record<string, string>>
+  sessionAffinityHeader?: string
   models: readonly KeyHostModel[]
   liveList: boolean
   skip?: readonly string[]
@@ -35,6 +37,11 @@ export function keyHostById(id: string): KeyHost | undefined {
 
 export function keyHostEnvNames(): readonly string[] {
   return [...new Set(keyHosts().flatMap(host => host.keyEnv))]
+}
+
+export function keyHostDocuments(host: KeyHost, baseUrl: string): boolean {
+  const address = (value: string): string => (URL.canParse(value) ? new URL(value).href : value).replace(/\/+$/, '')
+  return [host.baseUrl, ...(host.otherAddresses ?? [])].some(documented => address(documented) === address(baseUrl))
 }
 
 export function keyHostSkips(host: KeyHost, modelId: string): boolean {
