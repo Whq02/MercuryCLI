@@ -2,7 +2,7 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { diedByKill } from './foldKill.ts'
 import { BASE, SELF, TREE, check, childEnv, childFold, gateCmd, git, gitOk, laneRun, pool, put, shPath, state, world, runRows, type World } from './foldRows.ts'
 
@@ -818,15 +818,21 @@ const scenarios: Record<string, () => Promise<void>> = {
     ])
   },
   async floor() {
-    const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
     const w = world('old-floor', BASE)
     const bin = join(w.scratch, 'old-git')
     mkdirSync(bin, { recursive: true })
-    writeFileSync(join(bin, 'git'), `#!/bin/sh\nfor arg in "$@"; do\n  if [ "$arg" = --version ]; then echo "git version 2.25.1"; exit 0; fi\n  if [ "$arg" = --end-of-options ]; then echo "fatal: Needed a single revision" >&2; exit 128; fi\ndone\nexec ${shPath(real)} "$@"\n`, { mode: 0o755 })
+    if (process.platform === 'win32') {
+      const source = join(w.scratch, 'old-git.mjs')
+      writeFileSync(source, `import { spawnSync } from 'node:child_process'\nconst args = process.argv.slice(2)\nif (args.includes('--version')) { console.log('git version 2.25.1'); process.exit(0) }\nif (args.includes('--end-of-options')) { console.error('fatal: Needed a single revision'); process.exit(128) }\nprocess.exit(spawnSync(${JSON.stringify(Bun.which('git'))}, args, { stdio: 'inherit' }).status ?? 1)\n`)
+      execFileSync(process.execPath, ['build', '--compile', source, '--outfile', join(bin, 'git.exe')], { stdio: 'pipe' })
+    } else {
+      const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+      writeFileSync(join(bin, 'git'), `#!/bin/sh\nfor arg in "$@"; do\n  if [ "$arg" = --version ]; then echo "git version 2.25.1"; exit 0; fi\n  if [ "$arg" = --end-of-options ]; then echo "fatal: Needed a single revision" >&2; exit 128; fi\ndone\nexec ${shPath(real)} "$@"\n`, { mode: 0o755 })
+    }
     const lane = w.lane('l1')
     put(lane, 'app.txt', BASE['app.txt'].replace('a\n', 'the lane\n'))
     const before = git(w.root, 'rev-parse', 'working')
-    const run = await childFold(lane, { PATH: `${bin}:${process.env.PATH ?? ''}` }, { verifyCmd: '' })
+    const run = await childFold(lane, { PATH: `${bin}${delimiter}${process.env.PATH ?? ''}` }, { verifyCmd: '' })
     const at = run.stdout.indexOf('VERDICT ')
     const v = at === -1 ? undefined : JSON.parse(run.stdout.slice(at + 8))
     check('floor: on a git older than 2.30 the fold is refused at its start in one sentence that names both versions, and nothing moves', v?.status === 'set_aside' && v.next === 'The fold needs git 2.30 or later, and this machine has git 2.25.1: update git, then fold again.' && git(w.root, 'rev-parse', 'working') === before, v === undefined ? `no verdict: ${run.stderr.slice(-300)}` : foldVerdictLine(v))
