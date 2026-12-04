@@ -18,6 +18,7 @@ prove-compat-finish-recovery.ts
 prove-compat-image-projector.ts
 prove-compat-interrupted-usage.ts
 prove-compat-prefix-frozen.ts
+prove-compat-redirect-headers.ts
 prove-compat-session-warmth.ts
 prove-compat-tool-fragment-fault.ts
 prove-compat-turn-parity.ts
@@ -53,6 +54,7 @@ prove-image-token-estimate.ts
 prove-image-window-fit.ts
 prove-inline-thinking.ts
 prove-input-transformations-log.ts
+prove-key-hosts.ts
 prove-kimi-cache-write-usage.ts
 prove-live-counter-compat-road.ts
 prove-live-id-provenance.ts

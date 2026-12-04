@@ -29,7 +29,10 @@ function currentCredential(family: string): Credential | undefined {
   try {
     if (/^compat-[a-z0-9-]{1,32}$/.test(family)) {
       const owner = require('./openaicompat/compatAccounts.js') as typeof import('./openaicompat/compatAccounts.js')
-      return owner.configuredCompatEndpoints().some(endpoint => endpoint.name === family.slice(7)) ? keyCredential(owner.resolveCompatApiKey(hostEnv(), family.slice(7))) : undefined
+      if (!owner.configuredCompatEndpoints().some(endpoint => endpoint.name === family.slice(7))) return undefined
+      const key = owner.resolveCompatApiKey(hostEnv(), family.slice(7))
+      const credential = keyCredential(key)
+      return credential !== undefined && key?.signedIn !== undefined ? { ...credential, noun: 'sign-in' } : credential
     }
     switch (family) {
       case 'deepseek': return keyCredential(require('./deepseek/deepseekAccounts.js').resolveDeepseekApiKey())
@@ -58,7 +61,7 @@ function currentCredential(family: string): Credential | undefined {
       case 'local': return keyCredential(require('./local/localAccounts.js').resolveLocalApiKey())
       case 'openai-compat': {
         const owner = require('./openaicompat/compatAccounts.js') as typeof import('./openaicompat/compatAccounts.js')
-        return owner.configuredCompatEndpoints().some(endpoint => endpoint.named) ? undefined : keyCredential(owner.resolveCompatApiKey())
+        return owner.configuredCompatEndpoints().some(endpoint => endpoint.named && !endpoint.builtIn) ? undefined : keyCredential(owner.resolveCompatApiKey())
       }
       case 'moonshot': {
         const owner = require('./moonshot/moonshotAccounts.js') as typeof import('./moonshot/moonshotAccounts.js')

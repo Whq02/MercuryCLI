@@ -27,3 +27,5 @@ scripts/host/fixtures/*.sha256.sig binary
 scripts/**/recordings/*.txt text eol=lf
 scripts/**/recordings/*.jsonl text eol=lf
 scripts/**/members.txt text eol=lf
+src/models/hosts/all.ts merge=union
+src/models/sign-in/slot/all.ts merge=union

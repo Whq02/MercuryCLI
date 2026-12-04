@@ -1812,6 +1812,8 @@ src/models/facts/pins/mistralPins.ts	facts	process	module	Load-time table with n
 src/models/facts/pins/mistralPins.ts	plain	process	module	Load-time table with no local writer
 src/models/facts/pins/qwenPins.ts	QWEN_DISPLAY_PINS	process	module	Load-time list with no local writer
 src/models/facts/pins/qwenPins.ts	flagship	process	module	Load-time table with no local writer
+src/models/facts/pins/qwenTemplate.ts	EFFORT_LADDER	process	module	load-time data; no local writer
+src/models/facts/pins/qwenTemplate.ts	QWEN4_TEMPLATE_EFFORTS	process	module	load-time data; no local writer
 src/models/facts/pins/qwenTemplate.ts	QWEN_TEMPLATE_EFFORTS	process	module	Load-time list with no local writer
 src/models/facts/pins/qwenTemplate.ts	QWEN_TEMPLATE_EFFORT_STEPS	process	module	Load-time table with no local writer
 src/models/facts/pins/togetherPins.ts	TOGETHER_DISPLAY_PINS	process	module	Load-time list with no local writer
@@ -1973,6 +1975,51 @@ src/models/hosting/vendors/verda.ts	money	process	module	Load-time definition sh
 src/models/hosting/vendors/verda.ts	scriptSchema	process	module	Load-time definition shared by all callers
 src/models/hosting/vendors/verda.ts	typeSchema	process	module	Load-time definition shared by all callers
 src/models/hosting/volumes.ts	volumeRecordSchema	process	module	Load-time definition shared by all callers
+src/models/hosts/abliteration.ts	host	process	module	load-time data; no local writer
+src/models/hosts/aiand.ts	host	process	module	load-time data; no local writer
+src/models/hosts/aimlapi.ts	host	process	module	load-time data; no local writer
+src/models/hosts/arkanecloud.ts	host	process	module	load-time data; no local writer
+src/models/hosts/baseten.ts	host	process	module	load-time data; no local writer
+src/models/hosts/bifrost.ts	host	process	module	load-time data; no local writer
+src/models/hosts/charm-hyper.ts	host	process	module	load-time data; no local writer
+src/models/hosts/chutes.ts	host	process	module	load-time data; no local writer
+src/models/hosts/cline-pass.ts	host	process	module	load-time data; no local writer
+src/models/hosts/commandcode.ts	host	process	module	load-time data; no local writer
+src/models/hosts/coralbricks.ts	host	process	module	load-time data; no local writer
+src/models/hosts/coreweave.ts	host	process	module	load-time data; no local writer
+src/models/hosts/deepinfra.ts	host	process	module	load-time data; no local writer
+src/models/hosts/gmi-cloud.ts	host	process	module	load-time data; no local writer
+src/models/hosts/helmcode.ts	host	process	module	load-time data; no local writer
+src/models/hosts/litellm.ts	host	process	module	load-time data; no local writer
+src/models/hosts/minimax-cn.ts	host	process	module	load-time data; no local writer
+src/models/hosts/minimax-code-cn.ts	host	process	module	load-time data; no local writer
+src/models/hosts/modal.ts	host	process	module	load-time data; no local writer
+src/models/hosts/modular.ts	host	process	module	load-time data; no local writer
+src/models/hosts/nanogpt.ts	host	process	module	load-time data; no local writer
+src/models/hosts/novita.ts	host	process	module	load-time data; no local writer
+src/models/hosts/nvidia.ts	host	process	module	load-time data; no local writer
+src/models/hosts/ollama-cloud.ts	host	process	module	load-time data; no local writer
+src/models/hosts/qianfan.ts	host	process	module	load-time data; no local writer
+src/models/hosts/refuseless.ts	host	process	module	load-time data; no local writer
+src/models/hosts/sakana.ts	host	process	module	load-time data; no local writer
+src/models/hosts/sambanova.ts	host	process	module	load-time data; no local writer
+src/models/hosts/scaleway.ts	host	process	module	load-time data; no local writer
+src/models/hosts/siliconflow-cn.ts	host	process	module	load-time data; no local writer
+src/models/hosts/siliconflow.ts	host	process	module	load-time data; no local writer
+src/models/hosts/singularityapi-dev.ts	host	process	module	load-time data; no local writer
+src/models/hosts/singularityapi-tech.ts	host	process	module	load-time data; no local writer
+src/models/hosts/stepfun.ts	host	process	module	load-time data; no local writer
+src/models/hosts/synthetic.ts	host	process	module	load-time data; no local writer
+src/models/hosts/umans.ts	host	process	module	load-time data; no local writer
+src/models/hosts/venice.ts	host	process	module	load-time data; no local writer
+src/models/hosts/vercel-ai-gateway.ts	host	process	module	load-time data; no local writer
+src/models/hosts/verda.ts	host	process	module	load-time data; no local writer
+src/models/hosts/wafer-serverless.ts	host	process	module	load-time data; no local writer
+src/models/hosts/xiaomi-token-plan-ams.ts	host	process	module	load-time data; no local writer
+src/models/hosts/xiaomi-token-plan-cn.ts	host	process	module	load-time data; no local writer
+src/models/hosts/xiaomi-token-plan-sgp.ts	host	process	module	load-time data; no local writer
+src/models/hosts/zenmux.ts	host	process	module	load-time data; no local writer
+src/models/hosts/zhipu-coding-plan.ts	host	process	module	load-time data; no local writer
 src/models/jev/jevContract.ts	JEV_STATUS_KINDS	process	module	Load-time list with no local writer
 src/models/jev/jevKey.ts	identities	process	module	per-road sha256 digest of last resolved Jev API key to detect credential switches across the process
 src/models/jev/jevLedger.ts	resetJevLedger	reset-export
@@ -2397,6 +2444,9 @@ src/models/roads/openaicompat/compatProbe.ts	SELF_HOSTED_NAMES	process	module	Lo
 src/models/roads/openaicompat/compatProbe.ts	llamacppSlotsCache	process	module	process-wide cache of llama.cpp server slot count keyed by base URL
 src/models/roads/openaicompat/compatProbe.ts	llamacppSlotsInFlight	process	module	in-flight llama.cpp slot probe deduplication keyed by base URL
 src/models/roads/openaicompat/compatProbe.ts	serverImages	process	module	process-wide cache of compat server vision/projector capabilities keyed by server base URL
+src/models/roads/openaicompat/compatRedirect.ts	BODY_HEADERS	process	module	load-time data; no local writer
+src/models/roads/openaicompat/compatRedirect.ts	CROSS_ORIGIN_HEADERS	process	module	load-time lookup; no local writer
+src/models/roads/openaicompat/compatRedirect.ts	REDIRECT_STATUSES	process	module	load-time lookup; no local writer
 src/models/roads/openaicompat/compatRefusals.ts	ENGINE_NAMES	process	module	Load-time table with no local writer
 src/models/roads/openaicompat/compatRefusals.ts	REFUSALS	process	module	Load-time list with no local writer
 src/models/roads/openaicompat/compatWire.ts	GEMINI_REASONING_EFFORTS	process	module	Load-time list with no local writer
@@ -2641,6 +2691,13 @@ src/models/sign-in/oauth/oauth.ts	PRODUCTION_CONFIG	process	module	Load-time tab
 src/models/sign-in/oauth/oauth.ts	SUBSCRIPTION_OAUTH_SCOPES	process	module	Load-time list with no local writer
 src/models/sign-in/oauth/refresh.ts	ORGANIZATION_SUBSCRIPTIONS	process	module	Load-time table with no local writer
 src/models/sign-in/oauth/refresh.ts	pendingDaemonRestart	process	module	in-flight process-wide owned daemon restart promise after OAuth sign-in
+src/models/sign-in/slot/kilo/signIn.ts	signIn	process	module	load-time data; no local writer
+src/models/sign-in/slot/list.ts	byId	process	module	load-time lookup; no local writer
+src/models/sign-in/slot/reach.ts	BODY_HEADERS	process	module	load-time data; no local writer
+src/models/sign-in/slot/reach.ts	CARRIED_TO_ANOTHER_ORIGIN	process	module	load-time lookup; no local writer
+src/models/sign-in/slot/reach.ts	LOOPBACK_HOSTS	process	module	load-time lookup; no local writer
+src/models/sign-in/slot/reach.ts	REDIRECT_STATUSES	process	module	load-time lookup; no local writer
+src/models/sign-in/slot/refresh.ts	renew	process	module	the locked-refresh instance of the sign-ins of the slot: the renewals joined per sign-in file, a new login whose write failed, and the refresh tokens a provider ended
 src/models/tensorfold/adapter/identity.ts	LLAMACPP_RELEASE	process	module	Load-time table with no local writer
 src/models/tensorfold/adapter/identity.ts	LLAMACPP_RUNTIME_BIN	process	module	Load-time list with no local writer
 src/models/tensorfold/adapter/identity.ts	LLAMACPP_WINDOWS_CPU_ASSET	process	module	Load-time table with no local writer
