@@ -2,7 +2,8 @@ import { flagEnv } from '../../../substrate/flagRegistry.js'
 import { getEngineModel, getUserSpecifiedModelSetting, parseUserSpecifiedModel, renderModelChip } from '../../../../models/catalogue/engineModel.js'
 import { describeFrontierDecision, frontierOperatorDecision } from '../../../../models/catalogue/frontierPolicy.js'
 import { CHOOSE_A_MODEL_WORDS, computedDefault, describeComputedDefault, isChooseAModel } from '../../../../models/catalogue/computedDefault.js'
-import { providerDisplayName } from '../../../../models/roads/routeLaw.js'
+import { declaredRouteOf, providerDisplayName } from '../../../../models/roads/routeLaw.js'
+import { passedOverDefaultWords, savedDefaultWithdrawn } from '../../../../models/roads/providerUsage.js'
 import { getSettingsWithAllErrors } from '../../../settings-faults/allErrors.js'
 import { recognizeModelId, unrecognisedModelIdReason } from '../../../../models/roads/idSpaces.js'
 import { unresolvedDefaultRow, type CheckSpec } from '../../healthReport.js'
@@ -30,6 +31,14 @@ export function modelCheck(): CheckSpec {
         pinResolved = parseUserSpecifiedModel(pin)
       } catch (error) {
         passedOver(error)
+      }
+      const passedOverFamily = declaredRouteOf(pin)
+      if (passedOverFamily !== null && savedDefaultWithdrawn(pin)) {
+        return {
+          status: 'info',
+          evidence: `session model ${isChooseAModel(session) ? CHOOSE_A_MODEL_WORDS : session} · settings pin ${pin} is passed over: ${passedOverDefaultWords(passedOverFamily)}`,
+          detail: `/model or /defaultprovider ${passedOverFamily} picks it again.`,
+        }
       }
       if (pinResolved === session) {
         return {

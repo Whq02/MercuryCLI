@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -9,12 +9,20 @@ const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'voice-pack-')))
 process.env.MERCURY_CONFIG_DIR = join(SCRATCH, 'home')
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.NODE_ENV = 'test'
-for (const key of ['MERCURY_VOICE_BACKEND', 'MERCURY_VOICE_FIXTURE_WAV', 'MERCURY_VOICE_PACK_DIR', 'MERCURY_VOICE_DEBUG_WAV_DIR']) delete process.env[key]
+for (const key of ['MERCURY_VOICE_BACKEND', 'MERCURY_VOICE_FIXTURE_WAV', 'MERCURY_NATIVE_PACK_DIR', 'MERCURY_VOICE_DEBUG_WAV_DIR']) delete process.env[key]
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.chdir(ROOT)
+const { removeScratch } = await import('../lib/removeScratch.ts')
+const removeOwnScratch = (): void => {
+  try {
+    removeScratch(SCRATCH)
+  } catch (error) {
+    console.log(`  [WARN] ${SCRATCH} could not be removed and is left for the system: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
 
 let failures = 0
-const VOICE_FIX_HINT = 'to fix, change the vendor build scripts/vendor/build-native.ts, the addon sources in native/voice, the pack owner src/integrations/voice-pack/voicePack.ts, or the capture owner src/integrations/voice/capture.ts (wav shape in src/integrations/voice/wav.ts), whichever this check names'
+const VOICE_FIX_HINT = 'to fix, change the vendor build scripts/vendor/build-native.ts, the addon sources in native/voice, the loader src/platform/native/loader.ts, or the capture owner src/integrations/voice/capture.ts (wav shape in src/integrations/voice/wav.ts), whichever this check names'
 const check = (label: string, cond: boolean, detail = ''): void => {
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${cond ? '' : ` — ${detail ? `${detail.slice(0, 400)} — ` : ''}${VOICE_FIX_HINT}`}`)
   if (!cond) failures++
@@ -22,12 +30,14 @@ const check = (label: string, cond: boolean, detail = ''): void => {
 const warn = (line: string): void => console.log(`  [WARN] ${line}`)
 const sleep = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms))
 
-const pack = await import('../../src/integrations/voice-pack/voicePack.js')
+const pack = await import('../../src/platform/native/pack.js')
+const loader = await import('../../src/platform/native/loader.js')
+const { NATIVE_EXPORTS } = await import('../../src/platform/native/exports.js')
 const capture = await import('../../src/integrations/voice/capture.js')
 const wav = await import('../../src/integrations/voice/wav.js')
 
-const PLATFORM = pack.voicePackPlatform()
-const PACK_DIR = join(ROOT, ...pack.VOICE_PACK_PATH.split('/'), PLATFORM)
+const PLATFORM = pack.nativePlatform()
+const PACK_DIR = pack.nativePackDirFor(ROOT)
 const BUN = process.execPath
 
 const cargo = spawnSync('cargo', ['--version'], { encoding: 'utf8', env: process.env })
@@ -46,11 +56,17 @@ async function healthRowSaysNone(): Promise<boolean> {
 }
 
 if (!hasCargo) {
-  check('no cargo ⇒ the build skips LOUDLY: exit 0 and the remedy named', build.status === 0 && /SKIPPED/.test(buildOut) && /rustup/.test(buildOut), buildOut.slice(-400))
-  check('no pack ⇒ the pack owner answers unavailable, naming the platform', pack.resolveVoicePackDir().state === 'unavailable' && (pack.resolveVoicePackDir() as { note: string }).note.includes(PLATFORM))
-  process.env.PATH = join(SCRATCH, 'empty-bin')
-  check('…and the health row says none', await healthRowSaysNone())
-  rmSync(SCRATCH, { recursive: true, force: true })
+  const held = loader.resolveNativePack('voice')
+  if (held.state === 'ok') {
+    warn(`the voice file is present at ${held.dir} from an earlier build — the skip and absence legs do not apply`)
+    check('no cargo and a voice file built earlier ⇒ the build leaves it and exits 0', build.status === 0 && buildOut.includes('already valid') && !buildOut.includes('degraded: voice-input'), buildOut.slice(-400))
+  } else {
+    check('no cargo ⇒ the build skips LOUDLY: exit 0 and the remedy named', build.status === 0 && /SKIPPED/.test(buildOut) && /rustup/.test(buildOut), buildOut.slice(-400))
+    check('no pack ⇒ the loader answers unavailable, naming the platform', held.note.includes(PLATFORM), held.note)
+    process.env.PATH = join(SCRATCH, 'empty-bin')
+    check('…and the health row says none', await healthRowSaysNone())
+  }
+  removeOwnScratch()
   console.log(failures > 0 ? `\nprove-capture-pack: RED (${failures})` : '\nprove-capture-pack: green (no cargo — the loud skip)')
   process.exit(failures > 0 ? 1 : 0)
 }
@@ -60,14 +76,14 @@ if (build.status !== 0) {
   if (headerFailure) {
     warn('cargo could not build the addon on this Linux host (no ALSA headers) — the honest absence leg')
     check('the failure names the remedy (libasound2-dev) and the degraded arm', /libasound2-dev/.test(buildOut) && /degraded: voice-input/.test(buildOut), buildOut.slice(-400))
-    check('no pack is installed after a failed build', !existsSync(join(PACK_DIR, pack.VOICE_PACK_MANIFEST_FILE)) || pack.checkVoicePackDir(PACK_DIR).state !== 'ok')
+    check('no voice file is installed after a failed build', loader.resolveNativePack('voice').state === 'unavailable')
     check('…and the health row says none', await healthRowSaysNone())
-    rmSync(SCRATCH, { recursive: true, force: true })
+    removeOwnScratch()
     console.log(failures > 0 ? `\nprove-capture-pack: RED (${failures})` : '\nprove-capture-pack: green (cargo present, the audio headers absent — named)')
     process.exit(failures > 0 ? 1 : 0)
   }
   check('cargo builds the addon on this host', false, buildOut.slice(-600))
-  rmSync(SCRATCH, { recursive: true, force: true })
+  removeOwnScratch()
   console.log(`\nprove-capture-pack: RED (${failures})`)
   process.exit(1)
 }
@@ -76,29 +92,30 @@ check('the vendor build ends green (a valid pack is installed or already valid)'
 console.log('\n[2] the pack on disk')
 const checkRun = spawnSync(BUN, ['run', 'scripts/vendor/build-native.ts', '--pack', 'voice', '--check'], { cwd: ROOT, encoding: 'utf8', env: process.env, timeout: 120_000 })
 check('--check certifies the pack without cargo (exit 0, OK)', checkRun.status === 0 && /--check: OK/.test(checkRun.stdout ?? ''), `${checkRun.status}: ${(checkRun.stdout ?? '') + (checkRun.stderr ?? '')}`.slice(0, 300))
-const manifest = pack.readVoicePackManifest(PACK_DIR)
-check('the manifest is whole: name · version · platform · addon sha256 · source-tree digest · tree digest', manifest !== null && manifest.name === pack.VOICE_PACK_NAME && manifest.platform === PLATFORM && manifest.addon === pack.VOICE_ADDON_FILE && manifest.crates.length > 0, JSON.stringify(manifest))
-const onDisk = pack.checkVoicePackDir(PACK_DIR, { digest: true })
-check('the addon bytes match the manifest digest', onDisk.state === 'ok', onDisk.state === 'ok' ? '' : onDisk.note)
-check('the manifest records the Rust sources the addon was built from', manifest !== null && manifest.sourceTreeDigest === pack.voiceSourceTreeDigest(join(ROOT, ...pack.VOICE_NATIVE_PATH.split('/'))))
+const manifest = pack.readNativeManifest(PACK_DIR)
+const voiceFile = manifest?.files.find(file => file.packs.includes('voice'))
+check('the manifest is whole: name · platform · the voice file and its sha256 · the voice version · source-tree digest · tree digest', manifest !== null && manifest.name === pack.NATIVE_PACK_NAME && manifest.platform === PLATFORM && voiceFile !== undefined && voiceFile.packs.join() === 'voice' && typeof manifest.packs.voice?.version === 'string' && manifest.crates.length > 0, JSON.stringify(manifest).slice(0, 400))
+const onDisk = pack.checkNativePackDir(PACK_DIR, { digest: true })
+check('every file\'s bytes match the manifest digest', onDisk.state === 'ok', onDisk.state === 'ok' ? '' : onDisk.note)
+check('the manifest records the Rust sources the addon was built from', manifest !== null && manifest.sourceTreeDigest === pack.nativeSourceTreeDigest(join(ROOT, pack.NATIVE_WORKSPACE_PATH)))
 const licenses = existsSync(join(PACK_DIR, 'licenses')) ? readdirSync(join(PACK_DIR, 'licenses')) : []
 check('the licence records ride beside the addon: cpal and napi among them', licenses.some(l => l.startsWith('cpal-')) && licenses.some(l => l.startsWith('napi-')), licenses.join(','))
 const notices = existsSync(join(PACK_DIR, 'NOTICES.json')) ? (JSON.parse(readFileSync(join(PACK_DIR, 'NOTICES.json'), 'utf8')) as { crates?: Array<{ name: string; license: string }> }) : null
 check('NOTICES.json inventories every crate with its licence', notices !== null && (notices.crates ?? []).length === (manifest?.crates.length ?? -1) && (notices.crates ?? []).some(c => c.name === 'cpal' && /MIT|Apache/.test(c.license)), JSON.stringify(notices?.crates?.slice(0, 3)))
-check('a stale pack (other sources) reads as a mismatch, never ok', pack.checkVoicePackDir(PACK_DIR, { platform: 'fixture-os-fixture-arch' }).state === 'mismatch')
+check('a pack built for another platform reads as a mismatch, never ok', pack.checkNativePackDir(PACK_DIR, { platform: 'fixture-os-fixture-arch' }).state === 'mismatch')
 
 console.log('\n[2b] the stream error callback writes nothing to stderr')
-const libSource = readFileSync(join(ROOT, ...pack.VOICE_NATIVE_PATH.split('/'), 'src', 'lib.rs'), 'utf8')
+const libSource = readFileSync(join(ROOT, pack.NATIVE_WORKSPACE_PATH, 'voice', 'src', 'lib.rs'), 'utf8')
 const errorCallback = /\.build_input_stream\([\s\S]*?\)\s*\.map_err/.exec(libSource)?.[0] ?? ''
 check('the addon source hands stream errors to a recorder, never to a print', errorCallback !== '' && /record_stream_error\(/.test(errorCallback) && !/eprintln!|println!|stderr/.test(errorCallback), errorCallback.slice(0, 300))
 check('the recorder counts transient errors and keeps the last fatal one', /fn record_stream_error/.test(libSource) && /ErrorKind::Xrun/.test(libSource) && /transient\s*=\s*\w+\.transient\.saturating_add\(1\)/.test(libSource) && /fatal\s*=\s*Some\(/.test(libSource))
-check('the error surface is part of the ONE export list', (['captureErrors', 'lastCaptureErrors'] as const).every(fn => (pack.VOICE_ADDON_EXPORTS as readonly string[]).includes(fn)))
+check('the error surface is in the generated export list of every system', (['captureErrors', 'lastCaptureErrors'] as const).every(fn => Object.values(NATIVE_EXPORTS).every(names => (names.voice as readonly string[]).includes(fn))))
 
 console.log('\n[3] the addon loads and answers')
-const load = pack.loadVoiceAddon()
-check('the pack owner resolves the checkout pack and loads the addon', load.state === 'ok' && load.source === 'workspace', load.state === 'ok' ? load.dir : load.note)
+const load = loader.loadNativePack('voice')
+check('the loader resolves the checkout pack and loads the addon', load.state === 'ok' && load.source === 'workspace', load.state === 'ok' ? load.dir : load.note)
 if (load.state === 'ok') {
-  check('packVersion() is the manifest version', load.addon.packVersion() === load.manifest.version, `${load.addon.packVersion()} vs ${load.manifest.version}`)
+  check('packVersion() is the manifest version', load.addon.packVersion() === load.record.version, `${load.addon.packVersion()} vs ${load.record.version}`)
   const devices = load.addon.listInputDevices()
   const fallback = load.addon.defaultInputDevice()
   check('listInputDevices() answers a list; defaultInputDevice() a name or null', Array.isArray(devices) && (fallback === null || typeof fallback === 'string'), `${devices.length} devices, default ${String(fallback)}`)
@@ -124,14 +141,14 @@ if (load.state === 'ok') {
   }
 
   console.log('\n[5] the addon loads on the vendored Node and a PATH Node alike (Node-API is ABI-stable)')
-  const loader = [
-    'const a = require(process.argv[1])',
+  const childScript = [
+    `const a = ${loader.nativeChildOpen('voice')}`,
     "const fns = ['packVersion', 'listInputDevices', 'defaultInputDevice', 'startCapture', 'captureErrors', 'stopCapture', 'cancelCapture', 'lastCaptureErrors']",
     "const missing = fns.filter(f => typeof a[f] !== 'function')",
     "if (missing.length > 0) { console.log('MISSING ' + missing.join(',')); process.exit(3) }",
     "console.log('LOADED ' + process.version + ' pack ' + a.packVersion() + ' devices=' + a.listInputDevices().length)",
   ].join('; ')
-  const addonPath = join(load.dir, load.manifest.addon)
+  const addonPath = load.file
   const vendoredNode = (): string | null => {
     const key = `${process.platform}-${process.arch}`
     for (const rel of [join('bin', 'node'), 'node.exe', 'node']) {
@@ -149,14 +166,14 @@ if (load.state === 'ok') {
       warn(`${label} is absent on this host — that load leg is skipped`)
       continue
     }
-    const res = spawnSync(exe, ['-e', loader, addonPath], { encoding: 'utf8', env: process.env, timeout: 30_000 })
+    const res = spawnSync(exe, ['-e', childScript, addonPath], { encoding: 'utf8', env: process.env, timeout: 30_000 })
     const line = `${res.stdout ?? ''}${res.stderr ?? ''}`.trim().split('\n').slice(-1)[0] ?? ''
     check(`${label} loads the addon and answers its whole surface`, res.status === 0 && /^LOADED v\d+/.test(line), `${exe}: ${String(res.status)} ${line}`)
     console.log(`  · ${label}: ${line}`)
   }
 }
 
-rmSync(SCRATCH, { recursive: true, force: true })
+removeOwnScratch()
 if (failures > 0) {
   console.log(`\nprove-capture-pack: RED (${failures})`)
   process.exit(1)

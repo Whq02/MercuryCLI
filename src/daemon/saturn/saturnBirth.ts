@@ -8,6 +8,7 @@ interface SaturnBirthDoorsV1 {
     prompt: string
     workspaceDir: string
     modelKey?: string
+    modelSignOuts?: number
     effort?: string
     title?: string
     kitPreset?: string
@@ -28,7 +29,7 @@ export function makeSaturnBirthPort(doors: SaturnBirthDoorsV1): SaturnTickerPort
         clientMessageId: birthKey,
         prompt: spec.opening,
         workspaceDir: spec.workspaceDir,
-        ...(spec.modelKey !== undefined ? { modelKey: spec.modelKey } : {}),
+        ...(spec.modelKey !== undefined ? { modelKey: spec.modelKey, modelSignOuts: spec.modelSignOuts ?? 0 } : {}),
         ...(spec.effort !== undefined ? { effort: spec.effort } : {}),
         ...(spec.title !== undefined ? { title: spec.title } : {}),
         ...(spec.kitPreset !== undefined ? { kitPreset: spec.kitPreset } : {}),
@@ -44,7 +45,7 @@ export function makeSaturnBirthPort(doors: SaturnBirthDoorsV1): SaturnTickerPort
     } else {
       const r = await doors.admit({
         workspaceDir: spec.workspaceDir,
-        ...(spec.modelKey !== undefined ? { modelKey: spec.modelKey } : {}),
+        ...(spec.modelKey !== undefined ? { modelKey: spec.modelKey, modelSignOuts: spec.modelSignOuts ?? 0 } : {}),
         ...(spec.effort !== undefined ? { effort: spec.effort } : {}),
         ...(spec.title !== undefined ? { title: spec.title } : {}),
         ...(spec.kitPreset !== undefined ? { kitPreset: spec.kitPreset } : {}),

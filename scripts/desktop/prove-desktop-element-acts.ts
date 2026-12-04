@@ -10,7 +10,7 @@ process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.MERCURY_DAEMON_DIR = join(SCRATCH, 'daemon')
 process.env.NODE_ENV = 'test'
 process.env.BROWSER = '/usr/bin/true'
-for (const key of ['MERCURY_DESKTOP_PACK_DIR', 'MERCURY_DESKTOP_DRIVER', 'MERCURY_COMPUTER_USE', 'MERCURY_HOME']) delete process.env[key]
+for (const key of ['MERCURY_NATIVE_PACK_DIR', 'MERCURY_DESKTOP_DRIVER', 'MERCURY_COMPUTER_USE', 'MERCURY_HOME']) delete process.env[key]
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.chdir(ROOT)
 
@@ -165,16 +165,12 @@ if (process.platform !== 'darwin') console.log('  [WARN] [4]–[5] drive the nat
 else {
 console.log('\n[4] the native bridge: a stub addon shows what the driver sends and how it reads the answer')
 {
-  const pack = await import('../../src/integrations/desktop/pack.js')
+  const { loadNativePack, nativeExportsEverywhere, nativePackAbsentPrefix } = await import('../../src/platform/native/loader.js')
+  const { nativeStandInPack } = await import('../lib/nativePackFixture.ts')
   const native = await import('../../src/integrations/desktop/nativeDriver.js')
-  const { voicePackPlatform } = await import('../../src/integrations/voice-pack/voicePack.js')
-  const { createHash } = await import('node:crypto')
-  const { mkdirSync } = await import('node:fs')
-  const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex')
   let fixtureSeq = 0
   const stubPack = (body: string): string => {
     const dir = join(SCRATCH, `pack-${++fixtureSeq}`)
-    mkdirSync(dir, { recursive: true })
     const permissions = JSON.stringify({ session: 'desktop', screenCapture: 'granted', input: 'granted', reason: null })
     const source = [
       'const answers = {',
@@ -188,27 +184,24 @@ console.log('\n[4] the native bridge: a stub addon shows what the driver sends a
       '  cursor: () => ({ x: 720, y: 450, display: 0, reason: null }),',
       '  mouseMove: () => {}, mouseDown: () => {}, mouseUp: () => {}, click: () => {}, drag: async () => {}, scroll: () => {}, keyTap: () => {}, keyDown: () => {}, keyUp: () => {}, typeText: async () => {},',
       '  held: () => ({ buttons: [], keys: [] }), releaseAll: () => ({ buttons: [], keys: [] }), cancel: () => {},',
+      '  keyboardIdleMs: () => null, clickablePoint: () => null,',
       `  ${body},`,
       '}',
       'module.exports = answers',
       '',
     ].join('\n')
-    writeFileSync(join(dir, 'stub.js'), source)
-    const tree = pack.desktopPackTreeDigest(dir)
-    const manifest = { name: pack.DESKTOP_PACK_NAME, version: '0.1.0', platform: voicePackPlatform(), addon: 'stub.js', addonSha256: sha256(source), sourceTreeDigest: sha256('fixture sources'), cargo: 'cargo fixture', crates: [{ name: 'napi', version: '3.0.0', license: 'MIT' }], fileCount: tree.fileCount, treeDigest: tree.treeDigest }
-    writeFileSync(join(dir, pack.DESKTOP_PACK_MANIFEST_FILE), JSON.stringify(manifest, null, 2) + '\n')
-    return dir
+    return nativeStandInPack({ desktop: source }, dir, { desktop: { version: '0.1.0' } })
   }
   const usePack = (dir: string | null): ReturnType<typeof native.resolveNativeDesktopDriver> => {
-    if (dir === null) delete process.env.MERCURY_DESKTOP_PACK_DIR
-    else process.env.MERCURY_DESKTOP_PACK_DIR = dir
+    if (dir === null) delete process.env.MERCURY_NATIVE_PACK_DIR
+    else process.env.MERCURY_NATIVE_PACK_DIR = dir
     native.resetNativeDesktopDriverForTest()
     return native.resolveNativeDesktopDriver()
   }
   const app = { identity: 'com.example.editor', name: 'Editor', pid: process.pid, title: 'Untitled', bounds: { x: 100, y: 100, width: 800, height: 600 } }
   const untitled = { depth: 20, role: 'AXStaticText', title: null, value: 'About', frame: { x: 10, y: 985, width: 100, height: 1 } }
   const shortOfExports = usePack(stubPack("readElement: () => null"))
-  check('the export list requires both acts (a pack without them is refused by name)', pack.DESKTOP_ADDON_EXPORTS.includes('scrollToVisible') && pack.DESKTOP_ADDON_EXPORTS.includes('setValue') && shortOfExports.state === 'unavailable' && shortOfExports.note.includes('scrollToVisible()'), JSON.stringify(shortOfExports))
+  check('the export list requires both acts (a pack without them is refused by name)', nativeExportsEverywhere('desktop').includes('scrollToVisible') && nativeExportsEverywhere('desktop').includes('setValue') && shortOfExports.state === 'unavailable' && shortOfExports.note.includes('scrollToVisible()'), JSON.stringify(shortOfExports))
   const echo = usePack(stubPack("scrollToVisible: (pid, element, wheel) => ({ scrolled: true, road: 'wheel', frame: { x: 1, y: 2, width: 3, height: 4 }, reason: JSON.stringify({ pid, keys: Object.keys(element), wheel, argv: process.argv }) }), setValue: (pid, element, text) => ({ set: true, value: text, reason: JSON.stringify({ pid, keys: Object.keys(element), argv: process.argv }) })"))
   if (echo.state !== 'ok') check('the stub pack resolves', false, echo.note)
   else {
@@ -246,8 +239,8 @@ console.log('\n[4] the native bridge: a stub addon shows what the driver sends a
 
   console.log('\n[5] the packaged addon carries both exports and answers with words, on the child the product runs (the bundled node), against this process, which has no window')
   const resolved = usePack(null)
-  const load = pack.loadDesktopAddon()
-  const absent = load.state === 'unavailable' && load.note.startsWith(pack.DESKTOP_PACK_ABSENT_PREFIX)
+  const load = loadNativePack('desktop')
+  const absent = load.state === 'unavailable' && load.note.startsWith(nativePackAbsentPrefix('desktop'))
   if (!absent) check('the packaged addon on this checkout loads with both exports (an older pack is refused by name)', load.state === 'ok' && typeof load.addon.scrollToVisible === 'function' && typeof load.addon.setValue === 'function', load.state === 'ok' ? '' : load.note)
   const permissions = load.state === 'ok' ? load.addon.permissions() : null
   const grantHolds = (grant: string): boolean => grant === 'granted' || grant === 'not-required'

@@ -1,4 +1,3 @@
-
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -6,7 +5,7 @@ use std::time::Instant;
 
 use napi::bindgen_prelude::*;
 use napi::Task;
-use napi_derive::napi;
+use mercury_boundary::{Guarded, export};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
 static MODELS: OnceLock<Mutex<HashMap<u32, Arc<WhisperContext>>>> = OnceLock::new();
@@ -43,25 +42,25 @@ fn model(handle: u32) -> Result<Arc<WhisperContext>> {
         .ok_or_else(|| Error::from_reason(format!("no loaded model with handle {handle}")))
 }
 
-#[napi]
+#[export]
 pub fn pack_version() -> String {
     quiet();
     env!("CARGO_PKG_VERSION").to_string()
 }
 
-#[napi]
+#[export]
 pub fn engine_version() -> String {
     quiet();
     whisper_rs::get_whisper_version().to_string()
 }
 
-#[napi]
+#[export]
 pub fn system_info() -> String {
     quiet();
     without_metal_residency(|| whisper_rs::print_system_info().to_string())
 }
 
-#[napi(object)]
+#[export(object)]
 pub struct CpuFloorAnswer {
     pub arch: String,
     pub floor: String,
@@ -69,7 +68,7 @@ pub struct CpuFloorAnswer {
     pub missing: Vec<String>,
 }
 
-#[napi]
+#[export]
 pub fn cpu_floor() -> CpuFloorAnswer {
     #[cfg(target_arch = "x86_64")]
     {
@@ -110,7 +109,7 @@ pub fn cpu_floor() -> CpuFloorAnswer {
     }
 }
 
-#[napi]
+#[export]
 pub fn load_model(path: String, use_gpu: Option<bool>) -> Result<u32> {
     quiet();
     let mut params = WhisperContextParameters::default();
@@ -127,13 +126,13 @@ pub fn load_model(path: String, use_gpu: Option<bool>) -> Result<u32> {
     Ok(handle)
 }
 
-#[napi(object)]
+#[export(object)]
 pub struct ModelInfo {
     pub multilingual: bool,
     pub kind: String,
 }
 
-#[napi]
+#[export]
 pub fn model_info(handle: u32) -> Result<ModelInfo> {
     let ctx = model(handle)?;
     let kind = ctx
@@ -146,7 +145,7 @@ pub fn model_info(handle: u32) -> Result<ModelInfo> {
     })
 }
 
-#[napi]
+#[export]
 pub fn unload_model(handle: u32) -> Result<()> {
     let mut map = match models().lock() {
         Ok(guard) => guard,
@@ -157,7 +156,7 @@ pub fn unload_model(handle: u32) -> Result<()> {
         .ok_or_else(|| Error::from_reason(format!("no loaded model with handle {handle}")))
 }
 
-#[napi(object)]
+#[export(object)]
 #[derive(Default)]
 pub struct TranscribeOptions {
     pub language: Option<String>,
@@ -165,14 +164,14 @@ pub struct TranscribeOptions {
     pub prompt: Option<String>,
 }
 
-#[napi(object)]
+#[export(object)]
 pub struct TranscriptSegment {
     pub text: String,
     pub start_ms: f64,
     pub end_ms: f64,
 }
 
-#[napi(object)]
+#[export(object)]
 pub struct TranscriptAnswer {
     pub text: String,
     pub ms: u32,
@@ -266,12 +265,12 @@ fn default_threads() -> i32 {
         .clamp(1, 4) as i32
 }
 
-#[napi(ts_return_type = "Promise<TranscriptAnswer>")]
+#[export(ts_return_type = "Promise<TranscriptAnswer>")]
 pub fn transcribe(
     handle: u32,
     pcm: Buffer,
     options: Option<TranscribeOptions>,
-) -> Result<AsyncTask<TranscribeTask>> {
+) -> Result<AsyncTask<Guarded<TranscribeTask>>> {
     let ctx = model(handle)?;
     let bytes: &[u8] = pcm.as_ref();
     let count = bytes.len() / 2;
@@ -288,11 +287,11 @@ pub fn transcribe(
         .map(|t| t.clamp(1, 16) as i32)
         .unwrap_or_else(default_threads);
     let language = options.language.filter(|l| !l.trim().is_empty());
-    Ok(AsyncTask::new(TranscribeTask {
+    Ok(AsyncTask::new(Guarded(TranscribeTask {
         ctx,
         samples,
         language,
         threads,
         prompt: options.prompt,
-    }))
+    })))
 }

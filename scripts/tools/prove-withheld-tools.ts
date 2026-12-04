@@ -23,7 +23,7 @@ delete process.env.MERCURY_UNITY
 process.env.MERCURY_GODOT_TOOLS = '1'
 process.env.MERCURY_GODOT_EXECUTABLE = join(emptyPacks, 'godot')
 process.env.MERCURY_COMPUTER_USE = '1'
-process.env.MERCURY_DESKTOP_PACK_DIR = join(emptyPacks, 'desktop')
+process.env.MERCURY_NATIVE_PACK_DIR = join(emptyPacks, 'native')
 
 const { getAllBaseTools } = await import('../../src/tools/kit/toolList.ts')
 const { withheldTools, withheldToolsLine } = await import('../../src/engine/tool-dispatch/withheldTools.ts')

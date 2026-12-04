@@ -6,6 +6,7 @@ if (starts) appendFileSync(starts, `${process.pid}\n`)
 if (mode === 'exits') process.exit(3)
 
 const texts = new Map()
+const told = []
 let buffer = Buffer.alloc(0)
 
 function send(msg) {
@@ -22,10 +23,11 @@ function onMessage(msg) {
   if (msg.method === 'textDocument/didOpen') texts.set(msg.params.textDocument.uri, msg.params.textDocument.text)
   if (msg.method === 'textDocument/didChange') texts.set(msg.params.textDocument.uri, msg.params.contentChanges.at(-1).text)
   if (msg.method === 'textDocument/didClose') texts.delete(msg.params.textDocument.uri)
+  if (msg.method === 'workspace/didChangeWatchedFiles') told.push(msg.params.changes)
   if (msg.method !== 'textDocument/diagnostic' || mode === 'silent') return
   const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } }
   const withheld = (process.env.FAKE_TS7_WITHHELD ?? '').split(',').filter(name => name !== '' && process.env[name] !== undefined)
-  const seen = { text: texts.get(msg.params.textDocument.uri) ?? null, marker: process.env.FAKE_TS7_MARKER ?? null, withheld }
+  const seen = { text: texts.get(msg.params.textDocument.uri) ?? null, marker: process.env.FAKE_TS7_MARKER ?? null, withheld, told }
   send({
     jsonrpc: '2.0',
     id: msg.id,

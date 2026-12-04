@@ -40,7 +40,7 @@ export function landModel(rec: ConcourseWorkerRecordV1, model: string, roster: S
   if (seat.lastAnswer !== null) {
     seat.lastAnswer = { ...seat.lastAnswer, model: { effective: served ?? model, setting: model } }
   }
-  roster.patchSeatModel(rec.runnerId, model)
+  roster.patchSeatModel(rec.runnerId, model, choiceSignOuts(model))
   updateConcourseWorkers(workers => {
     const w = workers[rec.runnerId]
     if (w && w.endedAt === undefined) {
@@ -91,7 +91,7 @@ function liveSwitchReceipt(rec: ConcourseWorkerRecordV1, model: string, dir?: st
 export async function setSessionModel(sessionId: string, model: string, roster: SeatRosterPort, dir?: string, words?: string, replacedDefault?: string): Promise<SeatVerbOutcome> {
   const rec = liveRecordBySession(sessionId, dir)
   if (!rec) return { outcome: 'refused', detail: 'unknown-session: no live worker record owns this session' }
-  if (rec.modelKey === model && rec.pendingModelKey === undefined) return { outcome: 'noop', detail: `already on ${model}` }
+  if (rec.modelKey === model && rec.modelSignOuts === choiceSignOuts(model) && rec.pendingModelKey === undefined) return { outcome: 'noop', detail: `already on ${model}` }
   const gone = rec.pid !== undefined && !workerPidAlive(rec)
   const parked = !gone && seatBusyForSwitch(rec.runnerId, roster)
   if (parked) {
@@ -136,7 +136,7 @@ async function respawnOnModel(rec: ConcourseWorkerRecordV1, model: string, roste
     }
   })()
   if (row !== undefined && row.outcome === undefined && row.state === 'spawning') {
-    roster.patchSeatModel(rec.runnerId, model)
+    roster.patchSeatModel(rec.runnerId, model, choiceSignOuts(model))
     updateConcourseWorkers(workers => {
       const w = workers[rec.runnerId]
       if (w && w.endedAt === undefined) {

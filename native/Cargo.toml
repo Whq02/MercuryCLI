@@ -23,6 +23,10 @@ napi-build = "2"
 libc = "0.2"
 mercury_boundary = { path = "crates/boundary" }
 mercury_boundary_macros = { path = "crates/boundary-macros" }
+mercury_desktop = { path = "desktop" }
+mercury_embed = { path = "embed" }
+mercury_voice = { path = "voice" }
+mercury_whisper = { path = "whisper" }
 
 [profile.release]
 lto = true

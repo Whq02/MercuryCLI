@@ -5,7 +5,7 @@ import { cleanup, pdfFixture, reader, scratch } from './hardening-fixtures.ts'
 
 const root = scratch('no-ocr')
 process.env.MERCURY_CONFIG_DIR = join(root, 'home')
-process.env.MERCURY_DESKTOP_PACK_DIR = join(root, 'no-desktop-pack')
+process.env.MERCURY_NATIVE_PACK_DIR = join(root, 'no-native-pack')
 const originalPath = process.env.PATH
 process.env.PATH = join(root, 'empty-bin')
 mkdirSync(process.env.PATH)

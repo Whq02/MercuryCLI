@@ -144,10 +144,9 @@ function childEnv(home: string, netlog: string, extra: Record<string, string | u
     'ZAI_API_KEY',
     'MOONSHOT_API_KEY',
     'DEEPSEEK_API_KEY',
-    'MERCURY_VOICE_PACK_DIR',
+    'MERCURY_NATIVE_PACK_DIR',
     'MERCURY_VOICE_DEBUG_WAV_DIR',
     'MERCURY_VOICE_BOUND_MS',
-    'MERCURY_WHISPER_PACK_DIR',
     'MERCURY_WHISPER_MODEL',
     'MERCURY_OPENAI_API_BASE',
     'MERCURY_GEMINI_API_BASE',
@@ -328,12 +327,12 @@ console.log('[B] a packless build refuses setup before enabling or opening a tak
   const netlog = join(scratch, 'packless-net.log')
   const res = drive('packless', seededHome('home-b'), netlog, [
     ...OPENING,
-    { requireAwait: true, awaitText: '/voice on: MERCURY_WHISPER_PACK_DIR is unusable', awaitStableTicks: 2, mark: 'refused', data: '/voice' },
+    { requireAwait: true, awaitText: '/voice on: MERCURY_NATIVE_PACK_DIR is unusable', awaitStableTicks: 2, mark: 'refused', data: '/voice' },
     { afterPrevTicks: 3, data: '\r' },
     { requireAwait: true, awaitText: 'voice input is off', awaitStableTicks: 2, mark: 'off', data: '' },
-  ], 120, { MERCURY_WHISPER_PACK_DIR: EMPTY_PACK })
+  ], 120, { MERCURY_NATIVE_PACK_DIR: EMPTY_PACK })
   check('the drive delivered', res.status === 0, stuckWords(res))
-  check('setup names the unusable pack and no cloud door', (res.marks.refused ?? '').includes('/voice on: MERCURY_WHISPER_PACK_DIR is unusable') && !/API key|\/logins|openai|gemini/i.test(voiceWords(res.marks.refused ?? '')))
+  check('setup names the unusable pack and no cloud door', (res.marks.refused ?? '').includes('/voice on: MERCURY_NATIVE_PACK_DIR is unusable') && !/API key|\/logins|openai|gemini/i.test(voiceWords(res.marks.refused ?? '')))
   check('bare voice stays off and no take opened', (res.marks.off ?? '').includes('voice input is off') && !res.gridText.includes('recording ·'))
   check('nothing left the child for voice', !netlines(netlog).some(l => l.startsWith('fetch')) && nonLoopback(netlines(netlog)).length === 0)
 }
@@ -357,7 +356,6 @@ console.log('[C] no pack, no recorder — a hold answers the no-backend receipt'
       OPENAI_API_KEY: 'sk-fixture-voice-000000000000000000000000',
       MERCURY_OPENAI_API_BASE: DEAD,
       MERCURY_VOICE_BACKEND: undefined,
-      MERCURY_VOICE_PACK_DIR: EMPTY_PACK,
       PATH: `${shimDir}${delimiter}${nodeOnlyDir()}`,
     },
   )

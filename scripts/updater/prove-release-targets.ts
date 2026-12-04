@@ -11,13 +11,13 @@ const { RELEASE_TARGETS, archiveNameFor, buildPlatformOf, isReleaseTarget, platf
 const { assetNameFor, platformNote } = await import('../../src/platform/update-channel/channelCore.ts')
 const { nodePackPlatform, readRuntimeRecord } = await import('../../src/platform/update-channel/vendoredRuntime.ts')
 const { imagePackPlatform } = await import('../../src/platform/images/imagePackArm.ts')
-const { voiceCargoTriple, voicePackPlatform } = await import('../../src/integrations/voice-pack/voicePack.ts')
+const { nativeCargoTriple, nativePlatform } = await import('../../src/platform/native/pack.ts')
 const { BRUSH_PACK_PATH, brushBinaryFor, brushPackPlatform } = await import('../../src/platform/shell/brushPack.ts')
 const { lockedPackage, platformPackagesFor, registryTarballUrl, resolvePlatformPackage } = await import('../vendor/platformPackages.ts')
 
 let failures = 0
 const WHERE: Record<string, string> = {
-  '§1': 'change RELEASE_TARGETS, releaseTargetFor, archiveNameFor or readBuildTargetRecord in src/platform/update-channel/releaseTarget.ts, or the pack owner that disagrees (nodePackPlatform in src/platform/update-channel/vendoredRuntime.ts, imagePackPlatform in src/platform/images/imagePackArm.ts, voicePackPlatform in src/integrations/voice-pack/voicePack.ts, brushPackPlatform in src/platform/shell/brushPack.ts)',
+  '§1': 'change RELEASE_TARGETS, releaseTargetFor, archiveNameFor or readBuildTargetRecord in src/platform/update-channel/releaseTarget.ts, or the pack owner that disagrees (nodePackPlatform in src/platform/update-channel/vendoredRuntime.ts, imagePackPlatform in src/platform/images/imagePackArm.ts, nativePlatform in src/platform/native/pack.ts, brushPackPlatform in src/platform/shell/brushPack.ts)',
   '§2': 'change assetNameFor or platformNote in src/platform/update-channel/channelCore.ts so the asset it asks for equals archiveNameFor in src/platform/update-channel/releaseTarget.ts',
   '§5': 'rebuild with bun run build.ts; if it still fails, the manifest record written in build.ts (target, search, runtime and pack records) disagrees with the owners in src/platform/update-channel/releaseTarget.ts',
   '§6': 'bun.lock must pin every package platformPackagesFor names in scripts/vendor/platformPackages.ts (run bun install, or fix platformPackagesFor, lockedPackage or registryTarballUrl there)',
@@ -55,8 +55,8 @@ for (const target of RELEASE_TARGETS) {
   const key = platformKey(p.platform, p.arch)
   const imageKey = imagePackPlatform(p.platform, p.arch)
   const imageKeyHolds = platformKey(process.platform, process.arch) === key ? /^linux(musl)?-x64$/.test(imageKey) || imageKey === key : imageKey === key
-  check(`${target}: every pack owner keys the pair (node ${nodePackPlatform(p.platform, p.arch)}, image ${imageKey}, voice ${voicePackPlatform(p.platform, p.arch)} → ${voiceCargoTriple(voicePackPlatform(p.platform, p.arch))}, shell engine ${brushPackPlatform(p.platform, p.arch)})`,
-    nodePackPlatform(p.platform, p.arch) !== null && imageKeyHolds && voicePackPlatform(p.platform, p.arch) === key && voiceCargoTriple(key) !== null && brushPackPlatform(p.platform, p.arch) === nodePackPlatform(p.platform, p.arch))
+  check(`${target}: every pack owner keys the pair (node ${nodePackPlatform(p.platform, p.arch)}, image ${imageKey}, native ${nativePlatform(p.platform, p.arch)} → ${nativeCargoTriple(nativePlatform(p.platform, p.arch))}, shell engine ${brushPackPlatform(p.platform, p.arch)})`,
+    nodePackPlatform(p.platform, p.arch) !== null && imageKeyHolds && nativePlatform(p.platform, p.arch) === key && nativeCargoTriple(key) !== null && brushPackPlatform(p.platform, p.arch) === nodePackPlatform(p.platform, p.arch))
 }
 
 section('§2 the channel — the asset a machine asks for')
@@ -88,15 +88,15 @@ section('§5 the built dist — the packs follow the declared target')
       const image = manifest.imageProcessing as { vendored?: boolean; platform?: string }
       check('the image processor record follows the target', image.vendored !== true || image.platform === imagePackPlatform(record.platform, record.arch), JSON.stringify(image))
       const voice = manifest.voiceInput as { vendored?: boolean; platform?: string }
-      check('the voice pack record follows the target', voice.vendored !== true || voice.platform === voicePackPlatform(record.platform, record.arch), JSON.stringify(voice))
+      check('the voice pack record follows the target', voice.vendored !== true || voice.platform === nativePlatform(record.platform, record.arch), JSON.stringify(voice))
       const shell = manifest.shellEngine as { vendored?: boolean; platform?: string }
       check('the shell engine record follows the target', shell.vendored !== true || shell.platform === brushPackPlatform(record.platform, record.arch), JSON.stringify(shell))
       const whisperRecord = manifest.onDeviceTranscriber as { vendored?: boolean; platform?: string } | undefined
-      check('the on-device transcriber record follows the target', whisperRecord !== undefined && (whisperRecord.vendored !== true || whisperRecord.platform === voicePackPlatform(record.platform, record.arch)), JSON.stringify(whisperRecord))
+      check('the on-device transcriber record follows the target', whisperRecord !== undefined && (whisperRecord.vendored !== true || whisperRecord.platform === nativePlatform(record.platform, record.arch)), JSON.stringify(whisperRecord))
       const desktopRecord = manifest.desktopDriver as { vendored?: boolean; platform?: string } | undefined
-      check('the desktop driver record follows the target', desktopRecord !== undefined && (desktopRecord.vendored !== true || desktopRecord.platform === voicePackPlatform(record.platform, record.arch)), JSON.stringify(desktopRecord))
+      check('the desktop driver record follows the target', desktopRecord !== undefined && (desktopRecord.vendored !== true || desktopRecord.platform === nativePlatform(record.platform, record.arch)), JSON.stringify(desktopRecord))
       const embedRecord = manifest.semanticEmbedder as { vendored?: boolean; platform?: string; defaultModel?: { vendored?: boolean; path?: string } } | undefined
-      check('the semantic embedder record follows the target, its default model riding beside it when vendored', embedRecord !== undefined && (embedRecord.vendored !== true || (embedRecord.platform === voicePackPlatform(record.platform, record.arch) && embedRecord.defaultModel !== undefined && (embedRecord.defaultModel.vendored !== true || (embedRecord.defaultModel.path ?? '').startsWith('vendor/embed-models/')))), JSON.stringify(embedRecord))
+      check('the semantic embedder record follows the target, its default model riding beside it when vendored', embedRecord !== undefined && (embedRecord.vendored !== true || (embedRecord.platform === nativePlatform(record.platform, record.arch) && embedRecord.defaultModel !== undefined && (embedRecord.defaultModel.vendored !== true || (embedRecord.defaultModel.path ?? '').startsWith('vendor/embed-models/')))), JSON.stringify(embedRecord))
     }
   }
 }
@@ -193,16 +193,19 @@ section('§9 the Windows archive carries the bundled shell engine — the contra
   try {
     const empty = checkAt(fixture, 'windows-x64')
     check('an empty windows-x64 payload fails the check, naming every missing file', !empty.ok && pack !== undefined && pack.files.every(f => empty.findings.some(line => line.includes(f))), JSON.stringify(empty.findings).slice(0, 300))
-    check('an empty linux-x64 payload fails for its missing on-device transcriber', !checkAt(fixture, 'linux-x64').ok && checkAt(fixture, 'linux-x64').findings.some(f => f.includes('whisper')))
-    const whisperDir = join(fixture, 'vendor', 'whisper', 'win32-x64')
+    check('an empty linux-x64 payload fails for its missing on-device transcriber', !checkAt(fixture, 'linux-x64').ok && checkAt(fixture, 'linux-x64').findings.some(f => f.includes('on-device transcriber')))
+    const whisperDir = join(fixture, 'vendor', 'native', 'win32-x64')
     mkdirSync(join(whisperDir, 'licenses', 'whisper.cpp-1.8.3'), { recursive: true })
     const whisperBytes = Buffer.from('fixture on-device transcriber')
-    const whisperRecord = { name: 'mercury-whisper', version: '0.1.0', platform: 'win32-x64', addon: 'mercury_whisper.node', addonSha256: createHash('sha256').update(whisperBytes).digest('hex'), engine: { name: 'whisper.cpp', version: '1.8.3' }, crates: [{ name: 'mercury_whisper', version: '0.1.0', license: 'Mercury' }] }
-    writeFileSync(join(whisperDir, whisperRecord.addon), whisperBytes)
+    const whisperFile = 'mercury_native_whisper.win32-x64.node'
+    const whisperSha = createHash('sha256').update(whisperBytes).digest('hex')
+    const whisper = { version: '0.1.0', engine: { name: 'whisper.cpp', version: '1.8.3' } }
+    const whisperRecord = { name: 'mercury-native', stamp: '0.0.0-fixture', platform: 'win32-x64', files: [{ file: whisperFile, sha256: whisperSha, packs: ['whisper'] }], packs: { whisper }, crates: [{ name: 'mercury_whisper', version: '0.1.0', license: 'Mercury' }] }
+    writeFileSync(join(whisperDir, whisperFile), whisperBytes)
     writeFileSync(join(whisperDir, '.vendor-manifest.json'), JSON.stringify(whisperRecord))
     writeFileSync(join(whisperDir, 'NOTICES.json'), JSON.stringify(whisperRecord))
     writeFileSync(join(whisperDir, 'licenses', 'whisper.cpp-1.8.3', 'LICENSE'), 'MIT\n')
-    writeFileSync(join(fixture, 'manifest.json'), JSON.stringify({ degraded: [], onDeviceTranscriber: { ...whisperRecord, vendored: true, path: 'vendor/whisper/win32-x64' } }))
+    writeFileSync(join(fixture, 'manifest.json'), JSON.stringify({ version: whisperRecord.stamp, degraded: [], onDeviceTranscriber: { vendored: true, path: 'vendor/native/win32-x64', platform: 'win32-x64', version: whisper.version, engine: whisper.engine, addon: whisperFile, addonSha256: whisperSha } }))
     const packDir = join(fixture, ...(pack?.dir ?? 'vendor/brush/win-x64').split('/'))
     const licenceDir = join(packDir, 'licenses', `${entry.crate}-${entry.crateVersion}`)
     mkdirSync(licenceDir, { recursive: true })
@@ -223,11 +226,11 @@ section('§9 the Windows archive carries the bundled shell engine — the contra
     }
     const laid = checkAt(fixture, 'windows-x64')
     check('a payload with Whisper, the bash pack and the shell binary, records and licence files passes, the records agreeing with the bytes', laid.ok && laid.packs.length === 2, JSON.stringify(laid.findings))
-    rmSync(join(whisperDir, whisperRecord.addon))
+    rmSync(join(whisperDir, whisperFile))
     const withoutWhisper = checkAt(fixture, 'windows-x64')
     check('a Windows payload with only its shell engine fails for the missing Whisper addon', !withoutWhisper.ok && withoutWhisper.findings.some(f => f.includes('whisper')))
     check('and nothing that payload is refused for is the shell engine\'s or the bash pack\'s: read by their own findings, both are carried', withoutWhisper.packs.length === 2 && ofEngine(withoutWhisper).length === 0, JSON.stringify(ofEngine(withoutWhisper)))
-    writeFileSync(join(whisperDir, whisperRecord.addon), whisperBytes)
+    writeFileSync(join(whisperDir, whisperFile), whisperBytes)
     const other = Buffer.from('MZ another binary')
     writeFileSync(join(packDir, 'brush.exe'), other)
     const swapped = checkAt(fixture, 'windows-x64')

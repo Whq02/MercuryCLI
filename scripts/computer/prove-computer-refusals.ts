@@ -34,12 +34,12 @@ section('§1 the catalogue: present by default with a driver, absent with =0, ab
   const none = names().join(',')
   check('switch unset, driver none: Computer is absent and the catalogue equals the =0 catalogue', none === off, none)
   process.env.MERCURY_DESKTOP_DRIVER = 'native'
-  process.env.MERCURY_DESKTOP_PACK_DIR = scratchDir('no-pack')
+  process.env.MERCURY_NATIVE_PACK_DIR = scratchDir('no-pack')
   resetDesktopDriverForTest()
   const noPack = names().join(',')
   check('switch unset, native driver with no pack where it is told to look: Computer is absent', noPack === off, noPack)
   check('isEnabled() answers the same decision', ComputerTool.isEnabled() === false)
-  delete process.env.MERCURY_DESKTOP_PACK_DIR
+  delete process.env.MERCURY_NATIVE_PACK_DIR
   process.env.MERCURY_DESKTOP_DRIVER = 'fake'
   resetDesktopDriverForTest()
   check('the fake driver pinned again: Computer returns and isEnabled() agrees', names().includes('Computer') && ComputerTool.isEnabled() === true)
