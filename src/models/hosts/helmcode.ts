@@ -17,7 +17,7 @@ export const host: KeyHost = {
   ],
   liveList: true,
   skip: ['embedding', '^rerank$', '^kokoro$', '^whisper$'],
-  note: 'needs a team plan from €399 a month; its frontier models also need credit',
+  note: 'needs a plan from €399 a month; its frontier models also need credit',
   sources: [
     { url: 'https://helmcode.com/docs/models', read: '2026-12-04' },
     { url: 'https://helmcode.com/docs/authentication', read: '2026-12-04' },

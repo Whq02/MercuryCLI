@@ -15,6 +15,8 @@ export const host: KeyHost = {
     { id: 'moonshotai/kimi-k3.1-pro', contextWindow: 1048576, maxOutputTokens: 1048576, images: true },
     { id: 'z-ai/glm-5.4', contextWindow: 1000000, maxOutputTokens: 128000, images: true },
   ],
+  replyCapField: 'max_completion_tokens',
+  neverSend: ['prompt_cache_key'],
   liveList: true,
   skip: [
     'tts', 'asr', 'transcri', 'stt', 'embedding', 'rerank', 'gpt-image', '-image', 'imagine', 'seedance', 'kling',

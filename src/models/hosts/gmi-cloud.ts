@@ -12,9 +12,10 @@ export const host: KeyHost = {
     { id: 'deepseek-ai/DeepSeek-V4-Flash-0731', contextWindow: 1048575, images: false, efforts: ['low', 'high', 'max'] },
     { id: 'MiniMaxAI/MiniMax-M3', contextWindow: 1048576, images: true },
   ],
+  needsReplyCap: true,
+  alwaysSend: { context_length_exceeded_behavior: 'error' },
   liveList: true,
   skip: ['clip', 'tts', 'speech', 'music', 'voice', 'image', 'video', 'i2v', 't2v', 'seedance', 'seedream', 'kling', 'pixverse', '^veo-', 'wan2', 'hailuo', '^bria-', 'ocr'],
-  note: 'cuts a prompt longer than the window to fit instead of refusing it',
   sources: [
     { url: 'https://docs.gmicloud.ai/inference-engine/api-reference/llm-api-reference.md', read: '2026-12-04' },
     { url: 'https://docs.gmicloud.ai/coding-tools/codex.md', read: '2026-12-04' },

@@ -12,6 +12,7 @@ export const host: KeyHost = {
     { id: 'MiniMax-M4', contextWindow: 1000000, maxOutputTokens: 262144, images: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
     { id: 'MiniMax-M3.1-Flash', contextWindow: 1000000, maxOutputTokens: 524288, images: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
   ],
+  needsReasoningBack: ['.'],
   liveList: true,
   skip: ['speech', 'hailuo', '-h3', 'image-01', 'music'],
   note: 'takes an M Plan subscription key (sk-cp-), not a pay-as-you-go key',

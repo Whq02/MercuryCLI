@@ -14,6 +14,7 @@ export const host: KeyHost = {
     { id: 'moonshotai/Kimi-K3.1-Pro', contextWindow: 1048576, maxOutputTokens: 262000, images: true },
     { id: 'Qwen/Qwen3.8-27B', contextWindow: 262144, maxOutputTokens: 262000, images: true, efforts: ['low', 'medium', 'xhigh'] },
   ],
+  needsReasoningBack: ['deepseek-v3\\.2', 'glm-4\\.7'],
   liveList: true,
   skip: ['embedding', 'reranker', 'bge-', 'bce-', 'stable-diffusion', 'image', 'flux', 'kolors', 'sensevoice', 'cosyvoice', 'fish-speech', 'indextts', 'sovits', 'whisper', 'hunyuanvideo', 'wan2', 'ltx-video', 'speech', 'moderator', 'tts', 'kev-'],
   note: 'takes keys from cloud.siliconflow.com; a .cn key belongs to siliconflow-cn',
