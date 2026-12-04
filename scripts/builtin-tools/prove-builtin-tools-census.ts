@@ -201,8 +201,8 @@ check(
   `offered: ${courierUnderSwitch.join(', ')} — stop getTools in src/tools/kit/toolList.ts from offering the tool under MERCURY_BRIEF`,
 )
 check(
-  'the census counts 72 production tools, including the separate ResumeCrewmate verb, the seven language-service tools, the Journal verb, the Video tool, the Document tool, the CrewBoard behind its swarm switch and Copyedit behind its session switch',
-  census.summary.tools === 72,
+  'the census counts 71 production tools, including the separate ResumeCrewmate verb, the seven language-service tools, the Journal verb, the Video tool, the Document tool, the CrewBoard every session holds and Copyedit behind its session switch',
+  census.summary.tools === 71,
   `live census: ${census.summary.tools} tools — if the tool set changed on purpose, update the count in this check, otherwise fix getAllBaseTools in src/tools/kit/toolList.ts`,
 )
 

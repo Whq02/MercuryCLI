@@ -56,8 +56,8 @@ if (row !== undefined) {
   check('and the row says what to do next', denied.fix === 'Name a tool this build offers, or remove the rule: /capabilities lists the tools, and a rule for an MCP server is spelled mcp__<server>.' && denied.link === '/capabilities', JSON.stringify(denied))
   const allowed = await read({ allow: ['Frobnicate(make *)'] })
   check('an allow with content that names no tool is named whole', allowed.status === 'warn' && allowed.evidence === 'allow Frobnicate(make *) (user settings) names no tool this build offers; the rule matches nothing', JSON.stringify(allowed))
-  const several = await read({ allow: ['Read', 'Frobnicate'], deny: [RETIRED, 'Bash(rm *)'], ask: ['Agent'] })
-  check('several are counted and listed, and the sound rules beside them are left out', several.status === 'warn' && several.evidence === `3 rules name no tool this build offers; each matches nothing: allow Frobnicate (user settings), deny ${RETIRED} (user settings), ask Agent (user settings)`, JSON.stringify(several))
+  const several = await read({ allow: ['Read', 'Frobnicate'], deny: [RETIRED, 'Bash(rm *)'], ask: ['Wibble'] })
+  check('several are counted and listed, and the sound rules beside them are left out', several.status === 'warn' && several.evidence === `3 rules name no tool this build offers; each matches nothing: allow Frobnicate (user settings), deny ${RETIRED} (user settings), ask Wibble (user settings)`, JSON.stringify(several))
 }
 
 rmSync(home, { recursive: true, force: true })
