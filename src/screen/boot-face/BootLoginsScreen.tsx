@@ -30,7 +30,7 @@ import { useMouseHandedBack } from '../../models/sign-in/flow-cards/SignInCopyLi
 import { postLoginSettleOf, startDeviceRunOf, openGuideStepOf, startHandlesRunOf, startOpenaiDeviceRunOf } from './logins/runs.js';
 import { openFlowOf, resolvePickOf } from './logins/picks.js';
 import { submitKeyOf, keyEscapeOf } from './logins/keyLegs.js';
-import { receiptFlowKeys, deviceFlowKeys, handlesFlowKeys, opdeviceFlowKeys, clientFlowKeys, keyFlowKeys, anthropicFlowKeys, addressDragGesture, type AddressPress } from './logins/flowKeys.js';
+import { receiptFlowKeys, deviceFlowKeys, handlesFlowKeys, opdeviceFlowKeys, clientFlowKeys, keyFlowKeys, addFlowKeys, anthropicFlowKeys, addressDragGesture, type AddressPress } from './logins/flowKeys.js';
 import type { LoginsFlowContext } from './logins/context.js';
 export type { LoginsScreenFactsV1, LoginsArmV1, LoginsRowStateV1, LoginsEntry } from './logins/facts.js';
 export { collectLoginsScreenFacts, loginsCatalogue, loginsFamilyCounts, loginsExpiredFamilies, loginsGlance, loginsArmSlots, loginsSwitchableFamily, loginsRowStateOf, loginsSortedArms, loginsEntryOf, loginsDetailLines, lateSettleNotice, loginsSummaryRows, loginsStatusLine, loginsFlowReady, loginsLegendOf } from './logins/facts.js';
@@ -231,6 +231,10 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
     }
     if (current.kind === 'key') {
       keyFlowKeys(ctx, current, input, key);
+      return;
+    }
+    if (current.kind === 'add') {
+      addFlowKeys(ctx, current, input, key);
       return;
     }
     anthropicFlowKeys(ctx, input, key);

@@ -7,6 +7,7 @@ import type { LoginsFlowContext } from './context.js';
 import type { Key } from '../../themedRenderer.js';
 import { isClickSlop, type TextGesture } from '../../renderer/events/text-gesture.js';
 import { startTimeout } from '../../../platform/async/timers.js';
+import { UNNAMED_CONFIRM_ROWS, addEndpointBack, addEndpointConfirm, addEndpointRun, addEndpointSubmit, type AddEndpointMove } from '../../../models/sign-in/flow-cards/compatCardWords.js';
 
 export function receiptFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { kind: 'receipt' }>, key: Key): void {
   const { refreshFacts, closeFlow, settleSignedIn } = ctx;
@@ -284,4 +285,46 @@ export function anthropicFlowKeys(ctx: LoginsFlowContext, input: string, key: Ke
   if (snap.name === 'waiting' && model.pastePromptUp && input.length > 0 && !/[\x00-\x1f\x7f]/.test(input)) {
     setDraft(d => d + input);
   }
+}
+
+export function addFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { kind: 'add' }>, input: string, key: Key): void {
+  const { draftRef, setDraft, setFlow, closeFlow, flowRef } = ctx;
+  const { add } = current;
+  const apply = (move: AddEndpointMove | null): void => {
+    if (move === null) {
+      closeFlow();
+      return;
+    }
+    if (move.done !== undefined) {
+      setDraft('');
+      setFlow({ kind: 'receipt', receipt: move.done.receipt, ok: move.done.ok });
+      return;
+    }
+    setDraft(move.draft);
+    setFlow({ kind: 'add', add: move.state, confirmSel: 0 });
+    if (move.next !== undefined) void addEndpointRun(move.state, move.next).then(after => {
+      if (flowRef.current?.kind === 'add') apply(after);
+    });
+  };
+  const busy = add.step === 'reading' || add.step === 'writing';
+  if (key.escape) {
+    if (!busy) apply(addEndpointBack(add));
+    return;
+  }
+  if (busy) return;
+  if (add.step === 'confirm') {
+    if (key.upArrow || key.downArrow) setFlow({ ...current, confirmSel: current.confirmSel === 0 ? 1 : 0 });
+    else if (key.return) apply(addEndpointConfirm(add, UNNAMED_CONFIRM_ROWS[current.confirmSel]!.value));
+    return;
+  }
+  if (key.return) {
+    apply(addEndpointSubmit(add, draftRef.current));
+    return;
+  }
+  if (key.backspace || key.delete) {
+    setDraft(d => d.slice(0, -1));
+    return;
+  }
+  if (key.ctrl || key.meta || key.tab || key.upArrow || key.downArrow || key.leftArrow || key.rightArrow) return;
+  if (input.length > 0 && !/[\x00-\x1f\x7f]/.test(input)) setDraft(d => d + input);
 }

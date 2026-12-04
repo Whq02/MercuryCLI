@@ -4,6 +4,8 @@ import { activateGeminiSource } from '../../../models/roads/gemini/geminiLogin.j
 import { GEMINI_API_KEY_PAGE, geminiGuideOpeningStep, liveGeminiConnectFacts, geminiConnectRowAction } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
 import { openBrowser } from '../../../platform/host-os/browser.js';
 import type { LoginsArmV1 } from './facts.js';
+import { ADD_ENDPOINT_ROW_VALUE } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
+import { ADD_ENDPOINT_START } from '../../../models/sign-in/flow-cards/compatCardWords.js';
 import type { LoginsPickId } from './pickLines.js';
 import type { LoginsFlowContext } from './context.js';
 
@@ -11,6 +13,10 @@ export function openFlowOf(ctx: LoginsFlowContext, arm: LoginsArmV1): void {
   const { xaiApiReceipt, mistralApiReceipt, setFlow, setNotice, setDraft, openPick } = ctx;
   setDraft('');
   setNotice(null);
+  if (arm.row.value === ADD_ENDPOINT_ROW_VALUE) {
+    setFlow({ kind: 'add', add: ADD_ENDPOINT_START, confirmSel: 0 });
+    return;
+  }
   if (arm.row.value.startsWith('compat/')) {
     setFlow({ kind: 'key', leg: arm.row.value as `compat/${string}`, note: null, storing: false });
     return;

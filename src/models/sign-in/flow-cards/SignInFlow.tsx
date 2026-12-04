@@ -21,7 +21,8 @@ import { useNotifications } from '../../../screen/notifications/notifications.js
 import { useInput } from '../../../screen/themedRenderer.js'
 import { useAnthropicLoginModel } from '../../../screen/widgets/faces/anthropicLoginModel.js'
 import { CompatConnect } from './CompatConnect.js'
-import { localRoadOpen, loginFamilyRows, SIGN_IN_LATER_ROW, TENSORFOLD_FAMILY_VALUE, type LoginFamilyValue, type TensorFoldOffer } from './loginFamilyRows.js'
+import { CompatAddConnect } from './CompatAddConnect.js'
+import { ADD_ENDPOINT_ROW_VALUE, localRoadOpen, loginFamilyRows, SIGN_IN_LATER_ROW, TENSORFOLD_FAMILY_VALUE, type LoginFamilyValue, type TensorFoldOffer } from './loginFamilyRows.js'
 import { showSignInAddressLine } from '../../../screen/boot-face/logins/lentTerminal.js'
 import { localDiscoverySummary } from '../../roads/local/localCatalogue.js'
 import { refreshLocalDiscovery } from '../../roads/local/localDiscovery.js'
@@ -105,6 +106,7 @@ export function ConsoleOAuthFlow({
   )
 
   const [leg, setLeg] = useState<EngineLeg | null>(null)
+  const [adding, setAdding] = useState(false)
   const [accountFamily, setAccountFamily] = useState<LoginFamilyValue | null>(null)
   const [code, setCodeState] = useState('')
   const codeRef = useRef('')
@@ -119,9 +121,9 @@ export function ConsoleOAuthFlow({
   const engineLegs = onOpenaiDone !== undefined && !setupToken
   const familyRows = loginFamilyRows({ engineLegs, tensorfold })
   const totalMenuRows = familyRows.length + (hasSkip ? 1 : 0)
-  const onIdleMenu = accountFamily === null && leg === null && model.flow.name === 'idle'
+  const onIdleMenu = accountFamily === null && leg === null && !adding && model.flow.name === 'idle'
   const showingSelectionList =
-    model.flow.name === 'idle' && (leg === null || leg === 'anthropic' || leg === 'openai')
+    model.flow.name === 'idle' && !adding && (leg === null || leg === 'anthropic' || leg === 'openai')
 
   useLayoutClaim(() => {
     if (!settingsPopup) return
@@ -175,6 +177,10 @@ export function ConsoleOAuthFlow({
         return
       }
       disarmTensorFoldDeepLink()
+      if (value === ADD_ENDPOINT_ROW_VALUE) {
+        setAdding(true)
+        return
+      }
       const nextLeg = toEngineLeg(value)
       if (nextLeg !== null) setLeg(nextLeg)
     },
@@ -263,6 +269,18 @@ export function ConsoleOAuthFlow({
         onChanged={receipt => {
           onAccountChange?.(receipt)
         }}
+      />,
+    )
+  }
+
+  if (adding) {
+    return frame(
+      <CompatAddConnect
+        onResult={result => {
+          setAdding(false)
+          settleLeg(result)
+        }}
+        onBack={() => setAdding(false)}
       />,
     )
   }

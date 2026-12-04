@@ -1,6 +1,6 @@
 import { writeSync } from 'node:fs'
 import { createInterface, type Interface } from 'node:readline'
-import { loginFamilyRows, keyPageLine, type KeyFamilyValue } from '../../models/sign-in/flow-cards/loginFamilyRows.js'
+import { ADD_ENDPOINT_ROW_VALUE, loginFamilyRows, keyPageLine, type KeyFamilyValue } from '../../models/sign-in/flow-cards/loginFamilyRows.js'
 import { deriveFamilySlotGroups, executeSlotRemoval, signOutAccountFileNoSlotReads, type AccountSlot } from '../../models/roads/accountSlots.js'
 import { readCatalogueIfPending } from '../../models/roads/catalogueOnDemand.js'
 import { recordSignOutAndAnnounce } from '../../models/sign-in/account-ledger/signInLedger.js'
@@ -321,7 +321,7 @@ function refusalWordsOf(family: string): string | undefined {
 export async function providerAuthList(opts: { json?: boolean } = {}, io: ProviderAuthIo = {}): Promise<{ code: number; rows: Array<{ id: string; name: string; label: string; signedIn: boolean; source: string; refused?: string }> }> {
   const out = io.writeOut ?? defaultWriteOut
   const slots = allAccountSlots()
-  const rows = loginFamilyRows({ engineLegs: true }).map(row => {
+  const rows = loginFamilyRows({ engineLegs: true }).filter(row => row.value !== ADD_ENDPOINT_ROW_VALUE).map(row => {
     const familyId = row.value.startsWith('compat/') ? 'openai-compat' : row.value
     const familySlots = slots.filter(slot => slot.family === familyId && (row.value.startsWith('compat/') ? slot.id.includes(row.value.slice('compat/'.length)) : true))
     const signedIn = familySlots.some(slot => slot.signedIn)

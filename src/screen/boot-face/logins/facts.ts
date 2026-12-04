@@ -5,7 +5,7 @@ import type { ProviderFamilyPresence } from '../../../models/roads/providerUsage
 import { providerDisplayName } from '../../../models/roads/routeLaw.js';
 import { mostRecentSignInFamily } from '../../../models/catalogue/computedDefault.js';
 import { wrapPlain } from '../BootHealthScreen.js';
-import { loginFamilyFocusFor, loginFamilyNameOf, loginFamilyRows, type LoginFamilyRow } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
+import { ADD_ENDPOINT_ROW_VALUE, loginFamilyFocusFor, loginFamilyNameOf, loginFamilyRows, type LoginFamilyRow } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
 import { keysOf } from '../../../platform/primitives/entriesOf.js'
 export const DETAIL_W = 38;
 
@@ -63,7 +63,7 @@ export interface LoginsArmV1 {
 export function loginsCatalogue(): LoginsArmV1[] {
   return loginFamilyRows({ engineLegs: true }).map(row => ({
     row,
-    familyId: row.value.startsWith('compat/') ? 'openai-compat' : (row.value as ProviderId),
+    familyId: row.value.startsWith('compat/') || row.value === ADD_ENDPOINT_ROW_VALUE ? 'openai-compat' : (row.value as ProviderId),
   }));
 }
 
@@ -86,6 +86,7 @@ export function loginsGlance(groups: readonly FamilySlotGroup[]): string {
 
 export function loginsArmSlots(arm: LoginsArmV1, group: FamilySlotGroup | undefined): AccountSlot[] {
   const slots = group?.slots ?? [];
+  if (arm.row.value === ADD_ENDPOINT_ROW_VALUE) return [];
   if (arm.row.value.startsWith('compat/')) return slots.filter(slot => slot.id.startsWith(`openai-compat:${arm.row.value.slice(7)}:`));
   return slots;
 }
@@ -116,6 +117,7 @@ export interface LoginsRowStateV1 {
 }
 
 export function loginsRowStateOf(arm: LoginsArmV1, facts: LoginsScreenFactsV1): LoginsRowStateV1 {
+  if (arm.row.value === ADD_ENDPOINT_ROW_VALUE) return { chip: '', loud: false, signedIn: false };
   const group = facts.groups.find(g => g.family.id === arm.familyId);
   if (group === undefined) {
     return { chip: 'not in this build', loud: false, signedIn: false };

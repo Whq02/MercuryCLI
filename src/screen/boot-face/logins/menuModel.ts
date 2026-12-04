@@ -104,6 +104,8 @@ export function loginsFlowPaneOf(flow: OpenFlowState, model: ReturnType<typeof u
                 ? { kind: 'opdevice' as const, opdevice: flow.opdevice }
                 : flow.kind === 'client'
                   ? { kind: 'client' as const, client: flow.client, draftLen: draft.length, draft }
-                  : { kind: 'receipt' as const, receipt: flow.receipt, ok: flow.ok, ...(onSignedIn !== undefined ? { backToPicker: true } : {}) }
+                  : flow.kind === 'add'
+                    ? { kind: 'add' as const, add: flow.add, draft, confirmSel: flow.confirmSel }
+                    : { kind: 'receipt' as const, receipt: flow.receipt, ok: flow.ok, ...(onSignedIn !== undefined ? { backToPicker: true } : {}) }
   );
 }

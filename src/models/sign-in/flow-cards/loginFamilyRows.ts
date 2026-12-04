@@ -30,10 +30,12 @@ export type LoginFamilyValue =
   | 'bedrock'
 
 export const TENSORFOLD_FAMILY_VALUE = 'tensorfold'
+export const ADD_ENDPOINT_ROW_VALUE = 'compat-add' as const
+export const ADD_ENDPOINT_TITLE = 'Add an OpenAI-compatible endpoint'
 
 export interface LoginFamilyRow {
   label: string
-  value: LoginFamilyValue | `compat/${string}` | typeof TENSORFOLD_FAMILY_VALUE
+  value: LoginFamilyValue | `compat/${string}` | typeof ADD_ENDPOINT_ROW_VALUE | typeof TENSORFOLD_FAMILY_VALUE
 }
 
 export type TensorFoldOffer =
@@ -98,6 +100,7 @@ export function loginFamilyRows({ engineLegs, tensorfold }: { engineLegs: boolea
           { label: 'Devin — browser sign-in or API key', value: 'devin' as const },
           { label: 'Amazon Bedrock — API key', value: 'bedrock' as const },
           { label: 'OpenCode Zen — API key', value: 'zen' as const },
+          { label: ADD_ENDPOINT_TITLE, value: ADD_ENDPOINT_ROW_VALUE },
           ...configuredCompatEndpoints().filter(endpoint => endpoint.named).map(endpoint => ({ label: `${endpoint.label} (${endpoint.name}) — ${cachedCompatCatalogue(endpoint)?.error || compatEndpointPodTerminated(endpoint) ? 'server is not answering · retry or remove in /model' : 'endpoint API key'}`, value: `compat/${endpoint.name}` as const })),
         ]
       : []),
@@ -226,5 +229,5 @@ export function loginFamilyNameOf(row: LoginFamilyRow): string {
 }
 
 export function connectableLoginFamilyCount(tensorfold = false): number {
-  return loginFamilyRows({ engineLegs: true }).filter(row => row.value !== 'openai' && row.value !== 'anthropic').length + (tensorfold ? 1 : 0)
+  return loginFamilyRows({ engineLegs: true }).filter(row => row.value !== 'openai' && row.value !== 'anthropic' && row.value !== ADD_ENDPOINT_ROW_VALUE).length + (tensorfold ? 1 : 0)
 }

@@ -7,6 +7,8 @@ import { DEVIN_HEADLESS_WORDS } from '../../../models/roads/devin/devinLogin.js'
 import { clampText, DETAIL_W } from './facts.js';
 import { receiptPaneLines, signedInStatusWayOut, maskedDraftLine, anthropicFlowLegendOf, anthropicFlowStatusOf, anthropicFlowPaneLines, wrapHard } from './anthropicLines.js';
 import { keyPromptPaneLines, type FaceKeyLegId, type LoginsPickId, keyLegTitle, loginsPickPaneLines } from './pickLines.js';
+import { UNNAMED_CONFIRM_ROWS, addEndpointHeading, addEndpointInfoLines, addEndpointPrompt, type AddEndpointState } from '../../../models/sign-in/flow-cards/compatCardWords.js';
+import { ADD_ENDPOINT_TITLE } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
 
 export type FaceDeviceFamily = 'moonshot' | 'huggingface' | 'xai' | 'nous' | 'orcarouter' | 'meta';
 
@@ -186,7 +188,20 @@ export type LoginsFlowPaneV1 =
   | { kind: 'handles'; handles: HandlesWaitStateV1; draftLen: number }
   | { kind: 'opdevice'; opdevice: OpenaiDeviceStateV1 }
   | { kind: 'client'; client: GeminiClientStateV1; draftLen: number; draft: string }
+  | { kind: 'add'; add: AddEndpointState; draft: string; confirmSel: number }
   | { kind: 'receipt'; receipt: string; ok: boolean; backToPicker?: boolean };
+
+export function addEndpointPaneLines(add: AddEndpointState, draft: string, confirmSel: number): string[] {
+  const prompt = addEndpointPrompt(add.step);
+  const typed = add.step === 'key' ? '•'.repeat(Math.min(draft.length, 24)) : draft;
+  return [
+    ...wrapPlain(addEndpointHeading(add), DETAIL_W),
+    ...addEndpointInfoLines(add, draft).flatMap(line => wrapPlain(line, DETAIL_W)),
+    ...(prompt !== null ? wrapHard(`${prompt}${typed}▌`, DETAIL_W) : []),
+    ...(add.step === 'confirm' ? UNNAMED_CONFIRM_ROWS.map((row, index) => `${index === confirmSel ? '❯' : ' '} ${row.label}`) : []),
+    ...(add.note !== null ? ['', ...wrapPlain(add.note, DETAIL_W)] : []),
+  ];
+}
 
 export function loginsFlowLegendOf(pane: LoginsFlowPaneV1): string {
   switch (pane.kind) {
@@ -208,6 +223,8 @@ export function loginsFlowLegendOf(pane: LoginsFlowPaneV1): string {
       return 'c copy code · esc stop watching';
     case 'client':
       return pane.client.step !== 5 ? '↵ next · o open · esc back' : pane.client.field === 'id' ? '↵ continue · esc back' : '↵ store · esc back';
+    case 'add':
+      return pane.add.step === 'reading' || pane.add.step === 'writing' ? 'checking…' : pane.add.step === 'confirm' ? '↑↓ move · ↵ pick · esc back' : '↵ next · esc back';
     case 'receipt':
       return '↵ done';
   }
@@ -267,6 +284,8 @@ export function loginsFlowStatusOf(pane: LoginsFlowPaneV1): string {
       return 'waiting on the OpenAI device code';
     case 'client':
       return `Google account — step ${pane.client.step} of 6`;
+    case 'add':
+      return ADD_ENDPOINT_TITLE;
     case 'receipt':
       return pane.ok ? `connected — ${signedInStatusWayOut(pane.backToPicker === true)}` : 'not connected — ↵ returns to the roster';
   }
@@ -345,6 +364,8 @@ export function loginsFlowPaneLines(pane: LoginsFlowPaneV1, width = DETAIL_W): s
       return openaiDevicePaneLines(pane.opdevice, width);
     case 'client':
       return geminiClientPaneLines(pane.client, pane.draftLen, pane.draft);
+    case 'add':
+      return addEndpointPaneLines(pane.add, pane.draft, pane.confirmSel);
     case 'receipt':
       return receiptPaneLines(pane.receipt, pane.ok, pane.backToPicker === true);
   }
@@ -358,4 +379,5 @@ export type OpenFlowState =
   | { kind: 'handles'; handles: HandlesWaitStateV1 }
   | { kind: 'opdevice'; opdevice: OpenaiDeviceStateV1 }
   | { kind: 'client'; client: GeminiClientStateV1 }
+  | { kind: 'add'; add: AddEndpointState; confirmSel: number }
   | { kind: 'receipt'; receipt: string; ok: boolean };
