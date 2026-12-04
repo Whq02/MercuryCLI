@@ -37,7 +37,8 @@ import { localServerKind } from '../localPromptProfile.js'
 import { tensorFoldOutputCeiling } from '../local/localCallModel.js'
 import { noteTensorFoldTurn } from '../local/tensorfoldUsage.js'
 import { toolDeclarationRowInResult } from '../zai/zaiCodec.js'
-import { getContextWindowForModel } from '../../facts/capabilities.js'
+import { getContextWindowForModel, getModelMaxOutputTokens } from '../../facts/capabilities.js'
+import { hostNeedsReasoningBack, hostReplyCeiling, hostRequestFacts, shapeHostExtras } from './hostRequest.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
@@ -96,7 +97,8 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
   await refreshCompatCatalogues({ name: endpoint.name, signal: params.signal })
   if (params.signal.aborted) return
   const dialect = endpoint.dialect ?? 'chat-completions'
-  const preservedReasoning = dialect === 'vllm' || dialect === 'sglang' || dialect === 'llamacpp' || ['kimi-k3', 'moonshotai/kimi-k3'].includes(wireId.toLowerCase())
+  const facts = hostRequestFacts(endpoint)
+  const preservedReasoning = dialect === 'vllm' || dialect === 'sglang' || dialect === 'llamacpp' || ['kimi-k3', 'moonshotai/kimi-k3'].includes(wireId.toLowerCase()) || hostNeedsReasoningBack(facts, wireId)
   const tensorFold = localServerKind(params.options.model) === 'tensorfold'
   let observation: ReturnType<typeof captureSignInRequest>
   let totalSlots: number | undefined
@@ -160,11 +162,13 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
     ...(dialect !== 'chat-completions' && dialect !== 'responses' ? { engine: dialect } : {}),
     ...(dialect === 'vllm' || dialect === 'sglang' || dialect === 'ollama' || dialect === 'lmstudio' ? { toolDeclarationRow: toolDeclarationRowInResult } : {}),
     usageForSettlement: usage => { lastUsage = usage; return usage },
+    ...(facts?.needsReplyCap ? { outputCeiling: (modelId: string) => Math.min(getModelMaxOutputTokens(modelId).default, hostReplyCeiling(facts, wireId) ?? Infinity) } : {}),
+    ...(facts?.neverSend ? { neverSends: facts.neverSend } : {}),
     buildExtras: args => {
       if (tensorFold) return buildLocalExtras({ ...args, server: 'tensorfold', acceptsEffort: compatModelEfforts(params.options.model).length > 0 })
       const cache = dialect === 'llamacpp' ? { cache_prompt: true, ...(idSlot !== undefined ? { id_slot: idSlot } : {}) } : {}
-      if (dialect !== 'responses' && isKimiK3WireModel(wireId)) return { ...buildCompatSlotExtras(args), ...cache, reasoning_effort: buildMoonshotExtras({ ...args, wireModel: 'kimi-k3', effortValue: args.effortValue ?? 'max' }).reasoning_effort, ...(dialect === 'sglang' ? { chat_template_kwargs: { clear_thinking: false } } : {}) }
-      return { ...buildHostedExtras({ ...args, dialect, vocabulary: compatModelEfforts(params.options.model), ...(idSlot !== undefined ? { idSlot } : {}) }), ...cache }
+      if (dialect !== 'responses' && isKimiK3WireModel(wireId)) return shapeHostExtras(facts, wireId, dialect, { ...buildCompatSlotExtras(args), ...cache, reasoning_effort: buildMoonshotExtras({ ...args, wireModel: 'kimi-k3', effortValue: args.effortValue ?? 'max' }).reasoning_effort, ...(dialect === 'sglang' ? { chat_template_kwargs: { clear_thinking: false } } : {}) })
+      return shapeHostExtras(facts, wireId, dialect, { ...buildHostedExtras({ ...args, dialect, vocabulary: compatModelEfforts(params.options.model), ...(idSlot !== undefined ? { idSlot } : {}) }), ...cache })
     },
     ...(tensorFold
       ? {

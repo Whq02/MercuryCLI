@@ -20,6 +20,11 @@ export interface KeyHost {
   headers?: Readonly<Record<string, string>>
   sessionAffinityHeader?: string
   models: readonly KeyHostModel[]
+  replyCapField?: 'max_tokens' | 'max_completion_tokens'
+  needsReplyCap?: true
+  alwaysSend?: Readonly<Record<string, unknown>>
+  neverSend?: readonly ('prompt_cache_key' | 'stream_options')[]
+  needsReasoningBack?: readonly string[]
   liveList: boolean
   skip?: readonly string[]
   note?: string

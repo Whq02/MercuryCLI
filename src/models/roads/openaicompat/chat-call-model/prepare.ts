@@ -298,7 +298,8 @@ export function openCompatTurn(
       }),
       ...(profile.lane === 'openai-compat' || profile.lane === 'openrouter' ? { prompt_cache_key: cacheDomainKey } : {}),
     }
-    return extra
+    const withheld = profile.neverSends
+    return withheld === undefined ? extra : Object.fromEntries(Object.entries(extra).filter(([name]) => !withheld.includes(name)))
   }
   const toolChoice = settleToolChoice<CompatChatRequest['tool_choice']>({
     route: profile.lane,
