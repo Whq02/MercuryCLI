@@ -11,7 +11,7 @@ process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.MERCURY_DAEMON_DIR = join(SCRATCH, 'daemon')
 process.env.NODE_ENV = 'test'
 process.env.BROWSER = '/usr/bin/true'
-for (const key of ['MERCURY_DESKTOP_PACK_DIR', 'MERCURY_DESKTOP_DRIVER', 'MERCURY_COMPUTER_USE', 'MERCURY_HOME']) delete process.env[key]
+for (const key of ['MERCURY_NATIVE_PACK_DIR', 'MERCURY_DESKTOP_DRIVER', 'MERCURY_COMPUTER_USE', 'MERCURY_HOME']) delete process.env[key]
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.chdir(ROOT)
 
@@ -23,13 +23,14 @@ const check = (label: string, cond: boolean, detail = '', fixHint = ''): void =>
 }
 const warn = (line: string): void => console.log(`  [WARN] ${line}`)
 
-const pack = await import('../../src/integrations/desktop/pack.js')
+const { checkNativePackDir, nativePlatform, readNativeManifest } = await import('../../src/platform/native/pack.js')
+const { loadNativePack, nativeExportsEverywhere, resolveNativePack } = await import('../../src/platform/native/loader.js')
+const { nativeStandInPack, writeNativeManifest } = await import('../lib/nativePackFixture.ts')
 const native = await import('../../src/integrations/desktop/nativeDriver.js')
 const driver = await import('../../src/integrations/desktop/driver.js')
-const { voicePackPlatform } = await import('../../src/integrations/voice-pack/voicePack.js')
 const { FLAG_REGISTRY } = await import('../../src/platform/substrate/flagRegistry.js')
 
-const PLATFORM = voicePackPlatform()
+const PLATFORM = nativePlatform()
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex')
 
 interface StubAnswers {
@@ -80,6 +81,8 @@ function stubSource(answers: StubAnswers, exports: readonly string[]): string {
     "  cancel: () => { count('cancel') },",
     "  scrollToVisible: () => { count('scrollToVisible'); return { scrolled: false, frame: null, reason: 'fixture: no scroll' } },",
     "  setValue: () => { count('setValue'); return { set: false, value: null, reason: 'fixture: no value' } },",
+    "  keyboardIdleMs: () => { count('keyboardIdleMs'); return null },",
+    "  clickablePoint: () => { count('clickablePoint'); return null },",
     '}',
     'module.exports = {}',
     `for (const name of ${JSON.stringify(exports)}) module.exports[name] = answers[name]`,
@@ -91,29 +94,15 @@ function stubSource(answers: StubAnswers, exports: readonly string[]): string {
 let fixtureSeq = 0
 function fixturePack(opts: { answers?: StubAnswers; exports?: readonly string[]; platform?: string; addonSha?: string; dropAddon?: boolean } = {}): string {
   const dir = join(SCRATCH, `pack-${++fixtureSeq}`)
-  mkdirSync(dir, { recursive: true })
-  const source = stubSource(opts.answers ?? {}, opts.exports ?? pack.DESKTOP_ADDON_EXPORTS)
-  writeFileSync(join(dir, 'stub.js'), source)
-  const tree = pack.desktopPackTreeDigest(dir)
-  const manifest = {
-    name: pack.DESKTOP_PACK_NAME,
-    version: '0.1.0',
-    platform: opts.platform ?? PLATFORM,
-    addon: 'stub.js',
-    addonSha256: opts.addonSha ?? sha256(source),
-    sourceTreeDigest: sha256('fixture sources'),
-    cargo: 'cargo fixture',
-    crates: [{ name: 'napi', version: '3.0.0', license: 'MIT' }],
-    fileCount: tree.fileCount,
-    treeDigest: tree.treeDigest,
-  }
-  writeFileSync(join(dir, pack.DESKTOP_PACK_MANIFEST_FILE), JSON.stringify(manifest, null, 2) + '\n')
-  if (opts.dropAddon) rmSync(join(dir, 'stub.js'))
+  nativeStandInPack({ desktop: stubSource(opts.answers ?? {}, opts.exports ?? nativeExportsEverywhere('desktop')) }, dir, { desktop: { version: '0.1.0' } })
+  const manifest = readNativeManifest(dir)!
+  if (opts.platform !== undefined || opts.addonSha !== undefined) writeNativeManifest(dir, { ...manifest, platform: opts.platform ?? manifest.platform, files: manifest.files.map(entry => ({ ...entry, sha256: opts.addonSha ?? entry.sha256 })) })
+  if (opts.dropAddon) rmSync(join(dir, manifest.files[0]!.file))
   return dir
 }
 
 function usePack(dir: string): void {
-  process.env.MERCURY_DESKTOP_PACK_DIR = dir
+  process.env.MERCURY_NATIVE_PACK_DIR = dir
   native.resetNativeDesktopDriverForTest()
   ;(globalThis as Record<string, unknown>).__desktopStubCalls = {}
 }
@@ -130,8 +119,8 @@ console.log('[1] the pin names itself')
   const empty = join(SCRATCH, 'empty')
   mkdirSync(empty, { recursive: true })
   usePack(empty)
-  const resolution = pack.resolveDesktopPackDir()
-  check('an empty MERCURY_DESKTOP_PACK_DIR answers unavailable, naming the pin and refusing a silent fallback', resolution.state === 'unavailable' && resolution.note.includes('MERCURY_DESKTOP_PACK_DIR is unusable'), JSON.stringify(resolution), 'resolveDesktopPackDir in src/integrations/desktop/pack.ts must answer unavailable with a note naming the unusable pin')
+  const resolution = resolveNativePack('desktop')
+  check('an empty MERCURY_NATIVE_PACK_DIR answers unavailable, naming the pin and refusing a silent fallback', resolution.state === 'unavailable' && resolution.note.includes('MERCURY_NATIVE_PACK_DIR is unusable'), JSON.stringify(resolution), 'resolveNativePack in src/platform/native/loader.ts must answer unavailable with a note naming the unusable pin')
   const load = native.resolveNativeDesktopDriver()
   check('the native driver answers unavailable with the same note and no remedy', load.state === 'unavailable' && load.note === resolution.note && load.remedy === null, JSON.stringify(load), 'resolveNativeDesktopDriver in src/integrations/desktop/nativeDriver.ts must carry the pack resolution note with a null remedy')
 }
@@ -139,37 +128,39 @@ console.log('[1] the pin names itself')
 console.log('\n[2] a pack of another platform')
 {
   const dir = fixturePack({ platform: 'fixture-os-fixture-arch' })
-  const result = pack.checkDesktopPackDir(dir)
-  check('reads as a mismatch naming both platforms', result.state === 'mismatch' && result.note.includes('fixture-os-fixture-arch') && result.note.includes(PLATFORM), JSON.stringify(result), 'checkDesktopPackDir in src/integrations/desktop/pack.ts must return a mismatch note naming the manifest platform and the host platform')
+  const result = checkNativePackDir(dir)
+  check('reads as a mismatch naming both platforms', result.state === 'mismatch' && result.note.includes('fixture-os-fixture-arch') && result.note.includes(PLATFORM), JSON.stringify(result), 'checkNativePackDir in src/platform/native/pack.ts must return a mismatch note naming the manifest platform and the host platform')
 }
 
 console.log('\n[3] a manifest whose addon file is missing')
 {
   const dir = fixturePack({ dropAddon: true })
-  const result = pack.checkDesktopPackDir(dir)
-  check('reads as a mismatch naming the file', result.state === 'mismatch' && result.note.includes('stub.js'), JSON.stringify(result), 'checkDesktopPackDir in src/integrations/desktop/pack.ts must return a mismatch note naming the missing addon file')
+  usePack(dir)
+  const file = readNativeManifest(dir)?.files[0]?.file ?? 'the stand-in file'
+  const result = resolveNativePack('desktop')
+  check('reads as unavailable naming the file', result.state === 'unavailable' && result.note.includes(file), JSON.stringify(result), 'resolveNativePack in src/platform/native/loader.ts must answer unavailable with a note naming the missing file')
 }
 
 console.log('\n[4] a manifest whose digest disagrees with the addon')
 {
   const dir = fixturePack({ addonSha: sha256('other bytes') })
-  const result = pack.checkDesktopPackDir(dir, { digest: true })
-  check('reads as a mismatch naming both digest prefixes', result.state === 'mismatch' && result.note.includes(sha256('other bytes').slice(0, 12)) && result.note.includes('expected') && result.note.includes('got'), JSON.stringify(result), 'checkDesktopPackDir in src/integrations/desktop/pack.ts must compare the addon digest when digest is set and name both digest prefixes')
-  check('…and passes without the digest', pack.checkDesktopPackDir(dir).state === 'ok', '', 'checkDesktopPackDir in src/integrations/desktop/pack.ts must skip the addon digest unless digest is set')
+  const result = checkNativePackDir(dir, { digest: true })
+  check('reads as a mismatch naming both digest prefixes', result.state === 'mismatch' && result.note.includes(sha256('other bytes').slice(0, 12)) && result.note.includes('expected') && result.note.includes('got'), JSON.stringify(result), 'checkNativePackDir in src/platform/native/pack.ts must compare the file digest when digest is set and name both digest prefixes')
+  check('…and passes without the digest', checkNativePackDir(dir).state === 'ok', '', 'checkNativePackDir in src/platform/native/pack.ts must skip the file digest unless digest is set')
 }
 
 console.log('\n[5] the absent note fits the install')
-check('a release install says the build shipped without it and names the update', pack.desktopPackAbsentNote(null).startsWith('absent — this build shipped without it') && pack.desktopPackAbsentNote(null).includes('mercury update'), '', 'desktopPackAbsentNote in src/integrations/desktop/pack.ts must say the build shipped without the pack and name mercury update when there is no checkout root')
-check('a checkout names the build command', pack.desktopPackAbsentNote('/x').includes('build-native.ts --pack desktop') && pack.desktopPackAbsentNote('/x').includes('cargo'), '', 'desktopPackAbsentNote in src/integrations/desktop/pack.ts must name build-native.ts --pack desktop and cargo when given a checkout root')
+check('a release install says the build shipped without it and names the update', native.desktopPackAbsentNote(null).startsWith('absent — this build shipped without it') && native.desktopPackAbsentNote(null).includes('mercury update'), '', 'desktopPackAbsentNote in src/integrations/desktop/nativeDriver.ts must say the build shipped without the pack and name mercury update when there is no checkout root')
+check('a checkout names the build command', native.desktopPackAbsentNote('/x').includes('build-native.ts --pack desktop') && native.desktopPackAbsentNote('/x').includes('cargo'), '', 'desktopPackAbsentNote in src/integrations/desktop/nativeDriver.ts must name build-native.ts --pack desktop and cargo when given a checkout root')
 
 console.log('\n[6] a stub short of one export')
 {
-  const dir = fixturePack({ exports: pack.DESKTOP_ADDON_EXPORTS.filter(name => name !== 'cancel') })
+  const dir = fixturePack({ exports: nativeExportsEverywhere('desktop').filter(name => name !== 'cancel') })
   usePack(dir)
-  const load = pack.loadDesktopAddon()
-  check('the loader refuses, naming the missing export and the build command', load.state === 'unavailable' && load.note.includes('cancel()') && load.note.includes('build-native.ts --pack desktop'), JSON.stringify(load), 'loadDesktopAddon in src/integrations/desktop/pack.ts must refuse an addon missing an export, naming it and the build command')
+  const load = loadNativePack('desktop')
+  check('the loader refuses, naming the missing export and the build command', load.state === 'unavailable' && load.note.includes('cancel()') && load.note.includes('build-native.ts --pack desktop'), JSON.stringify(load), 'loadNativePack in src/platform/native/loader.ts must refuse an addon missing an export, naming it and the build command')
   const resolved = native.resolveNativeDesktopDriver()
-  check('the native driver carries the refusal with no remedy', resolved.state === 'unavailable' && resolved.note === load.note && resolved.remedy === null, JSON.stringify(resolved), 'resolveNativeDesktopDriver in src/integrations/desktop/nativeDriver.ts must carry the loadDesktopAddon refusal with a null remedy')
+  check('the native driver carries the refusal with no remedy', resolved.state === 'unavailable' && resolved.note === load.note && resolved.remedy === null, JSON.stringify(resolved), 'resolveNativeDesktopDriver in src/integrations/desktop/nativeDriver.ts must carry the loadNativePack refusal with a null remedy')
 }
 
 console.log('\n[7] the driver refuses a capture before the addon can fail silently')

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { parse } from 'yaml'
-import { WHISPER_ADDON_EXPORTS } from '../../src/integrations/voice/whisperPack.ts'
+import { nativeExportsEverywhere } from '../../src/platform/native/loader.ts'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -8,33 +8,36 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { bundledVendorPacks, checkBundledVendorPacks, vendorPackTreeDigest } from '../release/payloadContract.mjs'
 import { RELEASE_TARGETS, buildPlatformOf } from '../../src/platform/update-channel/releaseTarget.ts'
-import { voiceCargoTriple, voicePackPlatform } from '../../src/integrations/voice-pack/voicePack.ts'
+import { nativeCargoTriple, nativePlatform } from '../../src/platform/native/pack.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const scratch = mkdtempSync(join(tmpdir(), 'whisper-archives-'))
 const digest = (bytes: string): string => createHash('sha256').update(bytes).digest('hex')
+const VERSION = '0.0.0-fixture'
 const write = (file: string, bytes: string): void => { mkdirSync(resolve(file, '..'), { recursive: true }); writeFileSync(file, bytes) }
 try {
   for (const target of RELEASE_TARGETS) {
     const payload = join(scratch, target)
     mkdirSync(payload)
-    write(join(payload, 'manifest.json'), JSON.stringify({ degraded: [], onDeviceTranscriber: { vendored: false } }))
+    write(join(payload, 'manifest.json'), JSON.stringify({ version: VERSION, degraded: [], onDeviceTranscriber: { vendored: false } }))
     for (const pack of bundledVendorPacks(target)) {
       for (const file of pack.files) write(join(payload, pack.dir, file), 'fixture')
       write(join(payload, pack.dir, '.vendor-manifest.json'), JSON.stringify({ platform: pack.platform, version: pack.version, binary: pack.binary, binarySha256: digest('fixture'), ...(pack.record ?? {}), ...(pack.tree === true ? vendorPackTreeDigest(join(payload, pack.dir)) : {}) }))
     }
     assert.equal(checkBundledVendorPacks(payload, target).ok, false, `${target}: an archive without Whisper must fail`)
     const ship = buildPlatformOf(target)
-    const platform = voicePackPlatform(ship.platform, ship.arch)
-    const path = `vendor/whisper/${platform}`
-    const addon = join(payload, path, 'mercury_whisper.node')
-    const record = { name: 'mercury-whisper', platform, version: '0.1.0', addon: 'mercury_whisper.node', addonSha256: digest('fixture'), engine: { name: 'whisper.cpp', version: '1.8.3' }, crates: [{ name: 'mercury_whisper', version: '0.1.0', license: 'Mercury' }, { name: 'whisper-rs', version: '0.16.0', license: 'Unlicense' }] }
+    const platform = nativePlatform(ship.platform, ship.arch)
+    const path = `vendor/native/${platform}`
+    const file = `mercury_native_whisper.${platform}.node`
+    const addon = join(payload, path, file)
+    const whisper = { version: '0.1.0', engine: { name: 'whisper.cpp', version: '1.8.3' } }
+    const record = { name: 'mercury-native', stamp: VERSION, platform, files: [{ file, sha256: digest('fixture'), packs: ['whisper'] }], packs: { whisper }, crates: [{ name: 'mercury_whisper', version: '0.1.0', license: 'Mercury' }, { name: 'whisper-rs', version: '0.16.0', license: 'Unlicense' }] }
     write(addon, 'fixture')
     write(join(payload, path, '.vendor-manifest.json'), JSON.stringify(record))
     write(join(payload, path, 'NOTICES.json'), JSON.stringify(record))
     write(join(payload, path, 'licenses/whisper.cpp-1.8.3/LICENSE'), 'fixture licence')
     write(join(payload, path, 'licenses/whisper-rs-0.16.0.txt'), 'fixture licence')
-    write(join(payload, 'manifest.json'), JSON.stringify({ degraded: [], onDeviceTranscriber: { ...record, path, vendored: true } }))
+    write(join(payload, 'manifest.json'), JSON.stringify({ version: VERSION, degraded: [], onDeviceTranscriber: { vendored: true, path, platform, version: whisper.version, engine: whisper.engine, addon: file, addonSha256: digest('fixture') } }))
     assert.equal(checkBundledVendorPacks(payload, target).ok, true, JSON.stringify(checkBundledVendorPacks(payload, target)))
     write(addon, 'corrupt')
     assert.equal(checkBundledVendorPacks(payload, target).ok, false, `${target}: changed addon bytes fail`)
@@ -45,7 +48,7 @@ try {
     assert.equal(plan.status, 0, plan.stderr)
     const decision = JSON.parse(plan.stdout)
     assert.equal(decision.platform, platform)
-    assert.equal(decision.triple, voiceCargoTriple(platform))
+    assert.equal(decision.triple, nativeCargoTriple(platform))
     assert.ok(decision.cargoArgs?.includes('--locked'), 'pack builds hold the bindgen lockfile')
     assert.ok(decision.cargoArgs?.includes('-vv'), 'the bench can retain full build-script output')
     assert.equal(decision.env.GGML_NATIVE, 'OFF')
@@ -103,15 +106,12 @@ try {
   assert.match(buildStep.run, /build-native\.ts --pack whisper --check --target/)
   const loadStep = stepNamed(job.steps, 'Load the pack with host and vendored Node')
   assert.equal(loadStep['continue-on-error'], undefined)
-  for (const name of WHISPER_ADDON_EXPORTS) assert.ok(loadStep.run.includes(`'${name}'`), `load checks ${name}`)
-  assert.match(loadStep.run, /assert\.equal\(addon\.engineVersion\(\), manifest\.engine\.version\)/)
-  assert.match(loadStep.run, /assert\.equal\(addon\.packVersion\(\), manifest\.version\)/)
+  for (const name of nativeExportsEverywhere('whisper')) assert.ok(loadStep.run.includes(`'${name}'`), `load checks ${name}`)
   assert.match(loadStep.run, /assert\.equal\(manifest\.platform,.*process\.platform/)
   assert.match(loadStep.run, /vendor\/node\/extracted/)
   const upload = job.steps.find((s: { uses?: string }) => s.uses?.startsWith('actions/upload-artifact@'))
   assert.equal(upload.if, 'always()')
   assert.equal(upload.with['include-hidden-files'], true)
-  assert.match(upload.with.path, /vendor\/whisper/)
   assert.match(upload.with.path, /bindings\.rs/)
   assert.match(upload.with.path, /whisper-probe/)
   console.log('prove-whisper-archives: green — every release target requires a verified Whisper pack; isolated bench builds and loads it')

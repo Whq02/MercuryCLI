@@ -1,6 +1,5 @@
 #!/usr/bin/env bun
-import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -11,7 +10,7 @@ process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.MERCURY_DAEMON_DIR = join(SCRATCH, 'daemon')
 process.env.NODE_ENV = 'test'
 process.env.BROWSER = '/usr/bin/true'
-for (const key of ['MERCURY_DESKTOP_PACK_DIR', 'MERCURY_DESKTOP_DRIVER', 'MERCURY_COMPUTER_USE', 'MERCURY_HOME']) delete process.env[key]
+for (const key of ['MERCURY_NATIVE_PACK_DIR', 'MERCURY_DESKTOP_DRIVER', 'MERCURY_COMPUTER_USE', 'MERCURY_HOME']) delete process.env[key]
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.chdir(ROOT)
 
@@ -22,13 +21,10 @@ const check = (label: string, cond: boolean, detail = ''): void => {
 }
 const warn = (line: string): void => console.log(`  [WARN] ${line}`)
 
-const pack = await import('../../src/integrations/desktop/pack.js')
+const { loadNativePack } = await import('../../src/platform/native/loader.js')
+const { nativeStandInPack } = await import('../lib/nativePackFixture.ts')
 const native = await import('../../src/integrations/desktop/nativeDriver.js')
 const fake = await import('../../src/integrations/desktop/fakeDesktopDriver.js')
-const { voicePackPlatform } = await import('../../src/integrations/voice-pack/voicePack.js')
-
-const PLATFORM = voicePackPlatform()
-const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex')
 const signal = (): AbortSignal => new AbortController().signal
 const app = { identity: 'com.example.editor', name: 'Editor', pid: process.pid, title: 'Untitled', bounds: { x: 100, y: 100, width: 800, height: 600 } }
 const untitled = { depth: 20, role: 'AXStaticText', title: null, value: 'A line of page text', frame: { x: 10, y: 10, width: 100, height: 20 } }
@@ -37,7 +33,6 @@ const bare = { depth: 3, role: 'AXGroup', title: null, value: null, frame: null,
 let fixtureSeq = 0
 function stubPack(body: string): string {
   const dir = join(SCRATCH, `pack-${++fixtureSeq}`)
-  mkdirSync(dir, { recursive: true })
   const permissions = JSON.stringify({ session: 'desktop', screenCapture: 'granted', input: 'granted', reason: null })
   const source = [
     'const answers = {',
@@ -53,32 +48,18 @@ function stubPack(body: string): string {
     '  mouseMove: () => {}, mouseDown: () => {}, mouseUp: () => {}, click: () => {}, drag: async () => {}, scroll: () => {}, keyTap: () => {}, keyDown: () => {}, keyUp: () => {}, typeText: async () => {},',
     '  held: () => ({ buttons: [], keys: [] }), releaseAll: () => ({ buttons: [], keys: [] }), cancel: () => {},',
     "  scrollToVisible: () => ({ scrolled: false, frame: null, reason: 'fixture: no scroll' }), setValue: () => ({ set: false, value: null, reason: 'fixture: no value' }),",
+    '  keyboardIdleMs: () => null, clickablePoint: () => null,',
     `  ${body},`,
     '}',
     'module.exports = answers',
     '',
   ].join('\n')
-  writeFileSync(join(dir, 'stub.js'), source)
-  const tree = pack.desktopPackTreeDigest(dir)
-  const manifest = {
-    name: pack.DESKTOP_PACK_NAME,
-    version: '0.1.0',
-    platform: PLATFORM,
-    addon: 'stub.js',
-    addonSha256: sha256(source),
-    sourceTreeDigest: sha256('fixture sources'),
-    cargo: 'cargo fixture',
-    crates: [{ name: 'napi', version: '3.0.0', license: 'MIT' }],
-    fileCount: tree.fileCount,
-    treeDigest: tree.treeDigest,
-  }
-  writeFileSync(join(dir, pack.DESKTOP_PACK_MANIFEST_FILE), JSON.stringify(manifest, null, 2) + '\n')
-  return dir
+  return nativeStandInPack({ desktop: source }, dir, { desktop: { version: '0.1.0' } })
 }
 
 function usePack(dir: string | null): ReturnType<typeof native.resolveNativeDesktopDriver> {
-  if (dir === null) delete process.env.MERCURY_DESKTOP_PACK_DIR
-  else process.env.MERCURY_DESKTOP_PACK_DIR = dir
+  if (dir === null) delete process.env.MERCURY_NATIVE_PACK_DIR
+  else process.env.MERCURY_NATIVE_PACK_DIR = dir
   native.resetNativeDesktopDriverForTest()
   return native.resolveNativeDesktopDriver()
 }
@@ -146,7 +127,7 @@ console.log('\n[2] a native failure answers one sentence, never the command line
 console.log('\n[3] through the packaged addon, on the child the product runs (the bundled node), against this process, which has no window: an untitled static text reaches the reader and the reader\'s own sentence comes back')
 {
   const resolved = usePack(null)
-  const load = pack.loadDesktopAddon()
+  const load = loadNativePack('desktop')
   const permissions = load.state === 'ok' ? load.addon.permissions() : null
   const node = bundledNode()
   if (resolved.state !== 'ok' || resolved.driver.describe().source !== 'workspace' || load.state !== 'ok') warn(`the packaged addon is not on this checkout (${resolved.state === 'ok' ? resolved.driver.describe().source : resolved.note}) — the packaged legs are skipped`)
