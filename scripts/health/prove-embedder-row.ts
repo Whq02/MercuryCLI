@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// gate-watch: src/platform/health/healthReport.ts src/sessions/mneme/embedModels.ts src/sessions/mneme/embedPack.ts
+// gate-watch: src/platform/health/healthReport.ts src/sessions/mneme/embedModels.ts src/platform/native/loader.ts
 import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -22,7 +22,8 @@ const check = (label: string, cond: boolean, detail = ''): void => {
 const { enableConfigs } = await import('../../src/platform/config/globalConfig.js')
 enableConfigs()
 const report = await import('../../src/platform/health/healthReport.js')
-const { seedEmbedPackDirForTest, embedPackDirFor, EMBED_PACK_MANIFEST_FILE } = await import('../../src/sessions/mneme/embedPack.js')
+const { NATIVE_PACK_DIR_FLAG, resetNativeForTest } = await import('../../src/platform/native/loader.js')
+const { NATIVE_MANIFEST_FILE, nativePackDirFor } = await import('../../src/platform/native/pack.js')
 const { seedEmbedModelForTest, memoryRecallModeWords, WORD_MATCH_ONLY_WORDS, embedDefaultModel } = await import('../../src/sessions/mneme/embedModels.js')
 type Row = { id: string; label: string; status: string; evidence: string; link?: string }
 const row = async (): Promise<{ section: string; row: Row } | null> => {
@@ -46,27 +47,31 @@ console.log('§1 the row exists in MEMORY & CONTEXT and says what Recall will us
 
 console.log('\n§2 with no pack on the box the row is degraded: word match only, and says why')
 {
-  seedEmbedPackDirForTest(join(HOME, 'no-such-pack'))
+  process.env[NATIVE_PACK_DIR_FLAG] = join(HOME, 'no-such-pack')
+  resetNativeForTest()
   const found = await row()
   check('status info, never a fault: memory still answers by word match', found?.row.status === 'info', `${found?.row.status}`)
   check('the evidence leads with the degradation and ends with the ranking', found !== null && found.row.evidence.startsWith(`degraded: ${WORD_MATCH_ONLY_WORDS} (`) && found.row.evidence.endsWith(`Recall ranks by ${WORD_MATCH_ONLY_WORDS}`), found?.row.evidence)
   check('the reason is the pack resolver\'s own note', found !== null && found.row.evidence.includes('no-such-pack'), found?.row.evidence)
   check('the row links to /memory', found?.row.link === '/memory', found?.row.link)
-  seedEmbedPackDirForTest(null)
+  delete process.env[NATIVE_PACK_DIR_FLAG]
+  resetNativeForTest()
 }
 
-const packDir = embedPackDirFor(ROOT, `${process.platform}-${process.arch}`)
+const packDir = nativePackDirFor(ROOT)
 const model = embedDefaultModel()
-const missing = [join(packDir, EMBED_PACK_MANIFEST_FILE), join(ROOT, 'vendor', 'embed-models', model.file)].filter(path => !existsSync(path))
+const missing = [join(packDir, NATIVE_MANIFEST_FILE), join(ROOT, 'vendor', 'embed-models', model.file)].filter(path => !existsSync(path))
 if (missing.length === 0) {
   console.log('\n§3 with the pack and the default model on the box the row is present and names the model')
-  seedEmbedPackDirForTest(packDir)
+  process.env[NATIVE_PACK_DIR_FLAG] = packDir
+  resetNativeForTest()
   seedEmbedModelForTest(null, join(ROOT, 'vendor', 'embed-models'))
   const found = await row()
   check('status ok', found?.row.status === 'ok', `${found?.row.status}: ${found?.row.evidence}`)
   check(`the evidence names the model (${model.name}) and its dimensions`, found !== null && found.row.evidence.startsWith(`present: ${model.name} (${model.dimension} dimensions)`), found?.row.evidence)
   check('…and the semantic + word ranking Recall will use, in Recall\'s own words', found !== null && found.row.evidence.endsWith(`Recall ranks by semantic + word match (${model.name})`), found?.row.evidence)
-  seedEmbedPackDirForTest(null)
+  delete process.env[NATIVE_PACK_DIR_FLAG]
+  resetNativeForTest()
   seedEmbedModelForTest(null)
 } else {
   console.log(`\n§3 [SKIP] present embedder row: missing ${missing.join(', ')}`)
