@@ -750,6 +750,7 @@ async function buildVocab(): Promise<Vocab> {
     }
   }
   tools.delete('mcp')
+  tools.add((await import('../../src/crew/board/seam.ts')).swarmCensusTool().name)
   const { ruleArgumentOf } = await import('../../src/integrations/event-hooks/matcherGrammar.ts')
 
   const { SettingsSchema } = await import('../../src/platform/settings/settingsSchema.ts')
