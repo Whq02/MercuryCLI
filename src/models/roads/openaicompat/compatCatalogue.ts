@@ -79,7 +79,8 @@ export async function refreshCompatCatalogues(opts: { force?: boolean; env?: Nod
         return result
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error)
-        const result = { models: [], contextWindows: {}, fetchedAtMs: 0, attemptedAtMs: Date.now(), error: key ? detail.split(key).join('[redacted]') : detail }
+        const standing: CompatServerReading = host === undefined ? { models: [], contextWindows: {} } : keyHostReading(host, { models: [], contextWindows: {} })
+        const result = { ...standing, fetchedAtMs: 0, attemptedAtMs: Date.now(), error: key ? detail.split(key).join('[redacted]') : detail }
         cache.set(id, result)
         return result
       } finally {
@@ -118,11 +119,12 @@ export function namedCompatModelOptions(): import('../../catalogue/modelOptions.
     const credentialed = isCompatEndpointCredentialed(endpoint)
     const boxNotice = boxEndpointNotice(endpoint.name, endpoint.baseUrl, Boolean(snapshot?.error))
     if (!credentialed) return [{ value: `__mercury_connect__:compat/${endpoint.name}`, label: `${endpoint.label} · needs a key — /logins compat/${endpoint.name}`, group, description: `The endpoint '${endpoint.name}' needs a key: /logins compat/${endpoint.name}` }]
-    const unavailable = Boolean(snapshot?.error || compatEndpointPodTerminated(endpoint))
+    const unlisted = endpoint.builtIn && snapshot?.error && models.length > 0 ? `${new URL(endpoint.baseUrl).host} did not list its models (${snapshot.error}); these come with Mercury` : undefined
+    const unavailable = Boolean((snapshot?.error && unlisted === undefined) || compatEndpointPodTerminated(endpoint))
     return models.length && !unavailable ? models.map(id => ({
       value: `compat/${endpoint.name}/${id}`,
       label: id,
-      description: resolveCompatApiKey(hostEnv(), endpoint.name) ? '' : 'no key (local/auth-free endpoint)',
+      description: unlisted ?? (resolveCompatApiKey(hostEnv(), endpoint.name) ? '' : 'no key (local/auth-free endpoint)'),
       group,
       ...(boxNotice ? { unavailable: boxNotice } : {}),
     })) : [{
