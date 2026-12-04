@@ -9,6 +9,7 @@ import { nearestSupportedWireEffort } from '../../facts/pins/gptPins.js'
 import { sendWithCacheField } from '../cacheFieldRetry.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { bedrockChatCompletionsUrl, bedrockRegion, resolveBedrockApiKey, withoutKey } from './bedrockAccounts.js'
+import { withdrawnChoiceWords, withdrawnRequestFamily } from '../providerUsage.js'
 import { BEDROCK_DISPLAY_PINS, bedrockDisplayPin, bedrockQualifiedId, isBedrockModelId } from '../../facts/pins/bedrockPins.js'
 
 type BedrockPin = (typeof BEDROCK_DISPLAY_PINS)[number]
@@ -83,23 +84,31 @@ function missingKeyWords(): string {
   return `Amazon Bedrock has no API key${failure ? ` because the configured ${failure.message}` : ''}: enter one in Logins/Keys (/logins bedrock) or set AWS_BEARER_TOKEN_BEDROCK.`
 }
 
+function bedrockRequestKey(model: string): { key: string; source: 'env' | 'stored' } | { refusal: string } {
+  const key = resolveBedrockApiKey()
+  if (!key) return { refusal: missingKeyWords() }
+  const family = key.source === 'env' ? withdrawnRequestFamily(model) : undefined
+  return family === undefined ? key : { refusal: `${withdrawnChoiceWords(family, model)}: /model or /defaultprovider ${family} picks it again (--model on a headless run).` }
+}
+
 function freshKeyWords(source: 'env' | 'stored' | undefined): string {
   if (source === 'env') return 'Put a current key in AWS_BEARER_TOKEN_BEDROCK, which wins over a key stored with /logins bedrock'
   if (configuredProviderKeyCommand('bedrock')) return 'Make credentials.keyCommands.bedrock print a current key, which wins over a key stored with /logins bedrock'
   return 'Store a current key with /logins bedrock or set AWS_BEARER_TOKEN_BEDROCK'
 }
 
-function bedrockLaneProfile(pin: BedrockPin, region: string): CompatLaneProfile {
-  const seen: { refusal?: BedrockRefusal; source?: 'env' | 'stored' } = {}
+function bedrockLaneProfile(pin: BedrockPin, region: string, model: string): CompatLaneProfile {
+  const seen: { refusal?: BedrockRefusal; source?: 'env' | 'stored'; hint?: string } = {}
   return {
     lane: 'bedrock', providerLabel: 'Amazon Bedrock',
     resolveCredential: () => {
-      const key = resolveBedrockApiKey()
-      seen.source = key?.source
-      return key ? { apiKey: key.key } : undefined
+      const key = bedrockRequestKey(model)
+      seen.source = 'refusal' in key ? undefined : key.source
+      seen.hint = 'refusal' in key ? key.refusal : undefined
+      return 'refusal' in key ? undefined : { apiKey: key.key }
     },
     get credentialHint(): string {
-      return missingKeyWords()
+      return seen.hint ?? missingKeyWords()
     },
     get authRemedy(): string {
       return seen.refusal === 'access'
@@ -145,9 +154,10 @@ export async function* bedrockCallModel(params: CallModelParams): CallModelStrea
     yield refuse(where.refusal)
     return
   }
-  if (!resolveBedrockApiKey()) {
-    yield refuse(missingKeyWords(), 'unknown')
+  const taken = bedrockRequestKey(params.options.model)
+  if ('refusal' in taken) {
+    yield refuse(taken.refusal, 'unknown')
     return
   }
-  yield* compatChatCallModel(bedrockLaneProfile(pin, where.region), params)
+  yield* compatChatCallModel(bedrockLaneProfile(pin, where.region, params.options.model), params)
 }

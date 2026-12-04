@@ -2,12 +2,25 @@
 
 Mercury speaks to the workspace's language servers: the built-in TypeScript
 and JavaScript sidecar (`mercury-ts`, using the project's own `typescript`
-package), the Python, C/C++, GDScript and C# lanes, and any server an extension
-or `MERCURY_LSP_SERVERS` adds. Beyond those, Mercury knows a catalogue of
-language servers: `mercury lsp list` shows each as installed (with its binary)
-or absent (with its install remedy), and `mercury lsp install <server>` shows
-that remedy, asks, runs exactly it and reports where the binary landed. Mercury
-never installs a language server on its own.
+package, else the one packaged with Mercury), the Python, C/C++, GDScript and
+C# lanes, and any server an extension or `MERCURY_LSP_SERVERS` adds. Beyond
+those, Mercury knows a catalogue of language servers: `mercury lsp list` shows
+each as installed (with its binary) or absent (with its install remedy), and
+`mercury lsp install <server>` shows that remedy, asks, runs exactly it and
+reports where the binary landed. Mercury never installs a language server on
+its own.
+
+In a project on TypeScript 7, the sidecar takes diagnostics from that
+project's own compiler, run as a language server, and everything else from the
+TypeScript packaged with Mercury. The health check's IDE-hands row says which
+compiler answers, for example
+`typescript@6.0.3 · diagnostics by the project's typescript@7.1.0-beta`; where
+the project's compiler has no executable for this machine it reads
+`the project's typescript@7.1.0-beta has no executable for linux-x64, so 6.0.3 answers; run the project's install on this machine`.
+`mercury://ide/typescript/project` gives the same words. A file that neither
+its nearest `tsconfig.json` nor a project that one refers to lists keeps the
+packaged compiler's answer, and a workspace with two compilers uses the one
+nearest its root.
 
 `LspRead` asks those servers about definitions, references, types,
 documentation, callers, callees, symbols, diagnostics and server status. It

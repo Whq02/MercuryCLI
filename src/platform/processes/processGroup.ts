@@ -26,6 +26,7 @@ const REAP_BOUND_MS = 800
 const REAP_POLL_MS = 40
 const MSYS_TABLE_BOUND_MS = 800
 const MSYS_SWEEP_ROUNDS = 3
+const MSYS_SIGNAL_BOUND_MS = 5_000
 
 export function win32TaskkillCommand(pid: number): { file: string; args: string[] } {
   return {
@@ -333,18 +334,31 @@ export async function endMsysGroupBeside(spawnfile: string, pgid: number): Promi
   if (process.platform !== 'win32' || !Number.isSafeInteger(pgid) || pgid <= 1) return []
   const reader = msysTableReaderOf(spawnfile)
   if (reader === undefined) return []
-  const live = (await readMsysTable(reader))
-    .filter(row => row.pgid === pgid && row.winpid > 1 && row.winpid !== process.pid)
-    .map(row => row.winpid)
-    .filter(pidAlive)
-  if (live.length === 0) return []
-  const { file, args } = win32TaskkillSweepCommand(live)
-  const stdout = await new Promise<string>(resolve => {
-    execFile(file, args, { windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (_error, out) => {
-      resolve(typeof out === 'string' ? out : String(out ?? ''))
+  if (/^bash(?:\.exe)?$/i.test(pathWin32.basename(spawnfile))) {
+    await new Promise<void>(resolve => {
+      execFile(spawnfile, ['-o', 'privileged', '-c', `kill -9 -- -${pgid} 2>/dev/null; :`], { windowsHide: true, timeout: MSYS_SIGNAL_BOUND_MS }, () => resolve())
     })
-  })
-  return taskkillActedPids(stdout)
+  }
+  const struck: number[] = []
+  for (let round = 0; round < MSYS_SWEEP_ROUNDS; round++) {
+    const table = await readMsysTable(reader)
+    const live = table
+      .filter(row => row.pgid === pgid && row.winpid > 1 && row.winpid !== process.pid)
+      .map(row => row.winpid)
+      .filter(pidAlive)
+    if (table.length > 0 && live.length === 0) break
+    if (live.length === 0) continue
+    const { file, args } = win32TaskkillSweepCommand(live)
+    const stdout = await new Promise<string>(resolve => {
+      execFile(file, args, { windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (_error, out) => {
+        resolve(typeof out === 'string' ? out : String(out ?? ''))
+      })
+    })
+    for (const winpid of taskkillActedPids(stdout)) {
+      if (!struck.includes(winpid)) struck.push(winpid)
+    }
+  }
+  return struck
 }
 
 type LeftBehind = { shell: string; pgid: number; members: Array<[number, number]> }

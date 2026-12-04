@@ -50,7 +50,7 @@ const { unknownCommandLine } = slash as unknown as { unknownCommandLine: (name: 
 check('a retired name answers as any unknown input', unknownCommandLine('halt', roster).startsWith('Unknown command: /halt'))
 check('…never naming a replacement', !unknownCommandLine('speak', roster).includes('voice'))
 
-process.env.MERCURY_WHISPER_PACK_DIR = process.env.MERCURY_CONFIG_DIR
+process.env.MERCURY_NATIVE_PACK_DIR = process.env.MERCURY_CONFIG_DIR
 const voice = (await import('../../src/commands/voice/voice.js')) as { call: (arg: string) => Promise<{ type: string; value: string }> }
 const hint = byName('voice')?.argumentHint
 check('voice vocabulary is on, off, capture', hint === '[on|off|capture]', String(hint))

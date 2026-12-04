@@ -3,15 +3,14 @@ import { dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { check, finish, scratchDir, section, sourceText } from './computerProofKit.ts'
 
-const { DESKTOP_ADDON_EXPORTS } = await import('../../src/integrations/desktop/pack.ts')
+const { nativeExportsEverywhere } = await import('../../src/platform/native/loader.ts')
+const { nativeStandInPack } = await import('../lib/nativePackFixture.ts')
 const { resolveNativeDesktopDriver, resetNativeDesktopDriverForTest } = await import('../../src/integrations/desktop/nativeDriver.ts')
 const scratch = scratchDir('browser-tree')
 const trace = join(scratch, 'trace.jsonl')
-const addon = join(scratch, 'fixture.cjs')
 const app = { identity: 'com.google.Chrome', name: 'Chrome', pid: 2468, title: 'Page', windowId: 'front', bounds: { x: 0, y: 0, width: 800, height: 600 }, webEngine: true }
-writeFileSync(addon, `const fs=require('node:fs'); const trace=${JSON.stringify(trace)}; const staged=${JSON.stringify(scratch)}; const out={}; for(const key of ${JSON.stringify(DESKTOP_ADDON_EXPORTS)}) out[key]=()=>{throw new Error('unexpected live-shaped call '+key)}; out.packVersion=()=>'fixture'; out.permissions=()=>({session:'desktop',screenCapture:'granted',input:'granted'}); out.frontmostApplication=()=>JSON.parse(fs.readFileSync(staged+'/front.json','utf8')); out.accessibilityTree=(pid,depth,count,scope,request)=>{ const page=staged+'/page-'+pid; if(fs.existsSync(page)){ fs.appendFileSync(page.replace('/page-','/asks-'),request===true?'ASK\\n':'read\\n'); const staged=JSON.parse(fs.readFileSync(page,'utf8')); return {elements:staged.elements||[{depth:0,role:'AXWindow',title:'Draft'}],truncated:false,scope:scope||null,webContent:staged.webContent,webSurface:staged.webSurface===true,webAccessibility:staged.accepts===true&&request===true,windowId:staged.windowId||null}; } fs.appendFileSync(trace,JSON.stringify({pid,depth,count,scope,request})+'\\n'); return {elements:[{depth:0,role:'AXTextField',title:'Search',value:'ready',frame:{x:1,y:2,width:80,height:20},focused:true}],truncated:false,scope:scope||null,webContent:request?'pending':'available',webAccessibility:request===true}; }; module.exports=out;`)
-writeFileSync(join(scratch, '.vendor-manifest.json'), JSON.stringify({ name: 'mercury-desktop', version: 'fixture', platform: `${process.platform}-${process.arch}`, addon: 'fixture.cjs', addonSha256: '0'.repeat(64), sourceTreeDigest: '0'.repeat(64), treeDigest: '0'.repeat(64), fileCount: 1, cargo: '', crates: [] }))
-process.env.MERCURY_DESKTOP_PACK_DIR = scratch
+nativeStandInPack({ desktop: `const fs=require('node:fs'); const trace=${JSON.stringify(trace)}; const staged=${JSON.stringify(scratch)}; const out={}; for(const key of ${JSON.stringify(nativeExportsEverywhere('desktop'))}) out[key]=()=>{throw new Error('unexpected live-shaped call '+key)}; out.packVersion=()=>'fixture'; out.permissions=()=>({session:'desktop',screenCapture:'granted',input:'granted'}); out.frontmostApplication=()=>JSON.parse(fs.readFileSync(staged+'/front.json','utf8')); out.accessibilityTree=(pid,depth,count,scope,request)=>{ const page=staged+'/page-'+pid; if(fs.existsSync(page)){ fs.appendFileSync(page.replace('/page-','/asks-'),request===true?'ASK\\n':'read\\n'); const staged=JSON.parse(fs.readFileSync(page,'utf8')); return {elements:staged.elements||[{depth:0,role:'AXWindow',title:'Draft'}],truncated:false,scope:scope||null,webContent:staged.webContent,webSurface:staged.webSurface===true,webAccessibility:staged.accepts===true&&request===true,windowId:staged.windowId||null}; } fs.appendFileSync(trace,JSON.stringify({pid,depth,count,scope,request})+'\\n'); return {elements:[{depth:0,role:'AXTextField',title:'Search',value:'ready',frame:{x:1,y:2,width:80,height:20},focused:true}],truncated:false,scope:scope||null,webContent:request?'pending':'available',webAccessibility:request===true}; }; module.exports=out;` }, scratch)
+process.env.MERCURY_NATIVE_PACK_DIR = scratch
 resetNativeDesktopDriverForTest()
 const resolution = resolveNativeDesktopDriver()
 if (resolution.state !== 'ok') throw new Error(resolution.note)
@@ -40,7 +39,7 @@ check("the Windows driver states the request on every full read, where the read 
 const lib = sourceText('native/desktop/src/lib.rs')
 check('native tree order has no-input regression tests', lib.includes('focused_window_precedes_other_windows_and_menus'))
 const begin = lib.indexOf('pub fn tree_child_order(')
-const end = lib.indexOf('#[napi(object)]\npub struct CursorAnswer', begin)
+const end = lib.indexOf('#[export(object)]\npub struct CursorAnswer', begin)
 check('the native ordering source boundaries are present', begin >= 0 && end > begin)
 const compiler = Bun.which('rustc')
 if (compiler === null) {
@@ -174,6 +173,6 @@ section("the adapter states what the application's bundle carries and what the w
   check('a pack that reports the ask as made (Windows, where the read is the ask) gets the same window: still starting five seconds on, one ask', accepted?.webContent === 'pending' && fiveOn?.webContent === 'pending' && asks(3010) === 'ASK read', `${accepted?.webContent} ${fiveOn?.webContent} · ${asks(3010)} — the window is six seconds whatever the pack answered: nativeAccessibilityTree in src/integrations/desktop/nativeDriver.ts`)
   Date.now = clock
 }
-delete process.env.MERCURY_DESKTOP_PACK_DIR
+delete process.env.MERCURY_NATIVE_PACK_DIR
 resetNativeDesktopDriverForTest()
 finish('prove-computer-browser-tree')

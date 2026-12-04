@@ -427,7 +427,7 @@ export async function mergeTrees(cwd: string, commonDir: string, base: string, o
       if (written.code === 0) return { tree: written.stdout.trim(), textual: false }
     }
     const merged = await git(cwd, ['merge-tree', '--write-tree', '-z', '--no-messages', `--merge-base=${base}`, ours, theirs])
-    if (merged.code === USAGE_EXIT) return staged === null ? { conflicts: [], tree: null } : mergeByFile(cwd, commonDir, index, staged)
+    if (merged.code === USAGE_EXIT) return staged === null ? { conflicts: [], tree: null } : await mergeByFile(cwd, commonDir, index, staged)
     const [tree, ...conflicted] = records(merged.stdout)
     if (merged.code === 0 && tree !== undefined) return { tree, textual: true }
     if (merged.code !== 1 || tree === undefined) throw new GitRefusal(`git merge-tree exited ${merged.code}: ${firstLine(merged.stderr) || 'it said nothing'}`, merged)
@@ -478,7 +478,7 @@ export async function putBack(facts: WorktreeFacts, whole: string, head: { branc
 }
 
 export async function mergeInto(facts: WorktreeFacts, commit: string): Promise<string[]> {
-  await git(facts.root, [...quietHooks(), 'merge', '--no-commit', '--no-ff', '--no-verify', commit])
+  await git(facts.root, [...quietHooks(), 'merge', '--no-commit', '--no-ff', '--no-verify', commit], { env: await identityEnv(facts.root) })
   return unmergedPaths(facts.root)
 }
 

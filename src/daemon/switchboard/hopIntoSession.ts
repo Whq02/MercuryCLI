@@ -317,7 +317,7 @@ export async function clearFocusedSession(): Promise<{ ok: true; cleared: boolea
   const { bornSession } = await import('./bornSession.js')
   const born = await bornSession({ workspaceDir, model, vacatingSessionId: oldSessionId })
   if (!born.ok) {
-    const again = model !== undefined && born.reason.startsWith('model refused (')
+    const again = model !== undefined && born.modelRefused === true
       ? await bornSession({ workspaceDir, model: null, vacatingSessionId: oldSessionId })
       : undefined
     if (again === undefined || !again.ok) return { ok: false, reason: `a fresh session could not start, so this one stands — ${born.reason}` }

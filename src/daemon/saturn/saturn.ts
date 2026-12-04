@@ -41,6 +41,7 @@ export type SaturnActionV1 =
 export interface SaturnBirthSpecV1 {
   workspaceDir: string
   modelKey: string
+  modelSignOuts?: number
   effort?: string
   kitPreset?: string
   opening?: string
@@ -274,6 +275,7 @@ export interface ScheduleOpRequestV1 {
 
 export interface ScheduleOpDepsV1 {
   deriveAccount: (modelKey: string) => { ok: true; account: ScheduleAccountV1 } | { ok: false; reason: string }
+  signOutsOf?: (modelKey: string) => number | undefined
   preflight?: (account: ScheduleAccountV1, nextFireMs: number | null) => ScheduleAccountVerdictV1
   mintId?: () => string
 }
@@ -337,11 +339,12 @@ export function applyConcourseScheduleOp(
           out = { outcome: 'refused', detail: 'schedule refused — could not mint an unused id' }
           return
         }
+        const signOuts = sub.action.kind === 'birth' ? deps.signOutsOf?.(modelKey) : undefined
         const schedule: SaturnScheduleV1 = {
           schema: 1,
           id,
           when: sub.when,
-          action: sub.action,
+          action: sub.action.kind === 'birth' && signOuts !== undefined ? { kind: 'birth', birth: { ...sub.action.birth, modelSignOuts: signOuts } } : sub.action,
           account: derived.account,
           modelKey,
           createdAt: Date.now(),

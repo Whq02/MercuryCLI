@@ -30,13 +30,13 @@ try {
     const first = lib.indexOf(start)
     const last = lib.indexOf(end, first + start.length)
     if (first < 0 || last <= first) throw new Error(`native input source boundary missing: ${start} / ${end}`)
-    return lib.slice(first, last).replaceAll('#[napi]\n', '').replaceAll('#[napi(object)]\n', '')
+    return lib.slice(first, last).replaceAll('#[export]\n', '').replaceAll('#[export(object)]\n', '')
   }
   const body = [
-    span('pub const DRAG_STEPS', '#[napi(object)]'),
+    span('pub const DRAG_STEPS', '#[export(object)]'),
     span('pub struct HeldAnswer', 'fn reason('),
     span('pub fn click(', 'pub struct DragTask'),
-    span('pub struct DragTask', '#[napi(ts_return_type = "Promise<void>")]\npub fn drag'),
+    span('pub struct DragTask', '#[export(ts_return_type = "Promise<void>")]\npub fn drag'),
     span('fn chord_of(', 'pub struct TypeTask'),
     span('fn held_answer(', '#[cfg(any(target_os = "macos", windows))]\npub struct OcrTask'),
   ].join('\n')

@@ -23,16 +23,16 @@ const finish = (note: string): never => {
   process.exit(failures > 0 ? 1 : 0)
 }
 
-const pack = await import('../../src/sessions/mneme/embedPack.js')
+const { NATIVE_PACK_DIR_FLAG } = await import('../../src/platform/native/loader.js')
+const { nativePackDirFor, readNativeManifest } = await import('../../src/platform/native/pack.js')
 const models = await import('../../src/sessions/mneme/embedModels.js')
 const idx = await import('../../src/sessions/mneme/mnemeIndex.js')
 const docs = await import('../../src/sessions/mneme/mnemeTopicDocs.js')
 const { recallQuery, retainItems } = await import('../../src/sessions/mneme/memoryVerbs.js')
-const { voicePackPlatform } = await import('../../src/integrations/voice-pack/voicePack.js')
 
-const PACK_DIR = pack.embedPackDirFor(ROOT, voicePackPlatform())
+const PACK_DIR = nativePackDirFor(ROOT)
 const CACHE_DIR = join(ROOT, models.EMBED_MODELS_VENDOR_PATH)
-const built = existsSync(join(PACK_DIR, pack.EMBED_PACK_MANIFEST_FILE))
+const built = readNativeManifest(PACK_DIR)?.packs.embed !== undefined
 const defaultModel = models.embedDefaultModel()
 const cachedDefault = join(CACHE_DIR, defaultModel.file)
 if (!built || !existsSync(cachedDefault)) {
@@ -46,8 +46,7 @@ mkdirSync(artifactModels, { recursive: true })
 symlinkSync(cachedDefault, join(artifactModels, defaultModel.file))
 
 const reset = (spec: string | null): void => {
-  pack.resetEmbedAddonForTest()
-  pack.seedEmbedPackDirForTest(PACK_DIR)
+  process.env[NATIVE_PACK_DIR_FLAG] = PACK_DIR
   models.seedEmbedModelForTest(spec, artifactModels)
   idx.resetEmbedIndexForTest()
 }

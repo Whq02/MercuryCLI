@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # gate-class: cpu
-# gate-watch: native/desktop/** src/integrations/desktop/pack.ts
+# gate-watch: native/desktop/**
 # gate-watch: src/integrations/media-video/ffmpeg.ts src/integrations/voice/** src/models/roads/gemini/**
 # gate-watch: src/models/roads/mistral/**
 # gate-watch: src/models/roads/openai/** src/models/roads/openaicompat/compatChatCallModel.ts src/models/roads/pdfBlock.ts src/models/roads/zai/** src/tools/document/**

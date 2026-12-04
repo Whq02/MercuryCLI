@@ -94,7 +94,7 @@ function familySeatSetting(family: string): string | undefined {
   return seatFamilyChoices().find(c => c.family === family)?.setting
 }
 
-export function familyHoldsNoCredentialWords(family: string): string {
+function familyHoldsNoCredentialWords(family: string): string {
   return `the ${family} family holds no credential on this account`
 }
 

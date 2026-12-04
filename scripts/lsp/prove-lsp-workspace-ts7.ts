@@ -1,8 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { PassThrough, type Readable, type Writable } from 'node:stream'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createFrameReader, createFrameWriter, type JsonRpcMessage } from '../../src/integrations/lsp/sidecarFraming.ts'
 import { CHILD_WITHHELD_CREDENTIAL_ENV_VARS } from '../../src/models/sign-in/credentials/credentialEnvSpellings.ts'
 import { REPO, TS_SIDECAR_ENTRY, armScratch, check, cleanup, finish, openToolDoor, section, writeProject } from './lspProofDoor.ts'
@@ -24,6 +24,7 @@ const WITHHELD = CHILD_WITHHELD_CREDENTIAL_ENV_VARS[0]!
 const MAIN = "import readme from './readme.md' with { type: 'text' }\nimport { limit, spare } from './lengths'\n\nexport const total: number = Math.sumPrecise([0.1, 0.2])\nexport const words: number = readme.length + limit\nexport const cache = new Map<string, number>().getOrInsert('a', 1)\n"
 const LENGTHS = 'export const limit: number = 3\nexport const spare: number = 4\n'
 const LENGTHS_WRONG = "export const limit: string = 'three'\nexport const spare: number = 4\n"
+const NEEDS = "import { extra } from './extra'\nexport const needed: number = extra\n"
 const WIDE = "const 名前 = '😀😀'; export const n: number = 名前\nexport const sum: number = Math.sumPrecise([1, 2])\n"
 const WS7: Record<string, string> = {
   'package.json': JSON.stringify({ name: 'ws7', private: true, type: 'module' }),
@@ -218,6 +219,11 @@ async function within(ms: number, holds: () => Promise<boolean>): Promise<boolea
   }
 }
 
+async function byAnotherProgram(act: () => void): Promise<void> {
+  await new Promise(resolve => setTimeout(resolve, 1_500))
+  act()
+}
+
 async function goneWithin(pid: number | undefined, ms: number): Promise<boolean> {
   if (pid === undefined) return false
   const until = Date.now() + ms
@@ -282,11 +288,23 @@ try {
   seven.save(lengths7, LENGTHS)
   check('restored, the importer is clean again', (await seven.pull(main7))?.length === 0, brief(await seven.pull(main7)))
 
-  writeFileSync(lengths7, LENGTHS_WRONG)
+  await byAnotherProgram(() => writeFileSync(lengths7, LENGTHS_WRONG))
   const noticed = await within(3_000, async () => brief(await seven.pull(main7)) === '5:14 TS2322')
-  check('a dependency rewritten on disk by another program, with nothing told to Mercury, shows in its importer\'s answer within 3 s', noticed, `the importer still reads ${brief(await seven.pull(main7))} after 3 s; the compiler is started with no file watching offered so that it reads the disk by itself, and where it does not on this OS ${DOOR} has to tell it what changed`)
-  writeFileSync(lengths7, LENGTHS)
-  check('restored the same way, the importer is clean again within 3 s', await within(3_000, async () => (await seven.pull(main7))?.length === 0), brief(await seven.pull(main7)))
+  check('a dependency rewritten on disk by another program 1.5 s after the last answer, with nothing told to Mercury, shows in its importer\'s answer within 3 s', noticed, `the importer still reads ${brief(await seven.pull(main7))} after 3 s; the compiler reads the disk by itself on macOS and not on Linux, so ${DOOR} (look) must tell it which listed files another program changed`)
+  await byAnotherProgram(() => writeFileSync(lengths7, LENGTHS))
+  check('restored the same way, the importer is clean again within 3 s', await within(3_000, async () => (await seven.pull(main7))?.length === 0), `${brief(await seven.pull(main7))}; ${DOOR} (look)`)
+
+  const needs7 = path.join(ws7, 'src', 'needs.ts')
+  const extra7 = path.join(ws7, 'src', 'extra.ts')
+  writeFileSync(needs7, NEEDS)
+  const unresolved = `1:${NEEDS.indexOf("'./extra'") + 1} TS2307`
+  const beforeMade = brief(await seven.pull(needs7))
+  await byAnotherProgram(() => writeFileSync(extra7, 'export const extra: number = 4\n'))
+  const healed = await within(3_000, async () => (await seven.pull(needs7))?.length === 0)
+  check('a file another program makes heals the import that failed to find it, within 3 s', beforeMade === unresolved && healed, `before it was made: ${beforeMade}; 3 s after: ${brief(await seven.pull(needs7))}; ${DOOR} (look) must name a file made in a folder of listed files to the compiler`)
+  await byAnotherProgram(() => rmSync(extra7))
+  check('a file another program removes breaks its importer again, within 3 s', await within(3_000, async () => brief(await seven.pull(needs7)) === unresolved), `${brief(await seven.pull(needs7))}; ${DOOR} (look) must name a removed file to the compiler`)
+  rmSync(needs7)
 
   const wide7 = path.join(ws7, 'src', 'wide.ts')
   writeFileSync(wide7, WIDE)
@@ -421,13 +439,13 @@ const plantedMain = path.join(planted, 'src', 'main.ts')
 process.env.FAKE_TS7_MARKER = 'reaches the compiler'
 process.env.FAKE_TS7_WITHHELD = CHILD_WITHHELD_CREDENTIAL_ENV_VARS.join(',')
 
-function sidecarInProcess(mode: string, deadlineMs?: number) {
+function sidecarInProcess(mode: string, seam: { deadlineMs?: number; lookEveryMs?: number; relistEveryMs?: number } = {}) {
   const starts = path.join(scratch, `starts-${mode}.txt`)
   writeFileSync(starts, '')
   const toSidecar = new PassThrough()
   const fromSidecar = new PassThrough()
   const lines: string[] = []
-  const ended = runTsLspSidecar(toSidecar, fromSidecar, { typescriptPath: PACKAGED, workspaceCompiler: { version: '7.9.9', command: process.execPath, args: [FAKE, mode, starts], ...(deadlineMs !== undefined ? { deadlineMs } : {}) }, log: line => lines.push(line) })
+  const ended = runTsLspSidecar(toSidecar, fromSidecar, { typescriptPath: PACKAGED, workspaceCompiler: { version: '7.9.9', command: process.execPath, args: [FAKE, mode, starts], ...seam }, log: line => lines.push(line) })
   return {
     ...talk(toSidecar, fromSidecar),
     lines,
@@ -459,7 +477,7 @@ await answering.end()
 if (withheldBefore === undefined) delete process.env[WITHHELD]
 else process.env[WITHHELD] = withheldBefore
 
-const silent = sidecarInProcess('silent', 1_000)
+const silent = sidecarInProcess('silent', { deadlineMs: 1_000 })
 await silent.begin(planted)
 silent.open(plantedMain, MAIN)
 let answered = false
@@ -486,6 +504,54 @@ const utf8 = sidecarInProcess('utf8')
 await utf8.begin(planted)
 check('a compiler that would count positions in UTF-8 is not used', brief(await utf8.pull(plantedMain)) === brief(packagedMain) && utf8.lines.some(line => /UTF-16/.test(line)), utf8.lines.join(' · ').slice(-300))
 await utf8.end()
+
+const OTHER_OPEN = "import { dep } from './dep'\nexport const held: number = dep\n"
+const looking = workspace('looking', { ...WS7, 'src/quiet/note.txt': 'no source here\n', 'other/tsconfig.json': JSON.stringify({ compilerOptions: { strict: true, noEmit: true, types: [] }, include: ['src'] }), 'other/src/open.ts': OTHER_OPEN, 'other/src/dep.ts': 'export const dep: number = 1\n' }, 'none')
+const at = (...parts: string[]): string => path.join(looking, ...parts)
+type Told = Array<Array<{ uri: string; type: number }>>
+const toldIn = (items: Item[] | undefined): Told => {
+  try {
+    return (JSON.parse(items?.[0]?.message ?? '{}') as { told?: Told }).told ?? []
+  } catch {
+    return []
+  }
+}
+const named = (told: Told): string => told.map(batch => batch.map(change => `${path.relative(looking, fileURLToPath(change.uri)).replaceAll('\\', '/')} ${change.type}`).sort().join(', ')).join(' | ') || 'nothing'
+
+const looker = sidecarInProcess('answers', { lookEveryMs: 0, relistEveryMs: 60_000 })
+await looker.begin(looking)
+const atFirst = toldIn(await looker.pull(at('src', 'main.ts')))
+writeFileSync(at('src', 'lengths.ts'), LENGTHS_WRONG)
+writeFileSync(at('src', 'made.ts'), 'export const made: number = 1\n')
+rmSync(at('src', 'ambient.d.ts'))
+const afterwards = toldIn(await looker.pull(at('src', 'main.ts')))
+check('before an ask the door looks at the files its project lists and tells the compiler, in one notification, what another program changed (2), made (1) and removed (3)', atFirst.length === 0 && named(afterwards) === 'src/ambient.d.ts 3, src/lengths.ts 2, src/made.ts 1', `told at the first ask: ${named(atFirst)}; after the three: ${named(afterwards)}; ${DOOR} (look) must stat the listed files and their folders and send workspace/didChangeWatchedFiles`)
+await looker.end()
+
+const holding = sidecarInProcess('answers', { lookEveryMs: 60_000 })
+await holding.begin(looking)
+await holding.pull(at('src', 'main.ts'))
+writeFileSync(at('src', 'lengths.ts'), LENGTHS)
+const insideInterval = toldIn(await holding.pull(at('src', 'main.ts')))
+check('inside its interval (2 s in the product, 60 s here) a second ask does not look again: nothing is told', insideInterval.length === 0, named(insideInterval))
+await holding.end()
+
+const second = sidecarInProcess('answers', { lookEveryMs: 0, relistEveryMs: 60_000 })
+await second.begin(looking)
+second.open(at('other', 'src', 'open.ts'), OTHER_OPEN)
+await second.pull(at('src', 'main.ts'))
+writeFileSync(at('other', 'src', 'dep.ts'), "export const dep: string = 'moved'\n")
+const firstThere = toldIn(await second.pull(at('other', 'src', 'open.ts')))
+check('a project is looked at before the compiler is first shown a file of it: with a document of a second project open, a file of that project rewritten before the first ask about it is told at that ask', named(firstThere) === 'other/src/dep.ts 2', `${named(firstThere)}; ${DOOR} (look) must look at the projects behind every file it shows the compiler, the open documents among them, not the asked file alone`)
+await second.end()
+
+const relisting = sidecarInProcess('answers', { lookEveryMs: 0, relistEveryMs: 0 })
+await relisting.begin(looking)
+await relisting.pull(at('src', 'main.ts'))
+writeFileSync(at('src', 'quiet', 'first.ts'), 'export const first: number = 1\n')
+const listedAgain = toldIn(await relisting.pull(at('src', 'main.ts')))
+check('a first file made in a folder that held no listed file is told as made once the list is read again (when it is 30 s old in the product, at every look here)', named(listedAgain) === 'src/quiet/first.ts 1', `${named(listedAgain)}; no folder the door stats moves for such a file, so ${DOOR} (look) must read the project\'s list again by its age`)
+await relisting.end()
 
 section('§7 through the tools, in a workspace on its own TypeScript 7')
 process.env.MERCURY_LSP_SIDECAR_ENTRY = TS_SIDECAR_ENTRY
@@ -521,16 +587,19 @@ const classicHealth = await healthIn(ws6)
 check('in a workspace on TypeScript 6 the row is the candidate\'s: typescript@6.x and no word of a project compiler', /typescript@6\./.test(classicHealth) && !/project's/.test(classicHealth), classicHealth)
 const { builtDist } = await import('../lib/builtProduct.ts')
 const { nodeBinPath } = await import('../lib/nodeBin.ts')
-const builtHealth = spawnSync(nodeBinPath(), [builtDist(), 'health', '--json'], { cwd: tooled, env: process.env, encoding: 'utf8', timeout: 120_000, windowsHide: true })
-const builtRow = ((): string => {
+function builtHealthIn(root: string): string {
+  const ran = spawnSync(nodeBinPath(), [builtDist(), 'health', '--json'], { cwd: root, env: process.env, encoding: 'utf8', timeout: 120_000, windowsHide: true })
   try {
-    const report = JSON.parse(builtHealth.stdout) as { sections?: Array<{ checks?: Array<{ id?: string; evidence?: string }> }> }
-    return report.sections?.flatMap(part => part.checks ?? []).find(row => row.id === 'lsp')?.evidence ?? ''
+    const report = JSON.parse(ran.stdout) as { sections?: Array<{ checks?: Array<{ id?: string; evidence?: string }> }> }
+    return report.sections?.flatMap(part => part.checks ?? []).find(row => row.id === 'lsp')?.evidence ?? `no lsp row; rc ${String(ran.status)}`
   } catch {
-    return ''
+    return `no report; rc ${String(ran.status)} ${ran.stderr.slice(-300)}`
   }
-})()
-check('the built bundle prints that row with the packaged compiler\'s own version (mercury health --json in that workspace)', /typescript@6\.[^ ]+ · diagnostics by the project's typescript@7\.[^ ]+/.test(builtRow), `${builtRow || `rc ${String(builtHealth.status)} ${builtHealth.stderr.slice(-300)}`}; projectCompilerEvidence in ${WORDS} takes the version the probe holds, which the bundle reads from vendor.json`)
+}
+const builtOwn = builtHealthIn(tooled)
+check('the built bundle prints that row with the packaged compiler\'s own version (mercury health --json in that workspace)', /typescript@6\.[^ ]+ · diagnostics by the project's typescript@7\.[^ ]+/.test(builtOwn), `${builtOwn}; projectCompilerEvidence in ${WORDS} takes the version the probe holds, which the bundle reads from vendor.json`)
+const builtBare = builtHealthIn(bare)
+check('with no typescript in the workspace the built bundle names the packaged compiler\'s version as well: typescript@6.x, not typescript@?', /typescript@6\.[^ ?]+/.test(builtBare) && !builtBare.includes('typescript@?'), `${builtBare}; ${HEALTH} must take the version probeBuiltinTsServer() holds, which the bundle reads from vendor.json: its packaged copy has no package.json beside it`)
 
 section('§9 mercury://ide/typescript/project says which compiler answers, in the health row\'s own words')
 const ADAPTER = 'src/integrations/resources/adapters/ide.ts'
