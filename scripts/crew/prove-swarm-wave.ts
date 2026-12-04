@@ -20,8 +20,8 @@ writeFileSync(settings, JSON.stringify({ ...(existsSync(settings) ? JSON.parse(r
 const session = bootLead(world, ['--sovereign'], ['Crewmate', 'CrewBoard'])
 try {
   session.submit('/swarm on')
-  await session.waitFor('the board is on', () => session.stdout().includes('Crew chat rows shown for this session') || session.stdout().toLowerCase().includes('unknown command'))
-  assert(session.stdout().includes('Crew chat rows shown for this session'), session.stdout())
+  await session.waitFor('the board is on', () => session.stdout().includes('Crew chat messages shown for this session') || session.stdout().toLowerCase().includes('unknown command'))
+  assert(session.stdout().includes('Crew chat messages shown for this session'), session.stdout())
   session.submit('Run the parser wave with alpha, then beta, and read their thread.')
   await session.waitFor('two actual crewmates finished the board wave', () => session.stdout().includes('The two-seat board wave is finished.'), 120000)
   assert.equal(await session.end(), 0, session.stderr())

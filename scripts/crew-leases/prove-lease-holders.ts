@@ -29,7 +29,10 @@ if (process.argv[2] === '--hammer') {
   })
   lines.on('close', () => { phase = 'done' })
   while (phase !== 'done') {
-    const answer = await door.takeProjectLeases(root!, [leasePath!], holder)
+    const answer = await door.takeProjectLeases(root!, [leasePath!], holder).catch((error: unknown) => {
+      console.log(`error:${error instanceof Error ? error.message : String(error)}`)
+      process.exit(1)
+    })
     if (phase === 'pre') pre++
     else if (phase === 'during') during++
     if (answer.ok) {
@@ -41,12 +44,62 @@ if (process.argv[2] === '--hammer') {
       readySent = true
       console.log('ready')
     }
+    await new Promise(resolve => setImmediate(resolve))
   }
   console.log(`result:${JSON.stringify({ pre, during, won, firstWon })}`)
   process.exit(0)
 }
 
+if (process.argv[2] === '--writer') {
+  const [, , , root, sessionId, agentId, seconds] = process.argv
+  const door = await import('../../src/crew/leases/door.ts')
+  const holder = { ...door.projectLeaseHolder(agentId), sessionId: sessionId! }
+  const until = Date.now() + Number(seconds) * 1000
+  let done = 0
+  let longest = 0
+  try {
+    while (Date.now() < until) {
+      const from = performance.now()
+      await door.takeProjectLeases(root!, [`${agentId}/`], holder)
+      await door.releaseProjectLeases(root!, holder, [`${agentId}/`])
+      longest = Math.max(longest, performance.now() - from)
+      done++
+    }
+  } catch (error) {
+    console.log(`error:${error instanceof Error ? error.message : String(error)}`)
+    process.exit(1)
+  }
+  console.log(`result:${JSON.stringify({ done, longestMs: Math.round(longest) })}`)
+  process.exit(0)
+}
+
+if (process.argv[2] === '--back-to-back') {
+  const [, , , root, seconds] = process.argv
+  const { primaryStoreRoute } = await import('../../src/crew/leases/leaseRoutes.ts')
+  const { Database } = await import('bun:sqlite')
+  const db = new Database(primaryStoreRoute(root!).file)
+  db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = DELETE')
+  const until = Date.now() + Number(seconds) * 1000
+  let done = 0
+  try {
+    while (Date.now() < until) {
+      db.exec('BEGIN IMMEDIATE')
+      db.exec('UPDATE lease_state SET generation = generation')
+      Bun.sleepSync(1)
+      db.exec('COMMIT')
+      done++
+      await new Promise(resolve => setImmediate(resolve))
+    }
+  } catch (error) {
+    console.log(`error:${error instanceof Error ? error.message : String(error)}`)
+    process.exit(1)
+  }
+  console.log(`result:${JSON.stringify({ done })}`)
+  process.exit(0)
+}
+
 const SESSION = '00000000-0000-4000-8000-0000000c1b01'
+const WRITING_SECONDS = 8
 const FAR_SESSION = '00000000-0000-4000-8000-0000000c1b02'
 const WHERE = 'fix: the store is keyed by the canonical repository root and repository-relative path (src/crew/leases/store.ts), a refusal is issued only for a holder proven alive at that moment, a release or a death moves the store generation so no gate answers from a stale reading, and transferProjectLeases moves every row in one transaction (src/crew/leases/door.ts)'
 
@@ -146,15 +199,22 @@ try {
     const rl = createInterface({ input: child.stdout! })
     const pending: Array<(line: string) => void> = []
     const queue: string[] = []
+    const ENDED = 'error:the process ended before it said what it was asked'
+    let ended = false
     rl.on('line', line => {
       const waiter = pending.shift()
       if (waiter) waiter(line)
       else queue.push(line)
     })
-    const nextLine = (): Promise<string> => queue.length > 0 ? Promise.resolve(queue.shift()!) : new Promise(resolve => pending.push(resolve))
+    rl.on('close', () => {
+      ended = true
+      for (const waiter of pending.splice(0)) waiter(ENDED)
+    })
+    const nextLine = (): Promise<string> => queue.length > 0 ? Promise.resolve(queue.shift()!) : ended ? Promise.resolve(ENDED) : new Promise(resolve => pending.push(resolve))
     const expect = async (prefix: string): Promise<string> => {
       while (true) {
         const line = await nextLine()
+        if (line.startsWith('error:')) throw new Error(`the concurrent taker ${id} was thrown out: ${line.slice('error:'.length)}`)
         if (line.startsWith(prefix)) return line
       }
     }
@@ -204,6 +264,23 @@ try {
   await giver.call('Read', { file_path: abs('kept/second.ts') })
   const keptOwner = await giver.call('Edit', { file_path: abs('kept/second.ts'), old_string: "'base'", new_string: "'lane-a'" })
   check('a lease the giver did not hand over is still its own', !keptOwner.isError && world.get('kept/second.ts').includes("'lane-a'"), keptOwner.text.slice(0, 260))
+
+  console.log(`\n── three writers on one lease store for ${WRITING_SECONDS} s: one writes it back to back, two take and release leases ──`)
+  const writing = (id: string, args: string[]): Promise<string> => new Promise(resolve => {
+    const child = spawn(process.execPath, [import.meta.filename, ...args], { stdio: ['ignore', 'pipe', 'inherit'] })
+    let out = ''
+    child.stdout!.on('data', chunk => { out += chunk })
+    child.on('exit', code => resolve(`${id} ${out.trim().split('\n').find(line => line.startsWith('result:') || line.startsWith('error:')) ?? `ended with ${String(code)} and said nothing`}`))
+  })
+  const writers = await Promise.all([
+    writing('back-to-back', ['--back-to-back', world.root, String(WRITING_SECONDS + 2)]),
+    ...['taker-1', 'taker-2'].map(id => writing(id, ['--writer', world.root, FAR_SESSION, id, String(WRITING_SECONDS)])),
+  ])
+  for (const line of writers) console.log(`  ${line}`)
+  const answered = (line: string): { done?: number } | null => line.split(' ')[1]?.startsWith('result:') === true ? JSON.parse(line.slice(line.indexOf('result:') + 'result:'.length)) : null
+  check('none of the three is thrown out, and each taker takes and releases its own path while the store is written back to back', writers.every(line => (answered(line)?.done ?? 0) > 0), writers.join('; '))
+} catch (error) {
+  check('the proof runs to its end', false, error instanceof Error ? error.message : String(error))
 } finally {
   giverRun.abort()
   await world.close()

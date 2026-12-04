@@ -20,5 +20,17 @@ for (const words of forbidden) {
   if (hits.length > 0) failures++
   console.log(`[${hits.length === 0 ? 'PASS' : 'FAIL'}] retired resume-road words absent: ${JSON.stringify(words)}${hits.length ? ` — ${hits.join(', ')} (reword these words out of each listed file under src/)` : ''}`)
 }
-console.log(`sendmessage-resume-words-gone: ${forbidden.length} checks, ${failures} failed`)
+const RETIRED_TOOL = ['Send', 'Message'].join('')
+const named = new RegExp(`(?<![A-Za-z0-9_$])${RETIRED_TOOL}(?![A-Za-z0-9_$])`)
+const EXCUSED: Record<string, string> = {
+  'src/screen/prompts-panel/rows.ts': 'reads the calls a session recorded on an older build, so the Prompts panel still lists what that lead told its agents; nothing typed reaches it',
+}
+const holders = sources.filter(([, text]) => named.test(text)).map(([path]) => path)
+const strangers = holders.filter(path => !(path in EXCUSED))
+if (strangers.length > 0) failures++
+console.log(`[${strangers.length === 0 ? 'PASS' : 'FAIL'}] the retired tool's name stands in no file under src/ but its excused readers${strangers.length ? ` — ${strangers.join(', ')} (take the name out of each listed file: the tool is gone, and a note to a seat is a CrewBoard post)` : ''}`)
+const cured = Object.keys(EXCUSED).filter(path => !holders.includes(path))
+if (cured.length > 0) failures++
+console.log(`[${cured.length === 0 ? 'PASS' : 'FAIL'}] every excused reader still holds the name (${Object.entries(EXCUSED).map(([path, why]) => `${path}: ${why}`).join(' · ')})${cured.length ? ` — ${cured.join(', ')} no longer holds it: take its entry out of EXCUSED in scripts/identity/prove-sendmessage-resume-words-gone.ts` : ''}`)
+console.log(`sendmessage-resume-words-gone: ${forbidden.length + 2} checks, ${failures} failed`)
 process.exit(failures ? 1 : 0)

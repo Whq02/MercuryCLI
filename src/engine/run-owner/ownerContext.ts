@@ -38,6 +38,7 @@ type OwnerContext = {
   fetchSession?: OwnerKey
   leaseHolder?: LeaseHolder
   leaseScope?: LeaseScope
+  modelChoice?: { model: string; signOuts: number | undefined }
 }
 
 const ownerContextStorage = new AsyncLocalStorage<OwnerContext>()

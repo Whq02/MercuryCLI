@@ -112,7 +112,7 @@ const { resolveCrewmateCwd } = await import('../../src/tools/crewmate/call/cwd.t
       }),
       readCrewmateMetadata: async () => {
         readCalls++
-        if (readCalls <= 2) return { agentType: 'mercury-crew', description: 'demo' }
+        if (readCalls <= 1) return { agentType: 'mercury-crew', description: 'demo' }
         throw Object.assign(new Error('EIO: sidecar unreadable'), { code: 'EIO' })
       },
       writeCrewmateMetadata: async () => {
@@ -143,8 +143,8 @@ const { resolveCrewmateCwd } = await import('../../src/tools/crewmate/call/cwd.t
     out.note = res.note ?? ''
   `)
   check(
-    'resumeAgent: readAgentMetadata EIO skips overwrite and reports recordNote',
-    r.readCalls === 3 && r.writeCalls === 0 && typeof r.note === 'string' && r.note.includes('could not be saved') && r.note.includes('EIO'),
+    'resumeAgent: readAgentMetadata EIO on the read before the write skips overwrite and reports recordNote',
+    r.readCalls === 2 && r.writeCalls === 0 && typeof r.note === 'string' && r.note.includes('could not be saved') && r.note.includes('EIO'),
     JSON.stringify(r),
   )
 }

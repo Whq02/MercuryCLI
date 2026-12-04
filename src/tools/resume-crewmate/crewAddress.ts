@@ -4,7 +4,8 @@ import { asAgentId, toAgentId } from '../../sessions/transcripts/ids.js'
 import { agentStatusWord } from '../../integrations/resources/adapters/agentStatusWord.js'
 import { getCrewmateTranscriptPath } from '../../sessions/transcripts/paths.js'
 import { readCrewmateTranscript } from '../../crew/crewmates/crewmateTranscriptReader.js'
-import { agentMessageNotice, agentMessageSummary, isCrewmateTask, type CrewmateTaskState } from '../../engine/tasks/local-agent/crewmateTask.js'
+import { agentMessageNotice, isCrewmateTask, type CrewmateTaskState } from '../../engine/tasks/local-agent/crewmateTask.js'
+import { MAIN_AGENT_MESSAGE_SUMMARY } from '../../engine/tasks/local-agent/agentMessage.js'
 import { launchesNamed, namedLaunchReceipts, recordedLaunchesNamed, recordedNamedLaunches, type NamedLaunch } from '../../engine/tasks/local-agent/launchReceipts.js'
 import { isMainSessionTask } from '../../engine/tasks/mainSessionTask.js'
 import { MAIN_THREAD_AGENT } from '../../sessions/notices/unreadLedger.js'
@@ -59,19 +60,8 @@ export function selfAddressRefusalText(to: string, context: ToolUseContext, reso
   return `Cannot resume "${to}": that is this session's own address — you are that agent, and you are running.`
 }
 
-export function senderCrewmateTask(context: ToolUseContext): CrewmateTaskState | undefined {
-  if (context.agentId === undefined) return undefined
-  const task = context.getAppState().tasks?.[String(context.agentId)]
-  return task !== undefined && isCrewmateTask(task) && !isMainSessionTask(task) ? task : undefined
-}
-
-export function messageNoticeFor(receiverId: string, content: string, context: ToolUseContext): string {
-  const sender = senderCrewmateTask(context)
-  return agentMessageNotice({
-    taskId: receiverId,
-    summary: agentMessageSummary(sender === undefined ? null : { taskId: sender.id, description: sender.description }),
-    text: content,
-  })
+export function messageNoticeFor(receiverId: string, content: string): string {
+  return agentMessageNotice({ taskId: receiverId, summary: MAIN_AGENT_MESSAGE_SUMMARY, text: content })
 }
 
 function crewmateTranscriptPathOf(agentId: string): string | null {

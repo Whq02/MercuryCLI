@@ -147,7 +147,6 @@ tool	ResumeCrewmate	scripts/agents/prove-agent-cwd-drive.ts	bundle
 tool	Retain	scripts/api/prove-memory-save-keeps-prefix.ts	bundle
 tool	Rewind	scripts/bash/prove-cd-lasts-the-session.ts	source
 tool	ScheduleWakeup	scripts/daemon/prove-wake-hold-drive.ts	bundle
-tool	SendMessage	scripts/headless/prove-agent-message-notice.ts	bundle
 tool	Service	scripts/daemon/prove-runner-refusal-drive.ts	bundle
 tool	Skill	scripts/core-runtime/prove-loop-guard-headless.ts	source
 tool	Sleep	scripts/cockpit-interaction/prove-sleep-redirect.ts	bundle

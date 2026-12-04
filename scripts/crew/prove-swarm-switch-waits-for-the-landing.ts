@@ -307,7 +307,7 @@ section('§3 the board\'s two switches, called as the window calls them: never r
   check('…and so does /swarmchat on', closedChat.said === NO_CHAT, j(closedChat.said), 'with no session focused /swarmchat on must answer the connector refusal detail; see call in src/commands/swarmchat/swarmchat.ts')
   check('…and no board file was made under the home for a window that is no conversation', boardFiles().length === 0, strays(), 'a window with no session must not open a board; see what call in src/commands/swarm/swarm.ts and src/commands/swarmchat/swarmchat.ts do when no session is focused')
   const runner = await run(swarm, 'on', { options: { isNonInteractiveSession: true } })
-  check('the runner, which is the session, still switches itself: its own answer and its own board', runner.said === 'Crew chat rows shown for this session.' && boardFiles().length === 1, `${j(runner.said)} · ${strays()}`, 'the runner (isNonInteractiveSession true) must call runSwarmCommand itself, answer Crew chat rows shown for this session. and open its own board; see call in src/commands/swarm/swarm.ts')
+  check('the runner, which is the session, still switches itself: its own answer and its own board', runner.said === 'Crew chat messages shown for this session.' && boardFiles().length === 1, `${j(runner.said)} · ${strays()}`, 'the runner (isNonInteractiveSession true) must call runSwarmCommand itself, answer Crew chat messages shown for this session. and open its own board; see call in src/commands/swarm/swarm.ts')
 }
 
 section('§4 a landing that fails: every held verb settles and a held prompt returns to the composer')

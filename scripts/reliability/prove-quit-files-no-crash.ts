@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
+const IMPORT_ROOT = ROOT.replaceAll('\\', '/')
 const SCRATCH = mkdtempSync(join(tmpdir(), 'quit-no-crash-'))
 const bunExe = process.execPath
 
@@ -40,8 +41,8 @@ function runBunChild(name: string, body: string): { status: number | null; home:
 
 const PEER_GONE = `Object.assign(new Error('write EPIPE'), { code: 'EPIPE', errno: -32, syscall: 'write' })`
 const SHUTDOWN_CHILD = (rejection: string): string => `
-  import { registerCleanup } from '${ROOT}/src/platform/processes/cleanupRegistry.ts'
-  import { gracefulShutdown, setupGracefulShutdown } from '${ROOT}/src/platform/processes/gracefulShutdown.ts'
+  import { registerCleanup } from '${IMPORT_ROOT}/src/platform/processes/cleanupRegistry.ts'
+  import { gracefulShutdown, setupGracefulShutdown } from '${IMPORT_ROOT}/src/platform/processes/gracefulShutdown.ts'
   setupGracefulShutdown()
   registerCleanup(async () => {
     void Promise.reject(${rejection})
@@ -69,7 +70,7 @@ section('§1 a peer that closed its pipe during a requested shutdown is not a cr
 }
 {
   const live = runBunChild('live-epipe', `
-    import { setupGracefulShutdown } from '${ROOT}/src/platform/processes/gracefulShutdown.ts'
+    import { setupGracefulShutdown } from '${IMPORT_ROOT}/src/platform/processes/gracefulShutdown.ts'
     setupGracefulShutdown()
     void Promise.reject(${PEER_GONE})
     setTimeout(() => process.exit(0), 400)
@@ -97,9 +98,9 @@ section("§2 the field's shape under the product's runtime (node): the quit stop
   const serverBody = `require('fs').closeSync(0); require('fs').writeFileSync(process.argv[1], 'closed'); setInterval(() => {}, 1000)`
   writeFileSync(entry, `
     import { existsSync } from 'node:fs'
-    import { registerCleanup } from '${ROOT}/src/platform/processes/cleanupRegistry.ts'
-    import { gracefulShutdown, setupGracefulShutdown } from '${ROOT}/src/platform/processes/gracefulShutdown.ts'
-    import { createLSPClient } from '${ROOT}/src/integrations/lsp/LSPClient.ts'
+    import { registerCleanup } from '${IMPORT_ROOT}/src/platform/processes/cleanupRegistry.ts'
+    import { gracefulShutdown, setupGracefulShutdown } from '${IMPORT_ROOT}/src/platform/processes/gracefulShutdown.ts'
+    import { createLSPClient } from '${IMPORT_ROOT}/src/integrations/lsp/LSPClient.ts'
     setupGracefulShutdown()
     const client = createLSPClient('field-r29a-08')
     await client.start(${JSON.stringify(nodeBin)}, ['-e', ${JSON.stringify(serverBody)}, ${JSON.stringify(marker)}])

@@ -7,8 +7,8 @@ import { bootLead, closeWorld, DIST, findFiles, makeWorld } from './crew-world.t
 const bundle = readFileSync(DIST, 'utf8')
 assert(!bundle.includes('CREATE TABLE IF NOT EXISTS deliveries'), 'the boot bundle must not contain the board store')
 assert(!bundle.includes('A post holds at most 16 mentions'), 'the boot bundle must not contain the board implementation')
-const SHOWN = 'Crew chat rows shown for this session.'
-const KEY_OFF = 'Crew chat rows are off in /config (the Swarm row); turn it on to show them.'
+const SHOWN = 'Crew chat messages shown for this session.'
+const KEY_OFF = 'Crew chat messages are off in /config (the Swarm row); turn it on to show them.'
 for (const mode of ['cold', 'setting', 'default', 'refused', 'on'] as const) {
   const setting = mode === 'default' ? undefined : mode === 'setting' || mode === 'on'
   const state = setting === false ? KEY_OFF : SHOWN

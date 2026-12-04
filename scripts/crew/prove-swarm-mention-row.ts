@@ -35,7 +35,7 @@ try {
     writeFileSync(configPath, JSON.stringify({ ...config, total: 170, out: gridPath, readyText: ['[Crewboard] Poster', '@main Please'], readySettleTicks: 3, sends: [
       { atTick: 999, awaitText: 'Type a prompt', requireAwait: true, minTick: 5, awaitSettleTicks: 2, data: '/swarm on' },
       { atTick: 999, awaitText: '/swarm on', requireAwait: true, minTick: 5, awaitSettleTicks: 2, data: '\r' },
-      { atTick: 999, awaitText: 'Crew chat rows shown for this session', requireAwait: true, minTick: 5, awaitSettleTicks: 2, data: '/swarmchat' },
+      { atTick: 999, awaitText: 'Crew chat messages shown for this session', requireAwait: true, minTick: 5, awaitSettleTicks: 2, data: '/swarmchat' },
       { atTick: 999, awaitText: '/swarmchat', requireAwait: true, minTick: 5, awaitSettleTicks: 2, data: '\r' },
     ] }))
     const tee = join(captures, `crewboard-${cols}.tee.bin`)

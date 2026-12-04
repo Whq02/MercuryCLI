@@ -65,7 +65,7 @@ try {
   let transcript = ''
   await until('status answers on without an opt-in', () => {
     transcript = findFiles(world.config, `${sessionId}.jsonl`)[0] ?? ''
-    return transcript !== '' && readFileSync(transcript, 'utf8').includes('Crew chat rows shown for this session')
+    return transcript !== '' && readFileSync(transcript, 'utf8').includes('Crew chat messages shown for this session')
   })
   assert(!readFileSync(transcript, 'utf8').includes('"noticeKind":"crew_chat"'), 'a fresh session paints no swarm row')
   await dispatch('/swarm on')
@@ -135,7 +135,7 @@ try {
   console.log('PASS cold resume and live reattach retain one wave, one launch row and one matched child continuation at max effort')
   const beforeOff = readFileSync(transcript, 'utf8').length
   await dispatch('/swarm off')
-  await until('off is recorded', () => readFileSync(transcript, 'utf8').slice(beforeOff).includes('Crew chat rows hidden for this session'))
+  await until('off is recorded', () => readFileSync(transcript, 'utf8').slice(beforeOff).includes('Crew chat messages hidden for this session'))
   await stop()
   await until('the off session releases its runner', () => { try { process.kill(resumedPid, 0); return false } catch { return true } })
   await start()
@@ -143,10 +143,10 @@ try {
   assert(offResume.ok, JSON.stringify(offResume))
   const beforeStatus = readFileSync(transcript, 'utf8').length
   await dispatch('/swarm status')
-  await until('a resumed off session stays off', () => readFileSync(transcript, 'utf8').slice(beforeStatus).includes('Crew chat rows hidden for this session'))
+  await until('a resumed off session stays off', () => readFileSync(transcript, 'utf8').slice(beforeStatus).includes('Crew chat messages hidden for this session'))
   const beforeOn = readFileSync(transcript, 'utf8').length
   await dispatch('/swarm on')
-  await until('on restores the existing wave', () => readFileSync(transcript, 'utf8').slice(beforeOn).includes('Crew chat rows shown for this session'))
+  await until('on restores the existing wave', () => readFileSync(transcript, 'utf8').slice(beforeOn).includes('Crew chat messages shown for this session'))
   assert.equal(findFiles(world.config, 'board.sqlite').length, 1)
   console.log('PASS an explicit off survives cold resume and on restores the same wave')
 } finally {

@@ -51,7 +51,7 @@ const assistantLaunch = (): Message =>
     },
   }) as unknown as Message
 const receiptText = (agentId: string): string =>
-  `${lr.BACKGROUND_LAUNCH_LINE}\nagentId: ${agentId} (internal — do not mention it to the user). To continue this crewmate, use SendMessage addressed to that id.\nThe crewmate is working in the background — you will be notified automatically when it completes.`
+  `${lr.BACKGROUND_LAUNCH_LINE}\nagentId: ${agentId} (internal — do not mention it to the user). To continue this crewmate, use ResumeCrewmate addressed to that id.\nThe crewmate is working in the background — you will be notified automatically when it completes.`
 const userReceipts = (): Message =>
   ({
     type: 'user',
@@ -182,7 +182,8 @@ await import('../../src/engine/tasks/tasks.ts')
 const { toAgentId } = await import('../../src/sessions/transcripts/ids.ts')
 const { generateTaskId } = await import('../../src/engine/tasks/taskBase.ts')
 const { registerAsyncCrewmate, enqueueCrewmateNotification } = await import('../../src/engine/tasks/local-agent/crewmateTask.js')
-const { SendMessageTool } = await import('../../src/tools/send-message/SendMessageTool.ts')
+const { ResumeCrewmateTool } = await import('../../src/tools/resume-crewmate/ResumeCrewmateTool.ts')
+const seam = await import('../../src/crew/board/seam.ts')
 const FAKE_DEF = { agentType: 'mercury-crew', source: 'built-in', whenToUse: '', systemPrompt: '' } as never
 type SendAnswer = { data: { success: boolean; message: string } }
 function makeStore(): { get: () => AppState; set: (u: (prev: AppState) => AppState) => void } {
@@ -212,15 +213,16 @@ function makeCtx(store: ReturnType<typeof makeStore>): never {
   const store = makeStore()
   const ctx = makeCtx(store)
   registerAsyncCrewmate({ agentId: minted, description: 'harbour-count', prompt: 'count the harbour', selectedAgent: FAKE_DEF, setAppState: store.set as never })
-  const byId = (await SendMessageTool.call({ to: minted, message: 'a word for the harbour' } as never, ctx, undefined as never, { requestId: 'req_1' } as never)) as SendAnswer
-  check("SendMessage to the receipt's id delivers the message to the running agent, read at its next tool boundary", byId.data.success === true && /^Delivered to /.test(byId.data.message) && /next tool boundary/.test(byId.data.message), byId.data.message)
-  const pending = (): string[] => ((store.get().tasks[minted] as { pendingMessages?: string[] } | undefined)?.pendingMessages ?? [])
-  check("…and the words sit in that task's pending queue, in the notice's shape that names the sender", pending().some(p => p.includes('a word for the harbour') && p.includes('<status>message</status>') && p.includes('The main agent sent a message')), JSON.stringify(pending()))
+  seam.latchSwarmCrewmate(minted, 'harbour-count')
+  const posted = (words: string): boolean => seam.swarmStore()!.view().events.some(event => event.kind === 'ask' && event.text === words && event.author.agentId === 'main' && event.mentions.includes(minted))
+  const byId = (await ResumeCrewmateTool.call({ to: minted, message: 'a word for the harbour' } as never, ctx, undefined as never, { requestId: 'req_1' } as never)) as SendAnswer
+  check("ResumeCrewmate to the receipt's id reaches the running agent: the message is posted to it on the crew board, read at its next tool boundary", byId.data.success === true && byId.data.message.includes('posted to it on the crew board') && /next tool boundary/.test(byId.data.message), byId.data.message)
+  check('…and the words stand on the board as the lead\'s post that names that seat', posted('a word for the harbour'), JSON.stringify(seam.swarmStore()!.view().events.map(event => [event.kind, event.text, event.mentions])))
   store.set(prev => ({ ...prev, crewmateNameRegistry: new Map([['harbour', minted]]) }))
-  const byName = (await SendMessageTool.call({ to: 'harbour', message: 'a second word' } as never, ctx, undefined as never, { requestId: 'req_2' } as never)) as SendAnswer
-  check("SendMessage to the launch's name routes to the same task", byName.data.success === true && /^Delivered to /.test(byName.data.message) && pending().some(p => p.includes('a second word')), byName.data.message)
+  const byName = (await ResumeCrewmateTool.call({ to: 'harbour', message: 'a second word' } as never, ctx, undefined as never, { requestId: 'req_2' } as never)) as SendAnswer
+  check("ResumeCrewmate to the launch's name routes to the same seat", byName.data.success === true && posted('a second word'), byName.data.message)
   const ghost = generateTaskId('local_agent')
-  const toGhost = (await SendMessageTool.call({ to: ghost, message: 'anyone there' } as never, ctx, undefined as never, { requestId: 'req_3' } as never)) as SendAnswer
+  const toGhost = (await ResumeCrewmateTool.call({ to: ghost, message: 'anyone there' } as never, ctx, undefined as never, { requestId: 'req_3' } as never)) as SendAnswer
   check('an unrecognised id follows the unknown-address road and names the live alternatives', toGhost.data.success === false && toGhost.data.message.includes(`no crewmate named ${ghost} in this session`) && toGhost.data.message.includes('running crewmates are: harbour'), toGhost.data.message)
 }
 
@@ -345,7 +347,7 @@ section("R8d · a resume reads the live owner right before it registers")
     check('a live owner appearing between the lookup and the registration prevents the duplicate: the resume throws, the live row and its registration stand', /running/.test(racedRefusal) && racedRow?.status === 'running' && racedRow.registration === live.abortController, racedRefusal.slice(0, 160))
     killAsyncCrewmate(raced, store.set as never)
   }
-  const afterSettle = (await SendMessageTool.call({ to: settledChild, message: 'anyone there' } as never, ctx, undefined as never, { requestId: 'req_wf2' } as never)) as SendAnswer
+  const afterSettle = (await ResumeCrewmateTool.call({ to: settledChild, message: 'anyone there' } as never, ctx, undefined as never, { requestId: 'req_wf2' } as never)) as SendAnswer
   check('an id with no task and no transcript is an unknown address', afterSettle.data.success === false && /no (?:agent named|crewmate by that name or id)/i.test(afterSettle.data.message), afterSettle.data.message.slice(0, 160))
   const twice = generateTaskId('local_agent')
   const first = registerAsyncCrewmate({ agentId: twice, description: 'twice', prompt: 'count', selectedAgent: FAKE_DEF, setAppState: store.set as never })

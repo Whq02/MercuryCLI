@@ -123,7 +123,7 @@ tally.section('§3 /swarm off in the session: it hides rows and nothing else —
   try {
     session.submit('/swarm off')
     await session.waitFor('/swarm off never answered', () => /for this session|for new crewmates/.test(session.stdout()))
-    tally.check('/swarm off says rows are hidden and the board stays on', session.stdout().includes('Crew chat rows hidden for this session; the board stays on. /swarm on shows them.'), 'runSwarmCommand in src/commands/swarm/swarm.ts must say what the door now does')
+    tally.check('/swarm off says messages are hidden and the board stays on', session.stdout().includes('Crew chat messages hidden for this session; the board stays on. /swarm on shows them.'), 'runSwarmCommand in src/commands/swarm/swarm.ts must say what the door now does')
     session.submit('worker-parent: launch the worker, post it a word, then wait.')
     await session.waitFor('the lead post never answered', () => toolResultOf(world, 'lead-post') !== null)
     tally.check("the lead's post to a running seat lands", landed(world, 'lead-post'), `${answered(world, 'lead-post')} — swarmTools in ${SEAM} must give the lead CrewBoard whatever the switch says`)

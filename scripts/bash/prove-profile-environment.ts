@@ -102,16 +102,18 @@ function resultOf(api: FixtureApi): string {
   return ''
 }
 
-function judge(situation: string, w: World, result: string, why: string): void {
+function pathFollowsTheLogin(path: string[], own: string[], login: string[]): boolean {
+  const yielded = [...new Set(login)].filter(entry => entry !== own[0])
+  return path[0] === own[0] && own.every(entry => path.includes(entry)) && yielded.length > 0 && [...new Set(path)].filter(entry => yielded.includes(entry)).join(':') === yielded.join(':')
+}
+
+async function judge(situation: string, w: World, result: string, why: string): Promise<void> {
   const lines = result.split('\n').map(line => line.trim())
   const value = (name: string): string => lines.find(line => line.startsWith(`${name}=`))?.slice(name.length + 1) ?? ''
   const brief = `${why} · ${JSON.stringify(result.slice(0, 500))}`
   check(`${situation}: the command ran in bash, though the launcher's $SHELL named zsh`, value('shell') === 'bash', brief)
-  const seen = value('path').split(':')
-  const want = w.launchPath.split(':')
-  let at = 0
-  for (const entry of seen) if (entry === want[at]) at++
-  check(`${situation}: PATH reaches the command with the launcher's first folder first and every folder in its order`, seen[0] === want[0] && at === want.length, `launcher ${w.launchPath} · command ${value('path')}`)
+  const login = await loginPathOf(existsSync(ZSH) ? ZSH_LOGIN : BASH_LOGIN, w.env, w.cwd)
+  check(`${situation}: PATH reaches the command with the launcher's first folder first, none of the launcher's folders lost, and the folders this machine's login shell yields in that shell's order`, pathFollowsTheLogin(value('path').split(':'), w.launchPath.split(':'), login), `launcher ${w.launchPath} · login shell ${login.join(':')} · command ${value('path')}`)
   check(`${situation}: a program only the launcher's PATH holds runs by its bare name`, lines.includes('tool-on-the-login-path'), brief)
   check(`${situation}: a variable the launcher exported reaches the command`, value('export') === w.exported, brief)
   check(`${situation}: an alias from ~/.bashrc is carried`, lines.includes('alias-from-bashrc'), brief)
@@ -143,7 +145,7 @@ async function fromATerminal(): Promise<void> {
   } finally {
     await api.close()
   }
-  judge('started from a terminal (mercury run)', w, resultOf(api), why)
+  await judge('started from a terminal (mercury run)', w, resultOf(api), why)
 }
 
 async function byTheDaemon(): Promise<void> {
@@ -162,7 +164,7 @@ async function byTheDaemon(): Promise<void> {
     await runner.stop()
     await api.close()
   }
-  judge('started by the daemon (the hosted runner)', w, resultOf(api), why)
+  await judge('started by the daemon (the hosted runner)', w, resultOf(api), why)
 }
 
 const TWO_COMMANDS: ScriptedTurn[] = [
@@ -419,12 +421,9 @@ async function commandSees(w: World, home: string, launcher: Record<string, stri
   return { value: name => lines.find(line => line.startsWith(`${name}=`))?.slice(name.length + 1) ?? '', home, brief: `${why} · ${JSON.stringify(result.slice(0, 700))}` }
 }
 
-function pathTakesTheLoginOrder(seen: Seen, w: World, added: string): boolean {
-  const own = w.launchPath.split(':')
+function pathTakesTheLoginOrder(seen: Seen, w: World, login: string[], added: string): boolean {
   const path = seen.value('path').split(':')
-  let at = 0
-  for (const entry of path) if (entry === own[at]) at++
-  return path[0] === own[0] && at === own.length && path.includes(added) && path.indexOf(added) < path.indexOf('/usr/bin')
+  return pathFollowsTheLogin(path, w.launchPath.split(':'), login) && path.includes(added) && path.indexOf(added) < path.indexOf('/usr/bin')
 }
 
 const readsOf = (home: string): number => (existsSync(join(home, 'login-reads')) ? readFileSync(join(home, 'login-reads'), 'utf8').trim().split('\n').length : 0)
@@ -465,6 +464,10 @@ function handedOnBy(login: Login, launcher: Record<string, string>, cwd: string)
   })
 }
 
+async function loginPathOf(login: Login, launcher: Record<string, string>, cwd: string): Promise<string[]> {
+  return ((await handedOnBy(login, launcher, cwd)).PATH ?? '').split(':').filter(entry => entry !== '')
+}
+
 async function whatTheLoginFilesExport(): Promise<void> {
   const unused = { url: 'http://127.0.0.1:9' } as FixtureApi
   const bare = (w: World, login: Login, more: Record<string, string> = {}): Record<string, string> => ({ ...w.env, SHELL: login.shell, ...more })
@@ -476,9 +479,11 @@ async function whatTheLoginFilesExport(): Promise<void> {
     const situation = `started bare, login shell ${login.shell}, ~/${login.file} exports`
     const w = world(`exports-${login.from}`, unused)
     const home = homeWith(w, { [login.file]: exportsOf(login.from) })
+    const yielded = await loginPathOf(login, { ...bare(w, login), HOME: home }, w.cwd)
+    rmSync(join(home, 'login-reads'), { force: true })
     const seen = await commandSees(w, home, bare(w, login))
     check(`${situation}: the variable reaches the command`, seen.value('foo') === `from-${login.from}`, seen.brief)
-    check(`${situation}: PATH keeps the launcher's own folder first and its folders in their order, and the folder the file adds stands ahead of the system's folders, where a terminal has it`, pathTakesTheLoginOrder(seen, w, join(home, `${login.from}-bin`)), `launcher ${w.launchPath} · command ${seen.value('path')}`)
+    check(`${situation}: PATH keeps the launcher's own folder first and loses none of its folders, the folders the login shell yields stand in that shell's order, and the folder the file adds stands ahead of the system's folders, where a terminal has it`, pathTakesTheLoginOrder(seen, w, yielded, join(home, `${login.from}-bin`)), `launcher ${w.launchPath} · login shell ${yielded.join(':')} · command ${seen.value('path')}`)
     check(`${situation}: the command still runs in bash, and what the shell keeps for itself is not carried (HISTFILE and PS1, which the file exports too)`, seen.value('shell') === 'bash' && seen.value('kept') === 'unset/unset', seen.brief)
     check(`${situation}: the file was read once for the session`, readsOf(home) === 1, `${readsOf(home)} read(s)`)
   }
@@ -486,8 +491,9 @@ async function whatTheLoginFilesExport(): Promise<void> {
   {
     const w = world('exports-mine', unused)
     const home = homeWith(w, { [own.file]: exportsOf(own.from) })
+    const yielded = await loginPathOf(own, { ...bare(w, own), HOME: home }, w.cwd)
     const seen = await commandSees(w, home, bare(w, own, { FOO: 'mine' }))
-    check(`started with FOO=mine where ~/${own.file} exports FOO: the command reads mine, and PATH still gains the file's folder`, seen.value('foo') === 'mine' && pathTakesTheLoginOrder(seen, w, join(home, `${own.from}-bin`)), seen.brief)
+    check(`started with FOO=mine where ~/${own.file} exports FOO: the command reads mine, and PATH still gains the file's folder`, seen.value('foo') === 'mine' && pathTakesTheLoginOrder(seen, w, yielded, join(home, `${own.from}-bin`)), `login shell ${yielded.join(':')} · ${seen.brief}`)
   }
 
   {
@@ -593,7 +599,7 @@ async function byAnEditor(name: string, situation: string, terminal: EditorTermi
     await api.close()
   }
   const result = resultOf(api)
-  judge(situation, w, result, why)
+  await judge(situation, w, result, why)
   if (terminal === 'not offered') return
   const told = JSON.stringify(asked.map(row => ({ command: row.command, args: row.args?.map(arg => arg.slice(0, 90)) ?? null, shell: row.shell }))).slice(0, 900)
   const shipped = join(dirname(DIST), 'vendor', 'bash', `${process.platform === 'darwin' ? 'darwin' : 'linux'}-${process.arch === 'arm64' ? 'arm64' : 'x64'}`, 'bash')

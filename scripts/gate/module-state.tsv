@@ -362,8 +362,12 @@ src/crew/crewmates/projection.ts	sourceFaults	process	module	foreground TUI stic
 src/crew/crewmates/projection.ts	unsubs	process	module	foreground TUI upstream unsubscribe handles for crew projection
 src/crew/crewmates/seatBridge.ts	seats	process	module	process-wide external-seat attachment registry keyed by seatId
 src/crew/fold/contracts.ts	FOLD_STEPS	process	module	load-time data; no local writer
+src/crew/fold/git.ts	FOLD_GIT_FLOOR	process	module	load-time data; no local writer
 src/crew/fold/git.ts	LOGGED	process	module	load-time data; no local writer
+src/crew/fold/git.ts	MERGE_ATTRIBUTES_FROM	process	module	load-time data; no local writer
 src/crew/fold/git.ts	MERGE_FILES	process	module	load-time data; no local writer
+src/crew/fold/git.ts	PLAIN_MODES	process	module	load-time lookup; no local writer
+src/crew/fold/git.ts	gitVersion	process	module	memoized host git version, read once from git --version
 src/crew/fold/publish.ts	NO_HARD_LINKS	process	module	load-time data; no local writer
 src/crew/fold/publish.ts	OPERATIONS	process	module	load-time data; no local writer
 src/crew/fold/queue.ts	BEFORE_PUBLISH	process	module	load-time lookup; no local writer
@@ -725,6 +729,7 @@ src/engine/compaction/pruneProtections.ts	SKILL_PATH_MARKS	process	module	Load-t
 src/engine/compaction/sessionNotesFold.ts	DEFAULT_SESSION_NOTES_FOLD_CONFIG	process	module	Load-time table with no local writer
 src/engine/compaction/sessionNotesFold.ts	config	process	module	never-mutated module default config object (declared let with zero writes)
 src/engine/compaction/summariserPrompt.ts	SUMMARY_SECTION_TITLES	process	module	Load-time list with no local writer
+src/engine/compaction/windowHold.ts	holds	owner	store	agent/session level; OwnerScopedStore chosen-window-hold (registered); cap 64, an owner that is held or told is kept past the cap, ends on disposeOwner/shutdown
 src/engine/connector/daemon/facts.ts	BOTH_SWITCHES_ON	process	module	Derived collection initialized at load
 src/engine/connector/daemon/sends.ts	UUID_SHAPE	process	module	Derived collection initialized at load
 src/engine/connector/daemon/shared.ts	REFUSED_EMPTY	process	module	Derived collection initialized at load

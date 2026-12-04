@@ -85,7 +85,7 @@ tally.section('§2 the wire: in a wake\'s turn the rule is read once, at the hea
   let transcript = ''
   try {
     await host.initialize({})
-    await prompt('/swarm on', 'Crew chat rows shown for this session')
+    await prompt('/swarm on', 'Crew chat messages shown for this session')
     await prompt('Wait for crew questions.', 'Lead is waiting.')
     await sleep(500)
     const sessionId = String(host.rows.find(row => row.type === 'session')?.session_id ?? '')

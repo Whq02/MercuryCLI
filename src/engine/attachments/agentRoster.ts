@@ -8,6 +8,7 @@ import { isCrewmateTask } from '../tasks/local-agent/crewmateTask.js'
 import { TASK_ID_TAG } from '../message-shapes/messageTags.js'
 import { getTaskOutputPath } from '../task-framework/diskOutput.js'
 import { projectWorkRoster } from '../connector/workRoster.js'
+import { swarmWaiting } from '../../crew/board/seam.js'
 import type { AgentRosterAttachment, AgentRosterRow } from '../attachment-shapes/attachmentTypes.js'
 
 type AgentRosterInput = {
@@ -42,6 +43,11 @@ function owedLine(parts: Array<string | null>): string | null {
   return kept.length === 0 ? null : kept.join('; ')
 }
 
+function pendingFor(row: WorkRowV1, posts: ReadonlyMap<string, number>): string | null {
+  const n = row.kind === 'agent' ? posts.get(row.id) ?? 0 : 0
+  return n > 0 ? `${plural(n, 'message')} queued for its next tool round` : null
+}
+
 function asksFor(row: WorkRowV1): string | null {
   const n = row.pendingAsks ?? 0
   return n > 0 ? `${plural(n, 'permission ask')} parked` : null
@@ -52,6 +58,7 @@ function rowFor(
   task: TaskState | undefined,
   input: AgentRosterInput,
   nameOfId: ReadonlyMap<string, string>,
+  posts: ReadonlyMap<string, number>,
 ): AgentRosterRow | null {
   const noticeQueued = input.queuedNoticeIds?.has(row.id) === true
   const running = workRowRuns(row)
@@ -70,6 +77,7 @@ function rowFor(
       description: facts.description ?? description,
       owed: owedLine([
         running ? OWED_NOTICE_PENDING : noticeQueued ? OWED_NOTICE_QUEUED : null,
+        pendingFor(row, posts),
         asksFor(row),
       ]),
       error: facts.error,
@@ -97,13 +105,14 @@ export function getAgentRosterAttachment(input: AgentRosterInput): AgentRosterAt
   const nameOfId = new Map<string, string>()
   for (const [name, id] of input.crewmateNameRegistry ?? []) nameOfId.set(String(id), name)
   const rows: AgentRosterRow[] = []
+  const posts = swarmWaiting()
   for (const row of projectWorkRoster(tasks)) {
     const task = tasks[row.id]
     if (input.excludeAgentId !== undefined) {
       if (row.id === input.excludeAgentId) continue
       if (task !== undefined && isCrewmateTask(task) && task.agentId === input.excludeAgentId) continue
     }
-    const built = rowFor(row, task, input, nameOfId)
+    const built = rowFor(row, task, input, nameOfId, posts)
     if (built !== null) rows.push(built)
   }
   if (rows.length === 0) return []

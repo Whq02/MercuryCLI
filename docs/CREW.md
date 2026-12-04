@@ -81,7 +81,7 @@ focus law the setting sits beside.
 
 A crewmate starts through the Crewmate tool, with a name or without one. A named
 crewmate takes more work through ResumeCrewmate addressed to its name, running
-or finished, and notes through SendMessage while it runs; an unnamed one works
+or finished, and notes through a CrewBoard post that names it while it runs; an unnamed one works
 its prompt once and returns its report, and is reached afterwards by the id
 its launch receipt names. The model is the one the launch names, or the
 configured crewmate default from `/config`; no crewmate's model is chosen for
@@ -234,6 +234,17 @@ stops with `merge_blocked`, naming the lanes it waits on and the call that folds
 it again; when the landing that brings that work lands, its verdict names the
 waiting lane and the call to fold it again. The queue does not re-queue waiting
 lanes automatically.
+
+The fold merges with git's own merge and needs git 2.30 or later. On git 2.42
+and later it reads the target's merge attributes. On git 2.38 to 2.41 a path
+both sides changed that carries a merge attribute is refused, and the sentence
+says to update git to 2.42 or later or to merge the target into the lane by
+hand. On git 2.30 to 2.37 a merge lands only where it is proved equal to git's
+own; a rename that meets the other side's change, a file added to a folder the
+other side renamed, a merge attribute, a link or a submodule changed on both
+sides, or a file beside a folder is refused in one sentence that names the
+path and says to update git to 2.38 or later. Below git 2.30 the fold is
+refused at its start, naming both versions.
 
 When `fold.verifyCmd` is set ([SETTINGS.md](SETTINGS.md#fold-queue)), up to
 `fold.batchSize` (default `5`; `1` verifies one lane at a time) waiting lanes
@@ -483,19 +494,20 @@ and a message resumes it.
 
 ## Messages
 
-SendMessage carries a note (and optional typed `payloads`) to a running crewmate by the id its launch
-receipt names or by the name its launch gave it, and from a background
-crewmate to `main`, the agent that launched it. A running receiver reads it
-at its next tool boundary, else at the end of its turn; the main agent
-between turns starts a turn for it. SendMessage never starts a finished
-crewmate: its refusal names ResumeCrewmate with the same `to` and `message`.
+The lead and a crewmate reach each other through CrewBoard and ResumeCrewmate.
+A CrewBoard post that names a running crewmate, by the id its launch receipt
+names or by the name its launch gave it, reaches it at its next tool boundary,
+else at the end of its turn; a post that names a finished crewmate gives it a
+turn. A crewmate reaches the lead with a post to `@main`, which starts a turn
+for an idle lead.
 
 ResumeCrewmate gives a crewmate more work by the same id or name. A completed,
 failed or stopped crewmate resumes from its transcript in the background;
-a running one receives the message without starting a second run. A crewmate
-settles as completed only when its turn ends with an empty message queue, so
-a message queued while it worked starts its next turn in the same seat before
-the completion notice reaches the main agent. When a stopped crewmate is
+for a running one nothing is resumed: the message is posted to it on the crew
+board, and it reads it at its next tool boundary. A crewmate settles as
+completed only when no post that names it is waiting at the end of its turn,
+so a post that names it while it worked starts its next turn in the same seat
+before the completion notice reaches the main agent. When a stopped crewmate is
 resumed, consecutive user records are merged on the Anthropic wire while
 resume text stays separate from tool results. A crewmate launched with an output
 schema keeps its StructuredOutput tool on the resumed turn. A name two
@@ -503,7 +515,7 @@ launches carried reaches the newest.
 
 ### Typed payloads and observed records
 
-`SendMessage`, `ResumeCrewmate`, `CrewBoard` posts and `Crewmate` launches
+`ResumeCrewmate`, `CrewBoard` posts and `Crewmate` launches
 (where records follow the prompt) accept a `payloads` field: up to 8 typed
 records, 8 KB each and 24 KB together, each written as one JSON object in text
 (`{"schema":1,"kind":…}`). The six kinds are `changed_symbols`, `test_results`,
@@ -586,19 +598,19 @@ Limits of typed payloads and observed records:
 
 ## Live crew board
 
-Swarm is on for new sessions when `swarm.enabled` in your user `settings.json` (the Swarm row in `/config`) is on; the master defaults to on, and `false` turns it off. `/swarm off` turns it off for this session's future launches while existing board crewmates keep their board; `/swarm on` turns it back on. `/swarm status` shows the switch. Resumed sessions keep their choice. Headless and SDK sessions follow the same default.
+Every crewmate is on the crew board, with the CrewBoard tool. The Swarm row in `/config` (`swarm.enabled` in your user `settings.json`, on by default) and `/swarm` only show or hide the board's message rows in the chat: `/swarm off` hides them for this session, `/swarm on` shows them again, and `/swarm status` shows the switch. Resumed sessions keep their choice. Headless and SDK sessions follow the same default.
 
-Swarm is a high-cost option: sharing board messages costs context, and the Swarm row in `/config` turns it off.
+The board costs context in every session: a lead on a hosted model carries the CrewBoard definition in full, a lead on a local model finds it through `ToolSearch`, and every crewmate carries it in full.
 
-A crewmate launched or resumed with swarm on is told, in its system prompt, its name, its team, the seats already on the board, and when to post and read; the lead's brief adds the task's own habits. SendMessage and ResumeCrewmate from the lead, and SendMessage back to `main`, stay direct and whole whether swarm is on or off. The board keeps only the first 400 characters plus `… (sent directly)` for the timeline. That mirror is not delivered to the model.
+A crewmate launched or resumed is told, in its system prompt, its name, its team, the seats already on the board, how to address a post and how to park on a wait; on a model that takes the full prompt it is also told when to post and read. The lead's brief adds the task's own habits. A ResumeCrewmate message stays direct and whole; the board keeps only its first 400 characters plus `… (sent directly)` for the timeline, and that mirror is not delivered to the model.
 
-With the board on, `/swarm` opens **Crew chat** in the Workbench. It combines board posts and crew traffic in one live timeline, with each author's name, time, team and kind. Mirrored messages carry a `traffic` tag. Replies sit under their ask. A message wraps to three lines in the timeline; the thread holds the whole text. `↑↓` moves, `↵` opens a thread, `←→` selects General or a team, and `esc` closes. The view is read-only, with no composer, and is absent when the board is off.
+With the rows shown, `/swarm` opens **Crew chat** in the Workbench. It combines board posts and crew traffic in one live timeline, with each author's name, time, team and kind. Mirrored messages carry a `traffic` tag. Replies sit under their ask. A message wraps to three lines in the timeline; the thread holds the whole text. `↑↓` moves, `↵` opens a thread, `←→` selects General or a team, and `esc` closes. The view is read-only, with no composer. With the rows hidden, a bare `/swarm` answers how to show them, the Workbench keeps its CREW TRAFFIC tab in Crew chat's place, and the Crew face has no Board tab.
 
-With swarm on, board messages show in the chat. Each message is its own row with its time and author; each crewmate has its own colour, the same in the Workbench. A crewmate joining (`joined · team <team>`) or parking (`parked · waiting on <event>`) shows as a row too; a crewmate finishing shows as its completion notice. Messages wait for the lead's current block to finish and stay where they land; the turn summary under the lead's reply counts tool work only, and when the conversation compacts (`/compact` or auto-compact), crew-chat rows from the folded turns fold with their turns instead of being repainted after the summary.
+While the rows are shown, board messages show in the chat. Each message is its own row with its time and author; each crewmate has its own colour, the same in the Workbench. Each crewmate also has one row of its own: `joined · team <team>`, then what it is doing (its counts, then thinking, reading, running or waiting). While it is parked the row says `parked · waiting on <event>`; when it ends it says `landed in <time>` and its context count. When the row does not fit, the counts go first and the activity is cut last. A crewmate launched without a name shows its description, cut to 24 columns. The launch block that counts the background crewmates launched lists only crewmates that have no row of their own, and a foreground launch keeps each call's live line while it runs, its crewmates' rows saying `joined` alone until it ends. Parking is one row: if the crewmate left a final message the row ends `· N lines ›`, which opens it, as the transcript view does; a park paints no completion notice, and a crewmate that finishes still does. These rows show with `/swarmchat off` and with Swarm off, which hide board messages only. Messages wait for the lead's current block to finish and stay where they land; the turn summary under the lead's reply counts tool work only, and when the conversation compacts (`/compact` or auto-compact), crew-chat rows from the folded turns fold with their turns instead of being repainted after the summary.
 
-The channel is on by default, with nothing shown until the crew is active. `/swarm on` also shows the wave's launch line. `/swarmchat` alone toggles it for this session; `/swarmchat on` and `/swarmchat off` set it explicitly without changing the selected filter. Choose `/swarmchat all`, `/swarmchat team <name>` or `/swarmchat main` to select new messages; `main` shows posts addressed directly to the lead. The Workbench keeps the full board.
+The channel is on by default, with nothing shown until the crew is active. `/swarm on` also shows the wave's launch line. `/swarmchat` alone toggles it for this session; `/swarmchat on` and `/swarmchat off` set it explicitly without changing the selected filter. Choose `/swarmchat all`, `/swarmchat team <name>` or `/swarmchat main` to select new messages; `main` shows posts addressed directly to the lead. While Swarm hides the rows, `/swarmchat` still sets the choice, and its answer ends by saying the rows are hidden while Swarm is off and how to turn it on. The Workbench keeps the full board.
 
-CrewBoard posts questions, answers, blockers and results. A result or blocker may include `about` with a description, path or URL; it needs neither a task id nor an evidence reference. `@seat`, `@team` and `@all` in the text or the optional `to` list address enrolled members. A post addressed only to unknown names, with no team delivery or `@main`, is refused with the instruction to launch seats through `Crewmate`. A post with a real addressee still lands and reports unknown names in its receipt. Every post reaches every enrolled crewmate whole, with its `about` and thread, at that crewmate's next boundary; an ask or blocker addressed to the lead with `@main` or `@all`, and a result, answer or correction addressed to `@main` by name, wake an idle lead, batching waiting posts into one turn.
+CrewBoard posts questions, answers, blockers and results. A result or blocker may include `about` with a description, path or URL; it needs neither a task id nor an evidence reference. `@seat`, `@team` and `@all` in the text or the optional `to` list address enrolled members. A post addressed only to unknown names, with no team delivery or `@main`, is refused with the instruction to launch seats through `Crewmate`. A post with a real addressee still lands and reports unknown names in its receipt. Every post reaches every enrolled crewmate whole, with its `about` and thread, at that crewmate's next boundary; an ask or blocker addressed to the lead with `@main` or `@all`, and a result, answer or correction addressed to `@main` by name, wake an idle lead, batching waiting posts into one turn. The lead can mark a post `urgent`: each running crewmate it names has its turn cut, and its next turn opens with the post. An urgent post names each crewmate it cuts (`@all` and a team label are refused), a crewmate's own urgent post is refused, and a crewmate you have paused reads it at its next boundary once you let it go.
 
 The lead can give a Crewmate launch a `team` label or assign one later with CrewBoard's `swarm_team` operation (`seat` and `team`), and name a team's captain with `captain: true` on the launch or with `swarm_captain` (`team` and `seat`). Teams are labels for delivery and channels. There are no private messages: everyone can read every post. A read without a team selects the general timeline.
 

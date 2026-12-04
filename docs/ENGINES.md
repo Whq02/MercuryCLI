@@ -677,11 +677,17 @@ made after it stands again: `/logout`, `mercury auth logout bedrock`, or
 removing its stored key or its environment row in Logins or `/accounts`. That
 sign-out also withdraws the model of a session that ran on Amazon Bedrock
 before it, and a Bedrock model saved as the default with `/model` before it.
-With only the variable set, Continue resumes such a session on the neutral
-default with a note that its model has no credential here,
-`mercury run --continue` says the resumed session's model is not usable and,
-where no default model is set, to name one with `--model`, and a launch that
-names no model does not start on the saved one. A model named again after the
+With only the variable set, no request goes to Amazon Bedrock on it for a
+model chosen before the sign-out, whatever carries the request (a resumed or
+revived session, `/clear`, a routine, a crewmate): it is refused with
+`/model or /defaultprovider bedrock picks it again (--model on a headless run)`.
+Continue resumes such a session on the neutral default with a note that
+Amazon Bedrock was signed out after its model was chosen and that
+`AWS_BEARER_TOKEN_BEDROCK` alone counts as no sign-in; `mercury run --continue`
+says the resumed session's model is not usable and, where no default model is
+set, to name one with `--model`; a launch that names no model does not start
+on the saved one, and a New Session says once that the saved default is passed
+over, as `/health`'s model pins row does. A model named again after the
 sign-out, with `/model`, `--model` or `mercury run --continue --model`, runs on
 the variable. With
 `ANTHROPIC_BASE_URL` pointed anywhere but `api.anthropic.com`, any other

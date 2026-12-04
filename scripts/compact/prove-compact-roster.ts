@@ -61,7 +61,7 @@ const SEAT_SENTENCE = seatWaitWords({ width: 2, holders: ['the chat', 'plain-sur
 const OWN_ID = 'aownfold1'
 const store: Record<string, AnyTask> = {
   aplain001: base('aplain001', 'local_agent', 'plain-survey', {
-    agentId: 'aplain001', prompt: 'read the notes', agentType: 'mercury-crew', isBackgrounded: true, pendingMessages: ['one', 'two'],
+    agentId: 'aplain001', prompt: 'read the notes', agentType: 'mercury-crew', isBackgrounded: true,
     progress: { toolUseCount: 3, tokenCount: 0, recentActivities: [], lastActivity: { toolName: 'Read', activityDescription: 'Read notes.txt' } },
   }),
   awaitseat: base('awaitseat', 'local_agent', 'seat-survey', {
@@ -98,6 +98,9 @@ const queue = [
 ]
 
 section('§1 the builder — every kind rides ONE attachment, in the product\'s words')
+const seam = await import('../../src/crew/board/seam.js')
+seam.latchSwarmCrewmate('aplain001', 'plain-survey')
+for (const word of ['one', 'two']) seam.swarmStore()!.post(seam.swarmPrincipal('main')!, { clientOpId: `roster-${word}`, kind: 'ask', text: word, mentions: ['aplain001'] })
 const queuedIds = queuedNoticeTaskIds(queue as never)
 const out = getAgentRosterAttachment({ tasks: store as never, crewmateNameRegistry: registry, excludeAgentId: OWN_ID, queuedNoticeIds: queuedIds })
 check('one attachment for the whole store', out.length === 1 && out[0]!.type === 'agent_roster', j(out.map(a => a.type)) + rosterHint)
@@ -111,7 +114,7 @@ check('running rows come first', rows.findIndex(r => !['running', 'waiting', 'pe
 
 const plain = byId.get('aplain001')
 check('the running sub-agent: kind local_agent, the crew word running, its id as the address, asked = its description', plain?.taskType === 'local_agent' && plain.status === 'running' && plain.address === 'aplain001' && plain.description === 'plain-survey', j(plain) + rosterHint)
-check('…owed: the notification law and its two queued messages', plain?.owed === 'its completion reaches you as a task notification — never re-spawn it; 2 messages queued for its next tool round', (plain?.owed ?? 'null') + rosterHint + ' (the owed sentence)')
+check('…owed: the notification law and the two board posts that name it and wait unread', plain?.owed === 'its completion reaches you as a task notification — never re-spawn it; 2 messages queued for its next tool round', (plain?.owed ?? 'null') + rosterHint + ' (the owed sentence; pendingFor counts swarmWaiting in src/crew/board/seam.ts)')
 const waiting = byId.get('awaitseat')
 check('a sub-agent queued for a seat reads waiting (the crew word) with the seat sentence', waiting?.status === 'waiting' && waiting.wait === SEAT_SENTENCE, j(waiting) + rosterHint)
 const scout = byId.get('ascout001')
@@ -233,6 +236,7 @@ section('§6 the direct lane — a real fold on an engine family carries the ros
 }
 
 console.log('\n============================================================')
+seam.swarmStore(false)?.close()
 if (failures === 0) {
   console.log(` ✅ COMPACT ROSTER GREEN (${checks} checks)`)
   process.exit(0)

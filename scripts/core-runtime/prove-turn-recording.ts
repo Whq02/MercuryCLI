@@ -96,6 +96,8 @@ console.log('============================================================')
 
 const scenarios = only === undefined ? SCENARIOS : SCENARIOS.filter(scenario => scenario.name === only)
 const recordings: Recording[] = []
+const { settleDapAdapterProbes } = await import('../../src/integrations/debugger/client/adapters.ts')
+await settleDapAdapterProbes()
 for (const scenario of scenarios) recordings.push(await record(scenario))
 
 section(`(1) each of the ${scenarios.length} scenarios hands over and ends the way it names`)

@@ -15,6 +15,7 @@ import type { EffortValue } from '../../../models/effort/effort.js'
 import type { ThinkingConfig } from '../../../models/effort/thinking.js'
 import { runToolUse } from '../../../engine/tool-dispatch/toolExecution.js'
 import { routedCallModel } from '../../../models/roads/callModelRouter.js'
+import { choiceSignOuts, runWithModelChoice } from '../../../models/roads/providerUsage.js'
 import { governorCeilings } from '../../../crew/capacity/governor.js'
 import { CREWMATE_TOOL_NAME } from '../../kit/names/crewmate.js'
 import { EVAL_TOOL_NAME } from '../../eval/constants.js'
@@ -297,12 +298,13 @@ export function makeEvalBridgeServer(deps: EvalBridgeDeps): BridgeServer {
           if (p.schema !== null && p.schema !== undefined) {
             prompt += `\n\nAnswer with exactly one JSON value matching this JSON Schema — no prose around it:\n${JSON.stringify(p.schema)}`
           }
-          const text = await oneShotCompletion({
+          const ask = (): Promise<string> => oneShotCompletion({
             ...call,
             prompt,
             system: p.system ?? undefined,
             signal: cellAbort.signal,
           })
+          const text = await (p.model !== undefined && p.model !== null ? runWithModelChoice(call.model, choiceSignOuts(call.model), ask) : ask())
           return applySchemaToReply(text, p.schema,  true)
         }
       }

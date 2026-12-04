@@ -134,68 +134,61 @@ const SLEEP_TOOL = cycleTolerant(() => SleepTool)
 const MONITOR_TOOL = cycleTolerant(() => MonitorTool)
 const RECORD_CONVENTION_TOOL = cycleTolerant(() => RecordConventionTool)
 
-export function getAllBaseTools(): Tools {
+type BaseToolRow = readonly [on: unknown, tools: () => Array<Tool | undefined>]
+
+function baseToolRows(): BaseToolRow[] {
   const search = searchToolsAvailability()
-  const searchReady = search.available && search.mode !== 'embedded'
-  const candidates: Array<Tool | false | null | undefined> = [
-    CrewmateTool,
-    BashTool,
-    ...(searchReady ? [GlobTool, GrepTool] : []),
-    ReadTool,
-    EditTool,
-    WriteTool,
-    NotebookEditTool,
-    WebFetchTool,
-    WebSearchTool,
-    ProviderSearchTool,
-    TaskStopTool,
-    AskUserQuestionTool,
-    SkillTool,
-    ApolloReviewTool,
-    ...(isTaskToolsEnabled() ? [TaskCreateTool, TaskGetTool, TaskUpdateTool, TaskListTool] : []),
-    ...(isLspToolCatalogEnabled() ? LSP_TOOLS : []),
-    mercuryRefsEnabled() && InspectTool,
-    servicesEnabled() && ServiceTool,
-    isDapToolCatalogEnabled() && DebugTool,
-    pythonTestsEnabled() && TestTool,
-    evalEnabled() && EvalTool,
-    launchProfilesEnabled() && LaunchTool,
-    ideLoopEnabled() && changeTransactionEnabled() && txAutoCaptureEnabled() && TransactionTool,
-    structureEnabled() && StructureTool,
-    ...(structurePolyglotEnabled() ? [AstSearchTool, AstEditTool] : []),
-    changeSetEnabled() && ChangeSetTool,
-    gitGraphEnabled() && GitTool,
-    journeysEnabled() && JourneyTool,
-    browserToolEnabled() && BrowserTool,
-    computerToolEnabled() && ComputerTool,
-    videoToolEnabled() && VideoTool,
-    vulcanToolCatalogEnabled() && GodotTool,
-    unityBridgeToolCatalogEnabled() && UnityTool,
-    blenderBridgeToolCatalogEnabled() && BlenderTool,
-    asepriteToolCatalogEnabled() && AsepriteTool,
-    copyeditOn() && CopyeditTool,
-    ...(paraphraseExtensionOn() ? [ParaphraseTool, ParaphraseStatusTool] : []),
-    jevEvalEnabled() && JevEvalTool,
-    advisorEnabled() && AskAdvisorTool,
-    ...(isWorktreeModeEnabled() ? [EnterWorktreeTool, ExitWorktreeTool] : []),
-    ...(checkpointRewindEnabled() ? [CheckpointTool, RewindTool] : []),
-    ...swarmTools(),
-    cycleTolerant(() => ResumeCrewmateTool),
-    SLEEP_TOOL,
-    ...(SCHEDULING_ENABLED_AT_LOAD ? [CronCreateTool, CronDeleteTool, CronListTool, ScheduleWakeupTool] : []),
-    MONITOR_TOOL,
-    ContextLeftTool,
-    RECORD_CONVENTION_TOOL,
-    ...(memoryVerbsEnabled() ? [RetainTool, RecallTool, ReflectTool, CorrectTool] : []),
-    journalEnabled() && JournalTool,
-    isPowerShellToolEnabled() && cycleTolerant(() => PowerShellTool),
-    process.env.NODE_ENV === 'test' && TestingPermissionTool,
-    ListMcpResourcesTool,
-    ReadMcpResourceTool,
-    isToolSearchEnabledOptimistic() && ToolSearchTool,
-    DocumentTool,
+  return [
+    [true, () => [CrewmateTool, BashTool]],
+    [search.available && search.mode !== 'embedded', () => [GlobTool, GrepTool]],
+    [true, () => [ReadTool, EditTool, WriteTool, NotebookEditTool, WebFetchTool, WebSearchTool, ProviderSearchTool, TaskStopTool, AskUserQuestionTool, SkillTool, ApolloReviewTool]],
+    [isTaskToolsEnabled(), () => [TaskCreateTool, TaskGetTool, TaskUpdateTool, TaskListTool]],
+    [isLspToolCatalogEnabled(), () => LSP_TOOLS],
+    [mercuryRefsEnabled(), () => [InspectTool]],
+    [servicesEnabled(), () => [ServiceTool]],
+    [isDapToolCatalogEnabled(), () => [DebugTool]],
+    [pythonTestsEnabled(), () => [TestTool]],
+    [evalEnabled(), () => [EvalTool]],
+    [launchProfilesEnabled(), () => [LaunchTool]],
+    [ideLoopEnabled() && changeTransactionEnabled() && txAutoCaptureEnabled(), () => [TransactionTool]],
+    [structureEnabled(), () => [StructureTool]],
+    [structurePolyglotEnabled(), () => [AstSearchTool, AstEditTool]],
+    [changeSetEnabled(), () => [ChangeSetTool]],
+    [gitGraphEnabled(), () => [GitTool]],
+    [journeysEnabled(), () => [JourneyTool]],
+    [browserToolEnabled(), () => [BrowserTool]],
+    [computerToolEnabled(), () => [ComputerTool]],
+    [videoToolEnabled(), () => [VideoTool]],
+    [vulcanToolCatalogEnabled(), () => [GodotTool]],
+    [unityBridgeToolCatalogEnabled(), () => [UnityTool]],
+    [blenderBridgeToolCatalogEnabled(), () => [BlenderTool]],
+    [asepriteToolCatalogEnabled(), () => [AsepriteTool]],
+    [copyeditOn(), () => [CopyeditTool]],
+    [paraphraseExtensionOn(), () => [ParaphraseTool, ParaphraseStatusTool]],
+    [jevEvalEnabled(), () => [JevEvalTool]],
+    [advisorEnabled(), () => [AskAdvisorTool]],
+    [isWorktreeModeEnabled(), () => [EnterWorktreeTool, ExitWorktreeTool]],
+    [checkpointRewindEnabled(), () => [CheckpointTool, RewindTool]],
+    [true, () => [...swarmTools(), cycleTolerant(() => ResumeCrewmateTool), SLEEP_TOOL]],
+    [SCHEDULING_ENABLED_AT_LOAD, () => [CronCreateTool, CronDeleteTool, CronListTool, ScheduleWakeupTool]],
+    [true, () => [MONITOR_TOOL, ContextLeftTool, RECORD_CONVENTION_TOOL]],
+    [memoryVerbsEnabled(), () => [RetainTool, RecallTool, ReflectTool, CorrectTool]],
+    [journalEnabled(), () => [JournalTool]],
+    [isPowerShellToolEnabled(), () => [cycleTolerant(() => PowerShellTool)]],
+    [process.env.NODE_ENV === 'test', () => [TestingPermissionTool]],
+    [true, () => [ListMcpResourcesTool, ReadMcpResourceTool]],
+    [isToolSearchEnabledOptimistic(), () => [ToolSearchTool]],
+    [true, () => [DocumentTool]],
   ]
-  return candidates.filter((tool): tool is Tool => Boolean(tool))
+}
+
+export function getAllBaseTools(): Tools {
+  return baseToolRows().flatMap(([on, tools]) => (on ? tools() : [])).filter((tool): tool is Tool => tool !== undefined)
+}
+
+export function offeredToolNames(): Set<string> {
+  const every = baseToolRows().flatMap(([, tools]) => cycleTolerant(tools) ?? [])
+  return new Set([StructuredOutputTool.name, ...every.flatMap(tool => (tool === undefined ? [] : [tool.name, ...(tool.aliases ?? [])]))])
 }
 
 export function filterToolsByDenyRules<T extends Pick<Tool, 'name' | 'mcpInfo'>>(

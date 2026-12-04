@@ -307,7 +307,7 @@ await check('the-launch-and-resume-roads', async () => {
   const seam = await import('../../src/crew/board/seam.ts')
   const { runSwarmCommand } = await import('../../src/commands/swarm/swarm.ts')
   const swarmOnText = runSwarmCommand('on')
-  assert(swarmOnText.startsWith('Crew chat rows shown'), `runSwarmCommand('on') failed in src/commands/swarm/swarm.ts: ${swarmOnText}`)
+  assert(swarmOnText.startsWith('Crew chat messages shown'), `runSwarmCommand('on') failed in src/commands/swarm/swarm.ts: ${swarmOnText}`)
   const board = seam.swarmStore()!
   const names = (): string[] => board.seats().filter(seat => seat.agent !== 'main').map(seat => `${seat.name}=${seat.agent}:${seat.state}`)
   const launch = async (id: string, input: { name?: string; description: string }): Promise<void> => {
@@ -321,7 +321,8 @@ await check('the-launch-and-resume-roads', async () => {
   assert.deepEqual(names(), ['solo=second:running'], 'the tool\'s own launch of a named seat retires the parked seat of that name')
   const from = (agentId: string) => ({ agentId, toolUseId: `call-${agentId}` }) as unknown as import('../../src/tools/kit/tool.ts').ToolUseContext
   await launch('third', { name: 'other', description: 'a peer' })
-  assert.deepEqual(seam.swarmPeerMessage(from('third'), 'first', 'a note for the retired seat'), { handled: false }, 'a peer\'s message to the retired seat by its id is not parked on a board it no longer reads')
+  const toRetired = seam.swarmAsk(from('third'), 'first', 'a note for the retired seat', [])
+  assert.equal(!toRetired.ok && toRetired.reason, 'no seat named first — the seats on this board are solo; a seat exists once Crewmate launches it', 'a peer\'s post to the retired seat by its id is refused with the seats named, not parked on a board it no longer reads')
   assert.throws(() => seam.latchSwarmCrewmate('first', 'solo'), RUNNING('solo'))
   assert.doesNotThrow(() => seam.settleSwarmCrewmate('first'), 'the refused start settles without a word from the board')
   assert.deepEqual(names(), ['solo=second:running', 'other=third:running'])

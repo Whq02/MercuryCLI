@@ -93,6 +93,7 @@ export interface BoardStore {
   holdWake(principal: BoardPrincipal, claim: BoardWakeClaim, reason: string, problem?: BoardWakeProblem): boolean
   reserveEnrollment(principal: BoardPrincipal, seat: Omit<BoardSeat, 'captain'> & { captain?: boolean; named?: boolean }): void
   cancelEnrollment(principal: BoardPrincipal, agent: string): void
+  reservedName(agent: string): string | undefined
   enroll(principal: BoardPrincipal): void
   member(agentId: string): boolean
   seats(): BoardSeat[]
@@ -114,7 +115,8 @@ export interface BoardStore {
   markScreenCursor(seq: number): void
   screenIntroduction(): BoardEvent | null
   markScreenIntroduced(): void
-  boundary(principal: BoardPrincipal, seen: ReadonlySet<string>): { text: string; eventIds: string[]; named: boolean; lead: boolean } | null
+  boundary(principal: BoardPrincipal, seen: ReadonlySet<string>): { text: string; eventIds: string[]; named: boolean; lead: boolean; from: string[] } | null
+  waiting(): Map<string, number>
   presented(principal: BoardPrincipal, eventIds: string[], requestId: string, readPackets?: string[]): void
   view(before?: number, thread?: string, team?: string): BoardViewSnapshot
   subscribe(listener: () => void): () => void

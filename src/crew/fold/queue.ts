@@ -12,7 +12,7 @@ import { chainBehind, waitingBehind, type Link } from './batch.js'
 import { carriedFrom, freedBy, leaseFaults, shortRef, type WaitingCarry } from './carried.js'
 import { captureIndexOf, captureLane, dropStaleCaptures, laneSnapshot, type KeptCapture } from './capture.js'
 import { DEFAULT_VERIFY_LIMIT_MS, FOLD_STORE_FOLDER, FOREIGN_RECORD_WORDS, laneBranchOf, laneIdOf, type FoldFacts, type FoldPorts, type FoldRequest, type FoldStage, type FoldStep, type FoldVerdict, type QueueRow } from './contracts.js'
-import { branchHead, changesBetween, dropRef, forgetMerge, headUnborn, isAncestor, leaveOutOfIndex, mergeUnderWay, moveRef, placeAt, placeOnBranch, putBack, resumeMerge, standingUnder, worktreeFacts, type TreeChange, type WorktreeFacts } from './git.js'
+import { FOLD_GIT_FLOOR, MERGE_ATTRIBUTES_FROM, branchHead, changesBetween, dropRef, forgetMerge, gitOlderThan, headUnborn, isAncestor, leaveOutOfIndex, mergeUnderWay, moveRef, placeAt, placeOnBranch, putBack, resumeMerge, standingUnder, worktreeFacts, type TreeChange, type Unmergeable, type WorktreeFacts } from './git.js'
 import { keepStrays, putRoundAway } from './kept.js'
 import { climb, foldSubject, type Blocked } from './ladder.js'
 import { laneKeptIndexOf, ownRecord } from './ownRecord.js'
@@ -156,6 +156,14 @@ function briefWords(reason: Reason, record: FoldRecord): string | undefined {
     default:
       return undefined
   }
+}
+
+function unmergeableWords({ why, path, git }: Unmergeable, target: string): string {
+  const remedy = `update git to ${why === 'attribute' ? MERGE_ATTRIBUTES_FROM.join('.') : '2.38'} or later, or merge ${target} into the lane by hand, then fold again.`
+  if (why === 'renamed') return `${path} was renamed on one side and changed on the other, which the fold cannot merge on git ${git}: ${remedy}`
+  if (why === 'folder') return `${path} was added to a folder the other side renamed, which the fold cannot merge on git ${git}: ${remedy}`
+  if (why === 'attribute') return `${path} has a merge attribute, which the fold cannot apply on git ${git}: ${remedy}`
+  return `${path === '' ? 'A path' : path} changed on both sides in a way the fold cannot merge on git ${git}: ${remedy}`
 }
 
 function textlessWords(record: FoldRecord, textless: number, all: number): string {
@@ -362,6 +370,9 @@ async function blockedRoad(run: Run, facts: WorktreeFacts, targetHead: string, r
   const home = record.home!
   if (rung.baseSha === null) {
     return finishAside(run, aside(run, 'conflicts', { status: 'merge_blocked', next: `${record.target} and the lane share no commit, so there is nothing to merge them on: fold onto the branch the lane was cut from.` }))
+  }
+  if (rung.unmergeable !== undefined) {
+    return finishAside(run, aside(run, 'conflicts', { status: 'merge_blocked', ...(rung.unmergeable.path === '' ? {} : { paths: [rung.unmergeable.path] }), next: unmergeableWords(rung.unmergeable, record.target!) }))
   }
   if (record.lane === undefined && record.handover === undefined && !(await asCaptured(run, facts))) throw new LaneMoved()
   if (record.lane !== undefined) await keepStrays(record, facts)
@@ -728,6 +739,10 @@ async function takeTurn(run: Run): Promise<number | FoldVerdict> {
 }
 
 export async function foldLane(request: FoldRequest, ports: FoldPorts = {}): Promise<FoldVerdict> {
+  const older = await gitOlderThan(FOLD_GIT_FLOOR)
+  if (older !== null) {
+    return observedMergeVerdict({ record: 'fold-queue:unqueued', laneId: laneIdOf(request.worktreePath), status: 'set_aside', reason: 'lane_unreadable', target: request.target ?? '(none)', verification: unverifiedOf(request), next: `The fold needs git ${FOLD_GIT_FLOOR.join('.')} or later, and this machine has git ${older}: update git, then fold again.` })
+  }
   const facts = await worktreeFacts(request.worktreePath)
   if (facts === null) {
     const next = (await headUnborn(request.worktreePath)) ? `${request.worktreePath} has no commit yet: make the first commit, then fold again.` : `${request.worktreePath} is not a git worktree.`

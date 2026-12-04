@@ -176,7 +176,7 @@ const { runSwarmCommand } = await import('../../src/commands/swarm/swarm.ts')
 const { createAttachmentMessage } = await import('../../src/engine/attachments/turnAttachments.ts')
 const { getSwarmAttachments } = await import('../../src/engine/attachments/queuedCommands.ts')
 const swarmOnText = runSwarmCommand('on')
-assert(swarmOnText.startsWith('Crew chat rows shown'), `runSwarmCommand('on') failed in src/commands/swarm/swarm.ts: ${swarmOnText}`)
+assert(swarmOnText.startsWith('Crew chat messages shown'), `runSwarmCommand('on') failed in src/commands/swarm/swarm.ts: ${swarmOnText}`)
 seam.latchSwarmCrewmate('woken', 'Woken')
 seam.latchSwarmCrewmate('poster', 'Poster')
 const board = seam.swarmStore()!

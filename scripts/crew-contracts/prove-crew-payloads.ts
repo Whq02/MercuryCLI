@@ -7,7 +7,7 @@ import { distBuildInputs } from '../lib/distProvenance.ts'
 import { bootLead, closeWorld, findFiles, LEAD_MODEL, makeWorld, ROOT, toolResultOf } from '../crew/crew-world.ts'
 import type { ScriptedTurn } from '../lib/fixtureApi.ts'
 
-const WHERE = 'fix: the CrewPayload union and its validator under src/crew/board/ and src/crew/agent-results/; `payloads` on the CrewBoard input (src/crew/board/implementation.ts) and on the stored event (src/crew/board/store/posting.ts); `payloads` on SendMessage (src/tools/send-message/) and ResumeCrewmate (src/tools/resume-crewmate/); observed payloads attached where a helper\'s result settles'
+const WHERE = 'fix: the CrewPayload union and its validator under src/crew/board/ and src/crew/agent-results/; `payloads` on the CrewBoard input (src/crew/board/implementation.ts) and on the stored event (src/crew/board/store/posting.ts); `payloads` on ResumeCrewmate (src/tools/resume-crewmate/); observed payloads attached where a helper\'s result settles'
 
 let checks = 0
 let failures = 0
@@ -88,8 +88,8 @@ const world = await makeWorld('crew-payloads', [
   lead('C4-board', { kind: 'text', text: 'PARENT-BOARD-DONE' }),
   leadCall('C4-live', 'Crewmate', 'c4-live-launch', { name: 'live', description: 'live helper', prompt: LIVE, run_in_background: true }),
   leadCall('C4-live', 'Bash', 'c4-live-ready', { command: 'until [ -e .c4-live-waiting ]; do sleep 0.02; done', description: 'Wait for the helper to start' }),
-  leadCall('C4-live', 'SendMessage', 'c4-send-typed', { to: 'live', message: 'C4-TYPED-MESSAGE', payloads: SENT }),
-  ...MALFORMED.map(bad => leadCall('C4-live', 'SendMessage', `c4-send-bad-${bad.key}`, { to: 'live', message: `C4-BAD-MESSAGE-${bad.key}`, payloads: [bad.payload] })),
+  leadCall('C4-live', 'CrewBoard', 'c4-send-typed', { op: 'post', kind: 'ask', text: 'C4-TYPED-MESSAGE', mentions: ['live'], payloads: SENT }),
+  ...MALFORMED.map(bad => leadCall('C4-live', 'CrewBoard', `c4-send-bad-${bad.key}`, { op: 'post', kind: 'ask', text: `C4-BAD-MESSAGE-${bad.key}`, mentions: ['live'], payloads: [bad.payload] })),
   leadCall('C4-live', 'Bash', 'c4-live-go', { command: 'touch .c4-live-go', description: 'Signal the helper' }),
   lead('C4-live', { kind: 'text', text: 'PARENT-LIVE-DONE' }),
   ...MALFORMED.map(bad => leadCall('C4-resume', 'ResumeCrewmate', `c4-resume-bad-${bad.key}`, { to: 'maker', message: `C4-BAD-RESUME-${bad.key}`, payloads: [bad.payload] })),
@@ -135,7 +135,7 @@ const resultPayloadsOf = (opening: string): Payload[] => {
   return Array.isArray(payloads) ? (payloads as Payload[]).filter(payload => payload.schema === 1 && (KINDS as readonly string[]).includes(String(payload.kind))) : []
 }
 
-const session = bootLead(world, ['--sovereign', '--session-id', randomUUID()], ['Crewmate', 'CrewBoard', 'SendMessage', 'ResumeCrewmate', 'Bash'])
+const session = bootLead(world, ['--sovereign', '--session-id', randomUUID()], ['Crewmate', 'CrewBoard', 'ResumeCrewmate', 'Bash'])
 let outcomes = 0
 const ask = async (words: string): Promise<void> => {
   session.submit(words)
@@ -176,22 +176,22 @@ try {
     check(`a board post with ${bad.why} is refused, naming ${bad.field}`, posted.refused && posted.text.includes(bad.field), posted.text)
     check(`and it left no event behind`, !events.some(event => event.text === `C4-BAD-POST-${bad.key}`), `the board holds ${JSON.stringify(events.find(event => event.text === `C4-BAD-POST-${bad.key}`))}`)
     const sent = refusal(`c4-send-bad-${bad.key}`)
-    check(`SendMessage with ${bad.why} is refused, naming ${bad.field}, and nothing reaches the helper`, sent.refused && sent.text.includes(bad.field) && !childRaws(LIVE).some(raw => raw.includes(`C4-BAD-MESSAGE-${bad.key}`)), sent.text)
+    check(`a post that names a running helper with ${bad.why} is refused, naming ${bad.field}, and nothing reaches the helper`, sent.refused && sent.text.includes(bad.field) && !childRaws(LIVE).some(raw => raw.includes(`C4-BAD-MESSAGE-${bad.key}`)), sent.text)
     const resumedBad = refusal(`c4-resume-bad-${bad.key}`)
     check(`ResumeCrewmate with ${bad.why} is refused, naming ${bad.field}, and the helper is not resumed by it`, resumedBad.refused && resumedBad.text.includes(bad.field) && !childRaws(MAKER).some(raw => raw.includes(`C4-BAD-RESUME-${bad.key}`)), resumedBad.text)
   }
 
-  console.log('\n── every kind round-trips through SendMessage and ResumeCrewmate ──')
+  console.log('\n── every kind round-trips through a post that names a running helper and through ResumeCrewmate ──')
   const sentTyped = refusal('c4-send-typed')
   const liveSaw = childRaws(LIVE).filter(raw => raw.includes('C4-TYPED-MESSAGE'))
-  check('SendMessage accepts payloads and the running helper receives the message', !sentTyped.refused && liveSaw.length > 0, `SendMessage answered ${sentTyped.text}; requests of the helper that carry the message: ${liveSaw.length}`)
+  check('a post that names a running helper accepts payloads and the helper reads the message at its next boundary', !sentTyped.refused && liveSaw.length > 0, `the post answered ${sentTyped.text}; requests of the helper that carry the message: ${liveSaw.length}`)
   const makerSaw = childRaws(MAKER).filter(raw => raw.includes('C4-TYPED-RESUME'))
   check('ResumeCrewmate accepts payloads and the resumed helper receives the message', resumed !== null && !resumed.isError && makerSaw.length > 0, `ResumeCrewmate answered ${JSON.stringify(resumed)}; requests of the helper that carry the message: ${makerSaw.length}`)
   for (const kind of KINDS) {
     const wanted = [...TOKENS[kind], `[${kind} declared]`]
     const missingLive = wanted.filter(token => !liveSaw.some(raw => raw.includes(token)))
     const missingMaker = wanted.filter(token => !makerSaw.some(raw => raw.includes(token)))
-    check(`${kind}: the receiving model reads the record under "[${kind} declared]" with its values, on both roads`, liveSaw.length > 0 && makerSaw.length > 0 && missingLive.length === 0 && missingMaker.length === 0, `absent from the SendMessage delivery: ${missingLive.join(', ') || 'nothing'}; absent from the ResumeCrewmate delivery: ${missingMaker.join(', ') || 'nothing'}`)
+    check(`${kind}: the receiving model reads the record under "[${kind} declared]" with its values, on both roads`, liveSaw.length > 0 && makerSaw.length > 0 && missingLive.length === 0 && missingMaker.length === 0, `absent from the board delivery: ${missingLive.join(', ') || 'nothing'}; absent from the ResumeCrewmate delivery: ${missingMaker.join(', ') || 'nothing'}`)
   }
 
   console.log('\n── a real Edit and a real Test run put observed payloads on the helper\'s result ──')

@@ -108,6 +108,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { hasResolvableApiKey } from '../usage/billing.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { getModelChoice } from '../../boot/process-state/processState.js'
+import { getOwnerContext, withOwnerContext } from '../../engine/run-owner/ownerContext.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 export { zenGoWindowViews } from './provider-usage/zen.js'
 
@@ -301,10 +302,15 @@ export function carriedSignOuts(modelId: string, signOuts: number | undefined): 
   return family !== null && familyHasSharedVariable(family) ? signOuts ?? 0 : undefined
 }
 
+export function runWithModelChoice<T>(model: string, signOuts: number | undefined, work: () => T): T {
+  return withOwnerContext({ modelChoice: { model, signOuts } }, work)
+}
+
 export function withdrawnRequestFamily(modelId: string): string | undefined {
   const family = declaredRouteOf(modelId)
   if (family === null || !familyHasSharedVariable(family)) return undefined
-  const choice = getModelChoice()
+  const named = getOwnerContext()?.modelChoice
+  const choice = named !== undefined && declaredRouteOf(named.model) === family ? named : getModelChoice()
   const signOuts = choice !== undefined && declaredRouteOf(choice.model) === family ? choice.signOuts : defaultPickCount(family)
   return signedOutSinceChoice(family, signOuts ?? 0, hostEnv()) ? family : undefined
 }

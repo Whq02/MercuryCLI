@@ -276,7 +276,7 @@ for (const row of ROWS) {
 
 section('§3 the roster — the shell rides every definition that carries it, foreground and background')
 {
-  const POOL_NAMES = ['Crewmate', 'AskUserQuestion', 'Bash', 'Edit', 'Glob', 'Grep', 'NotebookEdit', 'Read', 'SendMessage', 'ResumeCrewmate', 'Skill', 'Sleep', 'TaskStop', 'ToolSearch', 'WebFetch', 'WebSearch', 'Workflow', 'Write']
+  const POOL_NAMES = ['Crewmate', 'AskUserQuestion', 'Bash', 'Edit', 'Glob', 'Grep', 'NotebookEdit', 'Read', 'CrewBoard', 'ResumeCrewmate', 'Skill', 'Sleep', 'TaskStop', 'ToolSearch', 'WebFetch', 'WebSearch', 'Workflow', 'Write']
   const pool = POOL_NAMES.map(name => ({ name })) as never
   const definitions = [MERCURY_CREW_AGENT, MERCURY_SCOUT_AGENT]
   for (const definition of definitions) {

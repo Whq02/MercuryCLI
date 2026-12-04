@@ -474,10 +474,6 @@ export function enqueueCrewmateReceiptRow(args: { taskId: string; description: s
   })
 }
 
-export function agentMessageSummary(sender: { taskId: string; description?: string } | null): string {
-  return sender === null ? MAIN_AGENT_MESSAGE_SUMMARY : `Crewmate "${sender.description ?? sender.taskId}" sent a message`
-}
-
 export function agentMessageNotice(args: { taskId: string; summary: string; text: string }): string {
   return `<${TASK_NOTIFICATION_TAG}>
 <${TASK_ID_TAG}>${args.taskId}</${TASK_ID_TAG}>
@@ -490,7 +486,18 @@ export function agentMessageNotice(args: { taskId: string; summary: string; text
 
 export function speakAgentMessageFrame(taskId: string, notice: string): void {
   const summary = new RegExp(`<${SUMMARY_TAG}>([\\s\\S]*?)</${SUMMARY_TAG}>`).exec(notice)?.[1]?.trim()
-  enqueueRow(taskRow({ session_id: getSessionId() }, { state: 'progress', taskId, outputFile: getTaskOutputPath(taskId), summary: summary === undefined || summary === '' ? 'a message' : summary }))
+  speakMessageArrived(taskId, summary === undefined || summary === '' ? 'a message' : summary)
+}
+
+function speakMessageArrived(taskId: string, summary: string): void {
+  enqueueRow(taskRow({ session_id: getSessionId() }, { state: 'progress', taskId, outputFile: getTaskOutputPath(taskId), summary }))
+}
+
+export function speakBoardMessageFrames(reader: string | undefined, authors: readonly string[], tasks: Readonly<Record<string, { description?: string } | undefined>>): void {
+  for (const author of authors) {
+    if (reader === undefined && author !== 'main') speakMessageArrived(author, `Crewmate "${tasks[author]?.description ?? author}" sent a message`)
+    if (reader !== undefined && author === 'main') speakMessageArrived(reader, MAIN_AGENT_MESSAGE_SUMMARY)
+  }
 }
 
 

@@ -21,6 +21,11 @@ export function reserveEnrollment(ctx: StoreContext, p: BoardPrincipal, seat: Om
   if (retired) publish()
 }
 
+export function reservedName(ctx: StoreContext, agent: string): string | undefined {
+  const row = ctx.db.prepare('SELECT name FROM enrollments WHERE agent = ?').get(agent)
+  return row ? String(row.name) : undefined
+}
+
 export function cancelEnrollment(ctx: StoreContext, p: BoardPrincipal, agent: string): void {
   const { transaction, checkPrincipal, reinstate, db, publish } = ctx
   const back = transaction(() => {

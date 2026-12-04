@@ -31,6 +31,7 @@ import { formatDuration, formatNumber } from '../../platform/text/format.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { useShortcutDisplay } from '../keys/useShortcutDisplay.js'
 import { calculateTokenWarningState } from '../../engine/compaction/autoFold.js'
+import { foldLineOfView } from '../../engine/context-window/contextFill.js'
 import { RowErrorBoundary } from '../messages/RowErrorBoundary.js'
 import { TokenWarning } from './TokenWarning.js'
 import { getFocusedSessionConnector, subscribeThroughFocused } from '../../engine/connector/focusedConnector.js'
@@ -200,7 +201,8 @@ function NotificationsColumn({
 
   const fill = useFocusedContextFill(messages, model)
   const tokenUsage = fill.usedTokens ?? 0
-  const tokenWarning = calculateTokenWarningState(tokenUsage, model)
+  const foldLine = foldLineOfView(fill)
+  const tokenWarning = calculateTokenWarningState(tokenUsage, model, undefined, foldLine)
 
   const editorChord = useShortcutDisplay(
     'chat:externalEditor',
@@ -279,7 +281,7 @@ function NotificationsColumn({
           {formatNumber(tokenUsage)} tokens
         </Text>
       ) : null}
-      <TokenWarning tokenUsage={tokenUsage} model={model} />
+      <TokenWarning tokenUsage={tokenUsage} model={model} foldLine={foldLine} />
     </Box>
   )
 }

@@ -96,7 +96,7 @@ tally.section('§2 the runner: the queue facts mark a meta item and leave every 
   let board: ReturnType<typeof open> | undefined
   try {
     await host.initialize({})
-    await prompt('/swarm on', 'Crew chat rows shown for this session')
+    await prompt('/swarm on', 'Crew chat messages shown for this session')
     await prompt('Wait for crew questions.', 'Lead is waiting.')
     await sleep(500)
     const sessionId = String(host.rows.find(row => row.type === 'session')?.session_id ?? '')

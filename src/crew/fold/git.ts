@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { copyFile, mkdtemp, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { memoize } from 'lodash-es'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { getErrnoCode } from '../../platform/errors/errors.js'
@@ -16,10 +17,12 @@ const RUN_LIMIT_MS = 10 * 60 * 1000
 const FALLBACK_NAME = 'Mercury'
 const FALLBACK_EMAIL = 'mercury@localhost'
 export const GITLINK_MODE = '160000'
-const SYMLINK_MODE = '120000'
 const PATHS_PER_CALL = 400
 const ABSENT_MODE = '000000'
 const USAGE_EXIT = 129
+export const MERGE_ATTRIBUTES_FROM: readonly [number, number] = [2, 43]
+export const FOLD_GIT_FLOOR: readonly [number, number] = [2, 30]
+const PLAIN_MODES = new Set(['100644', '100755'])
 
 type GitAnswer = { code: number; stdout: string; stderr: string }
 type GitCall = { index?: string; input?: string; env?: NodeJS.ProcessEnv }
@@ -358,78 +361,183 @@ export async function resumeMerge(facts: WorktreeFacts, kept: Readonly<Record<st
 }
 
 export type Conflict = { path: string; base: string | null; ours: string | null; theirs: string | null; mode: string }
-type MergedTree = { tree: string; textual: boolean } | { conflicts: Conflict[]; tree: string | null }
+export type Unmergeable = { why: 'renamed' | 'folder' | 'attribute' | 'other'; path: string; git: string }
+type MergedTree = { tree: string; textual: boolean } | { conflicts: Conflict[]; tree: string | null } | { unmergeable: Unmergeable }
+type Side = { mode: string; blob: string }
+type Sides = { path: string; base: Side | null; ours: Side | null; theirs: Side | null }
+type GitVersion = { words: string; at: readonly [number, number] | null }
 
-function conflictsOf(staged: readonly string[]): Conflict[] {
-  const byPath = new Map<string, Conflict>()
+const gitVersion = memoize(async (): Promise<GitVersion> => {
+  const said = await git(tmpdir(), ['--version'])
+  const found = /(\d+)\.(\d+)(?:\.\d+)?/.exec(said.stdout)
+  return found === null ? { words: firstLine(said.stdout), at: null } : { words: found[0], at: [Number(found[1]), Number(found[2])] }
+})
+
+const atLeast = ({ at }: GitVersion, [major, minor]: readonly [number, number]): boolean => at === null || at[0] > major || (at[0] === major && at[1] >= minor)
+
+export async function gitOlderThan(floor: readonly [number, number]): Promise<string | null> {
+  const version = await gitVersion()
+  return atLeast(version, floor) ? null : version.words
+}
+
+function sidesOf(staged: readonly string[]): Sides[] {
+  const byPath = new Map<string, Sides>()
   for (const record of staged) {
     const [meta, path] = [record.slice(0, record.indexOf('\t')), record.slice(record.indexOf('\t') + 1)]
     const [mode, blob, stage] = meta.split(' ')
     if (mode === undefined || blob === undefined || stage === undefined || stage === '0') continue
-    const conflict = byPath.get(path) ?? { path, base: null, ours: null, theirs: null, mode }
-    if (stage === '1') conflict.base = blob
-    if (stage === '2') conflict.ours = blob
-    if (stage === '3') conflict.theirs = blob
-    if (stage !== '1') conflict.mode = mode
-    byPath.set(path, conflict)
+    const sides = byPath.get(path) ?? { path, base: null, ours: null, theirs: null }
+    if (stage === '1') sides.base = { mode, blob }
+    if (stage === '2') sides.ours = { mode, blob }
+    if (stage === '3') sides.theirs = { mode, blob }
+    byPath.set(path, sides)
   }
   return [...byPath.values()]
 }
 
-async function mergeOneFile(commonDir: string, conflict: Conflict, scratch: string): Promise<string | null> {
-  if (conflict.ours === null || conflict.theirs === null || conflict.mode === GITLINK_MODE || conflict.mode === SYMLINK_MODE) return null
+function conflictOf(sides: Sides): Conflict {
+  return { path: sides.path, base: sides.base?.blob ?? null, ours: sides.ours?.blob ?? null, theirs: sides.theirs?.blob ?? null, mode: (sides.theirs ?? sides.ours ?? sides.base)!.mode }
+}
+
+function conflictsOf(staged: readonly string[]): Conflict[] {
+  return sidesOf(staged).map(conflictOf)
+}
+
+async function mergeOneFile(commonDir: string, sides: Sides, scratch: string, labels: readonly string[]): Promise<{ clean: boolean; blob: string } | null> {
   const inRepository = ['--git-dir', commonDir]
   const names: string[] = []
-  for (const blob of [conflict.ours, conflict.base, conflict.theirs]) {
-    if (blob === null) {
+  for (const side of [sides.ours, sides.base, sides.theirs]) {
+    if (side === null) {
       const empty = join(scratch, `empty-${randomUUID()}`)
       await writeFile(empty, '')
       names.push(empty)
       continue
     }
-    const unpacked = await git(scratch, [...inRepository, 'unpack-file', blob])
+    const unpacked = await git(scratch, [...inRepository, 'unpack-file', side.blob])
     if (unpacked.code !== 0) return null
     names.push(join(scratch, unpacked.stdout.trim()))
   }
-  const merged = await git(scratch, ['merge-file', '--quiet', '--', ...names])
-  if (merged.code !== 0) return null
-  return (await gitSaid(scratch, [...inRepository, 'hash-object', '-w', '--', names[0]!])).trim()
+  const merged = await git(scratch, ['merge-file', '--quiet', ...labels.flatMap(label => ['-L', label]), '--', ...names])
+  if (merged.code < 0 || merged.code > 127) return null
+  return { clean: merged.code === 0, blob: (await gitSaid(scratch, [...inRepository, 'hash-object', '-w', '--', names[0]!])).trim() }
 }
 
-async function mergeByFile(cwd: string, commonDir: string, index: string, conflicts: Conflict[]): Promise<MergedTree> {
+const plain = (side: Side | null): boolean => side === null || PLAIN_MODES.has(side.mode)
+const modeOf = (sides: Sides): string => (sides.ours!.mode === sides.base?.mode ? sides.theirs!.mode : sides.ours!.mode)
+
+async function mergeByFile(cwd: string, commonDir: string, index: string, staged: readonly Sides[], labels: readonly string[]): Promise<MergedTree | { path: string }> {
   const scratch = await mkdtemp(join(tmpdir(), 'mercury-fold-'))
   try {
     const left: Conflict[] = []
-    for (const conflict of conflicts) {
-      const blob = await mergeOneFile(commonDir, conflict, scratch)
-      if (blob === null) left.push(conflict)
-      else await resolveConflict(cwd, index, conflict, blob)
+    for (const sides of staged) {
+      if (![sides.base, sides.ours, sides.theirs].every(plain)) return { path: sides.path }
+      if (sides.ours !== null && sides.theirs !== null) {
+        const merged = await mergeOneFile(commonDir, sides, scratch, labels)
+        if (merged !== null && merged.clean && sides.base !== null) {
+          await resolveConflict(cwd, index, { path: sides.path, mode: modeOf(sides) }, merged.blob)
+          continue
+        }
+        if (merged !== null && merged.clean) return { path: sides.path }
+        await resolveConflict(cwd, index, { path: sides.path, mode: merged === null ? sides.ours.mode : modeOf(sides) }, merged === null ? sides.ours.blob : merged.blob)
+      } else {
+        const kept = sides.ours ?? sides.theirs
+        if (kept === null || sides.base === null) return { path: sides.path }
+        await resolveConflict(cwd, index, { path: sides.path, mode: kept.mode }, kept.blob)
+      }
+      left.push(conflictOf(sides))
     }
-    if (left.length > 0) return { conflicts: left, tree: null }
-    return { tree: (await gitSaid(cwd, ['write-tree'], { index })).trim(), textual: true }
+    const tree = (await gitSaid(cwd, ['write-tree'], { index })).trim()
+    return left.length > 0 ? { conflicts: left, tree } : { tree, textual: true }
   } finally {
     await rm(scratch, { recursive: true, force: true }).catch(passedOver)
   }
 }
 
-async function resolveConflict(cwd: string, index: string, conflict: Conflict, blob: string): Promise<void> {
-  const lines = [`0 ${'0'.repeat(40)}\t${conflict.path}`, `${conflict.mode} ${blob}\t${conflict.path}`]
+async function resolveConflict(cwd: string, index: string, entry: { path: string; mode: string }, blob: string): Promise<void> {
+  const lines = [`0 ${'0'.repeat(40)}\t${entry.path}`, `${entry.mode} ${blob}\t${entry.path}`]
   await gitSaid(cwd, ['update-index', '-z', '--index-info'], { index, input: `${lines.join('\0')}\0` })
+}
+
+async function renamedBetween(cwd: string, from: string, to: string): Promise<Array<{ from: string; to: string }>> {
+  const said = records(await gitSaid(cwd, ['diff-tree', '-r', '-z', '-M', '--name-status', from, to]))
+  const moved: Array<{ from: string; to: string }> = []
+  for (let at = 0; at < said.length; at += said[at]!.startsWith('R') ? 3 : 2) if (said[at]!.startsWith('R')) moved.push({ from: said[at + 1]!, to: said[at + 2]! })
+  return moved
+}
+
+async function holdsUnder(cwd: string, tip: string, folder: string): Promise<boolean> {
+  return records(await gitSaid(cwd, ['ls-tree', '-r', '-z', '--name-only', tip, '--', folder])).length > 0
+}
+
+async function unprovable(cwd: string, base: string, ours: string, theirs: string): Promise<{ why: 'renamed' | 'folder'; path: string } | null> {
+  const sideOf = async (tip: string): Promise<{ tip: string; changed: TreeChange[]; moved: Array<{ from: string; to: string }> }> => ({ tip, changed: await changesBetween(cwd, base, tip), moved: await renamedBetween(cwd, base, tip) })
+  const [left, right] = await Promise.all([sideOf(ours), sideOf(theirs)])
+  for (const [one, other] of [[left, right], [right, left]] as const) {
+    const touched = new Set(other.changed.map(change => change.path))
+    const added = other.changed.filter(change => change.oldMode === ABSENT_MODE).map(change => change.path)
+    for (const { from, to } of one.moved) {
+      if (touched.has(from) || touched.has(to)) return { why: 'renamed', path: from }
+      const folder = dirname(from)
+      if (folder === '.' || folder === dirname(to)) continue
+      const into = added.find(path => path.startsWith(`${folder}/`))
+      if (into !== undefined && !(await holdsUnder(cwd, one.tip, folder))) return { why: 'folder', path: into }
+    }
+  }
+  return null
+}
+
+async function attributed(cwd: string, commonDir: string, ours: string, paths: readonly string[]): Promise<string | null> {
+  if (paths.length === 0) return null
+  const index = join(commonDir, `index.mercury-fold-${randomUUID()}`)
+  const empty = await mkdtemp(join(tmpdir(), 'mercury-fold-'))
+  try {
+    await gitSaid(cwd, ['read-tree', ours], { index })
+    for (let at = 0; at < paths.length; at += PATHS_PER_CALL) {
+      const said = records(await gitSaid(empty, ['check-attr', '--cached', '-z', 'merge', '--', ...paths.slice(at, at + PATHS_PER_CALL)], { index, env: { GIT_DIR: commonDir, GIT_WORK_TREE: empty } }))
+      for (let found = 0; found + 2 < said.length; found += 3) if (said[found + 2] !== 'unspecified') return said[found]!
+    }
+    return null
+  } finally {
+    await rm(index, { force: true }).catch(passedOver)
+    await rm(empty, { recursive: true, force: true }).catch(passedOver)
+  }
+}
+
+async function mergeTreeOf(cwd: string, base: string, ours: string, theirs: string, sourced: boolean): Promise<GitAnswer | null> {
+  const asked = ['merge-tree', '--write-tree', '-z', '--no-messages']
+  const attributes = sourced ? { env: { GIT_ATTR_SOURCE: ours } } : {}
+  const merged = await git(cwd, [...asked, `--merge-base=${base}`, ours, theirs], attributes)
+  if (merged.code !== USAGE_EXIT) return merged
+  const root = await commitTree(cwd, await treeOf(cwd, base), [], 'base')
+  const left = await commitTree(cwd, await treeOf(cwd, ours), [root], 'ours')
+  const right = await commitTree(cwd, await treeOf(cwd, theirs), [root], 'theirs')
+  const again = await git(cwd, [...asked, left, right], attributes)
+  return again.code === USAGE_EXIT ? null : again
 }
 
 export async function mergeTrees(cwd: string, commonDir: string, base: string, ours: string, theirs: string): Promise<MergedTree> {
   const index = join(commonDir, `index.mercury-fold-${randomUUID()}`)
   try {
     const read = await git(cwd, ['read-tree', '-i', '-m', '--aggressive', base, ours, theirs], { index })
-    const staged = read.code === 0 ? conflictsOf(records(await gitSaid(cwd, ['ls-files', '--unmerged', '-z'], { index }))) : null
-    if (staged !== null && staged.length === 0) {
-      const written = await git(cwd, ['write-tree'], { index })
-      if (written.code === 0) return { tree: written.stdout.trim(), textual: false }
+    const staged = read.code === 0 ? sidesOf(records(await gitSaid(cwd, ['ls-files', '--unmerged', '-z'], { index }))) : null
+    const written = staged !== null && staged.length === 0 ? await git(cwd, ['write-tree'], { index }) : null
+    const settled = written !== null && written.code === 0 ? written.stdout.trim() : null
+    const version = await gitVersion()
+    const unmergeable = (why: Unmergeable['why'], path: string): MergedTree => ({ unmergeable: { why, path, git: version.words } })
+    const sourced = atLeast(version, MERGE_ATTRIBUTES_FROM)
+    const attribute = sourced ? null : await attributed(cwd, commonDir, ours, staged?.map(sides => sides.path) ?? [])
+    if (attribute !== null) return unmergeable('attribute', attribute)
+    const merged = await mergeTreeOf(cwd, base, ours, theirs, sourced)
+    if (merged === null) {
+      if (staged === null) return unmergeable('other', '')
+      const unproven = await unprovable(cwd, base, ours, theirs)
+      if (unproven !== null) return unmergeable(unproven.why, unproven.path)
+      if (settled !== null) return { tree: settled, textual: false }
+      const byFile = await mergeByFile(cwd, commonDir, index, staged, [ours, base, theirs])
+      return 'path' in byFile ? unmergeable('other', byFile.path) : byFile
     }
-    const merged = await git(cwd, ['merge-tree', '--write-tree', '-z', '--no-messages', `--merge-base=${base}`, ours, theirs])
-    if (merged.code === USAGE_EXIT) return staged === null ? { conflicts: [], tree: null } : await mergeByFile(cwd, commonDir, index, staged)
     const [tree, ...conflicted] = records(merged.stdout)
-    if (merged.code === 0 && tree !== undefined) return { tree, textual: true }
+    if (merged.code === 0 && tree !== undefined) return { tree, textual: tree !== settled }
     if (merged.code !== 1 || tree === undefined) throw new GitRefusal(`git merge-tree exited ${merged.code}: ${firstLine(merged.stderr) || 'it said nothing'}`, merged)
     return { conflicts: conflictsOf(conflicted), tree }
   } finally {

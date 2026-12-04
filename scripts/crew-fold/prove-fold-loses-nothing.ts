@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { diedByKill } from './foldKill.ts'
-import { BASE, SELF, TREE, check, childEnv, childFold, gateCmd, git, gitOk, laneRun, put, shPath, state, world, runRows, type World } from './foldRows.ts'
+import { BASE, SELF, TREE, check, childEnv, childFold, gateCmd, git, gitOk, laneRun, pool, put, shPath, state, world, runRows, type World } from './foldRows.ts'
 
 const { foldLane, foldRecover, foldQueueRows, foldLeftIn, foldVerdictLine } = await import(join(TREE, 'src/crew/fold/door.ts'))
 
@@ -611,6 +611,227 @@ const scenarios: Record<string, () => Promise<void>> = {
       landsWhole('old-git-verified', {}, 'a line merge with a verify command is verified on the whole tree and lands every file, not refused for a file the merge lost'),
     ])
   },
+  async asGit() {
+    const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+    const shim = (bin: string, refuses: string, version: string, crashes = false): string => {
+      mkdirSync(bin, { recursive: true })
+      writeFileSync(join(bin, 'git'), `#!/bin/sh\nfor arg in "$@"; do\n  if [ "$arg" = --version ]; then echo "git version ${version}"; exit 0; fi\ndone\nasked=0\nrefused=0\nfor arg in "$@"; do\n  [ "$arg" = merge-tree ] && asked=1\n  case "$arg" in ${refuses}) refused=1 ;; esac\ndone\nif [ $asked = 1 ] && [ $refused = 1 ]; then echo "error: unknown option" >&2; exit 129; fi\n${crashes ? 'if [ $asked = 1 ] && [ -n "$GIT_ATTR_SOURCE" ]; then echo "Segmentation fault" >&2; exit 139; fi\n' : ''}exec ${shPath(real)} "$@"\n`, { mode: 0o755 })
+      return bin
+    }
+    const reference = (root: string, ours: string, theirs: string): { lands: boolean; tree: string; conflicted: string[] } | null => {
+      const asked = ['merge-tree', '--write-tree', '--no-messages', '--name-only']
+      let said = spawnSync(real, [...asked, `--merge-base=${git(root, 'merge-base', ours, theirs)}`, ours, theirs], { cwd: root, encoding: 'utf8' })
+      if (said.status === 129) {
+        const base = git(root, 'commit-tree', '-m', 'base', `${git(root, 'merge-base', ours, theirs)}^{tree}`)
+        said = spawnSync(real, [...asked, git(root, 'commit-tree', '-p', base, '-m', 'ours', `${ours}^{tree}`), git(root, 'commit-tree', '-p', base, '-m', 'theirs', `${theirs}^{tree}`)], { cwd: root, encoding: 'utf8' })
+      }
+      if (said.status !== 0 && said.status !== 1) return null
+      const [tree, ...conflicted] = said.stdout.split('\n').filter(Boolean)
+      return { lands: said.status === 0, tree: tree ?? '', conflicted }
+    }
+    type Refusal = 'renamed' | 'folder' | 'attribute' | 'other'
+    const SAID: Record<Refusal, string> = { renamed: 'was renamed on one side and changed on the other', folder: 'was added to a folder the other side renamed', attribute: 'has a merge attribute', other: 'changed on both sides in a way the fold cannot merge' }
+    const ten = (word: string): string => Array.from({ length: 10 }, (_, at) => `${word} ${at + 1}`).join('\n') + '\n'
+    const swap = (path: string, from: string, to: string): void => writeFileSync(path, readFileSync(path, 'utf8').replace(from, to))
+    const commitAll = (root: string, what: string): void => {
+      git(root, 'add', '--all')
+      git(root, 'commit', '-qm', what)
+    }
+    const relink = (root: string, to: string): void => {
+      rmSync(join(root, 'link'))
+      symlinkSync(to, join(root, 'link'))
+    }
+    const files = { ...BASE, 'doc.txt': ten('doc'), 'tool.sh': '#!/bin/sh\necho one\necho two\necho three\n', 'lib/a.txt': ten('liba'), 'lib/b.txt': ten('libb'), 'lib/c.txt': ten('libc'), 'blob.bin': 'bin\0ary\0one\n', 'data.txt': ten('data'), 'notes.txt': ten('notes'), '.gitattributes': 'data.txt -merge\nnotes.txt merge=union\n' }
+    type Case = { name: string; base?: (root: string) => void; lane?: (lane: string) => void; target?: (root: string) => void; both?: (root: string, lane: string) => void; unchecked?: boolean; refused?: Partial<Record<'git 2.39' | 'git 2.37', Refusal>> }
+    const cases: Case[] = [
+      { name: 'a rename on the lane, an edit on the target', lane: l => git(l, 'mv', 'doc.txt', 'moved.txt'), target: r => swap(join(r, 'doc.txt'), 'doc 1\n', 'target edit\n'), refused: { 'git 2.37': 'renamed' } },
+      { name: 'a rename on the target, an edit on the lane', lane: l => swap(join(l, 'doc.txt'), 'doc 1\n', 'lane edit\n'), target: r => git(r, 'mv', 'doc.txt', 'moved.txt'), refused: { 'git 2.37': 'renamed' } },
+      { name: 'a delete on the target, an edit on the lane', lane: l => swap(join(l, 'doc.txt'), 'doc 1\n', 'lane edit\n'), target: r => git(r, 'rm', '-q', 'doc.txt') },
+      { name: 'a mode change on the target, an edit on the lane', lane: l => swap(join(l, 'tool.sh'), 'echo three', 'echo THREE'), target: r => chmodSync(join(r, 'tool.sh'), 0o755) },
+      { name: 'an edit on the target, a mode change on the lane', lane: l => chmodSync(join(l, 'tool.sh'), 0o755), target: r => swap(join(r, 'tool.sh'), 'echo three', 'echo THREE') },
+      { name: 'a binary file changed on both sides', lane: l => put(l, 'blob.bin', 'bin\0ary\0lane\n'), target: r => put(r, 'blob.bin', 'bin\0ary\0target\n') },
+      { name: 'a file moved out of a folder that still stands on the lane, a file added to that folder on the target', lane: l => git(l, 'mv', 'lib/a.txt', 'a.txt'), target: r => put(r, 'lib/new.txt', ten('new')) },
+      { name: 'a folder renamed on the lane, a file added to it on the target', lane: l => git(l, 'mv', 'lib', 'src'), target: r => put(r, 'lib/new.txt', ten('new')), refused: { 'git 2.37': 'folder' } },
+      { name: 'a -merge attribute, both sides edit other lines', lane: l => swap(join(l, 'data.txt'), 'data 9\n', 'lane edit\n'), target: r => swap(join(r, 'data.txt'), 'data 1\n', 'target edit\n'), refused: { 'git 2.39': 'attribute', 'git 2.37': 'attribute' } },
+      { name: 'a merge=union attribute, both sides edit line 1', lane: l => swap(join(l, 'notes.txt'), 'notes 1\n', 'lane edit\n'), target: r => swap(join(r, 'notes.txt'), 'notes 1\n', 'target edit\n'), refused: { 'git 2.39': 'attribute', 'git 2.37': 'attribute' } },
+      {
+        name: 'a criss-cross history with two merge bases',
+        both: (r, l) => {
+          swap(join(l, 'doc.txt'), 'doc 2\n', 'lane two\n')
+          commitAll(l, 'lane one')
+          swap(join(r, 'other.txt'), 'other\n', 'target one\n')
+          commitAll(r, 'target one')
+          const [targetOne, laneOne] = [git(r, 'rev-parse', 'HEAD'), git(l, 'rev-parse', 'HEAD')]
+          git(r, 'merge', '-q', '--no-edit', laneOne)
+          git(l, 'merge', '-q', '--no-edit', targetOne)
+          swap(join(r, 'app.txt'), 'a\n', 'target\n')
+          swap(join(l, 'app.txt'), 'a\n', 'lane\n')
+        },
+      },
+      { name: 'a content conflict on one line', lane: l => swap(join(l, 'app.txt'), 'a\n', 'lane\n'), target: r => swap(join(r, 'app.txt'), 'a\n', 'target\n') },
+      { name: 'a clean line merge', lane: l => swap(join(l, 'app.txt'), 'a\n', 'lane\n'), target: r => swap(join(r, 'app.txt'), 'h\n', 'target\n') },
+      {
+        name: 'a link changed on both sides',
+        base: r => {
+          symlinkSync('app.txt', join(r, 'link'))
+          git(r, 'add', 'link')
+        },
+        lane: l => relink(l, 'other.txt'),
+        target: r => relink(r, 'doc.txt'),
+        refused: { 'git 2.37': 'other' },
+      },
+      {
+        name: 'a submodule pointer changed on both sides',
+        base: r => {
+          mkdirSync(join(r, 'sub'))
+          git(r, 'update-index', '--add', '--cacheinfo', `160000,${git(r, 'rev-parse', 'HEAD')},sub`)
+        },
+        lane: l => git(l, 'update-index', '--cacheinfo', `160000,${git(l, 'commit-tree', '-m', 'lane', 'HEAD^{tree}')},sub`),
+        target: r => git(r, 'update-index', '--cacheinfo', `160000,${git(r, 'commit-tree', '-m', 'target', 'HEAD^{tree}')},sub`),
+        refused: { 'git 2.37': 'other' },
+      },
+      {
+        name: 'a file one side made a folder, the other side edited',
+        lane: l => {
+          rmSync(join(l, 'doc.txt'))
+          put(l, 'doc.txt/inside.txt', ten('inside'))
+        },
+        target: r => swap(join(r, 'doc.txt'), 'doc 1\n', 'target edit\n'),
+        refused: { 'git 2.37': 'other' },
+      },
+      { name: 'the same new path added on both sides', lane: l => put(l, 'new.txt', ten('lane')), target: r => put(r, 'new.txt', ten('target')) },
+      { name: 'a rename on both sides to different names', lane: l => git(l, 'mv', 'doc.txt', 'lane-doc.txt'), target: r => git(r, 'mv', 'doc.txt', 'target-doc.txt'), refused: { 'git 2.37': 'renamed' } },
+      { name: 'a rename that changes case alone, an edit on the other side, onto a target with no checkout', lane: l => git(l, 'mv', 'doc.txt', 'Doc.txt'), target: r => swap(join(r, 'doc.txt'), 'doc 1\n', 'target edit\n'), unchecked: true, refused: { 'git 2.37': 'renamed' } },
+    ]
+    const RECORDED: Record<string, string> = {
+      'a rename on the lane, an edit on the target': '45574cac8c1b3b6c3eaacae2938b9bd38578f974',
+      'a rename on the target, an edit on the lane': '4901fdc5d2d224b9e51dd88e8a1187c52ba7ffe3',
+      'a delete on the target, an edit on the lane': 'conflict',
+      'a mode change on the target, an edit on the lane': 'bb8e44c52bcc3da93af868f2249fdce338922368',
+      'an edit on the target, a mode change on the lane': 'bb8e44c52bcc3da93af868f2249fdce338922368',
+      'a binary file changed on both sides': 'conflict',
+      'a file moved out of a folder that still stands on the lane, a file added to that folder on the target': 'a8f76b4a23b09bb5a49e892147e8198d91d2f813',
+      'a folder renamed on the lane, a file added to it on the target': 'conflict',
+      'a -merge attribute, both sides edit other lines': 'conflict',
+      'a merge=union attribute, both sides edit line 1': 'a27b3886ea527f0b90947adc0c698b6a124ce22e',
+      'a criss-cross history with two merge bases': 'conflict',
+      'a content conflict on one line': 'conflict',
+      'a clean line merge': 'ffea922718d0f0559c5afe38d50ce0c7008343ff',
+      'a link changed on both sides': 'conflict',
+      'a submodule pointer changed on both sides': 'conflict',
+      'a file one side made a folder, the other side edited': 'conflict',
+      'the same new path added on both sides': 'conflict',
+      'a rename on both sides to different names': 'conflict',
+      'a rename that changes case alone, an edit on the other side, onto a target with no checkout': '9e0ab1787b8c7b865a1324b6b27a77fa64035f00',
+    }
+    const [major = 0, minor = 0] = (/(\d+)\.(\d+)/.exec(execFileSync(real, ['--version'], { encoding: 'utf8' }))?.slice(1) ?? []).map(Number)
+    const machineAtLeast = (wanted: number): boolean => major > 2 || (major === 2 && minor >= wanted)
+    const machine: 'git 2.39' | 'git 2.37' | null = machineAtLeast(43) ? null : machineAtLeast(38) ? 'git 2.39' : 'git 2.37'
+    const levels: Array<{ level: 'this git' | 'git 2.42' | 'git 2.39' | 'git 2.37'; refuses?: string; version?: string; crashes?: boolean }> = [
+      { level: 'this git' },
+      ...(machineAtLeast(38) ? [{ level: 'git 2.42' as const, refuses: '--no-such-option', version: '2.42.0', crashes: true }, { level: 'git 2.39' as const, refuses: '--merge-base=*', version: '2.39.5' }] : []),
+      { level: 'git 2.37', refuses: '--write-tree', version: '2.37.0' },
+    ]
+    const runs = levels.flatMap(({ level, refuses, version, crashes }) => cases.map(one => ({ level, refuses, version, crashes, one })))
+    await pool(runs, 4, async ({ level, refuses, version, crashes, one }, at) => {
+      const w = world(`as-git-${at}`, files)
+      if (one.base !== undefined) {
+        one.base(w.root)
+        git(w.root, 'commit', '-qm', 'base, more')
+      }
+      const lane = w.lane('l1')
+      one.both?.(w.root, lane)
+      one.lane?.(lane)
+      one.target?.(w.root)
+      for (const side of [lane, w.root]) if (git(side, 'status', '--porcelain') !== '' || git(side, 'diff', '--cached', '--name-only') !== '') {
+        git(side, 'add', '--all')
+        git(side, 'commit', '-qm', side === lane ? 'lane' : 'target')
+      }
+      if (one.unchecked === true) git(w.root, 'checkout', '-q', '--detach')
+      const before = git(w.root, 'rev-parse', 'working')
+      const tip = git(lane, 'rev-parse', 'HEAD')
+      const recorded = RECORDED[one.name] ?? 'conflict'
+      const wanted = reference(w.root, before, tip) ?? { lands: recorded !== 'conflict', tree: recorded, conflicted: ['as recorded on git 2.54'] }
+      if (level === 'this git') console.log(`  git's own answer to ${one.name}: ${wanted.lands ? `clean, tree ${wanted.tree}` : `conflict (${wanted.conflicted.join(' ')})`}${(wanted.lands ? wanted.tree : 'conflict') === recorded ? '' : `, where git 2.54 answered ${recorded}`}`)
+      const run = await childFold(lane, refuses === undefined || version === undefined ? {} : { PATH: `${shim(join(w.scratch, 'old-git'), refuses, version, crashes)}:${process.env.PATH ?? ''}` }, { verifyCmd: '' })
+      const found = run.stdout.indexOf('VERDICT ')
+      const v = found === -1 ? undefined : JSON.parse(run.stdout.slice(found + 8))
+      const now = git(w.root, 'rev-parse', 'working')
+      const refusal = level === 'this git' ? (machine === null ? undefined : one.refused?.[machine]) : one.refused?.[level === 'git 2.42' ? 'git 2.39' : level]
+      const ok = refusal !== undefined
+        ? v?.status === 'merge_blocked' && typeof v.next === 'string' && v.next.includes(SAID[refusal]) && now === before
+        : wanted.lands ? v?.status === 'landed' && git(w.root, 'rev-parse', 'working^{tree}') === wanted.tree : v !== undefined && v.status !== 'landed' && now === before
+      const expected = refusal !== undefined ? `is refused in words: it ${SAID[refusal]}` : wanted.lands ? 'lands the tree git writes' : 'lands nothing, where git reports a conflict'
+      check(`asGit: ${one.name}, on ${level}, ${expected}`, ok, `${v === undefined ? `no verdict: ${run.stderr.slice(-300)}` : foldVerdictLine(v)}; git: ${wanted.lands ? `clean, tree ${wanted.tree.slice(0, 10)}` : `conflict (${wanted.conflicted.join(' ')})`}; working ${now === before ? 'did not move' : `moved to tree ${git(w.root, 'rev-parse', 'working^{tree}').slice(0, 10)}`}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    })
+  },
+  async caseOnly() {
+    const verdictOf = (stdout: string) => {
+      const at = stdout.indexOf('VERDICT ')
+      return at === -1 ? undefined : JSON.parse(stdout.slice(at + 8))
+    }
+    const said = (run: { stdout: string; stderr: string }): string => {
+      const v = verdictOf(run.stdout)
+      return v === undefined ? `no verdict: ${run.stderr.slice(-300)}` : foldVerdictLine(v)
+    }
+    await Promise.all([
+      (async () => {
+        const w = world('case-only', { ...BASE, 'doc.txt': 'doc\n' })
+        const lane = w.lane('l1')
+        git(lane, 'mv', 'doc.txt', 'Doc.txt')
+        git(lane, 'commit', '-qm', 'the lane renames doc.txt by its case alone')
+        const run = await childFold(lane, {}, { verifyCmd: '' })
+        const v = verdictOf(run.stdout)
+        const names = readdirSync(w.root)
+        check('caseOnly: a lane that renames doc.txt to Doc.txt lands on a checked-out target, whose checkout then holds Doc.txt and is clean', v?.status === 'landed' && names.includes('Doc.txt') && !names.includes('doc.txt') && git(w.root, 'status', '--porcelain') === '' && git(w.root, 'ls-tree', '--name-only', 'working').split('\n').includes('Doc.txt'), `${said(run)}; the checkout holds ${names.filter(name => name.toLowerCase() === 'doc.txt').join(' ') || 'neither'}; status ${JSON.stringify(git(w.root, 'status', '--porcelain'))}`)
+        rmSync(w.scratch, { recursive: true, force: true })
+      })(),
+      (async () => {
+        const w = world('case-only-edited', { ...BASE, 'doc.txt': 'doc\n' })
+        const lane = w.lane('l1')
+        git(lane, 'mv', 'doc.txt', 'Doc.txt')
+        git(lane, 'commit', '-qm', 'the lane renames doc.txt by its case alone')
+        put(w.root, 'doc.txt', 'doc\nmine\n')
+        const before = git(w.root, 'rev-parse', 'working')
+        const run = await childFold(lane, {}, { verifyCmd: '' })
+        const v = verdictOf(run.stdout)
+        check('caseOnly: uncommitted work on doc.txt in the target\'s checkout still stops a fold that renames it to Doc.txt, naming doc.txt as the disk has it', v?.status === 'set_aside' && v.reason === 'target_overlap' && JSON.stringify(v.paths) === '["doc.txt"]' && git(w.root, 'rev-parse', 'working') === before && readFileSync(join(w.root, 'doc.txt'), 'utf8') === 'doc\nmine\n', said(run))
+        rmSync(w.scratch, { recursive: true, force: true })
+      })(),
+      (async () => {
+        const w = world('case-only-untracked', BASE)
+        const lane = w.lane('l1')
+        put(lane, 'notes.txt', 'the lane\n')
+        git(lane, 'add', 'notes.txt')
+        git(lane, 'commit', '-qm', 'the lane adds notes.txt')
+        put(w.root, 'NOTES.txt', 'mine\n')
+        const folds = existsSync(join(w.root, 'notes.txt'))
+        const before = git(w.root, 'rev-parse', 'working')
+        const run = await childFold(lane, {}, { verifyCmd: '' })
+        const v = verdictOf(run.stdout)
+        const kept = readFileSync(join(w.root, 'NOTES.txt'), 'utf8') === 'mine\n'
+        if (folds) check('caseOnly: on a disk that ignores case, an untracked NOTES.txt in the target\'s checkout stops a fold that adds notes.txt, naming NOTES.txt as the disk has it', v?.status === 'set_aside' && v.reason === 'target_overlap' && JSON.stringify(v.paths) === '["NOTES.txt"]' && git(w.root, 'rev-parse', 'working') === before && kept, said(run))
+        else check('caseOnly: on a disk that keeps case apart, an untracked NOTES.txt stands beside the notes.txt a fold lands', v?.status === 'landed' && kept && existsSync(join(w.root, 'notes.txt')), said(run))
+        rmSync(w.scratch, { recursive: true, force: true })
+      })(),
+    ])
+  },
+  async floor() {
+    const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+    const w = world('old-floor', BASE)
+    const bin = join(w.scratch, 'old-git')
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\nfor arg in "$@"; do\n  if [ "$arg" = --version ]; then echo "git version 2.25.1"; exit 0; fi\n  if [ "$arg" = --end-of-options ]; then echo "fatal: Needed a single revision" >&2; exit 128; fi\ndone\nexec ${shPath(real)} "$@"\n`, { mode: 0o755 })
+    const lane = w.lane('l1')
+    put(lane, 'app.txt', BASE['app.txt'].replace('a\n', 'the lane\n'))
+    const before = git(w.root, 'rev-parse', 'working')
+    const run = await childFold(lane, { PATH: `${bin}:${process.env.PATH ?? ''}` }, { verifyCmd: '' })
+    const at = run.stdout.indexOf('VERDICT ')
+    const v = at === -1 ? undefined : JSON.parse(run.stdout.slice(at + 8))
+    check('floor: on a git older than 2.30 the fold is refused at its start in one sentence that names both versions, and nothing moves', v?.status === 'set_aside' && v.next === 'The fold needs git 2.30 or later, and this machine has git 2.25.1: update git, then fold again.' && git(w.root, 'rev-parse', 'working') === before, v === undefined ? `no verdict: ${run.stderr.slice(-300)}` : foldVerdictLine(v))
+    rmSync(w.scratch, { recursive: true, force: true })
+  },
 }
 
 const WHERE: Record<string, string> = {
@@ -628,6 +849,9 @@ const WHERE: Record<string, string> = {
   removed: "removeEntry in src/crew/fold/git.ts removes only a path inside the root it is given, whatever path git reports",
   kept: "settleLaneWorktree in src/crew/fold/queue.ts moves the lane's branch to a reconciler's kept merge, with or without the lane's worktree",
   oldGit: "mergeTrees in src/crew/fold/git.ts awaits mergeByFile, the road a git older than 2.40 takes, before its finally removes the scratch index",
+  asGit: "mergeTrees and mergeTreeOf in src/crew/fold/git.ts take the tree from git's own merge-tree, with the base given by --merge-base or by commits made on the base's tree",
+  floor: "foldLane in src/crew/fold/queue.ts refuses at its start on a git older than FOLD_GIT_FLOOR in src/crew/fold/git.ts, the first that has rev-parse --end-of-options",
+  caseOnly: "standsInTheWay and overlapping in src/crew/fold/publish.ts read a path the fold adds as the disk spells it, so a case-only rename is not its own obstacle and an obstacle is named as it stands",
 }
 
 await runRows(scenarios, WHERE)

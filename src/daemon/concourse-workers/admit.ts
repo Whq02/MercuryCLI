@@ -201,7 +201,7 @@ export function makeConcourseAdmitHandler(
       return { ok: false, code: 'model-refused', error }
     }
     const modelKey = admission.entry.modelId
-    const carried = admission !== checked ? undefined : (retained ?? (vacated?.modelKey === modelKey ? vacated : undefined) ?? (req.modelSignOuts !== undefined ? { signOuts: req.modelSignOuts } : undefined))
+    const carried = admission !== checked || withdrawnFamily !== undefined ? undefined : (retained ?? (vacated?.modelKey === modelKey ? vacated : undefined) ?? (req.modelSignOuts !== undefined ? { signOuts: req.modelSignOuts } : undefined))
     const modelSignOuts = carried !== undefined ? carriedSignOuts(modelKey, carried.signOuts) : choiceSignOuts(modelKey)
     const modelDisplayName = admission.entry.displayName
     const keyless = admission.keyless === true

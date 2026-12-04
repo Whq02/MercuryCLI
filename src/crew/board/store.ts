@@ -11,9 +11,9 @@ import { createWakeState } from './wakeState.js'
 import { digest, normalize, validTeam, withoutParkedResult } from './store/shared.js'
 import type { Database, StoreContext } from './store/context.js'
 import { settle, complete, resumeAdmitted, claimWake, wakePacket, admitWake, holdWake } from './store/wakes.js'
-import { reserveEnrollment, cancelEnrollment, enroll, assignCaptain, assignTeam } from './store/enrollment.js'
+import { reserveEnrollment, cancelEnrollment, reservedName, enroll, assignCaptain, assignTeam } from './store/enrollment.js'
 import { post, postOwner } from './store/posting.js'
-import { read, leadPosts, leadPainted, markLeadPainted, boundary, presented } from './store/reading.js'
+import { read, leadPosts, leadPainted, markLeadPainted, boundary, presented, waiting } from './store/reading.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { renderCrewPayloads, storedCrewPayloads } from '../payloads/contracts.js'
 
@@ -292,6 +292,7 @@ export function open(path: string, sessionId: string, now: () => number = Date.n
     holdWake(p, claim, reason, problem) { return holdWake(ctx, p, claim, reason, problem) },
     reserveEnrollment(p, seat) { reserveEnrollment(ctx, p, seat) },
     cancelEnrollment(p, agent) { cancelEnrollment(ctx, p, agent) },
+    reservedName(agent) { return reservedName(ctx, agent) },
     enroll(p) { enroll(ctx, p) },
     member,
     seats() { return closed ? [] : seats() },
@@ -304,13 +305,10 @@ export function open(path: string, sessionId: string, now: () => number = Date.n
     leadPosts(since) { return leadPosts(ctx, since) },
     leadPainted() { return leadPainted(ctx) },
     markLeadPainted(seq) { markLeadPainted(ctx, seq) },
-    leadMention() {
-      return leadPending('ASC')
-    },
-    leadMentionNewest() {
-      return leadPending('DESC')
-    },
+    leadMention() { return leadPending('ASC') },
+    leadMentionNewest() { return leadPending('DESC') },
     boundary(p, seen) { return boundary(ctx, p, seen) },
+    waiting() { return closed ? new Map() : waiting(ctx) },
     presented(p, ids, requestId, packets = []) { presented(ctx, p, ids, requestId, packets) },
     view(before, thread, team) { return snapshot(before, thread, team) },
     subscribe(listener) {

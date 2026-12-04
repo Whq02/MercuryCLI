@@ -1,7 +1,7 @@
 import type { Base64ImageSource, ContentBlockParam, ImageBlockParam } from '../message-shapes/wire.js'
 import type { ToolUseContext } from '../../tools/kit/tool.js'
 import { getSessionId } from '../../boot/process-state/processState.js'
-import { replyGoesToParent } from '../tasks/local-agent/crewmateTask.js'
+import { replyGoesToParent, speakBoardMessageFrames } from '../tasks/local-agent/crewmateTask.js'
 import { takeAdvisorNotes } from '../../models/advisor/advisorRoads.js'
 import { advisorSeatRefusal } from '../../models/advisor/advisorSettings.js'
 import { getImagePasteIds, isValidImagePaste, type QueuedCommand } from 'src/screen/composer/input-core/textInput.js'
@@ -79,5 +79,6 @@ export function getSwarmAttachments(toolUseContext: ToolUseContext, messages: re
   if (!swarmRoad(agentId) || (turnEnd && agentId === undefined)) return []
   const packets = swarmBoundary(agentId, swarmEventIds(messages), turnEnd)
   if (agentId !== undefined && packets.some(packet => packet.lead)) replyGoesToParent(agentId, toolUseContext.getAppState, toolUseContext.setAppStateForTasks ?? toolUseContext.setAppState)
+  speakBoardMessageFrames(agentId, packets.flatMap(packet => packet.from), toolUseContext.getAppState().tasks ?? {})
   return packets.map(packet => ({ type: 'queued_command', prompt: packet.text, boardEventIds: packet.eventIds, origin: { kind: 'coordinator' }, isMeta: true }))
 }

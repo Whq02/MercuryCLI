@@ -66,7 +66,7 @@ const firstRecords = (all: Row[]): Row[] => {
 let board: ReturnType<typeof open> | undefined
 try {
   await host.initialize({ partial_rows: true })
-  await command('/swarm on', 'Crew chat rows shown for this session')
+  await command('/swarm on', 'Crew chat messages shown for this session')
   const beforeWait = raw.length
   await host.prompt('Wait for crew questions.')
   await until('the lead is idle', () => raw.includes('Lead is waiting.') && raw.slice(beforeWait).includes('"type":"outcome"'))

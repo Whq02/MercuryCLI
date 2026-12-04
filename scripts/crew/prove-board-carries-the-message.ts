@@ -55,7 +55,7 @@ tally.section('§1 a post of over 2,000 characters with a typed payload, written
     tally.check('a post to a name no seat holds is refused in one message that lists the seats', refused?.isError === true && refused.text.startsWith('no seat named nobody — the seats on this board are worker; a seat exists once Crewmate launches it'), `${answered(world, 'nobody-post')} — post in src/crew/board/store/posting.ts must name the seats a post can reach`)
     const first = bodiesOf(world, LEAD_MODEL).find(body => (body.tools?.length ?? 0) > 0)
     const manual = first?.tools?.find(tool => tool.name === 'CrewBoard')?.description ?? ''
-    tally.check('the tool tells its reader that plain output reaches no one and that a seat is named by its name or its id', manual.includes('Plain output reaches no one') && manual.includes('a seat by its name or its id'), `${manual.slice(0, 400)} — the prompt of ${TOOL}`)
+    tally.check('the tool tells its reader that plain output reaches no other seat and that a seat is named by its name or its id', manual.includes('Plain output reaches no other seat: your words reach a seat only as a post.') && manual.includes('a seat by its name or its id'), `${manual.slice(0, 400)} — the prompt of ${TOOL}`)
     await session.end()
   } catch (error) {
     tally.check('the whole-post leg ran', false, error instanceof Error ? error.message : String(error))
@@ -142,6 +142,44 @@ tally.section('§3 a post that names a seat while it writes its last answer is r
   } finally {
     release()
     record('turn-end-out.txt', session.stdout())
+    live?.close()
+    await session.terminate()
+    await closeWorld(world)
+  }
+}
+
+tally.section('§4 ResumeCrewmate to a running seat is one board post: nothing is resumed, and the seat reads it at its next tool boundary')
+{
+  const world = await makeWorld('board-carries-resume', [
+    lead({ kind: 'tool_use', name: 'Crewmate', id: 'launch-runner', input: { name: 'runner', description: 'Keep working', prompt: 'runner-child. Wait, then finish.', crewmate_type: 'mercury-crew', run_in_background: true, model: SEAT_MODEL } }),
+    lead({ kind: 'tool_use', name: 'ResumeCrewmate', id: 'resume-running', input: { to: 'runner', message: 'RESUME-WORD keep to the plan' } }),
+    lead({ kind: 'text', text: 'LEAD-RESUMED' }),
+    seat({ kind: 'tool_use', name: 'Bash', id: 'runner-wait', input: { command: 'sleep 3', description: 'Wait' } }),
+    seat({ kind: 'text', text: 'RUNNER-DONE' }),
+    ...idle(),
+  ])
+  const session = bootLead(world, ['--sovereign'], TOOLS)
+  let live: ReturnType<typeof open> | undefined
+  const RESUME = 'the running branch of call in src/tools/resume-crewmate/ResumeCrewmateTool.ts (swarmAsk in src/crew/board/seam.ts)'
+  try {
+    session.submit('resume-parent: launch the runner and send it a word.')
+    await session.waitFor('the resume never answered', () => toolResultOf(world, 'resume-running') !== null)
+    const answer = toolResultOf(world, 'resume-running')
+    tally.check('the answer says nothing was resumed and that the message was posted to the seat on the crew board', answer?.isError === false && answer.text.includes('is still running, so nothing was resumed: your message was posted to it on the crew board and it reads it at its next tool boundary.'), `${answered(world, 'resume-running')} — ${RESUME}`)
+    await session.waitFor('the runner never read the board', () => holding(world, SEAT_MODEL, 'RESUME-WORD') !== undefined, 40_000).catch(() => undefined)
+    const read = holding(world, SEAT_MODEL, 'RESUME-WORD')
+    tally.check('the seat reads it at its next tool boundary, as a board packet', said(read).includes('runner-wait') && said(read).includes('crew-board-event:'), `${said(read).slice(-300)} — ${RESUME}`)
+    await session.waitFor('the lead never heard the runner end', () => userTextsOf(world).some(text => text.includes('RUNNER-DONE')), 60_000).catch(() => undefined)
+    const path = findFiles(world.config, 'board.sqlite')[0]!
+    live = open(path, dirname(dirname(dirname(path))).split(/[\\/]/).at(-1)!)
+    const posts = live.view().events.filter(event => event.text.includes('RESUME-WORD'))
+    tally.check('the board holds the message once, as an ask from the lead that names that one seat', posts.length === 1 && posts[0]!.kind === 'ask' && posts[0]!.author.agentId === 'main' && posts[0]!.mentions.length === 1, `${posts.length} post(s): ${JSON.stringify(posts.map(event => ({ kind: event.kind, from: event.author.agentId, mentions: event.mentions })))} — ${RESUME}`)
+    tally.check('the seat ran once: no turn was started for it and no wake was dispatched', bodiesOf(world, SEAT_MODEL).length === 2 && live.view().peerTurns === 0, `${bodiesOf(world, SEAT_MODEL).length} seat requests, ${live.view().peerTurns} wake(s) — a message to a running seat must not resume it`)
+    await session.end()
+  } catch (error) {
+    tally.check('the resume leg ran', false, error instanceof Error ? error.message : String(error))
+  } finally {
+    record('resume-out.txt', session.stdout())
     live?.close()
     await session.terminate()
     await closeWorld(world)

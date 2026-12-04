@@ -15,7 +15,9 @@ const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
 const { getDefaultAppState } = await import('../../src/screen/app-state/AppStateStore.ts')
 const { getCommandQueue, resetCommandQueue } = await import('../../src/screen/composer/input-core/command-queue.ts')
-const { registerAsyncCrewmate, enqueueCrewmateNotification, queuePendingMessage, queueOperatorMessage, drainPendingMessages, completeCrewmateTask } = await import('../../src/engine/tasks/local-agent/crewmateTask.tsx')
+const { registerAsyncCrewmate, enqueueCrewmateNotification, queueOperatorMessage, completeCrewmateTask } = await import('../../src/engine/tasks/local-agent/crewmateTask.tsx')
+const seam = await import('../../src/crew/board/seam.ts')
+const { getSwarmAttachments } = await import('../../src/engine/attachments/queuedCommands.ts')
 const { createAssistantMessage } = await import('../../src/engine/message-shapes/factories.ts')
 const { runAsyncCrewmateLifecycle, deliverOperatorMessagesAfterStop } = await import('../../src/tools/crewmate/crewmateLifecycle.ts')
 const { applyTaskOffsetsAndEvictions } = await import('../../src/engine/task-framework/taskRegistry.ts')
@@ -61,27 +63,36 @@ for (const oldTarget of ['operator', 'parent'] as const) {
   tally.check(`${oldTarget}: each generation keeps its own recipient`, notes().length === 1 && notes()[0]!.includes(oldTarget === 'parent' ? 'OLD-ANSWER' : 'NEXT-ANSWER'), `${JSON.stringify(notes())}; ${NOTIFY}`)
 }
 
-for (const consumed of [false, true]) {
+const READ = 'getSwarmAttachments in src/engine/attachments/queuedCommands.ts turns a running seat\'s reply to its lead when the packet it reads holds a post of the lead\'s that names it (replyGoesToParent in src/engine/tasks/local-agent/crewmateTask.tsx; boundary in src/crew/board/store/reading.ts says whose post it was)'
+let posts = 0
+for (const scene of ['unread', 'read', 'a peer', 'the owner'] as const) {
   resetCommandQueue()
   const store = makeStore()
   const taskId = freshId()
+  const peer = freshId()
   const task = registerAsyncCrewmate({ agentId: taskId, description: 'mixed', prompt: 'owner chat', replyTarget: 'operator', setAppState: store.set })
-  queuePendingMessage(taskId, 'the lead adds a task', store.set)
-  if (consumed) drainPendingMessages(taskId, store.get, store.set)
+  seam.latchSwarmCrewmate(taskId, `seat-${taskId}`)
+  seam.latchSwarmCrewmate(peer, `peer-${peer}`)
+  const board = seam.swarmStore()!
+  if (scene === 'the owner') board.postOwner(seam.swarmPrincipal()!, { clientOpId: `owner-${++posts}`, channel: 'whisper', target: `seat-${taskId}`, text: 'the owner adds a word' })
+  else board.post(seam.swarmPrincipal(scene === 'a peer' ? peer : 'main')!, { clientOpId: `post-${++posts}`, kind: 'ask', text: 'one more task', mentions: [taskId] })
+  const context = { agentId: taskId, getAppState: store.get, setAppState: store.set, setAppStateForTasks: store.set } as never
+  const packets = scene === 'unread' ? [] : getSwarmAttachments(context, [])
   enqueueCrewmateNotification({ taskId, description: 'mixed', status: 'completed', finalMessage: 'LEAD-ALSO-OWED', setAppState: store.set, controller: task.abortController, replyTarget: 'operator' })
-  tally.check(consumed ? 'a lead message consumed during an owner turn earns the lead its notification' : 'a lead message still queued for another turn never leaks the owner answer', consumed ? notes().length === 1 && notes()[0]!.includes('LEAD-ALSO-OWED') : notes().length === 0, `${notes().length} task notification(s) queued; ${NOTIFY} (and queuePendingMessage / drainPendingMessages in the same file mark which lead messages are owed an answer)`)
+  const told = notes().length === 1 && notes()[0]!.includes('LEAD-ALSO-OWED')
+  const label = scene === 'unread' ? 'a post of the lead\'s that the seat has not read never leaks the owner answer' : scene === 'read' ? 'a post of the lead\'s read during an owner turn earns the lead its notification' : `a post of ${scene}'s read during an owner turn does not turn the answer to the lead`
+  tally.check(label, scene === 'read' ? told && packets.length === 1 : notes().length === 0 && (scene === 'unread' || packets.length === 1), `${notes().length} task notification(s) queued, ${packets.length} packet(s) read; ${NOTIFY}; ${READ}`)
 }
 
 const resumes: Array<{ replyTarget?: string; prompt: string }> = []
 const resumeModule = await import('../../src/tools/crewmate/resumeCrewmate.ts')
 mock.module('../../src/tools/crewmate/resumeCrewmate.ts', () => ({ ...resumeModule, resumeCrewmateBackground: async (args: { replyTarget?: string; prompt: string }) => { resumes.push(args); return {} } }))
-for (const kind of ['owner', 'lead', 'mixed', 'stop'] as const) {
+for (const kind of ['owner', 'stop'] as const) {
   resetCommandQueue()
   const store = makeStore()
   const taskId = freshId()
   const task = registerAsyncCrewmate({ agentId: taskId, description: kind, prompt: 'work', setAppState: store.set })
-  if (kind !== 'lead') queueOperatorMessage(taskId, 'OWNER-NEXT', store.set)
-  if (kind === 'lead' || kind === 'mixed') queuePendingMessage(taskId, 'LEAD-NEXT', store.set)
+  queueOperatorMessage(taskId, 'OWNER-NEXT', store.set)
   const context = { getAppState: store.get, setAppState: store.set, setAppStateForTasks: store.set, options: { tools: [] }, abortController: new AbortController(), messages: [] } as never
   if (kind === 'stop') {
     await deliverOperatorMessagesAfterStop(taskId, kind, context, store.set)
@@ -90,7 +101,7 @@ for (const kind of ['owner', 'lead', 'mixed', 'stop'] as const) {
     await runAsyncCrewmateLifecycle({ taskId, abortController: task.abortController!, makeStream: stream, metadata: { prompt: 'work', resolvedAgentModel: 'fixture', isBuiltInAgent: false, startTime: Date.now(), agentType: 'mercury-crew', isAsync: true }, description: kind, toolUseContext: context, rootSetAppState: store.set, agentIdForCleanup: taskId, getWorktreeResult: async () => ({}) })
   }
   const resumed = resumes.at(-1)
-  tally.check(`${kind}: queued follow-ups retain their audience and words at the resume boundary`, resumed?.replyTarget === (kind === 'lead' || kind === 'mixed' ? 'parent' : 'operator') && (kind === 'lead' || resumed.prompt.includes('OWNER-NEXT')) && ((kind !== 'lead' && kind !== 'mixed') || resumed.prompt.includes('LEAD-NEXT')), `${JSON.stringify(resumed)}; runAsyncAgentLifecycle and deliverOperatorMessagesAfterStop in src/tools/crewmate/crewmateLifecycle.ts must resume with the replyTarget and words of the queued follow-ups (queueOperatorMessage and queuePendingMessage in src/engine/tasks/local-agent/crewmateTask.tsx)`)
+  tally.check(`${kind}: the operator's queued follow-up keeps its audience and words at the resume boundary`, resumed?.replyTarget === 'operator' && resumed.prompt.includes('OWNER-NEXT'), `${JSON.stringify(resumed)}; runAsyncAgentLifecycle and deliverOperatorMessagesAfterStop in src/tools/crewmate/crewmateLifecycle.ts must resume with the replyTarget and words of the operator's queued follow-up (queueOperatorMessage in src/engine/tasks/local-agent/crewmateTask.tsx)`)
 }
 rmSync(home, { recursive: true, force: true })
 tally.finish()

@@ -25,7 +25,7 @@ const WAITING = 'Lead is waiting.'
 const WOKEN = 'WAKE-REPLY.'
 const NOTED = 'ALPHA-NOTED.'
 const FIRST = 'FIRST-REPLY.'
-const SWARM_ON = 'Crew chat rows shown for this session'
+const SWARM_ON = 'Crew chat messages shown for this session'
 const OWNER_LINE = 'hello crew'
 const TITLE = 'Landing name'
 const textRows = (grid: Grid): string[] => grid.map(row => row.map(cell => cell.c || ' ').join('').replace(/\s+$/, ''))

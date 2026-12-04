@@ -153,14 +153,15 @@ console.log('set to 1: Grep gains the mode and one sentence, and nothing else')
   check('in the MCP listing: the same three, and the output schema gains the field that carries the answer', set.mcp === JSON.stringify(expectedListing), `${set.mcp.slice(-300)} — the MCP listing of Grep (description, input schema, output schema) must change by exactly the ranked additions; see src/tools/grep/prompt.ts and the Grep schemas in src/tools/grep/GrepTool.ts`)
 }
 
-console.log('the standing corpus of 61 definitions: green unset, and with the switch set Grep is the only definition that moves')
+const corpusCount = (JSON.parse(readFileSync(CORPUS, 'utf8')) as { definitions: unknown[] }).definitions.length
+console.log(`the standing corpus of ${corpusCount} definitions: green unset, and with the switch set Grep is the only definition that moves`)
 {
   const corpusProof = join(ROOT, 'scripts', 'tool-economy', 'prove-definition-corpus-parity.ts')
   const off = child('corpus-off', corpusProof, [], undefined)
-  check('unset: the corpus proof passes, 61 definitions identical', off.status === 0 && off.out.includes('PASS CORPUS 61 definitions identical'), `${String(off.status)} ${off.out.slice(-200)} ${off.err.slice(-300)} — run scripts/tool-economy/prove-definition-corpus-parity.ts on its own to see which definition moved`)
+  check(`unset: the corpus proof passes, ${corpusCount} definitions identical`, off.status === 0 && off.out.includes(`PASS CORPUS ${corpusCount} definitions identical`), `${String(off.status)} ${off.out.slice(-200)} ${off.err.slice(-300)} — run scripts/tool-economy/prove-definition-corpus-parity.ts on its own to see which definition moved`)
   const on = child('corpus-on', corpusProof, [], '1')
   const moved = /^AssertionError: a definition moved since the recording at [0-9a-f]+ — re-record with --record and list the diff: ([^\n]*)$/m.exec(`${on.out}\n${on.err}`)
-  check('set: it fails naming Grep and no other tool, so the other 60 definitions are unchanged', on.status !== 0 && moved !== null && moved[1]!.trim() === 'Grep', `${String(on.status)} ${moved?.[1] ?? on.err.slice(-300)} — with ${SWITCH}=1 only Grep may differ from scripts/tool-economy/fixtures/definition-corpus.json; another tool definition read the switch`)
+  check(`set: it fails naming Grep and no other tool, so the other ${corpusCount - 1} definitions are unchanged`, on.status !== 0 && moved !== null && moved[1]!.trim() === 'Grep', `${String(on.status)} ${moved?.[1] ?? on.err.slice(-300)} — with ${SWITCH}=1 only Grep may differ from scripts/tool-economy/fixtures/definition-corpus.json; another tool definition read the switch`)
 }
 
 console.log('the switch is a registered opt-in, read once')

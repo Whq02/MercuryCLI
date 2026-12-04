@@ -36,7 +36,7 @@ function world(id: string) {
     const before = w.board.view().snapshot
     for (const address of [{ text: '@missing-a @missing-b launch the seats.' }, { text: 'Launch the seats.', to: ['missing-a', 'missing-b'] }, { text: 'Launch the seats.', mentions: ['missing-a', 'missing-b'] }]) {
       const refused = w.board.post(w.main, { clientOpId: 'missing-only', kind: 'ask', ...address })
-      check('only unknown addresses refuse with the launcher remedy', !refused.ok && refused.reason === 'no seat named missing-a, missing-b — a seat exists once Crewmate launches it')
+      check('only unknown addresses refuse in one sentence that lists the seats and gives the launcher remedy', !refused.ok && refused.reason === 'no seat named missing-a, missing-b — the seats on this board are Alpha, Beta; a seat exists once Crewmate launches it')
       check('a refused post adds no row or delivery', w.board.view().snapshot === before && w.board.boundary(w.beta, new Set()) === null)
     }
     const mixed = w.post(w.main, '@Beta @missing-a this has a recipient.')
@@ -147,7 +147,7 @@ const session = bootLead(live, [], ['CrewBoard'])
 let board: ReturnType<typeof open> | undefined
 try {
   session.submit('/swarm on')
-  await session.waitFor('swarm opens', () => session.stdout().includes('Crew chat rows shown for this session'))
+  await session.waitFor('swarm opens', () => session.stdout().includes('Crew chat messages shown for this session'))
   session.submit('Wait for crew questions.')
   await session.waitFor('the lead is idle', () => session.stdout().includes('Lead is waiting.'))
   const path = findFiles(live.config, 'board.sqlite')[0]!

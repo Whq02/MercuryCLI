@@ -1,3 +1,5 @@
+import { statSync } from 'node:fs'
+import { passedOver } from '../errors/passedOver.js'
 
 const MIN = { major: 24, minor: 20, patch: 0 } as const
 
@@ -93,10 +95,16 @@ export function isMissingCwd(reason: unknown): boolean {
 }
 
 export function cwdIsMissing(): boolean {
+  let cwd: string
   try {
-    process.cwd()
-    return false
+    cwd = process.cwd()
   } catch (error) {
     return isMissingCwd(error)
+  }
+  try {
+    return statSync(cwd, { throwIfNoEntry: false }) === undefined
+  } catch (error) {
+    passedOver(error)
+    return false
   }
 }
