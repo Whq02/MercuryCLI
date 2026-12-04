@@ -46,6 +46,8 @@ const { GEMINI_REQUEST_PINS } = await import('../../src/models/facts/pins/gemini
 const { STARTUP_MENU } = await import('../../src/platform/substrate/startupMenu.ts')
 const { getFlagSpec } = await import('../../src/platform/substrate/flagRegistry.ts')
 const tier = (await import('../../src/engine/system-prompt/promptTier.ts').catch(() => null)) as { promptTierOf?: (model: string) => string } | null
+const { settleDapAdapterProbes } = await import('../../src/integrations/debugger/client/adapters.ts')
+await settleDapAdapterProbes()
 
 const scratch = mkdtempSync(join(tmpdir(), 'prompt-tiers-cwd-'))
 const cwd = process.cwd()
