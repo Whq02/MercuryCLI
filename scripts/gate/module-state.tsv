@@ -1993,6 +1993,7 @@ src/models/hosts/helmcode.ts	host	process	module	load-time data; no local writer
 src/models/hosts/litellm.ts	host	process	module	load-time data; no local writer
 src/models/hosts/minimax-cn.ts	host	process	module	load-time data; no local writer
 src/models/hosts/minimax-code-cn.ts	host	process	module	load-time data; no local writer
+src/models/hosts/modal.ts	host	process	module	load-time data; no local writer
 src/models/hosts/modular.ts	host	process	module	load-time data; no local writer
 src/models/hosts/nanogpt.ts	host	process	module	load-time data; no local writer
 src/models/hosts/novita.ts	host	process	module	load-time data; no local writer
