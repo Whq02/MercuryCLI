@@ -203,7 +203,9 @@ const scenarios: Record<string, () => Promise<void>> = {
       git(w.root, 'mv', 'a.ts', 'b.ts')
       git(w.root, 'commit', '-qm', 'the target renames a.ts to b.ts')
       const v = await foldFinishedLane({ agentId: 'dddd4444', worktreePath: lane, completed: true, mergeBack: true, leases: ['a.ts'] })
-      check('leaseTurn: an edit the merge carries onto a path the target renamed out of the lane\'s leases is refused, naming that path', v?.status === 'set_aside' && v.reason === 'outside_leases' && JSON.stringify(v.paths) === '["b.ts"]' && git(w.root, 'show', 'working:b.ts') === TEN.trim(), JSON.stringify(v))
+      const [major = 0, minor = 0] = (/(\d+)\.(\d+)/.exec(git(w.root, '--version'))?.slice(1) ?? []).map(Number)
+      if (major > 2 || (major === 2 && minor >= 38)) check('leaseTurn: an edit the merge carries onto a path the target renamed out of the lane\'s leases is refused, naming that path', v?.status === 'set_aside' && v.reason === 'outside_leases' && JSON.stringify(v.paths) === '["b.ts"]' && git(w.root, 'show', 'working:b.ts') === TEN.trim(), JSON.stringify(v))
+      else check('leaseTurn: on a git older than 2.38 an edit onto a path the target renamed is refused in the rename sentence before the leases are asked, and nothing moves', v?.status === 'merge_blocked' && v.reason === 'conflicts' && typeof v.next === 'string' && v.next.startsWith('a.ts was renamed on one side and changed on the other, which the fold cannot merge on git ') && git(w.root, 'show', 'working:b.ts') === TEN.trim(), JSON.stringify(v))
       rmSync(w.scratch, { recursive: true, force: true })
     }
   },
