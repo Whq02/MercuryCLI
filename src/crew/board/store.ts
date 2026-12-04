@@ -308,7 +308,7 @@ export function open(path: string, sessionId: string, now: () => number = Date.n
     leadMention() { return leadPending('ASC') },
     leadMentionNewest() { return leadPending('DESC') },
     boundary(p, seen) { return boundary(ctx, p, seen) },
-    waiting(agent) { return closed ? 0 : waiting(ctx, agent) },
+    waiting() { return closed ? new Map() : waiting(ctx) },
     presented(p, ids, requestId, packets = []) { presented(ctx, p, ids, requestId, packets) },
     view(before, thread, team) { return snapshot(before, thread, team) },
     subscribe(listener) {

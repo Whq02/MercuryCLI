@@ -376,8 +376,8 @@ export function swarmPayloadNotice(byAgent: string, toAgents: readonly string[],
   }
 }
 
-export function swarmWaiting(agentId: string): number {
-  try { return swarmStore(false)?.waiting(agentId) ?? 0 } catch (error) { passedOver(error); return 0 }
+export function swarmWaiting(): ReadonlyMap<string, number> {
+  try { return swarmStore(false)?.waiting() ?? new Map() } catch (error) { passedOver(error); return new Map() }
 }
 
 export function swarmBoundary(agentId: string | undefined, seen: ReadonlySet<string>, turnEnd = false): { text: string; eventIds: string[]; lead: boolean; from: string[] }[] {

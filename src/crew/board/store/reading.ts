@@ -84,12 +84,21 @@ export function boundary(ctx: StoreContext, p: BoardPrincipal, seen: ReadonlySet
   })
 }
 
-export function waiting(ctx: StoreContext, agent: string): number {
-  const { db, seats, events } = ctx
-  const own = seats().find(seat => seat.agent === agent)
-  if (own === undefined) return 0
-  const pending = db.prepare("SELECT e.record, e.payloads FROM deliveries d JOIN events e ON e.id = d.event WHERE d.recipient = ? AND d.state = 'pending' AND NOT EXISTS (SELECT 1 FROM seen_events WHERE agent = d.recipient AND event = d.event)").all(agent)
-  return events(pending).filter(event => boardNamesSeat(event, own)).length
+export function waiting(ctx: StoreContext): Map<string, number> {
+  const { db, seats } = ctx
+  const counts = new Map<string, number>()
+  const pending = db.prepare("SELECT d.recipient, e.id, e.record FROM deliveries d JOIN events e ON e.id = d.event WHERE d.state = 'pending' AND d.mode LIKE 'mention-%' AND NOT EXISTS (SELECT 1 FROM seen_events WHERE agent = d.recipient AND event = d.event)").all()
+  if (pending.length === 0) return counts
+  const seated = new Map(seats().map(seat => [seat.agent, seat]))
+  const read = new Map<string, BoardEvent>()
+  for (const row of pending) {
+    const own = seated.get(String(row.recipient))
+    if (own === undefined) continue
+    const event = read.get(String(row.id)) ?? (JSON.parse(String(row.record)) as BoardEvent)
+    read.set(String(row.id), event)
+    if (boardNamesSeat(event, own)) counts.set(own.agent, (counts.get(own.agent) ?? 0) + 1)
+  }
+  return counts
 }
 
 export function presented(ctx: StoreContext, p: BoardPrincipal, ids: string[], requestId: string, packets: string[]): void {
