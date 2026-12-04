@@ -506,6 +506,7 @@ try {
 
 section('§8 the health row says which compiler answers')
 const HEALTH = 'src/platform/health/sections/runtime/lsp.ts'
+const WORDS = 'src/integrations/lsp/builtinServers.ts'
 const { lspCheck } = await import('../../src/platform/health/sections/runtime/lsp.ts')
 const harness = await import('../ast-tools/lib/harness.ts')
 async function healthIn(root: string): Promise<string> {
@@ -513,11 +514,45 @@ async function healthIn(root: string): Promise<string> {
   return (await lspCheck().run()).evidence
 }
 const ownHealth = await healthIn(tooled)
-check('in a workspace on its own TypeScript 7: typescript@6.x · diagnostics by the project\'s typescript@7.x', /typescript@6\.[^ ]+ · diagnostics by the project's typescript@7\.[^ ]+/.test(ownHealth), `${ownHealth}; typescriptEvidence in ${HEALTH} writes it from probeBuiltinTsServer().projectCompiler`)
+check('in a workspace on its own TypeScript 7: typescript@6.x · diagnostics by the project\'s typescript@7.x', /typescript@6\.[^ ]+ · diagnostics by the project's typescript@7\.[^ ]+/.test(ownHealth), `${ownHealth}; projectCompilerEvidence in ${WORDS} writes it from probeBuiltinTsServer().projectCompiler, and ${HEALTH} prints it`)
 const absentHealth = await healthIn(noExe)
-check(`where the project's executable is missing: the project's typescript@7.x has no executable for ${process.platform}-${process.arch}, so 6.x answers; run the project's install on this machine`, new RegExp(`the project's typescript@7\\.[^ ]+ has no executable for ${process.platform}-${process.arch}, so 6\\.[^ ]+ answers; run the project's install on this machine`).test(absentHealth), `${absentHealth}; typescriptEvidence in ${HEALTH}`)
+check(`where the project's executable is missing: the project's typescript@7.x has no executable for ${process.platform}-${process.arch}, so 6.x answers; run the project's install on this machine`, new RegExp(`the project's typescript@7\\.[^ ]+ has no executable for ${process.platform}-${process.arch}, so 6\\.[^ ]+ answers; run the project's install on this machine`).test(absentHealth), `${absentHealth}; projectCompilerEvidence in ${WORDS}`)
 const classicHealth = await healthIn(ws6)
 check('in a workspace on TypeScript 6 the row is the candidate\'s: typescript@6.x and no word of a project compiler', /typescript@6\./.test(classicHealth) && !/project's/.test(classicHealth), classicHealth)
+const { builtDist } = await import('../lib/builtProduct.ts')
+const { nodeBinPath } = await import('../lib/nodeBin.ts')
+const builtHealth = spawnSync(nodeBinPath(), [builtDist(), 'health', '--json'], { cwd: tooled, env: process.env, encoding: 'utf8', timeout: 120_000, windowsHide: true })
+const builtRow = ((): string => {
+  try {
+    const report = JSON.parse(builtHealth.stdout) as { sections?: Array<{ checks?: Array<{ id?: string; evidence?: string }> }> }
+    return report.sections?.flatMap(part => part.checks ?? []).find(row => row.id === 'lsp')?.evidence ?? ''
+  } catch {
+    return ''
+  }
+})()
+check('the built bundle prints that row with the packaged compiler\'s own version (mercury health --json in that workspace)', /typescript@6\.[^ ]+ · diagnostics by the project's typescript@7\.[^ ]+/.test(builtRow), `${builtRow || `rc ${String(builtHealth.status)} ${builtHealth.stderr.slice(-300)}`}; projectCompilerEvidence in ${WORDS} takes the version the probe holds, which the bundle reads from vendor.json`)
+
+section('§9 mercury://ide/typescript/project says which compiler answers, in the health row\'s own words')
+const ADAPTER = 'src/integrations/resources/adapters/ide.ts'
+const LEAD = 'mercury-ts lane available · '
+const TAIL = ' — diagnostics/definitions/references over .ts/.tsx/.js/.jsx via LspRead'
+const { resolveResource } = await import('../../src/integrations/resources/registry.ts')
+const { makeOwnerKey } = await import('../../src/engine/run-owner/ownerKey.ts')
+async function resourceIn(root: string): Promise<string> {
+  await harness.enterRoot(root)
+  const answer = await resolveResource('mercury://ide/typescript/project', { owner: makeOwnerKey({ workspace: root, sessionId: 'lsp-workspace-ts7', lane: 'main' }), cwd: root })
+  return answer.state === 'ok' ? answer.resource.summary : `not ok: ${answer.note}`
+}
+const evidenceOf = (summary: string): string => (summary.startsWith(LEAD) && summary.endsWith(TAIL) ? summary.slice(LEAD.length, summary.length - TAIL.length) : '\0')
+const classicVersion = (JSON.parse(readFileSync(path.join(CLASSIC_HOME, 'package.json'), 'utf8')) as { version: string }).version
+const ownResource = await resourceIn(tooled)
+check('in a workspace on its own TypeScript 7: typescript@6.x · diagnostics by the project\'s typescript@7.x, the words the health row prints', /typescript@6\.[^ ]+ · diagnostics by the project's typescript@7\.[^ ]+/.test(ownResource) && ownHealth.includes(evidenceOf(ownResource)), `${ownResource}; the summary in ${ADAPTER} takes projectCompilerEvidence from ${WORDS}, as ${HEALTH} does`)
+const absentResource = await resourceIn(noExe)
+check('where the project\'s executable is missing: the sentence the health row prints', /has no executable for/.test(absentResource) && absentHealth.includes(evidenceOf(absentResource)), `${absentResource}; the summary in ${ADAPTER} takes projectCompilerEvidence from ${WORDS}`)
+const classicResource = await resourceIn(ws6)
+check('in a workspace on TypeScript 6 it reads as on the candidate', classicResource === `${LEAD}typescript ${classicVersion} (project-local)${TAIL}`, classicResource)
+const bareResource = await resourceIn(bare)
+check('with no typescript in the workspace it reads as on the candidate', bareResource === `${LEAD}typescript ${classicVersion} (packaged)${TAIL}`, bareResource)
 
 cleanup(scratch)
 finish('prove-lsp-workspace-ts7')

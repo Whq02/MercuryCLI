@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { mercuryLspEnabled } from '../../../../integrations/lsp/mercuryLsp.js'
-import { mercuryLspServersInvalidNote, probeBuiltinTsServer } from '../../../../integrations/lsp/builtinServers.js'
+import { mercuryLspServersInvalidNote, probeBuiltinTsServer, projectCompilerEvidence } from '../../../../integrations/lsp/builtinServers.js'
 import { compileDbRemedy, mercuryLspCppEnabled, probeBuiltinClangd, probeCompileDb } from '../../../../integrations/lsp/clangdLane.js'
 import { probeGodotEditorReachable, probeGodotLane } from '../../../../integrations/lsp/godotLane.js'
 import { getInitializationStatus, getLspServerManager } from '../../../../integrations/lsp/serverManagerLifecycle.js'
@@ -20,12 +20,6 @@ function readTsVersion(tsPath: string): string | null {
   }
 }
 
-function typescriptEvidence(answers: string, project: { version: string; executable: boolean } | undefined): string {
-  if (!project) return `typescript@${answers}`
-  if (project.executable) return `typescript@${answers} · diagnostics by the project's typescript@${project.version}`
-  return `the project's typescript@${project.version} has no executable for ${process.platform}-${process.arch}, so ${answers} answers; run the project's install on this machine`
-}
-
 export function lspCheck(): CheckSpec {
   return {
     id: 'lsp',
@@ -39,7 +33,7 @@ export function lspCheck(): CheckSpec {
       }
       const probe = probeBuiltinTsServer()
       const tsEvidence = probe.typescriptPath
-        ? typescriptEvidence(readTsVersion(probe.typescriptPath) ?? '?', probe.projectCompiler)
+        ? (projectCompilerEvidence(probe) ?? `typescript@${readTsVersion(probe.typescriptPath) ?? '?'}`)
         : 'no workspace typescript'
       const laneSegments: string[] = []
       if (!mercuryLspCppEnabled()) {
