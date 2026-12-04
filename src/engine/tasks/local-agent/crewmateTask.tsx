@@ -335,13 +335,15 @@ export const CREWMATE_STOP_BY_OPERATOR = 'crew-stop'
 export const CREWMATE_INTERRUPT_BY_OPERATOR = 'operator-interrupt'
 export const CREWMATE_INTERRUPTED_STATUS_WORD = 'interrupted'
 export const CREWMATE_INTERRUPTED_WORDS = CREW_INTERRUPTED_BY_OPERATOR_WORDS
+export const CREWMATE_CUT_BY_LEAD = 'interrupted by the lead'
 export const CREWMATE_CUT_BY_LEAD_POST = "interrupted by the lead's urgent post"
+export const crewmateCutByLead = (signalReason: unknown): signalReason is string => signalReason === CREWMATE_CUT_BY_LEAD || signalReason === CREWMATE_CUT_BY_LEAD_POST
 const CREWMATE_INTERRUPTED_NOTE = 'the operator cut it off on purpose — not a fault, not a loop stop'
 
 export function crewmateStopReasonOf(signalReason: unknown): string | undefined {
   if (signalReason === CREWMATE_STOP_BY_OPERATOR) return 'stopped from the crew view'
   if (signalReason === CREWMATE_INTERRUPT_BY_OPERATOR) return CREWMATE_INTERRUPTED_WORDS
-  if (signalReason === CREWMATE_CUT_BY_LEAD_POST) return CREWMATE_CUT_BY_LEAD_POST
+  if (crewmateCutByLead(signalReason)) return signalReason
   return undefined
 }
 

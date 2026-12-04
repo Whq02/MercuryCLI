@@ -7,9 +7,9 @@ import type { Message } from '../../engine/message-shapes/message.js'
 import type { SetAppState } from '../../engine/tasks/taskBase.js'
 import {
   CREWMATE_BUDGET_RESUME_NOTE,
-  CREWMATE_CUT_BY_LEAD_POST,
   CREWMATE_RESUME_DOOR,
   CREWMATE_WINDOW_RESUME_NOTE,
+  crewmateCutByLead,
   crewmateStopReasonOf,
   crewmateStopStatusWordOf,
   appendMessageToCrewmate,
@@ -1060,7 +1060,7 @@ async function settleAbortedRun(
   closeOverloadEpisode(taskId)
   const worktreeResult = await getWorktreeResult()
   await flushSessionStorage()
-  if (abortController.signal.reason !== CREWMATE_CUT_BY_LEAD_POST) {
+  if (!crewmateCutByLead(abortController.signal.reason)) {
     const partialResult = extractPartialResult(accumulated)
     const usage = { totalTokens: getTokenCountFromTracker(tracker), toolUses: tracker.toolUseCount, durationMs: Date.now() - metadata.startTime }
     const envelopeBlock = await partialResultEnvelopeBlock({
