@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
-import { builtNativeManifest, builtNativePackDir } from '../lib/nativePackFixture.ts'
+import { builtNativeManifest, builtNativePackDir, nativePackNotExpected } from '../lib/nativePackFixture.ts'
 import { NATIVE_BINDINGS_COMMAND, NATIVE_BINDINGS_FILE, NATIVE_BINDINGS_SYSTEM, NATIVE_EXPORTS_FILE, nativeNamesDrift, type NativeExportNames } from '../vendor/nativeBindings.ts'
 import { nativeToolVersion } from '../vendor/nativeCargo.ts'
 import { NATIVE_BUILD_COMMAND, NATIVE_PACKS } from '../../src/platform/native/pack.ts'
@@ -32,8 +32,9 @@ check('a pack this build does not hold is not compared', moved.length === 0, mov
 console.log(`§2 the two generated files are what this build generates, by the generator's own check (${CHECK_COMMAND})`)
 const manifest = builtNativeManifest()
 if (manifest === null) {
-  if (nativeToolVersion('cargo') === null) {
-    console.log(`  [SKIP] no native pack stands at ${builtNativePackDir()} and this host has no cargo to build one: the generated files are compared with a build, so the rest proves nothing here`)
+  const excused = nativePackNotExpected(nativeToolVersion('cargo') !== null)
+  if (excused !== null) {
+    console.log(`  [SKIP] no native pack stands at ${builtNativePackDir()} and ${excused.because}: the generated files are compared with a build, so the rest proves nothing here`)
     finish()
   }
   check('a native pack stands in this checkout', false, `${builtNativePackDir()} holds no readable manifest`, `build it: ${NATIVE_BUILD_COMMAND}`)

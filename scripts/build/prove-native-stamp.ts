@@ -4,7 +4,7 @@ import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, re
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { builtDist } from '../lib/builtProduct.ts'
-import { builtNativeManifest, builtNativePackDir, copyBuiltBundle, keepLinkedScratch } from '../lib/nativePackFixture.ts'
+import { builtNativeManifest, builtNativePackDir, copyBuiltBundle, keepLinkedScratch, nativePackNotExpected } from '../lib/nativePackFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { scratchHome } from '../lib/runnerHost.ts'
@@ -25,8 +25,9 @@ function finish(): never {
 }
 
 const manifest = builtNativeManifest()
-if (manifest === null && spawnSync('cargo', ['--version'], { encoding: 'utf8' }).status !== 0) {
-  console.log(`  [SKIP] no native pack stands at ${builtNativePackDir()} and this host has no cargo to build one: the stamp is proved on built files, so this host proves nothing here; install a Rust toolchain (https://rustup.rs), then ${NATIVE_BUILD_COMMAND}`)
+const excused = manifest === null ? nativePackNotExpected(spawnSync('cargo', ['--version'], { encoding: 'utf8' }).status === 0) : null
+if (excused !== null) {
+  console.log(`  [SKIP] no native pack stands at ${builtNativePackDir()} and ${excused.because}: the stamp is proved on built files, so this host proves nothing here; ${excused.then}`)
   process.exit(0)
 }
 check('a native pack stands in this checkout', manifest !== null, `${builtNativePackDir()} holds no readable manifest`, `build it: ${NATIVE_BUILD_COMMAND}`)

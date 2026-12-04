@@ -19,6 +19,12 @@ export function builtNativeManifest(): NativeManifest | null {
   return readNativeManifest(builtNativePackDir())
 }
 
+export function nativePackNotExpected(cargo: boolean): { because: string; then: string } | null {
+  if (process.env.MERCURY_GATE_PREBUILT === '1') return { because: 'this run was handed a bundle built without one (MERCURY_GATE_PREBUILT=1)', then: `build the pack where the bundle is built: ${NATIVE_BUILD_COMMAND}` }
+  if (!cargo) return { because: 'this host has no cargo to build one', then: `install a Rust toolchain (https://rustup.rs), then ${NATIVE_BUILD_COMMAND}` }
+  return null
+}
+
 export function writeNativeManifest(dir: string, manifest: NativeManifest): void {
   const tree = nativePackTreeDigest(dir)
   writeFileSync(join(dir, NATIVE_MANIFEST_FILE), `${JSON.stringify({ ...manifest, fileCount: tree.fileCount, treeDigest: tree.treeDigest }, null, 2)}\n`)

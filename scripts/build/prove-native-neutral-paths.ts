@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { builtNativeManifest, builtNativePackDir } from '../lib/nativePackFixture.ts'
+import { builtNativeManifest, builtNativePackDir, nativePackNotExpected } from '../lib/nativePackFixture.ts'
 import { machinePathsIn, NATIVE_WORKSPACE_MANIFEST, nativeToolVersion, runInNativeWorkspace } from '../vendor/nativeCargo.ts'
 import { NATIVE_BUILD_COMMAND } from '../../src/platform/native/pack.ts'
 
@@ -38,8 +38,9 @@ console.log('§2 the built files name no folder of the machine that built them')
 const manifest = builtNativeManifest()
 const cargo = nativeToolVersion('cargo')
 if (manifest === null) {
-  if (cargo === null) {
-    console.log(`  [SKIP] no native pack stands at ${builtNativePackDir()} and this host has no cargo to build one: the row reads built files, so this host proves nothing here`)
+  const excused = nativePackNotExpected(cargo !== null)
+  if (excused !== null) {
+    console.log(`  [SKIP] no native pack stands at ${builtNativePackDir()} and ${excused.because}: the row reads built files, so this host proves nothing here`)
     finish()
   }
   check('a native pack stands in this checkout', false, `${builtNativePackDir()} holds no readable manifest`, `build it: ${NATIVE_BUILD_COMMAND}`)
