@@ -16,6 +16,7 @@ export const host: KeyHost = {
     { id: 'deepseek-ai/DeepSeek-V4-Pro-0813', contextWindow: 1048000, maxOutputTokens: 262000, images: false, efforts: ['low', 'high', 'max'] },
     { id: 'deepseek-ai/DeepSeek-V4.1-Flash-1017', contextWindow: 1048000, maxOutputTokens: 262000, images: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
   ],
+  needsReasoningBack: ['^reflection/beam'],
   liveList: true,
   skip: ['(bison|groundhog|mammoth|elephant|joey)-1'],
   note: 'allows 15 requests a minute until the account is verified',

@@ -12,6 +12,7 @@ export const host: KeyHost = {
     { id: 'deepseek-4-1-flash-1017', contextWindow: 1048576, images: true, efforts: ['low', 'high', 'max'] },
     { id: 'glm-5-4', contextWindow: 1048576, maxOutputTokens: 131072, images: true, efforts: ['high'] },
   ],
+  needsReasoningBack: ['.'],
   liveList: true,
   note: 'answers only models enabled for your project in the Verda Console',
   sources: [

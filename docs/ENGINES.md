@@ -792,7 +792,7 @@ withholds every variable in the table from the commands it runs.
 | CoralBricks | `compat/coralbricks` | `CORAL_API_KEY` or `CORALBRICKS_API_KEY` | [www.coralbricks.ai/api-keys](https://www.coralbricks.ai/api-keys) | runs nothing until credits are bought |
 | CoreWeave Serverless Inference | `compat/coreweave` | `COREWEAVE_API_KEY` | [forge.coreweave.com/settings](https://forge.coreweave.com/settings) | gives a free allowance, then runs nothing until pay-as-you-go is on |
 | DeepInfra | `compat/deepinfra` | `DEEPINFRA_API_KEY` | [deepinfra.com/dash/api_keys](https://deepinfra.com/dash/api_keys) |  |
-| GMI Cloud | `compat/gmi-cloud` | `GMI_API_KEY` | [console.gmicloud.ai/user-setting/api-keys](https://console.gmicloud.ai/user-setting/api-keys) | cuts a prompt longer than the window to fit instead of refusing it |
+| GMI Cloud | `compat/gmi-cloud` | `GMI_API_KEY` | [console.gmicloud.ai/user-setting/api-keys](https://console.gmicloud.ai/user-setting/api-keys) |  |
 | Helmcode | `compat/helmcode` | `HELMCODE_API_KEY` | [cloud.helmcode.com](https://cloud.helmcode.com) | needs a plan from €399 a month; its frontier models also need credit |
 | LiteLLM | `compat/litellm` | `LITELLM_API_KEY` | [docs.litellm.ai/docs/proxy/docker_quick_start](https://docs.litellm.ai/docs/proxy/docker_quick_start) | a gateway you run; Mercury's default address is `http://localhost:4000/v1` |
 | MiniMax (China) | `compat/minimax-cn` | `MINIMAX_CN_API_KEY` | [platform.minimax.cn/user-center/basic-information/interface-key](https://platform.minimax.cn/user-center/basic-information/interface-key) | takes a pay-as-you-go key from platform.minimax.cn, not an M Plan key |
