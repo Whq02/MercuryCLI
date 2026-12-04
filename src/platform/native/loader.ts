@@ -5,10 +5,11 @@ import { flagEnv } from '../substrate/flagRegistry.js'
 import type * as bindings from './bindings.js'
 import { cpuFloorRefusal, probeCpuFloor, resetCpuFloorForTest, type CpuFloorAnswer, type CpuFloorProbe } from './cpuFloor.js'
 import { NATIVE_EXPORTS } from './exports.js'
+import { nativeOpenScript, openNativeFile } from './open.js'
 import {
   checkNativePackDir,
-  NATIVE_BUILD_COMMAND,
   NATIVE_PACK_PATH,
+  nativeBuildCommandFor,
   nativeCheckoutRoot,
   nativeFileAbsentNote,
   nativePackDirFor,
@@ -114,9 +115,7 @@ function open(file: string): Opened {
   if (known !== undefined) return known
   let result: Opened
   try {
-    const module = { exports: {} as Record<string, unknown> }
-    process.dlopen(module, key)
-    result = { state: 'ok', exports: module.exports }
+    result = { state: 'ok', exports: openNativeFile(key) }
   } catch (error) {
     result = { state: 'failed', message: error instanceof Error ? error.message : String(error) }
   }
@@ -148,7 +147,12 @@ function loadRemedy(pack: NativePack, message: string): string {
   if (pack === 'voice' && process.platform === 'linux' && /libasound/.test(message)) {
     return "install ALSA's runtime library (libasound2 on Debian and Ubuntu, alsa-lib on Fedora and Arch)"
   }
-  return `rebuild it: ${NATIVE_BUILD_COMMAND}`
+  return `rebuild it: ${nativeBuildCommandFor(pack)}`
+}
+
+export function nativeExportsEverywhere(pack: NativePack): string[] {
+  const { darwin, linux, win32 } = NATIVE_EXPORTS
+  return darwin[pack].filter(name => (linux[pack] as readonly string[]).includes(name) && (win32[pack] as readonly string[]).includes(name))
 }
 
 function stampRefusal(pack: NativePack, resolved: Resolved, exports: Record<string, unknown>): string | null {
@@ -162,30 +166,34 @@ function stampRefusal(pack: NativePack, resolved: Resolved, exports: Record<stri
 function exportRefusal(pack: NativePack, resolved: Resolved, exports: Record<string, unknown>): string | null {
   const namespace = exports[pack]
   if (typeof namespace !== 'object' || namespace === null) {
-    return `the ${ADDON_WORDS[pack]} addon at ${resolved.file} holds no ${pack} namespace — rebuild it: ${NATIVE_BUILD_COMMAND}`
+    return `the ${ADDON_WORDS[pack]} addon at ${resolved.file} holds no ${pack} namespace — rebuild it: ${nativeBuildCommandFor(pack)}`
   }
-  const system = process.platform
-  const names: readonly string[] = system === 'darwin' || system === 'linux' || system === 'win32' ? NATIVE_EXPORTS[system][pack] : []
-  for (const name of names) {
+  for (const name of nativeExportsEverywhere(pack)) {
     if (typeof (namespace as Record<string, unknown>)[name] !== 'function') {
-      return `the ${ADDON_WORDS[pack]} addon at ${resolved.file} exports no ${name}() — rebuild it: ${NATIVE_BUILD_COMMAND}`
+      return `the ${ADDON_WORDS[pack]} addon at ${resolved.file} exports no ${name}() — rebuild it: ${nativeBuildCommandFor(pack)}`
     }
   }
   return null
 }
 
+function floorRefusal(pack: NativePack, resolved: Resolved): Unavailable | null {
+  if (pack !== 'embed' && pack !== 'whisper') return null
+  const floor = floorOf(pack, resolved)
+  if (floor.state === 'met') return null
+  return { state: 'unavailable', note: pack === 'embed' ? `${cpuFloorRefusal(floor)}; word match serves` : cpuFloorRefusal(floor) }
+}
+
 function loadResolved(pack: NativePack, resolved: { state: 'ok' } & Resolved): NativePackLoad<NativePack> {
-  if (pack === 'embed' || pack === 'whisper') {
-    const floor = floorOf(pack, resolved)
-    if (floor.state !== 'met') return { state: 'unavailable', note: pack === 'embed' ? `${cpuFloorRefusal(floor)}; word match serves` : cpuFloorRefusal(floor) }
-  }
+  const askedInHelper = resolved.packs.includes('whisper')
+  const before = askedInHelper ? floorRefusal(pack, resolved) : null
+  if (before !== null) return before
   const library = open(resolved.file)
   if (library.state === 'failed') {
     return { state: 'unavailable', note: `the ${ADDON_WORDS[pack]} addon at ${resolved.file} failed to load: ${library.message} — ${loadRemedy(pack, library.message)}` }
   }
   const refusal = stampRefusal(pack, resolved, library.exports) ?? exportRefusal(pack, resolved, library.exports)
   if (refusal !== null) return { state: 'unavailable', note: refusal }
-  return { ...resolved, addon: library.exports[pack] as NativeAddon<NativePack> }
+  return (askedInHelper ? null : floorRefusal(pack, resolved)) ?? { ...resolved, addon: library.exports[pack] as NativeAddon<NativePack> }
 }
 
 const loads = new Map<NativePack, NativePackLoad<NativePack>>()
@@ -200,11 +208,12 @@ export function loadNativePack<P extends NativePack>(pack: P): NativePackLoad<P>
   return load as NativePackLoad<P>
 }
 
-export function nativeChildOpen(pack: NativePack, fileExpression: string = 'process.argv[1]'): string {
-  return `(() => { const m = { exports: {} }; process.dlopen(m, ${fileExpression}); return m.exports.${pack} })()`
+export function nativeChildOpen(pack: NativePack): string {
+  return `${nativeOpenScript()}.${pack}`
 }
 
 export function resetNativeForTest(): void {
   loads.clear()
+  for (const [file, result] of opened) if (result.state === 'failed') opened.delete(file)
   resetCpuFloorForTest()
 }

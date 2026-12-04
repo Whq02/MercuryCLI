@@ -11,7 +11,7 @@ mkdirSync(HOME, { recursive: true })
 process.env.MERCURY_CONFIG_DIR = HOME
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.NODE_ENV = 'test'
-for (const key of ['MERCURY_VOICE_BACKEND', 'MERCURY_VOICE_FIXTURE_WAV', 'MERCURY_VOICE_PACK_DIR', 'MERCURY_VOICE_DEBUG_WAV_DIR', 'MERCURY_WHISPER_PACK_DIR', 'MERCURY_WHISPER_MODEL', 'MERCURY_HOME']) delete process.env[key]
+for (const key of ['MERCURY_VOICE_BACKEND', 'MERCURY_VOICE_FIXTURE_WAV', 'MERCURY_NATIVE_PACK_DIR', 'MERCURY_VOICE_DEBUG_WAV_DIR', 'MERCURY_WHISPER_MODEL', 'MERCURY_HOME']) delete process.env[key]
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.chdir(ROOT)
 
@@ -27,17 +27,26 @@ const finish = (note: string): never => {
   process.exit(failures > 0 ? 1 : 0)
 }
 
-const pack = await import('../../src/integrations/voice/whisperPack.js')
+const pack = await import('../../src/platform/native/pack.js')
+const loader = await import('../../src/platform/native/loader.js')
+const floors = await import('../../src/platform/native/cpuFloor.js')
+const { NATIVE_EXPORTS } = await import('../../src/platform/native/exports.js')
+const { nativePackOfOneFile } = await import('../lib/nativePackFixture.ts')
+const { nativeGpuFor } = await import('../vendor/nativeFiles.ts')
 const models = await import('../../src/integrations/voice/whisperModels.js')
-const voicePack = await import('../../src/integrations/voice-pack/voicePack.js')
 const transcribe = await import('../../src/integrations/voice/transcribe.js')
 const wav = await import('../../src/integrations/voice/wav.js')
 const capture = await import('../../src/integrations/voice/capture.js')
 const voiceSession = await import('../../src/integrations/voice/voiceSession.js')
 const speak = await import('../../src/commands/voice/voice.js')
 
-const PLATFORM = voicePack.voicePackPlatform()
-const PACK_DIR = pack.whisperPackDirFor(ROOT, PLATFORM)
+const PLATFORM = pack.nativePlatform()
+const PACK_DIR = pack.nativePackDirFor(ROOT, PLATFORM)
+const pin = (dir: string | null): void => {
+  if (dir === null) delete process.env[loader.NATIVE_PACK_DIR_FLAG]
+  else process.env[loader.NATIVE_PACK_DIR_FLAG] = dir
+  loader.resetNativeForTest()
+}
 const CACHE_DIR = join(ROOT, 'vendor', 'whisper-models')
 const BUN = process.execPath
 const tool = (name: string): string | null => {
@@ -157,9 +166,9 @@ console.log('\n[F] the CPU floor — the helper-process probe, the decision per 
   const fixtures = join(SCRATCH, 'floor-fixtures')
   mkdirSync(fixtures, { recursive: true })
   const meets = join(fixtures, 'meets.js')
-  writeFileSync(meets, "module.exports = { cpuFloor: () => ({ arch: 'x86_64', floor: 'AVX2, FMA and F16C', met: true, missing: [] }) }\n")
+  writeFileSync(meets, "module.exports = { whisper: { cpuFloor: () => ({ arch: 'x86_64', floor: 'AVX2, FMA and F16C', met: true, missing: [] }) } }\n")
   const answers = join(fixtures, 'answers.js')
-  writeFileSync(answers, "module.exports = { cpuFloor: () => ({ arch: 'x86_64', floor: 'AVX2, FMA and F16C', met: false, missing: ['avx2', 'fma'] }) }\n")
+  writeFileSync(answers, "module.exports = { whisper: { cpuFloor: () => ({ arch: 'x86_64', floor: 'AVX2, FMA and F16C', met: false, missing: ['avx2', 'fma'] }) } }\n")
   const faults = join(fixtures, 'faults.js')
   writeFileSync(faults, "if (process.platform === 'win32') process.exit(3221225501); else process.kill(process.pid, 'SIGILL')\n")
   const throws = join(fixtures, 'throws.js')
@@ -168,10 +177,10 @@ console.log('\n[F] the CPU floor — the helper-process probe, the decision per 
   writeFileSync(hangs, 'try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0) } catch { for (;;) {} }\n')
   const absent = join(fixtures, 'absent.js')
   const noFloor = join(fixtures, 'no-floor.js')
-  writeFileSync(noFloor, 'module.exports = {}\n')
+  writeFileSync(noFloor, 'module.exports = { whisper: {} }\n')
   const noRuntime = join(fixtures, 'no-such-runtime')
-  const floorProbeHint = 'probeCpuFloorByLoad in src/integrations/voice/whisperPack.ts runs the addon in a helper process and must answer met, unmet or unknown as the check says; got: '
-  const floorDecisionHint = 'probeCpuFloor in src/integrations/voice/whisperPack.ts must decide per platform and architecture as the check says; got: '
+  const floorProbeHint = 'probeCpuFloorByLoad in src/platform/native/cpuFloor.ts runs the addon in a helper process and must answer met, unmet or unknown as the check says; got: '
+  const floorDecisionHint = 'probeCpuFloor in src/platform/native/cpuFloor.ts must decide per platform and architecture as the check says; got: '
 
   const hosts: Array<[string, string | null]> = [
     ['this prover\'s runtime', BUN],
@@ -183,92 +192,97 @@ console.log('\n[F] the CPU floor — the helper-process probe, the decision per 
       continue
     }
     const helper = { exe }
-    let p = pack.probeCpuFloorByLoad(meets, helper)
+    let p = floors.probeCpuFloorByLoad(meets, 'whisper', helper)
     check(`${label}: an addon that answers met ⇒ met, read by the helper`, p.state === 'met' && p.via === 'helper', floorProbeHint + JSON.stringify(p))
-    p = pack.probeCpuFloorByLoad(answers, helper)
+    p = floors.probeCpuFloorByLoad(answers, 'whisper', helper)
     check(`${label}: an addon that answers unmet ⇒ unmet naming the missing sets, no fault`, p.state === 'unmet' && p.missing.join(',') === 'avx2,fma' && p.faulted === undefined, floorProbeHint + JSON.stringify(p))
     const t0 = Date.now()
-    p = pack.probeCpuFloorByLoad(faults, helper)
+    p = floors.probeCpuFloorByLoad(faults, 'whisper', helper)
     check(`${label}: an addon that faults at load ⇒ unmet, faulted — the fault stayed in the helper (this prover is still running)`, p.state === 'unmet' && p.faulted === true, floorProbeHint + JSON.stringify(p))
     console.log(`  · ${label}: the faulting helper answered in ${Date.now() - t0} ms`)
-    p = pack.probeCpuFloorByLoad(throws, helper)
+    p = floors.probeCpuFloorByLoad(throws, 'whisper', helper)
     check(`${label}: an addon that throws at load ⇒ unknown, the load's own words named`, p.state === 'unknown' && p.note.includes('could not load the addon') && p.note.includes('not an addon'), floorProbeHint + JSON.stringify(p))
-    p = pack.probeCpuFloorByLoad(absent, helper)
+    p = floors.probeCpuFloorByLoad(absent, 'whisper', helper)
     check(`${label}: an absent addon ⇒ unknown, the path named`, p.state === 'unknown' && p.note.includes('could not load the addon') && p.note.includes('absent.js'), floorProbeHint + JSON.stringify(p))
-    p = pack.probeCpuFloorByLoad(noFloor, helper)
+    p = floors.probeCpuFloorByLoad(noFloor, 'whisper', helper)
     check(`${label}: an addon without cpuFloor() ⇒ unknown, saying so`, p.state === 'unknown' && p.note.includes('exports no cpuFloor()'), floorProbeHint + JSON.stringify(p))
-    p = pack.probeCpuFloorByLoad(hangs, { exe, timeoutMs: 1_000 })
+    p = floors.probeCpuFloorByLoad(hangs, 'whisper', { exe, timeoutMs: 1_000 })
     check(`${label}: a helper that never answers ⇒ unknown at the bound, naming it`, p.state === 'unknown' && p.note.includes('gave no answer within 1s'), floorProbeHint + JSON.stringify(p))
   }
-  let p = pack.probeCpuFloorByLoad(meets, { exe: noRuntime })
+  let p = floors.probeCpuFloorByLoad(meets, 'whisper', { exe: noRuntime })
   check('a runtime that cannot start ⇒ unknown, named', p.state === 'unknown' && p.note.includes('could not start'), floorProbeHint + JSON.stringify(p))
-  check('the helper\'s bound is well under the 20 s the old probe could freeze the screen for', pack.CPU_FLOOR_HELPER_TIMEOUT_MS <= 10_000, 'lower CPU_FLOOR_HELPER_TIMEOUT_MS in src/integrations/voice/whisperPack.ts to 10000 or less; got ' + String(pack.CPU_FLOOR_HELPER_TIMEOUT_MS))
+  const ILLEGAL = 0xc000001d
+  const ends: Array<[string, { status: number | null; signal: string | null; stderr: string }, { platform: string; bun: boolean }, boolean]> = [
+    ['SIGILL on any parent', { status: null, signal: 'SIGILL', stderr: '' }, { platform: 'linux', bun: false }, true],
+    ['the whole Windows status from a Node parent', { status: ILLEGAL, signal: null, stderr: '' }, { platform: 'win32', bun: false }, true],
+    ['the same status read as a signed number', { status: ILLEGAL - 2 ** 32, signal: null, stderr: '' }, { platform: 'win32', bun: false }, true],
+    ['its low byte, 29, from a Bun parent on Windows', { status: 29, signal: null, stderr: '' }, { platform: 'win32', bun: true }, true],
+    ['an exit 29 from a Node parent on Windows', { status: 29, signal: null, stderr: '' }, { platform: 'win32', bun: false }, false],
+    ['an exit 29 from a Bun parent off Windows', { status: 29, signal: null, stderr: '' }, { platform: 'linux', bun: true }, false],
+    ['an ordinary exit 2', { status: 2, signal: null, stderr: '' }, { platform: 'win32', bun: true }, false],
+  ]
+  const misread = ends.filter(([, end, parent, faulted]) => floors.helperFaulted(end, parent) !== faulted).map(([label]) => label)
+  check('the helper\'s end is read as an illegal-instruction fault exactly where it is one, a Bun parent on Windows included', misread.length === 0, 'helperFaulted in src/platform/native/cpuFloor.ts misreads: ' + misread.join(' · '))
+  check('the helper\'s bound is well under the 20 s the old probe could freeze the screen for', floors.CPU_FLOOR_HELPER_TIMEOUT_MS <= 10_000, 'lower CPU_FLOOR_HELPER_TIMEOUT_MS in src/platform/native/cpuFloor.ts to 10000 or less; got ' + String(floors.CPU_FLOOR_HELPER_TIMEOUT_MS))
 
   const nowhere = { exe: noRuntime }
-  let d = pack.probeCpuFloor({ platform: 'win32', arch: 'x64', addonPath: answers })
+  let d = floors.probeCpuFloor({ platform: 'win32', arch: 'x64', file: answers, pack: 'whisper' })
   check('Windows x64: the helper is the probe — an unmet answer holds the road back, naming the sets', d.state === 'unmet' && d.via === 'helper' && d.missing.join(',') === 'avx2,fma', floorDecisionHint + JSON.stringify(d))
-  d = pack.probeCpuFloor({ platform: 'win32', arch: 'x64', addonPath: meets })
+  d = floors.probeCpuFloor({ platform: 'win32', arch: 'x64', file: meets, pack: 'whisper' })
   check('Windows x64: a met answer opens the road', d.state === 'met' && d.via === 'helper', floorDecisionHint + JSON.stringify(d))
-  d = pack.probeCpuFloor({ platform: 'win32', arch: 'x64', addonPath: faults })
+  d = floors.probeCpuFloor({ platform: 'win32', arch: 'x64', file: faults, pack: 'whisper' })
   check('Windows x64: a fault in the helper is unmet (faulted) — never a fault in Mercury', d.state === 'unmet' && d.faulted === true, floorDecisionHint + JSON.stringify(d))
-  d = pack.probeCpuFloor({ platform: 'win32', arch: 'x64', addonPath: hangs, helper: { timeoutMs: 1_000 } })
+  d = floors.probeCpuFloor({ platform: 'win32', arch: 'x64', file: hangs, pack: 'whisper', helper: { timeoutMs: 1_000 } })
   check('Windows x64: a helper that never answers leaves the floor unknown at the bound', d.state === 'unknown' && d.note.includes('gave no answer'), floorDecisionHint + JSON.stringify(d))
-  d = pack.probeCpuFloor({ platform: 'win32', arch: 'x64', addonPath: throws })
+  d = floors.probeCpuFloor({ platform: 'win32', arch: 'x64', file: throws, pack: 'whisper' })
   check('Windows x64: a helper that cannot answer leaves the floor unknown', d.state === 'unknown' && d.via === 'helper', floorDecisionHint + JSON.stringify(d))
-  d = pack.probeCpuFloor({ platform: 'win32', arch: 'x64', addonPath: null })
+  d = floors.probeCpuFloor({ platform: 'win32', arch: 'x64', file: null })
   check('Windows x64 with nothing to load: unknown, saying Windows keeps no list', d.state === 'unknown' && d.note.includes('Windows keeps no instruction-set list'), floorDecisionHint + JSON.stringify(d))
-  d = pack.probeCpuFloor({ platform: 'linux', arch: 'x64', addonPath: answers })
+  d = floors.probeCpuFloor({ platform: 'linux', arch: 'x64', file: answers, pack: 'whisper' })
   check('Linux x64 with no flag list: the helper is the probe (a host with /proc/cpuinfo reads the flags instead)', (d.via === 'helper' && d.state === 'unmet') || (existsSync('/proc/cpuinfo') && d.via === 'flags'), floorDecisionHint + JSON.stringify(d))
-  d = pack.probeCpuFloor({ platform: 'win32', arch: 'arm64', addonPath: answers, helper: nowhere })
+  d = floors.probeCpuFloor({ platform: 'win32', arch: 'arm64', file: answers, pack: 'whisper', helper: nowhere })
   check('Windows arm64: met by the architecture, no helper spawned', d.state === 'met' && d.via === 'architecture', floorDecisionHint + JSON.stringify(d))
-  d = pack.probeCpuFloor({ platform: 'darwin', arch: 'arm64', addonPath: answers, helper: nowhere })
+  d = floors.probeCpuFloor({ platform: 'darwin', arch: 'arm64', file: answers, pack: 'whisper', helper: nowhere })
   check('darwin arm64: met by the architecture, no helper spawned', d.state === 'met' && d.via === 'architecture', floorDecisionHint + JSON.stringify(d))
-  d = pack.probeCpuFloor({ platform: 'linux', arch: 'arm64', addonPath: faults, helper: nowhere })
+  d = floors.probeCpuFloor({ platform: 'linux', arch: 'arm64', file: faults, pack: 'whisper', helper: nowhere })
   check('Linux arm64: met by the architecture, no helper spawned', d.state === 'met' && d.via === 'architecture', floorDecisionHint + JSON.stringify(d))
 
-  const unread = pack.cpuFloorRefusal({ state: 'unknown', via: 'helper', note: 'fixture: nothing reported' }, 'x64')
+  const unread = floors.cpuFloorRefusal({ state: 'unknown', via: 'helper', note: 'fixture: nothing reported' }, 'x64')
   check('the refusal for an unread floor names the floor, the reason and that it could not be read', unread.includes('x86-64 with AVX2, FMA and F16C') && unread.includes('fixture: nothing reported') && unread.includes('could not be read'), unread)
-  const faulted = pack.cpuFloorRefusal({ state: 'unmet', via: 'helper', missing: [], faulted: true }, 'x64')
+  const faulted = floors.cpuFloorRefusal({ state: 'unmet', via: 'helper', missing: [], faulted: true }, 'x64')
   check('…for a fault, that loading it in a helper process faulted', faulted.includes('loading it in a helper process faulted') && faulted.includes('x86-64 with AVX2, FMA and F16C'), faulted)
-  check('…for a CPU below the floor, the missing sets (the words unchanged)', pack.cpuFloorRefusal({ state: 'unmet', via: 'flags', missing: ['avx2', 'fma'] }, 'x64') === 'this CPU lacks AVX2, FMA — the on-device transcriber needs x86-64 with AVX2, FMA and F16C')
-  check('the road words: the architecture, the flag list, the helper (the first read paid a moment)', pack.cpuFloorRoadWords({ state: 'met', via: 'architecture' }, 'arm64') === 'arm64 (NEON) — met by the architecture' && pack.cpuFloorRoadWords({ state: 'met', via: 'flags' }, 'x64').includes("operating system's flag list") && pack.cpuFloorRoadWords({ state: 'met', via: 'helper' }, 'x64').includes('helper process'))
+  check('…for a CPU below the floor, the missing sets (the words unchanged)', floors.cpuFloorRefusal({ state: 'unmet', via: 'flags', missing: ['avx2', 'fma'] }, 'x64') === 'this CPU lacks AVX2, FMA — the on-device transcriber needs x86-64 with AVX2, FMA and F16C')
+  check('the road words: the architecture, the flag list, the helper (the first read paid a moment), the library', floors.cpuFloorRoadWords({ state: 'met', via: 'architecture' }, 'arm64') === 'arm64 (NEON) — met by the architecture' && floors.cpuFloorRoadWords({ state: 'met', via: 'flags' }, 'x64').includes("operating system's flag list") && floors.cpuFloorRoadWords({ state: 'met', via: 'helper' }, 'x64').includes('helper process') && floors.cpuFloorRoadWords({ state: 'met', via: 'library' }, 'x64').includes('read from the CPU by the native library'))
 
-  const fake = join(SCRATCH, 'fake-pack')
-  mkdirSync(fake, { recursive: true })
-  writeFileSync(join(fake, pack.WHISPER_ADDON_FILE), 'not an addon')
-  const zeros = '0'.repeat(64)
-  writeFileSync(
-    join(fake, pack.WHISPER_PACK_MANIFEST_FILE),
-    JSON.stringify({ name: pack.WHISPER_PACK_NAME, version: '0.0.0', platform: PLATFORM, addon: pack.WHISPER_ADDON_FILE, addonSha256: zeros, sourceTreeDigest: zeros, cargo: '', engine: { name: 'whisper.cpp', version: '0.0.0' }, cpuFloor: pack.whisperCpuFloorWords(), gpu: 'none', crates: [], fileCount: 1, treeDigest: zeros }),
-  )
-  process.env.MERCURY_WHISPER_PACK_DIR = fake
-  pack.resetWhisperAddonForTest()
-  check('the synthesised pack resolves through the pin', pack.resolveWhisperPackDir().state === 'ok')
+  const junk = join(SCRATCH, 'not-an-addon.node')
+  writeFileSync(junk, 'not an addon')
+  const fake = nativePackOfOneFile(junk, ['whisper'], join(SCRATCH, 'fake-pack'))
+  pin(fake)
+  check('the synthesised pack resolves through the pin', loader.resolveNativePack('whisper').state === 'ok')
   const unknownProbe = { state: 'unknown' as const, via: 'helper' as const, note: 'fixture: nothing reported' }
-  pack.seedCpuFloorProbeForTest(unknownProbe)
-  let l = pack.loadWhisperAddon()
-  check('an unknown floor never reaches the require: unavailable with the reason, no other transcriber offered, the junk file never loaded', l.state === 'unavailable' && l.note.includes('could not be read') && l.note.includes(pack.whisperCpuFloorWords()) && l.note.includes('fixture: nothing reported') && !l.note.includes('failed to load') && !l.note.includes('cloud'), l.state === 'unavailable' ? l.note : 'ok')
+  floors.seedCpuFloorProbeForTest(unknownProbe)
+  let l = loader.loadNativePack('whisper')
+  check('an unknown floor never reaches the require: unavailable with the reason, no other transcriber offered, the junk file never loaded', l.state === 'unavailable' && l.note.includes('could not be read') && l.note.includes(floors.cpuFloorWords()) && l.note.includes('fixture: nothing reported') && !l.note.includes('failed to load') && !l.note.includes('cloud'), l.state === 'unavailable' ? l.note : 'ok')
   let r = transcribe.localTranscriberRead()
-  check('the on-device read says so in one row, the same sentence', r.state === 'absent' && r.reason === 'cpu' && r.short === 'on-device CPU check inconclusive' && r.note === pack.cpuFloorRefusal(unknownProbe), JSON.stringify(r))
+  check('the on-device read says so in one row, the same sentence', r.state === 'absent' && r.reason === 'cpu' && r.short === 'on-device CPU check inconclusive' && r.note === floors.cpuFloorRefusal(unknownProbe), JSON.stringify(r))
   const status = voiceSession.describeVoiceStatus()
   check('/voice says why', status.includes('on-device transcriber: the on-device transcriber is held back: fixture: nothing reported') && status.includes('could not be read'), status)
   const readiness = voiceSession.describeVoiceReadiness()
   check('the health row says why', readiness.detail.includes('fixture: nothing reported') && readiness.detail.includes('could not be read'), readiness.detail)
   const door = await speak.call('on', {} as never)
   check('/voice on refuses: nothing to download while the on-device transcriber cannot run here', door.type === 'text' && door.value.includes('could not be read') && door.value.startsWith('/voice on:') && !voiceSession.voiceInputEnabled(), door.type === 'text' ? door.value : door.type)
-  pack.resetWhisperAddonForTest()
-  pack.seedCpuFloorProbeForTest({ state: 'unmet', via: 'helper', missing: [], faulted: true })
-  l = pack.loadWhisperAddon()
+  loader.resetNativeForTest()
+  floors.seedCpuFloorProbeForTest({ state: 'unmet', via: 'helper', missing: [], faulted: true })
+  l = loader.loadNativePack('whisper')
   check('a fault in the helper: unavailable naming the fault, the junk file never loaded', l.state === 'unavailable' && l.note.includes('loading it in a helper process faulted') && !l.note.includes('failed to load'), l.state === 'unavailable' ? l.note : 'ok')
   r = transcribe.localTranscriberRead()
   check('…and the on-device read is CPU below the on-device floor', r.state === 'absent' && r.reason === 'cpu' && r.short === 'CPU below the on-device floor', JSON.stringify(r))
-  pack.resetWhisperAddonForTest()
-  pack.seedCpuFloorProbeForTest({ state: 'met', via: 'flags' })
-  l = pack.loadWhisperAddon()
+  loader.resetNativeForTest()
+  floors.seedCpuFloorProbeForTest({ state: 'met', via: 'flags' })
+  l = loader.loadNativePack('whisper')
   check('only met reaches the require: the junk file fails to load, with the rebuild remedy', l.state === 'unavailable' && l.note.includes('failed to load') && l.note.includes('build-native.ts --pack whisper'), l.state === 'unavailable' ? l.note : 'ok')
-  pack.resetWhisperAddonForTest()
-  delete process.env.MERCURY_WHISPER_PACK_DIR
-  check('the seed is lifted with the reset', pack.resolveWhisperPackDir().state !== 'ok' || pack.probeCpuFloor({ platform: 'win32', arch: 'x64', addonPath: meets }).via === 'helper')
+  pin(null)
+  check('the seed is lifted with the reset', floors.probeCpuFloor({ platform: 'win32', arch: 'x64', file: meets, pack: 'whisper' }).via === 'helper')
 }
 
 console.log('\n[1] the vendor build')
@@ -277,15 +291,16 @@ const buildOut = `${build.stdout ?? ''}\n${build.stderr ?? ''}`
 
 if (cargo === null || cmake === null) {
   const missing = cargo === null ? 'rustup' : 'cmake'
-  check(`no ${cargo === null ? 'cargo' : 'cmake'} ⇒ the build skips LOUDLY: exit 0, the remedy (${missing}) and the degraded arm named`, build.status === 0 && /SKIPPED/.test(buildOut) && buildOut.includes(missing) && buildOut.includes('degraded: on-device-transcriber'), buildOut.slice(-400))
-  const resolved = pack.resolveWhisperPackDir()
+  const resolved = loader.resolveNativePack('whisper')
   if (resolved.state === 'ok') {
-    warn(`a pack is present at ${resolved.dir} from an earlier build — the absence legs are skipped`)
+    warn(`the transcriber's file is present at ${resolved.dir} from an earlier build — the skip and absence legs do not apply`)
+    check(`no ${cargo === null ? 'cargo' : 'cmake'} and a transcriber built earlier ⇒ the build leaves it and exits 0`, build.status === 0 && buildOut.includes('already valid') && !buildOut.includes('degraded: on-device-transcriber'), buildOut.slice(-400))
   } else {
+    check(`no ${cargo === null ? 'cargo' : 'cmake'} ⇒ the build skips LOUDLY: exit 0, the remedy (${missing}) and the degraded arm named`, build.status === 0 && /SKIPPED/.test(buildOut) && buildOut.includes(missing) && buildOut.includes('degraded: on-device-transcriber'), buildOut.slice(-400))
     check('no pack ⇒ the pack owner answers unavailable, naming the platform', resolved.note.includes(PLATFORM), resolved.note)
     const local = transcribe.localTranscriberRead()
-    check('…and the transcriber\'s on-device read says absent with the remedy that fits a checkout', local.state === 'absent' && local.reason === 'pack' && local.note === pack.whisperPackAbsentNote() && local.note.includes('build-native.ts --pack whisper') && local.short === 'no on-device pack (bun run setup)', JSON.stringify(local))
-    check('a release install\'s words never name the checkout\'s build', pack.whisperPackAbsentNote(null).includes('this build carries no on-device transcriber for') && !pack.whisperPackAbsentNote(null).includes('bun run'))
+    check('…and the transcriber\'s on-device read says absent with the remedy that fits a checkout', local.state === 'absent' && local.reason === 'pack' && local.note === transcribe.whisperPackAbsentNote() && local.note.includes('build-native.ts --pack whisper') && local.short === 'no on-device pack (bun run setup)', JSON.stringify(local))
+    check('a release install\'s words never name the checkout\'s build', transcribe.whisperPackAbsentNote(null).includes('this build carries no on-device transcriber for') && !transcribe.whisperPackAbsentNote(null).includes('bun run'))
   }
   finish(`no ${cargo === null ? 'cargo' : 'cmake'} — the loud skip`)
 }
@@ -299,32 +314,36 @@ check('the vendor build ends green (a valid pack is installed or already valid)'
 console.log('\n[2] the pack on disk')
 const checkRun = spawnSync(BUN, ['run', 'scripts/vendor/build-native.ts', '--pack', 'whisper', '--check'], { cwd: ROOT, encoding: 'utf8', env: process.env, timeout: 120_000 })
 check('--check certifies the pack without cargo (exit 0, OK, the engine named)', checkRun.status === 0 && /--check: OK/.test(checkRun.stdout ?? '') && /whisper\.cpp \d/.test(checkRun.stdout ?? ''), `${checkRun.status}: ${(checkRun.stdout ?? '') + (checkRun.stderr ?? '')}`.slice(0, 300))
-const manifest = pack.readWhisperPackManifest(PACK_DIR)
-check('the manifest is whole: name · version · platform · addon sha256 · source-tree digest · engine · CPU floor · GPU road · tree digest', manifest !== null && manifest.name === pack.WHISPER_PACK_NAME && manifest.platform === PLATFORM && manifest.addon === pack.WHISPER_ADDON_FILE && manifest.engine.name === 'whisper.cpp' && /^\d+\.\d+\.\d+$/.test(manifest.engine.version) && manifest.cpuFloor === pack.whisperCpuFloorWords() && manifest.gpu === pack.whisperGpuFor(process.platform, process.arch) && manifest.crates.length > 0, JSON.stringify(manifest)?.slice(0, 300))
-const onDisk = pack.checkWhisperPackDir(PACK_DIR, { digest: true })
-check('the addon bytes match the manifest digest', onDisk.state === 'ok', onDisk.state === 'ok' ? '' : onDisk.note)
-check('the manifest records the Rust sources the addon was built from', manifest !== null && manifest.sourceTreeDigest === pack.whisperSourceTreeDigest(join(ROOT, 'native', 'whisper')))
+const manifest = pack.readNativeManifest(PACK_DIR)
+const whisperFile = manifest?.files.find(file => file.packs.includes('whisper'))
+const record = manifest?.packs.whisper
+const engineVersion = record?.engine?.version ?? ''
+check('the manifest is whole: name · platform · the transcriber\'s file and version · source-tree digest · engine · CPU floor · GPU road · tree digest', manifest !== null && manifest.name === pack.NATIVE_PACK_NAME && manifest.platform === PLATFORM && whisperFile !== undefined && whisperFile.packs.join() === 'whisper' && record !== undefined && record.engine?.name === 'whisper.cpp' && /^\d+\.\d+\.\d+$/.test(engineVersion) && record.cpuFloor === floors.cpuFloorWords() && record.gpu === nativeGpuFor('whisper', process.platform, process.arch) && manifest.crates.length > 0, JSON.stringify(record)?.slice(0, 300))
+const onDisk = pack.checkNativePackDir(PACK_DIR, { digest: true })
+check('every file\'s bytes match the manifest digest', onDisk.state === 'ok', onDisk.state === 'ok' ? '' : onDisk.note)
+check('the manifest records the Rust sources the addon was built from', manifest !== null && manifest.sourceTreeDigest === pack.nativeSourceTreeDigest(join(ROOT, pack.NATIVE_WORKSPACE_PATH)))
 const licenses = existsSync(join(PACK_DIR, 'licenses')) ? readdirSync(join(PACK_DIR, 'licenses')) : []
-check('the licence records ride beside the addon: whisper-rs, whisper-rs-sys, napi and whisper.cpp itself', licenses.some(l => l.startsWith('whisper-rs-0')) && licenses.some(l => l.startsWith('whisper-rs-sys-')) && licenses.some(l => l.startsWith('napi-')) && manifest !== null && existsSync(join(PACK_DIR, 'licenses', `whisper.cpp-${manifest.engine.version}`, 'LICENSE')), licenses.join(','))
-check('whisper.cpp\'s LICENSE is the MIT text of the ggml authors', manifest !== null && /MIT License/.test(readFileSync(join(PACK_DIR, 'licenses', `whisper.cpp-${manifest.engine.version}`, 'LICENSE'), 'utf8')) && /ggml authors/.test(readFileSync(join(PACK_DIR, 'licenses', `whisper.cpp-${manifest.engine.version}`, 'LICENSE'), 'utf8')))
-const notices = existsSync(join(PACK_DIR, 'NOTICES.json')) ? (JSON.parse(readFileSync(join(PACK_DIR, 'NOTICES.json'), 'utf8')) as { crates?: Array<{ name: string; license: string }>; engine?: { name: string; version: string; license: string } }) : null
-check('NOTICES.json inventories every crate with its licence and the engine', notices !== null && (notices.crates ?? []).length === (manifest?.crates.length ?? -1) && (notices.crates ?? []).some(c => c.name === 'whisper-rs' && /Unlicense/.test(c.license)) && notices.engine?.name === 'whisper.cpp' && notices.engine.license === 'MIT', JSON.stringify(notices?.engine))
-check('a pack of another platform reads as a mismatch, never ok', pack.checkWhisperPackDir(PACK_DIR, { platform: 'fixture-os-fixture-arch' }).state === 'mismatch')
+check('the licence records ride beside the addon: whisper-rs, whisper-rs-sys, napi and whisper.cpp itself', licenses.some(l => l.startsWith('whisper-rs-0')) && licenses.some(l => l.startsWith('whisper-rs-sys-')) && licenses.some(l => l.startsWith('napi-')) && manifest !== null && existsSync(join(PACK_DIR, 'licenses', `whisper.cpp-${engineVersion}`, 'LICENSE')), licenses.join(','))
+check('whisper.cpp\'s LICENSE is the MIT text of the ggml authors', manifest !== null && /MIT License/.test(readFileSync(join(PACK_DIR, 'licenses', `whisper.cpp-${engineVersion}`, 'LICENSE'), 'utf8')) && /ggml authors/.test(readFileSync(join(PACK_DIR, 'licenses', `whisper.cpp-${engineVersion}`, 'LICENSE'), 'utf8')))
+const notices = existsSync(join(PACK_DIR, 'NOTICES.json')) ? (JSON.parse(readFileSync(join(PACK_DIR, 'NOTICES.json'), 'utf8')) as { crates?: Array<{ name: string; license: string }>; engines?: Array<{ name: string; version: string; license: string }> }) : null
+const engineNotice = notices?.engines?.find(engine => engine.name === 'whisper.cpp')
+check('NOTICES.json inventories every crate with its licence and the engine', notices !== null && (notices.crates ?? []).length === (manifest?.crates.length ?? -1) && (notices.crates ?? []).some(c => c.name === 'whisper-rs' && /Unlicense/.test(c.license)) && engineNotice?.version === engineVersion && engineNotice.license === 'MIT', JSON.stringify(notices?.engines))
+check('a pack of another platform reads as a mismatch, never ok', pack.checkNativePackDir(PACK_DIR, { platform: 'fixture-os-fixture-arch' }).state === 'mismatch')
 
 console.log('\n[3] the addon loads and answers')
-const load = pack.loadWhisperAddon()
-check('the pack owner resolves the checkout pack and loads the addon', load.state === 'ok' && load.source === 'workspace', load.state === 'ok' ? load.dir : load.note)
+const load = loader.loadNativePack('whisper')
+check('the loader resolves the checkout pack and loads the addon', load.state === 'ok' && load.source === 'workspace', load.state === 'ok' ? load.dir : load.note)
 if (load.state === 'ok') {
-  check('packVersion() is the manifest version', load.addon.packVersion() === load.manifest.version, `${load.addon.packVersion()} vs ${load.manifest.version}`)
-  check('engineVersion() is the manifest\'s whisper.cpp version', load.addon.engineVersion() === load.manifest.engine.version, `${load.addon.engineVersion()} vs ${load.manifest.engine.version}`)
+  check('packVersion() is the manifest version', load.addon.packVersion() === load.record.version, `${load.addon.packVersion()} vs ${load.record.version}`)
+  check('engineVersion() is the manifest\'s whisper.cpp version', load.addon.engineVersion() === load.record.engine?.version, `${load.addon.engineVersion()} vs ${String(load.record.engine?.version)}`)
   const info = load.addon.systemInfo()
   check('systemInfo() answers ggml\'s feature line', typeof info === 'string' && /CPU|NEON|AVX/.test(info), info.slice(0, 120))
   const floor = load.addon.cpuFloor()
-  const realAddon = join(load.dir, load.manifest.addon)
-  const probe = pack.probeCpuFloor({ addonPath: realAddon })
+  const realAddon = load.file
+  const probe = loader.nativeCpuFloor('whisper')
   check('cpuFloor() answers the floor and whether this CPU has it; the JS probe agrees (met is the only road to this load)', typeof floor.floor === 'string' && Array.isArray(floor.missing) && probe.state === 'met' && floor.met, `${JSON.stringify(floor)} · ${JSON.stringify(probe)}`)
   const t0 = Date.now()
-  const byLoad = pack.probeCpuFloorByLoad(realAddon)
+  const byLoad = floors.probeCpuFloorByLoad(realAddon, 'whisper')
   const helperMs = Date.now() - t0
   check('the helper on the real addon agrees with the in-process cpuFloor()', byLoad.state === (floor.met ? 'met' : 'unmet') && byLoad.via === 'helper', JSON.stringify(byLoad))
   console.log(`  · engine ${load.addon.engineVersion()} · floor ${floor.floor} (${floor.met ? 'met' : 'unmet'}) · probe ${probe.state} by ${probe.via} · helper ${byLoad.state} in ${helperMs} ms · ${info.trim()}`)
@@ -335,14 +354,12 @@ if (load.state === 'ok') {
 
   const empty = join(SCRATCH, 'no-pack')
   mkdirSync(empty, { recursive: true })
-  process.env.MERCURY_WHISPER_PACK_DIR = empty
-  pack.resetWhisperAddonForTest()
-  const pinned = pack.resolveWhisperPackDir()
-  check('a pack pin at an empty directory names itself, no silent fallback', pinned.state === 'unavailable' && pinned.note.startsWith('MERCURY_WHISPER_PACK_DIR is unusable ('), pinned.state === 'unavailable' ? pinned.note : 'ok')
+  pin(empty)
+  const pinned = loader.resolveNativePack('whisper')
+  check('a pack pin at an empty directory names itself, no silent fallback', pinned.state === 'unavailable' && pinned.note.startsWith(`${loader.NATIVE_PACK_DIR_FLAG} is unusable (`), pinned.state === 'unavailable' ? pinned.note : 'ok')
   const pinnedRead = transcribe.localTranscriberRead()
   check('…and the on-device read says so in one row', pinnedRead.state === 'absent' && pinnedRead.reason === 'pin' && pinnedRead.short === 'on-device pack pin broken', JSON.stringify(pinnedRead))
-  delete process.env.MERCURY_WHISPER_PACK_DIR
-  pack.resetWhisperAddonForTest()
+  pin(null)
 
   console.log('\n[4] a decode — a tone answers a string, the speech fixture answers its words')
   const tiny = models.whisperModelByName('tiny.en-q5_1')
@@ -410,14 +427,14 @@ if (load.state === 'ok') {
   }
 
   console.log('\n[5] the addon loads on the vendored Node and a PATH Node alike (Node-API is ABI-stable)')
-  const loader = [
-    'const a = require(process.argv[1])',
-    `const fns = ${JSON.stringify(pack.WHISPER_ADDON_EXPORTS)}`,
+  const childScript = [
+    `const a = ${loader.nativeChildOpen('whisper')}`,
+    `const fns = ${JSON.stringify(NATIVE_EXPORTS.darwin.whisper)}`,
     "const missing = fns.filter(f => typeof a[f] !== 'function')",
     "if (missing.length > 0) { console.log('MISSING ' + missing.join(',')); process.exit(3) }",
     "console.log('LOADED ' + process.version + ' pack ' + a.packVersion() + ' engine ' + a.engineVersion())",
   ].join('; ')
-  const addonPath = join(load.dir, load.manifest.addon)
+  const addonPath = load.file
   const vendoredNode = (): string | null => {
     for (const rel of [join('bin', 'node'), 'node.exe', 'node']) {
       const candidate = join(ROOT, 'vendor', 'node', 'extracted', PLATFORM, rel)
@@ -434,7 +451,7 @@ if (load.state === 'ok') {
       warn(`${label} is absent on this host — that load leg is skipped`)
       continue
     }
-    const res = spawnSync(exe, ['-e', loader, addonPath], { encoding: 'utf8', env: process.env, timeout: 60_000 })
+    const res = spawnSync(exe, ['-e', childScript, addonPath], { encoding: 'utf8', env: process.env, timeout: 60_000 })
     const line = `${res.stdout ?? ''}${res.stderr ?? ''}`.trim().split('\n').slice(-1)[0] ?? ''
     check(`${label} loads the addon and answers its whole surface`, res.status === 0 && /^LOADED v\d+/.test(line), `${exe}: ${String(res.status)} ${line}`)
     console.log(`  · ${label}: ${line}`)

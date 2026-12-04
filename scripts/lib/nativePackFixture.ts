@@ -1,6 +1,8 @@
+import { spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { NATIVE_MANIFEST_FILE, NATIVE_PACKS, nativePackDirFor, nativePackTreeDigest, readNativeManifest, sha256OfFile, type NativeManifest, type NativePack } from '../../src/platform/native/pack.ts'
+import type { CpuFloorProbe } from '../../src/platform/native/cpuFloor.ts'
+import { NATIVE_BUILD_COMMAND, NATIVE_MANIFEST_FILE, NATIVE_PACK_NAME, NATIVE_PACKS, nativePackDirFor, nativePackTreeDigest, nativePlatform, readNativeManifest, sha256OfFile, type NativeManifest, type NativePack, type NativePackRecord } from '../../src/platform/native/pack.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 
@@ -19,9 +21,14 @@ export function writeNativeManifest(dir: string, manifest: NativeManifest): void
   writeFileSync(join(dir, NATIVE_MANIFEST_FILE), `${JSON.stringify({ ...manifest, fileCount: tree.fileCount, treeDigest: tree.treeDigest }, null, 2)}\n`)
 }
 
-export function nativePackWith(packs: readonly NativePack[], into: string): string {
+function builtOrRefuse(): NativeManifest {
   const built = builtNativeManifest()
-  if (built === null) throw new Error(`${builtNativePackDir()} holds no native pack — build it: bun run scripts/vendor/build-native.ts`)
+  if (built === null) throw new Error(`${builtNativePackDir()} holds no native pack — build it: ${NATIVE_BUILD_COMMAND}`)
+  return built
+}
+
+export function nativePackWith(packs: readonly NativePack[], into: string): string {
+  const built = builtOrRefuse()
   mkdirSync(into, { recursive: true })
   const files = built.files.map(entry => ({ ...entry, packs: entry.packs.filter(pack => packs.includes(pack)) })).filter(entry => entry.packs.length > 0)
   for (const entry of files) copyFileSync(join(builtNativePackDir(), entry.file), join(into, entry.file))
@@ -38,9 +45,13 @@ export function nativePackWithout(packs: readonly NativePack[], into: string): s
   return nativePackWith(NATIVE_PACKS.filter(pack => !packs.includes(pack)), into)
 }
 
+function bareManifest(): NativeManifest {
+  const zeros = '0'.repeat(64)
+  return { name: NATIVE_PACK_NAME, stamp: '', platform: nativePlatform(), sourceTreeDigest: zeros, cargo: '', files: [], packs: {}, crates: [], fileCount: 0, treeDigest: zeros }
+}
+
 export function nativePackOfOneFile(file: string, packs: readonly NativePack[], into: string): string {
-  const built = builtNativeManifest()
-  if (built === null) throw new Error(`${builtNativePackDir()} holds no native pack — build it: bun run scripts/vendor/build-native.ts`)
+  const built = builtNativeManifest() ?? bareManifest()
   mkdirSync(into, { recursive: true })
   const name = 'mercury_native.fixture.node'
   copyFileSync(file, join(into, name))
@@ -48,4 +59,44 @@ export function nativePackOfOneFile(file: string, packs: readonly NativePack[], 
   for (const pack of packs) records[pack] = built.packs[pack] ?? { version: '0.0.0' }
   writeNativeManifest(into, { ...built, files: [{ file: name, sha256: sha256OfFile(join(into, name)), packs: [...packs] }], packs: records })
   return into
+}
+
+export function nativeStandInPack(sources: Partial<Record<NativePack, string>>, into: string, records: Partial<Record<NativePack, NativePackRecord>> = {}): string {
+  mkdirSync(into, { recursive: true })
+  const packs = NATIVE_PACKS.filter(pack => sources[pack] !== undefined)
+  for (const pack of packs) writeFileSync(join(into, `${pack}.cjs`), sources[pack] ?? '')
+  const name = 'mercury_native.stand-in.cjs'
+  writeFileSync(join(into, name), `module.exports = { ${packs.map(pack => `${pack}: require('./${pack}.cjs')`).join(', ')} }\n`)
+  const held: NativeManifest['packs'] = {}
+  for (const pack of packs) held[pack] = records[pack] ?? { version: '0.0.0' }
+  writeNativeManifest(into, { ...bareManifest(), files: [{ file: name, sha256: sha256OfFile(join(into, name)), packs }], packs: held })
+  return into
+}
+
+const LOADER = join(ROOT, 'src', 'platform', 'native', 'loader.ts')
+
+function inChild<T>(dir: string | null, body: string): T {
+  const env = { ...process.env }
+  if (dir === null) delete env[NATIVE_PACK_DIR_FLAG]
+  else env[NATIVE_PACK_DIR_FLAG] = dir
+  const script = `const loader = await import(${JSON.stringify(LOADER)}); process.stdout.write(JSON.stringify((() => { ${body} })()))`
+  const child = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', env, timeout: 120_000 })
+  if (child.status !== 0) throw new Error(`the child that loads ${dir ?? 'the built pack'} ended with ${String(child.status ?? child.signal)}: ${(child.stderr ?? '').trim().split('\n').slice(-3).join(' | ')}`)
+  return JSON.parse(child.stdout) as T
+}
+
+export interface ChildLoad {
+  state: 'ok' | 'unavailable'
+  note: string
+  file: string
+  source: string
+  answered: boolean
+}
+
+export function loadPacksInChild(dir: string | null, packs: readonly NativePack[]): Record<string, ChildLoad> {
+  return inChild(dir, `const out = {}; for (const pack of ${JSON.stringify(packs)}) { const load = loader.loadNativePack(pack); let answered = false; if (load.state === 'ok') { try { answered = (pack === 'tty' ? load.addon.ownProcessGroup() : load.addon.packVersion()) !== undefined } catch { answered = false } } out[pack] = { state: load.state, note: load.note ?? '', file: load.file ?? '', source: load.source ?? '', answered } } return out`)
+}
+
+export function cpuFloorInChild(dir: string | null, pack: 'embed' | 'whisper', host: { arch: string; platform: string }): CpuFloorProbe {
+  return inChild(dir, `return loader.nativeCpuFloor(${JSON.stringify(pack)}, ${JSON.stringify(host)})`)
 }

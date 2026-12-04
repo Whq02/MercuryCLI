@@ -25,6 +25,7 @@ vendor/whisper-models
 vendor/desktop
 vendor/embed
 vendor/embed-models
+vendor/native
 native/**/target/
 vendor/platform-packages
 release-out/

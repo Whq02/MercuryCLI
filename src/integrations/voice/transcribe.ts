@@ -6,7 +6,7 @@ import { isVoiceWavShape, pcmDurationMs, readWav } from './wav.js'
 import type { whisper } from '../../platform/native/bindings.js'
 import { cpuFloorRefusal, cpuFloorRoadWords } from '../../platform/native/cpuFloor.js'
 import { loadNativePack, NATIVE_PACK_DIR_FLAG, nativeCpuFloor, nativePackAbsentPrefix, resolveNativePack, type NativeAddon } from '../../platform/native/loader.js'
-import { NATIVE_BUILD_COMMAND, nativeCheckoutRoot, nativePlatform } from '../../platform/native/pack.js'
+import { nativeBuildCommandFor, nativeCheckoutRoot, nativePlatform } from '../../platform/native/pack.js'
 import { checkWhisperModel, downloadWhisperModel, resolveWhisperModelPin, whisperModelsDir, type WhisperModelLanguage, type WhisperModelRow } from './whisperModels.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { withDeadline } from '../../platform/async/deadline.js'
@@ -48,7 +48,7 @@ function pickTranscriber(local: LocalTranscriberRead): TranscriberResolution {
 
 export function whisperPackAbsentNote(checkoutRoot: string | null = nativeCheckoutRoot()): string {
   let remedy = checkoutRoot !== null
-    ? `${NATIVE_BUILD_COMMAND} --pack whisper builds it (cargo and cmake)`
+    ? `${nativeBuildCommandFor('whisper')} builds it (cargo and cmake)`
     : 'install the complete Mercury archive for this platform'
   if (checkoutRoot === null) {
     try {

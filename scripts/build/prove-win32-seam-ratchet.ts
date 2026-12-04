@@ -51,7 +51,7 @@ const SINGLE: Array<[file: string, checks: number, reason: string]> = [
   ['src/platform/git/git.ts', 2, 'a Windows path met in a git redirect off Windows is refused'],
   ['src/platform/git/worktree/worktree.ts', 1, 'the tmux worktree road does not exist on Windows'],
   ['src/platform/health/sections/proofs.ts', 1, 'the POSIX render pipeline does not run from a Windows source checkout'],
-  ['src/platform/native/cpuFloor.ts', 1, 'Windows keeps no instruction-set list to read'],
+  ['src/platform/native/cpuFloor.ts', 2, 'Windows keeps no instruction-set list to read, and Bun there hands on only the low byte of a child\'s exit status'],
   ['src/platform/node-runtime/compileCachePath.ts', 1, 'the compile cache folder has a length limit on Windows only'],
   ['src/platform/processes/gracefulShutdown.ts', 1, 'the orphaned-terminal check runs off Windows only'],
   ['src/platform/processes/processGroup.ts', 4, 'the MSYS job table and the taskkill drain exist on Windows only'],

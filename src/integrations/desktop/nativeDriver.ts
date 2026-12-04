@@ -9,7 +9,7 @@ import { pollUntil } from '../../platform/async/deadline.js'
 import { sleep } from '../../platform/async/sleep.js'
 import type { desktop } from '../../platform/native/bindings.js'
 import { loadNativePack, NATIVE_PACK_DIR_FLAG, nativeChildOpen, nativePackAbsentPrefix, resetNativeForTest, resolveNativePack, type NativeAddon } from '../../platform/native/loader.js'
-import { NATIVE_BUILD_COMMAND, nativeCheckoutRoot } from '../../platform/native/pack.js'
+import { nativeBuildCommandFor, nativeCheckoutRoot } from '../../platform/native/pack.js'
 import { desktopGrantWordsForPlatform } from '../../platform/host-os/words.js'
 import { computerAccessWords } from './computerAccess.js'
 import { bundleWebEngine } from './webEngine.js'
@@ -71,7 +71,7 @@ const TERMINAL_IDENTITIES: Record<string, string> = {
   vscode: 'com.microsoft.VSCode',
 }
 const DESKTOP_TYPE_GAP_CAP_MS = 1_000
-export const DESKTOP_BUILD_COMMAND = `${NATIVE_BUILD_COMMAND} --pack desktop`
+export const DESKTOP_BUILD_COMMAND = nativeBuildCommandFor('desktop')
 const OPEN_DESKTOP = nativeChildOpen('desktop')
 
 export function desktopPackAbsentNote(checkoutRoot: string | null = nativeCheckoutRoot()): string {

@@ -36,7 +36,7 @@ import {
   type NativeExportNames,
   type NativeSystem,
 } from './nativeBindings.ts'
-import { buildNativeFacade, NATIVE_FACADE_CRATE, NATIVE_WORKSPACE_MANIFEST, nativeFacadeArgs, nativeToolVersion, runInNativeWorkspace, transcriberBuildEnv, transcriberPlanEnv } from './nativeCargo.ts'
+import { buildNativeFacade, libclangFound, NATIVE_FACADE_CRATE, NATIVE_WORKSPACE_MANIFEST, nativeFacadeArgs, nativeToolVersion, runInNativeWorkspace, transcriberBuildEnv, transcriberPlanEnv } from './nativeCargo.ts'
 import { NATIVE_ENGINE_NAMES, NATIVE_FILES, NATIVE_PACK_CRATES, nativeFileName, nativeGpuFor, type NativeFileSpec } from './nativeFiles.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -52,6 +52,8 @@ type Package = { id: string; name: string; version: string; license: string | nu
 type Built = { state: 'built'; file: string; ids: Set<string>; typedefs: string; seconds: number }
 type Outcome = Built | { state: 'failed' } | { state: 'skipped' }
 type Metadata = { packages: Map<string, Package>; members: Set<string>; targetDirectory: string; host: string }
+type Tools = { cargo: string | null; cmake: string | null; targetInstalled: boolean }
+type Hindrance = { why: string; remedy: string }
 
 const WORDS: Record<NativePack, { what: string; without: string; failHint: string }> = {
   tty: { what: 'the terminal hand-back', without: 'the native terminal hand-back and /health says so', failHint: '' },
@@ -109,6 +111,16 @@ function cmakeRemedy(): string {
   if (process.platform === 'darwin') return 'brew install cmake'
   if (process.platform === 'win32') return 'winget install Kitware.CMake'
   return 'apt-get install cmake (or your package manager)'
+}
+
+function hindranceOf(spec: NativeFileSpec, tools: Tools): Hindrance | null {
+  const transcriber = spec.packs.includes('whisper')
+  if (tools.cargo === null) return { why: 'no cargo on PATH', remedy: `; install a Rust toolchain (https://rustup.rs)${transcriber ? ' and cmake,' : ''} and re-run ${commandOf(spec)}${spec.packs.includes('voice') ? ', or put sox/ffmpeg on PATH for the recorder fallback' : ''}.` }
+  if (CROSS && TRIPLE === null) return { why: `no cargo target triple is known for ${PLATFORM}`, remedy: '.' }
+  if (CROSS && !tools.targetInstalled) return { why: `the rustup target ${TRIPLE} is not installed on this machine`, remedy: `; install it (rustup target add ${TRIPLE}) and re-run ${commandOf(spec)}.` }
+  if (transcriber && tools.cmake === null) return { why: 'no cmake on PATH (whisper.cpp compiles through it)', remedy: `; install cmake (${cmakeRemedy()}) and re-run ${commandOf(spec)}.` }
+  if (transcriber && SHIP.platform === 'win32' && libclangFound() === null) return { why: 'no libclang found (on Windows whisper-rs generates its bindings with it; the ones it ships are for Linux)', remedy: `; install LLVM (winget install LLVM.LLVM) or set LIBCLANG_PATH to its bin folder, and re-run ${commandOf(spec)}.` }
+  return null
 }
 
 function whisperEngine(graph: Package[]): Engine {
@@ -315,26 +327,26 @@ async function writeBindings(): Promise<void> {
   console.log(`build-native --write-bindings: ${NATIVE_EXPORTS_FILE} holds this build's ${built.system} names${whole ? `, and ${NATIVE_BINDINGS_FILE} its declarations` : ` (${NATIVE_BINDINGS_FILE} is written from a ${NATIVE_BINDINGS_SYSTEM} build of all five packs: ${NATIVE_BINDINGS_COMMAND} there)`}`)
 }
 
-async function buildAll(buildable: readonly NativeFileSpec[], cargo: string | null, cmake: string | null, targetInstalled: boolean): Promise<void> {
+async function buildAll(tools: Tools): Promise<void> {
+  const hindered = new Map(NATIVE_FILES.flatMap(spec => { const hindrance = hindranceOf(spec, tools); return hindrance === null ? [] : [[spec, hindrance] as const] }))
+  const buildable = NATIVE_FILES.filter(spec => !hindered.has(spec))
   const invalid = packInvalidReason()
   const held = invalid === null ? readNativeManifest(OUT) : null
-  if (held !== null && unlisted(held, buildable).length === 0 && !force) {
+  const kept = held !== null && unlisted(held, buildable).length === 0 && !force
+  const outcomes = new Map<NativeFileSpec, Outcome>()
+  for (const [spec, hindrance] of hindered) {
+    if (kept && unlisted(held, [spec]).length === 0) continue
+    outcomes.set(spec, skip(spec, hindrance.why, hindrance.remedy))
+  }
+  if (kept) {
     console.log(`build-native: pack already valid for ${PLATFORM} (${held.files.map(f => f.packs.join('+')).join(', ')}) — nothing to do (--force rebuilds)`)
     return
   }
   if (invalid !== null && existsSync(OUT)) console.log(`build-native: rebuilding — ${invalid}`)
-  const outcomes = new Map<NativeFileSpec, Outcome>()
-  for (const spec of NATIVE_FILES) {
-    const needsCmake = spec.packs.includes('whisper')
-    if (cargo === null) outcomes.set(spec, skip(spec, 'no cargo on PATH', `; install a Rust toolchain (https://rustup.rs)${needsCmake ? ' and cmake,' : ''} and re-run ${commandOf(spec)}${spec.packs.includes('voice') ? ', or put sox/ffmpeg on PATH for the recorder fallback' : ''}.`))
-    else if (CROSS && TRIPLE === null) outcomes.set(spec, skip(spec, `no cargo target triple is known for ${PLATFORM}`, '.'))
-    else if (CROSS && !targetInstalled) outcomes.set(spec, skip(spec, `the rustup target ${TRIPLE} is not installed on this machine`, `; install it (rustup target add ${TRIPLE}) and re-run ${commandOf(spec)}.`))
-    else if (needsCmake && cmake === null) outcomes.set(spec, skip(spec, 'no cmake on PATH (whisper.cpp compiles through it)', `; install cmake (${cmakeRemedy()}) and re-run ${commandOf(spec)}.`))
-    else outcomes.set(spec, buildFile(spec, cargo, needsCmake ? cmake : null))
-  }
+  for (const spec of buildable) outcomes.set(spec, buildFile(spec, tools.cargo ?? '', spec.packs.includes('whisper') ? tools.cmake : null))
   const built = [...outcomes].flatMap(([spec, outcome]) => (outcome.state === 'built' ? [{ spec, outcome }] : []))
   if (built.length > 0) {
-    await installPack(built, cargo ?? '')
+    await installPack(NATIVE_FILES.flatMap(spec => built.filter(entry => entry.spec === spec)), tools.cargo ?? '')
     const post = packInvalidReason()
     if (post !== null) fail(`post-install validation failed for ${PLATFORM}: ${post}`)
     for (const { spec, outcome } of built) console.log(`build-native ${labelOf(spec)}: DONE — ${nativeFileName(spec, PLATFORM)} ready for the build (${statSync(join(OUT, nativeFileName(spec, PLATFORM))).size} bytes; cargo ${outcome.seconds.toFixed(1)} s; bun run build.ts)`)
@@ -358,10 +370,10 @@ async function main(): Promise<void> {
   const cmake = cargo === null ? null : nativeToolVersion('cmake')
   const installed = cargo !== null && CROSS && TRIPLE !== null ? runInNativeWorkspace('rustup', ['target', 'list', '--installed'], { capture: true }) : null
   const targetInstalled = installed !== null && installed.status === 0 && installed.stdout.split('\n').map(l => l.trim()).includes(TRIPLE ?? '')
-  const buildable = cargo === null || (CROSS && !targetInstalled) ? [] : NATIVE_FILES.filter(spec => !spec.packs.includes('whisper') || cmake !== null)
-  if (argv.includes('--check')) process.exit(checkPack(buildable) ? 0 : 2)
+  const tools: Tools = { cargo, cmake, targetInstalled }
+  if (argv.includes('--check')) process.exit(checkPack(NATIVE_FILES.filter(spec => hindranceOf(spec, tools) === null)) ? 0 : 2)
   if (!existsSync(NATIVE_WORKSPACE_MANIFEST)) fail(`${NATIVE_WORKSPACE_PATH}/Cargo.toml is absent — nothing to build`)
-  await buildAll(buildable, cargo, cmake, targetInstalled)
+  await buildAll(tools)
   if (argv.includes('--write-bindings')) await writeBindings()
 }
 

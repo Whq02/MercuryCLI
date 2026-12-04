@@ -3,10 +3,11 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { builtNativeManifest, builtNativePackDir, NATIVE_PACK_DIR_FLAG, nativePackOfOneFile, nativePackWith, nativePackWithout } from '../lib/nativePackFixture.ts'
+import { builtNativeManifest, builtNativePackDir, cpuFloorInChild, loadPacksInChild, NATIVE_PACK_DIR_FLAG, nativePackOfOneFile, nativePackWith, nativePackWithout, nativeStandInPack } from '../lib/nativePackFixture.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
 import { cpuFloorRoadWords } from '../../src/platform/native/cpuFloor.ts'
-import { loadNativePack, nativeCpuFloor, nativePackAbsentPrefix, resetNativeForTest, resolveNativePack } from '../../src/platform/native/loader.ts'
-import { NATIVE_BUILD_COMMAND, NATIVE_PACKS, nativePlatform, type NativePack } from '../../src/platform/native/pack.ts'
+import { loadNativePack, nativeCpuFloor, nativeExportsEverywhere, nativePackAbsentPrefix, resetNativeForTest, resolveNativePack } from '../../src/platform/native/loader.ts'
+import { NATIVE_BUILD_COMMAND, NATIVE_PACKS, nativeBuildCommandFor, nativePlatform, type NativePack } from '../../src/platform/native/pack.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const PLATFORM = nativePlatform()
@@ -23,17 +24,17 @@ function finish(): never {
   console.log(failures === 0 ? '\nprove-native-loader: green' : `\nprove-native-loader: ${failures} FAILURE(S)`)
   process.exit(failures === 0 ? 0 : 1)
 }
-const pinned = <T>(dir: string, run: () => T): T => {
+const noteOf = (answer: { state: string; note?: string }): string => (answer.state === 'unavailable' ? (answer.note ?? '') : `state ${answer.state}`)
+const unusable = (dir: string, pack: NativePack): ReturnType<typeof resolveNativePack> => {
   process.env[NATIVE_PACK_DIR_FLAG] = dir
   resetNativeForTest()
   try {
-    return run()
+    return resolveNativePack(pack)
   } finally {
     delete process.env[NATIVE_PACK_DIR_FLAG]
     resetNativeForTest()
   }
 }
-const noteOf = (answer: { state: string; note?: string }): string => (answer.state === 'unavailable' ? (answer.note ?? '') : `state ${answer.state}`)
 
 const ONE_CALL: { [P in NativePack]: (addon: NonNullable<Extract<ReturnType<typeof loadNativePack<P>>, { state: 'ok' }>['addon']>) => unknown } = {
   tty: addon => addon.ownProcessGroup(),
@@ -95,52 +96,59 @@ for (const entry of manifest.files) {
   )
 }
 
-console.log('§2 the pinned folder, a folder with a space in its name, and a pack that lists some packs')
+console.log('§2 the pinned folder, a folder with a space in its name, and a pack that lists some packs (each loaded in a child, so the folder can be removed after)')
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'native-loader-')))
 const empty = join(scratch, 'empty')
 mkdirSync(empty)
 for (const pack of NATIVE_PACKS) {
-  const answer = pinned(empty, () => resolveNativePack(pack))
+  const answer = unusable(empty, pack)
   check(`an empty ${NATIVE_PACK_DIR_FLAG} answers ${pack} unavailable and names the pin`, answer.state === 'unavailable' && answer.note.startsWith(`${NATIVE_PACK_DIR_FLAG} is unusable (`), noteOf(answer), LOADER_FIX)
 }
 const odd = nativePackWith(NATIVE_PACKS, join(scratch, process.platform === 'win32' ? 'dir with space é' : 'dir with space?1'))
-const fromOdd = pinned(odd, () => {
-  const load = loadNativePack('tty')
-  return load.state === 'ok' ? { source: load.source, file: load.file, pgid: load.addon.ownProcessGroup() } : { note: load.note }
-})
-check('the library loads from a folder whose name holds a space and a character a URL would mangle', 'file' in fromOdd && fromOdd.source === 'override' && fromOdd.file.startsWith(odd), JSON.stringify(fromOdd), LOADER_FIX)
+const fromOdd = loadPacksInChild(odd, ['tty']).tty
+check('the library loads from a folder whose name holds a space and a character a URL would mangle', fromOdd?.state === 'ok' && fromOdd.answered && fromOdd.source === 'override' && fromOdd.file.startsWith(odd), JSON.stringify(fromOdd), LOADER_FIX)
 const some = nativePackWithout(['desktop'], join(scratch, 'no-desktop'))
-const withoutDesktop = pinned(some, () => ({ desktop: loadNativePack('desktop'), tty: loadNativePack('tty').state }))
+const withoutDesktop = loadPacksInChild(some, ['desktop', 'tty'])
 check(
   'a pack that lists no desktop answers the desktop absent in its own sentence, and the hand-back still loads',
-  withoutDesktop.tty === 'ok' && withoutDesktop.desktop.state === 'unavailable' && withoutDesktop.desktop.note === `${nativePackAbsentPrefix('desktop')}${PLATFORM}: the native pack at ${some} was built without it`,
-  `${withoutDesktop.tty} · ${noteOf(withoutDesktop.desktop)}`,
+  withoutDesktop.tty?.state === 'ok' && withoutDesktop.desktop?.state === 'unavailable' && withoutDesktop.desktop.note === `${nativePackAbsentPrefix('desktop')}${PLATFORM}: the native pack at ${some} was built without it`,
+  JSON.stringify(withoutDesktop),
   LOADER_FIX,
 )
 
 console.log('§3 a file that cannot serve is refused with what to do')
 const broken = join(scratch, 'broken.node')
 writeFileSync(broken, 'not a library')
-const notLibrary = pinned(nativePackOfOneFile(broken, ['tty'], join(scratch, 'not-a-library')), () => loadNativePack('tty'))
-check('a file that is not a library is refused, with the load error and the build command', notLibrary.state === 'unavailable' && notLibrary.note.includes('failed to load: ') && notLibrary.note.endsWith(`rebuild it: ${NATIVE_BUILD_COMMAND}`), noteOf(notLibrary), LOADER_FIX)
+const notLibrary = loadPacksInChild(nativePackOfOneFile(broken, ['tty'], join(scratch, 'not-a-library')), ['tty']).tty
+check('a file that is not a library is refused, with the load error and the build command', notLibrary?.state === 'unavailable' && notLibrary.note.includes('failed to load: ') && notLibrary.note.endsWith(`rebuild it: ${NATIVE_BUILD_COMMAND}`), JSON.stringify(notLibrary), LOADER_FIX)
 const mainFile = files.get('tty')
 if (mainFile !== undefined) {
-  const wrongPack = pinned(nativePackOfOneFile(mainFile, ['desktop'], join(scratch, 'wrong-pack')), () => loadNativePack('desktop'))
-  check('a file listed for a pack it does not hold is refused, naming the pack', wrongPack.state === 'unavailable' && wrongPack.note.includes('holds no desktop namespace') && wrongPack.note.endsWith(`rebuild it: ${NATIVE_BUILD_COMMAND}`), noteOf(wrongPack), LOADER_FIX)
+  const wrongPack = loadPacksInChild(nativePackOfOneFile(mainFile, ['desktop'], join(scratch, 'wrong-pack')), ['desktop']).desktop
+  check('a file listed for a pack it does not hold is refused, naming the pack', wrongPack?.state === 'unavailable' && wrongPack.note.includes('holds no desktop namespace') && wrongPack.note.endsWith(`rebuild it: ${nativeBuildCommandFor('desktop')}`), JSON.stringify(wrongPack), LOADER_FIX)
 }
-
 const goneFile = manifest.files.find(file => file.packs.includes('desktop'))
 if (goneFile !== undefined) {
   const holed = nativePackWith(NATIVE_PACKS, join(scratch, 'one-file-gone'))
   rmSync(join(holed, goneFile.file))
-  const answer = pinned(holed, () => ({ desktop: loadNativePack('desktop'), tty: loadNativePack('tty').state, embed: loadNativePack('embed').state }))
+  const answer = loadPacksInChild(holed, ['desktop', 'tty', 'embed'])
   check(
     'with one file gone from the folder, the packs in the other files load and the pack in that file names it',
-    answer.tty === 'ok' && answer.embed === 'ok' && answer.desktop.state === 'unavailable' && answer.desktop.note === `the manifest at ${holed} names ${goneFile.file} but the file is absent`,
-    `tty ${answer.tty} · embed ${answer.embed} · ${noteOf(answer.desktop)}`,
+    answer.tty?.state === 'ok' && answer.embed?.state === 'ok' && answer.desktop?.state === 'unavailable' && answer.desktop.note === `the manifest at ${holed} names ${goneFile.file} but the file is absent`,
+    JSON.stringify(answer),
     'resolveNativePack in src/platform/native/loader.ts',
   )
 }
+const everywhere = nativeExportsEverywhere('desktop')
+const standInSource = (names: readonly string[]): string => `module.exports = {}\nfor (const name of ${JSON.stringify(names)}) module.exports[name] = () => 'stand-in'\n`
+const whole = loadPacksInChild(nativeStandInPack({ desktop: standInSource(everywhere) }, join(scratch, 'stand-in')), ['desktop', 'tty'])
+check(
+  'a proof\'s stand-in written in JavaScript serves a pack when it holds every function all three systems build, and the packs it leaves out are absent',
+  whole.desktop?.state === 'ok' && whole.desktop.answered && whole.tty?.state === 'unavailable' && whole.tty.note.endsWith('was built without it'),
+  JSON.stringify(whole),
+  'openNativeFile in src/platform/native/open.ts, or exportRefusal in src/platform/native/loader.ts',
+)
+const short = loadPacksInChild(nativeStandInPack({ desktop: standInSource(everywhere.slice(1)) }, join(scratch, 'stand-in-short')), ['desktop']).desktop
+check('a stand-in that lacks one of them is refused, naming the function', short?.state === 'unavailable' && short.note.includes(`exports no ${everywhere[0]}()`), JSON.stringify(short), 'exportRefusal in src/platform/native/loader.ts')
 
 console.log('§4 a second open in one process')
 if (mainFile !== undefined) {
@@ -167,12 +175,12 @@ if (listed('whisper')) {
   const whisperFloor = nativeCpuFloor('whisper', WINDOWS_X64)
   check('there the transcriber\'s floor is read by loading its file in a helper process', whisperFloor.state === 'met' && whisperFloor.via === 'helper', JSON.stringify(whisperFloor), 'floorOf in src/platform/native/loader.ts')
 }
-const noWhisper = pinned(nativePackWithout(['whisper'], join(scratch, 'no-whisper')), () => nativeCpuFloor('embed', WINDOWS_X64))
+const noWhisper = cpuFloorInChild(nativePackWithout(['whisper'], join(scratch, 'no-whisper')), 'embed', WINDOWS_X64)
 check('a pack with no transcriber file still answers the embedder\'s floor', noWhisper.state === 'met' && noWhisper.via === 'library', JSON.stringify(noWhisper), 'floorOf in src/platform/native/loader.ts')
 if (mainFile !== undefined) {
-  const beside = pinned(nativePackOfOneFile(mainFile, ['embed', 'whisper'], join(scratch, 'embed-beside-whisper')), () => nativeCpuFloor('embed', WINDOWS_X64))
+  const beside = cpuFloorInChild(nativePackOfOneFile(mainFile, ['embed', 'whisper'], join(scratch, 'embed-beside-whisper')), 'embed', WINDOWS_X64)
   check('were the embedder put in one file with the transcriber, its floor would go through the helper too', beside.state === 'met' && beside.via === 'helper', JSON.stringify(beside), 'floorOf in src/platform/native/loader.ts')
 }
 
-rmSync(scratch, { recursive: true, force: true })
+removeScratch(scratch)
 finish()

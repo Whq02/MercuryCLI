@@ -14,6 +14,10 @@ export const NATIVE_MANIFEST_FILE = '.vendor-manifest.json'
 export const NATIVE_WORKSPACE_PATH = 'native'
 export const NATIVE_BUILD_COMMAND = 'bun run scripts/vendor/build-native.ts'
 
+export function nativeBuildCommandFor(pack: NativePack): string {
+  return pack === 'tty' ? NATIVE_BUILD_COMMAND : `${NATIVE_BUILD_COMMAND} --pack ${pack}`
+}
+
 export function nativePlatform(platform: string = process.platform, arch: string = process.arch): string {
   return `${platform}-${arch}`
 }

@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { passedOver } from '../errors/passedOver.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
+import { nativeOpenScript } from './open.js'
 import type { NativePack } from './pack.js'
 
 const CPU_FLOOR_X64 = ['avx2', 'fma', 'f16c'] as const
@@ -64,6 +65,19 @@ interface CpuFloorHelperOptions {
   timeoutMs?: number
 }
 
+interface HelperEnd {
+  status: number | null
+  signal: string | null
+  stderr: string
+}
+
+export function helperFaulted(end: HelperEnd, parent: { platform: string; bun: boolean } = { platform: process.platform, bun: process.versions.bun !== undefined }): boolean {
+  if (end.signal === 'SIGILL') return true
+  if (end.status === ILLEGAL_INSTRUCTION_STATUS || end.status === ILLEGAL_INSTRUCTION_STATUS - 2 ** 32) return true
+  if (parent.bun && parent.platform === 'win32' && end.status === ILLEGAL_INSTRUCTION_STATUS % 256) return true
+  return end.signal !== null && /illegal instruction/i.test(end.stderr)
+}
+
 export function probeCpuFloorByLoad(file: string, pack: NativePack, opts: CpuFloorHelperOptions = {}): CpuFloorProbe {
   const exe = opts.exe ?? process.execPath
   const timeout = opts.timeoutMs ?? CPU_FLOOR_HELPER_TIMEOUT_MS
@@ -71,7 +85,7 @@ export function probeCpuFloorByLoad(file: string, pack: NativePack, opts: CpuFlo
   const firstLine = 'String(e && e.message || e).split("\\n")[0]'
   const script = [
     'let a',
-    `try { const m = { exports: {} }; process.dlopen(m, ${JSON.stringify(file)}); a = m.exports[${JSON.stringify(pack)}] } catch (e) { ${say(FLOOR_ERROR_MARK, firstLine)}; process.exit(2) }`,
+    `try { a = ${nativeOpenScript(JSON.stringify(file))}[${JSON.stringify(pack)}] } catch (e) { ${say(FLOOR_ERROR_MARK, firstLine)}; process.exit(2) }`,
     `if (!a || typeof a.cpuFloor !== "function") { ${say(FLOOR_ERROR_MARK, '"the addon exports no cpuFloor()"')}; process.exit(2) }`,
     `try { ${say(FLOOR_MARK, 'JSON.stringify(a.cpuFloor())')} } catch (e) { ${say(FLOOR_ERROR_MARK, firstLine)}; process.exit(2) }`,
   ].join('; ')
@@ -96,14 +110,7 @@ export function probeCpuFloorByLoad(file: string, pack: NativePack, opts: CpuFlo
   const said = out.find(l => l.startsWith(FLOOR_ERROR_MARK))
   if (said !== undefined) return { state: 'unknown', via: 'helper', note: `the helper process could not load the addon: ${said.slice(FLOOR_ERROR_MARK.length).slice(0, 200)}` }
   const stderr = String(res.stderr ?? '')
-  if (
-    res.signal === 'SIGILL' ||
-    res.status === ILLEGAL_INSTRUCTION_STATUS ||
-    res.status === ILLEGAL_INSTRUCTION_STATUS - 2 ** 32 ||
-    (res.signal !== null && /illegal instruction/i.test(stderr))
-  ) {
-    return { state: 'unmet', via: 'helper', missing: [], faulted: true }
-  }
+  if (helperFaulted({ status: res.status, signal: res.signal, stderr })) return { state: 'unmet', via: 'helper', missing: [], faulted: true }
   const code = (res.error as NodeJS.ErrnoException | undefined)?.code
   if (code === 'ETIMEDOUT') return { state: 'unknown', via: 'helper', note: `the helper process gave no answer within ${Math.round(timeout / 1000)}s` }
   if (res.error) return { state: 'unknown', via: 'helper', note: `the helper process could not start: ${res.error.message}` }

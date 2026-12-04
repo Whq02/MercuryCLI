@@ -63,7 +63,7 @@
  "src/platform/health/sections/proofs.ts :: platform-check": 1,
  "src/platform/images/imageResizer.ts :: split-slash": 1,
  "src/platform/images/imageStore.ts :: split-slash": 1,
- "src/platform/native/cpuFloor.ts :: platform-check": 1,
+ "src/platform/native/cpuFloor.ts :: platform-check": 2,
  "src/platform/node-runtime/compileCachePath.ts :: platform-check": 1,
  "src/platform/processes/gracefulShutdown.ts :: kill-signal": 1,
  "src/platform/processes/gracefulShutdown.ts :: platform-check": 1,
