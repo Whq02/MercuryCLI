@@ -148,7 +148,7 @@ function totalChanges(db: LeaseDatabase): number {
 
 function began(db: LeaseDatabase): boolean {
   try {
-    db.exec('BEGIN IMMEDIATE')
+    db.exec('BEGIN EXCLUSIVE')
     return true
   } catch (error) {
     if (leaseStoreFaultOf(error) === 'busy') return false
@@ -159,7 +159,7 @@ function began(db: LeaseDatabase): boolean {
 async function written<T>(db: LeaseDatabase, file: string, change: () => T, sealed?: Sealed<T>): Promise<T> {
   const waitMs = writeWaitForTests ?? STORE_WRITE_WAIT_MS
   const until = Date.now() + waitMs
-  db.exec('PRAGMA busy_timeout = 0')
+  db.exec(`PRAGMA busy_timeout = ${STORE_WRITE_STEP_MS}`)
   try {
     while (!began(db)) {
       if (Date.now() >= until) throw new Error(`The lease store ${file} stayed locked by another process for ${waitMs / 1000} seconds, so this lease call changed nothing. Make the call again; if it stays locked, a suspended Mercury process is holding it: resume or end that process.`)

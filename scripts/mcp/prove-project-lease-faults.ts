@@ -87,6 +87,20 @@ try {
   check('a lease call that meets a store another writer holds waits its turn, and past the wait is refused by name, writing nothing and setting nothing aside', refused(locked, 'lease_take', 'project-leases.sqlite stayed locked by another process for 2 seconds, so this lease call changed nothing') && waited >= 2_000 && waited < 15_000 && untouched.structuredContent?.total === 0 && setAside() === asideBefore, { text: textOf(locked), waited: Math.round(waited), leases: untouched.structuredContent?.total, setAside: setAside() - asideBefore })
   await serviceResumes('after the other writer lets go')
 
+  const reader = new Database(store)
+  reader.exec('BEGIN')
+  reader.query('SELECT count(*) AS held FROM leases').get()
+  const asideBeforeReader = setAside()
+  setLeaseStoreWaitForTests(2_000)
+  const readStarted = performance.now()
+  const behindReader = await call('lease_take', { paths: ['src/a.ts'] })
+  const readWaited = performance.now() - readStarted
+  setLeaseStoreWaitForTests(null)
+  reader.exec('ROLLBACK')
+  reader.close()
+  const unwritten = await call('lease_list', {})
+  check('a lease call that meets a store another reader holds waits its turn, and past the wait is refused by name, writing nothing and setting nothing aside', refused(behindReader, 'lease_take', 'project-leases.sqlite stayed locked by another process for 2 seconds, so this lease call changed nothing') && readWaited >= 2_000 && readWaited < 15_000 && unwritten.structuredContent?.total === 0 && setAside() === asideBeforeReader, { text: textOf(behindReader), waited: Math.round(readWaited), leases: unwritten.structuredContent?.total, setAside: setAside() - asideBeforeReader })
+
   const seeded = new Database(store)
   seeded.prepare('INSERT INTO leases (path, record) VALUES (?, ?)').run('broken/not-json.ts', 'not json')
   seeded.prepare('INSERT INTO leases (path, record) VALUES (?, ?)').run('broken/no-holder.ts', JSON.stringify({ path: 'broken/no-holder.ts', holder: { sessionId: '', agentId: 'x', pid: 0 }, acquiredAt: 'now' }))
