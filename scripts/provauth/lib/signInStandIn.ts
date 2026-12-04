@@ -34,6 +34,7 @@ interface StandInServer {
   secrets: Set<string>
   state: StandInState
   redirectTurnsTo: string | undefined
+  repeatsWhatItIsSent: boolean
   serve(standIn: StandIn | undefined): void
   reset(): void
   close(): void
@@ -49,6 +50,7 @@ export function startStandInServer(chat: (path: string, body: string) => Promise
     secrets: new Set(),
     state: fresh(),
     redirectTurnsTo: undefined,
+    repeatsWhatItIsSent: false,
     serve: standIn => {
       current = standIn
     },
@@ -56,6 +58,7 @@ export function startStandInServer(chat: (path: string, body: string) => Promise
       held.log.length = 0
       held.state = fresh()
       held.redirectTurnsTo = undefined
+      held.repeatsWhatItIsSent = false
     },
     close: () => server.stop(true),
   }
@@ -82,6 +85,7 @@ export function startStandInServer(chat: (path: string, body: string) => Promise
       held.log.push(seen)
       if (current === undefined) return new Response('no stand-in is serving', { status: 503 })
       if (held.redirectTurnsTo !== undefined && (current.isTurn?.(seen) ?? (seen.method === 'POST' && carriesASecret(seen)))) return new Response(null, { status: 307, headers: { location: held.redirectTurnsTo } })
+      if (held.repeatsWhatItIsSent && carriesASecret(seen)) return Response.json({ error: { message: `the stand-in repeats what it was sent: ${[...seen.headers].map(([name, value]) => `${name}: ${value}`).join('; ')}` } }, { status: 400 })
       return (await current.answer(seen, held.state, tools)) ?? new Response(`the stand-in for ${current.id} has no route ${seen.method} ${seen.host}${seen.path}`, { status: 404 })
     },
   })

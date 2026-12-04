@@ -1,7 +1,7 @@
-import type { Message } from '../../../engine/message-shapes/message.js'
+import type { AssistantMessage, Message } from '../../../engine/message-shapes/message.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
-import type { CompatStreamEvent, CompatStreamOptions } from '../../roads/openaicompat/compatChatClient.js'
+import { streamCompatChat, type CompatStreamEvent, type CompatStreamOptions } from '../../roads/openaicompat/compatChatClient.js'
 import { inspectCompatServer, type CompatServerReading } from '../../roads/openaicompat/compatProbe.js'
 import { signInIo } from './io.js'
 import { signInOf } from './list.js'
@@ -13,6 +13,11 @@ import { standingSignIn } from './store.js'
 
 type Wired = SignIn & { wire: NonNullable<SignIn['wire']> }
 
+interface Transport {
+  events: AsyncGenerator<CompatStreamEvent>
+  settle?(messages: readonly AssistantMessage[]): void
+}
+
 interface SignInTurn {
   dialect: SignInDialect
   remedy: string
@@ -21,7 +26,7 @@ interface SignInTurn {
   recover(): Promise<{ apiKey: string } | undefined | null>
   refusal(): string
   wrapFetch(send: typeof fetch): typeof fetch
-  stream?(options: CompatStreamOptions, messages: readonly Message[]): { events: AsyncGenerator<CompatStreamEvent> }
+  transport(options: CompatStreamOptions, messages: readonly Message[], standard?: () => Transport): Transport
 }
 
 export function wiredSignIn(name: string): Wired | undefined {
@@ -96,7 +101,9 @@ export async function signInReading(signIn: Wired, opts: { signal?: AbortSignal;
 
 export function signInTurn(signIn: Wired, model: string, signal: AbortSignal): SignInTurn {
   const standing = standingSignIn(signIn)
+  const secrets = scrubber()
   let login: Login | undefined = standing.state === 'absent' ? undefined : standing.login
+  if (login !== undefined) secrets.holdLogin(login)
   let said = standing.state === 'absent' ? absentWords(signIn) : standing.state === 'ended' ? endedWords(signIn) : ''
   const wire = (): SignInWire | undefined => (login === undefined ? undefined : signIn.wire(login))
   const first = wire()
@@ -113,6 +120,7 @@ export function signInTurn(signIn: Wired, model: string, signal: AbortSignal): S
     }
     if (fresh.trouble !== undefined) logForDebugging(`[sign-in:${signIn.id}] the renewal did not go through (${fresh.trouble}); the standing token is in use`, { level: 'warn' })
     login = fresh.login
+    secrets.holdLogin(login)
     const elsewhere = addressRefusal(signIn, fields(), baseUrl())
     if (elsewhere !== undefined) {
       said = elsewhere
@@ -120,7 +128,6 @@ export function signInTurn(signIn: Wired, model: string, signal: AbortSignal): S
     }
     return fresh.login.accessToken
   }
-  const own = first?.stream
   return {
     dialect: first?.route?.(model)?.dialect ?? first?.dialect ?? 'chat-completions',
     remedy: `${signInDoor(signIn.id)} signs in again.`,
@@ -137,14 +144,10 @@ export function signInTurn(signIn: Wired, model: string, signal: AbortSignal): S
       const sign = wire()?.sign
       return sign === undefined ? guarded : signedFetch(sign, guarded)
     },
-    ...(own !== undefined
-      ? {
-          stream: (options: CompatStreamOptions, messages: readonly Message[]) => {
-            const secrets = scrubber()
-            if (login !== undefined) secrets.holdLogin(login)
-            return { events: scrubbed((wire()?.stream ?? own)(options, messages, signInIo(signIn, { fields, hold: secrets.hold, signal, turn: true })), secrets.clean) }
-          },
-        }
-      : {}),
+    transport: (options, messages, standard) => {
+      const own = wire()?.stream
+      const carried: Transport = own !== undefined ? { events: own(options, messages, signInIo(signIn, { fields, hold: secrets.hold, signal, turn: true })) } : standard?.() ?? { events: streamCompatChat(options) }
+      return { ...carried, events: scrubbed(carried.events, secrets.clean) }
+    },
   }
 }

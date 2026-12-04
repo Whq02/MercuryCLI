@@ -160,8 +160,14 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
       : {}),
     extraHeaders: () => ({ ...endpoint.headers, ...(endpoint.sessionAffinityHeader ? { [endpoint.sessionAffinityHeader]: getSessionId() } : {}) }),
     wrapFetch: signedIn?.wrapFetch ?? keepHeadersWithinOrigin,
-    ...(dialect === 'responses' ? { streamTransport: (options, messages) => compatResponsesTransport(options, messages, `${endpoint.name}:${endpoint.baseUrl}`) } : {}),
-    ...(signedIn?.stream !== undefined ? { streamTransport: signedIn.stream } : {}),
+    ...(dialect === 'responses' || signedIn !== undefined
+      ? {
+          streamTransport: (options, messages) => {
+            const standard = dialect === 'responses' ? () => compatResponsesTransport(options, messages, `${endpoint.name}:${endpoint.baseUrl}`) : undefined
+            return signedIn === undefined ? standard?.() : signedIn.transport(options, messages, standard)
+          },
+        }
+      : {}),
     ...(dialect === 'ollama' ? { omitsToolChoice: true, outputCeiling: (modelId: string) => getMaxOutputTokensForModel(modelId) } : {}),
     ...(dialect !== 'chat-completions' && dialect !== 'responses' ? { engine: dialect } : {}),
     ...(dialect === 'vllm' || dialect === 'sglang' || dialect === 'ollama' || dialect === 'lmstudio' ? { toolDeclarationRow: toolDeclarationRowInResult } : {}),

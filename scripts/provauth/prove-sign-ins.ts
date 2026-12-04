@@ -486,7 +486,7 @@ try {
     }
     before = standIns.log.length
     const events: { type: string; text?: string; fault?: { message: string } }[] = []
-    for await (const event of road.signInTurn(ownWire, 'walker-large', new AbortController().signal).stream({ url: base, request: { model: 'walker-large', messages: [] } }, []).events) events.push(event)
+    for await (const event of road.signInTurn(ownWire, 'walker-large', new AbortController().signal).transport({ url: base, request: { model: 'walker-large', messages: [] } }, []).events) events.push(event)
     check('a wire of its own sends through the guard, and a fault it reports is scrubbed of the token', events.length === 2 && events[0]!.text === 'the roster answered HTTP 200' && events[1]!.fault?.message === 'the wire refused [redacted]' && standIns.log.length === before + 1 && standIns.log[before]!.host === EU, JSON.stringify(events).replaceAll(own.access, '<token>'))
   }
   {
@@ -769,6 +769,15 @@ for (const signIn of shaped) {
     const redirectWords = wordsOf(redirected.rows, true)
     check(`${id}: a turn redirected to another host is refused and nothing is sent there`, redirectWords.includes('elsewhere.walker.invalid, which is not one of its addresses') && !echoed(redirected.rows) && stray.length === 0 && standIns.log.slice(before).every(seen => seen.host !== 'elsewhere.walker.invalid'), redirectWords)
     shown.push(redirectWords)
+
+    standIns.repeatsWhatItIsSent = true
+    before = standIns.log.length
+    const repeated = await ask(model, `walker-${id}-repeated`)
+    standIns.repeatsWhatItIsSent = false
+    const repeatedWords = wordsOf(repeated.rows, true)
+    const repeatedSecrets = secrets().filter(secret => JSON.stringify(repeated.rows).includes(secret))
+    check(`${id}: an API that repeats the token in its refusal is shown without it`, standIns.log.length > before && repeatedWords.includes('the stand-in repeats what it was sent') && repeatedSecrets.length === 0, `${repeatedSecrets.length} of the stand-in's secrets in the turn's rows · ${repeatedWords.slice(0, 200)} — signInTurn's wrapFetch in src/models/sign-in/slot/road.ts scrubs a refusal before the road reads it`)
+    shown.push(repeatedWords)
 
     const named = signIn.env?.[0]
     if (named !== undefined) {
