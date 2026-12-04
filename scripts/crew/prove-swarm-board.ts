@@ -124,9 +124,10 @@ check('peer interrupt is refused without reopening pause', !interrupted.data.suc
 operatorPauseGate.resume()
 check('pause keeps the direct note queued until resumed', JSON.stringify(drainPendingMessages('beta', () => state, set)).includes('Wait until resumed.'))
 runSwarmCommand('off')
-check('off leaves the lead on the board: its tool and its view stay', getAllBaseTools().some(t => t.name === 'CrewBoard') && seam.swarmView().on)
+check('off leaves the lead on the board: its tool stays, and its view keeps the seats while it says the chat is off', getAllBaseTools().some(t => t.name === 'CrewBoard') && seam.swarmView().on === false && (seam.swarmView().seats ?? []).some(seat => seat.agent === 'alpha'))
 check('off keeps every board seat', seam.swarmRoad('alpha') && seam.swarmRoad('beta'))
 runSwarmCommand('on')
+check('on again and the view says so', seam.swarmView().on === true)
 const post = { clientOpId: 'retry', kind: 'ask' as const, text: 'A retry-safe question.' }
 const principal = seam.swarmPrincipal('beta')!
 const original = board.post(principal, post)
