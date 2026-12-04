@@ -102,6 +102,7 @@ type RunnerState = {
   thinkingConfig: ThinkingConfig | undefined
   initializeJsonSchema: Record<string, unknown> | undefined
   bootModel: string | undefined
+  bootModelSignOuts: number | undefined
   bootModelRefusal: string | null
   openFold: { trigger: CompactionRow['trigger']; landing: boolean } | null
   mcpChangeChain: Promise<unknown>
@@ -153,6 +154,7 @@ export function createRunnerState(): RunnerState {
     thinkingConfig: undefined,
     initializeJsonSchema: undefined,
     bootModel: undefined,
+    bootModelSignOuts: undefined,
     bootModelRefusal: null,
     openFold: null,
     mcpChangeChain: Promise.resolve(),

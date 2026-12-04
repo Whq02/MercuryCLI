@@ -64,15 +64,15 @@ check('typing that resumes during target checking is refused before input', late
 driver.accessibilityTree = originalTree
 __typingActivityResetForTest()
 
-const { DESKTOP_ADDON_EXPORTS, loadDesktopAddon } = await import('../../src/integrations/desktop/pack.ts')
+const { loadNativePack, nativeExportsEverywhere } = await import('../../src/platform/native/loader.ts')
 const { resolveNativeDesktopDriver } = await import('../../src/integrations/desktop/nativeDriver.ts')
-const addon = loadDesktopAddon()
+const addon = loadNativePack('desktop')
 if (addon.state !== 'ok') {
   console.log(`  [SKIP] the rebuilt-pack rows drive the real desktop driver and this host has none (${addon.note}) — the hosted gate builds no desktop pack; the Mac pool and the release road read them`)
   finish('prove-computer-typing-pause')
 }
 const originalIdle = addon.addon.keyboardIdleMs
-check('the rebuilt pack exposes idle without making it mandatory for older packs', typeof originalIdle === 'function' && !(DESKTOP_ADDON_EXPORTS as readonly string[]).includes('keyboardIdleMs'))
+check('the rebuilt pack exposes idle, and the loader asks every pack for it', typeof originalIdle === 'function' && nativeExportsEverywhere('desktop').includes('keyboardIdleMs'))
 const native = resolveNativeDesktopDriver()
 if (native.state !== 'ok') throw new Error(native.note)
 try {
@@ -82,8 +82,8 @@ try {
   check('invalid native activity is unknown, not false typing', await native.driver.keyboardIdleMs?.() === null)
   addon.addon.keyboardIdleMs = () => { throw new Error('fixture unavailable') }
   check('unavailable native activity is unknown', await native.driver.keyboardIdleMs?.() === null)
-  delete addon.addon.keyboardIdleMs
-  check('an older addon without the optional export still resolves and answers unknown', resolveNativeDesktopDriver().state === 'ok' && await native.driver.keyboardIdleMs?.() === null)
+  delete (addon.addon as { keyboardIdleMs?: unknown }).keyboardIdleMs
+  check('with the export gone from the loaded addon, the driver still resolves and answers unknown', resolveNativeDesktopDriver().state === 'ok' && await native.driver.keyboardIdleMs?.() === null)
 } finally {
   if (originalIdle) addon.addon.keyboardIdleMs = originalIdle
 }

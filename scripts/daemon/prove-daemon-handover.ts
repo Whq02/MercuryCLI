@@ -94,8 +94,11 @@ check('the handover module exists', handoverModule !== null, 'src/daemon/control
 if (handoverModule !== null) {
   const handover = handoverModule
   const base = { daemonBuildTree: OLD_TREE, deployedBuildTree: 'new0000000000', live: 3 }
-  check('an older daemon whose restart is armed behind live workers hands over', handover.decideHandover({ ...base, healState: 'armed' }).handover, 'decideHandover in src/daemon/control/handover.ts must hand over for an older tree with live workers and an armed restart')
-  check('…and one whose restart was refused', handover.decideHandover({ ...base, healState: 'refused' }).handover, 'decideHandover in src/daemon/control/handover.ts must also hand over when healState is refused')
+  check('an older daemon whose restart is armed behind live workers hands over', handover.decideHandover({ ...base, healState: 'armed', platform: 'linux' }).handover, 'decideHandover in src/daemon/control/handover.ts must hand over for an older tree with live workers and an armed restart')
+  check('…and one whose restart was refused', handover.decideHandover({ ...base, healState: 'refused', platform: 'linux' }).handover, 'decideHandover in src/daemon/control/handover.ts must also hand over when healState is refused')
+  const onWindows = handover.decideHandover({ ...base, healState: 'armed', platform: 'win32' })
+  check('on Windows an older daemon that serves live sessions keeps the pipe: no handover, and the words name the pipe', !onWindows.handover && onWindows.why === handover.pipeHeldWords(base.live), `decideHandover in src/daemon/control/handover.ts must refuse on win32 while live sessions run, in pipeHeldWords' words — ${text(onWindows)}`)
+  check('…and once those sessions have closed it hands over on Windows too', handover.decideHandover({ ...base, live: 0, healState: 'armed', platform: 'win32' }).handover, 'decideHandover in src/daemon/control/handover.ts must hand over on win32 once no live session holds the pipe')
   check('a daemon restarting itself hands nothing over', !handover.decideHandover({ ...base, healState: 'restarting' }).handover, 'decideHandover in src/daemon/control/handover.ts must not hand over when healState is restarting')
   check('the deployed build itself hands nothing over', !handover.decideHandover({ ...base, daemonBuildTree: 'new0000000000', healState: 'armed' }).handover, 'decideHandover in src/daemon/control/handover.ts must not hand over when the daemon tree equals the deployed tree')
   check('no deployed runtime, no handover', !handover.decideHandover({ ...base, deployedBuildTree: null, healState: 'armed' }).handover, 'decideHandover in src/daemon/control/handover.ts must not hand over when deployedBuildTree is null')
@@ -140,33 +143,39 @@ section("§1b the screen's heal hands over when the restart is armed and the dep
     }
     hs.resetHandoverAsksForTesting()
     check('nothing is in flight before a handover', !hs.handoverInFlightFor(424242))
-    const receipt = await hs.handoverDaemonVersion(verdict, { state: 'armed', live: 2 }, opts)
-    check('an armed restart on an older daemon spawns the successor from the DEPLOYED runtime, never the screen\'s own bundle', typeof receipt === 'string' && spawned.length === 1 && spawned[0]?.script === '/deployed/runtime/dist/mercury.mjs', `handoverDaemonVersion in src/daemon/control/handshake.ts must spawn once from the deployedRuntime script and return a string receipt — ${text({ receipt, spawned })}`)
-    check('while the successor comes up the predecessor is marked in flight (no new work goes to it), and only it', hs.handoverInFlightFor(424242) && !hs.handoverInFlightFor(1), 'handoverDaemonVersion in src/daemon/control/handshake.ts must mark the predecessor pid in flight, so handoverInFlightFor is true for it and false for any other pid')
-    check("the successor keeps the predecessor's posture (persistent here): the handover stamp, no owner pid, no restart stamp, no owner pipe", spawned[0]?.env.MERCURY_DAEMON_HANDOVER_FROM === '424242' && spawned[0]?.env.MERCURY_DAEMON_PERSIST === '1' && spawned[0]?.env.MERCURY_DAEMON_OWNER_PID === undefined && spawned[0]?.env.MERCURY_DAEMON_SUCCESSOR_OF === undefined && spawned[0]?.ownerPipe === false && spawned[0]?.persist === true, `the env built in handoverDaemonVersion (src/daemon/control/handshake.ts) must set the handover and persist stamps and drop the owner pid and restart stamp — ${text(spawned[0]?.env)}`)
-    check('the receipt names the deployed tree and what the old daemon keeps', typeof receipt === 'string' && receipt.includes('new0000000000') && receipt.includes('2 live sessions'), `the receipt text of handoverDaemonVersion in src/daemon/control/handshake.ts must name the deployed tree and the live session count — ${String(receipt)}`)
-    const again = await hs.handoverDaemonVersion(verdict, { state: 'armed', live: 2 }, opts)
-    check('one handover per predecessor per screen', again === null && spawned.length === 1, 'handoverDaemonVersion in src/daemon/control/handshake.ts must remember a predecessor it already asked about and return null on the second ask')
-    const matched = await hs.handoverDaemonVersion({ ...verdict, daemon: { ...verdict.daemon, buildTree: 'new0000000000' } }, { state: 'armed', live: 2 }, opts)
-    check('a daemon already on the deployed build is left alone', matched === null && spawned.length === 1, 'handoverDaemonVersion in src/daemon/control/handshake.ts must return null when the daemon buildTree equals the deployed tree')
-    const restarting = await hs.handoverDaemonVersion(verdict, { state: 'restarting', live: 0 }, opts)
-    check('a daemon restarting itself is left alone', restarting === null && spawned.length === 1, 'handoverDaemonVersion in src/daemon/control/handshake.ts must return null when the restart state is restarting')
-    hs.resetHandoverAsksForTesting()
-    const gone = spawnSync('true').pid ?? 1
-    const spawnedDead: number[] = []
-    const deadOpts = { ...opts, spawn: () => { spawnedDead.push(gone); return gone } }
-    await hs.handoverDaemonVersion(verdict, { state: 'armed', live: 2 }, deadOpts)
-    const afterDead = await hs.handoverDaemonVersion(verdict, { state: 'armed', live: 2 }, deadOpts)
-    check('a successor that died is not remembered: the next ask spawns again (a screen is never stuck behind one failed successor)', typeof afterDead === 'string' && spawnedDead.length === 2, 'handoverDaemonVersion in src/daemon/control/handshake.ts must forget a spawned successor whose pid is no longer alive and spawn again on the next ask')
-    hs.resetHandoverAsksForTesting()
-    await sock.writeDaemonState({ pid: process.pid, version: '1.0.0', origin: 'transient', startedAt: Date.now(), dir: work, controlSock: sock.controlSockPath() })
-    const already = await hs.handoverDaemonVersion(verdict, { state: 'armed', live: 2 }, opts)
-    check('a screen finding a live successor already on the record spawns nothing, marks the predecessor in flight and waits for the successor', typeof already === 'string' && already.includes(`pid ${process.pid}`) && spawned.length === 1 && hs.handoverInFlightFor(424242), `handoverDaemonVersion in src/daemon/control/handshake.ts must, with a live daemon record already written, spawn nothing, mark the predecessor in flight and return a receipt naming that pid — ${String(already)}`)
-    await sock.clearDeadDaemonRecords()
-    hs.resetHandoverAsksForTesting()
-    const owned = await hs.handoverDaemonVersion({ ...verdict, daemon: { ...verdict.daemon, ownerPid: 9191 } }, { state: 'refused', live: 1 }, opts)
-    check("an owned predecessor's successor carries the same owner pid and no persistence", typeof owned === 'string' && spawned[1]?.env.MERCURY_DAEMON_OWNER_PID === '9191' && spawned[1]?.env.MERCURY_DAEMON_PERSIST === undefined, `handoverDaemonVersion in src/daemon/control/handshake.ts must pass an owned predecessor owner pid on and leave persist unset — ${text(spawned[1]?.env)}`)
-    hs.resetHandoverAsksForTesting()
+    if (process.platform === 'win32') {
+      const held = await hs.handoverDaemonVersion(verdict, { state: 'armed', live: 2 }, opts)
+      check('on Windows an armed restart behind live sessions spawns no successor and gives no receipt: the old daemon keeps the pipe until they close', held === null && spawned.length === 0 && !hs.handoverInFlightFor(424242), `handoverDaemonVersion in src/daemon/control/handshake.ts must hand over only when decideHandover does — ${text({ held, spawned })}`)
+      console.log("  [SKIP] §1b's successor rows are the POSIX road: on Windows decideHandover waits for the live sessions to close (src/daemon/control/handover.ts), as §1 reads")
+    } else {
+      const receipt = await hs.handoverDaemonVersion(verdict, { state: 'armed', live: 2 }, opts)
+      check('an armed restart on an older daemon spawns the successor from the DEPLOYED runtime, never the screen\'s own bundle', typeof receipt === 'string' && spawned.length === 1 && spawned[0]?.script === '/deployed/runtime/dist/mercury.mjs', `handoverDaemonVersion in src/daemon/control/handshake.ts must spawn once from the deployedRuntime script and return a string receipt — ${text({ receipt, spawned })}`)
+      check('while the successor comes up the predecessor is marked in flight (no new work goes to it), and only it', hs.handoverInFlightFor(424242) && !hs.handoverInFlightFor(1), 'handoverDaemonVersion in src/daemon/control/handshake.ts must mark the predecessor pid in flight, so handoverInFlightFor is true for it and false for any other pid')
+      check("the successor keeps the predecessor's posture (persistent here): the handover stamp, no owner pid, no restart stamp, no owner pipe", spawned[0]?.env.MERCURY_DAEMON_HANDOVER_FROM === '424242' && spawned[0]?.env.MERCURY_DAEMON_PERSIST === '1' && spawned[0]?.env.MERCURY_DAEMON_OWNER_PID === undefined && spawned[0]?.env.MERCURY_DAEMON_SUCCESSOR_OF === undefined && spawned[0]?.ownerPipe === false && spawned[0]?.persist === true, `the env built in handoverDaemonVersion (src/daemon/control/handshake.ts) must set the handover and persist stamps and drop the owner pid and restart stamp — ${text(spawned[0]?.env)}`)
+      check('the receipt names the deployed tree and what the old daemon keeps', typeof receipt === 'string' && receipt.includes('new0000000000') && receipt.includes('2 live sessions'), `the receipt text of handoverDaemonVersion in src/daemon/control/handshake.ts must name the deployed tree and the live session count — ${String(receipt)}`)
+      const again = await hs.handoverDaemonVersion(verdict, { state: 'armed', live: 2 }, opts)
+      check('one handover per predecessor per screen', again === null && spawned.length === 1, 'handoverDaemonVersion in src/daemon/control/handshake.ts must remember a predecessor it already asked about and return null on the second ask')
+      const matched = await hs.handoverDaemonVersion({ ...verdict, daemon: { ...verdict.daemon, buildTree: 'new0000000000' } }, { state: 'armed', live: 2 }, opts)
+      check('a daemon already on the deployed build is left alone', matched === null && spawned.length === 1, 'handoverDaemonVersion in src/daemon/control/handshake.ts must return null when the daemon buildTree equals the deployed tree')
+      const restarting = await hs.handoverDaemonVersion(verdict, { state: 'restarting', live: 0 }, opts)
+      check('a daemon restarting itself is left alone', restarting === null && spawned.length === 1, 'handoverDaemonVersion in src/daemon/control/handshake.ts must return null when the restart state is restarting')
+      hs.resetHandoverAsksForTesting()
+      const gone = spawnSync('true').pid ?? 1
+      const spawnedDead: number[] = []
+      const deadOpts = { ...opts, spawn: () => { spawnedDead.push(gone); return gone } }
+      await hs.handoverDaemonVersion(verdict, { state: 'armed', live: 2 }, deadOpts)
+      const afterDead = await hs.handoverDaemonVersion(verdict, { state: 'armed', live: 2 }, deadOpts)
+      check('a successor that died is not remembered: the next ask spawns again (a screen is never stuck behind one failed successor)', typeof afterDead === 'string' && spawnedDead.length === 2, 'handoverDaemonVersion in src/daemon/control/handshake.ts must forget a spawned successor whose pid is no longer alive and spawn again on the next ask')
+      hs.resetHandoverAsksForTesting()
+      await sock.writeDaemonState({ pid: process.pid, version: '1.0.0', origin: 'transient', startedAt: Date.now(), dir: work, controlSock: sock.controlSockPath() })
+      const already = await hs.handoverDaemonVersion(verdict, { state: 'armed', live: 2 }, opts)
+      check('a screen finding a live successor already on the record spawns nothing, marks the predecessor in flight and waits for the successor', typeof already === 'string' && already.includes(`pid ${process.pid}`) && spawned.length === 1 && hs.handoverInFlightFor(424242), `handoverDaemonVersion in src/daemon/control/handshake.ts must, with a live daemon record already written, spawn nothing, mark the predecessor in flight and return a receipt naming that pid — ${String(already)}`)
+      await sock.clearDeadDaemonRecords()
+      hs.resetHandoverAsksForTesting()
+      const owned = await hs.handoverDaemonVersion({ ...verdict, daemon: { ...verdict.daemon, ownerPid: 9191 } }, { state: 'refused', live: 1 }, opts)
+      check("an owned predecessor's successor carries the same owner pid and no persistence", typeof owned === 'string' && spawned[1]?.env.MERCURY_DAEMON_OWNER_PID === '9191' && spawned[1]?.env.MERCURY_DAEMON_PERSIST === undefined, `handoverDaemonVersion in src/daemon/control/handshake.ts must pass an owned predecessor owner pid on and leave persist unset — ${text(spawned[1]?.env)}`)
+      hs.resetHandoverAsksForTesting()
+    }
   }
 }
 
@@ -232,6 +241,24 @@ check('the predecessor serves the plane (hello answers its old tree)', await (as
 })(), 'the fixture server in this file did not answer hello on controlSockPath() in src/daemon/control/controlSocket.ts; check that the socket path is free')
 const refusedBefore = await sock.daemonControlRpc({ op: 'sessionAdmit', workspaceDir: work, birthKey: randomUUID(), isolation: 'shared', model: UNKNOWN_CLAUDE_ID, bornBlank: true } as never, { timeoutMs: 5000 })
 check("before the move, a birth on the old daemon is refused with the owner's words", !refusedBefore.ok && (refusedBefore as { error?: string }).error === OWNER_WORDS, `the sessionAdmit sent through daemonControlRpc in src/daemon/control/controlSocket.ts must reach the fixture and return its error text unchanged — ${text(refusedBefore)}`)
+
+if (process.platform === 'win32') {
+  console.log(`  [SKIP] the successor rows of §2, §3 and §4 are the POSIX road: ${handoverModule?.pipeHeldWords(1) ?? 'on Windows the deployed build waits for the live sessions to close'} (decideHandover in src/daemon/control/handover.ts), so no successor shares the plane here`)
+  section('§2w on Windows a change the screen makes reaches the one daemon directly')
+  const framed = (op: string): Array<Record<string, unknown>> => received.filter(r => r.op === op)
+  predecessorTells = true
+  const switched = await sock.daemonControlRpc({ op: 'extensionsChanged' } as never, { timeoutMs: 10_000 })
+  check("an extensions switch reaches the old daemon directly, once, under the screens' key, not marked as forwarded, and its runners are counted", switched.ok && switched.op === 'extensionsChanged' && switched.told === 1 && framed('extensionsChanged').length === 1 && framed('extensionsChanged')[0]?.auth === oldKey && framed('extensionsChanged')[0]?.forwarded !== true, `the extensionsChanged op sent through daemonControlRpc in src/daemon/control/controlSocket.ts must reach the one daemon on the plane — ${text({ switched, framed: framed('extensionsChanged') })}`)
+  const signedIn = await sock.daemonControlRpc({ op: 'signIns', refresh: true } as never, { timeoutMs: 10_000 })
+  const seenHome = signedIn.ok && signedIn.op === 'signIns' ? signedIn.view.home : null
+  check("a credential change in the screen reaches the old daemon directly, once, under the screens' key, not marked as forwarded, and the answer is that daemon's own view", seenHome === OLD_VIEW_HOME && framed('signIns').length === 1 && framed('signIns')[0]?.refresh === true && framed('signIns')[0]?.forwarded !== true && framed('signIns')[0]?.auth === oldKey, `the signIns refresh sent through daemonControlRpc in src/daemon/control/controlSocket.ts must reach the one daemon on the plane — ${text({ seenHome, framed: framed('signIns') })}`)
+  child.kill('SIGTERM')
+  fixture.close()
+  await lock?.release()
+  rmSync(scratch, { recursive: true, force: true })
+  console.log(failures === 0 ? '\n✅ prove-daemon-handover — all checks pass' : `\n❌ prove-daemon-handover — ${failures} check(s) failed`)
+  process.exit(failures === 0 ? 0 : 1)
+}
 
 const successorEnv: NodeJS.ProcessEnv = {
   ...process.env,

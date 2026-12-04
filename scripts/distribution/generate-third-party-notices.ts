@@ -210,31 +210,31 @@ lines.push(
   `- **Python runtime** ${pythonRuntime.version ?? '(not vendored on this checkout)'} — CPython, Python Software Foundation, ${pythonRuntime.license ?? 'Python-2.0'} (https://www.python.org/), as built by python-build-standalone release ${pythonRuntime.release ?? '<release>'} (${pythonRuntime.repository ?? 'https://github.com/astral-sh/python-build-standalone'}). Receipt: vendor/python.lock.json (one upstream install_only_stripped archive + sha256 per platform, every digest from that release's SHA256SUMS); the release archive ships the platform's interpreter and standard library at dist/vendor/python/ with CPython's own LICENSE.txt at the pack root and, under licenses/, the licence texts of the components the upstream build links into it (Berkeley DB, bzip2, Expat, libedit, libffi, liblzma, libuuid, mpdecimal, ncurses, OpenSSL 3, SQLite, zlib, zlib-ng and zstd; vendor/python-licences carries the same texts, each pinned by sha256 in the lock). The Python debugger runs its bundled adapter on this interpreter; pip, IDLE, tkinter, the test suite and the headers stay out of the pack.`,
 )
 {
+  const native = 'dist/vendor/native/<platform>'
+  const beside = `the crate inventory of the four native files ships beside them as \`${native}/NOTICES.json\`, with every linked crate's licence text under \`${native}/licenses/<crate>-<version>/\``
   lines.push(
-    `- **voice capture pack** (\`dist/vendor/voice/<platform>/mercury_voice.node\`) — Mercury's own Node-API addon, built from the repository's native/voice sources with cargo (never fetched). It statically links the Rust crates it depends on, chiefly cpal (Apache-2.0 / MIT, https://github.com/RustAudio/cpal) and napi-rs (MIT, https://github.com/napi-rs/napi-rs); the full per-platform crate inventory ships beside the addon as \`NOTICES.json\`, with every linked crate's licence text under \`licenses/<crate>-<version>/\`.`,
+    `- **native library** (\`${native}/\`) — Mercury's own Node-API library, built from the repository's native/ sources with cargo (never fetched). It ships as four files, each opened at its first use: \`mercury_native.<platform>.node\` (the terminal hand-back and the semantic embedder), \`mercury_native_desktop.<platform>.node\` (the desktop driver), \`mercury_native_voice.<platform>.node\` (voice capture) and \`mercury_native_whisper.<platform>.node\` (the on-device transcriber). Every file statically links the Rust crates it depends on, napi-rs among them (MIT, https://github.com/napi-rs/napi-rs); ${beside}.`,
   )
-}
-{
   lines.push(
-    `- **on-device transcriber pack** (\`dist/vendor/whisper/<platform>/mercury_whisper.node\`) — Mercury's own Node-API addon, built from the repository's native/whisper sources with cargo (never fetched). It statically links whisper.cpp and ggml (The ggml authors, MIT, https://github.com/ggml-org/whisper.cpp) through whisper-rs (Unlicense, https://codeberg.org/tazz4843/whisper-rs) and napi-rs (MIT, https://github.com/napi-rs/napi-rs); the per-platform crate inventory ships beside the addon as \`NOTICES.json\`, with every licence text under \`licenses/<crate>-<version>/\` and whisper.cpp's LICENSE (it covers ggml) under \`licenses/whisper.cpp-<version>/\`.`,
+    `- **voice capture** (\`${native}/mercury_native_voice.<platform>.node\`) — statically links cpal (Apache-2.0 / MIT, https://github.com/RustAudio/cpal).`,
+  )
+  lines.push(
+    `- **on-device transcriber** (\`${native}/mercury_native_whisper.<platform>.node\`) — statically links whisper.cpp and ggml (The ggml authors, MIT, https://github.com/ggml-org/whisper.cpp) through whisper-rs (Unlicense, https://codeberg.org/tazz4843/whisper-rs); whisper.cpp's LICENSE (it covers ggml) ships under \`${native}/licenses/whisper.cpp-<version>/\`.`,
   )
   lines.push(
     `- **Whisper speech models** (downloaded on first use into the config home, never in the archive) — OpenAI Whisper weights (Copyright (c) 2022 OpenAI, MIT, https://github.com/openai/whisper), converted to the ggml format by the whisper.cpp authors (https://huggingface.co/ggerganov/whisper.cpp, MIT). Receipt: vendor/whisper-models.lock.json (url · bytes · sha256 per model); the download verifies the digest before the file takes its name.`,
   )
-}
-{
   lines.push(
-    `- **desktop driver pack** (\`dist/vendor/desktop/<platform>/mercury_desktop.node\`) — Mercury's own Node-API addon, built from the repository's native/desktop sources with cargo (never fetched). It drives the platform's own screen and input layers and statically links the Rust crates it depends on, chiefly png (MIT OR Apache-2.0, https://github.com/image-rs/image-png), napi-rs (MIT, https://github.com/napi-rs/napi-rs), the objc2 family on macOS (MIT, https://github.com/madsmtm/objc2), the windows crate on Windows (MIT OR Apache-2.0, https://github.com/microsoft/windows-rs) and x11rb on Linux (MIT OR Apache-2.0, https://github.com/psychon/x11rb); the full per-platform crate inventory ships beside the addon as \`NOTICES.json\`, with every linked crate's licence text under \`licenses/<crate>-<version>/\`.`,
+    `- **desktop driver** (\`${native}/mercury_native_desktop.<platform>.node\`) — drives the platform's own screen and input layers and statically links png (MIT OR Apache-2.0, https://github.com/image-rs/image-png), the objc2 family on macOS (MIT, https://github.com/madsmtm/objc2), the windows crate on Windows (MIT OR Apache-2.0, https://github.com/microsoft/windows-rs) and x11rb on Linux (MIT OR Apache-2.0, https://github.com/psychon/x11rb).`,
   )
-}
-{
   lines.push(
-    `- **semantic embedder pack** (\`dist/vendor/embed/<platform>/mercury_embed.node\`) — Mercury's own Node-API addon, built from the repository's native/embed sources with cargo (never fetched). It reads GGUF embedding weights and runs the model on the CPU (Accelerate on macOS). Its Rust crates and their licence texts ship beside the addon in \`dist/vendor/embed/<platform>/NOTICES.json\` and \`licenses/\` (MIT, Apache-2.0, ISC and Unlicense crates, the napi bindings among them).`,
+    `- **semantic embedder and terminal hand-back** (\`${native}/mercury_native.<platform>.node\`) — the embedder reads GGUF embedding weights and runs the model on the CPU (Accelerate on macOS); the hand-back reads and reclaims the terminal's foreground process group through libc (MIT OR Apache-2.0, https://github.com/rust-lang/libc). Their crates are MIT, Apache-2.0, ISC and Unlicense.`,
   )
   lines.push(
     `- **embedding model** (\`dist/vendor/embed-models/bge-base-en-v1.5-q8_0.gguf\`, 118 MB) — BAAI BGE base en v1.5 weights (Copyright BAAI, MIT, https://huggingface.co/BAAI/bge-base-en-v1.5), 8-bit GGUF conversion from https://huggingface.co/CompendiumLabs/bge-base-en-v1.5-gguf, verified against the sha256 in vendor/embed-models.lock.json before it ships. The other models the lock names (GTE base, MIT; all-MiniLM-L6-v2, Apache-2.0; Nomic Embed Text v1.5, Apache-2.0) are fetched on demand into the config home and never ship in the archive.`,
   )
 }
+
 {
   const sharpMeta = pkgMeta('sharp')
   lines.push(

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -35,6 +35,7 @@ const BAD_REGION = 'us-west-2.fixture.example/x'
 const GLOBAL = 'bedrock/global.amazon.ergo-1.0'
 const GATEWAY_ID = 'bedrock/us.anthropic.claude-sonnet-4-6'
 const SETTLED = 'ERGO-DRIVE-SETTLED'
+const PASSED_OVER = 'AWS_BEARER_TOKEN_BEDROCK is set, not a sign-in, and no pick of Amazon Bedrock is recorded since it was signed out'
 const GOOD_REGION_WORDS = 'Requests go to Region us-west-2; MERCURY_BEDROCK_REGION changes it.'
 const BAD_REGION_WORDS = `AWS_REGION is '${BAD_REGION}', which is no AWS Region name such as us-west-2: correct it, or set MERCURY_BEDROCK_REGION to the Region the Amazon Bedrock key works in.`
 const CARD_WORDS = (region: string): string => `Stored auth-scoped (mode 600), unchecked until the first turn; AWS_BEARER_TOKEN_BEDROCK wins. ${region} Short-term keys work only in the Region that issued them.`
@@ -106,6 +107,7 @@ function ptyEnv(home: string): NodeJS.ProcessEnv {
   env.MERCURY_BEDROCK_API_BASE = SEAM
   return env
 }
+const chatPane = (text: string): string => text.split('\n').map(line => line.slice(line.indexOf('│') + 1)).join('\n')
 const excerpt = (text: string): string => text.split('\n').filter(l => l.trim()).slice(0, 16).join('\n')
 
 type Hit = { path: string; authorization: string | null; body: Record<string, unknown> }
@@ -216,12 +218,18 @@ try {
   check('after the card stored a key and mercury auth logout signed out, the variable still exported is no word: the run asks for a model and sends nothing', afterLogout.code !== 0 && afterLogout.said.includes('choose a model') && afterLogout.hits.length === 0, `${afterLogout.said.slice(-600)} · userWordStands in src/models/roads/providerUsage.ts`)
   const continueEnv = { ...ptyEnv(regionHome), AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }
   delete continueEnv.ANTHROPIC_API_KEY
+  const pickHome = join(ROOT, 'pick-again-120x50')
+  cpSync(regionHome, pickHome, { recursive: true })
   const beforeContinue = hits.length
   const continued = await ptyLeg('continue-after-logout-120x50', regionHome, continueEnv, [faceGate(`${ESC}[B`, 'face'), gate('❯ Continue Last Session', '\r'), gate('? for shortcuts', 'hello\r', 'chat'), witness('choose a model · /model', 'answer')], 'choose a model · /model', 120, 50)
   const continuedAnswer = continued.marks.get('answer') ?? ''
-  check(`after mercury auth logout, with AWS_BEARER_TOKEN_BEDROCK exported, Continue Last Session on a session born on Amazon Ergo says its model has no credential here, and "hello" sends Amazon Bedrock nothing (base: it resumed on ${GLOBAL} and the turn was billed to the variable's key)`, continued.result.status === 0 && squeeze(continuedAnswer).includes(squeeze(`the session's model ${GLOBAL} has no credential here`)) && hits.length === beforeContinue, `${continued.result.stderr.slice(-400)} ${excerpt(continuedAnswer)} requests: ${JSON.stringify(hits.slice(beforeContinue).map(hit => hit.authorization))} · choiceWithdrawn in src/models/roads/providerUsage.ts, read by the resume road in src/daemon/concourse-workers/admit.ts`)
+  check(`after mercury auth logout, with AWS_BEARER_TOKEN_BEDROCK exported, Continue Last Session on a session born on Amazon Ergo says the variable is set and is no sign-in since the sign-out, names /model and not --model, and "hello" sends Amazon Bedrock nothing (base: "the session's model … has no credential here")`, continued.result.status === 0 && squeeze(chatPane(continuedAnswer)).includes(squeeze(`▲ Amazon Bedrock was signed out after the session's model ${GLOBAL} was chosen, and AWS_BEARER_TOKEN_BEDROCK is set, not a sign-in — the first model send picks the neutral default; /model chooses`)) && !continuedAnswer.includes('--model') && !continuedAnswer.includes('no credential') && hits.length === beforeContinue, `${continued.result.stderr.slice(-400)} ${excerpt(continuedAnswer)} requests: ${JSON.stringify(hits.slice(beforeContinue).map(hit => hit.authorization))} · choiceWithdrawn in src/models/roads/providerUsage.ts, read by the resume road in src/daemon/concourse-workers/admit.ts`)
+  const beforePick = hits.length
+  const pick = await ptyLeg('pick-again-120x50', pickHome, { ...continueEnv, MERCURY_CONFIG_DIR: pickHome, MERCURY_DAEMON_DIR: join(pickHome, 'daemon') }, [faceGate(`${ESC}[B`, 'face'), gate('❯ Continue Last Session', '\r'), gate('? for shortcuts', 'hello\r', 'chat'), gate('choose a model · /model', `${'\x7f'.repeat('hello'.length)}/model ${GLOBAL}\r`, 'refused'), gate('Model now:', 'hello\r', 'picked'), witness(SETTLED, 'settled')], SETTLED, 120, 50)
+  const pickedAgain = hits.slice(beforePick)
+  check(`in that session /model ${GLOBAL} chooses Amazon Ergo again, and the next "hello" runs on AWS_BEARER_TOKEN_BEDROCK with no refusal`, pick.result.status === 0 && (pick.marks.get('settled') ?? '').includes(SETTLED) && pickedAgain.length === 1 && pickedAgain[0]!.authorization === `Bearer ${ENV_KEY}`, `${pick.result.stderr.slice(-300)} ${excerpt(pick.marks.get('picked') ?? '')} requests: ${JSON.stringify(pickedAgain.map(hit => hit.authorization))} · /model sends set-model, which src/daemon/session-seat/model.ts applies when the record's count is not the current one, and the runner's applySeatModel stamps the choice now`)
   const resumedBefore = await inProject('resume-before', ['run', '--resume', beforeId, '--format', 'rows', 'say the word'], { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, regionHome)
-  check(`a headless --resume of a session from before the sign-out says its model is not usable and that no default model is set, and sends Amazon Bedrock nothing (base: it resumed on ${GLOBAL} with the variable's key)`, resumedBefore.hits.length === 0 && resumedBefore.said.includes(`The resumed session's model '${GLOBAL}' is not usable (the bedrock family holds no credential on this account), and no default model is set; name one with --model.`), `${resumedBefore.said.slice(-600)} requests: ${JSON.stringify(resumedBefore.hits.map(hit => hit.authorization))} · resolveHeadlessModel in src/daemon/runner/model.ts asks choiceWithdrawn with the count the transcript's model row holds`)
+  check(`a headless --resume of a session from before the sign-out says its model is not usable and that no default model is set, and sends Amazon Bedrock nothing (base: it resumed on ${GLOBAL} with the variable's key)`, resumedBefore.hits.length === 0 && resumedBefore.said.includes(`The resumed session's model '${GLOBAL}' is not usable (Amazon Bedrock was signed out after it was chosen, and AWS_BEARER_TOKEN_BEDROCK is set, not a sign-in), and no default model is set; name one with --model.`), `${resumedBefore.said.slice(-600)} requests: ${JSON.stringify(resumedBefore.hits.map(hit => hit.authorization))} · resolveHeadlessModel in src/daemon/runner/model.ts asks choiceWithdrawn with the count the transcript's model row holds`)
   const newestBeforeRename = newestSession(regionHome)
   const renamed = await inProject('continue-named-again', ['run', '--continue', '--model', GLOBAL, 'say the word'], { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, regionHome)
   check('mercury run --continue --model on that same session, with only the variable set, names Amazon Ergo again and runs on the variable', newestBeforeRename === beforeId && renamed.code === 0 && renamed.said.includes(SETTLED) && renamed.hits.length === 1 && renamed.hits[0]!.authorization === `Bearer ${ENV_KEY}`, `newest ${newestBeforeRename} · ${renamed.said.slice(-600)} ${JSON.stringify(renamed.hits.map(hit => [hit.authorization, hit.body.model]))}`)
@@ -250,6 +258,19 @@ try {
   await built('switch-logout', ['auth', 'logout'], {}, switchHome)
   const afterSwitchLogout = await headless('after-switch-logout', { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, [], switchHome)
   check('and after mercury auth logout that switch no longer stands: the run asks for a model and sends nothing', afterSwitchLogout.code !== 0 && afterSwitchLogout.said.includes('choose a model') && afterSwitchLogout.hits.length === 0, `${afterSwitchLogout.said.slice(-600)} · userWordStands in src/models/roads/providerUsage.ts, withdrawnSwitchAt and recordSignOut in src/models/sign-in/account-ledger/signInLedger.ts`)
+  const pinHome = join(ROOT, 'pinned-default-120x50')
+  seedFirstRun(pinHome, [CWD])
+  await built('pin-logout', ['auth', 'logout'], {}, pinHome)
+  writeFileSync(join(pinHome, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } }, engine: { model: GLOBAL } }))
+  const pinEnv = { ...ptyEnv(pinHome), AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }
+  delete pinEnv.ANTHROPIC_API_KEY
+  const beforePin = hits.length
+  const pinned = await ptyLeg('pinned-default-120x50', pinHome, pinEnv, [faceGate('\r', 'face'), gate('? for shortcuts', 'hello\r', 'chat'), witness('choose a model · /model', 'answer')], 'choose a model · /model', 120, 50)
+  const pinnedAnswer = pinned.marks.get('answer') ?? ''
+  check(`with only the variable set, a default written into settings by hand after a counted sign-out is passed over, and the new chat says so and what picks it again (base: no word of it)`, pinned.result.status === 0 && squeeze(chatPane(pinnedAnswer)).includes(squeeze(`▲ the saved default ${GLOBAL} is passed over: ${PASSED_OVER}; /model or /defaultprovider bedrock picks it again`)) && hits.length === beforePin, `${pinned.result.stderr.slice(-300)} ${excerpt(chatPane(pinnedAnswer))} · passedOverDefaultNote in src/daemon/switchboard/bornSession.ts hands the receipt to the birth, beside birthFallbackModel's`)
+  const pinHealth = await built('pin-health', ['health', '--json'], { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, pinHome)
+  const pinRow = (JSON.parse(pinHealth.stdout) as { sections: Array<{ checks: Array<{ id: string; evidence?: string; detail?: string }> }> }).sections.flatMap(section => section.checks).find(row => row.id === 'model')
+  check('mercury health says the settings pin is passed over and what picks it again, not that the live session overrides it', String(pinRow?.evidence).includes(`settings pin ${GLOBAL} is passed over: ${PASSED_OVER}`) && String(pinRow?.detail).includes('/model or /defaultprovider bedrock picks it again'), `${JSON.stringify(pinRow)} · modelCheck in src/platform/health/sections/settings/model.ts`)
   const statedHome = join(ROOT, 'run-stated-output')
   mkdirSync(statedHome, { recursive: true })
   writeFileSync(join(statedHome, 'settings.json'), JSON.stringify({ models: { [GLOBAL]: { maxOutputTokens: 16_000 } } }))

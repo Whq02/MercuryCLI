@@ -5,16 +5,7 @@ edition.workspace = true
 description = "Mercury's native addon, as a Node-API module: voice capture (input devices and 16 kHz mono capture over the platform audio layer) and the terminal hand-back (the controlling terminal's foreground process group, read and reclaimed)"
 publish.workspace = true
 
-[lib]
-crate-type = ["cdylib"]
-
 [dependencies]
 napi.workspace = true
-napi-derive.workspace = true
+mercury_boundary.workspace = true
 cpal = "0.18"
-
-[target.'cfg(unix)'.dependencies]
-libc.workspace = true
-
-[build-dependencies]
-napi-build.workspace = true

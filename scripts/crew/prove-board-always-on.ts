@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import type { ScriptedTurn } from '../lib/fixtureApi.ts'
+import { captureRoad, systemTextOf, type ChatRequest } from '../prompt/_localProfileCapture.ts'
 import { bootLead, closeWorld, DIST, LEAD_MODEL, makeTally, makeWorld, record, toolResultOf, userTextsOf } from './crew-world.ts'
 
 const CHILD_MODEL = 'claude-opus-4-6'
@@ -42,6 +43,7 @@ tally.section('§1 the default session, tool deferral on: a read-only scout hold
   const world = await makeWorld('board-always-on-scout', [
     lead({ kind: 'tool_use', name: 'Crewmate', id: 'launch-scout', input: { name: 'look', description: 'Read the notes', prompt: 'scout-child. Post what you read, then finish.', crewmate_type: 'mercury-scout', run_in_background: true, model: CHILD_MODEL } }),
     child({ kind: 'tool_use', name: 'CrewBoard', id: 'scout-post', input: { op: 'post', clientOpId: 'scout-note', kind: 'result', text: 'SCOUT-NOTE the notes are read', mentions: ['main'] } }),
+    child({ kind: 'tool_use', name: 'Edit', id: 'scout-edit', input: { file_path: 'README.md', old_string: '# fixture', new_string: '# scout was here' } }),
     child({ kind: 'tool_use', name: 'Bash', id: 'scout-touch', input: { command: 'touch scout-wrote.txt', description: 'Write a file' } }),
     child({ kind: 'text', text: 'SCOUT-DONE' }),
     ...idle(),
@@ -51,7 +53,7 @@ tally.section('§1 the default session, tool deferral on: a read-only scout hold
   try {
     session.submit('scout-parent: launch the scout, then wait.')
     await session.waitFor('the scout never reached its shell call', () => toolResultOf(world, 'scout-touch') !== null)
-    await session.waitFor('the scout never finished', () => bodiesOf(world, CHILD_MODEL).length >= 3)
+    await session.waitFor('the scout never finished', () => bodiesOf(world, CHILD_MODEL).length >= 4)
     const scout = bodiesOf(world, CHILD_MODEL)[0]
     const first = bodiesOf(world, LEAD_MODEL)[0]
     record('scout-first-request-tools.txt', namesOf(scout) + '\n')
@@ -61,9 +63,11 @@ tally.section('§1 the default session, tool deferral on: a read-only scout hold
     tally.check("the scout's post lands", landed(world, 'scout-post'), `${answered(world, 'scout-post')} — scoutRefusal in src/tools/crewmate/scoutPolicy.ts must pass a CrewBoard post`)
     await session.waitFor('the lead never read the scout post', () => leadRead(world, 'SCOUT-NOTE'), 30_000).catch(() => undefined)
     tally.check('the lead reads what the scout posted', leadRead(world, 'SCOUT-NOTE'), 'a post naming main must reach the lead (src/crew/board/store/posting.ts)')
+    const edit = toolResultOf(world, 'scout-edit')
+    tally.check("and its Edit is still refused while its post stands on the board: the file is as it was", landed(world, 'scout-post') && edit?.isError === true && readFileSync(join(world.project, 'README.md'), 'utf8') === '# fixture\n', `${answered(world, 'scout-edit')} — restrictScoutTools in src/tools/crewmate/scoutPolicy.ts gives a scout the board and no editor`)
     const touch = toolResultOf(world, 'scout-touch')
     tally.check('the scout still cannot write: its shell write is refused and no file appears', touch?.isError === true && touch.text.includes('read-only') && !existsSync(join(world.project, 'scout-wrote.txt')), `${answered(world, 'scout-touch')} — restrictScoutTools in src/tools/crewmate/scoutPolicy.ts must keep refusing writes`)
-    tally.check("the lead's first request holds CrewBoard's definition in full", inFull(first, 'CrewBoard'), `its tools: ${namesOf(first)} — the CrewBoard tool in src/crew/board/implementation.ts must load in full (alwaysLoad), never behind ToolSearch`)
+    tally.check("the lead's first request holds CrewBoard's definition in full", inFull(first, 'CrewBoard'), `its tools: ${namesOf(first)} — the CrewBoard tool in src/crew/board/implementation.ts must load in full for a lead on a hosted model (loadInFullOnCloud), never behind ToolSearch`)
     await session.end()
   } catch (error) {
     tally.check('the scout leg ran', false, error instanceof Error ? error.message : String(error))
@@ -139,29 +143,36 @@ tally.section('§3 /swarm off in the session: it hides rows and nothing else —
   }
 }
 
-tally.section('§4 a custom agent: a tool allow-list does not take CrewBoard away from a seat or from a lead; a disallow by name does')
+tally.section('§4 a custom agent: a tool allow-list does not take CrewBoard away from a seat or from a lead; a disallow by name does; an agent with no tool stays without one')
 {
+  const PLAIN_MODEL = 'claude-opus-4-8'
   const world = await makeWorld('board-always-on-agents', [
     lead({ kind: 'tool_use', name: 'Crewmate', id: 'launch-reader', input: { name: 'reader', description: 'Read one file', prompt: 'reader-child. Finish.', crewmate_type: 'reads-only', run_in_background: true, model: CHILD_MODEL } }),
     lead({ kind: 'tool_use', name: 'Crewmate', id: 'launch-quiet', input: { name: 'quiet', description: 'Work without the board', prompt: 'quiet-child. Finish.', crewmate_type: 'no-board', run_in_background: true, model: OTHER_MODEL } }),
+    lead({ kind: 'tool_use', name: 'Crewmate', id: 'launch-plain', input: { name: 'plain', description: 'Answer in prose', prompt: 'plain-child. Answer.', crewmate_type: 'no-tools', run_in_background: true, model: PLAIN_MODEL } }),
     child({ kind: 'text', text: 'READER-DONE' }),
     other({ kind: 'text', text: 'QUIET-DONE' }),
+    { kind: 'text', text: 'PLAIN-DONE', whenModel: 'opus-4-8', model: PLAIN_MODEL } as ScriptedTurn,
     ...idle(),
   ])
   const agents = join(world.project, '.mercury', 'agents')
   mkdirSync(agents, { recursive: true })
   writeFileSync(join(agents, 'reads-only.md'), '---\nname: reads-only\ndescription: reads one file\ntools: Read\n---\nRead what you are asked to read.\n')
   writeFileSync(join(agents, 'no-board.md'), '---\nname: no-board\ndescription: works without the board\ndisallowedTools: CrewBoard\n---\nDo the work.\n')
+  writeFileSync(join(agents, 'no-tools.md'), '---\nname: no-tools\ndescription: answers in prose\ntools: []\n---\nAnswer in prose.\n')
   writeFileSync(join(agents, 'lists-lead.md'), '---\nname: lists-lead\ndescription: a lead that lists its tools\ntools: Read\n---\nLead the listed work.\n')
   const session = bootLead(world, ['--sovereign'], TOOLS)
   try {
     session.submit('agents-parent: launch both seats, then wait.')
-    await session.waitFor('the two seats never asked', () => bodiesOf(world, CHILD_MODEL).length >= 1 && bodiesOf(world, OTHER_MODEL).length >= 1)
+    const plainAsks = (): WireBody[] => world.fixture.messageRequests().map(request => request.body as WireBody).filter(body => body?.model === PLAIN_MODEL)
+    await session.waitFor('the three seats never asked', () => bodiesOf(world, CHILD_MODEL).length >= 1 && bodiesOf(world, OTHER_MODEL).length >= 1 && plainAsks().length >= 1)
     const reader = bodiesOf(world, CHILD_MODEL)[0]
     const quiet = bodiesOf(world, OTHER_MODEL)[0]
     record('allow-list-tools.txt', `${namesOf(reader)}\n${namesOf(quiet)}\n`)
     tally.check('an agent whose tools are "Read" holds Read and CrewBoard in full, and no shell', holds(reader, 'Read') && inFull(reader, 'CrewBoard') && !holds(reader, 'Bash'), `its tools: ${namesOf(reader)} — resolveAgentTools in src/tools/crewmate/crewmateLifecycle.ts must keep CrewBoard for a crewmate whose agent lists its tools`)
     tally.check('an agent that disallows CrewBoard by name does not hold it, and keeps its shell', quiet !== undefined && !holds(quiet, 'CrewBoard') && holds(quiet, 'Bash'), `its tools: ${namesOf(quiet)} — a disallowedTools entry naming CrewBoard is the user's word and must hold (resolveAgentTools)`)
+    const plain = plainAsks()[0]
+    tally.check('an agent whose tools are "[]" holds no tool at all: the board does not turn a helper that answers in prose into one that calls tools', plain !== undefined && (plain.tools ?? []).length === 0, `its tools: ${namesOf(plain) || 'none'} — resolveAgentTools in src/tools/crewmate/crewmateLifecycle.ts adds CrewBoard only beside a tool the agent's own list gave it`)
     await session.end()
     const asked = (): WireBody | undefined => bodiesOf(world, LEAD_MODEL).find(body => JSON.stringify(body.messages ?? []).includes('lead-under-agent:'))
     const led = bootLead(world, ['--sovereign', '--agent', 'lists-lead'], TOOLS)
@@ -285,6 +296,36 @@ tally.section("§7 the board paragraph: a short-tier model's keeps its facts and
     record('tier-out.txt', session.stdout())
     await session.terminate()
     await closeWorld(world)
+  }
+}
+
+tally.section('§8 a local model: the lead keeps its profile, with no board definition on its request; a seat it launches holds the board in full')
+{
+  const isSeat = (request: ChatRequest): boolean => systemTextOf(request).includes('<subagent-doctrine>')
+  const names = (request: ChatRequest | undefined): string => (request?.tools ?? []).map(tool => tool.function.name).join(', ')
+  const boardOf = (request: ChatRequest | undefined): { parameters: { properties?: Record<string, unknown> } } | undefined => request?.tools?.find(tool => tool.function.name === 'CrewBoard')?.function
+  const script = (): ((request: ChatRequest) => { kind: 'text'; text: string } | { kind: 'tool_calls'; calls: Array<{ name: string; args: Record<string, unknown> }> }) => {
+    let steps = 0
+    return request => {
+      if (isSeat(request)) return { kind: 'text', text: 'LOCAL-SEAT-DONE' }
+      steps++
+      if (steps === 1) return { kind: 'tool_calls', calls: [{ name: 'ToolSearch', args: { query: 'select:Crewmate' } }] }
+      if (steps === 2) return { kind: 'tool_calls', calls: [{ name: 'Crewmate', args: { description: 'local seat', prompt: 'Reply with the single word LOCAL-SEAT-DONE.' } }] }
+      return { kind: 'text', text: 'LOCAL-LEAD-DONE' }
+    }
+  }
+  try {
+    const local = await captureRoad({ road: 'local', task: 'Delegate one fixture task to a crewmate.', reply: script(), maxTurns: 4, mode: 'flow' })
+    const lead = local.requests.find(request => !isSeat(request))
+    const seat = local.requests.find(isSeat)
+    record('local-tools.txt', `lead: ${names(lead)}\nseat: ${names(seat)}\n`)
+    tally.check("a local lead's first request holds no board definition: its tools are its profile's own", lead !== undefined && (lead.tools?.length ?? 0) > 0 && boardOf(lead) === undefined, `its tools: ${names(lead) || 'none'} — the CrewBoard tool in src/crew/board/implementation.ts is deferred and loads in full on a hosted road only (loadInFullOnCloud); defersOnLocalFor in src/tools/tool-search/prompt.ts leaves a local lead its profile`)
+    tally.check('a seat a local lead launches holds the board in full on its first request', boardOf(seat)?.parameters.properties?.op !== undefined, `its tools: ${names(seat) || 'no seat request'} — crewmateToolsOf in src/tools/crewmate/run/setup.ts hands a seat its own copy of the board, loaded on every road`)
+    const off = await captureRoad({ road: 'local', task: 'Say done.', reply: () => ({ kind: 'text', text: 'LOCAL-OFF-DONE' }), maxTurns: 2, env: { MERCURY_LOCAL_PROMPT_PROFILE: '0' } })
+    record('local-profile-off-tools.txt', `${names(off.requests[0])}\n`)
+    tally.check('with the local profile switched off, a local lead still sends no board definition: the board waits behind ToolSearch', off.requests[0] !== undefined && (off.requests[0].tools?.length ?? 0) > 0 && boardOf(off.requests[0]) === undefined && names(off.requests[0]).includes('ToolSearch'), `its tools: ${names(off.requests[0]) || 'none'} — a tool marked shouldDefer is deferred on the local road with the profile off (localToolWireGuess in src/models/roads/local/localCallModel.ts)`)
+  } catch (error) {
+    tally.check('the local leg ran', false, error instanceof Error ? error.message : String(error))
   }
 }
 

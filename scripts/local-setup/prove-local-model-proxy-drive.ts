@@ -147,13 +147,16 @@ async function redirecting(model: Model, chatPath: string, to: string): Promise<
   return { kind: model.kind, root: `http://127.0.0.1:${port}`, chats: () => chats, close: () => front.close() }
 }
 type Answer = { status: number; headers?: Record<string, string> }
-async function scripted(model: Model, chatPath: string, answers: Answer[]): Promise<{ root: string; asked: number[]; close: () => void }> {
+async function scripted(model: Model, chatPath: string, answers: Answer[], holdMs = 0): Promise<{ root: string; asked: number[]; close: () => void }> {
   const asked: number[] = []
   const host = createHttpServer((request, response) => {
     const chat = request.method === 'POST' && (request.url ?? '/').split('?')[0] === chatPath
     if (chat) asked.push(Date.now())
     const next = chat ? answers.shift() : undefined
-    if (next === undefined) return forwardTo(model.root, request, response)
+    if (next === undefined) {
+      setTimeout(() => forwardTo(model.root, request, response), chat ? holdMs : 0)
+      return
+    }
     request.resume()
     request.on('end', () => {
       response.writeHead(next.status, { 'content-type': 'application/json', ...next.headers })
@@ -163,7 +166,51 @@ async function scripted(model: Model, chatPath: string, answers: Answer[]): Prom
   const port = await listen(host, '127.0.0.1')
   return { root: `http://127.0.0.1:${port}`, asked, close: () => host.close() }
 }
+async function loadingFront(model: Model, chatPath: string, to: string): Promise<Model & { loadingProbes: number[]; redirectedAt: () => number }> {
+  const loadingProbes: number[] = []
+  const ollamaRoad = model.kind === 'ollama'
+  let redirectedAt = 0
+  let chats = 0
+  const front = createHttpServer((request, response) => {
+    const path = request.url ?? '/'
+    if (request.method === 'POST' && path === chatPath) {
+      chats++
+      request.resume()
+      request.on('end', () => {
+        redirectedAt = Date.now()
+        response.writeHead(307, { location: to })
+        response.end()
+      })
+      return
+    }
+    if (ollamaRoad && path === '/api/ps') {
+      loadingProbes.push(Date.now())
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ models: [] }))
+      return
+    }
+    if (path !== (ollamaRoad ? '/api/tags' : '/health')) return forwardTo(model.root, request, response)
+    if (!ollamaRoad) loadingProbes.push(Date.now())
+    setTimeout(() => {
+      if (ollamaRoad || chats === 0) return forwardTo(model.root, request, response)
+      request.resume()
+      response.writeHead(503, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ error: { code: 503, message: 'Loading model', type: 'unavailable_error' } }))
+    }, 400)
+  })
+  const port = await listen(front, '127.0.0.1')
+  return { kind: model.kind, root: `http://127.0.0.1:${port}`, chats: () => chats, loadingProbes, redirectedAt: () => redirectedAt, close: () => front.close() }
+}
 const filesUnder = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? filesUnder(join(dir, entry.name)) : entry.isFile() ? [join(dir, entry.name)] : [])) : [])
+const waitRowsOf = (answer: string): Array<{ state?: string; promise?: boolean }> =>
+  answer.split('\n').flatMap(line => {
+    try {
+      const row = JSON.parse(line) as { type?: string; state?: string; promise?: boolean }
+      return row.type === 'wait' ? [row] : []
+    } catch {
+      return []
+    }
+  })
 
 type More = { id?: string; env?: NodeJS.ProcessEnv; heldAfterMs?: number; ceilingMs?: number }
 async function turn(model: Model, proxy: Recording | string, more: More = {}): Promise<{ answer: string; proxied: string[]; direct: number }> {
@@ -212,6 +259,7 @@ const asAway = (url: string): string => url.replace('://127.0.0.1:', '://0.0.0.0
 const RECONNECT_QUICKLY = { MERCURY_RECONNECT_SCALE: '0.01', MERCURY_RECONNECT_BUDGET_MINUTES: '0.05' }
 const SIGNATURE = 'sig-5e3f9a71c2'
 const SENTENCE_RULE = 'the sentence names the address stayingHere in src/models/roads/local/localFetch.ts records in hop.left, which must be the origin and the path of that hop and never its query or fragment'
+const WATCH_RULE = 'both local roads watch a local first byte with startLocalIngestWatch in src/models/roads/openaicompat/compatChatClient.ts; hop.onLeave stops it, and its coroutine must read that stop after each await, so a probe that answers after the hop left paints nothing and starts nothing'
 const away = await recordingProxy('127.0.0.1')
 const awayProxy: Recording = { ...away, url: asAway(away.url) }
 const fronts: Array<{ close: () => void }> = []
@@ -255,6 +303,16 @@ for (const model of [loopOllama, loopLlama]) {
     const signedTurn = await turn(signer, awayProxy, { ceilingMs: 90_000 })
     const holding = [home, cwd].flatMap(filesUnder).filter(file => readFileSync(file, 'utf8').includes(SIGNATURE))
     check(`behind a proxy on another host, ${road}: a redirect to a signed address is named in the sentence by its origin and path alone, and neither the output nor any transcript holds the signature`, signedTurn.answer.includes(`redirected this request off this machine to ${signedAt}, where it failed: HTTP 404`) && !signedTurn.answer.includes(SIGNATURE) && holding.length === 0, JSON.stringify({ holding, answer: signedTurn.answer.slice(-400) }), SENTENCE_RULE)
+    const slow = await scripted(model, chatPath, [], 7_000)
+    const loading = await loadingFront(model, chatPath, `${asAway(slow.root)}${chatPath}`)
+    fronts.push(slow, loading)
+    const held = await turn(loading, awayProxy, { heldAfterMs: 0, ceilingMs: 90_000 })
+    const waits = waitRowsOf(held.answer)
+    const hosted = waits.findIndex(row => row.state === 'first_byte' && row.promise !== true)
+    const localAfter = hosted < 0 ? [] : waits.slice(hosted + 1).filter(row => row.state === 'loading' || row.promise === true)
+    const answeredAt = (slow.asked[0] ?? Infinity) + 7_000
+    const probesAfter = loading.loadingProbes.filter(at => at > loading.redirectedAt() + 1_000 && at < answeredAt).length
+    check(`behind a proxy on another host, ${road}: a local server whose model is still loading, its loading probe in flight as the chat's hop leaves this machine, paints no local wait after that, is asked no loading probe while the hop is out, and the turn finishes on the hosted budgets`, hosted >= 0 && localAfter.length === 0 && probesAfter === 0 && replied(held, model), JSON.stringify({ waits: waits.map(row => `${row.state}${row.promise === true ? '+promise' : ''}`), probesAfter, probesSinceTheHopLeftMs: loading.loadingProbes.map(at => at - loading.redirectedAt()), answer: held.answer.slice(-300) }), WATCH_RULE)
   }
   const nowhere = await redirecting(model, chatPath, lost)
   fronts.push(nowhere)

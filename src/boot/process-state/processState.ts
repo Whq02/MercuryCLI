@@ -294,6 +294,14 @@ export function setEngineModelOverride(
   }
 }
 
+export function getModelChoice(): { model: string; signOuts: number | undefined } | undefined {
+  return modelConfig.modelChoice
+}
+
+export function setModelChoice(model: string, signOuts: number | undefined): void {
+  modelConfig.modelChoice = { model, signOuts }
+}
+
 export function getSdkBetas(): string[] | undefined {
   return modelConfig.sdkBetas
 }

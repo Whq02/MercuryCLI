@@ -106,10 +106,11 @@ export class RetargetPart {
     return { ok: true, respawned: false, pending: true, note }
   }
 
-  patchSeatModel(short: string, model: string): boolean {
+  patchSeatModel(short: string, model: string, signOuts: number | undefined): boolean {
     const h = this.handles.get(short)
     if (!h?.longLived) return false
-    h.longLived.spec = { ...h.longLived.spec, model }
+    const { modelSignOuts: _replaced, ...spec } = h.longLived.spec
+    h.longLived.spec = { ...spec, model, ...(signOuts !== undefined ? { modelSignOuts: signOuts } : {}) }
     if (h.longLived.running) h.longLived.running = { ...h.longLived.running, model }
     return true
   }
@@ -124,14 +125,16 @@ export class RetargetPart {
 
   patchSeatClaim(
     short: string,
-    patch: { model: string; effort: string; respawnExtraArgv: readonly string[]; permissionMode: SeatPermissionMode; permissionModeTyped?: true },
+    patch: { model: string; modelSignOuts?: number; effort: string; respawnExtraArgv: readonly string[]; permissionMode: SeatPermissionMode; permissionModeTyped?: true },
   ): RunnerChildSpec | null {
     const h = this.handles.get(short)
     if (!h?.longLived) return null
     const ll = h.longLived
+    const { modelSignOuts: _replaced, ...spec } = ll.spec
     ll.spec = {
-      ...ll.spec,
+      ...spec,
       model: patch.model,
+      ...(patch.modelSignOuts !== undefined ? { modelSignOuts: patch.modelSignOuts } : {}),
       effort: patch.effort,
       respawnExtraArgv: [...patch.respawnExtraArgv],
       permissionMode: patch.permissionMode,

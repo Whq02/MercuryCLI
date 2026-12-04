@@ -1,5 +1,6 @@
 import { ASK_ADVISOR_TOOL_NAME } from '../../ask-advisor/constants.js'
 import { COMPUTER_TOOL_NAME } from '../../../integrations/desktop/toolName.js'
+import { CREW_BOARD_TOOL_NAME } from '../../kit/names/crewBoard.js'
 import type { InstructionProfile } from '../../../sessions/instruction-contracts/contracts.js'
 import { createChildContext } from '../../../crew/agents/forkedAgent.js'
 import { claimDiagnosticsRoot } from '../../../integrations/lsp/LSPDiagnosticRegistry.js'
@@ -76,7 +77,7 @@ type ToolsNeeds = Pick<RunCrewmateParams, 'availableTools' | 'structuredOutputSp
 }
 
 export function crewmateToolsOf({ availableTools, mcp, structuredOutputSpec, reviewReceipt, worktreePath, readOnlyScout }: ToolsNeeds): Tools {
-  let tools: Tools = availableTools.filter(tool => tool.name !== COMPUTER_TOOL_NAME)
+  let tools: Tools = availableTools.filter(tool => tool.name !== COMPUTER_TOOL_NAME).map(tool => (tool.name === CREW_BOARD_TOOL_NAME ? { ...tool, alwaysLoad: true } : tool))
   if (mcp.tools.length > 0) {
     const merged = [...tools]
     for (const mcpTool of mcp.tools) {

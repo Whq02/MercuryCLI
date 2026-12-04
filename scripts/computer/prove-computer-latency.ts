@@ -337,16 +337,17 @@ section('E2: focusApp skips activation for a proven already-front no-op while pr
   driver.activateApplication = origActivate
 }
 
-const { desktopPackDirFor, readDesktopPackManifest } = await import('../../src/integrations/desktop/pack.ts')
-const packDir = desktopPackDirFor(fileURLToPath(new URL('../..', import.meta.url)))
-const manifest = readDesktopPackManifest(packDir)
-if (!manifest) {
+const { nativePackDirFor, readNativeManifest } = await import('../../src/platform/native/pack.ts')
+const packDir = nativePackDirFor(fileURLToPath(new URL('../..', import.meta.url)))
+const manifest = readNativeManifest(packDir)
+const desktopFile = manifest?.files.find(entry => entry.packs.includes('desktop'))
+if (!manifest || !desktopFile) {
   console.log(`  [SKIP] the pack-load rows measure the real desktop pack and this host has none (${packDir}) — the hosted gate builds no desktop pack; the Mac pool and the release road read them`)
   finish('prove-computer-latency')
 }
 const loads: number[] = []
 for (let n = 0; n < 5; n++) {
-  const measured = spawnSync('node', ['-e', 'const t=performance.now();const a=require(process.argv[1]);a.packVersion();console.log(performance.now()-t)', join(packDir, manifest.addon)], { encoding: 'utf8', env: process.env })
+  const measured = spawnSync('node', ['-e', 'const t=performance.now();const a=require(process.argv[1]);a.desktop.packVersion();console.log(performance.now()-t)', join(packDir, desktopFile.file)], { encoding: 'utf8', env: process.env })
   const ms = Number(measured.stdout.trim())
   check(`native load/version sample ${n + 1} is measured without desktop input`, measured.status === 0 && Number.isFinite(ms) && ms < 5000, measured.stderr)
   loads.push(ms)

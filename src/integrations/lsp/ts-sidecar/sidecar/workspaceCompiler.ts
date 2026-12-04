@@ -7,13 +7,15 @@ import { executableName } from '../../../../platform/host-os/programs.js'
 import { languageServerEnv } from '../../../../platform/processes/subprocessEnv.js'
 import { type LSPClient, createLSPClient } from '../../LSPClient.js'
 import { type LspDiagnostic, type LspRange, toUri } from './lsp.js'
-import type { SidecarState } from './state.js'
+import type { Project, SidecarState } from './state.js'
 
 export interface WorkspaceCompiler {
   version: string
   command?: string
   args?: string[]
   deadlineMs?: number
+  lookEveryMs?: number
+  relistEveryMs?: number
 }
 
 export interface CompilerDoor {
@@ -22,9 +24,17 @@ export interface CompilerDoor {
   stop(): void
 }
 
+interface Looked {
+  at: number
+  config: string
+  folders: Map<string, string>
+  files: Map<string, string>
+}
+
 interface Run {
   client: LSPClient
   mirrored: Map<string, number>
+  looked: Map<string, Looked>
   ready: Promise<boolean>
   waiting: Set<(answer: undefined) => void>
 }
@@ -32,6 +42,14 @@ interface Run {
 const ANSWER_DEADLINE_MS = 30_000
 
 const STARTS_ALLOWED = 2
+
+const LOOK_EVERY_MS = 2_000
+
+const RELIST_EVERY_MS = 30_000
+
+const FILE_CREATED = 1
+
+const FILE_CHANGED = 2
 
 const FILE_DELETED = 3
 
@@ -86,8 +104,72 @@ function reportable(item: unknown): LspDiagnostic[] {
   return [{ range: found.range, severity, ...(found.code !== undefined ? { code: found.code } : {}), source: 'mercury-ts', message: found.message }]
 }
 
+function stampOf(target: string): string {
+  try {
+    const stat = fs.statSync(target, { throwIfNoEntry: false })
+    return stat ? `${stat.mtimeMs}:${stat.size}` : ''
+  } catch (error) {
+    passedOver(error)
+    return ''
+  }
+}
+
+function foldersOf(project: Project): Set<string> {
+  const folders = new Set([project.rootDir])
+  for (const file of project.fileNames) {
+    for (let dir = path.dirname(file); !folders.has(dir); dir = path.dirname(dir)) {
+      folders.add(dir)
+      const inside = path.relative(project.rootDir, dir)
+      if (inside === '..' || inside.startsWith(`..${path.sep}`) || path.isAbsolute(inside)) break
+    }
+  }
+  return folders
+}
+
+function projectsBehind(state: SidecarState, shown: Iterable<string>): Project[] {
+  const behind = new Map<string, Project>()
+  const take = (project: Project | undefined): void => {
+    if (!project || behind.has(project.key)) return
+    behind.set(project.key, project)
+    for (const referred of project.listing?.references ?? []) take(state.loadConfiguredProject(referred))
+  }
+  for (const file of shown) take(state.configuredProjectFor(file))
+  return [...behind.values()]
+}
+
+function lookAt(project: Project, known: Looked | undefined, now: number, relistEveryMs: number, moved: Map<string, number>): Looked {
+  const read = new Map<string, string>()
+  const stamp = (target: string): string => {
+    const held = read.get(target)
+    if (held !== undefined) return held
+    const fresh = stampOf(target)
+    read.set(target, fresh)
+    return fresh
+  }
+  project.listing?.relistAfter(now - relistEveryMs)
+  const config = stamp(project.key)
+  if (known && (config !== known.config || [...known.folders].some(([folder, was]) => stamp(folder) !== was))) project.listing?.relistAfter(now)
+  const files = new Map<string, string>()
+  for (const file of project.fileNames) files.set(file, stamp(file))
+  const folders = new Map<string, string>()
+  for (const folder of foldersOf(project)) folders.set(folder, stamp(folder))
+  if (known) {
+    if (config !== known.config) moved.set(project.key, FILE_CHANGED)
+    for (const [file, is] of files) {
+      const was = known.files.get(file) ?? ''
+      if (was !== is) moved.set(file, is === '' ? FILE_DELETED : was === '' ? FILE_CREATED : FILE_CHANGED)
+    }
+    for (const [file, was] of known.files) {
+      if (was !== '' && !files.has(file) && stamp(file) === '') moved.set(file, FILE_DELETED)
+    }
+  }
+  return { at: now, config, folders, files }
+}
+
 export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string }, root: string, state: SidecarState, log: (line: string) => void): CompilerDoor {
   const deadlineMs = compiler.deadlineMs ?? ANSWER_DEADLINE_MS
+  const lookEveryMs = compiler.lookEveryMs ?? LOOK_EVERY_MS
+  const relistEveryMs = compiler.relistEveryMs ?? RELIST_EVERY_MS
   const toDisk = new Set<string>()
   let run: Run | undefined
   let starts = 0
@@ -109,7 +191,7 @@ export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string
     })
     client.onRequest('workspace/configuration', (params: { items?: unknown[] }) => (params.items ?? []).map(() => null))
     client.onRequest('client/registerCapability', () => null)
-    const started: Run = { client, mirrored: new Map(), ready: Promise.resolve(false), waiting: new Set() }
+    const started: Run = { client, mirrored: new Map(), looked: new Map(), ready: Promise.resolve(false), waiting: new Set() }
     run = started
     started.ready = client
       .start(compiler.command, compiler.args ?? [], { env: languageServerEnv(), cwd: root })
@@ -163,6 +245,17 @@ export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string
     tell(to, 'textDocument/didClose', { textDocument: { uri: toUri(file) } })
   }
 
+  function look(to: Run, shown: Iterable<string>): void {
+    const now = Date.now()
+    const moved = new Map<string, number>()
+    for (const project of projectsBehind(state, shown)) {
+      const known = to.looked.get(project.key)
+      if (known && now - known.at < lookEveryMs) continue
+      to.looked.set(project.key, lookAt(project, known, now, relistEveryMs, moved))
+    }
+    if (moved.size > 0) tell(to, 'workspace/didChangeWatchedFiles', { changes: [...moved].map(([file, type]) => ({ uri: toUri(file), type })) })
+  }
+
   function settle(to: Run, lent: string | undefined): void {
     for (const [file, doc] of state.openDocs) {
       const sent = to.mirrored.get(file)
@@ -195,6 +288,7 @@ export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string
     const live = run ?? (starts < STARTS_ALLOWED ? start() : undefined)
     if (!live || !(await live.ready) || run !== live) return undefined
     const lent = !state.openDocs.has(file)
+    look(live, [file, ...state.openDocs.keys(), ...toDisk])
     settle(live, lent ? file : undefined)
     if (lent) {
       const text = state.textOf(file)

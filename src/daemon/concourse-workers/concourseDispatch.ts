@@ -68,6 +68,7 @@ export interface HeldOpEnvelopeV1 {
   workspaceDir: string
   isolation?: string
   modelKey?: string
+  modelSignOuts?: number
   effort?: string
   title?: string
   agentName?: string
@@ -1006,6 +1007,7 @@ export function makeConcourseDispatchHandler(
           workspaceDir: req.workspaceDir,
           ...(req.isolation !== undefined ? { isolation: req.isolation } : {}),
           ...(req.modelKey !== undefined ? { modelKey: req.modelKey } : {}),
+          ...(req.modelSignOuts !== undefined ? { modelSignOuts: req.modelSignOuts } : {}),
           ...(req.effort !== undefined ? { effort: req.effort } : {}),
           ...(req.title !== undefined ? { title: req.title } : {}),
           ...(req.agentName !== undefined ? { agentName: req.agentName } : {}),
@@ -1197,6 +1199,7 @@ async function replayHeldRecord(
       workspaceDir: op.workspaceDir,
       ...(op.isolation !== undefined ? { isolation: op.isolation as ConcourseAdmitRequest['isolation'] } : {}),
       ...(op.modelKey !== undefined ? { modelKey: op.modelKey } : {}),
+      ...(op.modelSignOuts !== undefined ? { modelSignOuts: op.modelSignOuts } : {}),
       ...(op.effort !== undefined ? { effort: op.effort } : {}),
       ...(op.title !== undefined ? { title: op.title } : {}),
       ...(op.agentName !== undefined ? { agentName: op.agentName } : {}),

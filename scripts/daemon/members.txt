@@ -116,3 +116,4 @@ prove-daemon-opens-the-credential-store-without-blocking.ts
 prove-daemon-stores-held-save.ts
 prove-daemon-home-file-modes.ts
 prove-birth-rides-out-held-records.ts
+prove-bedrock-sign-out-roads.ts

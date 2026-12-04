@@ -25,7 +25,7 @@ process.on('exit', () => {
 })
 if (process.env.MERCURY_DESKTOP_DRIVER !== 'fake') delete process.env.MERCURY_DESKTOP_DRIVER
 const { resolveDesktopDriver } = await import('../../src/integrations/desktop/resolveDriver.ts')
-const { resolveDesktopPackDir } = await import('../../src/integrations/desktop/pack.ts')
+const { resolveNativePack } = await import('../../src/platform/native/loader.ts')
 type DesktopBounds = import('../../src/integrations/desktop/driver.ts').DesktopBounds
 
 function cannot(words: string): never {
@@ -41,8 +41,9 @@ const resolved = resolveDesktopDriver()
 if (resolved.state !== 'ok') cannot(resolved.note)
 const driver = resolved.driver
 const facts = driver.describe()
-const pack = facts.kind === 'native' ? resolveDesktopPackDir() : null
-console.log(`driver: ${facts.kind} ${facts.version} ${facts.platform} (${facts.source})${pack?.state === 'ok' ? ` · pack ${pack.dir} · addon sha256 ${pack.manifest.addonSha256.slice(0, 16)}…` : ''}`)
+const pack = facts.kind === 'native' ? resolveNativePack('desktop') : null
+const packFile = pack?.state === 'ok' ? pack.manifest.files.find(entry => entry.packs.includes('desktop')) : undefined
+console.log(`driver: ${facts.kind} ${facts.version} ${facts.platform} (${facts.source})${pack?.state === 'ok' && packFile !== undefined ? ` · pack ${pack.dir} · addon sha256 ${packFile.sha256.slice(0, 16)}…` : ''}`)
 const permissions = await driver.permissions()
 if (!permissions.ok) cannot(permissions.error.note)
 if (permissions.value.session !== 'desktop' || permissions.value.input !== 'granted') cannot(`the driver cannot act here: session ${permissions.value.session}, input ${permissions.value.input}${permissions.value.reason ? ` — ${permissions.value.reason}` : ''}`)

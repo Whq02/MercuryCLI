@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -11,27 +11,43 @@ mkdirSync(HOME, { recursive: true })
 process.env.MERCURY_CONFIG_DIR = HOME
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.NODE_ENV = 'test'
-for (const key of ['MERCURY_EMBED_PACK_DIR', 'MERCURY_EMBED_MODEL', 'MERCURY_HOME']) delete process.env[key]
+for (const key of ['MERCURY_NATIVE_PACK_DIR', 'MERCURY_EMBED_MODEL', 'MERCURY_HOME']) delete process.env[key]
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.chdir(ROOT)
+const { removeScratch } = await import('../lib/removeScratch.ts')
+const removeOwnScratch = (): void => {
+  try {
+    removeScratch(SCRATCH)
+  } catch (error) {
+    console.log(`  [WARN] ${SCRATCH} could not be removed and is left for the system: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
 
 let failures = 0
 const check = (label: string, cond: boolean, detail = ''): void => {
-  console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond ? ` — ${detail ? `${detail.slice(0, 400)} — ` : ''}fix the embedding model catalogue and download in src/sessions/mneme/embedModels.ts (and its lock file), the native pack loader in src/sessions/mneme/embedPack.ts, or the vendor scripts scripts/vendor/build-native.ts and scripts/vendor/fetch-embed-models.ts` : ''}`)
+  console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond ? ` — ${detail ? `${detail.slice(0, 400)} — ` : ''}fix the embedding model catalogue and download in src/sessions/mneme/embedModels.ts (and its lock file), the native loader in src/platform/native/loader.ts, or the vendor scripts scripts/vendor/build-native.ts and scripts/vendor/fetch-embed-models.ts` : ''}`)
   if (!cond) failures++
 }
 const warn = (line: string): void => console.log(`  [WARN] ${line}`)
 const finish = (note: string): never => {
-  rmSync(SCRATCH, { recursive: true, force: true })
+  removeOwnScratch()
   console.log(failures > 0 ? `\nprove-embed-pack: RED (${failures})` : `\nprove-embed-pack: green${note ? ` (${note})` : ''}`)
   process.exit(failures > 0 ? 1 : 0)
 }
 
-const pack = await import('../../src/sessions/mneme/embedPack.js')
+const pack = await import('../../src/platform/native/pack.js')
+const loader = await import('../../src/platform/native/loader.js')
+const { NATIVE_EXPORTS } = await import('../../src/platform/native/exports.js')
+const { nativePackOfOneFile } = await import('../lib/nativePackFixture.ts')
+const { NATIVE_ENGINE_NAMES } = await import('../vendor/nativeFiles.ts')
 const models = await import('../../src/sessions/mneme/embedModels.js')
 
-const PLATFORM = (await import('../../src/integrations/voice-pack/voicePack.js')).voicePackPlatform()
-const PACK_DIR = pack.embedPackDirFor(ROOT, PLATFORM)
+const PLATFORM = pack.nativePlatform()
+const PACK_DIR = pack.nativePackDirFor(ROOT, PLATFORM)
+const pin = (dir: string | null): void => {
+  if (dir === null) delete process.env[loader.NATIVE_PACK_DIR_FLAG]
+  else process.env[loader.NATIVE_PACK_DIR_FLAG] = dir
+}
 const CACHE_DIR = join(ROOT, models.EMBED_MODELS_VENDOR_PATH)
 const BUN = process.execPath
 const tool = (name: string): string | null => {
@@ -136,27 +152,21 @@ console.log('\n[M] the model road — the lock, the states, the pin, the downloa
 
 console.log('\n[P] the pack — the manifest, the surface, the honest degrade')
 {
-  const manifestFile = join(PACK_DIR, pack.EMBED_PACK_MANIFEST_FILE)
-  const built = existsSync(manifestFile)
+  const built = pack.readNativeManifest(PACK_DIR)?.files.some(file => file.packs.includes('embed')) === true
   if (!built) {
-    warn(`vendor/embed/${PLATFORM} is absent on this host — the pack legs run against the pack owner's refusal only (bun run scripts/vendor/build-native.ts --pack embed builds it)`)
+    warn(`${pack.NATIVE_PACK_PATH}/${PLATFORM} holds no embedding file on this host — the pack legs run against the pack owner's refusal only (bun run scripts/vendor/build-native.ts --pack embed builds it)`)
   }
-  const resolution = pack.resolveEmbedPackDir()
-  check('the pack owner answers ok when the pack is built, unavailable naming the platform when not', built ? resolution.state === 'ok' : resolution.state === 'unavailable' && resolution.note.includes(PLATFORM), JSON.stringify(resolution.state === 'ok' ? resolution.manifest.version : resolution.note))
-  const seededDir = join(SCRATCH, 'seeded-pack')
-  mkdirSync(seededDir, { recursive: true })
-  if (built) {
-    copyFileSync(join(PACK_DIR, pack.EMBED_ADDON_FILE), join(seededDir, pack.EMBED_ADDON_FILE))
-    copyFileSync(manifestFile, join(seededDir, pack.EMBED_PACK_MANIFEST_FILE))
-  } else {
-    writeFileSync(join(seededDir, pack.EMBED_ADDON_FILE), 'not an addon')
-    writeFileSync(join(seededDir, pack.EMBED_PACK_MANIFEST_FILE), JSON.stringify({ name: pack.EMBED_PACK_NAME, version: '0.1.0', platform: PLATFORM, addon: pack.EMBED_ADDON_FILE, addonSha256: 'ab'.repeat(32), sourceTreeDigest: 'cd'.repeat(32), treeDigest: 'ef'.repeat(32), fileCount: 2, cargo: '', engine: { name: 'gguf-bert', version: '1.0.0' }, cpuFloor: 'arm64 (NEON)', gpu: 'accelerate', crates: [] }))
+  const resolution = loader.resolveNativePack('embed')
+  check('the pack owner answers ok when the pack is built, unavailable naming the platform when not', built ? resolution.state === 'ok' : resolution.state === 'unavailable' && resolution.note.includes(PLATFORM), JSON.stringify(resolution.state === 'ok' ? resolution.record.version : resolution.note))
+  if (built) pin(PACK_DIR)
+  else {
+    writeFileSync(join(SCRATCH, 'not-an-addon.node'), 'not an addon')
+    pin(nativePackOfOneFile(join(SCRATCH, 'not-an-addon.node'), ['embed'], join(SCRATCH, 'seeded-pack')))
   }
-  pack.seedEmbedPackDirForTest(seededDir)
-  const loaded = pack.loadEmbedAddon()
+  const loaded = loader.loadNativePack('embed')
   if (built) {
-    check('the addon loads and answers its whole surface', loaded.state === 'ok' && pack.EMBED_ADDON_EXPORTS.every(fn => typeof loaded.addon[fn] === 'function'), loaded.state === 'ok' ? '' : loaded.note)
-    check('the manifest names the engine, the CPU floor and the crate licences', loaded.manifest.engine.name === pack.EMBED_ENGINE_NAME && loaded.manifest.crates.length > 0 && loaded.manifest.cpuFloor !== '' && existsSync(join(PACK_DIR, 'NOTICES.json')), JSON.stringify(loaded.manifest.engine))
+    check('the addon loads and answers its whole surface', loaded.state === 'ok' && NATIVE_EXPORTS.darwin.embed.every(fn => typeof loaded.addon[fn] === 'function'), loaded.state === 'ok' ? '' : loaded.note)
+    check('the manifest names the engine, the CPU floor and the crate licences', loaded.state === 'ok' && loaded.record.engine?.name === NATIVE_ENGINE_NAMES.embed && loaded.manifest.crates.length > 0 && (loaded.record.cpuFloor ?? '') !== '' && existsSync(join(PACK_DIR, 'NOTICES.json')), JSON.stringify(loaded.state === 'ok' ? loaded.record : loaded.note))
     const cachedModel = join(CACHE_DIR, models.embedDefaultModel().file)
     if (loaded.state === 'ok' && existsSync(cachedModel)) {
       const handle = loaded.addon.loadModel(cachedModel)
@@ -180,63 +190,70 @@ console.log('\n[P] the pack — the manifest, the surface, the honest degrade')
   } else {
     check('a pack whose addon is not a real addon refuses to load, naming the file', loaded.state === 'unavailable' && (loaded.note.includes('exports no') || loaded.note.includes('failed to load')), loaded.note)
   }
-  pack.seedEmbedPackDirForTest(null)
-  pack.resetEmbedAddonForTest()
+  pin(null)
 
-  const distModels = join(ROOT, 'dist', 'vendor', 'embed-models', models.embedDefaultModel().file)
-  const distPack = join(ROOT, 'dist', 'vendor', 'embed', PLATFORM)
-  if (existsSync(distModels) && existsSync(join(distPack, pack.EMBED_PACK_MANIFEST_FILE))) {
-    const repoCache = join(CACHE_DIR, models.embedDefaultModel().file)
-    const stashed = join(SCRATCH, 'stashed-model')
-    let moved = false
-    if (existsSync(repoCache)) {
-      copyFileSync(repoCache, stashed)
-      rmSync(repoCache)
-      moved = true
+  const dist = join(ROOT, 'dist')
+  const distModels = join(dist, 'vendor', 'embed-models', models.embedDefaultModel().file)
+  if (existsSync(distModels) && pack.readNativeManifest(pack.nativePackDirFor(dist, PLATFORM))?.files.some(file => file.packs.includes('embed')) === true) {
+    const bundle = join(SCRATCH, 'bundle')
+    mkdirSync(join(bundle, 'vendor'), { recursive: true })
+    for (const name of readdirSync(dist)) if (statSync(join(dist, name)).isFile()) copyFileSync(join(dist, name), join(bundle, name))
+    for (const name of readdirSync(join(dist, 'vendor'))) symlinkSync(join(dist, 'vendor', name), join(bundle, 'vendor', name), 'junction')
+    const { nodeBinPath } = await import('../lib/nodeBin.ts')
+    const emptyHome = join(SCRATCH, 'empty-home2')
+    mkdirSync(join(emptyHome, '.mercury'), { recursive: true })
+    const embedderRow = (): string => {
+      const ran = spawnSync(nodeBinPath(), [join(bundle, 'mercury.mjs'), 'health', '--json'], {
+        cwd: emptyHome,
+        env: { PATH: process.env.PATH, HOME: emptyHome, TERM: 'dumb', MERCURY_CONFIG_DIR: join(emptyHome, '.mercury'), MERCURY_DAEMON_DIR: join(emptyHome, 'daemon'), MERCURY_LOCAL_PROBE_TARGETS: 'none' },
+        encoding: 'utf8',
+        timeout: 180_000,
+        maxBuffer: 64 * 1024 * 1024,
+      })
+      try {
+        const rows = (JSON.parse(ran.stdout ?? '') as { sections: Array<{ checks: Array<{ id: string; evidence: string }> }> }).sections.flatMap(section => section.checks)
+        return rows.find(row => row.id === 'memory-embedder')?.evidence ?? 'health holds no memory-embedder row'
+      } catch {
+        return `health ended ${String(ran.status)}: ${(ran.stderr ?? '').trim().split('\n').slice(-2).join(' | ')}`
+      }
     }
-    try {
-      pack.seedEmbedPackDirForTest(distPack)
-      models.seedEmbedModelForTest(null)
-      const fromDist = models.checkEmbedModel({ kind: 'catalogue', row: models.embedDefaultModel(), pinned: false }, { home: join(SCRATCH, 'empty-home2') })
-      check('a stripped install resolves the model that rides the artifact (no checkout cache, no home copy)', fromDist.state === 'present' && fromDist.path === distModels, JSON.stringify(fromDist))
-    } finally {
-      pack.seedEmbedPackDirForTest(null)
-      pack.resetEmbedAddonForTest()
-      if (moved) copyFileSync(stashed, repoCache)
-    }
+    const riding = embedderRow()
+    check('a stripped install resolves the model that rides the artifact (a copy of the bundle outside the checkout, an empty home)', riding.startsWith(`present: ${models.embedDefaultModel().name} `), riding)
+    removeScratch(join(bundle, 'vendor', 'embed-models'))
+    const without = embedderRow()
+    check('…and it is that copy that serves: with the model folder gone from beside the bundle the row is degraded', without.startsWith('degraded: '), without)
   } else {
     warn('no built dist on this host — the rides-the-artifact leg is skipped (bun run build.ts vendors it)')
   }
 
   const brokenDir = join(SCRATCH, 'broken-pack')
   mkdirSync(brokenDir, { recursive: true })
-  writeFileSync(join(brokenDir, pack.EMBED_PACK_MANIFEST_FILE), JSON.stringify({ name: 'other-pack', version: '0.0.1', platform: 'other' }))
-  pack.seedEmbedPackDirForTest(brokenDir)
-  const broken = pack.resolveEmbedPackDir()
+  writeFileSync(join(brokenDir, pack.NATIVE_MANIFEST_FILE), JSON.stringify({ name: 'other-pack', version: '0.0.1', platform: 'other' }))
+  pin(brokenDir)
+  const broken = loader.resolveNativePack('embed')
   check('an override that is not this pack names itself — no silent fallback', broken.state === 'unavailable' && broken.note.includes('is unusable ('), broken.state === 'unavailable' ? broken.note : '')
-  pack.seedEmbedPackDirForTest(null)
+  pin(null)
 
   const absentDir = join(SCRATCH, 'absent-pack')
   mkdirSync(absentDir, { recursive: true })
-  writeFileSync(join(absentDir, pack.EMBED_PACK_MANIFEST_FILE), JSON.stringify({ name: 'other-pack', version: '0.0.1', platform: 'other' }))
-  pack.seedEmbedPackDirForTest(absentDir)
+  writeFileSync(join(absentDir, pack.NATIVE_MANIFEST_FILE), JSON.stringify({ name: 'other-pack', version: '0.0.1', platform: 'other' }))
+  pin(absentDir)
   models.seedEmbedModelForTest(null)
   const words = models.memoryRecallModeWords({ home: join(SCRATCH, 'empty-home'), homeOnly: true })
   check('with no pack and no model the recall-mode words say word match only', words === models.WORD_MATCH_ONLY_WORDS, words)
-  pack.seedEmbedPackDirForTest(null)
-  pack.resetEmbedAddonForTest()
+  pin(null)
 }
 
 console.log('\n[B] the build seam')
 {
   const buildCheck = spawnSync(BUN, ['run', 'scripts/vendor/build-native.ts', '--pack', 'embed', '--check'], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, BROWSER: '/usr/bin/true' } })
-  if (cargo !== null && existsSync(join(PACK_DIR, pack.EMBED_PACK_MANIFEST_FILE))) {
+  if (cargo !== null && pack.readNativeManifest(PACK_DIR)?.files.some(file => file.packs.includes('embed')) === true) {
     check("the vendor build's --check certifies the pack on a cargo host", buildCheck.status === 0 && buildCheck.stdout.includes('OK'), `rc=${String(buildCheck.status)} ${buildCheck.stdout.trim().slice(0, 120)}`)
   } else {
     check("the vendor build's --check is honest about a missing pack", buildCheck.status === 0 || buildCheck.status === 2, `rc=${String(buildCheck.status)}`)
   }
-  const gitignore = readFileSync(join(ROOT, '.gitignore'), 'utf8')
-  check('the pack and the model weights stay out of the tree (.gitignore names them)', /^vendor\/embed$/m.test(gitignore) && /^vendor\/embed-models$/m.test(gitignore))
+  const ignored = (path: string): boolean => spawnSync('git', ['-C', ROOT, 'check-ignore', '-q', path], { encoding: 'utf8' }).status === 0
+  check('the pack and the model weights stay out of the tree (git ignores both folders)', ignored(pack.NATIVE_PACK_PATH) && ignored(models.EMBED_MODELS_VENDOR_PATH))
   const lockTracked = spawnSync('git', ['-C', ROOT, 'ls-files', '--error-unmatch', models.EMBED_MODELS_LOCK_PATH], { encoding: 'utf8' })
   const lockOnDisk = existsSync(join(ROOT, models.EMBED_MODELS_LOCK_PATH))
   check('the lock is on disk to be tracked; the weights never are', lockOnDisk && !spawnSync('git', ['-C', ROOT, 'ls-files', 'vendor/embed-models'], { encoding: 'utf8' }).stdout.trim().split('\n').some(f => f.endsWith('.gguf')) && (lockTracked.status !== 0 || lockTracked.stdout.trim() === models.EMBED_MODELS_LOCK_PATH))
