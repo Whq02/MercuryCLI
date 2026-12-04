@@ -10,7 +10,8 @@ import type { EarlyStarts } from './earlyStarts.js'
 import { ownerFromToolUseContext } from '../run-owner/resolveOwner.js'
 import { parkBeforeTool } from '../loop/pauseGate.js'
 import { randomUUID } from 'node:crypto'
-import { getAutoFoldThreshold, getBlockingLimit, getEffectiveContextWindowSize, getTurnReserveTokens, MANUAL_FOLD_BUFFER_TOKENS, resolveAutoFoldWindow } from '../compaction/autoFold.js'
+import { getEffectiveContextWindowSize, getTurnReserveTokens, MANUAL_FOLD_BUFFER_TOKENS } from '../compaction/autoFold.js'
+import { workingWindow } from '../compaction/windowHold.js'
 import { getDefaultFileReadingLimits } from '../../tools/read/call/fileReadLimits.js'
 import { readRequestGauge } from '../run/requestGauge.js'
 import { tokenCountWithEstimation } from '../context-window/contextTokenCount.js'
@@ -105,10 +106,11 @@ export function openResultRoomForRound(roundID: string, assistantMessages: reado
   const rows = [...context.messages, ...assistantMessages]
   const gauge = tokenCountWithEstimation(rows, model)
   const small = windowHoldsNoWholeResult(context)
+  const working = workingWindow(context, model, gauge)
   const budget = resultRoomBudget({
-    window: resolveAutoFoldWindow(model).window,
-    blockingLimit: getBlockingLimit(model),
-    foldLine: getAutoFoldThreshold(model),
+    window: working.window,
+    blockingLimit: working.holds,
+    foldLine: working.foldLine,
     gauge,
     ...(small ? { small, density: readRequestGauge(rows, model)?.density.ratio } : {}),
   })

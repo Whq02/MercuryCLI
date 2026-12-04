@@ -17,6 +17,7 @@ if (mode === 'exits') process.exit(3)
 
 const texts = new Map()
 const told = []
+let asks = 0
 let buffer = Buffer.alloc(0)
 
 function send(msg) {
@@ -37,7 +38,14 @@ function onMessage(msg) {
   if (msg.method !== 'textDocument/diagnostic' || mode === 'silent') return
   const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } }
   const withheld = (process.env.FAKE_TS7_WITHHELD ?? '').split(',').filter(name => name !== '' && process.env[name] !== undefined)
-  const seen = { text: texts.get(msg.params.textDocument.uri) ?? null, marker: process.env.FAKE_TS7_MARKER ?? null, withheld, told }
+  asks++
+  const seen = { text: texts.get(msg.params.textDocument.uri) ?? null, marker: process.env.FAKE_TS7_MARKER ?? null, withheld, told, asks }
+  const wanted = /from (['"])([^'"]+)\1/.exec(seen.text ?? '')
+  if (mode === 'missing' && wanted && !(wanted[2] === 'arrives' && told.flat().some(change => change.type === 1 && change.uri.endsWith('/node_modules/arrives')))) {
+    const from = wanted.index + 5
+    send({ jsonrpc: '2.0', id: msg.id, result: { kind: 'full', items: [{ range: { start: { line: 0, character: from }, end: { line: 0, character: from + wanted[2].length + 2 } }, severity: 1, code: 2307, source: 'fake', message: JSON.stringify(seen) }] } })
+    return
+  }
   send({
     jsonrpc: '2.0',
     id: msg.id,

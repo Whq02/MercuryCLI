@@ -130,7 +130,7 @@ export function transcriberBuildEnv(platform: string, arch: string, maps: readon
   }
 }
 
-const BUILD_FOLDER = /(?:^|[^\w.\-\\/])(?:\/|[A-Za-z]:[\\/])[^\s"'<>|]*[\\/](?:build[\\/][\w.-]+-[0-9a-f]{16}[\\/]out|registry[\\/]src|rustlib[\\/]src[\\/]rust)[\\/]/
+const BUILD_FOLDER = /(?:^|[^\w.\-\\/])(?:\/|[A-Za-z]:[\\/])[^\s"'<>|]*[\\/](?:build[\\/][\w.-]+[-\\/][0-9a-f]{16}[\\/]out|registry[\\/]src|rustlib[\\/]src[\\/]rust)[\\/]/
 
 export function machinePathsIn(bytes: Uint8Array, folders: readonly string[]): string[] {
   const found: string[] = []

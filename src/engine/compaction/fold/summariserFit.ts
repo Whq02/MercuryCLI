@@ -5,7 +5,7 @@ import type { CacheSafeParams } from '../../../crew/agents/forkedAgent.js'
 import { appendSystemContext, toolToAPISchema } from '../../messages/apiSystemAndToolSchema.js'
 import { roughTokenCountEstimation } from '../../../models/facts/tokenEstimation.js'
 import { estimateRequestGauge, readRequestGauge } from '../../run/requestGauge.js'
-import { getBlockingLimit, getEffectiveContextWindowSize, resolveAutoFoldWindow } from '../../compaction-window/autoFoldWindow.js'
+import { windowHolding } from '../../compaction-window/autoFoldWindow.js'
 import { PERSISTED_OUTPUT_TAG, TOOL_RESULT_CLEARED_MESSAGE } from '../../tool-dispatch/toolResultStorage.js'
 import { groupMessagesByApiRound } from '../groupByApiRound.js'
 import { FOLDED_RESULT_KEY } from '../verbatimTail.js'
@@ -60,11 +60,11 @@ export async function summariserFitFor(
   cacheSafeParams: CacheSafeParams,
   promptText: string,
   gauge: ReturnType<typeof readRequestGauge>,
+  conversationTokens: number,
 ): Promise<SummariserFit> {
   const model = context.options.engineModel
-  const { window } = resolveAutoFoldWindow(model)
-  const reserveTokens = Math.max(0, window - getEffectiveContextWindowSize(model))
-  const blockingLimit = getBlockingLimit(model)
+  const { window, effective, blockingLimit } = windowHolding(model, conversationTokens)
+  const reserveTokens = Math.max(0, window - effective)
   const fixedTokens = gauge?.fixed.tokens ?? await estimateFixedRequestTokens(context, cacheSafeParams)
   const promptTokens = roughTokenCountEstimation(promptText)
   const driftSafe = Math.floor(window * SUMMARISER_WINDOW_SHARE) - reserveTokens

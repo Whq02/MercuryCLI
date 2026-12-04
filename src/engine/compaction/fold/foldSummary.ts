@@ -24,6 +24,7 @@ type SummaryNeeds = {
   preFoldTokenCount: number
   landing?: number
   ceiling?: number
+  wall?: number
   fitsUnder: FitsUnder
 }
 
@@ -38,6 +39,7 @@ export async function summariseForFold({
   preFoldTokenCount,
   landing,
   ceiling,
+  wall,
   fitsUnder,
 }: SummaryNeeds): Promise<{
   splitRounds: number
@@ -46,7 +48,7 @@ export async function summariseForFold({
   proseSkipped: string | undefined
   proseSkippedReceipt: string | undefined
 }> {
-  const fit = await summariserFitFor(summaryContext, summaryCacheSafeParams, promptText, gauge)
+  const fit = await summariserFitFor(summaryContext, summaryCacheSafeParams, promptText, gauge, preFoldTokenCount)
   const ladder = newFoldLadder(fit.budgetTokens)
   const requestTokens = estimateRequestGauge(
     messages,
@@ -83,6 +85,7 @@ export async function summariseForFold({
           [ceiling, false],
           [landing, true],
           [ceiling, true],
+          ...(wall !== undefined ? ([[wall, false], [wall, true]] as Array<[number, boolean]>) : []),
         ]
         for (const [limit, resultsFolded] of probes) {
           try {
