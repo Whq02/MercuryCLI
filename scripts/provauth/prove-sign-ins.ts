@@ -148,7 +148,7 @@ function surfaceFor(typed: Readonly<Record<string, string>> = {}): Surface {
         new Promise((resolve, reject) => {
           surface.asked.push(field)
           withdrawn?.addEventListener('abort', () => void surface.withdrawn.push(field.name), { once: true })
-          const answer = typed[field.name] ?? (field.name === 'warning' ? 'sign-in' : undefined)
+          const answer = typed[field.name] ?? (field.name === 'warning' ? 'yes' : undefined)
           if (answer !== undefined) {
             if (field.secret === true) surface.typedSecrets.push(answer)
             resolve(answer)
@@ -573,6 +573,10 @@ try {
     waiting.stop()
     const stopped = await running
     check('a sign-in stopped while it waits ends at once and stores nothing', !stopped.ok && stopped.stopped === true && stopped.words === 'The sign-in was stopped; nothing was stored.' && !existsSync(storeFile('walker-stopped')), JSON.stringify(stopped))
+    const turnedDown = surfaceFor({ ...ownTyped, warning: 'no' })
+    const sentBefore = standIns.log.length
+    const left = await runSignIn({ ...ownSignIn, id: 'walker-turned-down' }, turnedDown.ui)
+    check('a warning turned down ends the sign-in before a field is asked, a page is opened or a request is made', !left.ok && left.stopped === true && turnedDown.asked.map(field => field.name).join(',') === 'warning' && turnedDown.opened.length === 0 && standIns.log.length === sentBefore && !existsSync(storeFile('walker-turned-down')), `${JSON.stringify(left)} · asked ${turnedDown.asked.map(field => field.name).join(',')} · ${standIns.log.length - sentBefore} requests`)
     standIns.state.shortLived = true
     const lapsed = await runSignIn({ ...ownSignIn, id: 'walker-lapsed' }, surfaceFor(ownTyped).ui)
     standIns.state.shortLived = false
