@@ -1,5 +1,5 @@
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
-import { leftThisMachine, localFetchOptions, redirectedOffMachine } from '../local/localFetch.js'
+import { localFetchOptions, type LocalHop } from '../local/localFetch.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { sendWithCacheField } from '../cacheFieldRetry.js'
 import { wrapFetchWithWireDump } from '../../../engine/requests/dumpPrompts.js'
@@ -175,6 +175,12 @@ export interface CompatFault {
   classification?: 'authentication_failed' | 'billing_error' | 'rate_limit' | 'server_error' | 'invalid_request'
   retryAfterMs?: number
   outage?: OutageCause
+  offMachine?: string
+}
+
+export function offMachineFault(fault: CompatFault, server: string, target: string): CompatFault {
+  const why = fault.status !== undefined && fault.message !== `HTTP ${fault.status}` ? `HTTP ${fault.status}: ${fault.message}` : fault.message
+  return { ...fault, offMachine: `The local server at ${new URL(server).host} redirected this request off this machine to ${target}, where it failed: ${why.replace(/\.$/, '')}.` }
 }
 
 
@@ -437,11 +443,12 @@ export async function* streamCompatChat(options: CompatStreamOptions): AsyncGene
     if (pending !== '') yield { type: 'text-delta', text: pending }
     pending = ''
   }
-  for await (const event of streamCompatChatRaw(options)) {
+  const hop: LocalHop = {}
+  for await (const event of streamCompatChatRaw(options, hop)) {
     if (event.type === 'text-delta') yield* split(event.text)
     else {
       if (event.type === 'finish' || event.type === 'stream-fault' || event.type === 'tool-call-fragment') yield* split('', true)
-      yield event
+      yield event.type === 'stream-fault' && hop.left !== undefined ? { ...event, fault: offMachineFault(event.fault, options.url, hop.left) } : event
     }
   }
   yield* split('', true)
@@ -449,20 +456,22 @@ export async function* streamCompatChat(options: CompatStreamOptions): AsyncGene
 
 async function* streamCompatChatRaw(
   options: CompatStreamOptions,
+  hop: LocalHop,
 ): AsyncGenerator<CompatStreamEvent> {
   const { request } = options
   const timers = options.timers ?? REAL_STREAM_TIMERS
-  const local = options.local
+  let local = options.local
   const idleMs = options.idleTimeoutMs ?? streamIdleTimeoutMs()
   const controller = new AbortController()
   const onOuterAbort = () => controller.abort()
   options.signal?.addEventListener('abort', onOuterAbort, { once: true })
   const requestStartedAt = timers.now()
   const cut: { dead: { unansweredMs: number } | null; cap: boolean } = { dead: null, cap: false }
-  const totalTimer = timers.setTimeout(() => {
+  const endTotal = (): void => {
     cut.cap = true
     controller.abort()
-  }, local !== undefined ? local.capMs : TOTAL_TIMEOUT_MS)
+  }
+  let totalTimer = timers.setTimeout(endTotal, local !== undefined ? local.capMs : TOTAL_TIMEOUT_MS)
   unrefTimer(totalTimer)
   let idleWatchdog: StreamIdleWatchdog | null = null
   let silenceWatch: LocalSilenceWatch | null = null
@@ -477,18 +486,32 @@ async function* streamCompatChatRaw(
 
   try {
     let response: Response
-    const { firstByteBudget, wait } = firstByteWaitOf({ options, local, idleMs, timers })
+    const first = firstByteWaitOf({ options, local, idleMs, timers })
+    let wait = first.wait
     const publish = (next: RequestWaitV1 | null): void => options.firstByte?.onWait?.(next)
     publish(wait)
     s.ingestStartedAt = timers.now()
-    const stopIngestWatch = watchFirstByte(s, { local, timers, options, cut, controller, firstByteBudget, wait, publish })
+    let stopIngestWatch = watchFirstByte(s, { local, timers, options, cut, controller, firstByteBudget: first.firstByteBudget, wait, publish })
+    hop.onLeave = () => {
+      if (local === undefined) return
+      local = undefined
+      stopIngestWatch()
+      const hosted = firstByteWaitOf({ options, local, idleMs, timers })
+      wait = hosted.wait
+      publish(wait)
+      s.ingestStartedAt = timers.now()
+      stopIngestWatch = watchFirstByte(s, { local, timers, options, cut, controller, firstByteBudget: hosted.firstByteBudget, wait, publish })
+      timers.clearTimeout(totalTimer)
+      totalTimer = timers.setTimeout(endTotal, TOTAL_TIMEOUT_MS)
+      unrefTimer(totalTimer)
+    }
     try {
-      response = await sendCompatRequest(options, request, controller)
+      response = await sendCompatRequest(options, request, controller, hop)
     } catch (error) {
       s.headersLanded = true
       if (s.firstByteTimer !== null) timers.clearTimeout(s.firstByteTimer)
       stopIngestWatch()
-      yield fetchFailureEvent(s, { options, local, cut, wait, timers, requestStartedAt, error })
+      yield fetchFailureEvent(s, { options: { ...options, url: hop.left ?? options.url }, local, cut, wait, timers, requestStartedAt, error })
       return
     }
 
@@ -885,10 +908,10 @@ function watchFirstByte(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 'lo
   return stopIngestWatch
 }
 
-function sendCompatRequest(options: CompatStreamOptions, request: CompatChatRequest, controller: AbortController): Promise<Response> {
+function sendCompatRequest(options: CompatStreamOptions, request: CompatChatRequest, controller: AbortController, hop: LocalHop): Promise<Response> {
   const sent = options.fetchImpl ?? wrapFetchWithWireDump(getApiFetch(), 'compat')
   const fetchImpl = options.wrapFetch?.(sent) ?? sent
-  const proxyOptions = options.fetchImpl ? {} : options.localRoad === true ? localFetchOptions(options.url) : getProxyFetchOptions()
+  const proxyOptions = options.fetchImpl ? {} : options.localRoad === true ? localFetchOptions(options.url, undefined, hop) : getProxyFetchOptions()
   const { extra, ...asked } = request
   const core = typeof asked.tool_choice === 'object' ? { ...asked, tool_choice: chatNamedToolChoice(asked.tool_choice.named, asked.tool_choice.allowedTools) } : asked
   return sendWithCacheField({ body: { ...core, ...(extra ?? {}), stream: true }, url: options.url, field: 'prompt_cache_key' }, body => fetchImpl(options.url, {
@@ -926,13 +949,6 @@ function fetchFailureEvent(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 
     return {
       type: 'stream-fault',
       fault: { kind: 'timeout', code: 'first-byte-timeout', message: s.slotWords !== null ? `${waited} — ${s.slotWords}` : waited, retryable: true },
-    }
-  }
-  const left = cancelled ? undefined : leftThisMachine(error)
-  if (left !== undefined) {
-    return {
-      type: 'stream-fault',
-      fault: { kind: 'transport-error', code: 'redirected-off-machine', message: redirectedOffMachine(options.url, left.target, describeTransportFailure(left.cause, undefined)), retryable: false },
     }
   }
   const outage = cancelled ? null : outageCauseOfFetchFailure(error)
