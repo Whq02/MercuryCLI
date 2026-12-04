@@ -4,6 +4,7 @@ export const host: KeyHost = {
   id: 'synthetic',
   label: 'Synthetic',
   baseUrl: 'https://api.synthetic.new/openai/v1',
+  otherAddresses: ['https://api.synthetic.new/v1'],
   dialect: 'chat-completions',
   keyEnv: ['SYNTHETIC_API_KEY'],
   keyPage: 'https://dev.synthetic.new/docs/api/overview',
