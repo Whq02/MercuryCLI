@@ -247,7 +247,7 @@ section("§4 the operator's own queue to a seat drains by count")
 section('§5 ResumeCrewmate on a running crewmate posts the message to it on the board, even with a model or effort named, and says so')
 {
   const TOOL = 'the running branch of call in src/tools/resume-crewmate/ResumeCrewmateTool.ts (swarmAsk in src/crew/board/seam.ts)'
-  const store = makeStore({ addbsftfg: agentTask('addbsftfg'), peer0001: agentTask('peer0001'), done0001: agentTask('done0001', 'completed'), adrift01: agentTask('adrift01') })
+  const store = makeStore({ addbsftfg: agentTask('addbsftfg'), peer0001: agentTask('peer0001'), done0001: agentTask('done0001', 'completed'), adrift01: agentTask('adrift01'), wait0001: agentTask('wait0001') })
   ;(store.state.crewmateNameRegistry as Map<string, string>).set('opus-consistency-c2', 'addbsftfg')
   seated('addbsftfg', 'opus-consistency-c2')
   seated('peer0001', 'peer')
@@ -269,6 +269,14 @@ section('§5 ResumeCrewmate on a running crewmate posts the message to it on the
   check('model and effort together are both named as kept for a finished resume', both.data.success === true && both.data.message.includes('model claude-opus-4-8 and effort max were not applied'), `${both.data.message} — the kept-overrides sentence in src/tools/resume-crewmate/ResumeCrewmateTool.ts`)
   const adrift = (await ResumeCrewmateTool.call({ to: 'adrift01', message: 'Are you there?' } as never, rig.ctx as never, allowAll as never, parent as never)) as Answer
   check('a running crewmate that holds no seat on the board is not told quietly: the answer says the post was refused and why', adrift.data.success === false && adrift.data.message.includes('could not be posted to it on the crew board') && adrift.data.message.includes('no seat named adrift01'), `${adrift.data.message} — ${TOOL}`)
+
+  const release = seam.reserveSwarmLaunch('wait0001', { name: 'waiting-seat', description: 'Lane wait0001' })
+  const early = (await ResumeCrewmateTool.call({ to: 'wait0001', message: 'An early word.' } as never, rig.ctx as never, allowAll as never, parent as never)) as Answer
+  check('a running crewmate whose launch has not joined the board yet is put on it at that moment, under the name its launch reserved, and the message is posted to it', early.data.success === true && early.data.message.includes('your message was posted to it on the crew board') && board().seats().some(each => each.agent === 'wait0001' && each.name === 'waiting-seat'), `${early.data.message} · seats ${board().seats().map(each => each.name).join(', ')} — swarmAsk in src/crew/board/seam.ts enrols a launch the board holds only as reserved (reservedName in src/crew/board/store/enrollment.ts)`)
+  seated('wait0001', 'waiting-seat')
+  const joins = board().screenEvents(0).filter(event => event.author.agentId === 'wait0001' && event.lifecycle?.kind === 'joined').length
+  check('…and when its run starts it reads the message at its first boundary, having joined once', waitingFor('wait0001').includes('An early word.') && joins === 1, `${joins} joined row(s) · ${waitingFor('wait0001').slice(0, 200)} — latchSwarmCrewmate in src/crew/board/seam.ts finds the seat already on the board`)
+  release()
 
   const LEAD_ONLY = 'Only the lead can interrupt a seat or change its model or effort. Ask the lead on its next active turn.'
   const POST_IT = 'Only the lead resumes a seat with ResumeCrewmate. A CrewBoard post that names a finished seat gives it a turn; a seat that was stopped or paused waits for the lead, so ask the lead on its next active turn.'

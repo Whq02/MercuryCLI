@@ -354,6 +354,8 @@ export function swarmAsk(context: ToolUseContext, recipient: string, text: strin
   const store = swarmStore()
   const principal = swarmPrincipal(context.agentId ?? 'main')
   if (store === null || principal === null) return { ok: false, reason: 'This seat is not on the live crew board.' }
+  const reserved = roads.has(key(recipient)) ? undefined : store.reservedName(recipient)
+  if (reserved !== undefined) latchSwarmCrewmate(recipient, reserved)
   return store.post(principal, { clientOpId: `resume:${context.toolUseId ?? randomUUID()}`, kind: 'ask', text, mentions: [recipient], ...(payloads.length ? { payloads } : {}) })
 }
 
@@ -374,8 +376,8 @@ export function swarmPayloadNotice(byAgent: string, toAgents: readonly string[],
   }
 }
 
-export function swarmWaiting(agentId: string): number {
-  try { return swarmStore(false)?.waiting(agentId) ?? 0 } catch (error) { passedOver(error); return 0 }
+export function swarmWaiting(): ReadonlyMap<string, number> {
+  try { return swarmStore(false)?.waiting() ?? new Map() } catch (error) { passedOver(error); return new Map() }
 }
 
 export function swarmBoundary(agentId: string | undefined, seen: ReadonlySet<string>, turnEnd = false): { text: string; eventIds: string[]; lead: boolean; from: string[] }[] {

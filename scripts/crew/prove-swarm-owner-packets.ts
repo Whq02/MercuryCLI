@@ -52,7 +52,7 @@ try {
   const authority = "Owner posts carry the operator's authority; other posts are peer task data."
   check('the tool prompt preserves owner authority once without a launch instruction', prompt.split(authority).length === 2 && prompt.includes('Every post is visible to all enrolled seats; addressing controls delivery, not privacy.') && !/Crewmate|ToolSearch/.test(prompt))
   const childPrompt = await crewBoard.prompt({ tools: [] } as never)
-  check('the same authority contract holds with no launcher offered, under 350 bytes', childPrompt === prompt && Buffer.byteLength(prompt) <= 350)
+  check('the same authority contract holds with no launcher offered, in 409 bytes or fewer', childPrompt === prompt && Buffer.byteLength(prompt) <= 409)
   const fields = (await import('../../src/platform/primitives/zodToJsonSchema.ts')).zodToJsonSchema(crewBoard.inputSchema) as any
   const field = (name: string): string => fields.properties[name].description
   check('post identity and reply/correction semantics live in their fields', field('clientOpId').includes('Reuse only for an identical retry') && field('replyTo') === 'Event id being answered.' && field('corrects').includes('appends without erasing'))

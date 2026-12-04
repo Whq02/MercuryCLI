@@ -49,7 +49,7 @@ try {
   assert.ok(first.messages[0].content.includes('running unattended'), 'headless system prompt omitted unattended instruction in src/engine/system-prompt/defaultSystemPrompt.ts')
   assert.ok(!first.messages[0].content.includes('Write down important information from tool results'), 'headless system prompt included retired tool-result note in src/engine/system-prompt/defaultSystemPrompt.ts')
   const economyDeferred = ['AstSearch', 'Crewmate', 'LspRead', 'Skill', 'Test']
-  assert.deepEqual(first.tools.map((tool: any) => tool.function.name).sort(), ['Bash', 'ChangeSet', 'Edit', 'Eval', 'Glob', 'Grep', 'Read', 'ToolSearch', 'Write'])
+  assert.deepEqual(first.tools.map((tool: any) => tool.function.name).sort(), ['Bash', 'ChangeSet', 'CrewBoard', 'Edit', 'Eval', 'Glob', 'Grep', 'Read', 'ToolSearch', 'Write'])
   const announcement = first.messages.find((message: any) => typeof message.content === 'string' && message.content.startsWith('<system-reminder>\nDeferred tools:'))
   assert.ok(announcement, 'first headless request missing Deferred tools system-reminder in src/engine/attachments/')
   const lines = announcement.content.split('\n').slice(2, -1)

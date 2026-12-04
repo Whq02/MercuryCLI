@@ -37,9 +37,9 @@ function plainRow(task: TaskState, kind: WorkRowV1['kind'], name: string): WorkR
 const finite = (v: unknown): number | undefined =>
   typeof v === 'number' && Number.isFinite(v) ? v : undefined
 
-function unreadNoticesOf(...ids: readonly string[]): Partial<WorkRowV1> {
+function unreadNoticesOf(posts: ReadonlyMap<string, number>, ...ids: readonly string[]): Partial<WorkRowV1> {
   let n = 0
-  for (const id of new Set(ids)) n += unreadNoticeCount(id) + swarmWaiting(id)
+  for (const id of new Set(ids)) n += unreadNoticeCount(id) + (posts.get(id) ?? 0)
   return n > 0 ? { unreadNotices: n } : {}
 }
 
@@ -111,6 +111,7 @@ function crewmateCounters(task: TaskState): Partial<WorkRowV1> {
 
 export function projectWorkRoster(tasks: AppState['tasks']): WorkRowV1[] {
   const rows: WorkRowV1[] = []
+  const posts = swarmWaiting()
   for (const task of Object.values(tasks ?? {})) {
     if (isCrewmateTask(task)) {
       if (task.agentType === 'main-session') continue
@@ -120,7 +121,7 @@ export function projectWorkRoster(tasks: AppState['tasks']): WorkRowV1[] {
         ...(task.agentType !== undefined ? { agentType: task.agentType } : {}),
         ...startFoldersOf(task),
         ...crewmateCounters(task),
-        ...unreadNoticesOf(task.id, String(task.agentId)),
+        ...unreadNoticesOf(posts, task.id, String(task.agentId)),
         ...(typeof task.wait === 'string' && task.wait !== '' ? { wait: task.wait } : {}),
         ...(typeof task.pendingAsks === 'number' && task.pendingAsks > 0 ? { pendingAsks: task.pendingAsks } : {}),
         ...(task.paused !== undefined
