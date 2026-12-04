@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { randomUUID } from 'node:crypto'
-import { configure, prepare, startWarmthEngine, turn } from './compatWarmthFixture.ts'
+import { configure, prepare, root, startWarmthEngine, turn } from './compatWarmthFixture.ts'
 
 let failures = 0
 function check(label: string, cond: boolean, remedy = ''): void {
@@ -77,6 +77,35 @@ try {
   other.stop(true)
   engine.close()
 }
+
+console.log('\nthe rule by itself, over a stand-in for fetch')
+const { keepHeadersWithinOrigin } = await import(`${root}/src/models/roads/openaicompat/compatRedirect.ts`)
+type Call = { url: string; method: string; headers: Record<string, string>; body: string; redirect: RequestRedirect | undefined }
+const standIn = (replies: Response[]): { calls: Call[]; send: typeof fetch } => {
+  const calls: Call[] = []
+  const impl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const headers: Record<string, string> = {}
+    new Headers(init?.headers).forEach((value, name) => { headers[name.toLowerCase()] = value })
+    const body = init?.body instanceof ArrayBuffer ? new TextDecoder().decode(init.body) : typeof init?.body === 'string' ? init.body : ''
+    calls.push({ url: String(typeof input === 'string' || input instanceof URL ? input : input.url), method: (init?.method ?? 'GET').toUpperCase(), headers, body, redirect: init?.redirect })
+    return replies.shift() ?? new Response('done')
+  }) as typeof fetch
+  return { calls, send: keepHeadersWithinOrigin(impl) }
+}
+const movedTo = (location: string): Response => new Response(null, { status: 307, headers: { location } })
+const wordsOf = async (run: () => Promise<unknown>): Promise<string> => { try { await run(); return '' } catch (error) { return error instanceof Error ? error.message : String(error) } }
+const off = standIn([movedTo('file:///etc/hosts')])
+const offWords = await wordsOf(() => off.send('https://one.invalid/v1/chat/completions', { method: 'POST', body: '{}' }))
+check('a redirect to an address that is not http or https is refused with the server named, and nothing is asked of it', offWords.includes('https://one.invalid') && offWords.includes('not http or https') && off.calls.length === 1, `it said "${offWords}" after ${off.calls.length} requests; ${rule}`)
+const broken = standIn([movedTo('http://[')])
+const brokenWords = await wordsOf(() => broken.send('https://one.invalid/v1/chat/completions', { method: 'POST', body: '{}' }))
+check('a redirect to an address that cannot be read is refused with the server named', brokenWords.includes('https://one.invalid') && broken.calls.length === 1, `it said "${brokenWords}"; ${rule}`)
+const whole = standIn([movedTo('/next')])
+await whole.send(new Request('https://one.invalid/first', { method: 'POST', headers: { 'x-own': 'yes' }, body: '{"a":1}' }))
+check('a Request keeps its method, headers and body on the first request and after a redirect within the origin', whole.calls.length === 2 && whole.calls[1]!.url === 'https://one.invalid/next' && whole.calls.every(call => call.method === 'POST' && call.headers['x-own'] === 'yes' && call.body === '{"a":1}'), `saw ${JSON.stringify(whole.calls)}; ${rule}`)
+const strict = standIn([movedTo('https://two.invalid/v1')])
+const held = await strict.send('https://one.invalid/first', { redirect: 'error' })
+check('a caller that asks for no redirects is handed to fetch as it asked', strict.calls.length === 1 && strict.calls[0]!.redirect === 'error' && held.status === 307, `saw ${JSON.stringify(strict.calls)}; ${rule}`)
 
 console.log(`\n${failures === 0 ? 'COMPAT REDIRECT HEADERS GREEN — a redirect is followed, and the key and the endpoint\'s headers stay on their origin' : `COMPAT REDIRECT HEADERS RED — ${failures} failing`}`)
 process.exit(failures === 0 ? 0 : 1)
