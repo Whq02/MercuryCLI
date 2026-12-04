@@ -75,8 +75,7 @@ function nativeVersionAt(home: string): string | undefined {
 function executableOf(home: string): { command?: string; args?: string[] } {
   try {
     const manifest = createRequire(path.join(fs.realpathSync(home), 'package.json')).resolve(`@typescript/typescript-${process.platform}-${process.arch}/package.json`)
-    const bare = path.join(path.dirname(manifest), 'lib', executableName('tsc'))
-    const command = bare.length >= 248 ? path.toNamespacedPath(bare) : bare
+    const command = path.join(path.dirname(manifest), 'lib', executableName('tsc'))
     return fs.existsSync(command) ? { command, args: ['--lsp', '-stdio'] } : {}
   } catch (error) {
     passedOver(error)

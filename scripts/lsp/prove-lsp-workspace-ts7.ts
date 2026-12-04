@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { constants, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { PassThrough, type Readable, type Writable } from 'node:stream'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -8,7 +8,7 @@ import { CHILD_WITHHELD_CREDENTIAL_ENV_VARS } from '../../src/models/sign-in/cre
 import { REPO, TS_SIDECAR_ENTRY, armScratch, check, cleanup, finish, openToolDoor, section, writeProject } from './lspProofDoor.ts'
 
 type Item = { range: { start: { line: number; character: number }; end: { line: number; character: number } }; severity: number; code?: number | string; source: string; message: string }
-type Compiler = 'its own 7' | 'its own 7 without the executable' | 'its own 7 with an executable that will not start' | 'its own 6' | 'none'
+type Compiler = 'its own 7' | 'its own 7, installed whole' | 'its own 7 without the executable' | 'its own 7 with an executable that will not start' | 'its own 6' | 'none'
 
 const DOOR = 'src/integrations/lsp/ts-sidecar/sidecar/workspaceCompiler.ts'
 const DESK = 'src/integrations/lsp/ts-sidecar/sidecar/diagnostics.ts'
@@ -113,6 +113,7 @@ function workspace(name: string, files: Record<string, string>, compiler: Compil
   }
   cpSync(NATIVE_HOME, path.join(modules, 'typescript'), { recursive: true, dereference: true })
   if (compiler === 'its own 7') symlinkSync(realpathSync(PLATFORM_HOME), path.join(modules, '@typescript', PLATFORM), 'junction')
+  if (compiler === 'its own 7, installed whole') cpSync(PLATFORM_HOME, path.join(modules, '@typescript', PLATFORM), { recursive: true, dereference: true, mode: constants.COPYFILE_FICLONE })
   if (compiler === 'its own 7 with an executable that will not start') {
     writeProject(modules, path.join('@typescript', PLATFORM), { 'package.json': JSON.stringify({ name: `@typescript/${PLATFORM}`, version: '7.9.9' }), [`lib/${path.basename(EXECUTABLE)}`]: 'not a program\n' })
   }
@@ -350,6 +351,30 @@ try {
   check('after the sidecar is killed the compiler\'s process is gone too', await goneWithin(pid, 5_000), `pid ${String(pid)} outlived its sidecar; the compiler must be started with the sidecar's pipe as its stdin so it ends when the pipe closes`)
 } finally {
   killed.child.kill('SIGKILL')
+}
+
+function farName(wanted: number): string {
+  const base = realpathSync(scratch)
+  let name = `far-${wanted}`
+  while (path.join(base, name).length < wanted) name = path.join(name, 'd'.repeat(Math.max(1, Math.min(40, wanted - path.join(base, name).length - 1))))
+  return name
+}
+
+for (const wanted of [200, 262]) {
+  const far = workspace(farName(wanted), WS7, 'its own 7, installed whole')
+  const farTsc = path.join(far, 'node_modules', '@typescript', PLATFORM, 'lib', path.basename(EXECUTABLE))
+  const distant = sidecarProcess(far)
+  try {
+    await distant.begin(far, PACKAGED)
+    const answer = await distant.pull(path.join(far, 'src', 'main.ts'))
+    const own = answer?.length === 0 && /diagnostics by the workspace's typescript@7\./.test(distant.stderr())
+    const fellBack = answer !== undefined && answer.length > 0 && /the workspace's compiler is gone/.test(distant.stderr())
+    if (wanted === 200) check(`at a workspace root of ${far.length} characters, with its tsc at ${farTsc.length}, the workspace\'s own compiler answers`, own, `${brief(answer)}; ${distant.stderr().slice(-300)}; ${DOOR} (executableOf) must hand tsc its plain path: under a \\\\?\\ path TypeScript 7.1.0-beta on Windows does not find its own lib folder`)
+    else check(`at a workspace root of ${far.length} characters, with its tsc at ${farTsc.length}, an answer still comes: its own compiler\'s where the system starts a program that far down, else the packaged compiler\'s with the debug log saying why`, own || fellBack, `${brief(answer)}; ${distant.stderr().slice(-300)}; ${DOOR} (executableOf, drop)`)
+    await distant.end()
+  } finally {
+    distant.child.kill('SIGKILL')
+  }
 }
 
 section('§2 JavaScript checked through JSDoc on TypeScript 7: Mercury\'s answer is its tsc\'s, line for line')
