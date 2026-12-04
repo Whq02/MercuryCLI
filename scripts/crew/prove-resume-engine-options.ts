@@ -7,11 +7,15 @@ import { makeWorld, bootLead, LEAD_MODEL, toolResultOf, userTextsOf } from './cr
 let failures = 0
 const check = (label: string, ok: boolean, detail = '', hint = ''): void => { if (!ok) failures++; console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${detail ? ` — ${detail}` : ''}${!ok && hint ? ` — ${hint}` : ''}`) }
 const childPrompt = 'engine-resume-child-only'
-const switched = 'claude-opus-5-5'
+const switched = 'claude-sonnet-5-5'
+const shortTier = 'claude-opus-5-5'
+const { MERCURY_SHORT_CREWMATE } = await import('../../src/engine/system-prompt/mercuryContract.ts')
+const lawOf = (body: { system?: Array<{ text?: string }> }): string => (body.system ?? []).map(block => block.text ?? '').join('\n\n')
 const world = await makeWorld('resume-engine-options', [
   { kind: 'text', text: 'CHILD-FIRST-COMPLETE', whenSaid: childPrompt, model: LEAD_MODEL },
   { kind: 'text', text: 'CHILD-SWITCH-COMPLETE', whenSaid: childPrompt, model: switched },
   { kind: 'text', text: 'CHILD-KEEP-COMPLETE', whenSaid: childPrompt, model: switched },
+  { kind: 'text', text: 'CHILD-TIER-COMPLETE', whenSaid: childPrompt, model: shortTier },
   { kind: 'tool_use', name: 'Crewmate', id: 'launch-engine-child', input: { name: 'engine-child', description: 'engine child', prompt: childPrompt, run_in_background: true, effort: 'high' }, whenSaid: 'parent-launch', model: LEAD_MODEL },
   { kind: 'text', text: 'LAUNCH-NOTED', whenSaid: 'parent-launch', model: LEAD_MODEL },
   { kind: 'tool_use', name: 'ResumeCrewmate', id: 'switch-engine-child', input: { to: 'engine-child', message: 'next turn', model: switched, effort: 'max' }, whenSaid: 'parent-switch', model: LEAD_MODEL },
@@ -22,6 +26,8 @@ const world = await makeWorld('resume-engine-options', [
   { kind: 'text', text: 'EFFORT-NOTED', whenSaid: 'parent-effort', model: LEAD_MODEL },
   { kind: 'tool_use', name: 'ResumeCrewmate', id: 'keep-engine-child', input: { to: 'engine-child', message: 'continue unchanged' }, whenSaid: 'parent-keep', model: LEAD_MODEL },
   { kind: 'text', text: 'KEEP-NOTED', whenSaid: 'parent-keep', model: LEAD_MODEL },
+  { kind: 'tool_use', name: 'ResumeCrewmate', id: 'tier-engine-child', input: { to: 'engine-child', message: 'cross the tier line', model: shortTier }, whenSaid: 'parent-tier', model: LEAD_MODEL },
+  { kind: 'text', text: 'TIER-NOTED', whenSaid: 'parent-tier', model: LEAD_MODEL },
   ...Array.from({ length: 16 }, () => ({ kind: 'text' as const, text: 'PARENT-NOTED', model: LEAD_MODEL })),
 ])
 const lead = bootLead(world, ['--sovereign'], ['Crewmate', 'ResumeCrewmate'])
@@ -40,7 +46,7 @@ try {
   const second = childRequests()[1]
   check('resume sends the named model and max effort', second.model === switched && second.output_config?.effort === 'max', JSON.stringify({ model: second.model, effort: second.output_config?.effort }), 'the resumed turn must send the model and effort named on ResumeCrewmate; check the call in src/tools/resume-crewmate/ResumeCrewmateTool.ts that passes input.model and input.effort on')
   check('the complete prior transcript reaches the new model', JSON.stringify(second.messages).includes(childPrompt) && JSON.stringify(second.messages).includes('CHILD-FIRST-COMPLETE'), '', 'the resume in src/tools/resume-crewmate/ResumeCrewmateTool.ts must replay the whole recorded child transcript into the new request')
-  check('model switch keeps the recorded system prefix', JSON.stringify(first.system) === JSON.stringify(second.system), '', 'a resume with a new model must reuse the recorded system prefix of the child instead of rebuilding it; see the resume path in src/tools/resume-crewmate/ResumeCrewmateTool.ts')
+  check('a model switch inside one prompt tier, to a model of the same knowledge cutoff, sends the same system text', JSON.stringify(first.system) === JSON.stringify(second.system), '', 'a resumed seat composes its system text afresh (src/tools/crewmate/run/prepare.ts), so two such models must compose it byte for byte; look for a model-dependent part in src/engine/system-prompt/defaultSystemPrompt.ts')
   if (second.model !== switched) {
     console.log('[record] checkpoint ignored the optional override; refusal and unchanged-model checks require the adopted schema')
   } else {
@@ -61,6 +67,10 @@ try {
     const third = childRequests()[2]
     check('omitting both overrides keeps the last model and effort', third.model === switched && third.output_config?.effort === 'max', '', 'a resume that names no model or effort must keep the last recorded ones; check how src/tools/resume-crewmate/ResumeCrewmateTool.ts reads the recorded model and effort')
     check('the next resume carries both previous answers', JSON.stringify(third.messages).includes('CHILD-FIRST-COMPLETE') && JSON.stringify(third.messages).includes('CHILD-SWITCH-COMPLETE'), '', 'the third request must carry the transcript of both earlier answers; check the resume path in src/tools/resume-crewmate/ResumeCrewmateTool.ts')
+    lead.submit('parent-tier')
+    await lead.waitFor('child resumed across the tier line', () => userTextsOf(world).some(text => text.includes('<result>CHILD-TIER-COMPLETE</result>')))
+    const fourth = childRequests()[3]
+    check('a resume across the prompt tier line opens on the short crewmate text in place of the stock doctrine', fourth?.model === shortTier && lawOf(fourth).includes(MERCURY_SHORT_CREWMATE) && !lawOf(fourth).includes('<subagent-doctrine>') && lawOf(first).includes('<subagent-doctrine>') && !lawOf(first).includes(MERCURY_SHORT_CREWMATE), JSON.stringify({ model: fourth?.model }), 'a resumed seat on a short-tier model takes the short crewmate text: shortSeat in src/engine/system-prompt/defaultSystemPrompt.ts, composed afresh by src/tools/crewmate/run/prepare.ts')
     const { ResumeCrewmateTool: DirectResumeTool } = await import('../../src/tools/resume-crewmate/ResumeCrewmateTool.ts')
     const { getDefaultAppState } = await import('../../src/screen/app-state/AppStateStore.ts')
     const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')

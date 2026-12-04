@@ -192,36 +192,38 @@ against their checked-in lock files before a byte is consumed.
   directory, then a PATH node. Absent ⇒ degraded `runtime` (the launchers fall
   back); a PRESENT cache that mismatches the lock fails the build and names
   the fetch command. `MERCURY_BUILD_NO_VENDOR_NODE=1` forces the degraded arm.
-- **Voice capture pack** (optional at build; BUILT, never fetched). A
-  Node-API addon over the platform's own audio layer, compiled from
-  `native/voice` (Rust, cpal) by `bun run scripts/vendor/build-native.ts`
-  (a step of `bun run setup`; `--pack voice` builds this pack alone) into
-  `vendor/voice/<platform>/`:
-  `mercury_voice.node`, every linked crate's licence text under
-  `licenses/`, a `NOTICES.json` crate inventory, and a manifest carrying the
-  addon's sha256 and the digest of the Rust sources it was built from. The
-  build copies the HOST platform's pack to `dist/vendor/voice/<platform>/`
-  and records it as the manifest's `voiceInput`. Absent ⇒ degraded
-  `voice-input` (the runtime falls back to sox/arecord/ffmpeg on PATH, else
-  the composer says no backend); a PRESENT pack whose manifest disagrees
-  with its bytes, with the current `native/voice` sources or with the
-  workspace's `native/Cargo.toml` and `native/Cargo.lock` fails the build
-  and names the build command. No cargo on the machine ⇒ the build script
-  skips loudly (exit 0). `--check` = no-cargo validity.
-  `MERCURY_BUILD_NO_VENDOR_VOICE=1` forces the degraded arm. The release
-  packager treats `voice-input` (alongside `desktop-driver`) as a publishable
-  degradation: an archive whose packaging host could not build the pack still
-  ships, honest.
-- **Desktop driver pack** (optional at build; BUILT, never fetched). The
-  voice pack's sibling for computer use: a Node-API addon over the
-  platform's screen and input layers, compiled from `native/desktop` by
-  `bun run scripts/vendor/build-native.ts` (a step of `bun run setup`;
-  `--pack desktop` builds this pack alone) into `vendor/desktop/<platform>/`
-  with the same manifest, licence records and staleness rules, copied to
-  `dist/vendor/desktop/<platform>/` and recorded as the manifest's
-  `desktopDriver`; absent ⇒ degraded `desktop-driver` (the Computer tool
-  refuses by name), a publishable degradation for the release packager, and
-  `MERCURY_BUILD_NO_VENDOR_DESKTOP=1` forces that arm.
+- **Native library** (optional at build; BUILT, never fetched). Node-API
+  files compiled from the `native/` cargo workspace (the `native/crates/napi`
+  facade over `native/voice`, `native/whisper`, `native/desktop` and
+  `native/embed`) by `bun run scripts/vendor/build-native.ts` (a step of
+  `bun run setup`) into `vendor/native/<platform>/`:
+  `mercury_native.<platform>.node` (the terminal hand-back and the semantic
+  embedder), `mercury_native_voice.<platform>.node` (voice capture, cpal),
+  `mercury_native_whisper.<platform>.node` (the on-device transcriber,
+  whisper.cpp through cmake) and `mercury_native_desktop.<platform>.node`
+  (the desktop driver for computer use), with every linked crate's licence
+  text under `licenses/`, a `NOTICES.json` crate inventory, and a manifest
+  carrying each file's sha256 and the digest of the sources it was built
+  from. One run builds every file it can; `--pack voice`, `whisper`,
+  `desktop` or `embed` names a file whose failure fails the run, and with
+  none named any file's failure does. A file whose tools are missing is
+  skipped loudly and fails nothing: no cargo, or for the transcriber no
+  cmake (and on a Windows target no LLVM libclang). `--check` = no-cargo
+  validity. The build copies the files for the platform it builds to
+  `dist/vendor/native/<platform>/`, stamps each with the release version,
+  and records them as the manifest's `voiceInput`, `onDeviceTranscriber`,
+  `desktopDriver` and `semanticEmbedder`. Absent ⇒ degraded `voice-input`
+  (the runtime falls back to sox/arecord/ffmpeg on PATH, else the composer
+  says no backend), `on-device-transcriber` (voice is unavailable),
+  `desktop-driver` (the Computer tool refuses by name) or
+  `semantic-embedder` (memory runs word match only); a PRESENT pack whose
+  manifest disagrees with its bytes or with the current `native/` sources
+  fails the build and names the build command.
+  `MERCURY_BUILD_NO_VENDOR_VOICE=1`, `MERCURY_BUILD_NO_VENDOR_WHISPER=1`,
+  `MERCURY_BUILD_NO_VENDOR_DESKTOP=1` and `MERCURY_BUILD_NO_VENDOR_EMBED=1`
+  force those arms. The release packager treats `voice-input` and
+  `desktop-driver` as publishable degradations: an archive whose packaging
+  host could not build those files still ships, honest.
 - **Bash pack** (optional at build on macOS and Linux; BUILT, never fetched
   as a binary). GNU bash at the version `vendor/bash.lock.json` pins, the
   shell the Bash tool runs there. `bun run scripts/vendor/build-bash.ts` (a

@@ -574,7 +574,7 @@ async function buildDefaultSystemPrompt(
   const prompt = await enhanceSystemPromptWithEnvDetails(
     [...doctrine.sections, ownPrompt],
     childModel,
-    undefined,
+    toolNames,
     agentId,
   )
   return doctrine.memoryLoadError !== undefined ? { prompt, memoryLoadError: doctrine.memoryLoadError } : { prompt }

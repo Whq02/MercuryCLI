@@ -188,9 +188,9 @@ async function pendingLiveness(): Promise<void> {
   const { createTurnDriver } = await import(join(source, 'daemon/runner/turnDriver.ts'))
   const { runSwarmCommand } = await import(join(source, 'commands/swarm/swarm.ts'))
   const swarmOnText = runSwarmCommand('on')
-  assert(swarmOnText.startsWith('Swarm on'), `runSwarmCommand('on') failed in pendingLiveness: ${swarmOnText}`)
-  await seam.latchSwarmCrewmate('target', 'Target')
-  await seam.latchSwarmCrewmate('poster', 'Poster')
+  assert(swarmOnText.startsWith('Crew chat rows shown'), `runSwarmCommand('on') failed in pendingLiveness: ${swarmOnText}`)
+  seam.latchSwarmCrewmate('target', 'Target')
+  seam.latchSwarmCrewmate('poster', 'Poster')
   const board = seam.swarmStore()!
   const target = seam.swarmPrincipal('target')!, poster = seam.swarmPrincipal('poster')!
   const tasks = { target: { type: 'local_agent', id: 'target', agentId: 'target', status: 'running' } }
@@ -219,10 +219,9 @@ async function pendingLiveness(): Promise<void> {
     tally.check('a task still running is not resumed beside itself', resumed === 0 && board.pendingWakes().length === 1)
     tasks.target.status = 'completed'
     runSwarmCommand('off')
-    tally.check('turning the swarm off leaves its undeliverable pending wake out of run liveness', !pending())
-    runSwarmCommand('on')
     const waiting = pending()
-    tally.check('a completion without another board event makes the pending wake live and retries it', waiting)
+    tally.check('with the rows hidden a completion without another board event still makes the pending wake live and retries it', waiting)
+    runSwarmCommand('on')
     if (waiting) await admission
     tally.check('a reserved asynchronous admission remains live after leaving pendingWakes', waiting && pending() && board.pendingWakes().length === 0 && resumed === 1)
     let heldQuiet = false, told = false

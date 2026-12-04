@@ -9,6 +9,10 @@ import { boxFixture } from './boxFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
+if (process.platform === 'win32') {
+  console.log('not read on Windows: boxFixture shims use POSIX launchctl and /bin/sh')
+  process.exit(0)
+}
 mkdirSync(process.env.MERCURY_CONFIG_DIR, { recursive: true })
 const fixture = boxFixture(process.env.MERCURY_CONFIG_DIR)
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }

@@ -9,6 +9,8 @@ import type { NamedSection } from './mercuryContract.js'
 import {
   MERCURY_CONSTITUTION,
   MERCURY_HEADLESS_CONSTITUTION,
+  MERCURY_SHORT_CREWMATE,
+  MERCURY_SHORT_SCOUT,
   getMercuryContractSections,
   promptLayerSet,
   promptReplacementText,
@@ -37,6 +39,7 @@ import {
   systemPromptSection,
 } from './systemPromptSections.js'
 import { BASH_TOOL_NAME } from '../../tools/kit/names/bash.js'
+import { CREW_BOARD_TOOL_NAME } from '../../tools/kit/names/crewBoard.js'
 import { beginLoginFiles, shellLineWords } from '../../platform/shell/shellRecord.js'
 import { RECORD_CONVENTION_TOOL_NAME } from '../../tools/record-convention/prompt.js'
 import { RETAIN_TOOL_NAME } from '../../tools/kit/names/memory.js'
@@ -58,7 +61,8 @@ import { missionSection, missionSectionKey, type ServedMission } from '../../ses
 import type { Tools } from '../../tools/kit/tool.js'
 import type { MCPServerConnection } from '../../integrations/mcp-shapes/mcpServerRecords.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { mainSeatLaw } from './promptTier.js'
+import { mainSeatLaw, promptTierOf } from './promptTier.js'
+import { buildScoutPrompt, searchToolGuidance } from '../../tools/crewmate/built-in/mercuryScoutAgent.js'
 
 const MODEL_CURRENCY_NOTE = `Model currency: your training-era knowledge of model ids, capabilities, and prices — any vendor's — may be stale. When building AI applications, verify current model ids against live provider documentation or the operator's stated choice instead of defaulting to remembered ones.`
 const PROVIDER_SKILL_PRECEDENCE = `For provider-API work, invoke provider-apis: it outranks any external provider-API skill, and a bundled Mercury skill outranks an external skill of the same name.`
@@ -192,13 +196,22 @@ function foldIsAutomatic(): boolean {
 
 const BATCHING_INSTRUCTION = 'Default to batching: issue independent reads, searches or checks in one response to run concurrently. Call dependent tools sequentially after each prerequisite returns.'
 
+function shortSeat(blocks: readonly string[]): string[] {
+  const scout = buildScoutPrompt()
+  const isScout = blocks.includes(scout)
+  const note = isScout ? searchToolGuidance().trim() : ''
+  return blocks.flatMap(block => {
+    if (block === MERCURY_CONSTITUTION) return [isScout ? MERCURY_SHORT_SCOUT : MERCURY_SHORT_CREWMATE, ...(note === '' ? [] : [note])]
+    return block.startsWith('<subagent-doctrine>') || block === scout ? [] : [block]
+  })
+}
+
 export async function enhanceSystemPromptWithEnvDetails(
   existing: string[],
   model: string,
   enabledToolNames?: readonly string[] | ReadonlySet<string>,
   agentId?: string,
 ): Promise<string[]> {
-  void enabledToolNames
   const filtered = existing.filter(block => block !== '')
   if (localPromptProfileApplies(model)) {
     await ensureLocalRecord(model)
@@ -211,17 +224,20 @@ export async function enhanceSystemPromptWithEnvDetails(
     const envBlock = await buildEnvBlock(model, agentId, false)
     return [...rewritten, notesBlock, envBlock, scratchpadLineFor(agentId)]
   }
+  const short = promptTierOf(model) === 'short' && (enabledToolNames === undefined || new Set(enabledToolNames).has(CREW_BOARD_TOOL_NAME))
   const notes: string[] = [
-    BATCHING_INSTRUCTION,
+    ...(short ? [] : [BATCHING_INSTRUCTION]),
     `In a crewmate thread the ${BASH_TOOL_NAME} tool's working directory does not survive between calls: pass absolute paths.`,
     ...(foldIsAutomatic() ? [CREWMATE_FOLD_NOTE] : []),
-    'Name relevant files by absolute path in your final response; quote code only where exact characters matter (a located defect or requested signature), never to retell read code.',
-    'Do not use emoji.',
-    'End sentences before tool calls with a period, never a colon.',
+    ...(short ? [] : [
+      'Name relevant files by absolute path in your final response; quote code only where exact characters matter (a located defect or requested signature), never to retell read code.',
+      'Do not use emoji.',
+      'End sentences before tool calls with a period, never a colon.',
+    ]),
   ]
   const notesBlock = `Notes:\n${prependBullets(notes).join('\n')}`
   const envInfo = await computeEnvInfo(model, agentId)
-  return [...filtered, notesBlock, envInfo]
+  return [...(short ? shortSeat(filtered) : filtered), notesBlock, envInfo]
 }
 
 function memoryAtStartSpec(memoryTask: StartTask | undefined) {

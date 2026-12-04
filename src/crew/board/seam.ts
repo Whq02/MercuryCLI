@@ -8,9 +8,8 @@ import { getSessionId } from '../../boot/process-state/processState.js'
 import { getSettingsForSource } from '../../platform/settings/settings.js'
 import { isReadOnlyDiagnostic } from '../../platform/logs/diagnosticReadOnly.js'
 import { flushSessionStorage, swarmSwitchOfSession } from '../../sessions/transcripts/writer.js'
-import { getTranscriptPath, readCrewmateMetadata } from '../../sessions/transcripts/paths.js'
+import { getTranscriptPath } from '../../sessions/transcripts/paths.js'
 import { operatorPauseGate } from '../../engine/loop/pauseGate.js'
-import type { AgentId } from '../../sessions/transcripts/ids.js'
 import type { Message } from '../../engine/message-shapes/message.js'
 import { BOARD_PACKET_RULE, boardSeatName, isSeatNameRefusal, type BoardEvent, type BoardModule, type BoardPrincipal, type BoardReceipt, type BoardSeat, type BoardStore, type BoardViewSnapshot, type OwnerPostInput, type OwnerPostReceipt } from './contracts.js'
 import type { CanUseToolFn } from '../../tools/kit/tool.js'
@@ -30,7 +29,10 @@ const roads = new Map<string, { on: boolean; execution: string; name: string; ac
 const leadChecks = new Set<() => void>()
 const pendingLaunches = new Map<string, AbortSignal | undefined>()
 const key = (agent: string): string => `${getSessionId()}:${agent}`
-const EMPTY: BoardViewSnapshot = { on: false, events: [], snapshot: 0, omitted: 0, peerTurns: 0 }
+const EMPTY: BoardViewSnapshot = { on: true, events: [], snapshot: 0, omitted: 0, peerTurns: 0 }
+const URGENT_PAUSED = 'The operator has paused it, and an urgent post does not lift a pause; it reads this post at its next boundary once the operator lets it go.'
+const URGENT_UNSEEN = 'Nothing on the board was waiting for it, so its turn was not cut.'
+const URGENT_STOPPING = 'It was already being stopped, so the urgent post did not cut it.'
 
 export function swarmMasterEnabled(): boolean {
   return getSettingsForSource('userSettings')?.swarm?.enabled !== false
@@ -45,7 +47,7 @@ export function swarmModuleLoaded(): boolean {
 }
 
 const IMPLEMENTATION_SPECIFIER = import.meta.url.endsWith('.ts') ? './implementation.ts' : './crew-board.mjs'
-const SWARM_SIDECAR_MISSING = 'Swarm is unavailable — crew-board.mjs is missing beside mercury.mjs; reinstall Mercury (mercury update) or rebuild (bun run build.ts).'
+const SWARM_SIDECAR_MISSING = 'The crew board is unavailable — crew-board.mjs is missing beside mercury.mjs, so crewmates cannot launch; reinstall Mercury (mercury update) or rebuild (bun run build.ts).'
 let sidecarMissing = false
 
 function sidecarAbsent(error: unknown): boolean {
@@ -67,7 +69,6 @@ function implementationModule(): BoardModule | null {
 }
 
 export function loadSwarm(): BoardModule {
-  if (!swarmMasterEnabled()) throw new Error('Swarm is off — enable swarm.enabled in your user settings.json (/config → Swarm).')
   const module = implementationModule()
   if (module === null) throw new Error(SWARM_SIDECAR_MISSING)
   return module
@@ -76,15 +77,14 @@ export function loadSwarm(): BoardModule {
 export function swarmCensusTool(): Tool {
   const module = implementationModule()
   if (module === null) throw new Error(SWARM_SIDECAR_MISSING)
-  return module.tool({ buildTool, principal: () => null, paused: () => false, sessionOn: () => false, observedOf: async () => [] }, () => null)
+  return module.tool({ buildTool, principal: () => null, paused: () => false, observedOf: async () => [], interrupt: async () => [] }, () => null)
 }
 
 export function swarmStore(create = true): BoardStore | null {
-  if (isReadOnlyDiagnostic() || !swarmMasterEnabled()) return null
+  if (isReadOnlyDiagnostic()) return null
   const sessionId = String(getSessionId())
   const existing = sessions.get(sessionId)
   if (existing) return existing.store
-  if (!swarmSessionEnabled() && ![...roads].some(([id, road]) => id.startsWith(`${sessionId}:`) && road.on)) return null
   const path = join(dirname(getTranscriptPath()), sessionId, 'boards', 'wave', 'board.sqlite')
   if (!create && !existsSync(path)) return null
   const module = create ? loadSwarm() : implementationModule()
@@ -107,7 +107,7 @@ export function watchSwarmLead(idle: () => boolean, wake: () => void, paint: (ev
   const painted = new Map<string, number>()
   const leadContext = AsyncLocalStorage.snapshot()
   const look = (settled: boolean): void => leadContext(() => {
-    if (isReadOnlyDiagnostic() || !swarmSessionEnabled()) return
+    if (isReadOnlyDiagnostic()) return
     const session = String(getSessionId())
     const store = sessions.get(session)?.store
     if (!store) return
@@ -146,7 +146,7 @@ export function watchSwarmBoard(check: () => void): () => void {
   return () => { leadChecks.delete(check) }
 }
 
-export function watchSwarmResumes(context: () => ToolUseContext | null, canUseTool: CanUseToolFn, ready: () => boolean, resume?: typeof import('../../tools/crewmate/resumeCrewmate.js').resumeCrewmateBackground): { check: () => void; hasPending: () => boolean; waitingSeats: () => number; stop: () => void } {
+export function watchSwarmResumes(context: () => ToolUseContext | null, canUseTool: CanUseToolFn, ready: () => boolean, resume?: typeof import('../../tools/crewmate/resumeCrewmate.js').resumeCrewmateBackground, standing?: () => Promise<ToolUseContext | null>): { check: () => void; hasPending: () => boolean; waitingSeats: () => number; stop: () => void } {
   const leadContext = AsyncLocalStorage.snapshot()
   let running = false, pending = false, stopped = false, dispatching = false, faulted = false
   let resumeRefusal: typeof import('../../tools/crewmate/resumeCrewmate.js').boardResumeRefusal | undefined
@@ -163,17 +163,18 @@ export function watchSwarmResumes(context: () => ToolUseContext | null, canUseTo
       while (pending && !stopped) {
         pending = false
         faulted = false
-        if (!ready() || !swarmMasterEnabled() || operatorPauseGate.holds('main')) continue
+        if (!ready() || operatorPauseGate.holds('main')) continue
         const store = swarmStore(false)
         if (!store || !store.pendingWakes().length) continue
         dispatching = true
         const { boardResumeRefusal, resumeCrewmateBackground, BoardResumeDirectoryError } = await import('../../tools/crewmate/resumeCrewmate.js')
         resumeRefusal = boardResumeRefusal
+        const stood = context() === null && standing !== undefined ? await standing() : null
         await flushSessionStorage()
         if (stopped || !ready()) continue
         for (const wake of store.pendingWakes()) {
           if (stopped || !ready()) break
-          const current = context()
+          const current = context() ?? stood
           if (!current || boardResumeRefusal(wake.agent, current.getAppState().tasks) !== null) continue
           const principal = swarmPrincipal()
           if (!principal) continue
@@ -207,7 +208,7 @@ export function watchSwarmResumes(context: () => ToolUseContext | null, canUseTo
   }
   const waitingSeats = (): number => {
     const current = context()
-    if (stopped || !ready() || !swarmMasterEnabled() || operatorPauseGate.holds('main') || faulted || !current || !swarmPrincipal()) return 0
+    if (stopped || !ready() || operatorPauseGate.holds('main') || faulted || !current || !swarmPrincipal()) return 0
     const tasks = current.getAppState().tasks
     const seats = new Set<string>()
     for (const wake of swarmStore(false)?.pendingWakes() ?? []) if (resumeRefusal === undefined || resumeRefusal(wake.agent, tasks) === null) seats.add(wake.agent)
@@ -215,7 +216,7 @@ export function watchSwarmResumes(context: () => ToolUseContext | null, canUseTo
     return seats.size
   }
   const hasPending = (): boolean => {
-    if (stopped || !ready() || !swarmMasterEnabled() || operatorPauseGate.holds('main')) return false
+    if (stopped || !ready() || operatorPauseGate.holds('main')) return false
     if (dispatching) return true
     const waiting = waitingSeats() > 0
     if (waiting) check()
@@ -228,16 +229,12 @@ export function watchSwarmResumes(context: () => ToolUseContext | null, canUseTo
 }
 
 export function swarmRoad(agentId = 'main'): boolean {
-  return agentId === 'main' ? swarmSwitchOfSession() : roads.get(key(agentId))?.on === true
+  return agentId === 'main' || roads.get(key(agentId))?.on === true
 }
 
 export function reserveSwarmLaunch(agentId: string, input: { name?: string; description: string; team?: string; captain?: boolean }, sender = 'main'): () => void {
   if (input.captain && (!input.name?.trim() || !input.team)) throw new Error('A captain launch needs name and team.')
   if (input.captain && sender !== 'main') throw new Error('Only the lead appoints a captain.')
-  if (!swarmSessionEnabled()) {
-    if (input.captain) throw new Error('A captain launch needs swarm enrollment; use /swarm on first.')
-    return () => {}
-  }
   const store = swarmStore()!
   const principal = swarmPrincipal(sender)
   if (!principal) throw new Error('This seat is not on the live crew board.')
@@ -249,7 +246,6 @@ export function reserveSwarmLaunch(agentId: string, input: { name?: string; desc
     try { store.cancelEnrollment(principal, agentId) } catch (error) {
       logForDebugging(`crew board: the reservation of ${agentId} could not be released: ${error instanceof Error ? error.message : String(error)}`)
     }
-    closeIdleSwarm()
   }
 }
 
@@ -258,40 +254,35 @@ export function watchSwarmLaunch(agentId: string, signal: AbortSignal): void {
 }
 
 export function swarmOwnerPost(input: OwnerPostInput): OwnerPostReceipt {
-  if (!swarmSessionEnabled()) return { ok: false, reason: 'No live wave; /swarm on opens it.' }
   const store = swarmStore(), principal = swarmPrincipal()
   return store && principal ? store.postOwner(principal, input) : { ok: false, reason: 'No live wave; /swarm on opens it.' }
 }
-export async function latchSwarmCrewmate(agentId: string, name: string, resumed = false, team?: string, signal?: AbortSignal): Promise<boolean> {
-  if (!roads.has(key(agentId))) {
-    const saved = await readCrewmateMetadata(agentId as AgentId)
-    const on = saved === null ? pendingLaunches.has(key(agentId)) || !resumed && swarmSessionEnabled() : saved.swarm === true
-    roads.set(key(agentId), { on, execution: randomUUID(), name, active: true })
-  }
+export function latchSwarmCrewmate(agentId: string, name: string, team?: string, signal?: AbortSignal): void {
+  if (!roads.has(key(agentId))) roads.set(key(agentId), { on: true, execution: randomUUID(), name, active: true })
   const road = roads.get(key(agentId))!
-  if (!road.active) road.execution = randomUUID()
+  if (!road.active) {
+    road.execution = randomUUID()
+    road.on = true
+  }
   road.active = true
   road.signal = signal
-  if (road.on && swarmMasterEnabled()) {
-    const seat = { author: { sessionId: String(getSessionId()), agentId, executionId: road.execution }, name, team }
-    if (pendingLaunches.has(key(agentId)) && signal?.aborted === true) {
-      try { swarmStore()?.enroll(seat) } catch (error) {
-        if (!isSeatNameRefusal(error)) throw error
-        road.on = false
-      }
-    } else swarmStore()?.enroll(seat)
-  }
-  return road.on
+  const seat = { author: { sessionId: String(getSessionId()), agentId, executionId: road.execution }, name, team }
+  if (pendingLaunches.has(key(agentId)) && signal?.aborted === true) {
+    try { swarmStore()?.enroll(seat) } catch (error) {
+      if (!isSeatNameRefusal(error)) throw error
+      road.on = false
+    }
+  } else swarmStore()?.enroll(seat)
 }
 
-function swarmBriefWords(own: BoardSeat, peers: readonly BoardSeat[], captain: BoardSeat | undefined): string {
+function swarmBriefWords(own: BoardSeat, peers: readonly BoardSeat[], captain: BoardSeat | undefined, short: boolean): string {
   const { team } = own
   const label = (seat: BoardSeat): string => seat.captain ? `[${boardSeatName(seat)}]` : seat.name
   const others = peers.map(peer => peer.team ? `${label(peer)} (${peer.team})` : label(peer))
   return [
     `You are ${label(own)}${team ? `, team ${team},` : ''} on this session's live crew board, with the lead (main)${others.length ? ` and ${others.join(', ')}` : ''}; a seat that joins later appears in a board read.`,
     'The lead launches seats.',
-    "CrewBoard is how the crew works as one: post a blocker when you are stuck and an ask when another seat's answer or work would move yours; answer an ask you can settle; post a result with its path when a piece lands; read the board at a boundary when another seat's work touches yours, and before you take a file another seat may hold.",
+    ...(short ? [] : ["CrewBoard is how the crew works as one: post a blocker when you are stuck and an ask when another seat's answer or work would move yours; answer an ask you can settle; post a result with its path when a piece lands; read the board at a boundary when another seat's work touches yours, and before you take a file another seat may hold."]),
     '@name reaches a seat, @team a team, @main the lead; what you post is read by the whole crew. The board never replaces your final report to the lead.',
     'You may park with a declared wait; the board wakes you on it, and the lead can always wake you.',
     'Before parking, post @main wake me when <event> using the wait grammar below. Do work that does not need that event first. A post that names you (@name) or matches your wait can resume you; @all on its own never resumes a parked seat.',
@@ -304,16 +295,16 @@ function swarmBriefWords(own: BoardSeat, peers: readonly BoardSeat[], captain: B
   ].join(' ')
 }
 
-export function swarmBrief(agentId: string, recorded?: string | null): string | null {
+export function swarmBrief(agentId: string, recorded?: string | null, short = false): string | null {
   const road = roads.get(key(agentId))
-  if (!road?.on || !swarmMasterEnabled()) return null
+  if (!road?.on) return null
   if (road.brief === undefined && typeof recorded === 'string' && recorded !== '') road.brief = recorded
   if (road.brief !== undefined) return road.brief
   const store = swarmStore()
   if (!store) return null
   const seats = store.seats()
   const own = seats.find(seat => seat.agent === agentId) ?? { agent: agentId, name: road.name }
-  road.brief = swarmBriefWords(own, seats.filter(seat => seat.agent !== agentId && seat.agent !== 'main'), own.team ? store.captain(own.team) : undefined)
+  road.brief = swarmBriefWords(own, seats.filter(seat => seat.agent !== agentId && seat.agent !== 'main'), own.team ? store.captain(own.team) : undefined, short)
   return road.brief
 }
 
@@ -327,17 +318,33 @@ export function swarmPrincipal(agentId = 'main'): BoardPrincipal | null {
   return { author: { sessionId: String(getSessionId()), agentId, executionId: execution }, name: road?.name ?? 'main' }
 }
 
-export function swarmTools(agentId = 'main'): Tool[] {
-  if (!swarmRoad(agentId) || !swarmMasterEnabled()) return []
+async function swarmInterrupt(agents: readonly string[], context: ToolUseContext, canUseTool: CanUseToolFn, requestId: string | undefined): Promise<{ agent: string; reason?: string }[]> {
+  const { interruptCrewmate } = await import('../../tools/resume-crewmate/interrupt.js')
+  const store = swarmStore(false)
+  const cuts = agents.map(async (agent): Promise<{ agent: string; reason?: string } | null> => {
+    const task = context.getAppState().tasks[agent] as { status?: string; abortController?: AbortController } | undefined
+    if (task?.status !== 'running') return null
+    if (operatorPauseGate.holds(agent)) return { agent, reason: URGENT_PAUSED }
+    if (task.abortController?.signal.aborted === true) return { agent, reason: URGENT_STOPPING }
+    const principal = swarmPrincipal(agent)
+    const packet = principal === null || store === null ? null : store.boundary(principal, new Set())
+    if (packet === null) return { agent, reason: URGENT_UNSEEN }
+    const cut = await interruptCrewmate(agent, context, canUseTool, { prompt: packet.text, boardEventIds: packet.eventIds, invokingRequestId: requestId })
+    if (cut.outcome === 'resumed') return { agent }
+    return { agent, reason: cut.outcome === 'refused' ? cut.reason : `Its turn was cut, but its next turn could not start: ${cut.reason}` }
+  })
+  return (await Promise.all(cuts)).filter(cut => cut !== null)
+}
+
+export function swarmTools(): Tool[] {
   const module = implementationModule()
   if (module === null) return []
-  boardTool ??= module.tool({ buildTool, principal: context => swarmPrincipal(context.agentId), paused: id => operatorPauseGate.holds(id), sessionOn: swarmSessionEnabled, observedOf: async agentId => (await import('../agent-results/observe.js')).passedOnRecordsOf(agentId) }, swarmStore)
+  boardTool ??= module.tool({ buildTool, principal: context => swarmPrincipal(context.agentId), paused: id => operatorPauseGate.holds(id), observedOf: async agentId => (await import('../agent-results/observe.js')).passedOnRecordsOf(agentId), interrupt: swarmInterrupt }, swarmStore)
   return [boardTool]
 }
 
 export function swarmView(): BoardViewSnapshot {
-  if (!swarmSessionEnabled()) return EMPTY
-  try { return swarmStore(false)?.view() ?? { ...EMPTY, on: true } } catch (error) { return { ...EMPTY, on: true, error: error instanceof Error ? error.message : String(error) } }
+  try { return swarmStore(false)?.view() ?? EMPTY } catch (error) { return { ...EMPTY, error: error instanceof Error ? error.message : String(error) } }
 }
 
 const directWords = (text: string): string => `${Array.from(text).slice(0, 400).join('')}… (sent directly)`
@@ -423,26 +430,20 @@ export function swarmPresented(agentId: string | undefined, messages: readonly M
   if (principal && (ids.length || packets.length)) swarmStore()?.presented(principal, ids, requestId, packets)
 }
 
-export function mirrorSwarmNotice(agentId: string, text: string, summary: string, outcome?: BoardSettlement): BoardReceipt | null {
-  if (!swarmRoad(agentId)) return null
+export function mirrorSwarmNotice(agentId: string, text: string, summary: string, outcome?: BoardSettlement, result?: string): { receipt: BoardReceipt | null; parked: boolean } {
+  if (!swarmRoad(agentId)) return { receipt: null, parked: false }
   try {
     const principal = swarmPrincipal(agentId)
-    if (!principal) return null
+    if (!principal) return { receipt: null, parked: false }
     const hash = createHash('sha256').update(text).digest('hex')
     const store = swarmStore()
-    const lifecycle = outcome === undefined || store?.member(agentId) !== true ? undefined : store?.complete(principal, outcome)
-    return store?.post(principal, { clientOpId: `notice:${hash}`, kind: 'notice', text: summary, taskId: agentId, refs: [{ uri: `mercury://agent/${agentId}`, digest: hash }], ...(lifecycle ? { lifecycle } : {}) }, 'mirror') ?? null
+    const settled = outcome === undefined || store?.member(agentId) !== true ? undefined : store?.complete(principal, outcome)
+    const lifecycle = settled?.kind === 'parked' && result ? { ...settled, result } : settled
+    const receipt = store?.post(principal, { clientOpId: `notice:${hash}`, kind: 'notice', text: summary, taskId: agentId, refs: [{ uri: `mercury://agent/${agentId}`, digest: hash }], ...(lifecycle ? { lifecycle } : {}) }, 'mirror') ?? null
+    return { receipt, parked: lifecycle?.kind === 'parked' }
   } catch (error) {
-    return { ok: false, reason: error instanceof Error ? error.message : String(error) }
-  } finally { closeIdleSwarm() }
-}
-
-export function closeIdleSwarm(): void {
-  if (isReadOnlyDiagnostic()) return
-  const sessionId = String(getSessionId())
-  if (swarmSessionEnabled() || [...pendingLaunches.keys()].some(id => id.startsWith(`${sessionId}:`)) || [...roads].some(([id, road]) => id.startsWith(`${sessionId}:`) && road.on && road.active)) return
-  sessions.get(sessionId)?.store.close()
-  sessions.delete(sessionId)
+    return { receipt: { ok: false, reason: error instanceof Error ? error.message : String(error) }, parked: false }
+  }
 }
 
 export function swarmResumeAdmitted(agentId: string): void {
@@ -457,7 +458,6 @@ export function settleSwarmCrewmate(agentId: string): void {
     if (road.on && state && state.store.member(agentId)) state.store.settle({ author: { sessionId: String(getSessionId()), agentId, executionId: road.execution }, name: road.name })
     road.active = false
   }
-  closeIdleSwarm()
 }
 
 export function mirrorSwarmResume(context: ToolUseContext, recipient: string, text: string): BoardReceipt | null {

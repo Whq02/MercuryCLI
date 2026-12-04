@@ -3,8 +3,12 @@ prove-agent-record-rows.ts
 prove-agent-reply-target.ts
 prove-anthropic-account-switch.ts
 prove-automatic-resume-after-interrupted-launch.ts
+prove-board-always-on.ts
+prove-board-joins-on-resume.ts
+prove-board-urgent-post.ts
 prove-board-wake-is-the-harness-notice.ts
 prove-board-wake-says-its-advice.ts
+prove-board-wakes-in-the-first-turn.ts
 prove-changed-file-note-reaches-its-reader-only.ts
 prove-completion-headroom.ts
 prove-crew-board-open-race.ts
@@ -36,6 +40,7 @@ prove-operator-note-reads-as-the-operators.ts
 prove-operator-stop.ts
 prove-overload-pause-carried.ts
 prove-owner-chat-notification.ts
+prove-park-one-notice.ts
 prove-pause-wire.ts
 prove-paused-chat-answers.ts
 prove-paused-crewmate-stop-and-carry.ts
@@ -55,6 +60,7 @@ prove-run-holds-crewmate-notice.ts
 prove-run-wake-closing-roads.ts
 prove-run-wake-dispatch-bounds.ts
 prove-run-wakes-parked.ts
+prove-seat-rows.ts
 prove-sidechain-progress.ts
 prove-sidechain-settlement.ts
 prove-stalled-request-retry.ts

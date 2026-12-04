@@ -585,7 +585,7 @@ the platform's screen and input layers (CoreGraphics on macOS, GDI and
 SendInput on Windows, X11 with the XTEST extension on Linux), built from the
 repository's `native/desktop` sources with cargo by
 `bun run scripts/vendor/build-native.ts`, which `bun run setup` runs
-(`--pack desktop` builds this pack alone).
+(`--pack desktop` makes the run fail when the driver does not build).
 It is built from source: a machine without a Rust toolchain builds
 and runs Mercury without it, the build says so, and the Computer tool stays
 out of the catalog until the pack is built (the health check's row names the
@@ -627,7 +627,7 @@ macOS in this release; typed text is always layout-correct.
 `mercury health` and `/health` carry a `Computer use` row in the INTERFACE
 section. Its line names the pack (its version and platform, and whether it
 was found beside the bundle, in the checkout, or through
-`MERCURY_DESKTOP_PACK_DIR`), the screen and input grants, the kind of
+`MERCURY_NATIVE_PACK_DIR`), the screen and input grants, the kind of
 session Mercury runs in, whether computer use is on, and the access type in
 words (`access asks`, `access permissive`, `access full (by sovereign
 mode)`, `access full (saved)`). The detail lists

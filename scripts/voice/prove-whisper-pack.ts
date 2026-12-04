@@ -309,6 +309,9 @@ console.log('\n[K] whisper.cpp is compiled at the floor the build plans, or the 
   check('a planned compiler is matched by the program cmake resolved it to, and a variable cmake is not handed is not asked for', off.length === 0, cmakeHint + off.join(' · '))
   off = cmakeOffPlan('CMAKE_GENERATOR:INTERNAL=Visual Studio 17 2022\nCMAKE_C_COMPILER:FILEPATH=C:/VS/bin/Hostarm64/arm64/cl.exe\nCMAKE_C_COMPILER_TARGET:UNINITIALIZED=aarch64-pc-windows-msvc\n', toolchain)
   check('a cache from another generator and compiler names both', off.join(' · ') === 'CMAKE_GENERATOR=Visual Studio 17 2022 where the plan says Ninja · CMAKE_C_COMPILER=C:/VS/bin/Hostarm64/arm64/cl.exe where the plan says clang-cl', cmakeHint + off.join(' · '))
+  const maps = ['-ffile-prefix-map=/srv/checkout=.', '-ffile-prefix-map=/srv/target=target']
+  off = cmakeOffPlan('GGML_NATIVE:BOOL=OFF\nGGML_OPENMP:BOOL=OFF\nCMAKE_C_FLAGS:STRING= -fPIC -ffile-prefix-map=/srv/checkout=. -ffile-prefix-map=/srv/target=target -w\nCMAKE_CXX_FLAGS:STRING= -fPIC -ffile-prefix-map=/srv/checkout=. -w\n', plan, maps)
+  check('a cache whose compiler flags lack a planned path map names the flags and the map', off.join(' · ') === 'CMAKE_CXX_FLAGS without -ffile-prefix-map=/srv/target=target', cmakeHint + off.join(' · '))
 }
 
 console.log('\n[L] what stops the transcriber\'s build is said before cargo runs, with what to install')

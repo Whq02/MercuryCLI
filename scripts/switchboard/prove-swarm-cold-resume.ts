@@ -62,16 +62,19 @@ try {
   sessionId = birth.sessionId
   assert((await daemonControlRpc({ op: 'sessionControl', action: 'focus', sessionId, by: `operator:${process.pid}` } as never)).ok, `daemonControlRpc(sessionControl:focus) must succeed for session ${sessionId}`)
   await dispatch('/swarm status')
-  await until('the session starts with its wave on', () => findFiles(world.config, 'board.sqlite').length === 1)
+  let transcript = ''
+  await until('status answers on without an opt-in', () => {
+    transcript = findFiles(world.config, `${sessionId}.jsonl`)[0] ?? ''
+    return transcript !== '' && readFileSync(transcript, 'utf8').includes('Crew chat rows shown for this session')
+  })
+  assert(!readFileSync(transcript, 'utf8').includes('"noticeKind":"crew_chat"'), 'a fresh session paints no swarm row')
+  await dispatch('/swarm on')
+  await until('/swarm on opens the session\'s board', () => findFiles(world.config, 'board.sqlite').length === 1)
   const path = findFiles(world.config, 'board.sqlite')[0]!
   assert.equal(basename(dirname(dirname(dirname(path)))), sessionId)
   board = open(path, sessionId)
-  const transcript = join(dirname(dirname(dirname(path))), '..', `${sessionId}.jsonl`)
-  await until('status answers on without an opt-in', () => existsSync(transcript) && readFileSync(transcript, 'utf8').includes('Swarm on for new crewmates'))
-  assert(!readFileSync(transcript, 'utf8').includes('"noticeKind":"crew_chat"'), 'a fresh session paints no swarm row')
   assert(board.chat().on, 'crewBoard store in src/crew/board/store.ts must default chat.on to true for new session')
   console.log('PASS a new session starts on with chat on and no extra screen row')
-  await dispatch('/swarm on')
   await dispatch('/swarmchat all')
   await until('the chat selection commits', () => board!.chat().on)
   await dispatch('/crewmates on')
@@ -132,7 +135,7 @@ try {
   console.log('PASS cold resume and live reattach retain one wave, one launch row and one matched child continuation at max effort')
   const beforeOff = readFileSync(transcript, 'utf8').length
   await dispatch('/swarm off')
-  await until('off is recorded', () => readFileSync(transcript, 'utf8').slice(beforeOff).includes('Swarm off for new crewmates'))
+  await until('off is recorded', () => readFileSync(transcript, 'utf8').slice(beforeOff).includes('Crew chat rows hidden for this session'))
   await stop()
   await until('the off session releases its runner', () => { try { process.kill(resumedPid, 0); return false } catch { return true } })
   await start()
@@ -140,10 +143,10 @@ try {
   assert(offResume.ok, JSON.stringify(offResume))
   const beforeStatus = readFileSync(transcript, 'utf8').length
   await dispatch('/swarm status')
-  await until('a resumed off session stays off', () => readFileSync(transcript, 'utf8').slice(beforeStatus).includes('Swarm off for new crewmates'))
+  await until('a resumed off session stays off', () => readFileSync(transcript, 'utf8').slice(beforeStatus).includes('Crew chat rows hidden for this session'))
   const beforeOn = readFileSync(transcript, 'utf8').length
   await dispatch('/swarm on')
-  await until('on restores the existing wave', () => readFileSync(transcript, 'utf8').slice(beforeOn).includes('Swarm on for new crewmates'))
+  await until('on restores the existing wave', () => readFileSync(transcript, 'utf8').slice(beforeOn).includes('Crew chat rows shown for this session'))
   assert.equal(findFiles(world.config, 'board.sqlite').length, 1)
   console.log('PASS an explicit off survives cold resume and on restores the same wave')
 } finally {

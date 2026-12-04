@@ -249,7 +249,7 @@ const viewing = (rows: string[], name: string): boolean => new RegExp(`viewing $
 const railRow = (rows: string[], cockpit: Cockpit, needle: string): string | undefined => railOf(rows, cockpit).find(line => line.includes(needle))
 const composerRow = (rows: string[]): string | undefined => rows.find(line => /^│[❯›]/.test(line))
 const transcriptRows = (rows: string[], cockpit: Cockpit): string[] => centreOf(rows, cockpit).slice(cardBottomOf(rows, cockpit) + 1, cockpit.bottom).map(line => line.trimEnd())
-const hasCrewTranscriptRows = (rows: string[]): boolean => rows.some(line => /\[(?:atlas|fjord)\]/.test(line) && !/^\s*\d{2}:\d{2}:\d{2} \[(?:atlas|fjord)\] joined\s*$/.test(line) || /\[you → (?:atlas|fjord)\]|ledger row|the second crewmate says|never breaks on its own/.test(line))
+const hasCrewTranscriptRows = (rows: string[]): boolean => rows.some(line => /\[(?:atlas|fjord)\]/.test(line) && !/^\s*\d{2}:\d{2}:\d{2} \[(?:atlas|fjord)\] joined(?: · .*)?\s*$/.test(line) || /\[you → (?:atlas|fjord)\]|ledger row|the second crewmate says|never breaks on its own/.test(line))
 const cardRows = (rows: string[], cockpit: Cockpit): string => centreOf(rows, cockpit).slice(2, cardBottomOf(rows, cockpit)).map(flat).join(' ')
 const firstDiff = (a: string[], b: string[]): string => {
   for (let i = 0; i < Math.max(a.length, b.length); i++) if (a[i] !== b[i]) return `transcript row ${i}: "${flat(a[i] ?? '').slice(0, 60)}" vs "${flat(b[i] ?? '').slice(0, 60)}"`

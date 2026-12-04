@@ -5,6 +5,7 @@ import {
   ALL_CREWMATE_DISALLOWED_TOOLS,
   RULE_INHERITS,
 } from '../kit/crewmateBarredTools.js'
+import { CREW_BOARD_TOOL_NAME } from '../kit/names/crewBoard.js'
 import type { Message } from '../../engine/message-shapes/message.js'
 import type { SetAppState } from '../../engine/tasks/taskBase.js'
 import {
@@ -224,6 +225,10 @@ export function resolveAgentTools(
     } else {
       invalidTools.push(spec)
     }
+  }
+  if (!isMainThread && resolvedTools.length > 0) {
+    const board = surviving.find(tool => tool.name === CREW_BOARD_TOOL_NAME)
+    if (board !== undefined) addResolved(board)
   }
 
   return {

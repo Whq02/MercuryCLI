@@ -72,9 +72,9 @@ type Session = {
   terminate: () => Promise<number | null>
 }
 
-export function bootLead(world: World, extraArgv: string[], allowedTools: string[]): Session {
+export function bootLead(world: World, extraArgv: string[], allowedTools: string[], dist = DIST): Session {
   const argv = [
-    DIST,
+    dist,
     'run',
     '--input',
     'rows',

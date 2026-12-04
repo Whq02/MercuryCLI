@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, lstatSync, mkdirSync, readdirSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { CpuFloorProbe } from '../../src/platform/native/cpuFloor.ts'
 import { NATIVE_PACK_DIR_FLAG } from '../../src/platform/native/loader.ts'
+import { keepProofScratch } from './proofScratch.cjs'
 import { NATIVE_BUILD_COMMAND, NATIVE_MANIFEST_FILE, NATIVE_PACK_NAME, NATIVE_PACKS, nativePackDirFor, nativePackTreeDigest, nativePlatform, readNativeManifest, sha256OfFile, type NativeManifest, type NativePack, type NativePackRecord } from '../../src/platform/native/pack.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -72,6 +73,34 @@ export function nativeStandInPack(sources: Partial<Record<NativePack, string>>, 
   for (const pack of packs) held[pack] = records[pack] ?? { version: '0.0.0' }
   writeNativeManifest(into, { ...bareManifest(), files: [{ file: name, sha256: sha256OfFile(join(into, name)), packs }], packs: held })
   return into
+}
+
+export function copyBuiltBundle(dist: string, into: string, withheld: readonly string[] = []): { link(name: string): void; unlink(): boolean } {
+  mkdirSync(join(into, 'vendor'), { recursive: true })
+  for (const name of readdirSync(dist)) if (statSync(join(dist, name)).isFile()) copyFileSync(join(dist, name), join(into, name))
+  const links: string[] = []
+  const link = (name: string): void => {
+    const at = join(into, 'vendor', name)
+    symlinkSync(join(dist, 'vendor', name), at, 'junction')
+    links.push(at)
+  }
+  for (const name of readdirSync(join(dist, 'vendor'))) if (!withheld.includes(name)) link(name)
+  const unlink = (): boolean => {
+    for (const at of links) {
+      try {
+        if (process.platform === 'win32') rmdirSync(at)
+        else unlinkSync(at)
+      } catch {
+      }
+    }
+    return links.every(at => lstatSync(at, { throwIfNoEntry: false }) === undefined)
+  }
+  return { link, unlink }
+}
+
+export function keepLinkedScratch(made: string): void {
+  keepProofScratch(made)
+  console.log(`  [WARN] ${made} holds links into the bundle that could not be taken out, so it is left for the system`)
 }
 
 const LOADER = join(ROOT, 'src', 'platform', 'native', 'loader.ts')

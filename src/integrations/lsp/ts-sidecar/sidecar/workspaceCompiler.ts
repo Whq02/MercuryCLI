@@ -1,3 +1,4 @@
+import { type ChildProcess, execFile } from 'node:child_process'
 import * as fs from 'node:fs'
 import { createRequire } from 'node:module'
 import * as path from 'node:path'
@@ -13,6 +14,7 @@ export interface WorkspaceCompiler {
   version: string
   command?: string
   args?: string[]
+  list?: string[]
   deadlineMs?: number
   lookEveryMs?: number
   relistEveryMs?: number
@@ -27,12 +29,14 @@ export interface CompilerDoor {
 interface Looked {
   at: number
   config: string
+  around: string
   folders: Map<string, string>
   files: Map<string, string>
 }
 
 interface Run {
   client: LSPClient
+  startedAt: number
   mirrored: Map<string, number>
   looked: Map<string, Looked>
   ready: Promise<boolean>
@@ -46,6 +50,10 @@ const STARTS_ALLOWED = 2
 const LOOK_EVERY_MS = 2_000
 
 const RELIST_EVERY_MS = 30_000
+
+const LIST_OUTPUT_BYTES = 256 * 1024 * 1024
+
+const LIST_WITHOUT_READING = 64
 
 const FILE_CREATED = 1
 
@@ -67,8 +75,7 @@ function nativeVersionAt(home: string): string | undefined {
 function executableOf(home: string): { command?: string; args?: string[] } {
   try {
     const manifest = createRequire(path.join(fs.realpathSync(home), 'package.json')).resolve(`@typescript/typescript-${process.platform}-${process.arch}/package.json`)
-    const bare = path.join(path.dirname(manifest), 'lib', executableName('tsc'))
-    const command = bare.length >= 248 ? path.toNamespacedPath(bare) : bare
+    const command = path.join(path.dirname(manifest), 'lib', executableName('tsc'))
     return fs.existsSync(command) ? { command, args: ['--lsp', '-stdio'] } : {}
   } catch (error) {
     passedOver(error)
@@ -104,14 +111,29 @@ function reportable(item: unknown): LspDiagnostic[] {
   return [{ range: found.range, severity, ...(found.code !== undefined ? { code: found.code } : {}), source: 'mercury-ts', message: found.message }]
 }
 
-function stampOf(target: string): string {
+function statOf(target: string): fs.Stats | undefined {
   try {
-    const stat = fs.statSync(target, { throwIfNoEntry: false })
-    return stat ? `${stat.mtimeMs}:${stat.size}` : ''
+    return fs.statSync(target, { throwIfNoEntry: false })
   } catch (error) {
     passedOver(error)
-    return ''
+    return undefined
   }
+}
+
+function stampOf(stat: fs.Stats | undefined): string {
+  return stat ? `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}` : ''
+}
+
+function dependencyMarks(rootDir: string, root: string): string[] {
+  const marks: string[] = []
+  for (const dir of new Set([rootDir, root])) {
+    for (const name of ['package.json', 'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb']) marks.push(path.join(dir, name))
+  }
+  for (let dir = rootDir; ; dir = path.dirname(dir)) {
+    marks.push(path.join(dir, 'node_modules'))
+    if (path.dirname(dir) === dir) break
+  }
+  return marks
 }
 
 function foldersOf(project: Project): Set<string> {
@@ -137,12 +159,12 @@ function projectsBehind(state: SidecarState, shown: Iterable<string>): Project[]
   return [...behind.values()]
 }
 
-function lookAt(project: Project, known: Looked | undefined, now: number, relistEveryMs: number, moved: Map<string, number>): Looked {
+function lookAt(project: Project, known: Looked | undefined, program: Iterable<string>, marks: string[], now: number, relistEveryMs: number, moved: Map<string, number>): Looked {
   const read = new Map<string, string>()
   const stamp = (target: string): string => {
     const held = read.get(target)
     if (held !== undefined) return held
-    const fresh = stampOf(target)
+    const fresh = stampOf(statOf(target))
     read.set(target, fresh)
     return fresh
   }
@@ -151,6 +173,8 @@ function lookAt(project: Project, known: Looked | undefined, now: number, relist
   if (known && (config !== known.config || [...known.folders].some(([folder, was]) => stamp(folder) !== was))) project.listing?.relistAfter(now)
   const files = new Map<string, string>()
   for (const file of project.fileNames) files.set(file, stamp(file))
+  for (const file of program) files.set(file, stamp(file))
+  for (const mark of marks) if (path.basename(mark) === 'package.json') files.set(mark, stamp(mark))
   const folders = new Map<string, string>()
   for (const folder of foldersOf(project)) folders.set(folder, stamp(folder))
   if (known) {
@@ -163,7 +187,7 @@ function lookAt(project: Project, known: Looked | undefined, now: number, relist
       if (was !== '' && !files.has(file) && stamp(file) === '') moved.set(file, FILE_DELETED)
     }
   }
-  return { at: now, config, folders, files }
+  return { at: now, config, around: marks.map(stamp).join('|'), folders, files }
 }
 
 export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string }, root: string, state: SidecarState, log: (line: string) => void): CompilerDoor {
@@ -171,10 +195,15 @@ export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string
   const lookEveryMs = compiler.lookEveryMs ?? LOOK_EVERY_MS
   const relistEveryMs = compiler.relistEveryMs ?? RELIST_EVERY_MS
   const toDisk = new Set<string>()
+  const programs = new Map<string, Set<string>>()
+  const toList = new Map<string, Project>()
+  const imports = new Map<string, string>()
+  const unsaid = new Map<string, number>()
   let run: Run | undefined
   let starts = 0
   let tail: Promise<unknown> = Promise.resolve()
   let stopped = false
+  let lister: ChildProcess | undefined
 
   function drop(gone: Run, why: string): void {
     if (run !== gone) return
@@ -191,7 +220,7 @@ export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string
     })
     client.onRequest('workspace/configuration', (params: { items?: unknown[] }) => (params.items ?? []).map(() => null))
     client.onRequest('client/registerCapability', () => null)
-    const started: Run = { client, mirrored: new Map(), looked: new Map(), ready: Promise.resolve(false), waiting: new Set() }
+    const started: Run = { client, startedAt: Date.now(), mirrored: new Map(), looked: new Map(), ready: Promise.resolve(false), waiting: new Set() }
     run = started
     started.ready = client
       .start(compiler.command, compiler.args ?? [], { env: languageServerEnv(), cwd: root })
@@ -245,13 +274,65 @@ export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string
     tell(to, 'textDocument/didClose', { textDocument: { uri: toUri(file) } })
   }
 
+  function importsMoved(file: string): boolean {
+    const text = state.textOf(file)
+    if (text === undefined) return true
+    const read = state.ts.preProcessFile(text, true, true)
+    const now = [...read.importedFiles, ...read.referencedFiles, ...read.typeReferenceDirectives, ...read.libReferenceDirectives].map(named => named.fileName).sort().join('\n')
+    const was = imports.get(file)
+    imports.set(file, now)
+    return was !== now
+  }
+
+  function took(project: Project, files: Set<string>, ms: number): void {
+    programs.set(project.key, files)
+    log(`the workspace's compiler lists ${files.size} files for ${project.key} (${ms} ms)`)
+    const known = run?.looked.get(project.key)
+    if (!run || !known) return
+    for (const file of files) {
+      if (known.files.has(file)) continue
+      const stat = statOf(file)
+      known.files.set(file, stampOf(stat))
+      if (stat && stat.ctimeMs > run.startedAt) unsaid.set(file, FILE_CREATED)
+    }
+  }
+
+  function listNext(): void {
+    const project = toList.values().next().value
+    if (stopped || lister || !project) return
+    toList.delete(project.key)
+    const began = Date.now()
+    try {
+      lister = execFile(compiler.command, [...(compiler.list ?? []), '--project', project.key, '--listFilesOnly'], { cwd: project.rootDir, env: { ...languageServerEnv() }, windowsHide: true, timeout: deadlineMs, maxBuffer: LIST_OUTPUT_BYTES, encoding: 'utf8' }, (error, stdout) => {
+        lister = undefined
+        if (stopped) return
+        const files = stdout.split(/\r?\n/).filter(line => path.isAbsolute(line) && !/: error TS\d+:/.test(line)).map(line => path.resolve(line))
+        if (error === null || (typeof error.code === 'number' && files.length > 0)) took(project, new Set(files), Date.now() - began)
+        else log(`the workspace's compiler did not list ${project.key}: ${error.message.slice(0, 300)}`)
+        listNext()
+      })
+    } catch (error) {
+      log(`the workspace's compiler did not list ${project.key}: ${error instanceof Error ? error.message : String(error)}`)
+      listNext()
+    }
+  }
+
   function look(to: Run, shown: Iterable<string>): void {
     const now = Date.now()
-    const moved = new Map<string, number>()
+    const moved = new Map(unsaid)
+    unsaid.clear()
+    for (const file of toDisk) {
+      if (importsMoved(file)) for (const project of projectsBehind(state, [file])) toList.set(project.key, project)
+    }
     for (const project of projectsBehind(state, shown)) {
       const known = to.looked.get(project.key)
       if (known && now - known.at < lookEveryMs) continue
-      to.looked.set(project.key, lookAt(project, known, now, relistEveryMs, moved))
+      const found = new Map<string, number>()
+      const next = lookAt(project, known, programs.get(project.key) ?? [], dependencyMarks(project.rootDir, root), now, relistEveryMs, found)
+      to.looked.set(project.key, next)
+      for (const [file, kind] of found) moved.set(file, kind)
+      const listMoved = known ? next.around !== known.around || found.size > LIST_WITHOUT_READING || [...found].some(([file, kind]) => kind !== FILE_CHANGED || file === project.key || importsMoved(file)) : !programs.has(project.key)
+      if (listMoved) toList.set(project.key, project)
     }
     if (moved.size > 0) tell(to, 'workspace/didChangeWatchedFiles', { changes: [...moved].map(([file, type]) => ({ uri: toUri(file), type })) })
   }
@@ -300,6 +381,7 @@ export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string
       return undefined
     })
     if (lent && run === live) closed(live, file)
+    listNext()
     return Array.isArray(answer?.items) ? answer.items.flatMap(reportable) : undefined
   }
 
@@ -314,6 +396,7 @@ export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string
     },
     stop() {
       stopped = true
+      lister?.kill()
       if (run) drop(run, 'the sidecar is ending')
     },
   }

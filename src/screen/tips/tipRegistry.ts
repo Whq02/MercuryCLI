@@ -243,10 +243,10 @@ const GENERAL_TIPS: Tip[] = [
     id: 'swarm-crew-chat',
     cooldownSessions: 12,
     async content() {
-      return '/swarm opens Crew chat; /swarm on shares the board with new crewmates.'
+      return '/swarm opens Crew chat; /swarm off hides board messages in the chat for this session.'
     },
     async isRelevant() {
-      return getInitialSettings().swarm?.enabled !== false
+      return true
     },
   },
   {
@@ -266,7 +266,7 @@ const GENERAL_TIPS: Tip[] = [
       return '/team <name> <text> posts to one team on the board.'
     },
     async isRelevant() {
-      return getInitialSettings().swarm?.enabled !== false
+      return true
     },
   },
   {
@@ -276,7 +276,7 @@ const GENERAL_TIPS: Tip[] = [
       return '/whisper <name> <text> addresses one crewmate on the shared board.'
     },
     async isRelevant() {
-      return getInitialSettings().swarm?.enabled !== false
+      return true
     },
   },
   {
@@ -286,7 +286,7 @@ const GENERAL_TIPS: Tip[] = [
       return '/general <text> posts to every crewmate on the board.'
     },
     async isRelevant() {
-      return getInitialSettings().swarm?.enabled !== false
+      return true
     },
   },
   {

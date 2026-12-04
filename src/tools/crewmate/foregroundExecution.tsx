@@ -961,7 +961,7 @@ function foregroundSeatSettled(needs: SeatSettledNeeds): CrewmatePauseV1 | null 
       pauseCrewmateTask(foregroundTask.taskId, windowPause, rootSetAppState, foregroundTask.abortController)
     }
   }
-  const mirrored = mirrorSwarmNotice(foregroundTask.taskId, `settled:${foregroundTask.taskId}:${agentStartTime}`, description, seatPause ? 'paused' : status)
+  const mirrored = mirrorSwarmNotice(foregroundTask.taskId, `settled:${foregroundTask.taskId}:${agentStartTime}`, description, seatPause ? 'paused' : status).receipt
   if (mirrored && !mirrored.ok) logForDebugging(`crew board: ${mirrored.reason}`)
   emitTaskEnded(foregroundTask.taskId, status, {
     ...(toolUseContext.toolUseId !== undefined ? { toolUseId: toolUseContext.toolUseId } : {}),

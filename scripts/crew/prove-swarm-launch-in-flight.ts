@@ -38,7 +38,6 @@ const { killAsyncCrewmate } = await import('../../src/engine/tasks/local-agent/c
 const { getCommandQueue } = await import('../../src/screen/composer/input-core/command-queue.ts')
 const { createFileStateCacheWithSizeLimit } = await import('../../src/platform/files/fileStateCache.ts')
 const { turnDoor: startTurn } = await import('../../src/engine/turnDoor.ts')
-const { readCrewmateMetadata } = await import('../../src/sessions/transcripts/paths.ts')
 const { enableDebugLogging, getDebugLogPath } = await import('../../src/platform/logs/debugLog.ts')
 type AppState = ReturnType<typeof getDefaultAppState>
 
@@ -60,7 +59,7 @@ async function until(holds: () => boolean, ms = 30_000): Promise<boolean> {
 }
 
 const swarmOnText = runSwarmCommand('on')
-assert(swarmOnText.startsWith('Swarm on'), `runSwarmCommand('on') failed in src/commands/swarm/swarm.ts: ${swarmOnText}`)
+assert(swarmOnText.startsWith('Crew chat rows shown'), `runSwarmCommand('on') failed in src/commands/swarm/swarm.ts: ${swarmOnText}`)
 const board = seam.swarmStore()!
 const seats = (): string[] => board.seats().filter(seat => seat.agent !== 'main').map(seat => `${seat.name}=${seat.agent}:${seat.state}`)
 const RUNNING = (name: string): string => `A seat named ${name} is running on this board; stop it, or launch this one under another name.`
@@ -133,7 +132,7 @@ console.log('── a background launch stopped before it enrolled gives its nam
   check('a second launch under the name is not refused: the stopped launch holds no name, before it has unwound', second?.status === 'async_launched', second)
   await until(() => told(first.agentId) && told(second?.agentId))
   check('the second launch holds the name and runs to its end', statusOf(second?.agentId) === 'completed' && seats().includes(`carrier=${second?.agentId}:parked`), { status: statusOf(second?.agentId), seats: seats() })
-  check('the stopped launch, unwinding late, stays off the board', board.member(first.agentId ?? '') === false && seam.swarmRoad(first.agentId) === false && (await readCrewmateMetadata(first.agentId as never))?.swarm === false, { member: board.member(first.agentId ?? ''), road: seam.swarmRoad(first.agentId) })
+  check('the stopped launch, unwinding late, holds no seat on the board', board.member(first.agentId ?? '') === false && seats().filter(seat => seat.startsWith('carrier=')).join() === `carrier=${second?.agentId}:parked`, { member: board.member(first.agentId ?? ''), seats: seats() })
 }
 
 console.log('── a launch stopped before it enrolled meets a board that cannot be written ──')
@@ -153,7 +152,7 @@ console.log('── a launch stopped before it enrolled meets a board that canno
   await until(() => told(first.agentId))
   const notice = notices(first.agentId)[0] ?? ''
   check('another writer holds the board\'s file for as long as the stopped launch\'s enrollment waits, and the store says so', statusOf(first.agentId) === 'killed' && thrown !== undefined && thrown.message !== RUNNING('ferry'), { status: statusOf(first.agentId), thrown: thrown?.message })
-  check('the store\'s failure is not read as the name\'s refusal: no record takes the seat off the board', seam.swarmRoad(first.agentId) === true && (await readCrewmateMetadata(first.agentId as never))?.swarm !== false, { road: seam.swarmRoad(first.agentId), sidecar: await readCrewmateMetadata(first.agentId as never) })
+  check('the store\'s failure is not read as the name\'s refusal: the seat is not taken off the board', seam.swarmRoad(first.agentId) === true, { road: seam.swarmRoad(first.agentId) })
   check('the lead is told the launch failed, in the store\'s words', thrown !== undefined && notice.includes('<status>failed</status>') && notice.includes(thrown.message), notice.slice(0, 400))
 }
 
@@ -163,14 +162,17 @@ console.log('── a foreground launch an interrupt hands to the background kee
   await until(() => told(old.agentId))
   const before = seats().filter(seat => seat.startsWith('watch='))
   const turn = new AbortController()
-  named.push(() => turn.abort())
+  let enrolledWhenInterrupted: boolean | undefined
+  named.push(agent => {
+    enrolledWhenInterrupted = board.member(agent)
+    turn.abort()
+  })
   const first = await launch({ name: 'watch', team: 'deck', captain: true }, turn)
-  const enrolledAtReturn = board.member(first.agentId ?? '')
   await until(() => board.member(first.agentId ?? ''))
   const atEnrollment = seats().filter(seat => seat.startsWith('watch='))
   const captain = board.captain('deck')?.agent
   await until(() => told(first.agentId))
-  check('the turn is interrupted before the launch has enrolled, and the launch is handed to the background', before.join() === `watch=${old.agentId}:parked` && first.status === 'async_launched' && enrolledAtReturn === false, { before, first, enrolledAtReturn })
+  check('the turn is interrupted before the launch has enrolled, and the launch is handed to the background', before.join() === `watch=${old.agentId}:parked` && first.status === 'async_launched' && enrolledWhenInterrupted === false, { before, first, enrolledWhenInterrupted })
   check('when it enrolls, the parked seat whose name it took stays retired: one seat carries the name', atEnrollment.join() === `watch=${first.agentId}:running`, atEnrollment)
   check('and it is the captain its launch asked for', captain !== undefined && captain === first.agentId, { captain })
   check('it runs to its end in the background', statusOf(first.agentId) === 'completed' && seats().filter(seat => seat.startsWith('watch=')).join() === `watch=${first.agentId}:parked`, { status: statusOf(first.agentId), seats: seats() })
@@ -193,7 +195,7 @@ console.log('── a foreground launch whose task is stopped before it enrolled
   check('the launch is stopped between its reservation and its enrollment, and its call ends as a stopped call', first.refused !== undefined && first.refused !== RUNNING('scout') && enrolledWhenStopped === false && statusOf(stopped) === 'killed', { first, enrolledWhenStopped, status: statusOf(stopped) })
   check('a second launch under the name is not refused: the stopped launch holds no name', second?.status === 'async_launched', second)
   check('the second launch holds the name and runs to its end', statusOf(second?.agentId) === 'completed' && seats().filter(seat => seat.startsWith('scout=')).join() === `scout=${second?.agentId}:parked`, { status: statusOf(second?.agentId), seats: seats() })
-  check('the stopped launch stays off the board', board.member(stopped) === false && seam.swarmRoad(stopped) === false, { member: board.member(stopped), road: seam.swarmRoad(stopped) })
+  check('the stopped launch holds no seat on the board', board.member(stopped) === false, { member: board.member(stopped), seats: seats() })
 }
 
 for (const [name, moment, hooks] of [['relay', 'before its task is registered', reserved], ['tender', 'after its task is registered', named]] as const) {

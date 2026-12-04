@@ -7,6 +7,7 @@ import { SEND_MESSAGE_TOOL_NAME } from '../kit/names/sendMessage.js'
 import { RESUME_CREWMATE_TOOL_NAME } from '../kit/names/resumeCrewmate.js'
 import { SKILL_TOOL_NAME } from '../kit/names/skill.js'
 import { CREWMATE_TOOL_NAME, MERCURY_SCOUT_AGENT_TYPE } from '../kit/names/crewmate.js'
+import { CREW_BOARD_TOOL_NAME } from '../kit/names/crewBoard.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 const SCOUT_SHELL_REFUSAL_TAIL = 'Read-only commands do run here, with pipes, 2>&1 and input redirects (< file) — for example wc, grep, head, tail and sort — and Read, Grep and Glob read files.'
@@ -34,7 +35,7 @@ function scoutShellRefusal(reason: NotReadOnly): string {
   return `${stem} ${sentence()} ${SCOUT_SHELL_REFUSAL_TAIL}`
 }
 
-export const SCOUT_TOOLS_DESCRIPTION = 'read-only — Read, Glob, Grep, a read-only shell, and every other tool only in the form that reads'
+export const SCOUT_TOOLS_DESCRIPTION = 'read-only — Read, Glob, Grep, a read-only shell, the crew board, and every other tool only in the form that reads'
 
 const SCOUT_DENIED_TOOLS: ReadonlySet<string> = new Set([CREWMATE_TOOL_NAME, SEND_MESSAGE_TOOL_NAME, RESUME_CREWMATE_TOOL_NAME, ENTER_WORKTREE_TOOL_NAME, EXIT_WORKTREE_TOOL_NAME])
 
@@ -72,13 +73,13 @@ export async function scoutRefusal(tool: Tool, input: Record<string, unknown>, a
     if (atCall && await (await import('./reviewerPolicy.js')).hardenedGitRead(tool, input)) return null
     return scoutShellRefusal(await shellNotReadOnly(input))
   }
-  if (tool.name === SKILL_TOOL_NAME) return null
+  if (tool.name === SKILL_TOOL_NAME || tool.name === CREW_BOARD_TOOL_NAME) return null
   return readsOnly(tool, input) ? null : scoutToolRefusal(tool.name)
 }
 
 function scoutOffersTool(tool: Tool): boolean {
   if (SCOUT_DENIED_TOOLS.has(tool.name)) return false
-  if (tool.name === BASH_TOOL_NAME || tool.name === SKILL_TOOL_NAME) return true
+  if (tool.name === BASH_TOOL_NAME || tool.name === SKILL_TOOL_NAME || tool.name === CREW_BOARD_TOOL_NAME) return true
   return readsOnly(tool, {})
 }
 

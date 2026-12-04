@@ -13,6 +13,7 @@ import { setMessageCursor, useMessageCursor } from './messageCursorStore.js'
 import { AssistantThinkingMessage } from './AssistantThinkingMessage.js'
 import { LiveStreamingTail } from './LiveStreamingTail.js'
 import { FoldStatusRow } from './FoldStatusRow.js'
+import { TranscriptScope } from './TranscriptScope.js'
 import { VirtualMessageList } from '../virtual-message-list/VirtualMessageList.js'
 import { CockpitActiveContext } from '../cockpit/cockpitActiveContext.js'
 import { useLayoutChrome } from '../fullscreen-layout/layoutChromeContext.js'
@@ -252,12 +253,13 @@ function MessagesInner({
     </>
   )
 
+  const scoped = (list: React.ReactNode): React.ReactNode => <TranscriptScope lookups={lookups}>{list}</TranscriptScope>
   if (virtualised && scrollRef !== undefined) {
     const jumpRefObj =
       jumpRef !== undefined && jumpRef !== null && typeof jumpRef === 'object'
         ? jumpRef
         : undefined
-    return (
+    return scoped(
       <InVirtualListContext.Provider value={true}>
         <Box flexDirection="column" width="100%">
           {header}
@@ -283,7 +285,7 @@ function MessagesInner({
           />
           {tail}
         </Box>
-      </InVirtualListContext.Provider>
+      </InVirtualListContext.Provider>,
     )
   }
 
@@ -295,7 +297,7 @@ function MessagesInner({
       : -1
   const dividerBar = '─'.repeat(Math.max(4, Math.floor(columns / 3)))
 
-  return (
+  return scoped(
     <Box flexDirection="column" width="100%">
       {header}
       {truncated && hiddenCount > 0 ? (
@@ -320,7 +322,7 @@ function MessagesInner({
         </React.Fragment>
       ))}
       {tail}
-    </Box>
+    </Box>,
   )
 }
 

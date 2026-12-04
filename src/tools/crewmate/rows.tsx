@@ -4,6 +4,7 @@ import { CrewmateProgressLine } from './CrewmateProgressLine.js'
 import { ConfigurableShortcutHint } from '../../screen/keys/ConfigurableShortcutHint.js'
 import { CtrlOToExpand, NestedRowsProvider } from '../../screen/messages/CtrlOToExpand.js'
 import { Message as MessageComponent } from '../../screen/messages/Message.js'
+import { useTranscriptScope } from '../../screen/messages/TranscriptScope.js'
 import { MessageResponse } from '../kit/MessageResponse.js'
 import { FallbackToolUseErrorMessage } from '../kit/FallbackToolUseErrorMessage.js'
 import { FallbackToolUseRejectedMessage } from '../kit/FallbackToolUseRejectedMessage.js'
@@ -601,6 +602,7 @@ function parseGroupInput(entry: GroupedToolUse): CrewmateUiInput {
 
 type GroupedEntry = {
   toolUseID?: string
+  agentId?: string
   input: CrewmateUiInput
   tokens: number
   lastTool: string | null
@@ -614,7 +616,9 @@ function factsForEntry(agents: readonly CrewmateFacts[], entry: GroupedEntry): C
   return crewmateByToolUse(agents, entry.toolUseID)
 }
 
-function CrewmateRows({ entries, animate }: { entries: GroupedEntry[]; animate: boolean }): React.ReactNode {
+function CrewmateRows({ launched, animate }: { launched: GroupedEntry[]; animate: boolean }): React.ReactNode {
+  const { seatStarts } = useTranscriptScope()
+  const entries = React.useMemo(() => launched.filter(entry => entry.agentId === undefined || !seatStarts.has(entry.agentId)), [launched, seatStarts])
   const crewRows = useSessionCrew()
   const agents = React.useMemo(() => crewRows.map(row => row.facts), [crewRows])
   const anyRunning = React.useMemo(() => entries.some(entry => factsForEntry(agents, entry)?.running === true), [agents, entries])
@@ -774,8 +778,10 @@ export function renderGroupedCrewmateToolUse(
             : {}),
         }
       : undefined
+    const agentId = isRecord(rawOutput) && typeof rawOutput.agentId === 'string' ? rawOutput.agentId : undefined
     const entry: GroupedEntry = {
       toolUseID: groupToolUseId(raw),
+      ...(agentId !== undefined ? { agentId } : {}),
       input,
       tokens: latestTokenTotal(progress),
       lastTool: summarizeLastTool(allMsgs, options.tools),
@@ -827,7 +833,7 @@ export function renderGroupedCrewmateToolUse(
         )}
       </Box>
       <CrewmateRows
-        entries={entries}
+        launched={entries}
         animate={options.shouldAnimate && !allResolved}
       />
     </Box>

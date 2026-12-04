@@ -3,7 +3,7 @@ import { mirrorSwarmResume, swarmPeerMessage, swarmRoad } from '../../crew/board
 import { buildTool, type ToolDef, type ToolUseContext } from '../kit/tool.js'
 import type { CanUseToolFn } from '../kit/tool.js'
 import type { AssistantMessage } from '../../engine/message-shapes/message.js'
-import { CREWMATE_INTERRUPT_BY_OPERATOR, isCrewmateTask, queuePendingMessage, speakAgentMessageFrame } from '../../engine/tasks/local-agent/crewmateTask.js'
+import { queuePendingMessage, speakAgentMessageFrame } from '../../engine/tasks/local-agent/crewmateTask.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
@@ -13,12 +13,28 @@ import { renderToolResultMessage, renderToolUseMessage } from '../send-message/r
 import { RESUME_CREWMATE_TOOL_NAME } from '../kit/names/resumeCrewmate.js'
 import { DESCRIPTION, getPrompt } from './prompt.js'
 import { EFFORT_LEVELS, type EffortLevel } from '../../models/effort/effort.js'
-import { stopCrewmateByOperator } from '../../crew/agents/operatorStop.js'
-import { flushSessionStorage } from '../../sessions/transcripts/sessionStorage.js'
 import { liveCrewmateOwner } from '../crewmate/liveCrewmateOwner.js'
+import { interruptCrewmate } from './interrupt.js'
 
 type ResumeCrewmateToolOutput = MessageOutput
 type Input = CrewMessageInput & { model?: string; effort?: EffortLevel; interrupt?: boolean }
+type Resumed = { agentId: string; who: string }
+
+function resumedReply(context: ToolUseContext, address: Resumed, ended: string, message: string, notice: string, resumed: { outputFile: string; note?: string }): MessageOutput {
+  const mirrored = mirrorSwarmResume(context, address.agentId, message)
+  if (mirrored && !mirrored.ok) logForDebugging(`crew board: ${mirrored.reason}`)
+  speakAgentMessageFrame(address.agentId, notice)
+  const completion = senderCrewmateTask(context) === undefined
+    ? ', and its completion notice will come to you.'
+    : '. Its completion notice goes to the main agent, not to you.'
+  return { success: true, message: `Crewmate ${address.who} had ${ended}; it was resumed in the background with your message${completion} Output file: ${resumed.outputFile}${resumed.note ?? ''}` }
+}
+
+function unresumedReply(context: ToolUseContext, address: Resumed, ended: string, words: string): MessageOutput {
+  const owner = liveCrewmateOwner(address.agentId, context.getAppState().tasks)
+  const next = owner?.words === words ? '' : ' Launch a new crewmate with Crewmate if the work is still wanted.'
+  return { success: false, message: `Crewmate ${address.who} had ${ended} and could not be resumed: ${words}${next}` }
+}
 const inputSchema = lazySchema(() => z.object({
   to: z.string().describe('The crewmate to resume: the id its launch receipt names or the name its launch gave it, running or finished; a name two launches carried reaches the newest'),
   message: z.string().describe('Its next turn: what to do, written as you would brief it'),
@@ -70,16 +86,13 @@ export const ResumeCrewmateTool = buildTool({
         const kept = overrides.length === 0 ? '' : ` Its ${overrides.join(' and ')} ${overrides.length === 1 ? 'was' : 'were'} not applied: a running crewmate keeps its model and effort; name them again on ResumeCrewmate once it has finished.`
         return { data: { success: true, message: `Crewmate ${address.who} is still running, so nothing was resumed: the message was queued and ${queue}.${kept}` } }
       }
-      const stopped = await stopCrewmateByOperator(address.agentId, {
-        getAppState: context.getAppState,
-        setAppState: context.setAppStateForTasks ?? context.setAppState,
-      }, { reason: CREWMATE_INTERRUPT_BY_OPERATOR })
-      if (stopped.outcome === 'refused') return { data: { success: false, message: stopped.reason } }
-      await flushSessionStorage()
-      context.abortController.signal.throwIfAborted()
-      const task = context.getAppState().tasks[address.agentId]
-      if (isCrewmateTask(task)) address.task = task
-      else delete address.task
+      const notice = messageNoticeFor(address.agentId, body, context)
+      const cut = await interruptCrewmate(address.agentId, context, canUseTool, { prompt: notice, invokingRequestId: parentAssistantMessage.requestId, model: input.model, effort: input.effort })
+      if (cut.outcome === 'refused') return { data: { success: false, message: cut.reason } }
+      if (cut.task === undefined) delete address.task
+      else address.task = cut.task
+      const ended = await endedWords(address)
+      return { data: cut.outcome === 'resumed' ? resumedReply(context, address, ended, input.message, notice, cut.resumed) : unresumedReply(context, address, ended, cut.reason) }
     }
     if (address.task === undefined && address.transcriptPath === null) return { data: { success: false, message: `Cannot resume ${address.who}: no running task by that id in this session and no transcript on disk to resume from — the crewmate may belong to another process, or its record was cleaned up. Launch a new crewmate with Crewmate if the work is still wanted.` } }
     const ended = await endedWords(address)
@@ -89,18 +102,9 @@ export const ResumeCrewmateTool = buildTool({
         agentId: address.agentId, prompt: notice, toolUseContext: context, canUseTool, invokingRequestId: parentAssistantMessage.requestId,
         model: input.model, effort: input.effort,
       })
-      const mirrored = mirrorSwarmResume(context, address.agentId, input.message)
-      if (mirrored && !mirrored.ok) logForDebugging(`crew board: ${mirrored.reason}`)
-      speakAgentMessageFrame(address.agentId, notice)
-      const completion = senderCrewmateTask(context) === undefined
-        ? ', and its completion notice will come to you.'
-        : '. Its completion notice goes to the main agent, not to you.'
-      return { data: { success: true, message: `Crewmate ${address.who} had ${ended}; it was resumed in the background with your message${completion} Output file: ${resumed.outputFile}${resumed.note ?? ''}` } }
+      return { data: resumedReply(context, address, ended, input.message, notice, resumed) }
     } catch (error) {
-      const words = errorMessage(error)
-      const owner = liveCrewmateOwner(address.agentId, context.getAppState().tasks)
-      const next = owner?.words === words ? '' : ' Launch a new crewmate with Crewmate if the work is still wanted.'
-      return { data: { success: false, message: `Crewmate ${address.who} had ${ended} and could not be resumed: ${words}${next}` } }
+      return { data: unresumedReply(context, address, ended, errorMessage(error)) }
     }
   },
   mapToolResultToToolResultBlockParam: mapMessageResult,
