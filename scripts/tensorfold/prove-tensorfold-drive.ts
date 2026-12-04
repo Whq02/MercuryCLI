@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path'
 import { resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY, paintsBootFaceReady } from '../lib/bootFace.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -50,7 +51,7 @@ if (driver.kind !== 'posix-pty') {
   process.exit(1)
 }
 const PYTHON = driver.python
-const VENDORED_NODE = join(dirname(BIN), 'vendor', 'node', 'bin', 'node')
+const VENDORED_NODE = vendoredNodeIn(dirname(BIN))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : (Bun.which('node') ?? 'node')
 const TENSORFOLD = ENGINE !== undefined ? (existsSync(ENGINE) ? resolve(ENGINE) : null) : (Bun.which('tensorfold', { PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin' }) ?? Bun.which('tensorfold'))
 if (TENSORFOLD === null || TENSORFOLD === undefined) {

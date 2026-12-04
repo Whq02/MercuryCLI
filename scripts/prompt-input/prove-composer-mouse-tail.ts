@@ -14,6 +14,7 @@ import {
 } from '../../src/screen/renderer/input/input-decoder.ts'
 import { InputEvent } from '../../src/screen/renderer/events/input-event.ts'
 import { keyHintLabel } from '../../src/screen/widgets/keyHintLabel.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 process.chdir(ROOT)
@@ -90,7 +91,7 @@ if (driver.kind !== 'posix-pty') {
 } else if (!existsSync(DIST)) {
   console.log('  [SKIP] dist/mercury.mjs missing — the pty leg needs a build')
 } else {
-  const vendoredNode = join(ROOT, 'dist', 'vendor', 'node', 'bin', 'node')
+  const vendoredNode = vendoredNodeIn(join(ROOT, 'dist'))
   const nodeBin = existsSync(vendoredNode) ? vendoredNode : (Bun.which('node') ?? 'node')
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'composer-mouse-tail-')))
   const shimDir = join(scratch, 'bin')

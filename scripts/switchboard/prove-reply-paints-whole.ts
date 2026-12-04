@@ -12,6 +12,7 @@ import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { buildRefDist, distBuildTree } from '../lib/refDist.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { historyLines } from '../../src/sessions/transcripts/historyParts.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -34,7 +35,7 @@ if (CLIENT_DIST !== undefined && !existsSync(CLIENT_DIST)) {
 }
 const driver = posixPtyDriverOrSkip('reply-paints-whole')
 const nodeBeside = (dist: string): string => {
-  const vendored = join(dirname(dist), 'vendor', 'node', 'bin', 'node')
+  const vendored = vendoredNodeIn(dirname(dist))
   return existsSync(vendored) ? vendored : 'node'
 }
 const NODE = nodeBeside(DIST)

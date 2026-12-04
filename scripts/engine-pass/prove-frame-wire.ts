@@ -6,6 +6,7 @@ import { _resetFrameTraceForTesting, readFrameTrace, readFrameWire, recordFrameT
 import { recordPty, sharedClockMs, type PtyRecord } from '../lib/ptyRecorder.ts'
 import { buildScene } from './build-scene.ts'
 import { ROOT, argument, scratch } from './support.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 let failures = 0
 let checks = 0
@@ -72,7 +73,7 @@ else {
   const readFrames = (): Frame[] => existsSync(timing) ? readFileSync(timing, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) : []
   const env: Record<string, string | undefined> = { ...process.env, MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', TERM: 'xterm-256color', TERM_PROGRAM: 'Apple_Terminal', COLORTERM: 'truecolor', FORCE_COLOR: '3', COLORFGBG: '15;0', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_CRITTER_SLEEP: '0' }
   for (const key of ['MERCURY_HOME', 'MERCURY_CRITTER', 'CI', 'NO_COLOR', 'TMUX', 'WT_SESSION']) delete env[key]
-  const recording = recordPty({ argv: [join(ROOT, 'dist/vendor/node/bin/node'), bundle, scenes, timing], cwd: ROOT, env, cols: 177, rows: 49, path: join(work, 'pty.bin') })
+  const recording = recordPty({ argv: [vendoredNodeIn(join(ROOT, 'dist')), bundle, scenes, timing], cwd: ROOT, env, cols: 177, rows: 49, path: join(work, 'pty.bin') })
   const delay = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
   const until = async (predicate: () => boolean, label: string): Promise<void> => {
     const end = sharedClockMs() + 30_000
