@@ -84,6 +84,7 @@ function runHealthDeep(cwd: string, configDir: string, extraArgs: string[] = [],
         env: {
           ...env,
           MERCURY_CONFIG_DIR: configDir,
+          MERCURY_LOCAL_PROBE_TARGETS: env.MERCURY_LOCAL_PROBE_TARGETS ?? 'none',
           MERCURY_CREDENTIAL_STORE: 'file',
           ANTHROPIC_API_KEY: 'proof-key-deep-health-concurrent',
         },
