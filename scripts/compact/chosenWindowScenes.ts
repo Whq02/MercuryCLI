@@ -9,7 +9,7 @@ import { liveFactsOf, withFixtureRunner } from '../lib/builtProduct.ts'
 import type { CapturedRequest, FixtureApi, ScriptedTurn } from '../lib/fixtureApi.ts'
 import type { HostedRunner } from '../lib/runnerHost.ts'
 
-export const MODEL = 'claude-fable-5-2'
+const MODEL = 'claude-fable-5-2'
 export const FOLD = 'Write the running record of this conversation'
 export const SUMMARY = '<summary>The notes of the earlier turns are recorded and nothing is open.</summary>'
 export const CHOSEN = 100_000
@@ -95,7 +95,7 @@ export async function grow(runner: HostedRunner, turns: number): Promise<void> {
 
 export const grown = (): ScriptedTurn[] => Array.from({ length: TURNS }, (_, index) => long(index + 1, BASE + STEP * index))
 
-export type Scene = { home: string; session: string; runner: HostedRunner; api: FixtureApi }
+type Scene = { home: string; session: string; runner: HostedRunner; api: FixtureApi }
 
 export async function scene(turns: ScriptedTurn[], use: (scene: Scene) => Promise<void>, opts: { settings?: Record<string, unknown>; argv?: (home: string) => string[]; env?: Record<string, string> } = {}): Promise<void> {
   const home = mkdtempSync(join(tmpdir(), 'chosen-window-'))

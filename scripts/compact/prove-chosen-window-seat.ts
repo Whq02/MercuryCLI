@@ -125,10 +125,9 @@ try {
   console.log(`  SAID to the lead: ${/Crewmate \\"Lane far over the window\\" \(about [^<]*/.exec(leadSaw)?.[0]?.replaceAll('\\"', '"') ?? ''}`)
   const taskId = frames.find(frame => frame.type === 'task' && frame.state === 'started')?.task_id
   for (const wake of [1, 2]) {
-    const turnsBefore = turnsOf(SEAT_MODEL).length
-    const endsBefore = frames.filter(frame => frame.type === 'task' && frame.state === 'ended').length
-    const answer = await host.peer.request('agent/resume', { agent_id: taskId, note: `Carry on, wake ${wake}.` } as never, { deadlineMs: 30_000 }).catch((error: unknown) => ({ refused: String(error) }))
-    const woke = await waitFor(`wake ${wake}: the seat never took its turn`, () => turnsOf(SEAT_MODEL).length > turnsBefore && frames.filter(frame => frame.type === 'task' && frame.state === 'ended').length > endsBefore, 90_000)
+    const words = `Carry on, wake ${wake}.`
+    const answer = await host.peer.request('agent/resume', { agent_id: taskId, note: words } as never, { deadlineMs: 30_000 }).catch((error: unknown) => ({ refused: String(error) }))
+    const woke = await waitFor(`wake ${wake}: the seat never took its turn`, () => turnsOf(SEAT_MODEL).some(request => request.raw.includes(words)) && frames.filter(frame => frame.type === 'task' && frame.state === 'ended').length >= wake + 1, 90_000)
     tally.check(`wake ${wake}: the seat answers over the chosen window with no second fold`, woke && summariesOf(SEAT_MODEL).length === 1 && tokensOf(turnsOf(SEAT_MODEL).at(-1)) >= 77_000, `${JSON.stringify({ answer, woke, summaries: summariesOf(SEAT_MODEL).length, tokens: tokensOf(turnsOf(SEAT_MODEL).at(-1)) })} — the hold of src/engine/compaction/windowHold.ts must outlive a seat's run: its store is not a live one, so the end of a run leaves it`)
   }
   const leadTurns = requestsOf(LEAD_MODEL).length
