@@ -119,8 +119,10 @@ export interface SignInWire extends Pick<KeyHost, 'replyCapField' | 'needsReplyC
   models: readonly SignInModel[]
   liveList: boolean
   skip?: readonly string[]
+  replaysWithinProcess?: true
   route?(model: string): { baseUrl?: string; dialect?: SignInDialect } | undefined
   sign?(request: SignInRequest): Readonly<Record<string, string>>
+  wrap?(send: typeof fetch, remembered: Map<string, string>): typeof fetch
   list?(io: SignInIo): Promise<readonly SignInModel[]>
   stream?(options: CompatStreamOptions, messages: readonly Message[], io: SignInIo): AsyncGenerator<CompatStreamEvent>
 }
@@ -132,12 +134,14 @@ export interface SignIn {
   hosts(fields: Readonly<Record<string, string>>): readonly string[]
   env?: readonly string[]
   sharedEnv?: readonly string[]
+  plainEnv?: readonly string[]
+  offUnless?: 'credentials.googleSignInAtOwnRisk'
   borrows?: { whose: string; paths(at: { env: SignInEnv; home: string }): readonly string[] }
   warning?: string
   note?: string
   sources: readonly { url: string; read: string }[]
   start(ui: SignInUi, io: SignInIo, flows: SignInFlows): Promise<Login>
-  ambient?(env: SignInEnv): { login: Login; envName: string } | undefined
+  ambient?(env: SignInEnv): { login: Login; envName: string } | { envName: string; lacks: string } | undefined
   refresh?(login: Login, io: SignInIo, flows: SignInRenewals): Promise<Login>
   wire?(login: Login): SignInWire
   into?: { family: string; keep(login: Login): Promise<void> }

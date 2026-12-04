@@ -7,6 +7,7 @@ import { COMPAT_MODEL_PREFIX } from '../idSpaces.js'
 import { keyHostAlsoAt, keyHostById, keyHosts, type KeyHost } from '../../hosts/keyHost.js'
 import { signInOf, signIns } from '../../sign-in/slot/list.js'
 import type { SignIn } from '../../sign-in/slot/signIn.js'
+import { neededWords } from '../../sign-in/slot/words.js'
 import { signInEndpoint, signedInWords, standingSignIn } from '../../sign-in/slot/store.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -190,7 +191,7 @@ export function compatModelRefusal(model: string): string | undefined {
     if (host?.addressIsYours) return `Model '${model}' needs ${host.label} set up: /logins compat/${host.id} stores its key, or name its address in settings (compatProvider.${host.id}.baseUrl).`
     if (host) return `Model '${model}' needs a key for ${host.label}: /logins compat/${host.id} stores one, or export ${host.keyEnv[0]}.`
     const signIn = slash >= 1 && slash < inner.length - 1 ? signInOf(inner.slice(0, slash)) : undefined
-    if (signIn) return `Model '${model}' needs a sign-in to ${signIn.label}: /logins compat/${signIn.id} signs in${signIn.env?.[0] !== undefined ? `, or export ${signIn.env[0]}` : ''}.`
+    if (signIn) return neededWords(signIn, model)
     return `Model '${model}' has no configured endpoint in compatProvider; mercury://models lists the available endpoint models.`
   }
   const { boxEndpointNotice } = require('../../hosting/boxService.js') as typeof import('../../hosting/boxService.js')

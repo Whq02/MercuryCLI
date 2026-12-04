@@ -6,7 +6,7 @@ import { catalogueTrafficVerdict } from '../catalogueGate.js'
 import { configuredCompatEndpoints, compatModelEndpoint, isCompatEndpointCredentialed, resolveCompatApiKey, type CompatEndpoint } from './compatAccounts.js'
 import { inspectCompatServer, type CompatServerReading } from './compatProbe.js'
 import { keyHostById, keyHostModel, keyHostSkips, type KeyHost } from '../../hosts/keyHost.js'
-import { endedWords } from '../../sign-in/slot/refresh.js'
+import { endedWords } from '../../sign-in/slot/words.js'
 import { signInReading, signInSeeds, wiredSignIn } from '../../sign-in/slot/road.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 

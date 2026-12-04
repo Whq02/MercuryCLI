@@ -165,7 +165,7 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
     ...(dialect === 'responses' || signedIn !== undefined
       ? {
           streamTransport: (options, messages) => {
-            const standard = dialect === 'responses' ? () => compatResponsesTransport(options, messages, `${endpoint.name}:${endpoint.baseUrl}`) : undefined
+            const standard = dialect === 'responses' ? () => compatResponsesTransport(options, messages, `${endpoint.name}:${endpoint.baseUrl}${signedIn?.replayScope ?? ''}`) : undefined
             return signedIn === undefined ? standard?.() : signedIn.transport(options, messages, standard)
           },
         }
