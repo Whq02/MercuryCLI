@@ -518,14 +518,14 @@ if (cap !== null) {
   const outputs = lane === null ? [] : laneOutputs(lane)
   const deaths = outputs.filter(o => o.model === '<synthetic>' && (FAMILY !== undefined ? /stayed busy through \d+ retr/.test(o.text) : /^API Error: 529\b|API overload errors \(529\)/.test(o.text)))
   const done = outputs.some(o => o.text.includes(LANE_DONE))
-  const sendMessages = parentToolUses(parentRecords, 'ResumeCrewmate')
+  const parentWords = parentToolUses(parentRecords, 'ResumeCrewmate') + parentToolUses(parentRecords, 'CrewBoard')
   const laneHits = fixture.hits.filter(h => h.lane === 'lane')
   const probeHits = fixture.hits.filter(h => h.lane === 'probe')
   const refused = laneHits.filter(h => h.answer === 'down' || h.answer === 'mid-stream')
   const workHits = fixture.hits.filter(hit => hit.lane === 'lane' || hit.lane === 'probe')
   const probeStarts = workHits.filter((hit, index) => hit.lane === 'probe' && workHits[index - 1]?.lane === 'lane')
   const deathCount = BUDGET_CUT ? probeStarts.length : deaths.length
-  console.log(`  lane requests ${laneHits.length} (refused ${refused.length}) · probes ${probeHits.length} (answered ${probeHits.filter(h => h.answer === 'up').length}) · lane deaths ${deaths.length} · ${LANE_DONE} ${done} · parent SendMessage uses ${sendMessages}`)
+  console.log(`  lane requests ${laneHits.length} (refused ${refused.length}) · probes ${probeHits.length} (answered ${probeHits.filter(h => h.answer === 'up').length}) · lane deaths ${deaths.length} · ${LANE_DONE} ${done} · parent ResumeCrewmate and CrewBoard uses ${parentWords}`)
   console.log('  the parent\'s lane notices:')
   for (const n of notices) console.log(`    [${n.status}] ${flat(n.summary ?? '').slice(0, 220)}`)
 
@@ -543,7 +543,7 @@ if (cap !== null) {
       check(DOOR ? "A2 the lane's own transcript records the death: a synthetic row carrying the door's words on the spent ladder" : "A2 the lane's own transcript records the death: a synthetic 'API Error: 529' row carrying the wire's answer", deaths.length >= 1 && deaths.every(d => (DOOR ? /API overload errors \(529\)/.test(d.text) : /^API Error: 529\b/.test(d.text))), `${deaths.length} deaths: ${deaths.map(d => d.text.slice(0, 60)).join(' | ')}`)
     }
   }
-  check(`A3 the lane finished by itself once the provider answered: ${LANE_DONE} in its transcript with no message from the parent (SendMessage uses 0)`, done && sendMessages === 0, `${LANE_DONE}=${done} SendMessage=${sendMessages}`)
+  check(`A3 the lane finished by itself once the provider answered: ${LANE_DONE} in its transcript with no message from the parent (it resumed nothing and posted nothing)`, done && parentWords === 0, `${LANE_DONE}=${done} parent ResumeCrewmate and CrewBoard uses=${parentWords}`)
   check('A4 Mercury probed the provider while the lane was paused, and a probe was answered before the lane resumed', probeHits.length >= 1 && probeHits.some(h => h.answer === 'up'), `${probeHits.length} probes`)
   const probeGaps = probeHits.slice(1).map((hit, i) => hit.atMs - probeHits[i]!.atMs)
   check('A7 every probe was one request (no two probe requests within 300 ms of each other)', probeHits.length >= 1 && probeGaps.every(gap => gap >= 300), `gaps ${probeGaps.map(g => `${g}ms`).join(',')}`)
@@ -579,7 +579,7 @@ if (cap !== null) {
     check(handed ? 'H0 the Esc landed while the helper ran: the launch receipt says the turn was interrupted and the agent handed to the background' : 'H0 [staging] the Esc did not hand the helper over (retune ESC_TICKS: the receipt must say the turn was interrupted)', handed, results.map(r => flat(r).slice(0, 160)).join(' | ').slice(0, 400))
     check("H1 the handed-over helper's first notice is the calm paused line, never the failed line with the resume door", first !== undefined && first.status === 'paused' && !(first.summary ?? '').includes(OLD_DOOR), first === undefined ? '(no notice)' : `[${first.status}] ${flat(first.summary ?? '').slice(0, 200)}`)
     check('H2 no failed notice rode the episode and the completion followed as its own line', !notices.some(n => n.status === 'failed') && notices.some(n => n.status === 'completed'), notices.map(n => n.status).join(','))
-    check(`H3 the helper finished by itself once the provider answered: ${LANE_DONE} with no message from the parent`, done && sendMessages === 0, `${LANE_DONE}=${done} SendMessage=${sendMessages}`)
+    check(`H3 the helper finished by itself once the provider answered: ${LANE_DONE} with no message from the parent`, done && parentWords === 0, `${LANE_DONE}=${done} parent ResumeCrewmate and CrewBoard uses=${parentWords}`)
   }
 
   if (INLINE && !HANDOVER) {
@@ -587,7 +587,7 @@ if (cap !== null) {
     const results = parentToolResults(parentRecords, 'Crewmate')
     check("D1 the helper's tool result leads with the pause — 'paused — provider overloaded', the probing named — never a bare 'Crewmate execution failed: API Error: 529'", results.length >= 1 && results.some(r => /Crewmate execution failed: paused — provider overloaded/.test(r) && /Mercury probes it for up to/.test(r)) && !results.some(r => /Crewmate execution failed: API Error: 529/.test(r)), results.map(r => flat(r).slice(0, 160)).join(' | ').slice(0, 400))
     check('D2 Mercury probed the provider while the helper was paused, and a probe was answered before it resumed', probeHits.length >= 1 && probeHits.some(h => h.answer === 'up'), `${probeHits.length} probes`)
-    check(`D3 the helper finished by itself once the provider answered: ${LANE_DONE} in its transcript with no message from the parent`, done && sendMessages === 0, `${LANE_DONE}=${done} SendMessage=${sendMessages}`)
+    check(`D3 the helper finished by itself once the provider answered: ${LANE_DONE} in its transcript with no message from the parent`, done && parentWords === 0, `${LANE_DONE}=${done} parent ResumeCrewmate and CrewBoard uses=${parentWords}`)
     check("D4 the helper's completion reached the parent as its own line, and no 'failed' notice with the resume door rode the episode", notices.some(n => n.status === 'completed') && !notices.some(n => n.status === 'failed'), notices.map(n => n.status).join(','))
   }
 }
