@@ -282,7 +282,7 @@ if (preservedNotices.length === 0) {
   )
 } else {
   lines.push(
-    `The preservation sweep found ${preservedNotices.length} NOTICE file(s); each is reproduced verbatim below per Apache-2.0 §4(d).`,
+    `The preservation sweep found ${noticeSections.length} NOTICE file(s); each is reproduced verbatim below per Apache-2.0 §4(d).`,
   )
   for (const n of noticeSections) {
     lines.push('')
