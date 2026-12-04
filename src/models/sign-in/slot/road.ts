@@ -1,0 +1,150 @@
+import type { Message } from '../../../engine/message-shapes/message.js'
+import { errorMessage } from '../../../platform/errors/errors.js'
+import { logForDebugging } from '../../../platform/logs/debugLog.js'
+import type { CompatStreamEvent, CompatStreamOptions } from '../../roads/openaicompat/compatChatClient.js'
+import { inspectCompatServer, type CompatServerReading } from '../../roads/openaicompat/compatProbe.js'
+import { signInIo } from './io.js'
+import { signInOf } from './list.js'
+import { addressRefusal, signInFetch, signedFetch } from './reach.js'
+import { absentWords, endedWords, freshSignIn, signInDoor } from './refresh.js'
+import { scrubber } from './scrub.js'
+import type { Login, SignIn, SignInDialect, SignInModel, SignInWire } from './signIn.js'
+import { standingSignIn } from './store.js'
+
+export type Wired = SignIn & { wire: NonNullable<SignIn['wire']> }
+
+export interface SignInTurn {
+  dialect: SignInDialect
+  remedy: string
+  baseUrl(): string
+  token(): Promise<string | undefined>
+  recover(): Promise<{ apiKey: string } | undefined | null>
+  refusal(): string
+  wrapFetch(send: typeof fetch): typeof fetch
+  stream?(options: CompatStreamOptions, messages: readonly Message[]): { events: AsyncGenerator<CompatStreamEvent> }
+}
+
+export function wiredSignIn(name: string): Wired | undefined {
+  const signIn = signInOf(name)
+  return signIn?.wire === undefined || signIn.into !== undefined ? undefined : (signIn as Wired)
+}
+
+async function* scrubbed(events: AsyncGenerator<CompatStreamEvent>, clean: (words: string) => string): AsyncGenerator<CompatStreamEvent> {
+  try {
+    for await (const event of events) {
+      if (event.type !== 'stream-fault') yield event
+      else yield { ...event, fault: { ...event.fault, message: clean(event.fault.message), ...(event.fault.wireMessage !== undefined ? { wireMessage: clean(event.fault.wireMessage) } : {}) } }
+    }
+  } catch (error) {
+    const said = errorMessage(error)
+    if (clean(said) === said) throw error
+    throw new Error(clean(said))
+  }
+}
+
+function readingOf(models: readonly SignInModel[]): Required<Pick<CompatServerReading, 'models' | 'contextWindows' | 'efforts' | 'capabilities'>> {
+  const contextWindows: Record<string, number> = {}
+  const efforts: Record<string, string[]> = {}
+  const capabilities: Record<string, { images?: boolean }> = {}
+  for (const model of models) {
+    if (model.contextWindow !== undefined) contextWindows[model.id] = model.contextWindow
+    if (model.efforts !== undefined) efforts[model.id] = [...model.efforts]
+    if (model.images !== undefined) capabilities[model.id] = { images: model.images }
+  }
+  return { models: models.map(model => model.id), contextWindows, efforts, capabilities }
+}
+
+function withSeeds(wire: Pick<SignInWire, 'models' | 'skip'>, listed: CompatServerReading): CompatServerReading {
+  const seeds = readingOf(wire.models)
+  const models = listed.models.filter(id => !(wire.skip ?? []).some(source => new RegExp(source, 'i').test(id)))
+  const capabilities = { ...listed.capabilities }
+  for (const [id, seeded] of Object.entries(seeds.capabilities)) capabilities[id] = { ...seeded, ...capabilities[id] }
+  return {
+    ...listed,
+    models: models.length > 0 ? models : seeds.models,
+    contextWindows: { ...seeds.contextWindows, ...listed.contextWindows },
+    efforts: { ...seeds.efforts, ...listed.efforts },
+    capabilities,
+  }
+}
+
+export function signInSeeds(signIn: Wired): CompatServerReading | undefined {
+  const standing = standingSignIn(signIn)
+  return standing.state === 'absent' ? undefined : withSeeds(signIn.wire(standing.login), { models: [], contextWindows: {} })
+}
+
+export async function signInReading(signIn: Wired, opts: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {}): Promise<CompatServerReading> {
+  const fresh = await freshSignIn(signIn, opts.signal !== undefined ? { signal: opts.signal } : {})
+  if ('refusal' in fresh) throw new Error(fresh.refusal)
+  const wire = signIn.wire(fresh.login)
+  if (!wire.liveList) return withSeeds(wire, { models: [], contextWindows: {} })
+  const secrets = scrubber()
+  secrets.holdLogin(fresh.login)
+  const fields = (): Readonly<Record<string, string>> => fresh.login.fields ?? {}
+  try {
+    if (wire.list !== undefined) return withSeeds(wire, readingOf(await wire.list(signInIo(signIn, { fields, hold: secrets.hold, ...(opts.signal !== undefined ? { signal: opts.signal } : {}) }))))
+    const guarded = signInFetch(signIn, fields, opts.fetchImpl)
+    const listed = await inspectCompatServer(
+      { baseUrl: wire.baseUrl, dialect: wire.dialect, ...(wire.headers ? { headers: { ...wire.headers } } : {}) },
+      { key: fresh.login.accessToken, fetchImpl: wire.sign === undefined ? guarded : signedFetch(wire.sign, guarded), ...(opts.signal !== undefined ? { signal: opts.signal } : {}) },
+    )
+    return withSeeds(wire, listed)
+  } catch (error) {
+    throw new Error(secrets.clean(errorMessage(error)))
+  }
+}
+
+export function signInTurn(signIn: Wired, model: string, signal: AbortSignal): SignInTurn {
+  const standing = standingSignIn(signIn)
+  let login: Login | undefined = standing.state === 'absent' ? undefined : standing.login
+  let said = standing.state === 'absent' ? absentWords(signIn) : standing.state === 'ended' ? endedWords(signIn) : ''
+  const wire = (): SignInWire | undefined => (login === undefined ? undefined : signIn.wire(login))
+  const first = wire()
+  const fields = (): Readonly<Record<string, string>> => login?.fields ?? {}
+  const baseUrl = (): string => {
+    const now = wire()
+    return now?.route?.(model)?.baseUrl ?? now?.baseUrl ?? ''
+  }
+  const token = async (force: boolean): Promise<string | undefined> => {
+    const fresh = await freshSignIn(signIn, { signal, ...(force ? { force: true } : {}) })
+    if ('refusal' in fresh) {
+      said = fresh.refusal
+      return undefined
+    }
+    if (fresh.trouble !== undefined) logForDebugging(`[sign-in:${signIn.id}] the renewal did not go through (${fresh.trouble}); the standing token is in use`, { level: 'warn' })
+    login = fresh.login
+    const elsewhere = addressRefusal(signIn, fields(), baseUrl())
+    if (elsewhere !== undefined) {
+      said = elsewhere
+      return undefined
+    }
+    return fresh.login.accessToken
+  }
+  const own = first?.stream
+  return {
+    dialect: first?.route?.(model)?.dialect ?? first?.dialect ?? 'chat-completions',
+    remedy: `${signInDoor(signIn.id)} signs in again.`,
+    baseUrl,
+    token: () => token(false),
+    recover: async () => {
+      if (signIn.refresh === undefined || standing.state !== 'signed-in' || standing.source === 'env') return null
+      const renewed = await token(true)
+      return renewed === undefined ? undefined : { apiKey: renewed }
+    },
+    refusal: () => said,
+    wrapFetch: send => {
+      const guarded = signInFetch(signIn, fields, send)
+      const sign = wire()?.sign
+      return sign === undefined ? guarded : signedFetch(sign, guarded)
+    },
+    ...(own !== undefined
+      ? {
+          stream: (options: CompatStreamOptions, messages: readonly Message[]) => {
+            const secrets = scrubber()
+            if (login !== undefined) secrets.holdLogin(login)
+            return { events: scrubbed((wire()?.stream ?? own)(options, messages, signInIo(signIn, { fields, hold: secrets.hold, signal, turn: true })), secrets.clean) }
+          },
+        }
+      : {}),
+  }
+}
