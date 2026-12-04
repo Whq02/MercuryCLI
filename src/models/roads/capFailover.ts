@@ -260,7 +260,7 @@ interface FamilyWindowReads {
   anthropicWindows?: () => UsageWindowView[]
   anthropicPools?: () => UsageWindowView[]
   openaiActiveSource?: () => 'chatgpt-subscription' | 'api-key' | undefined
-  openaiWall?: (source: 'chatgpt-subscription' | 'api-key') => { resetsAtMs: number } | null
+  openaiWall?: (source: 'chatgpt-subscription' | 'api-key') => { resetsAtMs: number; stated?: true } | null
   openaiBands?: () => Array<{
     usedPct: number
     resetsAtMs?: number
@@ -379,6 +379,36 @@ function bindingWindowOfSeat(
   } catch (error) {
     passedOver(error)
     return undefined
+  }
+}
+
+function providerStatedWindowResetMs(model: string | null | undefined, nowMs: number): number | undefined {
+  const { providerFamilyOfSetting } = require('../catalogue/modelTransition.js') as typeof import('../catalogue/modelTransition.js')
+  const family = providerFamilyOfSetting(model ?? null)
+  if (family === 'anthropic') {
+    const fact = observedFamilyWindow(family, undefined, { model: model ?? null })
+    return fact.state === 'rejected' ? fact.resetsAtMs : undefined
+  }
+  if (family === 'openai') {
+    const r = liveFamilyWindowReads()
+    const source = r.openaiActiveSource()
+    const wall = source === undefined ? null : r.openaiWall(source)
+    return wall !== null && wall.stated === true ? wall.resetsAtMs : undefined
+  }
+  if (family === 'zai') {
+    const { zaiStatedWindowResetMs } = require('./zai/zaiUsageState.js') as typeof import('./zai/zaiUsageState.js')
+    return zaiStatedWindowResetMs(undefined, nowMs)
+  }
+  return undefined
+}
+
+export function providerStatedWindowSpent(model: string | null | undefined, untilMs: number, nowMs: number = Date.now()): boolean {
+  try {
+    const resetMs = providerStatedWindowResetMs(model, nowMs)
+    return resetMs !== undefined && resetMs > nowMs && untilMs + 5_000 >= resetMs
+  } catch (error) {
+    passedOver(error)
+    return false
   }
 }
 
