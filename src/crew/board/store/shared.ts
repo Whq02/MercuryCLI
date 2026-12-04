@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { BoardEvent, BoardPost } from '../contracts.js'
+import { boardNamesIn, type BoardEvent, type BoardPost } from '../contracts.js'
 import { withoutRecordHeads } from '../../payloads/contracts.js'
 
 export const digest = (text: string): string => createHash('sha256').update(text).digest('hex')
@@ -11,7 +11,7 @@ export const normalize = (input: BoardPost) => ({
   ...(input.taskId === undefined ? {} : { taskId: input.taskId }),
   ...(input.about === undefined ? {} : { about: withoutRecordHeads(input.about) }),
   ...(input.lifecycle === undefined ? {} : { lifecycle: input.lifecycle }),
-  mentions: [...new Set([...(input.mentions ?? []), ...(input.to ?? []), ...Array.from(input.text.matchAll(/(?<![\w@])@([\p{L}\p{N}_][\p{L}\p{N}_.-]*)/gu), match => match[1]!.replace(/[.]+$/, ''))].map(name => name.replace(/^@/, '')))].sort(),
+  mentions: [...new Set([...(input.mentions ?? []), ...(input.to ?? []), ...boardNamesIn(input.text)].map(name => name.replace(/^@/, '')))].sort(),
   relatedTasks: [...new Set(input.relatedTasks ?? [])].sort(),
   files: [...new Set(input.files ?? [])].sort(), refs: input.refs ?? [],
   ...(input.payloads?.length ? { payloads: [...input.payloads] } : {}),

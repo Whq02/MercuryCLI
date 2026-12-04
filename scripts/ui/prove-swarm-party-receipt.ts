@@ -120,6 +120,24 @@ section('the board event makes one durable row, not the tool result')
     party.check()
     await Promise.resolve()
     check('the persisted cursor prevents a second copy of the lead row', rows.filter(row => row.uuid === own?.uuid).length === 1 && board.screenCursor() === board.view().snapshot, 'change partyFeed in src/crew/board/party.ts so the screen cursor is marked once the lead row is recorded')
+    const reef = { author: { sessionId, agentId: 'a1b2c3d4e', executionId: 'reef-turn' }, name: 'reef' }
+    board.enroll(reef)
+    const rowOf = async (post: { clientOpId: string; kind: 'ask' | 'result'; text: string; mentions?: string[] }): Promise<string | undefined> => {
+      const posted = board.post(principal, post)
+      if (!posted.ok) throw new Error(posted.reason)
+      party.check()
+      await Promise.resolve()
+      return rows.find(row => row.uuid === posted.eventId)?.content as string | undefined
+    }
+    const ADDRESSEE = 'partyRow in src/crew/board/party.ts puts @name before the words for each addressee the words do not already name, by the seat\'s name and not its id'
+    const noted = await rowOf({ clientOpId: 'note-to-reef', kind: 'ask', text: 'NOTE-RUNNING-POST also count the crabs', mentions: ['a1b2c3d4e'] })
+    check('a post addressed to a seat by its id alone, as a ResumeCrewmate note to a running crewmate is, paints with the seat\'s name before its words', noted === '@reef NOTE-RUNNING-POST also count the crabs', `${JSON.stringify(noted)} | ${ADDRESSEE}`)
+    const written = await rowOf({ clientOpId: 'at-reef', kind: 'ask', text: '@reef count the shells' })
+    check('a post whose words already say @reef paints as written, the name once', written === '@reef count the shells', `${JSON.stringify(written)} | ${ADDRESSEE}`)
+    const both = await rowOf({ clientOpId: 'reef-and-alpha', kind: 'ask', text: '@alpha hold the fence', mentions: ['a1b2c3d4e'] })
+    check('a post that names one seat in its words and another only by its list gains the second name alone', both === '@reef @alpha hold the fence', `${JSON.stringify(both)} | ${ADDRESSEE}`)
+    const open = await rowOf({ clientOpId: 'to-nobody', kind: 'result', text: 'The fence holds.' })
+    check('a post addressed to nobody paints its words alone', open === 'The fence holds.', `${JSON.stringify(open)} | ${ADDRESSEE}`)
   } finally {
     board.close()
     rmSync(scratch, { recursive: true, force: true })
