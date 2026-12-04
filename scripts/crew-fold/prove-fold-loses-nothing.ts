@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { diedByKill } from './foldKill.ts'
@@ -747,6 +747,57 @@ const scenarios: Record<string, () => Promise<void>> = {
     })
     if (unread !== '') console.log(`  asGit is not read here: ${unread}; read it on git 2.38 or later`)
   },
+  async caseOnly() {
+    const verdictOf = (stdout: string) => {
+      const at = stdout.indexOf('VERDICT ')
+      return at === -1 ? undefined : JSON.parse(stdout.slice(at + 8))
+    }
+    const said = (run: { stdout: string; stderr: string }): string => {
+      const v = verdictOf(run.stdout)
+      return v === undefined ? `no verdict: ${run.stderr.slice(-300)}` : foldVerdictLine(v)
+    }
+    await Promise.all([
+      (async () => {
+        const w = world('case-only', { ...BASE, 'doc.txt': 'doc\n' })
+        const lane = w.lane('l1')
+        git(lane, 'mv', 'doc.txt', 'Doc.txt')
+        git(lane, 'commit', '-qm', 'the lane renames doc.txt by its case alone')
+        const run = await childFold(lane, {}, { verifyCmd: '' })
+        const v = verdictOf(run.stdout)
+        const names = readdirSync(w.root)
+        check('caseOnly: a lane that renames doc.txt to Doc.txt lands on a checked-out target, whose checkout then holds Doc.txt and is clean', v?.status === 'landed' && names.includes('Doc.txt') && !names.includes('doc.txt') && git(w.root, 'status', '--porcelain') === '' && git(w.root, 'ls-tree', '--name-only', 'working').split('\n').includes('Doc.txt'), `${said(run)}; the checkout holds ${names.filter(name => name.toLowerCase() === 'doc.txt').join(' ') || 'neither'}; status ${JSON.stringify(git(w.root, 'status', '--porcelain'))}`)
+        rmSync(w.scratch, { recursive: true, force: true })
+      })(),
+      (async () => {
+        const w = world('case-only-edited', { ...BASE, 'doc.txt': 'doc\n' })
+        const lane = w.lane('l1')
+        git(lane, 'mv', 'doc.txt', 'Doc.txt')
+        git(lane, 'commit', '-qm', 'the lane renames doc.txt by its case alone')
+        put(w.root, 'doc.txt', 'doc\nmine\n')
+        const before = git(w.root, 'rev-parse', 'working')
+        const run = await childFold(lane, {}, { verifyCmd: '' })
+        const v = verdictOf(run.stdout)
+        check('caseOnly: uncommitted work on doc.txt in the target\'s checkout still stops a fold that renames it to Doc.txt, naming doc.txt as the disk has it', v?.status === 'set_aside' && v.reason === 'target_overlap' && JSON.stringify(v.paths) === '["doc.txt"]' && git(w.root, 'rev-parse', 'working') === before && readFileSync(join(w.root, 'doc.txt'), 'utf8') === 'doc\nmine\n', said(run))
+        rmSync(w.scratch, { recursive: true, force: true })
+      })(),
+      (async () => {
+        const w = world('case-only-untracked', BASE)
+        const lane = w.lane('l1')
+        put(lane, 'notes.txt', 'the lane\n')
+        git(lane, 'add', 'notes.txt')
+        git(lane, 'commit', '-qm', 'the lane adds notes.txt')
+        put(w.root, 'NOTES.txt', 'mine\n')
+        const folds = existsSync(join(w.root, 'notes.txt'))
+        const before = git(w.root, 'rev-parse', 'working')
+        const run = await childFold(lane, {}, { verifyCmd: '' })
+        const v = verdictOf(run.stdout)
+        const kept = readFileSync(join(w.root, 'NOTES.txt'), 'utf8') === 'mine\n'
+        if (folds) check('caseOnly: on a disk that ignores case, an untracked NOTES.txt in the target\'s checkout stops a fold that adds notes.txt, naming NOTES.txt as the disk has it', v?.status === 'set_aside' && v.reason === 'target_overlap' && JSON.stringify(v.paths) === '["NOTES.txt"]' && git(w.root, 'rev-parse', 'working') === before && kept, said(run))
+        else check('caseOnly: on a disk that keeps case apart, an untracked NOTES.txt stands beside the notes.txt a fold lands', v?.status === 'landed' && kept && existsSync(join(w.root, 'notes.txt')), said(run))
+        rmSync(w.scratch, { recursive: true, force: true })
+      })(),
+    ])
+  },
   async floor() {
     const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
     const w = world('old-floor', BASE)
@@ -781,6 +832,7 @@ const WHERE: Record<string, string> = {
   oldGit: "mergeTrees in src/crew/fold/git.ts awaits mergeByFile, the road a git older than 2.40 takes, before its finally removes the scratch index",
   asGit: "mergeTrees and mergeTreeOf in src/crew/fold/git.ts take the tree from git's own merge-tree, with the base given by --merge-base or by commits made on the base's tree",
   floor: "foldLane in src/crew/fold/queue.ts refuses at its start on a git older than FOLD_GIT_FLOOR in src/crew/fold/git.ts, the first that has rev-parse --end-of-options",
+  caseOnly: "standsInTheWay and overlapping in src/crew/fold/publish.ts read a path the fold adds as the disk spells it, so a case-only rename is not its own obstacle and an obstacle is named as it stands",
 }
 
 await runRows(scenarios, WHERE)

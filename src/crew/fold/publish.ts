@@ -141,15 +141,40 @@ async function kindAt(path: string): Promise<'absent' | 'folder' | 'other'> {
   }
 }
 
-async function standsInTheWay(checkout: string, path: string, leaving: ReadonlySet<string>): Promise<boolean> {
+async function spelledOnDisk(checkout: string, path: string): Promise<string> {
+  const parts: string[] = []
+  for (const part of path.split('/')) {
+    const folder = join(checkout, ...parts)
+    const names = await readdir(folder).catch(() => [] as string[])
+    let spelled = part
+    if (!names.includes(part)) {
+      const asked = await lstat(join(folder, part)).catch(() => null)
+      for (const name of names.filter(name => name.toLowerCase() === part.toLowerCase())) {
+        const seen = await lstat(join(folder, name)).catch(() => null)
+        if (asked !== null && seen !== null && seen.ino === asked.ino && seen.dev === asked.dev) spelled = name
+      }
+    }
+    parts.push(spelled)
+  }
+  return parts.join('/')
+}
+
+async function standingIn(checkout: string, path: string, leaving: ReadonlySet<string>): Promise<string | null> {
   const here = await kindAt(join(checkout, path))
-  if (here === 'folder') return ![...leaving].some(gone => gone.startsWith(`${path}/`))
-  if (here !== 'absent') return true
+  if (here !== 'absent') {
+    const spelled = await spelledOnDisk(checkout, path)
+    if (here === 'folder') return [...leaving].some(gone => gone.startsWith(`${spelled}/`)) ? null : spelled
+    return leaving.has(spelled) ? null : spelled
+  }
   for (let parent = posix.dirname(path); parent !== '.' && parent !== '/'; parent = posix.dirname(parent)) {
     const kind = await kindAt(join(checkout, parent))
-    if (kind !== 'absent') return kind !== 'folder' && !leaving.has(parent)
+    if (kind === 'folder') return null
+    if (kind !== 'absent') {
+      const spelled = await spelledOnDisk(checkout, parent)
+      return leaving.has(spelled) ? null : spelled
+    }
   }
-  return false
+  return null
 }
 
 async function overlapping(checkout: string, changes: readonly TreeChange[]): Promise<string[]> {
@@ -161,7 +186,9 @@ async function overlapping(checkout: string, changes: readonly TreeChange[]): Pr
   }
   const leaving = new Set(changes.filter(change => change.status === 'D').map(change => change.path))
   for (const change of changes) {
-    if (change.status === 'A' && !overlap.has(change.path) && (await standsInTheWay(checkout, change.path, leaving))) overlap.add(change.path)
+    if (change.status !== 'A' || overlap.has(change.path)) continue
+    const standing = await standingIn(checkout, change.path, leaving)
+    if (standing !== null) overlap.add(standing)
   }
   return [...overlap].sort()
 }
