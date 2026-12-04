@@ -167,7 +167,9 @@ export function compatModelRefusal(model: string): string | undefined {
   const resolved = compatModelEndpoint(model)
   if (!resolved) {
     const inner = model.trim().toLowerCase().startsWith(COMPAT_MODEL_PREFIX) ? model.trim().slice(COMPAT_MODEL_PREFIX.length) : ''
-    const host = keyHostById(inner.slice(0, Math.max(0, inner.indexOf('/'))))
+    const slash = inner.indexOf('/')
+    const host = slash >= 1 && slash < inner.length - 1 ? keyHostById(inner.slice(0, slash)) : undefined
+    if (host?.addressIsYours) return `Model '${model}' needs ${host.label} set up: /logins compat/${host.id} stores its key, or name its address in settings (compatProvider.${host.id}.baseUrl).`
     if (host) return `Model '${model}' needs a key for ${host.label}: /logins compat/${host.id} stores one, or export ${host.keyEnv[0]}.`
     return `Model '${model}' has no configured endpoint in compatProvider; mercury://models lists the available endpoint models.`
   }
