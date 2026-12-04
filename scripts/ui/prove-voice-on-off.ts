@@ -135,7 +135,6 @@ try {
   const junk = join(scratch, 'not-a-native-library')
   writeFileSync(junk, 'not a native library')
   process.env[loader.NATIVE_PACK_DIR_FLAG] = nativePackOfOneFile(junk, ['whisper'], join(scratch, 'cannot-load'))
-  loader.resetNativeForTest()
   assert.match(await command('on'), /failed to load|could not load/)
   assert.equal(session.voiceInputEnabled(), false)
   const unavailable = session.describeVoiceReadiness()
@@ -143,7 +142,6 @@ try {
   assert.equal(unavailable.ready, false)
   assert.equal(requests.length, callsBeforeAbsent)
   delete process.env[loader.NATIVE_PACK_DIR_FLAG]
-  loader.resetNativeForTest()
   transcribe.unloadLocalModels()
   rmSync(models.whisperModelsDir(), { recursive: true, force: true })
   let releaseDownload!: () => void

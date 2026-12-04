@@ -23,7 +23,7 @@ import {
   TERMINAL_HANDBACK_FLAG,
   type TtyAddon,
 } from '../../src/platform/shell/terminalHandback.ts'
-import { loadNativePack, nativeExportsEverywhere, NATIVE_PACK_DIR_FLAG, resetNativeForTest } from '../../src/platform/native/loader.ts'
+import { loadNativePack, nativeExportsEverywhere, NATIVE_PACK_DIR_FLAG } from '../../src/platform/native/loader.ts'
 import { FLAG_REGISTRY } from '../../src/platform/substrate/flagRegistry.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
@@ -167,7 +167,6 @@ section('U · the owner: compare, reclaim once, never throw; the descriptor; the
   check('the loader requires the tty surface as part of the ONE export list', (['ttyForegroundGroup', 'ownProcessGroup', 'reclaimTerminal'] as const).every(fn => nativeExportsEverywhere('tty').includes(fn)), 'export the missing tty function from native/crates/napi/src/tty.rs on every system, so nativeExportsEverywhere in src/platform/native/loader.ts asks for it')
 }
 
-resetNativeForTest()
 delete process.env[NATIVE_PACK_DIR_FLAG]
 const packLoad = loadNativePack('tty')
 const packPresent = packLoad.state === 'ok'
@@ -213,19 +212,16 @@ section('D · /health: the Terminal profile row carries the hand-back fact')
     return { status: 'absent', evidence: '', detail: '' }
   }
   if (packPresent) {
-    resetNativeForTest()
     delete process.env[NATIVE_PACK_DIR_FLAG]
     const r = await row()
     check('with the pack: the detail says native reclaim available', r.detail.includes('Terminal hand-back: native reclaim available'), `${r.detail.split('\n').slice(-2).join(' | ')} · ${HEALTH_FIX}`)
     if (process.stdout.isTTY) check('…and the evidence line says hand-back: native', r.evidence.includes('hand-back: native'), `${r.evidence} · ${HEALTH_FIX}`)
   }
   process.env[NATIVE_PACK_DIR_FLAG] = EMPTY_PACK
-  resetNativeForTest()
   const r = await row()
   check('with the pack absent: the detail says pack absent ⇒ stop + fg', r.detail.includes('Terminal hand-back: pack absent ⇒ stop + fg'), `${r.detail.split('\n').slice(-2).join(' | ')} · ${HEALTH_FIX}`)
   if (process.stdout.isTTY) check('…and the evidence line says hand-back: stop + fg', r.evidence.includes('hand-back: stop + fg'), `${r.evidence} · ${HEALTH_FIX}`)
   delete process.env[NATIVE_PACK_DIR_FLAG]
-  resetNativeForTest()
 }
 
 const base = scenario('boot-face', 120, 40) as { argv: string[]; cwd: string }
