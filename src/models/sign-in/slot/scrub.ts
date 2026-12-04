@@ -3,13 +3,13 @@ import type { Login } from './signIn.js'
 
 const SHORTEST_SECRET = 4
 
-export interface Scrubber {
+interface Scrubber {
   hold(value: string | undefined): void
   holdLogin(login: Login): void
   clean(words: string): string
 }
 
-export function loginSecrets(login: Login): string[] {
+function loginSecrets(login: Login): string[] {
   return [login.accessToken, login.refreshToken ?? '', ...Object.values(login.secrets ?? {})].filter(value => value.length >= SHORTEST_SECRET)
 }
 

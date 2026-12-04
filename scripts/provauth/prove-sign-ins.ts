@@ -179,17 +179,18 @@ console.log('0 · nothing changes for a user who signs in to nothing')
 
 console.log('\n1 · every folder has its line in all.ts and its stand-in, and every line its folder')
 const folders = readdirSync(slotDir, { withFileTypes: true }).filter(entry => entry.isDirectory() && existsSync(join(slotDir, entry.name, 'signIn.ts'))).map(entry => entry.name).sort()
-const standInFiles = readdirSync(`${root}/scripts/provauth/sign-ins`).filter(name => name.endsWith('.ts')).map(name => name.slice(0, -3)).sort()
+const STAND_INS = 'scripts/provauth/fixtures/sign-ins'
+const standInFiles = readdirSync(`${root}/${STAND_INS}`).filter(name => name.endsWith('.ts')).map(name => name.slice(0, -3)).sort()
 for (const id of folders) check(`${id}/signIn.ts is exported from all.ts as ${camel(id)}`, all[camel(id)]?.id === id, `add this line to ${AT}/all.ts: export { signIn as ${camel(id)} } from './${id}/signIn.js' (and the module's id must be '${id}')`)
 for (const [name, signIn] of Object.entries(all)) check(`all.ts export ${name} has its folder ${signIn.id}/`, folders.includes(signIn.id) && camel(signIn.id) === name, `${AT}/${signIn.id}/signIn.ts must exist and the export must be named ${camel(signIn.id)}`)
 const standInOf = new Map<string, StandIn>()
 for (const id of ids) {
-  const file = `scripts/provauth/sign-ins/${id}.ts`
+  const file = `${STAND_INS}/${id}.ts`
   const standIn: StandIn | undefined = standInFiles.includes(id) ? (await import(`${root}/${file}`)).standIn : undefined
-  check(`${id} has its stand-in ${file}`, standIn?.id === id, `write ${file} exporting standIn: StandIn with id '${id}': the provider's routes by host and path, what a person types, the secrets it mints (scripts/provauth/sign-ins/kilo.ts is the worked one)`)
+  check(`${id} has its stand-in ${file}`, standIn?.id === id, `write ${file} exporting standIn: StandIn with id '${id}': the provider's routes by host and path, what a person types, the secrets it mints (${STAND_INS}/kilo.ts is the worked one)`)
   if (standIn?.id === id) standInOf.set(id, standIn)
 }
-for (const id of standInFiles) check(`stand-in ${id}.ts has its sign-in`, ids.includes(id), `scripts/provauth/sign-ins/${id}.ts stands in for no sign-in of all.ts: remove it or add the sign-in`)
+for (const id of standInFiles) check(`stand-in ${id}.ts has its sign-in`, ids.includes(id), `${STAND_INS}/${id}.ts stands in for no sign-in of all.ts: remove it or add the sign-in`)
 
 console.log('\n2 · every sign-in has the shape the slot reads')
 const firstClassEnv = new Set<string>(Object.values(PROVIDER_CREDENTIAL_ENV_VARS as Record<string, readonly string[]>).flat())
@@ -656,7 +657,7 @@ for (const signIn of shaped) {
   }
   try {
     const outcome = await signInNow()
-    check(`${id}: the sign-in settles through the run the screens use`, outcome.ok, `${outcome.words} — ${at} start(), against scripts/provauth/sign-ins/${id}.ts`)
+    check(`${id}: the sign-in settles through the run the screens use`, outcome.ok, `${outcome.words} — ${at} start(), against ${STAND_INS}/${id}.ts`)
     if (!outcome.ok) continue
     if (signIn.wire === undefined) {
       check(`${id}: a sign-in that goes into a family keeps no file of its own`, !existsSync(storeFile(id)))

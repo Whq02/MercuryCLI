@@ -1,4 +1,4 @@
-import type { StandIn } from '../lib/signInStandIn.ts'
+import type { StandIn } from '../../lib/signInStandIn.ts'
 
 let code: string | undefined
 let token: string | undefined

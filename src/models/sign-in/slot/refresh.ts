@@ -11,7 +11,7 @@ const EXCHANGE_DEADLINE_MS = 15_000
 
 type Pair = Login & { refreshToken: string }
 
-export type FreshSignIn = { login: Login; source: 'stored' | 'env'; trouble?: string } | { refusal: string }
+type FreshSignIn = { login: Login; source: 'stored' | 'env'; trouble?: string } | { refusal: string }
 
 export function signInDoor(id: string): string {
   return `/logins compat/${id}`

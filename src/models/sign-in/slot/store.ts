@@ -14,15 +14,15 @@ import type { Login, SignIn, SignInEnv } from './signIn.js'
 const WHO_CEILING = 256
 const CONTROL_CHARACTER = /[\x00-\x1f\x7f]/
 
-export interface StoredSignIn {
+interface StoredSignIn {
   login: Login
   borrowed: boolean
   since: number
 }
 
-export type StoredStanding = ({ state: 'signed-in' | 'ended'; source: 'stored' } & StoredSignIn) | { state: 'absent' }
+type StoredStanding = ({ state: 'signed-in' | 'ended'; source: 'stored' } & StoredSignIn) | { state: 'absent' }
 
-export type StandingSignIn = StoredStanding | { state: 'signed-in'; source: 'env'; login: Login; envName: string; borrowed: false }
+type StandingSignIn = StoredStanding | { state: 'signed-in'; source: 'env'; login: Login; envName: string; borrowed: false }
 
 export function signInStorePath(id: string): string {
   return join(getAuthConfigHomeDir(), signInStoreName(id))

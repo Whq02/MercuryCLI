@@ -11,9 +11,9 @@ import { scrubber } from './scrub.js'
 import type { Login, SignIn, SignInDialect, SignInModel, SignInWire } from './signIn.js'
 import { standingSignIn } from './store.js'
 
-export type Wired = SignIn & { wire: NonNullable<SignIn['wire']> }
+type Wired = SignIn & { wire: NonNullable<SignIn['wire']> }
 
-export interface SignInTurn {
+interface SignInTurn {
   dialect: SignInDialect
   remedy: string
   baseUrl(): string

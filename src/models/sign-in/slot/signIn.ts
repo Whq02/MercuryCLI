@@ -23,7 +23,7 @@ export interface SignInField {
   choices?: readonly { value: string; label: string }[]
 }
 
-export interface SignInPage {
+interface SignInPage {
   url: string
   code?: string
 }

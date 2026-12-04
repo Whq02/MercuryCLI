@@ -7,7 +7,7 @@ export interface Renewal {
   io: SignInIo
 }
 
-export type Answer = { status: number; body: Record<string, unknown> }
+type Answer = { status: number; body: Record<string, unknown> }
 
 export function positive(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0

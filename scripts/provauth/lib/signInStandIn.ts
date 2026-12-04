@@ -7,14 +7,14 @@ export interface Seen {
   body: string
 }
 
-export interface StandInState {
+interface StandInState {
   approved: boolean
   ended: boolean
   shortLived: boolean
   rejected: Set<string>
 }
 
-export interface StandInTools {
+interface StandInTools {
   mint(kind: string): string
   bearer(seen: Seen): string | undefined
   chat(seen: Seen): Promise<Response>
@@ -28,7 +28,7 @@ export interface StandIn {
   answer(seen: Seen, state: StandInState, tools: StandInTools): Response | undefined | Promise<Response | undefined>
 }
 
-export interface StandInServer {
+interface StandInServer {
   origin: string
   log: Seen[]
   secrets: Set<string>

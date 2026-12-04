@@ -9,7 +9,7 @@ import { scrubber } from './scrub.js'
 import { SignInStopped, type SignIn, type SignInUi } from './signIn.js'
 import { loginOf, writeSignIn } from './store.js'
 
-export type SignInOutcome = { ok: true; words: string } | { ok: false; stopped: boolean; words: string }
+type SignInOutcome = { ok: true; words: string } | { ok: false; stopped: boolean; words: string }
 
 function ownEndpointRefusal(signIn: SignIn): string | undefined {
   if (signIn.into !== undefined) return undefined
