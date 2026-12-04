@@ -275,10 +275,13 @@ headless run in a folder never trusted leaves it to the next fold or trusted
 start there. It clears the stale lock, keeps the lane's work, and queues a
 notice naming each lane and where it landed or why it did not. A queue row that
 names a worktree, file, commit or branch that is not the repository's own is
-set aside, and nothing it names is touched. The fold's own checkouts and merges
-run no git hooks. A write a shell program computes while it runs is not
-stopped by a lease; an isolated worktree and the fold's out-of-lease refusal
-cover it.
+set aside, and nothing it names is touched. A row whose lane worktree has since
+been removed is still settled: the target checkout is put back and its index
+lock released, and nothing is done where the worktree was. If the fold had
+captured nothing of that lane, the notice says its worktree is gone and nothing
+of the lane was captured. The fold's own checkouts and merges run no git hooks.
+A write a shell program computes while it runs is not stopped by a lease; an
+isolated worktree and the fold's out-of-lease refusal cover it.
 
 Limits of the fold queue:
 

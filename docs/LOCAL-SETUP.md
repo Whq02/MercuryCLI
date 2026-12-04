@@ -31,9 +31,11 @@ The Bank uses the configured folder or an existing model-bank folder; otherwise
 it creates `~/mercury-model-bank` after you accept the pull.
 
 Downloads use the Bank's Hugging Face downloader, pinned to the repository
-revision and selected files. The downloader starts in Mercury's own folder
-`~/.local/share/mercury-host` with Python's isolated mode, so no file in your
-project folder is taken for one of Python's own modules. Interrupted downloads
+revision and selected files. The downloader uses the Python your project
+folder picks, as a version manager such as pyenv or asdf reads it there, and
+builds its environment from Mercury's own folder `~/.local/share/mercury-host`
+with that Python in its isolated mode, so no file in your project folder is
+taken for one of Python's own modules. Interrupted downloads
 remain in the Bank and resume on the next pull. File sizes and hashes must
 match the repository manifest before the model starts. Gated repositories use
 your Hugging Face sign-in from `/logins huggingface`; accept the repository's
