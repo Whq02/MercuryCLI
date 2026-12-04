@@ -34,13 +34,13 @@ export function voiceCargoTriple(packPlatform: string): string | null {
   }
 }
 
-export interface VoicePackCrate {
+interface VoicePackCrate {
   name: string
   version: string
   license: string
 }
 
-export interface VoicePackManifest {
+interface VoicePackManifest {
   name: typeof VOICE_PACK_NAME
   version: string
   platform: string
@@ -70,7 +70,9 @@ function walkDigests(dir: string, base: string, skip: (rel: string) => boolean):
 }
 
 export function voiceSourceTreeDigest(nativeDir: string): string {
-  const lines = walkDigests(nativeDir, nativeDir, rel => rel === 'target' || rel.startsWith('target/') || rel === '.gitignore')
+  const workspace = path.dirname(nativeDir)
+  const shared = ['Cargo.toml', 'Cargo.lock'].filter(name => existsSync(path.join(workspace, name))).map(name => `../${name} ${createHash('sha256').update(readFileSync(path.join(workspace, name))).digest('hex')}`)
+  const lines = [...shared, ...walkDigests(nativeDir, nativeDir, rel => rel === 'target' || rel.startsWith('target/') || rel === '.gitignore')]
   return createHash('sha256').update(lines.join('\n')).digest('hex')
 }
 
@@ -262,7 +264,7 @@ export function loadVoiceAddon(): VoiceAddonLoad {
     const raw = req(target) as Partial<VoiceAddon>
     for (const fn of VOICE_ADDON_EXPORTS) {
       if (typeof raw[fn] !== 'function') {
-        loaded = { state: 'unavailable', note: `the voice addon at ${resolution.addonPath} exports no ${fn}() — rebuild it: bun run scripts/vendor/build-voice.ts` }
+        loaded = { state: 'unavailable', note: `the voice addon at ${resolution.addonPath} exports no ${fn}() — rebuild it: bun run scripts/vendor/build-native.ts --pack voice` }
         return loaded
       }
     }
@@ -270,7 +272,7 @@ export function loadVoiceAddon(): VoiceAddonLoad {
   } catch (error) {
     loaded = {
       state: 'unavailable',
-      note: `the voice addon at ${resolution.addonPath} failed to load: ${error instanceof Error ? error.message : String(error)} — rebuild it: bun run scripts/vendor/build-voice.ts`,
+      note: `the voice addon at ${resolution.addonPath} failed to load: ${error instanceof Error ? error.message : String(error)} — rebuild it: bun run scripts/vendor/build-native.ts --pack voice`,
     }
   }
   return loaded

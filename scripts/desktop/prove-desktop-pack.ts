@@ -21,8 +21,8 @@ const check = (label: string, cond: boolean, detail = ''): void => {
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ' — ' + detail.slice(0, 400) : ''}`)
   if (!cond) failures++
 }
-const BUILD_HINT = 'fix scripts/vendor/build-desktop.ts, or run bun run scripts/vendor/build-desktop.ts and read its output'
-const PACK_HINT = 'fix src/integrations/desktop/pack.ts or rebuild the pack with scripts/vendor/build-desktop.ts'
+const BUILD_HINT = 'fix scripts/vendor/build-native.ts, or run bun run scripts/vendor/build-native.ts --pack desktop and read its output'
+const PACK_HINT = 'fix src/integrations/desktop/pack.ts or rebuild the pack with scripts/vendor/build-native.ts --pack desktop'
 const SOURCE_HINT = 'fix the Rust sources under native/desktop/src (export list: DESKTOP_ADDON_EXPORTS in src/integrations/desktop/pack.ts)'
 const DRIVER_HINT = 'fix src/integrations/desktop/nativeDriver.ts or the addon under native/desktop/src'
 const HEALTH_HINT = 'fix describeDesktopDriver in src/integrations/desktop/nativeDriver.ts or the iface-computer-use row in src/platform/health/sections/interface.ts'
@@ -61,8 +61,8 @@ async function healthRow(): Promise<{ evidence: string; status: string; section:
 
 console.log('\n[1] the vendor build')
 const setupChain = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts.setup
-check('the build is chained into `bun run setup`', setupChain.includes('bun run scripts/vendor/build-desktop.ts'), 'add bun run scripts/vendor/build-desktop.ts to the setup script in package.json')
-const build = spawnSync(BUN, ['run', 'scripts/vendor/build-desktop.ts'], { cwd: ROOT, encoding: 'utf8', env: process.env, timeout: 540_000, maxBuffer: 64 * 1024 * 1024 })
+check('the build is chained into `bun run setup`', setupChain.includes('bun run scripts/vendor/build-native.ts'), 'add bun run scripts/vendor/build-native.ts to the setup script in package.json')
+const build = spawnSync(BUN, ['run', 'scripts/vendor/build-native.ts', '--pack', 'desktop'], { cwd: ROOT, encoding: 'utf8', env: process.env, timeout: 540_000, maxBuffer: 64 * 1024 * 1024 })
 const buildOut = `${build.stdout ?? ''}\n${build.stderr ?? ''}`
 
 if (!hasCargo) {
@@ -81,7 +81,7 @@ if (build.status !== 0) {
 check('the vendor build ends green (a valid pack is installed or already valid)', /DONE|already valid/.test(buildOut), `${BUILD_HINT}; ${buildOut.slice(-250)}`)
 
 console.log('\n[2] the pack on disk')
-const checkRun = spawnSync(BUN, ['run', 'scripts/vendor/build-desktop.ts', '--check'], { cwd: ROOT, encoding: 'utf8', env: process.env, timeout: 120_000 })
+const checkRun = spawnSync(BUN, ['run', 'scripts/vendor/build-native.ts', '--pack', 'desktop', '--check'], { cwd: ROOT, encoding: 'utf8', env: process.env, timeout: 120_000 })
 check('--check certifies the pack without cargo (exit 0, OK)', checkRun.status === 0 && /--check: OK/.test(checkRun.stdout ?? ''), `${BUILD_HINT} (the --check mode); ${checkRun.status}: ${(checkRun.stdout ?? '') + (checkRun.stderr ?? '')}`.slice(0, 380))
 const manifest = pack.readDesktopPackManifest(PACK_DIR)
 check('the manifest is whole: name · version · platform · addon · crates', manifest !== null && manifest.name === pack.DESKTOP_PACK_NAME && manifest.platform === PLATFORM && manifest.addon === pack.DESKTOP_ADDON_FILE && manifest.crates.length > 0, `${PACK_HINT} (readDesktopPackManifest); ${JSON.stringify(manifest)}`)

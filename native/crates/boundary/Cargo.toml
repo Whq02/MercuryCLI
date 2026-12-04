@@ -1,0 +1,11 @@
+[package]
+name = "mercury_boundary"
+version = "0.1.0"
+edition.workspace = true
+description = "The boundary between Mercury's native code and Node: a panic becomes that call's error, with the place it was raised"
+publish.workspace = true
+
+[dependencies]
+napi.workspace = true
+napi-derive.workspace = true
+mercury_boundary_macros.workspace = true

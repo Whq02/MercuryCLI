@@ -2,6 +2,7 @@
 # gate-class: cpu
 # gate-env: MERCURY_SMOKE_LIVE
 # gate-watch: bun.lock
+# gate-watch: native/crates/**
 # gate-watch: scripts/vendor/**
 # gate-watch: src/boot/entrypoints/*
 # gate-watch: src/platform/network/*

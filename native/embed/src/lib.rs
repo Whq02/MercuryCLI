@@ -9,7 +9,7 @@ use napi_derive::napi;
 
 #[cfg(target_os = "macos")]
 #[link(name = "Accelerate", kind = "framework")]
-extern "C" {
+unsafe extern "C" {
     fn cblas_sgemm(
         order: i32,
         trans_a: i32,
@@ -186,7 +186,7 @@ fn tile_neon(k: usize, a: &[&[f32]; 4], b: &[&[f32]; TILE_COLS]) -> [[f32; TILE_
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
-unsafe fn tile_avx2(k: usize, a: &[&[f32]; 2], b: &[&[f32]; TILE_COLS]) -> [[f32; TILE_COLS]; 2] {
+unsafe fn tile_avx2(k: usize, a: &[&[f32]; 2], b: &[&[f32]; TILE_COLS]) -> [[f32; TILE_COLS]; 2] { unsafe {
     use std::arch::x86_64::*;
     let full = k - k % LANES;
     let mut out = [[0.0f32; TILE_COLS]; 2];
@@ -217,7 +217,7 @@ unsafe fn tile_avx2(k: usize, a: &[&[f32]; 2], b: &[&[f32]; TILE_COLS]) -> [[f32
         }
     }
     out
-}
+}}
 
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 #[inline(always)]

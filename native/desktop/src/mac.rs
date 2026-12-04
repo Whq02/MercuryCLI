@@ -19,10 +19,10 @@ type CGDisplayModeRef = *mut c_void;
 type CGDirectDisplayID = u32;
 
 #[link(name = "AppKit", kind = "framework")]
-extern "C" {}
+unsafe extern "C" {}
 
 #[link(name = "CoreFoundation", kind = "framework")]
-extern "C" {
+unsafe extern "C" {
     fn CFRelease(cf: CFTypeRef);
     fn CFEqual(a: CFTypeRef, b: CFTypeRef) -> u8;
     fn CFArrayGetCount(array: CFTypeRef) -> isize;
@@ -53,7 +53,7 @@ extern "C" {
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
-extern "C" {
+unsafe extern "C" {
     fn CGGetActiveDisplayList(max: u32, displays: *mut CGDirectDisplayID, count: *mut u32) -> i32;
     fn CGMainDisplayID() -> CGDirectDisplayID;
     fn CGDisplayBounds(display: CGDirectDisplayID) -> CGRect;
@@ -91,7 +91,7 @@ extern "C" {
 }
 
 #[link(name = "ApplicationServices", kind = "framework")]
-extern "C" {
+unsafe extern "C" {
     fn AXIsProcessTrustedWithOptions(options: CFTypeRef) -> u8;
     fn AXIsProcessTrusted() -> bool;
     fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
@@ -177,12 +177,12 @@ fn point(x: f64, y: f64) -> CGPoint {
     CGPoint { x, y }
 }
 
-unsafe fn cf_string(text: &str) -> CFTypeRef {
+unsafe fn cf_string(text: &str) -> CFTypeRef { unsafe {
     let c = CString::new(text).unwrap_or_default();
     CFStringCreateWithCString(ptr::null(), c.as_ptr(), STRING_ENCODING_UTF8)
-}
+}}
 
-unsafe fn cf_number_i64(value: CFTypeRef) -> Option<i64> {
+unsafe fn cf_number_i64(value: CFTypeRef) -> Option<i64> { unsafe {
     if value.is_null() {
         return None;
     }
@@ -192,9 +192,9 @@ unsafe fn cf_number_i64(value: CFTypeRef) -> Option<i64> {
     } else {
         None
     }
-}
+}}
 
-unsafe fn prompt_options() -> CFTypeRef {
+unsafe fn prompt_options() -> CFTypeRef { unsafe {
     let keys: [CFTypeRef; 1] = [kAXTrustedCheckOptionPrompt];
     let values: [CFTypeRef; 1] = [kCFBooleanTrue];
     CFDictionaryCreate(
@@ -205,7 +205,7 @@ unsafe fn prompt_options() -> CFTypeRef {
         ptr::addr_of!(kCFTypeDictionaryKeyCallBacks) as *const c_void,
         ptr::addr_of!(kCFTypeDictionaryValueCallBacks) as *const c_void,
     )
-}
+}}
 
 pub fn permissions(request: bool) -> PermissionsAnswer {
     unsafe {
@@ -244,7 +244,7 @@ pub fn permissions(request: bool) -> PermissionsAnswer {
     }
 }
 
-unsafe fn display_pixels_wide(id: CGDirectDisplayID) -> usize {
+unsafe fn display_pixels_wide(id: CGDirectDisplayID) -> usize { unsafe {
     let mode = CGDisplayCopyDisplayMode(id);
     if mode.is_null() {
         return CGDisplayPixelsWide(id);
@@ -256,7 +256,7 @@ unsafe fn display_pixels_wide(id: CGDirectDisplayID) -> usize {
     } else {
         wide
     }
-}
+}}
 
 pub fn displays() -> Result<Vec<DisplayRecord>, String> {
     unsafe {
@@ -291,7 +291,7 @@ pub fn displays() -> Result<Vec<DisplayRecord>, String> {
     }
 }
 
-unsafe fn image_rgba(image: CGImageRef) -> Result<(u32, u32, Vec<u8>), String> {
+unsafe fn image_rgba(image: CGImageRef) -> Result<(u32, u32, Vec<u8>), String> { unsafe {
     let width = CGImageGetWidth(image);
     let height = CGImageGetHeight(image);
     let bytes_per_row = CGImageGetBytesPerRow(image);
@@ -342,7 +342,7 @@ unsafe fn image_rgba(image: CGImageRef) -> Result<(u32, u32, Vec<u8>), String> {
     }
     CFRelease(data);
     Ok((width as u32, height as u32, rgba))
-}
+}}
 
 pub fn capture(display: &DisplayRecord) -> Result<(u32, u32, Vec<u8>), String> {
     let id: u32 = display.id.parse().map_err(|_| format!("no display {}", display.index))?;
@@ -386,7 +386,7 @@ unsafe fn bundle_path(app: &AnyObject) -> Option<String> {
     path.map(|s| s.to_string())
 }
 
-unsafe fn window_facts(pid: i32, wanted: Option<u32>, exact: Option<&BoundsRecord>) -> (Option<String>, Option<BoundsRecord>) {
+unsafe fn window_facts(pid: i32, wanted: Option<u32>, exact: Option<&BoundsRecord>) -> (Option<String>, Option<BoundsRecord>) { unsafe {
     let options = if wanted.is_some() { WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS } else { WINDOW_LIST_OPTION_ON_SCREEN_ONLY | WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS };
     let list = CGWindowListCopyWindowInfo(options, NULL_WINDOW_ID);
     if list.is_null() {
@@ -438,9 +438,9 @@ unsafe fn window_facts(pid: i32, wanted: Option<u32>, exact: Option<&BoundsRecor
     }
     CFRelease(list);
     found
-}
+}}
 
-unsafe fn terminal_window_id(identity: &str, tty: &str, front: Option<u32>) -> Option<u32> {
+unsafe fn terminal_window_id(identity: &str, tty: &str, front: Option<u32>) -> Option<u32> { unsafe {
     if identity != "com.apple.Terminal" && identity != "com.googlecode.iterm2" {
         return None;
     }
@@ -468,25 +468,25 @@ unsafe fn terminal_window_id(identity: &str, tty: &str, front: Option<u32>) -> O
     }
     let value: Option<Retained<NSString>> = msg_send![&*result, stringValue];
     value?.to_string().parse::<u32>().ok().filter(|n| *n != 0)
-}
+}}
 
-unsafe fn ax_attribute(element: CFTypeRef, name: &str) -> CFTypeRef {
+unsafe fn ax_attribute(element: CFTypeRef, name: &str) -> CFTypeRef { unsafe {
     let key = cf_string(name);
     let mut value: CFTypeRef = ptr::null();
     let status = AXUIElementCopyAttributeValue(element, key, &mut value);
     CFRelease(key);
     if status == 0 { value } else { ptr::null() }
-}
+}}
 
-unsafe fn ax_window_number(window: CFTypeRef) -> Option<u32> {
+unsafe fn ax_window_number(window: CFTypeRef) -> Option<u32> { unsafe {
     let symbol = libc::dlsym(libc::RTLD_DEFAULT, c"_AXUIElementGetWindow".as_ptr());
     if symbol.is_null() { return None; }
     let get_window: unsafe extern "C" fn(CFTypeRef, *mut u32) -> i32 = std::mem::transmute(symbol);
     let mut number = 0u32;
     if get_window(window, &mut number) == 0 && number != 0 { Some(number) } else { None }
-}
+}}
 
-unsafe fn focused_window_facts(pid: i32) -> (Option<String>, Option<BoundsRecord>, Option<String>) {
+unsafe fn focused_window_facts(pid: i32) -> (Option<String>, Option<BoundsRecord>, Option<String>) { unsafe {
     if !AXIsProcessTrusted() { return (None, None, None); }
     let app = AXUIElementCreateApplication(pid);
     if app.is_null() { return (None, None, None); }
@@ -516,7 +516,7 @@ unsafe fn focused_window_facts(pid: i32) -> (Option<String>, Option<BoundsRecord
         if private.0.is_some() { return (private.0, private.1, title); }
     }
     (public.0, public.1, title)
-}
+}}
 
 pub fn frontmost_application() -> ApplicationAnswer {
     autoreleasepool(|_| unsafe {
@@ -543,7 +543,7 @@ pub fn frontmost_application() -> ApplicationAnswer {
     })
 }
 
-unsafe fn ax_text(value: CFTypeRef) -> Option<String> {
+unsafe fn ax_text(value: CFTypeRef) -> Option<String> { unsafe {
     if value.is_null() {
         return None;
     }
@@ -563,18 +563,18 @@ unsafe fn ax_text(value: CFTypeRef) -> Option<String> {
         return Some(if CFBooleanGetValue(value) != 0 { "true".to_string() } else { "false".to_string() });
     }
     None
-}
+}}
 
-unsafe fn ax_string(element: CFTypeRef, name: &str) -> Option<String> {
+unsafe fn ax_string(element: CFTypeRef, name: &str) -> Option<String> { unsafe {
     let value = ax_attribute(element, name);
     let text = ax_text(value);
     if !value.is_null() {
         CFRelease(value);
     }
     text
-}
+}}
 
-unsafe fn ax_frame(element: CFTypeRef) -> Option<BoundsRecord> {
+unsafe fn ax_frame(element: CFTypeRef) -> Option<BoundsRecord> { unsafe {
     let position = ax_attribute(element, "AXPosition");
     let size = ax_attribute(element, "AXSize");
     let mut p = point(0.0, 0.0);
@@ -590,9 +590,9 @@ unsafe fn ax_frame(element: CFTypeRef) -> Option<BoundsRecord> {
         }
     }
     frame
-}
+}}
 
-unsafe fn ax_children_read(element: CFTypeRef) -> (Vec<CFTypeRef>, bool) {
+unsafe fn ax_children_read(element: CFTypeRef) -> (Vec<CFTypeRef>, bool) { unsafe {
     let key = cf_string("AXChildren");
     let mut children: CFTypeRef = ptr::null();
     let status = AXUIElementCopyAttributeValue(element, key, &mut children);
@@ -612,21 +612,21 @@ unsafe fn ax_children_read(element: CFTypeRef) -> (Vec<CFTypeRef>, bool) {
     }
     CFRelease(children);
     (list, false)
-}
+}}
 
-unsafe fn ax_children(element: CFTypeRef) -> Vec<CFTypeRef> {
+unsafe fn ax_children(element: CFTypeRef) -> Vec<CFTypeRef> { unsafe {
     ax_children_read(element).0
-}
+}}
 
-unsafe fn ax_children_stand(element: CFTypeRef) -> bool {
+unsafe fn ax_children_stand(element: CFTypeRef) -> bool { unsafe {
     let key = cf_string("AXChildren");
     let mut count: isize = 0;
     let status = AXUIElementGetAttributeValueCount(element, key, &mut count);
     CFRelease(key);
     if status == 0 { count > 0 } else { ax_children_unanswered(status) }
-}
+}}
 
-unsafe fn tree_element(element: CFTypeRef, depth: u32, focused: CFTypeRef) -> TreeElement {
+unsafe fn tree_element(element: CFTypeRef, depth: u32, focused: CFTypeRef) -> TreeElement { unsafe {
     let mut role = ax_string(element, "AXRole").unwrap_or_else(|| "AXUnknown".to_string());
     if let Some(subrole) = ax_string(element, "AXSubrole") {
         role = format!("{role} ({subrole})");
@@ -634,7 +634,7 @@ unsafe fn tree_element(element: CFTypeRef, depth: u32, focused: CFTypeRef) -> Tr
     let title = ax_string(element, "AXTitle").or_else(|| ax_string(element, "AXDescription")).map(|text| clipped(text, TREE_VALUE_CHARS));
     let value = ax_string(element, "AXValue").map(|text| clipped(text, TREE_VALUE_CHARS));
     TreeElement { depth, role, title, value, frame: ax_frame(element), focused: if focused.is_null() { None } else { Some(CFEqual(element, focused) != 0) }, nth: None, offscreen: None }
-}
+}}
 
 pub fn focused_text(pid: i32) -> Result<Option<FocusedText>, String> {
     autoreleasepool(|_| unsafe {
@@ -904,15 +904,15 @@ pub fn cursor() -> Result<(f64, f64), String> {
     }
 }
 
-unsafe fn source() -> Result<CGEventSourceRef, String> {
+unsafe fn source() -> Result<CGEventSourceRef, String> { unsafe {
     let source = CGEventSourceCreate(EVENT_SOURCE_HID_SYSTEM_STATE);
     if source.is_null() {
         return Err("no event source".to_string());
     }
     Ok(source)
-}
+}}
 
-unsafe fn post(event: CGEventRef) -> Result<(), String> {
+unsafe fn post(event: CGEventRef) -> Result<(), String> { unsafe {
     if event.is_null() {
         return Err("the event could not be created".to_string());
     }
@@ -922,7 +922,7 @@ unsafe fn post(event: CGEventRef) -> Result<(), String> {
     type_char_tests::record(event);
     CFRelease(event);
     Ok(())
-}
+}}
 
 fn button_number(button: Button) -> u32 {
     match button {
@@ -1137,7 +1137,7 @@ pub fn key(key: KeyName, down: bool, shifted: bool, active: &[Modifier]) -> Resu
     }
 }
 
-unsafe fn tap_code(source: CGEventSourceRef, code: u16) -> Result<(), String> {
+unsafe fn tap_code(source: CGEventSourceRef, code: u16) -> Result<(), String> { unsafe {
     for down in [true, false] {
         let event = CGEventCreateKeyboardEvent(source, code, down);
         if !event.is_null() {
@@ -1146,7 +1146,7 @@ unsafe fn tap_code(source: CGEventSourceRef, code: u16) -> Result<(), String> {
         post(event)?;
     }
     Ok(())
-}
+}}
 
 pub fn type_char(c: char) -> Result<(), String> {
     unsafe {
@@ -1235,7 +1235,7 @@ fn matching_element(candidate: &TreeElement, wanted: &TreeElement) -> bool {
     }
 }
 
-unsafe fn unique_element(pid: i32, wanted: &TreeElement, started: std::time::Instant, budget: std::time::Duration) -> Result<(CFTypeRef, CFTypeRef), String> {
+unsafe fn unique_element(pid: i32, wanted: &TreeElement, started: std::time::Instant, budget: std::time::Duration) -> Result<(CFTypeRef, CFTypeRef), String> { unsafe {
     if !AXIsProcessTrusted() { return Err("Accessibility is not granted".to_string()); }
     let app = AXUIElementCreateApplication(pid);
     if app.is_null() { return Err("the application has no accessibility element".to_string()); }
@@ -1276,7 +1276,7 @@ unsafe fn unique_element(pid: i32, wanted: &TreeElement, started: std::time::Ins
     };
     for matched in matches { if matched != selected { CFRelease(matched); } }
     Ok((window, selected))
-}
+}}
 
 pub fn read_element(pid: i32, wanted: &TreeElement) -> Result<Option<crate::ElementText>, String> {
     autoreleasepool(|_| unsafe {
@@ -1326,7 +1326,7 @@ pub fn read_element(pid: i32, wanted: &TreeElement) -> Result<Option<crate::Elem
     })
 }
 
-unsafe fn ax_actions(element: CFTypeRef) -> Vec<String> {
+unsafe fn ax_actions(element: CFTypeRef) -> Vec<String> { unsafe {
     let mut names: CFTypeRef = ptr::null();
     let mut list: Vec<String> = Vec::new();
     if AXUIElementCopyActionNames(element, &mut names) != 0 || names.is_null() { return list; }
@@ -1337,9 +1337,9 @@ unsafe fn ax_actions(element: CFTypeRef) -> Vec<String> {
     }
     CFRelease(names);
     list
-}
+}}
 
-unsafe fn settled_frame(element: CFTypeRef, before: Option<BoundsRecord>) -> Option<BoundsRecord> {
+unsafe fn settled_frame(element: CFTypeRef, before: Option<BoundsRecord>) -> Option<BoundsRecord> { unsafe {
     let mut frame = before;
     let mut moved = false;
     for _ in 0..SCROLL_SETTLE_READS {
@@ -1351,9 +1351,9 @@ unsafe fn settled_frame(element: CFTypeRef, before: Option<BoundsRecord>) -> Opt
         moved |= changed;
     }
     frame
-}
+}}
 
-unsafe fn settled_value(element: CFTypeRef, text: &str) -> Option<String> {
+unsafe fn settled_value(element: CFTypeRef, text: &str) -> Option<String> { unsafe {
     let wanted = if text.is_empty() { None } else { Some(text.to_string()) };
     let mut value = ax_string(element, "AXValue");
     for _ in 0..SCROLL_SETTLE_READS {
@@ -1362,9 +1362,9 @@ unsafe fn settled_value(element: CFTypeRef, text: &str) -> Option<String> {
         value = ax_string(element, "AXValue");
     }
     value
-}
+}}
 
-unsafe fn frontmost_pid() -> Option<i32> {
+unsafe fn frontmost_pid() -> Option<i32> { unsafe {
     let class = AnyClass::get(c"NSWorkspace")?;
     let workspace: *mut AnyObject = msg_send![class, sharedWorkspace];
     if workspace.is_null() { return None; }
@@ -1372,9 +1372,9 @@ unsafe fn frontmost_pid() -> Option<i32> {
     if app.is_null() { return None; }
     let pid: i32 = msg_send![&*app, processIdentifier];
     Some(pid)
-}
+}}
 
-unsafe fn pid_under(x: f64, y: f64) -> Option<i32> {
+unsafe fn pid_under(x: f64, y: f64) -> Option<i32> { unsafe {
     let system = AXUIElementCreateSystemWide();
     if system.is_null() { return None; }
     let mut element: CFTypeRef = ptr::null();
@@ -1385,9 +1385,9 @@ unsafe fn pid_under(x: f64, y: f64) -> Option<i32> {
     let read = AXUIElementGetPid(element, &mut pid);
     CFRelease(element);
     if read == 0 { Some(pid) } else { None }
-}
+}}
 
-unsafe fn wheel_into_view(pid: i32, window: CFTypeRef, element: CFTypeRef, started: std::time::Instant, budget: std::time::Duration) -> ScrollAnswer {
+unsafe fn wheel_into_view(pid: i32, window: CFTypeRef, element: CFTypeRef, started: std::time::Instant, budget: std::time::Duration) -> ScrollAnswer { unsafe {
     let Some(viewport) = ax_frame(window) else {
         return ScrollAnswer { scrolled: false, road: None, frame: ax_frame(element), reason: Some(format!("{WHEEL_FAILED}: the window's frame is unavailable")) };
     };
@@ -1410,7 +1410,7 @@ unsafe fn wheel_into_view(pid: i32, window: CFTypeRef, element: CFTypeRef, start
         frame = settled_frame(element, frame);
     }
     ScrollAnswer { scrolled: false, road: None, frame, reason: Some(WHEEL_FAILED.to_string()) }
-}
+}}
 
 pub fn scroll_to_visible(pid: i32, wanted: &TreeElement, wheel: bool) -> Result<ScrollAnswer, String> {
     autoreleasepool(|_| unsafe {
@@ -1524,7 +1524,7 @@ mod type_char_tests {
     use std::cell::RefCell;
 
     #[link(name = "CoreGraphics", kind = "framework")]
-    extern "C" {
+    unsafe extern "C" {
         fn CGEventGetType(event: CGEventRef) -> u32;
         fn CGEventGetFlags(event: CGEventRef) -> u64;
         fn CGEventGetIntegerValueField(event: CGEventRef, field: u32) -> i64;
@@ -1548,10 +1548,10 @@ mod type_char_tests {
         static POSTED: RefCell<Vec<CGEventRef>> = const { RefCell::new(Vec::new()) };
     }
 
-    pub(super) unsafe fn record(event: CGEventRef) {
+    pub(super) unsafe fn record(event: CGEventRef) { unsafe {
         let copy = CGEventCreateCopy(event);
         POSTED.with_borrow_mut(|posted| posted.push(copy));
-    }
+    }}
 
     fn typed(c: char) -> Vec<(u32, i64, u64, bool, String)> {
         type_char(c).unwrap();
@@ -1603,7 +1603,7 @@ mod type_char_tests {
     }
 
     #[used]
-    #[link_section = "__DATA,__mod_init_func"]
+    #[unsafe(link_section = "__DATA,__mod_init_func")]
     static ON_THE_MAIN_THREAD: extern "C" fn() = {
         extern "C" fn before_main() {
             if std::env::args().nth(1).as_deref() == Some(THROUGH_APPKIT) {

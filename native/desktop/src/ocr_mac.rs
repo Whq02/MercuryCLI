@@ -6,9 +6,9 @@ use objc2_core_foundation::CGSize;
 use objc2_foundation::{NSArray, NSData, NSString};
 
 #[link(name = "Vision", kind = "framework")]
-extern "C" {}
+unsafe extern "C" {}
 #[link(name = "PDFKit", kind = "framework")]
-extern "C" {}
+unsafe extern "C" {}
 
 pub fn languages() -> Result<Vec<String>, String> {
     autoreleasepool(|_| unsafe {

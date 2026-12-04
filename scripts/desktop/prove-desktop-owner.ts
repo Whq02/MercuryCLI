@@ -160,14 +160,14 @@ console.log('\n[4] a manifest whose digest disagrees with the addon')
 
 console.log('\n[5] the absent note fits the install')
 check('a release install says the build shipped without it and names the update', pack.desktopPackAbsentNote(null).startsWith('absent — this build shipped without it') && pack.desktopPackAbsentNote(null).includes('mercury update'), '', 'desktopPackAbsentNote in src/integrations/desktop/pack.ts must say the build shipped without the pack and name mercury update when there is no checkout root')
-check('a checkout names the build command', pack.desktopPackAbsentNote('/x').includes('build-desktop.ts') && pack.desktopPackAbsentNote('/x').includes('cargo'), '', 'desktopPackAbsentNote in src/integrations/desktop/pack.ts must name build-desktop.ts and cargo when given a checkout root')
+check('a checkout names the build command', pack.desktopPackAbsentNote('/x').includes('build-native.ts --pack desktop') && pack.desktopPackAbsentNote('/x').includes('cargo'), '', 'desktopPackAbsentNote in src/integrations/desktop/pack.ts must name build-native.ts --pack desktop and cargo when given a checkout root')
 
 console.log('\n[6] a stub short of one export')
 {
   const dir = fixturePack({ exports: pack.DESKTOP_ADDON_EXPORTS.filter(name => name !== 'cancel') })
   usePack(dir)
   const load = pack.loadDesktopAddon()
-  check('the loader refuses, naming the missing export and the build command', load.state === 'unavailable' && load.note.includes('cancel()') && load.note.includes('build-desktop.ts'), JSON.stringify(load), 'loadDesktopAddon in src/integrations/desktop/pack.ts must refuse an addon missing an export, naming it and the build command')
+  check('the loader refuses, naming the missing export and the build command', load.state === 'unavailable' && load.note.includes('cancel()') && load.note.includes('build-native.ts --pack desktop'), JSON.stringify(load), 'loadDesktopAddon in src/integrations/desktop/pack.ts must refuse an addon missing an export, naming it and the build command')
   const resolved = native.resolveNativeDesktopDriver()
   check('the native driver carries the refusal with no remedy', resolved.state === 'unavailable' && resolved.note === load.note && resolved.remedy === null, JSON.stringify(resolved), 'resolveNativeDesktopDriver in src/integrations/desktop/nativeDriver.ts must carry the loadDesktopAddon refusal with a null remedy')
 }
@@ -252,7 +252,7 @@ console.log('\n[9] an answer outside the contract is a defect naming the field')
   if (resolved.state !== 'ok') check('the stub pack resolves', false, resolved.note)
   else {
     const permissions = await resolved.driver.permissions()
-    check('permissions with a session outside the union is a defect naming the field and the build command', !permissions.ok && permissions.error.kind === 'defect' && permissions.error.note.includes('session "elsewhere"') && permissions.error.note.includes('build-desktop.ts'), JSON.stringify(permissions), 'the permissions read in src/integrations/desktop/nativeDriver.ts must return a defect naming the bad session value and the build command')
+    check('permissions with a session outside the union is a defect naming the field and the build command', !permissions.ok && permissions.error.kind === 'defect' && permissions.error.note.includes('session "elsewhere"') && permissions.error.note.includes('build-native.ts --pack desktop'), JSON.stringify(permissions), 'the permissions read in src/integrations/desktop/nativeDriver.ts must return a defect naming the bad session value and the build command')
     const move = await resolved.driver.mouseMove({ x: 1, y: 1 }, new AbortController().signal)
     check('an act refuses on the same defect before the addon is called', !move.ok && move.error.kind === 'defect' && (calls().mouseMove ?? 0) === 0, JSON.stringify(move))
   }

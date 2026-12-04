@@ -44,7 +44,7 @@ try {
   const binary = join(scratch, process.platform === 'win32' ? 'input.exe' : 'input')
   writeFileSync(source, `${readFileSync(join(import.meta.dir, 'nativeInputFixture.rs'), 'utf8')}\n${body}`)
   writeFileSync(join(scratch, 'keys.rs'), readFileSync(join(ROOT, 'native/desktop/src/keys.rs')))
-  const build = spawnSync(compiler, ['--edition=2021', '--test', source, '-o', binary], { encoding: 'utf8', timeout: 90_000, env: process.env })
+  const build = spawnSync(compiler, ['--edition=2024', '--test', source, '-o', binary], { encoding: 'utf8', timeout: 90_000, env: process.env })
   process.stdout.write(`${build.stdout ?? ''}${build.stderr ?? ''}`)
   check('the real native input control flow compiles against the recording backend', build.status === 0, 'the rustc errors are printed above; the compiled spans come from native/desktop/src/lib.rs, joined with scripts/desktop/nativeInputFixture.rs and native/desktop/src/keys.rs')
   if (build.status === 0) {

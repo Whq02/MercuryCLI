@@ -176,17 +176,17 @@ if (packPresent) {
   const addon = packLoad.addon
   const own = addon.ownProcessGroup()
   const psPgid = Number(spawnSync('ps', ['-o', 'pgid=', '-p', String(process.pid)], { encoding: 'utf8' }).stdout.trim())
-  check('ownProcessGroup() answers this process group (ps agrees)', typeof own.pgid === 'number' && own.pgid === psPgid, `${String(own.pgid)} vs ps ${psPgid} · the native pack ownProcessGroup disagrees with ps; rebuild the pack with bun run scripts/vendor/build-voice.ts`)
+  check('ownProcessGroup() answers this process group (ps agrees)', typeof own.pgid === 'number' && own.pgid === psPgid, `${String(own.pgid)} vs ps ${psPgid} · the native pack ownProcessGroup disagrees with ps; rebuild the pack with bun run scripts/vendor/build-native.ts --pack voice`)
   const plain = openSync(join(scratch, 'plain-file'), 'w')
   const notTty = addon.ttyForegroundGroup(plain)
-  check('ttyForegroundGroup(a plain file) answers no group and the OS reason', (notTty.pgid ?? null) === null && typeof notTty.reason === 'string' && notTty.reason.length > 0, `${JSON.stringify(notTty)} · the native pack ttyForegroundGroup must answer no group and an OS reason for a non-tty; rebuild with bun run scripts/vendor/build-voice.ts`)
+  check('ttyForegroundGroup(a plain file) answers no group and the OS reason', (notTty.pgid ?? null) === null && typeof notTty.reason === 'string' && notTty.reason.length > 0, `${JSON.stringify(notTty)} · the native pack ttyForegroundGroup must answer no group and an OS reason for a non-tty; rebuild with bun run scripts/vendor/build-native.ts --pack voice`)
   const refused = addon.reclaimTerminal(plain)
-  check('reclaimTerminal(a plain file) reclaims nothing, names the reason, never throws', refused.reclaimed === false && typeof refused.reason === 'string' && (refused.before ?? null) === null, `${JSON.stringify(refused)} · the native pack reclaimTerminal must refuse a non-tty without throwing; rebuild with bun run scripts/vendor/build-voice.ts`)
+  check('reclaimTerminal(a plain file) reclaims nothing, names the reason, never throws', refused.reclaimed === false && typeof refused.reason === 'string' && (refused.before ?? null) === null, `${JSON.stringify(refused)} · the native pack reclaimTerminal must refuse a non-tty without throwing; rebuild with bun run scripts/vendor/build-native.ts --pack voice`)
   closeSync(plain)
   const real = describeTerminalHandback()
   check('the health line names the pack, its version, platform and source', real.native && real.line.includes(packLoad.manifest.version) && real.line.includes(packLoad.manifest.platform) && real.line.includes(packLoad.source), `${real.line} · ${HEALTH_FIX}`)
 } else {
-  skip('the vendored pack’s tty surface', `no pack on this build${cargoPresent ? ' (cargo is on PATH: bun run scripts/vendor/build-voice.ts builds it)' : ' and no cargo on PATH'}: ${packLoad.state === 'unavailable' ? packLoad.note : ''}`)
+  skip('the vendored pack’s tty surface', `no pack on this build${cargoPresent ? ' (cargo is on PATH: bun run scripts/vendor/build-native.ts --pack voice builds it)' : ' and no cargo on PATH'}: ${packLoad.state === 'unavailable' ? packLoad.note : ''}`)
 }
 
 section('S · one owner · every hand-off site · the one native spelling · the health row · the registry · the fallback road')
@@ -303,7 +303,7 @@ const parseReceipt = (grid: string): { reclaimed: string; reason: string; before
   return m ? { reclaimed: m[1]!, reason: m[2]!, before: m[3]!, after: m[4]! } : null
 }
 if (!packPresent) {
-  skip('B (needs the native pack)', cargoPresent ? 'build it: bun run scripts/vendor/build-voice.ts' : 'no cargo on this box')
+  skip('B (needs the native pack)', cargoPresent ? 'build it: bun run scripts/vendor/build-native.ts --pack voice' : 'no cargo on this box')
 } else {
   const run = runJobControlHost({
     tag: 'handback-reclaim',
@@ -356,7 +356,7 @@ if (!packPresent) {
 
 section('Bf · the pack absent ⇒ the reclaim is a no-op; the job never regains the foreground group and its next read stops it — the stop owner’s road')
 if (!packPresent) {
-  skip('Bf (needs the native pack to contrast against its absence)', cargoPresent ? 'build it: bun run scripts/vendor/build-voice.ts' : 'no cargo on this box')
+  skip('Bf (needs the native pack to contrast against its absence)', cargoPresent ? 'build it: bun run scripts/vendor/build-native.ts --pack voice' : 'no cargo on this box')
 } else {
   const run = runJobControlHost({
     tag: 'handback-reclaim-absent',
@@ -400,7 +400,7 @@ section('A · the prompt editor’s stand-in killed -9 ⇒ reclaimed within 200 
 const COMPOSER_CRASH_POINTER =
   'a composer overlay crashes the session on open (React #300, the inter-render hook-count regression prove-composer-hook-order pins — PromptInput.tsx voiceInputFilter below the "after every hook" marker, not this lane’s file). These legs light up once that is fixed; the panel legs prove the native reclaim meanwhile.'
 if (!packPresent) {
-  skip('A/C (need the native pack)', cargoPresent ? 'build it: bun run scripts/vendor/build-voice.ts' : 'no cargo on this box')
+  skip('A/C (need the native pack)', cargoPresent ? 'build it: bun run scripts/vendor/build-native.ts --pack voice' : 'no cargo on this box')
 } else {
   const openEditor = [{ send: '\x18' }, { sleep: 0.3 }, { send: '\x05' }]
   const run = runJobControlHost({
