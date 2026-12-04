@@ -14,7 +14,7 @@ export const DESKTOP_ADDON_FILE = 'mercury_desktop.node'
 export const DESKTOP_PACK_MANIFEST_FILE = '.vendor-manifest.json'
 export const DESKTOP_PACK_NAME = 'mercury-desktop'
 export const DESKTOP_NATIVE_PATH = 'native/desktop'
-export const DESKTOP_BUILD_COMMAND = 'bun run scripts/vendor/build-desktop.ts'
+export const DESKTOP_BUILD_COMMAND = 'bun run scripts/vendor/build-native.ts --pack desktop'
 export const DESKTOP_PACK_ABSENT_PREFIX = 'no desktop driver pack for '
 
 export function desktopPackDirFor(root: string, platform: string = voicePackPlatform()): string {
@@ -29,13 +29,13 @@ export function desktopPackTreeDigest(dir: string): { fileCount: number; treeDig
   return voicePackTreeDigest(dir)
 }
 
-export interface DesktopPackCrate {
+interface DesktopPackCrate {
   name: string
   version: string
   license: string
 }
 
-export interface DesktopPackManifest {
+interface DesktopPackManifest {
   name: typeof DESKTOP_PACK_NAME
   version: string
   platform: string

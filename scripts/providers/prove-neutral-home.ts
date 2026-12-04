@@ -4,7 +4,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 
 let failures = 0
@@ -17,6 +17,7 @@ const SECTION_FIX: Record<string, string> = {
   '§6': 'change src/models/catalogue/computedDefault.ts (evaluateComputedDefault, orderCredentials) or getEngineModel and getDefaultEngineModel in src/models/catalogue/engineModel.ts',
   '§7': 'change src/models/sign-in/flow-cards/loginFamilyRows.ts, nonAnthropicBootNotice in src/models/roads/providerUsability.ts or notLoggedInGateDecision in src/models/wallet/wallet.ts',
   '§8': 'change src/screen/concourse-model/workerModels.ts, src/daemon/switchboard/bootBirthFacts.ts or operatorFacingBirthReason in src/daemon/switchboard/bornSession.ts',
+  '§9': 'change choiceWithdrawn in src/models/roads/providerUsage.ts, the resume road in src/daemon/concourse-workers/admit.ts, the sign-out count in src/models/sign-in/account-ledger/signInLedger.ts or the saved default in getUserSpecifiedModelSetting (src/models/catalogue/engineModel.ts)',
 }
 let sectionKey = ''
 function check(label: string, cond: boolean, detail = ''): void {
@@ -64,7 +65,6 @@ for (const key of [
 ]) {
   delete process.env[key]
 }
-for (const key of (await import('../../src/models/sign-in/credentials/credentialEnvSpellings.js')).ALL_PROVIDER_CREDENTIAL_ENV_VARS) delete process.env[key]
 delete process.env.NODE_ENV
 const scratch = mkdtempSync(join(tmpdir(), 'prove-sovereign-home-'))
 const home = join(scratch, 'home')
@@ -72,6 +72,7 @@ mkdirSync(home, { recursive: true })
 process.env.MERCURY_CONFIG_DIR = home
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+for (const key of (await import('../../src/models/sign-in/credentials/credentialEnvSpellings.js')).ALL_PROVIDER_CREDENTIAL_ENV_VARS) delete process.env[key]
 
 const HOME_MODEL = 'openrouter/nvidia/nemotron-nano-9b-v2:free'
 const HOME_SLUG = 'nvidia/nemotron-nano-9b-v2:free'
@@ -456,6 +457,65 @@ section("§8 the operator's sighting: a fresh box's New Session is born keyless;
   check('LIVE: with the key alone the unnamed launch lands on the credentialed lane, never a keyless first-party row',
     keyOnly.ok && declaredRouteOf(keyOnly.entry.modelId) === 'openrouter', keyOnly.ok ? keyOnly.entry.modelId : `${keyOnly.reason}`)
   delete process.env.OPENROUTER_API_KEY
+}
+
+section("§9 a session's model and a saved default do not outlive a sign-out of their family, even with the variable set")
+{
+  const ERGO = 'bedrock/global.amazon.ergo-1.0'
+  const { saveGlobalConfig } = await import('../../src/platform/config/globalConfig.js')
+  saveGlobalConfig(config => ({ ...config, switchboardCapacity: { askedAt: Date.now(), allowed: true, recommendedSeats: 8 } }))
+  const workers = await import('../../src/daemon/concourse-workers/concourseWorkers.js')
+  const { storeBedrockApiKeyLogin } = await import('../../src/models/roads/bedrock/bedrockLogin.js')
+  const { persistModelChoice } = await import('../../src/commands/model/persistModelChoice.js')
+  const { signOutEveryEngineCredential } = await import('../../src/models/roads/account-slots/removal.js')
+  const { resetComputedDefaultMemo } = await import('../../src/models/catalogue/computedDefault.js')
+  const project = join(scratch, 'project')
+  const daemonDir = join(scratch, 'daemon')
+  mkdirSync(project, { recursive: true })
+  mkdirSync(daemonDir, { recursive: true })
+  const roster = { has: () => ({ present: false, alive: false, ready: false }), list: () => [], registerLongLived: () => ({ ok: true, pid: process.pid }), control: () => true, kill: () => true }
+  const admit = workers.makeConcourseAdmitHandler({ roster: () => roster as never, dir: daemonDir })
+  const said = (answer: Awaited<ReturnType<typeof admit>>): string => answer.ok ? `${answer.modelId} · ${answer.note ?? 'no note'}` : answer.error
+  const ended = (answer: Awaited<ReturnType<typeof admit>>): string => {
+    const sessionId = answer.ok ? answer.sessionId : ''
+    workers.updateConcourseWorkers(all => {
+      for (const rec of Object.values(all)) {
+        if (rec.sessionId !== sessionId) continue
+        rec.endedAt = Date.now()
+        mkdirSync(dirname(workers.concourseTranscriptPath(rec)), { recursive: true })
+        writeFileSync(workers.concourseTranscriptPath(rec), '')
+      }
+    }, daemonDir)
+    return sessionId
+  }
+  process.env.DEEPSEEK_API_KEY = 'fixture-deepseek-key-for-the-resume'
+  const stored = await storeBedrockApiKeyLogin('proof-key-bedrock-neutral-home-stored-not-a-real-key')
+  resetComputedDefaultMemo()
+  const before = await admit({ workspaceDir: project })
+  check('premise: with a key stored in Logins and no variable, an unnamed session is born on Amazon Ergo', stored.stored && before.ok && before.modelId === ERGO, said(before))
+  const savedBefore = persistModelChoice(ERGO)
+  check('premise: /model saves Amazon Ergo as the default before the sign-out', savedBefore.outcome === 'saved', savedBefore.sentence)
+  const beforeId = ended(before)
+  signOutEveryEngineCredential()
+  process.env.AWS_BEARER_TOKEN_BEDROCK = 'proof-key-bedrock-neutral-home-env-not-a-real-key'
+  resetComputedDefaultMemo()
+  const resumed = await admit({ workspaceDir: project, resumeSessionId: beforeId })
+  check(`after /logout, with AWS_BEARER_TOKEN_BEDROCK exported, the resume of that session continues on the neutral default with the no-credential note and not on Amazon Ergo (base: ${ERGO} with no note, so the next prompt is billed to the variable's key)`,
+    resumed.ok && resumed.modelId !== ERGO && (resumed.note ?? '').startsWith(`the session's model ${ERGO} has no credential here — it continues on `) && (resumed.note ?? '').includes('(the neutral default); /model chooses'), said(resumed))
+  const unnamed = await admit({ workspaceDir: project })
+  check(`the default saved with /model before the sign-out does not outlive it either: an unnamed launch is not born on Amazon Ergo (base: ${ERGO})`, unnamed.ok && unnamed.modelId !== ERGO && getEngineModel() !== ERGO, `${said(unnamed)} · getEngineModel ${getEngineModel()}`)
+  const named = await admit({ workspaceDir: project, modelKey: ERGO })
+  check('a session the user names Amazon Ergo on the variable after the sign-out is born on Ergo, as /model does', named.ok && named.modelId === ERGO, said(named))
+  const namedResumed = await admit({ workspaceDir: project, resumeSessionId: ended(named) })
+  check('…and with no sign-out since, its resume continues on Ergo with no note, as today', namedResumed.ok && namedResumed.modelId === ERGO && namedResumed.note === undefined, said(namedResumed))
+  const savedAfter = persistModelChoice(ERGO)
+  const unnamedAfter = await admit({ workspaceDir: project })
+  check('a default saved with /model after the sign-out stands: an unnamed launch is born on Amazon Ergo', savedAfter.outcome === 'saved' && unnamedAfter.ok && unnamedAfter.modelId === ERGO, `${savedAfter.sentence} · ${said(unnamedAfter)}`)
+  delete process.env.AWS_BEARER_TOKEN_BEDROCK
+  delete process.env.DEEPSEEK_API_KEY
+  rmSync(join(home, 'settings.json'), { force: true })
+  resetSettingsCache()
+  resetComputedDefaultMemo()
 }
 
 await new Promise<void>(resolve => origin.close(() => resolve()))

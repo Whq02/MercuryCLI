@@ -181,7 +181,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Build the voice capture pack
         continue-on-error: true
-        run: bun run scripts/vendor/build-voice.ts --target ${{ matrix.target }}
+        run: bun run scripts/vendor/build-native.ts --pack voice --target ${{ matrix.target }}
       - name: Build the shell engine pack (Windows)
         if: runner.os == 'Windows'
         run: bun run scripts/vendor/build-brush.ts --target ${{ matrix.target }}
@@ -215,14 +215,14 @@ jobs:
           }
       - name: Build the on-device transcriber pack
         run: |
-          bun run scripts/vendor/build-whisper.ts --target ${{ matrix.target }}
-          bun run scripts/vendor/build-whisper.ts --check --target ${{ matrix.target }}
+          bun run scripts/vendor/build-native.ts --pack whisper --target ${{ matrix.target }}
+          bun run scripts/vendor/build-native.ts --pack whisper --check --target ${{ matrix.target }}
       - name: Build the desktop driver pack
         continue-on-error: true
-        run: bun run scripts/vendor/build-desktop.ts --target ${{ matrix.target }}
+        run: bun run scripts/vendor/build-native.ts --pack desktop --target ${{ matrix.target }}
       - name: Build the semantic embedder pack
         continue-on-error: true
-        run: bun run scripts/vendor/build-embed.ts --target ${{ matrix.target }}
+        run: bun run scripts/vendor/build-native.ts --pack embed --target ${{ matrix.target }}
       - name: Fetch the shipped embedding model (hash-verified)
         continue-on-error: true
         run: bun run scripts/vendor/fetch-embed-models.ts --default

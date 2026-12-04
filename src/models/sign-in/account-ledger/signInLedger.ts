@@ -6,6 +6,7 @@ import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { getAuthConfigHomeDir } from '../../../platform/environment/envUtils.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
+import { familyHasSharedVariable } from '../credentials/credentialEnvSpellings.js'
 import { startMicrotask } from '../../../platform/async/timers.js'
 
 export const SIGN_IN_LEDGER_FILE = '.sign-ins.json'
@@ -22,6 +23,8 @@ interface SignInLedgerFile {
   version: number
   signIns?: Record<string, unknown>
   signOuts?: Record<string, unknown>
+  signOutCounts?: Record<string, unknown>
+  defaultPicks?: Record<string, unknown>
   [k: string]: unknown
 }
 
@@ -149,33 +152,67 @@ export function signInRecordRestorer(family: string, io?: SignInLedgerIo): () =>
   }
 }
 
-function stampsOf(file: SignInLedgerFile | null): Record<string, unknown> {
-  return typeof file?.signOuts === 'object' && file.signOuts !== null ? file.signOuts : {}
+function tableOf(file: SignInLedgerFile | null, key: 'signOuts' | 'signOutCounts' | 'defaultPicks'): Record<string, unknown> {
+  const table = file?.[key]
+  return typeof table === 'object' && table !== null ? table : {}
 }
 
 function stampIn(file: SignInLedgerFile | null, name: string): number {
-  const at = stampsOf(file)[name]
+  const at = tableOf(file, 'signOuts')[name]
   return typeof at === 'number' && Number.isFinite(at) ? at : 0
+}
+
+function countIn(file: SignInLedgerFile | null, key: 'signOutCounts' | 'defaultPicks', name: string): number {
+  const count = tableOf(file, key)[name]
+  return typeof count === 'number' && Number.isSafeInteger(count) && count > 0 ? count : 0
 }
 
 export function recordSignOut(families: readonly string[], io?: SignInLedgerIo): boolean {
   const existing = readFile(io)
   const records = readSignInLedger(io)
-  const withdrawn = families.flatMap(family => normaliseFamily(family) ?? []).filter(name => records[name]?.kind === 'operator-switch' && records[name].at !== stampIn(existing, name))
-  if (withdrawn.length === 0) return false
+  const counted = families.flatMap(family => normaliseFamily(family) ?? []).filter(name => familyHasSharedVariable(name))
+  const withdrawn = counted.filter(name => records[name]?.kind === 'operator-switch' && records[name].at !== stampIn(existing, name))
+  if (counted.length === 0) return false
   try {
-    const signOuts: Record<string, unknown> = { ...stampsOf(existing), ...Object.fromEntries(withdrawn.map(name => [name, records[name]!.at])) }
-    durableAtomicPublishSync(ledgerPath(io), JSON.stringify({ ...(existing ?? {}), version: SIGN_IN_LEDGER_VERSION, signOuts }, null, 2) + '\n', { mode: 0o600 })
-    return true
+    const signOuts: Record<string, unknown> = { ...tableOf(existing, 'signOuts'), ...Object.fromEntries(withdrawn.map(name => [name, records[name]!.at])) }
+    const signOutCounts: Record<string, unknown> = { ...tableOf(existing, 'signOutCounts'), ...Object.fromEntries(counted.map(name => [name, countIn(existing, 'signOutCounts', name) + 1])) }
+    durableAtomicPublishSync(ledgerPath(io), JSON.stringify({ ...(existing ?? {}), version: SIGN_IN_LEDGER_VERSION, signOuts, signOutCounts }, null, 2) + '\n', { mode: 0o600 })
+    return withdrawn.length > 0
   } catch (error) {
-    logForDebugging(`[accounts] the sign-out of ${withdrawn.join(', ')} could not be recorded in the sign-in ledger, so an earlier /defaultprovider switch still stands: ${errorMessage(error)}`, { level: 'warn' })
+    logForDebugging(`[accounts] the sign-out of ${counted.join(', ')} could not be recorded in the sign-in ledger, so an earlier /defaultprovider switch and a model chosen before the sign-out still stand: ${errorMessage(error)}`, { level: 'warn' })
     return false
   }
+}
+
+export function recordSignOutAndAnnounce(family: string): void {
+  if (recordSignOut([family])) bumpEpoch()
 }
 
 export function withdrawnSwitchAt(family: string, io?: SignInLedgerIo): number {
   const name = normaliseFamily(family)
   return name === undefined ? 0 : stampIn(readFile(io), name)
+}
+
+export function signOutCount(family: string, io?: SignInLedgerIo): number {
+  const name = normaliseFamily(family)
+  return name === undefined ? 0 : countIn(readFile(io), 'signOutCounts', name)
+}
+
+export function defaultPickCount(family: string, io?: SignInLedgerIo): number {
+  const name = normaliseFamily(family)
+  return name === undefined ? 0 : countIn(readFile(io), 'defaultPicks', name)
+}
+
+export function recordDefaultPick(family: string, io?: SignInLedgerIo): void {
+  const name = normaliseFamily(family)
+  if (name === undefined || !familyHasSharedVariable(name)) return
+  try {
+    const existing = readFile(io)
+    const defaultPicks: Record<string, unknown> = { ...tableOf(existing, 'defaultPicks'), [name]: countIn(existing, 'signOutCounts', name) }
+    durableAtomicPublishSync(ledgerPath(io), JSON.stringify({ ...(existing ?? {}), version: SIGN_IN_LEDGER_VERSION, defaultPicks }, null, 2) + '\n', { mode: 0o600 })
+  } catch (error) {
+    logForDebugging(`[accounts] the default saved with /model for ${name} could not be recorded in the sign-in ledger, so it reads as one saved before the last sign-out: ${errorMessage(error)}`, { level: 'warn' })
+  }
 }
 
 export function recordSignIn(family: string, kind: SignInKind, io?: SignInLedgerIo): boolean {

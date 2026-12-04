@@ -1,9 +1,9 @@
-import { Agent } from 'undici'
+import { Agent, type Dispatcher } from 'undici'
 import type { AssistantMessage } from '../../../engine/message-shapes/message.js'
 import { requestTurnOf } from '../../../engine/rows/request.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { buildApiAgentOptions, getApiDispatcher, getApiFetch } from '../../../platform/network/proxy.js'
-import { localFetchOptions } from './localFetch.js'
+import { localFetchOptions, type LocalHop } from './localFetch.js'
 import { getUserAgent } from '../requestHeaders.js'
 import { outageCauseOfFetchFailure } from '../../../engine/requests/reconnectLadder.js'
 import { markEmptyReply, type EmptyReplyKind } from '../emptyReply.js'
@@ -35,6 +35,7 @@ import { localWindowLoad, type LocalWindowFit } from '../../local-server/localWi
 import {
   describeTransportFailure,
   mapCompatHttpFailure,
+  offMachineFault,
   startLocalSilenceWatch,
   type CompatChatRequest,
   type CompatFault,
@@ -202,12 +203,16 @@ export function localApiAgentOptions(): ReturnType<typeof buildApiAgentOptions> 
   return { ...buildApiAgentOptions(), headersTimeout: LOCAL_REQUEST_CAP_MS, bodyTimeout: LOCAL_REQUEST_CAP_MS }
 }
 
-let localDispatcher: { api: unknown; agent: unknown } | null = null
+let localDispatcher: { api: unknown; agent: Dispatcher } | null = null
 
-export function withLocalDispatcher(fetchOptions: Record<string, unknown>, api: unknown, build: () => unknown): Record<string, unknown> {
-  if (!('dispatcher' in fetchOptions) || fetchOptions.dispatcher !== api) return fetchOptions
+function localAgent(api: unknown, build: () => Dispatcher): Dispatcher {
   if (localDispatcher === null || localDispatcher.api !== api) localDispatcher = { api, agent: build() }
-  return { ...fetchOptions, dispatcher: localDispatcher.agent }
+  return localDispatcher.agent
+}
+
+export function withLocalDispatcher(fetchOptions: Record<string, unknown>, api: unknown, build: () => Dispatcher): Record<string, unknown> {
+  if (!('dispatcher' in fetchOptions) || fetchOptions.dispatcher !== api) return fetchOptions
+  return { ...fetchOptions, dispatcher: localAgent(api, build) }
 }
 
 class LineSplitter {
@@ -334,17 +339,19 @@ export function ollamaChatTransport(options: CompatStreamOptions, knobs: OllamaC
 
 export async function* streamOllamaChat(options: CompatStreamOptions, knobs: OllamaChatKnobs, shape: OllamaStreamShape = newOllamaStreamShape()): AsyncGenerator<CompatStreamEvent> {
   const timers = options.timers ?? REAL_STREAM_TIMERS
-  const local = options.local
+  let local = options.local
+  const hop: LocalHop = {}
   const idleMs = options.idleTimeoutMs ?? streamIdleTimeoutMs()
   const controller = new AbortController()
   const onOuterAbort = () => controller.abort()
   options.signal?.addEventListener('abort', onOuterAbort, { once: true })
   const requestStartedAt = timers.now()
   const cut: { dead: { unansweredMs: number } | null; cap: boolean } = { dead: null, cap: false }
-  const totalTimer = timers.setTimeout(() => {
+  const endTotal = (): void => {
     cut.cap = true
     controller.abort()
-  }, local !== undefined ? local.capMs : TOTAL_TIMEOUT_MS)
+  }
+  let totalTimer = timers.setTimeout(endTotal, local !== undefined ? local.capMs : TOTAL_TIMEOUT_MS)
   unrefTimer(totalTimer)
   let idleWatchdog: StreamIdleWatchdog | null = null
   let silenceWatch: ReturnType<typeof startLocalSilenceWatch> | null = null
@@ -357,24 +364,21 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
   let finished = false
   const fault = (f: Extract<CompatStreamEvent, { type: 'stream-fault' }>['fault']): CompatStreamEvent => {
     shape.ended = f.kind === 'cancelled' ? 'cancelled' : `fault ${f.code}`
-    return { type: 'stream-fault', fault: f }
+    return { type: 'stream-fault', fault: hop.left !== undefined ? offMachineFault(f, options.url, hop.left) : f }
   }
   try {
     let response: Response
-    const firstByteBudget =
-      local !== undefined
-        ? local.promiseMs
-        : firstByteBudgetMs({ cold: options.firstByte?.cold === true, promptTokens: options.firstByte?.promptTokens ?? 0, idleMs })
-    const wait: Extract<RequestWaitV1, { kind: 'first-byte' }> = {
+    const firstByteWait = (law: CompatStreamOptions['local']): Extract<RequestWaitV1, { kind: 'first-byte' }> => ({
       kind: 'first-byte',
       cold: options.firstByte?.cold === true,
       promptTokens: options.firstByte?.promptTokens ?? 0,
-      model: options.firstByte?.model ?? local?.wireModel ?? 'the model',
-      budgetMs: firstByteBudget,
+      model: options.firstByte?.model ?? law?.wireModel ?? 'the model',
+      budgetMs: law !== undefined ? law.promiseMs : firstByteBudgetMs({ cold: options.firstByte?.cold === true, promptTokens: options.firstByte?.promptTokens ?? 0, idleMs }),
       sinceMs: timers.now(),
       attempt: options.firstByte?.attempt ?? 1,
-      ...(local !== undefined ? { promise: true } : {}),
-    }
+      ...(law !== undefined ? { promise: true } : {}),
+    })
+    let wait = firstByteWait(local)
     const publish = (next: RequestWaitV1 | null): void => options.firstByte?.onWait?.(next)
     publish(wait)
     let firstByteFired = false
@@ -391,12 +395,15 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
         loadingHandle = null
       }
     }
-    if (local === undefined) {
+    const armFirstByte = (): void => {
       firstByteTimer = timers.setTimeout(() => {
         firstByteFired = true
         controller.abort()
-      }, firstByteBudget)
+      }, wait.budgetMs)
       unrefTimer(firstByteTimer)
+    }
+    if (local === undefined) {
+      armFirstByte()
     } else {
       const law = local
       let promisedMs = law.promiseMs
@@ -445,9 +452,22 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
       if (law.loadedAtSend !== false) startPromiseLoop()
       void watchLoading().catch(passedOverAs(undefined))
     }
+    hop.onLeave = () => {
+      if (local === undefined) return
+      local = undefined
+      stopIngestWatch()
+      wait = firstByteWait(local)
+      publish(wait)
+      ingestStartedAt = timers.now()
+      armFirstByte()
+      timers.clearTimeout(totalTimer)
+      totalTimer = timers.setTimeout(endTotal, TOTAL_TIMEOUT_MS)
+      unrefTimer(totalTimer)
+    }
     try {
       const fetchImpl = options.fetchImpl ?? getApiFetch()
-      const fetchOptions = options.fetchImpl ? {} : withLocalDispatcher(localFetchOptions(options.url), getApiDispatcher(), () => new Agent(localApiAgentOptions()))
+      const build = (): Dispatcher => new Agent(localApiAgentOptions())
+      const fetchOptions = options.fetchImpl ? {} : withLocalDispatcher(localFetchOptions(options.url, () => localAgent(getApiDispatcher(), build), hop), getApiDispatcher(), build)
       response = await fetchImpl(options.url, {
         method: 'POST',
         headers: {
@@ -482,7 +502,7 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
       yield fault(
         cancelled
           ? { kind: 'cancelled', code: 'cancelled', message: 'cancelled before response', retryable: false }
-          : { kind: 'transport-error', code: 'fetch-failed', message: describeTransportFailure(error, options.url), retryable: true, ...(outage !== null ? { outage } : {}) },
+          : { kind: 'transport-error', code: 'fetch-failed', message: describeTransportFailure(error, hop.left ?? options.url), retryable: true, ...(outage !== null ? { outage } : {}) },
       )
       return
     }
@@ -579,8 +599,7 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
             }
           }
           if (event.type === 'finish') shape.ended = 'finish'
-          if (event.type === 'stream-fault') shape.ended = `fault ${event.fault.code}`
-          yield event
+          yield event.type === 'stream-fault' ? fault(event.fault) : event
         }
         if (outcome.done) {
           finished = true

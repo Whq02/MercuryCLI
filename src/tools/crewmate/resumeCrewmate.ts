@@ -42,6 +42,7 @@ import {
 } from '../../sessions/transcripts/sessionStorage.js'
 import { reconstructForCrewmateResume } from '../../engine/tool-dispatch/toolResultStorage.js'
 import { recordedRequestContexts, restoreBoundPrefixFromMessages } from '../../models/roads/anthropic/boundPrefixRecord.js'
+import { declareLawfulPrefixChange } from '../../models/roads/lawfulPrefixChange.js'
 import { pendingToolRosterRestore } from '../../models/roads/toolEconomy.js'
 import { getSchemaBoundStructuredOutputTool } from '../structured-output/StructuredOutputTool.js'
 import type { StructuredContract } from '../structured-output/contract.js'
@@ -208,7 +209,9 @@ export async function resumeCrewmateBackground(args: {
     }
   }
 
-  const boundKey = restoreBoundPrefixFromMessages(transcript.messages, { rosterOnly: true })
+  const joinsBoard = meta?.swarmBrief === undefined
+  if (joinsBoard) declareLawfulPrefixChange(processOwnerForLane(agentId), 'this crewmate joins the crew board')
+  const boundKey = joinsBoard ? null : restoreBoundPrefixFromMessages(transcript.messages, { rosterOnly: true })
   const restoredContexts =
     boundKey !== null ? recordedRequestContexts(transcript.messages, boundKey) : null
   if (restoredContexts !== null) {
@@ -328,13 +331,7 @@ export async function resumeCrewmateBackground(args: {
   const crewmatePermissionMode = selectedAgent.permissionMode ?? 'implement'
   let crewmateTools: ReturnType<typeof resolveCrewmateTools>
   try {
-    await latchSwarmCrewmate(
-      agentId,
-      meta?.name ?? description,
-      true,
-      undefined,
-      task.abortController!.signal,
-    )
+    latchSwarmCrewmate(agentId, meta?.name ?? description, undefined, task.abortController!.signal)
     const appState = toolUseContext.getAppState()
     const pool = assembleToolPool(
       {
@@ -342,7 +339,6 @@ export async function resumeCrewmateBackground(args: {
         mode: crewmatePermissionMode,
       },
       appState.mcp.tools ?? [],
-      agentId,
     )
     crewmateTools = resolveCrewmateTools(selectedAgent, crewmatePermissionMode, pool)
   } catch (error) {
@@ -357,7 +353,6 @@ export async function resumeCrewmateBackground(args: {
     const updatedRecord = recordAfterResume(meta, latestMeta, {
       fresh: {
         agentType: selectedAgent.agentType,
-        ...(meta?.swarm !== undefined ? { swarm: meta.swarm } : {}),
         ...(worktreePath !== undefined ? { worktreePath } : {}),
         ...(cwdPath !== undefined ? { cwd: cwdPath } : {}),
         description,

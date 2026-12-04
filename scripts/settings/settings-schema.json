@@ -6,7 +6,7 @@
       "type": "string"
     },
     "swarm": {
-      "description": "Live crew board switch; user settings only, on by default",
+      "description": "Shows crew board messages in the chat; user settings only, on by default",
       "type": "object",
       "properties": {
         "enabled": {

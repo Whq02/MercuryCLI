@@ -11,12 +11,17 @@ import { tensorFoldShortName } from '../../models/tensorfold/starting.js'
 import { canonicalWorkspaceId } from './admission.js'
 import { readSessionWorkers } from './store.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { describeSignInRead } from '../session-seat/signInView.js'
 
 export function resumeModelKeyOf(sessionId: string, workspaceDir: string, dir?: string): string | undefined {
+  return resumeModelChoiceOf(sessionId, workspaceDir, dir)?.modelKey
+}
+
+export function resumeModelChoiceOf(sessionId: string, workspaceDir: string, dir?: string): { modelKey: string; signOuts?: number } | undefined {
   const fromRecord = Object.values(readSessionWorkers(dir))
     .filter(r => r.sessionId === sessionId && r.modelKey !== undefined && r.keyless !== true)
-    .sort((a, b) => b.spawnedAt - a.spawnedAt)[0]?.modelKey
-  if (fromRecord !== undefined) return fromRecord
+    .sort((a, b) => b.spawnedAt - a.spawnedAt)[0]
+  if (fromRecord !== undefined) return { modelKey: fromRecord.modelKey, ...(fromRecord.modelSignOuts !== undefined ? { signOuts: fromRecord.modelSignOuts } : {}) }
   let workspaceId = workspaceDir
   try {
     workspaceId = canonicalWorkspaceId(workspaceDir)
@@ -25,7 +30,7 @@ export function resumeModelKeyOf(sessionId: string, workspaceDir: string, dir?: 
   }
   const transcript = join(getProjectDir(workspaceId), `${sessionId}.jsonl`)
   if (!existsSync(transcript)) return undefined
-  let retained: string | undefined
+  let retained: { modelKey: string; signOuts?: number } | undefined
   try {
     scanTranscriptLinesBackward(transcript, line => {
       if (!line.includes('assistant') && !line.includes('output') && !line.includes('"metaKind":"model"')) return
@@ -35,15 +40,15 @@ export function resumeModelKeyOf(sessionId: string, workspaceDir: string, dir?: 
           typeof row.recordId === 'string' && row.payload !== undefined
             ? recordToEntry(row as MercuryRecord)
             : row
-        ) as { type?: unknown; model?: unknown; message?: { model?: unknown } }
+        ) as { type?: unknown; model?: unknown; signOuts?: unknown; message?: { model?: unknown } }
         const chosen = sessionModelOfEntry(entry)
         if (chosen !== undefined) {
-          retained = chosen
+          retained = { modelKey: chosen, ...(typeof entry.signOuts === 'number' ? { signOuts: entry.signOuts } : {}) }
           return true
         }
         const served = servedModelOfAssistantRow(entry)
         if (served !== undefined) {
-          retained = billingSafeRetainedForm(served)
+          retained = { modelKey: billingSafeRetainedForm(served) }
           return true
         }
       } catch (error) {
@@ -62,6 +67,18 @@ export async function laneOffNote(refusal: string): Promise<string | undefined> 
   const { getGeminiAvailability } = await import('../../models/roads/gemini/geminiCatalogue.js')
   const gemini = getGeminiAvailability()
   return gemini.state === 'disabled' && gemini.why === 'sign-in-off' ? gemini.reason : undefined
+}
+
+export function dashJoined(clauses: readonly string[]): string {
+  return clauses.map((clause, at) => (at < clauses.length - 1 ? clause.replace(/\.$/, '') : clause)).join(' — ')
+}
+
+export async function modelRefusalWords(refusal: { reason: string; action?: string; detail?: string }): Promise<string> {
+  const laneOff = await laneOffNote(refusal.reason)
+  const said = laneOff ?? refusal.detail
+  const family = refusal.reason.startsWith('no-credential:') ? refusal.reason.slice('no-credential:'.length) : undefined
+  const head = `model refused (${refusal.reason})${laneOff === undefined && refusal.action !== undefined ? ` · ${refusal.action}` : ''}`
+  return dashJoined([head, ...(said !== undefined ? [said] : []), ...(family !== undefined ? [describeSignInRead(family)] : [])])
 }
 
 export function localModelNotServedNote(id: string): string {

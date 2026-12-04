@@ -5,12 +5,12 @@ mod keys;
 use keys::{KeyName, Modifier};
 
 #[link(name = "CoreFoundation", kind = "framework")]
-extern "C" {
+unsafe extern "C" {
     fn CFRelease(cf: CFTypeRef);
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
-extern "C" {
+unsafe extern "C" {
     fn CGEventSourceCreate(state: i32) -> CGEventSourceRef;
     fn CGEventCreateKeyboardEvent(source: CGEventSourceRef, keycode: u16, down: bool) -> CGEventRef;
     fn CGEventKeyboardSetUnicodeString(event: CGEventRef, length: usize, string: *const u16);
@@ -38,7 +38,7 @@ fn built() -> MutexGuard<'static, Vec<Built>> { BUILT.get_or_init(|| Mutex::new(
 fn reset() { built().clear(); }
 fn last() -> Built { built().last().cloned().expect("a key event was built") }
 
-unsafe fn post(event: CGEventRef) -> Result<(), String> {
+unsafe fn post(event: CGEventRef) -> Result<(), String> { unsafe {
     if event.is_null() {
         return Err("the event could not be created".to_string());
     }
@@ -53,7 +53,7 @@ unsafe fn post(event: CGEventRef) -> Result<(), String> {
     });
     CFRelease(event);
     Ok(())
-}
+}}
 
 const CHORD_FLAGS: u64 = FLAG_CONTROL | FLAG_ALTERNATE | FLAG_COMMAND;
 fn chorded(flags: u64) -> bool { flags & CHORD_FLAGS != 0 }

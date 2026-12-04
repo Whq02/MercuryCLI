@@ -30,7 +30,7 @@ const { voicePackPlatform } = await import('../../src/integrations/voice-pack/vo
 const PACK_DIR = pack.embedPackDirFor(ROOT, voicePackPlatform())
 const cached = join(ROOT, models.EMBED_MODELS_VENDOR_PATH, models.embedDefaultModel().file)
 if (!existsSync(join(PACK_DIR, pack.EMBED_PACK_MANIFEST_FILE)) || !existsSync(cached)) {
-  console.log('prove-embed-index-off-thread: SKIP (the embed pack or the default model is absent on this host — bun run scripts/vendor/build-embed.ts and scripts/vendor/fetch-embed-models.ts)')
+  console.log('prove-embed-index-off-thread: SKIP (the embed pack or the default model is absent on this host — bun run scripts/vendor/build-native.ts --pack embed and scripts/vendor/fetch-embed-models.ts)')
   rmSync(SCRATCH, { recursive: true, force: true })
   process.exit(0)
 }

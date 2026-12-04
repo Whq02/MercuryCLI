@@ -184,7 +184,7 @@ export async function extractMediaTranscript(path: string, format: string, signa
     signal.throwIfAborted()
     const answer = await decode(encodeWav(pcm), { choice: { kind: 'local', label: prepared.local.label, model: prepared.local.model }, signal })
     if (answer.model !== prepared.local.model) throw new Error('The speech model changed during transcription; Read the file again.')
-    if (!answer.segments) throw new Error('The Whisper driver has no segment timestamps; update Mercury or rebuild it with `bun run scripts/vendor/build-whisper.ts`.')
+    if (!answer.segments) throw new Error('The Whisper driver has no segment timestamps; update Mercury or rebuild it with `bun run scripts/vendor/build-native.ts --pack whisper`.')
     const start = bytes / PCM_BYTES_PER_SECOND * 1000
     const duration = pcm.length / PCM_BYTES_PER_SECOND * 1000
     for (const segment of answer.segments) {

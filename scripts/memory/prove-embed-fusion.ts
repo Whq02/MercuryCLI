@@ -32,7 +32,7 @@ const knapsack = await import('../../src/sessions/mneme/entryKnapsack.js')
 
 const PACK_DIR = join(ROOT, 'vendor', 'embed', 'darwin-arm64')
 if (!existsSync(join(PACK_DIR, '.vendor-manifest.json'))) {
-  console.log('prove-embed-fusion: SKIP (no embed pack on this host — bun run scripts/vendor/build-embed.ts builds it)')
+  console.log('prove-embed-fusion: SKIP (no embed pack on this host — bun run scripts/vendor/build-native.ts --pack embed builds it)')
   process.exit(0)
 }
 seedEmbedPackDirForTest(PACK_DIR)

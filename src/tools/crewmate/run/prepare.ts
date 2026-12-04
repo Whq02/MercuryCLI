@@ -34,7 +34,6 @@ import type { connectCrewmateMcpServers, landCrewmateTranscriptRows, resolveCrew
 
 type PrepareNeeds = Pick<RunCrewmateParams, 'lane' | 'name' | 'description' | 'override' | 'agentDefinition' | 'instructionProfileOverride' | 'toolUseContext' | 'isAsync' | 'canShowPermissionPrompts' | 'allowedTools' | 'effortOverride' | 'useExactTools' | 'promptMessages' | 'cwd' | 'availableTools' | 'structuredOutputSpec' | 'worktreePath' | 'thinkingConfigOverride' | 'querySource' | 'contentReplacementState' | 'seatHolder' | 'onWait' | 'preserveToolUseResults' | 'onTurnProgress' | 'onCacheSafeParams' | 'model' | 'launchedAt'> & {
   agentId: AgentId
-  swarm: boolean
   abortController: AbortController
   slimAgentGateOn: () => boolean
   withoutInstructionBlob: (context: { [k: string]: string }) => { [k: string]: string }
@@ -61,7 +60,7 @@ type PrepareNeeds = Pick<RunCrewmateParams, 'lane' | 'name' | 'description' | 'o
   resolvedEffort: ReturnType<typeof resolveCrewmateEffort>
 }
 
-export async function prepareCrewmateRun({ agentId, name, description, swarm, abortController, override, agentDefinition, slimAgentGateOn, withoutInstructionBlob, instructionProfileOverride, readOnlyScout, toolUseContext, isAsync, canShowPermissionPrompts, allowedTools, effortOverride, useExactTools, resolveAgentEffort, hookScope, promptMessages, resolvedAgentModel, cwd, rootSetAppState, preloadSkills, connectAgentMcpServers, mcp, availableTools, structuredOutputSpec, reviewReceipt, worktreePath, buildAgentSystemPrompt, seat, thinkingConfigOverride, isFork, querySource, readFileState, contentReplacementState, childContextRef, agentKind, seatHolder, onWait, preserveToolUseResults, run, onTurnProgress, accountant, touchThrough, initialMessages, onCacheSafeParams, landAgentTranscriptRows, model, launchedAt, lane, resolvedEffort }: PrepareNeeds) {
+export async function prepareCrewmateRun({ agentId, name, description, abortController, override, agentDefinition, slimAgentGateOn, withoutInstructionBlob, instructionProfileOverride, readOnlyScout, toolUseContext, isAsync, canShowPermissionPrompts, allowedTools, effortOverride, useExactTools, resolveAgentEffort, hookScope, promptMessages, resolvedAgentModel, cwd, rootSetAppState, preloadSkills, connectAgentMcpServers, mcp, availableTools, structuredOutputSpec, reviewReceipt, worktreePath, buildAgentSystemPrompt, seat, thinkingConfigOverride, isFork, querySource, readFileState, contentReplacementState, childContextRef, agentKind, seatHolder, onWait, preserveToolUseResults, run, onTurnProgress, accountant, touchThrough, initialMessages, onCacheSafeParams, landAgentTranscriptRows, model, launchedAt, lane, resolvedEffort }: PrepareNeeds) {
   let userContext = override?.userContext ?? (await getUserContext())
   const systemContext = { ...(override?.systemContext ?? (await getSystemContext())) }
 
@@ -162,7 +161,7 @@ export async function prepareCrewmateRun({ agentId, name, description, swarm, ab
   mcp.tools = agentMcp.tools
   mcp.cleanup = agentMcp.cleanup
 
-  const tools = crewmateToolsOf({ availableTools, swarm, mcp, structuredOutputSpec, reviewReceipt, worktreePath, readOnlyScout })
+  const tools = crewmateToolsOf({ availableTools, mcp, structuredOutputSpec, reviewReceipt, worktreePath, readOnlyScout })
 
   const enabledToolNames = new Set(tools.map(tool => tool.name))
   const systemPrompt: string[] =
@@ -177,7 +176,7 @@ export async function prepareCrewmateRun({ agentId, name, description, swarm, ab
     ))
   if (reviewReceipt !== undefined) systemPrompt.push(REVIEW_BRIEF, `Your declared review receipt is ${reviewReceipt}. Only its Review section is editable. Run bun verification under scripts, bash suite runners, or bun run typecheck in the frozen worktree; a with-box-lock.sh wrapper with a literal temporary BASE is accepted. Verification commands have a fresh temporary home and filesystem confinement: sources and the report are read-only, temporary results are writable. Ordinary permission checks still apply; unavailable confinement refuses without running.`)
   if (structuredOutputSpec !== undefined) systemPrompt.push(contractLine(structuredOutputSpec))
-  const swarmWords = swarm ? swarmBrief(agentId, override?.swarmBrief) : null
+  const swarmWords = swarmBrief(agentId, override?.swarmBrief)
   if (swarmWords !== null) systemPrompt.push(swarmWords)
 
   const { childContext, thinkingOverride } = childContextOf({ toolUseContext, posture, thinkingConfigOverride, agentId, agentDefinition, abortController, agentGetAppState, isAsync, tools, resolvedAgentModel, mcp, isFork, querySource, readFileState, contentReplacementState, childContextRef, worktreePath, agentKind, seatHolder, description, onWait, preserveToolUseResults })
@@ -220,7 +219,7 @@ export async function prepareCrewmateRun({ agentId, name, description, swarm, ab
     passedOver(error)
   }
   if (!recordUnread) {
-    await writeCrewmateMetadata(agentId, runStartRecordOf({ latestRecord, model, effortOverride, agentDefinition, swarm, worktreePath, cwd, description, name, launchedAt, lane, swarmWords, thinkingOverride, structuredOutputSpec, instructionCapture, resolvedAgentModel, resolvedEffort })).catch((error: unknown) => {
+    await writeCrewmateMetadata(agentId, runStartRecordOf({ latestRecord, model, effortOverride, agentDefinition, worktreePath, cwd, description, name, launchedAt, lane, swarmWords, thinkingOverride, structuredOutputSpec, instructionCapture, resolvedAgentModel, resolvedEffort })).catch((error: unknown) => {
       logForDebugging(`runAgent: the record of crewmate ${agentId} could not be saved, so a resume falls back to the default agent type, model and directory: ${errorMessage(error)}`)
     })
   }

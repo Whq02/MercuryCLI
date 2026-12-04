@@ -135,7 +135,7 @@ const SLEEP_TOOL = cycleTolerant(() => SleepTool)
 const MONITOR_TOOL = cycleTolerant(() => MonitorTool)
 const RECORD_CONVENTION_TOOL = cycleTolerant(() => RecordConventionTool)
 
-export function getAllBaseTools(agentId?: string): Tools {
+export function getAllBaseTools(): Tools {
   const search = searchToolsAvailability()
   const searchReady = search.available && search.mode !== 'embedded'
   const candidates: Array<Tool | false | null | undefined> = [
@@ -181,7 +181,7 @@ export function getAllBaseTools(agentId?: string): Tools {
     ...(isWorktreeModeEnabled() ? [EnterWorktreeTool, ExitWorktreeTool] : []),
     ...(checkpointRewindEnabled() ? [CheckpointTool, RewindTool] : []),
     cycleTolerant(() => SendMessageTool),
-    ...swarmTools(agentId),
+    ...swarmTools(),
     cycleTolerant(() => ResumeCrewmateTool),
     SLEEP_TOOL,
     ...(SCHEDULING_ENABLED_AT_LOAD ? [CronCreateTool, CronDeleteTool, CronListTool, ScheduleWakeupTool] : []),
@@ -231,18 +231,18 @@ const SPECIAL_TOOL_NAMES = new Set([
   StructuredOutputTool.name,
 ])
 
-export function getTools(permissionContext: ToolPermissionContext, agentId?: string): Tools {
-  const settled = settledTools(permissionContext, agentId)
+export function getTools(permissionContext: ToolPermissionContext): Tools {
+  const settled = settledTools(permissionContext)
   if (getIsNonInteractiveSession() && settled.some(tool => tool.name === BashTool.name)) beginLoginFiles()
   return settled
 }
 
-function settledTools(permissionContext: ToolPermissionContext, agentId?: string): Tools {
+function settledTools(permissionContext: ToolPermissionContext): Tools {
   const selected = permissionContext.baseTools
   if (selected === undefined && isEnvTruthy(flagEnv('MERCURY_BARE'))) {
     return filterToolsByDenyRules([BashTool, ReadTool, EditTool, WriteTool] as Tool[], permissionContext)
   }
-  const base = getAllBaseTools(agentId).filter(tool => !SPECIAL_TOOL_NAMES.has(tool.name) && (selected === undefined || selected.includes(tool.name)))
+  const base = getAllBaseTools().filter(tool => !SPECIAL_TOOL_NAMES.has(tool.name) && (selected === undefined || selected.includes(tool.name)))
   const filtered = filterToolsByDenyRules(base, permissionContext)
   const enabled = filtered.map(tool => {
     try {
@@ -259,9 +259,8 @@ function settledTools(permissionContext: ToolPermissionContext, agentId?: string
 export function assembleToolPool(
   permissionContext: ToolPermissionContext,
   mcpTools: Tools,
-  agentId?: string,
 ): Tools {
-  const builtIns = [...getTools(permissionContext, agentId)].sort((a, b) => a.name.localeCompare(b.name))
+  const builtIns = [...getTools(permissionContext)].sort((a, b) => a.name.localeCompare(b.name))
   const mcp = mcpToolPartition(mcpTools, permissionContext)
   const seen = new Set<string>()
   const pool: Tool[] = []

@@ -65,7 +65,6 @@ import type {
   WorkspaceFactsV1,
 } from './types.js'
 import { bootBirthFacts, type BootBirthFacts } from '../../daemon/switchboard/bootBirthFacts.js'
-import { swarmMasterEnabled } from '../../crew/board/seam.js'
 import type { BoardViewSnapshot } from '../../crew/board/contracts.js'
 import { seatInitialPermissionMode } from '../../daemon/concourse-workers/concourseWorkers.js'
 import { AdmissionPart } from './daemon/admission.js'
@@ -431,7 +430,7 @@ abstract class ConnectorHandOffs {
 
   swarmBoard(): BoardViewSnapshot | null {
     if (this.factsPart.read() !== null) return this.factsPart.swarmBoard()
-    return swarmMasterEnabled() ? this.factsPart.pendingSwarm() : null
+    return this.factsPart.pendingSwarm()
   }
 
   subscribeWork(listener: () => void): () => void {

@@ -135,8 +135,8 @@ export function swarmCheck(): CheckSpec {
       const master = swarmMasterEnabled()
       return {
         status: master ? 'ok' : 'off',
-        evidence: master ? `Swarm ${swarmSessionEnabled() ? 'on' : 'off'} for new crewmates` : 'Swarm off',
-        detail: 'swarm.enabled in user settings.json is the master switch; /swarm on enables this session for subsequently launched crewmates.',
+        evidence: master ? `crew chat rows ${swarmSessionEnabled() ? 'shown' : 'hidden'} for this session` : 'crew chat rows off',
+        detail: 'swarm.enabled in user settings.json shows or hides crew board messages in the chat; /swarm off hides them for one session. The crew board itself is always on.',
         link: '/config',
       }
     },

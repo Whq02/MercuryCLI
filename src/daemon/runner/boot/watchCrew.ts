@@ -30,6 +30,8 @@ async function run(ports: RunnerPorts): Promise<BootMade<'stopHostNotices' | 'pa
     () => getLastCacheSafeParams()?.toolUseContext as ToolUseContext | undefined ?? null,
     canUseTool,
     () => live.sessionInitialized && !quiescence.committed && !isShuttingDown(),
+    undefined,
+    async () => (live.inFlightAbort === null ? null : ports.relaunchContext()),
   )
   const swarmLead = watchSwarmLead(
     () => live.sessionInitialized && !live.inputClosed && !isShuttingDown() && live.inFlightAbort === null,
