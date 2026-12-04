@@ -179,7 +179,7 @@ export const STARTUP_MENU: readonly MenuRow[] = [
     defaultLabel: 'off',
     summary: 'every model gets the short prompt — weaker models can do worse with it',
     detail: {
-      controls: 'The system prompt of the sessions started after this choice. Off (the default): Opus, Astra, Carbon, Fable and Mythos models released on or after 2 September 2026 get the short prompt, and every other model gets the full one. Local models have their own row.',
+      controls: 'The system prompt of the sessions started after this choice, their crewmates included. Off (the default): Opus, Astra, Carbon, Fable and Mythos models released on or after 2 September 2026 get the short prompt, and every other model gets the full one. Local models have their own row.',
       on: ['every model gets the short prompt', 'weaker models can do worse with it'],
       off: ['Opus, Astra, Carbon, Fable and Mythos models released on or after 2 September 2026 get the short prompt; every other model gets the full one'],
     },

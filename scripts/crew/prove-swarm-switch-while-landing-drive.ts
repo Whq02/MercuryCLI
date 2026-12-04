@@ -25,7 +25,7 @@ const WAITING = 'Lead is waiting.'
 const WOKEN = 'WAKE-REPLY.'
 const NOTED = 'ALPHA-NOTED.'
 const FIRST = 'FIRST-REPLY.'
-const SWARM_ON = 'Swarm on for new crewmates'
+const SWARM_ON = 'Crew chat rows shown for this session'
 const OWNER_LINE = 'hello crew'
 const TITLE = 'Landing name'
 const textRows = (grid: Grid): string[] => grid.map(row => row.map(cell => cell.c || ' ').join('').replace(/\s+$/, ''))
@@ -196,16 +196,17 @@ section('§1 /swarm off and then the first prompt, both typed while the session 
   stopDaemon(leg)
   const noted = run.marks.get('noted') ?? []
   const after = run.marks.get('on-after') ?? run.final
-  printFrame('the first prompt answered, the swarm off', noted)
+  printFrame('the first prompt answered, the rows hidden', noted)
   printFrame('/swarm on typed after the first prompt', after)
   check('the capture ran every send (engine exit 0)', run.status === 0 && sid !== '', `exit ${run.status} · session ${sid} · ${run.log.slice(-400)}`)
   const offAt = commandAt(record, 'off')
   const askedAt = promptAt(record, PROMPT)
   check('the conversation heard the switch: its record holds /swarm off, and before the first prompt as typed (the parent\'s record holds no such row: its window answered for itself)', offAt >= 0 && askedAt > offAt, `${heldHint} · /swarm off at row ${offAt}, the prompt at row ${askedAt}, of ${record.length}`)
   check('…and the switch it recorded says off, then on once /swarm on is typed', switchRows(record).includes('off') && switchRows(record).at(-1) === 'on', `${heldHint} · switch rows ${switchRows(record).join(' ')}`)
-  check('the first prompt\'s crewmate was launched with no board: no request of the lead or of the crewmate offers CrewBoard (the parent offers it in every one)', requests.length >= 4 && requests.every(request => !offers(request, 'CrewBoard')), `${heldHint} · ${requests.map(request => `${request.model}:${offers(request, 'CrewBoard')}`).join(' ')}`)
-  check('…so the lead is not woken by a post: it waits, then notes the crewmate\'s end (the parent\'s lead is woken and answers the post)', record.some(row => row.includes(NOTED)) && !record.some(row => row.includes(WOKEN)) && !requests.some(request => says(request, 'crew-board-event:')), `${heldHint} · woken ${record.some(row => row.includes(WOKEN))} · packets ${requests.filter(request => says(request, 'crew-board-event:')).length}`)
-  check('no board file stands under the home while the swarm is off', boardsBeforeOn !== null && (boardsBeforeOn as string[]).length === 0, `${heldHint} · ${boardsBeforeOn === null ? 'never sampled' : short(boardsBeforeOn, leg)}`)
+  check('the switch hides rows and nothing else: every request of the lead and of the first prompt\'s crewmate offers CrewBoard', requests.length >= 4 && requests.every(request => offers(request, 'CrewBoard')), `swarmTools in src/crew/board/seam.ts must offer the board whatever the switch says · ${requests.map(request => `${request.model}:${offers(request, 'CrewBoard')}`).join(' ')}`)
+  check('…and the lead is woken by the crewmate\'s post and answers it', record.some(row => row.includes(WOKEN)) && requests.some(request => says(request, 'crew-board-event:') && says(request, 'ALPHA-ASK')), `watchSwarmLead in src/crew/board/seam.ts must wake the lead whatever the switch says · woken ${record.some(row => row.includes(WOKEN))} · packets ${requests.filter(request => says(request, 'crew-board-event:')).length}`)
+  check('…while the chat paints no row for that post: the switch typed while the session landed is the one the session keeps', inOrder(noted, [WAITING, WOKEN, NOTED]) && !noted.some(line => line.includes(`[alpha] ${ASK}`)), `${heldHint} · ${noted.filter(line => line.includes('alpha') || line.includes('REPLY') || line.includes('NOTED')).map(line => line.trim()).join(' | ')}`)
+  check('the launch made the conversation\'s board file while the rows were hidden', boardsBeforeOn !== null && (boardsBeforeOn as string[]).length === 1 && boardSession((boardsBeforeOn as string[])[0]!) === sid, `swarmStore in src/crew/board/seam.ts must open the board for a launch whatever the switch says · ${boardsBeforeOn === null ? 'never sampled' : short(boardsBeforeOn, leg)}`)
   check('/swarm on after the first prompt behaves as it did: the command, its answer and the launch row', inOrder(after, [NOTED, '/swarm on', `${SWARM_ON}.`]) && after.some(line => line.includes('[main] Swarm launched')), heldHint + ' · ' + after.filter(line => line.includes('warm')).map(line => line.trim()).join(' | '))
   check('…and it makes the one board file, under the conversation\'s id', boards.length === 1 && boardSession(boards[0]!) === sid, `${heldHint} · ${short(boards, leg)}`)
   check('one conversation file under the home, the conversation\'s', chats.length === 1 && basename(chats[0]!, '.jsonl') === sid, short(chats, leg))

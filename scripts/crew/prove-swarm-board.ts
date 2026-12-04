@@ -22,7 +22,6 @@ const { updateSettingsForSource } = await import('../../src/platform/settings/se
 const seam = await import('../../src/crew/board/seam.ts')
 const { runSwarmCommand } = await import('../../src/commands/swarm/swarm.ts')
 const { getAllBaseTools } = await import('../../src/tools/kit/toolList.ts')
-const { writeCrewmateMetadata } = await import('../../src/sessions/transcripts/paths.ts')
 const { getDefaultAppState } = await import('../../src/screen/app-state/AppStateStore.ts')
 const { createAssistantMessage } = await import('../../src/engine/messages/messages.ts')
 const { createFileStateCacheWithSizeLimit } = await import('../../src/platform/files/fileStateCache.ts')
@@ -40,28 +39,31 @@ let checks = 0
 function check(label: string, truth: unknown): void { assert(truth, label); checks++; console.log(`PASS ${label}`) }
 
 check('cold, with nothing set, the master is on and no implementation is imported', seam.swarmMasterEnabled() && !seam.swarmModuleLoaded())
-check('a new session starts on and offers the deferred board tool', seam.swarmSessionEnabled() && getAllBaseTools().some(t => t.name === 'CrewBoard' && t.shouldDefer))
-check('with swarm on the Crewmate tool says that seats talk to each other directly', (await crewmateManual()).includes(SEATS_TALK))
+check('a new session shows its rows and offers the board tool, in full on a cloud road', seam.swarmSessionEnabled() && getAllBaseTools().some(t => t.name === 'CrewBoard' && t.loadInFullOnCloud === true))
+check('the Crewmate tool says that seats talk to each other directly', (await crewmateManual()).includes(SEATS_TALK))
 runSwarmCommand('off')
-check('off removes the board tool for this session', !getAllBaseTools().some(t => t.name === 'CrewBoard'))
-check('with the session switched off the Crewmate tool leaves that line out', !(await crewmateManual()).includes('Seats talk'))
+check('off hides the rows and leaves the board tool where it was', !seam.swarmSessionEnabled() && getAllBaseTools().some(t => t.name === 'CrewBoard'))
+check('with the session switched off the Crewmate tool still says it', (await crewmateManual()).includes(SEATS_TALK))
 updateSettingsForSource('userSettings', { swarm: { enabled: false } })
-check('an explicit false is the opt-out: the command answers with the setting door', !seam.swarmMasterEnabled() && runSwarmCommand('on').includes('swarm.enabled') && !seam.swarmSessionEnabled())
+check('an explicit false hides the rows in every session: the command answers with the setting door', !seam.swarmMasterEnabled() && runSwarmCommand('status').includes('/config') && !seam.swarmSessionEnabled())
 updateSettingsForSource('projectSettings', { swarm: { enabled: true } })
-check('a repository cannot enable the board', !seam.swarmMasterEnabled())
-check('with the master setting false the Crewmate tool leaves that line out', !(await crewmateManual()).includes('Seats talk'))
+check('a repository cannot turn the rows on', !seam.swarmMasterEnabled())
+check('with the setting false the board tool and the Crewmate tool\'s line stay', getAllBaseTools().some(t => t.name === 'CrewBoard') && (await crewmateManual()).includes(SEATS_TALK))
 updateSettingsForSource('userSettings', { swarm: { enabled: undefined } })
 updateSettingsForSource('projectSettings', { swarm: { enabled: false } })
 check('with the user setting absent the master is on, and a repository cannot turn it off either', seam.swarmMasterEnabled())
 updateSettingsForSource('userSettings', { swarm: { enabled: true } })
-check('the master setting does not override a session switched off', seam.swarmMasterEnabled() && !seam.swarmSessionEnabled() && runSwarmCommand('status').startsWith('Swarm off'))
-check('an earlier launch stays plain', await seam.latchSwarmCrewmate('earlier', 'Earlier') === false)
-await writeCrewmateMetadata('earlier' as never, { agentType: 'mercury-crew', swarm: false })
+check('the master setting does not override a session switched off', seam.swarmMasterEnabled() && !seam.swarmSessionEnabled() && runSwarmCommand('status').startsWith('Crew chat rows hidden'))
+check('a seat launched with the session switched off is on the board all the same', (seam.latchSwarmCrewmate('earlier', 'Earlier'), seam.swarmRoad('earlier')))
+updateSettingsForSource('userSettings', { swarm: { enabled: false } })
+const askedWhileOff = runSwarmCommand('on')
+updateSettingsForSource('userSettings', { swarm: { enabled: true } })
+check('/swarm on typed while the setting is off answers the setting door and is kept: the rows show once the setting is on', askedWhileOff.includes('/config') && seam.swarmSessionEnabled())
+runSwarmCommand('off')
 const enabledResult = runSwarmCommand('on')
-check(`the command turns enrollment back on (${enabledResult})`, enabledResult.startsWith('Swarm on') && seam.swarmModuleLoaded())
+check(`the command shows the rows again (${enabledResult})`, enabledResult.startsWith('Crew chat rows shown') && seam.swarmModuleLoaded())
 check('switched on again the Crewmate tool says it again', (await crewmateManual()).includes(SEATS_TALK))
-check('plain launch does not migrate', !await seam.latchSwarmCrewmate('earlier', 'Earlier'))
-check('two later crewmates join', await seam.latchSwarmCrewmate('alpha', 'Alpha') && await seam.latchSwarmCrewmate('beta', 'Beta'))
+check('two later crewmates join', (seam.latchSwarmCrewmate('alpha', 'Alpha'), seam.latchSwarmCrewmate('beta', 'Beta'), seam.swarmRoad('alpha') && seam.swarmRoad('beta')))
 const board = seam.swarmStore()!
 let changes = 0
 const unsubscribe = board.subscribe(() => { changes++ })
@@ -71,7 +73,7 @@ const set = (fn: (s: typeof state) => typeof state): void => { state = fn(state)
 const context = (agentId?: string): any => ({
   agentId,
   abortController: new AbortController(),
-  options: { tools: [...seam.swarmTools(agentId), SendMessageTool, ResumeCrewmateTool], commands: [], engineModel: 'fixture-model', thinkingConfig: { type: 'adaptive' }, mcpClients: [], mcpResources: {}, isNonInteractiveSession: true, agentDefinitions: { activeAgents: [], allAgents: [] } },
+  options: { tools: [...seam.swarmTools(), SendMessageTool, ResumeCrewmateTool], commands: [], engineModel: 'fixture-model', thinkingConfig: { type: 'adaptive' }, mcpClients: [], mcpResources: {}, isNonInteractiveSession: true, agentDefinitions: { activeAgents: [], allAgents: [] } },
   getAppState: () => state, setAppState: set, setAppStateForTasks: set,
   messages: [], readFileState: createFileStateCacheWithSizeLimit(100), setInProgressToolUseIDs() {}, setResponseLength() {}, updateFileHistoryState() {}, updateAttributionState() {},
 })
@@ -114,8 +116,6 @@ check('prepared but undispatched notifications are retained', JSON.stringify(get
 seam.swarmPresented('beta', packetMessages, 'request-1')
 check('dispatch acknowledgment removes the pending copy', getSwarmAttachments(context('beta'), []).length === 0)
 check('replayed acknowledgment does not redeliver', (seam.swarmPresented('beta', packetMessages, 'request-1'), getSwarmAttachments(context('beta'), []).length === 0))
-const plain = await dispatch('alpha', 'SendMessage', { to: 'earlier', message: 'Plain seat note.' })
-check('pre-swarm recipient stays on its original inbox once', plain.success && drainPendingMessages('earlier', () => state, set).length === 1 && getSwarmAttachments(context('earlier'), []).length === 0)
 operatorPauseGate.pause()
 const paused = await SendMessageTool.call({ to: 'beta', message: 'Wait until resumed.' }, context())
 check('a peer note cannot lift an owner pause', paused.data.success && operatorPauseGate.holds('beta') && getSwarmAttachments(context('beta'), []).length === 0)
@@ -124,9 +124,8 @@ check('peer interrupt is refused without reopening pause', !interrupted.data.suc
 operatorPauseGate.resume()
 check('pause keeps the direct note queued until resumed', JSON.stringify(drainPendingMessages('beta', () => state, set)).includes('Wait until resumed.'))
 runSwarmCommand('off')
-check('off hides the lead board and stops lead delivery', !getAllBaseTools().some(t => t.name === 'CrewBoard') && !seam.swarmView().on && seam.swarmBoundary(undefined, new Set()).length === 0)
-check('off preserves earlier board seats', seam.swarmRoad('alpha') && seam.swarmRoad('beta'))
-check('off makes future seats plain', !await seam.latchSwarmCrewmate('later', 'Later'))
+check('off leaves the lead on the board: its tool and its view stay', getAllBaseTools().some(t => t.name === 'CrewBoard') && seam.swarmView().on)
+check('off keeps every board seat', seam.swarmRoad('alpha') && seam.swarmRoad('beta'))
 runSwarmCommand('on')
 const post = { clientOpId: 'retry', kind: 'ask' as const, text: 'A retry-safe question.' }
 const principal = seam.swarmPrincipal('beta')!
@@ -161,8 +160,8 @@ const mirroredResume = seam.mirrorSwarmResume(resumeContext, 'alpha', 'Continue 
 seam.mirrorSwarmResume(resumeContext, 'alpha', 'Continue the parser work.')
 check('lead continuation mirrors once without another inbox delivery', mirroredResume?.ok && board.view().events.filter(event => event.text === 'Continue the parser work.… (sent directly)').length === 1 && drainPendingMessages('alpha', () => state, set).length === 0)
 updateSettingsForSource('userSettings', { swarm: { enabled: false } })
-const masterHeld = seam.swarmPeerMessage(context('alpha'), 'beta', 'Held by the master switch.')
-check('master off refuses rather than migrating a board member to the old inbox', masterHeld.handled && !masterHeld.result?.success && seam.swarmTools('beta').length === 0 && drainPendingMessages('beta', () => state, set).length === 0)
+const masterOff = seam.swarmPeerMessage(context('alpha'), 'beta', 'Posted with the setting off.')
+check('with the setting off a peer note is still a board post, never the old inbox', masterOff.handled && masterOff.result?.success === true && seam.swarmTools().length === 1 && drainPendingMessages('beta', () => state, set).length === 0)
 updateSettingsForSource('userSettings', { swarm: { enabled: true } })
 unsubscribe()
 const { open } = await import('../../src/crew/board/store.ts')

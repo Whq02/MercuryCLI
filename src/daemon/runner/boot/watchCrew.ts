@@ -15,7 +15,8 @@ async function run(ports: RunnerPorts): Promise<BootMade<'stopHostNotices' | 'pa
   const { watchHostNotices } = await import('../../../models/hosting/notices.js')
   const stopHostNotices = watchHostNotices(() => getSessionId())
   const party = partyFeed({
-    store: () => (!live.awaitingSessionClaim && swarmSessionEnabled() ? swarmStore(false) : null),
+    store: () => (live.awaitingSessionClaim ? null : swarmStore(false)),
+    messages: swarmSessionEnabled,
     anchor: () => live.turnAnchor ?? undefined,
     record: async row => {
       if (messages.some(message => message.uuid === row.uuid)) return
@@ -30,6 +31,8 @@ async function run(ports: RunnerPorts): Promise<BootMade<'stopHostNotices' | 'pa
     () => getLastCacheSafeParams()?.toolUseContext as ToolUseContext | undefined ?? null,
     canUseTool,
     () => live.sessionInitialized && !quiescence.committed && !isShuttingDown(),
+    undefined,
+    async () => (live.inFlightAbort === null ? null : ports.relaunchContext()),
   )
   const swarmLead = watchSwarmLead(
     () => live.sessionInitialized && !live.inputClosed && !isShuttingDown() && live.inFlightAbort === null,

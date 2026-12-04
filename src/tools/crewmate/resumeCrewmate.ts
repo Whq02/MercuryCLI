@@ -12,6 +12,7 @@ import type { CanUseToolFn, ToolUseContext } from '../kit/tool.js'
 import { assembleToolPool } from '../kit/toolList.js'
 import { latchSwarmCrewmate, settleSwarmCrewmate, swarmResumeAdmitted } from '../../crew/board/seam.js'
 import {
+  CREWMATE_INTERRUPTED_WORDS,
   failCrewmateTask,
   isCrewmateTask,
   registerAsyncCrewmate,
@@ -42,6 +43,7 @@ import {
 } from '../../sessions/transcripts/sessionStorage.js'
 import { reconstructForCrewmateResume } from '../../engine/tool-dispatch/toolResultStorage.js'
 import { recordedRequestContexts, restoreBoundPrefixFromMessages } from '../../models/roads/anthropic/boundPrefixRecord.js'
+import { declareLawfulPrefixChange } from '../../models/roads/lawfulPrefixChange.js'
 import { pendingToolRosterRestore } from '../../models/roads/toolEconomy.js'
 import { getSchemaBoundStructuredOutputTool } from '../structured-output/StructuredOutputTool.js'
 import type { StructuredContract } from '../structured-output/contract.js'
@@ -89,12 +91,12 @@ export function definitionForStoredType(
   )
 }
 
-export function boardResumeRefusal(agentId: string, tasks: Record<string, unknown> | undefined): string | null {
+export function boardResumeRefusal(agentId: string, tasks: Record<string, unknown> | undefined, cut = false): string | null {
   if (operatorPauseGate.holds('main') || operatorPauseGate.holds(agentId)) return 'The operator pause is still in force.'
   const owner = liveCrewmateOwner(agentId, tasks)
   if (owner !== null) return owner.words
   const task = tasks?.[agentId]
-  if (isCrewmateTask(task) && (task.status === 'pending' || task.status === 'killed' || task.stopReason !== undefined || task.paused !== undefined)) return 'The crewmate is held; the lead can resume it.'
+  if (isCrewmateTask(task) && (task.status === 'pending' || ((task.status === 'killed' || task.stopReason !== undefined) && !(cut && task.stopReason === CREWMATE_INTERRUPTED_WORDS)) || task.paused !== undefined)) return 'The crewmate is held; the lead can resume it.'
   if (automaticResumePending(agentId)) return 'The provider recovery already holds this crewmate.'
   return null
 }
@@ -169,6 +171,7 @@ export async function resumeCrewmateBackground(args: {
   effort?: EffortLevel
   automatic?: boolean
   boardEventIds?: string[]
+  cut?: true
   onAdmitted?: () => void
 }): Promise<ResumeCrewmateResult> {
   const { agentId, prompt, toolUseContext } = args
@@ -208,7 +211,9 @@ export async function resumeCrewmateBackground(args: {
     }
   }
 
-  const boundKey = restoreBoundPrefixFromMessages(transcript.messages, { rosterOnly: true })
+  const joinsBoard = meta?.swarmBrief === undefined
+  if (joinsBoard) declareLawfulPrefixChange(processOwnerForLane(agentId), 'this crewmate joins the crew board')
+  const boundKey = joinsBoard ? null : restoreBoundPrefixFromMessages(transcript.messages, { rosterOnly: true })
   const restoredContexts =
     boundKey !== null ? recordedRequestContexts(transcript.messages, boundKey) : null
   if (restoredContexts !== null) {
@@ -284,7 +289,7 @@ export async function resumeCrewmateBackground(args: {
     if (args.automatic !== true || args.canUseTool === undefined) {
       throw new Error('A board resume needs the lead’s guarded resume context.')
     }
-    const refusal = boardResumeRefusal(agentId, tasks)
+    const refusal = boardResumeRefusal(agentId, tasks, args.cut === true)
     if (refusal !== null) {
       throw new Error(refusal)
     }
@@ -328,13 +333,7 @@ export async function resumeCrewmateBackground(args: {
   const crewmatePermissionMode = selectedAgent.permissionMode ?? 'implement'
   let crewmateTools: ReturnType<typeof resolveCrewmateTools>
   try {
-    await latchSwarmCrewmate(
-      agentId,
-      meta?.name ?? description,
-      true,
-      undefined,
-      task.abortController!.signal,
-    )
+    latchSwarmCrewmate(agentId, meta?.name ?? description, undefined, task.abortController!.signal)
     const appState = toolUseContext.getAppState()
     const pool = assembleToolPool(
       {
@@ -342,7 +341,6 @@ export async function resumeCrewmateBackground(args: {
         mode: crewmatePermissionMode,
       },
       appState.mcp.tools ?? [],
-      agentId,
     )
     crewmateTools = resolveCrewmateTools(selectedAgent, crewmatePermissionMode, pool)
   } catch (error) {
@@ -357,7 +355,6 @@ export async function resumeCrewmateBackground(args: {
     const updatedRecord = recordAfterResume(meta, latestMeta, {
       fresh: {
         agentType: selectedAgent.agentType,
-        ...(meta?.swarm !== undefined ? { swarm: meta.swarm } : {}),
         ...(worktreePath !== undefined ? { worktreePath } : {}),
         ...(cwdPath !== undefined ? { cwd: cwdPath } : {}),
         description,
@@ -499,7 +496,6 @@ function startResumedLifecycle(input: {
             toolUseContext,
             canUseTool: canUseTool ?? (async () => ({ behavior: 'allow', updatedInput: {} })),
             isAsync: true,
-            resumed: true,
             querySource,
             availableTools: crewmateTools,
             override: {

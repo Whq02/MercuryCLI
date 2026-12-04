@@ -153,7 +153,7 @@ const signal = (name: string): void => writeFileSync(gate(name), '')
 
 try {
   session.submit('/swarm on')
-  await session.waitFor('the wave never opened', () => session.stdout().includes('Swarm on for new crewmates'), TURN_MS)
+  await session.waitFor('the wave never opened', () => session.stdout().includes('Crew chat rows shown for this session'), TURN_MS)
   const boardPath = findFiles(world.config, 'board.sqlite')[0]!
   board = open(boardPath, dirname(dirname(dirname(boardPath))).split(/[\\/]/).at(-1)!)
 

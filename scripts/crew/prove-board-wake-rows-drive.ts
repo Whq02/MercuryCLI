@@ -178,7 +178,7 @@ const live = await capture('live', leg, ['--chat'], [
   then('\r', 'Wait for crew questions.'),
   then('/swarm on', WAITING),
   then('\r', '/swarm on'),
-  then('', 'Swarm on for new crewmates'),
+  then('', 'Crew chat rows shown for this session'),
   then('', REPLIES[0]!),
   then('', REPLIES[1]!),
   then('', REPLIES[2]!, 'woken'),

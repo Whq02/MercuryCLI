@@ -4,28 +4,32 @@ import { swarmMasterEnabled, swarmSessionEnabled, swarmStore } from '../../crew/
 
 const USAGE = 'usage: /swarmchat [on|off|all|team <name>|main] — /swarmchat alone toggles board messages in the chat'
 
+function hiddenWords(): string {
+  if (!swarmMasterEnabled()) return ' — hidden while Swarm is off in /config (the Swarm row).'
+  return swarmSessionEnabled() ? '' : ' — hidden while Swarm is off; /swarm on shows it.'
+}
+
 export function runSwarmchatCommand(raw: string): string {
   const words = raw.trim().split(/\s+/).filter(Boolean)
   const verb = words[0] ?? ''
   if (!['', 'on', 'off', 'all', 'team', 'main'].includes(verb) || words.length > (verb === 'team' ? 2 : 1) || (verb === 'team' && words.length < 2)) return USAGE
-  if (!swarmMasterEnabled()) return 'Swarm is off — enable swarm.enabled in your user settings.json (/config → Swarm).'
-  const board = swarmSessionEnabled() ? swarmStore() : null
+  const board = swarmStore()
   if (!board) return 'Swarm is off for this session — /swarm on enables it.'
   const chat = board.chat()
   if (verb === '' || verb === 'on' || verb === 'off') {
     const on = verb === '' ? !chat.on : verb === 'on'
     if (on !== chat.on) board.setChat({ on, filter: chat.filter })
-    return on ? 'Swarm chat on' : 'Swarm chat off'
+    return on ? `Swarm chat on${hiddenWords()}` : 'Swarm chat off'
   }
   if (verb === 'team') {
     const labels = [...new Set(board.seats().flatMap(seat => (seat.team === undefined ? [] : [seat.team])))]
     const team = labels.find(label => label.toLowerCase() === words[1]!.toLowerCase())
     if (team === undefined) return `No team ${words[1]} on the board${labels.length ? ` — teams: ${labels.join(', ')}` : ''}.`
     board.setChat({ on: true, filter: { kind: 'team', team } })
-    return `Swarm chat · team ${team}`
+    return `Swarm chat · team ${team}${hiddenWords()}`
   }
   board.setChat({ on: true, filter: { kind: verb === 'all' ? 'all' : 'main' } })
-  return `Swarm chat · ${verb}`
+  return `Swarm chat · ${verb}${hiddenWords()}`
 }
 
 export const call: LocalJSXCommandCall = async (onDone, context, raw) => {

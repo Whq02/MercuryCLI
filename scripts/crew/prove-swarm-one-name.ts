@@ -307,12 +307,12 @@ await check('the-launch-and-resume-roads', async () => {
   const seam = await import('../../src/crew/board/seam.ts')
   const { runSwarmCommand } = await import('../../src/commands/swarm/swarm.ts')
   const swarmOnText = runSwarmCommand('on')
-  assert(swarmOnText.startsWith('Swarm on'), `runSwarmCommand('on') failed in src/commands/swarm/swarm.ts: ${swarmOnText}`)
+  assert(swarmOnText.startsWith('Crew chat rows shown'), `runSwarmCommand('on') failed in src/commands/swarm/swarm.ts: ${swarmOnText}`)
   const board = seam.swarmStore()!
   const names = (): string[] => board.seats().filter(seat => seat.agent !== 'main').map(seat => `${seat.name}=${seat.agent}:${seat.state}`)
   const launch = async (id: string, input: { name?: string; description: string }): Promise<void> => {
     const release = seam.reserveSwarmLaunch(id, input)
-    try { await seam.latchSwarmCrewmate(id, input.name ?? input.description) } finally { release() }
+    try { seam.latchSwarmCrewmate(id, input.name ?? input.description) } finally { release() }
   }
   await launch('first', { name: 'solo', description: 'the first launch' })
   seam.settleSwarmCrewmate('first')
@@ -322,15 +322,16 @@ await check('the-launch-and-resume-roads', async () => {
   const from = (agentId: string) => ({ agentId, toolUseId: `call-${agentId}` }) as unknown as import('../../src/tools/kit/tool.ts').ToolUseContext
   await launch('third', { name: 'other', description: 'a peer' })
   assert.deepEqual(seam.swarmPeerMessage(from('third'), 'first', 'a note for the retired seat'), { handled: false }, 'a peer\'s message to the retired seat by its id is not parked on a board it no longer reads')
-  await assert.rejects(seam.latchSwarmCrewmate('first', 'solo', true), RUNNING('solo'))
+  assert.throws(() => seam.latchSwarmCrewmate('first', 'solo'), RUNNING('solo'))
   assert.doesNotThrow(() => seam.settleSwarmCrewmate('first'), 'the refused start settles without a word from the board')
   assert.deepEqual(names(), ['solo=second:running', 'other=third:running'])
   seam.settleSwarmCrewmate('second')
-  assert.equal(await seam.latchSwarmCrewmate('first', 'solo', true), true)
+  seam.latchSwarmCrewmate('first', 'solo')
+  assert.equal(seam.swarmRoad('first'), true)
   assert.deepEqual(names(), ['solo=first:running', 'other=third:running'])
   assert.throws(() => seam.reserveSwarmLaunch('fourth', { name: 'solo', description: 'while it runs' }), RUNNING('solo'))
   const release = seam.reserveSwarmLaunch('fifth', { description: 'solo' })
-  await seam.latchSwarmCrewmate('fifth', 'solo')
+  seam.latchSwarmCrewmate('fifth', 'solo')
   release()
   assert.deepEqual(names(), ['solo=first:running', 'other=third:running', 'solo=fifth:running'], 'a launch that gives no name is not refused and takes none')
   const lead = seam.swarmPrincipal()!
@@ -342,7 +343,7 @@ await check('the-launch-and-resume-roads', async () => {
   assert.equal(board.member('adrift'), false)
   const stop = new AbortController()
   const held = seam.reserveSwarmLaunch('sixth', { name: 'relay', description: 'a seat that is stopped' })
-  try { await seam.latchSwarmCrewmate('sixth', 'relay', false, undefined, stop.signal) } finally { held() }
+  try { seam.latchSwarmCrewmate('sixth', 'relay', undefined, stop.signal) } finally { held() }
   assert.throws(() => seam.reserveSwarmLaunch('seventh', { name: 'relay', description: 'while it runs' }), RUNNING('relay'))
   stop.abort()
   await launch('seventh', { name: 'relay', description: 'after the stop' })
@@ -350,7 +351,7 @@ await check('the-launch-and-resume-roads', async () => {
   assert.equal(board.member('sixth'), false)
   const stopNotices = (): number => board.view().events.filter(event => event.kind === 'notice' && event.taskId === 'sixth' && event.text === 'relay · stopped').length
   const stopped = seam.mirrorSwarmNotice('sixth', 'the stop of sixth', 'relay · stopped', 'stopped')
-  assert.deepEqual([stopped?.ok, stopNotices()], [true, 1], `the stop of a seat that lost its name while its run unwound is said on the board, as every other stop is: ${JSON.stringify(stopped)}`)
+  assert.deepEqual([stopped.receipt?.ok, stopNotices()], [true, 1], `the stop of a seat that lost its name while its run unwound is said on the board, as every other stop is: ${JSON.stringify(stopped)}`)
   assert.equal(board.member('sixth'), false, 'the notice does not put the retired seat back on the board')
   assert.deepEqual(names().slice(-1), ['relay=seventh:running'], 'nor does it touch the seat that holds the name')
   assert.doesNotThrow(() => seam.settleSwarmCrewmate('sixth'), 'the stopped run settles afterwards without a word from the board')
@@ -361,7 +362,8 @@ await check('the-launch-and-resume-roads', async () => {
   early.abort()
   await launch('ninth', { name: 'scout', description: 'after the stop' })
   assert.deepEqual(names().slice(-1), ['scout=ninth:running'], 'a launch told to stop before it enrolled gives up the name it had reserved, before it has unwound')
-  assert.equal(await seam.latchSwarmCrewmate('eighth', 'scout', false, undefined, early.signal), false, 'the stopped launch, unwinding late, stays off the board')
+  seam.latchSwarmCrewmate('eighth', 'scout', undefined, early.signal)
+  assert.equal(seam.swarmRoad('eighth'), false, 'the stopped launch, unwinding late, stays off the board')
   unwind()
   assert.equal(board.member('eighth'), false, 'and does not enroll under the name')
   assert.deepEqual(names().filter(row => row.startsWith('scout=')), ['scout=ninth:running'], 'and the seat that took the name keeps it')
@@ -369,7 +371,7 @@ await check('the-launch-and-resume-roads', async () => {
   const short = seam.reserveSwarmLaunch('twelfth', { name: 'runner', description: 'a launch stopped at once that nobody replaced' })
   seam.watchSwarmLaunch('twelfth', brief.signal)
   brief.abort()
-  try { assert.equal(await seam.latchSwarmCrewmate('twelfth', 'runner', false, undefined, brief.signal), true) } finally { short() }
+  try { seam.latchSwarmCrewmate('twelfth', 'runner', undefined, brief.signal); assert.equal(seam.swarmRoad('twelfth'), true) } finally { short() }
   assert.equal(board.member('twelfth'), true, 'a launch stopped before it enrolled whose name nobody took still takes its seat, so it can be resumed')
   const background = seam.reserveSwarmLaunch('tenth', { name: 'porter', description: 'a background launch' })
   const task = new AbortController()
@@ -380,6 +382,13 @@ await check('the-launch-and-resume-roads', async () => {
   background()
   assert.deepEqual(names().slice(-1), ['porter=eleventh:running'], 'a background launch whose task was stopped before it enrolled gives up its name the same way')
   for (const id of ['first', 'third', 'fifth', 'heir', 'seventh', 'eighth', 'ninth', 'eleventh', 'twelfth']) seam.settleSwarmCrewmate(id)
+  seam.latchSwarmCrewmate('ninth', 'scout')
+  assert.throws(() => seam.latchSwarmCrewmate('eighth', 'scout'), RUNNING('scout'), 'the launch that was kept off the board, started again while the seat that took its name runs, is refused in the board\'s words: latchSwarmCrewmate in src/crew/board/seam.ts must not leave a started seat off the board')
+  seam.settleSwarmCrewmate('eighth')
+  seam.settleSwarmCrewmate('ninth')
+  seam.latchSwarmCrewmate('eighth', 'scout')
+  assert.equal(board.member('eighth') && seam.swarmRoad('eighth'), true, 'and started once that seat has parked, it takes its seat on the board')
+  seam.settleSwarmCrewmate('eighth')
   runSwarmCommand('off')
 })
 

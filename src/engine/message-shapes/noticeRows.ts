@@ -274,8 +274,9 @@ export function taskNoticeBlock(text: string): NoticeBlock | null {
   return { kind: 'task', plate, status, lines: noticeLines(details), ...(background && result === null ? { count: null } : {}) }
 }
 
-export function hasNoticeFold(row: { type?: string; isMeta?: boolean; origin?: unknown; message?: { content?: unknown }; attachment?: { type?: string; commandMode?: string; prompt?: unknown; origin?: unknown } }): boolean {
+export function hasNoticeFold(row: { type?: string; subtype?: string; lifecycle?: { kind: string; result?: string }; isMeta?: boolean; origin?: unknown; message?: { content?: unknown }; attachment?: { type?: string; commandMode?: string; prompt?: unknown; origin?: unknown } }): boolean {
   if (row.isMeta === true) return false
+  if (row.type === 'system') return row.subtype === 'crew_chat' && row.lifecycle?.kind === 'parked' && noticeLines(row.lifecycle.result ?? '').length > 0
   const lane = isNotificationLaneRow(row)
   const origin = row.type === 'attachment' ? row.attachment?.origin : row.origin
   if (isBuildNoticeOrigin(origin)) return false
