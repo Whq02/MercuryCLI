@@ -22,7 +22,7 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { resolveEffectiveSettingsSnapshot } from '../../platform/substrate/startupMenu.js'
 import { seatInitialPermissionMode } from './spec.js'
 import { resumeModelChoiceOf, localModelNotServedNote, laneOffNote, dashJoined, modelRefusalWords } from './admitModel.js'
-import { carriedSignOuts, choiceSignOuts, withdrawnChoiceFamily } from '../../models/roads/providerUsage.js'
+import { carriedSignOuts, choiceSignOuts, withdrawnChoiceFamily, withdrawnChoiceWords } from '../../models/roads/providerUsage.js'
 import { rewarmAfterFirstLine, warmSeatAnswer } from './admitWarm.js'
 import { coldRunnerIdOf, coldSpecOf, coldSeatAnswer } from './admitCold.js'
 import { randomUUID } from '../../platform/primitives/crypto.js'
@@ -175,7 +175,8 @@ export function makeConcourseAdmitHandler(
     refreshSignInReads(true)
     const checked = await validateWorkerModelChoice(req.modelKey ?? retainedModelKey, 'session')
     const withdrawnFamily = checked.ok && retained !== undefined ? withdrawnChoiceFamily(checked.entry.modelId, retained.signOuts) : undefined
-    const validated: typeof checked = withdrawnFamily !== undefined ? { ok: false, reason: `no-credential:${withdrawnFamily}` } : checked
+    const withdrawnWords = withdrawnFamily !== undefined ? withdrawnChoiceWords(withdrawnFamily, `the session's model ${retainedModelKey}`) : undefined
+    const validated: typeof checked = withdrawnFamily !== undefined ? { ok: false, reason: `no-credential:${withdrawnFamily}`, detail: withdrawnWords } : checked
     let admission = validated
     let retainedNote: string | undefined
     if (!validated.ok && req.modelKey === undefined && retainedModelKey !== undefined && validated.reason.startsWith('no-credential:')) {
@@ -184,7 +185,7 @@ export function makeConcourseAdmitHandler(
       else if (unnamed.ok) {
         admission = unnamed
         const continues = unnamed.keyless === true ? 'the first model send picks the neutral default; /model chooses' : `it continues on ${unnamed.entry.displayName} (the neutral default); /model chooses`
-        retainedNote = dashJoined([(await laneOffNote(validated.reason)) ?? `the session's model ${retainedModelKey} has no credential here`, continues])
+        retainedNote = dashJoined([(await laneOffNote(validated.reason)) ?? withdrawnWords ?? `the session's model ${retainedModelKey} has no credential here`, continues])
       }
     }
     const named = req.modelKey ?? retainedModelKey

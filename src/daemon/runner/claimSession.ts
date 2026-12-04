@@ -119,7 +119,7 @@ export async function claimSession(params: ParamsOf<typeof SESSION_VERBS.claim.r
                 claimedSignOuts = carriedSignOuts(claimedModel, signOuts)
                 recordedModelRefusal = bootModelRefusalLine(claimedModel, errorMessage(error))
               } else {
-                enqueueRow(noticeRow(liveScope(), 'warning', recordedModelUnusableWords(recorded, errorMessage(error))))
+                enqueueRow(noticeRow(liveScope(), 'warning', recordedModelUnusableWords(recorded, errorMessage(error), true)))
               }
             }
           }
