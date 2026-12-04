@@ -221,7 +221,7 @@ export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string
   const programs = new Map<string, Set<string>>()
   const toList = new Map<string, Project>()
   const imports = new Map<string, string>()
-  const unsaid = new Map<string, number>()
+  const unsaid = new Set<string>()
   let run: Run | undefined
   let starts = 0
   let tail: Promise<unknown> = Promise.resolve()
@@ -317,7 +317,7 @@ export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string
       if (known.files.has(file)) continue
       const stat = statOf(file)
       known.files.set(file, stampOf(stat))
-      if (stat && (last ? !last.has(file) : stat.ctimeMs > run.startedAt)) unsaid.set(file, FILE_CREATED)
+      if (stat && (last ? !last.has(file) : stat.ctimeMs > run.startedAt)) unsaid.add(file)
     }
   }
 
@@ -358,8 +358,9 @@ export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string
 
   function look(to: Run, shown: Iterable<string>): void {
     const now = Date.now()
-    const moved = new Map(unsaid)
+    const listed = [...unsaid]
     unsaid.clear()
+    const moved = new Map<string, number>()
     for (const file of toDisk) {
       if (importsMoved(file)) for (const project of projectsBehind(state, [file])) toList.set(project.key, project)
     }
@@ -373,7 +374,11 @@ export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string
       const listMoved = known ? next.around !== known.around || found.size > LIST_WITHOUT_READING || [...found].some(([file, kind]) => kind !== FILE_CHANGED || file === project.key || importsMoved(file)) : !programs.has(project.key)
       if (listMoved) toList.set(project.key, project)
     }
-    if (moved.size > 0) tell(to, 'workspace/didChangeWatchedFiles', { changes: [...moved].map(([file, type]) => ({ uri: toUri(file), type })) })
+    const changes = [
+      ...listed.filter(file => moved.get(file) !== FILE_DELETED).flatMap(file => [FILE_CHANGED, FILE_CREATED].map(type => ({ uri: toUri(file), type }))),
+      ...[...moved].map(([file, type]) => ({ uri: toUri(file), type })),
+    ]
+    if (changes.length > 0) tell(to, 'workspace/didChangeWatchedFiles', { changes })
   }
 
   function settle(to: Run, lent: string | undefined): void {
@@ -421,8 +426,9 @@ export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string
     let answer = await ask()
     const homes = run === live && Array.isArray(answer?.items) ? arrived(live, file, shown, answer.items) : []
     if (homes.length > 0) {
-      const reread = projectsBehind(state, [file]).map(project => ({ uri: toUri(project.key), type: FILE_CHANGED }))
-      tell(live, 'workspace/didChangeWatchedFiles', { changes: [...homes.map(home => ({ uri: toUri(home), type: FILE_CREATED })), ...reread] })
+      const behind = projectsBehind(state, [file])
+      for (const project of behind) toList.set(project.key, project)
+      tell(live, 'workspace/didChangeWatchedFiles', { changes: [...homes.map(home => ({ uri: toUri(home), type: FILE_CREATED })), ...behind.map(project => ({ uri: toUri(project.key), type: FILE_CHANGED }))] })
       answer = await ask()
     }
     if (lent && run === live) closed(live, file)

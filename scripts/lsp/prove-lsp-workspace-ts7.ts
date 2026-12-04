@@ -568,8 +568,9 @@ await utf8.begin(planted)
 check('a compiler that would count positions in UTF-8 is not used', brief(await utf8.pull(plantedMain)) === brief(packagedMain) && utf8.lines.some(line => /UTF-16/.test(line)), utf8.lines.join(' · ').slice(-300))
 await utf8.end()
 
+const HOLDS = "import { held } from 'holds'\nexport const kept: number = held\n"
 const OTHER_OPEN = "import { dep } from './dep'\nexport const held: number = dep\n"
-const looking = workspace('looking', { ...WS7, 'src/quiet/note.txt': 'no source here\n', 'other/tsconfig.json': JSON.stringify({ compilerOptions: { strict: true, noEmit: true, types: [] }, include: ['src'] }), 'other/src/open.ts': OTHER_OPEN, 'other/src/dep.ts': 'export const dep: number = 1\n', 'node_modules/dep/package.json': JSON.stringify({ name: 'dep', version: '1.0.0', types: 'index.d.ts' }), 'node_modules/dep/index.d.ts': 'export declare const size: number\n', 'node_modules/broken/package.json': JSON.stringify({ name: 'broken', version: '1.0.0' }), 'src/arrives.ts': "import { late } from 'arrives'\nexport const later: number = late\n", 'src/broken.ts': "import { part } from 'broken'\nexport const parted: number = part\n" }, 'none')
+const looking = workspace('looking', { ...WS7, 'src/quiet/note.txt': 'no source here\n', 'other/tsconfig.json': JSON.stringify({ compilerOptions: { strict: true, noEmit: true, types: [] }, include: ['src'] }), 'other/src/open.ts': OTHER_OPEN, 'other/src/dep.ts': 'export const dep: number = 1\n', 'node_modules/dep/package.json': JSON.stringify({ name: 'dep', version: '1.0.0', types: 'index.d.ts' }), 'node_modules/dep/index.d.ts': 'export declare const size: number\n', 'node_modules/broken/package.json': JSON.stringify({ name: 'broken', version: '1.0.0' }), 'src/arrives.ts': "import { late } from 'arrives'\nexport const later: number = late\n", 'src/broken.ts': "import { part } from 'broken'\nexport const parted: number = part\n", 'src/holds.ts': HOLDS }, 'none')
 const at = (...parts: string[]): string => path.join(looking, ...parts)
 type Told = Array<Array<{ uri: string; type: number }>>
 const toldIn = (items: Item[] | undefined): Told => {
@@ -579,6 +580,8 @@ const toldIn = (items: Item[] | undefined): Told => {
     return []
   }
 }
+const placed = (change: Told[number][number]): string => `${path.relative(looking, fileURLToPath(change.uri)).replaceAll('\\', '/')} ${change.type}`
+const ordered = (batch: Told[number] | undefined): string => (batch ?? []).map(placed).join(', ') || 'nothing'
 const named = (told: Told): string => told.map(batch => batch.map(change => `${path.relative(looking, fileURLToPath(change.uri)).replaceAll('\\', '/')} ${change.type}`).sort().join(', ')).join(' | ') || 'nothing'
 
 const looker = sidecarInProcess('answers', { lookEveryMs: 0, relistEveryMs: 60_000 })
@@ -642,14 +645,14 @@ writeFileSync(installing.lister, programOf(at('src', 'main.ts'), at('src', 'leng
 await installing.pull(at('src', 'main.ts'))
 const listedAfterInstall = await within(5_000, async () => listsOf(installing.lines) === 2)
 const installTold = toldIn(await installing.pull(at('src', 'main.ts')))
-check('a package that arrives in node_modules after its import failed: the folder that moved makes the door ask for the compiler\'s list again, and the declaration it now names is told as made at the next ask', listedAfterInstall && named(installTold) === 'node_modules/later/index.d.ts 1', `the list was ${listedAfterInstall ? '' : 'not '}asked for again; told: ${named(installTold)}; ${DOOR} (look) must ask for the list again when a node_modules folder above the project moves, and took must name what is new and was touched since the compiler started`)
+check('a package that arrives in node_modules after its import failed: the folder that moved makes the door ask for the compiler\'s list again, and the declaration it now names is told as changed and as made at the next ask', listedAfterInstall && named(installTold) === 'node_modules/later/index.d.ts 1, node_modules/later/index.d.ts 2', `the list was ${listedAfterInstall ? '' : 'not '}asked for again; told: ${named(installTold)}; ${DOOR} (look) must ask for the list again when a node_modules folder above the project moves, and took must name what is new and was touched since the compiler started`)
 writeFileSync(installing.lister, programOf(at('src', 'main.ts'), at('src', 'lengths.ts'), later, dependency))
 writeFileSync(at('package.json'), JSON.stringify({ name: 'ws7', private: true, type: 'module', dependencies: { later: '1.0.0' } }))
 const manifestTold = toldIn(await installing.pull(at('src', 'main.ts')))
 const listedAfterManifest = await within(5_000, async () => listsOf(installing.lines) === 3)
-check('a manifest another program rewrites is told as changed, and the list is asked for once more', listedAfterManifest && named(manifestTold) === 'node_modules/later/index.d.ts 1 | package.json 2', `the list was ${listedAfterManifest ? '' : 'not '}asked for a third time; told: ${named(manifestTold)}; ${DOOR} (dependencyMarks, lookAt)`)
+check('a manifest another program rewrites is told as changed, and the list is asked for once more', listedAfterManifest && named(manifestTold) === 'node_modules/later/index.d.ts 1, node_modules/later/index.d.ts 2 | package.json 2', `the list was ${listedAfterManifest ? '' : 'not '}asked for a third time; told: ${named(manifestTold)}; ${DOOR} (dependencyMarks, lookAt)`)
 const laterListTold = toldIn(await installing.pull(at('src', 'main.ts')))
-check('a file a later list names and the last did not is told as made, however old the file is', named(laterListTold) === 'node_modules/later/index.d.ts 1 | package.json 2 | node_modules/dep/index.d.ts 1', `${named(laterListTold)}; ${DOOR} (took) must tell what is in this list and was not in the last, and compare no clocks for it`)
+check('a file a later list names and the last did not is told as changed and then as made, however old the file is: the compiler may hold an older copy of it', ordered(laterListTold.at(-1)) === 'node_modules/dep/index.d.ts 2, node_modules/dep/index.d.ts 1' && laterListTold.length === 3, `the last message: ${ordered(laterListTold.at(-1))}; all of them: ${named(laterListTold)}; ${DOOR} (took, look) must tell a file the door first stamps as changed and then as made, with no clock: asked with file watching offered, so that it reads nothing by itself, TypeScript 7.1.0-beta reads a file it holds again for changed and not for made, and drops a changed that follows a made for the same file`)
 await installing.end()
 
 const writing = sidecarInProcess('answers', { lookEveryMs: 0, relistEveryMs: 60_000 })
@@ -692,16 +695,50 @@ const seenBy = (items: Item[] | undefined): { told: Told; asks: number } => {
 const arriving = sidecarInProcess('missing', { lookEveryMs: 60_000 })
 await arriving.begin(looking)
 const absent = await arriving.pull(at('src', 'arrives.ts'))
+await within(5_000, async () => listsOf(arriving.lines) === 1)
 check('a package the compiler cannot find and the disk does not hold is asked about once and answered as it stands', absent?.[0]?.code === 2307 && seenBy(absent).asks === 1 && seenBy(absent).told.length === 0, `code ${String(absent?.[0]?.code)} after ${seenBy(absent).asks} ask(s); told: ${named(seenBy(absent).told)}`)
 mkdirSync(at('node_modules', 'arrives'), { recursive: true })
 writeFileSync(at('node_modules', 'arrives', 'package.json'), JSON.stringify({ name: 'arrives', version: '1.0.0', types: 'index.d.ts' }))
 writeFileSync(at('node_modules', 'arrives', 'index.d.ts'), 'export declare const late: number\n')
 const arrivedAnswer = await arriving.pull(at('src', 'arrives.ts'))
 check('the first answer after the package arrives is right: the door names its folder as made and the project\'s tsconfig as changed in one message, and asks once more', arrivedAnswer?.[0]?.code === 7999 && named(seenBy(arrivedAnswer).told) === 'node_modules/arrives 1, tsconfig.json 2' && seenBy(arrivedAnswer).asks === 3, `code ${String(arrivedAnswer?.[0]?.code)} after ${seenBy(arrivedAnswer).asks} asks in all (3 wanted); told: ${named(seenBy(arrivedAnswer).told)}; ${DOOR} (arrived) must read the failing specifier at the diagnostic\'s range, find node_modules/<name> on disk, name it as made and ask again`)
+const listedAtArrival = await within(5_000, async () => listsOf(arriving.lines) === 2)
+check('an arrival asks for the compiler\'s list again, with no look due and no mark read', listedAtArrival, `${listsOf(arriving.lines)} list(s) 5 s after the arrival (2 wanted); ${DOOR} (answerFor) must ask for the list when arrived names a folder: the compiler has just read files the door holds no stamp for`)
 const stillBroken = await arriving.pull(at('src', 'broken.ts'))
 const brokenAgain = await arriving.pull(at('src', 'broken.ts'))
 check('a package that is on disk and still cannot be found is named once, not at every ask', stillBroken?.[0]?.code === 2307 && seenBy(stillBroken).asks === 5 && seenBy(brokenAgain).asks === 6 && named(seenBy(brokenAgain).told) === 'node_modules/arrives 1, tsconfig.json 2 | node_modules/broken 1, tsconfig.json 2', `${seenBy(stillBroken).asks} asks after its first answer (5 wanted), ${seenBy(brokenAgain).asks} after its second (6 wanted); told: ${named(seenBy(brokenAgain).told)}; ${DOOR} (arrived) must remember the stamp it named a folder at`)
 await arriving.end()
+
+const HELD_FIRST = 'export declare const held: number\n'
+const HELD_REWRITTEN = 'export declare const held: string\n'
+const heldBy = (items: Item[] | undefined): string => {
+  try {
+    return String((JSON.parse(items?.[0]?.message ?? '{}') as { declaration?: unknown }).declaration)
+  } catch {
+    return 'unreadable'
+  }
+}
+const holdsDeclaration = at('node_modules', 'holds', 'index.d.ts')
+const rewriting = sidecarInProcess('missing', { lookEveryMs: 0, relistEveryMs: 60_000 })
+writeFileSync(rewriting.lister, programOf(at('src', 'main.ts'), at('src', 'lengths.ts')))
+await rewriting.begin(looking)
+await rewriting.pull(at('src', 'holds.ts'))
+await within(5_000, async () => listsOf(rewriting.lines) === 1)
+mkdirSync(path.dirname(holdsDeclaration), { recursive: true })
+writeFileSync(at('node_modules', 'holds', 'package.json'), JSON.stringify({ name: 'holds', version: '1.0.0', types: 'index.d.ts' }))
+writeFileSync(holdsDeclaration, HELD_FIRST)
+const firstHeld = await rewriting.pull(at('src', 'holds.ts'))
+await within(5_000, async () => listsOf(rewriting.lines) === 2)
+writeFileSync(holdsDeclaration, HELD_REWRITTEN)
+writeFileSync(rewriting.lister, programOf(at('src', 'main.ts'), at('src', 'lengths.ts'), holdsDeclaration))
+writeFileSync(at('package.json'), JSON.stringify({ name: 'ws7', private: true, type: 'module', dependencies: { holds: '1.0.0' } }))
+let lastHeld: Item[] | undefined
+const rewriteShown = await within(3_000, async () => {
+  lastHeld = await rewriting.pull(at('src', 'holds.ts'))
+  return heldBy(lastHeld) === HELD_REWRITTEN
+})
+check('a package arrives and the first answer is right; its declaration is rewritten before a list has named it; the importer\'s answer shows the rewrite within 3 s', firstHeld?.[0]?.code === 7999 && heldBy(firstHeld) === HELD_FIRST && rewriteShown, `the first answer: code ${String(firstHeld?.[0]?.code)} on ${JSON.stringify(heldBy(firstHeld))}; 3 s after the rewrite the compiler still holds ${JSON.stringify(heldBy(lastHeld))}; it was told: ${named(seenBy(lastHeld).told)}; ${DOOR} (took, look) must tell a file the door first stamps as changed and then as made, since the compiler may have read it before the door did`)
+await rewriting.end()
 
 section('§7 through the tools, in a workspace on its own TypeScript 7')
 process.env.MERCURY_LSP_SIDECAR_ENTRY = TS_SIDECAR_ENTRY
