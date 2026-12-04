@@ -9,7 +9,7 @@ impl Task for Later {
     type JsValue = u32;
 
     fn compute(&mut self) -> Result<u32> {
-        panic!("planted in a task")
+        panic!("planted in a task at line {}", line!())
     }
 
     fn resolve(&mut self, _env: Env, output: u32) -> Result<u32> {
@@ -19,7 +19,7 @@ impl Task for Later {
 
 #[export(namespace = "probe")]
 pub fn panics() -> u32 {
-    panic!("planted in a call")
+    panic!("planted in a call at line {}", line!())
 }
 
 #[export(namespace = "probe", ts_return_type = "Promise<number>")]

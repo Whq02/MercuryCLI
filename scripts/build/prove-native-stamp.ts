@@ -21,6 +21,10 @@ function finish(): never {
 }
 
 const manifest = builtNativeManifest()
+if (manifest === null && spawnSync('cargo', ['--version'], { encoding: 'utf8' }).status !== 0) {
+  console.log(`  [SKIP] no native pack stands at ${builtNativePackDir()} and this host has no cargo to build one: the stamp is proved on built files, so this host proves nothing here; install a Rust toolchain (https://rustup.rs), then ${NATIVE_BUILD_COMMAND}`)
+  process.exit(0)
+}
 check('a native pack stands in this checkout', manifest !== null, `${builtNativePackDir()} holds no readable manifest`, `build it: ${NATIVE_BUILD_COMMAND}`)
 if (manifest === null) finish()
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'native-stamp-')))

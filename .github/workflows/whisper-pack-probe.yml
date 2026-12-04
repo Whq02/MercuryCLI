@@ -114,15 +114,21 @@ jobs:
           const path = require('node:path')
           const crypto = require('node:crypto')
           const platform = `${process.platform}-${process.arch}`
-          const dir = path.resolve('vendor/whisper', platform)
+          const dir = path.resolve('vendor/native', platform)
           const manifest = JSON.parse(fs.readFileSync(path.join(dir, '.vendor-manifest.json'), 'utf8'))
           assert.equal(manifest.platform, `${process.platform}-${process.arch}`)
-          const file = path.join(dir, manifest.addon)
-          assert.equal(crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'), manifest.addonSha256)
-          const addon = require(file)
+          const entry = manifest.files.find(listed => listed.packs.includes('whisper'))
+          assert.ok(entry, 'the native pack lists no file for the transcriber')
+          const record = manifest.packs.whisper
+          const file = path.join(dir, entry.file)
+          assert.equal(crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'), entry.sha256)
+          const library = { exports: {} }
+          process.dlopen(library, path.toNamespacedPath(file))
+          const addon = library.exports.whisper
+          assert.deepEqual(library.exports.packs(), ['whisper'])
           for (const fn of ['packVersion', 'engineVersion', 'systemInfo', 'cpuFloor', 'loadModel', 'modelInfo', 'transcribe', 'unloadModel']) assert.equal(typeof addon[fn], 'function', fn)
-          assert.equal(addon.packVersion(), manifest.version)
-          assert.equal(addon.engineVersion(), manifest.engine.version)
+          assert.equal(addon.packVersion(), record.version)
+          assert.equal(addon.engineVersion(), record.engine.version)
           assert.equal(addon.cpuFloor().met, true)
           const systemInfo = addon.systemInfo()
           assert.match(systemInfo, /CPU|NEON|AVX/)
@@ -145,7 +151,7 @@ jobs:
           name: whisper-pack-probe-${{ matrix.target }}-${{ github.run_attempt }}
           include-hidden-files: true
           path: |
-            vendor/whisper/
+            vendor/native/
             ${{ runner.temp }}/whisper-probe/
             native/target/**/build/whisper-rs-sys*/**/out/bindings.rs
             native/target/**/build/whisper-rs-sys*/**/out/build/CMakeCache.txt

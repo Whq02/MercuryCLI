@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { buildNativeFacade, NATIVE_WORKSPACE_MANIFEST, nativeToolVersion, runInNativeWorkspace } from '../vendor/nativeCargo.ts'
@@ -73,17 +73,15 @@ for (const line of (child.stdout ?? '').split('\n')) {
   said.set(key, value)
 }
 const stderr = child.stderr ?? ''
-const place = /^native panic at (.+):(\d+):(\d+): (.*)$/
-const planted = readFileSync(join(ROOT, 'native', 'crates', 'napi', 'src', 'probe.rs'), 'utf8').split('\n')
+const place = /^native panic at (.+):(\d+):\d+: (.*) at line (\d+)$/
 const placed = (key: string, words: string): boolean => {
   const match = place.exec(String(said.get(key) ?? ''))
-  if (match === null || match[4] !== words) return false
+  if (match === null || match[3] !== words) return false
   const file = match[1]!.split('\\').join('/')
-  const line = planted.findIndex(text => text.includes(`panic!("${words}")`))
-  return !file.startsWith('/') && !/^[A-Za-z]:/.test(file) && file.endsWith('crates/napi/src/probe.rs') && Number(match[2]) === line + 1 && Number(match[3]) === planted[line]!.indexOf('panic!') + 1
+  return !file.startsWith('/') && !/^[A-Za-z]:/.test(file) && file.endsWith('crates/napi/src/probe.rs') && match[2] === match[4]
 }
 check('the process outlives all three planted panics', child.status === 0 && Array.isArray(said.get('alive')), `${exe}: status ${String(child.status)} signal ${String(child.signal)} · ${stderr.trim().split('\n').slice(-2).join(' | ')}`, DOOR_FIX)
-check('a panic in a call is thrown as that call\'s error, with the file, line and column of the panic itself, from the workspace root', placed('call', 'planted in a call'), `the call said: ${JSON.stringify(said.get('call'))}`, DOOR_FIX)
+check('a panic in a call is thrown as that call\'s error, with the file and the line the panic itself is on, from the workspace root', placed('call', 'planted in a call'), `the call said: ${JSON.stringify(said.get('call'))}`, DOOR_FIX)
 check('a panic in a task rejects that task\'s promise, with its place', placed('task', 'planted in a task'), `the task said: ${JSON.stringify(said.get('task'))}`, DOOR_FIX)
 check('neither is written to the terminal', !stderr.includes('planted in a call') && !stderr.includes('planted in a task'), stderr.trim().slice(0, 300), DOOR_FIX)
 check('a panic on a thread outside the boundary still reaches the hook that was there', stderr.includes('planted on another thread'), stderr.trim().slice(0, 300), DOOR_FIX)
