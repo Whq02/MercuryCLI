@@ -21,7 +21,7 @@ const SYMLINK_MODE = '120000'
 const PATHS_PER_CALL = 400
 const ABSENT_MODE = '000000'
 const USAGE_EXIT = 129
-const MERGE_ATTRIBUTES_FROM: readonly [number, number] = [2, 42]
+export const MERGE_ATTRIBUTES_FROM: readonly [number, number] = [2, 43]
 export const FOLD_GIT_FLOOR: readonly [number, number] = [2, 30]
 const PLAIN_MODES = new Set(['100644', '100755'])
 
@@ -504,9 +504,9 @@ async function attributed(cwd: string, commonDir: string, ours: string, paths: r
   }
 }
 
-async function mergeTreeOf(cwd: string, base: string, ours: string, theirs: string): Promise<GitAnswer | null> {
+async function mergeTreeOf(cwd: string, base: string, ours: string, theirs: string, sourced: boolean): Promise<GitAnswer | null> {
   const asked = ['merge-tree', '--write-tree', '-z', '--no-messages']
-  const attributes = { env: { GIT_ATTR_SOURCE: ours } }
+  const attributes = sourced ? { env: { GIT_ATTR_SOURCE: ours } } : {}
   const merged = await git(cwd, [...asked, `--merge-base=${base}`, ours, theirs], attributes)
   if (merged.code !== USAGE_EXIT) return merged
   const root = await commitTree(cwd, await treeOf(cwd, base), [], 'base')
@@ -525,9 +525,10 @@ export async function mergeTrees(cwd: string, commonDir: string, base: string, o
     const settled = written !== null && written.code === 0 ? written.stdout.trim() : null
     const version = await gitVersion()
     const unmergeable = (why: Unmergeable['why'], path: string): MergedTree => ({ unmergeable: { why, path, git: version.words } })
-    const attribute = atLeast(version, MERGE_ATTRIBUTES_FROM) ? null : await attributed(cwd, commonDir, ours, staged?.map(sides => sides.path) ?? [])
+    const sourced = atLeast(version, MERGE_ATTRIBUTES_FROM)
+    const attribute = sourced ? null : await attributed(cwd, commonDir, ours, staged?.map(sides => sides.path) ?? [])
     if (attribute !== null) return unmergeable('attribute', attribute)
-    const merged = await mergeTreeOf(cwd, base, ours, theirs)
+    const merged = await mergeTreeOf(cwd, base, ours, theirs, sourced)
     if (merged === null) {
       if (staged === null) return unmergeable('other', '')
       const unproven = await unprovable(cwd, base, ours, theirs)
