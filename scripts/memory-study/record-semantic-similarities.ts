@@ -1,10 +1,9 @@
 #!/usr/bin/env bun
-import { createRequire } from 'node:module'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { EMBED_ADDON_FILE, embedPackDirFor } from '../../src/sessions/mneme/embedPack.js'
+import { openNativeFile } from '../../src/platform/native/open.js'
+import { nativePackDirFor, readNativeManifest } from '../../src/platform/native/pack.js'
 import { EMBED_MODELS, EMBED_MODELS_VENDOR_PATH } from '../../src/sessions/mneme/embedModels.js'
-import { voicePackPlatform } from '../../src/integrations/voice-pack/voicePack.js'
 import { STUDY_FIXTURE_PATH, loadStudyCorpus, type StudyCorpus, type StudySimEntry } from './bench-semantic-recall.js'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -17,9 +16,10 @@ interface SimilarityRecorder {
 }
 
 export function openRecorder(root = ROOT): SimilarityRecorder | null {
-  const addonPath = join(embedPackDirFor(root, voicePackPlatform()), EMBED_ADDON_FILE)
-  if (!existsSync(addonPath)) return null
-  return createRequire(import.meta.url)(addonPath) as SimilarityRecorder
+  const dir = nativePackDirFor(root)
+  const entry = readNativeManifest(dir)?.files.find(file => file.packs.includes('embed'))
+  if (entry === undefined || !existsSync(join(dir, entry.file))) return null
+  return openNativeFile(join(dir, entry.file)).embed as SimilarityRecorder
 }
 
 export function recordSimilarities(corpus: StudyCorpus, recorder: SimilarityRecorder, modelFile: string, decimals = 6): Record<string, StudySimEntry[]> {
