@@ -149,7 +149,6 @@ const REPO_PATHS_NOT_IN_TREE = new Map<string, string>([
   ['vendor/node/bin/node', 'fetched by setup'],
   ['vendor/node', 'fetched by scripts/vendor/fetch-node.ts before a build'],
   ['vendor/python', 'fetched by scripts/vendor/fetch-python.ts before a build'],
-  ['vendor/embed', 'built for the platform by the build'],
   ['vendor/native', 'built for the platform by scripts/vendor/build-native.ts'],
   ['assets/boat.png', 'a file in the reader\'s own project'],
   ['src/a.gd', 'a file in the reader\'s own project'],

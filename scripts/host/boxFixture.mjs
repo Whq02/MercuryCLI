@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
@@ -45,6 +45,11 @@ const log=decode(xml.split('<key>StandardOutPath</key><string>')[1].split('</str
 stop()
 const fd=openSync(log,'a'), child=spawn('/bin/sh',[script],{stdio:['ignore',fd,fd],detached:true,env:process.env})
 writeFileSync(path,JSON.stringify({pid:child.pid,unit}));child.unref()
+`, { mode: 0o700 })
+  const base64 = (process.env.PATH ?? '').split(':').map(dir => join(dir, 'base64')).find(file => existsSync(file))
+  if (process.platform !== 'darwin' && base64) writeFileSync(join(bin, 'base64'), `#!/bin/sh
+if [ "$1" = -D ]; then shift; exec ${JSON.stringify(base64)} -d "$@"; fi
+exec ${JSON.stringify(base64)} "$@"
 `, { mode: 0o700 })
   writeFileSync(join(bin, 'ssh'), `#!/usr/bin/env node
 import {createServer,connect} from 'node:net'

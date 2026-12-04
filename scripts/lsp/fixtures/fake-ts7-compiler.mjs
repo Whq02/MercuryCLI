@@ -1,7 +1,17 @@
 #!/usr/bin/env node
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, readFileSync } from 'node:fs'
 
 const [mode = 'answers', starts] = process.argv.slice(2)
+if (mode === 'lists') {
+  let named = ''
+  try {
+    named = readFileSync(starts, 'utf8')
+  } catch {
+    process.exit(3)
+  }
+  await new Promise(resolve => process.stdout.write(named, resolve))
+  process.exit(0)
+}
 if (starts) appendFileSync(starts, `${process.pid}\n`)
 if (mode === 'exits') process.exit(3)
 

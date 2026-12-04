@@ -179,9 +179,6 @@ jobs:
         if: runner.os == 'Linux'
         continue-on-error: true
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
-      - name: Build the voice capture pack
-        continue-on-error: true
-        run: bun run scripts/vendor/build-native.ts --pack voice --target ${{ matrix.target }}
       - name: Build the shell engine pack (Windows)
         if: runner.os == 'Windows'
         run: bun run scripts/vendor/build-brush.ts --target ${{ matrix.target }}
@@ -213,6 +210,9 @@ jobs:
           foreach ($name in @('PATH', 'INCLUDE', 'LIB', 'LIBPATH')) {
             "$name=$([Environment]::GetEnvironmentVariable($name))" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           }
+      - name: Build the voice capture pack
+        continue-on-error: true
+        run: bun run scripts/vendor/build-native.ts --pack voice --target ${{ matrix.target }}
       - name: Build the on-device transcriber pack
         run: |
           bun run scripts/vendor/build-native.ts --pack whisper --target ${{ matrix.target }}

@@ -4329,6 +4329,7 @@ src/screen/messages/TranscriptNameplate.tsx	NameplateAccentContext	process	modul
 src/screen/messages/TranscriptNameplate.tsx	NameplateContinuationContext	process	module	Load-time definition shared by all callers
 src/screen/messages/TranscriptNameplate.tsx	QUEUED_PLATE	process	module	Load-time definition shared by all callers
 src/screen/messages/TranscriptNameplate.tsx	cachedHandle	process	module	process-level operator handle memo from MERCURY_OPERATOR or OS username
+src/screen/messages/TranscriptScope.tsx	TranscriptScopeContext	process	module	module definition evaluated once
 src/screen/messages/UserChannelMessage.tsx	CHANNEL_RE	process	module	Load-time lookup with no local writer
 src/screen/messages/UserMemoryInputMessage.tsx	ACKNOWLEDGEMENTS	process	module	Load-time list with no local writer
 src/screen/messages/UserNoticeMessage.tsx	CLOCK_COLUMN	process	module	Load-time definition shared by all callers

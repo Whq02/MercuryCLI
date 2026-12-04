@@ -18,11 +18,16 @@ const USAGE = 'usage: /swarmchat [on|off|all|team <name>|main] — /swarmchat al
 tally.section('§0 the grammar refuses bad syntax before it looks at any switch')
 for (const raw of ['bogus', 'team', 'all extra', 'team lists extra', 'main now', 'on extra', 'off extra', 'ALL', 'ON', 'OFF']) tally.check(`"/swarmchat ${raw}" answers the usage line`, runSwarmchatCommand(raw) === USAGE, runSwarmchatCommand(raw))
 updateSettingsForSource('userSettings', { swarm: { enabled: false } })
-tally.check('with the master Swarm setting false every valid form names /config once', ['', 'on', 'off', 'all', 'main', 'team lists'].every(raw => runSwarmchatCommand(raw) === 'Swarm is off — enable swarm.enabled in your user settings.json (/config → Swarm).'), runSwarmchatCommand(''))
+const KEY_HIDES = ' — hidden while Swarm is off in /config (the Swarm row).'
+const SESSION_HIDES = ' — hidden while Swarm is off; /swarm on shows it.'
+const answers = (forms: readonly string[]): string => forms.map(raw => runSwarmchatCommand(raw)).join(' | ')
+const keyOff = answers(['off', 'on', 'main', 'team lists', 'all'])
+tally.check('with the Swarm setting off in /config every form still sets the chat, and one that turns it on says the setting hides it', keyOff === ['Swarm chat off', `Swarm chat on${KEY_HIDES}`, `Swarm chat · main${KEY_HIDES}`, 'No team lists on the board.', `Swarm chat · all${KEY_HIDES}`].join(' | '), keyOff)
 updateSettingsForSource('userSettings', { swarm: { enabled: undefined } })
 const { runSwarmCommand } = await import('../../src/commands/swarm/swarm.ts')
 runSwarmCommand('off')
-tally.check('with the session explicitly off every valid form names the session switch instead', ['', 'on', 'off', 'all', 'main', 'team lists'].every(raw => runSwarmchatCommand(raw) === 'Swarm is off for this session — /swarm on enables it.'), runSwarmchatCommand(''))
+const sessionOff = answers(['', '', 'main', 'team lists', 'all'])
+tally.check('with /swarm off for the session every form still sets the chat, and one that turns it on names /swarm on', sessionOff === ['Swarm chat off', `Swarm chat on${SESSION_HIDES}`, `Swarm chat · main${SESSION_HIDES}`, 'No team lists on the board.', `Swarm chat · all${SESSION_HIDES}`].join(' | '), sessionOff)
 
 tally.section('§0a an unchanged switch keeps pending rows and the screen cursor')
 {
@@ -107,10 +112,13 @@ try {
   await host.initialize({ partial_rows: true })
   tally.section('§1 the session switch comes first; the controls never enable it')
   tally.check('the fresh session defaults on', (await command('/swarm status')).startsWith('Crew chat rows shown for this session'))
-  tally.check('/swarm off disables future enrollment', (await command('/swarm off')).startsWith('Crew chat rows hidden for this session'))
-  tally.check('after /swarm off, /swarmchat names the switch to flip', (await command('/swarmchat')) === 'Swarm is off for this session — /swarm on enables it.')
-  tally.check('and so does /swarmchat all', (await command('/swarmchat all')) === 'Swarm is off for this session — /swarm on enables it.')
-  for (const verb of ['on', 'off']) tally.check(`/swarmchat ${verb} never enables the session switch`, (await command(`/swarmchat ${verb}`)) === 'Swarm is off for this session — /swarm on enables it.')
+  tally.check('/swarm off hides the crew chat rows for this session', (await command('/swarm off')).startsWith('Crew chat rows hidden for this session'))
+  tally.check('after /swarm off, /swarmchat still toggles the chat: off needs no more words', (await command('/swarmchat')) === 'Swarm chat off')
+  tally.check('/swarmchat off stays off', (await command('/swarmchat off')) === 'Swarm chat off')
+  for (const [verb, words] of [['on', 'Swarm chat on'], ['all', 'Swarm chat · all']] as const) {
+    const answer = await command(`/swarmchat ${verb}`)
+    tally.check(`/swarmchat ${verb} sets the chat and says /swarm on still hides it: it never flips the session switch`, answer === `${words}${SESSION_HIDES}`, answer)
+  }
   tally.check('the controls reuse the one board from session birth', findFiles(world.config, 'board.sqlite').length === 1)
   const swarmOn = await command('/swarm on')
   tally.check('/swarm on answers its usual words', swarmOn.startsWith('Crew chat rows shown for this session'), swarmOn)
@@ -162,6 +170,9 @@ try {
   board.enroll(writer)
   board.enroll(solo)
   board.enroll(scout)
+  const startRows = (): Painted[] => painted().filter(row => /^joined/.test(row.text))
+  await until('the start rows of the four seats painted while the channel was off', () => startRows().length === 4)
+  tally.check('a seat that starts while the channel is off still paints its start row, which carries the seat\'s agent id', startRows().map(row => `${row.fields.name}:${row.fields.agent}`).join(',') === 'lists-judge:a-judge,lists-writer:a-writer,solo:a-solo,scout:a-scout', startRows().map(row => `${row.fields.name}:${row.fields.agent}`).join(','))
   const labelWords = await command('/swarmchat team LISTS')
   tally.check('team selects an existing team by its canonical spelling, case-insensitively', labelWords === 'Swarm chat · team lists' && JSON.stringify(board.chat()) === JSON.stringify({ on: true, filter: { kind: 'team', team: 'lists' } }), labelWords)
   await explicitSwitches()
@@ -173,7 +184,7 @@ try {
   await explicitSwitches()
   tally.check('all selects everything', (await command('/swarmchat all')) === 'Swarm chat · all' && board.chat().filter.kind === 'all')
   tally.check('bad syntax through the runner answers the usage line and changes nothing', (await command('/swarmchat nonsense')) === USAGE && (await command('/swarmchat team')) === USAGE && JSON.stringify(board.chat()) === JSON.stringify({ on: true, filter: { kind: 'all' } }))
-  tally.check('no control dumped the board: the four seats joined while the channel was off, so only the launch row has painted', painted().length === 1, painted().map(row => `${row.fields.name}:${row.text}`).join(' | '))
+  tally.check('no control dumped the board: the launch row and the four start rows are all that painted', painted().length === 5 && startRows().length === 4, painted().map(row => `${row.fields.name}:${row.text}`).join(' | '))
   tally.check('a later enable never repeats the launch row', painted().filter(row => row.text === 'Swarm launched').length === 1)
 
   tally.section('§3 main: explicit addressing only')
@@ -200,7 +211,7 @@ try {
   tally.check('mentions: main qualifies', !absent('MAIN-MENTION'))
   tally.check("the lead's own post qualifies only when addressed to main", absent('MAIN-LEAD'))
   tally.check("the owner's command always paints, as its sender receipt", painted().some(row => row.text === '@solo quietly MAIN-OWNER' && row.fields.authorRole === 'owner' && row.fields.name === 'owner'))
-  tally.check('a lifecycle row is not addressed traffic under main', !painted().some(row => /^joined/.test(row.text) && row.fields.name === 'runner'))
+  tally.check('a seat\'s start row paints under main: the filter narrows messages only', painted().some(row => row.text === 'joined · team maps' && row.fields.name === 'runner'), startRows().map(row => `${row.fields.name}:${row.text}`).join(' | '))
 
   tally.section('§4 team: traffic for that team, not a subscription')
   tally.check('select team lists', (await command('/swarmchat team lists')) === 'Swarm chat · team lists')
@@ -229,7 +240,7 @@ try {
   tally.check("the lead's post to a member paints", !absent('TEAM-LEAD'))
   tally.check("the owner's broadcast paints as the sender receipt", painted().some(row => row.text === '@all everyone TEAM-OWNER' && row.fields.authorRole === 'owner'))
   tally.check("a team seat's Joined row paints", painted().some(row => row.text === 'joined · team lists' && row.fields.name === 'lists-reader'))
-  tally.check("another team's Joined row does not", !painted().some(row => /^joined/.test(row.text) && row.fields.name === 'keeper'))
+  tally.check("another team's start row paints too: the filter narrows messages only", painted().some(row => row.text === 'joined · team maps' && row.fields.name === 'keeper'), startRows().map(row => `${row.fields.name}:${row.text}`).join(' | '))
 
   tally.section('§5 all: every public kind and lifecycle row, nothing else')
   tally.check('select all', (await command('/swarmchat all')) === 'Swarm chat · all')
@@ -267,6 +278,12 @@ try {
   tally.check('explicit off', (await command('/swarmchat off')) === 'Swarm chat off')
   post(judge, 'o1', 'posted while the chat is off OFF-1')
   post(judge, 'o2', 'posted while the chat is off OFF-2')
+  const late = { author: { sessionId: sid, agentId: 'a-late', executionId: 'e-late' }, name: 'late', team: 'lists' }
+  board.enroll(late)
+  assert(board.post(late, { clientOpId: 'park-late', kind: 'notice', text: 'Crewmate "late" completed', lifecycle: { kind: 'parked', event: 'seat lists-judge posts', result: 'LATE-REPORT' } }, 'mirror').ok, 'mirror parked notice park-late failed in src/crew/board/store.ts')
+  await until('the park row of the seat that started while the chat was off painted', () => painted().some(row => row.fields.name === 'late' && row.text.startsWith('parked')))
+  const lateRows = painted().filter(row => row.fields.name === 'late')
+  tally.check('with /swarmchat off a seat that starts paints its start row and one that parks its park row, which carries the seat\'s final message', lateRows.map(row => row.text).join(' | ') === 'joined · team lists | parked · waiting on seat lists-judge posts' && lateRows.every(row => row.fields.agent === 'a-late') && (lateRows[1]!.fields.lifecycle as { result?: string }).result === 'LATE-REPORT', lateRows.map(row => `${row.text} ${JSON.stringify(row.fields.lifecycle)}`).join(' | '))
   tally.check('explicit on', (await command('/swarmchat on')) === 'Swarm chat on')
   post(judge, 'o3', 'posted after the chat came back ON-1')
   await landed('ON-1')

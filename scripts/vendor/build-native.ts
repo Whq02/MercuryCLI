@@ -37,7 +37,7 @@ import {
   type NativeExportNames,
   type NativeSystem,
 } from './nativeBindings.ts'
-import { buildNativeFacade, cmakeOffPlan, libclangFound, NATIVE_FACADE_CRATE, NATIVE_WORKSPACE_MANIFEST, nativeFacadeArgs, nativeHindrance, nativeToolVersion, runInNativeWorkspace, transcriberBuildEnv, transcriberPlanEnv } from './nativeCargo.ts'
+import { buildNativeFacade, cmakeOffPlan, libclangFound, NATIVE_FACADE_CRATE, NATIVE_WORKSPACE_MANIFEST, nativeFacadeArgs, nativeHindrance, nativeToolVersion, runInNativeWorkspace, sourcePathMaps, transcriberBuildEnv, transcriberPlanEnv } from './nativeCargo.ts'
 import { NATIVE_ENGINE_NAMES, NATIVE_FILES, NATIVE_PACK_CRATES, nativeFileName, nativeGpuFor, type NativeFileSpec } from './nativeFiles.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -175,12 +175,12 @@ function workspaceMetadata(): Metadata {
   return metadata
 }
 
-function cmakeReading(spec: NativeFileSpec, outDirs: Map<string, string>): { unread: string } | { off: string[] } {
+function cmakeReading(spec: NativeFileSpec, outDirs: Map<string, string>, maps: readonly string[]): { unread: string } | { off: string[] } {
   const outDir = [...outDirs].find(([id]) => id.includes(WHISPER_SYS_CRATE))?.[1]
   if (outDir === undefined) return { unread: `cargo reported no build folder for ${WHISPER_SYS_CRATE}` }
   const cache = join(outDir, 'build', 'CMakeCache.txt')
   if (!existsSync(cache)) return { unread: `${cache} is absent` }
-  return { off: cmakeOffPlan(readFileSync(cache, 'utf8'), planEnv(spec)) }
+  return { off: cmakeOffPlan(readFileSync(cache, 'utf8'), planEnv(spec), maps) }
 }
 
 function buildFile(spec: NativeFileSpec, cargo: string, cmake: string | null, standing: boolean): Outcome {
@@ -189,7 +189,8 @@ function buildFile(spec: NativeFileSpec, cargo: string, cmake: string | null, st
   const kept = join(targetDirectory, 'mercury-native', CROSS && TRIPLE ? TRIPLE : host, spec.stem)
   const typedefs = join(kept, 'typedefs')
   mkdirSync(typedefs, { recursive: true })
-  const env = spec.packs.includes('whisper') ? transcriberBuildEnv(SHIP.platform, SHIP.arch) : {}
+  const maps = spec.packs.includes('whisper') ? sourcePathMaps(SHIP.platform, targetDirectory) : []
+  const env = spec.packs.includes('whisper') ? transcriberBuildEnv(SHIP.platform, SHIP.arch, maps) : {}
   if ('WHISPER_DONT_GENERATE_BINDINGS' in env) console.log('build-native whisper: no libclang found — whisper-rs uses its bundled bindings')
   const floor = Object.entries(planEnv(spec)).filter(([name]) => name.startsWith('GGML_')).map(([name, value]) => `${name}=${value}`).join(' ')
   console.log(`build-native ${label}: ${cargo}${cmake ? ` · ${cmake}` : ''} — cargo build --release -p ${NATIVE_FACADE_CRATE} --features ${spec.packs.join(',')} (${PLATFORM}${CROSS ? `, --target ${TRIPLE}` : ''}${floor ? `; ${floor}` : ''})`)
@@ -200,12 +201,12 @@ function buildFile(spec: NativeFileSpec, cargo: string, cmake: string | null, st
   }
   let build = buildNativeFacade(request)
   if (build.ok && spec.packs.includes('whisper')) {
-    let reading = cmakeReading(spec, build.outDirs)
+    let reading = cmakeReading(spec, build.outDirs, maps)
     if ('off' in reading && reading.off.length > 0) {
       console.log(`build-native ${label}: whisper.cpp in this target was compiled with ${reading.off.join(', ')} — cleaning it and building it once more`)
       clean([WHISPER_SYS_CRATE])
       build = buildNativeFacade(request)
-      if (build.ok) reading = cmakeReading(spec, build.outDirs)
+      if (build.ok) reading = cmakeReading(spec, build.outDirs, maps)
     }
     const why = 'unread' in reading ? `whisper.cpp's build cannot be read against the plan: ${reading.unread}` : reading.off.length > 0 ? `whisper.cpp is still compiled with ${reading.off.join(', ')} after a clean build` : null
     if (build.ok && why !== null) build = { ok: false, why, stderr: '' }

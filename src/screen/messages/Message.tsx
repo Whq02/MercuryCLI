@@ -94,7 +94,7 @@ function renderSystemBody(
     return null
   }
   if (message.subtype === 'crew_chat') {
-    return <CrewChatRow message={message} />
+    return <CrewChatRow message={message} expanded={props.verbose} />
   }
   if (message.subtype === 'local_command') {
     return (

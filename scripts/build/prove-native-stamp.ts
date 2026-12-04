@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { builtDist } from '../lib/builtProduct.ts'
-import { builtNativeManifest, builtNativePackDir, copyBuiltBundle } from '../lib/nativePackFixture.ts'
+import { builtNativeManifest, builtNativePackDir, copyBuiltBundle, keepLinkedScratch } from '../lib/nativePackFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { scratchHome } from '../lib/runnerHost.ts'
@@ -31,7 +31,8 @@ if (manifest === null && spawnSync('cargo', ['--version'], { encoding: 'utf8' })
 }
 check('a native pack stands in this checkout', manifest !== null, `${builtNativePackDir()} holds no readable manifest`, `build it: ${NATIVE_BUILD_COMMAND}`)
 if (manifest === null) finish()
-const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'native-stamp-')))
+const made = mkdtempSync(join(tmpdir(), 'native-stamp-'))
+const scratch = realpathSync(made)
 const vendoredNode = (): string | null => {
   for (const rel of [join('bin', 'node'), 'node.exe', 'node']) {
     const candidate = join(ROOT, 'vendor', 'node', 'extracted', `${process.platform}-${process.arch}`, rel)
@@ -116,6 +117,31 @@ if (dist !== null && (shipped === null || beside === undefined)) {
   linksOut = copy.unlink()
 }
 
+console.log('§4 a scratch folder that still holds a link is left standing when it is kept, with what the link points at')
+{
+  const SUBJECT = join(ROOT, 'scripts', 'build', 'linkedScratchSubject.ts')
+  const KEEP_FIX = 'keepLinkedScratch in scripts/lib/nativePackFixture.ts, or what scripts/lib/proofScratch.cjs removes when a proof ends'
+  const pointed = join(scratch, 'pointed')
+  mkdirSync(pointed)
+  writeFileSync(join(pointed, 'kept.txt'), 'kept')
+  const base = basename(tmpdir()).startsWith('mercury-proof-run.') ? dirname(tmpdir()) : tmpdir()
+  const endWithALink = (keep: boolean): { status: number | null; folder: string } => {
+    const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: base, TEMP: base, TMP: base }
+    for (const name of ['MERCURY_SUITE_TMPDIR', 'MERCURY_TMPDIR', 'MERCURY_SUITE_OF_ONE']) delete env[name]
+    const child = spawnSync(process.execPath, [SUBJECT, pointed, keep ? 'kept' : 'left'], { cwd: ROOT, env, encoding: 'utf8', timeout: 60_000 })
+    return { status: child.status, folder: /^FOLDER (.+)$/m.exec(child.stdout ?? '')?.[1] ?? '' }
+  }
+  const left = endWithALink(false)
+  check('a proof that ends with a link in its scratch and keeps nothing has the folder removed, and what the link points at stands', left.status === 0 && left.folder !== '' && !existsSync(left.folder) && existsSync(join(pointed, 'kept.txt')), `status ${String(left.status)} · ${left.folder} ${existsSync(left.folder) ? 'stands' : 'is gone'} · the file behind the link ${existsSync(join(pointed, 'kept.txt')) ? 'stands' : 'IS GONE'}`, KEEP_FIX)
+  const kept = endWithALink(true)
+  check('one that keeps the folder ends 0, and the folder, its link and what the link points at all stand', kept.status === 0 && kept.folder !== '' && existsSync(join(kept.folder, 'link', 'kept.txt')) && existsSync(join(pointed, 'kept.txt')), `status ${String(kept.status)} · ${kept.folder} ${existsSync(kept.folder) ? 'stands' : 'is gone'} · the file behind the link ${existsSync(join(pointed, 'kept.txt')) ? 'stands' : 'IS GONE'}`, KEEP_FIX)
+  if (kept.folder !== '' && existsSync(kept.folder)) {
+    if (process.platform === 'win32') rmdirSync(join(kept.folder, 'link'))
+    else unlinkSync(join(kept.folder, 'link'))
+    removeScratch(basename(dirname(kept.folder)).startsWith('mercury-proof-run.') ? dirname(kept.folder) : kept.folder)
+  }
+}
+
 if (linksOut) removeScratch(scratch)
-else console.log(`  [WARN] ${scratch} holds links into the bundle that could not be taken out, so it is left for the system`)
+else keepLinkedScratch(made)
 finish()

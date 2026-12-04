@@ -78,7 +78,7 @@ section('the board event makes one durable row, not the tool result')
     rows.push(entry)
     appendFileSync(transcript, encodeTranscriptLine(transcript, entry).line)
   }
-  const party = partyFeed({ store: () => board, anchor: () => 'p1', record: async row => { record(row) } })
+  const party = partyFeed({ store: () => board, messages: () => true, anchor: () => 'p1', record: async row => { record(row) } })
   try {
     board.enroll(principal)
     board.enroll(peer)

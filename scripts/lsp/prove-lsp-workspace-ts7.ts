@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { constants, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { PassThrough, type Readable, type Writable } from 'node:stream'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -8,7 +8,7 @@ import { CHILD_WITHHELD_CREDENTIAL_ENV_VARS } from '../../src/models/sign-in/cre
 import { REPO, TS_SIDECAR_ENTRY, armScratch, check, cleanup, finish, openToolDoor, section, writeProject } from './lspProofDoor.ts'
 
 type Item = { range: { start: { line: number; character: number }; end: { line: number; character: number } }; severity: number; code?: number | string; source: string; message: string }
-type Compiler = 'its own 7' | 'its own 7 without the executable' | 'its own 7 with an executable that will not start' | 'its own 6' | 'none'
+type Compiler = 'its own 7' | 'its own 7, installed whole' | 'its own 7 without the executable' | 'its own 7 with an executable that will not start' | 'its own 6' | 'none'
 
 const DOOR = 'src/integrations/lsp/ts-sidecar/sidecar/workspaceCompiler.ts'
 const DESK = 'src/integrations/lsp/ts-sidecar/sidecar/diagnostics.ts'
@@ -25,6 +25,7 @@ const MAIN = "import readme from './readme.md' with { type: 'text' }\nimport { l
 const LENGTHS = 'export const limit: number = 3\nexport const spare: number = 4\n'
 const LENGTHS_WRONG = "export const limit: string = 'three'\nexport const spare: number = 4\n"
 const NEEDS = "import { extra } from './extra'\nexport const needed: number = extra\n"
+const USES = "import { size } from 'dep'\nexport const sized: number = size\n"
 const WIDE = "const 名前 = '😀😀'; export const n: number = 名前\nexport const sum: number = Math.sumPrecise([1, 2])\n"
 const WS7: Record<string, string> = {
   'package.json': JSON.stringify({ name: 'ws7', private: true, type: 'module' }),
@@ -112,6 +113,7 @@ function workspace(name: string, files: Record<string, string>, compiler: Compil
   }
   cpSync(NATIVE_HOME, path.join(modules, 'typescript'), { recursive: true, dereference: true })
   if (compiler === 'its own 7') symlinkSync(realpathSync(PLATFORM_HOME), path.join(modules, '@typescript', PLATFORM), 'junction')
+  if (compiler === 'its own 7, installed whole') cpSync(PLATFORM_HOME, path.join(modules, '@typescript', PLATFORM), { recursive: true, dereference: true, mode: constants.COPYFILE_FICLONE })
   if (compiler === 'its own 7 with an executable that will not start') {
     writeProject(modules, path.join('@typescript', PLATFORM), { 'package.json': JSON.stringify({ name: `@typescript/${PLATFORM}`, version: '7.9.9' }), [`lib/${path.basename(EXECUTABLE)}`]: 'not a program\n' })
   }
@@ -306,6 +308,23 @@ try {
   check('a file another program removes breaks its importer again, within 3 s', await within(3_000, async () => brief(await seven.pull(needs7)) === unresolved), `${brief(await seven.pull(needs7))}; ${DOOR} (look) must name a removed file to the compiler`)
   rmSync(needs7)
 
+  const uses7 = path.join(ws7, 'src', 'uses.ts')
+  const dep7 = path.join(ws7, 'node_modules', 'dep')
+  writeFileSync(uses7, USES)
+  const uninstalled = `1:${USES.indexOf("'dep'") + 1} TS2307`
+  const beforeInstall = brief(await seven.pull(uses7))
+  await byAnotherProgram(() => {
+    mkdirSync(dep7, { recursive: true })
+    writeFileSync(path.join(dep7, 'package.json'), JSON.stringify({ name: 'dep', version: '1.0.0', types: 'index.d.ts' }))
+    writeFileSync(path.join(dep7, 'index.d.ts'), 'export declare const size: number\n')
+    writeFileSync(path.join(ws7, 'package.json'), JSON.stringify({ name: 'ws7', private: true, type: 'module', dependencies: { dep: '1.0.0' } }))
+  })
+  const installed = await within(3_000, async () => (await seven.pull(uses7))?.length === 0)
+  check('a package another program installs heals the import that failed to find it, within 3 s', beforeInstall === uninstalled && installed, `before the install: ${beforeInstall}; 3 s after: ${brief(await seven.pull(uses7))}; ${DOOR} (list) must ask the compiler for its program\'s files again when a manifest, a lock file or a node_modules folder moves, and name the new ones to it`)
+  await byAnotherProgram(() => writeFileSync(path.join(dep7, 'index.d.ts'), 'export declare const size: string\n'))
+  check('a declaration another program rewrites under node_modules shows in its importer within 3 s (TS2322 at 2:14)', await within(3_000, async () => brief(await seven.pull(uses7)) === '2:14 TS2322'), `${brief(await seven.pull(uses7))}; ${DOOR} (look) must look at the files the compiler\'s own list names, not only the ones a tsconfig lists`)
+  rmSync(uses7)
+
   const wide7 = path.join(ws7, 'src', 'wide.ts')
   writeFileSync(wide7, WIDE)
   const wideAnswer = await seven.pull(wide7)
@@ -332,6 +351,30 @@ try {
   check('after the sidecar is killed the compiler\'s process is gone too', await goneWithin(pid, 5_000), `pid ${String(pid)} outlived its sidecar; the compiler must be started with the sidecar's pipe as its stdin so it ends when the pipe closes`)
 } finally {
   killed.child.kill('SIGKILL')
+}
+
+function farName(wanted: number): string {
+  const base = realpathSync(scratch)
+  let name = `far-${wanted}`
+  while (path.join(base, name).length < wanted) name = path.join(name, 'd'.repeat(Math.max(1, Math.min(40, wanted - path.join(base, name).length - 1))))
+  return name
+}
+
+for (const wanted of [200, 262]) {
+  const far = workspace(farName(wanted), WS7, 'its own 7, installed whole')
+  const farTsc = path.join(far, 'node_modules', '@typescript', PLATFORM, 'lib', path.basename(EXECUTABLE))
+  const distant = sidecarProcess(far)
+  try {
+    await distant.begin(far, PACKAGED)
+    const answer = await distant.pull(path.join(far, 'src', 'main.ts'))
+    const own = answer?.length === 0 && /diagnostics by the workspace's typescript@7\./.test(distant.stderr())
+    const fellBack = answer !== undefined && answer.length > 0 && /the workspace's compiler is gone/.test(distant.stderr())
+    if (wanted === 200) check(`at a workspace root of ${far.length} characters, with its tsc at ${farTsc.length}, the workspace\'s own compiler answers`, own, `${brief(answer)}; ${distant.stderr().slice(-300)}; ${DOOR} (executableOf) must hand tsc its plain path: under a \\\\?\\ path TypeScript 7.1.0-beta on Windows does not find its own lib folder`)
+    else check(`at a workspace root of ${far.length} characters, with its tsc at ${farTsc.length}, an answer still comes: its own compiler\'s where the system starts a program that far down, else the packaged compiler\'s with the debug log saying why`, own || fellBack, `${brief(answer)}; ${distant.stderr().slice(-300)}; ${DOOR} (executableOf, drop)`)
+    await distant.end()
+  } finally {
+    distant.child.kill('SIGKILL')
+  }
 }
 
 section('§2 JavaScript checked through JSDoc on TypeScript 7: Mercury\'s answer is its tsc\'s, line for line')
@@ -439,16 +482,20 @@ const plantedMain = path.join(planted, 'src', 'main.ts')
 process.env.FAKE_TS7_MARKER = 'reaches the compiler'
 process.env.FAKE_TS7_WITHHELD = CHILD_WITHHELD_CREDENTIAL_ENV_VARS.join(',')
 
+let plantedRuns = 0
 function sidecarInProcess(mode: string, seam: { deadlineMs?: number; lookEveryMs?: number; relistEveryMs?: number } = {}) {
+  const lister = path.join(scratch, `program-${++plantedRuns}.txt`)
+  writeFileSync(lister, '')
   const starts = path.join(scratch, `starts-${mode}.txt`)
   writeFileSync(starts, '')
   const toSidecar = new PassThrough()
   const fromSidecar = new PassThrough()
   const lines: string[] = []
-  const ended = runTsLspSidecar(toSidecar, fromSidecar, { typescriptPath: PACKAGED, workspaceCompiler: { version: '7.9.9', command: process.execPath, args: [FAKE, mode, starts], ...seam }, log: line => lines.push(line) })
+  const ended = runTsLspSidecar(toSidecar, fromSidecar, { typescriptPath: PACKAGED, workspaceCompiler: { version: '7.9.9', command: process.execPath, args: [FAKE, mode, starts], list: [FAKE, 'lists', lister], ...seam }, log: line => lines.push(line) })
   return {
     ...talk(toSidecar, fromSidecar),
     lines,
+    lister,
     started: (): number => readFileSync(starts, 'utf8').split('\n').filter(Boolean).length,
     async end(): Promise<void> {
       toSidecar.end()
@@ -506,7 +553,7 @@ check('a compiler that would count positions in UTF-8 is not used', brief(await 
 await utf8.end()
 
 const OTHER_OPEN = "import { dep } from './dep'\nexport const held: number = dep\n"
-const looking = workspace('looking', { ...WS7, 'src/quiet/note.txt': 'no source here\n', 'other/tsconfig.json': JSON.stringify({ compilerOptions: { strict: true, noEmit: true, types: [] }, include: ['src'] }), 'other/src/open.ts': OTHER_OPEN, 'other/src/dep.ts': 'export const dep: number = 1\n' }, 'none')
+const looking = workspace('looking', { ...WS7, 'src/quiet/note.txt': 'no source here\n', 'other/tsconfig.json': JSON.stringify({ compilerOptions: { strict: true, noEmit: true, types: [] }, include: ['src'] }), 'other/src/open.ts': OTHER_OPEN, 'other/src/dep.ts': 'export const dep: number = 1\n', 'node_modules/dep/package.json': JSON.stringify({ name: 'dep', version: '1.0.0', types: 'index.d.ts' }), 'node_modules/dep/index.d.ts': 'export declare const size: number\n' }, 'none')
 const at = (...parts: string[]): string => path.join(looking, ...parts)
 type Told = Array<Array<{ uri: string; type: number }>>
 const toldIn = (items: Item[] | undefined): Told => {
@@ -552,6 +599,68 @@ writeFileSync(at('src', 'quiet', 'first.ts'), 'export const first: number = 1\n'
 const listedAgain = toldIn(await relisting.pull(at('src', 'main.ts')))
 check('a first file made in a folder that held no listed file is told as made once the list is read again (when it is 30 s old in the product, at every look here)', named(listedAgain) === 'src/quiet/first.ts 1', `${named(listedAgain)}; no folder the door stats moves for such a file, so ${DOOR} (look) must read the project\'s list again by its age`)
 await relisting.end()
+
+const programOf = (...files: string[]): string => files.map(file => `${file}\n`).join('')
+const dependency = at('node_modules', 'dep', 'index.d.ts')
+const reading = sidecarInProcess('answers', { lookEveryMs: 0, relistEveryMs: 60_000 })
+writeFileSync(reading.lister, programOf(at('src', 'main.ts'), at('src', 'lengths.ts'), dependency))
+await reading.begin(looking)
+await reading.pull(at('src', 'main.ts'))
+const listTaken = await within(5_000, async () => reading.lines.some(line => /lists 3 files/.test(line)))
+writeFileSync(dependency, 'export declare const size: string\n')
+const rewrittenTold = toldIn(await reading.pull(at('src', 'main.ts')))
+check('the door asks the compiler which files its program reads, and a declaration among them under node_modules, rewritten by another program, is told as changed', listTaken && named(rewrittenTold) === 'node_modules/dep/index.d.ts 2', `the compiler\'s list was ${listTaken ? '' : 'not '}taken; told: ${named(rewrittenTold)}; ${DOOR} (list) must run the compiler with --project <tsconfig> --listFilesOnly, off the request path, and look at those files too`)
+await reading.end()
+
+const later = at('node_modules', 'later', 'index.d.ts')
+const listsOf = (lines: string[]): number => lines.filter(line => /lists \d+ files/.test(line)).length
+const installing = sidecarInProcess('answers', { lookEveryMs: 0, relistEveryMs: 60_000 })
+writeFileSync(installing.lister, programOf(at('src', 'main.ts'), at('src', 'lengths.ts')))
+await installing.begin(looking)
+await installing.pull(at('src', 'main.ts'))
+await within(5_000, async () => listsOf(installing.lines) === 1)
+mkdirSync(path.dirname(later), { recursive: true })
+writeFileSync(at('node_modules', 'later', 'package.json'), JSON.stringify({ name: 'later', version: '1.0.0', types: 'index.d.ts' }))
+writeFileSync(later, 'export declare const late: number\n')
+writeFileSync(installing.lister, programOf(at('src', 'main.ts'), at('src', 'lengths.ts'), later))
+await installing.pull(at('src', 'main.ts'))
+const listedAfterInstall = await within(5_000, async () => listsOf(installing.lines) === 2)
+const installTold = toldIn(await installing.pull(at('src', 'main.ts')))
+check('a package that arrives in node_modules after its import failed: the folder that moved makes the door ask for the compiler\'s list again, and the declaration it now names is told as made at the next ask', listedAfterInstall && named(installTold) === 'node_modules/later/index.d.ts 1', `the list was ${listedAfterInstall ? '' : 'not '}asked for again; told: ${named(installTold)}; ${DOOR} (look) must ask for the list again when a node_modules folder above the project moves, and took must name what is new and was touched since the compiler started`)
+writeFileSync(at('package.json'), JSON.stringify({ name: 'ws7', private: true, type: 'module', dependencies: { later: '1.0.0' } }))
+const manifestTold = toldIn(await installing.pull(at('src', 'main.ts')))
+const listedAfterManifest = await within(5_000, async () => listsOf(installing.lines) === 3)
+check('a manifest another program rewrites is told as changed, and the list is asked for once more', listedAfterManifest && named(manifestTold) === 'node_modules/later/index.d.ts 1 | package.json 2', `the list was ${listedAfterManifest ? '' : 'not '}asked for a third time; told: ${named(manifestTold)}; ${DOOR} (dependencyMarks, lookAt)`)
+await installing.end()
+
+const writing = sidecarInProcess('answers', { lookEveryMs: 0, relistEveryMs: 60_000 })
+await writing.begin(looking)
+await writing.pull(at('src', 'main.ts'))
+await within(5_000, async () => listsOf(writing.lines) === 1)
+writing.open(at('src', 'lengths.ts'), LENGTHS)
+writing.save(at('src', 'lengths.ts'), LENGTHS_WRONG)
+await writing.pull(at('src', 'main.ts'))
+const afterFirstWrite = await within(5_000, async () => listsOf(writing.lines) === 2)
+writing.open(at('src', 'lengths.ts'), LENGTHS_WRONG)
+writing.save(at('src', 'lengths.ts'), LENGTHS)
+await writing.pull(at('src', 'main.ts'))
+writing.open(at('src', 'lengths.ts'), LENGTHS)
+writing.save(at('src', 'lengths.ts'), `import './quiet/first'\n${LENGTHS}`)
+await writing.pull(at('src', 'main.ts'))
+const afterNewImport = await within(5_000, async () => listsOf(writing.lines) >= 3)
+await new Promise(resolve => setTimeout(resolve, 400))
+check('a file Mercury writes costs one list the first time, none when what it imports is unchanged, and one when it imports something new: three writes, two lists after the first', afterFirstWrite && afterNewImport && listsOf(writing.lines) === 3, `${listsOf(writing.lines)} lists in all (3 wanted: the first look, the first write, the write with a new import); ${DOOR} (importsMoved) must compare what a written file imports before it asks for the list again`)
+await writing.end()
+
+const unlisting = sidecarInProcess('answers', { lookEveryMs: 0, relistEveryMs: 60_000 })
+rmSync(unlisting.lister)
+await unlisting.begin(looking)
+const answeredUnlisted = await unlisting.pull(at('src', 'main.ts'))
+const saidSo = await within(5_000, async () => unlisting.lines.some(line => /did not list/.test(line)))
+writeFileSync(at('src', 'lengths.ts'), LENGTHS_WRONG)
+const unlistedTold = toldIn(await unlisting.pull(at('src', 'main.ts')))
+check('with a compiler that cannot list its program nothing fails: the ask is answered, the listed files are still looked at, and the debug log says the list was not had', answeredUnlisted?.length === 1 && saidSo && named(unlistedTold) === 'src/lengths.ts 2', `answered ${String(answeredUnlisted?.length)} item(s); the log ${saidSo ? 'says so' : 'is silent'}; told: ${named(unlistedTold)}; ${DOOR} (list) must fall back to the listed files`)
+await unlisting.end()
 
 section('§7 through the tools, in a workspace on its own TypeScript 7')
 process.env.MERCURY_LSP_SIDECAR_ENTRY = TS_SIDECAR_ENTRY
