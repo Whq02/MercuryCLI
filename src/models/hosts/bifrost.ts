@@ -11,7 +11,6 @@ export const host: KeyHost = {
   models: [],
   liveList: true,
   skip: ['embed', 'rerank', '-tts', 'transcribe', 'whisper', 'realtime', '/dall-e', '/gpt-image-', 'moderation'],
-  note: 'is a gateway you run yourself, at http://localhost:8080 unless you move it',
   addressIsYours: true,
   sources: [
     { url: 'https://docs.getbifrost.ai/api-reference/openai-integration/list-models-openai-format.md', read: '2026-12-04' },
