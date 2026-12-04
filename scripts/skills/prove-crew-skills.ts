@@ -524,7 +524,7 @@ async function runLaunchProof(sessionUuid: string, boardLabel: string, researche
   const beforeReqCount = fixture.messageRequests().length
   bootstrap.switchSession(sessionUuid as never, PROJ)
   const swarmOut = runSwarmCommand('on')
-  check(`${boardLabel}: /swarm on opens the live board`, swarmOut.startsWith('Crew chat rows shown'), swarmOut)
+  check(`${boardLabel}: /swarm on opens the live board`, swarmOut.startsWith('Crew chat messages shown'), swarmOut)
   const board = seam.swarmStore()!
 
   let state = getDefaultAppState() as AppState

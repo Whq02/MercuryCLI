@@ -79,7 +79,7 @@ async function rosterReplay(): Promise<void> {
   const session = bootLead(world, ['--sovereign'], ['Crewmate', 'CrewBoard', 'ResumeCrewmate'])
   try {
     session.submit('/swarm on')
-    await session.waitFor('board enabled', () => session.stdout().includes('Crew chat rows shown for this session'))
+    await session.waitFor('board enabled', () => session.stdout().includes('Crew chat messages shown for this session'))
     session.submit('Launch alpha, then beta, then resume alpha.')
     await session.waitFor('roster replay finished', () => session.stdout().includes('ROSTER-DONE'), 120_000)
     await session.waitFor('resumed alpha settles', () => session.frames.some(frame => frame.type === 'task' && frame.state === 'ended' && frame.status === 'completed'))

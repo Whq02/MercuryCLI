@@ -23,7 +23,7 @@ updateSettingsForSource('userSettings', { swarm: { enabled: true } })
 const { runSwarmCommand } = await import('../../src/commands/swarm/swarm.ts')
 const seam = await import('../../src/crew/board/seam.ts')
 const swarmOnText = runSwarmCommand('on')
-assert(swarmOnText.startsWith('Crew chat rows shown'), `runSwarmCommand('on') failed in src/commands/swarm/swarm.ts: ${swarmOnText}`)
+assert(swarmOnText.startsWith('Crew chat messages shown'), `runSwarmCommand('on') failed in src/commands/swarm/swarm.ts: ${swarmOnText}`)
 seam.latchSwarmCrewmate('reader', 'Reader')
 seam.latchSwarmCrewmate('writer', 'Writer')
 const board = seam.swarmStore()!

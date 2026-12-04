@@ -147,7 +147,7 @@ const session = bootLead(live, [], ['CrewBoard'])
 let board: ReturnType<typeof open> | undefined
 try {
   session.submit('/swarm on')
-  await session.waitFor('swarm opens', () => session.stdout().includes('Crew chat rows shown for this session'))
+  await session.waitFor('swarm opens', () => session.stdout().includes('Crew chat messages shown for this session'))
   session.submit('Wait for crew questions.')
   await session.waitFor('the lead is idle', () => session.stdout().includes('Lead is waiting.'))
   const path = findFiles(live.config, 'board.sqlite')[0]!

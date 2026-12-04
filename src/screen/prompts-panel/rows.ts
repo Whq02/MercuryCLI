@@ -9,6 +9,7 @@ import {
 import type { Message, UserMessage } from '../../engine/message-shapes/message.js'
 import { stripDisplayTagsAllowEmpty } from '../messages/displayTags.js'
 import { selectableUserMessagesFilter } from '../rewind-picker/RewindPicker.js'
+import { safeParseJSON } from '../../platform/storage/json.js'
 
 export type PromptMode = 'plain' | 'bash' | 'slash'
 
@@ -178,14 +179,40 @@ function messageWords(input: Record<string, unknown>): string {
 const RECORDED_NOTE_TOOL = 'SendMessage'
 const POST_NAMES = /(?<![\w@])@([\p{L}\p{N}_][\p{L}\p{N}_.-]*)/gu
 
-function seatsNamedBy(input: Record<string, unknown>, text: string): string[] {
+type PostReceipt = { ok: boolean; unknown: ReadonlySet<string> }
+
+function postReceipts(records: readonly Message[]): Map<string, PostReceipt> {
+  const receipts = new Map<string, PostReceipt>()
+  const calls = new Set<string>()
+  for (const m of records) {
+    if (m.type !== 'assistant' || !Array.isArray(m.message.content)) continue
+    for (const block of m.message.content) if (block.type === 'tool_use' && block.name === 'CrewBoard') calls.add(block.id)
+  }
+  if (calls.size === 0) return receipts
+  for (const m of records) {
+    if (m.type !== 'user' || !Array.isArray(m.message.content)) continue
+    for (const block of m.message.content) {
+      if (block.type !== 'tool_result' || !calls.has(block.tool_use_id)) continue
+      const said = typeof block.content === 'string' ? block.content : (block.content ?? []).flatMap(part => (part.type === 'text' ? [part.text] : [])).join('')
+      const receipt = block.is_error === true ? { ok: false } : (safeParseJSON(said, false) as { ok?: unknown; unknownMentions?: unknown } | null)
+      if (typeof receipt?.ok !== 'boolean') continue
+      const unknown = 'unknownMentions' in receipt && Array.isArray(receipt.unknownMentions) ? receipt.unknownMentions : []
+      receipts.set(block.tool_use_id, { ok: receipt.ok, unknown: new Set(unknown.flatMap(name => (typeof name === 'string' ? [name.toLowerCase()] : []))) })
+    }
+  }
+  return receipts
+}
+
+function seatsNamedBy(input: Record<string, unknown>, text: string, receipt: PostReceipt | undefined): string[] {
+  if (receipt?.ok === false) return []
   const listed = [input.mentions, input.to].flatMap(names => (Array.isArray(names) ? names : [])).filter((name): name is string => typeof name === 'string')
-  const written = Array.from(text.matchAll(POST_NAMES), match => match[1]!.replace(/[.]+$/, ''))
-  return [...new Set([...listed, ...written].map(name => name.trim().replace(/^@/, '')))].filter(name => name !== '' && !['main', 'all'].includes(name.toLowerCase()))
+  const written = receipt === undefined ? [] : Array.from(text.matchAll(POST_NAMES), match => match[1]!.replace(/[.]+$/, ''))
+  return [...new Set([...listed, ...written].map(name => name.trim().replace(/^@/, '')))].filter(name => name !== '' && !['main', 'all'].includes(name.toLowerCase()) && receipt?.unknown.has(name.toLowerCase()) !== true)
 }
 
 export function crewTrafficMessages(records: readonly Message[], posts = false): CrewRow[] {
   const rows: CrewRow[] = []
+  const receipts = posts ? postReceipts(records) : new Map<string, PostReceipt>()
   for (const m of records) {
     if (m.type === 'assistant') {
       const content = m.message.content
@@ -209,7 +236,7 @@ export function crewTrafficMessages(records: readonly Message[], posts = false):
           })
         } else if (posts && block.name === 'CrewBoard' && input.op === 'post' && typeof input.text === 'string') {
           const text = input.text
-          for (const seat of seatsNamedBy(input, text)) rows.push({ kind: 'crew', key: `crew:${block.id}:${seat}`, at: m.timestamp, agent: seat, dir: 'to', via: 'message', firstLine: firstLineOf(text) || '(no text)', text })
+          for (const seat of seatsNamedBy(input, text, receipts.get(block.id))) rows.push({ kind: 'crew', key: `crew:${block.id}:${seat}`, at: m.timestamp, agent: seat, dir: 'to', via: 'message', firstLine: firstLineOf(text) || '(no text)', text })
         } else if (block.name === 'Crewmate' && typeof input.prompt === 'string') {
           const agent =
             typeof input.name === 'string' && input.name.trim()

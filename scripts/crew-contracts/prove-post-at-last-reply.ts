@@ -76,7 +76,7 @@ async function until(holds: () => boolean, ms = 30_000): Promise<boolean> {
 }
 
 const swarmOn = runSwarmCommand('on')
-assert(swarmOn.startsWith('Crew chat rows shown'), `runSwarmCommand('on') failed in src/commands/swarm/swarm.ts: ${swarmOn}`)
+assert(swarmOn.startsWith('Crew chat messages shown'), `runSwarmCommand('on') failed in src/commands/swarm/swarm.ts: ${swarmOn}`)
 const board = seam.swarmStore()!
 const { Database } = createRequire(import.meta.url)('bun:sqlite') as { Database: new (path: string, options: { readonly: boolean }) => { query(sql: string): { get(...values: string[]): Record<string, unknown> | null; all(...values: string[]): Record<string, unknown>[] }; close(): void } }
 const stored = <T,>(read: (db: InstanceType<typeof Database>) => T): T => {
