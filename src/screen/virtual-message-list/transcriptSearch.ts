@@ -194,7 +194,6 @@ export const NON_INDEXING_TOOLS: ReadonlySet<string> = new Set([
   'Retain',
   'Rewind',
   'ScheduleWakeup',
-  'SendMessage',
   'ResumeCrewmate',
   'Skill',
   'Sleep',

@@ -51,7 +51,6 @@ export function registerTask(task: TaskState, setAppState: TaskAppStateSetter): 
             startTime: existing.startTime,
             messages: existing.messages,
             diskLoaded: existing.diskLoaded,
-            pendingMessages: existing.pendingMessages,
           }
         : task
     return {

@@ -4,6 +4,7 @@ prove-agent-reply-target.ts
 prove-anthropic-account-switch.ts
 prove-automatic-resume-after-interrupted-launch.ts
 prove-board-always-on.ts
+prove-board-carries-the-message.ts
 prove-board-joins-on-resume.ts
 prove-board-urgent-post.ts
 prove-board-wake-is-the-harness-notice.ts

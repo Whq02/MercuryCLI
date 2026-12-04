@@ -3,7 +3,6 @@ import type { ToolPermissionContext } from '../../tools/kit/tool.js'
 import type { PermissionBehavior, PermissionRule, PermissionRuleSource, PermissionRuleValue } from './permissions.js'
 import { getDenyRuleForTool, getDenyRules, mcpServerPermissionTarget, namesWholeServerOfTool, runsItsCommandAsBash } from './decision/rules.js'
 import { BASH_TOOL_NAME } from '../../tools/kit/names/bash.js'
-import { RULE_INHERITS } from '../../tools/kit/crewmateBarredTools.js'
 import { permissionRuleValueFromString, permissionRuleValueToString } from './permissionRuleParser.js'
 import { isCheckoutSourceHeldForTrust } from '../../platform/settings/settingSources.js'
 
@@ -119,7 +118,7 @@ export function wholeToolDenyRulesCovering(
   const name = getToolNameForPermissionCheck(tool)
   return getDenyRules(context).filter(rule => {
     if (rule.ruleValue.ruleContent !== undefined) return false
-    if (rule.ruleValue.toolName === name || RULE_INHERITS[name]?.includes(rule.ruleValue.toolName)) return true
+    if (rule.ruleValue.toolName === name) return true
     if (rule.ruleValue.toolName === BASH_TOOL_NAME && runsItsCommandAsBash(name)) return true
     return namesWholeServerOfTool(rule.ruleValue.toolName, tool)
   })

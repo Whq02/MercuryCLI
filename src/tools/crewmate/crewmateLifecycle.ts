@@ -1,10 +1,7 @@
 import { z } from 'zod'
 import { evalNestedToolIds } from '../engines/eval-kernels/bridgeProgress.js'
 import { expandLspFamily, lspFamilyMatches } from '../../integrations/lsp-family/toolFamily.js'
-import {
-  ALL_CREWMATE_DISALLOWED_TOOLS,
-  RULE_INHERITS,
-} from '../kit/crewmateBarredTools.js'
+import { ALL_CREWMATE_DISALLOWED_TOOLS } from '../kit/crewmateBarredTools.js'
 import { CREW_BOARD_TOOL_NAME } from '../kit/names/crewBoard.js'
 import type { Message } from '../../engine/message-shapes/message.js'
 import type { SetAppState } from '../../engine/tasks/taskBase.js'
@@ -24,7 +21,6 @@ import {
   countsAsToolUse,
   createCrewmateLedger,
   createProgressTracker,
-  drainPendingMessages,
   enqueueCrewmateNotification,
   enqueueCrewmateReceiptRow,
   failCrewmateTask,
@@ -150,10 +146,6 @@ export function resolveAgentTools(
 
   const isToolDenied = (tool: Tool): boolean => {
     for (const name of deniedNames) if (toolMatchesName(tool, name)) return true
-    const inheritedFrom = RULE_INHERITS[tool.name]
-    if (inheritedFrom !== undefined) {
-      for (const parent of inheritedFrom) if (deniedNames.has(parent)) return true
-    }
     return false
   }
 
@@ -194,7 +186,6 @@ export function resolveAgentTools(
     }
 
     let matched = false
-    let directName: string | undefined
     if (isUnqualified) {
       const lspMatches = surviving.filter(tool => lspFamilyMatches(parsed.toolName, tool.name))
       if (lspMatches.length > 0) {
@@ -206,17 +197,7 @@ export function resolveAgentTools(
       const direct = surviving.find(tool => toolMatchesName(tool, parsed.toolName))
       if (direct) {
         matched = true
-        directName = direct.name
         addResolved(direct)
-      }
-    }
-    if (isUnqualified) {
-      for (const tool of surviving) {
-        const inheritedFrom = RULE_INHERITS[tool.name]
-        if (inheritedFrom !== undefined && (inheritedFrom.includes(parsed.toolName) || (directName !== undefined && inheritedFrom.includes(directName)))) {
-          matched = true
-          addResolved(tool)
-        }
       }
     }
     if (matched) {
@@ -1125,27 +1106,20 @@ async function settleErroredRun(args: AsyncCrewmateLifecycleArgs, streamError: u
   }
 }
 
-async function tryQueuedGuidance(args: AsyncCrewmateLifecycleArgs): Promise<boolean> {
+async function tryQueuedGuidance(args: AsyncCrewmateLifecycleArgs): Promise<void> {
   const { taskId, description, toolUseContext, rootSetAppState, canUseTool } = args
   try {
     const readState = taskStateReader(toolUseContext, rootSetAppState)
-    const currentTask = readState().tasks?.[taskId]
-    const pendingParent = isCrewmateTask(currentTask) ? [...(currentTask.pendingMessages ?? [])] : []
-    const pendingOperator = peekOperatorMessages(currentTask)
-    const combined = [...pendingParent, ...pendingOperator]
-    if (combined.length === 0) return false
-    const nextReplyTarget: 'parent' | 'operator' = pendingParent.length > 0 ? 'parent' : 'operator'
+    const pendingOperator = peekOperatorMessages(readState().tasks?.[taskId])
+    if (pendingOperator.length === 0) return
     const { resumeCrewmateBackground } = await import('./resumeCrewmate.js')
-    const resumed = await resumeCrewmateBackground({ agentId: taskId, prompt: combined.join('\n\n'), toolUseContext, canUseTool, replyTarget: nextReplyTarget })
+    const resumed = await resumeCrewmateBackground({ agentId: taskId, prompt: pendingOperator.join('\n\n'), toolUseContext, canUseTool, replyTarget: 'operator' })
     if (resumed.note) {
       enqueueCrewmateReceiptRow({ taskId, description, summary: resumed.note.trimStart() })
     }
-    if (pendingParent.length > 0) drainPendingMessages(taskId, readState, rootSetAppState, pendingParent.length)
-    if (pendingOperator.length > 0) takeOperatorMessages(taskId, readState, rootSetAppState, pendingOperator.length)
-    return nextReplyTarget === 'parent'
+    takeOperatorMessages(taskId, readState, rootSetAppState, pendingOperator.length)
   } catch (error) {
     logForDebugging(`agent lifecycle: queued-guidance drain failed: ${errorMessage(error)}`)
-    return false
   }
 }
 
@@ -1173,13 +1147,12 @@ async function settleFinishedRun(args: AsyncCrewmateLifecycleArgs, result: Crewm
     })
   }
 
-  let continuedOnParentGuidance = false
   if (!declined) {
     closeOverloadEpisode(taskId)
-    continuedOnParentGuidance = await tryQueuedGuidance(args)
+    await tryQueuedGuidance(args)
   }
 
-  if (!continuedOnParentGuidance && !overloadSuppressesNotice) {
+  if (!overloadSuppressesNotice) {
     const joinedContent = result.content.map(block => block.text).join('\n')
     const finalMessage =
       result.outcome?.status === 'completed' && result.outcome.promotedNarration && joinedContent !== ''

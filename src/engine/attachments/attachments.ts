@@ -26,8 +26,8 @@ export {
 } from './reminders.js'
 
 export {
-  getCrewmatePendingMessageAttachments,
   getQueuedCommandAttachments,
+  getSwarmAttachments,
 } from './queuedCommands.js'
 
 export {
