@@ -128,13 +128,15 @@ export function SourceView({
     ...act('remove', 'uninstall', r => r.installed !== null && r.installed.home === 'installed', r => r.installed && onUninstall(r.installed)),
   ]
 
-  const detail = (r: EntryRow): React.ReactNode => {
+  const detail = (r: EntryRow, withName = true): React.ReactNode => {
     const w = r.installed ? stateOf(r) : null
     return (
       <Box flexDirection="column">
-        <Text bold color={tokens.accent} wrap="truncate-end">
-          {r.name} {r.version}
-        </Text>
+        {withName ? (
+          <Text bold color={tokens.accent} wrap="truncate-end">
+            {r.name} {r.version}
+          </Text>
+        ) : null}
         <Text color={tokens.textMuted} wrap="truncate-end">
           {r.git ? `git ${r.git}` : `in ./${(r.path ?? r.name).replace(/^\.\//, '')}`}
         </Text>
@@ -197,7 +199,7 @@ export function SourceView({
       sections={sections}
       columns={columns}
       rowKey={r => `entry:${r.name}`}
-      renderDetail={detail}
+      renderDetail={r => detail(r, false)}
       detailTitle={r => `${r.name} ${r.version}`}
       sideInfo={detail}
       rowActions={rowActions}

@@ -17,9 +17,11 @@ const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'mercury-extui-surface-'
 const TEMPLATE = join(SCRATCH, 'home-template')
 const CWD = join(SCRATCH, 'project')
 const CWD_FRESH = join(SCRATCH, 'project-fresh')
+const CWD_LONG = join(SCRATCH, 'project-long')
 mkdirSync(TEMPLATE, { recursive: true })
 mkdirSync(CWD, { recursive: true })
 mkdirSync(CWD_FRESH, { recursive: true })
+mkdirSync(CWD_LONG, { recursive: true })
 process.env.MERCURY_CONFIG_DIR = TEMPLATE
 process.env.MERCURY_RENDER_CWD = CWD
 delete process.env.NODE_ENV
@@ -179,6 +181,7 @@ type Drive = {
   rows: number
   theme?: 'dark'
   freshHome?: boolean
+  project?: string
   prepare?: (home: string) => void
   sends: Send[]
   ready: string
@@ -204,15 +207,16 @@ if (driver.kind !== 'posix-pty') {
 
 function runDrive(drive: Drive): Promise<{ text: string; lines: string[]; status: number; tail: string }> {
   const home = join(SCRATCH, `home-${drive.id}`)
+  const project = drive.project ?? CWD_FRESH
   if (drive.freshHome) {
     mkdirSync(home, { recursive: true })
-    seedFirstRun(home, [CWD_FRESH])
+    seedFirstRun(home, [project])
     const from = getProjectDir(CWD)
-    const to = join(home, relative(TEMPLATE, getProjectDir(CWD_FRESH)))
+    const to = join(home, relative(TEMPLATE, getProjectDir(project)))
     mkdirSync(to, { recursive: true })
     for (const name of readdirSync(from)) {
       const body = readFileSync(join(from, name), 'utf8')
-      writeFileSync(join(to, name), body.split(JSON.stringify(CWD).slice(1, -1)).join(JSON.stringify(CWD_FRESH).slice(1, -1)))
+      writeFileSync(join(to, name), body.split(JSON.stringify(CWD).slice(1, -1)).join(JSON.stringify(project).slice(1, -1)))
     }
   } else {
     cpSync(TEMPLATE, home, { recursive: true })
@@ -222,7 +226,7 @@ function runDrive(drive: Drive): Promise<{ text: string; lines: string[]; status
   const outPath = join(SCRATCH, `grid-${drive.id}.json`)
   const cfg = {
     argv: ['node', BIN, '--resume', scenarios.SID],
-    cwd: drive.freshHome ? CWD_FRESH : CWD,
+    cwd: drive.freshHome ? project : CWD,
     cols: drive.cols,
     rows: drive.rows,
     sends: drive.sends,
@@ -844,10 +848,17 @@ const CARD_NOTE_FIX = "the card's onToggle in src/screen/extensions/ExtensionsBo
 const declinedChord = (home: string): void =>
   writeFileSync(join(home, 'keybindings.json'), JSON.stringify({ bindings: [{ context: 'Extensions', bindings: { 'ctrl+x t': 'extensions:toggle' } }] }))
 const openBoardWith = (args: string): Send[] => [
-  { atTick: 140, awaitRaw: `${ESC}[?2004h`, minTick: 30, data: `/extensions ${args}` },
-  { afterPrevTicks: 6, data: '\r' },
+  { atTick: 140, requireAwait: true, awaitRaw: `${ESC}[?2004h`, minTick: 30, data: `/extensions ${args}` },
+  { requireAwait: true, awaitText: `/extensions ${args}`.slice(0, 16).replace(/[^\x20-\x7e].*$/, ''), awaitSettleTicks: 2, data: '\r' },
 ]
 const noteRowsOf = (lines: string[]): string[] => lines.map(line => line.replace(/│/g, ' ').trim())
+const OPENED_ROW_FIX = 'NavigablePanes in src/screen/widgets/NavigablePanes.tsx scrolls the opened row into view when an entry opens or closes, and when the opened entry grows or shrinks'
+const NAME_LINE_FIX = "SourceView in src/screen/extensions/SourceView.tsx gives the opened entry's detail no name line of its own, as the detail's title already names it"
+const FREE_ROWS_FIX = 'NavigablePanes in src/screen/widgets/NavigablePanes.tsx gives the side pane the spare rows a note leaves before any row of the list (composerSlot.paints, from slotParts in src/screen/extensions/board/slot.tsx)'
+const LONG_NAME = 'delta-deploy'
+const LONG_ABOUT = 'Deploy runbooks for the platform crew: each step names the service, the region and the way back, and a deploy stops at its first failed check so nothing half done is left behind.'
+const LONG_INSTALLED = `installed (${BUNDLED_NAMES.length + 1})`
+writeExtension(join(CWD_LONG, '.mercury', 'extensions', LONG_NAME), { name: LONG_NAME, version: '1.0.4', description: LONG_ABOUT })
 
 for (const [cols, rows] of [
   [80, 24],
@@ -866,6 +877,47 @@ for (const [cols, rows] of [
       check(`${id}: the declined key's note stays on the source view`, flatGrid(text).includes("extensions:toggle is bound to 'ctrl+x t'"), flatGrid(text), SOURCE_NOTE_FIX)
       check(`${id}: with an entry opened under the note, the whole frame and its footer stay on the screen`, frameWhole(lines) && text.includes('←/esc back'), `${lines[1] ?? ''} | ${lines.slice(-3).join(' | ')}`, SOURCE_NOTE_FIX)
       if (cols === 80) check(`${id}: the note cut at three rows ends with '…'`, noteRowsOf(lines).some(row => row.startsWith('rebind it in keybindings.json under') && row.endsWith('…')), noteRowsOf(lines).filter(row => row !== '').join(' | '), NOTE_CUT_FIX)
+      check(`${id}: the opened entry's row stays in view with its cursor`, lines.some(line => /▸ .*review-tools/.test(line)), lines.join(' | '), OPENED_ROW_FIX)
+      check(`${id}: the opened entry's name line shows once`, text.split('review-tools 1.3.0').length - 1 === 1, `${text.split('review-tools 1.3.0').length - 1} times`, NAME_LINE_FIX)
+    },
+  })
+}
+
+drives.push({
+  id: 'source-note-opened-last-entry-80x24',
+  cols: 80,
+  rows: 24,
+  prepare: declinedChord,
+  sends: [...openBoardWith('crew-tools'), g('spare-tool', DOWN.repeat(6)), g('▸ —', '\r')],
+  ready: '←/esc back',
+  assert: (text, lines) => {
+    const id = 'source-note-opened-last-entry-80x24'
+    check(`${id}: the last entry, opened, stays in view with its cursor`, lines.some(line => /▸ —\s+spare-tool/.test(line)), lines.join(' | '), OPENED_ROW_FIX)
+    check(`${id}: and the whole frame stays on the screen`, frameWhole(lines) && text.includes('←/esc back'), `${lines[1] ?? ''} | ${lines.slice(-3).join(' | ')}`, OPENED_ROW_FIX)
+    check(`${id}: and its name line shows once`, text.split('spare-tool 0.3.0').length - 1 === 1, `${text.split('spare-tool 0.3.0').length - 1} times`, NAME_LINE_FIX)
+  },
+})
+
+for (const [cols, rows] of [
+  [80, 24],
+  [100, 30],
+] as const) {
+  const id = `long-about-one-row-note-${cols}x${rows}`
+  drives.push({
+    id,
+    cols,
+    rows,
+    freshHome: true,
+    project: CWD_LONG,
+    sends: [...openBoard, g(LONG_INSTALLED, DOWN.repeat(BUNDLED_NAMES.length)), g('▸ ◇ found', 'r')],
+    ready: 'nothing to reload',
+    assert: (_text, lines) => {
+      const box = paneBox(lines)
+      const listPart = box.top < 0 ? lines : lines.slice(0, box.top)
+      const listRows = listPart.filter(line => [...BUNDLED_NAMES, LONG_NAME].some(name => line.includes(name)))
+      check(`${id}: with a one-row note, the list keeps every row while rows stand free`, [...BUNDLED_NAMES, LONG_NAME].every(name => listRows.some(line => line.includes(name))) && !listRows.some(line => /[↑↓]/.test(line)), listPart.join(' | '), FREE_ROWS_FIX)
+      if (box.top >= 0) check(`${id}: and the side pane still holds the long description`, paneUnderList(lines).includes(LONG_ABOUT), paneUnderList(lines), FREE_ROWS_FIX)
+      check(`${id}: and the whole frame stays on the screen`, frameWhole(lines), `${lines[1] ?? ''} | ${lines.slice(-3).join(' | ')}`, FREE_ROWS_FIX)
     },
   })
 }

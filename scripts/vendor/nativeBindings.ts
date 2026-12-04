@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { generateTypeDef } from '@napi-rs/cli'
 import { NATIVE_PACKS, type NativePack } from '../../src/platform/native/pack.ts'
 
-export const NATIVE_SYSTEMS = ['darwin', 'linux', 'win32'] as const
+const NATIVE_SYSTEMS = ['darwin', 'linux', 'win32'] as const
 export type NativeSystem = (typeof NATIVE_SYSTEMS)[number]
 export type NativeExportNames = Record<NativePack, string[]>
 
@@ -12,8 +12,7 @@ export const NATIVE_BINDINGS_FILE = 'src/platform/native/bindings.d.ts'
 export const NATIVE_EXPORTS_FILE = 'src/platform/native/exports.ts'
 export const NATIVE_BINDINGS_SYSTEM: NativeSystem = 'darwin'
 export const NATIVE_BINDINGS_COMMAND = 'bun run scripts/vendor/build-native.ts --write-bindings'
-export const NATIVE_PACK_BINDINGS = 'bindings.d.ts'
-export const NATIVE_PACK_EXPORTS = 'exports.json'
+export const NATIVE_PACK_TYPEDEFS = 'typedefs'
 
 export function isNativeSystem(value: string): value is NativeSystem {
   return (NATIVE_SYSTEMS as readonly string[]).includes(value)

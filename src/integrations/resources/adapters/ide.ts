@@ -78,7 +78,7 @@ export const ideAdapter: ResourceAdapter = {
       }
     }
     if (ref.id === 'typescript/project') {
-      const { probeBuiltinTsServer } = await import('../../lsp/builtinServers.js')
+      const { probeBuiltinTsServer, projectCompilerEvidence } = await import('../../lsp/builtinServers.js')
       const { mercuryLspEnabled } = await import('../../lsp/mercuryLsp.js')
       if (!mercuryLspEnabled()) {
         return {
@@ -94,8 +94,8 @@ export const ideAdapter: ResourceAdapter = {
       }
       const probe = probeBuiltinTsServer()
       const summary = probe.available
-        ? `mercury-ts lane available · typescript ${probe.typescriptVersion ?? '(version unknown)'}` +
-          `${probe.typescriptSource ? ` (${probe.typescriptSource})` : ''} — diagnostics/definitions/references over .ts/.tsx/.js/.jsx via LspRead`
+        ? `mercury-ts lane available · ${projectCompilerEvidence(probe) ?? `typescript ${probe.typescriptVersion ?? '(version unknown)'}${probe.typescriptSource ? ` (${probe.typescriptSource})` : ''}`}` +
+          ' — diagnostics/definitions/references over .ts/.tsx/.js/.jsx via LspRead'
         : `mercury-ts lane unavailable — ${probe.reason ?? 'no resolvable typescript package'}`
       return {
         state: 'ok',

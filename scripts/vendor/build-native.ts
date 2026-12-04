@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { createHash } from 'node:crypto'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { cpuFloorWords } from '../../src/platform/native/cpuFloor.ts'
@@ -28,8 +29,7 @@ import {
   NATIVE_BINDINGS_FILE,
   NATIVE_BINDINGS_SYSTEM,
   NATIVE_EXPORTS_FILE,
-  NATIVE_PACK_BINDINGS,
-  NATIVE_PACK_EXPORTS,
+  NATIVE_PACK_TYPEDEFS,
   nativeExportsOfTypedefs,
   nativeNamesDrift,
   renderNativeBindings,
@@ -37,7 +37,7 @@ import {
   type NativeExportNames,
   type NativeSystem,
 } from './nativeBindings.ts'
-import { buildNativeFacade, cmakeOffPlan, libclangFound, NATIVE_FACADE_CRATE, NATIVE_WORKSPACE_MANIFEST, nativeFacadeArgs, nativeToolVersion, runInNativeWorkspace, transcriberBuildEnv, transcriberPlanEnv } from './nativeCargo.ts'
+import { buildNativeFacade, cmakeOffPlan, libclangFound, NATIVE_FACADE_CRATE, NATIVE_WORKSPACE_MANIFEST, nativeFacadeArgs, nativeHindrance, nativeToolVersion, runInNativeWorkspace, transcriberBuildEnv, transcriberPlanEnv } from './nativeCargo.ts'
 import { NATIVE_ENGINE_NAMES, NATIVE_FILES, NATIVE_PACK_CRATES, nativeFileName, nativeGpuFor, type NativeFileSpec } from './nativeFiles.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -56,6 +56,8 @@ type Outcome = Built | { state: 'failed' } | { state: 'skipped' }
 type Metadata = { packages: Map<string, Package>; members: Set<string>; targetDirectory: string; host: string }
 type Tools = { cargo: string | null; cmake: string | null; targetInstalled: boolean }
 type Hindrance = { why: string; remedy: string }
+type Notice = { name: string; version: string; license: string; repository: string | null; licenseFiles: string[] }
+type EngineNotice = { pack: NativePack; name: string; version: string; license: string; repository?: string; licenseFiles?: string[] }
 
 const WORDS: Record<NativePack, { what: string; without: string; failHint: string }> = {
   tty: { what: 'the terminal hand-back', without: 'the native terminal hand-back and /health says so', failHint: '' },
@@ -109,20 +111,11 @@ const requestOf = (spec: NativeFileSpec): { features: string[]; platform: string
 const whatOf = (spec: NativeFileSpec): string => `${spec.packs.map(pack => WORDS[pack].what).join(' and ')} ${spec.packs.length > 1 ? 'are' : 'is'}`
 const planEnv = (spec: NativeFileSpec): Record<string, string> => (spec.packs.includes('whisper') ? transcriberPlanEnv(SHIP.platform, SHIP.arch) : {})
 
-function cmakeRemedy(): string {
-  if (process.platform === 'darwin') return 'brew install cmake'
-  if (process.platform === 'win32') return 'winget install Kitware.CMake'
-  return 'apt-get install cmake (or your package manager)'
-}
-
 function hindranceOf(spec: NativeFileSpec, tools: Tools): Hindrance | null {
-  const transcriber = spec.packs.includes('whisper')
-  if (tools.cargo === null) return { why: 'no cargo on PATH', remedy: `; install a Rust toolchain (https://rustup.rs)${transcriber ? ' and cmake,' : ''} and re-run ${commandOf(spec)}${spec.packs.includes('voice') ? ', or put sox/ffmpeg on PATH for the recorder fallback' : ''}.` }
-  if (CROSS && TRIPLE === null) return { why: `no cargo target triple is known for ${PLATFORM}`, remedy: '.' }
-  if (CROSS && !tools.targetInstalled) return { why: `the rustup target ${TRIPLE} is not installed on this machine`, remedy: `; install it (rustup target add ${TRIPLE}) and re-run ${commandOf(spec)}.` }
-  if (transcriber && tools.cmake === null) return { why: 'no cmake on PATH (whisper.cpp compiles through it)', remedy: `; install cmake (${cmakeRemedy()}) and re-run ${commandOf(spec)}.` }
-  if (transcriber && SHIP.platform === 'win32' && libclangFound() === null) return { why: 'no libclang found (on Windows whisper-rs generates its bindings with it; the ones it ships are for Linux)', remedy: `; install LLVM (winget install LLVM.LLVM) or set LIBCLANG_PATH to its bin folder, and re-run ${commandOf(spec)}.` }
-  return null
+  return nativeHindrance({
+    packs: spec.packs, command: commandOf(spec), target: PLATFORM, system: SHIP.platform, host: process.platform, cross: CROSS, triple: TRIPLE,
+    cargo: tools.cargo !== null, cmake: tools.cmake !== null, libclang: libclangFound() !== null, targetInstalled: tools.targetInstalled,
+  })
 }
 
 function whisperEngine(graph: Package[]): Engine {
@@ -182,6 +175,14 @@ function workspaceMetadata(): Metadata {
   return metadata
 }
 
+function cmakeReading(spec: NativeFileSpec, outDirs: Map<string, string>): { unread: string } | { off: string[] } {
+  const outDir = [...outDirs].find(([id]) => id.includes(WHISPER_SYS_CRATE))?.[1]
+  if (outDir === undefined) return { unread: `cargo reported no build folder for ${WHISPER_SYS_CRATE}` }
+  const cache = join(outDir, 'build', 'CMakeCache.txt')
+  if (!existsSync(cache)) return { unread: `${cache} is absent` }
+  return { off: cmakeOffPlan(readFileSync(cache, 'utf8'), planEnv(spec)) }
+}
+
 function buildFile(spec: NativeFileSpec, cargo: string, cmake: string | null, standing: boolean): Outcome {
   const label = labelOf(spec)
   const { targetDirectory, host } = workspaceMetadata()
@@ -197,17 +198,17 @@ function buildFile(spec: NativeFileSpec, cargo: string, cmake: string | null, st
   const clean = (crates: string[]): void => {
     runInNativeWorkspace('cargo', ['clean', '--release', '--manifest-path', NATIVE_WORKSPACE_MANIFEST, ...(CROSS && TRIPLE ? ['--target', TRIPLE] : []), ...crates.flatMap(crate => ['-p', crate])], { capture: true })
   }
-  const offPlan = (outDirs: Map<string, string>): string[] => {
-    const outDir = [...outDirs].find(([id]) => id.includes(WHISPER_SYS_CRATE))?.[1]
-    const cache = outDir === undefined ? '' : join(outDir, 'build', 'CMakeCache.txt')
-    return cache !== '' && existsSync(cache) ? cmakeOffPlan(readFileSync(cache, 'utf8'), planEnv(spec)) : []
-  }
   let build = buildNativeFacade(request)
-  if (build.ok && offPlan(build.outDirs).length > 0) {
-    console.log(`build-native ${label}: whisper.cpp in this target was compiled with ${offPlan(build.outDirs).join(', ')} — cleaning it and building it once more`)
-    clean([WHISPER_SYS_CRATE])
-    build = buildNativeFacade(request)
-    if (build.ok && offPlan(build.outDirs).length > 0) build = { ok: false, why: `whisper.cpp is still compiled with ${offPlan(build.outDirs).join(', ')} after a clean build`, stderr: '' }
+  if (build.ok && spec.packs.includes('whisper')) {
+    let reading = cmakeReading(spec, build.outDirs)
+    if ('off' in reading && reading.off.length > 0) {
+      console.log(`build-native ${label}: whisper.cpp in this target was compiled with ${reading.off.join(', ')} — cleaning it and building it once more`)
+      clean([WHISPER_SYS_CRATE])
+      build = buildNativeFacade(request)
+      if (build.ok) reading = cmakeReading(spec, build.outDirs)
+    }
+    const why = 'unread' in reading ? `whisper.cpp's build cannot be read against the plan: ${reading.unread}` : reading.off.length > 0 ? `whisper.cpp is still compiled with ${reading.off.join(', ')} after a clean build` : null
+    if (build.ok && why !== null) build = { ok: false, why, stderr: '' }
   }
   if (build.ok && unwritten().length > 0) {
     clean(unwritten())
@@ -234,24 +235,6 @@ function keep(spec: NativeFileSpec, hindrance: Hindrance): void {
   console.log(`build-native ${labelOf(spec)}: KEPT — ${hindrance.why}, so ${nativeFileName(spec, PLATFORM)} is not rebuilt and the one built earlier from these sources stays in the pack${hindrance.remedy}`)
 }
 
-function refreshPack(held: NativeManifest, built: Array<{ spec: NativeFileSpec; outcome: Built }>, cargo: string): void {
-  const tmp = `${OUT}.tmp-${process.pid}`
-  rmSync(tmp, { recursive: true, force: true })
-  cpSync(OUT, tmp, { recursive: true })
-  const rebuilt = new Map(built.map(({ spec, outcome }) => [nativeFileName(spec, PLATFORM), outcome.file]))
-  const files = held.files.map(entry => {
-    const fresh = rebuilt.get(entry.file)
-    if (fresh === undefined) return entry
-    copyFileSync(fresh, join(tmp, entry.file))
-    return { ...entry, sha256: sha256OfFile(join(tmp, entry.file)) }
-  })
-  const tree = nativePackTreeDigest(tmp)
-  writeFileSync(join(tmp, NATIVE_MANIFEST_FILE), JSON.stringify({ ...held, cargo, files, fileCount: tree.fileCount, treeDigest: tree.treeDigest }, null, 2) + '\n')
-  rmSync(OUT, { recursive: true, force: true })
-  renameSync(tmp, OUT)
-  console.log(`build-native: rebuilt ${[...rebuilt.keys()].join(', ')} in ${WHERE}; ${files.filter(entry => !rebuilt.has(entry.file)).map(entry => entry.file).join(', ')} kept as built earlier (treeDigest ${tree.treeDigest.slice(0, 12)}…)`)
-}
-
 function licenceRecords(pkg: Package, license: string, licenses: string): string[] {
   const files: string[] = []
   const crateDir = dirname(pkg.manifest_path)
@@ -271,9 +254,9 @@ function licenceRecords(pkg: Package, license: string, licenses: string): string
   return files
 }
 
-function packRecords(packs: ReadonlySet<NativePack>, versionOf: (crate: string) => string, engine: Engine | null, licenses: string): { records: Partial<Record<NativePack, NativePackRecord>>; engines: object[] } {
+function packRecords(packs: ReadonlySet<NativePack>, versionOf: (crate: string) => string, engine: Engine | null, licenses: string): { records: Partial<Record<NativePack, NativePackRecord>>; engines: EngineNotice[] } {
   const records: Partial<Record<NativePack, NativePackRecord>> = {}
-  const engines: object[] = []
+  const engines: EngineNotice[] = []
   for (const pack of NATIVE_PACKS) {
     if (!packs.has(pack)) continue
     const record: NativePackRecord = { version: versionOf(NATIVE_PACK_CRATES[pack]) }
@@ -298,8 +281,10 @@ function packRecords(packs: ReadonlySet<NativePack>, versionOf: (crate: string) 
   return { records, engines }
 }
 
-async function installPack(built: Array<{ spec: NativeFileSpec; outcome: Built }>, cargo: string): Promise<void> {
+function installPack(built: Array<{ spec: NativeFileSpec; outcome: Built }>, held: NativeManifest | null, cargo: string): void {
   const { packages, members } = workspaceMetadata()
+  const fresh = new Map(built.map(({ spec, outcome }) => [spec, outcome]))
+  const carried = held === null ? [] : NATIVE_FILES.filter(spec => !fresh.has(spec) && unlisted(held, [spec]).length === 0)
   const ids = new Set(built.flatMap(({ outcome }) => [...outcome.ids]))
   const graph = [...ids].map(id => packages.get(id) ?? fail(`cargo built ${id}, which cargo metadata does not list`)).sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))
   const packs = new Set(built.flatMap(({ spec }) => [...spec.packs]))
@@ -307,13 +292,18 @@ async function installPack(built: Array<{ spec: NativeFileSpec; outcome: Built }
   const tmp = `${OUT}.tmp-${process.pid}`
   rmSync(tmp, { recursive: true, force: true })
   mkdirSync(join(tmp, 'licenses'), { recursive: true })
-  const files = built.map(({ spec, outcome }) => {
+  if (carried.length > 0) cpSync(join(OUT, 'licenses'), join(tmp, 'licenses'), { recursive: true })
+  const files = NATIVE_FILES.flatMap(spec => {
+    const outcome = fresh.get(spec)
+    if (outcome === undefined && !carried.includes(spec)) return []
     const name = nativeFileName(spec, PLATFORM)
-    copyFileSync(outcome.file, join(tmp, name))
-    return { file: name, sha256: sha256OfFile(join(tmp, name)), packs: [...spec.packs] }
+    copyFileSync(outcome?.file ?? join(OUT, name), join(tmp, name))
+    const typedefs = outcome?.typedefs ?? join(OUT, NATIVE_PACK_TYPEDEFS, spec.stem)
+    if (existsSync(typedefs)) cpSync(typedefs, join(tmp, NATIVE_PACK_TYPEDEFS, spec.stem), { recursive: true })
+    return [{ file: name, sha256: sha256OfFile(join(tmp, name)), packs: [...spec.packs] }]
   })
   const crates: NativeCrate[] = []
-  const notices: Array<{ name: string; version: string; license: string; repository: string | null; licenseFiles: string[] }> = []
+  const notices: Notice[] = []
   for (const pkg of graph) {
     const own = members.has(pkg.id)
     const license = own ? OWN_LICENSE : (pkg.license ?? (pkg.license_file ? `see ${pkg.license_file}` : 'UNKNOWN'))
@@ -321,20 +311,29 @@ async function installPack(built: Array<{ spec: NativeFileSpec; outcome: Built }
     notices.push({ name: pkg.name, version: pkg.version, license, repository: pkg.repository, licenseFiles: own ? [] : licenceRecords(pkg, license, join(tmp, 'licenses')) })
   }
   const { records, engines } = packRecords(packs, crate => graph.find(p => p.name === crate && members.has(p.id))?.version ?? '0.0.0', engine, join(tmp, 'licenses'))
-  writeFileSync(join(tmp, 'NOTICES.json'), JSON.stringify({ pack: NATIVE_PACK_NAME, platform: PLATFORM, engines, crates: notices }, null, 2) + '\n')
-  const typedefs = built.map(({ outcome }) => outcome.typedefs)
-  writeFileSync(join(tmp, NATIVE_PACK_BINDINGS), await renderNativeBindings(typedefs))
-  writeFileSync(join(tmp, NATIVE_PACK_EXPORTS), JSON.stringify({ system: SHIP.platform, exports: nativeExportsOfTypedefs(typedefs, [...packs]) }, null, 2) + '\n')
+  if (held !== null && carried.length > 0) {
+    const before = JSON.parse(readFileSync(join(OUT, 'NOTICES.json'), 'utf8')) as { engines: EngineNotice[]; crates: Notice[] }
+    const kept = new Set(carried.flatMap(spec => spec.packs))
+    const unknown = (list: ReadonlyArray<{ name: string; version: string }>) => (crate: { name: string; version: string }): boolean => !list.some(known => known.name === crate.name && known.version === crate.version)
+    crates.push(...held.crates.filter(unknown(crates)))
+    notices.push(...before.crates.filter(unknown(notices)))
+    engines.push(...before.engines.filter(entry => kept.has(entry.pack)))
+    for (const pack of kept) records[pack] = held.packs[pack] ?? records[pack]
+  }
+  const byName = (a: { name: string; version: string }, b: { name: string; version: string }): number => a.name.localeCompare(b.name) || a.version.localeCompare(b.version)
+  const byPack = (a: EngineNotice, b: EngineNotice): number => NATIVE_PACKS.indexOf(a.pack) - NATIVE_PACKS.indexOf(b.pack)
+  writeFileSync(join(tmp, 'NOTICES.json'), JSON.stringify({ pack: NATIVE_PACK_NAME, platform: PLATFORM, engines: engines.sort(byPack), crates: notices.sort(byName) }, null, 2) + '\n')
   const tree = nativePackTreeDigest(tmp)
   const manifest: NativeManifest = {
     name: NATIVE_PACK_NAME, stamp: '', platform: PLATFORM, sourceTreeDigest: nativeSourceTreeDigest(WORKSPACE), cargo,
-    files, packs: records, crates, fileCount: tree.fileCount, treeDigest: tree.treeDigest,
+    files, packs: Object.fromEntries(NATIVE_PACKS.flatMap(pack => (records[pack] === undefined ? [] : [[pack, records[pack]]]))), crates: crates.sort(byName), fileCount: tree.fileCount, treeDigest: tree.treeDigest,
   }
   writeFileSync(join(tmp, NATIVE_MANIFEST_FILE), JSON.stringify(manifest, null, 2) + '\n')
   rmSync(OUT, { recursive: true, force: true })
   mkdirSync(dirname(OUT), { recursive: true })
   renameSync(tmp, OUT)
-  console.log(`build-native: installed ${files.map(f => f.file).join(', ')} + ${crates.length} crate licences${engine?.licensePath ? ` + ${engine.name} ${engine.version}` : ''} → ${WHERE} (treeDigest ${manifest.treeDigest.slice(0, 12)}…)`)
+  const left = carried.length > 0 ? `; ${carried.map(spec => nativeFileName(spec, PLATFORM)).join(', ')} kept as built earlier` : ''
+  console.log(`build-native: installed ${built.map(({ spec }) => nativeFileName(spec, PLATFORM)).join(', ')} + ${crates.length} crate licences${engine?.licensePath ? ` + ${engine.name} ${engine.version}` : ''} → ${WHERE}${left} (treeDigest ${manifest.treeDigest.slice(0, 12)}…)`)
 }
 
 function checkPack(buildable: readonly NativeFileSpec[]): boolean {
@@ -351,29 +350,31 @@ function checkPack(buildable: readonly NativeFileSpec[]): boolean {
   return false
 }
 
-type Generated = { system: NativeSystem; held: NativeExportNames; built: Partial<NativeExportNames>; table: Record<NativeSystem, NativeExportNames>; whole: boolean; bindingsPath: string }
+type Generated = { system: NativeSystem; held: NativeExportNames; built: Partial<NativeExportNames>; table: Record<NativeSystem, NativeExportNames>; declarations: string | null }
 
 async function generatedBindings(): Promise<Generated> {
-  const exportsPath = join(OUT, NATIVE_PACK_EXPORTS)
-  const bindingsPath = join(OUT, NATIVE_PACK_BINDINGS)
-  if (!existsSync(exportsPath) || !existsSync(bindingsPath)) fail(`${WHERE} holds no generated bindings — build the pack first: ${SELF}${targetWords}`)
-  const pack = JSON.parse(readFileSync(exportsPath, 'utf8')) as { system: string; exports: Partial<NativeExportNames> }
-  const system = pack.system
-  if (!isNativeSystem(system)) fail(`${exportsPath} names the system ${system}, which ${NATIVE_EXPORTS_FILE} has no block for`)
+  const manifest = readNativeManifest(OUT) ?? fail(`${WHERE} holds no native pack — build it first: ${SELF}${targetWords}`)
+  const system = manifest.platform.split('-')[0] ?? ''
+  if (!isNativeSystem(system)) fail(`the pack at ${WHERE} is for ${manifest.platform}, a system ${NATIVE_EXPORTS_FILE} has no block for`)
+  const recorded = NATIVE_FILES.filter(spec => unlisted(manifest, [spec]).length === 0 && existsSync(join(OUT, NATIVE_PACK_TYPEDEFS, spec.stem)))
+  if (recorded.length === 0) fail(`${WHERE} holds no type records — rebuild it: ${SELF}${targetWords} --force`)
+  const dirs = recorded.map(spec => join(OUT, NATIVE_PACK_TYPEDEFS, spec.stem))
+  const built = nativeExportsOfTypedefs(dirs, recorded.flatMap(spec => spec.packs))
   const { NATIVE_EXPORTS } = (await import(join(ROOT, NATIVE_EXPORTS_FILE))) as { NATIVE_EXPORTS: Record<NativeSystem, Record<NativePack, readonly string[]>> }
-  const table = Object.fromEntries(Object.entries(NATIVE_EXPORTS).map(([name, names]) => [name, Object.fromEntries(NATIVE_PACKS.map(key => [key, [...names[key]]]))])) as Record<NativeSystem, NativeExportNames>
+  const table = Object.fromEntries(Object.entries(NATIVE_EXPORTS).map(([name, names]) => [name, Object.fromEntries(NATIVE_PACKS.map(pack => [pack, [...names[pack]]]))])) as Record<NativeSystem, NativeExportNames>
   const held = table[system]
-  table[system] = Object.fromEntries(NATIVE_PACKS.map(key => [key, pack.exports[key] ?? held[key]])) as NativeExportNames
-  const undeclared = NATIVE_PACKS.flatMap(key => table[system][key].filter(name => !table[NATIVE_BINDINGS_SYSTEM][key].includes(name)).map(name => `${key}.${name}`))
+  table[system] = Object.fromEntries(NATIVE_PACKS.map(pack => [pack, built[pack] ?? held[pack]])) as NativeExportNames
+  const undeclared = NATIVE_PACKS.flatMap(pack => table[system][pack].filter(name => !table[NATIVE_BINDINGS_SYSTEM][pack].includes(name)).map(name => `${pack}.${name}`))
   if (undeclared.length > 0) fail(`${undeclared.join(', ')}: built on ${system} and not on ${NATIVE_BINDINGS_SYSTEM}. ${NATIVE_BINDINGS_FILE} is written from a ${NATIVE_BINDINGS_SYSTEM} build, so ${NATIVE_EXPORTS_FILE} cannot name it until renderNativeBindings in scripts/vendor/nativeBindings.ts merges the declarations ${system} generates`)
-  return { system, held, built: pack.exports, table, whole: system === NATIVE_BINDINGS_SYSTEM && NATIVE_PACKS.every(key => pack.exports[key] !== undefined), bindingsPath }
+  const whole = system === NATIVE_BINDINGS_SYSTEM && NATIVE_PACKS.every(pack => built[pack] !== undefined)
+  return { system, held, built, table, declarations: whole ? await renderNativeBindings(dirs) : null }
 }
 
 async function writeBindings(): Promise<void> {
-  const { system, table, whole, bindingsPath } = await generatedBindings()
+  const { system, table, declarations } = await generatedBindings()
   writeFileSync(join(ROOT, NATIVE_EXPORTS_FILE), renderNativeExports(table))
-  if (whole) copyFileSync(bindingsPath, join(ROOT, NATIVE_BINDINGS_FILE))
-  console.log(`build-native --write-bindings: ${NATIVE_EXPORTS_FILE} holds this build's ${system} names${whole ? `, and ${NATIVE_BINDINGS_FILE} its declarations` : ` (${NATIVE_BINDINGS_FILE} is written from a ${NATIVE_BINDINGS_SYSTEM} build of all five packs: ${NATIVE_BINDINGS_COMMAND} there)`}`)
+  if (declarations !== null) writeFileSync(join(ROOT, NATIVE_BINDINGS_FILE), declarations)
+  console.log(`build-native --write-bindings: ${NATIVE_EXPORTS_FILE} holds this build's ${system} names${declarations !== null ? `, and ${NATIVE_BINDINGS_FILE} its declarations` : ` (${NATIVE_BINDINGS_FILE} is written from a ${NATIVE_BINDINGS_SYSTEM} build of all five packs: ${NATIVE_BINDINGS_COMMAND} there)`}`)
 }
 
 async function checkBindings(): Promise<boolean> {
@@ -383,11 +384,11 @@ async function checkBindings(): Promise<boolean> {
     console.error(`  remedy: ${SELF}${targetWords}, then this check again`)
     return false
   }
-  const { system, held, built, whole, bindingsPath } = await generatedBindings()
+  const { system, held, built, declarations } = await generatedBindings()
   const moved = nativeNamesDrift(held, built)
   console.log(`build-native --check-bindings: ${moved.length === 0 ? 'SAME' : 'DRIFT'} ${NATIVE_EXPORTS_FILE} — its ${system} names ${moved.length === 0 ? 'are the names this build exports' : `are not this build's (${moved.join('; ')})`}`)
-  const drifted = whole && sha256OfFile(bindingsPath) !== sha256OfFile(join(ROOT, NATIVE_BINDINGS_FILE))
-  if (whole) console.log(`build-native --check-bindings: ${drifted ? 'DRIFT' : 'SAME'} ${NATIVE_BINDINGS_FILE} — it is ${drifted ? 'not ' : ''}this build's declarations, byte for byte`)
+  const drifted = declarations !== null && createHash('sha256').update(declarations).digest('hex') !== sha256OfFile(join(ROOT, NATIVE_BINDINGS_FILE))
+  if (declarations !== null) console.log(`build-native --check-bindings: ${drifted ? 'DRIFT' : 'SAME'} ${NATIVE_BINDINGS_FILE} — it is ${drifted ? 'not ' : ''}this build's declarations, byte for byte`)
   else console.log(`build-native --check-bindings: ${NATIVE_BINDINGS_FILE} is not compared here — it is written from a ${NATIVE_BINDINGS_SYSTEM} build of all five packs`)
   if (moved.length > 0 || drifted) console.error(`  remedy: ${NATIVE_BINDINGS_COMMAND}`)
   return moved.length === 0 && !drifted
@@ -413,8 +414,7 @@ async function buildAll(tools: Tools): Promise<void> {
   for (const spec of buildable) outcomes.set(spec, buildFile(spec, tools.cargo ?? '', spec.packs.includes('whisper') ? tools.cmake : null, standing(spec)))
   const built = [...outcomes].flatMap(([spec, outcome]) => (outcome.state === 'built' ? [{ spec, outcome }] : []))
   if (built.length > 0) {
-    if (held !== null && NATIVE_FILES.some(spec => standing(spec) && outcomes.get(spec)?.state !== 'built')) refreshPack(held, built, tools.cargo ?? '')
-    else await installPack(NATIVE_FILES.flatMap(spec => built.filter(entry => entry.spec === spec)), tools.cargo ?? '')
+    installPack(NATIVE_FILES.flatMap(spec => built.filter(entry => entry.spec === spec)), held, tools.cargo ?? '')
     const post = packInvalidReason()
     if (post !== null) fail(`post-install validation failed for ${PLATFORM}: ${post}`)
     for (const { spec, outcome } of built) console.log(`build-native ${labelOf(spec)}: DONE — ${nativeFileName(spec, PLATFORM)} ready for the build (${statSync(join(OUT, nativeFileName(spec, PLATFORM))).size} bytes; cargo ${outcome.seconds.toFixed(1)} s; bun run build.ts)`)
