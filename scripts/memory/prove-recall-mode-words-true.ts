@@ -23,7 +23,7 @@ const finish = (note: string): never => {
   process.exit(failures > 0 ? 1 : 0)
 }
 
-const { NATIVE_PACK_DIR_FLAG, resetNativeForTest } = await import('../../src/platform/native/loader.js')
+const { NATIVE_PACK_DIR_FLAG } = await import('../../src/platform/native/loader.js')
 const { nativePackDirFor, readNativeManifest } = await import('../../src/platform/native/pack.js')
 const models = await import('../../src/sessions/mneme/embedModels.js')
 const idx = await import('../../src/sessions/mneme/mnemeIndex.js')
@@ -47,7 +47,6 @@ symlinkSync(cachedDefault, join(artifactModels, defaultModel.file))
 
 const reset = (spec: string | null): void => {
   process.env[NATIVE_PACK_DIR_FLAG] = PACK_DIR
-  resetNativeForTest()
   models.seedEmbedModelForTest(spec, artifactModels)
   idx.resetEmbedIndexForTest()
 }

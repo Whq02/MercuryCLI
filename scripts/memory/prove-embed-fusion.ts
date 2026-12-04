@@ -22,7 +22,7 @@ const finish = (): never => {
   process.exit(failures > 0 ? 1 : 0)
 }
 
-const { NATIVE_PACK_DIR_FLAG, resetNativeForTest } = await import('../../src/platform/native/loader.js')
+const { NATIVE_PACK_DIR_FLAG } = await import('../../src/platform/native/loader.js')
 const { nativePackDirFor, readNativeManifest } = await import('../../src/platform/native/pack.js')
 const { seedEmbedModelForTest } = await import('../../src/sessions/mneme/embedModels.js')
 const idx = await import('../../src/sessions/mneme/mnemeIndex.js')
@@ -37,7 +37,6 @@ if (readNativeManifest(PACK_DIR)?.packs.embed === undefined) {
   process.exit(0)
 }
 process.env[NATIVE_PACK_DIR_FLAG] = PACK_DIR
-resetNativeForTest()
 seedEmbedModelForTest(null)
 
 const dir = join(SCRATCH, 'library')
@@ -118,5 +117,4 @@ console.log('\n[N] never a model deciding, never a rewrite')
 }
 
 delete process.env[NATIVE_PACK_DIR_FLAG]
-resetNativeForTest()
 finish()

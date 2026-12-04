@@ -22,7 +22,7 @@ const finish = (): never => {
   process.exit(failures > 0 ? 1 : 0)
 }
 
-const { NATIVE_PACK_DIR_FLAG, resetNativeForTest } = await import('../../src/platform/native/loader.js')
+const { NATIVE_PACK_DIR_FLAG } = await import('../../src/platform/native/loader.js')
 const { nativePackDirFor, readNativeManifest } = await import('../../src/platform/native/pack.js')
 const { seedEmbedModelForTest } = await import('../../src/sessions/mneme/embedModels.js')
 const idx = await import('../../src/sessions/mneme/mnemeIndex.js')
@@ -34,7 +34,6 @@ if (readNativeManifest(PACK_DIR)?.packs.embed === undefined) {
   process.exit(0)
 }
 process.env[NATIVE_PACK_DIR_FLAG] = PACK_DIR
-resetNativeForTest()
 seedEmbedModelForTest(null)
 
 const dir = join(SCRATCH, 'library')
@@ -142,14 +141,12 @@ console.log('\n[M] the model leaves memory when idle')
 console.log('\n[D] the degrade is honest')
 {
   process.env[NATIVE_PACK_DIR_FLAG] = join(SCRATCH, 'no-such-pack')
-  resetNativeForTest()
   idx.resetEmbedIndexForTest()
   const off = idx.embedIndexEngineStatus()
   check('without the pack the engine answers off with a note', off.state === 'off' && off.note.length > 0)
   const out = await idx.rebuildEmbedIndex(dir)
   check('a rebuild refuses rather than writing an empty index', !out.built && out.rows === 0 && out.reason.length > 0)
   process.env[NATIVE_PACK_DIR_FLAG] = PACK_DIR
-  resetNativeForTest()
   seedEmbedModelForTest(null)
   idx.resetEmbedIndexForTest()
 }
