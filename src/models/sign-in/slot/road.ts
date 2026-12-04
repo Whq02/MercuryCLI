@@ -1,15 +1,18 @@
+import { randomUUID } from 'node:crypto'
 import type { AssistantMessage, Message } from '../../../engine/message-shapes/message.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
+import { isRankedWireEffort } from '../../facts/pins/gptPins.js'
 import { streamCompatChat, type CompatStreamEvent, type CompatStreamOptions } from '../../roads/openaicompat/compatChatClient.js'
 import { inspectCompatServer, type CompatServerReading } from '../../roads/openaicompat/compatProbe.js'
 import { signInIo } from './io.js'
 import { signInOf } from './list.js'
 import { addressRefusal, signInFetch, signedFetch } from './reach.js'
-import { absentWords, endedWords, freshSignIn, signInDoor } from './refresh.js'
+import { freshSignIn } from './refresh.js'
 import { scrubber } from './scrub.js'
 import type { Login, SignIn, SignInDialect, SignInModel, SignInWire } from './signIn.js'
 import { standingSignIn } from './store.js'
+import { absentWords, endedWords, signInDoor } from './words.js'
 
 type Wired = SignIn & { wire: NonNullable<SignIn['wire']> }
 
@@ -21,12 +24,23 @@ interface Transport {
 interface SignInTurn {
   dialect: SignInDialect
   remedy: string
+  replayScope: string
   baseUrl(): string
   token(): Promise<string | undefined>
   recover(): Promise<{ apiKey: string } | undefined | null>
   refusal(): string
   wrapFetch(send: typeof fetch): typeof fetch
   transport(options: CompatStreamOptions, messages: readonly Message[], standard?: () => Transport): Transport
+}
+
+const kept = { process: randomUUID(), remembered: new Map<string, { login: string; words: Map<string, string> }>() }
+
+function rememberedFor(id: string, login: string): Map<string, string> {
+  const held = kept.remembered.get(id)
+  if (held?.login === login) return held.words
+  const words = new Map<string, string>()
+  kept.remembered.set(id, { login, words })
+  return words
 }
 
 export function wiredSignIn(name: string): Wired | undefined {
@@ -53,7 +67,7 @@ function readingOf(models: readonly SignInModel[]): Required<Pick<CompatServerRe
   const capabilities: Record<string, { images?: boolean }> = {}
   for (const model of models) {
     if (model.contextWindow !== undefined) contextWindows[model.id] = model.contextWindow
-    if (model.efforts !== undefined) efforts[model.id] = [...model.efforts]
+    if (model.efforts !== undefined) efforts[model.id] = model.efforts.filter(isRankedWireEffort)
     if (model.images !== undefined) capabilities[model.id] = { images: model.images }
   }
   return { models: models.map(model => model.id), contextWindows, efforts, capabilities }
@@ -131,6 +145,7 @@ export function signInTurn(signIn: Wired, model: string, signal: AbortSignal): S
   return {
     dialect: first?.route?.(model)?.dialect ?? first?.dialect ?? 'chat-completions',
     remedy: `${signInDoor(signIn.id)} signs in again.`,
+    replayScope: first?.replaysWithinProcess === true ? `:${kept.process}` : '',
     baseUrl,
     token: () => token(false),
     recover: async () => {
@@ -141,8 +156,9 @@ export function signInTurn(signIn: Wired, model: string, signal: AbortSignal): S
     refusal: () => said,
     wrapFetch: send => {
       const guarded = signInFetch(signIn, fields, send)
-      const sign = wire()?.sign
-      return sign === undefined ? guarded : signedFetch(sign, guarded)
+      const now = wire()
+      const signed = now?.sign === undefined ? guarded : signedFetch(now.sign, guarded)
+      return now?.wrap === undefined ? signed : now.wrap(signed, rememberedFor(signIn.id, standing.state === 'absent' ? '' : standing.source === 'env' ? standing.envName : String(standing.since)))
     },
     transport: (options, messages, standard) => {
       const own = wire()?.stream

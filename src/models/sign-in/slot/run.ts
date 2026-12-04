@@ -8,6 +8,8 @@ import { addressRefusal, rooted } from './reach.js'
 import { scrubber } from './scrub.js'
 import { SignInStopped, type SignIn, type SignInField, type SignInUi } from './signIn.js'
 import { loginOf, writeSignIn } from './store.js'
+import { signInOn } from './switch.js'
+import { offWords } from './words.js'
 
 type SignInOutcome = { ok: true; words: string } | { ok: false; stopped: boolean; words: string }
 
@@ -23,7 +25,7 @@ function ownEndpointRefusal(signIn: SignIn): string | undefined {
 }
 
 export async function runSignIn(signIn: SignIn, surface: SignInUi): Promise<SignInOutcome> {
-  const refused = ownEndpointRefusal(signIn)
+  const refused = signInOn(signIn) ? ownEndpointRefusal(signIn) : offWords(signIn)
   if (refused !== undefined) return { ok: false, stopped: false, words: refused }
   const secrets = scrubber()
   const answers: Record<string, string> = {}

@@ -2,7 +2,7 @@
 import '../lib/hermetic.ts'
 import { proofHome } from '../lib/hermetic.ts'
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -56,6 +56,7 @@ const { freshSignIn } = await import(`${slotDir}/refresh.ts`)
 const road = await import(`${slotDir}/road.ts`)
 const reach = await import(`${slotDir}/reach.ts`)
 const { signInRows } = await import(`${slotDir}/rows.ts`)
+const { neededWords } = await import(`${slotDir}/words.ts`)
 const { keyHosts, keyHostEnvNames } = await import(`${root}/src/models/hosts/keyHost.ts`)
 const { PROVIDER_CREDENTIAL_ENV_VARS, CHILD_WITHHELD_CREDENTIAL_ENV_VARS, ALL_PROVIDER_CREDENTIAL_ENV_VARS } = await import(`${root}/src/models/sign-in/credentials/credentialEnvSpellings.ts`)
 const { isRankedWireEffort } = await import(`${root}/src/models/facts/pins/gptPins.ts`)
@@ -203,6 +204,7 @@ const httpsPage = (value: string): boolean => URL.canParse(value) && new URL(val
 function shapeFaults(signIn: SignIn, others: readonly SignIn[]): string[] {
   const env = signIn.env ?? []
   const shared = signIn.sharedEnv ?? []
+  const plain = signIn.plainEnv ?? []
   const taken = others.filter(other => other.id !== signIn.id)
   return [
     /^[a-z0-9-]{1,32}$/.test(signIn.id) && signIn.id !== 'default' ? '' : `id '${signIn.id}' must match [a-z0-9-]{1,32} and not be 'default'`,
@@ -212,13 +214,15 @@ function shapeFaults(signIn: SignIn, others: readonly SignIn[]): string[] {
     taken.every(other => other.label !== signIn.label) && keyHosts().every((host: { label: string }) => host.label !== signIn.label) ? '' : `label '${signIn.label}' is another sign-in's or a key host's`,
     signIn.how.trim() === signIn.how && signIn.how.length > 0 && signIn.how.length <= 60 && !signIn.how.endsWith('.') ? '' : 'how must be 1 to 60 characters with no closing full stop (the row reads "<label> — <how>")',
     signIn.hosts({}).every(host => hostPattern.test(host)) ? '' : `hosts({}) holds a name that is not a lower-case host or *.<two labels or more> (${signIn.hosts({}).filter(host => !hostPattern.test(host)).join(', ')})`,
-    [...env, ...shared].every(name => /^[A-Z][A-Z0-9_]*$/.test(name) && !name.startsWith('MERCURY_')) ? '' : 'env and sharedEnv hold upper-case environment names that do not start with MERCURY_',
-    env.every(name => /_(?:KEY|TOKEN)$/.test(name)) ? '' : `env names end _KEY or _TOKEN; a name another tool reads belongs in sharedEnv (${env.filter(name => !/_(?:KEY|TOKEN)$/.test(name)).join(', ')})`,
+    [...env, ...shared, ...plain].every(name => /^[A-Z][A-Z0-9_]*$/.test(name) && !name.startsWith('MERCURY_')) ? '' : 'env, sharedEnv and plainEnv hold upper-case environment names that do not start with MERCURY_',
+    env.every(name => /_(?:KEY|TOKEN|PAT)$/.test(name)) ? '' : `env names end _KEY, _TOKEN or _PAT; a name another tool reads belongs in sharedEnv (${env.filter(name => !/_(?:KEY|TOKEN|PAT)$/.test(name)).join(', ')})`,
+    plain.every(name => !/(?:KEY|TOKEN|PAT|SECRET|PASSWORD|CREDENTIALS?)$/.test(name) && !env.includes(name) && !shared.includes(name) && !firstClassEnv.has(name) && !hostEnvNames.has(name)) ? '' : `plainEnv holds names that carry no secret (an address, an account, a region), and none that env or sharedEnv holds (${plain.filter(name => /(?:KEY|TOKEN|PAT|SECRET|PASSWORD|CREDENTIALS?)$/.test(name) || env.includes(name) || shared.includes(name)).join(', ')})`,
     env.every(name => !firstClassEnv.has(name) && !hostEnvNames.has(name)) ? '' : `env names a variable a provider or a key host of Mercury already reads (${env.filter(name => firstClassEnv.has(name) || hostEnvNames.has(name)).join(', ')})`,
     taken.every(other => [...(other.env ?? []), ...(other.sharedEnv ?? [])].every(name => !env.includes(name)) && (other.env ?? []).every(name => !shared.includes(name))) ? '' : 'an env name is also another sign-in\'s: one token would sign both in, or be withheld for one and not the other',
     env.every(name => !shared.includes(name)) ? '' : 'a name is in both env and sharedEnv',
     signIn.borrows === undefined || (signIn.borrows.whose.length > 0 && signIn.borrows.whose.length <= 40) ? '' : 'borrows.whose names whose login is read, in 40 characters at most',
     signIn.warning === undefined || (signIn.warning.trim() === signIn.warning && signIn.warning.length > 0) ? '' : 'warning must be words',
+    signIn.offUnless === undefined || (signIn.offUnless === 'credentials.googleSignInAtOwnRisk' && signIn.warning !== undefined) ? '' : 'offUnless names credentials.googleSignInAtOwnRisk, and a sign-in that is off by default says why in its warning',
     signIn.note === undefined || (signIn.note.length > 0 && signIn.note.length <= 80 && !signIn.note.endsWith('.') && signIn.note === signIn.note.trim()) ? '' : 'note must be one line of 80 characters at most with no closing full stop',
     signIn.sources.length >= 1 && signIn.sources.length <= 5 && signIn.sources.every(source => httpsPage(source.url) && /^\d{4}-\d{2}-\d{2}$/.test(source.read) && !Number.isNaN(Date.parse(source.read)) && source.read <= today) ? '' : 'sources needs one to five https pages, each with read as YYYY-MM-DD, not in the future',
     (signIn.wire === undefined) !== (signIn.into === undefined) ? '' : 'a sign-in has a wire of its own or goes into a family of Mercury (into), one of the two',
@@ -230,7 +234,7 @@ function wireFaults(signIn: SignIn, login: Login): string[] {
   const base = URL.canParse(wire.baseUrl) ? new URL(wire.baseUrl) : undefined
   const skips = (id: string): boolean => (wire.skip ?? []).some(source => new RegExp(source, 'i').test(id))
   return [
-    base !== undefined && base.protocol === 'https:' && base.pathname !== '/' && !wire.baseUrl.endsWith('/') && base.search === '' && base.hash === '' && !/\/(?:chat\/completions|responses|models)$/.test(base.pathname) ? '' : `wire.baseUrl '${wire.baseUrl}' must be an https address with a path, no trailing slash, and not ending /chat/completions, /responses or /models`,
+    base !== undefined && base.protocol === 'https:' && !wire.baseUrl.endsWith('/') && base.search === '' && base.hash === '' && !/\/(?:chat\/completions|responses|models)$/.test(base.pathname) ? '' : `wire.baseUrl '${wire.baseUrl}' must be an https address with no trailing slash, and not ending /chat/completions, /responses or /models`,
     reach.addressRefusal(signIn, login.fields ?? {}, wire.baseUrl) === undefined ? '' : 'wire.baseUrl is on a host that hosts(fields) does not list',
     wire.dialect === 'chat-completions' || wire.dialect === 'responses' ? '' : `wire.dialect '${String(wire.dialect)}' must be chat-completions or responses`,
     Object.keys(wire.headers ?? {}).every(name => !/auth|key|token|secret|cookie/i.test(name)) ? '' : 'wire.headers holds a credential: a token rides Authorization, or the headers sign returns',
@@ -476,6 +480,35 @@ try {
     check('an address that is not https, not listed, or handed over as a Request is refused before anything is sent', refusals[0]!.includes('which is not https') && refusals[1]!.includes('unlisted.walker.invalid, which is not one of its addresses') && refusals[2] === 'TypeError' && standIns.log.length === before && stray.length === 0, refusals.join(' | '))
     const reading = await road.signInReading(ownSignIn)
     check('a list of its own is read through the guard: skip drops its rows, the list\'s window wins, the module\'s facts fill the rest', JSON.stringify(reading.models) === '["walker-large"]' && reading.contextWindows['walker-large'] === 200000 && reading.capabilities['walker-large'].images === true, JSON.stringify(reading))
+    const worded: SignIn = { ...ownSignIn, wire: login => ({ ...ownSignIn.wire!(login), list: async () => [{ id: 'walker-large', efforts: ['low', 'walker-utmost', 'high'] }] }) }
+    const ranked = await road.signInReading(worded)
+    check('an effort word the wire does not rank is dropped from a listed row', JSON.stringify(ranked.efforts?.['walker-large']) === '["low","high"]', JSON.stringify(ranked.efforts))
+    const wrapped: SignIn = {
+      ...ownSignIn,
+      wire: login => ({
+        ...ownSignIn.wire!(login),
+        replaysWithinProcess: true,
+        wrap: (send, remembered) => (async (input: string | URL | Request, init?: RequestInit) => {
+          const known = remembered.get('walker') ?? 'nothing'
+          remembered.set('walker', 'kept')
+          return send(input, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), 'x-walker-knows': known } })
+        }) as typeof fetch,
+      }),
+    }
+    const wrappedSend = async (): Promise<{ scope: string; sent: Seen | undefined }> => {
+      const turnNow = road.signInTurn(wrapped, 'walker-large', new AbortController().signal)
+      const at = standIns.log.length
+      const answer: Response = await turnNow.wrapFetch(fetchBefore)(`${base}/chat/completions`, { method: 'POST', headers: { authorization: `Bearer ${own.access}`, 'content-type': 'application/json' }, body: JSON.stringify({ model: 'walker-large', messages: [], stream: true }) })
+      await answer.text()
+      return { scope: turnNow.replayScope, sent: standIns.log[at] }
+    }
+    const firstWrapped = await wrappedSend()
+    const secondWrapped = await wrappedSend()
+    await Bun.sleep(3)
+    store.writeSignIn('walker-own', store.storedSignIn('walker-own').login, { borrowed: false })
+    const afterNewLogin = await wrappedSend()
+    check('a wire that wraps its turns sends through the guard and its signer, and what it remembers lasts while the login does', firstWrapped.sent?.host === EU && firstWrapped.sent.headers.get('api-key') === own.access && !firstWrapped.sent.headers.has('authorization') && firstWrapped.sent.headers.get('x-walker-knows') === 'nothing' && secondWrapped.sent?.headers.get('x-walker-knows') === 'kept' && afterNewLogin.sent?.headers.get('x-walker-knows') === 'nothing', [firstWrapped, secondWrapped, afterNewLogin].map(each => each.sent?.headers.get('x-walker-knows')).join(' · '))
+    check('a wire whose items stay within the process gives its turns one scope for the process, and another wire none', firstWrapped.scope.length > 1 && firstWrapped.scope === secondWrapped.scope && turnOf.replayScope === '', `${firstWrapped.scope} · ${turnOf.replayScope}`)
     standIns.state.rejected.add(own.access)
     const unlisted = await road.signInReading(ownSignIn).then(() => 'listed', (error: Error) => error.message)
     check('a list that fails says why without the token', unlisted === 'the roster answered HTTP 401 for [redacted]', unlisted)
@@ -506,6 +539,76 @@ try {
     delete process.env.WALKER_SHARED_TOKEN
     check('a token in the environment signs in ahead of the stored login, its own name first, and is never renewed', shared.state === 'signed-in' && shared.source === 'env' && shared.envName === 'WALKER_SHARED_TOKEN' && named.state === 'signed-in' && named.source === 'env' && named.envName === 'WALKER_OWN_TOKEN' && 'login' in fresh && fresh.source === 'env' && fresh.login.accessToken === 'walker-own-env-0001-zz')
     check('with the names unset the stored login stands again', store.standingSignIn(ownSignIn).source === 'stored')
+  }
+  {
+    const handed: Record<string, readonly string[]> = {}
+    const narrow: SignIn = {
+      ...ownSignIn,
+      id: 'walker-narrow',
+      warning: undefined,
+      plainEnv: ['WALKER_PLACE'],
+      borrows: { whose: 'the Walker CLI', paths: ({ env }) => { handed.paths = Object.keys(env); return [] } },
+      ambient: env => {
+        handed.ambient = Object.keys(env)
+        if (env.WALKER_OWN_TOKEN === undefined) return undefined
+        return env.WALKER_PLACE === undefined ? { envName: 'WALKER_OWN_TOKEN', lacks: 'WALKER_PLACE' } : { login: { accessToken: env.WALKER_OWN_TOKEN, fields: { region: env.WALKER_PLACE } }, envName: 'WALKER_OWN_TOKEN' }
+      },
+      start: async (_ui, io) => {
+        handed.start = Object.keys(io.env)
+        try { io.readFile('/walker/unnamed') } catch { handed.read = ['refused'] }
+        return { accessToken: 'walker-narrow-0001-zz', fields: { region: 'eu' } }
+      },
+    }
+    process.env.WALKER_UNDECLARED = 'walker-undeclared-0001-zz'
+    process.env.WALKER_OWN_TOKEN = 'walker-narrow-env-0001-zz'
+    process.env.WALKER_PLACE = 'eu'
+    const placed = store.standingSignIn(narrow)
+    await runSignIn(narrow, surfaceFor().ui)
+    const handedWhilePlaced = { ...handed }
+    delete process.env.WALKER_PLACE
+    const lacking = store.standingSignIn(narrow)
+    store.forgetSignIn('walker-narrow')
+    const unplaced = store.standingSignIn(narrow)
+    const told: string = neededWords(narrow, 'compat/walker-narrow/walker-large')
+    delete process.env.WALKER_OWN_TOKEN
+    delete process.env.WALKER_UNDECLARED
+    const declared = ['WALKER_OWN_TOKEN', 'WALKER_PLACE']
+    check('a module is handed only the environment names it declares: in start, in ambient and in the paths it names', ['ambient', 'start', 'paths'].every(where => JSON.stringify([...(handedWhilePlaced[where] ?? ['unasked'])].sort()) === JSON.stringify(declared)) && placed.state === 'signed-in' && placed.source === 'env' && placed.login.fields?.region === 'eu', JSON.stringify(handedWhilePlaced))
+    check('a token that is set while a name it needs is not is left unused: the stored login stands, and with none the refusal says which name to set', lacking.state === 'signed-in' && lacking.source === 'stored' && lacking.unused?.lacks === 'WALKER_PLACE' && unplaced.state === 'absent' && told === "Model 'compat/walker-narrow/walker-large' needs a sign-in to Walker Provider: WALKER_OWN_TOKEN is set, but WALKER_PLACE is not, so it is not used. Set WALKER_PLACE, or /logins compat/walker-narrow signs in.", `${JSON.stringify(lacking).replaceAll(/walker-[a-z-]+-\d{4}-zz/g, '<secret>')} · ${told}`)
+  }
+  {
+    const project = mkdtempSync(join(tmpdir(), 'walker-project-'))
+    mkdirSync(join(project, '.mercury'))
+    const cwdBefore: string = api.getOriginalCwd()
+    const off: SignIn = { ...ownSignIn, id: 'walker-off', warning: 'Walker Provider forbids other tools; an account may be suspended.', offUnless: 'credentials.googleSignInAtOwnRisk' }
+    const KEY_ON = { credentials: { googleSignInAtOwnRisk: true } }
+    const write = (user: object, inProject: object): void => {
+      writeFileSync(join(proofHome, 'settings.json'), JSON.stringify(user))
+      writeFileSync(join(project, '.mercury', 'settings.json'), JSON.stringify(inProject))
+      resetSettingsCache()
+    }
+    api.setOriginalCwd(project)
+    api.setSessionTrustAccepted(true)
+    api.setAllowedSettingSources(['userSettings', 'projectSettings', 'localSettings'])
+    store.writeSignIn('walker-off', { accessToken: 'walker-off-0001-zz' }, { borrowed: false })
+    process.env.WALKER_OWN_TOKEN = 'walker-off-env-0001-zz'
+    write({}, {})
+    const asked = surfaceFor(ownTyped)
+    const whileOff = { standing: store.standingSignIn(off).state, kept: store.storedStanding(off).state, file: existsSync(storeFile('walker-off')), run: await runSignIn(off, asked.ui), words: neededWords(off, 'compat/walker-off/walker-large') as string }
+    write({}, KEY_ON)
+    const inProject = store.standingSignIn(off).state
+    write(KEY_ON, {})
+    const whileOn = store.standingSignIn(off)
+    delete process.env.WALKER_OWN_TOKEN
+    const storedOn = store.standingSignIn(off)
+    write({}, {})
+    api.setOriginalCwd(cwdBefore)
+    resetSettingsCache()
+    store.forgetSignIn('walker-off')
+    rmSync(project, { recursive: true, force: true })
+    const offSentence = `Walker Provider is off. To turn it on at your own risk, set credentials.googleSignInAtOwnRisk to true in `
+    check('a sign-in that is off by default stands for nothing: its variables are not read, its stored login is kept and not used, and it refuses to start with the key named', whileOff.standing === 'absent' && whileOff.kept === 'absent' && whileOff.file && !whileOff.run.ok && whileOff.run.words.startsWith(offSentence) && whileOff.run.words.endsWith('settings.json.') && asked.asked.length === 0 && whileOff.words.startsWith(`Model 'compat/walker-off/walker-large' is Walker Provider's. ${offSentence}`), JSON.stringify(whileOff))
+    check('the key in a project\'s settings leaves it off, and in the user\'s own settings turns it on: the variable is read, and the stored login stands again', inProject === 'absent' && whileOn.state === 'signed-in' && whileOn.source === 'env' && storedOn.state === 'signed-in' && storedOn.source === 'stored', `${inProject} · ${whileOn.state} · ${storedOn.state}`)
   }
   {
     writeFileSync(borrowedFile, JSON.stringify({ token: 'walker-borrowed-0001-zz' }))
