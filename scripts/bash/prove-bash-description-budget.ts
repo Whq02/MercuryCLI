@@ -31,7 +31,7 @@ const { getSimplePrompt } = await import('../../src/tools/shell/prompt.ts')
 const { BashTool } = await import('../../src/tools/shell/BashTool.tsx')
 const { resolveShellEngine } = await import('../../src/platform/shell/engineSession.ts')
 
-const POOL = ['Crewmate', 'Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'ProviderSearch', 'TaskStop', 'AskUserQuestion', 'Skill', 'ApolloReview', 'LSP', 'Inspect', 'Service', 'Debug', 'Test', 'Eval', 'Launch', 'Transaction', 'Structure', 'AstSearch', 'AstEdit', 'ChangeSet', 'Git', 'Journey', 'Browser', 'Computer', 'JevEval', 'EnterWorktree', 'ExitWorktree', 'Checkpoint', 'Rewind', 'SendMessage', 'Workflow', 'Sleep', 'Monitor', 'ContextLeft', 'RecordConvention', 'Retain', 'Recall', 'Reflect', 'Correct', 'ToolSearch', 'mcp__mercury__lease_take', 'mcp__mercury__lease_release', 'mcp__mercury__lease_list', 'mcp__mercury__render_tui']
+const POOL = ['Crewmate', 'Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'ProviderSearch', 'TaskStop', 'AskUserQuestion', 'Skill', 'ApolloReview', 'LSP', 'Inspect', 'Service', 'Debug', 'Test', 'Eval', 'Launch', 'Transaction', 'Structure', 'AstSearch', 'AstEdit', 'ChangeSet', 'Git', 'Journey', 'Browser', 'Computer', 'JevEval', 'EnterWorktree', 'ExitWorktree', 'Checkpoint', 'Rewind', 'CrewBoard', 'Workflow', 'Sleep', 'Monitor', 'ContextLeft', 'RecordConvention', 'Retain', 'Recall', 'Reflect', 'Correct', 'ToolSearch', 'mcp__mercury__lease_take', 'mcp__mercury__lease_release', 'mcp__mercury__lease_list', 'mcp__mercury__render_tui']
 const bytes = (text: string): number => Buffer.byteLength(text, 'utf8')
 
 section('§1 the measured branch: the bench pool of 52 tools, the default engine')

@@ -16,7 +16,6 @@
 # gate-watch: src/screen/prompts-panel/rows.ts
 # gate-watch: src/screen/widgets/faces/CrewView.tsx src/screen/workbench/**
 # gate-watch: src/sessions/artifacts/**
-# gate-watch: src/tools/send-message/SendMessageTool.ts
 set -uo pipefail
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"
 . "$(dirname "$0")/../lib/drive-members.sh" || exit 78

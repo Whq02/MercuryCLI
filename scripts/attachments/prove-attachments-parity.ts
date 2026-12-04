@@ -66,7 +66,7 @@ const SKIPPED: Record<string, string> = {
   getAttachments: 'per-turn orchestrator over ToolUseContext/appState — pinned by substrate suites (cache-stability, ctx-forecast, away-summary); gains fixture cases as R3 extraction reaches it',
   getAttachmentMessages: 'async generator over the same ToolUseContext orchestration (the streaming wrapper of getAttachments)',
   getQueuedCommandAttachments: 'reads AppState queuedCommands',
-  getCrewmatePendingMessageAttachments: 'reads the crewmates\' pending-message state',
+  getSwarmAttachments: 'reads the seat\'s pending posts from the live crew board store',
   getDateChangeAttachments: 'reads session clock state',
   getDeferredToolsDeltaAttachment: 'reads MCP registry state',
   getMcpInstructionsDeltaAttachment: 'reads MCP connection state',

@@ -109,7 +109,6 @@ prove-resumed-memory-prefix.ts
 prove-rule-braces.ts
 prove-schema-refusal-sentence.ts
 prove-search-salvage-tail.ts
-prove-send-message-plain-string.ts
 prove-send-message-split.ts
 prove-show-verb-honesty.ts
 prove-sleep-row-frames.ts

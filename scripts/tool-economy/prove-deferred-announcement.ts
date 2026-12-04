@@ -78,7 +78,6 @@ const SPEC_BODY = [
   'Reflect — synthesize an answer over recalled memory with citations',
   'Retain — store requested facts and standing rules in project memory',
   'Rewind — rewind context to the checkpoint, carry a report back',
-  'SendMessage — send a note to a running crewmate of this session; it never starts a finished one',
   'Service — manage long-running project processes, their readiness, logs and input',
   'Skill — invoke a slash-command skill by name',
   'Sleep — wait for a number of seconds without holding a shell',
@@ -172,7 +171,7 @@ section('§1 the head and the line rule over a fixture pool')
 
 section('§2 over the bench roster the body is the specification\'s text byte for byte')
 {
-  const NAMES = ['Crewmate', 'Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill', 'Eval', 'AstSearch', 'ChangeSet', 'LspRead', 'LspRename', 'LspMoveSymbol', 'LspMoveFile', 'LspCodeAction', 'LspFormat', 'LspRequest', 'ToolSearch', 'JevEval', 'Debug', 'Git', 'AstEdit', 'Test', 'Monitor', 'Checkpoint', 'Rewind', 'ApolloReview', 'AskUserQuestion', 'Browser', 'Computer', 'ContextLeft', 'Correct', 'EnterWorktree', 'ExitWorktree', 'Inspect', 'Journey', 'Launch', 'NotebookEdit', 'ProviderSearch', 'Recall', 'RecordConvention', 'Reflect', 'Retain', 'SendMessage', 'Service', 'Sleep', 'Structure', 'TaskStop', 'Transaction', 'WebFetch', 'WebSearch']
+  const NAMES = ['Crewmate', 'Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill', 'Eval', 'AstSearch', 'ChangeSet', 'LspRead', 'LspRename', 'LspMoveSymbol', 'LspMoveFile', 'LspCodeAction', 'LspFormat', 'LspRequest', 'ToolSearch', 'JevEval', 'Debug', 'Git', 'AstEdit', 'Test', 'Monitor', 'Checkpoint', 'Rewind', 'ApolloReview', 'AskUserQuestion', 'Browser', 'Computer', 'ContextLeft', 'Correct', 'EnterWorktree', 'ExitWorktree', 'Inspect', 'Journey', 'Launch', 'NotebookEdit', 'ProviderSearch', 'Recall', 'RecordConvention', 'Reflect', 'Retain', 'Service', 'Sleep', 'Structure', 'TaskStop', 'Transaction', 'WebFetch', 'WebSearch']
   const permissionContext = getEmptyToolPermissionContext()
   const pool: Tool[] = [...assembleToolPool(permissionContext, [])]
   const catalogue = getAllBaseTools()
@@ -188,7 +187,7 @@ section('§2 over the bench roster the body is the specification\'s text byte fo
   check(`the ${here.length} built-ins of the split bench roster this build offers are present`, roster.length === here.length, `${here.filter(name => !roster.some(tool => tool.name === name)).join(', ')} | these tools are missing from assembleToolPool and getAllBaseTools in src/tools/kit/toolList.ts`)
   for (const name of ['lease_list', 'lease_release', 'lease_take', 'render_tui']) roster.push(fixtureTool(name, { mcp: 'mercury' }))
   const row = getDeferredToolsDeltaAttachment(roster, MODEL, [first])[0] as { addedNames: string[]; body: string } | undefined
-  const announced = computerToolEnabled() ? 47 : 46
+  const announced = computerToolEnabled() ? 46 : 45
   check(`${announced} tools are announced`, row !== undefined && row.addedNames.length === announced, `${String(row?.addedNames.length)} | ${deltaRowHint}; a tool that should be deferred or loaded changed its shouldDefer or searchHint`)
   check('the body equals the purpose-line specification under 4,000 bytes', row !== undefined && row.body === specBody && Buffer.byteLength(row.body, 'utf8') <= 4000, row === undefined ? 'no row' : `${Buffer.byteLength(row.body, 'utf8')} bytes; first differing line: ${row.body.split('\n').find((line, i) => line !== specBody.split('\n')[i]) ?? 'none'}; change that tool searchHint in src/tools/<Tool>/ or update SPEC_BODY in this proof`)
   if (row !== undefined) {
