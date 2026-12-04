@@ -181,7 +181,7 @@ function workspaceMetadata(): Metadata {
   return metadata
 }
 
-function buildFile(spec: NativeFileSpec, cargo: string, cmake: string | null): Outcome {
+function buildFile(spec: NativeFileSpec, cargo: string, cmake: string | null, standing: boolean): Outcome {
   const label = labelOf(spec)
   const { targetDirectory, host } = workspaceMetadata()
   const kept = join(targetDirectory, 'mercury-native', CROSS && TRIPLE ? TRIPLE : host, spec.stem)
@@ -219,7 +219,8 @@ function buildFile(spec: NativeFileSpec, cargo: string, cmake: string | null): O
   }
   const why = build.ok ? `cargo wrote no type records for ${unwritten().join(', ')}` : build.why
   const without = spec.packs.map(pack => WORDS[pack].without.replace(' and /health says so', '')).join(', and without ')
-  console.error(`build-native ${label}: ${why} — ${whatOf(spec)} not installed; the build ships without ${without}. ${spec.packs.map(pack => WORDS[pack].failHint).join('')}Fix the reported error and re-run ${commandOf(spec)}`)
+  const left = standing ? `${nativeFileName(spec, PLATFORM)} is not rebuilt and the one built earlier from these sources stays in the pack` : `${whatOf(spec)} not installed; the build ships without ${without}`
+  console.error(`build-native ${label}: ${why} — ${left}. ${spec.packs.map(pack => WORDS[pack].failHint).join('')}Fix the reported error and re-run ${commandOf(spec)}`)
   return { state: 'failed' }
 }
 
@@ -370,10 +371,10 @@ async function buildAll(tools: Tools): Promise<void> {
   const invalid = packInvalidReason()
   const held = invalid === null ? readNativeManifest(OUT) : null
   const kept = held !== null && unlisted(held, buildable).length === 0 && !force
-  const carried = held === null ? [] : [...hindered.keys()].filter(spec => unlisted(held, [spec]).length === 0)
+  const standing = (spec: NativeFileSpec): boolean => held !== null && unlisted(held, [spec]).length === 0
   const outcomes = new Map<NativeFileSpec, Outcome>()
   for (const [spec, hindrance] of hindered) {
-    if (!carried.includes(spec)) outcomes.set(spec, skip(spec, hindrance.why, hindrance.remedy))
+    if (!standing(spec)) outcomes.set(spec, skip(spec, hindrance.why, hindrance.remedy))
     else if (!kept) keep(spec, hindrance)
   }
   if (kept) {
@@ -381,10 +382,10 @@ async function buildAll(tools: Tools): Promise<void> {
     return
   }
   if (invalid !== null && existsSync(OUT)) console.log(`build-native: rebuilding — ${invalid}`)
-  for (const spec of buildable) outcomes.set(spec, buildFile(spec, tools.cargo ?? '', spec.packs.includes('whisper') ? tools.cmake : null))
+  for (const spec of buildable) outcomes.set(spec, buildFile(spec, tools.cargo ?? '', spec.packs.includes('whisper') ? tools.cmake : null, standing(spec)))
   const built = [...outcomes].flatMap(([spec, outcome]) => (outcome.state === 'built' ? [{ spec, outcome }] : []))
   if (built.length > 0) {
-    if (held !== null && carried.length > 0) refreshPack(held, built, tools.cargo ?? '')
+    if (held !== null && NATIVE_FILES.some(spec => standing(spec) && outcomes.get(spec)?.state !== 'built')) refreshPack(held, built, tools.cargo ?? '')
     else await installPack(NATIVE_FILES.flatMap(spec => built.filter(entry => entry.spec === spec)), tools.cargo ?? '')
     const post = packInvalidReason()
     if (post !== null) fail(`post-install validation failed for ${PLATFORM}: ${post}`)
