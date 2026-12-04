@@ -232,6 +232,7 @@ console.log('── §F a road whose provider states its usage window spent (Ant
   const zaiWindowAsked = mapZaiHttpFailure(429, { error: { code: 1308, message: `Usage limit reached for 5 hour. Your limit will reset at ${zaiResetWords(3_600_000)}` } }, new Headers({ 'retry-after': '2' }))
   check('…and a plan or a window named beside an asked retry of 2 s is no statement: the ask is a pace', openaiPlanAsked.stated === undefined && openaiPlanAsked.retryAfterMs === 2_000 && zaiWindowAsked.stated === undefined && zaiWindowAsked.retryAfterMs === 2_000, `${JSON.stringify({ openaiPlanAsked, zaiWindowAsked })} — mapOpenaiHttpFailure in src/models/roads/openai/openaiWire.ts must not mark stated when a retry-after asks a pace (the wire's isWindow), nor mapZaiHttpFailure in src/models/roads/zai/zaiClient.ts when a retry-after header sets the wait`)
 
+  delete process.env.ANTHROPIC_API_KEY
   writeFileSync(join(proofHome, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'fixture-access-token', refreshToken: 'fixture-refresh-token', expiresAt: Date.now() + 7 * 24 * 3600_000, scopes: ['user:inference', 'user:profile'], subscriptionType: 'max' } }))
   const { clearOAuthTokenCache } = await import('../../src/models/sign-in/lifecycle/oauthLifecycle.ts')
   clearOAuthTokenCache()
