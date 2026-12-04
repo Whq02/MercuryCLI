@@ -103,7 +103,7 @@ function script(work: string): ScriptedTurn[] {
       kind: 'stream',
       headerDelayMs: 10000,
       gapMs: 450,
-      blocks: [{ type: 'thinking', deltas: Array.from({ length: 16 }, (_, n) => `weighing row ${n + 1} of the list. `) }],
+      blocks: [{ type: 'thinking', deltas: Array.from({ length: 24 }, (_, n) => `weighing row ${n + 1} of the list. `) }],
       tools: [
         { name: 'Bash', id: 'writer-rest', input: { command: 'sleep 9', description: 'Rest a moment' } },
         { name: 'Read', id: 'writer-read', input: { file_path: readme } },
@@ -145,19 +145,22 @@ type Capture = { frames: Map<string, Frame>; endReason: string; receipts: number
 const FACE = { data: '\r', atTick: 999, awaitText: 'New Session', requireAwait: true, minTick: 8, awaitSettleTicks: 4, awaitStableTicks: 3 }
 const COMPOSER = 'Type a prompt'
 const type = (data: string, awaitBefore: string, settle = 3): Send => ({ data, atTick: 999, awaitText: awaitBefore, requireAwait: true, minTick: 2, awaitSettleTicks: settle })
-const moment = (awaitText: string, mark: string, settle: number, withinTicks: number): Send => ({ data: '', awaitText, afterPrevTicks: withinTicks, minTick: 2, awaitSettleTicks: settle, mark })
-const last = (awaitText: string, mark: string, settle: number): Send => ({ data: '', atTick: 999, awaitText, requireAwait: true, minTick: 2, awaitSettleTicks: settle, mark })
+const moment = (awaitText: string, mark: string, settle: number): Send => ({ data: '', atTick: 999, awaitText, requireAwait: true, minTick: 2, awaitSettleTicks: settle, mark })
 const CLICK = '\x1b[<0;{X};{Y}M\x1b[<0;{X};{Y}m'
 const PARK_ROW = '[judge] parked'
+const PARKED_SIDE = 'team lists · parked · waiting on'
+const TRANSCRIPT_VIEW = 'detailed transcript'
+const SWARM_OFF = '/swarm off'
+const LAUNCH_ROW = '[main] Swarm launched'
 
-type Leg = { tag: string; cols: number; rows: number; before: string | null; yard?: true }
+type Leg = { tag: string; cols: number; rows: number; before: string | null; yard?: true; named?: true }
 const LEGS: Leg[] = [
   { tag: 'wide', cols: 120, rows: 52, before: null },
   { tag: 'narrow', cols: 80, rows: 52, before: null },
   { tag: 'wide-chat-off', cols: 120, rows: 52, before: '/swarmchat off' },
-  { tag: 'narrow-chat-off', cols: 80, rows: 52, before: '/swarmchat off' },
-  { tag: 'wide-swarm-off', cols: 120, rows: 52, before: '/swarm off' },
-  { tag: 'narrow-swarm-off', cols: 80, rows: 52, before: '/swarm off' },
+  { tag: 'narrow-chat-off', cols: 80, rows: 52, before: '/swarmchat off', named: true },
+  { tag: 'wide-swarm-off', cols: 120, rows: 52, before: SWARM_OFF, named: true },
+  { tag: 'narrow-swarm-off', cols: 80, rows: 52, before: SWARM_OFF },
   { tag: 'wide-foreground', cols: 120, rows: 40, before: null, yard: true },
   { tag: 'narrow-foreground', cols: 80, rows: 40, before: null, yard: true },
 ]
@@ -190,19 +193,20 @@ async function run(leg: Leg): Promise<Capture> {
   }
   for (const key of ['NODE_ENV', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_API_KEY', 'HF_TOKEN', 'MERCURY_MODEL', 'MERCURY_CRITTER', 'CI']) delete env[key]
   const done = leg.yard ? 'LEAD-YARD-DONE' : '[Crewmate] Count every'
-  const sends: Send[] = leg.yard ? [FACE, type(`${YARD} send the yard crew\r`, COMPOSER, 4), moment('12 out · Running', 'running', 6, 120), last(done, 'done', 10)] : [
+  const sends: Send[] = leg.yard ? [FACE, type(`${YARD} send the yard crew\r`, COMPOSER, 4), moment('12 out · Running', 'running', 6), moment(done, 'done', 10)] : [
     FACE,
     ...(leg.before === null ? [] : [type(`${leg.before}\r`, COMPOSER, 4), type('', `❯ ${leg.before}`, 6)]),
     type(`${START} launch the crew\r`, COMPOSER, 4),
-    moment('waiting for the first byte', 'start', 6, 90),
-    moment('team lists · parked · waiting on', 'parked', 5, 60),
-    ...(leg.before === null ? [{ data: '\x0f', afterPrevTicks: 3 }, moment('detailed transcript', 'parked-transcript', 5, 30), { data: '\x0f', afterPrevTicks: 2 }] : []),
-    moment('reasoning', 'thinking', 10, 50),
-    moment('Reading', 'reading', 6, 70),
-    moment('streaming', 'streaming', 8, 80),
-    moment('waiting for the first byte', 'woken', 6, 70),
-    last('[Crewmate] Count every', 'final', 10),
-    ...(leg.before === null ? [{ data: CLICK, awaitText: PARK_ROW, afterPrevTicks: 20, minTick: 2, awaitSettleTicks: 3, targetText: PARK_ROW, targetDx: 4 }, moment('lines ⌄', 'opened', 4, 40)] : []),
+    moment('waiting for the first byte', 'start', 6),
+    moment(PARKED_SIDE, 'parked', 5),
+    ...(leg.before === null ? [type('\x0f', PARKED_SIDE, 3), moment(TRANSCRIPT_VIEW, 'parked-transcript', 5), type('\x0f', TRANSCRIPT_VIEW, 2)] : []),
+    moment('reasoning', 'thinking', 10),
+    moment('Reading', 'reading', 6),
+    moment('streaming', 'streaming', 8),
+    moment('[judge] joined · team lists · waiting for the first byte', 'woken', 6),
+    moment(done, 'final', 10),
+    ...(leg.before === null ? [{ data: CLICK, atTick: 999, awaitText: PARK_ROW, requireAwait: true, minTick: 2, awaitSettleTicks: 3, targetText: PARK_ROW, targetDx: 4 }, moment('lines ⌄', 'opened', 4)] : []),
+    ...(leg.before === SWARM_OFF ? [type('/swarm on\r', COMPOSER, 4), moment(LAUNCH_ROW, 'swarm-on', 6)] : []),
   ]
   const cfgPath = join(base, 'cfg.json')
   const outPath = join(base, 'grid.json')
@@ -241,10 +245,10 @@ const count = (frame: Frame | undefined, needle: string): number => rowsWith(fra
 const treeLines = (frame: Frame | undefined): string[] => (frame?.lines ?? []).filter(line => /[├└]─ /.test(line))
 const show = (frame: Frame | undefined, needles: string[]): string => needles.map(needle => rowsWith(frame, needle).join(' // ') || `(no row holds "${needle}")`).join(' | ')
 
-console.log(`a seat's life paints one row each: the start row with its live activity, the park row, the completed notice; at 120 and 80 columns, with /swarmchat off and with the Swarm switch off\n  bundle ${DIST} (build tree ${distBuildTree(DIST)?.slice(0, 12) ?? 'unknown'})\n  scratch ${SCRATCH}\n  frames ${FRAMES}`)
+console.log(`a seat's life paints one row each: the start row with its live activity, the park row, the completed notice; at 120 and 80 columns, with /swarmchat off and with the Swarm switch off (${LEGS.filter(leg => leg.named).map(leg => leg.tag).join(' and ')} run only when --leg names them)\n  bundle ${DIST} (build tree ${distBuildTree(DIST)?.slice(0, 12) ?? 'unknown'})\n  scratch ${SCRATCH}\n  frames ${FRAMES}`)
 try {
   for (const leg of LEGS) {
-    if (ONLY !== undefined && !ONLY.includes(leg.tag)) continue
+    if (ONLY === undefined ? leg.named === true : !ONLY.includes(leg.tag)) continue
     section(`${leg.tag}: ${leg.cols}x${leg.rows}${leg.before === null ? '' : `, after ${leg.before}`}`)
     const shot = await run(leg)
     const wide = leg.cols >= 100
@@ -306,6 +310,10 @@ try {
     } else {
       check(`${leg.before} hides board messages only: no message row, no Swarm launched row`, count(final, 'ROW-RESULT') === 0 && count(final, 'Swarm launched') === 0 && count(final, `[judge] @main wake me`) === 0, show(final, ['ROW-RESULT', 'Swarm launched', '[judge] @main']))
       check('a post to the lead that the chat does not paint keeps its Crewboard notice', count(final, '[Crewboard] judge · ask · @main wake me when') === 1, show(final, ['[Crewboard]']))
+      if (leg.before === SWARM_OFF) {
+        const shown = at('swarm-on')
+        check('after /swarm on the board\'s launch row paints once, and the messages posted while Swarm was off stay unpainted', count(shown, LAUNCH_ROW) === 1 && count(shown, 'ROW-RESULT') === 0, show(shown, [LAUNCH_ROW, 'ROW-RESULT']))
+      }
     }
   }
 } finally {
