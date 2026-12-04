@@ -172,6 +172,13 @@ export function getUserSpecifiedModelSetting(): ModelSetting {
   return setting
 }
 
+export function daemonChoiceSignOuts(requested: string): number | undefined {
+  const raw = flagEnv('MERCURY_MODEL_SIGN_OUTS')
+  if (raw === undefined || raw === '' || flagEnv('MERCURY_MODEL') !== requested) return undefined
+  const count = Number(raw)
+  return Number.isSafeInteger(count) && count >= 0 ? count : undefined
+}
+
 export function getEngineModel(): string {
   const setting = getUserSpecifiedModelSetting()
   const fromDefault = setting === null

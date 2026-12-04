@@ -879,6 +879,7 @@ export interface MethodParams {
   "session/claim": {
   session_id: string
   model?: string
+  model_sign_outs?: number
   mode?: string
   effort?: string
   resume?: boolean
@@ -1494,6 +1495,11 @@ export const METHODS: Record<MethodName, MethodSchema> = {
         },
         "model": {
           "type": "string"
+        },
+        "model_sign_outs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "mode": {
           "type": "string"

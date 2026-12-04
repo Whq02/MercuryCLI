@@ -11,7 +11,7 @@ import type { BootBirthFacts } from './bootBirthFacts.js'
 
 export type BirthOutcome =
   | { ok: true; sessionId: string; title: string }
-  | { ok: false; reason: string }
+  | { ok: false; reason: string; modelRefused?: true }
 
 export interface BirthRequest {
   workspaceDir: string
@@ -191,7 +191,7 @@ async function admitAndEnter(
   const sessionId = typeof reply.sessionId === 'string' ? reply.sessionId : undefined
   if (reply.ok !== true || sessionId === undefined) {
     if (reply.refusal === 'runtime-ceiling') return { ok: false, reason: seatRefusalWords(reply) }
-    return { ok: false, reason: operatorFacingBirthReason(String(reply.error ?? 'the session could not start')) }
+    return { ok: false, reason: operatorFacingBirthReason(String(reply.error ?? 'the session could not start')), ...(reply.refusal === 'model-refused' ? { modelRefused: true as const } : {}) }
   }
   catalogFirstChat(req.workspaceDir, sessionId)
   const hop = await hopIntoBoardSession(sessionId, req.firstPaintMs !== undefined ? { firstPaintMs: req.firstPaintMs } : undefined)

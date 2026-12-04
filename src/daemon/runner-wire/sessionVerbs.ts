@@ -198,6 +198,7 @@ const claimParamsShape = (k: RunnerSchemaKit) =>
   k.z.object({
     session_id: k.z.string(),
     model: k.z.string().optional(),
+    model_sign_outs: k.z.number().int().nonnegative().optional(),
     mode: k.z.string().optional(),
     effort: k.z.string().optional(),
     resume: k.z.boolean().optional(),

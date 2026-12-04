@@ -12,7 +12,7 @@ import { updateConcourseWorkers, updateConcourseWorkersRidingOut, readSessionWor
 import { buildConcourseWorkerSpec, stampSpawnPosture, spawnPostureOf } from './spec.js'
 import { buildTreeFields } from './marks.js'
 import { type ConcourseWorkerRecordV1, turnCutStanding, stampParked, clearParkedFields, stampModelChoice } from './record.js'
-import { choiceSignOuts } from '../../models/roads/providerUsage.js'
+import { carriedSignOuts, choiceSignOuts } from '../../models/roads/providerUsage.js'
 import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
 
 export function migrateTranscriptHomeToLaw(rec: {
@@ -163,6 +163,7 @@ export function detachRespawnConcourseSession(
     sessionId: rec.sessionId,
     workspaceId: rec.workspaceId,
     modelKey: rec.modelKey,
+    modelSignOuts: carriedSignOuts(rec.modelKey, rec.modelSignOuts),
     ...(rec.effort !== undefined ? { effort: rec.effort } : {}),
     ...(rec.title !== undefined ? { title: rec.title } : {}),
     ...(rec.runnerArgv !== undefined ? { runnerArgv: rec.runnerArgv } : {}),
@@ -329,6 +330,7 @@ function spawnRevivedRunner(sessionId: string, by: string, roster: ReviveRoster 
     sessionId: rec.sessionId,
     workspaceId: rec.workspaceId,
     modelKey: reviveModel,
+    modelSignOuts: opts?.modelOverride !== undefined ? choiceSignOuts(reviveModel) : carriedSignOuts(reviveModel, rec.modelSignOuts),
     ...(rec.effort !== undefined ? { effort: rec.effort } : {}),
     ...(rec.title !== undefined ? { title: rec.title } : {}),
     ...(rec.runnerArgv !== undefined ? { runnerArgv: rec.runnerArgv } : {}),

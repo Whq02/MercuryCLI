@@ -88,7 +88,7 @@ export interface WarmRosterPort {
   onExit?(short: string, listener: () => void): () => void
   patchSeatClaim(
     short: string,
-    patch: { model: string; effort: string; respawnExtraArgv: readonly string[]; permissionMode: SeatPermissionMode; permissionModeTyped?: true },
+    patch: { model: string; modelSignOuts?: number; effort: string; respawnExtraArgv: readonly string[]; permissionMode: SeatPermissionMode; permissionModeTyped?: true },
   ): RunnerChildSpec | null
 }
 
@@ -338,6 +338,7 @@ export async function claimWarmRunner(
     workspaceId: string
     sessionId: string
     modelKey: string
+    modelSignOuts?: number
     effort: string
     permissionMode: string
     permissionModeTyped?: true
@@ -400,6 +401,7 @@ export async function claimWarmRunner(
         {
           session_id: args.sessionId,
           model: args.modelKey,
+          ...(args.modelSignOuts !== undefined ? { model_sign_outs: args.modelSignOuts } : {}),
           mode: args.permissionMode,
           effort: args.effort,
           ...(args.resume === true ? { resume: true } : {}),
@@ -423,6 +425,7 @@ export async function claimWarmRunner(
   pool.delete(args.workspaceId)
   const spec = roster.patchSeatClaim(entry.short, {
     model: args.modelKey,
+    ...(args.modelSignOuts !== undefined ? { modelSignOuts: args.modelSignOuts } : {}),
     effort: args.effort,
     respawnExtraArgv: ['--resume', args.sessionId],
     permissionMode: args.permissionMode as SeatPermissionMode,

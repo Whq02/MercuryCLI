@@ -22,7 +22,7 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { resolveEffectiveSettingsSnapshot } from '../../platform/substrate/startupMenu.js'
 import { seatInitialPermissionMode } from './spec.js'
 import { resumeModelChoiceOf, localModelNotServedNote, laneOffNote, dashJoined, modelRefusalWords } from './admitModel.js'
-import { choiceSignOuts, withdrawnChoiceFamily } from '../../models/roads/providerUsage.js'
+import { carriedSignOuts, choiceSignOuts, withdrawnChoiceFamily } from '../../models/roads/providerUsage.js'
 import { rewarmAfterFirstLine, warmSeatAnswer } from './admitWarm.js'
 import { coldRunnerIdOf, coldSpecOf, coldSeatAnswer } from './admitCold.js'
 import { randomUUID } from '../../platform/primitives/crypto.js'
@@ -70,6 +70,7 @@ export interface ConcourseAdmitRequest {
   workspaceDir: string
   isolation?: WorkspaceIsolation
   modelKey?: string
+  modelSignOuts?: number
   effort?: string
   title?: string
   agentName?: string
@@ -93,6 +94,7 @@ export type ConcourseRefusalCode =
   | 'runtime-ceiling'
   | 'workspace-collision'
   | 'invalid-request'
+  | 'model-refused'
   | 'not-ready'
   | 'spawn-failed'
   | 'no-repository'
@@ -165,6 +167,10 @@ export function makeConcourseAdmitHandler(
         ? resumeModelChoiceOf(req.resumeSessionId, req.workspaceDir, deps.dir)
         : undefined
     const retainedModelKey = retained?.modelKey
+    const vacated =
+      req.modelKey !== undefined && req.vacatingSessionId !== undefined
+        ? resumeModelChoiceOf(req.vacatingSessionId, req.workspaceDir, deps.dir)
+        : undefined
     await signInStoreOpened()
     refreshSignInReads(true)
     const checked = await validateWorkerModelChoice(req.modelKey ?? retainedModelKey, 'session')
@@ -191,10 +197,11 @@ export function makeConcourseAdmitHandler(
     if (!admission.ok) {
       const error = `${await modelRefusalWords(admission)} (got ${JSON.stringify(req.modelKey ?? retainedModelKey ?? '(unset → registry default)')}${retainedModelKey !== undefined && req.modelKey === undefined ? ' — the model this session ran on; --model picks another' : ''})`
       console.error(`[daemon] admission refused: ${error}`)
-      return { ok: false, code: 'invalid-request', error }
+      return { ok: false, code: 'model-refused', error }
     }
     const modelKey = admission.entry.modelId
-    const modelSignOuts = admission === checked && retained !== undefined ? retained.signOuts : choiceSignOuts(modelKey)
+    const carried = admission !== checked ? undefined : (retained ?? (vacated?.modelKey === modelKey ? vacated : undefined) ?? (req.modelSignOuts !== undefined ? { signOuts: req.modelSignOuts } : undefined))
+    const modelSignOuts = carried !== undefined ? carriedSignOuts(modelKey, carried.signOuts) : choiceSignOuts(modelKey)
     const modelDisplayName = admission.entry.displayName
     const keyless = admission.keyless === true
     if (keyless && admission.note !== undefined && retainedNote === undefined) retainedNote = admission.note
@@ -344,6 +351,7 @@ export function makeConcourseAdmitHandler(
         workspaceId,
         sessionId: claimSessionId,
         modelKey,
+        ...(modelSignOuts !== undefined ? { modelSignOuts } : {}),
         effort: claimEffort,
         permissionMode: claimPosture,
         ...(req.permissionModeTyped === true ? { permissionModeTyped: true as const } : {}),
@@ -399,7 +407,7 @@ export function makeConcourseAdmitHandler(
       worktreePath = wt.path
       worktreeBranch = wt.branchName
     }
-    const { snapshot, effort, runnerArgv, spec } = coldSpecOf({ req, records, workspaceId, sessionId, runnerId, worktreePath, workerCwd, modelKey, keyless, kit, kind })
+    const { snapshot, effort, runnerArgv, spec } = coldSpecOf({ req, records, workspaceId, sessionId, runnerId, worktreePath, workerCwd, modelKey, modelSignOuts, keyless, kit, kind })
     carryBuildNotices(sessionId)
     const reg = roster.registerLongLived(runnerId, spec)
     if (!reg.ok) return { ok: false, code: 'spawn-failed', error: reg.error ?? 'registerLongLived refused' }

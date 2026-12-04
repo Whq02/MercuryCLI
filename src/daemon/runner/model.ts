@@ -1,10 +1,11 @@
 import { familyHoldsNoCredentialWords, loginsActionFor } from '../../screen/concourse-model/workerModels.js'
-import { choiceSignOuts, withdrawnChoiceFamily } from '../../models/roads/providerUsage.js'
+import { carriedSignOuts, choiceSignOuts, withdrawnChoiceFamily } from '../../models/roads/providerUsage.js'
+import { setModelChoice } from '../../boot/process-state/processState.js'
 import { saveSessionModel } from '../../sessions/transcripts/sessionStorage.js'
 import { modelRefusalBeforeAnyRequest } from '../../models/roads/callModelRouter.js'
 import { compatModelRefusal } from '../../models/roads/openaicompat/compatAccounts.js'
 import { resolveEngineDispatch, unrecognisedModelWordRefusal } from '../../crew/crewmates/engineDispatch.js'
-import { getEngineModel, parseUserSpecifiedModel } from '../../models/catalogue/engineModel.js'
+import { daemonChoiceSignOuts, getEngineModel, parseUserSpecifiedModel } from '../../models/catalogue/engineModel.js'
 import { isChooseAModel } from '../../models/facts/chooseAModel.js'
 import { resetSettingsCache } from '../../platform/settings/settingsCache.js'
 
@@ -43,8 +44,14 @@ export function recordedModelUnusableWords(recorded: string, why: string): strin
     : `The resumed session's model '${recorded}' is not usable (${why}) — this run uses ${instead} instead.`
 }
 
-export function saveSessionModelChoice(model: string): void {
-  saveSessionModel(model, choiceSignOuts(model))
+export function requestedModelSignOuts(requested: string, model: string): number | undefined {
+  const carried = daemonChoiceSignOuts(requested)
+  return carried !== undefined ? carriedSignOuts(model, carried) : choiceSignOuts(model)
+}
+
+export function saveSessionModelChoice(model: string, signOuts: number | undefined): void {
+  setModelChoice(model, signOuts)
+  saveSessionModel(model, signOuts)
 }
 
 export function bootModelRefusalLine(model: string, refusal: string): string {
