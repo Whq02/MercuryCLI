@@ -91,14 +91,11 @@ function stopWhenAsked(signal: AbortSignal | undefined): void {
 }
 
 function step(run: Run, name: FoldStep, patch: Partial<FoldRecord> = {}): void {
-  const asked = BEFORE_PUBLISH.has(name)
-  const recordsWhatIsMade = patch.lane !== undefined || patch.handover?.kept !== undefined
-  if (asked && !recordsWhatIsMade) stopWhenAsked(run.ports.signal)
+  if (BEFORE_PUBLISH.has(name)) stopWhenAsked(run.ports.signal)
   Object.assign(run.record, patch)
   run.at = name
   run.store.journal(run.lane.seq, name, run.record)
   faultPoint(name, `${run.record.repository}#${run.record.laneId}`)
-  if (asked && recordsWhatIsMade) stopWhenAsked(run.ports.signal)
 }
 
 const laneWords = (record: FoldRecord): string => (record.laneTip !== undefined ? `The lane's work is on ${laneBranchOf(record.laneId)}; fold again.` : record.laneGone === true ? "The lane's worktree is gone and nothing of the lane was captured." : "The lane's work stays in its worktree; fold again.")
@@ -690,6 +687,7 @@ async function recoverHead(store: FoldStore, head: StoredLane, ports: FoldPorts)
 async function takeTurn(store: FoldStore, mine: StoredLane, ports: FoldPorts): Promise<number | FoldVerdict> {
   const started = Date.now()
   for (let naps = 0; ; naps++) {
+    stopWhenAsked(ports.signal)
     const waiting = store.unsettled()
     const head = waiting[0]
     if (!waiting.some(lane => lane.seq === mine.seq)) {
@@ -697,7 +695,6 @@ async function takeTurn(store: FoldStore, mine: StoredLane, ports: FoldPorts): P
       if (settledBy === undefined || settledBy === null) throw new Error(`lane ${mine.laneId} left the fold queue before its turn`)
       return settledBy
     }
-    stopWhenAsked(ports.signal)
     if (head === undefined) continue
     if (head.seq === mine.seq) {
       if (await store.take(head)) return Date.now() - started
@@ -726,7 +723,6 @@ export async function foldLane(request: FoldRequest, ports: FoldPorts = {}): Pro
     laneId: laneIdOf(facts.root),
     target: request.target ?? (await readWorktreeTarget(facts.root).catch(passedOver)) ?? null,
     attempt: 0,
-    ...(ports.signal !== undefined ? { stoppable: true as const } : {}),
   }
   const store = await openFoldStore(facts.commonDir)
   try {
