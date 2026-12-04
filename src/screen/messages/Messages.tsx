@@ -253,13 +253,13 @@ function MessagesInner({
     </>
   )
 
+  const scoped = (list: React.ReactNode): React.ReactNode => <TranscriptScope lookups={lookups}>{list}</TranscriptScope>
   if (virtualised && scrollRef !== undefined) {
     const jumpRefObj =
       jumpRef !== undefined && jumpRef !== null && typeof jumpRef === 'object'
         ? jumpRef
         : undefined
-    return (
-      <TranscriptScope lookups={lookups}>
+    return scoped(
       <InVirtualListContext.Provider value={true}>
         <Box flexDirection="column" width="100%">
           {header}
@@ -285,8 +285,7 @@ function MessagesInner({
           />
           {tail}
         </Box>
-      </InVirtualListContext.Provider>
-      </TranscriptScope>
+      </InVirtualListContext.Provider>,
     )
   }
 
@@ -298,8 +297,7 @@ function MessagesInner({
       : -1
   const dividerBar = '─'.repeat(Math.max(4, Math.floor(columns / 3)))
 
-  return (
-    <TranscriptScope lookups={lookups}>
+  return scoped(
     <Box flexDirection="column" width="100%">
       {header}
       {truncated && hiddenCount > 0 ? (
@@ -324,8 +322,7 @@ function MessagesInner({
         </React.Fragment>
       ))}
       {tail}
-    </Box>
-    </TranscriptScope>
+    </Box>,
   )
 }
 
