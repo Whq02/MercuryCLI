@@ -264,6 +264,27 @@ try {
     await leadApi.close()
   }
 
+  section('§10 a crewmate named on Amazon Ergo after the sign-out keeps that choice at a turn ResumeCrewmate gives it')
+  const RESUMING = 'launch the crewmate on Amazon Ergo, then give it a second turn'
+  const FIRST_ASK = 'MATE-FIRST-ASK say the word'
+  const RESUME_ASK = 'MATE-RESUME-ASK say the word again'
+  const resumeApi = await startFixtureApi([
+    { kind: 'tool_use', id: 'toolu_ergo_mate', name: 'Crewmate', input: { description: 'crewmate on Ergo', name: 'ergo-mate', prompt: FIRST_ASK, model: GLOBAL }, whenSaid: RESUMING, whenBody: '"name":"Crewmate"' },
+    { kind: 'tool_use', id: 'toolu_ergo_resume', name: 'ResumeCrewmate', input: { to: 'ergo-mate', message: RESUME_ASK }, whenBody: 'toolu_ergo_mate' },
+    { kind: 'text', text: 'RESUME-SENT', whenBody: 'toolu_ergo_resume' },
+    { kind: 'text', text: 'RESUMED-TURN-NOTED' },
+    { kind: 'text', text: 'RESUMED-TURN-NOTED' },
+  ], {})
+  try {
+    const resumed = await cli('a crewmate named on Amazon Ergo, then resumed', ['run', '--model', 'claude-opus-4-8', '--sovereign', RESUMING], { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY, ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: resumeApi.url })
+    const asked = (ask: string): number => carriedVariable(resumed.since).filter(hit => hit.said.includes(ask)).length
+    const leadSaw = resumeApi.messageRequests().map(request => request.raw).join('\n')
+    const refusal = leadSaw.includes('was chosen') ? leadSaw.slice(leadSaw.indexOf('signed out after') - 40, leadSaw.indexOf('signed out after') + 200) : ''
+    check('its resumed turn, with no model named, carries the variable too: the record keeps the count its launch named the model under', resumed.code === 0 && asked(FIRST_ASK) > 0 && asked(RESUME_ASK) > 0 && refusal === '', `launch ${asked(FIRST_ASK)}, resumed turn ${asked(RESUME_ASK)} request(s) carried the variable; lead requests ${resumeApi.messageRequests().length}; ${refusal}; ${resumed.said.slice(-300)}`, "the crewmate's record keeps modelSignOuts beside its model (runStartRecordOf), and resumeCrewmate runs the turn inside that choice")
+  } finally {
+    await resumeApi.close()
+  }
+
   section('§7 a home with no Amazon Bedrock anything')
   const plainHome = join(SCRATCH, 'plain-home')
   seedFirstRun(plainHome, [work])

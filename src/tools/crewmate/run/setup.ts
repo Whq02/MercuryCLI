@@ -5,6 +5,7 @@ import type { InstructionProfile } from '../../../sessions/instruction-contracts
 import { createChildContext } from '../../../crew/agents/forkedAgent.js'
 import { claimDiagnosticsRoot } from '../../../integrations/lsp/LSPDiagnosticRegistry.js'
 import { processOwnerForLane } from '../../../engine/run-owner/resolveOwner.js'
+import { getOwnerContext } from '../../../engine/run-owner/ownerContext.js'
 import type { AgentId } from '../../../sessions/transcripts/ids.js'
 import type { Tool, ToolUseContext, Tools } from '../../kit/tool.js'
 import type { MCPServerConnection } from '../../../integrations/mcp-shapes/mcpServerRecords.js'
@@ -202,6 +203,7 @@ type RecordNeeds = Pick<RunCrewmateParams, 'model' | 'effortOverride' | 'agentDe
 }
 
 export function runStartRecordOf({ latestRecord, model, effortOverride, agentDefinition, worktreePath, cwd, description, name, launchedAt, lane, swarmWords, thinkingOverride, structuredOutputSpec, instructionCapture, resolvedAgentModel, resolvedEffort }: RecordNeeds) {
+  const choice = getOwnerContext()?.modelChoice
   return recordAtRunStart(latestRecord, { model, effortOverride }, {
     fresh: {
       agentType: agentDefinition.agentType,
@@ -224,6 +226,7 @@ export function runStartRecordOf({ latestRecord, model, effortOverride, agentDef
         : {}),
     },
     model: resolvedAgentModel,
+    ...(choice?.model === resolvedAgentModel && choice.signOuts !== undefined ? { modelSignOuts: choice.signOuts } : {}),
     effortOverride,
     effort: resolvedEffort !== undefined ? String(resolvedEffort) : undefined,
   })
