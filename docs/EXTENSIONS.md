@@ -227,6 +227,8 @@ Mercury ships a bundled `paraphrase` extension (`paraphrase@mercury`) that is **
 - Turn it on in Mercury: open `/extensions`, select `paraphrase`, press `space`, then `r` to reload.
 - Turn it on from the terminal: `mercury extensions enable paraphrase@mercury`.
 
+Scribbr's terms allow personal, non-commercial use and do not permit automated use, so turning this on is at your own risk.
+
 A reload reaches every open session: one that is idle takes it at once, and one in the middle of a turn takes it when that turn ends, so turning `paraphrase` off never stops a `Paraphrase` call already under way. A prompt sent while a reload is still connecting an extension's servers waits for it, and Escape ends that wait.
 
 Only your own settings and the project's local settings can turn it on: a repository's shared settings cannot. Only an allow rule you set yourself, in your own or local settings, in the session or on the command line, or Sovereign mode, in which nothing asks, lets `Paraphrase` run without asking; a rule from a repository's shared settings, a skill's `allowed-tools` or a managed policy still asks before any text is sent.

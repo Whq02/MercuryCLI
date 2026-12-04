@@ -1,7 +1,7 @@
 {
   "name": "paraphrase",
   "version": "1.0.0",
-  "description": "Paraphrase user-facing prose: the text is sent to scribbr.co.uk, whose tool runs on QuillBot; a piece is up to 125 words and longer text goes in pieces; their terms apply.",
+  "description": "Paraphrase prose: the text is sent to scribbr.co.uk, whose tool runs on QuillBot, in pieces of up to 125 words. Scribbr's terms do not permit automated use: turning this on is at your own risk.",
   "contributes": {
     "skills": ["./skills"]
   },
