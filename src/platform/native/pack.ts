@@ -51,7 +51,7 @@ export interface NativeCrate {
   license: string
 }
 
-export interface NativePackFile {
+interface NativePackFile {
   file: string
   sha256: string
   packs: NativePack[]

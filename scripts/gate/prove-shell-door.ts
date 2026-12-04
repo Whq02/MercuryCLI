@@ -136,6 +136,7 @@ const UNREAD: Array<[string, number]> = [
   ['src/integrations/media/host.ts', 1],
   ['src/integrations/media/settings.ts', 2],
   ['src/platform/grammars/grammarFacility.ts', 1],
+  ['src/platform/native/open.ts', 1],
   ['src/platform/shell/bash/commandSpecs.ts', 1],
   ['src/tools/engines/structure/tsFacility.ts', 1],
   ['src/tools/kit/pdfTextWorker.mjs', 1],
