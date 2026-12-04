@@ -308,6 +308,7 @@ export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string
   }
 
   function took(project: Project, files: Set<string>, ms: number): void {
+    const last = programs.get(project.key)
     programs.set(project.key, files)
     log(`the workspace's compiler lists ${files.size} files for ${project.key} (${ms} ms)`)
     const known = run?.looked.get(project.key)
@@ -316,7 +317,7 @@ export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string
       if (known.files.has(file)) continue
       const stat = statOf(file)
       known.files.set(file, stampOf(stat))
-      if (stat && stat.ctimeMs > run.startedAt) unsaid.set(file, FILE_CREATED)
+      if (stat && (last ? !last.has(file) : stat.ctimeMs > run.startedAt)) unsaid.set(file, FILE_CREATED)
     }
   }
 
