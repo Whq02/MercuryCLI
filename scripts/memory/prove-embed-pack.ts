@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
-const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'embed-pack-')))
+const MADE = mkdtempSync(join(tmpdir(), 'embed-pack-'))
+const SCRATCH = realpathSync(MADE)
 const HOME = join(SCRATCH, 'home')
 mkdirSync(HOME, { recursive: true })
 process.env.MERCURY_CONFIG_DIR = HOME
@@ -18,7 +19,7 @@ const { removeScratch } = await import('../lib/removeScratch.ts')
 let linksOut = true
 const removeOwnScratch = (): void => {
   if (!linksOut) {
-    console.log(`  [WARN] ${SCRATCH} holds links into the bundle that could not be taken out, so it is left for the system`)
+    keepLinkedScratch(MADE)
     return
   }
   try {
@@ -43,7 +44,7 @@ const finish = (note: string): never => {
 const pack = await import('../../src/platform/native/pack.js')
 const loader = await import('../../src/platform/native/loader.js')
 const { NATIVE_EXPORTS } = await import('../../src/platform/native/exports.js')
-const { copyBuiltBundle, nativePackOfOneFile } = await import('../lib/nativePackFixture.ts')
+const { copyBuiltBundle, keepLinkedScratch, nativePackOfOneFile } = await import('../lib/nativePackFixture.ts')
 const { NATIVE_ENGINE_NAMES } = await import('../vendor/nativeFiles.ts')
 const models = await import('../../src/sessions/mneme/embedModels.js')
 
