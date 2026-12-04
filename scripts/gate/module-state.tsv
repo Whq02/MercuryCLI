@@ -1975,9 +1975,50 @@ src/models/hosting/vendors/verda.ts	money	process	module	Load-time definition sh
 src/models/hosting/vendors/verda.ts	scriptSchema	process	module	Load-time definition shared by all callers
 src/models/hosting/vendors/verda.ts	typeSchema	process	module	Load-time definition shared by all callers
 src/models/hosting/volumes.ts	volumeRecordSchema	process	module	Load-time definition shared by all callers
+src/models/hosts/abliteration.ts	host	process	module	load-time data; no local writer
+src/models/hosts/aiand.ts	host	process	module	load-time data; no local writer
+src/models/hosts/aimlapi.ts	host	process	module	load-time data; no local writer
+src/models/hosts/arkanecloud.ts	host	process	module	load-time data; no local writer
+src/models/hosts/baseten.ts	host	process	module	load-time data; no local writer
+src/models/hosts/bifrost.ts	host	process	module	load-time data; no local writer
+src/models/hosts/charm-hyper.ts	host	process	module	load-time data; no local writer
+src/models/hosts/chutes.ts	host	process	module	load-time data; no local writer
+src/models/hosts/cline-pass.ts	host	process	module	load-time data; no local writer
+src/models/hosts/commandcode.ts	host	process	module	load-time data; no local writer
+src/models/hosts/coralbricks.ts	host	process	module	load-time data; no local writer
+src/models/hosts/coreweave.ts	host	process	module	load-time data; no local writer
+src/models/hosts/deepinfra.ts	host	process	module	load-time data; no local writer
+src/models/hosts/gmi-cloud.ts	host	process	module	load-time data; no local writer
+src/models/hosts/helmcode.ts	host	process	module	load-time data; no local writer
+src/models/hosts/litellm.ts	host	process	module	load-time data; no local writer
+src/models/hosts/minimax-cn.ts	host	process	module	load-time data; no local writer
+src/models/hosts/minimax-code-cn.ts	host	process	module	load-time data; no local writer
+src/models/hosts/modular.ts	host	process	module	load-time data; no local writer
+src/models/hosts/nanogpt.ts	host	process	module	load-time data; no local writer
+src/models/hosts/novita.ts	host	process	module	load-time data; no local writer
 src/models/hosts/nvidia.ts	host	process	module	load-time data; no local writer
+src/models/hosts/ollama-cloud.ts	host	process	module	load-time data; no local writer
+src/models/hosts/qianfan.ts	host	process	module	load-time data; no local writer
+src/models/hosts/refuseless.ts	host	process	module	load-time data; no local writer
 src/models/hosts/sakana.ts	host	process	module	load-time data; no local writer
 src/models/hosts/sambanova.ts	host	process	module	load-time data; no local writer
+src/models/hosts/scaleway.ts	host	process	module	load-time data; no local writer
+src/models/hosts/siliconflow-cn.ts	host	process	module	load-time data; no local writer
+src/models/hosts/siliconflow.ts	host	process	module	load-time data; no local writer
+src/models/hosts/singularityapi-dev.ts	host	process	module	load-time data; no local writer
+src/models/hosts/singularityapi-tech.ts	host	process	module	load-time data; no local writer
+src/models/hosts/stepfun.ts	host	process	module	load-time data; no local writer
+src/models/hosts/synthetic.ts	host	process	module	load-time data; no local writer
+src/models/hosts/umans.ts	host	process	module	load-time data; no local writer
+src/models/hosts/venice.ts	host	process	module	load-time data; no local writer
+src/models/hosts/vercel-ai-gateway.ts	host	process	module	load-time data; no local writer
+src/models/hosts/verda.ts	host	process	module	load-time data; no local writer
+src/models/hosts/wafer-serverless.ts	host	process	module	load-time data; no local writer
+src/models/hosts/xiaomi-token-plan-ams.ts	host	process	module	load-time data; no local writer
+src/models/hosts/xiaomi-token-plan-cn.ts	host	process	module	load-time data; no local writer
+src/models/hosts/xiaomi-token-plan-sgp.ts	host	process	module	load-time data; no local writer
+src/models/hosts/zenmux.ts	host	process	module	load-time data; no local writer
+src/models/hosts/zhipu-coding-plan.ts	host	process	module	load-time data; no local writer
 src/models/jev/jevContract.ts	JEV_STATUS_KINDS	process	module	Load-time list with no local writer
 src/models/jev/jevKey.ts	identities	process	module	per-road sha256 digest of last resolved Jev API key to detect credential switches across the process
 src/models/jev/jevLedger.ts	resetJevLedger	reset-export
