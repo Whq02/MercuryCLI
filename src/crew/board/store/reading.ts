@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { BOARD_PACKET_RULE, type BoardEvent, type BoardPacket, type BoardPrincipal, type BoardRead } from '../contracts.js'
 import { digest } from './shared.js'
+import { boardNamesSeat } from '../waits.js'
 import type { StoreContext } from './context.js'
 
 export function read(ctx: StoreContext, p: BoardPrincipal, input: BoardRead): BoardPacket {
@@ -46,7 +47,7 @@ export function markLeadPainted(ctx: StoreContext, seq: number): void {
   db.prepare("INSERT INTO lead_paint (recipient, seq) VALUES ('main', ?) ON CONFLICT(recipient) DO UPDATE SET seq = MAX(seq, excluded.seq)").run(seq)
 }
 
-export function boundary(ctx: StoreContext, p: BoardPrincipal, seen: ReadonlySet<string>): { text: string; eventIds: string[] } | null {
+export function boundary(ctx: StoreContext, p: BoardPrincipal, seen: ReadonlySet<string>): { text: string; eventIds: string[]; named: boolean; lead: boolean } | null {
   const { transaction, checkPrincipal, wakes, seats, db, packetText, events } = ctx
   return transaction(() => {
     checkPrincipal(p)
@@ -70,11 +71,14 @@ export function boundary(ctx: StoreContext, p: BoardPrincipal, seen: ReadonlySet
       parts.push(`crew-board-event:${row.id}\n${JSON.stringify({ roster: JSON.parse(String(row.record)) })}`); ids.push(String(row.id))
     }
     const pending = db.prepare("SELECT e.record, e.payloads FROM deliveries d JOIN events e ON e.id = d.event WHERE d.recipient = ? AND d.state = 'pending' AND NOT EXISTS (SELECT 1 FROM seen_events WHERE agent = d.recipient AND event = d.event) ORDER BY CASE WHEN d.mode LIKE 'mention-%' THEN 0 WHEN d.mode LIKE 'thread-%' THEN 1 ELSE 2 END, e.seq").all(agent)
+    const own = seats().find(seat => seat.agent === agent)
+    const naming: string[] = []
     for (const event of events(pending)) {
       if (seen.has(event.eventId)) continue
       parts.push(`crew-board-event:${event.eventId}\n${packetText(event)}`); ids.push(event.eventId)
+      if (own !== undefined && boardNamesSeat(event, own)) naming.push(event.authorRole === 'owner' ? 'owner' : event.author.agentId)
     }
-    return parts.length ? { text: `${BOARD_PACKET_RULE}\n${parts.join('\n')}`, eventIds: ids } : null
+    return parts.length ? { text: `${BOARD_PACKET_RULE}\n${parts.join('\n')}`, eventIds: ids, named: naming.length > 0, lead: naming.includes('main') } : null
   })
 }
 

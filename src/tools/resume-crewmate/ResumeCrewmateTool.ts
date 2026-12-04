@@ -1,15 +1,15 @@
 import { z } from 'zod/v4'
-import { mirrorSwarmResume, swarmPeerMessage, swarmRoad } from '../../crew/board/seam.js'
+import { mirrorSwarmResume, swarmAsk } from '../../crew/board/seam.js'
 import { buildTool, type ToolDef, type ToolUseContext } from '../kit/tool.js'
 import type { CanUseToolFn } from '../kit/tool.js'
 import type { AssistantMessage } from '../../engine/message-shapes/message.js'
-import { queuePendingMessage, speakAgentMessageFrame } from '../../engine/tasks/local-agent/crewmateTask.js'
+import { speakAgentMessageFrame } from '../../engine/tasks/local-agent/crewmateTask.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
-import { endedWords, mapMessageResult, messageNoticeFor, messageWithPayloads, payloadsSentBy, resolveCrewAddress, selfAddressRefusalText, senderCrewmateTask, unknownCrewmateRefusal, validateCrewMessage, type CrewMessageInput, type MessageOutput } from '../send-message/crewAddress.js'
+import { endedWords, mapMessageResult, messageNoticeFor, messageWithPayloads, payloadsSentBy, resolveCrewAddress, selfAddressRefusalText, senderCrewmateTask, unknownCrewmateRefusal, validateCrewMessage, type CrewMessageInput, type MessageOutput } from './crewAddress.js'
 import { crewPayloadsField } from '../../crew/payloads/contracts.js'
-import { renderToolResultMessage, renderToolUseMessage } from '../send-message/rows.js'
+import { renderToolResultMessage, renderToolUseMessage } from './rows.js'
 import { RESUME_CREWMATE_TOOL_NAME } from '../kit/names/resumeCrewmate.js'
 import { DESCRIPTION, getPrompt } from './prompt.js'
 import { EFFORT_LEVELS, type EffortLevel } from '../../models/effort/effort.js'
@@ -63,14 +63,14 @@ export const ResumeCrewmateTool = buildTool({
     const sent = await payloadsSentBy(input, context)
     if (!sent.ok) return { data: { success: false, message: `${sent.reason}. Nothing was sent.` } }
     const body = messageWithPayloads(input.message, sent.payloads)
-    const self = selfAddressRefusalText(to, context, 'resume')
+    const self = selfAddressRefusalText(to, context)
     if (self !== null) return { data: { success: false, message: self } }
     const address = await resolveCrewAddress(to, context)
-    if (address.kind === 'main') return { data: { success: false, message: 'Cannot resume "main": the main agent is not a crewmate. A background crewmate reaches it with SendMessage to "main".' } }
-    if (address.kind === 'unknown') return { data: { success: false, message: await unknownCrewmateRefusal(to, context, 'resume') } }
-    const resolvedSelf = selfAddressRefusalText(to, context, 'resume', address.agentId)
+    if (address.kind === 'main') return { data: { success: false, message: 'Cannot resume "main": the main agent is not a crewmate. A crewmate reaches it with a CrewBoard post that names main.' } }
+    if (address.kind === 'unknown') return { data: { success: false, message: await unknownCrewmateRefusal(to, context) } }
+    const resolvedSelf = selfAddressRefusalText(to, context, address.agentId)
     if (resolvedSelf !== null) return { data: { success: false, message: resolvedSelf } }
-    if (context.agentId !== undefined && (swarmRoad(context.agentId) || swarmRoad(address.agentId)) && (input.interrupt || address.task?.status !== 'running' || input.model !== undefined || input.effort !== undefined)) return { data: { success: false, message: 'A board peer cannot resume, interrupt or change another seat. Ask the lead on its next active turn.' } }
+    if (context.agentId !== undefined && (input.interrupt || address.task?.status !== 'running' || input.model !== undefined || input.effort !== undefined)) return { data: { success: false, message: 'A crewmate cannot resume, interrupt or change another seat. Ask the lead on its next active turn.' } }
     const overrides = [input.model !== undefined ? `model ${input.model}` : null, input.effort !== undefined ? `effort ${input.effort}` : null].filter((word): word is string => word !== null)
     if (overrides.length > 0 && address.task?.status !== 'running') {
       const owner = liveCrewmateOwner(address.agentId, context.getAppState().tasks)
@@ -78,13 +78,10 @@ export const ResumeCrewmateTool = buildTool({
     }
     if (address.task?.status === 'running') {
       if (!input.interrupt) {
-        const board = swarmPeerMessage(context, address.agentId, input.message, true, false, sent.payloads)
-        if (board.handled) return { data: board.result! }
-        const ahead = address.task.pendingMessages?.length ?? 0
-        queuePendingMessage(address.agentId, messageNoticeFor(address.agentId, body, context), context.setAppStateForTasks ?? context.setAppState, { preservePause: swarmRoad(address.agentId) || swarmRoad(context.agentId) })
-        const queue = ahead === 0 ? 'it reads it at its next tool boundary, or as its next turn when the current one ends' : `${ahead} earlier ${ahead === 1 ? 'message is' : 'messages are'} queued ahead of it; it reads them in order at its next tool boundary, or as its next turn when the current one ends`
+        const posted = swarmAsk(context, address.agentId, input.message, sent.payloads)
+        if (!posted.ok) return { data: { success: false, message: `Crewmate ${address.who} is still running, and your message could not be posted to it on the crew board: ${posted.reason}` } }
         const kept = overrides.length === 0 ? '' : ` Its ${overrides.join(' and ')} ${overrides.length === 1 ? 'was' : 'were'} not applied: a running crewmate keeps its model and effort; name them again on ResumeCrewmate once it has finished.`
-        return { data: { success: true, message: `Crewmate ${address.who} is still running, so nothing was resumed: the message was queued and ${queue}.${kept}` } }
+        return { data: { success: true, message: `Crewmate ${address.who} is still running, so nothing was resumed: your message was posted to it on the crew board and it reads it at its next tool boundary.${posted.note === undefined ? '' : ` ${posted.note}`}${kept}` } }
       }
       const notice = messageNoticeFor(address.agentId, body, context)
       const cut = await interruptCrewmate(address.agentId, context, canUseTool, { prompt: notice, invokingRequestId: parentAssistantMessage.requestId, model: input.model, effort: input.effort })

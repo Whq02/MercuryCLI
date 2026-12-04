@@ -5,6 +5,12 @@ import { digest, normalize } from './shared.js'
 import type { StoreContext } from './context.js'
 import { crewPayloadLimitRefusal } from '../../payloads/contracts.js'
 
+function seatsNamed(seats: readonly BoardSeat[]): string {
+  const cap = 12
+  if (seats.length === 0) return ''
+  return `the seats on this board are ${seats.slice(0, cap).map(seat => seat.name).join(', ')}${seats.length > cap ? ` and ${seats.length - cap} more` : ''}; `
+}
+
 export function post(ctx: StoreContext, p: BoardPrincipal, input: BoardPost, delivery?: 'mirror'): BoardReceipt {
   const { transaction, sessionId, db, checkPrincipal, resolveMentions, teamOf, now, seats, captainId, boardId, waveId, appendEvent, wakes, roster, publish } = ctx
   let result: BoardReceipt
@@ -37,7 +43,7 @@ export function post(ctx: StoreContext, p: BoardPrincipal, input: BoardPost, del
       if (post.threadId !== undefined && question !== undefined && post.threadId !== question.threadId) return { ok: false, reason: 'The reply belongs to the earlier post’s thread.' }
       const addressing = resolveMentions(post.mentions)
       const team = teamOf(p.author.agentId)
-      if (!mirrored && addressing.unknownMentions.length > 0 && addressing.mentions.length === 0 && team === undefined && !post.mentions.some(name => name.toLowerCase() === 'main')) return { ok: false, reason: `no seat named ${addressing.unknownMentions.join(', ')} — a seat exists once Crewmate launches it` }
+      if (!mirrored && addressing.unknownMentions.length > 0 && addressing.mentions.length === 0 && team === undefined && !post.mentions.some(name => name.toLowerCase() === 'main')) return { ok: false, reason: `no seat named ${addressing.unknownMentions.join(', ')} — ${seatsNamed(seats().filter(seat => seat.agent !== 'main' && seat.agent !== p.author.agentId))}a seat exists once Crewmate launches it` }
       const time = now()
       const own = seats().find(seat => seat.agent === p.author.agentId)
       const declared = !mirrored && own ? parseBoardWait(post, own, seats()) : null

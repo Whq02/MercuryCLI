@@ -21,7 +21,6 @@ function releaseTask(task: CrewmateTaskState, evictAfterOverride?: number): Crew
   return {
     ...task,
     retain: false,
-    pendingMessages: undefined,
     diskLoaded: false,
     evictAfter,
   }

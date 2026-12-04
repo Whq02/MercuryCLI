@@ -160,7 +160,7 @@ function unescapeAttr(s: string): string {
     .replace(/&amp;/g, '&')
 }
 
-function sendMessageWords(input: Record<string, unknown>): string {
+function messageWords(input: Record<string, unknown>): string {
   const msg = input.message
   if (typeof msg === 'string') return msg
   if (msg && typeof msg === 'object') {
@@ -184,8 +184,8 @@ export function crewTrafficMessages(records: readonly Message[]): CrewRow[] {
       for (const block of content) {
         if (block.type !== 'tool_use') continue
         const input = (block.input ?? {}) as Record<string, unknown>
-        if ((block.name === 'SendMessage' || block.name === 'ResumeCrewmate') && typeof input.to === 'string' && input.to.trim()) {
-          const text = sendMessageWords(input)
+        if (block.name === 'ResumeCrewmate' && typeof input.to === 'string' && input.to.trim()) {
+          const text = messageWords(input)
           const summary = typeof input.summary === 'string' && input.summary.trim() ? input.summary.trim() : undefined
           rows.push({
             kind: 'crew',

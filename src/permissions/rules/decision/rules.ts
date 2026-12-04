@@ -15,7 +15,6 @@ import type {
   PermissionRuleSource,
 } from '../PermissionRule.js'
 import { permissionRuleValueFromString } from '../permissionRuleParser.js'
-import { RULE_INHERITS } from '../../../tools/kit/crewmateBarredTools.js'
 import { BASH_TOOL_NAME } from '../../../tools/kit/names/bash.js'
 import { MONITOR_TOOL_NAME } from '../../../tools/kit/names/monitor.js'
 
@@ -147,7 +146,6 @@ function matchesWholeTool(
   if (rule.ruleValue.ruleContent !== undefined) return false
   const ruleToolName = rule.ruleValue.toolName
   if (ruleToolName === toolName) return true
-  if (RULE_INHERITS[toolName]?.includes(ruleToolName)) return true
   if (ruleToolName === BASH_TOOL_NAME && runsItsCommandAsBash(toolName)) return true
   if (lspFamilyMatches(ruleToolName, toolName)) return true
   return namesWholeServerOfTool(ruleToolName, tool)

@@ -78,7 +78,7 @@ export const inputSchema = lazySchema(() =>
         .string()
         .refine(value => !value.includes('@') && value !== '*', {
           message:
-            'A crewmate name must be addressable by SendMessage and ResumeCrewmate: it cannot contain "@" or be "*".',
+            'A crewmate name must be addressable on the crew board and by ResumeCrewmate: it cannot contain "@" or be "*".',
         })
         .optional()
         .describe(

@@ -1489,7 +1489,6 @@ const LAYERS: Rule = {
     'src/tools/resume-crewmate/',
     'src/tools/rewind/',
     'src/tools/schedule-wakeup/',
-    'src/tools/send-message/',
     'src/tools/service/',
     'src/tools/shell/',
     'src/tools/skill/',

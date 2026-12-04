@@ -84,7 +84,6 @@ import { CronCreateTool } from '../cron/CronCreateTool.js'
 import { CronDeleteTool } from '../cron/CronDeleteTool.js'
 import { CronListTool } from '../cron/CronListTool.js'
 import { ScheduleWakeupTool } from '../schedule-wakeup/ScheduleWakeupTool.js'
-import { SendMessageTool } from '../send-message/SendMessageTool.js'
 import { ResumeCrewmateTool } from '../resume-crewmate/ResumeCrewmateTool.js'
 import { ServiceTool } from '../service/ServiceTool.js'
 import { SkillTool } from '../skill/SkillTool.js'
@@ -180,7 +179,6 @@ export function getAllBaseTools(): Tools {
     advisorEnabled() && AskAdvisorTool,
     ...(isWorktreeModeEnabled() ? [EnterWorktreeTool, ExitWorktreeTool] : []),
     ...(checkpointRewindEnabled() ? [CheckpointTool, RewindTool] : []),
-    cycleTolerant(() => SendMessageTool),
     ...swarmTools(),
     cycleTolerant(() => ResumeCrewmateTool),
     SLEEP_TOOL,

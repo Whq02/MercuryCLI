@@ -349,28 +349,11 @@ export function swarmView(): BoardViewSnapshot {
 
 const directWords = (text: string): string => `${Array.from(text).slice(0, 400).join('')}… (sent directly)`
 
-export function swarmPeerMessage(context: ToolUseContext, recipient: string, text: string, resume = false, interrupt = false, payloads: readonly SealedPayload[] = []): { handled: boolean; result?: { success: boolean; message: string } } {
-  const sender = context.agentId ?? 'main'
-  if (sender === 'main' || recipient === 'main') {
-    try {
-      const board = swarmStore()
-      const principal = swarmPrincipal(sender) ?? { author: { sessionId: String(getSessionId()), agentId: sender, executionId: context.toolUseId ?? sender }, name: sender }
-      board?.post(principal, { clientOpId: `${resume ? 'resume' : 'message'}:${context.toolUseId ?? randomUUID()}`, kind: 'message', text: directWords(text), taskId: recipient, refs: [{ uri: `mercury://agent/${recipient}`, digest: createHash('sha256').update(text).digest('hex') }] }, 'mirror')
-    } catch (error) { passedOver(error) }
-    return { handled: false }
-  }
-  if (!swarmRoad(sender) && !swarmRoad(recipient)) return { handled: false }
-  if (interrupt && sender !== 'main') return { handled: true, result: { success: false, message: 'Only the lead can interrupt a crewmate.' } }
-  if (interrupt) return { handled: false }
-  const board = swarmStore()
-  if (board === null) return { handled: true, result: { success: false, message: 'The board is unavailable; nothing was sent.' } }
-  const principal = swarmPrincipal(sender) ?? { author: { sessionId: String(getSessionId()), agentId: sender, executionId: context.toolUseId ?? sender }, name: sender }
-  const onBoard = recipient === 'main' || (swarmRoad(recipient) && board.member(recipient))
-  const op = context.toolUseId ?? randomUUID()
-  const result = board.post(principal, { clientOpId: `message:${op}`, kind: 'message', text, taskId: recipient, mentions: onBoard ? [recipient] : [], ...(payloads.length ? { payloads } : {}) }, onBoard ? undefined : 'mirror')
-  if (!result.ok) return { handled: true, result: { success: false, message: result.reason } }
-  if (!onBoard) return { handled: false }
-  return { handled: true, result: { success: true, message: `Posted for ${recipient}; it reads the message at its next active boundary. No turn was started.` } }
+export function swarmAsk(context: ToolUseContext, recipient: string, text: string, payloads: readonly SealedPayload[]): BoardReceipt {
+  const store = swarmStore()
+  const principal = swarmPrincipal(context.agentId ?? 'main')
+  if (store === null || principal === null) return { ok: false, reason: 'This seat is not on the live crew board.' }
+  return store.post(principal, { clientOpId: `resume:${context.toolUseId ?? randomUUID()}`, kind: 'ask', text, mentions: [recipient], ...(payloads.length ? { payloads } : {}) })
 }
 
 export function swarmPayloadNotice(byAgent: string, toAgents: readonly string[], text: string, payloads: readonly SealedPayload[]): boolean {
@@ -390,12 +373,12 @@ export function swarmPayloadNotice(byAgent: string, toAgents: readonly string[],
   }
 }
 
-export function swarmBoundary(agentId: string | undefined, seen: ReadonlySet<string>): { text: string; eventIds: string[] }[] {
+export function swarmBoundary(agentId: string | undefined, seen: ReadonlySet<string>, turnEnd = false): { text: string; eventIds: string[]; lead: boolean }[] {
   if (!swarmRoad(agentId) || operatorPauseGate.holds(agentId ?? 'main')) return []
   const principal = swarmPrincipal(agentId)
   if (!principal) return []
   const packet = swarmStore()?.boundary(principal, seen)
-  return packet ? [packet] : []
+  return packet && (!turnEnd || packet.named) ? [packet] : []
 }
 
 function readPackets(messages: readonly Message[]): { packetId: string; eventIds: string[] }[] {
