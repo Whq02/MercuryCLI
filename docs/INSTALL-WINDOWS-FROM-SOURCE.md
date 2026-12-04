@@ -222,8 +222,8 @@ fetched packs in step 7, and builds the native addons (`native/voice`, `native/w
 `native/desktop` and `native/embed`) plus the default embedding model whenever
 Rust (`cargo`, and `cmake` for `native/whisper`) is installed, skipping any
 pack whose toolchain is absent. `native/whisper` also needs LLVM's libclang;
-without it the other three packs are still built and `bun run setup` stops
-before it fetches the embedding model (step 7 says why). On Windows, compile
+without it the transcriber is skipped with a line that names LLVM, and
+`bun run setup` goes on to fetch the embedding model. On Windows, compile
 the `brush` shell engine separately with
 `bun run scripts/vendor/build-brush.ts` when Rust is installed.
 
@@ -302,16 +302,12 @@ takes several minutes), and the local semantic memory embedding addon and
 118 MB `bge-base-en-v1.5` model
 (`bun run scripts/vendor/build-native.ts --pack embed` and
 `bun run scripts/vendor/fetch-embed-models.ts --default`; without them, Mneme
-memory lookup runs word match only). Without cargo, or without cmake for the
-transcriber, each says so and skips: Mercury runs without voice input, voice
-takes go to a remote transcriber, memory runs word match only, and the Bash tool
-keeps Git for Windows' bash (the health check names each remedy). Without
-libclang the transcriber does not skip: `build-native.ts` falls back to the
-bindings whisper-rs ships, which are generated for Linux, cargo stops at
-`whisper-rs-sys` with `error[E0080]` on their size checks, and the transcriber
-is not built. A run with no `--pack` still builds the other three, and
-`bun run setup` stops after that step, before it fetches the embedding model.
-A release
+memory lookup runs word match only). Each `build-native.ts` run builds every
+native file it can, and its `--pack` names the file whose failure fails the
+run. Without cargo, or without cmake or libclang for the transcriber, each says
+so and skips: Mercury runs without voice input, memory runs word match only,
+and the Bash tool keeps Git for Windows' bash (the health check names each
+remedy). A release
 archive always carries the engine, the embedding pack and the model; only a
 source build without cargo lacks them. On Windows the embedding pack runs a
 vectorised maths kernel, so a Recall by meaning takes about a tenth of a
