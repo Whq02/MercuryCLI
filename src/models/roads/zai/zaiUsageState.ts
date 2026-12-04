@@ -175,9 +175,18 @@ let lastFailure: ZaiQuotaFailure | null = null
 let authForm: ZaiAuthForm = 'raw'
 let stateIdentity = 'none'
 let inFlight: Promise<ZaiObservedQuota | null> | null = null
+let statedWindow: { resetsAtMs: number; identity: string } | null = null
 
 function activeKeyIdentity(env: NodeJS.ProcessEnv = hostEnv()): string {
   return credentialFingerprint(resolveZaiDispatch(env)?.key)
+}
+
+export function recordZaiStatedWindow(resetsAtMs: number, env: NodeJS.ProcessEnv = hostEnv()): void {
+  statedWindow = { resetsAtMs, identity: activeKeyIdentity(env) }
+}
+
+export function zaiStatedWindowResetMs(env: NodeJS.ProcessEnv = hostEnv(), nowMs: number = Date.now()): number | undefined {
+  return statedWindow !== null && statedWindow.resetsAtMs > nowMs && statedWindow.identity === activeKeyIdentity(env) ? statedWindow.resetsAtMs : undefined
 }
 
 function dropStale(env: NodeJS.ProcessEnv = hostEnv()): void {
@@ -321,4 +330,5 @@ export function __resetZaiUsageForTest(): void {
   authForm = 'raw'
   stateIdentity = 'none'
   inFlight = null
+  statedWindow = null
 }

@@ -112,10 +112,10 @@ section('§1 registry — deferred-tool dev lanes are live; boot-bound LSP and o
   )
   const newSessionRows = menu.STARTUP_MENU.filter(r => r.applicationClass === undefined || r.applicationClass === 'new-session').map(r => r.env)
   check(
-    'MERCURY_LSP_CPP and MERCURY_GODOT (boot-initialized LSP lanes) and the remaining 8 rows stay new-session',
+    'MERCURY_LSP_CPP and MERCURY_GODOT (boot-initialized LSP lanes) and the remaining 10 rows stay new-session',
     newSessionRows.includes('MERCURY_LSP_CPP') &&
       newSessionRows.includes('MERCURY_GODOT') &&
-      newSessionRows.length === 10,
+      newSessionRows.length === 12,
     j(newSessionRows),
   )
 }
