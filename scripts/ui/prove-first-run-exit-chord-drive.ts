@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -37,7 +38,7 @@ if (driver.kind !== 'posix-pty') {
   process.exit(1)
 }
 const PYTHON = driver.python
-const VENDORED_NODE = join(dirname(BIN), 'vendor', 'node', 'bin', 'node')
+const VENDORED_NODE = vendoredNodeIn(dirname(BIN))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : (Bun.which('node') ?? 'node')
 
 type Grid = Array<Array<{ c: string }>>

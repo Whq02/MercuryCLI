@@ -214,5 +214,123 @@ console.log('── §E a run the automatic resume started, refused again: on a 
   delete process.env.MERCURY_RECOVERY_BUDGET_MINUTES
 }
 
+console.log('── §F a road whose provider states its usage window spent (Anthropic, an OpenAI plan, Z.AI): a seat resumed before the reset and refused again is armed for that reset, whatever is left and whatever the retry budget; a burst the provider did not state a window still waits for a hand ──')
+{
+  const { mapOpenaiHttpFailure } = await import('../../src/models/roads/openai/openaiWire.ts')
+  const { mapZaiHttpFailure } = await import('../../src/models/roads/zai/zaiClient.ts')
+  const zaiResetWords = (inMs: number): string => {
+    const china = new Date(Date.now() + inMs + 8 * 3_600_000)
+    const two = (n: number): string => String(n).padStart(2, '0')
+    return `${china.getUTCFullYear()}-${two(china.getUTCMonth() + 1)}-${two(china.getUTCDate())} ${two(china.getUTCHours())}:${two(china.getUTCMinutes())}:${two(china.getUTCSeconds())}`
+  }
+  const openaiPlan = mapOpenaiHttpFailure(429, { error: { code: 'usage_limit_reached', type: 'usage_limit_reached', plan_type: 'plus', resets_in_seconds: 1200, message: 'The usage limit has been reached' } }, new Headers())
+  const openaiBurst = mapOpenaiHttpFailure(429, { error: { message: 'Please retry after 2 seconds.' } }, new Headers({ 'retry-after': '2' }))
+  const zaiWindow = mapZaiHttpFailure(429, { error: { code: 1308, message: `Usage limit reached for 5 hour. Your limit will reset at ${zaiResetWords(3_600_000)}` } })
+  const zaiBurst = mapZaiHttpFailure(429, { error: { code: 1302, message: 'High concurrency usage of this API, please reduce concurrency or contact customer service to increase limits' } }, new Headers({ 'retry-after': '2' }))
+  check('the roads keep what the provider said: an OpenAI plan limit and a Z.AI window with its reset are stated windows; an asked retry of 2 s on either is not', openaiPlan.stated === true && openaiBurst.stated === undefined && zaiWindow.stated === true && zaiBurst.stated === undefined, `${JSON.stringify({ openaiPlan, openaiBurst, zaiWindow, zaiBurst })} — mapOpenaiHttpFailure in src/models/roads/openai/openaiWire.ts must mark stated when the provider names the plan's limit, and mapZaiHttpFailure in src/models/roads/zai/zaiClient.ts when the message states the window's reset`)
+
+  writeFileSync(join(proofHome, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'fixture-access-token', refreshToken: 'fixture-refresh-token', expiresAt: Date.now() + 7 * 24 * 3600_000, scopes: ['user:inference', 'user:profile'], subscriptionType: 'max' } }))
+  const { clearOAuthTokenCache } = await import('../../src/models/sign-in/lifecycle/oauthLifecycle.ts')
+  clearOAuthTokenCache()
+  process.env.OPENAI_API_KEY = 'fixture-openai-key'
+  const limits = await import('../../src/models/roads/anthropic/anthropicLimits.ts')
+  limits.__setAnthropicOwnerResolverForTest(() => 'anthropic:oauth:primary:00000000-0000-4000-8000-0000000000f3', () => 'ana@example.com')
+  const openaiLimits = await import('../../src/models/roads/openai/openaiLimitState.ts')
+  const zaiUsage = await import('../../src/models/roads/zai/zaiUsageState.ts')
+  type Road = { name: string; model: string; words: string; state: (resetAtMs: number) => void; burst: (resetAtMs: number) => void; ids: [string, string, string] }
+  const roads: Road[] = [
+    {
+      name: 'Anthropic',
+      model: 'claude-opus-5-5',
+      words: "API Error: Claude is rate limited: This request would exceed your account's rate limit.",
+      state: resetAtMs => {
+        limits.resetLimitsForCredentialSwitch()
+        const reset = String(Math.floor(resetAtMs / 1000))
+        limits.extractQuotaStatusFromHeaders(new Headers({ 'anthropic-ratelimit-unified-status': 'rejected', 'anthropic-ratelimit-unified-representative-claim': 'five_hour', 'anthropic-ratelimit-unified-reset': reset, 'anthropic-ratelimit-unified-5h-status': 'rejected', 'anthropic-ratelimit-unified-5h-utilization': '1.0', 'anthropic-ratelimit-unified-5h-reset': reset }), Date.now())
+      },
+      burst: () => limits.resetLimitsForCredentialSwitch(),
+      ids: ['aclaudewn', 'aclaude2h', 'aclaudebr'],
+    },
+    {
+      name: 'OpenAI plan',
+      model: 'gpt-6-astra',
+      words: 'API Error: the plus window is reached — The usage limit has been reached',
+      state: resetAtMs => openaiLimits.recordOpenaiUsageLimit(resetAtMs, 'api-key', Date.now, true),
+      burst: resetAtMs => openaiLimits.recordOpenaiUsageLimit(resetAtMs, 'api-key'),
+      ids: ['aopenaiwn', 'aopenai2h', 'aopenaibr'],
+    },
+    {
+      name: 'Z.AI',
+      model: MODEL,
+      words: 'API Error: Z.AI is rate-limiting this account (zai-1308: Usage limit reached for 5 hour.)',
+      state: resetAtMs => zaiUsage.recordZaiStatedWindow(resetAtMs),
+      burst: () => zaiUsage.__resetZaiUsageForTest(),
+      ids: ['azaiwndw1', 'azaiwnd2h', 'azaiburst'],
+    },
+  ]
+  const refusedOn = async (road: Road, store: ReturnType<typeof makeStore>, id: string, resetAtMs: number): Promise<void> => {
+    const task = registerAsyncCrewmate({ agentId: id, description: `${road.name} seat`, prompt: 'work', setAppState: store.set })
+    async function* stream() {
+      yield stampProviderWait(createAssistantAPIErrorMessage({ content: road.words, error: 'rate_limit' }), resetAtMs - Date.now()) as Message
+    }
+    await runAsyncCrewmateLifecycle({ taskId: id, abortController: task.abortController!, makeStream: stream, metadata: { prompt: 'work', resolvedAgentModel: road.model, isBuiltInAgent: false, startTime: Date.now(), agentType: 'mercury-crew', isAsync: true }, description: `${road.name} seat`, toolUseContext: { ...(context as object), getAppState: store.get, setAppState: store.set, setAppStateForTasks: store.set } as never, rootSetAppState: store.set, agentIdForCleanup: id, getWorktreeResult: async () => ({}), automaticResume: true })
+  }
+  const startsOf = (id: string): typeof resumes => resumes.filter(resume => resume.agentId === id)
+  const shownWords = (paused: unknown): string => {
+    const screened = decodeCrewmatePause(JSON.parse(JSON.stringify(paused ?? null)))
+    return screened === null ? '' : pauseStatusWords(screened, Date.now())
+  }
+  type Row = { status?: string; paused?: { resumesAtMs?: number } }
+  const statedRearm = `${life} (settleFinishedRun) must not mark a refused automatic run whose usage window its provider stated spent (providerStatedWindowSpent in src/models/roads/capFailover.ts: the unified status for Anthropic, the stated wall for OpenAI and Z.AI); it is armed on the first pause's own road, whatever MERCURY_RECOVERY_BUDGET_MINUTES says`
+  const armedForReset = async (store: ReturnType<typeof makeStore>, id: string, resetAtMs: number): Promise<{ ok: boolean; detail: string }> => {
+    const row = store.get().tasks[id] as Row | undefined
+    await new Promise(resolve => setTimeout(resolve, 50))
+    const record = await readCrewmatePauseRecord(id)
+    const words = shownWords(row?.paused)
+    const ok = row?.status === 'failed' && Math.abs((row.paused?.resumesAtMs ?? 0) - resetAtMs) < 2_000 && automaticResumePending(id) && record !== null && record.pause.why === 'usage limit' && Math.abs(record.pause.resumesAtMs - resetAtMs) < 2_000 && words.includes('retries by itself at') && !words.includes('retried once')
+    return { ok, detail: `${JSON.stringify({ row, armed: automaticResumePending(id), record, words })} — ${statedRearm}` }
+  }
+
+  const insideResets: Array<{ id: string; burst: string; name: string }> = []
+  for (const road of roads) {
+    const [inside, twoHours, burst] = road.ids
+    process.env.MERCURY_RECOVERY_BUDGET_MINUTES = '1'
+    const soon = Date.now() + 6_000
+    road.state(soon)
+    const store1 = makeStore()
+    await refusedOn(road, store1, inside, soon)
+    const first = await armedForReset(store1, inside, soon)
+    check(`${road.name}: a seat resumed before the window its provider stated resets, refused again with less than the retry budget left, is armed for that reset with its record, and its row says it retries by itself`, first.ok, first.detail)
+
+    process.env.MERCURY_RECOVERY_BUDGET_MINUTES = '0'
+    const later = Date.now() + 120 * MINUTE
+    road.state(later)
+    const store2 = makeStore()
+    await refusedOn(road, store2, twoHours, later)
+    const second = await armedForReset(store2, twoHours, later)
+    check(`${road.name}: …the same two hours from its reset with the retry budget at 0`, second.ok, second.detail)
+    cancelAutomaticResume(twoHours)
+
+    process.env.MERCURY_RECOVERY_BUDGET_MINUTES = '1'
+    const asked = Date.now() + 1_500
+    road.burst(asked)
+    const store3 = makeStore()
+    await refusedOn(road, store3, burst, asked)
+    const row3 = store3.get().tasks[burst] as Row | undefined
+    const words3 = shownWords(row3?.paused)
+    check(`${road.name}: a seat refused again on a burst its provider did not state a window is not armed again: one automatic retry, then a hand, and its row says so`, row3?.status === 'failed' && row3.paused?.resumesAtMs !== undefined && !automaticResumePending(burst) && words3.includes('retried once by itself and was refused again'), `${JSON.stringify({ row: row3, armed: automaticResumePending(burst), words: words3 })} — ${life} must keep one automatic retry, then a hand, for a refusal its provider did not state a spent window`)
+    insideResets.push({ id: inside, burst, name: road.name })
+  }
+
+  const fired = Date.now() + 12_000
+  while (Date.now() < fired && insideResets.some(seat => startsOf(seat.id).length === 0)) await new Promise(resolve => setTimeout(resolve, 100))
+  await new Promise(resolve => setTimeout(resolve, 500))
+  for (const seat of insideResets) {
+    check(`${seat.name}: …and at its reset that seat starts once, as the automatic resume with the window note, and the burst's not at all`, startsOf(seat.id).length === 1 && startsOf(seat.id)[0]!.automatic === true && startsOf(seat.id)[0]!.prompt.includes('The usage window reset') && startsOf(seat.burst).length === 0, `${JSON.stringify({ seat: startsOf(seat.id), burst: startsOf(seat.burst) })} — ${statedRearm}`)
+  }
+  delete process.env.MERCURY_RECOVERY_BUDGET_MINUTES
+  delete process.env.OPENAI_API_KEY
+}
+
 console.log(`\n${checks - failures} passed, ${failures} failed`)
 process.exit(failures === 0 ? 0 : 1)

@@ -5,6 +5,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const DIST = join(REPO, 'dist', 'mercury.mjs')
@@ -12,7 +13,7 @@ if (!existsSync(DIST)) {
   console.error('✗ dist/mercury.mjs missing — run `bun run build.ts` first')
   process.exit(1)
 }
-const VENDORED_NODE = join(REPO, 'dist', 'vendor', 'node', 'bin', 'node')
+const VENDORED_NODE = vendoredNodeIn(join(REPO, 'dist'))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : 'node'
 
 const STATUS_BOUND_MS = 60_000

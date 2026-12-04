@@ -6,7 +6,7 @@ export type OpenaiLimitWindow =
 
 export type OpenaiLimitSource = 'chatgpt-subscription' | 'api-key'
 
-const observedBySource: Record<OpenaiLimitSource, { resetsAtMs: number; observedAtMs: number } | null> = {
+const observedBySource: Record<OpenaiLimitSource, { resetsAtMs: number; observedAtMs: number; stated?: true } | null> = {
   'chatgpt-subscription': null,
   'api-key': null,
 }
@@ -37,9 +37,10 @@ export function recordOpenaiUsageLimit(
   resetsAtMs: number | undefined,
   source: OpenaiLimitSource,
   now: () => number = Date.now,
+  stated = false,
 ): void {
   if (resetsAtMs === undefined || !Number.isFinite(resetsAtMs)) return
-  observedBySource[source] = { resetsAtMs, observedAtMs: now() }
+  observedBySource[source] = { resetsAtMs, observedAtMs: now(), ...(stated ? { stated: true as const } : {}) }
   noteObservedChanged()
 }
 
@@ -49,7 +50,7 @@ export function openaiLimitWindow(source: OpenaiLimitSource, now: () => number =
   return { state: 'limited', resetsAtMs: observed.resetsAtMs, observedAtMs: observed.observedAtMs }
 }
 
-export function openaiObservedWall(source: OpenaiLimitSource): { resetsAtMs: number; observedAtMs: number } | null {
+export function openaiObservedWall(source: OpenaiLimitSource): { resetsAtMs: number; observedAtMs: number; stated?: true } | null {
   return observedBySource[source]
 }
 

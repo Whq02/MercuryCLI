@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = path.resolve(import.meta.dir, '../..')
 const argAfter = (flag: string): string | undefined => {
@@ -18,7 +19,7 @@ const LABEL = argAfter('--label') ?? 'board'
 const SIZE = argAfter('--size') ?? '120x40'
 const KEEP = process.argv.includes('--keep')
 const [COLS, ROWS] = SIZE.split('x').map(n => Number.parseInt(n, 10)) as [number, number]
-const VENDORED_NODE = path.join(path.dirname(DIST), 'vendor', 'node', 'bin', 'node')
+const VENDORED_NODE = vendoredNodeIn(path.dirname(DIST))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : 'node'
 const ANTHROPIC_EMAIL = 'claude-operator@fixture.example'
 const OPENAI_EMAIL = 'gpt-operator@fixture.example'

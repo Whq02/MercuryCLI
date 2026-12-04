@@ -10,6 +10,7 @@ import * as templates from '../release/launcherTemplates.mjs'
 import { NODE_SUPPORT } from '../../src/platform/node-runtime/nodePolicy.js'
 import { RUNTIME_PACK_PATH, runtimeBinaryFor } from '../../src/platform/update-channel/vendoredRuntime.js'
 import { resolveProofHome } from '../lib/proofHome.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 let failures = 0
 const launcherFailHint =
@@ -545,7 +546,7 @@ section('(8) the skip-verb set DERIVES from the product\'s registered verb surfa
     const splashMarker = join(opsHome, 'splash-ran')
     mkdirSync(join(opsHome, 'bin'), { recursive: true })
     writeFileSync(opsLauncher, ops)
-    const vendoredNode = join(repo, 'dist', 'vendor', 'node', 'bin', 'node')
+    const vendoredNode = vendoredNodeIn(join(repo, 'dist'))
     const pathNode = (process.env.PATH ?? '').split(delimiter).filter(dir => dir !== '').flatMap(dir => [join(dir, 'node'), join(dir, 'node.exe')]).find(candidate => existsSync(candidate))
     const opsNode = existsSync(vendoredNode) ? vendoredNode : pathNode
     check('operator launcher: a real node runs the built verb (the vendored runtime when the build carries one, else the PATH node)', opsNode !== undefined, 'no node on PATH and no vendored runtime')

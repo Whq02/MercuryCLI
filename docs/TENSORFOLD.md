@@ -630,4 +630,7 @@ pod (`compat/pod-<id>/<model>`), Mercury applies the local prompt profile:
 
 The local prompt profile is on by default (`MERCURY_LOCAL_PROMPT_PROFILE`). Set
 `MERCURY_LOCAL_PROMPT_PROFILE=0` in your environment to turn it off and send
-the full cloud system prompt and tool roster to local models.
+the full cloud system prompt and tool roster to local models. While the profile
+is on, the Boot Menu's `Light local prompt` (off by default) gives a local
+model a light prompt in place of the local rules, in the sessions started
+after the choice, their crewmates included.
