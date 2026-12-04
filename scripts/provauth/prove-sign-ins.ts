@@ -779,6 +779,7 @@ for (const signIn of shaped) {
     const outcome = await runSignIn(signIn, surface.ui)
     await surface.landed()
     typedSecrets.push(...surface.typedSecrets)
+    for (const secret of surface.typedSecrets) standIns.secrets.add(secret)
     shown.push(...surface.said, outcome.words)
     return outcome
   }
