@@ -77,7 +77,8 @@ for (const base of baseTools) {
   check(`${base.name}: every field, type, enum, bound, default and required mark is the 1.0.0 one`, same, same ? '' : `base ${JSON.stringify(typeShape(base.parameters)).slice(0, 300)} … tip ${JSON.stringify(typeShape(tip.parameters)).slice(0, 300)}`)
 }
 const eagerBase = baseTools.filter(base => tipTools.has(base.name))
-check('the nine eager definitions of the tip are all among the fourteen of 1.0.0', eagerBase.length === tipTools.size, `${eagerBase.map(tool => tool.name).join(', ')} vs ${[...tipTools.keys()].join(', ')}`)
+const eagerNew = [...tipTools.keys()].filter(name => !baseTools.some(base => base.name === name))
+check('the eager definitions of the tip are among the fourteen of 1.0.0 but one, the crew board, which the lead holds undeferred', JSON.stringify(eagerNew) === JSON.stringify(['CrewBoard']), `not in 1.0.0: ${eagerNew.join(', ') || 'none'}; ${eagerBase.map(tool => tool.name).join(', ')} vs ${[...tipTools.keys()].join(', ')}`)
 
 console.log('\n── §3 the constraints each description carries ──')
 for (const [name, needles] of Object.entries(CONSTRAINTS)) {
