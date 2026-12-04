@@ -1,5 +1,5 @@
-import { familyHoldsNoCredentialWords, loginsActionFor } from '../../screen/concourse-model/workerModels.js'
-import { carriedSignOuts, choiceSignOuts, withdrawnChoiceFamily } from '../../models/roads/providerUsage.js'
+import { loginsActionFor } from '../../screen/concourse-model/workerModels.js'
+import { carriedSignOuts, choiceSignOuts, withdrawnChoiceFamily, withdrawnChoiceWords } from '../../models/roads/providerUsage.js'
 import { setModelChoice } from '../../boot/process-state/processState.js'
 import { saveSessionModel } from '../../sessions/transcripts/sessionStorage.js'
 import { modelRefusalBeforeAnyRequest } from '../../models/roads/callModelRouter.js'
@@ -33,14 +33,14 @@ export async function resolveHeadlessModel(requested: string): Promise<string> {
 export async function resolveRecordedModel(recorded: string, signOutsAtChoice: number | undefined): Promise<string> {
   const model = await resolveHeadlessModel(recorded)
   const family = withdrawnChoiceFamily(model, signOutsAtChoice)
-  if (family !== undefined) throw new Error(familyHoldsNoCredentialWords(family))
+  if (family !== undefined) throw new Error(withdrawnChoiceWords(family, 'it'))
   return model
 }
 
-export function recordedModelUnusableWords(recorded: string, why: string): string {
+export function recordedModelUnusableWords(recorded: string, why: string, hosted: boolean): string {
   const instead = getEngineModel()
   return isChooseAModel(instead)
-    ? `The resumed session's model '${recorded}' is not usable (${why}), and no default model is set; name one with --model.`
+    ? `The resumed session's model '${recorded}' is not usable (${why}), and no default model is set; ${hosted ? '/model chooses one' : 'name one with --model'}.`
     : `The resumed session's model '${recorded}' is not usable (${why}) — this run uses ${instead} instead.`
 }
 

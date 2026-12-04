@@ -32,7 +32,7 @@ async function run(ports: RunnerPorts): Promise<BootMade<never>> {
             return BOOT_ENDS
           }
         } else {
-          enqueueRow(noticeRow(liveScope(), 'warning', recordedModelUnusableWords(recorded, errorMessage(error))))
+          enqueueRow(noticeRow(liveScope(), 'warning', recordedModelUnusableWords(recorded, errorMessage(error), wire)))
         }
       }
     }
