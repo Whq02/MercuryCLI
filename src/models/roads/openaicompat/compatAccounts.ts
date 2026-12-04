@@ -26,10 +26,11 @@ function chosenHostAddress(host: KeyHost, own: CompatEndpoint | undefined): stri
 
 function builtInKeyHost(name: string, env: Record<string, string | undefined>): KeyHost | undefined {
   const host = keyHostById(name)
-  if (host === undefined || host.addressIsYours) return host
+  if (host === undefined) return undefined
   try {
     const endpoints = settingsCompatEndpoints(env as NodeJS.ProcessEnv)
     if (endpoints.some(endpoint => !endpoint.named)) return undefined
+    if (host.addressIsYours) return host
     const own = endpoints.find(endpoint => endpoint.name === name)
     return own === undefined || chosenHostAddress(host, own) !== undefined ? host : undefined
   } catch (error) { passedOver(error); return undefined }
@@ -164,7 +165,12 @@ export function compatSlotModelIds(env: NodeJS.ProcessEnv = hostEnv()): string[]
 
 export function compatModelRefusal(model: string): string | undefined {
   const resolved = compatModelEndpoint(model)
-  if (!resolved) return `Model '${model}' has no configured endpoint in compatProvider; mercury://models lists the available endpoint models.`
+  if (!resolved) {
+    const inner = model.trim().toLowerCase().startsWith(COMPAT_MODEL_PREFIX) ? model.trim().slice(COMPAT_MODEL_PREFIX.length) : ''
+    const host = keyHostById(inner.slice(0, Math.max(0, inner.indexOf('/'))))
+    if (host) return `Model '${model}' needs a key for ${host.label}: /logins compat/${host.id} stores one, or export ${host.keyEnv[0]}.`
+    return `Model '${model}' has no configured endpoint in compatProvider; mercury://models lists the available endpoint models.`
+  }
   const { boxEndpointNotice } = require('../../hosting/boxService.js') as typeof import('../../hosting/boxService.js')
   const boxNotice = boxEndpointNotice(resolved.endpoint.name, resolved.endpoint.baseUrl)
   if (boxNotice) return boxNotice
