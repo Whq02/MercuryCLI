@@ -121,6 +121,7 @@ export interface CompatLaneProfile {
   refusesEffort?(wireEffort: string): boolean
   keepsReasoningHistory?(wireModel: string, thinkingEnabled?: boolean): boolean
   keepsReasoningOnContinuations?(wireModel: string): boolean
+  keepsReasoningThroughEdits?(wireModel: string): boolean
   neverSends?: readonly string[]
   noteServedModel?(requested: string, served: string, credential: CompatCredential): void
   toolDeclarationRow?: ToolDeclarationRowBuilder

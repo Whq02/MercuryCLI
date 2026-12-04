@@ -24,6 +24,7 @@ const cappedTurn = async (model: string, messages: unknown[], owner: string, cap
   for await (const _event of api.routedCallModel({ messages, tools: [fixtureTool()], systemPrompt: api.asSystemPrompt(['Fixture system']), thinkingConfig: { type: 'enabled', budgetTokens: 1024 }, signal: new AbortController().signal,
     options: { model, effortValue: 'max', ownerKey: owner, querySource: 'main_thread', isNonInteractiveSession: true, getToolPermissionContext: async () => ({}), agents: [], hasAppendSystemPrompt: false, mcpTools: [], maxOutputTokensOverride: cap } } as never)) continue
 }
+const oversizedImage = (await (await import('sharp')).default({ create: { width: 8200, height: 4, channels: 3, background: { r: 255, g: 255, b: 255 } } }).png().toBuffer()).toString('base64')
 
 type Host = KeyHost
 const hosts: readonly Host[] = keyHosts()
@@ -209,6 +210,11 @@ try {
         await turn(api, `compat/${host.id}/${backModel}`, [opening, ...backRows, api.createUserMessage({ content: [{ type: 'tool_result', tool_use_id: call?.id ?? 'call-warmth', content: 'hello' }] })], { owner: `walker-${host.id}` })
         const back = engine.captures.slice(beforeBack)[0]?.body
         check(`${host.id}: on ${backModel} the second turn sends the first turn's reasoning back`, (back?.messages ?? []).some((row: { role?: string; reasoning_content?: unknown }) => row.role === 'assistant' && row.reasoning_content === 'thinking'), `the second turn's assistant rows were ${JSON.stringify((back?.messages ?? []).filter((row: { role?: string }) => row.role === 'assistant')).slice(0, 300)}; needsReasoningBack sets keepsReasoningHistory in compatCallModel.ts through hostNeedsReasoningBack`)
+        const pictured = api.createUserMessage({ content: [{ type: 'text', text: 'Call the echo tool with hello.' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: oversizedImage } }] })
+        const beforeEdited = engine.captures.length
+        await turn(api, `compat/${host.id}/${backModel}`, [pictured, ...backRows, api.createUserMessage({ content: [{ type: 'tool_result', tool_use_id: call?.id ?? 'call-warmth', content: 'hello' }] })], { owner: `walker-${host.id}-edited` })
+        const edited = engine.captures.slice(beforeEdited)[0]?.body
+        check(`${host.id}: on ${backModel}, after an earlier image is resized for the request, the reasoning still goes back`, (edited?.messages ?? []).some((row: { role?: string; reasoning_content?: unknown }) => row.role === 'assistant' && row.reasoning_content === 'thinking'), `the turn's assistant rows were ${JSON.stringify((edited?.messages ?? []).filter((row: { role?: string }) => row.role === 'assistant')).slice(0, 300)}; keepsReasoningThroughEdits skips stripThinkingFromIndex in chat-call-model/prepare.ts for a model needsReasoningBack matches`)
       }
       check(`${host.id}: nothing left loopback`, stray.length === 0, `asked for ${stray.join(', ')}`)
     } finally {

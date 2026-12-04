@@ -162,6 +162,7 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
     ...(dialect !== 'chat-completions' && dialect !== 'responses' ? { engine: dialect } : {}),
     ...(dialect === 'vllm' || dialect === 'sglang' || dialect === 'ollama' || dialect === 'lmstudio' ? { toolDeclarationRow: toolDeclarationRowInResult } : {}),
     usageForSettlement: usage => { lastUsage = usage; return usage },
+    ...(facts?.needsReasoningBack ? { keepsReasoningThroughEdits: (model: string) => hostNeedsReasoningBack(facts, model) } : {}),
     ...(facts?.needsReplyCap ? { outputCeiling: (modelId: string) => Math.min(getModelMaxOutputTokens(modelId).default, hostReplyCeiling(facts, wireId) ?? Infinity) } : {}),
     ...(facts?.neverSend ? { neverSends: facts.neverSend } : {}),
     buildExtras: args => {
