@@ -202,7 +202,6 @@ function supplementalTools(): Tool[] {
     () => require('../../tools/powershell/PowerShellTool.js').PowerShellTool,
     () => require('../../tools/jev-eval/JevEvalTool.js').JevEvalTool,
     () => require('../../tools/ask-advisor/AskAdvisorTool.js').AskAdvisorTool,
-    () => require('../../crew/board/seam.js').swarmCensusTool(),
   ]
   const out: Tool[] = []
   for (const load of loaders) {

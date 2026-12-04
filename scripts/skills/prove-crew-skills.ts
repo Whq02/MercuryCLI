@@ -203,7 +203,7 @@ check(
 
 section('2. Schema and registry validation of every code-font tool, parameter, type, op, kind, and JSON Schema')
 
-const allTools = [...getAllBaseTools('main'), seam.swarmCensusTool()]
+const allTools = getAllBaseTools('main')
 const registeredToolNames = new Set<string>([...allTools.map(t => t.name), STRUCTURED_OUTPUT_TOOL_NAME])
 const toolByName = new Map(allTools.map(t => [t.name, t]))
 
@@ -218,7 +218,7 @@ const agentParamNames = new Set(Object.keys(agentJson.properties))
 const builtInAgentTypes = new Set(getBuiltInAgents().map(a => a.agentType))
 const effortEnum = new Set<string>((agentJson.properties.effort?.enum as string[] | undefined) ?? [])
 
-const boardTool = seam.swarmCensusTool()
+const boardTool = seam.swarmTools()[0]!
 const boardJson = jsonPropsOf(boardTool.inputSchema)
 const boardParamNames = new Set(Object.keys(boardJson.properties))
 const boardOps = new Set<string>((boardJson.properties.op?.enum as string[] | undefined) ?? [])
