@@ -478,7 +478,7 @@ export async function putBack(facts: WorktreeFacts, whole: string, head: { branc
 }
 
 export async function mergeInto(facts: WorktreeFacts, commit: string): Promise<string[]> {
-  await git(facts.root, [...quietHooks(), 'merge', '--no-commit', '--no-ff', '--no-verify', commit])
+  await git(facts.root, [...quietHooks(), 'merge', '--no-commit', '--no-ff', '--no-verify', commit], { env: await identityEnv(facts.root) })
   return unmergedPaths(facts.root)
 }
 

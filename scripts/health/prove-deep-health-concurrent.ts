@@ -70,7 +70,7 @@ if (unreleased.length > 0) {
 }
 const certifiedHere = trueHere.size === 0 ? 'ends certified' : `cautions on ${[...trueHere].map(([id, fact]) => `${id} alone where ${fact.why}`).join(' and on ')}, every other check certified`
 
-function runHealthDeep(cwd: string, configDir: string, extraArgs: string[] = []): Promise<RunResult> {
+function runHealthDeep(cwd: string, configDir: string, extraArgs: string[] = [], env: NodeJS.ProcessEnv = process.env): Promise<RunResult> {
   return new Promise(resolvePromise => {
     execFile(
       nodeBin,
@@ -82,7 +82,7 @@ function runHealthDeep(cwd: string, configDir: string, extraArgs: string[] = [])
         maxBuffer: 32 * 1024 * 1024,
         windowsHide: true,
         env: {
-          ...process.env,
+          ...env,
           MERCURY_CONFIG_DIR: configDir,
           MERCURY_CREDENTIAL_STORE: 'file',
           ANTHROPIC_API_KEY: 'proof-key-deep-health-concurrent',
@@ -172,6 +172,19 @@ async function main(): Promise<void> {
       check('in-process calls dispose both journey owners', journeysLeft === 0, `journeys=${journeysLeft} — probeJourneyLoop in src/platform/health/healthDeepProbes.ts must dispose its journey owner; see ownerLifecycleCounts in src/engine/run-owner/ownerLifecycle.ts`)
       const children = liveServiceChildren()
       check('in-process calls leave no live fixture child processes', children.length === 0, `${JSON.stringify(children)} — probeJourneyLoop in src/platform/health/healthDeepProbes.ts must stop its fixture service; see liveServiceChildren in src/tools/engines/project-services/serviceManager.ts`)
+    }
+
+    console.log('\n§4 on a machine with no git identity the git-graph check commits in its own scratch repository and passes')
+    {
+      const cwd = join(scratch, 'no-identity-cwd')
+      const home = join(scratch, 'no-identity-home')
+      mkdirSync(cwd, { recursive: true })
+      mkdirSync(home, { recursive: true })
+      const none: NodeJS.ProcessEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.useConfigOnly', GIT_CONFIG_VALUE_0: 'true' }
+      for (const name of ['EMAIL', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL']) delete none[name]
+      const r = await runHealthDeep(cwd, home, ['--only', 'git-graph'], none)
+      const graph = findCheck(r.cert, 'git-graph')
+      check('no identity: health --deep --only git-graph reads ok', graph?.status === 'ok', `rc=${r.status} ${graph?.status}: ${graph?.evidence ?? 'missing'} — probeGitGraph in src/platform/health/healthDeepProbes.ts gives its own scratch repository the identity its commits are made with`)
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true })

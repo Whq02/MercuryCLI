@@ -713,6 +713,25 @@ const scenarios: Record<string, () => Promise<void>> = {
     check('statements: a store asked three questions two hundred times each compiles three statements, so what it keeps until it closes does not grow with its life', compiled === 3, `${compiled} statements compiled for 600 askings`)
     rmSync(w.scratch, { recursive: true, force: true })
   },
+  async noIdentity() {
+    const none = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.useConfigOnly', GIT_CONFIG_VALUE_0: 'true', EMAIL: '', GIT_AUTHOR_NAME: '', GIT_AUTHOR_EMAIL: '', GIT_COMMITTER_NAME: '', GIT_COMMITTER_EMAIL: '' }
+    const good = 'TARGET LANE\na\nb\nc\nd\ne\nf\ng\nh\n'
+    await Promise.all([false, true].map(async reconciled => {
+      const w = world(reconciled ? 'no-identity-reconciled' : 'no-identity', BASE)
+      const lane = w.lane('l1')
+      put(lane, 'app.txt', 'LANE\na\nb\nc\nd\ne\nf\ng\nh\n')
+      put(w.root, 'app.txt', 'TARGET\na\nb\nc\nd\ne\nf\ng\nh\n')
+      git(w.root, 'add', 'app.txt')
+      git(w.root, 'commit', '-qm', 'target edits top')
+      const run = await childFold(lane, reconciled ? { ...none, FOLD_ROWS_RECONCILE_PUTS: JSON.stringify({ 'app.txt': good }) } : none)
+      const at = run.stdout.indexOf('VERDICT ')
+      const v = at === -1 ? undefined : JSON.parse(run.stdout.slice(at + 8))
+      const said = v === undefined ? `no verdict: ${run.stderr.slice(-300)}` : JSON.stringify(v)
+      if (reconciled) check('noIdentity: on a machine with no git identity a conflict is laid out, reconciled, and the reconciled merge lands', v?.status === 'landed' && v.stage === 'reconciled' && readFileSync(join(w.root, 'app.txt'), 'utf8') === good, said)
+      else check('noIdentity: on a machine with no git identity a conflict is laid out live in the lane worktree (unmerged app.txt, MERGE_HEAD)', v?.status === 'merge_blocked' && v.reason === 'conflicts' && v.conflicts?.[0]?.regions === 1 && git(lane, 'status', '--porcelain').includes('UU app.txt') && existsSync(join(git(lane, 'rev-parse', '--absolute-git-dir'), 'MERGE_HEAD')), `${said}; lane status ${JSON.stringify(git(lane, 'status', '--porcelain'))}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }))
+  },
 }
 
 const WHERE: Record<string, string> = {
@@ -736,6 +755,7 @@ const WHERE: Record<string, string> = {
   two: "enqueue and take in src/crew/fold/store.ts order folds across processes; takeTurn in src/crew/fold/queue.ts waits its turn",
   released: "openFoldStore and close in src/crew/fold/store.ts: a closed store holds nothing of its queue file open",
   statements: "finalizingStatements in src/crew/fold/store.ts keeps one statement for each question a store asks, and finalizes those at close",
+  noIdentity: "mergeInto in src/crew/fold/git.ts lays a conflict out with the fold's own identity, as commitTree commits with it",
 }
 
 await runRows(scenarios, WHERE)

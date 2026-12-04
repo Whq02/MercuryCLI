@@ -1015,17 +1015,13 @@ export async function probeGitGraph(): Promise<CheckResult> {
       cwd: root,
       encoding: 'utf8',
       timeout: 15_000,
-      env: {
-        ...subprocessEnv(),
-        GIT_AUTHOR_NAME: 'health',
-        GIT_AUTHOR_EMAIL: 'health@local',
-        GIT_COMMITTER_NAME: 'health',
-        GIT_COMMITTER_EMAIL: 'health@local',
-      },
+      env: subprocessEnv(),
     })
   try {
     sh(['init', '--quiet', '--initial-branch=main'])
     if (!isGitRepo(root)) return { status: 'fail', evidence: 'fixture repo did not initialize' }
+    sh(['config', 'user.name', 'health'])
+    sh(['config', 'user.email', 'health@local'])
     fs.writeFileSync(pathMod.join(root, 'a.ts'), 'export const a = 1\n')
     fs.writeFileSync(pathMod.join(root, 'b.md'), '# b\n')
     sh(['add', '.'])
