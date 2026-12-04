@@ -22,6 +22,7 @@ const PATHS_PER_CALL = 400
 const ABSENT_MODE = '000000'
 const USAGE_EXIT = 129
 const MERGE_ATTRIBUTES_FROM: readonly [number, number] = [2, 42]
+export const FOLD_GIT_FLOOR: readonly [number, number] = [2, 30]
 const PLAIN_MODES = new Set(['100644', '100755'])
 
 type GitAnswer = { code: number; stdout: string; stderr: string }
@@ -365,15 +366,20 @@ export type Unmergeable = { why: 'renamed' | 'folder' | 'attribute' | 'other'; p
 type MergedTree = { tree: string; textual: boolean } | { conflicts: Conflict[]; tree: string | null } | { unmergeable: Unmergeable }
 type Side = { mode: string; blob: string }
 type Sides = { path: string; base: Side | null; ours: Side | null; theirs: Side | null }
-type GitVersion = { words: string; at: readonly [number, number] }
+type GitVersion = { words: string; at: readonly [number, number] | null }
 
 const gitVersion = memoize(async (): Promise<GitVersion> => {
   const said = await git(tmpdir(), ['--version'])
   const found = /(\d+)\.(\d+)(?:\.\d+)?/.exec(said.stdout)
-  return found === null ? { words: firstLine(said.stdout) || 'an unknown version', at: [0, 0] } : { words: found[0], at: [Number(found[1]), Number(found[2])] }
+  return found === null ? { words: firstLine(said.stdout), at: null } : { words: found[0], at: [Number(found[1]), Number(found[2])] }
 })
 
-const atLeast = (version: GitVersion, [major, minor]: readonly [number, number]): boolean => version.at[0] > major || (version.at[0] === major && version.at[1] >= minor)
+const atLeast = ({ at }: GitVersion, [major, minor]: readonly [number, number]): boolean => at === null || at[0] > major || (at[0] === major && at[1] >= minor)
+
+export async function gitOlderThan(floor: readonly [number, number]): Promise<string | null> {
+  const version = await gitVersion()
+  return atLeast(version, floor) ? null : version.words
+}
 
 function sidesOf(staged: readonly string[]): Sides[] {
   const byPath = new Map<string, Sides>()
