@@ -1,6 +1,7 @@
 export { host as minimaxCn } from './minimax-cn.js'
 export { host as minimaxCodeCn } from './minimax-code-cn.js'
 export { host as nvidia } from './nvidia.js'
+export { host as qianfan } from './qianfan.js'
 export { host as sakana } from './sakana.js'
 export { host as sambanova } from './sambanova.js'
 export { host as xiaomiTokenPlanAms } from './xiaomi-token-plan-ams.js'
