@@ -34,6 +34,13 @@ const WS7: Record<string, string> = {
   'src/readme.md': 'kept as text\n',
   'unlisted.ts': 'export const total: number = Math.sumPrecise([0.1, 0.2])\n',
 }
+const APP = "export function pass(value) {\n  return value\n}\nexport const sum: number = Math.sumPrecise([1, 2])\nexport const wrong: number = 'x'\n"
+const VITE7: Record<string, string> = {
+  'package.json': JSON.stringify({ name: 'vite7', private: true, type: 'module' }),
+  'tsconfig.json': JSON.stringify({ files: [], references: [{ path: './tsconfig.app.json' }] }),
+  'tsconfig.app.json': JSON.stringify({ compilerOptions: { target: 'es2026', module: 'esnext', moduleResolution: 'bundler', strict: false, noEmit: true, types: [] }, include: ['src'] }),
+  'src/app.ts': APP,
+}
 const JS7: Record<string, string> = {
   'package.json': JSON.stringify({ name: 'js7', private: true }),
   'tsconfig.json': JSON.stringify({ compilerOptions: { allowJs: true, checkJs: true, noEmit: true, module: 'commonjs', types: [] }, include: ['src'] }),
@@ -103,8 +110,8 @@ function workspace(name: string, files: Record<string, string>, compiler: Compil
   return root
 }
 
-function ownCompilerSays(root: string): string[] {
-  const run = spawnSync(EXECUTABLE, ['--noEmit', '--pretty', 'false', '-p', root], { cwd: root, encoding: 'utf8', windowsHide: true })
+function ownCompilerSays(root: string, project: string = root): string[] {
+  const run = spawnSync(EXECUTABLE, ['--noEmit', '--pretty', 'false', '-p', project], { cwd: root, encoding: 'utf8', windowsHide: true })
   return `${run.stdout ?? ''}${run.stderr ?? ''}`.split('\n').flatMap(line => {
     const hit = /^(.+?)\((\d+),(\d+)\): error TS(\d+):/.exec(line)
     return hit ? [`${hit[1]!.replaceAll('\\', '/')} ${hit[2]}:${hit[3]} TS${hit[4]}`] : []
@@ -319,7 +326,21 @@ try {
   script.child.kill('SIGKILL')
 }
 
-section('§3 a workspace on its own TypeScript 6, and one with none: the candidate\'s road, no second process')
+section('§3 a root whose tsconfig.json only refers to tsconfig.app.json (as Vite writes it): the file the referred project lists is answered by its compiler, under that project\'s options')
+const vite7 = workspace('vite7', VITE7, 'its own 7')
+const expectedApp = ownCompilerSays(vite7, path.join(vite7, 'tsconfig.app.json'))
+const vite = sidecarProcess(vite7)
+try {
+  await vite.begin(vite7, PACKAGED)
+  const app = await vite.pull(path.join(vite7, 'src', 'app.ts'))
+  check('control: tsc -p tsconfig.app.json reports the one real error, and neither the untyped parameter (strict is off there) nor Math.sumPrecise', JSON.stringify(expectedApp) === JSON.stringify(['src/app.ts 5:14 TS2322']), expectedApp.join(' | '))
+  check('Mercury reports that one error and no other', brief(app) === '5:14 TS2322', `${brief(app)}; a file listed by a project the nearest tsconfig refers to is the workspace compiler's in ${DESK} (listedByConfig)`)
+  await vite.end()
+} finally {
+  vite.child.kill('SIGKILL')
+}
+
+section('§4 a workspace on its own TypeScript 6, and one with none: the candidate\'s road, no second process')
 const ws6 = workspace('ws6', { ...WS7, 'src/wide.ts': WIDE }, 'its own 6')
 const six = sidecarProcess(ws6)
 let packagedMain: Item[] | undefined
@@ -348,7 +369,7 @@ try {
   none.child.kill('SIGKILL')
 }
 
-section('§4 a TypeScript 7 workspace whose executable is missing or will not start: the packaged compiler answers, as on the candidate')
+section('§5 a TypeScript 7 workspace whose executable is missing or will not start: the packaged compiler answers, as on the candidate')
 const noExe = workspace('no-exe', WS7, 'its own 7 without the executable')
 const missing = sidecarProcess(noExe)
 try {
@@ -373,7 +394,7 @@ try {
   broken.child.kill('SIGKILL')
 }
 
-section('§5 the door, with a compiler planted in its place: what it is given, how long it is waited for, how often it is started')
+section('§6 the door, with a compiler planted in its place: what it is given, how long it is waited for, how often it is started')
 const { runTsLspSidecar } = await import('../../src/integrations/lsp/ts-sidecar/sidecar.ts')
 const planted = workspace('planted', WS7, 'none')
 const plantedMain = path.join(planted, 'src', 'main.ts')
@@ -446,7 +467,7 @@ await utf8.begin(planted)
 check('a compiler that would count positions in UTF-8 is not used', brief(await utf8.pull(plantedMain)) === brief(packagedMain) && utf8.lines.some(line => /UTF-16/.test(line)), utf8.lines.join(' · ').slice(-300))
 await utf8.end()
 
-section('§6 through the tools, in a workspace on its own TypeScript 7')
+section('§7 through the tools, in a workspace on its own TypeScript 7')
 process.env.MERCURY_LSP_SIDECAR_ENTRY = TS_SIDECAR_ENTRY
 const tooled = workspace('tooled', WS7, 'its own 7')
 const tooledMain = path.join(tooled, 'src', 'main.ts')
@@ -463,7 +484,7 @@ try {
   await door.close()
 }
 
-section('§7 the health row says which compiler answers')
+section('§8 the health row says which compiler answers')
 const HEALTH = 'src/platform/health/sections/runtime/lsp.ts'
 const { lspCheck } = await import('../../src/platform/health/sections/runtime/lsp.ts')
 const harness = await import('../ast-tools/lib/harness.ts')

@@ -1,4 +1,5 @@
 import * as fs from 'node:fs'
+import * as path from 'node:path'
 import { startTimeout, stopTimeout } from '../../../../platform/async/timers.js'
 import { passedOver } from '../../../../platform/errors/passedOver.js'
 import { type LspDiagnostic, diagnosticSeverityOf, spanToRange, toUri } from './lsp.js'
@@ -18,8 +19,8 @@ export interface DiagnosticsDesk {
 function listedByConfig(state: SidecarState, norm: string): boolean {
   const nearest = state.configuredProjectFor(norm)
   if (!nearest) return false
-  const projects = (): Project[] => [nearest, ...(nearest.listing?.references ?? []).flatMap(ref => state.loadConfiguredProject(ref) ?? [])]
-  const listed = (): boolean => projects().some(project => project.fileNames.has(norm))
+  const owners = (): Project[] => (nearest.fileNames.size > 0 ? [nearest] : (nearest.listing?.references ?? []).flatMap(ref => state.loadConfiguredProject(ref) ?? []))
+  const listed = (): boolean => owners().some(project => project.fileNames.has(norm))
   if (listed()) return true
   let changedAt: number
   try {
@@ -29,7 +30,11 @@ function listedByConfig(state: SidecarState, norm: string): boolean {
     passedOver(error)
     return false
   }
-  for (const project of projects()) project.listing?.relistAfter(changedAt)
+  nearest.listing?.relistAfter(changedAt)
+  for (const project of owners()) {
+    const inside = path.relative(project.rootDir, norm)
+    if (inside !== '' && !inside.startsWith('..') && !path.isAbsolute(inside)) project.listing?.relistAfter(changedAt)
+  }
   return listed()
 }
 
