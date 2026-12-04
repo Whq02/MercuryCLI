@@ -200,9 +200,10 @@ export function loadNativePack<P extends NativePack>(pack: P): NativePackLoad<P>
   let load = loads.get(pinned)
   if (load === undefined) {
     const resolution = resolveNativePack(pack)
-    const heldBack = resolution.state === 'ok' && resolution.packs.includes('whisper') ? floorRefusal(pack, resolution) : null
+    if (resolution.state === 'unavailable') return resolution
+    const heldBack = resolution.packs.includes('whisper') ? floorRefusal(pack, resolution) : null
     if (heldBack !== null) return heldBack
-    load = resolution.state === 'ok' ? openResolved(pack, resolution) : resolution
+    load = openResolved(pack, resolution)
     loads.set(pinned, load)
   }
   return ((load.state === 'ok' ? floorRefusal(pack, load) : null) ?? load) as NativePackLoad<P>
