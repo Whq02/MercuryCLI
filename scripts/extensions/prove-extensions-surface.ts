@@ -844,8 +844,8 @@ const CARD_NOTE_FIX = "the card's onToggle in src/screen/extensions/ExtensionsBo
 const declinedChord = (home: string): void =>
   writeFileSync(join(home, 'keybindings.json'), JSON.stringify({ bindings: [{ context: 'Extensions', bindings: { 'ctrl+x t': 'extensions:toggle' } }] }))
 const openBoardWith = (args: string): Send[] => [
-  { atTick: 140, awaitRaw: `${ESC}[?2004h`, minTick: 30, data: `/extensions ${args}` },
-  { afterPrevTicks: 6, data: '\r' },
+  { atTick: 140, requireAwait: true, awaitRaw: `${ESC}[?2004h`, minTick: 30, data: `/extensions ${args}` },
+  { requireAwait: true, awaitText: `/extensions ${args}`.slice(0, 16).replace(/[^\x20-\x7e].*$/, ''), awaitSettleTicks: 2, data: '\r' },
 ]
 const noteRowsOf = (lines: string[]): string[] => lines.map(line => line.replace(/│/g, ' ').trim())
 
