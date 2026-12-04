@@ -3,6 +3,7 @@ import { resetSessionEnvNoticeOnFold } from '../../../tools/kit/sessionEnvNotice
 import {
   AUTO_FOLD_THRASH_MESSAGE,
   calculateTokenWarningState,
+  chosenBelowModel,
   getBlockingLimit,
   getModelBlockingLimit,
   isAutoFoldEnabled,
@@ -267,7 +268,7 @@ export async function* foldContext(run: RunCtx, state: TurnState, toolUseContext
       }
     }
     const engine = toolUseContext.options.engineModel
-    if (forced.source === 'estimate' && refusal !== ERROR_MESSAGE_USER_ABORT && forced.actualTokens !== undefined && forced.actualTokens < getModelBlockingLimit(engine)) {
+    if (forced.source === 'estimate' && refusal !== ERROR_MESSAGE_USER_ABORT && chosenBelowModel(engine) && forced.actualTokens !== undefined && forced.actualTokens < getModelBlockingLimit(engine)) {
       holdAt(toolUseContext, engine, forced.actualTokens)
     } else {
       yield emit({
