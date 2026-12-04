@@ -6,6 +6,7 @@ import { readCatalogueIfPending } from '../../models/roads/catalogueOnDemand.js'
 import { recordSignOutAndAnnounce } from '../../models/sign-in/account-ledger/signInLedger.js'
 import { configuredCompatEndpoints } from '../../models/roads/openaicompat/compatAccounts.js'
 import { storeCompatApiKeyLogin } from '../../models/roads/openaicompat/compatLogin.js'
+import { keyHostById, keyHosts } from '../../models/hosts/keyHost.js'
 import { providerDisplayName, PROVIDER_ID_SPACES } from '../../models/roads/routeLaw.js'
 import { storeCerebrasApiKeyLogin } from '../../models/roads/cerebras/cerebrasLogin.js'
 import { storeDevinApiKeyLogin } from '../../models/roads/devin/devinLogin.js'
@@ -44,7 +45,7 @@ export const TERMINAL_AUTH_FAMILIES = [
 
 export function validTerminalAuthFamilies(): string[] {
   const namedCompat = configuredCompatEndpoints().filter(endpoint => endpoint.named).map(endpoint => `compat/${endpoint.name}`)
-  return [...TERMINAL_AUTH_FAMILIES, 'openai-compat', 'compat', ...namedCompat]
+  return [...new Set([...TERMINAL_AUTH_FAMILIES, 'openai-compat', 'compat', ...namedCompat, ...keyHosts().map(host => `compat/${host.id}`)])]
 }
 
 export function normalizeTerminalAuthFamily(raw: string): string | undefined {
@@ -59,7 +60,7 @@ export function normalizeTerminalAuthFamily(raw: string): string | undefined {
   if (lowered.startsWith('compat/')) {
     const name = lowered.slice('compat/'.length)
     if (name === 'default') return 'openai-compat'
-    return configuredCompatEndpoints().some(endpoint => endpoint.name === name) ? `compat/${name}` : undefined
+    return keyHostById(name) !== undefined || configuredCompatEndpoints().some(endpoint => endpoint.name === name) ? `compat/${name}` : undefined
   }
   if (isOneOf(TERMINAL_AUTH_FAMILIES, lowered) || lowered === 'openai-compat') return lowered
   return undefined
@@ -202,12 +203,17 @@ export async function providerAuthLogin(
   }
 
   const promptFn = io.promptKey ?? (text => promptSecretWithoutEcho(text))
-  const label = normalized.startsWith('compat/')
-    ? normalized
-    : providerDisplayName(normalized)
-  const guide = normalized !== 'devin' && !normalized.startsWith('compat') && normalized !== 'openai-compat'
-    ? `${keyPageLine(normalized as KeyFamilyValue)}\n`
-    : ''
+  const keyHost = normalized.startsWith('compat/') && !configuredCompatEndpoints().some(endpoint => !endpoint.builtIn && `compat/${endpoint.name}` === normalized) ? keyHostById(normalized.slice('compat/'.length)) : undefined
+  const label = keyHost !== undefined
+    ? keyHost.label
+    : normalized.startsWith('compat/')
+      ? normalized
+      : providerDisplayName(normalized)
+  const guide = keyHost !== undefined
+    ? `API key: ${keyHost.keyPage} — create a key, paste it here.${keyHost.note ? ` ${keyHost.label} ${keyHost.note}.` : ''}\n`
+    : normalized !== 'devin' && !normalized.startsWith('compat') && normalized !== 'openai-compat'
+      ? `${keyPageLine(normalized as KeyFamilyValue)}\n`
+      : ''
   const rawKey = io.key ?? opts.key ?? (await promptFn(`${guide}Enter ${label} API key: `))
   const key = rawKey.trim()
   if (!key) {

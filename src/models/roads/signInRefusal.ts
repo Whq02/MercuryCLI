@@ -58,7 +58,7 @@ function currentCredential(family: string): Credential | undefined {
       case 'local': return keyCredential(require('./local/localAccounts.js').resolveLocalApiKey())
       case 'openai-compat': {
         const owner = require('./openaicompat/compatAccounts.js') as typeof import('./openaicompat/compatAccounts.js')
-        return owner.configuredCompatEndpoints().some(endpoint => endpoint.named) ? undefined : keyCredential(owner.resolveCompatApiKey())
+        return owner.configuredCompatEndpoints().some(endpoint => endpoint.named && !endpoint.builtIn) ? undefined : keyCredential(owner.resolveCompatApiKey())
       }
       case 'moonshot': {
         const owner = require('./moonshot/moonshotAccounts.js') as typeof import('./moonshot/moonshotAccounts.js')
