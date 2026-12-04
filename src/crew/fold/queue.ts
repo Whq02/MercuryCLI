@@ -12,7 +12,7 @@ import { chainBehind, waitingBehind, type Link } from './batch.js'
 import { carriedFrom, freedBy, leaseFaults, shortRef, type WaitingCarry } from './carried.js'
 import { captureIndexOf, captureLane, dropStaleCaptures, laneSnapshot, type KeptCapture } from './capture.js'
 import { DEFAULT_VERIFY_LIMIT_MS, FOLD_STORE_FOLDER, FOREIGN_RECORD_WORDS, laneBranchOf, laneIdOf, type FoldFacts, type FoldPorts, type FoldRequest, type FoldStage, type FoldStep, type FoldVerdict, type QueueRow } from './contracts.js'
-import { FOLD_GIT_FLOOR, branchHead, changesBetween, dropRef, forgetMerge, gitOlderThan, headUnborn, isAncestor, leaveOutOfIndex, mergeUnderWay, moveRef, placeAt, placeOnBranch, putBack, resumeMerge, standingUnder, worktreeFacts, type TreeChange, type Unmergeable, type WorktreeFacts } from './git.js'
+import { FOLD_GIT_FLOOR, MERGE_ATTRIBUTES_FROM, branchHead, changesBetween, dropRef, forgetMerge, gitOlderThan, headUnborn, isAncestor, leaveOutOfIndex, mergeUnderWay, moveRef, placeAt, placeOnBranch, putBack, resumeMerge, standingUnder, worktreeFacts, type TreeChange, type Unmergeable, type WorktreeFacts } from './git.js'
 import { keepStrays, putRoundAway } from './kept.js'
 import { climb, foldSubject, type Blocked } from './ladder.js'
 import { laneKeptIndexOf, ownRecord } from './ownRecord.js'
@@ -159,7 +159,7 @@ function briefWords(reason: Reason, record: FoldRecord): string | undefined {
 }
 
 function unmergeableWords({ why, path, git }: Unmergeable, target: string): string {
-  const remedy = `update git to ${why === 'attribute' ? '2.42' : '2.38'} or later, or merge ${target} into the lane by hand, then fold again.`
+  const remedy = `update git to ${why === 'attribute' ? MERGE_ATTRIBUTES_FROM.join('.') : '2.38'} or later, or merge ${target} into the lane by hand, then fold again.`
   if (why === 'renamed') return `${path} was renamed on one side and changed on the other, which the fold cannot merge on git ${git}: ${remedy}`
   if (why === 'folder') return `${path} was added to a folder the other side renamed, which the fold cannot merge on git ${git}: ${remedy}`
   if (why === 'attribute') return `${path} has a merge attribute, which the fold cannot apply on git ${git}: ${remedy}`

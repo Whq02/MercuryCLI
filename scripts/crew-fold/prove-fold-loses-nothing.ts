@@ -613,9 +613,9 @@ const scenarios: Record<string, () => Promise<void>> = {
   },
   async asGit() {
     const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
-    const shim = (bin: string, refuses: string, version: string): string => {
+    const shim = (bin: string, refuses: string, version: string, crashes = false): string => {
       mkdirSync(bin, { recursive: true })
-      writeFileSync(join(bin, 'git'), `#!/bin/sh\nfor arg in "$@"; do\n  if [ "$arg" = --version ]; then echo "git version ${version}"; exit 0; fi\ndone\nasked=0\nrefused=0\nfor arg in "$@"; do\n  [ "$arg" = merge-tree ] && asked=1\n  case "$arg" in ${refuses}) refused=1 ;; esac\ndone\nif [ $asked = 1 ] && [ $refused = 1 ]; then echo "error: unknown option" >&2; exit 129; fi\nexec ${shPath(real)} "$@"\n`, { mode: 0o755 })
+      writeFileSync(join(bin, 'git'), `#!/bin/sh\nfor arg in "$@"; do\n  if [ "$arg" = --version ]; then echo "git version ${version}"; exit 0; fi\ndone\nasked=0\nrefused=0\nfor arg in "$@"; do\n  [ "$arg" = merge-tree ] && asked=1\n  case "$arg" in ${refuses}) refused=1 ;; esac\ndone\nif [ $asked = 1 ] && [ $refused = 1 ]; then echo "error: unknown option" >&2; exit 129; fi\n${crashes ? 'if [ $asked = 1 ] && [ -n "$GIT_ATTR_SOURCE" ]; then echo "Segmentation fault" >&2; exit 139; fi\n' : ''}exec ${shPath(real)} "$@"\n`, { mode: 0o755 })
       return bin
     }
     const reference = (root: string, ours: string, theirs: string): { lands: boolean; tree: string; conflicted: string[] } | null => {
@@ -726,14 +726,14 @@ const scenarios: Record<string, () => Promise<void>> = {
     }
     const [major = 0, minor = 0] = (/(\d+)\.(\d+)/.exec(execFileSync(real, ['--version'], { encoding: 'utf8' }))?.slice(1) ?? []).map(Number)
     const machineAtLeast = (wanted: number): boolean => major > 2 || (major === 2 && minor >= wanted)
-    const machine: 'git 2.39' | 'git 2.37' | null = machineAtLeast(42) ? null : machineAtLeast(38) ? 'git 2.39' : 'git 2.37'
-    const levels: Array<{ level: 'this git' | 'git 2.39' | 'git 2.37'; refuses?: string; version?: string }> = [
+    const machine: 'git 2.39' | 'git 2.37' | null = machineAtLeast(43) ? null : machineAtLeast(38) ? 'git 2.39' : 'git 2.37'
+    const levels: Array<{ level: 'this git' | 'git 2.42' | 'git 2.39' | 'git 2.37'; refuses?: string; version?: string; crashes?: boolean }> = [
       { level: 'this git' },
-      ...(machineAtLeast(38) ? [{ level: 'git 2.39' as const, refuses: '--merge-base=*', version: '2.39.5' }] : []),
+      ...(machineAtLeast(38) ? [{ level: 'git 2.42' as const, refuses: '--no-such-option', version: '2.42.0', crashes: true }, { level: 'git 2.39' as const, refuses: '--merge-base=*', version: '2.39.5' }] : []),
       { level: 'git 2.37', refuses: '--write-tree', version: '2.37.0' },
     ]
-    const runs = levels.flatMap(({ level, refuses, version }) => cases.map(one => ({ level, refuses, version, one })))
-    await pool(runs, 4, async ({ level, refuses, version, one }, at) => {
+    const runs = levels.flatMap(({ level, refuses, version, crashes }) => cases.map(one => ({ level, refuses, version, crashes, one })))
+    await pool(runs, 4, async ({ level, refuses, version, crashes, one }, at) => {
       const w = world(`as-git-${at}`, files)
       if (one.base !== undefined) {
         one.base(w.root)
@@ -753,11 +753,11 @@ const scenarios: Record<string, () => Promise<void>> = {
       const recorded = RECORDED[one.name] ?? 'conflict'
       const wanted = reference(w.root, before, tip) ?? { lands: recorded !== 'conflict', tree: recorded, conflicted: ['as recorded on git 2.54'] }
       if (level === 'this git') console.log(`  git's own answer to ${one.name}: ${wanted.lands ? `clean, tree ${wanted.tree}` : `conflict (${wanted.conflicted.join(' ')})`}${(wanted.lands ? wanted.tree : 'conflict') === recorded ? '' : `, where git 2.54 answered ${recorded}`}`)
-      const run = await childFold(lane, refuses === undefined || version === undefined ? {} : { PATH: `${shim(join(w.scratch, 'old-git'), refuses, version)}:${process.env.PATH ?? ''}` }, { verifyCmd: '' })
+      const run = await childFold(lane, refuses === undefined || version === undefined ? {} : { PATH: `${shim(join(w.scratch, 'old-git'), refuses, version, crashes)}:${process.env.PATH ?? ''}` }, { verifyCmd: '' })
       const found = run.stdout.indexOf('VERDICT ')
       const v = found === -1 ? undefined : JSON.parse(run.stdout.slice(found + 8))
       const now = git(w.root, 'rev-parse', 'working')
-      const refusal = level === 'this git' ? (machine === null ? undefined : one.refused?.[machine]) : one.refused?.[level]
+      const refusal = level === 'this git' ? (machine === null ? undefined : one.refused?.[machine]) : one.refused?.[level === 'git 2.42' ? 'git 2.39' : level]
       const ok = refusal !== undefined
         ? v?.status === 'merge_blocked' && typeof v.next === 'string' && v.next.includes(SAID[refusal]) && now === before
         : wanted.lands ? v?.status === 'landed' && git(w.root, 'rev-parse', 'working^{tree}') === wanted.tree : v !== undefined && v.status !== 'landed' && now === before
