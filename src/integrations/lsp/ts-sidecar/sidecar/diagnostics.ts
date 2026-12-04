@@ -19,8 +19,8 @@ export interface DiagnosticsDesk {
 function listedByConfig(state: SidecarState, norm: string): boolean {
   const nearest = state.configuredProjectFor(norm)
   if (!nearest) return false
-  const owners = (): Project[] => (nearest.fileNames.size > 0 ? [nearest] : (nearest.listing?.references ?? []).flatMap(ref => state.loadConfiguredProject(ref) ?? []))
-  const listed = (): boolean => owners().some(project => project.fileNames.has(norm))
+  const referred = (): Project[] => (nearest.listing?.references ?? []).flatMap(ref => state.loadConfiguredProject(ref) ?? [])
+  const listed = (): boolean => nearest.fileNames.has(norm) || (nearest.listing?.references ?? []).some(ref => state.loadConfiguredProject(ref)?.fileNames.has(norm) === true)
   if (listed()) return true
   let changedAt: number
   try {
@@ -31,7 +31,7 @@ function listedByConfig(state: SidecarState, norm: string): boolean {
     return false
   }
   nearest.listing?.relistAfter(changedAt)
-  for (const project of owners()) {
+  for (const project of referred()) {
     const inside = path.relative(project.rootDir, norm)
     if (inside !== '' && !inside.startsWith('..') && !path.isAbsolute(inside)) project.listing?.relistAfter(changedAt)
   }

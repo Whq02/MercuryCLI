@@ -41,6 +41,13 @@ const VITE7: Record<string, string> = {
   'tsconfig.app.json': JSON.stringify({ compilerOptions: { target: 'es2026', module: 'esnext', moduleResolution: 'bundler', strict: false, noEmit: true, types: [] }, include: ['src'] }),
   'src/app.ts': APP,
 }
+const REFS7: Record<string, string> = {
+  'package.json': JSON.stringify({ name: 'refs7', private: true, type: 'module' }),
+  'tsconfig.json': JSON.stringify({ compilerOptions: { target: 'es2026', module: 'esnext', moduleResolution: 'bundler', strict: true, noEmit: true, types: [] }, include: ['src'], references: [{ path: './tsconfig.node.json' }] }),
+  'tsconfig.node.json': JSON.stringify({ compilerOptions: { composite: true, target: 'es2026', module: 'esnext', moduleResolution: 'bundler', strict: false, types: [], emitDeclarationOnly: true, outDir: './node_modules/.tmp' }, include: ['vite.config.ts'] }),
+  'src/app.ts': 'export const app: number = 1\n',
+  'vite.config.ts': APP,
+}
 const JS7: Record<string, string> = {
   'package.json': JSON.stringify({ name: 'js7', private: true }),
   'tsconfig.json': JSON.stringify({ compilerOptions: { allowJs: true, checkJs: true, noEmit: true, module: 'commonjs', types: [] }, include: ['src'] }),
@@ -338,6 +345,19 @@ try {
   await vite.end()
 } finally {
   vite.child.kill('SIGKILL')
+}
+
+const refs7 = workspace('refs7', REFS7, 'its own 7')
+const expectedNode = ownCompilerSays(refs7, path.join(refs7, 'tsconfig.node.json'))
+const refs = sidecarProcess(refs7)
+try {
+  await refs.begin(refs7, PACKAGED)
+  const config = await refs.pull(path.join(refs7, 'vite.config.ts'))
+  check('control: where tsconfig.json lists src and refers to tsconfig.node.json, tsc -p tsconfig.node.json reports the one real error in vite.config.ts', JSON.stringify(expectedNode) === JSON.stringify(['vite.config.ts 5:14 TS2322']), expectedNode.join(' | '))
+  check('Mercury reports that one error for vite.config.ts, which the nearest tsconfig does not list and the project it refers to does', brief(config) === '5:14 TS2322', `${brief(config)}; ${DESK} (listedByConfig) reads the lists of the projects the nearest tsconfig refers to`)
+  await refs.end()
+} finally {
+  refs.child.kill('SIGKILL')
 }
 
 section('§4 a workspace on its own TypeScript 6, and one with none: the candidate\'s road, no second process')
