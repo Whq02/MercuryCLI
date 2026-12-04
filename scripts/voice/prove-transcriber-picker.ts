@@ -10,7 +10,8 @@ process.env.NODE_ENV = 'test'
 delete process.env.MERCURY_HOME
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 const t = await import('../../src/integrations/voice/transcribe.js')
-const pack = await import('../../src/integrations/voice/whisperPack.js')
+const loader = await import('../../src/platform/native/loader.js')
+const floor = await import('../../src/platform/native/cpuFloor.js')
 const { describeVoiceReadiness } = await import('../../src/integrations/voice/voiceSession.js')
 const fx = localFixture(join(scratch, 'pack'))
 Object.assign(process.env, fx.env)
@@ -26,22 +27,22 @@ try {
   const words = [describeVoiceReadiness().detail]
   const empty = join(scratch, 'missing')
   mkdirSync(empty)
-  process.env.MERCURY_WHISPER_PACK_DIR = empty
-  pack.resetWhisperAddonForTest()
+  process.env.MERCURY_NATIVE_PACK_DIR = empty
+  loader.resetNativeForTest()
   live = t.resolveTranscriber()
   assert.equal(live.state, 'none', 'absent pack cannot fall back to a signed-in family')
-  assert.match(live.state === 'none' ? live.note : '', /MERCURY_WHISPER_PACK_DIR is unusable/, 'resolveTranscriber in src/integrations/voice/transcribe.ts should put MERCURY_WHISPER_PACK_DIR is unusable in its note when the pack dir is empty')
+  assert.match(live.state === 'none' ? live.note : '', /MERCURY_NATIVE_PACK_DIR is unusable/, 'resolveTranscriber in src/integrations/voice/transcribe.ts should put MERCURY_NATIVE_PACK_DIR is unusable in its note when the pack dir is empty')
   words.push(describeVoiceReadiness().detail)
   Object.assign(process.env, fx.env)
-  pack.resetWhisperAddonForTest()
-  pack.seedCpuFloorProbeForTest({ state: 'unmet', via: 'flags', missing: ['avx2'] })
+  loader.resetNativeForTest()
+  floor.seedCpuFloorProbeForTest({ state: 'unmet', via: 'flags', missing: ['avx2'] })
   live = t.resolveTranscriber()
   assert.equal(live.state, 'none', 'resolveTranscriber in src/integrations/voice/transcribe.ts should return state none when the CPU floor probe is unmet')
   assert.match(live.state === 'none' ? live.note : '', /CPU lacks AVX2/, 'resolveTranscriber in src/integrations/voice/transcribe.ts should name the missing AVX2 in its note when the CPU floor is unmet')
   words.push(describeVoiceReadiness().detail)
-  pack.resetWhisperAddonForTest()
+  loader.resetNativeForTest()
   const broken = localFixture(join(scratch, 'broken'))
-  writeFileSync(join(scratch, 'broken/fixture.cjs'), "throw new Error('fixture missing library')")
+  writeFileSync(broken.addon, "throw new Error('fixture missing library')")
   Object.assign(process.env, broken.env)
   live = t.resolveTranscriber()
   assert.equal(live.state, 'none', 'resolveTranscriber in src/integrations/voice/transcribe.ts should return state none when the addon cannot load')
@@ -61,6 +62,6 @@ try {
   console.log('prove-transcriber-picker: green — present, absent, CPU floor, cannot-load, no cloud wires or selection pin')
 } finally {
   globalThis.fetch = realFetch
-  pack.resetWhisperAddonForTest()
+  loader.resetNativeForTest()
   rmSync(scratch, { recursive: true, force: true })
 }
