@@ -187,6 +187,8 @@ export function compatModelRefusal(model: string): string | undefined {
     const inner = model.trim().toLowerCase().startsWith(COMPAT_MODEL_PREFIX) ? model.trim().slice(COMPAT_MODEL_PREFIX.length) : ''
     const host = keyHostById(inner.slice(0, Math.max(0, inner.indexOf('/'))))
     if (host) return `Model '${model}' needs a key for ${host.label}: /logins compat/${host.id} stores one, or export ${host.keyEnv[0]}.`
+    const signIn = signInOf(inner.slice(0, Math.max(0, inner.indexOf('/'))))
+    if (signIn) return `Model '${model}' needs a sign-in to ${signIn.label}: /logins compat/${signIn.id} signs in${signIn.env?.[0] !== undefined ? `, or export ${signIn.env[0]}` : ''}.`
     return `Model '${model}' has no configured endpoint in compatProvider; mercury://models lists the available endpoint models.`
   }
   const { boxEndpointNotice } = require('../../hosting/boxService.js') as typeof import('../../hosting/boxService.js')

@@ -765,6 +765,8 @@ for (const signIn of shaped) {
     const removal = row === undefined ? undefined : executeSlotRemoval(row)
     const left = filesHolding(secrets())
     check(`${id}: signing out from /accounts removes the login, and the endpoint, its models and its row go with it`, removal?.mutated === true && !existsSync(storeFile(id)) && store.standingSignIn(signIn).state === 'absent' && endpointOf(id) === undefined && slotOf(id) === undefined && !accounts.compatSlotModelIds().some((each: string) => each.startsWith(`compat/${id}/`)), removal?.note ?? 'no row to remove')
+    const signedOut: string = accounts.compatModelRefusal(model) ?? ''
+    check(`${id}: its model, asked for after that, is refused with the sign-in named and its door`, signedOut.startsWith(`Model '${model}' needs a sign-in to ${signIn.label}: /logins compat/${id} signs in`), signedOut)
     check(`${id}: after it no file under the home holds a token, a code or a typed secret`, left.length === 0, left.join(', '))
     const leaked = secrets().filter(secret => shown.some(words => words.includes(secret)))
     check(`${id}: no word shown or thrown holds a token, a code or a typed secret, and none is in the environment`, leaked.length === 0 && Object.values(process.env).every(value => !secrets().some(secret => value?.includes(secret))), `${leaked.length} of ${secrets().length} secrets were shown`)
