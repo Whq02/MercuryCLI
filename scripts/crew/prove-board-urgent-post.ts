@@ -15,6 +15,7 @@ const tally = makeTally('prove-board-urgent-post')
 const POST_AT = 'the post branch of call and urgentSeats in src/crew/board/implementation.ts'
 const CUT_AT = 'swarmInterrupt in src/crew/board/seam.ts and interruptCrewmate in src/tools/resume-crewmate/interrupt.ts'
 const RESUME_AT = 'resumeCrewmateBackground and boardResumeRefusal in src/tools/crewmate/resumeCrewmate.ts'
+const NOTICE_AT = 'settleAbortedRun in src/tools/crewmate/crewmateLifecycle.ts'
 
 const seat = (gate: string): { model: string; gate: string } => ({ model: `claude-${gate}`, gate })
 const CUT = seat('opus-4-6')
@@ -37,6 +38,9 @@ const NAMED_ONLY = 'An urgent post names each seat it cuts; @all and a team labe
 const PAUSED = 'The operator has paused it, and an urgent post does not lift a pause; it reads this post at its next boundary once the operator lets it go.'
 const OUTSIDE = 'Files must be exact paths relative to the task repository.'
 const CUT_THEN_PAUSED = 'Its turn was cut, but its next turn could not start: The operator pause is still in force.'
+const LEAD_CUT_LINE = /\[Request cut off(?: during tool use)?: interrupted by the lead's urgent post\]/
+const USER_CUT_WORDS = ['[Request interrupted by user', 'Interrupted by user']
+const OPERATOR_STOP_SUMMARY = 'Crewmate "Seat stopper" was stopped from the crew view — no file writes landed — its work is kept; resume it from the crew view (r on its row) or by ResumeCrewmate to its id'
 
 const lead = (said: string, turn: Record<string, unknown>): ScriptedTurn => ({ ...turn, model: LEAD_MODEL, whenModel: LEAD_GATE, whenSaid: said }) as ScriptedTurn
 const crew = (who: { model: string; gate: string }, turn: Record<string, unknown>): ScriptedTurn => ({ ...turn, model: who.model, whenModel: who.gate }) as ScriptedTurn
@@ -184,6 +188,8 @@ const gateFacts = async (): Promise<{ paused: boolean; parked: number } | null> 
 const pauseGate = (paused: boolean): Promise<unknown> => wire.request('session/pause_gate', { paused }, { deadlineMs: 10_000 }).catch(() => null)
 const leadBodies = (): string[] => requestsOf(LEAD_GATE).map(bodyOf)
 const interruptedNoticeOf = (name: string): boolean => leadBodies().some(body => (body.match(/<task-notification>[\s\S]*?<\/task-notification>/g) ?? []).some(block => block.includes(`Seat ${name}`) && block.includes('<status>interrupted</status>')))
+const noticesFor = (name: string): string[] => [...new Set(leadBodies().flatMap(body => body.match(/<task-notification>[\s\S]*?<\/task-notification>/g) ?? []).filter(block => block.includes(`Seat ${name}`)))]
+const summaryOf = (block: string): string => JSON.parse(`"${/<summary>([\s\S]*?)<\/summary>/.exec(block)?.[1] ?? ''}"`) as string
 
 try {
   tally.section('§0 the scene: four seats; cutme, stopper and holder inside a long Bash, finished done after its own urgent post, stopper stopped by the operator')
@@ -226,15 +232,22 @@ try {
   console.log(`  the post's write to the cut seat's next request: ${latencyMs === null ? 'never' : `${latencyMs} ms`}`)
   tally.check('the receipt names who was interrupted: cutme alone', JSON.stringify(ok?.interrupted) === JSON.stringify(['cutme']) && ok?.notInterrupted === undefined, `${JSON.stringify(receipt)} — ${POST_AT}`)
   const cutNotice = events().find(event => event.authorName === 'cutme' && event.kind === 'notice' && post !== undefined && event.seq > post.seq)
-  tally.check('the post lands first, then the cut: the cut seat\'s interrupted notice comes after the post, and the lead is told it was interrupted', post !== undefined && cutNotice !== undefined && interruptedNoticeOf('cutme'), `${JSON.stringify({ post: post?.seq, cutNotice: cutNotice?.seq, told: interruptedNoticeOf('cutme') })} — ${CUT_AT}`)
+  const cutNotices = noticesFor('cutme')
+  tally.check('the lead is told of the cut by its receipt alone: no notice that cutme was interrupted or stopped, and the board\'s first notice from cutme after the post ends the turn the cut gave it', post !== undefined && cutNotice?.lifecycle?.kind === 'done' && cutNotices.every(block => block.includes('<status>completed</status>') && !block.includes('interrupted')), `${JSON.stringify({ board: cutNotice?.lifecycle?.kind, lead: cutNotices.map(summaryOf) })} — ${NOTICE_AT} must speak no notice for a seat the lead's urgent post cut (abort reason CREWMATE_CUT_BY_LEAD_POST): it runs on with the post`)
+  const cutRows = frames.filter(frame => frame.type === 'task' && frame.state === 'ended' && frame.task_id === agentOf('cutme'))
+  tally.check('the rows feed says nothing untrue of the cut: no ended row for cutme but the end of the turn the cut gave it, and that one says completed', cutRows.length <= 1 && cutRows.every(row => row.status === 'completed' && !String(row.summary).includes('interrupted')), `${JSON.stringify(cutRows.map(row => ({ status: row.status, summary: String(row.summary).slice(0, 140) })))} — ${NOTICE_AT}: a notice spoken for the cut becomes an ended row (emitTaskNotificationFrames in src/daemon/runner/inputDoor.ts)`)
+  tally.check('the post lands first, then the cut', post !== undefined && cutNotice !== undefined && cutNotice.seq > post.seq, `${JSON.stringify({ post: post?.seq, cutNotice: cutNotice?.seq, told: interruptedNoticeOf('cutme') })} — ${CUT_AT}`)
   const cutRequests = requestsOf(CUT.gate).slice(before.cut)
   const mark = `crew-board-event:${post?.eventId ?? 'none'}`
   tally.check('the cut seat\'s next request opens with the post: its last user message holds the board packet with the post', lastUserOf(cutRequests[0]).includes(URGENT) && lastUserOf(cutRequests[0]).includes(mark), `${lastUserOf(cutRequests[0]).slice(0, 300)} — ${CUT_AT}, ${RESUME_AT} (the continuation is a queued_command with boardEventIds)`)
+  tally.check('the cut seat\'s next request says the lead\'s urgent post cut its turn, and no user did', LEAD_CUT_LINE.test(bodyOf(cutRequests[0])) && !USER_CUT_WORDS.some(words => bodyOf(cutRequests[0]).includes(words)), `${LEAD_CUT_LINE.exec(bodyOf(cutRequests[0]))?.[0] ?? 'no cut line naming the lead\'s urgent post'}; ${JSON.stringify(USER_CUT_WORDS.flatMap(words => { const body = bodyOf(cutRequests[0]); const at = body.indexOf(words); return at < 0 ? [] : [body.slice(Math.max(0, at - 240), at + 160)] }))} — interruptCrewmate in src/tools/resume-crewmate/interrupt.ts must stop a seat the urgent post cuts with CREWMATE_CUT_BY_LEAD_POST, whose words the cut line carries (turnCutLine in src/engine/message-shapes/turnCut.ts)`)
   tally.check('it holds the post once, in that request and in the next one of the same turn', cutRequests.length >= 2 && cutRequests.slice(0, 2).every(request => times(bodyOf(request), mark) === 1), JSON.stringify(cutRequests.map(request => times(bodyOf(request), mark))))
   tally.check('one cut gives one turn: no further request from cutme after that turn ends', done && cutRequests.length === 2, `${cutRequests.length} requests after the post — a second turn means the post woke it again; the presented mark in swarmPresented (src/crew/board/seam.ts) must consume it`)
   tally.check('the post is marked presented for cutme', post !== undefined && deliveryOf(agentOf('cutme'), post.eventId) === 'presented', `${post === undefined ? 'no post' : deliveryOf(agentOf('cutme'), post.eventId)} — ${RESUME_AT}`)
   const finRequests = requestsOf(FIN.gate).slice(before.fin)
   tally.check('a finished seat is woken as any post wakes it, holds the post once, and is not in interrupted', finRequests.length === 1 && times(bodyOf(finRequests[0]), mark) === 1 && ok?.reach?.wakes.includes('finished') === true && ok.interrupted?.includes('finished') !== true, `${JSON.stringify({ fin: finRequests.length, reach: ok?.reach })} — ${POST_AT}`)
+  const stopperNotices = noticesFor('stopper')
+  tally.check('the operator\'s own stop keeps today\'s words: the lead is told stopper was stopped from the crew view, and where to resume it', stopperNotices.length === 1 && summaryOf(stopperNotices[0]!) === OPERATOR_STOP_SUMMARY && stopperNotices[0]!.includes('<status>killed</status>'), `${JSON.stringify(stopperNotices.map(summaryOf))} — crewmateStopReasonOf in src/engine/tasks/local-agent/crewmateTask.tsx and ${NOTICE_AT}`)
   tally.check('a stopped seat stays held: named in reach.held, no request after the post', requestsOf(STOP.gate).length === before.stop && ok?.reach?.held.includes('stopper') === true && ok.interrupted?.includes('stopper') !== true, `${JSON.stringify({ stopper: requestsOf(STOP.gate).length - before.stop, reach: ok?.reach })} — ${CUT_AT} must cut only a running seat`)
 
   tally.section('§2b the operator pauses while the cut settles: the seat stays cut and held, and the receipt says so')
@@ -346,12 +359,12 @@ tally.section('§6 the cut lets through only the stop it wrote: any other stop s
 {
   ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
   const { boardResumeRefusal } = await import('../../src/tools/crewmate/resumeCrewmate.ts')
-  const { CREWMATE_INTERRUPTED_WORDS, CREWMATE_STOPPED_WHILE_PAUSED, crewmateStopReasonOf, CREWMATE_STOP_BY_OPERATOR } = await import('../../src/engine/tasks/local-agent/crewmateTask.tsx')
+  const { CREWMATE_INTERRUPTED_WORDS, CREWMATE_STOPPED_WHILE_PAUSED, crewmateStopReasonOf, CREWMATE_STOP_BY_OPERATOR, CREWMATE_CUT_BY_LEAD_POST } = (await import('../../src/engine/tasks/local-agent/crewmateTask.tsx')) as typeof import('../../src/engine/tasks/local-agent/crewmateTask.tsx') & { CREWMATE_CUT_BY_LEAD_POST?: string }
   const task = (extra: Record<string, unknown>) => ({ reader: { type: 'local_agent', id: 'reader', agentId: 'reader', status: 'killed', ...extra } })
-  const cutOwn = task({ stopReason: CREWMATE_INTERRUPTED_WORDS })
+  const cutOwn = task({ stopReason: crewmateStopReasonOf(CREWMATE_CUT_BY_LEAD_POST) })
   tally.check('a seat its own cut stopped resumes on the cut\'s road, and on no other', boardResumeRefusal('reader', cutOwn, true) === null && boardResumeRefusal('reader', cutOwn) !== null, `${boardResumeRefusal('reader', cutOwn, true)} — ${RESUME_AT}`)
-  const others = [crewmateStopReasonOf(CREWMATE_STOP_BY_OPERATOR), CREWMATE_STOPPED_WHILE_PAUSED, undefined]
-  tally.check('a seat the operator stopped, stopped while paused, or killed with no reason stays held even on the cut\'s road', others.every(stopReason => boardResumeRefusal('reader', task(stopReason === undefined ? {} : { stopReason }), true) !== null), `${JSON.stringify(others.map(stopReason => boardResumeRefusal('reader', task(stopReason === undefined ? {} : { stopReason }), true)))} — ${RESUME_AT}`)
+  const others = [crewmateStopReasonOf(CREWMATE_STOP_BY_OPERATOR), CREWMATE_INTERRUPTED_WORDS, CREWMATE_STOPPED_WHILE_PAUSED, undefined]
+  tally.check('a seat the operator stopped, interrupted on its screen, stopped while paused, or killed with no reason stays held even on the cut\'s road', others.every(stopReason => boardResumeRefusal('reader', task(stopReason === undefined ? {} : { stopReason }), true) !== null), `${JSON.stringify(others.map(stopReason => boardResumeRefusal('reader', task(stopReason === undefined ? {} : { stopReason }), true)))} — ${RESUME_AT}`)
   tally.check('a paused row and a pending task stay held on the cut\'s road', boardResumeRefusal('reader', task({ status: 'failed', stopReason: CREWMATE_INTERRUPTED_WORDS, paused: { why: 'provider busy' } }), true) !== null && boardResumeRefusal('reader', task({ status: 'pending' }), true) !== null, RESUME_AT)
 }
 

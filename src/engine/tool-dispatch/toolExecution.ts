@@ -904,7 +904,7 @@ async function runAdmittedCall(needs: ToolCallNeeds): Promise<void> {
       const shellRun = shellRunOfError(tool, error)
       push({
         message: createUserMessage({
-          content: [{ type: 'tool_result', content: toolUseError(formatError(error)), is_error: true, tool_use_id: toolUseID }],
+          content: [{ type: 'tool_result', content: toolUseError(formatError(error, signal.aborted ? signal.reason : undefined)), is_error: true, tool_use_id: toolUseID }],
           toolUseResult: `Error: ${message}`,
           ...(mcpMeta === undefined || isCrewmate ? {} : { mcpMeta }),
           sourceToolAssistantUUID: sourceUUID,
