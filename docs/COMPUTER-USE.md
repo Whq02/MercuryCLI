@@ -584,7 +584,8 @@ Computer use runs through Mercury's own desktop driver: a native module over
 the platform's screen and input layers (CoreGraphics on macOS, GDI and
 SendInput on Windows, X11 with the XTEST extension on Linux), built from the
 repository's `native/desktop` sources with cargo by
-`bun run scripts/vendor/build-desktop.ts`, which `bun run setup` runs.
+`bun run scripts/vendor/build-native.ts`, which `bun run setup` runs
+(`--pack desktop` builds this pack alone).
 It is built from source: a machine without a Rust toolchain builds
 and runs Mercury without it, the build says so, and the Computer tool stays
 out of the catalog until the pack is built (the health check's row names the
