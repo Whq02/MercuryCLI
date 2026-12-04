@@ -127,7 +127,7 @@ for await (const reply of runCrewmate({
 const board = pool.find(tool => tool.name === 'CrewBoard')!
 const replies = messages.filter((message): message is AssistantMessage => message.type === 'assistant')
 check('the fresh launch settles four requests without an API error', captures.length === 4 && replies.length > 0 && replies.every(reply => !reply.isApiErrorMessage))
-check('the seat is handed the session’s one board tool, which loads in full for the lead and a seat alike', availableTools.find(tool => tool.name === 'CrewBoard')?.alwaysLoad === true && board === availableTools.find(tool => tool.name === 'CrewBoard'))
+check('the launch starts with main’s instance, which loads in full on a cloud road, and never mutates it: the seat’s own copy loads in full on every road', availableTools.find(tool => tool.name === 'CrewBoard')?.alwaysLoad !== true && availableTools.find(tool => tool.name === 'CrewBoard')?.loadInFullOnCloud === true && board.alwaysLoad === true)
 for (let turn = 1; turn <= 3; turn++) {
   const body = captures[turn - 1]!
   check(`request ${turn}: CrewBoard has its full schema with no defer_loading mark`, body.tools.some((tool: Item) => tool.name === 'CrewBoard' && tool.parameters && tool.defer_loading === undefined))
@@ -172,7 +172,7 @@ await plan([ToolSearchTool, pending], leadMessages, 'main')
 const lateLead = await plan([ToolSearchTool, pending, leadBoard], leadMessages, 'main')
 check('a conversation whose first request held no board keeps its tool list: the board that joins is held out, and named as held', !lateLead.roster.some(tool => tool.name === leadBoard.name) && !lateLead.deferredNames.has(leadBoard.name) && heldToolsAtLastPlan(String(processOwnerForLane('main')), leadMessages).includes(leadBoard.name))
 const oldSeatMessages = [createUserMessage({ content: 'An existing seat roster.' })] as Message[]
-await plan([ToolSearchTool, { ...board, alwaysLoad: false, shouldDefer: true }, pending], oldSeatMessages, 'old-seat')
+await plan([ToolSearchTool, { ...board, alwaysLoad: false, loadInFullOnCloud: false }, pending], oldSeatMessages, 'old-seat')
 const oldSeat = await plan([ToolSearchTool, board, pending], oldSeatMessages, 'old-seat')
 check('a conversation that began with the board deferred keeps that mark rather than changing its cache prefix', oldSeat.deferredNames.has(board.name) && oldSeat.roster.some(tool => tool.name === board.name))
 const { restoreBoundPrefixFromMessages } = await import('../../src/models/roads/anthropic/boundPrefixRecord.ts')

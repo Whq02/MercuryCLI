@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import type { ScriptedTurn } from '../lib/fixtureApi.ts'
+import { captureRoad, systemTextOf, type ChatRequest } from '../prompt/_localProfileCapture.ts'
 import { bootLead, closeWorld, DIST, LEAD_MODEL, makeTally, makeWorld, record, toolResultOf, userTextsOf } from './crew-world.ts'
 
 const CHILD_MODEL = 'claude-opus-4-6'
@@ -42,6 +43,7 @@ tally.section('§1 the default session, tool deferral on: a read-only scout hold
   const world = await makeWorld('board-always-on-scout', [
     lead({ kind: 'tool_use', name: 'Crewmate', id: 'launch-scout', input: { name: 'look', description: 'Read the notes', prompt: 'scout-child. Post what you read, then finish.', crewmate_type: 'mercury-scout', run_in_background: true, model: CHILD_MODEL } }),
     child({ kind: 'tool_use', name: 'CrewBoard', id: 'scout-post', input: { op: 'post', clientOpId: 'scout-note', kind: 'result', text: 'SCOUT-NOTE the notes are read', mentions: ['main'] } }),
+    child({ kind: 'tool_use', name: 'Edit', id: 'scout-edit', input: { file_path: 'README.md', old_string: '# fixture', new_string: '# scout was here' } }),
     child({ kind: 'tool_use', name: 'Bash', id: 'scout-touch', input: { command: 'touch scout-wrote.txt', description: 'Write a file' } }),
     child({ kind: 'text', text: 'SCOUT-DONE' }),
     ...idle(),
@@ -51,7 +53,7 @@ tally.section('§1 the default session, tool deferral on: a read-only scout hold
   try {
     session.submit('scout-parent: launch the scout, then wait.')
     await session.waitFor('the scout never reached its shell call', () => toolResultOf(world, 'scout-touch') !== null)
-    await session.waitFor('the scout never finished', () => bodiesOf(world, CHILD_MODEL).length >= 3)
+    await session.waitFor('the scout never finished', () => bodiesOf(world, CHILD_MODEL).length >= 4)
     const scout = bodiesOf(world, CHILD_MODEL)[0]
     const first = bodiesOf(world, LEAD_MODEL)[0]
     record('scout-first-request-tools.txt', namesOf(scout) + '\n')
@@ -61,9 +63,11 @@ tally.section('§1 the default session, tool deferral on: a read-only scout hold
     tally.check("the scout's post lands", landed(world, 'scout-post'), `${answered(world, 'scout-post')} — scoutRefusal in src/tools/crewmate/scoutPolicy.ts must pass a CrewBoard post`)
     await session.waitFor('the lead never read the scout post', () => leadRead(world, 'SCOUT-NOTE'), 30_000).catch(() => undefined)
     tally.check('the lead reads what the scout posted', leadRead(world, 'SCOUT-NOTE'), 'a post naming main must reach the lead (src/crew/board/store/posting.ts)')
+    const edit = toolResultOf(world, 'scout-edit')
+    tally.check("and its Edit is still refused while its post stands on the board: the file is as it was", landed(world, 'scout-post') && edit?.isError === true && readFileSync(join(world.project, 'README.md'), 'utf8') === '# fixture\n', `${answered(world, 'scout-edit')} — restrictScoutTools in src/tools/crewmate/scoutPolicy.ts gives a scout the board and no editor`)
     const touch = toolResultOf(world, 'scout-touch')
     tally.check('the scout still cannot write: its shell write is refused and no file appears', touch?.isError === true && touch.text.includes('read-only') && !existsSync(join(world.project, 'scout-wrote.txt')), `${answered(world, 'scout-touch')} — restrictScoutTools in src/tools/crewmate/scoutPolicy.ts must keep refusing writes`)
-    tally.check("the lead's first request holds CrewBoard's definition in full", inFull(first, 'CrewBoard'), `its tools: ${namesOf(first)} — the CrewBoard tool in src/crew/board/implementation.ts must load in full (alwaysLoad), never behind ToolSearch`)
+    tally.check("the lead's first request holds CrewBoard's definition in full", inFull(first, 'CrewBoard'), `its tools: ${namesOf(first)} — the CrewBoard tool in src/crew/board/implementation.ts must load in full for a lead on a hosted model (loadInFullOnCloud), never behind ToolSearch`)
     await session.end()
   } catch (error) {
     tally.check('the scout leg ran', false, error instanceof Error ? error.message : String(error))
@@ -292,6 +296,36 @@ tally.section("§7 the board paragraph: a short-tier model's keeps its facts and
     record('tier-out.txt', session.stdout())
     await session.terminate()
     await closeWorld(world)
+  }
+}
+
+tally.section('§8 a local model: the lead keeps its profile, with no board definition on its request; a seat it launches holds the board in full')
+{
+  const isSeat = (request: ChatRequest): boolean => systemTextOf(request).includes('<subagent-doctrine>')
+  const names = (request: ChatRequest | undefined): string => (request?.tools ?? []).map(tool => tool.function.name).join(', ')
+  const boardOf = (request: ChatRequest | undefined): { parameters: { properties?: Record<string, unknown> } } | undefined => request?.tools?.find(tool => tool.function.name === 'CrewBoard')?.function
+  const script = (): ((request: ChatRequest) => { kind: 'text'; text: string } | { kind: 'tool_calls'; calls: Array<{ name: string; args: Record<string, unknown> }> }) => {
+    let steps = 0
+    return request => {
+      if (isSeat(request)) return { kind: 'text', text: 'LOCAL-SEAT-DONE' }
+      steps++
+      if (steps === 1) return { kind: 'tool_calls', calls: [{ name: 'ToolSearch', args: { query: 'select:Crewmate' } }] }
+      if (steps === 2) return { kind: 'tool_calls', calls: [{ name: 'Crewmate', args: { description: 'local seat', prompt: 'Reply with the single word LOCAL-SEAT-DONE.' } }] }
+      return { kind: 'text', text: 'LOCAL-LEAD-DONE' }
+    }
+  }
+  try {
+    const local = await captureRoad({ road: 'local', task: 'Delegate one fixture task to a crewmate.', reply: script(), maxTurns: 4, mode: 'flow' })
+    const lead = local.requests.find(request => !isSeat(request))
+    const seat = local.requests.find(isSeat)
+    record('local-tools.txt', `lead: ${names(lead)}\nseat: ${names(seat)}\n`)
+    tally.check("a local lead's first request holds no board definition: its tools are its profile's own", lead !== undefined && (lead.tools?.length ?? 0) > 0 && boardOf(lead) === undefined, `its tools: ${names(lead) || 'none'} — the CrewBoard tool in src/crew/board/implementation.ts is deferred and loads in full on a hosted road only (loadInFullOnCloud); defersOnLocalFor in src/tools/tool-search/prompt.ts leaves a local lead its profile`)
+    tally.check('a seat a local lead launches holds the board in full on its first request', boardOf(seat)?.parameters.properties?.op !== undefined, `its tools: ${names(seat) || 'no seat request'} — crewmateToolsOf in src/tools/crewmate/run/setup.ts hands a seat its own copy of the board, loaded on every road`)
+    const off = await captureRoad({ road: 'local', task: 'Say done.', reply: () => ({ kind: 'text', text: 'LOCAL-OFF-DONE' }), maxTurns: 2, env: { MERCURY_LOCAL_PROMPT_PROFILE: '0' } })
+    record('local-profile-off-tools.txt', `${names(off.requests[0])}\n`)
+    tally.check('with the local profile switched off, a local lead still sends no board definition: the board waits behind ToolSearch', off.requests[0] !== undefined && (off.requests[0].tools?.length ?? 0) > 0 && boardOf(off.requests[0]) === undefined && names(off.requests[0]).includes('ToolSearch'), `its tools: ${names(off.requests[0]) || 'none'} — a tool marked shouldDefer is deferred on the local road with the profile off (localToolWireGuess in src/models/roads/local/localCallModel.ts)`)
+  } catch (error) {
+    tally.check('the local leg ran', false, error instanceof Error ? error.message : String(error))
   }
 }
 
