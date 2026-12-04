@@ -5,21 +5,15 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
-const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'voice-pack-')))
+const MADE = mkdtempSync(join(tmpdir(), 'voice-pack-'))
+const SCRATCH = realpathSync(MADE)
 process.env.MERCURY_CONFIG_DIR = join(SCRATCH, 'home')
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.NODE_ENV = 'test'
 for (const key of ['MERCURY_VOICE_BACKEND', 'MERCURY_VOICE_FIXTURE_WAV', 'MERCURY_NATIVE_PACK_DIR', 'MERCURY_VOICE_DEBUG_WAV_DIR']) delete process.env[key]
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.chdir(ROOT)
-const { removeScratch } = await import('../lib/removeScratch.ts')
-const removeOwnScratch = (): void => {
-  try {
-    removeScratch(SCRATCH)
-  } catch (error) {
-    console.log(`  [WARN] ${SCRATCH} could not be removed and is left for the system: ${error instanceof Error ? error.message : String(error)}`)
-  }
-}
+const { removeOrKeepScratch } = await import('../lib/nativePackFixture.ts')
 
 let failures = 0
 const VOICE_FIX_HINT = 'to fix, change the vendor build scripts/vendor/build-native.ts, the addon sources in native/voice, the loader src/platform/native/loader.ts, or the capture owner src/integrations/voice/capture.ts (wav shape in src/integrations/voice/wav.ts), whichever this check names'
@@ -66,7 +60,7 @@ if (!hasCargo) {
     process.env.PATH = join(SCRATCH, 'empty-bin')
     check('…and the health row says none', await healthRowSaysNone())
   }
-  removeOwnScratch()
+  removeOrKeepScratch(MADE)
   console.log(failures > 0 ? `\nprove-capture-pack: RED (${failures})` : '\nprove-capture-pack: green (no cargo — the loud skip)')
   process.exit(failures > 0 ? 1 : 0)
 }
@@ -78,12 +72,12 @@ if (build.status !== 0) {
     check('the failure names the remedy (libasound2-dev) and the degraded arm', /libasound2-dev/.test(buildOut) && /degraded: voice-input/.test(buildOut), buildOut.slice(-400))
     check('no voice file is installed after a failed build', loader.resolveNativePack('voice').state === 'unavailable')
     check('…and the health row says none', await healthRowSaysNone())
-    removeOwnScratch()
+    removeOrKeepScratch(MADE)
     console.log(failures > 0 ? `\nprove-capture-pack: RED (${failures})` : '\nprove-capture-pack: green (cargo present, the audio headers absent — named)')
     process.exit(failures > 0 ? 1 : 0)
   }
   check('cargo builds the addon on this host', false, buildOut.slice(-600))
-  removeOwnScratch()
+  removeOrKeepScratch(MADE)
   console.log(`\nprove-capture-pack: RED (${failures})`)
   process.exit(1)
 }
@@ -173,7 +167,7 @@ if (load.state === 'ok') {
   }
 }
 
-removeOwnScratch()
+removeOrKeepScratch(MADE)
 if (failures > 0) {
   console.log(`\nprove-capture-pack: RED (${failures})`)
   process.exit(1)
