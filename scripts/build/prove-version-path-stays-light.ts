@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const OUT = resolve(ROOT, process.env.MERCURY_BUILD_OUTDIR ?? 'dist')
@@ -53,7 +54,7 @@ if (probeLine !== undefined) {
 
 check('dist/mercury.mjs present', existsSync(BUNDLE), 'build the bundle first with bun run build.ts')
 if (existsSync(BUNDLE)) {
-  const nodeBin = existsSync(join(OUT, 'vendor/node/bin/node')) ? join(OUT, 'vendor/node/bin/node') : 'node'
+  const nodeBin = existsSync(vendoredNodeIn(OUT)) ? vendoredNodeIn(OUT) : 'node'
   const ver = spawnSync(nodeBin, [BUNDLE, '--version'], {
     env: envClean,
     encoding: 'utf8',

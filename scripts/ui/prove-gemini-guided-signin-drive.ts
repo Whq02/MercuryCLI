@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = path.resolve(import.meta.dir, '../..')
 const argAfter = (flag: string): string | undefined => {
@@ -21,7 +22,7 @@ const LEG = argAfter('--leg') ?? 'all'
 const WORLD_ROOT = argAfter('--world') ?? realpathSync(tmpdir())
 const KEEP = process.argv.includes('--keep')
 const [COLS, ROWS] = SIZE.split('x').map(n => Number.parseInt(n, 10)) as [number, number]
-const VENDORED_NODE = path.join(path.dirname(DIST), 'vendor', 'node', 'bin', 'node')
+const VENDORED_NODE = vendoredNodeIn(path.dirname(DIST))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : 'node'
 const DEAD = 'http://127.0.0.1:9'
 const FIXTURE_KEY = 'AIzaFixtureGuidedSignin0123456789abcdefghij'

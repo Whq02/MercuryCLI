@@ -7,6 +7,7 @@ import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { localTransportUnavailable, remoteWorld, sshdUnavailable, underScratchHome, type RemoteWorld } from './remoteKit.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const HOME = underScratchHome(import.meta.path)
 const DIST = process.env.REMOTE_KIT_DIST ?? join(import.meta.dir, '..', '..', 'dist', 'mercury.mjs')
@@ -34,7 +35,7 @@ type Turn = { kind: 'tool_use'; name: string; input: Record<string, unknown> } |
 type Request = { body: { messages?: Array<{ role: string; content: unknown }> }; raw?: string }
 type Ran = { code: number | null; answers: string[]; prompts: string[]; sent: string[]; raw: string; stderr: string }
 
-const vendoredNode = join(DIST, '..', 'vendor', 'node', 'bin', 'node')
+const vendoredNode = vendoredNodeIn(join(DIST, '..'))
 const NODE = existsSync(vendoredNode) ? vendoredNode : (Bun.which('node') ?? 'node')
 const textOf = (content: unknown): string =>
   typeof content === 'string'

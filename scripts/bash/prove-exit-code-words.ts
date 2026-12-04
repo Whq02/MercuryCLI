@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 process.chdir(ROOT)
@@ -57,7 +58,7 @@ check('a chain whose last stage is not a lookup stays an error', (await verdict(
 
 section('§2 the built product: run mode, the model played by the fixture, the results read off the wire')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
-const vendoredNode = join(ROOT, 'dist', 'vendor', 'node', 'bin', 'node')
+const vendoredNode = vendoredNodeIn(join(ROOT, 'dist'))
 const nodeBin = existsSync(vendoredNode) ? vendoredNode : Bun.which('node')
 if (!existsSync(DIST) || !nodeBin) {
   check('dist/mercury.mjs and a node binary present (the pooled gate prebuilds the dist)', false, DIST)

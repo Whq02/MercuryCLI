@@ -14,6 +14,7 @@ import { dirname, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { nodeBinPath, requireLiveDaemon } from '../lib/nodeBin.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const SRC = join(REPO, 'src')
@@ -531,14 +532,14 @@ const { seedFirstRun } = await import('../lib/firstRunSeed.ts')
 seedFirstRun(home, [work])
 writeFileSync(join(home, 'settings.json'), JSON.stringify({ swarm: { enabled: true } }))
 
-const PACK_NODE = join(dirname(DIST), 'vendor', 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node')
+const PACK_NODE = vendoredNodeIn(dirname(DIST))
 const STANDALONE = existsSync(PACK_NODE)
 const TREE_X = '111122223333'.padEnd(40, '0')
 const TREE_Y = '999988887777'.padEnd(40, '0')
 const SHORT_Y = TREE_Y.slice(0, 12)
 const mkBuild = (name: string, tree: string, buildTime: string): string => {
   const dir = join(builds, name)
-  mkdirSync(join(dir, 'vendor', 'node', 'bin'), { recursive: true })
+  mkdirSync(dirname(vendoredNodeIn(dir)), { recursive: true })
   copyFileSync(DIST, join(dir, 'mercury.mjs'))
   for (const file of readdirSync(dirname(DIST))) if (file.endsWith('.mjs') && file !== 'mercury.mjs') copyFileSync(join(dirname(DIST), file), join(dir, file))
   const manifest = JSON.parse(readFileSync(join(dirname(DIST), 'manifest.json'), 'utf8')) as Record<string, unknown>
@@ -546,7 +547,7 @@ const mkBuild = (name: string, tree: string, buildTime: string): string => {
   manifest.buildTime = buildTime
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2))
   if (STANDALONE) {
-    const nodeAt = join(dir, 'vendor', 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node')
+    const nodeAt = vendoredNodeIn(dir)
     try {
       linkSync(PACK_NODE, nodeAt)
     } catch {

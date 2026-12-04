@@ -64,6 +64,7 @@ const AREAS: Record<string, string> = {
   'src/engine/system-prompt/behaviourContract.ts': 'context.ts',
   'src/engine/system-prompt/composer.ts': 'context.ts',
   'src/engine/system-prompt/mercuryContract.ts': 'context.ts',
+  'src/engine/system-prompt/promptTier.ts': 'context.ts',
   'src/engine/system-prompt/recordedComposition.ts': 'context.ts',
   'src/models/roads/localPromptProfile.ts': 'context.ts',
   'src/screen/composer/useFoldWarningSuppression.ts': 'context.ts',

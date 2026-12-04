@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { check, cleanup, finish, loadEval, section, setup, within } from './lib.js'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const { work } = setup()
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -105,7 +106,7 @@ try {
   section('§5 the built product: the Eval tool in run mode, the results read off the wire')
   const distAt = process.argv.indexOf('--dist')
   const DIST = distAt < 0 ? join(ROOT, 'dist', 'mercury.mjs') : resolve(process.argv[distAt + 1]!)
-  const vendoredNode = join(ROOT, 'dist', 'vendor', 'node', 'bin', 'node')
+  const vendoredNode = vendoredNodeIn(join(ROOT, 'dist'))
   const nodeBin = existsSync(vendoredNode) ? vendoredNode : Bun.which('node')
   if (!existsSync(DIST) || !nodeBin) {
     check('dist/mercury.mjs and a node binary present (the pooled gate prebuilds the dist)', false, `${DIST}; run bun run build.ts first, or pass --dist <path to mercury.mjs>, and make sure node is on PATH`)

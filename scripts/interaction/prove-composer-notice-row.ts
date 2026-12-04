@@ -6,6 +6,7 @@ import { delimiter, join } from 'node:path'
 import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '0.0.0-prover' }
 
@@ -181,7 +182,7 @@ if (driver.kind !== 'posix-pty') {
 } else if (!existsSync(DIST)) {
   console.log('  [SKIP] dist/mercury.mjs missing — the pty legs need a build')
 } else {
-  const vendoredNode = join(ROOT, 'dist', 'vendor', 'node', 'bin', 'node')
+  const vendoredNode = vendoredNodeIn(join(ROOT, 'dist'))
   const nodeBin = existsSync(vendoredNode) ? vendoredNode : (Bun.which('node') ?? 'node')
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'composer-notice-row-')))
   const shimDir = join(scratch, 'bin')

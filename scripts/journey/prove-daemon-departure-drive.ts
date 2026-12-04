@@ -6,6 +6,7 @@ import { basename, join, resolve } from 'node:path'
 import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs, vshotBudgetScale } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -20,7 +21,7 @@ const KEEP = process.argv.includes('--keep')
 const DEPART_AFTER_MS = Number(argAfter('--depart-after') ?? '5000')
 const [COLS, ROWS] = SIZE.split('x').map(n => Number.parseInt(n, 10)) as [number, number]
 const FULL = COLS >= 100 && ROWS >= 26
-const VENDORED_NODE = join(DIST, '..', 'vendor', 'node', 'bin', 'node')
+const VENDORED_NODE = vendoredNodeIn(join(DIST, '..'))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : 'node'
 const DEAD = 'http://127.0.0.1:9'
 

@@ -9,6 +9,7 @@ import { keyHintLabel } from '../../src/screen/widgets/keyHintLabel.ts'
 import { vshotBudgetMs } from '../lib/captureDriver.ts'
 import { compactGrid, DEFAULT_MASKS, firstDivergence, type StoredGrid } from '../ui/visualBaseline.ts'
 import { BACK_TO_SESSIONS, BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const ROOT = resolve(import.meta.dir, '../..')
 const argAfter = (flag: string): string | undefined => {
@@ -19,7 +20,7 @@ const DIST = argAfter('--dist') ?? join(ROOT, 'dist/mercury.mjs')
 const FRAMES = argAfter('--frames')
 const mountsOnly = process.argv.includes('--mounts-only')
 const VSHOT = join(ROOT, 'scripts/ui/vshot.py')
-const VENDORED_NODE = join(DIST, '../vendor/node/bin/node')
+const VENDORED_NODE = vendoredNodeIn(join(DIST, '..'))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : 'node'
 const DEAD = 'http://127.0.0.1:9'
 let requests = 0

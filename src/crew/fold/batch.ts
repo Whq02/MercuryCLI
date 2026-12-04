@@ -18,7 +18,7 @@ export async function waitingBehind(store: FoldStore, leader: StoredLane, record
   const behind: StoredLane[] = []
   for (const lane of store.unsettled()) {
     if (behind.length >= room) break
-    if (lane.seq <= leader.seq || lane.record.prepared !== true || lane.record.laneTip === undefined || !sameCheck(record, lane.record)) continue
+    if (lane.seq <= leader.seq || lane.record.prepared !== true || lane.record.laneTip === undefined || lane.record.stoppable === true || !sameCheck(record, lane.record)) continue
     if (await store.ownerLives(lane)) behind.push(lane)
   }
   return behind

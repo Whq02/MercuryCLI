@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { resolveCaptureDriver } from '../lib/captureDriver.ts'
 import { BASE, ROOT, argument, git, scratch } from './support.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 assert.equal(git('rev-parse', 'HEAD'), BASE, 'scenes are recorded only from the unchanged base')
 assert.equal(git('diff', BASE, '--', 'src', 'assets'), '', 'product sources must still be at the base')
@@ -20,7 +21,7 @@ const cfg = join(work, 'capture.json')
 const grid = join(work, 'capture-grid.json')
 const wait = (text: string, mark: string, data = '') => ({ data, awaitText: text, requireAwait: true, minTick: 3, awaitSettleTicks: 6, mark })
 writeFileSync(cfg, JSON.stringify({
-  cwd, argv: [join(ROOT, 'dist/vendor/node/bin/node'), join(ROOT, 'dist/mercury.mjs')],
+  cwd, argv: [vendoredNodeIn(join(ROOT, 'dist')), join(ROOT, 'dist/mercury.mjs')],
   cols: 177, rows: 49, total: 400, out: grid,
   sends: [wait('↑↓ choose', 'boot', '\r'), wait('Type a prompt', 'chat', '\u001b[1;2D'), wait('status & title', 'concourse')],
   readyText: 'status & title', readySettleTicks: 2,

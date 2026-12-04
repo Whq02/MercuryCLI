@@ -160,6 +160,7 @@ impl KeyName {
         }
     }
 
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub fn character(self, shifted: bool) -> Option<char> {
         match self {
             KeyName::Char(c) => {
@@ -172,6 +173,7 @@ impl KeyName {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn shifted_ansi(c: char) -> char {
     match c {
         'a'..='z' => c.to_ascii_uppercase(),

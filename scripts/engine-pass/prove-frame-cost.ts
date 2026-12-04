@@ -7,6 +7,7 @@ import { recordPty, decodePtyRecording, sharedClockMs, outputBursts, type PtyRec
 import { buildScene } from './build-scene.ts'
 import { costRows, fiveRunMedians } from './cost-comparison.ts'
 import { BASE, ROOT, argument, baseSources, git, hasBaseObject, median, scratch } from './support.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 type Frame = { atMs: number; view: string; draft: string; durationMs: number; phases?: { patches: number; renderer: number; diff: number; optimize: number; write: number; yoga: number; commit: number } }
 type Input = { atMs: number; kind: 'key' | 'view' | 'pointer'; afterFrame: number; view: string; draft: string }
@@ -41,7 +42,7 @@ async function measure(bundle: string, label: string): Promise<{ metrics: Metric
     MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_CRITTER_SLEEP: '0',
   }
   for (const key of ['MERCURY_HOME', 'MERCURY_CRITTER', 'CI', 'NO_COLOR', 'TMUX', 'WT_SESSION']) delete env[key]
-  const recording = recordPty({ argv: [join(ROOT, 'dist/vendor/node/bin/node'), bundle, scenes, timing], cwd: ROOT, env, cols: 177, rows: 49, path: raw })
+  const recording = recordPty({ argv: [vendoredNodeIn(join(ROOT, 'dist')), bundle, scenes, timing], cwd: ROOT, env, cols: 177, rows: 49, path: raw })
   const inputs: Input[] = []
   try {
     await until(() => readFrames(timing).some(frame => frame.view === 'boot'), 'boot')

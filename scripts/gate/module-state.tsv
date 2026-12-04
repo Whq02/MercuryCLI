@@ -366,6 +366,7 @@ src/crew/fold/git.ts	LOGGED	process	module	load-time data; no local writer
 src/crew/fold/git.ts	MERGE_FILES	process	module	load-time data; no local writer
 src/crew/fold/publish.ts	NO_HARD_LINKS	process	module	load-time data; no local writer
 src/crew/fold/publish.ts	OPERATIONS	process	module	load-time data; no local writer
+src/crew/fold/queue.ts	BEFORE_PUBLISH	process	module	load-time lookup; no local writer
 src/crew/fold/queue.ts	NO_OLDER_COPIES	process	module	load-time data; no local writer
 src/crew/fold/store.ts	live	process	module	queue rows this process is currently running
 src/crew/leases/gate.ts	callsInFlight	process	module	count of tool calls in flight in this process; the lease-store handles close when it returns to zero

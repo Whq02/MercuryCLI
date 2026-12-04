@@ -6,11 +6,12 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const DIST = join(REPO, 'dist', 'mercury.mjs')
 const DEPLOY = join(REPO, 'scripts', 'ops', 'deploy-runtime.sh')
-const PACK_NODE = join(REPO, 'dist', 'vendor', 'node', 'bin', 'node')
+const PACK_NODE = vendoredNodeIn(join(REPO, 'dist'))
 if (!existsSync(DIST) || !existsSync(join(REPO, 'dist', 'manifest.json'))) {
   console.error('dist/mercury.mjs or dist/manifest.json missing — run `bun run build.ts` first')
   process.exit(1)
