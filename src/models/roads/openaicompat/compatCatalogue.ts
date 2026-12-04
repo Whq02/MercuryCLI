@@ -6,6 +6,7 @@ import { catalogueTrafficVerdict } from '../catalogueGate.js'
 import { configuredCompatEndpoints, compatModelEndpoint, isCompatEndpointCredentialed, resolveCompatApiKey, type CompatEndpoint } from './compatAccounts.js'
 import { inspectCompatServer, type CompatServerReading } from './compatProbe.js'
 import { keyHostById, keyHostModel, keyHostSkips, type KeyHost } from '../../hosts/keyHost.js'
+import { endedWords } from '../../sign-in/slot/refresh.js'
 import { signInReading, signInSeeds, wiredSignIn } from '../../sign-in/slot/road.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
@@ -114,7 +115,7 @@ export function compatCatalogueStatusWords(endpoint: CompatEndpoint): string {
   if (compatEndpointPodTerminated(endpoint)) return `${endpoint.label} · pod terminated — /llmhost rents again`
   const snapshot = cachedCompatCatalogue(endpoint)
   if (endpoint.builtIn) {
-    if (snapshot?.error) return `${endpoint.label} · ${new URL(endpoint.baseUrl).host} did not list its models (${snapshot.error}) — ↵ retries · /logins compat/${endpoint.name} replaces the key`
+    if (snapshot?.error) return `${endpoint.label} · ${new URL(endpoint.baseUrl).host} did not list its models (${snapshot.error}) — ↵ retries · /logins compat/${endpoint.name} ${wiredSignIn(endpoint.name) ? 'signs in again' : 'replaces the key'}`
     return `${endpoint.label} · ${snapshot ? 'no models listed' : 'reading models'} — ↵ retries`
   }
   if (snapshot?.error) return `${endpoint.label} · server at ${new URL(endpoint.baseUrl).host} not answering (${snapshot.error}) — ↵ retries · /llmhost checks it`
@@ -131,6 +132,8 @@ export function namedCompatModelOptions(): import('../../catalogue/modelOptions.
     const snapshot = cachedCompatCatalogue(endpoint)
     const credentialed = isCompatEndpointCredentialed(endpoint)
     const boxNotice = boxEndpointNotice(endpoint.name, endpoint.baseUrl, Boolean(snapshot?.error))
+    const ended = !credentialed && endpoint.builtIn ? wiredSignIn(endpoint.name) : undefined
+    if (ended !== undefined) return [{ value: `__mercury_connect__:compat/${endpoint.name}`, label: `${endpoint.label} · ended, sign in again — /logins compat/${endpoint.name}`, group, description: endedWords(ended) }]
     if (!credentialed) return [{ value: `__mercury_connect__:compat/${endpoint.name}`, label: `${endpoint.label} · needs a key — /logins compat/${endpoint.name}`, group, description: `The endpoint '${endpoint.name}' needs a key: /logins compat/${endpoint.name}` }]
     const unlisted = endpoint.builtIn && snapshot?.error && models.length > 0 ? `${new URL(endpoint.baseUrl).host} did not list its models (${snapshot.error}); these come with Mercury` : undefined
     const unavailable = Boolean((snapshot?.error && unlisted === undefined) || compatEndpointPodTerminated(endpoint))

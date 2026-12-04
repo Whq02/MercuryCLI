@@ -56,7 +56,6 @@ const { freshSignIn } = await import(`${slotDir}/refresh.ts`)
 const road = await import(`${slotDir}/road.ts`)
 const reach = await import(`${slotDir}/reach.ts`)
 const { signInRows } = await import(`${slotDir}/rows.ts`)
-const { SignInEnded } = await import(`${slotDir}/signIn.ts`)
 const { keyHosts, keyHostEnvNames } = await import(`${root}/src/models/hosts/keyHost.ts`)
 const { PROVIDER_CREDENTIAL_ENV_VARS, CHILD_WITHHELD_CREDENTIAL_ENV_VARS, ALL_PROVIDER_CREDENTIAL_ENV_VARS } = await import(`${root}/src/models/sign-in/credentials/credentialEnvSpellings.ts`)
 const { isRankedWireEffort } = await import(`${root}/src/models/facts/pins/gptPins.ts`)
@@ -632,6 +631,7 @@ async function ask(model: string, owner: string): Promise<{ rows: any[]; sent: S
   const rows = await turn(api, model, [api.createUserMessage({ content: 'Call the echo tool with hello.' })], { owner })
   return { rows, sent: standIns.log.slice(before) }
 }
+const endedRow = (id: string): string | undefined => catalogue.namedCompatModelOptions().find((option: { value: string }) => option.value === `__mercury_connect__:compat/${id}`)?.label
 const echoed = (rows: any[]): boolean => rows.every(row => !row.isApiErrorMessage) && callsOf(rows).length === 1 && callsOf(rows)[0]!.name === 'WarmthEcho' && callsOf(rows)[0]!.input?.text === 'hello'
 const userEndpoint: StandIn['answer'] = seen => (seen.host !== 'own-endpoint' ? undefined : seen.path === '/v1/models' ? Response.json({ data: [] }) : fetchBefore(`${engine.base}${seen.path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: seen.body }))
 engine.state.call = { name: 'WarmthEcho', arguments: '{"text":"hello"}' }
@@ -705,7 +705,16 @@ for (const signIn of shaped) {
       const words = wordsOf(afterRefusal.rows, true)
       const recorded = readSignInRefusal(`compat-${id}`)
       check(`${id}: a refused token ends the turn with words that name /logins compat/${id}, and the refusal is kept as a sign-in's`, words.includes(`/logins compat/${id} signs in again.`) && !echoed(afterRefusal.rows) && recorded?.status === 401 && recorded.credential === 'sign-in', `${words} · ${JSON.stringify(recorded)}`)
-      shown.push(words)
+      standIns.state.rejected.clear()
+      expire(id, -1_000)
+      before = standIns.log.length
+      const afterExpiry = await ask(model, `walker-${id}-ran-out`)
+      const ranOut = wordsOf(afterExpiry.rows, true)
+      check(`${id}: a login whose time has run out reads ended in /model, in /accounts and in the turn, and sends the API nothing`, endedRow(id) === `${signIn.label} · ended, sign in again — /logins compat/${id}` && store.standingSignIn(signIn).state === 'ended' && slotOf(id)?.expired === true && slotOf(id)?.signedIn === false && ranOut.includes(`${signIn.label} ended this sign-in: /logins compat/${id} signs in again.`) && standIns.log.length === before, `${endedRow(id)} · ${ranOut}`)
+      shown.push(words, ranOut)
+      const again = await signInNow()
+      check(`${id}: signing in again over it stands`, again.ok && store.standingSignIn(signIn).state === 'signed-in', again.words)
+      await catalogue.refreshCompatCatalogues({ name: id, force: true })
     } else {
       check(`${id}: a refused token is renewed once and the turn comes back whole on the new one`, echoed(afterRefusal.rows) && store.standingSignIn(signIn).login.accessToken !== refusedToken, wordsOf(afterRefusal.rows, true))
     }
@@ -725,7 +734,7 @@ for (const signIn of shaped) {
       before = standIns.log.length
       const afterEnd = await ask(model, `walker-${id}-ended`)
       const endedWords = wordsOf(afterEnd.rows, true)
-      check(`${id}: a grant the provider has ended reads ended in /accounts and in the turn, names /logins compat/${id}, and sends the API nothing`, words.includes(`/logins compat/${id} signs in again.`) && store.standingSignIn(signIn).state === 'ended' && slotOf(id)?.expired === true && slotOf(id)?.signedIn === false && endedWords.includes(`/logins compat/${id} signs in again.`) && standIns.log.length === before, `${words} · ${endedWords} — ${at} refresh() throws SignInEnded when the provider ends the grant`)
+      check(`${id}: a grant the provider has ended reads ended in /model, in /accounts and in the turn, names /logins compat/${id}, and sends the API nothing`, words.includes(`/logins compat/${id} signs in again.`) && endedRow(id) === `${signIn.label} · ended, sign in again — /logins compat/${id}` && store.standingSignIn(signIn).state === 'ended' && slotOf(id)?.expired === true && slotOf(id)?.signedIn === false && endedWords.includes(`/logins compat/${id} signs in again.`) && standIns.log.length === before, `${words} · ${endedRow(id)} · ${endedWords} — ${at} refresh() throws SignInEnded when the provider ends the grant`)
       shown.push(words, endedWords)
       standIns.state.ended = false
       const again = await signInNow()
