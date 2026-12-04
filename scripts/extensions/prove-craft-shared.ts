@@ -112,7 +112,7 @@ try {
   await check('ordinary mode asks once with app, version, exact size and destination', async () => {
     const { decision } = await decideToolPermission(tool, {}, context('default'))
     assert.equal(decision.behavior, 'ask')
-    assert.match(decision.message, /FilmCraft 0\.20\.1/); assert.match(decision.message, /bytes/); assert(decision.message.includes(missingData), `src/integrations/extensions/installConsent.ts ask message omitted destination ${missingData}: ${decision.message.slice(0, 140)}`)
+    assert.match(decision.message, /FilmCraft 0\.21\.0/); assert.match(decision.message, /bytes/); assert(decision.message.includes(missingData), `src/integrations/extensions/installConsent.ts ask message omitted destination ${missingData}: ${decision.message.slice(0, 140)}`)
     assert(await absent(missingData), 'src/integrations/extensions/installConsent.ts ask decision must not create missingData')
   })
   await check('sovereign passes the same installation without an ask', async () => {

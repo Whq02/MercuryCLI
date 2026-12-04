@@ -25,7 +25,7 @@ assert.match(skill.description, /Not for PhotoCraft.*LightCraft/)
 const prompt = (await skill.getPromptForCommand('Cut the open FilmCraft sequence at one second')).map((p: any) => p.text).join('\n')
 assert(prompt.includes('Cut the open FilmCraft sequence at one second'), 'filmcraft:filmcraft prompt omitted caller argument')
 assert(prompt.includes('sequence.addEdit') && prompt.includes('ui_screenshot') && prompt.includes('file.exportMedia'), 'src/integrations/extensions/bundled/filmcraft/skills/filmcraft/SKILL.md missing core FilmCraft tool guidance')
-assert(prompt.includes('FilmCraft 0.20.1') && prompt.includes('FILMCRAFT_CONTROL_TOKEN') && prompt.includes('tokenFile') && prompt.includes('254016000000'), 'src/integrations/extensions/bundled/filmcraft/skills/filmcraft/SKILL.md missing 0.20.1 pin/control token facts')
+assert(prompt.includes('FilmCraft 0.21.0') && prompt.includes('FILMCRAFT_CONTROL_TOKEN') && prompt.includes('tokenFile') && prompt.includes('254016000000'), 'src/integrations/extensions/bundled/filmcraft/skills/filmcraft/SKILL.md missing 0.21.0 pin/control token facts')
 assert(prompt.includes('timeline.move') && prompt.includes('lastPath'), 'The skill carries the 0.17.1 words: a move takes time objects, an image sequence names its first and last stills')
 assert(!prompt.includes('craft_status') && !prompt.includes('craft_install'), 'Onboarding belongs to the server instructions, not the skill')
 const skillBytes = readFileSync(join(ext.root, 'skills/filmcraft/SKILL.md')).byteLength
@@ -67,15 +67,15 @@ if (connection.type === 'connected') {
     const context: any = { abortController: new AbortController(), getAppState: () => ({ toolPermissionContext: permission }), options: {} }
     const { decision } = await decideToolPermission(install, {}, context)
     assert.equal(decision.behavior, 'ask')
-    assert.match((decision as any).message, /Install FilmCraft 0\.20\.1 \([\d,]+ bytes\)/)
+    assert.match((decision as any).message, /Install FilmCraft 0\.21\.0 \([\d,]+ bytes\)/)
     assert(!JSON.stringify(decision).includes('_mercuryInstallGrant'), 'src/integrations/extensions/installConsent.ts ask decision leaked _mercuryInstallGrant')
     console.log('PASS: real Mercury MCP client and tool pool ask once with a private install handoff')
   } finally { await connection.client.close() }
 }
 const pins = ['filmcraft.lock.json', 'filmcraft-cli.lock.json'].map(name => JSON.parse(readFileSync(join(ext.root, 'server', name), 'utf8')))
 assert.equal(pins[0].version, pins[1].version)
-assert.equal(pins[0].platforms['darwin-arm64'].bytes + pins[1].platforms['darwin-arm64'].bytes, 218844945)
-assert.equal(pins[0].platforms['win-x64'].bytes, 113447048)
+assert.equal(pins[0].platforms['darwin-arm64'].bytes + pins[1].platforms['darwin-arm64'].bytes, 237176404)
+assert.equal(pins[0].platforms['win-x64'].bytes, 122916385)
 console.log('PASS: delivered Mac/Windows release pins and matching versions')
 const { adapter } = await import(pathToFileURL(join(ext.root, 'server/install.mjs')).href)
 const { planInstall } = await import(pathToFileURL(join(ext.root, 'shared/install.mjs')).href)
