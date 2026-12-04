@@ -101,6 +101,7 @@ const OBSERVABLES: Array<{
   { key: 'totalWebSearchRequests', family: 'cost', scope: 'derived', read: () => state.getTotalWebSearchRequests() },
   { key: 'lastInteractionTime', family: 'interaction', scope: 'process', read: () => state.getLastInteractionTime() },
   { key: 'engineModelOverride', family: 'model', scope: 'session', read: () => state.getEngineModelOverride() },
+  { key: 'modelChoice', family: 'model', scope: 'session', read: () => state.getModelChoice() },
   { key: 'modelStrings', family: 'model', scope: 'session', read: () => (state.getModelStrings() === null ? null : 'set') },
   { key: 'sdkBetas', family: 'model', scope: 'session', read: () => state.getSdkBetas() },
   { key: 'statsStore', family: 'telemetry', scope: 'process', read: () => (state.getStatsStore() === null ? null : 'set') },
@@ -236,7 +237,7 @@ section('LAW EXPORT-SURFACE — the frozen facade lock')
     'getIsNonInteractiveSession', 'getIsRemoteMode', 'getIsScrollDraining', 'getIsSessionOneShotHeadless', 'isAssistantFamilyAvailable', 'isRunInputClosed', 'setRunInputClosed',
     'isAssistantSessionActive', 'getLastAPIRequest',
     'getLastApiCompletionTimestamp',
-    'getLastInteractionTime', 'getLastMainRequestId', 'getEngineModelOverride', 'getMainThreadAgentType', 'getModelStrings', 'getModelUsage', 'getOriginalCwd',
+    'getLastInteractionTime', 'getLastMainRequestId', 'getEngineModelOverride', 'getMainThreadAgentType', 'getModelChoice', 'getModelStrings', 'getModelUsage', 'getOriginalCwd',
     'getPlanSlugCache', 'getProjectRoot',
     'getPromptCache1hEligible', 'getPromptId',
     'getQuestionPreviewFormat', 'getRegisteredHooks',
@@ -269,7 +270,7 @@ section('LAW EXPORT-SURFACE — the frozen facade lock')
     'setAssistantSessionActive', 'setLastAPIRequest',
     'setLastApiCompletionTimestamp',
     'setLastMainRequestId',
-    'setEngineModelOverride', 'setMainThreadAgentType', 'setModelStrings',
+    'setEngineModelOverride', 'setMainThreadAgentType', 'setModelChoice', 'setModelStrings',
     'setOriginalCwd', 'setProjectRoot',
     'setPromptCache1hEligible', 'setQuestionPreviewFormat',
     'setSdkBetas',
@@ -728,6 +729,10 @@ section('LAW 15 MODEL-CONFIG — override/strings/betas round-trips')
   check('model: override round-trips', state.getEngineModelOverride() === ('claude-opus-4-8' as never))
   state.setEngineModelOverride(undefined)
   check('model: override accepts undefined (cleared)', state.getEngineModelOverride() === undefined)
+  state.setModelChoice('bedrock/global.amazon.ergo-1.0', 2)
+  check('model: the choice keeps its model and the sign-out count it was made under', JSON.stringify(state.getModelChoice()) === JSON.stringify({ model: 'bedrock/global.amazon.ergo-1.0', signOuts: 2 }))
+  state.setModelChoice('claude-opus-4-8', undefined)
+  check('model: a choice of a family with no shared key holds no count', state.getModelChoice()?.model === 'claude-opus-4-8' && state.getModelChoice()?.signOuts === undefined)
   const strings = { fromEnv: 'x' }
   state.setModelStrings(strings as never)
   check('model: modelStrings stored by reference', state.getModelStrings() === (strings as never))
@@ -777,6 +782,7 @@ section('LAW SCOPE-DELTA — every reset entry point, exact field-by-field')
     state.registerHookCallbacks({ 'tool.before': [cbHook], 'turn.answer': [extHook] } as never)
     state.addInvokedSkill('pop-skill', '/skills/pop', 'content', null)
     state.setEngineModelOverride('claude-opus-4-8' as never)
+    state.setModelChoice('bedrock/global.amazon.ergo-1.0', 1)
     state.setModelStrings({ pop: true } as never)
     state.setSdkBetas(['pop-beta'])
     state.setStatsStore({ observe() {} })
