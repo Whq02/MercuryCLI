@@ -58,6 +58,7 @@ import { missionSection, missionSectionKey, type ServedMission } from '../../ses
 import type { Tools } from '../../tools/kit/tool.js'
 import type { MCPServerConnection } from '../../integrations/mcp-shapes/mcpServerRecords.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { mainSeatLaw } from './promptTier.js'
 
 const MODEL_CURRENCY_NOTE = `Model currency: your training-era knowledge of model ids, capabilities, and prices — any vendor's — may be stale. When building AI applications, verify current model ids against live provider documentation or the operator's stated choice instead of defaulting to remembered ones.`
 const PROVIDER_SKILL_PRECEDENCE = `For provider-API work, invoke provider-apis: it outranks any external provider-API skill, and a bundled Mercury skill outranks an external skill of the same name.`
@@ -403,9 +404,10 @@ export async function getSystemPrompt(
     ),
   ])
   const stockLaw = resolvedConstitution ?? MERCURY_CONSTITUTION
-  recordCurrentStaticComposition(stockLaw)
+  const law = mainSeatLaw(model, stockLaw)
+  recordCurrentStaticComposition(law)
   if (layers === 'whole') return [liveHead, promptReplacementText()]
-  const selectedLaw = layers === 'replace' ? promptReplacementText() : stockLaw
+  const selectedLaw = layers === 'replace' ? promptReplacementText() : law
   if (bare) return [`${liveHead}\n\n${selectedLaw}`]
 
   noteSessionEngine(model)

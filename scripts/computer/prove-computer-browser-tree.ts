@@ -49,7 +49,7 @@ if (compiler === null) {
   const source = join(scratch, 'tree-order.rs')
   const binary = join(scratch, process.platform === 'win32' ? 'tree-order.exe' : 'tree-order')
   writeFileSync(source, lib.slice(begin, end))
-  const built = spawnSync(compiler, ['--edition=2021', '--test', source, '-o', binary], { encoding: 'utf8', env: process.env })
+  const built = spawnSync(compiler, ['--edition=2024', '--test', source, '-o', binary], { encoding: 'utf8', env: process.env })
   check('the real native ordering code compiles without desktop APIs', built.status === 0, `${built.error?.message ?? ''} ${built.stderr ?? ''} status=${built.status} signal=${built.signal}`)
   if (built.status === 0) {
     const tested = spawnSync(binary, ['--test-threads=1'], { encoding: 'utf8', env: process.env })

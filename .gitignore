@@ -20,15 +20,12 @@ vendor/python
 vendor/brush
 vendor/bash
 vendor/voice
-native/voice/target/
 vendor/whisper
 vendor/whisper-models
-native/whisper/target/
 vendor/desktop
-native/desktop/target/
 vendor/embed
 vendor/embed-models
-native/embed/target/
+native/**/target/
 vendor/platform-packages
 release-out/
 
@@ -48,4 +45,3 @@ docs/REACHABILITY-MANIFEST.json
 docs/REACHABILITY-MAP.md
 scripts/render-continuity/receipts/.last/
 docs/CAPABILITY-GRADUATION-MATRIX.md
-native/windows-launcher/target/

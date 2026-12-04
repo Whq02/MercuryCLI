@@ -143,14 +143,16 @@ export async function* compatChatCallModel(
       return
     }
     if (outcome.kind === 'cancelled') return
+    const { offMachine } = outcome.fault
     const laneClass = profile.classifyFault?.(outcome.fault)
     const typed = laneClass ?? compatFaultToTypedError(outcome.fault)
     const originRefusal = llamacppOriginRefusal(profile.dialect, outcome.fault)
-    const recordsRefusal = profile.recordsSignInRefusal?.(outcome.fault) ?? true
+    const recordsRefusal = offMachine === undefined && (profile.recordsSignInRefusal?.(outcome.fault) ?? true)
     if ((laneClass === undefined || typed === 'authentication_failed') && !originRefusal && recordsRefusal) observeSignInResponse(signInRequest, outcome.fault.status, outcome.fault.message)
     if (
       typed === 'authentication_failed' &&
       !originRefusal &&
+      offMachine === undefined &&
       outcome.retryEligible &&
       recovery === undefined &&
       profile.recoverCredential &&
@@ -171,6 +173,10 @@ export async function* compatChatCallModel(
       continue
     }
     if (verdict.kind === 'cancelled') return
+    if (offMachine !== undefined) {
+      yield withEffort(apiErrorMessage(`${API_ERROR_MESSAGE_PREFIX}: ${offMachine}`, typed, outcome.fault.code))
+      return
+    }
     if (verdict.kind === 'stream-reconnect-spent') {
       try {
         const { logAPIDuration } = await import('../../../engine/requests/apiCallLogging.js')

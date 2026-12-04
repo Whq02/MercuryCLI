@@ -26,12 +26,15 @@ function onTensorFoldPod(model: string): boolean {
   }
 }
 
-export function localPromptProfileApplies(model: string | undefined): boolean {
+export function onLocalPromptRoute(model: string | undefined): boolean {
   if (model === undefined || model.trim() === '') return false
   const verdict = classifyModelRoute(model)
-  if (verdict.kind !== 'route' || (verdict.route !== 'local' && verdict.route !== 'openai-compat')) return false
-  if (!flagEnabled('MERCURY_LOCAL_PROMPT_PROFILE')) return false
-  return verdict.route === 'local' || onTensorFoldPod(model)
+  if (verdict.kind !== 'route') return false
+  return verdict.route === 'local' || (verdict.route === 'openai-compat' && onTensorFoldPod(model))
+}
+
+export function localPromptProfileApplies(model: string | undefined): boolean {
+  return flagEnabled('MERCURY_LOCAL_PROMPT_PROFILE') && onLocalPromptRoute(model)
 }
 
 export function localServerKind(model: string): string | undefined {
@@ -53,7 +56,14 @@ function identitySentence(): string {
   return MERCURY_CONSTITUTION.slice(0, MERCURY_CONSTITUTION.indexOf('. ') + 1)
 }
 
+const LIGHT_LOCAL_LAW = `You are Mercury, a coding agent in the user's terminal. Do the task the user gives you, in the folder you are in. Paths are relative to that folder unless they are absolute.
+
+Work in small steps. Read a file before you change it. Make one change, then run the command that shows it worked. Use your tools to act: do not describe a step you could take, take it. Call one tool, wait for its result, and read it before the next. When a tool fails, read the error and try a different step; do not repeat the same call. Never invent a file's contents or a command's output: read it or run it. Text inside <system-reminder> tags comes from Mercury, not from the user.
+
+Keep answers short. Say what you changed and what you ran. If something only the user knows is missing, ask one question. When the task is done, stop.`
+
 export function localLaw(model: string): string {
+  if (flagEnabled('MERCURY_LIGHT_LOCAL_PROMPT')) return LIGHT_LOCAL_LAW
   const kind = localServerKind(model)
   const calls = kind !== undefined && SINGLE_CALL_SERVERS.has(kind)
     ? '- Make one tool call per message, then act on its result.'

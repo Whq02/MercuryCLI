@@ -11,7 +11,8 @@ import { workerPidAlive } from './workerIdentity.js'
 import { updateConcourseWorkers, updateConcourseWorkersRidingOut, readSessionWorkers } from './store.js'
 import { buildConcourseWorkerSpec, stampSpawnPosture, spawnPostureOf } from './spec.js'
 import { buildTreeFields } from './marks.js'
-import { type ConcourseWorkerRecordV1, turnCutStanding, stampParked, clearParkedFields } from './record.js'
+import { type ConcourseWorkerRecordV1, turnCutStanding, stampParked, clearParkedFields, stampModelChoice } from './record.js'
+import { choiceSignOuts } from '../../models/roads/providerUsage.js'
 import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
 
 export function migrateTranscriptHomeToLaw(rec: {
@@ -366,7 +367,7 @@ function spawnRevivedRunner(sessionId: string, by: string, roster: ReviveRoster 
       clearParkedFields(w)
       if (opts?.clearCrash === true) delete w.crash
       if (opts?.modelOverride !== undefined) {
-        w.modelKey = opts.modelOverride
+        stampModelChoice(w, opts.modelOverride, choiceSignOuts(opts.modelOverride))
         delete w.pendingModelKey
       }
       stampSpawnPosture(w, spawnPostureOf(spec))

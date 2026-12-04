@@ -48,7 +48,7 @@ import {
 } from '../kit/tool.js'
 import { AbortError, errorMessage } from '../../platform/errors/errors.js'
 import { flushSessionStorage } from '../../sessions/transcripts/sessionStorage.js'
-import { recoveryBudgetMs, recoveryBudgetSpentFactsOf } from '../../engine/requests/recoveryBudget.js'
+import { providerWaitIsWindow, recoveryBudgetMs, recoveryBudgetSpentFactsOf } from '../../engine/requests/recoveryBudget.js'
 import { getMarketingNameForModel } from '../../models/catalogue/engineModel.js'
 import { clearInvokedSkillsForAgent, getCwdState } from '../../boot/process-state/processState.js'
 import { runWithCwdOverride } from '../../platform/files/cwd.js'
@@ -1152,7 +1152,8 @@ async function tryQueuedGuidance(args: AsyncCrewmateLifecycleArgs): Promise<bool
 async function settleFinishedRun(args: AsyncCrewmateLifecycleArgs, result: CrewmateToolResult, tracker: ProgressTracker, accumulated: Message[], owedKey: object): Promise<void> {
   const { taskId, abortController, metadata, rootSetAppState, replyTarget, getWorktreeResult } = args
   const declined = result.outcome?.status === 'failed' ? result.outcome : undefined
-  const windowPause = declined ? usageWindowPauseOf(accumulated, metadata.resolvedAgentModel) : null
+  const seenPause = declined ? usageWindowPauseOf(accumulated, metadata.resolvedAgentModel) : null
+  const windowPause = seenPause?.resumesAtMs !== undefined && args.automaticResume === true && !providerWaitIsWindow(seenPause.resumesAtMs - Date.now()) ? { ...seenPause, retried: true as const } : seenPause
   const overload = declined && windowPause === null ? overloadPauseOf(accumulated, metadata.resolvedAgentModel) : null
   let overloadSuppressesNotice = false
   if (overload !== null) {
@@ -1221,7 +1222,7 @@ function settleDeclinedRun(args: AsyncCrewmateLifecycleArgs, declined: DeclinedO
       afterDeath: true,
     })
   } else if (windowPause !== null) {
-    if (windowPause.resumesAtMs !== undefined && !args.automaticResume) {
+    if (windowPause.resumesAtMs !== undefined && windowPause.retried !== true) {
       armBudgetCutResume({
         taskId,
         description,

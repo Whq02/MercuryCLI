@@ -38,6 +38,7 @@ function cloneFold(fold: TranscriptFoldState): Omit<TranscriptFoldState, 'progre
     advisorSwitches: new Map(fold.advisorSwitches),
     swarmSwitches: new Map(fold.swarmSwitches),
     sessionModels: new Map(fold.sessionModels),
+    sessionModelSignOuts: new Map(fold.sessionModelSignOuts),
     worktreeStates: new Map(fold.worktreeStates),
     fileHistorySnapshots: new Map(fold.fileHistorySnapshots),
     attributionSnapshots: new Map(fold.attributionSnapshots),

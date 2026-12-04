@@ -225,7 +225,11 @@ if (process.argv[2] === '--child') {
   } else if (process.env.FOLD_ROWS_EXIT_AFTER_MS !== undefined) {
     setTimeout(exitNow, Number(process.env.FOLD_ROWS_EXIT_AFTER_MS))
   }
-  const verdict = await foldLane(JSON.parse(process.argv[3]!), { ...(process.env.FOLD_ROWS_RECONCILE_DIES === '1' ? { reconcile: dies } : {}), ...(process.env.FOLD_ROWS_ABORT_ON_FILE !== undefined ? { signal: stop.signal } : {}) })
+  const puts = process.env.FOLD_ROWS_RECONCILE_PUTS
+  const resolves = async (request: { worktreePath: string }): Promise<void> => {
+    for (const [rel, text] of Object.entries(JSON.parse(puts!) as Record<string, string>)) put(request.worktreePath, rel, text)
+  }
+  const verdict = await foldLane(JSON.parse(process.argv[3]!), { ...(process.env.FOLD_ROWS_RECONCILE_DIES === '1' ? { reconcile: dies } : puts !== undefined ? { reconcile: resolves } : {}), ...(process.env.FOLD_ROWS_ABORT_ON_FILE !== undefined ? { signal: stop.signal } : {}) })
   if (stoppedAt > 0) console.log(`STOPPED ${Date.now() - stoppedAt}`)
   console.log(`VERDICT ${JSON.stringify(verdict)}`)
   process.exit(0)

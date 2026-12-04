@@ -30,7 +30,7 @@ const docs = await import('../../src/sessions/mneme/mnemeTopicDocs.js')
 
 const PACK_DIR = embedPackDirFor(ROOT, voicePackPlatform())
 if (!existsSync(join(PACK_DIR, EMBED_PACK_MANIFEST_FILE))) {
-  console.log('prove-embed-index: SKIP (no embed pack on this host — bun run scripts/vendor/build-embed.ts builds it)')
+  console.log('prove-embed-index: SKIP (no embed pack on this host — bun run scripts/vendor/build-native.ts --pack embed builds it)')
   process.exit(0)
 }
 seedEmbedPackDirForTest(PACK_DIR)

@@ -613,10 +613,7 @@ export async function preflightConcourseDispatch(
     }
   }
   if (!modelValidated.ok) {
-    refusals.push({
-      code: 'invalid-model',
-      reason: `model unavailable (${modelValidated.reason})${modelValidated.detail !== undefined ? ` — ${modelValidated.detail}` : ''}${modelValidated.action !== undefined ? ` · ${modelValidated.action}` : ''}`,
-    })
+    refusals.push({ code: 'invalid-model', reason: await (await import('./admitModel.js')).modelRefusalWords(modelValidated) })
   }
   if (workspaceOk) {
     const workspaceId = canonicalWorkspaceId(req.workspaceDir)

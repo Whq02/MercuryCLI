@@ -210,9 +210,11 @@ its first pick; nothing is downloaded.
 A download uses the Bank's Hugging Face downloader, which needs Python 3: it
 installs the `huggingface_hub` package from PyPI into Mercury's own folder
 `~/.local/share/mercury-host/hf` and runs its `hf download`, pinned to the
-repository revision and the one file. The download starts in
-`~/.local/share/mercury-host` with Python's isolated mode, so no file in your
-project folder is taken for one of Python's own modules. The repository is
+repository revision and the one file. The download uses the Python your
+project folder picks, as a version manager such as pyenv or asdf reads it
+there, and builds its environment from `~/.local/share/mercury-host` with that
+Python in its isolated mode, so no file in your project folder is taken for one
+of Python's own modules. The repository is
 public, so Mercury hands the download none of the Hugging Face sign-ins it
 stores, and runs it with Hugging Face's implicit token off, so a token in your
 shell or in `hf`'s own login is not sent either. Escape, or a download still running after 12 hours,

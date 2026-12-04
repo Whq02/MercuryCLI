@@ -4,7 +4,7 @@ import { join } from 'node:path'
 const root = join(import.meta.dir, '..', '..')
 const guide = readFileSync(join(root, 'docs/INSTALL-WINDOWS-FROM-SOURCE.md'), 'utf8')
 const build = readFileSync(join(root, 'build.ts'), 'utf8')
-const command = 'bun run scripts/vendor/build-desktop.ts'
+const command = 'bun run scripts/vendor/build-native.ts --pack desktop'
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
   if (!ok) failures++

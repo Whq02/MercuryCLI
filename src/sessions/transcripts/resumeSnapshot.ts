@@ -10,7 +10,7 @@ import { emptyFoldState, type TranscriptFoldState } from './fold.js'
 import { createTranscriptRows, transcriptRowOrder } from './rowGraph.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const SNAPSHOT_SCHEMA = 11
+export const SNAPSHOT_SCHEMA = 12
 const DIGEST_TAIL_BYTES = 4096
 export const SNAPSHOT_MIN_BYTES = 256 * 1024
 
@@ -85,6 +85,7 @@ function deserializeFold(raw: SerializedFold, order: string[]): TranscriptFoldSt
     advisorSwitches: restoreMap(raw, 'advisorSwitches', st.advisorSwitches),
     swarmSwitches: restoreMap(raw, 'swarmSwitches', st.swarmSwitches),
     sessionModels: restoreMap(raw, 'sessionModels', st.sessionModels),
+    sessionModelSignOuts: restoreMap(raw, 'sessionModelSignOuts', st.sessionModelSignOuts),
     worktreeStates: restoreMap(raw, 'worktreeStates', st.worktreeStates),
     fileHistorySnapshots: restoreMap(raw, 'fileHistorySnapshots', st.fileHistorySnapshots),
     attributionSnapshots: restoreMap(raw, 'attributionSnapshots', st.attributionSnapshots),

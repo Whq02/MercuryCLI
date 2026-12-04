@@ -71,7 +71,7 @@ if (blocking.length > 0 && !ALLOW_DEGRADED) {
   fail(`dist manifest is DEGRADED (${blocking.join(', ')}) — run the scripts/vendor/fetch-*.ts commands and rebuild, or pass --allow-degraded deliberately`)
 }
 if (degraded.includes('voice-input')) ok('the voice capture pack is absent from this build — the archive ships without voice input (degraded: voice-input, publishable)')
-if (degraded.includes('on-device-transcriber')) fail('the archive requires the on-device transcriber pack — build-whisper.ts must succeed for this target, then rebuild')
+if (degraded.includes('on-device-transcriber')) fail('the archive requires the on-device transcriber pack — build-native.ts --pack whisper must succeed for this target, then rebuild')
 if (degraded.includes('desktop-driver')) ok('the desktop driver pack is absent from this build — the archive ships without computer use (degraded: desktop-driver, publishable)')
 const rgDirs = existsSync(join(dist, 'vendor', 'ripgrep')) ? readdirSync(join(dist, 'vendor', 'ripgrep')) : []
 if (rgDirs.length === 0) fail('dist/vendor/ripgrep missing — the build must vendor the platform rg')
@@ -128,7 +128,7 @@ if (!ALLOW_DEGRADED) {
   if (!query.ok) fail(`the JSON query pack: ${query.findings.join('; ')} — run bun scripts/vendor/fetch-json-query.ts, then rebuild`)
   ok(`bundled jq-wasm ${query.version} at ${query.dir}, its bytes and licences matching the lock`)
   const bundled = checkBundledVendorPacks(pkgDir, TARGET)
-  if (!bundled.ok) fail(`the ${TARGET} archive is missing or has an invalid required pack: ${bundled.findings.join('; ')} — rebuild the named pack with build-whisper.ts, build-bash.ts, fetch-bash-win.ts or build-brush.ts --target ${TARGET}, then rebuild the payload`)
+  if (!bundled.ok) fail(`the ${TARGET} archive is missing or has an invalid required pack: ${bundled.findings.join('; ')} — rebuild the named pack with build-native.ts --pack whisper, build-bash.ts, fetch-bash-win.ts or build-brush.ts --target ${TARGET}, then rebuild the payload`)
   for (const pack of bundled.packs) ok(`bundled ${pack.name} ${pack.version} rides the archive at ${pack.dir}: ${pack.binary}, its record and its licence files, the binary's digest matching the record${pack.tree === true ? ', and every file of the folder matching the tree digest its record carries' : ''}`)
 }
 

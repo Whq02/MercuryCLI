@@ -1,0 +1,31 @@
+[workspace]
+resolver = "3"
+members = [
+  "voice",
+  "desktop",
+  "embed",
+  "whisper",
+  "crates/boundary",
+  "crates/boundary-macros",
+  "crates/napi",
+  "crates/vt-harness",
+]
+exclude = ["windows-launcher"]
+
+[workspace.package]
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+napi = { version = "3.14.2", default-features = false, features = ["napi6"] }
+napi-derive = "3.6.12"
+napi-build = "2"
+libc = "0.2"
+mercury_boundary = { path = "crates/boundary" }
+mercury_boundary_macros = { path = "crates/boundary-macros" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3
+strip = "symbols"

@@ -33,6 +33,7 @@ export type TranscriptFoldState = {
   advisorSwitches: Map<UUID, boolean>
   swarmSwitches: Map<UUID, boolean>
   sessionModels: Map<UUID, string>
+  sessionModelSignOuts: Map<UUID, number>
   worktreeStates: Map<UUID, PersistedWorktreeSession | null>
   fileHistorySnapshots: Map<UUID, FileHistorySnapshotEntry>
   attributionSnapshots: Map<UUID, AttributionSnapshotEntry>
@@ -63,6 +64,7 @@ export function emptyFoldState(): TranscriptFoldState {
     advisorSwitches: new Map(),
     swarmSwitches: new Map(),
     sessionModels: new Map(),
+    sessionModelSignOuts: new Map(),
     worktreeStates: new Map(),
     fileHistorySnapshots: new Map(),
     attributionSnapshots: new Map(),
@@ -167,7 +169,10 @@ const foldRow: RowFolder = {
     if (entry.sessionId) st.swarmSwitches.set(entry.sessionId, entry.on === true)
   },
   model: (st, entry) => {
-    if (entry.sessionId && typeof entry.model === 'string' && entry.model) st.sessionModels.set(entry.sessionId, entry.model)
+    if (!entry.sessionId || typeof entry.model !== 'string' || !entry.model) return
+    st.sessionModels.set(entry.sessionId, entry.model)
+    if (typeof entry.signOuts === 'number') st.sessionModelSignOuts.set(entry.sessionId, entry.signOuts)
+    else st.sessionModelSignOuts.delete(entry.sessionId)
   },
   'worktree-state': (st, entry) => {
     if (entry.sessionId) st.worktreeStates.set(entry.sessionId, entry.worktreeSession)
