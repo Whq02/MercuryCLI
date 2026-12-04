@@ -911,7 +911,10 @@ model's own base URL, omitting what a server kind does not support. A server
 of the local lane on this machine (`localhost`, a `127.x.x.x` address or
 `[::1]`) is reached directly, its chat and the TensorFold read-ahead included,
 when the proxy in `HTTPS_PROXY` / `HTTP_PROXY` is on another host; a proxy on
-this machine still carries the request, and a custom endpoint follows the
+this machine still carries the request, a redirect from such a server to
+another host goes by the proxy, as any request to that host does, and is
+retried as a hosted provider's would be, ending in one sentence that names the
+server and the address if it still fails, and a custom endpoint follows the
 proxy settings as a whole, on this machine or not. A local model's
 context window is never a number Mercury decides: a model's served window is
 read from the server before a request is judged against it (Ollama loads the
