@@ -4,7 +4,7 @@ import { configuredCompatEndpoints as settingsCompatEndpoints, type CompatEndpoi
 import { readStoredCompatApiKey, storedCompatKeyNames } from '../../sign-in/account-ledger/providerSecrets.js'
 import { configuredProviderKeyCommand, resolveProviderKeyCommand } from '../providerKeyCommand.js'
 import { COMPAT_MODEL_PREFIX } from '../idSpaces.js'
-import { keyHostById, keyHostDocuments, keyHosts, type KeyHost } from '../../hosts/keyHost.js'
+import { keyHostAlsoAt, keyHostById, keyHosts, type KeyHost } from '../../hosts/keyHost.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
@@ -18,47 +18,39 @@ function keyHostEnvKey(host: KeyHost, env: Record<string, string | undefined>): 
   return undefined
 }
 
-function builtInKeyHost(name: string, env: Record<string, string | undefined>): KeyHost | undefined {
-  const host = keyHostById(name)
-  if (host === undefined || host.addressIsYours) return host
-  try {
-    const own = settingsCompatEndpoints(env as NodeJS.ProcessEnv).find(endpoint => endpoint.name === name)
-    return own === undefined || keyHostDocuments(host, own.baseUrl) ? host : undefined
-  } catch (error) { passedOver(error); return undefined }
+function chosenHostAddress(host: KeyHost, own: CompatEndpoint | undefined): string | undefined {
+  if (own === undefined || host.addressIsYours) return undefined
+  const bare = own.label === own.name && own.models.length === 0 && own.headers === undefined && own.keyCommand === undefined && own.hostPodId === undefined && own.sessionAffinityHeader === undefined && own.dialect === undefined
+  return bare && keyHostAlsoAt(host, own.baseUrl) ? own.baseUrl : undefined
 }
 
-function keyHostEndpoint(host: KeyHost, own: CompatEndpoint | undefined, models: string[]): CompatEndpoint {
-  const headers = { ...host.headers, ...own?.headers }
-  const sessionAffinityHeader = own?.sessionAffinityHeader ?? host.sessionAffinityHeader
-  return {
-    ...own,
-    name: host.id,
-    named: true,
-    builtIn: true,
-    baseUrl: own?.baseUrl ?? host.baseUrl,
-    label: own !== undefined && own.label !== own.name ? own.label : host.label,
-    models: own !== undefined && own.models.length > 0 ? own.models : models,
-    dialect: own?.dialect ?? host.dialect,
-    ...(Object.keys(headers).length > 0 ? { headers } : {}),
-    ...(sessionAffinityHeader ? { sessionAffinityHeader } : {}),
-  }
+function builtInKeyHost(name: string, env: Record<string, string | undefined>): KeyHost | undefined {
+  const host = keyHostById(name)
+  if (host === undefined) return undefined
+  try {
+    const endpoints = settingsCompatEndpoints(env as NodeJS.ProcessEnv)
+    if (endpoints.some(endpoint => !endpoint.named)) return undefined
+    if (host.addressIsYours) return host
+    const own = endpoints.find(endpoint => endpoint.name === name)
+    return own === undefined || chosenHostAddress(host, own) !== undefined ? host : undefined
+  } catch (error) { passedOver(error); return undefined }
 }
 
 export function configuredCompatEndpoints(env: NodeJS.ProcessEnv = hostEnv()): CompatEndpoint[] {
   const configured = settingsCompatEndpoints(env)
-  const slot = configured.find(endpoint => !endpoint.named)
+  if (configured.some(endpoint => !endpoint.named)) return configured
   const stored = storedCompatKeyNames()
-  const keyed = (host: KeyHost): boolean => stored.includes(host.id) || keyHostEnvKey(host, env) !== undefined || Boolean(env[compatKeyEnvName(host.id)]?.trim())
-  const beside = (host: KeyHost): string[] => slot === undefined ? [] : host.models.map(model => model.id).filter(id => !slot.models.includes(`${host.id}/${id}`))
-  let hosted = false
-  const own = configured.map(endpoint => {
-    const host = endpoint.named ? keyHostById(endpoint.name) : undefined
-    if (host === undefined || host.addressIsYours || !keyHostDocuments(host, endpoint.baseUrl)) return endpoint
-    hosted = true
-    return keyHostEndpoint(host, endpoint, [])
-  })
-  const added = keyHosts().filter(host => !configured.some(endpoint => endpoint.name === host.id) && keyed(host) && (slot === undefined || beside(host).length > 0)).map(host => keyHostEndpoint(host, undefined, beside(host)))
-  return hosted || added.length > 0 ? [...own, ...added] : configured
+  const hosts: CompatEndpoint[] = []
+  const chosen = new Set<string>()
+  for (const host of keyHosts()) {
+    const own = configured.find(endpoint => endpoint.name === host.id)
+    const address = chosenHostAddress(host, own)
+    if (address !== undefined) chosen.add(host.id)
+    if (own !== undefined && address === undefined) continue
+    if (!stored.includes(host.id) && keyHostEnvKey(host, env) === undefined && !env[compatKeyEnvName(host.id)]?.trim()) continue
+    hosts.push({ name: host.id, named: true, builtIn: true, baseUrl: address ?? host.baseUrl, label: host.label, models: [], dialect: host.dialect, ...(host.headers ? { headers: { ...host.headers } } : {}), ...(host.sessionAffinityHeader ? { sessionAffinityHeader: host.sessionAffinityHeader } : {}) })
+  }
+  return hosts.length === 0 && chosen.size === 0 ? configured : [...configured.filter(endpoint => !chosen.has(endpoint.name)), ...hosts]
 }
 
 export function resolveCompatSlotConfig(env: NodeJS.ProcessEnv = hostEnv(), name = 'default'): { baseUrl: string; label: string; models: string[] } | undefined {
@@ -71,14 +63,13 @@ export function compatModelEndpoint(model: string, env: NodeJS.ProcessEnv = host
   if (!raw.toLowerCase().startsWith(COMPAT_MODEL_PREFIX)) return undefined
   const inner = raw.slice(COMPAT_MODEL_PREFIX.length)
   const endpoints = known ?? configuredCompatEndpoints(env)
-  const slot = endpoints.find(entry => !entry.named)
   const slash = inner.indexOf('/')
-  if (slash >= 1 && slash < inner.length - 1 && !slot?.models.includes(inner)) {
+  if (slash >= 1 && slash < inner.length - 1) {
     const name = inner.slice(0, slash)
-    const wireId = inner.slice(slash + 1)
     const endpoint = COMPAT_ENDPOINT_NAME.test(name) ? endpoints.find(entry => entry.named && entry.name === name) : undefined
-    if (endpoint && (slot === undefined || endpoint.models.includes(wireId))) return { endpoint, wireId }
+    if (endpoint) return { endpoint, wireId: inner.slice(slash + 1) }
   }
+  const slot = endpoints.find(entry => !entry.named)
   return slot && inner ? { endpoint: slot, wireId: inner } : undefined
 }
 
@@ -174,7 +165,12 @@ export function compatSlotModelIds(env: NodeJS.ProcessEnv = hostEnv()): string[]
 
 export function compatModelRefusal(model: string): string | undefined {
   const resolved = compatModelEndpoint(model)
-  if (!resolved) return `Model '${model}' has no configured endpoint in compatProvider; mercury://models lists the available endpoint models.`
+  if (!resolved) {
+    const inner = model.trim().toLowerCase().startsWith(COMPAT_MODEL_PREFIX) ? model.trim().slice(COMPAT_MODEL_PREFIX.length) : ''
+    const host = keyHostById(inner.slice(0, Math.max(0, inner.indexOf('/'))))
+    if (host) return `Model '${model}' needs a key for ${host.label}: /logins compat/${host.id} stores one, or export ${host.keyEnv[0]}.`
+    return `Model '${model}' has no configured endpoint in compatProvider; mercury://models lists the available endpoint models.`
+  }
   const { boxEndpointNotice } = require('../../hosting/boxService.js') as typeof import('../../hosting/boxService.js')
   const boxNotice = boxEndpointNotice(resolved.endpoint.name, resolved.endpoint.baseUrl)
   if (boxNotice) return boxNotice

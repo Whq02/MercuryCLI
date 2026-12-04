@@ -16,7 +16,7 @@ const { keyHosts, keyHostEnvNames } = await import(`${root}/src/models/hosts/key
 const all: Record<string, { id: string }> = await import(`${root}/src/models/hosts/all.ts`)
 const { PROVIDER_CREDENTIAL_ENV_VARS, CHILD_WITHHELD_CREDENTIAL_ENV_VARS } = await import(`${root}/src/models/sign-in/credentials/credentialEnvSpellings.ts`)
 const { isRankedWireEffort } = await import(`${root}/src/models/facts/pins/gptPins.ts`)
-const { configuredCompatEndpoints, compatModelEndpoint, resolveCompatApiKey, isCompatEndpointCredentialed } = await import(`${root}/src/models/roads/openaicompat/compatAccounts.ts`)
+const { configuredCompatEndpoints, compatModelEndpoint, compatModelRefusal, resolveCompatApiKey, isCompatEndpointCredentialed } = await import(`${root}/src/models/roads/openaicompat/compatAccounts.ts`)
 const { refreshCompatCatalogues, compatEndpointModelIds, compatContextWindowFor, namedCompatModelOptions } = await import(`${root}/src/models/roads/openaicompat/compatCatalogue.ts`)
 const { resetSettingsCache } = await import(`${root}/src/platform/settings/settingsCache.ts`)
 
@@ -47,6 +47,7 @@ const generalCredentials = new Set(['WANDB_API_KEY', 'SCW_SECRET_KEY', 'HF_TOKEN
 const headerName = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
 const credentialWord = /auth|key|token|secret|cookie/i
 const reservedHeader = /^(authorization|host|content-length|transfer-encoding|connection|content-type|accept)$/i
+const credentialHeader = /^(x-)?api-key$|auth|token|secret|cookie/i
 const routeEnd = /\/(chat\/completions|responses|models)$/
 const today = new Date().toISOString().slice(0, 10)
 const faulty = new Set<string>()
@@ -71,7 +72,7 @@ for (const host of hosts) {
     httpsUrl(host.keyPage) || (() => { try { return new URL(host.keyPage).protocol === 'https:' } catch { return false } })() ? '' : `keyPage '${host.keyPage}' must be an https address`,
     host.keyPrefix === undefined || (host.keyPrefix.length > 0 && host.keyPrefix === host.keyPrefix.trim()) ? '' : 'keyPrefix must be the documented start of a key, or be left out',
     fixed.every(name => headerName.test(name) && !credentialWord.test(name)) ? '' : `headers holds a name that is not a header name or that carries a credential (${fixed.filter(name => !headerName.test(name) || credentialWord.test(name)).join(', ')}); the key rides Authorization and a file holds no secret`,
-    affinity === undefined || (headerName.test(affinity) && !reservedHeader.test(affinity) && !fixed.some(name => name.toLowerCase() === affinity.toLowerCase())) ? '' : `sessionAffinityHeader '${String(affinity)}' must be a header name the transport does not own and headers does not also set`,
+    affinity === undefined || (headerName.test(affinity) && !reservedHeader.test(affinity) && !credentialHeader.test(affinity) && !fixed.some(name => name.toLowerCase() === affinity.toLowerCase())) ? '' : `sessionAffinityHeader '${String(affinity)}' must be a header name that carries no credential, that the transport does not own and that headers does not also set`,
     host.models.length >= (host.liveList && (host.addressIsYours === true || host.note !== undefined) ? 0 : 1) && host.models.length <= 6 ? '' : `models holds ${host.models.length}; one to six are wanted (none only with liveList true, for a gateway the user runs or with a note that says what the user makes first)`,
     new Set(host.models.map(model => model.id)).size === host.models.length && host.models.every(model => model.id.length > 0 && model.id === model.id.trim() && !/\s/.test(model.id)) ? '' : 'model ids must be unique, non-empty and free of spaces',
     host.models.every(model => (model.contextWindow === undefined || (Number.isInteger(model.contextWindow) && model.contextWindow > 0)) && (model.maxOutputTokens === undefined || (Number.isInteger(model.maxOutputTokens) && model.maxOutputTokens > 0))) ? '' : 'contextWindow and maxOutputTokens must be positive whole numbers of tokens',
@@ -124,6 +125,8 @@ try {
     const decoys = (host.skip ?? []).length > 0 ? ['walker-text-embedding-probe', 'walker-whisper-probe', 'walker-rerank-probe'].filter(id => (host.skip ?? []).some((source: string) => new RegExp(source, 'i').test(id))) : []
     listed = [...host.models.map(model => ({ id: model.id, object: 'model' })), { id: 'walker/live-only', object: 'model', context_length: 4096 }, ...decoys.map(id => ({ id, object: 'model' }))]
     check(`${host.id}: off with no key`, !configuredCompatEndpoints().some((endpoint: { name: string }) => endpoint.name === host.id), `a host must not stand in the endpoint list before a key is present (${envName} is set in this environment, or a key is stored in the scratch home)`)
+    const keyless: string = compatModelRefusal(`compat/${host.id}/${first.id}`) ?? ''
+    check(`${host.id}: with no key its model is refused with the host named and where the key goes`, keyless.includes(host.label) && keyless.includes(`/logins compat/${host.id}`) && keyless.includes(envName), `it said "${keyless}"; compatModelRefusal in src/models/roads/openaicompat/compatAccounts.ts names the host a model needs a key for`)
     process.env[envName] = key
     try {
       const endpoint = configuredCompatEndpoints().find((entry: { name: string }) => entry.name === host.id)
@@ -171,53 +174,66 @@ try {
     }
   }
 
-  console.log('\n4 · a settings endpoint that takes a host\'s name: the host at an address its file names, the user\'s own endpoint anywhere else')
+  console.log('\n4 · a settings block that takes a host\'s name is the user\'s own endpoint, as in 1.1.3, save the address choice the host\'s card writes')
   const elsewhere = 'https://elsewhere.invalid/v1'
+  const named = (id: string): { baseUrl: string; builtIn?: true; label: string; models: string[]; dialect?: string } | undefined => configuredCompatEndpoints().find((entry: { name: string }) => entry.name === id)
+  const where = 'configuredCompatEndpoints and builtInKeyHost in src/models/roads/openaicompat/compatAccounts.ts'
   for (const host of walked) {
     const envName = host.keyEnv[0]!
+    const gateway = host.addressIsYours === true
     process.env[envName] = `walker-key-${host.id}`
     try {
-      for (const address of [host.baseUrl, ...(host.otherAddresses ?? [])]) {
+      settle({ [host.id]: { baseUrl: host.baseUrl, models: ['walker-own-model'], headers: { 'x-walker-own': 'yes' } } })
+      const written = named(host.id)
+      const fromEnv = (): boolean => resolveCompatApiKey(process.env, host.id)?.envName === envName
+      check(`${host.id}: a block a user wrote at the host's own address stays his endpoint: his name, his models, the chat dialect, and no key from ${envName}${gateway ? ' unless it is his gateway' : ''}`, written !== undefined && written.builtIn !== true && written.label === host.id && JSON.stringify(written.models) === '["walker-own-model"]' && written.dialect === undefined && fromEnv() === gateway, `${where} must leave a settings endpoint as 1.1.3 built it`)
+      delete process.env[envName]
+      check(`${host.id}: that endpoint still runs with no key, as in 1.1.3`, written !== undefined && isCompatEndpointCredentialed(written), `${where}: only a built-in host needs a key`)
+      process.env[envName] = `walker-key-${host.id}`
+      settle({ [host.id]: { baseUrl: host.baseUrl } })
+      check(`${host.id}: a block that holds only the host's own address is the user's endpoint too`, named(host.id)?.builtIn !== true && fromEnv() === gateway)
+      for (const address of host.otherAddresses ?? []) {
         settle({ [host.id]: { baseUrl: address } })
-        const endpoint = configuredCompatEndpoints().find((entry: { name: string }) => entry.name === host.id)
-        check(`${host.id}: at ${address} it is still the host, its key read from ${envName}`, endpoint?.baseUrl === address && (host.addressIsYours === true || (endpoint.builtIn === true && endpoint.label === host.label)) && resolveCompatApiKey(process.env, host.id)?.envName === envName, 'configuredCompatEndpoints and builtInKeyHost in src/models/roads/openaicompat/compatAccounts.ts keep a host at every address keyHostDocuments names')
+        const chosen = named(host.id)
+        check(`${host.id}: a block that holds only ${address} is the host at that address, its key read from ${envName}`, chosen?.baseUrl === address && chosen.builtIn === true && chosen.label === host.label && chosen.dialect === host.dialect && fromEnv(), `${where} read the address choice through keyHostAlsoAt`)
+        for (const [what, beside] of Object.entries({ models: { models: ['walker-own-model'] }, label: { label: 'Mine' }, headers: { headers: { 'x-walker-own': 'yes' } }, keyCommand: { keyCommand: 'true' }, hostPodId: { hostPodId: 'walker' }, sessionAffinityHeader: { sessionAffinityHeader: 'x-walker-session' }, dialect: { dialect: 'chat-completions' } })) {
+          settle({ [host.id]: { baseUrl: address, ...beside } })
+          check(`${host.id}: ${address} with ${what} beside it in the block is the user's own endpoint`, named(host.id)?.builtIn !== true && fromEnv() === gateway, `chosenHostAddress in src/models/roads/openaicompat/compatAccounts.ts takes a block for the address choice only when it holds nothing but baseUrl`)
+        }
+        delete process.env[envName]
+        settle({ [host.id]: { baseUrl: address } })
+        const unkeyed: string = compatModelRefusal(`compat/${host.id}/walker-model`) ?? ''
+        check(`${host.id}: the address choice with no key is not offered, and its model is refused with the host named`, named(host.id) === undefined && unkeyed.includes(host.label) && unkeyed.includes(`/logins compat/${host.id}`), `it said "${unkeyed}"`)
+        process.env[envName] = `walker-key-${host.id}`
       }
       settle({ [host.id]: { baseUrl: elsewhere } })
-      const own = configuredCompatEndpoints().find((entry: { name: string }) => entry.name === host.id)
-      const fromEnv = resolveCompatApiKey(process.env, host.id)?.envName === envName
-      check(host.addressIsYours === true ? `${host.id}: at the user's own address the key is still read from ${envName}` : `${host.id}: at an address its file does not name it is the user's endpoint, and ${envName} is not sent there`, own?.baseUrl === elsewhere && own.builtIn !== true && fromEnv === (host.addressIsYours === true), 'a key from a host\'s environment names goes only to an address the host\'s file names, or to a gateway the user runs')
+      const own = named(host.id)
+      check(gateway ? `${host.id}: at the user's own address the key is still read from ${envName}` : `${host.id}: at an address its file does not name it is the user's endpoint, and ${envName} is not sent there`, own?.baseUrl === elsewhere && own.builtIn !== true && fromEnv() === gateway, 'a key from a host\'s environment names goes only to the host, or to a gateway the user runs')
     } finally {
       settle()
       delete process.env[envName]
     }
   }
 
-  console.log('\n5 · the one unnamed endpoint of 1.1.3 keeps its strings')
-  const seeded = walked.find(host => host.models.length > 0)
-  const bare = walked.find(host => host.models.length === 0)
-  if (seeded !== undefined) {
-    const seed = seeded.models[0]!.id
-    const slotBase = 'http://127.0.0.1:9/v1'
-    const target = (model: string): string => { const resolved = compatModelEndpoint(model); return resolved ? `${resolved.endpoint.baseUrl} ${resolved.wireId}` : 'nowhere' }
-    process.env.MERCURY_COMPAT_BASE_URL = slotBase
-    process.env[seeded.keyEnv[0]!] = 'walker-key'
-    if (bare !== undefined) process.env[bare.keyEnv[0]!] = 'walker-key'
-    try {
-      process.env.MERCURY_COMPAT_MODELS = `${seeded.id}/local-model,${seeded.id}/${seed}`
-      check(`with ${seeded.keyEnv[0]} set, compat/${seeded.id}/local-model is still the unnamed endpoint's model ${seeded.id}/local-model`, target(`compat/${seeded.id}/local-model`) === `${slotBase} ${seeded.id}/local-model`, `it went to ${target(`compat/${seeded.id}/local-model`)}; compatModelEndpoint in src/models/roads/openaicompat/compatAccounts.ts must give the unnamed endpoint every string its own list holds`)
-      check(`a string the unnamed endpoint lists stays its own even where the host's file names the same model`, target(`compat/${seeded.id}/${seed}`) === `${slotBase} ${seeded.id}/${seed}` && !(configuredCompatEndpoints().find((entry: { name: string }) => entry.name === seeded.id)?.models ?? []).includes(seed), `it went to ${target(`compat/${seeded.id}/${seed}`)}`)
-      delete process.env.MERCURY_COMPAT_MODELS
-      const beside = configuredCompatEndpoints().find((entry: { name: string }) => entry.name === seeded.id)
-      check(`beside an unnamed endpoint the host offers the models its file names and no others`, JSON.stringify(beside?.models) === JSON.stringify(seeded.models.map(model => model.id)), `it offers ${JSON.stringify(beside?.models)}`)
-      check(`compat/${seeded.id}/${seed} goes to the host`, target(`compat/${seeded.id}/${seed}`) === `${seeded.baseUrl} ${seed}`, `it went to ${target(`compat/${seeded.id}/${seed}`)}`)
-      check(`every other compat/${seeded.id}/… string stays the unnamed endpoint's, as in 1.1.3`, target(`compat/${seeded.id}/walker-unlisted`) === `${slotBase} ${seeded.id}/walker-unlisted`, `it went to ${target(`compat/${seeded.id}/walker-unlisted`)}`)
-      if (bare !== undefined) check(`${bare.id}, whose file names no model, is not offered beside an unnamed endpoint`, !configuredCompatEndpoints().some((entry: { name: string }) => entry.name === bare.id) && target(`compat/${bare.id}/walker-unlisted`) === `${slotBase} ${bare.id}/walker-unlisted`)
-    } finally {
-      delete process.env.MERCURY_COMPAT_BASE_URL
-      delete process.env.MERCURY_COMPAT_MODELS
-      delete process.env[seeded.keyEnv[0]!]
-      if (bare !== undefined) delete process.env[bare.keyEnv[0]!]
+  console.log('\n5 · beside the one unnamed endpoint of 1.1.3 no built-in host is offered, and every string stays that endpoint\'s')
+  const slotBase = 'http://127.0.0.1:9/v1'
+  const target = (model: string): string => { const resolved = compatModelEndpoint(model); return resolved ? `${resolved.endpoint.baseUrl} ${resolved.wireId}` : 'nowhere' }
+  process.env.MERCURY_COMPAT_BASE_URL = slotBase
+  for (const host of walked) process.env[host.keyEnv[0]!] = `walker-key-${host.id}`
+  try {
+    for (const listedBySlot of [false, true]) {
+      if (listedBySlot) process.env.MERCURY_COMPAT_MODELS = 'walker-listed-model'
+      const standing: { name: string; named: boolean }[] = configuredCompatEndpoints()
+      check(`with every host's key set and an unnamed endpoint that lists ${listedBySlot ? 'one model' : 'no models'}, the unnamed endpoint stands alone`, standing.length === 1 && standing[0]!.named === false, `the endpoints were ${standing.map(entry => entry.name).join(', ')}; configuredCompatEndpoints in src/models/roads/openaicompat/compatAccounts.ts adds no built-in host beside an unnamed endpoint`)
+      const moved = walked.flatMap(host => [...host.models.map(model => model.id), 'walker-unlisted'].map(id => `compat/${host.id}/${id}`)).filter(model => target(model) !== `${slotBase} ${model.slice('compat/'.length)}`)
+      check(`every compat/<host>/<model> string, a host's file models among them, is still that endpoint's model`, moved.length === 0, `${moved.length} went elsewhere, the first ${moved[0]} to ${moved[0] === undefined ? '' : target(moved[0])}`)
+      const read = walked.filter(host => resolveCompatApiKey(process.env, host.id) !== undefined).map(host => host.id)
+      check('no host\'s key is read there, a gateway\'s included', read.length === 0, `a key was read for ${read.join(', ')}; builtInKeyHost in src/models/roads/openaicompat/compatAccounts.ts answers no host beside an unnamed endpoint`)
     }
+  } finally {
+    delete process.env.MERCURY_COMPAT_BASE_URL
+    delete process.env.MERCURY_COMPAT_MODELS
+    for (const host of walked) delete process.env[host.keyEnv[0]!]
   }
 } finally {
   globalThis.fetch = fetchBefore
