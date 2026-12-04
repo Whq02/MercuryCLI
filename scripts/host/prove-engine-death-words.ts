@@ -91,22 +91,26 @@ try {
       return runner.run(command, args)
     },
   })
-  const engineScript = join(remoteDir, 'engine.sh')
-  writeFileSync(engineScript, 'sleep 60\n')
-  const engine = spawn('bash', [engineScript], { stdio: 'ignore' })
-  try {
-    writeFileSync(join(remoteDir, 'engine.pid'), engine.pid + '\n')
-    writeFileSync(join(remoteDir, 'engine.log'), loadingGptOss.join('\n') + '\n')
-    const seen: string[] = []
-    let polls = 0
-    const before = commands.length
-    await waitHostEngine({ host: '127.0.0.1' }, vllm, liveRunner(() => { polls++; if (polls === 3) writeFileSync(join(remoteDir, 'engine.log'), served.join('\n') + '\n'); return polls >= 4 }), new AbortController().signal, 10, 8000, text => seen.push(text))
-    const polled = commands.slice(before).filter(command => command.startsWith('tail -n 8 '))
-    assert.ok(polled.length >= 4, 'the wait kept polling a living engine through the allocator warnings: ' + polled.length)
-    assert.ok(!seen.join('\n').includes('MERCURY_ENGINE_CAUSE') && !seen.join('\n').includes('MERCURY_ENGINE_EXITED'), 'no cause and no exit were read from a living engine that only warned: ' + seen.join('\n'))
-    console.log('PASS the driver’s run: the allocator’s OOM warnings on a living engine are not a death; the wait goes on until the engine answers')
-  } finally { engine.kill() }
-  await new Promise(resolve => engine.once('exit', resolve))
+  if (process.platform === 'win32') {
+    console.log('not read on Windows: the driver’s run on a living engine; its poll reads a Windows pid with POSIX kill -0 and ps -o')
+  } else {
+    const engineScript = join(remoteDir, 'engine.sh')
+    writeFileSync(engineScript, 'sleep 60\n')
+    const engine = spawn('bash', [engineScript], { stdio: 'ignore' })
+    try {
+      writeFileSync(join(remoteDir, 'engine.pid'), engine.pid + '\n')
+      writeFileSync(join(remoteDir, 'engine.log'), loadingGptOss.join('\n') + '\n')
+      const seen: string[] = []
+      let polls = 0
+      const before = commands.length
+      await waitHostEngine({ host: '127.0.0.1' }, vllm, liveRunner(() => { polls++; if (polls === 3) writeFileSync(join(remoteDir, 'engine.log'), served.join('\n') + '\n'); return polls >= 4 }), new AbortController().signal, 10, 8000, text => seen.push(text))
+      const polled = commands.slice(before).filter(command => command.startsWith('tail -n 8 '))
+      assert.ok(polled.length >= 4, 'the wait kept polling a living engine through the allocator warnings: ' + polled.length)
+      assert.ok(!seen.join('\n').includes('MERCURY_ENGINE_CAUSE') && !seen.join('\n').includes('MERCURY_ENGINE_EXITED'), 'no cause and no exit were read from a living engine that only warned: ' + seen.join('\n'))
+      console.log('PASS the driver’s run: the allocator’s OOM warnings on a living engine are not a death; the wait goes on until the engine answers')
+    } finally { engine.kill() }
+    await new Promise(resolve => engine.once('exit', resolve))
+  }
 
   writeFileSync(join(remoteDir, 'engine.pid'), '2147483646\n')
   const warnedThenDied = await death([...loadingGptOss, 'torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.75 GiB. GPU 0 has a total capacity of 79.19 GiB of which 1.23 GiB is free.', 'ERROR 10-25 09:12:40 [core.py:812] EngineCore failed to start.'])

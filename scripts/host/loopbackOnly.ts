@@ -2,7 +2,7 @@ import { isIP } from 'node:net'
 
 const sent = globalThis.fetch
 const asked: string[] = []
-const member = (process.argv[1] ?? 'this process').replace(/^.*[\\/]scripts[\\/]/, 'scripts/')
+const member = (process.argv[1] ?? 'this process').replace(/^.*[\\/]scripts[\\/]/, 'scripts/').replaceAll('\\', '/')
 
 function endsRed(): void {
   const exit = process.exit.bind(process)
