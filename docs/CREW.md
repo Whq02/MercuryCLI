@@ -198,7 +198,9 @@ again. When the fold does not land, nothing moves on the target branch, the
 session stays in the worktree, and the result's verdict says why and what to do
 next. The session's abort signal stops that fold anywhere before it publishes,
 a fold waiting its turn included: it is set aside with nothing moved and says
-the session stopped it. A fold whose publish has begun finishes.
+the session stopped it, unless the fold ahead of it has already taken it into
+its landing; then it lands with that fold and says so. A fold whose publish has
+begun finishes.
 
 The queue lives under the repository's `.git` common directory at
 `mercury-fold/queue.sqlite` and runs folds one at a time away from your working
@@ -472,8 +474,10 @@ saying so, and a second refusal ends the turn as it would have. A crewmate
 that hits a usage limit pauses instead of being marked failed: its row reads paused with the
 reset time the provider stated, and it starts again by itself at that time,
 or as soon as you log in on another account, with the same model. If the
-provider refuses it again with a new usage window, it pauses again until that
-reset; if it is refused again on a short wait, its row says it retried once
+provider refuses it again for the rest of a usage window it states is spent
+(Anthropic, a ChatGPT subscription and Z.AI state one), or for longer than the
+recovery budget (`patience.recoveryBudgetMinutes`), it pauses again until that
+reset, however near; if it asks only a short wait, its row says it retried once
 and a message resumes it.
 
 

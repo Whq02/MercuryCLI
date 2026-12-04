@@ -2,7 +2,9 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
-import { type CaptureStreamErrors, loadVoiceAddon, resolveVoicePackDir, voiceCheckoutRoot } from '../voice-pack/voicePack.js'
+import type { voice } from '../../platform/native/bindings.js'
+import { loadNativePack, NATIVE_PACK_DIR_FLAG, resolveNativePack } from '../../platform/native/loader.js'
+import { nativeCheckoutRoot } from '../../platform/native/pack.js'
 import { encodeWav, pcmDurationMs, pcmIsSilent, pcmSamples, readWav, VOICE_SAMPLE_RATE } from './wav.js'
 import { withDeadline } from '../../platform/async/deadline.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -33,7 +35,7 @@ function recorderInstallHint(platform: string = process.platform): string {
 const NO_BACKEND_RECEIPT_RELEASE =
   'no microphone backend — this install carries no voice pack; put ffmpeg or sox on PATH'
 
-export function noBackendReceipt(checkoutRoot: string | null = voiceCheckoutRoot(), platform: string = process.platform): string {
+export function noBackendReceipt(checkoutRoot: string | null = nativeCheckoutRoot(), platform: string = process.platform): string {
   return checkoutRoot !== null ? NO_BACKEND_RECEIPT : `${NO_BACKEND_RECEIPT_RELEASE} (${recorderInstallHint(platform)})`
 }
 
@@ -75,9 +77,9 @@ function fixtureResolution(): CaptureBackendResolution {
 }
 
 function vendoredResolution(): CaptureBackendResolution {
-  const pack = resolveVoicePackDir()
+  const pack = resolveNativePack('voice')
   if (pack.state === 'ok') {
-    return { state: 'ok', kind: 'vendored', detail: `vendored pack ${pack.manifest.version} ${pack.manifest.platform} (${pack.source === 'workspace' ? 'the checkout' : pack.source === 'override' ? 'MERCURY_VOICE_PACK_DIR' : 'beside the bundle'})`, pinned: false }
+    return { state: 'ok', kind: 'vendored', detail: `vendored pack ${pack.record.version} ${pack.manifest.platform} (${pack.source === 'workspace' ? 'the checkout' : pack.source === 'override' ? NATIVE_PACK_DIR_FLAG : 'beside the bundle'})`, pinned: false }
   }
   return { state: 'none', note: pack.note, tried: ['vendored'] }
 }
@@ -131,6 +133,9 @@ interface CaptureResult {
   streamErrors: CaptureStreamErrors
 }
 
+type AbsentAsNull<T> = { [K in keyof T]-?: undefined extends T[K] ? Exclude<T[K], undefined> | null : T[K] }
+export type CaptureStreamErrors = AbsentAsNull<voice.CaptureErrors>
+
 const NO_STREAM_ERRORS: CaptureStreamErrors = { transient: 0, lastTransient: null, fatal: null }
 
 export interface CaptureHandle {
@@ -168,7 +173,7 @@ export function microphonePermissionHint(platform: string = process.platform): s
 
 
 function startVendored(): RawCapture {
-  const load = loadVoiceAddon()
+  const load = loadNativePack('voice')
   if (load.state === 'unavailable') throw new CaptureError('vendored', load.note)
   let handle: number
   try {

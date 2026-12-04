@@ -569,6 +569,7 @@ function listingFactsOf(listing: SessionListing): ResumeFacts {
     advisor: listing.advisor,
     swarm: listing.swarm,
     model: listing.model,
+    modelSignOuts: listing.modelSignOuts,
     worktreeSession: listing.worktreeSession,
     prNumber: listing.prNumber,
     prUrl: listing.prUrl,

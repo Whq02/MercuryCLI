@@ -16,7 +16,7 @@ const model = fileURLToPath(new URL('../../vendor/whisper-models/ggml-base.en-q5
 process.env.MERCURY_WHISPER_MODEL = model
 const fetchBefore = globalThis.fetch
 globalThis.fetch = (() => { throw new Error('The local-media proof must not fetch the network.') }) as typeof fetch
-const { loadWhisperAddon } = await import('../../src/integrations/voice/whisperPack.ts')
+const { loadNativePack } = await import('../../src/platform/native/loader.ts')
 const { extractMediaTranscript, mediaFileFormat } = await import('../../src/integrations/voice/fileTranscript.ts')
 const { transcribeWav, unloadLocalModels } = await import('../../src/integrations/voice/transcribe.ts')
 const { readWav } = await import('../../src/integrations/voice/wav.ts')
@@ -24,7 +24,7 @@ const { ReadTool } = await import('../../src/tools/read/ReadTool.ts')
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 const { createFileStateCacheWithSizeLimit } = await import('../../src/platform/files/fileStateCache.ts')
 try {
-  const load = loadWhisperAddon()
+  const load = loadNativePack('whisper')
   if (!existsSync(source) || !existsSync(model) || load.state !== 'ok') {
     console.log(`SKIP real Whisper media: ${!existsSync(source) ? 'speech fixture absent' : !existsSync(model) ? 'offline base.en-q5_1 model absent' : load.state === 'unavailable' ? load.note : 'driver absent'}`)
   } else {

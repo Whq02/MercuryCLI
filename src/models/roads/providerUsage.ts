@@ -107,6 +107,7 @@ import { zenUsageView } from './provider-usage/zen.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hasResolvableApiKey } from '../usage/billing.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
+import { getModelChoice } from '../../boot/process-state/processState.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 export { zenGoWindowViews } from './provider-usage/zen.js'
 
@@ -293,6 +294,32 @@ export function choiceSignOuts(modelId: string): number | undefined {
 export function withdrawnChoiceFamily(modelId: string, signOutsAtChoice: number | undefined): string | undefined {
   const family = declaredRouteOf(modelId)
   return family !== null && signedOutSinceChoice(family, signOutsAtChoice ?? 0, hostEnv()) ? family : undefined
+}
+
+export function carriedSignOuts(modelId: string, signOuts: number | undefined): number | undefined {
+  const family = declaredRouteOf(modelId)
+  return family !== null && familyHasSharedVariable(family) ? signOuts ?? 0 : undefined
+}
+
+export function withdrawnRequestFamily(modelId: string): string | undefined {
+  const family = declaredRouteOf(modelId)
+  if (family === null || !familyHasSharedVariable(family)) return undefined
+  const choice = getModelChoice()
+  const signOuts = choice !== undefined && declaredRouteOf(choice.model) === family ? choice.signOuts : defaultPickCount(family)
+  return signedOutSinceChoice(family, signOuts ?? 0, hostEnv()) ? family : undefined
+}
+
+function sharedVariableSet(family: string): string {
+  const env = hostEnv()
+  return (PROVIDER_CREDENTIAL_ENV_VARS as Record<string, readonly string[]>)[family]?.find(name => SHARED_CREDENTIAL_ENV_VARS.includes(name) && Boolean(env[name]?.trim())) ?? 'its key variable'
+}
+
+export function withdrawnChoiceWords(family: string, chosen: string): string {
+  return `${providerDisplayName(family)} was signed out after ${chosen} was chosen, and ${sharedVariableSet(family)} is set, not a sign-in`
+}
+
+export function passedOverDefaultWords(family: string): string {
+  return `${sharedVariableSet(family)} is set, not a sign-in, and no pick of ${providerDisplayName(family)} is recorded since it was signed out`
 }
 
 export function savedDefaultWithdrawn(setting: string): boolean {

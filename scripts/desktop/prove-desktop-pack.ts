@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 
@@ -12,9 +12,17 @@ process.env.MERCURY_DAEMON_DIR = join(SCRATCH, 'daemon')
 process.env.NODE_ENV = 'test'
 process.env.BROWSER = '/usr/bin/true'
 const LIVE = (process.env.MERCURY_SUITE_DESKTOP_LIVE ?? '').trim()
-for (const key of ['MERCURY_DESKTOP_PACK_DIR', 'MERCURY_DESKTOP_DRIVER', 'MERCURY_COMPUTER_USE', 'MERCURY_HOME']) delete process.env[key]
+for (const key of ['MERCURY_NATIVE_PACK_DIR', 'MERCURY_DESKTOP_DRIVER', 'MERCURY_COMPUTER_USE', 'MERCURY_HOME']) delete process.env[key]
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.chdir(ROOT)
+const { removeScratch } = await import('../lib/removeScratch.ts')
+const removeOwnScratch = (): void => {
+  try {
+    removeScratch(SCRATCH)
+  } catch (error) {
+    console.log(`  [WARN] ${SCRATCH} could not be removed and is left for the system: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
 
 let failures = 0
 const check = (label: string, cond: boolean, detail = ''): void => {
@@ -22,25 +30,26 @@ const check = (label: string, cond: boolean, detail = ''): void => {
   if (!cond) failures++
 }
 const BUILD_HINT = 'fix scripts/vendor/build-native.ts, or run bun run scripts/vendor/build-native.ts --pack desktop and read its output'
-const PACK_HINT = 'fix src/integrations/desktop/pack.ts or rebuild the pack with scripts/vendor/build-native.ts --pack desktop'
-const SOURCE_HINT = 'fix the Rust sources under native/desktop/src (export list: DESKTOP_ADDON_EXPORTS in src/integrations/desktop/pack.ts)'
+const PACK_HINT = 'fix src/platform/native/loader.ts or src/platform/native/pack.ts, or rebuild the pack with scripts/vendor/build-native.ts --pack desktop'
+const SOURCE_HINT = 'fix the Rust sources under native/desktop/src (its export list is generated into src/platform/native/exports.ts)'
 const DRIVER_HINT = 'fix src/integrations/desktop/nativeDriver.ts or the addon under native/desktop/src'
 const HEALTH_HINT = 'fix describeDesktopDriver in src/integrations/desktop/nativeDriver.ts or the iface-computer-use row in src/platform/health/sections/interface.ts'
 const warn = (line: string): void => console.log(`  [WARN] ${line}`)
 const finish = (note: string): never => {
-  rmSync(SCRATCH, { recursive: true, force: true })
+  removeOwnScratch()
   console.log(failures > 0 ? `\nprove-desktop-pack: RED (${failures})` : `\nprove-desktop-pack: green${note ? ` (${note})` : ''}`)
   process.exit(failures > 0 ? 1 : 0)
 }
 
-const pack = await import('../../src/integrations/desktop/pack.js')
+const pack = await import('../../src/platform/native/pack.js')
+const nativeLoader = await import('../../src/platform/native/loader.js')
+const { NATIVE_EXPORTS } = await import('../../src/platform/native/exports.js')
 const native = await import('../../src/integrations/desktop/nativeDriver.js')
 const driverContract = await import('../../src/integrations/desktop/driver.js')
-const { voicePackPlatform } = await import('../../src/integrations/voice-pack/voicePack.js')
 
-const PLATFORM = voicePackPlatform()
-const PACK_DIR = pack.desktopPackDirFor(ROOT, PLATFORM)
-const NATIVE_DIR = join(ROOT, ...pack.DESKTOP_NATIVE_PATH.split('/'))
+const PLATFORM = pack.nativePlatform()
+const PACK_DIR = pack.nativePackDirFor(ROOT, PLATFORM)
+const NATIVE_DIR = join(ROOT, pack.NATIVE_WORKSPACE_PATH, 'desktop')
 const BUN = process.execPath
 const SESSION_KINDS = ['desktop', 'no-display', 'wayland', 'locked', 'service', 'unknown']
 const GRANTS = ['granted', 'denied', 'not-required', 'unknown']
@@ -66,11 +75,16 @@ const build = spawnSync(BUN, ['run', 'scripts/vendor/build-native.ts', '--pack',
 const buildOut = `${build.stdout ?? ''}\n${build.stderr ?? ''}`
 
 if (!hasCargo) {
-  check('no cargo ⇒ the build skips LOUDLY: exit 0 and the remedy named', build.status === 0 && /SKIPPED/.test(buildOut) && /rustup/.test(buildOut), `${BUILD_HINT} (without cargo it must exit 0, print SKIPPED and name rustup); ${buildOut.slice(-250)}`)
-  const resolution = pack.resolveDesktopPackDir()
-  check('no pack ⇒ the pack owner answers unavailable, naming the platform', resolution.state === 'unavailable' && resolution.note.includes(PLATFORM), `${PACK_HINT} (resolveDesktopPackDir); ${JSON.stringify(resolution)}`)
-  const row = await healthRow()
-  check('…and the health row says the pack is absent', row !== null && row.evidence.startsWith('pack: absent') && row.status === 'info', `${HEALTH_HINT}; ${JSON.stringify(row)}`)
+  const resolution = nativeLoader.resolveNativePack('desktop')
+  if (resolution.state === 'ok') {
+    warn(`the desktop file is present at ${resolution.dir} from an earlier build — the skip and absence legs do not apply`)
+    check('no cargo and a desktop file built earlier ⇒ the build leaves it and exits 0', build.status === 0 && buildOut.includes('already valid') && !buildOut.includes('degraded: desktop-driver'), `${BUILD_HINT}; ${buildOut.slice(-250)}`)
+  } else {
+    check('no cargo ⇒ the build skips LOUDLY: exit 0 and the remedy named', build.status === 0 && /SKIPPED/.test(buildOut) && /rustup/.test(buildOut), `${BUILD_HINT} (without cargo it must exit 0, print SKIPPED and name rustup); ${buildOut.slice(-250)}`)
+    check('no pack ⇒ the loader answers unavailable, naming the platform', resolution.note.includes(PLATFORM), `${PACK_HINT} (resolveNativePack); ${resolution.note}`)
+    const row = await healthRow()
+    check('…and the health row says the pack is absent', row !== null && row.evidence.startsWith('pack: absent') && row.status === 'info', `${HEALTH_HINT}; ${JSON.stringify(row)}`)
+  }
   finish('no cargo — the loud skip')
 }
 
@@ -83,17 +97,18 @@ check('the vendor build ends green (a valid pack is installed or already valid)'
 console.log('\n[2] the pack on disk')
 const checkRun = spawnSync(BUN, ['run', 'scripts/vendor/build-native.ts', '--pack', 'desktop', '--check'], { cwd: ROOT, encoding: 'utf8', env: process.env, timeout: 120_000 })
 check('--check certifies the pack without cargo (exit 0, OK)', checkRun.status === 0 && /--check: OK/.test(checkRun.stdout ?? ''), `${BUILD_HINT} (the --check mode); ${checkRun.status}: ${(checkRun.stdout ?? '') + (checkRun.stderr ?? '')}`.slice(0, 380))
-const manifest = pack.readDesktopPackManifest(PACK_DIR)
-check('the manifest is whole: name · version · platform · addon · crates', manifest !== null && manifest.name === pack.DESKTOP_PACK_NAME && manifest.platform === PLATFORM && manifest.addon === pack.DESKTOP_ADDON_FILE && manifest.crates.length > 0, `${PACK_HINT} (readDesktopPackManifest); ${JSON.stringify(manifest)}`)
-const onDisk = pack.checkDesktopPackDir(PACK_DIR, { digest: true })
-check('the addon bytes match the manifest digest', onDisk.state === 'ok', onDisk.state === 'ok' ? '' : `${PACK_HINT} (checkDesktopPackDir); ${onDisk.note}`)
-check('the manifest records the Rust sources the addon was built from', manifest !== null && manifest.sourceTreeDigest === pack.desktopSourceTreeDigest(NATIVE_DIR), `the Rust sources changed since the pack was built: rebuild with ${BUILD_HINT}`)
+const manifest = pack.readNativeManifest(PACK_DIR)
+const desktopFile = manifest?.files.find(file => file.packs.includes('desktop'))
+check('the manifest is whole: name · platform · the desktop file · the desktop version · crates', manifest !== null && manifest.name === pack.NATIVE_PACK_NAME && manifest.platform === PLATFORM && desktopFile !== undefined && desktopFile.packs.join() === 'desktop' && typeof manifest.packs.desktop?.version === 'string' && manifest.crates.length > 0, `${PACK_HINT} (readNativeManifest); ${JSON.stringify(manifest).slice(0, 300)}`)
+const onDisk = pack.checkNativePackDir(PACK_DIR, { digest: true })
+check('every file\'s bytes match the manifest digest', onDisk.state === 'ok', onDisk.state === 'ok' ? '' : `${PACK_HINT} (checkNativePackDir); ${onDisk.note}`)
+check('the manifest records the Rust sources the addon was built from', manifest !== null && manifest.sourceTreeDigest === pack.nativeSourceTreeDigest(join(ROOT, pack.NATIVE_WORKSPACE_PATH)), `the Rust sources changed since the pack was built: rebuild with ${BUILD_HINT}`)
 const licenses = existsSync(join(PACK_DIR, 'licenses')) ? readdirSync(join(PACK_DIR, 'licenses')) : []
 const platformCrate = process.platform === 'linux' ? 'x11rb-' : process.platform === 'win32' ? 'windows-' : 'objc2-'
 check(`the licence records ride beside the addon: png, napi and ${platformCrate} among them`, licenses.some(l => l.startsWith('png-')) && licenses.some(l => l.startsWith('napi-')) && licenses.some(l => l.startsWith(platformCrate)), `${BUILD_HINT} (licence records copied into the pack); found ${licenses.join(',')}`)
 const notices = existsSync(join(PACK_DIR, 'NOTICES.json')) ? (JSON.parse(readFileSync(join(PACK_DIR, 'NOTICES.json'), 'utf8')) as { crates?: Array<{ name: string; license: string }> }) : null
 check('NOTICES.json inventories every crate with its licence', notices !== null && (notices.crates ?? []).length === (manifest?.crates.length ?? -1) && (notices.crates ?? []).some(c => c.name === 'png' && /MIT|Apache/.test(c.license)), `${BUILD_HINT} (NOTICES.json written into the pack); ${JSON.stringify(notices?.crates?.slice(0, 3))}`)
-check('a pack of another platform reads as a mismatch, never ok', pack.checkDesktopPackDir(PACK_DIR, { platform: 'fixture-os-fixture-arch' }).state === 'mismatch', 'fix checkDesktopPackDir in src/integrations/desktop/pack.ts to return mismatch when the manifest platform differs')
+check('a pack of another platform reads as a mismatch, never ok', pack.checkNativePackDir(PACK_DIR, { platform: 'fixture-os-fixture-arch' }).state === 'mismatch', 'fix checkNativePackDir in src/platform/native/pack.ts to return mismatch when the manifest platform differs')
 
 console.log('\n[2b] the source pins')
 const sourceFiles = readdirSync(join(NATIVE_DIR, 'src')).filter(f => f.endsWith('.rs'))
@@ -103,17 +118,13 @@ check('the addon never writes to the terminal (no println!, eprintln! or dbg!)',
 const lib = sources.get('lib.rs') ?? ''
 check('the held-input state and its release exist', /static HELD/.test(lib) && /pub fn release_all\(/.test(lib), `${SOURCE_HINT}: lib.rs needs static HELD and pub fn release_all`)
 check('capture is an AsyncTask export; the frontmost read is not', /pub fn capture\([^)]*\)\s*->\s*Result<AsyncTask</.test(lib) && /pub fn frontmost_application\(\)\s*->\s*ApplicationAnswer/.test(lib), `${SOURCE_HINT}: lib.rs capture must return Result<AsyncTask<..>> and frontmost_application must return ApplicationAnswer`)
-check('the export list carries twenty-four names', pack.DESKTOP_ADDON_EXPORTS.length === 24, `change DESKTOP_ADDON_EXPORTS in src/integrations/desktop/pack.ts (or this expected count) so they agree; now ${pack.DESKTOP_ADDON_EXPORTS.length}`)
-const snake = (name: string): string => name.replace(/[A-Z]/g, c => `_${c.toLowerCase()}`)
-const missingExports = pack.DESKTOP_ADDON_EXPORTS.filter(name => !new RegExp(`#\\[napi[^\\n]*\\]\\s*\\n\\s*pub fn ${snake(name)}\\(`).test(lib))
-check('every listed export is a #[napi] function in the source', missingExports.length === 0, `${SOURCE_HINT}; missing a #[napi] pub fn for ${missingExports.join(',')}`)
 
 console.log('\n[3] the addon loads and answers')
-const load = pack.loadDesktopAddon()
-check('the pack owner resolves the checkout pack and loads the addon', load.state === 'ok' && load.source === 'workspace', load.state === 'ok' ? load.dir : `${PACK_HINT} (loadDesktopAddon); ${load.note}`)
+const load = nativeLoader.loadNativePack('desktop')
+check('the loader resolves the checkout pack and loads the addon', load.state === 'ok' && load.source === 'workspace', load.state === 'ok' ? load.dir : `${PACK_HINT} (loadNativePack); ${load.note}`)
 let liveReason = LIVE === '' ? 'MERCURY_SUITE_DESKTOP_LIVE is unset' : LIVE !== '1' && LIVE !== 'acts' ? `MERCURY_SUITE_DESKTOP_LIVE is ${LIVE}, not 1 or acts` : ''
 if (load.state === 'ok') {
-  check('packVersion() is the manifest version', load.addon.packVersion() === load.manifest.version, `${PACK_HINT} (the addon packVersion and the manifest version must agree); ${load.addon.packVersion()} vs ${load.manifest.version}`)
+  check('packVersion() is the manifest version', load.addon.packVersion() === load.record.version, `${PACK_HINT} (the addon packVersion and the manifest version must agree); ${load.addon.packVersion()} vs ${load.record.version}`)
   const permissions = load.addon.permissions()
   check('permissions() answers a session in the closed set and two grants in theirs', SESSION_KINDS.includes(permissions.session) && GRANTS.includes(permissions.screenCapture) && GRANTS.includes(permissions.input), `${SOURCE_HINT} (permissions export); ${JSON.stringify(permissions)}`)
   console.log(`  · permissions: ${JSON.stringify(permissions)}`)
@@ -125,7 +136,7 @@ if (load.state === 'ok') {
   const resolved = native.resolveNativeDesktopDriver()
   check('the native driver resolves over the addon and describes itself as native', resolved.state === 'ok' && resolved.driver.describe().kind === 'native' && resolved.driver.describe().source === 'workspace', resolved.state === 'ok' ? `${DRIVER_HINT} (resolveNativeDesktopDriver describe)` : `${DRIVER_HINT} (resolveNativeDesktopDriver); ${resolved.note}`)
   const facts = await native.describeDesktopDriver()
-  check('/health facts begin with the pack version and platform', facts.line.startsWith(`pack: ${load.manifest.version} ${PLATFORM}`), `${HEALTH_HINT}; ${facts.line}`)
+  check('/health facts begin with the pack version and platform', facts.line.startsWith(`pack: ${load.record.version} ${PLATFORM}`), `${HEALTH_HINT}; ${facts.line}`)
   console.log(`  · health: ${facts.line}`)
   const row = await healthRow()
   check('the health row sits in the INTERFACE section with the same line', row !== null && row.section === 'INTERFACE' && row.evidence === facts.line, `${HEALTH_HINT}; ${JSON.stringify(row)}`)
@@ -186,13 +197,13 @@ if (load.state === 'ok') {
 
   console.log('\n[5] the addon loads on the vendored Node and a PATH Node alike (Node-API is ABI-stable)')
   const loader = [
-    'const a = require(process.argv[1])',
-    `const fns = ${JSON.stringify(pack.DESKTOP_ADDON_EXPORTS)}`,
+    `const a = ${nativeLoader.nativeChildOpen('desktop')}`,
+    `const fns = ${JSON.stringify(NATIVE_EXPORTS[process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux'].desktop)}`,
     "const missing = fns.filter(f => typeof a[f] !== 'function')",
     "if (missing.length > 0) { console.log('MISSING ' + missing.join(',')); process.exit(3) }",
     "console.log('LOADED ' + process.version + ' pack ' + a.packVersion() + ' displays=' + a.displays().displays.length)",
   ].join('; ')
-  const addonPath = join(load.dir, load.manifest.addon)
+  const addonPath = load.file
   const onPath = (name: string): string | null => {
     const suffixes = process.platform === 'win32' ? ['.exe', '.cmd', ''] : ['']
     for (const dir of (process.env.PATH ?? '').split(delimiter).filter(d => d !== '')) {

@@ -6,8 +6,7 @@ import { delimiter, dirname, join, resolve } from 'node:path'
 import { resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
-import { voicePackPlatform } from '../../src/integrations/voice-pack/voicePack.ts'
-import { checkWhisperPackDir, whisperPackDirFor } from '../../src/integrations/voice/whisperPack.ts'
+import { checkNativePackDir, nativePackDirFor, nativePlatform } from '../../src/platform/native/pack.ts'
 import { WHISPER_MODELS_SEGMENTS, WHISPER_MODELS_VENDOR_PATH, checkWhisperModel, whisperDefaultModel, type WhisperModelPin } from '../../src/integrations/voice/whisperModels.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -33,11 +32,11 @@ if (!existsSync(DIST)) {
   console.error('dist/mercury.mjs missing — bun run build.ts first')
   process.exit(1)
 }
-const PLATFORM = voicePackPlatform()
-const packBesideBundle = whisperPackDirFor(join(ROOT, 'dist'), PLATFORM)
-const packCheck = checkWhisperPackDir(packBesideBundle, { digest: true })
-if (packCheck.state !== 'ok') {
-  console.log(`prove-voice-local-journey: SKIPPED — no on-device transcriber pack beside the bundle for ${PLATFORM} (${packCheck.note}); the host that built dist had no cargo or cmake, and the build degraded honestly`)
+const PLATFORM = nativePlatform()
+const packBesideBundle = nativePackDirFor(join(ROOT, 'dist'), PLATFORM)
+const packCheck = checkNativePackDir(packBesideBundle, { digest: true })
+if (packCheck.state !== 'ok' || packCheck.manifest.packs.whisper === undefined) {
+  console.log(`prove-voice-local-journey: SKIPPED — no on-device transcriber pack beside the bundle for ${PLATFORM} (${packCheck.state === 'ok' ? `the native pack at ${packBesideBundle} was built without it` : packCheck.note}); the host that built dist had no cargo or cmake, and the build degraded honestly`)
   process.exit(1)
 }
 const MODEL = whisperDefaultModel()
@@ -158,10 +157,9 @@ function childEnv(home: string, netlog: string, extra: Record<string, string | u
     'ZAI_API_KEY',
     'MOONSHOT_API_KEY',
     'DEEPSEEK_API_KEY',
-    'MERCURY_VOICE_PACK_DIR',
+    'MERCURY_NATIVE_PACK_DIR',
     'MERCURY_VOICE_DEBUG_WAV_DIR',
     'MERCURY_VOICE_BOUND_MS',
-    'MERCURY_WHISPER_PACK_DIR',
     'MERCURY_WHISPER_MODEL',
     'MERCURY_HOME',
     'MERCURY_OPENAI_API_BASE',

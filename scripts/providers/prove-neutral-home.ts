@@ -501,7 +501,7 @@ section("§9 a session's model and a saved default do not outlive a sign-out of 
   resetComputedDefaultMemo()
   const resumed = await admit({ workspaceDir: project, resumeSessionId: beforeId })
   check(`after /logout, with AWS_BEARER_TOKEN_BEDROCK exported, the resume of that session continues on the neutral default with the no-credential note and not on Amazon Ergo (base: ${ERGO} with no note, so the next prompt is billed to the variable's key)`,
-    resumed.ok && resumed.modelId !== ERGO && (resumed.note ?? '').startsWith(`the session's model ${ERGO} has no credential here — it continues on `) && (resumed.note ?? '').includes('(the neutral default); /model chooses'), said(resumed))
+    resumed.ok && resumed.modelId !== ERGO && (resumed.note ?? '').startsWith(`Amazon Bedrock was signed out after the session's model ${ERGO} was chosen, and AWS_BEARER_TOKEN_BEDROCK is set, not a sign-in — it continues on `) && (resumed.note ?? '').includes('(the neutral default); /model chooses'), said(resumed))
   const unnamed = await admit({ workspaceDir: project })
   check(`the default saved with /model before the sign-out does not outlive it either: an unnamed launch is not born on Amazon Ergo (base: ${ERGO})`, unnamed.ok && unnamed.modelId !== ERGO && getEngineModel() !== ERGO, `${said(unnamed)} · getEngineModel ${getEngineModel()}`)
   const named = await admit({ workspaceDir: project, modelKey: ERGO })

@@ -6,6 +6,7 @@ import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { setEngineModelOverride } from '../../../boot/process-state/processState.js'
 import { setFlagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { saveSessionModelChoice } from '../model.js'
+import { choiceSignOuts } from '../../../models/roads/providerUsage.js'
 import { isEffortLevel } from '../../../models/effort/effort.js'
 import type { BootMade, BootStep, RunnerPorts } from '../runnerPorts.js'
 
@@ -59,7 +60,7 @@ function run(ports: RunnerPorts): BootMade<'injectModelSwitchBreadcrumbs' | 'app
     live.activeModel = model
     setEngineModelOverride(model)
     setFlagEnv('MERCURY_MODEL', model)
-    saveSessionModelChoice(model)
+    saveSessionModelChoice(model, choiceSignOuts(model))
     if (model !== previous) {
       await injectModelSwitchBreadcrumbs(model, previous, words, replacedDefault)
       if (getSettingsWithSources().effective.memory?.tellEngineSwitch === true) await tellSeatEngineSwitch(model)

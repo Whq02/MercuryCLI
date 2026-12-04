@@ -25,7 +25,7 @@ export interface SeatRosterPort {
     crashedAt?: number
     lastError?: string
   }>
-  patchSeatModel(short: string, model: string): boolean
+  patchSeatModel(short: string, model: string, signOuts: number | undefined): boolean
   patchSeatEffort(short: string, effort: string): boolean
   has?(short: string): { present: boolean }
   kill?(short: string): boolean

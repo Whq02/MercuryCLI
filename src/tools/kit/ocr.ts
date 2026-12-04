@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { loadDesktopAddon } from '../../integrations/desktop/pack.js'
+import { loadNativePack } from '../../platform/native/loader.js'
 import { execFileNoThrow } from '../../platform/processes/execFileNoThrow.js'
 import { ensureToolResultsDir, getToolResultsDir } from '../../engine/tool-dispatch/toolResultStorage.js'
 import { extractPDFPages, removePDFPages } from './pdf.js'
@@ -23,7 +23,7 @@ export async function resolveOcrEngine(options: { platform?: string; native?: ()
     if (options.native) native = options.native()
     else {
       try {
-        const loaded = loadDesktopAddon()
+        const loaded = loadNativePack('desktop')
         if (loaded.state === 'ok' && loaded.addon.recogniseText && loaded.addon.ocrLanguages) native = { recognise: loaded.addon.recogniseText.bind(loaded.addon), languages: loaded.addon.ocrLanguages() }
       } catch (error) { passedOver(error) }
     }

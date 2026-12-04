@@ -12,7 +12,7 @@ process.env.MERCURY_CREDENTIAL_STORE = 'file'
 const model = fileURLToPath(new URL('../../vendor/whisper-models/ggml-base.en-q5_1.bin', import.meta.url))
 process.env.MERCURY_WHISPER_MODEL = model
 
-const { loadWhisperAddon } = await import('../../src/integrations/voice/whisperPack.ts')
+const { loadNativePack } = await import('../../src/platform/native/loader.ts')
 const { transcribeWav, unloadLocalModels } = await import('../../src/integrations/voice/transcribe.ts')
 const { encodeWav } = await import('../../src/integrations/voice/wav.ts')
 
@@ -26,7 +26,7 @@ function check(label: string, cond: boolean, detail = ''): void {
 }
 
 console.log('a take too short for the speech engine to read never reaches it')
-const load = loadWhisperAddon()
+const load = loadNativePack('whisper')
 if (!existsSync(model) || load.state !== 'ok') {
   skipped++
   console.log(`  [SKIP] the engine's road, skipped by name: ${!existsSync(model) ? 'the offline base.en-q5_1 model is absent' : load.state === 'unavailable' ? load.note : 'the engine did not load'}`)

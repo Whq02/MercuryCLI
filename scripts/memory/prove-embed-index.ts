@@ -11,7 +11,7 @@ process.env.NODE_ENV = 'test'
 process.chdir(ROOT)
 
 let failures = 0
-const EMBED_INDEX_FIX_HINT = 'change the code, not the check: the derived embedding file, its rebuild, freshness, search, append and idle unload are in src/sessions/mneme/mnemeIndex.ts (rebuildEmbedIndex, ensureEmbedIndex, embedIndexFreshness, searchEmbedIndex, appendFactToEmbedIndex, embedIndexEngineStatus); the pack and model seeding are src/sessions/mneme/embedPack.ts and src/sessions/mneme/embedModels.ts'
+const EMBED_INDEX_FIX_HINT = 'change the code, not the check: the derived embedding file, its rebuild, freshness, search, append and idle unload are in src/sessions/mneme/mnemeIndex.ts (rebuildEmbedIndex, ensureEmbedIndex, embedIndexFreshness, searchEmbedIndex, appendFactToEmbedIndex, embedIndexEngineStatus); the pack and model seeding are src/platform/native/loader.ts and src/sessions/mneme/embedModels.ts'
 const check = (label: string, cond: boolean, detail = ''): void => {
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ` — ${detail.slice(0, 400)}` : ''}${!cond ? ` — to fix: ${EMBED_INDEX_FIX_HINT}` : ''}`)
   if (!cond) failures++
@@ -22,18 +22,18 @@ const finish = (): never => {
   process.exit(failures > 0 ? 1 : 0)
 }
 
-const { seedEmbedPackDirForTest, embedPackDirFor, EMBED_PACK_MANIFEST_FILE } = await import('../../src/sessions/mneme/embedPack.js')
+const { NATIVE_PACK_DIR_FLAG } = await import('../../src/platform/native/loader.js')
+const { nativePackDirFor, readNativeManifest } = await import('../../src/platform/native/pack.js')
 const { seedEmbedModelForTest } = await import('../../src/sessions/mneme/embedModels.js')
-const { voicePackPlatform } = await import('../../src/integrations/voice-pack/voicePack.js')
 const idx = await import('../../src/sessions/mneme/mnemeIndex.js')
 const docs = await import('../../src/sessions/mneme/mnemeTopicDocs.js')
 
-const PACK_DIR = embedPackDirFor(ROOT, voicePackPlatform())
-if (!existsSync(join(PACK_DIR, EMBED_PACK_MANIFEST_FILE))) {
+const PACK_DIR = nativePackDirFor(ROOT)
+if (readNativeManifest(PACK_DIR)?.packs.embed === undefined) {
   console.log('prove-embed-index: SKIP (no embed pack on this host — bun run scripts/vendor/build-native.ts --pack embed builds it)')
   process.exit(0)
 }
-seedEmbedPackDirForTest(PACK_DIR)
+process.env[NATIVE_PACK_DIR_FLAG] = PACK_DIR
 seedEmbedModelForTest(null)
 
 const dir = join(SCRATCH, 'library')
@@ -140,13 +140,13 @@ console.log('\n[M] the model leaves memory when idle')
 
 console.log('\n[D] the degrade is honest')
 {
-  seedEmbedPackDirForTest(join(SCRATCH, 'no-such-pack'))
+  process.env[NATIVE_PACK_DIR_FLAG] = join(SCRATCH, 'no-such-pack')
   idx.resetEmbedIndexForTest()
   const off = idx.embedIndexEngineStatus()
   check('without the pack the engine answers off with a note', off.state === 'off' && off.note.length > 0)
   const out = await idx.rebuildEmbedIndex(dir)
   check('a rebuild refuses rather than writing an empty index', !out.built && out.rows === 0 && out.reason.length > 0)
-  seedEmbedPackDirForTest(PACK_DIR)
+  process.env[NATIVE_PACK_DIR_FLAG] = PACK_DIR
   seedEmbedModelForTest(null)
   idx.resetEmbedIndexForTest()
 }
