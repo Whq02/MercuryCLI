@@ -238,7 +238,7 @@ export async function prepareCompatTurn(
   }
   const retiredScreenshots = retireOlderScreenshots(wireMessages, undefined, undefined, options.ownerKey ?? String(processOwnerForLane(options.agentId ?? null)), { maxRequestBytes: profile.requestByteCeiling })
   const retiredMessages =
-    retiredScreenshots.firstEdited === -1
+    retiredScreenshots.firstEdited === -1 || profile.keepsReasoningThroughEdits?.(wireModel) === true
       ? retiredScreenshots.messages
       : stripThinkingFromIndex(retiredScreenshots.messages, retiredScreenshots.firstEdited)
   const fittedImages = await fitImagesToRequestCap(retiredMessages, { model: modelId, owner: options.ownerKey ?? String(processOwnerForLane(options.agentId ?? null)) })
@@ -254,7 +254,7 @@ export function openCompatTurn(
   const { messages, options } = turnParams
   const { credential, plan, apiTools, callableTools, toolDeclarations, systemText, wireModel, cacheDomainKey, imagesSupported, leadingNotes, deferral, effortView, effortValue, effortTruth, thinkingEnabled, toolsInPrompt, fittedImages } = fitted
   const wireMessagesForBridge =
-    fittedImages.firstEdited === -1
+    fittedImages.firstEdited === -1 || profile.keepsReasoningThroughEdits?.(wireModel) === true
       ? fittedImages.messages
       : stripThinkingFromIndex(fittedImages.messages, fittedImages.firstEdited)
   let preparedMessages = healWalkableForWire(wireMessagesForBridge)
@@ -298,7 +298,8 @@ export function openCompatTurn(
       }),
       ...(profile.lane === 'openai-compat' || profile.lane === 'openrouter' ? { prompt_cache_key: cacheDomainKey } : {}),
     }
-    return extra
+    const withheld = profile.neverSends
+    return withheld === undefined ? extra : Object.fromEntries(Object.entries(extra).filter(([name]) => !withheld.includes(name)))
   }
   const toolChoice = settleToolChoice<CompatChatRequest['tool_choice']>({
     route: profile.lane,

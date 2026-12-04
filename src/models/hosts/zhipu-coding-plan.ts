@@ -12,6 +12,7 @@ export const host: KeyHost = {
     { id: 'glm-5.3', contextWindow: 1000000, maxOutputTokens: 131072, images: false, efforts: ['low', 'high', 'max'] },
     { id: 'glm-5.3-flash', contextWindow: 1000000, maxOutputTokens: 131072, images: true, efforts: ['low', 'high', 'max'] },
   ],
+  needsReasoningBack: ['.'],
   liveList: true,
   note: "Zhipu's terms list the tools this plan may be used in",
   sources: [

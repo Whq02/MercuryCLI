@@ -12,6 +12,7 @@ export const host: KeyHost = {
     { id: 'MiniMax-M3.1-Flash', contextWindow: 1000000, maxOutputTokens: 524288, images: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
     { id: 'MiniMax-M3', contextWindow: 1000000, maxOutputTokens: 524288, images: true },
   ],
+  needsReasoningBack: ['.'],
   liveList: true,
   skip: ['speech', 'hailuo', '-h3', 'image-01', 'music'],
   note: 'takes a pay-as-you-go key from platform.minimax.cn, not an M Plan key',
