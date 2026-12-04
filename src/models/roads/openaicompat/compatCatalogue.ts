@@ -6,6 +6,7 @@ import { catalogueTrafficVerdict } from '../catalogueGate.js'
 import { configuredCompatEndpoints, compatModelEndpoint, isCompatEndpointCredentialed, resolveCompatApiKey, type CompatEndpoint } from './compatAccounts.js'
 import { inspectCompatServer, type CompatServerReading } from './compatProbe.js'
 import { keyHostById, keyHostModel, keyHostSkips, type KeyHost } from '../../hosts/keyHost.js'
+import { signInReading, signInSeeds, wiredSignIn } from '../../sign-in/slot/road.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 interface CompatCatalogue extends CompatServerReading {
@@ -17,7 +18,8 @@ const cache = new Map<string, CompatCatalogue>()
 const inFlight = new Map<string, Promise<CompatCatalogue>>()
 
 function identity(endpoint: CompatEndpoint, env: NodeJS.ProcessEnv): string {
-  return createHash('sha256').update(JSON.stringify([endpoint.name, endpoint.baseUrl, endpoint.headers, endpoint.dialect, resolveCompatApiKey(env, endpoint.name)?.key])).digest('hex')
+  const key = resolveCompatApiKey(env, endpoint.name)
+  return createHash('sha256').update(JSON.stringify([endpoint.name, endpoint.baseUrl, endpoint.headers, endpoint.dialect, key?.since === undefined ? key?.key : { signedInSince: key.since }])).digest('hex')
 }
 
 export function cachedCompatCatalogue(endpoint: CompatEndpoint, env: NodeJS.ProcessEnv = hostEnv()): CompatCatalogue | undefined {
@@ -41,17 +43,25 @@ function keyHostReading(host: KeyHost, reading: CompatServerReading): CompatServ
   return { ...reading, models: listed.length > 0 ? listed : host.models.map(model => model.id), contextWindows, efforts, capabilities }
 }
 
+function builtInSeeds(endpoint: CompatEndpoint): CompatServerReading | undefined {
+  if (!endpoint.builtIn) return undefined
+  const host = keyHostById(endpoint.name)
+  if (host !== undefined) return keyHostReading(host, { models: [], contextWindows: {} })
+  const signIn = wiredSignIn(endpoint.name)
+  return signIn === undefined ? undefined : signInSeeds(signIn)
+}
+
 export function compatEndpointModelIds(endpoint: CompatEndpoint, env: NodeJS.ProcessEnv = hostEnv()): string[] {
   if (endpoint.models.length > 0) return endpoint.models
   const cached = cachedCompatCatalogue(endpoint, env)
-  return cached?.models ?? keyHostOf(endpoint)?.models.map(model => model.id) ?? []
+  return cached?.models ?? builtInSeeds(endpoint)?.models ?? []
 }
 
 export function compatContextWindowFor(model: string): number | undefined {
   const resolved = compatModelEndpoint(model)
   if (!resolved) return undefined
   const host = keyHostOf(resolved.endpoint)
-  return cachedCompatCatalogue(resolved.endpoint)?.contextWindows[resolved.wireId] ?? (host ? keyHostModel(host, resolved.wireId)?.contextWindow : undefined)
+  return cachedCompatCatalogue(resolved.endpoint)?.contextWindows[resolved.wireId] ?? (host ? keyHostModel(host, resolved.wireId)?.contextWindow : builtInSeeds(resolved.endpoint)?.contextWindows[resolved.wireId])
 }
 
 export function rememberCompatCatalogue(endpoint: CompatEndpoint, reading: CompatServerReading): void {
@@ -72,14 +82,17 @@ export async function refreshCompatCatalogues(opts: { force?: boolean; env?: Nod
     const host = keyHostOf(endpoint)
     const work = (async (): Promise<CompatCatalogue> => {
       try {
-        const listed = host !== undefined && !host.liveList ? { models: [], contextWindows: {} } : await inspectCompatServer(endpoint, { key, fetchImpl: opts.fetchImpl, signal: opts.signal })
+        const signIn = host === undefined && endpoint.builtIn ? wiredSignIn(endpoint.name) : undefined
+        const listed = signIn !== undefined
+          ? await signInReading(signIn, { ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}), ...(opts.signal ? { signal: opts.signal } : {}) })
+          : host !== undefined && !host.liveList ? { models: [], contextWindows: {} } : await inspectCompatServer(endpoint, { key, fetchImpl: opts.fetchImpl, signal: opts.signal })
         const reading = host === undefined ? listed : keyHostReading(host, listed)
         const result = { ...reading, fetchedAtMs: Date.now(), attemptedAtMs: Date.now() }
         cache.set(id, result)
         return result
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error)
-        const standing: CompatServerReading = host === undefined ? { models: [], contextWindows: {} } : keyHostReading(host, { models: [], contextWindows: {} })
+        const standing: CompatServerReading = builtInSeeds(endpoint) ?? { models: [], contextWindows: {} }
         const result = { ...standing, fetchedAtMs: 0, attemptedAtMs: Date.now(), error: key ? detail.split(key).join('[redacted]') : detail }
         cache.set(id, result)
         return result

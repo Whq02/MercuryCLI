@@ -5,6 +5,9 @@ import { readStoredCompatApiKey, storedCompatKeyNames } from '../../sign-in/acco
 import { configuredProviderKeyCommand, resolveProviderKeyCommand } from '../providerKeyCommand.js'
 import { COMPAT_MODEL_PREFIX } from '../idSpaces.js'
 import { keyHostById, keyHostDocuments, keyHosts, type KeyHost } from '../../hosts/keyHost.js'
+import { signInOf, signIns } from '../../sign-in/slot/list.js'
+import type { SignIn } from '../../sign-in/slot/signIn.js'
+import { signInEndpoint, signedInWords, standingSignIn } from '../../sign-in/slot/store.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
@@ -24,6 +27,14 @@ function builtInKeyHost(name: string, env: Record<string, string | undefined>): 
   try {
     const own = settingsCompatEndpoints(env as NodeJS.ProcessEnv).find(endpoint => endpoint.name === name)
     return own === undefined || keyHostDocuments(host, own.baseUrl) ? host : undefined
+  } catch (error) { passedOver(error); return undefined }
+}
+
+function builtInSignIn(name: string, env: Record<string, string | undefined>): SignIn | undefined {
+  const signIn = signInOf(name)
+  if (signIn === undefined) return undefined
+  try {
+    return settingsCompatEndpoints(env as NodeJS.ProcessEnv).some(endpoint => endpoint.name === name) ? undefined : signIn
   } catch (error) { passedOver(error); return undefined }
 }
 
@@ -58,7 +69,8 @@ export function configuredCompatEndpoints(env: NodeJS.ProcessEnv = hostEnv()): C
     return keyHostEndpoint(host, endpoint, [])
   })
   const added = keyHosts().filter(host => !configured.some(endpoint => endpoint.name === host.id) && keyed(host) && (slot === undefined || beside(host).length > 0)).map(host => keyHostEndpoint(host, undefined, beside(host)))
-  return hosted || added.length > 0 ? [...own, ...added] : configured
+  const signedIn = slot !== undefined ? [] : signIns().flatMap(signIn => (configured.some(endpoint => endpoint.name === signIn.id) ? [] : signInEndpoint(signIn, env) ?? []))
+  return hosted || added.length > 0 || signedIn.length > 0 ? [...own, ...added, ...signedIn] : configured
 }
 
 export function resolveCompatSlotConfig(env: NodeJS.ProcessEnv = hostEnv(), name = 'default'): { baseUrl: string; label: string; models: string[] } | undefined {
@@ -92,9 +104,15 @@ export function compatKeyEnvName(name: string): string {
   return `MERCURY_COMPAT_${name.toUpperCase().replace(/-/g, '_')}_API_KEY`
 }
 
-export function resolveCompatApiKey(env: Record<string, string | undefined> = hostEnv(), name = 'default'): { key: string; source: 'env' | 'stored'; envName?: string } | undefined {
+export function resolveCompatApiKey(env: Record<string, string | undefined> = hostEnv(), name = 'default'): { key: string; source: 'env' | 'stored'; envName?: string; signedIn?: string; since?: number } | undefined {
   const slotKey = name === 'default' ? flagEnv('MERCURY_COMPAT_API_KEY', env)?.trim() : undefined
   if (slotKey) return { key: slotKey, source: 'env', envName: 'MERCURY_COMPAT_API_KEY' }
+  const signIn = name === 'default' ? undefined : builtInSignIn(name, env)
+  if (signIn !== undefined) {
+    const standing = standingSignIn(signIn, env)
+    if (standing.state !== 'signed-in') return undefined
+    return { key: standing.login.accessToken, source: standing.source, signedIn: signedInWords(signIn, standing), ...(standing.source === 'env' ? { envName: standing.envName } : { since: standing.since }) }
+  }
   const namedKey = env[compatKeyEnvName(name)]?.trim()
   if (namedKey) return { key: namedKey, source: 'env', envName: compatKeyEnvName(name) }
   const host = name === 'default' ? undefined : builtInKeyHost(name, env)
@@ -108,7 +126,7 @@ export function resolveCompatApiKey(env: Record<string, string | undefined> = ho
 
 function compatEndpointAccount(endpoint: CompatEndpoint, env: NodeJS.ProcessEnv): { kind: 'api-key' | 'keyless'; label: string; keySource?: 'env' | 'stored' } | undefined {
   const key = resolveCompatApiKey(env, endpoint.name)
-  if (key) return { kind: 'api-key', label: key.source === 'env' ? `${endpoint.label} — ${key.envName} (env)` : `${endpoint.label} — API key (stored, auth-scoped)`, keySource: key.source }
+  if (key) return { kind: 'api-key', label: key.source === 'env' ? `${endpoint.label} — ${key.envName} (env)` : `${endpoint.label} — ${key.signedIn ?? 'API key (stored, auth-scoped)'}`, keySource: key.source }
   if (endpoint.builtIn || configuredProviderKeyCommand(`compat:${endpoint.name}`)) return undefined
   const rental = endpoint.hostPodId ? rentedMachineWords(endpoint.hostPodId) : undefined
   return { kind: 'keyless', label: rental ? `${endpoint.label} — ${rental} (no key)` : `${endpoint.label} — no key (local/auth-free endpoint)` }
