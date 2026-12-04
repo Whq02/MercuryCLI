@@ -1,3 +1,4 @@
+import { lookup } from 'node:dns/promises'
 import { request } from 'node:http'
 
 type TabHop = { url: string; status: number; location: string; headers: Headers }
@@ -20,18 +21,30 @@ export async function visitAsTab(address: string, init: RequestInit = {}): Promi
   }
 }
 
-function askUnderHost(address: string, host: string): Promise<{ status: number; location: string; body: string }> {
-  const url = new URL(address)
+type HostAnswer = { status: number; location: string; body: string }
+
+function askAt(hostname: string, url: URL, host: string): Promise<HostAnswer | null> {
   return new Promise(resolve => {
-    const asked = request({ hostname: url.hostname, port: url.port, path: `${url.pathname}${url.search}`, method: 'GET', headers: { host } }, response => {
+    const asked = request({ hostname, port: url.port, path: `${url.pathname}${url.search}`, method: 'GET', headers: { host } }, response => {
       let body = ''
       response.setEncoding('utf8')
       response.on('data', (chunk: string) => { body += chunk })
       response.on('end', () => resolve({ status: response.statusCode ?? 0, location: response.headers.location ?? '', body }))
     })
-    asked.on('error', () => resolve({ status: 0, location: '', body: '' }))
+    asked.on('error', () => resolve(null))
     asked.end()
   })
+}
+
+async function askUnderHost(address: string, host: string): Promise<HostAnswer> {
+  const url = new URL(address)
+  const name = url.hostname.replace(/^\[|\]$/g, '')
+  const found = await lookup(name, { all: true }).catch(() => [])
+  for (const hostname of found.length > 0 ? found.map(row => row.address) : [name]) {
+    const answer = await askAt(hostname, url, host)
+    if (answer !== null) return answer
+  }
+  return { status: 0, location: '', body: '' }
 }
 
 export async function visitUnderHost(address: string, host: string): Promise<{ hop: number; status: number; body: string }> {

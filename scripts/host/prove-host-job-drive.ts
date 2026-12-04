@@ -9,6 +9,10 @@ import { runpodFixture, liveCatalogue } from './runpodFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
+if (process.platform === 'win32') {
+  console.log('not read on Windows: the ssh stand-in is an extensionless node script on a colon-joined PATH')
+  process.exit(0)
+}
 const option = (name: string) => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1] }
 const bundle = resolve(option('--bundle') ?? join(import.meta.dir, '../../dist/mercury.mjs'))
 const frames = option('--frames')

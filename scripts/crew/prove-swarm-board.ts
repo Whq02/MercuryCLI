@@ -123,9 +123,10 @@ const afterPause = getSwarmAttachments(context('beta'), [])
 check('the pause keeps the note for the seat until it is lifted', JSON.stringify(afterPause).includes('Wait until resumed.'))
 seam.swarmPresented('beta', afterPause.map(createAttachmentMessage), 'request-2')
 runSwarmCommand('off')
-check('off leaves the lead on the board: its tool and its view stay', getAllBaseTools().some(t => t.name === 'CrewBoard') && seam.swarmView().on)
+check('off leaves the lead on the board: its tool stays, and its view keeps the seats while it says the chat is off', getAllBaseTools().some(t => t.name === 'CrewBoard') && seam.swarmView().on === false && (seam.swarmView().seats ?? []).some(seat => seat.agent === 'alpha'))
 check('off keeps every board seat', seam.swarmRoad('alpha') && seam.swarmRoad('beta'))
 runSwarmCommand('on')
+check('on again and the view says so', seam.swarmView().on === true)
 const post = { clientOpId: 'retry', kind: 'ask' as const, text: 'A retry-safe question.' }
 const principal = seam.swarmPrincipal('beta')!
 const original = board.post(principal, post)

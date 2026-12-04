@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { diedByKill } from './foldKill.ts'
-import { BASE, SELF, TREE, check, childEnv, childFold, gateCmd, git, gitOk, laneRun, put, shPath, state, world, runRows, type World } from './foldRows.ts'
+import { BASE, SELF, TREE, check, childEnv, childFold, gateCmd, git, gitOk, laneRun, pool, put, shPath, state, world, runRows, type World } from './foldRows.ts'
 
 const { foldLane, foldRecover, foldQueueRows, foldLeftIn, foldVerdictLine } = await import(join(TREE, 'src/crew/fold/door.ts'))
 
@@ -611,6 +611,115 @@ const scenarios: Record<string, () => Promise<void>> = {
       landsWhole('old-git-verified', {}, 'a line merge with a verify command is verified on the whole tree and lands every file, not refused for a file the merge lost'),
     ])
   },
+  async asGit() {
+    const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+    const shim = (bin: string, refuses: string): string => {
+      mkdirSync(bin, { recursive: true })
+      writeFileSync(join(bin, 'git'), `#!/bin/sh\nasked=0\nrefused=0\nfor arg in "$@"; do\n  [ "$arg" = merge-tree ] && asked=1\n  case "$arg" in ${refuses}) refused=1 ;; esac\ndone\nif [ $asked = 1 ] && [ $refused = 1 ]; then echo "error: unknown option" >&2; exit 129; fi\nexec ${shPath(real)} "$@"\n`, { mode: 0o755 })
+      return bin
+    }
+    const ten = (word: string): string => Array.from({ length: 10 }, (_, at) => `${word} ${at + 1}`).join('\n') + '\n'
+    const swap = (path: string, from: string, to: string): void => writeFileSync(path, readFileSync(path, 'utf8').replace(from, to))
+    const commitAll = (root: string, what: string): void => {
+      git(root, 'add', '--all')
+      git(root, 'commit', '-qm', what)
+    }
+    const relink = (root: string, to: string): void => {
+      rmSync(join(root, 'link'))
+      symlinkSync(to, join(root, 'link'))
+    }
+    const files = { ...BASE, 'doc.txt': ten('doc'), 'tool.sh': '#!/bin/sh\necho one\necho two\necho three\n', 'lib/a.txt': ten('liba'), 'lib/b.txt': ten('libb'), 'lib/c.txt': ten('libc'), 'blob.bin': 'bin\0ary\0one\n', 'data.txt': ten('data'), 'notes.txt': ten('notes'), '.gitattributes': 'data.txt -merge\nnotes.txt merge=union\n' }
+    type Case = { name: string; base?: (root: string) => void; lane?: (lane: string) => void; target?: (root: string) => void; both?: (root: string, lane: string) => void; unchecked?: boolean }
+    const cases: Case[] = [
+      { name: 'a rename on the lane, an edit on the target', lane: l => git(l, 'mv', 'doc.txt', 'moved.txt'), target: r => swap(join(r, 'doc.txt'), 'doc 1\n', 'target edit\n') },
+      { name: 'a rename on the target, an edit on the lane', lane: l => swap(join(l, 'doc.txt'), 'doc 1\n', 'lane edit\n'), target: r => git(r, 'mv', 'doc.txt', 'moved.txt') },
+      { name: 'a delete on the target, an edit on the lane', lane: l => swap(join(l, 'doc.txt'), 'doc 1\n', 'lane edit\n'), target: r => git(r, 'rm', '-q', 'doc.txt') },
+      { name: 'a mode change on the target, an edit on the lane', lane: l => swap(join(l, 'tool.sh'), 'echo three', 'echo THREE'), target: r => chmodSync(join(r, 'tool.sh'), 0o755) },
+      { name: 'an edit on the target, a mode change on the lane', lane: l => chmodSync(join(l, 'tool.sh'), 0o755), target: r => swap(join(r, 'tool.sh'), 'echo three', 'echo THREE') },
+      { name: 'a binary file changed on both sides', lane: l => put(l, 'blob.bin', 'bin\0ary\0lane\n'), target: r => put(r, 'blob.bin', 'bin\0ary\0target\n') },
+      { name: 'a folder renamed on the lane, a file added to it on the target', lane: l => git(l, 'mv', 'lib', 'src'), target: r => put(r, 'lib/new.txt', ten('new')) },
+      { name: 'a -merge attribute, both sides edit other lines', lane: l => swap(join(l, 'data.txt'), 'data 9\n', 'lane edit\n'), target: r => swap(join(r, 'data.txt'), 'data 1\n', 'target edit\n') },
+      { name: 'a merge=union attribute, both sides edit line 1', lane: l => swap(join(l, 'notes.txt'), 'notes 1\n', 'lane edit\n'), target: r => swap(join(r, 'notes.txt'), 'notes 1\n', 'target edit\n') },
+      {
+        name: 'a criss-cross history with two merge bases',
+        both: (r, l) => {
+          swap(join(l, 'doc.txt'), 'doc 2\n', 'lane two\n')
+          commitAll(l, 'lane one')
+          swap(join(r, 'other.txt'), 'other\n', 'target one\n')
+          commitAll(r, 'target one')
+          const [targetOne, laneOne] = [git(r, 'rev-parse', 'HEAD'), git(l, 'rev-parse', 'HEAD')]
+          git(r, 'merge', '-q', '--no-edit', laneOne)
+          git(l, 'merge', '-q', '--no-edit', targetOne)
+          swap(join(r, 'app.txt'), 'a\n', 'target\n')
+          swap(join(l, 'app.txt'), 'a\n', 'lane\n')
+        },
+      },
+      { name: 'a content conflict on one line', lane: l => swap(join(l, 'app.txt'), 'a\n', 'lane\n'), target: r => swap(join(r, 'app.txt'), 'a\n', 'target\n') },
+      { name: 'a clean line merge', lane: l => swap(join(l, 'app.txt'), 'a\n', 'lane\n'), target: r => swap(join(r, 'app.txt'), 'h\n', 'target\n') },
+      {
+        name: 'a link changed on both sides',
+        base: r => {
+          symlinkSync('app.txt', join(r, 'link'))
+          git(r, 'add', 'link')
+        },
+        lane: l => relink(l, 'other.txt'),
+        target: r => relink(r, 'doc.txt'),
+      },
+      {
+        name: 'a submodule pointer changed on both sides',
+        base: r => {
+          mkdirSync(join(r, 'sub'))
+          git(r, 'update-index', '--add', '--cacheinfo', `160000,${git(r, 'rev-parse', 'HEAD')},sub`)
+        },
+        lane: l => git(l, 'update-index', '--cacheinfo', `160000,${git(l, 'commit-tree', '-m', 'lane', 'HEAD^{tree}')},sub`),
+        target: r => git(r, 'update-index', '--cacheinfo', `160000,${git(r, 'commit-tree', '-m', 'target', 'HEAD^{tree}')},sub`),
+      },
+      {
+        name: 'a file one side made a folder, the other side edited',
+        lane: l => {
+          rmSync(join(l, 'doc.txt'))
+          put(l, 'doc.txt/inside.txt', ten('inside'))
+        },
+        target: r => swap(join(r, 'doc.txt'), 'doc 1\n', 'target edit\n'),
+      },
+      { name: 'the same new path added on both sides', lane: l => put(l, 'new.txt', ten('lane')), target: r => put(r, 'new.txt', ten('target')) },
+      { name: 'a rename on both sides to different names', lane: l => git(l, 'mv', 'doc.txt', 'lane-doc.txt'), target: r => git(r, 'mv', 'doc.txt', 'target-doc.txt') },
+      { name: 'a rename that changes case alone, an edit on the other side, onto a target with no checkout', lane: l => git(l, 'mv', 'doc.txt', 'Doc.txt'), target: r => swap(join(r, 'doc.txt'), 'doc 1\n', 'target edit\n'), unchecked: true },
+    ]
+    const levels: Array<[string, string | null]> = [
+      ['this git', null],
+      ['git 2.39', '--merge-base=*'],
+    ]
+    const runs = levels.flatMap(([level, refuses]) => cases.map(one => ({ level, refuses, one })))
+    await pool(runs, 4, async ({ level, refuses, one }, at) => {
+      const w = world(`as-git-${at}`, files)
+      if (one.base !== undefined) {
+        one.base(w.root)
+        git(w.root, 'commit', '-qm', 'base, more')
+      }
+      const lane = w.lane('l1')
+      one.both?.(w.root, lane)
+      one.lane?.(lane)
+      one.target?.(w.root)
+      for (const side of [lane, w.root]) if (git(side, 'status', '--porcelain') !== '' || git(side, 'diff', '--cached', '--name-only') !== '') {
+        git(side, 'add', '--all')
+        git(side, 'commit', '-qm', side === lane ? 'lane' : 'target')
+      }
+      if (one.unchecked === true) git(w.root, 'checkout', '-q', '--detach')
+      const before = git(w.root, 'rev-parse', 'working')
+      const tip = git(lane, 'rev-parse', 'HEAD')
+      const asked = spawnSync(real, ['merge-tree', '--write-tree', '--no-messages', '--name-only', `--merge-base=${git(w.root, 'merge-base', before, tip)}`, before, tip], { cwd: w.root, encoding: 'utf8' })
+      const [tree, ...conflicted] = asked.stdout.split('\n').filter(Boolean)
+      const lands = asked.status === 0
+      const run = await childFold(lane, refuses === null ? {} : { PATH: `${shim(join(w.scratch, 'old-git'), refuses)}:${process.env.PATH ?? ''}` }, { verifyCmd: '' })
+      const found = run.stdout.indexOf('VERDICT ')
+      const v = found === -1 ? undefined : JSON.parse(run.stdout.slice(found + 8))
+      const now = git(w.root, 'rev-parse', 'working')
+      const ok = lands ? v?.status === 'landed' && git(w.root, 'rev-parse', 'working^{tree}') === tree : v !== undefined && v.status !== 'landed' && now === before
+      check(`asGit: ${one.name}, on ${level}, ${lands ? 'lands the tree git writes' : 'lands nothing, where git reports a conflict'}`, ok, `${v === undefined ? `no verdict: ${run.stderr.slice(-300)}` : foldVerdictLine(v)}; git: ${lands ? `clean, tree ${tree?.slice(0, 10)}` : `conflict (${conflicted.join(' ')})`}; working ${now === before ? 'did not move' : `moved to tree ${git(w.root, 'rev-parse', 'working^{tree}').slice(0, 10)}`}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    })
+  },
 }
 
 const WHERE: Record<string, string> = {
@@ -628,6 +737,7 @@ const WHERE: Record<string, string> = {
   removed: "removeEntry in src/crew/fold/git.ts removes only a path inside the root it is given, whatever path git reports",
   kept: "settleLaneWorktree in src/crew/fold/queue.ts moves the lane's branch to a reconciler's kept merge, with or without the lane's worktree",
   oldGit: "mergeTrees in src/crew/fold/git.ts awaits mergeByFile, the road a git older than 2.40 takes, before its finally removes the scratch index",
+  asGit: "mergeTrees and mergeTreeOf in src/crew/fold/git.ts take the tree from git's own merge-tree, with the base given by --merge-base or by commits made on the base's tree",
 }
 
 await runRows(scenarios, WHERE)

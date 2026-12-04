@@ -5,6 +5,10 @@ import { join } from 'node:path'
 import { pinSourceRef, waitFor } from '../lib/settingsPopupHarness.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
+if (process.platform === 'win32') {
+  console.log('not read on Windows: the stand-in pod is local bash with setsid and tmux shims that open POSIX sessions')
+  process.exit(0)
+}
 pinSourceRef()
 mkdirSync(process.env.MERCURY_CONFIG_DIR, { recursive: true })
 const scratch = mkdtempSync(join(process.env.MERCURY_CONFIG_DIR, 'launch-'))

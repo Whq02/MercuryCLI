@@ -139,6 +139,25 @@ function sweepNoticeFiles(): FoundNotice[] {
 }
 const preservedNotices = sweepNoticeFiles()
 
+type LockEntry = [string, string?, { os?: unknown; cpu?: unknown; optionalDependencies?: Record<string, string> }?]
+function platformFamilies(): Map<string, Array<[string, string]>> {
+  const { packages } = Bun.JSONC.parse(readFileSync(join(ROOT, 'bun.lock'), 'utf8')) as { packages: Record<string, LockEntry> }
+  const families = new Map<string, Array<[string, string]>>()
+  for (const [, , meta] of Object.values(packages)) {
+    const members = Object.keys(meta?.optionalDependencies ?? {})
+      .filter(name => packages[name]?.[2]?.os !== undefined || packages[name]?.[2]?.cpu !== undefined)
+      .sort()
+      .map((name): [string, string] => [name, packages[name]![0].slice(packages[name]![0].lastIndexOf('@') + 1)])
+    for (const [name] of members) families.set(name, members)
+  }
+  return families
+}
+const families = platformFamilies()
+const noticeSections = preservedNotices
+  .filter((n, i) => !preservedNotices.slice(0, i).some(earlier => families.get(earlier.pkg)?.some(([name]) => name === n.pkg)))
+  .map(n => ({ heads: families.get(n.pkg) ?? [[n.pkg, n.version] as [string, string]], file: n.file, content: n.content }))
+  .sort((a, b) => (a.heads[0]![0] < b.heads[0]![0] ? -1 : a.heads[0]![0] > b.heads[0]![0] ? 1 : 0))
+
 const lines: string[] = []
 lines.push('# Third-party notices — Mercury')
 lines.push('')
@@ -263,11 +282,11 @@ if (preservedNotices.length === 0) {
   )
 } else {
   lines.push(
-    `The preservation sweep found ${preservedNotices.length} NOTICE file(s); each is reproduced verbatim below per Apache-2.0 §4(d).`,
+    `The preservation sweep found ${noticeSections.length} NOTICE file(s); each is reproduced verbatim below per Apache-2.0 §4(d).`,
   )
-  for (const n of preservedNotices) {
+  for (const n of noticeSections) {
     lines.push('')
-    lines.push(`### ${n.pkg} ${n.version} — ${n.file}`)
+    for (const [name, version] of n.heads) lines.push(`### ${name} ${version} — ${n.file}`)
     lines.push('')
     lines.push('```text')
     lines.push(normalizeLicenceText(n.content))
