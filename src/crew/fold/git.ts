@@ -417,19 +417,32 @@ async function resolveConflict(cwd: string, index: string, conflict: Conflict, b
   await gitSaid(cwd, ['update-index', '-z', '--index-info'], { index, input: `${lines.join('\0')}\0` })
 }
 
+async function mergeTreeOf(cwd: string, base: string, ours: string, theirs: string): Promise<GitAnswer | null> {
+  const asked = ['merge-tree', '--write-tree', '-z', '--no-messages']
+  const attributes = { env: { GIT_ATTR_SOURCE: ours } }
+  const merged = await git(cwd, [...asked, `--merge-base=${base}`, ours, theirs], attributes)
+  if (merged.code !== USAGE_EXIT) return merged
+  const root = await commitTree(cwd, await treeOf(cwd, base), [], 'base')
+  const left = await commitTree(cwd, await treeOf(cwd, ours), [root], 'ours')
+  const right = await commitTree(cwd, await treeOf(cwd, theirs), [root], 'theirs')
+  const again = await git(cwd, [...asked, left, right], attributes)
+  return again.code === USAGE_EXIT ? null : again
+}
+
 export async function mergeTrees(cwd: string, commonDir: string, base: string, ours: string, theirs: string): Promise<MergedTree> {
   const index = join(commonDir, `index.mercury-fold-${randomUUID()}`)
   try {
     const read = await git(cwd, ['read-tree', '-i', '-m', '--aggressive', base, ours, theirs], { index })
     const staged = read.code === 0 ? conflictsOf(records(await gitSaid(cwd, ['ls-files', '--unmerged', '-z'], { index }))) : null
-    if (staged !== null && staged.length === 0) {
-      const written = await git(cwd, ['write-tree'], { index })
-      if (written.code === 0) return { tree: written.stdout.trim(), textual: false }
+    const written = staged !== null && staged.length === 0 ? await git(cwd, ['write-tree'], { index }) : null
+    const settled = written !== null && written.code === 0 ? written.stdout.trim() : null
+    const merged = await mergeTreeOf(cwd, base, ours, theirs)
+    if (merged === null) {
+      if (settled !== null) return { tree: settled, textual: false }
+      return staged === null ? { conflicts: [], tree: null } : await mergeByFile(cwd, commonDir, index, staged)
     }
-    const merged = await git(cwd, ['merge-tree', '--write-tree', '-z', '--no-messages', `--merge-base=${base}`, ours, theirs])
-    if (merged.code === USAGE_EXIT) return staged === null ? { conflicts: [], tree: null } : await mergeByFile(cwd, commonDir, index, staged)
     const [tree, ...conflicted] = records(merged.stdout)
-    if (merged.code === 0 && tree !== undefined) return { tree, textual: true }
+    if (merged.code === 0 && tree !== undefined) return { tree, textual: tree !== settled }
     if (merged.code !== 1 || tree === undefined) throw new GitRefusal(`git merge-tree exited ${merged.code}: ${firstLine(merged.stderr) || 'it said nothing'}`, merged)
     return { conflicts: conflictsOf(conflicted), tree }
   } finally {
