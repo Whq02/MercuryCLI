@@ -13,7 +13,7 @@ import { resolveProviderUsability } from '../../models/roads/providerUsability.j
 import { mostRecentSignInFamily } from '../../models/catalogue/computedDefault.js';
 import { useEngineModel } from '../model-picker/useEngineModel.js';
 import { useTerminalSize } from '../fullscreen-layout/useTerminalSize.js';
-import { loginFamilyFocusFor, loginFamilyInitialFocus } from '../../models/sign-in/flow-cards/loginFamilyRows.js';
+import { loginFamilyFocusFor, loginFamilyInitialFocus, loginRowMatches } from '../../models/sign-in/flow-cards/loginFamilyRows.js';
 import { InteractiveRow } from '../widgets/InteractiveRow.js';
 import { renderSceneLine } from '../widgets/SceneCanvas.js';
 import { bootEnvironment } from './bootEnvironment.js';
@@ -62,7 +62,8 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
     () => given ?? collectLoginsScreenFacts(),
     [given, signInEpoch, catalogueEpoch, factsTick],
   );
-  const arms = useMemo(() => loginsSortedArms(facts), [facts]);
+  const [find, setFind] = useState<string | null>(null);
+  const arms = useMemo(() => loginsSortedArms(facts).filter(arm => find === null || loginRowMatches(arm.row, find)), [facts, find]);
   const [flow, setFlow] = useState<OpenFlowState | null>(null);
   const flowRef = useRef(flow);
   const xaiApiReceipt = useRef('xAI API key kept.');
@@ -145,6 +146,32 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
   const recordedFocus = loginFamilyFocusFor(mostRecentSignInFamily());
   const initialFocus = loginFamilyInitialFocus(arms.map(arm => arm.row), recordedFocus, loginFamilyFocusFor(family));
 
+  useInput(
+    (input, key, event) => {
+      if (find === null) {
+        if (input !== '/' || key.ctrl || key.meta) return;
+        event.stopImmediatePropagation();
+        setFind('');
+        return;
+      }
+      if (key.escape) {
+        event.stopImmediatePropagation();
+        setFind(null);
+        return;
+      }
+      if (key.backspace || key.delete) {
+        event.stopImmediatePropagation();
+        setFind(find.slice(0, -1));
+        return;
+      }
+      if (input.length > 0 && !key.ctrl && !key.meta && !key.tab && !key.return && !/[\x00-\x1f\x7f]/.test(input)) {
+        event.stopImmediatePropagation();
+        setFind(find + input);
+      }
+    },
+    { isActive: flow === null },
+  );
+
   const list = useInteractiveList<LoginsArmV1>({
     rows: arms,
     rowId: a => `logins:${a.row.value}`,
@@ -179,6 +206,13 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
       },
     ],
   });
+
+  const findWas = useRef(find);
+  useLoad(() => {
+    if (findWas.current === find) return;
+    findWas.current = find;
+    list.moveTo(find === null ? Math.max(0, arms.findIndex(arm => arm.row.value === initialFocus)) : 0);
+  }, [find]);
 
   const pickOptions = flow?.kind === 'pick' ? loginsPickOptions(flow.pick) : [];
   const pickList = useInteractiveList<{ label: string; value: string }>({
@@ -283,13 +317,14 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
       statusNote: list.note,
       glowWord: wordGlow,
       notice,
+      find,
       ...(flow !== null
         ? {
             flow: loginsFlowPaneOf(flow, model, draft, pickList, onSignedIn),
           }
         : {}),
     });
-  }, [facts, list.selectedIndex, list.note, mainModel, flow, pickList.selectedIndex, model.flow, model.pastePromptUp, model.copied, model.copyNote, model.shadowWarning, model.accountLabel, draft, wordGlow?.peakCell, wordGlow?.gainLevel]);
+  }, [facts, find, list.selectedIndex, list.note, mainModel, flow, pickList.selectedIndex, model.flow, model.pastePromptUp, model.copied, model.copyNote, model.shadowWarning, model.accountLabel, draft, wordGlow?.peakCell, wordGlow?.gainLevel]);
 
   const composition = useBootComposition(core, columns, rows, menuM);
   const addressRows = useMemo(

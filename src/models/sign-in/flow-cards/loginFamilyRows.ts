@@ -1,8 +1,8 @@
-
 import { configuredCompatEndpoints } from '../../roads/openaicompat/compatAccounts.js'
 import { cachedCompatCatalogue, compatEndpointPodTerminated } from '../../roads/openaicompat/compatCatalogue.js'
 import { META_SIGN_IN_ROADS } from '../../facts/loginWords.js'
 import { keysOf } from '../../../platform/primitives/entriesOf.js'
+import { keyHostById, keyHosts, type KeyHost } from '../../hosts/keyHost.js'
 export type LoginFamilyValue =
   | 'anthropic'
   | 'openai'
@@ -63,6 +63,42 @@ export function tensorFoldFamilyRow(offer: TensorFoldOffer): LoginFamilyRow {
 export const META_LOGIN_FAMILY_LABEL = `Meta — ${META_SIGN_IN_ROADS}`
 export const ANTHROPIC_FAMILY_ROW_LABEL = 'Anthropic — Claude subscription or Console sign-in / API key'
 
+export function hostRowLabel(host: KeyHost): string {
+  return `${host.label} — ${host.addressIsYours ? 'a gateway you run, key optional' : 'API key'}`
+}
+
+function userEndpointRows(): LoginFamilyRow[] {
+  return configuredCompatEndpoints()
+    .filter(endpoint => endpoint.named && !endpoint.builtIn && keyHostById(endpoint.name)?.addressIsYours !== true)
+    .map(endpoint => ({ label: `${endpoint.label} (${endpoint.name}) — ${cachedCompatCatalogue(endpoint)?.error || compatEndpointPodTerminated(endpoint) ? 'server is not answering · retry or remove in /model' : 'endpoint API key'}`, value: `compat/${endpoint.name}` as const }))
+}
+
+function hostRows(): LoginFamilyRow[] {
+  const replaced = new Set(userEndpointRows().map(row => row.value))
+  return [...keyHosts()]
+    .sort((a, b) => a.label.localeCompare(b.label, 'en', { sensitivity: 'base' }))
+    .map(host => ({ label: hostRowLabel(host), value: `compat/${host.id}` as const }))
+    .filter(row => !replaced.has(row.value))
+}
+
+export function loginRowMatches(row: { label: string; value: string }, find: string): boolean {
+  const wanted = find.trim().toLowerCase()
+  return wanted === '' || row.label.toLowerCase().includes(wanted) || row.value.toLowerCase().includes(wanted)
+}
+
+export function loginFindLine(find: string, shown: number, total: number): string {
+  return `find: ${find}▌ · ${shown} of ${total} · esc clears`
+}
+
+export function loginFamilySectionOf(row: LoginFamilyRow): 'endpoint' | 'host' | 'provider' {
+  if (row.value === ADD_ENDPOINT_ROW_VALUE) return 'endpoint'
+  if (!row.value.startsWith('compat/')) return 'provider'
+  const name = row.value.slice('compat/'.length)
+  const host = keyHostById(name)
+  if (host !== undefined && row.label === hostRowLabel(host)) return 'host'
+  return configuredCompatEndpoints().some(endpoint => endpoint.named && endpoint.name === name) ? 'endpoint' : 'provider'
+}
+
 export function loginFamilyRows({ engineLegs, tensorfold }: { engineLegs: boolean; tensorfold?: TensorFoldOffer | null }): LoginFamilyRow[] {
   const offered = tensorfold === undefined || tensorfold === null ? undefined : tensorFoldFamilyRow(tensorfold)
   return [
@@ -101,7 +137,8 @@ export function loginFamilyRows({ engineLegs, tensorfold }: { engineLegs: boolea
           { label: 'Amazon Bedrock — API key', value: 'bedrock' as const },
           { label: 'OpenCode Zen — API key', value: 'zen' as const },
           { label: ADD_ENDPOINT_TITLE, value: ADD_ENDPOINT_ROW_VALUE },
-          ...configuredCompatEndpoints().filter(endpoint => endpoint.named).map(endpoint => ({ label: `${endpoint.label} (${endpoint.name}) — ${cachedCompatCatalogue(endpoint)?.error || compatEndpointPodTerminated(endpoint) ? 'server is not answering · retry or remove in /model' : 'endpoint API key'}`, value: `compat/${endpoint.name}` as const })),
+          ...userEndpointRows(),
+          ...hostRows(),
         ]
       : []),
     ...(offered !== undefined ? [offered] : []),

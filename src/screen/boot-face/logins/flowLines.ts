@@ -7,9 +7,9 @@ import { DEVIN_HEADLESS_WORDS } from '../../../models/roads/devin/devinLogin.js'
 import { clampText, DETAIL_W } from './facts.js';
 import { receiptPaneLines, signedInStatusWayOut, maskedDraftLine, anthropicFlowLegendOf, anthropicFlowStatusOf, anthropicFlowPaneLines, wrapHard } from './anthropicLines.js';
 import { keyPromptPaneLines, type FaceKeyLegId, type LoginsPickId, keyLegTitle, loginsPickPaneLines } from './pickLines.js';
-import { ENDPOINT_ACTION_ROWS, ENDPOINT_REMOVE_ROWS, UNNAMED_CONFIRM_ROWS, addEndpointHeading, addEndpointInfoLines, addEndpointPrompt, endpointRemoveLine, hostAddressRows, hostCardLines, hostCardPicksAddress, hostCardPrompt, hostRowLabel, type AddEndpointState, type HostCardState } from '../../../models/sign-in/flow-cards/compatCardWords.js';
+import { ENDPOINT_ACTION_ROWS, ENDPOINT_REMOVE_ROWS, UNNAMED_CONFIRM_ROWS, addEndpointHeading, addEndpointInfoLines, addEndpointPrompt, endpointRemoveLine, hostAddressRows, hostCardLines, hostCardPicksAddress, hostCardPrompt, type AddEndpointState, type HostCardState } from '../../../models/sign-in/flow-cards/compatCardWords.js';
 import { keyHostById } from '../../../models/hosts/keyHost.js';
-import { ADD_ENDPOINT_TITLE } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
+import { ADD_ENDPOINT_TITLE, hostRowLabel } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
 
 export type FaceDeviceFamily = 'moonshot' | 'huggingface' | 'xai' | 'nous' | 'orcarouter' | 'meta';
 

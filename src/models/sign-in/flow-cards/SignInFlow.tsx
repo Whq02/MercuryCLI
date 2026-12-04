@@ -107,6 +107,7 @@ export function ConsoleOAuthFlow({
 
   const [leg, setLeg] = useState<EngineLeg | null>(null)
   const [adding, setAdding] = useState(false)
+  const [find, setFind] = useState<string | null>(null)
   const [accountFamily, setAccountFamily] = useState<LoginFamilyValue | null>(null)
   const [code, setCodeState] = useState('')
   const codeRef = useRef('')
@@ -131,7 +132,7 @@ export function ConsoleOAuthFlow({
       settingsPopup.setHint(null)
       return
     }
-    settingsPopup.setHint('↑↓ move · pgup/pgdn page · ↵ select · esc back · click outside closes')
+    settingsPopup.setHint('↑↓ move · pgup/pgdn page · / find · ↵ select · esc back · click outside closes')
     return () => {
       settingsPopup.setHint(null)
     }
@@ -188,6 +189,28 @@ export function ConsoleOAuthFlow({
   )
 
   useInput((input, key, event) => {
+    if (onIdleMenu && find !== null && !(key.escape && popup && escapeFromOutsidePress())) {
+      if (key.escape) {
+        event.stopImmediatePropagation()
+        setFind(null)
+        return
+      }
+      if (key.backspace || key.delete) {
+        event.stopImmediatePropagation()
+        setFind(find.slice(0, -1))
+        return
+      }
+      if (input.length > 0 && !key.ctrl && !key.meta && !key.tab && !key.return && !/[\x00-\x1f\x7f]/.test(input)) {
+        event.stopImmediatePropagation()
+        setFind(find + input)
+      }
+      return
+    }
+    if (onIdleMenu && input === '/' && !key.ctrl && !key.meta) {
+      event.stopImmediatePropagation()
+      setFind('')
+      return
+    }
     if (key.escape && popup && escapeFromOutsidePress()) {
       event.stopImmediatePropagation()
       if (model.flow.name === 'success') onDone()
@@ -312,7 +335,7 @@ export function ConsoleOAuthFlow({
       return idleCard({
         frame, compact, familyRows, onSkip, localRoad, initialFocus, popup, setupBody,
         startingMessage, columns, rows, popupFrame, menuFocus, rosterVisibleTo, tensorfold,
-        setMenuFocus, setRosterVisibleTo, setAccountFamily, startFamily, onCancel,
+        setMenuFocus, setRosterVisibleTo, setAccountFamily, startFamily, onCancel, find,
       })
     case 'ready':
       return frame(<Text dimColor>Opening your browser…</Text>)

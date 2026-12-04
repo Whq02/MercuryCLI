@@ -1,5 +1,7 @@
 #!/usr/bin/env bun
-import { pinScratchHome, pinSourceRef, releaseScratchHome } from '../lib/settingsPopupHarness.ts'
+import React from 'react'
+import { mock } from 'bun:test'
+import { KEY, mountOffscreen, painted, pinScratchHome, pinSourceRef, releaseScratchHome, waitFor } from '../lib/settingsPopupHarness.ts'
 
 pinSourceRef()
 const home = pinScratchHome('mercury-logins-key-hosts')
@@ -7,6 +9,8 @@ for (const name of Object.keys(process.env)) if (/^MERCURY_COMPAT_|_API_KEY$|_TO
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
 const { enableConfigs } = await import('../../src/platform/settings/config.js')
 enableConfigs()
+const notifications = await import('../../src/screen/notifications/notifications.js')
+mock.module('../../src/screen/notifications/notifications.js', () => ({ ...notifications, useNotifications: () => ({ addNotification() {}, removeNotification() {} }) }))
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -152,6 +156,73 @@ try {
   check('the heading reads MODULAR, then the picker\'s own count', headingWords(undefined, 'Modular', { live: modularRows.length }) === 'MODULAR · 6 live', headingWords(undefined, 'Modular', { live: modularRows.length }))
   const labRows = options.filter(option => option.value.startsWith('compat/lab/'))
   check("a user's own endpoint keeps its 1.1.3 heading", labRows.length > 0 && labRows.every(option => option.group === 'Custom endpoint · lab (lab)'), JSON.stringify([...new Set(labRows.map(option => option.group))]))
+
+  console.log('\n4 · every built-in host has one /logins row, and / finds it among them')
+  const { keyHosts } = await import('../../src/models/hosts/keyHost.js')
+  const { hostRowLabel, loginRowMatches } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.js')
+  const menu = loginFamilyRows({ engineLegs: true })
+  const wrongRows = keyHosts().filter(host => {
+    const own = menu.filter(row => row.value === `compat/${host.id}`)
+    return own.length !== 1 || own[0]!.label !== hostRowLabel(host)
+  })
+  check(`each of the ${keyHosts().length} hosts has exactly one row, compat/<id>, with its label`, wrongRows.length === 0, wrongRows.map(host => host.id).join(', '))
+  check("a user's own endpoint keeps its 1.1.3 row", menu.filter(row => row.value === 'compat/lab').map(row => row.label).join() === 'lab (lab) — endpoint API key', menu.filter(row => row.value === 'compat/lab').map(row => row.label).join())
+  const found = menu.filter(row => loginRowMatches(row, 'sili')).map(row => row.label)
+  check('typing "sili" after / leaves the two SiliconFlow rows', JSON.stringify(found) === JSON.stringify(['SiliconFlow — API key', 'SiliconFlow (China) — API key']), found.join(' | '))
+  const { loginsMenuModelOf, collectLoginsScreenFacts } = await import('../../src/screen/boot-face/BootLoginsScreen.js')
+  const environment = { model: 'Opus 5', critter: 'Octopus', critterHue: '#B07BE0', dirBase: 'orchard-src', dirTail: '' }
+  const face = loginsMenuModelOf(collectLoginsScreenFacts(), { selIdx: 0, environment, find: 'sili' })
+  check('the boot face shows the same two rows under their heading, and the find in its legend', JSON.stringify(face.entries.map(entry => `${entry.groupTitle}: ${entry.label}`)) === JSON.stringify(['API-key hosts · OpenAI-compatible: SiliconFlow — API key', 'API-key hosts · OpenAI-compatible: SiliconFlow (China) — API key']) && face.legend.startsWith('find: sili▌ · 2 of '), `${face.legend} | ${face.entries.map(entry => entry.label).join(', ')}`)
+  const faceAll = loginsMenuModelOf(collectLoginsScreenFacts(), { selIdx: 0, environment })
+  check('without a find the legend offers / find', faceAll.legend.includes('/ find'), faceAll.legend)
+  const { providerAuthList } = await import('../../src/commands/verbs/providerAuth.js')
+  const authRows = await providerAuthList({ json: true }, { writeOut: () => {} })
+  const ids = authRows.rows.map(row => row.id)
+  check('mercury auth list shows a host only when it has a key', ids.includes('compat/modular') && !ids.includes('compat/sambanova') && !ids.includes('compat-add'), ids.filter(id => id.startsWith('compat')).join(', '))
+
+  const { Box, Text } = await import('../../src/screen/themedRenderer.js')
+  const { AppStateProvider } = await import('../../src/screen/app-state/AppState.js')
+  const { ThemeProvider } = await import('../../src/screen/theme/ThemeProvider.js')
+  const { KeybindingSetup } = await import('../../src/screen/keys/KeybindingProviderSetup.js')
+  const { PopupHost } = await import('../../src/screen/overlays/PopupHost.js')
+  const { SettingsPopupSlot } = await import('../../src/screen/overlays/SettingsPopupSlot.js')
+  const popupStore = await import('../../src/screen/cockpit/settingsPopup.js')
+  const { call } = await import('../../src/commands/logins/login.js')
+  const { BootLoginsScreen } = await import('../../src/screen/boot-face/BootLoginsScreen.js')
+  const shell = (child: React.ReactNode) => React.createElement(AppStateProvider as never, {}, React.createElement(ThemeProvider as never, {}, React.createElement(KeybindingSetup, {}, child)))
+  const type = async (m: { push: (data: string) => void }, data: string) => { for (const ch of data) { m.push(ch); await painted(40) } }
+  const findLine = `find: sili▌ · 2 of ${menu.length} · esc clears`
+  for (const [columns, rows] of [[80, 24], [120, 40]] as const) {
+    const host = React.createRef<import('../../src/screen/themedRenderer.js').DOMElement>()
+    const chat = await mountOffscreen(shell(React.createElement(Box, { width: columns, height: rows, flexDirection: 'column' },
+      React.createElement(Box, { ref: host, height: rows, flexDirection: 'column' }, React.createElement(Text, {}, 'Fixture chat')),
+      React.createElement(PopupHost, { hostRef: host, children: (slot: never) => React.createElement(SettingsPopupSlot, { host: slot, overlay: true }) }))), columns, rows)
+    await call(() => {}, { onChangeAPIKey() {}, setMessages() {}, getAppState: () => ({}), setAppState() {} } as never, '')
+    try {
+      await waitFor(() => chat.screen().includes('OpenAI — ChatGPT'), 3000)
+      check(`chat popup ${columns}x${rows}: its guide offers / find`, chat.screen().includes('/ find'), chat.screen())
+      await type(chat, 'sili')
+      check(`chat popup ${columns}x${rows}: a letter alone starts no find`, !chat.screen().includes('find: ') && chat.screen().includes('OpenAI — ChatGPT'), chat.screen())
+      await type(chat, '/sili')
+      check(`chat popup ${columns}x${rows}: / then sili leaves the two SiliconFlow rows under the find line`, chat.screen().includes(findLine) && chat.screen().includes('SiliconFlow — API key') && chat.screen().includes('SiliconFlow (China) — API key') && !chat.screen().includes('OpenAI — ChatGPT'), chat.screen())
+      chat.push(KEY.esc); await painted(80)
+      check(`chat popup ${columns}x${rows}: esc clears the find and keeps the popup`, popupStore.isSettingsPopupOpen() && !chat.screen().includes('find: ') && chat.screen().includes('OpenAI — ChatGPT'), chat.screen())
+      chat.push(KEY.esc); await painted(80)
+      check(`chat popup ${columns}x${rows}: a second esc leaves`, !popupStore.isSettingsPopupOpen())
+    } finally { popupStore.closeSettingsPopup(); chat.unmount() }
+
+    let closed = 0
+    const face = await mountOffscreen(shell(React.createElement(BootLoginsScreen as never, { onClose: () => { closed++ }, fullScene: { columns, rows } })), columns, rows)
+    try {
+      await waitFor(() => face.screen().includes('/ find'), 3000)
+      await type(face, '/sili')
+      check(`boot face ${columns}x${rows}: / then sili leaves the two SiliconFlow rows and the find in the legend`, face.screen().includes(findLine) && face.screen().includes('SiliconFlow — API key') && face.screen().includes('SiliconFlow (China) — API key') && !face.screen().includes('OpenAI — ChatGPT'), face.screen())
+      face.push(KEY.esc); await painted(80)
+      check(`boot face ${columns}x${rows}: esc clears the find and stays`, closed === 0 && !face.screen().includes('find: ') && face.screen().includes('OpenAI — ChatGPT'), face.screen())
+      face.push(KEY.esc); await painted(80)
+      check(`boot face ${columns}x${rows}: a second esc leaves`, closed === 1, `closed ${closed}`)
+    } finally { face.unmount() }
+  }
 } finally {
   globalThis.fetch = fetchBefore
   server.stop(true)

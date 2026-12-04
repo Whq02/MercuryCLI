@@ -85,7 +85,7 @@ const ANTHROPIC_ROW = 'Anthropic — Claude subscription or Console sign-in / AP
 const SUBSCRIPTION_ARM = 'Claude subscription — browser sign-in'
 const USAGE_ARM = 'Anthropic Console — browser sign-in'
 const CARD_PICK_TITLE = 'Anthropic Console — browser sign-in'
-const ROSTER_LEGEND = '↑↓ move · pgup/pgdn page · ↵ sign in · esc back'
+const ROSTER_LEGEND = '↑↓ move · pgup/pgdn page · / find · ↵ sign in · esc back'
 const PICK_LEGEND = '↑↓ move · ↵ pick · esc back'
 const ESC = '\x1b'
 const DOWN = '\x1b[B'
@@ -106,7 +106,8 @@ section('§1 the catalogue: one Anthropic row, second after OpenAI, carrying bot
   check('no row is labelled Claude subscription account', !rows.some(row => row.label === OLD_SUBSCRIPTION_ROW))
   check('no row is labelled Usage-based billing', !rows.some(row => row.label.startsWith('Usage-based billing')))
   check('no row keeps the retired values claudeai or console', !rows.some(row => row.value === 'claudeai' || row.value === 'console'))
-  check('twenty-four rows: one Anthropic row and every other family', rows.length === 24, `loginFamilyRows in src/models/sign-in/flow-cards/loginFamilyRows returned ${rows.length} rows, not 24: add or remove the family row there`)
+  const familyRowCount = rows.filter(row => (owner['loginFamilySectionOf'] as (r: Row) => string)(row) === 'provider').length
+  check('twenty-four family rows: one Anthropic row and every other family', familyRowCount === 24, `loginFamilyRows in src/models/sign-in/flow-cards/loginFamilyRows returned ${familyRowCount} family rows, not 24: add or remove the family row there`)
   const restricted = loginFamilyRows({ engineLegs: false })
   check('a host without engine legs offers the one Anthropic row alone', restricted.length === 1 && restricted[0]?.label === ANTHROPIC_ROW, `loginFamilyRows with engineLegs false in src/models/sign-in/flow-cards/loginFamilyRows must return the Anthropic row alone: ${restricted.map(row => row.label).join(' | ')}`)
   check('the arm pick offers both roads in order: the subscription arm, then the usage-based arm', armPick.map(arm => arm.value).join(',') === 'claudeai,console,key', `anthropicArmPickRows in src/models/sign-in/flow-cards/loginFamilyRows must order its arms claudeai, console, key: ${armPick.map(arm => arm.value).join(',')}`)
@@ -123,7 +124,7 @@ section('§1 the catalogue: one Anthropic row, second after OpenAI, carrying bot
 }
 
 const COLS = 120
-const ROWS = 60
+const ROWS = Math.max(60, loginFamilyRows({ engineLegs: true }).length + 20)
 class FakeStdout extends EventEmitter {
   isTTY = true
   columns = COLS

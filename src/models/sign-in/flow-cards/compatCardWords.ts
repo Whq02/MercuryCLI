@@ -6,7 +6,7 @@ import { keyHostById, keyHosts, type KeyHost } from '../../hosts/keyHost.js'
 import { removeLlmHostProvider, userCompatEndpointSettings, writeEndpoint } from '../../llm-host/index.js'
 import { COMPAT_ENDPOINT_NAME } from '../../../platform/settings/compatProvider.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
-import { ADD_ENDPOINT_TITLE } from './loginFamilyRows.js'
+import { ADD_ENDPOINT_TITLE, hostRowLabel } from './loginFamilyRows.js'
 
 const ADD_ENDPOINT_ADDRESS_LINE = "The server's address, the part before /chat/completions — for example http://localhost:8000/v1"
 const ADD_ENDPOINT_KEY_PROMPT = 'Key (leave empty for a server without one): '
@@ -209,10 +209,6 @@ export async function addEndpointRun(state: AddEndpointState, next: 'read' | 'wr
   if (reading.kind === 'needs-key') return { state: { ...state, step: 'key', found }, draft: '' }
   if (reading.models.length === 0) return { state: { ...state, step: 'model', found }, draft: '' }
   return afterModels({ ...state, found })
-}
-
-export function hostRowLabel(host: KeyHost): string {
-  return `${host.label} — ${host.addressIsYours ? 'a gateway you run, key optional' : 'API key'}`
 }
 
 function hostLimitLine(host: KeyHost): string | null {
