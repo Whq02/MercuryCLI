@@ -245,9 +245,10 @@ To build voice support, run `setup` with Rust installed. That builds
 installed, `setup` also builds the desktop driver addon (`native/desktop`) that
 the `Computer` tool runs through. With Rust installed,
 `setup` also builds the local embedding addon (`native/embed`,
-`bun run scripts/vendor/build-embed.ts`) and fetches the 118 MB BGE model
-(`bun run scripts/vendor/fetch-embed-models.ts --default`); without cargo the
-pack is skipped, setup says so, and Mneme memory lookup runs word match only.
+`bun run scripts/vendor/build-native.ts --pack embed`) and fetches the 118 MB
+BGE model (`bun run scripts/vendor/fetch-embed-models.ts --default`); without
+cargo the pack is skipped, setup says so, and Mneme memory lookup runs word
+match only.
 Every release archive carries the embedding pack built for its platform;
 on Linux and Windows the maths runs a
 vectorised kernel, so a Recall by meaning takes about a tenth of a second (a
