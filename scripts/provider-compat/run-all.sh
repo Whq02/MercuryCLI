@@ -3,7 +3,7 @@
 # gate-watch: src/daemon/runner-wire/*
 # gate-watch: src/engine/connector/seatLive.ts
 # gate-watch: src/engine/message-shapes/message.ts src/engine/rows/*
-# gate-watch: src/models/facts/pins/* src/models/roads/**
+# gate-watch: src/models/facts/pins/* src/models/hosts/* src/models/roads/**
 # gate-watch: src/platform/health/healthReport.ts src/platform/settings/**
 set -u
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"

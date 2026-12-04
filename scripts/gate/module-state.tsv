@@ -1812,6 +1812,8 @@ src/models/facts/pins/mistralPins.ts	facts	process	module	Load-time table with n
 src/models/facts/pins/mistralPins.ts	plain	process	module	Load-time table with no local writer
 src/models/facts/pins/qwenPins.ts	QWEN_DISPLAY_PINS	process	module	Load-time list with no local writer
 src/models/facts/pins/qwenPins.ts	flagship	process	module	Load-time table with no local writer
+src/models/facts/pins/qwenTemplate.ts	EFFORT_LADDER	process	module	load-time data; no local writer
+src/models/facts/pins/qwenTemplate.ts	QWEN4_TEMPLATE_EFFORTS	process	module	load-time data; no local writer
 src/models/facts/pins/qwenTemplate.ts	QWEN_TEMPLATE_EFFORTS	process	module	Load-time list with no local writer
 src/models/facts/pins/qwenTemplate.ts	QWEN_TEMPLATE_EFFORT_STEPS	process	module	Load-time table with no local writer
 src/models/facts/pins/togetherPins.ts	TOGETHER_DISPLAY_PINS	process	module	Load-time list with no local writer
@@ -1973,6 +1975,9 @@ src/models/hosting/vendors/verda.ts	money	process	module	Load-time definition sh
 src/models/hosting/vendors/verda.ts	scriptSchema	process	module	Load-time definition shared by all callers
 src/models/hosting/vendors/verda.ts	typeSchema	process	module	Load-time definition shared by all callers
 src/models/hosting/volumes.ts	volumeRecordSchema	process	module	Load-time definition shared by all callers
+src/models/hosts/nvidia.ts	host	process	module	load-time data; no local writer
+src/models/hosts/sakana.ts	host	process	module	load-time data; no local writer
+src/models/hosts/sambanova.ts	host	process	module	load-time data; no local writer
 src/models/jev/jevContract.ts	JEV_STATUS_KINDS	process	module	Load-time list with no local writer
 src/models/jev/jevKey.ts	identities	process	module	per-road sha256 digest of last resolved Jev API key to detect credential switches across the process
 src/models/jev/jevLedger.ts	resetJevLedger	reset-export

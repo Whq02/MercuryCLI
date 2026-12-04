@@ -1,0 +1,144 @@
+#!/usr/bin/env bun
+import { readdirSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { prepare, root, startWarmthEngine, turn } from './compatWarmthFixture.ts'
+import type { KeyHost } from '../../src/models/hosts/keyHost.ts'
+
+let failures = 0
+function check(label: string, cond: boolean, remedy = ''): void {
+  if (!cond) failures++
+  console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && remedy ? ` — ${remedy}` : ''}`)
+}
+
+const api = await prepare()
+const { keyHosts, keyHostEnvNames } = await import(`${root}/src/models/hosts/keyHost.ts`)
+const all: Record<string, { id: string }> = await import(`${root}/src/models/hosts/all.ts`)
+const { PROVIDER_CREDENTIAL_ENV_VARS, CHILD_WITHHELD_CREDENTIAL_ENV_VARS } = await import(`${root}/src/models/sign-in/credentials/credentialEnvSpellings.ts`)
+const { isRankedWireEffort } = await import(`${root}/src/models/facts/pins/gptPins.ts`)
+const { configuredCompatEndpoints, resolveCompatApiKey, isCompatEndpointCredentialed } = await import(`${root}/src/models/roads/openaicompat/compatAccounts.ts`)
+const { refreshCompatCatalogues, compatEndpointModelIds, compatContextWindowFor } = await import(`${root}/src/models/roads/openaicompat/compatCatalogue.ts`)
+
+type Host = KeyHost
+const hosts: readonly Host[] = keyHosts()
+const dir = `${root}/src/models/hosts`
+const files = readdirSync(dir).filter(name => name.endsWith('.ts') && name !== 'keyHost.ts' && name !== 'all.ts').map(name => name.slice(0, -3)).sort()
+const camel = (id: string): string => id.replace(/-([a-z0-9])/g, (_, letter: string) => letter.toUpperCase())
+const httpsUrl = (value: string, plain = false): boolean => {
+  try {
+    const url = new URL(value)
+    return (url.protocol === 'https:' || (plain && url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) && url.username === '' && url.password === '' && url.search === '' && url.hash === ''
+  } catch { return false }
+}
+
+console.log(`\nkey hosts: ${hosts.length} in the list, ${files.length} files in src/models/hosts\n`)
+console.log('1 · every file has its line in all.ts, and every line its file')
+for (const id of files) check(`${id}.ts is exported from all.ts as ${camel(id)}`, all[camel(id)]?.id === id, `add this line to src/models/hosts/all.ts: export { host as ${camel(id)} } from './${id}.js' (and the file's id must be '${id}')`)
+for (const [name, host] of Object.entries(all)) check(`all.ts export ${name} has its file ${host.id}.ts`, files.includes(host.id) && camel(host.id) === name, `src/models/hosts/${host.id}.ts must exist and the export must be named ${camel(host.id)}`)
+
+console.log('\n2 · every file has the shape the road reads')
+const firstClassEnv = new Set(Object.values(PROVIDER_CREDENTIAL_ENV_VARS as Record<string, readonly string[]>).flat())
+const today = new Date().toISOString().slice(0, 10)
+for (const host of hosts) {
+  const at = `src/models/hosts/${host.id}.ts`
+  const shared = hosts.filter(other => other.id !== host.id && other.keyEnv.some(name => host.keyEnv.includes(name))).map(other => other.id)
+  const faults = [
+    /^[a-z0-9-]{1,32}$/.test(host.id) && host.id !== 'default' ? '' : `id '${host.id}' must match [a-z0-9-]{1,32} and not be 'default'`,
+    host.label.trim() === host.label && host.label.length > 0 && host.label.length <= 40 && !host.label.includes(' — ') ? '' : 'label must be 1 to 40 characters with no dash separator',
+    httpsUrl(host.baseUrl, host.addressIsYours === true) && !host.baseUrl.endsWith('/') ? '' : `baseUrl '${host.baseUrl}' must be an https address with no trailing slash, credentials, query or fragment (http only on loopback, with addressIsYours)`,
+    host.dialect === 'chat-completions' || host.dialect === 'responses' ? '' : `dialect '${String(host.dialect)}' must be chat-completions or responses`,
+    host.keyEnv.length > 0 && host.keyEnv.every(name => /^[A-Z][A-Z0-9_]*$/.test(name) && !name.startsWith('MERCURY_')) ? '' : 'keyEnv needs at least one upper-case environment name that does not start with MERCURY_',
+    host.keyEnv.every(name => !firstClassEnv.has(name)) ? '' : `keyEnv names a variable another provider of Mercury already reads (${host.keyEnv.filter(name => firstClassEnv.has(name)).join(', ')}); leave it out`,
+    shared.length === 0 ? '' : `keyEnv shares a name with ${shared.join(', ')}; one key would switch both on`,
+    httpsUrl(host.keyPage) || (() => { try { return new URL(host.keyPage).protocol === 'https:' } catch { return false } })() ? '' : `keyPage '${host.keyPage}' must be an https address`,
+    host.models.length >= (host.addressIsYours === true && host.liveList ? 0 : 1) && host.models.length <= 6 ? '' : `models holds ${host.models.length}; one to six are wanted (none only for a gateway the user runs, with liveList true)`,
+    new Set(host.models.map(model => model.id)).size === host.models.length && host.models.every(model => model.id.length > 0 && model.id === model.id.trim() && !/\s/.test(model.id)) ? '' : 'model ids must be unique, non-empty and free of spaces',
+    host.models.every(model => (model.contextWindow === undefined || (Number.isInteger(model.contextWindow) && model.contextWindow > 0)) && (model.maxOutputTokens === undefined || (Number.isInteger(model.maxOutputTokens) && model.maxOutputTokens > 0))) ? '' : 'contextWindow and maxOutputTokens must be positive whole numbers of tokens',
+    host.models.every(model => model.contextWindow === undefined || model.maxOutputTokens === undefined || model.maxOutputTokens <= model.contextWindow) ? '' : 'a model\'s maxOutputTokens cannot exceed its contextWindow',
+    host.models.every(model => (model.efforts ?? []).every((word: string) => isRankedWireEffort(word))) ? '' : `efforts holds a word the wire does not rank (${host.models.flatMap(model => (model.efforts ?? []).filter((word: string) => !isRankedWireEffort(word))).join(', ')})`,
+    (host.skip ?? []).every((source: string) => { try { new RegExp(source, 'i'); return true } catch { return false } }) ? '' : 'skip holds a pattern that is not a regular expression',
+    host.models.every(model => !(host.skip ?? []).some((source: string) => { try { return new RegExp(source, 'i').test(model.id) } catch { return false } })) ? '' : 'skip drops one of the file\'s own models',
+    host.note === undefined || (host.note.length > 0 && host.note.length <= 80 && !host.note.endsWith('.') && host.note === host.note.trim()) ? '' : 'note must be one line of 80 characters at most with no closing full stop',
+    host.sources.length >= 1 && host.sources.length <= 5 && host.sources.every(source => httpsUrl(source.url.split('?')[0]!.split('#')[0]!) && /^\d{4}-\d{2}-\d{2}$/.test(source.read) && !Number.isNaN(Date.parse(source.read)) && source.read <= today) ? '' : 'sources needs one to five https pages, each with read as YYYY-MM-DD, not in the future',
+  ].filter(Boolean)
+  check(`${host.id}: shape`, faults.length === 0, `${at}: ${faults.join('; ')}`)
+}
+check('every keyEnv name is withheld from the commands Mercury runs', hosts.every(host => host.keyEnv.every(name => (keyHostEnvNames() as readonly string[]).includes(name) && (CHILD_WITHHELD_CREDENTIAL_ENV_VARS as readonly string[]).includes(name))), 'CHILD_WITHHELD_CREDENTIAL_ENV_VARS in src/models/sign-in/credentials/credentialEnvSpellings.ts must hold every keyEnv name')
+
+console.log('\n3 · every host carries a key, a model list and a turn through Mercury\'s road, on loopback')
+const engine = startWarmthEngine()
+const fetchBefore = globalThis.fetch
+type Seen = { method: string; path: string; headers: Record<string, string> }
+let current: Host | undefined
+let seen: Seen[] = []
+let stray: string[] = []
+let listed: unknown[] = []
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const address = typeof input === 'string' || input instanceof URL ? String(input) : input.url
+  if (new URL(address).hostname === '127.0.0.1') return fetchBefore(input, init)
+  if (current === undefined || !(address === current.baseUrl || address.startsWith(`${current.baseUrl}/`))) {
+    stray.push(address)
+    return new Response('the walker stays on loopback', { status: 599 })
+  }
+  const path = address.slice(current.baseUrl.length)
+  const headers: Record<string, string> = {}
+  new Headers(init?.headers ?? (typeof input === 'object' && 'headers' in input ? input.headers : undefined)).forEach((value, name) => { headers[name.toLowerCase()] = value })
+  seen.push({ method: (init?.method ?? 'GET').toUpperCase(), path, headers })
+  if (path === '/models') return Response.json({ object: 'list', data: listed })
+  return fetchBefore(`${engine.base}/${current.id}${path}`, init)
+}) as typeof fetch
+
+try {
+  for (const host of hosts) {
+    current = host
+    seen = []
+    stray = []
+    const key = `walker-key-${host.id}`
+    const envName = host.keyEnv[0]!
+    const first: KeyHost['models'][number] = host.models[0] ?? { id: 'walker/live-only' }
+    const decoys = (host.skip ?? []).length > 0 ? ['walker-text-embedding-probe', 'walker-whisper-probe', 'walker-rerank-probe'].filter(id => (host.skip ?? []).some((source: string) => new RegExp(source, 'i').test(id))) : []
+    listed = [...host.models.map(model => ({ id: model.id, object: 'model' })), { id: 'walker/live-only', object: 'model', context_length: 4096 }, ...decoys.map(id => ({ id, object: 'model' }))]
+    check(`${host.id}: off with no key`, !configuredCompatEndpoints().some((endpoint: { name: string }) => endpoint.name === host.id), `a host must not stand in the endpoint list before a key is present (${envName} is set in this environment, or a key is stored in the scratch home)`)
+    process.env[envName] = key
+    try {
+      const endpoint = configuredCompatEndpoints().find((entry: { name: string }) => entry.name === host.id)
+      check(`${host.id}: on as the endpoint compat/${host.id} once ${envName} is set`, endpoint?.builtIn === true && endpoint.named === true && endpoint.baseUrl === host.baseUrl && endpoint.dialect === host.dialect && endpoint.label === host.label)
+      const resolved = resolveCompatApiKey(process.env, host.id)
+      check(`${host.id}: the key is read from ${envName}`, resolved?.key === key && resolved.envName === envName && endpoint !== undefined && isCompatEndpointCredentialed(endpoint))
+      if (endpoint === undefined) continue
+      await refreshCompatCatalogues({ name: host.id, force: true })
+      const lists = seen.filter(row => row.path === '/models')
+      if (host.liveList) {
+        check(`${host.id}: the list is asked for at ${host.baseUrl}/models with the key as a bearer`, lists.length === 1 && lists[0]!.method === 'GET' && lists[0]!.headers.authorization === `Bearer ${key}`, `saw ${JSON.stringify(lists.map(row => [row.method, row.headers.authorization === `Bearer ${key}`]))}`)
+        check(`${host.id}: its own headers ride the list request`, Object.entries(host.headers ?? {}).every(([name, value]) => lists[0]?.headers[name.toLowerCase()] === value))
+        const ids: string[] = compatEndpointModelIds(endpoint)
+        check(`${host.id}: the live list stands, without the ids skip names`, host.models.every(model => ids.includes(model.id)) && ids.includes('walker/live-only') && decoys.every(id => !ids.includes(id)), `listed ${ids.join(', ')}`)
+      } else {
+        check(`${host.id}: no list is asked for (liveList is false)`, lists.length === 0)
+        check(`${host.id}: the file's models stand`, JSON.stringify(compatEndpointModelIds(endpoint)) === JSON.stringify(host.models.map(model => model.id)))
+      }
+      if (first.contextWindow !== undefined) check(`${host.id}: ${first.id} takes its window from the file (${first.contextWindow})`, compatContextWindowFor(`compat/${host.id}/${first.id}`) === first.contextWindow)
+      api.switchSession(randomUUID())
+      engine.state.call = { name: 'WarmthEcho', arguments: '{"text":"hello"}' }
+      const before = engine.captures.length
+      const rows = await turn(api, `compat/${host.id}/${first.id}`, [api.createUserMessage({ content: 'Call the echo tool with hello.' })], { owner: `walker-${host.id}` })
+      const sent = engine.captures.slice(before)
+      const wanted = host.dialect === 'responses' ? '/responses' : '/chat/completions'
+      const turnRequest = seen.find(row => row.path === wanted)
+      check(`${host.id}: the turn goes to ${host.baseUrl}${wanted} with the key as a bearer`, turnRequest?.method === 'POST' && turnRequest.headers.authorization === `Bearer ${key}`, `saw ${seen.map(row => `${row.method} ${row.path}`).join(', ')}`)
+      check(`${host.id}: its own headers ride the turn`, Object.entries(host.headers ?? {}).every(([name, value]) => turnRequest?.headers[name.toLowerCase()] === value))
+      check(`${host.id}: the model is sent as ${first.id}`, sent.length > 0 && sent.every(capture => capture.body.model === first.id), `sent ${sent.map(capture => String(capture.body.model)).join(', ')}`)
+      const calls = rows.flatMap(row => row.message.content).filter((block: { type: string }) => block.type === 'tool_use')
+      check(`${host.id}: the reply's tool call comes back whole`, rows.every(row => !row.isApiErrorMessage) && calls.length === 1 && calls[0].name === 'WarmthEcho' && calls[0].input?.text === 'hello', `rows ${JSON.stringify(rows.map(row => row.message.content)).slice(0, 300)}`)
+      check(`${host.id}: nothing left loopback`, stray.length === 0, `asked for ${stray.join(', ')}`)
+    } finally {
+      delete process.env[envName]
+      engine.state.call = undefined
+    }
+  }
+} finally {
+  globalThis.fetch = fetchBefore
+  engine.close()
+}
+
+console.log(`\n${failures === 0 ? `KEY HOSTS GREEN — ${hosts.length} hosts: one file each, one line each in all.ts, each carried through the custom-endpoint road on loopback; none run live` : `KEY HOSTS RED — ${failures} failing`}`)
+process.exit(failures === 0 ? 0 : 1)
