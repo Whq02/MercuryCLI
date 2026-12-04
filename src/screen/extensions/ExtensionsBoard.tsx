@@ -171,7 +171,7 @@ export function ExtensionsBoard({
     setNote(kb.declined.length === 1 ? kb.declined[0]! : `${kb.declined[0]!} (+${kb.declined.length - 1} more — /keys lists the table)`)
   })
 
-  const { onSlotInput, onSlotEscape, slotNode } = slotParts({ slot, setSlot, setFilterText, setNote, note, cols, tokens, runAdd, doUninstallNow, doRemoveSource, runFetchProposal, refresh })
+  const { onSlotInput, onSlotEscape, slotNode } = slotParts({ slot, setSlot, setFilterText, setNote, note, cols, spareRows: view.kind === 'source' ? 1 : 2, tokens, runAdd, doUninstallNow, doRemoveSource, runFetchProposal, refresh })
 
   const { installedColumns, sourceColumns } = boardColumns({ cols, tokens })
 
@@ -211,7 +211,7 @@ export function ExtensionsBoard({
           entry={entry}
           health={healthOf(entry.id)}
           onBack={() => toBoard({ section: 'installed', row: `ext:${view.id}` })}
-          onToggle={() => toggleRow(entry)}
+          onToggle={() => toggleRow(entry, false)}
           onUpdate={() => void doUpdate(entry, { section: 'installed', row: `ext:${view.id}` })}
           onUninstall={() => {
             toBoard({ section: 'installed', row: `ext:${view.id}` })
@@ -317,6 +317,7 @@ export function ExtensionsBoard({
               active: slot !== null,
               node: slotNode.node,
               rows: slotNode.rows,
+              ...(slotNode.paints !== undefined ? { paints: slotNode.paints } : {}),
               onInput: onSlotInput,
               onEscape: onSlotEscape,
             }

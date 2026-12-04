@@ -221,7 +221,7 @@ export type MergeVerdictFact = {
   stage?: (typeof CREW_MERGE_STAGES)[number]
   conflicts?: ReadonlyArray<{ path: string; regions?: number }>
   paths?: readonly string[]
-  verification: { state: (typeof CREW_VERIFICATION_STATES)[number]; command?: string; exitCode?: number | null; durationMs?: number; diagnostics?: number; checked?: number; unchecked?: number; outputTail?: string }
+  verification: { state: (typeof CREW_VERIFICATION_STATES)[number]; command?: string; started?: true; exitCode?: number | null; durationMs?: number; diagnostics?: number; checked?: number; unchecked?: number; outputTail?: string }
   reconciler?: { ran: boolean }
   waitedMs?: number
   next?: string
@@ -256,6 +256,7 @@ export function observedMergeVerdict(verdict: MergeVerdictFact): ObservedPayload
       verification: {
         state: verdict.verification.state,
         ...(verdict.verification.command === undefined ? {} : { command: clip(verdict.verification.command, 400) }),
+        ...(verdict.verification.started === true ? { started: true as const } : {}),
         ...(verdict.verification.exitCode === undefined ? {} : { exitCode: verdict.verification.exitCode }),
         ...(durationMs === undefined ? {} : { durationMs }),
         ...(verdict.verification.diagnostics === undefined ? {} : { diagnostics: verdict.verification.diagnostics }),

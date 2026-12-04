@@ -5,16 +5,10 @@ edition.workspace = true
 description = "Mercury's on-device transcriber, as a Node-API module: whisper.cpp, statically linked through whisper-rs, over a 16 kHz mono take held in memory — a loaded model answers a transcript on a background thread, and nothing leaves the machine"
 publish.workspace = true
 
-[lib]
-crate-type = ["cdylib"]
-
 [dependencies]
 napi.workspace = true
-napi-derive.workspace = true
+mercury_boundary.workspace = true
 whisper-rs = { version = "0.16", default-features = false }
 
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 whisper-rs = { version = "0.16", default-features = false, features = ["metal"] }
-
-[build-dependencies]
-napi-build.workspace = true

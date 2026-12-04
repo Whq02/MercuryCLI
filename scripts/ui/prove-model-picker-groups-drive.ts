@@ -7,6 +7,7 @@ import { resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { showsId } from '../lib/pickerCells.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -59,7 +60,7 @@ const ROOT = realpathSync(mkdtempSync(join(tmpdir(), 'model-picker-groups-')))
 const CWD = join(ROOT, 'fixture-cwd')
 mkdirSync(join(CWD, '.mercury'), { recursive: true })
 writeFileSync(join(CWD, 'README.md'), 'a fixture folder\n')
-const NODE = existsSync(join(dirname(BIN), 'vendor', 'node', 'bin', 'node')) ? join(dirname(BIN), 'vendor', 'node', 'bin', 'node') : 'node'
+const NODE = existsSync(vendoredNodeIn(dirname(BIN))) ? vendoredNodeIn(dirname(BIN)) : 'node'
 
 function childEnv(home: string, openrouterBase: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
@@ -183,6 +184,9 @@ const headingOf = (lines: string[], name: string): string => innerOf(lines.find(
 const headingRow = (lines: string[], name: string): number => lines.findIndex(l => new RegExp(`[▾▸❯] ${name} · `).test(l))
 const boxedRow = (lines: string[]): string => innerOf(lines.find(l => l.includes('│ ❯ ')) ?? '').replace(/^❯ /, '')
 const rowOf = (lines: string[], id: string): string => innerOf(lines.find(l => l.includes(`  ${id}  `) || l.includes(`  ${id}`)) ?? '')
+const headingNames = (lines: string[]): string[] => lines.flatMap(l => /[▾▸❯] ([A-Z][A-Z. ]*?) · /.exec(l)?.[1] ?? [])
+const aliasCell = (row: string): string => row.replace(/^❯ /, '').split(/ {2,}/)[0] ?? ''
+const carriesParen = (row: string): boolean => aliasCell(row).includes('(') || showsId(row, GROWN_ID)
 const groupRows = (lines: string[], name: string): string[] => {
   const at = headingRow(lines, name)
   if (at < 0) return []
@@ -318,9 +322,11 @@ try {
   check('re-opened from the session now on an OpenRouter model: OPENROUTER leads, its row current, ANTHROPIC after it', headingRow(reopened, 'OPENROUTER') >= 0 && headingRow(reopened, 'OPENROUTER') < headingRow(reopened, 'ANTHROPIC') && /\S.* {2,}\S*llama-5-405b-instruct {2,}current {2,}/.test(rowOf(reopened, LLAMA_END) || boxedRow(reopened)), `${headingOf(reopened, 'OPENROUTER')} · ${boxedRow(reopened)}`, 'the seat provider must lead and its row read current; see orderPickerGroups in src/models/facts/modelPickerGroups.ts and the seat handling in src/commands/model/picker/MercuryModelPicker.tsx')
   check(`a pick saves the default (the receipt says so), so the session switches back to ${SEAT_NAME} before the second session: the receipt names it`, back.some(l => l.includes(`Set model to ${SEAT_NAME}`) && l.includes('saved as your default')), back.filter(l => l.includes('Set model')).map(innerOf).join(' | '), 'the pick must print the Set model to receipt with saved as your default; see src/commands/model/persistModelChoice.ts and src/commands/model/picker/apply.ts')
   check("a second session on the saved default: ANTHROPIC leads again (the seat's own), OPENROUTER next by most recent use (the ledger's), OPENAI after it in today's order", headingRow(second, 'ANTHROPIC') >= 0 && headingRow(second, 'ANTHROPIC') < headingRow(second, 'OPENROUTER') && headingRow(second, 'OPENROUTER') < headingRow(second, 'OPENAI'), `${headingRow(second, 'ANTHROPIC')} / ${headingRow(second, 'OPENROUTER')} / ${headingRow(second, 'OPENAI')}`, 'groups order as seat provider, then most recent use from the ledger, then the fixed order; see orderPickerGroups in src/models/facts/modelPickerGroups.ts; ' + HINT_LEDGER)
-  const parenthesised = metacharacter.filter(l => showsId(l, GROWN_ID)).length
+  const drawn = headingNames(metacharacter).flatMap(name => groupRows(metacharacter, name))
+  const parenthesised = drawn.filter(carriesParen).length
+  const grownDrawn = drawn.some(row => showsId(row, GROWN_ID))
   const matchHeader = /Mercury · model · (\d+) of ([1-9]\d*) match/.exec(metacharacter.map(innerOf).join('\n'))
-  check(`a regex metacharacter in the filter is text: "(" matches exactly the rows whose alias carries one (the grown ${GROWN_ALIAS_WORD} row once it has landed, never a heading) and the header counts them of the whole reach, never 0 of 0`, matchHeader !== null && Number(matchHeader[1]) === parenthesised && !metacharacter.some(l => l.includes('0 of 0 match')) && metacharacter.some(l => innerOf(l) === '/ (') && (parenthesised === 0 ? headingRow(metacharacter, 'OPENROUTER') < 0 : headingRow(metacharacter, 'ANTHROPIC') < 0 && showsId(boxedRow(metacharacter), GROWN_ID)), `${metacharacter.filter(l => l.includes('Mercury · model') || l.includes('/ (')).map(innerOf).join(' | ')} · ${parenthesised} parenthesised row(s) · boxed: ${boxedRow(metacharacter)}`, 'the filter must treat a regex metacharacter as plain text and count matches of the whole reach, never 0 of 0; see matchesPickerFilter and pickerReachTotal in src/models/facts/modelPickerGroups.ts')
+  check(`a regex metacharacter in the filter is text: "(" matches exactly the rows of the reach whose alias carries one (the grown ${GROWN_ALIAS_WORD} row once it has landed, every other such row of the reach, never a heading) and the header counts them of the whole reach, never 0 of 0`, matchHeader !== null && Number(matchHeader[1]) === parenthesised && parenthesised === drawn.length && !metacharacter.some(l => l.includes('0 of 0 match')) && metacharacter.some(l => innerOf(l) === '/ (') && (grownDrawn ? showsId(boxedRow(metacharacter), GROWN_ID) : headingRow(metacharacter, 'OPENROUTER') < 0), `${metacharacter.filter(l => l.includes('Mercury · model') || l.includes('/ (')).map(innerOf).join(' | ')} · ${parenthesised} of ${drawn.length} drawn row(s) carry one: ${drawn.map(aliasCell).join(' | ')} · boxed: ${boxedRow(metacharacter)}`, 'the filter must treat a regex metacharacter as plain text and count matches of the whole reach, never 0 of 0; see matchesPickerFilter and pickerReachTotal in src/models/facts/modelPickerGroups.ts')
   const composerOf = (lines: string[]): string => (lines.find(l => l.includes('│❯ ')) ?? '').replace(/^.*?│❯ /, '').replace(/\s*│?\s*$/, '').trim()
   check('the picker opened by the chord over a typed draft (the composer never submitted it: the draft still stands in the composer under the picker, no switch receipt)', draftOpenPicker.some(l => innerOf(l) === 'Mercury · model') && composerOf(draftOpen) === DRAFT && !draftOpen.some(l => l.includes('Set model to')), `${draftOpenPicker.slice(1, 4).map(innerOf).join(' | ')} · composer "${composerOf(draftOpen)}"`, 'the picker opened by the ctrl+x j chord (command:model) must leave the typed composer draft unsent and print no switch receipt; the picker is src/commands/model/picker/MercuryModelPicker.tsx')
   check(`a click outside the picker (col ${OUTSIDE.col}, row ${OUTSIDE.row}: the margin beside the panel) closes it and the draft is back in the composer exactly as typed`, !draftClosed.some(l => l.includes('Mercury · model')) && draftClosed.some(l => l.includes('Kept model as')) && composerOf(draftClosed) === DRAFT, `composer "${composerOf(draftClosed)}"`, 'a click on the margin outside the panel must close the picker and leave the composer draft as typed; the picker is src/commands/model/picker/MercuryModelPicker.tsx')

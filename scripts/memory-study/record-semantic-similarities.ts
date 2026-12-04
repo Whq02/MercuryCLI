@@ -1,10 +1,8 @@
 #!/usr/bin/env bun
-import { createRequire } from 'node:module'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { EMBED_ADDON_FILE, embedPackDirFor } from '../../src/sessions/mneme/embedPack.js'
+import { loadNativePack } from '../../src/platform/native/loader.js'
 import { EMBED_MODELS, EMBED_MODELS_VENDOR_PATH } from '../../src/sessions/mneme/embedModels.js'
-import { voicePackPlatform } from '../../src/integrations/voice-pack/voicePack.js'
 import { STUDY_FIXTURE_PATH, loadStudyCorpus, type StudyCorpus, type StudySimEntry } from './bench-semantic-recall.js'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -16,10 +14,9 @@ interface SimilarityRecorder {
   unloadModel(handle: number): void
 }
 
-export function openRecorder(root = ROOT): SimilarityRecorder | null {
-  const addonPath = join(embedPackDirFor(root, voicePackPlatform()), EMBED_ADDON_FILE)
-  if (!existsSync(addonPath)) return null
-  return createRequire(import.meta.url)(addonPath) as SimilarityRecorder
+export function openRecorder(): SimilarityRecorder | null {
+  const load = loadNativePack('embed')
+  return load.state === 'ok' ? (load.addon as unknown as SimilarityRecorder) : null
 }
 
 export function recordSimilarities(corpus: StudyCorpus, recorder: SimilarityRecorder, modelFile: string, decimals = 6): Record<string, StudySimEntry[]> {

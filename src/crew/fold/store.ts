@@ -60,6 +60,7 @@ export type FoldRecord = {
   holder?: LeaseHolder
   batch?: { links: Array<{ seq: number; laneId: string; laneTip: string; commit: string; stage: FoldStage; baseSha: string; stood?: OlderCopies }>; landing: number }
   recoveries?: number
+  laneGone?: true
   pending?: FoldVerdict
 }
 
@@ -149,7 +150,9 @@ export type FoldStore = {
   rows(): StoredLane[]
   take(lane: StoredLane): Promise<boolean>
   journal(seq: number, step: FoldStep, record: FoldRecord): void
+  claim(seq: number, step: FoldStep, record: FoldRecord, behind: readonly number[]): number
   settle(seq: number, verdict: FoldVerdict): void
+  settleUnclaimed(seq: number, verdict: FoldVerdict): boolean
   leave(seq: number): void
   ownerLives(lane: StoredLane): Promise<boolean>
   close(): void
@@ -176,6 +179,11 @@ export async function openFoldStore(commonDir: string): Promise<FoldStore> {
     return row ? laneOf(row) : null
   }
   const unsettled = (): StoredLane[] => db.prepare("SELECT * FROM lanes WHERE state <> 'settled' ORDER BY seq").all().map(laneOf)
+  const settleRow = (seq: number, verdict: FoldVerdict): void => {
+    db.prepare("UPDATE lanes SET state = 'settled', settled = ?, verdict = ? WHERE seq = ? AND state <> 'settled'").run(Date.now(), JSON.stringify(verdict), seq)
+    db.prepare("DELETE FROM lanes WHERE state = 'settled' AND seq <= (SELECT MAX(seq) FROM lanes) - ?").run(SETTLED_ROWS_KEPT)
+  }
+  const claimed = (seq: number): boolean => unsettled().some(row => row.seq !== seq && (row.record.batch?.links ?? []).slice(1, row.record.batch?.landing ?? 0).some(link => link.seq === seq))
   return {
     file,
     commonDir,
@@ -205,12 +213,26 @@ export async function openFoldStore(commonDir: string): Promise<FoldStore> {
     journal(seq, step, record) {
       transaction(() => db.prepare("UPDATE lanes SET step = ?, record = ? WHERE seq = ? AND state <> 'settled'").run(step, JSON.stringify(record), seq))
     },
-    settle(seq, verdict) {
-      transaction(() => {
-        db.prepare("UPDATE lanes SET state = 'settled', settled = ?, verdict = ? WHERE seq = ? AND state <> 'settled'").run(Date.now(), JSON.stringify(verdict), seq)
-        db.prepare("DELETE FROM lanes WHERE state = 'settled' AND seq <= (SELECT MAX(seq) FROM lanes) - ?").run(SETTLED_ROWS_KEPT)
+    claim(seq, step, record, behind) {
+      return transaction(() => {
+        const gone = behind.findIndex(other => (one(other)?.state ?? 'settled') === 'settled')
+        if (gone !== -1) return gone
+        db.prepare("UPDATE lanes SET step = ?, record = ? WHERE seq = ? AND state <> 'settled'").run(step, JSON.stringify(record), seq)
+        return behind.length
       })
+    },
+    settle(seq, verdict) {
+      transaction(() => settleRow(seq, verdict))
       live.delete(liveKey(file, seq))
+    },
+    settleUnclaimed(seq, verdict) {
+      const settled = transaction(() => {
+        if (claimed(seq)) return false
+        settleRow(seq, verdict)
+        return true
+      })
+      if (settled) live.delete(liveKey(file, seq))
+      return settled
     },
     leave(seq) {
       if (!live.delete(liveKey(file, seq))) return

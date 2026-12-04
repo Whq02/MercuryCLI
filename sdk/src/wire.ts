@@ -284,6 +284,7 @@ export type SessionFactsResult = {
       why: 'usage limit' | 'provider busy' | 'provider overloaded'
       words: string
       resumes_at_ms?: number
+      retried?: true
     }
     unread_notices?: number
     command?: string
@@ -668,6 +669,7 @@ export type SessionFactsResult = {
         verification?: {
           state: 'failed' | 'verified' | 'unverified' | 'diagnostics_clean' | 'timed_out'
           command?: string
+          started?: true
           exitCode?: null | number
           durationMs?: number
           diagnostics?: number
@@ -703,6 +705,7 @@ export type SessionFactsResult = {
         verification?: {
           state: 'failed' | 'verified' | 'unverified' | 'diagnostics_clean' | 'timed_out'
           command?: string
+          started?: true
           exitCode?: null | number
           durationMs?: number
           diagnostics?: number
@@ -876,6 +879,7 @@ export interface MethodParams {
   "session/claim": {
   session_id: string
   model?: string
+  model_sign_outs?: number
   mode?: string
   effort?: string
   resume?: boolean
@@ -1491,6 +1495,11 @@ export const METHODS: Record<MethodName, MethodSchema> = {
         },
         "model": {
           "type": "string"
+        },
+        "model_sign_outs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "mode": {
           "type": "string"

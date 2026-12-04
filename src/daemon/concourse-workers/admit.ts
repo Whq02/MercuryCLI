@@ -15,13 +15,14 @@ import { readSessionWorkers, unwrittenSessionRecordsRefusalRidingOut } from './s
 import { reactivateConcourseSession } from './reactivate.js'
 import type { ConcourseWorkerRecordV1 } from './record.js'
 import { validateWorkerModelChoice, canonicalWorkerModelId } from '../../screen/concourse-model/workerModels.js'
-import { refreshSignInReads, describeSignInRead, signInStoreOpened } from '../session-seat/signInView.js'
+import { refreshSignInReads, signInStoreOpened } from '../session-seat/signInView.js'
 import { isLocalModelId } from '../../models/roads/local/localCatalogue.js'
 import { partiallySanitizeUnicode } from '../../platform/text/unicodeSanitization.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { resolveEffectiveSettingsSnapshot } from '../../platform/substrate/startupMenu.js'
 import { seatInitialPermissionMode } from './spec.js'
-import { resumeModelKeyOf, localModelNotServedNote, laneOffNote } from './admitModel.js'
+import { resumeModelChoiceOf, localModelNotServedNote, laneOffNote, dashJoined, modelRefusalWords } from './admitModel.js'
+import { carriedSignOuts, choiceSignOuts, withdrawnChoiceFamily } from '../../models/roads/providerUsage.js'
 import { rewarmAfterFirstLine, warmSeatAnswer } from './admitWarm.js'
 import { coldRunnerIdOf, coldSpecOf, coldSeatAnswer } from './admitCold.js'
 import { randomUUID } from '../../platform/primitives/crypto.js'
@@ -69,6 +70,7 @@ export interface ConcourseAdmitRequest {
   workspaceDir: string
   isolation?: WorkspaceIsolation
   modelKey?: string
+  modelSignOuts?: number
   effort?: string
   title?: string
   agentName?: string
@@ -92,6 +94,7 @@ export type ConcourseRefusalCode =
   | 'runtime-ceiling'
   | 'workspace-collision'
   | 'invalid-request'
+  | 'model-refused'
   | 'not-ready'
   | 'spawn-failed'
   | 'no-repository'
@@ -132,6 +135,7 @@ export interface AdmitSeat {
   effectiveIsolation: WorkspaceIsolation
   kind: SessionKind
   modelKey: string
+  modelSignOuts: number | undefined
   modelDisplayName: string
   keyless: boolean
   kit: SessionKitV1
@@ -158,21 +162,29 @@ export function makeConcourseAdmitHandler(
       }
       req = { ...req, effort: level }
     }
-    const retainedModelKey =
+    const retained =
       req.modelKey === undefined && req.resumeSessionId !== undefined
-        ? resumeModelKeyOf(req.resumeSessionId, req.workspaceDir, deps.dir)
+        ? resumeModelChoiceOf(req.resumeSessionId, req.workspaceDir, deps.dir)
+        : undefined
+    const retainedModelKey = retained?.modelKey
+    const vacated =
+      req.modelKey !== undefined && req.vacatingSessionId !== undefined
+        ? resumeModelChoiceOf(req.vacatingSessionId, req.workspaceDir, deps.dir)
         : undefined
     await signInStoreOpened()
     refreshSignInReads(true)
-    const validated = await validateWorkerModelChoice(req.modelKey ?? retainedModelKey, 'session')
+    const checked = await validateWorkerModelChoice(req.modelKey ?? retainedModelKey, 'session')
+    const withdrawnFamily = checked.ok && retained !== undefined ? withdrawnChoiceFamily(checked.entry.modelId, retained.signOuts) : undefined
+    const validated: typeof checked = withdrawnFamily !== undefined ? { ok: false, reason: `no-credential:${withdrawnFamily}` } : checked
     let admission = validated
     let retainedNote: string | undefined
     if (!validated.ok && req.modelKey === undefined && retainedModelKey !== undefined && validated.reason.startsWith('no-credential:')) {
       const unnamed = await validateWorkerModelChoice(undefined, 'session')
-      if (unnamed.ok) {
+      if (unnamed.ok && checked.ok && unnamed.entry.modelId === checked.entry.modelId) admission = checked
+      else if (unnamed.ok) {
         admission = unnamed
         const continues = unnamed.keyless === true ? 'the first model send picks the neutral default; /model chooses' : `it continues on ${unnamed.entry.displayName} (the neutral default); /model chooses`
-        retainedNote = `${(await laneOffNote(validated.reason)) ?? `the session's model ${retainedModelKey} has no credential here`} — ${continues}`
+        retainedNote = dashJoined([(await laneOffNote(validated.reason)) ?? `the session's model ${retainedModelKey} has no credential here`, continues])
       }
     }
     const named = req.modelKey ?? retainedModelKey
@@ -183,14 +195,13 @@ export function makeConcourseAdmitHandler(
       retainedNote = localModelNotServedNote(id)
     }
     if (!admission.ok) {
-      const read = admission.reason.startsWith('no-credential:') ? ` — ${describeSignInRead(admission.reason.slice('no-credential:'.length))}` : ''
-      const laneOff = await laneOffNote(admission.reason)
-      const said = laneOff !== undefined ? ` — ${laneOff}` : `${admission.action !== undefined ? ` · ${admission.action}` : ''}${admission.detail !== undefined ? ` — ${admission.detail}` : ''}`
-      const error = `model refused (${admission.reason})${said}${read} (got ${JSON.stringify(req.modelKey ?? retainedModelKey ?? '(unset → registry default)')}${retainedModelKey !== undefined && req.modelKey === undefined ? ' — the model this session ran on; --model picks another' : ''})`
+      const error = `${await modelRefusalWords(admission)} (got ${JSON.stringify(req.modelKey ?? retainedModelKey ?? '(unset → registry default)')}${retainedModelKey !== undefined && req.modelKey === undefined ? ' — the model this session ran on; --model picks another' : ''})`
       console.error(`[daemon] admission refused: ${error}`)
-      return { ok: false, code: 'invalid-request', error }
+      return { ok: false, code: 'model-refused', error }
     }
     const modelKey = admission.entry.modelId
+    const carried = admission !== checked ? undefined : (retained ?? (vacated?.modelKey === modelKey ? vacated : undefined) ?? (req.modelSignOuts !== undefined ? { signOuts: req.modelSignOuts } : undefined))
+    const modelSignOuts = carried !== undefined ? carriedSignOuts(modelKey, carried.signOuts) : choiceSignOuts(modelKey)
     const modelDisplayName = admission.entry.displayName
     const keyless = admission.keyless === true
     if (keyless && admission.note !== undefined && retainedNote === undefined) retainedNote = admission.note
@@ -258,6 +269,7 @@ export function makeConcourseAdmitHandler(
           standing,
           {
             modelKey,
+            ...(modelSignOuts !== undefined ? { modelSignOuts } : {}),
             modelDisplayName,
             ...(keyless ? { keyless: true } : {}),
             ...(req.effort !== undefined ? { effort: req.effort } : {}),
@@ -321,7 +333,7 @@ export function makeConcourseAdmitHandler(
       const facts = readSessionFacts(previous.sessionId, deps.dir)
       carryClearModel(home, sessionId, previous.sessionId, facts?.model.setting ?? previous.modelKey)
     }
-    const seat: AdmitSeat = { req, deps, records, workspaceId, effectiveIsolation, kind, modelKey, modelDisplayName, keyless, kit, preset, retainedNote, carryBuildNotices }
+    const seat: AdmitSeat = { req, deps, records, workspaceId, effectiveIsolation, kind, modelKey, modelSignOuts, modelDisplayName, keyless, kit, preset, retainedNote, carryBuildNotices }
     if (
       deps.claimWarm !== undefined &&
       kind === 'oculus' &&
@@ -339,6 +351,7 @@ export function makeConcourseAdmitHandler(
         workspaceId,
         sessionId: claimSessionId,
         modelKey,
+        ...(modelSignOuts !== undefined ? { modelSignOuts } : {}),
         effort: claimEffort,
         permissionMode: claimPosture,
         ...(req.permissionModeTyped === true ? { permissionModeTyped: true as const } : {}),
@@ -394,7 +407,7 @@ export function makeConcourseAdmitHandler(
       worktreePath = wt.path
       worktreeBranch = wt.branchName
     }
-    const { snapshot, effort, runnerArgv, spec } = coldSpecOf({ req, records, workspaceId, sessionId, runnerId, worktreePath, workerCwd, modelKey, keyless, kit, kind })
+    const { snapshot, effort, runnerArgv, spec } = coldSpecOf({ req, records, workspaceId, sessionId, runnerId, worktreePath, workerCwd, modelKey, modelSignOuts, keyless, kit, kind })
     carryBuildNotices(sessionId)
     const reg = roster.registerLongLived(runnerId, spec)
     if (!reg.ok) return { ok: false, code: 'spawn-failed', error: reg.error ?? 'registerLongLived refused' }

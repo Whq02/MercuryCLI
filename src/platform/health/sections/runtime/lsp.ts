@@ -1,24 +1,9 @@
-import { existsSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
 import { mercuryLspEnabled } from '../../../../integrations/lsp/mercuryLsp.js'
-import { mercuryLspServersInvalidNote, probeBuiltinTsServer } from '../../../../integrations/lsp/builtinServers.js'
+import { mercuryLspServersInvalidNote, probeBuiltinTsServer, projectCompilerEvidence } from '../../../../integrations/lsp/builtinServers.js'
 import { compileDbRemedy, mercuryLspCppEnabled, probeBuiltinClangd, probeCompileDb } from '../../../../integrations/lsp/clangdLane.js'
 import { probeGodotEditorReachable, probeGodotLane } from '../../../../integrations/lsp/godotLane.js'
 import { getInitializationStatus, getLspServerManager } from '../../../../integrations/lsp/serverManagerLifecycle.js'
 import { flagAsSet, type CheckSpec } from '../../healthReport.js'
-import { passedOver } from '../../../errors/passedOver.js'
-
-function readTsVersion(tsPath: string): string | null {
-  try {
-    const pkgPath = join(dirname(dirname(tsPath)), 'package.json')
-    if (!existsSync(pkgPath)) return null
-    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { version?: string }
-    return pkg.version ?? null
-  } catch (error) {
-    passedOver(error)
-    return null
-  }
-}
 
 export function lspCheck(): CheckSpec {
   return {
@@ -33,7 +18,7 @@ export function lspCheck(): CheckSpec {
       }
       const probe = probeBuiltinTsServer()
       const tsEvidence = probe.typescriptPath
-        ? `typescript@${readTsVersion(probe.typescriptPath) ?? '?'}`
+        ? (projectCompilerEvidence(probe) ?? `typescript@${probe.typescriptVersion ?? '?'}`)
         : 'no workspace typescript'
       const laneSegments: string[] = []
       if (!mercuryLspCppEnabled()) {

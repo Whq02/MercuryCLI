@@ -4,7 +4,7 @@ import type { PermissionMode } from '../../permissions/rules/permissions.js'
 import { deriveSessionKitForWorkspace, kitDeltasUnreadNote, restampSessionKit, type SessionKitV1, type KitStampSource } from '../session-seat/sessionKit.js'
 import { sessionKindOfAsker, type SessionKind } from './sessionKind.js'
 import { workerPidAlive } from './workerIdentity.js'
-import { turnInFlightOf, sessionActivityOf, type ConcourseWorkerRecordV1, clearParkedFields, stampParked } from './record.js'
+import { turnInFlightOf, sessionActivityOf, type ConcourseWorkerRecordV1, clearParkedFields, stampParked, stampModelChoice } from './record.js'
 import { updateConcourseWorkers, updateConcourseWorkersRidingOut } from './store.js'
 import type { ConcourseRefusalCode, ConcourseAdmitResult, ConcourseAdmitDeps } from './admit.js'
 import { type ConcourseMoveV1, evaluateConcourseAdmission, type WorkspaceIsolation } from './admission.js'
@@ -63,6 +63,7 @@ export async function reactivateConcourseSession(
   rec: ConcourseWorkerRecordV1,
   args: {
     modelKey: string
+    modelSignOuts?: number
     modelDisplayName?: string
     keyless?: true
     effort?: string
@@ -138,6 +139,7 @@ export async function reactivateConcourseSession(
       workspaceId: rec.workspaceId,
       sessionId: rec.sessionId,
       modelKey: args.modelKey,
+      ...(args.modelSignOuts !== undefined ? { modelSignOuts: args.modelSignOuts } : {}),
       effort,
       permissionMode: claimPosture,
       ...(args.permissionModeTyped === true ? { permissionModeTyped: true as const } : {}),
@@ -155,7 +157,8 @@ export async function reactivateConcourseSession(
           const current = workers[rec.runnerId]
           if (!current || current.endedAt !== undefined) return
           if (short !== rec.runnerId) delete workers[rec.runnerId]
-          const next: ConcourseWorkerRecordV1 = { ...current, runnerId: short, modelKey: args.modelKey, effort, lastLiveAt: Date.now() }
+          const next: ConcourseWorkerRecordV1 = { ...current, runnerId: short, effort, lastLiveAt: Date.now() }
+          stampModelChoice(next, args.modelKey, args.modelSignOuts)
           if (args.keyless === true) next.keyless = true
           else delete next.keyless
           if (claimed.pid !== undefined) {
@@ -199,12 +202,12 @@ export async function reactivateConcourseSession(
   }
   const keylessDrift = (args.keyless === true) !== (rec.keyless === true)
   const runnerArgvDrift = args.runnerArgv !== undefined && args.runnerArgv.length > 0 && JSON.stringify(args.runnerArgv) !== JSON.stringify(rec.runnerArgv)
-  if (args.modelKey !== rec.modelKey || effort !== rec.effort || isolationDrift || keylessDrift || runnerArgvDrift) {
+  if (args.modelKey !== rec.modelKey || args.modelSignOuts !== rec.modelSignOuts || effort !== rec.effort || isolationDrift || keylessDrift || runnerArgvDrift) {
     try {
       await updateConcourseWorkersRidingOut(workers => {
         const w = workers[rec.runnerId]
         if (!w || w.endedAt !== undefined) return
-        w.modelKey = args.modelKey
+        stampModelChoice(w, args.modelKey, args.modelSignOuts)
         w.effort = effort
         if (args.keyless === true) w.keyless = true
         else delete w.keyless
@@ -261,6 +264,7 @@ export async function reactivateConcourseSession(
       sessionId: rec.sessionId,
       workspaceId: rec.workspaceId,
       modelKey: args.modelKey,
+      ...(args.modelSignOuts !== undefined ? { modelSignOuts: args.modelSignOuts } : {}),
       ...(args.keyless ? { keyless: true } : {}),
       effort,
       kit,

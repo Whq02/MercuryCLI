@@ -102,6 +102,7 @@ function isRawIdLike(id: string, candidate: string): boolean {
   const untagged = raw.replace(CONTEXT_TAG_RE, '')
   const bare = stripModelCarrierPrefix(id)
   if (clean === raw || clean === untagged || clean === bare) return true
+  if (clean.includes('/') && untagged.endsWith(`/${clean}`)) return true
   if (/\s/.test(clean)) return false
   const tail = bare.includes('/') ? bare.slice(bare.lastIndexOf('/') + 1) : bare
   return clean === tail && /[-_/]/.test(clean)

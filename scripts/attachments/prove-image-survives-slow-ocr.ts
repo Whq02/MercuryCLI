@@ -9,12 +9,12 @@ const scratch = mkdtempSync(join(tmpdir(), 'image-survives-slow-ocr-'))
 const binDir = join(scratch, 'bin')
 mkdirSync(binDir, { recursive: true })
 const prevPath = process.env.PATH
-const prevDesktopPack = process.env.MERCURY_DESKTOP_PACK_DIR
+const prevNativePack = process.env.MERCURY_NATIVE_PACK_DIR
 const prevDelay = process.env.MERCURY_TEST_OCR_DELAY_MS
 process.env.MERCURY_CONFIG_DIR = join(scratch, 'home')
 process.env.MERCURY_BARE = '1'
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
-process.env.MERCURY_DESKTOP_PACK_DIR = join(scratch, 'no-desktop-pack')
+process.env.MERCURY_NATIVE_PACK_DIR = join(scratch, 'no-native-pack')
 delete process.env.MERCURY_HOME
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
@@ -104,8 +104,8 @@ try {
 } finally {
   if (prevPath === undefined) delete process.env.PATH
   else process.env.PATH = prevPath
-  if (prevDesktopPack === undefined) delete process.env.MERCURY_DESKTOP_PACK_DIR
-  else process.env.MERCURY_DESKTOP_PACK_DIR = prevDesktopPack
+  if (prevNativePack === undefined) delete process.env.MERCURY_NATIVE_PACK_DIR
+  else process.env.MERCURY_NATIVE_PACK_DIR = prevNativePack
   if (prevDelay === undefined) delete process.env.MERCURY_TEST_OCR_DELAY_MS
   else process.env.MERCURY_TEST_OCR_DELAY_MS = prevDelay
   rmSync(scratch, { recursive: true, force: true })

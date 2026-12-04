@@ -1,5 +1,5 @@
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
-import { localFetchOptions } from '../local/localFetch.js'
+import { localFetchOptions, type LocalHop } from '../local/localFetch.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { sendWithCacheField } from '../cacheFieldRetry.js'
 import { wrapFetchWithWireDump } from '../../../engine/requests/dumpPrompts.js'
@@ -175,6 +175,12 @@ export interface CompatFault {
   classification?: 'authentication_failed' | 'billing_error' | 'rate_limit' | 'server_error' | 'invalid_request'
   retryAfterMs?: number
   outage?: OutageCause
+  offMachine?: string
+}
+
+export function offMachineFault(fault: CompatFault, server: string, target: string): CompatFault {
+  const why = fault.status !== undefined && fault.message !== `HTTP ${fault.status}` ? `HTTP ${fault.status}: ${fault.message}` : fault.message
+  return { ...fault, offMachine: `The local server at ${new URL(server).host} redirected this request off this machine to ${target}, where it failed: ${why.replace(/\.$/, '')}.` }
 }
 
 
@@ -376,6 +382,72 @@ export function startLocalSilenceWatch(args: {
   }
 }
 
+export function startLocalIngestWatch(ingest: { ingestStartedAt: number }, law: LocalStreamLaw, needs: Pick<CompatStreamNeeds, 'timers' | 'publish' | 'wait' | 'cut' | 'controller'> & { askLoadedAtSend: boolean }): { stop(): void } {
+  const { timers, publish, wait, cut, controller } = needs
+  let stopped = false
+  let promisedMs = law.promiseMs
+  let promiseLoop: LocalLivenessLoop | null = null
+  let loadingHandle: TimerHandle | null = null
+  const stopIngestWatch = (): void => {
+    promiseLoop?.stop()
+    promiseLoop = null
+    if (loadingHandle !== null) {
+      timers.clearTimeout(loadingHandle)
+      loadingHandle = null
+    }
+  }
+  const startPromiseLoop = (): void => {
+    promiseLoop?.stop()
+    promiseLoop = startLocalLivenessLoop({
+      timers,
+      dueMs: ingest.ingestStartedAt + promisedMs - timers.now(),
+      probe: () => law.seam.probe(),
+      onAlive: () => {
+        if (stopped) return null
+        const sinceIngest = timers.now() - ingest.ingestStartedAt
+        const extension = localPromiseExtensionMs(law.promiseMs)
+        promisedMs = sinceIngest + extension
+        publish({ ...wait, sinceMs: ingest.ingestStartedAt, budgetMs: promisedMs, checkedMs: sinceIngest })
+        return extension
+      },
+      onDead: (_elapsed, unansweredMs) => {
+        if (stopped) return
+        cut.dead = { unansweredMs }
+        controller.abort()
+      },
+    })
+  }
+  const watchLoading = async (): Promise<void> => {
+    let isLoaded: boolean | null = law.loadedAtSend === false ? false : needs.askLoadedAtSend ? await law.seam.loaded() : null
+    if (stopped || isLoaded !== false) return
+    stopIngestWatch()
+    const sizeGb = await law.seam.sizeGb()
+    if (stopped) return
+    publish({ ...wait, phase: 'loading', ...(sizeGb !== undefined ? { sizeGb } : {}) })
+    while (!stopped && isLoaded === false) {
+      await new Promise<void>(resolve => {
+        loadingHandle = timers.setTimeout(resolve, LOCAL_LOADING_POLL_MS)
+      })
+      loadingHandle = null
+      if (stopped) return
+      isLoaded = await law.seam.loaded()
+    }
+    if (stopped) return
+    ingest.ingestStartedAt = timers.now()
+    promisedMs = law.promiseMs
+    publish({ ...wait, sinceMs: ingest.ingestStartedAt, budgetMs: promisedMs })
+    startPromiseLoop()
+  }
+  if (law.loadedAtSend !== false) startPromiseLoop()
+  void watchLoading().catch(passedOverAs(undefined))
+  return {
+    stop() {
+      stopped = true
+      stopIngestWatch()
+    },
+  }
+}
+
 
 function finalizeToolCalls(acc: Map<number, ToolCallAccumulator>): CompatCompletedToolCall[] {
   const out: CompatCompletedToolCall[] = []
@@ -437,11 +509,12 @@ export async function* streamCompatChat(options: CompatStreamOptions): AsyncGene
     if (pending !== '') yield { type: 'text-delta', text: pending }
     pending = ''
   }
-  for await (const event of streamCompatChatRaw(options)) {
+  const hop: LocalHop = {}
+  for await (const event of streamCompatChatRaw(options, hop)) {
     if (event.type === 'text-delta') yield* split(event.text)
     else {
       if (event.type === 'finish' || event.type === 'stream-fault' || event.type === 'tool-call-fragment') yield* split('', true)
-      yield event
+      yield event.type === 'stream-fault' && hop.left !== undefined ? { ...event, fault: offMachineFault(event.fault, options.url, hop.left) } : event
     }
   }
   yield* split('', true)
@@ -449,20 +522,22 @@ export async function* streamCompatChat(options: CompatStreamOptions): AsyncGene
 
 async function* streamCompatChatRaw(
   options: CompatStreamOptions,
+  hop: LocalHop,
 ): AsyncGenerator<CompatStreamEvent> {
   const { request } = options
   const timers = options.timers ?? REAL_STREAM_TIMERS
-  const local = options.local
+  let local = options.local
   const idleMs = options.idleTimeoutMs ?? streamIdleTimeoutMs()
   const controller = new AbortController()
   const onOuterAbort = () => controller.abort()
   options.signal?.addEventListener('abort', onOuterAbort, { once: true })
   const requestStartedAt = timers.now()
   const cut: { dead: { unansweredMs: number } | null; cap: boolean } = { dead: null, cap: false }
-  const totalTimer = timers.setTimeout(() => {
+  const endTotal = (): void => {
     cut.cap = true
     controller.abort()
-  }, local !== undefined ? local.capMs : TOTAL_TIMEOUT_MS)
+  }
+  let totalTimer = timers.setTimeout(endTotal, local !== undefined ? local.capMs : TOTAL_TIMEOUT_MS)
   unrefTimer(totalTimer)
   let idleWatchdog: StreamIdleWatchdog | null = null
   let silenceWatch: LocalSilenceWatch | null = null
@@ -477,18 +552,24 @@ async function* streamCompatChatRaw(
 
   try {
     let response: Response
-    const { firstByteBudget, wait } = firstByteWaitOf({ options, local, idleMs, timers })
     const publish = (next: RequestWaitV1 | null): void => options.firstByte?.onWait?.(next)
-    publish(wait)
-    s.ingestStartedAt = timers.now()
-    const stopIngestWatch = watchFirstByte(s, { local, timers, options, cut, controller, firstByteBudget, wait, publish })
+    const ingestWatch = watchFirstByte(s, { local, timers, options, cut, controller, idleMs, publish })
+    let { wait } = ingestWatch
+    hop.onLeave = () => {
+      if (local === undefined) return
+      local = undefined
+      wait = ingestWatch.leave()
+      timers.clearTimeout(totalTimer)
+      totalTimer = timers.setTimeout(endTotal, TOTAL_TIMEOUT_MS)
+      unrefTimer(totalTimer)
+    }
     try {
-      response = await sendCompatRequest(options, request, controller)
+      response = await sendCompatRequest(options, request, controller, hop)
     } catch (error) {
       s.headersLanded = true
       if (s.firstByteTimer !== null) timers.clearTimeout(s.firstByteTimer)
-      stopIngestWatch()
-      yield fetchFailureEvent(s, { options, local, cut, wait, timers, requestStartedAt, error })
+      ingestWatch.stop()
+      yield fetchFailureEvent(s, { options: { ...options, url: hop.left ?? options.url }, local, cut, wait, timers, requestStartedAt, error })
       return
     }
 
@@ -499,7 +580,7 @@ async function* streamCompatChatRaw(
       passedOver(error)
     }
     if (s.firstByteTimer !== null) timers.clearTimeout(s.firstByteTimer)
-    stopIngestWatch()
+    ingestWatch.stop()
     publish(response.ok ? { ...wait, phase: 'tokens' } : null)
     let tokenWait = response.ok
 
@@ -760,7 +841,6 @@ type CompatStreamNeeds = {
   idleMs: number
   cut: { dead: { unansweredMs: number } | null; cap: boolean }
   controller: AbortController
-  firstByteBudget: number
   wait: Extract<RequestWaitV1, { kind: 'first-byte' }>
   publish: (next: RequestWaitV1 | null) => void
   requestStartedAt: number
@@ -793,102 +873,58 @@ function firstByteWaitOf(needs: Pick<CompatStreamNeeds, 'options' | 'local' | 'i
   return { firstByteBudget, wait }
 }
 
-function watchFirstByte(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 'local' | 'timers' | 'options' | 'cut' | 'controller' | 'firstByteBudget' | 'wait' | 'publish'>): () => void {
-  const { local, timers, options, cut, controller, firstByteBudget, wait, publish } = needs
-  let promiseLoop: LocalLivenessLoop | null = null
-  let loadingHandle: TimerHandle | null = null
-  const stopIngestWatch = (): void => {
-    promiseLoop?.stop()
-    promiseLoop = null
-    if (loadingHandle !== null) {
-      timers.clearTimeout(loadingHandle)
-      loadingHandle = null
-    }
-  }
-  if (local === undefined) {
-    const armFirstByteTimer = (): void => {
-      s.firstByteTimer = timers.setTimeout(() => {
-        if (s.headersLanded || options.signal?.aborted || cut.cap) return
-        const live = options.liveness
-        if (live === undefined) {
+function watchFirstByte(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 'local' | 'timers' | 'options' | 'cut' | 'controller' | 'idleMs' | 'publish'>): { wait: CompatStreamNeeds['wait']; stop(): void; leave(): CompatStreamNeeds['wait'] } {
+  const { local, timers, options, cut, controller, idleMs, publish } = needs
+  const { firstByteBudget, wait } = firstByteWaitOf({ options, local, idleMs, timers })
+  publish(wait)
+  s.ingestStartedAt = timers.now()
+  const armFirstByteTimer = (budgetMs: number): void => {
+    s.firstByteTimer = timers.setTimeout(() => {
+      if (s.headersLanded || options.signal?.aborted || cut.cap) return
+      const live = options.liveness
+      if (live === undefined) {
+        s.firstByteFired = true
+        controller.abort()
+        return
+      }
+      void live
+        .read()
+        .catch((): CompatLivenessReading => ({ state: 'unknown', answered: false, words: '' }))
+        .then(reading => {
+          if (s.headersLanded || options.signal?.aborted || cut.cap) return
+          if (reading.state === 'working') {
+            s.firstByteExtended = true
+            options.onStreamActivity?.(Date.now())
+            armFirstByteTimer(budgetMs)
+            return
+          }
+          if (reading.words !== '') s.slotWords = reading.words
           s.firstByteFired = true
           controller.abort()
-          return
-        }
-        void live
-          .read()
-          .catch((): CompatLivenessReading => ({ state: 'unknown', answered: false, words: '' }))
-          .then(reading => {
-            if (s.headersLanded || options.signal?.aborted || cut.cap) return
-            if (reading.state === 'working') {
-              s.firstByteExtended = true
-              options.onStreamActivity?.(Date.now())
-              armFirstByteTimer()
-              return
-            }
-            if (reading.words !== '') s.slotWords = reading.words
-            s.firstByteFired = true
-            controller.abort()
-          })
-      }, firstByteBudget)
-      unrefTimer(s.firstByteTimer)
-    }
-    armFirstByteTimer()
-  } else {
-    const law = local
-    let promisedMs = law.promiseMs
-    const startPromiseLoop = (): void => {
-      promiseLoop?.stop()
-      promiseLoop = startLocalLivenessLoop({
-        timers,
-        dueMs: s.ingestStartedAt + promisedMs - timers.now(),
-        probe: () => law.seam.probe(),
-        onAlive: () => {
-          if (s.headersLanded) return null
-          const sinceIngest = timers.now() - s.ingestStartedAt
-          const extension = localPromiseExtensionMs(law.promiseMs)
-          promisedMs = sinceIngest + extension
-          publish({ ...wait, sinceMs: s.ingestStartedAt, budgetMs: promisedMs, checkedMs: sinceIngest })
-          return extension
-        },
-        onDead: (_elapsed, unansweredMs) => {
-          if (s.headersLanded) return
-          cut.dead = { unansweredMs }
-          controller.abort()
-        },
-      })
-    }
-    const watchLoading = async (): Promise<void> => {
-      let isLoaded: boolean | null = law.loadedAtSend === false ? false : await law.seam.loaded()
-      if (s.headersLanded || isLoaded !== false) return
-      stopIngestWatch()
-      const sizeGb = await law.seam.sizeGb()
-      if (s.headersLanded) return
-      publish({ ...wait, phase: 'loading', ...(sizeGb !== undefined ? { sizeGb } : {}) })
-      while (!s.headersLanded && isLoaded === false) {
-        await new Promise<void>(resolve => {
-          loadingHandle = timers.setTimeout(resolve, LOCAL_LOADING_POLL_MS)
         })
-        loadingHandle = null
-        if (s.headersLanded) return
-        isLoaded = await law.seam.loaded()
-      }
-      if (s.headersLanded) return
-      s.ingestStartedAt = timers.now()
-      promisedMs = law.promiseMs
-      publish({ ...wait, sinceMs: s.ingestStartedAt, budgetMs: promisedMs })
-      startPromiseLoop()
-    }
-    if (law.loadedAtSend !== false) startPromiseLoop()
-    void watchLoading().catch(passedOverAs(undefined))
+    }, budgetMs)
+    unrefTimer(s.firstByteTimer)
   }
-  return stopIngestWatch
+  const ingestWatch = local === undefined ? null : startLocalIngestWatch(s, local, { timers, publish, wait, cut, controller, askLoadedAtSend: true })
+  if (local === undefined) armFirstByteTimer(firstByteBudget)
+  return {
+    wait,
+    stop: () => ingestWatch?.stop(),
+    leave: () => {
+      ingestWatch?.stop()
+      const hosted = firstByteWaitOf({ options, local: undefined, idleMs, timers })
+      publish(hosted.wait)
+      s.ingestStartedAt = timers.now()
+      armFirstByteTimer(hosted.firstByteBudget)
+      return hosted.wait
+    },
+  }
 }
 
-function sendCompatRequest(options: CompatStreamOptions, request: CompatChatRequest, controller: AbortController): Promise<Response> {
+function sendCompatRequest(options: CompatStreamOptions, request: CompatChatRequest, controller: AbortController, hop: LocalHop): Promise<Response> {
   const sent = options.fetchImpl ?? wrapFetchWithWireDump(getApiFetch(), 'compat')
   const fetchImpl = options.wrapFetch?.(sent) ?? sent
-  const proxyOptions = options.fetchImpl ? {} : options.localRoad === true ? localFetchOptions(options.url) : getProxyFetchOptions()
+  const proxyOptions = options.fetchImpl ? {} : options.localRoad === true ? localFetchOptions(options.url, undefined, hop) : getProxyFetchOptions()
   const { extra, ...asked } = request
   const core = typeof asked.tool_choice === 'object' ? { ...asked, tool_choice: chatNamedToolChoice(asked.tool_choice.named, asked.tool_choice.allowedTools) } : asked
   return sendWithCacheField({ body: { ...core, ...(extra ?? {}), stream: true }, url: options.url, field: 'prompt_cache_key' }, body => fetchImpl(options.url, {

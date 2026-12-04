@@ -156,7 +156,7 @@ for (const legName of LEGS) {
         MERCURY_CRITTER: 'clam', MERCURY_CRITTER_GAZE: '0', MERCURY_CRITTER_IDLE: '0', MERCURY_CRITTER_SLEEP: '0',
         MERCURY_TURN_RECEIPT: '0', MERCURY_VERIFY_EVIDENCE: '0',
         MERCURY_TERMINAL_TITLE: '0', MERCURY_UPDATE_NOTICE: '0', MERCURY_OPERATOR: 'sam',
-        MERCURY_CAP_FAILOVER: '0',
+        MERCURY_CAP_FAILOVER: '0', MERCURY_WARM_RUNNER: '0',
       }
       for (const name of leg.families) Object.assign(env, FAMILIES[name].keys)
       if (leg.dark) env.MERCURY_DISABLE_NONESSENTIAL_TRAFFIC = '1'

@@ -9,7 +9,8 @@ import { isEffortLevel } from '../../models/effort/effort.js'
 import { dropCredentialMemos } from '../../models/sign-in/lifecycle/oauthLifecycle.js'
 import { primeOpenaiCatalogue } from '../../models/roads/openai/openaiCatalogue.js'
 import { openaiCatalogueFromWire } from '../../engine/connector/seatWire.js'
-import { resolveHeadlessModel, bootModelRefusalLine } from './model.js'
+import { resolveHeadlessModel, resolveRecordedModel, bootModelRefusalLine, saveSessionModelChoice, recordedModelUnusableWords } from './model.js'
+import { carriedSignOuts, choiceSignOuts } from '../../models/roads/providerUsage.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { consumeSessionHomePin } from '../../sessions/transcripts/sessionHomePin.js'
 import { join, dirname } from 'node:path'
@@ -27,10 +28,10 @@ import { clearSystemPromptSections } from '../../engine/system-prompt/systemProm
 import { loadConversationForResume } from '../../sessions/resume/conversationRecovery.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { restoreConversationModel, restoreSessionStateFromListing } from '../../sessions/resume/sessionRestore.js'
-import { parseUserSpecifiedModel, getEngineModel } from '../../models/catalogue/engineModel.js'
+import { parseUserSpecifiedModel } from '../../models/catalogue/engineModel.js'
 import { noticeRow } from '../../engine/rows/project.js'
 import type { SessionId } from '../../sessions/transcripts/ids.js'
-import { resetSessionFilePointer, restoreSessionMetadata, saveSessionModel } from '../../sessions/transcripts/sessionStorage.js'
+import { resetSessionFilePointer, restoreSessionMetadata } from '../../sessions/transcripts/sessionStorage.js'
 import { reconstructContentReplacementState } from '../../engine/tool-dispatch/toolResultStorage.js'
 import { markSessionPermissionModeAtClaim } from '../../screen/cockpit/runtimePosture.js'
 import type { ParamsOf, ResultOf } from '../runner-wire/methods.js'
@@ -69,9 +70,12 @@ export async function claimSession(params: ParamsOf<typeof SESSION_VERBS.claim.r
     primeOpenaiCatalogue(openaiCatalogueFromWire(params.openai_catalogue) as Parameters<typeof primeOpenaiCatalogue>[0])
   }
   let claimedModel: string | undefined
+  let claimedSignOuts: number | undefined
   if (typeof params.model === 'string' && params.model !== '') {
     try { claimedModel = await resolveHeadlessModel(params.model) }
     catch (error) { throw refused(errorMessage(error), 'claim') }
+    const carried = params.model_sign_outs
+    claimedSignOuts = typeof carried === 'number' && Number.isSafeInteger(carried) && carried >= 0 ? carriedSignOuts(claimedModel, carried) : choiceSignOuts(claimedModel)
   }
   const claimedHome = consumeSessionHomePin()
   const pinnedFile = claimedHome !== null ? join(claimedHome, `${sid}.jsonl`) : undefined
@@ -105,13 +109,17 @@ export async function claimSession(params: ParamsOf<typeof SESSION_VERBS.claim.r
         if (claimedModel === undefined) {
           const recorded = restoreConversationModel(resumed)
           if (recorded) {
-            try { claimedModel = await resolveHeadlessModel(recorded) }
-            catch (error) {
+            const signOuts = recorded === resumed.model ? resumed.modelSignOuts : undefined
+            try {
+              claimedModel = await resolveRecordedModel(recorded, signOuts)
+              claimedSignOuts = carriedSignOuts(claimedModel, signOuts)
+            } catch (error) {
               if (recorded.toLowerCase().startsWith('compat/')) {
                 claimedModel = parseUserSpecifiedModel(recorded)
+                claimedSignOuts = carriedSignOuts(claimedModel, signOuts)
                 recordedModelRefusal = bootModelRefusalLine(claimedModel, errorMessage(error))
               } else {
-                enqueueRow(noticeRow(liveScope(), 'warning', `The resumed session's model '${recorded}' is not usable (${errorMessage(error)}) — this run uses ${getEngineModel()} instead.`))
+                enqueueRow(noticeRow(liveScope(), 'warning', recordedModelUnusableWords(recorded, errorMessage(error))))
               }
             }
           }
@@ -132,7 +140,7 @@ export async function claimSession(params: ParamsOf<typeof SESSION_VERBS.claim.r
       if (claimedModel !== undefined) {
         live.activeModel = claimedModel
         setEngineModelOverride(claimedModel)
-        saveSessionModel(live.activeModel)
+        saveSessionModelChoice(live.activeModel, claimedSignOuts)
         setFlagEnv('MERCURY_MODEL', claimedModel)
       }
       if (claimedEffort !== undefined) {

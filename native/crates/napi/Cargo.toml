@@ -7,15 +7,26 @@ publish.workspace = true
 
 [lib]
 crate-type = ["cdylib"]
+test = false
+bench = false
+doctest = false
 
 [features]
-default = ["tty"]
+default = ["tty", "desktop", "embed", "voice", "whisper"]
 tty = ["dep:libc"]
+desktop = ["dep:mercury_desktop"]
+embed = ["dep:mercury_embed"]
+voice = ["dep:mercury_voice"]
+whisper = ["dep:mercury_whisper"]
 probe = []
 
 [dependencies]
 napi.workspace = true
 mercury_boundary.workspace = true
+mercury_desktop = { workspace = true, optional = true }
+mercury_embed = { workspace = true, optional = true }
+mercury_voice = { workspace = true, optional = true }
+mercury_whisper = { workspace = true, optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true, optional = true }

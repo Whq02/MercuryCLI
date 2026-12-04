@@ -21,20 +21,20 @@ const finish = (): never => {
   process.exit(failures > 0 ? 1 : 0)
 }
 
-const pack = await import('../../src/sessions/mneme/embedPack.js')
+const { NATIVE_PACK_DIR_FLAG } = await import('../../src/platform/native/loader.js')
+const { nativePackDirFor, readNativeManifest } = await import('../../src/platform/native/pack.js')
 const models = await import('../../src/sessions/mneme/embedModels.js')
 const idx = await import('../../src/sessions/mneme/mnemeIndex.js')
 const docs = await import('../../src/sessions/mneme/mnemeTopicDocs.js')
-const { voicePackPlatform } = await import('../../src/integrations/voice-pack/voicePack.js')
 
-const PACK_DIR = pack.embedPackDirFor(ROOT, voicePackPlatform())
+const PACK_DIR = nativePackDirFor(ROOT)
 const cached = join(ROOT, models.EMBED_MODELS_VENDOR_PATH, models.embedDefaultModel().file)
-if (!existsSync(join(PACK_DIR, pack.EMBED_PACK_MANIFEST_FILE)) || !existsSync(cached)) {
+if (readNativeManifest(PACK_DIR)?.packs.embed === undefined || !existsSync(cached)) {
   console.log('prove-embed-index-off-thread: SKIP (the embed pack or the default model is absent on this host — bun run scripts/vendor/build-native.ts --pack embed and scripts/vendor/fetch-embed-models.ts)')
   rmSync(SCRATCH, { recursive: true, force: true })
   process.exit(0)
 }
-pack.seedEmbedPackDirForTest(PACK_DIR)
+process.env[NATIVE_PACK_DIR_FLAG] = PACK_DIR
 models.seedEmbedModelForTest(null)
 
 const FACTS = 12
@@ -83,6 +83,5 @@ console.log(`\n[T] a whole-library build does not hold the thread (${FACTS} fact
   check(`the longest pause of the event loop during the build stays under three facts' worth (${bound.toFixed(0)} ms)`, maxGap < bound, `longest pause ${maxGap.toFixed(0)} ms over a ${took.toFixed(0)} ms build — the build runs synchronously on the calling thread; ensureEmbedIndex in src/sessions/mneme/mnemeIndex.ts must embed in batches that yield to the event loop (embedBatchAsync)`)
 }
 
-pack.resetEmbedAddonForTest()
 idx.resetEmbedIndexForTest()
 finish()

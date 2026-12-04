@@ -12,7 +12,7 @@ process.env.MERCURY_CONFIG_DIR = join(root, 'home')
 process.env.MERCURY_BARE = '1'
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 const fixture = localFixture(join(root, 'driver'), 'The lighthouse guides seven ships.')
-process.env.MERCURY_WHISPER_PACK_DIR = fixture.env.MERCURY_WHISPER_PACK_DIR
+process.env.MERCURY_NATIVE_PACK_DIR = fixture.env.MERCURY_NATIVE_PACK_DIR
 delete process.env.MERCURY_WHISPER_MODEL
 const { whisperDefaultModel, whisperModelsDir, checkWhisperModel } = await import('../../src/integrations/voice/whisperModels.ts')
 const { prepareLocalTranscriber } = await import('../../src/integrations/voice/transcribe.ts')

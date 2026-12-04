@@ -19,6 +19,7 @@ export function concourseWorkerStripEnv(): string[] {
     'MERCURY_ALT_HELD',
     'MERCURY_LAUNCH_ID',
     'MERCURY_SESSION_KIT',
+    'MERCURY_MODEL_SIGN_OUTS',
     SESSION_KIND_ENV,
   ].flatMap(flagSpellings)
 }
@@ -48,6 +49,7 @@ export function buildConcourseWorkerSpec(args: {
   sessionId?: string
   workspaceId: string
   modelKey: string
+  modelSignOuts?: number | undefined
   keyless?: true
   effort?: string
   title?: string
@@ -66,6 +68,7 @@ export function buildConcourseWorkerSpec(args: {
   const permissionMode = seatInitialPermissionMode(args.permissionMode)
   return {
     model: foldLegacyWorkerModelKey(args.modelKey),
+    ...(args.modelSignOuts !== undefined ? { modelSignOuts: args.modelSignOuts } : {}),
     ...(args.keyless ? { keyless: true } : {}),
     effort: args.effort ?? 'high',
     appendSystemPrompt: [

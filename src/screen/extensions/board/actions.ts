@@ -285,7 +285,7 @@ export function installCardActions({ setSlot, setNote, setView, busyRef, entries
 type InstallCardActions = ReturnType<typeof installCardActions>
 
 export function rowSourceActions({ setNote, setSlot, setView, busyRef, entries, refresh, doReload, openCardForEntry, doInstall }: Pick<BoardHands, 'setNote' | 'setSlot' | 'setView' | 'busyRef' | 'entries'> & Pick<BoardActions, 'refresh' | 'doReload'> & Pick<InstallCardActions, 'openCardForEntry' | 'doInstall'>) {
-  const toggleRow = (entry: RosterEntry): void => {
+  const toggleRow = (entry: RosterEntry, describeOn = true): void => {
     if (!entry.approved || entry.changedSinceApproval) {
       openCardForEntry(entry, { section: 'installed', row: `ext:${entry.id}` })
       return
@@ -296,7 +296,7 @@ export function rowSourceActions({ setNote, setSlot, setView, busyRef, entries, 
       setNote(out.reason)
       return
     }
-    setNote(null)
+    setNote(entry.switchedOn || !describeOn ? null : (entry.manifest?.description ?? null))
     refresh()
   }
 

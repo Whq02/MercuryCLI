@@ -414,11 +414,20 @@ try {
   const resumed = await workers.makeConcourseAdmitHandler({ roster: () => roster as never, dir: daemonDir })({ workspaceDir: PROJECT, resumeSessionId: resumedId })
   const { googleSignInOffWords } = await import('../../src/models/roads/gemini/googleSignIn.ts')
   const resumedNote = resumed.ok ? resumed.note ?? '' : ''
-  check('a resumed session whose model was a plan model continues on the neutral default, and its note is the message, then what the session continues on - fix the resume road in src/daemon/concourse-workers/admit.ts, which takes the words from the Gemini lane', resumed.ok && resumedNote.startsWith(`${googleSignInOffWords()} — it continues on `) && resumedNote.includes('(the neutral default); /model chooses') && !resumedNote.includes('has no credential here') && resumed.modelId !== 'gemini-4-neon-high' && hits.length === resumeStart, j(resumed))
+  const offClause = googleSignInOffWords().replace(/\.$/, '')
+  check('a resumed session whose model was a plan model continues on the neutral default, and its note is the message, then what the session continues on - fix the resume road in src/daemon/concourse-workers/admit.ts, which takes the words from the Gemini lane', resumed.ok && resumedNote.startsWith(`${offClause} — it continues on `) && resumedNote.includes('(the neutral default); /model chooses') && !resumedNote.includes('has no credential here') && resumed.modelId !== 'gemini-4-neon-high' && hits.length === resumeStart, j(resumed))
   const namedStart = hits.length
   const named = await workers.makeConcourseAdmitHandler({ roster: () => roster as never, dir: daemonDir })({ workspaceDir: PROJECT, modelKey: 'gemini-4-neon-high' })
   const namedSaid = named.ok ? '' : named.error
-  check('a launch that names a plan model while the sign-in is off is refused with the message, not a door to the switched-off sign-in - fix the named refusal in src/daemon/concourse-workers/admit.ts', !named.ok && namedSaid.includes(`model refused (no-credential:gemini) — ${googleSignInOffWords()}`) && !namedSaid.includes('the gemini family holds no credential') && hits.length === namedStart, j(named))
+  check('a launch that names a plan model while the sign-in is off is refused with the message, not a door to the switched-off sign-in - fix the named refusal in src/daemon/concourse-workers/admit.ts', !named.ok && namedSaid.includes(`model refused (no-credential:gemini) — ${offClause} — `) && !namedSaid.includes('the gemini family holds no credential') && hits.length === namedStart, j(named))
+  const { setSessionModel } = await import('../../src/daemon/session-seat/model.ts')
+  const goneId = '00000000-0000-4000-8000-00000000c3c3'
+  const goneRecord = { schema: 1, runnerId: 'concourse-gone', sessionId: goneId, workspaceId: PROJECT, isolation: 'shared', modelKey: 'deepseek-v4-pro', spawnedAt: Date.now() - 120_000, lastLiveAt: Date.now() - 60_000, pid: spawnSync(process.execPath, ['-e', '']).pid, title: 'gone session' }
+  workers.updateConcourseWorkers(all => void (all['concourse-gone'] = goneRecord as never), daemonDir)
+  const goneRoster = { ...roster, door: () => undefined }
+  const switchStart = hits.length
+  const switched = await setSessionModel(goneId, 'gemini-4-neon-high', goneRoster as never, daemonDir)
+  check('a switch to a plan model in a session whose runner has exited is refused with the same message, not a door to the switched-off sign-in - respawnOnModel in src/daemon/session-seat/model.ts takes its words from the composer admit.ts uses', switched.outcome === 'refused' && (switched.detail ?? '').includes(`cannot restart on gemini-4-neon-high: model refused (no-credential:gemini) — ${offClause} — `) && !(switched.detail ?? '').includes('/logins gemini') && hits.length === switchStart, j(switched))
   rmSync(AUTH_FILE)
   const plainId = '00000000-0000-4000-8000-00000000b2b2'
   const plainRecord = { ...resumedRecord, runnerId: 'concourse-plain', sessionId: plainId, title: 'plain session' }
@@ -428,6 +437,8 @@ try {
   check('with no sign-in held, the same resume keeps the note it gave in 1.1.2', plain.ok && (plain.note ?? '').startsWith('the session\'s model gemini-4-neon-high has no credential here — it continues on'), j(plain))
   const plainNamed = await workers.makeConcourseAdmitHandler({ roster: () => roster as never, dir: daemonDir })({ workspaceDir: PROJECT, modelKey: 'gemini-4-neon-high' })
   check('…and the named launch keeps its 1.1.2 words', !plainNamed.ok && plainNamed.error.includes('the gemini family holds no credential on this account'), j(plainNamed))
+  const plainSwitch = await setSessionModel(goneId, 'gemini-4-neon-high', goneRoster as never, daemonDir)
+  check('…and so does the switch in a session whose runner has exited', plainSwitch.outcome === 'refused' && (plainSwitch.detail ?? '').includes('cannot restart on gemini-4-neon-high: model refused (no-credential:gemini) · ') && (plainSwitch.detail ?? '').includes('the gemini family holds no credential on this account'), j(plainSwitch))
   writeFileSync(AUTH_FILE, STORED_BYTES, { mode: 0o600 })
   delete process.env.DEEPSEEK_API_KEY
   rmSync(daemonDir, { recursive: true, force: true })

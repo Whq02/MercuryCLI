@@ -9,6 +9,7 @@ import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY, paintsBootFaceReady } from '../lib/bootFace.ts'
 import { FAKE_BIN, FAKE_SCRIPT, QWEN_2B_REPO, fakeWorld } from './fixtures/world.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -58,7 +59,7 @@ if (driver.kind !== 'posix-pty') {
   process.exit(1)
 }
 const PYTHON = driver.python
-const VENDORED_NODE = join(dirname(BIN), 'vendor', 'node', 'bin', 'node')
+const VENDORED_NODE = vendoredNodeIn(dirname(BIN))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : (Bun.which('node') ?? 'node')
 const freePort = (): Promise<number> =>
   new Promise((settle, reject) => {

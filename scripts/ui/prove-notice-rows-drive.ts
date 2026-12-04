@@ -9,6 +9,7 @@ import { describeCapturePreflight, preflightCaptureDriver } from '../lib/capture
 import { resolveExecutionProfile } from '../lib/executionProfile.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -18,7 +19,7 @@ const argAfter = (flag: string): string | undefined => {
 const DIST = argAfter('--dist') ?? join(ROOT, 'dist', 'mercury.mjs')
 const FRAMES = argAfter('--frames')
 const KEEP = process.env.NOTICE_ROWS_KEEP === '1'
-const VENDORED_NODE = join(dirname(DIST), 'vendor', 'node', 'bin', 'node')
+const VENDORED_NODE = vendoredNodeIn(dirname(DIST))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : (Bun.which('node') ?? 'node')
 const TEE_ROWS = join(ROOT, 'scripts', 'ui', 'tee-rows.py')
 

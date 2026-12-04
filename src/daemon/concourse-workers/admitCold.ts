@@ -34,7 +34,7 @@ export function coldRunnerIdOf(records: Record<string, ConcourseWorkerRecordV1>,
   return runnerId
 }
 
-export function coldSpecOf({ req, records, workspaceId, sessionId, runnerId, worktreePath, workerCwd, modelKey, keyless, kit, kind }: Pick<AdmitSeat, 'req' | 'records' | 'workspaceId' | 'modelKey' | 'keyless' | 'kit' | 'kind'> & { sessionId: string; runnerId: string; worktreePath: string | undefined; workerCwd: string }) {
+export function coldSpecOf({ req, records, workspaceId, sessionId, runnerId, worktreePath, workerCwd, modelKey, modelSignOuts, keyless, kit, kind }: Pick<AdmitSeat, 'req' | 'records' | 'workspaceId' | 'modelKey' | 'modelSignOuts' | 'keyless' | 'kit' | 'kind'> & { sessionId: string; runnerId: string; worktreePath: string | undefined; workerCwd: string }) {
   const priorSnapshot =
     req.resumeSessionId !== undefined
       ? Object.values(records)
@@ -84,6 +84,7 @@ export function coldSpecOf({ req, records, workspaceId, sessionId, runnerId, wor
     sessionId,
     workspaceId,
     modelKey,
+    ...(modelSignOuts !== undefined ? { modelSignOuts } : {}),
     ...(keyless ? { keyless: true } : {}),
     effort,
     cwd: workerCwd,
@@ -99,7 +100,7 @@ export function coldSpecOf({ req, records, workspaceId, sessionId, runnerId, wor
   return { snapshot, effort, runnerArgv, spec }
 }
 
-export async function coldSeatAnswer({ req, deps, workspaceId, effectiveIsolation, modelKey, modelDisplayName, keyless, kit, preset, retainedNote, liveWorkers, runnerId, sessionId, workspaceKind, worktreePath, worktreeBranch, snapshot, effort, runnerArgv, spec, reg, pidFields }: AdmitSeat & ReturnType<typeof coldSpecOf> & { liveWorkers: ConcourseWorkerRecordV1[]; runnerId: string; sessionId: string; workspaceKind: ReturnType<typeof workspaceKindOf>; worktreePath: string | undefined; worktreeBranch: string | undefined; reg: ReturnType<WorkerRosterPort['registerLongLived']>; pidFields: ReturnType<typeof pidFieldsOf> }): Promise<ConcourseAdmitResult> {
+export async function coldSeatAnswer({ req, deps, workspaceId, effectiveIsolation, modelKey, modelSignOuts, modelDisplayName, keyless, kit, preset, retainedNote, liveWorkers, runnerId, sessionId, workspaceKind, worktreePath, worktreeBranch, snapshot, effort, runnerArgv, spec, reg, pidFields }: AdmitSeat & ReturnType<typeof coldSpecOf> & { liveWorkers: ConcourseWorkerRecordV1[]; runnerId: string; sessionId: string; workspaceKind: ReturnType<typeof workspaceKindOf>; worktreePath: string | undefined; worktreeBranch: string | undefined; reg: ReturnType<WorkerRosterPort['registerLongLived']>; pidFields: ReturnType<typeof pidFieldsOf> }): Promise<ConcourseAdmitResult> {
   try {
     await updateConcourseWorkersRidingOut(workers => {
       workers[runnerId!] = {
@@ -109,6 +110,7 @@ export async function coldSeatAnswer({ req, deps, workspaceId, effectiveIsolatio
         workspaceId,
         isolation: effectiveIsolation,
         modelKey,
+        ...(modelSignOuts !== undefined ? { modelSignOuts } : {}),
         effort,
         ...(keyless ? { keyless: true } : {}),
         ...(typeof req.agentName === 'string' && req.agentName.trim().length > 0

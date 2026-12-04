@@ -5,6 +5,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSy
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const HERE = import.meta.dir
 const REPO = resolve(HERE, '..', '..')
@@ -27,7 +28,7 @@ const SIZES: Array<[number, number]> = [
 ]
 const j = (v: unknown): string => JSON.stringify(v)
 const nodeFor = (dist: string): string => {
-  const vendored = join(dist, '..', 'vendor', 'node', 'bin', 'node')
+  const vendored = vendoredNodeIn(join(dist, '..'))
   return existsSync(vendored) ? vendored : 'node'
 }
 

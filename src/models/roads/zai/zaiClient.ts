@@ -134,6 +134,7 @@ export interface ZaiFault {
   retryable: boolean
   status?: number
   retryAfterMs?: number
+  stated?: true
   outage?: OutageCause
 }
 
@@ -167,8 +168,10 @@ export function mapZaiHttpFailure(status: number, body: unknown, headers?: { get
   const err = typeof o?.error === 'object' && o.error !== null ? (o.error as Record<string, unknown>) : undefined
   const codeNum = Number(err?.code ?? o?.code)
   const message = String(err?.message ?? o?.message ?? `HTTP ${status}`)
-  const retryAfterMs = retryAfterHeaderMs(headers?.get('retry-after') ?? undefined) ?? zaiStatedResetWaitMs(message, nowMs)
-  const asked = retryAfterMs !== undefined ? { retryAfterMs } : {}
+  const statedMs = zaiStatedResetWaitMs(message, nowMs)
+  const headerMs = retryAfterHeaderMs(headers?.get('retry-after') ?? undefined)
+  const retryAfterMs = headerMs ?? statedMs
+  const asked = { ...(retryAfterMs !== undefined ? { retryAfterMs } : {}), ...(headerMs === undefined && statedMs !== undefined ? { stated: true as const } : {}) }
   if (Number.isFinite(codeNum) && codeNum > 0) {
     return {
       kind: 'api-error',

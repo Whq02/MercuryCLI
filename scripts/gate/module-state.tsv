@@ -366,6 +366,7 @@ src/crew/fold/git.ts	LOGGED	process	module	load-time data; no local writer
 src/crew/fold/git.ts	MERGE_FILES	process	module	load-time data; no local writer
 src/crew/fold/publish.ts	NO_HARD_LINKS	process	module	load-time data; no local writer
 src/crew/fold/publish.ts	OPERATIONS	process	module	load-time data; no local writer
+src/crew/fold/queue.ts	BEFORE_PUBLISH	process	module	load-time lookup; no local writer
 src/crew/fold/queue.ts	NO_OLDER_COPIES	process	module	load-time data; no local writer
 src/crew/fold/store.ts	live	process	module	queue rows this process is currently running
 src/crew/leases/gate.ts	callsInFlight	process	module	count of tool calls in flight in this process; the lease-store handles close when it returns to zero
@@ -1171,18 +1172,16 @@ src/integrations/desktop/fakeDesktopDriver.ts	PNG_SIGNATURE	process	module	Load-
 src/integrations/desktop/fakeDesktopDriver.ts	SCENE_ACTS	process	module	Load-time lookup with no local writer
 src/integrations/desktop/nativeDriver.ts	BUTTONS	process	module	Load-time list with no local writer
 src/integrations/desktop/nativeDriver.ts	CAPTURE_CHILD_RETRY_WAIT_MS	process	module	Load-time list with no local writer
+src/integrations/desktop/nativeDriver.ts	DESKTOP_BUILD_COMMAND	process	module	load-time constant: the build command a desktop refusal names
 src/integrations/desktop/nativeDriver.ts	GRANTS	process	module	Load-time list with no local writer
 src/integrations/desktop/nativeDriver.ts	MODIFIERS	process	module	Load-time list with no local writer
+src/integrations/desktop/nativeDriver.ts	OPEN_DESKTOP	process	module	load-time constant: the child script that opens the desktop file
 src/integrations/desktop/nativeDriver.ts	QUERY_PLATFORMS	process	module	Load-time table with no local writer
 src/integrations/desktop/nativeDriver.ts	SESSION_KINDS	process	module	Load-time list with no local writer
 src/integrations/desktop/nativeDriver.ts	TERMINAL_IDENTITIES	process	module	Load-time table with no local writer
 src/integrations/desktop/nativeDriver.ts	driverLoad	process	module	lazy one-shot singleton native desktop driver instance
 src/integrations/desktop/nativeDriver.ts	resetNativeDesktopDriverForTest	reset-export
 src/integrations/desktop/nativeDriver.ts	spansRead	process	module	one-shot macOS host displays-span defaults memo
-src/integrations/desktop/pack.ts	DESKTOP_ADDON_EXPORTS	process	module	Load-time list with no local writer
-src/integrations/desktop/pack.ts	DESKTOP_PACK_SEGMENTS	process	module	Load-time list with no local writer
-src/integrations/desktop/pack.ts	loaded	process	module	lazy one-shot native desktop addon load result
-src/integrations/desktop/pack.ts	resetDesktopAddonForTest	reset-export
 src/integrations/desktop/resolveDriver.ts	DESKTOP_DRIVER_CHOICES	process	module	Load-time list with no local writer
 src/integrations/desktop/resolveDriver.ts	permissions	process	module	cached OS host desktop permissions probe result for the process
 src/integrations/desktop/resolveDriver.ts	resetDesktopDriverForTest	reset-export
@@ -1627,9 +1626,6 @@ src/integrations/unity/bridgeFiles.generated.ts	UNITY_BRIDGE_FILES	process	modul
 src/integrations/unity/bridgeInstaller.ts	PACKAGE_DIR	process	module	Load-time definition shared by all callers
 src/integrations/unity/bridgeInstaller.ts	SETTINGS_REL	process	module	Load-time definition shared by all callers
 src/integrations/video-shapes/types.ts	VideoProviderSettingsSchema	process	module	Load-time definition shared by all callers
-src/integrations/voice-pack/voicePack.ts	VOICE_ADDON_EXPORTS	process	module	Load-time list with no local writer
-src/integrations/voice-pack/voicePack.ts	loaded	process	module	lazy process-wide memo of loaded native voice addon
-src/integrations/voice-pack/voicePack.ts	resetVoiceAddonForTest	reset-export
 src/integrations/voice/capture.ts	CAPTURE_BACKEND_KINDS	process	module	Load-time list with no local writer
 src/integrations/voice/capture.ts	NO_STREAM_ERRORS	process	module	Load-time table with no local writer
 src/integrations/voice/fileTranscript.ts	MEDIA_EXTENSIONS	process	module	Load-time lookup with no local writer
@@ -1651,13 +1647,6 @@ src/integrations/voice/voiceSession.ts	resetVoiceForTest	reset-export
 src/integrations/voice/voiceSession.ts	snapshot	process	module	single interactive terminal voice-session UI state snapshot
 src/integrations/voice/whisperModels.ts	WHISPER_MODELS_SEGMENTS	process	module	Load-time list with no local writer
 src/integrations/voice/whisperModels.ts	WHISPER_MODEL_CATALOGUE	process	module	Load-time definition shared by all callers
-src/integrations/voice/whisperPack.ts	WHISPER_ADDON_EXPORTS	process	module	Load-time list with no local writer
-src/integrations/voice/whisperPack.ts	WHISPER_CPU_FLOOR_X64	process	module	Load-time list with no local writer
-src/integrations/voice/whisperPack.ts	WHISPER_PACK_SEGMENTS	process	module	Load-time list with no local writer
-src/integrations/voice/whisperPack.ts	floorProbe	process	module	one-time host CPU instruction-set capability memo keyed by addonPath
-src/integrations/voice/whisperPack.ts	loaded	process	module	one-time native whisper addon load result memo
-src/integrations/voice/whisperPack.ts	resetWhisperAddonForTest	reset-export
-src/integrations/voice/whisperPack.ts	seededProbe	test	module	test-only CPU floor probe override set solely via seedCpuFloorProbeForTest
 src/integrations/vulcan-optable/optable.generated.ts	VULCAN_OPS	process	module	Load-time list with no local writer
 src/integrations/vulcan-optable/optable.generated.ts	byName	process	module	Load-time lookup with no local writer
 src/integrations/vulcan/addonFiles.generated.ts	VULCAN_ADDON_FILES	process	module	Load-time list with no local writer
@@ -2578,6 +2567,7 @@ src/models/roads/zai/zaiUsageState.ts	inFlight	process	module	process-wide provi
 src/models/roads/zai/zaiUsageState.ts	lastFailure	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
 src/models/roads/zai/zaiUsageState.ts	observed	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
 src/models/roads/zai/zaiUsageState.ts	stateIdentity	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
+src/models/roads/zai/zaiUsageState.ts	statedWindow	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
 src/models/roads/zen/zenAccounts.ts	goneBases	process	module	process-wide record of the OpenCode Zen bases that answered 404 or 410 while their documented base served, kept for the session
 src/models/roads/zen/zenAdapter.ts	zenProviderAdapter	process	module	Load-time table with no local writer
 src/models/roads/zen/zenCallModel.ts	zenLaneProfile	process	module	Load-time table with no local writer
@@ -3317,7 +3307,18 @@ src/platform/native/color-diff/index.ts	STORAGE_KEYWORDS	process	module	Load-tim
 src/platform/native/color-diff/index.ts	TERMINAL_DEFAULT	process	module	Load-time table with no local writer
 src/platform/native/color-diff/index.ts	emitterShapeErrorLogged	process	module	one-time process diagnostic dedup flag for unexpected highlight.js emitter shape
 src/platform/native/color-diff/index.ts	highlighter	process	module	lazy one-time require('highlight.js') singleton for process lifetime
+src/platform/native/cpuFloor.ts	CPU_FLOOR_X64	process	module	load-time data; no local writer
+src/platform/native/cpuFloor.ts	probes	process	module	one-time host CPU instruction-set answers keyed by road and file
+src/platform/native/cpuFloor.ts	seededProbe	test	module	test-only CPU floor probe override set solely via seedCpuFloorProbeForTest
+src/platform/native/exports.ts	NATIVE_EXPORTS	process	module	load-time data; no local writer
 src/platform/native/file-index/index.ts	BOUNDARY_CHARS	process	module	Load-time lookup with no local writer
+src/platform/native/loader.ts	ADDON_WORDS	process	module	load-time data; no local writer
+src/platform/native/loader.ts	PACK_WORDS	process	module	load-time data; no local writer
+src/platform/native/loader.ts	loads	process	module	process-wide memo of settled native pack loads keyed by pack and pin
+src/platform/native/loader.ts	opened	process	module	process-wide memo of opened native library files keyed by absolute path
+src/platform/native/pack.ts	NATIVE_PACKS	process	module	load-time data; no local writer
+src/platform/native/pack.ts	NATIVE_PACK_PATH	process	module	load-time constant joined from the pack's path segments
+src/platform/native/pack.ts	NATIVE_PACK_SEGMENTS	process	module	load-time data; no local writer
 src/platform/network/caCerts.ts	cachedResult	process	module	process-wide TLS CA certificate bundle memo from NODE_OPTIONS / NODE_EXTRA_CA_CERTS (cleared by clearCACertsCache)
 src/platform/network/caCerts.ts	clearCACertsCache	reset-export
 src/platform/network/caCerts.ts	extraCertsOutcome	process	module	process-wide status record of NODE_EXTRA_CA_CERTS load paired with cachedResult
@@ -4907,11 +4908,6 @@ src/sessions/mneme/embedModels.ts	EMBED_MODELS_SEGMENTS	process	module	Load-time
 src/sessions/mneme/embedModels.ts	EMBED_MODEL_CATALOGUE	process	module	Load-time definition shared by all callers
 src/sessions/mneme/embedModels.ts	seededModelSpec	test	module	test-only embedding model spec override via seedEmbedModelForTest
 src/sessions/mneme/embedModels.ts	seededVendorDir	test	module	test-only vendored embedding models directory override via seedEmbedModelForTest
-src/sessions/mneme/embedPack.ts	EMBED_ADDON_EXPORTS	process	module	Load-time list with no local writer
-src/sessions/mneme/embedPack.ts	EMBED_PACK_SEGMENTS	process	module	Load-time list with no local writer
-src/sessions/mneme/embedPack.ts	loaded	process	module	process-singleton loaded native on-device embedding addon handle
-src/sessions/mneme/embedPack.ts	resetEmbedAddonForTest	reset-export
-src/sessions/mneme/embedPack.ts	seededPackDir	test	module	test-only embedding pack directory override via seedEmbedPackDirForTest
 src/sessions/mneme/entryKnapsack.ts	lastStatus	owner	module	session (module, missing end); last memory-at-start status read by Home/Settings UI for the active session
 src/sessions/mneme/exitHandoff.ts	keptChars	owner	module	session (module, missing end); character count of the session's stored exit handoff note for farewell line
 src/sessions/mneme/handoffAsk.ts	asked	owner	module	session (module, keyed by sessionId, missing end)

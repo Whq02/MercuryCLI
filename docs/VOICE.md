@@ -39,8 +39,9 @@ reason; voice does not switch to a remote service.
 
 If a build has no Whisper driver, `/voice on` refuses and prints the platform
 and the manifest remedy. In a source checkout, run
-`bun run scripts/vendor/build-whisper.ts` (requires Rust and cmake) and rebuild
-Mercury.
+`bun run scripts/vendor/build-native.ts --pack whisper` (requires Rust and
+cmake, and on Windows also LLVM's libclang: `winget install LLVM.LLVM`, or a
+`libclang.dll` named in `LIBCLANG_PATH`) and rebuild Mercury.
 A failed model download does not enable voice and removes the partial file; retry
 `/voice on` after resolving the reported error.
 

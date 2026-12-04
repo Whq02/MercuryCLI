@@ -94,6 +94,11 @@ export function birthFallbackModel(resolved: string, input: BirthFallbackInput):
   }
 }
 
+export function passedOverDefaultReceipt(saved: string, family: string, words: string, fallback: { row: string; family: string } | null, providerName: (family: string) => string): string {
+  const runsOn = fallback === null ? ';' : `. This chat runs on ${fallback.row} (${providerName(fallback.family)}, the most recent sign-in);`
+  return `▲ the saved default ${saved} is passed over: ${words}${runsOn} /model or /defaultprovider ${family} picks it again`
+}
+
 export function screenBirthModel(): string | undefined {
   const { getEngineModel, getUserSpecifiedModelSetting } = require('../../models/catalogue/engineModel.js') as typeof import('../../models/catalogue/engineModel.js')
   const { getEngineModelOverride } = require('../../boot/process-state/processState.js') as typeof import('../../boot/process-state/processState.js')

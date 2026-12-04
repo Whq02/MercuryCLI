@@ -12,6 +12,7 @@ import { validateSessionKit, resolveSessionKitOnRecord } from './sessionKit.js'
 import { spawnSwitchFactsOfRecord } from '../switchboard/spawnSwitches.js'
 import { saturnFactsOf, applyConcourseScheduleOp, SATURN_EDIT_BURST_CAP } from '../saturn/saturn.js'
 import { deriveScheduleAccountForModel, scheduleAccountVerdict, readLiveAccountFacts } from '../saturn/saturnAccount.js'
+import { choiceSignOuts } from '../../models/roads/providerUsage.js'
 import { type SeatState, liveRecordByShort, seatOf, seatTurnOpen, publishActivity, type SeatRosterPort, seats, liveRecordBySession } from './state.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
@@ -158,6 +159,7 @@ function armWorkPoll(short: string, roster: SeatRosterPort, dir?: string): void 
 function seatScheduleDeps(): import('../saturn/saturn.js').ScheduleOpDepsV1 {
   return {
     deriveAccount: deriveScheduleAccountForModel,
+    signOutsOf: choiceSignOuts,
     preflight: (account, nextFireMs) =>
       scheduleAccountVerdict({ account, nextFireMs, nowMs: Date.now(), live: readLiveAccountFacts(account) }),
   }

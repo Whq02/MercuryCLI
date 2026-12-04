@@ -5,10 +5,11 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { HANDOFF_ASK_MARK } from '../lib/fixtureApi.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const dist = process.env.PROVE_DIST ?? join(root, 'dist/mercury.mjs')
-const vendored = join(root, 'dist/vendor/node/bin/node')
+const vendored = vendoredNodeIn(join(root, 'dist'))
 const node = existsSync(vendored) ? vendored : Bun.which('node')!
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {

@@ -2,7 +2,10 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import { updateConcourseWorkers, type ConcourseWorkerRecordV1, workerPidAlive, reviveConcourseWorker } from '../concourse-workers/concourseWorkers.js'
 import type { RunnerChildSpec } from '../runner-link/headlessRun.js'
-import { refreshSignInReads, describeSignInRead } from './signInView.js'
+import { refreshSignInReads } from './signInView.js'
+import { modelRefusalWords } from '../concourse-workers/admitModel.js'
+import { stampModelChoice } from '../concourse-workers/record.js'
+import { choiceSignOuts } from '../../models/roads/providerUsage.js'
 import { validateWorkerModelChoice } from '../../screen/concourse-model/workerModels.js'
 import { getMarketingNameForModel } from '../../models/catalogue/engineModel.js'
 import { seatOf, type SeatRosterPort, liveRecordByShort, liveRecordBySession, seatBusyForSwitch } from './state.js'
@@ -37,11 +40,11 @@ export function landModel(rec: ConcourseWorkerRecordV1, model: string, roster: S
   if (seat.lastAnswer !== null) {
     seat.lastAnswer = { ...seat.lastAnswer, model: { effective: served ?? model, setting: model } }
   }
-  roster.patchSeatModel(rec.runnerId, model)
+  roster.patchSeatModel(rec.runnerId, model, choiceSignOuts(model))
   updateConcourseWorkers(workers => {
     const w = workers[rec.runnerId]
     if (w && w.endedAt === undefined) {
-      w.modelKey = model
+      stampModelChoice(w, model, choiceSignOuts(model))
       delete w.pendingModelKey
     }
   }, dir)
@@ -88,7 +91,7 @@ function liveSwitchReceipt(rec: ConcourseWorkerRecordV1, model: string, dir?: st
 export async function setSessionModel(sessionId: string, model: string, roster: SeatRosterPort, dir?: string, words?: string, replacedDefault?: string): Promise<SeatVerbOutcome> {
   const rec = liveRecordBySession(sessionId, dir)
   if (!rec) return { outcome: 'refused', detail: 'unknown-session: no live worker record owns this session' }
-  if (rec.modelKey === model && rec.pendingModelKey === undefined) return { outcome: 'noop', detail: `already on ${model}` }
+  if (rec.modelKey === model && rec.modelSignOuts === choiceSignOuts(model) && rec.pendingModelKey === undefined) return { outcome: 'noop', detail: `already on ${model}` }
   const gone = rec.pid !== undefined && !workerPidAlive(rec)
   const parked = !gone && seatBusyForSwitch(rec.runnerId, roster)
   if (parked) {
@@ -120,10 +123,9 @@ async function respawnOnModel(rec: ConcourseWorkerRecordV1, model: string, roste
   refreshSignInReads(true)
   const validated = await validateWorkerModelChoice(model, 'session')
   if (!validated.ok) {
-    const read = validated.reason.startsWith('no-credential:') ? ` — ${describeSignInRead(validated.reason.slice('no-credential:'.length))}` : ''
     return {
       outcome: 'refused',
-      detail: `${goneRunnerWords(rec, row)} and cannot restart on ${model}: model refused (${validated.reason})${validated.action !== undefined ? ` · ${validated.action}` : ''}${validated.detail !== undefined ? ` — ${validated.detail}` : ''}${read}`,
+      detail: `${goneRunnerWords(rec, row)} and cannot restart on ${model}: ${await modelRefusalWords(validated)}`,
     }
   }
   const name = ((): string => {
@@ -134,11 +136,11 @@ async function respawnOnModel(rec: ConcourseWorkerRecordV1, model: string, roste
     }
   })()
   if (row !== undefined && row.outcome === undefined && row.state === 'spawning') {
-    roster.patchSeatModel(rec.runnerId, model)
+    roster.patchSeatModel(rec.runnerId, model, choiceSignOuts(model))
     updateConcourseWorkers(workers => {
       const w = workers[rec.runnerId]
       if (w && w.endedAt === undefined) {
-        w.modelKey = model
+        stampModelChoice(w, model, choiceSignOuts(model))
         delete w.pendingModelKey
       }
     }, dir)

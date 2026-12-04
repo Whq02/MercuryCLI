@@ -25,16 +25,16 @@
    │ AGENTS                                                         │
    │   Crewmates                                       default (on) │
    │                                                                │
+   │ SYSTEM PROMPT                                                  │
+   │   Light prompt                                   default (off) │
+   │   Light local prompt                             default (off) │
+   │                                                                │
    │ MISCELLANEOUS                                                  │
-   │   Launch animation                                default (on) │
-   │   Godot language lanes                           default (off) │
+   │   Launch animation                                default (on) │   Saved      1 set
+   │   Godot language lanes                           default (off) │   Harness    helm
    │   Godot control surface (VULCAN)                 default (off) │
-   │   Unity dev lanes                                default (off) │
-   │   Blender dev lanes                              default (off) │   Saved      1 set
-   │   Aseprite dev lanes                             default (off) │   Harness    helm
-   │   Cap failover posture                         default (offer) │
-   │   Session Manager at boot                        default (off) │   Mercury    Opus 5
-   │ … 4 more below                                                 │   Critter    Octopus
+   │   Unity dev lanes                                default (off) │   Mercury    Opus 5
+   │ … 8 more below                                                 │   Critter    Octopus
    ╰────────────────────────────────────────────────────────────────╯   Dir        orchard-src
     applies to new sessions
                                  ↑↓ move · ↵ change · ⌫ default · a receipts · esc back

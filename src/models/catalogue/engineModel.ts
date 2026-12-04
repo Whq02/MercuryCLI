@@ -62,6 +62,11 @@ function providerNameOf(): (family: string) => string {
   return providerDisplayName
 }
 
+function savedDefaultWithdrawn(saved: string): boolean {
+  const usage = require('../roads/providerUsage.js') as typeof import('../roads/providerUsage.js')
+  return usage.savedDefaultWithdrawn(saved)
+}
+
 
 const RETIRED_LARGE_IDS: ReadonlySet<string> = new Set([
   'claude-opus-4-20250514',
@@ -160,11 +165,18 @@ export function getUserSpecifiedModelSetting(): ModelSetting {
       setting = envModel
     } else {
       const saved = getInitialSettings().engine?.model
-      setting = saved && saved !== '' ? saved : null
+      setting = saved && saved !== '' && !savedDefaultWithdrawn(saved) ? saved : null
     }
   }
   if (setting === null) return null
   return setting
+}
+
+export function daemonChoiceSignOuts(requested: string): number | undefined {
+  const raw = flagEnv('MERCURY_MODEL_SIGN_OUTS')
+  if (raw === undefined || raw === '' || flagEnv('MERCURY_MODEL') !== requested) return undefined
+  const count = Number(raw)
+  return Number.isSafeInteger(count) && count >= 0 ? count : undefined
 }
 
 export function getEngineModel(): string {

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 plugin({
   name: 'stub-color-diff-napi',
@@ -262,7 +263,7 @@ section('§7 the never-auto-background list matches the command word')
 
 section('§1b the execution seams — the artifact under node')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
-const vendoredNode = join(ROOT, 'dist', 'vendor', 'node', 'bin', 'node')
+const vendoredNode = vendoredNodeIn(join(ROOT, 'dist'))
 const nodeBin = existsSync(vendoredNode) ? vendoredNode : Bun.which('node')
 if (!existsSync(DIST) || !nodeBin) {
   console.log(`  [SKIP] ${existsSync(DIST) ? 'no node binary on PATH' : 'dist/mercury.mjs absent — build first (the gate prebuilds)'}`)

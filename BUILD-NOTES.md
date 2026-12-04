@@ -194,8 +194,9 @@ against their checked-in lock files before a byte is consumed.
   the fetch command. `MERCURY_BUILD_NO_VENDOR_NODE=1` forces the degraded arm.
 - **Voice capture pack** (optional at build; BUILT, never fetched). A
   Node-API addon over the platform's own audio layer, compiled from
-  `native/voice` (Rust, cpal) by `bun run scripts/vendor/build-voice.ts`
-  (a step of `bun run setup`) into `vendor/voice/<platform>/`:
+  `native/voice` (Rust, cpal) by `bun run scripts/vendor/build-native.ts`
+  (a step of `bun run setup`; `--pack voice` builds this pack alone) into
+  `vendor/voice/<platform>/`:
   `mercury_voice.node`, every linked crate's licence text under
   `licenses/`, a `NOTICES.json` crate inventory, and a manifest carrying the
   addon's sha256 and the digest of the Rust sources it was built from. The
@@ -203,7 +204,8 @@ against their checked-in lock files before a byte is consumed.
   and records it as the manifest's `voiceInput`. Absent ⇒ degraded
   `voice-input` (the runtime falls back to sox/arecord/ffmpeg on PATH, else
   the composer says no backend); a PRESENT pack whose manifest disagrees
-  with its bytes or with the current `native/voice` sources fails the build
+  with its bytes, with the current `native/voice` sources or with the
+  workspace's `native/Cargo.toml` and `native/Cargo.lock` fails the build
   and names the build command. No cargo on the machine ⇒ the build script
   skips loudly (exit 0). `--check` = no-cargo validity.
   `MERCURY_BUILD_NO_VENDOR_VOICE=1` forces the degraded arm. The release
@@ -213,13 +215,13 @@ against their checked-in lock files before a byte is consumed.
 - **Desktop driver pack** (optional at build; BUILT, never fetched). The
   voice pack's sibling for computer use: a Node-API addon over the
   platform's screen and input layers, compiled from `native/desktop` by
-  `bun run scripts/vendor/build-desktop.ts` (a step of
-  `bun run setup`) into `vendor/desktop/<platform>/` with the same manifest,
-  licence records and staleness rules, copied to `dist/vendor/desktop/<platform>/`
-  and recorded as the manifest's `desktopDriver`; absent ⇒ degraded
-  `desktop-driver` (the Computer tool refuses by name), a publishable
-  degradation for the release packager, and `MERCURY_BUILD_NO_VENDOR_DESKTOP=1`
-  forces that arm.
+  `bun run scripts/vendor/build-native.ts` (a step of `bun run setup`;
+  `--pack desktop` builds this pack alone) into `vendor/desktop/<platform>/`
+  with the same manifest, licence records and staleness rules, copied to
+  `dist/vendor/desktop/<platform>/` and recorded as the manifest's
+  `desktopDriver`; absent ⇒ degraded `desktop-driver` (the Computer tool
+  refuses by name), a publishable degradation for the release packager, and
+  `MERCURY_BUILD_NO_VENDOR_DESKTOP=1` forces that arm.
 - **Bash pack** (optional at build on macOS and Linux; BUILT, never fetched
   as a binary). GNU bash at the version `vendor/bash.lock.json` pins, the
   shell the Bash tool runs there. `bun run scripts/vendor/build-bash.ts` (a
@@ -386,11 +388,11 @@ archive is cross-packaged this way on the Apple silicon runner: the target's
 Node runtime comes from `fetch-node.ts --platform darwin-x64`, its search binary
 and image processor from `scripts/vendor/fetch-platform-packages.ts --target
 macos-x64` (the npm platform packages, each verified against the integrity
-`bun.lock` pins, into `vendor/platform-packages/`), and the voice addon from
-`build-voice.ts --target macos-x64` (cargo `--target x86_64-apple-darwin`, a
-loud skip without that rustup target). A cross build never takes the host's
-system `rg`. The packaged Intel archive is booted under `arch -x86_64` on a
-Mac with Rosetta 2 before it publishes.
+`bun.lock` pins, into `vendor/platform-packages/`), and the four native packs
+from `build-native.ts --target macos-x64` (cargo `--target
+x86_64-apple-darwin`, a loud skip without that rustup target). A cross build
+never takes the host's system `rg`. The packaged Intel archive is booted under
+`arch -x86_64` on a Mac with Rosetta 2 before it publishes.
 
 Launcher templates live in `scripts/release/launcherTemplates.mjs`; every
 launcher resolves its Node in one order — `MERCURY_NODE`, the vendored
@@ -421,7 +423,7 @@ One `tsconfig.json`, no overlay: editors, the typecheck gate
 (`bun run typecheck`), and bun's runtime resolver read the same file; tsc
 never emits. `strict: true` with a zero-diagnostic floor. `paths`
 (`"src/*": ["./src/*"]`) is load-bearing at runtime as well as for TypeScript 7
-(`@typescript/native` 7.0.2): bun resolves the bare `src/…` import family
+(`@typescript/native` 7.1.0-beta): bun resolves the bare `src/…` import family
 through it under `bun run scripts/…`. If `@typescript/native` is absent from
 `node_modules`, `bun run typecheck` exits non-zero and tells you to run
 `bun install`. TypeScript 6.0.3 stays installed beside TypeScript 7 for the JS
