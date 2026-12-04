@@ -211,7 +211,7 @@ const rowsWith = (frame: Frame | undefined, needle: string): string[] => (frame?
 const rowWith = (frame: Frame | undefined, needle: string): string => rowsWith(frame, needle)[0] ?? ''
 const count = (frame: Frame | undefined, needle: string): number => rowsWith(frame, needle).length
 const treeLines = (frame: Frame | undefined): string[] => (frame?.lines ?? []).filter(line => /[├└]─ /.test(line))
-const show = (frame: Frame | undefined, needles: string[]): string => needles.map(needle => rowsWith(frame, needle).join(' ⏎ ') || `(no row holds "${needle}")`).join(' | ')
+const show = (frame: Frame | undefined, needles: string[]): string => needles.map(needle => rowsWith(frame, needle).join(' // ') || `(no row holds "${needle}")`).join(' | ')
 
 console.log(`a seat's life paints one row each: the start row with its live activity, the park row, the completed notice; at 120 and 80 columns, with /swarmchat off and with the Swarm switch off\n  bundle ${DIST} (build tree ${distBuildTree(DIST)?.slice(0, 12) ?? 'unknown'})\n  scratch ${SCRATCH}\n  frames ${FRAMES}`)
 try {
@@ -227,7 +227,7 @@ try {
     const start = at('start')
     check('a seat that starts paints one row, in the joined row\'s design: the clock, the name, joined, the team', count(start, '[judge] joined · team lists') === 1 && count(start, '[writer] joined · team lists') === 1 && /^\d\d:\d\d:\d\d \[judge\] joined · team lists/.test(rowWith(start, '[judge] joined')), show(start, ['[judge] joined', '[writer] joined']))
     check('the start row carries the seat\'s live activity to its right, on one line', rowWith(start, '[writer] joined · team lists').includes('waiting for the first byte') && rowWith(start, '[judge] joined · team lists').includes('waiting for the first byte'), show(start, ['[judge] joined', '[writer] joined']))
-    check('the launch block keeps its header and paints no seat a second time: no tree line stands under it', count(start, '3 background crewmates launched') === 1 && treeLines(start).length === 0, `${count(start, '3 background crewmates launched')} headers · tree lines: ${treeLines(start).map(line => line.trim()).join(' ⏎ ')}`)
+    check('the launch block keeps its header and paints no seat a second time: no tree line stands under it', count(start, '3 background crewmates launched') === 1 && treeLines(start).length === 0, `${count(start, '3 background crewmates launched')} headers · tree lines: ${treeLines(start).map(line => line.trim()).join(' // ')}`)
     check('a crewmate with no name shows its description as its plate, cut to 24 columns while the row carries activity, and no team', /\[Count every boat in the…\] joined · /.test(rowWith(start, '[Count every')) && !rowWith(start, '[Count every').includes('team'), show(start, ['[Count every']))
     check('before any usage is reported the row paints the phase alone: the words "usage not reported" never stand on it', (start?.lines ?? []).every(line => !line.includes('usage not reported')), show(start, ['usage not reported']))
 
@@ -253,13 +253,13 @@ try {
     const final = at('final')
     check('a seat that finishes paints one row, the completed notice', count(final, '[Crewmate] Write the list · completed') === 1 && count(final, '[Crewmate] Judge the lists · completed') === 1 && count(final, '[Crewmate] Count every') === 1, show(final, ['[Crewmate]']))
     check('a finished seat\'s start row says how long it took, then its context count', /\[writer\] joined · team lists · landed in \d+s · .*context/.test(rowWith(final, '[writer] joined')), show(final, ['[writer] joined']))
-    check('the launch block still paints no seat a second time at the end', treeLines(final).length === 0 && count(final, '3 background crewmates launched') === 1, treeLines(final).map(line => line.trim()).join(' ⏎ '))
+    check('the launch block still paints no seat a second time at the end', treeLines(final).length === 0 && count(final, '3 background crewmates launched') === 1, treeLines(final).map(line => line.trim()).join(' // '))
 
     if (!quiet) {
       const opened = at('opened')
       const under = (opened?.lines ?? []).map(line => { const parts = line.split('│'); return (parts.length >= 3 ? parts[1]!.replace(/^ /, '') : line).trimEnd() })
       const parkAt = under.findIndex(line => line.includes(PARK_ROW))
-      check('a click on the park row opens the seat\'s final message under it, two columns in, as the completed notice opens', parkAt >= 0 && under[parkAt]!.includes('· 3 lines ⌄') && JUDGE_REPORT.split('\n').every((line, n) => (under[parkAt + 1 + n] ?? '') === `  ${line}`), under.slice(Math.max(0, parkAt), parkAt + 5).join(' ⏎ '))
+      check('a click on the park row opens the seat\'s final message under it, two columns in, as the completed notice opens', parkAt >= 0 && under[parkAt]!.includes('· 3 lines ⌄') && JUDGE_REPORT.split('\n').every((line, n) => (under[parkAt + 1 + n] ?? '') === `  ${line}`), under.slice(Math.max(0, parkAt), parkAt + 5).join(' // '))
       const whole = at('parked-transcript')
       check('the transcript view (ctrl+o) shows the park as one row too, with the seat\'s final message open under it and nowhere else', count(whole, `${PARK_ROW} · waiting on ${WAIT_WORDS} · 3 lines ⌄`) === 1 && count(whole, '[Crewmate] Judge the lists') === 0 && JUDGE_REPORT.split('\n').every(line => count(whole, line) === 1), show(whole, [PARK_ROW, '[Crewmate] Judge the lists', 'JUDGE-REPORT']))
       check('with the chat on, a seat\'s post paints as a message row', count(final, '[writer] @judge the list is ready ROW-RESULT') === 1, show(final, ['ROW-RESULT']))
