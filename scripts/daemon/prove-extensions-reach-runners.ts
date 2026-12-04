@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { PassThrough } from 'node:stream'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const DIST = process.argv[2] ?? join(REPO, 'dist', 'mercury.mjs')
@@ -123,7 +124,7 @@ const fixture = await startFixtureApi([
   { kind: 'text', text: 'held probe finished', whenSaid: HELD_PROMPT },
   { kind: 'text', text: 'Noted.', whenModel: opus, whenBody: 'held probe finished' },
 ])
-const vendoredNode = join(dirname(DIST), 'vendor', 'node', 'bin', 'node')
+const vendoredNode = vendoredNodeIn(dirname(DIST))
 const nodeBin = existsSync(vendoredNode) ? vendoredNode : (Bun.which('node') ?? 'node')
 const logFd = openSync(join(scratch, 'daemon.log'), 'a')
 const daemon: ChildProcess = spawn(nodeBin, [DIST, 'daemon', 'run', alpha], {

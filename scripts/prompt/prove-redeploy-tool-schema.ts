@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { HANDOFF_ASK_MARK, bindingDropsFor, handoffTurn, isHandoffRequest, startFixtureApi, type CapturedRequest } from '../lib/fixtureApi.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const arg = (name: string): string | undefined => {
@@ -29,7 +30,7 @@ const check = (name: string, good: boolean, detail = '', repairHint = ''): void 
 const section = (title: string): void => console.log(`\n${'─'.repeat(76)}\n${title}\n${'─'.repeat(76)}`)
 const j = (value: unknown): string => JSON.stringify(value)
 const nodeFor = (bundle: string): string => {
-  const vendored = join(dirname(bundle), 'vendor', 'node', 'bin', 'node')
+  const vendored = vendoredNodeIn(dirname(bundle))
   return existsSync(vendored) ? vendored : (Bun.which('node') ?? 'node')
 }
 const manifestOf = (bundle: string): { version?: string; buildTree?: string | null } => {

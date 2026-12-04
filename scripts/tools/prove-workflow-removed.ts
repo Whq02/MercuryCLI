@@ -6,6 +6,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { cannotStart, mustStart } from './readViewMcp.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
@@ -24,7 +25,7 @@ if (childHome === undefined) {
   process.exit(status)
 }
 if (realpathSync(homedir()) !== realpathSync(OS_HOME)) throw new Error('this proof reads the product under a scratch home, and os.homedir() is not that folder')
-const vendored = join(dirname(DIST), 'vendor', 'node', 'bin', 'node')
+const vendored = vendoredNodeIn(dirname(DIST))
 const NODE = mustStart(existsSync(vendored) ? vendored : (Bun.which('node') ?? 'node'))
 
 const CFG = join(OS_HOME, '.mercury')

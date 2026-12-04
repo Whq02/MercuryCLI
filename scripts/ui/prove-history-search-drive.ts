@@ -8,6 +8,7 @@ import { resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { describeCapturePreflight, preflightCaptureDriver } from '../lib/capturePreflight.ts'
 import { resolveExecutionProfile } from '../lib/executionProfile.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -17,7 +18,7 @@ const argAfter = (flag: string): string | undefined => {
 const DIST = argAfter('--dist') ?? join(ROOT, 'dist', 'mercury.mjs')
 const KEEP = process.argv.includes('--keep')
 const VSHOT = join(import.meta.dir, 'vshot.py')
-const VENDORED_NODE = join(dirname(DIST), 'vendor', 'node', 'bin', 'node')
+const VENDORED_NODE = vendoredNodeIn(dirname(DIST))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : (Bun.which('node') ?? 'node')
 
 const COLS = 140

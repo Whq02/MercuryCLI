@@ -900,6 +900,7 @@ SessionFactsResultWorkItemPaused = TypedDict("SessionFactsResultWorkItemPaused",
     "why": "Literal[\"usage limit\"] | Literal[\"provider busy\"] | Literal[\"provider overloaded\"]",
     "words": "str",
     "resumes_at_ms": "NotRequired[float]",
+    "retried": "NotRequired[Literal[True]]",
 })
 
 SessionFactsResultWorkItem = TypedDict("SessionFactsResultWorkItem", {

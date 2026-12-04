@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path'
 import { nodeBinPath, requireLiveDaemon } from '../lib/nodeBin.ts'
 import { requirePositivePid } from '../lib/processGroup.ts'
 import { copyDistChunks } from '../lib/copyDistChunks.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const DIST = join(REPO, 'dist', 'mercury.mjs')
@@ -17,7 +18,7 @@ if (!existsSync(DIST)) {
   process.exit(1)
 }
 const NODE = nodeBinPath()
-const PACK_NODE = join(REPO, 'dist', 'vendor', 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node')
+const PACK_NODE = vendoredNodeIn(join(REPO, 'dist'))
 const STANDALONE = existsSync(PACK_NODE)
 const KEEP = process.env.ONE_DAEMON_KEEP === '1'
 let failures = 0
@@ -69,13 +70,13 @@ const TREE_X = 'x'.repeat(40)
 const TREE_Y = 'y'.repeat(40)
 const mkBuild = (name: string, tree: string): string => {
   const dir = join(builds, name)
-  mkdirSync(join(dir, 'vendor', 'node', 'bin'), { recursive: true })
+  mkdirSync(dirname(vendoredNodeIn(dir)), { recursive: true })
   copyDistChunks(dirname(DIST), dir)
   const manifest = JSON.parse(readFileSync(join(REPO, 'dist', 'manifest.json'), 'utf8')) as Record<string, unknown>
   manifest.buildTree = tree
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2))
   if (STANDALONE) {
-    const nodeAt = join(dir, 'vendor', 'node', 'bin', 'node')
+    const nodeAt = vendoredNodeIn(dir)
     try {
       linkSync(PACK_NODE, nodeAt)
     } catch {
@@ -274,7 +275,7 @@ try {
   check('…of build Y', plane?.buildTree?.slice(0, 12) === TREE_Y.slice(0, 12), `${JSON.stringify(plane)} — the plane should be served by the daemon started from build Y, not by A`)
   const bCommand = psCommand(Bpid)
   check('daemon B runs the bundle of Y', realBuildOf(bCommand) === Y, `${bCommand} — daemon B should be started from the mercury.mjs of the Y folder; see how ensureOwnedDaemon in src/daemon/switchboard/ensureDaemon.ts picks the script`)
-  if (STANDALONE) check("daemon B runs on Y's own node runtime (one daemon per installed build — bundle and runtime from one folder)", bCommand.startsWith(join(Y, 'vendor', 'node', 'bin', 'node')), `${bCommand} — daemon B should run on the node binary beside its own bundle; see how ensureOwnedDaemon in src/daemon/switchboard/ensureDaemon.ts picks the runtime`)
+  if (STANDALONE) check("daemon B runs on Y's own node runtime (one daemon per installed build — bundle and runtime from one folder)", bCommand.startsWith(vendoredNodeIn(Y)), `${bCommand} — daemon B should run on the node binary beside its own bundle; see how ensureOwnedDaemon in src/daemon/switchboard/ensureDaemon.ts picks the runtime`)
   else console.log('  (no vendored node pack beside dist — the own-runtime check is not staged)')
   const s2 = await dispatch('probe-2', 'build-probe-two: answer once')
   const sid2 = s2.sessionId ?? ''
