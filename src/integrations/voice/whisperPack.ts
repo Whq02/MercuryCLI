@@ -33,13 +33,13 @@ export function whisperGpuFor(platform: string, arch: string): 'metal' | 'none' 
   return platform === 'darwin' && arch === 'arm64' ? 'metal' : 'none'
 }
 
-export interface WhisperPackCrate {
+interface WhisperPackCrate {
   name: string
   version: string
   license: string
 }
 
-export interface WhisperPackManifest {
+interface WhisperPackManifest {
   name: typeof WHISPER_PACK_NAME
   version: string
   platform: string
@@ -153,7 +153,7 @@ type WhisperPackResolution =
 
 export function whisperPackAbsentNote(checkoutRoot: string | null = voiceCheckoutRoot()): string {
   let remedy = checkoutRoot !== null
-    ? 'bun run scripts/vendor/build-whisper.ts builds it (cargo and cmake)'
+    ? 'bun run scripts/vendor/build-native.ts --pack whisper builds it (cargo and cmake)'
     : 'install the complete Mercury archive for this platform'
   if (checkoutRoot === null) {
     try {
@@ -368,7 +368,7 @@ type WhisperAddonLoad =
 
 let loaded: WhisperAddonLoad | null = null
 
-const REBUILD = 'rebuild it: bun run scripts/vendor/build-whisper.ts'
+const REBUILD = 'rebuild it: bun run scripts/vendor/build-native.ts --pack whisper'
 
 export function loadWhisperAddon(): WhisperAddonLoad {
   if (loaded !== null) return loaded

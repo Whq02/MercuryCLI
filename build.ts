@@ -683,7 +683,7 @@ let voiceMeta: { version: string; platform: string; addon: string; addonSha256: 
       const why = check.state !== 'ok' ? check.note : sourcesNow === null ? `${voiceNativePath} is absent` : `the pack was built from other sources than ${voiceNativePath} now holds`;
       console.error(
         `BUILD FAILED: vendor/voice/${packPlatform} pack is present but stale — ${why}.\n` +
-          '  remedy: bun run scripts/vendor/build-voice.ts   (then rebuild)\n' +
+          '  remedy: bun run scripts/vendor/build-native.ts --pack voice   (then rebuild)\n' +
           '  (a missing pack degrades honestly instead — only a PRESENT-but-wrong pack fails the build)',
       );
       process.exit(1);
@@ -691,7 +691,7 @@ let voiceMeta: { version: string; platform: string; addon: string; addonSha256: 
   } else if (forceNo) {
     console.warn('MERCURY_BUILD_NO_VENDOR_VOICE=1 — voice pack NOT vendored (degraded: voice-input; proof seam).');
   } else {
-    console.warn(`no voice pack for ${packPlatform} — the artifact ships WITHOUT the voice capture addon (degraded: voice-input; the runtime falls back to sox/arecord/ffmpeg on PATH, else the no-backend receipt). Prepare it: bun run scripts/vendor/build-voice.ts${CROSS ? ` --target ${TARGET_ARG}` : ''} (needs cargo${CROSS ? ' and the rustup target it names' : ''})`);
+    console.warn(`no voice pack for ${packPlatform} — the artifact ships WITHOUT the voice capture addon (degraded: voice-input; the runtime falls back to sox/arecord/ffmpeg on PATH, else the no-backend receipt). Prepare it: bun run scripts/vendor/build-native.ts --pack voice${CROSS ? ` --target ${TARGET_ARG}` : ''} (needs cargo${CROSS ? ' and the rustup target it names' : ''})`);
   }
 }
 
@@ -878,7 +878,7 @@ let whisperMeta: { version: string; platform: string; addon: string; addonSha256
       const why = check.state !== 'ok' ? check.note : sourcesNow === null ? `${whisperNativePath} is absent` : `the pack was built from other sources than ${whisperNativePath} now holds`;
       console.error(
         `BUILD FAILED: vendor/whisper/${packPlatform} pack is present but stale — ${why}.\n` +
-          '  remedy: bun run scripts/vendor/build-whisper.ts   (then rebuild)\n' +
+          '  remedy: bun run scripts/vendor/build-native.ts --pack whisper   (then rebuild)\n' +
           '  (a missing pack degrades honestly instead — only a PRESENT-but-wrong pack fails the build)',
       );
       process.exit(1);
@@ -886,7 +886,7 @@ let whisperMeta: { version: string; platform: string; addon: string; addonSha256
   } else if (forceNo) {
     console.warn('MERCURY_BUILD_NO_VENDOR_WHISPER=1 — on-device transcriber pack NOT vendored (degraded: on-device-transcriber; proof seam).');
   } else {
-    console.warn(`no on-device transcriber pack for ${packPlatform} — the artifact ships WITHOUT it (degraded: on-device-transcriber; voice is unavailable). Prepare it: bun run scripts/vendor/build-whisper.ts${CROSS ? ` --target ${TARGET_ARG}` : ''} (needs cargo and cmake${CROSS ? ' and the rustup target it names' : ''})`);
+    console.warn(`no on-device transcriber pack for ${packPlatform} — the artifact ships WITHOUT it (degraded: on-device-transcriber; voice is unavailable). Prepare it: bun run scripts/vendor/build-native.ts --pack whisper${CROSS ? ` --target ${TARGET_ARG}` : ''} (needs cargo and cmake${CROSS ? ' and the rustup target it names' : ''})`);
   }
 }
 
@@ -919,7 +919,7 @@ let desktopMeta: { version: string; platform: string; addon: string; addonSha256
       const why = check.state !== 'ok' ? check.note : sourcesNow === null ? `${desktopNativePath} is absent` : `the pack was built from other sources than ${desktopNativePath} now holds`;
       console.error(
         `BUILD FAILED: vendor/desktop/${packPlatform} pack is present but stale — ${why}.\n` +
-          '  remedy: bun run scripts/vendor/build-desktop.ts   (then rebuild)\n' +
+          '  remedy: bun run scripts/vendor/build-native.ts --pack desktop   (then rebuild)\n' +
           '  (a missing pack degrades honestly instead — only a PRESENT-but-wrong pack fails the build)',
       );
       process.exit(1);
@@ -927,7 +927,7 @@ let desktopMeta: { version: string; platform: string; addon: string; addonSha256
   } else if (forceNo) {
     console.warn('MERCURY_BUILD_NO_VENDOR_DESKTOP=1 — desktop driver pack NOT vendored (degraded: desktop-driver; proof seam).');
   } else {
-    console.warn(`no desktop driver pack for ${packPlatform} — the artifact ships WITHOUT the desktop driver (degraded: desktop-driver; the Computer tool refuses by name). Prepare it: bun run scripts/vendor/build-desktop.ts${CROSS ? ` --target ${TARGET_ARG}` : ''} (needs cargo${CROSS ? ' and the rustup target it names' : ''})`);
+    console.warn(`no desktop driver pack for ${packPlatform} — the artifact ships WITHOUT the desktop driver (degraded: desktop-driver; the Computer tool refuses by name). Prepare it: bun run scripts/vendor/build-native.ts --pack desktop${CROSS ? ` --target ${TARGET_ARG}` : ''} (needs cargo${CROSS ? ' and the rustup target it names' : ''})`);
   }
 }
 
@@ -966,7 +966,7 @@ let embedMeta: { version: string; platform: string; addon: string; addonSha256: 
       const why = check.state !== 'ok' ? check.note : sourcesNow === null ? `${embedNativePath} is absent` : `the pack was built from other sources than ${embedNativePath} now holds`;
       console.error(
         `BUILD FAILED: vendor/embed/${packPlatform} pack is present but stale — ${why}.\n` +
-          '  remedy: bun run scripts/vendor/build-embed.ts   (then rebuild)\n' +
+          '  remedy: bun run scripts/vendor/build-native.ts --pack embed   (then rebuild)\n' +
           '  (a missing pack degrades honestly instead — only a PRESENT-but-wrong pack fails the build)',
       );
       process.exit(1);
@@ -974,7 +974,7 @@ let embedMeta: { version: string; platform: string; addon: string; addonSha256: 
   } else if (forceNo) {
     console.warn('MERCURY_BUILD_NO_VENDOR_EMBED=1 — semantic embedder pack NOT vendored (degraded: semantic-embedder; proof seam).');
   } else {
-    console.warn(`no semantic embedder pack for ${packPlatform} — the artifact ships WITHOUT it (degraded: semantic-embedder; memory runs word match only). Prepare it: bun run scripts/vendor/build-embed.ts${CROSS ? ` --target ${TARGET_ARG}` : ''} (needs cargo${CROSS ? ' and the rustup target it names' : ''})`);
+    console.warn(`no semantic embedder pack for ${packPlatform} — the artifact ships WITHOUT it (degraded: semantic-embedder; memory runs word match only). Prepare it: bun run scripts/vendor/build-native.ts --pack embed${CROSS ? ` --target ${TARGET_ARG}` : ''} (needs cargo${CROSS ? ' and the rustup target it names' : ''})`);
   }
   const embedModelsDest = resolve(OUT, embedModelsRelPath);
   rmSync(embedModelsDest, { recursive: true, force: true });
@@ -1441,7 +1441,7 @@ const manifest = {
         vendored: false,
         path: voiceRelPath,
         remedy:
-          'build the voice capture pack (`bun run scripts/vendor/build-voice.ts`, needs cargo), then re-run `bun run build.ts` — the runtime falls back to sox/arecord/ffmpeg on PATH meanwhile, else /speak says no backend',
+          'build the voice capture pack (`bun run scripts/vendor/build-native.ts --pack voice`, needs cargo), then re-run `bun run build.ts` — the runtime falls back to sox/arecord/ffmpeg on PATH meanwhile, else /speak says no backend',
       },
   desktopDriver: desktopVendored && desktopMeta
     ? {
@@ -1457,7 +1457,7 @@ const manifest = {
         vendored: false,
         path: desktopRelPath,
         remedy:
-          'build the desktop driver pack (`bun run scripts/vendor/build-desktop.ts`, needs cargo), then re-run `bun run build.ts` — the Computer tool answers that no desktop driver is on this install meanwhile',
+          'build the desktop driver pack (`bun run scripts/vendor/build-native.ts --pack desktop`, needs cargo), then re-run `bun run build.ts` — the Computer tool answers that no desktop driver is on this install meanwhile',
       },
   shellEngine: brushVendored && brushMeta
     ? {
@@ -1514,7 +1514,7 @@ const manifest = {
         vendored: false,
         path: whisperRelPath,
         remedy:
-          'install the complete Mercury archive for this platform; for a source build, run `bun run scripts/vendor/build-whisper.ts` (cargo and cmake), then `bun run build.ts`',
+          'install the complete Mercury archive for this platform; for a source build, run `bun run scripts/vendor/build-native.ts --pack whisper` (cargo and cmake), then `bun run build.ts`',
       },
   semanticEmbedder: embedVendored && embedMeta
     ? {
@@ -1534,7 +1534,7 @@ const manifest = {
         vendored: false,
         path: embedRelPath,
         remedy:
-          'build the semantic embedder pack (`bun run scripts/vendor/build-embed.ts`, needs cargo), then re-run `bun run build.ts` — memory runs word match only meanwhile',
+          'build the semantic embedder pack (`bun run scripts/vendor/build-native.ts --pack embed`, needs cargo), then re-run `bun run build.ts` — memory runs word match only meanwhile',
       },
   typescript: typescriptVendored && typescriptVersion
     ? {

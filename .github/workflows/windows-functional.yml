@@ -125,7 +125,7 @@ jobs:
 
       - name: Desktop driver pack on the runner's desktop session
         run: |
-          bun run scripts/vendor/build-desktop.ts
+          bun run scripts/vendor/build-native.ts --pack desktop
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $env:MERCURY_SUITE_DESKTOP_LIVE = 'acts'
           bash scripts/desktop/run-all.sh

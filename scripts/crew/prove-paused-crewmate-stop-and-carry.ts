@@ -40,7 +40,8 @@ mock.module('../../src/tools/crewmate/resumeCrewmate.ts', () => ({
     return {}
   },
 }))
-const { runAsyncCrewmateLifecycle, automaticResumePending, windowPauseResumeDelayMs } = await import('../../src/tools/crewmate/crewmateLifecycle.ts')
+const { runAsyncCrewmateLifecycle, automaticResumePending, windowPauseResumeDelayMs, cancelAutomaticResume } = await import('../../src/tools/crewmate/crewmateLifecycle.ts')
+const { decodeCrewmatePause, pauseStatusWords } = await import('../../src/engine/tasks/local-agent/crewmatePause.ts')
 
 let checks = 0
 let failures = 0
@@ -153,6 +154,64 @@ console.log('── §D a re-claimed session re-arms the pause from its record: 
   const skipped = await carryPausedCrewmatesOnResume({ getAppState: live.get, setAppState: live.set, relaunchContext: async () => context })
   check('a record whose crewmate already runs again is dropped, not re-armed', skipped.length === 0 && !automaticResumePending('a6t7470vs') && (await readCrewmatePauseRecord('a6t7470vs')) === null, `${JSON.stringify(skipped)} — carryPausedCrewmatesOnResume in ${carryAt} must drop the record of a crewmate that is already running, not re-arm it`)
   running.abortController?.abort()
+}
+
+console.log('── §E a run the automatic resume started, refused again: on a window it pauses armed again at the reset the provider now states, a restart between or not; on a short ask it waits for a hand and says so ──')
+{
+  process.env.MERCURY_RECOVERY_BUDGET_MINUTES = '0.05'
+  const rearm = `${life} (settleFinishedRun and settleDeclinedRun) must arm a refused run that the automatic resume started again when the provider's new wait is a window (providerWaitIsWindow in src/engine/requests/recoveryBudget.ts), on the first pause's own road`
+  const refusedAgain = async (store: ReturnType<typeof makeStore>, id: string, description: string, resetAtMs: number): Promise<void> => {
+    const task = registerAsyncCrewmate({ agentId: id, description, prompt: 'work', setAppState: store.set })
+    async function* stream() {
+      yield windowRefusal(resetAtMs)
+    }
+    await runAsyncCrewmateLifecycle({ taskId: id, abortController: task.abortController!, makeStream: stream, metadata: { prompt: 'work', resolvedAgentModel: MODEL, isBuiltInAgent: false, startTime: Date.now(), agentType: 'mercury-crew', isAsync: true }, description, toolUseContext: { ...(context as object), getAppState: store.get, setAppState: store.set, setAppStateForTasks: store.set } as never, rootSetAppState: store.set, agentIdForCleanup: id, getWorktreeResult: async () => ({}), automaticResume: true })
+  }
+  const startsOf = (id: string): typeof resumes => resumes.filter(resume => resume.agentId === id)
+  type PausedRow = { status?: string; paused?: { why: 'usage limit'; words: string; resumesAtMs?: number; retried?: true } }
+
+  const store4 = makeStore()
+  const armed = 'arearmed1'
+  const reset4 = Date.now() + 6_000
+  await refusedAgain(store4, armed, 'window chaser', reset4)
+  const row4 = store4.get().tasks[armed] as PausedRow | undefined
+  check('a run the automatic resume started, refused again on a window, pauses with the reset the provider now states and its retry armed', row4?.status === 'failed' && Math.abs((row4.paused?.resumesAtMs ?? 0) - reset4) < 2_000 && automaticResumePending(armed), `${JSON.stringify({ row: row4, armed: automaticResumePending(armed) })} — ${rearm}`)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  const record4 = await readCrewmatePauseRecord(armed)
+  check('…its pause record holds that reset, as a first pause\'s does', record4 !== null && record4.pause.why === 'usage limit' && Math.abs(record4.pause.resumesAtMs - reset4) < 2_000 && record4.description === 'window chaser', `${JSON.stringify(record4)} — ${rearm}`)
+
+  const store5 = makeStore()
+  const carried = 'arearmed2'
+  const reset5 = Date.now() + 7_000
+  await refusedAgain(store5, carried, 'window chaser after a restart', reset5)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  const kept = await readCrewmatePauseRecord(carried)
+  cancelAutomaticResume(carried)
+  const dropped = Date.now() + 2_000
+  while (Date.now() < dropped && existsSync(crewmatePauseRecordPath(carried))) await new Promise(resolve => setTimeout(resolve, 20))
+  if (kept !== null) await writeCrewmatePauseRecord(carried, kept)
+  const claimed = makeStore()
+  const reclaimed = await carryPausedCrewmatesOnResume({ getAppState: claimed.get, setAppState: claimed.set, relaunchContext: async () => ({ ...(context as object), getAppState: claimed.get, setAppState: claimed.set, setAppStateForTasks: claimed.set }) as never })
+  check('…the same with a restart between: the process goes with its timer, the record stays, and the claim re-arms it at that reset', kept !== null && kept.pause.why === 'usage limit' && Math.abs(kept.pause.resumesAtMs - reset5) < 2_000 && reclaimed.includes(carried) && automaticResumePending(carried), `${JSON.stringify({ kept, reclaimed })} — ${rearm}; carryPausedCrewmatesOnResume in ${carryAt} re-arms it from that record`)
+
+  resetCommandQueue()
+  const store6 = makeStore()
+  const hand = 'ahandneed'
+  const reset6 = Date.now() + 1_500
+  await refusedAgain(store6, hand, 'short ask', reset6)
+  const row6 = store6.get().tasks[hand] as PausedRow | undefined
+  check('a run the automatic resume started, refused again on a short ask, is not armed again: one automatic retry, then a hand', row6?.status === 'failed' && row6.paused?.resumesAtMs !== undefined && !automaticResumePending(hand), `${JSON.stringify({ row: row6, armed: automaticResumePending(hand) })} — ${life} must keep one automatic retry, then a hand, for an ask no longer than the retry budget (providerWaitIsWindow in src/engine/requests/recoveryBudget.ts)`)
+  const screened = decodeCrewmatePause(JSON.parse(JSON.stringify(row6?.paused ?? null)))
+  const rowWords = screened === null ? '' : pauseStatusWords(screened, Date.now())
+  const handNote = notes().find(note => pick(note, 'task-id') === hand) ?? ''
+  const said = 'retried once by itself and was refused again — a message resumes it'
+  check('…and its row, as the screen decodes it, and its notice say it retried once and was refused again, and never that it retries by itself', rowWords.includes(said) && !rowWords.includes('retries by itself') && (pick(handNote, 'summary') ?? '').includes(said) && !handNote.includes('retries by itself'), `${JSON.stringify({ rowWords, summary: pick(handNote, 'summary') })} — pauseResumeWords and decodeCrewmatePause in src/engine/tasks/local-agent/crewmatePause.ts must carry a pause marked retried (set in ${life}'s settleFinishedRun) to those words`)
+
+  const settled = reset5 + 2_500
+  while (Date.now() < settled) await new Promise(resolve => setTimeout(resolve, 100))
+  const fired = [...startsOf(armed), ...startsOf(carried)]
+  check('…and at that reset each armed seat starts once, as the automatic resume with the window note, and the short ask not at all', startsOf(armed).length === 1 && startsOf(carried).length === 1 && fired.every(resume => resume.automatic === true && resume.prompt.includes('The usage window reset')) && startsOf(hand).length === 0, `${JSON.stringify({ fired, hand: startsOf(hand) })} — ${rearm}`)
+  delete process.env.MERCURY_RECOVERY_BUDGET_MINUTES
 }
 
 console.log(`\n${checks - failures} passed, ${failures} failed`)

@@ -41,7 +41,7 @@ try {
     write(addon, 'fixture')
     rmSync(join(payload, path, 'licenses/whisper.cpp-1.8.3/LICENSE'))
     assert.equal(checkBundledVendorPacks(payload, target).ok, false, `${target}: missing engine licence fails`)
-    const plan = spawnSync(process.execPath, [join(root, 'scripts/vendor/build-whisper.ts'), '--plan', '--verbose', '--target', target], { cwd: root, env: process.env, encoding: 'utf8' })
+    const plan = spawnSync(process.execPath, [join(root, 'scripts/vendor/build-native.ts'), '--pack', 'whisper', '--plan', '--verbose', '--target', target], { cwd: root, env: process.env, encoding: 'utf8' })
     assert.equal(plan.status, 0, plan.stderr)
     const decision = JSON.parse(plan.stdout)
     assert.equal(decision.platform, platform)
@@ -70,7 +70,7 @@ try {
   }
   const workflow = readFileSync(join(root, '.github/workflows/private-release.yml'), 'utf8')
   const step = workflow.split('- name: Build the on-device transcriber pack')[1]?.split('- name:')[0] ?? ''
-  assert.ok(step.includes('build-whisper.ts --check --target'), '.github/workflows/private-release.yml on-device transcriber step must run build-whisper.ts --check --target')
+  assert.ok(step.includes('build-native.ts --pack whisper --check --target'), '.github/workflows/private-release.yml on-device transcriber step must run build-native.ts --pack whisper --check --target')
   assert.ok(!step.includes('continue-on-error'), '.github/workflows/private-release.yml on-device transcriber step must not set continue-on-error')
   assert.match(workflow, /LLVM toolchain for the on-device transcriber/)
   assert.match(workflow, /windows-11-arm/)
@@ -99,8 +99,8 @@ try {
   }
   const buildStep = stepNamed(job.steps, 'Build the on-device transcriber pack')
   assert.equal(buildStep['continue-on-error'], undefined)
-  assert.match(buildStep.run, /build-whisper\.ts --target.*--force --verbose/)
-  assert.match(buildStep.run, /build-whisper\.ts --check --target/)
+  assert.match(buildStep.run, /build-native\.ts --pack whisper --target.*--force --verbose/)
+  assert.match(buildStep.run, /build-native\.ts --pack whisper --check --target/)
   const loadStep = stepNamed(job.steps, 'Load the pack with host and vendored Node')
   assert.equal(loadStep['continue-on-error'], undefined)
   for (const name of WHISPER_ADDON_EXPORTS) assert.ok(loadStep.run.includes(`'${name}'`), `load checks ${name}`)

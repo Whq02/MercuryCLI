@@ -89,7 +89,7 @@ const bodies = {
     omittedConflicts: count.optional(),
     paths: z.array(relativePath).max(CREW_PAYLOAD_BOUNDS.paths).optional(),
     omittedPaths: count.optional(),
-    verification: z.strictObject({ state: z.enum(CREW_VERIFICATION_STATES), command: z.string().min(1).max(400).optional(), exitCode: z.number().int().nullable().optional(), durationMs: count.optional(), diagnostics: count.optional(), checked: count.optional(), unchecked: count.optional(), outputTail: z.string().max(600).optional() }).optional(),
+    verification: z.strictObject({ state: z.enum(CREW_VERIFICATION_STATES), command: z.string().min(1).max(400).optional(), started: z.literal(true).optional(), exitCode: z.number().int().nullable().optional(), durationMs: count.optional(), diagnostics: count.optional(), checked: count.optional(), unchecked: count.optional(), outputTail: z.string().max(600).optional() }).optional(),
     reconciler: z.strictObject({ ran: z.boolean() }).optional(),
     waitedMs: count.optional(),
     next: z.string().min(1).max(300).optional(),
@@ -140,7 +140,7 @@ const KIND_FIELDS: Record<CrewPayloadKind, string> = {
   test_results: '{runId, framework, passed, failed, skipped, failures: [{node, file?, line?, message, digest}], errored?, exitCode?, verdict?, command?, tree?}',
   diagnostics: '{errors: [{path, line, code?, message, source?}], checked?, unchecked?, omittedUnchecked?}',
   lease_handoff: '{paths, fromAgent, toAgent, commitSha}',
-  merge_verdict: '{laneId, status: landed|set_aside|merge_blocked, reason?, target?, baseSha?, laneTip?, commitSha?, laneBranch?, stage?, conflicts?: [{path, regions?}], paths?, verification?: {state: verified|unverified|diagnostics_clean|failed|timed_out, command?, exitCode?, durationMs?, diagnostics?, checked?, unchecked?}, next?}',
+  merge_verdict: '{laneId, status: landed|set_aside|merge_blocked, reason?, target?, baseSha?, laneTip?, commitSha?, laneBranch?, stage?, conflicts?: [{path, regions?}], paths?, verification?: {state: verified|unverified|diagnostics_clean|failed|timed_out, command?, started?, exitCode?, durationMs?, diagnostics?, checked?, unchecked?}, next?}',
   cited_source: '{citations: [{path, lineRange: [first, last], sha256, text, changedSince?: true} or {path, lineRange, unresolved}]}',
 }
 
@@ -283,6 +283,10 @@ const RENDERED_COMMAND = 100
 const SIGIL: Record<(typeof CREW_SYMBOL_ACTIONS)[number], string> = { added: '+', removed: '-', modified: '~', renamed: '>' }
 const more = (omitted: number | undefined, noun: string): string[] => omitted ? [`  … ${omitted} more ${noun}`] : []
 
+export function unverifiedWords(command: string, started: boolean): string {
+  return `unverified: ${command} ${started ? 'did not finish' : 'did not run'}`
+}
+
 function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
   if (payload.kind === 'changed_symbols') {
     return {
@@ -346,7 +350,7 @@ function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
     : verification.state === 'diagnostics_clean'
       ? [`diagnostics clean${covered} (no verify command)`]
       : verification.state === 'unverified' && verification.command !== undefined
-        ? [`unverified: ${verification.command} did not run`]
+        ? [unverifiedWords(verification.command, verification.started === true)]
         : [`${verification.state}${verification.command === undefined ? '' : ` by ${verification.command}`}${verification.exitCode === undefined ? '' : `: exit ${verification.exitCode ?? 'none'}`}${verification.durationMs === undefined ? '' : ` in ${verification.durationMs}ms`}${verification.diagnostics === undefined ? '' : `, ${verification.diagnostics} diagnostics${covered}`}`]
   return {
     head: [

@@ -37,8 +37,16 @@ export const SHARED_CREDENTIAL_ENV_VARS: readonly string[] = PROVIDER_CREDENTIAL
 
 export const CHILD_WITHHELD_CREDENTIAL_ENV_VARS: readonly string[] = ALL_PROVIDER_CREDENTIAL_ENV_VARS.filter(name => !SHARED_CREDENTIAL_ENV_VARS.includes(name))
 
+function sharedSpellingsOf(family: string): readonly string[] {
+  return Object.entries(PROVIDER_CREDENTIAL_ENV_VARS).flatMap(([route, names]) => (route === family ? names.filter(name => SHARED_CREDENTIAL_ENV_VARS.includes(name)) : []))
+}
+
+export function familyHasSharedVariable(family: string): boolean {
+  return sharedSpellingsOf(family).length > 0
+}
+
 export function keyInSharedVariable(family: string, env: Record<string, string | undefined>): boolean {
-  return Object.entries(PROVIDER_CREDENTIAL_ENV_VARS).some(([route, names]) => route === family && names.some(name => SHARED_CREDENTIAL_ENV_VARS.includes(name) && Boolean(env[name]?.trim())))
+  return sharedSpellingsOf(family).some(name => Boolean(env[name]?.trim()))
 }
 
 type CredentialValueShape = { readonly pattern: RegExp; readonly marker: string } | null

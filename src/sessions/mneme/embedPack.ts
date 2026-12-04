@@ -27,13 +27,13 @@ export function embedGpuFor(platform: string, arch: string): 'accelerate' | 'non
   return platform === 'darwin' && (arch === 'arm64' || arch === 'x64') ? 'accelerate' : 'none'
 }
 
-export interface EmbedPackCrate {
+interface EmbedPackCrate {
   name: string
   version: string
   license: string
 }
 
-export interface EmbedPackManifest {
+interface EmbedPackManifest {
   name: typeof EMBED_PACK_NAME
   version: string
   platform: string
@@ -212,7 +212,7 @@ type EmbedAddonLoad =
 
 let loaded: EmbedAddonLoad | null = null
 
-const REBUILD = 'rebuild it: bun run scripts/vendor/build-embed.ts'
+const REBUILD = 'rebuild it: bun run scripts/vendor/build-native.ts --pack embed'
 
 export function loadEmbedAddon(): EmbedAddonLoad {
   if (loaded !== null) return loaded

@@ -204,6 +204,15 @@ section('§6 — the daemon preview refuses keyless typed and passes credentiale
     refusal !== undefined && /no-credential:openai/.test(refusal.reason) && /\/logins openai/.test(refusal.reason),
     JSON.stringify(keyless) + ' — preflightConcourseDispatch (src/daemon/concourse-workers/concourseDispatch.ts) must carry the validateWorkerModelChoice reason (no-credential and the /logins fix) in its invalid-model refusal',
   )
+  const { validateWorkerModelChoice: verdictOf } = await import('../../src/screen/concourse-model/workerModels.ts')
+  const { modelRefusalWords } = await import('../../src/daemon/concourse-workers/admitModel.ts')
+  const keylessVerdict = await verdictOf('gpt-5.2', 'session')
+  const launchWords = keylessVerdict.ok ? '(the fixture model was admitted)' : await modelRefusalWords(keylessVerdict)
+  check(
+    'the preview words that refusal as the launch itself will',
+    refusal !== undefined && refusal.reason === launchWords,
+    `${JSON.stringify(refusal?.reason)} | wanted ${JSON.stringify(launchWords)} — preflightConcourseDispatch (src/daemon/concourse-workers/concourseDispatch.ts) takes its invalid-model words from modelRefusalWords in src/daemon/concourse-workers/admitModel.ts`,
+  )
   const junk = await preflightConcourseDispatch(
     { clientMessageId: 'm-junk', prompt: 'walk', workspaceDir: scratch, modelKey: 'glm-4.7', effort: 'ludicrous' } as never,
     join(scratch, 'daemon'),

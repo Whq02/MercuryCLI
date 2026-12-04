@@ -36,7 +36,7 @@ const built = existsSync(join(PACK_DIR, pack.EMBED_PACK_MANIFEST_FILE))
 const defaultModel = models.embedDefaultModel()
 const cachedDefault = join(CACHE_DIR, defaultModel.file)
 if (!built || !existsSync(cachedDefault)) {
-  console.log(`prove-recall-mode-words-true: SKIP (${built ? `${models.EMBED_MODELS_VENDOR_PATH}/${defaultModel.file} is absent — bun run scripts/vendor/fetch-embed-models.ts` : 'no embed pack on this host — bun run scripts/vendor/build-embed.ts'})`)
+  console.log(`prove-recall-mode-words-true: SKIP (${built ? `${models.EMBED_MODELS_VENDOR_PATH}/${defaultModel.file} is absent — bun run scripts/vendor/fetch-embed-models.ts` : 'no embed pack on this host — bun run scripts/vendor/build-native.ts --pack embed'})`)
   rmSync(SCRATCH, { recursive: true, force: true })
   process.exit(0)
 }

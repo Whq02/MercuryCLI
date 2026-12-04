@@ -14,7 +14,7 @@ for (const key of ['MERCURY_VOICE_BACKEND', 'MERCURY_VOICE_FIXTURE_WAV', 'MERCUR
 process.chdir(ROOT)
 
 let failures = 0
-const VOICE_FIX_HINT = 'to fix, change the vendor build scripts/vendor/build-voice.ts, the addon sources in native/voice, the pack owner src/integrations/voice-pack/voicePack.ts, or the capture owner src/integrations/voice/capture.ts (wav shape in src/integrations/voice/wav.ts), whichever this check names'
+const VOICE_FIX_HINT = 'to fix, change the vendor build scripts/vendor/build-native.ts, the addon sources in native/voice, the pack owner src/integrations/voice-pack/voicePack.ts, or the capture owner src/integrations/voice/capture.ts (wav shape in src/integrations/voice/wav.ts), whichever this check names'
 const check = (label: string, cond: boolean, detail = ''): void => {
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${cond ? '' : ` — ${detail ? `${detail.slice(0, 400)} — ` : ''}${VOICE_FIX_HINT}`}`)
   if (!cond) failures++
@@ -35,7 +35,7 @@ const hasCargo = !cargo.error && cargo.status === 0
 console.log(`cargo: ${hasCargo ? cargo.stdout.trim() : 'absent'} · platform ${PLATFORM}`)
 
 console.log('\n[1] the vendor build')
-const build = spawnSync(BUN, ['run', 'scripts/vendor/build-voice.ts'], { cwd: ROOT, encoding: 'utf8', env: process.env, timeout: 540_000, maxBuffer: 64 * 1024 * 1024 })
+const build = spawnSync(BUN, ['run', 'scripts/vendor/build-native.ts', '--pack', 'voice'], { cwd: ROOT, encoding: 'utf8', env: process.env, timeout: 540_000, maxBuffer: 64 * 1024 * 1024 })
 const buildOut = `${build.stdout ?? ''}\n${build.stderr ?? ''}`
 
 async function healthRowSaysNone(): Promise<boolean> {
@@ -74,7 +74,7 @@ if (build.status !== 0) {
 check('the vendor build ends green (a valid pack is installed or already valid)', /DONE|already valid/.test(buildOut), buildOut.slice(-300))
 
 console.log('\n[2] the pack on disk')
-const checkRun = spawnSync(BUN, ['run', 'scripts/vendor/build-voice.ts', '--check'], { cwd: ROOT, encoding: 'utf8', env: process.env, timeout: 120_000 })
+const checkRun = spawnSync(BUN, ['run', 'scripts/vendor/build-native.ts', '--pack', 'voice', '--check'], { cwd: ROOT, encoding: 'utf8', env: process.env, timeout: 120_000 })
 check('--check certifies the pack without cargo (exit 0, OK)', checkRun.status === 0 && /--check: OK/.test(checkRun.stdout ?? ''), `${checkRun.status}: ${(checkRun.stdout ?? '') + (checkRun.stderr ?? '')}`.slice(0, 300))
 const manifest = pack.readVoicePackManifest(PACK_DIR)
 check('the manifest is whole: name · version · platform · addon sha256 · source-tree digest · tree digest', manifest !== null && manifest.name === pack.VOICE_PACK_NAME && manifest.platform === PLATFORM && manifest.addon === pack.VOICE_ADDON_FILE && manifest.crates.length > 0, JSON.stringify(manifest))

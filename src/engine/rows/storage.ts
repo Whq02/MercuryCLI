@@ -46,7 +46,7 @@ type StoragePayloads = {
   mode: SessionField<'mode', 'coordinator' | 'normal'>
   'advisor-switch': SessionField<'on', boolean>
   'swarm-switch': SessionField<'on', boolean>
-  model: SessionField<'model', string>
+  model: SessionField<'model', string> & { signOuts?: number }
   'worktree-state': SessionField<'worktreeSession', WorktreeBinding | null>
   'content-replacement': { sessionId: UUID; agentId?: AgentId; replacements: ContentReplacementRecord[] }
   'file-history-snapshot': { messageId: UUID; snapshot: FileHistorySnapshot; isSnapshotUpdate: boolean }

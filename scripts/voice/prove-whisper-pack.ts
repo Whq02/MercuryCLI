@@ -265,14 +265,14 @@ console.log('\n[F] the CPU floor — the helper-process probe, the decision per 
   pack.resetWhisperAddonForTest()
   pack.seedCpuFloorProbeForTest({ state: 'met', via: 'flags' })
   l = pack.loadWhisperAddon()
-  check('only met reaches the require: the junk file fails to load, with the rebuild remedy', l.state === 'unavailable' && l.note.includes('failed to load') && l.note.includes('build-whisper.ts'), l.state === 'unavailable' ? l.note : 'ok')
+  check('only met reaches the require: the junk file fails to load, with the rebuild remedy', l.state === 'unavailable' && l.note.includes('failed to load') && l.note.includes('build-native.ts --pack whisper'), l.state === 'unavailable' ? l.note : 'ok')
   pack.resetWhisperAddonForTest()
   delete process.env.MERCURY_WHISPER_PACK_DIR
   check('the seed is lifted with the reset', pack.resolveWhisperPackDir().state !== 'ok' || pack.probeCpuFloor({ platform: 'win32', arch: 'x64', addonPath: meets }).via === 'helper')
 }
 
 console.log('\n[1] the vendor build')
-const build = spawnSync(BUN, ['run', 'scripts/vendor/build-whisper.ts'], { cwd: ROOT, encoding: 'utf8', env: process.env, timeout: 540_000, maxBuffer: 64 * 1024 * 1024 })
+const build = spawnSync(BUN, ['run', 'scripts/vendor/build-native.ts', '--pack', 'whisper'], { cwd: ROOT, encoding: 'utf8', env: process.env, timeout: 540_000, maxBuffer: 64 * 1024 * 1024 })
 const buildOut = `${build.stdout ?? ''}\n${build.stderr ?? ''}`
 
 if (cargo === null || cmake === null) {
@@ -284,7 +284,7 @@ if (cargo === null || cmake === null) {
   } else {
     check('no pack ⇒ the pack owner answers unavailable, naming the platform', resolved.note.includes(PLATFORM), resolved.note)
     const local = transcribe.localTranscriberRead()
-    check('…and the transcriber\'s on-device read says absent with the remedy that fits a checkout', local.state === 'absent' && local.reason === 'pack' && local.note === pack.whisperPackAbsentNote() && local.note.includes('build-whisper.ts') && local.short === 'no on-device pack (bun run setup)', JSON.stringify(local))
+    check('…and the transcriber\'s on-device read says absent with the remedy that fits a checkout', local.state === 'absent' && local.reason === 'pack' && local.note === pack.whisperPackAbsentNote() && local.note.includes('build-native.ts --pack whisper') && local.short === 'no on-device pack (bun run setup)', JSON.stringify(local))
     check('a release install\'s words never name the checkout\'s build', pack.whisperPackAbsentNote(null).includes('this build carries no on-device transcriber for') && !pack.whisperPackAbsentNote(null).includes('bun run'))
   }
   finish(`no ${cargo === null ? 'cargo' : 'cmake'} — the loud skip`)
@@ -297,7 +297,7 @@ if (build.status !== 0) {
 check('the vendor build ends green (a valid pack is installed or already valid)', /DONE|already valid/.test(buildOut), buildOut.slice(-300))
 
 console.log('\n[2] the pack on disk')
-const checkRun = spawnSync(BUN, ['run', 'scripts/vendor/build-whisper.ts', '--check'], { cwd: ROOT, encoding: 'utf8', env: process.env, timeout: 120_000 })
+const checkRun = spawnSync(BUN, ['run', 'scripts/vendor/build-native.ts', '--pack', 'whisper', '--check'], { cwd: ROOT, encoding: 'utf8', env: process.env, timeout: 120_000 })
 check('--check certifies the pack without cargo (exit 0, OK, the engine named)', checkRun.status === 0 && /--check: OK/.test(checkRun.stdout ?? '') && /whisper\.cpp \d/.test(checkRun.stdout ?? ''), `${checkRun.status}: ${(checkRun.stdout ?? '') + (checkRun.stderr ?? '')}`.slice(0, 300))
 const manifest = pack.readWhisperPackManifest(PACK_DIR)
 check('the manifest is whole: name · version · platform · addon sha256 · source-tree digest · engine · CPU floor · GPU road · tree digest', manifest !== null && manifest.name === pack.WHISPER_PACK_NAME && manifest.platform === PLATFORM && manifest.addon === pack.WHISPER_ADDON_FILE && manifest.engine.name === 'whisper.cpp' && /^\d+\.\d+\.\d+$/.test(manifest.engine.version) && manifest.cpuFloor === pack.whisperCpuFloorWords() && manifest.gpu === pack.whisperGpuFor(process.platform, process.arch) && manifest.crates.length > 0, JSON.stringify(manifest)?.slice(0, 300))

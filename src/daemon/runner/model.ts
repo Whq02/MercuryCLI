@@ -1,8 +1,11 @@
-import { loginsActionFor } from '../../screen/concourse-model/workerModels.js'
+import { familyHoldsNoCredentialWords, loginsActionFor } from '../../screen/concourse-model/workerModels.js'
+import { choiceSignOuts, withdrawnChoiceFamily } from '../../models/roads/providerUsage.js'
+import { saveSessionModel } from '../../sessions/transcripts/sessionStorage.js'
 import { modelRefusalBeforeAnyRequest } from '../../models/roads/callModelRouter.js'
 import { compatModelRefusal } from '../../models/roads/openaicompat/compatAccounts.js'
 import { resolveEngineDispatch, unrecognisedModelWordRefusal } from '../../crew/crewmates/engineDispatch.js'
-import { parseUserSpecifiedModel } from '../../models/catalogue/engineModel.js'
+import { getEngineModel, parseUserSpecifiedModel } from '../../models/catalogue/engineModel.js'
+import { isChooseAModel } from '../../models/facts/chooseAModel.js'
 import { resetSettingsCache } from '../../platform/settings/settingsCache.js'
 
 function compatRefusalAfterReread(model: string): string | undefined {
@@ -24,6 +27,24 @@ export async function resolveHeadlessModel(requested: string): Promise<string> {
     : await modelRefusalBeforeAnyRequest(model)
   if (refusal) throw new Error(refusal)
   return model
+}
+
+export async function resolveRecordedModel(recorded: string, signOutsAtChoice: number | undefined): Promise<string> {
+  const model = await resolveHeadlessModel(recorded)
+  const family = withdrawnChoiceFamily(model, signOutsAtChoice)
+  if (family !== undefined) throw new Error(familyHoldsNoCredentialWords(family))
+  return model
+}
+
+export function recordedModelUnusableWords(recorded: string, why: string): string {
+  const instead = getEngineModel()
+  return isChooseAModel(instead)
+    ? `The resumed session's model '${recorded}' is not usable (${why}), and no default model is set; name one with --model.`
+    : `The resumed session's model '${recorded}' is not usable (${why}) — this run uses ${instead} instead.`
+}
+
+export function saveSessionModelChoice(model: string): void {
+  saveSessionModel(model, choiceSignOuts(model))
 }
 
 export function bootModelRefusalLine(model: string, refusal: string): string {

@@ -234,11 +234,11 @@ step shell-engine 0 bun run scripts/vendor/fetch-brush.ts --platform "$NODE_PACK
 step shell-bash 0 bun run scripts/vendor/build-bash.ts --target "$TARGET"
 step shell-bash-win 0 bun run scripts/vendor/fetch-bash-win.ts --target "$TARGET"
 [ "$CROSS" = 1 ] && step rust-target 1 rust_target
-step voice 1 bun run scripts/vendor/build-voice.ts --target "$TARGET"
+step voice 1 bun run scripts/vendor/build-native.ts --pack voice --target "$TARGET"
 step cmake 1 cmake_check
-step whisper 1 bun run scripts/vendor/build-whisper.ts --target "$TARGET"
-step desktop 1 bun run scripts/vendor/build-desktop.ts --target "$TARGET"
-step embed 1 bun run scripts/vendor/build-embed.ts --target "$TARGET"
+step whisper 1 bun run scripts/vendor/build-native.ts --pack whisper --target "$TARGET"
+step desktop 1 bun run scripts/vendor/build-native.ts --pack desktop --target "$TARGET"
+step embed 1 bun run scripts/vendor/build-native.ts --pack embed --target "$TARGET"
 step embed-model 1 bun run scripts/vendor/fetch-embed-models.ts --default
 step build 0 sh -c 'bun run build.ts --target "$1"' build "$TARGET"
 step manifest 0 build_manifest_facts

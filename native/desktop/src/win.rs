@@ -124,7 +124,7 @@ pub fn permissions(_request: bool) -> PermissionsAnswer {
     }
 }
 
-unsafe extern "system" fn collect_monitor(monitor: HMONITOR, _hdc: HDC, _rect: *mut RECT, data: LPARAM) -> windows::core::BOOL {
+unsafe extern "system" fn collect_monitor(monitor: HMONITOR, _hdc: HDC, _rect: *mut RECT, data: LPARAM) -> windows::core::BOOL { unsafe {
     let out = &mut *(data.0 as *mut Vec<DisplayRecord>);
     let mut info = MONITORINFOEXW::default();
     info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
@@ -143,7 +143,7 @@ unsafe extern "system" fn collect_monitor(monitor: HMONITOR, _hdc: HDC, _rect: *
         });
     }
     true.into()
-}
+}}
 
 pub fn displays() -> Result<Vec<DisplayRecord>, String> {
     let _dpi = DpiScope::enter();
