@@ -382,6 +382,72 @@ export function startLocalSilenceWatch(args: {
   }
 }
 
+export function startLocalIngestWatch(ingest: { ingestStartedAt: number }, law: LocalStreamLaw, needs: Pick<CompatStreamNeeds, 'timers' | 'publish' | 'wait' | 'cut' | 'controller'> & { askLoadedAtSend: boolean }): { stop(): void } {
+  const { timers, publish, wait, cut, controller } = needs
+  let stopped = false
+  let promisedMs = law.promiseMs
+  let promiseLoop: LocalLivenessLoop | null = null
+  let loadingHandle: TimerHandle | null = null
+  const stopIngestWatch = (): void => {
+    promiseLoop?.stop()
+    promiseLoop = null
+    if (loadingHandle !== null) {
+      timers.clearTimeout(loadingHandle)
+      loadingHandle = null
+    }
+  }
+  const startPromiseLoop = (): void => {
+    promiseLoop?.stop()
+    promiseLoop = startLocalLivenessLoop({
+      timers,
+      dueMs: ingest.ingestStartedAt + promisedMs - timers.now(),
+      probe: () => law.seam.probe(),
+      onAlive: () => {
+        if (stopped) return null
+        const sinceIngest = timers.now() - ingest.ingestStartedAt
+        const extension = localPromiseExtensionMs(law.promiseMs)
+        promisedMs = sinceIngest + extension
+        publish({ ...wait, sinceMs: ingest.ingestStartedAt, budgetMs: promisedMs, checkedMs: sinceIngest })
+        return extension
+      },
+      onDead: (_elapsed, unansweredMs) => {
+        if (stopped) return
+        cut.dead = { unansweredMs }
+        controller.abort()
+      },
+    })
+  }
+  const watchLoading = async (): Promise<void> => {
+    let isLoaded: boolean | null = law.loadedAtSend === false ? false : needs.askLoadedAtSend ? await law.seam.loaded() : null
+    if (stopped || isLoaded !== false) return
+    stopIngestWatch()
+    const sizeGb = await law.seam.sizeGb()
+    if (stopped) return
+    publish({ ...wait, phase: 'loading', ...(sizeGb !== undefined ? { sizeGb } : {}) })
+    while (!stopped && isLoaded === false) {
+      await new Promise<void>(resolve => {
+        loadingHandle = timers.setTimeout(resolve, LOCAL_LOADING_POLL_MS)
+      })
+      loadingHandle = null
+      if (stopped) return
+      isLoaded = await law.seam.loaded()
+    }
+    if (stopped) return
+    ingest.ingestStartedAt = timers.now()
+    promisedMs = law.promiseMs
+    publish({ ...wait, sinceMs: ingest.ingestStartedAt, budgetMs: promisedMs })
+    startPromiseLoop()
+  }
+  if (law.loadedAtSend !== false) startPromiseLoop()
+  void watchLoading().catch(passedOverAs(undefined))
+  return {
+    stop() {
+      stopped = true
+      stopIngestWatch()
+    },
+  }
+}
+
 
 function finalizeToolCalls(acc: Map<number, ToolCallAccumulator>): CompatCompletedToolCall[] {
   const out: CompatCompletedToolCall[] = []
@@ -812,16 +878,6 @@ function watchFirstByte(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 'lo
   const { firstByteBudget, wait } = firstByteWaitOf({ options, local, idleMs, timers })
   publish(wait)
   s.ingestStartedAt = timers.now()
-  let promiseLoop: LocalLivenessLoop | null = null
-  let loadingHandle: TimerHandle | null = null
-  const stopIngestWatch = (): void => {
-    promiseLoop?.stop()
-    promiseLoop = null
-    if (loadingHandle !== null) {
-      timers.clearTimeout(loadingHandle)
-      loadingHandle = null
-    }
-  }
   const armFirstByteTimer = (budgetMs: number): void => {
     s.firstByteTimer = timers.setTimeout(() => {
       if (s.headersLanded || options.signal?.aborted || cut.cap) return
@@ -849,61 +905,13 @@ function watchFirstByte(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 'lo
     }, budgetMs)
     unrefTimer(s.firstByteTimer)
   }
-  if (local === undefined) {
-    armFirstByteTimer(firstByteBudget)
-  } else {
-    const law = local
-    let promisedMs = law.promiseMs
-    const startPromiseLoop = (): void => {
-      promiseLoop?.stop()
-      promiseLoop = startLocalLivenessLoop({
-        timers,
-        dueMs: s.ingestStartedAt + promisedMs - timers.now(),
-        probe: () => law.seam.probe(),
-        onAlive: () => {
-          if (s.headersLanded) return null
-          const sinceIngest = timers.now() - s.ingestStartedAt
-          const extension = localPromiseExtensionMs(law.promiseMs)
-          promisedMs = sinceIngest + extension
-          publish({ ...wait, sinceMs: s.ingestStartedAt, budgetMs: promisedMs, checkedMs: sinceIngest })
-          return extension
-        },
-        onDead: (_elapsed, unansweredMs) => {
-          if (s.headersLanded) return
-          cut.dead = { unansweredMs }
-          controller.abort()
-        },
-      })
-    }
-    const watchLoading = async (): Promise<void> => {
-      let isLoaded: boolean | null = law.loadedAtSend === false ? false : await law.seam.loaded()
-      if (s.headersLanded || isLoaded !== false) return
-      stopIngestWatch()
-      const sizeGb = await law.seam.sizeGb()
-      if (s.headersLanded) return
-      publish({ ...wait, phase: 'loading', ...(sizeGb !== undefined ? { sizeGb } : {}) })
-      while (!s.headersLanded && isLoaded === false) {
-        await new Promise<void>(resolve => {
-          loadingHandle = timers.setTimeout(resolve, LOCAL_LOADING_POLL_MS)
-        })
-        loadingHandle = null
-        if (s.headersLanded) return
-        isLoaded = await law.seam.loaded()
-      }
-      if (s.headersLanded) return
-      s.ingestStartedAt = timers.now()
-      promisedMs = law.promiseMs
-      publish({ ...wait, sinceMs: s.ingestStartedAt, budgetMs: promisedMs })
-      startPromiseLoop()
-    }
-    if (law.loadedAtSend !== false) startPromiseLoop()
-    void watchLoading().catch(passedOverAs(undefined))
-  }
+  const ingestWatch = local === undefined ? null : startLocalIngestWatch(s, local, { timers, publish, wait, cut, controller, askLoadedAtSend: true })
+  if (local === undefined) armFirstByteTimer(firstByteBudget)
   return {
     wait,
-    stop: stopIngestWatch,
+    stop: () => ingestWatch?.stop(),
     leave: () => {
-      stopIngestWatch()
+      ingestWatch?.stop()
       const hosted = firstByteWaitOf({ options, local: undefined, idleMs, timers })
       publish(hosted.wait)
       s.ingestStartedAt = timers.now()
