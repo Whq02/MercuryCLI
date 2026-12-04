@@ -164,6 +164,7 @@ export function runnerHeapArgv(
 
 export interface RunnerChildSpec {
   model: string
+  modelSignOuts?: number
   keyless?: true
   effort: string
   appendSystemPrompt: string
@@ -247,6 +248,7 @@ export function buildRunnerInvocation(
     ...inherited,
     ...(spec.extraEnv ?? {}),
     ...flagPair('MERCURY_MODEL', model),
+    ...(spec.modelSignOuts !== undefined ? flagPair('MERCURY_MODEL_SIGN_OUTS', String(spec.modelSignOuts)) : {}),
     ...flagPair('MERCURY_EFFORT_LEVEL', spec.effort),
   }
   for (const v of sweptRoleSpellings()) {

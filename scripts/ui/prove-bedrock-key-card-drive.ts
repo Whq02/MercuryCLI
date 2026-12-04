@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -216,10 +216,16 @@ try {
   check('after the card stored a key and mercury auth logout signed out, the variable still exported is no word: the run asks for a model and sends nothing', afterLogout.code !== 0 && afterLogout.said.includes('choose a model') && afterLogout.hits.length === 0, `${afterLogout.said.slice(-600)} · userWordStands in src/models/roads/providerUsage.ts`)
   const continueEnv = { ...ptyEnv(regionHome), AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }
   delete continueEnv.ANTHROPIC_API_KEY
+  const pickHome = join(ROOT, 'pick-again-120x50')
+  cpSync(regionHome, pickHome, { recursive: true })
   const beforeContinue = hits.length
   const continued = await ptyLeg('continue-after-logout-120x50', regionHome, continueEnv, [faceGate(`${ESC}[B`, 'face'), gate('❯ Continue Last Session', '\r'), gate('? for shortcuts', 'hello\r', 'chat'), witness('choose a model · /model', 'answer')], 'choose a model · /model', 120, 50)
   const continuedAnswer = continued.marks.get('answer') ?? ''
   check(`after mercury auth logout, with AWS_BEARER_TOKEN_BEDROCK exported, Continue Last Session on a session born on Amazon Ergo says its model has no credential here, and "hello" sends Amazon Bedrock nothing (base: it resumed on ${GLOBAL} and the turn was billed to the variable's key)`, continued.result.status === 0 && squeeze(continuedAnswer).includes(squeeze(`the session's model ${GLOBAL} has no credential here`)) && hits.length === beforeContinue, `${continued.result.stderr.slice(-400)} ${excerpt(continuedAnswer)} requests: ${JSON.stringify(hits.slice(beforeContinue).map(hit => hit.authorization))} · choiceWithdrawn in src/models/roads/providerUsage.ts, read by the resume road in src/daemon/concourse-workers/admit.ts`)
+  const beforePick = hits.length
+  const pick = await ptyLeg('pick-again-120x50', pickHome, { ...continueEnv, MERCURY_CONFIG_DIR: pickHome, MERCURY_DAEMON_DIR: join(pickHome, 'daemon') }, [faceGate(`${ESC}[B`, 'face'), gate('❯ Continue Last Session', '\r'), gate('? for shortcuts', 'hello\r', 'chat'), gate('choose a model · /model', `${'\x7f'.repeat('hello'.length)}/model ${GLOBAL}\r`, 'refused'), gate('Model now:', 'hello\r', 'picked'), witness(SETTLED, 'settled')], SETTLED, 120, 50)
+  const pickedAgain = hits.slice(beforePick)
+  check(`in that session /model ${GLOBAL} chooses Amazon Ergo again, and the next "hello" runs on AWS_BEARER_TOKEN_BEDROCK with no refusal`, pick.result.status === 0 && (pick.marks.get('settled') ?? '').includes(SETTLED) && pickedAgain.length === 1 && pickedAgain[0]!.authorization === `Bearer ${ENV_KEY}`, `${pick.result.stderr.slice(-300)} ${excerpt(pick.marks.get('picked') ?? '')} requests: ${JSON.stringify(pickedAgain.map(hit => hit.authorization))} · /model sends set-model, which src/daemon/session-seat/model.ts applies when the record's count is not the current one, and the runner's applySeatModel stamps the choice now`)
   const resumedBefore = await inProject('resume-before', ['run', '--resume', beforeId, '--format', 'rows', 'say the word'], { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, regionHome)
   check(`a headless --resume of a session from before the sign-out says its model is not usable and that no default model is set, and sends Amazon Bedrock nothing (base: it resumed on ${GLOBAL} with the variable's key)`, resumedBefore.hits.length === 0 && resumedBefore.said.includes(`The resumed session's model '${GLOBAL}' is not usable (the bedrock family holds no credential on this account), and no default model is set; name one with --model.`), `${resumedBefore.said.slice(-600)} requests: ${JSON.stringify(resumedBefore.hits.map(hit => hit.authorization))} · resolveHeadlessModel in src/daemon/runner/model.ts asks choiceWithdrawn with the count the transcript's model row holds`)
   const newestBeforeRename = newestSession(regionHome)

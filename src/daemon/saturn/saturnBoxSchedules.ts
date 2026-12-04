@@ -233,6 +233,8 @@ export function addBoxSchedule(
   const modelKey = sub.action.birth.modelKey
   const derived = deps.deriveAccount(modelKey)
   if (!derived.ok) return { ok: false, reason: `schedule refused — ${derived.reason}` }
+  const signOuts = deps.signOutsOf?.(modelKey)
+  const action = signOuts !== undefined ? { kind: 'birth' as const, birth: { ...sub.action.birth, modelSignOuts: signOuts } } : sub.action
   const preflightAtWrite = deps.preflight ? deps.preflight(derived.account, saturnNextFireMs(sub.when, Date.now())) : undefined
   const minted: { current: SaturnScheduleV1 | null } = { current: null }
   const retryInsert = (): void => {
@@ -262,7 +264,7 @@ export function addBoxSchedule(
         schema: 1,
         id,
         when: sub.when,
-        action: sub.action,
+        action,
         account: derived.account,
         modelKey,
         createdAt: Date.now(),
