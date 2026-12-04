@@ -44,7 +44,7 @@ try {
   const texts = commands.content.filter((c: { type: string }) => c.type === 'text').map((c: { text?: string }) => c.text).join('\n')
   const parsed = JSON.parse(texts)
   const entries = Array.isArray(parsed) ? parsed : parsed.commands
-  assert.equal(entries.length, 718)
+  assert.equal(entries.length, 748)
   await writeFile(join(scratch, 'mcp-tools.json'), JSON.stringify(tools, null, 2))
   await writeFile(join(scratch, 'mcp-commands.json'), texts)
   await writeFile(join(scratch, 'install-receipt.json'), JSON.stringify({ installation, asks, version: version.stdout, server: client.getServerVersion(), tools: tools.tools.length, commands: entries.length }, null, 2))
