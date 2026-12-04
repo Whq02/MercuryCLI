@@ -509,7 +509,14 @@ for an idle lead.
 ResumeCrewmate gives a crewmate more work by the same id or name. A completed,
 failed or stopped crewmate resumes from its transcript in the background;
 for a running one nothing is resumed: the message is posted to it on the crew
-board, and it reads it at its next tool boundary. A crewmate settles as
+board, where its chat row names the crewmate (`@name`), and it reads it at its
+next tool boundary. With `interrupt: true` the lead cuts the running turn
+instead and the message starts the crewmate's next turn: the crewmate reads
+`[Request cut off: interrupted by the lead]`, and the lead gets no stopped
+notice for its own cut, only the completion notice of the turn it started. A
+crewmate you stop or interrupt yourself still reads
+`[Request interrupted by user]` and stays held: a board post does not wake
+it, and you or the lead resume it. A crewmate settles as
 completed only when no post that names it is waiting at the end of its turn,
 so a post that names it while it worked starts its next turn in the same seat
 before the completion notice reaches the main agent. When a stopped crewmate is

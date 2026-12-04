@@ -39,6 +39,7 @@ const PAUSED = 'The operator has paused it, and an urgent post does not lift a p
 const OUTSIDE = 'Files must be exact paths relative to the task repository.'
 const CUT_THEN_PAUSED = 'Its turn was cut, but its next turn could not start: The operator pause is still in force.'
 const LEAD_CUT_LINE = /\[Request cut off(?: during tool use)?: interrupted by the lead's urgent post\]/
+const LEAD_INTERRUPT_LINE = /\[Request cut off(?: during tool use)?: interrupted by the lead\]/
 const USER_CUT_WORDS = ['[Request interrupted by user', 'Interrupted by user']
 const OPERATOR_STOP_SUMMARY = 'Crewmate "Seat stopper" was stopped from the crew view — no file writes landed — its work is kept; resume it from the crew view (r on its row) or by ResumeCrewmate to its id'
 
@@ -296,21 +297,20 @@ try {
   tally.check('holder was not cut: still inside its Bash, one request, no interrupted notice', requestsOf(HOLD.gate).length === 1 && !interruptedNoticeOf('holder'), `${requestsOf(HOLD.gate).length} holder requests`)
   await pauseGate(false)
 
-  tally.section('§4 ResumeCrewmate with interrupt behaves as today, through the same function')
+  tally.section('§4 ResumeCrewmate with interrupt goes through the same function, under the lead\'s own reason')
   submit({ type: 'prompt', content: 'resume-scene' })
   await waitFor('ResumeCrewmate never answered', () => toolResultOf(world, 'resume-holder') !== null, TURN_MS)
   const resumed = toolResultOf(world, 'resume-holder')
   await waitFor('holder never sent its next request', () => requestsOf(HOLD.gate).length >= 2, 30_000)
   const holderNext = requestsOf(HOLD.gate)[1]
-  await waitFor('the lead was never told holder was interrupted', () => interruptedNoticeOf('holder'), 30_000)
   const pausePost = events().find(event => event.text?.includes(PAUSECALL))
   const heldMark = `crew-board-event:${pausePost?.eventId ?? 'none'}`
   await waitFor('the post holder was held from never reached it', () => requestsOf(HOLD.gate).some(request => bodyOf(request).includes(heldMark)), 30_000)
   tally.check('its answer is today\'s: the seat had stopped, was resumed in the background with the message, and its completion comes to the lead', resumed?.isError === false && /^Crewmate holder \(id [a-z0-9]+\) had stopped; it was resumed in the background with your message, and its completion notice will come to you\. Output file: /.test(resumed.text), `${resumed?.text.slice(0, 300)} — ResumeCrewmateTool.ts`)
-  tally.check('holder\'s next request carries the partial turn\'s mark and the message as its next turn', bodyOf(holderNext).includes('[Request interrupted by user]') && lastUserOf(holderNext).includes(RESUMEWORD), lastUserOf(holderNext).slice(0, 300))
-  tally.check('the lead is told holder was interrupted', interruptedNoticeOf('holder'), 'the interrupted notice (settleAbortedRun in src/tools/crewmate/crewmateLifecycle.ts)')
+  tally.check('holder\'s next request says the lead cut its turn, and no user did, with the message as its next turn', LEAD_INTERRUPT_LINE.test(bodyOf(holderNext)) && !USER_CUT_WORDS.some(words => bodyOf(holderNext).includes(words)) && lastUserOf(holderNext).includes(RESUMEWORD), `${LEAD_INTERRUPT_LINE.exec(bodyOf(holderNext))?.[0] ?? 'no cut line naming the lead'}; ${lastUserOf(holderNext).slice(0, 300)} — interruptCrewmate in src/tools/resume-crewmate/interrupt.ts must stop a seat ResumeCrewmate interrupts with CREWMATE_CUT_BY_LEAD`)
   const reached = requestsOf(HOLD.gate).find(request => bodyOf(request).includes(heldMark))
   tally.check('the post holder was held from reaches it, once, after the operator let it go', pausePost !== undefined && reached !== undefined && times(bodyOf(reached), heldMark) === 1, `${pausePost === undefined ? 'no post' : times(bodyOf(reached), heldMark)} times`)
+  tally.check('the lead is told of its own interrupt by the tool\'s answer alone: no notice that holder was interrupted or stopped', !interruptedNoticeOf('holder') && noticesFor('holder').every(block => !block.includes('<status>killed</status>') && !block.includes('interrupted by')), `${JSON.stringify(noticesFor('holder').map(summaryOf))} — ${NOTICE_AT} must speak no notice for a seat the lead interrupted itself (crewmateCutByLead)`)
   record('requests.json', JSON.stringify({ cutme: requestsOf(CUT.gate).map(lastUserOf), finished: requestsOf(FIN.gate).map(lastUserOf), holder: requestsOf(HOLD.gate).map(lastUserOf), latencyMs }, null, 2))
 } catch (error) {
   tally.check('the scenes ran to their end', false, error instanceof Error ? error.message : String(error))
