@@ -446,6 +446,7 @@ export type SessionFactsResult = {
       } | {
         kind: 'parked'
         event: string
+        result?: string
       }
       schema: 1
       boardId: string

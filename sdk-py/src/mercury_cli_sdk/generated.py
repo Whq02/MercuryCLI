@@ -1122,6 +1122,7 @@ SessionFactsResultSwarmEventsItemLifecycleChoice0 = TypedDict("SessionFactsResul
 SessionFactsResultSwarmEventsItemLifecycleChoice1 = TypedDict("SessionFactsResultSwarmEventsItemLifecycleChoice1", {
     "kind": "Literal[\"parked\"]",
     "event": "str",
+    "result": "NotRequired[str]",
 })
 
 SessionFactsResultSwarmEventsItemAuthor = TypedDict("SessionFactsResultSwarmEventsItemAuthor", {
