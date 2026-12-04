@@ -7,10 +7,11 @@ import { keepLinkedScratch, removeOrKeepScratch } from '../lib/nativePackFixture
 const [given, mode] = process.argv.slice(2)
 const folder = mkdtempSync(join(tmpdir(), 'native-stamp-subject-'))
 if (mode === 'stuck') {
+  console.log(`FOLDER ${folder}`)
   const shut = join(folder, 'shut')
   mkdirSync(shut)
   writeFileSync(join(shut, 'held.txt'), 'held')
-  chmodSync(shut, 0o555)
+  if (process.platform !== 'win32') chmodSync(shut, 0o555)
   const library = join(folder, basename(given!))
   copyFileSync(given!, library)
   try {
@@ -22,6 +23,6 @@ if (mode === 'stuck') {
 } else {
   symlinkSync(given!, join(folder, 'link'), 'junction')
   if (mode === 'kept') keepLinkedScratch(folder)
+  console.log(`FOLDER ${folder}`)
 }
-console.log(`FOLDER ${folder}`)
 process.exit(0)

@@ -132,10 +132,11 @@ console.log('§4 a scratch folder is left standing when it is kept: one that sti
     return { status: child.status, folder: /^FOLDER (.+)$/m.exec(child.stdout ?? '')?.[1] ?? '', out: child.stdout ?? '', err: child.stderr ?? '' }
   }
   const ownRootOf = (folder: string): string => basename(dirname(folder)).startsWith('mercury-proof-run.') ? dirname(folder) : folder
+  const ended = (run: { status: number | null; err: string }): string => `status ${String(run.status)}${run.status === 0 ? '' : ` (${/^\w+: .+$/m.exec(run.err)?.[0] ?? run.err.trim().split('\n').slice(-1)[0] ?? ''})`}`
   const left = endAs('left', pointed)
-  check('a proof that ends with a link in its scratch and keeps nothing has the folder removed, and what the link points at stands', left.status === 0 && left.folder !== '' && !existsSync(left.folder) && existsSync(join(pointed, 'kept.txt')), `status ${String(left.status)} · ${left.folder} ${existsSync(left.folder) ? 'stands' : 'is gone'} · the file behind the link ${existsSync(join(pointed, 'kept.txt')) ? 'stands' : 'IS GONE'}`, KEEP_FIX)
+  check('a proof that ends with a link in its scratch and keeps nothing has the folder removed, and what the link points at stands', left.status === 0 && left.folder !== '' && !existsSync(left.folder) && existsSync(join(pointed, 'kept.txt')), `${ended(left)} · ${left.folder} ${existsSync(left.folder) ? 'stands' : 'is gone'} · the file behind the link ${existsSync(join(pointed, 'kept.txt')) ? 'stands' : 'IS GONE'}`, KEEP_FIX)
   const kept = endAs('kept', pointed)
-  check('one that keeps the folder ends 0, and the folder, its link and what the link points at all stand', kept.status === 0 && kept.folder !== '' && existsSync(join(kept.folder, 'link', 'kept.txt')) && existsSync(join(pointed, 'kept.txt')), `status ${String(kept.status)} · ${kept.folder} ${existsSync(kept.folder) ? 'stands' : 'is gone'} · the file behind the link ${existsSync(join(pointed, 'kept.txt')) ? 'stands' : 'IS GONE'}`, KEEP_FIX)
+  check('one that keeps the folder ends 0, and the folder, its link and what the link points at all stand', kept.status === 0 && kept.folder !== '' && existsSync(join(kept.folder, 'link', 'kept.txt')) && existsSync(join(pointed, 'kept.txt')), `${ended(kept)} · ${kept.folder} ${existsSync(kept.folder) ? 'stands' : 'is gone'} · the file behind the link ${existsSync(join(pointed, 'kept.txt')) ? 'stands' : 'IS GONE'}`, KEEP_FIX)
   if (kept.folder !== '' && existsSync(kept.folder)) {
     if (process.platform === 'win32') rmdirSync(join(kept.folder, 'link'))
     else unlinkSync(join(kept.folder, 'link'))
@@ -149,7 +150,7 @@ console.log('§4 a scratch folder is left standing when it is kept: one that sti
   if (!refused && !stands && stuck.status === 0 && (process.platform === 'win32' || process.getuid?.() === 0)) {
     console.log(`  [SKIP] this host removed a scratch folder that held a folder of mode 0555 and a library the proof had opened${/^NOT LOADED (.+)$/m.test(stuck.out) ? ` (${/^NOT LOADED (.+)$/m.exec(stuck.out)![0]})` : ''}, so nothing was left to keep: a folder's mode stops its removal on macOS and Linux for every user but root, and an opened library's file stops it on Windows`)
   } else {
-    check('a proof that cannot remove its scratch says so once and ends 0, and the folder stands', refused && stands && stuck.status === 0 && said.length === 0, `status ${String(stuck.status)} · it ${refused ? 'said' : 'did not say'} the folder is left · ${stuck.folder} ${stands ? 'stands' : 'is gone'} · stderr about scratch: ${said.join(' | ') || 'none'}`, 'removeOrKeepScratch in scripts/lib/nativePackFixture.ts, or what scripts/lib/proofScratch.cjs removes when a proof ends')
+    check('a proof that cannot remove its scratch says so once and ends 0, and the folder stands', refused && stands && stuck.status === 0 && said.length === 0, `${ended(stuck)} · it ${refused ? 'said' : 'did not say'} the folder is left · ${stuck.folder} ${stands ? 'stands' : 'is gone'} · stderr about scratch: ${said.join(' | ') || 'none'}`, 'removeOrKeepScratch in scripts/lib/nativePackFixture.ts, or what scripts/lib/proofScratch.cjs removes when a proof ends')
   }
   if (stands) {
     if (existsSync(join(stuck.folder, 'shut'))) chmodSync(join(stuck.folder, 'shut'), 0o755)
