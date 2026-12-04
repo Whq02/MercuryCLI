@@ -1,9 +1,10 @@
 import type { OwnerKey } from '../run-owner/ownerKey.js'
 import { registerOwnerScopedStore } from '../run-owner/ownerLifecycle.js'
 import { OwnerScopedStore } from '../run-owner/ownerScopedStore.js'
-import { ownerFromToolUseContext, rosterOwnerFromToolUseContext } from '../run-owner/resolveOwner.js'
+import { currentOwner, ownerFromToolUseContext, rosterOwnerFromToolUseContext } from '../run-owner/resolveOwner.js'
 import {
   autoFoldWindowIsInputLimit,
+  blockingLimitAt,
   chosenBelowModel,
   getAutoFoldThreshold,
   getBlockingLimit,
@@ -22,7 +23,7 @@ const holds = new OwnerScopedStore<WindowHold>({
 })
 registerOwnerScopedStore(holds)
 
-type WindowHolder = { owner?: OwnerKey; agentId?: string; rosterOwner?: OwnerKey }
+export type WindowHolder = { owner?: OwnerKey; agentId?: string; rosterOwner?: OwnerKey }
 
 function holdOf(owner: OwnerKey, model: string): WindowHold {
   const hold = holds.get(owner)
@@ -65,15 +66,22 @@ export function workingWindow(holder: WindowHolder, model: string, tokens: numbe
   const blockingLimit = getBlockingLimit(model)
   const wall = getModelBlockingLimit(model)
   const under = (lines: Omit<WorkingWindow, 'wall' | 'holds'>): WorkingWindow => ({ ...lines, wall, holds: tokens < lines.blockingLimit ? lines.blockingLimit : wall })
+  const hold = holdOf(rosterOwnerFromToolUseContext(holder), model)
   if (!chosenBelowModel(model)) return under({ window, foldLine, blockingLimit })
   if (tokens < foldLine) releaseHold(holder, model)
-  const { heldAt } = holdOf(rosterOwnerFromToolUseContext(holder), model)
+  const { heldAt } = hold
   if (heldAt === 0) return under({ window, foldLine, blockingLimit })
-  return under({
-    window: Math.min(modelMaxWindow(model), heldAt + window),
-    foldLine: Math.min(getModelFoldThreshold(model, 0), heldAt + foldLine),
-    blockingLimit: Math.min(wall, heldAt + blockingLimit),
-  })
+  const lifted = Math.min(getModelFoldThreshold(model, 0), heldAt + foldLine)
+  return under({ window: Math.min(modelMaxWindow(model), heldAt + window), foldLine: lifted, blockingLimit: blockingLimitAt(model, lifted) })
+}
+
+export function knownFoldLine(model: string, tokens: number | null): number | null {
+  const foldLine = getAutoFoldThreshold(model)
+  if (!chosenBelowModel(model)) return foldLine
+  const hold = holds.peek(currentOwner())
+  if (hold === undefined) return tokens !== null && tokens >= getBlockingLimit(model) ? null : foldLine
+  const heldAt = hold.window === resolveAutoFoldWindow(model).window ? hold.heldAt : 0
+  return heldAt > 0 && (tokens === null || tokens >= foldLine) ? Math.min(getModelFoldThreshold(model, 0), heldAt + foldLine) : foldLine
 }
 
 export type OverWindowFacts = { tokens: number; chosen: number; own: number; inputLimit: boolean }

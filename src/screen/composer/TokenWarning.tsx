@@ -12,12 +12,14 @@ import { getUpgradeMessage } from '../../models/facts/contextWindowUpgradeCheck.
 export function TokenWarning({
   tokenUsage,
   model,
+  foldLine,
 }: {
   tokenUsage: number
   model: string
+  foldLine: number | null
 }): React.ReactNode {
   const suppressed = useFoldWarningSuppression()
-  const { level, pctLeft } = calculateTokenWarningState(tokenUsage, model)
+  const { level, pctLeft } = calculateTokenWarningState(tokenUsage, model, undefined, foldLine)
   if (level === 'ok' || suppressed) return null
 
   const upgrade = getUpgradeMessage(model)

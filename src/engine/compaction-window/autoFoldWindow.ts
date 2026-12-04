@@ -145,18 +145,30 @@ export function windowHolding(model: string, tokens: number): { window: number; 
   return { window, effective: effectiveSizeOf(model, window), blockingLimit: blockingLimitOf(model, window), own }
 }
 
+export function blockingLimitAt(model: string, foldLine: number, settingsWindow?: number): number {
+  const lift = Math.max(0, foldLine - getAutoFoldThreshold(model))
+  const chosen = getBlockingLimit(model, settingsWindow)
+  return lift === 0 ? chosen : Math.min(getModelBlockingLimit(model), chosen + lift)
+}
+
 export function calculateTokenWarningState(
   tokenUsage: number,
   model: string,
   settingsWindow?: number,
+  foldLine?: number | null,
 ): { level: TokenWarningLevel; pctLeft?: number } {
   const autoEnabled = isAutoFoldEnabled()
-  const ceiling = autoEnabled ? getAutoFoldThreshold(model) : getEffectiveContextWindowSize(model, settingsWindow)
+  const carried = foldLine === null && chosenBelowModel(model) && tokenUsage >= getBlockingLimit(model, settingsWindow)
+  const lift = typeof foldLine === 'number' ? Math.max(0, foldLine - getAutoFoldThreshold(model)) : 0
+  const own = modelMaxWindow(model)
+  const ceiling = carried
+    ? autoEnabled ? foldThresholdOf(model, own, 0) : effectiveSizeOf(model, own)
+    : (autoEnabled ? getAutoFoldThreshold(model) : getEffectiveContextWindowSize(model, settingsWindow)) + lift
   const warningThreshold = Math.max(
     ceiling - WARNING_THRESHOLD_BUFFER_TOKENS,
     Math.ceil((ceiling * WARNING_MIN_CEILING_NUMERATOR) / WARNING_MIN_CEILING_DENOMINATOR),
   )
-  const blockingLimit = getBlockingLimit(model, settingsWindow)
+  const blockingLimit = carried ? getModelBlockingLimit(model) : typeof foldLine === 'number' ? blockingLimitAt(model, foldLine, settingsWindow) : getBlockingLimit(model, settingsWindow)
   const fullWindow = getContextWindowForModel(model, getSdkBetas())
   const pctLeft = fullWindow > 0 ? Math.max(0, Math.round(((ceiling - tokenUsage) / fullWindow) * 100)) : 0
   if (tokenUsage >= blockingLimit) return { level: 'blocked', pctLeft }

@@ -46,9 +46,9 @@ import { runPostFoldCleanup } from './postFoldCleanup.js'
 import { trySessionNotesFold, shouldUseSessionNotesFold } from './sessionNotesFold.js'
 import { APIUserAbortError } from '../request-parts/sdkErrors.js'
 import { calculateTokenWarningState, getAutoFoldThreshold, getAutoFoldThresholdWithFixed, getBlockingLimit, getEffectiveContextWindowSize, getModelFoldThreshold, isAutoFoldEnabled, SUMMARY_RESERVE_MAX_WINDOW_DIVISOR, thresholdOverridden, windowHolding } from '../compaction-window/autoFoldWindow.js'
-import { workingWindow } from './windowHold.js'
+import { workingWindow, type WindowHolder } from './windowHold.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-export { MIN_AUTO_FOLD_WINDOW, MAX_AUTO_FOLD_WINDOW, WARNING_THRESHOLD_BUFFER_TOKENS, MANUAL_FOLD_BUFFER_TOKENS, AUTO_FOLD_BUFFER_TOKENS, autoFoldWindowIsInputLimit, resolveAutoFoldWindow, getEffectiveContextWindowSize, getTurnReserveTokens, getAutoFoldThreshold, getAutoFoldThresholdWithFixed, autoFoldDisabledReason, isAutoFoldEnabled, foldSettingsText, getBlockingLimit, getModelBlockingLimit, windowHolding, calculateTokenWarningState } from '../compaction-window/autoFoldWindow.js'
+export { MIN_AUTO_FOLD_WINDOW, MAX_AUTO_FOLD_WINDOW, WARNING_THRESHOLD_BUFFER_TOKENS, MANUAL_FOLD_BUFFER_TOKENS, AUTO_FOLD_BUFFER_TOKENS, autoFoldWindowIsInputLimit, resolveAutoFoldWindow, getEffectiveContextWindowSize, getTurnReserveTokens, getAutoFoldThreshold, getAutoFoldThresholdWithFixed, autoFoldDisabledReason, isAutoFoldEnabled, foldSettingsText, getBlockingLimit, getModelBlockingLimit, blockingLimitAt, windowHolding, calculateTokenWarningState } from '../compaction-window/autoFoldWindow.js'
 export type { AutoFoldWindowSource, TokenWarningLevel } from '../compaction-window/autoFoldWindow.js'
 
 
@@ -216,6 +216,7 @@ export async function shouldAutoFold(
   querySource?: string,
   snipTokensFreed: number = 0,
   onMeasured?: (rawTokenCount: number) => void,
+  holder?: WindowHolder,
 ): Promise<boolean> {
   if (querySource === 'session_memory' || querySource === 'compact') return false
   if (!isAutoFoldEnabled()) return false
@@ -226,14 +227,15 @@ export async function shouldAutoFold(
     logForDebugging(`autoCompact: the window of ${model} is not known yet — no decision against the default`)
     return false
   }
-  const threshold = getAutoFoldThreshold(model)
+  const due = holder === undefined ? undefined : workingWindow(holder, model, tokenCount).foldLine
+  const threshold = due ?? getAutoFoldThreshold(model)
   const effective = getEffectiveContextWindowSize(model)
   logForDebugging(
     `autoCompact: tokens=${tokenCount} threshold=${threshold} effectiveWindow=${effective}${
       snipTokensFreed !== 0 ? ` snipAdjustment=${snipTokensFreed}` : ''
     }`,
   )
-  const { level } = calculateTokenWarningState(tokenCount, model)
+  const { level } = calculateTokenWarningState(tokenCount, model, undefined, due)
   return level === 'compact' || level === 'blocked'
 }
 
@@ -275,9 +277,10 @@ function tryAdvanceTrigger(
   effectiveTokens: number,
   model: string,
   turnCounter: number | undefined,
+  foldLine: number,
 ): boolean {
   try {
-    const { pctLeft } = calculateTokenWarningState(effectiveTokens, model)
+    const { pctLeft } = calculateTokenWarningState(effectiveTokens, model, undefined, foldLine)
     const pctUsed = pctLeft !== undefined ? percentUsedFromPercentLeft(pctLeft) : undefined
     const currentAdvance = advanceState.get(owner)
     const decision = decideFold({
@@ -526,6 +529,7 @@ export async function autoFoldIfNeeded(
       raw => {
         measuredRawTokenCount = raw
       },
+      toolUseContext,
     )
     if (shouldFold && messages.length === 0) {
       return notFolded({ measuredRawTokenCount })
@@ -555,15 +559,6 @@ export async function autoFoldIfNeeded(
         )
       }
     }
-    if (shouldFold) {
-      const usage = (measuredRawTokenCount ?? tokenCountWithEstimation(messagesForMeasure, model)) - snipTokensFreed
-      const due = workingWindow(toolUseContext, model, usage).foldLine
-      if (usage < due) {
-        heldByFixedMaterial = true
-        shouldFold = false
-        logForDebugging(`autoCompact: skipping at ${usage} tokens — the conversation is held over the chosen window and folds toward it again at ${due} tokens`)
-      }
-    }
   }
 
   if (
@@ -577,7 +572,7 @@ export async function autoFoldIfNeeded(
   ) {
     const effectiveTokens =
       (measuredRawTokenCount ?? tokenCountWithEstimation(messagesForMeasure, model)) - snipTokensFreed
-    shouldFold = tryAdvanceTrigger(owner, effectiveTokens, model, tracking?.turnCounter)
+    shouldFold = tryAdvanceTrigger(owner, effectiveTokens, model, tracking?.turnCounter, workingWindow(toolUseContext, model, effectiveTokens).foldLine)
   }
 
   const queuedFold =

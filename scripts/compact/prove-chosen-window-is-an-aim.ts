@@ -1,12 +1,14 @@
 #!/usr/bin/env bun
 import type { ScriptedTurn } from '../lib/fixtureApi.ts'
+import { liveFactsOf } from '../lib/builtProduct.ts'
 import { aboutTheWindow, BASE, check, CHOSEN, CHOSEN_BLOCKING_LIMIT, CHOSEN_FOLD_LINE, choose, failed, FOLD, foldPointOf, foldPointReads, grow, grown, landed, long, note, notes, noticesOf, refusalsStored, REPORTED, said, scene, sent, summaries, SUMMARY, tokensOf, turn, TURNS, turnsSent, wordsOf } from './chosenWindowScenes.ts'
 
 const WHERE = 'holdBlockingLimit in src/engine/loop/turn/makeRequest.ts must send a request the model\'s own window holds, and autoFoldIfNeeded in src/engine/compaction/autoFold.ts must fold a conversation that is over the chosen window toward it'
 const AIM = 'foldConversation in src/engine/compaction/foldConversation.ts must land the fold under the chosen window\'s fold line when the conversation can go under it, and summariserFitFor in src/engine/compaction/fold/summariserFit.ts must fit the summary request to the window that holds the conversation'
 const ONCE = 'holdBlockingLimit in src/engine/loop/turn/makeRequest.ts must say the sentence of overWindowWords (src/engine/compaction/overflowRecovery.ts) once while the conversation stays over the chosen window'
-const CADENCE = 'autoFoldIfNeeded in src/engine/compaction/autoFold.ts must fold again only when the conversation has grown by the chosen window\'s fold line since the fold that fell short (src/engine/compaction-window/windowHold.ts)'
+const CADENCE = 'autoFoldIfNeeded in src/engine/compaction/autoFold.ts must fold again only when the conversation has grown by the chosen window\'s fold line since the fold that fell short (src/engine/compaction/windowHold.ts)'
 const CEILING = 'holdBlockingLimit in src/engine/loop/turn/makeRequest.ts must refuse what the model\'s own window cannot hold with overflowRefusalText (src/engine/compaction/overflowRecovery.ts), against the model\'s own limit'
+const GAUGE = 'contextFillView in src/engine/context-window/contextFill.ts must publish the line knownFoldLine (src/engine/compaction/windowHold.ts) gives the session: the held size plus the chosen fold line while a hold stands, the chosen fold line otherwise'
 const SAME = 'resolveAutoFoldWindow in src/engine/compaction-window/autoFoldWindow.ts must leave auto, and a conversation under its chosen window, where they were'
 
 
@@ -43,12 +45,16 @@ async function oneFoldCannotBringItUnder(): Promise<void> {
     check('row 3: a fold that cannot reach the chosen window still lands smaller, and the turn answers under the model\'s own window', answered.status === 'completed' && wordsOf(answered) === 'went on 1' && summaries(api).length === 1 && landed(runner) === 1 && tokensOf(after) >= CHOSEN_BLOCKING_LIMIT && tokensOf(after) < tokensOf(turnsSent(api)[TURNS - 1]), { status: answered.status, words: wordsOf(answered), summaries: summaries(api).length, landed: landed(runner), after: tokensOf(after) }, WHERE)
     console.log(`SAID row 3: ${told[0] ?? ''}`)
     check('row 3: the person is told once, in one sentence that names both windows and what to do next', told.length === 1 && /^This conversation \(about [\d,]+ tokens\) no longer fits the 100,000-token auto-compact window with room for a reply, and could not be folded to fit, so it carries on under the model's own 1,000,000-token window\. \/config changes the window; \/clear starts fresh\.$/.test(told[0] ?? ''), told, ONCE)
+    const heldAt = Number((/about ([\d,]+) tokens/.exec(told[0] ?? '')?.[1] ?? '').replaceAll(',', ''))
+    const view = (await liveFactsOf(runner)).usage.context
+    check('row 3: while it is held the session publishes the line the next fold is due at, the held size plus 64,500, and a share of the window left until it', (await foldPointOf(runner)) === heldAt + CHOSEN_FOLD_LINE && view !== undefined && view.usedTokens !== null && view.leftUntilCompactPct === Math.round(((heldAt + CHOSEN_FOLD_LINE - view.usedTokens) / 1_000_000) * 100) && view.leftUntilCompactPct > 0, { heldAt, foldPoint: await foldPointOf(runner), view }, GAUGE)
     for (const ordinal of [TURNS + 2, TURNS + 3]) {
       const next = await turn(runner, ordinal, `carry on again ${ordinal}`)
       check(`row 3: turn ${ordinal - TURNS - 1} after it answers, is not told again and asks for no second summary`, next.status === 'completed' && aboutTheWindow(noticesOf(runner)).length === 1 && summaries(api).length === 1, { status: next.status, told: aboutTheWindow(noticesOf(runner)).length, summaries: summaries(api).length }, CADENCE)
     }
     const again = await turn(runner, TURNS + 4, 'carry on once it has grown')
     check('row 3: it folds again once the conversation has grown by the chosen window\'s fold line, reaches the window, and nothing more is said', again.status === 'completed' && wordsOf(again) === 'went on 4' && summaries(api).length === 2 && landed(runner) === 2 && tokensOf(turnsSent(api).at(-1)) < CHOSEN_FOLD_LINE && aboutTheWindow(noticesOf(runner)).length === 1, { status: again.status, words: wordsOf(again), summaries: summaries(api).length, landed: landed(runner), after: tokensOf(turnsSent(api).at(-1)), told: aboutTheWindow(noticesOf(runner)).length }, CADENCE)
+    check('row 3: under its window again the session publishes the chosen fold line, 64,500', (await foldPointOf(runner)) === CHOSEN_FOLD_LINE, await foldPointOf(runner), GAUGE)
     const last = await turn(runner, TURNS + 5, 'carry on under the window')
     check('row 3: under its window again, the next turn is an ordinary one', last.status === 'completed' && summaries(api).length === 2 && aboutTheWindow(noticesOf(runner)).length === 1, { status: last.status, summaries: summaries(api).length }, CADENCE)
   })

@@ -2,6 +2,7 @@ import { LOCAL_COMMAND_STDERR_TAG, LOCAL_COMMAND_STDOUT_TAG } from '../../messag
 import { resetSessionEnvNoticeOnFold } from '../../../tools/kit/sessionEnvNotice.js'
 import {
   AUTO_FOLD_THRASH_MESSAGE,
+  calculateTokenWarningState,
   getBlockingLimit,
   getModelBlockingLimit,
   isAutoFoldEnabled,
@@ -367,14 +368,14 @@ export async function* holdBlockingLimit(run: RunCtx, state: TurnState, toolUseC
   const trueCount: number | undefined = landed?.truePostFoldTokenCount
   if (landed !== undefined && trueCount === undefined) return goOn()
   const count = trueCount ?? Math.max(0, (folded.measuredRawTokenCount ?? tokenCountWithEstimation(view, engine)) - planned.prunedTokensFreed)
-  const { blockingLimit: working, wall } = workingWindow(fitted, engine, count)
+  const { foldLine, blockingLimit: working, wall } = workingWindow(fitted, engine, count)
   const carryOn = async function* (): AsyncGenerator<RunEvent, FittingRequest> {
     const words = await overWindowNotice(fitted, count)
     if (words !== null) yield emit({ kind: 'notice', message: createSystemMessage(words, 'warning') })
     return goOn()
   }
   const headFoldFailed = (folded.consecutiveFailures ?? 0) > (state.autoFoldTracking?.consecutiveFailures ?? 0)
-  if (count < working) {
+  if (calculateTokenWarningState(count, engine, undefined, foldLine).level !== 'blocked') {
     if (headFoldFailed && count >= getBlockingLimit(engine)) holdAt(fitted, engine, count)
     return yield* carryOn()
   }
