@@ -466,8 +466,12 @@ async function renamedBetween(cwd: string, from: string, to: string): Promise<Ar
   return moved
 }
 
+async function holdsUnder(cwd: string, tip: string, folder: string): Promise<boolean> {
+  return records(await gitSaid(cwd, ['ls-tree', '-r', '-z', '--name-only', tip, '--', folder])).length > 0
+}
+
 async function unprovable(cwd: string, base: string, ours: string, theirs: string): Promise<{ why: 'renamed' | 'folder'; path: string } | null> {
-  const sideOf = async (tip: string): Promise<{ changed: TreeChange[]; moved: Array<{ from: string; to: string }> }> => ({ changed: await changesBetween(cwd, base, tip), moved: await renamedBetween(cwd, base, tip) })
+  const sideOf = async (tip: string): Promise<{ tip: string; changed: TreeChange[]; moved: Array<{ from: string; to: string }> }> => ({ tip, changed: await changesBetween(cwd, base, tip), moved: await renamedBetween(cwd, base, tip) })
   const [left, right] = await Promise.all([sideOf(ours), sideOf(theirs)])
   for (const [one, other] of [[left, right], [right, left]] as const) {
     const touched = new Set(other.changed.map(change => change.path))
@@ -477,7 +481,7 @@ async function unprovable(cwd: string, base: string, ours: string, theirs: strin
       const folder = dirname(from)
       if (folder === '.' || folder === dirname(to)) continue
       const into = added.find(path => path.startsWith(`${folder}/`))
-      if (into !== undefined) return { why: 'folder', path: into }
+      if (into !== undefined && !(await holdsUnder(cwd, one.tip, folder))) return { why: 'folder', path: into }
     }
   }
   return null
