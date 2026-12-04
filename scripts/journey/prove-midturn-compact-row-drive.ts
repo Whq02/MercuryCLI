@@ -241,7 +241,7 @@ section('§2 /compact sent mid-turn with swarm on and a board post arriving duri
     then('\r', 'seed the notes'),
     then('/swarm on', 'SEED-DONE.'),
     then('\r', '/swarm on'),
-    then('run the slow swarm check', 'Crew chat rows shown for this session'),
+    then('run the slow swarm check', 'Crew chat messages shown for this session'),
     then('\r', 'run the slow swarm check'),
     then('/compact', 'esc interrupt'),
     then('\r', '/compact'),

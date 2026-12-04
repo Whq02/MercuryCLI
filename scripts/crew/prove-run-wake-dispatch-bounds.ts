@@ -34,7 +34,7 @@ const { runSwarmCommand } = await import(join(source, 'commands/swarm/swarm.ts')
 const { turnDoor: startTurn } = await import(join(source, 'engine', 'turnDoor.ts'))
 await import(join(source, 'tools/crewmate/resumeCrewmate.ts'))
 const swarmOnText = runSwarmCommand('on')
-assert(swarmOnText.startsWith('Crew chat rows shown'), `runSwarmCommand('on') did not enable swarm in src/commands/swarm/swarm.ts: ${swarmOnText}`)
+assert(swarmOnText.startsWith('Crew chat messages shown'), `runSwarmCommand('on') did not enable swarm in src/commands/swarm/swarm.ts: ${swarmOnText}`)
 seam.latchSwarmCrewmate('poster', 'Poster')
 const store = () => seam.swarmStore()!
 const tasks: Record<string, { type: string; id: string; agentId: string; status: string }> = {}

@@ -139,7 +139,7 @@ seam.latchSwarmCrewmate('beta', 'Beta', 'engine')
   const { createCommandInputMessage } = await import('../../src/engine/message-shapes/systemMessages.ts')
   const echo = createUserMessage({ content: '<command-message>whisper</command-message><command-name>/whisper</command-name><command-args>nosuch hi</command-args>' })
   const stdout = createCommandInputMessage('<local-command-stdout>Name one enrolled crewmate. Poster</local-command-stdout>')
-  const jsxStdout = createUserMessage({ content: '<local-command-stdout>Crew chat rows shown for this session</local-command-stdout>' })
+  const jsxStdout = createUserMessage({ content: '<local-command-stdout>Crew chat messages shown for this session</local-command-stdout>' })
   check('a finished local command is not a prompt behind the wall: the system output row the product records stops the walk before its echo', promptBehindAuthWall([spoken, echo, stdout, notice, nudge, wall]) === null && promptBehindAuthWall([spoken, echo, jsxStdout, nudge, wall]) === null && promptBehindAuthWall([echo, createUserMessage({ content: 'expanded skill prompt', isMeta: true }), wall])?.text === '/whisper nosuch hi')
 }
 
@@ -165,16 +165,16 @@ else {
     writeFileSync(configPath, JSON.stringify({ ...config, total: 220, out: gridPath, readyText: ['Name one enrolled crewmate'], readySettleTicks: 3, sends: [
       { atTick: 999, awaitText: 'Type a prompt', requireAwait: true, minTick: 5, awaitSettleTicks: 2, data: '/swarm on' },
       { atTick: 999, awaitText: '/swarm on', requireAwait: true, minTick: 5, awaitSettleTicks: 2, data: '\r' },
-      { atTick: 999, awaitText: 'Crew chat rows shown for this session', requireAwait: true, minTick: 5, awaitSettleTicks: 6, data: '/whisper Poster hello there' },
+      { atTick: 999, awaitText: 'Crew chat messages shown for this session', requireAwait: true, minTick: 5, awaitSettleTicks: 6, data: '/whisper Poster hello there' },
       { atTick: 999, awaitText: '/whisper Poster hello there', requireAwait: true, minTick: 5, awaitSettleTicks: 2, data: '\r' },
-      { atTick: 999, awaitText: 'Crew chat rows shown for this session', requireAwait: true, minTick: 5, awaitSettleTicks: 8, data: '/whisper Nobody hi' },
+      { atTick: 999, awaitText: 'Crew chat messages shown for this session', requireAwait: true, minTick: 5, awaitSettleTicks: 8, data: '/whisper Nobody hi' },
       { atTick: 999, awaitText: '/whisper Nobody hi', requireAwait: true, minTick: 5, awaitSettleTicks: 2, data: '\r' },
     ] }))
     const tee = join(captures, `owner-verbs-${cols}.tee.bin`)
     writeFileSync(tee, '')
     let enrolled = false
     const observer = setInterval(() => {
-      if (enrolled || !readFileSync(tee).includes(Buffer.from('Crew chat rows shown for this session'))) return
+      if (enrolled || !readFileSync(tee).includes(Buffer.from('Crew chat messages shown for this session'))) return
       enrolled = true
       const board = open(boardPath, SID)
       try { board.enroll({ author: { sessionId: SID, agentId: `poster-${cols}`, executionId: 'run' }, name: 'Poster', team: 'lists' }) } finally { board.close() }
@@ -186,7 +186,7 @@ else {
       child.on('error', reject)
       child.on('exit', resolve)
     }).finally(() => clearInterval(observer))
-    assert(enrolled, 'the fixture never observed the board switch: the screen never painted "Crew chat rows shown for this session" after /swarm on; read the .tee.bin in the --captures directory and the /swarm on command in src/commands/swarm/swarm.ts')
+    assert(enrolled, 'the fixture never observed the board switch: the screen never painted "Crew chat messages shown for this session" after /swarm on; read the .tee.bin in the --captures directory and the /swarm on command in src/commands/swarm/swarm.ts')
     assert.equal(code, 0, `${stderr} — scripts/ui/vshot.py exited non-zero; read its stderr above and the captures in the --captures directory`)
     const board = open(boardPath, SID, Date.now, true)
     try {

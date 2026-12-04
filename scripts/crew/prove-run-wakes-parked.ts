@@ -188,7 +188,7 @@ async function pendingLiveness(): Promise<void> {
   const { createTurnDriver } = await import(join(source, 'daemon/runner/turnDriver.ts'))
   const { runSwarmCommand } = await import(join(source, 'commands/swarm/swarm.ts'))
   const swarmOnText = runSwarmCommand('on')
-  assert(swarmOnText.startsWith('Crew chat rows shown'), `runSwarmCommand('on') failed in pendingLiveness: ${swarmOnText}`)
+  assert(swarmOnText.startsWith('Crew chat messages shown'), `runSwarmCommand('on') failed in pendingLiveness: ${swarmOnText}`)
   seam.latchSwarmCrewmate('target', 'Target')
   seam.latchSwarmCrewmate('poster', 'Poster')
   const board = seam.swarmStore()!

@@ -307,7 +307,7 @@ await check('the-launch-and-resume-roads', async () => {
   const seam = await import('../../src/crew/board/seam.ts')
   const { runSwarmCommand } = await import('../../src/commands/swarm/swarm.ts')
   const swarmOnText = runSwarmCommand('on')
-  assert(swarmOnText.startsWith('Crew chat rows shown'), `runSwarmCommand('on') failed in src/commands/swarm/swarm.ts: ${swarmOnText}`)
+  assert(swarmOnText.startsWith('Crew chat messages shown'), `runSwarmCommand('on') failed in src/commands/swarm/swarm.ts: ${swarmOnText}`)
   const board = seam.swarmStore()!
   const names = (): string[] => board.seats().filter(seat => seat.agent !== 'main').map(seat => `${seat.name}=${seat.agent}:${seat.state}`)
   const launch = async (id: string, input: { name?: string; description: string }): Promise<void> => {
