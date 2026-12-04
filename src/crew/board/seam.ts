@@ -344,7 +344,8 @@ export function swarmTools(): Tool[] {
 }
 
 export function swarmView(): BoardViewSnapshot {
-  try { return swarmStore(false)?.view() ?? EMPTY } catch (error) { return { ...EMPTY, error: error instanceof Error ? error.message : String(error) } }
+  const on = swarmSessionEnabled()
+  try { return { ...(swarmStore(false)?.view() ?? EMPTY), on } } catch (error) { return { ...EMPTY, on, error: error instanceof Error ? error.message : String(error) } }
 }
 
 const directWords = (text: string): string => `${Array.from(text).slice(0, 400).join('')}… (sent directly)`
