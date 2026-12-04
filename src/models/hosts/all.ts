@@ -1,3 +1,4 @@
+export { host as aimlapi } from './aimlapi.js'
 export { host as bifrost } from './bifrost.js'
 export { host as litellm } from './litellm.js'
 export { host as nanogpt } from './nanogpt.js'
