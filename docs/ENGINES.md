@@ -107,8 +107,10 @@ and Fable 5; into Fable 5: Opus 5; into Opus 5.5: Haiku 5.5, Sonnet 5.5
 and Opus 5; into Sonnet 5.5: Haiku 5.5; into every Claude model in Mercury's
 list: Opus 4.8, Sonnet 5, Haiku 4.5 and the Opus, Sonnet and Haiku models
 before them; a Mythos model as its Fable counterpart) and the system prompt
-and tools are the ones the thinking was written under. Any other thinking
-stays out and the transcript says so once. Fable 5.2's blocks stay with the
+and tools are the ones the thinking was written under. Opus 5.5, Fable 5.2
+and Mythos 5.2 take the short system prompt, so thinking is not carried
+between them and the other Claude models unless the Boot Menu's Light prompt
+is on. Any other thinking stays out and the transcript says so once. Fable 5.2's blocks stay with the
 account that wrote them too: after a switch to another account the provider
 drops them and the transcript says so once. `claude-mythos-5-2`
 resolves as Fable 5.2's counterpart for verified organisations, with the same
@@ -672,7 +674,16 @@ as it stands: a key stored with `/logins bedrock`, a key command in
 `credentials.keyCommands.bedrock`, or `/defaultprovider bedrock`. A sign-out
 of Amazon Bedrock withdraws an earlier `/defaultprovider bedrock`, and one
 made after it stands again: `/logout`, `mercury auth logout bedrock`, or
-removing its stored key or its environment row in Logins or `/accounts`. With
+removing its stored key or its environment row in Logins or `/accounts`. That
+sign-out also withdraws the model of a session that ran on Amazon Bedrock
+before it, and a Bedrock model saved as the default with `/model` before it.
+With only the variable set, Continue resumes such a session on the neutral
+default with a note that its model has no credential here,
+`mercury run --continue` says the resumed session's model is not usable and,
+where no default model is set, to name one with `--model`, and a launch that
+names no model does not start on the saved one. A model named again after the
+sign-out, with `/model`, `--model` or `mercury run --continue --model`, runs on
+the variable. With
 `ANTHROPIC_BASE_URL` pointed anywhere but `api.anthropic.com`, any other
 `bedrock/` id goes to that gateway on the Anthropic lane, sent as written;
 with no `ANTHROPIC_BASE_URL`, or with `api.anthropic.com`, such an id is
@@ -1112,7 +1123,8 @@ Run `/accounts` to see every connected account and API key across all providers:
   before any request with the same message, and the session stays on its
   model. A session resumed on such a model continues on the default model,
   with a note that gives the same message and says what the session continues
-  on, and a launch that names such a model is refused with the same message.
+  on, and a launch that names such a model, or a switch to one in a session
+  whose runner has exited, is refused with the same message.
   While that sign-in is the active Gemini source, no other Gemini
   credential takes its place: a turn on any Gemini model is refused the same
   way, and `/model`, the default-model choice, `/usage`, `/accounts`, the

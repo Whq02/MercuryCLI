@@ -13,18 +13,18 @@ import type { Diff, Frame } from '../../../src/screen/renderer/frame.ts'
 
 type Runs = Array<[number, number]>
 
-export type RowCode = { t: string; m?: Runs; s?: Runs; l?: Runs; w?: Runs }
+type RowCode = { t: string; m?: Runs; s?: Runs; l?: Runs; w?: Runs }
 
-export type ScreenCode = { w: number; h: number; rows: RowCode[]; d?: [number, number, number, number]; f?: Runs }
+type ScreenCode = { w: number; h: number; rows: RowCode[]; d?: [number, number, number, number]; f?: Runs }
 
-export type FrameCode = { s: number; v: [number, number]; c: [number, number, boolean]; h?: [number, number, number]; p?: true }
+type FrameCode = { s: number; v: [number, number]; c: [number, number, boolean]; h?: [number, number, number]; p?: true }
 
 export type CallCode =
   | { m: 'render'; prev: FrameCode; next: FrameCode; alt: boolean; decstbm: boolean; caret: [number, number] | null }
   | { m: 'overwriteAlt'; next: FrameCode; caret: [number, number] | null }
   | { m: 'holdingClipPaint'; frame: FrameCode; cols: number; rows: number }
 
-export type CodeTables = { styles: Array<Array<[string, string]>>; links: string[]; screens: ScreenCode[] }
+type CodeTables = { styles: Array<Array<[string, string]>>; links: string[]; screens: ScreenCode[] }
 
 export type Step = { size?: [number, number]; bytes: string }
 

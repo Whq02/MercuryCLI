@@ -1,12 +1,12 @@
 import { spawnSync } from 'node:child_process'
 
-export type Built = { state: 'absent'; words: string } | { state: 'failed'; words: string } | { state: 'built'; path: string; ms: number }
+type Built = { state: 'absent'; words: string } | { state: 'failed'; words: string } | { state: 'built'; path: string; ms: number }
 
 export type Shown = { step: number | null; row: number | null; col: number | null; what: string; golden: string; now: string; goldenRow: string; nowRow: string }
 
 export type Replayed = { cells: number; differences: number; shown: Shown[]; open: number[] }
 
-export type TapeAnswer = { name: string; steps: number; seals: string[]; open: number[]; drift?: Array<{ step: number; recorded: string; read: string }>; replays?: Record<string, Replayed> }
+type TapeAnswer = { name: string; steps: number; seals: string[]; open: number[]; drift?: Array<{ step: number; recorded: string; read: string }>; replays?: Record<string, Replayed> }
 
 export type HarnessTape = { name: string; size: [number, number]; golden: unknown[]; seals?: string[]; replays?: Record<string, unknown[]> }
 

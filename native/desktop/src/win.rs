@@ -175,7 +175,7 @@ pub fn capture(display: &DisplayRecord) -> Result<(u32, u32, Vec<u8>), String> {
         let previous = SelectObject(memory, bitmap.into());
         let blit = BitBlt(memory, 0, 0, width, height, Some(screen), display.origin_x as i32, display.origin_y as i32, SRCCOPY | CAPTUREBLT);
         SelectObject(memory, previous);
-        let mut result: Result<(u32, u32, Vec<u8>), String> = Err(String::new());
+        let result: Result<(u32, u32, Vec<u8>), String>;
         if let Err(error) = blit {
             result = Err(format!("BitBlt failed: {}", error.message()));
         } else {
