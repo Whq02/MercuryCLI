@@ -39,7 +39,7 @@ import {
 import { PANEL_GRACE_MS, registerTask, updateTaskState } from '../../task-framework/taskRegistry.js'
 import { operatorPauseGate } from '../../loop/pauseGate.js'
 import { emitTaskEnded, enqueueRow, type TaskUsage } from '../../../daemon/runner/sdkEventQueue.js'
-import { AGENT_MESSAGE_STATUS } from './agentMessage.js'
+import { AGENT_MESSAGE_STATUS, MAIN_AGENT_MESSAGE_SUMMARY } from './agentMessage.js'
 import { foldCrewmateWaitEvent, type CrewmateWaitV1 } from './crewmateWait.js'
 import type { CrewmatePauseV1 } from './crewmatePause.js'
 import { isOverloadAnswerText, overloadPauseWords } from './crewmateOverload.js'
@@ -486,7 +486,18 @@ export function agentMessageNotice(args: { taskId: string; summary: string; text
 
 export function speakAgentMessageFrame(taskId: string, notice: string): void {
   const summary = new RegExp(`<${SUMMARY_TAG}>([\\s\\S]*?)</${SUMMARY_TAG}>`).exec(notice)?.[1]?.trim()
-  enqueueRow(taskRow({ session_id: getSessionId() }, { state: 'progress', taskId, outputFile: getTaskOutputPath(taskId), summary: summary === undefined || summary === '' ? 'a message' : summary }))
+  speakMessageArrived(taskId, summary === undefined || summary === '' ? 'a message' : summary)
+}
+
+function speakMessageArrived(taskId: string, summary: string): void {
+  enqueueRow(taskRow({ session_id: getSessionId() }, { state: 'progress', taskId, outputFile: getTaskOutputPath(taskId), summary }))
+}
+
+export function speakBoardMessageFrames(reader: string | undefined, authors: readonly string[], tasks: Readonly<Record<string, { description?: string } | undefined>>): void {
+  for (const author of authors) {
+    if (reader === undefined && author !== 'main') speakMessageArrived(author, `Crewmate "${tasks[author]?.description ?? author}" sent a message`)
+    if (reader !== undefined && author === 'main') speakMessageArrived(reader, MAIN_AGENT_MESSAGE_SUMMARY)
+  }
 }
 
 

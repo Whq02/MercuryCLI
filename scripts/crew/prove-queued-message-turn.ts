@@ -285,6 +285,33 @@ section('§5 ResumeCrewmate on a running crewmate posts the message to it on the
   check('and the post it is told to write does give the finished seat a turn: a wake is queued for it', told.ok && board().pendingWakes().some(wake => wake.agent === 'done0001'), `${JSON.stringify(told)} — wakeState.posted in src/crew/board/wakeState.ts queues a wake for a parked seat a post names`)
 }
 
+section('§6 a board packet handed over speaks one task row for each post between the lead and a crewmate, and none for a post between two crewmates')
+{
+  const FRAMES = 'speakBoardMessageFrames in src/engine/tasks/local-agent/crewmateTask.tsx, called where getSwarmAttachments in src/engine/attachments/queuedCommands.ts hands a packet over (boundary in src/crew/board/store/reading.ts names each post\'s author)'
+  const { getSwarmAttachments } = await import('../../src/engine/attachments/queuedCommands.ts')
+  const { drainRows } = await import('../../src/daemon/runner/sdkEventQueue.ts')
+  const { getIsInteractive, setIsInteractive } = await import('../../src/boot/process-state/processState.ts')
+  const wasInteractive = getIsInteractive()
+  setIsInteractive(false)
+  const store = makeStore({ frame0001: agentTask('frame0001'), frame0002: agentTask('frame0002') })
+  seated('frame0001', 'frame-one')
+  seated('frame0002', 'frame-two')
+  type Spoken = { type?: string; state?: string; task_id?: string; summary?: string; status?: string }
+  const spoken = (): Spoken[] => (drainRows() as Spoken[]).filter(row => row.type === 'task' && row.state === 'progress' && typeof row.summary === 'string')
+  post('F-LEAD-ONE', ['frame0001'])
+  post('F-LEAD-TWO', ['frame0001'])
+  post('F-PEER', ['frame0001'], 'frame0002')
+  spoken()
+  const handed = getSwarmAttachments(makeCtx(store, 'frame0001').ctx as never, [])
+  const toSeat = spoken()
+  check('a crewmate handed two posts of the lead and one of a peer in one packet: two rows, each under its own id, "The main agent sent a message", no status', handed.length === 1 && toSeat.length === 2 && toSeat.every(row => row.task_id === 'frame0001' && row.summary === 'The main agent sent a message' && !('status' in row)), `${handed.length} packet(s) · ${JSON.stringify(toSeat)} — ${FRAMES}`)
+  post('F-TO-MAIN', ['main'], 'frame0002')
+  getSwarmAttachments(makeCtx(store, undefined).ctx as never, [])
+  const toLead = spoken().filter(row => row.task_id === 'frame0002')
+  check('the lead handed a crewmate\'s post: one row under that crewmate\'s id, its description in the summary', toLead.length === 1 && toLead[0]!.summary === 'Crewmate "Lane frame0002" sent a message' && !('status' in toLead[0]!), `${JSON.stringify(toLead)} — ${FRAMES}`)
+  setIsInteractive(wasInteractive)
+}
+
 seam.swarmStore(false)?.close()
 rmSync(process.env.MERCURY_CONFIG_DIR!, { recursive: true, force: true })
 rmSync(process.env.MERCURY_DAEMON_DIR!, { recursive: true, force: true })
