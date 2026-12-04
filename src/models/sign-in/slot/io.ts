@@ -6,6 +6,7 @@ import { isENOENT } from '../../../platform/errors/errors.js'
 import { deadlineBreachLine, isDeadlineBreach } from '../../roads/fetchDeadline.js'
 import { signInFetch, standInWords } from './reach.js'
 import { SignInStopped, type SignIn, type SignInIo } from './signIn.js'
+import { declaredEnv } from './store.js'
 
 const REQUEST_DEADLINE_MS = 15_000
 const STAND_IN_WAIT_MS = 50
@@ -15,8 +16,8 @@ export function signInIo(
   run: { fields(): Readonly<Record<string, string>>; hold(value: string): void; borrowed?(): void; signal?: AbortSignal; turn?: true },
 ): SignInIo {
   const guarded = signInFetch(signIn, run.fields)
-  const env = hostEnv()
-  const longestWait = standInWords(env) === undefined ? Number.POSITIVE_INFINITY : STAND_IN_WAIT_MS
+  const env = declaredEnv(signIn, hostEnv())
+  const longestWait = standInWords() === undefined ? Number.POSITIVE_INFINITY : STAND_IN_WAIT_MS
   return {
     env,
     now: () => Date.now(),

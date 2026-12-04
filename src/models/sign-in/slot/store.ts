@@ -10,6 +10,7 @@ import { probeCredentialJson, publishAuthScopedJson } from '../account-ledger/pr
 import { noteCredentialChange } from '../account-ledger/signInLedger.js'
 import { signInOf, signInStoreName } from './list.js'
 import type { Login, SignIn, SignInEnv, SignInWire } from './signIn.js'
+import { signInOn } from './switch.js'
 
 const WHO_CEILING = 256
 const CONTROL_CHARACTER = /[\x00-\x1f\x7f]/
@@ -22,7 +23,9 @@ interface StoredSignIn {
 
 type StoredStanding = ({ state: 'signed-in' | 'ended'; source: 'stored' } & StoredSignIn) | { state: 'absent' }
 
-type StandingSignIn = StoredStanding | { state: 'signed-in'; source: 'env'; login: Login; envName: string; borrowed: false }
+type Unused = { envName: string; lacks: string }
+
+type StandingSignIn = (StoredStanding & { unused?: Unused }) | { state: 'signed-in'; source: 'env'; login: Login; envName: string; borrowed: false }
 
 export function signInStorePath(id: string): string {
   return join(getAuthConfigHomeDir(), signInStoreName(id))
@@ -102,25 +105,38 @@ export function forgetSignIn(id: string): boolean {
   return copies.includes(name)
 }
 
-function ambientSignIn(signIn: SignIn, env: SignInEnv): { login: Login; envName: string } | undefined {
-  if (signIn.ambient !== undefined) return signIn.ambient(env)
+export function declaredEnv(signIn: Pick<SignIn, 'env' | 'sharedEnv' | 'plainEnv'>, env: SignInEnv): SignInEnv {
+  const declared: Record<string, string> = {}
+  for (const name of [...(signIn.env ?? []), ...(signIn.sharedEnv ?? []), ...(signIn.plainEnv ?? [])]) {
+    const value = env[name]
+    if (value !== undefined) declared[name] = value
+  }
+  return declared
+}
+
+function ambientSignIn(signIn: SignIn, env: SignInEnv): { login: Login; envName: string } | Unused | undefined {
+  const declared = declaredEnv(signIn, env)
+  if (signIn.ambient !== undefined) return signIn.ambient(declared)
   for (const envName of [...(signIn.env ?? []), ...(signIn.sharedEnv ?? [])]) {
-    const accessToken = env[envName]?.trim()
+    const accessToken = declared[envName]?.trim()
     if (accessToken) return { login: { accessToken }, envName }
   }
   return undefined
 }
 
 export function storedStanding(signIn: SignIn, now: number = Date.now()): StoredStanding {
-  const stored = storedSignIn(signIn.id)
+  const stored = signInOn(signIn) ? storedSignIn(signIn.id) : undefined
   if (stored === undefined) return { state: 'absent' }
   const spent = stored.login.refreshToken === '' || (signIn.refresh === undefined && stored.login.expiresAtMs !== undefined && stored.login.expiresAtMs <= now)
   return { state: spent ? 'ended' : 'signed-in', source: 'stored', ...stored }
 }
 
 export function standingSignIn(signIn: SignIn, env: SignInEnv = hostEnv(), now: number = Date.now()): StandingSignIn {
+  if (!signInOn(signIn)) return { state: 'absent' }
   const ambient = ambientSignIn(signIn, env)
-  return ambient === undefined ? storedStanding(signIn, now) : { state: 'signed-in', source: 'env', login: ambient.login, envName: ambient.envName, borrowed: false }
+  if (ambient !== undefined && 'login' in ambient) return { state: 'signed-in', source: 'env', login: ambient.login, envName: ambient.envName, borrowed: false }
+  const stored = storedStanding(signIn, now)
+  return ambient === undefined ? stored : { ...stored, unused: ambient }
 }
 
 export function signedInWords(signIn: Pick<SignIn, 'borrows'>, standing: { login: Login; borrowed: boolean }): string {
