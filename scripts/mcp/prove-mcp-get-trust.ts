@@ -3,14 +3,16 @@
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = process.env.MERCURY_PROOF_DIST ?? join(ROOT, 'dist', 'mercury.mjs')
 const NODE = process.env.MERCURY_NODE ?? 'node'
 const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'mcp-get-trust-')))
+const { normalizePathForConfigKey } = await import('../../src/platform/files/path.ts')
 const SENTENCE = 'mcp: this folder is not trusted, so its project MCP server adder was not loaded from .mercury/mcp.json — start Mercury here once and accept the trust card, and it connects'
 
 let failures = 0
@@ -31,7 +33,7 @@ function home(trustedFolders: string[]): string {
       numStartups: 10,
       theme: 'dark',
       mcpServers: { userly: { type: 'stdio', command: process.execPath, args: ['-e', 'process.exit(0)'] } },
-      projects: Object.fromEntries(trustedFolders.map(folder => [folder, { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true }])),
+      projects: Object.fromEntries(trustedFolders.map(folder => [normalizePathForConfigKey(folder), { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true }])),
     }),
   )
   return dir
@@ -116,7 +118,7 @@ try {
     check('the project server still never ran', !existsSync(untrusted.sentinel), 'a user-scope mcp get must not start the untrusted folder project server')
   }
 } finally {
-  rmSync(SCRATCH, { recursive: true, force: true })
+  removeScratch(SCRATCH)
 }
 
 console.log(`\n${failures === 0 ? 'PASS' : 'FAIL'} — prove-mcp-get-trust (${checks} checks, ${failures} failures)`)
