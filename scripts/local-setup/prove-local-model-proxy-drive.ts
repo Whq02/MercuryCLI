@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer as createHttpServer, request as httpRequest, type Server } from 'node:http'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer as createHttpServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { createServer, connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -150,7 +150,7 @@ type Answer = { status: number; headers?: Record<string, string> }
 async function scripted(model: Model, chatPath: string, answers: Answer[]): Promise<{ root: string; asked: number[]; close: () => void }> {
   const asked: number[] = []
   const host = createHttpServer((request, response) => {
-    const chat = request.method === 'POST' && request.url === chatPath
+    const chat = request.method === 'POST' && (request.url ?? '/').split('?')[0] === chatPath
     if (chat) asked.push(Date.now())
     const next = chat ? answers.shift() : undefined
     if (next === undefined) return forwardTo(model.root, request, response)
@@ -163,6 +163,7 @@ async function scripted(model: Model, chatPath: string, answers: Answer[]): Prom
   const port = await listen(host, '127.0.0.1')
   return { root: `http://127.0.0.1:${port}`, asked, close: () => host.close() }
 }
+const filesUnder = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? filesUnder(join(dir, entry.name)) : entry.isFile() ? [join(dir, entry.name)] : [])) : [])
 
 type More = { id?: string; env?: NodeJS.ProcessEnv; heldAfterMs?: number; ceilingMs?: number }
 async function turn(model: Model, proxy: Recording | string, more: More = {}): Promise<{ answer: string; proxied: string[]; direct: number }> {
@@ -209,6 +210,8 @@ const REDIRECT_RULE = 'a local road\'s hop that leaves this machine is sent thro
 const NOWHERE = 'http://model-elsewhere.invalid:8099'
 const asAway = (url: string): string => url.replace('://127.0.0.1:', '://0.0.0.0:')
 const RECONNECT_QUICKLY = { MERCURY_RECONNECT_SCALE: '0.01', MERCURY_RECONNECT_BUDGET_MINUTES: '0.05' }
+const SIGNATURE = 'sig-5e3f9a71c2'
+const SENTENCE_RULE = 'the sentence names the address stayingHere in src/models/roads/local/localFetch.ts records in hop.left, which must be the origin and the path of that hop and never its query or fragment'
 const away = await recordingProxy('127.0.0.1')
 const awayProxy: Recording = { ...away, url: asAway(away.url) }
 const fronts: Array<{ close: () => void }> = []
@@ -245,6 +248,13 @@ for (const model of [loopOllama, loopLlama]) {
     fronts.push(refused)
     const answeredNot = await turn(refused, awayProxy, { ceilingMs: 90_000 })
     check(`behind a proxy on another host that answers 502 for a name it cannot resolve, ${road}: the redirect to that name is retried as a hosted provider's 502 is, and when the retries end the turn ends with one sentence that names the server, that address and the 502`, refused.chats() >= 2 && answeredNot.proxied.filter(line => line === `POST ${lost}`).length === refused.chats() && answeredNot.answer.includes(`${sentence}HTTP 502`), JSON.stringify({ asked: refused.chats(), proxied: answeredNot.proxied, answer: answeredNot.answer.slice(-400) }), REDIRECT_RULE)
+    const signed = await scripted(model, chatPath, [{ status: 404 }])
+    const signedAt = `${asAway(signed.root)}${chatPath}`
+    const signer = await redirecting(model, chatPath, `${signedAt}?${SIGNATURE}=1&exp=1`)
+    fronts.push(signed, signer)
+    const signedTurn = await turn(signer, awayProxy, { ceilingMs: 90_000 })
+    const holding = [home, cwd].flatMap(filesUnder).filter(file => readFileSync(file, 'utf8').includes(SIGNATURE))
+    check(`behind a proxy on another host, ${road}: a redirect to a signed address is named in the sentence by its origin and path alone, and neither the output nor any transcript holds the signature`, signedTurn.answer.includes(`redirected this request off this machine to ${signedAt}, where it failed: HTTP 404`) && !signedTurn.answer.includes(SIGNATURE) && holding.length === 0, JSON.stringify({ holding, answer: signedTurn.answer.slice(-400) }), SENTENCE_RULE)
   }
   const nowhere = await redirecting(model, chatPath, lost)
   fronts.push(nowhere)

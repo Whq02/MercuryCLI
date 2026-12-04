@@ -7,7 +7,8 @@ export type LocalHop = { left?: string; onLeave?: () => void }
 function stayingHere(here: Dispatcher, elsewhere: Dispatcher, hop: LocalHop): Dispatcher {
   return here.compose(dispatch => (options, handler) => {
     const origin = String(options.origin)
-    hop.left = isLoopbackUrl(origin) ? undefined : `${new URL(origin).origin}${options.path}`
+    const at = new URL(options.path, origin)
+    hop.left = isLoopbackUrl(origin) ? undefined : `${at.origin}${at.pathname}`
     if (hop.left === undefined) return dispatch(options, handler)
     hop.onLeave?.()
     return elsewhere.dispatch(options, handler)
