@@ -55,16 +55,15 @@ function ChatLine({ message, expanded }: { message: SystemCrewChatMessage; expan
 
 function SeatStartRow({ message, agent }: { message: SystemCrewChatMessage; agent: string }): React.ReactNode {
   const tokens = useMercuryTokens()
-  const { lookups: calls, crew } = useTranscriptScope()
+  const { launching, crew } = useTranscriptScope()
   const facts = crew.get(agent) ?? null
   const seat = useBoardSeat(agent)
   const now = useNowTick(facts?.running === true ? 1000 : null)
   const { columns } = useTerminalSize()
-  const launching = facts !== null && facts.toolUseId !== null && calls.toolUseByToolUseID.has(facts.toolUseId) && !calls.resolvedToolUseIDs.has(facts.toolUseId)
   const words = stripTerminalControls(message.content)
   const plate = message.captain !== true && facts !== null && facts.name === message.name ? truncateToWidth(message.name, SEAT_PLATE_COLUMNS) : crewChatPlate(message)
   const room = columns - stringWidth(`${formatClock(message.timestamp)} [${plate}] ${words}${SEAT_SIDE_JOIN}`)
-  const side = facts === null || launching ? null : fitSeatSide(seatSideOf(facts, seat, now), room)
+  const side = facts === null || launching.has(agent) ? null : fitSeatSide(seatSideOf(facts, seat, now), room)
   if (side === null) return <ChatLine message={message} expanded={false} />
   return (
     <Text color={tokens.textSecondary} wrap="truncate-end">

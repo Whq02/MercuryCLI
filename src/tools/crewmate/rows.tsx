@@ -617,7 +617,7 @@ function factsForEntry(agents: readonly CrewmateFacts[], entry: GroupedEntry): C
 }
 
 function CrewmateRows({ launched, animate }: { launched: GroupedEntry[]; animate: boolean }): React.ReactNode {
-  const { seatStarts } = useTranscriptScope().lookups
+  const { seatStarts } = useTranscriptScope()
   const entries = React.useMemo(() => launched.filter(entry => entry.agentId === undefined || !seatStarts.has(entry.agentId)), [launched, seatStarts])
   const crewRows = useSessionCrew()
   const agents = React.useMemo(() => crewRows.map(row => row.facts), [crewRows])
