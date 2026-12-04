@@ -23,6 +23,7 @@ import { MODEL_LOOKUP_LADDER } from '../../../models/facts/modelLookup.js'
 import { matchReachableModelName, modelNameHeadlessRefusal } from '../../../models/catalogue/modelNameRoad.js'
 import { resolveEngineDispatch, unrecognisedModelWordRefusal } from '../../../crew/crewmates/engineDispatch.js'
 import { describeAgentRuntimeRef } from '../../../models/roads/primaryBackend.js'
+import { choiceSignOuts, runWithModelChoice } from '../../../models/roads/providerUsage.js'
 import { getTaskOutputPath } from '../../../engine/task-framework/diskOutput.js'
 import { createCrewmateWorktree, preflightWorktreeCapability, unlockCrewmateWorktree } from '../../../platform/git/worktree/worktree.js'
 import { holdToolsUntil, releaseToolHold } from '../run/worktreeReadiness.js'
@@ -353,6 +354,8 @@ export async function crewmateToolCall(
   const runAgentParams = runCrewmateParamsOf({ agentDef, promptMessages, context, canUseTool, plan, querySource, structuredOutputSpec, effectiveSystemPromptOverride, modelForRunLoop, input, workerTools: crewmateTools, worktreeInfo, launchDirectory, startTime, earlyAgentId, rootSetAppState })
 
   const agentContext = crewmateContextOf(earlyAgentId, parentAssistantMessage)
+  const namedModel = modelWord ? plan.model : undefined
+  const underChoice = <T,>(work: () => T): T => (namedModel !== undefined ? runWithModelChoice(namedModel, choiceSignOuts(namedModel), work) : work())
 
   const launchModelNote = [plan.modelNote, memoryLoadNote].filter(Boolean).join('\n') || undefined
 
@@ -360,16 +363,16 @@ export async function crewmateToolCall(
     const lifecycle = asyncLifecycleOf({ earlyAgentId, input, rootSetAppState, agentDef, plan, context, runAgentParams, metadata, cleanupWorktreeIfNeeded, canUseTool })
 
     backgroundOwnsEnrollment = true
-    void runWithCrewmateContext(agentContext, () =>
+    void underChoice(() => runWithCrewmateContext(agentContext, () =>
       cwdOverride
         ? runWithCwdOverride(cwdOverride, lifecycle)
         : runWithOwnShellCwd(lifecycle),
-    ).finally(releaseEnrollment)
+    )).finally(releaseEnrollment)
 
     return asyncLaunchAnswerOf(options, earlyAgentId, input, plan, agentDef, launchModelNote)
   }
 
-  const result = await runWithCrewmateContext(agentContext, () => {
+  const result = await underChoice(() => runWithCrewmateContext(agentContext, () => {
     const execute = () =>
       runForegroundCrewmateExecution({
         runAgentParams,
@@ -393,7 +396,7 @@ export async function crewmateToolCall(
     return cwdOverride
       ? runWithCwdOverride(cwdOverride, execute)
       : runWithOwnShellCwd(execute)
-  })
+  }))
 
   if (result.detached !== undefined) {
     backgroundOwnsEnrollment = true

@@ -60,11 +60,12 @@ async function until(cond: () => boolean, ms: number): Promise<boolean> {
   }
 }
 
-type Hit = { authorization: string | null; model: unknown }
+type Hit = { authorization: string | null; model: unknown; said: string }
 const hits: Hit[] = []
 const standIn = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req: Request) {
-  const body = req.method === 'POST' ? await req.json().catch(() => ({})) as Record<string, unknown> : {}
-  hits.push({ authorization: req.headers.get('authorization'), model: body.model })
+  const raw = req.method === 'POST' ? await req.text() : ''
+  const body = (() => { try { return JSON.parse(raw) as Record<string, unknown> } catch { return {} } })()
+  hits.push({ authorization: req.headers.get('authorization'), model: body.model, said: raw })
   const chunk = (fields: Record<string, unknown>): string => `data: ${JSON.stringify({ id: 'chatcmpl-roads', object: 'chat.completion.chunk', created: 1, model: body.model, ...fields })}\n\n`
   const stream = chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: SETTLED }, finish_reason: null }] })
     + chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })
@@ -240,6 +241,28 @@ try {
   const continued = (await daemonControlRpc({ op: 'sessionAdmit', workspaceDir: work, resumeSessionId: left, isolation: 'shared', by: 'operator' } as never, { timeoutMs: 60_000 })) as { ok?: boolean; sessionId?: string; error?: string }
   const afterContinue = continued.ok === true ? await turn('hello', left) : { carried: 0, settled: false, reply: {} }
   check('Continue Last Session on that session runs its next turn on the variable, with no refusal', leftSettled && stopped.ok === true && leftEnded && repicked.outcome === 'saved' && continued.ok === true && afterContinue.settled && afterContinue.carried === 1 && !transcript(left).includes(KEY_ASK), `born ${leftSettled}, stopped ${stopped.ok}, its runner gone ${leftEnded}, /model ${repicked.outcome}, admitted ${continued.ok} ${continued.error ?? ''}; ${afterContinue.carried} request(s) carried the variable; refused at the key ${transcript(left).includes(KEY_ASK)}`, "the admission stamps the count it reads now where it kept the session's model because the saved default is that model (admit.ts carried), as the default's own road does")
+
+  section("§9 a crewmate, a scout and a helper each named on Amazon Ergo in a session on another family's model, after a sign-out")
+  await cli('sign out', ['auth', 'logout'], {})
+  const OPENING = 'launch the three on Amazon Ergo'
+  const CREWMATE_ASK = 'CREWMATE-ASK say the word'
+  const SCOUT_ASK = 'SCOUT-ASK say the word'
+  const HELPER_ASK = 'HELPER-ASK say the word'
+  const leadApi = await startFixtureApi([
+    { kind: 'tool_use', id: 'toolu_ergo_crewmate', name: 'Crewmate', input: { description: 'crewmate on Ergo', prompt: CREWMATE_ASK, model: GLOBAL }, whenSaid: OPENING, whenBody: '"name":"Crewmate"' },
+    { kind: 'tool_use', id: 'toolu_ergo_scout', name: 'Crewmate', input: { description: 'scout on Ergo', prompt: SCOUT_ASK, crewmate_type: 'mercury-scout', model: GLOBAL }, whenBody: 'toolu_ergo_crewmate' },
+    { kind: 'tool_use', id: 'toolu_ergo_helper', name: 'Eval', input: { language: 'js', code: `await completion(${JSON.stringify(HELPER_ASK)}, { model: ${JSON.stringify(GLOBAL)} })` }, whenBody: 'toolu_ergo_scout' },
+    { kind: 'text', text: 'NAMED-LAUNCHES-DONE', whenBody: 'toolu_ergo_helper' },
+  ], {})
+  try {
+    const named = await cli('three launches named on Amazon Ergo', ['run', '--model', 'claude-opus-4-8', '--sovereign', OPENING], { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY, ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: leadApi.url })
+    const part = (ask: string): number => carriedVariable(named.since).filter(hit => hit.said.includes(ask)).length
+    const leadSaw = leadApi.messageRequests().map(request => request.raw).join('\n')
+    const refusal = leadSaw.includes('was chosen') ? leadSaw.slice(leadSaw.indexOf('signed out after') - 40, leadSaw.indexOf('signed out after') + 200) : ''
+    check('each launch counts as Amazon Ergo chosen now and carries the variable: the crewmate, the scout, and the helper (completion in Eval)', named.code === 0 && named.said.includes('NAMED-LAUNCHES-DONE') && part(CREWMATE_ASK) > 0 && part(SCOUT_ASK) > 0 && part(HELPER_ASK) > 0 && refusal === '', `crewmate ${part(CREWMATE_ASK)}, scout ${part(SCOUT_ASK)}, helper ${part(HELPER_ASK)} request(s) carried the variable; ${refusal}; ${named.said.slice(-300)}`, 'a launch that names its model runs inside a model choice made at the launch (runWithModelChoice), and withdrawnRequestFamily reads that choice before the session\'s own')
+  } finally {
+    await leadApi.close()
+  }
 
   section('§7 a home with no Amazon Bedrock anything')
   const plainHome = join(SCRATCH, 'plain-home')
