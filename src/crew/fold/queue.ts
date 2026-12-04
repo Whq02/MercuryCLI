@@ -394,14 +394,13 @@ async function verifyLink(run: Run, facts: WorktreeFacts, whole: string, link: L
   const { record, ports } = run
   if (record.candidate !== link.commit || (record.lane === undefined && record.handover === undefined)) await stageLane(run, facts, whole, { commit: link.commit, stage: link.stage })
   step(run, 'fold-verify')
-  const started = unverifiedOf(record.request, true)
-  if (started.command !== undefined) {
-    record.verification = started
+  const started = (): void => {
+    record.verification = unverifiedOf(record.request, true)
     run.store.journal(run.lane.seq, 'fold-verify', record)
   }
   const logPath = join(foldStoreFolder(record.commonDir), 'verify', `${link.laneId}.log`)
   const asLaneLeftIt = link.seq === run.lane.seq && (link.stage === 'fast_forward' || link.stage === 'disjoint')
-  return verifyTree(facts.root, { command: record.request.verifyCmd, limitMs: record.request.verifyTimeoutMs ?? DEFAULT_VERIFY_LIMIT_MS, logPath, diagnosed: asLaneLeftIt ? record.diagnosed : undefined, signal: ports.signal })
+  return verifyTree(facts.root, { command: record.request.verifyCmd, limitMs: record.request.verifyTimeoutMs ?? DEFAULT_VERIFY_LIMIT_MS, logPath, diagnosed: asLaneLeftIt ? record.diagnosed : undefined, signal: ports.signal, onStarted: started })
 }
 
 type Sifted = { landing: number; verification: FoldVerification; culprit: { link: Link; verification: FoldVerification } | null }

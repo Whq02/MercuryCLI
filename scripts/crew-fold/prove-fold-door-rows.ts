@@ -683,6 +683,22 @@ const scenarios: Record<string, () => Promise<void>> = {
           check('stopped: a fold whose lane worktree is removed before anything of it was captured says the worktree is gone and nothing was captured, never that the work stays in it', dead.signal === 'SIGKILL' && line.includes("The lane's worktree is gone and nothing of the lane was captured.") && !line.includes('stays in its worktree') && !line.includes('mercury/lane/vanished'), `signal ${dead.signal}; ${line}`)
           rmSync(w.scratch, { recursive: true, force: true })
         })(),
+        (async () => {
+          const { verifyTree } = await import(join(TREE, 'src/crew/fold/verify.ts'))
+          const w = world('stopped-early', BASE)
+          const lane = w.lane('early')
+          put(lane, 'early.txt', 'early\n')
+          const base = git(w.root, 'rev-parse', 'working')
+          const stop = new AbortController()
+          stop.abort()
+          const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' }, { signal: stop.signal })
+          const line = foldVerdictLine(v)
+          check('stopped: a fold the session stopped before its verify command started says the command did not run, and that the stop came before it', v.status === 'set_aside' && v.reason === 'interrupted' && v.verification.exitCode === undefined && line.includes('unverified: sh verify.sh did not run') && !line.includes('did not finish') && line.includes('the session stopped the fold before') && !line.includes('while its verify command ran') && git(w.root, 'rev-parse', 'working') === base, line)
+          let started = false
+          const said = await verifyTree(lane, { command: 'sh verify.sh', limitMs: 60_000, logPath: join(w.scratch, 'early.log'), diagnosed: undefined, signal: stop.signal, onStarted: () => { started = true } }).then(() => 'it returned', (error: unknown) => String((error as Error).message))
+          check('stopped: a verify command whose session was stopped before it started is never started, and says the stop came before it', !started && said === 'the session stopped the fold before its verify command started', `started ${started}; ${said}`)
+          rmSync(w.scratch, { recursive: true, force: true })
+        })(),
       ])
     }
   },
