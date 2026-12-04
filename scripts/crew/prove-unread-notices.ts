@@ -337,6 +337,31 @@ if (ledger === null) {
   check('N5 without the count the rows paint as before', !plain.includes('unread') && plain.includes('tide-gauges'), plain.slice(0, 200))
 }
 
+section('N6 — the board: a post that names an agent is unread until the agent reads it', 'change waiting in src/crew/board/store/reading.ts, swarmWaiting in src/crew/board/seam.ts, or unreadNoticesOf in src/engine/connector/workRoster.ts')
+{
+  fresh()
+  const seam = await import('../../src/crew/board/seam.js')
+  const store = makeStore()
+  task.registerAsyncCrewmate({ agentId: 'ag-9', description: 'buoy-count', prompt: 'p', selectedAgent: FAKE_AGENT_DEF, setAppState: store.set as never, model: 'claude-fable-5-1' })
+  task.registerAsyncCrewmate({ agentId: 'ag-10', description: 'net-mend', prompt: 'p', selectedAgent: FAKE_AGENT_DEF, setAppState: store.set as never, model: 'claude-fable-5-1' })
+  seam.latchSwarmCrewmate('ag-9', 'buoy-count')
+  seam.latchSwarmCrewmate('ag-10', 'net-mend')
+  const board = seam.swarmStore()!
+  const unread = (id: string): number | undefined => projectWorkRoster(store.state.tasks as never).find(r => r.id === id)?.unreadNotices
+  check('N6 with no post, neither row carries a count', unread('ag-9') === undefined && unread('ag-10') === undefined, `${unread('ag-9')} · ${unread('ag-10')}`)
+  const fromLead = board.post(seam.swarmPrincipal('main')!, { clientOpId: 'n6-lead', kind: 'ask', text: 'count the buoys', mentions: ['buoy-count'] })
+  check("N6 the lead's post that names an agent counts one on that agent's row, and none on the other's", fromLead.ok && unread('ag-9') === 1 && unread('ag-10') === undefined, `${JSON.stringify(fromLead).slice(0, 160)} · ${unread('ag-9')} · ${unread('ag-10')}`)
+  const fromPeer = board.post(seam.swarmPrincipal('ag-10')!, { clientOpId: 'n6-peer', kind: 'ask', text: 'and the nets', mentions: ['buoy-count'] })
+  check("N6 a peer's post that names it counts too", fromPeer.ok && unread('ag-9') === 2, `${JSON.stringify(fromPeer).slice(0, 160)} · ${unread('ag-9')}`)
+  const toNobody = board.post(seam.swarmPrincipal('main')!, { clientOpId: 'n6-plain', kind: 'result', text: 'a result that names no agent' })
+  check('N6 a post that names no agent is nobody\'s unread', toNobody.ok && unread('ag-9') === 2 && unread('ag-10') === undefined, `${unread('ag-9')} · ${unread('ag-10')}`)
+  const facts9 = crew.crewmateFactsOf(projectWorkRoster(store.state.tasks as never).find(r => r.id === 'ag-9')!, 'fx-session')!
+  check('N6 the crew facts spell it as every unread notice is spelled', crew.crewUnreadLabel(facts9) === '2 unread', String(crew.crewUnreadLabel(facts9)))
+  const read = seam.swarmBoundary('ag-9', new Set())
+  board.presented(seam.swarmPrincipal('ag-9')!, read.flatMap(packet => packet.eventIds), 'n6-request', [])
+  check('N6 once the agent has read them at a tool boundary, its row carries no count', read.length === 1 && read[0]!.text.includes('count the buoys') && read[0]!.text.includes('and the nets') && unread('ag-9') === undefined, `${read.length} packet(s) · ${unread('ag-9')}`)
+  seam.swarmStore(false)?.close()
+}
 
 console.log(`\n${checks} checks, ${failures} failures`)
 console.log(failures === 0 ? '✅ unread notices: ALL PASS' : `❌ unread notices: ${failures} FAILED`)
