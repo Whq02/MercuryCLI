@@ -157,6 +157,7 @@ export interface OpenaiFault {
   retryable: boolean
   inStream?: true
   resetsAtMs?: number
+  stated?: true
   retryAfterMs?: number
   status?: number
   forensics?: StreamCutForensicsV1
@@ -364,6 +365,7 @@ export function mapOpenaiHttpFailure(
       message: `${words} — ${wireMessage}`,
       retryable,
       ...(waitMs !== undefined ? { resetsAtMs: now + waitMs, retryAfterMs: waitMs } : {}),
+      ...(planNamed ? { stated: true as const } : {}),
       status,
     }
   }
