@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { builtDist } from '../lib/builtProduct.ts'
-import { builtNativeManifest, builtNativePackDir } from '../lib/nativePackFixture.ts'
+import { builtNativeManifest, builtNativePackDir, copyBuiltBundle } from '../lib/nativePackFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { scratchHome } from '../lib/runnerHost.ts'
@@ -74,6 +74,7 @@ check('a stamp of 64 bytes is refused, and the file keeps the stamp it had', !to
 
 console.log('§3 a built bundle refuses a file beside it that carries another version\'s stamp')
 const LOADER_FIX = 'stampRefusal in src/platform/native/loader.ts'
+let linksOut = true
 let dist: string | null = null
 let noDist = ''
 try {
@@ -88,9 +89,7 @@ if (dist !== null && (shipped === null || beside === undefined)) {
   console.log(`  [SKIP] the bundle at ${dist} carries no embedder beside it (${NATIVE_PACK_PATH}/${nativePlatform()}), so no file there can carry another stamp`)
 } else if (dist !== null && shipped !== null && beside !== undefined) {
   const bundle = join(scratch, 'bundle')
-  mkdirSync(join(bundle, 'vendor'), { recursive: true })
-  for (const name of readdirSync(dist)) if (statSync(join(dist, name)).isFile()) copyFileSync(join(dist, name), join(bundle, name))
-  for (const name of readdirSync(join(dist, 'vendor'))) if (name !== 'native') symlinkSync(join(dist, 'vendor', name), join(bundle, 'vendor', name), 'junction')
+  const copy = copyBuiltBundle(dist, bundle, ['native'])
   cpSync(nativePackDirFor(dist), nativePackDirFor(bundle), { recursive: true })
   const other = shipped.stamp === '0.0.1' ? '0.0.2' : '0.0.1'
   const moved = stampNativeFile(join(nativePackDirFor(bundle), beside.file), other)
@@ -114,7 +113,9 @@ if (dist !== null && (shipped === null || beside === undefined)) {
   if (shipped.packs.voice !== undefined) check('a pack in a file that was not touched is still found beside the bundle', voice.includes('(beside the bundle)'), voice, LOADER_FIX)
   removeScratch(home.home)
   removeScratch(home.cwd)
+  linksOut = copy.unlink()
 }
 
-removeScratch(scratch)
+if (linksOut) removeScratch(scratch)
+else console.log(`  [WARN] ${scratch} holds links into the bundle that could not be taken out, so it is left for the system`)
 finish()

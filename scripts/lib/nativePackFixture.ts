@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, lstatSync, mkdirSync, readdirSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { CpuFloorProbe } from '../../src/platform/native/cpuFloor.ts'
 import { NATIVE_PACK_DIR_FLAG } from '../../src/platform/native/loader.ts'
@@ -72,6 +72,29 @@ export function nativeStandInPack(sources: Partial<Record<NativePack, string>>, 
   for (const pack of packs) held[pack] = records[pack] ?? { version: '0.0.0' }
   writeNativeManifest(into, { ...bareManifest(), files: [{ file: name, sha256: sha256OfFile(join(into, name)), packs }], packs: held })
   return into
+}
+
+export function copyBuiltBundle(dist: string, into: string, withheld: readonly string[] = []): { link(name: string): void; unlink(): boolean } {
+  mkdirSync(join(into, 'vendor'), { recursive: true })
+  for (const name of readdirSync(dist)) if (statSync(join(dist, name)).isFile()) copyFileSync(join(dist, name), join(into, name))
+  const links: string[] = []
+  const link = (name: string): void => {
+    const at = join(into, 'vendor', name)
+    symlinkSync(join(dist, 'vendor', name), at, 'junction')
+    links.push(at)
+  }
+  for (const name of readdirSync(join(dist, 'vendor'))) if (!withheld.includes(name)) link(name)
+  const unlink = (): boolean => {
+    for (const at of links) {
+      try {
+        if (process.platform === 'win32') rmdirSync(at)
+        else unlinkSync(at)
+      } catch {
+      }
+    }
+    return links.every(at => lstatSync(at, { throwIfNoEntry: false }) === undefined)
+  }
+  return { link, unlink }
 }
 
 const LOADER = join(ROOT, 'src', 'platform', 'native', 'loader.ts')
