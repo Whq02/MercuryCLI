@@ -15,6 +15,7 @@ import {
   MANUAL_FOLD_BUFFER_TOKENS,
 } from '../compaction/autoFold.js'
 import { pruneMessages } from '../compaction/pruneToolResults.js'
+import { knownFoldLine } from '../compaction/windowHold.js'
 import { getSdkBetas } from '../../boot/process-state/processState.js'
 import {
   filterInjectedInstructionFiles,
@@ -864,7 +865,7 @@ export async function analyzeContextUsage(
 
   const layoutUsedTokens = Math.max(measuredTokens, totalTokens)
   const autoFoldOn = isAutoFoldEnabled()
-  const autoFoldThreshold = autoFoldOn ? getAutoFoldThreshold(model) : undefined
+  const autoFoldThreshold = autoFoldOn ? knownFoldLine(model, totalTokens) ?? getAutoFoldThreshold(model) : undefined
   const reserveTokens = autoFoldOn
     ? Math.max(0, contextWindow - autoFoldThreshold!)
     : MANUAL_FOLD_BUFFER_TOKENS

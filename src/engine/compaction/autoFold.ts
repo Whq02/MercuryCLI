@@ -45,9 +45,10 @@ import { estimateMessageTokens } from './pruneToolResults.js'
 import { runPostFoldCleanup } from './postFoldCleanup.js'
 import { trySessionNotesFold, shouldUseSessionNotesFold } from './sessionNotesFold.js'
 import { APIUserAbortError } from '../request-parts/sdkErrors.js'
-import { calculateTokenWarningState, getAutoFoldThreshold, getAutoFoldThresholdWithFixed, getBlockingLimit, getEffectiveContextWindowSize, isAutoFoldEnabled, SUMMARY_RESERVE_MAX_WINDOW_DIVISOR, thresholdOverridden } from '../compaction-window/autoFoldWindow.js'
+import { calculateTokenWarningState, getAutoFoldThreshold, getAutoFoldThresholdWithFixed, getBlockingLimit, getEffectiveContextWindowSize, getModelFoldThreshold, isAutoFoldEnabled, SUMMARY_RESERVE_MAX_WINDOW_DIVISOR, thresholdOverridden, windowHolding } from '../compaction-window/autoFoldWindow.js'
+import { workingWindow, type WindowHolder } from './windowHold.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-export { MIN_AUTO_FOLD_WINDOW, MAX_AUTO_FOLD_WINDOW, WARNING_THRESHOLD_BUFFER_TOKENS, MANUAL_FOLD_BUFFER_TOKENS, AUTO_FOLD_BUFFER_TOKENS, autoFoldWindowIsInputLimit, resolveAutoFoldWindow, getEffectiveContextWindowSize, getTurnReserveTokens, getAutoFoldThreshold, getAutoFoldThresholdWithFixed, autoFoldDisabledReason, isAutoFoldEnabled, foldSettingsText, getBlockingLimit, calculateTokenWarningState } from '../compaction-window/autoFoldWindow.js'
+export { MIN_AUTO_FOLD_WINDOW, MAX_AUTO_FOLD_WINDOW, WARNING_THRESHOLD_BUFFER_TOKENS, MANUAL_FOLD_BUFFER_TOKENS, AUTO_FOLD_BUFFER_TOKENS, autoFoldWindowIsInputLimit, resolveAutoFoldWindow, getEffectiveContextWindowSize, getTurnReserveTokens, getAutoFoldThreshold, getAutoFoldThresholdWithFixed, autoFoldDisabledReason, isAutoFoldEnabled, foldSettingsText, getBlockingLimit, getModelBlockingLimit, getModelFoldThreshold, blockingLimitAt, windowHolding, calculateTokenWarningState } from '../compaction-window/autoFoldWindow.js'
 export type { AutoFoldWindowSource, TokenWarningLevel } from '../compaction-window/autoFoldWindow.js'
 
 
@@ -67,7 +68,7 @@ export function operatorFoldAsked(toolUseContext: Pick<ToolUseContext, 'agentId'
   return task?.type === 'local_agent' && task.foldRequested === true
 }
 
-function askingCrewmateName(toolUseContext: Pick<ToolUseContext, 'agentId' | 'getAppState'>): string {
+export function askingCrewmateName(toolUseContext: Pick<ToolUseContext, 'agentId' | 'getAppState'>): string {
   const agentId = toolUseContext.agentId
   const task = agentId === undefined ? undefined : toolUseContext.getAppState().tasks?.[agentId]
   return task?.description !== undefined && task.description !== '' ? task.description : String(agentId ?? 'the crewmate')
@@ -136,24 +137,25 @@ function seatedLocalServing(seated: string): boolean {
 
 export function foldModelFor(messages: readonly Message[], seated: string, opts: { forced: boolean }): FoldModelChoice {
   const count = Math.max(tokenCountWithEstimation(messages, seated), tokenCountWithEstimation(messages))
+  const holds = (model: string): boolean => count < windowHolding(model, count).blockingLimit
   const helper = helperFoldModel()
   if (helper !== undefined && helper !== seated) {
-    if (seatedLocalServing(seated) && count < getBlockingLimit(seated)) {
+    if (seatedLocalServing(seated) && holds(seated)) {
       logForDebugging(`compaction: the seated ${seated} is the strongest serving local model and holds the history (about ${count} tokens by Mercury's count) — it folds, not the helper ${helper}`)
       return { model: seated, source: 'seated', count }
     }
-    if (count < getBlockingLimit(helper)) return { model: helper, source: 'helper', count }
+    if (holds(helper)) return { model: helper, source: 'helper', count }
     const reason = `the helper ${helper}'s window does not hold the history (about ${count} tokens by Mercury's count) — the seated ${seated} folds it`
     logForDebugging(`compaction: ${reason}`)
-    if (!opts.forced && count < getBlockingLimit(seated)) return { model: seated, source: 'seated', count, reason }
+    if (!opts.forced && holds(seated)) return { model: seated, source: 'seated', count, reason }
   }
   const onSeat: FoldModelChoice = { model: seated, source: 'seated', count }
-  if (!opts.forced && count < getBlockingLimit(seated)) return onSeat
+  if (!opts.forced && holds(seated)) return onSeat
   const stamped = usageAnchorModel(messages)
   if (stamped === undefined || stamped === seated) return onSeat
   const route = declaredRouteOf(stamped)
   if (route === null || !usabilityForRoute(route).usable || namedOnlyFamilies().has(route)) return onSeat
-  if (count >= getBlockingLimit(stamped)) return onSeat
+  if (!holds(stamped)) return onSeat
   return { model: stamped, source: 'history', count }
 }
 
@@ -182,11 +184,12 @@ export function detectFixedPrefixOverflow(
     (lastUsage.cache_read_input_tokens ?? 0) +
     (lastUsage.cache_creation_input_tokens ?? 0)
   const estimate = estimateMessageTokens(messages)
+  const holding = windowHolding(model, totalInput - snipTokensFreed)
   const prefixTokens = Math.min(
     Math.max(0, totalInput - snipTokensFreed - estimate),
-    getEffectiveContextWindowSize(model),
+    holding.effective,
   )
-  const thresholdTokens = getAutoFoldThresholdWithFixed(model, fixedTokens)
+  const thresholdTokens = holding.own ? getModelFoldThreshold(model, fixedTokens) : getAutoFoldThresholdWithFixed(model, fixedTokens)
   if (prefixTokens <= thresholdTokens) return null
 
   let documentBlockCount = 0
@@ -213,6 +216,7 @@ export async function shouldAutoFold(
   querySource?: string,
   snipTokensFreed: number = 0,
   onMeasured?: (rawTokenCount: number) => void,
+  holder?: WindowHolder,
 ): Promise<boolean> {
   if (querySource === 'session_memory' || querySource === 'compact') return false
   if (!isAutoFoldEnabled()) return false
@@ -223,14 +227,15 @@ export async function shouldAutoFold(
     logForDebugging(`autoCompact: the window of ${model} is not known yet — no decision against the default`)
     return false
   }
-  const threshold = getAutoFoldThreshold(model)
+  const due = holder === undefined ? undefined : workingWindow(holder, model, tokenCount).foldLine
+  const threshold = due ?? getAutoFoldThreshold(model)
   const effective = getEffectiveContextWindowSize(model)
   logForDebugging(
     `autoCompact: tokens=${tokenCount} threshold=${threshold} effectiveWindow=${effective}${
       snipTokensFreed !== 0 ? ` snipAdjustment=${snipTokensFreed}` : ''
     }`,
   )
-  const { level } = calculateTokenWarningState(tokenCount, model)
+  const { level } = calculateTokenWarningState(tokenCount, model, undefined, due)
   return level === 'compact' || level === 'blocked'
 }
 
@@ -272,9 +277,10 @@ function tryAdvanceTrigger(
   effectiveTokens: number,
   model: string,
   turnCounter: number | undefined,
+  foldLine: number,
 ): boolean {
   try {
-    const { pctLeft } = calculateTokenWarningState(effectiveTokens, model)
+    const { pctLeft } = calculateTokenWarningState(effectiveTokens, model, undefined, foldLine)
     const pctUsed = pctLeft !== undefined ? percentUsedFromPercentLeft(pctLeft) : undefined
     const currentAdvance = advanceState.get(owner)
     const decision = decideFold({
@@ -523,6 +529,7 @@ export async function autoFoldIfNeeded(
       raw => {
         measuredRawTokenCount = raw
       },
+      toolUseContext,
     )
     if (shouldFold && messages.length === 0) {
       return notFolded({ measuredRawTokenCount })
@@ -533,8 +540,8 @@ export async function autoFoldIfNeeded(
         (await estimateFixedRequestTokens(toolUseContext, cacheSafeParams))
       const effectiveUsage =
         (measuredRawTokenCount ?? tokenCountWithEstimation(messagesForMeasure, model)) - snipTokensFreed
-      const blockingLimit = getBlockingLimit(model)
-      const oneTurnReserve = Math.ceil(blockingLimit / SUMMARY_RESERVE_MAX_WINDOW_DIVISOR)
+      const blockingLimit = windowHolding(model, effectiveUsage).blockingLimit
+      const oneTurnReserve = Math.ceil(getBlockingLimit(model) / SUMMARY_RESERVE_MAX_WINDOW_DIVISOR)
       const fixedThreshold = getAutoFoldThresholdWithFixed(model, fixedTokens)
       if (fixedTokens + oneTurnReserve > blockingLimit) {
         heldByFixedMaterial = true
@@ -565,7 +572,7 @@ export async function autoFoldIfNeeded(
   ) {
     const effectiveTokens =
       (measuredRawTokenCount ?? tokenCountWithEstimation(messagesForMeasure, model)) - snipTokensFreed
-    shouldFold = tryAdvanceTrigger(owner, effectiveTokens, model, tracking?.turnCounter)
+    shouldFold = tryAdvanceTrigger(owner, effectiveTokens, model, tracking?.turnCounter, workingWindow(toolUseContext, model, effectiveTokens).foldLine)
   }
 
   const queuedFold =

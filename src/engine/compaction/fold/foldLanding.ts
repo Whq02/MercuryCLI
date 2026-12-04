@@ -24,13 +24,14 @@ interface LandingNeeds {
   before: number
   landing: number | undefined
   ceiling: number | undefined
+  wall: number | undefined
   foldTarget: number | undefined
   splitRounds: number
   selectTail: TailSelector
   landingCount: (rows: Message[]) => number
 }
 
-export function landFold(partial: FoldResult, messagesToKeep: Message[] | undefined, recentRounds: FoldMetadata['recentRounds'], { messages, boundary, ledger, prose, capsule, memoryText, suppressFollowUpQuestions, newestMessageFollows, before, landing, ceiling, foldTarget, splitRounds, selectTail, landingCount }: LandingNeeds): { partial: FoldResult; messagesToKeep: Message[] | undefined; truePostFoldTokenCount: number; folded: Map<string, string> } {
+export function landFold(partial: FoldResult, messagesToKeep: Message[] | undefined, recentRounds: FoldMetadata['recentRounds'], { messages, boundary, ledger, prose, capsule, memoryText, suppressFollowUpQuestions, newestMessageFollows, before, landing, ceiling, wall, foldTarget, splitRounds, selectTail, landingCount }: LandingNeeds): { partial: FoldResult; messagesToKeep: Message[] | undefined; truePostFoldTokenCount: number; folded: Map<string, string> } {
   let truePostFoldTokenCount = landingCount(buildPostFoldMessages(partial))
   const room = landing ?? ceiling
   if (room !== undefined && truePostFoldTokenCount >= room) {
@@ -111,6 +112,9 @@ export function landFold(partial: FoldResult, messagesToKeep: Message[] | undefi
     recentRounds = { ...recentRounds, reason: 'no-room' }
     boundary.compactMetadata.recentRounds = recentRounds
   }
-  if (ceiling !== undefined && truePostFoldTokenCount >= ceiling) throw new Error(postFoldOverThresholdMessage(truePostFoldTokenCount, ceiling))
+  if (ceiling !== undefined && truePostFoldTokenCount >= ceiling) {
+    if (wall === undefined || truePostFoldTokenCount >= before) throw new Error(postFoldOverThresholdMessage(truePostFoldTokenCount, ceiling))
+    if (truePostFoldTokenCount >= wall) throw new Error(postFoldOverThresholdMessage(truePostFoldTokenCount, wall))
+  }
   return { partial, messagesToKeep, truePostFoldTokenCount, folded }
 }

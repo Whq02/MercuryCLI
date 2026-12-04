@@ -17,7 +17,7 @@ import { NO_USAGE_READ_WORDS, usageAgeTail, usageAgeWords } from '../../models/r
 import { formatLaneSpend } from '../../models/usage/sessionCost.js'
 import { crewmatesOf, crewUsageLine } from '../../engine/connector/crewFacts.js'
 import type { WorkRosterV1 } from '../../engine/connector/types.js'
-import { contextPercentLabel, contextWindowLabel } from '../../engine/context-window/contextFill.js'
+import { contextPercentLabel, contextWindowLabel, foldLineOfView } from '../../engine/context-window/contextFill.js'
 import type { LiveContextUsage } from './contextUsageLive.js'
 import type { ComposedCertChip } from '../../platform/health/healthCertCore.js'
 import type { Snapshot } from '../cockpit/types.js'
@@ -201,7 +201,7 @@ export function buildVitalsModel(input: VitalsInput): VitalsModel {
   const ctx = input.ctx
   if (ctx.window > 0) {
     const ctxPct = ctx.usedPct != null ? Math.round(ctx.usedPct) : null
-    const level = ctx.usedTokens === null ? null : calculateTokenWarningState(ctx.usedTokens, input.sessionModel).level
+    const level = ctx.usedTokens === null ? null : calculateTokenWarningState(ctx.usedTokens, input.sessionModel, undefined, foldLineOfView(ctx)).level
     const ctxColor = level === null ? tok.textMuted : level === 'ok' ? TEAL : level === 'warn' ? AMBER : CRIMSON
     const turns = input.ctxTurns
     const ctxReason = localWindowReasonTag(input.sessionModel, ctx.window)

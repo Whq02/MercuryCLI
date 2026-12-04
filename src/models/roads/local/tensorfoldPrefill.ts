@@ -162,7 +162,9 @@ function hook(): void {
 function foldPending(messages: readonly Message[], model: string): boolean {
   try {
     const { calculateTokenWarningState } = require('../../../engine/compaction/autoFold.js') as typeof import('../../../engine/compaction/autoFold.js')
-    const level = calculateTokenWarningState(tokenCountWithEstimation(messages, model), model).level
+    const { knownFoldLine } = require('../../../engine/compaction/windowHold.js') as typeof import('../../../engine/compaction/windowHold.js')
+    const tokens = tokenCountWithEstimation(messages, model)
+    const level = calculateTokenWarningState(tokens, model, undefined, knownFoldLine(model, tokens)).level
     return level === 'compact' || level === 'blocked'
   } catch (error) {
     passedOver(error)

@@ -725,6 +725,7 @@ src/engine/compaction/pruneProtections.ts	SKILL_PATH_MARKS	process	module	Load-t
 src/engine/compaction/sessionNotesFold.ts	DEFAULT_SESSION_NOTES_FOLD_CONFIG	process	module	Load-time table with no local writer
 src/engine/compaction/sessionNotesFold.ts	config	process	module	never-mutated module default config object (declared let with zero writes)
 src/engine/compaction/summariserPrompt.ts	SUMMARY_SECTION_TITLES	process	module	Load-time list with no local writer
+src/engine/compaction/windowHold.ts	holds	owner	store	agent/session level; OwnerScopedStore chosen-window-hold (registered); cap 64, an owner that is held or told is kept past the cap, ends on disposeOwner/shutdown
 src/engine/connector/daemon/facts.ts	BOTH_SWITCHES_ON	process	module	Derived collection initialized at load
 src/engine/connector/daemon/sends.ts	UUID_SHAPE	process	module	Derived collection initialized at load
 src/engine/connector/daemon/shared.ts	REFUSED_EMPTY	process	module	Derived collection initialized at load

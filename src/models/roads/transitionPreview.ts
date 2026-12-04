@@ -17,7 +17,8 @@ import {
 import { isUnsignedThinkingBlock } from '../../engine/messages/messages.js'
 import { getMessagesAfterFoldBoundary } from '../../engine/message-shapes/systemMessages.js'
 import { contextFill, usageAnchorModel } from '../../engine/context-window/contextTokenCount.js'
-import { autoFoldWindowIsInputLimit, getBlockingLimit, resolveAutoFoldWindow } from '../../engine/compaction/autoFold.js'
+import { autoFoldWindowIsInputLimit, blockingLimitAt, getModelBlockingLimit, resolveAutoFoldWindow } from '../../engine/compaction/autoFold.js'
+import { knownFoldLine } from '../../engine/compaction/windowHold.js'
 import { declaredRouteOf } from './routeLaw.js'
 
 import { toBridgeMessages } from './openai/openaiCallModel.js'
@@ -63,7 +64,8 @@ export function transitionWindowFact(
   const usageWins = anchored.source === 'usage' && anchored.tokens >= fenced.tokens
   const count = Math.max(fenced.tokens, anchored.tokens)
   const countModel = usageWins ? usageAnchorModel(live) : undefined
-  const limit = getBlockingLimit(target)
+  const foldLine = knownFoldLine(target, count)
+  const limit = foldLine === null ? getModelBlockingLimit(target) : blockingLimitAt(target, foldLine)
   const window = resolveAutoFoldWindow(target).window
   return {
     count,
