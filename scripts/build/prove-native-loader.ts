@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { builtNativeManifest, builtNativePackDir, cpuFloorInChild, loadPacksInChild, NATIVE_PACK_DIR_FLAG, nativePackOfOneFile, nativePackWith, nativePackWithout, nativeStandInPack } from '../lib/nativePackFixture.ts'
+import { builtNativeManifest, builtNativePackDir, cpuFloorInChild, loadPacksInChild, NATIVE_PACK_DIR_FLAG, nativePackNotExpected, nativePackOfOneFile, nativePackWith, nativePackWithout, nativeStandInPack } from '../lib/nativePackFixture.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { cpuFloorRoadWords, seedCpuFloorProbeForTest } from '../../src/platform/native/cpuFloor.ts'
 import { loadNativePack, nativeCpuFloor, nativeExportsEverywhere, nativePackAbsentPrefix, resolveNativePack } from '../../src/platform/native/loader.ts'
@@ -44,8 +44,9 @@ const ONE_CALL: { [P in NativePack]: (addon: NonNullable<Extract<ReturnType<type
 
 console.log('§1 one loader opens the native library, and each pack answers one call')
 const manifest = builtNativeManifest()
-if (manifest === null && spawnSync('cargo', ['--version'], { encoding: 'utf8' }).status !== 0) {
-  console.log(`  [SKIP] no native pack stands at ${builtNativePackDir()} and this host has no cargo to build one: the loader is proved on built files, so this host proves nothing here; install a Rust toolchain (https://rustup.rs), then ${NATIVE_BUILD_COMMAND}`)
+const excused = manifest === null ? nativePackNotExpected(spawnSync('cargo', ['--version'], { encoding: 'utf8' }).status === 0) : null
+if (excused !== null) {
+  console.log(`  [SKIP] no native pack stands at ${builtNativePackDir()} and ${excused.because}: the loader is proved on built files, so this host proves nothing here; ${excused.then}`)
   process.exit(0)
 }
 check(`a native pack stands at vendor/native/${PLATFORM}`, manifest !== null, `${builtNativePackDir()} holds no readable manifest`, BUILD_FIX)
