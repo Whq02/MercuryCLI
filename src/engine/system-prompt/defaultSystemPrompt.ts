@@ -39,6 +39,7 @@ import {
   systemPromptSection,
 } from './systemPromptSections.js'
 import { BASH_TOOL_NAME } from '../../tools/kit/names/bash.js'
+import { CREW_BOARD_TOOL_NAME } from '../../tools/kit/names/crewBoard.js'
 import { beginLoginFiles, shellLineWords } from '../../platform/shell/shellRecord.js'
 import { RECORD_CONVENTION_TOOL_NAME } from '../../tools/record-convention/prompt.js'
 import { RETAIN_TOOL_NAME } from '../../tools/kit/names/memory.js'
@@ -211,7 +212,6 @@ export async function enhanceSystemPromptWithEnvDetails(
   enabledToolNames?: readonly string[] | ReadonlySet<string>,
   agentId?: string,
 ): Promise<string[]> {
-  void enabledToolNames
   const filtered = existing.filter(block => block !== '')
   if (localPromptProfileApplies(model)) {
     await ensureLocalRecord(model)
@@ -224,7 +224,7 @@ export async function enhanceSystemPromptWithEnvDetails(
     const envBlock = await buildEnvBlock(model, agentId, false)
     return [...rewritten, notesBlock, envBlock, scratchpadLineFor(agentId)]
   }
-  const short = promptTierOf(model) === 'short'
+  const short = promptTierOf(model) === 'short' && (enabledToolNames === undefined || new Set(enabledToolNames).has(CREW_BOARD_TOOL_NAME))
   const notes: string[] = [
     ...(short ? [] : [BATCHING_INSTRUCTION]),
     `In a crewmate thread the ${BASH_TOOL_NAME} tool's working directory does not survive between calls: pass absolute paths.`,

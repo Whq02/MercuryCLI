@@ -71,13 +71,13 @@ async function withEnv<T>(env: Record<string, string | undefined>, run: () => Pr
   }
 }
 
-async function composeSeat(model: string, seat: 'crew' | 'scout' | 'custom', env: Record<string, string | undefined> = {}): Promise<string[]> {
+async function composeSeat(model: string, seat: 'crew' | 'scout' | 'custom', env: Record<string, string | undefined> = {}, names?: readonly string[]): Promise<string[]> {
   return withEnv(env, async () => {
     clearSystemPromptSections()
     const agent = seat === 'scout' ? scoutModule.MERCURY_SCOUT_AGENT : seat === 'crew' ? MERCURY_CREW_AGENT : CUSTOM
     const own = seat === 'scout' ? SCOUT_OWN : seat === 'crew' ? '' : CUSTOM_OWN
     try {
-      return await prompts.enhanceSystemPromptWithEnvDetails([...buildCrewmateMercurySections({ agentDefinition: agent }), own], model, undefined, AGENT_ID)
+      return await prompts.enhanceSystemPromptWithEnvDetails([...buildCrewmateMercurySections({ agentDefinition: agent }), own], model, names, AGENT_ID)
     } finally {
       clearSystemPromptSections()
     }
@@ -104,6 +104,17 @@ try {
       check(`${seat}: every other block is the stock composition's, in order${seat === 'custom' ? ', the custom crewmate\'s own words whole' : ''}`, j(lawFree(short).slice(head.length)) === j(lawFree(stock)) && (seat !== 'custom' || short.includes(CUSTOM_OWN)), `${lawFree(short).length - head.length} against ${lawFree(stock).length} blocks`, SEAT_FIX)
       const kept = noteLines(stock).filter(line => KEPT_NOTES.some(re => re.test(line)))
       check(`${seat}: the Notes keep the working-directory line and the fold line alone`, j(noteLines(short)) === j(kept) && kept.length >= 1, j(noteLines(short)), NOTES_FIX)
+    }
+  }
+
+  section('§1b a seat whose roster holds no CrewBoard keeps today\'s text, since the short texts tell it to use the board')
+  {
+    const roster = ['Read', 'Grep', 'Bash']
+    for (const seat of ['crew', 'scout'] as const) {
+      const without = await composeSeat('claude-opus-5-5', seat, {}, roster)
+      check(`${seat} on Opus 5.5 with no CrewBoard: byte for byte the stock seat (Fable 5.1, same cutoff, same roster)`, j(without) === j(await composeSeat('claude-fable-5-1', seat, {}, roster)), j(without[0]?.slice(0, 60)), 'the short seat texts in src/engine/system-prompt/defaultSystemPrompt.ts apply only where enabledToolNames holds CrewBoard')
+      const withBoard = await composeSeat('claude-opus-5-5', seat, {}, [...roster, 'CrewBoard'])
+      check(`${seat} on Opus 5.5 with CrewBoard in its roster: the short text`, withBoard[0] === (seat === 'scout' ? SHORT_SCOUT : SHORT_CREWMATE), j(withBoard[0]?.slice(0, 60)), SEAT_FIX)
     }
   }
 
