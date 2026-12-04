@@ -94,7 +94,7 @@ export const inputSchema = lazySchema(() =>
         .boolean()
         .optional()
         .describe(
-          'Appoint this named seat as its team captain. Requires name, team, swarm enrollment and the lead; a team of five or more needs one before its fifth seat.',
+          'Appoint this named seat as its team captain. Requires name, team and the lead; a team of five or more needs one before its fifth seat.',
         ),
       isolation: z
         .literal('worktree')

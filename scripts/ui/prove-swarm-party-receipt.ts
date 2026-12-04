@@ -89,7 +89,7 @@ section('the board event makes one durable row, not the tool result')
     party.blockOpen()
     record(toolUse('CrewBoard', 'call'))
     party.landed()
-    const boardTool = tool({ buildTool, principal: () => principal, paused: () => false, sessionOn: () => true }, () => board)
+    const boardTool = tool({ buildTool, principal: () => principal, paused: () => false }, () => board)
     const input = { op: 'post', clientOpId: 'lead-note', kind: 'result', text: '@alpha Read the fence first.' }
     const result = await boardTool.call(input, {} as never, undefined as never, {} as never, undefined as never)
     party.check()

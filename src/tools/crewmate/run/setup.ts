@@ -70,16 +70,13 @@ export function crewmatePostureOf({ toolUseContext, agentDefinition, isAsync, ca
 }
 
 type ToolsNeeds = Pick<RunCrewmateParams, 'availableTools' | 'structuredOutputSpec' | 'worktreePath'> & {
-  swarm: boolean
   mcp: { tools: Tool[] }
   reviewReceipt: string | undefined
   readOnlyScout: boolean
 }
 
-export function crewmateToolsOf({ availableTools, swarm, mcp, structuredOutputSpec, reviewReceipt, worktreePath, readOnlyScout }: ToolsNeeds): Tools {
-  let tools: Tools = availableTools
-    .filter(tool => tool.name !== COMPUTER_TOOL_NAME && (swarm || tool.name !== 'CrewBoard'))
-    .map(tool => tool.name === 'CrewBoard' ? { ...tool, alwaysLoad: true } : tool)
+export function crewmateToolsOf({ availableTools, mcp, structuredOutputSpec, reviewReceipt, worktreePath, readOnlyScout }: ToolsNeeds): Tools {
+  let tools: Tools = availableTools.filter(tool => tool.name !== COMPUTER_TOOL_NAME)
   if (mcp.tools.length > 0) {
     const merged = [...tools]
     for (const mcpTool of mcp.tools) {
@@ -196,7 +193,6 @@ export function childContextOf({
 
 type RecordNeeds = Pick<RunCrewmateParams, 'model' | 'effortOverride' | 'agentDefinition' | 'worktreePath' | 'cwd' | 'description' | 'name' | 'launchedAt' | 'lane' | 'structuredOutputSpec'> & {
   latestRecord: Parameters<typeof recordAtRunStart>[0]
-  swarm: boolean
   swarmWords: ReturnType<typeof swarmBrief>
   thinkingOverride: { thinkingConfig: ThinkingConfig }
   instructionCapture: { profile: InstructionProfile; digest?: string | null } | null | undefined
@@ -204,11 +200,10 @@ type RecordNeeds = Pick<RunCrewmateParams, 'model' | 'effortOverride' | 'agentDe
   resolvedEffort: ReturnType<typeof resolveCrewmateEffort>
 }
 
-export function runStartRecordOf({ latestRecord, model, effortOverride, agentDefinition, swarm, worktreePath, cwd, description, name, launchedAt, lane, swarmWords, thinkingOverride, structuredOutputSpec, instructionCapture, resolvedAgentModel, resolvedEffort }: RecordNeeds) {
+export function runStartRecordOf({ latestRecord, model, effortOverride, agentDefinition, worktreePath, cwd, description, name, launchedAt, lane, swarmWords, thinkingOverride, structuredOutputSpec, instructionCapture, resolvedAgentModel, resolvedEffort }: RecordNeeds) {
   return recordAtRunStart(latestRecord, { model, effortOverride }, {
     fresh: {
       agentType: agentDefinition.agentType,
-      swarm,
       ...(worktreePath ? { worktreePath } : {}),
       ...(cwd ? { cwd } : {}),
       ...(description ? { description } : {}),
