@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { Box, Text, wrapText } from '../../themedRenderer.js'
+import { stringWidth } from '../../renderer/stringWidth.js'
 import { saveOptionValues, type OptionValue } from '../../../integrations/extensions/options.js'
 import type { useMercuryTokens } from '../../widgets/useMercuryTokens.js'
 import { bytesWord } from '../ExtensionView.js'
@@ -15,10 +16,11 @@ type SlotArgs = Pick<ReturnType<typeof boardActions>, 'refresh'> &
     setNote: React.Dispatch<React.SetStateAction<string | null>>
     note: string | null
     cols: number
+    spareRows: number
     tokens: ReturnType<typeof useMercuryTokens>
   }
 
-export function slotParts({ slot, setSlot, setFilterText, setNote, note, cols, tokens, runAdd, doUninstallNow, doRemoveSource, runFetchProposal, refresh }: SlotArgs) {
+export function slotParts({ slot, setSlot, setFilterText, setNote, note, cols, spareRows, tokens, runAdd, doUninstallNow, doRemoveSource, runFetchProposal, refresh }: SlotArgs) {
   const onSlotInput = (input: string, key: Record<string, boolean>): void => {
     if (slot === null || key['ctrl'] || key['meta'] || key['super']) return
     const typed = input && !key['tab'] && !key['return'] ? input : ''
@@ -211,16 +213,17 @@ export function slotParts({ slot, setSlot, setFilterText, setNote, note, cols, t
       let current = ''
       for (const piece of note.split(' — ')) {
         const candidate = current === '' ? piece : `${current} — ${piece}`
-        if (candidate.length <= budget || current === '') current = candidate
+        if (stringWidth(candidate) <= budget || current === '') current = candidate
         else {
           noteRows.push(current)
           current = piece
         }
       }
       noteRows.push(current)
-      const shown = noteRows.flatMap(row => (row.length <= budget ? [row] : wrapText(row, budget, 'wrap').split('\n'))).slice(0, 3)
+      const wrapped = noteRows.flatMap(row => (stringWidth(row) <= budget ? [row] : wrapText(row, budget, 'wrap').split('\n')))
+      const shown = wrapped.length > 3 ? [...wrapped.slice(0, 2), wrapText(`${wrapped[2]!}…`, budget, 'truncate-end')] : wrapped
       return {
-        rows: Math.max(0, shown.length - 2),
+        rows: Math.max(0, shown.length - spareRows),
         node: (
           <Box flexDirection="column">
             {shown.map((line, i) => (
