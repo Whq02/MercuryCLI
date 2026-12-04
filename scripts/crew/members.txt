@@ -56,6 +56,7 @@ prove-run-holds-crewmate-notice.ts
 prove-run-wake-closing-roads.ts
 prove-run-wake-dispatch-bounds.ts
 prove-run-wakes-parked.ts
+prove-seat-rows.ts
 prove-sidechain-progress.ts
 prove-sidechain-settlement.ts
 prove-stalled-request-retry.ts

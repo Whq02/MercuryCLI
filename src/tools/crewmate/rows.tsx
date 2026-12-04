@@ -601,6 +601,7 @@ function parseGroupInput(entry: GroupedToolUse): CrewmateUiInput {
 
 type GroupedEntry = {
   toolUseID?: string
+  agentId?: string
   input: CrewmateUiInput
   tokens: number
   lastTool: string | null
@@ -754,7 +755,7 @@ function summarizeLastTool(
 
 export function renderGroupedCrewmateToolUse(
   toolUses: GroupedToolUse[],
-  options: { shouldAnimate: boolean; tools: Tools },
+  options: { shouldAnimate: boolean; tools: Tools; seatStarts?: ReadonlySet<string> },
 ): React.ReactNode {
   const analyzed = toolUses.map(raw => {
     const input = parseGroupInput(raw)
@@ -774,8 +775,10 @@ export function renderGroupedCrewmateToolUse(
             : {}),
         }
       : undefined
+    const agentId = isRecord(rawOutput) && typeof rawOutput.agentId === 'string' ? rawOutput.agentId : undefined
     const entry: GroupedEntry = {
       toolUseID: groupToolUseId(raw),
+      ...(agentId !== undefined ? { agentId } : {}),
       input,
       tokens: latestTokenTotal(progress),
       lastTool: summarizeLastTool(allMsgs, options.tools),
@@ -827,7 +830,7 @@ export function renderGroupedCrewmateToolUse(
         )}
       </Box>
       <CrewmateRows
-        entries={entries}
+        entries={entries.filter(entry => entry.agentId === undefined || options.seatStarts?.has(entry.agentId) !== true)}
         animate={options.shouldAnimate && !allResolved}
       />
     </Box>

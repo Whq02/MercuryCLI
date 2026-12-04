@@ -71,6 +71,7 @@ export function GroupedToolUseContent({
     tools,
     shouldAnimate,
     message,
+    seatStarts: lookups.seatStarts,
   })
   if (content === null || content === undefined) {
     return null
