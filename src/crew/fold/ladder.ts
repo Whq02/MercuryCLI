@@ -1,9 +1,9 @@
 import type { FoldPorts, FoldStage } from './contracts.js'
-import { changesBetween, commitTree, mergeBaseOf, mergeTrees, treeWith, treeWithResolutions, versionsBetween, type Conflict, type TreeChange } from './git.js'
+import { changesBetween, commitTree, mergeBaseOf, mergeTrees, treeWith, treeWithResolutions, versionsBetween, type Conflict, type TreeChange, type Unmergeable } from './git.js'
 
 export type Stood = { target: string[]; lane: string[] }
 type Candidate = { commit: string; stage: FoldStage; baseSha: string; stood: Stood }
-export type Blocked = { blocked: Conflict[]; baseSha: string | null; stood: Stood; contributes: TreeChange[] }
+export type Blocked = { blocked: Conflict[]; baseSha: string | null; stood: Stood; contributes: TreeChange[]; unmergeable?: Unmergeable }
 type NothingToLand = { nothing: true; baseSha: string }
 
 type Rungs = { repository: string; commonDir: string; laneId: string; name?: string | undefined; target: string; targetHead: string; laneTip: string }
@@ -67,6 +67,7 @@ export async function climb(rungs: Rungs, ports: FoldPorts): Promise<Candidate |
   const { ours, theirs, stood, contributes } = await sidesOf(rungs, baseSha)
   const merged = await mergeTrees(rungs.repository, rungs.commonDir, baseSha, ours, theirs)
   const message = foldSubject(rungs.laneId, rungs.name, rungs.target)
+  if ('unmergeable' in merged) return { blocked: [], baseSha, stood, contributes, unmergeable: merged.unmergeable }
   if ('conflicts' in merged) {
     const settled = await structurally(rungs, merged.conflicts, merged.tree, ports.structuralMerge)
     if (settled === null) return { blocked: merged.conflicts, baseSha, stood, contributes }
