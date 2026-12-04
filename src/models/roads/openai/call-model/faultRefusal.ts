@@ -17,7 +17,7 @@ export async function refuseUsageLimit(turn: OpenaiTurn, fault: AttemptFault): P
   const { auth } = turn
   const { outcome } = fault
   noteOpenaiSourceIdentity(auth.account.kind, openaiSourceIdentity(auth.account.kind))
-  recordOpenaiUsageLimit(outcome.fault.resetsAtMs, auth.account.kind)
+  recordOpenaiUsageLimit(outcome.fault.resetsAtMs, auth.account.kind, Date.now, outcome.fault.stated === true)
   const slotAppendix = ((): string => {
     try {
       const { slotWallAppendix } =
