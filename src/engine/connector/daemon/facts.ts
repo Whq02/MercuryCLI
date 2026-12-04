@@ -29,6 +29,7 @@ export class FactsPart {
   private readonly modelListeners: Listeners = new Set()
   private readonly permissionListeners: Listeners = new Set()
   private readonly pendingSwarmBoard: BoardViewSnapshot = Object.freeze({ on: true, events: [], snapshot: 0, omitted: 0, peerTurns: 0 })
+  private swarmRowOff: { of: BoardViewSnapshot; view: BoardViewSnapshot } | null = null
 
   constructor(private readonly needs: FactsNeeds) {
     this.facts = readSessionFacts(needs.sessionId())
@@ -195,8 +196,11 @@ export class FactsPart {
     return this.facts?.swarm ?? null
   }
 
-  pendingSwarm(): BoardViewSnapshot {
-    return this.pendingSwarmBoard
+  swarmBoardUnder(rowOn: boolean): BoardViewSnapshot | null {
+    const board = this.facts !== null ? this.swarmBoard() : rowOn ? this.pendingSwarmBoard : null
+    if (board === null || rowOn || !board.on) return board
+    if (this.swarmRowOff?.of !== board) this.swarmRowOff = { of: board, view: Object.freeze({ ...board, on: false }) }
+    return this.swarmRowOff.view
   }
 
   subscribePermissionMode(listener: () => void): () => void {
