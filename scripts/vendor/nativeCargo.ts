@@ -27,13 +27,13 @@ export function nativeToolVersion(cmd: string): string | null {
   return res.stdout.trim().split('\n')[0] ?? ''
 }
 
-export function nativeFacadeArtifact(platform: string = process.platform): string {
+function nativeFacadeArtifact(platform: string = process.platform): string {
   if (platform === 'win32') return `${NATIVE_FACADE_CRATE}.dll`
   if (platform === 'darwin') return `lib${NATIVE_FACADE_CRATE}.dylib`
   return `lib${NATIVE_FACADE_CRATE}.so`
 }
 
-export function kernelFloorEnv(arch: string): Record<string, string> {
+function kernelFloorEnv(arch: string): Record<string, string> {
   const base: Record<string, string> = { GGML_NATIVE: 'OFF', GGML_OPENMP: 'OFF' }
   if (arch === 'x64') {
     return { ...base, GGML_AVX: 'ON', GGML_AVX2: 'ON', GGML_FMA: 'ON', GGML_F16C: 'ON', GGML_AVX512: 'OFF', GGML_AVX_VNNI: 'OFF', GGML_AMX_TILE: 'OFF' }
@@ -93,7 +93,7 @@ export function transcriberBuildEnv(platform: string, arch: string): Record<stri
   return { ...transcriberPlanEnv(platform, arch), ...(libclang === null ? { WHISPER_DONT_GENERATE_BINDINGS: '1' } : { LIBCLANG_PATH: libclang }) }
 }
 
-export function pathNeutralEnv(): Record<string, string> {
+function pathNeutralEnv(): Record<string, string> {
   const sysroot = runInNativeWorkspace('rustc', ['--print', 'sysroot'], { capture: true }).stdout.trim()
   const cargoHome = process.env.CARGO_HOME ?? join(homedir(), '.cargo')
   const remaps = [
