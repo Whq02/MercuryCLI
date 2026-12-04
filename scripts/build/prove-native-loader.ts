@@ -74,7 +74,7 @@ for (const pack of NATIVE_PACKS) {
 }
 process.env[NATIVE_PACK_DIR_FLAG] = join(ROOT, 'no-such-native-pack')
 const elsewhere = loadNativePack('tty')
-check('under another pin the same ask is answered anew, and that answer is kept for that pin', elsewhere.state === 'unavailable' && elsewhere.note.startsWith(`${NATIVE_PACK_DIR_FLAG} is unusable (`) && loadNativePack('tty') === elsewhere, noteOf(elsewhere), 'loadNativePack in src/platform/native/loader.ts')
+check('under a pin that holds no pack the same ask is refused, naming the pin', elsewhere.state === 'unavailable' && elsewhere.note.startsWith(`${NATIVE_PACK_DIR_FLAG} is unusable (`), noteOf(elsewhere), 'loadNativePack in src/platform/native/loader.ts')
 delete process.env[NATIVE_PACK_DIR_FLAG]
 const mainLoad = loadNativePack('tty')
 check('with the pin gone the first record answers again', mainLoad.state === 'ok' && mainLoad.file === files.get('tty') && loadNativePack('tty') === mainLoad, noteOf(mainLoad), 'loadNativePack in src/platform/native/loader.ts')
@@ -163,6 +163,21 @@ check(
 )
 const short = loadPacksInChild(nativeStandInPack({ desktop: standInSource(everywhere.slice(1)) }, join(scratch, 'stand-in-short')), ['desktop']).desktop
 check('a stand-in that lacks one of them is refused, naming the function', short?.state === 'unavailable' && short.note.includes(`exports no ${everywhere[0]}()`), JSON.stringify(short), 'exportRefusal in src/platform/native/loader.ts')
+
+const late = join(scratch, 'late')
+mkdirSync(late)
+process.env[NATIVE_PACK_DIR_FLAG] = late
+const absent = loadNativePack('desktop')
+nativeStandInPack({ desktop: standInSource(everywhere) }, late)
+const arrived = loadNativePack('desktop')
+const again = loadNativePack('desktop')
+delete process.env[NATIVE_PACK_DIR_FLAG]
+check(
+  'a pack that arrives where none stood is loaded at the next ask in the same process, and kept from then on',
+  absent.state === 'unavailable' && arrived.state === 'ok' && arrived.dir === late && again === arrived,
+  `before: ${noteOf(absent)} · after: ${noteOf(arrived)}`,
+  'loadNativePack in src/platform/native/loader.ts keeps an answer only once a file was opened',
+)
 
 console.log('§4 a second open in one process')
 if (mainFile !== undefined) {

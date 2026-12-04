@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { mercuryLspEnabled } from '../../../../integrations/lsp/mercuryLsp.js'
-import { mercuryLspServersInvalidNote, probeBuiltinTsServer } from '../../../../integrations/lsp/builtinServers.js'
+import { mercuryLspServersInvalidNote, probeBuiltinTsServer, projectCompilerEvidence } from '../../../../integrations/lsp/builtinServers.js'
 import { compileDbRemedy, mercuryLspCppEnabled, probeBuiltinClangd, probeCompileDb } from '../../../../integrations/lsp/clangdLane.js'
 import { probeGodotEditorReachable, probeGodotLane } from '../../../../integrations/lsp/godotLane.js'
 import { getInitializationStatus, getLspServerManager } from '../../../../integrations/lsp/serverManagerLifecycle.js'
@@ -33,7 +33,7 @@ export function lspCheck(): CheckSpec {
       }
       const probe = probeBuiltinTsServer()
       const tsEvidence = probe.typescriptPath
-        ? `typescript@${readTsVersion(probe.typescriptPath) ?? '?'}`
+        ? (projectCompilerEvidence(probe) ?? `typescript@${readTsVersion(probe.typescriptPath) ?? '?'}`)
         : 'no workspace typescript'
       const laneSegments: string[] = []
       if (!mercuryLspCppEnabled()) {

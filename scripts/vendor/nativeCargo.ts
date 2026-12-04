@@ -27,13 +27,13 @@ export function nativeToolVersion(cmd: string): string | null {
   return res.stdout.trim().split('\n')[0] ?? ''
 }
 
-export function nativeFacadeArtifact(platform: string = process.platform): string {
+function nativeFacadeArtifact(platform: string = process.platform): string {
   if (platform === 'win32') return `${NATIVE_FACADE_CRATE}.dll`
   if (platform === 'darwin') return `lib${NATIVE_FACADE_CRATE}.dylib`
   return `lib${NATIVE_FACADE_CRATE}.so`
 }
 
-export function kernelFloorEnv(arch: string): Record<string, string> {
+function kernelFloorEnv(arch: string): Record<string, string> {
   const base: Record<string, string> = { GGML_NATIVE: 'OFF', GGML_OPENMP: 'OFF' }
   if (arch === 'x64') {
     return { ...base, GGML_AVX: 'ON', GGML_AVX2: 'ON', GGML_FMA: 'ON', GGML_F16C: 'ON', GGML_AVX512: 'OFF', GGML_AVX_VNNI: 'OFF', GGML_AMX_TILE: 'OFF' }
@@ -84,6 +84,33 @@ export function libclangFound(): string | null {
   return found === undefined ? null : dirname(found)
 }
 
+interface NativeBuildFacts {
+  packs: readonly string[]
+  command: string
+  target: string
+  system: string
+  host: string
+  cross: boolean
+  triple: string | null
+  cargo: boolean
+  cmake: boolean
+  libclang: boolean
+  targetInstalled: boolean
+}
+
+export function nativeHindrance(facts: NativeBuildFacts): { why: string; remedy: string } | null {
+  const transcriber = facts.packs.includes('whisper')
+  if (!facts.cargo) return { why: 'no cargo on PATH', remedy: `; install a Rust toolchain (https://rustup.rs)${transcriber ? ' and cmake,' : ''} and re-run ${facts.command}${facts.packs.includes('voice') ? ', or put sox/ffmpeg on PATH for the recorder fallback' : ''}.` }
+  if (facts.cross && facts.triple === null) return { why: `no cargo target triple is known for ${facts.target}`, remedy: '.' }
+  if (facts.cross && !facts.targetInstalled) return { why: `the rustup target ${facts.triple} is not installed on this machine`, remedy: `; install it (rustup target add ${facts.triple}) and re-run ${facts.command}.` }
+  if (transcriber && !facts.cmake) {
+    const install = facts.host === 'darwin' ? 'brew install cmake' : facts.host === 'win32' ? 'winget install Kitware.CMake' : 'apt-get install cmake (or your package manager)'
+    return { why: 'no cmake on PATH (whisper.cpp compiles through it)', remedy: `; install cmake (${install}) and re-run ${facts.command}.` }
+  }
+  if (transcriber && facts.system === 'win32' && !facts.libclang) return { why: 'no libclang found (the bindings whisper-rs ships are generated for Linux and do not compile for Windows)', remedy: `; install LLVM (winget install LLVM.LLVM) or set LIBCLANG_PATH to its bin folder, and re-run ${facts.command}.` }
+  return null
+}
+
 export function transcriberPlanEnv(platform: string, arch: string): Record<string, string> {
   return { ...kernelFloorEnv(arch), ...toolchainEnv(platform, arch) }
 }
@@ -93,7 +120,7 @@ export function transcriberBuildEnv(platform: string, arch: string): Record<stri
   return { ...transcriberPlanEnv(platform, arch), ...(libclang === null ? { WHISPER_DONT_GENERATE_BINDINGS: '1' } : { LIBCLANG_PATH: libclang }) }
 }
 
-export function pathNeutralEnv(): Record<string, string> {
+function pathNeutralEnv(): Record<string, string> {
   const sysroot = runInNativeWorkspace('rustc', ['--print', 'sysroot'], { capture: true }).stdout.trim()
   const cargoHome = process.env.CARGO_HOME ?? join(homedir(), '.cargo')
   const remaps = [

@@ -127,7 +127,7 @@ export function slotParts({ slot, setSlot, setFilterText, setNote, note, cols, s
       ),
     }
   }
-  const slotNode = ((): { node: React.ReactNode; rows: number } | null => {
+  const slotNode = ((): { node: React.ReactNode; rows: number; paints?: number } | null => {
     if (slot !== null) {
       switch (slot.mode) {
         case 'add': {
@@ -224,6 +224,7 @@ export function slotParts({ slot, setSlot, setFilterText, setNote, note, cols, s
       const shown = wrapped.length > 3 ? [...wrapped.slice(0, 2), wrapText(`${wrapped[2]!}…`, budget, 'truncate-end')] : wrapped
       return {
         rows: Math.max(0, shown.length - spareRows),
+        paints: shown.length,
         node: (
           <Box flexDirection="column">
             {shown.map((line, i) => (

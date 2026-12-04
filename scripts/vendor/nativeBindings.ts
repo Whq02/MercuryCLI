@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { generateTypeDef } from '@napi-rs/cli'
 import { NATIVE_PACKS, type NativePack } from '../../src/platform/native/pack.ts'
 
-export const NATIVE_SYSTEMS = ['darwin', 'linux', 'win32'] as const
+const NATIVE_SYSTEMS = ['darwin', 'linux', 'win32'] as const
 export type NativeSystem = (typeof NATIVE_SYSTEMS)[number]
 export type NativeExportNames = Record<NativePack, string[]>
 
@@ -12,8 +12,7 @@ export const NATIVE_BINDINGS_FILE = 'src/platform/native/bindings.d.ts'
 export const NATIVE_EXPORTS_FILE = 'src/platform/native/exports.ts'
 export const NATIVE_BINDINGS_SYSTEM: NativeSystem = 'darwin'
 export const NATIVE_BINDINGS_COMMAND = 'bun run scripts/vendor/build-native.ts --write-bindings'
-export const NATIVE_PACK_BINDINGS = 'bindings.d.ts'
-export const NATIVE_PACK_EXPORTS = 'exports.json'
+export const NATIVE_PACK_TYPEDEFS = 'typedefs'
 
 export function isNativeSystem(value: string): value is NativeSystem {
   return (NATIVE_SYSTEMS as readonly string[]).includes(value)
@@ -64,7 +63,13 @@ export function nativeExportsOfTypedefs(typedefDirs: readonly string[], packs: r
 }
 
 export function renderNativeExports(table: Record<NativeSystem, NativeExportNames>): string {
-  const out = ['export const NATIVE_EXPORTS = {']
+  const out = [
+    "import type * as bindings from './bindings.js'",
+    '',
+    `type Declared = { [Pack in ${NATIVE_PACKS.map(pack => `'${pack}'`).join(' | ')}]: readonly (keyof (typeof bindings)[Pack])[] }`,
+    '',
+    'export const NATIVE_EXPORTS = {',
+  ]
   for (const system of NATIVE_SYSTEMS) {
     out.push(`  ${system}: {`)
     for (const pack of NATIVE_PACKS) {
@@ -74,47 +79,16 @@ export function renderNativeExports(table: Record<NativeSystem, NativeExportName
     }
     out.push('  },')
   }
-  out.push('} as const', '')
+  out.push(`} as const satisfies Record<${NATIVE_SYSTEMS.map(system => `'${system}'`).join(' | ')}, Declared>`, '')
   return out.join('\n')
 }
 
-export function nativeDeclarations(dts: string): Map<string, string[]> {
-  const out = new Map<string, string[]>()
-  let namespace = ''
-  let item: string[] | null = null
-  const close = (): void => {
-    if (item !== null) out.set(namespace, [...(out.get(namespace) ?? []), item.join('\n')])
-    item = null
-  }
-  for (const line of dts.split('\n')) {
-    const opened = /^export declare namespace (\w+) \{$/.exec(line)
-    if (opened) {
-      close()
-      namespace = opened[1]!
-      continue
-    }
-    if (line === '}') {
-      close()
-      namespace = ''
-      continue
-    }
-    if (/^(export |  export )/.test(line)) {
-      close()
-      item = [line.trim()]
-      continue
-    }
-    if (item !== null && line.trim() !== '') item.push(line.trim())
-  }
-  close()
-  return out
-}
-
-export function missingNativeDeclarations(built: string, committed: string): string[] {
-  const held = nativeDeclarations(committed)
-  const missing: string[] = []
-  for (const [namespace, items] of nativeDeclarations(built)) {
-    const known = new Set(held.get(namespace) ?? [])
-    for (const item of items) if (!known.has(item)) missing.push(`${namespace === '' ? '' : `${namespace}.`}${item.split('\n')[0]}`)
-  }
-  return missing
+export function nativeNamesDrift(held: NativeExportNames, built: Partial<NativeExportNames>): string[] {
+  return NATIVE_PACKS.flatMap(pack => {
+    const names = built[pack]
+    if (names === undefined) return []
+    const added = names.filter(name => !held[pack].includes(name))
+    const gone = held[pack].filter(name => !names.includes(name))
+    return added.length + gone.length === 0 ? [] : [`${pack}: built and not held ${added.join(', ') || 'none'} · held and not built ${gone.join(', ') || 'none'}`]
+  })
 }

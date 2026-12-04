@@ -28,6 +28,7 @@ export type NavigablePanesProps<Row> = {
     onInput: (input: string, key: Record<string, boolean>) => void
     onEscape: () => void
     rows?: number
+    paints?: number
   }
   onTypeToCompose?: (row: Row, input: string) => void
   expandable?: boolean
