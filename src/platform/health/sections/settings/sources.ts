@@ -215,15 +215,11 @@ export function ruleToolsCheck(): CheckSpec {
     run: async () => {
       const { loadAllPermissionRulesFromDisk } = await import('../../../../permissions/rules/permissionsLoader.js')
       const { permissionRuleValueToString } = await import('../../../../permissions/rules/permissionRuleParser.js')
-      const { buildToolCensus } = await import('../../../../permissions/capability-census/census.js')
-      const { getAllBaseTools } = await import('../../../../tools/kit/toolList.js')
+      const { offeredToolNames } = await import('../../../../tools/kit/toolList.js')
       const { expandLspFamily } = await import('../../../../integrations/lsp-family/toolFamily.js')
-      const offered = new Set([...buildToolCensus().rows.map(row => row.name), ...getAllBaseTools().flatMap(tool => [tool.name, ...(tool.aliases ?? [])])])
+      const offered = offeredToolNames()
       const rules = loadAllPermissionRulesFromDisk()
-      const strangers = rules.filter(rule => {
-        const name = rule.ruleValue.toolName
-        return !name.startsWith('mcp__') && !offered.has(name) && expandLspFamily(name).every(member => !offered.has(member))
-      })
+      const strangers = rules.filter(rule => !rule.ruleValue.toolName.startsWith('mcp__') && expandLspFamily(rule.ruleValue.toolName).every(member => !offered.has(member)))
       if (strangers.length === 0) {
         return { status: 'ok', evidence: rules.length === 0 ? 'no permission rules in settings' : `${rules.length} rule(s), each names a tool this build offers` }
       }
