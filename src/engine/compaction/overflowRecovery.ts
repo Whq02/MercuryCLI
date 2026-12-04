@@ -11,8 +11,8 @@ import {
   NEAR_WINDOW_SHARE,
 } from '../requests/overflowSignal.js'
 import { tokenCountWithEstimation } from '../context-window/contextTokenCount.js'
-import { askingCrewmateName, autoFoldDisabledReason, autoFoldWindowIsInputLimit, FOLD_PAUSED_KEY, foldBreakerText, foldSettingsText, getAutoFoldThreshold, rapidRefillPauseText, windowHolding, type AutoFoldTrackingState } from './autoFold.js'
-import { overWindowFacts, type OverWindowFacts } from './windowHold.js'
+import { askingCrewmateName, autoFoldDisabledReason, autoFoldWindowIsInputLimit, FOLD_PAUSED_KEY, foldBreakerText, foldSettingsText, getModelFoldThreshold, rapidRefillPauseText, windowHolding, type AutoFoldTrackingState } from './autoFold.js'
+import { knownFoldLine, overWindowFacts, type OverWindowFacts } from './windowHold.js'
 import { FOLD_WINDOW_REFUSAL_KEY, foldRemedyIsHeadless } from './foldConversation.js'
 import { foldBreakerAllows } from './foldPolicy.js'
 
@@ -149,7 +149,7 @@ export function requestSizeWarning(messages: readonly Message[], model: string):
   if (!(window > 0) || tokens < Math.floor(window * SIZE_WARNING_SHARE)) return null
   const fmt = (n: number): string => n.toLocaleString('en-US')
   const size = `about ${fmt(tokens)} of the model's ${fmt(window)}-token ${autoFoldWindowIsInputLimit(model, window) ? 'input limit' : 'window'} by Mercury's count`
-  const next = autoFoldDisabledReason() === null && tokens >= getAutoFoldThreshold(model)
+  const next = autoFoldDisabledReason() === null && tokens >= (knownFoldLine(model, tokens) ?? getModelFoldThreshold(model, 0))
     ? 'Mercury folds it before the next request'
     : '/compact folds it by hand'
   return `the request failed and this conversation is near the window (${size}) — a request this size can be refused; ${next}`
