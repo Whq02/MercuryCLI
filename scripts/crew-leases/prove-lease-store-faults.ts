@@ -119,14 +119,15 @@ try {
     check('a write that meets a busy store waits for it and lands', !waited.isError && took >= 1000 && world.get('open/file.ts').includes("'lane-b'"), `after ${Math.round(took)} ms: ${waited.text.slice(0, 300)}`)
     check('a busy store is never set aside as damage, and the lease it holds still refuses', asideFiles(world).length === 0 && (await edit(plain, 'held/file.ts')).isError, `files beside the store: ${readdirSync(join(world.root, '.mercury')).join(' ')}`)
     for (const [mode, label] of [['IMMEDIATE', 'a write lock held past the wait'], ['EXCLUSIVE', 'an exclusive lock held past the wait']] as const) {
-      const long = spawn(process.execPath, [import.meta.filename, '--hold', store, '9000', mode], { stdio: ['ignore', 'pipe', 'inherit'] })
+      const long = spawn(process.execPath, [import.meta.filename, '--hold', store, '240000', mode], { stdio: ['ignore', 'pipe', 'inherit'] })
       await once(long.stdout!, 'data')
       const longClosed = once(long, 'close')
       const beforeLong = world.get('open/file.ts')
       const longStarted = performance.now()
       const patient = await edit(plain, 'open/file.ts')
       const longTook = performance.now() - longStarted
-      check(`${label} never lets a write through unchecked: the write waits, is refused as store_busy, writes nothing, and sets nothing aside`, patient.isError && longTook >= 2500 && /stayed locked by another process/i.test(patient.text) && /write again/i.test(patient.text) && world.get('open/file.ts') === beforeLong && asideFiles(world).length === 0, `after ${Math.round(longTook)} ms: ${patient.text.slice(0, 300)}`)
+      const holding = long.exitCode === null && long.signalCode === null
+      check(`${label} never lets a write through unchecked: the write waits, is refused as store_busy, writes nothing, and sets nothing aside`, holding && patient.isError && longTook >= 2500 && /stayed locked by another process/i.test(patient.text) && /write again/i.test(patient.text) && world.get('open/file.ts') === beforeLong && asideFiles(world).length === 0, `after ${Math.round(longTook)} ms, the lock ${holding ? 'still held' : 'already let go'}: ${patient.text.slice(0, 300)}`)
       long.kill('SIGKILL')
       await longClosed
     }
