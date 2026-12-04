@@ -39,7 +39,7 @@ import {
 import { PANEL_GRACE_MS, registerTask, updateTaskState } from '../../task-framework/taskRegistry.js'
 import { operatorPauseGate } from '../../loop/pauseGate.js'
 import { emitTaskEnded, enqueueRow, type TaskUsage } from '../../../daemon/runner/sdkEventQueue.js'
-import { AGENT_MESSAGE_STATUS, MAIN_AGENT_MESSAGE_SUMMARY } from './agentMessage.js'
+import { AGENT_MESSAGE_STATUS } from './agentMessage.js'
 import { foldCrewmateWaitEvent, type CrewmateWaitV1 } from './crewmateWait.js'
 import type { CrewmatePauseV1 } from './crewmatePause.js'
 import { isOverloadAnswerText, overloadPauseWords } from './crewmateOverload.js'
@@ -472,10 +472,6 @@ export function enqueueCrewmateReceiptRow(args: { taskId: string; description: s
     mode: 'task-notification',
     priority: 'next',
   })
-}
-
-export function agentMessageSummary(sender: { taskId: string; description?: string } | null): string {
-  return sender === null ? MAIN_AGENT_MESSAGE_SUMMARY : `Crewmate "${sender.description ?? sender.taskId}" sent a message`
 }
 
 export function agentMessageNotice(args: { taskId: string; summary: string; text: string }): string {

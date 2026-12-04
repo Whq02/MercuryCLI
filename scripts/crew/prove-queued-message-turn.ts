@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
-import { mkdtempSync, rmSync } from 'node:fs'
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod/v4'
@@ -15,13 +16,19 @@ for (const k of ['MERCURY_BARE', 'MERCURY_EFFORT_LEVEL', 'MERCURY_MAX_OUTPUT_TOK
 const { turnDoor } = await import('../../src/engine/turnDoor.ts')
 const bootstrap = await import('../../src/boot/process-state/processState.ts')
 bootstrap.setIsInteractive(false)
+const work = join(process.env.MERCURY_CONFIG_DIR, 'work')
+mkdirSync(work, { recursive: true })
+bootstrap.setOriginalCwd(work)
+bootstrap.setCwdState(work)
+bootstrap.setProjectRoot(work)
 const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
 enableConfigs()
 await import('../../src/engine/tasks/tasks.ts')
 const { getDefaultAppState } = await import('../../src/screen/app-state/AppStateStore.ts')
 const { createAssistantMessage, createUserMessage } = await import('../../src/engine/messages/messages.ts')
 const { createFileStateCacheWithSizeLimit } = await import('../../src/platform/files/fileStateCache.ts')
-const { drainPendingMessages, queueOperatorMessage, queuePendingMessage, takeOperatorMessages } = await import('../../src/engine/tasks/local-agent/crewmateTask.tsx')
+const { queueOperatorMessage, takeOperatorMessages } = await import('../../src/engine/tasks/local-agent/crewmateTask.tsx')
+const seam = await import('../../src/crew/board/seam.ts')
 const { ResumeCrewmateTool } = await import('../../src/tools/resume-crewmate/ResumeCrewmateTool.ts')
 import type { AppState } from '../../src/screen/app-state/AppStateStore.ts'
 
@@ -43,7 +50,6 @@ guard.unref?.()
 
 type AnyMsg = Record<string, unknown> & { type?: string }
 const MODEL = 'claude-opus-4-8'
-const AGENT = 'agent-q1'
 const agentTask = (id: string, status = 'running'): Record<string, unknown> => ({ id, type: 'local_agent', status, description: `Lane ${id}`, agentId: id, agentType: 'mercury-crew', prompt: '', startTime: Date.now(), isBackgrounded: true, outputFile: '', outputOffset: 0, notified: false })
 
 function makeTool(name: string): never {
@@ -156,118 +162,130 @@ const textsOf = (msgs: unknown[]): string[] => {
   }
   return out
 }
-const pendingOf = (store: Store, id: string): string[] => ((store.state.tasks as Record<string, { pendingMessages?: string[] }>)[id]?.pendingMessages ?? [])
+const RULE = 'the queued_message rule in src/engine/loop/turn/noToolReply.ts hands a seat the posts that name it (getSwarmAttachments in src/engine/attachments/queuedCommands.ts, swarmBoundary in src/crew/board/seam.ts, boundary in src/crew/board/store/reading.ts)'
+let serial = 0
+const board = () => seam.swarmStore()!
+const seated = (id: string, name = id): void => seam.latchSwarmCrewmate(id, name)
+function post(text: string, mentions: string[], from = 'main'): void {
+  const receipt = board().post(seam.swarmPrincipal(from)!, { clientOpId: `rig-${++serial}`, kind: 'ask', text, mentions })
+  assert(receipt.ok, JSON.stringify(receipt))
+}
+const waitingFor = (id: string): string => seam.swarmBoundary(id, new Set()).map(packet => packet.text).join('\n')
+let lanes = 0
+const lane = (): string => `agent-q${++lanes}`
 
-section('§1 the recorded sequence: a message queued while the turn runs starts a new turn before the run ends')
+section('§1 a post that names the seat, written while its turn runs, starts a new turn before the run ends')
 {
-  const store = makeStore({ [AGENT]: agentTask(AGENT) })
-  const r = await run(store, AGENT, [[textTurn('I have written and verified docs/18.')], [textTurn('docs/18 now conforms to docs/21 §0.')]], index => {
-    if (index === 0) queuePendingMessage(AGENT, 'The shared Runtime Contract is now written in docs/21 §0. Read it now and make docs/18 conform exactly.', store.set)
+  const id = lane()
+  const store = makeStore({ [id]: agentTask(id) })
+  seated(id)
+  const r = await run(store, id, [[textTurn('I have written and verified docs/18.')], [textTurn('docs/18 now conforms to docs/21 §0.')]], index => {
+    if (index === 0) post('The shared Runtime Contract is now written in docs/21 §0. Read it now and make docs/18 conform exactly.', [id])
   })
-  check('the run made two model calls: the queued message became the next turn', r.calls.length === 2, `${r.calls.length} — the queued_message rule in src/engine/loop/turn/noToolReply.ts must hand a crewmate's pending messages (queuePendingMessage in src/engine/tasks/local-agent/crewmateTask.tsx) to a new turn when a reply ends without tool calls`)
-  check('the run ended completed, after the second turn, never between', r.terminal.reason === 'completed', `${JSON.stringify(r.terminal)} — the run must end only after the queued turn is answered; see the queued_message rule in src/engine/loop/turn/noToolReply.ts`)
+  check('the run made two model calls: the post became the next turn', r.calls.length === 2, `${r.calls.length} — ${RULE}`)
+  check('the run ended completed, after the second turn, never between', r.terminal.reason === 'completed', `${JSON.stringify(r.terminal)} — the run must end only after the post is answered; ${RULE}`)
   const second = textsOf(r.calls[1]?.messages ?? [])
-  check('the second call carries the queued message as its newest row', second.at(-1)?.includes('make docs/18 conform exactly') === true, `${JSON.stringify(second.slice(-2))} — the queued_message rule in src/engine/loop/turn/noToolReply.ts must append the message as the last row of the next request`)
-  check('the first call carried no such row', !textsOf(r.calls[0]?.messages ?? []).some(text => text.includes('conform exactly')), 'the message is queued during call 0, so only a later call may carry it; check where the queued_message rule in src/engine/loop/turn/noToolReply.ts reads the queue')
-  check('the queue is empty once the message rode a turn', pendingOf(store, AGENT).length === 0, `${JSON.stringify(pendingOf(store, AGENT))} — the queued_message rule in src/engine/loop/turn/noToolReply.ts must drain the messages it hands over`)
-  check('the queued message reached the transcript as a row', r.yields.some(m => textsOf([m]).some(text => text.includes('conform exactly'))), 'the queued_message rule in src/engine/loop/turn/noToolReply.ts must also yield each handed-over message as a row of the run')
+  check('the second call carries the post as its newest row', second.at(-1)?.includes('make docs/18 conform exactly') === true, `${JSON.stringify(second.slice(-2)).slice(0, 400)} — ${RULE}`)
+  check('the first call carried no such row', !textsOf(r.calls[0]?.messages ?? []).some(text => text.includes('conform exactly')), 'the post is written during call 0, so only a later call may carry it')
+  check('the post reached the transcript as a row that names its board event', r.yields.some(m => m.type === 'attachment' && Array.isArray((m.attachment as { boardEventIds?: unknown }).boardEventIds) && textsOf([m]).some(text => text.includes('conform exactly'))), `${RULE}; the row is a queued_command attachment that carries boardEventIds`)
   const assistantTexts = r.yields.filter(m => m.type === 'assistant').map(m => JSON.stringify((m.message as { content: unknown }).content))
   check('both replies stand in the transcript', assistantTexts.some(t => t.includes('verified docs/18')) && assistantTexts.some(t => t.includes('conforms to docs/21')), 'the run must yield the assistant replies of both turns; see the turn loop in src/engine/loop/turn-machine.ts')
 }
 
-section('§2 nothing queued, nothing invented: a quiet run ends on its first reply; the main agent is untouched')
+section('§2 nothing that names the seat, nothing invented: a quiet run ends on its first reply, and so does one that only hears the crew')
 {
-  const store = makeStore({ [AGENT]: agentTask(AGENT) })
-  const r = await run(store, AGENT, [[textTurn('done')]], () => {})
-  check('one call, completed', r.calls.length === 1 && r.terminal.reason === 'completed', `${r.calls.length} ${JSON.stringify(r.terminal)} — with nothing queued the queued_message rule in src/engine/loop/turn/noToolReply.ts must decide nothing and let the reply stand`)
-  const main = makeStore({ [AGENT]: agentTask(AGENT) })
-  const m = await run(main, undefined, [[textTurn('done')]], index => {
-    if (index === 0) queuePendingMessage(AGENT, 'for the crewmate, not for the lead', main.set)
-  })
-  check("the lead's own run never drains a crewmate's queue", m.calls.length === 1 && pendingOf(main, AGENT).length === 1, `${m.calls.length} ${JSON.stringify(pendingOf(main, AGENT))} — a run with no agent id must not read any crewmate's pendingMessages; see getAgentPendingMessageAttachments in src/engine/attachments/queuedCommands.ts`)
-}
-
-section('§3 two messages queued in one turn ride one new turn, in order; a third queued during that turn rides a third')
-{
-  const store = makeStore({ [AGENT]: agentTask(AGENT) })
-  const r = await run(store, AGENT, [[textTurn('first reply')], [textTurn('second reply')], [textTurn('third reply')]], index => {
+  const id = lane()
+  const other = lane()
+  const store = makeStore({ [id]: agentTask(id), [other]: agentTask(other) })
+  seated(id)
+  seated(other)
+  const quiet = await run(store, id, [[textTurn('done')]], () => {})
+  check('one call, completed', quiet.calls.length === 1 && quiet.terminal.reason === 'completed', `${quiet.calls.length} ${JSON.stringify(quiet.terminal)} — with nothing posted the rule must decide nothing and let the reply stand; ${RULE}`)
+  const heard = await run(store, id, [[textTurn('done')]], index => {
     if (index === 0) {
-      queuePendingMessage(AGENT, 'guidance one', store.set)
-      queuePendingMessage(AGENT, 'guidance two', store.set)
+      post('a word for the whole crew', [])
+      post('a word for the other seat', [other])
     }
-    if (index === 1) queuePendingMessage(AGENT, 'guidance three', store.set)
   })
-  check('three calls', r.calls.length === 3, `${r.calls.length} — each reply that ends without tool calls and finds queued messages must start another turn (queued_message rule, src/engine/loop/turn/noToolReply.ts)`)
-  const second = textsOf(r.calls[1]?.messages ?? [])
-  const oneAt = second.findIndex(text => text.includes('guidance one'))
-  const twoAt = second.findIndex(text => text.includes('guidance two'))
-  check('the second call carries both earlier messages in order', oneAt >= 0 && twoAt > oneAt && !second.some(text => text.includes('guidance three')), `${JSON.stringify(second.slice(-3))} — the queued_message rule in src/engine/loop/turn/noToolReply.ts must hand over every message queued so far, in queue order, and none queued later`)
-  check('the third call carries the third', textsOf(r.calls[2]?.messages ?? []).some(text => text.includes('guidance three')), 'a message queued during the second turn must ride a third turn; see the queued_message rule in src/engine/loop/turn/noToolReply.ts')
-  check('completed with an empty queue', r.terminal.reason === 'completed' && pendingOf(store, AGENT).length === 0, `${JSON.stringify(r.terminal)} ${JSON.stringify(pendingOf(store, AGENT))} — the run must end completed with every queued message drained (queued_message rule, src/engine/loop/turn/noToolReply.ts)`)
+  check('a post that names no seat, and one that names another, never keep a seat running', heard.calls.length === 1 && heard.terminal.reason === 'completed', `${heard.calls.length} ${JSON.stringify(heard.terminal)} — only a post that names the seat is handed over at its turn's end (boardNamesSeat in src/crew/board/waits.ts)`)
+  check('they wait for its next tool boundary all the same', waitingFor(id).includes('a word for the whole crew') && waitingFor(id).includes('a word for the other seat'), `${waitingFor(id).slice(0, 300)} — boundary in src/crew/board/store/reading.ts keeps every post for the seat's next boundary`)
+  const lead = await run(store, undefined, [[textTurn('done')]], index => {
+    if (index === 0) post('for the seat, not for the lead', [other])
+  })
+  check("the lead's own run is never handed a seat's post", lead.calls.length === 1 && waitingFor(other).includes('for the seat, not for the lead'), `${lead.calls.length} — a run with no agent id takes nothing at its turn's end (getSwarmAttachments in src/engine/attachments/queuedCommands.ts)`)
 }
 
-section("§4 the lifecycle's end-of-run drain takes exactly what it peeked; later arrivals stay queued")
+section('§3 two posts written in one turn ride one new turn, in order; a third written during that turn rides a third')
+{
+  const id = lane()
+  const store = makeStore({ [id]: agentTask(id) })
+  seated(id)
+  const r = await run(store, id, [[textTurn('first reply')], [textTurn('second reply')], [textTurn('third reply')]], index => {
+    if (index === 0) {
+      post('guidance one', [id])
+      post('guidance two', [id])
+    }
+    if (index === 1) post('guidance three', [id])
+  })
+  check('three calls', r.calls.length === 3, `${r.calls.length} — each reply that ends without tool calls and finds a post that names the seat must start another turn; ${RULE}`)
+  const second = textsOf(r.calls[1]?.messages ?? []).join('\n')
+  check('the second call carries both earlier posts in order', second.indexOf('guidance one') >= 0 && second.indexOf('guidance two') > second.indexOf('guidance one') && !second.includes('guidance three'), `${second.slice(-400)} — ${RULE}`)
+  check('the third call carries the third', textsOf(r.calls[2]?.messages ?? []).some(text => text.includes('guidance three')), `a post written during the second turn must ride a third turn; ${RULE}`)
+  check('completed, and no post is handed over twice', r.terminal.reason === 'completed' && textsOf(r.calls[2]?.messages ?? []).join('\n').split('guidance one').length === 2, `${JSON.stringify(r.terminal)} — a post a turn already carries is not handed over again (swarmEventIds in src/crew/board/seam.ts)`)
+}
+
+section("§4 the operator's own queue to a seat drains by count")
 {
   const store = makeStore({ a1: agentTask('a1') })
-  queuePendingMessage('a1', 'peeked one', store.set)
-  queuePendingMessage('a1', 'peeked two', store.set)
-  const peeked = [...pendingOf(store, 'a1')]
-  queuePendingMessage('a1', 'arrived during the resume', store.set)
-  const drained = drainPendingMessages('a1', store.get, store.set, peeked.length)
-  check('the bounded drain returns the peeked messages only', JSON.stringify(drained) === JSON.stringify(['peeked one', 'peeked two']), `${JSON.stringify(drained)} — drainPendingMessages in src/engine/tasks/local-agent/crewmateTask.tsx must take only the first limit messages`)
-  check('the message that arrived after the peek stays queued for the next run', JSON.stringify(pendingOf(store, 'a1')) === JSON.stringify(['arrived during the resume']), `${JSON.stringify(pendingOf(store, 'a1'))} — drainPendingMessages in src/engine/tasks/local-agent/crewmateTask.tsx must leave pendingMessages beyond the limit in place`)
-  check('an unbounded drain still takes everything', JSON.stringify(drainPendingMessages('a1', store.get, store.set)) === JSON.stringify(['arrived during the resume']) && pendingOf(store, 'a1').length === 0, 'drainPendingMessages in src/engine/tasks/local-agent/crewmateTask.tsx must take every pending message when no limit is given')
   queueOperatorMessage('a1', 'operator one', store.set)
   queueOperatorMessage('a1', 'operator two', store.set)
   const taken = takeOperatorMessages('a1', store.get, store.set, 1)
   const left = ((store.state.tasks as Record<string, { operatorMessages?: string[] }>).a1?.operatorMessages ?? [])
-  check('the operator lane drains by count the same way', JSON.stringify(taken) === JSON.stringify(['operator one']) && JSON.stringify(left) === JSON.stringify(['operator two']), `${JSON.stringify([taken, left])} — takeOperatorMessages in src/engine/tasks/local-agent/crewmateTask.tsx must honour its limit like drainPendingMessages`)
-  const t = await import('../core-runtime/turnScenarios.ts')
-  const { NO_TOOL_RULES, readReply } = await import('../../src/engine/loop/turn/noToolReply.ts')
-  const queuedRule = NO_TOOL_RULES.find(entry => entry.name === 'queued_message')!
-  const atTheNaturalEnd = async (plan: Parameters<typeof t.plantReply>[0]) => {
-    const planted = await t.plantReply(plan)
-    const out = await t.drain(queuedRule.decide(planted.run as never, planted.iter as never, readReply(planted.iter as never)))
-    planted.close()
-    return out
-  }
-  const crew = await atTheNaturalEnd({ agentId: t.fixtures.agent(), querySource: 'agent:custom', appState: t.fixtures.crewTask(['read the contract', 'and conform to it']), script: [t.fixtures.yields(t.fixtures.says('the note is written.'))] })
-  const filedUnderNoId = (): Record<string, unknown> => {
-    const queue = t.fixtures.crewTask(['read the contract', 'and conform to it'])
-    const task = Object.values(queue.tasks as Record<string, Record<string, unknown>>)[0]!
-    return { ...queue, tasks: { [String(undefined)]: { ...task, id: String(undefined), agentId: String(undefined) } } }
-  }
-  const lead = await atTheNaturalEnd({ appState: filedUnderNoId(), script: [t.fixtures.yields(t.fixtures.says('the note is written.'))] })
-  const handed = (crew.decision as { next?: { transition?: unknown; messages?: unknown[] } } | undefined)?.next
-  check(
-    'the turn machine reads a crewmate\'s queue at the natural end of a turn and continues with reason queued_message',
-    t.reasonOf(crew.decision) === 'hand_over queued_message' && JSON.stringify(handed?.transition) === JSON.stringify({ reason: 'queued_message', count: 2 }) && crew.events.filter(event => event.kind === 'attachment').length === 2 && JSON.stringify(textsOf(handed?.messages ?? []).slice(-2)) === JSON.stringify(['read the contract', 'and conform to it']) && t.reasonOf(lead.decision) === 'nothing' && lead.events.length === 0,
-    `a crewmate with two queued messages: ${t.reasonOf(crew.decision)} ${JSON.stringify(handed?.transition)}, ${crew.events.length} row(s); a run with no agent id, the same queue filed where an absent id would read it: ${t.reasonOf(lead.decision)}, ${lead.events.length} row(s) — the queued_message rule of src/engine/loop/turn/noToolReply.ts hands over with the count of the crewmate's own pending messages, each as a row of the next turn; for a run with no agent id getAgentPendingMessageAttachments (src/engine/attachments/queuedCommands.ts) answers nothing, and the rule decides nothing`,
-  )
+  check('takeOperatorMessages takes the first of two and leaves the second', JSON.stringify(taken) === JSON.stringify(['operator one']) && JSON.stringify(left) === JSON.stringify(['operator two']), `${JSON.stringify([taken, left])} — takeOperatorMessages in src/engine/tasks/local-agent/crewmateTask.tsx must honour its limit`)
 }
 
-section('§5 ResumeCrewmate on a running crewmate joins the queue, even with a model or effort named, and says what is queued')
+section('§5 ResumeCrewmate on a running crewmate posts the message to it on the board, even with a model or effort named, and says so')
 {
-  const store = makeStore({ addbsftfg: agentTask('addbsftfg') })
+  const TOOL = 'the running branch of call in src/tools/resume-crewmate/ResumeCrewmateTool.ts (swarmAsk in src/crew/board/seam.ts)'
+  const store = makeStore({ addbsftfg: agentTask('addbsftfg'), peer0001: agentTask('peer0001'), done0001: agentTask('done0001', 'completed'), adrift01: agentTask('adrift01') })
   ;(store.state.crewmateNameRegistry as Map<string, string>).set('opus-consistency-c2', 'addbsftfg')
+  seated('addbsftfg', 'opus-consistency-c2')
+  seated('peer0001', 'peer')
+  seated('done0001', 'finished-seat')
   const rig = makeCtx(store, undefined)
   const parent = createAssistantMessage({ content: 'resuming' })
-  const first = await ResumeCrewmateTool.call({ to: 'opus-consistency-c2', effort: 'medium', message: 'Director rulings on your four decision items.' } as never, rig.ctx as never, allowAll as never, parent as never)
-  const firstData = (first as { data: { success: boolean; message: string } }).data
-  check('the call succeeds: the message is queued, nothing is refused', firstData.success === true, `${JSON.stringify(firstData)} — a running crewmate must accept the message with model or effort named; see the running branch of call in src/tools/resume-crewmate/ResumeCrewmateTool.ts`)
-  check('the answer says the message was queued and when it is read', firstData.message.includes('the message was queued') && firstData.message.includes('next tool boundary') && firstData.message.includes('next turn when the current one ends'), `${firstData.message} — the success text of the running branch in src/tools/resume-crewmate/ResumeCrewmateTool.ts must say it was queued and when it is read`)
-  check('the answer says the effort was not applied and where it would be', firstData.message.includes('effort medium was not applied') && firstData.message.includes('once it has finished'), `${firstData.message} — the kept-overrides sentence in src/tools/resume-crewmate/ResumeCrewmateTool.ts must name each override as not applied and say to name it again once the crewmate has finished`)
-  check('the old refusal is gone', !firstData.message.includes('nothing was queued'), 'a running crewmate with no override named must not get the refusal text; see src/tools/resume-crewmate/ResumeCrewmateTool.ts')
-  check('the queue holds the message as a crew notice', pendingOf(store, 'addbsftfg').length === 1 && pendingOf(store, 'addbsftfg')[0]!.includes('Director rulings on your four decision items.'), `${JSON.stringify(pendingOf(store, 'addbsftfg'))} — the running branch in src/tools/resume-crewmate/ResumeCrewmateTool.ts must call queuePendingMessage with the message`)
-  const second = await ResumeCrewmateTool.call({ to: 'addbsftfg', message: 'And one more.' } as never, rig.ctx as never, allowAll as never, parent as never)
-  const secondData = (second as { data: { success: boolean; message: string } }).data
-  check('a second message names what is queued ahead of it', secondData.success === true && secondData.message.includes('1 earlier message is queued ahead of it') && !secondData.message.includes('not applied'), `${secondData.message} — the queue sentence in src/tools/resume-crewmate/ResumeCrewmateTool.ts must count the earlier pendingMessages and name no override when none was given`)
-  check('both wait in order', pendingOf(store, 'addbsftfg').length === 2 && pendingOf(store, 'addbsftfg')[1]!.includes('And one more.'), 'the second message must be appended behind the first in pendingMessages; see queuePendingMessage in src/engine/tasks/local-agent/crewmateTask.tsx')
-  const both = await ResumeCrewmateTool.call({ to: 'addbsftfg', model: 'claude-opus-4-8', effort: 'max', message: 'Third.' } as never, rig.ctx as never, allowAll as never, parent as never)
-  const bothData = (both as { data: { success: boolean; message: string } }).data
-  check('model and effort together are both named as kept for a finished resume', bothData.success === true && bothData.message.includes('model claude-opus-4-8 and effort max were not applied') && bothData.message.includes('2 earlier messages are queued ahead of it'), `${bothData.message} — the kept-overrides and queue sentences in src/tools/resume-crewmate/ResumeCrewmateTool.ts must name both overrides and the two earlier messages`)
+  type Answer = { data: { success: boolean; message: string } }
+  const asks = (text: string): number => board().view().events.filter(event => event.kind === 'ask' && event.text === text && event.mentions.includes('addbsftfg')).length
+  const first = (await ResumeCrewmateTool.call({ to: 'opus-consistency-c2', effort: 'medium', message: 'Director rulings on your four decision items.' } as never, rig.ctx as never, allowAll as never, parent as never)) as Answer
+  check('the call succeeds: the message is posted, nothing is refused', first.data.success === true, `${JSON.stringify(first.data)} — ${TOOL}`)
+  check('the answer says the message was posted on the crew board and when it is read', first.data.message.includes('your message was posted to it on the crew board') && first.data.message.includes('next tool boundary'), `${first.data.message} — ${TOOL}`)
+  check('the answer says the effort was not applied and where it would be', first.data.message.includes('effort medium was not applied') && first.data.message.includes('once it has finished'), `${first.data.message} — the kept-overrides sentence in src/tools/resume-crewmate/ResumeCrewmateTool.ts`)
+  check('the board holds the message once, as an ask from the lead that names the seat', asks('Director rulings on your four decision items.') === 1 && board().view().events.find(event => event.text === 'Director rulings on your four decision items.')?.author.agentId === 'main', `${asks('Director rulings on your four decision items.')} — ${TOOL}`)
+  const second = (await ResumeCrewmateTool.call({ to: 'addbsftfg', message: 'And one more.' } as never, rig.ctx as never, allowAll as never, parent as never)) as Answer
+  check('a second message, by the id, is a second post and names no override', second.data.success === true && asks('And one more.') === 1 && !second.data.message.includes('not applied'), `${second.data.message} — ${TOOL}`)
+  const waiting = waitingFor('addbsftfg')
+  check('the seat reads both at its next boundary, in order', waiting.indexOf('Director rulings') >= 0 && waiting.indexOf('And one more.') > waiting.indexOf('Director rulings'), `${waiting.slice(0, 300)} — boundary in src/crew/board/store/reading.ts`)
+  const both = (await ResumeCrewmateTool.call({ to: 'addbsftfg', model: 'claude-opus-4-8', effort: 'max', message: 'Third.' } as never, rig.ctx as never, allowAll as never, parent as never)) as Answer
+  check('model and effort together are both named as kept for a finished resume', both.data.success === true && both.data.message.includes('model claude-opus-4-8 and effort max were not applied'), `${both.data.message} — the kept-overrides sentence in src/tools/resume-crewmate/ResumeCrewmateTool.ts`)
+  const adrift = (await ResumeCrewmateTool.call({ to: 'adrift01', message: 'Are you there?' } as never, rig.ctx as never, allowAll as never, parent as never)) as Answer
+  check('a running crewmate that holds no seat on the board is not told quietly: the answer says the post was refused and why', adrift.data.success === false && adrift.data.message.includes('could not be posted to it on the crew board') && adrift.data.message.includes('no seat named adrift01'), `${adrift.data.message} — ${TOOL}`)
+
+  const LEAD_ONLY = 'Only the lead can interrupt a seat or change its model or effort. Ask the lead on its next active turn.'
+  const POST_IT = 'Only the lead resumes a seat with ResumeCrewmate. A CrewBoard post that names a finished seat gives it a turn; a seat that was stopped or paused waits for the lead, so ask the lead on its next active turn.'
+  const seat = makeCtx(store, 'peer0001')
+  const note = (await ResumeCrewmateTool.call({ to: 'addbsftfg', message: 'A note from a peer.' } as never, seat.ctx as never, allowAll as never, parent as never)) as Answer
+  check('a crewmate\'s ResumeCrewmate to a running peer is a post of its own', note.data.success === true && board().view().events.find(event => event.text === 'A note from a peer.')?.author.agentId === 'peer0001', `${note.data.message} — ${TOOL}`)
+  for (const [label, input, words] of [['interrupt it', { to: 'addbsftfg', message: 'Stop.', interrupt: true }, LEAD_ONLY], ['change its model', { to: 'addbsftfg', message: 'Switch.', model: 'claude-opus-4-8' }, LEAD_ONLY], ['resume a finished one, and is told to post to it', { to: 'done0001', message: 'Once more.' }, POST_IT]] as const) {
+    const refused = (await ResumeCrewmateTool.call(input as never, seat.ctx as never, allowAll as never, parent as never)) as Answer
+    check(`a crewmate cannot ${label}`, refused.data.success === false && refused.data.message === words, `${refused.data.message} — the peer rule in src/tools/resume-crewmate/ResumeCrewmateTool.ts holds for every crewmate and says what to do next`)
+  }
+  seam.settleSwarmCrewmate('done0001')
+  seam.mirrorSwarmNotice('done0001', 'the finished seat ended', 'finished-seat completed', 'completed')
+  const told = board().post(seam.swarmPrincipal('peer0001')!, { clientOpId: 'peer-names-finished', kind: 'ask', text: 'Once more, from a peer.', mentions: ['done0001'] })
+  check('and the post it is told to write does give the finished seat a turn: a wake is queued for it', told.ok && board().pendingWakes().some(wake => wake.agent === 'done0001'), `${JSON.stringify(told)} — wakeState.posted in src/crew/board/wakeState.ts queues a wake for a parked seat a post names`)
 }
 
+seam.swarmStore(false)?.close()
 rmSync(process.env.MERCURY_CONFIG_DIR!, { recursive: true, force: true })
 rmSync(process.env.MERCURY_DAEMON_DIR!, { recursive: true, force: true })
 console.log(`\n${failures === 0 ? 'PASS' : 'FAIL'}: ${checks - failures}/${checks} checks`)

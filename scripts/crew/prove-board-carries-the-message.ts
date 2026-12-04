@@ -55,7 +55,7 @@ tally.section('§1 a post of over 2,000 characters with a typed payload, written
     tally.check('a post to a name no seat holds is refused in one message that lists the seats', refused?.isError === true && refused.text.startsWith('no seat named nobody — the seats on this board are worker; a seat exists once Crewmate launches it'), `${answered(world, 'nobody-post')} — post in src/crew/board/store/posting.ts must name the seats a post can reach`)
     const first = bodiesOf(world, LEAD_MODEL).find(body => (body.tools?.length ?? 0) > 0)
     const manual = first?.tools?.find(tool => tool.name === 'CrewBoard')?.description ?? ''
-    tally.check('the tool tells its reader that plain output reaches no one and that a seat is named by its name or its id', manual.includes('Plain output reaches no one') && manual.includes('a seat by its name or its id'), `${manual.slice(0, 400)} — the prompt of ${TOOL}`)
+    tally.check('the tool tells its reader that plain output reaches no other seat and that a seat is named by its name or its id', manual.includes('Plain output reaches no other seat: your words reach a seat only as a post.') && manual.includes('a seat by its name or its id'), `${manual.slice(0, 400)} — the prompt of ${TOOL}`)
     await session.end()
   } catch (error) {
     tally.check('the whole-post leg ran', false, error instanceof Error ? error.message : String(error))
