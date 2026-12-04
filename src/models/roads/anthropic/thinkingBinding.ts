@@ -25,6 +25,7 @@ import { DEAD_THINKING_PLACEHOLDER } from '../../facts/deadThinkingPlaceholder.j
 import { forgetPersistedDropState, persistedDropState, rememberDropState, withoutCacheControl } from './prefixLedger.js'
 import type { RequestContextPlan } from '../../../engine/run/requestContextPlan.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
+import { promptTierOf } from '../../../engine/system-prompt/promptTier.js'
 
 type PrefixMismatchBehavior = 'drop_block' | 'error'
 
@@ -635,7 +636,7 @@ export function carriesThinking(
 
 function expectedToCarry(row: AssistantMessage, target: string, standing: string | undefined, dropped: ReadonlyMap<string, ReadonlySet<number>>): boolean {
   if (isSameModel(row.message.model, target)) return true
-  if (!thinkingCarryRides() || getModelKnowledgeCutoff(row.message.model) !== getModelKnowledgeCutoff(target)) return false
+  if (!thinkingCarryRides() || getModelKnowledgeCutoff(row.message.model) !== getModelKnowledgeCutoff(target) || promptTierOf(row.message.model) !== promptTierOf(target)) return false
   return carriesThinking(row, target, standing, dropped)
 }
 

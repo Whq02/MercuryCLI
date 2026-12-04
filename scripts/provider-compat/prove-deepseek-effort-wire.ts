@@ -9,6 +9,7 @@ import { isHandoffRequest } from '../lib/fixtureApi.ts'
 import { isOutcome, parseRow, type LooseRow } from '../../src/engine/rows/read.ts'
 import type { CompatCallModelParams } from '../../src/models/roads/openaicompat/compatChatCallModel.ts'
 import type { Options } from '../../src/models/roads/anthropic/streamCore.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const argAfter = (flag: string): string | undefined => {
   const at = process.argv.indexOf(flag)
@@ -19,7 +20,7 @@ const REPO = join(import.meta.dir, '..', '..')
 const DIST = resolve(argAfter('--dist') ?? join(REPO, 'dist', 'mercury.mjs'))
 const RECORDS_ARG = argAfter('--records')
 const RECORDS = RECORDS_ARG !== undefined ? resolve(RECORDS_ARG) : undefined
-const VENDORED_NODE = join(DIST, '..', 'vendor', 'node', 'bin', 'node')
+const VENDORED_NODE = vendoredNodeIn(join(DIST, '..'))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : 'node'
 const WIRE_MODEL = 'deepseek-v4-pro'
 const CHAT_PATH = '/chat/completions'

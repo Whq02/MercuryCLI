@@ -12,8 +12,10 @@ import {
   createFrameWriter,
   type JsonRpcId,
 } from '../sidecarFraming.js'
-import { type TsModule, type LspPosition, type LspDiagnostic, offsetAt, spanToRange, toUri, fromUri, diagnosticSeverityOf } from './sidecar/lsp.js'
+import { type TsModule, type LspPosition, offsetAt, fromUri } from './sidecar/lsp.js'
 import { type Project, SidecarState } from './sidecar/state.js'
+import { type DiagnosticsDesk, openDiagnosticsDesk } from './sidecar/diagnostics.js'
+import { type WorkspaceCompiler, openCompilerDoor, resolveWorkspaceCompiler } from './sidecar/workspaceCompiler.js'
 import { definitionRequest, implementationRequest, typeDefinitionRequest, referencesRequest, hoverRequest, documentSymbolRequest, workspaceSymbolRequest } from './sidecar/requests/navigation.js'
 import { prepareCallHierarchyRequest, incomingCallsRequest, outgoingCallsRequest } from './sidecar/requests/callHierarchy.js'
 import { formattingRequest, rangeFormattingRequest } from './sidecar/requests/formatting.js'
@@ -22,7 +24,6 @@ import { codeActionRequest, codeActionResolveRequest } from './sidecar/requests/
 import { moveToFileRequest } from './sidecar/requests/moveToFile.js'
 import { diagnosticRequest } from './sidecar/requests/diagnostic.js'
 import { handleNotification } from './sidecar/notifications.js'
-import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 
 export function resolveWorkspaceTypescript(root: string): string | undefined {
   let dir = path.resolve(root)
@@ -42,10 +43,9 @@ function loadTypescript(tsPath: string): TsModule {
   return req(target) as TsModule
 }
 
-const DIAGNOSTIC_CAP_PER_FILE = 200
-
 interface SidecarOptions {
   typescriptPath?: string
+  workspaceCompiler?: WorkspaceCompiler
   log?: (line: string) => void
 }
 
@@ -58,15 +58,15 @@ export function runTsLspSidecar(
   const write = createFrameWriter(output)
 
   let state: SidecarState | undefined
+  let desk: DiagnosticsDesk | undefined
   let shutdownRequested = false
-  const pendingPublishes = new Map<string, ReturnType<typeof setTimeout>>()
 
   return new Promise<number>(resolve => {
     let settled = false
     const finish = (code: number) => {
       if (settled) return
       settled = true
-      for (const timer of pendingPublishes.values()) stopTimeout(timer)
+      desk?.stop()
       resolve(code)
     }
 
@@ -79,53 +79,9 @@ export function runTsLspSidecar(
     function notify(method: string, params: unknown): void {
       write({ jsonrpc: '2.0', method, params })
     }
-
-
-    function computeDiagnostics(file: string): LspDiagnostic[] {
-      if (!state) return []
-      const norm = state.normalize(file)
-      const project = state.projectFor(norm)
-      const text = state.textOf(norm) ?? ''
-      const all = [
-        ...project.service.getSyntacticDiagnostics(norm),
-        ...project.service.getSemanticDiagnostics(norm),
-      ]
-      const out: LspDiagnostic[] = []
-      for (const d of all.slice(0, DIAGNOSTIC_CAP_PER_FILE)) {
-        const start = d.start ?? 0
-        const length = d.length ?? 0
-        out.push({
-          range: spanToRange(text, start, length),
-          severity: diagnosticSeverityOf(state.ts, d.category),
-          code: d.code,
-          source: 'mercury-ts',
-          message: state.ts.flattenDiagnosticMessageText(d.messageText, '\n'),
-        })
-      }
-      return out
+    function refuse(id: JsonRpcId, e: unknown): void {
+      respondError(id, (e as { rpcCode?: number }).rpcCode ?? RPC_INTERNAL_ERROR, e instanceof Error ? e.message : String(e))
     }
-
-    function schedulePublish(file: string): void {
-      if (!state) return
-      const norm = state.normalize(file)
-      const existing = pendingPublishes.get(norm)
-      if (existing) stopTimeout(existing)
-      pendingPublishes.set(
-        norm,
-        startTimeout(() => {
-          pendingPublishes.delete(norm)
-          try {
-            notify('textDocument/publishDiagnostics', {
-              uri: toUri(norm),
-              diagnostics: computeDiagnostics(norm),
-            })
-          } catch (e) {
-            log(`publishDiagnostics failed for ${norm}: ${String(e)}`)
-          }
-        }, 150),
-      )
-    }
-
 
     function requireState(): SidecarState {
       if (!state) {
@@ -185,8 +141,15 @@ export function runTsLspSidecar(
             )
           }
           const ts = loadTypescript(tsPath)
-          state = new SidecarState(ts, root)
+          const st = new SidecarState(ts, root)
+          desk?.stop()
+          state = st
           log(`initialized: typescript@${ts.version} root=${root}`)
+          const compiler = opts.workspaceCompiler ?? resolveWorkspaceCompiler(root)
+          const door = compiler?.command !== undefined ? openCompilerDoor({ ...compiler, command: compiler.command }, root, st, log) : undefined
+          if (door) st.settled = file => door.settled(file)
+          else if (compiler) log(`the workspace's typescript@${compiler.version} has no executable for ${process.platform}-${process.arch}; typescript@${ts.version} answers its diagnostics`)
+          desk = openDiagnosticsDesk(st, door, notify, log)
           return {
             capabilities: {
               textDocumentSync: {
@@ -279,7 +242,7 @@ export function runTsLspSidecar(
         case 'mercury/moveToFile':
           return moveToFileRequest(params, docContext)
         case 'textDocument/diagnostic':
-          return diagnosticRequest(params, docContext, computeDiagnostics)
+          return diagnosticRequest(params, docContext, file => desk?.of(file) ?? [])
 
         default:
           throw Object.assign(new Error(`method not found: ${method}`), {
@@ -292,20 +255,17 @@ export function runTsLspSidecar(
       msg => {
         if (msg.method !== undefined) {
           if (msg.id !== undefined && msg.id !== null) {
+            const id = msg.id
             try {
-              respond(msg.id, handleRequest(msg.method, msg.params))
+              const result = handleRequest(msg.method, msg.params)
+              if (result instanceof Promise) result.then(value => respond(id, value), e => refuse(id, e))
+              else respond(id, result)
             } catch (e) {
-              const rpcCode =
-                (e as { rpcCode?: number }).rpcCode ?? RPC_INTERNAL_ERROR
-              respondError(
-                msg.id,
-                rpcCode,
-                e instanceof Error ? e.message : String(e),
-              )
+              refuse(id, e)
             }
           } else {
             try {
-              handleNotification(msg.method, msg.params, requireState, schedulePublish, finish, shutdownRequested)
+              handleNotification(msg.method, msg.params, requireState, file => desk?.schedulePublish(file), finish, shutdownRequested)
             } catch (e) {
               log(`notification ${msg.method} failed: ${String(e)}`)
             }

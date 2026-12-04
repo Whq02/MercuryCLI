@@ -8,19 +8,19 @@
                                                        boot menu
 
    ╭────────────────────────────────────────────────────────────────╮   Motion
-   │ … 3 more above                                                 │
-   │   C/C++ IDE lane (clangd)                         default (on) │   What it controls
-   │   Sovereign mode                                 default (off) │   The cockpit's idle motion — the mascot's
+   │ … 7 more above                                                 │
+   │   Computer use                                    default (on) │   What it controls
+   │   Access type                                   default (asks) │   The cockpit's idle motion — the mascot's
    │                                                                │   blink and breath, the live glyphs, and
-   │ COMPUTER USE                                                   │   the clock that paces them. Applies now.
-   │   Computer use                                    default (on) │
-   │   Access type                                   default (asks) │   Current value
-   │                                                                │   auto · full
-   │ SAMPLES                                                        │   now: full (auto — the governor says full)
-   │   Samples                                        default (off) │   reduced cadence: 250 ms a tick (250 ms
-   │                                                                │     floor)
-   │ AGENTS                                                         │   doors: /config · Boot Menu
-   │   Crewmates                                       default (on) │   the status line says reduced while reduced
+   │ SAMPLES                                                        │   the clock that paces them. Applies now.
+   │   Samples                                        default (off) │
+   │                                                                │   Current value
+   │ AGENTS                                                         │   auto · full
+   │   Crewmates                                       default (on) │   now: full (auto — the governor says full)
+   │                                                                │   reduced cadence: 250 ms a tick (250 ms
+   │ SYSTEM PROMPT                                                  │     floor)
+   │   Light prompt                                   default (off) │   doors: /config · Boot Menu
+   │   Light local prompt                             default (off) │   the status line says reduced while reduced
    │                                                                │
    │ MISCELLANEOUS                                                  │   When on
    │   Launch animation                                default (on) │   ◦ full — every idle animation at its own

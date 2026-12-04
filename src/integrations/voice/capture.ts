@@ -2,6 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
+import type { voice } from '../../platform/native/bindings.js'
 import { loadNativePack, NATIVE_PACK_DIR_FLAG, resolveNativePack } from '../../platform/native/loader.js'
 import { nativeCheckoutRoot } from '../../platform/native/pack.js'
 import { encodeWav, pcmDurationMs, pcmIsSilent, pcmSamples, readWav, VOICE_SAMPLE_RATE } from './wav.js'
@@ -132,11 +133,8 @@ interface CaptureResult {
   streamErrors: CaptureStreamErrors
 }
 
-export interface CaptureStreamErrors {
-  transient: number
-  lastTransient: string | null
-  fatal: string | null
-}
+type AbsentAsNull<T> = { [K in keyof T]-?: undefined extends T[K] ? Exclude<T[K], undefined> | null : T[K] }
+export type CaptureStreamErrors = AbsentAsNull<voice.CaptureErrors>
 
 const NO_STREAM_ERRORS: CaptureStreamErrors = { transient: 0, lastTransient: null, fatal: null }
 

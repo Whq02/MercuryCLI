@@ -284,6 +284,7 @@ export type SessionFactsResult = {
       why: 'usage limit' | 'provider busy' | 'provider overloaded'
       words: string
       resumes_at_ms?: number
+      retried?: true
     }
     unread_notices?: number
     command?: string
@@ -668,6 +669,7 @@ export type SessionFactsResult = {
         verification?: {
           state: 'failed' | 'verified' | 'unverified' | 'diagnostics_clean' | 'timed_out'
           command?: string
+          started?: true
           exitCode?: null | number
           durationMs?: number
           diagnostics?: number
@@ -703,6 +705,7 @@ export type SessionFactsResult = {
         verification?: {
           state: 'failed' | 'verified' | 'unverified' | 'diagnostics_clean' | 'timed_out'
           command?: string
+          started?: true
           exitCode?: null | number
           durationMs?: number
           diagnostics?: number

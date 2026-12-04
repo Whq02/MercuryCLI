@@ -181,6 +181,13 @@ console.log('A every relayed result crosses the control socket whole')
 
     const reconfigure = await rawRequest(path, { ...base, op: 'reconfigure', short: 'w-1', effort: 'xhigh' })
     crosses('reconfigure', reconfigure, { ok: true, op: 'reconfigure', respawned: true, pending: false, note: 'effort adjusted to the seat floor' })
+    delete process.env.OPENAI_API_KEY
+    const { validateWorkerModelChoice } = await import('../../src/screen/concourse-model/workerModels.ts')
+    const { modelRefusalWords } = await import('../../src/daemon/concourse-workers/admitModel.ts')
+    const keyless = await validateWorkerModelChoice('gpt-5.6-sol', 'session')
+    const refusedModel = await rawRequest(path, { ...base, op: 'reconfigure', short: 'w-1', model: 'gpt-5.6-sol' })
+    const wanted = keyless.ok ? '(the fixture model was admitted)' : `${await modelRefusalWords(keyless)} (got "gpt-5.6-sol")`
+    check('a reconfigure naming a model the account cannot run is refused in the words every other door gives', !keyless.ok && refusedModel.ok === false && refusedModel.error === wanted, `${JSON.stringify(refusedModel)} | wanted ${JSON.stringify(wanted)} | change: the reconfigure case in src/daemon/control/controlServer.ts takes its words from modelRefusalWords in src/daemon/concourse-workers/admitModel.ts`)
 
     const worker = await rawRequest(path, { ...base, op: 'dispatch', d: { prompt: 'go' } })
     crosses('worker dispatch', worker, { ok: true, op: 'dispatch', short: 'w-1', pid: 99, via: 'stub' })

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { arenaPath } from '../lib/platformPath.ts'
 import { runTurns } from '../lib/rows.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 process.env.NODE_ENV = 'test'
 process.env.MERCURY_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'dead-thinking-pure-'))
@@ -106,7 +107,7 @@ section("§1 the ledger's words — two sends of a Windows-shaped tool row name 
 if (!existsSync(DIST)) {
   console.log('\n(dist/mercury.mjs absent — §2 and §3 need the prebuilt bundle; skipping)')
 } else {
-  const vendoredNode = join(ROOT, 'dist', 'vendor', 'node', 'bin', 'node')
+  const vendoredNode = vendoredNodeIn(join(ROOT, 'dist'))
   const nodeBin = existsSync(vendoredNode) ? vendoredNode : Bun.which('node')
   if (!nodeBin) {
     console.log('\n(no node binary — §2 and §3 need one; skipping)')

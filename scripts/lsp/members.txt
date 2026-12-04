@@ -43,6 +43,7 @@ prove-lsp-split-settings.ts
 prove-lsp-split-words.ts
 prove-lsp-tool-mounted.ts
 prove-lsp-wiring.ts
+prove-lsp-workspace-ts7.ts
 prove-lsp-write-tools.ts
 prove-packaged-ts-lib-types.ts
 prove-spawn-plan-cmd-line.ts

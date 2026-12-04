@@ -5,6 +5,8 @@ import { displayConfigHome, getMercuryHome } from '../../platform/environment/en
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { compatModelEndpoint } from '../../models/roads/openaicompat/compatAccounts.js'
 import { getInitialSettings, getSettingsWriteFilePathForSource, updateSettingsForSource } from '../../platform/settings/settings.js'
+import { declaredRouteOf } from '../../models/roads/routeLaw.js'
+import { recordDefaultPick } from '../../models/sign-in/account-ledger/signInLedger.js'
 
 type ModelChoiceOutcome = 'saved' | 'session' | 'overridden' | 'refused' | 'cleared' | 'unchanged'
 
@@ -59,6 +61,8 @@ export function persistModelChoice(setting: ModelSetting): PersistedModelChoice 
     const { error } = updateSettingsForSource('userSettings', { engine: { model: setting ?? undefined } })
     if (error) return { outcome: 'refused', sentence: refusedSentence(error), restore: unchanged, replacedDefault: null }
   }
+  const pickedFamily = nextDefault !== null ? declaredRouteOf(nextDefault) : null
+  if (pickedFamily !== null) recordDefaultPick(pickedFamily)
   const restore = saved === setting ? unchanged : (): void => void updateSettingsForSource('userSettings', { engine: { model: saved ?? undefined } })
   if (setting === null) {
     return saved === null

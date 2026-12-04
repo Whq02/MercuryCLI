@@ -718,18 +718,7 @@ const nativeMeta: Partial<Record<NativePackKey, NativePackMeta>> = {};
     if (nativeMeta[row.pack] === undefined) console.warn(withheld.has(row.pack) ? row.withheld : row.absent);
   }
 }
-const voiceRelPath = nativeRelPath;
-const whisperRelPath = nativeRelPath;
-const desktopRelPath = nativeRelPath;
-const embedRelPath = nativeRelPath;
-const voiceMeta = nativeMeta.voice ?? null;
-const whisperMeta = nativeMeta.whisper ?? null;
-const desktopMeta = nativeMeta.desktop ?? null;
-const embedMeta = nativeMeta.embed ?? null;
-const voiceVendored = voiceMeta !== null;
-const whisperVendored = whisperMeta !== null;
-const desktopVendored = desktopMeta !== null;
-const embedVendored = embedMeta !== null;
+
 
 const { BRUSH_PACK_PATH: brushRelPath, brushLockKindFor, brushPackPlatform, brushPrepareCommand, checkBrushPackDir } = await import('./src/platform/shell/brushPack.ts');
 let brushVendored = false;
@@ -890,7 +879,7 @@ let embedModelVendored = false;
 {
   const embedModelsDest = resolve(OUT, embedModelsRelPath);
   rmSync(embedModelsDest, { recursive: true, force: true });
-  if (embedVendored) {
+  if (nativeMeta.embed) {
     const { EMBED_MODELS_VENDOR_PATH, checkEmbedModel } = await import('./src/sessions/mneme/embedModels.ts');
     const cacheDir = resolve(ROOT, EMBED_MODELS_VENDOR_PATH);
     const wanted = embedDefaultModel();
@@ -1339,35 +1328,35 @@ const manifest = {
     bytes: statSync(resolve(OUT, 'splash.mjs')).size,
     sha256: createHash('sha256').update(readFileSync(resolve(OUT, 'splash.mjs'))).digest('hex'),
   },
-  voiceInput: voiceVendored && voiceMeta
+  voiceInput: nativeMeta.voice
     ? {
         vendored: true,
-        path: `${voiceRelPath}/${voiceMeta.platform}`,
-        version: voiceMeta.version,
-        platform: voiceMeta.platform,
-        addon: voiceMeta.addon,
-        addonSha256: voiceMeta.addonSha256,
-        crateLicences: voiceMeta.crates,
+        path: `${nativeRelPath}/${nativeMeta.voice.platform}`,
+        version: nativeMeta.voice.version,
+        platform: nativeMeta.voice.platform,
+        addon: nativeMeta.voice.addon,
+        addonSha256: nativeMeta.voice.addonSha256,
+        crateLicences: nativeMeta.voice.crates,
       }
     : {
         vendored: false,
-        path: voiceRelPath,
+        path: nativeRelPath,
         remedy:
           'build the voice capture pack (`bun run scripts/vendor/build-native.ts --pack voice`, needs cargo), then re-run `bun run build.ts` — the runtime falls back to sox/arecord/ffmpeg on PATH meanwhile, else /speak says no backend',
       },
-  desktopDriver: desktopVendored && desktopMeta
+  desktopDriver: nativeMeta.desktop
     ? {
         vendored: true,
-        path: `${desktopRelPath}/${desktopMeta.platform}`,
-        version: desktopMeta.version,
-        platform: desktopMeta.platform,
-        addon: desktopMeta.addon,
-        addonSha256: desktopMeta.addonSha256,
-        crateLicences: desktopMeta.crates,
+        path: `${nativeRelPath}/${nativeMeta.desktop.platform}`,
+        version: nativeMeta.desktop.version,
+        platform: nativeMeta.desktop.platform,
+        addon: nativeMeta.desktop.addon,
+        addonSha256: nativeMeta.desktop.addonSha256,
+        crateLicences: nativeMeta.desktop.crates,
       }
     : {
         vendored: false,
-        path: desktopRelPath,
+        path: nativeRelPath,
         remedy:
           'build the desktop driver pack (`bun run scripts/vendor/build-native.ts --pack desktop`, needs cargo), then re-run `bun run build.ts` — the Computer tool answers that no desktop driver is on this install meanwhile',
       },
@@ -1408,43 +1397,43 @@ const manifest = {
             ? 'build the bash pack (`bun run scripts/vendor/build-bash.ts`; a Mac needs the Xcode command line tools, a Linux pack needs docker), then re-run `bun run build.ts` — the Bash tool runs the system bash meanwhile, then the bundled engine'
             : 'no bash pack is built for this platform',
       },
-  onDeviceTranscriber: whisperVendored && whisperMeta
+  onDeviceTranscriber: nativeMeta.whisper
     ? {
         vendored: true,
-        path: `${whisperRelPath}/${whisperMeta.platform}`,
-        version: whisperMeta.version,
-        platform: whisperMeta.platform,
-        engine: whisperMeta.engine,
-        addon: whisperMeta.addon,
-        addonSha256: whisperMeta.addonSha256,
-        cpuFloor: whisperMeta.cpuFloor,
-        gpu: whisperMeta.gpu,
-        crateLicences: whisperMeta.crates,
+        path: `${nativeRelPath}/${nativeMeta.whisper.platform}`,
+        version: nativeMeta.whisper.version,
+        platform: nativeMeta.whisper.platform,
+        engine: nativeMeta.whisper.engine,
+        addon: nativeMeta.whisper.addon,
+        addonSha256: nativeMeta.whisper.addonSha256,
+        cpuFloor: nativeMeta.whisper.cpuFloor,
+        gpu: nativeMeta.whisper.gpu,
+        crateLicences: nativeMeta.whisper.crates,
         defaultModel: { name: whisperDefaultModel().name, file: whisperDefaultModel().file, bytes: whisperDefaultModel().bytes, sha256: whisperDefaultModel().sha256 },
       }
     : {
         vendored: false,
-        path: whisperRelPath,
+        path: nativeRelPath,
         remedy:
           'install the complete Mercury archive for this platform; for a source build, run `bun run scripts/vendor/build-native.ts --pack whisper` (cargo and cmake), then `bun run build.ts`',
       },
-  semanticEmbedder: embedVendored && embedMeta
+  semanticEmbedder: nativeMeta.embed
     ? {
         vendored: true,
-        path: `${embedRelPath}/${embedMeta.platform}`,
-        version: embedMeta.version,
-        platform: embedMeta.platform,
-        engine: embedMeta.engine,
-        addon: embedMeta.addon,
-        addonSha256: embedMeta.addonSha256,
-        cpuFloor: embedMeta.cpuFloor,
-        gpu: embedMeta.gpu,
-        crateLicences: embedMeta.crates,
+        path: `${nativeRelPath}/${nativeMeta.embed.platform}`,
+        version: nativeMeta.embed.version,
+        platform: nativeMeta.embed.platform,
+        engine: nativeMeta.embed.engine,
+        addon: nativeMeta.embed.addon,
+        addonSha256: nativeMeta.embed.addonSha256,
+        cpuFloor: nativeMeta.embed.cpuFloor,
+        gpu: nativeMeta.embed.gpu,
+        crateLicences: nativeMeta.embed.crates,
         defaultModel: { name: embedDefaultModel().name, file: embedDefaultModel().file, bytes: embedDefaultModel().bytes, sha256: embedDefaultModel().sha256, license: embedDefaultModel().license, dimension: embedDefaultModel().dimension, ...(embedModelVendored ? { vendored: true as const, path: `${embedModelsRelPath}/${embedDefaultModel().file}` } : { vendored: false as const }) },
       }
     : {
         vendored: false,
-        path: embedRelPath,
+        path: nativeRelPath,
         remedy:
           'build the semantic embedder pack (`bun run scripts/vendor/build-native.ts --pack embed`, needs cargo), then re-run `bun run build.ts` — memory runs word match only meanwhile',
       },
@@ -1507,10 +1496,10 @@ const manifest = {
     ...(jsDebugVendored ? [] : ['js-debugger']),
     ...(nodeVendored ? [] : ['runtime']),
     ...(pythonVendored ? [] : ['python-runtime']),
-    ...(voiceVendored ? [] : ['voice-input']),
-    ...(whisperVendored ? [] : ['on-device-transcriber']),
-    ...(embedVendored ? [] : ['semantic-embedder']),
-    ...(desktopVendored ? [] : ['desktop-driver']),
+    ...(nativeMeta.voice ? [] : ['voice-input']),
+    ...(nativeMeta.whisper ? [] : ['on-device-transcriber']),
+    ...(nativeMeta.embed ? [] : ['semantic-embedder']),
+    ...(nativeMeta.desktop ? [] : ['desktop-driver']),
     ...(imagePackVendored ? [] : ['image-processing']),
     ...(brushVendored ? [] : ['shell-engine']),
     ...(bashVendored || !bashOwed ? [] : ['shell-bash']),

@@ -30,6 +30,7 @@ import { configCrewRows } from './config/configRowsCrew.js'
 import { useConfigList } from './config/useConfigList.js'
 import { useConfigExits } from './config/useConfigExits.js'
 import { useConfigKeys } from './config/useConfigKeys.js'
+import { usePendingWindow } from './config/usePendingWindow.js'
 import { configSubMenuView, configListView } from './config/ConfigViews.js'
 
 export { CONFIG_POPUP_WIDTH, CONFIG_POPUP_ROWS, CONFIG_POPUP_HINT, CONFIG_SEARCH_PLACEHOLDER, CONFIG_LIST_CHROME_ROWS, CONFIG_ROW_MARK, configPopupLine, configPopupFolder, configMoreRow, configWarningRows, configListWindow, type ConfigListWindow } from './config/configLayout.js'
@@ -107,7 +108,8 @@ export function Config({
   const media = useMediaConfig()
   const items: SettingsItem[] = []
 
-  items.push(...configFoldRows(rowKit))
+  const windowStep = usePendingWindow({ writeGlobal, recordSet })
+  items.push(...configFoldRows({ ...rowKit, windowStep }))
   const [seatFacts, setSeatFacts] = useState<SeatCeilingFacts | null>(null)
   const configStamp = useSyncExternalStore(subscribeGlobalConfigCache, getGlobalConfigCacheStamp, getGlobalConfigCacheStamp)
   useLoad(signal => {
@@ -144,7 +146,7 @@ export function Config({
   items.push(...media.items)
   const { searchMode, setSearchMode, query, setQuery, selected, filtered, searchRowUp, windowFor, win, moveTo } = useConfigList({ items, version, appState, themeSetting, seatFacts, configStamp, servedModel, jevStamp, localServer, media, onLine, compact, contentHeight, width, subMenu, setThinkingWarning })
 
-  const { saveAndClose, signInFromDoor, escape, activate } = useConfigExits({ changesRef, themeSetting, mountTheme, media, setAppState, onClose, writeFailed, setSubMenu, undoRef, bump, dirtyRef, setThinkingWarning, searchMode, query, setQuery, setSearchMode, filtered })
+  const { saveAndClose, signInFromDoor, escape, activate } = useConfigExits({ changesRef, themeSetting, mountTheme, media, setAppState, onClose, writeFailed, setSubMenu, undoRef, bump, dirtyRef, setThinkingWarning, searchMode, query, setQuery, setSearchMode, filtered, windowStep })
 
   useConfigKeys({ subMenu, escape, searchMode, setSearchMode, moveTo, setQuery, pastOpenEvent, filtered, selected, saveAndClose, activate })
 

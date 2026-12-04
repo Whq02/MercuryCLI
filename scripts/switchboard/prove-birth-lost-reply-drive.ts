@@ -10,6 +10,7 @@ import { controlSockPath } from '../../src/daemon/control/controlSocket.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { afterBootFace } from '../lib/bootFace.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = join(HERE, '..', '..')
@@ -18,7 +19,7 @@ const argAfter = (flag: string): string | undefined => {
   return at >= 0 ? process.argv[at + 1] : undefined
 }
 const DIST = argAfter('--dist') ?? join(REPO, 'dist', 'mercury.mjs')
-const VENDORED_NODE = join(dirname(DIST), 'vendor', 'node', 'bin', 'node')
+const VENDORED_NODE = vendoredNodeIn(dirname(DIST))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : nodeBinPath()
 const SCENE = argAfter('--scene') ?? 'lose-after-write'
 const COLS = Number(argAfter('--cols') ?? 120)

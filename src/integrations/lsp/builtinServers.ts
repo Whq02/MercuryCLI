@@ -18,6 +18,7 @@ import { MERCURY_RUFF_SERVER_NAME, builtinRuffServer, probeRuff } from './ruffLa
 import { mercuryLspEnabled, mercuryLspServersEnv } from './mercuryLsp.js'
 import { resolveMercuryRespawnEntry } from './respawnEntry.js'
 import { resolveWorkspaceTypescript } from './ts-sidecar/sidecar.js'
+import { resolveWorkspaceCompiler } from './ts-sidecar/sidecar/workspaceCompiler.js'
 import type { ScopedLspServerConfig } from './types.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
@@ -46,6 +47,7 @@ export function probeBuiltinTsServer(): {
   typescriptPath?: string
   typescriptSource?: 'project-local' | 'packaged'
   typescriptVersion?: string
+  projectCompiler?: { version: string; executable: boolean }
   entryScript?: string
   directEntry?: boolean
   reason?: string
@@ -92,12 +94,15 @@ export function probeBuiltinTsServer(): {
     typescriptPath?: string
     typescriptSource?: 'project-local' | 'packaged'
     typescriptVersion?: string
+    projectCompiler?: { version: string; executable: boolean }
     entryScript?: string
     directEntry?: boolean
     reason?: string
   } = { available: true, typescriptPath, entryScript: entry.script }
   if (typescriptSource) probe.typescriptSource = typescriptSource
   if (typescriptVersion) probe.typescriptVersion = typescriptVersion
+  const projectCompiler = resolveWorkspaceCompiler(getCwd())
+  if (projectCompiler) probe.projectCompiler = { version: projectCompiler.version, executable: projectCompiler.command !== undefined }
   if (entry.direct) probe.directEntry = true
   return probe
 }

@@ -99,7 +99,7 @@ export function coldSpecOf({ req, records, workspaceId, sessionId, runnerId, wor
   return { snapshot, effort, runnerArgv, spec }
 }
 
-export async function coldSeatAnswer({ req, deps, workspaceId, effectiveIsolation, modelKey, modelDisplayName, keyless, kit, preset, retainedNote, liveWorkers, runnerId, sessionId, workspaceKind, worktreePath, worktreeBranch, snapshot, effort, runnerArgv, spec, reg, pidFields }: AdmitSeat & ReturnType<typeof coldSpecOf> & { liveWorkers: ConcourseWorkerRecordV1[]; runnerId: string; sessionId: string; workspaceKind: ReturnType<typeof workspaceKindOf>; worktreePath: string | undefined; worktreeBranch: string | undefined; reg: ReturnType<WorkerRosterPort['registerLongLived']>; pidFields: ReturnType<typeof pidFieldsOf> }): Promise<ConcourseAdmitResult> {
+export async function coldSeatAnswer({ req, deps, workspaceId, effectiveIsolation, modelKey, modelSignOuts, modelDisplayName, keyless, kit, preset, retainedNote, liveWorkers, runnerId, sessionId, workspaceKind, worktreePath, worktreeBranch, snapshot, effort, runnerArgv, spec, reg, pidFields }: AdmitSeat & ReturnType<typeof coldSpecOf> & { liveWorkers: ConcourseWorkerRecordV1[]; runnerId: string; sessionId: string; workspaceKind: ReturnType<typeof workspaceKindOf>; worktreePath: string | undefined; worktreeBranch: string | undefined; reg: ReturnType<WorkerRosterPort['registerLongLived']>; pidFields: ReturnType<typeof pidFieldsOf> }): Promise<ConcourseAdmitResult> {
   try {
     await updateConcourseWorkersRidingOut(workers => {
       workers[runnerId!] = {
@@ -109,6 +109,7 @@ export async function coldSeatAnswer({ req, deps, workspaceId, effectiveIsolatio
         workspaceId,
         isolation: effectiveIsolation,
         modelKey,
+        ...(modelSignOuts !== undefined ? { modelSignOuts } : {}),
         effort,
         ...(keyless ? { keyless: true } : {}),
         ...(typeof req.agentName === 'string' && req.agentName.trim().length > 0

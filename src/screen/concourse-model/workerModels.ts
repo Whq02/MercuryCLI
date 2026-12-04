@@ -94,6 +94,10 @@ function familySeatSetting(family: string): string | undefined {
   return seatFamilyChoices().find(c => c.family === family)?.setting
 }
 
+export function familyHoldsNoCredentialWords(family: string): string {
+  return `the ${family} family holds no credential on this account`
+}
+
 function noCredentialAction(family: string, compatEndpoint?: string): string {
   const door = loginsActionFor(family, compatEndpoint)
   const other = seatFamilyChoices().find(c => c.family !== family)
@@ -244,7 +248,7 @@ function composeArms(
           detail:
             compatEndpoint !== undefined
               ? `the endpoint '${compatEndpoint}' (${route} family) holds no credential on this account`
-              : `the ${route} family holds no credential on this account`,
+              : familyHoldsNoCredentialWords(route),
           action: noCredentialAction(route, compatEndpoint),
         }
   return { session, crew: session }

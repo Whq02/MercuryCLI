@@ -1,5 +1,6 @@
 import { pollUntil } from '../../platform/async/deadline.js'
 import type { HostBox } from './boxes.js'
+import { hfVenvSteps } from './bank.js'
 import { boxAbsolutePath, boxJoin, psQuote, runBoxScript, shQuote } from './boxExecution.js'
 import { fitsBox, boxFitWords, type BoxRecipe } from './boxRecipes.js'
 import { sealDownloadedBank, verifyBoxBank } from './boxBank.js'
@@ -83,7 +84,7 @@ export async function startBoxEngine(box: HostBox, recipe: BoxRecipe, options: B
       const venv = boxJoin(box, own, 'hf')
       const hf = boxJoin(box, venv, 'bin/hf')
       step('downloading ' + recipe.downloadGb + ' GB from https://huggingface.co/' + recipe.model + ' to ' + destination + ' (hours on a slow line; the download resumes if it stops)')
-      const script = 'mkdir -p ' + shQuote(own) + '; cd ' + shQuote(own) + '; python3 -I -m venv ' + shQuote(venv) + '; ' + shQuote(boxJoin(box, venv, 'bin/pip')) + ' install huggingface_hub; ' + shQuote(hf) + ' download ' + shQuote(recipe.model) + (recipe.revision ? ' --revision ' + shQuote(recipe.revision) : '') + ' --include ' + recipe.files!.map(shQuote).join(' ') + ' --local-dir ' + shQuote(destination)
+      const script = hfVenvSteps(own, venv).join('; ') + '; ' + shQuote(boxJoin(box, venv, 'bin/pip')) + ' install huggingface_hub; ' + shQuote(hf) + ' download ' + shQuote(recipe.model) + (recipe.revision ? ' --revision ' + shQuote(recipe.revision) : '') + ' --include ' + recipe.files!.map(shQuote).join(' ') + ' --local-dir ' + shQuote(destination)
       await runBoxScript(box, script, runner, signal, 12 * 3600_000)
       await sealDownloadedBank(box, recipe, destination, runner, signal)
     }

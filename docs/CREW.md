@@ -196,7 +196,9 @@ the worktree could not be read), the worktree is kept (`worktreeKept: true`),
 the session stays in it, and the result names what it holds so you can fold
 again. When the fold does not land, nothing moves on the target branch, the
 session stays in the worktree, and the result's verdict says why and what to do
-next.
+next. The session's abort signal stops that fold anywhere before it publishes,
+a fold waiting its turn included: it is set aside with nothing moved and says
+the session stopped it. A fold whose publish has begun finishes.
 
 The queue lives under the repository's `.git` common directory at
 `mercury-fold/queue.sqlite` and runs folds one at a time away from your working
@@ -275,18 +277,20 @@ headless run in a folder never trusted leaves it to the next fold or trusted
 start there. It clears the stale lock, keeps the lane's work, and queues a
 notice naming each lane and where it landed or why it did not. A queue row that
 names a worktree, file, commit or branch that is not the repository's own is
-set aside, and nothing it names is touched. The fold's own checkouts and merges
-run no git hooks. A write a shell program computes while it runs is not
-stopped by a lease; an isolated worktree and the fold's out-of-lease refusal
-cover it.
+set aside, and nothing it names is touched. A row whose lane worktree has since
+been removed is still settled: the target checkout is put back and its index
+lock released, and nothing is done where the worktree was. If the fold had
+captured nothing of that lane, the notice says its worktree is gone and nothing
+of the lane was captured. The fold's own checkouts and merges run no git hooks.
+A write a shell program computes while it runs is not stopped by a lease; an
+isolated worktree and the fold's out-of-lease refusal cover it.
 
 Limits of the fold queue:
 
 - On Windows, a bash `fold.verifyCmd` ends its MSYS process group when it
   exits (falling back to parent-link tree termination if no group id was
   reported); on Unix, `SIGKILL` of Mercury leaves the verify group running, and
-  a child that calls `setsid` outlives it. The session's abort signal stops a
-  running verify command, never a fold waiting its turn in the queue.
+  a child that calls `setsid` outlives it.
 - Between releasing the lane's leases and granting the reconciler's leases,
   another holder can take a conflicted path; a directory lease is released whole
   for the reconciler round.
@@ -467,7 +471,10 @@ carries on once on its own: the image goes to it as `[image]` with a line
 saying so, and a second refusal ends the turn as it would have. A crewmate
 that hits a usage limit pauses instead of being marked failed: its row reads paused with the
 reset time the provider stated, and it starts again by itself at that time,
-or as soon as you log in on another account, with the same model.
+or as soon as you log in on another account, with the same model. If the
+provider refuses it again with a new usage window, it pauses again until that
+reset; if it is refused again on a short wait, its row says it retried once
+and a message resumes it.
 
 
 ## Messages

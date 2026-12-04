@@ -1,3 +1,7 @@
+import type * as bindings from './bindings.js'
+
+type Declared = { [Pack in 'tty' | 'embed' | 'desktop' | 'voice' | 'whisper']: readonly (keyof (typeof bindings)[Pack])[] }
+
 export const NATIVE_EXPORTS = {
   darwin: {
     tty: [
@@ -210,4 +214,4 @@ export const NATIVE_EXPORTS = {
       'unloadModel',
     ],
   },
-} as const
+} as const satisfies Record<'darwin' | 'linux' | 'win32', Declared>

@@ -1,0 +1,523 @@
+import { spawn, spawnSync } from 'node:child_process'
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import * as path from 'node:path'
+import { PassThrough, type Readable, type Writable } from 'node:stream'
+import { pathToFileURL } from 'node:url'
+import { createFrameReader, createFrameWriter, type JsonRpcMessage } from '../../src/integrations/lsp/sidecarFraming.ts'
+import { CHILD_WITHHELD_CREDENTIAL_ENV_VARS } from '../../src/models/sign-in/credentials/credentialEnvSpellings.ts'
+import { REPO, TS_SIDECAR_ENTRY, armScratch, check, cleanup, finish, openToolDoor, section, writeProject } from './lspProofDoor.ts'
+
+type Item = { range: { start: { line: number; character: number }; end: { line: number; character: number } }; severity: number; code?: number | string; source: string; message: string }
+type Compiler = 'its own 7' | 'its own 7 without the executable' | 'its own 7 with an executable that will not start' | 'its own 6' | 'none'
+
+const DOOR = 'src/integrations/lsp/ts-sidecar/sidecar/workspaceCompiler.ts'
+const DESK = 'src/integrations/lsp/ts-sidecar/sidecar/diagnostics.ts'
+const PLATFORM = `typescript-${process.platform}-${process.arch}`
+const NATIVE_HOME = path.join(REPO, 'node_modules', '@typescript', 'native')
+const PLATFORM_HOME = path.join(REPO, 'node_modules', '@typescript', PLATFORM)
+const CLASSIC_HOME = path.join(REPO, 'node_modules', 'typescript')
+const PACKAGED = path.join(CLASSIC_HOME, 'lib', 'typescript.js')
+const EXECUTABLE = path.join(PLATFORM_HOME, 'lib', process.platform === 'win32' ? 'tsc.exe' : 'tsc')
+const FAKE = path.join(REPO, 'scripts', 'lsp', 'fixtures', 'fake-ts7-compiler.mjs')
+const WITHHELD = CHILD_WITHHELD_CREDENTIAL_ENV_VARS[0]!
+
+const MAIN = "import readme from './readme.md' with { type: 'text' }\nimport { limit, spare } from './lengths'\n\nexport const total: number = Math.sumPrecise([0.1, 0.2])\nexport const words: number = readme.length + limit\nexport const cache = new Map<string, number>().getOrInsert('a', 1)\n"
+const LENGTHS = 'export const limit: number = 3\nexport const spare: number = 4\n'
+const LENGTHS_WRONG = "export const limit: string = 'three'\nexport const spare: number = 4\n"
+const WIDE = "const 名前 = '😀😀'; export const n: number = 名前\nexport const sum: number = Math.sumPrecise([1, 2])\n"
+const WS7: Record<string, string> = {
+  'package.json': JSON.stringify({ name: 'ws7', private: true, type: 'module' }),
+  'tsconfig.json': JSON.stringify({ compilerOptions: { target: 'es2026', module: 'esnext', moduleResolution: 'bundler', strict: true, noEmit: true, types: [] }, include: ['src/**/*'] }),
+  'src/ambient.d.ts': 'declare module "*" with { type: "text" } {\n  const content: string\n  export default content\n}\n',
+  'src/lengths.ts': LENGTHS,
+  'src/main.ts': MAIN,
+  'src/readme.md': 'kept as text\n',
+  'unlisted.ts': 'export const total: number = Math.sumPrecise([0.1, 0.2])\n',
+}
+const APP = "export function pass(value) {\n  return value\n}\nexport const sum: number = Math.sumPrecise([1, 2])\nexport const wrong: number = 'x'\n"
+const VITE7: Record<string, string> = {
+  'package.json': JSON.stringify({ name: 'vite7', private: true, type: 'module' }),
+  'tsconfig.json': JSON.stringify({ files: [], references: [{ path: './tsconfig.app.json' }] }),
+  'tsconfig.app.json': JSON.stringify({ compilerOptions: { target: 'es2026', module: 'esnext', moduleResolution: 'bundler', strict: false, noEmit: true, types: [] }, include: ['src'] }),
+  'src/app.ts': APP,
+}
+const REFS7: Record<string, string> = {
+  'package.json': JSON.stringify({ name: 'refs7', private: true, type: 'module' }),
+  'tsconfig.json': JSON.stringify({ compilerOptions: { target: 'es2026', module: 'esnext', moduleResolution: 'bundler', strict: true, noEmit: true, types: [] }, include: ['src'], references: [{ path: './tsconfig.node.json' }] }),
+  'tsconfig.node.json': JSON.stringify({ compilerOptions: { composite: true, target: 'es2026', module: 'esnext', moduleResolution: 'bundler', strict: false, types: [], emitDeclarationOnly: true, outDir: './node_modules/.tmp' }, include: ['vite.config.ts'] }),
+  'src/app.ts': 'export const app: number = 1\n',
+  'vite.config.ts': APP,
+}
+const JS7: Record<string, string> = {
+  'package.json': JSON.stringify({ name: 'js7', private: true }),
+  'tsconfig.json': JSON.stringify({ compilerOptions: { allowJs: true, checkJs: true, noEmit: true, module: 'commonjs', types: [] }, include: ['src'] }),
+  'src/shapes.js': [
+    '/**',
+    ' * @typedef {Object} Point',
+    ' * @property {number} x',
+    ' * @property {number} y',
+    ' */',
+    '',
+    '/** @enum {string} */',
+    "const Colour = { Red: 'red', Blue: 'blue' }",
+    '',
+    '/**',
+    ' * @constructor',
+    ' * @param {string} name',
+    ' */',
+    'function Shape(name) {',
+    '  this.name = name',
+    '  /** @type {Point[]} */',
+    '  this.points = []',
+    '}',
+    '',
+    '/** @type {function(string): number} */',
+    'const size = s => s.length',
+    '',
+    '/** @param {Object} bag */',
+    'function keys(bag) {',
+    '  return Object.keys(bag).concat(bag.anything)',
+    '}',
+    '',
+    'module.exports = { Colour, Shape, size, keys }',
+    '',
+  ].join('\n'),
+  'src/use.js': [
+    "const { Colour, Shape, size, keys } = require('./shapes')",
+    '',
+    '/** @type {Colour} */',
+    'const colour = Colour.Red',
+    '',
+    "const shape = new Shape('tri')",
+    'const count = size(4) + keys({ a: 1 }).length',
+    'module.exports = { colour, shape, count }',
+    '',
+  ].join('\n'),
+}
+
+const scratch = armScratch('lsp-workspace-ts7')
+const uriOf = (file: string): string => pathToFileURL(file).href
+const brief = (items: Item[] | undefined): string => (items === undefined ? 'no answer' : items.map(item => `${item.range.start.line + 1}:${item.range.start.character + 1} TS${String(item.code)}`).join(' | ') || 'none')
+const languageOf = (file: string): string => (file.endsWith('.js') ? 'javascript' : 'typescript')
+
+function workspace(name: string, files: Record<string, string>, compiler: Compiler): string {
+  const root = realpathSync(writeProject(scratch, name, files))
+  const modules = path.join(root, 'node_modules')
+  if (compiler === 'none') return root
+  mkdirSync(path.join(modules, '@typescript'), { recursive: true })
+  if (compiler === 'its own 6') {
+    symlinkSync(realpathSync(CLASSIC_HOME), path.join(modules, 'typescript'), 'junction')
+    return root
+  }
+  cpSync(NATIVE_HOME, path.join(modules, 'typescript'), { recursive: true, dereference: true })
+  if (compiler === 'its own 7') symlinkSync(realpathSync(PLATFORM_HOME), path.join(modules, '@typescript', PLATFORM), 'junction')
+  if (compiler === 'its own 7 with an executable that will not start') {
+    writeProject(modules, path.join('@typescript', PLATFORM), { 'package.json': JSON.stringify({ name: `@typescript/${PLATFORM}`, version: '7.9.9' }), [`lib/${path.basename(EXECUTABLE)}`]: 'not a program\n' })
+  }
+  return root
+}
+
+function ownCompilerSays(root: string, project: string = root): string[] {
+  const run = spawnSync(EXECUTABLE, ['--noEmit', '--pretty', 'false', '-p', project], { cwd: root, encoding: 'utf8', windowsHide: true })
+  return `${run.stdout ?? ''}${run.stderr ?? ''}`.split('\n').flatMap(line => {
+    const hit = /^(.+?)\((\d+),(\d+)\): error TS(\d+):/.exec(line)
+    return hit ? [`${hit[1]!.replaceAll('\\', '/')} ${hit[2]}:${hit[3]} TS${hit[4]}`] : []
+  }).sort()
+}
+
+function talk(write: Writable, read: Readable) {
+  const send = createFrameWriter(write)
+  const waiting = new Map<number, (msg: JsonRpcMessage) => void>()
+  const published: Array<{ uri: string; diagnostics: Item[] }> = []
+  let nextId = 1
+  const reader = createFrameReader(
+    msg => {
+      if (msg.method === 'textDocument/publishDiagnostics') published.push(msg.params as { uri: string; diagnostics: Item[] })
+      if (typeof msg.id === 'number' && msg.method === undefined) waiting.get(msg.id)?.(msg)
+    },
+    error => console.log(`        protocol error: ${error.message}`),
+  )
+  read.on('data', (chunk: Buffer) => reader(chunk))
+  const request = (method: string, params?: unknown): Promise<JsonRpcMessage> => {
+    const id = nextId++
+    return new Promise(resolve => {
+      const timer = setTimeout(() => resolve({ jsonrpc: '2.0', id, error: { code: -1, message: `${method} was not answered in 60 s` } }), 60_000)
+      waiting.set(id, msg => {
+        clearTimeout(timer)
+        waiting.delete(id)
+        resolve(msg)
+      })
+      send({ jsonrpc: '2.0', id, method, ...(params !== undefined ? { params } : {}) })
+    })
+  }
+  const notify = (method: string, params?: unknown): void => send({ jsonrpc: '2.0', method, ...(params !== undefined ? { params } : {}) })
+  return {
+    request,
+    notify,
+    published,
+    async begin(root: string, typescriptPath?: string): Promise<string | undefined> {
+      const answer = await request('initialize', { processId: process.pid, rootUri: uriOf(root), workspaceFolders: [{ uri: uriOf(root), name: path.basename(root) }], capabilities: {}, ...(typescriptPath ? { initializationOptions: { typescriptPath } } : {}) })
+      notify('initialized', {})
+      return (answer.result as { serverInfo?: { version?: string } } | undefined)?.serverInfo?.version
+    },
+    open(file: string, text: string): void {
+      notify('textDocument/didOpen', { textDocument: { uri: uriOf(file), languageId: languageOf(file), version: 1, text } })
+    },
+    change(file: string, text: string): void {
+      notify('textDocument/didChange', { textDocument: { uri: uriOf(file), version: 2 }, contentChanges: [{ text }] })
+    },
+    save(file: string, text: string): void {
+      writeFileSync(file, text)
+      notify('textDocument/didChange', { textDocument: { uri: uriOf(file), version: 3 }, contentChanges: [{ text }] })
+      notify('textDocument/didSave', { textDocument: { uri: uriOf(file) } })
+    },
+    async pull(file: string): Promise<Item[] | undefined> {
+      const answer = await request('textDocument/diagnostic', { textDocument: { uri: uriOf(file) } })
+      return (answer.result as { items?: Item[] } | undefined)?.items
+    },
+    async pushedAfter(file: string, from: number): Promise<Item[] | undefined> {
+      const until = Date.now() + 20_000
+      for (;;) {
+        const hit = published.slice(from).find(entry => entry.uri === uriOf(file))
+        if (hit || Date.now() > until) return hit?.diagnostics
+        await new Promise(resolve => setTimeout(resolve, 25))
+      }
+    },
+  }
+}
+
+function sidecarProcess(root: string) {
+  const child = spawn(process.execPath, [TS_SIDECAR_ENTRY], { cwd: root, env: { ...process.env, MERCURY_LSP_DEBUG: '1' }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+  let stderr = ''
+  child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString() })
+  const exited = new Promise<void>(resolve => child.once('exit', () => resolve()))
+  const client = talk(child.stdin, child.stdout)
+  return {
+    ...client,
+    child,
+    stderr: () => stderr,
+    compilerPid: (): number | undefined => {
+      const hit = /pid=(\d+)/.exec(stderr)
+      return hit ? Number(hit[1]) : undefined
+    },
+    async end(): Promise<void> {
+      await client.request('shutdown')
+      client.notify('exit')
+      await Promise.race([exited, new Promise(resolve => setTimeout(resolve, 5_000))])
+      child.kill('SIGKILL')
+    },
+  }
+}
+
+async function within(ms: number, holds: () => Promise<boolean>): Promise<boolean> {
+  const until = Date.now() + ms
+  for (;;) {
+    if (await holds()) return true
+    if (Date.now() > until) return false
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+}
+
+async function goneWithin(pid: number | undefined, ms: number): Promise<boolean> {
+  if (pid === undefined) return false
+  const until = Date.now() + ms
+  for (;;) {
+    try {
+      process.kill(pid, 0)
+    } catch {
+      return true
+    }
+    if (Date.now() > until) return false
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+}
+
+if (!existsSync(EXECUTABLE)) {
+  check(`this tree holds the TypeScript 7 executable for ${process.platform}-${process.arch}`, false, `${EXECUTABLE} is absent; run bun install in this tree so node_modules/@typescript/${PLATFORM} is installed`)
+  finish('prove-lsp-workspace-ts7')
+}
+
+section('§1 a workspace on its own TypeScript 7: the answer is its compiler\'s')
+const ws7 = workspace('ws7', WS7, 'its own 7')
+const main7 = path.join(ws7, 'src', 'main.ts')
+const lengths7 = path.join(ws7, 'src', 'lengths.ts')
+const ambient7 = path.join(ws7, 'src', 'ambient.d.ts')
+check('control: the workspace is clean under its own tsc', ownCompilerSays(ws7).length === 0, ownCompilerSays(ws7).join(' | '))
+const seven = sidecarProcess(ws7)
+let widePosition = -1
+try {
+  await seven.begin(ws7, PACKAGED)
+  const mark = seven.published.length
+  seven.open(main7, MAIN)
+  const pulledClean = await seven.pull(main7)
+  check('src/main.ts, clean under its own tsc, is clean in Mercury\'s answer', pulledClean?.length === 0, `Mercury reports ${brief(pulledClean)}; a file its tsconfig lists is answered by the workspace's compiler in ${DESK} (of) through ${DOOR} (openCompilerDoor)`)
+  check('src/ambient.d.ts is clean too, and the unused import in src/main.ts is not reported (a hint is not what tsc prints)', (await seven.pull(ambient7))?.length === 0 && pulledClean?.every(item => item.severity <= 2) === true, `ambient ${brief(await seven.pull(ambient7))}; main ${brief(pulledClean)}; ${DOOR} (reportable) keeps errors and warnings only`)
+  const pushedClean = await seven.pushedAfter(main7, mark)
+  check('the diagnostics pushed after the file opens are clean as well', pushedClean?.length === 0, `pushed ${brief(pushedClean)}; ${DESK} (schedulePublish) must ask the same door as a pull`)
+
+  const planted = `${MAIN}export const wrong: number = 'seven'\n`
+  const beforeEdit = seven.published.length
+  seven.change(main7, planted)
+  const pulledWrong = await seven.pull(main7)
+  check('a real error planted by an unsaved edit is reported once, with the compiler\'s own code (TS2322 at 7:14)', brief(pulledWrong) === '7:14 TS2322' && pulledWrong?.[0]?.source === 'mercury-ts', `Mercury reports ${brief(pulledWrong)}; the unsaved text must reach the compiler through ${DOOR} (settle) and the packaged compiler must not be asked as well`)
+  const pushedWrong = await seven.pushedAfter(main7, beforeEdit)
+  check('the pushed diagnostics hold that same single error', brief(pushedWrong) === '7:14 TS2322', `pushed ${brief(pushedWrong)}`)
+  seven.change(main7, MAIN)
+  check('taken back, the file is clean again', (await seven.pull(main7))?.length === 0, brief(await seven.pull(main7)))
+
+  seven.save(main7, planted)
+  check('written to disk and saved, the error is in the next answer at once', brief(await seven.pull(main7)) === '7:14 TS2322', `${brief(await seven.pull(main7))}; a file that is not open is lent to the compiler with its disk text in ${DOOR} (answerFor)`)
+  seven.save(main7, MAIN)
+  seven.open(lengths7, LENGTHS)
+  seven.save(lengths7, LENGTHS_WRONG)
+  check('a dependency saved to disk changes its importer\'s answer at once (TS2322 at 5:14 in src/main.ts)', brief(await seven.pull(main7)) === '5:14 TS2322', `${brief(await seven.pull(main7))}; a saved file must be shown to the compiler again in ${DOOR} (settle)`)
+  seven.save(lengths7, LENGTHS)
+  check('restored, the importer is clean again', (await seven.pull(main7))?.length === 0, brief(await seven.pull(main7)))
+
+  seven.open(lengths7, LENGTHS)
+  const heldOpen = await seven.pull(lengths7)
+  seven.save(lengths7, LENGTHS_WRONG)
+  const afterHeldSave = await seven.pull(main7)
+  check('a dependency the compiler held open with other text, then saved, changes its importer\'s answer at once', heldOpen?.length === 0 && brief(afterHeldSave) === '5:14 TS2322', `held open: ${brief(heldOpen)}; importer after the save: ${brief(afterHeldSave)}; a file that left the open set is shown to the compiler with its disk text in ${DOOR} (settle)`)
+  seven.save(lengths7, LENGTHS)
+  check('restored, the importer is clean again', (await seven.pull(main7))?.length === 0, brief(await seven.pull(main7)))
+
+  writeFileSync(lengths7, LENGTHS_WRONG)
+  const noticed = await within(3_000, async () => brief(await seven.pull(main7)) === '5:14 TS2322')
+  check('a dependency rewritten on disk by another program, with nothing told to Mercury, shows in its importer\'s answer within 3 s', noticed, `the importer still reads ${brief(await seven.pull(main7))} after 3 s; the compiler is started with no file watching offered so that it reads the disk by itself, and where it does not on this OS ${DOOR} has to tell it what changed`)
+  writeFileSync(lengths7, LENGTHS)
+  check('restored the same way, the importer is clean again within 3 s', await within(3_000, async () => (await seven.pull(main7))?.length === 0), brief(await seven.pull(main7)))
+
+  const wide7 = path.join(ws7, 'src', 'wide.ts')
+  writeFileSync(wide7, WIDE)
+  const wideAnswer = await seven.pull(wide7)
+  widePosition = wideAnswer?.[0]?.range.start.character ?? -1
+  check('a file written after the project was listed is answered by the compiler (Math.sumPrecise is known), and its one error, after CJK text and two emoji, sits at UTF-16 column 33', brief(wideAnswer) === `1:${WIDE.indexOf('n: number') + 1} TS2322`, `${brief(wideAnswer)}; ${DOOR} must offer UTF-16 positions alone, and ${DESK} (listedByConfig) must list a new file again`)
+
+  const unlisted = await seven.pull(path.join(ws7, 'unlisted.ts'))
+  check('a file no tsconfig lists keeps the packaged compiler\'s answer, as on the candidate (it does not know Math.sumPrecise: TS2339)', brief(unlisted) === '1:35 TS2339', `${brief(unlisted)}; ${DESK} (of) sends only a file a tsconfig lists to the workspace's compiler`)
+
+  const pid = seven.compilerPid()
+  check('the sidecar says which compiler answers and names its process', pid !== undefined && /diagnostics by the workspace's typescript@7\./.test(seven.stderr()), seven.stderr().slice(-400))
+  await seven.end()
+  check('after shutdown the compiler\'s process is gone', await goneWithin(pid, 5_000), `pid ${String(pid)} is still alive; ${DOOR} (stop) closes its stdin and ends it`)
+} finally {
+  seven.child.kill('SIGKILL')
+}
+
+const killed = sidecarProcess(ws7)
+try {
+  await killed.begin(ws7, PACKAGED)
+  await killed.pull(main7)
+  const pid = killed.compilerPid()
+  killed.child.kill('SIGKILL')
+  check('after the sidecar is killed the compiler\'s process is gone too', await goneWithin(pid, 5_000), `pid ${String(pid)} outlived its sidecar; the compiler must be started with the sidecar's pipe as its stdin so it ends when the pipe closes`)
+} finally {
+  killed.child.kill('SIGKILL')
+}
+
+section('§2 JavaScript checked through JSDoc on TypeScript 7: Mercury\'s answer is its tsc\'s, line for line')
+const js7 = workspace('js7', JS7, 'its own 7')
+const expectedJs = ownCompilerSays(js7)
+const script = sidecarProcess(js7)
+try {
+  await script.begin(js7, PACKAGED)
+  const answered: string[] = []
+  for (const rel of ['src/shapes.js', 'src/use.js']) {
+    for (const item of (await script.pull(path.join(js7, rel))) ?? []) answered.push(`${rel} ${item.range.start.line + 1}:${item.range.start.character + 1} TS${String(item.code)}`)
+  }
+  check('control: its own tsc reports errors in both files', expectedJs.some(line => line.startsWith('src/shapes.js')) && expectedJs.some(line => line.startsWith('src/use.js')), expectedJs.join(' | '))
+  check(`Mercury reports the same ${expectedJs.length} errors at the same places`, JSON.stringify(answered.sort()) === JSON.stringify(expectedJs), `tsc: ${expectedJs.join(' | ')} · Mercury: ${answered.join(' | ')}`)
+  await script.end()
+} finally {
+  script.child.kill('SIGKILL')
+}
+
+section('§3 a root whose tsconfig.json only refers to tsconfig.app.json (as Vite writes it): the file the referred project lists is answered by its compiler, under that project\'s options')
+const vite7 = workspace('vite7', VITE7, 'its own 7')
+const expectedApp = ownCompilerSays(vite7, path.join(vite7, 'tsconfig.app.json'))
+const vite = sidecarProcess(vite7)
+try {
+  await vite.begin(vite7, PACKAGED)
+  const app = await vite.pull(path.join(vite7, 'src', 'app.ts'))
+  check('control: tsc -p tsconfig.app.json reports the one real error, and neither the untyped parameter (strict is off there) nor Math.sumPrecise', JSON.stringify(expectedApp) === JSON.stringify(['src/app.ts 5:14 TS2322']), expectedApp.join(' | '))
+  check('Mercury reports that one error and no other', brief(app) === '5:14 TS2322', `${brief(app)}; a file listed by a project the nearest tsconfig refers to is the workspace compiler's in ${DESK} (listedByConfig)`)
+  await vite.end()
+} finally {
+  vite.child.kill('SIGKILL')
+}
+
+const refs7 = workspace('refs7', REFS7, 'its own 7')
+const expectedNode = ownCompilerSays(refs7, path.join(refs7, 'tsconfig.node.json'))
+const refs = sidecarProcess(refs7)
+try {
+  await refs.begin(refs7, PACKAGED)
+  const config = await refs.pull(path.join(refs7, 'vite.config.ts'))
+  check('control: where tsconfig.json lists src and refers to tsconfig.node.json, tsc -p tsconfig.node.json reports the one real error in vite.config.ts', JSON.stringify(expectedNode) === JSON.stringify(['vite.config.ts 5:14 TS2322']), expectedNode.join(' | '))
+  check('Mercury reports that one error for vite.config.ts, which the nearest tsconfig does not list and the project it refers to does', brief(config) === '5:14 TS2322', `${brief(config)}; ${DESK} (listedByConfig) reads the lists of the projects the nearest tsconfig refers to`)
+  await refs.end()
+} finally {
+  refs.child.kill('SIGKILL')
+}
+
+section('§4 a workspace on its own TypeScript 6, and one with none: the candidate\'s road, no second process')
+const ws6 = workspace('ws6', { ...WS7, 'src/wide.ts': WIDE }, 'its own 6')
+const six = sidecarProcess(ws6)
+let packagedMain: Item[] | undefined
+let packagedAmbient: Item[] | undefined
+try {
+  const version = await six.begin(ws6)
+  six.open(path.join(ws6, 'src', 'main.ts'), MAIN)
+  packagedMain = await six.pull(path.join(ws6, 'src', 'main.ts'))
+  packagedAmbient = await six.pull(path.join(ws6, 'src', 'ambient.d.ts'))
+  const wide6 = await six.pull(path.join(ws6, 'src', 'wide.ts'))
+  check('the workspace\'s own TypeScript 6 answers, as on the candidate (TS2339 on Math.sumPrecise, three TS1005 in the ambient file)', version?.startsWith('6.') === true && packagedMain?.some(item => item.code === 2339) === true && packagedAmbient?.filter(item => item.code === 1005).length === 3, `server ${String(version)} · main ${brief(packagedMain)} · ambient ${brief(packagedAmbient)}`)
+  check('the error after CJK text and two emoji sits at the same column in both workspaces', wide6?.[0]?.range.start.character === widePosition && widePosition === WIDE.indexOf('n: number'), `TypeScript 6 says ${String(wide6?.[0]?.range.start.character)}, TypeScript 7 says ${String(widePosition)}, the text says ${WIDE.indexOf('n: number')}`)
+  check('no second compiler is started for it', !/the workspace's/.test(six.stderr()), six.stderr().slice(-300))
+  await six.end()
+} finally {
+  six.child.kill('SIGKILL')
+}
+const bare = workspace('bare', WS7, 'none')
+const none = sidecarProcess(bare)
+try {
+  await none.begin(bare, PACKAGED)
+  const answer = await none.pull(path.join(bare, 'src', 'main.ts'))
+  check('with no typescript in the workspace the packaged compiler answers as it does today, and nothing else is started', brief(answer) === brief(packagedMain) && !/the workspace's/.test(none.stderr()), `${brief(answer)} against ${brief(packagedMain)}`)
+  await none.end()
+} finally {
+  none.child.kill('SIGKILL')
+}
+
+section('§5 a TypeScript 7 workspace whose executable is missing or will not start: the packaged compiler answers, as on the candidate')
+const noExe = workspace('no-exe', WS7, 'its own 7 without the executable')
+const missing = sidecarProcess(noExe)
+try {
+  await missing.begin(noExe, PACKAGED)
+  const answer = await missing.pull(path.join(noExe, 'src', 'main.ts'))
+  check(`without the package for ${process.platform}-${process.arch} the packaged compiler answers`, brief(answer) === brief(packagedMain), `${brief(answer)} against ${brief(packagedMain)}`)
+  check('the sidecar says why', new RegExp(`has no executable for ${process.platform}-${process.arch}`).test(missing.stderr()), missing.stderr().slice(-300))
+  await missing.end()
+} finally {
+  missing.child.kill('SIGKILL')
+}
+const badExe = workspace('bad-exe', WS7, 'its own 7 with an executable that will not start')
+const broken = sidecarProcess(badExe)
+try {
+  await broken.begin(badExe, PACKAGED)
+  const answers = [await broken.pull(path.join(badExe, 'src', 'main.ts')), await broken.pull(path.join(badExe, 'src', 'main.ts')), await broken.pull(path.join(badExe, 'src', 'main.ts'))]
+  check('an executable that will not start costs no answer: three requests, three answers from the packaged compiler', answers.every(answer => brief(answer) === brief(packagedMain)), answers.map(brief).join(' · '))
+  const symbols = await broken.request('textDocument/documentSymbol', { textDocument: { uri: uriOf(path.join(badExe, 'src', 'main.ts')) } })
+  check('the sidecar is alive after it', Array.isArray(symbols.result), JSON.stringify(symbols.error ?? null))
+  await broken.end()
+} finally {
+  broken.child.kill('SIGKILL')
+}
+
+section('§6 the door, with a compiler planted in its place: what it is given, how long it is waited for, how often it is started')
+const { runTsLspSidecar } = await import('../../src/integrations/lsp/ts-sidecar/sidecar.ts')
+const planted = workspace('planted', WS7, 'none')
+const plantedMain = path.join(planted, 'src', 'main.ts')
+process.env.FAKE_TS7_MARKER = 'reaches the compiler'
+process.env.FAKE_TS7_WITHHELD = CHILD_WITHHELD_CREDENTIAL_ENV_VARS.join(',')
+
+function sidecarInProcess(mode: string, deadlineMs?: number) {
+  const starts = path.join(scratch, `starts-${mode}.txt`)
+  writeFileSync(starts, '')
+  const toSidecar = new PassThrough()
+  const fromSidecar = new PassThrough()
+  const lines: string[] = []
+  const ended = runTsLspSidecar(toSidecar, fromSidecar, { typescriptPath: PACKAGED, workspaceCompiler: { version: '7.9.9', command: process.execPath, args: [FAKE, mode, starts], ...(deadlineMs !== undefined ? { deadlineMs } : {}) }, log: line => lines.push(line) })
+  return {
+    ...talk(toSidecar, fromSidecar),
+    lines,
+    started: (): number => readFileSync(starts, 'utf8').split('\n').filter(Boolean).length,
+    async end(): Promise<void> {
+      toSidecar.end()
+      await ended
+    },
+  }
+}
+
+const withheldBefore = process.env[WITHHELD]
+process.env[WITHHELD] = 'planted-by-prove-lsp-workspace-ts7'
+const answering = sidecarInProcess('answers')
+await answering.begin(planted)
+answering.open(plantedMain, MAIN)
+const fromFake = await answering.pull(plantedMain)
+const seen = ((): { text?: string; marker?: string; withheld?: string[] } => {
+  try {
+    return JSON.parse(fromFake?.[0]?.message ?? '{}') as { text?: string; marker?: string; withheld?: string[] }
+  } catch {
+    return {}
+  }
+})()
+check('the planted compiler\'s error is the answer, under Mercury\'s own source name, and its hint is dropped', fromFake?.length === 1 && fromFake[0]?.code === 7999 && fromFake[0]?.source === 'mercury-ts', JSON.stringify(fromFake))
+check('the compiler is given the text Mercury holds for the open file', seen.text === MAIN, `it holds ${JSON.stringify(seen.text)?.slice(0, 120)}`)
+check(`its environment is the one Mercury gives a language server: ${WITHHELD}, set in this process, is absent in the child; a plain variable is there`, seen.marker === 'reaches the compiler' && Array.isArray(seen.withheld) && seen.withheld.length === 0, `marker ${JSON.stringify(seen.marker)} · withheld names present ${JSON.stringify(seen.withheld)}; ${DOOR} (start) must start it with languageServerEnv()`)
+await answering.end()
+if (withheldBefore === undefined) delete process.env[WITHHELD]
+else process.env[WITHHELD] = withheldBefore
+
+const silent = sidecarInProcess('silent', 1_000)
+await silent.begin(planted)
+silent.open(plantedMain, MAIN)
+let answered = false
+const asked = Date.now()
+const slowPull = silent.pull(plantedMain).then(items => {
+  answered = true
+  return items
+})
+const symbols = await silent.request('textDocument/documentSymbol', { textDocument: { uri: uriOf(plantedMain) } })
+await new Promise(resolve => setTimeout(resolve, 0))
+const stillWaiting = !answered
+const slowAnswer = await slowPull
+check('a compiler that does not answer does not hold the sidecar: document symbols asked meanwhile are answered while the diagnostics request still waits', Array.isArray(symbols.result) && stillWaiting, `symbols ${Array.isArray(symbols.result) ? 'answered' : 'not answered'}; the diagnostics request had ${stillWaiting ? 'not ' : ''}been answered by then`)
+check('at its deadline (1 s here, 30 s in the product) the packaged compiler answers that request', brief(slowAnswer) === brief(packagedMain) && Date.now() - asked >= 1_000, `${brief(slowAnswer)} after ${Date.now() - asked} ms`)
+await silent.end()
+
+const exiting = sidecarInProcess('exits')
+await exiting.begin(planted)
+const afterExits = [await exiting.pull(plantedMain), await exiting.pull(plantedMain), await exiting.pull(plantedMain)]
+check('a compiler that exits is started once more and then left alone: three requests, two starts, three answers from the packaged compiler', exiting.started() === 2 && afterExits.every(answer => brief(answer) === brief(packagedMain)), `${exiting.started()} starts · ${afterExits.map(brief).join(' · ')}`)
+await exiting.end()
+
+const utf8 = sidecarInProcess('utf8')
+await utf8.begin(planted)
+check('a compiler that would count positions in UTF-8 is not used', brief(await utf8.pull(plantedMain)) === brief(packagedMain) && utf8.lines.some(line => /UTF-16/.test(line)), utf8.lines.join(' · ').slice(-300))
+await utf8.end()
+
+section('§7 through the tools, in a workspace on its own TypeScript 7')
+process.env.MERCURY_LSP_SIDECAR_ENTRY = TS_SIDECAR_ENTRY
+const tooled = workspace('tooled', WS7, 'its own 7')
+const tooledMain = path.join(tooled, 'src', 'main.ts')
+const door = await openToolDoor(tooled)
+try {
+  const clean = await door.drive({ operation: 'diagnostics', filePath: tooledMain })
+  check('LspRead diagnostics on src/main.ts reports none', !clean.isError && clean.data?.resultCount === 0, clean.text)
+  writeFileSync(tooledMain, `${MAIN}export const wrong: number = 'seven'\n`)
+  const wrong = await door.drive({ operation: 'diagnostics', filePath: tooledMain })
+  check('with an error written to the file it reports that one error (2322) and none the packaged compiler would add (2339, 2550)', !wrong.isError && wrong.data?.resultCount === 1 && /2322/.test(wrong.text) && !/2339|2550/.test(wrong.text), wrong.text)
+  const rename = await door.driveNamed('LspRename', { filePath: path.join(tooled, 'src', 'lengths.ts'), line: 1, character: 14, newName: 'bound' })
+  check('LspRename still previews from the packaged compiler: limit becomes bound in src/lengths.ts and src/main.ts', !rename.isError && rename.data?.fileCount === 2, rename.text)
+} finally {
+  await door.close()
+}
+
+section('§8 the health row says which compiler answers')
+const HEALTH = 'src/platform/health/sections/runtime/lsp.ts'
+const { lspCheck } = await import('../../src/platform/health/sections/runtime/lsp.ts')
+const harness = await import('../ast-tools/lib/harness.ts')
+async function healthIn(root: string): Promise<string> {
+  await harness.enterRoot(root)
+  return (await lspCheck().run()).evidence
+}
+const ownHealth = await healthIn(tooled)
+check('in a workspace on its own TypeScript 7: typescript@6.x · diagnostics by the project\'s typescript@7.x', /typescript@6\.[^ ]+ · diagnostics by the project's typescript@7\.[^ ]+/.test(ownHealth), `${ownHealth}; typescriptEvidence in ${HEALTH} writes it from probeBuiltinTsServer().projectCompiler`)
+const absentHealth = await healthIn(noExe)
+check(`where the project's executable is missing: the project's typescript@7.x has no executable for ${process.platform}-${process.arch}, so 6.x answers; run the project's install on this machine`, new RegExp(`the project's typescript@7\\.[^ ]+ has no executable for ${process.platform}-${process.arch}, so 6\\.[^ ]+ answers; run the project's install on this machine`).test(absentHealth), `${absentHealth}; typescriptEvidence in ${HEALTH}`)
+const classicHealth = await healthIn(ws6)
+check('in a workspace on TypeScript 6 the row is the candidate\'s: typescript@6.x and no word of a project compiler', /typescript@6\./.test(classicHealth) && !/project's/.test(classicHealth), classicHealth)
+
+cleanup(scratch)
+finish('prove-lsp-workspace-ts7')

@@ -10,6 +10,7 @@ import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type FixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { recordPty, sharedClockMs, type PtyRecord } from '../lib/ptyRecorder.ts'
 import { encodeSeedTranscript } from '../lib/seedTranscript.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -71,7 +72,7 @@ const ROOT = realpathSync(mkdtempSync(join(tmpdir(), 'resize-whole-')))
 const CWD = join(ROOT, 'fixture-cwd')
 mkdirSync(join(CWD, '.mercury'), { recursive: true })
 writeFileSync(join(CWD, 'README.md'), 'a fixture folder\n')
-const NODE = existsSync(join(dirname(BIN), 'vendor', 'node', 'bin', 'node')) ? join(dirname(BIN), 'vendor', 'node', 'bin', 'node') : 'node'
+const NODE = existsSync(vendoredNodeIn(dirname(BIN))) ? vendoredNodeIn(dirname(BIN)) : 'node'
 
 const pad = (n: number, width = 2): string => String(n).padStart(width, '0')
 const prose = (t: number, part: string): string => `T${pad(t)} ${part}: the ledger sweep holds steady against the recorded baseline while the quiet harbour keeps its lamps lit and the tide table is read aloud once more for part ${t}.`

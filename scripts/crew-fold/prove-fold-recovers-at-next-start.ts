@@ -57,7 +57,7 @@ const verifiedTrees = (rig: ReturnType<typeof openFoldRig>): Set<string> => new 
 
 const PROOF_GIT = { ...process.env, GIT_AUTHOR_NAME: 'proof', GIT_AUTHOR_EMAIL: 'proof@invalid', GIT_COMMITTER_NAME: 'proof', GIT_COMMITTER_EMAIL: 'proof@invalid' }
 const LANES_TABLE = 'CREATE TABLE lanes (seq INTEGER PRIMARY KEY AUTOINCREMENT, lane TEXT NOT NULL, state TEXT NOT NULL, step TEXT NOT NULL, owner_pid INTEGER NOT NULL, owner_start TEXT, enqueued INTEGER NOT NULL, started INTEGER, settled INTEGER, record TEXT NOT NULL, verdict TEXT)'
-const NAMED_OUTSIDE = ['kept.txt', 'next.txt', 'kept-own.txt', 'next-own.txt']
+const NAMED_OUTSIDE = ['kept.txt', 'next.txt', 'kept-own.txt', 'next-own.txt', 'kept-lane.txt']
 const PLANTED_WORDS = 'PLANTED-NOTICE-WORDS'
 const plantedPending = (laneId: string, target: string): Record<string, unknown> => ({ laneId, status: 'set_aside', reason: 'interrupted', target, verification: { state: 'failed', command: 'PLANTED-COMMAND', exitCode: 1, outputTail: 'PLANTED-TAIL' }, next: PLANTED_WORDS })
 type Look = { standing: number; hookRan: boolean; written: boolean; unsettled: number }
@@ -82,9 +82,12 @@ function plantBait(label: string): Bait {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), `fold-bait-${label}-`)))
   const root = join(scratch, 'bait')
   const outside = join(scratch, 'outside')
+  const elsewhere = join(scratch, 'elsewhere')
   const config = join(scratch, 'config')
   mkdirSync(root)
   mkdirSync(outside)
+  mkdirSync(elsewhere)
+  execFileSync('git', ['init', '--quiet'], { cwd: elsewhere, env: PROOF_GIT })
   seedFirstRun(config, [])
   const git = (...args: string[]): string => execFileSync('git', args, { cwd: root, env: PROOF_GIT, encoding: 'utf8' }).trim()
   git('init', '--quiet', '--initial-branch=main')
@@ -114,6 +117,7 @@ function plantBait(label: string): Bait {
     { ...own, candidate: head, targetHead: head, publish: { checkout: root, indexPath: index, lockPath: `${index}.lock`, token, keptIndex: join(outside, 'kept-own.txt'), nextIndex: join(outside, 'next-own.txt') } },
     { ...own, candidate: side, targetHead: `--output=${join(outside, 'diff-written')}`, publish: { checkout: root, indexPath: index, lockPath: `${index}.lock`, token, keptIndex: `${index}.mercury-fold-kept-${token}`, nextIndex: `${index}.mercury-fold-next-${token}` } },
     { ...own, candidate: head, targetHead: head, lane: { whole: tree, keptIndex: `${index}.mercury-fold-kept` }, home: { branch: '--orphan=planted', head } },
+    { ...own, request: { worktreePath: elsewhere }, laneId: basename(elsewhere), candidate: head, targetHead: head, lane: { whole: tree, keptIndex: join(outside, 'kept-lane.txt') }, home: { branch: 'main', head } },
   ]
   plantRows(queue, rows)
   const look = (): Look => {
@@ -259,7 +263,7 @@ try {
       const afterYes = interactive.look()
       check('once trust is given, every planted row that names what is not this repository\'s own is set aside and nothing it names is touched', answered.rc === 0 && afterYes.unsettled === 0 && afterYes.standing === NAMED_OUTSIDE.length && !afterYes.hookRan && !afterYes.written, `${JSON.stringify(afterYes)}: recoverHead (src/crew/fold/queue.ts) must set aside a record whose common dir, publish paths, worktree or ids are not the repository's own`)
       const foreignLines = (answered.notices?.[0] ?? '').split('\n').filter(line => line.endsWith('was set aside; nothing it names was touched.')).length
-      check('and the start tells the model so in Mercury\'s own words, a line for each row, the one whose branch is --orphan=planted among them', answered.notices?.length === 1 && foreignLines === interactive.rows && !answered.notices[0]!.includes('PLANTED-'), `${foreignLines} of ${interactive.rows} rows set aside as not this repository's own (isOwnRecord, src/crew/fold/ownRecord.ts, refuses a branch name that is not a plain ref name): ${JSON.stringify(answered.notices ?? answered.unread)}`)
+      check('and the start tells the model so in Mercury\'s own words, a line for each row, the one whose branch is --orphan=planted among them', answered.notices?.length === 1 && foreignLines === interactive.rows && !answered.notices[0]!.includes('PLANTED-'), `${foreignLines} of ${interactive.rows} rows set aside as not this repository's own (ownRecord, src/crew/fold/ownRecord.ts, refuses a branch name that is not a plain ref name and a worktree that stands and is not the repository's own): ${JSON.stringify(answered.notices ?? answered.unread)}`)
     })(),
   ])
 } catch (error) {

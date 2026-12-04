@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
-export const NATIVE_WORKSPACE = join(ROOT, 'native')
+const NATIVE_WORKSPACE = join(ROOT, 'native')
 export const NATIVE_WORKSPACE_MANIFEST = join(NATIVE_WORKSPACE, 'Cargo.toml')
 export const NATIVE_FACADE_CRATE = 'mercury_native'
 
@@ -105,7 +105,7 @@ export function pathNeutralEnv(): Record<string, string> {
   return { CARGO_ENCODED_RUSTFLAGS: [...given.filter(flag => flag !== ''), ...remaps.map(([from, to]) => `--remap-path-prefix=${from}=${to}`)].join('\x1f') }
 }
 
-export interface NativeFacadeRequest {
+interface NativeFacadeRequest {
   features: readonly string[]
   platform?: string
   triple?: string | null
@@ -115,7 +115,23 @@ export interface NativeFacadeRequest {
   capture?: boolean
 }
 
-export type NativeFacadeBuild = { ok: true; file: string; ids: Set<string>; seconds: number } | { ok: false; why: string; stderr: string }
+type NativeFacadeBuild = { ok: true; file: string; ids: Set<string>; outDirs: Map<string, string>; seconds: number } | { ok: false; why: string; stderr: string }
+
+const HANDED_TO_CMAKE = /^(GGML|CMAKE|WHISPER)_/
+
+export function cmakeOffPlan(cmakeCache: string, plan: Record<string, string>): string[] {
+  const held = new Map<string, string>()
+  for (const line of cmakeCache.split(/\r?\n/)) {
+    const entry = /^([A-Za-z0-9_]+):[A-Z]+=(.*)$/.exec(line)
+    if (entry !== null) held.set(entry[1]!, entry[2]!)
+  }
+  return Object.entries(plan).flatMap(([name, wanted]) => {
+    if (!HANDED_TO_CMAKE.test(name)) return []
+    const built = held.get(name)
+    const program = built?.split(/[\\/]/).pop()?.replace(/\.exe$/i, '')
+    return built === wanted || program === wanted ? [] : [`${name}=${built ?? 'unset'} where the plan says ${wanted}`]
+  })
+}
 
 export function nativeFacadeArgs(request: NativeFacadeRequest): string[] {
   return [
@@ -146,8 +162,13 @@ export function buildNativeFacade(request: NativeFacadeRequest): NativeFacadeBui
   if (build.error) return { ok: false, why: `cargo could not be started: ${build.error.message}`, stderr: build.stderr }
   if (build.status !== 0) return { ok: false, why: `cargo build failed (exit ${String(build.status)})`, stderr: build.stderr }
   const ids = new Set<string>()
+  const outDirs = new Map<string, string>()
   let file: string | null = null
   for (const line of build.stdout.split('\n')) {
+    if (line.startsWith('{"reason":"build-script-executed"')) {
+      const ran = JSON.parse(line) as { package_id?: string; out_dir?: string }
+      if (ran.package_id !== undefined && ran.out_dir !== undefined) outDirs.set(ran.package_id, ran.out_dir)
+    }
     if (!line.startsWith('{"reason":"compiler-artifact"')) continue
     const message = JSON.parse(line) as { package_id?: string; target?: { name: string; kind: string[] }; filenames?: string[] }
     if (message.package_id === undefined) continue
@@ -157,5 +178,5 @@ export function buildNativeFacade(request: NativeFacadeRequest): NativeFacadeBui
     }
   }
   if (file === null || !existsSync(file)) return { ok: false, why: `cargo reported success but named no ${artifact}`, stderr: build.stderr }
-  return { ok: true, file, ids, seconds }
+  return { ok: true, file, ids, outDirs, seconds }
 }

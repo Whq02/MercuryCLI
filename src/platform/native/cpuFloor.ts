@@ -177,8 +177,3 @@ export function probeCpuFloor(opts: CpuFloorQuestion = {}): CpuFloorProbe {
 export function seedCpuFloorProbeForTest(probe: CpuFloorProbe | null): void {
   seededProbe = probe
 }
-
-export function resetCpuFloorForTest(): void {
-  probes.clear()
-  seededProbe = null
-}
