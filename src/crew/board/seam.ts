@@ -30,6 +30,9 @@ const leadChecks = new Set<() => void>()
 const pendingLaunches = new Map<string, AbortSignal | undefined>()
 const key = (agent: string): string => `${getSessionId()}:${agent}`
 const EMPTY: BoardViewSnapshot = { on: true, events: [], snapshot: 0, omitted: 0, peerTurns: 0 }
+const URGENT_PAUSED = 'The operator has paused it, and an urgent post does not lift a pause; it reads this post at its next boundary once the operator lets it go.'
+const URGENT_UNSEEN = 'Nothing on the board was waiting for it, so its turn was not cut.'
+const URGENT_STOPPING = 'It was already being stopped, so the urgent post did not cut it.'
 
 export function swarmMasterEnabled(): boolean {
   return getSettingsForSource('userSettings')?.swarm?.enabled !== false
@@ -74,7 +77,7 @@ export function loadSwarm(): BoardModule {
 export function swarmCensusTool(): Tool {
   const module = implementationModule()
   if (module === null) throw new Error(SWARM_SIDECAR_MISSING)
-  return module.tool({ buildTool, principal: () => null, paused: () => false, observedOf: async () => [] }, () => null)
+  return module.tool({ buildTool, principal: () => null, paused: () => false, observedOf: async () => [], interrupt: async () => [] }, () => null)
 }
 
 export function swarmStore(create = true): BoardStore | null {
@@ -313,10 +316,28 @@ export function swarmPrincipal(agentId = 'main'): BoardPrincipal | null {
   return { author: { sessionId: String(getSessionId()), agentId, executionId: execution }, name: road?.name ?? 'main' }
 }
 
+async function swarmInterrupt(agents: readonly string[], context: ToolUseContext, canUseTool: CanUseToolFn, requestId: string | undefined): Promise<{ agent: string; reason?: string }[]> {
+  const { interruptCrewmate } = await import('../../tools/resume-crewmate/interrupt.js')
+  const store = swarmStore(false)
+  const cuts = agents.map(async (agent): Promise<{ agent: string; reason?: string } | null> => {
+    const task = context.getAppState().tasks[agent] as { status?: string; abortController?: AbortController } | undefined
+    if (task?.status !== 'running') return null
+    if (operatorPauseGate.holds(agent)) return { agent, reason: URGENT_PAUSED }
+    if (task.abortController?.signal.aborted === true) return { agent, reason: URGENT_STOPPING }
+    const principal = swarmPrincipal(agent)
+    const packet = principal === null || store === null ? null : store.boundary(principal, new Set())
+    if (packet === null) return { agent, reason: URGENT_UNSEEN }
+    const cut = await interruptCrewmate(agent, context, canUseTool, { prompt: packet.text, boardEventIds: packet.eventIds, invokingRequestId: requestId })
+    if (cut.outcome === 'resumed') return { agent }
+    return { agent, reason: cut.outcome === 'refused' ? cut.reason : `Its turn was cut, but its next turn could not start: ${cut.reason}` }
+  })
+  return (await Promise.all(cuts)).filter(cut => cut !== null)
+}
+
 export function swarmTools(): Tool[] {
   const module = implementationModule()
   if (module === null) return []
-  boardTool ??= module.tool({ buildTool, principal: context => swarmPrincipal(context.agentId), paused: id => operatorPauseGate.holds(id), observedOf: async agentId => (await import('../agent-results/observe.js')).passedOnRecordsOf(agentId) }, swarmStore)
+  boardTool ??= module.tool({ buildTool, principal: context => swarmPrincipal(context.agentId), paused: id => operatorPauseGate.holds(id), observedOf: async agentId => (await import('../agent-results/observe.js')).passedOnRecordsOf(agentId), interrupt: swarmInterrupt }, swarmStore)
   return [boardTool]
 }
 

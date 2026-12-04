@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import type { Tool, ToolUseContext } from '../../tools/kit/tool.js'
+import type { CanUseToolFn, Tool, ToolUseContext } from '../../tools/kit/tool.js'
 import type { CrewChatLifecycle } from '../../engine/message-shapes/message.js'
 import type { BoardChat } from './party.js'
 import type { BoardWait } from './waits.js'
@@ -57,7 +57,7 @@ export type BoardEvent = Omit<BoardPost, 'mentions' | 'to' | 'relatedTasks' | 'f
 export type BoardRead = { since?: number; snapshot?: number; thread?: string; task?: string; mentions?: string; team?: string; files?: string[]; acknowledge?: string[] }
 export type BoardPacket = { events: BoardEvent[]; snapshot: number; cursor: number; skippedSeen: number; reread: string; packetId?: string }
 export type BoardReach = { running: string[]; wakes: string[]; held: string[]; parked: number }
-export type BoardReceipt = { ok: true; eventId: string; seq: number; replay: boolean; unknownMentions?: string[]; reach?: BoardReach; note?: string } | { ok: false; reason: string }
+export type BoardReceipt = { ok: true; eventId: string; seq: number; replay: boolean; unknownMentions?: string[]; reach?: BoardReach; note?: string; interrupted?: string[]; notInterrupted?: { seat: string; reason: string }[] } | { ok: false; reason: string }
 export const boardReachWords = (reach: BoardReach): string => {
   const parts = [reach.running.length ? `${reach.running.length} running` : '', reach.wakes.length ? `${reach.wakes.length} ${reach.wakes.length === 1 ? 'wake' : 'wakes'}` : '', reach.held.length ? `${reach.held.length} held` : ''].filter(Boolean)
   return parts.length ? parts.join(' · ') : `nobody running, no wake${reach.parked ? ` · ${reach.parked} parked` : ''}`
@@ -74,6 +74,7 @@ export type BoardHost = {
   principal(context: ToolUseContext): BoardPrincipal | null
   paused(agentId: string): boolean
   observedOf(agentId: string): Promise<readonly ObservedPayload[]>
+  interrupt(agentIds: readonly string[], context: ToolUseContext, canUseTool: CanUseToolFn, requestId: string | undefined): Promise<{ agent: string; reason?: string }[]>
 }
 export type BoardSeat = { agent: string; name: string; team?: string; captain?: true; state?: 'running' | 'parked'; wait?: BoardWait; wakeProblem?: BoardWakeProblem }
 export const boardSeatName = (seat: { name: string; captain?: boolean }): string => seat.captain ? `captain ${seat.name}` : seat.name

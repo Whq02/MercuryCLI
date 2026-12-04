@@ -1,8 +1,9 @@
 import { z } from 'zod/v4'
 import type { Tool, ToolDef } from '../../tools/kit/tool.js'
-import { boardReachWords, type BoardEvent, type BoardHost, type BoardModule, type BoardPost, type BoardRead, type BoardStore } from './contracts.js'
+import { boardLabelKey, boardReachWords, type BoardEvent, type BoardHost, type BoardModule, type BoardPost, type BoardPrincipal, type BoardRead, type BoardSeat, type BoardStore } from './contracts.js'
 import { WHEEL_STEP_ROWS } from '../../screen/widgets/composerFloor.js'
 import { open } from './store.js'
+import { normalize } from './store/shared.js'
 import { existsSync } from 'node:fs'
 import { chatKindColor, chatNameColor, chatRows } from './chat.js'
 import { displayWidth, padTo } from '../../screen/theme/glyphs.js'
@@ -13,6 +14,17 @@ export { open }
 const TIMELINE_LINES = 3
 const LAUNCH = 'Launch swarm seats with the Crewmate tool; ToolSearch select:Crewmate loads it. Posting here does not launch agents.'
 const launchWords = (tools: readonly Tool[] | undefined): string => tools?.some(tool => tool.name === 'Crewmate') ? LAUNCH : 'The lead launches seats.'
+const URGENT_LEAD_ONLY = 'Only the lead interrupts a seat; post without urgent and it reads this at its next boundary.'
+const URGENT_NAMED = 'An urgent post names each seat it cuts; @all and a team label are refused, so one post cannot cut a whole crew.'
+
+function urgentSeats(seats: readonly BoardSeat[], principal: BoardPrincipal, post: BoardPost): string[] | string {
+  if (principal.author.agentId !== 'main') return URGENT_LEAD_ONLY
+  const names = normalize(post).mentions.map(name => name.toLowerCase())
+  const teams = new Set(seats.flatMap(seat => (seat.team ? [boardLabelKey(seat.team)] : [])))
+  if (names.some(name => name === 'all' || teams.has(boardLabelKey(name)))) return URGENT_NAMED
+  const agents = seats.filter(seat => seat.agent !== principal.author.agentId && names.some(name => seat.agent.toLowerCase() === name || seat.name.toLowerCase() === name)).map(seat => seat.agent)
+  return agents.length ? agents : URGENT_NAMED
+}
 
 export const tail: BoardModule['tail'] = record => {
   if (!existsSync(record.path)) throw new Error('The saved board is no longer available.')
@@ -43,6 +55,7 @@ const boardInputSchema = z.object({
   files: z.array(z.string().max(512)).max(32).optional().describe('Associated paths or read filter'),
   refs: z.array(ref).max(8).optional().describe('Evidence refs with sha digests'),
   payloads: crewPayloadsField(),
+  urgent: z.boolean().optional().describe('Lead only: cut the running turn of each seat the post names, so its next turn opens with this post. @all and team labels are refused.'),
   since: z.number().int().min(0).optional().describe('Read after seq (0 rereads all; omitted continues enrollment cursor, skipping seen events counted in skippedSeen)'),
   snapshot: z.number().int().min(0).optional().describe('Read seq upper bound'),
   thread: z.string().max(160).optional().describe('Read thread filter'),
@@ -70,7 +83,7 @@ export function tool(host: BoardHost, store: () => BoardStore | null): Tool {
       const written = writtenPayloads(input.payloads)
       return written.ok ? { result: true as const } : { result: false as const, message: `${written.reason}. Nothing was posted.`, errorCode: 9 }
     },
-    async call(input, context) {
+    async call(input, context, canUseTool, parent) {
       const board = store()
       const principal = host.principal(context)
       if (principal === null || board === null) return { data: { ok: false, reason: 'This seat is not on the live crew board.' } }
@@ -90,6 +103,8 @@ export function tool(host: BoardHost, store: () => BoardStore | null): Tool {
           return { data: { ...data, ...(data.events.length === 0 && board.view().events.length === 0 ? { hint: launchWords(context.options?.tools) } : {}) } }
         }
         if (!input.kind || !input.text || !input.clientOpId) return { data: { ok: false, reason: 'A post needs kind, text and clientOpId.' } }
+        const cut = input.urgent === true ? urgentSeats(board.seats(), principal, { clientOpId: input.clientOpId, kind: input.kind, text: input.text, mentions: input.mentions, to: input.to }) : []
+        if (typeof cut === 'string') return { data: { ok: false, reason: cut } }
         const { payloads: written, ...fields } = input
         const sent = await sentPayloads(written, {
           agentNamed: name => (name === 'self' ? principal.author.agentId : name === 'main' ? 'main' : board.seats().find(seat => seat.agent === name || seat.name === name)?.agent ?? null),
@@ -97,7 +112,12 @@ export function tool(host: BoardHost, store: () => BoardStore | null): Tool {
         })
         if (!sent.ok) return { data: { ok: false, reason: `${sent.reason}. Nothing was posted.` } }
         const post: BoardPost = { ...fields, kind: input.kind, text: input.text, clientOpId: input.clientOpId, ...(sent.payloads.length ? { payloads: sent.payloads } : {}) }
-        return { data: board.post(principal, post) }
+        const receipt = board.post(principal, post)
+        if (!receipt.ok || receipt.replay || cut.length === 0) return { data: receipt }
+        const cuts = await host.interrupt(cut, context, canUseTool, parent.requestId)
+        const nameOf = (agent: string): string => board.seats().find(seat => seat.agent === agent)?.name ?? agent
+        const uncut = cuts.flatMap(each => (each.reason === undefined ? [] : [{ seat: nameOf(each.agent), reason: each.reason }]))
+        return { data: { ...receipt, interrupted: cuts.flatMap(each => (each.reason === undefined ? [nameOf(each.agent)] : [])), ...(uncut.length ? { notInterrupted: uncut } : {}) } }
       } catch (error) { return { data: { ok: false, reason: error instanceof Error ? error.message : String(error) } } }
     },
     mapToolResultToToolResultBlockParam(result, toolUseId) {
