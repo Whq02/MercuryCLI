@@ -3,6 +3,7 @@ import { daemonControlRpc } from '../../../daemon/control/controlSocket.js';
 import { MERCURY_DAEMON_PROTO } from '../../../daemon/control/protocol.js';
 import { deriveScheduleAccountForModel, readLiveAccountFacts, scheduleAccountVerdict } from '../../../daemon/saturn/saturnAccount.js';
 import { addBoxSchedule } from '../../../daemon/saturn/saturnBoxSchedules.js';
+import { choiceSignOuts } from '../../../models/roads/providerUsage.js';
 import { compileWhenSpelling } from '../../../daemon/saturn/whenSpelling.js';
 import type { SaturnFormStateV1, SaturnScreenRowV1, saturnOpeningPickOptions as saturnOpeningPickOptionsDoor, saturnWorkspacePickOptions as saturnWorkspacePickOptionsDoor } from '../BootSaturnScreen.js';
 
@@ -167,6 +168,7 @@ export function submitFormOf({ form, setFormNote, setForm, setFormPrompt, setFor
     'operator:saturn-screen',
     {
       deriveAccount: m => deriveScheduleAccountForModel(m),
+      signOutsOf: choiceSignOuts,
       preflight: (account, nextFireMs) =>
         scheduleAccountVerdict({ account, nextFireMs, nowMs: Date.now(), live: readLiveAccountFacts(account) }),
     },

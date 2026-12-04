@@ -339,8 +339,8 @@ export class TaskRoster {
     return this.retargetPart.reconfigureLongLived(short, patch)
   }
 
-  patchSeatModel(short: string, model: string): boolean {
-    return this.retargetPart.patchSeatModel(short, model)
+  patchSeatModel(short: string, model: string, signOuts: number | undefined): boolean {
+    return this.retargetPart.patchSeatModel(short, model, signOuts)
   }
 
   patchSeatEffort(short: string, effort: string): boolean {
@@ -349,7 +349,7 @@ export class TaskRoster {
 
   patchSeatClaim(
     short: string,
-    patch: { model: string; effort: string; respawnExtraArgv: readonly string[]; permissionMode: SeatPermissionMode; permissionModeTyped?: true },
+    patch: { model: string; modelSignOuts?: number; effort: string; respawnExtraArgv: readonly string[]; permissionMode: SeatPermissionMode; permissionModeTyped?: true },
   ): RunnerChildSpec | null {
     return this.retargetPart.patchSeatClaim(short, patch)
   }

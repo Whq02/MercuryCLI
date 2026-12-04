@@ -289,6 +289,7 @@ try {
   const known = (await knownModelsReference()).providers.find(row => row.provider === 'bedrock')
   check('the models resource carries both rows under the family word', known?.familyWord === 'bedrock' && known.models.map(row => row.id).join(',') === `${GLOBAL},${US}`)
 
+  switchDefaultProvider('bedrock')
   console.log('\neffort and the output limit never reach a documented refusal')
   for (const [asked, wanted] of [['minimal', 'low'], ['low', 'low'], ['medium', 'medium'], ['high', 'high'], ['xhigh', 'xhigh'], ['max', 'max'], [null, 'medium']] as const) {
     await run(params(GLOBAL, asked))

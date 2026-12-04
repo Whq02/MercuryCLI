@@ -1,4 +1,4 @@
-import { resolveHeadlessModel, bootModelRefusalLine } from '../model.js'
+import { resolveHeadlessModel, bootModelRefusalLine, requestedModelSignOuts } from '../model.js'
 import { setEngineModelOverride } from '../../../boot/process-state/processState.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { formatPrintsOutcomeRow, refusedOutcome } from '../refusalEnvelope.js'
@@ -12,6 +12,7 @@ async function run(ports: RunnerPorts): Promise<BootMade<never>> {
   if (options.userSpecifiedModel !== undefined) {
     try {
       live.bootModel = await resolveHeadlessModel(options.userSpecifiedModel)
+      live.bootModelSignOuts = requestedModelSignOuts(options.userSpecifiedModel, live.bootModel)
       setEngineModelOverride(live.bootModel)
     } catch (error) {
       const message = errorMessage(error)
@@ -22,6 +23,7 @@ async function run(ports: RunnerPorts): Promise<BootMade<never>> {
         return BOOT_ENDS
       }
       live.bootModel = parseUserSpecifiedModel(options.userSpecifiedModel)
+      live.bootModelSignOuts = requestedModelSignOuts(options.userSpecifiedModel, live.bootModel)
       setEngineModelOverride(live.bootModel)
       live.bootModelRefusal = bootModelRefusalLine(live.bootModel, message)
     }
