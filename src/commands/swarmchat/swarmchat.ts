@@ -14,7 +14,7 @@ export function runSwarmchatCommand(raw: string): string {
   const verb = words[0] ?? ''
   if (!['', 'on', 'off', 'all', 'team', 'main'].includes(verb) || words.length > (verb === 'team' ? 2 : 1) || (verb === 'team' && words.length < 2)) return USAGE
   const board = swarmStore()
-  if (!board) return 'This run only reads; open the session to change what its chat shows.'
+  if (!board) return 'Swarm is off for this session — /swarm on enables it.'
   const chat = board.chat()
   if (verb === '' || verb === 'on' || verb === 'off') {
     const on = verb === '' ? !chat.on : verb === 'on'
