@@ -303,7 +303,7 @@ export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string
     toList.delete(project.key)
     const began = Date.now()
     try {
-      lister = execFile(compiler.command, [...(compiler.list ?? []), '-p', project.key, '--listFilesOnly'], { cwd: project.rootDir, env: { ...languageServerEnv() }, windowsHide: true, timeout: deadlineMs, maxBuffer: LIST_OUTPUT_BYTES, encoding: 'utf8' }, (error, stdout) => {
+      lister = execFile(compiler.command, [...(compiler.list ?? []), '--project', project.key, '--listFilesOnly'], { cwd: project.rootDir, env: { ...languageServerEnv() }, windowsHide: true, timeout: deadlineMs, maxBuffer: LIST_OUTPUT_BYTES, encoding: 'utf8' }, (error, stdout) => {
         lister = undefined
         if (stopped) return
         const files = stdout.split(/\r?\n/).filter(line => path.isAbsolute(line) && !/: error TS\d+:/.test(line)).map(line => path.resolve(line))

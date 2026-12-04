@@ -609,7 +609,7 @@ await reading.pull(at('src', 'main.ts'))
 const listTaken = await within(5_000, async () => reading.lines.some(line => /lists 3 files/.test(line)))
 writeFileSync(dependency, 'export declare const size: string\n')
 const rewrittenTold = toldIn(await reading.pull(at('src', 'main.ts')))
-check('the door asks the compiler which files its program reads, and a declaration among them under node_modules, rewritten by another program, is told as changed', listTaken && named(rewrittenTold) === 'node_modules/dep/index.d.ts 2', `the compiler\'s list was ${listTaken ? '' : 'not '}taken; told: ${named(rewrittenTold)}; ${DOOR} (list) must run the compiler with -p <tsconfig> --listFilesOnly, off the request path, and look at those files too`)
+check('the door asks the compiler which files its program reads, and a declaration among them under node_modules, rewritten by another program, is told as changed', listTaken && named(rewrittenTold) === 'node_modules/dep/index.d.ts 2', `the compiler\'s list was ${listTaken ? '' : 'not '}taken; told: ${named(rewrittenTold)}; ${DOOR} (list) must run the compiler with --project <tsconfig> --listFilesOnly, off the request path, and look at those files too`)
 await reading.end()
 
 const later = at('node_modules', 'later', 'index.d.ts')
