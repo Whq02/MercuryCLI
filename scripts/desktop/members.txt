@@ -6,3 +6,4 @@ prove-desktop-owner.ts
 prove-desktop-pack.ts
 prove-desktop-web-engine.ts
 prove-native-input-lifecycle.ts
+prove-x11-session.ts

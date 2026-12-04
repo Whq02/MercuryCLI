@@ -1,3 +1,6 @@
+use std::ffi::OsString;
+use std::sync::{Arc, Mutex, PoisonError};
+
 use x11rb::connection::Connection;
 use x11rb::protocol::randr::ConnectionExt as RandrConnectionExt;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as XprotoConnectionExt, ImageFormat, ImageOrder, Window, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, MOTION_NOTIFY_EVENT};
@@ -18,14 +21,37 @@ fn wayland() -> bool {
     std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_some()
 }
 
-fn connect() -> Result<(RustConnection, usize), String> {
+struct Held {
+    display: OsString,
+    conn: Arc<RustConnection>,
+    screen: usize,
+}
+
+static HELD: Mutex<Option<Held>> = Mutex::new(None);
+
+fn answers(conn: &RustConnection) -> bool {
+    while let Ok(Some(_)) = conn.poll_for_raw_event() {}
+    conn.get_input_focus().ok().and_then(|cookie| cookie.reply().ok()).is_some()
+}
+
+fn connect() -> Result<(Arc<RustConnection>, usize), String> {
     if wayland() {
         return Err("a Wayland session: the X server, if any, sees only X clients, so the driver refuses rather than drive half a desktop".to_string());
     }
-    if std::env::var_os("DISPLAY").is_none() {
+    let Some(display) = std::env::var_os("DISPLAY") else {
         return Err("DISPLAY is not set: no X11 session to drive".to_string());
+    };
+    let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(known) = held.as_ref() {
+        if known.display == display && answers(&known.conn) {
+            return Ok((Arc::clone(&known.conn), known.screen));
+        }
     }
-    x11rb::connect(None).map_err(|error| format!("the X server could not be reached: {error}"))
+    *held = None;
+    let (conn, screen) = x11rb::connect(None).map_err(|error| format!("the X server could not be reached: {error}"))?;
+    let conn = Arc::new(conn);
+    *held = Some(Held { display, conn: Arc::clone(&conn), screen });
+    Ok((conn, screen))
 }
 
 pub fn permissions(_request: bool) -> PermissionsAnswer {
@@ -88,6 +114,10 @@ pub fn displays() -> Result<Vec<DisplayRecord>, String> {
             primary: true,
             work: None,
         });
+    }
+    if !out.iter().any(|display| display.primary) {
+        let at_origin = out.iter().position(|display| display.origin_x == 0.0 && display.origin_y == 0.0).unwrap_or(0);
+        out[at_origin].primary = true;
     }
     Ok(out)
 }
