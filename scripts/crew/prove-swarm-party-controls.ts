@@ -112,7 +112,7 @@ try {
   await host.initialize({ partial_rows: true })
   tally.section('§1 the session switch comes first; the controls never enable it')
   tally.check('the fresh session defaults on', (await command('/swarm status')).startsWith('Crew chat rows shown for this session'))
-  tally.check('/swarm off disables future enrollment', (await command('/swarm off')).startsWith('Crew chat rows hidden for this session'))
+  tally.check('/swarm off hides the crew chat rows for this session', (await command('/swarm off')).startsWith('Crew chat rows hidden for this session'))
   tally.check('after /swarm off, /swarmchat still toggles the chat: off needs no more words', (await command('/swarmchat')) === 'Swarm chat off')
   tally.check('/swarmchat off stays off', (await command('/swarmchat off')) === 'Swarm chat off')
   for (const [verb, words] of [['on', 'Swarm chat on'], ['all', 'Swarm chat · all']] as const) {
