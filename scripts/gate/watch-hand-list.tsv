@@ -18,7 +18,7 @@ behaviour-laws	1	deep
 bench	2	unseen
 blender-bridge	6	deep,future,unseen
 browser	3	deep,lazy,unseen
-build	5	bundle,unseen
+build	6	bundle,unseen
 build-identity	3	bundle,deep,lazy
 builtin-tools	14	bundle,deep,lazy,unseen
 builtin-tools-drives	24	lazy,unseen
@@ -56,7 +56,7 @@ decisions	6	deep,unseen
 default-model	2	lazy,unseen
 default-provider	5	lazy,unseen
 default-provider-drives	4	bundle,unseen
-desktop	4	lazy,unseen
+desktop	5	lazy,unseen
 dev-context	1	unseen
 distribution	5	unseen
 distribution-drives	11	bundle,unseen
@@ -124,7 +124,7 @@ lsp	5	bundle,deep,unseen
 mcp	14	bundle,deep,lazy,unseen
 mcp-drives	9	bundle,deep,future,lazy,unseen
 media	8	deep,lazy,unseen
-memory	17	bundle,deep,unseen
+memory	18	bundle,deep,unseen
 memory-drives	33	bundle,deep,lazy,unseen
 memory-lifecycle	13	bundle,deep,lazy
 messages	7	deep,unseen
@@ -168,7 +168,7 @@ providers	22	bundle,deep,future,lazy,unseen
 release	5	unseen
 reliability	6	bundle,unseen
 remote-files	13	deep,lazy,unseen
-render-continuity	9	deep,unseen
+render-continuity	8	deep,unseen
 render-continuity-drives	10	bundle,deep,lazy,unseen
 repetition-guard	7	deep,unseen
 repetition-guard-drives	4	bundle,lazy,unseen
@@ -253,7 +253,7 @@ verify-drives	8	lazy,unseen
 visual-contract	8	lazy,unseen
 visual-contract-drives	4	bundle,lazy,unseen
 visual-finish	9	deep,lazy,unseen
-voice	6	deep,lazy,unseen
+voice	7	deep,lazy,unseen
 vulcan	3	deep,unseen
 wallet	8	deep,lazy,unseen
 wards	6	bundle,deep,unseen
