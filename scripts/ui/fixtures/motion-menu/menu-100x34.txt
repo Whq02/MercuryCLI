@@ -1,5 +1,4 @@
 
-
   MERCURY · boot menu
 
   trust combo
@@ -14,6 +13,9 @@
     Samples                         default (off)
   agents
     Crewmates                       default (on)
+  system prompt
+    Light prompt                    default (off)
+    Light local prompt              default (off)
   miscellaneous
     Launch animation                default (on)
     Godot language lanes            default (off)
