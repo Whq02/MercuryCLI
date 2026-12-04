@@ -86,16 +86,21 @@ function verdictOf(run: Pick<Run, 'lane' | 'record' | 'waitedMs'>, outcome: Outc
 
 const BEFORE_PUBLISH: ReadonlySet<FoldStep> = new Set(['fold-capture', 'fold-merge', 'fold-stage', 'fold-verify'])
 
+const STOPPED = 'the session stopped the fold before it landed'
+
 function stopWhenAsked(signal: AbortSignal | undefined): void {
-  if (signal?.aborted === true) throw new Error('the session stopped the fold before it landed')
+  if (signal?.aborted === true) throw new Error(STOPPED)
 }
 
 function step(run: Run, name: FoldStep, patch: Partial<FoldRecord> = {}): void {
-  if (BEFORE_PUBLISH.has(name)) stopWhenAsked(run.ports.signal)
+  const asked = BEFORE_PUBLISH.has(name)
+  const recordsWhatIsMade = patch.lane !== undefined || patch.handover?.kept !== undefined
+  if (asked && !recordsWhatIsMade) stopWhenAsked(run.ports.signal)
   Object.assign(run.record, patch)
   run.at = name
   run.store.journal(run.lane.seq, name, run.record)
   faultPoint(name, `${run.record.repository}#${run.record.laneId}`)
+  if (asked && recordsWhatIsMade) stopWhenAsked(run.ports.signal)
 }
 
 const laneWords = (record: FoldRecord): string => (record.laneTip !== undefined ? `The lane's work is on ${laneBranchOf(record.laneId)}; fold again.` : record.laneGone === true ? "The lane's worktree is gone and nothing of the lane was captured." : "The lane's work stays in its worktree; fold again.")
@@ -488,12 +493,20 @@ async function attempt(run: Run, facts: WorktreeFacts, whole: string): Promise<F
     const first: Link = { seq: run.lane.seq, laneId: record.laneId, laneTip: record.laneTip!, commit: rung.commit, stage: rung.stage, baseSha: rung.baseSha, ...(record.stood !== undefined ? { stood: record.stood } : {}) }
     links = await chainBehind(record, first, await waitingBehind(run.store, run.lane, record), ports, admitted(ports))
   }
-  const sifted = await sift(run, facts, whole, links)
-  Object.assign(record, { verification: sifted.verification, stage: links[0]!.stage })
-  if (sifted.landing === 0) return finishAside(run, unverified(run, sifted.verification))
-  stopWhenAsked(ports.signal)
+  let sifted = await sift(run, facts, whole, links)
+  for (;;) {
+    Object.assign(record, { verification: sifted.verification, stage: links[0]!.stage })
+    if (sifted.landing === 0) return finishAside(run, unverified(run, sifted.verification))
+    stopWhenAsked(ports.signal)
+    Object.assign(record, { candidate: links[sifted.landing - 1]!.commit, batch: { links, landing: sifted.landing } })
+    const behind = links.slice(1, sifted.landing).map(link => link.seq)
+    const standing = run.store.claim(run.lane.seq, run.at, record, behind)
+    if (standing === behind.length) break
+    delete record.batch
+    links = links.slice(0, standing + 1)
+    sifted = await sift(run, facts, whole, links)
+  }
   const tip = links[sifted.landing - 1]!.commit
-  Object.assign(record, { candidate: tip, batch: { links, landing: sifted.landing } })
   const published = await publishCandidate({
     repository: record.repository,
     commonDir: record.commonDir,
@@ -684,16 +697,20 @@ async function recoverHead(store: FoldStore, head: StoredLane, ports: FoldPorts)
   }
 }
 
-async function takeTurn(store: FoldStore, mine: StoredLane, ports: FoldPorts): Promise<number | FoldVerdict> {
+async function takeTurn(run: Run): Promise<number | FoldVerdict> {
+  const { store, lane: mine, ports } = run
   const started = Date.now()
   for (let naps = 0; ; naps++) {
-    stopWhenAsked(ports.signal)
     const waiting = store.unsettled()
     const head = waiting[0]
     if (!waiting.some(lane => lane.seq === mine.seq)) {
       const settledBy = store.one(mine.seq)?.verdict
       if (settledBy === undefined || settledBy === null) throw new Error(`lane ${mine.laneId} left the fold queue before its turn`)
       return settledBy
+    }
+    if (ports.signal?.aborted === true) {
+      const stopped = verdictOf(run, aside(run, 'interrupted', { words: `The fold stopped at ${run.at}: ${STOPPED}.` }))
+      if (store.settleUnclaimed(mine.seq, stopped)) return stopped
     }
     if (head === undefined) continue
     if (head.seq === mine.seq) {
@@ -734,7 +751,7 @@ export async function foldLane(request: FoldRequest, ports: FoldPorts = {}): Pro
         const early = !store.unsettled().some(lane => lane.seq < run.lane.seq && lane.record.request.worktreePath === record.request.worktreePath)
         const refusal = early ? await prepare(run) : null
         if (refusal !== null) return refusal
-        const turn = await takeTurn(store, run.lane, ports)
+        const turn = await takeTurn(run)
         if (typeof turn !== 'number') {
           behindLeader = turn
           return turn
