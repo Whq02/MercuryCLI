@@ -36,7 +36,7 @@ import {
   type NativeExportNames,
   type NativeSystem,
 } from './nativeBindings.ts'
-import { buildNativeFacade, libclangFound, NATIVE_FACADE_CRATE, NATIVE_WORKSPACE_MANIFEST, nativeFacadeArgs, nativeToolVersion, runInNativeWorkspace, transcriberBuildEnv, transcriberPlanEnv } from './nativeCargo.ts'
+import { buildNativeFacade, cmakeOffPlan, libclangFound, NATIVE_FACADE_CRATE, NATIVE_WORKSPACE_MANIFEST, nativeFacadeArgs, nativeToolVersion, runInNativeWorkspace, transcriberBuildEnv, transcriberPlanEnv } from './nativeCargo.ts'
 import { NATIVE_ENGINE_NAMES, NATIVE_FILES, NATIVE_PACK_CRATES, nativeFileName, nativeGpuFor, type NativeFileSpec } from './nativeFiles.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -45,6 +45,7 @@ const SELF = 'bun run scripts/vendor/build-native.ts'
 const OWN_LICENSE = 'Mercury (see LICENSE.md at the repository root)'
 const LICENSE_FILE = /^(LICENSE|LICENCE|COPYING|NOTICE)([-._].*)?$/i
 const FLAGS = new Set(['--check', '--force', '--plan', '--verbose', '--write-bindings'])
+const WHISPER_SYS_CRATE = 'whisper-rs-sys'
 
 type Key = 'voice' | 'whisper' | 'desktop' | 'embed'
 type Engine = { name: string; version: string; licensePath: string | null; license: string; repository: string | null }
@@ -124,7 +125,7 @@ function hindranceOf(spec: NativeFileSpec, tools: Tools): Hindrance | null {
 }
 
 function whisperEngine(graph: Package[]): Engine {
-  const sys = graph.find(c => c.name === 'whisper-rs-sys')
+  const sys = graph.find(c => c.name === WHISPER_SYS_CRATE)
   if (!sys) fail('whisper-rs-sys is not in the transcriber\'s build graph — native/whisper/Cargo.toml no longer links whisper.cpp')
   const root = join(dirname(sys.manifest_path), 'whisper.cpp')
   const cmake = join(root, 'CMakeLists.txt')
@@ -192,9 +193,23 @@ function buildFile(spec: NativeFileSpec, cargo: string, cmake: string | null): O
   console.log(`build-native ${label}: ${cargo}${cmake ? ` · ${cmake}` : ''} — cargo build --release -p ${NATIVE_FACADE_CRATE} --features ${spec.packs.join(',')} (${PLATFORM}${CROSS ? `, --target ${TRIPLE}` : ''}${floor ? `; ${floor}` : ''})`)
   const request = { ...requestOf(spec), env, typedefDir: typedefs }
   const unwritten = (): string[] => cratesOf(spec).filter(crate => !existsSync(join(typedefs, crate)))
+  const clean = (crates: string[]): void => {
+    runInNativeWorkspace('cargo', ['clean', '--release', '--manifest-path', NATIVE_WORKSPACE_MANIFEST, ...(CROSS && TRIPLE ? ['--target', TRIPLE] : []), ...crates.flatMap(crate => ['-p', crate])], { capture: true })
+  }
+  const offPlan = (outDirs: Map<string, string>): string[] => {
+    const outDir = [...outDirs].find(([id]) => id.includes(WHISPER_SYS_CRATE))?.[1]
+    const cache = outDir === undefined ? '' : join(outDir, 'build', 'CMakeCache.txt')
+    return cache !== '' && existsSync(cache) ? cmakeOffPlan(readFileSync(cache, 'utf8'), planEnv(spec)) : []
+  }
   let build = buildNativeFacade(request)
+  if (build.ok && offPlan(build.outDirs).length > 0) {
+    console.log(`build-native ${label}: whisper.cpp in this target was compiled with ${offPlan(build.outDirs).join(', ')} — cleaning it and building it once more`)
+    clean([WHISPER_SYS_CRATE])
+    build = buildNativeFacade(request)
+    if (build.ok && offPlan(build.outDirs).length > 0) build = { ok: false, why: `whisper.cpp is still compiled with ${offPlan(build.outDirs).join(', ')} after a clean build`, stderr: '' }
+  }
   if (build.ok && unwritten().length > 0) {
-    runInNativeWorkspace('cargo', ['clean', '--release', '--manifest-path', NATIVE_WORKSPACE_MANIFEST, ...(CROSS && TRIPLE ? ['--target', TRIPLE] : []), ...unwritten().flatMap(crate => ['-p', crate])], { capture: true })
+    clean(unwritten())
     build = buildNativeFacade(request)
   }
   if (build.ok && unwritten().length === 0) {

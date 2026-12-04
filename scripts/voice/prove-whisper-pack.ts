@@ -33,6 +33,7 @@ const floors = await import('../../src/platform/native/cpuFloor.js')
 const { NATIVE_EXPORTS } = await import('../../src/platform/native/exports.js')
 const { nativePackOfOneFile } = await import('../lib/nativePackFixture.ts')
 const { nativeGpuFor } = await import('../vendor/nativeFiles.ts')
+const { cmakeOffPlan } = await import('../vendor/nativeCargo.ts')
 const models = await import('../../src/integrations/voice/whisperModels.js')
 const transcribe = await import('../../src/integrations/voice/transcribe.js')
 const wav = await import('../../src/integrations/voice/wav.js')
@@ -281,6 +282,25 @@ console.log('\n[F] the CPU floor — the helper-process probe, the decision per 
   pin(null)
   floors.seedCpuFloorProbeForTest(null)
   check('the seed is lifted when it is taken back', floors.probeCpuFloor({ platform: 'win32', arch: 'x64', file: meets, pack: 'whisper' }).via === 'helper')
+}
+
+console.log('\n[K] whisper.cpp is compiled at the floor the build plans, or the build knows it is not')
+{
+  const plan = { GGML_NATIVE: 'OFF', GGML_OPENMP: 'OFF' }
+  const cmakeHint = 'cmakeOffPlan in scripts/vendor/nativeCargo.ts reads the transcriber\'s CMakeCache.txt against every variable of the plan that whisper-rs-sys hands to cmake; got: '
+  let off = cmakeOffPlan('GGML_NATIVE:BOOL=OFF\nGGML_OPENMP:BOOL=OFF\n', plan)
+  check('a cmake cache at the plan names nothing', off.length === 0, cmakeHint + off.join(' · '))
+  off = cmakeOffPlan('GGML_NATIVE:BOOL=ON\nGGML_OPENMP:BOOL=OFF\n', plan)
+  check('a cache compiled for the build machine names the variable, what it holds and what the plan says', off.join(' · ') === 'GGML_NATIVE=ON where the plan says OFF', cmakeHint + off.join(' · '))
+  off = cmakeOffPlan('GGML_NATIVE:BOOL=OFF\n', { GGML_NATIVE: 'OFF', GGML_AVX2: 'ON' })
+  check('a planned variable the cache does not hold is named unset', off.join(' · ') === 'GGML_AVX2=unset where the plan says ON', cmakeHint + off.join(' · '))
+  off = cmakeOffPlan('GGML_NATIVE:BOOL=OFF\r\nGGML_OPENMP:BOOL=OFF\r\n', plan)
+  check('a cache written with Windows line ends reads the same', off.length === 0, cmakeHint + off.join(' · '))
+  const toolchain = { CMAKE_GENERATOR: 'Ninja', CMAKE_C_COMPILER: 'clang-cl', CMAKE_C_COMPILER_TARGET: 'aarch64-pc-windows-msvc', CC: 'clang-cl', CXXFLAGS: '/EHsc' }
+  off = cmakeOffPlan('CMAKE_GENERATOR:INTERNAL=Ninja\nCMAKE_C_COMPILER:FILEPATH=C:/Program Files/LLVM/bin/clang-cl.exe\nCMAKE_C_COMPILER_TARGET:UNINITIALIZED=aarch64-pc-windows-msvc\n', toolchain)
+  check('a planned compiler is matched by the program cmake resolved it to, and a variable cmake is not handed is not asked for', off.length === 0, cmakeHint + off.join(' · '))
+  off = cmakeOffPlan('CMAKE_GENERATOR:INTERNAL=Visual Studio 17 2022\nCMAKE_C_COMPILER:FILEPATH=C:/VS/bin/Hostarm64/arm64/cl.exe\nCMAKE_C_COMPILER_TARGET:UNINITIALIZED=aarch64-pc-windows-msvc\n', toolchain)
+  check('a cache from another generator and compiler names both', off.join(' · ') === 'CMAKE_GENERATOR=Visual Studio 17 2022 where the plan says Ninja · CMAKE_C_COMPILER=C:/VS/bin/Hostarm64/arm64/cl.exe where the plan says clang-cl', cmakeHint + off.join(' · '))
 }
 
 console.log('\n[1] the vendor build')
