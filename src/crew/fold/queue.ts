@@ -182,9 +182,9 @@ async function settleLaneWorktree(record: FoldRecord, known?: WorktreeFacts): Pr
   const facts = known ?? (await worktreeFacts(record.request.worktreePath))
   const { lane, home, handover } = record
   let live: LiveConflict[] = []
+  if (handover?.kept !== undefined && record.laneTip !== undefined && (await moveRef(record.repository, `refs/heads/${laneBranchOf(record.laneId)}`, handover.kept, record.laneTip, `mercury fold: lane ${record.laneId} keeps its reconciled merge`))) record.laneTip = handover.kept
   if (facts === null || home === undefined) return live
   if (handover?.kept !== undefined && record.laneTip !== undefined) {
-    if (await moveRef(record.repository, `refs/heads/${laneBranchOf(record.laneId)}`, handover.kept, record.laneTip, `mercury fold: lane ${record.laneId} keeps its reconciled merge`)) record.laneTip = handover.kept
     await forgetMerge(facts)
     if (home.branch !== null) await placeOnBranch(facts, home.branch, record.laneTip)
     else await placeAt(facts, record.laneTip)

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { diedByKill } from './foldKill.ts'
 import { BASE, SELF, TREE, check, childEnv, childFold, gateCmd, git, gitOk, laneRun, put, shPath, state, world, runRows, type World } from './foldRows.ts'
 
-const { foldLane, foldRecover, foldQueueRows, foldLeftIn } = await import(join(TREE, 'src/crew/fold/door.ts'))
+const { foldLane, foldRecover, foldQueueRows, foldLeftIn, foldVerdictLine } = await import(join(TREE, 'src/crew/fold/door.ts'))
 
 const scenarios: Record<string, () => Promise<void>> = {
   async laneMoves() {
@@ -568,6 +568,22 @@ const scenarios: Record<string, () => Promise<void>> = {
     check('removed: a path inside the checkout is removed with the folder it left empty', !existsSync(join(w.root, 'inside')) && existsSync(join(w.root, 'app.txt')), `inside/ stands: ${existsSync(join(w.root, 'inside'))}`)
     rmSync(w.scratch, { recursive: true, force: true })
   },
+  async kept() {
+    const top = (word: string): string => `${word}\na\nb\nc\nd\ne\nf\ng\nh\n`
+    const w = world('kept', BASE)
+    const lane = w.lane('l1')
+    put(lane, 'app.txt', top('LANE'))
+    put(w.root, 'app.txt', top('TARGET'))
+    git(w.root, 'add', 'app.txt')
+    git(w.root, 'commit', '-qm', 'target edits the top line')
+    const before = git(w.root, 'rev-parse', 'working')
+    const run = await childFold(lane, { FOLD_ROWS_RECONCILE_PUTS: JSON.stringify({ 'app.txt': top('TARGET LANE') }), MERCURY_FAULT_INJECT: 'fold-cas@l1:kill' })
+    rmSync(lane, { recursive: true, force: true })
+    const [v] = await foldRecover(w.root)
+    const held = gitOk(w.root, 'cat-file', '-e', 'mercury/lane/l1:app.txt') ? git(w.root, 'show', 'mercury/lane/l1:app.txt') : '(no lane branch)'
+    check("kept: a reconciled lane whose fold died inside the publish and whose worktree is gone keeps the reconciler's merge on its branch", diedByKill(run) && v?.status === 'set_aside' && v.reason === 'interrupted' && git(w.root, 'rev-parse', 'working') === before && held === top('TARGET LANE').trimEnd() && v.laneTip === git(w.root, 'rev-parse', 'mercury/lane/l1'), `signal ${run.signal}; ${v === undefined ? 'no verdict' : foldVerdictLine(v)}; mercury/lane/l1:app.txt ${JSON.stringify(held)}`)
+    rmSync(w.scratch, { recursive: true, force: true })
+  },
 }
 
 const WHERE: Record<string, string> = {
@@ -583,6 +599,7 @@ const WHERE: Record<string, string> = {
   groups: "commandVerdict in src/crew/fold/verify.ts asks for ownGroup; startCommandHook in src/integrations/event-hooks/commandRunner.ts ends the group",
   groupEnds: "startCommandHook in src/integrations/event-hooks/commandRunner.ts and endProcessGroupOnly in src/platform/processes/processGroup.ts; commandVerdict in src/crew/fold/verify.ts passes the session's signal",
   removed: "removeEntry in src/crew/fold/git.ts removes only a path inside the root it is given, whatever path git reports",
+  kept: "settleLaneWorktree in src/crew/fold/queue.ts moves the lane's branch to a reconciler's kept merge, with or without the lane's worktree",
 }
 
 await runRows(scenarios, WHERE)
