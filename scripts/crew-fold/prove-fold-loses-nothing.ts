@@ -702,13 +702,35 @@ const scenarios: Record<string, () => Promise<void>> = {
       { name: 'a rename on both sides to different names', lane: l => git(l, 'mv', 'doc.txt', 'lane-doc.txt'), target: r => git(r, 'mv', 'doc.txt', 'target-doc.txt'), refused: { 'git 2.37': 'renamed' } },
       { name: 'a rename that changes case alone, an edit on the other side, onto a target with no checkout', lane: l => git(l, 'mv', 'doc.txt', 'Doc.txt'), target: r => swap(join(r, 'doc.txt'), 'doc 1\n', 'target edit\n'), unchecked: true, refused: { 'git 2.37': 'renamed' } },
     ]
+    const RECORDED: Record<string, string> = {
+      'a rename on the lane, an edit on the target': '45574cac8c1b3b6c3eaacae2938b9bd38578f974',
+      'a rename on the target, an edit on the lane': '4901fdc5d2d224b9e51dd88e8a1187c52ba7ffe3',
+      'a delete on the target, an edit on the lane': 'conflict',
+      'a mode change on the target, an edit on the lane': 'bb8e44c52bcc3da93af868f2249fdce338922368',
+      'an edit on the target, a mode change on the lane': 'bb8e44c52bcc3da93af868f2249fdce338922368',
+      'a binary file changed on both sides': 'conflict',
+      'a folder renamed on the lane, a file added to it on the target': 'conflict',
+      'a -merge attribute, both sides edit other lines': 'conflict',
+      'a merge=union attribute, both sides edit line 1': 'a27b3886ea527f0b90947adc0c698b6a124ce22e',
+      'a criss-cross history with two merge bases': 'conflict',
+      'a content conflict on one line': 'conflict',
+      'a clean line merge': 'ffea922718d0f0559c5afe38d50ce0c7008343ff',
+      'a link changed on both sides': 'conflict',
+      'a submodule pointer changed on both sides': 'conflict',
+      'a file one side made a folder, the other side edited': 'conflict',
+      'the same new path added on both sides': 'conflict',
+      'a rename on both sides to different names': 'conflict',
+      'a rename that changes case alone, an edit on the other side, onto a target with no checkout': '9e0ab1787b8c7b865a1324b6b27a77fa64035f00',
+    }
+    const [major = 0, minor = 0] = (/(\d+)\.(\d+)/.exec(execFileSync(real, ['--version'], { encoding: 'utf8' }))?.slice(1) ?? []).map(Number)
+    const machineAtLeast = (wanted: number): boolean => major > 2 || (major === 2 && minor >= wanted)
+    const machine: 'git 2.39' | 'git 2.37' | null = machineAtLeast(42) ? null : machineAtLeast(38) ? 'git 2.39' : 'git 2.37'
     const levels: Array<{ level: 'this git' | 'git 2.39' | 'git 2.37'; refuses?: string; version?: string }> = [
       { level: 'this git' },
-      { level: 'git 2.39', refuses: '--merge-base=*', version: '2.39.5' },
+      ...(machineAtLeast(38) ? [{ level: 'git 2.39' as const, refuses: '--merge-base=*', version: '2.39.5' }] : []),
       { level: 'git 2.37', refuses: '--write-tree', version: '2.37.0' },
     ]
     const runs = levels.flatMap(({ level, refuses, version }) => cases.map(one => ({ level, refuses, version, one })))
-    let unread = ''
     await pool(runs, 4, async ({ level, refuses, version, one }, at) => {
       const w = world(`as-git-${at}`, files)
       if (one.base !== undefined) {
@@ -726,18 +748,14 @@ const scenarios: Record<string, () => Promise<void>> = {
       if (one.unchecked === true) git(w.root, 'checkout', '-q', '--detach')
       const before = git(w.root, 'rev-parse', 'working')
       const tip = git(lane, 'rev-parse', 'HEAD')
-      const wanted = reference(w.root, before, tip)
-      if (wanted === null) {
-        unread = `this machine's ${git(w.root, '--version')} has no merge-tree --write-tree to read git's own answer with`
-        rmSync(w.scratch, { recursive: true, force: true })
-        return
-      }
-      if (level === 'this git') console.log(`  git's own answer to ${one.name}: ${wanted.lands ? `clean, tree ${wanted.tree}` : `conflict (${wanted.conflicted.join(' ')})`}`)
+      const recorded = RECORDED[one.name] ?? 'conflict'
+      const wanted = reference(w.root, before, tip) ?? { lands: recorded !== 'conflict', tree: recorded, conflicted: ['as recorded on git 2.54'] }
+      if (level === 'this git') console.log(`  git's own answer to ${one.name}: ${wanted.lands ? `clean, tree ${wanted.tree}` : `conflict (${wanted.conflicted.join(' ')})`}${(wanted.lands ? wanted.tree : 'conflict') === recorded ? '' : `, where git 2.54 answered ${recorded}`}`)
       const run = await childFold(lane, refuses === undefined || version === undefined ? {} : { PATH: `${shim(join(w.scratch, 'old-git'), refuses, version)}:${process.env.PATH ?? ''}` }, { verifyCmd: '' })
       const found = run.stdout.indexOf('VERDICT ')
       const v = found === -1 ? undefined : JSON.parse(run.stdout.slice(found + 8))
       const now = git(w.root, 'rev-parse', 'working')
-      const refusal = level === 'this git' ? undefined : one.refused?.[level]
+      const refusal = level === 'this git' ? (machine === null ? undefined : one.refused?.[machine]) : one.refused?.[level]
       const ok = refusal !== undefined
         ? v?.status === 'merge_blocked' && typeof v.next === 'string' && v.next.includes(SAID[refusal]) && now === before
         : wanted.lands ? v?.status === 'landed' && git(w.root, 'rev-parse', 'working^{tree}') === wanted.tree : v !== undefined && v.status !== 'landed' && now === before
@@ -745,7 +763,6 @@ const scenarios: Record<string, () => Promise<void>> = {
       check(`asGit: ${one.name}, on ${level}, ${expected}`, ok, `${v === undefined ? `no verdict: ${run.stderr.slice(-300)}` : foldVerdictLine(v)}; git: ${wanted.lands ? `clean, tree ${wanted.tree.slice(0, 10)}` : `conflict (${wanted.conflicted.join(' ')})`}; working ${now === before ? 'did not move' : `moved to tree ${git(w.root, 'rev-parse', 'working^{tree}').slice(0, 10)}`}`)
       rmSync(w.scratch, { recursive: true, force: true })
     })
-    if (unread !== '') console.log(`  asGit is not read here: ${unread}; read it on git 2.38 or later`)
   },
   async caseOnly() {
     const verdictOf = (stdout: string) => {
