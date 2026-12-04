@@ -16,5 +16,5 @@ export function signInRows(): readonly { label: string; value: `compat/${string}
   return signIns()
     .filter(signIn => signIn.into === undefined && !own.includes(signIn.id))
     .map(signIn => ({ label: `${signIn.label} — ${signIn.how}${standIn === undefined ? '' : ` · ${standIn}`}`, value: `compat/${signIn.id}` as const }))
-    .toSorted((a, b) => (a.label.toLowerCase() < b.label.toLowerCase() ? -1 : 1))
+    .toSorted((a, b) => a.label.localeCompare(b.label))
 }

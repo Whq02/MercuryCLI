@@ -150,7 +150,7 @@ function surfaceFor(typed: Readonly<Record<string, string>> = {}): Surface {
           withdrawn?.addEventListener('abort', () => void surface.withdrawn.push(field.name), { once: true })
           const answer = typed[field.name] ?? (field.name === 'warning' ? 'yes' : undefined)
           if (answer !== undefined) {
-            if (field.secret === true) surface.typedSecrets.push(answer)
+            if (field.secret === true && answer !== '') surface.typedSecrets.push(answer)
             resolve(answer)
             return
           }
@@ -555,7 +555,22 @@ try {
     const scheme = await runSignIn(browser({ uri: 'walker-app://auth/callback' }), surfaceFor().ui)
     check('a redirect to another app\'s scheme is finished by pasting the address the browser ended on', scheme.ok && stored('walker-browser')?.login?.fields?.redirectUri === 'walker-app://auth/callback', scheme.words)
     const forged = await runSignIn(browser({ uri: 'walker-app://auth/callback' }), surfaceFor({ redirected: 'walker-app://auth/callback?code=walker-forged-code&state=not-this-run' }).ui)
-    check('a pasted address from another sign-in is refused', !forged.ok && forged.words === 'What was pasted belongs to another sign-in; start the Walker Provider sign-in again.', forged.words)
+    const stateless = await runSignIn(browser({ uri: 'walker-app://auth/callback' }), surfaceFor({ redirected: 'walker-app://auth/callback?code=walker-forged-code' }).ui)
+    check('a pasted address from another sign-in, or one that carries no state, is refused', !forged.ok && forged.words === 'What was pasted belongs to another sign-in; start the Walker Provider sign-in again.' && !stateless.ok && stateless.words === forged.words, `${forged.words} | ${stateless.words}`)
+    const codeless = await runSignIn(browser({ uri: 'walker-app://auth/callback' }), surfaceFor({ redirected: `https://${AUTH}/authorize?state=walker-any` }).ui)
+    check('a pasted address with no code in it says so', !codeless.ok && codeless.words === 'No code was found in what was pasted; start the Walker Provider sign-in again.', codeless.words)
+    const sentBeforeBare = standIns.log.length
+    const bare = await runSignIn(browser({ uri: 'walker-app://auth/callback' }), surfaceFor({ redirected: 'walker:bare-code-0001' }).ui)
+    check('a pasted code is sent as it was typed, a colon in it and all', !bare.ok && bare.words === 'Walker Provider refused the code (HTTP 400, invalid_grant); start the sign-in again.' && standIns.log.slice(sentBeforeBare).some(seen => seen.path === '/token' && new URLSearchParams(seen.body).get('code') === 'walker:bare-code-0001'), bare.words)
+    standIns.serve({ ...ownStandIn, answer: (seen, state, tools) => (seen.path === '/authorize' ? new Response('not yet') : ownStandIn.answer(seen, state, tools)) })
+    const idle = surfaceFor({ redirected: '' })
+    const unreturned = runSignIn(browser({ host: '127.0.0.1', port, path: '/callback' }), idle.ui)
+    while (!idle.asked.some(field => field.name === 'redirected')) await Bun.sleep(5)
+    await idle.landed()
+    idle.stop()
+    const halted = await Promise.race([unreturned, Bun.sleep(5_000).then(() => undefined)])
+    standIns.serve(ownStandIn)
+    check('a browser sign-in whose paste field was left empty still ends at once when it is stopped', halted !== undefined && !halted.ok && halted.stopped === true, halted === undefined ? 'still waiting 5 s after the stop: browserGrant in src/models/sign-in/slot/flows.ts must end with the surface\'s signal' : JSON.stringify(halted))
     own.decline = true
     const declined = await runSignIn(browser({ uri: 'walker-app://auth/callback' }), surfaceFor().ui)
     const declinedDevice = await runSignIn({ ...ownSignIn, id: 'walker-declined' }, surfaceFor(ownTyped).ui)
@@ -619,7 +634,7 @@ try {
     check('a stand-in that is not a loopback address is not used, and the health report says that', 'refused' in refused && reach.rooted(`https://${API}/v1`) === `https://${API}/v1` && reach.standInWords() === undefined && elsewhere.includes('not used'), elsewhere)
     delete process.env.MERCURY_SIGN_IN_STAND_IN
     const plain: string[] = signInRows().map((each: { label: string }) => each.label)
-    check('with it unset the rows are "<label> — <how>", sorted, and the health report has no such line', plain.every(label => !label.includes('stand-in')) && JSON.stringify(plain) === JSON.stringify(shaped.filter(signIn => signIn.into === undefined).map(signIn => `${signIn.label} — ${signIn.how}`).toSorted((a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : 1))) && !(await authChecks()).some((each: { id: string }) => each.id === 'sign-in-stand-in'), plain.join(' | '))
+    check('with it unset the rows are "<label> — <how>", sorted, and the health report has no such line', plain.every(label => !label.includes('stand-in')) && JSON.stringify(plain) === JSON.stringify(shaped.filter(signIn => signIn.into === undefined).map(signIn => `${signIn.label} — ${signIn.how}`).toSorted((a, b) => a.localeCompare(b))) && !(await authChecks()).some((each: { id: string }) => each.id === 'sign-in-stand-in'), plain.join(' | '))
     process.env.MERCURY_SIGN_IN_STAND_IN = standIns.origin
   }
 } catch (error) {

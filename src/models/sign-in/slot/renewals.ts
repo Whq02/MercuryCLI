@@ -55,11 +55,11 @@ export async function awaitGrant<T>(run: Renewal, wait: GrantWait<T>): Promise<T
 async function renewGrant(run: Renewal, grant: RefreshGrant, login: Login): Promise<Login> {
   if (!login.refreshToken) throw new SignInEnded('no refresh token was given')
   const answer = await post(run.io, grant.tokenUrl, {
+    ...grant.tokenParams,
     grant_type: 'refresh_token',
     refresh_token: login.refreshToken,
     client_id: grant.clientId,
     ...(grant.scope ? { scope: grant.scope } : {}),
-    ...grant.tokenParams,
   }, { json: grant.tokenBody === 'json', ...(grant.headers ? { headers: grant.headers } : {}) })
   if (answer.status === 200 && answer.body.error === undefined) return loginOfAnswer(run, answer.body, login)
   if (answer.status >= 400 && answer.status < 500 && answer.body.error === 'invalid_grant') throw new SignInEnded(refusedWith(answer))

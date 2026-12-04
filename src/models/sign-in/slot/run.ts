@@ -6,7 +6,7 @@ import { signInFlows, type SignInLanding } from './flows.js'
 import { signInIo } from './io.js'
 import { addressRefusal, rooted } from './reach.js'
 import { scrubber } from './scrub.js'
-import { SignInStopped, type SignIn, type SignInUi } from './signIn.js'
+import { SignInStopped, type SignIn, type SignInField, type SignInUi } from './signIn.js'
 import { loginOf, writeSignIn } from './store.js'
 
 type SignInOutcome = { ok: true; words: string } | { ok: false; stopped: boolean; words: string }
@@ -35,6 +35,12 @@ export async function runSignIn(signIn: SignIn, surface: SignInUi): Promise<Sign
   const stopped = (): never => {
     throw new SignInStopped()
   }
+  const asked = async (field: SignInField, withdrawn?: AbortSignal): Promise<string> => {
+    const answer = (await withDeadline(surface.ask(field, withdrawn), Number.POSITIVE_INFINITY, stopped, { signal: surface.signal, onAbort: stopped })).trim()
+    if (answer === '' && field.optional !== true) throw new Error(`${field.label}: nothing was given, so ${signIn.label} was not signed in.`)
+    if (field.choices !== undefined && answer !== '' && !field.choices.some(choice => choice.value === answer)) throw new Error(`${field.label}: ${answer} is not one of ${field.choices.map(choice => choice.value).join(', ')}.`)
+    return answer
+  }
   const ui: SignInUi = {
     signal: surface.signal,
     say: words => surface.say(secrets.clean(words)),
@@ -45,16 +51,14 @@ export async function runSignIn(signIn: SignIn, surface: SignInUi): Promise<Sign
       surface.open({ ...page, url: rooted(page.url) })
     },
     ask: async (field, withdrawn) => {
-      const answer = (await withDeadline(surface.ask(field, withdrawn), Number.POSITIVE_INFINITY, stopped, { signal: surface.signal, onAbort: stopped })).trim()
-      if (answer === '' && field.optional !== true) throw new Error(`${field.label}: nothing was given, so ${signIn.label} was not signed in.`)
-      if (field.choices !== undefined && answer !== '' && !field.choices.some(choice => choice.value === answer)) throw new Error(`${field.label}: ${answer} is not one of ${field.choices.map(choice => choice.value).join(', ')}.`)
+      const answer = await asked(field, withdrawn)
       if (field.secret === true) secrets.hold(answer)
       else answers[field.name] = answer
       return answer
     },
   }
   try {
-    if (signIn.warning !== undefined && (await ui.ask({ name: 'warning', label: signIn.warning, choices: [{ value: 'yes', label: 'Yes, sign in' }, { value: 'no', label: 'No, leave it' }] })) !== 'yes') throw new SignInStopped()
+    if (signIn.warning !== undefined && (await asked({ name: 'warning', label: signIn.warning, choices: [{ value: 'yes', label: 'Yes, sign in' }, { value: 'no', label: 'No, leave it' }] })) !== 'yes') throw new SignInStopped()
     const io = signInIo(signIn, { fields: () => answers, hold: secrets.hold, borrowed: () => { borrowed = true }, signal: surface.signal })
     const login = loginOf(await signIn.start(ui, io, signInFlows({ label: signIn.label, ui, io, landed })))
     if (login === undefined) throw new Error(`${signIn.label} finished with no token; nothing was stored.`)

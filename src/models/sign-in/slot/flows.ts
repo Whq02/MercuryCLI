@@ -1,10 +1,11 @@
 import { createServer, type Server } from 'node:http'
+import { withDeadline } from '../../../platform/async/deadline.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { createSignInResultSlot } from '../../../platform/network/signInResultSlot.js'
 import { signInPageLook } from '../../../screen/widgets/signInPageLook.js'
 import { generateCodeChallenge, generateCodeVerifier, generateState } from '../oauth/crypto.js'
 import { awaitGrant, loginOfAnswer, positive, post, refusedWith, signInRenewals, type Renewal } from './renewals.js'
-import type { BrowserGrant, DeviceGrant, GrantAnswer, Loopback, SignInFlows, SignInUi } from './signIn.js'
+import { SignInStopped, type BrowserGrant, type DeviceGrant, type GrantAnswer, type Loopback, type SignInFlows, type SignInUi } from './signIn.js'
 
 const DEVICE_CODE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 const DEVICE_INTERVAL_SECONDS = 5
@@ -112,13 +113,13 @@ async function listenForCode(run: Flow, redirect: Loopback, state: string, arriv
 
 function codeOf(pasted: string, state: string, label: string): string {
   const text = pasted.trim()
-  const url = URL.canParse(text) ? new URL(text) : undefined
+  const url = /:\/\/|\?/.test(text) && URL.canParse(text) ? new URL(text) : undefined
   const refused = url?.searchParams.get('error')
   if (refused) throw new Error(`${label} refused the sign-in in the browser (${refused}); start it again.`)
   const code = url === undefined ? text.split('#')[0]! : url.searchParams.get('code') ?? ''
-  const echoed = url === undefined ? text.split('#')[1] : url.searchParams.get('state') ?? undefined
+  const echoed = url === undefined ? text.split('#')[1] ?? state : url.searchParams.get('state')
   if (code === '') throw new Error(`No code was found in what was pasted; start the ${label} sign-in again.`)
-  if (echoed !== undefined && echoed !== state) throw new Error(`What was pasted belongs to another sign-in; start the ${label} sign-in again.`)
+  if (echoed !== state) throw new Error(`What was pasted belongs to another sign-in; start the ${label} sign-in again.`)
   return code
 }
 
@@ -132,33 +133,36 @@ async function browserGrant(run: Flow, grant: BrowserGrant): Promise<GrantAnswer
   const redirectUri = 'uri' in grant.redirect ? grant.redirect.uri : `http://${grant.redirect.host}:${listener?.port ?? grant.redirect.port}${grant.redirect.path}`
   const page = new URL(grant.authorizeUrl)
   const asked = {
+    ...grant.authorizeParams,
     response_type: 'code',
     client_id: grant.clientId,
     redirect_uri: redirectUri,
     state,
     ...(grant.scope ? { scope: grant.scope } : {}),
     ...(verifier !== undefined ? { code_challenge: generateCodeChallenge(verifier), code_challenge_method: 'S256' } : {}),
-    ...grant.authorizeParams,
   }
   for (const [name, value] of Object.entries(asked)) page.searchParams.set(name, value)
   const withdrawn = new AbortController()
+  const stopped = (): never => {
+    throw new SignInStopped()
+  }
   try {
     ui.open({ url: page.href })
     ui
-      .ask({ name: 'redirected', label: listener === undefined ? 'Paste the address the browser ended on, or its code' : 'If the browser cannot return here, paste the address it ended on', optional: listener !== undefined }, withdrawn.signal)
+      .ask({ name: 'redirected', label: listener === undefined ? 'Paste the address the browser ended on, or its code' : 'If the browser cannot return here, paste the address it ended on', secret: true, optional: listener !== undefined }, withdrawn.signal)
       .then(text => {
         if (text.trim() !== '') arrives.take(codeOf(text, state, label))
       })
       .catch(arrives.fail)
-    const code = await arrives.code
+    const code = await withDeadline(arrives.code, Number.POSITIVE_INFINITY, stopped, { signal: ui.signal, onAbort: stopped })
     io.secret(code)
     const answer = await post(io, grant.tokenUrl, {
+      ...grant.tokenParams,
       grant_type: 'authorization_code',
       code,
       redirect_uri: redirectUri,
       client_id: grant.clientId,
       ...(verifier !== undefined ? { code_verifier: verifier } : {}),
-      ...grant.tokenParams,
     }, { json: grant.tokenBody === 'json' })
     if (answer.status !== 200 || answer.body.error !== undefined) throw new Error(`${label} refused the code (${refusedWith(answer)}); start the sign-in again.`)
     return { login: loginOfAnswer(run, answer.body), body: answer.body, redirectUri }
