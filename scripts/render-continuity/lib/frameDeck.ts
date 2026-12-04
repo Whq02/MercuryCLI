@@ -9,7 +9,7 @@ import type { Terminal } from '../../../src/screen/renderer/terminal-session/fra
 import { advance, StageKeys, StageScreen } from '../../ink-runtime/inkRecordingStage.ts'
 import { type CallCode, type Chunk, FrameDecoder, FrameEncoder, type Plant, type Step, type Take } from './frameCodec.ts'
 
-export type Deliver = (terminal: Terminal, diff: Diff, skipSyncMarkers?: boolean) => boolean
+type Deliver = (terminal: Terminal, diff: Diff, skipSyncMarkers?: boolean) => boolean
 
 export async function loadEngine(deliver: Deliver) {
   const React = await import('react')
