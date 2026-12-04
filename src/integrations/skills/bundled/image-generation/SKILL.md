@@ -1,6 +1,6 @@
 ---
 name: image-generation
-description: Use when making or editing images with Mercury image generation: prompts, reference images, pixel art, pipelines, workflows, upscaling or video. Not for installing Mercury, sign-in or setup questions.
+description: "Use when making or editing images with Mercury image generation: prompts, reference images, pixel art, pipelines, workflows, upscaling or video. Not for installing Mercury, sign-in or setup questions."
 argument-hint: "<image to make or edit>"
 ---
 # Image generation
