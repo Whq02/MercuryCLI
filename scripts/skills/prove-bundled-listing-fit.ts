@@ -113,6 +113,32 @@ for (const name of expectedNames) {
   )
 }
 
+const { parseYaml } = await import('../../src/platform/storage/yaml.ts')
+const { FRONTMATTER_REGEX, parseFrontmatter } = await import('../../src/platform/text/frontmatterParser.ts')
+for (const name of generatedEight) {
+  const { SKILL_MD } = (await import(`../../src/integrations/skills/bundled/${name}Content.ts`)) as { SKILL_MD: string }
+  const read = String(byName.get(name)?.description ?? '')
+  let strict: string
+  try {
+    strict = String((parseYaml(FRONTMATTER_REGEX.exec(SKILL_MD)?.[1] ?? '') as { description?: unknown } | null)?.description ?? '')
+  } catch (error) {
+    strict = `refused: ${(error instanceof Error ? error.message : String(error)).split('\n')[0]}`
+  }
+  check(
+    `${name}: a strict YAML reader takes the front matter as written and gives the description Mercury reads`,
+    read !== '' && strict === read,
+    `strict=${JSON.stringify(strict)} read=${JSON.stringify(read)} — an unquoted value that holds a colon followed by a space is refused by a strict reader (GitHub's page among them): put the description of mercury-skills/${name}/SKILL.md in double quotes, then run bun scripts/skills/gen-bundled.ts`,
+  )
+  const bare = SKILL_MD.replace(/^description: "(.*)"$/m, (_line, inner: string) => `description: ${inner.replace(/\\(["\\])/g, '$1')}`)
+  if (bare !== SKILL_MD) {
+    check(
+      `${name}: the quoted description reads the string Mercury read from the same line written bare`,
+      parseFrontmatter(bare).frontmatter.description === read,
+      `bare=${JSON.stringify(parseFrontmatter(bare).frontmatter.description)} read=${JSON.stringify(read)} — the quotes in mercury-skills/${name}/SKILL.md changed what is read: keep the words between them as they stood, escape only a double quote or a backslash, then run bun scripts/skills/gen-bundled.ts`,
+    )
+  }
+}
+
 for (const command of getBundledSkills().filter(item => item.disableModelInvocation === true)) {
   const single = formatCommandsWithinBudgetDetailed([command]).content
   check(
