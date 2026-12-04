@@ -31,6 +31,7 @@ export type LSPStopResult = {
 export type LSPClient = {
   readonly capabilities: ServerCapabilities | undefined
   readonly isInitialized: boolean
+  readonly pid: number | undefined
   start(command: string, args: string[], options?: { env?: NodeJS.ProcessEnv; cwd?: string }): Promise<void>
   initialize(params: InitializeParams): Promise<InitializeResult>
   sendRequest<T = unknown>(method: string, params: unknown, token?: CancellationToken): Promise<T>
@@ -366,6 +367,9 @@ export function createLSPClient(serverName: string, onCrash?: (error: Error) => 
     },
     get isInitialized() {
       return state.isInitialized
+    },
+    get pid() {
+      return state.childProcess?.pid
     },
     start(command, args, options) {
       return startClient(state, command, args, options)

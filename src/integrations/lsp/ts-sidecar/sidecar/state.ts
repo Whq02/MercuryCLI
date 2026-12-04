@@ -16,6 +16,11 @@ export interface Project {
   extraRoots: Set<string>
   fileNames: Set<string>
   rootDir: string
+  listing?: { references: string[]; relistAfter: (changedAt: number) => void }
+}
+
+function referencesIn(ts: TsModule, parsed: TS.ParsedCommandLine | undefined): string[] {
+  return (parsed?.projectReferences ?? []).map(ref => path.resolve(ts.resolveProjectReferencePath(ref)))
 }
 
 const IMPLICIT_PROJECT_KEY_PREFIX = '<implicit>'
@@ -89,6 +94,7 @@ export class SidecarState {
   >()
   private readonly mtimeCache = new Map<string, { v: string; at: number }>()
   private docVersionCounter = 0
+  settled: ((file: string) => void) | undefined
 
   constructor(ts: TsModule, workspaceRoot: string) {
     this.ts = ts
@@ -115,6 +121,7 @@ export class SidecarState {
     const norm = this.normalize(file)
     this.openDocs.delete(norm)
     this.mtimeCache.delete(norm)
+    this.settled?.(norm)
   }
 
   textOf(file: string): string | undefined {
@@ -188,33 +195,36 @@ export class SidecarState {
     return ts.getParsedCommandLineOfConfigFile(configPath, {}, host)
   }
 
-  private loadConfiguredProject(configPath: string): Project | undefined {
+  loadConfiguredProject(configPath: string): Project | undefined {
     const existing = this.projects.get(configPath)
     if (existing) return existing
+    const begun = Date.now()
     const parsed = this.parseConfig(configPath)
     if (!parsed) return undefined
     const rootDir = path.dirname(configPath)
     const fileNames = new Set(parsed.fileNames.map(f => this.normalize(f)))
     const extraRoots = new Set<string>()
+    const references = referencesIn(this.ts, parsed)
     let options = parsed.options
-    let listedAt = Date.now()
+    let listedAt = begun
     const relist = (): void => {
-      if (Date.now() - listedAt < PROJECT_FILES_RELIST_MS) return
       listedAt = Date.now()
       const again = this.parseConfig(configPath)
       if (!again) return
       options = again.options
       fileNames.clear()
       for (const f of again.fileNames) fileNames.add(this.normalize(f))
+      references.splice(0, references.length, ...referencesIn(this.ts, again))
     }
     const project: Project = {
       key: configPath,
       rootDir,
       fileNames,
       extraRoots,
+      listing: { references, relistAfter: changedAt => void (listedAt <= changedAt && relist()) },
       service: this.ts.createLanguageService(
         this.buildHost(rootDir, () => options, () => {
-          relist()
+          if (Date.now() - listedAt >= PROJECT_FILES_RELIST_MS) relist()
           return [...fileNames, ...extraRoots]
         }),
         this.ts.createDocumentRegistry(
@@ -285,21 +295,28 @@ export class SidecarState {
     return project
   }
 
-  projectFor(file: string): Project {
-    const norm = this.normalize(file)
-    const dir = path.dirname(norm)
+  private configPathFor(dir: string): string | undefined {
     const cached = this.configForDir.get(dir)
-    let configPath: string | undefined
     const NEGATIVE_TTL_MS = 30_000
     if (
       cached &&
       (cached.value !== undefined || Date.now() - cached.at < NEGATIVE_TTL_MS)
     ) {
-      configPath = cached.value
-    } else {
-      configPath = this.nearestConfigFile(dir)
-      this.configForDir.set(dir, { value: configPath, at: Date.now() })
+      return cached.value
     }
+    const configPath = this.nearestConfigFile(dir)
+    this.configForDir.set(dir, { value: configPath, at: Date.now() })
+    return configPath
+  }
+
+  configuredProjectFor(file: string): Project | undefined {
+    const configPath = this.configPathFor(path.dirname(this.normalize(file)))
+    return configPath ? this.loadConfiguredProject(this.normalize(configPath)) : undefined
+  }
+
+  projectFor(file: string): Project {
+    const norm = this.normalize(file)
+    const configPath = this.configPathFor(path.dirname(norm))
     let project: Project | undefined
     if (configPath) {
       project = this.loadConfiguredProject(this.normalize(configPath))
@@ -319,7 +336,7 @@ export class SidecarState {
   }
 
   private referencedConfigs(solution: Project): string[] {
-    return (this.parseConfig(solution.key)?.projectReferences ?? []).map(ref => this.normalize(this.ts.resolveProjectReferencePath(ref)))
+    return referencesIn(this.ts, this.parseConfig(solution.key))
   }
 
   workspaceProjects(): Project[] {
