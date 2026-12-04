@@ -181,7 +181,7 @@ console.log('\n§3 the mounted spinner — one verb a quarter minute of the turn
     ['Edit', 'editing'], ['Write', 'editing'], ['ChangeSet', 'editing'], ['AstEdit', 'editing'], ['NotebookEdit', 'editing'], ['LspRename', 'editing'],
     ['Bash', 'shell'], ['PowerShell', 'shell'], ['Test', 'shell'],
     ['WebFetch', 'web'], ['WebSearch', 'web'], ['ProviderSearch', 'web'], ['Browser', 'web'],
-    ['Crewmate', 'crew'], ['ResumeCrewmate', 'crew'], ['SendMessage', 'crew'], ['CrewBoard', 'crew'],
+    ['Crewmate', 'crew'], ['ResumeCrewmate', 'crew'], ['CrewBoard', 'crew'],
     ['Sleep', undefined],
   ]
   const wrong = table.filter(([toolName, kind]) => kindOf(toolName) !== kind).map(([toolName, kind]) => `${toolName} reads ${String(kindOf(toolName))}, wanted ${String(kind)}`)

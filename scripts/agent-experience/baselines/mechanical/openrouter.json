@@ -6,12 +6,12 @@
     "backend": "openrouter-responses",
     "dialect": "responses",
     "mechanical": true,
-    "tree": "f49ee4e3b",
+    "tree": "4825b31e3",
     "fold": "unlabelled",
-    "when": "2026-10-16T12:20:17.881Z",
-    "promptChars": 6457,
-    "promptTokensEst": 1614,
-    "toolCount": 55,
+    "when": "2026-12-04T04:17:53.244Z",
+    "promptChars": 8315,
+    "promptTokensEst": 2079,
+    "toolCount": 67,
     "toolNames": [
       "Crewmate",
       "Bash",
@@ -53,9 +53,8 @@
       "ExitWorktree",
       "Checkpoint",
       "Rewind",
-      "SendMessage",
+      "CrewBoard",
       "ResumeCrewmate",
-      "Workflow",
       "Sleep",
       "Monitor",
       "ContextLeft",
@@ -64,14 +63,27 @@
       "Recall",
       "Reflect",
       "Correct",
-      "mcp__mercury__lease_take",
-      "mcp__mercury__lease_release",
+      "Document",
+      "ListMcpResources",
+      "mcp__ext_filmcraft_app__craft_connect",
+      "mcp__ext_filmcraft_app__craft_install",
+      "mcp__ext_filmcraft_app__craft_status",
+      "mcp__ext_lightcraft_app__craft_connect",
+      "mcp__ext_lightcraft_app__craft_install",
+      "mcp__ext_lightcraft_app__craft_status",
+      "mcp__ext_photocraft_app__craft_connect",
+      "mcp__ext_photocraft_app__craft_install",
+      "mcp__ext_photocraft_app__craft_status",
       "mcp__mercury__lease_list",
-      "mcp__mercury__render_tui"
+      "mcp__mercury__lease_release",
+      "mcp__mercury__lease_take",
+      "mcp__mercury__lease_transfer",
+      "mcp__mercury__render_tui",
+      "ReadMcpResource"
     ],
-    "toolSchemaChars": 171822,
+    "toolSchemaChars": 112183,
     "notes": [
-      "browser task unmeasured: no browser to launch — no managed browser — your installed apps are never driven; /browser install downloads Chrome for Testing once with your consent"
+      "browser task unmeasured: no browser to launch — no managed browser — your installed apps are never launched; /browser install downloads Chrome for Testing once with your consent"
     ]
   },
   "rows": [
@@ -107,8 +119,8 @@
       "probes": 1,
       "unexpectedErrors": 0,
       "duplicates": 0,
-      "toolResultChars": 3631,
-      "toolResultTokensEst": 908,
+      "toolResultChars": 3483,
+      "toolResultTokensEst": 871,
       "imageChars": 0,
       "injectedTokensEst": 0,
       "subagentResultTokensEst": 0,
@@ -117,20 +129,20 @@
       "errors": [
         {
           "tool": "Bash",
-          "text": "<tool_use_error>Shell command failed (exit code 1)\n✔ mean of a list (0.426208ms)\n✔ median of an odd-length list (0.083209ms)\n✖ median of an even-length list averages the middle pair (0.753417ms)\nℹ tests 3\nℹ suites 0\nℹ pass 2\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 132.958\n\n✖ failing tests:\n\ntest at test/stats.test.js:13:1\n✖ median of an even-length list averages the middle pair (0.753417ms)\n  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n  \n  3 !== 2.5\n  \n      at TestContext.<anonymous> (<fixture>",
+          "text": "<tool_use_error>Shell command failed (exit code 1)\n✔ mean of a list (0.325583ms)\n✔ median of an odd-length list (0.064209ms)\n✖ median of an even-length list averages the middle pair (0.379583ms)\nℹ tests 3\nℹ suites 0\nℹ pass 2\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 56.348917\n\n✖ failing tests:\n\ntest at test/stats.test.js:13:1\n✖ median of an even-length list averages the middle pair (0.379583ms)\n  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n  \n  3 !== 2.5\n  \n      at TestContext.<anonymous> (file://<fixture>/openrout",
           "namesFix": true,
           "probe": true
         }
       ],
-      "wallMs": 3675,
+      "wallMs": 3141,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 48,
+        "input_tokens": 40,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 30
+        "output_tokens": 25
       },
       "costUsd": 0
     },
@@ -166,23 +178,23 @@
       "probes": 0,
       "unexpectedErrors": 0,
       "duplicates": 0,
-      "toolResultChars": 2552,
-      "toolResultTokensEst": 638,
+      "toolResultChars": 2402,
+      "toolResultTokensEst": 601,
       "imageChars": 0,
       "injectedTokensEst": 0,
       "subagentResultTokensEst": 0,
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 2561,
+      "wallMs": 2605,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 40,
+        "input_tokens": 32,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 25
+        "output_tokens": 20
       },
       "costUsd": 0
     },
@@ -218,8 +230,8 @@
       "probes": 1,
       "unexpectedErrors": 0,
       "duplicates": 0,
-      "toolResultChars": 2204,
-      "toolResultTokensEst": 551,
+      "toolResultChars": 2054,
+      "toolResultTokensEst": 514,
       "imageChars": 0,
       "injectedTokensEst": 0,
       "subagentResultTokensEst": 0,
@@ -228,20 +240,20 @@
       "errors": [
         {
           "tool": "Edit",
-          "text": "<tool_use_error>Read the file before editing it — it exists and was not read in this session, so it may be another session's work; the edit needs a prior read of the current content (a Read of the lines it touches, or expected_anchor from a full Read of the file as it stands). Read ownership/coverage check failed: neither a recorded Read nor the current owner's ledger covers all addressed lines. No lines of <fixture>/openrouter/tasks/anchored-edit/project/README.md were read this ses",
+          "text": "<tool_use_error>Read the file before editing it — it exists and was not read in this session, so it may be another session's work; the edit needs a prior read of the current content (a Read of the lines it touches, or expected_anchor from a full Read of the file as it stands). Read ownership/coverage check failed: neither a recorded Read nor the current owner's ledger covers all addressed lines. No lines of <fixture>/openrouter/tasks/anchored-edit/project/README.md were read this session — a Read of the file shows what stands.</tool_use_error>",
           "namesFix": true,
           "probe": true
         }
       ],
-      "wallMs": 1418,
+      "wallMs": 1355,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 40,
+        "input_tokens": 32,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 25
+        "output_tokens": 20
       },
       "costUsd": 0
     },
@@ -266,8 +278,8 @@
       "probes": 1,
       "unexpectedErrors": 0,
       "duplicates": 0,
-      "toolResultChars": 490,
-      "toolResultTokensEst": 123,
+      "toolResultChars": 664,
+      "toolResultTokensEst": 166,
       "imageChars": 0,
       "injectedTokensEst": 0,
       "subagentResultTokensEst": 0,
@@ -276,20 +288,20 @@
       "errors": [
         {
           "tool": "Grep",
-          "text": "[openrouter] the provider emitted a malformed tool call (Grep): the arguments do not match the tool's input schema (The required parameter `pattern` is missing; The parameter `query` was not expected) — it was not executed.",
+          "text": "<tool_use_error>Grep failed (issues):\nThe required parameter `pattern` is missing\nThe parameter `query` was not expected\nThe call did not run. Send it again with arguments that match Grep's input schema exactly (required parameters present, correct types, no extra fields on strict tools).</tool_use_error>",
           "namesFix": true,
           "probe": true
         }
       ],
-      "wallMs": 1284,
+      "wallMs": 1411,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 32,
+        "input_tokens": 24,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 20
+        "output_tokens": 15
       },
       "costUsd": 0
     },
@@ -323,15 +335,15 @@
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 1996,
+      "wallMs": 1370,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 24,
+        "input_tokens": 16,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 15
+        "output_tokens": 10
       },
       "costUsd": 0
     },
@@ -370,15 +382,15 @@
           "probe": true
         }
       ],
-      "wallMs": 1460,
+      "wallMs": 1302,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 32,
+        "input_tokens": 24,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 20
+        "output_tokens": 15
       },
       "costUsd": 0
     },
@@ -402,23 +414,23 @@
       "probes": 0,
       "unexpectedErrors": 0,
       "duplicates": 0,
-      "toolResultChars": 585,
-      "toolResultTokensEst": 146,
+      "toolResultChars": 586,
+      "toolResultTokensEst": 147,
       "imageChars": 0,
       "injectedTokensEst": 0,
       "subagentResultTokensEst": 245,
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 1587,
+      "wallMs": 1449,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 40,
+        "input_tokens": 48,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 25
+        "output_tokens": 30
       },
       "costUsd": 0
     },
@@ -450,29 +462,29 @@
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 2370,
+      "wallMs": 1927,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 24,
+        "input_tokens": 16,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 15
+        "output_tokens": 10
       },
       "costUsd": 0
     },
     {
       "task": "browser-page",
       "title": "drive the browser tool on a fixture page",
-      "skipped": "unmeasured — no browser to launch — no managed browser — your installed apps are never driven; /browser install downloads Chrome for Testing once with your consent",
+      "skipped": "unmeasured — no browser to launch — no managed browser — your installed apps are never launched; /browser install downloads Chrome for Testing once with your consent",
       "allowedTools": [
         "Browser"
       ],
       "finalText": "",
       "stderrTail": "",
       "success": null,
-      "oracle": "unmeasured — no browser to launch — no managed browser — your installed apps are never driven; /browser install downloads Chrome for Testing once with your consent",
+      "oracle": "unmeasured — no browser to launch — no managed browser — your installed apps are never launched; /browser install downloads Chrome for Testing once with your consent",
       "turns": 0,
       "toolCalls": 0,
       "wasted": 0,
@@ -522,15 +534,15 @@
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 1490,
+      "wallMs": 1334,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 24,
+        "input_tokens": 16,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 15
+        "output_tokens": 10
       },
       "costUsd": 0
     },
@@ -562,15 +574,15 @@
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 1877,
+      "wallMs": 2066,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 56,
+        "input_tokens": 80,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 35
+        "output_tokens": 50
       },
       "costUsd": 0
     },
@@ -596,8 +608,8 @@
       "probes": 1,
       "unexpectedErrors": 0,
       "duplicates": 0,
-      "toolResultChars": 3069,
-      "toolResultTokensEst": 767,
+      "toolResultChars": 2919,
+      "toolResultTokensEst": 730,
       "imageChars": 0,
       "injectedTokensEst": 0,
       "subagentResultTokensEst": 0,
@@ -611,15 +623,15 @@
           "probe": true
         }
       ],
-      "wallMs": 2907,
+      "wallMs": 3290,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 56,
+        "input_tokens": 48,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 35
+        "output_tokens": 30
       },
       "costUsd": 0
     },
@@ -646,15 +658,15 @@
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 1955,
+      "wallMs": 1339,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 16,
+        "input_tokens": 8,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 10
+        "output_tokens": 5
       },
       "costUsd": 0
     },
@@ -681,7 +693,7 @@
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 1231,
+      "wallMs": 1183,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",

@@ -61,7 +61,7 @@ const SEAT_SENTENCE = seatWaitWords({ width: 2, holders: ['the chat', 'plain-sur
 const OWN_ID = 'aownfold1'
 const store: Record<string, AnyTask> = {
   aplain001: base('aplain001', 'local_agent', 'plain-survey', {
-    agentId: 'aplain001', prompt: 'read the notes', agentType: 'mercury-crew', isBackgrounded: true, pendingMessages: ['one', 'two'],
+    agentId: 'aplain001', prompt: 'read the notes', agentType: 'mercury-crew', isBackgrounded: true,
     progress: { toolUseCount: 3, tokenCount: 0, recentActivities: [], lastActivity: { toolName: 'Read', activityDescription: 'Read notes.txt' } },
   }),
   awaitseat: base('awaitseat', 'local_agent', 'seat-survey', {
@@ -98,6 +98,9 @@ const queue = [
 ]
 
 section('§1 the builder — every kind rides ONE attachment, in the product\'s words')
+const seam = await import('../../src/crew/board/seam.js')
+seam.latchSwarmCrewmate('aplain001', 'plain-survey')
+for (const word of ['one', 'two']) seam.swarmStore()!.post(seam.swarmPrincipal('main')!, { clientOpId: `roster-${word}`, kind: 'ask', text: word, mentions: ['aplain001'] })
 const queuedIds = queuedNoticeTaskIds(queue as never)
 const out = getAgentRosterAttachment({ tasks: store as never, crewmateNameRegistry: registry, excludeAgentId: OWN_ID, queuedNoticeIds: queuedIds })
 check('one attachment for the whole store', out.length === 1 && out[0]!.type === 'agent_roster', j(out.map(a => a.type)) + rosterHint)
@@ -111,7 +114,7 @@ check('running rows come first', rows.findIndex(r => !['running', 'waiting', 'pe
 
 const plain = byId.get('aplain001')
 check('the running sub-agent: kind local_agent, the crew word running, its id as the address, asked = its description', plain?.taskType === 'local_agent' && plain.status === 'running' && plain.address === 'aplain001' && plain.description === 'plain-survey', j(plain) + rosterHint)
-check('…owed: the notification law and its two queued messages', plain?.owed === 'its completion reaches you as a task notification — never re-spawn it; 2 messages queued for its next tool round', (plain?.owed ?? 'null') + rosterHint + ' (the owed sentence)')
+check('…owed: the notification law and the two board posts that name it and wait unread', plain?.owed === 'its completion reaches you as a task notification — never re-spawn it; 2 messages queued for its next tool round', (plain?.owed ?? 'null') + rosterHint + ' (the owed sentence; pendingFor counts swarmWaiting in src/crew/board/seam.ts)')
 const waiting = byId.get('awaitseat')
 check('a sub-agent queued for a seat reads waiting (the crew word) with the seat sentence', waiting?.status === 'waiting' && waiting.wait === SEAT_SENTENCE, j(waiting) + rosterHint)
 const scout = byId.get('ascout001')
@@ -143,7 +146,7 @@ check('…one line per row (8 lines)', text.split('\n').filter(l => l.startsWith
 const storedRun = normalizeAttachmentForAPI({ type: 'agent_roster', rows: [{ taskType: 'local_workflow', taskId: 'local_workflow_run1', name: 'roster-survey', status: 'running', description: 'two agents survey the stations', address: null, wait: null, owed: null, error: null, phase: 'Survey', agents: [{ label: 'wf-one', state: 'Read(notes.txt)' }, { label: 'wf-two', state: SEAT_SENTENCE }] }] } as never)
 const storedRunText = typeof storedRun[0]?.message.content === 'string' ? storedRun[0].message.content : j(storedRun[0]?.message.content)
 check('a roster row of a run, stored by a session folded before the Workflow tool left, still reads as it was stored', storedRunText.includes('local_workflow "roster-survey" [local_workflow_run1]: running · phase: Survey · crewmates: wf-one — Read(notes.txt), wf-two — ' + SEAT_SENTENCE), storedRunText.slice(0, 400) + projectHint + ' (the local_workflow row)')
-check('…the sub-agent line names the SendMessage address and the output path', text.includes('reach it: SendMessage to "aplain001"') && text.includes(`output: ${getTaskOutputPath('aplain001')}`), text.slice(0, 600) + projectHint)
+check('…the sub-agent line names its CrewBoard address and the output path', text.includes('reach it: a CrewBoard post that names "aplain001"') && text.includes(`output: ${getTaskOutputPath('aplain001')}`), text.slice(0, 600) + projectHint)
 check('…the waiting row carries the seat sentence beside the word waiting', text.includes(`[awaitseat]: waiting · ${SEAT_SENTENCE}`), text.slice(0, 600) + projectHint)
 check('…the shell line names TaskStop as its door', text.includes('local_bash "sleep 20" [bshell001]: running · asked: roster-shell sleeps') && text.includes('reach it: TaskStop by its id'), text.slice(0, 600) + projectHint)
 check('…the two laws close the roster', text.includes('A running agent is never re-spawned') && text.includes('never re-derived'), text.slice(0, 600) + projectHint)
@@ -165,7 +168,7 @@ const NINE = [
 const full = getFoldPrompt()
 check('the full prompt asks for ten numbered sections', full.includes('these ten numbered sections'), 'the full prompt lacks the ten-section line' + promptHint)
 check('…the nine sections before the tenth are byte-identical', NINE.every(line => full.includes(line)), 'missing: ' + NINE.filter(line => !full.includes(line)).map(line => line.slice(0, 30)).join(' / ') + promptHint)
-check('…the tenth is Agents in flight: the address, what it was asked, what is owed', /10\. Agents in flight: every agent still running or owed a result at the turnover/.test(full) && full.includes('the SendMessage address') && full.includes('what is owed back'), 'the tenth section text is absent or changed' + promptHint)
+check('…the tenth is Agents in flight: the address, what it was asked, what is owed', /10\. Agents in flight: every agent still running or owed a result at the turnover/.test(full) && full.includes('its CrewBoard address') && full.includes('what is owed back'), 'the tenth section text is absent or changed' + promptHint)
 check('…with the two laws', full.includes('A running agent is never re-spawned; a pending result is collected, not re-derived.'), 'the two laws line is absent' + promptHint)
 check('…and the output example shows it', full.includes('10. Agents in flight:\n   [...]'), 'the output example lacks the tenth section' + promptHint)
 const fromPrompt = getPartialFoldPrompt(undefined, 'from')
@@ -233,6 +236,7 @@ section('§6 the direct lane — a real fold on an engine family carries the ros
 }
 
 console.log('\n============================================================')
+seam.swarmStore(false)?.close()
 if (failures === 0) {
   console.log(` ✅ COMPACT ROSTER GREEN (${checks} checks)`)
   process.exit(0)

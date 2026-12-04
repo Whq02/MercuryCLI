@@ -49,7 +49,7 @@ export const SUMMARY_SECTION_TITLES: ReadonlyArray<string> = [
 
 const EXTRA_INSTRUCTIONS_NOTE = `Follow any summarisation instructions present in context (such as MERCURY.md rules or operator notes).`
 
-const AGENTS_IN_FLIGHT_SECTION = `10. Agents in flight: every agent still running or owed a result at the turnover — crewmates, background shells — with the name or id a message reaches it by (the SendMessage address), what it was asked, and what is owed back (a result not yet retrieved, a notification pending). A running agent is never re-spawned; a pending result is collected, not re-derived. Write "none" when nothing runs.`
+const AGENTS_IN_FLIGHT_SECTION = `10. Agents in flight: every agent still running or owed a result at the turnover — crewmates, background shells — with the name or id a message reaches it by (its CrewBoard address), what it was asked, and what is owed back (a result not yet retrieved, a notification pending). A running agent is never re-spawned; a pending result is collected, not re-derived. Write "none" when nothing runs.`
 
 const SUMMARY_SECTIONS = `Your summary must contain these ten numbered sections:
 1. Operator Intent: every explicit request, in detail.

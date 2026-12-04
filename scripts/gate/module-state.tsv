@@ -5400,7 +5400,6 @@ src/tools/kit/InlineChangeView.tsx	STATE_TONE_KEY	process	module	Load-time table
 src/tools/kit/MessageResponse.tsx	MessageResponseContext	process	module	Load-time definition shared by all callers
 src/tools/kit/crewmateBarredTools.ts	ALL_CREWMATE_DISALLOWED_TOOLS	process	module	Load-time lookup with no local writer
 src/tools/kit/crewmateBarredTools.ts	CREWMATE_BARRED_TOOLS	process	module	Load-time table with no local writer
-src/tools/kit/crewmateBarredTools.ts	RULE_INHERITS	process	module	Derived collection initialized at load
 src/tools/kit/documentText.ts	SEARCHABLE_DOCUMENT_EXTENSIONS	process	module	Load-time list with no local writer
 src/tools/kit/gitOperationTracking.ts	PR_COMMANDS	process	module	Load-time list with no local writer
 src/tools/kit/names/crewmate.ts	ONE_SHOT_BUILTIN_AGENT_TYPES	process	module	Load-time lookup with no local writer
@@ -5563,10 +5562,6 @@ src/tools/rewind/RewindTool.tsx	outputSchema	process	module	Load-time definition
 src/tools/schedule-wakeup/ScheduleWakeupTool.ts	ScheduleWakeupTool	process	module	Load-time definition shared by all callers
 src/tools/schedule-wakeup/ScheduleWakeupTool.ts	inputSchema	process	module	Load-time definition shared by all callers
 src/tools/schedule-wakeup/ScheduleWakeupTool.ts	outputSchema	process	module	Load-time definition shared by all callers
-src/tools/send-message/SendMessageTool.ts	SendMessageTool	process	module	Load-time definition shared by all callers
-src/tools/send-message/SendMessageTool.ts	inputSchema	process	module	Load-time definition shared by all callers
-src/tools/send-message/SendMessageTool.ts	outputSchema	process	module	Load-time definition shared by all callers
-src/tools/send-message/rows.tsx	MODEL_ONLY_TAILS	process	module	load-time data; no local writer
 src/tools/service/ServiceTool.ts	MUTATING_OPS	process	module	Load-time lookup with no local writer
 src/tools/service/ServiceTool.ts	OPS	process	module	Load-time list with no local writer
 src/tools/service/ServiceTool.ts	ServiceTool	process	module	Load-time definition shared by all callers

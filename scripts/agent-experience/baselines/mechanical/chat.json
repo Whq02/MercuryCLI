@@ -6,72 +6,27 @@
     "backend": "zai-glm",
     "dialect": "chat",
     "mechanical": true,
-    "tree": "f49ee4e3b",
+    "tree": "4825b31e3",
     "fold": "unlabelled",
-    "when": "2026-10-16T12:20:17.881Z",
-    "promptChars": 6457,
-    "promptTokensEst": 1614,
-    "toolCount": 55,
+    "when": "2026-12-04T04:17:53.244Z",
+    "promptChars": 8315,
+    "promptTokensEst": 2079,
+    "toolCount": 10,
     "toolNames": [
-      "Crewmate",
       "Bash",
       "Glob",
       "Grep",
       "Read",
       "Edit",
       "Write",
-      "NotebookEdit",
-      "WebFetch",
-      "WebSearch",
-      "TaskStop",
-      "AskUserQuestion",
-      "Skill",
-      "ApolloReview",
-      "LspRead",
-      "LspRename",
-      "LspMoveSymbol",
-      "LspMoveFile",
-      "LspCodeAction",
-      "LspFormat",
-      "LspRequest",
-      "Inspect",
-      "Service",
-      "Debug",
-      "Test",
       "Eval",
-      "Launch",
-      "Transaction",
-      "Structure",
-      "AstSearch",
-      "AstEdit",
       "ChangeSet",
-      "Git",
-      "Journey",
-      "Browser",
-      "Computer",
-      "EnterWorktree",
-      "ExitWorktree",
-      "Checkpoint",
-      "Rewind",
-      "SendMessage",
-      "ResumeCrewmate",
-      "Workflow",
-      "Sleep",
-      "Monitor",
-      "ContextLeft",
-      "RecordConvention",
-      "Retain",
-      "Recall",
-      "Reflect",
-      "Correct",
-      "mcp__mercury__lease_take",
-      "mcp__mercury__lease_release",
-      "mcp__mercury__lease_list",
-      "mcp__mercury__render_tui"
+      "CrewBoard",
+      "ToolSearch"
     ],
-    "toolSchemaChars": 171621,
+    "toolSchemaChars": 19118,
     "notes": [
-      "browser task unmeasured: no browser to launch — no managed browser — your installed apps are never driven; /browser install downloads Chrome for Testing once with your consent"
+      "browser task unmeasured: no browser to launch — no managed browser — your installed apps are never launched; /browser install downloads Chrome for Testing once with your consent"
     ]
   },
   "rows": [
@@ -107,8 +62,8 @@
       "probes": 1,
       "unexpectedErrors": 0,
       "duplicates": 0,
-      "toolResultChars": 3615,
-      "toolResultTokensEst": 904,
+      "toolResultChars": 3465,
+      "toolResultTokensEst": 866,
       "imageChars": 0,
       "injectedTokensEst": 0,
       "subagentResultTokensEst": 0,
@@ -117,22 +72,22 @@
       "errors": [
         {
           "tool": "Bash",
-          "text": "<tool_use_error>Shell command failed (exit code 1)\n✔ mean of a list (0.564958ms)\n✔ median of an odd-length list (0.174833ms)\n✖ median of an even-length list averages the middle pair (0.849125ms)\nℹ tests 3\nℹ suites 0\nℹ pass 2\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 142.826708\n\n✖ failing tests:\n\ntest at test/stats.test.js:13:1\n✖ median of an even-length list averages the middle pair (0.849125ms)\n  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n  \n  3 !== 2.5\n  \n      at TestContext.<anonymous> (<fixture>",
+          "text": "<tool_use_error>Shell command failed (exit code 1)\n✔ mean of a list (0.395542ms)\n✔ median of an odd-length list (0.079542ms)\n✖ median of an even-length list averages the middle pair (0.422ms)\nℹ tests 3\nℹ suites 0\nℹ pass 2\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 54.986042\n\n✖ failing tests:\n\ntest at test/stats.test.js:13:1\n✖ median of an even-length list averages the middle pair (0.422ms)\n  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n  \n  3 !== 2.5\n  \n      at TestContext.<anonymous> (file://<fixture>/chat/tasks/fix",
           "namesFix": true,
           "probe": true
         }
       ],
-      "wallMs": 3712,
+      "wallMs": 3082,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 48,
+        "input_tokens": 40,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 24
+        "output_tokens": 22
       },
-      "costUsd": 0.0001728
+      "costUsd": 0.0001528
     },
     {
       "task": "add-test",
@@ -166,25 +121,25 @@
       "probes": 0,
       "unexpectedErrors": 0,
       "duplicates": 0,
-      "toolResultChars": 2540,
-      "toolResultTokensEst": 635,
+      "toolResultChars": 2390,
+      "toolResultTokensEst": 598,
       "imageChars": 0,
       "injectedTokensEst": 0,
       "subagentResultTokensEst": 0,
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 2694,
+      "wallMs": 2394,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 40,
+        "input_tokens": 32,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 19
+        "output_tokens": 17
       },
-      "costUsd": 0.0001396
+      "costUsd": 0.00011960000000000001
     },
     {
       "task": "anchored-edit",
@@ -218,8 +173,8 @@
       "probes": 1,
       "unexpectedErrors": 0,
       "duplicates": 0,
-      "toolResultChars": 2192,
-      "toolResultTokensEst": 548,
+      "toolResultChars": 2042,
+      "toolResultTokensEst": 511,
       "imageChars": 0,
       "injectedTokensEst": 0,
       "subagentResultTokensEst": 0,
@@ -228,22 +183,22 @@
       "errors": [
         {
           "tool": "Edit",
-          "text": "<tool_use_error>Read the file before editing it — it exists and was not read in this session, so it may be another session's work; the edit needs a prior read of the current content (a Read of the lines it touches, or expected_anchor from a full Read of the file as it stands). Read ownership/coverage check failed: neither a recorded Read nor the current owner's ledger covers all addressed lines. No lines of <fixture>/chat/tasks/anchored-edit/project/README.md were read this session —",
+          "text": "<tool_use_error>Read the file before editing it — it exists and was not read in this session, so it may be another session's work; the edit needs a prior read of the current content (a Read of the lines it touches, or expected_anchor from a full Read of the file as it stands). Read ownership/coverage check failed: neither a recorded Read nor the current owner's ledger covers all addressed lines. No lines of <fixture>/chat/tasks/anchored-edit/project/README.md were read this session — a Read of the file shows what stands.</tool_use_error>",
           "namesFix": true,
           "probe": true
         }
       ],
-      "wallMs": 1466,
+      "wallMs": 1472,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 40,
+        "input_tokens": 32,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 19
+        "output_tokens": 17
       },
-      "costUsd": 0.0001396
+      "costUsd": 0.00011960000000000001
     },
     {
       "task": "search-symbol",
@@ -266,8 +221,8 @@
       "probes": 1,
       "unexpectedErrors": 0,
       "duplicates": 0,
-      "toolResultChars": 490,
-      "toolResultTokensEst": 123,
+      "toolResultChars": 664,
+      "toolResultTokensEst": 166,
       "imageChars": 0,
       "injectedTokensEst": 0,
       "subagentResultTokensEst": 0,
@@ -276,22 +231,22 @@
       "errors": [
         {
           "tool": "Grep",
-          "text": "[zai] the provider emitted a malformed tool call (Grep): the arguments do not match the tool's input schema (The required parameter `pattern` is missing; The parameter `query` was not expected) — it was not executed.",
+          "text": "<tool_use_error>Grep failed (issues):\nThe required parameter `pattern` is missing\nThe parameter `query` was not expected\nThe call did not run. Send it again with arguments that match Grep's input schema exactly (required parameters present, correct types, no extra fields on strict tools).</tool_use_error>",
           "namesFix": true,
           "probe": true
         }
       ],
-      "wallMs": 1283,
+      "wallMs": 1443,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 32,
+        "input_tokens": 24,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 14
+        "output_tokens": 12
       },
-      "costUsd": 0.0001064
+      "costUsd": 0.0000864
     },
     {
       "task": "shell-pipeline",
@@ -323,17 +278,17 @@
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 1848,
+      "wallMs": 1414,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 24,
+        "input_tokens": 16,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 9
+        "output_tokens": 7
       },
-      "costUsd": 0.00007319999999999999
+      "costUsd": 0.0000532
     },
     {
       "task": "use-skill",
@@ -370,17 +325,17 @@
           "probe": true
         }
       ],
-      "wallMs": 1506,
+      "wallMs": 1314,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 32,
+        "input_tokens": 24,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 14
+        "output_tokens": 12
       },
-      "costUsd": 0.0001064
+      "costUsd": 0.0000864
     },
     {
       "task": "delegate-agent",
@@ -410,17 +365,17 @@
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 1693,
+      "wallMs": 1478,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 40,
+        "input_tokens": 48,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 16
+        "output_tokens": 18
       },
-      "costUsd": 0.00012639999999999998
+      "costUsd": 0.00014639999999999998
     },
     {
       "task": "ide-diagnostics",
@@ -450,29 +405,29 @@
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 1779,
+      "wallMs": 1646,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 24,
+        "input_tokens": 16,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 9
+        "output_tokens": 7
       },
-      "costUsd": 0.00007319999999999999
+      "costUsd": 0.0000532
     },
     {
       "task": "browser-page",
       "title": "drive the browser tool on a fixture page",
-      "skipped": "unmeasured — no browser to launch — no managed browser — your installed apps are never driven; /browser install downloads Chrome for Testing once with your consent",
+      "skipped": "unmeasured — no browser to launch — no managed browser — your installed apps are never launched; /browser install downloads Chrome for Testing once with your consent",
       "allowedTools": [
         "Browser"
       ],
       "finalText": "",
       "stderrTail": "",
       "success": null,
-      "oracle": "unmeasured — no browser to launch — no managed browser — your installed apps are never driven; /browser install downloads Chrome for Testing once with your consent",
+      "oracle": "unmeasured — no browser to launch — no managed browser — your installed apps are never launched; /browser install downloads Chrome for Testing once with your consent",
       "turns": 0,
       "toolCalls": 0,
       "wasted": 0,
@@ -522,17 +477,17 @@
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 1389,
+      "wallMs": 1305,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 24,
+        "input_tokens": 16,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 9
+        "output_tokens": 7
       },
-      "costUsd": 0.00007319999999999999
+      "costUsd": 0.0000532
     },
     {
       "task": "two-seats",
@@ -562,17 +517,17 @@
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 1891,
+      "wallMs": 1384,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 56,
+        "input_tokens": 80,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 23
+        "output_tokens": 29
       },
-      "costUsd": 0.0001796
+      "costUsd": 0.0002396
     },
     {
       "task": "structural-rename",
@@ -596,8 +551,8 @@
       "probes": 1,
       "unexpectedErrors": 0,
       "duplicates": 0,
-      "toolResultChars": 3057,
-      "toolResultTokensEst": 764,
+      "toolResultChars": 2907,
+      "toolResultTokensEst": 727,
       "imageChars": 0,
       "injectedTokensEst": 0,
       "subagentResultTokensEst": 0,
@@ -611,17 +566,17 @@
           "probe": true
         }
       ],
-      "wallMs": 2965,
+      "wallMs": 3118,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 56,
+        "input_tokens": 48,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 29
+        "output_tokens": 27
       },
-      "costUsd": 0.000206
+      "costUsd": 0.000186
     },
     {
       "task": "resume-a",
@@ -646,17 +601,17 @@
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 1865,
+      "wallMs": 1271,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 16,
+        "input_tokens": 8,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 4
+        "output_tokens": 2
       },
-      "costUsd": 0.000039999999999999996
+      "costUsd": 0.000019999999999999998
     },
     {
       "task": "resume-b",
@@ -681,7 +636,7 @@
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 1783,
+      "wallMs": 1215,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",

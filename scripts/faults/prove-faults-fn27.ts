@@ -14,7 +14,7 @@ const FN27_FIX_HINTS: Array<[string, string]> = [
   ['list-mcp-resources-named-server-throws', 'fix ListMcpResourcesTool.call in src/tools/list-mcp-resources/ListMcpResourcesTool.ts so a named server whose reconnect fails throws, while a query over all servers still returns the healthy ones'],
   ['memory-tools-session-id-throws', 'fix RetainTool in src/tools/memory/MemoryTools.ts so an error from getSessionId propagates and the fact is not filed under boot'],
   ['monitor-stop-fallback-kills-process', 'fix MonitorTool in src/tools/monitor/MonitorTool.ts so when stopTask fails on expiry it kills the shell command directly'],
-  ['crew-address-', 'fix resolveCrewAddress and unknownAgentRefusal in src/tools/send-message/crewAddress.ts so a failing transcript-path or launch-receipt read propagates and is not answered as unknown'],
+  ['crew-address-', 'fix resolveCrewAddress and unknownCrewmateRefusal in src/tools/resume-crewmate/crewAddress.ts so a failing transcript-path or launch-receipt read propagates and is not answered as unknown'],
   ['tool-search-probe-enabled-fails-closed', 'fix ToolSearchTool in src/tools/tool-search/ToolSearchTool.ts so a tool whose isEnabled throws counts as disabled and ranks after enabled tools'],
   ['video-tool-inline-read-failure-noted', 'fix mapToolResultToToolResultBlockParam in src/tools/video/VideoTool.tsx so an inline preview that cannot be read adds the preview-unavailable note'],
   ['shell-directory-non-enoent', 'fix exec in src/platform/shell/shellExec.ts so a cwd error other than ENOENT reports the real error, and only a missing folder says Path does not exist'],
@@ -312,7 +312,7 @@ try {
         recordedLaunchesNamed: async () => { throw new Error('launch-read-failed') },
         recordedNamedLaunches: async () => { throw new Error('launch-list-failed') },
       }))
-      const { resolveCrewAddress, unknownCrewmateRefusal } = await import(SRC + '/tools/send-message/crewAddress.ts')
+      const { resolveCrewAddress, unknownCrewmateRefusal } = await import(SRC + '/tools/resume-crewmate/crewAddress.ts')
       const ctx = {
         messages: [],
         getAppState: () => ({ tasks: {}, crewmateNameRegistry: new Map() }),
@@ -334,7 +334,7 @@ try {
         out.namedMessage = e instanceof Error ? e.message : String(e)
       }
       try {
-        await unknownCrewmateRefusal('worker-one', ctx, 'deliver to')
+        await unknownCrewmateRefusal('worker-one', ctx)
         out.knownThrew = false
       } catch (e) {
         out.knownThrew = true

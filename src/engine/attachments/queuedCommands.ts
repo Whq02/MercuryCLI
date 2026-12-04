@@ -1,7 +1,7 @@
 import type { Base64ImageSource, ContentBlockParam, ImageBlockParam } from '../message-shapes/wire.js'
 import type { ToolUseContext } from '../../tools/kit/tool.js'
 import { getSessionId } from '../../boot/process-state/processState.js'
-import { drainPendingMessages } from '../tasks/local-agent/crewmateTask.js'
+import { replyGoesToParent, speakBoardMessageFrames } from '../tasks/local-agent/crewmateTask.js'
 import { takeAdvisorNotes } from '../../models/advisor/advisorRoads.js'
 import { advisorSeatRefusal } from '../../models/advisor/advisorSettings.js'
 import { getImagePasteIds, isValidImagePaste, type QueuedCommand } from 'src/screen/composer/input-core/textInput.js'
@@ -58,22 +58,6 @@ export async function getQueuedCommandAttachments(queuedCommands: QueuedCommand[
   return Promise.all(eligible.map(queuedRow))
 }
 
-export function getCrewmatePendingMessageAttachments(toolUseContext: ToolUseContext): Attachment[] {
-  if (!toolUseContext.agentId) return []
-  const setAppState = toolUseContext.setAppStateForTasks ?? toolUseContext.setAppState
-  const messages = drainPendingMessages(
-    toolUseContext.agentId,
-    toolUseContext.getAppState,
-    setAppState,
-  )
-  return messages.map(prompt => ({
-    type: 'queued_command',
-    prompt,
-    origin: { kind: 'coordinator' },
-    isMeta: true,
-  }))
-}
-
 export function isMainChatAdvisorDrain(args: { agentId: string | undefined; querySource: QuerySource | undefined; localSubmission: boolean | undefined }): boolean {
   if (args.agentId !== undefined && args.agentId !== '') return false
   if (args.localSubmission === true) return false
@@ -90,7 +74,11 @@ export function getAdvisorNoteAttachments(toolUseContext: Pick<ToolUseContext, '
   return notes.map(note => ({ type: 'queued_command' as const, prompt: note.text, origin: note.origin }))
 }
 
-export function getSwarmAttachments(toolUseContext: ToolUseContext, messages: readonly Message[]): Attachment[] {
-  if (!swarmRoad(toolUseContext.agentId)) return []
-  return swarmBoundary(toolUseContext.agentId, swarmEventIds(messages)).map(packet => ({ type: 'queued_command', prompt: packet.text, boardEventIds: packet.eventIds, origin: { kind: 'coordinator' }, isMeta: true }))
+export function getSwarmAttachments(toolUseContext: ToolUseContext, messages: readonly Message[], turnEnd = false): Attachment[] {
+  const { agentId } = toolUseContext
+  if (!swarmRoad(agentId) || (turnEnd && agentId === undefined)) return []
+  const packets = swarmBoundary(agentId, swarmEventIds(messages), turnEnd)
+  if (agentId !== undefined && packets.some(packet => packet.lead)) replyGoesToParent(agentId, toolUseContext.getAppState, toolUseContext.setAppStateForTasks ?? toolUseContext.setAppState)
+  speakBoardMessageFrames(agentId, packets.flatMap(packet => packet.from), toolUseContext.getAppState().tasks ?? {})
+  return packets.map(packet => ({ type: 'queued_command', prompt: packet.text, boardEventIds: packet.eventIds, origin: { kind: 'coordinator' }, isMeta: true }))
 }

@@ -6,31 +6,27 @@
     "backend": "openai-responses",
     "dialect": "responses",
     "mechanical": true,
-    "tree": "f49ee4e3b",
+    "tree": "4825b31e3",
     "fold": "unlabelled",
-    "when": "2026-10-16T12:20:17.881Z",
-    "promptChars": 6457,
-    "promptTokensEst": 1614,
-    "toolCount": 14,
+    "when": "2026-12-04T04:17:53.244Z",
+    "promptChars": 8315,
+    "promptTokensEst": 2079,
+    "toolCount": 10,
     "toolNames": [
-      "Crewmate",
       "Bash",
       "Glob",
       "Grep",
       "Read",
       "Edit",
       "Write",
-      "Skill",
-      "LspRead",
-      "Test",
       "Eval",
-      "AstSearch",
       "ChangeSet",
+      "CrewBoard",
       "ToolSearch"
     ],
-    "toolSchemaChars": 47495,
+    "toolSchemaChars": 21167,
     "notes": [
-      "browser task unmeasured: no browser to launch — no managed browser — your installed apps are never driven; /browser install downloads Chrome for Testing once with your consent"
+      "browser task unmeasured: no browser to launch — no managed browser — your installed apps are never launched; /browser install downloads Chrome for Testing once with your consent"
     ]
   },
   "rows": [
@@ -66,8 +62,8 @@
       "probes": 1,
       "unexpectedErrors": 0,
       "duplicates": 0,
-      "toolResultChars": 3623,
-      "toolResultTokensEst": 906,
+      "toolResultChars": 3473,
+      "toolResultTokensEst": 868,
       "imageChars": 0,
       "injectedTokensEst": 0,
       "subagentResultTokensEst": 0,
@@ -76,22 +72,22 @@
       "errors": [
         {
           "tool": "Bash",
-          "text": "<tool_use_error>Shell command failed (exit code 1)\n✔ mean of a list (0.689667ms)\n✔ median of an odd-length list (0.195083ms)\n✖ median of an even-length list averages the middle pair (0.51325ms)\nℹ tests 3\nℹ suites 0\nℹ pass 2\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 87.018958\n\n✖ failing tests:\n\ntest at test/stats.test.js:13:1\n✖ median of an even-length list averages the middle pair (0.51325ms)\n  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n  \n  3 !== 2.5\n  \n      at TestContext.<anonymous> (<fixture>",
+          "text": "<tool_use_error>Shell command failed (exit code 1)\n✔ mean of a list (0.378584ms)\n✔ median of an odd-length list (0.073083ms)\n✖ median of an even-length list averages the middle pair (0.40125ms)\nℹ tests 3\nℹ suites 0\nℹ pass 2\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 55.532791\n\n✖ failing tests:\n\ntest at test/stats.test.js:13:1\n✖ median of an even-length list averages the middle pair (0.40125ms)\n  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n  \n  3 !== 2.5\n  \n      at TestContext.<anonymous> (file://<fixture>/openai/tas",
           "namesFix": true,
           "probe": true
         }
       ],
-      "wallMs": 3873,
+      "wallMs": 2983,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 48,
+        "input_tokens": 40,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 30
+        "output_tokens": 25
       },
-      "costUsd": null
+      "costUsd": 0.0009499999999999999
     },
     {
       "task": "add-test",
@@ -125,25 +121,25 @@
       "probes": 0,
       "unexpectedErrors": 0,
       "duplicates": 0,
-      "toolResultChars": 2544,
-      "toolResultTokensEst": 636,
+      "toolResultChars": 2394,
+      "toolResultTokensEst": 599,
       "imageChars": 0,
       "injectedTokensEst": 0,
       "subagentResultTokensEst": 0,
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 2345,
+      "wallMs": 2498,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 40,
+        "input_tokens": 32,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 25
+        "output_tokens": 20
       },
-      "costUsd": null
+      "costUsd": 0.0007599999999999999
     },
     {
       "task": "anchored-edit",
@@ -177,8 +173,8 @@
       "probes": 1,
       "unexpectedErrors": 0,
       "duplicates": 0,
-      "toolResultChars": 2196,
-      "toolResultTokensEst": 549,
+      "toolResultChars": 2046,
+      "toolResultTokensEst": 512,
       "imageChars": 0,
       "injectedTokensEst": 0,
       "subagentResultTokensEst": 0,
@@ -187,22 +183,22 @@
       "errors": [
         {
           "tool": "Edit",
-          "text": "<tool_use_error>Read the file before editing it — it exists and was not read in this session, so it may be another session's work; the edit needs a prior read of the current content (a Read of the lines it touches, or expected_anchor from a full Read of the file as it stands). Read ownership/coverage check failed: neither a recorded Read nor the current owner's ledger covers all addressed lines. No lines of <fixture>/openai/tasks/anchored-edit/project/README.md were read this session",
+          "text": "<tool_use_error>Read the file before editing it — it exists and was not read in this session, so it may be another session's work; the edit needs a prior read of the current content (a Read of the lines it touches, or expected_anchor from a full Read of the file as it stands). Read ownership/coverage check failed: neither a recorded Read nor the current owner's ledger covers all addressed lines. No lines of <fixture>/openai/tasks/anchored-edit/project/README.md were read this session — a Read of the file shows what stands.</tool_use_error>",
           "namesFix": true,
           "probe": true
         }
       ],
-      "wallMs": 1696,
+      "wallMs": 1432,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 40,
+        "input_tokens": 32,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 25
+        "output_tokens": 20
       },
-      "costUsd": null
+      "costUsd": 0.0007599999999999999
     },
     {
       "task": "search-symbol",
@@ -225,8 +221,8 @@
       "probes": 1,
       "unexpectedErrors": 0,
       "duplicates": 0,
-      "toolResultChars": 490,
-      "toolResultTokensEst": 123,
+      "toolResultChars": 664,
+      "toolResultTokensEst": 166,
       "imageChars": 0,
       "injectedTokensEst": 0,
       "subagentResultTokensEst": 0,
@@ -235,22 +231,22 @@
       "errors": [
         {
           "tool": "Grep",
-          "text": "[openai] the provider emitted a malformed tool call (Grep): the arguments do not match the tool's input schema (The required parameter `pattern` is missing; The parameter `query` was not expected) — it was not executed.",
+          "text": "<tool_use_error>Grep failed (issues):\nThe required parameter `pattern` is missing\nThe parameter `query` was not expected\nThe call did not run. Send it again with arguments that match Grep's input schema exactly (required parameters present, correct types, no extra fields on strict tools).</tool_use_error>",
           "namesFix": true,
           "probe": true
         }
       ],
-      "wallMs": 1314,
+      "wallMs": 1421,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 32,
+        "input_tokens": 24,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 20
+        "output_tokens": 15
       },
-      "costUsd": null
+      "costUsd": 0.00057
     },
     {
       "task": "shell-pipeline",
@@ -282,17 +278,17 @@
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 1856,
+      "wallMs": 1516,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 24,
+        "input_tokens": 16,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 15
+        "output_tokens": 10
       },
-      "costUsd": null
+      "costUsd": 0.00037999999999999997
     },
     {
       "task": "use-skill",
@@ -329,17 +325,17 @@
           "probe": true
         }
       ],
-      "wallMs": 1361,
+      "wallMs": 1329,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 32,
+        "input_tokens": 24,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 20
+        "output_tokens": 15
       },
-      "costUsd": null
+      "costUsd": 0.00057
     },
     {
       "task": "delegate-agent",
@@ -369,17 +365,17 @@
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 1808,
+      "wallMs": 1572,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 40,
+        "input_tokens": 48,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 25
+        "output_tokens": 30
       },
-      "costUsd": null
+      "costUsd": 0.00114
     },
     {
       "task": "ide-diagnostics",
@@ -409,29 +405,29 @@
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 2434,
+      "wallMs": 2075,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 24,
+        "input_tokens": 16,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 15
+        "output_tokens": 10
       },
-      "costUsd": null
+      "costUsd": 0.00037999999999999997
     },
     {
       "task": "browser-page",
       "title": "drive the browser tool on a fixture page",
-      "skipped": "unmeasured — no browser to launch — no managed browser — your installed apps are never driven; /browser install downloads Chrome for Testing once with your consent",
+      "skipped": "unmeasured — no browser to launch — no managed browser — your installed apps are never launched; /browser install downloads Chrome for Testing once with your consent",
       "allowedTools": [
         "Browser"
       ],
       "finalText": "",
       "stderrTail": "",
       "success": null,
-      "oracle": "unmeasured — no browser to launch — no managed browser — your installed apps are never driven; /browser install downloads Chrome for Testing once with your consent",
+      "oracle": "unmeasured — no browser to launch — no managed browser — your installed apps are never launched; /browser install downloads Chrome for Testing once with your consent",
       "turns": 0,
       "toolCalls": 0,
       "wasted": 0,
@@ -481,17 +477,17 @@
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 1421,
+      "wallMs": 1351,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 24,
+        "input_tokens": 16,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 15
+        "output_tokens": 10
       },
-      "costUsd": null
+      "costUsd": 0.00037999999999999997
     },
     {
       "task": "two-seats",
@@ -521,17 +517,17 @@
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 2117,
+      "wallMs": 2129,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 56,
+        "input_tokens": 80,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 35
+        "output_tokens": 50
       },
-      "costUsd": null
+      "costUsd": 0.0019000000000000002
     },
     {
       "task": "structural-rename",
@@ -555,8 +551,8 @@
       "probes": 1,
       "unexpectedErrors": 0,
       "duplicates": 0,
-      "toolResultChars": 3061,
-      "toolResultTokensEst": 765,
+      "toolResultChars": 2911,
+      "toolResultTokensEst": 728,
       "imageChars": 0,
       "injectedTokensEst": 0,
       "subagentResultTokensEst": 0,
@@ -570,17 +566,17 @@
           "probe": true
         }
       ],
-      "wallMs": 3912,
+      "wallMs": 3218,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 56,
+        "input_tokens": 48,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 35
+        "output_tokens": 30
       },
-      "costUsd": null
+      "costUsd": 0.00114
     },
     {
       "task": "resume-a",
@@ -605,17 +601,17 @@
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 1905,
+      "wallMs": 1332,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
       "usage": {
-        "input_tokens": 16,
+        "input_tokens": 8,
         "cached_input_tokens": 0,
         "cache_write_input_tokens": 0,
-        "output_tokens": 10
+        "output_tokens": 5
       },
-      "costUsd": null
+      "costUsd": 0.00018999999999999998
     },
     {
       "task": "resume-b",
@@ -640,7 +636,7 @@
       "asks": 0,
       "denials": 0,
       "errors": [],
-      "wallMs": 1081,
+      "wallMs": 1130,
       "exitCode": 0,
       "timedOut": false,
       "resultStatus": "completed",
@@ -650,7 +646,7 @@
         "cache_write_input_tokens": 0,
         "output_tokens": 5
       },
-      "costUsd": null
+      "costUsd": 0.00018999999999999998
     }
   ]
 }

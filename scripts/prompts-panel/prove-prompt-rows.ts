@@ -79,6 +79,7 @@ section('§1 — PROMPTS rows')
 section('§2 — CREW TRAFFIC rows')
 {
   n = 0
+  const RECORDED = ['Send', 'Message'].join('')
   const records = [
     user('build the panel'),
     assistant([
@@ -87,18 +88,18 @@ section('§2 — CREW TRAFFIC rows')
     user([{ type: 'tool_result', tool_use_id: 'toolu_a1', content: 'launched' }]),
     assistant([
       { type: 'text', text: 'Dispatching.' },
-      { type: 'tool_use', id: 'toolu_s1', name: 'SendMessage', input: { to: 'PANEL', summary: 'go', message: 'Build tab one first; report per landed tab.' } },
-      { type: 'tool_use', id: 'toolu_s2', name: 'SendMessage', input: { to: 'CLAM', message: { type: 'question', content: 'Is the splash yours?', request_id: 'q1' } } },
+      { type: 'tool_use', id: 'toolu_s1', name: RECORDED, input: { to: 'PANEL', summary: 'go', message: 'Build tab one first; report per landed tab.' } },
+      { type: 'tool_use', id: 'toolu_s2', name: RECORDED, input: { to: 'CLAM', message: { type: 'question', content: 'Is the splash yours?', request_id: 'q1' } } },
     ]),
     user(`<${xml.CREWMATE_MESSAGE_TAG} crewmate_id="PANEL" summary="tab one landed">PROMPTS tab landed on fix/prompts-panel &amp; pushed.</${xml.CREWMATE_MESSAGE_TAG}>`),
     user(`<${xml.CREWMATE_MESSAGE_TAG} crewmate_id="CLAM">yes — hands off please</${xml.CREWMATE_MESSAGE_TAG}>`),
-    assistant([{ type: 'tool_use', id: 'toolu_s3', name: 'SendMessage', input: { to: 'PANEL', message: 'Good — carry on.' } }]),
+    assistant([{ type: 'tool_use', id: 'toolu_s3', name: RECORDED, input: { to: 'PANEL', message: 'Good — carry on.' } }]),
     assistant([{ type: 'tool_use', id: 'toolu_b1', name: 'Bash', input: { command: 'ls' } }]),
   ]
   const msgs = rows.crewTrafficMessages(records as never)
-  check('six traffic messages (1 launch · 3 sends · 2 replies); a Bash call is not traffic', msgs.length === 6, msgs.map(m => `${m.dir}:${m.agent}:${m.via}`).join(' '), 'crewTrafficMessages in src/screen/prompts-panel/rows.ts must collect the Crewmate launch, SendMessage calls and crewmate replies and nothing else')
+  check('a thread an older build recorded keeps its rows: six traffic messages (1 launch · 3 recorded notes · 2 replies); a Bash call is not traffic', msgs.length === 6, msgs.map(m => `${m.dir}:${m.agent}:${m.via}`).join(' '), 'crewTrafficMessages in src/screen/prompts-panel/rows.ts must collect the Crewmate launch, the notes a 1.1.2 lead sent its agents (its reader of the recorded call), and crewmate replies, and nothing else')
   check('the launch brief is lead → agent, keyed by the agent name', msgs[0]!.via === 'launch' && msgs[0]!.dir === 'to' && msgs[0]!.agent === 'PANEL' && msgs[0]!.firstLine === 'You are lane PANEL.')
-  check('a structured SendMessage body reads its type + content', msgs[2]!.agent === 'CLAM' && msgs[2]!.text.includes('[question]') && msgs[2]!.text.includes('Is the splash yours?'))
+  check('a structured body of a recorded note reads its type + content', msgs[2]!.agent === 'CLAM' && msgs[2]!.text.includes('[question]') && msgs[2]!.text.includes('Is the splash yours?'))
   check('a reply carries the agent id, the summary attr and the unescaped body', msgs[3]!.dir === 'from' && msgs[3]!.agent === 'PANEL' && msgs[3]!.summary === 'tab one landed' && msgs[3]!.text.includes('& pushed'))
   const threaded = rows.crewTrafficRows(records as never)
   const heads = threaded.filter(r => r.kind === 'crew-thread')
@@ -107,6 +108,21 @@ section('§2 — CREW TRAFFIC rows')
   const panelThread = threaded.slice(1, 5)
   check('inside a thread: oldest → newest (launch · message · reply · message)', panelThread.map(r => (r.kind === 'crew' ? r.via : 'x')).join(',') === 'launch,message,reply,message')
   check('no agents this session ⇒ [] (the honest empty line is the surface’s)', rows.crewTrafficRows([user('hello'), assistant([{ type: 'text', text: 'hi' }])] as never).length === 0)
+  const posted = [
+    user('steer the lanes'),
+    assistant([
+      { type: 'tool_use', id: 'toolu_p1', name: 'CrewBoard', input: { op: 'post', kind: 'ask', text: 'Build tab one first.\nReport per landed tab.', mentions: ['PANEL'] } },
+      { type: 'tool_use', id: 'toolu_p2', name: 'CrewBoard', input: { op: 'post', kind: 'ask', text: '@CLAM and @PANEL: hold the splash. @main will merge.', to: ['PANEL'] } },
+      { type: 'tool_use', id: 'toolu_p3', name: 'CrewBoard', input: { op: 'post', kind: 'result', text: 'The build is green.' } },
+      { type: 'tool_use', id: 'toolu_p4', name: 'CrewBoard', input: { op: 'read', since: 0 } },
+    ]),
+    assistant([{ type: 'tool_use', id: 'toolu_r1', name: 'ResumeCrewmate', input: { to: 'PANEL', message: 'One more pass.' } }]),
+  ]
+  const WHERE = 'crewTrafficRows in src/screen/prompts-panel/rows.ts lists a lead\'s CrewBoard post once for each seat it names (seatsNamedBy), as it listed a note the lead sent'
+  const postRows = rows.crewTrafficRows(posted as never).filter(r => r.kind === 'crew')
+  check('a lead\'s post that names seats is a row for each seat it names, by mentions, by to and by @name in its text; never for main', postRows.map(r => (r.kind === 'crew' ? `${r.agent}:${r.via}:${r.firstLine}` : '')).join(' | ') === 'PANEL:message:Build tab one first. | PANEL:message:@CLAM and @PANEL: hold the splash. @main will merge. | PANEL:message:One more pass. | CLAM:message:@CLAM and @PANEL: hold the splash. @main will merge.', postRows.map(r => (r.kind === 'crew' ? `${r.agent}:${r.via}:${r.firstLine}` : '')).join(' | '), WHERE)
+  check('a post that names no seat, and a read, are no rows', !postRows.some(r => r.kind === 'crew' && r.text === 'The build is green.') && postRows.length === 4, String(postRows.length), WHERE)
+  check('the Crew chat panel is not handed those posts a second time: the board already shows them', rows.crewTrafficMessages(posted as never).map(r => r.key).join(',') === 'crew:toolu_r1', rows.crewTrafficMessages(posted as never).map(r => r.key).join(','), 'crewTrafficMessages in src/screen/prompts-panel/rows.ts, which CrewChatPanel reads beside the board\'s own events, must leave a CrewBoard post out')
 }
 
 section('§3 — the limits line')

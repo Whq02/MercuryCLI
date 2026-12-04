@@ -3,6 +3,7 @@ prove-agent-bash-ladder.ts
 prove-agent-mode-within-consent.ts
 prove-answer-rechecks-waiting-asks.ts
 prove-apollo-plans.ts
+prove-bare-drive-root-form.ts
 prove-bash-card-names-run-folder.ts
 prove-bash-deny-rules-every-spelling.ts
 prove-bash-drive-write-deny.ts
@@ -21,12 +22,14 @@ prove-child-environment.ts
 prove-command-content-checks.ts
 prove-command-tool-cards.ts
 prove-commit-gate.ts
+prove-commit-message-no-false-note.ts
 prove-computer-rule-family.ts
 prove-config-child-env.ts
 prove-consent-preview-bounded.ts
 prove-consent-rides-every-door.ts
 prove-credential-write-floor.ts
 prove-crewmate-resource-rules.ts
+prove-dangerous-patterns-behaviour.ts
 prove-denied-path-inside-a-word.ts
 prove-deny-every-operand.ts
 prove-deny-reach-corpus-parity.ts
@@ -68,6 +71,7 @@ prove-metadata-floor.ts
 prove-mode-cycle-ends-at-sovereign.ts
 prove-monitor-command-decision.ts
 prove-monitor-hostless-run.ts
+prove-name-under-root-keeps-its-letters.ts
 prove-own-ground.ts
 prove-own-secret-read-floor.ts
 prove-own-tools-hostless.ts
@@ -84,6 +88,7 @@ prove-powershell-dash-flags.ts
 prove-powershell-drive-operand.ts
 prove-powershell-git-internal-paths.ts
 prove-powershell-named-arguments.ts
+prove-powershell-permission-order.ts
 prove-powershell-statement-kind.ts
 prove-project-grant-persists.ts
 prove-provider-key-isolation.ts
@@ -96,6 +101,7 @@ prove-resolution-not-stale.ts
 prove-resume-agent-rules.ts
 prove-retired-mode-words-unknown.ts
 prove-rule-answers-wildcard.ts
+prove-rule-names-no-tool.ts
 prove-rule-path-alias.ts
 prove-rule-reason.ts
 prove-rule-sync-and-delete.ts
@@ -134,8 +140,3 @@ prove-windows-path.ts
 prove-windows-removal-roots.ts
 prove-write-ladder-wiring.ts
 prove-write-refusal-scope.ts
-prove-dangerous-patterns-behaviour.ts
-prove-powershell-permission-order.ts
-prove-commit-message-no-false-note.ts
-prove-bare-drive-root-form.ts
-prove-name-under-root-keeps-its-letters.ts

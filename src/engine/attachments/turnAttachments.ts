@@ -23,7 +23,6 @@ import {
 import {
   getAdvisorNoteAttachments,
   getSwarmAttachments,
-  getCrewmatePendingMessageAttachments,
   getQueuedCommandAttachments,
 } from './queuedCommands.js'
 import {
@@ -204,9 +203,6 @@ export async function getAttachments(
       ...(opening
         ? [maybe('task_reminders', () => getTaskReminderAttachments(history, toolUseContext))]
         : []),
-      maybe('agent_pending_messages', () => getCrewmatePendingMessageAttachments(toolUseContext), {
-        priority: true,
-      }),
       ...(!options?.localSubmission
         ? [
             maybe('crew_board', () => getSwarmAttachments(toolUseContext, history), {

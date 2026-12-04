@@ -75,7 +75,7 @@ const script: ScriptedTurn[] = [
   lead(
     calls(
       waitAt('lead-ready', 'go-2'),
-      { name: 'SendMessage', id: 'lead-message', input: { to: 'messaged', message: 'A-NOTE-FROM-THE-LEAD' } },
+      { name: 'CrewBoard', id: 'lead-message', input: { op: 'post', kind: 'ask', text: 'A-NOTE-FROM-THE-LEAD', mentions: ['messaged'] } },
       { name: 'ResumeCrewmate', id: 'lead-resume', input: { to: 'resumed', message: 'Carry on once more.' } },
       waitAt('lead-at-sync-2', 'sync-2'),
     ),
@@ -124,7 +124,7 @@ const tally = makeTally('prove-changed-file-note-reaches-its-reader-only')
 const world = await makeWorld('changed-file-note', script)
 const settings = join(world.config, 'settings.json')
 writeFileSync(settings, JSON.stringify({ ...(existsSync(settings) ? JSON.parse(readFileSync(settings, 'utf8')) : {}), swarm: { enabled: true } }))
-const session = bootLead(world, ['--sovereign'], ['Crewmate', 'CrewBoard', 'Bash', 'Read', 'SendMessage', 'ResumeCrewmate'])
+const session = bootLead(world, ['--sovereign'], ['Crewmate', 'CrewBoard', 'Bash', 'Read', 'ResumeCrewmate'])
 let board: ReturnType<typeof open> | undefined
 
 type Block = { type?: string; text?: string; content?: unknown }

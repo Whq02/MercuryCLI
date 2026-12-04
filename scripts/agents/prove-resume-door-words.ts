@@ -2,7 +2,8 @@ let failures = 0
 let checks = 0
 const check = (label: string, yes: boolean, hint?: string) => { checks++; if (!yes) failures++; console.log(`[${yes ? 'PASS' : 'FAIL'}] ${label}${!yes && hint ? ' - change: ' + hint : ''}`) }
 const { namedLaunchReceipts } = await import('../../src/engine/tasks/local-agent/launchReceipts.ts')
-for (const verb of ['SendMessage', 'ResumeCrewmate']) {
+{
+  const verb = 'ResumeCrewmate'
   const rows = [
     { type: 'assistant', uuid: 'launch', timestamp: new Date().toISOString(), message: { content: [{ type: 'tool_use', id: 'launch', name: 'Crewmate', input: { name: 'reader', description: 'read', prompt: 'read', crewmate_type: 'mercury-crew' } }] } },
     { type: 'user', uuid: 'receipt', message: { content: [{ type: 'tool_result', tool_use_id: 'launch', content: `done\nagentId: a12345678 (internal — do not mention it to the user). To continue this crewmate, use ${verb} addressed to that id.` }] } },

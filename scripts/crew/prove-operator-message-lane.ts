@@ -8,7 +8,7 @@ process.env.MERCURY_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'operator-lane-home-
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 
 await import('../../src/engine/tasks/tasks.js')
-const { drainPendingMessages, peekOperatorMessages, queueOperatorMessage, queuePendingMessage, takeOperatorMessages } = await import('../../src/engine/tasks/local-agent/crewmateTask.js')
+const { peekOperatorMessages, queueOperatorMessage, takeOperatorMessages } = await import('../../src/engine/tasks/local-agent/crewmateTask.js')
 const { composerTargetTaskId } = await import('../../src/screen/app-state/selectors.js')
 const { clearMainChat, enterCrewmateView, exitCrewmateView, setMainChat, stopOrDismissCrewmate } = await import('../../src/crew/crewmates/crewmateView.js')
 const { crewmatePlaceholder } = await import('../../src/screen/cockpit/crewmateWords.js')
@@ -34,20 +34,16 @@ function makeStore(tasks: Record<string, unknown>): { state: State; set: (fn: (p
   return store
 }
 const agent = (id: string, status = 'running'): Record<string, unknown> => ({ id, type: 'local_agent', status, description: `Lane ${id}`, agentId: id, agentType: 'mercury-crew', prompt: '', startTime: Date.now(), isBackgrounded: true, outputFile: '', outputOffset: 0, notified: false })
-const lanes = (store: ReturnType<typeof makeStore>, id: string): { pending: string[]; operator: string[] } => {
-  const task = store.state.tasks[id] as { pendingMessages?: string[]; operatorMessages?: string[] }
-  return { pending: task.pendingMessages ?? [], operator: task.operatorMessages ?? [] }
+const lanes = (store: ReturnType<typeof makeStore>, id: string): { operator: string[] } => {
+  const task = store.state.tasks[id] as { operatorMessages?: string[] }
+  return { operator: task.operatorMessages ?? [] }
 }
 
-section('§1 the operator lane is its own queue: the tool-boundary drain never takes it')
+section('§1 the operator lane is the one queue a seat\'s task holds')
 {
   const store = makeStore({ a1: agent('a1') })
-  queuePendingMessage('a1', 'the lead steers', store.set)
   queueOperatorMessage('a1', 'the operator asks', store.set)
-  check('queueOperatorMessage lands in operatorMessages, never in pendingMessages', JSON.stringify(lanes(store, 'a1')) === JSON.stringify({ pending: ['the lead steers'], operator: ['the operator asks'] }), JSON.stringify(lanes(store, 'a1')))
-  const drained = drainPendingMessages('a1', store.get, store.set)
-  check('the tool-boundary drain takes the lead\'s lane only', JSON.stringify(drained) === JSON.stringify(['the lead steers']), JSON.stringify(drained))
-  check('the operator lane survives the tool-boundary drain', JSON.stringify(lanes(store, 'a1')) === JSON.stringify({ pending: [], operator: ['the operator asks'] }), JSON.stringify(lanes(store, 'a1')))
+  check('queueOperatorMessage lands in operatorMessages', JSON.stringify(lanes(store, 'a1')) === JSON.stringify({ operator: ['the operator asks'] }), JSON.stringify(lanes(store, 'a1')))
   check('peekOperatorMessages reads without taking', JSON.stringify(peekOperatorMessages(store.state.tasks.a1)) === JSON.stringify(['the operator asks']) && lanes(store, 'a1').operator.length === 1, 'peekOperatorMessages in src/engine/tasks/local-agent/crewmateTask.ts must return the operatorMessages lane without removing it')
   const taken = takeOperatorMessages('a1', store.get, store.set)
   check('takeOperatorMessages hands the lines over and empties the lane', JSON.stringify(taken) === JSON.stringify(['the operator asks']) && lanes(store, 'a1').operator.length === 0, JSON.stringify(taken))

@@ -117,7 +117,7 @@ if (ledger === null) {
   check('N1 the facts rows list the open rows first, oldest first, then the settled', L.noticeRows()[0]?.kind === 'wake' && L.noticeRows()[1]?.words === 'monitor "build watch" reported' && L.noticeRows().slice(2).every(r => r.state === 'consumed' || r.state === 'retired'), JSON.stringify(L.noticeRows().map(r => [r.kind, r.state])))
 }
 
-section('N2 — a message queued for a sub-agent is unread until its next tool round', 'change queuePendingMessage and drainPendingMessages in src/engine/tasks/local-agent/crewmateTask.tsx, or the ledger in src/sessions/notices/unreadLedger.ts')
+section('N2 — the operator\'s message queued for a sub-agent is unread until the sub-agent takes it', 'change queueOperatorMessage and takeOperatorMessages in src/engine/tasks/local-agent/crewmateTask.tsx, or the ledger in src/sessions/notices/unreadLedger.ts')
 if (ledger === null) {
   check('N2 the ledger module exists', false)
 } else {
@@ -126,14 +126,14 @@ if (ledger === null) {
   clockMs = 2_000
   const store = makeStore()
   task.registerAsyncCrewmate({ agentId: 'ag-3', description: 'runs the tests', prompt: 'p', selectedAgent: FAKE_AGENT_DEF, setAppState: store.set as never })
-  task.queuePendingMessage('ag-3', 'please stop after the unit tests\nand report the count', store.set as never)
+  task.queueOperatorMessage('ag-3', 'please stop after the unit tests\nand report the count', store.set as never)
   const row = L.openNotices()[0]
   check('N2 the message is one unread row for that agent, its first words as the line', row !== undefined && row.agentId === 'ag-3' && row.kind === 'message' && row.words === 'please stop after the unit tests' && L.unreadNoticeCount('ag-3') === 1, JSON.stringify(row))
-  task.queuePendingMessage('ag-9', 'nobody home', store.set as never)
+  task.queueOperatorMessage('ag-9', 'nobody home', store.set as never)
   check('N2 a message for an agent this session does not hold records nothing', L.openNotices().length === 1)
   clockMs = 2_500
-  const drained = task.drainPendingMessages('ag-3', store.get as never, store.set as never)
-  check('N2 the agent\'s tool round drains it: read', drained.length === 1 && L.unreadNoticeCount('ag-3') === 0 && L.noticeRows()[0]?.state === 'consumed' && L.noticeRows()[0]?.consumedAtMs === 2_500, JSON.stringify(L.noticeRows()))
+  const drained = task.takeOperatorMessages('ag-3', store.get as never, store.set as never)
+  check('N2 the agent takes it: read', drained.length === 1 && L.unreadNoticeCount('ag-3') === 0 && L.noticeRows()[0]?.state === 'consumed' && L.noticeRows()[0]?.consumedAtMs === 2_500, JSON.stringify(L.noticeRows()))
 }
 
 section('N3 — the idle nudge: the deadline reads the flag; an idle agent is woken once per notice; a read notice is never nudged', 'change noticeDeadlineMs, startIdleNudge (its sweep) and nudgeWords in src/sessions/notices/idleNudge.ts; the flag MERCURY_NOTICE_DEADLINE_MS is declared in FLAG_REGISTRY')
@@ -286,7 +286,7 @@ if (ledger === null) {
   task.registerAsyncCrewmate({ agentId: 'ag-7', description: 'tide-gauges', prompt: 'p', selectedAgent: FAKE_AGENT_DEF, setAppState: store.set as never, model: 'claude-fable-5-1' })
   task.registerAsyncCrewmate({ agentId: 'ag-8', description: 'reef-survey', prompt: 'p', selectedAgent: FAKE_AGENT_DEF, setAppState: store.set as never, model: 'claude-fable-5-1' })
   queue.enqueue({ value: NOTE('t11', 'Agent "its helper" completed'), mode: 'task-notification', priority: 'next', agentId: 'ag-7' })
-  task.queuePendingMessage('ag-7', 'one more thing', store.set as never)
+  task.queueOperatorMessage('ag-7', 'one more thing', store.set as never)
   const rows = projectWorkRoster(store.state.tasks as never)
   const seven = rows.find(r => r.id === 'ag-7')
   const eight = rows.find(r => r.id === 'ag-8')
@@ -337,6 +337,31 @@ if (ledger === null) {
   check('N5 without the count the rows paint as before', !plain.includes('unread') && plain.includes('tide-gauges'), plain.slice(0, 200))
 }
 
+section('N6 — the board: a post that names an agent is unread until the agent reads it', 'change waiting in src/crew/board/store/reading.ts, swarmWaiting in src/crew/board/seam.ts, or unreadNoticesOf in src/engine/connector/workRoster.ts')
+{
+  fresh()
+  const seam = await import('../../src/crew/board/seam.js')
+  const store = makeStore()
+  task.registerAsyncCrewmate({ agentId: 'ag-9', description: 'buoy-count', prompt: 'p', selectedAgent: FAKE_AGENT_DEF, setAppState: store.set as never, model: 'claude-fable-5-1' })
+  task.registerAsyncCrewmate({ agentId: 'ag-10', description: 'net-mend', prompt: 'p', selectedAgent: FAKE_AGENT_DEF, setAppState: store.set as never, model: 'claude-fable-5-1' })
+  seam.latchSwarmCrewmate('ag-9', 'buoy-count')
+  seam.latchSwarmCrewmate('ag-10', 'net-mend')
+  const board = seam.swarmStore()!
+  const unread = (id: string): number | undefined => projectWorkRoster(store.state.tasks as never).find(r => r.id === id)?.unreadNotices
+  check('N6 with no post, neither row carries a count', unread('ag-9') === undefined && unread('ag-10') === undefined, `${unread('ag-9')} · ${unread('ag-10')}`)
+  const fromLead = board.post(seam.swarmPrincipal('main')!, { clientOpId: 'n6-lead', kind: 'ask', text: 'count the buoys', mentions: ['buoy-count'] })
+  check("N6 the lead's post that names an agent counts one on that agent's row, and none on the other's", fromLead.ok && unread('ag-9') === 1 && unread('ag-10') === undefined, `${JSON.stringify(fromLead).slice(0, 160)} · ${unread('ag-9')} · ${unread('ag-10')}`)
+  const fromPeer = board.post(seam.swarmPrincipal('ag-10')!, { clientOpId: 'n6-peer', kind: 'ask', text: 'and the nets', mentions: ['buoy-count'] })
+  check("N6 a peer's post that names it counts too", fromPeer.ok && unread('ag-9') === 2, `${JSON.stringify(fromPeer).slice(0, 160)} · ${unread('ag-9')}`)
+  const toNobody = board.post(seam.swarmPrincipal('main')!, { clientOpId: 'n6-plain', kind: 'result', text: 'a result that names no agent' })
+  check('N6 a post that names no agent is nobody\'s unread', toNobody.ok && unread('ag-9') === 2 && unread('ag-10') === undefined, `${unread('ag-9')} · ${unread('ag-10')}`)
+  const facts9 = crew.crewmateFactsOf(projectWorkRoster(store.state.tasks as never).find(r => r.id === 'ag-9')!, 'fx-session')!
+  check('N6 the crew facts spell it as every unread notice is spelled', crew.crewUnreadLabel(facts9) === '2 unread', String(crew.crewUnreadLabel(facts9)))
+  const read = seam.swarmBoundary('ag-9', new Set())
+  board.presented(seam.swarmPrincipal('ag-9')!, read.flatMap(packet => packet.eventIds), 'n6-request', [])
+  check('N6 once the agent has read them at a tool boundary, its row carries no count', read.length === 1 && read[0]!.text.includes('count the buoys') && read[0]!.text.includes('and the nets') && unread('ag-9') === undefined, `${read.length} packet(s) · ${unread('ag-9')}`)
+  seam.swarmStore(false)?.close()
+}
 
 console.log(`\n${checks} checks, ${failures} failures`)
 console.log(failures === 0 ? '✅ unread notices: ALL PASS' : `❌ unread notices: ${failures} FAILED`)

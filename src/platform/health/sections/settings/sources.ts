@@ -4,7 +4,7 @@ import { getCwd } from '../../../files/cwd.js'
 import { errorMessage } from '../../../errors/errors.js'
 import { getAgentCapParseRejects, listCapabilityKills } from '../../../../permissions/rules/capabilityGate.js'
 import { getSettingsWithAllErrors } from '../../../settings-faults/allErrors.js'
-import { getEnabledSettingSources } from '../../../settings/settingSources.js'
+import { getEnabledSettingSources, getSettingSourceDisplayNameLowercase } from '../../../settings/settingSources.js'
 import { getSettingsForSource } from '../../../settings/settings.js'
 import { SHELL_READS, flagAsSet, type CheckSpec } from '../../healthReport.js'
 import { passedOver } from '../../../errors/passedOver.js'
@@ -203,6 +203,35 @@ export function killsCheck(): CheckSpec {
             : capRejects.length > 0
               ? capFix
               : 'Operator-armed — clear MERCURY_KILL to restore the listed tools.',
+      }
+    },
+  }
+}
+
+export function ruleToolsCheck(): CheckSpec {
+  return {
+    id: 'rule-tools',
+    label: 'Permission rules',
+    run: async () => {
+      const { loadAllPermissionRulesFromDisk } = await import('../../../../permissions/rules/permissionsLoader.js')
+      const { permissionRuleValueToString } = await import('../../../../permissions/rules/permissionRuleParser.js')
+      const { offeredToolNames } = await import('../../../../tools/kit/toolList.js')
+      const { expandLspFamily } = await import('../../../../integrations/lsp-family/toolFamily.js')
+      const offered = offeredToolNames()
+      const rules = loadAllPermissionRulesFromDisk()
+      const strangers = rules.filter(rule => !rule.ruleValue.toolName.startsWith('mcp__') && expandLspFamily(rule.ruleValue.toolName).every(member => !offered.has(member)))
+      if (strangers.length === 0) {
+        return { status: 'ok', evidence: rules.length === 0 ? 'no permission rules in settings' : `${rules.length} rule(s), each names a tool this build offers` }
+      }
+      const spelled = strangers.map(rule => `${rule.ruleBehavior} ${permissionRuleValueToString(rule.ruleValue)} (${getSettingSourceDisplayNameLowercase(rule.source)})`)
+      return {
+        status: 'warn',
+        evidence:
+          strangers.length === 1
+            ? `${spelled[0]} names no tool this build offers; the rule matches nothing`
+            : `${strangers.length} rules name no tool this build offers; each matches nothing: ${spelled.slice(0, 4).join(', ')}${strangers.length > 4 ? '…' : ''}`,
+        fix: 'Name a tool this build offers, or remove the rule: /capabilities lists the tools, and a rule for an MCP server is spelled mcp__<server>.',
+        link: '/capabilities',
       }
     },
   }

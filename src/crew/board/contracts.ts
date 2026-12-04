@@ -114,7 +114,8 @@ export interface BoardStore {
   markScreenCursor(seq: number): void
   screenIntroduction(): BoardEvent | null
   markScreenIntroduced(): void
-  boundary(principal: BoardPrincipal, seen: ReadonlySet<string>): { text: string; eventIds: string[] } | null
+  boundary(principal: BoardPrincipal, seen: ReadonlySet<string>): { text: string; eventIds: string[]; named: boolean; lead: boolean; from: string[] } | null
+  waiting(agent: string): number
   presented(principal: BoardPrincipal, eventIds: string[], requestId: string, readPackets?: string[]): void
   view(before?: number, thread?: string, team?: string): BoardViewSnapshot
   subscribe(listener: () => void): () => void

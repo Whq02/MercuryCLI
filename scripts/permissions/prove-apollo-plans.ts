@@ -112,9 +112,9 @@ section('§3 the crew wire: a crewmate spawns in the ordinary posture and no mes
   check('the Crewmate tool rides the wire', agent !== undefined, 'the last model request must carry the Crewmate tool; tools seen: ' + tools.map(t => t.name).join(','))
   const agentProps = Object.keys(agent?.input_schema?.properties ?? {})
   check('the Crewmate tool offers no permission posture for a spawned crewmate', !agentProps.includes('mode') && !agentProps.includes('plan_mode_required'), 'remove the mode and plan_mode_required fields from the Crewmate tool input schema; found: ' + agentProps.join(','))
-  const sendMessage = tools.find(t => t.name === 'SendMessage')
-  check('the SendMessage tool rides the wire', sendMessage !== undefined, 'the last model request must carry the SendMessage tool')
-  check('no SendMessage variant approves or rejects a plan', !JSON.stringify(sendMessage?.input_schema ?? {}).includes('plan_approval'), 'remove the plan_approval message variant from the SendMessage tool input schema')
+  const board = tools.find(t => t.name === 'CrewBoard')
+  check('the CrewBoard tool rides the wire', board !== undefined, 'the last model request must carry the CrewBoard tool; tools seen: ' + tools.map(t => t.name).join(','))
+  check('no CrewBoard post approves or rejects a plan', !JSON.stringify(board?.input_schema ?? {}).includes('plan_approval'), 'the CrewBoard tool input schema in src/crew/board/implementation.ts must carry no plan_approval variant')
 
 }
 

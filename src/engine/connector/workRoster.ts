@@ -4,6 +4,7 @@ import { isCrewmateTask } from '../tasks/local-agent/crewmateTask.js'
 import { isLocalShellTask } from '../tasks/local-shell/shellTaskState.js'
 import type { WorkRowV1 } from './types.js'
 import { unreadNoticeCount } from '../../sessions/notices/unreadLedger.js'
+import { swarmWaiting } from '../../crew/board/seam.js'
 import { crewStartOf } from '../../crew/crew-start/crewStart.js'
 import { clipWithEllipsis } from '../../platform/text/strings.js'
 
@@ -38,7 +39,7 @@ const finite = (v: unknown): number | undefined =>
 
 function unreadNoticesOf(...ids: readonly string[]): Partial<WorkRowV1> {
   let n = 0
-  for (const id of new Set(ids)) n += unreadNoticeCount(id)
+  for (const id of new Set(ids)) n += unreadNoticeCount(id) + swarmWaiting(id)
   return n > 0 ? { unreadNotices: n } : {}
 }
 

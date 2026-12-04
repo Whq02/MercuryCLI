@@ -35,7 +35,7 @@ const { getDefaultAppState } = await import('../../src/screen/app-state/AppState
 const { generateTaskId } = await import('../../src/engine/tasks/taskBase.ts')
 const { registerAsyncCrewmate, completeCrewmateTask, enqueueCrewmateNotification, killAsyncCrewmate, registerCrewmateName } = await import('../../src/engine/tasks/local-agent/crewmateTask.js')
 const { applyTaskOffsetsAndEvictions } = await import('../../src/engine/task-framework/taskRegistry.ts')
-const { SendMessageTool } = await import('../../src/tools/send-message/SendMessageTool.ts')
+const seam = await import('../../src/crew/board/seam.ts')
 const { CrewmateTool } = await import('../../src/tools/crewmate/CrewmateTool.tsx')
 const { getPrompt } = await import('../../src/tools/resume-crewmate/prompt.ts')
 const { ResumeCrewmateTool } = await import('../../src/tools/resume-crewmate/ResumeCrewmateTool.ts')
@@ -76,7 +76,7 @@ function makeCtx(store: Store, messages: Message[]): never {
     messages,
   } as never
 }
-const TODAY = (to: string): string => `Cannot deliver to "${to}": no crewmate by that name or id exists in this session. Address a crewmate by the id its launch receipt names or by the name the launch gave it.`
+const TODAY = (to: string): string => `Cannot resume "${to}": no crewmate by that name or id exists in this session. Address a crewmate by the id its launch receipt names or by the name the launch gave it.`
 
 let n = 0
 const stamp = (): string => new Date(1_700_000_000_000 + ++n * 1000).toISOString()
@@ -145,8 +145,6 @@ const finishAndEvict = (store: Store, id: string, description: string): void => 
 }
 const send = (ctx: never, to: string, message: unknown, requestId: string): Promise<SendAnswer> =>
   ResumeCrewmateTool.call({ to, message } as never, ctx, undefined as never, { requestId } as never) as Promise<SendAnswer>
-const deliver = (ctx: never, to: string, message: string, requestId: string): Promise<SendAnswer> =>
-  SendMessageTool.call({ to, message }, ctx, undefined as never, { requestId } as never) as Promise<SendAnswer>
 const settleResumed = (store: Store, id: string): void => {
   killAsyncCrewmate(id, store.set as never)
   store.set(prev => {
@@ -238,8 +236,8 @@ settleResumed(store, harbour)
 section('§3 THE PIN — the same message to the finished agent\'s NAME takes the resume road (RED on the base: the "spawn a crew first" refusal)')
 const byName = await send(ctx, 'harbour-count', 'a second word for the harbour', 'req_name')
 console.log(`  the answer: ${JSON.stringify(byName.data)}`)
-check('the name road resumes the finished agent exactly as the id road did', byName.data.success === true && /resumed in the background with your message/.test(byName.data.message), byName.data.message, 'the name address must resolve a finished agent: look at the name lookup in src/tools/send-message/crewAddress.ts and the receipts reader in src/engine/tasks/local-agent/launchReceipts.ts')
-check('the words never say "spawn a crew" for a name a finished agent carried', !/spawn a crew/i.test(byName.data.message), byName.data.message, 'a finished agent name must resolve through src/tools/send-message/crewAddress.ts instead of falling to the refusal')
+check('the name road resumes the finished agent exactly as the id road did', byName.data.success === true && /resumed in the background with your message/.test(byName.data.message), byName.data.message, 'the name address must resolve a finished agent: look at the name lookup in src/tools/resume-crewmate/crewAddress.ts and the receipts reader in src/engine/tasks/local-agent/launchReceipts.ts')
+check('the words never say "spawn a crew" for a name a finished agent carried', !/spawn a crew/i.test(byName.data.message), byName.data.message, 'a finished agent name must resolve through src/tools/resume-crewmate/crewAddress.ts instead of falling to the refusal')
 check('the answer names the id the name resolved to', byName.data.message.includes(harbour), byName.data.message, 'the resume answer in src/tools/resume-crewmate/ResumeCrewmateTool.ts must print the resolved agent id')
 const rowByName = rowOf(store, harbour)
 check('…the same outcome as the id road: a running row under the same id, its prompt the notice carrying the message', rowByName?.status === 'running' && (rowByName.prompt ?? '').includes('a second word for the harbour'), JSON.stringify({ status: rowByName?.status }), 'the name road in src/tools/resume-crewmate/ResumeCrewmateTool.ts must end in the same resume as the id road')
@@ -247,20 +245,22 @@ settleResumed(store, harbour)
 
 section('§4 A NAME NOBODY CARRIED, with agents in the session — the refusal names what it found and never says "spawn a crew" (RED on the base)')
 const lantern = launchNamed(store, transcript, 'lantern-index', 'index the lanterns')
-const nobody = await deliver(ctx, 'nobody-here', 'anyone there', 'req_nobody')
+const nobody = await send(ctx, 'nobody-here', 'anyone there', 'req_nobody')
 console.log(`  the answer: ${JSON.stringify(nobody.data)}`)
-check('the send is refused', nobody.data.success === false, JSON.stringify(nobody.data), 'SendMessageTool.call in src/tools/send-message/SendMessageTool.ts must refuse an unknown name; the words come from unknownAgentRefusal in src/tools/send-message/crewAddress.ts')
-check('the refusal says no agent by that name is in this session', /no crewmate named nobody-here in this session/.test(nobody.data.message), nobody.data.message, 'unknownAgentRefusal in src/tools/send-message/crewAddress.ts must say no crewmate named the name is in this session')
-check('…names the finished agent by name', /finished crewmates are: [^;—]*harbour-count/.test(nobody.data.message), nobody.data.message, 'knownLaunchedAgents and unknownAgentRefusal in src/tools/send-message/crewAddress.ts must list a finished launch by name')
-check('…names the running agent by name', /running crewmates are: [^;—]*lantern-index/.test(nobody.data.message), nobody.data.message, 'knownLaunchedAgents and unknownAgentRefusal in src/tools/send-message/crewAddress.ts must list a running launch by name')
-check('…and points at an id or one of those names, never at a crew', /send to an id or one of those names/.test(nobody.data.message) && !/spawn a crew/i.test(nobody.data.message), nobody.data.message, 'the closing words of unknownAgentRefusal in src/tools/send-message/crewAddress.ts must say send to an id or one of those names')
-check('the running launch is still reached by its name, as today (the live road is untouched)', (await deliver(ctx, 'lantern-index', 'keep going', 'req_live')).data.message.startsWith('Delivered to lantern-index (id '), '', 'SendMessageTool in src/tools/send-message/SendMessageTool.ts must still deliver to a running agent by its registry name')
+check('the resume is refused', nobody.data.success === false, JSON.stringify(nobody.data), 'ResumeCrewmateTool.call in src/tools/resume-crewmate/ResumeCrewmateTool.ts must refuse an unknown name; the words come from unknownCrewmateRefusal in src/tools/resume-crewmate/crewAddress.ts')
+check('the refusal says no agent by that name is in this session', /no crewmate named nobody-here in this session/.test(nobody.data.message), nobody.data.message, 'unknownCrewmateRefusal in src/tools/resume-crewmate/crewAddress.ts must say no crewmate named the name is in this session')
+check('…names the finished agent by name', /finished crewmates are: [^;—]*harbour-count/.test(nobody.data.message), nobody.data.message, 'knownLaunchedAgents and unknownCrewmateRefusal in src/tools/resume-crewmate/crewAddress.ts must list a finished launch by name')
+check('…names the running agent by name', /running crewmates are: [^;—]*lantern-index/.test(nobody.data.message), nobody.data.message, 'knownLaunchedAgents and unknownCrewmateRefusal in src/tools/resume-crewmate/crewAddress.ts must list a running launch by name')
+check('…and points at an id or one of those names, never at a crew', /send to an id or one of those names/.test(nobody.data.message) && !/spawn a crew/i.test(nobody.data.message), nobody.data.message, 'the closing words of unknownCrewmateRefusal in src/tools/resume-crewmate/crewAddress.ts must say send to an id or one of those names')
+seam.latchSwarmCrewmate(lantern, 'lantern-index')
+const live = await send(ctx, 'lantern-index', 'keep going', 'req_live')
+check('the running launch is still reached by its name: the message is posted to it on the crew board', live.data.success === true && live.data.message.startsWith('Crewmate lantern-index (id ') && live.data.message.includes('posted to it on the crew board') && seam.swarmStore()!.view().events.some(event => event.text === 'keep going' && event.mentions.includes(lantern)), live.data.message, 'the running branch of ResumeCrewmateTool in src/tools/resume-crewmate/ResumeCrewmateTool.ts must post to a running agent reached by its registry name')
 
 section('§5 NOTHING LAUNCHED — the refusal names the two addresses, verbatim')
 {
   const bare = makeStore()
-  const nothing = await deliver(makeCtx(bare, []), 'nobody-here', 'anyone there', 'req_nothing')
-  check('a session that never launched a named agent refuses naming the id and the name roads, verbatim', nothing.data.success === false && nothing.data.message === TODAY('nobody-here'), nothing.data.message, 'the known.length === 0 branch of unknownAgentRefusal in src/tools/send-message/crewAddress.ts must keep the words the TODAY constant of this file holds')
+  const nothing = await send(makeCtx(bare, []), 'nobody-here', 'anyone there', 'req_nothing')
+  check('a session that never launched a named agent refuses naming the id and the name roads, verbatim', nothing.data.success === false && nothing.data.message === TODAY('nobody-here'), nothing.data.message, 'the known.length === 0 branch of unknownCrewmateRefusal in src/tools/resume-crewmate/crewAddress.ts must keep the words the TODAY constant of this file holds')
 }
 
 section('§6 TWO FINISHED LAUNCHES WITH ONE NAME — the newest is resumed, and the answer says so (RED on the base)')
@@ -275,21 +275,20 @@ section('§6 TWO FINISHED LAUNCHES WITH ONE NAME — the newest is resumed, and 
   check('both launches carried the name and both are evicted; the registry holds neither', older !== newer && !twin.get().crewmateNameRegistry.has('scout') && twin.get().tasks[older] === undefined && twin.get().tasks[newer] === undefined, '', 'applyTaskOffsetsAndEvictions in src/engine/task-framework/taskRegistry.ts must prune both launch rows and the registry name')
   const toScout = await send(twinCtx, 'scout', 'which of you', 'req_scout')
   console.log(`  the answer: ${JSON.stringify(toScout.data)}`)
-  check('the newest launch is the one resumed', toScout.data.success === true && rowOf(twin, newer)?.status === 'running' && twin.get().tasks[older] === undefined, toScout.data.message, 'the name lookup in src/tools/send-message/crewAddress.ts must resolve to the newest launch (last of launchesNamed in src/engine/tasks/local-agent/launchReceipts.ts)')
-  check('…and the answer says the name was carried by two launches and the newest was taken, naming its id', /newest of 2 launches/.test(toScout.data.message) && toScout.data.message.includes(newer), toScout.data.message, 'the who text in src/tools/send-message/crewAddress.ts must say the newest of N launches that carried the name and name its id')
+  check('the newest launch is the one resumed', toScout.data.success === true && rowOf(twin, newer)?.status === 'running' && twin.get().tasks[older] === undefined, toScout.data.message, 'the name lookup in src/tools/resume-crewmate/crewAddress.ts must resolve to the newest launch (last of launchesNamed in src/engine/tasks/local-agent/launchReceipts.ts)')
+  check('…and the answer says the name was carried by two launches and the newest was taken, naming its id', /newest of 2 launches/.test(toScout.data.message) && toScout.data.message.includes(newer), toScout.data.message, 'the who text in src/tools/resume-crewmate/crewAddress.ts must say the newest of N launches that carried the name and name its id')
   settleResumed(twin, newer)
   const cased = await send(twinCtx, 'SCOUT', 'which of you, loudly', 'req_scout_cased')
-  check('a differently-cased spelling reaches the same launch when no exact name matches (the roster\'s own rule)', cased.data.success === true && rowOf(twin, newer)?.status === 'running', cased.data.message, 'the name lookup in src/tools/send-message/crewAddress.ts must fall back to a case-insensitive match when no exact name matches')
+  check('a differently-cased spelling reaches the same launch when no exact name matches (the roster\'s own rule)', cased.data.success === true && rowOf(twin, newer)?.status === 'running', cased.data.message, 'the name lookup in src/tools/resume-crewmate/crewAddress.ts must fall back to a case-insensitive match when no exact name matches')
   settleResumed(twin, newer)
 }
 
 section('§7 THE MESSAGE IS ONE STRING — the schema admits no structured message')
 {
-  const { SendMessageTool } = await import('../../src/tools/send-message/SendMessageTool.ts')
-  const structured = SendMessageTool.inputSchema.safeParse({ to: 'harbour-count', message: { type: 'question', content: 'still there?' } })
-  check('a structured message fails the input schema — the message is a string', structured.success === false, '', 'the inputSchema in src/tools/send-message/SendMessageTool.ts must declare message as a plain string')
-  const plain = SendMessageTool.inputSchema.safeParse({ to: 'harbour-count', message: 'still there?' })
-  check('a plain string passes it', plain.success === true, '', 'the inputSchema in src/tools/send-message/SendMessageTool.ts must accept a string message')
+  const structured = ResumeCrewmateTool.inputSchema.safeParse({ to: 'harbour-count', message: { type: 'question', content: 'still there?' } })
+  check('a structured message fails the input schema — the message is a string', structured.success === false, '', 'the inputSchema in src/tools/resume-crewmate/ResumeCrewmateTool.ts must declare message as a plain string')
+  const plain = ResumeCrewmateTool.inputSchema.safeParse({ to: 'harbour-count', message: 'still there?' })
+  check('a plain string passes it', plain.success === true, '', 'the inputSchema in src/tools/resume-crewmate/ResumeCrewmateTool.ts must accept a string message')
 }
 
 section('§9 THE READER — the launch receipts by name, read-only, in transcript order')

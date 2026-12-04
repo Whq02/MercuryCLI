@@ -92,6 +92,16 @@ function featureNames(raw: ts.Node, seen = new Set<ts.Node>()): string[] {
   }
   return fail(n, `cannot resolve feature name from ${n.getText().slice(0, 70)}; follow the new catalogue shape`)
 }
+function toolRowNames(sf: ts.SourceFile): string[] {
+  const rows = nodes(sf, ts.isFunctionDeclaration).find(fn => fn.name?.text === 'baseToolRows')
+  const listed = rows === undefined ? [] : returnedExpressions(rows).map(unwrap).filter(ts.isArrayLiteralExpression).flatMap(list => [...list.elements])
+  if (listed.length === 0) throw Error(`${sf.fileName}: find baseToolRows's catalogue and update the feature census`)
+  return listed.flatMap(row => {
+    if (!ts.isArrayLiteralExpression(row) || row.elements.length !== 2) fail(row, 'a tool row is [on, () => tools]; follow the new catalogue shape')
+    const env = nodeEnvIs(row.elements[0]!)
+    return env !== undefined && env !== 'production' ? [] : featureNames(row.elements[1]!)
+  })
+}
 function commandWords(call: ts.CallExpression): string[] {
   const arg = call.arguments[0]!
   if (ts.isStringLiteralLike(arg)) return [arg.text.split(' ')[0]!]
@@ -129,7 +139,7 @@ function catalogue(): Set<string> {
   const keys = new Set<string>()
   const add = (kind: string, names: string[]) => { for (const name of names) keys.add(`${kind}\t${name}`) }
   add('command', featureNames(variable(syntax('src/commands/catalogue/commands.ts'), 'COMMANDS')))
-  add('tool', featureNames(variable(syntax('src/tools/kit/toolList.ts'), 'candidates')))
+  add('tool', toolRowNames(syntax('src/tools/kit/toolList.ts')))
   add('tool', featureNames(variable(syntax('src/tools/structured-output/StructuredOutputTool.ts'), 'StructuredOutputTool')))
   const auth = nodes(syntax('src/tools/mcp-auth/McpAuthTool.ts'), ts.isCallExpression).find(c => calleeName(c) === 'buildMcpToolName')
   if (!auth || !auth.arguments[1] || !ts.isStringLiteral(auth.arguments[1])) throw Error('resolve the server-specific MCP authentication tool in the feature census')

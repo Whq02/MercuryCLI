@@ -4,7 +4,8 @@ import { asAgentId, toAgentId } from '../../sessions/transcripts/ids.js'
 import { agentStatusWord } from '../../integrations/resources/adapters/agentStatusWord.js'
 import { getCrewmateTranscriptPath } from '../../sessions/transcripts/paths.js'
 import { readCrewmateTranscript } from '../../crew/crewmates/crewmateTranscriptReader.js'
-import { agentMessageNotice, agentMessageSummary, isCrewmateTask, type CrewmateTaskState } from '../../engine/tasks/local-agent/crewmateTask.js'
+import { agentMessageNotice, isCrewmateTask, type CrewmateTaskState } from '../../engine/tasks/local-agent/crewmateTask.js'
+import { MAIN_AGENT_MESSAGE_SUMMARY } from '../../engine/tasks/local-agent/agentMessage.js'
 import { launchesNamed, namedLaunchReceipts, recordedLaunchesNamed, recordedNamedLaunches, type NamedLaunch } from '../../engine/tasks/local-agent/launchReceipts.js'
 import { isMainSessionTask } from '../../engine/tasks/mainSessionTask.js'
 import { MAIN_THREAD_AGENT } from '../../sessions/notices/unreadLedger.js'
@@ -13,7 +14,6 @@ import { passedOnRecordsOf } from '../../crew/agent-results/observe.js'
 
 export type MessageOutput = { success: boolean; message: string }
 export type CrewMessageInput = { to: string; message: string; payloads?: unknown[] }
-type CrewMessageVerb = 'deliver to' | 'resume'
 type CrewmateAddress = {
   kind: 'agent'
   agentId: string
@@ -52,29 +52,16 @@ export function messageWithPayloads(message: string, payloads: readonly SealedPa
   return payloads.length === 0 ? prose : `${prose}\n${renderCrewPayloads(payloads)}`
 }
 
-export function selfAddressRefusalText(to: string, context: ToolUseContext, verb: CrewMessageVerb, resolvedId?: string): string | null {
+export function selfAddressRefusalText(to: string, context: ToolUseContext, resolvedId?: string): string | null {
   const own = context.agentId === undefined ? undefined : String(context.agentId)
   if (own === undefined) return null
   const registered = context.getAppState().crewmateNameRegistry?.get(to)
   if (to !== own && registered !== own && resolvedId !== own) return null
-  return verb === 'resume'
-    ? `Cannot resume "${to}": that is this session's own address — you are that agent, and you are running.`
-    : `Cannot deliver to "${to}": that is this session's own address, so the message would only land back in your own queue and read as if another crewmate sent it.`
+  return `Cannot resume "${to}": that is this session's own address — you are that agent, and you are running.`
 }
 
-export function senderCrewmateTask(context: ToolUseContext): CrewmateTaskState | undefined {
-  if (context.agentId === undefined) return undefined
-  const task = context.getAppState().tasks?.[String(context.agentId)]
-  return task !== undefined && isCrewmateTask(task) && !isMainSessionTask(task) ? task : undefined
-}
-
-export function messageNoticeFor(receiverId: string, content: string, context: ToolUseContext): string {
-  const sender = senderCrewmateTask(context)
-  return agentMessageNotice({
-    taskId: receiverId,
-    summary: agentMessageSummary(sender === undefined ? null : { taskId: sender.id, description: sender.description }),
-    text: content,
-  })
+export function messageNoticeFor(receiverId: string, content: string): string {
+  return agentMessageNotice({ taskId: receiverId, summary: MAIN_AGENT_MESSAGE_SUMMARY, text: content })
 }
 
 function crewmateTranscriptPathOf(agentId: string): string | null {
@@ -135,19 +122,18 @@ async function knownLaunchedCrewmates(context: ToolUseContext): Promise<KnownLau
   return [...byName.values()]
 }
 
-export async function unknownCrewmateRefusal(to: string, context: ToolUseContext, verb: CrewMessageVerb): Promise<string> {
+export async function unknownCrewmateRefusal(to: string, context: ToolUseContext): Promise<string> {
   const known = await knownLaunchedCrewmates(context)
   const own = known.find(agent => agent.name === to || agent.agentId === to) ?? known.find(agent => agent.name.toLowerCase() === to.toLowerCase())
   if (own !== undefined) {
-    return `Cannot ${verb} "${to}": that is a crewmate of this session (id ${own.agentId}; ${own.status}). Address it by its name or by its id ${own.agentId}` +
-      (verb === 'resume' ? '.' : own.status === 'running' ? ' — it is read at its next tool boundary.' : ' — it has finished; ResumeCrewmate gives it a new turn.')
+    return `Cannot resume "${to}": that is a crewmate of this session (id ${own.agentId}; ${own.status}). Address it by its name or by its id ${own.agentId}.`
   }
   if (known.length === 0) {
-    return `Cannot ${verb} "${to}": no crewmate by that name or id exists in this session. Address a crewmate by the id its launch receipt names or by the name the launch gave it.`
+    return `Cannot resume "${to}": no crewmate by that name or id exists in this session. Address a crewmate by the id its launch receipt names or by the name the launch gave it.`
   }
   const running = known.filter(agent => agent.status === 'running').map(agent => agent.name)
   const finished = known.filter(agent => agent.status !== 'running').map(agent => agent.name)
-  return `Cannot ${verb} "${to}": no crewmate named ${to} in this session` +
+  return `Cannot resume "${to}": no crewmate named ${to} in this session` +
     (running.length > 0 ? `; the running crewmates are: ${running.join(', ')}` : '') +
     (finished.length > 0 ? `; the finished crewmates are: ${finished.join(', ')}` : '') +
     ' — send to an id or one of those names.'

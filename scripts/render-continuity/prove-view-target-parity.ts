@@ -59,7 +59,6 @@ t.section('§1 the projection is exhaustive and honest')
     description: 'poise probe',
     status: 'running',
     agentType: 'mercury-crew',
-    pendingMessages: [],
     messages: [],
   } as never
   const mainSession = {
@@ -242,7 +241,6 @@ t.section('§3 manage-visibility predicate + the one esc grammar')
       description: 'quick probe',
       status: 'running',
       agentType: 'mercury-crew',
-      pendingMessages: [],
       ...over,
     }) as never
   const table: [string, never, boolean][] = [

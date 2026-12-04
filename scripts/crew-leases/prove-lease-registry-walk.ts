@@ -89,7 +89,6 @@ const CLASS: Record<string, { kind: Kind; why: string; closes?: string }> = {
   Transaction: { kind: 'session', why: 'reads and closes this session\'s record of changes and checks' },
   Checkpoint: { kind: 'session', why: 'marks a point in this conversation' },
   Rewind: { kind: 'session', why: 'rewinds this conversation\'s context; it writes no file' },
-  SendMessage: { kind: 'session', why: 'queues a note for a helper' },
   CrewBoard: { kind: 'session', why: 'posts to the session\'s board store' },
   CronCreate: { kind: 'session', why: 'writes a schedule in the config home' },
   CronDelete: { kind: 'session', why: 'removes a schedule in the config home' },

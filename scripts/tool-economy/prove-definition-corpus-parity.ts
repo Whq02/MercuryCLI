@@ -55,8 +55,8 @@ tools.splice(testIndex, 0, DebugTool)
 const browserIndex = tools.findIndex(tool => tool.name === 'Browser')
 assert.notEqual(browserIndex, -1, 'the corpus has its desktop insertion point')
 tools.splice(browserIndex + 1, 0, ComputerTool)
-assert.equal(tools.length, 61, 'the corpus covers all 61 base catalogue entries')
-assert.equal(new Set(tools.map(tool => tool.name)).size, 61, 'every definition has a distinct name')
+assert.equal(tools.length, 60, 'the corpus covers all 60 base catalogue entries')
+assert.equal(new Set(tools.map(tool => tool.name)).size, 60, 'every definition has a distinct name')
 assert.ok(tools.some(tool => tool.name === 'Debug'), 'the corpus covers Debug even when no local adapter resolves')
 assert.ok(tools.some(tool => tool.name === 'CrewBoard'), 'the default-on board is present in the base catalogue')
 const permissionContext = getEmptyToolPermissionContext()
@@ -93,7 +93,7 @@ const held = definitions.map(definition => (hostOwn.has(definition.name) ? { ...
 const bytes = JSON.stringify({ base, model, definitions: held }, null, 2) + '\n'
 if (record) {
   writeFileSync(fixture, bytes)
-  console.log(`RECORDED 61 definitions at ${base}`)
+  console.log(`RECORDED 60 definitions at ${base}`)
 }
 const moved = tools
   .map((tool, i) => (JSON.stringify(held[i]) === JSON.stringify(previousDefinitions.get(tool.name)) ? null : tool.name))
@@ -102,4 +102,4 @@ if (record) console.log(moved.length === 0 ? 'no definition moved since the prev
 else assert.deepEqual(moved, [], `a definition moved since the recording at ${base} — re-record with --record and list the diff: ${moved.join(', ')}`)
 assert.equal(bytes, readFileSync(fixture, 'utf8'), 'every definition remains byte-identical in catalogue order')
 for (const [name, why] of hostOwn) console.log(`  [SKIP] the description of ${name} is not compared on this host — the corpus holds what a Mac and a Linux box send; ${why}; its name and its parameters are compared`)
-console.log(`PASS CORPUS ${61 - hostOwn.size} definitions identical${hostOwn.size > 0 ? `, and all of ${[...hostOwn.keys()].join(', ')} but the description` : ''}; ${Buffer.byteLength(bytes)} bytes; sha256 ${createHash('sha256').update(bytes).digest('hex')}`)
+console.log(`PASS CORPUS ${60 - hostOwn.size} definitions identical${hostOwn.size > 0 ? `, and all of ${[...hostOwn.keys()].join(', ')} but the description` : ''}; ${Buffer.byteLength(bytes)} bytes; sha256 ${createHash('sha256').update(bytes).digest('hex')}`)

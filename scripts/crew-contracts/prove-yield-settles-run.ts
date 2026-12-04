@@ -62,8 +62,7 @@ const STOP_PARENT = 'Y5-stop-the-stalled-ask'
 const AFTER_STOP_PARENT = 'Y5-resume-the-stopped-ask'
 const stopInput = { task_id: '' }
 const afterStopInput = { to: '', message: 'Y5-RESUME-AFTER-THE-STOP' }
-const LATER = { send: 'Y5-later-send-ask', stop: 'Y5-later-stop-ask', read: 'Y5-later-read-ask', resume: 'Y5-later-resume-ask' }
-const laterSend = { to: '', message: 'Y5-LATER-MESSAGE' }
+const LATER = { stop: 'Y5-later-stop-ask', read: 'Y5-later-read-ask', resume: 'Y5-later-resume-ask' }
 const laterStop = { task_id: '' }
 const laterRecord = { ref: '' }
 const laterReport = { ref: '' }
@@ -84,8 +83,6 @@ const world = await makeWorld('crew-yield-settles', [
   { kind: 'text', text: 'PARENT-STOP-DONE', whenSaid: STOP_PARENT, model: LEAD_MODEL },
   { kind: 'tool_use', name: 'ResumeCrewmate', id: 'y5-after-stop', input: afterStopInput, whenSaid: AFTER_STOP_PARENT, model: LEAD_MODEL },
   { kind: 'text', text: 'PARENT-AFTER-STOP-DONE', whenSaid: AFTER_STOP_PARENT, model: LEAD_MODEL },
-  { kind: 'tool_use', name: 'SendMessage', id: 'y5-later-send', input: laterSend, whenSaid: LATER.send, model: LEAD_MODEL },
-  { kind: 'text', text: 'LATER-SEND-DONE', whenSaid: LATER.send, model: LEAD_MODEL },
   { kind: 'tool_use', name: 'TaskStop', id: 'y5-later-stop', input: laterStop, whenSaid: LATER.stop, model: LEAD_MODEL },
   { kind: 'text', text: 'LATER-STOP-DONE', whenSaid: LATER.stop, model: LEAD_MODEL },
   { kind: 'paced_tool_use', preDeltas: [], gapMs: 1, tools: [{ name: 'Inspect', id: 'y5-later-record', input: laterRecord }, { name: 'Inspect', id: 'y5-later-report', input: laterReport }, { name: 'Inspect', id: 'y5-later-summary-report', input: laterSummaryReport }], whenSaid: LATER.read, model: LEAD_MODEL },
@@ -229,21 +226,18 @@ try {
   await session.end()
   const roundsId = agentIdOf(by.rounds!)
   const summaryId = agentIdOf(by.summary!)
-  laterSend.to = roundsId
   laterStop.task_id = roundsId
   laterRecord.ref = `mercury://agent/${roundsId}`
   laterReport.ref = `mercury://agent/${roundsId}?child=report`
   laterSummaryReport.ref = `mercury://agent/${summaryId}?child=report`
   laterResume.to = roundsId
-  later = bootLead(world, ['--sovereign', '--resume', SID], ['SendMessage', 'ResumeCrewmate', 'TaskStop', 'Inspect'])
+  later = bootLead(world, ['--sovereign', '--resume', SID], ['ResumeCrewmate', 'TaskStop', 'Inspect'])
   const laterAsk = async (words: string, answer: string): Promise<void> => {
     later!.submit(words)
     await later!.waitFor(`the later process answered "${words}" with ${answer}`, () => later!.frames.some(row => row.type === 'text' && row.text === answer && row.parent_call_id === undefined))
   }
   const cut = /cut off|mid-turn/i
   const read = (id: string): string => toolResultOf(world, id)?.text ?? '(no result)'
-  await laterAsk(LATER.send, 'LATER-SEND-DONE')
-  check('SendMessage says the helper completed, not that it was cut off', roundsId !== '' && /\bcompleted\b/.test(read('y5-later-send')) && !cut.test(read('y5-later-send')), read('y5-later-send').slice(0, 400))
   await laterAsk(LATER.stop, 'LATER-STOP-DONE')
   check('the stop words say its transcript ends completed', /\bcompleted\b/.test(read('y5-later-stop')) && !cut.test(read('y5-later-stop')), read('y5-later-stop').slice(0, 400))
   await laterAsk(LATER.read, 'LATER-READ-DONE')

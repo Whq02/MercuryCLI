@@ -8,6 +8,7 @@ import { isCrewmateTask } from '../tasks/local-agent/crewmateTask.js'
 import { TASK_ID_TAG } from '../message-shapes/messageTags.js'
 import { getTaskOutputPath } from '../task-framework/diskOutput.js'
 import { projectWorkRoster } from '../connector/workRoster.js'
+import { swarmWaiting } from '../../crew/board/seam.js'
 import type { AgentRosterAttachment, AgentRosterRow } from '../attachment-shapes/attachmentTypes.js'
 
 type AgentRosterInput = {
@@ -42,13 +43,9 @@ function owedLine(parts: Array<string | null>): string | null {
   return kept.length === 0 ? null : kept.join('; ')
 }
 
-function pendingFor(task: TaskState | undefined): string | null {
-  if (task === undefined) return null
-  if (isCrewmateTask(task)) {
-    const n = task.pendingMessages?.length ?? 0
-    return n > 0 ? `${plural(n, 'message')} queued for its next tool round` : null
-  }
-  return null
+function pendingFor(row: WorkRowV1): string | null {
+  const n = row.kind === 'agent' ? swarmWaiting(row.id) : 0
+  return n > 0 ? `${plural(n, 'message')} queued for its next tool round` : null
 }
 
 function asksFor(row: WorkRowV1): string | null {
@@ -79,7 +76,7 @@ function rowFor(
       description: facts.description ?? description,
       owed: owedLine([
         running ? OWED_NOTICE_PENDING : noticeQueued ? OWED_NOTICE_QUEUED : null,
-        pendingFor(task),
+        pendingFor(row),
         asksFor(row),
       ]),
       error: facts.error,
