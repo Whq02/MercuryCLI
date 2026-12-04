@@ -2443,6 +2443,9 @@ src/models/roads/openaicompat/compatProbe.ts	SELF_HOSTED_NAMES	process	module	Lo
 src/models/roads/openaicompat/compatProbe.ts	llamacppSlotsCache	process	module	process-wide cache of llama.cpp server slot count keyed by base URL
 src/models/roads/openaicompat/compatProbe.ts	llamacppSlotsInFlight	process	module	in-flight llama.cpp slot probe deduplication keyed by base URL
 src/models/roads/openaicompat/compatProbe.ts	serverImages	process	module	process-wide cache of compat server vision/projector capabilities keyed by server base URL
+src/models/roads/openaicompat/compatRedirect.ts	BODY_HEADERS	process	module	load-time data; no local writer
+src/models/roads/openaicompat/compatRedirect.ts	CROSS_ORIGIN_HEADERS	process	module	load-time lookup; no local writer
+src/models/roads/openaicompat/compatRedirect.ts	REDIRECT_STATUSES	process	module	load-time lookup; no local writer
 src/models/roads/openaicompat/compatRefusals.ts	ENGINE_NAMES	process	module	Load-time table with no local writer
 src/models/roads/openaicompat/compatRefusals.ts	REFUSALS	process	module	Load-time list with no local writer
 src/models/roads/openaicompat/compatWire.ts	GEMINI_REASONING_EFFORTS	process	module	Load-time list with no local writer
