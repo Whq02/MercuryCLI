@@ -7,6 +7,7 @@ import type { Message } from '../../engine/message-shapes/message.js'
 import type { SetAppState } from '../../engine/tasks/taskBase.js'
 import {
   CREWMATE_BUDGET_RESUME_NOTE,
+  CREWMATE_CUT_BY_LEAD_POST,
   CREWMATE_RESUME_DOOR,
   CREWMATE_WINDOW_RESUME_NOTE,
   crewmateStopReasonOf,
@@ -1059,19 +1060,21 @@ async function settleAbortedRun(
   closeOverloadEpisode(taskId)
   const worktreeResult = await getWorktreeResult()
   await flushSessionStorage()
-  const partialResult = extractPartialResult(accumulated)
-  const usage = { totalTokens: getTokenCountFromTracker(tracker), toolUses: tracker.toolUseCount, durationMs: Date.now() - metadata.startTime }
-  const envelopeBlock = await partialResultEnvelopeBlock({
-    agentId: taskId,
-    agentType: metadata.agentType,
-    status: 'stopped',
-    partialText: partialResult,
-    usage: { totalTokens: usage.totalTokens, toolUseCount: usage.toolUses, durationMs: usage.durationMs },
-    messages: accumulated,
-    structuredSpec: metadata.structuredSpec,
-    permission: taskStateReader(toolUseContext, rootSetAppState)().toolPermissionContext,
-  })
-  enqueueCrewmateNotification(stoppedNoticeOf(args, { partialResult, usage, accumulated, stopReason, stopStatusWord, worktreeResult, envelopeBlock }))
+  if (abortController.signal.reason !== CREWMATE_CUT_BY_LEAD_POST) {
+    const partialResult = extractPartialResult(accumulated)
+    const usage = { totalTokens: getTokenCountFromTracker(tracker), toolUses: tracker.toolUseCount, durationMs: Date.now() - metadata.startTime }
+    const envelopeBlock = await partialResultEnvelopeBlock({
+      agentId: taskId,
+      agentType: metadata.agentType,
+      status: 'stopped',
+      partialText: partialResult,
+      usage: { totalTokens: usage.totalTokens, toolUseCount: usage.toolUses, durationMs: usage.durationMs },
+      messages: accumulated,
+      structuredSpec: metadata.structuredSpec,
+      permission: taskStateReader(toolUseContext, rootSetAppState)().toolPermissionContext,
+    })
+    enqueueCrewmateNotification(stoppedNoticeOf(args, { partialResult, usage, accumulated, stopReason, stopStatusWord, worktreeResult, envelopeBlock }))
+  }
   noticesOwed.delete(owedKey)
   await deliverOperatorMessagesAfterStop(taskId, description, toolUseContext, rootSetAppState, canUseTool)
 }

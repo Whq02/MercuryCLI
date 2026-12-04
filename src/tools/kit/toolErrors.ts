@@ -1,7 +1,7 @@
 import type { z } from 'zod/v4'
 
 import { describeInvalidArgTypeError, isAbortError, ShellError } from '../../platform/errors/errors.js'
-import { INTERRUPT_MESSAGE } from '../../engine/message-shapes/rejectionText.js'
+import { INTERRUPT_MESSAGE, turnCutLine, turnCutOf } from '../../engine/message-shapes/rejectionText.js'
 import { OUTPUT_HEAD_SHARE } from '../../platform/shell/outputLimits.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
@@ -38,13 +38,13 @@ export function cutAroundSpillNotice(content: string, maxLength: number): string
   return head + notice + tail
 }
 
-function getErrorParts(error: Error): string[] {
+function getErrorParts(error: Error, cutReason: unknown): string[] {
   if (error instanceof ShellError) {
     const headline =
       !error.interrupted && Number.isFinite(error.code) && error.code !== 0
         ? `${error.message} (exit code ${error.code})`
         : error.message
-    return [headline, error.interrupted ? INTERRUPT_MESSAGE : '', error.stderr, error.notice, error.stdout]
+    return [headline, error.interrupted ? turnCutLine(turnCutOf(cutReason), false) : '', error.stderr, error.notice, error.stdout]
   }
   const parts: string[] = [describeInvalidArgTypeError(error) ?? error.message]
   const stderr = (error as { stderr?: unknown }).stderr
@@ -54,14 +54,14 @@ function getErrorParts(error: Error): string[] {
   return parts
 }
 
-export function formatError(error: unknown): string {
+export function formatError(error: unknown, cutReason?: unknown): string {
   if (isAbortError(error)) {
     return error instanceof Error && error.message.length > 0 ? error.message : INTERRUPT_MESSAGE
   }
   if (!(error instanceof Error)) {
     return String(error)
   }
-  const combined = getErrorParts(error)
+  const combined = getErrorParts(error, cutReason)
     .filter(part => part.length > 0)
     .join('\n')
     .trim()

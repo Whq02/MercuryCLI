@@ -12,7 +12,7 @@ import type { CanUseToolFn, ToolUseContext } from '../kit/tool.js'
 import { assembleToolPool } from '../kit/toolList.js'
 import { latchSwarmCrewmate, settleSwarmCrewmate, swarmResumeAdmitted } from '../../crew/board/seam.js'
 import {
-  CREWMATE_INTERRUPTED_WORDS,
+  CREWMATE_CUT_BY_LEAD_POST,
   failCrewmateTask,
   isCrewmateTask,
   registerAsyncCrewmate,
@@ -96,7 +96,7 @@ export function boardResumeRefusal(agentId: string, tasks: Record<string, unknow
   const owner = liveCrewmateOwner(agentId, tasks)
   if (owner !== null) return owner.words
   const task = tasks?.[agentId]
-  if (isCrewmateTask(task) && (task.status === 'pending' || ((task.status === 'killed' || task.stopReason !== undefined) && !(cut && task.stopReason === CREWMATE_INTERRUPTED_WORDS)) || task.paused !== undefined)) return 'The crewmate is held; the lead can resume it.'
+  if (isCrewmateTask(task) && (task.status === 'pending' || ((task.status === 'killed' || task.stopReason !== undefined) && !(cut && task.stopReason === CREWMATE_CUT_BY_LEAD_POST)) || task.paused !== undefined)) return 'The crewmate is held; the lead can resume it.'
   if (automaticResumePending(agentId)) return 'The provider recovery already holds this crewmate.'
   return null
 }
