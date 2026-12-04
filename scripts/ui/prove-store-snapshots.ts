@@ -94,6 +94,9 @@ async function checkSessionReads(): Promise<void> {
   const readBoard = () => part.swarmBoard()
   assert.equal(stable('no-session board', () => empty.swarmBoard?.() ?? null), null, 'the no-session connector must have no swarm board; see src/engine/connector/noSessionConnector.ts')
   assert.equal(stable('empty board', readBoard), null, 'FactsPart.swarmBoard must return null before any facts carry a swarm; see src/engine/connector/daemon/facts.ts')
+  const ROW = 'swarmBoardUnder in src/engine/connector/daemon/facts.ts, which swarmBoard in src/engine/connector/daemonConnector.ts hands the Swarm row as this screen reads it'
+  assert.equal(stable('no facts yet, the Swarm row off', () => part.swarmBoardUnder(false)), null, `before a session has published, a Swarm row that is off shows no board; see ${ROW}`)
+  assert.equal(stable('no facts yet, the Swarm row on', () => part.swarmBoardUnder(true))?.on, true, `before a session has published, a Swarm row that is on shows the board as on; see ${ROW}`)
   let clock = 1_000_000
   const facts: SessionFactsV1 = { schema: 1, atMs: clock, sessionId, busy: false, pendingModel: null, model: { effective: 'test', setting: null }, workspace, usage: empty.usage(), identity: empty.identity(), skills: [], mcp: [], queue: [], work: [{ id: 'one', kind: 'shell', name: 'one', status: 'running', startTime: clock }] }
   for (const snapshot of [1, 2]) {
@@ -101,6 +104,10 @@ async function checkSessionReads(): Promise<void> {
     part.take(next, next)
     assert.equal(stable(`board revision ${snapshot}`, readBoard), next.swarm, 'FactsPart.swarmBoard must return the swarm object taken in, not a copy; see take and swarmBoard in src/engine/connector/daemon/facts.ts')
   }
+  const published = part.swarmBoard()!
+  const rowOff = stable('the Swarm row saved off after the session published the board as on', () => part.swarmBoardUnder(false))
+  assert.ok(published.on === true && rowOff !== null && rowOff.on === false && rowOff.snapshot === published.snapshot, `the screen that saved the Swarm row off reads the board as off at once, with no word from the session, and keeps what the board holds; see ${ROW}`)
+  assert.equal(stable('the Swarm row on', () => part.swarmBoardUnder(true)), published, `with the Swarm row on the board is the object the session published; see ${ROW}`)
   const chips = new LiveTileStore({ ...workChipStoreDeps(() => clock), armMachinery: false, forceDegrade: false })
   const readChip = () => { const now = chips.readTile(sessionId); return now.kind === 'still' ? null : now.line }
   const stop = chips.register(sessionId, '', () => {})

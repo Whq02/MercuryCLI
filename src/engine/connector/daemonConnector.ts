@@ -430,8 +430,7 @@ abstract class ConnectorHandOffs {
   }
 
   swarmBoard(): BoardViewSnapshot | null {
-    if (this.factsPart.read() !== null) return this.factsPart.swarmBoard()
-    return swarmMasterEnabled() ? this.factsPart.pendingSwarm() : null
+    return this.factsPart.swarmBoardUnder(swarmMasterEnabled())
   }
 
   subscribeWork(listener: () => void): () => void {
