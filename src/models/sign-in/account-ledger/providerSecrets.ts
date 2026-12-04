@@ -7,6 +7,8 @@ import { getAuthConfigHomeDir } from '../../../platform/environment/envUtils.js'
 import { errorMessage, getErrnoCode, isENOENT } from '../../../platform/errors/errors.js'
 import { logError } from '../../../platform/logs/errorLog.js'
 import { refuseProofWriteIntoAccountStore } from '../../roads/proofHomeGuard.js'
+import { keyHostById, keyHostEnvNames } from '../../hosts/keyHost.js'
+import { signInEnvNames } from '../slot/list.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { entriesOf } from '../../../platform/primitives/entriesOf.js'
@@ -422,10 +424,15 @@ export function readStoredCompatApiKey(name = 'default'): string | undefined {
   const key = (keys as Record<string, unknown>)[name]
   return typeof key === 'string' ? key.trim() || undefined : undefined
 }
+export function storedCompatKeyNames(): readonly string[] {
+  const keys = readFile()?.compatEndpointKeys
+  if (typeof keys !== 'object' || keys === null) return []
+  return entriesOf(keys as Record<string, unknown>).flatMap(([name, key]) => (typeof key === 'string' && key.trim() !== '' ? [name] : []))
+}
 export function writeStoredCompatApiKey(key: string | null, name?: string): void {
   if (name !== undefined) {
     const { configuredCompatEndpoints } = require('../../../platform/settings/compatEndpoints.js') as typeof import('../../../platform/settings/compatEndpoints.js')
-    if (!/^[a-z0-9-]{1,32}$/.test(name) || !configuredCompatEndpoints().some(endpoint => endpoint.name === name)) throw new Error(`compatProvider.${name}: unknown endpoint; no key was stored`)
+    if (!/^[a-z0-9-]{1,32}$/.test(name) || (keyHostById(name) === undefined && !configuredCompatEndpoints().some(endpoint => endpoint.name === name))) throw new Error(`compatProvider.${name}: unknown endpoint; no key was stored`)
   }
   if (name === undefined || name === 'default') { writeStoredKey('compatApiKey', key); return }
   publishSecrets(next => {
@@ -650,6 +657,8 @@ export function credentialEnvNames(): readonly string[] {
     'DASHSCOPE_API_KEY',
     'WINDSURF_API_KEY',
     'AWS_BEARER_TOKEN_BEDROCK',
+    ...keyHostEnvNames(),
+    ...signInEnvNames(),
     ...Object.keys(hostEnv()).filter(name => /^MERCURY_COMPAT_[A-Z0-9_]+_API_KEY$/.test(name)),
   ]
 }

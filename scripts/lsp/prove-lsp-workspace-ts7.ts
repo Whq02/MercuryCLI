@@ -190,8 +190,8 @@ function talk(write: Writable, read: Readable) {
   }
 }
 
-function sidecarProcess(root: string) {
-  const child = spawn(process.execPath, [TS_SIDECAR_ENTRY], { cwd: root, env: { ...process.env, MERCURY_LSP_DEBUG: '1' }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+function sidecarProcess(root: string, cwd = root) {
+  const child = spawn(process.execPath, [TS_SIDECAR_ENTRY], { cwd, env: { ...process.env, MERCURY_LSP_DEBUG: '1' }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
   let stderr = ''
   child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString() })
   const exited = new Promise<void>(resolve => child.once('exit', () => resolve()))
@@ -379,7 +379,7 @@ function farName(wanted: number): string {
 for (const wanted of [200, 262]) {
   const far = workspace(farName(wanted), WS7, 'its own 7, installed whole')
   const farTsc = path.join(far, 'node_modules', '@typescript', PLATFORM, 'lib', path.basename(EXECUTABLE))
-  const distant = sidecarProcess(far)
+  const distant = sidecarProcess(far, scratch)
   try {
     await distant.begin(far, PACKAGED)
     const answer = await distant.pull(path.join(far, 'src', 'main.ts'))

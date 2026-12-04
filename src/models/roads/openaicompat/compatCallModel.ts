@@ -9,6 +9,8 @@ import { createAssistantAPIErrorMessage } from '../../../engine/messages/message
 import { compatKeyEnvName, compatModelEndpoint, compatModelRefusal } from './compatAccounts.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { compatResponsesTransport } from './compatResponsesTransport.js'
+import { keepHeadersWithinOrigin } from './compatRedirect.js'
+import { signInTurn, wiredSignIn } from '../../sign-in/slot/road.js'
 import { assignLlamacppSlot, invalidateLlamacppTotalSlots, readSelfHostedLiveness, resolveLlamacppTotalSlots } from './compatProbe.js'
 import { readCompatPrefillSpeed } from './compatPrefill.js'
 import { buildHostedExtras, buildLocalExtras, buildMoonshotExtras } from './compatWire.js'
@@ -36,7 +38,8 @@ import { localServerKind } from '../localPromptProfile.js'
 import { tensorFoldOutputCeiling } from '../local/localCallModel.js'
 import { noteTensorFoldTurn } from '../local/tensorfoldUsage.js'
 import { toolDeclarationRowInResult } from '../zai/zaiCodec.js'
-import { getContextWindowForModel } from '../../facts/capabilities.js'
+import { getContextWindowForModel, getModelMaxOutputTokens } from '../../facts/capabilities.js'
+import { hostNeedsReasoningBack, hostReplyCeiling, hostRequestFacts, shapeHostExtras } from './hostRequest.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
@@ -94,8 +97,11 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
   const { endpoint, wireId } = resolved
   await refreshCompatCatalogues({ name: endpoint.name, signal: params.signal })
   if (params.signal.aborted) return
-  const dialect = endpoint.dialect ?? 'chat-completions'
-  const preservedReasoning = dialect === 'vllm' || dialect === 'sglang' || dialect === 'llamacpp' || ['kimi-k3', 'moonshotai/kimi-k3'].includes(wireId.toLowerCase())
+  const signIn = endpoint.builtIn ? wiredSignIn(endpoint.name) : undefined
+  const signedIn = signIn === undefined ? undefined : signInTurn(signIn, wireId, params.signal)
+  const dialect = signedIn?.dialect ?? endpoint.dialect ?? 'chat-completions'
+  const facts = hostRequestFacts(endpoint)
+  const preservedReasoning = dialect === 'vllm' || dialect === 'sglang' || dialect === 'llamacpp' || ['kimi-k3', 'moonshotai/kimi-k3'].includes(wireId.toLowerCase()) || hostNeedsReasoningBack(facts, wireId)
   const tensorFold = localServerKind(params.options.model) === 'tensorfold'
   let observation: ReturnType<typeof captureSignInRequest>
   let totalSlots: number | undefined
@@ -109,10 +115,10 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
     providerLabel: endpoint.label,
     keepsReasoningHistory: () => preservedReasoning,
     keepsReasoningOnContinuations: () => preservedReasoning,
-    ...(endpoint.named ? { authRemedy: `/logins compat/${endpoint.name} replaces this endpoint's key; ${compatKeyEnvName(endpoint.name)} takes precedence when set.` } : {}),
+    ...(endpoint.named ? { authRemedy: signedIn?.remedy ?? `/logins compat/${endpoint.name} replaces this endpoint's key; ${compatKeyEnvName(endpoint.name)} takes precedence when set.` } : {}),
     resolveCredential: async () => {
-      const key = resolveCompatApiKey(hostEnv(), endpoint.name)
-      if (!key && providerKeyCommandFailure(`compat:${endpoint.name}`)) return undefined
+      const key = signedIn === undefined ? resolveCompatApiKey(hostEnv(), endpoint.name) : await signedIn.token().then(token => (token === undefined ? undefined : { key: token }))
+      if (!key && (signedIn !== undefined || providerKeyCommandFailure(`compat:${endpoint.name}`))) return undefined
       if (endpoint.named) observation = captureSignInRequest(`compat-${endpoint.name}`, key?.key)
       if (dialect === 'llamacpp') {
         if (slotReads > 0) invalidateLlamacppTotalSlots(endpoint)
@@ -123,15 +129,17 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
       return key ? { apiKey: key.key } : {}
     },
     recoverCredential: async () => {
+      if (signedIn !== undefined) return signedIn.recover()
       if (!configuredProviderKeyCommand(`compat:${endpoint.name}`)) return null
       const fresh = recoverProviderKeyCommand(`compat:${endpoint.name}`)
       return fresh ? { apiKey: fresh } : undefined
     },
     get credentialHint(): string {
+      if (signedIn !== undefined) return signedIn.refusal()
       const failure = providerKeyCommandFailure(`compat:${endpoint.name}`)
       return failure ? `the configured ${failure.message} — no credential was sent.` : compatSlotLaneProfile.credentialHint
     },
-    requestUrl: () => `${endpoint.baseUrl}/chat/completions`,
+    requestUrl: () => `${signedIn?.baseUrl() ?? endpoint.baseUrl}/chat/completions`,
     wireModelId: () => wireId,
     toolCapabilityRefusal: () => cachedCompatCatalogue(endpoint)?.capabilities?.[wireId]?.tools === false ? compatToolSupportRefusal(dialect, wireId) : undefined,
     ...(endpoint.named || dialect === 'llamacpp'
@@ -153,16 +161,27 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
         }
       : {}),
     extraHeaders: () => ({ ...endpoint.headers, ...(endpoint.sessionAffinityHeader ? { [endpoint.sessionAffinityHeader]: getSessionId() } : {}) }),
-    ...(dialect === 'responses' ? { streamTransport: (options, messages) => compatResponsesTransport(options, messages, `${endpoint.name}:${endpoint.baseUrl}`) } : {}),
+    wrapFetch: signedIn?.wrapFetch ?? keepHeadersWithinOrigin,
+    ...(dialect === 'responses' || signedIn !== undefined
+      ? {
+          streamTransport: (options, messages) => {
+            const standard = dialect === 'responses' ? () => compatResponsesTransport(options, messages, `${endpoint.name}:${endpoint.baseUrl}`) : undefined
+            return signedIn === undefined ? standard?.() : signedIn.transport(options, messages, standard)
+          },
+        }
+      : {}),
     ...(dialect === 'ollama' ? { omitsToolChoice: true, outputCeiling: (modelId: string) => getMaxOutputTokensForModel(modelId) } : {}),
     ...(dialect !== 'chat-completions' && dialect !== 'responses' ? { engine: dialect } : {}),
     ...(dialect === 'vllm' || dialect === 'sglang' || dialect === 'ollama' || dialect === 'lmstudio' ? { toolDeclarationRow: toolDeclarationRowInResult } : {}),
     usageForSettlement: usage => { lastUsage = usage; return usage },
+    ...(facts?.needsReasoningBack ? { keepsReasoningThroughEdits: (model: string) => hostNeedsReasoningBack(facts, model) } : {}),
+    ...(facts?.needsReplyCap ? { outputCeiling: (modelId: string) => Math.min(getModelMaxOutputTokens(modelId).default, hostReplyCeiling(facts, wireId) ?? Infinity) } : {}),
+    ...(facts?.neverSend ? { neverSends: facts.neverSend } : {}),
     buildExtras: args => {
       if (tensorFold) return buildLocalExtras({ ...args, server: 'tensorfold', acceptsEffort: compatModelEfforts(params.options.model).length > 0 })
       const cache = dialect === 'llamacpp' ? { cache_prompt: true, ...(idSlot !== undefined ? { id_slot: idSlot } : {}) } : {}
-      if (dialect !== 'responses' && isKimiK3WireModel(wireId)) return { ...buildCompatSlotExtras(args), ...cache, reasoning_effort: buildMoonshotExtras({ ...args, wireModel: 'kimi-k3', effortValue: args.effortValue ?? 'max' }).reasoning_effort, ...(dialect === 'sglang' ? { chat_template_kwargs: { clear_thinking: false } } : {}) }
-      return { ...buildHostedExtras({ ...args, dialect, vocabulary: compatModelEfforts(params.options.model), ...(idSlot !== undefined ? { idSlot } : {}) }), ...cache }
+      if (dialect !== 'responses' && isKimiK3WireModel(wireId)) return shapeHostExtras(facts, wireId, dialect, { ...buildCompatSlotExtras(args), ...cache, reasoning_effort: buildMoonshotExtras({ ...args, wireModel: 'kimi-k3', effortValue: args.effortValue ?? 'max' }).reasoning_effort, ...(dialect === 'sglang' ? { chat_template_kwargs: { clear_thinking: false } } : {}) })
+      return shapeHostExtras(facts, wireId, dialect, { ...buildHostedExtras({ ...args, dialect, vocabulary: compatModelEfforts(params.options.model), ...(idSlot !== undefined ? { idSlot } : {}) }), ...cache })
     },
     ...(tensorFold
       ? {

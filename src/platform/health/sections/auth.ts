@@ -2,6 +2,7 @@ import { getAnthropicApiKeyWithSource, getAuthTokenSource } from '../../../model
 import { buildProviderSnapshot } from '../../../models/roads/modelRegistry.js'
 import { getEngineModel, getUserSpecifiedModelSetting } from '../../../models/catalogue/engineModel.js'
 import { computedDefault, mostRecentSignInFamily } from '../../../models/catalogue/computedDefault.js'
+import { signInStandIn } from '../../../models/sign-in/slot/reach.js'
 import { tensorFoldHealthChecks, unresolvedDefaultRow, type CheckSpec } from '../healthReport.js'
 import { passedOver } from '../../errors/passedOver.js'
 
@@ -327,7 +328,23 @@ function extraCaCertsCheck(): CheckSpec {
   }
 }
 
+function signInStandInChecks(): CheckSpec[] {
+  const standIn = signInStandIn()
+  if (standIn === undefined) return []
+  return [{
+    id: 'sign-in-stand-in',
+    label: 'Sign-in stand-in',
+    run: () => 'refused' in standIn
+      ? { status: 'warn' as const, evidence: standIn.refused }
+      : {
+          status: 'warn' as const,
+          evidence: `MERCURY_SIGN_IN_STAND_IN is set — every sign-in of /logins that Mercury ships as a module talks to the stand-in at ${standIn.host}, not to its provider`,
+          fix: 'Unset MERCURY_SIGN_IN_STAND_IN to reach the providers.',
+        },
+  }]
+}
+
 export async function authChecks(): Promise<CheckSpec[]> {
   const tensorFoldChecks = await tensorFoldHealthChecks()
-  return [...providerAuthChecks(), ...providerUsageChecks(), ...tensorFoldChecks, providerSlotsCheck(), modelListsCheck(), webSearchDoorCheck(), extraCaCertsCheck()]
+  return [...providerAuthChecks(), ...signInStandInChecks(), ...providerUsageChecks(), ...tensorFoldChecks, providerSlotsCheck(), modelListsCheck(), webSearchDoorCheck(), extraCaCertsCheck()]
 }

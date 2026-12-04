@@ -7,6 +7,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
 import { slashed } from '../lib/platformPath.ts'
+import { KEY_HOST_TABLE_PAGE, keyHostTableNames } from '../docs/key-host-table.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const argv = process.argv.slice(2)
@@ -59,6 +60,7 @@ interface Vocab {
   hookEvents: Set<string>
   envCorpus: Set<string>
   keySpellings: Set<string>
+  keyHostTable: Set<string>
   chords: string[]
   srcChords: Set<string>
   pathSegments: Set<string>
@@ -327,7 +329,7 @@ function checkDoc(file: string, text: string, v: Vocab): Hit[] {
   if (isTranslation || file === 'docs/AUTOMATION.md') {
     const list = keyLists.reduce((most, next) => (next.names.size > most.names.size ? next : most))
     for (const name of v.keySpellings) {
-      if (!list.names.has(name)) add(list.line, 'key-spelling', name, 'the code reads this provider key (PROVIDER_CREDENTIAL_ENV_VARS in src/models/sign-in/credentials/credentialEnvSpellings.ts) and the paragraph that lists the key variables leaves it out: add it there')
+      if (!list.names.has(name) && !v.keyHostTable.has(name)) add(list.line, 'key-spelling', name, `the code reads this provider key (ALL_PROVIDER_CREDENTIAL_ENV_VARS in src/models/sign-in/credentials/credentialEnvSpellings.ts) and neither the paragraph that lists the key variables nor the key-host table in ${KEY_HOST_TABLE_PAGE} holds it: add a family's key to that paragraph, or run bun scripts/docs/key-host-table.ts --write for a key host's`)
     }
   }
 
@@ -867,6 +869,7 @@ async function buildVocab(): Promise<Vocab> {
     hookEvents,
     envCorpus,
     keySpellings: new Set(ALL_PROVIDER_CREDENTIAL_ENV_VARS),
+    keyHostTable: keyHostTableNames(REV !== null ? git(['show', `${REV}:${KEY_HOST_TABLE_PAGE}`]) : readText(KEY_HOST_TABLE_PAGE)),
     chords,
     srcChords,
     pathSegments,
@@ -902,7 +905,8 @@ function fakeVocab(): Vocab {
     enums: new Map([['compatProvider.*.dialect', ['chat-completions', 'sglang']]]),
     hookEvents: new Set(['tool.before']),
     envCorpus: new Set(['MERCURY_CONFIG_DIR', 'GROQ_API_KEY', 'MELIOUS_API_KEY']),
-    keySpellings: new Set(['GROQ_API_KEY', 'MELIOUS_API_KEY']),
+    keySpellings: new Set(['GROQ_API_KEY', 'MELIOUS_API_KEY', 'HOSTED_API_KEY']),
+    keyHostTable: new Set(['HOSTED_API_KEY']),
     chords: ['ctrl+x y', 'shift+tab'],
     srcChords: new Set(),
     pathSegments: new Set(['settings.json', 'runtime']),
@@ -967,6 +971,10 @@ function selfTest(): void {
     'Open the `Session Concourse at boot` row.',
     'Open **Machines I’m paying for** to check.',
   ].join('\n')
+  if (checkDoc('docs/AUTOMATION.md', 'Keys: `GROQ_API_KEY`, `MELIOUS_API_KEY`.', { ...v, keyHostTable: new Set() }).every(h => h.kind !== 'key-spelling' || h.name !== 'HOSTED_API_KEY')) {
+    console.error('self-test FAILED: a key host variable that the key-host table leaves out was not flagged')
+    process.exit(1)
+  }
   const cleanHits = [
     ...checkDoc('docs/SETTINGS.md', clean, v),
     ...checkDoc('docs/INSTALL.md', 'The npm launcher accepts `MERCURYCLI_PIN=1`.', v),

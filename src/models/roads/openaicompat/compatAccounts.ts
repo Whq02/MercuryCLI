@@ -1,13 +1,69 @@
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { COMPAT_ENDPOINT_NAME } from '../../../platform/settings/compatProvider.js'
-import { configuredCompatEndpoints, type CompatEndpoint } from '../../../platform/settings/compatEndpoints.js'
-import { readStoredCompatApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
+import { configuredCompatEndpoints as settingsCompatEndpoints, type CompatEndpoint } from '../../../platform/settings/compatEndpoints.js'
+import { readStoredCompatApiKey, storedCompatKeyNames } from '../../sign-in/account-ledger/providerSecrets.js'
 import { configuredProviderKeyCommand, resolveProviderKeyCommand } from '../providerKeyCommand.js'
 import { COMPAT_MODEL_PREFIX } from '../idSpaces.js'
+import { keyHostAlsoAt, keyHostById, keyHosts, type KeyHost } from '../../hosts/keyHost.js'
+import { signInOf, signIns } from '../../sign-in/slot/list.js'
+import type { SignIn } from '../../sign-in/slot/signIn.js'
+import { signInEndpoint, signedInWords, standingSignIn } from '../../sign-in/slot/store.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
-export { configuredCompatEndpoints, type CompatEndpoint }
+export type { CompatEndpoint }
+
+function keyHostEnvKey(host: KeyHost, env: Record<string, string | undefined>): { key: string; name: string } | undefined {
+  for (const name of host.keyEnv) {
+    const key = env[name]?.trim()
+    if (key) return { key, name }
+  }
+  return undefined
+}
+
+function chosenHostAddress(host: KeyHost, own: CompatEndpoint | undefined): string | undefined {
+  if (own === undefined || host.addressIsYours) return undefined
+  const bare = own.label === own.name && own.models.length === 0 && own.headers === undefined && own.keyCommand === undefined && own.hostPodId === undefined && own.sessionAffinityHeader === undefined && own.dialect === undefined
+  return bare && keyHostAlsoAt(host, own.baseUrl) ? own.baseUrl : undefined
+}
+
+function builtInKeyHost(name: string, env: Record<string, string | undefined>): KeyHost | undefined {
+  const host = keyHostById(name)
+  if (host === undefined) return undefined
+  try {
+    const endpoints = settingsCompatEndpoints(env as NodeJS.ProcessEnv)
+    if (endpoints.some(endpoint => !endpoint.named)) return undefined
+    if (host.addressIsYours) return host
+    const own = endpoints.find(endpoint => endpoint.name === name)
+    return own === undefined || chosenHostAddress(host, own) !== undefined ? host : undefined
+  } catch (error) { passedOver(error); return undefined }
+}
+
+function builtInSignIn(name: string, env: Record<string, string | undefined>): SignIn | undefined {
+  const signIn = signInOf(name)
+  if (signIn === undefined) return undefined
+  try {
+    return settingsCompatEndpoints(env as NodeJS.ProcessEnv).some(endpoint => !endpoint.named || endpoint.name === name) ? undefined : signIn
+  } catch (error) { passedOver(error); return undefined }
+}
+
+export function configuredCompatEndpoints(env: NodeJS.ProcessEnv = hostEnv()): CompatEndpoint[] {
+  const configured = settingsCompatEndpoints(env)
+  if (configured.some(endpoint => !endpoint.named)) return configured
+  const stored = storedCompatKeyNames()
+  const hosts: CompatEndpoint[] = []
+  const chosen = new Set<string>()
+  for (const host of keyHosts()) {
+    const own = configured.find(endpoint => endpoint.name === host.id)
+    const address = chosenHostAddress(host, own)
+    if (address !== undefined) chosen.add(host.id)
+    if (own !== undefined && address === undefined) continue
+    if (!stored.includes(host.id) && keyHostEnvKey(host, env) === undefined && !env[compatKeyEnvName(host.id)]?.trim()) continue
+    hosts.push({ name: host.id, named: true, builtIn: true, baseUrl: address ?? host.baseUrl, label: host.label, models: [], dialect: host.dialect, ...(host.headers ? { headers: { ...host.headers } } : {}), ...(host.sessionAffinityHeader ? { sessionAffinityHeader: host.sessionAffinityHeader } : {}) })
+  }
+  const signedIn = signIns().flatMap(signIn => (configured.some(endpoint => endpoint.name === signIn.id) ? [] : signInEndpoint(signIn, env) ?? []))
+  return hosts.length === 0 && chosen.size === 0 && signedIn.length === 0 ? configured : [...configured.filter(endpoint => !chosen.has(endpoint.name)), ...hosts, ...signedIn]
+}
 
 export function resolveCompatSlotConfig(env: NodeJS.ProcessEnv = hostEnv(), name = 'default'): { baseUrl: string; label: string; models: string[] } | undefined {
   const endpoint = configuredCompatEndpoints(env).find(entry => entry.name === name)
@@ -19,17 +75,14 @@ export function compatModelEndpoint(model: string, env: NodeJS.ProcessEnv = host
   if (!raw.toLowerCase().startsWith(COMPAT_MODEL_PREFIX)) return undefined
   const inner = raw.slice(COMPAT_MODEL_PREFIX.length)
   const endpoints = known ?? configuredCompatEndpoints(env)
-  const named = endpoints.some(endpoint => endpoint.named)
-  if (!named) {
-    const endpoint = endpoints.find(entry => entry.name === 'default')
-    return endpoint && inner ? { endpoint, wireId: inner } : undefined
-  }
   const slash = inner.indexOf('/')
-  if (slash < 1 || slash === inner.length - 1) return undefined
-  const name = inner.slice(0, slash)
-  if (!COMPAT_ENDPOINT_NAME.test(name)) return undefined
-  const endpoint = endpoints.find(entry => entry.name === name)
-  return endpoint ? { endpoint, wireId: inner.slice(slash + 1) } : undefined
+  if (slash >= 1 && slash < inner.length - 1) {
+    const name = inner.slice(0, slash)
+    const endpoint = COMPAT_ENDPOINT_NAME.test(name) ? endpoints.find(entry => entry.named && entry.name === name) : undefined
+    if (endpoint) return { endpoint, wireId: inner.slice(slash + 1) }
+  }
+  const slot = endpoints.find(entry => !entry.named)
+  return slot && inner ? { endpoint: slot, wireId: inner } : undefined
 }
 
 export function compatChatCompletionsUrl(env: NodeJS.ProcessEnv = hostEnv(), name = 'default'): string | undefined {
@@ -42,9 +95,20 @@ export function compatKeyEnvName(name: string): string {
   return `MERCURY_COMPAT_${name.toUpperCase().replace(/-/g, '_')}_API_KEY`
 }
 
-export function resolveCompatApiKey(env: Record<string, string | undefined> = hostEnv(), name = 'default'): { key: string; source: 'env' | 'stored' } | undefined {
-  const envKey = (name === 'default' ? flagEnv('MERCURY_COMPAT_API_KEY', env)?.trim() : undefined) || env[compatKeyEnvName(name)]?.trim()
-  if (envKey) return { key: envKey, source: 'env' }
+export function resolveCompatApiKey(env: Record<string, string | undefined> = hostEnv(), name = 'default'): { key: string; source: 'env' | 'stored'; envName?: string; signedIn?: string; since?: number } | undefined {
+  const slotKey = name === 'default' ? flagEnv('MERCURY_COMPAT_API_KEY', env)?.trim() : undefined
+  if (slotKey) return { key: slotKey, source: 'env', envName: 'MERCURY_COMPAT_API_KEY' }
+  const signIn = name === 'default' ? undefined : builtInSignIn(name, env)
+  if (signIn !== undefined) {
+    const standing = standingSignIn(signIn, env)
+    if (standing.state !== 'signed-in') return undefined
+    return { key: standing.login.accessToken, source: standing.source, signedIn: signedInWords(signIn, standing), ...(standing.source === 'env' ? { envName: standing.envName } : { since: standing.since }) }
+  }
+  const namedKey = env[compatKeyEnvName(name)]?.trim()
+  if (namedKey) return { key: namedKey, source: 'env', envName: compatKeyEnvName(name) }
+  const host = name === 'default' ? undefined : builtInKeyHost(name, env)
+  const hostKey = host === undefined ? undefined : keyHostEnvKey(host, env)
+  if (hostKey) return { key: hostKey.key, source: 'env', envName: hostKey.name }
   const fromCommand = resolveProviderKeyCommand(`compat:${name}`)
   if (fromCommand) return { key: fromCommand, source: 'stored' }
   const stored = readStoredCompatApiKey(name)
@@ -53,11 +117,8 @@ export function resolveCompatApiKey(env: Record<string, string | undefined> = ho
 
 function compatEndpointAccount(endpoint: CompatEndpoint, env: NodeJS.ProcessEnv): { kind: 'api-key' | 'keyless'; label: string; keySource?: 'env' | 'stored' } | undefined {
   const key = resolveCompatApiKey(env, endpoint.name)
-  if (key) {
-    const envName = endpoint.name === 'default' && flagEnv('MERCURY_COMPAT_API_KEY', env)?.trim() ? 'MERCURY_COMPAT_API_KEY' : compatKeyEnvName(endpoint.name)
-    return { kind: 'api-key', label: key.source === 'env' ? `${endpoint.label} — ${envName} (env)` : `${endpoint.label} — API key (stored, auth-scoped)`, keySource: key.source }
-  }
-  if (configuredProviderKeyCommand(`compat:${endpoint.name}`)) return undefined
+  if (key) return { kind: 'api-key', label: key.source === 'env' ? `${endpoint.label} — ${key.envName} (env)` : `${endpoint.label} — ${key.signedIn ?? 'API key (stored, auth-scoped)'}`, keySource: key.source }
+  if (endpoint.builtIn || configuredProviderKeyCommand(`compat:${endpoint.name}`)) return undefined
   const rental = endpoint.hostPodId ? rentedMachineWords(endpoint.hostPodId) : undefined
   return { kind: 'keyless', label: rental ? `${endpoint.label} — ${rental} (no key)` : `${endpoint.label} — no key (local/auth-free endpoint)` }
 }
@@ -122,7 +183,16 @@ export function compatSlotModelIds(env: NodeJS.ProcessEnv = hostEnv()): string[]
 
 export function compatModelRefusal(model: string): string | undefined {
   const resolved = compatModelEndpoint(model)
-  if (!resolved) return `Model '${model}' has no configured endpoint in compatProvider; mercury://models lists the available endpoint models.`
+  if (!resolved) {
+    const inner = model.trim().toLowerCase().startsWith(COMPAT_MODEL_PREFIX) ? model.trim().slice(COMPAT_MODEL_PREFIX.length) : ''
+    const slash = inner.indexOf('/')
+    const host = slash >= 1 && slash < inner.length - 1 ? keyHostById(inner.slice(0, slash)) : undefined
+    if (host?.addressIsYours) return `Model '${model}' needs ${host.label} set up: /logins compat/${host.id} stores its key, or name its address in settings (compatProvider.${host.id}.baseUrl).`
+    if (host) return `Model '${model}' needs a key for ${host.label}: /logins compat/${host.id} stores one, or export ${host.keyEnv[0]}.`
+    const signIn = slash >= 1 && slash < inner.length - 1 ? signInOf(inner.slice(0, slash)) : undefined
+    if (signIn) return `Model '${model}' needs a sign-in to ${signIn.label}: /logins compat/${signIn.id} signs in${signIn.env?.[0] !== undefined ? `, or export ${signIn.env[0]}` : ''}.`
+    return `Model '${model}' has no configured endpoint in compatProvider; mercury://models lists the available endpoint models.`
+  }
   const { boxEndpointNotice } = require('../../hosting/boxService.js') as typeof import('../../hosting/boxService.js')
   const boxNotice = boxEndpointNotice(resolved.endpoint.name, resolved.endpoint.baseUrl)
   if (boxNotice) return boxNotice

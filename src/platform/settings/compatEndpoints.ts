@@ -11,6 +11,7 @@ export interface CompatEndpoint extends CompatEndpointSettings {
   baseUrl: string
   label: string
   models: string[]
+  builtIn?: true
 }
 
 function configBlock(): unknown {
