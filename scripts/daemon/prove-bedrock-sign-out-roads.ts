@@ -33,6 +33,7 @@ enableConfigs()
 const { storeBedrockApiKeyLogin } = await import('../../src/models/roads/bedrock/bedrockLogin.ts')
 const { switchDefaultProvider } = await import('../../src/models/facts/defaultProviderRung.ts')
 const { getProjectDir } = await import('../../src/sessions/transcripts/paths.ts')
+const { persistModelChoice } = await import('../../src/commands/model/persistModelChoice.ts')
 
 const GLOBAL = 'bedrock/global.amazon.ergo-1.0'
 const CARD_KEY = 'proof-key-bedrock-card-fixture-not-a-real-key'
@@ -225,6 +226,20 @@ try {
   const afterStore = await turn('hello after /logins bedrock', open)
   const storedOnly = await cli('stored key without the variable', ['run', '--model', GLOBAL, 'say the word'], {})
   check('after a third sign-out a key stored with /logins bedrock runs the next turn on the variable, and a run without the variable carries the stored key untouched', refusedThird.settled && refusedThird.carried === 0 && afterStore.settled && afterStore.carried === 1 && storedOnly.code === 0 && hits.slice(storedOnly.since).some(hit => hit.authorization === `Bearer ${CARD_KEY}`), `${refusedThird.carried} then ${afterStore.carried} request(s) carried the variable; ${storedOnly.said.slice(-300)}`)
+
+  section('§8 Continue Last Session on a session whose model was picked again with /model after the sign-out, so it is the saved default')
+  const leftAt = Date.now()
+  const leftBorn = await say('say the word')
+  const left = leftBorn.sessionId ?? ''
+  const leftSettled = left !== '' && (await until(() => settledAfter(left, leftAt), 90_000))
+  await cli('sign out', ['auth', 'logout'], {})
+  const leftPid = recordOf(left)?.pid
+  const stopped = (await daemonControlRpc({ op: 'sessionControl', action: 'stop', sessionId: left, by: 'operator' } as never, { timeoutMs: 15_000 })) as { ok?: boolean }
+  const leftEnded = leftPid !== undefined && (await until(() => { try { process.kill(leftPid, 0); return false } catch { return true } }, 30_000))
+  const repicked = persistModelChoice(GLOBAL)
+  const continued = (await daemonControlRpc({ op: 'sessionAdmit', workspaceDir: work, resumeSessionId: left, isolation: 'shared', by: 'operator' } as never, { timeoutMs: 60_000 })) as { ok?: boolean; sessionId?: string; error?: string }
+  const afterContinue = continued.ok === true ? await turn('hello', left) : { carried: 0, settled: false, reply: {} }
+  check('Continue Last Session on that session runs its next turn on the variable, with no refusal', leftSettled && stopped.ok === true && leftEnded && repicked.outcome === 'saved' && continued.ok === true && afterContinue.settled && afterContinue.carried === 1 && !transcript(left).includes(KEY_ASK), `born ${leftSettled}, stopped ${stopped.ok}, its runner gone ${leftEnded}, /model ${repicked.outcome}, admitted ${continued.ok} ${continued.error ?? ''}; ${afterContinue.carried} request(s) carried the variable; refused at the key ${transcript(left).includes(KEY_ASK)}`, "the admission stamps the count it reads now where it kept the session's model because the saved default is that model (admit.ts carried), as the default's own road does")
 
   section('§7 a home with no Amazon Bedrock anything')
   const plainHome = join(SCRATCH, 'plain-home')
