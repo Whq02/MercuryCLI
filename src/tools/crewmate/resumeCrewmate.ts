@@ -12,6 +12,7 @@ import type { CanUseToolFn, ToolUseContext } from '../kit/tool.js'
 import { assembleToolPool } from '../kit/toolList.js'
 import { latchSwarmCrewmate, settleSwarmCrewmate, swarmResumeAdmitted } from '../../crew/board/seam.js'
 import {
+  CREWMATE_INTERRUPTED_WORDS,
   failCrewmateTask,
   isCrewmateTask,
   registerAsyncCrewmate,
@@ -90,12 +91,12 @@ export function definitionForStoredType(
   )
 }
 
-export function boardResumeRefusal(agentId: string, tasks: Record<string, unknown> | undefined): string | null {
+export function boardResumeRefusal(agentId: string, tasks: Record<string, unknown> | undefined, cut = false): string | null {
   if (operatorPauseGate.holds('main') || operatorPauseGate.holds(agentId)) return 'The operator pause is still in force.'
   const owner = liveCrewmateOwner(agentId, tasks)
   if (owner !== null) return owner.words
   const task = tasks?.[agentId]
-  if (isCrewmateTask(task) && (task.status === 'pending' || task.status === 'killed' || task.stopReason !== undefined || task.paused !== undefined)) return 'The crewmate is held; the lead can resume it.'
+  if (isCrewmateTask(task) && (task.status === 'pending' || ((task.status === 'killed' || task.stopReason !== undefined) && !(cut && task.stopReason === CREWMATE_INTERRUPTED_WORDS)) || task.paused !== undefined)) return 'The crewmate is held; the lead can resume it.'
   if (automaticResumePending(agentId)) return 'The provider recovery already holds this crewmate.'
   return null
 }
@@ -170,6 +171,7 @@ export async function resumeCrewmateBackground(args: {
   effort?: EffortLevel
   automatic?: boolean
   boardEventIds?: string[]
+  cut?: true
   onAdmitted?: () => void
 }): Promise<ResumeCrewmateResult> {
   const { agentId, prompt, toolUseContext } = args
@@ -287,7 +289,7 @@ export async function resumeCrewmateBackground(args: {
     if (args.automatic !== true || args.canUseTool === undefined) {
       throw new Error('A board resume needs the lead’s guarded resume context.')
     }
-    const refusal = boardResumeRefusal(agentId, tasks)
+    const refusal = boardResumeRefusal(agentId, tasks, args.cut === true)
     if (refusal !== null) {
       throw new Error(refusal)
     }

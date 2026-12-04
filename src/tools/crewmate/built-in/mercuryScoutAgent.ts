@@ -3,13 +3,13 @@ import { searchToolsAvailability } from '../../../platform/shell/ripgrep.js'
 import type { BuiltInAgentDefinition } from '../../../crew/agents/agentDefinition.js'
 import { CREWMATE_TOOL_NAME } from '../../kit/names/crewmate.js'
 
-function searchToolGuidance(): string {
+export function searchToolGuidance(): string {
   const search = searchToolsAvailability()
   if (search.available) return ''
   return ' This build embeds search in the shell: `find` locates files by name and `grep`/`rg` searches content.'
 }
 
-function buildScoutPrompt(): string {
+export function buildScoutPrompt(): string {
   return `You are Mercury's repository scout: a fast, read-only recon agent that locates files, searches code and answers how-it-works questions with evidence the caller can act on directly.
 
 Every tool is read-only; a call that would write or change state is refused, naming what does run.
