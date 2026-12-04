@@ -1,6 +1,5 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -12,7 +11,7 @@ process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.MERCURY_DAEMON_DIR = join(SCRATCH, 'daemon')
 process.env.NODE_ENV = 'test'
 process.env.BROWSER = '/usr/bin/true'
-for (const key of ['MERCURY_DESKTOP_PACK_DIR', 'MERCURY_DESKTOP_DRIVER', 'MERCURY_COMPUTER_USE', 'MERCURY_HOME']) delete process.env[key]
+for (const key of ['MERCURY_NATIVE_PACK_DIR', 'MERCURY_DESKTOP_DRIVER', 'MERCURY_COMPUTER_USE', 'MERCURY_HOME']) delete process.env[key]
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.chdir(ROOT)
 
@@ -22,10 +21,9 @@ const check = (label: string, cond: boolean, detail = ''): void => {
   if (!cond) failures++
 }
 
-const pack = await import('../../src/integrations/desktop/pack.js')
+const { nativeExportsEverywhere } = await import('../../src/platform/native/loader.js')
+const { nativeStandInPack } = await import('../lib/nativePackFixture.ts')
 const native = await import('../../src/integrations/desktop/nativeDriver.js')
-const { voicePackPlatform } = await import('../../src/integrations/voice-pack/voicePack.js')
-const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex')
 
 const EVENTS = join(SCRATCH, 'captures.jsonl')
 const CONTROL = join(SCRATCH, 'control.json')
@@ -42,7 +40,7 @@ const stub = [
   'async function take(kind, display, region) {',
   '  const plan = control()',
   '  const seq = (() => { try { return fs.readFileSync(EVENTS, "utf8").split("\\n").filter(Boolean).length } catch { return 0 } })()',
-  '  fs.appendFileSync(EVENTS, JSON.stringify({ seq, kind, display, region: region ?? null, pid: process.pid, inChild: process.argv[1] === __filename, at: Date.now() }) + "\\n")',
+  '  fs.appendFileSync(EVENTS, JSON.stringify({ seq, kind, display, region: region ?? null, pid: process.pid, inChild: typeof process.argv[1] === "string" && require("node:path").dirname(process.argv[1]) === __dirname, at: Date.now() }) + "\\n")',
   '  calls += 1',
   "  const step = Array.isArray(plan.steps) ? plan.steps[seq] ?? plan.steps[plan.steps.length - 1] : 'ok'",
   "  if (step === 'hang') await sleep(8000)",
@@ -50,7 +48,7 @@ const stub = [
   "  if (step === 'huge') return { ...image(), png: Buffer.concat([Buffer.from(" + JSON.stringify(PNG) + ", 'base64'), Buffer.alloc(65 * 1024 * 1024)]) }",
   '  return image()',
   '}',
-  "const sync = display => { const plan = control(); const seq = (() => { try { return fs.readFileSync(EVENTS, 'utf8').split('\\n').filter(Boolean).length } catch { return 0 } })(); if ((Array.isArray(plan.steps) ? plan.steps[seq] : undefined) === 'throw') { fs.appendFileSync(EVENTS, JSON.stringify({ seq, kind: 'sync-throw', display, region: null, pid: process.pid, inChild: process.argv[1] === __filename, at: Date.now() }) + '\\n'); throw new Error(`no display ${display} image could be created`) } }",
+  "const sync = display => { const plan = control(); const seq = (() => { try { return fs.readFileSync(EVENTS, 'utf8').split('\\n').filter(Boolean).length } catch { return 0 } })(); if ((Array.isArray(plan.steps) ? plan.steps[seq] : undefined) === 'throw') { fs.appendFileSync(EVENTS, JSON.stringify({ seq, kind: 'sync-throw', display, region: null, pid: process.pid, inChild: typeof process.argv[1] === 'string' && require('node:path').dirname(process.argv[1]) === __dirname, at: Date.now() }) + '\\n'); throw new Error(`no display ${display} image could be created`) } }",
   'const answers = {',
   "  packVersion: () => '0.1.0',",
   "  permissions: () => ({ session: 'desktop', screenCapture: 'granted', input: 'granted', reason: null }),",
@@ -67,27 +65,12 @@ const stub = [
   ...['mouseMove', 'mouseDown', 'mouseUp', 'click', 'drag', 'scroll', 'keyTap', 'keyDown', 'keyUp', 'typeText', 'cancel'].map(noop),
   '}',
   'module.exports = {}',
-  `for (const name of ${JSON.stringify([...pack.DESKTOP_ADDON_EXPORTS, 'captureRegion'])}) module.exports[name] = answers[name] ?? (() => undefined)`,
+  `for (const name of ${JSON.stringify([...nativeExportsEverywhere('desktop'), 'captureRegion'])}) module.exports[name] = answers[name] ?? (() => undefined)`,
   '',
 ].join('\n')
 
-const dir = join(SCRATCH, 'pack')
-mkdirSync(dir, { recursive: true })
-writeFileSync(join(dir, 'stub.js'), stub)
-const tree = pack.desktopPackTreeDigest(dir)
-writeFileSync(join(dir, pack.DESKTOP_PACK_MANIFEST_FILE), JSON.stringify({
-  name: pack.DESKTOP_PACK_NAME,
-  version: '0.1.0',
-  platform: voicePackPlatform(),
-  addon: 'stub.js',
-  addonSha256: sha256(stub),
-  sourceTreeDigest: sha256('fixture sources'),
-  cargo: 'cargo fixture',
-  crates: [{ name: 'napi', version: '3.0.0', license: 'MIT' }],
-  fileCount: tree.fileCount,
-  treeDigest: tree.treeDigest,
-}, null, 2) + '\n')
-process.env.MERCURY_DESKTOP_PACK_DIR = dir
+const dir = nativeStandInPack({ desktop: stub }, join(SCRATCH, 'pack'), { desktop: { version: '0.1.0' } })
+process.env.MERCURY_NATIVE_PACK_DIR = dir
 native.resetNativeDesktopDriverForTest()
 const load = native.resolveNativeDesktopDriver()
 if (load.state !== 'ok') {
