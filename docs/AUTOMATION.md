@@ -526,9 +526,11 @@ product reads everywhere: `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`,
 `AWS_BEARER_TOKEN_BEDROCK` (with `MERCURY_BEDROCK_REGION` or `AWS_REGION`
 naming the Region the key works in),
 `MODEL_API_KEY` or `META_API_KEY`, `MERCURY_COMPAT_API_KEY` for a custom
-OpenAI-compatible endpoint and `MERCURY_LOCAL_API_KEY` for a local server.
-With no key the run refuses in one line and exits 1. `docker run -i … mercury
-run -` reads the prompt from stdin.
+OpenAI-compatible endpoint and `MERCURY_LOCAL_API_KEY` for a local server;
+each built-in key host's variables are in its row of
+[the key-host table](ENGINES.md#built-in-key-hosts). With no key the run
+refuses in one line and exits 1. `docker run -i … mercury run -` reads the
+prompt from stdin.
 
 ### Other commands
 
