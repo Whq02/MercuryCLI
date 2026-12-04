@@ -55,6 +55,30 @@ const HARBOUR_JOB = 'Count every boat in the old harbour'
 const WAIT_WORDS = 'seat writer posts'
 const JUDGE_REPORT = 'JUDGE-REPORT the list is not here yet.\nIt waits on the writer.\nThird line of the judge report.'
 const seat = (marker: string, turn: Record<string, unknown>): ScriptedTurn => ({ ...turn, model: CHILD_MODEL, whenModel: CHILD_GATE, whenBody: marker }) as ScriptedTurn
+const YARD = 'START-YARD'
+const PORTER = 'SEAT-PORTER-PROMPT'
+const MASON = 'SEAT-MASON-PROMPT'
+const LONG_NAME = 'mason-of-the-north-yard-gate-1'
+
+function yardScript(): ScriptedTurn[] {
+  return [
+    {
+      kind: 'paced_tool_use',
+      preDeltas: ['Sending the yard crew.'],
+      gapMs: 20,
+      whenBody: YARD,
+      tools: [
+        { name: 'Crewmate', id: 'launch-porter', input: { name: 'porter', team: 'yard', description: 'Carry the boxes', prompt: `${PORTER}: carry the boxes and report.`, crewmate_type: 'mercury-crew', model: CHILD_MODEL } },
+        { name: 'Crewmate', id: 'launch-mason', input: { name: LONG_NAME, team: 'yard', description: 'Lay the wall', prompt: `${MASON}: lay the wall and report.`, crewmate_type: 'mercury-crew', model: CHILD_MODEL } },
+      ],
+    },
+    { kind: 'text', text: 'LEAD-YARD-DONE both reported.', whenBody: YARD },
+    seat(PORTER, { kind: 'stream', headerDelayMs: 5000, gapMs: 30, blocks: [], tools: [{ name: 'Bash', id: 'porter-carry', input: { command: 'sleep 8', description: 'carry the boxes' } }] }),
+    seat(PORTER, { kind: 'text', text: 'PORTER-REPORT twelve boxes carried.' }),
+    seat(MASON, { kind: 'stream', headerDelayMs: 9000, gapMs: 300, blocks: [{ type: 'text', deltas: Array.from({ length: 14 }, (_, n) => `Course ${n + 1} of the wall is laid. `) }] }),
+    ...Array.from({ length: 6 }, () => ({ kind: 'text' as const, text: 'Noted.' })),
+  ]
+}
 
 function script(work: string): ScriptedTurn[] {
   const readme = join(work, 'README.md')
@@ -125,7 +149,7 @@ const last = (awaitText: string, mark: string, settle: number): Send => ({ data:
 const CLICK = '\x1b[<0;{X};{Y}M\x1b[<0;{X};{Y}m'
 const PARK_ROW = '[judge] parked'
 
-type Leg = { tag: string; cols: number; rows: number; before: string | null }
+type Leg = { tag: string; cols: number; rows: number; before: string | null; yard?: true }
 const LEGS: Leg[] = [
   { tag: 'wide', cols: 120, rows: 52, before: null },
   { tag: 'narrow', cols: 80, rows: 52, before: null },
@@ -133,6 +157,8 @@ const LEGS: Leg[] = [
   { tag: 'narrow-chat-off', cols: 80, rows: 52, before: '/swarmchat off' },
   { tag: 'wide-swarm-off', cols: 120, rows: 52, before: '/swarm off' },
   { tag: 'narrow-swarm-off', cols: 80, rows: 52, before: '/swarm off' },
+  { tag: 'wide-foreground', cols: 120, rows: 40, before: null, yard: true },
+  { tag: 'narrow-foreground', cols: 80, rows: 40, before: null, yard: true },
 ]
 
 async function run(leg: Leg): Promise<Capture> {
@@ -143,7 +169,7 @@ async function run(leg: Leg): Promise<Capture> {
   writeFileSync(join(work, 'README.md'), '# the seat-rows fixture\n')
   seedFirstRun(home, [work])
   writeFileSync(join(home, 'settings.json'), JSON.stringify({ guardrails: { sovereignConsentSeen: true }, activity: { tips: { enabled: false } }, swarm: { enabled: true } }))
-  const api = await startFixtureApi(script(realpathSync(work)))
+  const api = await startFixtureApi(leg.yard ? yardScript() : script(realpathSync(work)))
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     MERCURY_CONFIG_DIR: home,
@@ -162,7 +188,8 @@ async function run(leg: Leg): Promise<Capture> {
     COLORTERM: 'truecolor',
   }
   for (const key of ['NODE_ENV', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_API_KEY', 'HF_TOKEN', 'MERCURY_MODEL', 'MERCURY_CRITTER', 'CI']) delete env[key]
-  const sends: Send[] = [
+  const done = leg.yard ? 'LEAD-YARD-DONE' : '[Crewmate] Count every'
+  const sends: Send[] = leg.yard ? [FACE, type(`${YARD} send the yard crew\r`, COMPOSER, 4), moment('12 out · Running', 'running', 6, 120), last(done, 'done', 10)] : [
     FACE,
     ...(leg.before === null ? [] : [type(`${leg.before}\r`, COMPOSER, 4), type('', `❯ ${leg.before}`, 6)]),
     type(`${START} launch the crew\r`, COMPOSER, 4),
@@ -179,7 +206,7 @@ async function run(leg: Leg): Promise<Capture> {
   const cfgPath = join(base, 'cfg.json')
   const outPath = join(base, 'grid.json')
   const total = 900
-  writeFileSync(cfgPath, JSON.stringify({ argv: [nodeBeside(DIST), DIST, '--sovereign'], cwd: work, cols: leg.cols, rows: leg.rows, total, sends, readyText: ['[Crewmate] Count every'], stableTicks: 8, out: outPath }))
+  writeFileSync(cfgPath, JSON.stringify({ argv: [nodeBeside(DIST), DIST, '--sovereign'], cwd: work, cols: leg.cols, rows: leg.rows, total, sends, readyText: [done], stableTicks: 8, out: outPath }))
   const child = spawn(driver.python, [captureEngineEntry(driver, REPO), cfgPath], { cwd: work, env, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   child.stdout.on('data', c => { output += String(c) })
@@ -223,6 +250,17 @@ try {
     const quiet = leg.before !== null
     const at = (label: string): Frame | undefined => shot.frames.get(label)
     check('the journey ran to its end', shot.endReason === 'stable' || shot.endReason === 'ready', `endReason ${shot.endReason} · ${shot.receipts} sends fired · capture exit ${shot.status}`)
+    if (leg.yard) {
+      const running = at('running')
+      const plain = (frame: Frame | undefined, name: string): boolean => new RegExp(`^\\d\\d:\\d\\d:\\d\\d \\[${name}\\] joined · team yard$`).test(rowWith(frame, `[${name}] joined`))
+      check('while a foreground launch runs, each call keeps its own live line, as it did', count(running, 'crewmate Carry the boxes') === 1 && count(running, 'crewmate Lay the wall') === 1 && count(running, '└ claude-opus-4-6 · running for') === 2, show(running, ['crewmate Carry', 'crewmate Lay', '└ claude-opus-4-6']))
+      check('and its seats\' start rows say joined alone: the live activity is painted once, on the call\'s own line', plain(running, 'porter') && plain(running, LONG_NAME), show(running, ['[porter] joined', `[${LONG_NAME}] joined`]))
+      const done = at('done')
+      check('when the launch ends its header stands alone: no member line is painted under it', count(done, '2 crewmates finished') === 1 && treeLines(done).length === 0 && count(done, '└ claude-opus-4-6') === 0, `${count(done, '2 crewmates finished')} headers · ${treeLines(done).map(line => line.trim()).join(' // ')} · ${show(done, ['└ claude-opus-4-6'])}`)
+      check('and each seat\'s start row says how long it took', /^\d\d:\d\d:\d\d \[porter\] joined · team yard · landed in \d+s · \d+ context$/.test(rowWith(done, '[porter] joined')), show(done, ['[porter] joined']))
+      check(wide ? 'a seat launched with a name of 30 columns keeps it whole, and at 120 columns its row has room for the time and the context count' : 'a seat launched with a name of 30 columns keeps it whole at 80 columns, and its side yields: the context count is dropped', new RegExp(`^\\d\\d:\\d\\d:\\d\\d \\[${LONG_NAME}\\] joined · team yard · landed in \\d+s${wide ? ' · \\d+ context' : ''}$`).test(rowWith(done, `[${LONG_NAME}] joined`)), show(done, [`[${LONG_NAME}] joined`]))
+      continue
+    }
 
     const start = at('start')
     check('a seat that starts paints one row, in the joined row\'s design: the clock, the name, joined, the team', count(start, '[judge] joined · team lists') === 1 && count(start, '[writer] joined · team lists') === 1 && /^\d\d:\d\d:\d\d \[judge\] joined · team lists/.test(rowWith(start, '[judge] joined')), show(start, ['[judge] joined', '[writer] joined']))

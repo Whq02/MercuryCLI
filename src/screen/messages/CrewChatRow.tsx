@@ -1,4 +1,4 @@
-import React, { useCallback, useSyncExternalStore } from 'react'
+import React, { useCallback, useContext, useSyncExternalStore } from 'react'
 import { Box, Text } from '../themedRenderer.js'
 import { colorStripped } from '../renderer/colorize.js'
 import { stringWidth } from '../renderer/stringWidth.js'
@@ -15,6 +15,7 @@ import { useCrewLedgerRow } from '../tasks/useCrewLedger.js'
 import { useNowTick } from '../widgets/components.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import { SEAT_PLATE_COLUMNS, SEAT_SIDE_JOIN, fitSeatSide, seatSideOf } from './crewSeatSide.js'
+import { TranscriptLookupsContext } from './transcriptLookups.js'
 
 function crewChatPlate(message: SystemCrewChatMessage): string {
   return message.captain ? `captain ${message.name}` : message.name
@@ -59,10 +60,12 @@ function SeatStartRow({ message, agent }: { message: SystemCrewChatMessage; agen
   const seat = useBoardSeat(agent)
   const now = useNowTick(facts?.running === true ? 1000 : null)
   const { columns } = useTerminalSize()
+  const calls = useContext(TranscriptLookupsContext)
+  const launching = facts !== null && facts.toolUseId !== null && calls.toolUseByToolUseID.has(facts.toolUseId) && !calls.resolvedToolUseIDs.has(facts.toolUseId)
   const words = stripTerminalControls(message.content)
   const plate = message.captain !== true && facts !== null && facts.name === message.name ? truncateToWidth(message.name, SEAT_PLATE_COLUMNS) : crewChatPlate(message)
   const room = columns - stringWidth(`${formatClock(message.timestamp)} [${plate}] ${words}${SEAT_SIDE_JOIN}`)
-  const side = facts === null ? null : fitSeatSide(seatSideOf(facts, seat, now), room)
+  const side = facts === null || launching ? null : fitSeatSide(seatSideOf(facts, seat, now), room)
   if (side === null) return <ChatLine message={message} expanded={false} />
   return (
     <Text color={tokens.textSecondary} wrap="truncate-end">
