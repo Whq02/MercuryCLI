@@ -1149,7 +1149,7 @@ async function settleFinishedRun(args: AsyncCrewmateLifecycleArgs, result: Crewm
   const { taskId, abortController, metadata, rootSetAppState, replyTarget, getWorktreeResult } = args
   const declined = result.outcome?.status === 'failed' ? result.outcome : undefined
   const seenPause = declined ? usageWindowPauseOf(accumulated, metadata.resolvedAgentModel) : null
-  const windowPause = seenPause?.resumesAtMs !== undefined && args.automaticResume === true && !providerWaitIsWindow(seenPause.resumesAtMs - Date.now()) && !providerStatedWindowSpent(metadata.resolvedAgentModel) ? { ...seenPause, retried: true as const } : seenPause
+  const windowPause = seenPause?.resumesAtMs !== undefined && args.automaticResume === true && !providerWaitIsWindow(seenPause.resumesAtMs - Date.now()) && !providerStatedWindowSpent(metadata.resolvedAgentModel, seenPause.resumesAtMs) ? { ...seenPause, retried: true as const } : seenPause
   const overload = declined && windowPause === null ? overloadPauseOf(accumulated, metadata.resolvedAgentModel) : null
   let overloadSuppressesNotice = false
   if (overload !== null) {
