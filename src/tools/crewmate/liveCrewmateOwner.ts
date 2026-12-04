@@ -10,8 +10,8 @@ export function liveCrewmateOwner(
     return {
       kind: 'agent',
       words:
-        `Crewmate ${agentId} is running in this session — guidance for a running crewmate is queued by SendMessage ` +
-        `and delivered at its next tool round; a second run is never started beside it.`,
+        `Crewmate ${agentId} is running in this session — a running crewmate reads a CrewBoard post that names it ` +
+        `at its next tool round; a second run is never started beside it.`,
     }
   }
   return null

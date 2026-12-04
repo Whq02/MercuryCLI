@@ -140,7 +140,6 @@ function toolKindOf(toolName: string): ToolKind | undefined {
       return 'web'
     case 'Crewmate':
     case 'ResumeCrewmate':
-    case 'SendMessage':
     case 'CrewBoard':
       return 'crew'
     default:

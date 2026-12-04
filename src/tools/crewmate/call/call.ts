@@ -38,7 +38,7 @@ import { resolveStructuredContract, type StructuredContract } from '../../struct
 import { outcomeDrawingOf } from '../../../crew/crewmates/crewmateTranscriptReader.js'
 import { foldReconcilerOf } from '../../../crew/fold/door.js'
 import { foldLaneAtSettle, laneAskOf } from '../laneSettle.js'
-import { briefWithPayloads } from '../../send-message/crewAddress.js'
+import { briefWithPayloads } from '../../resume-crewmate/crewAddress.js'
 import { buildFrozenWorktreeNotice } from '../frozenWorktreeNotice.js'
 import { buildWorktreePrepareNotice } from '../worktreePrepareNotice.js'
 import type { AgentDefinition } from '../../../crew/agents/agentDefinition.js'

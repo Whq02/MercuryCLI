@@ -315,7 +315,6 @@ export type CrewmateTaskState = TaskStateBase & {
   lastReportedTokenCount?: number
   isBackgrounded: boolean
   handoverReason?: BackgroundHandoverReason
-  pendingMessages?: string[]
   operatorMessages?: string[]
   foldRequested?: true
   replyTarget?: 'parent' | 'operator'
@@ -487,11 +486,6 @@ export function agentMessageNotice(args: { taskId: string; summary: string; text
 <${SUMMARY_TAG}>${args.summary}</${SUMMARY_TAG}>
 <${MESSAGE_TAG}>${args.text}</${MESSAGE_TAG}>
 </${TASK_NOTIFICATION_TAG}>`
-}
-
-export function enqueueMessageToMainAgent(args: { fromTaskId: string; description: string; text: string }): void {
-  const summary = agentMessageSummary({ taskId: args.fromTaskId, description: args.description })
-  enqueuePendingNotification({ value: agentMessageNotice({ taskId: args.fromTaskId, summary, text: args.text }), mode: 'task-notification', priority: 'next' })
 }
 
 export function speakAgentMessageFrame(taskId: string, notice: string): void {
@@ -930,22 +924,6 @@ export function setCrewmatePendingAsks(taskId: string, count: number, setAppStat
 }
 
 
-export function queuePendingMessage(
-  taskId: string,
-  message: string,
-  setAppState: SetAppState,
-  options: { preservePause?: boolean } = {},
-): void {
-  let queued = false
-  updateTaskState<CrewmateTaskState>(taskId, setAppState, task => {
-    if (!isCrewmateTask(task)) return task
-    queued = true
-    return { ...task, pendingMessages: [...(task.pendingMessages ?? []), message] }
-  })
-  if (queued) recordAgentMessage(taskId, message)
-  if (queued && !options.preservePause) operatorPauseGate.lift(taskId)
-}
-
 export function queueOperatorMessage(
   taskId: string,
   message: string,
@@ -994,26 +972,15 @@ export function takeOperatorMessages(
   return queued
 }
 
-export function drainPendingMessages(
+export function replyGoesToParent(
   taskId: string,
   getAppState: () => AppState,
   setAppState: SetAppState,
-  limit?: number,
-): string[] {
+): void {
   const task = getAppState().tasks?.[taskId]
-  if (!task || !isCrewmateTask(task)) return []
-  const all = task.pendingMessages ?? []
-  const pending = limit === undefined ? all : all.slice(0, limit)
-  if (pending.length === 0) return []
-  if (task.registration !== undefined && task.status === 'running') registrationReplyTargets.set(task.registration, 'parent')
-  updateTaskState<CrewmateTaskState>(taskId, setAppState, current => ({
-    ...current,
-    ...(current.status === 'running' ? { replyTarget: 'parent' as const } : {}),
-    pendingMessages: (current.pendingMessages ?? []).slice(pending.length),
-  }))
-  consumeAgentMessages(taskId)
-  for (const notice of pending) speakAgentMessageFrame(taskId, notice)
-  return pending
+  if (!task || !isCrewmateTask(task) || task.status !== 'running' || task.replyTarget === 'parent') return
+  if (task.registration !== undefined) registrationReplyTargets.set(task.registration, 'parent')
+  updateTaskState<CrewmateTaskState>(taskId, setAppState, current => (current.status === 'running' ? { ...current, replyTarget: 'parent' as const } : current))
 }
 
 export function appendMessageToCrewmate(
