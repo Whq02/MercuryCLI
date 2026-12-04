@@ -84,7 +84,14 @@ function verdictOf(run: Pick<Run, 'lane' | 'record' | 'waitedMs'>, outcome: Outc
   })
 }
 
+const BEFORE_PUBLISH: ReadonlySet<FoldStep> = new Set(['fold-capture', 'fold-merge', 'fold-stage', 'fold-verify'])
+
+function stopWhenAsked(signal: AbortSignal | undefined): void {
+  if (signal?.aborted === true) throw new Error('the session stopped the fold before it landed')
+}
+
 function step(run: Run, name: FoldStep, patch: Partial<FoldRecord> = {}): void {
+  if (BEFORE_PUBLISH.has(name)) stopWhenAsked(run.ports.signal)
   Object.assign(run.record, patch)
   run.at = name
   run.store.journal(run.lane.seq, name, run.record)
@@ -484,6 +491,7 @@ async function attempt(run: Run, facts: WorktreeFacts, whole: string): Promise<F
   const sifted = await sift(run, facts, whole, links)
   Object.assign(record, { verification: sifted.verification, stage: links[0]!.stage })
   if (sifted.landing === 0) return finishAside(run, unverified(run, sifted.verification))
+  stopWhenAsked(ports.signal)
   const tip = links[sifted.landing - 1]!.commit
   Object.assign(record, { candidate: tip, batch: { links, landing: sifted.landing } })
   const published = await publishCandidate({
@@ -679,6 +687,7 @@ async function recoverHead(store: FoldStore, head: StoredLane, ports: FoldPorts)
 async function takeTurn(store: FoldStore, mine: StoredLane, ports: FoldPorts): Promise<number | FoldVerdict> {
   const started = Date.now()
   for (let naps = 0; ; naps++) {
+    stopWhenAsked(ports.signal)
     const waiting = store.unsettled()
     const head = waiting[0]
     if (!waiting.some(lane => lane.seq === mine.seq)) {

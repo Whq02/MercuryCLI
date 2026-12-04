@@ -847,6 +847,73 @@ const scenarios: Record<string, () => Promise<void>> = {
       rmSync(w.scratch, { recursive: true, force: true })
     }
   },
+  async halted() {
+    const { foldVerdictLine } = await import(join(TREE, 'src/crew/fold/door.ts'))
+    const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
+    const signalWhen = (aborted: () => boolean): AbortSignal => ({ get aborted() { return aborted() }, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as AbortSignal
+    await Promise.all([
+      (async () => {
+        const w = world('halted-waiting', BASE)
+        const ahead = w.lane('ahead')
+        const waiting = w.lane('waiting')
+        put(ahead, 'ahead.txt', 'ahead\n')
+        put(waiting, 'waiting.txt', 'waiting\n')
+        const release = join(w.scratch, 'release')
+        const first = foldLane({ worktreePath: ahead, target: 'working', verifyCmd: gateCmd(release) })
+        for (let waited = 0; waited < 400; waited++) {
+          const rows = (await foldQueueRows(w.root)) as Array<{ laneId: string; step: string; state: string }>
+          if (rows.some(row => row.laneId === 'ahead' && row.step === 'fold-verify' && row.state !== 'settled')) break
+          await pause(20)
+        }
+        const stop = new AbortController()
+        let told = false
+        const second = foldLane({ worktreePath: waiting, target: 'working', verifyCmd: 'sh verify.sh' }, { signal: stop.signal, onWaiting: () => { told = true } })
+        for (let waited = 0; waited < 400 && !told; waited++) await pause(25)
+        stop.abort()
+        const early = await Promise.race([second, pause(10_000).then(() => null)])
+        writeFileSync(release, '')
+        const [v1, v2] = await Promise.all([first, second])
+        const line = foldVerdictLine(v2)
+        check('halted: a fold the session stops while it waits its turn is set aside at once, moves nothing, and says the session stopped it', told && early !== null && v2.status === 'set_aside' && v2.reason === 'interrupted' && line.includes('the session stopped the fold before it landed') && v1.status === 'landed' && !gitOk(w.root, 'cat-file', '-e', 'working:waiting.txt') && gitOk(w.root, 'cat-file', '-e', 'mercury/lane/waiting:waiting.txt'), `waited its turn: ${told}; settled while the lane ahead held the queue: ${early !== null}; ${line} | ahead: ${v1.status}`)
+        rmSync(w.scratch, { recursive: true, force: true })
+      })(),
+      (async () => {
+        const w = world('halted-verified', BASE)
+        const lane = w.lane('verified')
+        put(lane, 'verified.txt', 'verified\n')
+        const ran = join(w.scratch, 'ran')
+        const base = git(w.root, 'rev-parse', 'working')
+        const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: `sleep 0.3 && : > ${shPath(ran)}` }, { signal: signalWhen(() => existsSync(ran)) })
+        const line = foldVerdictLine(v)
+        check('halted: a fold the session stops after its candidate is verified and before it publishes is set aside with nothing moved, and says so', v.status === 'set_aside' && v.reason === 'interrupted' && v.verification.state === 'verified' && line.includes('the session stopped the fold before it landed') && git(w.root, 'rev-parse', 'working') === base && gitOk(w.root, 'cat-file', '-e', 'mercury/lane/verified:verified.txt'), line)
+        rmSync(w.scratch, { recursive: true, force: true })
+      })(),
+      (async () => {
+        const w = world('halted-unverified', BASE)
+        const lane = w.lane('unverified')
+        put(lane, 'unverified.txt', 'unverified\n')
+        const base = git(w.root, 'rev-parse', 'working')
+        const stop = new AbortController()
+        stop.abort()
+        const v = await foldLane({ worktreePath: lane, target: 'working' }, { signal: stop.signal })
+        const line = foldVerdictLine(v)
+        check('halted: a fold with no verify command that the session stopped before it published moves nothing and says the session stopped it', v.status === 'set_aside' && v.reason === 'interrupted' && line.includes('the session stopped the fold before it landed') && git(w.root, 'rev-parse', 'working') === base && gitOk(w.root, 'cat-file', '-e', 'mercury/lane/unverified:unverified.txt'), line)
+        rmSync(w.scratch, { recursive: true, force: true })
+      })(),
+      (async () => {
+        const w = world('halted-publishing', BASE)
+        const lane = w.lane('publishing')
+        put(lane, 'publishing.txt', 'publishing\n')
+        const base = git(w.root, 'rev-parse', 'working')
+        const lock = join(w.root, '.git', 'index.lock')
+        const ref = join(w.root, '.git', 'refs', 'heads', 'working')
+        const publishing = (): boolean => existsSync(lock) || (existsSync(ref) && readFileSync(ref, 'utf8').trim() !== base)
+        const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' }, { signal: signalWhen(publishing) })
+        check('halted: a stop that comes once the publish holds the target checkout lets the publish finish, and the fold lands', v.status === 'landed' && gitOk(w.root, 'cat-file', '-e', 'working:publishing.txt') && existsSync(join(w.root, 'publishing.txt')), foldVerdictLine(v))
+        rmSync(w.scratch, { recursive: true, force: true })
+      })(),
+    ])
+  },
 }
 
 const WHERE: Record<string, string> = {
@@ -864,6 +931,7 @@ const WHERE: Record<string, string> = {
   retried: "attempt in src/crew/fold/queue.ts starts each attempt with no verification and no stage left from the attempt before it",
   diagnosed: "attempt in src/crew/fold/queue.ts asks the diagnostics port for a lane as it left it; verifyTree in src/crew/fold/verify.ts never reads diagnostics as verified",
   besideCommand: "verifyTree in src/crew/fold/verify.ts lets the command decide with the count beside it; waitingBehind in src/crew/fold/batch.ts chains nothing without a command",
+  halted: "stopWhenAsked in src/crew/fold/queue.ts sets a fold aside when the session stops it before it publishes; step, takeTurn and attempt ask it, and nothing asks once the publish has begun",
 }
 
 await runRows(scenarios, WHERE)
