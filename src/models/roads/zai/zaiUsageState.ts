@@ -185,8 +185,8 @@ export function recordZaiStatedWindow(resetsAtMs: number, env: NodeJS.ProcessEnv
   statedWindow = { resetsAtMs, identity: activeKeyIdentity(env) }
 }
 
-export function zaiStatedWindowSpent(env: NodeJS.ProcessEnv = hostEnv(), nowMs: number = Date.now()): boolean {
-  return statedWindow !== null && statedWindow.resetsAtMs > nowMs && statedWindow.identity === activeKeyIdentity(env)
+export function zaiStatedWindowResetMs(env: NodeJS.ProcessEnv = hostEnv(), nowMs: number = Date.now()): number | undefined {
+  return statedWindow !== null && statedWindow.resetsAtMs > nowMs && statedWindow.identity === activeKeyIdentity(env) ? statedWindow.resetsAtMs : undefined
 }
 
 function dropStale(env: NodeJS.ProcessEnv = hostEnv()): void {

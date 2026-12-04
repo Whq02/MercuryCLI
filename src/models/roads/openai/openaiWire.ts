@@ -365,7 +365,7 @@ export function mapOpenaiHttpFailure(
       message: `${words} — ${wireMessage}`,
       retryable,
       ...(waitMs !== undefined ? { resetsAtMs: now + waitMs, retryAfterMs: waitMs } : {}),
-      ...(planNamed ? { stated: true as const } : {}),
+      ...(planNamed && asked === undefined ? { stated: true as const } : {}),
       status,
     }
   }

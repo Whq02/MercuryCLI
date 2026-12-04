@@ -169,8 +169,9 @@ export function mapZaiHttpFailure(status: number, body: unknown, headers?: { get
   const codeNum = Number(err?.code ?? o?.code)
   const message = String(err?.message ?? o?.message ?? `HTTP ${status}`)
   const statedMs = zaiStatedResetWaitMs(message, nowMs)
-  const retryAfterMs = retryAfterHeaderMs(headers?.get('retry-after') ?? undefined) ?? statedMs
-  const asked = { ...(retryAfterMs !== undefined ? { retryAfterMs } : {}), ...(statedMs !== undefined ? { stated: true as const } : {}) }
+  const headerMs = retryAfterHeaderMs(headers?.get('retry-after') ?? undefined)
+  const retryAfterMs = headerMs ?? statedMs
+  const asked = { ...(retryAfterMs !== undefined ? { retryAfterMs } : {}), ...(headerMs === undefined && statedMs !== undefined ? { stated: true as const } : {}) }
   if (Number.isFinite(codeNum) && codeNum > 0) {
     return {
       kind: 'api-error',
