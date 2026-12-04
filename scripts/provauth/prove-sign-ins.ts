@@ -522,7 +522,7 @@ try {
     check('another tool\'s login is read from the file the module names, and the row says whose it is', first.ok && standing.state === 'signed-in' && standing.borrowed === true && store.signedInWords(borrower, standing) === "using the Walker CLI's login" && stored('walker-borrower')?.borrowed === true, first.words)
     const elsewhere = await runSignIn(borrower, surfaceFor({ where: join(proofHome, '.provider-secrets.json') }).ui)
     check('a file the module does not name is not read', !elsewhere.ok && elsewhere.words === `Walker Provider reads only the files it names (${borrowedFile}); ${join(proofHome, '.provider-secrets.json')} is not one of them.`, elsewhere.words)
-    store.clearSignIn('walker-borrower')
+    store.forgetSignIn('walker-borrower')
   }
   {
     const port = await new Promise<number>(resolve => {
@@ -562,7 +562,7 @@ try {
     const declinedDevice = await runSignIn({ ...ownSignIn, id: 'walker-declined' }, surfaceFor(ownTyped).ui)
     own.decline = false
     check('a sign-in declined in the browser says so and stores nothing new', !declined.ok && declined.words === 'Walker Provider refused the sign-in in the browser (access_denied); start it again.' && !declinedDevice.ok && declinedDevice.words === 'Walker Provider sign-in was declined in the browser; nothing was stored.' && !existsSync(storeFile('walker-declined')), `${declined.words} | ${declinedDevice.words}`)
-    store.clearSignIn('walker-browser')
+    store.forgetSignIn('walker-browser')
   }
   {
     const waiting = surfaceFor(ownTyped)
@@ -593,14 +593,14 @@ try {
     const temp = join(proofHome, `.${name}.4242.0a1b2c3d.tmp`)
     const other = join(proofHome, '.signin-walker-owner-auth.json')
     for (const path of [aside, temp, other]) writeFileSync(path, JSON.stringify({ login: { accessToken: own.access } }))
-    const cleared = store.clearSignIn('walker-own')
+    const cleared = store.forgetSignIn('walker-own')
     check('a clear removes the login, any copy of it kept aside and any unfinished write, and nothing else', cleared === true && !existsSync(storeFile('walker-own')) && !existsSync(aside) && !existsSync(temp) && existsSync(other) && store.standingSignIn(ownSignIn).state === 'absent')
-    store.clearSignIn('walker-owner')
+    store.forgetSignIn('walker-owner')
     writeFileSync(storeFile('walker-own'), '{ this is not json')
     check('a damaged file reads as not signed in', store.standingSignIn(ownSignIn).state === 'absent')
     store.writeSignIn('walker-own', { accessToken: 'walker-after-damage-0001-zz' }, { borrowed: false })
     const copies = readdirSync(proofHome).filter(entry => entry.startsWith('.signin-walker-own.corrupt.'))
-    store.clearSignIn('walker-own')
+    store.forgetSignIn('walker-own')
     check('writing over a damaged file keeps it aside, and a clear removes that copy too', copies.length === 1 && !readdirSync(proofHome).some(entry => entry.startsWith('.signin-walker-own')), readdirSync(proofHome).join(', '))
     const left = filesHolding([...standIns.secrets, ownTyped.passphrase])
     check('after the clears no file under the home holds a secret the stand-in minted or a person typed', left.length === 0, left.join(', '))

@@ -200,7 +200,7 @@ export interface SlotRemovalOwners {
   clearStoredDevinKey?: () => void
   clearStoredBedrockKey?: () => void
   clearStoredCompatKey?: () => void
-  clearSignIn?: (id: string) => void
+  forgetSignIn?: (id: string) => void
   disconnectHuggingfaceOauth?: () => void
   clearStoredHuggingfaceKey?: () => void
   clearStoredLocalKey?: () => void

@@ -20,7 +20,7 @@ import { clearStoredXaiSubscription, xaiAuthPathForDisplay } from '../xai/xaiOau
 import { clearStoredNousSignin, nousAuthPathForDisplay } from '../nous/nousOauth.js'
 import { disconnectHuggingfaceOauth, huggingfaceAuthPathForDisplay } from '../huggingface/huggingfaceAccounts.js'
 import { signInOf, signInStoreIds } from '../../sign-in/slot/list.js'
-import { clearSignIn } from '../../sign-in/slot/store.js'
+import { forgetSignIn } from '../../sign-in/slot/store.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
 export interface AnthropicSlotSignOutIo {
@@ -355,7 +355,7 @@ function routeSlotRemoval(
       ;(owners.clearStoredCompatKey ?? (() => writeStoredCompatApiKey(null, removal.endpoint)))()
       return { note: 'stored endpoint API key cleared from the auth-scoped store', mutated: true }
     case 'sign-in':
-      ;(owners.clearSignIn ?? clearSignIn)(removal.id)
+      ;(owners.forgetSignIn ?? forgetSignIn)(removal.id)
       return { note: `${signInOf(removal.id)?.label ?? removal.id} sign-in forgotten locally; its provider's account page ends it there`, mutated: true }
     case 'huggingface-oauth':
       ;(owners.disconnectHuggingfaceOauth ?? disconnectHuggingfaceOauth)()
@@ -410,7 +410,7 @@ export function signOutEveryEngineCredential(owners: SlotRemovalOwners = {}): st
     ['devin-stored-key', owners.clearStoredDevinKey ?? (() => writeStoredDevinApiKey(null))],
     ['bedrock-stored-key', owners.clearStoredBedrockKey ?? (() => writeStoredBedrockApiKey(null))],
     ['compat-stored-key', owners.clearStoredCompatKey ?? clearEveryStoredCompatKey],
-    ['sign-in', () => signInStoreIds().forEach(owners.clearSignIn ?? clearSignIn)],
+    ['sign-in', () => signInStoreIds().forEach(owners.forgetSignIn ?? forgetSignIn)],
     ['huggingface-oauth', owners.disconnectHuggingfaceOauth ?? disconnectHuggingfaceOauth],
     ['huggingface-stored-key', owners.clearStoredHuggingfaceKey ?? (() => writeStoredHuggingfaceApiKey(null))],
     ['local-stored-key', owners.clearStoredLocalKey ?? (() => writeStoredLocalApiKey(null))],

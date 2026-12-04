@@ -76,7 +76,7 @@ export function writeSignIn(id: string, login: Login, signedIn?: { borrowed: boo
   }))
 }
 
-export function clearSignIn(id: string): boolean {
+export function forgetSignIn(id: string): boolean {
   const home = getAuthConfigHomeDir()
   refuseProofWriteIntoAccountStore(home, `the sign-in ${id}`)
   const name = signInStoreName(id)
