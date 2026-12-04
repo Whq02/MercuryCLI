@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useSyncExternalStore } from 'react'
+import React, { useCallback, useSyncExternalStore } from 'react'
 import { Box, Text } from '../themedRenderer.js'
 import { colorStripped } from '../renderer/colorize.js'
 import { stringWidth } from '../renderer/stringWidth.js'
@@ -11,11 +11,10 @@ import { formatClock } from '../../engine/message-shapes/replyAddress.js'
 import { stripTerminalControls } from '../../platform/text/strings.js'
 import { truncateToWidth } from '../../platform/text/truncate.js'
 import { useTerminalSize } from '../fullscreen-layout/useTerminalSize.js'
-import { useCrewLedgerRow } from '../tasks/useCrewLedger.js'
 import { useNowTick } from '../widgets/components.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import { SEAT_PLATE_COLUMNS, SEAT_SIDE_JOIN, fitSeatSide, seatSideOf } from './crewSeatSide.js'
-import { TranscriptLookupsContext } from './transcriptLookups.js'
+import { useTranscriptScope } from './TranscriptScope.js'
 
 function crewChatPlate(message: SystemCrewChatMessage): string {
   return message.captain ? `captain ${message.name}` : message.name
@@ -56,11 +55,11 @@ function ChatLine({ message, expanded }: { message: SystemCrewChatMessage; expan
 
 function SeatStartRow({ message, agent }: { message: SystemCrewChatMessage; agent: string }): React.ReactNode {
   const tokens = useMercuryTokens()
-  const facts = useCrewLedgerRow(agent)?.facts ?? null
+  const { lookups: calls, crew } = useTranscriptScope()
+  const facts = crew.get(agent) ?? null
   const seat = useBoardSeat(agent)
   const now = useNowTick(facts?.running === true ? 1000 : null)
   const { columns } = useTerminalSize()
-  const calls = useContext(TranscriptLookupsContext)
   const launching = facts !== null && facts.toolUseId !== null && calls.toolUseByToolUseID.has(facts.toolUseId) && !calls.resolvedToolUseIDs.has(facts.toolUseId)
   const words = stripTerminalControls(message.content)
   const plate = message.captain !== true && facts !== null && facts.name === message.name ? truncateToWidth(message.name, SEAT_PLATE_COLUMNS) : crewChatPlate(message)
