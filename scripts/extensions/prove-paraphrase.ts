@@ -499,7 +499,9 @@ if (resolved.state !== 'ok') {
   const { resolveExecutionProfile } = await import(join(ROOT, 'scripts/lib/executionProfile.ts'))
   if (resolveExecutionProfile(ROOT).kind === 'hosted-gate') {
     const { provisionManagedBrowserForTheGate } = await import(join(ROOT, 'scripts/lib/provisionManagedBrowser.ts'))
-    const provisioned = await provisionManagedBrowserForTheGate((line: string) => console.log(line))
+    const tripwire = globalThis.fetch
+    globalThis.fetch = realFetch
+    const provisioned = await provisionManagedBrowserForTheGate((line: string) => console.log(line)).finally(() => { globalThis.fetch = tripwire })
     if (provisioned.ok) resolved = resolveBrowser()
     if (resolved.state !== 'ok') {
       console.error(`  [FAIL] hosted gate has no drivable browser — ${resolved.note}`)
