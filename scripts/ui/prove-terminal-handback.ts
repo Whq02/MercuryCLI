@@ -23,7 +23,7 @@ import {
   TERMINAL_HANDBACK_FLAG,
   type TtyAddon,
 } from '../../src/platform/shell/terminalHandback.ts'
-import { loadVoiceAddon, resetVoiceAddonForTest, VOICE_ADDON_EXPORTS } from '../../src/integrations/voice-pack/voicePack.ts'
+import { loadNativePack, nativeExportsEverywhere, NATIVE_PACK_DIR_FLAG, resetNativeForTest } from '../../src/platform/native/loader.ts'
 import { FLAG_REGISTRY } from '../../src/platform/substrate/flagRegistry.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
@@ -164,29 +164,29 @@ section('U · the owner: compare, reclaim once, never throw; the descriptor; the
   setTerminalHandbackAddonForTest(undefined)
   setTerminalHandbackDescriptorForTest(undefined)
   closeSync(injectedFd)
-  check('the loader requires the tty surface as part of the ONE export list', (['ttyForegroundGroup', 'ownProcessGroup', 'reclaimTerminal'] as const).every(fn => (VOICE_ADDON_EXPORTS as readonly string[]).includes(fn)), 'add the missing tty function to VOICE_ADDON_EXPORTS in src/integrations/voice-pack/voicePack.ts')
+  check('the loader requires the tty surface as part of the ONE export list', (['ttyForegroundGroup', 'ownProcessGroup', 'reclaimTerminal'] as const).every(fn => nativeExportsEverywhere('tty').includes(fn)), 'export the missing tty function from native/crates/napi/src/tty.rs on every system, so nativeExportsEverywhere in src/platform/native/loader.ts asks for it')
 }
 
-resetVoiceAddonForTest()
-delete process.env.MERCURY_VOICE_PACK_DIR
-const packLoad = loadVoiceAddon()
+resetNativeForTest()
+delete process.env[NATIVE_PACK_DIR_FLAG]
+const packLoad = loadNativePack('tty')
 const packPresent = packLoad.state === 'ok'
-section(`P · the vendored pack: ${packPresent ? `${packLoad.manifest.name} ${packLoad.manifest.version} ${packLoad.manifest.platform} (${packLoad.source})` : packLoad.note}`)
+section(`P · the vendored pack: ${packPresent ? `${packLoad.manifest.name} ${packLoad.record.version} ${packLoad.manifest.platform} (${packLoad.source})` : packLoad.note}`)
 if (packPresent) {
   const addon = packLoad.addon
   const own = addon.ownProcessGroup()
   const psPgid = Number(spawnSync('ps', ['-o', 'pgid=', '-p', String(process.pid)], { encoding: 'utf8' }).stdout.trim())
-  check('ownProcessGroup() answers this process group (ps agrees)', typeof own.pgid === 'number' && own.pgid === psPgid, `${String(own.pgid)} vs ps ${psPgid} · the native pack ownProcessGroup disagrees with ps; rebuild the pack with bun run scripts/vendor/build-native.ts --pack voice`)
+  check('ownProcessGroup() answers this process group (ps agrees)', typeof own.pgid === 'number' && own.pgid === psPgid, `${String(own.pgid)} vs ps ${psPgid} · the native pack ownProcessGroup disagrees with ps; rebuild the pack with bun run scripts/vendor/build-native.ts`)
   const plain = openSync(join(scratch, 'plain-file'), 'w')
   const notTty = addon.ttyForegroundGroup(plain)
-  check('ttyForegroundGroup(a plain file) answers no group and the OS reason', (notTty.pgid ?? null) === null && typeof notTty.reason === 'string' && notTty.reason.length > 0, `${JSON.stringify(notTty)} · the native pack ttyForegroundGroup must answer no group and an OS reason for a non-tty; rebuild with bun run scripts/vendor/build-native.ts --pack voice`)
+  check('ttyForegroundGroup(a plain file) answers no group and the OS reason', (notTty.pgid ?? null) === null && typeof notTty.reason === 'string' && notTty.reason.length > 0, `${JSON.stringify(notTty)} · the native pack ttyForegroundGroup must answer no group and an OS reason for a non-tty; rebuild with bun run scripts/vendor/build-native.ts`)
   const refused = addon.reclaimTerminal(plain)
-  check('reclaimTerminal(a plain file) reclaims nothing, names the reason, never throws', refused.reclaimed === false && typeof refused.reason === 'string' && (refused.before ?? null) === null, `${JSON.stringify(refused)} · the native pack reclaimTerminal must refuse a non-tty without throwing; rebuild with bun run scripts/vendor/build-native.ts --pack voice`)
+  check('reclaimTerminal(a plain file) reclaims nothing, names the reason, never throws', refused.reclaimed === false && typeof refused.reason === 'string' && (refused.before ?? null) === null, `${JSON.stringify(refused)} · the native pack reclaimTerminal must refuse a non-tty without throwing; rebuild with bun run scripts/vendor/build-native.ts`)
   closeSync(plain)
   const real = describeTerminalHandback()
-  check('the health line names the pack, its version, platform and source', real.native && real.line.includes(packLoad.manifest.version) && real.line.includes(packLoad.manifest.platform) && real.line.includes(packLoad.source), `${real.line} · ${HEALTH_FIX}`)
+  check('the health line names the pack, its version, platform and source', real.native && real.line.includes(packLoad.record.version) && real.line.includes(packLoad.manifest.platform) && real.line.includes(packLoad.source), `${real.line} · ${HEALTH_FIX}`)
 } else {
-  skip('the vendored pack’s tty surface', `no pack on this build${cargoPresent ? ' (cargo is on PATH: bun run scripts/vendor/build-native.ts --pack voice builds it)' : ' and no cargo on PATH'}: ${packLoad.state === 'unavailable' ? packLoad.note : ''}`)
+  skip('the vendored pack’s tty surface', `no pack on this build${cargoPresent ? ' (cargo is on PATH: bun run scripts/vendor/build-native.ts builds it)' : ' and no cargo on PATH'}: ${packLoad.state === 'unavailable' ? packLoad.note : ''}`)
 }
 
 section('S · one owner · every hand-off site · the one native spelling · the health row · the registry · the fallback road')
@@ -213,26 +213,26 @@ section('D · /health: the Terminal profile row carries the hand-back fact')
     return { status: 'absent', evidence: '', detail: '' }
   }
   if (packPresent) {
-    resetVoiceAddonForTest()
-    delete process.env.MERCURY_VOICE_PACK_DIR
+    resetNativeForTest()
+    delete process.env[NATIVE_PACK_DIR_FLAG]
     const r = await row()
     check('with the pack: the detail says native reclaim available', r.detail.includes('Terminal hand-back: native reclaim available'), `${r.detail.split('\n').slice(-2).join(' | ')} · ${HEALTH_FIX}`)
     if (process.stdout.isTTY) check('…and the evidence line says hand-back: native', r.evidence.includes('hand-back: native'), `${r.evidence} · ${HEALTH_FIX}`)
   }
-  process.env.MERCURY_VOICE_PACK_DIR = EMPTY_PACK
-  resetVoiceAddonForTest()
+  process.env[NATIVE_PACK_DIR_FLAG] = EMPTY_PACK
+  resetNativeForTest()
   const r = await row()
   check('with the pack absent: the detail says pack absent ⇒ stop + fg', r.detail.includes('Terminal hand-back: pack absent ⇒ stop + fg'), `${r.detail.split('\n').slice(-2).join(' | ')} · ${HEALTH_FIX}`)
   if (process.stdout.isTTY) check('…and the evidence line says hand-back: stop + fg', r.evidence.includes('hand-back: stop + fg'), `${r.evidence} · ${HEALTH_FIX}`)
-  delete process.env.MERCURY_VOICE_PACK_DIR
-  resetVoiceAddonForTest()
+  delete process.env[NATIVE_PACK_DIR_FLAG]
+  resetNativeForTest()
 }
 
 const base = scenario('boot-face', 120, 40) as { argv: string[]; cwd: string }
 const journeyEnv = (extra: Record<string, string | undefined>): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = { ...process.env, MERCURY_FULLSCREEN: '1', MERCURY_CONFIG_DIR: CONFIG_HOME, EDITOR: EDITOR_STAND_IN }
   delete env.VISUAL
-  delete env.MERCURY_VOICE_PACK_DIR
+  delete env[NATIVE_PACK_DIR_FLAG]
   delete env[TERMINAL_HANDBACK_FLAG]
   for (const [k, v] of Object.entries(extra)) {
     if (v === undefined) delete env[k]
@@ -303,7 +303,7 @@ const parseReceipt = (grid: string): { reclaimed: string; reason: string; before
   return m ? { reclaimed: m[1]!, reason: m[2]!, before: m[3]!, after: m[4]! } : null
 }
 if (!packPresent) {
-  skip('B (needs the native pack)', cargoPresent ? 'build it: bun run scripts/vendor/build-native.ts --pack voice' : 'no cargo on this box')
+  skip('B (needs the native pack)', cargoPresent ? 'build it: bun run scripts/vendor/build-native.ts' : 'no cargo on this box')
 } else {
   const run = runJobControlHost({
     tag: 'handback-reclaim',
@@ -356,7 +356,7 @@ if (!packPresent) {
 
 section('Bf · the pack absent ⇒ the reclaim is a no-op; the job never regains the foreground group and its next read stops it — the stop owner’s road')
 if (!packPresent) {
-  skip('Bf (needs the native pack to contrast against its absence)', cargoPresent ? 'build it: bun run scripts/vendor/build-native.ts --pack voice' : 'no cargo on this box')
+  skip('Bf (needs the native pack to contrast against its absence)', cargoPresent ? 'build it: bun run scripts/vendor/build-native.ts' : 'no cargo on this box')
 } else {
   const run = runJobControlHost({
     tag: 'handback-reclaim-absent',
@@ -364,7 +364,7 @@ if (!packPresent) {
     cwd: ROOT,
     cols: 120,
     rows: 40,
-    env: journeyEnv({ MERCURY_VOICE_PACK_DIR: EMPTY_PACK }),
+    env: journeyEnv({ [NATIVE_PACK_DIR_FLAG]: EMPTY_PACK }),
     bundleMarker: 'jobcontrolReclaimDriver',
     budgetSeconds: 90,
     steps: [
@@ -389,7 +389,7 @@ if (!packPresent) {
     const kill = mark(r, 'signal:kill-thief')!
     const receipt = parseReceipt(r.finalGrid)
     check('Bf: the thief held the terminal (the same hazard)', childHeldTerminal(holds), `${JSON.stringify({ pgid: holds?.pgid, tpgid: holds?.tpgid })} · the thief in scripts/ui/jobcontrolReclaimDriver.ts did not take the foreground group before the kill`)
-    check('Bf: the owner did NOT reclaim — reclaimed=false, reason "pack-absent"', receipt !== null && receipt.reclaimed === 'false' && receipt.reason === 'pack-absent', `${JSON.stringify(receipt)} · with MERCURY_VOICE_PACK_DIR empty the owner must skip the native call: ${OWNER_FIX}`)
+    check('Bf: the owner did NOT reclaim — reclaimed=false, reason "pack-absent"', receipt !== null && receipt.reclaimed === 'false' && receipt.reason === 'pack-absent', `${JSON.stringify(receipt)} · with MERCURY_NATIVE_PACK_DIR empty the owner must skip the native call: ${OWNER_FIX}`)
     const after = withStat(samplesBetween(r, kill.ms, null))
     check('Bf: the job never regained the foreground group (the reclaim did not fire)', after.length > 0 && after.every(s => s.foreground === false), after.map(s => `${s.pgid}/${s.tpgid}`).join(',') + ' · a reclaim fired with no pack; ' + OWNER_FIX)
     check('Bf: …so its next read stopped it (T) or failed from the background — the exact condition the renderer’s stop owner turns into a clean stop + fg (prove-tty-suspend)', after.some(s => s.stat!.startsWith('T')) || /reclaim-driver: read failed/.test(r.finalGrid), `${after.map(s => s.stat).join(',')} · grid=${r.finalGrid.split('\n').filter(l => l.includes('reclaim-driver:')).join(' | ')} · the job neither stopped nor failed its read; ${JOURNEY_FIX}`)
@@ -400,7 +400,7 @@ section('A · the prompt editor’s stand-in killed -9 ⇒ reclaimed within 200 
 const COMPOSER_CRASH_POINTER =
   'a composer overlay crashes the session on open (React #300, the inter-render hook-count regression prove-composer-hook-order pins — PromptInput.tsx voiceInputFilter below the "after every hook" marker, not this lane’s file). These legs light up once that is fixed; the panel legs prove the native reclaim meanwhile.'
 if (!packPresent) {
-  skip('A/C (need the native pack)', cargoPresent ? 'build it: bun run scripts/vendor/build-native.ts --pack voice' : 'no cargo on this box')
+  skip('A/C (need the native pack)', cargoPresent ? 'build it: bun run scripts/vendor/build-native.ts' : 'no cargo on this box')
 } else {
   const openEditor = [{ send: '\x18' }, { sleep: 0.3 }, { send: '\x05' }]
   const run = runJobControlHost({

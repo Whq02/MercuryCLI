@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -10,19 +10,20 @@ process.env.MERCURY_CONFIG_DIR = join(scratch, 'home')
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.MERCURY_DAEMON_DIR = join(scratch, 'daemon')
 delete process.env.NODE_ENV
-for (const key of ['MERCURY_HOME', 'MERCURY_WHISPER_PACK_DIR', 'MERCURY_WHISPER_MODEL', 'MERCURY_VOICE_DEBUG_WAV_DIR', 'MERCURY_VOICE_BOUND_MS']) delete process.env[key]
+for (const key of ['MERCURY_HOME', 'MERCURY_NATIVE_PACK_DIR', 'MERCURY_WHISPER_MODEL', 'MERCURY_VOICE_DEBUG_WAV_DIR', 'MERCURY_VOICE_BOUND_MS']) delete process.env[key]
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 const { enableConfigs } = await import('../../src/platform/settings/config.js')
 enableConfigs()
 const models = await import('../../src/integrations/voice/whisperModels.js')
-const pack = await import('../../src/integrations/voice/whisperPack.js')
+const loader = await import('../../src/platform/native/loader.js')
+const { nativePackOfOneFile } = await import('../lib/nativePackFixture.ts')
 const transcribe = await import('../../src/integrations/voice/transcribe.js')
 const session = await import('../../src/integrations/voice/voiceSession.js')
 const pending = await import('../../src/screen/composer/input-core/pending-input.js')
 const { call } = await import('../../src/commands/voice/voice.js')
 const model = models.whisperDefaultModel()
 const modelPath = join(ROOT, 'vendor/whisper-models', model.file)
-const addonState = pack.loadWhisperAddon().state
+const addonState = loader.loadNativePack('whisper').state
 if (!existsSync(modelPath) || addonState !== 'ok') {
   console.log(`  [SKIP] prove-voice-on-off drives the real on-device pack with the vendored model: ${existsSync(modelPath) ? `the pack does not load here (${addonState})` : `${modelPath} is absent`} — a host without the Whisper pack (the hosted gate builds none) cannot read this proof; the Mac pool and the release road do`)
   process.exit(0)
@@ -131,23 +132,18 @@ try {
   assert.match(absent.stdout, /install the complete archive for this platform/)
   assert.equal(persisted(), false)
   assert.equal(requests.length, callsBeforeAbsent)
-  const fake = join(scratch, 'cannot-load')
-  mkdirSync(fake, { recursive: true })
-  const resolution = pack.resolveWhisperPackDir()
-  assert.equal(resolution.state, 'ok')
-  if (resolution.state !== 'ok') throw new Error(resolution.note)
-  copyFileSync(join(resolution.dir, pack.WHISPER_PACK_MANIFEST_FILE), join(fake, pack.WHISPER_PACK_MANIFEST_FILE))
-  writeFileSync(join(fake, resolution.manifest.addon), 'not a native library')
-  process.env.MERCURY_WHISPER_PACK_DIR = fake
-  pack.resetWhisperAddonForTest()
+  const junk = join(scratch, 'not-a-native-library')
+  writeFileSync(junk, 'not a native library')
+  process.env[loader.NATIVE_PACK_DIR_FLAG] = nativePackOfOneFile(junk, ['whisper'], join(scratch, 'cannot-load'))
+  loader.resetNativeForTest()
   assert.match(await command('on'), /failed to load|could not load/)
   assert.equal(session.voiceInputEnabled(), false)
   const unavailable = session.describeVoiceReadiness()
   words.push(unavailable.line, unavailable.detail)
   assert.equal(unavailable.ready, false)
   assert.equal(requests.length, callsBeforeAbsent)
-  delete process.env.MERCURY_WHISPER_PACK_DIR
-  pack.resetWhisperAddonForTest()
+  delete process.env[loader.NATIVE_PACK_DIR_FLAG]
+  loader.resetNativeForTest()
   transcribe.unloadLocalModels()
   rmSync(models.whisperModelsDir(), { recursive: true, force: true })
   let releaseDownload!: () => void
@@ -165,7 +161,7 @@ try {
   assert.doesNotMatch(words.join('\n'), /API key|\/logins|openai|gemini/i, 'voice words have no cloud door')
   console.log('prove-voice-on-off: green — first on, verified fixture download, real decode, restart persistence, off, absent pack, load failure, download failures, no cloud words')
 } catch (error) {
-  console.error('prove-voice-on-off failed; the assertion above names the step. The /voice on, off and capture answers come from call in src/commands/voice/voice.ts, the on and off state and phases from src/integrations/voice/voiceSession.ts, the model download from src/integrations/voice/transcribe.ts and src/integrations/voice/whisperModels.ts, and the pack load from src/integrations/voice/whisperPack.ts')
+  console.error('prove-voice-on-off failed; the assertion above names the step. The /voice on, off and capture answers come from call in src/commands/voice/voice.ts, the on and off state and phases from src/integrations/voice/voiceSession.ts, the model download from src/integrations/voice/transcribe.ts and src/integrations/voice/whisperModels.ts, and the pack load from src/platform/native/loader.ts')
   throw error
 } finally {
   globalThis.fetch = originalFetch
