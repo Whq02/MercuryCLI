@@ -12,6 +12,8 @@ export const NATIVE_BINDINGS_FILE = 'src/platform/native/bindings.d.ts'
 export const NATIVE_EXPORTS_FILE = 'src/platform/native/exports.ts'
 export const NATIVE_BINDINGS_SYSTEM: NativeSystem = 'darwin'
 export const NATIVE_BINDINGS_COMMAND = 'bun run scripts/vendor/build-native.ts --write-bindings'
+export const NATIVE_PACK_BINDINGS = 'bindings.d.ts'
+export const NATIVE_PACK_EXPORTS = 'exports.json'
 
 export function isNativeSystem(value: string): value is NativeSystem {
   return (NATIVE_SYSTEMS as readonly string[]).includes(value)
@@ -25,7 +27,7 @@ function withoutComments(dts: string): string {
     .join('\n')
 }
 
-export async function renderNativeBindings(typedefDirs: string[]): Promise<string> {
+function typedefLines(typedefDirs: readonly string[]): string[] {
   const lines: string[] = []
   for (const dir of typedefDirs) {
     for (const name of readdirSync(dir).sort()) {
@@ -34,9 +36,13 @@ export async function renderNativeBindings(typedefDirs: string[]): Promise<strin
       }
     }
   }
+  return lines
+}
+
+export async function renderNativeBindings(typedefDirs: readonly string[]): Promise<string> {
   const merged = mkdtempSync(join(tmpdir(), 'mercury-native-typedef-'))
   try {
-    writeFileSync(join(merged, 'mercury_native'), `${lines.join('\n')}\n`)
+    writeFileSync(join(merged, 'mercury_native'), `${typedefLines(typedefDirs).join('\n')}\n`)
     const { dts } = await generateTypeDef({ typeDefDir: merged, cwd: merged, noDtsHeader: true, constEnum: false })
     return `${withoutComments(dts).trimEnd()}\n`
   } finally {
@@ -44,12 +50,17 @@ export async function renderNativeBindings(typedefDirs: string[]): Promise<strin
   }
 }
 
-export function nativeExportNames(namespace: unknown): string[] {
-  if (typeof namespace !== 'object' || namespace === null) return []
-  return Object.entries(namespace)
-    .filter(([, value]) => typeof value === 'function')
-    .map(([name]) => name)
-    .sort()
+export function nativeExportsOfTypedefs(typedefDirs: readonly string[], packs: readonly NativePack[]): Partial<NativeExportNames> {
+  const out: Partial<NativeExportNames> = {}
+  for (const pack of packs) out[pack] = []
+  for (const line of typedefLines(typedefDirs)) {
+    const row = JSON.parse(line) as { kind?: string; name?: string; js_mod?: string }
+    if (row.kind !== 'fn' || typeof row.name !== 'string' || typeof row.js_mod !== 'string') continue
+    const names = (out as Record<string, string[] | undefined>)[row.js_mod]
+    if (names !== undefined && !names.includes(row.name)) names.push(row.name)
+  }
+  for (const names of Object.values(out)) names.sort()
+  return out
 }
 
 export function renderNativeExports(table: Record<NativeSystem, NativeExportNames>): string {

@@ -7,7 +7,8 @@ import { passedOver } from '../errors/passedOver.js'
 export const NATIVE_PACKS = ['tty', 'embed', 'desktop', 'voice', 'whisper'] as const
 export type NativePack = (typeof NATIVE_PACKS)[number]
 
-export const NATIVE_PACK_PATH = 'vendor/native'
+const NATIVE_PACK_SEGMENTS = ['vendor', 'native'] as const
+export const NATIVE_PACK_PATH = NATIVE_PACK_SEGMENTS.join('/')
 export const NATIVE_PACK_NAME = 'mercury-native'
 export const NATIVE_MANIFEST_FILE = '.vendor-manifest.json'
 export const NATIVE_WORKSPACE_PATH = 'native'
@@ -18,7 +19,7 @@ export function nativePlatform(platform: string = process.platform, arch: string
 }
 
 export function nativePackDirFor(root: string, platform: string = nativePlatform()): string {
-  return path.join(root, ...NATIVE_PACK_PATH.split('/'), platform)
+  return path.join(root, ...NATIVE_PACK_SEGMENTS, platform)
 }
 
 export function nativeCargoTriple(packPlatform: string): string | null {
@@ -171,12 +172,12 @@ export function sha256OfFile(file: string): string {
   return createHash('sha256').update(readFileSync(file)).digest('hex')
 }
 
-export function walkDigests(dir: string, base: string, skip: (rel: string) => boolean): string[] {
+function walkDigests(dir: string, base: string, skip: (rel: string, full: string) => boolean): string[] {
   const out: string[] = []
   for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
     const full = path.join(dir, entry.name)
     const rel = path.relative(base, full).split(path.sep).join('/')
-    if (skip(rel)) continue
+    if (skip(rel, full)) continue
     if (entry.isDirectory()) out.push(...walkDigests(full, base, skip))
     else if (entry.isFile()) out.push(`${rel} ${sha256OfFile(full)}`)
   }
@@ -188,9 +189,9 @@ function holdsNoLibrary(dir: string): boolean {
 }
 
 export function nativeSourceTreeDigest(workspaceDir: string): string {
-  const lines = walkDigests(workspaceDir, workspaceDir, rel => {
-    const name = rel.split('/').pop()
-    return name === 'target' || name === '.gitignore' || holdsNoLibrary(path.join(workspaceDir, ...rel.split('/')))
+  const lines = walkDigests(workspaceDir, workspaceDir, (rel, full) => {
+    const name = path.posix.basename(rel)
+    return name === 'target' || name === '.gitignore' || holdsNoLibrary(full)
   })
   return createHash('sha256').update(lines.join('\n')).digest('hex')
 }

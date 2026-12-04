@@ -151,7 +151,7 @@ export function probeCpuFloor(opts: CpuFloorQuestion = {}): CpuFloorProbe {
   let probe: CpuFloorProbe
   if (arch !== 'x64') probe = { state: 'met', via: 'architecture' }
   else {
-    const flags = platform === 'win32' ? null : reportedCpuFlags(platform)
+    const flags = reportedCpuFlags(platform)
     if (flags !== null) {
       const missing = CPU_FLOOR_X64.filter(f => !flags.has(f))
       probe = missing.length === 0 ? { state: 'met', via: 'flags' } : { state: 'unmet', via: 'flags', missing: [...missing] }

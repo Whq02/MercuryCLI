@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use napi::bindgen_prelude::*;
 use napi::{Env, Task};
-use napi_derive::napi;
+use mercury_boundary::{Guarded, export};
 
 #[cfg(target_os = "macos")]
 #[link(name = "Accelerate", kind = "framework")]
@@ -1037,7 +1037,7 @@ fn get_model(handle: u32) -> Result<Arc<EmbedModel>> {
         .ok_or_else(|| Error::from_reason(format!("no loaded embedding model with handle {handle}")))
 }
 
-#[napi(object)]
+#[export(object)]
 pub struct CpuFloorAnswer {
     pub arch: String,
     pub floor: String,
@@ -1045,7 +1045,7 @@ pub struct CpuFloorAnswer {
     pub missing: Vec<String>,
 }
 
-#[napi(object)]
+#[export(object)]
 pub struct EmbedModelInfo {
     pub name: String,
     pub architecture: String,
@@ -1054,17 +1054,17 @@ pub struct EmbedModelInfo {
     pub pooling: String,
 }
 
-#[napi]
+#[export]
 pub fn pack_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
-#[napi]
+#[export]
 pub fn engine_version() -> String {
     "1.0.0".to_string()
 }
 
-#[napi]
+#[export]
 pub fn system_info() -> String {
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     {
@@ -1086,7 +1086,7 @@ pub fn system_info() -> String {
     "CPU : scalar = 1".to_string()
 }
 
-#[napi]
+#[export]
 pub fn cpu_floor() -> CpuFloorAnswer {
     #[cfg(target_arch = "x86_64")]
     {
@@ -1125,7 +1125,7 @@ pub fn cpu_floor() -> CpuFloorAnswer {
     }
 }
 
-#[napi]
+#[export]
 pub fn load_model(path: String) -> Result<u32> {
     let model = Arc::new(EmbedModel::from_gguf(&path)?);
     let handle = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
@@ -1137,7 +1137,7 @@ pub fn load_model(path: String) -> Result<u32> {
     Ok(handle)
 }
 
-#[napi]
+#[export]
 pub fn model_info(handle: u32) -> Result<EmbedModelInfo> {
     let m = get_model(handle)?;
     Ok(EmbedModelInfo {
@@ -1153,13 +1153,13 @@ pub fn model_info(handle: u32) -> Result<EmbedModelInfo> {
     })
 }
 
-#[napi]
+#[export]
 pub fn embed(handle: u32, text: String, is_query: Option<bool>) -> Result<Vec<f64>> {
     let m = get_model(handle)?;
     Ok(m.forward(&text, is_query.unwrap_or(false)))
 }
 
-#[napi]
+#[export]
 pub fn embed_batch(
     handle: u32,
     texts: Vec<String>,
@@ -1193,21 +1193,21 @@ impl Task for EmbedJob {
     }
 }
 
-#[napi(ts_return_type = "Promise<number[][]>")]
+#[export(ts_return_type = "Promise<number[][]>")]
 pub fn embed_batch_async(
     handle: u32,
     texts: Vec<String>,
     is_query: Option<bool>,
-) -> Result<AsyncTask<EmbedJob>> {
+) -> Result<AsyncTask<Guarded<EmbedJob>>> {
     let model = get_model(handle)?;
-    Ok(AsyncTask::new(EmbedJob {
+    Ok(AsyncTask::new(Guarded(EmbedJob {
         model,
         texts,
         is_query: is_query.unwrap_or(false),
-    }))
+    })))
 }
 
-#[napi]
+#[export]
 pub fn unload_model(handle: u32) -> Result<()> {
     let mut map = match models().lock() {
         Ok(guard) => guard,

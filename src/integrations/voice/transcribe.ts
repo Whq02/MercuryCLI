@@ -1,8 +1,12 @@
-import { statSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { isVoiceWavShape, pcmDurationMs, readWav } from './wav.js'
-import { voiceCheckoutRoot } from '../voice-pack/voicePack.js'
-import { cpuFloorRefusal, cpuFloorRoadWords, loadWhisperAddon, probeCpuFloor, resolveWhisperPackDir, whisperPackAbsentNote, type WhisperAddon, type WhisperSegment } from './whisperPack.js'
+import type { whisper } from '../../platform/native/bindings.js'
+import { cpuFloorRefusal, cpuFloorRoadWords } from '../../platform/native/cpuFloor.js'
+import { loadNativePack, NATIVE_PACK_DIR_FLAG, nativeCpuFloor, nativePackAbsentPrefix, resolveNativePack, type NativeAddon } from '../../platform/native/loader.js'
+import { NATIVE_BUILD_COMMAND, nativeCheckoutRoot, nativePlatform } from '../../platform/native/pack.js'
 import { checkWhisperModel, downloadWhisperModel, resolveWhisperModelPin, whisperModelsDir, type WhisperModelLanguage, type WhisperModelRow } from './whisperModels.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { withDeadline } from '../../platform/async/deadline.js'
@@ -42,27 +46,40 @@ function pickTranscriber(local: LocalTranscriberRead): TranscriberResolution {
     : { state: 'none', note: noTranscriberReceipt(local), local }
 }
 
-export function localTranscriberRead(): LocalTranscriberRead {
-  const pack = resolveWhisperPackDir()
-  if (pack.state === 'unavailable') {
-    if (pack.note.startsWith('MERCURY_WHISPER_PACK_DIR')) return { state: 'absent', reason: 'pin', note: pack.note, short: 'on-device pack pin broken' }
-    const checkout = voiceCheckoutRoot() !== null
-    return { state: 'absent', reason: 'pack', note: pack.note.startsWith('no on-device transcriber pack for') ? whisperPackAbsentNote() : pack.note, short: checkout ? 'no on-device pack (bun run setup)' : 'no on-device pack in this build' }
+export function whisperPackAbsentNote(checkoutRoot: string | null = nativeCheckoutRoot()): string {
+  let remedy = checkoutRoot !== null
+    ? `${NATIVE_BUILD_COMMAND} --pack whisper builds it (cargo and cmake)`
+    : 'install the complete Mercury archive for this platform'
+  if (checkoutRoot === null) {
+    try {
+      const manifest = JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'manifest.json'), 'utf8')) as { onDeviceTranscriber?: { remedy?: string } }
+      if (typeof manifest.onDeviceTranscriber?.remedy === 'string') remedy = manifest.onDeviceTranscriber.remedy
+    } catch (error) { passedOver(error) }
   }
-  const floor = probeCpuFloor({ addonPath: pack.addonPath })
+  return `this build carries no on-device transcriber for ${nativePlatform()} — ${remedy}`
+}
+
+export function localTranscriberRead(): LocalTranscriberRead {
+  const pack = resolveNativePack('whisper')
+  if (pack.state === 'unavailable') {
+    if (pack.note.startsWith(NATIVE_PACK_DIR_FLAG)) return { state: 'absent', reason: 'pin', note: pack.note, short: 'on-device pack pin broken' }
+    const checkout = nativeCheckoutRoot() !== null
+    return { state: 'absent', reason: 'pack', note: pack.note.startsWith(nativePackAbsentPrefix('whisper')) ? whisperPackAbsentNote() : pack.note, short: checkout ? 'no on-device pack (bun run setup)' : 'no on-device pack in this build' }
+  }
+  const floor = nativeCpuFloor('whisper')
   if (floor.state !== 'met') {
     return { state: 'absent', reason: 'cpu', note: cpuFloorRefusal(floor), short: floor.state === 'unmet' ? 'CPU below the on-device floor' : 'on-device CPU check inconclusive' }
   }
-  const load = loadWhisperAddon()
+  const load = loadNativePack('whisper')
   if (load.state === 'unavailable') return { state: 'absent', reason: 'load', note: load.note, short: 'on-device pack cannot load' }
   const model = checkWhisperModel()
   if (model.state === 'broken') return { state: 'absent', reason: 'pin', note: model.note, short: 'on-device model pin broken' }
   if (model.state === 'absent') return { state: 'absent', reason: 'model', note: model.note, short: 'on-device model: /voice on', download: model.row }
   if (model.state === 'mismatch') return { state: 'absent', reason: 'model', note: `pack present, model damaged: ${model.note}`, short: 'damaged model: /voice on' }
-  const where = pack.source === 'workspace' ? 'the checkout' : pack.source === 'override' ? 'MERCURY_WHISPER_PACK_DIR' : 'beside the bundle'
+  const where = pack.source === 'workspace' ? 'the checkout' : pack.source === 'override' ? NATIVE_PACK_DIR_FLAG : 'beside the bundle'
   return {
     state: 'ok', label: `on-device transcriber (${model.name})`, model: model.name, language: model.language,
-    pack: { version: pack.manifest.version, platform: pack.manifest.platform, engine: `${pack.manifest.engine.name} ${pack.manifest.engine.version}`, gpu: pack.manifest.gpu, where, floor: cpuFloorRoadWords(floor) },
+    pack: { version: pack.record.version, platform: pack.manifest.platform, engine: pack.record.engine ? `${pack.record.engine.name} ${pack.record.engine.version}` : 'whisper.cpp', gpu: pack.record.gpu ?? 'none', where, floor: cpuFloorRoadWords(floor) },
   }
 }
 
@@ -118,7 +135,7 @@ interface Transcript {
   family: null
   model: string
   ms: number
-  segments?: WhisperSegment[]
+  segments?: whisper.TranscriptSegment[]
 }
 
 export class TranscribeError extends Error {
@@ -138,7 +155,7 @@ export function localDecodesInFlight(): number {
   return decodesHeld
 }
 
-function modelHandle(addon: WhisperAddon, path: string, useGpu = true): number {
+function modelHandle(addon: NativeAddon<'whisper'>, path: string, useGpu = true): number {
   const file = statSync(path)
   const key = JSON.stringify([path, file.size, file.mtimeMs, file.ctimeMs, useGpu])
   const cached = loadedModels.get(key)
@@ -158,7 +175,7 @@ export function stripNonSpeechMarkers(text: string): string {
 
 export function warmLocalTranscriber(): void {
   try {
-    const load = loadWhisperAddon()
+    const load = loadNativePack('whisper')
     if (load.state !== 'ok') return
     const model = checkWhisperModel()
     if (model.state !== 'present') return
@@ -175,7 +192,7 @@ export async function transcribeWav(wav: Buffer, opts: TranscribeOptions): Promi
   if (!isVoiceWavShape(read.header)) {
     throw new TranscribeError('local', `the take is ${read.header.sampleRate} Hz · ${read.header.channels} ch · ${read.header.bitsPerSample}-bit; the on-device transcriber decodes 16000 Hz · 1 ch · 16-bit`)
   }
-  const load = loadWhisperAddon()
+  const load = loadNativePack('whisper')
   if (load.state === 'unavailable') throw new TranscribeError('local', load.note)
   const model = checkWhisperModel()
   if (model.state !== 'present') throw new TranscribeError('local', model.note)
@@ -225,7 +242,7 @@ export async function transcribeWav(wav: Buffer, opts: TranscribeOptions): Promi
 export function unloadLocalModels(): void {
   if (loadedModels.size === 0) return
   try {
-    const load = loadWhisperAddon()
+    const load = loadNativePack('whisper')
     if (load.state === 'ok') {
       for (const handle of loadedModels.values()) {
         try { load.addon.unloadModel(handle) } catch (error) { passedOver(error) }

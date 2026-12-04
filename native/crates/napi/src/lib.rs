@@ -1,12 +1,27 @@
 use mercury_boundary::export;
 
+#[cfg(feature = "desktop")]
+extern crate mercury_desktop;
+#[cfg(feature = "embed")]
+extern crate mercury_embed;
+#[cfg(feature = "voice")]
+extern crate mercury_voice;
+#[cfg(feature = "whisper")]
+extern crate mercury_whisper;
+
 #[cfg(feature = "probe")]
 mod probe;
 mod stamp;
 #[cfg(feature = "tty")]
 mod tty;
 
-const PACKS: [(&str, bool); 1] = [("tty", cfg!(feature = "tty"))];
+const PACKS: [(&str, bool); 5] = [
+    ("tty", cfg!(feature = "tty")),
+    ("embed", cfg!(feature = "embed")),
+    ("desktop", cfg!(feature = "desktop")),
+    ("voice", cfg!(feature = "voice")),
+    ("whisper", cfg!(feature = "whisper")),
+];
 
 #[export]
 pub fn version() -> String {

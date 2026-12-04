@@ -7,7 +7,9 @@ import { flagEnabled, flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { pollUntil } from '../../platform/async/deadline.js'
 import { sleep } from '../../platform/async/sleep.js'
-import { voiceCheckoutRoot } from '../voice-pack/voicePack.js'
+import type { desktop } from '../../platform/native/bindings.js'
+import { loadNativePack, NATIVE_PACK_DIR_FLAG, nativeChildOpen, nativePackAbsentPrefix, resetNativeForTest, resolveNativePack, type NativeAddon } from '../../platform/native/loader.js'
+import { NATIVE_BUILD_COMMAND, nativeCheckoutRoot } from '../../platform/native/pack.js'
 import { desktopGrantWordsForPlatform } from '../../platform/host-os/words.js'
 import { computerAccessWords } from './computerAccess.js'
 import { bundleWebEngine } from './webEngine.js'
@@ -43,22 +45,6 @@ import {
   type DesktopValueReceipt,
   type DesktopClickablePoint,
 } from './driver.js'
-import {
-  DESKTOP_BUILD_COMMAND,
-  DESKTOP_PACK_ABSENT_PREFIX,
-  desktopPackAbsentNote,
-  loadDesktopAddon,
-  resetDesktopAddonForTest,
-  resolveDesktopPackDir,
-  type DesktopAddon,
-  type DesktopAddonApplication,
-  type DesktopAddonCapture,
-  type DesktopAddonPermissions,
-  type DesktopAddonScroll,
-  type DesktopAddonTree,
-  type DesktopAddonValue,
-  type DesktopAddonClickablePoint,
-} from './pack.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
@@ -85,13 +71,21 @@ const TERMINAL_IDENTITIES: Record<string, string> = {
   vscode: 'com.microsoft.VSCode',
 }
 const DESKTOP_TYPE_GAP_CAP_MS = 1_000
+export const DESKTOP_BUILD_COMMAND = `${NATIVE_BUILD_COMMAND} --pack desktop`
+const OPEN_DESKTOP = nativeChildOpen('desktop')
+
+export function desktopPackAbsentNote(checkoutRoot: string | null = nativeCheckoutRoot()): string {
+  return checkoutRoot !== null
+    ? `absent on this checkout — bun run setup builds it with cargo (${DESKTOP_BUILD_COMMAND} alone rebuilds it), then bun run build.ts`
+    : 'absent — this build shipped without it; a release archive carries the driver when its packaging host could build it, so mercury update to a release that does, or build from source'
+}
 const ABORTED_PREFIX = 'aborted'
 const TREE_SUBPROCESS_TIMEOUT_MS = 12_000
 const TREE_SUBPROCESS_BUFFER = 16 * 1024 * 1024
 const CAPTURE_CHILD_TIMEOUT_MS = 2_500
 const CAPTURE_CHILD_RETRY_WAIT_MS: readonly [number, number] = [200, 800]
 const CAPTURE_CHILD_BUFFER = 64 * 1024 * 1024
-const CAPTURE_CHILD_SCRIPT = 'const a=require(process.argv[1]);const q=JSON.parse(require("node:fs").readFileSync(0,"utf8"));new Promise(r=>r(q.region?a.captureRegion(q.display,q.region):a.capture(q.display))).then(c=>{const png=Buffer.from(c.png.buffer,c.png.byteOffset,c.png.byteLength);process.stdout.write(Buffer.concat([Buffer.from(JSON.stringify({width:c.width,height:c.height,scale:c.scale,display:c.display,displayId:c.displayId,originX:c.originX,originY:c.originY,png:png.length})+"\\n"),png]),()=>process.exit(0))},e=>{process.stdout.write(JSON.stringify({error:e instanceof Error?e.message:String(e)})+"\\n",()=>process.exit(1))})'
+const CAPTURE_CHILD_SCRIPT = `const a=${OPEN_DESKTOP};` + 'const q=JSON.parse(require("node:fs").readFileSync(0,"utf8"));new Promise(r=>r(q.region?a.captureRegion(q.display,q.region):a.capture(q.display))).then(c=>{const png=Buffer.from(c.png.buffer,c.png.byteOffset,c.png.byteLength);process.stdout.write(Buffer.concat([Buffer.from(JSON.stringify({width:c.width,height:c.height,scale:c.scale,display:c.display,displayId:c.displayId,originX:c.originX,originY:c.originY,png:png.length})+"\\n"),png]),()=>process.exit(0))},e=>{process.stdout.write(JSON.stringify({error:e instanceof Error?e.message:String(e)})+"\\n",()=>process.exit(1))})'
 type DesktopQuery = 'readElement' | 'readClipboard' | 'findApplication' | 'activateApplication' | 'scrollToVisible' | 'setValue' | 'clickablePoint'
 const QUERY_PLATFORMS: Record<DesktopQuery, readonly string[]> = {
   readElement: ['darwin'],
@@ -130,7 +124,7 @@ function classifyThrown(error: unknown): DesktopError {
 
 const granted = (grant: DesktopGrant): boolean => grant === 'granted' || grant === 'not-required'
 
-function decodePermissions(raw: DesktopAddonPermissions): DesktopAnswer<DesktopPermissions> {
+function decodePermissions(raw: desktop.PermissionsAnswer): DesktopAnswer<DesktopPermissions> {
   if (!isOneOf(SESSION_KINDS, raw.session)) return fail(contractDefect('session', raw.session))
   if (!isOneOf(GRANTS, raw.screenCapture)) return fail(contractDefect('screenCapture', raw.screenCapture))
   if (!isOneOf(GRANTS, raw.input)) return fail(contractDefect('input', raw.input))
@@ -167,7 +161,7 @@ function inputRefusal(permissions: DesktopPermissions): DesktopError | null {
 const finitePoint = (point: DesktopPoint): boolean => Number.isFinite(point.x) && Number.isFinite(point.y)
 const pointRefusal = (point: DesktopPoint): DesktopError => ({ kind: 'input', note: `a point needs finite coordinates (got ${String(point.x)}, ${String(point.y)})` })
 
-function application(raw: DesktopAddonApplication, identity: string): DesktopApplication {
+function application(raw: desktop.ApplicationAnswer, identity: string): DesktopApplication {
   const b = raw.bounds
   const bounds: DesktopBounds | null =
     b && [b.x, b.y, b.width, b.height].every(n => Number.isFinite(n)) ? { x: b.x, y: b.y, width: b.width, height: b.height } : null
@@ -228,9 +222,9 @@ function readerExitWords(error: { killed?: boolean; code?: string | number | nul
   return 'the native reader exited without an answer'
 }
 
-type CaptureChildOutcome = { kind: 'captured'; raw: DesktopAddonCapture } | { kind: 'deadline' } | { kind: 'failed'; note: string }
+type CaptureChildOutcome = { kind: 'captured'; raw: desktop.CaptureAnswer } | { kind: 'deadline' } | { kind: 'failed'; note: string }
 
-function captureChildAnswer(stdout: Buffer): { raw: DesktopAddonCapture } | { error: string } | null {
+function captureChildAnswer(stdout: Buffer): { raw: desktop.CaptureAnswer } | { error: string } | null {
   const newline = stdout.indexOf(0x0a)
   if (newline < 0) return null
   let head: unknown
@@ -241,7 +235,7 @@ function captureChildAnswer(stdout: Buffer): { raw: DesktopAddonCapture } | { er
     return null
   }
   if (head === null || typeof head !== 'object') return null
-  const record = head as Omit<DesktopAddonCapture, 'png' | 'capturedAt'> & { error?: unknown; png?: unknown }
+  const record = head as Omit<desktop.CaptureAnswer, 'png' | 'capturedAt'> & { error?: unknown; png?: unknown }
   if (typeof record.error === 'string') return { error: record.error }
   if (typeof record.png !== 'number' || stdout.length - newline - 1 !== record.png) return null
   const png = stdout.subarray(newline + 1)
@@ -322,7 +316,7 @@ class NativeDesktopDriver implements DesktopDriver {
   readonly captureRegion?: DesktopDriver['captureRegion']
 
   constructor(
-    readonly addon: DesktopAddon,
+    readonly addon: NativeAddon<'desktop'>,
     private readonly facts: DesktopDriverFacts,
     readonly addonPath: string,
   ) {
@@ -404,7 +398,7 @@ class NativeDesktopDriver implements DesktopDriver {
     return nativeCaptureInChild.call(this, display, region, signal)
   }
 
-  captureThroughChild(display: number, region: DesktopBounds | undefined, signal: AbortSignal): Promise<DesktopAnswer<DesktopAddonCapture>> {
+  captureThroughChild(display: number, region: DesktopBounds | undefined, signal: AbortSignal): Promise<DesktopAnswer<desktop.CaptureAnswer>> {
     return nativeCaptureThroughChild.call(this, display, region, signal)
   }
 
@@ -433,7 +427,7 @@ class NativeDesktopDriver implements DesktopDriver {
 
   async scrollToVisible(app: DesktopApplication, element: DesktopTreeElement, signal: AbortSignal): Promise<DesktopAnswer<DesktopScrollReceipt>> {
     if (!app.pid || !Number.isInteger(app.pid)) return fail({ kind: 'input', note: `${app.name} has no process id` })
-    const answer = await this.queryDesktop<DesktopAddonScroll | null>('scrollToVisible', [app.pid, bridgedElement(element), true], signal, true)
+    const answer = await this.queryDesktop<desktop.ScrollAnswer | null>('scrollToVisible', [app.pid, bridgedElement(element), true], signal, true)
     if (!answer.ok) return answer
     const raw = answer.value
     if (!raw || typeof raw.scrolled !== 'boolean') return fail(contractDefect('scroll', JSON.stringify(raw)))
@@ -443,7 +437,7 @@ class NativeDesktopDriver implements DesktopDriver {
   async setValue(app: DesktopApplication, element: DesktopTreeElement, text: string, signal: AbortSignal): Promise<DesktopAnswer<DesktopValueReceipt>> {
     if (!app.pid || !Number.isInteger(app.pid)) return fail({ kind: 'input', note: `${app.name} has no process id` })
     if (typeof text !== 'string') return fail({ kind: 'input', note: 'the value to set must be a string' })
-    const answer = await this.queryDesktop<DesktopAddonValue | null>('setValue', [app.pid, bridgedElement(element), text], signal, true)
+    const answer = await this.queryDesktop<desktop.ValueAnswer | null>('setValue', [app.pid, bridgedElement(element), text], signal, true)
     if (!answer.ok) return answer
     const raw = answer.value
     if (!raw || typeof raw.set !== 'boolean') return fail(contractDefect('value', JSON.stringify(raw)))
@@ -452,7 +446,7 @@ class NativeDesktopDriver implements DesktopDriver {
 
   async clickablePoint(app: DesktopApplication, element: DesktopTreeElement, signal: AbortSignal): Promise<DesktopAnswer<DesktopClickablePoint>> {
     if (!app.pid || !Number.isInteger(app.pid)) return fail({ kind: 'input', note: `${app.name} has no process id` })
-    const answer = await this.queryDesktop<DesktopAddonClickablePoint | null>('clickablePoint', [app.pid, bridgedElement(element)], signal, false)
+    const answer = await this.queryDesktop<desktop.ClickablePointAnswer | null>('clickablePoint', [app.pid, bridgedElement(element)], signal, false)
     if (!answer.ok) return answer
     const raw = answer.value
     if (!raw || typeof raw !== 'object') return fail(contractDefect('clickablePoint', JSON.stringify(raw)))
@@ -466,7 +460,7 @@ class NativeDesktopDriver implements DesktopDriver {
   }
 
   async findApplication(name: string): Promise<DesktopAnswer<DesktopApplication>> {
-    const answer = await this.queryDesktop<DesktopAddonApplication>('findApplication', [name], new AbortController().signal)
+    const answer = await this.queryDesktop<desktop.ApplicationAnswer>('findApplication', [name], new AbortController().signal)
     if (!answer.ok) return answer
     const raw = answer.value
     if (!raw || typeof raw.identity !== 'string' || !raw.identity) return fail({ kind: 'input', note: raw?.reason ?? `no running application named ${name}` })
@@ -622,11 +616,11 @@ async function nativeAccessibilityTree(this: NativeDesktopDriver, app: DesktopAp
   const asked = this.webRequests.get(requestKey)
   const requestWeb = !limits.observation && app.webEngine === true && (asked === undefined || (!asked.page && asked.asks < WEB_ASKS && Date.now() - asked.at >= WEB_PENDING_MS))
   const scope = limits.scope ?? 'app'
-  let raw: DesktopAddonTree
+  let raw: desktop.TreeAnswer
   try {
     raw = process.platform === 'darwin'
-      ? await new Promise<DesktopAddonTree>((resolve, reject) => {
-          const args = ['-e', 'const a=require(process.argv[1]); process.stdout.write(JSON.stringify(a.accessibilityTree(Number(process.argv[2]),Number(process.argv[3]),Number(process.argv[4]),process.argv[5],process.argv[6]==="true",process.argv[7]==="true")))', this.addonPath, String(app.pid), String(limits.depth), String(limits.count), scope, String(requestWeb), String(limits.observation === true)]
+      ? await new Promise<desktop.TreeAnswer>((resolve, reject) => {
+          const args = ['-e', `const a=${OPEN_DESKTOP};` + ' process.stdout.write(JSON.stringify(a.accessibilityTree(Number(process.argv[2]),Number(process.argv[3]),Number(process.argv[4]),process.argv[5],process.argv[6]==="true",process.argv[7]==="true")))', this.addonPath, String(app.pid), String(limits.depth), String(limits.count), scope, String(requestWeb), String(limits.observation === true)]
           const child = execFile(process.execPath, args, { timeout: TREE_SUBPROCESS_TIMEOUT_MS, killSignal: 'SIGKILL', windowsHide: true, env: subprocessEnv(), maxBuffer: TREE_SUBPROCESS_BUFFER, encoding: 'utf8' }, (error, stdout) => {
             signal.removeEventListener('abort', onAbort)
             if (signal.aborted) return reject(new Error(ABORTED_PREFIX))
@@ -634,7 +628,7 @@ async function nativeAccessibilityTree(this: NativeDesktopDriver, app: DesktopAp
             try {
               const answer: unknown = JSON.parse(stdout)
               if (answer === null || typeof answer !== 'object') return reject(new Error('macOS returned no accessibility record'))
-              resolve(answer as DesktopAddonTree)
+              resolve(answer as desktop.TreeAnswer)
             } catch {
               reject(new Error('the accessibility tree query returned an unreadable record'))
             }
@@ -714,12 +708,12 @@ async function nativeOwnTerminalApplication(this: NativeDesktopDriver, front?: D
   if (process.platform !== 'darwin' || front?.identity !== terminal.identity || !terminal.tty || !['com.apple.Terminal', 'com.googlecode.iterm2'].includes(terminal.identity)) return { ok: true, value: terminal }
   const configured = Number(flagEnv('MERCURY_DESKTOP_OWNER_TIMEOUT_MS') ?? 1000)
   const timeout = Number.isInteger(configured) && configured > 0 && configured <= 5000 ? configured : 1000
-  const args = ['-e', 'const a=require(process.argv[1]); process.stdout.write(JSON.stringify(a.ownTerminalApplication(process.argv[2],process.argv[3],Number(process.argv[4]))))', this.addonPath, terminal.identity, terminal.tty, front.windowId ?? '0']
-  const raw = await new Promise<DesktopAddonApplication | null>(resolve => {
+  const args = ['-e', `const a=${OPEN_DESKTOP};` + ' process.stdout.write(JSON.stringify(a.ownTerminalApplication(process.argv[2],process.argv[3],Number(process.argv[4]))))', this.addonPath, terminal.identity, terminal.tty, front.windowId ?? '0']
+  const raw = await new Promise<desktop.ApplicationAnswer | null>(resolve => {
     execFile(process.execPath, args, { timeout, killSignal: 'SIGKILL', windowsHide: true, env: subprocessEnv(), maxBuffer: 64 * 1024, encoding: 'utf8' }, (error, stdout) => {
       if (error) return resolve(null)
       try {
-        resolve(JSON.parse(stdout) as DesktopAddonApplication)
+        resolve(JSON.parse(stdout) as desktop.ApplicationAnswer)
       } catch {
         resolve(null)
       }
@@ -739,7 +733,7 @@ async function nativeCapture(this: NativeDesktopDriver, display: number, signal:
   if (!permissions.ok) return fail(permissions.error)
   const refusal = captureRefusal(permissions.value)
   if (refusal !== null) return this.refuseAndRequestGrants(refusal)
-  let raw: DesktopAddonCapture
+  let raw: desktop.CaptureAnswer
   if (process.platform === 'darwin') {
     const captured = await this.captureThroughChild(display, region, signal)
     if (!captured.ok) return captured
@@ -755,7 +749,8 @@ async function nativeCapture(this: NativeDesktopDriver, display: number, signal:
   if (!pngSigned(raw.png)) return fail({ kind: 'defect', note: `the desktop addon answered a capture that is not a PNG — rebuild it: ${DESKTOP_BUILD_COMMAND}` })
   const numbers = [raw.width, raw.height, raw.scale, raw.display, raw.originX, raw.originY]
   if (!numbers.every(n => typeof n === 'number' && Number.isFinite(n)) || typeof raw.displayId !== 'string') return fail(contractDefect('capture', 'a record with a non-finite field'))
-  const png = Buffer.isBuffer(raw.png) ? raw.png : Buffer.from(raw.png.buffer, raw.png.byteOffset, raw.png.byteLength)
+  const bytes: Uint8Array = raw.png
+  const png = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   return {
     ok: true,
     value: {
@@ -784,7 +779,7 @@ async function nativeQueryDesktop<T>(this: NativeDesktopDriver, method: DesktopQ
   if (refusal) return this.refuseAndRequestGrants(refusal)
   try {
     const value = await new Promise<T>((resolve, reject) => {
-      const script = 'const a=require(process.argv[1]); new Promise(r=>r(a[process.argv[2]](...JSON.parse(require("node:fs").readFileSync(0,"utf8"))))).then(v=>process.stdout.write(JSON.stringify({value:v??null})),e=>{process.stdout.write(JSON.stringify({error:e instanceof Error?e.message:String(e)}));process.exitCode=1})'
+      const script = `const a=${OPEN_DESKTOP};` + ' new Promise(r=>r(a[process.argv[2]](...JSON.parse(require("node:fs").readFileSync(0,"utf8"))))).then(v=>process.stdout.write(JSON.stringify({value:v??null})),e=>{process.stdout.write(JSON.stringify({error:e instanceof Error?e.message:String(e)}));process.exitCode=1})'
       const child = execFile(process.execPath, ['-e', script, this.addonPath, method], { timeout: TREE_SUBPROCESS_TIMEOUT_MS, killSignal: 'SIGKILL', windowsHide: true, env: subprocessEnv(), maxBuffer: TREE_SUBPROCESS_BUFFER, encoding: 'utf8' }, (error, stdout) => {
         signal.removeEventListener('abort', onAbort)
         if (signal.aborted) return reject(new Error(ABORTED_PREFIX))
@@ -809,14 +804,14 @@ async function nativeFrontmostApplication(this: NativeDesktopDriver): Promise<De
   if (closed !== null) return closed
   try {
     const raw = process.platform === 'darwin'
-      ? await new Promise<DesktopAddonApplication>((resolve, reject) => {
-          const args = ['-e', 'const a=require(process.argv[1]); process.stdout.write(JSON.stringify(a.frontmostApplication()))', this.addonPath]
+      ? await new Promise<desktop.ApplicationAnswer>((resolve, reject) => {
+          const args = ['-e', `const a=${OPEN_DESKTOP};` + ' process.stdout.write(JSON.stringify(a.frontmostApplication()))', this.addonPath]
           execFile(process.execPath, args, { timeout: 5000, killSignal: 'SIGKILL', windowsHide: true, env: subprocessEnv(), maxBuffer: 64 * 1024, encoding: 'utf8' }, (error, stdout) => {
             if (error) return reject(new Error('the frontmost application could not be read from macOS — no cached application was used'))
             try {
               const answer: unknown = JSON.parse(stdout)
               if (answer === null || typeof answer !== 'object') return reject(new Error('macOS returned no application record'))
-              resolve(answer as DesktopAddonApplication)
+              resolve(answer as desktop.ApplicationAnswer)
             } catch {
               reject(new Error('the frontmost application query returned an unreadable record'))
             }
@@ -842,7 +837,7 @@ async function nativeFocusedText(this: NativeDesktopDriver, app: DesktopApplicat
   if (refusal) return this.refuseAndRequestGrants(refusal)
   try {
     const value = await new Promise<DesktopFocusedText | null>((resolve, reject) => {
-      const child = execFile(process.execPath, ['-e', 'process.stdout.write(JSON.stringify(require(process.argv[1]).focusedText(Number(process.argv[2]))))', this.addonPath, String(app.pid)], { timeout: TREE_SUBPROCESS_TIMEOUT_MS, killSignal: 'SIGKILL', windowsHide: true, env: subprocessEnv(), maxBuffer: TREE_SUBPROCESS_BUFFER, encoding: 'utf8' }, (error, stdout) => {
+      const child = execFile(process.execPath, ['-e', `process.stdout.write(JSON.stringify(${OPEN_DESKTOP}` + '.focusedText(Number(process.argv[2]))))', this.addonPath, String(app.pid)], { timeout: TREE_SUBPROCESS_TIMEOUT_MS, killSignal: 'SIGKILL', windowsHide: true, env: subprocessEnv(), maxBuffer: TREE_SUBPROCESS_BUFFER, encoding: 'utf8' }, (error, stdout) => {
         signal.removeEventListener('abort', onAbort)
         if (signal.aborted) return reject(new Error(ABORTED_PREFIX))
         if (error) return reject(new Error(`the focused terminal text could not be read: ${error.message}`))
@@ -898,7 +893,7 @@ function nativeCaptureInChild(this: NativeDesktopDriver, display: number, region
   })
 }
 
-async function nativeCaptureThroughChild(this: NativeDesktopDriver, display: number, region: DesktopBounds | undefined, signal: AbortSignal): Promise<DesktopAnswer<DesktopAddonCapture>> {
+async function nativeCaptureThroughChild(this: NativeDesktopDriver, display: number, region: DesktopBounds | undefined, signal: AbortSignal): Promise<DesktopAnswer<desktop.CaptureAnswer>> {
   const first = await this.captureInChild(display, region, signal)
   if (signal.aborted) return desktopAbortedAnswer()
   if (first.kind === 'captured') return { ok: true, value: first.raw }
@@ -953,18 +948,18 @@ let driverLoad: DesktopDriverLoad | null = null
 
 export function resolveNativeDesktopDriver(): DesktopDriverLoad {
   if (driverLoad !== null) return driverLoad
-  const load = loadDesktopAddon()
+  const load = loadNativePack('desktop')
   if (load.state === 'unavailable') {
-    return { state: 'unavailable', note: load.note, remedy: load.note.startsWith(DESKTOP_PACK_ABSENT_PREFIX) ? desktopPackAbsentNote() : null }
+    return { state: 'unavailable', note: load.note, remedy: load.note.startsWith(nativePackAbsentPrefix('desktop')) ? desktopPackAbsentNote() : null }
   }
-  const facts: DesktopDriverFacts = { kind: 'native', version: load.manifest.version, platform: load.manifest.platform, source: load.source }
-  driverLoad = { state: 'ok', driver: new NativeDesktopDriver(load.addon, facts, join(load.dir, load.manifest.addon)) }
+  const facts: DesktopDriverFacts = { kind: 'native', version: load.record.version, platform: load.manifest.platform, source: load.source }
+  driverLoad = { state: 'ok', driver: new NativeDesktopDriver(load.addon, facts, load.file) }
   return driverLoad
 }
 
 export function resetNativeDesktopDriverForTest(): void {
   driverLoad = null
-  resetDesktopAddonForTest()
+  resetNativeForTest()
 }
 
 function computerUseSwitchOn(): boolean {
@@ -979,7 +974,7 @@ function computerUseSwitchOn(): boolean {
 function sourceWords(source: 'override' | 'vendored' | 'workspace'): string {
   if (source === 'vendored') return 'beside the bundle'
   if (source === 'workspace') return 'the checkout'
-  return 'MERCURY_DESKTOP_PACK_DIR'
+  return NATIVE_PACK_DIR_FLAG
 }
 
 async function drivingWords(): Promise<string> {
@@ -997,11 +992,11 @@ async function drivingWords(): Promise<string> {
 
 export async function describeDesktopDriver(): Promise<DesktopHealthFacts> {
   const onWords = `computer use ${computerUseSwitchOn() ? `on · ${computerAccessWords()}` : 'off'}`
-  const buildFix = voiceCheckoutRoot() !== null ? `Build the desktop driver pack: ${DESKTOP_BUILD_COMMAND}, then rebuild.` : undefined
+  const buildFix = nativeCheckoutRoot() !== null ? `Build the desktop driver pack: ${DESKTOP_BUILD_COMMAND}, then rebuild.` : undefined
   const driving = await drivingWords()
-  const resolution = resolveDesktopPackDir()
+  const resolution = resolveNativePack('desktop')
   if (resolution.state === 'unavailable') {
-    const absent = resolution.note.startsWith(DESKTOP_PACK_ABSENT_PREFIX)
+    const absent = resolution.note.startsWith(nativePackAbsentPrefix('desktop'))
     return {
       ready: false,
       line: `pack: ${absent ? desktopPackAbsentNote() : resolution.note} · ${onWords}`,
@@ -1009,7 +1004,7 @@ export async function describeDesktopDriver(): Promise<DesktopHealthFacts> {
       ...(buildFix ? { fix: buildFix } : {}),
     }
   }
-  const packWords = `${resolution.manifest.version} ${resolution.manifest.platform} (${sourceWords(resolution.source)})`
+  const packWords = `${resolution.record.version} ${resolution.manifest.platform} (${sourceWords(resolution.source)})`
   const load = resolveNativeDesktopDriver()
   if (load.state === 'unavailable') {
     return {
