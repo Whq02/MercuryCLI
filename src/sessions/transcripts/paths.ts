@@ -69,6 +69,7 @@ export type CrewmateMetadata = {
   cwd?: string
   description?: string
   model?: string
+  modelSignOuts?: number
   effort?: string
   effortOverride?: string
   thinkingConfig?: ThinkingConfig
