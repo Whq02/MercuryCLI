@@ -13,7 +13,7 @@ import type { Database, StoreContext } from './store/context.js'
 import { settle, complete, resumeAdmitted, claimWake, wakePacket, admitWake, holdWake } from './store/wakes.js'
 import { reserveEnrollment, cancelEnrollment, enroll, assignCaptain, assignTeam } from './store/enrollment.js'
 import { post, postOwner } from './store/posting.js'
-import { read, leadPosts, leadPainted, markLeadPainted, boundary, presented } from './store/reading.js'
+import { read, leadPosts, leadPainted, markLeadPainted, boundary, presented, waiting } from './store/reading.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { renderCrewPayloads, storedCrewPayloads } from '../payloads/contracts.js'
 
@@ -304,13 +304,10 @@ export function open(path: string, sessionId: string, now: () => number = Date.n
     leadPosts(since) { return leadPosts(ctx, since) },
     leadPainted() { return leadPainted(ctx) },
     markLeadPainted(seq) { markLeadPainted(ctx, seq) },
-    leadMention() {
-      return leadPending('ASC')
-    },
-    leadMentionNewest() {
-      return leadPending('DESC')
-    },
+    leadMention() { return leadPending('ASC') },
+    leadMentionNewest() { return leadPending('DESC') },
     boundary(p, seen) { return boundary(ctx, p, seen) },
+    waiting(agent) { return closed ? 0 : waiting(ctx, agent) },
     presented(p, ids, requestId, packets = []) { presented(ctx, p, ids, requestId, packets) },
     view(before, thread, team) { return snapshot(before, thread, team) },
     subscribe(listener) {

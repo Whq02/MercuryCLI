@@ -82,6 +82,14 @@ export function boundary(ctx: StoreContext, p: BoardPrincipal, seen: ReadonlySet
   })
 }
 
+export function waiting(ctx: StoreContext, agent: string): number {
+  const { db, seats, events } = ctx
+  const own = seats().find(seat => seat.agent === agent)
+  if (own === undefined) return 0
+  const pending = db.prepare("SELECT e.record, e.payloads FROM deliveries d JOIN events e ON e.id = d.event WHERE d.recipient = ? AND d.state = 'pending' AND NOT EXISTS (SELECT 1 FROM seen_events WHERE agent = d.recipient AND event = d.event)").all(agent)
+  return events(pending).filter(event => boardNamesSeat(event, own)).length
+}
+
 export function presented(ctx: StoreContext, p: BoardPrincipal, ids: string[], requestId: string, packets: string[]): void {
   const { transaction, checkPrincipal, db, markSeen, advance, publish } = ctx
   transaction(() => {

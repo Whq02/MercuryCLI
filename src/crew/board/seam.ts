@@ -373,6 +373,10 @@ export function swarmPayloadNotice(byAgent: string, toAgents: readonly string[],
   }
 }
 
+export function swarmWaiting(agentId: string): number {
+  try { return swarmStore(false)?.waiting(agentId) ?? 0 } catch (error) { passedOver(error); return 0 }
+}
+
 export function swarmBoundary(agentId: string | undefined, seen: ReadonlySet<string>, turnEnd = false): { text: string; eventIds: string[]; lead: boolean }[] {
   if (!swarmRoad(agentId) || operatorPauseGate.holds(agentId ?? 'main')) return []
   const principal = swarmPrincipal(agentId)
