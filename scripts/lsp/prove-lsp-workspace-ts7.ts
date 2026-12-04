@@ -453,10 +453,10 @@ const tooledMain = path.join(tooled, 'src', 'main.ts')
 const door = await openToolDoor(tooled)
 try {
   const clean = await door.drive({ operation: 'diagnostics', filePath: tooledMain })
-  check('LspRead diagnostics on src/main.ts reports no error', !clean.isError && !/TS?\d{4}/.test(clean.text), clean.text)
+  check('LspRead diagnostics on src/main.ts reports none', !clean.isError && clean.data?.resultCount === 0, clean.text)
   writeFileSync(tooledMain, `${MAIN}export const wrong: number = 'seven'\n`)
   const wrong = await door.drive({ operation: 'diagnostics', filePath: tooledMain })
-  check('with an error written to the file it reports that error (2322) and none the packaged compiler would add (2339, 2550)', !wrong.isError && /2322/.test(wrong.text) && !/2339|2550/.test(wrong.text), wrong.text)
+  check('with an error written to the file it reports that one error (2322) and none the packaged compiler would add (2339, 2550)', !wrong.isError && wrong.data?.resultCount === 1 && /2322/.test(wrong.text) && !/2339|2550/.test(wrong.text), wrong.text)
   const rename = await door.driveNamed('LspRename', { filePath: path.join(tooled, 'src', 'lengths.ts'), line: 1, character: 14, newName: 'bound' })
   check('LspRename still previews from the packaged compiler: limit becomes bound in src/lengths.ts and src/main.ts', !rename.isError && rename.data?.fileCount === 2, rename.text)
 } finally {
