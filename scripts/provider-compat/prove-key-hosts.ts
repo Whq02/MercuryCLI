@@ -126,7 +126,8 @@ try {
     listed = [...host.models.map(model => ({ id: model.id, object: 'model' })), { id: 'walker/live-only', object: 'model', context_length: 4096 }, ...decoys.map(id => ({ id, object: 'model' }))]
     check(`${host.id}: off with no key`, !configuredCompatEndpoints().some((endpoint: { name: string }) => endpoint.name === host.id), `a host must not stand in the endpoint list before a key is present (${envName} is set in this environment, or a key is stored in the scratch home)`)
     const keyless: string = compatModelRefusal(`compat/${host.id}/${first.id}`) ?? ''
-    check(`${host.id}: with no key its model is refused with the host named and where the key goes`, keyless.includes(host.label) && keyless.includes(`/logins compat/${host.id}`) && keyless.includes(envName), `it said "${keyless}"; compatModelRefusal in src/models/roads/openaicompat/compatAccounts.ts names the host a model needs a key for`)
+    check(`${host.id}: with no key its model is refused with the host named and ${host.addressIsYours === true ? 'the two ways to set a gateway up' : 'where the key goes'}`, keyless.includes(host.label) && keyless.includes(`/logins compat/${host.id}`) && keyless.includes(host.addressIsYours === true ? `compatProvider.${host.id}.baseUrl` : envName), `it said "${keyless}"; compatModelRefusal in src/models/roads/openaicompat/compatAccounts.ts names the host a model needs a key for`)
+    check(`${host.id}: a string that names the host and no model is not told a key is missing`, !(compatModelRefusal(`compat/${host.id}/`) ?? '').includes(host.label))
     process.env[envName] = key
     try {
       const endpoint = configuredCompatEndpoints().find((entry: { name: string }) => entry.name === host.id)
