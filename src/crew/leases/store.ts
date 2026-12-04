@@ -1,6 +1,7 @@
 import { getSessionId, onSessionSwitch } from '../../boot/process-state/processState.js'
 import { getProcessStartTokensAsync } from '../../daemon/control/ownerWatch.js'
 import type { LeaseHolder } from '../../engine/run-owner/ownerContext.js'
+import { sleep } from '../../platform/async/sleep.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { procStartToken } from '../../platform/processes/processLiveness.js'
@@ -68,6 +69,8 @@ type Asked<T> = { requester?: LeaseHolder; sealed?: Sealed<T>; absent?: () => T 
 export const LEASE_DETAIL_LIMIT = 100
 
 const STORE_BUSY_MS = 5000
+const STORE_WRITE_WAIT_MS = 30_000
+const STORE_WRITE_STEP_MS = 24
 const owned = new Map<string, { route: StoreRoute; holder: LeaseHolder; since: number; heard: Set<string> }>()
 const ended = new Map<string, string>()
 const crewmateLifetimes = new Map<string, LaneLifetime>()
@@ -138,8 +141,31 @@ function totalChanges(db: LeaseDatabase): number {
   return Number(db.prepare('SELECT total_changes() AS changes').get()?.changes ?? 0)
 }
 
-function written<T>(db: LeaseDatabase, change: () => T, sealed?: Sealed<T>): T {
-  db.exec('BEGIN IMMEDIATE')
+function began(db: LeaseDatabase): boolean {
+  try {
+    db.exec('BEGIN IMMEDIATE')
+    return true
+  } catch (error) {
+    if (leaseStoreFaultOf(error) === 'busy') return false
+    throw error
+  }
+}
+
+async function writable(db: LeaseDatabase, file: string): Promise<void> {
+  const until = Date.now() + STORE_WRITE_WAIT_MS
+  db.exec('PRAGMA busy_timeout = 0')
+  try {
+    while (!began(db)) {
+      if (Date.now() >= until) throw new Error(`The lease store ${file} stayed locked by other processes for ${STORE_WRITE_WAIT_MS / 1000} seconds, so this lease call changed nothing. This passes by itself: make the call again.`)
+      await sleep(1 + Math.floor(Math.random() * STORE_WRITE_STEP_MS))
+    }
+  } finally {
+    db.exec(`PRAGMA busy_timeout = ${STORE_BUSY_MS}`)
+  }
+}
+
+async function written<T>(db: LeaseDatabase, file: string, change: () => T, sealed?: Sealed<T>): Promise<T> {
+  await writable(db, file)
   try {
     const before = totalChanges(db)
     const result = change()
@@ -169,7 +195,7 @@ async function inStore<T>(route: StoreRoute, change: Change<T>, { requester, sea
   const db = openLeaseDatabase(route.file, true, STORE_BUSY_MS)
   try {
     migrateLeaseSchema(db)
-    if (hasUnreadHolders(db)) written(db, () => readHoldersFromRecords(db))
+    if (hasUnreadHolders(db)) await written(db, route.file, () => readHoldersFromRecords(db))
     const tokens = new Map<number, string | null>()
     const holders = distinctHolders(db).map(holderOf)
     if (requester) holders.push(requester)
@@ -182,7 +208,7 @@ async function inStore<T>(route: StoreRoute, change: Change<T>, { requester, sea
       else pending.push(holder)
     }
     for (const [pid, token] of await getProcessStartTokensAsync(pending)) tokens.set(pid, token)
-    return written(db, () => {
+    return await written(db, route.file, () => {
       for (const row of distinctHolders(db)) {
         const holder = holderOf(row)
         const token = observed.has(identityKey(holder)) ? tokens.get(holder.pid) ?? null : null
