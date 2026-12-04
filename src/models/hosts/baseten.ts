@@ -7,6 +7,7 @@ export const host: KeyHost = {
   dialect: 'chat-completions',
   keyEnv: ['BASETEN_API_KEY'],
   keyPage: 'https://app.baseten.co/settings/api_keys',
+  sessionAffinityHeader: 'x-session-affinity',
   models: [
     { id: 'zai-org/GLM-5.4', contextWindow: 1048000, maxOutputTokens: 262000, images: true, efforts: ['low', 'high', 'max'] },
     { id: 'zai-org/GLM-5.3', contextWindow: 1048000, maxOutputTokens: 262000, images: true, efforts: ['low', 'high', 'max'] },

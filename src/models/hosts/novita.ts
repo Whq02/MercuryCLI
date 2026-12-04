@@ -4,6 +4,7 @@ export const host: KeyHost = {
   id: 'novita',
   label: 'Novita AI',
   baseUrl: 'https://api.novita.ai/openai/v1',
+  otherAddresses: ['https://api.novita.ai/openai'],
   dialect: 'chat-completions',
   keyEnv: ['NOVITA_API_KEY'],
   keyPage: 'https://novita.ai/settings/key-management',
