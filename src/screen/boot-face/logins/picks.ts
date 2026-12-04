@@ -5,7 +5,7 @@ import { GEMINI_API_KEY_PAGE, geminiGuideOpeningStep, liveGeminiConnectFacts, ge
 import { openBrowser } from '../../../platform/host-os/browser.js';
 import type { LoginsArmV1 } from './facts.js';
 import { ADD_ENDPOINT_ROW_VALUE } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
-import { ADD_ENDPOINT_START } from '../../../models/sign-in/flow-cards/compatCardWords.js';
+import { ADD_ENDPOINT_START, compatCardHostOf, hostAddressRows, hostCardStart } from '../../../models/sign-in/flow-cards/compatCardWords.js';
 import type { LoginsPickId } from './pickLines.js';
 import type { LoginsFlowContext } from './context.js';
 
@@ -18,7 +18,15 @@ export function openFlowOf(ctx: LoginsFlowContext, arm: LoginsArmV1): void {
     return;
   }
   if (arm.row.value.startsWith('compat/')) {
-    setFlow({ kind: 'key', leg: arm.row.value as `compat/${string}`, note: null, storing: false });
+    const name = arm.row.value.slice('compat/'.length);
+    const host = compatCardHostOf(name);
+    if (host === undefined) {
+      setFlow({ kind: 'endpoint', name, step: 'action', sel: 0 });
+      return;
+    }
+    const start = hostCardStart(host);
+    setDraft(start.draft);
+    setFlow({ kind: 'host', host: start.state, sel: Math.max(0, hostAddressRows(host).findIndex(row => row.value === start.state.address)) });
     return;
   }
   switch (arm.row.value) {

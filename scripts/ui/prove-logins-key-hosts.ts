@@ -29,6 +29,15 @@ const server = Bun.serve({
   },
 })
 const base = `http://127.0.0.1:${server.port}`
+listed.set('/gw/models', ['gateway-model'])
+const strayAddresses: string[] = []
+const fetchBefore = globalThis.fetch
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const address = typeof input === 'string' || input instanceof URL ? String(input) : input.url
+  if (new URL(address).hostname === '127.0.0.1') return fetchBefore(input, init)
+  strayAddresses.push(address)
+  return Response.json({ object: 'list', data: [{ id: 'host-listed-model', object: 'model' }] })
+}) as typeof fetch
 
 const words = await import('../../src/models/sign-in/flow-cards/compatCardWords.js')
 const { configuredCompatEndpoints } = await import('../../src/models/roads/openaicompat/compatAccounts.js')
@@ -36,6 +45,7 @@ const { compatEndpointModelIds } = await import('../../src/models/roads/openaico
 const { readStoredCompatApiKey } = await import('../../src/models/sign-in/account-ledger/providerSecrets.js')
 const { getSettingsForSource } = await import('../../src/platform/settings/settings.js')
 const { loginFamilyRows, ADD_ENDPOINT_ROW_VALUE, ADD_ENDPOINT_TITLE } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.js')
+const { keyHostById } = await import('../../src/models/hosts/keyHost.js')
 
 type Move = import('../../src/models/sign-in/flow-cards/compatCardWords.js').AddEndpointMove
 async function drive(answers: string[]): Promise<{ moves: Move[]; done?: { ok: boolean; receipt: string } }> {
@@ -56,7 +66,13 @@ const settingsBlock = (name: string): { baseUrl?: string; models?: string[] } | 
   (getSettingsForSource('userSettings')?.compatProvider as Record<string, { baseUrl?: string; models?: string[] }> | undefined)?.[name]
 
 try {
+  process.env.MERCURY_COMPAT_BASE_URL = `${base}/listing/v1`
+  const limited = words.hostCardLines(words.hostCardStart(keyHostById('sambanova')!).state)
+  const beside = await words.addEndpointRun({ ...words.ADD_ENDPOINT_START, step: 'reading', baseUrl: `${base}/listing/v1`, name: 'beside', key: '' }, 'read')
+  delete process.env.MERCURY_COMPAT_BASE_URL
+
   console.log('\n1 · "Add an OpenAI-compatible endpoint" is a /logins row and its card writes the endpoint')
+  check('beside an unnamed endpoint the card stops before it writes and says what changes', beside.state.step === 'confirm' && words.addEndpointInfoLines(beside.state, '').includes('Your unnamed endpoint becomes "default": its models are then compat/default/<model>.'), JSON.stringify(beside.state))
   const rows = loginFamilyRows({ engineLegs: true })
   check('the menu holds one "Add an OpenAI-compatible endpoint" row', rows.filter(row => row.value === ADD_ENDPOINT_ROW_VALUE && row.label === ADD_ENDPOINT_TITLE).length === 1)
 
@@ -85,7 +101,49 @@ try {
   const modelStep = empty.moves.find(move => move.state.step === 'model')
   check('a server that lists no models asks for a model id', modelStep?.state.found === `127.0.0.1:${server.port} listed 0 models.`, JSON.stringify(modelStep?.state))
   check('the model typed is written as the endpoint\'s models, with no key stored', empty.done?.ok === true && JSON.stringify(settingsBlock('empty-lab')?.models) === JSON.stringify(['only-model']) && readStoredCompatApiKey('empty-lab') === undefined, JSON.stringify(settingsBlock('empty-lab')))
+
+  console.log("\n2 · a host's key card: its page, its note, the address it is at, the key and what wins over it")
+  type HostMove = import('../../src/models/sign-in/flow-cards/compatCardWords.js').HostCardMove
+  async function driveHost(id: string, steps: Array<{ choose: string } | { type: string }>): Promise<HostMove> {
+    let move: HostMove = words.hostCardStart(keyHostById(id)!)
+    for (const step of steps) {
+      move = 'choose' in step ? words.hostCardChoose(move.state, step.choose) : words.hostCardSubmit(move.state, step.type)
+      while (move.next !== undefined) move = await words.hostCardRun(move.state)
+      if (move.done !== undefined) return move
+    }
+    return move
+  }
+  const modular = keyHostById('modular')!
+  const modularLines = words.hostCardLines(words.hostCardStart(modular).state)
+  check("the card opens on the host's key page and the words of what wins over a stored key", modularLines.includes('Make a key at https://console.modular.com/api_keys, then paste it here.') && modularLines.includes('The key is stored for compat/modular (auth-scoped, mode 600); MERCURY_COMPAT_MODULAR_API_KEY or MODULAR_API_KEY, when set, wins over it.'), modularLines.join(' | '))
+  const sambanovaLines = words.hostCardLines(words.hostCardStart(keyHostById('sambanova')!).state)
+  check("a host's note is shown as <label> — <note>", sambanovaLines.includes('SambaNova — runs nothing until credits are bought'), sambanovaLines.join(' | '))
+  const stored = await driveHost('modular', [{ type: 'proof-key-without-prefix' }])
+  check('a key that does not start with the keyPrefix is stored', readStoredCompatApiKey('modular') === 'proof-key-without-prefix')
+  check('and the card says so in one line', stored.done?.receipt.split('\n').includes('This key does not start with sk-mod-, as Modular keys do; it was stored anyway.') === true, stored.done?.receipt ?? 'no receipt')
+  check('the receipt says what was stored and what wins over it, in the card\'s own words', stored.done?.receipt.split('\n')[0] === 'Modular API key stored for compat/modular (auth-scoped, mode 600); MERCURY_COMPAT_MODULAR_API_KEY or MODULAR_API_KEY, when set, wins over it.', stored.done?.receipt ?? 'no receipt')
+  check('the receipt says what the model list gave', stored.done?.receipt.split('\n')[1] === 'Mercury lists 6 models for Modular · /model shows them under Modular', stored.done?.receipt ?? 'no receipt')
+  const prefixed = await driveHost('modular', [{ type: 'sk-mod-org-proof' }])
+  check('a key with the keyPrefix gets no prefix line', prefixed.done !== undefined && !prefixed.done.receipt.includes('does not start with'), prefixed.done?.receipt ?? 'no receipt')
+
+  const novita = keyHostById('novita')!
+  const novitaOther = novita.otherAddresses![0]!
+  check("a host with other addresses opens on the address, the default first", words.hostCardStart(novita).state.step === 'address' && words.hostAddressRows(novita)[0]?.value === novita.baseUrl)
+  const moved = await driveHost('novita', [{ choose: novitaOther }, { type: 'novita-proof-key' }])
+  check('picking another address writes compatProvider.novita with that baseUrl alone', moved.done?.ok === true && JSON.stringify(settingsBlock('novita')) === JSON.stringify({ baseUrl: novitaOther }), JSON.stringify(settingsBlock('novita')))
+  const novitaEndpoint = configuredCompatEndpoints().find(endpoint => endpoint.name === 'novita')
+  check('and the host stands at that address', novitaEndpoint?.builtIn === true && novitaEndpoint.baseUrl === novitaOther, JSON.stringify(novitaEndpoint))
+  const back = await driveHost('novita', [{ choose: novita.baseUrl }, { type: 'novita-proof-key' }])
+  check("picking Mercury's default again removes that block", back.done?.ok === true && settingsBlock('novita') === undefined, JSON.stringify(settingsBlock('novita')))
+
+  const gateway = await driveHost('litellm', [{ type: `${base}/gw` }, { type: '' }])
+  check('a gateway you run asks its address and takes no key: compatProvider.litellm is written', gateway.done?.ok === true && JSON.stringify(settingsBlock('litellm')) === JSON.stringify({ baseUrl: `${base}/gw` }), JSON.stringify(settingsBlock('litellm')))
+  check('and it stands with no key, its models listed', gateway.done?.receipt === `127.0.0.1:${server.port} listed 1 model · /model shows them under litellm`, gateway.done?.receipt ?? 'no receipt')
+
+  check('beside an unnamed endpoint the card says the host is not offered and what lifts it', limited.includes('Beside your unnamed custom endpoint, SambaNova is not offered. Name that endpoint in settings (compatProvider.<name>) to offer it.'), limited.join(' | '))
+  check('nothing left loopback but the host lists asked for', strayAddresses.every(address => address.startsWith('https://api.novita.ai/')), strayAddresses.join(', '))
 } finally {
+  globalThis.fetch = fetchBefore
   server.stop(true)
   await releaseScratchHome(home)
 }

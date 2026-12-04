@@ -3,7 +3,7 @@ import { cachedCompatCatalogue, compatEndpointModelIds, refreshCompatCatalogues 
 import { storeCompatApiKeyLogin } from '../../roads/openaicompat/compatLogin.js'
 import { CompatProbeError, compatServerBase, inspectCompatServer } from '../../roads/openaicompat/compatProbe.js'
 import { keyHostById, keyHosts, type KeyHost } from '../../hosts/keyHost.js'
-import { userCompatEndpointSettings, writeEndpoint } from '../../llm-host/index.js'
+import { removeLlmHostProvider, userCompatEndpointSettings, writeEndpoint } from '../../llm-host/index.js'
 import { COMPAT_ENDPOINT_NAME } from '../../../platform/settings/compatProvider.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { ADD_ENDPOINT_TITLE } from './loginFamilyRows.js'
@@ -215,20 +215,8 @@ export function hostRowLabel(host: KeyHost): string {
   return `${host.label} — ${host.addressIsYours ? 'a gateway you run, key optional' : 'API key'}`
 }
 
-export function hostKeyCardTitle(host: KeyHost): string {
-  return `${host.label} — API key`
-}
-
-export function hostNoteLine(host: KeyHost): string | null {
-  return host.note === undefined ? null : `${host.label} — ${host.note}`
-}
-
-export function hostKeyPageLine(host: KeyHost): string {
-  return `Make a key at ${host.keyPage}, then paste it here.`
-}
-
-export function hostLimitLine(host: KeyHost): string | null {
-  return writeNamesUnnamedEndpoint()
+function hostLimitLine(host: KeyHost): string | null {
+  return !host.addressIsYours && writeNamesUnnamedEndpoint()
     ? `Beside your unnamed custom endpoint, ${host.label} is not offered. Name that endpoint in settings (compatProvider.<name>) to offer it.`
     : null
 }
@@ -237,21 +225,13 @@ function hostKeyEnvWords(host: KeyHost): string {
   return [compatKeyEnvName(host.id), ...host.keyEnv].join(' or ')
 }
 
-export function hostStoreLine(host: KeyHost): string {
-  return `The key is stored for compat/${host.id} (auth-scoped, mode 600); ${hostKeyEnvWords(host)}, when set, wins over it.`
-}
-
-export function hostStoredReceipt(host: KeyHost): string {
-  return `${host.label} API key stored for compat/${host.id} (auth-scoped, mode 600); ${hostKeyEnvWords(host)}, when set, wins over it.`
-}
-
-export function hostPrefixLine(host: KeyHost, key: string): string | null {
-  return host.keyPrefix !== undefined && !key.trim().startsWith(host.keyPrefix)
+function hostPrefixLine(host: KeyHost, key: string): string | null {
+  return host.keyPrefix !== undefined && !key.startsWith(host.keyPrefix)
     ? `This key does not start with ${host.keyPrefix}, as ${host.label} keys do; it was stored anyway.`
     : null
 }
 
-export function hostListLine(host: KeyHost): string {
+function hostListLine(host: KeyHost): string {
   const endpoint = configuredCompatEndpoints().find(entry => entry.name === host.id)
   if (endpoint === undefined) return hostLimitLine(host) ?? `${host.label} is not offered yet.`
   const where = addressHostPort(endpoint.baseUrl)
@@ -260,55 +240,161 @@ export function hostListLine(host: KeyHost): string {
   const snapshot = cachedCompatCatalogue(endpoint)
   if (snapshot?.error) {
     const status = /HTTP \d+/.exec(snapshot.error)?.[0] ?? snapshot.error
-    const keyWords = /HTTP 40[13]/.test(snapshot.error) ? ' — check the key' : ' — /model retries it'
-    return `${where} did not list its models (${status})${keyWords}${endpoint.builtIn && host.models.length > 0 ? ` · the ${countWords(host.models.length)} Mercury knows stay in /model` : ''}`
+    const next = /HTTP 40[13]/.test(snapshot.error) ? ' — check the key' : ' — /model retries it'
+    return `${where} did not list its models (${status})${next}${endpoint.builtIn && host.models.length > 0 ? ` · the ${countWords(host.models.length)} Mercury knows stay in /model` : ''}`
   }
   const models = compatEndpointModelIds(endpoint)
   if (models.length === 0) return `${where} listed no models yet${host.note !== undefined ? ` · ${host.label} — ${host.note}` : ''}`
   return `${where} listed ${countWords(models.length)} · /model shows them under ${shownUnder}`
 }
 
-export function hostAddressTitle(host: KeyHost): string {
-  return `${host.label} — which address?`
-}
-
 export function hostAddressRows(host: KeyHost): Array<{ label: string; value: string }> {
   return [{ label: `${host.baseUrl} · Mercury's default`, value: host.baseUrl }, ...(host.otherAddresses ?? []).map(address => ({ label: address, value: address }))]
 }
 
-export function hostGatewayAddressLine(host: KeyHost): string {
-  return `${host.label} runs on your machine or network. Its address (↵ keeps ${host.baseUrl}):`
-}
-
-export function hostAddressWriteNeeded(host: KeyHost, address: string, key: string): boolean {
+function hostAddressWrite(host: KeyHost, address: string, key: string): 'write' | 'remove' | null {
   const settings = userCompatEndpointSettings(host.id)
-  if (host.addressIsYours) return address !== host.baseUrl || !key || settings !== undefined
-  if (address === host.baseUrl) return settings !== undefined && Object.keys(settings).every(field => field === 'baseUrl')
-  return settings?.baseUrl !== address
+  if (host.addressIsYours) return address === host.baseUrl && key ? (settings === undefined ? null : 'remove') : 'write'
+  if (address !== host.baseUrl) return settings?.baseUrl === address ? null : 'write'
+  return settings !== undefined && Object.keys(settings).every(field => field === 'baseUrl') ? 'remove' : null
 }
 
-export function writeHostAddress(host: KeyHost, address: string, key: string): void {
-  const existing = configuredCompatEndpoints().find(endpoint => endpoint.name === host.id)
-  if (host.addressIsYours) {
-    if (address === host.baseUrl && key && userCompatEndpointSettings(host.id) === undefined) return
-    writeEndpoint(host.id, { baseUrl: address }, existing)
-    return
+export type HostCardStep = 'address' | 'key' | 'confirm' | 'storing'
+
+export interface HostCardState {
+  step: HostCardStep
+  id: string
+  address: string
+  key: string
+  note: string | null
+}
+
+export interface HostCardMove {
+  state: HostCardState
+  draft: string
+  next?: 'store'
+  done?: { ok: boolean; receipt: string }
+}
+
+function hostOf(state: HostCardState): KeyHost {
+  const host = keyHostById(state.id)
+  if (host === undefined) throw new Error(`compat/${state.id} is not a host Mercury knows`)
+  return host
+}
+
+function hostAsksAddress(host: KeyHost): boolean {
+  return host.addressIsYours === true || (host.otherAddresses?.length ?? 0) > 0
+}
+
+export function hostCardStart(host: KeyHost): HostCardMove {
+  const address = userCompatEndpointSettings(host.id)?.baseUrl ?? host.baseUrl
+  return { state: { step: hostAsksAddress(host) ? 'address' : 'key', id: host.id, address, key: '', note: null }, draft: host.addressIsYours ? address : '' }
+}
+
+export function hostCardPicksAddress(state: HostCardState): boolean {
+  return state.step === 'address' && !hostOf(state).addressIsYours
+}
+
+export function hostCardPrompt(state: HostCardState): string | null {
+  if (state.step === 'address') return hostOf(state).addressIsYours ? 'Address: ' : null
+  if (state.step === 'key') return hostOf(state).addressIsYours ? ADD_ENDPOINT_KEY_PROMPT : 'Key: '
+  return null
+}
+
+export function hostCardLines(state: HostCardState): string[] {
+  const host = hostOf(state)
+  const title = hostRowLabel(host)
+  if (state.step === 'address') return [host.addressIsYours ? title : `${host.label} — which address?`, ...(host.addressIsYours ? [`${host.label} runs on your machine or network; ↵ keeps the address shown.`] : [])]
+  if (state.step === 'confirm') return [title, UNNAMED_BECOMES_DEFAULT]
+  if (state.step === 'storing') return [title, 'Storing the key and reading the model list…']
+  const limit = hostLimitLine(host)
+  return [
+    title,
+    ...(host.note === undefined ? [] : [`${host.label} — ${host.note}`]),
+    `Make a key at ${host.keyPage}, then paste it here.`,
+    ...(limit === null ? [] : [limit]),
+    `The key is stored for compat/${host.id} (auth-scoped, mode 600); ${hostKeyEnvWords(host)}, when set, wins over it.`,
+  ]
+}
+
+export function hostCardChoose(state: HostCardState, address: string): HostCardMove {
+  return { state: { ...state, step: 'key', address, note: null }, draft: '' }
+}
+
+export function hostCardSubmit(state: HostCardState, raw: string): HostCardMove {
+  const host = hostOf(state)
+  const text = raw.trim()
+  if (state.step === 'address') {
+    if (!host.addressIsYours) return { state, draft: raw }
+    const address = endpointAddressOf(text || host.baseUrl)
+    if ('refusal' in address) return { state: { ...state, note: address.refusal }, draft: raw }
+    return hostCardChoose(state, address.baseUrl)
   }
-  if (address === host.baseUrl) {
-    writeEndpoint(host.id, undefined, existing)
-    return
+  if (state.step !== 'key' || (!text && !host.addressIsYours)) return { state, draft: raw }
+  const next = { ...state, key: text, note: null }
+  if (hostAddressWrite(host, state.address, text) !== null && writeNamesUnnamedEndpoint()) return { state: { ...next, step: 'confirm' }, draft: '' }
+  return { state: { ...next, step: 'storing' }, draft: '', next: 'store' }
+}
+
+export function hostCardConfirm(state: HostCardState, choice: string): HostCardMove | null {
+  return choice === 'add' ? { state: { ...state, step: 'storing' }, draft: '', next: 'store' } : null
+}
+
+export function hostCardBack(state: HostCardState): HostCardMove | null {
+  const host = hostOf(state)
+  if (state.step === 'confirm') return { state: { ...state, step: 'key', note: null }, draft: '' }
+  if (state.step === 'key' && hostAsksAddress(host)) return { state: { ...state, step: 'address', note: null }, draft: host.addressIsYours ? state.address : '' }
+  if (state.step === 'storing') return { state, draft: '' }
+  return null
+}
+
+export async function hostCardRun(state: HostCardState): Promise<HostCardMove> {
+  const host = hostOf(state)
+  try {
+    const write = hostAddressWrite(host, state.address, state.key)
+    const existing = configuredCompatEndpoints().find(endpoint => endpoint.name === host.id)
+    if (write === 'write') writeEndpoint(host.id, { baseUrl: state.address }, existing)
+    if (write === 'remove') writeEndpoint(host.id, undefined, existing)
+  } catch (error) {
+    return { state: { ...state, step: 'key', note: errorMessage(error) }, draft: '' }
   }
-  writeEndpoint(host.id, { baseUrl: address }, existing)
+  if (!state.key) {
+    await refreshCompatCatalogues({ force: true, name: host.id })
+    return { state, draft: '', done: { ok: true, receipt: hostListLine(host) } }
+  }
+  const outcome = await storeCompatApiKeyLogin(host.id, state.key)
+  if (!outcome.stored) return { state: { ...state, step: 'key', note: outcome.receipt }, draft: '' }
+  const prefix = hostPrefixLine(host, state.key)
+  const receipt = [`${host.label} API key stored for compat/${host.id} (auth-scoped, mode 600); ${hostKeyEnvWords(host)}, when set, wins over it.`, hostListLine(host), ...(prefix === null ? [] : [prefix])]
+  return { state, draft: '', done: { ok: outcome.ok, receipt: receipt.join('\n') } }
 }
 
-export async function storeHostKey(host: KeyHost, key: string): Promise<{ ok: boolean; stored: boolean; receipt: string }> {
-  const outcome = await storeCompatApiKeyLogin(host.id, key)
-  if (!outcome.stored) return outcome
-  const prefix = hostPrefixLine(host, key)
-  return { ok: outcome.ok, stored: true, receipt: [hostStoredReceipt(host), hostListLine(host), ...(prefix === null ? [] : [prefix])].join('\n') }
+export function compatCardHostOf(name: string): KeyHost | undefined {
+  const host = keyHostById(name)
+  if (host === undefined || host.addressIsYours) return host
+  const endpoint = configuredCompatEndpoints().find(entry => entry.name === name)
+  return endpoint === undefined || endpoint.builtIn === true ? host : undefined
 }
 
-export async function settleHostWithoutKey(host: KeyHost): Promise<{ ok: boolean; receipt: string }> {
-  await refreshCompatCatalogues({ force: true, name: host.id })
-  return { ok: true, receipt: hostListLine(host) }
+export const ENDPOINT_ACTION_ROWS = [
+  { label: 'Change the key', value: 'key' },
+  { label: 'Remove this endpoint', value: 'remove' },
+] as const
+
+export const ENDPOINT_REMOVE_ROWS = [
+  { label: 'Remove', value: 'remove' },
+  { label: 'Keep it', value: 'keep' },
+] as const
+
+export function endpointRemoveLine(name: string): string {
+  return `Remove ${name}: its settings block and its stored key. Environment keys and the server are untouched.`
+}
+
+export async function removeEndpoint(name: string): Promise<{ ok: boolean; receipt: string }> {
+  try {
+    const outcome = await removeLlmHostProvider(name)
+    return { ok: true, receipt: outcome.tensorFoldUnregisterError === undefined ? `${name} removed: its settings block and its stored key.` : `${name} removed; ${outcome.tensorFoldUnregisterError}` }
+  } catch (error) {
+    return { ok: false, receipt: errorMessage(error) }
+  }
 }
