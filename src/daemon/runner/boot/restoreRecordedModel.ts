@@ -1,7 +1,7 @@
 import { getEngineModelOverride, setEngineModelOverride } from '../../../boot/process-state/processState.js'
 import { restoreConversationModel } from '../../../sessions/resume/sessionRestore.js'
-import { resolveRecordedModel, bootModelRefusalLine } from '../model.js'
-import { parseUserSpecifiedModel, getEngineModel } from '../../../models/catalogue/engineModel.js'
+import { resolveRecordedModel, bootModelRefusalLine, recordedModelUnusableWords } from '../model.js'
+import { parseUserSpecifiedModel } from '../../../models/catalogue/engineModel.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { emitLoadError } from '../resume.js'
 import { gracefulShutdownSync } from '../../../platform/processes/gracefulShutdown.js'
@@ -28,7 +28,7 @@ async function run(ports: RunnerPorts): Promise<BootMade<never>> {
             return BOOT_ENDS
           }
         } else {
-          enqueueRow(noticeRow(liveScope(), 'warning', `The resumed session's model '${recorded}' is not usable (${errorMessage(error)}) — this run uses ${getEngineModel()} instead.`))
+          enqueueRow(noticeRow(liveScope(), 'warning', recordedModelUnusableWords(recorded, errorMessage(error))))
         }
       }
     }

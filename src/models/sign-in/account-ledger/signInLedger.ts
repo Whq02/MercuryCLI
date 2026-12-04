@@ -184,6 +184,10 @@ export function recordSignOut(families: readonly string[], io?: SignInLedgerIo):
   }
 }
 
+export function recordSignOutAndAnnounce(family: string): void {
+  if (recordSignOut([family])) bumpEpoch()
+}
+
 export function withdrawnSwitchAt(family: string, io?: SignInLedgerIo): number {
   const name = normaliseFamily(family)
   return name === undefined ? 0 : stampIn(readFile(io), name)

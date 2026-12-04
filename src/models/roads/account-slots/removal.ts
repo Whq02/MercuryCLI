@@ -4,7 +4,7 @@ import { saveGlobalConfig } from '../../../platform/config/globalConfig.js'
 import { clearScopeIdentitySnapshot, forgetScopeIdentity } from '../../sign-in/account-ledger/accountIdentity.js'
 import { removeApiKeySync } from '../../sign-in/credentials/auth.js'
 import { dropCredentialMemos } from '../../sign-in/lifecycle/oauthLifecycle.js'
-import { noteCredentialChange, recordSignOut } from '../../sign-in/account-ledger/signInLedger.js'
+import { noteCredentialChange, recordSignOut, recordSignOutAndAnnounce } from '../../sign-in/account-ledger/signInLedger.js'
 import { PROVIDER_CREDENTIAL_ENV_VARS } from '../../sign-in/credentials/credentialEnvSpellings.js'
 import { resetUserCache } from '../../../platform/environment/user.js'
 import { revokeOAuthToken } from '../../sign-in/oauth/client.js'
@@ -207,7 +207,7 @@ function routeSlotRemoval(
     case 'settings':
       return { note: removal.note, mutated: false }
     case 'env':
-      if (recordSignOut([slot.family])) noteCredentialChange()
+      recordSignOutAndAnnounce(slot.family)
       return {
         note: `${removal.envVar} is set in your shell — unset it in your shell to remove; Mercury never edits your environment`,
         mutated: false,
