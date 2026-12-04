@@ -1,3 +1,4 @@
+export { host as bifrost } from './bifrost.js'
 export { host as litellm } from './litellm.js'
 export { host as nvidia } from './nvidia.js'
 export { host as sakana } from './sakana.js'
