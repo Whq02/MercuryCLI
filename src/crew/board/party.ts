@@ -1,7 +1,7 @@
 import type { UUID } from 'crypto'
 import type { BoardEvent, BoardSeat } from './contracts.js'
 import type { CrewChatChannel, CrewChatKind, CrewChatLifecycle, CrewChatRole, SystemCrewChatMessage } from '../../engine/message-shapes/message.js'
-import { chatSeatSlot } from './chat.js'
+import { chatSeatSlot, parkedWords } from './chat.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 type BoardChatFilter = { kind: 'all' } | { kind: 'main' } | { kind: 'team'; team: string }
@@ -12,6 +12,7 @@ type ScreenEvent = BoardEvent & Partial<{ authorRole: CrewChatRole; channel: Cre
 type ScreenStore = { chat(): BoardChat; seats(): BoardSeat[]; screenEvents(since: number): BoardEvent[]; screenCursor(): number; markScreenCursor(seq: number): void; screenIntroduction(): BoardEvent | null; markScreenIntroduced(): void }
 
 const PUBLIC_KINDS: ReadonlySet<string> = new Set(['ask', 'answer', 'blocker', 'result', 'correction'])
+const lifeRow = (event: ScreenEvent): boolean => event.lifecycle?.kind === 'joined' || event.lifecycle?.kind === 'parked'
 const lower = (names: readonly string[] | undefined): Set<string> => new Set((names ?? []).map(name => name.toLowerCase()))
 
 function partyAdmits(event: ScreenEvent, filter: BoardChatFilter): boolean {
@@ -28,7 +29,7 @@ function partyAdmits(event: ScreenEvent, filter: BoardChatFilter): boolean {
 }
 
 function lifecycleWords(lifecycle: CrewChatLifecycle, team: string | undefined): string {
-  if (lifecycle.kind === 'parked') return `parked · waiting on ${lifecycle.event}`
+  if (lifecycle.kind === 'parked') return parkedWords(lifecycle.event)
   if (lifecycle.kind === 'joined') return team === undefined ? 'joined' : `joined · team ${team}`
   return lifecycle.kind === 'launched' ? 'Swarm launched' : 'done'
 }
@@ -48,6 +49,7 @@ function partyRow(event: ScreenEvent, seats: readonly BoardSeat[], turnId?: stri
     content: event.lifecycle !== undefined ? lifecycleWords(event.lifecycle, event.team) : authorRole === 'owner' && label !== undefined ? `@${label} ${event.text}` : event.text,
     seq: event.seq,
     name: authorRole === 'lead' ? 'main' : event.authorName ?? event.author.agentId,
+    ...(lifeRow(event) ? { agent: event.author.agentId } : {}),
     ...(slot === undefined ? {} : { slot }),
     ...(event.team === undefined ? {} : { team: event.team }),
     ...(event.captain ? { captain: true } : {}),
@@ -61,12 +63,13 @@ function partyRow(event: ScreenEvent, seats: readonly BoardSeat[], turnId?: stri
   }
 }
 
-function partyPaints(event: ScreenEvent, chat: BoardChat): boolean {
-  return event.authorRole === 'owner' || (chat.on && partyAdmits(event, chat.filter))
+function partyPaints(event: ScreenEvent, chat: BoardChat, messages: boolean): boolean {
+  return event.authorRole === 'owner' || lifeRow(event) || (messages && chat.on && partyAdmits(event, chat.filter))
 }
 
 type PartyHost = {
   store: () => ScreenStore | null
+  messages: () => boolean
   anchor: () => string | undefined
   record: (row: SystemCrewChatMessage) => Promise<void>
 }
@@ -107,17 +110,18 @@ export function partyFeed(host: PartyHost): PartyFeed {
     scanned = active ? Math.max(scanned, store.screenCursor()) : store.screenCursor()
     active = true
     const chat = store.chat()
+    const messages = host.messages()
     const intro = store.screenIntroduction()
     if (scanned === 0 && intro === null && store.screenEvents(0).every(event => event.lifecycle?.kind === 'launched')) return
     if (intro !== null && !pending.has(intro.seq)) {
-      if (partyPaints(intro, chat)) { introduction = intro.seq; admit(intro, store.seats()) }
+      if (partyPaints(intro, chat, messages)) { introduction = intro.seq; admit(intro, store.seats()) }
       else store.markScreenIntroduced()
     }
     for (let page = store.screenEvents(scanned); page.length > 0; page = store.screenEvents(scanned)) {
       const seats = store.seats()
       for (const event of page) {
         scanned = event.seq
-        if (partyPaints(event, chat)) admit(event, seats)
+        if (partyPaints(event, chat, messages)) admit(event, seats)
       }
     }
     advance()
@@ -126,7 +130,7 @@ export function partyFeed(host: PartyHost): PartyFeed {
     check,
     paints(event) {
       const store = host.store()
-      return store !== null && partyPaints(event, store.chat())
+      return store !== null && partyPaints(event, store.chat(), host.messages())
     },
     blockOpen() { open = true },
     landed() { open = false; flush() },
