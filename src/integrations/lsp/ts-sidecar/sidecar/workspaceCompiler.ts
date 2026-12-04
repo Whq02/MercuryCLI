@@ -1,0 +1,226 @@
+import * as fs from 'node:fs'
+import { createRequire } from 'node:module'
+import * as path from 'node:path'
+import { withDeadline } from '../../../../platform/async/deadline.js'
+import { passedOver } from '../../../../platform/errors/passedOver.js'
+import { executableName } from '../../../../platform/host-os/programs.js'
+import { languageServerEnv } from '../../../../platform/processes/subprocessEnv.js'
+import { type LSPClient, createLSPClient } from '../../LSPClient.js'
+import { type LspDiagnostic, type LspRange, toUri } from './lsp.js'
+import type { SidecarState } from './state.js'
+
+export interface WorkspaceCompiler {
+  version: string
+  command?: string
+  args?: string[]
+  deadlineMs?: number
+}
+
+export interface CompilerDoor {
+  pull(file: string): Promise<LspDiagnostic[] | undefined>
+  settled(file: string): void
+  stop(): void
+}
+
+interface Run {
+  client: LSPClient
+  mirrored: Map<string, number>
+  ready: Promise<boolean>
+  waiting: Set<(answer: undefined) => void>
+}
+
+const ANSWER_DEADLINE_MS = 30_000
+
+const STARTS_ALLOWED = 2
+
+const FILE_DELETED = 3
+
+function nativeVersionAt(home: string): string | undefined {
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(home, 'package.json'), 'utf8')) as { name?: unknown; version?: unknown }
+    if (manifest.name !== 'typescript' || typeof manifest.version !== 'string') return undefined
+    return Number.parseInt(manifest.version, 10) >= 7 ? manifest.version : undefined
+  } catch (error) {
+    passedOver(error)
+    return undefined
+  }
+}
+
+function executableOf(home: string): { command?: string; args?: string[] } {
+  try {
+    const manifest = createRequire(path.join(fs.realpathSync(home), 'package.json')).resolve(`@typescript/typescript-${process.platform}-${process.arch}/package.json`)
+    const bare = path.join(path.dirname(manifest), 'lib', executableName('tsc'))
+    const command = bare.length >= 248 ? path.toNamespacedPath(bare) : bare
+    return fs.existsSync(command) ? { command, args: ['--lsp', '-stdio'] } : {}
+  } catch (error) {
+    passedOver(error)
+    return {}
+  }
+}
+
+export function resolveWorkspaceCompiler(root: string): WorkspaceCompiler | undefined {
+  let dir = path.resolve(root)
+  for (let i = 0; i < 40; i++) {
+    const home = path.join(dir, 'node_modules', 'typescript')
+    if (fs.existsSync(path.join(home, 'lib', 'typescript.js'))) return undefined
+    const version = nativeVersionAt(home)
+    if (version !== undefined) return { version, ...executableOf(home) }
+    const parent = path.dirname(dir)
+    if (parent === dir) return undefined
+    dir = parent
+  }
+  return undefined
+}
+
+function languageOf(file: string): string {
+  const ext = path.extname(file).toLowerCase()
+  if (ext === '.tsx') return 'typescriptreact'
+  if (ext === '.jsx') return 'javascriptreact'
+  return ext === '.js' || ext === '.mjs' || ext === '.cjs' ? 'javascript' : 'typescript'
+}
+
+function reportable(item: unknown): LspDiagnostic[] {
+  const found = item as { range?: LspRange; severity?: number; code?: number | string; message?: unknown }
+  const severity = found.severity ?? 1
+  if (!found.range || typeof found.message !== 'string' || severity > 2) return []
+  return [{ range: found.range, severity, ...(found.code !== undefined ? { code: found.code } : {}), source: 'mercury-ts', message: found.message }]
+}
+
+export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string }, root: string, state: SidecarState, log: (line: string) => void): CompilerDoor {
+  const deadlineMs = compiler.deadlineMs ?? ANSWER_DEADLINE_MS
+  const toDisk = new Set<string>()
+  let run: Run | undefined
+  let starts = 0
+  let tail: Promise<unknown> = Promise.resolve()
+  let stopped = false
+
+  function drop(gone: Run, why: string): void {
+    if (run !== gone) return
+    run = undefined
+    log(`the workspace's compiler is gone: ${why}`)
+    for (const abandon of [...gone.waiting]) abandon(undefined)
+    gone.client.stop().catch(passedOver)
+  }
+
+  function start(): Run {
+    starts++
+    const client = createLSPClient('workspace-typescript', error => {
+      if (run?.client === client) drop(run, error.message)
+    })
+    client.onRequest('workspace/configuration', (params: { items?: unknown[] }) => (params.items ?? []).map(() => null))
+    client.onRequest('client/registerCapability', () => null)
+    const started: Run = { client, mirrored: new Map(), ready: Promise.resolve(false), waiting: new Set() }
+    run = started
+    started.ready = client
+      .start(compiler.command, compiler.args ?? [], { env: languageServerEnv(), cwd: root })
+      .then(() =>
+        withDeadline(
+          client.initialize({
+            processId: process.pid,
+            rootUri: toUri(root),
+            workspaceFolders: [{ uri: toUri(root), name: path.basename(root) }],
+            capabilities: { general: { positionEncodings: ['utf-16'] }, textDocument: { diagnostic: {} }, workspace: { workspaceFolders: true, configuration: true } },
+          }),
+          deadlineMs,
+          () => undefined,
+        ),
+      )
+      .then(answer => {
+        const encoding = answer?.capabilities.positionEncoding
+        if (answer === undefined || (encoding !== undefined && encoding !== 'utf-16')) throw new Error(`it did not initialise in UTF-16 positions (${String(encoding ?? 'no answer')})`)
+        log(`diagnostics by the workspace's typescript@${compiler.version}: ${compiler.command} pid=${String(client.pid)}`)
+        return true
+      })
+      .catch((error: unknown) => {
+        drop(started, error instanceof Error ? error.message : String(error))
+        return false
+      })
+    return started
+  }
+
+  function asked(to: Run, file: string): Promise<{ items?: unknown } | undefined> {
+    return new Promise(resolve => {
+      to.waiting.add(resolve)
+      to.client
+        .sendRequest<{ items?: unknown }>('textDocument/diagnostic', { textDocument: { uri: toUri(file) } })
+        .then(resolve, (error: unknown) => {
+          log(`the workspace's compiler refused ${file}: ${error instanceof Error ? error.message : String(error)}`)
+          resolve(undefined)
+        })
+        .finally(() => to.waiting.delete(resolve))
+    })
+  }
+
+  function tell(to: Run, method: string, params: unknown): void {
+    to.client.sendNotification(method, params).catch(error => drop(to, error instanceof Error ? error.message : String(error)))
+  }
+
+  function opened(to: Run, file: string, version: number, text: string): void {
+    tell(to, 'textDocument/didOpen', { textDocument: { uri: toUri(file), languageId: languageOf(file), version, text } })
+  }
+
+  function closed(to: Run, file: string): void {
+    tell(to, 'textDocument/didClose', { textDocument: { uri: toUri(file) } })
+  }
+
+  function settle(to: Run, lent: string | undefined): void {
+    for (const [file, doc] of state.openDocs) {
+      const sent = to.mirrored.get(file)
+      if (sent === doc.version) continue
+      if (sent === undefined) opened(to, file, doc.version, doc.text)
+      else tell(to, 'textDocument/didChange', { textDocument: { uri: toUri(file), version: doc.version }, contentChanges: [{ text: doc.text }] })
+      to.mirrored.set(file, doc.version)
+    }
+    for (const file of [...to.mirrored.keys()]) {
+      if (state.openDocs.has(file)) continue
+      closed(to, file)
+      to.mirrored.delete(file)
+      toDisk.delete(file)
+    }
+    for (const file of toDisk) {
+      if (to.mirrored.has(file)) continue
+      const text = state.textOf(file)
+      if (text === undefined) {
+        tell(to, 'workspace/didChangeWatchedFiles', { changes: [{ uri: toUri(file), type: FILE_DELETED }] })
+      } else if (file !== lent) {
+        opened(to, file, 0, text)
+        closed(to, file)
+      }
+    }
+    toDisk.clear()
+  }
+
+  async function answerFor(file: string): Promise<LspDiagnostic[] | undefined> {
+    if (stopped) return undefined
+    const live = run ?? (starts < STARTS_ALLOWED ? start() : undefined)
+    if (!live || !(await live.ready) || run !== live) return undefined
+    const lent = !state.openDocs.has(file)
+    settle(live, lent ? file : undefined)
+    if (lent) {
+      const text = state.textOf(file)
+      if (text === undefined) return undefined
+      opened(live, file, 0, text)
+    }
+    const answer = await withDeadline(asked(live, file), deadlineMs, () => {
+      drop(live, `no answer for ${file} in ${deadlineMs} ms`)
+      return undefined
+    })
+    if (lent && run === live) closed(live, file)
+    return Array.isArray(answer?.items) ? answer.items.flatMap(reportable) : undefined
+  }
+
+  return {
+    pull(file) {
+      const next = tail.then(() => answerFor(file))
+      tail = next.catch(passedOver)
+      return next
+    },
+    settled(file) {
+      if (run) toDisk.add(file)
+    },
+    stop() {
+      stopped = true
+      if (run) drop(run, 'the sidecar is ending')
+    },
+  }
+}

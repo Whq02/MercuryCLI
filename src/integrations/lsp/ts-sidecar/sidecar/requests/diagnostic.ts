@@ -1,7 +1,8 @@
 import type { LspDiagnostic } from '../lsp.js'
 import type { DocContext } from '../needs.js'
 
-export function diagnosticRequest(params: unknown, docContext: DocContext, computeDiagnostics: (file: string) => LspDiagnostic[]): unknown {
+export function diagnosticRequest(params: unknown, docContext: DocContext, diagnosticsOf: (file: string) => LspDiagnostic[] | Promise<LspDiagnostic[]>): unknown {
   const { file } = docContext(params)
-  return { kind: 'full', items: computeDiagnostics(file) }
+  const items = diagnosticsOf(file)
+  return Array.isArray(items) ? { kind: 'full', items } : items.then(list => ({ kind: 'full', items: list }))
 }
