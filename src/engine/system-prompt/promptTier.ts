@@ -12,7 +12,6 @@ export type PromptTier = 'stock' | 'short'
 const SHORT_FROM = '2026-09-02'
 
 interface ClassRow {
-  modelClass: string
   listed: boolean
   released?: string
 }
@@ -37,24 +36,22 @@ function makerShapeOf(model: string): string {
 function anthropicRow(shape: string): ClassRow | null {
   const generation = parseFirstPartyGeneration(shape)
   const modelClass = generation?.spelled.split('-')[1]
-  if (generation === null || modelClass === undefined || !shape.includes(`claude-${modelClass}-`)) return null
+  if (generation === null || modelClass === undefined || !['opus', 'fable', 'mythos'].includes(modelClass) || !shape.includes(`claude-${modelClass}-`)) return null
   const row = (Object.values(ALL_MODEL_CONFIGS) as ModelConfig[]).find(config => parseFirstPartyGeneration(config.firstParty)?.spelled === generation.spelled)
-  return { modelClass, listed: row !== undefined, released: row?.released }
+  return { listed: row !== undefined, released: row?.released }
 }
 
 function gptRow(shape: string): ClassRow | null {
   const identity = parseGptModelId(shape)
-  const modelClass = identity?.variant.split('-')[0]
-  if (identity === undefined || modelClass === undefined || modelClass === '') return null
-  const pin = gptDisplayPin(shape) ?? gptDisplayPin(`gpt-${identity.major}${identity.minor > 0 ? `.${identity.minor}` : ''}-${modelClass}`)
-  return { modelClass, listed: pin !== undefined, released: pin?.released }
+  if (identity === undefined || identity.variant.split('-')[0] !== 'astra') return null
+  const pin = gptDisplayPin(shape) ?? gptDisplayPin(`gpt-${identity.major}${identity.minor > 0 ? `.${identity.minor}` : ''}-astra`)
+  return { listed: pin !== undefined, released: pin?.released }
 }
 
 function geminiRow(shape: string): ClassRow | null {
-  const modelClass = /^gemini-\d+(?:\.\d+)?-([a-z]+)/.exec(shape)?.[1]
-  if (modelClass === undefined) return null
+  if (!/^gemini-\d+(?:\.\d+)?-carbon(?:-|$)/.test(shape)) return null
   const pin = geminiRequestPin(shape)
-  return { modelClass, listed: pin !== undefined, released: pin?.released }
+  return { listed: pin !== undefined, released: pin?.released }
 }
 
 export function promptTierOf(model: string | undefined): PromptTier {
@@ -62,7 +59,7 @@ export function promptTierOf(model: string | undefined): PromptTier {
   if (flagEnabled('MERCURY_LIGHT_PROMPT')) return 'short'
   const shape = makerShapeOf(model)
   const row = anthropicRow(shape) ?? gptRow(shape) ?? geminiRow(shape)
-  if (row === null || !['opus', 'fable', 'mythos', 'astra', 'carbon'].includes(row.modelClass)) return 'stock'
+  if (row === null) return 'stock'
   if (!row.listed) return 'short'
   return row.released !== undefined && row.released >= SHORT_FROM ? 'short' : 'stock'
 }

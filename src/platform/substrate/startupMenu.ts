@@ -193,7 +193,7 @@ export const STARTUP_MENU: readonly MenuRow[] = [
     defaultLabel: 'off',
     summary: 'local models get the light prompt — a small model can do worse with it',
     detail: {
-      controls: 'The system prompt a local model gets in the sessions started after this choice, its crewmates included. Off (the default): the local rules. On: a light prompt of 813 characters in their place.',
+      controls: 'The system prompt a local model gets in the sessions started after this choice, its crewmates included. Off (the default): the local rules. On: a light prompt in their place.',
       on: ['a local model gets the light prompt in place of the local rules', 'a small model can do worse without them'],
       off: ['a local model gets the local rules'],
     },
