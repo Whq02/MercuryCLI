@@ -1,3 +1,4 @@
+import { passedOverAs } from '../../../platform/errors/passedOver.js'
 import { SignInEnded, type GrantWait, type Login, type RefreshGrant, type SignInIo, type SignInRenewals } from './signIn.js'
 
 const SLOW_DOWN_STEP_MS = 5_000
@@ -19,7 +20,7 @@ export async function post(io: Pick<SignInIo, 'fetch'>, url: string, params: Rea
     headers: { accept: 'application/json', 'content-type': opts.json ? 'application/json' : 'application/x-www-form-urlencoded', ...opts.headers },
     body: opts.json ? JSON.stringify(params) : new URLSearchParams(params).toString(),
   })
-  const parsed: unknown = await response.json().catch(() => undefined)
+  const parsed: unknown = await response.json().catch(passedOverAs(undefined))
   return { status: response.status, body: typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {} }
 }
 

@@ -1,5 +1,5 @@
+import { withDeadline } from '../../../platform/async/deadline.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
-import { passedOver } from '../../../platform/errors/passedOver.js'
 import { configuredCompatEndpoints } from '../../../platform/settings/compatEndpoints.js'
 import { recordSignIn } from '../account-ledger/signInLedger.js'
 import { signInFlows, type SignInLanding } from './flows.js'
@@ -32,13 +32,9 @@ export async function runSignIn(signIn: SignIn, surface: SignInUi): Promise<Sign
   const landed = new Promise<SignInLanding>(resolve => {
     land = resolve
   })
-  let stop!: () => void
-  const stopped = new Promise<never>((_never, reject) => {
-    stop = () => reject(new SignInStopped())
-  })
-  stopped.catch(passedOver)
-  if (surface.signal.aborted) stop()
-  else surface.signal.addEventListener('abort', stop, { once: true })
+  const stopped = (): never => {
+    throw new SignInStopped()
+  }
   const ui: SignInUi = {
     signal: surface.signal,
     say: words => surface.say(secrets.clean(words)),
@@ -49,7 +45,7 @@ export async function runSignIn(signIn: SignIn, surface: SignInUi): Promise<Sign
       surface.open({ ...page, url: rooted(page.url) })
     },
     ask: async (field, withdrawn) => {
-      const answer = (await Promise.race([surface.ask(field, withdrawn), stopped])).trim()
+      const answer = (await withDeadline(surface.ask(field, withdrawn), Number.POSITIVE_INFINITY, stopped, { signal: surface.signal, onAbort: stopped })).trim()
       if (answer === '' && field.optional !== true) throw new Error(`${field.label}: nothing was given, so ${signIn.label} was not signed in.`)
       if (field.choices !== undefined && answer !== '' && !field.choices.some(choice => choice.value === answer)) throw new Error(`${field.label}: ${answer} is not one of ${field.choices.map(choice => choice.value).join(', ')}.`)
       if (field.secret === true) secrets.hold(answer)
@@ -76,7 +72,5 @@ export async function runSignIn(signIn: SignIn, surface: SignInUi): Promise<Sign
     land({ ok: false })
     if (error instanceof SignInStopped || surface.signal.aborted) return { ok: false, stopped: true, words: new SignInStopped().message }
     return { ok: false, stopped: false, words: secrets.clean(errorMessage(error)) }
-  } finally {
-    surface.signal.removeEventListener('abort', stop)
   }
 }

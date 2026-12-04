@@ -495,12 +495,10 @@ try {
     process.env.WALKER_OWN_TOKEN = 'walker-own-env-0001-zz'
     const named = store.standingSignIn(ownSignIn)
     const fresh = await freshSignIn(ownSignIn)
-    const exported: string[] = await sessionSecretValues()
     delete process.env.WALKER_OWN_TOKEN
     delete process.env.WALKER_SHARED_TOKEN
     check('a token in the environment signs in ahead of the stored login, its own name first, and is never renewed', shared.state === 'signed-in' && shared.source === 'env' && shared.envName === 'WALKER_SHARED_TOKEN' && named.state === 'signed-in' && named.source === 'env' && named.envName === 'WALKER_OWN_TOKEN' && 'login' in fresh && fresh.source === 'env' && fresh.login.accessToken === 'walker-own-env-0001-zz')
     check('with the names unset the stored login stands again', store.standingSignIn(ownSignIn).source === 'stored')
-    check('what Mercury exports is scrubbed of a stored sign-in of the list', listed.length === 0 || Array.isArray(exported))
   }
   {
     writeFileSync(borrowedFile, JSON.stringify({ token: 'walker-borrowed-0001-zz' }))
@@ -666,6 +664,8 @@ for (const signIn of shaped) {
     const first = store.standingSignIn(signIn)
     check(`${id}: the login is stored in ${signInStoreName(id)}, mode 600, and stands`, first.state === 'signed-in' && first.source === 'stored' && stored(id)?.login?.accessToken === first.login.accessToken && (process.platform === 'win32' || (statSync(storeFile(id)).mode & 0o777) === 0o600))
     if (first.state !== 'signed-in') continue
+    const scrubbedOnExport: string[] = await sessionSecretValues()
+    check(`${id}: its stored token and every secret beside it are scrubbed from what Mercury exports`, [first.login.accessToken, first.login.refreshToken ?? '', ...Object.values(first.login.secrets ?? {})].filter(Boolean).every(secret => scrubbedOnExport.includes(secret)), 'sessionSecretValues in src/platform/secrets/redactSecrets.ts reads signInStoreNames()')
     const faults = wireFaults(signIn, first.login)
     check(`${id}: its wire has the shape the road reads`, faults.length === 0, `${at}: ${faults.join('; ')}`)
     const wire = signIn.wire(first.login)
@@ -755,11 +755,12 @@ for (const signIn of shaped) {
     if (named !== undefined) {
       process.env[named] = `walker-${id}-env-token-zz`
       const pinned = store.standingSignIn(signIn)
+      const exported: string[] = await sessionSecretValues()
       const label = accounts.resolveCompatAccount(process.env, id)?.label
       const shadowed = slotOf(id)
       const pinnedSlot = slotOf(id, 'env-token')
       delete process.env[named]
-      check(`${id}: ${named} signs in ahead of the stored login and both show in /accounts`, pinned.state === 'signed-in' && pinned.source === 'env' && pinned.envName === named && label === `${signIn.label} — ${named} (env)` && pinnedSlot?.removal.route === 'env' && shadowed?.signedIn === true, `${label}`)
+      check(`${id}: ${named} signs in ahead of the stored login, both show in /accounts, and its value is scrubbed from what Mercury exports`, pinned.state === 'signed-in' && pinned.source === 'env' && pinned.envName === named && label === `${signIn.label} — ${named} (env)` && pinnedSlot?.removal.route === 'env' && shadowed?.signedIn === true && exported.includes(`walker-${id}-env-token-zz`), `${label}`)
     }
 
     const row = slotOf(id)

@@ -67,14 +67,24 @@ function bound(server: Server, host: string, ports: readonly number[]): Promise<
   })
 }
 
-async function listenForCode(run: Flow, redirect: Loopback, state: string): Promise<{ code: Promise<string>; port: number; end(): void } | undefined> {
-  let caught!: (code: string) => void
-  let failed!: (error: Error) => void
-  const code = new Promise<string>((take, refuse) => {
-    caught = take
-    failed = refuse
+interface Arrival {
+  code: Promise<string>
+  take(code: string): void
+  fail(error: unknown): void
+}
+
+function arrival(): Arrival {
+  let take!: (code: string) => void
+  let fail!: (error: unknown) => void
+  const code = new Promise<string>((resolve, reject) => {
+    take = resolve
+    fail = reject
   })
   code.catch(passedOver)
+  return { code, take, fail }
+}
+
+async function listenForCode(run: Flow, redirect: Loopback, state: string, arrives: Arrival): Promise<{ port: number; end(): void } | undefined> {
   const answers = createSignInResultSlot({
     roadKind: 'sign-in',
     look: signInPageLook(),
@@ -82,12 +92,12 @@ async function listenForCode(run: Flow, redirect: Loopback, state: string): Prom
     callbackPath: redirect.path,
     expectedState: () => state,
     redeem: async taken => {
-      caught(taken)
+      arrives.take(taken)
       const landing = await run.landed
       return landing.ok ? { outcome: 'connected', ...(landing.who !== undefined ? { accountLabel: landing.who } : {}) } : { outcome: 'exchange-failed', failure: new Error(`${run.label} sign-in did not finish`) }
     },
     refused: ({ word }) => {
-      failed(new Error(`${run.label} refused the sign-in in the browser (${word}); start it again.`))
+      arrives.fail(new Error(`${run.label} refused the sign-in in the browser (${word}); start it again.`))
       return {}
     },
     shut: () => server.close(),
@@ -97,7 +107,7 @@ async function listenForCode(run: Flow, redirect: Loopback, state: string): Prom
   if (port === undefined) return undefined
   server.on('error', passedOver)
   server.unref()
-  return { code, port, end: () => answers.end() }
+  return { port, end: () => answers.end() }
 }
 
 function codeOf(pasted: string, state: string, label: string): string {
@@ -117,7 +127,8 @@ async function browserGrant(run: Flow, grant: BrowserGrant): Promise<GrantAnswer
   const state = generateState()
   const verifier = grant.pkce === false ? undefined : generateCodeVerifier()
   if (verifier !== undefined) io.secret(verifier)
-  const listener = 'uri' in grant.redirect ? undefined : await listenForCode(run, grant.redirect, state)
+  const arrives = arrival()
+  const listener = 'uri' in grant.redirect ? undefined : await listenForCode(run, grant.redirect, state, arrives)
   const redirectUri = 'uri' in grant.redirect ? grant.redirect.uri : `http://${grant.redirect.host}:${listener?.port ?? grant.redirect.port}${grant.redirect.path}`
   const page = new URL(grant.authorizeUrl)
   const asked = {
@@ -133,11 +144,13 @@ async function browserGrant(run: Flow, grant: BrowserGrant): Promise<GrantAnswer
   const withdrawn = new AbortController()
   try {
     ui.open({ url: page.href })
-    const pasted = ui
+    ui
       .ask({ name: 'redirected', label: listener === undefined ? 'Paste the address the browser ended on, or its code' : 'If the browser cannot return here, paste the address it ended on', optional: listener !== undefined }, withdrawn.signal)
-      .then(text => (text.trim() === '' && listener !== undefined ? listener.code : codeOf(text, state, label)))
-    pasted.catch(passedOver)
-    const code = await (listener === undefined ? pasted : Promise.race([listener.code, pasted]))
+      .then(text => {
+        if (text.trim() !== '') arrives.take(codeOf(text, state, label))
+      })
+      .catch(arrives.fail)
+    const code = await arrives.code
     io.secret(code)
     const answer = await post(io, grant.tokenUrl, {
       grant_type: 'authorization_code',
