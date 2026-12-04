@@ -74,12 +74,6 @@ export function loadSwarm(): BoardModule {
   return module
 }
 
-export function swarmCensusTool(): Tool {
-  const module = implementationModule()
-  if (module === null) throw new Error(SWARM_SIDECAR_MISSING)
-  return module.tool({ buildTool, principal: () => null, paused: () => false, observedOf: async () => [], interrupt: async () => [] }, () => null)
-}
-
 export function swarmStore(create = true): BoardStore | null {
   if (isReadOnlyDiagnostic()) return null
   const sessionId = String(getSessionId())

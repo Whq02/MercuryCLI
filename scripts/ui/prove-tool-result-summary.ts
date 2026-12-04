@@ -85,8 +85,8 @@ t('CrewBoard read result → null',
   const { renderToString } = await import('../../src/screen/renderer/staticRender.tsx')
   const { AssistantToolUseMessage } = await import('../../src/screen/messages/AssistantToolUseMessage.js')
   const { UserToolSuccessMessage } = await import('../../src/screen/messages/user-tool-result/UserToolSuccessMessage.js')
-  const { swarmCensusTool } = await import('../../src/crew/board/seam.js')
-  const boardTool = swarmCensusTool()
+  const { swarmTools } = await import('../../src/crew/board/seam.js')
+  const boardTool = swarmTools()[0]!
   const toolUseID = 'toolu_board_refused_1'
   const input = { op: 'post', kind: 'answer', text: 'hi', clientOpId: 'c1' }
   const toolUseBlock = { type: 'tool_use' as const, id: toolUseID, name: 'CrewBoard', input }
