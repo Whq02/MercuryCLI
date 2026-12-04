@@ -77,6 +77,11 @@ const crewmateLifetimes = new Map<string, LaneLifetime>()
 let closing = false
 let hooksInstalled = false
 let sessionRevision = 0
+let writeWaitForTests: number | null = null
+
+export function setLeaseStoreWaitForTests(waitMs: number | null): void {
+  writeWaitForTests = waitMs
+}
 
 export function leaseHolderEndedHere(root: string, holder: LeaseHolder): boolean {
   return ended.has(holderKey(root, holder)) || crewmateLifetimes.get(crewmateKey(holder))?.ended === true
@@ -152,11 +157,12 @@ function began(db: LeaseDatabase): boolean {
 }
 
 async function written<T>(db: LeaseDatabase, file: string, change: () => T, sealed?: Sealed<T>): Promise<T> {
-  const until = Date.now() + STORE_WRITE_WAIT_MS
+  const waitMs = writeWaitForTests ?? STORE_WRITE_WAIT_MS
+  const until = Date.now() + waitMs
   db.exec('PRAGMA busy_timeout = 0')
   try {
     while (!began(db)) {
-      if (Date.now() >= until) throw new Error(`The lease store ${file} stayed locked by another process for ${STORE_WRITE_WAIT_MS / 1000} seconds, so this lease call changed nothing. Make the call again; if it stays locked, a suspended Mercury process is holding it: resume or end that process.`)
+      if (Date.now() >= until) throw new Error(`The lease store ${file} stayed locked by another process for ${waitMs / 1000} seconds, so this lease call changed nothing. Make the call again; if it stays locked, a suspended Mercury process is holding it: resume or end that process.`)
       await sleep(1 + Math.floor(Math.random() * STORE_WRITE_STEP_MS))
     }
   } finally {

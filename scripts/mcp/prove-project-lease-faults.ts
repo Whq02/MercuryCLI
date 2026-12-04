@@ -16,6 +16,7 @@ const { switchSession, setOriginalCwd } = await import('../../src/boot/process-s
 setOriginalCwd(root)
 switchSession('00000000-0000-4000-8000-000000000053' as never, root)
 const leases = await import('../../src/crew/leases/door.ts')
+const { setLeaseStoreWaitForTests } = await import('../../src/crew/leases/store.ts')
 const { runEngineOp } = await import('../../src/integrations/vulcan/engine/ops.ts')
 const { createMercuryServer, mercuryCallMeta } = await import('../../src/integrations/mcp/mercuryServer.ts')
 const { createLinkedTransportPair } = await import('../../src/integrations/mcp/InProcessTransport.ts')
@@ -74,12 +75,16 @@ try {
 
   const writer = new Database(store)
   writer.exec('BEGIN IMMEDIATE')
+  const asideBefore = setAside()
+  setLeaseStoreWaitForTests(2_000)
   const started = performance.now()
   const locked = await call('lease_take', { paths: ['src/a.ts'] })
   const waited = performance.now() - started
-  check('a store another writer holds is refused after the 5 s busy wait, not left hanging', refused(locked, 'lease_take', 'database is locked') && waited >= 4_000 && waited < 15_000, { text: textOf(locked), waited: Math.round(waited) })
+  setLeaseStoreWaitForTests(null)
   writer.exec('ROLLBACK')
   writer.close()
+  const untouched = await call('lease_list', {})
+  check('a lease call that meets a store another writer holds waits its turn, and past the wait is refused by name, writing nothing and setting nothing aside', refused(locked, 'lease_take', 'project-leases.sqlite stayed locked by another process for 2 seconds, so this lease call changed nothing') && waited >= 2_000 && waited < 15_000 && untouched.structuredContent?.total === 0 && setAside() === asideBefore, { text: textOf(locked), waited: Math.round(waited), leases: untouched.structuredContent?.total, setAside: setAside() - asideBefore })
   await serviceResumes('after the other writer lets go')
 
   const seeded = new Database(store)
