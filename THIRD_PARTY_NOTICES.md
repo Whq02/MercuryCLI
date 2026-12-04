@@ -119,7 +119,27 @@ The built artifact (`dist/mercury.mjs`) is a self-contained bundle that inlines 
 
 The preservation sweep found 3 NOTICE file(s); each is reproduced verbatim below per Apache-2.0 §4(d).
 
+### @typescript/typescript-aix-ppc64 7.1.0-beta — NOTICE.txt
+### @typescript/typescript-android-arm64 7.1.0-beta — NOTICE.txt
 ### @typescript/typescript-darwin-arm64 7.1.0-beta — NOTICE.txt
+### @typescript/typescript-darwin-x64 7.1.0-beta — NOTICE.txt
+### @typescript/typescript-freebsd-arm64 7.1.0-beta — NOTICE.txt
+### @typescript/typescript-freebsd-x64 7.1.0-beta — NOTICE.txt
+### @typescript/typescript-linux-arm 7.1.0-beta — NOTICE.txt
+### @typescript/typescript-linux-arm64 7.1.0-beta — NOTICE.txt
+### @typescript/typescript-linux-loong64 7.1.0-beta — NOTICE.txt
+### @typescript/typescript-linux-mips64el 7.1.0-beta — NOTICE.txt
+### @typescript/typescript-linux-ppc64 7.1.0-beta — NOTICE.txt
+### @typescript/typescript-linux-riscv64 7.1.0-beta — NOTICE.txt
+### @typescript/typescript-linux-s390x 7.1.0-beta — NOTICE.txt
+### @typescript/typescript-linux-x64 7.1.0-beta — NOTICE.txt
+### @typescript/typescript-netbsd-arm64 7.1.0-beta — NOTICE.txt
+### @typescript/typescript-netbsd-x64 7.1.0-beta — NOTICE.txt
+### @typescript/typescript-openbsd-arm64 7.1.0-beta — NOTICE.txt
+### @typescript/typescript-openbsd-x64 7.1.0-beta — NOTICE.txt
+### @typescript/typescript-sunos-x64 7.1.0-beta — NOTICE.txt
+### @typescript/typescript-win32-arm64 7.1.0-beta — NOTICE.txt
+### @typescript/typescript-win32-x64 7.1.0-beta — NOTICE.txt
 
 ```text
 NOTICES AND INFORMATION
