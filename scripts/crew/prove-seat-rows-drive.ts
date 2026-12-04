@@ -195,7 +195,7 @@ async function run(leg: Leg): Promise<Capture> {
     ...(leg.before === null ? [] : [type(`${leg.before}\r`, COMPOSER, 4), type('', `❯ ${leg.before}`, 6)]),
     type(`${START} launch the crew\r`, COMPOSER, 4),
     moment('waiting for the first byte', 'start', 6, 90),
-    moment('parked · waiting on', 'parked', 5, 60),
+    moment('team lists · parked · waiting on', 'parked', 5, 60),
     ...(leg.before === null ? [{ data: '\x0f', afterPrevTicks: 3 }, moment('detailed transcript', 'parked-transcript', 5, 30), { data: '\x0f', afterPrevTicks: 2 }] : []),
     moment('reasoning', 'thinking', 10, 50),
     moment('Reading', 'reading', 6, 70),
