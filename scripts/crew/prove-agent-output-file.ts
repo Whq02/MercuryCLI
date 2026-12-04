@@ -49,7 +49,7 @@ const { randomUUID } = await import('node:crypto')
 const { historyHead, historyLines } = await import('../../src/sessions/transcripts/historyParts.ts')
 const { createUserMessage } = await import('../../src/engine/messages/messages.ts')
 const { readTailWindow } = await import('../../src/integrations/resources/adapters/agent.ts')
-const { SendMessageTool } = await import('../../src/tools/send-message/SendMessageTool.ts')
+const { ResumeCrewmateTool } = await import('../../src/tools/resume-crewmate/ResumeCrewmateTool.ts')
 const { stopTask } = await import('../../src/engine/tasks/stopTask.ts')
 type AppState = import('../../src/screen/app-state/AppStateStore.ts').AppState
 type SendAnswer = { data: { success: boolean; message: string } }
@@ -164,8 +164,8 @@ completeCrewmateTask({ agentId: quiet }, store.set as never)
 store.set(prev => ({ ...prev, tasks: {} }))
 const stopWords = await stopTask(quiet, { getAppState: store.get, setAppState: store.set }).then(() => '', (error: unknown) => (error as Error).message)
 check('TaskStop on its id answers with the plain miss', stopWords.startsWith('No task found with id'), stopWords)
-const toQuiet = (await SendMessageTool.call({ to: quiet, message: 'anyone there' } as never, ctx, undefined as never, { requestId: 'req_quiet' } as never)) as SendAnswer
-check('SendMessage treats an id with no task or transcript as an unknown address', toQuiet.data.success === false && /no (?:agent named|crewmate by that name or id)/i.test(toQuiet.data.message), toQuiet.data.message)
+const toQuiet = (await ResumeCrewmateTool.call({ to: quiet, message: 'anyone there' } as never, ctx, undefined as never, { requestId: 'req_quiet' } as never)) as SendAnswer
+check('ResumeCrewmate treats an id with no task or transcript as an unknown address', toQuiet.data.success === false && /no (?:agent named|crewmate by that name or id)/i.test(toQuiet.data.message), toQuiet.data.message)
 check('and still no transcript exists for it', !existsSync(quietTranscript) && isEmptyPlainFile(quietNamed))
 await land(quiet, 'a straggler row after the task ended')
 check('a task that ended before any row landed no longer waits: a straggler row leaves its empty file', existsSync(quietTranscript) && isEmptyPlainFile(quietNamed))

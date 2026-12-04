@@ -17,35 +17,38 @@ const { resolveAgentTools, filterToolsForCrewmate } = await import('../../src/to
 const { restrictScoutTools } = await import('../../src/tools/crewmate/scoutPolicy.ts')
 let failures = 0
 let checks = 0
-const resumeRulesHint = 'to fix, make ResumeCrewmate follow the SendMessage rules in the function this check exercises: assembleToolPool in src/tools/kit/toolList.ts, getDenyRuleForTool, toolAlwaysAllowedRule and getAskRuleForTool in src/permissions/rules/decision/rules.ts, wholeToolDenyRulesCovering in src/permissions/rules/ruleReason.ts, resolveAgentTools and filterToolsForAgent in src/tools/crewmate/crewmateLifecycle.ts, restrictScoutTools in src/tools/crewmate/scoutPolicy.ts'
+const RETIRED = ['Send', 'Message'].join('')
+const resumeRulesHint = 'to fix, keep ResumeCrewmate and CrewBoard each under the rules that name it, and no other name, in the function this check exercises: assembleToolPool in src/tools/kit/toolList.ts, getDenyRuleForTool, toolAlwaysAllowedRule and getAskRuleForTool in src/permissions/rules/decision/rules.ts, wholeToolDenyRulesCovering in src/permissions/rules/ruleReason.ts, resolveAgentTools and filterToolsForCrewmate in src/tools/crewmate/crewmateLifecycle.ts, restrictScoutTools in src/tools/crewmate/scoutPolicy.ts'
 const check = (label: string, yes: boolean) => { checks++; if (!yes) failures++; console.log(`[${yes ? 'PASS' : 'FAIL'}] ${label}${yes ? '' : ` — ${resumeRulesHint}`}`) }
 const base = getEmptyToolPermissionContext()
 const pool = assembleToolPool(base, [])
 const names = (tools: readonly { name: string }[]) => tools.map(tool => tool.name)
-check('both verbs are in the session pool', names(pool).includes('SendMessage') && names(pool).includes('ResumeCrewmate'))
+check(`the session pool holds ResumeCrewmate and CrewBoard, and no ${RETIRED}`, names(pool).includes('ResumeCrewmate') && names(pool).includes('CrewBoard') && !names(pool).includes(RETIRED))
 for (const source of ['userSettings', 'cliArg'] as const) {
-  const context = { ...base, alwaysDenyRules: { [source]: ['SendMessage'] } }
+  const context = { ...base, alwaysDenyRules: { [source]: ['ResumeCrewmate'] } }
   const offered = names(assembleToolPool(context, []))
-  check(`${source} SendMessage denial removes both verbs from the pool`, !offered.includes('SendMessage') && !offered.includes('ResumeCrewmate'))
-  check(`${source} inherited denial retains its exact reason and source`, getDenyRuleForTool(context, { name: 'ResumeCrewmate' })?.source === source && wholeToolDenyRulesCovering(context, { name: 'ResumeCrewmate' })[0]?.ruleValue.toolName === 'SendMessage')
+  check(`${source} ResumeCrewmate denial removes it from the pool and leaves CrewBoard`, !offered.includes('ResumeCrewmate') && offered.includes('CrewBoard'))
+  check(`${source} denial keeps its exact reason and source`, getDenyRuleForTool(context, { name: 'ResumeCrewmate' })?.source === source && wholeToolDenyRulesCovering(context, { name: 'ResumeCrewmate' })[0]?.ruleValue.toolName === 'ResumeCrewmate')
+  const stale = { ...base, alwaysDenyRules: { [source]: [RETIRED] } }
+  const still = names(assembleToolPool(stale, []))
+  check(`a ${source} rule that names the retired ${RETIRED} matches nothing: both tools stay in the pool and no rule covers either`, still.includes('ResumeCrewmate') && still.includes('CrewBoard') && getDenyRuleForTool(stale, { name: 'ResumeCrewmate' }) === null && getDenyRuleForTool(stale, { name: 'CrewBoard' }) === null && wholeToolDenyRulesCovering(stale, { name: 'ResumeCrewmate' }).length === 0)
 }
-const onlyResume = names(assembleToolPool({ ...base, alwaysDenyRules: { cliArg: ['ResumeCrewmate'] } }, []))
-check('ResumeCrewmate denial never widens to SendMessage', onlyResume.includes('SendMessage') && !onlyResume.includes('ResumeCrewmate'))
-check('SendMessage allow and ask both cover the resume', toolAlwaysAllowedRule({ ...base, alwaysAllowRules: { cliArg: ['SendMessage'] } }, { name: 'ResumeCrewmate' }) !== null && getAskRuleForTool({ ...base, alwaysAskRules: { cliArg: ['SendMessage'] } }, { name: 'ResumeCrewmate' }) !== null)
-check('content-scoped rules do not inherit', getDenyRuleForTool({ ...base, alwaysDenyRules: { cliArg: ['SendMessage(foo)'] } }, { name: 'ResumeCrewmate' }) === null && wholeToolDenyRulesCovering({ ...base, alwaysDenyRules: { cliArg: ['SendMessage(foo)'] } }, { name: 'ResumeCrewmate' }).length === 0)
-const definition = { source: 'projectSettings', tools: ['Read', 'SendMessage'] } as never
-const declared = names(resolveAgentTools(definition, pool).resolvedTools)
-check('a saved definition listing SendMessage gets both verbs', declared.includes('SendMessage') && declared.includes('ResumeCrewmate'))
-const denied = names(resolveAgentTools({ ...definition as object, disallowedTools: ['SendMessage'] } as never, pool).resolvedTools)
-check('a saved definition denying SendMessage loses both verbs', !denied.includes('SendMessage') && !denied.includes('ResumeCrewmate'))
-const narrow = names(resolveAgentTools({ ...definition as object, disallowedTools: ['ResumeCrewmate'] } as never, pool).resolvedTools)
-check('a definition can deny only the resume', narrow.includes('SendMessage') && !narrow.includes('ResumeCrewmate'))
-const scoped = names(resolveAgentTools({ source: 'projectSettings', tools: ['SendMessage(foo)'] } as never, pool).resolvedTools)
-check('a content-scoped declared entry does not inherit', !scoped.includes('ResumeCrewmate'))
+const onlyBoard = names(assembleToolPool({ ...base, alwaysDenyRules: { cliArg: ['CrewBoard'] } }, []))
+check('a CrewBoard denial removes the board and never widens to ResumeCrewmate', !onlyBoard.includes('CrewBoard') && onlyBoard.includes('ResumeCrewmate'))
+check('an allow or an ask that names the retired tool covers nothing', toolAlwaysAllowedRule({ ...base, alwaysAllowRules: { cliArg: [RETIRED] } }, { name: 'ResumeCrewmate' }) === null && getAskRuleForTool({ ...base, alwaysAskRules: { cliArg: [RETIRED] } }, { name: 'ResumeCrewmate' }) === null)
+check('an allow and an ask that name ResumeCrewmate cover it', toolAlwaysAllowedRule({ ...base, alwaysAllowRules: { cliArg: ['ResumeCrewmate'] } }, { name: 'ResumeCrewmate' }) !== null && getAskRuleForTool({ ...base, alwaysAskRules: { cliArg: ['ResumeCrewmate'] } }, { name: 'ResumeCrewmate' }) !== null)
+const stale = resolveAgentTools({ source: 'projectSettings', tools: ['Read', RETIRED] } as never, pool)
+check(`a saved definition that lists the retired ${RETIRED} gets Read and the board, is told the entry names no tool, and gets no ResumeCrewmate by it`, names(stale.resolvedTools).includes('Read') && names(stale.resolvedTools).includes('CrewBoard') && !names(stale.resolvedTools).includes('ResumeCrewmate') && stale.invalidTools.includes(RETIRED))
+const listed = names(resolveAgentTools({ source: 'projectSettings', tools: ['Read', 'ResumeCrewmate'] } as never, pool).resolvedTools)
+check('a saved definition that lists ResumeCrewmate gets it', listed.includes('ResumeCrewmate') && listed.includes('Read'))
+const denied = names(resolveAgentTools({ source: 'projectSettings', disallowedTools: [RETIRED] } as never, pool).resolvedTools)
+check(`a saved definition that denies the retired ${RETIRED} loses neither tool`, denied.includes('ResumeCrewmate') && denied.includes('CrewBoard'))
+const narrow = names(resolveAgentTools({ source: 'projectSettings', disallowedTools: ['ResumeCrewmate'] } as never, pool).resolvedTools)
+check('a definition can deny only the resume', narrow.includes('CrewBoard') && !narrow.includes('ResumeCrewmate'))
 const background = names(filterToolsForCrewmate({ tools: pool }))
-check('a crewmate (foreground or background, one filter) can hold both verbs', background.includes('SendMessage') && background.includes('ResumeCrewmate'))
+check('a crewmate (foreground or background, one filter) can hold both', background.includes('CrewBoard') && background.includes('ResumeCrewmate'))
 const scout = names(restrictScoutTools(pool))
-check('the scout holds neither verb', !scout.includes('SendMessage') && !scout.includes('ResumeCrewmate'))
+check('the scout holds the board and no ResumeCrewmate', scout.includes('CrewBoard') && !scout.includes('ResumeCrewmate'))
 console.log(`resume-agent-rules: ${checks} checks, ${failures} failed`)
 rmSync(home, { recursive: true, force: true })
 process.exit(failures ? 1 : 0)

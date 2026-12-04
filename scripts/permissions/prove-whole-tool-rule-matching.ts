@@ -15,7 +15,7 @@ const { toolAlwaysAllowedRule, getDenyRuleForTool, getAskRuleForTool } = await i
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => {
   if (!ok) failures++
-  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? ` — ${detail}` : ''}${ok ? '' : ' — change toolAlwaysAllowedRule, getDenyRuleForTool or getAskRuleForTool in src/permissions/rules/decision/rules.ts, wholeToolDenyRulesCovering in src/permissions/rules/ruleReason.ts, or RULE_INHERITS in src/tools/kit/crewmateBarredTools.ts'}`)
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? ` — ${detail}` : ''}${ok ? '' : ' — change toolAlwaysAllowedRule, getDenyRuleForTool or getAskRuleForTool in src/permissions/rules/decision/rules.ts or wholeToolDenyRulesCovering in src/permissions/rules/ruleReason.ts'}`)
 }
 
 const base = getEmptyToolPermissionContext()
@@ -32,8 +32,7 @@ check('a rule naming the tool matches it', allowed(['Read'], { name: 'Read' }) =
 check('a rule naming another tool does not', allowed(['Read'], { name: 'Edit' }) === null)
 check('a rule with content never matches the whole tool', allowed(['Bash(ls *)'], { name: 'Bash' }) === null && denied(['Bash(ls *)'], { name: 'Bash' }) === null)
 check('the first matching rule in table order answers', denied(['Edit', 'Read', 'Read'], { name: 'Read' }) === 'Read')
-check('an inherited name matches through the inherits table', denied(['SendMessage'], { name: 'ResumeCrewmate' }) === 'SendMessage')
-check('inheritance runs one way only', denied(['ResumeCrewmate'], { name: 'SendMessage' }) === null)
+check('no rule reaches a tool by another tool\'s name: a rule that names a tool this build does not offer matches nothing', denied(['RetiredNoteTool'], { name: 'ResumeCrewmate' }) === null && allowed(['RetiredNoteTool'], { name: 'ResumeCrewmate' }) === null && asked(['RetiredNoteTool'], { name: 'ResumeCrewmate' }) === null)
 check('the LSP family selector matches an LSP tool', asked(['LSP'], { name: 'LspRead' }) === 'LSP')
 check('the LSP family selector matches no other tool', asked(['LSP'], { name: 'Read' }) === null)
 
@@ -84,11 +83,8 @@ console.log('a server whose name carries a double underscore keeps its own bound
 
 console.log('a tool named like an object property is looked up without a throw')
 {
-  const { RULE_INHERITS } = await import('../../src/tools/kit/crewmateBarredTools.ts')
   const { wholeToolDenyRulesCovering } = await import('../../src/permissions/rules/ruleReason.ts')
   const words = ['toString', 'constructor', '__proto__', 'hasOwnProperty', 'valueOf']
-  check('the inherits table carries no object prototype', Object.getPrototypeOf(RULE_INHERITS) === null)
-  check('a prototype word reads as absent from the table', words.every(word => RULE_INHERITS[word] === undefined))
   const context = { ...base, alwaysDenyRules: { cliArg: ['Bash'] }, alwaysAllowRules: { cliArg: ['Read'] }, alwaysAskRules: { cliArg: ['Edit'] } }
   for (const word of words) {
     const shapes: Tool[] = [{ name: word }, { name: `mcp__${word}__${word}`, mcpInfo: { serverName: word, toolName: word } }]
@@ -103,7 +99,6 @@ console.log('a tool named like an object property is looked up without a throw')
       check(`${shape.mcpInfo ? 'an MCP' : 'a bare'} tool named ${word} is looked up and matches no rule`, outcome === 'no match', outcome)
     }
   }
-  check('the inherited name still matches through the table', denied(['SendMessage'], { name: 'ResumeCrewmate' }) === 'SendMessage')
 }
 
 console.log(failures ? `FAIL whole-tool rule matching: ${failures} failures` : 'PASS whole-tool rule matching')

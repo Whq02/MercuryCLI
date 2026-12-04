@@ -55,7 +55,7 @@ const { observedDiagnosticsOf, passedOnRecordsOf, settleObservedPayloads } = awa
 const { buildCrewmateResultEnvelope, formatEnvelopeBlock, proseForCaller } = await import('../../src/crew/agent-results/normalize.ts')
 const { observedCitedSource, observedDiagnostics, observedLeaseHandoffs, observedMergeVerdict, observedOf, observedTestResults } = await import('../../src/crew/payloads/observed.ts')
 const { CREW_PAYLOAD_LIMITS, crewPayloadLimitRefusal, renderCrewPayloads, sentPayloads, storedCrewPayloads } = await import('../../src/crew/payloads/contracts.ts')
-const { messageWithPayloads } = await import('../../src/tools/send-message/crewAddress.ts')
+const { messageWithPayloads } = await import('../../src/tools/resume-crewmate/crewAddress.ts')
 const { buildTool, getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 const boardModule = await import('../../src/crew/board/implementation.ts')
 
@@ -439,7 +439,7 @@ if (!existsSync(join(ROOT, 'dist', 'mercury.mjs')) || built.stale) {
   mkdirSync(join(world.project, 'src'), { recursive: true })
   writeFileSync(join(world.project, 'src', 'ledger.ts'), LEDGER_BEFORE)
   writeFileSync(join(world.project, 'test_ledger.py'), 'import unittest\n\n\nclass LedgerTest(unittest.TestCase):\n    def test_balance(self):\n        self.assertEqual(2 + 2, 4)\n\n    def test_overdraft(self):\n        self.assertEqual(2 + 3, 4, "an overdraft must stop at the limit")\n\n\nif __name__ == "__main__":\n    unittest.main()\n')
-  const session = bootLead(world, ['--sovereign', '--session-id', randomUUID()], ['Crewmate', 'CrewBoard', 'SendMessage', 'ResumeCrewmate', 'Bash'])
+  const session = bootLead(world, ['--sovereign', '--session-id', randomUUID()], ['Crewmate', 'CrewBoard', 'ResumeCrewmate', 'Bash'])
   try {
     session.submit('PIU-go')
     await session.waitFor('the lead settled', () => session.frames.filter(row => row.type === 'outcome').length >= 1)

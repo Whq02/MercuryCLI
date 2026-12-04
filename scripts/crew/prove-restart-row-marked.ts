@@ -51,7 +51,7 @@ const receipt: Message = {
   timestamp: stamp(),
   message: {
     role: 'user',
-    content: [{ type: 'tool_result', tool_use_id: 'toolu_sleep', content: [{ type: 'text', text: `${lr.BACKGROUND_LAUNCH_LINE}\nagentId: agent-sleep (internal — do not mention it to the user). To continue this crewmate, use SendMessage addressed to that id.\nThe crewmate is working in the background — you will be notified automatically when it completes.` }] }],
+    content: [{ type: 'tool_result', tool_use_id: 'toolu_sleep', content: [{ type: 'text', text: `${lr.BACKGROUND_LAUNCH_LINE}\nagentId: agent-sleep (internal — do not mention it to the user). To continue this crewmate, use ResumeCrewmate addressed to that id.\nThe crewmate is working in the background — you will be notified automatically when it completes.` }] }],
   },
 } as unknown as Message
 const userRow = (text: string): Message => ({ type: 'user', uuid: `u-${++n}`, timestamp: stamp(), message: { role: 'user', content: text } }) as unknown as Message
