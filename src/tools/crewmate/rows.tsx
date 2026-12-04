@@ -4,6 +4,7 @@ import { CrewmateProgressLine } from './CrewmateProgressLine.js'
 import { ConfigurableShortcutHint } from '../../screen/keys/ConfigurableShortcutHint.js'
 import { CtrlOToExpand, NestedRowsProvider } from '../../screen/messages/CtrlOToExpand.js'
 import { Message as MessageComponent } from '../../screen/messages/Message.js'
+import { TranscriptLookupsContext } from '../../screen/messages/transcriptLookups.js'
 import { MessageResponse } from '../kit/MessageResponse.js'
 import { FallbackToolUseErrorMessage } from '../kit/FallbackToolUseErrorMessage.js'
 import { FallbackToolUseRejectedMessage } from '../kit/FallbackToolUseRejectedMessage.js'
@@ -615,7 +616,9 @@ function factsForEntry(agents: readonly CrewmateFacts[], entry: GroupedEntry): C
   return crewmateByToolUse(agents, entry.toolUseID)
 }
 
-function CrewmateRows({ entries, animate }: { entries: GroupedEntry[]; animate: boolean }): React.ReactNode {
+function CrewmateRows({ launched, animate }: { launched: GroupedEntry[]; animate: boolean }): React.ReactNode {
+  const { seatStarts } = React.useContext(TranscriptLookupsContext)
+  const entries = React.useMemo(() => launched.filter(entry => entry.agentId === undefined || !seatStarts.has(entry.agentId)), [launched, seatStarts])
   const crewRows = useSessionCrew()
   const agents = React.useMemo(() => crewRows.map(row => row.facts), [crewRows])
   const anyRunning = React.useMemo(() => entries.some(entry => factsForEntry(agents, entry)?.running === true), [agents, entries])
@@ -755,7 +758,7 @@ function summarizeLastTool(
 
 export function renderGroupedCrewmateToolUse(
   toolUses: GroupedToolUse[],
-  options: { shouldAnimate: boolean; tools: Tools; seatStarts?: ReadonlySet<string> },
+  options: { shouldAnimate: boolean; tools: Tools },
 ): React.ReactNode {
   const analyzed = toolUses.map(raw => {
     const input = parseGroupInput(raw)
@@ -830,7 +833,7 @@ export function renderGroupedCrewmateToolUse(
         )}
       </Box>
       <CrewmateRows
-        entries={entries.filter(entry => entry.agentId === undefined || options.seatStarts?.has(entry.agentId) !== true)}
+        launched={entries}
         animate={options.shouldAnimate && !allResolved}
       />
     </Box>

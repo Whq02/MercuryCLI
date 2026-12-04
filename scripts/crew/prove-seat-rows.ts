@@ -142,21 +142,37 @@ class Input extends EventEmitter {
   get readableLength(): number { return 0 }
 }
 const tools = [...getTools(getDefaultAppState().toolPermissionContext).filter((tool: { name: string }) => tool.name !== CREWMATE_TOOL_NAME), CrewmateTool]
-async function frameOf(records: Rec[], columns = 100): Promise<string[]> {
+async function frameOf(records: Rec[], columns = 100, later?: Rec[]): Promise<string[]> {
   initializeSurfaceRoute(ROOT_CHAT_ROUTE)
+  let shown = records
+  const listeners = new Set<() => void>()
+  const subscribe = (listener: () => void): (() => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
+  const read = (): Rec[] => shown
+  function Harness(): React.ReactNode {
+    const now = React.useSyncExternalStore(subscribe, read, read)
+    return h(KeybindingSetup, null, h(Messages as never, { messages: now, tools, commands: [], verbose: false, toolJSX: null, toolUseConfirmQueue: [], inProgressToolUseIDs: new Set<string>(), isRewindPickerVisible: false, conversationId: 'seat-rows', screen: 'prompt', streamingToolUses: [], isLoading: false, suppressLogo: true } as never))
+  }
   const stdout = new Output(columns)
   const ink = new ScreenInstance({ stdout: stdout as never, stdin: new Input() as never, stderr: new Output(columns) as never, exitOnCtrlC: false, patchConsole: false })
   instances.set(stdout as never, ink)
-  ink.render(h(App, { initialState: { ...getDefaultAppState(), expandedView: 'none' }, getFpsMetrics: () => undefined }, h(KeybindingSetup, null, h(Messages as never, { messages: records, tools, commands: [], verbose: false, toolJSX: null, toolUseConfirmQueue: [], inProgressToolUseIDs: new Set<string>(), isRewindPickerVisible: false, conversationId: 'seat-rows', screen: 'prompt', streamingToolUses: [], isLoading: false, suppressLogo: true } as never))))
+  ink.render(h(App, { initialState: { ...getDefaultAppState(), expandedView: 'none' }, getFpsMetrics: () => undefined }, h(Harness)))
   const lines = (): string[] => stripAnsi(ink.lastFrameText()).split('\n').map(line => line.replace(/\s+$/, '')).filter(line => line.trim() !== '')
-  const end = Date.now() + 6000
-  let last = ''
-  let steady = 0
-  while (Date.now() < end && steady < 12) {
-    await new Promise(tick => setTimeout(tick, 50))
-    const now = lines().join('\n')
-    steady = now === last && now !== '' ? steady + 1 : 0
-    last = now
+  const steadied = async (): Promise<void> => {
+    const end = Date.now() + 6000
+    let last = ''
+    let steady = 0
+    while (Date.now() < end && steady < 12) {
+      await new Promise(tick => setTimeout(tick, 50))
+      const now = lines().join('\n')
+      steady = now === last && now !== '' ? steady + 1 : 0
+      last = now
+    }
+  }
+  await steadied()
+  if (later !== undefined) {
+    shown = later
+    for (const listener of listeners) listener()
+    await steadied()
   }
   const out = lines()
   ink.unmount()
@@ -178,6 +194,8 @@ section('§4 the launch block is decided from the transcript: a member leaves th
   check('with every start row the header stands alone', all.some(line => line.includes('3 background crewmates launched')) && tree(all).length === 0 && SEATS.every(seat => all.filter(line => line.includes(`[${seat}] joined · team lists`)).length === 1), j(all))
   const old = await frameOf([...calls, ...answers, ...SEATS.map((seat, n) => started(30 + n, seat, false))])
   check('a start row from an older build carries no agent id: it paints as it did, and the block keeps its members', tree(old).length === 3 && SEATS.every(seat => old.some(line => /^\d\d:\d\d:\d\d \[/.test(line.trim()) && line.trim().endsWith(`[${seat}] joined · team lists`))), j(old))
+  const late = await frameOf([...calls, ...answers], 100, [...calls, ...answers, ...SEATS.map((seat, n) => started(30 + n, seat))])
+  check('start rows that land after the block has settled still take their seats out of its tree', late.some(line => line.includes('3 background crewmates launched')) && tree(late).length === 0 && SEATS.every(seat => late.filter(line => line.includes(`[${seat}] joined · team lists`)).length === 1), j(late))
 }
 
 section('§5 the park row: one row, with the fold when it carries the seat\'s final message')
