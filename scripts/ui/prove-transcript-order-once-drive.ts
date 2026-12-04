@@ -120,9 +120,10 @@ function factsOf(body: unknown, journey: Journey): Facts {
     }
   }
   const last = items[items.length - 1]
-  const lastText = last?.role === 'user' ? unreminded(textOf(last.content)) : ''
+  const lastWhole = last?.role === 'user' ? textOf(last.content) : ''
+  const lastText = unreminded(lastWhole)
   const lastHasResult = last?.role === 'user' && blocksOf(last.content).some(x => x.type === 'tool_result')
-  const notice = !lastHasResult && (lastText.includes('task-notification') || lastText.includes('<task-id>') || lastText.includes('task-id'))
+  const notice = !lastHasResult && (lastText.includes('task-notification') || lastText.includes('<task-id>') || lastText.includes('task-id') || lastWhole.includes('crew-board-event:'))
   const opening = userTexts.find(t => t !== '') ?? ''
   return { ask: seat ? SEAT_MARK : journey.ask, step, seat, notice, results, toolNames, opening: opening.slice(0, 120) }
 }
@@ -242,7 +243,7 @@ const JOURNEYS: Journey[] = [
       return { kind: 'text', text: DONE }
     },
     seat: f => {
-      if (f.step === 0) return { kind: 'tools', tools: [{ name: 'SendMessage', input: { to: 'main', summary: 'the seat greets main', message: `${SEAT_MARK} hello from the seat` } }] }
+      if (f.step === 0) return { kind: 'tools', tools: [{ name: 'CrewBoard', input: { op: 'post', kind: 'ask', text: `${SEAT_MARK} hello from the seat`, mentions: ['main'] } }] }
       return { kind: 'text', text: `${SEAT_MARK} done` }
     },
   },
