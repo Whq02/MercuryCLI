@@ -15,6 +15,7 @@ export const host: KeyHost = {
     { id: 'deepseek-ai/DeepSeek-V4-Pro' },
     { id: 'qwen38-27b', contextWindow: 1000000 },
   ],
+  needsReplyCap: true,
   liveList: true,
   note: 'runs nothing until credits are bought',
   sources: [
