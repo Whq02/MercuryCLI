@@ -143,7 +143,7 @@ async function kindAt(path: string): Promise<'absent' | 'folder' | 'other'> {
 
 async function spelledOnDisk(checkout: string, path: string): Promise<string> {
   const parts: string[] = []
-  for (const part of path.split('/')) {
+  for (const part of path.split(posix.sep)) {
     const folder = join(checkout, ...parts)
     const names = await readdir(folder).catch(() => [] as string[])
     let spelled = part

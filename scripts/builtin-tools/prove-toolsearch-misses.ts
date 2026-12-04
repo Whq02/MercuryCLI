@@ -99,21 +99,30 @@ section('§4 the roads that do not move')
   check('the data object keeps its three required fields', ['matches', 'query', 'total_deferred_tools'].every(key => key in sleep))
 }
 
-section('§5 swarm words find the launcher and the board on the real roster')
+section('§5 swarm words find the launcher on the real roster, and the board wherever it is not already loaded in full')
 {
-  const { runSwarmCommand } = await import('../../src/commands/swarm/swarm.ts')
   const { getAllBaseTools } = await import('../../src/tools/kit/toolList.ts')
   const { isDeferredToolFor } = await import('../../src/tools/tool-search/prompt.ts')
   const { searchToolsWithKeywords } = await import('../../src/tools/tool-search/ToolSearchTool.ts')
-  runSwarmCommand('on')
   const tools = getAllBaseTools()
-  for (const model of ['claude-fable-5-1', 'gemini-4-argon']) {
+  const boardRule = 'the board is loaded in full for a hosted lead and deferred for a lead on the local profile: loadInFullOnCloud on the tool in src/crew/board/implementation.ts, read by loadsInFullFor in src/tools/tool-search/prompt.ts'
+  check('the roster offers the launcher and the board', ['Crewmate', 'CrewBoard'].every(name => tools.some(tool => tool.name === name)), `${tools.map(tool => tool.name).join(', ')} | swarmTools in src/crew/board/seam.ts puts the board in every session's roster`)
+  for (const [model, boardInFull] of [['claude-fable-5-1', true], ['gemini-4-argon', true], ['local/qwen3-32b', false]] as const) {
     const deferred = tools.filter(tool => isDeferredToolFor(tool, model))
-    check(`${model}: launcher and board remain deferred`, ['Crewmate', 'CrewBoard'].every(name => deferred.some(tool => tool.name === name)))
+    const boardDeferred = deferred.some(tool => tool.name === 'CrewBoard')
+    check(
+      boardInFull ? `${model}: the launcher remains deferred, and the board a hosted lead holds in full is out of the deferred pool` : `${model}: launcher and board remain deferred for a lead on the local profile`,
+      deferred.some(tool => tool.name === 'Crewmate') && boardDeferred === !boardInFull,
+      `CrewBoard deferred: ${boardDeferred} | ${boardRule}`,
+    )
     const ctx = { ...context(), options: { tools, engineModel: model } }
     for (const query of ['swarm', 'agents', 'seats', 'team', 'launch', 'wave']) {
       const ranked = await searchToolsWithKeywords(query, deferred, tools, 5)
-      check(`${model}: ${query} returns Crewmate and CrewBoard`, ranked.includes('Crewmate') && ranked.includes('CrewBoard'), ranked.join(', '))
+      check(
+        boardInFull ? `${model}: ${query} returns Crewmate, and not the board the lead already holds` : `${model}: ${query} returns Crewmate and CrewBoard`,
+        ranked.includes('Crewmate') && ranked.includes('CrewBoard') === !boardInFull,
+        `${ranked.join(', ')} | ${boardRule}`,
+      )
       const result = await ToolSearchTool.call({ query, max_results: 5 }, ctx as never)
       check(`${model}: ${query} dispatch uses the same ranking`, JSON.stringify(result.data.matches) === JSON.stringify(ranked))
     }

@@ -155,8 +155,7 @@ function foldersOf(project: Project): Set<string> {
 
 function packageHomes(file: string, specifier: string): string[] {
   if (specifier === '' || specifier.startsWith('.') || specifier.startsWith('#') || specifier.includes(':') || path.isAbsolute(specifier)) return []
-  const parts = specifier.split('/')
-  const name = specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]!
+  const name = specifier.match(/^(?:@[^/]*\/)?[^/]*/)?.[0] ?? specifier
   const homes: string[] = []
   for (const wanted of [name, `@types/${name.replace(/^@/, '').replace('/', '__')}`]) {
     for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {

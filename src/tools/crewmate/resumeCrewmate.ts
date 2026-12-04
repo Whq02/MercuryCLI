@@ -3,6 +3,7 @@ import { processOwnerForLane } from '../../engine/run-owner/resolveOwner.js'
 import { stat, utimes } from 'node:fs/promises'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { getCrewmateModel } from '../../models/catalogue/crewmateModel.js'
+import { choiceSignOuts, runWithModelChoice } from '../../models/roads/providerUsage.js'
 import { crewmateModelOverride } from '../../crew/crewmates/crewmateModelWord.js'
 import { recordAfterResume } from '../../crew/crewmates/crewmateRecord.js'
 import type { Message } from '../../engine/message-shapes/message.js'
@@ -192,6 +193,12 @@ export async function resumeCrewmateBackground(args: {
       ? await crewmateModelOverride(args.model, parentModel)
       : meta?.model
   const lifecycleModel = getCrewmateModel(selectedAgent.model, parentModel, restoredModel)
+  const modelChoice =
+    args.model !== undefined
+      ? { model: lifecycleModel, signOuts: choiceSignOuts(lifecycleModel) }
+      : meta?.model === lifecycleModel && meta.modelSignOuts !== undefined
+        ? { model: lifecycleModel, signOuts: meta.modelSignOuts }
+        : undefined
   const storedEffort =
     meta?.effortOverride !== undefined && isEffortLevel(meta.effortOverride)
       ? meta.effortOverride
@@ -367,6 +374,7 @@ export async function resumeCrewmateBackground(args: {
         ...(meta?.instructionDigest !== undefined ? { instructionDigest: meta.instructionDigest } : {}),
       },
       model: restoredModel,
+      modelSignOuts: modelChoice?.signOuts,
       effortOverride: args.effort ?? meta?.effortOverride,
     })
     await writeCrewmateMetadata(typedAgentId, updatedRecord)
@@ -404,6 +412,7 @@ export async function resumeCrewmateBackground(args: {
     restoredModel,
     restoredEffort,
     lifecycleModel,
+    modelChoice,
     structuredOutputSpec,
     contentReplacementState,
     worktreePath,
@@ -441,6 +450,7 @@ function startResumedLifecycle(input: {
   restoredModel: string | undefined
   restoredEffort: EffortLevel | undefined
   lifecycleModel: string
+  modelChoice: { model: string; signOuts: number | undefined } | undefined
   structuredOutputSpec: ReturnType<typeof restoreStructuredOutputSpec>
   contentReplacementState: ReturnType<typeof reconstructForCrewmateResume>
   worktreePath: string | undefined
@@ -466,6 +476,7 @@ function startResumedLifecycle(input: {
     restoredModel,
     restoredEffort,
     lifecycleModel,
+    modelChoice,
     structuredOutputSpec,
     contentReplacementState,
     worktreePath,
@@ -484,7 +495,8 @@ function startResumedLifecycle(input: {
     invocationEmitted: false,
   }
   const startTime = Date.now()
-  void runWithCrewmateContext(agentContext, () =>
+  const underChoice = <T,>(work: () => T): T => (modelChoice !== undefined ? runWithModelChoice(modelChoice.model, modelChoice.signOuts, work) : work())
+  void underChoice(() => runWithCrewmateContext(agentContext, () =>
     runWithCwdOverride(targetCwd, () =>
       runAsyncCrewmateLifecycle({
         taskId: agentId,
@@ -556,7 +568,7 @@ function startResumedLifecycle(input: {
         canUseTool,
       }),
     ),
-  )
+  ))
 }
 
 async function foldResumedLane(lane: Omit<Parameters<typeof foldLaneAtSettle>[0], 'completed'>, rootSetAppState: ToolUseContext['setAppState']): Promise<void> {

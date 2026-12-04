@@ -391,6 +391,7 @@ src/crew/leases/store.ts	ended	owner	module	Session state retained in this modul
 src/crew/leases/store.ts	hooksInstalled	process	module	idempotent one-time guard installing lease cleanup and session-switch listeners
 src/crew/leases/store.ts	owned	owner	module	Agent state retained in this module
 src/crew/leases/store.ts	sessionRevision	process	module	process-wide monotonic session-switch generation counter for lease acquisition race checks
+src/crew/leases/store.ts	writeWaitForTests	test	module	test-only lease-store write wait installed by setLeaseStoreWaitForTests in 1 proof
 src/crew/payloads/contracts.ts	CREW_MERGE_REASONS	process	module	load-time data; no local writer
 src/crew/payloads/contracts.ts	CREW_MERGE_STAGES	process	module	load-time data; no local writer
 src/crew/payloads/contracts.ts	CREW_MERGE_STATUSES	process	module	load-time data; no local writer
