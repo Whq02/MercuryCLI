@@ -28,19 +28,17 @@ try {
   const empty = join(scratch, 'missing')
   mkdirSync(empty)
   process.env.MERCURY_NATIVE_PACK_DIR = empty
-  loader.resetNativeForTest()
   live = t.resolveTranscriber()
   assert.equal(live.state, 'none', 'absent pack cannot fall back to a signed-in family')
   assert.match(live.state === 'none' ? live.note : '', /MERCURY_NATIVE_PACK_DIR is unusable/, 'resolveTranscriber in src/integrations/voice/transcribe.ts should put MERCURY_NATIVE_PACK_DIR is unusable in its note when the pack dir is empty')
   words.push(describeVoiceReadiness().detail)
   Object.assign(process.env, fx.env)
-  loader.resetNativeForTest()
   floor.seedCpuFloorProbeForTest({ state: 'unmet', via: 'flags', missing: ['avx2'] })
   live = t.resolveTranscriber()
   assert.equal(live.state, 'none', 'resolveTranscriber in src/integrations/voice/transcribe.ts should return state none when the CPU floor probe is unmet')
   assert.match(live.state === 'none' ? live.note : '', /CPU lacks AVX2/, 'resolveTranscriber in src/integrations/voice/transcribe.ts should name the missing AVX2 in its note when the CPU floor is unmet')
   words.push(describeVoiceReadiness().detail)
-  loader.resetNativeForTest()
+  floor.seedCpuFloorProbeForTest(null)
   const broken = localFixture(join(scratch, 'broken'))
   writeFileSync(broken.addon, "throw new Error('fixture missing library')")
   Object.assign(process.env, broken.env)
@@ -62,6 +60,5 @@ try {
   console.log('prove-transcriber-picker: green — present, absent, CPU floor, cannot-load, no cloud wires or selection pin')
 } finally {
   globalThis.fetch = realFetch
-  loader.resetNativeForTest()
   rmSync(scratch, { recursive: true, force: true })
 }

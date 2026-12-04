@@ -96,7 +96,7 @@ console.log('\n2. voice/capture.ts + voice/voiceSession.ts — failed cancelCapt
 {
   const r = runSubprocess(`
     const { mock } = await import('bun:test')
-    const realPack = await import(path.join(SRC, 'integrations/voice-pack/voicePack.ts'))
+    const realLoader = await import(path.join(SRC, 'platform/native/loader.ts'))
     let cancelCalls = 0
     const addon = {
       packVersion: () => '1.0.0',
@@ -115,13 +115,14 @@ console.log('\n2. voice/capture.ts + voice/voiceSession.ts — failed cancelCapt
       reclaimTerminal: () => ({ reclaimed: false }),
     }
     const manifest = {
-      name: 'mercury-voice', version: '1.0.0', platform: 'test', addon: 'a.node',
-      addonSha256: '0'.repeat(64), sourceTreeDigest: '0'.repeat(64), cargo: '1', crates: [], fileCount: 1, treeDigest: '0'.repeat(64),
+      name: 'mercury-native', stamp: '', platform: 'test', sourceTreeDigest: '0'.repeat(64), cargo: '1',
+      files: [{ file: 'a.node', sha256: '0'.repeat(64), packs: ['voice'] }], packs: { voice: { version: '1.0.0' } }, crates: [], fileCount: 1, treeDigest: '0'.repeat(64),
     }
-    mock.module(path.join(SRC, 'integrations/voice-pack/voicePack.ts'), () => ({
-      ...realPack,
-      resolveVoicePackDir: () => ({ state: 'ok', dir: PROJECT, addonPath: path.join(PROJECT, 'a.node'), manifest, source: 'override' }),
-      loadVoiceAddon: () => ({ state: 'ok', addon, dir: PROJECT, manifest, source: 'override' }),
+    const resolved = { dir: PROJECT, file: path.join(PROJECT, 'a.node'), packs: ['voice'], manifest, record: manifest.packs.voice, source: 'override' }
+    mock.module(path.join(SRC, 'platform/native/loader.ts'), () => ({
+      ...realLoader,
+      resolveNativePack: pack => pack === 'voice' ? { state: 'ok', ...resolved } : realLoader.resolveNativePack(pack),
+      loadNativePack: pack => pack === 'voice' ? { state: 'ok', addon, ...resolved } : realLoader.loadNativePack(pack),
     }))
     const capture = await import(path.join(SRC, 'integrations/voice/capture.ts'))
     const h = await capture.startCapture({ backend: { state: 'ok', kind: 'vendored', detail: 'stub', pinned: true } })
@@ -141,7 +142,7 @@ console.log('\n3. voice/voiceSession.ts — cancelVoiceCapture keeps active hand
 {
   const r = runSubprocess(`
     const { mock } = await import('bun:test')
-    const realPack = await import(path.join(SRC, 'integrations/voice-pack/voicePack.ts'))
+    const realLoader = await import(path.join(SRC, 'platform/native/loader.ts'))
     const realTranscribe = await import(path.join(SRC, 'integrations/voice/transcribe.ts'))
     let cancelCalls = 0
     const addon = {
@@ -161,13 +162,14 @@ console.log('\n3. voice/voiceSession.ts — cancelVoiceCapture keeps active hand
       reclaimTerminal: () => ({ reclaimed: false }),
     }
     const manifest = {
-      name: 'mercury-voice', version: '1.0.0', platform: 'test', addon: 'a.node',
-      addonSha256: '0'.repeat(64), sourceTreeDigest: '0'.repeat(64), cargo: '1', crates: [], fileCount: 1, treeDigest: '0'.repeat(64),
+      name: 'mercury-native', stamp: '', platform: 'test', sourceTreeDigest: '0'.repeat(64), cargo: '1',
+      files: [{ file: 'a.node', sha256: '0'.repeat(64), packs: ['voice'] }], packs: { voice: { version: '1.0.0' } }, crates: [], fileCount: 1, treeDigest: '0'.repeat(64),
     }
-    mock.module(path.join(SRC, 'integrations/voice-pack/voicePack.ts'), () => ({
-      ...realPack,
-      resolveVoicePackDir: () => ({ state: 'ok', dir: PROJECT, addonPath: path.join(PROJECT, 'a.node'), manifest, source: 'override' }),
-      loadVoiceAddon: () => ({ state: 'ok', addon, dir: PROJECT, manifest, source: 'override' }),
+    const resolved = { dir: PROJECT, file: path.join(PROJECT, 'a.node'), packs: ['voice'], manifest, record: manifest.packs.voice, source: 'override' }
+    mock.module(path.join(SRC, 'platform/native/loader.ts'), () => ({
+      ...realLoader,
+      resolveNativePack: pack => pack === 'voice' ? { state: 'ok', ...resolved } : realLoader.resolveNativePack(pack),
+      loadNativePack: pack => pack === 'voice' ? { state: 'ok', addon, ...resolved } : realLoader.loadNativePack(pack),
     }))
     mock.module(path.join(SRC, 'integrations/voice/transcribe.ts'), () => ({
       ...realTranscribe,
