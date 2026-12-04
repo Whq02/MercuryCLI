@@ -1,6 +1,6 @@
 {
   "name": "lightcraft",
-  "version": "0.21.1",
+  "version": "0.22.0",
   "description": "Develop photos in the open LightCraft library.",
   "contributes": {
     "skills": ["./skills"],
