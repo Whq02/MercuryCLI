@@ -33,13 +33,13 @@ export function whisperGpuFor(platform: string, arch: string): 'metal' | 'none' 
   return platform === 'darwin' && arch === 'arm64' ? 'metal' : 'none'
 }
 
-export interface WhisperPackCrate {
+interface WhisperPackCrate {
   name: string
   version: string
   license: string
 }
 
-export interface WhisperPackManifest {
+interface WhisperPackManifest {
   name: typeof WHISPER_PACK_NAME
   version: string
   platform: string
