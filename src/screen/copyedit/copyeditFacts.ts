@@ -4,9 +4,9 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { getGlobalConfig } from '../../platform/settings/config.js'
 import type { CopyeditEngineRow } from '../../tools/copyedit/engine.js'
 import { disconnectedCopyeditBank, locateCopyeditFile, type CopyeditFilePlace, type CopyeditFileState } from '../../tools/copyedit/engines/local/files.js'
-import { bestCopyeditFit, copyeditFit, copyeditOnCpu, readCopyeditMachine, type CopyeditFit, type CopyeditMachine } from '../../tools/copyedit/engines/local/fit.js'
+import { bestCopyeditFit, copyeditFit, copyeditOnCpu, type CopyeditFit, type CopyeditMachine } from '../../tools/copyedit/engines/local/fit.js'
 import { COPYEDIT_ROWS } from '../../tools/copyedit/engines/table.js'
-import { copyeditSwitchOf } from '../../tools/copyedit/session.js'
+import { copyeditMachine, copyeditSwitchOf } from '../../tools/copyedit/session.js'
 import { copyeditVoiceOfUser, type CopyeditVoice } from '../../tools/copyedit/voice.js'
 
 export interface CopyeditRowFacts {
@@ -50,7 +50,7 @@ async function availableNow(): Promise<number | undefined> {
 
 export async function readCopyeditFacts(io: CopyeditFactsIo = {}): Promise<CopyeditFacts> {
   const rows = io.rows ?? COPYEDIT_ROWS
-  const machine = io.machine ?? (await readCopyeditMachine())
+  const machine = io.machine ?? (await copyeditMachine())
   const best = bestCopyeditFit(rows, machine)
   return {
     machine,

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import http from 'node:http'
+import type { Duplex } from 'node:stream'
 import type { Browser, HTTPRequest, LaunchOptions, Page } from 'puppeteer-core'
 
 type RecordedRequest = { at: number; method: string; host: string; path: string; type: string; carriesText: boolean; unreadBody: boolean; status?: number; failed?: string }
@@ -492,7 +493,14 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
     res.end('not found')
   })
+  const accepted = new Set<Duplex>()
+  const track = (socket: Duplex): void => {
+    accepted.add(socket)
+    socket.once('close', () => accepted.delete(socket))
+  }
+  server.on('connection', track)
   server.on('upgrade', (req, socket) => {
+    track(socket)
     const accept = createHash('sha1').update(`${req.headers['sec-websocket-key'] ?? ''}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')
     socket.on('error', () => undefined)
     socket.on('data', () => undefined)
@@ -517,8 +525,9 @@ export async function startParaphraseFixture(wordLimit = 125): Promise<Paraphras
     },
     close() {
       return new Promise<void>(resolve => {
-        server.closeAllConnections?.()
         server.close(() => resolve())
+        for (const socket of accepted) socket.destroy()
+        server.closeAllConnections?.()
       })
     },
   }
