@@ -212,8 +212,8 @@ try {
     evidence.installation = installation
     if (modes[0] === '--headless') {
       const client = await connect(installation.cli, ['mcp', '--library', join(work, 'library')])
-      assert.equal(evidence.toolCount, 409)
-      assert.equal(evidence.commandCount, 392)
+      assert.equal(evidence.toolCount, 424)
+      assert.equal(evidence.commandCount, 407)
       for (const id of ['lens.databaseStatus', 'lens.downloadDatabase', 'library.refreshLensProfiles']) assert.ok((Array.isArray(evidence.commands) ? evidence.commands : evidence.commands.commands).some((command: any) => command.id === id), `0.20.0 lists ${id}`)
       await develop(client, 'headless')
       const noWindow = await client.callTool({ name: 'screenshot', arguments: {} })
