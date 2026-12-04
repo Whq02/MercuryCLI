@@ -1,4 +1,6 @@
 import type { CallModelRoute } from '../../facts/providerRoute.js'
+import { keyHostEnvNames } from '../../hosts/keyHost.js'
+import { signInEnvNames } from '../slot/list.js'
 
 export const PROVIDER_CREDENTIAL_ENV_VARS: Record<CallModelRoute, readonly string[]> = {
   anthropic: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
@@ -30,7 +32,7 @@ export const PROVIDER_CREDENTIAL_ENV_VARS: Record<CallModelRoute, readonly strin
 }
 
 export const ALL_PROVIDER_CREDENTIAL_ENV_VARS: readonly string[] = [
-  ...new Set(Object.values(PROVIDER_CREDENTIAL_ENV_VARS).flat()),
+  ...new Set([...Object.values(PROVIDER_CREDENTIAL_ENV_VARS).flat(), ...keyHostEnvNames(), ...signInEnvNames()]),
 ]
 
 export const SHARED_CREDENTIAL_ENV_VARS: readonly string[] = PROVIDER_CREDENTIAL_ENV_VARS.bedrock

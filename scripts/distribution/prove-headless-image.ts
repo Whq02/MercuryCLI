@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { RUNTIME_PACK_PATH, runtimeBinaryFor } from '../../src/platform/update-channel/vendoredRuntime.ts'
 import { ALL_PROVIDER_CREDENTIAL_ENV_VARS } from '../../src/models/sign-in/credentials/credentialEnvSpellings.ts'
+import { KEY_HOST_TABLE_LINK, KEY_HOST_TABLE_PAGE, keyHostTableNames } from '../docs/key-host-table.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 let failures = 0
@@ -181,8 +182,10 @@ const sectionEnd = sectionStart < 0 ? -1 : readme.indexOf('\n### ', sectionStart
 const section = sectionStart < 0 ? '' : readme.slice(sectionStart, sectionEnd < 0 ? undefined : sectionEnd)
 check('the README has the headless image section', section !== '')
 check(`the section names the non-root user (${user}) and the config home variable`, section.includes(`\`${user}\``) && section.includes('`MERCURY_CONFIG_DIR`'))
+const keyHostTable = keyHostTableNames(readFileSync(join(ROOT, KEY_HOST_TABLE_PAGE), 'utf8'))
+const pointsAtTable = section.includes(`(${KEY_HOST_TABLE_LINK})`)
 for (const spelling of ALL_PROVIDER_CREDENTIAL_ENV_VARS) {
-  check(`the section lists the provider key spelling ${spelling}`, section.includes(`\`${spelling}\``))
+  check(`the section lists the provider key spelling ${spelling}, or points at the key-host table that holds it`, section.includes(`\`${spelling}\``) || (pointsAtTable && keyHostTable.has(spelling)), `add it to the section's list of key variables in docs/AUTOMATION.md; for a key host's variable, keep the section's link to ${KEY_HOST_TABLE_LINK} and run bun scripts/docs/key-host-table.ts --write`)
 }
 
 finish()

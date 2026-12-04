@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ALL_PROVIDER_CREDENTIAL_ENV_VARS } from '../../models/sign-in/credentials/credentialEnvSpellings.js'
 import { getApiKeyFromConfigOrMacOSKeychain } from '../../models/sign-in/credentials/auth.js'
+import { signInSharedEnvNames, signInStoreNames } from '../../models/sign-in/slot/list.js'
 import { getAuthConfigHomeDir } from '../environment/envUtils.js'
 import { getSecureStorage } from '../secure-storage/index.js'
 import { redactSecrets as redactKnownShapes } from './secretScanner.js'
@@ -62,12 +63,12 @@ export async function sessionSecretValues(): Promise<string[]> {
   const values = new Set<string>()
   credentialStringsIn(await getSecureStorage().readAsync(), values)
   stringsIn(getApiKeyFromConfigOrMacOSKeychain(), true, values)
-  for (const name of ALL_PROVIDER_CREDENTIAL_ENV_VARS) stringsIn(hostEnv()[name], true, values)
+  for (const name of [...ALL_PROVIDER_CREDENTIAL_ENV_VARS, ...signInSharedEnvNames()]) stringsIn(hostEnv()[name], true, values)
   const home = getAuthConfigHomeDir()
   for (const file of [
     '.credentials.json', '.provider-secrets.json', '.openai-auth.json', '.openrouter-auth.json',
     '.gemini-auth.json', '.huggingface-auth.json', '.moonshot-auth.json', '.xai-auth.json',
-    '.meta-auth.json', '.nous-auth.json', '.devin-auth.json',
+    '.meta-auth.json', '.nous-auth.json', '.devin-auth.json', ...signInStoreNames(),
   ]) {
     let text: string
     try {
