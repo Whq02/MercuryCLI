@@ -124,7 +124,7 @@ try {
     appendFileSync(join(projects, `${SID}.jsonl`), encodeFixtureTranscript([{ type: 'swarm-switch', sessionId: SID, on: true }], SID))
     const tag = `crew-chat-${cols}x${rows}${leg === 'timeline' ? '' : `-${leg}`}`
     const gridPath = join(captures, `${tag}.grid.json`)
-    const sends: Record<string, unknown>[] = [then('Type a prompt', '/swarm on'), then('/swarm on', '\r'), then('Swarm on for new crewmates', '/swarm'), then('/swarm', '\r')]
+    const sends: Record<string, unknown>[] = [then('Type a prompt', '/swarm on'), then('/swarm on', '\r'), then('Crew chat rows shown for this session', '/swarm'), then('/swarm', '\r')]
     if (leg === 'team') sends.push(then('open thread', '\u001b[C'))
     if (leg === 'thread') sends.push(then('open thread', '\u001b[A'), { atTick: 999, awaitText: 'correction', requireAwait: true, minTick: 5, awaitSettleTicks: 2, data: '\r' }, { ...then('[view] [answer', ''), mark: 'top' }, ...Array.from({ length: 8 }, () => then('[view] [answer', '\u001b[B')))
     if (leg === 'history') sends.push(then('open thread', '\r'), then('Count revision 1.', '\u001b[A'))

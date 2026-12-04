@@ -125,9 +125,9 @@ where = 'the brief words are built in src/crew/board/seam.ts (swarmBrief and the
   const seam = await import('../../src/crew/board/seam.ts')
   const { runSwarmCommand } = await import('../../src/commands/swarm/swarm.ts')
   runSwarmCommand('on')
-  await seam.latchSwarmCrewmate('alpha', 'Alpha', false, 'engine')
-  await seam.latchSwarmCrewmate('beta', 'Beta', false, 'engine')
-  await seam.latchSwarmCrewmate('gamma', 'Gamma', false, 'view')
+  seam.latchSwarmCrewmate('alpha', 'Alpha', 'engine')
+  seam.latchSwarmCrewmate('beta', 'Beta', 'engine')
+  seam.latchSwarmCrewmate('gamma', 'Gamma', 'view')
   const store = seam.swarmStore()!
   const sentence = "The owner's board posts outrank the lead's."
   const once = (brief: string | null): boolean => brief !== null && brief.split(sentence).length === 2

@@ -139,7 +139,7 @@ tally.section('§3 /swarm off in the session: it hides rows and nothing else —
   }
 }
 
-tally.section('§4 a custom agent: a tool allow-list does not take CrewBoard away; a disallow by name does')
+tally.section('§4 a custom agent: a tool allow-list does not take CrewBoard away from a seat or from a lead; a disallow by name does')
 {
   const world = await makeWorld('board-always-on-agents', [
     lead({ kind: 'tool_use', name: 'Crewmate', id: 'launch-reader', input: { name: 'reader', description: 'Read one file', prompt: 'reader-child. Finish.', crewmate_type: 'reads-only', run_in_background: true, model: CHILD_MODEL } }),
@@ -152,6 +152,7 @@ tally.section('§4 a custom agent: a tool allow-list does not take CrewBoard awa
   mkdirSync(agents, { recursive: true })
   writeFileSync(join(agents, 'reads-only.md'), '---\nname: reads-only\ndescription: reads one file\ntools: Read\n---\nRead what you are asked to read.\n')
   writeFileSync(join(agents, 'no-board.md'), '---\nname: no-board\ndescription: works without the board\ndisallowedTools: CrewBoard\n---\nDo the work.\n')
+  writeFileSync(join(agents, 'lists-lead.md'), '---\nname: lists-lead\ndescription: a lead that lists its tools\ntools: Read\n---\nLead the listed work.\n')
   const session = bootLead(world, ['--sovereign'], TOOLS)
   try {
     session.submit('agents-parent: launch both seats, then wait.')
@@ -162,6 +163,18 @@ tally.section('§4 a custom agent: a tool allow-list does not take CrewBoard awa
     tally.check('an agent whose tools are "Read" holds Read and CrewBoard in full, and no shell', holds(reader, 'Read') && inFull(reader, 'CrewBoard') && !holds(reader, 'Bash'), `its tools: ${namesOf(reader)} — resolveAgentTools in src/tools/crewmate/crewmateLifecycle.ts must keep CrewBoard for a crewmate whose agent lists its tools`)
     tally.check('an agent that disallows CrewBoard by name does not hold it, and keeps its shell', quiet !== undefined && !holds(quiet, 'CrewBoard') && holds(quiet, 'Bash'), `its tools: ${namesOf(quiet)} — a disallowedTools entry naming CrewBoard is the user's word and must hold (resolveAgentTools)`)
     await session.end()
+    const before = bodiesOf(world, LEAD_MODEL).length
+    const led = bootLead(world, ['--sovereign', '--agent', 'lists-lead'], TOOLS)
+    try {
+      led.submit('lead-under-agent: say you are ready.')
+      await led.waitFor('the lead under --agent never asked', () => bodiesOf(world, LEAD_MODEL).length > before)
+      const own = bodiesOf(world, LEAD_MODEL)[before]
+      tally.check('a lead started under --agent, whose agent lists "Read" alone, runs on that agent\'s prompt and still holds Crewmate and CrewBoard', JSON.stringify(own?.system ?? '').includes('Lead the listed work.') && holds(own, 'Crewmate') && inFull(own, 'CrewBoard'), `its tools: ${namesOf(own).slice(0, 400)} — an agent's tool list narrows a seat, never the lead; a lead that can launch seats must be able to post to them (the main thread's list in src/tools/kit/toolList.ts)`)
+      await led.end()
+    } finally {
+      record('agent-lead-out.txt', led.stdout())
+      await led.terminate()
+    }
   } catch (error) {
     tally.check('the agents leg ran', false, error instanceof Error ? error.message : String(error))
   } finally {
@@ -238,6 +251,38 @@ tally.section('§6 crew-board.mjs missing beside the bundle: a launch says so in
     tally.check('the sidecar leg ran', false, error instanceof Error ? error.message : String(error))
   } finally {
     record('sidecar-out.txt', session.stdout())
+    await session.terminate()
+    await closeWorld(world)
+  }
+}
+
+tally.section("§7 the board paragraph: a short-tier model's keeps its facts and drops the sentence on when to post; another model's is whole")
+{
+  const SHORT_MODEL = 'claude-opus-5-5'
+  const short = (turn: Record<string, unknown>): ScriptedTurn => ({ ...turn, whenModel: 'opus-5-5', model: SHORT_MODEL }) as ScriptedTurn
+  const seat = (name: string, model: string): Record<string, unknown> => ({ name, description: `A seat named ${name}`, prompt: `${name}-child. Finish.`, crewmate_type: 'mercury-crew', run_in_background: true, model })
+  const world = await makeWorld('board-always-on-tier', [
+    lead({ kind: 'tool_use', name: 'Crewmate', id: 'launch-whole', input: seat('whole', CHILD_MODEL) }),
+    lead({ kind: 'tool_use', name: 'Crewmate', id: 'launch-brief', input: seat('brief', SHORT_MODEL) }),
+    child({ kind: 'text', text: 'WHOLE-DONE' }),
+    short({ kind: 'text', text: 'BRIEF-DONE' }),
+    ...idle(),
+  ])
+  const session = bootLead(world, ['--sovereign'], TOOLS)
+  try {
+    session.submit('tier-parent: launch both seats, then wait.')
+    await session.waitFor('the two seats never asked', () => bodiesOf(world, CHILD_MODEL).length >= 1 && bodiesOf(world, SHORT_MODEL).length >= 1)
+    const whole = JSON.stringify(bodiesOf(world, CHILD_MODEL)[0]?.system ?? '')
+    const brief = JSON.stringify(bodiesOf(world, SHORT_MODEL)[0]?.system ?? '')
+    const WHEN = 'CrewBoard is how the crew works as one'
+    const facts = (words: string): boolean => ['live crew board', 'The lead launches seats.', 'Wait grammar:', "The owner's board posts outrank the lead's."].every(fact => words.includes(fact))
+    tally.check(`a seat on ${CHILD_MODEL} is briefed whole: the facts and the sentence on when to post`, facts(whole) && whole.includes(WHEN), `swarmBriefWords in ${SEAM} must leave every model but a short-tier one its whole paragraph`)
+    tally.check(`a seat on ${SHORT_MODEL} keeps the facts and is spared that one sentence`, facts(brief) && !brief.includes(WHEN), `facts ${facts(brief)}, sentence ${brief.includes(WHEN)} — prepareCrewmateRun in src/tools/crewmate/run/prepare.ts must tell swarmBrief the seat's model is on the short tier (promptTierOf)`)
+    await session.end()
+  } catch (error) {
+    tally.check('the tier leg ran', false, error instanceof Error ? error.message : String(error))
+  } finally {
+    record('tier-out.txt', session.stdout())
     await session.terminate()
     await closeWorld(world)
   }

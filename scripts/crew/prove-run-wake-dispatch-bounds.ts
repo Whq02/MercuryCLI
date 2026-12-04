@@ -34,8 +34,8 @@ const { runSwarmCommand } = await import(join(source, 'commands/swarm/swarm.ts')
 const { turnDoor: startTurn } = await import(join(source, 'engine', 'turnDoor.ts'))
 await import(join(source, 'tools/crewmate/resumeCrewmate.ts'))
 const swarmOnText = runSwarmCommand('on')
-assert(swarmOnText.startsWith('Swarm on'), `runSwarmCommand('on') did not enable swarm in src/commands/swarm/swarm.ts: ${swarmOnText}`)
-await seam.latchSwarmCrewmate('poster', 'Poster')
+assert(swarmOnText.startsWith('Crew chat rows shown'), `runSwarmCommand('on') did not enable swarm in src/commands/swarm/swarm.ts: ${swarmOnText}`)
+seam.latchSwarmCrewmate('poster', 'Poster')
 const store = () => seam.swarmStore()!
 const tasks: Record<string, { type: string; id: string; agentId: string; status: string }> = {}
 let contextReads = 0
@@ -43,7 +43,7 @@ const context = { getAppState: () => { contextReads++; return { tasks } }, optio
 const turn = async (): Promise<void> => { await flushSessionStorage(); for (let n = 0; n < 6; n++) await new Promise<void>(resolve => setImmediate(resolve)) }
 let serial = 0
 async function park(id: string, status = 'completed'): Promise<void> {
-  await seam.latchSwarmCrewmate(id, id)
+  seam.latchSwarmCrewmate(id, id)
   tasks[id] = { type: 'local_agent', id, agentId: id, status }
   const waited = store().post(seam.swarmPrincipal(id)!, { clientOpId: `wait-${id}`, kind: 'ask', text: `@main wake me when seat poster posts` })
   assert(waited.ok, JSON.stringify(waited))
@@ -166,7 +166,7 @@ try {
     watcher.stop()
   }
 
-  tally.section('the swarm switched off between two wakes starts no further seat')
+  tally.section('the rows hidden between two wakes: both seats are still started')
   {
     const started: string[] = []
     const watcher = seam.watchSwarmResumes(() => context, async () => ({ behavior: 'allow', updatedInput: {} }), () => true, (async args => { started.push(args.agentId); runSwarmCommand('off'); args.onAdmitted?.() }) as Resume)
@@ -174,10 +174,8 @@ try {
     await turn()
     trigger()
     await turn()
-    tally.check('the seat after the switch is not started and no longer keeps the run alive', started.length === 1 && !watcher.hasPending(), JSON.stringify(started))
+    tally.check('/swarm off between two wakes hides rows and stops no seat: both are started and no wake waits', started.length === 2 && store().pendingWakes().length === 0 && !watcher.hasPending(), `${JSON.stringify(started)} — watchSwarmResumes in src/crew/board/seam.ts must not read the Swarm switch`)
     runSwarmCommand('on')
-    await turn()
-    tally.check('switching the swarm on again delivers the wake that waited', started.length === 2 && store().pendingWakes().length === 0, JSON.stringify(started))
     watcher.stop()
   }
 } finally {

@@ -20,8 +20,8 @@ writeFileSync(settings, JSON.stringify({ ...(existsSync(settings) ? JSON.parse(r
 const session = bootLead(world, ['--sovereign'], ['Crewmate', 'CrewBoard'])
 try {
   session.submit('/swarm on')
-  await session.waitFor('the board is on', () => session.stdout().includes('Swarm on for new crewmates') || session.stdout().toLowerCase().includes('unknown command'))
-  assert(session.stdout().includes('Swarm on for new crewmates'), session.stdout())
+  await session.waitFor('the board is on', () => session.stdout().includes('Crew chat rows shown for this session') || session.stdout().toLowerCase().includes('unknown command'))
+  assert(session.stdout().includes('Crew chat rows shown for this session'), session.stdout())
   session.submit('Run the parser wave with alpha, then beta, and read their thread.')
   await session.waitFor('two actual crewmates finished the board wave', () => session.stdout().includes('The two-seat board wave is finished.'), 120000)
   assert.equal(await session.end(), 0, session.stderr())
@@ -43,8 +43,8 @@ try {
   const metadata: any[] = []
   function walk(dir: string): void { for (const entry of readdirSync(dir, { withFileTypes: true })) { const path = join(dir, entry.name); if (entry.isDirectory()) walk(path); else if (entry.name.endsWith('.meta.json')) metadata.push(JSON.parse(readFileSync(path, 'utf8'))) } }
   walk(join(world.config, 'projects'))
-  assert.equal(metadata.filter(row => row.swarm === true).length, 2)
-  console.log('PASS built lead and two real crewmates post and read one ordered wave; both launch records keep the board road')
+  assert.equal(metadata.filter(row => typeof row.swarmBrief === 'string' && row.swarmBrief.includes('live crew board')).length, 2, 'each launch record keeps the board paragraph its seat was briefed with (writeCrewmateMetadata in src/sessions/transcripts/paths.ts)')
+  console.log('PASS built lead and two real crewmates post and read one ordered wave; both launch records keep their board paragraph')
 } finally {
   await session.terminate()
   await closeWorld(world)
