@@ -239,7 +239,7 @@ try {
   section('§9 both switches are saved Boot Menu rows, off by default, saying what they cost')
   for (const [env, label, cost] of [[SWITCH, 'Light prompt', /weaker models can do worse/], [LOCAL_SWITCH, 'Light local prompt', /can do worse/]] as const) {
     const row = STARTUP_MENU.find(r => r.env === env)
-    check(`${label}: a toggle row, off by default, its one value 1, its flag registered`, row?.label === label && row.kind === 'toggle' && row.defaultLabel === 'off' && j(row.options) === j(['1']) && getFlagSpec(env) !== undefined, j(row ?? null).slice(0, 120), 'add the row to STARTUP_MENU in src/platform/substrate/startupMenu.ts and its flag to src/platform/substrate/flags/context.ts')
+    check(`${label}: a toggle row, off by default, its one value 1, its flag registered`, row?.label === label && row.kind === 'toggle' && row.defaultLabel === 'off' && j(row.options) === j(['1']) && getFlagSpec(env) !== undefined, j(row ?? null).slice(0, 120), 'add the row to STARTUP_MENU in src/platform/substrate/startupMenu.ts and its flag to FLAG_REGISTRY')
     check(`${label}: its summary says what it can cost`, cost.test(row?.summary ?? ''), row?.summary ?? '', 'say in the row\'s summary that it can make a model do worse')
   }
 } finally {
