@@ -3,7 +3,7 @@ import { copyFile, link, lstat, open, readFile, readdir, rm, writeFile } from 'n
 import { join, posix } from 'node:path'
 import { sleep } from '../../platform/async/sleep.js'
 import { getErrnoCode } from '../../platform/errors/errors.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
+import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { renameWithWin32Retry } from '../../platform/substrate/fileStore.js'
 import type { FoldReason, FoldStep } from './contracts.js'
 import { GITLINK_MODE, branchHead, changesBetween, checkoutOfBranch, checkoutSyncs, differingFrom, dirtyPaths, indexOfCommit, moveRef, removeEntry, restoreFromIndex, worktreeFacts, type TreeChange } from './git.js'
@@ -145,12 +145,12 @@ async function spelledOnDisk(checkout: string, path: string): Promise<string> {
   const parts: string[] = []
   for (const part of path.split(posix.sep)) {
     const folder = join(checkout, ...parts)
-    const names = await readdir(folder).catch(() => [] as string[])
+    const names = await readdir(folder).catch(passedOverAs<string[]>([]))
     let spelled = part
     if (!names.includes(part)) {
-      const asked = await lstat(join(folder, part)).catch(() => null)
+      const asked = await lstat(join(folder, part)).catch(passedOverAs(null))
       for (const name of names.filter(name => name.toLowerCase() === part.toLowerCase())) {
-        const seen = await lstat(join(folder, name)).catch(() => null)
+        const seen = await lstat(join(folder, name)).catch(passedOverAs(null))
         if (asked !== null && seen !== null && seen.ino === asked.ino && seen.dev === asked.dev) spelled = name
       }
     }
