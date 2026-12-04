@@ -26,6 +26,7 @@ const LENGTHS = 'export const limit: number = 3\nexport const spare: number = 4\
 const LENGTHS_WRONG = "export const limit: string = 'three'\nexport const spare: number = 4\n"
 const NEEDS = "import { extra } from './extra'\nexport const needed: number = extra\n"
 const USES = "import { size } from 'dep'\nexport const sized: number = size\n"
+const SECOND = "import { count } from 'second'\nexport const counted: number = count\n"
 const WIDE = "const 名前 = '😀😀'; export const n: number = 名前\nexport const sum: number = Math.sumPrecise([1, 2])\n"
 const WS7: Record<string, string> = {
   'package.json': JSON.stringify({ name: 'ws7', private: true, type: 'module' }),
@@ -325,6 +326,21 @@ try {
   check('a declaration another program rewrites under node_modules shows in its importer within 3 s (TS2322 at 2:14)', await within(3_000, async () => brief(await seven.pull(uses7)) === '2:14 TS2322'), `${brief(await seven.pull(uses7))}; ${DOOR} (look) must look at the files the compiler\'s own list names, not only the ones a tsconfig lists`)
   rmSync(uses7)
 
+  const second7 = path.join(ws7, 'src', 'second.ts')
+  const secondHome = path.join(ws7, 'node_modules', 'second')
+  writeFileSync(second7, SECOND)
+  const beforeSecond = brief(await seven.pull(second7))
+  await byAnotherProgram(() => {
+    mkdirSync(secondHome, { recursive: true })
+    writeFileSync(path.join(secondHome, 'package.json'), JSON.stringify({ name: 'second', version: '1.0.0', types: 'index.d.ts' }))
+    writeFileSync(path.join(secondHome, 'index.d.ts'), 'export declare const count: number\n')
+  })
+  seven.open(second7, SECOND)
+  seven.save(second7, SECOND)
+  const afterSecondSave = brief(await seven.pull(second7))
+  check('a package installed with no manifest moved, then its importer saved again as Mercury saves: the first answer after the save is right', beforeSecond === `1:${SECOND.indexOf("'second'") + 1} TS2307` && afterSecondSave === 'none', `before the install: ${beforeSecond}; the first answer after the save: ${afterSecondSave}; the sidecar said: ${seven.stderr().split("\n").slice(-6).join(" / ").slice(-700)}; ${DOOR} (arrived) must name the folder of a package the compiler says it cannot find when that folder is on disk, and its tsconfig as changed: for an importer made since it started, TypeScript 7.1.0-beta finds the package only when it reads the project again`)
+  rmSync(second7)
+
   const wide7 = path.join(ws7, 'src', 'wide.ts')
   writeFileSync(wide7, WIDE)
   const wideAnswer = await seven.pull(wide7)
@@ -553,7 +569,7 @@ check('a compiler that would count positions in UTF-8 is not used', brief(await 
 await utf8.end()
 
 const OTHER_OPEN = "import { dep } from './dep'\nexport const held: number = dep\n"
-const looking = workspace('looking', { ...WS7, 'src/quiet/note.txt': 'no source here\n', 'other/tsconfig.json': JSON.stringify({ compilerOptions: { strict: true, noEmit: true, types: [] }, include: ['src'] }), 'other/src/open.ts': OTHER_OPEN, 'other/src/dep.ts': 'export const dep: number = 1\n', 'node_modules/dep/package.json': JSON.stringify({ name: 'dep', version: '1.0.0', types: 'index.d.ts' }), 'node_modules/dep/index.d.ts': 'export declare const size: number\n' }, 'none')
+const looking = workspace('looking', { ...WS7, 'src/quiet/note.txt': 'no source here\n', 'other/tsconfig.json': JSON.stringify({ compilerOptions: { strict: true, noEmit: true, types: [] }, include: ['src'] }), 'other/src/open.ts': OTHER_OPEN, 'other/src/dep.ts': 'export const dep: number = 1\n', 'node_modules/dep/package.json': JSON.stringify({ name: 'dep', version: '1.0.0', types: 'index.d.ts' }), 'node_modules/dep/index.d.ts': 'export declare const size: number\n', 'node_modules/broken/package.json': JSON.stringify({ name: 'broken', version: '1.0.0' }), 'src/arrives.ts': "import { late } from 'arrives'\nexport const later: number = late\n", 'src/broken.ts': "import { part } from 'broken'\nexport const parted: number = part\n" }, 'none')
 const at = (...parts: string[]): string => path.join(looking, ...parts)
 type Told = Array<Array<{ uri: string; type: number }>>
 const toldIn = (items: Item[] | undefined): Told => {
@@ -661,6 +677,28 @@ writeFileSync(at('src', 'lengths.ts'), LENGTHS_WRONG)
 const unlistedTold = toldIn(await unlisting.pull(at('src', 'main.ts')))
 check('with a compiler that cannot list its program nothing fails: the ask is answered, the listed files are still looked at, and the debug log says the list was not had', answeredUnlisted?.length === 1 && saidSo && named(unlistedTold) === 'src/lengths.ts 2', `answered ${String(answeredUnlisted?.length)} item(s); the log ${saidSo ? 'says so' : 'is silent'}; told: ${named(unlistedTold)}; ${DOOR} (list) must fall back to the listed files`)
 await unlisting.end()
+
+const seenBy = (items: Item[] | undefined): { told: Told; asks: number } => {
+  try {
+    const seen = JSON.parse(items?.[0]?.message ?? '{}') as { told?: Told; asks?: number }
+    return { told: seen.told ?? [], asks: seen.asks ?? -1 }
+  } catch {
+    return { told: [], asks: -1 }
+  }
+}
+const arriving = sidecarInProcess('missing', { lookEveryMs: 60_000 })
+await arriving.begin(looking)
+const absent = await arriving.pull(at('src', 'arrives.ts'))
+check('a package the compiler cannot find and the disk does not hold is asked about once and answered as it stands', absent?.[0]?.code === 2307 && seenBy(absent).asks === 1 && seenBy(absent).told.length === 0, `code ${String(absent?.[0]?.code)} after ${seenBy(absent).asks} ask(s); told: ${named(seenBy(absent).told)}`)
+mkdirSync(at('node_modules', 'arrives'), { recursive: true })
+writeFileSync(at('node_modules', 'arrives', 'package.json'), JSON.stringify({ name: 'arrives', version: '1.0.0', types: 'index.d.ts' }))
+writeFileSync(at('node_modules', 'arrives', 'index.d.ts'), 'export declare const late: number\n')
+const arrivedAnswer = await arriving.pull(at('src', 'arrives.ts'))
+check('the first answer after the package arrives is right: the door names its folder as made and the project\'s tsconfig as changed in one message, and asks once more', arrivedAnswer?.[0]?.code === 7999 && named(seenBy(arrivedAnswer).told) === 'node_modules/arrives 1, tsconfig.json 2' && seenBy(arrivedAnswer).asks === 3, `code ${String(arrivedAnswer?.[0]?.code)} after ${seenBy(arrivedAnswer).asks} asks in all (3 wanted); told: ${named(seenBy(arrivedAnswer).told)}; ${DOOR} (arrived) must read the failing specifier at the diagnostic\'s range, find node_modules/<name> on disk, name it as made and ask again`)
+const stillBroken = await arriving.pull(at('src', 'broken.ts'))
+const brokenAgain = await arriving.pull(at('src', 'broken.ts'))
+check('a package that is on disk and still cannot be found is named once, not at every ask', stillBroken?.[0]?.code === 2307 && seenBy(stillBroken).asks === 5 && seenBy(brokenAgain).asks === 6 && named(seenBy(brokenAgain).told) === 'node_modules/arrives 1, tsconfig.json 2 | node_modules/broken 1, tsconfig.json 2', `${seenBy(stillBroken).asks} asks after its first answer (5 wanted), ${seenBy(brokenAgain).asks} after its second (6 wanted); told: ${named(seenBy(brokenAgain).told)}; ${DOOR} (arrived) must remember the stamp it named a folder at`)
+await arriving.end()
 
 section('§7 through the tools, in a workspace on its own TypeScript 7')
 process.env.MERCURY_LSP_SIDECAR_ENTRY = TS_SIDECAR_ENTRY

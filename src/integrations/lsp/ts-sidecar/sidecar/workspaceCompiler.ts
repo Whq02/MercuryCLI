@@ -7,7 +7,7 @@ import { passedOver } from '../../../../platform/errors/passedOver.js'
 import { executableName } from '../../../../platform/host-os/programs.js'
 import { languageServerEnv } from '../../../../platform/processes/subprocessEnv.js'
 import { type LSPClient, createLSPClient } from '../../LSPClient.js'
-import { type LspDiagnostic, type LspRange, toUri } from './lsp.js'
+import { type LspDiagnostic, type LspRange, offsetAt, toUri } from './lsp.js'
 import type { Project, SidecarState } from './state.js'
 
 export interface WorkspaceCompiler {
@@ -39,6 +39,7 @@ interface Run {
   startedAt: number
   mirrored: Map<string, number>
   looked: Map<string, Looked>
+  named: Map<string, string>
   ready: Promise<boolean>
   waiting: Set<(answer: undefined) => void>
 }
@@ -60,6 +61,10 @@ const FILE_CREATED = 1
 const FILE_CHANGED = 2
 
 const FILE_DELETED = 3
+
+const CANNOT_FIND_MODULE = 2307
+
+const NO_DECLARATION_FILE = 7016
 
 function nativeVersionAt(home: string): string | undefined {
   try {
@@ -148,6 +153,24 @@ function foldersOf(project: Project): Set<string> {
   return folders
 }
 
+function packageHomes(file: string, specifier: string): string[] {
+  if (specifier === '' || specifier.startsWith('.') || specifier.startsWith('#') || specifier.includes(':') || path.isAbsolute(specifier)) return []
+  const parts = specifier.split('/')
+  const name = specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]!
+  const homes: string[] = []
+  for (const wanted of [name, `@types/${name.replace(/^@/, '').replace('/', '__')}`]) {
+    for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
+      const home = path.join(dir, 'node_modules', wanted)
+      if (fs.existsSync(home)) {
+        homes.push(home)
+        break
+      }
+      if (path.dirname(dir) === dir) break
+    }
+  }
+  return homes
+}
+
 function projectsBehind(state: SidecarState, shown: Iterable<string>): Project[] {
   const behind = new Map<string, Project>()
   const take = (project: Project | undefined): void => {
@@ -220,7 +243,7 @@ export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string
     })
     client.onRequest('workspace/configuration', (params: { items?: unknown[] }) => (params.items ?? []).map(() => null))
     client.onRequest('client/registerCapability', () => null)
-    const started: Run = { client, startedAt: Date.now(), mirrored: new Map(), looked: new Map(), ready: Promise.resolve(false), waiting: new Set() }
+    const started: Run = { client, startedAt: Date.now(), mirrored: new Map(), looked: new Map(), named: new Map(), ready: Promise.resolve(false), waiting: new Set() }
     run = started
     started.ready = client
       .start(compiler.command, compiler.args ?? [], { env: languageServerEnv(), cwd: root })
@@ -317,6 +340,21 @@ export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string
     }
   }
 
+  function arrived(to: Run, file: string, text: string, items: unknown[]): string[] {
+    const homes: string[] = []
+    for (const item of items) {
+      const found = item as { code?: unknown; range?: LspRange }
+      if ((found.code !== CANNOT_FIND_MODULE && found.code !== NO_DECLARATION_FILE) || !found.range) continue
+      for (const home of packageHomes(file, text.slice(offsetAt(text, found.range.start) + 1, offsetAt(text, found.range.end) - 1))) {
+        const stamp = stampOf(statOf(home))
+        if (to.named.get(home) === stamp) continue
+        to.named.set(home, stamp)
+        homes.push(home)
+      }
+    }
+    return homes
+  }
+
   function look(to: Run, shown: Iterable<string>): void {
     const now = Date.now()
     const moved = new Map(unsaid)
@@ -371,15 +409,21 @@ export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string
     const lent = !state.openDocs.has(file)
     look(live, [file, ...state.openDocs.keys(), ...toDisk])
     settle(live, lent ? file : undefined)
-    if (lent) {
-      const text = state.textOf(file)
-      if (text === undefined) return undefined
-      opened(live, file, 0, text)
+    const shown = lent ? state.textOf(file) : state.openDocs.get(file)?.text
+    if (shown === undefined) return undefined
+    if (lent) opened(live, file, 0, shown)
+    const ask = (): Promise<{ items?: unknown } | undefined> =>
+      withDeadline(asked(live, file), deadlineMs, () => {
+        drop(live, `no answer for ${file} in ${deadlineMs} ms`)
+        return undefined
+      })
+    let answer = await ask()
+    const homes = run === live && Array.isArray(answer?.items) ? arrived(live, file, shown, answer.items) : []
+    if (homes.length > 0) {
+      const reread = projectsBehind(state, [file]).map(project => ({ uri: toUri(project.key), type: FILE_CHANGED }))
+      tell(live, 'workspace/didChangeWatchedFiles', { changes: [...homes.map(home => ({ uri: toUri(home), type: FILE_CREATED })), ...reread] })
+      answer = await ask()
     }
-    const answer = await withDeadline(asked(live, file), deadlineMs, () => {
-      drop(live, `no answer for ${file} in ${deadlineMs} ms`)
-      return undefined
-    })
     if (lent && run === live) closed(live, file)
     listNext()
     return Array.isArray(answer?.items) ? answer.items.flatMap(reportable) : undefined
