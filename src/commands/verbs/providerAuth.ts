@@ -210,7 +210,7 @@ export async function providerAuthLogin(
       ? normalized
       : providerDisplayName(normalized)
   const guide = keyHost !== undefined
-    ? `API key: ${keyHost.keyPage} — create a key, paste it here.${keyHost.note ? ` ${keyHost.label} ${keyHost.note}.` : ''}\n`
+    ? `API key: ${keyHost.keyPage} — create a key, paste it here.\n${keyHost.note ? `${keyHost.label} — ${keyHost.note}\n` : ''}`
     : normalized !== 'devin' && !normalized.startsWith('compat') && normalized !== 'openai-compat'
       ? `${keyPageLine(normalized as KeyFamilyValue)}\n`
       : ''
