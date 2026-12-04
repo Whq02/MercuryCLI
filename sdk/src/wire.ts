@@ -284,6 +284,7 @@ export type SessionFactsResult = {
       why: 'usage limit' | 'provider busy' | 'provider overloaded'
       words: string
       resumes_at_ms?: number
+      retried?: true
     }
     unread_notices?: number
     command?: string
