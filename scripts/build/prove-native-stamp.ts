@@ -1,11 +1,15 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { builtDist } from '../lib/builtProduct.ts'
 import { builtNativeManifest, builtNativePackDir } from '../lib/nativePackFixture.ts'
+import { nodeBinPath } from '../lib/nodeBin.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
+import { scratchHome } from '../lib/runnerHost.ts'
 import { readNativeStamp, stampNativeFile } from '../vendor/nativeStamp.ts'
-import { NATIVE_BUILD_COMMAND } from '../../src/platform/native/pack.ts'
+import { NATIVE_BUILD_COMMAND, NATIVE_PACK_PATH, nativePackDirFor, nativePlatform, readNativeManifest } from '../../src/platform/native/pack.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const STAMP_FIX = 'scripts/vendor/nativeStamp.ts, or the slot in native/crates/napi/src/stamp.rs'
@@ -68,5 +72,49 @@ const before = readNativeStamp(first)
 const tooLong = stampNativeFile(first, '1'.repeat(64))
 check('a stamp of 64 bytes is refused, and the file keeps the stamp it had', !tooLong.ok && tooLong.why.includes('does not fit') && readNativeStamp(first) === before, tooLong.ok ? 'it was stamped' : tooLong.why, STAMP_FIX)
 
-rmSync(scratch, { recursive: true, force: true })
+console.log('§3 a built bundle refuses a file beside it that carries another version\'s stamp')
+const LOADER_FIX = 'stampRefusal in src/platform/native/loader.ts'
+let dist: string | null = null
+let noDist = ''
+try {
+  dist = dirname(builtDist())
+} catch (error) {
+  noDist = error instanceof Error ? error.message : String(error)
+}
+check('a current bundle stands to be read', dist !== null, noDist)
+const shipped = dist === null ? null : readNativeManifest(nativePackDirFor(dist))
+const beside = shipped?.files.find(file => file.packs.includes('embed'))
+if (dist !== null && (shipped === null || beside === undefined)) {
+  console.log(`  [SKIP] the bundle at ${dist} carries no embedder beside it (${NATIVE_PACK_PATH}/${nativePlatform()}), so no file there can carry another stamp`)
+} else if (dist !== null && shipped !== null && beside !== undefined) {
+  const bundle = join(scratch, 'bundle')
+  mkdirSync(join(bundle, 'vendor'), { recursive: true })
+  for (const name of readdirSync(dist)) if (statSync(join(dist, name)).isFile()) copyFileSync(join(dist, name), join(bundle, name))
+  for (const name of readdirSync(join(dist, 'vendor'))) if (name !== 'native') symlinkSync(join(dist, 'vendor', name), join(bundle, 'vendor', name))
+  cpSync(nativePackDirFor(dist), nativePackDirFor(bundle), { recursive: true })
+  const other = shipped.stamp === '0.0.1' ? '0.0.2' : '0.0.1'
+  const moved = stampNativeFile(join(nativePackDirFor(bundle), beside.file), other)
+  check(`${beside.file} beside a copy of the bundle is stamped ${other}, where the bundle is ${shipped.stamp}`, moved.ok && shipped.stamp !== '', moved.ok ? `the bundle's own stamp reads ${JSON.stringify(shipped.stamp)}` : moved.why, STAMP_FIX)
+  const home = scratchHome('native-stamp-home-')
+  const ran = spawnSync(nodeBinPath(), [join(bundle, 'mercury.mjs'), 'health', '--json'], { cwd: home.cwd, env: { PATH: process.env.PATH, ...home.env }, encoding: 'utf8', timeout: 180_000, maxBuffer: 64 * 1024 * 1024 })
+  let rows: Array<{ id: string; evidence: string }> = []
+  try {
+    rows = (JSON.parse(ran.stdout ?? '') as { sections: Array<{ checks: Array<{ id: string; evidence: string }> }> }).sections.flatMap(section => section.checks)
+  } catch {
+    rows = []
+  }
+  const embedder = rows.find(row => row.id === 'memory-embedder')?.evidence ?? ''
+  const voice = rows.find(row => row.id === 'iface-voice')?.evidence ?? ''
+  check(
+    'health names the file, both versions and what to do, and the embedder falls back to word match',
+    embedder.includes(`${beside.file} is stamped ${other} and this is Mercury ${shipped.stamp} — `) && /— (rebuild the bundle: bun run build\.ts|install the complete Mercury archive for this platform)\)/.test(embedder) && embedder.includes('word match only'),
+    rows.length === 0 ? `health ended ${String(ran.status)} with no rows: ${(ran.stderr ?? '').trim().split('\n').slice(-2).join(' | ')}` : embedder,
+    LOADER_FIX,
+  )
+  if (shipped.packs.voice !== undefined) check('a pack in a file that was not touched is still found beside the bundle', voice.includes('(beside the bundle)'), voice, LOADER_FIX)
+  removeScratch(home.home)
+  removeScratch(home.cwd)
+}
+
+removeScratch(scratch)
 finish()
