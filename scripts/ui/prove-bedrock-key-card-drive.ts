@@ -35,6 +35,7 @@ const BAD_REGION = 'us-west-2.fixture.example/x'
 const GLOBAL = 'bedrock/global.amazon.ergo-1.0'
 const GATEWAY_ID = 'bedrock/us.anthropic.claude-sonnet-4-6'
 const SETTLED = 'ERGO-DRIVE-SETTLED'
+const PASSED_OVER = 'AWS_BEARER_TOKEN_BEDROCK is set, not a sign-in, and no pick of Amazon Bedrock is recorded since it was signed out'
 const GOOD_REGION_WORDS = 'Requests go to Region us-west-2; MERCURY_BEDROCK_REGION changes it.'
 const BAD_REGION_WORDS = `AWS_REGION is '${BAD_REGION}', which is no AWS Region name such as us-west-2: correct it, or set MERCURY_BEDROCK_REGION to the Region the Amazon Bedrock key works in.`
 const CARD_WORDS = (region: string): string => `Stored auth-scoped (mode 600), unchecked until the first turn; AWS_BEARER_TOKEN_BEDROCK wins. ${region} Short-term keys work only in the Region that issued them.`
@@ -106,6 +107,7 @@ function ptyEnv(home: string): NodeJS.ProcessEnv {
   env.MERCURY_BEDROCK_API_BASE = SEAM
   return env
 }
+const chatPane = (text: string): string => text.split('\n').map(line => line.slice(line.indexOf('│') + 1)).join('\n')
 const excerpt = (text: string): string => text.split('\n').filter(l => l.trim()).slice(0, 16).join('\n')
 
 type Hit = { path: string; authorization: string | null; body: Record<string, unknown> }
@@ -256,6 +258,19 @@ try {
   await built('switch-logout', ['auth', 'logout'], {}, switchHome)
   const afterSwitchLogout = await headless('after-switch-logout', { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, [], switchHome)
   check('and after mercury auth logout that switch no longer stands: the run asks for a model and sends nothing', afterSwitchLogout.code !== 0 && afterSwitchLogout.said.includes('choose a model') && afterSwitchLogout.hits.length === 0, `${afterSwitchLogout.said.slice(-600)} · userWordStands in src/models/roads/providerUsage.ts, withdrawnSwitchAt and recordSignOut in src/models/sign-in/account-ledger/signInLedger.ts`)
+  const pinHome = join(ROOT, 'pinned-default-120x50')
+  seedFirstRun(pinHome, [CWD])
+  await built('pin-logout', ['auth', 'logout'], {}, pinHome)
+  writeFileSync(join(pinHome, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } }, engine: { model: GLOBAL } }))
+  const pinEnv = { ...ptyEnv(pinHome), AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }
+  delete pinEnv.ANTHROPIC_API_KEY
+  const beforePin = hits.length
+  const pinned = await ptyLeg('pinned-default-120x50', pinHome, pinEnv, [faceGate('\r', 'face'), gate('? for shortcuts', 'hello\r', 'chat'), witness('choose a model · /model', 'answer')], 'choose a model · /model', 120, 50)
+  const pinnedAnswer = pinned.marks.get('answer') ?? ''
+  check(`with only the variable set, a default written into settings by hand after a counted sign-out is passed over, and the new chat says so and what picks it again (base: no word of it)`, pinned.result.status === 0 && squeeze(chatPane(pinnedAnswer)).includes(squeeze(`▲ the saved default ${GLOBAL} is passed over: ${PASSED_OVER}; /model or /defaultprovider bedrock picks it again`)) && hits.length === beforePin, `${pinned.result.stderr.slice(-300)} ${excerpt(chatPane(pinnedAnswer))} · passedOverDefaultNote in src/daemon/switchboard/bornSession.ts hands the receipt to the birth, beside birthFallbackModel's`)
+  const pinHealth = await built('pin-health', ['health', '--json'], { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, pinHome)
+  const pinRow = (JSON.parse(pinHealth.stdout) as { sections: Array<{ checks: Array<{ id: string; evidence?: string; detail?: string }> }> }).sections.flatMap(section => section.checks).find(row => row.id === 'model')
+  check('mercury health says the settings pin is passed over and what picks it again, not that the live session overrides it', String(pinRow?.evidence).includes(`settings pin ${GLOBAL} is passed over: ${PASSED_OVER}`) && String(pinRow?.detail).includes('/model or /defaultprovider bedrock picks it again'), `${JSON.stringify(pinRow)} · modelCheck in src/platform/health/sections/settings/model.ts`)
   const statedHome = join(ROOT, 'run-stated-output')
   mkdirSync(statedHome, { recursive: true })
   writeFileSync(join(statedHome, 'settings.json'), JSON.stringify({ models: { [GLOBAL]: { maxOutputTokens: 16_000 } } }))
