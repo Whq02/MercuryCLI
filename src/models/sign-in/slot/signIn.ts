@@ -112,7 +112,7 @@ export interface SignInRequest {
   body?: string
 }
 
-export interface SignInWire {
+export interface SignInWire extends Pick<KeyHost, 'replyCapField' | 'needsReplyCap' | 'alwaysSend' | 'neverSend' | 'needsReasoningBack'> {
   baseUrl: string
   dialect: SignInDialect
   headers?: Readonly<Record<string, string>>

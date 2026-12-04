@@ -8,8 +8,8 @@ import { isDurableTempName } from '../../../platform/substrate/durablePublish.js
 import { refuseProofWriteIntoAccountStore } from '../../roads/proofHomeGuard.js'
 import { probeCredentialJson, publishAuthScopedJson } from '../account-ledger/providerSecrets.js'
 import { noteCredentialChange } from '../account-ledger/signInLedger.js'
-import { signInStoreName } from './list.js'
-import type { Login, SignIn, SignInEnv } from './signIn.js'
+import { signInOf, signInStoreName } from './list.js'
+import type { Login, SignIn, SignInEnv, SignInWire } from './signIn.js'
 
 const WHO_CEILING = 256
 const CONTROL_CHARACTER = /[\x00-\x1f\x7f]/
@@ -128,10 +128,19 @@ export function signedInWords(signIn: Pick<SignIn, 'borrows'>, standing: { login
   return standing.login.who === undefined ? 'signed in' : `signed in as ${standing.login.who}`
 }
 
-export function signInEndpoint(signIn: SignIn, env: SignInEnv): CompatEndpoint | undefined {
+function wireOf(signIn: SignIn, env: SignInEnv): SignInWire | undefined {
   if (signIn.wire === undefined || signIn.into !== undefined) return undefined
   const standing = standingSignIn(signIn, env)
-  if (standing.state === 'absent') return undefined
-  const wire = signIn.wire(standing.login)
+  return standing.state === 'absent' ? undefined : signIn.wire(standing.login)
+}
+
+export function standingWire(id: string, env: SignInEnv = hostEnv()): SignInWire | undefined {
+  const signIn = signInOf(id)
+  return signIn === undefined ? undefined : wireOf(signIn, env)
+}
+
+export function signInEndpoint(signIn: SignIn, env: SignInEnv): CompatEndpoint | undefined {
+  const wire = wireOf(signIn, env)
+  if (wire === undefined) return undefined
   return { name: signIn.id, named: true, builtIn: true, baseUrl: wire.baseUrl, label: signIn.label, models: [], dialect: wire.dialect, ...(wire.headers ? { headers: { ...wire.headers } } : {}) }
 }

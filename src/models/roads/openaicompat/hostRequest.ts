@@ -1,10 +1,11 @@
 import { keyHostById, type KeyHost } from '../../hosts/keyHost.js'
+import { standingWire } from '../../sign-in/slot/store.js'
 import type { CompatEndpoint } from './compatAccounts.js'
 
 type HostRequestFacts = Pick<KeyHost, 'models' | 'replyCapField' | 'needsReplyCap' | 'alwaysSend' | 'neverSend' | 'needsReasoningBack'>
 
 export function hostRequestFacts(endpoint: CompatEndpoint): HostRequestFacts | undefined {
-  return endpoint.builtIn ? keyHostById(endpoint.name) : undefined
+  return endpoint.builtIn ? keyHostById(endpoint.name) ?? standingWire(endpoint.name) : undefined
 }
 
 export function hostNeedsReasoningBack(facts: HostRequestFacts | undefined, wireId: string): boolean {

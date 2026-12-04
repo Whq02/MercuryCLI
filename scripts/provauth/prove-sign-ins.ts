@@ -61,6 +61,7 @@ const { PROVIDER_CREDENTIAL_ENV_VARS, CHILD_WITHHELD_CREDENTIAL_ENV_VARS, ALL_PR
 const { isRankedWireEffort } = await import(`${root}/src/models/facts/pins/gptPins.ts`)
 const accounts = await import(`${root}/src/models/roads/openaicompat/compatAccounts.ts`)
 const catalogue = await import(`${root}/src/models/roads/openaicompat/compatCatalogue.ts`)
+const { hostRequestFacts, hostNeedsReasoningBack } = await import(`${root}/src/models/roads/openaicompat/hostRequest.ts`)
 const { deriveFamilySlotGroups } = await import(`${root}/src/models/roads/accountSlots.ts`)
 const { executeSlotRemoval, signOutEveryEngineCredential } = await import(`${root}/src/models/roads/account-slots/removal.ts`)
 const { readSignInRefusal } = await import(`${root}/src/models/roads/signInRefusal.ts`)
@@ -197,6 +198,7 @@ const firstClassEnv = new Set<string>(Object.values(PROVIDER_CREDENTIAL_ENV_VARS
 const hostEnvNames = new Set<string>(keyHostEnvNames())
 const today = new Date().toISOString().slice(0, 10)
 const hostPattern = /^(?:\*\.(?=[^.]+\.))?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*$/
+const ROAD_FIELDS = new Set(['model', 'messages', 'tools', 'tool_choice', 'parallel_tool_calls', 'stream', 'stream_options', 'max_tokens', 'max_completion_tokens', 'max_output_tokens', 'reasoning_effort', 'reasoning', 'thinking', 'chat_template_kwargs', 'prompt_cache_key', 'input', 'instructions', 'include', 'store'])
 const httpsPage = (value: string): boolean => URL.canParse(value) && new URL(value).protocol === 'https:' && new URL(value).username === ''
 function shapeFaults(signIn: SignIn, others: readonly SignIn[]): string[] {
   const env = signIn.env ?? []
@@ -237,6 +239,11 @@ function wireFaults(signIn: SignIn, login: Login): string[] {
     wire.models.every(model => (model.contextWindow === undefined || (Number.isInteger(model.contextWindow) && model.contextWindow > 0)) && (model.maxOutputTokens === undefined || (Number.isInteger(model.maxOutputTokens) && model.maxOutputTokens > 0)) && (model.contextWindow === undefined || model.maxOutputTokens === undefined || model.maxOutputTokens <= model.contextWindow)) ? '' : 'contextWindow and maxOutputTokens are positive whole numbers, the second not above the first',
     wire.models.every(model => (model.efforts ?? []).every((word: string) => isRankedWireEffort(word))) ? '' : 'efforts holds a word the wire does not rank',
     (wire.skip ?? []).every(source => { try { new RegExp(source, 'i'); return true } catch { return false } }) && wire.models.every(model => !skips(model.id)) ? '' : 'skip holds a pattern that is not a regular expression, or one that drops the wire\'s own models',
+    wire.replyCapField === undefined || ((wire.replyCapField === 'max_tokens' || wire.replyCapField === 'max_completion_tokens') && wire.dialect === 'chat-completions') ? '' : `replyCapField '${String(wire.replyCapField)}' is max_tokens or max_completion_tokens, on a chat-completions wire only (the responses dialect always sends max_output_tokens)`,
+    wire.needsReplyCap === undefined || wire.needsReplyCap === true ? '' : 'needsReplyCap is true or left out',
+    wire.alwaysSend === undefined || (wire.dialect === 'chat-completions' && Object.keys(wire.alwaysSend).length > 0 && Object.entries(wire.alwaysSend).every(([name, value]) => /^[a-z][a-z0-9_]*$/.test(name) && !ROAD_FIELDS.has(name) && !/auth|key|token|secret|cookie/i.test(name) && value !== undefined && JSON.stringify(value) !== undefined && !/auth|key|token|secret|cookie/i.test(JSON.stringify(value)))) ? '' : 'alwaysSend holds fields the road does not build, on a chat-completions wire only, with no credential in a name or a value',
+    wire.neverSend === undefined || (wire.neverSend.length > 0 && new Set(wire.neverSend).size === wire.neverSend.length && wire.neverSend.every((name: string) => name === 'prompt_cache_key' || name === 'stream_options')) ? '' : 'neverSend names only prompt_cache_key and stream_options, each once',
+    wire.needsReasoningBack === undefined || (wire.dialect === 'chat-completions' && wire.needsReasoningBack.length > 0 && wire.needsReasoningBack.every((source: string) => { try { new RegExp(source, 'i'); return true } catch { return false } })) ? '' : 'needsReasoningBack holds model-id patterns (. for every model), on a chat-completions wire',
   ].filter(Boolean)
 }
 const shaped = listed.filter(signIn => {
@@ -244,7 +251,7 @@ const shaped = listed.filter(signIn => {
   check(`${signIn.id}: shape`, faults.length === 0, `${AT}/${signIn.id}/signIn.ts: ${faults.join('; ')}`)
   return faults.length === 0
 })
-check('every env name is withheld from the commands Mercury runs, and no sharedEnv name is', listed.every(signIn => (signIn.env ?? []).every(name => (CHILD_WITHHELD_CREDENTIAL_ENV_VARS as readonly string[]).includes(name)) && (signIn.sharedEnv ?? []).every(name => !(ALL_PROVIDER_CREDENTIAL_ENV_VARS as readonly string[]).includes(name))), 'ALL_PROVIDER_CREDENTIAL_ENV_VARS in src/models/sign-in/credentials/credentialEnvSpellings.ts reads signInEnvNames() and nothing of sharedEnv')
+check('every env name is withheld from the commands Mercury runs, and no sharedEnv name is', listed.every(signIn => (signIn.env ?? []).every(name => (CHILD_WITHHELD_CREDENTIAL_ENV_VARS as readonly string[]).includes(name)) && (signIn.sharedEnv ?? []).every(name => !(CHILD_WITHHELD_CREDENTIAL_ENV_VARS as readonly string[]).includes(name))), 'ALL_PROVIDER_CREDENTIAL_ENV_VARS in src/models/sign-in/credentials/credentialEnvSpellings.ts reads signInEnvNames() and nothing of sharedEnv')
 
 console.log('\n3 · a sign-in loads nothing but its own folder when Mercury starts')
 {
@@ -702,6 +709,18 @@ for (const signIn of shaped) {
     if (known?.contextWindow !== undefined && !wire.liveList) check(`${id}: ${known.id} takes its window from the module`, catalogue.compatContextWindowFor(model) === known.contextWindow)
     const said = await ask(model, `walker-${id}`)
     check(`${id}: a turn on ${model} comes back whole`, echoed(said.rows) && said.sent.length >= 1, `${wordsOf(said.rows, true) || JSON.stringify(said.rows.map(row => row.message.content)).slice(0, 300)} — ${at} wire(), against the stand-in's API routes`)
+    const facts = hostRequestFacts(endpoint)
+    const asked = said.sent.filter(seen => seen.method === 'POST' && /\/(?:chat\/completions|responses)$/.test(seen.path)).map(seen => JSON.parse(seen.body) as Record<string, unknown>).at(-1) ?? {}
+    const chat = (wire.route?.(known?.id ?? models[0]!)?.dialect ?? wire.dialect) === 'chat-completions'
+    const capName = chat ? wire.replyCapField ?? 'max_tokens' : 'max_output_tokens'
+    const requestFaults = [
+      facts !== undefined && JSON.stringify(facts.models) === JSON.stringify(wire.models) && facts.replyCapField === wire.replyCapField && facts.needsReplyCap === wire.needsReplyCap ? '' : 'hostRequestFacts does not answer with the wire',
+      !chat || Object.entries(wire.alwaysSend ?? {}).every(([name, value]) => JSON.stringify(asked[name]) === JSON.stringify(value)) ? '' : `alwaysSend did not ride the turn (${JSON.stringify(asked).slice(0, 200)})`,
+      (wire.neverSend ?? []).every(name => asked[name] === undefined) ? '' : `a neverSend field was sent (${(wire.neverSend ?? []).filter(name => asked[name] !== undefined).join(', ')})`,
+      wire.needsReplyCap !== true || (typeof asked[capName] === 'number' && ['max_tokens', 'max_completion_tokens', 'max_output_tokens'].every(name => name === capName || asked[name] === undefined)) ? '' : `needsReplyCap sent no cap as ${capName}`,
+      (wire.needsReasoningBack ?? []).length === 0 || wire.models.some(seed => hostNeedsReasoningBack(facts, seed.id)) ? '' : 'needsReasoningBack matches none of the wire\'s own models',
+    ].filter(Boolean)
+    check(`${id}: the road reads its request fields from its wire, and the turn carries them`, requestFaults.length === 0, `${requestFaults.join('; ')} — hostRequestFacts in src/models/roads/openaicompat/hostRequest.ts reads standingWire in src/models/sign-in/slot/store.ts`)
     const hosts = signIn.hosts(first.login.fields ?? {})
     const outside = standIns.log.filter(seen => seen.host !== 'own-endpoint' && !hosts.some(host => (host.startsWith('*.') ? seen.host.endsWith(host.slice(1)) : seen.host === host)))
     check(`${id}: every request went to a host the module lists, and none left loopback`, outside.length === 0 && stray.length === 0, [...outside.map(seen => seen.host), ...stray].join(', '))
