@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use napi::bindgen_prelude::*;
 use napi::Task;
-use napi_derive::napi;
+use mercury_boundary::{Guarded, export};
 
 mod keys;
 mod png;
@@ -62,7 +62,7 @@ pub const SCROLL_SETTLE_READS: u32 = 5;
 pub const SCROLL_WHEEL_STEPS: u32 = 24;
 pub const SCROLL_WHEEL_LINES: i32 = 5;
 
-#[napi(object)]
+#[export(object)]
 #[derive(Clone)]
 pub struct PermissionsAnswer {
     pub session: String,
@@ -71,7 +71,7 @@ pub struct PermissionsAnswer {
     pub reason: Option<String>,
 }
 
-#[napi(object)]
+#[export(object)]
 #[derive(Clone)]
 pub struct DisplayRecord {
     pub index: u32,
@@ -85,13 +85,13 @@ pub struct DisplayRecord {
     pub work: Option<BoundsRecord>,
 }
 
-#[napi(object)]
+#[export(object)]
 pub struct DisplaysAnswer {
     pub displays: Vec<DisplayRecord>,
     pub reason: Option<String>,
 }
 
-#[napi(object)]
+#[export(object)]
 pub struct CaptureAnswer {
     pub png: Buffer,
     pub width: u32,
@@ -104,7 +104,7 @@ pub struct CaptureAnswer {
     pub captured_at: f64,
 }
 
-#[napi(object)]
+#[export(object)]
 #[derive(Clone)]
 pub struct BoundsRecord {
     pub x: f64,
@@ -113,7 +113,7 @@ pub struct BoundsRecord {
     pub height: f64,
 }
 
-#[napi(object)]
+#[export(object)]
 pub struct ApplicationAnswer {
     pub identity: Option<String>,
     pub name: Option<String>,
@@ -136,7 +136,7 @@ impl ApplicationAnswer {
     }
 }
 
-#[napi(object)]
+#[export(object)]
 #[derive(Clone)]
 pub struct TreeElement {
     pub depth: u32,
@@ -149,7 +149,7 @@ pub struct TreeElement {
     pub offscreen: Option<bool>,
 }
 
-#[napi(object)]
+#[export(object)]
 pub struct TreeAnswer {
     pub elements: Vec<TreeElement>,
     pub focused: Option<TreeElement>,
@@ -397,7 +397,7 @@ mod unanswered_tests {
         }
     }
 }
-#[napi(object)]
+#[export(object)]
 pub struct CursorAnswer {
     pub x: Option<f64>,
     pub y: Option<f64>,
@@ -405,7 +405,7 @@ pub struct CursorAnswer {
     pub reason: Option<String>,
 }
 
-#[napi(object)]
+#[export(object)]
 pub struct HeldAnswer {
     pub buttons: Vec<String>,
     pub keys: Vec<String>,
@@ -505,29 +505,29 @@ fn display_at(x: f64, y: f64) -> Option<u32> {
 }
 
 
-#[napi]
+#[export]
 pub fn keyboard_idle_ms() -> Option<f64> {
     #[cfg(target_os = "macos")]
     { imp::keyboard_idle_ms() }
     #[cfg(not(target_os = "macos"))]
     { None }
 }
-#[napi]
+#[export]
 pub fn pack_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
-#[napi]
+#[export]
 pub fn permissions() -> PermissionsAnswer {
     imp::permissions(false)
 }
 
-#[napi]
+#[export]
 pub fn request_permissions() -> PermissionsAnswer {
     imp::permissions(true)
 }
 
-#[napi]
+#[export]
 pub fn displays() -> DisplaysAnswer {
     match display_list() {
         Ok(displays) => DisplaysAnswer { displays, reason: None },
@@ -581,8 +581,8 @@ impl Task for CaptureTask {
     }
 }
 
-#[napi(ts_return_type = "Promise<CaptureAnswer>")]
-pub fn capture(display: u32) -> Result<AsyncTask<CaptureTask>> {
+#[export(ts_return_type = "Promise<CaptureAnswer>")]
+pub fn capture(display: u32) -> Result<AsyncTask<Guarded<CaptureTask>>> {
     CANCEL.store(false, Ordering::SeqCst);
     screen_preflight().map_err(reason)?;
     let list = display_list().map_err(reason)?;
@@ -590,27 +590,27 @@ pub fn capture(display: u32) -> Result<AsyncTask<CaptureTask>> {
         .into_iter()
         .find(|d| d.index == display)
         .ok_or_else(|| reason(format!("no display {display}")))?;
-    Ok(AsyncTask::new(CaptureTask { display: record, region: None }))
+    Ok(AsyncTask::new(Guarded(CaptureTask { display: record, region: None })))
 }
 
 #[cfg(target_os = "macos")]
-#[napi(ts_return_type = "Promise<CaptureAnswer>")]
-pub fn capture_region(display: u32, bounds: BoundsRecord) -> Result<AsyncTask<CaptureTask>> {
+#[export(ts_return_type = "Promise<CaptureAnswer>")]
+pub fn capture_region(display: u32, bounds: BoundsRecord) -> Result<AsyncTask<Guarded<CaptureTask>>> {
     CANCEL.store(false, Ordering::SeqCst);
     screen_preflight().map_err(reason)?;
     let record = display_list().map_err(reason)?.into_iter().find(|d| d.index == display).ok_or_else(|| reason(format!("no display {display}")))?;
     if ![bounds.x, bounds.y, bounds.width, bounds.height].iter().all(|n| n.is_finite()) || bounds.width <= 0.0 || bounds.height <= 0.0 || bounds.x < record.origin_x || bounds.y < record.origin_y || bounds.x + bounds.width > record.origin_x + record.width || bounds.y + bounds.height > record.origin_y + record.height {
         return Err(reason("capture region is outside the display".to_string()));
     }
-    Ok(AsyncTask::new(CaptureTask { display: record, region: Some(bounds) }))
+    Ok(AsyncTask::new(Guarded(CaptureTask { display: record, region: Some(bounds) })))
 }
 
-#[napi]
+#[export]
 pub fn frontmost_application() -> ApplicationAnswer {
     imp::frontmost_application()
 }
 
-#[napi]
+#[export]
 pub fn own_terminal_application(identity: Option<String>, tty: Option<String>, front: Option<u32>) -> ApplicationAnswer {
     #[cfg(target_os = "macos")]
     if let (Some(identity), Some(tty)) = (identity.as_deref(), tty.as_deref()) {
@@ -621,13 +621,13 @@ pub fn own_terminal_application(identity: Option<String>, tty: Option<String>, f
     imp::own_terminal_application()
 }
 
-#[napi(object)]
+#[export(object)]
 pub struct TextRange {
     pub location: f64,
     pub length: f64,
 }
 
-#[napi(object)]
+#[export(object)]
 pub struct FocusedText {
     pub text: String,
     pub role: String,
@@ -636,13 +636,13 @@ pub struct FocusedText {
 }
 
 #[cfg(target_os = "macos")]
-#[napi]
+#[export]
 pub fn focused_text(pid: u32) -> Result<Option<FocusedText>> {
     input_preflight().map_err(reason)?;
     imp::focused_text(pid as i32).map_err(reason)
 }
 
-#[napi]
+#[export]
 pub fn accessibility_tree(pid: u32, max_depth: u32, max_count: u32, scope: Option<String>, request_web_accessibility: Option<bool>, observation: Option<bool>) -> TreeAnswer {
     #[cfg(target_os = "macos")]
     {
@@ -656,7 +656,7 @@ pub fn accessibility_tree(pid: u32, max_depth: u32, max_count: u32, scope: Optio
     }
 }
 
-#[napi(object)]
+#[export(object)]
 pub struct ElementText {
     pub text: String,
     pub role: String,
@@ -665,13 +665,13 @@ pub struct ElementText {
 }
 
 #[cfg(target_os = "macos")]
-#[napi]
+#[export]
 pub fn read_element(pid: u32, element: TreeElement) -> Result<Option<ElementText>> {
     input_preflight().map_err(reason)?;
     imp::read_element(pid as i32, &element).map_err(reason)
 }
 
-#[napi(object)]
+#[export(object)]
 pub struct ScrollAnswer {
     pub scrolled: bool,
     pub road: Option<String>,
@@ -679,14 +679,14 @@ pub struct ScrollAnswer {
     pub reason: Option<String>,
 }
 
-#[napi(object)]
+#[export(object)]
 pub struct ValueAnswer {
     pub set: bool,
     pub value: Option<String>,
     pub reason: Option<String>,
 }
 
-#[napi(object)]
+#[export(object)]
 pub struct ClickablePointAnswer {
     pub x: Option<f64>,
     pub y: Option<f64>,
@@ -694,43 +694,43 @@ pub struct ClickablePointAnswer {
     pub reason: Option<String>,
 }
 
-#[napi]
+#[export]
 pub fn scroll_to_visible(pid: u32, element: TreeElement, wheel: Option<bool>) -> Result<ScrollAnswer> {
     input_preflight().map_err(reason)?;
     imp::scroll_to_visible(pid as i32, &element, wheel.unwrap_or(false)).map_err(reason)
 }
 
-#[napi]
+#[export]
 pub fn set_value(pid: u32, element: TreeElement, text: String) -> Result<ValueAnswer> {
     input_preflight().map_err(reason)?;
     imp::set_value(pid as i32, &element, &text).map_err(reason)
 }
 
-#[napi]
+#[export]
 pub fn clickable_point(pid: u32, element: TreeElement) -> Result<ClickablePointAnswer> {
     imp::clickable_point(pid as i32, &element).map_err(reason)
 }
 
 #[cfg(target_os = "macos")]
-#[napi]
+#[export]
 pub fn read_clipboard() -> Result<String> {
     desktop_session(&imp::permissions(false)).map_err(reason)?;
     imp::read_clipboard().map_err(reason)
 }
 
 #[cfg(target_os = "macos")]
-#[napi]
+#[export]
 pub fn find_application(name: String) -> ApplicationAnswer {
     imp::find_application(&name)
 }
 
 #[cfg(target_os = "macos")]
-#[napi]
+#[export]
 pub fn activate_application(pid: u32, identity: String) -> Result<()> {
     input_preflight().map_err(reason)?;
     imp::activate_application(pid as i32, &identity).map_err(reason)
 }
-#[napi]
+#[export]
 pub fn cursor() -> CursorAnswer {
     match imp::cursor() {
         Ok((x, y)) => CursorAnswer { x: Some(x), y: Some(y), display: display_at(x, y), reason: None },
@@ -738,13 +738,13 @@ pub fn cursor() -> CursorAnswer {
     }
 }
 
-#[napi]
+#[export]
 pub fn mouse_move(x: f64, y: f64) -> Result<()> {
     begin_act()?;
     imp::mouse_move(x, y).map_err(reason)
 }
 
-#[napi]
+#[export]
 pub fn mouse_down(button: String) -> Result<()> {
     begin_act()?;
     let button = Button::parse(&button).map_err(reason)?;
@@ -758,7 +758,7 @@ pub fn mouse_down(button: String) -> Result<()> {
     imp::mouse_button(button, true, x, y, 1).map_err(reason)
 }
 
-#[napi]
+#[export]
 pub fn mouse_up(button: String) -> Result<()> {
     begin_act()?;
     let button = Button::parse(&button).map_err(reason)?;
@@ -768,7 +768,7 @@ pub fn mouse_up(button: String) -> Result<()> {
     Ok(())
 }
 
-#[napi]
+#[export]
 pub fn click(x: f64, y: f64, button: String, count: u32) -> Result<()> {
     begin_act()?;
     let button = Button::parse(&button).map_err(reason)?;
@@ -871,14 +871,14 @@ impl Task for DragTask {
     }
 }
 
-#[napi(ts_return_type = "Promise<void>")]
-pub fn drag(from_x: f64, from_y: f64, to_x: f64, to_y: f64, button: String) -> Result<AsyncTask<DragTask>> {
+#[export(ts_return_type = "Promise<void>")]
+pub fn drag(from_x: f64, from_y: f64, to_x: f64, to_y: f64, button: String) -> Result<AsyncTask<Guarded<DragTask>>> {
     begin_act()?;
     let button = Button::parse(&button).map_err(reason)?;
-    Ok(AsyncTask::new(DragTask { from: (from_x, from_y), to: (to_x, to_y), button }))
+    Ok(AsyncTask::new(Guarded(DragTask { from: (from_x, from_y), to: (to_x, to_y), button })))
 }
 
-#[napi]
+#[export]
 pub fn scroll(x: f64, y: f64, delta_x: i32, delta_y: i32) -> Result<()> {
     begin_act()?;
     imp::mouse_move(x, y).map_err(reason)?;
@@ -913,7 +913,7 @@ fn active_without(modifier: Option<Modifier>) -> Vec<Modifier> {
     held_modifiers().into_iter().filter(|held| Some(*held) != modifier).collect()
 }
 
-#[napi]
+#[export]
 pub fn key_tap(key: String, modifiers: Vec<String>) -> Result<()> {
     begin_act()?;
     let parsed = KeyName::parse(&key).map_err(reason)?;
@@ -963,7 +963,7 @@ pub fn key_tap(key: String, modifiers: Vec<String>) -> Result<()> {
     outcome.map_err(reason)
 }
 
-#[napi]
+#[export]
 pub fn key_down(key: String) -> Result<()> {
     begin_act()?;
     let parsed = KeyName::parse(&key).map_err(reason)?;
@@ -977,7 +977,7 @@ pub fn key_down(key: String) -> Result<()> {
     imp::key(parsed.key, true, parsed.shifted, &active).map_err(reason)
 }
 
-#[napi]
+#[export]
 pub fn key_up(key: String) -> Result<()> {
     begin_act()?;
     let parsed = KeyName::parse(&key).map_err(reason)?;
@@ -1015,11 +1015,11 @@ impl Task for TypeTask {
     }
 }
 
-#[napi(ts_return_type = "Promise<void>")]
-pub fn type_text(text: String, gap_ms: Option<u32>) -> Result<AsyncTask<TypeTask>> {
+#[export(ts_return_type = "Promise<void>")]
+pub fn type_text(text: String, gap_ms: Option<u32>) -> Result<AsyncTask<Guarded<TypeTask>>> {
     begin_act()?;
     let gap = gap_ms.unwrap_or(TYPE_GAP_DEFAULT_MS).min(TYPE_GAP_CAP_MS) as u64;
-    Ok(AsyncTask::new(TypeTask { text, gap_ms: gap }))
+    Ok(AsyncTask::new(Guarded(TypeTask { text, gap_ms: gap })))
 }
 
 fn held_answer(held: &Held) -> HeldAnswer {
@@ -1029,12 +1029,12 @@ fn held_answer(held: &Held) -> HeldAnswer {
     }
 }
 
-#[napi]
+#[export]
 pub fn held() -> HeldAnswer {
     held_answer(&held_state())
 }
 
-#[napi]
+#[export]
 pub fn release_all() -> HeldAnswer {
     let (keys, buttons) = {
         let held = held_state();
@@ -1060,7 +1060,7 @@ pub fn release_all() -> HeldAnswer {
     released
 }
 
-#[napi]
+#[export]
 pub fn cancel() {
     CANCEL.store(true, Ordering::SeqCst);
 }
@@ -1083,13 +1083,13 @@ impl Task for OcrTask {
     fn resolve(&mut self, _env: Env, output: String) -> Result<String> { Ok(output) }
 }
 #[cfg(any(target_os = "macos", windows))]
-#[napi(ts_return_type = "Promise<string>")]
-pub fn recognise_text(bytes: Buffer, page: Option<u32>) -> AsyncTask<OcrTask> {
-    AsyncTask::new(OcrTask { bytes: bytes.to_vec(), page })
+#[export(ts_return_type = "Promise<string>")]
+pub fn recognise_text(bytes: Buffer, page: Option<u32>) -> AsyncTask<Guarded<OcrTask>> {
+    AsyncTask::new(Guarded(OcrTask { bytes: bytes.to_vec(), page }))
 }
 
 #[cfg(any(target_os = "macos", windows))]
-#[napi]
+#[export]
 pub fn ocr_languages() -> Result<Vec<String>> {
     #[cfg(target_os = "macos")]
     { ocr_mac::languages().map_err(reason) }

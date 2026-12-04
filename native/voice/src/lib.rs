@@ -1,4 +1,3 @@
-
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -8,9 +7,7 @@ use std::thread::JoinHandle;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::Sample;
 use napi::bindgen_prelude::*;
-use napi_derive::napi;
-
-pub mod tty;
+use mercury_boundary::export;
 
 const TARGET_RATE: u32 = 16_000;
 
@@ -21,7 +18,7 @@ struct StreamErrors {
     fatal: Option<String>,
 }
 
-#[napi(object)]
+#[export(object)]
 pub struct CaptureErrors {
     pub transient: u32,
     pub last_transient: Option<String>,
@@ -78,12 +75,12 @@ fn snapshot_errors(errors: &Arc<Mutex<StreamErrors>>) -> StreamErrors {
     }
 }
 
-#[napi]
+#[export]
 pub fn pack_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
-#[napi]
+#[export]
 pub fn list_input_devices() -> Vec<String> {
     let host = cpal::default_host();
     match host.input_devices() {
@@ -92,7 +89,7 @@ pub fn list_input_devices() -> Vec<String> {
     }
 }
 
-#[napi]
+#[export]
 pub fn default_input_device() -> Option<String> {
     cpal::default_host()
         .default_input_device()
@@ -146,7 +143,7 @@ where
         .map_err(|error| error.to_string())
 }
 
-#[napi]
+#[export]
 pub fn start_capture() -> Result<u32> {
     let host = cpal::default_host();
     let device = host
@@ -220,7 +217,7 @@ pub fn start_capture() -> Result<u32> {
     Ok(handle)
 }
 
-#[napi]
+#[export]
 pub fn capture_errors(handle: u32) -> Result<CaptureErrors> {
     let map = match takes().lock() {
         Ok(guard) => guard,
@@ -232,7 +229,7 @@ pub fn capture_errors(handle: u32) -> Result<CaptureErrors> {
     Ok(snapshot_errors(&take.errors).into())
 }
 
-#[napi]
+#[export]
 pub fn last_capture_errors(handle: u32) -> Option<CaptureErrors> {
     let map = match closed_errors().lock() {
         Ok(guard) => guard,
@@ -293,7 +290,7 @@ fn resample_to_i16(mono: &[f32], from: u32, to: u32) -> Vec<i16> {
     out
 }
 
-#[napi]
+#[export]
 pub fn stop_capture(handle: u32) -> Result<Buffer> {
     let take = close_take(handle)?;
     let Take {
@@ -317,7 +314,7 @@ pub fn stop_capture(handle: u32) -> Result<Buffer> {
     Ok(Buffer::from(bytes))
 }
 
-#[napi]
+#[export]
 pub fn cancel_capture(handle: u32) -> Result<()> {
     let take = close_take(handle)?;
     let _ = take.thread.join();

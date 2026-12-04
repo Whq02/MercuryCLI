@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { loadEmbedAddon } from './embedPack.js'
+import { loadNativePack } from '../../platform/native/loader.js'
 import { checkEmbedModel, describeSemanticReadiness, embedDefaultModel, resolveEmbedModelPin, WORD_MATCH_ONLY_WORDS } from './embedModels.js'
 import { pendingRows } from './mnemeBuffer.js'
 import { mnemeLibraryDir } from './mnemeGates.js'
@@ -65,7 +65,7 @@ function unloadEmbedIndexEngine(): boolean {
     idleTimer = null
   }
   if (engine === null) return false
-  const addon = loadEmbedAddon()
+  const addon = loadNativePack('embed')
   try {
     if (addon.state === 'ok') addon.addon.unloadModel(engine.handle)
   } catch (error) {
@@ -95,7 +95,7 @@ export function embedIndexEngineStatus(): { state: 'ok'; model: string; dimensio
 }
 
 function embedIndexOffNote(): string {
-  const addon = loadEmbedAddon()
+  const addon = loadNativePack('embed')
   if (addon.state !== 'ok') return addon.note
   const check = checkEmbedModel(resolveEmbedModelPin())
   return check.state === 'present' ? 'the model is present but the engine refused it' : check.note
@@ -106,7 +106,7 @@ function loadEmbedIndexEngine(): LoadedEngine | null {
     touchEngine()
     return engine
   }
-  const addon = loadEmbedAddon()
+  const addon = loadNativePack('embed')
   if (addon.state !== 'ok') return null
   const check = checkEmbedModel(resolveEmbedModelPin())
   if (check.state !== 'present') return null
@@ -140,7 +140,7 @@ interface EmbedSearchRow {
 
 export function searchEmbedIndex(query: string, index: EmbeddingIndexFile, engineStatus: { state: 'ok'; model: string; dimension: number } | { state: 'off'; note: string }, limit = 8): EmbedSearchRow[] {
   const load = loadEmbedIndexEngine()
-  const addon = loadEmbedAddon()
+  const addon = loadNativePack('embed')
   if (load === null || addon.state !== 'ok' || engineStatus.state !== 'ok' || index.model !== load.model || index.dimension !== load.dimension) return []
   let q: number[]
   try {
@@ -260,7 +260,7 @@ async function rebuildNow(dir: string, facts: readonly IndexedFact[]): Promise<R
   const t0 = Date.now()
   const load = loadEmbedIndexEngine()
   if (load === null) return { built: false, rows: 0, ms: 0, reason: embedIndexOffNote() }
-  const addon = loadEmbedAddon()
+  const addon = loadNativePack('embed')
   if (addon.state !== 'ok') return { built: false, rows: 0, ms: 0, reason: addon.note }
   const prior = readEmbedIndex(dir)
   const byDigest = new Map<string, number[]>()
@@ -311,7 +311,7 @@ export async function appendFactToEmbedIndex(dir: string, fact: IndexedFact): Pr
   const index = readEmbedIndex(dir)
   if (index === null) return false
   const load = loadEmbedIndexEngine()
-  const addon = loadEmbedAddon()
+  const addon = loadNativePack('embed')
   if (load === null || addon.state !== 'ok' || index.model !== load.model) return false
   try {
     const [vector] = await addon.addon.embedBatchAsync(load.handle, [fact.text], false)

@@ -5,12 +5,6 @@ edition.workspace = true
 description = "Mercury's on-device embedding engine, as a Node-API module: GGUF BERT and Nomic-BERT encoders running in-process with nothing leaving the machine"
 publish.workspace = true
 
-[lib]
-crate-type = ["cdylib"]
-
 [dependencies]
 napi.workspace = true
-napi-derive.workspace = true
-
-[build-dependencies]
-napi-build.workspace = true
+mercury_boundary.workspace = true

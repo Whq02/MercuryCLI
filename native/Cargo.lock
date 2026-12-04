@@ -660,9 +660,8 @@ name = "mercury_desktop"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "mercury_boundary",
  "napi",
- "napi-build",
- "napi-derive",
  "objc2",
  "objc2-core-foundation",
  "objc2-foundation",
@@ -675,9 +674,8 @@ dependencies = [
 name = "mercury_embed"
 version = "0.1.0"
 dependencies = [
+ "mercury_boundary",
  "napi",
- "napi-build",
- "napi-derive",
 ]
 
 [[package]]
@@ -686,6 +684,10 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "mercury_boundary",
+ "mercury_desktop",
+ "mercury_embed",
+ "mercury_voice",
+ "mercury_whisper",
  "napi",
  "napi-build",
 ]
@@ -695,10 +697,8 @@ name = "mercury_voice"
 version = "0.2.0"
 dependencies = [
  "cpal",
- "libc",
+ "mercury_boundary",
  "napi",
- "napi-build",
- "napi-derive",
 ]
 
 [[package]]
@@ -713,9 +713,8 @@ dependencies = [
 name = "mercury_whisper"
 version = "0.1.0"
 dependencies = [
+ "mercury_boundary",
  "napi",
- "napi-build",
- "napi-derive",
  "whisper-rs",
 ]
 
