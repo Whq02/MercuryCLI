@@ -25,7 +25,7 @@ const outDir = 'release/build/whisper-rs-sys-0123456789abcdef/out/whisper.cpp/sr
 const laterOutDir = 'release/build/whisper-rs-sys/0123456789abcdef/out/whisper.cpp/src/whisper.cpp'
 let named = machinePathsIn(bytesOf(`/work/checkout/native/target/${outDir}`, `C:\\a\\mercury\\native\\target\\release\\build\\whisper-rs-sys-0123456789abcdef\\out\\whisper.cpp\\src\\whisper.cpp`), [])
 check('a build script\'s own folder under an absolute root is counted, written either way round', named.length === 2, named.join(' | '), COUNT_FIX)
-named = machinePathsIn(bytesOf(`/home/gate/target/${laterOutDir}`, `C:\\a\\mercury\\native\\target\\release\\build\\whisper-rs-sys\\0123456789abcdef\\out\\whisper.cpp\\src\\whisper.cpp`), [])
+named = machinePathsIn(bytesOf(`/home/someone/target/${laterOutDir}`, `C:\\a\\mercury\\native\\target\\release\\build\\whisper-rs-sys\\0123456789abcdef\\out\\whisper.cpp\\src\\whisper.cpp`), [])
 check('so is the folder a later cargo gives a build script, the crate\'s name and its hash as two folders', named.length === 2, `${named.length} of 2 counted: ${named.join(' | ')}`, COUNT_FIX)
 named = machinePathsIn(bytesOf('/home/someone/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-3.14.2/src/error.rs', '/home/someone/.rustup/toolchains/stable/lib/rustlib/src/rust/library/core/src/panicking.rs'), [])
 check('a crate\'s source in a home folder and the toolchain\'s own are counted', named.length === 2, named.join(' | '), COUNT_FIX)
