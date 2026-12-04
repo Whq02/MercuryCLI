@@ -271,6 +271,8 @@ section('A — a safe call starts the moment its block settles, while the reply 
 let early: Run
 let control: Run
 {
+  const { settleDapAdapterProbes } = await import('../../src/integrations/debugger/client/adapters.ts')
+  await settleDapAdapterProbes()
   safeTools = true
   early = await runScript([{ calls: [GREP], waitFor: 0 }], 'a')
   const [id] = early.ids
