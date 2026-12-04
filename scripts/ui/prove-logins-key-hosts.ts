@@ -142,6 +142,16 @@ try {
 
   check('beside an unnamed endpoint the card says the host is not offered and what lifts it', limited.includes('Beside your unnamed custom endpoint, SambaNova is not offered. Name that endpoint in settings (compatProvider.<name>) to offer it.'), limited.join(' | '))
   check('nothing left loopback but the host lists asked for', strayAddresses.every(address => address.startsWith('https://api.novita.ai/')), strayAddresses.join(', '))
+
+  console.log("\n3 · in /model a built-in host's group is headed by its label")
+  const { namedCompatModelOptions } = await import('../../src/models/roads/openaicompat/compatCatalogue.js')
+  const { headingWords } = await import('../../src/models/facts/modelPickerGroups.js')
+  const options = namedCompatModelOptions()
+  const modularRows = options.filter(option => option.value.startsWith('compat/modular/'))
+  check("the host's rows carry its label as their group", modularRows.length === 6 && modularRows.every(option => option.group === 'Modular'), JSON.stringify([...new Set(modularRows.map(option => option.group))]))
+  check('the heading reads MODULAR, then the picker\'s own count', headingWords(undefined, 'Modular', { live: modularRows.length }) === 'MODULAR · 6 live', headingWords(undefined, 'Modular', { live: modularRows.length }))
+  const labRows = options.filter(option => option.value.startsWith('compat/lab/'))
+  check("a user's own endpoint keeps its 1.1.3 heading", labRows.length > 0 && labRows.every(option => option.group === 'Custom endpoint · lab (lab)'), JSON.stringify([...new Set(labRows.map(option => option.group))]))
 } finally {
   globalThis.fetch = fetchBefore
   server.stop(true)
