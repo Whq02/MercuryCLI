@@ -4,6 +4,7 @@ export const host: KeyHost = {
   id: 'nanogpt',
   label: 'NanoGPT',
   baseUrl: 'https://api.nano-gpt.com/api/v1',
+  otherAddresses: ['https://nano-gpt.com/api/v1', 'https://api.nano-gpt.com/api/subscription/v1'],
   dialect: 'chat-completions',
   keyEnv: ['NANOGPT_API_KEY', 'NANO_GPT_API_KEY'],
   keyPage: 'https://nano-gpt.com/api',
