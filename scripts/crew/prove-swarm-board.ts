@@ -39,7 +39,7 @@ let checks = 0
 function check(label: string, truth: unknown): void { assert(truth, label); checks++; console.log(`PASS ${label}`) }
 
 check('cold, with nothing set, the master is on and no implementation is imported', seam.swarmMasterEnabled() && !seam.swarmModuleLoaded())
-check('a new session shows its rows and offers the board tool in full', seam.swarmSessionEnabled() && getAllBaseTools().some(t => t.name === 'CrewBoard' && t.alwaysLoad === true))
+check('a new session shows its rows and offers the board tool, in full on a cloud road', seam.swarmSessionEnabled() && getAllBaseTools().some(t => t.name === 'CrewBoard' && t.loadInFullOnCloud === true))
 check('the Crewmate tool says that seats talk to each other directly', (await crewmateManual()).includes(SEATS_TALK))
 runSwarmCommand('off')
 check('off hides the rows and leaves the board tool where it was', !seam.swarmSessionEnabled() && getAllBaseTools().some(t => t.name === 'CrewBoard'))
