@@ -15,6 +15,7 @@ export const host: KeyHost = {
     { id: 'moonshot/kimi-k3-1-pro', contextWindow: 1048576, maxOutputTokens: 1048576 },
     { id: 'deepseek/deepseek-v4-pro', contextWindow: 1000000, maxOutputTokens: 384000 },
   ],
+  needsReasoningBack: ['deepseek', 'kimi', 'glm', 'qwen'],
   liveList: true,
   skip: [
     'embed|rerank|voyage|ocr|document-ai|classify|decision|clef|jev(?!-router)|liquid/d1(?!-router)',

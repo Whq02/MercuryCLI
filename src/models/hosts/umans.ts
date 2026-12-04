@@ -14,6 +14,7 @@ export const host: KeyHost = {
     { id: 'umans-glm-5.3', contextWindow: 1048576, maxOutputTokens: 131072, images: false, efforts: ['low', 'high', 'max'] },
     { id: 'umans-flash', contextWindow: 262144, maxOutputTokens: 262144, images: true, efforts: ['low', 'high', 'max'] },
   ],
+  replyCapField: 'max_completion_tokens',
   liveList: true,
   note: 'bills a prepaid wallet per token; its flat Code plans ended on 1 Aug 2026',
   sources: [

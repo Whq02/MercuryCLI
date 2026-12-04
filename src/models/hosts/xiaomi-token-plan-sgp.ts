@@ -12,6 +12,8 @@ export const host: KeyHost = {
     { id: 'mimo-v2.6-pro', contextWindow: 1000000, maxOutputTokens: 131072, images: true },
     { id: 'mimo-v2.6-flash', contextWindow: 1000000, maxOutputTokens: 131072, images: true },
   ],
+  replyCapField: 'max_completion_tokens',
+  needsReasoningBack: ['.'],
   liveList: true,
   skip: ['-asr', '-tts'],
   note: 'takes only a tp- key from the cluster its Token Plan page names',

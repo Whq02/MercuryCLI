@@ -13,6 +13,7 @@ export const host: KeyHost = {
     { id: 'MiniMax-M3.1-Flash', contextWindow: 1048576, maxOutputTokens: 1048576, efforts: ['low', 'medium', 'high'] },
     { id: 'gemma-4-31B-it', contextWindow: 131072, maxOutputTokens: 131072 },
   ],
+  neverSend: ['prompt_cache_key'],
   liveList: true,
   skip: ['embed', 'whisper', 'clip'],
   note: 'runs nothing until credits are bought',
