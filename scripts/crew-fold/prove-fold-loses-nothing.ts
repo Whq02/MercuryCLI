@@ -747,6 +747,21 @@ const scenarios: Record<string, () => Promise<void>> = {
     })
     if (unread !== '') console.log(`  asGit is not read here: ${unread}; read it on git 2.38 or later`)
   },
+  async floor() {
+    const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+    const w = world('old-floor', BASE)
+    const bin = join(w.scratch, 'old-git')
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\nfor arg in "$@"; do\n  if [ "$arg" = --version ]; then echo "git version 2.25.1"; exit 0; fi\n  if [ "$arg" = --end-of-options ]; then echo "fatal: Needed a single revision" >&2; exit 128; fi\ndone\nexec ${shPath(real)} "$@"\n`, { mode: 0o755 })
+    const lane = w.lane('l1')
+    put(lane, 'app.txt', BASE['app.txt'].replace('a\n', 'the lane\n'))
+    const before = git(w.root, 'rev-parse', 'working')
+    const run = await childFold(lane, { PATH: `${bin}:${process.env.PATH ?? ''}` }, { verifyCmd: '' })
+    const at = run.stdout.indexOf('VERDICT ')
+    const v = at === -1 ? undefined : JSON.parse(run.stdout.slice(at + 8))
+    check('floor: on a git older than 2.30 the fold is refused at its start in one sentence that names both versions, and nothing moves', v?.status === 'set_aside' && v.next === 'The fold needs git 2.30 or later, and this machine has git 2.25.1: update git, then fold again.' && git(w.root, 'rev-parse', 'working') === before, v === undefined ? `no verdict: ${run.stderr.slice(-300)}` : foldVerdictLine(v))
+    rmSync(w.scratch, { recursive: true, force: true })
+  },
 }
 
 const WHERE: Record<string, string> = {
@@ -765,6 +780,7 @@ const WHERE: Record<string, string> = {
   kept: "settleLaneWorktree in src/crew/fold/queue.ts moves the lane's branch to a reconciler's kept merge, with or without the lane's worktree",
   oldGit: "mergeTrees in src/crew/fold/git.ts awaits mergeByFile, the road a git older than 2.40 takes, before its finally removes the scratch index",
   asGit: "mergeTrees and mergeTreeOf in src/crew/fold/git.ts take the tree from git's own merge-tree, with the base given by --merge-base or by commits made on the base's tree",
+  floor: "foldLane in src/crew/fold/queue.ts refuses at its start on a git older than FOLD_GIT_FLOOR in src/crew/fold/git.ts, the first that has rev-parse --end-of-options",
 }
 
 await runRows(scenarios, WHERE)
