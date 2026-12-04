@@ -5,6 +5,7 @@ import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
 import { catalogueTrafficVerdict } from '../catalogueGate.js'
 import { configuredCompatEndpoints, compatModelEndpoint, isCompatEndpointCredentialed, resolveCompatApiKey, type CompatEndpoint } from './compatAccounts.js'
 import { inspectCompatServer, type CompatServerReading } from './compatProbe.js'
+import { keyHostById, keyHostModel, keyHostSkips, type KeyHost } from '../../hosts/keyHost.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 interface CompatCatalogue extends CompatServerReading {
@@ -23,13 +24,34 @@ export function cachedCompatCatalogue(endpoint: CompatEndpoint, env: NodeJS.Proc
   return cache.get(identity(endpoint, env))
 }
 
+function keyHostOf(endpoint: CompatEndpoint): KeyHost | undefined {
+  return endpoint.builtIn ? keyHostById(endpoint.name) : undefined
+}
+
+function keyHostReading(host: KeyHost, reading: CompatServerReading): CompatServerReading {
+  const listed = reading.models.filter(id => !keyHostSkips(host, id))
+  const contextWindows = { ...reading.contextWindows }
+  const efforts = { ...reading.efforts }
+  const capabilities = { ...reading.capabilities }
+  for (const model of host.models) {
+    if (model.contextWindow !== undefined && contextWindows[model.id] === undefined) contextWindows[model.id] = model.contextWindow
+    if (model.efforts !== undefined && efforts[model.id] === undefined) efforts[model.id] = [...model.efforts]
+    if (model.images !== undefined && capabilities[model.id]?.images === undefined) capabilities[model.id] = { ...capabilities[model.id], images: model.images }
+  }
+  return { ...reading, models: listed.length > 0 ? listed : host.models.map(model => model.id), contextWindows, efforts, capabilities }
+}
+
 export function compatEndpointModelIds(endpoint: CompatEndpoint, env: NodeJS.ProcessEnv = hostEnv()): string[] {
-  return endpoint.models.length > 0 ? endpoint.models : cachedCompatCatalogue(endpoint, env)?.models ?? []
+  if (endpoint.models.length > 0) return endpoint.models
+  const cached = cachedCompatCatalogue(endpoint, env)
+  return cached?.models ?? keyHostOf(endpoint)?.models.map(model => model.id) ?? []
 }
 
 export function compatContextWindowFor(model: string): number | undefined {
   const resolved = compatModelEndpoint(model)
-  return resolved ? cachedCompatCatalogue(resolved.endpoint)?.contextWindows[resolved.wireId] : undefined
+  if (!resolved) return undefined
+  const host = keyHostOf(resolved.endpoint)
+  return cachedCompatCatalogue(resolved.endpoint)?.contextWindows[resolved.wireId] ?? (host ? keyHostModel(host, resolved.wireId)?.contextWindow : undefined)
 }
 
 export function rememberCompatCatalogue(endpoint: CompatEndpoint, reading: CompatServerReading): void {
@@ -47,9 +69,11 @@ export async function refreshCompatCatalogues(opts: { force?: boolean; env?: Nod
     const pending = inFlight.get(id)
     if (pending) { await pending; return }
     const key = resolveCompatApiKey(env, endpoint.name)?.key
+    const host = keyHostOf(endpoint)
     const work = (async (): Promise<CompatCatalogue> => {
       try {
-        const reading = await inspectCompatServer(endpoint, { key, fetchImpl: opts.fetchImpl, signal: opts.signal })
+        const listed = host !== undefined && !host.liveList ? { models: [], contextWindows: {} } : await inspectCompatServer(endpoint, { key, fetchImpl: opts.fetchImpl, signal: opts.signal })
+        const reading = host === undefined ? listed : keyHostReading(host, listed)
         const result = { ...reading, fetchedAtMs: Date.now(), attemptedAtMs: Date.now() }
         cache.set(id, result)
         return result
@@ -75,6 +99,10 @@ export function compatEndpointPodTerminated(endpoint: CompatEndpoint): boolean {
 export function compatCatalogueStatusWords(endpoint: CompatEndpoint): string {
   if (compatEndpointPodTerminated(endpoint)) return `${endpoint.label} · pod terminated — /llmhost rents again`
   const snapshot = cachedCompatCatalogue(endpoint)
+  if (endpoint.builtIn) {
+    if (snapshot?.error) return `${endpoint.label} · ${new URL(endpoint.baseUrl).host} did not list its models (${snapshot.error}) — ↵ retries · /logins compat/${endpoint.name} replaces the key`
+    return `${endpoint.label} · ${snapshot ? 'no models listed' : 'reading models'} — ↵ retries`
+  }
   if (snapshot?.error) return `${endpoint.label} · server at ${new URL(endpoint.baseUrl).host} not answering (${snapshot.error}) — ↵ retries · /llmhost checks it`
   return `${endpoint.label} · ${snapshot ? 'no models listed' : 'reading models'} — ↵ retries · /llmhost checks it`
 }
