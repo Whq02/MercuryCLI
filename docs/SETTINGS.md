@@ -190,11 +190,11 @@ edit `imageModel` and `videoModel` in `<media.root>/config.json`, never in
 
 ## Swarm
 
-The live [crew board](CREW.md#live-crew-board) reads this key from user settings only. Swarm is on for new sessions by default; `/swarm off` turns it off for a session and `/swarm on` turns it back on. Resumed sessions keep their choice. The Swarm row in `/config` is the master switch. Sharing board messages costs context.
+The live [crew board](CREW.md#live-crew-board) is always on. This key, read from user settings only, shows or hides Crew chat messages, the board's messages in the chat. They are shown in new sessions by default; `/swarm off` hides them for a session and `/swarm on` shows them again. Resumed sessions keep their choice. The Swarm row in `/config` sets this key. The board costs context in every session, whichever way the key is set.
 
 | Key | What it sets |
 | --- | --- |
-| `swarm.enabled` | Master switch for the live crew board; on by default, `false` turns it off. New sessions enroll crewmates by default when the master is on; `/swarm off` turns off enrollment for that session. |
+| `swarm.enabled` | Shows Crew chat messages, the crew board's messages in the chat; on by default, `false` hides them in every session. The board itself stays on and every crewmate is on it, whichever way this is set; `/swarm off` hides the messages for one session. |
 
 ## Fold queue
 

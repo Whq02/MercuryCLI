@@ -224,6 +224,14 @@ and SDKs it knows), reported as unrecognized otherwise. An older Mercury's
 records are Mercury's own; version variance is never foreignness. The check's remedy archives the foreign records into a
 dated directory inside the home (reversible, nothing deleted).
 
+CREW & DAEMONS also carries the `Swarm` (`swarm`) row: it reads
+`crew chat messages shown for this session` or
+`crew chat messages hidden for this session`, and with the Swarm row in
+`/config` off it reads `crew chat messages off` with the status `off`. Its
+detail says that `swarm.enabled` shows or hides crew board messages in the
+chat, that `/swarm off` hides them for one session, and that the crew board
+itself is always on.
+
 CREW & DAEMONS also carries the `File leases` (`file-leases`) row: it reports
 how many active leases and holders exist in `.mercury/project-leases.sqlite`
 (or `no lease held in this project`), and states what leases enforce and what
