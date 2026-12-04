@@ -93,6 +93,7 @@ export interface BoardStore {
   holdWake(principal: BoardPrincipal, claim: BoardWakeClaim, reason: string, problem?: BoardWakeProblem): boolean
   reserveEnrollment(principal: BoardPrincipal, seat: Omit<BoardSeat, 'captain'> & { captain?: boolean; named?: boolean }): void
   cancelEnrollment(principal: BoardPrincipal, agent: string): void
+  reservedName(agent: string): string | undefined
   enroll(principal: BoardPrincipal): void
   member(agentId: string): boolean
   seats(): BoardSeat[]
