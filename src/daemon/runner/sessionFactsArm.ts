@@ -31,7 +31,7 @@ import { getCommandQueue } from './messageQueueManager.js'
 import { projectWorkRoster } from '../../engine/connector/workRoster.js'
 import { operatorPauseGate } from '../../engine/loop/pauseGate.js'
 import { advisorFacts } from '../../models/advisor/index.js'
-import { swarmSessionEnabled, swarmView } from '../../crew/board/seam.js'
+import { swarmView } from '../../crew/board/seam.js'
 import { editOutcomeRows } from '../../tools/engines/change-transaction/editOutcomeLedger.js'
 import { processMainOwner } from '../../engine/run-owner/resolveOwner.js'
 import { noticeRows } from '../../sessions/notices/unreadLedger.js'
@@ -157,7 +157,7 @@ export async function answerSessionFacts(ports: RunnerPorts): Promise<ResultOf<t
     work: projectWorkRoster(state.tasks),
     pauseGate: { paused: operatorPauseGate.paused(), parked: operatorPauseGate.parked().length },
     advisor: advisorFacts(),
-    ...(swarmSessionEnabled() ? { swarm: swarmView() } : {}),
+    swarm: swarmView(),
     editOutcomes: editOutcomeRows(processMainOwner()),
     notices: noticeRows(),
     mission: await (async (): Promise<SessionFactsAnswerV1['mission']> => {

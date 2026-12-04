@@ -335,7 +335,7 @@ console.log('\n── an agent passes on what Mercury observed without writing i
     const lead = seat('main', 'main'), a = seat(laneA, 'lane-a'), b = seat('alaneb01', 'lane-b')
     for (const each of [lead, a, b]) store.enroll(each)
     let acting = a
-    const tool = boardModule.tool({ buildTool, principal: () => acting, paused: () => false, sessionOn: () => true, observedOf: passedOnRecordsOf }, () => store)
+    const tool = boardModule.tool({ buildTool, principal: () => acting, paused: () => false, observedOf: passedOnRecordsOf }, () => store)
     const post = async (id: string, text: string, entry: string): Promise<{ ok?: boolean; reason?: string }> => {
       const input = tool.inputSchema.parse({ op: 'post', kind: 'result', clientOpId: id, text, payloads: [entry] })
       const valid = await tool.validateInput!(input as never, {} as never)

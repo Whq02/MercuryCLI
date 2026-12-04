@@ -1,6 +1,5 @@
 import { Text } from '../../themedRenderer.js'
 import { DUCKDUCKGO_SETTING_KEY, DUCKDUCKGO_SETTING_LABEL, DUCKDUCKGO_TERMS, duckduckgoScrapingEnabled, duckduckgoScrapingPinned } from '../../../tools/engines/web-search/searchSetting.js'
-import { formatTokens } from '../../../platform/text/format.js'
 import { isFullscreenActive } from '../../fullscreen-layout/fullscreen.js'
 import screenInstances from '../../renderer/instances.js'
 import { stripFacts } from '../../routes/surfaceRoute.js'
@@ -12,8 +11,9 @@ import { jevSessionFacts, jevSessionStatus } from '../../../models/jev/jevSessio
 import { jevSettingLines, jevValueWords, readJevSettings, setJevEnabled } from '../../../models/jev/jevSetting.js'
 import { jevStatusLine } from '../../../models/jev/jevStatus.js'
 import { type SettingsItem, cycleIn, type ConfigRowKit } from './configItems.js'
+import { WINDOW_REST_MS, windowRungBeside, windowWords, type PendingWindow } from './usePendingWindow.js'
 
-export function configFoldRows({ config, tokens, boolValue, writeGlobal, recordToggle, recordSet }: ConfigRowKit): SettingsItem[] {
+export function configFoldRows({ config, tokens, boolValue, writeGlobal, recordToggle, windowStep }: ConfigRowKit & { windowStep: PendingWindow }): SettingsItem[] {
   const items: SettingsItem[] = []
   items.push({
     id: 'autoCompact',
@@ -26,24 +26,27 @@ export function configFoldRows({ config, tokens, boolValue, writeGlobal, recordT
       recordToggle('autoCompact', `set auto-compact to ${config.autoCompactEnabled === false ? 'on' : 'off'}`)
     },
   })
-  const WINDOW_RUNGS: ReadonlyArray<number | undefined> = [undefined, 100_000, 200_000, 500_000, 1_000_000]
-  const windowIdx = Math.max(0, WINDOW_RUNGS.findIndex(rung => rung === config.autoCompactWindow))
-  const windowWords = (rung: number | undefined): string => (rung === undefined ? 'auto' : formatTokens(rung))
+  const savedWindow = config.autoCompactWindow
+  const restedWindow = windowStep.held
+  const restsOn = restedWindow === null ? savedWindow : restedWindow.value
   items.push({
     id: 'autoCompactWindow',
     label: 'Auto-compact window',
     searchText: 'auto compact window context tokens condense threshold',
     kind: 'enum',
-    setByYou: config.autoCompactWindow !== undefined,
-    value: <Text>{windowWords(WINDOW_RUNGS[windowIdx])}</Text>,
-    warning: `the window auto-compact aims for; ${windowIdx === 0 ? 'auto picks one tuned to the model' : 'a manual override can cost more tokens on long sessions'}`,
-    change: direction => {
-      const nextIdx = Math.min(WINDOW_RUNGS.length - 1, Math.max(0, windowIdx + (direction > 0 ? 1 : -1)))
-      if (nextIdx === windowIdx) return
-      const next = WINDOW_RUNGS[nextIdx]
-      writeGlobal(c => ({ ...c, autoCompactWindow: next }))
-      recordSet('autoCompactWindow', `set the auto-compact window to ${windowWords(next)}`)
-    },
+    setByYou: savedWindow !== undefined,
+    value: restedWindow === null ? (
+      <Text>{windowWords(savedWindow)}</Text>
+    ) : (
+      <Text>
+        {windowWords(restsOn)}
+        <Text color={tokens.textSecondary}> · applies on ↵ or in {WINDOW_REST_MS / 1000}s</Text>
+      </Text>
+    ),
+    warning: restedWindow === null
+      ? `the window auto-compact aims for; ${savedWindow === undefined ? 'auto picks one tuned to the model' : 'a manual override can cost more tokens on long sessions'}`
+      : `not applied yet — ↵ or ${WINDOW_REST_MS / 1000}s without a step applies ${windowWords(restsOn)}; esc keeps ${windowWords(savedWindow)}`,
+    change: direction => windowStep.step(windowRungBeside(restsOn, direction), savedWindow),
   })
   const world = stripFacts()
   items.push({

@@ -19,7 +19,7 @@ function check(name: string, test: () => void): void {
   catch (error) { failures++; console.error(`FAIL ${name}: ${error instanceof Error ? error.message : String(error)}`) }
 }
 const model = 'gemini-4-argon-high'
-const board = tool({ buildTool, principal: () => null, paused: () => false, sessionOn: () => false }, () => null)
+const board = tool({ buildTool, principal: () => null, paused: () => false }, () => null)
 const schema = await toolToAPISchema(board, { tools: [board], agents: [], model, getToolPermissionContext: async () => getEmptyToolPermissionContext() })
 assert('name' in schema && 'input_schema' in schema, `src/engine/request-parts.ts toolToAPISchema(CrewBoard) missing name or input_schema: keys=${Object.keys(schema).join(',')}`)
 const request: CompatChatRequest = {

@@ -116,7 +116,7 @@ export const SettingsSchema = lazySchema(() => {
     $schema: z.string().optional(),
     swarm: z.object({
       enabled: z.boolean().optional().describe('On unless false; the Swarm row in /config writes it'),
-    }).optional().describe('Live crew board switch; user settings only, on by default'),
+    }).optional().describe('Shows crew board messages in the chat; user settings only, on by default'),
     models: ModelFactsSchema().optional().describe('Model facts keyed by the full id: contextWindow, maxOutputTokens, prices, efforts, images, reasoning and thinkingBudget (the thinking-token cap a wire that documents one takes); _default maps provider families to facts for unknown ids; recorded capabilities are never reduced'),
     compatProvider: CompatProviderSchema().optional().describe('Custom endpoints keyed by name, or one endpoint named default: baseUrl, label, models, headers, sessionAffinityHeader and dialect; keys are kept by /logins, not in settings'),
     videoProvider: VideoProviderSettingsSchema.optional().describe('Named video generators: kind (minimax), optional baseUrl and model; billable calls use the existing /logins minimax key, never a key in settings'),

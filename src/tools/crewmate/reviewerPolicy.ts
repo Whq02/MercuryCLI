@@ -13,6 +13,7 @@ import { rewriteReadOnlyGitCommand } from '../shell/bashPermissions.js'
 import { BASH_TOOL_NAME } from '../kit/names/bash.js'
 import type { Tool, Tools } from '../kit/tool.js'
 import { EDIT_TOOL_NAME } from '../kit/names/edit.js'
+import { CREW_BOARD_TOOL_NAME } from '../kit/names/crewBoard.js'
 import { sectionHeadings } from '../edit/sectionEdit.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
@@ -187,6 +188,7 @@ export async function hardenedGitRead(tool: Tool, input: Record<string, unknown>
 }
 
 export async function reviewerRefusal(tool: Tool, input: Record<string, unknown>, receipt: string, worktree: string, atCall = false): Promise<string | null> {
+  if (tool.name === CREW_BOARD_TOOL_NAME) return null
   if (tool.name === BASH_TOOL_NAME) await tool.prepare?.(input)
   if (tool.name !== EDIT_TOOL_NAME) {
     if (tool.name === BASH_TOOL_NAME) {
@@ -216,7 +218,7 @@ export async function reviewerRefusal(tool: Tool, input: Record<string, unknown>
 }
 
 function reviewerOffersTool(tool: Tool): boolean {
-  if (tool.name === EDIT_TOOL_NAME || tool.name === BASH_TOOL_NAME) return true
+  if (tool.name === EDIT_TOOL_NAME || tool.name === BASH_TOOL_NAME || tool.name === CREW_BOARD_TOOL_NAME) return true
   try {
     return tool.isReadOnly({}) === true
   } catch (error) {

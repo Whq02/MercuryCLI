@@ -73,7 +73,6 @@ export type BoardHost = {
   buildTool: typeof import('../../tools/kit/tool.js').buildTool
   principal(context: ToolUseContext): BoardPrincipal | null
   paused(agentId: string): boolean
-  sessionOn(): boolean
   observedOf(agentId: string): Promise<readonly ObservedPayload[]>
 }
 export type BoardSeat = { agent: string; name: string; team?: string; captain?: true; state?: 'running' | 'parked'; wait?: BoardWait; wakeProblem?: BoardWakeProblem }
