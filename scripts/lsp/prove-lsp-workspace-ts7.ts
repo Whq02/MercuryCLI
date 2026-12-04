@@ -463,5 +463,20 @@ try {
   await door.close()
 }
 
+section('§7 the health row says which compiler answers')
+const HEALTH = 'src/platform/health/sections/runtime/lsp.ts'
+const { lspCheck } = await import('../../src/platform/health/sections/runtime/lsp.ts')
+const harness = await import('../ast-tools/lib/harness.ts')
+async function healthIn(root: string): Promise<string> {
+  await harness.enterRoot(root)
+  return (await lspCheck().run()).evidence
+}
+const ownHealth = await healthIn(tooled)
+check('in a workspace on its own TypeScript 7: typescript@6.x · diagnostics by the project\'s typescript@7.x', /typescript@6\.[^ ]+ · diagnostics by the project's typescript@7\.[^ ]+/.test(ownHealth), `${ownHealth}; typescriptEvidence in ${HEALTH} writes it from probeBuiltinTsServer().projectCompiler`)
+const absentHealth = await healthIn(noExe)
+check(`where the project's executable is missing: the project's typescript@7.x has no executable for ${process.platform}-${process.arch}, so 6.x answers; run the project's install on this machine`, new RegExp(`the project's typescript@7\\.[^ ]+ has no executable for ${process.platform}-${process.arch}, so 6\\.[^ ]+ answers; run the project's install on this machine`).test(absentHealth), `${absentHealth}; typescriptEvidence in ${HEALTH}`)
+const classicHealth = await healthIn(ws6)
+check('in a workspace on TypeScript 6 the row is the candidate\'s: typescript@6.x and no word of a project compiler', /typescript@6\./.test(classicHealth) && !/project's/.test(classicHealth), classicHealth)
+
 cleanup(scratch)
 finish('prove-lsp-workspace-ts7')
