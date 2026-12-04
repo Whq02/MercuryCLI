@@ -12,5 +12,9 @@ export const host: KeyHost = {
   ],
   liveList: true,
   note: 'answers only in the hours you have booked a lane',
-  sources: [{ url: 'https://www.singularityapi.tech', read: '2026-12-04' }],
+  sources: [
+    { url: 'https://www.singularityapi.tech', read: '2026-12-04' },
+    { url: 'https://github.com/can1357/oh-my-pi/blob/d9cccc82ec376441caf3e4b9ebbbdfc4852e7bb3/packages/catalog/src/compat/rules/auth/singularityapi-tech.kdl', read: '2026-12-04' },
+    { url: 'https://github.com/can1357/oh-my-pi/blob/d9cccc82ec376441caf3e4b9ebbbdfc4852e7bb3/packages/catalog/src/compat/rules/providers/singularityapi-tech.kdl', read: '2026-12-04' },
+  ],
 }
