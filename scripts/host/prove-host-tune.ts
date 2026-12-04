@@ -161,48 +161,52 @@ try {
   assert.equal(change.error, null)
   const endpoint = configuredCompatEndpoints().find(row => row.name === record.provider)!
   check('initial slots are read before reload', await resolveLlamacppTotalSlots(endpoint) === 1)
-  const beforeCommands = ssh.commands.length
-  const beforeCreates = rp.state.creates
-  const next = { ...record.tune!, conversations: 8, contextPerConversation: 65536, effort: 'max' as const }
-  const done = await tune.retuneHostEngine(record, next, ssh.runner, { pauseMs: 1, timeoutMs: 500, engineGraceMs: 200, emit })
-  check('running pod retunes successfully', done.ok)
-  check('retune never allocates a new pod', rp.state.creates === beforeCreates)
-  check('retune executes a new detached engine launch', ssh.commands.slice(beforeCommands).some((row: any) => row.args.at(-1).includes('nohup setsid')))
-  check('retune keeps a backup before rewriting flags', ssh.state.backup.includes('1048576') && ssh.state.script.includes('--parallel 8') && ssh.state.script.includes('--ctx-size 524288'))
-  check('retune never re-downloads or rebuilds weights', !/hf download|cmake|apt-get/.test(ssh.state.script))
-  check('retune waits for health then reads props', ssh.commands.slice(beforeCommands).some((row: any) => row.args.at(-1).includes('/health')) && ssh.commands.slice(beforeCommands).some((row: any) => row.args.at(-1).includes('/props')))
-  check('retune re-registers the per-slot window', getContextWindowForModel(model) === 65536 && getSettingsForSource('userSettings')?.models?.[model]?.contextWindow === 65536)
-  check('retune never reduces the output ceiling', getSettingsForSource('userSettings')?.models?.[model]?.maxOutputTokens === 98765)
-  check('retune invalidates and re-reads slot count', await resolveLlamacppTotalSlots(endpoint) === 8)
-  check('record carries the applied tune and no reload claim', readHostRecord(record.id)?.tune?.conversations === 8 && readHostRecord(record.id)?.retuning === undefined)
-  check('chat explains the reload without promising a time', notices.some(text => text.includes('retuned:') && text.includes('reloading the engine; it answers again once the weights are loaded')) && !notices.some(text => text.includes('~3 min')))
-  const savedPrefs = readFileSync(prefsPath, 'utf8')
-  ssh.state.failRetune = true
-  const failed = await tune.retuneHostEngine(readHostRecord(record.id)!, { ...next, conversations: 1, contextPerConversation: 1048576 }, ssh.runner, { pauseMs: 1, timeoutMs: 60, engineGraceMs: 60, emit })
-  check('failed reload reports old flags restored', !failed.ok && failed.words.includes('old flags restored') && failed.words.includes('previous engine healthy'))
-  check('rollback restores old context and parallel', ssh.state.script.includes('--parallel 8') && ssh.state.script.includes('--ctx-size 524288'))
-  check('rollback also avoids reinstalling or downloading', !/hf download|cmake|apt-get/.test(ssh.state.script))
-  check('failure preserves preferences and applied record', readFileSync(prefsPath, 'utf8') === savedPrefs && readHostRecord(record.id)?.tune?.conversations === 8)
-  ssh.state.failRestore = true
-  const dead = await tune.retuneHostEngine(readHostRecord(record.id)!, { ...next, conversations: 1, contextPerConversation: 1048576 }, ssh.runner, { pauseMs: 1, timeoutMs: 60, engineGraceMs: 60 })
-  check('a dead server is never reported healthy', !dead.ok && dead.words.includes('server did not come back') && dead.words.includes('old flags restored'))
-  ssh.state.failRetune = false; ssh.state.failRestore = false
-  let sawTune = false
-  let enteredTune = false
-  await road(async question => {
-    if (question.step === 'door-models') return 'other'; if (question.step === 'where') return 'pod:' + record.id
-    if (question.step === 'pod-controls') { sawTune = question.rows?.some(row => row.value === 'tune') ?? false; if (enteredTune) return 'close'; enteredTune = true; return 'tune' }
-    if (question.step === 'tune-quality') return glm.id
-    if (question.step === 'tune-context') return question.rows?.find(row => row.label.startsWith('1 × 1M'))?.value ?? null
-    if (question.step === 'tune-thinking') return 'max'
-    if (question.step === 'tune-confirm') return 'confirm'
-    return null
-  }, emit, new AbortController().signal)
-  check('running pod controls expose Tune', sawTune)
-  check('the running-pod entry point applies and saves its confirmed tune', readHostRecord(record.id)?.tune?.conversations === 1 && tune.readTunePreferences(modelTitle)?.effort === 'max' && rp.state.creates === beforeCreates)
-  const cancel = new AbortController()
-  const interrupted = await tune.retuneHostEngine(readHostRecord(record.id)!, next, { ...ssh.runner, async run(command, args, signal, timeout) { const output = await ssh!.runner.run(command, args, signal, timeout); if (args.at(-1)?.includes('restore = False')) cancel.abort(); return output } }, { signal: cancel.signal, pauseMs: 1, timeoutMs: 500, engineGraceMs: 200 })
-  check('cancelling a reload still restores the old flags with a fresh recovery signal', !interrupted.ok && interrupted.words.includes('old flags restored') && ssh.state.script.includes('--parallel 1'))
+  if (process.platform === 'win32') {
+    console.log('not read on Windows: running-pod retune, rollback and pod-controls Tune; restartHostScript runs on the local Python, which has no fcntl, /proc or os.killpg')
+  } else {
+    const beforeCommands = ssh.commands.length
+    const beforeCreates = rp.state.creates
+    const next = { ...record.tune!, conversations: 8, contextPerConversation: 65536, effort: 'max' as const }
+    const done = await tune.retuneHostEngine(record, next, ssh.runner, { pauseMs: 1, timeoutMs: 500, engineGraceMs: 200, emit })
+    check('running pod retunes successfully', done.ok)
+    check('retune never allocates a new pod', rp.state.creates === beforeCreates)
+    check('retune executes a new detached engine launch', ssh.commands.slice(beforeCommands).some((row: any) => row.args.at(-1).includes('nohup setsid')))
+    check('retune keeps a backup before rewriting flags', ssh.state.backup.includes('1048576') && ssh.state.script.includes('--parallel 8') && ssh.state.script.includes('--ctx-size 524288'))
+    check('retune never re-downloads or rebuilds weights', !/hf download|cmake|apt-get/.test(ssh.state.script))
+    check('retune waits for health then reads props', ssh.commands.slice(beforeCommands).some((row: any) => row.args.at(-1).includes('/health')) && ssh.commands.slice(beforeCommands).some((row: any) => row.args.at(-1).includes('/props')))
+    check('retune re-registers the per-slot window', getContextWindowForModel(model) === 65536 && getSettingsForSource('userSettings')?.models?.[model]?.contextWindow === 65536)
+    check('retune never reduces the output ceiling', getSettingsForSource('userSettings')?.models?.[model]?.maxOutputTokens === 98765)
+    check('retune invalidates and re-reads slot count', await resolveLlamacppTotalSlots(endpoint) === 8)
+    check('record carries the applied tune and no reload claim', readHostRecord(record.id)?.tune?.conversations === 8 && readHostRecord(record.id)?.retuning === undefined)
+    check('chat explains the reload without promising a time', notices.some(text => text.includes('retuned:') && text.includes('reloading the engine; it answers again once the weights are loaded')) && !notices.some(text => text.includes('~3 min')))
+    const savedPrefs = readFileSync(prefsPath, 'utf8')
+    ssh.state.failRetune = true
+    const failed = await tune.retuneHostEngine(readHostRecord(record.id)!, { ...next, conversations: 1, contextPerConversation: 1048576 }, ssh.runner, { pauseMs: 1, timeoutMs: 60, engineGraceMs: 60, emit })
+    check('failed reload reports old flags restored', !failed.ok && failed.words.includes('old flags restored') && failed.words.includes('previous engine healthy'))
+    check('rollback restores old context and parallel', ssh.state.script.includes('--parallel 8') && ssh.state.script.includes('--ctx-size 524288'))
+    check('rollback also avoids reinstalling or downloading', !/hf download|cmake|apt-get/.test(ssh.state.script))
+    check('failure preserves preferences and applied record', readFileSync(prefsPath, 'utf8') === savedPrefs && readHostRecord(record.id)?.tune?.conversations === 8)
+    ssh.state.failRestore = true
+    const dead = await tune.retuneHostEngine(readHostRecord(record.id)!, { ...next, conversations: 1, contextPerConversation: 1048576 }, ssh.runner, { pauseMs: 1, timeoutMs: 60, engineGraceMs: 60 })
+    check('a dead server is never reported healthy', !dead.ok && dead.words.includes('server did not come back') && dead.words.includes('old flags restored'))
+    ssh.state.failRetune = false; ssh.state.failRestore = false
+    let sawTune = false
+    let enteredTune = false
+    await road(async question => {
+      if (question.step === 'door-models') return 'other'; if (question.step === 'where') return 'pod:' + record.id
+      if (question.step === 'pod-controls') { sawTune = question.rows?.some(row => row.value === 'tune') ?? false; if (enteredTune) return 'close'; enteredTune = true; return 'tune' }
+      if (question.step === 'tune-quality') return glm.id
+      if (question.step === 'tune-context') return question.rows?.find(row => row.label.startsWith('1 × 1M'))?.value ?? null
+      if (question.step === 'tune-thinking') return 'max'
+      if (question.step === 'tune-confirm') return 'confirm'
+      return null
+    }, emit, new AbortController().signal)
+    check('running pod controls expose Tune', sawTune)
+    check('the running-pod entry point applies and saves its confirmed tune', readHostRecord(record.id)?.tune?.conversations === 1 && tune.readTunePreferences(modelTitle)?.effort === 'max' && rp.state.creates === beforeCreates)
+    const cancel = new AbortController()
+    const interrupted = await tune.retuneHostEngine(readHostRecord(record.id)!, next, { ...ssh.runner, async run(command, args, signal, timeout) { const output = await ssh!.runner.run(command, args, signal, timeout); if (args.at(-1)?.includes('restore = False')) cancel.abort(); return output } }, { signal: cancel.signal, pauseMs: 1, timeoutMs: 500, engineGraceMs: 200 })
+    check('cancelling a reload still restores the old flags with a fresh recovery signal', !interrupted.ok && interrupted.words.includes('old flags restored') && ssh.state.script.includes('--parallel 1'))
+  }
   let invalidReachable = false
   await tune.confirmTunedRental({ ...offer, recipe: { ...glm, weightsGb: undefined } }, [{ ...offer, recipe: { ...glm, weightsGb: undefined } }], undefined, async question => { invalidReachable = Boolean(question.rows?.some(row => row.value === 'tune')) && !question.rows?.some(row => row.value === 'rent'); return 'cancel' }, emit, new AbortController().signal)
   check('stale sizing leaves Tune reachable but cannot rent an unvalidated split', invalidReachable)
