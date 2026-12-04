@@ -521,16 +521,19 @@ const classicHealth = await healthIn(ws6)
 check('in a workspace on TypeScript 6 the row is the candidate\'s: typescript@6.x and no word of a project compiler', /typescript@6\./.test(classicHealth) && !/project's/.test(classicHealth), classicHealth)
 const { builtDist } = await import('../lib/builtProduct.ts')
 const { nodeBinPath } = await import('../lib/nodeBin.ts')
-const builtHealth = spawnSync(nodeBinPath(), [builtDist(), 'health', '--json'], { cwd: tooled, env: process.env, encoding: 'utf8', timeout: 120_000, windowsHide: true })
-const builtRow = ((): string => {
+function builtHealthIn(root: string): string {
+  const ran = spawnSync(nodeBinPath(), [builtDist(), 'health', '--json'], { cwd: root, env: process.env, encoding: 'utf8', timeout: 120_000, windowsHide: true })
   try {
-    const report = JSON.parse(builtHealth.stdout) as { sections?: Array<{ checks?: Array<{ id?: string; evidence?: string }> }> }
-    return report.sections?.flatMap(part => part.checks ?? []).find(row => row.id === 'lsp')?.evidence ?? ''
+    const report = JSON.parse(ran.stdout) as { sections?: Array<{ checks?: Array<{ id?: string; evidence?: string }> }> }
+    return report.sections?.flatMap(part => part.checks ?? []).find(row => row.id === 'lsp')?.evidence ?? `no lsp row; rc ${String(ran.status)}`
   } catch {
-    return ''
+    return `no report; rc ${String(ran.status)} ${ran.stderr.slice(-300)}`
   }
-})()
-check('the built bundle prints that row with the packaged compiler\'s own version (mercury health --json in that workspace)', /typescript@6\.[^ ]+ · diagnostics by the project's typescript@7\.[^ ]+/.test(builtRow), `${builtRow || `rc ${String(builtHealth.status)} ${builtHealth.stderr.slice(-300)}`}; projectCompilerEvidence in ${WORDS} takes the version the probe holds, which the bundle reads from vendor.json`)
+}
+const builtOwn = builtHealthIn(tooled)
+check('the built bundle prints that row with the packaged compiler\'s own version (mercury health --json in that workspace)', /typescript@6\.[^ ]+ · diagnostics by the project's typescript@7\.[^ ]+/.test(builtOwn), `${builtOwn}; projectCompilerEvidence in ${WORDS} takes the version the probe holds, which the bundle reads from vendor.json`)
+const builtBare = builtHealthIn(bare)
+check('with no typescript in the workspace the built bundle names the packaged compiler\'s version as well: typescript@6.x, not typescript@?', /typescript@6\.[^ ?]+/.test(builtBare) && !builtBare.includes('typescript@?'), `${builtBare}; ${HEALTH} must take the version probeBuiltinTsServer() holds, which the bundle reads from vendor.json: its packaged copy has no package.json beside it`)
 
 section('§9 mercury://ide/typescript/project says which compiler answers, in the health row\'s own words')
 const ADAPTER = 'src/integrations/resources/adapters/ide.ts'
