@@ -336,7 +336,7 @@ const sidecarFor = (runHome: string, description: string): Record<string, unknow
   const workerRoster = workerRosters[0] ?? []
   tally.section("a background crewmate's tool box has no Crewmate tool")
   tally.check('the isolated crewmate launched without error (staging)', seen.workerStart !== undefined && !seen.workerStart.isError, seen.workerStart?.text.slice(0, 300) ?? workerTurn.stderr.slice(-300))
-  tally.check("the worker's roster on the wire carries no Crewmate tool, and does carry the crewmate box (Bash, SendMessage, Read)", workerRosters.length > 0 && !workerRoster.includes('Crewmate') && ['Bash', 'SendMessage', 'Read'].every(name => workerRoster.includes(name)), JSON.stringify(workerRoster))
+  tally.check("the worker's roster on the wire carries no Crewmate tool, and does carry the crewmate box (Bash, CrewBoard, Read)", workerRosters.length > 0 && !workerRoster.includes('Crewmate') && ['Bash', 'CrewBoard', 'Read'].every(name => workerRoster.includes(name)), JSON.stringify(workerRoster))
   tally.check("the worker's ask for a helper is refused by name, never spawned", seen.workerLaunch !== undefined && seen.workerLaunch.isError && /No such tool available: Crewmate/.test(seen.workerLaunch.text), seen.workerLaunch?.text.slice(0, 300))
   tally.check('no helper ran under the worker: the first flag was absent when its launch returned', helperRanUnderWorker === false, `flag present=${String(helperRanUnderWorker)}`)
   tally.section('a helper launched by the main thread into its own worktree keeps that worktree on continuation')

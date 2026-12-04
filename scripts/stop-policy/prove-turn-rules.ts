@@ -190,7 +190,7 @@ section('queued_message')
 {
   const crew = (pending: string[]): Plan => ({ agentId: f.agent(), querySource: 'agent:custom', appState: f.crewTask(pending), script: [f.yields(f.says('the note is written.'))] })
   const queued = await decide('queued_message', crew(['read the contract', 'and conform to it']))
-  check("a crewmate's queue is read at the natural end of its turn: every waiting message rides one new turn", said(queued.decision) === 'hand_over queued_message' && j(queued.next?.transition) === j({ reason: 'queued_message', count: 2 }) && queued.next?.turnCount === 2 && queued.events.filter(event => event.kind === 'attachment').length === 2, `${said(queued.decision)} · ${kinds(queued.events)}`)
+  check("a crewmate's board is read at the natural end of its turn: every post that names it rides one new turn, in one packet", said(queued.decision) === 'hand_over queued_message' && j(queued.next?.transition) === j({ reason: 'queued_message', count: 1 }) && queued.next?.turnCount === 2 && queued.events.filter(event => event.kind === 'attachment').length === 1 && ['read the contract', 'and conform to it'].every(text => j(queued.events).includes(text)), `${said(queued.decision)} · ${kinds(queued.events)}`)
   check('a crewmate with nothing queued ends its turn', quiet(await decide('queued_message', crew([]))))
   check("the main run never drains a crewmate's queue", quiet(await decide('queued_message', { appState: f.crewTask(['for the crewmate']), script: [f.yields(f.says('done.'))] })))
 }

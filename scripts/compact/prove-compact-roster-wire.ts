@@ -355,7 +355,7 @@ if (!existsSync(DIST)) {
     check(`…the shell by its command, asked "${SHELL_DESCRIPTION}"`, roster.includes(`local_bash "sleep ${SHELL_SECONDS}"`) && roster.includes(`asked: ${SHELL_DESCRIPTION}`), hintRoster)
     const agentRow = roster.split('\n').find(line => line.startsWith(`- local_agent "${PLAIN_DESCRIPTION}"`)) ?? ''
     const running = /\]: running(?: ·|$)/.test(agentRow)
-    check('every row names what is owed and the correct state-specific message door', /owed:/.test(roster) && (running ? /reach it: SendMessage to "a[0-9a-z]+"/.test(agentRow) : /resume it: ResumeCrewmate to "a[0-9a-z]+"/.test(agentRow)) && roster.includes('reach it: TaskStop by its id'), hintRoster)
+    check('every row names what is owed and the correct state-specific message door', /owed:/.test(roster) && (running ? /reach it: a CrewBoard post that names "a[0-9a-z]+"/.test(agentRow) : /resume it: ResumeCrewmate to "a[0-9a-z]+"/.test(agentRow)) && roster.includes('reach it: TaskStop by its id'), hintRoster)
     check('the sub-agent row carries its output path', new RegExp(`\\[a[0-9a-z]+\\][^\\n]*output: [^\\n]*\\.output`).test(roster), hintRoster)
     check('the roster says a running agent is never re-spawned and an owed result is collected', roster.includes('A running agent is never re-spawned') && roster.includes('never re-derived'), hintRoster)
     check('no second announcer names the plain sub-agent (the old per-task line is gone)', !postAll.includes('is still running. Do NOT spawn a duplicate'), 'a second per-task announcer still rides the post-fold request; the roster in src/engine/attachments/agentRoster.ts should be the only one')

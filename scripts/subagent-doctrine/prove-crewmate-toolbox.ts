@@ -89,7 +89,7 @@ const NEWLY_REACHABLE = ['Eval', 'Test', 'Debug', 'Launch', 'Service', 'Monitor'
 for (const name of NEWLY_REACHABLE) {
   check(`a crewmate carries ${name}`, crewNames.includes(name), 'resolveWorkerTools in src/tools/crewmate/crewmateLifecycle.ts must not drop this tool; check CREWMATE_BARRED_TOOLS in src/tools/kit/crewmateBarredTools.ts')
 }
-const KEPT = ['Bash', 'Read', 'Edit', 'Write', 'NotebookEdit', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'ProviderSearch', 'Skill', 'ToolSearch', 'Sleep', 'ContextLeft', 'SendMessage', 'ResumeCrewmate', 'EnterWorktree', 'ExitWorktree', 'TaskCreate', 'TaskGet', 'TaskUpdate', 'TaskList', 'Retain', 'Recall', 'Reflect', 'Correct']
+const KEPT = ['Bash', 'Read', 'Edit', 'Write', 'NotebookEdit', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'ProviderSearch', 'Skill', 'ToolSearch', 'Sleep', 'ContextLeft', 'CrewBoard', 'ResumeCrewmate', 'EnterWorktree', 'ExitWorktree', 'TaskCreate', 'TaskGet', 'TaskUpdate', 'TaskList', 'Retain', 'Recall', 'Reflect', 'Correct']
 check('every tool a crewmate had before stays', KEPT.every(n => crewNames.includes(n)), KEPT.filter(n => !crewNames.includes(n)).join(',') + ' | missing tools above; resolveWorkerTools in src/tools/crewmate/crewmateLifecycle.ts or CREWMATE_BARRED_TOOLS in src/tools/kit/crewmateBarredTools.ts removed them')
 const filtered = names(filterToolsForCrewmate({ tools: catalogue }))
 check('the filter alone gives the same set (the definition adds no narrowing for tools: *)', same(filtered, expected), 'filterToolsForAgent in src/tools/crewmate/crewmateLifecycle.ts must remove only the CREWMATE_BARRED_TOOLS names for a built-in agent')
@@ -110,10 +110,10 @@ section('§5 THE SCOUT\'S READ-ONLY FORM holds — no Eval, no Test, no editors,
   for (const name of ['Read', 'Glob', 'Grep', 'Bash', 'Inspect', 'Git', 'Structure', 'AstSearch', 'ChangeSet', 'CronList', 'WebFetch', 'Skill']) {
     check(`the scout keeps ${name} (its reading form)`, scout.includes(name), 'restrictScoutTools in src/tools/crewmate/scoutPolicy.ts must keep this tool')
   }
-  for (const name of ['Eval', 'Test', 'Edit', 'Write', 'NotebookEdit', 'Browser', 'Launch', 'Transaction', 'Monitor', 'Crewmate', 'SendMessage', 'ResumeCrewmate', 'EnterWorktree', 'ExitWorktree', 'Retain', 'Correct', ...Object.keys(BARRED)]) {
+  for (const name of ['Eval', 'Test', 'Edit', 'Write', 'NotebookEdit', 'Browser', 'Launch', 'Transaction', 'Monitor', 'Crewmate', 'ResumeCrewmate', 'EnterWorktree', 'ExitWorktree', 'Retain', 'Correct', ...Object.keys(BARRED)]) {
     check(`the scout never carries ${name}`, !scout.includes(name), 'restrictScoutTools in src/tools/crewmate/scoutPolicy.ts must drop this tool from the scout pool')
   }
-  check('the scout\'s own words stand', SCOUT_TOOLS_DESCRIPTION === 'read-only — Read, Glob, Grep, a read-only shell, and every other tool only in the form that reads', 'SCOUT_TOOLS_DESCRIPTION in src/tools/crewmate/scoutPolicy.ts changed; restore it or update the expected words here')
+  check('the scout\'s own words stand', SCOUT_TOOLS_DESCRIPTION === 'read-only — Read, Glob, Grep, a read-only shell, the crew board, and every other tool only in the form that reads', 'SCOUT_TOOLS_DESCRIPTION in src/tools/crewmate/scoutPolicy.ts changed; restore it or update the expected words here')
 }
 
 section('§6 A DENY RULE ON A NEW TOOL inherits as it does for Bash')

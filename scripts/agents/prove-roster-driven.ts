@@ -196,11 +196,11 @@ section('§2 a scout run: mercury-scout has no writer; its write attempt is refu
   const { getAllBaseTools } = await import('../../src/tools/kit/toolList.ts')
   const { StructuredOutputTool } = await import('../../src/tools/structured-output/StructuredOutputTool.ts')
   const baseTools = new Map(([...getAllBaseTools(), StructuredOutputTool] as unknown as ClassifiedTool[]).map(t => [t.name, t]))
-  const offered = seatTools.filter(t => t !== 'Bash' && t !== 'Skill' && !t.startsWith('mcp__'))
+  const offered = seatTools.filter(t => t !== 'Bash' && t !== 'Skill' && t !== 'CrewBoard' && !t.startsWith('mcp__'))
   const writers = offered.filter(t => !readsOnlyAtRest(baseTools.get(t)))
   const organTools = seatTools.filter(t => t.startsWith('mcp__'))
   check("the organ's tools reach the scout only in their reading forms (the lease list, the screen capture, the Craft status reads; never a lease writer, an installer or a window door)", organTools.every(t => t === 'mcp__mercury__lease_list' || t === 'mcp__mercury__render_tui' || /^mcp__ext_[a-z]+_app__craft_status$/.test(t)) && !organTools.some(t => /lease_take|lease_release|craft_install|craft_connect/.test(t)), organTools.join(','))
-  check("every tool the scout seat is offered is read-only by the tool's own classification (the shell and the skill door apart)", offered.length > 0 && writers.length === 0, `writers offered: ${writers.join(',') || 'none'}; wire: ${seatTools.join(',')}`)
+  check("every tool the scout seat is offered is read-only by the tool's own classification (the shell, the skill door and the crew board apart)", offered.length > 0 && writers.length === 0, `writers offered: ${writers.join(',') || 'none'}; wire: ${seatTools.join(',')}`)
   check("the scout seat's system prompt is the read-only scout's", systemTextOf(seats[0] ?? {}).includes("You are Mercury's repository scout") && systemTextOf(seats[0] ?? {}).includes('a call that would write or change state is refused'))
   const refusal = toolResultsOf(seats[1] ?? {}).find(text => text.includes('No such tool available: Write')) ?? ''
   check('the Write attempt came back to the scout as a refusal naming the missing tool', refusal.includes('No such tool available: Write'), toolResultsOf(seats[1] ?? {}).join(' | ').slice(0, 300))
@@ -265,7 +265,6 @@ section("§2e the scout's tool gate itself: the pool is the read-only pool, the 
     tool('Retain', () => false),
     tool('AstEdit', input => input.apply !== true),
     tool('Crewmate', () => true),
-    tool('SendMessage', () => true),
     tool('ResumeCrewmate', () => true),
     tool('EnterWorktree', () => true),
     tool('ExitWorktree', () => true),
@@ -275,7 +274,7 @@ section("§2e the scout's tool gate itself: the pool is the read-only pool, the 
   const names = gated.map(t => t.name)
   check('the pool keeps the shell, the skill door, the readers and the input-dependent tools', ['Bash', 'Skill', 'Read', 'AstEdit'].every(n => names.includes(n)), names.join(','))
   check('the pool drops an unconditional writer', !names.includes('Retain'), names.join(','))
-  check('the pool drops the Crewmate tool, the message tool and both worktree doors even when they claim to read', !['Crewmate', 'SendMessage', 'ResumeCrewmate', 'EnterWorktree', 'ExitWorktree'].some(n => names.includes(n)), names.join(','))
+  check('the pool drops the Crewmate tool, ResumeCrewmate and both worktree doors even when they claim to read', !['Crewmate', 'ResumeCrewmate', 'EnterWorktree', 'ExitWorktree'].some(n => names.includes(n)), names.join(','))
   check('a tool whose classification throws is not offered', !names.includes('Throws'), names.join(','))
   const astEdit = gated.find(t => t.name === 'AstEdit')
   const bash = gated.find(t => t.name === 'Bash')

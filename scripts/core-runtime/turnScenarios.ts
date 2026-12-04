@@ -1,6 +1,6 @@
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -32,6 +32,7 @@ const { FallbackTriggeredError } = await import('../../src/engine/requests/withR
 const { ImageSizeError } = await import('../../src/engine/requests/imageValidation.ts')
 const { createFileStateCacheWithSizeLimit } = await import('../../src/platform/files/fileStateCache.ts')
 const queue = await import('../../src/daemon/runner/messageQueueManager.ts')
+const board = await import('../../src/crew/board/seam.ts')
 const sessionHooks = await import('../../src/integrations/event-hooks/sessionHooks.ts')
 const guards = await import('../../src/permissions/guards/guards.ts')
 const settingsRoad = await import('../../src/platform/settings/settings.ts')
@@ -302,6 +303,11 @@ export function openRig(plan: Plan): OpenRig {
     }
   }
   const session = String(bootstrap.regenerateSessionId())
+  if (boardPosts.length > 0) {
+    board.latchSwarmCrewmate(AGENT, `Lane ${AGENT}`)
+    const lead = board.swarmPrincipal('main')
+    for (const text of boardPosts.splice(0)) if (lead !== null) board.swarmStore()?.post(lead, { clientOpId: `rig:${randomUUID()}`, kind: 'ask', text, mentions: [AGENT] })
+  }
   bootstrap.setIsInteractive(false)
   bootstrap.setSessionKind(plan.sessionKind ?? 'headless')
   queue.resetCommandQueue()
@@ -697,12 +703,16 @@ const hooks = (map: Row) => (rig: Rig): void => {
   sessionHooks.addSessionHooks(rig.setAppState as never, { sessionId: String(bootstrap.getSessionId()) }, map as never, { kind: 'agent', type: 'rig' })
 }
 const AGENT = 'agent-q1'
-const crewTask = (pending: string[]): Row => ({
-  tasks: {
-    [AGENT]: { id: AGENT, type: 'local_agent', status: 'running', description: `Lane ${AGENT}`, agentId: AGENT, agentType: 'mercury-crew', prompt: '', startTime: 0, isBackgrounded: true, outputFile: '', outputOffset: 0, notified: false, pendingMessages: pending },
-  },
-  crewmateNameRegistry: new Map<string, string>(),
-})
+let boardPosts: string[] = []
+const crewTask = (pending: string[]): Row => {
+  boardPosts = [...pending]
+  return {
+    tasks: {
+      [AGENT]: { id: AGENT, type: 'local_agent', status: 'running', description: `Lane ${AGENT}`, agentId: AGENT, agentType: 'mercury-crew', prompt: '', startTime: 0, isBackgrounded: true, outputFile: '', outputOffset: 0, notified: false },
+    },
+    crewmateNameRegistry: new Map<string, string>(),
+  }
+}
 const BLOCKED = { MERCURY_BLOCKING_LIMIT_OVERRIDE: '100' }
 const BLOCKED_NO_AUTO_FOLD = { ...BLOCKED, MERCURY_AUTO_COMPACT: '0' }
 

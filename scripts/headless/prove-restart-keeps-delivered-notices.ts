@@ -62,7 +62,7 @@ const text = (value: string): { type: 'text'; text: string } => ({ type: 'text',
 const launchesOf = (launches: Launch[]): Msg =>
   assistant([text('launching the helpers'), ...launches.map(l => ({ type: 'tool_use', id: l.toolUseId, name: 'Crewmate', input: { description: l.description, prompt: `${l.description}: go`, crewmate_type: 'mercury-crew', run_in_background: true } }))])
 const receiptsOf = (launches: Launch[]): Msg =>
-  user(launches.map(l => ({ type: 'tool_result', tool_use_id: l.toolUseId, content: [text(`${lr.BACKGROUND_LAUNCH_LINE}\nagentId: ${l.agentId} (internal — do not mention it to the user). To continue this crewmate, use SendMessage addressed to that id.\nThe crewmate is working in the background — you will be notified automatically when it completes.`)] })))
+  user(launches.map(l => ({ type: 'tool_result', tool_use_id: l.toolUseId, content: [text(`${lr.BACKGROUND_LAUNCH_LINE}\nagentId: ${l.agentId} (internal — do not mention it to the user). To continue this crewmate, use ResumeCrewmate addressed to that id.\nThe crewmate is working in the background — you will be notified automatically when it completes.`)] })))
 const drained = (prompt: string | unknown[]): Msg => ({
   type: 'attachment',
   uuid: randomUUID(),
