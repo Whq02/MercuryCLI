@@ -139,29 +139,36 @@ tally.section('§3 /swarm off in the session: it hides rows and nothing else —
   }
 }
 
-tally.section('§4 a custom agent: a tool allow-list does not take CrewBoard away from a seat or from a lead; a disallow by name does')
+tally.section('§4 a custom agent: a tool allow-list does not take CrewBoard away from a seat or from a lead; a disallow by name does; an agent with no tool stays without one')
 {
+  const PLAIN_MODEL = 'claude-opus-4-8'
   const world = await makeWorld('board-always-on-agents', [
     lead({ kind: 'tool_use', name: 'Crewmate', id: 'launch-reader', input: { name: 'reader', description: 'Read one file', prompt: 'reader-child. Finish.', crewmate_type: 'reads-only', run_in_background: true, model: CHILD_MODEL } }),
     lead({ kind: 'tool_use', name: 'Crewmate', id: 'launch-quiet', input: { name: 'quiet', description: 'Work without the board', prompt: 'quiet-child. Finish.', crewmate_type: 'no-board', run_in_background: true, model: OTHER_MODEL } }),
+    lead({ kind: 'tool_use', name: 'Crewmate', id: 'launch-plain', input: { name: 'plain', description: 'Answer in prose', prompt: 'plain-child. Answer.', crewmate_type: 'no-tools', run_in_background: true, model: PLAIN_MODEL } }),
     child({ kind: 'text', text: 'READER-DONE' }),
     other({ kind: 'text', text: 'QUIET-DONE' }),
+    { kind: 'text', text: 'PLAIN-DONE', whenModel: 'opus-4-8', model: PLAIN_MODEL } as ScriptedTurn,
     ...idle(),
   ])
   const agents = join(world.project, '.mercury', 'agents')
   mkdirSync(agents, { recursive: true })
   writeFileSync(join(agents, 'reads-only.md'), '---\nname: reads-only\ndescription: reads one file\ntools: Read\n---\nRead what you are asked to read.\n')
   writeFileSync(join(agents, 'no-board.md'), '---\nname: no-board\ndescription: works without the board\ndisallowedTools: CrewBoard\n---\nDo the work.\n')
+  writeFileSync(join(agents, 'no-tools.md'), '---\nname: no-tools\ndescription: answers in prose\ntools: []\n---\nAnswer in prose.\n')
   writeFileSync(join(agents, 'lists-lead.md'), '---\nname: lists-lead\ndescription: a lead that lists its tools\ntools: Read\n---\nLead the listed work.\n')
   const session = bootLead(world, ['--sovereign'], TOOLS)
   try {
     session.submit('agents-parent: launch both seats, then wait.')
-    await session.waitFor('the two seats never asked', () => bodiesOf(world, CHILD_MODEL).length >= 1 && bodiesOf(world, OTHER_MODEL).length >= 1)
+    const plainAsks = (): WireBody[] => world.fixture.messageRequests().map(request => request.body as WireBody).filter(body => body?.model === PLAIN_MODEL)
+    await session.waitFor('the three seats never asked', () => bodiesOf(world, CHILD_MODEL).length >= 1 && bodiesOf(world, OTHER_MODEL).length >= 1 && plainAsks().length >= 1)
     const reader = bodiesOf(world, CHILD_MODEL)[0]
     const quiet = bodiesOf(world, OTHER_MODEL)[0]
     record('allow-list-tools.txt', `${namesOf(reader)}\n${namesOf(quiet)}\n`)
     tally.check('an agent whose tools are "Read" holds Read and CrewBoard in full, and no shell', holds(reader, 'Read') && inFull(reader, 'CrewBoard') && !holds(reader, 'Bash'), `its tools: ${namesOf(reader)} — resolveAgentTools in src/tools/crewmate/crewmateLifecycle.ts must keep CrewBoard for a crewmate whose agent lists its tools`)
     tally.check('an agent that disallows CrewBoard by name does not hold it, and keeps its shell', quiet !== undefined && !holds(quiet, 'CrewBoard') && holds(quiet, 'Bash'), `its tools: ${namesOf(quiet)} — a disallowedTools entry naming CrewBoard is the user's word and must hold (resolveAgentTools)`)
+    const plain = plainAsks()[0]
+    tally.check('an agent whose tools are "[]" holds no tool at all: the board does not turn a helper that answers in prose into one that calls tools', plain !== undefined && (plain.tools ?? []).length === 0, `its tools: ${namesOf(plain) || 'none'} — resolveAgentTools in src/tools/crewmate/crewmateLifecycle.ts adds CrewBoard only beside a tool the agent's own list gave it`)
     await session.end()
     const asked = (): WireBody | undefined => bodiesOf(world, LEAD_MODEL).find(body => JSON.stringify(body.messages ?? []).includes('lead-under-agent:'))
     const led = bootLead(world, ['--sovereign', '--agent', 'lists-lead'], TOOLS)

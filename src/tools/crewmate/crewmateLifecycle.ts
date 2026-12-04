@@ -226,7 +226,7 @@ export function resolveAgentTools(
       invalidTools.push(spec)
     }
   }
-  if (!isMainThread) {
+  if (!isMainThread && resolvedTools.length > 0) {
     const board = surviving.find(tool => tool.name === CREW_BOARD_TOOL_NAME)
     if (board !== undefined) addResolved(board)
   }
