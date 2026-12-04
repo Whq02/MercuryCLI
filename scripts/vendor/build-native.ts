@@ -31,6 +31,7 @@ import {
   NATIVE_PACK_BINDINGS,
   NATIVE_PACK_EXPORTS,
   nativeExportsOfTypedefs,
+  nativeNamesDrift,
   renderNativeBindings,
   renderNativeExports,
   type NativeExportNames,
@@ -44,7 +45,7 @@ const WORKSPACE = join(ROOT, NATIVE_WORKSPACE_PATH)
 const SELF = 'bun run scripts/vendor/build-native.ts'
 const OWN_LICENSE = 'Mercury (see LICENSE.md at the repository root)'
 const LICENSE_FILE = /^(LICENSE|LICENCE|COPYING|NOTICE)([-._].*)?$/i
-const FLAGS = new Set(['--check', '--force', '--plan', '--verbose', '--write-bindings'])
+const FLAGS = new Set(['--check', '--check-bindings', '--force', '--plan', '--verbose', '--write-bindings'])
 const WHISPER_SYS_CRATE = 'whisper-rs-sys'
 
 type Key = 'voice' | 'whisper' | 'desktop' | 'embed'
@@ -87,7 +88,7 @@ for (let i = 0; i < argv.length; i++) {
     else if (value === 'voice' || value === 'whisper' || value === 'desktop' || value === 'embed') keys.push(value)
     else fail(`--pack wants voice, whisper, desktop or embed (got ${value || 'nothing'}); name it once for each pack whose failure fails this run, or leave it out for all four`)
   } else if (!FLAGS.has(arg)) {
-    fail(`unknown argument ${arg}: ${SELF} [--pack voice|whisper|desktop|embed]… [--target ${RELEASE_TARGETS.join('|')}] [--check] [--force] [--plan] [--verbose] [--write-bindings]`)
+    fail(`unknown argument ${arg}: ${SELF} [--pack voice|whisper|desktop|embed]… [--target ${RELEASE_TARGETS.join('|')}] [--check] [--check-bindings] [--force] [--plan] [--verbose] [--write-bindings]`)
   }
 }
 if (TARGET_ARG !== null && !isReleaseTarget(TARGET_ARG)) fail(`--target wants one of ${RELEASE_TARGETS.join(', ')} (got ${TARGET_ARG || 'nothing'})`)
@@ -350,19 +351,46 @@ function checkPack(buildable: readonly NativeFileSpec[]): boolean {
   return false
 }
 
-async function writeBindings(): Promise<void> {
+type Generated = { system: NativeSystem; held: NativeExportNames; built: Partial<NativeExportNames>; table: Record<NativeSystem, NativeExportNames>; whole: boolean; bindingsPath: string }
+
+async function generatedBindings(): Promise<Generated> {
   const exportsPath = join(OUT, NATIVE_PACK_EXPORTS)
   const bindingsPath = join(OUT, NATIVE_PACK_BINDINGS)
   if (!existsSync(exportsPath) || !existsSync(bindingsPath)) fail(`${WHERE} holds no generated bindings — build the pack first: ${SELF}${targetWords}`)
-  const built = JSON.parse(readFileSync(exportsPath, 'utf8')) as { system: string; exports: Partial<NativeExportNames> }
-  if (!isNativeSystem(built.system)) fail(`${exportsPath} names the system ${built.system}, which ${NATIVE_EXPORTS_FILE} has no block for`)
+  const pack = JSON.parse(readFileSync(exportsPath, 'utf8')) as { system: string; exports: Partial<NativeExportNames> }
+  const system = pack.system
+  if (!isNativeSystem(system)) fail(`${exportsPath} names the system ${system}, which ${NATIVE_EXPORTS_FILE} has no block for`)
   const { NATIVE_EXPORTS } = (await import(join(ROOT, NATIVE_EXPORTS_FILE))) as { NATIVE_EXPORTS: Record<NativeSystem, Record<NativePack, readonly string[]>> }
-  const table = Object.fromEntries(Object.entries(NATIVE_EXPORTS).map(([system, names]) => [system, Object.fromEntries(NATIVE_PACKS.map(pack => [pack, [...names[pack]]]))])) as Record<NativeSystem, NativeExportNames>
-  for (const pack of NATIVE_PACKS) table[built.system][pack] = built.exports[pack] ?? table[built.system][pack]
+  const table = Object.fromEntries(Object.entries(NATIVE_EXPORTS).map(([name, names]) => [name, Object.fromEntries(NATIVE_PACKS.map(key => [key, [...names[key]]]))])) as Record<NativeSystem, NativeExportNames>
+  const held = table[system]
+  table[system] = Object.fromEntries(NATIVE_PACKS.map(key => [key, pack.exports[key] ?? held[key]])) as NativeExportNames
+  const undeclared = NATIVE_PACKS.flatMap(key => table[system][key].filter(name => !table[NATIVE_BINDINGS_SYSTEM][key].includes(name)).map(name => `${key}.${name}`))
+  if (undeclared.length > 0) fail(`${undeclared.join(', ')}: built on ${system} and not on ${NATIVE_BINDINGS_SYSTEM}. ${NATIVE_BINDINGS_FILE} is written from a ${NATIVE_BINDINGS_SYSTEM} build, so ${NATIVE_EXPORTS_FILE} cannot name it until renderNativeBindings in scripts/vendor/nativeBindings.ts merges the declarations ${system} generates`)
+  return { system, held, built: pack.exports, table, whole: system === NATIVE_BINDINGS_SYSTEM && NATIVE_PACKS.every(key => pack.exports[key] !== undefined), bindingsPath }
+}
+
+async function writeBindings(): Promise<void> {
+  const { system, table, whole, bindingsPath } = await generatedBindings()
   writeFileSync(join(ROOT, NATIVE_EXPORTS_FILE), renderNativeExports(table))
-  const whole = built.system === NATIVE_BINDINGS_SYSTEM && NATIVE_PACKS.every(pack => built.exports[pack] !== undefined)
-  if (whole) writeFileSync(join(ROOT, NATIVE_BINDINGS_FILE), readFileSync(bindingsPath, 'utf8'))
-  console.log(`build-native --write-bindings: ${NATIVE_EXPORTS_FILE} holds this build's ${built.system} names${whole ? `, and ${NATIVE_BINDINGS_FILE} its declarations` : ` (${NATIVE_BINDINGS_FILE} is written from a ${NATIVE_BINDINGS_SYSTEM} build of all five packs: ${NATIVE_BINDINGS_COMMAND} there)`}`)
+  if (whole) copyFileSync(bindingsPath, join(ROOT, NATIVE_BINDINGS_FILE))
+  console.log(`build-native --write-bindings: ${NATIVE_EXPORTS_FILE} holds this build's ${system} names${whole ? `, and ${NATIVE_BINDINGS_FILE} its declarations` : ` (${NATIVE_BINDINGS_FILE} is written from a ${NATIVE_BINDINGS_SYSTEM} build of all five packs: ${NATIVE_BINDINGS_COMMAND} there)`}`)
+}
+
+async function checkBindings(): Promise<boolean> {
+  const invalid = packInvalidReason()
+  if (invalid !== null) {
+    console.error(`build-native --check-bindings: STALE — ${PLATFORM}: ${invalid}`)
+    console.error(`  remedy: ${SELF}${targetWords}, then this check again`)
+    return false
+  }
+  const { system, held, built, whole, bindingsPath } = await generatedBindings()
+  const moved = nativeNamesDrift(held, built)
+  console.log(`build-native --check-bindings: ${moved.length === 0 ? 'SAME' : 'DRIFT'} ${NATIVE_EXPORTS_FILE} — its ${system} names ${moved.length === 0 ? 'are the names this build exports' : `are not this build's (${moved.join('; ')})`}`)
+  const drifted = whole && sha256OfFile(bindingsPath) !== sha256OfFile(join(ROOT, NATIVE_BINDINGS_FILE))
+  if (whole) console.log(`build-native --check-bindings: ${drifted ? 'DRIFT' : 'SAME'} ${NATIVE_BINDINGS_FILE} — it is ${drifted ? 'not ' : ''}this build's declarations, byte for byte`)
+  else console.log(`build-native --check-bindings: ${NATIVE_BINDINGS_FILE} is not compared here — it is written from a ${NATIVE_BINDINGS_SYSTEM} build of all five packs`)
+  if (moved.length > 0 || drifted) console.error(`  remedy: ${NATIVE_BINDINGS_COMMAND}`)
+  return moved.length === 0 && !drifted
 }
 
 async function buildAll(tools: Tools): Promise<void> {
@@ -412,6 +440,7 @@ async function main(): Promise<void> {
   const targetInstalled = installed !== null && installed.status === 0 && installed.stdout.split('\n').map(l => l.trim()).includes(TRIPLE ?? '')
   const tools: Tools = { cargo, cmake, targetInstalled }
   if (argv.includes('--check')) process.exit(checkPack(NATIVE_FILES.filter(spec => hindranceOf(spec, tools) === null)) ? 0 : 2)
+  if (argv.includes('--check-bindings')) process.exit((await checkBindings()) ? 0 : 1)
   if (!existsSync(NATIVE_WORKSPACE_MANIFEST)) fail(`${NATIVE_WORKSPACE_PATH}/Cargo.toml is absent — nothing to build`)
   await buildAll(tools)
   if (argv.includes('--write-bindings')) await writeBindings()
