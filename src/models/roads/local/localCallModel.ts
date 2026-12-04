@@ -25,7 +25,7 @@ import { effortVocabularyFor } from '../../facts/capabilities.js'
 import { EFFORT_STAMP_NONE, EFFORT_STAMP_THINKING_OFF, EFFORT_STAMP_THINKING_ON, type EffortWireFact } from '../../effort/effortStamp.js'
 import { planToolPayload, toolsOnTheWire } from '../toolEconomy.js'
 import { mapToolsToZai, toolDeclarationRowInResult, type ApiShapedTool } from '../zai/zaiCodec.js'
-import { QWEN_TEMPLATE_EFFORTS, QWEN_TEMPLATE_EFFORT_STEPS, qwenTemplateEffort, qwenTemplateReadsEffort } from '../../facts/pins/qwenTemplate.js'
+import { qwenTemplateEffort, qwenTemplateEfforts, qwenTemplateSteps } from '../../facts/pins/qwenTemplate.js'
 import { LOCAL_PULL_RECOMMENDATION, resolveLocalApiKeyFor } from './localAccounts.js'
 import { configuredProviderKeyCommand, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { localContextSourceWords, localFitRefusalSentence, localRecordFor, localServerName, localWireId } from './localCatalogue.js'
@@ -45,16 +45,20 @@ export function localModelAcceptsEffort(record: LocalModelRecord): boolean {
   return record.server === 'vllm' || record.server === 'llamacpp'
 }
 
-function servesQwenTemplate(record: LocalModelRecord): boolean {
-  return (record.server === 'vllm' || record.server === 'llamacpp') && qwenTemplateReadsEffort(record.id)
+function servedQwenTemplateEfforts(record: LocalModelRecord): readonly string[] | undefined {
+  if (record.server !== 'vllm' && record.server !== 'llamacpp') return undefined
+  const named = qwenTemplateEfforts(record.id)
+  if (named === undefined) return undefined
+  return record.server === 'llamacpp' && record.efforts !== undefined && record.efforts.length > 0 ? record.efforts : named
 }
 
 function statedTemplateEfforts(record: LocalModelRecord): readonly string[] | undefined {
-  return record.server === 'llamacpp' && record.efforts !== undefined && record.efforts.length > 0 && !servesQwenTemplate(record) ? record.efforts : undefined
+  return record.server === 'llamacpp' && record.efforts !== undefined && record.efforts.length > 0 && servedQwenTemplateEfforts(record) === undefined ? record.efforts : undefined
 }
 
 export function localServedEfforts(record: LocalModelRecord): { vocabulary: readonly string[]; steps?: Readonly<Record<string, string>> } {
-  return servesQwenTemplate(record) ? { vocabulary: QWEN_TEMPLATE_EFFORTS, steps: QWEN_TEMPLATE_EFFORT_STEPS } : { vocabulary: statedTemplateEfforts(record) ?? LOCAL_SERVER_EFFORTS[record.server] }
+  const qwen = servedQwenTemplateEfforts(record)
+  return qwen !== undefined ? { vocabulary: qwen, steps: qwenTemplateSteps(qwen) } : { vocabulary: statedTemplateEfforts(record) ?? LOCAL_SERVER_EFFORTS[record.server] }
 }
 
 export const TENSORFOLD_OUTPUT_CEILING = 32768
@@ -231,11 +235,12 @@ export function localLaneProfileFor(record: LocalModelRecord): CompatLaneProfile
     buildExtras: args => {
       think = ollamaThinkingValue(record, args.effortValue, args.thinkingEnabled)
       const stated = statedTemplateEfforts(record)
+      const qwen = servedQwenTemplateEfforts(record)
       const effortValue =
         args.effortValue === undefined
           ? undefined
-          : servesQwenTemplate(record)
-            ? qwenTemplateEffort(args.effortValue)
+          : qwen !== undefined
+            ? qwenTemplateEffort(args.effortValue, qwen)
             : stated !== undefined && !stated.includes(args.effortValue)
               ? nearestSupportedWireEffort(args.effortValue, stated)
               : args.effortValue
