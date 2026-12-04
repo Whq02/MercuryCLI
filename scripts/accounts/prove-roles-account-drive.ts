@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '../..')
 const arg = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1] }
@@ -17,7 +18,7 @@ const cwd = join(root, 'project')
 mkdirSync(cwd)
 seedFirstRun(home, [cwd])
 writeFileSync(join(home, 'settings.json'), '{}')
-const node = existsSync(join(dirname(BIN), 'vendor/node/bin/node')) ? join(dirname(BIN), 'vendor/node/bin/node') : 'node'
+const node = existsSync(vendoredNodeIn(dirname(BIN))) ? vendoredNodeIn(dirname(BIN)) : 'node'
 const wire: unknown[] = []
 let held: ServerResponse | undefined
 let arrived!: () => void

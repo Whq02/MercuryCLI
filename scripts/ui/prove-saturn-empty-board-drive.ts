@@ -8,6 +8,7 @@ import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
@@ -32,7 +33,7 @@ if (driver.kind !== 'posix-pty') {
 }
 const python = driver.python
 const engine = captureEngineEntry(driver, ROOT)
-const vendoredNode = join(ROOT, 'dist', 'vendor', 'node', 'bin', 'node')
+const vendoredNode = vendoredNodeIn(join(ROOT, 'dist'))
 const node = existsSync(vendoredNode) ? vendoredNode : Bun.which('node') ?? 'node'
 const fixture = await startFixtureApi([])
 

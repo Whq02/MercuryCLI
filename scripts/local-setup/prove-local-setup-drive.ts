@@ -8,6 +8,7 @@ import { resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { FAKE_OLLAMA_MODEL, FAKE_OLLAMA_REPLY_PREFIX } from './fixtures/fake-ollama.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -73,7 +74,7 @@ if (driver.kind !== 'posix-pty') {
   process.exit(1)
 }
 const PYTHON = driver.python
-const VENDORED_NODE = join(dirname(BIN), 'vendor', 'node', 'bin', 'node')
+const VENDORED_NODE = vendoredNodeIn(dirname(BIN))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : (Bun.which('node') ?? 'node')
 if (!existsSync(NODE)) {
   console.error(`  no node interpreter found for the pty child (looked for ${VENDORED_NODE} and node on PATH)`)

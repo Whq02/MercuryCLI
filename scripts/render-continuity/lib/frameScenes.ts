@@ -23,7 +23,7 @@ export async function loadScenery(the: Engine) {
 
 type Scenery = Awaited<ReturnType<typeof loadScenery>>
 
-export type Scene = { name: string; size: [number, number]; play: (deck: Deck, s: Scenery) => Promise<void> }
+type Scene = { name: string; size: [number, number]; play: (deck: Deck, s: Scenery) => Promise<void> }
 
 const CARD_ROWS = [
   { label: 'New Session in harbour', ctx: '' },

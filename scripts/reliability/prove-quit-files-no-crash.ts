@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const SCRATCH = mkdtempSync(join(tmpdir(), 'quit-no-crash-'))
@@ -82,7 +83,7 @@ section("§2 the field's shape under the product's runtime (node): the quit stop
 {
   const nodeCandidates = [
     process.env.MERCURY_NODE_BIN,
-    join(ROOT, 'dist', 'vendor', 'node', 'bin', 'node'),
+    vendoredNodeIn(join(ROOT, 'dist')),
     join(ROOT, 'vendor', 'node', 'extracted', `${process.platform}-${process.arch}`, 'bin', 'node'),
   ].filter((p): p is string => p !== undefined && p !== '' && existsSync(p))
   const nodeBin = nodeCandidates[0] ?? 'node'

@@ -9,6 +9,7 @@ import { describeCapturePreflight, preflightCaptureDriver } from '../lib/capture
 import { resolveExecutionProfile } from '../lib/executionProfile.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const ROOT = join(import.meta.dir, '../..')
 const arg = (name: string): string | undefined => {
@@ -29,7 +30,7 @@ if (!preflight.ok) {
   process.exit(hosted ? 1 : 0)
 }
 if (!existsSync(DIST)) throw new Error(`Build first: ${DIST}`)
-const node = join(dirname(DIST), 'vendor/node/bin/node')
+const node = vendoredNodeIn(dirname(DIST))
 const NODE = existsSync(node) ? node : 'node'
 const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'live-count-')))
 const SIZES = (arg('--sizes') ?? '120x40').split(',').map(s => s.split('x').map(Number))
