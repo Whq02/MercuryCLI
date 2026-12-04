@@ -4,6 +4,8 @@ import type { MercuryThemeTokens } from '../../screen/theme/mercuryTokens.js'
 type Traffic = NonNullable<Parameters<BoardModule['view']>[0]['traffic']>
 type ChatRow = { id: string; at: string; name: string; colorName: string; slot?: number; team?: string; kind: string; text: string; thread: string; parent?: string; reply: boolean; traffic: boolean }
 
+export const parkedWords = (event: string): string => `parked · waiting on ${event}`
+
 export function chatSeatSlot(seats: readonly BoardSeat[] | undefined, agent: string): number | undefined {
   const order = (seats ?? []).filter(seat => seat.agent !== 'main')
   const byId = order.findIndex(seat => seat.agent === agent)

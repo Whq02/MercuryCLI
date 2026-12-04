@@ -45,7 +45,9 @@ export const hostRunner: HostRunner = {
   run(command, args, signal, timeoutMs = 30_000, env, onStop) {
     return new Promise((resolve, reject) => {
       if (signal.aborted) { reject(new Error('Stopped')); return }
-      const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: env ? { ...subprocessEnv(), ...env } : subprocessEnv() })
+      const childEnv: NodeJS.ProcessEnv = { ...subprocessEnv(), ...env }
+      if (command === 'powershell.exe') for (const key of Object.keys(childEnv)) if (key.toUpperCase() === 'PSMODULEPATH') delete childEnv[key]
+      const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: childEnv })
       children.add(child)
       let output = ''
       let settled = false

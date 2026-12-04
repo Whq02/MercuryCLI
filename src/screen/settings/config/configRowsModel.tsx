@@ -16,7 +16,7 @@ import type { SettingsItem, ConfigRowKit } from './configItems.js'
 import { mainLoopPointerText, localModelWindowRow, configProviderRows } from './configRowFacts.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
-export function configModelRows({ config, merged, tokens, writeGlobal, writeSource, recordToggle, recordSet, bump, appState, servedModel, mainRoute, configStamp, localServer }: ConfigRowKit & {
+export function configModelRows({ config, merged, tokens, boolValue, writeGlobal, writeSource, recordToggle, recordSet, bump, appState, servedModel, mainRoute, configStamp, localServer }: ConfigRowKit & {
   appState: AppState
   servedModel: string | null
   mainRoute: ReturnType<typeof declaredRouteOf>
@@ -124,8 +124,8 @@ export function configModelRows({ config, merged, tokens, writeGlobal, writeSour
       label: 'Swarm',
       searchText: 'swarm live crew board',
       kind: 'boolean',
-      value: <Text color={enabled ? tokens.success : tokens.textSecondary}>{enabled ? 'on · /swarm on enables a session' : 'off'}</Text>,
-      warning: 'Share board messages with crewmates. /swarm on enables a session; /swarmchat shows its messages.',
+      value: boolValue(enabled),
+      warning: 'Show crew board messages in the chat. /swarm off hides them for one session. A crewmate starting, parking or finishing always shows.',
       setByYou: saved?.enabled !== undefined,
       change: () => {
         if (writeSource('userSettings', { swarm: { enabled: !enabled } })) {

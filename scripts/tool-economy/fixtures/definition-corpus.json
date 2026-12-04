@@ -1,5 +1,5 @@
 {
-  "base": "f7422ffb6e882d86a215cea7da6bf73e00a943d0",
+  "base": "dc46a40ab29ac6faf777b40f6ef129354be4498d",
   "model": "gpt-6-astra",
   "definitions": [
     {
@@ -56,7 +56,7 @@
             "pattern": "^[\\p{L}\\p{N}_][\\p{L}\\p{N}_.-]{0,79}$"
           },
           "captain": {
-            "description": "Appoint this named seat as its team captain. Requires name, team, swarm enrollment and the lead; a team of five or more needs one before its fifth seat.",
+            "description": "Appoint this named seat as its team captain. Requires name, team and the lead; a team of five or more needs one before its fifth seat.",
             "type": "boolean"
           },
           "isolation": {
@@ -4006,6 +4006,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "urgent": {
+            "description": "Lead only: cut the running turn of each seat the post names, so its next turn opens with this post. @all and team labels are refused.",
+            "type": "boolean"
           },
           "since": {
             "description": "Read after seq (0 rereads all; omitted continues enrollment cursor, skipping seen events counted in skippedSeen)",

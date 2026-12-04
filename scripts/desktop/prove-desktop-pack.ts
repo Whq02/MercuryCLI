@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 
@@ -60,6 +60,45 @@ async function healthRow(): Promise<{ evidence: string; status: string; section:
     if (row) return { evidence: String(row.evidence), status: String(row.status), section: section.title }
   }
   return null
+}
+
+type Front = { name: string; identity: string; pid: number | null; title: string | null; bounds: { x: number; y: number; width: number; height: number } | null }
+type OwnWindow = { skip: string | null; at: { x: number; y: number }; awayFrom: () => Promise<string | null>; close: () => void }
+const OWN_MARK = 'acts-scratch'
+async function scratchNotepadInFront(front: () => Promise<Front | null>): Promise<OwnWindow> {
+  const file = join(SCRATCH, `${OWN_MARK}.txt`)
+  writeFileSync(file, '')
+  const notepad = spawn(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'notepad.exe'), [file], { stdio: 'ignore' })
+  const ours = (app: Front | null): boolean => app !== null && /notepad/i.test(app.identity) && (app.title ?? '').includes(OWN_MARK)
+  const said = (app: Front | null): string => (app === null ? 'unknown' : `${app.name}${app.title ? ` · ${app.title}` : ''}`)
+  let seen: Front | null = null
+  for (let i = 0; i < 20 && !ours(seen); i++) {
+    await new Promise(done => setTimeout(done, 250))
+    seen = await front()
+  }
+  const started = [notepad.pid, ...(ours(seen) ? [seen?.pid] : [])].filter((pid): pid is number => typeof pid === 'number' && pid > 0)
+  const close = (): void => {
+    for (const pid of new Set(started)) {
+      try {
+        process.kill(pid)
+      } catch {
+        void 0
+      }
+    }
+  }
+  const idle = { at: { x: 0, y: 0 }, awayFrom: async (): Promise<string | null> => null, close }
+  if (!ours(seen)) return { ...idle, skip: `the scratch Notepad did not come to the front (front: ${said(seen)}) — the desktop belongs to the operator; the acts are skipped` }
+  const bounds = seen?.bounds ?? null
+  if (bounds === null) return { ...idle, skip: 'the scratch Notepad is in front but its window bounds were not read — the acts are skipped' }
+  return {
+    skip: null,
+    at: { x: Math.round(bounds.x + bounds.width / 2), y: Math.round(bounds.y + bounds.height / 2) },
+    awayFrom: async () => {
+      const now = await front()
+      return ours(now) ? null : said(now)
+    },
+    close,
+  }
 }
 
 console.log('\n[1] the vendor build')
@@ -169,23 +208,52 @@ if (load.state === 'ok') {
       await driver.mouseMove({ x: cursor.value.x, y: cursor.value.y }, signal)
     }
     if (LIVE === 'acts') {
-      const down = await driver.mouseDown('left', signal)
-      const heldAfterDown = await driver.held()
-      check('mouseDown records the held button', down.ok && heldAfterDown.ok && JSON.stringify(heldAfterDown.value.buttons) === JSON.stringify(['left']), JSON.stringify(heldAfterDown))
-      const released = await driver.releaseAll()
-      const heldAfterRelease = await driver.held()
-      check('releaseAll answers what it released and empties the set', released.ok && JSON.stringify(released.value) === JSON.stringify({ buttons: ['left'], keys: [] }) && heldAfterRelease.ok && heldAfterRelease.value.buttons.length === 0 && heldAfterRelease.value.keys.length === 0, JSON.stringify(released))
-      const clicked = await driver.click({ x: 10, y: 10 }, 'left', 1, signal)
-      check('click answers a receipt at the point', clicked.ok && clicked.value.act === 'click' && clicked.value.at?.x === 10, clicked.ok ? '' : clicked.error.note)
-      const tapped = await driver.keyTap('a', [], signal)
-      check('keyTap answers a receipt', tapped.ok && tapped.value.act === 'keyTap', tapped.ok ? '' : tapped.error.note)
-      const typed = await driver.typeText('twenty characters..', {}, signal)
-      check('typeText answers a receipt', typed.ok && typed.value.act === 'type', typed.ok ? '' : typed.error.note)
-      const scrolled = await driver.scroll({ x: 10, y: 10 }, 0, 3, signal)
-      check('scroll answers a receipt', scrolled.ok && scrolled.value.act === 'scroll', scrolled.ok ? '' : scrolled.error.note)
-      const front = await driver.frontmostApplication()
-      check('frontmostApplication answers an application, or the display refusal where no window manager runs', front.ok ? front.value.identity.length > 0 : front.error.kind === 'display', front.ok ? JSON.stringify(front.value) : JSON.stringify(front.error))
-      console.log(`  · frontmost: ${front.ok ? `${front.value.name} (${front.value.identity})` : front.error.note}`)
+      const own = process.platform === 'win32'
+        ? await scratchNotepadInFront(async () => {
+            const f = await driver.frontmostApplication()
+            return f.ok ? f.value : null
+          })
+        : null
+      const at = own?.at ?? { x: 10, y: 10 }
+      const stillOurs = async (act: string): Promise<boolean> => {
+        const away = own === null ? null : await own.awayFrom()
+        if (away !== null) warn(`the scratch Notepad left the front before ${act} (front: ${away}) — the remaining acts are skipped`)
+        return away === null
+      }
+      const acts = async (): Promise<void> => {
+        if (own !== null) {
+          console.log(`  · the acts land inside the scratch Notepad, at ${at.x},${at.y}`)
+          await driver.mouseMove(at, signal)
+        }
+        if (!(await stillOurs('mouseDown'))) return
+        const down = await driver.mouseDown('left', signal)
+        const heldAfterDown = await driver.held()
+        check('mouseDown records the held button', down.ok && heldAfterDown.ok && JSON.stringify(heldAfterDown.value.buttons) === JSON.stringify(['left']), JSON.stringify(heldAfterDown))
+        const released = await driver.releaseAll()
+        const heldAfterRelease = await driver.held()
+        check('releaseAll answers what it released and empties the set', released.ok && JSON.stringify(released.value) === JSON.stringify({ buttons: ['left'], keys: [] }) && heldAfterRelease.ok && heldAfterRelease.value.buttons.length === 0 && heldAfterRelease.value.keys.length === 0, JSON.stringify(released))
+        if (!(await stillOurs('click'))) return
+        const clicked = await driver.click(at, 'left', 1, signal)
+        check('click answers a receipt at the point', clicked.ok && clicked.value.act === 'click' && clicked.value.at?.x === at.x, clicked.ok ? '' : clicked.error.note)
+        if (!(await stillOurs('keyTap'))) return
+        const tapped = await driver.keyTap('a', [], signal)
+        check('keyTap answers a receipt', tapped.ok && tapped.value.act === 'keyTap', tapped.ok ? '' : tapped.error.note)
+        if (!(await stillOurs('typeText'))) return
+        const typed = await driver.typeText('twenty characters..', {}, signal)
+        check('typeText answers a receipt', typed.ok && typed.value.act === 'type', typed.ok ? '' : typed.error.note)
+        if (!(await stillOurs('scroll'))) return
+        const scrolled = await driver.scroll(at, 0, 3, signal)
+        check('scroll answers a receipt', scrolled.ok && scrolled.value.act === 'scroll', scrolled.ok ? '' : scrolled.error.note)
+        const front = await driver.frontmostApplication()
+        check('frontmostApplication answers an application, or the display refusal where no window manager runs', front.ok ? front.value.identity.length > 0 : front.error.kind === 'display', front.ok ? JSON.stringify(front.value) : JSON.stringify(front.error))
+        console.log(`  · frontmost: ${front.ok ? `${front.value.name} (${front.value.identity})` : front.error.note}`)
+      }
+      try {
+        if (own?.skip) warn(own.skip)
+        else await acts()
+      } finally {
+        own?.close()
+      }
     }
   }
 

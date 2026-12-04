@@ -88,7 +88,7 @@ const seam = await import('../../src/crew/board/seam.ts')
 const { runSwarmCommand } = await import('../../src/commands/swarm/swarm.ts')
 const { operatorPauseGate } = await import('../../src/engine/loop/pauseGate.ts')
 runSwarmCommand('on')
-await seam.latchSwarmCrewmate('sender', 'Sender')
+seam.latchSwarmCrewmate('sender', 'Sender')
 let wakes = 0
 const painted: string[] = []
 let idle = true
@@ -147,7 +147,7 @@ const session = bootLead(live, [], ['CrewBoard'])
 let board: ReturnType<typeof open> | undefined
 try {
   session.submit('/swarm on')
-  await session.waitFor('swarm opens', () => session.stdout().includes('Swarm on for new crewmates'))
+  await session.waitFor('swarm opens', () => session.stdout().includes('Crew chat rows shown for this session'))
   session.submit('Wait for crew questions.')
   await session.waitFor('the lead is idle', () => session.stdout().includes('Lead is waiting.'))
   const path = findFiles(live.config, 'board.sqlite')[0]!

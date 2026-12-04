@@ -4,6 +4,10 @@ import { join } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
 import { proofHome } from '../lib/hermetic.ts'
 
+if (process.platform === 'win32') {
+  console.log('not read on Windows: the stand-in children are /bin/sh, whose $$ and $! are POSIX pids')
+  process.exit(0)
+}
 process.argv.push('--log-stderr')
 const { hostRunner } = await import('../../src/models/hosting/ssh.ts')
 

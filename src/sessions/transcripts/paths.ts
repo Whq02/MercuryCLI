@@ -65,7 +65,6 @@ export function getCrewmateMetadataPath(agentId: AgentId): string {
 
 export type CrewmateMetadata = {
   agentType: string
-  swarm?: boolean
   worktreePath?: string
   cwd?: string
   description?: string

@@ -4,7 +4,6 @@ import { getDenyRuleForAgent } from '../../permissions/rules/decision/rules.js'
 import { reasonForRule, refusalWithReason, ruleSentence } from '../../permissions/rules/ruleReason.js'
 import { CREWMATE_TOOL_NAME } from '../kit/names/crewmate.js'
 import { agentRosterOf, getPrompt, withoutAgentRoster } from './prompt.js'
-import { swarmSessionEnabled } from '../../crew/board/seam.js'
 import * as UI from './rows.js'
 import { isResultTruncated } from './rows.js'
 import type { CanUseToolFn } from '../kit/tool.js'
@@ -102,7 +101,6 @@ export const CrewmateTool = buildTool({
       allowedAgentTypes,
       availableNames,
       refusals,
-      swarmSessionEnabled(),
     )
   },
   isEnabled() {

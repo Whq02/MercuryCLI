@@ -123,7 +123,6 @@ export type RunCrewmateParams = {
   isAsync: boolean
   querySource: QuerySource
   availableTools: Tools
-  resumed?: boolean
   agentKind?: 'crewmate'
   seat?: MercuryCrewmateSeat
   canShowPermissionPrompts?: boolean
@@ -577,7 +576,6 @@ type PrepareRecord = Parameters<typeof prepareCrewmateRun>[0]
 type RunMade = Pick<
   PrepareRecord,
   | 'agentId'
-  | 'swarm'
   | 'abortController'
   | 'slimAgentGateOn'
   | 'withoutInstructionBlob'
@@ -609,7 +607,6 @@ function prepareRecordOf(params: RunCrewmateParams, made: RunMade): PrepareRecor
     agentId: made.agentId,
     name: params.name,
     description: params.description,
-    swarm: made.swarm,
     abortController: made.abortController,
     override: params.override,
     agentDefinition: params.agentDefinition,
@@ -673,7 +670,6 @@ export async function* runCrewmate(
     canUseTool,
     isAsync,
     querySource,
-    resumed,
     agentKind = 'crewmate',
     seat = 'a crewmate',
     forkContextMessages,
@@ -777,18 +773,11 @@ export async function* runCrewmate(
     await takeLaunchLeases(agentId, params, abortController.signal)
     deadlineTimer = armRunDeadline(toolUseContext.options.runDeadline?.at, abortController)
 
-    const swarm = await latchSwarmCrewmate(
-      agentId,
-      name ?? description ?? agentDefinition.agentType,
-      Boolean(resumed),
-      team,
-      abortController.signal,
-    )
+    latchSwarmCrewmate(agentId, name ?? description ?? agentDefinition.agentType, team, abortController.signal)
 
     const prepared = await prepareCrewmateRun(
       prepareRecordOf(params, {
         agentId,
-        swarm,
         abortController,
         slimAgentGateOn: slimCrewmateGateOn,
         withoutInstructionBlob,
@@ -851,7 +840,7 @@ export async function* runCrewmate(
         deps: wrappedDeps,
         ...settledAnswerField(params.structuredOutputSpec, resolvedAgentModel, {
           rows: () => [...runRows, ...turnRows],
-          repairOwed: rows => repairAskOwed({ agentId, rows, retriedRefusals, model: resolvedAgentModel, contract: params.structuredOutputSpec, swarm }),
+          repairOwed: rows => repairAskOwed({ agentId, rows, retriedRefusals, model: resolvedAgentModel, contract: params.structuredOutputSpec }),
         }),
       }
       const turnStream = toolUseContext.startTurn(turnParams)
@@ -900,7 +889,7 @@ export async function* runCrewmate(
 
       if (stoppedEarly || run.watchdog.fired || run.throttled !== null || abortController.signal.aborted) break
 
-      const followUp = followUpRowOf({ agentId, lastAssistant, retriedRefusals, model: resolvedAgentModel, contract: params.structuredOutputSpec, runRows, swarm, run, repair })
+      const followUp = followUpRowOf({ agentId, lastAssistant, retriedRefusals, model: resolvedAgentModel, contract: params.structuredOutputSpec, runRows, run, repair })
       if (followUp === null) break
       lastRecordedUuid = await landCrewmateTranscriptRows([followUp], agentId, lastRecordedUuid)
       runRows.push(followUp)

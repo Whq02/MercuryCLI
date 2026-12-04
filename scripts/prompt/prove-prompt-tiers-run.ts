@@ -3,14 +3,17 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { handoffTurn, isHandoffRequest, startFixtureApi } from '../lib/fixtureApi.ts'
+import { handoffTurn, isHandoffRequest, startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { MERCURY_CONSTITUTION, MERCURY_HEADLESS_CONSTITUTION } from '../../src/engine/system-prompt/mercuryContract.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const at = process.argv.indexOf('--dist')
 const dist = at < 0 ? join(root, 'dist/mercury.mjs') : resolve(process.argv[at + 1]!)
-const SHORT_MAIN = readFileSync(join(import.meta.dir, 'fixtures', 'prompt-tiers', 'short-main.txt'), 'utf8').replace(/\n$/, '')
+const fixtureText = (name: string): string => readFileSync(join(import.meta.dir, 'fixtures', 'prompt-tiers', name), 'utf8').replace(/\n$/, '')
+const SHORT_MAIN = fixtureText('short-main.txt')
+const SHORT_CREWMATE = fixtureText('short-crewmate.txt')
+const SHORT_SCOUT = fixtureText('short-scout.txt')
 const SECTIONS = [MERCURY_CONSTITUTION, MERCURY_HEADLESS_CONSTITUTION].flatMap(law => law.split(/\n\n(?=## )/).slice(1))
 const node = Bun.which('node')!
 const scratch = mkdtempSync(join(tmpdir(), 'prompt-tiers-run-'))
@@ -34,8 +37,8 @@ function homeFor(bootEnv?: Record<string, string>): { home: string; cwd: string 
   return { home, cwd }
 }
 
-async function run(place: { home: string; cwd: string }, model: string, args: string[]): Promise<{ code: number | null; system: string; stderr: string }> {
-  const fixture = await startFixtureApi([handoffTurn(), { kind: 'text', text: 'TIER-ANSWER', model }])
+async function run(place: { home: string; cwd: string }, model: string, args: string[], turns: ScriptedTurn[] = [handoffTurn(), { kind: 'text', text: 'TIER-ANSWER', model }]): Promise<{ code: number | null; system: string; stderr: string; systemOf: (model: string) => string }> {
+  const fixture = await startFixtureApi(turns)
   try {
     const env = {
       HOME: place.home, PATH: `/usr/bin:/bin:${dirname(node)}`, TERM: 'dumb',
@@ -50,8 +53,9 @@ async function run(place: { home: string; cwd: string }, model: string, args: st
       const timer = setTimeout(() => child.kill('SIGKILL'), 120000)
       child.on('close', code => { clearTimeout(timer); done({ code, stderr }) })
     })
-    const first = fixture.messageRequests().find(request => !isHandoffRequest(request))
-    return { ...outcome, system: systemText(first?.body ?? {}) }
+    const requests = fixture.messageRequests().filter(request => !isHandoffRequest(request))
+    const systemOf = (wanted: string): string => systemText(requests.find(request => (request.body as { model?: string }).model === wanted)?.body ?? {})
+    return { ...outcome, system: systemText(requests[0]?.body ?? {}), systemOf }
   } finally {
     await fixture.close()
   }
@@ -77,6 +81,22 @@ try {
   const agentDefs = JSON.stringify({ tierproof: { description: 'a custom agent for the tiers proof', prompt: 'TIER-AGENT-WORDS: you are the custom agent, whole.' } })
   const agent = await run(homeFor(), 'claude-opus-5-5', ['say hi', '--agent', 'tierproof', '--agent-defs', agentDefs])
   check('--agent on Opus 5.5: the short main text, then the agent\'s own prompt whole', agent.code === 0 && agent.system.includes(SHORT_MAIN) && agent.system.includes('TIER-AGENT-WORDS: you are the custom agent, whole.') && lawFree(agent.system), `exit ${agent.code} · ${agent.system.slice(0, 160)}`, RUN_FIX)
+
+  const launch = (description: string, type: string, model: string): ScriptedTurn => ({ kind: 'tool_use', name: 'Crewmate', input: { description, prompt: 'report one line and stop', crewmate_type: type, run_in_background: false, model }, model: 'claude-sonnet-5-5', whenModel: 'sonnet' })
+  const seats = await run(homeFor(), 'claude-sonnet-5-5', ['launch two crewmates'], [
+    handoffTurn(),
+    launch('tier crew', 'mercury-crew', 'opus'),
+    { kind: 'text', text: 'TIER-CREW-DONE', model: 'claude-opus-5-5', whenModel: 'opus' },
+    launch('tier scout', 'mercury-scout', 'fable'),
+    { kind: 'text', text: 'TIER-SCOUT-DONE', model: 'claude-fable-5-2', whenModel: 'fable' },
+    { kind: 'text', text: 'TIER-MAIN-DONE', model: 'claude-sonnet-5-5', whenModel: 'sonnet' },
+  ])
+  const crew = seats.systemOf('claude-opus-5-5')
+  const scout = seats.systemOf('claude-fable-5-2')
+  const SEAT_FIX = 'enhanceSystemPromptWithEnvDetails in src/engine/system-prompt/defaultSystemPrompt.ts puts the seat\'s short text where the constitution was and drops the doctrine'
+  check('a crewmate on Opus 5.5 launched from a Sonnet 5.5 run sends the short crewmate text, no doctrine and no constitution section', seats.code === 0 && crew.includes(SHORT_CREWMATE) && !crew.includes('<subagent-doctrine>') && lawFree(crew), `exit ${seats.code} · ${crew.slice(0, 120)} · ${seats.stderr.slice(-200)}`, SEAT_FIX)
+  check('a scout on Fable 5.2 sends the short scout text, no doctrine and no constitution section', scout.includes(SHORT_SCOUT) && !scout.includes('<subagent-doctrine>') && lawFree(scout), scout.slice(0, 120), SEAT_FIX)
+  check('the Sonnet 5.5 run that launched them keeps the headless constitution whole', seats.systemOf('claude-sonnet-5-5').includes(MERCURY_HEADLESS_CONSTITUTION), '', RUN_FIX)
 
   const place = homeFor()
   const sid = crypto.randomUUID()
