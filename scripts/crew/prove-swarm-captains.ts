@@ -141,15 +141,17 @@ await check('schema-and-brief', async () => {
   assert(inputSchema().safeParse({ description: 'A plain seat', prompt: 'Read', captain: false }).success, 'schema-and-brief: AgentTool inputSchema rejected plain seat with captain: false in src/tools/crewmate/CrewmateTool.tsx')
   assert.equal(seam.swarmSessionEnabled(), true)
   runSwarmCommand('off')
-  assert.throws(() => seam.reserveSwarmLaunch('off', launch), /swarm enrollment/)
+  assert.doesNotThrow(() => seam.reserveSwarmLaunch('off', launch)(), 'schema-and-brief: a captain launch is taken with the rows hidden; reserveSwarmLaunch in src/crew/board/seam.ts must not ask for the switch')
   updateSettingsForSource('userSettings', { swarm: { enabled: true } })
   runSwarmCommand('on')
   assert.throws(() => seam.reserveSwarmLaunch('peer-launch', launch, 'a-peer'), /Only the lead/)
   const release = seam.reserveSwarmLaunch('captain', launch)
-  assert(await seam.latchSwarmCrewmate('captain', 'Captain', false, 'engine'), 'schema-and-brief: latchSwarmAgent(captain) returned false in src/crew/board/seam.ts')
+  seam.latchSwarmCrewmate('captain', 'Captain', 'engine')
+  assert(seam.swarmRoad('captain'), 'schema-and-brief: latchSwarmCrewmate(captain) left the seat off the board in src/crew/board/seam.ts')
   release(); release()
-  assert(await seam.latchSwarmCrewmate('member', 'Member', false, 'engine'), 'schema-and-brief: latchSwarmAgent(member) returned false in src/crew/board/seam.ts')
-  assert(await seam.latchSwarmCrewmate('plain', 'Plain'), 'schema-and-brief: latchSwarmAgent(plain) returned false in src/crew/board/seam.ts')
+  seam.latchSwarmCrewmate('member', 'Member', 'engine')
+  seam.latchSwarmCrewmate('plain', 'Plain')
+  assert(seam.swarmRoad('member') && seam.swarmRoad('plain'), 'schema-and-brief: latchSwarmCrewmate left a seat off the board in src/crew/board/seam.ts')
   const wait = 'You may park with a declared wait; the board wakes you on it, and the lead can always wake you.'
   const owner = "The owner's board posts outrank the lead's."
   for (const id of ['captain', 'member', 'plain']) {

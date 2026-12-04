@@ -176,9 +176,9 @@ const { runSwarmCommand } = await import('../../src/commands/swarm/swarm.ts')
 const { createAttachmentMessage } = await import('../../src/engine/attachments/turnAttachments.ts')
 const { getSwarmAttachments } = await import('../../src/engine/attachments/queuedCommands.ts')
 const swarmOnText = runSwarmCommand('on')
-assert(swarmOnText.startsWith('Swarm on'), `runSwarmCommand('on') failed in src/commands/swarm/swarm.ts: ${swarmOnText}`)
-await seam.latchSwarmCrewmate('woken', 'Woken')
-await seam.latchSwarmCrewmate('poster', 'Poster')
+assert(swarmOnText.startsWith('Crew chat rows shown'), `runSwarmCommand('on') failed in src/commands/swarm/swarm.ts: ${swarmOnText}`)
+seam.latchSwarmCrewmate('woken', 'Woken')
+seam.latchSwarmCrewmate('poster', 'Poster')
 const board = seam.swarmStore()!
 const woken = seam.swarmPrincipal('woken')!, poster = seam.swarmPrincipal('poster')!, main = seam.swarmPrincipal()!
 let tasks: Record<string, unknown> = { woken: { ...task('running'), id: 'woken', agentId: 'woken' } }
@@ -195,7 +195,7 @@ const resume: typeof import('../../src/tools/crewmate/resumeCrewmate.ts').resume
   assert(args.boardEventIds?.length, 'resumeCrewmateBackground called without boardEventIds in src/crew/board/seam.ts')
   assert.equal(args.prompt.split('WAKE-PACKET-WITNESS').length, 2)
   tasks = { woken: { ...task('running'), id: 'woken', agentId: 'woken' } }
-  await seam.latchSwarmCrewmate('woken', 'Woken', true)
+  seam.latchSwarmCrewmate('woken', 'Woken')
   args.onAdmitted?.()
   const attachment = createAttachmentMessage({ type: 'queued_command', prompt: args.prompt, boardEventIds: args.boardEventIds, isMeta: true, origin: { kind: 'coordinator' } })
   assert.equal(getSwarmAttachments({ ...context, agentId: 'woken' } as never, [attachment]).length, 0)

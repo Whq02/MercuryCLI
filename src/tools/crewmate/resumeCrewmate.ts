@@ -496,7 +496,6 @@ function startResumedLifecycle(input: {
             toolUseContext,
             canUseTool: canUseTool ?? (async () => ({ behavior: 'allow', updatedInput: {} })),
             isAsync: true,
-            resumed: true,
             querySource,
             availableTools: crewmateTools,
             override: {

@@ -4,9 +4,11 @@ prove-agent-reply-target.ts
 prove-anthropic-account-switch.ts
 prove-automatic-resume-after-interrupted-launch.ts
 prove-board-always-on.ts
+prove-board-joins-on-resume.ts
 prove-board-urgent-post.ts
 prove-board-wake-is-the-harness-notice.ts
 prove-board-wake-says-its-advice.ts
+prove-board-wakes-in-the-first-turn.ts
 prove-changed-file-note-reaches-its-reader-only.ts
 prove-completion-headroom.ts
 prove-crew-board-open-race.ts

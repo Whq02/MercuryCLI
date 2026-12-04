@@ -28,7 +28,7 @@ const seam = await import('../../src/crew/board/seam.ts')
 const { runSwarmCommand } = await import('../../src/commands/swarm/swarm.ts')
 const { operatorPauseGate } = await import('../../src/engine/loop/pauseGate.ts')
 runSwarmCommand('on')
-await seam.latchSwarmCrewmate('sender', 'Sender')
+seam.latchSwarmCrewmate('sender', 'Sender')
 
 let wakes = 0
 let idle = true

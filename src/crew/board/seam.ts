@@ -255,15 +255,17 @@ export function watchSwarmLaunch(agentId: string, signal: AbortSignal): void {
 
 export function swarmOwnerPost(input: OwnerPostInput): OwnerPostReceipt {
   const store = swarmStore(), principal = swarmPrincipal()
-  return store && principal ? store.postOwner(principal, input) : { ok: false, reason: 'This run only reads; open the session to post on its crew board.' }
+  return store && principal ? store.postOwner(principal, input) : { ok: false, reason: 'No live wave; /swarm on opens it.' }
 }
 export function latchSwarmCrewmate(agentId: string, name: string, team?: string, signal?: AbortSignal): void {
   if (!roads.has(key(agentId))) roads.set(key(agentId), { on: true, execution: randomUUID(), name, active: true })
   const road = roads.get(key(agentId))!
-  if (!road.active) road.execution = randomUUID()
+  if (!road.active) {
+    road.execution = randomUUID()
+    road.on = true
+  }
   road.active = true
   road.signal = signal
-  if (!road.on) return
   const seat = { author: { sessionId: String(getSessionId()), agentId, executionId: road.execution }, name, team }
   if (pendingLaunches.has(key(agentId)) && signal?.aborted === true) {
     try { swarmStore()?.enroll(seat) } catch (error) {
@@ -273,14 +275,14 @@ export function latchSwarmCrewmate(agentId: string, name: string, team?: string,
   } else swarmStore()?.enroll(seat)
 }
 
-function swarmBriefWords(own: BoardSeat, peers: readonly BoardSeat[], captain: BoardSeat | undefined): string {
+function swarmBriefWords(own: BoardSeat, peers: readonly BoardSeat[], captain: BoardSeat | undefined, short: boolean): string {
   const { team } = own
   const label = (seat: BoardSeat): string => seat.captain ? `[${boardSeatName(seat)}]` : seat.name
   const others = peers.map(peer => peer.team ? `${label(peer)} (${peer.team})` : label(peer))
   return [
     `You are ${label(own)}${team ? `, team ${team},` : ''} on this session's live crew board, with the lead (main)${others.length ? ` and ${others.join(', ')}` : ''}; a seat that joins later appears in a board read.`,
     'The lead launches seats.',
-    "CrewBoard is how the crew works as one: post a blocker when you are stuck and an ask when another seat's answer or work would move yours; answer an ask you can settle; post a result with its path when a piece lands; read the board at a boundary when another seat's work touches yours, and before you take a file another seat may hold.",
+    ...(short ? [] : ["CrewBoard is how the crew works as one: post a blocker when you are stuck and an ask when another seat's answer or work would move yours; answer an ask you can settle; post a result with its path when a piece lands; read the board at a boundary when another seat's work touches yours, and before you take a file another seat may hold."]),
     '@name reaches a seat, @team a team, @main the lead; what you post is read by the whole crew. The board never replaces your final report to the lead.',
     'You may park with a declared wait; the board wakes you on it, and the lead can always wake you.',
     'Before parking, post @main wake me when <event> using the wait grammar below. Do work that does not need that event first. A post that names you (@name) or matches your wait can resume you; @all on its own never resumes a parked seat.',
@@ -293,7 +295,7 @@ function swarmBriefWords(own: BoardSeat, peers: readonly BoardSeat[], captain: B
   ].join(' ')
 }
 
-export function swarmBrief(agentId: string, recorded?: string | null): string | null {
+export function swarmBrief(agentId: string, recorded?: string | null, short = false): string | null {
   const road = roads.get(key(agentId))
   if (!road?.on) return null
   if (road.brief === undefined && typeof recorded === 'string' && recorded !== '') road.brief = recorded
@@ -302,7 +304,7 @@ export function swarmBrief(agentId: string, recorded?: string | null): string | 
   if (!store) return null
   const seats = store.seats()
   const own = seats.find(seat => seat.agent === agentId) ?? { agent: agentId, name: road.name }
-  road.brief = swarmBriefWords(own, seats.filter(seat => seat.agent !== agentId && seat.agent !== 'main'), own.team ? store.captain(own.team) : undefined)
+  road.brief = swarmBriefWords(own, seats.filter(seat => seat.agent !== agentId && seat.agent !== 'main'), own.team ? store.captain(own.team) : undefined, short)
   return road.brief
 }
 

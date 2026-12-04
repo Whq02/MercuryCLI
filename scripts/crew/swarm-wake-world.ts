@@ -32,7 +32,7 @@ export async function proveWakeJourney(missingWorktree: boolean, check: (label: 
   const childRequests = () => world.fixture.messageRequests().filter(request => (request.body as { model?: string }).model === childModel)
   try {
     session.submit('/swarm on')
-    await session.waitFor('the built wave opens', () => session.stdout().includes('Swarm on for new crewmates'))
+    await session.waitFor('the built wave opens', () => session.stdout().includes('Crew chat rows shown for this session'))
     const path = findFiles(world.config, 'board.sqlite')[0]!
     const sid = dirname(dirname(dirname(path))).split(/[\\/]/).at(-1)!
     live = open(path, sid)
