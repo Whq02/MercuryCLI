@@ -44,6 +44,7 @@ if (process.argv[2] === '--hammer') {
       readySent = true
       console.log('ready')
     }
+    await new Promise(resolve => setImmediate(resolve))
   }
   console.log(`result:${JSON.stringify({ pre, during, won, firstWon })}`)
   process.exit(0)

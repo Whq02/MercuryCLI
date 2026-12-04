@@ -17,7 +17,6 @@ const RUN_LIMIT_MS = 10 * 60 * 1000
 const FALLBACK_NAME = 'Mercury'
 const FALLBACK_EMAIL = 'mercury@localhost'
 export const GITLINK_MODE = '160000'
-const SYMLINK_MODE = '120000'
 const PATHS_PER_CALL = 400
 const ABSENT_MODE = '000000'
 const USAGE_EXIT = 129
