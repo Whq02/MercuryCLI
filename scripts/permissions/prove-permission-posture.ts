@@ -2,6 +2,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const HOME = mkdtempSync(join(tmpdir(), 'permission-posture-'))
 process.env.MERCURY_CONFIG_DIR = HOME
@@ -103,7 +104,7 @@ section("§4 THE ROW'S SCOPE (RELEASE-29-WINDOWS R29W-02): the record is per pro
   const { spawnSync } = await import('node:child_process')
   const ROOT = join(import.meta.dir, '../..')
   const dist = join(ROOT, 'dist', 'mercury.mjs')
-  const node = [process.env.MERCURY_NODE_BIN, join(ROOT, 'dist', 'vendor', 'node', 'bin', 'node')].find(p => p !== undefined && p !== '' && existsSync(p)) ?? 'node'
+  const node = [process.env.MERCURY_NODE_BIN, vendoredNodeIn(join(ROOT, 'dist'))].find(p => p !== undefined && p !== '' && existsSync(p)) ?? 'node'
   if (!existsSync(dist)) {
     console.log('  [SKIP] dist absent — run `bun run build.ts` for the health row')
   } else {

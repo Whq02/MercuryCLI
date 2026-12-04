@@ -3,12 +3,13 @@ import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { decodePtyRecording, outputBursts, recordPty, type PtyRecord } from '../lib/ptyRecorder.ts'
 import { ROOT, scratch } from './support.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const work = scratch('pty-recorder-')
 const path = join(work, 'bytes.bin')
 const expected = Buffer.from([0, 255, 27, 91, 51, 49, 109, 65, 0xc3, 0xa9])
 const recording = recordPty({
-  argv: [join(ROOT, 'dist/vendor/node/bin/node'), '-e', 'process.stdin.setRawMode(true);process.stdout.write(Buffer.from([0,255,27,91,51,49,109,65,195,169]));process.stdin.once("data",bytes=>{process.stdout.write(bytes);process.exit(0)})'],
+  argv: [vendoredNodeIn(join(ROOT, 'dist')), '-e', 'process.stdin.setRawMode(true);process.stdout.write(Buffer.from([0,255,27,91,51,49,109,65,195,169]));process.stdin.once("data",bytes=>{process.stdout.write(bytes);process.exit(0)})'],
   cwd: ROOT, env: process.env, cols: 177, rows: 49, path,
 })
 try {

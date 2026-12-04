@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { HANDOFF_ASK_MARK } from '../lib/fixtureApi.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const HERE = import.meta.dir
 const REPO = resolve(HERE, '..', '..')
@@ -14,7 +15,7 @@ const argAfter = (flag: string): string | undefined => {
 }
 const DIST = resolve(argAfter('--dist') ?? join(REPO, 'dist', 'mercury.mjs'))
 const KEEP = process.argv.includes('--keep')
-const VENDORED_NODE = join(DIST, '..', 'vendor', 'node', 'bin', 'node')
+const VENDORED_NODE = vendoredNodeIn(join(DIST, '..'))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : 'node'
 const PROBE_KEY = 'proof-key-ci-gate-not-a-real-key'
 const FIXTURE = join(HERE, 'streamCutFixture.mjs')

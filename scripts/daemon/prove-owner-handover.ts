@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const argAfter = (flag: string): string | undefined => {
   const at = process.argv.indexOf(flag)
@@ -10,7 +11,7 @@ const argAfter = (flag: string): string | undefined => {
 }
 const ROOT = process.cwd()
 const DIST = argAfter('--dist') ?? join(ROOT, 'dist', 'mercury.mjs')
-const VENDORED_NODE = join(DIST, '..', 'vendor', 'node', 'bin', 'node')
+const VENDORED_NODE = vendoredNodeIn(join(DIST, '..'))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : process.execPath.includes('bun') ? 'node' : process.execPath
 
 let failures = 0

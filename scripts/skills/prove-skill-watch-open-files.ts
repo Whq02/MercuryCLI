@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 const { startFixtureApi } = await import('../lib/fixtureApi.ts')
@@ -93,7 +94,7 @@ if (process.platform === 'win32') {
 } else if (!existsSync(DIST)) {
   check('dist/mercury.mjs exists (build first — this prover drives the artifact)', false)
 } else {
-  const vendoredNode = join(dirname(DIST), 'vendor', 'node', 'bin', 'node')
+  const vendoredNode = vendoredNodeIn(dirname(DIST))
   const node = existsSync(vendoredNode) ? vendoredNode : 'node'
   const world = mkdtempSync(join(tmpdir(), 'skill-watch-open-files-world-'))
   const scratch = mkdtempSync(join(tmpdir(), 'skill-watch-open-files-home-'))

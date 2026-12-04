@@ -3,11 +3,12 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const BIN = process.env.MERCURY_HEALTH_RO_BIN ?? join(REPO, 'dist', 'mercury.mjs')
-const NODE = existsSync(join(REPO, 'dist', 'vendor', 'node', 'bin', 'node'))
-  ? join(REPO, 'dist', 'vendor', 'node', 'bin', 'node')
+const NODE = existsSync(vendoredNodeIn(join(REPO, 'dist')))
+  ? vendoredNodeIn(join(REPO, 'dist'))
   : 'node'
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 

@@ -7,6 +7,7 @@ import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { keyHintLabel } from '../../src/screen/widgets/keyHintLabel.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 process.chdir(ROOT)
@@ -33,7 +34,7 @@ if (driver.kind !== 'posix-pty') {
 } else if (!existsSync(DIST)) {
   check('dist/mercury.mjs is built', false, DIST)
 } else {
-  const vendoredNode = join(ROOT, 'dist', 'vendor', 'node', 'bin', 'node')
+  const vendoredNode = vendoredNodeIn(join(ROOT, 'dist'))
   const nodeBin = existsSync(vendoredNode) ? vendoredNode : (Bun.which('node') ?? 'node')
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'bang-shell-row-')))
   const shimDir = join(scratch, 'bin')

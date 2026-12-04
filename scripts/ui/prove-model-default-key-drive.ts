@@ -7,6 +7,7 @@ import { resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY, SESSIONS_STOP, paintsBootFaceReady } from '../lib/bootFace.ts'
 import { keyHintLabel } from '../../src/screen/widgets/keyHintLabel.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -62,7 +63,7 @@ const ROOT = realpathSync(mkdtempSync(join(tmpdir(), 'model-default-key-')))
 const CWD = join(ROOT, 'fixture-cwd')
 mkdirSync(join(CWD, '.mercury'), { recursive: true })
 writeFileSync(join(CWD, 'README.md'), 'a fixture folder\n')
-const NODE = existsSync(join(dirname(BIN), 'vendor', 'node', 'bin', 'node')) ? join(dirname(BIN), 'vendor', 'node', 'bin', 'node') : 'node'
+const NODE = existsSync(vendoredNodeIn(dirname(BIN))) ? vendoredNodeIn(dirname(BIN)) : 'node'
 
 function childEnv(home: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
