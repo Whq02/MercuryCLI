@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
-const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'whisper-pack-')))
+const MADE = mkdtempSync(join(tmpdir(), 'whisper-pack-'))
+const SCRATCH = realpathSync(MADE)
 const HOME = join(SCRATCH, 'home')
 mkdirSync(HOME, { recursive: true })
 process.env.MERCURY_CONFIG_DIR = HOME
@@ -14,14 +15,7 @@ process.env.NODE_ENV = 'test'
 for (const key of ['MERCURY_VOICE_BACKEND', 'MERCURY_VOICE_FIXTURE_WAV', 'MERCURY_NATIVE_PACK_DIR', 'MERCURY_VOICE_DEBUG_WAV_DIR', 'MERCURY_WHISPER_MODEL', 'MERCURY_HOME']) delete process.env[key]
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.chdir(ROOT)
-const { removeScratch } = await import('../lib/removeScratch.ts')
-const removeOwnScratch = (): void => {
-  try {
-    removeScratch(SCRATCH)
-  } catch (error) {
-    console.log(`  [WARN] ${SCRATCH} could not be removed and is left for the system: ${error instanceof Error ? error.message : String(error)}`)
-  }
-}
+const { nativePackOfOneFile, removeOrKeepScratch } = await import('../lib/nativePackFixture.ts')
 
 let failures = 0
 const check = (label: string, cond: boolean, detail = ''): void => {
@@ -30,7 +24,7 @@ const check = (label: string, cond: boolean, detail = ''): void => {
 }
 const warn = (line: string): void => console.log(`  [WARN] ${line}`)
 const finish = (note: string): never => {
-  removeOwnScratch()
+  removeOrKeepScratch(MADE)
   console.log(failures > 0 ? `\nprove-whisper-pack: RED (${failures})` : `\nprove-whisper-pack: green${note ? ` (${note})` : ''}`)
   process.exit(failures > 0 ? 1 : 0)
 }
@@ -39,7 +33,6 @@ const pack = await import('../../src/platform/native/pack.js')
 const loader = await import('../../src/platform/native/loader.js')
 const floors = await import('../../src/platform/native/cpuFloor.js')
 const { NATIVE_EXPORTS } = await import('../../src/platform/native/exports.js')
-const { nativePackOfOneFile } = await import('../lib/nativePackFixture.ts')
 const { nativeGpuFor } = await import('../vendor/nativeFiles.ts')
 const { cmakeOffPlan, nativeHindrance } = await import('../vendor/nativeCargo.ts')
 const models = await import('../../src/integrations/voice/whisperModels.js')

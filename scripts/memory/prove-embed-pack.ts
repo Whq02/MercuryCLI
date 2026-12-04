@@ -15,19 +15,8 @@ process.env.NODE_ENV = 'test'
 for (const key of ['MERCURY_NATIVE_PACK_DIR', 'MERCURY_EMBED_MODEL', 'MERCURY_HOME']) delete process.env[key]
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.chdir(ROOT)
-const { removeScratch } = await import('../lib/removeScratch.ts')
+const { copyBuiltBundle, keepLinkedScratch, nativePackOfOneFile, removeOrKeepScratch } = await import('../lib/nativePackFixture.ts')
 let linksOut = true
-const removeOwnScratch = (): void => {
-  if (!linksOut) {
-    keepLinkedScratch(MADE)
-    return
-  }
-  try {
-    removeScratch(SCRATCH)
-  } catch (error) {
-    console.log(`  [WARN] ${SCRATCH} could not be removed and is left for the system: ${error instanceof Error ? error.message : String(error)}`)
-  }
-}
 
 let failures = 0
 const check = (label: string, cond: boolean, detail = ''): void => {
@@ -36,7 +25,8 @@ const check = (label: string, cond: boolean, detail = ''): void => {
 }
 const warn = (line: string): void => console.log(`  [WARN] ${line}`)
 const finish = (note: string): never => {
-  removeOwnScratch()
+  if (linksOut) removeOrKeepScratch(MADE)
+  else keepLinkedScratch(MADE)
   console.log(failures > 0 ? `\nprove-embed-pack: RED (${failures})` : `\nprove-embed-pack: green${note ? ` (${note})` : ''}`)
   process.exit(failures > 0 ? 1 : 0)
 }
@@ -44,7 +34,6 @@ const finish = (note: string): never => {
 const pack = await import('../../src/platform/native/pack.js')
 const loader = await import('../../src/platform/native/loader.js')
 const { NATIVE_EXPORTS } = await import('../../src/platform/native/exports.js')
-const { copyBuiltBundle, keepLinkedScratch, nativePackOfOneFile } = await import('../lib/nativePackFixture.ts')
 const { NATIVE_ENGINE_NAMES } = await import('../vendor/nativeFiles.ts')
 const models = await import('../../src/sessions/mneme/embedModels.js')
 

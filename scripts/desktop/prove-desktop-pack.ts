@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
-const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'desktop-pack-')))
+const MADE = mkdtempSync(join(tmpdir(), 'desktop-pack-'))
+const SCRATCH = realpathSync(MADE)
 process.env.MERCURY_CONFIG_DIR = join(SCRATCH, 'home')
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.MERCURY_DAEMON_DIR = join(SCRATCH, 'daemon')
@@ -15,14 +16,7 @@ const LIVE = (process.env.MERCURY_SUITE_DESKTOP_LIVE ?? '').trim()
 for (const key of ['MERCURY_NATIVE_PACK_DIR', 'MERCURY_DESKTOP_DRIVER', 'MERCURY_COMPUTER_USE', 'MERCURY_HOME']) delete process.env[key]
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.chdir(ROOT)
-const { removeScratch } = await import('../lib/removeScratch.ts')
-const removeOwnScratch = (): void => {
-  try {
-    removeScratch(SCRATCH)
-  } catch (error) {
-    console.log(`  [WARN] ${SCRATCH} could not be removed and is left for the system: ${error instanceof Error ? error.message : String(error)}`)
-  }
-}
+const { removeOrKeepScratch } = await import('../lib/nativePackFixture.ts')
 
 let failures = 0
 const check = (label: string, cond: boolean, detail = ''): void => {
@@ -36,7 +30,7 @@ const DRIVER_HINT = 'fix src/integrations/desktop/nativeDriver.ts or the addon u
 const HEALTH_HINT = 'fix describeDesktopDriver in src/integrations/desktop/nativeDriver.ts or the iface-computer-use row in src/platform/health/sections/interface.ts'
 const warn = (line: string): void => console.log(`  [WARN] ${line}`)
 const finish = (note: string): never => {
-  removeOwnScratch()
+  removeOrKeepScratch(MADE)
   console.log(failures > 0 ? `\nprove-desktop-pack: RED (${failures})` : `\nprove-desktop-pack: green${note ? ` (${note})` : ''}`)
   process.exit(failures > 0 ? 1 : 0)
 }
