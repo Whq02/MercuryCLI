@@ -2,7 +2,7 @@ import { catalogFirstChat } from '../../screen/boot-face/bootCardFacts.js'
 import { randomUUID } from '../../platform/primitives/crypto.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { emitFocusedSessionConnectorChanged, getFocusedSessionConnector, subscribeFocusedSessionConnector, withLanding } from '../../engine/connector/focusedConnector.js'
-import { armLandingWords, birthFallbackModel, birthModelOf, bootBirthFacts, carriedConsentOf, carriedKitOf, carriedTypedModeOf, screenBirthModel, settleLandingWords, takeBootTitle, takeWornPresetKit } from './bootBirthFacts.js'
+import { armLandingWords, birthFallbackModel, birthModelOf, bootBirthFacts, passedOverDefaultReceipt, carriedConsentOf, carriedKitOf, carriedTypedModeOf, screenBirthModel, settleLandingWords, takeBootTitle, takeWornPresetKit } from './bootBirthFacts.js'
 import { hopIntoBoardSession, paintAdmissionNote } from './hopIntoSession.js'
 import { mintImmediateReceipt } from '../../models/facts/seatReceipts.js'
 import { getInitialEffortSetting } from '../../models/effort/effort.js'
@@ -86,9 +86,28 @@ export function settledCatalogueRefusal(family: string): string | null {
   return null
 }
 
+function passedOverDefaultNote(): string | null {
+  const { getEngineModelOverride } = require('../../boot/process-state/processState.js') as typeof import('../../boot/process-state/processState.js')
+  const { flagEnv } = require('../../platform/substrate/flagRegistry.js') as typeof import('../../platform/substrate/flagRegistry.js')
+  if (getEngineModelOverride() !== undefined || (flagEnv('MERCURY_MODEL') ?? '') !== '') return null
+  const { getInitialSettings } = require('../../platform/settings/settings.js') as typeof import('../../platform/settings/settings.js')
+  const saved = getInitialSettings().engine?.model
+  if (typeof saved !== 'string' || saved.trim() === '') return null
+  const { savedDefaultWithdrawn, passedOverDefaultWords } = require('../../models/roads/providerUsage.js') as typeof import('../../models/roads/providerUsage.js')
+  const { declaredRouteOf, providerDisplayName } = require('../../models/roads/routeLaw.js') as typeof import('../../models/roads/routeLaw.js')
+  const family = declaredRouteOf(saved)
+  if (family === null || !savedDefaultWithdrawn(saved)) return null
+  const { computedDefault } = require('../../models/catalogue/computedDefault.js') as typeof import('../../models/catalogue/computedDefault.js')
+  const decision = computedDefault()
+  const fallback = decision.source === 'keyless' || decision.provider === null ? null : { row: decision.row, family: decision.provider }
+  return passedOverDefaultReceipt(saved, family, passedOverDefaultWords(family), fallback, providerDisplayName)
+}
+
 function birthModelForSignedInFamily(resolved: string | undefined, screenRoad: boolean): { setting: string | undefined; receipt: string | null } {
-  if (resolved === undefined || !screenRoad) return { setting: resolved, receipt: null }
+  if (!screenRoad) return { setting: resolved, receipt: null }
   try {
+    const passedOver = passedOverDefaultNote()
+    if (passedOver !== null || resolved === undefined) return { setting: resolved, receipt: passedOver }
     if (!savedDefaultRoad(resolved)) return { setting: resolved, receipt: null }
     const { declaredRouteOf, providerDisplayName } = require('../../models/roads/routeLaw.js') as typeof import('../../models/roads/routeLaw.js')
     if (declaredRouteOf(resolved) === 'local') return { setting: resolved, receipt: null }

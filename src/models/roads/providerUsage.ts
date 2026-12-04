@@ -309,10 +309,17 @@ export function withdrawnRequestFamily(modelId: string): string | undefined {
   return signedOutSinceChoice(family, signOuts ?? 0, hostEnv()) ? family : undefined
 }
 
-export function withdrawnChoiceWords(family: string, chosen: string): string {
+function sharedVariableSet(family: string): string {
   const env = hostEnv()
-  const variable = (PROVIDER_CREDENTIAL_ENV_VARS as Record<string, readonly string[]>)[family]?.find(name => SHARED_CREDENTIAL_ENV_VARS.includes(name) && Boolean(env[name]?.trim()))
-  return `${providerDisplayName(family)} was signed out after ${chosen} was chosen, and ${variable ?? 'its key variable'} is set, not a sign-in`
+  return (PROVIDER_CREDENTIAL_ENV_VARS as Record<string, readonly string[]>)[family]?.find(name => SHARED_CREDENTIAL_ENV_VARS.includes(name) && Boolean(env[name]?.trim())) ?? 'its key variable'
+}
+
+export function withdrawnChoiceWords(family: string, chosen: string): string {
+  return `${providerDisplayName(family)} was signed out after ${chosen} was chosen, and ${sharedVariableSet(family)} is set, not a sign-in`
+}
+
+export function passedOverDefaultWords(family: string): string {
+  return `${sharedVariableSet(family)} is set, not a sign-in, and no pick of ${providerDisplayName(family)} is recorded since it was signed out`
 }
 
 export function savedDefaultWithdrawn(setting: string): boolean {
