@@ -105,7 +105,7 @@ const contextOf = (toolUseId: string) => ({
   updateAttributionState: () => {},
   toolUseId,
 })
-const allow = (async () => ({ behavior: 'allow', updatedInput: {} })) as never
+const allow = (async (_tool: unknown, input: unknown) => ({ behavior: 'allow', updatedInput: input })) as never
 async function launch(scene: Scene): Promise<string> {
   const serial = ++calls
   const result = await CrewmateTool.call({ description: `seat ${scene}`, prompt: BRIEF(scene), crewmate_type: seatType.agentType, name: `seat-${scene}`, run_in_background: true } as never, contextOf(`toolu_launch_${serial}`) as never, allow, { requestId: `req-${serial}`, message: { id: `msg_${serial}` } } as never)
@@ -156,21 +156,20 @@ async function scene(kind: Scene): Promise<void> {
   gates.get(kind)!.open()
   await until(() => notices(agent).length > 0)
   const report = notices(agent)[0] ?? ''
-  check(`${kind}: the seat ends on its report`, report.includes('<status>completed</status>') && report.includes(REPORT(kind)) && !report.includes(WORDS(kind)), report.slice(0, 500))
   if (kind === 'nobody') {
+    check(`${kind}: the seat ends on its report`, report.includes('<status>completed</status>') && report.includes(REPORT(kind)) && !report.includes(WORDS(kind)), report.slice(0, 500))
     await drainWatcher()
     check('a post that names nobody starts nothing: the seat stays parked and makes no further request', seatOf(agent)?.state === 'parked' && requestsOf(kind).length === 1 && dispatchesTo(agent) === 0 && board.pendingWakes().every(wake => wake.agent !== agent), { state: seatOf(agent)?.state, requests: requestsOf(kind).length, dispatches: dispatchesTo(agent), pending: board.pendingWakes() })
     const waiting = board.boundary(seam.swarmPrincipal(agent)!, new Set())
     check('…and it still waits for the seat\'s next boundary', deliveryOf(agent, post.eventId ?? '') === 'pending' && waiting !== null && waiting.text.includes(WORDS(kind)), { delivery: deliveryOf(agent, post.eventId ?? ''), boundary: waiting?.text.slice(0, 300) })
     return
   }
-  const woken = await until(() => requestsOf(kind).some(raw => raw.includes(WORDS(kind))), 15_000)
-  check('a post that names the seat wakes it once it has parked: the runner resumes it — the wake is recorded where a seat parks (settle and complete in src/crew/board/store/wakes.ts), from its unseen deliveries that name it', woken && dispatchesTo(agent) === 1, { woken, dispatches: dispatchesTo(agent), delivery: deliveryOf(agent, post.eventId ?? ''), pending: board.pendingWakes(), requests: requestsOf(kind).length })
-  const resumed = requestsOf(kind).find(raw => raw.includes(WORDS(kind))) ?? ''
-  check('…and the resumed seat reads the post in the transcript that holds its report', resumed.includes(WORDS(kind)) && resumed.includes(REPORT(kind)), resumed.slice(-600))
-  await until(() => seatOf(agent)?.state === 'parked' && notices(agent).length >= 2, 15_000)
+  const read = requestsOf(kind).find(raw => raw.includes(WORDS(kind))) ?? ''
+  check('a post that names the seat is read in the run that wrote its last reply: its next request holds the post and that reply — the turn-end read in src/engine/loop/turn/noToolReply.ts (swarmBoundary in src/crew/board/seam.ts)', read.includes(WORDS(kind)) && read.includes(REPORT(kind)), read.slice(-600))
+  check(`${kind}: the seat ends once, on the answer it gave after reading the post`, report.includes('<status>completed</status>') && report.includes(ANSWER(kind)) && notices(agent).length === 1, { notices: notices(agent).length, report: report.slice(0, 500) })
+  await until(() => seatOf(agent)?.state === 'parked', 15_000)
   await drainWatcher()
-  check('…and it is woken once: read, the post starts nothing more', dispatchesTo(agent) === 1 && deliveryOf(agent, post.eventId ?? '') !== 'pending' && board.pendingWakes().every(wake => wake.agent !== agent), { dispatches: dispatchesTo(agent), delivery: deliveryOf(agent, post.eventId ?? ''), pending: board.pendingWakes() })
+  check('…and nothing wakes it afterwards: no wake is dispatched for a post it has read, and none waits', dispatchesTo(agent) === 0 && deliveryOf(agent, post.eventId ?? '') !== 'pending' && board.pendingWakes().every(wake => wake.agent !== agent) && requestsOf(kind).length === 2 && notices(agent).length === 1, { dispatches: dispatchesTo(agent), delivery: deliveryOf(agent, post.eventId ?? ''), pending: board.pendingWakes(), requests: requestsOf(kind).length, notices: notices(agent).length })
 }
 for (const kind of SCENES) {
   console.log(`── a post made while a seat writes its last reply: ${kind} ──`)
