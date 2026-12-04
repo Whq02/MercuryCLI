@@ -289,7 +289,9 @@ Limits of the fold queue:
   exits (falling back to parent-link tree termination if no group id was
   reported); on Unix, `SIGKILL` of Mercury leaves the verify group running, and
   a child that calls `setsid` outlives it. The session's abort signal stops a
-  running verify command, never a fold waiting its turn in the queue.
+  fold anywhere before it publishes, a fold waiting its turn included: it is
+  set aside with nothing moved and says the session stopped it. A fold whose
+  publish has begun finishes.
 - Between releasing the lane's leases and granting the reconciler's leases,
   another holder can take a conflicted path; a directory lease is released whole
   for the reconciler round.
