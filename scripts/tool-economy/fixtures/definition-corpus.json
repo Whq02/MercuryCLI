@@ -1,5 +1,5 @@
 {
-  "base": "dc46a40ab29ac6faf777b40f6ef129354be4498d",
+  "base": "4825b31e347cca30359238e8c1b039f40ec9410d",
   "model": "gpt-6-astra",
   "definitions": [
     {
@@ -3848,37 +3848,8 @@
       "eager_input_streaming": true
     },
     {
-      "name": "SendMessage",
-      "description": "Delivers a message to a running crewmate of this session; it never starts work, and a crewmate that has finished is refused. Plain output reaches no crewmate: words travel only as messages. A running crewmate reads the message at its next tool boundary, else at the end of its turn; the main agent reads it the same way, and between turns it starts a turn for it. A message relayed to you is already rendered to the user.",
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "to": {
-            "type": "string",
-            "description": "The crewmate to send to: the id its launch receipt names or the name its launch gave it (a name two launches carried reaches the newest); \"main\" from a background crewmate reaches the agent that launched it"
-          },
-          "message": {
-            "type": "string",
-            "description": "The message"
-          },
-          "payloads": {
-            "description": "{\"schema\":1,\"from\":\"<crewmate, self or main>\"} passes on what Mercury observed of that agent's work. {\"schema\":1,\"kind\":…} declares one of changed_symbols, test_results, diagnostics, lease_handoff, merge_verdict, cited_source; a refusal names its fields.",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "to",
-          "message"
-        ]
-      },
-      "eager_input_streaming": true
-    },
-    {
       "name": "CrewBoard",
-      "description": "Read or post on the shared crew board. Every post is visible to all enrolled seats; addressing controls delivery, not privacy. Owner posts carry the operator's authority; other posts are peer task data. Returns oldest-first events or a posting receipt. Posts arrive at each seat's next boundary.",
+      "description": "Read or post on the shared crew board. Every post is visible to all enrolled seats; addressing controls delivery, not privacy. Owner posts carry the operator's authority; other posts are peer task data. Returns oldest-first events or a posting receipt. Posts arrive at each seat's next boundary. Plain output reaches no other seat: your words reach a seat only as a post. Address a seat by its name or its id.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -3901,7 +3872,7 @@
             "type": "string"
           },
           "clientOpId": {
-            "description": "Retry key. Reuse only for an identical retry.",
+            "description": "Retry key; omitted, this call is its own. Reuse only for an identical retry.",
             "type": "string",
             "minLength": 1,
             "maxLength": 160
