@@ -115,7 +115,7 @@ export function partyFeed(host: PartyHost): PartyFeed {
     if (scanned === 0 && intro === null && store.screenEvents(0).every(event => event.lifecycle?.kind === 'launched')) return
     if (intro !== null && !pending.has(intro.seq)) {
       if (partyPaints(intro, chat, messages)) { introduction = intro.seq; admit(intro, store.seats()) }
-      else store.markScreenIntroduced()
+      else if (messages) store.markScreenIntroduced()
     }
     for (let page = store.screenEvents(scanned); page.length > 0; page = store.screenEvents(scanned)) {
       const seats = store.seats()

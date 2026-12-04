@@ -18,11 +18,16 @@ const USAGE = 'usage: /swarmchat [on|off|all|team <name>|main] — /swarmchat al
 tally.section('§0 the grammar refuses bad syntax before it looks at any switch')
 for (const raw of ['bogus', 'team', 'all extra', 'team lists extra', 'main now', 'on extra', 'off extra', 'ALL', 'ON', 'OFF']) tally.check(`"/swarmchat ${raw}" answers the usage line`, runSwarmchatCommand(raw) === USAGE, runSwarmchatCommand(raw))
 updateSettingsForSource('userSettings', { swarm: { enabled: false } })
-tally.check('with the master Swarm setting false every valid form names /config once', ['', 'on', 'off', 'all', 'main', 'team lists'].every(raw => runSwarmchatCommand(raw) === 'Swarm is off — enable swarm.enabled in your user settings.json (/config → Swarm).'), runSwarmchatCommand(''))
+const KEY_HIDES = ' — hidden while Swarm is off in /config (the Swarm row).'
+const SESSION_HIDES = ' — hidden while Swarm is off; /swarm on shows it.'
+const answers = (forms: readonly string[]): string => forms.map(raw => runSwarmchatCommand(raw)).join(' | ')
+const keyOff = answers(['off', 'on', 'main', 'team lists', 'all'])
+tally.check('with the Swarm setting off in /config every form still sets the chat, and one that turns it on says the setting hides it', keyOff === ['Swarm chat off', `Swarm chat on${KEY_HIDES}`, `Swarm chat · main${KEY_HIDES}`, 'No team lists on the board.', `Swarm chat · all${KEY_HIDES}`].join(' | '), keyOff)
 updateSettingsForSource('userSettings', { swarm: { enabled: undefined } })
 const { runSwarmCommand } = await import('../../src/commands/swarm/swarm.ts')
 runSwarmCommand('off')
-tally.check('with the session explicitly off every valid form names the session switch instead', ['', 'on', 'off', 'all', 'main', 'team lists'].every(raw => runSwarmchatCommand(raw) === 'Swarm is off for this session — /swarm on enables it.'), runSwarmchatCommand(''))
+const sessionOff = answers(['', '', 'main', 'team lists', 'all'])
+tally.check('with /swarm off for the session every form still sets the chat, and one that turns it on names /swarm on', sessionOff === ['Swarm chat off', `Swarm chat on${SESSION_HIDES}`, `Swarm chat · main${SESSION_HIDES}`, 'No team lists on the board.', `Swarm chat · all${SESSION_HIDES}`].join(' | '), sessionOff)
 
 tally.section('§0a an unchanged switch keeps pending rows and the screen cursor')
 {
@@ -108,9 +113,12 @@ try {
   tally.section('§1 the session switch comes first; the controls never enable it')
   tally.check('the fresh session defaults on', (await command('/swarm status')).startsWith('Swarm on for new crewmates'))
   tally.check('/swarm off disables future enrollment', (await command('/swarm off')).startsWith('Swarm off for new crewmates'))
-  tally.check('after /swarm off, /swarmchat names the switch to flip', (await command('/swarmchat')) === 'Swarm is off for this session — /swarm on enables it.')
-  tally.check('and so does /swarmchat all', (await command('/swarmchat all')) === 'Swarm is off for this session — /swarm on enables it.')
-  for (const verb of ['on', 'off']) tally.check(`/swarmchat ${verb} never enables the session switch`, (await command(`/swarmchat ${verb}`)) === 'Swarm is off for this session — /swarm on enables it.')
+  tally.check('after /swarm off, /swarmchat still toggles the chat: off needs no more words', (await command('/swarmchat')) === 'Swarm chat off')
+  tally.check('/swarmchat off stays off', (await command('/swarmchat off')) === 'Swarm chat off')
+  for (const [verb, words] of [['on', 'Swarm chat on'], ['all', 'Swarm chat · all']] as const) {
+    const answer = await command(`/swarmchat ${verb}`)
+    tally.check(`/swarmchat ${verb} sets the chat and says /swarm on still hides it: it never flips the session switch`, answer === `${words}${SESSION_HIDES}`, answer)
+  }
   tally.check('the controls reuse the one board from session birth', findFiles(world.config, 'board.sqlite').length === 1)
   const swarmOn = await command('/swarm on')
   tally.check('/swarm on answers its usual words', swarmOn.startsWith('Swarm on for new crewmates'), swarmOn)
