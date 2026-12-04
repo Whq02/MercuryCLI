@@ -2,7 +2,7 @@
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -167,6 +167,18 @@ const transcriptLines = (sid: string): string[] => {
 }
 const rowsSince = (sid: string, n: number): string => transcriptLines(sid).slice(n).join('\n')
 const unescaped = (raw: string): string => raw.replace(/\\u2014/g, '—').replace(/\\n/g, '\n').replace(/\\"/g, '"')
+const pauseRecords = (): Array<{ path: string; resumesAtMs: unknown }> => {
+  const found: Array<{ path: string; resumesAtMs: unknown }> = []
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) walk(full)
+      else if (entry.name.endsWith('.pause.json')) found.push({ path: full.slice(home.length), resumesAtMs: (JSON.parse(readFileSync(full, 'utf8')) as { pause?: { resumesAtMs?: unknown } }).pause?.resumesAtMs })
+    }
+  }
+  walk(home)
+  return found
+}
 
 const fixture = spawn('node', [join(REPO, 'scripts', 'daemon', 'delegate-fixture-server.ts'), captureFile, '0', '0'], { stdio: ['ignore', 'pipe', 'pipe'] })
 reapTargets.push(fixture)
@@ -303,6 +315,23 @@ try {
   check('exactly one requested Anthropic delegate call is served on the chosen model', requestsA.length === 1 && requestsA[0]!.status === 200 && requestsA[0]!.model === DELEGATE_MODEL, JSON.stringify(requestsA))
   check('the runner still names account A when the provider serves the next dispatch', readFacts(sid)?.identity?.accountEmail === ACCOUNTS.a.email, JSON.stringify(readFacts(sid)?.identity))
   check('the provider refusal was observed first and its reset is still ahead when the next request is served', refusalA !== undefined && requestsA.length === 1 && requestsA[0]!.at > refusalA.at && requestsA[0]!.at < refusalA.at + RESET_IN_SECONDS * 1000 && rowsSince(sid, rows2).includes("This request would exceed your account's rate limit."), JSON.stringify({ refusalA, request: requestsA[0] }))
+
+  section("§2c /health reads the daemon's sign-ins: no one signed in, so a delegate paused on its usage window stays paused until its reset")
+  const pausesBefore = (await untilAsync(() => pauseRecords().length > 0, 30_000)) ? pauseRecords() : []
+  const before2c = hits().length
+  const rows2c = transcriptLines(sid).length
+  const { daemonSignInsCheck } = await import('../../src/platform/health/sections/crew/daemon.ts')
+  const health = await daemonSignInsCheck().run()
+  await sleep(5_000)
+  const startedEarly = sinceHits(before2c).filter(h => h.kind === 'anthropic')
+  const pausesAfter = pauseRecords()
+  check("health's daemon sign-in check asked the daemon and read its view", health.status === 'ok' || health.status === 'info' || health.status === 'fail', JSON.stringify(health))
+  check(
+    '…and the delegate paused on its usage window does not start again before its reset: no request, its pause record and reset kept, no word of a sign-in',
+    pausesBefore.length > 0 && startedEarly.length === 0 && pausesAfter.length === pausesBefore.length && pausesAfter.every(p => pausesBefore.some(b => b.path === p.path && b.resumesAtMs === p.resumesAtMs)) && !rowsSince(sid, rows2c).includes('signed in on another account'),
+    JSON.stringify({ pausesBefore, pausesAfter, startedEarly, said: unescaped(rowsSince(sid, rows2c)).match(/resumed by itself[^"\\]{0,100}/)?.[0] ?? '' }),
+    'daemonSignInsCheck in src/platform/health/sections/crew/daemon.ts must ask for a fresh view without announcing a credential change: the signIns verb in src/daemon/run/control.ts tells the runners credentials/changed only for a refresh that is not readOnly',
+  )
 
   section('§3 account B signs in on the screen: the poke rides the road every sign-in raises, the daemon tells the runner')
   const pokesBefore = pokeRequests.length

@@ -16,6 +16,7 @@ export type SessionMetaFields = {
   advisor?: boolean
   swarm?: boolean
   model?: string
+  modelSignOuts?: number
   worktreeSession?: PersistedWorktreeSession | null
   prNumber?: number
   prUrl?: string
@@ -70,6 +71,7 @@ export class SessionMeta {
     for (const key of ['agentName', 'agentColor', 'agentSetting', 'mode', 'model', 'prUrl', 'prRepository'] as const) {
       if (meta[key]) (current as Record<string, unknown>)[key] = meta[key]
     }
+    if (meta.model) current.modelSignOuts = meta.modelSignOuts
     for (const key of ['advisor', 'swarm', 'worktreeSession', 'prNumber', 'brief', 'briefAdd'] as const) {
       if (meta[key] !== undefined) (current as Record<string, unknown>)[key] = meta[key]
     }
@@ -109,9 +111,16 @@ export class SessionMeta {
     this.fields[key] = value
   }
 
-  saveCached(kind: 'advisor-switch' | 'swarm-switch' | 'model' | 'worktree-state', value: unknown): void {
+  saveModel(model: string, signOuts: number | undefined): void {
+    if (!model || (this.fields.model === model && this.fields.modelSignOuts === signOuts)) return
+    this.fields.model = model
+    this.fields.modelSignOuts = signOuts
+    const path = this.io.currentFile()
+    if (path) this.io.append(path, { type: 'model', model, ...(signOuts !== undefined ? { signOuts } : {}), sessionId: this.io.currentId() })
+  }
+
+  saveCached(kind: 'advisor-switch' | 'swarm-switch' | 'worktree-state', value: unknown): void {
     const field = scalarFields.find(([type]) => type === kind)!
-    if (kind === 'model' && (!value || this.fields.model === value)) return
     ;(this.fields as Record<string, unknown>)[field[2]] = value
     const path = this.io.currentFile()
     if (path) this.io.append(path, { type: kind, [field[1]]: value, sessionId: this.io.currentId() })
@@ -136,7 +145,7 @@ export class SessionMeta {
     for (const [type, key, field] of scalarFields) {
       const value = this.fields[field]
       const present = field === 'advisor' || field === 'swarm' || field === 'worktreeSession' ? value !== undefined : Boolean(value)
-      if (present) this.io.append(path, { type, [key]: value, sessionId })
+      if (present) this.io.append(path, { type, [key]: value, ...(type === 'model' && this.fields.modelSignOuts !== undefined ? { signOuts: this.fields.modelSignOuts } : {}), sessionId })
     }
     const { prNumber, prUrl, prRepository } = this.fields
     if (prNumber !== undefined && prUrl && prRepository) {

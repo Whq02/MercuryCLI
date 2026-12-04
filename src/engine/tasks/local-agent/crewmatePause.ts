@@ -5,6 +5,7 @@ export type CrewmatePauseV1 = {
   why: CrewmatePauseWhy
   words: string
   resumesAtMs?: number
+  retried?: true
 }
 
 export function pauseClockWords(atMs: number): string {
@@ -29,7 +30,8 @@ export const CREWMATE_WINDOW_RESUME_NOTE =
 export const CREW_ACCOUNT_RESUME_NOTE =
   'The operator signed in on another account and you were resumed by yourself after a usage limit paused you. Continue from where your transcript ends — the work before the pause stands; do not redo it.'
 
-export function pauseResumeWords(pause: Pick<CrewmatePauseV1, 'why' | 'resumesAtMs'>, nowMs: number): string {
+export function pauseResumeWords(pause: Pick<CrewmatePauseV1, 'why' | 'resumesAtMs' | 'retried'>, nowMs: number): string {
+  if (pause.retried === true) return 'retried once by itself and was refused again — a message resumes it'
   if (pause.resumesAtMs === undefined) return pause.why === 'provider overloaded' ? 'resumes by itself when the provider answers' : 'no reset stated — a message resumes it'
   const left = pause.resumesAtMs - nowMs
   return left <= 0 ? 'resuming now' : `retries by itself at ${pauseClockWords(pause.resumesAtMs)} (in ${pauseCountdownWords(left)})`
@@ -49,5 +51,5 @@ export function decodeCrewmatePause(raw: unknown): CrewmatePauseV1 | null {
   const p = raw as Record<string, unknown>
   if ((p.why !== 'usage limit' && p.why !== 'provider busy' && p.why !== 'provider overloaded') || typeof p.words !== 'string') return null
   const resumesAtMs = typeof p.resumesAtMs === 'number' && Number.isFinite(p.resumesAtMs) ? p.resumesAtMs : undefined
-  return { why: p.why, words: p.words, ...(resumesAtMs !== undefined ? { resumesAtMs } : {}) }
+  return { why: p.why, words: p.words, ...(resumesAtMs !== undefined ? { resumesAtMs } : {}), ...(p.retried === true ? { retried: true as const } : {}) }
 }

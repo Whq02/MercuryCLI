@@ -42,6 +42,7 @@ const NAV_WIDTH = 22
 const DETAIL_WIDTH_WIDE = 40
 const DETAIL_WIDTH_MID = 34
 const VIEWPORT_RESERVE = 11
+const FRAME_SPARE_ROWS = 4
 const COMPOSER_SLOT_RESERVE = 2
 const ROW_OVERSCAN = 12
 const SELECTED_ROW_OFFSET = -2
@@ -496,9 +497,11 @@ export function NavigablePanes<Row>({
       ? Math.max(0, viewportBudget - geo.listHeight - 3)
       : 0
   const paneLacks = idleRows >= 6 && selectedRow && sideInfoLack ? sideInfoLack(selectedRow, innerWidth - 4, idleRows - 2) : 0
-  const listGives = Math.min(paneLacks, Math.max(0, geo.listHeight - 1))
+  const frameSpare = regionChrome || composerSlot?.node ? 0 : FRAME_SPARE_ROWS - (headerLine ? 2 : 0)
+  const spareTaken = Math.min(paneLacks, frameSpare)
+  const listGives = Math.min(paneLacks - spareTaken, Math.max(0, geo.listHeight - 1))
   const listHeight = geo.listHeight - listGives
-  const idleSlack = idleRows + listGives
+  const idleSlack = idleRows + spareTaken + listGives
 
   const N = sectionRows.length
   const winSpan = listHeight + 2 * ROW_OVERSCAN

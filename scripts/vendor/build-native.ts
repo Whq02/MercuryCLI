@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { cpuFloorWords } from '../../src/platform/native/cpuFloor.ts'
 import {
@@ -213,6 +213,28 @@ function skip(spec: NativeFileSpec, why: string, remedy: string): Outcome {
   return { state: 'skipped' }
 }
 
+function keep(spec: NativeFileSpec, hindrance: Hindrance): void {
+  console.log(`build-native ${labelOf(spec)}: KEPT — ${hindrance.why}, so ${nativeFileName(spec, PLATFORM)} is not rebuilt and the one built earlier from these sources stays in the pack${hindrance.remedy}`)
+}
+
+function refreshPack(held: NativeManifest, built: Array<{ spec: NativeFileSpec; outcome: Built }>, cargo: string): void {
+  const tmp = `${OUT}.tmp-${process.pid}`
+  rmSync(tmp, { recursive: true, force: true })
+  cpSync(OUT, tmp, { recursive: true })
+  const rebuilt = new Map(built.map(({ spec, outcome }) => [nativeFileName(spec, PLATFORM), outcome.file]))
+  const files = held.files.map(entry => {
+    const fresh = rebuilt.get(entry.file)
+    if (fresh === undefined) return entry
+    copyFileSync(fresh, join(tmp, entry.file))
+    return { ...entry, sha256: sha256OfFile(join(tmp, entry.file)) }
+  })
+  const tree = nativePackTreeDigest(tmp)
+  writeFileSync(join(tmp, NATIVE_MANIFEST_FILE), JSON.stringify({ ...held, cargo, files, fileCount: tree.fileCount, treeDigest: tree.treeDigest }, null, 2) + '\n')
+  rmSync(OUT, { recursive: true, force: true })
+  renameSync(tmp, OUT)
+  console.log(`build-native: rebuilt ${[...rebuilt.keys()].join(', ')} in ${WHERE}; ${files.filter(entry => !rebuilt.has(entry.file)).map(entry => entry.file).join(', ')} kept as built earlier (treeDigest ${tree.treeDigest.slice(0, 12)}…)`)
+}
+
 function licenceRecords(pkg: Package, license: string, licenses: string): string[] {
   const files: string[] = []
   const crateDir = dirname(pkg.manifest_path)
@@ -333,10 +355,11 @@ async function buildAll(tools: Tools): Promise<void> {
   const invalid = packInvalidReason()
   const held = invalid === null ? readNativeManifest(OUT) : null
   const kept = held !== null && unlisted(held, buildable).length === 0 && !force
+  const carried = held === null ? [] : [...hindered.keys()].filter(spec => unlisted(held, [spec]).length === 0)
   const outcomes = new Map<NativeFileSpec, Outcome>()
   for (const [spec, hindrance] of hindered) {
-    if (kept && unlisted(held, [spec]).length === 0) continue
-    outcomes.set(spec, skip(spec, hindrance.why, hindrance.remedy))
+    if (!carried.includes(spec)) outcomes.set(spec, skip(spec, hindrance.why, hindrance.remedy))
+    else if (!kept) keep(spec, hindrance)
   }
   if (kept) {
     console.log(`build-native: pack already valid for ${PLATFORM} (${held.files.map(f => f.packs.join('+')).join(', ')}) — nothing to do (--force rebuilds)`)
@@ -346,11 +369,12 @@ async function buildAll(tools: Tools): Promise<void> {
   for (const spec of buildable) outcomes.set(spec, buildFile(spec, tools.cargo ?? '', spec.packs.includes('whisper') ? tools.cmake : null))
   const built = [...outcomes].flatMap(([spec, outcome]) => (outcome.state === 'built' ? [{ spec, outcome }] : []))
   if (built.length > 0) {
-    await installPack(NATIVE_FILES.flatMap(spec => built.filter(entry => entry.spec === spec)), tools.cargo ?? '')
+    if (held !== null && carried.length > 0) refreshPack(held, built, tools.cargo ?? '')
+    else await installPack(NATIVE_FILES.flatMap(spec => built.filter(entry => entry.spec === spec)), tools.cargo ?? '')
     const post = packInvalidReason()
     if (post !== null) fail(`post-install validation failed for ${PLATFORM}: ${post}`)
     for (const { spec, outcome } of built) console.log(`build-native ${labelOf(spec)}: DONE — ${nativeFileName(spec, PLATFORM)} ready for the build (${statSync(join(OUT, nativeFileName(spec, PLATFORM))).size} bytes; cargo ${outcome.seconds.toFixed(1)} s; bun run build.ts)`)
-  } else if (existsSync(OUT)) {
+  } else if (held === null && existsSync(OUT)) {
     rmSync(OUT, { recursive: true, force: true })
     console.log(`build-native: removed the stale pack at ${WHERE} (${invalid ?? 'no file could be built'}) — it cannot be rebuilt here`)
   }

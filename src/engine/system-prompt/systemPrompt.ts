@@ -1,6 +1,6 @@
 import type { ToolUseContext } from '../../tools/kit/tool.js'
 import { isBuiltInAgent, type AgentDefinition } from '../../crew/agents/agentDefinition.js'
-import { MERCURY_CONSTITUTION } from './mercuryContract.js'
+import { mainSeatLaw } from './promptTier.js'
 import { isWholeRecordedComposition } from './recordedComposition.js'
 import { asSystemPrompt, type SystemPrompt } from './systemPromptType.js'
 
@@ -35,9 +35,9 @@ export function buildEffectiveSystemPrompt({
     : undefined
 
   const base = agentPrompt
-    ? [MERCURY_CONSTITUTION, agentPrompt]
+    ? [mainSeatLaw(toolUseContext.options.engineModel), agentPrompt]
     : customSystemPrompt !== undefined
-      ? [MERCURY_CONSTITUTION, customSystemPrompt]
+      ? [mainSeatLaw(toolUseContext.options.engineModel), customSystemPrompt]
       : [...defaultSystemPrompt]
 
   if (appendSystemPrompt) {

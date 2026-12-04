@@ -18,6 +18,7 @@ import { reloadExtensions, noteReloaded } from '../../../integrations/extensions
 import { extensionsStateFrom } from '../../extensions/useExtensions.js'
 import type { SubMenu, SettingsItem } from './configItems.js'
 import { type ConfigUndo, restoreConfigLeaf } from './configUndo.js'
+import type { PendingWindow } from './usePendingWindow.js'
 
 export function useConfigExits({
   changesRef,
@@ -37,6 +38,7 @@ export function useConfigExits({
   setQuery,
   setSearchMode,
   filtered,
+  windowStep,
 }: {
   changesRef: React.RefObject<Map<string, string>>
   themeSetting: ThemeSetting
@@ -55,6 +57,7 @@ export function useConfigExits({
   setQuery: React.Dispatch<React.SetStateAction<string>>
   setSearchMode: (on: boolean) => void
   filtered: SettingsItem[]
+  windowStep: PendingWindow
 }) {
   const composeSummary = (): string | undefined => {
     const lines: string[] = [...changesRef.current.values()]
@@ -67,6 +70,7 @@ export function useConfigExits({
   const saveAndClose = (): void => {
     if (mediaSaving.current) return
     mediaSaving.current = true
+    windowStep.apply()
     void media.save().then(async reconnect => {
       if (reconnect) {
         const pending = reloadExtensions({ onServersChanged: () => setAppState(prev => ({ ...prev, mcp: { ...prev.mcp, extensionReconnectKey: prev.mcp.extensionReconnectKey + 1 } })) })
@@ -80,11 +84,13 @@ export function useConfigExits({
 
   const signInFromDoor = (): void => {
     setSubMenu(null)
+    windowStep.apply()
     requestCommandDispatch('/logins')
     onClose([composeSummary(), 'Sign in first — /logins opens; the door lists that family once a credential connects'].filter(Boolean).join('\n'))
   }
 
   const revert = (): boolean => {
+    windowStep.drop()
     media.revert()
     while (undoRef.current.length > 0) {
       const undo = undoRef.current.at(-1)!
@@ -125,7 +131,7 @@ export function useConfigExits({
   const escape = (): void => {
     if (mediaSaving.current) return
     if (escapeFromOutsidePress()) {
-      if ((dirtyRef.current || media.dirty) && !revert()) return
+      if ((dirtyRef.current || media.dirty || windowStep.held !== null) && !revert()) return
       onClose(undefined)
       return
     }
@@ -134,7 +140,7 @@ export function useConfigExits({
       return
     }
     if (searchMode) setSearchMode(false)
-    if ((dirtyRef.current || media.dirty)) {
+    if (dirtyRef.current || media.dirty || windowStep.held !== null) {
       revert()
       return
     }

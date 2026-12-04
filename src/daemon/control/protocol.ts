@@ -263,6 +263,7 @@ export type DaemonRequest =
       proto?: number
       auth?: string
       refresh?: true
+      readOnly?: true
     }
   | {
       op: typeof SESSION_VERBS.extensionsChanged.daemon.op

@@ -668,6 +668,7 @@ export type SessionFactsResult = {
         verification?: {
           state: 'failed' | 'verified' | 'unverified' | 'diagnostics_clean' | 'timed_out'
           command?: string
+          started?: true
           exitCode?: null | number
           durationMs?: number
           diagnostics?: number
@@ -703,6 +704,7 @@ export type SessionFactsResult = {
         verification?: {
           state: 'failed' | 'verified' | 'unverified' | 'diagnostics_clean' | 'timed_out'
           command?: string
+          started?: true
           exitCode?: null | number
           durationMs?: number
           diagnostics?: number

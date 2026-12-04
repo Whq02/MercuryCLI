@@ -46,6 +46,10 @@ const ONE_CALL: { [P in NativePack]: (addon: NonNullable<Extract<ReturnType<type
 
 console.log('§1 one loader opens the native library, and each pack answers one call')
 const manifest = builtNativeManifest()
+if (manifest === null && spawnSync('cargo', ['--version'], { encoding: 'utf8' }).status !== 0) {
+  console.log(`  [SKIP] no native pack stands at ${builtNativePackDir()} and this host has no cargo to build one: the loader is proved on built files, so this host proves nothing here; install a Rust toolchain (https://rustup.rs), then ${NATIVE_BUILD_COMMAND}`)
+  process.exit(0)
+}
 check(`a native pack stands at vendor/native/${PLATFORM}`, manifest !== null, `${builtNativePackDir()} holds no readable manifest`, BUILD_FIX)
 if (manifest === null) finish()
 const listed = (pack: NativePack): boolean => manifest.files.some(file => file.packs.includes(pack))

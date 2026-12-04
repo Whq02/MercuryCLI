@@ -60,6 +60,7 @@ export type FoldRecord = {
   holder?: LeaseHolder
   batch?: { links: Array<{ seq: number; laneId: string; laneTip: string; commit: string; stage: FoldStage; baseSha: string; stood?: OlderCopies }>; landing: number }
   recoveries?: number
+  laneGone?: true
   pending?: FoldVerdict
 }
 

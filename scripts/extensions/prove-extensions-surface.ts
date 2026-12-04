@@ -707,34 +707,236 @@ drives.push({
 
 const PARAPHRASE_ABOUT = bundledMetadata.paraphrase!.manifest.description
 
-function paneUnderList(lines: string[]): string {
+function paneBox(lines: string[]): { top: number; rows: string[] } {
   const top = lines.findIndex(line => line.indexOf('╭') > 0)
-  if (top < 0) return ''
+  if (top < 0) return { top: -1, rows: [] }
   const left = lines[top]!.indexOf('╭')
   const right = lines[top]!.indexOf('╮', left)
-  const inside: string[] = []
+  const rows: string[] = []
   for (const line of lines.slice(top + 1)) {
     if (line[left] === '╰') break
-    inside.push(line.slice(left + 1, right))
+    rows.push(line.slice(left + 1, right))
   }
-  return inside.join(' ').replace(/\s+/g, ' ')
+  return { top, rows }
 }
 
+function paneUnderList(lines: string[]): string {
+  return paneBox(lines).rows.join(' ').replace(/\s+/g, ' ')
+}
+
+function aboutHangs(rows: string[]): boolean {
+  const at = rows.findIndex(row => /^\s*about\s/.test(row))
+  if (at < 0) return false
+  const column = rows[at]!.indexOf(PARAPHRASE_ABOUT.split(' ')[0]!)
+  const later = rows.slice(at + 1).filter(row => row.trim() !== '' && PARAPHRASE_ABOUT.includes(row.trim()))
+  return column > 0 && later.length > 0 && later.every(row => row.search(/\S/) === column)
+}
+
+for (const [cols, rows] of [
+  [80, 30],
+  [100, 30],
+  [120, 40],
+] as const) {
+  const id = `paraphrase-pane-${cols}x${rows}`
+  drives.push({
+    id,
+    cols,
+    rows,
+    freshHome: true,
+    sends: [...openBoard, g(FRESH_INSTALLED, DOWN.repeat(BUNDLED_NAMES.length - 1))],
+    ready: '▸ ○ off       paraphrase',
+    assert: (_text, lines) => {
+      const box = paneBox(lines)
+      const pane = paneUnderList(lines).trim()
+      const fix = 'ExtensionSidePane in src/screen/extensions/board/SidePanes.tsx prints the description whole under its key, and NavigablePanes in src/screen/widgets/NavigablePanes.tsx gives the pane under the list the frame\'s spare rows before any row of the list (sideInfoLack)'
+      check(`${id}: the side pane holds paraphrase's manifest description word for word`, pane.includes(PARAPHRASE_ABOUT), pane, fix)
+      check(`${id}: and every line from its title to its switch line`, pane.startsWith('paraphrase 1.0.0 ') && pane.endsWith(' switch off'), pane, fix)
+      check(`${id}: the description's later lines start under its first line's text`, aboutHangs(box.rows), box.rows.join(' | '), fix)
+      if (cols < 120) {
+        const listPart = lines.slice(0, box.top)
+        check(`${id}: the list above the pane keeps every row in view`, BUNDLED_NAMES.every(name => listPart.some(line => line.includes(name))) && !listPart.some(line => line.includes('↑')), listPart.join(' | '), fix)
+      }
+    },
+  })
+}
+
+const FILMCRAFT_ABOUT = bundledMetadata.filmcraft!.manifest.description
+const flatGrid = (text: string): string => text.replace(/[│╭╮╰╯─]/g, ' ').replace(/\s+/g, ' ')
+const NOTE_FIX = "toggleRow in src/screen/extensions/board/actions.ts sets the board's note to the extension's description when the switch turns on, and src/screen/extensions/board/slot.tsx wraps the note's rows"
+
 drives.push({
-  id: 'paraphrase-pane-80x30',
+  id: 'paraphrase-switched-on-80x24',
+  cols: 80,
+  rows: 24,
+  freshHome: true,
+  sends: [...openBoard, g(FRESH_INSTALLED, DOWN.repeat(BUNDLED_NAMES.length - 1)), g('▸ ○ off       paraphrase', ' ')],
+  ready: '◐ reload',
+  assert: text => {
+    const id = 'paraphrase-switched-on-80x24'
+    check(`${id}: switched on from its row where no pane shows, the board holds paraphrase's manifest description word for word`, flatGrid(text).includes(PARAPHRASE_ABOUT), flatGrid(text), NOTE_FIX)
+  },
+})
+
+drives.push({
+  id: 'paraphrase-switched-on-80x30',
   cols: 80,
   rows: 30,
   freshHome: true,
-  sends: [...openBoard, g(FRESH_INSTALLED, DOWN.repeat(BUNDLED_NAMES.length - 1))],
-  ready: '▸ ○ off       paraphrase',
-  assert: (_text, lines) => {
-    const id = 'paraphrase-pane-80x30'
+  sends: [...openBoard, g(FRESH_INSTALLED, DOWN.repeat(BUNDLED_NAMES.length - 1)), g('▸ ○ off       paraphrase', ' ')],
+  ready: '◐ reload',
+  assert: (text, lines) => {
+    const id = 'paraphrase-switched-on-80x30'
     const pane = paneUnderList(lines).trim()
-    const fix = 'ExtensionSidePane in src/screen/extensions/board/SidePanes.tsx prints the description whole, and NavigablePanes in src/screen/widgets/NavigablePanes.tsx gives the pane under the list the rows its description lacks (sideInfoLack)'
-    check(`${id}: the pane under the list holds paraphrase's manifest description word for word`, pane.includes(PARAPHRASE_ABOUT), pane, fix)
-    check(`${id}: and every line from its title to its switch line`, pane.startsWith('paraphrase 1.0.0 ') && pane.endsWith(' switch off'), pane, fix)
+    check(`${id}: switched on, the pane under the list still holds every line from its title to its switch line`, pane.startsWith('paraphrase 1.0.0 ') && /\sswitch\s/.test(` ${pane} `) && pane.includes(PARAPHRASE_ABOUT), pane, NOTE_FIX)
+    check(`${id}: and the board's note holds the description too`, flatGrid(text).split(PARAPHRASE_ABOUT).length > 2, flatGrid(text), NOTE_FIX)
   },
 })
+
+drives.push({
+  id: 'filmcraft-switched-off-80x24',
+  cols: 80,
+  rows: 24,
+  freshHome: true,
+  sends: [...openBoard, g(FRESH_INSTALLED, ' ')],
+  ready: '◐ reload',
+  assert: text => {
+    const id = 'filmcraft-switched-off-80x24'
+    check(`${id}: a switch turned off sets no description on the board`, !flatGrid(text).includes(FILMCRAFT_ABOUT), flatGrid(text), NOTE_FIX)
+  },
+})
+
+const NOTE_ROOM_FIX = 'the note in src/screen/extensions/board/slot.tsx takes from the list only the rows beyond the two the frame always keeps spare; NavigablePanes reserves composerSlot.rows'
+const frameWhole = (lines: string[]): boolean => (lines[1] ?? '').startsWith('╭') && (lines.filter(line => line.trim() !== '').at(-1) ?? '').startsWith('╰')
+
+drives.push({
+  id: 'nothing-to-reload-80x24',
+  cols: 80,
+  rows: 24,
+  freshHome: true,
+  sends: [...openBoard, g(FRESH_INSTALLED, 'r')],
+  ready: 'nothing to reload',
+  assert: (text, lines) => {
+    const id = 'nothing-to-reload-80x24'
+    check(`${id}: the error note is whole`, flatGrid(text).includes('nothing to reload — the records match the running session'), flatGrid(text), NOTE_ROOM_FIX)
+    check(`${id}: the list keeps every row it showed`, BUNDLED_NAMES.every(name => text.includes(name)), BUNDLED_NAMES.filter(name => !text.includes(name)).join(', '), NOTE_ROOM_FIX)
+    check(`${id}: and the frame stays whole on the screen`, frameWhole(lines), `${lines[1] ?? ''} | ${lines.at(-1) ?? ''}`, NOTE_ROOM_FIX)
+  },
+})
+
+drives.push({
+  id: 'paraphrase-switched-on-long-list-80x24',
+  cols: 80,
+  rows: 24,
+  sends: [...openBoard, g(INSTALLED, DOWN.repeat(9)), g('▸ ○ off       paraphrase', ' ')],
+  ready: '◐ reload',
+  assert: (text, lines) => {
+    const id = 'paraphrase-switched-on-long-list-80x24'
+    check(`${id}: over a list longer than the board, the note holds the description whole`, flatGrid(text).includes(PARAPHRASE_ABOUT), flatGrid(text), NOTE_ROOM_FIX)
+    check(`${id}: and the footer and the whole frame stay on the screen`, frameWhole(lines) && text.includes('esc close'), `${lines[1] ?? ''} | ${lines.slice(-3).join(' | ')}`, NOTE_ROOM_FIX)
+    check(`${id}: and the selected row stays in view`, lines.some(line => /▸ ◐ reload\s+paraphrase/.test(line)), '', NOTE_ROOM_FIX)
+  },
+})
+
+const SOURCE_NOTE_FIX = 'ExtensionsBoard.tsx tells slotParts in src/screen/extensions/board/slot.tsx that the source view keeps one row spare, where an entry opened under a full list leaves one, so the note reserves every row beyond it'
+const NOTE_CUT_FIX = "slotParts in src/screen/extensions/board/slot.tsx ends the third row of a note longer than three rows with '…'"
+const NOTE_WIDTH_FIX = 'slotParts in src/screen/extensions/board/slot.tsx measures a note row with stringWidth (src/screen/renderer/stringWidth.ts), not its length'
+const CARD_NOTE_FIX = "the card's onToggle in src/screen/extensions/ExtensionsBoard.tsx calls toggleRow (src/screen/extensions/board/actions.ts) without the description note, since the card shows the description itself"
+const declinedChord = (home: string): void =>
+  writeFileSync(join(home, 'keybindings.json'), JSON.stringify({ bindings: [{ context: 'Extensions', bindings: { 'ctrl+x t': 'extensions:toggle' } }] }))
+const openBoardWith = (args: string): Send[] => [
+  { atTick: 140, awaitRaw: `${ESC}[?2004h`, minTick: 30, data: `/extensions ${args}` },
+  { afterPrevTicks: 6, data: '\r' },
+]
+const noteRowsOf = (lines: string[]): string[] => lines.map(line => line.replace(/│/g, ' ').trim())
+
+for (const [cols, rows] of [
+  [80, 24],
+  [100, 30],
+  [120, 40],
+] as const) {
+  const id = `source-note-opened-entry-${cols}x${rows}`
+  drives.push({
+    id,
+    cols,
+    rows,
+    prepare: declinedChord,
+    sends: [...openBoardWith('crew-tools'), g('spare-tool', '\r')],
+    ready: '←/esc back',
+    assert: (text, lines) => {
+      check(`${id}: the declined key's note stays on the source view`, flatGrid(text).includes("extensions:toggle is bound to 'ctrl+x t'"), flatGrid(text), SOURCE_NOTE_FIX)
+      check(`${id}: with an entry opened under the note, the whole frame and its footer stay on the screen`, frameWhole(lines) && text.includes('←/esc back'), `${lines[1] ?? ''} | ${lines.slice(-3).join(' | ')}`, SOURCE_NOTE_FIX)
+      if (cols === 80) check(`${id}: the note cut at three rows ends with '…'`, noteRowsOf(lines).some(row => row.startsWith('rebind it in keybindings.json under') && row.endsWith('…')), noteRowsOf(lines).filter(row => row !== '').join(' | '), NOTE_CUT_FIX)
+    },
+  })
+}
+
+drives.push({
+  id: 'paraphrase-switched-on-64x24',
+  cols: 64,
+  rows: 24,
+  freshHome: true,
+  sends: [...openBoard, g(FRESH_INSTALLED, DOWN.repeat(BUNDLED_NAMES.length - 1)), g('▸ ○ off       paraphrase', ' ')],
+  ready: '◐ reload',
+  assert: (_text, lines) => {
+    const id = 'paraphrase-switched-on-64x24'
+    const noteRows = noteRowsOf(lines)
+    check(`${id}: a description longer than the note's three rows ends its third row with '…'`, noteRows.some(row => row.endsWith('…') && PARAPHRASE_ABOUT.includes(row.slice(0, -1))), noteRows.filter(row => row !== '').join(' | '), NOTE_CUT_FIX)
+    check(`${id}: and the whole frame stays on the screen`, frameWhole(lines), `${lines[1] ?? ''} | ${lines.slice(-3).join(' | ')}`, NOTE_CUT_FIX)
+  },
+})
+
+const WIDE_NAME = '拡張機能'.repeat(8)
+
+for (const [cols, rows] of [
+  [80, 24],
+  [100, 30],
+  [120, 40],
+] as const) {
+  const id = `wide-name-note-${cols}x${rows}`
+  drives.push({
+    id,
+    cols,
+    rows,
+    freshHome: true,
+    sends: openBoardWith(WIDE_NAME),
+    ready: 'no extension or source named',
+    assert: (text, lines) => {
+      check(`${id}: a note in wide characters keeps every character, wrapped by its width`, flatGrid(text).replace(/ /g, '').includes(WIDE_NAME), flatGrid(text), NOTE_WIDTH_FIX)
+      check(`${id}: and the whole frame stays on the screen`, frameWhole(lines), `${lines[1] ?? ''} | ${lines.slice(-3).join(' | ')}`, NOTE_WIDTH_FIX)
+    },
+  })
+}
+
+for (const [cols, rows] of [
+  [80, 24],
+  [100, 30],
+] as const) {
+  const id = `paraphrase-on-from-its-card-${cols}x${rows}`
+  drives.push({
+    id,
+    cols,
+    rows,
+    freshHome: true,
+    sends: [
+      ...openBoard,
+      g(FRESH_INSTALLED, DOWN.repeat(BUNDLED_NAMES.length - 1)),
+      g('▸ ○ off       paraphrase', '\r'),
+      g('bundled with Mercury', ' '),
+      g('space off', ESC),
+    ],
+    ready: '▸ ◐ reload    paraphrase',
+    assert: (text, lines) => {
+      const copies = flatGrid(text).split(PARAPHRASE_ABOUT).length - 1
+      const inPane = paneUnderList(lines).includes(PARAPHRASE_ABOUT)
+      check(
+        `${id}: switched on from its card and back on the board, the board holds the description only where its pane shows it`,
+        cols < 100 ? copies === 0 : copies === 1 && inPane,
+        `${copies} cop${copies === 1 ? 'y' : 'ies'}, pane ${inPane ? 'holds it' : 'does not'}: ${flatGrid(text)}`,
+        CARD_NOTE_FIX,
+      )
+    },
+  })
+}
 
 console.log('============================================================')
 console.log(' the /extensions surface — render-verified (prover 8)')

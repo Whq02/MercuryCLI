@@ -1,4 +1,4 @@
-import { MERCURY_CONSTITUTION } from '../../system-prompt/mercuryContract.js'
+import { mainSeatLaw } from '../../system-prompt/promptTier.js'
 import { loadMemoryPrompt } from '../../../sessions/mneme/mnemeFrontPage.js'
 import { hasMnemeHomeOverride } from '../../../sessions/mneme/paths.js'
 import type { ContentBlockParam } from '../../message-shapes/wire.js'
@@ -18,7 +18,7 @@ export function systemPromptComposer(config: ConversationConfig, resolvedModel: 
     })
     let memoryMechanicsPrompt: string | null = null
     if (config.customSystemPrompt !== undefined && hasMnemeHomeOverride()) memoryMechanicsPrompt = await loadMemoryPrompt()
-    const sections: string[] = config.customSystemPrompt !== undefined ? [MERCURY_CONSTITUTION, config.customSystemPrompt] : [...parts.defaultSystemPrompt]
+    const sections: string[] = config.customSystemPrompt !== undefined ? [mainSeatLaw(resolvedModel), config.customSystemPrompt] : [...parts.defaultSystemPrompt]
     if (memoryMechanicsPrompt) sections.push(memoryMechanicsPrompt)
     if (config.appendSystemPrompt) sections.push(config.appendSystemPrompt)
     return { systemPrompt: asSystemPrompt(sections), userContext: parts.userContext, systemContext: parts.systemContext }

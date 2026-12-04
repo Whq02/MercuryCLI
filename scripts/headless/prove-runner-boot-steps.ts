@@ -442,9 +442,11 @@ section('§5 the rows the boot sources: the fold, the mission, the samples, and 
     `${String(wire.live.bootModel)} · ${String(wire.live.bootModelRefusal)}`,
   )
   const other = await restored('some-retired-model', refusing, { wire: false, options: { resume: 'the-session' } })
+  const fallback = getEngineModel()
+  const { isChooseAModel } = await import('../../src/models/facts/chooseAModel.ts')
   check(
-    'the retention site skips a recorded model of another kind that the resolver refuses and enqueues the notice naming the fallback',
-    other.result !== BOOT_ENDS && other.result !== UNSETTLED && other.rows.length === 1 && other.rows[0]!.type === 'notice' && other.rows[0]!.level === 'warning' && other.rows[0]!.text === `The resumed session's model 'some-retired-model' is not usable (no endpoint is configured) — this run uses ${getEngineModel()} instead.` && other.live.bootModel === undefined && other.override === undefined && said('gracefulShutdownSync').length === 0,
+    'the retention site skips a recorded model of another kind that the resolver refuses and enqueues the notice naming the fallback, or saying that no default model is set when the run has none',
+    other.result !== BOOT_ENDS && other.result !== UNSETTLED && other.rows.length === 1 && other.rows[0]!.type === 'notice' && other.rows[0]!.level === 'warning' && other.rows[0]!.text === (isChooseAModel(fallback) ? "The resumed session's model 'some-retired-model' is not usable (no endpoint is configured), and no default model is set; name one with --model." : `The resumed session's model 'some-retired-model' is not usable (no endpoint is configured) — this run uses ${fallback} instead.`) && other.live.bootModel === undefined && other.override === undefined && said('gracefulShutdownSync').length === 0,
     j(other.rows),
   )
   const taken = await restored('the-recorded-model', async () => 'the-resolved-model', { wire: false, options: { resume: 'the-session' } })
@@ -483,8 +485,8 @@ section('§6 the seat: the clear model, the catalogue, the warm, the freshness s
     j({ settle, recorded: recorded.length }),
   )
   check(
-    'the seat is set from the boot: the model the run boots on is saved and active, the commands, the agents and the thinking setting the run was given are the live ones, both ask hooks are set, and the memory of received ids is bounded and the map of interrupts is empty',
-    j(saved) === j([['the-boot-model']]) && born.live.activeModel === 'the-boot-model' && born.live.activeCommands === (born.commands as never) && born.live.activeAgents === (born.agents as never) && born.live.thinkingConfig === (born.thinkingConfig as never) && j(born.hooks) === j(['sent', 'resolved']) && born.made.interruptOutcomes instanceof Map && born.made.receivedUuids?.has('never-seen') === false && (born.made.receivedUuids?.add('seen-once'), born.made.receivedUuids?.has('seen-once')) === true,
+    'the seat is set from the boot: the model the run boots on is saved with no sign-out count, since no shared variable can hold its key, and active, the commands, the agents and the thinking setting the run was given are the live ones, both ask hooks are set, and the memory of received ids is bounded and the map of interrupts is empty',
+    saved.length === 1 && saved[0]![0] === 'the-boot-model' && saved[0]![1] === undefined && born.live.activeModel === 'the-boot-model' && born.live.activeCommands === (born.commands as never) && born.live.activeAgents === (born.agents as never) && born.live.thinkingConfig === (born.thinkingConfig as never) && j(born.hooks) === j(['sent', 'resolved']) && born.made.interruptOutcomes instanceof Map && born.made.receivedUuids?.has('never-seen') === false && (born.made.receivedUuids?.add('seen-once'), born.made.receivedUuids?.has('seen-once')) === true,
     j({ saved, hooks: born.hooks }),
   )
   const unclaimed = await seated({ worker: true, awaiting: true, row: null })
