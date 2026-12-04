@@ -139,7 +139,7 @@ node dist/mercury.mjs health --json
 
 `setup` 会获取内置的能力组件包：pyright、debugpy、js-debug、额外的语法（grammar）、当前平台的 Node 运行时，以及 brush。如果某个下载失败，该组件包会被跳过，构建和受影响的工具会报告缺少的组件。只运行 `bun install` 得到的构建不包含这些组件包。
 
-要构建语音支持，请在安装了 Rust 的环境中运行 `setup`，这会构建 `native/voice`。若还要构建 `native/whisper`，请再安装 cmake。安装了 Rust 后，`setup` 还会构建桌面驱动原生插件（`native/desktop`），供 `Computer` 工具运行使用。同样在安装了 Rust 的情况下，`setup` 还会构建本地嵌入原生插件（`native/embed`，`bun run scripts/vendor/build-embed.ts`），并获取 118 MB 的 BGE 模型（`bun run scripts/vendor/fetch-embed-models.ts --default`）；没有 cargo 时该组件包会被跳过，setup 会说明这一点，Mneme 的记忆检索则仅做词语匹配。每个发布压缩包都带有为其平台构建的嵌入组件包。在 Linux 和 Windows 上，数学运算由向量化内核完成，因此按语义执行一次 Recall 约需十分之一秒（在使用 Accelerate 的 macOS 上为几百分之一秒）。如果原生构建缺少所需的工具，setup 会跳过它，健康检查会报告缺失的原生插件。由于上游没有提供 Windows 二进制文件，Windows 的 shell 引擎也会在你的机器上编译。
+要构建语音支持，请在安装了 Rust 的环境中运行 `setup`，这会构建 `native/voice`。若还要构建 `native/whisper`，请再安装 cmake。安装了 Rust 后，`setup` 还会构建桌面驱动原生插件（`native/desktop`），供 `Computer` 工具运行使用。同样在安装了 Rust 的情况下，`setup` 还会构建本地嵌入原生插件（`native/embed`，`bun run scripts/vendor/build-native.ts --pack embed`），并获取 118 MB 的 BGE 模型（`bun run scripts/vendor/fetch-embed-models.ts --default`）；没有 cargo 时该组件包会被跳过，setup 会说明这一点，Mneme 的记忆检索则仅做词语匹配。每个发布压缩包都带有为其平台构建的嵌入组件包。在 Linux 和 Windows 上，数学运算由向量化内核完成，因此按语义执行一次 Recall 约需十分之一秒（在使用 Accelerate 的 macOS 上为几百分之一秒）。如果原生构建缺少所需的工具，setup 会跳过它，健康检查会报告缺失的原生插件。由于上游没有提供 Windows 二进制文件，Windows 的 shell 引擎也会在你的机器上编译。
 
 关于 `brush` shell 引擎，请参见[Windows 中的 shell](../INSTALL.md#windows-shells)以及 [docs/TERMINAL-RUNTIME.md](../TERMINAL-RUNTIME.md)。
 

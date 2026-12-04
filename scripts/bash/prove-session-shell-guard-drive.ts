@@ -7,6 +7,7 @@ import { afterBootFace } from '../lib/bootFace.ts'
 import { vshotBudgetMs } from '../lib/captureDriver.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -15,7 +16,7 @@ const argument = (name: string): string | undefined => {
   return at < 0 ? undefined : process.argv[at + 1]
 }
 const dist = resolve(argument('--dist') ?? join(ROOT, 'dist', 'mercury.mjs'))
-const vendoredNode = join(dirname(dist), 'vendor', 'node', 'bin', 'node')
+const vendoredNode = vendoredNodeIn(dirname(dist))
 const nodeBin = existsSync(vendoredNode) ? vendoredNode : Bun.which('node')
 if (!existsSync(dist) || !nodeBin) {
   console.error(`x built bundle absent: ${dist}`)

@@ -584,7 +584,8 @@ Computer use runs through Mercury's own desktop driver: a native module over
 the platform's screen and input layers (CoreGraphics on macOS, GDI and
 SendInput on Windows, X11 with the XTEST extension on Linux), built from the
 repository's `native/desktop` sources with cargo by
-`bun run scripts/vendor/build-desktop.ts`, which `bun run setup` runs.
+`bun run scripts/vendor/build-native.ts`, which `bun run setup` runs
+(`--pack desktop` builds this pack alone).
 It is built from source: a machine without a Rust toolchain builds
 and runs Mercury without it, the build says so, and the Computer tool stays
 out of the catalog until the pack is built (the health check's row names the
@@ -614,7 +615,9 @@ with the retention limit described above.
 - **Linux**: an X11 session with `DISPLAY` set. The XTEST and RandR
   extensions every X server carries are all the driver needs. A Wayland
   session is refused by name: the driver could see only part of such a
-  desktop and refuses instead of returning partial captures.
+  desktop and refuses instead of returning partial captures. Mercury keeps one
+  connection to the X server while it runs, so a server with no window manager
+  is driven as a desktop is.
 
 Keyboard shortcuts on a non-US layout land on the US key positions on
 macOS in this release; typed text is always layout-correct.

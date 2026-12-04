@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { repoSlugFromUrl, selectBridgePrevious } from '../../src/platform/update-channel/channelCore.js'
 import { RELEASE_TARGETS, archiveNameFor, isReleaseTarget, releaseTargetFor } from '../../src/platform/update-channel/releaseTarget.js'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const IS_WIN = process.platform === 'win32'
@@ -190,7 +191,7 @@ try {
   }
 
   const ghLog = join(scratch, 'gh.log')
-  const prevRuntime = join(versionsDir, prevVersion, ...(IS_WIN ? ['vendor', 'node', 'node.exe'] : ['vendor', 'node', 'bin', 'node']))
+  const prevRuntime = vendoredNodeIn(join(versionsDir, prevVersion))
   const prevNode = existsSync(prevRuntime) ? prevRuntime : 'node'
   console.log(`  · previous reader's runtime: ${prevNode === 'node' ? 'the PATH node (no vendored runtime in the previous archive)' : prevRuntime}`)
   const runOld = (args: string[]) =>

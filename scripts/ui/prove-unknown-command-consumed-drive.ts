@@ -10,6 +10,7 @@ import { resolveExecutionProfile } from '../lib/executionProfile.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { readAllTranscriptEntries } from '../../src/sessions/transcripts/materialize.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -19,7 +20,7 @@ const argAfter = (flag: string): string | undefined => {
 const DIST = argAfter('--dist') ?? join(ROOT, 'dist', 'mercury.mjs')
 const KEEP = process.argv.includes('--keep')
 const LEGS = new Set((argAfter('--legs') ?? 'pasted,typed').split(','))
-const VENDORED_NODE = join(dirname(DIST), 'vendor', 'node', 'bin', 'node')
+const VENDORED_NODE = vendoredNodeIn(dirname(DIST))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : (Bun.which('node') ?? 'node')
 
 let failures = 0

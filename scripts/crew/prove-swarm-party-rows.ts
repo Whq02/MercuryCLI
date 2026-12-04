@@ -12,6 +12,7 @@ import { distBuildTree } from '../lib/refDist.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { resolveMercuryTokens } from '../../src/screen/theme/mercuryTokens.ts'
 import { TERRA } from '../../src/screen/theme/mercuryPalette.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -72,7 +73,7 @@ if (resolved.kind !== 'posix-pty') {
 }
 const driver: AvailableCaptureDriver = resolved
 const nodeBeside = (dist: string): string => {
-  const vendored = join(dirname(dist), 'vendor', 'node', 'bin', 'node')
+  const vendored = vendoredNodeIn(dirname(dist))
   return existsSync(vendored) ? vendored : 'node'
 }
 const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'swarm-party-rows-')))

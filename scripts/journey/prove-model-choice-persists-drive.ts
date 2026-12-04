@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = path.resolve(import.meta.dir, '../..')
 const argAfter = (flag: string): string | undefined => {
@@ -14,7 +15,7 @@ const argAfter = (flag: string): string | undefined => {
   return at >= 0 ? process.argv[at + 1] : undefined
 }
 const DIST = argAfter('--dist') ?? path.join(REPO, 'dist/mercury.mjs')
-const VENDORED_NODE = path.join(path.dirname(DIST), 'vendor', 'node', 'bin', 'node')
+const VENDORED_NODE = vendoredNodeIn(path.dirname(DIST))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : 'node'
 const VSHOT = path.join(REPO, 'scripts/ui/vshot.py')
 const BUN = process.env.BUN ?? path.join(process.env.HOME ?? '', '.bun/bin/bun')

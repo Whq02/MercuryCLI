@@ -7,6 +7,7 @@ import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { MODEL_PICKER_TITLE } from '../../src/models/facts/modelPickerGroups.ts'
 import { keyHintLabel } from '../../src/screen/widgets/keyHintLabel.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const root = join(import.meta.dir, '..', '..')
 const arg = (flag: string): string | undefined => {
@@ -21,7 +22,7 @@ if (driver.kind !== 'posix-pty' || !existsSync(dist)) {
   rmSync(scratch, { recursive: true, force: true })
   throw new Error(driver.kind !== 'posix-pty' ? 'this drive needs a POSIX terminal' : 'build the product before this drive')
 }
-const vendoredNode = join(dist, '../vendor/node/bin/node')
+const vendoredNode = vendoredNodeIn(join(dist, '..'))
 const node = existsSync(vendoredNode) ? vendoredNode : 'node'
 type Cell = { c: string; fg: string; bg: string; bold: boolean; rev: boolean }
 type Grid = Cell[][]

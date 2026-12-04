@@ -6,6 +6,7 @@ import { delimiter, join, resolve } from 'node:path'
 import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 process.chdir(ROOT)
@@ -38,7 +39,7 @@ if (driver.kind !== 'posix-pty') {
 } else if (!existsSync(DIST)) {
   console.log(`  [SKIP] ${DIST} missing — the pty leg needs a build`)
 } else {
-  const vendoredNode = join(ROOT, 'dist', 'vendor', 'node', 'bin', 'node')
+  const vendoredNode = vendoredNodeIn(join(ROOT, 'dist'))
   const nodeBin = existsSync(vendoredNode) ? vendoredNode : (Bun.which('node') ?? 'node')
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'optp-saved-default-')))
   const shimDir = join(scratch, 'bin')

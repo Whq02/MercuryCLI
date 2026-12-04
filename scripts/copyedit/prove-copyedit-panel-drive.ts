@@ -8,12 +8,13 @@ import { fileURLToPath } from 'node:url'
 import { posixPtyDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const driver = posixPtyDriverOrSkip('copyedit-panel-drive')
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const at = process.argv.indexOf('--dist')
 const dist = resolve(at >= 0 ? process.argv[at + 1]! : join(ROOT, 'dist', 'mercury.mjs'))
-const vendoredNode = join(dirname(dist), 'vendor', 'node', 'bin', 'node')
+const vendoredNode = vendoredNodeIn(dirname(dist))
 const nodeBin = existsSync(vendoredNode) ? vendoredNode : Bun.which('node')
 if (!existsSync(dist) || !nodeBin) {
   console.error(`x built bundle absent: ${dist}; run bun run build.ts first`)
