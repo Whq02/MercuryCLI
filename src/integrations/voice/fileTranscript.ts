@@ -8,7 +8,7 @@ import { ensureToolResultsDir, getToolResultsDir } from '../../engine/tool-dispa
 import { prepareLocalTranscriber, transcribeWav } from './transcribe.js'
 import { mbWords, resolveWhisperModelPin } from './whisperModels.js'
 import { encodeWav, VOICE_SAMPLE_RATE } from './wav.js'
-import type { WhisperSegment } from './whisperPack.js'
+import type { whisper } from '../../platform/native/bindings.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 const MEDIA_EXTENSIONS = new Set(['wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'opus', 'webm', 'mp4', 'mov', 'mkv'])
@@ -141,7 +141,7 @@ function timestamp(ms: number): string {
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(part => String(part).padStart(2, '0')).join(':')
 }
 
-type MediaTranscript = { durationMs: number; model: string; segments: WhisperSegment[] }
+type MediaTranscript = { durationMs: number; model: string; segments: whisper.TranscriptSegment[] }
 
 function isTranscript(value: unknown): value is MediaTranscript {
   if (!value || typeof value !== 'object') return false
@@ -176,7 +176,7 @@ export async function extractMediaTranscript(path: string, format: string, signa
     return renderTranscript(stored)
   }
   let prepared: Awaited<ReturnType<typeof prepareLocalTranscriber>> | undefined
-  const segments: WhisperSegment[] = []
+  const segments: whisper.TranscriptSegment[] = []
   let bytes = 0
   for await (const pcm of pcmWindows(decodedPcm(path, format, signal))) {
     signal.throwIfAborted()

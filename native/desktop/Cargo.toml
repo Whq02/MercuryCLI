@@ -5,12 +5,9 @@ edition.workspace = true
 description = "Mercury's desktop driver, as a Node-API module: the screen captured to PNG, the displays, the frontmost application, the cursor, and the mouse and keyboard driven through the platform's own input layer, with the permission preflight beside them"
 publish.workspace = true
 
-[lib]
-crate-type = ["cdylib"]
-
 [dependencies]
 napi.workspace = true
-napi-derive.workspace = true
+mercury_boundary.workspace = true
 png = "0.17"
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -45,6 +42,3 @@ windows = { version = "0.61", features = [
 
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = { version = "0.13", features = ["randr", "xtest"] }
-
-[build-dependencies]
-napi-build.workspace = true

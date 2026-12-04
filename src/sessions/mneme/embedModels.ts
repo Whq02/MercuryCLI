@@ -6,7 +6,7 @@ import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { getInitialSettings } from '../../platform/settings/settings.js'
 import lock from '../../../vendor/embed-models.lock.json' with { type: 'json' }
-import { loadEmbedAddon } from './embedPack.js'
+import { loadNativePack } from '../../platform/native/loader.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 export const EMBED_MODELS_LOCK_PATH = 'vendor/embed-models.lock.json'
@@ -162,7 +162,7 @@ function findVendoredModelFile(file: string): string | null {
     if (parent === dir) break
     dir = parent
   }
-  const pack = loadEmbedAddon()
+  const pack = loadNativePack('embed')
   if (pack.state === 'ok') {
     const beside = join(dirname(dirname(pack.dir)), 'embed-models', file)
     if (existsSync(beside)) return beside
@@ -218,7 +218,7 @@ type SemanticReadiness =
 
 export function describeSemanticReadiness(opts: { home?: string; homeOnly?: boolean } = {}): SemanticReadiness {
   const pin = resolveEmbedModelPin()
-  const addon = loadEmbedAddon()
+  const addon = loadNativePack('embed')
   if (addon.state === 'unavailable') {
     return { state: 'word-only', words: WORD_MATCH_ONLY_WORDS, note: addon.note }
   }
