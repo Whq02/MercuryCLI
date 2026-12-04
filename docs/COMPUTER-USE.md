@@ -615,7 +615,9 @@ with the retention limit described above.
 - **Linux**: an X11 session with `DISPLAY` set. The XTEST and RandR
   extensions every X server carries are all the driver needs. A Wayland
   session is refused by name: the driver could see only part of such a
-  desktop and refuses instead of returning partial captures.
+  desktop and refuses instead of returning partial captures. Mercury keeps one
+  connection to the X server while it runs, so a server with no window manager
+  is driven as a desktop is.
 
 Keyboard shortcuts on a non-US layout land on the US key positions on
 macOS in this release; typed text is always layout-correct.
