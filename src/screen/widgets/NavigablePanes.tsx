@@ -391,7 +391,7 @@ export function NavigablePanes<Row>({
     if (nav.rowRef.current && scrollRef.current) {
       scrollRef.current.scrollToElement(nav.rowRef.current, SELECTED_ROW_OFFSET)
     }
-  }, [sel, nav.section, nav.rowRef])
+  }, [sel, nav.section, nav.rowRef, nav.drilled, nav.detailRows])
   const listMounted = !loading && !emptyState && sectionRows.length > 0
   const subscribeScroll = React.useCallback(
     (onStoreChange: () => void) => {
@@ -497,7 +497,8 @@ export function NavigablePanes<Row>({
       ? Math.max(0, viewportBudget - geo.listHeight - 3)
       : 0
   const paneLacks = idleRows >= 6 && selectedRow && sideInfoLack ? sideInfoLack(selectedRow, innerWidth - 4, idleRows - 2) : 0
-  const frameSpare = regionChrome || composerSlot?.node ? 0 : FRAME_SPARE_ROWS - (headerLine ? 2 : 0)
+  const slotBorrows = composerSlot?.node ? Math.max(0, (composerSlot.paints ?? 0) - (composerSlot.rows ?? COMPOSER_SLOT_RESERVE)) : 0
+  const frameSpare = regionChrome ? 0 : Math.max(0, FRAME_SPARE_ROWS - (headerLine ? 2 : 0) - slotBorrows)
   const spareTaken = Math.min(paneLacks, frameSpare)
   const listGives = Math.min(paneLacks - spareTaken, Math.max(0, geo.listHeight - 1))
   const listHeight = geo.listHeight - listGives

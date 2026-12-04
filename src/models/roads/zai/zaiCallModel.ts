@@ -38,6 +38,7 @@ import {
 } from '../../../engine/messages/messages.js'
 import { resolveEffortTruth, resolveWireRequestedEffort } from '../../effort/effort.js'
 import { recordLaneBillingRefusal, recordLaneTurnSettled } from '../laneBillingState.js'
+import { recordZaiStatedWindow } from './zaiUsageState.js'
 import { captureSignInRequest, observeSignInResponse } from '../signInRefusal.js'
 import { normalizeModelStringForAPI } from '../../catalogue/engineModel.js'
 import { addToTotalSessionCost } from '../../usage/sessionCost.js'
@@ -359,6 +360,7 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
       return
     }
     const { busy, emptyEnd } = retries
+    if (outcome.fault.stated === true && outcome.fault.retryAfterMs !== undefined) recordZaiStatedWindow(Date.now() + outcome.fault.retryAfterMs)
     if (typed === 'billing_error') {
       recordLaneBillingRefusal('zai', {
         detail: outcome.fault.message ? `${outcome.fault.code}: ${outcome.fault.message}` : outcome.fault.code,

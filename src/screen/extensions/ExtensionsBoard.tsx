@@ -317,6 +317,7 @@ export function ExtensionsBoard({
               active: slot !== null,
               node: slotNode.node,
               rows: slotNode.rows,
+              ...(slotNode.paints !== undefined ? { paints: slotNode.paints } : {}),
               onInput: onSlotInput,
               onEscape: onSlotEscape,
             }

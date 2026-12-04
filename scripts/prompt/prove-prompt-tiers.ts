@@ -46,6 +46,8 @@ const { GEMINI_REQUEST_PINS } = await import('../../src/models/facts/pins/gemini
 const { STARTUP_MENU } = await import('../../src/platform/substrate/startupMenu.ts')
 const { getFlagSpec } = await import('../../src/platform/substrate/flagRegistry.ts')
 const tier = (await import('../../src/engine/system-prompt/promptTier.ts').catch(() => null)) as { promptTierOf?: (model: string) => string } | null
+const { settleDapAdapterProbes } = await import('../../src/integrations/debugger/client/adapters.ts')
+await settleDapAdapterProbes()
 
 const scratch = mkdtempSync(join(tmpdir(), 'prompt-tiers-cwd-'))
 const cwd = process.cwd()
@@ -122,6 +124,13 @@ async function stockMain(model: string, mode: 'interactive' | 'headless'): Promi
 const TIER_FIX = 'promptTierOf in src/engine/system-prompt/promptTier.ts, with the released dates on the rows in src/models/facts'
 const MAIN_FIX = 'getSystemPrompt in src/engine/system-prompt/defaultSystemPrompt.ts must put mainSeatLaw(model, stockLaw) in the constitution\'s slot and leave every other section as it is'
 const wrongTier = (models: string[], want: string): string[] => models.filter(model => tier?.promptTierOf?.(model) !== want)
+const firstDifference = (a: string[], b: string[]): string => {
+  const at = Array.from({ length: Math.max(a.length, b.length) }, (_, i) => i).find(i => i !== 1 && a[i] !== b[i])
+  if (at === undefined) return `${a.length} against ${b.length} segments`
+  const linesA = (a[at] ?? '').split('\n'), linesB = (b[at] ?? '').split('\n')
+  const line = Array.from({ length: Math.max(linesA.length, linesB.length) }, (_, i) => i).find(i => linesA[i] !== linesB[i]) ?? 0
+  return `segment ${at}, line ${line}: ${j(linesA[line]?.slice(0, 160))} against ${j(linesB[line]?.slice(0, 160))}`
+}
 
 try {
   section('§1 one function answers which prompt a model gets: class and release date, from the model\'s own row, on every road')
@@ -159,7 +168,7 @@ try {
     check(`${mode}: the constitution splits into its six sections`, SIX.length === 6, `${SIX.length}`, 'MERCURY_CONSTITUTION in src/engine/system-prompt/mercuryContract.ts must keep its six ## sections')
     check(`${mode}: segment 1 is the short main text, word for word`, short[1] === SHORT_MAIN, j(short[1]?.slice(0, 120)), MAIN_FIX)
     check(`${mode}: no paragraph of either constitution survives`, behaviourIn(text).length === 0, behaviourIn(text).map(p => p.slice(0, 40)).join(' · '), MAIN_FIX)
-    check(`${mode}: the head and every fact section are byte-identical to the composition with the stock law in the slot`, short[0] === stock[0] && j(short.slice(2)) === j(stock.slice(2)), `${short.length} against ${stock.length} segments`, MAIN_FIX)
+    check(`${mode}: the head and every fact section are byte-identical to the composition with the stock law in the slot`, short[0] === stock[0] && j(short.slice(2)) === j(stock.slice(2)), firstDifference(short, stock), MAIN_FIX)
     check(`${mode}: the facts follow the stock law — the tool-result note ${mode === 'headless' ? 'is absent from a run' : 'stays in a session'}`, text.includes(SUMMARIZE) === (mode === 'interactive'), '', 'summarize_tool_results in src/engine/system-prompt/defaultSystemPrompt.ts must read stockLaw, not the short text')
   }
 

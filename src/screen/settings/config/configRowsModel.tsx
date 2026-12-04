@@ -125,7 +125,7 @@ export function configModelRows({ config, merged, tokens, boolValue, writeGlobal
       searchText: 'swarm live crew board',
       kind: 'boolean',
       value: boolValue(enabled),
-      warning: 'Show crew board messages in the chat. /swarm off hides them for one session. A seat starting, parking or finishing always shows.',
+      warning: 'Show crew board messages in the chat. /swarm off hides them for one session. A crewmate starting, parking or finishing always shows.',
       setByYou: saved?.enabled !== undefined,
       change: () => {
         if (writeSource('userSettings', { swarm: { enabled: !enabled } })) {
