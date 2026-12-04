@@ -109,7 +109,7 @@ const main = principal('main', 'main')
 const seats = Array.from({ length: 7 }, (_, i) => principal(`a-ink-${i + 1}`, `ink-${i + 1}`, undefined, 'inks'))
 const rowsOf = async (board: BoardStore): Promise<SystemCrewChatMessage[]> => {
   const rows: SystemCrewChatMessage[] = []
-  const feed = partyFeed({ store: () => board, anchor: () => undefined, record: async row => { rows.push(row) } })
+  const feed = partyFeed({ store: () => board, messages: () => true, anchor: () => undefined, record: async row => { rows.push(row) } })
   feed.check()
   await new Promise(tick => setTimeout(tick, 0))
   return rows

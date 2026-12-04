@@ -22,13 +22,9 @@ import {
 import {
   LOCAL_CAP_CODE,
   LOCAL_DEAD_SERVER_CODE,
-  LOCAL_LOADING_POLL_MS,
   LOCAL_REQUEST_CAP_MS,
   localCapLine,
   localDeadServerLine,
-  localPromiseExtensionMs,
-  startLocalLivenessLoop,
-  type LocalLivenessLoop,
 } from '../localLiveness.js'
 import { gibWords } from '../../local-server/localServerMemory.js'
 import { localWindowLoad, type LocalWindowFit } from '../../local-server/localWindowFit.js'
@@ -36,6 +32,7 @@ import {
   describeTransportFailure,
   mapCompatHttpFailure,
   offMachineFault,
+  startLocalIngestWatch,
   startLocalSilenceWatch,
   type CompatChatRequest,
   type CompatFault,
@@ -45,7 +42,7 @@ import {
   type CompatWireMessage,
 } from '../openaicompat/compatChatClient.js'
 import type { ZaiContentPart } from '../zai/zaiClient.js'
-import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
+import { passedOver } from '../../../platform/errors/passedOver.js'
 import type { TimerHandle } from '../../../platform/async/timers.js'
 
 const TOTAL_TIMEOUT_MS = 50 * 60_000
@@ -383,18 +380,7 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
     publish(wait)
     let firstByteFired = false
     let firstByteTimer: TimerHandle | null = null
-    let headersLanded = false
-    let ingestStartedAt = timers.now()
-    let promiseLoop: LocalLivenessLoop | null = null
-    let loadingHandle: TimerHandle | null = null
-    const stopIngestWatch = (): void => {
-      promiseLoop?.stop()
-      promiseLoop = null
-      if (loadingHandle !== null) {
-        timers.clearTimeout(loadingHandle)
-        loadingHandle = null
-      }
-    }
+    const ingest = { ingestStartedAt: timers.now() }
     const armFirstByte = (): void => {
       firstByteTimer = timers.setTimeout(() => {
         firstByteFired = true
@@ -402,63 +388,15 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
       }, wait.budgetMs)
       unrefTimer(firstByteTimer)
     }
-    if (local === undefined) {
-      armFirstByte()
-    } else {
-      const law = local
-      let promisedMs = law.promiseMs
-      const startPromiseLoop = (): void => {
-        promiseLoop?.stop()
-        promiseLoop = startLocalLivenessLoop({
-          timers,
-          dueMs: ingestStartedAt + promisedMs - timers.now(),
-          probe: () => law.seam.probe(),
-          onAlive: () => {
-            if (headersLanded) return null
-            const sinceIngest = timers.now() - ingestStartedAt
-            const extension = localPromiseExtensionMs(law.promiseMs)
-            promisedMs = sinceIngest + extension
-            publish({ ...wait, sinceMs: ingestStartedAt, budgetMs: promisedMs, checkedMs: sinceIngest })
-            return extension
-          },
-          onDead: (_elapsed, unansweredMs) => {
-            if (headersLanded) return
-            cut.dead = { unansweredMs }
-            controller.abort()
-          },
-        })
-      }
-      const watchLoading = async (): Promise<void> => {
-        if (law.loadedAtSend !== false) return
-        let isLoaded: boolean | null = false
-        stopIngestWatch()
-        const sizeGb = await law.seam.sizeGb()
-        if (headersLanded) return
-        publish({ ...wait, phase: 'loading', ...(sizeGb !== undefined ? { sizeGb } : {}) })
-        while (!headersLanded && isLoaded === false) {
-          await new Promise<void>(resolve => {
-            loadingHandle = timers.setTimeout(resolve, LOCAL_LOADING_POLL_MS)
-          })
-          loadingHandle = null
-          if (headersLanded) return
-          isLoaded = await law.seam.loaded()
-        }
-        if (headersLanded) return
-        ingestStartedAt = timers.now()
-        promisedMs = law.promiseMs
-        publish({ ...wait, sinceMs: ingestStartedAt, budgetMs: promisedMs })
-        startPromiseLoop()
-      }
-      if (law.loadedAtSend !== false) startPromiseLoop()
-      void watchLoading().catch(passedOverAs(undefined))
-    }
+    const ingestWatch = local === undefined ? null : startLocalIngestWatch(ingest, local, { timers, publish, wait, cut, controller, askLoadedAtSend: false })
+    if (local === undefined) armFirstByte()
     hop.onLeave = () => {
       if (local === undefined) return
       local = undefined
-      stopIngestWatch()
+      ingestWatch?.stop()
       wait = firstByteWait(local)
       publish(wait)
-      ingestStartedAt = timers.now()
+      ingest.ingestStartedAt = timers.now()
       armFirstByte()
       timers.clearTimeout(totalTimer)
       totalTimer = timers.setTimeout(endTotal, TOTAL_TIMEOUT_MS)
@@ -482,9 +420,8 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
         ...fetchOptions,
       } as RequestInit)
     } catch (error) {
-      headersLanded = true
       if (firstByteTimer !== null) timers.clearTimeout(firstByteTimer)
-      stopIngestWatch()
+      ingestWatch?.stop()
       const cancelled = options.signal?.aborted === true
       if (!cancelled && local !== undefined && cut.dead !== null) {
         yield fault({ kind: 'timeout', code: LOCAL_DEAD_SERVER_CODE, message: localDeadServerLine(local.serverWords, cut.dead.unansweredMs, 'ingesting'), retryable: false })
@@ -506,8 +443,7 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
       )
       return
     }
-    headersLanded = true
-    ingestMs = timers.now() - ingestStartedAt
+    ingestMs = timers.now() - ingest.ingestStartedAt
     try {
       options.onResponseHeaders?.(response.headers, response.status)
     } catch (error) {
@@ -515,7 +451,7 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
       void 0
     }
     if (firstByteTimer !== null) timers.clearTimeout(firstByteTimer)
-    stopIngestWatch()
+    ingestWatch?.stop()
     publish(null)
     if (!response.ok) {
       let body: unknown

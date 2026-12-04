@@ -9,14 +9,14 @@ process.env.MERCURY_CONFIG_DIR = join(scratch, 'home')
 process.env.MERCURY_DAEMON_DIR = join(scratch, 'daemon')
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.NODE_ENV = 'test'
-for (const key of ['MERCURY_HOME', 'MERCURY_VOICE_BACKEND', 'MERCURY_VOICE_FIXTURE_WAV', 'MERCURY_VOICE_DEBUG_WAV_DIR', 'MERCURY_VOICE_PACK_DIR', 'MERCURY_WHISPER_PACK_DIR', 'MERCURY_WHISPER_MODEL', 'MERCURY_VOICE_BOUND_MS']) delete process.env[key]
+for (const key of ['MERCURY_HOME', 'MERCURY_VOICE_BACKEND', 'MERCURY_VOICE_FIXTURE_WAV', 'MERCURY_VOICE_DEBUG_WAV_DIR', 'MERCURY_NATIVE_PACK_DIR', 'MERCURY_WHISPER_MODEL', 'MERCURY_VOICE_BOUND_MS']) delete process.env[key]
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 const { enableConfigs, getGlobalConfig } = await import('../../src/platform/settings/config.js')
 enableConfigs()
 const wav = await import('../../src/integrations/voice/wav.js')
 const capture = await import('../../src/integrations/voice/capture.js')
 const transcribe = await import('../../src/integrations/voice/transcribe.js')
-const pack = await import('../../src/integrations/voice/whisperPack.js')
+const loader = await import('../../src/platform/native/loader.js')
 const session = await import('../../src/integrations/voice/voiceSession.js')
 const pending = await import('../../src/screen/composer/input-core/pending-input.js')
 const { call } = await import('../../src/commands/voice/voice.js')
@@ -63,13 +63,11 @@ try {
   backend = capture.resolveCaptureBackend(noTools())
   assert.ok(backend.state === 'none' && backend.note.includes('not on PATH'), `resolveCaptureBackend(sox) in src/integrations/voice/capture.js must note "not on PATH" when missing (got ${JSON.stringify(backend)})`)
   delete process.env.MERCURY_VOICE_BACKEND
-  process.env.MERCURY_VOICE_PACK_DIR = empty
   backend = capture.resolveCaptureBackend(noTools())
   assert.ok(backend.state === 'none' && backend.tried.join(',') === 'vendored,sox,arecord,ffmpeg', `resolveCaptureBackend in src/integrations/voice/capture.js must try vendored,sox,arecord,ffmpeg in order (got ${JSON.stringify(backend)})`)
   assert.ok(capture.noBackendReceipt(null, 'win32').includes('winget install ffmpeg'), 'noBackendReceipt(win32) in src/integrations/voice/capture.js must suggest winget install ffmpeg')
   assert.ok(capture.noBackendReceipt(null, 'darwin').includes('brew install ffmpeg'), 'noBackendReceipt(darwin) in src/integrations/voice/capture.js must suggest brew install ffmpeg')
   assert.ok(capture.noBackendReceipt(null, 'linux').includes('apt install ffmpeg'), 'noBackendReceipt(linux) in src/integrations/voice/capture.js must suggest apt install ffmpeg')
-  delete process.env.MERCURY_VOICE_PACK_DIR
   process.env.MERCURY_VOICE_BACKEND = 'fixture'
   assert.equal(capture.CAPTURE_BOUND_MS, 300_000)
   process.env.MERCURY_VOICE_BOUND_MS = '80'
@@ -105,13 +103,11 @@ try {
   assert.equal((await call('on', {} as never)).type, 'text')
   assert.equal(getGlobalConfig().voiceInputEnabled, true)
   delete process.env.MERCURY_VOICE_BACKEND
-  process.env.MERCURY_VOICE_PACK_DIR = empty
   const noBackend = await session.toggleVoiceCapture({ env: noTools() })
   assert.equal(noBackend.kind, 'refused')
   assert.ok(noBackend.text.startsWith(capture.NO_BACKEND_RECEIPT), `toggleVoiceCapture without backend in src/integrations/voice/voiceSession.js must start with NO_BACKEND_RECEIPT (got ${noBackend.text})`)
   assert.equal(session.voiceSnapshot().phase, 'idle')
   assert.equal(fx.calls(), 0)
-  delete process.env.MERCURY_VOICE_PACK_DIR
   process.env.MERCURY_VOICE_BACKEND = 'fixture'
   let outcome = await session.toggleVoiceCapture()
   assert.equal(outcome.kind, 'started')
@@ -165,13 +161,12 @@ try {
   assert.equal(session.releaseVoiceCaptureOnExit(), true)
   assert.equal(session.releaseVoiceCaptureOnExit(), false)
   assert.equal(fx.calls(), 2)
-  process.env.MERCURY_WHISPER_PACK_DIR = empty
-  pack.resetWhisperAddonForTest()
+  process.env.MERCURY_NATIVE_PACK_DIR = empty
   outcome = await session.toggleVoiceCapture()
   assert.equal(outcome.kind, 'refused')
   assert.equal(session.voiceSnapshot().phase, 'idle')
   assert.equal(session.describeVoiceReadiness().ready, false)
-  assert.match(outcome.text, /MERCURY_WHISPER_PACK_DIR/)
+  assert.match(outcome.text, /MERCURY_NATIVE_PACK_DIR/)
   assert.doesNotMatch(outcome.text, /API key|\/logins|openai|gemini/i)
   await call('off', {} as never)
   assert.equal(getGlobalConfig().voiceInputEnabled, false)

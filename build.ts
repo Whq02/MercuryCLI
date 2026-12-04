@@ -654,46 +654,71 @@ let pythonMeta: { version: string; release: string; platform: string; license: s
   }
 }
 
-const { VOICE_PACK_PATH: voiceRelPath, VOICE_NATIVE_PATH: voiceNativePath, voicePackPlatform, checkVoicePackDir, voiceSourceTreeDigest } = await import('./src/integrations/voice-pack/voicePack.ts');
-let voiceVendored = false;
-let voiceMeta: { version: string; platform: string; addon: string; addonSha256: string; crates: number } | null = null;
+const { NATIVE_PACK_PATH: nativeRelPath, NATIVE_WORKSPACE_PATH: nativeWorkspacePath, NATIVE_MANIFEST_FILE: nativeManifestFile, NATIVE_BUILD_COMMAND: nativeBuildCommand, nativePlatform, checkNativePackDir, nativeSourceTreeDigest, nativePackTreeDigest, sha256OfFile } = await import('./src/platform/native/pack.ts');
+const { stampNativeFile } = await import('./scripts/vendor/nativeStamp.ts');
+type NativePackKey = 'tty' | 'embed' | 'desktop' | 'voice' | 'whisper';
+type NativePackMeta = { version: string; platform: string; addon: string; addonSha256: string; crates: number; engine?: { name: string; version: string }; cpuFloor?: string; gpu?: string };
+const nativeMeta: Partial<Record<NativePackKey, NativePackMeta>> = {};
 {
-  const voiceDest = resolve(OUT, voiceRelPath);
-  rmSync(voiceDest, { recursive: true, force: true });
-  const forceNo = process.env.MERCURY_BUILD_NO_VENDOR_VOICE === '1';
-  const packPlatform = voicePackPlatform(SHIP.platform, SHIP.arch);
-  const packDir = resolve(ROOT, voiceRelPath, packPlatform);
-  const nativeDir = resolve(ROOT, voiceNativePath);
-  if (!forceNo && statSync(resolve(packDir, '.vendor-manifest.json'), { throwIfNoEntry: false })?.isFile()) {
-    const check = checkVoicePackDir(packDir, { digest: true, platform: packPlatform });
-    const sourcesNow = statSync(nativeDir, { throwIfNoEntry: false })?.isDirectory() ? voiceSourceTreeDigest(nativeDir) : null;
-    if (check.state === 'ok' && sourcesNow !== null && check.manifest.sourceTreeDigest === sourcesNow) {
-      const { cpSync } = await import('node:fs');
-      cpSync(packDir, resolve(voiceDest, packPlatform), { recursive: true });
-      voiceVendored = true;
-      voiceMeta = {
-        version: check.manifest.version,
-        platform: packPlatform,
-        addon: check.manifest.addon,
-        addonSha256: check.manifest.addonSha256,
-        crates: check.manifest.crates.length,
-      };
-      console.log(`VENDORED voice pack ${check.manifest.version} ${packPlatform} (built from ${voiceNativePath}, ${check.manifest.crates.length} crate licences)\n  -> ${resolve(voiceDest, packPlatform)}`);
-    } else {
-      const why = check.state !== 'ok' ? check.note : sourcesNow === null ? `${voiceNativePath} is absent` : `the pack was built from other sources than ${voiceNativePath} now holds`;
+  const nativeDest = resolve(OUT, nativeRelPath);
+  rmSync(nativeDest, { recursive: true, force: true });
+  const packPlatform = nativePlatform(SHIP.platform, SHIP.arch);
+  const packDir = resolve(ROOT, nativeRelPath, packPlatform);
+  const workspaceDir = resolve(ROOT, nativeWorkspacePath);
+  const targetWords = CROSS ? ` --target ${TARGET_ARG}` : '';
+  const needs = (tools: string): string => `(needs ${tools}${CROSS ? ' and the rustup target it names' : ''})`;
+  const ROWS: Array<{ pack: NativePackKey; seam: string | null; withheld: string; absent: string }> = [
+    { pack: 'tty', seam: null, withheld: '', absent: `no terminal hand-back for ${packPlatform} — the artifact ships WITHOUT the native terminal hand-back (a killed editor or panel shell leaves a job-control stop, and fg resumes). Prepare it: ${nativeBuildCommand} --pack embed${targetWords} ${needs('cargo')}` },
+    { pack: 'voice', seam: 'MERCURY_BUILD_NO_VENDOR_VOICE', withheld: 'MERCURY_BUILD_NO_VENDOR_VOICE=1 — voice pack NOT vendored (degraded: voice-input; proof seam).', absent: `no voice pack for ${packPlatform} — the artifact ships WITHOUT the voice capture addon (degraded: voice-input; the runtime falls back to sox/arecord/ffmpeg on PATH, else the no-backend receipt). Prepare it: ${nativeBuildCommand} --pack voice${targetWords} ${needs('cargo')}` },
+    { pack: 'whisper', seam: 'MERCURY_BUILD_NO_VENDOR_WHISPER', withheld: 'MERCURY_BUILD_NO_VENDOR_WHISPER=1 — on-device transcriber pack NOT vendored (degraded: on-device-transcriber; proof seam).', absent: `no on-device transcriber pack for ${packPlatform} — the artifact ships WITHOUT it (degraded: on-device-transcriber; voice is unavailable). Prepare it: ${nativeBuildCommand} --pack whisper${targetWords} ${needs('cargo and cmake')}` },
+    { pack: 'desktop', seam: 'MERCURY_BUILD_NO_VENDOR_DESKTOP', withheld: 'MERCURY_BUILD_NO_VENDOR_DESKTOP=1 — desktop driver pack NOT vendored (degraded: desktop-driver; proof seam).', absent: `no desktop driver pack for ${packPlatform} — the artifact ships WITHOUT the desktop driver (degraded: desktop-driver; the Computer tool refuses by name). Prepare it: ${nativeBuildCommand} --pack desktop${targetWords} ${needs('cargo')}` },
+    { pack: 'embed', seam: 'MERCURY_BUILD_NO_VENDOR_EMBED', withheld: 'MERCURY_BUILD_NO_VENDOR_EMBED=1 — semantic embedder pack NOT vendored (degraded: semantic-embedder; proof seam).', absent: `no semantic embedder pack for ${packPlatform} — the artifact ships WITHOUT it (degraded: semantic-embedder; memory runs word match only). Prepare it: ${nativeBuildCommand} --pack embed${targetWords} ${needs('cargo')}` },
+  ];
+  const withheld = new Set(ROWS.filter(row => row.seam !== null && process.env[row.seam] === '1').map(row => row.pack));
+  if (statSync(resolve(packDir, nativeManifestFile), { throwIfNoEntry: false })?.isFile()) {
+    const check = checkNativePackDir(packDir, { digest: true, platform: packPlatform });
+    const sourcesNow = statSync(workspaceDir, { throwIfNoEntry: false })?.isDirectory() ? nativeSourceTreeDigest(workspaceDir) : null;
+    if (check.state !== 'ok' || sourcesNow === null || check.manifest.sourceTreeDigest !== sourcesNow) {
+      const why = check.state !== 'ok' ? check.note : sourcesNow === null ? `${nativeWorkspacePath} is absent` : `the pack was built from other sources than ${nativeWorkspacePath} now holds`;
       console.error(
-        `BUILD FAILED: vendor/voice/${packPlatform} pack is present but stale — ${why}.\n` +
-          '  remedy: bun run scripts/vendor/build-native.ts --pack voice   (then rebuild)\n' +
+        `BUILD FAILED: ${nativeRelPath}/${packPlatform} pack is present but stale — ${why}.\n` +
+          `  remedy: ${nativeBuildCommand}${targetWords}   (then rebuild)\n` +
           '  (a missing pack degrades honestly instead — only a PRESENT-but-wrong pack fails the build)',
       );
       process.exit(1);
     }
-  } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_VOICE=1 — voice pack NOT vendored (degraded: voice-input; proof seam).');
-  } else {
-    console.warn(`no voice pack for ${packPlatform} — the artifact ships WITHOUT the voice capture addon (degraded: voice-input; the runtime falls back to sox/arecord/ffmpeg on PATH, else the no-backend receipt). Prepare it: bun run scripts/vendor/build-native.ts --pack voice${CROSS ? ` --target ${TARGET_ARG}` : ''} (needs cargo${CROSS ? ' and the rustup target it names' : ''})`);
+    const { copyFileSync, cpSync } = await import('node:fs');
+    const dest = resolve(nativeDest, packPlatform);
+    mkdirSync(dest, { recursive: true });
+    const files: Array<{ file: string; sha256: string; packs: NativePackKey[] }> = [];
+    for (const entry of check.manifest.files) {
+      const packs = entry.packs.filter(pack => !withheld.has(pack));
+      if (packs.length === 0) continue;
+      const copy = resolve(dest, entry.file);
+      copyFileSync(resolve(packDir, entry.file), copy);
+      const stamped = stampNativeFile(copy, MACRO_VERSION, SHIP.platform);
+      if (!stamped.ok) {
+        console.error(`BUILD FAILED: ${stamped.why}`);
+        process.exit(1);
+      }
+      const sha256 = sha256OfFile(copy);
+      files.push({ file: entry.file, sha256, packs });
+      for (const pack of packs) {
+        const record = check.manifest.packs[pack];
+        if (record) nativeMeta[pack] = { ...record, platform: packPlatform, addon: entry.file, addonSha256: sha256, crates: check.manifest.crates.length };
+      }
+    }
+    for (const name of ['NOTICES.json', 'licenses']) cpSync(resolve(packDir, name), resolve(dest, name), { recursive: true });
+    const packs = Object.fromEntries(Object.entries(check.manifest.packs).filter(([pack]) => nativeMeta[pack as NativePackKey] !== undefined));
+    const tree = nativePackTreeDigest(dest);
+    writeFileSync(resolve(dest, nativeManifestFile), JSON.stringify({ ...check.manifest, stamp: MACRO_VERSION, files, packs, fileCount: tree.fileCount, treeDigest: tree.treeDigest }, null, 2) + '\n');
+    console.log(`VENDORED native pack ${MACRO_VERSION} ${packPlatform} (${files.map(file => file.packs.join('+')).join(', ')}; built from ${nativeWorkspacePath}, ${check.manifest.crates.length} crate licences)\n  -> ${dest}`);
+  }
+  for (const row of ROWS) {
+    if (nativeMeta[row.pack] === undefined) console.warn(withheld.has(row.pack) ? row.withheld : row.absent);
   }
 }
+
 
 const { BRUSH_PACK_PATH: brushRelPath, brushLockKindFor, brushPackPlatform, brushPrepareCommand, checkBrushPackDir } = await import('./src/platform/shell/brushPack.ts');
 let brushVendored = false;
@@ -845,140 +870,16 @@ let bashMeta: ({ version: string; bashVersion: string; platform: string; target:
   }
 }
 
-const { WHISPER_PACK_PATH: whisperRelPath, WHISPER_NATIVE_PATH: whisperNativePath, checkWhisperPackDir, whisperPackDirFor, whisperSourceTreeDigest } = await import('./src/integrations/voice/whisperPack.ts');
 const { whisperDefaultModel } = await import('./src/integrations/voice/whisperModels.ts');
-let whisperVendored = false;
-let whisperMeta: { version: string; platform: string; addon: string; addonSha256: string; crates: number; engine: { name: string; version: string }; cpuFloor: string; gpu: string } | null = null;
-{
-  const whisperDest = resolve(OUT, whisperRelPath);
-  rmSync(whisperDest, { recursive: true, force: true });
-  const forceNo = process.env.MERCURY_BUILD_NO_VENDOR_WHISPER === '1';
-  const packPlatform = voicePackPlatform(SHIP.platform, SHIP.arch);
-  const packDir = whisperPackDirFor(ROOT, packPlatform);
-  const nativeDir = resolve(ROOT, whisperNativePath);
-  if (!forceNo && statSync(resolve(packDir, '.vendor-manifest.json'), { throwIfNoEntry: false })?.isFile()) {
-    const check = checkWhisperPackDir(packDir, { digest: true, platform: packPlatform });
-    const sourcesNow = statSync(nativeDir, { throwIfNoEntry: false })?.isDirectory() ? whisperSourceTreeDigest(nativeDir) : null;
-    if (check.state === 'ok' && sourcesNow !== null && check.manifest.sourceTreeDigest === sourcesNow) {
-      const { cpSync } = await import('node:fs');
-      cpSync(packDir, resolve(whisperDest, packPlatform), { recursive: true });
-      whisperVendored = true;
-      whisperMeta = {
-        version: check.manifest.version,
-        platform: packPlatform,
-        addon: check.manifest.addon,
-        addonSha256: check.manifest.addonSha256,
-        crates: check.manifest.crates.length,
-        engine: check.manifest.engine,
-        cpuFloor: check.manifest.cpuFloor,
-        gpu: check.manifest.gpu,
-      };
-      console.log(`VENDORED on-device transcriber pack ${check.manifest.version} ${packPlatform} (${check.manifest.engine.name} ${check.manifest.engine.version}, built from ${whisperNativePath}, ${check.manifest.crates.length} crate licences)\n  -> ${resolve(whisperDest, packPlatform)}`);
-    } else {
-      const why = check.state !== 'ok' ? check.note : sourcesNow === null ? `${whisperNativePath} is absent` : `the pack was built from other sources than ${whisperNativePath} now holds`;
-      console.error(
-        `BUILD FAILED: vendor/whisper/${packPlatform} pack is present but stale — ${why}.\n` +
-          '  remedy: bun run scripts/vendor/build-native.ts --pack whisper   (then rebuild)\n' +
-          '  (a missing pack degrades honestly instead — only a PRESENT-but-wrong pack fails the build)',
-      );
-      process.exit(1);
-    }
-  } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_WHISPER=1 — on-device transcriber pack NOT vendored (degraded: on-device-transcriber; proof seam).');
-  } else {
-    console.warn(`no on-device transcriber pack for ${packPlatform} — the artifact ships WITHOUT it (degraded: on-device-transcriber; voice is unavailable). Prepare it: bun run scripts/vendor/build-native.ts --pack whisper${CROSS ? ` --target ${TARGET_ARG}` : ''} (needs cargo and cmake${CROSS ? ' and the rustup target it names' : ''})`);
-  }
-}
 
-const { DESKTOP_PACK_PATH: desktopRelPath, DESKTOP_NATIVE_PATH: desktopNativePath, checkDesktopPackDir, desktopPackDirFor, desktopSourceTreeDigest } = await import('./src/integrations/desktop/pack.ts');
-let desktopVendored = false;
-let desktopMeta: { version: string; platform: string; addon: string; addonSha256: string; crates: number } | null = null;
-{
-  const desktopDest = resolve(OUT, desktopRelPath);
-  rmSync(desktopDest, { recursive: true, force: true });
-  const forceNo = process.env.MERCURY_BUILD_NO_VENDOR_DESKTOP === '1';
-  const packPlatform = voicePackPlatform(SHIP.platform, SHIP.arch);
-  const packDir = desktopPackDirFor(ROOT, packPlatform);
-  const nativeDir = resolve(ROOT, desktopNativePath);
-  if (!forceNo && statSync(resolve(packDir, '.vendor-manifest.json'), { throwIfNoEntry: false })?.isFile()) {
-    const check = checkDesktopPackDir(packDir, { digest: true, platform: packPlatform });
-    const sourcesNow = statSync(nativeDir, { throwIfNoEntry: false })?.isDirectory() ? desktopSourceTreeDigest(nativeDir) : null;
-    if (check.state === 'ok' && sourcesNow !== null && check.manifest.sourceTreeDigest === sourcesNow) {
-      const { cpSync } = await import('node:fs');
-      cpSync(packDir, resolve(desktopDest, packPlatform), { recursive: true });
-      desktopVendored = true;
-      desktopMeta = {
-        version: check.manifest.version,
-        platform: packPlatform,
-        addon: check.manifest.addon,
-        addonSha256: check.manifest.addonSha256,
-        crates: check.manifest.crates.length,
-      };
-      console.log(`VENDORED desktop driver pack ${check.manifest.version} ${packPlatform} (built from ${desktopNativePath}, ${check.manifest.crates.length} crate licences)\n  -> ${resolve(desktopDest, packPlatform)}`);
-    } else {
-      const why = check.state !== 'ok' ? check.note : sourcesNow === null ? `${desktopNativePath} is absent` : `the pack was built from other sources than ${desktopNativePath} now holds`;
-      console.error(
-        `BUILD FAILED: vendor/desktop/${packPlatform} pack is present but stale — ${why}.\n` +
-          '  remedy: bun run scripts/vendor/build-native.ts --pack desktop   (then rebuild)\n' +
-          '  (a missing pack degrades honestly instead — only a PRESENT-but-wrong pack fails the build)',
-      );
-      process.exit(1);
-    }
-  } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_DESKTOP=1 — desktop driver pack NOT vendored (degraded: desktop-driver; proof seam).');
-  } else {
-    console.warn(`no desktop driver pack for ${packPlatform} — the artifact ships WITHOUT the desktop driver (degraded: desktop-driver; the Computer tool refuses by name). Prepare it: bun run scripts/vendor/build-native.ts --pack desktop${CROSS ? ` --target ${TARGET_ARG}` : ''} (needs cargo${CROSS ? ' and the rustup target it names' : ''})`);
-  }
-}
 
-const { EMBED_PACK_PATH: embedRelPath, EMBED_NATIVE_PATH: embedNativePath, checkEmbedPackDir, embedPackDirFor, embedSourceTreeDigest } = await import('./src/sessions/mneme/embedPack.ts');
 const { embedDefaultModel } = await import('./src/sessions/mneme/embedModels.ts');
 const embedModelsRelPath = 'vendor/embed-models';
-let embedVendored = false;
 let embedModelVendored = false;
-let embedMeta: { version: string; platform: string; addon: string; addonSha256: string; crates: number; engine: { name: string; version: string }; cpuFloor: string; gpu: string } | null = null;
 {
-  const embedDest = resolve(OUT, embedRelPath);
-  rmSync(embedDest, { recursive: true, force: true });
-  const forceNo = process.env.MERCURY_BUILD_NO_VENDOR_EMBED === '1';
-  const packPlatform = voicePackPlatform(SHIP.platform, SHIP.arch);
-  const packDir = embedPackDirFor(ROOT, packPlatform);
-  const nativeDir = resolve(ROOT, embedNativePath);
-  if (!forceNo && statSync(resolve(packDir, '.vendor-manifest.json'), { throwIfNoEntry: false })?.isFile()) {
-    const check = checkEmbedPackDir(packDir, { digest: true, platform: packPlatform });
-    const sourcesNow = statSync(nativeDir, { throwIfNoEntry: false })?.isDirectory() ? embedSourceTreeDigest(nativeDir) : null;
-    if (check.state === 'ok' && sourcesNow !== null && check.manifest.sourceTreeDigest === sourcesNow) {
-      const { cpSync } = await import('node:fs');
-      cpSync(packDir, resolve(embedDest, packPlatform), { recursive: true });
-      embedVendored = true;
-      embedMeta = {
-        version: check.manifest.version,
-        platform: packPlatform,
-        addon: check.manifest.addon,
-        addonSha256: check.manifest.addonSha256,
-        crates: check.manifest.crates.length,
-        engine: check.manifest.engine,
-        cpuFloor: check.manifest.cpuFloor,
-        gpu: check.manifest.gpu,
-      };
-      console.log(`VENDORED semantic embedder pack ${check.manifest.version} ${packPlatform} (${check.manifest.engine.name} ${check.manifest.engine.version}, built from ${embedNativePath}, ${check.manifest.crates.length} crate licences)\n  -> ${resolve(embedDest, packPlatform)}`);
-    } else {
-      const why = check.state !== 'ok' ? check.note : sourcesNow === null ? `${embedNativePath} is absent` : `the pack was built from other sources than ${embedNativePath} now holds`;
-      console.error(
-        `BUILD FAILED: vendor/embed/${packPlatform} pack is present but stale — ${why}.\n` +
-          '  remedy: bun run scripts/vendor/build-native.ts --pack embed   (then rebuild)\n' +
-          '  (a missing pack degrades honestly instead — only a PRESENT-but-wrong pack fails the build)',
-      );
-      process.exit(1);
-    }
-  } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_EMBED=1 — semantic embedder pack NOT vendored (degraded: semantic-embedder; proof seam).');
-  } else {
-    console.warn(`no semantic embedder pack for ${packPlatform} — the artifact ships WITHOUT it (degraded: semantic-embedder; memory runs word match only). Prepare it: bun run scripts/vendor/build-native.ts --pack embed${CROSS ? ` --target ${TARGET_ARG}` : ''} (needs cargo${CROSS ? ' and the rustup target it names' : ''})`);
-  }
   const embedModelsDest = resolve(OUT, embedModelsRelPath);
   rmSync(embedModelsDest, { recursive: true, force: true });
-  if (embedVendored) {
+  if (nativeMeta.embed) {
     const { EMBED_MODELS_VENDOR_PATH, checkEmbedModel } = await import('./src/sessions/mneme/embedModels.ts');
     const cacheDir = resolve(ROOT, EMBED_MODELS_VENDOR_PATH);
     const wanted = embedDefaultModel();
@@ -1427,35 +1328,35 @@ const manifest = {
     bytes: statSync(resolve(OUT, 'splash.mjs')).size,
     sha256: createHash('sha256').update(readFileSync(resolve(OUT, 'splash.mjs'))).digest('hex'),
   },
-  voiceInput: voiceVendored && voiceMeta
+  voiceInput: nativeMeta.voice
     ? {
         vendored: true,
-        path: `${voiceRelPath}/${voiceMeta.platform}`,
-        version: voiceMeta.version,
-        platform: voiceMeta.platform,
-        addon: voiceMeta.addon,
-        addonSha256: voiceMeta.addonSha256,
-        crateLicences: voiceMeta.crates,
+        path: `${nativeRelPath}/${nativeMeta.voice.platform}`,
+        version: nativeMeta.voice.version,
+        platform: nativeMeta.voice.platform,
+        addon: nativeMeta.voice.addon,
+        addonSha256: nativeMeta.voice.addonSha256,
+        crateLicences: nativeMeta.voice.crates,
       }
     : {
         vendored: false,
-        path: voiceRelPath,
+        path: nativeRelPath,
         remedy:
           'build the voice capture pack (`bun run scripts/vendor/build-native.ts --pack voice`, needs cargo), then re-run `bun run build.ts` — the runtime falls back to sox/arecord/ffmpeg on PATH meanwhile, else /speak says no backend',
       },
-  desktopDriver: desktopVendored && desktopMeta
+  desktopDriver: nativeMeta.desktop
     ? {
         vendored: true,
-        path: `${desktopRelPath}/${desktopMeta.platform}`,
-        version: desktopMeta.version,
-        platform: desktopMeta.platform,
-        addon: desktopMeta.addon,
-        addonSha256: desktopMeta.addonSha256,
-        crateLicences: desktopMeta.crates,
+        path: `${nativeRelPath}/${nativeMeta.desktop.platform}`,
+        version: nativeMeta.desktop.version,
+        platform: nativeMeta.desktop.platform,
+        addon: nativeMeta.desktop.addon,
+        addonSha256: nativeMeta.desktop.addonSha256,
+        crateLicences: nativeMeta.desktop.crates,
       }
     : {
         vendored: false,
-        path: desktopRelPath,
+        path: nativeRelPath,
         remedy:
           'build the desktop driver pack (`bun run scripts/vendor/build-native.ts --pack desktop`, needs cargo), then re-run `bun run build.ts` — the Computer tool answers that no desktop driver is on this install meanwhile',
       },
@@ -1496,43 +1397,43 @@ const manifest = {
             ? 'build the bash pack (`bun run scripts/vendor/build-bash.ts`; a Mac needs the Xcode command line tools, a Linux pack needs docker), then re-run `bun run build.ts` — the Bash tool runs the system bash meanwhile, then the bundled engine'
             : 'no bash pack is built for this platform',
       },
-  onDeviceTranscriber: whisperVendored && whisperMeta
+  onDeviceTranscriber: nativeMeta.whisper
     ? {
         vendored: true,
-        path: `${whisperRelPath}/${whisperMeta.platform}`,
-        version: whisperMeta.version,
-        platform: whisperMeta.platform,
-        engine: whisperMeta.engine,
-        addon: whisperMeta.addon,
-        addonSha256: whisperMeta.addonSha256,
-        cpuFloor: whisperMeta.cpuFloor,
-        gpu: whisperMeta.gpu,
-        crateLicences: whisperMeta.crates,
+        path: `${nativeRelPath}/${nativeMeta.whisper.platform}`,
+        version: nativeMeta.whisper.version,
+        platform: nativeMeta.whisper.platform,
+        engine: nativeMeta.whisper.engine,
+        addon: nativeMeta.whisper.addon,
+        addonSha256: nativeMeta.whisper.addonSha256,
+        cpuFloor: nativeMeta.whisper.cpuFloor,
+        gpu: nativeMeta.whisper.gpu,
+        crateLicences: nativeMeta.whisper.crates,
         defaultModel: { name: whisperDefaultModel().name, file: whisperDefaultModel().file, bytes: whisperDefaultModel().bytes, sha256: whisperDefaultModel().sha256 },
       }
     : {
         vendored: false,
-        path: whisperRelPath,
+        path: nativeRelPath,
         remedy:
           'install the complete Mercury archive for this platform; for a source build, run `bun run scripts/vendor/build-native.ts --pack whisper` (cargo and cmake), then `bun run build.ts`',
       },
-  semanticEmbedder: embedVendored && embedMeta
+  semanticEmbedder: nativeMeta.embed
     ? {
         vendored: true,
-        path: `${embedRelPath}/${embedMeta.platform}`,
-        version: embedMeta.version,
-        platform: embedMeta.platform,
-        engine: embedMeta.engine,
-        addon: embedMeta.addon,
-        addonSha256: embedMeta.addonSha256,
-        cpuFloor: embedMeta.cpuFloor,
-        gpu: embedMeta.gpu,
-        crateLicences: embedMeta.crates,
+        path: `${nativeRelPath}/${nativeMeta.embed.platform}`,
+        version: nativeMeta.embed.version,
+        platform: nativeMeta.embed.platform,
+        engine: nativeMeta.embed.engine,
+        addon: nativeMeta.embed.addon,
+        addonSha256: nativeMeta.embed.addonSha256,
+        cpuFloor: nativeMeta.embed.cpuFloor,
+        gpu: nativeMeta.embed.gpu,
+        crateLicences: nativeMeta.embed.crates,
         defaultModel: { name: embedDefaultModel().name, file: embedDefaultModel().file, bytes: embedDefaultModel().bytes, sha256: embedDefaultModel().sha256, license: embedDefaultModel().license, dimension: embedDefaultModel().dimension, ...(embedModelVendored ? { vendored: true as const, path: `${embedModelsRelPath}/${embedDefaultModel().file}` } : { vendored: false as const }) },
       }
     : {
         vendored: false,
-        path: embedRelPath,
+        path: nativeRelPath,
         remedy:
           'build the semantic embedder pack (`bun run scripts/vendor/build-native.ts --pack embed`, needs cargo), then re-run `bun run build.ts` — memory runs word match only meanwhile',
       },
@@ -1595,10 +1496,10 @@ const manifest = {
     ...(jsDebugVendored ? [] : ['js-debugger']),
     ...(nodeVendored ? [] : ['runtime']),
     ...(pythonVendored ? [] : ['python-runtime']),
-    ...(voiceVendored ? [] : ['voice-input']),
-    ...(whisperVendored ? [] : ['on-device-transcriber']),
-    ...(embedVendored ? [] : ['semantic-embedder']),
-    ...(desktopVendored ? [] : ['desktop-driver']),
+    ...(nativeMeta.voice ? [] : ['voice-input']),
+    ...(nativeMeta.whisper ? [] : ['on-device-transcriber']),
+    ...(nativeMeta.embed ? [] : ['semantic-embedder']),
+    ...(nativeMeta.desktop ? [] : ['desktop-driver']),
     ...(imagePackVendored ? [] : ['image-processing']),
     ...(brushVendored ? [] : ['shell-engine']),
     ...(bashVendored || !bashOwed ? [] : ['shell-bash']),

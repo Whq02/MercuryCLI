@@ -1,12 +1,12 @@
 import { closeSync, openSync } from 'node:fs'
 
 import { flagEnabled } from '../substrate/flagRegistry.js'
-import { loadVoiceAddon, type VoiceAddon } from '../../integrations/voice-pack/voicePack.js'
+import { loadNativePack, type NativeAddon } from '../native/loader.js'
 import { logForDebugging } from '../logs/debugLog.js'
 import { passedOver } from '../errors/passedOver.js'
 import { terminalSupportsJobControl } from '../host-os/terminal.js'
 
-export type TtyAddon = Pick<VoiceAddon, 'ttyForegroundGroup' | 'ownProcessGroup' | 'reclaimTerminal'>
+export type TtyAddon = NativeAddon<'tty'>
 
 type HandbackReason =
   | 'already foreground'
@@ -46,7 +46,7 @@ function ttyAddon(): AddonLookup {
   if (addonForTest !== undefined) {
     return addonForTest === null ? { addon: null, note: 'no native pack (proof stand-in)' } : { addon: addonForTest }
   }
-  const load = loadVoiceAddon()
+  const load = loadNativePack('tty')
   if (load.state !== 'ok') return { addon: null, note: load.note }
   return { addon: load.addon }
 }
@@ -147,12 +147,12 @@ export function describeTerminalHandback(): HandbackDescription {
       ? { native: false, line: `Terminal hand-back: pack absent ⇒ stop + fg — ${stopRoad}` }
       : { native: true, line: 'Terminal hand-back: native reclaim available (proof stand-in)' }
   }
-  const load = loadVoiceAddon()
+  const load = loadNativePack('tty')
   if (load.state !== 'ok') {
     return { native: false, line: `Terminal hand-back: pack absent ⇒ stop + fg — ${stopRoad} (${load.note})` }
   }
   return {
     native: true,
-    line: `Terminal hand-back: native reclaim available — ${load.manifest.name} ${load.manifest.version} ${load.manifest.platform} (${load.source}) reclaims the foreground group after a killed editor or panel shell`,
+    line: `Terminal hand-back: native reclaim available — ${load.manifest.name} ${load.record.version} ${load.manifest.platform} (${load.source}) reclaims the foreground group after a killed editor or panel shell`,
   }
 }

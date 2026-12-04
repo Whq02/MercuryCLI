@@ -19,6 +19,7 @@ export type MessageLookups = {
   erroredToolUseIDs: Set<string>
   deniedToolUseIDs: Set<string>
   recoveredStreamFaultUuids: Set<string>
+  seatStarts: Set<string>
 }
 
 function emptyLookups(): MessageLookups {
@@ -34,6 +35,7 @@ function emptyLookups(): MessageLookups {
     erroredToolUseIDs: new Set(),
     deniedToolUseIDs: new Set(),
     recoveredStreamFaultUuids: new Set(),
+    seatStarts: new Set(),
   }
 }
 
@@ -103,6 +105,7 @@ export function buildMessageLookups(normalizedMessages: NormalizedMessage[], mes
       continue
     }
     if (row.type === 'system') {
+      if (row.subtype === 'crew_chat' && row.lifecycle?.kind === 'joined' && row.agent !== undefined) lookups.seatStarts.add(row.agent)
       if (row.subtype !== 'stream_cut') continue
       recoverPending()
       pendingFaults = []

@@ -1,13 +1,12 @@
+use mercury_boundary::export;
 
-use napi_derive::napi;
-
-#[napi(object)]
+#[export(object, namespace = "tty")]
 pub struct ProcessGroupAnswer {
     pub pgid: Option<i32>,
     pub reason: Option<String>,
 }
 
-#[napi(object)]
+#[export(object, namespace = "tty")]
 pub struct TerminalReclaimAnswer {
     pub reclaimed: bool,
     pub before: Option<i32>,
@@ -15,7 +14,7 @@ pub struct TerminalReclaimAnswer {
     pub reason: Option<String>,
 }
 
-#[napi]
+#[export(namespace = "tty")]
 pub fn tty_foreground_group(fd: i32) -> ProcessGroupAnswer {
     match imp::foreground_group(fd) {
         Ok(pgid) => ProcessGroupAnswer { pgid: Some(pgid), reason: None },
@@ -23,7 +22,7 @@ pub fn tty_foreground_group(fd: i32) -> ProcessGroupAnswer {
     }
 }
 
-#[napi]
+#[export(namespace = "tty")]
 pub fn own_process_group() -> ProcessGroupAnswer {
     match imp::own_group() {
         Ok(pgid) => ProcessGroupAnswer { pgid: Some(pgid), reason: None },
@@ -31,7 +30,7 @@ pub fn own_process_group() -> ProcessGroupAnswer {
     }
 }
 
-#[napi]
+#[export(namespace = "tty")]
 pub fn reclaim_terminal(fd: i32) -> TerminalReclaimAnswer {
     imp::reclaim(fd)
 }
@@ -70,19 +69,19 @@ mod imp {
                 return TerminalReclaimAnswer { reclaimed: false, before: None, after: None, reason: Some(reason) }
             }
         };
-        let mut ignore: libc::sigaction = unsafe { std::mem::zeroed() };
-        ignore.sa_sigaction = libc::SIG_IGN;
-        let mut previous: libc::sigaction = unsafe { std::mem::zeroed() };
-        let shielded = unsafe {
-            libc::sigemptyset(&mut ignore.sa_mask) == 0
-                && libc::sigaction(libc::SIGTTOU, &ignore, &mut previous) == 0
+        let mut ignore_sigttou: libc::sigaction = unsafe { std::mem::zeroed() };
+        ignore_sigttou.sa_sigaction = libc::SIG_IGN;
+        let mut host_disposition: libc::sigaction = unsafe { std::mem::zeroed() };
+        let sigttou_ignored = unsafe {
+            libc::sigemptyset(&mut ignore_sigttou.sa_mask) == 0
+                && libc::sigaction(libc::SIGTTOU, &ignore_sigttou, &mut host_disposition) == 0
         };
-        if !shielded {
+        if !sigttou_ignored {
             return TerminalReclaimAnswer { reclaimed: false, before: Some(before), after: None, reason: Some(os_error()) };
         }
         let set = unsafe { libc::tcsetpgrp(fd, own as libc::pid_t) };
         let reason = if set == 0 { None } else { Some(os_error()) };
-        unsafe { libc::sigaction(libc::SIGTTOU, &previous, std::ptr::null_mut()) };
+        unsafe { libc::sigaction(libc::SIGTTOU, &host_disposition, std::ptr::null_mut()) };
         let after = foreground_group(fd).ok();
         TerminalReclaimAnswer {
             reclaimed: set == 0 && before != own && after == Some(own),

@@ -465,9 +465,9 @@ async function landLeg(dialect: Dialect): Promise<void> {
   const viewed = [SEAT_ONE, SEAT_TWO].find(name => card.includes(`viewing ${name}`))
   const { renderModelChip } = await import('../../src/models/catalogue/engineModel.ts')
   check(
-    `${tag}: the viewed status names its model and the rail its landed state; roster and transcript retain the context and duration`,
-    viewed !== undefined && agentRow(card, `viewing ${viewed}`, renderModelChip(servedModel), '0 crewmates running') && agentRow(card, viewed, /\blanded\b/) && rowTokens(crewLanded, viewed) && agentRow(landed, viewed, servedModel, /\blanded in \d/) && rowTokens(landed, viewed) && !card.includes('completed') && !landed.includes('tool use'),
-    'the view must show the seat model, context and landed, and the landed card must show the seat model, landed in <time> and context without a tool use count; see the card and landed frame dumps below',
+    `${tag}: the viewed status names its model and the rail its landed state; the roster and the seat's start row retain the context and duration`,
+    viewed !== undefined && agentRow(card, `viewing ${viewed}`, renderModelChip(servedModel), '0 crewmates running') && agentRow(card, viewed, /\blanded\b/) && rowTokens(crewLanded, viewed) && agentRow(landed, `[${viewed}] joined`, /\blanded in \d/) && rowTokens(landed, `[${viewed}] joined`) && !card.includes('completed') && !landed.includes('tool use'),
+    'the view must show the seat model, context and landed, and the seat\'s start row in the transcript must show landed in <time> and its context without a tool use count; the row is painted by src/screen/messages/CrewChatRow.tsx; see the card and landed frame dumps below',
   )
   if (failures > 0 && process.env.CREW_KEEP !== '1') for (const [label, frame] of Object.entries(marks)) dump(`${tag} · ${label}`, frame)
   if (failures > 0 || process.env.CREW_KEEP === '1') dump(`${tag} · final grid`, cap.text)

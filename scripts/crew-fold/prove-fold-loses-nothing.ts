@@ -584,6 +584,33 @@ const scenarios: Record<string, () => Promise<void>> = {
     check("kept: a reconciled lane whose fold died inside the publish and whose worktree is gone keeps the reconciler's merge on its branch", diedByKill(run) && v?.status === 'set_aside' && v.reason === 'interrupted' && git(w.root, 'rev-parse', 'working') === before && held === top('TARGET LANE').trimEnd() && v.laneTip === git(w.root, 'rev-parse', 'mercury/lane/l1'), `signal ${run.signal}; ${v === undefined ? 'no verdict' : foldVerdictLine(v)}; mercury/lane/l1:app.txt ${JSON.stringify(held)}`)
     rmSync(w.scratch, { recursive: true, force: true })
   },
+  async oldGit() {
+    const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+    const merged = BASE['app.txt'].replace('a\n', 'the lane\n').replace('h\n', 'the target\n')
+    const landsWhole = async (label: string, request: Record<string, unknown>, what: string): Promise<void> => {
+      const w = world(label, BASE)
+      const bin = join(w.scratch, 'old-git')
+      mkdirSync(bin, { recursive: true })
+      writeFileSync(join(bin, 'git'), `#!/bin/sh\nfor arg in "$@"; do\n  if [ "$arg" = merge-tree ]; then\n    for other in "$@"; do\n      if [ "$other" = --write-tree ]; then echo "error: unknown option \\\`write-tree'" >&2; exit 129; fi\n    done\n  fi\ndone\nexec ${shPath(real)} "$@"\n`, { mode: 0o755 })
+      const lane = w.lane('l1')
+      put(lane, 'app.txt', BASE['app.txt'].replace('a\n', 'the lane\n'))
+      put(w.root, 'app.txt', BASE['app.txt'].replace('h\n', 'the target\n'))
+      git(w.root, 'commit', '-qam', 'the target edits the last line')
+      const run = await childFold(lane, { PATH: `${bin}:${process.env.PATH ?? ''}` }, request)
+      const at = run.stdout.indexOf('VERDICT ')
+      const v = at === -1 ? undefined : JSON.parse(run.stdout.slice(at + 8))
+      const files = Object.keys(BASE).sort()
+      const tree = git(w.root, 'ls-tree', '-r', '--name-only', 'working').split('\n')
+      const gone = files.filter(name => !existsSync(join(w.root, name)))
+      const app = gitOk(w.root, 'cat-file', '-e', 'working:app.txt') ? git(w.root, 'show', 'working:app.txt') : '(none)'
+      check(`oldGit: on a git older than 2.40, ${what}`, v?.status === 'landed' && v.stage === 'line_merge' && files.every(name => tree.includes(name)) && gone.length === 0 && app === merged.trimEnd(), `${v === undefined ? `no verdict: ${run.stderr.slice(-300)}` : foldVerdictLine(v)}; working holds: ${tree.join(' ')}; gone from the checkout: ${gone.join(' ') || 'nothing'}`)
+      rmSync(w.scratch, { recursive: true, force: true })
+    }
+    await Promise.all([
+      landsWhole('old-git-unverified', { verifyCmd: '' }, 'a line merge with no verify command lands a commit that holds every file of the target, and no file leaves its checkout'),
+      landsWhole('old-git-verified', {}, 'a line merge with a verify command is verified on the whole tree and lands every file, not refused for a file the merge lost'),
+    ])
+  },
 }
 
 const WHERE: Record<string, string> = {
@@ -600,6 +627,7 @@ const WHERE: Record<string, string> = {
   groupEnds: "startCommandHook in src/integrations/event-hooks/commandRunner.ts and endProcessGroupOnly in src/platform/processes/processGroup.ts; commandVerdict in src/crew/fold/verify.ts passes the session's signal",
   removed: "removeEntry in src/crew/fold/git.ts removes only a path inside the root it is given, whatever path git reports",
   kept: "settleLaneWorktree in src/crew/fold/queue.ts moves the lane's branch to a reconciler's kept merge, with or without the lane's worktree",
+  oldGit: "mergeTrees in src/crew/fold/git.ts awaits mergeByFile, the road a git older than 2.40 takes, before its finally removes the scratch index",
 }
 
 await runRows(scenarios, WHERE)
