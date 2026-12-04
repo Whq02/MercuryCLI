@@ -17,6 +17,7 @@ prove-models-reference.ts
 prove-orient-writes-the-projects-own.ts
 prove-prompt-layers.ts
 prove-prompt-tiers-run.ts
+prove-prompt-tiers-seats.ts
 prove-prompt-tiers.ts
 prove-redeploy-tool-schema.ts
 prove-runner-lsp.ts
