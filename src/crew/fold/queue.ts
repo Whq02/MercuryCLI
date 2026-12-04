@@ -53,7 +53,7 @@ function withinNext(remedy: string, brief: string | undefined, kept: readonly st
 
 function unverifiedOf(request: FoldRequest, started = false): FoldVerification {
   const command = request.verifyCmd
-  return command === undefined || command.trim() === '' ? { state: 'unverified' } : { state: 'unverified', command, ...(started ? { exitCode: null } : {}) }
+  return command === undefined || command.trim() === '' ? { state: 'unverified' } : { state: 'unverified', command, ...(started ? { started: true as const } : {}) }
 }
 
 function verdictOf(run: Pick<Run, 'lane' | 'record' | 'waitedMs'>, outcome: Outcome): FoldVerdict {

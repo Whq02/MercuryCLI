@@ -94,7 +94,7 @@ export async function foldFinishedLane(lane: FinishedLane, ports: FoldPorts = {}
 }
 
 function checkedWords(verification: FoldVerdict['verification']): string {
-  if (verification === undefined || verification.state === 'unverified') return verification?.command === undefined ? 'unverified: no fold.verifyCmd is set' : unverifiedWords(verification.command, verification.exitCode)
+  if (verification === undefined || verification.state === 'unverified') return verification?.command === undefined ? 'unverified: no fold.verifyCmd is set' : unverifiedWords(verification.command, verification.started === true)
   const errors = verification.diagnostics ?? 0
   const covered = verification.checked === undefined ? '' : ` in ${verification.checked} of ${verification.checked + (verification.unchecked ?? 0)} changed files`
   const reported = `${errors} ${errors === 1 ? 'error' : 'errors'} from the language server${covered}`

@@ -543,7 +543,7 @@ const scenarios: Record<string, () => Promise<void>> = {
   async stopped() {
     const { foldVerdictLine } = await import(join(TREE, 'src/crew/fold/door.ts'))
     const verdictIn = (out: string) => (out.includes('VERDICT ') ? JSON.parse(out.slice(out.indexOf('VERDICT ') + 8)) : null)
-    const lineOf = (run: { stdout: string; stderr: string }): { v: { status?: string; verification?: { state?: string } } | null; line: string } => {
+    const lineOf = (run: { stdout: string; stderr: string }): { v: { status?: string; verification?: { state?: string; started?: boolean; exitCode?: number | null } } | null; line: string } => {
       const v = verdictIn(run.stdout)
       return { v, line: v === null ? `no verdict: ${run.stderr.slice(-300)}` : foldVerdictLine(v) }
     }
@@ -650,6 +650,7 @@ const scenarios: Record<string, () => Promise<void>> = {
           const { v, line } = lineOf(await childFold(lane, { FOLD_ROWS_ABORT_ON_FILE: started }, { verifyCmd: command }))
           const rendered = v === null ? '' : String(renderCrewPayloads([v]))
           check('stopped: a fold the session stopped while its verify command ran says the command did not finish, in its line and in its payload alike', v?.status === 'set_aside' && line.includes(`unverified: ${command} did not finish`) && !line.includes('did not run') && rendered.includes(`unverified: ${command} did not finish`), `${line} | ${rendered}`)
+          check('stopped: that payload says the command was started in a field of its own, and gives it no exit code', v?.verification?.started === true && v.verification.exitCode === undefined, JSON.stringify(v?.verification))
           rmSync(w.scratch, { recursive: true, force: true })
         })(),
         (async () => {

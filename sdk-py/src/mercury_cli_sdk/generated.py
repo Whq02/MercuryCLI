@@ -1366,6 +1366,7 @@ SessionFactsResultSwarmEventsItemPayloadsItemChoice8ConflictsItem = TypedDict("S
 SessionFactsResultSwarmEventsItemPayloadsItemChoice8Verification = TypedDict("SessionFactsResultSwarmEventsItemPayloadsItemChoice8Verification", {
     "state": "Literal[\"failed\"] | Literal[\"verified\"] | Literal[\"unverified\"] | Literal[\"diagnostics_clean\"] | Literal[\"timed_out\"]",
     "command": "NotRequired[str]",
+    "started": "NotRequired[Literal[True]]",
     "exitCode": "NotRequired[None | float]",
     "durationMs": "NotRequired[float]",
     "diagnostics": "NotRequired[float]",
@@ -1409,6 +1410,7 @@ SessionFactsResultSwarmEventsItemPayloadsItemChoice9ConflictsItem = TypedDict("S
 SessionFactsResultSwarmEventsItemPayloadsItemChoice9Verification = TypedDict("SessionFactsResultSwarmEventsItemPayloadsItemChoice9Verification", {
     "state": "Literal[\"failed\"] | Literal[\"verified\"] | Literal[\"unverified\"] | Literal[\"diagnostics_clean\"] | Literal[\"timed_out\"]",
     "command": "NotRequired[str]",
+    "started": "NotRequired[Literal[True]]",
     "exitCode": "NotRequired[None | float]",
     "durationMs": "NotRequired[float]",
     "diagnostics": "NotRequired[float]",
