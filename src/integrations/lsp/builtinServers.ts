@@ -107,6 +107,14 @@ export function probeBuiltinTsServer(): {
   return probe
 }
 
+export function projectCompilerEvidence(probe: { typescriptVersion?: string; projectCompiler?: { version: string; executable: boolean } }): string | undefined {
+  const project = probe.projectCompiler
+  if (!project) return undefined
+  const answers = probe.typescriptVersion ?? '?'
+  if (project.executable) return `typescript@${answers} · diagnostics by the project's typescript@${project.version}`
+  return `the project's typescript@${project.version} has no executable for ${process.platform}-${process.arch}, so ${answers} answers; run the project's install on this machine`
+}
+
 const spawnImplementation = new Map<string, { source: string; version?: string }>()
 
 function builtinTsServer(): Record<string, ScopedLspServerConfig> {
