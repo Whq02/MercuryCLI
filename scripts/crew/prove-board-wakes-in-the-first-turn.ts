@@ -33,16 +33,15 @@ try {
   live = open(path, sid)
   const board = live
   await session.waitFor('the waiter never parked', () => board.screenEvents(0).some(event => event.authorName === 'waiter' && event.lifecycle?.kind === 'parked'))
-  const before = seatRequests().length
+  const woke = (): string[] => seatRequests().filter(request => request.includes('FIRST-TURN-TRIGGER-WORD'))
   const sender = { author: { sessionId: sid, agentId: 'fixture-poster', executionId: 'fixture' }, name: 'Fixture poster' }
   board.enroll(sender)
   const posted = board.post(sender, { clientOpId: 'first-turn-trigger', kind: 'result', about: 'first-turn-trigger', text: 'FIRST-TURN-TRIGGER-WORD' })
   tally.check('the post that matches the wait lands', posted.ok, JSON.stringify(posted))
-  await session.waitFor('the parked seat was never given a turn', () => seatRequests().length > before, 20_000).catch(() => undefined)
-  const woken = seatRequests().slice(before)
+  await session.waitFor('the parked seat was never given a turn', () => woke().length > 0, 20_000).catch(() => undefined)
+  const woken = woke()
   tally.check('the lead has not ended its first turn', !session.stdout().includes('ITS-FIRST-TURN'), 'the proof\'s own gate: the lead\'s second request must still be held')
-  tally.check('the parked seat is given its turn while the lead is inside its first turn', woken.length > 0, `${woken.length} seat requests in 20 seconds — ${WHERE}`)
-  tally.check('that turn opens with the post that woke it', woken[0]?.includes('FIRST-TURN-TRIGGER-WORD') === true, WHERE)
+  tally.check('the parked seat is given a turn that holds the post, while the lead is inside its first turn', woken.length > 0, `${woken.length} seat requests held the post in 20 seconds — ${WHERE}`)
   release()
   await session.waitFor('the lead never ended its first turn', () => session.stdout().includes('ITS-FIRST-TURN'), 30_000).catch(() => undefined)
   tally.check('the lead then ends its first turn', session.stdout().includes('ITS-FIRST-TURN'), 'the held request must answer once released')

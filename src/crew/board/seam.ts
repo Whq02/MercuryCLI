@@ -252,7 +252,7 @@ export function watchSwarmLaunch(agentId: string, signal: AbortSignal): void {
 
 export function swarmOwnerPost(input: OwnerPostInput): OwnerPostReceipt {
   const store = swarmStore(), principal = swarmPrincipal()
-  return store && principal ? store.postOwner(principal, input) : { ok: false, reason: 'This run only reads; open the session to post on its crew board.' }
+  return store && principal ? store.postOwner(principal, input) : { ok: false, reason: 'No live wave; /swarm on opens it.' }
 }
 export function latchSwarmCrewmate(agentId: string, name: string, team?: string, signal?: AbortSignal): void {
   if (!roads.has(key(agentId))) roads.set(key(agentId), { on: true, execution: randomUUID(), name, active: true })

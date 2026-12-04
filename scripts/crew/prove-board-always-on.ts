@@ -163,12 +163,12 @@ tally.section('§4 a custom agent: a tool allow-list does not take CrewBoard awa
     tally.check('an agent whose tools are "Read" holds Read and CrewBoard in full, and no shell', holds(reader, 'Read') && inFull(reader, 'CrewBoard') && !holds(reader, 'Bash'), `its tools: ${namesOf(reader)} — resolveAgentTools in src/tools/crewmate/crewmateLifecycle.ts must keep CrewBoard for a crewmate whose agent lists its tools`)
     tally.check('an agent that disallows CrewBoard by name does not hold it, and keeps its shell', quiet !== undefined && !holds(quiet, 'CrewBoard') && holds(quiet, 'Bash'), `its tools: ${namesOf(quiet)} — a disallowedTools entry naming CrewBoard is the user's word and must hold (resolveAgentTools)`)
     await session.end()
-    const before = bodiesOf(world, LEAD_MODEL).length
+    const asked = (): WireBody | undefined => bodiesOf(world, LEAD_MODEL).find(body => JSON.stringify(body.messages ?? []).includes('lead-under-agent:'))
     const led = bootLead(world, ['--sovereign', '--agent', 'lists-lead'], TOOLS)
     try {
       led.submit('lead-under-agent: say you are ready.')
-      await led.waitFor('the lead under --agent never asked', () => bodiesOf(world, LEAD_MODEL).length > before)
-      const own = bodiesOf(world, LEAD_MODEL)[before]
+      await led.waitFor('the lead under --agent never asked', () => asked() !== undefined)
+      const own = asked()
       tally.check('a lead started under --agent, whose agent lists "Read" alone, runs on that agent\'s prompt and still holds Crewmate and CrewBoard', JSON.stringify(own?.system ?? '').includes('Lead the listed work.') && holds(own, 'Crewmate') && inFull(own, 'CrewBoard'), `its tools: ${namesOf(own).slice(0, 400)} — an agent's tool list narrows a seat, never the lead; a lead that can launch seats must be able to post to them (the main thread's list in src/tools/kit/toolList.ts)`)
       await led.end()
     } finally {

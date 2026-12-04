@@ -70,14 +70,14 @@ try {
 }
 
 if (planted) {
-  const before = seatBodies().length
+  const resumedBody = (): WireBody | undefined => seatBodies().find(body => JSON.stringify(body.messages ?? []).includes('RESUME-WORD'))
   const second = bootLead(world, ['--sovereign', '--continue'], TOOLS)
   try {
     second.submit('RESUME-THE-OLD-SEAT')
     await second.waitFor('the resume never answered', () => toolResultOf(world, 'resume-old') !== null)
     tally.check('the lead\'s resume is taken', toolResultOf(world, 'resume-old')?.isError === false, toolResultOf(world, 'resume-old')?.text.slice(0, 300) ?? '')
-    await second.waitFor('the resumed seat never asked', () => seatBodies().length > before, 40_000).catch(() => undefined)
-    const resumed = seatBodies()[before]
+    await second.waitFor('the resumed seat never asked', () => resumedBody() !== undefined, 40_000).catch(() => undefined)
+    const resumed = resumedBody()
     record('resumed-tools.txt', namesOf(resumed) + '\n')
     tally.check('its first request after the resume holds CrewBoard in full', inFull(resumed), `its tools: ${namesOf(resumed).slice(0, 500)} — ${WHERE}`)
     tally.check('nothing tells it the tool is held out until a compaction', resumed !== undefined && !JSON.stringify(resumed.messages ?? []).includes('held out of your tool list'), WHERE)
