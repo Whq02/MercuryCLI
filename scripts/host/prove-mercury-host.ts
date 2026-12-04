@@ -77,11 +77,27 @@ const contents = 'fixture model bytes'
 writeFileSync(join(bank, 'model.gguf'), contents)
 writeFileSync(join(bank, 'SHA256SUMS'), createHash('sha256').update(contents).digest('hex') + '  model.gguf\n')
 const tiny = { ...large, files: ['model.gguf'] }
-await verifyBoxBank(local, tiny, bank, hostRunner, signal)
+const bankBox = process.platform === 'win32' ? { ...local, os: 'windows' as const } : local
+await verifyBoxBank(bankBox, tiny, bank, hostRunner, signal)
+if (process.platform === 'win32') {
+  const pwshModules = join(process.env.ProgramFiles ?? 'C:\\Program Files', 'PowerShell', '7', 'Modules')
+  if (!existsSync(pwshModules)) console.log('not read on Windows: no PowerShell 7 modules at ' + pwshModules)
+  else {
+    const inherited = process.env.PSModulePath
+    process.env.PSModulePath = pwshModules + (inherited ? ';' + inherited : '')
+    try {
+      await verifyBoxBank(bankBox, tiny, bank, hostRunner, signal)
+    } finally {
+      if (inherited === undefined) delete process.env.PSModulePath
+      else process.env.PSModulePath = inherited
+    }
+    console.log("MERCURY HOST GREEN · a bank on this Windows computer verifies when Mercury inherits PowerShell 7's module path")
+  }
+}
 writeFileSync(join(bank, 'model.gguf'), 'corrupt')
-await assert.rejects(() => verifyBoxBank(local, tiny, bank, hostRunner, signal), /checksum failed/)
+await assert.rejects(() => verifyBoxBank(bankBox, tiny, bank, hostRunner, signal), /checksum failed/)
 writeFileSync(join(bank, 'SHA256SUMS'), '0'.repeat(64) + '  ../escape\n')
-await assert.rejects(() => verifyBoxBank(local, tiny, bank, hostRunner, signal), /Unsafe path/)
+await assert.rejects(() => verifyBoxBank(bankBox, tiny, bank, hostRunner, signal), /Unsafe path/)
 console.log('MERCURY HOST GREEN · bank verifies bytes, completeness and safe paths')
 const { boxFacts } = await import('../../src/models/hosting/boxes.js')
 if (process.platform === 'win32') {

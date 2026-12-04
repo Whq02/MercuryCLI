@@ -112,10 +112,15 @@ try {
     check('stored preferences match the created rental', readTunePreferences(model)?.conversations === conversations, 'the confirmed tune must be saved per model; see readTunePreferences and runTune in src/models/hosting/tune.ts')
     check('ready pod controls expose Tune without closing and reopening', await waitFor(() => mounted!.screen().includes('Tune · quality'), 4000))
     await capture('controls'); await close()
-    popup.openSettingsPopup(llmHostPopupRequest(observed)); await step('door-models'); await choose('Machines I’m paying for'); await step('paid-pods'); await choose(record.id); await step('pod-controls')
-    await choose('Tune ·'); await step('tune-quality'); await choose('Balanced'); await step('tune-context'); await choose('4 × 128k'); await step('tune-thinking'); await choose('max'); await step('tune-confirm'); await capture('reload-confirm'); await choose('Confirm · reload'); await step('pod-controls')
-    check('a door-rented pod retunes in place without a second rental', rp.state.creates === queued.length && readHostRecord(record.id)?.tune?.conversations === 4 && readHostRecord(record.id)?.tune?.effort === 'max', 'a Tune from pod-controls must update the existing record and create no second pod; see the pod-controls step in src/models/hosting/index.ts and runTune in src/models/hosting/tune.ts')
-    await close(); closeHostTunnel(record.id)
+    if (process.platform === 'win32') {
+      console.log('not read on Windows: a door-rented pod retunes in place; restartHostScript runs on the local Python, which has no fcntl, /proc or os.killpg')
+    } else {
+      popup.openSettingsPopup(llmHostPopupRequest(observed)); await step('door-models'); await choose('Machines I’m paying for'); await step('paid-pods'); await choose(record.id); await step('pod-controls')
+      await choose('Tune ·'); await step('tune-quality'); await choose('Balanced'); await step('tune-context'); await choose('4 × 128k'); await step('tune-thinking'); await choose('max'); await step('tune-confirm'); await capture('reload-confirm'); await choose('Confirm · reload'); await step('pod-controls')
+      check('a door-rented pod retunes in place without a second rental', rp.state.creates === queued.length && readHostRecord(record.id)?.tune?.conversations === 4 && readHostRecord(record.id)?.tune?.effort === 'max', 'a Tune from pod-controls must update the existing record and create no second pod; see the pod-controls step in src/models/hosting/index.ts and runTune in src/models/hosting/tune.ts')
+      await close()
+    }
+    closeHostTunnel(record.id)
     mounted.unmount(); mounted = undefined
   }
   const { saveVendorKey } = await import('../../src/models/hosting/vendors/client.ts')

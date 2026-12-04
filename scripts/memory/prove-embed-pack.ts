@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -15,7 +15,12 @@ for (const key of ['MERCURY_NATIVE_PACK_DIR', 'MERCURY_EMBED_MODEL', 'MERCURY_HO
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.chdir(ROOT)
 const { removeScratch } = await import('../lib/removeScratch.ts')
+let linksOut = true
 const removeOwnScratch = (): void => {
+  if (!linksOut) {
+    console.log(`  [WARN] ${SCRATCH} holds links into the bundle that could not be taken out, so it is left for the system`)
+    return
+  }
   try {
     removeScratch(SCRATCH)
   } catch (error) {
@@ -38,7 +43,7 @@ const finish = (note: string): never => {
 const pack = await import('../../src/platform/native/pack.js')
 const loader = await import('../../src/platform/native/loader.js')
 const { NATIVE_EXPORTS } = await import('../../src/platform/native/exports.js')
-const { nativePackOfOneFile } = await import('../lib/nativePackFixture.ts')
+const { copyBuiltBundle, nativePackOfOneFile } = await import('../lib/nativePackFixture.ts')
 const { NATIVE_ENGINE_NAMES } = await import('../vendor/nativeFiles.ts')
 const models = await import('../../src/sessions/mneme/embedModels.js')
 
@@ -196,9 +201,7 @@ console.log('\n[P] the pack — the manifest, the surface, the honest degrade')
   const distModels = join(dist, 'vendor', 'embed-models', models.embedDefaultModel().file)
   if (existsSync(distModels) && pack.readNativeManifest(pack.nativePackDirFor(dist, PLATFORM))?.files.some(file => file.packs.includes('embed')) === true) {
     const bundle = join(SCRATCH, 'bundle')
-    mkdirSync(join(bundle, 'vendor'), { recursive: true })
-    for (const name of readdirSync(dist)) if (statSync(join(dist, name)).isFile()) copyFileSync(join(dist, name), join(bundle, name))
-    for (const name of readdirSync(join(dist, 'vendor'))) symlinkSync(join(dist, 'vendor', name), join(bundle, 'vendor', name), 'junction')
+    const copy = copyBuiltBundle(dist, bundle, ['embed-models'])
     const { nodeBinPath } = await import('../lib/nodeBin.ts')
     const emptyHome = join(SCRATCH, 'empty-home2')
     mkdirSync(join(emptyHome, '.mercury'), { recursive: true })
@@ -217,11 +220,12 @@ console.log('\n[P] the pack — the manifest, the surface, the honest degrade')
         return `health ended ${String(ran.status)}: ${(ran.stderr ?? '').trim().split('\n').slice(-2).join(' | ')}`
       }
     }
-    const riding = embedderRow()
-    check('a stripped install resolves the model that rides the artifact (a copy of the bundle outside the checkout, an empty home)', riding.startsWith(`present: ${models.embedDefaultModel().name} `), riding)
-    removeScratch(join(bundle, 'vendor', 'embed-models'))
     const without = embedderRow()
-    check('…and it is that copy that serves: with the model folder gone from beside the bundle the row is degraded', without.startsWith('degraded: '), without)
+    check('a copy of the bundle outside the checkout, with an empty home and no model folder beside it, reads the embedder degraded', without.startsWith('degraded: '), without)
+    copy.link('embed-models')
+    const riding = embedderRow()
+    check('with the model folder beside it, a stripped install resolves the model that rides the artifact', riding.startsWith(`present: ${models.embedDefaultModel().name} `), riding)
+    linksOut = copy.unlink()
   } else {
     warn('no built dist on this host — the rides-the-artifact leg is skipped (bun run build.ts vendors it)')
   }
