@@ -134,6 +134,8 @@ section('(2) what holds each order: a scene whose recording changes when the two
   const twiceRecordable = SCENARIOS.filter(scenario => scenario.oncePerProcess !== true)
   const rows = HELD.filter(row => ORDER.includes(row.first) && ORDER.includes(row.second))
 
+  const { settleDapAdapterProbes } = await import('../../src/integrations/debugger/client/adapters.ts')
+  await settleDapAdapterProbes()
   const asItStands = new Map<string, string>()
   for (const scenario of twiceRecordable) asItStands.set(scenario.name, textOf(await record(scenario)))
   for (const row of rows) {

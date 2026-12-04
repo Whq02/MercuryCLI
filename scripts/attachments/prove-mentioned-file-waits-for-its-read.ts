@@ -181,6 +181,8 @@ try {
   const { processAtMentionedFiles } = await import(`${root}/src/engine/attachments/mentionResolvers.ts`)
   const { normalizeAttachmentForAPI } = await import(`${root}/src/engine/messages/attachmentText.ts`)
   const { ReadTool } = await import(`${root}/src/tools/read/ReadTool.ts`)
+  const { settleDapAdapterProbes } = await import(`${root}/src/integrations/debugger/client/adapters.ts`)
+  await settleDapAdapterProbes()
 
   type ReadCall = (input: { file_path: string }, context: { abortController: AbortController }, ...rest: unknown[]) => Promise<unknown>
   const realRead = (ReadTool.call as ReadCall).bind(ReadTool)
