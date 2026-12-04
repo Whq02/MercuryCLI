@@ -7,7 +7,7 @@ import { geminiRequestPin } from '../../models/facts/pins/geminiPins.js'
 import { onLocalPromptRoute } from '../../models/roads/localPromptProfile.js'
 import { MERCURY_CONSTITUTION, MERCURY_SHORT_MAIN } from './mercuryContract.js'
 
-export type PromptTier = 'stock' | 'short'
+type PromptTier = 'stock' | 'short'
 
 const SHORT_FROM = '2026-09-02'
 
