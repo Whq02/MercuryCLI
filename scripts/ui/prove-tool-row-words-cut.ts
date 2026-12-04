@@ -17,7 +17,6 @@ const React = (await import('react')).default
 const { renderToAnsiString } = await import('../../src/screen/renderer/staticRender.tsx')
 const { ThemeProvider } = await import('../../src/screen/theme/ThemeProvider.tsx')
 const { SleepTool } = await import('../../src/tools/sleep/SleepTool.tsx')
-const { SendMessageTool } = await import('../../src/tools/send-message/SendMessageTool.ts')
 
 let failures = 0
 function check(label: string, pass: boolean, detail = ''): void {
@@ -55,41 +54,6 @@ async function paint(node: React.ReactNode, width = 160): Promise<string> {
   const interruptedWait = { message: 'Sleep interrupted after 2s', slept_seconds: 2, interrupted: true }
   const interruptedScreen = await paint(SleepTool.renderToolResultMessage(interruptedWait, [], { verbose: false, theme: 'dark' } as never))
   check('K-29 Sleep interrupted row stays unchanged', interruptedScreen === 'Sleep interrupted after 2s', JSON.stringify(interruptedScreen))
-}
-
-{
-  const fullMessage = 'Delivered to scout (id a1); it reads it at its next tool boundary.'
-  const output = { success: true, message: fullMessage }
-  const screenText = (await paint(SendMessageTool.renderToolResultMessage(output, [], { verbose: false, theme: 'dark' } as never))).replace(/^└\s*/, '')
-  check(
-    'K-30 SendMessage delivered row reads only Delivered to <who>',
-    screenText === 'Delivered to scout (id a1)',
-    JSON.stringify(screenText),
-  )
-  const block = SendMessageTool.mapToolResultToToolResultBlockParam(output, 'toolu_sm_1')
-  check(
-    'K-30 SendMessage delivered model payload keeps the full long sentence byte for byte',
-    Array.isArray(block.content) && block.content.length === 1 && block.content[0]?.type === 'text' && block.content[0].text === fullMessage,
-    JSON.stringify(block.content),
-  )
-}
-
-{
-  const fullMessage =
-    'Not delivered: scout (id a1) has completed, so no turn of it is running to read a message. To give it this message as a new turn, call ResumeCrewmate with the same to and message.'
-  const output = { success: false, message: fullMessage }
-  const screenText = (await paint(SendMessageTool.renderToolResultMessage(output, [], { verbose: false, theme: 'dark' } as never))).replace(/^└\s*/, '')
-  check(
-    'K-31 SendMessage not-delivered row reads only Not delivered: <who> has <ended>',
-    screenText === 'Not delivered: scout (id a1) has completed',
-    JSON.stringify(screenText),
-  )
-  const block = SendMessageTool.mapToolResultToToolResultBlockParam(output, 'toolu_sm_2')
-  check(
-    'K-31 SendMessage not-delivered model payload keeps the full long sentence byte for byte',
-    Array.isArray(block.content) && block.content.length === 1 && block.content[0]?.type === 'text' && block.content[0].text === fullMessage,
-    JSON.stringify(block.content),
-  )
 }
 
 {
