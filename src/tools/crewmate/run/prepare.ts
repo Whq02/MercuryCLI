@@ -23,6 +23,7 @@ import { passedOver } from '../../../platform/errors/passedOver.js'
 import { createUserMessage, extractTextContent } from '../../../engine/messages/messages.js'
 import { getCrewmateTranscriptPath, readCrewmateMetadata, registerCrewmateTranscriptDestination, writeCrewmateMetadata } from '../../../sessions/transcripts/sessionStorage.js'
 import { swarmBrief } from '../../../crew/board/seam.js'
+import { promptTierOf } from '../../../engine/system-prompt/promptTier.js'
 import { asSystemPrompt } from '../../../engine/system-prompt/systemPromptType.js'
 import { isRestrictedToExtensionsOnly, isSourceAdminTrusted } from '../../../platform/settings/extensionOnlyPolicy.js'
 import type { MercuryCrewmateSeat } from '../../../engine/system-prompt/mercuryContract.js'
@@ -176,7 +177,7 @@ export async function prepareCrewmateRun({ agentId, name, description, abortCont
     ))
   if (reviewReceipt !== undefined) systemPrompt.push(REVIEW_BRIEF, `Your declared review receipt is ${reviewReceipt}. Only its Review section is editable. Run bun verification under scripts, bash suite runners, or bun run typecheck in the frozen worktree; a with-box-lock.sh wrapper with a literal temporary BASE is accepted. Verification commands have a fresh temporary home and filesystem confinement: sources and the report are read-only, temporary results are writable. Ordinary permission checks still apply; unavailable confinement refuses without running.`)
   if (structuredOutputSpec !== undefined) systemPrompt.push(contractLine(structuredOutputSpec))
-  const swarmWords = swarmBrief(agentId, override?.swarmBrief)
+  const swarmWords = swarmBrief(agentId, override?.swarmBrief, promptTierOf(resolvedAgentModel) === 'short')
   if (swarmWords !== null) systemPrompt.push(swarmWords)
 
   const { childContext, thinkingOverride } = childContextOf({ toolUseContext, posture, thinkingConfigOverride, agentId, agentDefinition, abortController, agentGetAppState, isAsync, tools, resolvedAgentModel, mcp, isFork, querySource, readFileState, contentReplacementState, childContextRef, worktreePath, agentKind, seatHolder, description, onWait, preserveToolUseResults })

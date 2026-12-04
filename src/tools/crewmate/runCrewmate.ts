@@ -123,7 +123,6 @@ export type RunCrewmateParams = {
   isAsync: boolean
   querySource: QuerySource
   availableTools: Tools
-  resumed?: boolean
   agentKind?: 'crewmate'
   seat?: MercuryCrewmateSeat
   canShowPermissionPrompts?: boolean
@@ -671,7 +670,6 @@ export async function* runCrewmate(
     canUseTool,
     isAsync,
     querySource,
-    resumed,
     agentKind = 'crewmate',
     seat = 'a crewmate',
     forkContextMessages,

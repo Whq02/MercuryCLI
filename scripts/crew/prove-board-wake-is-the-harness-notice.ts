@@ -74,7 +74,7 @@ let board: ReturnType<typeof open> | undefined
 let transcript = ''
 try {
   await host.initialize({})
-  await prompt('/swarm on', 'Swarm on for new crewmates')
+  await prompt('/swarm on', 'Crew chat rows shown for this session')
   await prompt('Wait for crew questions.', 'Lead is waiting.')
   await sleep(500)
   const path = findFiles(world.config, 'board.sqlite')[0]!
