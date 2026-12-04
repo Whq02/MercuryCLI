@@ -59,6 +59,7 @@ const CLASS: Record<string, { kind: Kind; why: string; closes?: string }> = {
   Service: { kind: 'runs', why: 'starts a program of the project and keeps it running', closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
   Test: { kind: 'runs', why: 'runs the project\'s test framework', closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
   Launch: { kind: 'runs', why: 'runs a launch profile the project defines', closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
+  Debug: { kind: 'runs', why: 'starts a program of the project under a debugger', closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
   Journey: { kind: 'runs', why: 'starts services and drives an application', closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
   Computer: { kind: 'runs', why: 'drives the desktop: what an application then saves is that application\'s write', closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
   Browser: { kind: 'runs', why: 'drives a browser; a download lands in the session\'s own folder', closes: 'checkpoint 7, the lease wall (crew.leases.wall)' },
@@ -101,10 +102,10 @@ const CLASS: Record<string, { kind: Kind; why: string; closes?: string }> = {
   mcp__mercury__lease_list: { kind: 'reads', why: 'reads the lease store' },
   mcp__mercury__render_tui: { kind: 'reads', why: 'captures the interface as an image it returns' },
 }
-const OPEN_RUNNERS_CEILING = 6
-const OPEN_RUNNERS = ['Service', 'Test', 'Launch', 'Journey', 'Computer', 'Browser']
+const OPEN_RUNNERS_CEILING = 7
+const OPEN_RUNNERS = ['Service', 'Test', 'Launch', 'Debug', 'Journey', 'Computer', 'Browser']
 const UNREACHED_CEILING = 1
-const CONDITIONAL: Array<[string, string]> = [['godot/GodotTool.ts', 'GodotTool'], ['unity/UnityTool.ts', 'UnityTool'], ['blender/BlenderTool.ts', 'BlenderTool'], ['aseprite/AsepriteTool.ts', 'AsepriteTool'], ['video/VideoTool.tsx', 'VideoTool'], ['powershell/PowerShellTool.tsx', 'PowerShellTool']]
+const CONDITIONAL: Array<[string, string]> = [['debug/DebugTool.ts', 'DebugTool'], ['godot/GodotTool.ts', 'GodotTool'], ['unity/UnityTool.ts', 'UnityTool'], ['blender/BlenderTool.ts', 'BlenderTool'], ['aseprite/AsepriteTool.ts', 'AsepriteTool'], ['video/VideoTool.tsx', 'VideoTool'], ['powershell/PowerShellTool.tsx', 'PowerShellTool']]
 
 const AREAS = ['owned', 'free'] as const
 const world = await openLaneWorld(
