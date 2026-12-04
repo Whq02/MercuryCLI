@@ -33,7 +33,7 @@ const floors = await import('../../src/platform/native/cpuFloor.js')
 const { NATIVE_EXPORTS } = await import('../../src/platform/native/exports.js')
 const { nativePackOfOneFile } = await import('../lib/nativePackFixture.ts')
 const { nativeGpuFor } = await import('../vendor/nativeFiles.ts')
-const { cmakeOffPlan } = await import('../vendor/nativeCargo.ts')
+const { cmakeOffPlan, nativeHindrance } = await import('../vendor/nativeCargo.ts')
 const models = await import('../../src/integrations/voice/whisperModels.js')
 const transcribe = await import('../../src/integrations/voice/transcribe.js')
 const wav = await import('../../src/integrations/voice/wav.js')
@@ -301,6 +301,28 @@ console.log('\n[K] whisper.cpp is compiled at the floor the build plans, or the 
   check('a planned compiler is matched by the program cmake resolved it to, and a variable cmake is not handed is not asked for', off.length === 0, cmakeHint + off.join(' · '))
   off = cmakeOffPlan('CMAKE_GENERATOR:INTERNAL=Visual Studio 17 2022\nCMAKE_C_COMPILER:FILEPATH=C:/VS/bin/Hostarm64/arm64/cl.exe\nCMAKE_C_COMPILER_TARGET:UNINITIALIZED=aarch64-pc-windows-msvc\n', toolchain)
   check('a cache from another generator and compiler names both', off.join(' · ') === 'CMAKE_GENERATOR=Visual Studio 17 2022 where the plan says Ninja · CMAKE_C_COMPILER=C:/VS/bin/Hostarm64/arm64/cl.exe where the plan says clang-cl', cmakeHint + off.join(' · '))
+}
+
+console.log('\n[L] what stops the transcriber\'s build is said before cargo runs, with what to install')
+{
+  const command = 'bun run scripts/vendor/build-native.ts --pack whisper'
+  const windows = { packs: ['whisper'], command, target: 'win32-x64', system: 'win32', host: 'win32', cross: false, triple: 'x86_64-pc-windows-msvc', cargo: true, cmake: true, libclang: true, targetInstalled: true }
+  const hindranceHint = 'nativeHindrance in scripts/vendor/nativeCargo.ts; got: '
+  let stops = nativeHindrance({ ...windows, libclang: false })
+  check(
+    'a Windows target with cmake and no libclang is not built: the reason says its bundled bindings do not compile there, and the remedy names LLVM, the variable and the command',
+    stops !== null && stops.why.includes('no libclang') && stops.why.includes('do not compile for Windows') && stops.remedy.includes('winget install LLVM.LLVM') && stops.remedy.includes('LIBCLANG_PATH') && stops.remedy.endsWith(`re-run ${command}.`),
+    hindranceHint + JSON.stringify(stops),
+  )
+  stops = nativeHindrance({ ...windows, cmake: false, libclang: false })
+  check('with neither tool the cmake remedy speaks first', stops !== null && stops.why.startsWith('no cmake on PATH') && stops.remedy.includes('winget install Kitware.CMake') && !stops.remedy.includes('LLVM'), hindranceHint + JSON.stringify(stops))
+  check('with both it is built', nativeHindrance(windows) === null, hindranceHint + JSON.stringify(nativeHindrance(windows)))
+  stops = nativeHindrance({ ...windows, target: 'linux-x64', system: 'linux', host: 'linux', triple: 'x86_64-unknown-linux-gnu', libclang: false })
+  check('off Windows no libclang stops nothing: the bindings whisper-rs ships are used', stops === null, hindranceHint + JSON.stringify(stops))
+  stops = nativeHindrance({ ...windows, packs: ['desktop'], cmake: false, libclang: false })
+  check('a file that holds no transcriber needs neither tool', stops === null, hindranceHint + JSON.stringify(stops))
+  stops = nativeHindrance({ ...windows, cargo: false })
+  check('with no cargo nothing is built, and the remedy names the toolchain and cmake', stops !== null && stops.why === 'no cargo on PATH' && stops.remedy.includes('https://rustup.rs') && stops.remedy.includes('cmake'), hindranceHint + JSON.stringify(stops))
 }
 
 console.log('\n[1] the vendor build')

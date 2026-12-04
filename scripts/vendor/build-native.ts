@@ -37,7 +37,7 @@ import {
   type NativeExportNames,
   type NativeSystem,
 } from './nativeBindings.ts'
-import { buildNativeFacade, cmakeOffPlan, libclangFound, NATIVE_FACADE_CRATE, NATIVE_WORKSPACE_MANIFEST, nativeFacadeArgs, nativeToolVersion, runInNativeWorkspace, transcriberBuildEnv, transcriberPlanEnv } from './nativeCargo.ts'
+import { buildNativeFacade, cmakeOffPlan, libclangFound, NATIVE_FACADE_CRATE, NATIVE_WORKSPACE_MANIFEST, nativeFacadeArgs, nativeHindrance, nativeToolVersion, runInNativeWorkspace, transcriberBuildEnv, transcriberPlanEnv } from './nativeCargo.ts'
 import { NATIVE_ENGINE_NAMES, NATIVE_FILES, NATIVE_PACK_CRATES, nativeFileName, nativeGpuFor, type NativeFileSpec } from './nativeFiles.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -111,20 +111,11 @@ const requestOf = (spec: NativeFileSpec): { features: string[]; platform: string
 const whatOf = (spec: NativeFileSpec): string => `${spec.packs.map(pack => WORDS[pack].what).join(' and ')} ${spec.packs.length > 1 ? 'are' : 'is'}`
 const planEnv = (spec: NativeFileSpec): Record<string, string> => (spec.packs.includes('whisper') ? transcriberPlanEnv(SHIP.platform, SHIP.arch) : {})
 
-function cmakeRemedy(): string {
-  if (process.platform === 'darwin') return 'brew install cmake'
-  if (process.platform === 'win32') return 'winget install Kitware.CMake'
-  return 'apt-get install cmake (or your package manager)'
-}
-
 function hindranceOf(spec: NativeFileSpec, tools: Tools): Hindrance | null {
-  const transcriber = spec.packs.includes('whisper')
-  if (tools.cargo === null) return { why: 'no cargo on PATH', remedy: `; install a Rust toolchain (https://rustup.rs)${transcriber ? ' and cmake,' : ''} and re-run ${commandOf(spec)}${spec.packs.includes('voice') ? ', or put sox/ffmpeg on PATH for the recorder fallback' : ''}.` }
-  if (CROSS && TRIPLE === null) return { why: `no cargo target triple is known for ${PLATFORM}`, remedy: '.' }
-  if (CROSS && !tools.targetInstalled) return { why: `the rustup target ${TRIPLE} is not installed on this machine`, remedy: `; install it (rustup target add ${TRIPLE}) and re-run ${commandOf(spec)}.` }
-  if (transcriber && tools.cmake === null) return { why: 'no cmake on PATH (whisper.cpp compiles through it)', remedy: `; install cmake (${cmakeRemedy()}) and re-run ${commandOf(spec)}.` }
-  if (transcriber && SHIP.platform === 'win32' && libclangFound() === null) return { why: 'no libclang found (on Windows whisper-rs generates its bindings with it; the ones it ships are for Linux)', remedy: `; install LLVM (winget install LLVM.LLVM) or set LIBCLANG_PATH to its bin folder, and re-run ${commandOf(spec)}.` }
-  return null
+  return nativeHindrance({
+    packs: spec.packs, command: commandOf(spec), target: PLATFORM, system: SHIP.platform, host: process.platform, cross: CROSS, triple: TRIPLE,
+    cargo: tools.cargo !== null, cmake: tools.cmake !== null, libclang: libclangFound() !== null, targetInstalled: tools.targetInstalled,
+  })
 }
 
 function whisperEngine(graph: Package[]): Engine {
