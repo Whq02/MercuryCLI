@@ -162,7 +162,6 @@ try {
   assert.equal(session.releaseVoiceCaptureOnExit(), false)
   assert.equal(fx.calls(), 2)
   process.env.MERCURY_NATIVE_PACK_DIR = empty
-  loader.resetNativeForTest()
   outcome = await session.toggleVoiceCapture()
   assert.equal(outcome.kind, 'refused')
   assert.equal(session.voiceSnapshot().phase, 'idle')
