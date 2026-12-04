@@ -4,6 +4,7 @@ export const host: KeyHost = {
   id: 'vercel-ai-gateway',
   label: 'Vercel AI Gateway',
   baseUrl: 'https://ai-gateway.vercel.sh/v1',
+  otherAddresses: ['https://eu.ai-gateway.vercel.sh/v1', 'https://us.ai-gateway.vercel.sh/v1'],
   dialect: 'chat-completions',
   keyEnv: ['AI_GATEWAY_API_KEY', 'VERCEL_AI_GATEWAY_API_KEY'],
   keyPage: 'https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys&title=AI+Gateway+API+Keys',
@@ -27,7 +28,7 @@ export const host: KeyHost = {
   note: 'gives $5 a month for Free Tier models only; the rest need bought credits',
   sources: [
     { url: 'https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-chat-completions', read: '2026-12-04' },
-    { url: 'https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-chat-completions/reasoning', read: '2026-12-04' },
+    { url: 'https://vercel.com/docs/ai-gateway/security-and-compliance/regional-hosting', read: '2026-12-04' },
     { url: 'https://vercel.com/docs/ai-gateway/authentication-and-byok/api-keys', read: '2026-12-04' },
     { url: 'https://vercel.com/docs/ai-gateway/pricing', read: '2026-12-04' },
     { url: 'https://ai-gateway.vercel.sh/v1/models', read: '2026-12-04' },
