@@ -135,11 +135,13 @@ export function getModelBlockingLimit(model: string): number {
   return blockingLimitOf(model, modelMaxWindow(model))
 }
 
+export function chosenBelowModel(model: string): boolean {
+  return getBlockingLimit(model) < getModelBlockingLimit(model)
+}
+
 export function windowHolding(model: string, tokens: number): { window: number; effective: number; blockingLimit: number; own: boolean } {
-  const chosen = resolveAutoFoldWindow(model).window
-  const most = modelMaxWindow(model)
-  const own = chosen < most && tokens >= blockingLimitOf(model, chosen)
-  const window = own ? most : chosen
+  const own = chosenBelowModel(model) && tokens >= getBlockingLimit(model)
+  const window = own ? modelMaxWindow(model) : resolveAutoFoldWindow(model).window
   return { window, effective: effectiveSizeOf(model, window), blockingLimit: blockingLimitOf(model, window), own }
 }
 

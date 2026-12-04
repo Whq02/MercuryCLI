@@ -20,8 +20,8 @@ import { advanceContextEpoch, getContextEpoch } from '../run/contextEpochs.js'
 import { buildFoldLedger, renderFoldLedger, withKeptLedgerRows } from './foldLedger.js'
 import { ownerFromToolUseContext, rosterOwnerFromToolUseContext } from '../run-owner/resolveOwner.js'
 import { buildRunContinuationCapsule } from '../run/runContinuationCapsule.js'
-import { getModelFoldThreshold, getTurnReserveTokens } from '../compaction-window/autoFoldWindow.js'
-import { chosenBelowModel, settleHoldAfterFold } from './windowHold.js'
+import { chosenBelowModel, getModelFoldThreshold, getTurnReserveTokens } from '../compaction-window/autoFoldWindow.js'
+import { settleHoldAfterFold } from './windowHold.js'
 import { getFoldPrompt, renderFoldedWork } from './summariserPrompt.js'
 import { computeVerbatimRecentTail, DEFAULT_KEEP_ROUNDS, foldLandingCeiling, foldableResults, foldedResultPlaceholder, isMercuryFoldKeepTailEnabled, withFoldedResults } from './verbatimTail.js'
 import { operatorTextOf, selectOperatorMessages } from '../compaction-window/operatorMessages.js'
@@ -680,7 +680,7 @@ export async function foldConversation(
       capsule,
       querySource: refoldInfo?.querySource ?? context.options.querySource,
     })
-    if (aim !== undefined) settleHoldAfterFold(owner, context.options.engineModel, tokensAfter, aim)
+    if (aim !== undefined) settleHoldAfterFold(incomingContext, context.options.engineModel, tokensAfter, aim)
     return finished
   } catch (error) {
     if (writtenMemoryId !== undefined) {

@@ -267,7 +267,7 @@ export async function* foldContext(run: RunCtx, state: TurnState, toolUseContext
     }
     const engine = toolUseContext.options.engineModel
     if (forced.source === 'estimate' && refusal !== ERROR_MESSAGE_USER_ABORT && forced.actualTokens !== undefined && forced.actualTokens < getModelBlockingLimit(engine)) {
-      holdAt(ownerFromToolUseContext(toolUseContext), engine, forced.actualTokens)
+      holdAt(toolUseContext, engine, forced.actualTokens)
     } else {
       yield emit({
         kind: 'notice',
@@ -367,8 +367,7 @@ export async function* holdBlockingLimit(run: RunCtx, state: TurnState, toolUseC
   const trueCount: number | undefined = landed?.truePostFoldTokenCount
   if (landed !== undefined && trueCount === undefined) return goOn()
   const count = trueCount ?? Math.max(0, (folded.measuredRawTokenCount ?? tokenCountWithEstimation(view, engine)) - planned.prunedTokensFreed)
-  const owner = ownerFromToolUseContext(fitted)
-  const { blockingLimit: working, wall } = workingWindow(owner, engine, count)
+  const { blockingLimit: working, wall } = workingWindow(fitted, engine, count)
   const carryOn = async function* (): AsyncGenerator<RunEvent, FittingRequest> {
     const words = await overWindowNotice(fitted, count)
     if (words !== null) yield emit({ kind: 'notice', message: createSystemMessage(words, 'warning') })
@@ -376,7 +375,7 @@ export async function* holdBlockingLimit(run: RunCtx, state: TurnState, toolUseC
   }
   const headFoldFailed = (folded.consecutiveFailures ?? 0) > (state.autoFoldTracking?.consecutiveFailures ?? 0)
   if (count < working) {
-    if (headFoldFailed && count >= getBlockingLimit(engine)) holdAt(owner, engine, count)
+    if (headFoldFailed && count >= getBlockingLimit(engine)) holdAt(fitted, engine, count)
     return yield* carryOn()
   }
 
@@ -434,7 +433,7 @@ export async function* holdBlockingLimit(run: RunCtx, state: TurnState, toolUseC
     return { kind: 'hand_over', next }
   }
   if (count < wall && refusal !== ERROR_MESSAGE_USER_ABORT) {
-    holdAt(owner, engine, count)
+    holdAt(fitted, engine, count)
     return yield* carryOn()
   }
   yield emit({

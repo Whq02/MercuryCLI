@@ -17,7 +17,7 @@ const STEP = 10_000
 const BASE = 11_048
 const ROUNDS = 40
 const REPORTED = BASE + STEP * ROUNDS
-const TOLD = 'is over the 100,000-token auto-compact window and could not be folded under it, so it carries on under its model\'s own 1,000,000-token window. /config changes the window.'
+const TOLD = 'no longer fits the 100,000-token auto-compact window with room for a reply, and could not be folded to fit, so it carries on under its model\'s own 1,000,000-token window. /config changes the window.'
 const WHERE = 'holdBlockingLimit in src/engine/loop/turn/makeRequest.ts must send a seat\'s request its model\'s own window holds, and overWindowNotice in src/engine/compaction/overflowRecovery.ts must tell the seat\'s lead once through enqueueCrewmateReceiptRow'
 
 const note = (round: number, index: number): string => `Round ${round} note ${index + 1}: module ${(index * 7919 + round) % 1000} changed and its ${(index * 31) % 97} checks pass.`
@@ -121,7 +121,8 @@ try {
   const after = turnsOf(SEAT_MODEL)
   tally.check('the crewmate\'s turn answers: it folds once, takes one more step and reports', done && leadSaw.includes('LANE-DONE') && !leadSaw.includes('Prompt is too long') && summariesOf(SEAT_MODEL).length === 1 && after.length === ROUNDS + 2, `${JSON.stringify({ done, summaries: summariesOf(SEAT_MODEL).length, turns: after.length, refused: /Prompt is too long[^"\\]{0,260}/.exec(leadSaw)?.[0] })} — ${WHERE}`)
   tally.check('its fold could not reach the chosen window and still landed smaller: the requests after it are over 77,000 tokens and under the one before', after.length === ROUNDS + 2 && tokensOf(after.at(-1)) >= 77_000 && tokensOf(after.at(-1)) < tokensOf(before), `${JSON.stringify({ before: tokensOf(before), after: after.slice(ROUNDS).map(tokensOf) })} — ${WHERE}`)
-  tally.check('its lead is told once, in the house form of a crewmate note: status running, the seat named, both windows', count(leadSaw, TOLD) === 1 && /<status>running<\/status>[^<]*<summary>Crewmate \\"Lane far over the window\\" \(about [\d,]+ tokens\) is over the 100,000-token/.test(leadSaw), `${JSON.stringify({ told: count(leadSaw, TOLD), near: /.{0,160}auto-compact window.{0,200}/.exec(leadSaw)?.[0] })} — ${WHERE}`)
+  tally.check('its lead is told once, in the house form of a crewmate note: status running, the seat named, both windows', count(leadSaw, TOLD) === 1 && /<status>running<\/status>[^<]*<summary>Crewmate \\"Lane far over the window\\" \(about [\d,]+ tokens\) no longer fits the 100,000-token/.test(leadSaw), `${JSON.stringify({ told: count(leadSaw, TOLD), near: /.{0,160}auto-compact window.{0,200}/.exec(leadSaw)?.[0] })} — ${WHERE}`)
+  console.log(`  SAID to the lead: ${/Crewmate \\"Lane far over the window\\" \(about [^<]*/.exec(leadSaw)?.[0]?.replaceAll('\\"', '"') ?? ''}`)
   const taskId = frames.find(frame => frame.type === 'task' && frame.state === 'started')?.task_id
   for (const wake of [1, 2]) {
     const turnsBefore = turnsOf(SEAT_MODEL).length

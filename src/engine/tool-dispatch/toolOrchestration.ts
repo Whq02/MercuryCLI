@@ -106,7 +106,7 @@ export function openResultRoomForRound(roundID: string, assistantMessages: reado
   const rows = [...context.messages, ...assistantMessages]
   const gauge = tokenCountWithEstimation(rows, model)
   const small = windowHoldsNoWholeResult(context)
-  const working = workingWindow(ownerFromToolUseContext(context), model, gauge)
+  const working = workingWindow(context, model, gauge)
   const budget = resultRoomBudget({
     window: working.window,
     blockingLimit: working.holds,

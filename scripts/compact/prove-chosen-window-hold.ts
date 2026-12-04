@@ -10,7 +10,7 @@ const SKIPS = 'autoFoldIfNeeded and detectFixedPrefixOverflow in src/engine/comp
 const LIFE = 'workingWindow in src/engine/compaction/windowHold.ts must end the hold when the conversation is found under the chosen fold line, and settleHoldAfterFold must set it for every fold that lands short, whoever asked for the fold'
 const WALL = 'foldConversation in src/engine/compaction/foldConversation.ts must land a short fold only under the model\'s own fold line and under a limit the provider stated, and throw as before above either'
 const FIT = 'summariserFitFor in src/engine/compaction/fold/summariserFit.ts must fit the summary request to the window that holds the conversation, and landFold in src/engine/compaction/fold/foldLanding.ts must still land it under the chosen window'
-const TOLD = /^This conversation \(about [\d,]+ tokens\) is over the 100,000-token auto-compact window and could not be folded under it, so it carries on under the model's own 1,000,000-token window\. \/config changes the window; \/clear starts fresh\.$/
+const TOLD = /^This conversation \(about [\d,]+ tokens\) no longer fits the 100,000-token auto-compact window with room for a reply, and could not be folded to fit, so it carries on under the model's own 1,000,000-token window\. \/config changes the window; \/clear starts fresh\.$/
 const wide = `<summary>${notes(99, 480_000)}</summary>`
 const summary = (text: string): ScriptedTurn => ({ kind: 'text', text, whenBody: FOLD })
 const toldOf = (runner: Parameters<typeof noticesOf>[0]): string[] => aboutTheWindow(noticesOf(runner))
@@ -93,7 +93,8 @@ async function compactionOff(): Promise<void> {
     [...Array.from({ length: turns }, (_, index) => long(index + 1, BASE + STEP * index)), said('a short answer', 990_000), said('never reached', 25)],
     async ({ home, session, runner, api }) => {
       await grow(runner, turns)
-      check(`MERCURY_COMPACT=0, 100,000 chosen: twelve turns to ${(BASE + STEP * turns).toLocaleString('en-US')} tokens all answer, nothing folds and the person is told once`, sent(api).length === turns && summaries(api).length === 0 && toldOf(runner).length === 1 && /^This conversation \(about [\d,]+ tokens\) is over the 100,000-token auto-compact window and could not be folded under it/.test(toldOf(runner)[0] ?? '') && refusalsStored(home, session).length === 0, { requests: sent(api).length, summaries: summaries(api).length, told: toldOf(runner), stored: refusalsStored(home, session) }, GATE)
+      console.log(`SAID just past the chosen blocking limit: ${toldOf(runner)[0] ?? ''}`)
+      check(`MERCURY_COMPACT=0, 100,000 chosen: twelve turns to ${(BASE + STEP * turns).toLocaleString('en-US')} tokens all answer, nothing folds and the person is told once`, sent(api).length === turns && summaries(api).length === 0 && toldOf(runner).length === 1 && TOLD.test(toldOf(runner)[0] ?? '') && refusalsStored(home, session).length === 0, { requests: sent(api).length, summaries: summaries(api).length, told: toldOf(runner), stored: refusalsStored(home, session) }, GATE)
       await turn(runner, turns + 1, 'record the notes of the last part')
       const refused = await turn(runner, turns + 2, 'carry on')
       const stored = refusalsStored(home, session)

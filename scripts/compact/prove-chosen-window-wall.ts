@@ -29,7 +29,7 @@ function check(label: string, ok: boolean, seen: unknown, change: string): void 
   console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : `: ${JSON.stringify(seen)} — change: ${change}`}`)
 }
 const choose = (window: number | undefined): void => saveGlobalConfig(config => ({ ...config, autoCompactWindow: window }))
-const ownerOf = (lane: string) => makeOwnerKey({ workspace: home, sessionId: 'wall', lane })
+const ownerOf = (lane: string) => ({ owner: makeOwnerKey({ workspace: home, sessionId: 'wall', lane }) })
 
 for (const [model, named] of [[SMALL, 'a model of 65,536'], ['claude-fable-5-2', 'a model of 1,000,000'], ['deepseek-v4-pro', 'a model of 1,048,576']] as const) {
   choose(undefined)
@@ -46,7 +46,8 @@ for (const [model, named] of [[SMALL, 'a model of 65,536'], ['claude-fable-5-2',
 
 choose(100_000)
 process.env.MERCURY_BLOCKING_LIMIT_OVERRIDE = '300000'
-check('MERCURY_BLOCKING_LIMIT_OVERRIDE is the aim and the wall both, as today', lines.getBlockingLimit('claude-fable-5-2') === 300_000 && lines.getModelBlockingLimit('claude-fable-5-2') === 300_000 && lines.windowHolding('claude-fable-5-2', 200_000).blockingLimit === 300_000, { aim: lines.getBlockingLimit('claude-fable-5-2'), wall: lines.getModelBlockingLimit('claude-fable-5-2') }, WHERE)
+const overridden = lines.windowHolding('claude-fable-5-2', 350_000)
+check('MERCURY_BLOCKING_LIMIT_OVERRIDE is the aim and the wall both, as today: a count over it still reads the chosen window in every field', lines.getBlockingLimit('claude-fable-5-2') === 300_000 && lines.getModelBlockingLimit('claude-fable-5-2') === 300_000 && !lines.chosenBelowModel('claude-fable-5-2') && overridden.own === false && overridden.window === 100_000 && overridden.effective === 80_000 && overridden.blockingLimit === 300_000, { aim: lines.getBlockingLimit('claude-fable-5-2'), wall: lines.getModelBlockingLimit('claude-fable-5-2'), overridden }, WHERE)
 delete process.env.MERCURY_BLOCKING_LIMIT_OVERRIDE
 
 const MODEL = 'claude-fable-5-2'
@@ -81,6 +82,14 @@ const fitted = hold.workingWindow(seat, MODEL, 66_000)
 hold.settleHoldAfterFold(seat, MODEL, 112_000, 129_250)
 const stillOver = hold.workingWindow(seat, MODEL, 112_000)
 check('a fold that lands at or over its ceiling holds; one under its ceiling and under the chosen blocking limit does not; one under a raised ceiling but over the chosen blocking limit does', short.foldLine === 134_500 && fitted.foldLine === 64_500 && stillOver.foldLine === 176_500, { short, fitted, stillOver }, HOLD)
+hold.holdAt(seat, MODEL, 150_000)
+const fork = { owner: ownerOf('agent:fork').owner, rosterOwner: seat.owner }
+const borrowed = hold.workingWindow(fork, MODEL, 160_000)
+hold.holdAt(fork, MODEL, 500_000)
+hold.settleHoldAfterFold(fork, MODEL, 30_000, 64_500)
+const small = hold.workingWindow(fork, MODEL, 30_000)
+const after = hold.workingWindow(seat, MODEL, 160_000)
+check('a fork reads the hold of the conversation it was cut from and can neither move it, end it nor be told: its own small count leaves the hold standing', borrowed.foldLine === 214_500 && small.foldLine === 214_500 && after.foldLine === 214_500 && after.blockingLimit === 227_000 && hold.overWindowFacts(fork, MODEL, 160_000) === null && hold.overWindowFacts(seat, MODEL, 160_000) !== null, { borrowed, small, after }, HOLD)
 choose(undefined)
 hold.holdAt(seat, MODEL, 150_000)
 const auto = hold.workingWindow(seat, MODEL, 160_000)

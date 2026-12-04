@@ -11,7 +11,6 @@ import {
   NEAR_WINDOW_SHARE,
 } from '../requests/overflowSignal.js'
 import { tokenCountWithEstimation } from '../context-window/contextTokenCount.js'
-import { ownerFromToolUseContext } from '../run-owner/resolveOwner.js'
 import { askingCrewmateName, autoFoldDisabledReason, autoFoldWindowIsInputLimit, FOLD_PAUSED_KEY, foldBreakerText, foldSettingsText, getAutoFoldThreshold, rapidRefillPauseText, windowHolding, type AutoFoldTrackingState } from './autoFold.js'
 import { overWindowFacts, type OverWindowFacts } from './windowHold.js'
 import { FOLD_WINDOW_REFUSAL_KEY, foldRemedyIsHeadless } from './foldConversation.js'
@@ -185,11 +184,11 @@ function overWindowWords(facts: OverWindowFacts, opts: { nonInteractive: boolean
   const who = `${opts.seat !== undefined ? `Crewmate "${opts.seat}"` : 'This conversation'} (about ${fmt(facts.tokens)} tokens)`
   const held = `${opts.seat !== undefined ? 'its' : 'the'} model's own ${fmt(facts.own)}-token ${facts.inputLimit ? 'input limit' : 'window'}`
   const next = opts.seat !== undefined ? ' /config changes the window.' : opts.nonInteractive ? '' : ' /config changes the window; /clear starts fresh.'
-  return `${who} is over the ${fmt(facts.chosen)}-token auto-compact window and could not be folded under it, so it carries on under ${held}.${next}`
+  return `${who} no longer fits the ${fmt(facts.chosen)}-token auto-compact window with room for a reply, and could not be folded to fit, so it carries on under ${held}.${next}`
 }
 
 export async function overWindowNotice(context: ToolUseContext, tokens: number): Promise<string | null> {
-  const facts = overWindowFacts(ownerFromToolUseContext(context), context.options.engineModel, tokens)
+  const facts = overWindowFacts(context, context.options.engineModel, tokens)
   if (facts === null) return null
   if (context.agentId !== undefined) {
     const { enqueueCrewmateReceiptRow } = await import('../tasks/local-agent/crewmateTask.js')

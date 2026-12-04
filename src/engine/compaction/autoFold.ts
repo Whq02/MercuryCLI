@@ -557,7 +557,7 @@ export async function autoFoldIfNeeded(
     }
     if (shouldFold) {
       const usage = (measuredRawTokenCount ?? tokenCountWithEstimation(messagesForMeasure, model)) - snipTokensFreed
-      const due = workingWindow(owner, model, usage).foldLine
+      const due = workingWindow(toolUseContext, model, usage).foldLine
       if (usage < due) {
         heldByFixedMaterial = true
         shouldFold = false
