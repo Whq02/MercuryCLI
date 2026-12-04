@@ -196,7 +196,8 @@ the installers' `uname` map. Every archive carries its own Node runtime, search
 binary and image processor for that platform, and the voice capture and
 on-device transcriber addons where they were built (the speech model is a
 one-time download into the config home, never in the archive). Every archive
-also bundles the `vendor/embed` addon built for its platform and the 118 MB
+also bundles the embedding addon built for its platform (in
+`vendor/native/<platform>`, beside the others) and the 118 MB
 `bge-base-en-v1.5` embedding model ([MNEME.md](MNEME.md)); on the Linux and
 Windows archives the addon runs a vectorised maths kernel, about a tenth of a
 second per Recall by meaning (a few hundredths on macOS through Accelerate). The
