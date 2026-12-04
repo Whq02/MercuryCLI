@@ -227,11 +227,11 @@ section('B3 the road is true — the run after a paused refusal makes a fresh au
 {
   saveGlobalConfig(c => ({ ...c, autoCompactWindow: 800_000 }))
   const ctx = makeCtx()
-  const first = await run(ctx, seedOverLimit(778_000), [[ping(), asstText('never reached')]], [{ wasFolded: false, consecutiveFailures: 3 }])
+  const first = await run(ctx, seedOverLimit(978_000), [[ping(), asstText('never reached')]], [{ wasFolded: false, consecutiveFailures: 3 }])
   const refusal = errorTexts(first.yields)[0] ?? ''
   check('run 1: the breaker refuses typed with zero model calls', first.terminal.reason === 'blocking_limit' && first.calls.length === 0, JSON.stringify(first.terminal))
   check('run 1: the refusal carries the sentence', refusal.includes(INTERACTIVE_LINE), refusal)
-  const second = await run(ctx, seedOverLimit(778_000), [[ping(), asstText('the reply after the fresh fold')]], [rigFoldResult()])
+  const second = await run(ctx, seedOverLimit(978_000), [[ping(), asstText('the reply after the fresh fold')]], [rigFoldResult()])
   const firstAsk = second.compact[0]
   check('run 2: the compaction gate is asked afresh — no failure count rides in from the paused run', firstAsk !== undefined && ((firstAsk.tracking as { consecutiveFailures?: number } | undefined)?.consecutiveFailures ?? 0) === 0, JSON.stringify(firstAsk?.tracking))
   check('run 2: the fold landed and the reply came — one model call, terminal completed', second.terminal.reason === 'completed' && second.calls.length === 1 && textOf(second.yields.filter(y => y.type === 'assistant').at(-1)) === 'the reply after the fresh fold', JSON.stringify(second.terminal))

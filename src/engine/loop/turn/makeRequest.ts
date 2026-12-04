@@ -2,18 +2,20 @@ import { LOCAL_COMMAND_STDERR_TAG, LOCAL_COMMAND_STDOUT_TAG } from '../../messag
 import { resetSessionEnvNoticeOnFold } from '../../../tools/kit/sessionEnvNotice.js'
 import {
   AUTO_FOLD_THRASH_MESSAGE,
-  calculateTokenWarningState,
   getBlockingLimit,
+  getModelBlockingLimit,
   isAutoFoldEnabled,
   rapidRefillPauseText,
   type AutoFoldTrackingState,
 } from '../../compaction/autoFold.js'
+import { holdAt, workingWindow } from '../../compaction/windowHold.js'
 import {
   decideOverflowRecovery,
   foldAvailability,
   foldRemedyIsHeadless,
   overflowGapFor,
   overflowLadderArmed,
+  overWindowNotice,
   overflowRecoveryNotice,
   overflowRefusalText,
   splitCarriedOperatorTail,
@@ -263,17 +265,22 @@ export async function* foldContext(run: RunCtx, state: TurnState, toolUseContext
         return { kind: 'hand_over', next }
       }
     }
-    yield emit({
-      kind: 'notice',
-      message: createAssistantAPIErrorMessage({
-        content: overflowRefusalText(forced, 'fold-failed', { nonInteractive, ...(refusal !== undefined ? { detail: refusal } : {}) }),
-        error: 'invalid_request',
-        ...(forced.detail !== undefined ? { errorDetails: forced.detail } : {}),
-        overflow: forced,
-      }),
-    })
-    const terminal: Terminal = forced.source === 'estimate' ? { reason: 'blocking_limit' } : { reason: 'prompt_too_long' }
-    return { kind: 'end', terminal }
+    const engine = toolUseContext.options.engineModel
+    if (forced.source === 'estimate' && refusal !== ERROR_MESSAGE_USER_ABORT && forced.actualTokens !== undefined && forced.actualTokens < getModelBlockingLimit(engine)) {
+      holdAt(ownerFromToolUseContext(toolUseContext), engine, forced.actualTokens)
+    } else {
+      yield emit({
+        kind: 'notice',
+        message: createAssistantAPIErrorMessage({
+          content: overflowRefusalText(forced, 'fold-failed', { nonInteractive, ...(refusal !== undefined ? { detail: refusal } : {}) }),
+          error: 'invalid_request',
+          ...(forced.detail !== undefined ? { errorDetails: forced.detail } : {}),
+          overflow: forced,
+        }),
+      })
+      const terminal: Terminal = forced.source === 'estimate' ? { reason: 'blocking_limit' } : { reason: 'prompt_too_long' }
+      return { kind: 'end', terminal }
+    }
   }
 
   if (forced === undefined && (paused === true || declined === true) && refusal !== undefined) {
@@ -360,7 +367,18 @@ export async function* holdBlockingLimit(run: RunCtx, state: TurnState, toolUseC
   const trueCount: number | undefined = landed?.truePostFoldTokenCount
   if (landed !== undefined && trueCount === undefined) return goOn()
   const count = trueCount ?? Math.max(0, (folded.measuredRawTokenCount ?? tokenCountWithEstimation(view, engine)) - planned.prunedTokensFreed)
-  if (calculateTokenWarningState(count, engine).level !== 'blocked') return goOn()
+  const owner = ownerFromToolUseContext(fitted)
+  const { blockingLimit: working, wall } = workingWindow(owner, engine, count)
+  const carryOn = async function* (): AsyncGenerator<RunEvent, FittingRequest> {
+    const words = await overWindowNotice(fitted, count)
+    if (words !== null) yield emit({ kind: 'notice', message: createSystemMessage(words, 'warning') })
+    return goOn()
+  }
+  const headFoldFailed = (folded.consecutiveFailures ?? 0) > (state.autoFoldTracking?.consecutiveFailures ?? 0)
+  if (count < working) {
+    if (headFoldFailed && count >= getBlockingLimit(engine)) holdAt(owner, engine, count)
+    return yield* carryOn()
+  }
 
   const composed = { messages: view, systemPrompt: folded.fullSystemPrompt, tools: fitted.options.tools }
   if (localPromptFits(engine, composed)) {
@@ -373,15 +391,15 @@ export async function* holdBlockingLimit(run: RunCtx, state: TurnState, toolUseC
     return blocked
   }
   if (!overflowLadderArmed(querySource)) {
+    if (count < wall) return goOn()
     yield emit({ kind: 'notice', message: createAssistantAPIErrorMessage({ content: PROMPT_TOO_LONG_ERROR_MESSAGE, error: 'invalid_request' }) })
     return blocked
   }
 
-  const limit = getBlockingLimit(engine)
+  const limit = count < wall ? working : wall
   const signal = estimateOverflowSignal({ family: declaredRouteOf(engine) ?? 'unknown', actualTokens: count, limitTokens: limit })
   const refusal = folded.foldRefusal
   const { hasHistory } = folded.foldSplit
-  const headFoldFailed = (folded.consecutiveFailures ?? 0) > (state.autoFoldTracking?.consecutiveFailures ?? 0)
   const headFold = !hasHistory ? undefined : headFoldFailed ? ('failed' as const) : isAutoFoldEnabled() ? ('did-not-land' as const) : undefined
   const decision = decideOverflowRecovery({
     episode: folded.overflowEpisode,
@@ -414,6 +432,10 @@ export async function* holdBlockingLimit(run: RunCtx, state: TurnState, toolUseC
       transition: { reason: 'overflow_recovery', rung, source: 'estimate' },
     }
     return { kind: 'hand_over', next }
+  }
+  if (count < wall && refusal !== ERROR_MESSAGE_USER_ABORT) {
+    holdAt(owner, engine, count)
+    return yield* carryOn()
   }
   yield emit({
     kind: 'notice',

@@ -114,3 +114,7 @@ prove-fold-receipt-matches-next-count.ts
 prove-kept-commands-hold-their-place.ts
 prove-kept-answer-keeps-its-prompt.ts
 prove-mirror-counts-a-folded-turn-once.ts
+prove-chosen-window-is-an-aim.ts
+prove-chosen-window-hold.ts
+prove-chosen-window-seat.ts
+prove-chosen-window-wall.ts

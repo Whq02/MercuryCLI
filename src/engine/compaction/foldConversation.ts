@@ -20,7 +20,8 @@ import { advanceContextEpoch, getContextEpoch } from '../run/contextEpochs.js'
 import { buildFoldLedger, renderFoldLedger, withKeptLedgerRows } from './foldLedger.js'
 import { ownerFromToolUseContext, rosterOwnerFromToolUseContext } from '../run-owner/resolveOwner.js'
 import { buildRunContinuationCapsule } from '../run/runContinuationCapsule.js'
-import { getTurnReserveTokens } from '../compaction-window/autoFoldWindow.js'
+import { getModelFoldThreshold, getTurnReserveTokens } from '../compaction-window/autoFoldWindow.js'
+import { chosenBelowModel, settleHoldAfterFold } from './windowHold.js'
 import { getFoldPrompt, renderFoldedWork } from './summariserPrompt.js'
 import { computeVerbatimRecentTail, DEFAULT_KEEP_ROUNDS, foldLandingCeiling, foldableResults, foldedResultPlaceholder, isMercuryFoldKeepTailEnabled, withFoldedResults } from './verbatimTail.js'
 import { operatorTextOf, selectOperatorMessages } from '../compaction-window/operatorMessages.js'
@@ -450,14 +451,17 @@ export async function foldConversation(
     const ledger = buildFoldLedger(messages, owner, nextEpoch)
 
     const turnReserve = getTurnReserveTokens(context.options.engineModel)
-    let ceiling = refoldInfo?.autoFoldThreshold
+    const aim = refoldInfo?.autoFoldThreshold
+    let ceiling = aim
     let landing =
       ceiling !== undefined
         ? foldLandingCeiling(ceiling, messages, gauge?.density.ratio, gauge?.density.residuals, turnReserve)
         : undefined
+    const own = getModelFoldThreshold(context.options.engineModel, gauge?.fixed.tokens ?? 0)
+    let wall = aim !== undefined && chosenBelowModel(context.options.engineModel) && own > aim ? own : undefined
 
     checkFixedObligations({
-      ceiling,
+      ceiling: wall ?? ceiling,
       boundaryTrigger,
       preFoldTokenCount: preFoldTokenCount,
       messages,
@@ -491,12 +495,14 @@ export async function foldConversation(
       preFoldTokenCount: preFoldTokenCount,
       landing,
       ceiling,
+      wall,
       fitsUnder,
     })
 
     if (overflow?.source === 'provider' && overflow.limitTokens !== undefined) {
       const providerLimit = overflow.limitTokens
       ceiling = ceiling !== undefined ? Math.min(ceiling, providerLimit) : providerLimit
+      wall = wall !== undefined && providerLimit > ceiling ? Math.min(wall, providerLimit) : undefined
       const providerLanding = foldLandingCeiling(
         providerLimit,
         messages,
@@ -527,7 +533,7 @@ export async function foldConversation(
 
     let tailChoice: ReturnType<typeof chooseFoldTail>
     try {
-      tailChoice = chooseFoldTail({ selectTail, fitsUnder, prose, memoryText, landing, ceiling })
+      tailChoice = chooseFoldTail({ selectTail, fitsUnder, prose, memoryText, landing, ceiling, wall })
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error)
       throw new Error(`${ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD}: ${detail}`)
@@ -624,6 +630,7 @@ export async function foldConversation(
       before: meter.before,
       landing,
       ceiling,
+      wall,
       foldTarget,
       splitRounds,
       selectTail,
@@ -654,7 +661,7 @@ export async function foldConversation(
       }
     }
 
-    return await finishCommittedFold({
+    const finished = await finishCommittedFold({
       context,
       owner,
       foldTx,
@@ -673,6 +680,8 @@ export async function foldConversation(
       capsule,
       querySource: refoldInfo?.querySource ?? context.options.querySource,
     })
+    if (aim !== undefined) settleHoldAfterFold(owner, context.options.engineModel, tokensAfter, aim)
+    return finished
   } catch (error) {
     if (writtenMemoryId !== undefined) {
       const stays = withdrawFoldMemory(writtenMemoryId)

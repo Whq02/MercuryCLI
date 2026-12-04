@@ -1,4 +1,5 @@
 import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
+import type { ToolUseContext } from '../../tools/kit/tool.js'
 import type { AssistantMessage, Message } from '../message-shapes/message.js'
 import { isTurnOwningQuerySource } from '../../models/effort/effort.js'
 import { API_ERROR_MESSAGE_PREFIX } from '../requests/apiErrorPrefix.js'
@@ -10,8 +11,10 @@ import {
   NEAR_WINDOW_SHARE,
 } from '../requests/overflowSignal.js'
 import { tokenCountWithEstimation } from '../context-window/contextTokenCount.js'
-import { autoFoldDisabledReason, autoFoldWindowIsInputLimit, FOLD_PAUSED_KEY, foldBreakerText, foldSettingsText, getAutoFoldThreshold, rapidRefillPauseText, resolveAutoFoldWindow, type AutoFoldTrackingState } from './autoFold.js'
-import { FOLD_WINDOW_REFUSAL_KEY } from './foldConversation.js'
+import { ownerFromToolUseContext } from '../run-owner/resolveOwner.js'
+import { askingCrewmateName, autoFoldDisabledReason, autoFoldWindowIsInputLimit, FOLD_PAUSED_KEY, foldBreakerText, foldSettingsText, getAutoFoldThreshold, rapidRefillPauseText, windowHolding, type AutoFoldTrackingState } from './autoFold.js'
+import { overWindowFacts, type OverWindowFacts } from './windowHold.js'
+import { FOLD_WINDOW_REFUSAL_KEY, foldRemedyIsHeadless } from './foldConversation.js'
 import { foldBreakerAllows } from './foldPolicy.js'
 
 export function overflowLadderArmed(querySource: string | undefined): boolean {
@@ -119,7 +122,7 @@ export function splitCarriedOperatorTail(messages: readonly Message[]): {
 
 export { overflowMeasuredClause, overflowWhoClause } from '../requests/overflowSignal.js'
 
-export { foldRemedyIsHeadless } from './foldConversation.js'
+export { foldRemedyIsHeadless }
 
 function plainDetail(detail: string | undefined): string {
   if (detail === undefined) return ''
@@ -129,10 +132,11 @@ function plainDetail(detail: string | undefined): string {
 
 export function measureOverflow(signal: OverflowSignal, messages: readonly Message[], model: string): OverflowSignal {
   if (signal.measuredTokens !== undefined && signal.measuredWindow !== undefined) return signal
-  const window = resolveAutoFoldWindow(model).window
+  const measuredTokens = tokenCountWithEstimation(messages, model)
+  const window = windowHolding(model, measuredTokens).window
   return {
     ...signal,
-    measuredTokens: tokenCountWithEstimation(messages, model),
+    measuredTokens,
     measuredWindow: window,
     ...(autoFoldWindowIsInputLimit(model, window) ? { measuredInputLimit: true as const } : {}),
   }
@@ -142,7 +146,7 @@ const SIZE_WARNING_SHARE = NEAR_WINDOW_SHARE
 
 export function requestSizeWarning(messages: readonly Message[], model: string): string | null {
   const tokens = tokenCountWithEstimation(messages, model)
-  const window = resolveAutoFoldWindow(model).window
+  const window = windowHolding(model, tokens).window
   if (!(window > 0) || tokens < Math.floor(window * SIZE_WARNING_SHARE)) return null
   const fmt = (n: number): string => n.toLocaleString('en-US')
   const size = `about ${fmt(tokens)} of the model's ${fmt(window)}-token ${autoFoldWindowIsInputLimit(model, window) ? 'input limit' : 'window'} by Mercury's count`
@@ -174,6 +178,25 @@ export function overflowRecoveryNotice(
   const n = pruned?.cleared ?? 0
   const saved = pruned?.tokensSaved ?? 0
   return `${head} — pruned ${n} superseded tool-result bod${n === 1 ? 'y' : 'ies'} (about ${saved.toLocaleString('en-US')} tokens by Mercury's estimate, net of placeholders; no summary written, nothing moved to memory) and retrying`
+}
+
+function overWindowWords(facts: OverWindowFacts, opts: { nonInteractive: boolean; seat?: string }): string {
+  const fmt = (n: number): string => n.toLocaleString('en-US')
+  const who = `${opts.seat !== undefined ? `Crewmate "${opts.seat}"` : 'This conversation'} (about ${fmt(facts.tokens)} tokens)`
+  const held = `${opts.seat !== undefined ? 'its' : 'the'} model's own ${fmt(facts.own)}-token ${facts.inputLimit ? 'input limit' : 'window'}`
+  const next = opts.seat !== undefined ? ' /config changes the window.' : opts.nonInteractive ? '' : ' /config changes the window; /clear starts fresh.'
+  return `${who} is over the ${fmt(facts.chosen)}-token auto-compact window and could not be folded under it, so it carries on under ${held}.${next}`
+}
+
+export async function overWindowNotice(context: ToolUseContext, tokens: number): Promise<string | null> {
+  const facts = overWindowFacts(ownerFromToolUseContext(context), context.options.engineModel, tokens)
+  if (facts === null) return null
+  if (context.agentId !== undefined) {
+    const { enqueueCrewmateReceiptRow } = await import('../tasks/local-agent/crewmateTask.js')
+    const seat = askingCrewmateName(context)
+    enqueueCrewmateReceiptRow({ taskId: context.agentId, description: seat, status: 'running', summary: overWindowWords(facts, { nonInteractive: false, seat }) })
+  }
+  return overWindowWords(facts, { nonInteractive: foldRemedyIsHeadless(context.options.isNonInteractiveSession) })
 }
 
 export function overflowRefusalText(
