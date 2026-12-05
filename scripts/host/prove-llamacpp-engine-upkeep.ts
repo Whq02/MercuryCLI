@@ -54,8 +54,10 @@ check('a tensor with five dimensions is refused the way llama.cpp refuses it (GG
 
 const passing = compareGgufWithEngine([parsed])
 check('a file whose tensors use types the pinned engine knows passes with the same words as before', passing.state === 'known' && passing.words === 'header read · architecture llama · 4 tensors in 4 families, all known to llama.cpp ' + short)
-const future = compareGgufWithEngine([header('llama', {}, [quant[0]!, { name: 'blk.0.attn_q.weight', type: table.typeCount }, quant[3]!])])
-check('a tensor type at GGML_TYPE_COUNT (one a newer llama.cpp or a fork added) is refused with the type and the tensor named', future.state === 'unknown' && future.words === 'engine cannot load this file: tensor type ' + table.typeCount + ' is unknown to llama.cpp ' + short + ' (e.g. blk.0.attn_q.weight) · a newer llama.cpp is needed')
+const futureHeader = header('llama', {}, [quant[0]!, { name: 'blk.0.attn_q.weight', type: table.typeCount }, quant[3]!])
+const future = compareGgufWithEngine([futureHeader])
+const futureOwn = compareGgufWithEngine([futureHeader], table.build)
+check('a tensor type at GGML_TYPE_COUNT (one a newer llama.cpp or a fork added) is refused with the type and the tensor named: on Mercury\'s engine choose another quantisation, on the user\'s own llama-server a newer llama.cpp', future.state === 'unknown' && future.words === 'engine cannot load this file: tensor type ' + table.typeCount + ' is unknown to llama.cpp ' + short + ' (e.g. blk.0.attn_q.weight) · choose another quantisation of this model' && futureOwn.words === 'engine cannot load this file: tensor type ' + table.typeCount + ' is unknown to llama.cpp b' + table.build + ' (e.g. blk.0.attn_q.weight) · a newer llama.cpp is needed')
 const retired = compareGgufWithEngine([header('llama', {}, [quant[0]!, { name: 'output.weight', type: 31 }])])
 check('a retired type id (Q4_0_4_4 = 31, block size 0 in the engine) is refused without promising a newer engine', retired.state === 'unknown' && retired.words === 'engine cannot load this file: tensor type 31 was removed from llama.cpp (e.g. output.weight) · look for another quantisation of this model')
 const familyFirst = compareGgufWithEngine([header('llama', {}, [{ name: 'blk.0.ffn_gate_router_fancy.weight', type: table.typeCount }])])

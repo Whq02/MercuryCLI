@@ -131,6 +131,7 @@ function engineNames(header: GgufHeader, architecture: string, table: EngineTabl
 }
 
 const firstBuildOf = (names: readonly EngineName[]): number | undefined => names.every(name => name.first !== undefined) ? Math.max(...names.map(name => name.first!)) : undefined
+const engineWords = (table: EngineTable, ownEngine: boolean): string => ownEngine ? 'llama.cpp b' + table.build : 'llama.cpp ' + table.llamacpp.slice(0, 7)
 
 function pinFault(header: GgufHeader | undefined, table: EngineTable, ownEngine: boolean): { fault: string; firstBuild?: number } | undefined {
   if (!header?.architecture) return { fault: 'its header names no architecture' }
@@ -138,7 +139,7 @@ function pinFault(header: GgufHeader | undefined, table: EngineTable, ownEngine:
   const missing = names.find(name => !name.known.includes(name.name))
   if (!missing) return undefined
   const firstBuild = firstBuildOf(names)
-  const unknown = 'its ' + missing.kind + ' "' + missing.name + '" is not known to llama.cpp ' + table.llamacpp.slice(0, 7)
+  const unknown = 'its ' + missing.kind + ' "' + missing.name + '" is not known to ' + engineWords(table, ownEngine)
   return { fault: unknown + (ownEngine ? ' · a newer llama.cpp is needed' : ', the engine Mercury runs · choose another model; its other quantisations carry the same ' + missing.kind), ...(firstBuild === undefined ? {} : { firstBuild }) }
 }
 
@@ -157,7 +158,7 @@ function buildVerdict(header: GgufHeader | undefined, build: number, table: Engi
   return { state: 'known', words: 'header read · ' + names.map(name => name.kind + ' ' + name.name).join(' · ') + ' · known to ' + at, firstBuild }
 }
 
-function tensorTypeFault(headers: readonly GgufHeader[], table: EngineTable): string | undefined {
+function tensorTypeFault(headers: readonly GgufHeader[], table: EngineTable, ownEngine: boolean): string | undefined {
   const known = new Set(Object.values(table.types))
   for (const header of headers) {
     const types = header.types ?? []
@@ -165,7 +166,7 @@ function tensorTypeFault(headers: readonly GgufHeader[], table: EngineTable): st
       const type = types[i]!
       if (known.has(type)) continue
       const example = ' (e.g. ' + header.tensors[i] + ')'
-      return type >= table.typeCount ? 'tensor type ' + type + ' is unknown to llama.cpp ' + table.llamacpp.slice(0, 7) + example + ' · a newer llama.cpp is needed'
+      return type >= table.typeCount ? 'tensor type ' + type + ' is unknown to ' + engineWords(table, ownEngine) + example + (ownEngine ? ' · a newer llama.cpp is needed' : ' · choose another quantisation of this model')
         : 'tensor type ' + type + ' was removed from llama.cpp' + example + ' · look for another quantisation of this model'
     }
   }
@@ -190,8 +191,9 @@ function shardFault(headers: readonly GgufHeader[]): string | undefined {
 
 export function compareGgufWithEngine(headers: readonly GgufHeader[], build?: number, table: EngineTable = LLAMACPP_ENGINE_TABLE): GgufEngineVerdict {
   if (build !== undefined && build !== table.build) return buildVerdict(headers[0], build, table)
-  const short = table.llamacpp.slice(0, 7)
-  const pin = pinFault(headers[0], table, build !== undefined)
+  const ownEngine = build !== undefined
+  const engine = engineWords(table, ownEngine)
+  const pin = pinFault(headers[0], table, ownEngine)
   if (pin) return { state: 'unknown', words: 'engine cannot load this file: ' + pin.fault, ...(pin.firstBuild === undefined ? {} : { firstBuild: pin.firstBuild }) }
   const firstBuild = firstBuildOf(engineNames(headers[0]!, headers[0]!.architecture!, table))
   const refused = (words: string): GgufEngineVerdict => ({ state: 'unknown', words: 'engine cannot load this file: ' + words })
@@ -199,12 +201,12 @@ export function compareGgufWithEngine(headers: readonly GgufHeader[], build?: nu
   const families = [...new Set(names.map(tensorFamily))]
   const known = new Set(table.tensors)
   const unknown = families.filter(family => !known.has(family))
-  if (unknown.length) return refused(unknown.length + ' tensor famil' + (unknown.length === 1 ? 'y is' : 'ies are') + ' unknown to llama.cpp ' + short + ' (e.g. ' + unknown[0] + ') · a newer llama.cpp is needed')
-  const type = tensorTypeFault(headers, table)
+  if (unknown.length) return refused(unknown.length + ' tensor famil' + (unknown.length === 1 ? 'y is' : 'ies are') + ' unknown to ' + engine + ' (e.g. ' + unknown[0] + ') · ' + (ownEngine ? 'a newer llama.cpp is needed' : 'choose another model'))
+  const type = tensorTypeFault(headers, table, ownEngine)
   if (type) return refused(type)
   const shard = shardFault(headers)
   if (shard) return refused(shard)
-  return { state: 'known', words: 'header read · architecture ' + headers[0]!.architecture + ' · ' + names.length + ' tensors in ' + families.length + ' families, all known to llama.cpp ' + short, ...(firstBuild === undefined ? {} : { firstBuild }) }
+  return { state: 'known', words: 'header read · architecture ' + headers[0]!.architecture + ' · ' + names.length + ' tensors in ' + families.length + ' families, all known to ' + engine, ...(firstBuild === undefined ? {} : { firstBuild }) }
 }
 
 async function readRange(url: string, start: number, end: number, options: GgufReadOptions): Promise<{ status: number; bytes: Uint8Array; location?: string }> {
