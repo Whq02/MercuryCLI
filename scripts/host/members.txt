@@ -86,3 +86,4 @@ prove-host-terminal-state.ts
 prove-loopback-only.ts
 prove-host-runner-output.ts
 prove-llamacpp-release-pin.ts
+prove-ollama-release-pin.ts
