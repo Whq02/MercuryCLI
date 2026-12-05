@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { KEY, mountOffscreen, pinSourceRef, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
 import { idCellPattern } from '../lib/pickerCells.ts'
 import { llmhostFixture } from './lib/llmhostFixture.ts'
+import { hostListAction, hostListShown } from '../host/hostList.ts'
 import { gridToPng } from '../ui/gridToPng.ts'
 
 pinSourceRef()
@@ -132,7 +133,7 @@ try {
         m.push(KEY.enter)
       }
       try {
-        await until('Which model?'); await choose('Machines I’m paying for', KEY.up); await until(podId); await choose(podId); await until('Machine controls'); await choose('Terminate'); await until('Confirm terminate')
+        assert.ok(await hostListShown(m), m.screen()); assert.ok(await hostListAction(m, 'RUNNING', 'Machines I’m paying for →'), m.screen()); await until(podId); await choose(podId); await until('Machine controls'); await choose('Terminate'); await until('Confirm terminate')
         await saveFrame(m, cols, 'terminate-confirm')
         await choose('Confirm terminate'); await until('Machine terminated'); await saveFrame(m, cols, 'terminated')
         const settings = getSettingsForSource('userSettings')!
