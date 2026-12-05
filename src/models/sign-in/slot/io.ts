@@ -14,9 +14,10 @@ const STAND_IN_WAIT_MS = 50
 
 export function signInIo(
   signIn: SignIn,
-  run: { fields(): Readonly<Record<string, string>>; hold(value: string): void; borrowed?(): void; signal?: AbortSignal; turn?: true; kept?: SignInKeeper },
+  run: { fields(): Readonly<Record<string, string>>; hold(value: string): void; learn?(name: string, value: string): void; borrowed?(): void; signal?: AbortSignal; turn?: true; kept?: SignInKeeper },
 ): SignInIo {
-  const guarded = signInFetch(signIn, run.fields)
+  const learned: Record<string, string> = {}
+  const guarded = signInFetch(signIn, run.learn === undefined ? () => ({ ...run.fields(), ...learned }) : run.fields)
   const env = declaredEnv(signIn, hostEnv())
   const home = (process.platform === 'win32' ? hostEnv().USERPROFILE : hostEnv().HOME) || homedir()
   const longestWait = standInWords() === undefined ? Number.POSITIVE_INFINITY : STAND_IN_WAIT_MS
@@ -27,6 +28,10 @@ export function signInIo(
     now: () => Date.now(),
     sleep: ms => sleep(Math.min(ms, longestWait), run.signal, run.turn === true ? { throwOnAbort: true } : { abortError: () => new SignInStopped() }),
     secret: run.hold,
+    field: (name, value) => {
+      if (run.learn === undefined) learned[name] = value
+      else run.learn(name, value)
+    },
     fetch: (async (input: string | URL | Request, init?: RequestInit) => {
       const deadline = run.turn === true ? undefined : AbortSignal.timeout(REQUEST_DEADLINE_MS)
       const signals = [deadline, run.signal, init?.signal].filter((signal): signal is AbortSignal => signal !== undefined && signal !== null)

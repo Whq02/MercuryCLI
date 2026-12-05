@@ -50,6 +50,7 @@ export interface SignInIo {
   sleep(ms: number): Promise<void>
   readFile(path: string): string | undefined
   secret(value: string): void
+  field(name: string, value: string): void
 }
 
 export type GrantPoll<T> = { state: 'pending' } | { state: 'slow-down'; intervalMs?: number } | { state: 'granted'; value: T }

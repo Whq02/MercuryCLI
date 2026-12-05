@@ -798,6 +798,24 @@ try {
     const placedWrong = standsAt(misplaced)
     delete process.env.WALKER_OWN_TOKEN
     check('a login whose wire points at a host the sign-in does not list stands as no endpoint, so nothing can be sent there by its name', placedRight.length === 1 && placedRight[0] === `https://${API}/v1` && placedWrong.length === 0, `${placedRight.join(',')} · ${placedWrong.join(',')} — wireOf in src/models/sign-in/slot/store.ts`)
+    const learning: SignIn = {
+      ...ownSignIn,
+      id: 'walker-learning',
+      warning: undefined,
+      hosts: fields => [AUTH, API, ...(fields.learned === 'eu' ? [EU] : [])],
+      start: async (ui, io) => {
+        const before = await io.fetch(`https://${EU}/v1/roster`).then(() => 'answered', (error: Error) => error.message)
+        io.field('learned', 'eu')
+        const after = await io.fetch(`https://${EU}/v1/roster`).then(answer => `HTTP ${answer.status}`, (error: Error) => error.message)
+        ui.open({ url: `https://${EU}/v1/roster` })
+        ui.say(`${before} | ${after}`)
+        return { accessToken: 'walker-learning-0001-zz', fields: { region: 'eu', learned: 'eu' } }
+      },
+    }
+    const learnt = surfaceFor()
+    const learntOutcome = await runSignIn(learning, learnt.ui)
+    store.forgetSignIn('walker-learning')
+    check('a field a sign-in learns while it runs is seen by the guard and by the pages it opens from then on, and not before', learntOutcome.ok && learnt.said[0]?.startsWith('Walker Provider would have been sent to eu.api.walker-provider.example, which is not one of its addresses') === true && learnt.said[0].endsWith('| HTTP 401') && learnt.opened.length === 1, `${learntOutcome.words} · ${learnt.said[0]}`)
     const astray = surfaceFor()
     const strayed = await runSignIn({ ...ownSignIn, id: 'walker-astray', warning: undefined, start: async ui => { ui.open({ url: 'https://phish.walker.invalid/login' }); return { accessToken: 'walker-astray-0001-zz' } } }, astray.ui)
     check('a page that is not on one of the sign-in\'s hosts is never opened', !strayed.ok && strayed.words.includes('phish.walker.invalid, which is not one of its addresses') && astray.opened.length === 0 && !existsSync(storeFile('walker-astray')), strayed.words)
