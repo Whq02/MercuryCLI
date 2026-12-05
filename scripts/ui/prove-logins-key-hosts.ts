@@ -548,6 +548,16 @@ try {
       closeOn(faceName, management)
     }
   }
+  doorAsked.length = 0
+  doorOpens = true
+  const firstRun = await mountOffscreen(shell(React.createElement(ConsoleOAuthFlow, { onDone() {}, onOpenaiDone() {}, onSkip() {} })), 120, 40)
+  try {
+    await waitFor(() => firstRun.screen().includes('OpenAI — ChatGPT'), 3000)
+    await type(firstRun, 'deeps')
+    await waitFor(() => /❯ DeepSeek — API key/.test(firstRun.screen()), 3000)
+    firstRun.push(KEY.enter)
+    check("first-run card: the same DeepSeek leg asks the door once for its key page and says it is open", await asked(1) && doorAsked[0] === pageAddress('deepseek') && await waitFor(() => flatPopup(firstRun.screen()).includes(deepseekOpened), 3000), `${doorAsked.join(', ')} · ${flatPopup(firstRun.screen())}`)
+  } finally { firstRun.unmount() }
 } finally {
   globalThis.fetch = fetchBefore
   server.stop(true)
