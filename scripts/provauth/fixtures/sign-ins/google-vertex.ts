@@ -5,6 +5,7 @@ import type { StandIn } from '../../lib/signInStandIn.ts'
 
 const PROJECT = 'walker-project'
 const CLIENT = { id: 'walker-gcloud-client', secret: 'walker-google-vertex-client-secret-0001-zz', refresh: 'walker-google-vertex-file-refresh-0001-zz' }
+const GCLOUD_TOKEN = 'walker-google-vertex-gcloud-token-0001-zz'
 const folder = mkdtempSync(join(tmpdir(), 'walker-google-vertex-'))
 const file = join(folder, 'application_default_credentials.json')
 writeFileSync(file, JSON.stringify({ type: 'authorized_user', client_id: CLIENT.id, client_secret: CLIENT.secret, refresh_token: CLIENT.refresh, quota_project_id: PROJECT }), { mode: 0o600 })
@@ -18,6 +19,7 @@ export const standIn: StandIn = {
   id: 'google-vertex',
   typed: { road: 'adc', project: '', location: ' Global ' },
   env: { GOOGLE_APPLICATION_CREDENTIALS: file, GOOGLE_CLOUD_PROJECT: PROJECT },
+  shared: { CLOUDSDK_AUTH_ACCESS_TOKEN: GCLOUD_TOKEN },
   isTurn: seen => seen.method === 'POST' && TURN.test(seen.path),
   answer(seen, state, tools) {
     if (seen.host === 'oauth2.googleapis.com' && seen.path === '/token' && seen.method === 'POST') {
@@ -30,7 +32,7 @@ export const standIn: StandIn = {
     }
     if (seen.host !== 'aiplatform.googleapis.com' || !TURN.test(seen.path) || seen.method !== 'POST') return undefined
     const bearer = tools.bearer(seen)
-    if (bearer === undefined || !minted.has(bearer) || state.rejected.has(bearer)) return googleError(401, 'Request had invalid authentication credentials.', 'UNAUTHENTICATED')
+    if (bearer === undefined || !(minted.has(bearer) || bearer === GCLOUD_TOKEN) || state.rejected.has(bearer)) return googleError(401, 'Request had invalid authentication credentials.', 'UNAUTHENTICATED')
     const asked = JSON.parse(seen.body) as { contents?: unknown; tools?: { functionDeclarations?: { name?: string }[] }[] }
     const declared = (asked.tools ?? []).flatMap(tool => tool.functionDeclarations ?? []).some(declaration => declaration.name === 'WarmthEcho')
     if (!Array.isArray(asked.contents) || !declared) return googleError(400, 'the walker answers only a Gemini request that declares WarmthEcho', 'INVALID_ARGUMENT')
