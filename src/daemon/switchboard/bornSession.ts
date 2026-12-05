@@ -100,7 +100,7 @@ function passedOverDefaultNote(): string | null {
   const { computedDefault } = require('../../models/catalogue/computedDefault.js') as typeof import('../../models/catalogue/computedDefault.js')
   const decision = computedDefault()
   const fallback = decision.source === 'keyless' || decision.provider === null ? null : { row: decision.row, family: decision.provider }
-  return passedOverDefaultReceipt(saved, family, passedOverDefaultWords(family), fallback, providerDisplayName)
+  return passedOverDefaultReceipt(saved, family, passedOverDefaultWords(saved), fallback, providerDisplayName)
 }
 
 function birthModelForSignedInFamily(resolved: string | undefined, screenRoad: boolean): { setting: string | undefined; receipt: string | null } {

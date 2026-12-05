@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '0.0.0-prover' }
 
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 
@@ -44,6 +44,8 @@ console.log('S2 the instant: a process born at another moment is a stranger')
 const scratch = mkdtempSync(join(tmpdir(), 'start-token-forms-'))
 const bin = join(scratch, 'bin')
 mkdirSync(bin)
+const systemRoot = join(scratch, 'Windows')
+mkdirSync(systemRoot)
 const table = join(scratch, 'table.json')
 const calls = join(scratch, 'calls.log')
 writeFileSync(calls, '')
@@ -58,14 +60,14 @@ const script = process.argv[process.argv.length - 1]
 const pids = [...script.matchAll(/ProcessId=(\\d+)/g)].map(m => Number(m[1]))
 const instant = script.includes("ToString('o')")
 const batch = script.includes('ConvertTo-Json')
-appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ instant, batch, pids }) + '\\n')
+appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ instant, batch, pids, cwd: process.cwd() }) + '\\n')
 if (batch) process.stdout.write(JSON.stringify(pids.filter(pid => rows[pid]).map(pid => ({ pid, token: instant ? rows[pid].instant : rows[pid].text }))))
 else if (rows[pids[0]]) process.stdout.write(instant ? rows[pids[0]].instant + '\\r\\n' : '\\r\\n' + rows[pids[0]].text + '\\r\\n\\r\\n')
 `)
 chmodSync(join(bin, 'pwsh.exe'), 0o755)
 const GONE = 2_147_000_000
 writeFileSync(table, JSON.stringify({ [process.pid]: { text: BOX, instant: INSTANT } }))
-const asked = (): Array<{ instant: boolean; batch: boolean; pids: number[] }> => readFileSync(calls, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line))
+const asked = (): Array<{ instant: boolean; batch: boolean; pids: number[]; cwd: string }> => readFileSync(calls, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line))
 
 const owner = await import('../../src/daemon/control/ownerWatch.ts')
 const ABSENT = 'no such probe'
@@ -90,14 +92,20 @@ console.log('S3 off Windows the added argument changes no answer: one form there
 console.log("S4 on Windows the probe answers in the form the record holds: today's words for a record in today's bytes, the instant for a record in the new form (a stand-in pwsh.exe answers both)")
 const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
 const realPath = process.env.PATH
+const realSystemRoot = process.env.SystemRoot
 try {
   process.env.PATH = `${bin}${delimiter}${realPath ?? ''}`
+  process.env.SystemRoot = systemRoot
   Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
   check('with nothing recorded the probe answers in today\'s words, byte for byte what 1.0.8 records and compares', watch.getProcessStartToken(process.pid) === BOX && (await watch.getProcessStartTokenAsync(process.pid)) === BOX, j(watch.getProcessStartToken(process.pid)), 'fix getProcessStartToken and getProcessStartTokenAsync in src/daemon/control/ownerWatch.ts: on Windows with no recorded token they must answer in the date words')
   check("a record in today's words is answered in today's words: its own process compares equal, another's text does not", watch.getProcessStartToken(process.pid, BOX) === BOX && watch.getProcessStartToken(process.pid, '9 November 2026 10:00:00') === BOX && (await watch.getProcessStartTokenAsync(process.pid, BOX)) === BOX, '', 'fix getProcessStartToken and getProcessStartTokenAsync in src/daemon/control/ownerWatch.ts: on Windows a recorded token in date words must be answered in date words')
   check('a record in the new form is answered with the instant: its own process compares equal, another instant does not', watch.getProcessStartToken(process.pid, INSTANT) === INSTANT && watch.getProcessStartToken(process.pid, '2026-11-09T08:00:00.0000000Z') === INSTANT && (await watch.getProcessStartTokenAsync(process.pid, INSTANT)) === INSTANT, j(watch.getProcessStartToken(process.pid, INSTANT)), 'fix getProcessStartToken and getProcessStartTokenAsync in src/daemon/control/ownerWatch.ts: on Windows a recorded ISO instant must be answered with the instant')
   check('a writer of the records the sweep binds asks for the instant', watch.getProcessStartInstant(process.pid) === INSTANT && (await watch.getProcessStartInstantAsync(process.pid)) === INSTANT, '', 'fix getProcessStartInstant and getProcessStartInstantAsync in src/daemon/control/ownerWatch.ts: on Windows they must answer the ISO instant')
   check('a pid that is gone answers empty in both forms, never a token and never unknown', watch.getProcessStartToken(GONE) === '' && watch.getProcessStartToken(GONE, INSTANT) === '' && (await watch.getProcessStartInstantAsync(GONE)) === '', '', 'fix the getProcessStart* readers in src/daemon/control/ownerWatch.ts: on Windows a pid that is gone must answer an empty string in both forms')
+  const before = asked().length
+  await watch.getProcessStartTokenAsync(GONE - 1, INSTANT)
+  const awaited = asked().slice(before)
+  check('an awaited probe runs in the Windows system folder, never in the folder the run was started in', awaited.length === 1 && awaited[0]!.cwd === realpathSync(systemRoot), j(awaited), 'give the awaited Windows start probes of src/daemon/control/ownerWatch.ts the system folder as their cwd (startProbeCwd)')
   const legacy = await watch.getProcessStartTokensAsync([{ pid: process.pid, procStart: BOX }], 0)
   const fresh = await watch.getProcessStartTokensAsync([{ pid: process.pid, procStart: INSTANT }], 0)
   check('the batch reads each pid in the form its recorded token has', legacy.get(process.pid) === BOX && fresh.get(process.pid) === INSTANT, j([[...legacy], [...fresh]]), 'fix getProcessStartTokensAsync in src/daemon/control/ownerWatch.ts: each pid must be read in the form of its recorded procStart')
@@ -112,6 +120,8 @@ try {
 } finally {
   Object.defineProperty(process, 'platform', realPlatform)
   process.env.PATH = realPath
+  if (realSystemRoot === undefined) delete process.env.SystemRoot
+  else process.env.SystemRoot = realSystemRoot
 }
 
 

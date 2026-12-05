@@ -4643,11 +4643,11 @@
         "262144"
       ],
       "source": "https://github.com/ashhart/TensorFold/blob/main/docs/recipes/nemotron-3.5.md",
-      "verification": "ships · unqualified by TensorFold · L4 · 256k window · ~20.8 GiB of 24 (an estimate) · sm_89 kernels ship; unqualified by TensorFold",
+      "verification": "ships · unqualified by TensorFold · L4 · 256k window · ~20.8 GiB of 24 (an estimate) · sm_86 kernels run on sm_89; unqualified by TensorFold",
       "verified": {
         "by": "unverified",
         "on": "2026-11-04",
-        "note": "ships · unqualified by TensorFold · L4 · 256k window · ~20.8 GiB of 24 (an estimate) · sm_89 kernels ship; unqualified by TensorFold",
+        "note": "ships · unqualified by TensorFold · L4 · 256k window · ~20.8 GiB of 24 (an estimate) · sm_86 kernels run on sm_89; unqualified by TensorFold",
         "source": "https://github.com/ashhart/TensorFold/blob/main/docs/recipes/nemotron-3.5.md"
       },
       "efforts": {
@@ -4688,11 +4688,11 @@
         "262144"
       ],
       "source": "https://github.com/ashhart/TensorFold/blob/main/docs/recipes/nemotron-3.5.md",
-      "verification": "ships · unqualified by TensorFold · L40S · 256k window · ~20.8 GiB of 48 (an estimate) · sm_89 kernels ship; unqualified by TensorFold",
+      "verification": "ships · unqualified by TensorFold · L40S · 256k window · ~20.8 GiB of 48 (an estimate) · sm_86 kernels run on sm_89; unqualified by TensorFold",
       "verified": {
         "by": "unverified",
         "on": "2026-11-04",
-        "note": "ships · unqualified by TensorFold · L40S · 256k window · ~20.8 GiB of 48 (an estimate) · sm_89 kernels ship; unqualified by TensorFold",
+        "note": "ships · unqualified by TensorFold · L40S · 256k window · ~20.8 GiB of 48 (an estimate) · sm_86 kernels run on sm_89; unqualified by TensorFold",
         "source": "https://github.com/ashhart/TensorFold/blob/main/docs/recipes/nemotron-3.5.md"
       },
       "efforts": {
@@ -4778,11 +4778,11 @@
         "262144"
       ],
       "source": "https://github.com/ashhart/TensorFold/blob/main/docs/recipes/nemotron-3.5.md",
-      "verification": "ships · unqualified by TensorFold · RTX 4090 · 256k window · ~20.8 GiB of 24 (an estimate) · sm_89 kernels ship; unqualified by TensorFold",
+      "verification": "ships · unqualified by TensorFold · RTX 4090 · 256k window · ~20.8 GiB of 24 (an estimate) · sm_86 kernels run on sm_89; unqualified by TensorFold",
       "verified": {
         "by": "unverified",
         "on": "2026-11-04",
-        "note": "ships · unqualified by TensorFold · RTX 4090 · 256k window · ~20.8 GiB of 24 (an estimate) · sm_89 kernels ship; unqualified by TensorFold",
+        "note": "ships · unqualified by TensorFold · RTX 4090 · 256k window · ~20.8 GiB of 24 (an estimate) · sm_86 kernels run on sm_89; unqualified by TensorFold",
         "source": "https://github.com/ashhart/TensorFold/blob/main/docs/recipes/nemotron-3.5.md"
       },
       "efforts": {
@@ -5054,11 +5054,11 @@
         "1"
       ],
       "source": "https://github.com/ashhart/TensorFold/blob/main/docs/recipes/qwen3.5-2b-native.md",
-      "verification": "ships · unqualified by TensorFold · L4 · 256k window · ~7.6 GiB of 24 (an estimate) · sm_89 kernels ship; unqualified by TensorFold",
+      "verification": "ships · unqualified by TensorFold · L4 · 256k window · ~7.6 GiB of 24 (an estimate) · sm_86 kernels run on sm_89; unqualified by TensorFold",
       "verified": {
         "by": "unverified",
         "on": "2026-11-04",
-        "note": "ships · unqualified by TensorFold · L4 · 256k window · ~7.6 GiB of 24 (an estimate) · sm_89 kernels ship; unqualified by TensorFold",
+        "note": "ships · unqualified by TensorFold · L4 · 256k window · ~7.6 GiB of 24 (an estimate) · sm_86 kernels run on sm_89; unqualified by TensorFold",
         "source": "https://github.com/ashhart/TensorFold/blob/main/docs/recipes/qwen3.5-2b-native.md"
       },
       "efforts": {
@@ -5101,11 +5101,11 @@
         "1"
       ],
       "source": "https://github.com/ashhart/TensorFold/blob/main/docs/recipes/qwen3.5-2b-native.md",
-      "verification": "ships · unqualified by TensorFold · L40S · 256k window · ~7.6 GiB of 48 (an estimate) · sm_89 kernels ship; unqualified by TensorFold",
+      "verification": "ships · unqualified by TensorFold · L40S · 256k window · ~7.6 GiB of 48 (an estimate) · sm_86 kernels run on sm_89; unqualified by TensorFold",
       "verified": {
         "by": "unverified",
         "on": "2026-11-04",
-        "note": "ships · unqualified by TensorFold · L40S · 256k window · ~7.6 GiB of 48 (an estimate) · sm_89 kernels ship; unqualified by TensorFold",
+        "note": "ships · unqualified by TensorFold · L40S · 256k window · ~7.6 GiB of 48 (an estimate) · sm_86 kernels run on sm_89; unqualified by TensorFold",
         "source": "https://github.com/ashhart/TensorFold/blob/main/docs/recipes/qwen3.5-2b-native.md"
       },
       "efforts": {
@@ -5195,11 +5195,11 @@
         "1"
       ],
       "source": "https://github.com/ashhart/TensorFold/blob/main/docs/recipes/qwen3.5-2b-native.md",
-      "verification": "ships · unqualified by TensorFold · RTX 4090 · 256k window · ~7.6 GiB of 24 (an estimate) · sm_89 kernels ship; unqualified by TensorFold",
+      "verification": "ships · unqualified by TensorFold · RTX 4090 · 256k window · ~7.6 GiB of 24 (an estimate) · sm_86 kernels run on sm_89; unqualified by TensorFold",
       "verified": {
         "by": "unverified",
         "on": "2026-11-04",
-        "note": "ships · unqualified by TensorFold · RTX 4090 · 256k window · ~7.6 GiB of 24 (an estimate) · sm_89 kernels ship; unqualified by TensorFold",
+        "note": "ships · unqualified by TensorFold · RTX 4090 · 256k window · ~7.6 GiB of 24 (an estimate) · sm_86 kernels run on sm_89; unqualified by TensorFold",
         "source": "https://github.com/ashhart/TensorFold/blob/main/docs/recipes/qwen3.5-2b-native.md"
       },
       "efforts": {
@@ -5477,11 +5477,11 @@
         "z-lab/Qwen3.8-27B-DFlash2"
       ],
       "source": "https://github.com/ashhart/TensorFold/blob/main/docs/recipes/qwen3.8-27b.md",
-      "verification": "ships · unqualified by TensorFold · L40S · 256k window · ~36.6 GiB of 48 (an estimate) · sm_89 kernels ship; unqualified by TensorFold",
+      "verification": "ships · unqualified by TensorFold · L40S · 256k window · ~36.6 GiB of 48 (an estimate) · sm_86 kernels run on sm_89; unqualified by TensorFold",
       "verified": {
         "by": "unverified",
         "on": "2026-11-04",
-        "note": "ships · unqualified by TensorFold · L40S · 256k window · ~36.6 GiB of 48 (an estimate) · sm_89 kernels ship; unqualified by TensorFold",
+        "note": "ships · unqualified by TensorFold · L40S · 256k window · ~36.6 GiB of 48 (an estimate) · sm_86 kernels run on sm_89; unqualified by TensorFold",
         "source": "https://github.com/ashhart/TensorFold/blob/main/docs/recipes/qwen3.8-27b.md"
       },
       "efforts": {

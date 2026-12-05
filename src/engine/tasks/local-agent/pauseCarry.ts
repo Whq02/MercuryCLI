@@ -8,6 +8,8 @@ import { asAgentId } from '../../../sessions/transcripts/ids.js'
 import { publishAtomic } from '../../../platform/substrate/fileStore.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { getErrnoCode } from '../../../platform/errors/errors.js'
+import { heldFileRetryDelayMs } from '../../../platform/host-os/files.js'
+import { sleep } from '../../../platform/async/sleep.js'
 import { logError } from '../../../platform/logs/errorLog.js'
 import { getSessionId } from '../../../boot/process-state/processState.js'
 import { getCrewmateMetadataPath, getTranscriptPath, readCrewmateMetadata } from '../../../sessions/transcripts/paths.js'
@@ -69,15 +71,20 @@ function decodeCrewmatePauseRecord(raw: unknown): CrewmatePauseRecordV1 | null {
 }
 
 export async function readCrewmatePauseRecord(agentId: string): Promise<CrewmatePauseRecordV1 | null> {
-  let bytes: string
-  try {
-    bytes = await readFile(crewmatePauseRecordPath(agentId), 'utf-8')
-  } catch (failure) {
-    const code = getErrnoCode(failure)
-    if (code === 'ENOENT' || code === 'ENOTDIR') return null
-    throw failure
+  for (let attempt = 1; ; attempt++) {
+    let bytes: string
+    try {
+      bytes = await readFile(crewmatePauseRecordPath(agentId), 'utf-8')
+    } catch (failure) {
+      const code = getErrnoCode(failure)
+      if (code === 'ENOENT' || code === 'ENOTDIR') return null
+      const wait = code === 'EPERM' ? heldFileRetryDelayMs(code, attempt) : null
+      if (wait === null) throw failure
+      await sleep(wait)
+      continue
+    }
+    return decodeCrewmatePauseRecord(JSON.parse(bytes))
   }
-  return decodeCrewmatePauseRecord(JSON.parse(bytes))
 }
 
 async function listCrewmatePauseRecords(): Promise<Array<{ agentId: AgentId; record: CrewmatePauseRecordV1 }>> {

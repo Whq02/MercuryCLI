@@ -5,7 +5,7 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
 import { deadlineBreachLine, isDeadlineBreach } from '../../roads/fetchDeadline.js'
 import { keeper } from './keeper.js'
-import { signInFetch, standInWords } from './reach.js'
+import { signInFetch, signInSocket, standInWords } from './reach.js'
 import { SignInStopped, type SignIn, type SignInIo, type SignInKeeper } from './signIn.js'
 import { declaredEnv } from './store.js'
 
@@ -17,7 +17,8 @@ export function signInIo(
   run: { fields(): Readonly<Record<string, string>>; hold(value: string): void; learn?(name: string, value: string): void; borrowed?(): void; signal?: AbortSignal; turn?: true; kept?: SignInKeeper },
 ): SignInIo {
   const learned: Record<string, string> = {}
-  const guarded = signInFetch(signIn, run.learn === undefined ? () => ({ ...run.fields(), ...learned }) : run.fields)
+  const fields = run.learn === undefined ? () => ({ ...run.fields(), ...learned }) : run.fields
+  const guarded = signInFetch(signIn, fields)
   const env = declaredEnv(signIn, hostEnv())
   const home = (process.platform === 'win32' ? hostEnv().USERPROFILE : hostEnv().HOME) || homedir()
   const longestWait = standInWords() === undefined ? Number.POSITIVE_INFINITY : STAND_IN_WAIT_MS
@@ -43,8 +44,18 @@ export function signInIo(
         throw error
       }
     }) as typeof fetch,
+    socket: async (url, init) => {
+      const deadline = run.turn === true ? undefined : AbortSignal.timeout(REQUEST_DEADLINE_MS)
+      try {
+        return await signInSocket(signIn, fields(), url, { ...init, ...(run.signal !== undefined ? { signal: run.signal } : {}), ...(deadline !== undefined ? { handshake: deadline } : {}) })
+      } catch (error) {
+        if (run.turn !== true && run.signal?.aborted) throw new SignInStopped()
+        if (deadline?.aborted) throw new Error(deadlineBreachLine(signIn.label, REQUEST_DEADLINE_MS))
+        throw error
+      }
+    },
     readFile: path => {
-      const named = signIn.borrows?.paths({ env, home }) ?? []
+      const named = signIn.borrows?.paths({ env, home, fields: fields() }) ?? []
       if (!named.includes(path)) throw new Error(`${signIn.label} reads only the files it names (${named.join(', ') || 'none'}); ${path} is not one of them.`)
       try {
         const text = readFileSync(path, 'utf8')

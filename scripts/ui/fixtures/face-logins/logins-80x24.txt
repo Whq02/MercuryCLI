@@ -17,7 +17,7 @@ providers
   Mistral — API key                            not signed in
   Nous Portal — sign-in or API key             not signed in
   MiniMax — API key or M Plan key              not signed in
-↓ 75 more
+↓ 77 more
 
 OpenAI · op@example.com
 ↑↓ select · pgup/pgdn page · ↵ sign in · tab to search · esc back

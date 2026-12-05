@@ -5,7 +5,7 @@ import { basename, join } from 'node:path'
 import { DIST, NODE, REPO, SCRATCH_ROOT, bound, childEnv, makeTally } from '../daemon/dupline-world.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
 import { seedScratchHome, startScriptedFixture, textScript } from '../lib/scratchSeat.ts'
-import { processGone } from '../lib/seatForensics.ts'
+import { listedCommandLine, listedExecutable, processGone } from '../lib/seatForensics.ts'
 
 const tally = makeTally('prove-seat-launcher')
 const root = realpathSync(mkdtempSync(join(SCRATCH_ROOT, 'seat-launcher-')))
@@ -18,6 +18,7 @@ const exeOf = (pid: number): string => {
       return ''
     }
   }
+  if (process.platform === 'win32') return listedExecutable(pid)
   return psOf(pid, 'comm')
 }
 const psOf = (pid: number, column: string): string => {
@@ -50,7 +51,7 @@ else {
   const built = existsSync(DIST) ? launcher.seatRuntime(join(root, 'decide-built')) : null
   tally.check('PREBUILT=1 → runtime node, script dist/mercury.mjs', built !== null && built.runtime === 'node' && built.script === DIST && built.exe === NODE, built === null ? `${DIST} is absent: build first` : launcher.describeSeat(built))
   const source = launcher.seatRuntime(root, { source: 'required', name: 'source-required.ts' })
-  tally.check("PREBUILT=1 with source: 'required' → runtime bun, a launcher importing src/boot/entrypoints/cli.tsx", source.runtime === 'bun' && existsSync(source.script) && readFileSync(source.script, 'utf8').includes(join('src', 'boot', 'entrypoints', 'cli.tsx')), launcher.describeSeat(source))
+  tally.check("PREBUILT=1 with source: 'required' → runtime bun, a launcher importing src/boot/entrypoints/cli.tsx", source.runtime === 'bun' && existsSync(source.script) && readFileSync(source.script, 'utf8').replace(/\\+/g, '/').includes('src/boot/entrypoints/cli.tsx'), launcher.describeSeat(source))
   delete process.env.MERCURY_GATE_PREBUILT
   const local = launcher.seatRuntime(root, { name: 'local.ts' })
   tally.check('no PREBUILT → runtime bun from the source (the local reading keeps the source road)', local.runtime === 'bun' && local.from === 'the source' && basename(local.script) === 'local.ts', launcher.describeSeat(local))
@@ -72,7 +73,7 @@ if (launcher !== null && existsSync(DIST)) {
   const host = hostRunner({ node: seat.exe, dist: seat.script, argv: ['--model', 'claude-opus-4-8', '--log-file', seatLog], cwd, env: childEnv(runHome, Number(new URL(fixture.base).port)) as Record<string, string | undefined>, home: runHome, onRow: () => {} })
   const pid = host.child.pid ?? 0
   const comm = exeOf(pid)
-  const args = psOf(pid, 'args')
+  const args = process.platform === 'win32' ? listedCommandLine(pid) : psOf(pid, 'args')
   let answered = false
   let detail = ''
   try {

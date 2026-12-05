@@ -387,6 +387,7 @@ async function main(): Promise<void> {
     const partial = new Map([
       ['assets/splash/splash-core.mjs', 'hand-written module with baked blocks'],
       ['docs/EXTENSIONS.md', 'hand-written document with a generated contract section'],
+      ['docs/ENGINES.md', 'hand-written document with generated key-host and sign-in tables'],
       ['sdk/README.md', 'hand-written guide; scripts/sdk/generate.ts replaces only the vocabulary:start/end region'],
       ['sdk-py/README.md', 'hand-written guide; scripts/sdk/generate.ts replaces only the vocabulary:start/end region'],
     ])

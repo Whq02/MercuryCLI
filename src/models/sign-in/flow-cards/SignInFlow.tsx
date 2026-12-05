@@ -285,7 +285,7 @@ export function ConsoleOAuthFlow({
 
   if (leg !== null) {
     const signIn = offeredSignIn(leg)
-    if (signIn !== undefined) return frame(<SignInCardConnect signIn={signIn} onResult={settleLeg} onBack={() => setLeg(toEngineLeg(signIn.into?.family ?? ''))} />)
+    if (signIn !== undefined) return frame(<SignInCardConnect signIn={signIn} {...(popup ? { room: rows - (compact ? 0 : 2) } : {})} onResult={settleLeg} onBack={() => setLeg(toEngineLeg(signIn.into?.family ?? ''))} />)
     if (leg.startsWith('compat/')) {
       return frame(
         <CompatConnect

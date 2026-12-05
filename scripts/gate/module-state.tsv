@@ -688,6 +688,7 @@ src/daemon/switchboard/spawnSwitches.ts	SPAWN_SWITCH_LABEL	process	module	Load-t
 src/daemon/switchboard/spawnSwitches.ts	SPAWN_SWITCH_TOOL	process	module	Load-time table with no local writer
 src/daemon/switchboard/spawnSwitches.ts	WIRE_WORKFLOWS	process	module	Derived collection initialized at load
 src/daemon/switchboard/spawnSwitches.ts	latched	owner	module	Session launch choices retained in the module
+src/daemon/tcp-bridge/entry.ts	directArg	process	module	load-time normalized argv[1] entry check; no local writer
 src/engine/attachment-shapes/attachmentTypes.ts	HOOK_ROW_OUTCOMES	process	module	Load-time list with no local writer
 src/engine/attachment-shapes/attachmentTypes.ts	TASK_REMINDER_CONFIG	process	module	Load-time table with no local writer
 src/engine/attachment-shapes/capsuleKinds.ts	capsuleKinds	process	module	Load-time table with no local writer
@@ -1413,6 +1414,7 @@ src/integrations/lsp/ts-sidecar/sidecar/state.ts	IMPLICIT_PROJECT_EXTENSIONS	pro
 src/integrations/lsp/ts-sidecar/sidecar/state.ts	IMPLICIT_PROJECT_SKIP	process	module	Load-time lookup with no local writer
 src/integrations/lsp/unityLane.ts	CS_EXTENSION_TO_LANGUAGE	process	module	Load-time table with no local writer
 src/integrations/lsp/unityLane.ts	probeCache	process	module	30s TTL cache of C# language server PATH probe
+src/integrations/lsp/web-sidecar/entry.ts	directArg	process	module	load-time normalized argv[1] entry check; no local writer
 src/integrations/lsp/web-sidecar/sidecar.ts	EXT_TO_LANGUAGE	process	module	Load-time table with no local writer
 src/integrations/lsp/web-sidecar/sidecar.ts	JSONC_BASENAME_PATTERNS	process	module	Load-time list with no local writer
 src/integrations/mcp-shapes/mcpServerRecords.ts	ConfigScopeSchema	process	module	once() pure lazy Zod schema singleton
@@ -2728,9 +2730,21 @@ src/models/sign-in/slot/cloudflare-ai-gateway/signIn.ts	signIn	process	module	lo
 src/models/sign-in/slot/cloudflare-workers-ai/signIn.ts	SEEDS	process	module	load-time data; no local writer
 src/models/sign-in/slot/cloudflare-workers-ai/signIn.ts	TOKEN_NAMES	process	module	load-time data; no local writer
 src/models/sign-in/slot/cloudflare-workers-ai/signIn.ts	signIn	process	module	load-time data; no local writer
+src/models/sign-in/slot/cursor/dispatch.ts	EXEC_ENVELOPE	process	module	load-time lookup; no local writer
+src/models/sign-in/slot/cursor/frames.ts	DETAILS	process	module	load-time lookup; no local writer
+src/models/sign-in/slot/cursor/frames.ts	RETRYABLE_CODES	process	module	load-time lookup; no local writer
+src/models/sign-in/slot/cursor/frames.ts	STATUS_OF_CODE	process	module	load-time lookup; no local writer
+src/models/sign-in/slot/cursor/frames.ts	STATUS_OF_CONNECT	process	module	load-time data; no local writer
+src/models/sign-in/slot/cursor/history.ts	REBUILT	process	module	load-time lookup; no local writer
+src/models/sign-in/slot/cursor/history.ts	UTF8	process	module	a UTF-8 encoder that carries nothing between calls: each history entry is encoded whole
+src/models/sign-in/slot/cursor/identity.ts	ROUTES	process	module	load-time data; no local writer
+src/models/sign-in/slot/cursor/proto.ts	TEXT	process	module	a strict UTF-8 decoder that carries nothing between calls: each string field is decoded whole
+src/models/sign-in/slot/cursor/proto.ts	UTF8	process	module	a UTF-8 encoder that carries nothing between calls: each string field is encoded whole
+src/models/sign-in/slot/cursor/signIn.ts	signIn	process	module	load-time data; no local writer
 src/models/sign-in/slot/devin-cli/credentials.ts	DEVIN_API_HOSTS	process	module	load-time data; no local writer
 src/models/sign-in/slot/devin-cli/credentials.ts	ESCAPES	process	module	load-time data; no local writer
 src/models/sign-in/slot/devin-cli/signIn.ts	signIn	process	module	load-time data; no local writer
+src/models/sign-in/slot/factory-droid/gemini.ts	LEVELS	process	module	load-time data; no local writer
 src/models/sign-in/slot/factory-droid/signIn.ts	signIn	process	module	load-time data; no local writer
 src/models/sign-in/slot/factory-droid/turn.ts	LOCKED_UPSTREAMS	process	module	load-time lookup; no local writer
 src/models/sign-in/slot/factory-droid/turn.ts	OPENAI_UPSTREAMS	process	module	load-time lookup; no local writer
@@ -2738,6 +2752,11 @@ src/models/sign-in/slot/factory-droid/turn.ts	SEATS	process	module	load-time dat
 src/models/sign-in/slot/github-copilot/signIn.ts	IDENTITY	process	module	load-time data; no local writer
 src/models/sign-in/slot/github-copilot/signIn.ts	PUBLIC_HOSTS	process	module	load-time lookup; no local writer
 src/models/sign-in/slot/github-copilot/signIn.ts	signIn	process	module	load-time data; no local writer
+src/models/sign-in/slot/gitlab-duo-agent/signIn.ts	signIn	process	module	load-time data; no local writer
+src/models/sign-in/slot/gitlab-duo-agent/workflow.ts	ACTIONS	process	module	load-time data; no local writer
+src/models/sign-in/slot/gitlab-duo-agent/workflow.ts	CAPABILITIES	process	module	load-time data; no local writer
+src/models/sign-in/slot/gitlab-duo-agent/workflow.ts	PROMPT_TAGS	process	module	load-time data; no local writer
+src/models/sign-in/slot/gitlab-duo-agent/workflow.ts	UI_LOG_EVENTS	process	module	load-time data; no local writer
 src/models/sign-in/slot/gitlab-duo/signIn.ts	LATER_EFFORTS	process	module	load-time data; no local writer
 src/models/sign-in/slot/gitlab-duo/signIn.ts	LOOPBACK	process	module	load-time data; no local writer
 src/models/sign-in/slot/gitlab-duo/signIn.ts	MODELS	process	module	load-time data; no local writer

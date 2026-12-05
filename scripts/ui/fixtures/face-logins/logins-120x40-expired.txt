@@ -29,12 +29,12 @@
    │   Mistral — API key                              not signed in │
    │   Nous Portal — sign-in or API key               not signed in │   Families   24
    │   MiniMax — API key or M Plan key                not signed in │   Hosts      45
-   │   Together AI — API key                          not signed in │   Sign-ins   15
+   │   Together AI — API key                          not signed in │   Sign-ins   17
    │   Cohere — API key                               not signed in │   Signed in  3 of 24
    │   Groq — API key                                 not signed in │   Ready      3 lanes
    │   Melious AI — API key                           not signed in │
    │   OrcaRouter — device-code sign-in or API key    not signed in │   Mercury    Opus 5
-   │ … 84 more below                                                │   Critter    Octopus
+   │ … 88 more below                                                │   Critter    Octopus
    ╰────────────────────────────────────────────────────────────────╯   Dir        orchard-src
     3 of 24 families signed in · 3 ready
                            ↑↓ select · pgup/pgdn page · ↵ sign in · tab to search · esc back

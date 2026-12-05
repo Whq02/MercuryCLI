@@ -37,7 +37,7 @@ writeFileSync(logFile, 'first line\n')
 const fixture = await startScriptedFixture(req => {
   if (req.ask.trim() !== ASK) return [{ type: 'text', text: 'ok' }]
   if (req.step === 0) {
-    const input: Record<string, unknown> = { description: 'the fixture watch', command: `echo $$ > ${pidFile}; exec tail -f ${logFile}` }
+    const input: Record<string, unknown> = { description: 'the fixture watch', command: process.platform === 'win32' ? `tail -f "${logFile.replaceAll('\\', '/')}" & cat /proc/$!/winpid > "${pidFile.replaceAll('\\', '/')}"; wait` : `echo $$ > ${pidFile}; exec tail -f ${logFile}` }
     if (TIMED) input.timeout_ms = 1_800_000
     else input.persistent = true
     return [{ type: 'tool_use', name: 'Monitor', input }]

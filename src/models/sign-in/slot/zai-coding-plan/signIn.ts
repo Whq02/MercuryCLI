@@ -53,7 +53,7 @@ function held(io: SignInIo, value: string | undefined, missing: string): string 
 export const signIn: SignIn = {
   id: 'zai-coding-plan',
   label: 'Z.AI GLM Coding Plan',
-  how: 'browser sign-in, finished by pasting the zcode:// address',
+  how: 'browser sign-in and a pasted address',
   hosts: () => ['chat.z.ai', 'zcode.z.ai', 'api.z.ai'],
   offUnless: 'credentials.zaiCodingPlanSignInAtOwnRisk',
   offNote: 'It makes an API key in your Z.AI account, and whether Z.AI bills that key to your Coding Plan or pay-as-you-go is not yet known. A Coding Plan key pasted into /logins zai works today.',

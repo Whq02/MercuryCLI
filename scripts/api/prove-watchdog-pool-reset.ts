@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 process.env.MERCURY_API_TIMEOUT_MS = '2500'
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
@@ -42,7 +43,7 @@ section('P1 — the mechanism under node: a pooled retry parks, a fresh agent re
   const undiciPath = join(ROOT, 'node_modules', 'undici', 'index.js')
   const driver = `
 import { createServer } from 'node:http'
-import { Agent, fetch as undiciFetch } from ${JSON.stringify(undiciPath)}
+import { Agent, fetch as undiciFetch } from ${JSON.stringify(pathToFileURL(undiciPath).href)}
 
 const agentOptions = JSON.parse(process.argv[2])
 const perSocketCount = new WeakMap()

@@ -33,6 +33,8 @@ guard.unref?.()
 const IDLE_MS = 1_500
 const FENCE_MS = 300
 const PING_EVERY_MS = 100
+const PING_GAP_MULTIPLE = 10
+const PING_GAP_LIMIT_MS = PING_EVERY_MS * PING_GAP_MULTIPLE
 const THINK_BUDGETS = 7
 const THINK_MS = IDLE_MS * THINK_BUDGETS
 const MODEL = 'claude-sonnet-5'
@@ -58,6 +60,7 @@ const tail = (): string =>
   sse('message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { ...usage, output_tokens: 9 } }) +
   sse('message_stop', { type: 'message_stop' })
 const pingsSent: number[] = []
+const pingGaps: number[] = []
 
 const server = createServer((req: IncomingMessage, res: ServerResponse) => {
   req.on('data', () => undefined)
@@ -82,18 +85,24 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     res.write(head())
     let sent = 0
     const started = Date.now()
+    let last = started
+    let longest = 0
     const timer = setInterval(() => {
       if (res.destroyed) {
         clearInterval(timer)
         timers.delete(timer)
         return
       }
+      const now = Date.now()
+      longest = Math.max(longest, now - last)
+      last = now
       sent++
       res.write(ping())
-      if (Date.now() - started >= THINK_MS) {
+      if (now - started >= THINK_MS) {
         clearInterval(timer)
         timers.delete(timer)
         pingsSent.push(sent)
+        pingGaps.push(longest)
         res.end(tail())
       }
     }, PING_EVERY_MS)
@@ -178,7 +187,7 @@ section(`L1 · headers and message_start at once, then only ping events for ${TH
   check('the reply arrived whole after the long think and the turn settled end_turn', o.threw === undefined && o.errors.length === 0 && o.last?.message.stop_reason === 'end_turn' && replyText(o.last) === 'the answer after the long think', `threw=${String(o.threw)} errors=${o.errors.join('|').slice(0, 200)} text=${replyText(o.last)} — a ping-only stream must not trip the first-byte or idle budget: check the first-byte wait and retry handling in src/models/roads/anthropic/stream-core/passRetries.ts and the budgets in src/models/roads/streamIdleBudget.ts`)
   check('exactly one request reached the edge: no reissue, no fallback', seen.join(',') === 'think', `${seen.join(',')} — a live stream was reissued; look for the first-byte timer in src/models/roads/anthropic/stream-core/passRetries.ts that should clear once headers land`)
   check('no retry notice of any kind — the first-byte line never fired on a live stream', o.notices.length === 0, `${noticeWords(o.notices).slice(0, 300)} — a retry notice fired on a live stream; the first-byte timer in src/models/roads/anthropic/stream-core/passRetries.ts must stop once headers arrive`)
-  check(`the edge sent pings for the whole think (${pingsSent[0] ?? 0} pings over ${THINK_MS} ms) and the turn lasted at least that long`, (pingsSent[0] ?? 0) >= THINK_BUDGETS * (IDLE_MS / PING_EVERY_MS) * 0.9 && o.wallMs >= THINK_MS, `${o.wallMs.toFixed(0)} ms — the turn ended before the think finished or too few pings were sent; the stream was cut early, see the idle budget in src/models/roads/streamIdleBudget.ts`)
+  check(`the edge pinged through the whole think with no gap over ${PING_GAP_LIMIT_MS} ms, ${PING_GAP_MULTIPLE}× its ${PING_EVERY_MS} ms interval (${pingsSent[0] ?? 0} pings over ${THINK_MS} ms, the longest gap ${pingGaps[0] ?? 'none'} ms), and the turn lasted at least that long`, (pingGaps[0] ?? Number.POSITIVE_INFINITY) <= PING_GAP_LIMIT_MS && o.wallMs >= THINK_MS, `${o.wallMs.toFixed(0)} ms — the turn ended before the think finished, or the edge fell silent longer than the gap limit; the stream was cut early, see the idle budget in src/models/roads/streamIdleBudget.ts`)
   const firstByteWaits = o.waits.filter(w => (w as { kind?: string } | null)?.kind === 'first-byte')
   const cleared = o.waits.some(w => w === null)
   check('the status row promised the first-byte budget once and cleared it when the headers landed', firstByteWaits.length === 1 && cleared, `${JSON.stringify(o.waits).slice(0, 200)} — expected one first-byte wait then a null clear via onWait; see the wait set and clear in src/models/roads/anthropic/stream-core/passRetries.ts`)

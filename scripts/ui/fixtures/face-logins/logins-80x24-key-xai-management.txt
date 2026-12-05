@@ -17,7 +17,7 @@ providers
   Nous Portal — sign-in or API key             not signed in
   MiniMax — API key or M Plan key              not signed in
   Together AI — API key                        not signed in
-↓ 74 more
+↓ 76 more
 
 xAI · not signed in
 ↵ store key · empty/esc skip

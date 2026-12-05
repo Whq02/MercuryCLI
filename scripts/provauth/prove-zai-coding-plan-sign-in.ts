@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import '../lib/hermetic.ts'
 import { proofHome } from '../lib/hermetic.ts'
+import { guardLoginDriverWrite } from '../lib/loginDriverGuard.ts'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -25,6 +26,7 @@ process.env.USERPROFILE = scratchHome
 process.env.APPDATA = join(scratchHome, 'AppData', 'Roaming')
 process.env.LOCALAPPDATA = join(scratchHome, 'AppData', 'Local')
 process.on('exit', () => rmSync(scratchHome, { recursive: true, force: true }))
+guardLoginDriverWrite('the Z.AI Coding Plan sign-in proof', process.env)
 const api = await prepare()
 for (const name of ['ZAI_API_KEY', 'ZAI_KEY_PLAN', 'MERCURY_ZAI_API_BASE']) delete process.env[name]
 process.env.MERCURY_STREAM_IDLE_TIMEOUT_MS = '5000'
