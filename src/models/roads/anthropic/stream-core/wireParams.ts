@@ -101,7 +101,7 @@ export function wireParamsFor(call: CallState, wire: WireInputs): (context: Retr
         : { budget_tokens: Math.min(plannedThinkingBudget, maxTokens - 1), type: 'enabled' }
       : undefined
     const boundThinking = applyThinkingBinding(
-      applyThinkingDisplay(wire.options.model, rawThinking, requestBetas, summaries && isTurnOwningQuerySource(wire.options.querySource)),
+      applyThinkingDisplay(wire.options.model, rawThinking, requestBetas, summaries),
       requestBetas,
     )
     const betweenTools =

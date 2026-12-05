@@ -11,6 +11,7 @@ const HINTS = {
   draw: 'change AssistantThinkingMessage in src/screen/messages/AssistantThinkingMessage.tsx',
   resend: `change the display resend in src/models/roads/anthropic/stream-core/passRetries.ts and thinkingSummaryRefusedBy in ${DISPLAY}`,
   line: `change takeThinkingSummaryNotice in ${DISPLAY} and its caller in src/engine/loop/turn/readStream.ts`,
+  rider: `the thinking field is decided once, by applyThinkingDisplay in ${DISPLAY}, and no query source may change it: take the source test out of its caller in src/models/roads/anthropic/stream-core/wireParams.ts`,
   count: 'change the thinking case of contentTokenWeight in src/engine/context-window/roughTokenEstimation.ts',
 }
 
@@ -20,7 +21,8 @@ type Turn = { requests: Sent[]; threw: string | null; thinking: Array<{ thinking
 type Capture = {
   arm: string; subscriber: boolean; failed: string; leftTheMachine: string[]; summaries: string[]; signed: string[]; refusal: string
   shapes?: Record<string, Sent>; older?: Record<string, Sent>; predicate?: Array<[string, boolean | null]>
-  off?: Sent; updates?: Sent; updatesOnOpus5?: Sent; unknownValue?: Sent; thinkingOff?: Sent; betweenTools?: Sent; fold?: Sent; crewmate?: Sent
+  off?: Sent; updates?: Sent; updatesOnOpus5?: Sent; unknownValue?: Sent; thinkingOff?: Sent; betweenTools?: Sent; crewmate?: Sent
+  riders?: Record<string, { asked: unknown; off: unknown }>
   gateway?: Sent; gatewayAsked?: Sent; gatewayUpdates?: Sent
   first?: Turn; second?: Turn; hiddenTurn?: Turn; shownAgain?: Turn
   painted?: { folded: string; open: string; interrupted: string; empty: string }
@@ -86,8 +88,16 @@ check('updates on a model that writes no progress notes (Opus 5): nothing, as to
 check('a value that is none of the three rides the default', asks(key.unknownValue, SUMMARIZED) && !key.unknownValue!.betas.includes(UPDATES_BETA), shown(key.unknownValue), HINTS.setting)
 check('thinking switched off sends no thinking parameter', key.thinkingOff !== undefined && !key.thinkingOff.failed && key.thinkingOff.thinking === null, shown(key.thinkingOff), HINTS.ask)
 check('between_tools stands alone', asks(key.betweenTools, j({ type: 'between_tools' })), shown(key.betweenTools), HINTS.ask)
-check('a request no one reads (the fold) asks for nothing', asks(key.fold, HIDDEN), shown(key.fold), HINTS.ask)
 check("a crewmate's turn asks as the main thread does", asks(key.crewmate, SUMMARIZED), shown(key.crewmate), HINTS.ask)
+
+section('§3a a request built beside a turn sends the turn\'s thinking field, byte for byte')
+const turnAsked = j(key.shapes?.['claude-opus-5-5']?.thinking)
+const turnOff = j(key.off?.thinking)
+check('the turn it is read against asks with summaries on and not with the switch off', turnAsked === SUMMARIZED && turnOff === HIDDEN, `${turnAsked} ${turnOff}`, HINTS.ask)
+for (const [source, sent] of Object.entries(key.riders ?? {})) {
+  check(`${source}: thinking is the turn's with summaries on, and the turn's with MERCURY_THINKING_DISPLAY=off`, j(sent.asked) === turnAsked && j(sent.off) === turnOff, `asked ${j(sent.asked)} against ${turnAsked}; off ${j(sent.off)} against ${turnOff}`, HINTS.rider)
+}
+check('eight sources were read, side_question among them', Object.keys(key.riders ?? {}).length === 8 && key.riders?.side_question !== undefined, j(Object.keys(key.riders ?? {})), HINTS.rider)
 
 section('§4 a base address that is not first-party')
 check('unset: no display', asks(key.gateway, j({ type: 'adaptive' })) && !key.gateway!.firstParty, shown(key.gateway), HINTS.ask)
@@ -129,6 +139,12 @@ const twice = capture('refused-twice')
 check('a resend that is refused too: two requests, the error shown, no third request and no line', twice.first !== undefined && twice.first.requests.length === 2 && j(twice.first.requests.map(sent => j(sent.thinking))) === j([SUMMARIZED, HIDDEN]) && twice.first.errors.length === 1 && noted(twice.first).length === 0, j({ requests: twice.first?.requests.map(sent => sent.thinking), errors: twice.first?.errors, notes: twice.first?.notes }), HINTS.resend)
 check('the route is not marked by it: the next turn asks again', twice.second !== undefined && twice.second.requests.length > 0 && twice.second.requests.every(sent => j(sent.thinking) === SUMMARIZED) && twice.second.errors.length === 0, j(twice.second?.requests.map(sent => sent.thinking)), HINTS.resend)
 
+section('§8a a refusal met first by a request that is no turn: the line waits for a turn')
+const rider = capture('refused-rider')
+check('the capture ran', rider.failed === '', rider.failed, HINTS.line)
+check('the side question asked, was refused, went once more without the field and was answered, with no line in its own rows', rider.first !== undefined && rider.first.threw === null && j(rider.first.requests.map(sent => j(sent.thinking))) === j([SUMMARIZED, HIDDEN]) && rider.first.errors.length === 0 && noted(rider.first).length === 0, j({ requests: rider.first?.requests.map(sent => sent.thinking), notes: rider.first?.notes, errors: rider.first?.errors, threw: rider.first?.threw }), HINTS.line)
+check('the turn after it sends no display and says the line once', rider.second !== undefined && rider.second.threw === null && rider.second.requests.length === 1 && j(rider.second.requests[0]!.thinking) === HIDDEN && j(noted(rider.second)) === j([`informational/warning: ${LINE}`]), j({ requests: rider.second?.requests.map(sent => sent.thinking), notes: rider.second?.notes }), HINTS.line)
+
 section('§9 the gauge and the estimate read the same with the summary shown as hidden')
 const hiddenRun = capture('hidden')
 check('a block of a model that hides its text by default weighs the same with its summary as without; a model that shows it by default keeps its weight', key.weights !== undefined && key.weights.shown === key.weights.hidden && key.weights.older > key.weights.olderEmpty, j(key.weights), HINTS.count)
@@ -137,7 +153,7 @@ check('the context gauge reads the same after each turn', j([first?.gauge, hidde
 check('the estimate of the whole history reads the same after each turn', j([first?.estimate, hiddenTurn?.estimate, again?.estimate]) === j([hiddenRun.first?.estimate, hiddenRun.hiddenTurn?.estimate, hiddenRun.shownAgain?.estimate]), `${j([first?.estimate, hiddenTurn?.estimate, again?.estimate])} against ${j([hiddenRun.first?.estimate, hiddenRun.hiddenTurn?.estimate, hiddenRun.shownAgain?.estimate])}`, HINTS.count)
 
 section('§10 nothing left the machine')
-for (const run of [key, subscription, refused, other, twice, hiddenRun]) {
+for (const run of [key, subscription, refused, other, twice, rider, hiddenRun]) {
   check(`${run.arm}: every request went to the stand-in`, run.leftTheMachine.length === 0, run.leftTheMachine.join(', '), 'point the proof\'s fetch at the stand-in in scripts/provider-compat/thinkingSummaryCapture.ts')
 }
 
