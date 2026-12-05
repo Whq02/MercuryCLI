@@ -7,8 +7,9 @@ clears a search, then keeps your current model and closes.
 
 The line above the groups is this machine: its memory, the share models may use
 (on a Mac, Metal's working-set limit), what is free now, the newest llama.cpp
-found and whether Ollama is installed. Every "fits" on the screen is measured
-against it.
+found and whether Ollama is installed. A fit Mercury works out from the file is
+measured against that share; the other fits keep three quarters of the memory,
+as before, and a row that does not fit says what it was measured against.
 
 - **RUNNING HERE**: models a server on this machine is serving now. Enter on a
   row proves it with one turn and selects it; on a server `/localsetup` started,
