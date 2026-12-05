@@ -10,6 +10,7 @@ import { sendWithCacheField } from '../cacheFieldRetry.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { bedrockChatCompletionsUrl, bedrockRegion, resolveBedrockApiKey, withoutKey } from './bedrockAccounts.js'
 import { withdrawnChoiceWords, withdrawnRequestFamily } from '../providerUsage.js'
+import { defaultProviderWord } from '../../facts/defaultProviderRung.js'
 import { BEDROCK_DISPLAY_PINS, bedrockDisplayPin, bedrockQualifiedId, isBedrockModelId } from '../../facts/pins/bedrockPins.js'
 
 type BedrockPin = (typeof BEDROCK_DISPLAY_PINS)[number]
@@ -88,7 +89,7 @@ function bedrockRequestKey(model: string): { key: string; source: 'env' | 'store
   const key = resolveBedrockApiKey()
   if (!key) return { refusal: missingKeyWords() }
   const family = key.source === 'env' ? withdrawnRequestFamily(model) : undefined
-  return family === undefined ? key : { refusal: `${withdrawnChoiceWords(model, model)}: /model or /defaultprovider ${family} picks it again (--model on a headless run).` }
+  return family === undefined ? key : { refusal: `${withdrawnChoiceWords(model, model)}: /model or /defaultprovider ${defaultProviderWord(family)} picks it again (--model on a headless run).` }
 }
 
 function freshKeyWords(source: 'env' | 'stored' | undefined): string {
