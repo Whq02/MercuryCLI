@@ -78,6 +78,13 @@ const flat = (m: Mounted): string => squash(m.screen())
 const card = (m: Mounted): string => squash(m.screen().split('\n').map(row => (/[│╮╯]\s*$/.test(row) ? row : row.replace(/^.*[│╮╯]/, ''))).join('\n'))
 const shows = (m: Mounted, ...all: string[]): Promise<boolean> => waitFor(() => all.every(each => card(m).includes(squash(each))), 4000)
 const lists = (m: Mounted, ...all: string[]): Promise<boolean> => waitFor(() => all.every(each => flat(m).includes(squash(each))), 4000)
+const mountChat = (columns: number, rows: number): Promise<Mounted> => {
+  const host = React.createRef<import('../../src/screen/themedRenderer.js').DOMElement>()
+  return mountOffscreen(shell(React.createElement(Box, { width: columns, height: rows, flexDirection: 'column' },
+    React.createElement(Box, { ref: host, height: rows, flexDirection: 'column' }, React.createElement(Text, {}, 'Fixture chat')),
+    React.createElement(PopupHost, { hostRef: host, children: (slot: never) => React.createElement(SettingsPopupSlot, { host: slot, overlay: true }) }))), columns, rows)
+}
+const context = { onChangeAPIKey() {}, setMessages() {}, getAppState: () => ({}), setAppState() {} } as never
 const environment = { model: 'Opus 5', critter: 'Octopus', critterHue: '#B07BE0', dirBase: 'orchard-src', dirTail: '' }
 const AZURE = { endpoint: 'https://walker-resource.openai.azure.com', key: azureStandIn.typed!.key!, deployments: 'walker-gpt' }
 const COPILOT_NOTE = 'GitHub Copilot — turns on, in your GitHub account, every model that asks for consent'
@@ -188,13 +195,10 @@ try {
     }
 
     console.log(`\n3 · the /logins popup in a chat at ${columns}x${rows}`)
-    const host = React.createRef<import('../../src/screen/themedRenderer.js').DOMElement>()
-    const chat = await mountOffscreen(shell(React.createElement(Box, { width: columns, height: rows, flexDirection: 'column' },
-      React.createElement(Box, { ref: host, height: rows, flexDirection: 'column' }, React.createElement(Text, {}, 'Fixture chat')),
-      React.createElement(PopupHost, { hostRef: host, children: (slot: never) => React.createElement(SettingsPopupSlot, { host: slot, overlay: true }) }))), columns, rows)
+    const chat = await mountChat(columns, rows)
     const answered: unknown[] = []
     standIns.serve(azureStandIn)
-    await call((...result: unknown[]) => void answered.push(result), { onChangeAPIKey() {}, setMessages() {}, getAppState: () => ({}), setAppState() {} } as never, '')
+    await call((...result: unknown[]) => void answered.push(result), context, '')
     try {
       await waitFor(() => chat.screen().includes('OpenAI — ChatGPT'), 3000)
       await type(chat, '/azure')
@@ -213,7 +217,7 @@ try {
       check('the third answer signs in, and the popup shows the receipt', await lists(chat, 'Azure OpenAI is signed in.') && existsSync(storeFile('azure')), `${JSON.stringify(answered)} · ${chat.screen()}`)
       await press(chat, KEY.enter)
       check('↵ on the receipt closes the popup', await waitFor(() => !popupStore.isSettingsPopupOpen(), 3000), chat.screen())
-      await call(() => {}, { onChangeAPIKey() {}, setMessages() {}, getAppState: () => ({}), setAppState() {} } as never, '')
+      await call(() => {}, context, '')
       await waitFor(() => chat.screen().includes('OpenAI — ChatGPT'), 3000)
       await type(chat, '/vertex')
       await press(chat, KEY.enter)
@@ -251,6 +255,31 @@ try {
       chat.unmount()
       forgetSignIn('azure')
       forgetSignIn('snowflake')
+    }
+
+    console.log(`\n4 · the first thing each sign-in's card shows in the /logins popup at ${columns}x${rows}`)
+    const walked = await mountChat(columns, rows)
+    const cut: string[] = []
+    try {
+      for (const signIn of own) {
+        const { standIn } = (await import(`../provauth/fixtures/sign-ins/${signIn.id}.ts`)) as { standIn: import('../provauth/lib/signInStandIn.ts').StandIn }
+        standIns.serve(standIn)
+        Object.assign(process.env, standIn.env ?? {})
+        await call(() => {}, context, `compat/${signIn.id}`)
+        await lists(walked, `❯ ${signIn.label} — ${signIn.how}`)
+        await press(walked, KEY.enter)
+        await waitFor(() => flat(walked).includes(squash('esc stop')) && !flat(walked).includes(squash('Signing in…')), 4000)
+        await painted(200)
+        const screen = walked.screen()
+        if (!squash(screen).includes(squash(`${signIn.label} — ${signIn.how}`)) || !squash(screen).includes(squash('esc stop')) || screen.split('\n').some(row => /[↑↓]\s*│\s*$/.test(row))) cut.push(`${signIn.id}\n${screen}`)
+        popupStore.closeSettingsPopup()
+        await waitFor(() => !flat(walked).includes(squash('esc stop')), 3000)
+        for (const name of Object.keys(standIn.env ?? {})) delete process.env[name]
+      }
+      check(`each of the ${own.length} opens whole: its title, what it asks or shows and what the keys do, with nothing past the popup's edge`, cut.length === 0, `${cut.join('\n')}\nSignInCardConnect in src/models/sign-in/flow-cards/SignInCardConnect.tsx counts the rows a card fills against the room SignInFlow hands it, and drops the blank rows between its lines when they do not fit; a card still past the edge says too much in its module's note, say or label`)
+    } finally {
+      popupStore.closeSettingsPopup()
+      walked.unmount()
     }
   }
   check('nothing left loopback', stray.length === 0, stray.join(', '))
