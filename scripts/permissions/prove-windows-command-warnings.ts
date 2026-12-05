@@ -14,6 +14,7 @@ const { getDestructiveCommandWarning } = await import('../../src/permissions/rul
 const { powershellToolHasPermission } = await import('../../src/tools/powershell/powershellPermissions.ts')
 const { decideToolPermission } = await import('../../src/permissions/rules/decision/engine.ts')
 const { getSimpleCommandPrefix, getFirstWordPrefix } = await import('../../src/tools/shell/bashPermissions.ts')
+const { parsePowerShellCommand } = await import('../../src/platform/shell/powershell/parser.ts')
 const commands = [
   'vssadmin delete shadows /all', 'wbadmin delete backup', 'reg delete HKCU\\Software\\Fixture /f', 'reg delete HKLM\\Software\\Fixture',
   'diskpart', 'format D:', 'format.com D:', 'cipher /w:D:', 'cipher /w:C', 'icacls sample /grant Everyone:F',
@@ -52,7 +53,10 @@ try {
   }
   for (const mode of ['default', 'implement', 'sovereign'] as const) {
     const answer = await decide(commands[0]!, mode)
-    check(`${mode}: warning asks except under sovereign even with a broad allow`, answer.behavior === (mode === 'sovereign' ? 'allow' : 'ask') && (mode === 'sovereign' || ('message' in answer && /shadow|restore/i.test(answer.message))), answer)
+    const read = await parsePowerShellCommand(commands[0]!).then(parsed => parsed.valid, () => false)
+    const verdict = answer as { behavior?: string; decisionReason?: { unchecked?: boolean } }
+    if (read) check(`${mode}: warning asks except under sovereign even with a broad allow`, answer.behavior === (mode === 'sovereign' ? 'allow' : 'ask') && (mode === 'sovereign' || ('message' in answer && /shadow|restore/i.test(answer.message))), answer)
+    else check(`${mode}: this machine's PowerShell parser cannot read the command, so the warning rides the unchecked ask in every mode`, verdict.behavior === 'ask' && verdict.decisionReason?.unchecked === true && 'message' in answer && /shadow|restore/i.test(answer.message), answer)
     const denied = await decide(commands[0]!, mode, true)
     check(`${mode}: an explicit deny still refuses`, denied.behavior === 'deny', denied)
   }
