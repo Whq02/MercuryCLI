@@ -27,13 +27,11 @@ import { loginsPickOptions, type FaceKeyLegId, type LoginsPickId } from './login
 import { loginsFlowCopyUnconfirmed, loginsFlowAddressOf, loginsAddressRows, type OpenFlowState, type FaceDeviceFamily, type HandlesLegId } from './logins/flowLines.js';
 import { loginsMenuModelOf, loginsFlowPaneOf } from './logins/menuModel.js';
 import { useMouseHandedBack } from '../../models/sign-in/flow-cards/SignInCopyLine.js';
-import { postLoginSettleOf, startDeviceRunOf, openGuideStepOf, startHandlesRunOf, startOpenaiDeviceRunOf, startSignInCardOf } from './logins/runs.js';
+import { postLoginSettleOf, startDeviceRunOf, openGuideStepOf, startHandlesRunOf, startOpenaiDeviceRunOf } from './logins/runs.js';
 import { openFlowOf, resolvePickOf } from './logins/picks.js';
 import { submitKeyOf, keyEscapeOf } from './logins/keyLegs.js';
 import { receiptFlowKeys, deviceFlowKeys, handlesFlowKeys, opdeviceFlowKeys, clientFlowKeys, keyFlowKeys, compatFlowKeys, anthropicFlowKeys, addressDragGesture, type AddressPress } from './logins/flowKeys.js';
 import type { LoginsFlowContext } from './logins/context.js';
-import type { SignInCard } from '../../models/sign-in/slot/card.js';
-import type { SignIn } from '../../models/sign-in/slot/signIn.js';
 export type { LoginsScreenFactsV1, LoginsArmV1, LoginsRowStateV1, LoginsEntry } from './logins/facts.js';
 export { collectLoginsScreenFacts, loginsCatalogue, loginsFamilyCounts, loginsExpiredFamilies, loginsGlance, loginsArmSlots, loginsSwitchableFamily, loginsRowStateOf, loginsSortedArms, loginsEntryOf, loginsDetailLines, lateSettleNotice, loginsSummaryRows, loginsStatusLine, loginsFlowReady, loginsLegendOf } from './logins/facts.js';
 export { maskedDraftLine, wrapHard, wrapClauses, anthropicFlowPaneLines, anthropicFlowLegendOf, anthropicFlowStatusOf, receiptPaneLines, signedInWayOut, signedInStatusWayOut } from './logins/anthropicLines.js';
@@ -81,11 +79,10 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
   };
   const deviceRunRef = useRef(0);
   const handlesRef = useRef<{ cancel: (reason?: string) => void; completeWithRedirect: (pasted: string) => void } | null>(null);
-  const signInCardRef = useRef<SignInCard | null>(null);
 
   const anthropicKeyDraft = useRef('');
   const anthropicKeyRequest = useRef<AbortController | null>(null);
-  useClaim(() => () => { anthropicKeyRequest.current?.abort(); anthropicKeyDraft.current = ''; signInCardRef.current?.stop(); }, []);
+  useClaim(() => () => { anthropicKeyRequest.current?.abort(); anthropicKeyDraft.current = ''; if (flowRef.current?.kind === 'signin') flowRef.current.card.stop(); }, []);
   const refreshFacts = (): void => {
     if (given === undefined) setFactsTick(n => n + 1);
   };
@@ -103,8 +100,7 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
     deviceRunRef.current += 1;
     handlesRef.current?.cancel('cancelled from the logins layer');
     handlesRef.current = null;
-    signInCardRef.current?.stop();
-    signInCardRef.current = null;
+    if (flowRef.current?.kind === 'signin') flowRef.current.card.stop();
     setFlow(null);
     setDraft('');
   };
@@ -129,8 +125,6 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
 
   const startOpenaiDeviceRun = (): void => startOpenaiDeviceRunOf(ctx);
 
-  const startSignInCard = (signIn: SignIn): void => startSignInCardOf(ctx, signIn);
-
   const model = useAnthropicLoginModel({
     onDone: () => {
       settleSignedIn();
@@ -148,7 +142,7 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
   const submitKey = (leg: FaceKeyLegId, raw: string): void => submitKeyOf(ctx, leg, raw);
 
   const keyEscape = (leg: FaceKeyLegId): void => keyEscapeOf(ctx, leg);
-  const ctx: LoginsFlowContext = { given, setAppStateMaybe, flowRef, draftRef, deviceRunRef, handlesRef, signInCardRef, anthropicKeyDraft, anthropicKeyRequest, xaiApiReceipt, mistralApiReceipt, setFlow, setNotice, setDraft, refreshFacts, closeFlow, settleSignedIn, discloseLateSettle, startDeviceRun, openGuideStep, startHandlesRun, startOpenaiDeviceRun, startSignInCard, model, openPick, submitKey, keyEscape };
+  const ctx: LoginsFlowContext = { given, setAppStateMaybe, flowRef, draftRef, deviceRunRef, handlesRef, anthropicKeyDraft, anthropicKeyRequest, xaiApiReceipt, mistralApiReceipt, setFlow, setNotice, setDraft, refreshFacts, closeFlow, settleSignedIn, discloseLateSettle, startDeviceRun, openGuideStep, startHandlesRun, startOpenaiDeviceRun, model, openPick, submitKey, keyEscape };
 
   const recordedFocus = loginFamilyFocusFor(mostRecentSignInFamily());
   const initialFocus = loginFamilyInitialFocus(arms.map(arm => arm.row), recordedFocus, loginFamilyFocusFor(family));

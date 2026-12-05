@@ -65,7 +65,7 @@ export function normalizeTerminalAuthFamily(raw: string): string | undefined {
     return keyHostById(name) !== undefined || configuredCompatEndpoints().some(endpoint => endpoint.name === name) || offeredSignIn(lowered) !== undefined ? `compat/${name}` : undefined
   }
   if (isOneOf(TERMINAL_AUTH_FAMILIES, lowered) || lowered === 'openai-compat') return lowered
-  return undefined
+  return offeredSignIn(lowered)?.into?.family
 }
 
 export function unknownAuthFamilyMessage(raw: string): string {
@@ -331,7 +331,7 @@ export async function providerAuthList(opts: { json?: boolean } = {}, io: Provid
   const out = io.writeOut ?? defaultWriteOut
   const slots = allAccountSlots()
   const menuRows = loginFamilyRows({ engineLegs: true }).filter(row => row.value !== ADD_ENDPOINT_ROW_VALUE)
-  const hostRowIds = new Set<string>(menuRows.filter(row => loginFamilySectionOf(row) === 'host').map(row => row.value))
+  const listedOnceSignedIn = new Set<string>(menuRows.filter(row => loginFamilySectionOf(row) === 'host' || loginFamilySectionOf(row) === 'sign-in').map(row => row.value))
   const rows = menuRows.map(row => {
     const familyId = row.value.startsWith('compat/') ? 'openai-compat' : row.value
     const familySlots = slots.filter(slot => slot.family === familyId && (row.value.startsWith('compat/') ? slot.id.startsWith(`openai-compat:${row.value.slice('compat/'.length)}:`) : true))
@@ -346,7 +346,7 @@ export async function providerAuthList(opts: { json?: boolean } = {}, io: Provid
       source: active ? `${active.kindLabel} (${active.identity})` : 'not signed in',
       ...(refused !== undefined ? { refused } : {}),
     }
-  }).filter((row, index, all) => all.findIndex(other => other.id === row.id) === index && (row.signedIn || !hostRowIds.has(row.id)))
+  }).filter((row, index, all) => all.findIndex(other => other.id === row.id) === index && (row.signedIn || !listedOnceSignedIn.has(row.id)))
 
   if (opts.json) {
     out(`${jsonStringify({ families: rows }, undefined, 2)}\n`)

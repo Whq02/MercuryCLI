@@ -60,22 +60,20 @@ export function postLoginSettleOf(ctx: LoginsFlowContext): void {
 }
 
 export function startSignInCardOf(ctx: LoginsFlowContext, signIn: SignIn): void {
-  const { deviceRunRef, signInCardRef, setFlow, setDraft, closeFlow } = ctx;
+  const { deviceRunRef, setFlow, setDraft, closeFlow } = ctx;
   const run = (deviceRunRef.current += 1);
   const card = signInCard(signIn, url => void openBrowser(url), view => {
     if (run !== deviceRunRef.current) return;
     if (view.done === undefined) {
-      setFlow(current => (current?.kind === 'signin' ? { kind: 'signin', signin: { ...current.signin, view, sel: view.asking === current.signin.view.asking ? current.signin.sel : 0 } } : current));
+      setFlow(current => (current?.kind === 'signin' ? { ...current, signin: { ...current.signin, view, sel: view.asking === current.signin.view.asking ? current.signin.sel : 0 } } : current));
       return;
     }
-    signInCardRef.current = null;
     setDraft('');
     if (view.done.stopped) closeFlow();
-    else setFlow({ kind: 'receipt', receipt: view.done.receipt, ok: view.done.ok });
+    else setFlow({ kind: 'receipt', receipt: view.done.receipt, ok: view.done.ok, whole: true });
   });
-  signInCardRef.current = card;
   setDraft('');
-  setFlow({ kind: 'signin', signin: { view: card.view(), sel: 0, copied: false } });
+  setFlow({ kind: 'signin', signin: { view: card.view(), sel: 0, copied: false }, card });
 }
 
 export function startDeviceRunOf(ctx: LoginsFlowContext, family: FaceDeviceFamily, region?: KimiRegion): void {

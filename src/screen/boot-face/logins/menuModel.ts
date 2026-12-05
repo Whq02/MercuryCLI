@@ -116,6 +116,6 @@ export function loginsFlowPaneOf(flow: OpenFlowState, model: ReturnType<typeof u
                         ? { kind: 'endpoint' as const, name: flow.name, step: flow.step, sel: flow.sel }
                         : flow.kind === 'signin'
                           ? { kind: 'signin' as const, signin: flow.signin, draft }
-                          : { kind: 'receipt' as const, receipt: flow.receipt, ok: flow.ok, ...(onSignedIn !== undefined ? { backToPicker: true } : {}) }
+                          : { kind: 'receipt' as const, receipt: flow.receipt, ok: flow.ok, ...(flow.whole === true ? { whole: true as const } : {}), ...(onSignedIn !== undefined ? { backToPicker: true } : {}) }
   );
 }

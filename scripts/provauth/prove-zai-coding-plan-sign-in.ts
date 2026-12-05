@@ -115,7 +115,7 @@ try {
     process.exit(1)
   }
   const { runSignIn } = await import('../../src/models/sign-in/slot/run.ts')
-  const { signInRowsInto } = await import('../../src/models/sign-in/slot/rows.ts')
+  const { signInRowsInto, offeredSignIn } = await import('../../src/models/sign-in/slot/rows.ts')
   const { resetSettingsCache } = await import('../../src/platform/settings/settingsCache.ts')
   const { displayConfigHome } = await import('../../src/platform/environment/envUtils.ts')
   const { readStoredZaiApiKey, readStoredZaiKeyPlan, writeStoredZaiApiKey } = await import('../../src/models/sign-in/account-ledger/providerSecrets.ts')
@@ -127,7 +127,7 @@ try {
     resetSettingsCache()
   }
   const sent = (from: number, path: string, method = 'GET'): Seen[] => standIns.log.slice(from).filter(seen => seen.path === path && seen.method === method)
-  const row = (): { id: string; label: string } | undefined => signInRowsInto('zai').find(each => each.id === 'zai-coding-plan')
+  const row = (): { value: string; label: string } | undefined => signInRowsInto('zai').find(each => each.value === 'sign-in/zai-coding-plan')
   const turn = async (): Promise<{ text: string; bearer: string | undefined }> => {
     const from = standIns.log.length
     const user = { type: 'user', uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'user', content: 'Reply with the single word OK.' } } as Message
@@ -147,7 +147,7 @@ try {
   const whileOff = await runSignIn(signIn, off.ui)
   check('it is off unless credentials.zaiCodingPlanSignInAtOwnRisk is true, and its off note says what is not yet known and that a pasted Coding Plan key works', signIn.offUnless === 'credentials.zaiCodingPlanSignInAtOwnRisk' && signIn.offNote === offNote, `${AT}: offUnless 'credentials.zaiCodingPlanSignInAtOwnRisk' and offNote '${offNote}'`)
   check('started while off, it answers its off words and asks nothing, opens nothing and sends nothing', !whileOff.ok && whileOff.words === OFF && off.asked.length === 0 && off.opened.length === 0 && standIns.log.length === before, `${whileOff.words} · asked ${off.asked.map(each => each.name).join(',')} · ${standIns.log.length - before} requests — offWords in src/models/sign-in/slot/words.ts, signInOn in switch.ts`)
-  check('while off, Z.AI\'s family has no row for it', row() === undefined, `${JSON.stringify(row())} — signInRowsInto in src/models/sign-in/slot/rows.ts`)
+  check('while off, Z.AI\'s family keeps its row as "<label> — <how>", so that picking it says the off words', row()?.label === `${signIn.label} — ${signIn.how}` && offeredSignIn('sign-in/zai-coding-plan') === signIn, `${JSON.stringify(signInRowsInto('zai'))} — signInRowsInto and offeredSignIn in src/models/sign-in/slot/rows.ts`)
 
   console.log('\n2 · a Coding Plan key pasted into /logins zai works while it is off')
   const pasted = await storeZaiApiKeyLogin(PASTED, 'coding')
@@ -165,14 +165,13 @@ try {
   for (const file of ['settings.json', 'settings.local.json']) writeFileSync(join(project, '.mercury', file), JSON.stringify({ credentials: { zaiCodingPlanSignInAtOwnRisk: true } }))
   resetSettingsCache()
   const fromProject = await runSignIn(signIn, surfaceFor({ warning: 'yes' }).ui)
-  check('the key in a trusted project\'s settings.json and settings.local.json leaves it off', !fromProject.ok && fromProject.words === OFF && row() === undefined, `${fromProject.words} — signInOn in src/models/sign-in/slot/switch.ts reads userSettings only`)
+  check('the key in a trusted project\'s settings.json and settings.local.json leaves it off', !fromProject.ok && fromProject.words === OFF, `${fromProject.words} — signInOn in src/models/sign-in/slot/switch.ts reads userSettings only`)
   api.setOriginalCwd(cwdBefore)
   rmSync(project, { recursive: true, force: true })
   resetSettingsCache()
 
   console.log('\n4 · the user\'s own settings turn it on')
   userSettings({ credentials: { zaiCodingPlanSignInAtOwnRisk: true } })
-  check('Z.AI\'s family lists it as "<label> — <how>"', row()?.label === `${signIn.label} — ${signIn.how}`, `${JSON.stringify(signInRowsInto('zai'))} — signInRowsInto in src/models/sign-in/slot/rows.ts`)
   const declinedFrom = standIns.log.length
   const declined = surfaceFor({ warning: 'no' })
   const left = await runSignIn(signIn, declined.ui)

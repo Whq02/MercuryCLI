@@ -60,11 +60,11 @@ export function SignInCardConnect({ signIn, onResult, onBack }: {
       <Text bold color={tokens.accent} wrap="truncate-end">{view.title}</Text>
       {signInCardLines(view).map((line, index) => <Text key={index} wrap="wrap" {...(line === view.page?.url ? { color: tokens.info } : {})}>{line}</Text>)}
       {asking !== undefined ? <Text wrap="wrap">{asking.label}</Text> : null}
-      {asking?.hint !== undefined && !compact ? <Text color={tokens.textMuted} wrap="wrap">{asking.hint}</Text> : null}
       {asking?.choices !== undefined ? <Select options={[...asking.choices]} onChange={submit} onCancel={leave} /> : null}
       {asking !== undefined && asking.choices === undefined ? (
         <TextInput value={value} onChange={setValue} onSubmit={submit} {...(asking.secret ? { mask: '*' } : {})} columns={48} cursorOffset={cursor} onChangeCursorOffset={setCursor} />
       ) : null}
+      {asking?.hint !== undefined && !compact ? <Text color={tokens.textMuted} wrap="wrap">{asking.hint}</Text> : null}
       <SignInCopyLine said={copying} />
       {compact ? null : <Text dimColor>{signInCardLegend(view, value.length)}</Text>}
     </Box>

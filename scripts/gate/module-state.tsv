@@ -2747,6 +2747,8 @@ src/models/sign-in/slot/list.ts	storeNames	process	module	load-time lookup; no l
 src/models/sign-in/slot/otari/signIn.ts	BASE	process	module	load-time data; no local writer
 src/models/sign-in/slot/otari/signIn.ts	REGION_WORDS	process	module	load-time data; no local writer
 src/models/sign-in/slot/otari/signIn.ts	signIn	process	module	load-time data; no local writer
+src/models/sign-in/slot/perplexity/signIn.ts	SESSION_COOKIES	process	module	load-time data; no local writer
+src/models/sign-in/slot/perplexity/signIn.ts	signIn	process	module	load-time data; no local writer
 src/models/sign-in/slot/qwen-portal/signIn.ts	signIn	process	module	load-time data; no local writer
 src/models/sign-in/slot/reach.ts	BODY_HEADERS	process	module	load-time data; no local writer
 src/models/sign-in/slot/reach.ts	CARRIED_TO_ANOTHER_ORIGIN	process	module	load-time lookup; no local writer
@@ -5453,6 +5455,7 @@ src/tools/engines/web-search/brave.ts	BRAVE_PACING	process	module	Load-time tabl
 src/tools/engines/web-search/duckduckgo.ts	DDG_RATE_POLICY	process	module	Load-time table with no local writer
 src/tools/engines/web-search/htmlText.ts	NAMED_ENTITIES	process	module	Load-time table with no local writer
 src/tools/engines/web-search/nativeSearchRequest.ts	NATIVE_SEARCH_FAMILIES	process	module	Load-time list with no local writer
+src/tools/engines/web-search/perplexity.ts	PACING	process	module	load-time data; no local writer
 src/tools/engines/web-search/searchContract.ts	SEARCH_BACKEND_IDS	process	module	Load-time list with no local writer
 src/tools/engines/web-search/searchContract.ts	SEARCH_BACKEND_LABELS	process	module	Load-time table with no local writer
 src/tools/engines/web-search/searchContract.ts	SEARCH_SOURCE_TYPES	process	module	Load-time list with no local writer

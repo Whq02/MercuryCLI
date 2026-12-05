@@ -1,5 +1,6 @@
 import { DEFAULT_MAX_RESULTS, filterHitsByDomain, normaliseHits, searchFailure, type SearchHit, type SearchOutcome, type SearchRequest } from './searchContract.js'
 import { liveSearchClock, noteRateLimited, secondsLeftLabel, serverSearchWaitMs, withSearchTurn, type SearchClock } from './searchPacing.js'
+import { signInDoor } from '../../../models/sign-in/slot/words.js'
 
 export interface PerplexityFeed {
   login: { accessToken: string }
@@ -36,7 +37,6 @@ const APP_USER_AGENT = 'Perplexity/641 CFNetwork/1568 Darwin/25.2.0'
 const SEARCH_MAX_RESULTS = 20
 const SEARCH_DEADLINE_MS = 15_000
 const ASK_DEADLINE_MS = 90_000
-const DOOR = '/logins perplexity'
 const PACING = { intervalMs: 20, why: 'https://docs.perplexity.ai/docs/search/overview — "The rate limit is 50 query units per second at every usage tier"; the signed-in ask publishes no rate, so it keeps the same pace.' }
 
 function deadline(signal: AbortSignal | undefined, ms: number): AbortSignal {
@@ -212,7 +212,7 @@ async function askSignedIn(request: SearchRequest, feed: PerplexityFeed, clock: 
   }
   const wait = serverSearchWaitMs(response.headers, clock.now())
   if (wait > 0 || response.status === 429) noteRateLimited('perplexity', clock, wait)
-  if (response.status === 401 || response.status === 403) return searchFailure('key-refused', 'perplexity', `HTTP ${response.status} — Perplexity refused the stored sign-in; ${DOOR} signs in again`)
+  if (response.status === 401 || response.status === 403) return searchFailure('key-refused', 'perplexity', `HTTP ${response.status} — Perplexity refused the stored sign-in; ${signInDoor('perplexity')} signs in again`)
   if (response.status === 429) return searchFailure('rate-limited', 'perplexity', 'HTTP 429 — Perplexity asked for a pause')
   if (response.status >= 500) return searchFailure('network', 'perplexity', `HTTP ${response.status}`)
   if (response.status !== 200 || response.body === null) return searchFailure('provider-refused', 'perplexity', `HTTP ${response.status}`)
@@ -228,7 +228,7 @@ async function askSignedIn(request: SearchRequest, feed: PerplexityFeed, clock: 
     return searchFailure('network', 'perplexity', feed.clean(error instanceof Error ? error.message : String(error)))
   }
   const hits = hitsOf(snapshot)
-  if (hits.length === 0) return searchFailure('key-refused', 'perplexity', `Perplexity answered with no sources, as it does for a signed-out session; ${DOOR} signs in again`)
+  if (hits.length === 0) return searchFailure('key-refused', 'perplexity', `Perplexity answered with no sources, as it does for a signed-out session; ${signInDoor('perplexity')} signs in again`)
   const answer = answerOf(snapshot).trim()
   return {
     ok: true,
@@ -250,7 +250,7 @@ export async function perplexitySearch(request: SearchRequest, io: PerplexitySea
     if (request.signal?.aborted) return searchFailure('aborted', 'perplexity', 'cancelled')
     if (wait > 0) return searchFailure('rate-limited', 'perplexity', `wait ${secondsLeftLabel(wait)}; no request made`)
     const feed = await (io.feed ?? liveFeed)(request.signal ?? new AbortController().signal)
-    if (feed === undefined) return searchFailure('no-backend', 'perplexity', `not signed in to Perplexity (${DOOR}, or set PERPLEXITY_API_KEY)`)
+    if (feed === undefined) return searchFailure('no-backend', 'perplexity', `not signed in to Perplexity (${signInDoor('perplexity')}, or set PERPLEXITY_API_KEY)`)
     return feed.source === 'env' ? searchWithKey(request, feed, clock) : askSignedIn(request, feed, clock)
   })
 }

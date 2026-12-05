@@ -414,17 +414,17 @@ function copySignInCardAddress(ctx: LoginsFlowContext, current: Extract<OpenFlow
   const run = deviceRunRef.current;
   void copyForSignIn(address).then(answer => {
     if (run !== deviceRunRef.current) return;
-    setFlow(f => (f?.kind === 'signin' ? { kind: 'signin', signin: { ...f.signin, ...signInCopySaid(answer, 'URL') } } : f));
+    setFlow(f => (f?.kind === 'signin' ? { ...f, signin: { ...f.signin, ...signInCopySaid(answer, 'URL') } } : f));
     if (answer !== 'copied') return;
     startTimeout(() => {
       if (run !== deviceRunRef.current) return;
-      setFlow(f => (f?.kind === 'signin' ? { kind: 'signin', signin: { ...f.signin, copied: false } } : f));
+      setFlow(f => (f?.kind === 'signin' ? { ...f, signin: { ...f.signin, copied: false } } : f));
     }, SIGN_IN_COPY_ACK_MS);
   });
 }
 
 function signInCardFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { kind: 'signin' }>, input: string, key: Key): void {
-  const { draftRef, signInCardRef, setDraft, setFlow, closeFlow } = ctx;
+  const { draftRef, setDraft, setFlow, closeFlow } = ctx;
   const { view, sel } = current.signin;
   if (key.escape) {
     closeFlow();
@@ -432,8 +432,9 @@ function signInCardFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowSta
   }
   const choices = view.asking?.choices;
   if (choices !== undefined) {
-    if (key.upArrow || key.downArrow) setFlow({ kind: 'signin', signin: { ...current.signin, sel: (sel + (key.upArrow ? choices.length - 1 : 1)) % choices.length } });
-    else if (key.return) signInCardRef.current?.answer(choices[sel]!.value);
+    const up = key.upArrow || key.wheelUp;
+    if (up || key.downArrow || key.wheelDown) setFlow({ ...current, signin: { ...current.signin, sel: (sel + (up ? choices.length - 1 : 1)) % choices.length } });
+    else if (key.return) current.card.answer(choices[sel]!.value);
     return;
   }
   if (input === 'c' && !key.ctrl && !key.meta && draftRef.current === '' && view.page !== undefined) {
@@ -442,7 +443,7 @@ function signInCardFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowSta
   }
   if (view.asking === undefined) return;
   if (key.return) {
-    if (signInCardRef.current?.answer(draftRef.current) === true) setDraft('');
+    if (current.card.answer(draftRef.current)) setDraft('');
     return;
   }
   typeInto(ctx, input, key);
