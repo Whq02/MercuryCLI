@@ -837,7 +837,7 @@ function composeBootMenuMicro(cols, rowsAvail, m) {
     for (let i = start; i < Math.min(m.entries.length, start + budget); i++) {
       const r2 = m.entries[i]
       const isSel = i === sel
-      const lead = isSel ? red + '❯ ' + R : '  '
+      const lead = isSel ? red + (m.pointer ?? '❯') + ' ' + R : '  '
       const rawVal = r2.pinnedVal !== null && r2.pinnedVal !== undefined ? `env=${r2.pinnedVal} wins` : r2.valueLabel
       const labTxt = m.fitLabels ? clipWords(r2.label, Math.max(1, cols - 2 - (rawVal ? Math.min(16, vis(rawVal) + 3) : 0))) : r2.label
       const label = (isSel ? ivory : r2.inert ? faint : mid) + labTxt + R
@@ -883,7 +883,7 @@ function composeBootMenuWide(cols, rowsAvail, m, withHead = false) {
       const rowBudget = innerW - 1
       const labelTxt = clipWords(r2.label, Math.max(1, rowBudget - 3))
       const valShown = valTxt === '' ? '' : clipWords(valTxt, Math.max(1, rowBudget - 3))
-      const lab = sel ? red + '❯ ' + R + BOLD_UL + ivory + labelTxt + R : '  ' + (r2.inert ? faint : mid) + labelTxt + R
+      const lab = sel ? red + (m.pointer ?? '❯') + ' ' + R + BOLD_UL + ivory + labelTxt + R : '  ' + (r2.inert ? faint : mid) + labelTxt + R
       if (sel) selLine = cRows.length
       if (valShown === '' || vis(' ' + lab) + 1 + vis(valShown) <= rowBudget) {
         const gap = valShown === '' ? 0 : Math.max(1, rowBudget - vis(' ' + lab) - vis(valShown))
@@ -897,7 +897,7 @@ function composeBootMenuWide(cols, rowsAvail, m, withHead = false) {
         cRows.push(' '.repeat(valPad) + valSGR + valShown + R)
       }
     } else {
-      const lab = sel ? red + '❯ ' + R + BOLD_UL + ivory + r2.label + R : '  ' + (r2.inert ? faint : mid) + r2.label + R
+      const lab = sel ? red + (m.pointer ?? '❯') + ' ' + R + BOLD_UL + ivory + r2.label + R : '  ' + (r2.inert ? faint : mid) + r2.label + R
       const gap = Math.max(1, innerW - vis(' ' + lab) - valTxt.length - 1)
       if (sel) selLine = cRows.length
       cRowEntry.push(i)
@@ -1150,7 +1150,7 @@ function composeBootMenuClassic(cols, rowsAvail, m) {
     const valBudget = Math.max(1, cols - 2 - LW - 2)
     const valShown = m.fitLabels && row.valueLabel ? clipWords(row.valueLabel, valBudget) : row.valueLabel
     let line =
-      (sel ? red + '❯ ' + R : '  ') +
+      (sel ? red + (m.pointer ?? '❯') + ' ' + R : '  ') +
       (sel ? BOLD_UL + ivory + labelTxt + R : (row.inert ? faint : paint(MIDCREAM)) + labelTxt + R) +
       ' '.repeat(Math.max(0, LW - labelTxt.length)) +
       '  ' + (row.valueIsDefault ? faint : paint(CREAM)) + valShown + R

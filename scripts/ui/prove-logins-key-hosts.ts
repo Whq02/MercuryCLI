@@ -433,7 +433,7 @@ try {
   const glance = loginsGlance(deriveFamilySlotGroups())
   check('signed in to key hosts alone, the glance names them and never says not signed in', glance !== 'not signed in — sign in to providers' && glance.startsWith('DeepInfra and ') && glance.endsWith(' signed in'), glance)
 
-  console.log("\n10 · the boot face's Logins list keeps its left edge")
+  console.log("\n10 · the boot face's Logins list keeps its left edge and takes its mark from the door the menu and the popup use")
   const edgeFace = await mountOffscreen(shell(React.createElement(BootLoginsScreen as never, { onClose: () => {}, fullScene: { columns: 64, rows: 20 } })), 64, 20)
   try {
     const edge = (): number => edgeFace.screen().split('\n').find(line => line.includes('MERCURY · logins'))?.indexOf('MERCURY') ?? -1
@@ -450,6 +450,14 @@ try {
     edges.push(['after esc', edge()])
     check('64x20: the left edge is one column at rest, after pgdn, while sam is found and after esc', edges.every(([, at]) => at === edges[0]![1] && at >= 0), edges.map(([when, at]) => `${when} ${at}`).join(' · '))
   } finally { edgeFace.unmount() }
+  const figures = (await import('figures')).default
+  const { createSplashCore } = await import('../../assets/splash/splash-core.mjs')
+  const plainCore = createSplashCore({ nocolor: true, truecolor: false, accent: 'fox' })
+  const pointed = loginsMenuModelOf(collectLoginsScreenFacts(), { selIdx: 0, environment })
+  check("the Logins list's mark is figures.pointer, the door the Boot face's menu and the popup's rows take theirs from", pointed.pointer === figures.pointer, String(pointed.pointer))
+  const consoleMark = { ...pointed, pointer: '>' }
+  const marks = ([[120, 40], [80, 24], [64, 20], [40, 10]] as const).map(([cols, rows]) => [`${cols}x${rows}`, plainCore.composeBootMenu(cols, rows, consoleMark).lines.join('\n')] as const)
+  check('where the console lacks ❯ the list draws the fallback mark at every tier and never ❯', marks.every(([, text]) => text.includes('> ') && !text.includes('❯')), marks.filter(([, text]) => text.includes('❯') || !text.includes('> ')).map(([at]) => at).join(', '))
 } finally {
   globalThis.fetch = fetchBefore
   server.stop(true)

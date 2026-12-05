@@ -1,3 +1,4 @@
+import figures from 'figures';
 import type { BootMenuData } from '../../../../assets/splash/splash-core.mjs';
 import { loginsSwitchableFamily, loginsEntryOf, loginsLegendOf, loginsSummaryRows, loginsStatusLine, type LoginsScreenFactsV1, loginsSortedArms, loginsDetailLines } from './facts.js';
 import { loginsPickOptions } from './pickLines.js';
@@ -41,6 +42,7 @@ export function loginsMenuModelOf(
     title: count === null ? 'logins' : `logins · ${count}`,
     ...(pick === null && opts.flow === undefined ? { search: { text: search.filter, placeholder: loginsSearchPlaceholder(search.filterFocus), focused: search.filterFocus } } : {}),
     fitLabels: true,
+    pointer: figures.pointer,
     steadyLeft: true,
     summaryRows: loginsSummaryRows(facts, opts.notice ?? null),
     noticeLine: opts.notice ?? null,
