@@ -268,6 +268,19 @@ try {
     mounted!.unmount(); mounted = undefined
   }
 
+  await mount(120, 40)
+  const race = (rows: string[], initial: string): LlmHostQuestion => ({ step: 'door-model', title: 'Race fixture', found: '', willRun: '', initial, rows: rows.map(value => ({ value, label: value + ' row' })) })
+  let reask: ((question: LlmHostQuestion) => Promise<string | null>) | undefined
+  popup.openSettingsPopup(llmHostPopupRequest(async ask => { reask = ask; await ask(race(['alpha', 'bravo', 'charlie'], 'alpha')); return { ok: true, words: 'done' } }))
+  const chosen = (): string => lines().find(line => line.includes('› ')) ?? ''
+  assert.ok(await waitFor(() => chosen().includes('alpha row'), 5000), 'the race fixture opens on alpha row\n' + screen())
+  void reask!(race(['zulu', 'alpha', 'bravo', 'charlie'], 'zulu')); mounted!.push(KEY.down)
+  const repainted = await waitFor(() => screen().includes('zulu row'), 3000)
+  await new Promise(resolve => setTimeout(resolve, 200))
+  check('a key pressed while a re-asked screen is still unpainted moves from the row the user saw', repainted && chosen().includes('bravo row'))
+  await close()
+  mounted!.unmount(); mounted = undefined
+
   process.env.DEEPINFRA_API_KEY = 'fixture-deepinfra-key'
   assert.ifError(updateSettingsForSource('userSettings', { compatProvider: { 'my-server': { baseUrl: 'http://127.0.0.1:9/v1', label: 'my-server' } } }).error)
   let servers: LlmHostQuestion | undefined
