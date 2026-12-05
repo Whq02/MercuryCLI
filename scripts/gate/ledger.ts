@@ -10,8 +10,21 @@ export const LEDGER_PATH = 'scripts/gate/gate-ledger.jsonl'
 export const CODE_TREE_EXCLUDED: readonly string[] = [LEDGER_PATH]
 export const CODE_TREE_EXCLUDED_PREFIXES: readonly string[] = ['docs/releases/']
 
-export const LEDGER_SCHEMA = 2 as const
-type LedgerSchema = 1 | 2
+export const RELEASE_STAMPS: ReadonlyMap<string, RegExp> = new Map([
+  ['package.json', /(?<=^ {2}"version": ")[^"]*(?=",?$)/m],
+  ['THIRD_PARTY_NOTICES.md', /(?<=for Mercury )\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?(?=\. )/],
+  [
+    'docs/README.md',
+    /\[[^\]\n]+\]\(releases\/[^)\n]+\.md\)\s+is the newest tag;(?:\s+\[[^\]\n]+\]\(releases\/[^)\n]+\.md\)\s+is ready for\s+the tag;)?\s+\[[^\]\n]+\]\(releases\/[^)\n]+\.md\)\s+is queued\./,
+  ],
+  ['src/models/sign-in/oauth/oauth.ts', /(?<=^export const ANTHROPIC_CLIENT_CONTRACT_AS_OF = ')[0-9-]*(?='$)/m],
+  ['src/models/roads/nous/nousClientContract.ts', /(?<=^export const NOUS_CLIENT_CONTRACT_AS_OF = ')[0-9-]*(?='$)/m],
+  ['src/models/roads/gemini/antigravityClientContract.ts', /(?<=^export const ANTIGRAVITY_CLIENT_CONTRACT_AS_OF = ')[0-9-]*(?='$)/m],
+])
+
+export const LEDGER_SCHEMA = 3 as const
+type LedgerSchema = 1 | 2 | 3
+const schemaOf = (row: GateLedgerRow): LedgerSchema => (row.schema === 2 || row.schema === 3 ? row.schema : 1)
 
 type ShardStatus = 'success' | 'failure' | 'missing' | 'duplicated'
 
@@ -47,17 +60,26 @@ function git(args: string[]): string {
   return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
 }
 
+function stampedBlob(blob: string, stamp: RegExp): string {
+  const body = git(['cat-file', 'blob', blob])
+  return `stamped:${createHash('sha256').update(body.replace(stamp, '')).digest('hex')}`
+}
+
 export function computeCodeTree(rev = 'HEAD', schema: LedgerSchema = LEDGER_SCHEMA): string {
   const raw = git(['ls-tree', '-r', '--full-tree', rev])
   const lines = raw
     .split('\n')
     .filter(Boolean)
-    .filter(line => {
+    .flatMap(line => {
       const tab = line.indexOf('\t')
-      if (tab === -1) return true
+      if (tab === -1) return [line]
       const path = line.slice(tab + 1)
-      if (CODE_TREE_EXCLUDED.includes(path)) return false
-      return schema < 2 || !CODE_TREE_EXCLUDED_PREFIXES.some(prefix => path.startsWith(prefix))
+      if (CODE_TREE_EXCLUDED.includes(path)) return []
+      if (schema >= 2 && CODE_TREE_EXCLUDED_PREFIXES.some(prefix => path.startsWith(prefix))) return []
+      const stamp = schema >= 3 ? RELEASE_STAMPS.get(path) : undefined
+      if (stamp === undefined) return [line]
+      const [mode, type, blob] = line.slice(0, tab).split(' ')
+      return [`${mode} ${type} ${stampedBlob(blob!, stamp)}\t${path}`]
     })
     .sort()
   return createHash('sha256').update(lines.join('\n')).digest('hex')
@@ -134,15 +156,15 @@ type EligibilityResult =
 function findVerdict(q: EligibilityQuery = {}): EligibilityResult {
   const rev = q.rev ?? 'HEAD'
   const kind = q.kind ?? 'any'
-  const codeTree = computeCodeTree(rev)
-  const treeBySchema: Record<LedgerSchema, string> = { 1: computeCodeTree(rev, 1), 2: codeTree }
+  const treeBySchema: Record<LedgerSchema, string> = { 1: computeCodeTree(rev, 1), 2: computeCodeTree(rev, 2), 3: computeCodeTree(rev, 3) }
+  const codeTree = treeBySchema[LEDGER_SCHEMA]
   const lockfile = lockfileDigest(rev)
   const declared = declaredToolchain(rev)
 
   if (kind !== 'any' && isAdvisoryKind(kind)) {
     return { eligible: false, reason: `a "${kind}" verdict is advisory — it reports the drives and verifies nothing`, codeTree }
   }
-  const rows = readLedger().filter(r => r.ok && r.codeTree === treeBySchema[r.schema === 2 ? 2 : 1] && !isAdvisoryKind(r.kind))
+  const rows = readLedger().filter(r => r.ok && !isAdvisoryKind(r.kind) && r.codeTree === treeBySchema[schemaOf(r)])
   if (rows.length === 0) {
     return { eligible: false, reason: 'no green verdict recorded for this codeTree', codeTree }
   }
