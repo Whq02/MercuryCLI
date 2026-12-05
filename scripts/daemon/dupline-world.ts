@@ -31,21 +31,26 @@ export const j = (v: unknown): string => JSON.stringify(v)
 export const sleep = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms))
 export const bound = (ms: number): number => vshotBudgetMs(ms)
 
-export function makeTally(name: string): { check: (label: string, cond: boolean, detail?: string) => void; section: (t: string) => void; finish: () => never; failed: () => number } {
+export function makeTally(name: string): { check: (label: string, cond: boolean, detail?: string) => void; skip: (label: string, reason: string) => void; section: (t: string) => void; finish: () => never; failed: () => number } {
   let failures = 0
   let checks = 0
+  let skipped = 0
   return {
     check(label, cond, detail = '') {
       checks++
       if (!cond) failures++
       console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ` — ${detail}` : ''}`)
     },
+    skip(label, reason) {
+      skipped++
+      console.log(`  [SKIP] ${label}: ${reason}`)
+    },
     section(t) {
       console.log('\n' + '─'.repeat(76) + '\n' + t + '\n' + '─'.repeat(76))
     },
     failed: () => failures,
     finish() {
-      console.log(`\n${checks} checks, ${failures} failures`)
+      console.log(`\n${checks} checks, ${failures} failures${skipped > 0 ? `, ${skipped} skipped` : ''}`)
       console.log(failures === 0 ? `${name}: ALL LAWS HOLD` : `${name}: ${failures} FAILURE(S)`)
       process.exit(failures === 0 ? 0 : 1)
     },

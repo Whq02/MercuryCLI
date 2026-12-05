@@ -34,6 +34,10 @@ function win32PsExe(): string {
   return win32PsExeCached
 }
 
+function startProbeCwd(): string | undefined {
+  return processStartProbeKind() === 'win32-cim' ? hostEnv().SystemRoot ?? 'C:\\Windows' : undefined
+}
+
 const startTokenArgs = (pid: number): string[] => [
   '-NoProfile',
   '-Command',
@@ -226,7 +230,7 @@ function probeStartToken(pid: number, form: StartForm): Promise<string | null> {
         execFile(
           win32PsExe(),
           win32StartArgs(pid, form),
-          { encoding: 'utf-8', timeout: 3000, windowsHide: true, env: { ...subprocessEnv() } },
+          { encoding: 'utf-8', timeout: 3000, windowsHide: true, cwd: startProbeCwd(), env: { ...subprocessEnv() } },
           (err, stdout, stderr) => {
             if (err && unknownErr(err)) {
               resolve(null)
@@ -313,7 +317,7 @@ function runStartProbe(file: string, args: string[], deadline: number): Promise<
     }, remaining)
     try {
       child = execFile(file, args, {
-        encoding: 'utf-8', timeout: remaining, killSignal: 'SIGKILL', windowsHide: true,
+        encoding: 'utf-8', timeout: remaining, killSignal: 'SIGKILL', windowsHide: true, cwd: startProbeCwd(),
         env: { ...subprocessEnv(), LC_ALL: 'C' },
       }, (error, stdout, stderr) => {
         if (error && (error.killed || typeof error.code !== 'number')) {

@@ -326,7 +326,7 @@ export function open(path: string, sessionId: string, now: () => number = Date.n
         if (!listeners.size) { unwatch?.(); unwatch = undefined; feeds.get(feedKey)?.delete(emit); if (!feeds.get(feedKey)?.size) feeds.delete(feedKey) }
       }
     },
-    close() { if (closed) return; closed = true; unwatch?.(); listeners.clear(); feeds.get(feedKey)?.delete(emit); if (!feeds.get(feedKey)?.size) feeds.delete(feedKey); db.close() },
+    close() { if (closed) return; closed = true; unwatch?.(); listeners.clear(); feeds.get(feedKey)?.delete(emit); if (!feeds.get(feedKey)?.size) feeds.delete(feedKey); if (process.versions.bun) db.close(true); else db.close() },
   }
   const ctx: StoreContext = { transaction, checkPrincipal, db, wakes, latest, publish, seats, member, store, sessionId, notice, appoint, canonicalTeam, takeName, checkEnrollment, reinstate, teamOf, succeed, lifecycleEvent, roster, captainId, events, resolveMentions, now, boardId, waveId, appendEvent, eventLabels, readOnly, packetText, markSeen, advance }
   return store

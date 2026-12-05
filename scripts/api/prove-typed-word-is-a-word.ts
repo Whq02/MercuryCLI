@@ -122,7 +122,7 @@ if (!existsSync(DIST)) {
         return body.model === 'claude-opus-4-8' && JSON.stringify(body).includes(PHRASE)
       })
       check(`"${word}": one main request carries the prompt`, main !== undefined, `${fresh.length} fresh requests | no request to claude-opus-4-8 carried the prompt; the run sent a different model or dropped the prompt, see the files named in the gate-watch lines of this script`)
-      return main ? (JSON.parse(JSON.stringify(main.body).replaceAll(config, '<config>')) as Body) : null
+      return main ? (JSON.parse(JSON.stringify(main.body).replaceAll(JSON.stringify(config).slice(1, -1), '<config>').replaceAll(config, '<config>')) as Body) : null
     }
 
     const control = await mainRequestFor(CONTROL)
