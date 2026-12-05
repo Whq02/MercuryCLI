@@ -1,5 +1,6 @@
 import type { Message } from '../../../../engine/message-shapes/message.js'
-import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../../../platform/async/timers.js'
+import { sleep } from '../../../../platform/async/sleep.js'
+import { startTimeout, stopTimeout } from '../../../../platform/async/timers.js'
 import { passedOver } from '../../../../platform/errors/passedOver.js'
 import { settledFinishReason, type CompatFault, type CompatStreamEvent, type CompatStreamOptions } from '../../../roads/openaicompat/compatChatClient.js'
 import type { Login, SignInIo } from '../signIn.js'
@@ -124,11 +125,17 @@ export async function* cursorTurn(login: Login, options: CompatStreamOptions, me
       : options.signal?.aborted === true
         ? { kind: 'cancelled', code: 'cancelled', message: inStream ? 'cancelled mid-stream' : 'cancelled before Cursor answered', retryable: false }
         : undefined)
-  let heartbeat: ReturnType<typeof startInterval> | undefined
   let fault: CompatFault | undefined
   let finished = false
+  const beat = async (): Promise<void> => {
+    for (;;) {
+      await sleep(HEARTBEAT_MS, signal)
+      if (signal.aborted) return
+      appends.write(message(7, new Uint8Array(0)))
+    }
+  }
   try {
-    heartbeat = startInterval(() => appends.write(message(7, new Uint8Array(0))), HEARTBEAT_MS)
+    void beat()
     watch()
     const opened = io.fetch(`${API}${ROUTES.run}`, { method: 'POST', headers, body: framed(text(1, requestId)), signal })
     appends.write(built.request)
@@ -165,7 +172,6 @@ export async function* cursorTurn(login: Login, options: CompatStreamOptions, me
         ? { kind: 'truncated-stream', code: 'damaged-frame', message: `Cursor sent a frame this client cannot read: ${said(error)}`, retryable: !reader.visible(), inStream: true }
         : { kind: 'transport-error', code: 'transport', message: said(error), retryable: false, inStream: true })
   } finally {
-    if (heartbeat !== undefined) stopInterval(heartbeat)
     if (idle !== undefined) stopTimeout(idle)
     appends.close()
     stop.abort()

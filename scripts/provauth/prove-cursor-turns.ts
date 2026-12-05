@@ -21,7 +21,7 @@ if (cursor === undefined || !existsSync(join(import.meta.dir, '../..', AT, 'turn
   process.exit(1)
 }
 const { startStandInServer } = await import('./lib/signInStandIn.ts')
-const { standIn, heard, scenario } = await import('./fixtures/sign-ins/cursor.ts')
+const { standIn, heard, heartbeats, scenario } = await import('./fixtures/sign-ins/cursor.ts')
 const { runSignIn } = await import('../../src/models/sign-in/slot/run.ts')
 const { signInIo } = await import('../../src/models/sign-in/slot/io.ts')
 const { keeper } = await import('../../src/models/sign-in/slot/keeper.ts')
@@ -106,6 +106,13 @@ const stopping = turn([SYSTEM, ASK], keeper(), {}, stop.signal)
 setTimeout(() => stop.abort(), 200)
 const cancelled = faultOf(await stopping.catch(error => [{ type: 'stream-fault', fault: { kind: 'cancelled', message: String(error) } }]))
 check('a cancelled turn says so and is not retried', cancelled?.kind === 'cancelled' && cancelled.retryable !== true, JSON.stringify(cancelled))
+const alive = new AbortController()
+scenario.stall = true
+const beatsBefore = heartbeats.length
+const open = turn([SYSTEM, ASK], keeper(), {}, alive.signal)
+setTimeout(() => alive.abort(), 7_500)
+await open.catch(() => [])
+check('a run that stays open tells Cursor it is alive once in each five seconds', heartbeats.length === beatsBefore + 1, `${heartbeats.length - beatsBefore} heartbeat(s) in 7.5 s: cursorTurn in ${AT}/turn.ts appends client message 7 every 5 s while its run is open`)
 const detail = (code: number, retryable?: boolean): Uint8Array => {
   const custom = [0x0a, 5, ...Buffer.from('Title'), 0x12, 6, ...Buffer.from('Detail'), ...(retryable === undefined ? [] : [0x20, retryable ? 1 : 0])]
   const value = Buffer.from([0x08, code, 0x12, custom.length, ...custom]).toString('base64')

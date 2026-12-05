@@ -109,6 +109,7 @@ interface Heard {
 
 export const heard: Heard[] = []
 export const scenario = { poison: false, stall: false }
+export const heartbeats: string[] = []
 
 interface Run {
   held: Map<bigint, Uint8Array>
@@ -286,6 +287,7 @@ export const standIn: StandIn = {
       const id = words(at(body, 2, 1))
       const run = runOf(id)
       run.held.set(read(body).get(3)?.[0]?.int ?? 0n, at(body, 4) ?? new Uint8Array(0))
+      if (read(at(body, 4) ?? new Uint8Array(0)).has(7)) heartbeats.push(id)
       while (run.held.has(run.next)) {
         run.queue.push(run.held.get(run.next)!)
         run.held.delete(run.next++)

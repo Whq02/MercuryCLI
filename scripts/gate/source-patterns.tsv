@@ -16,14 +16,9 @@ useMeasure	src/commands/appearance/ThemePicker.tsx	1
 useMeasure	src/screen/chat/CrewmateTranscript.tsx	1
 useMeasure	src/screen/chat/useChatScroll.ts	1
 useMeasure	src/screen/composer/text-input/TextInput.tsx	1
-useMeasure	src/screen/fullscreen-layout/CrewViewSlot.tsx	1
-useMeasure	src/screen/fullscreen-layout/FilesMenuSlot.tsx	1
-useMeasure	src/screen/fullscreen-layout/FullscreenLayout.tsx	2
+useMeasure	src/screen/fullscreen-layout/FullscreenLayout.tsx	1
 useMeasure	src/screen/fullscreen-layout/MercuryFilesMenu.tsx	1
 useMeasure	src/screen/highlighted-code/HighlightedCode.tsx	1
-useMeasure	src/screen/overlays/CommandPopupSlot.tsx	1
-useMeasure	src/screen/overlays/ModelPickerPopupSlot.tsx	1
-useMeasure	src/screen/overlays/SettingsPopupSlot.tsx	1
 useMeasure	src/screen/renderer/bindings/use-terminal-viewport.ts	1
 useMeasure	src/screen/settings/Usage.tsx	1
 useMeasure	src/screen/settings/usage/lines.tsx	1
@@ -61,7 +56,6 @@ env-read	src/platform/config/globalConfig.ts	6
 env-read	src/platform/config/projectConfig.ts	1
 env-read	src/platform/git/gitFilesystem.ts	1
 env-read	src/platform/logs/debugLog.ts	1
-env-read	src/platform/logs/slowOperations.ts	1
 env-read	src/platform/processes/gracefulShutdown.ts	2
 env-read	src/screen/composer/exampleCommands.ts	1
 env-read	src/screen/renderer/reconciler.ts	1
@@ -91,7 +85,6 @@ startInterval	src/daemon/runner/boot/wireProcess.ts	1	periodic 1
 startInterval	src/daemon/runner/hostAskLiveness.ts	1	heartbeat 1
 startInterval	src/daemon/saturn/saturnTicker.ts	1	periodic 1
 startInterval	src/daemon/switchboard/screenPresence.ts	1	heartbeat 1
-startInterval	src/engine/compaction/fold/summarise.ts	1	heartbeat 1
 startInterval	src/engine/connector/daemon/live.ts	1	heartbeat 1
 startInterval	src/engine/connector/projectionFeed.ts	2	clock 2
 startInterval	src/engine/task-framework/taskOutput.ts	1	periodic 1
@@ -107,7 +100,6 @@ startInterval	src/models/hosting/keepSafe.ts	1	heartbeat 1
 startInterval	src/models/hosting/notices.ts	1	periodic 1
 startInterval	src/models/hosting/store.ts	1	periodic 1
 startInterval	src/models/roads/local/localWarm.ts	1	heartbeat 1
-startInterval	src/models/sign-in/slot/cursor/turn.ts	1	heartbeat 1
 startInterval	src/models/tensorfold/pull.ts	1	clock 1
 startInterval	src/permissions/cards/PermissionExplanation.tsx	1	clock 1
 startInterval	src/platform/host-os/preventSleep.ts	1	periodic 1
@@ -121,7 +113,6 @@ startInterval	src/screen/composer/Notifications.tsx	1	clock 1
 startInterval	src/screen/concourse-model/sessionTitleMint.ts	1	periodic 1
 startInterval	src/screen/renderer/elements/ClockContext.tsx	1	clock 1
 startInterval	src/screen/renderer/screenInstance.tsx	1	periodic 1
-startInterval	src/screen/spinner/Spinner.tsx	1	clock 1
 startInterval	src/screen/workbench/projection.ts	1	heartbeat 1
 startInterval	src/tools/crewmate/run/watch.ts	1	heartbeat 1
 startInterval	src/tools/engines/eval-kernels/kernelManager.ts	1	periodic 1
