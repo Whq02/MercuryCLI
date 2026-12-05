@@ -27,6 +27,9 @@ const overdue = setTimeout(() => {
   process.exit(1)
 }, WALK_DEADLINE_MS)
 
+const walkerHome = mkdtempSync(join(tmpdir(), 'walker-home-'))
+process.env.HOME = walkerHome
+process.env.USERPROFILE = walkerHome
 const api = await prepare()
 const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]']
 const fetchBefore = globalThis.fetch
@@ -290,6 +293,8 @@ console.log('\n3 · a sign-in loads nothing but its own folder when Mercury star
     }
     const waits = [...seen].filter(file => file.startsWith(home) && topLevelAwait(readFileSync(`${root}/${file}`, 'utf8'), file))
     check(`${id}: no file of it waits or loads another at the top level`, waits.length === 0, `${waits.join(', ')}: an await or an import() outside a function runs when Mercury starts; move it inside the function that needs it`)
+    const asksSystem = readdirSync(`${root}/${home}`).filter(name => name.endsWith('.ts') && /['"](?:node:)?os['"]/.test(readFileSync(`${root}/${home}${name}`, 'utf8')))
+    check(`${id}: no file of it asks the system for the home folder`, asksSystem.length === 0, `${asksSystem.map(name => `${home}${name}`).join(', ')}: take the home from io.home and from borrows.paths({ env, home }), and the system from process.platform; node:os answers with this machine's real home even in a walk`)
     check(`${id}: signIn.ts and what it loads stay in ${home}`, outside.length === 0, `${outside.join('; ')}: the list of sign-ins is read at every start, so take what you need from ui, io and flows, import types with "import type", and load a wire of your own inside the function that needs it (await import)`)
   }
 }
@@ -362,8 +367,7 @@ const ownStandIn: StandIn = {
     return undefined
   },
 }
-const otherTool = mkdtempSync(join(tmpdir(), 'walker-cli-'))
-const borrowedFile = join(otherTool, 'credentials.json')
+const borrowedFile = join(walkerHome, '.walker-cli', 'credentials.json')
 const ownSignIn: SignIn = {
   id: 'walker-own',
   label: 'Walker Provider',
@@ -646,16 +650,17 @@ try {
     check('the key in a project\'s settings leaves it off, and in the user\'s own settings turns it on: the variable is read, and the stored login stands again', inProject === 'absent' && whileOn.state === 'signed-in' && whileOn.source === 'env' && storedOn.state === 'signed-in' && storedOn.source === 'stored', `${inProject} · ${whileOn.state} · ${storedOn.state}`)
   }
   {
+    mkdirSync(join(walkerHome, '.walker-cli'))
     writeFileSync(borrowedFile, JSON.stringify({ token: 'walker-borrowed-0001-zz' }))
     standIns.secrets.add('walker-borrowed-0001-zz')
     const borrower: SignIn = {
       ...ownSignIn,
       id: 'walker-borrower',
       warning: undefined,
-      borrows: { whose: 'the Walker CLI', paths: () => [borrowedFile] },
+      borrows: { whose: 'the Walker CLI', paths: ({ home }) => [join(home, '.walker-cli', 'credentials.json')] },
       start: async (ui, io) => {
         const where = await ui.ask({ name: 'where', label: 'Which file', optional: true })
-        const text = io.readFile(where === '' ? borrowedFile : where)
+        const text = io.readFile(where === '' ? join(io.home, '.walker-cli', 'credentials.json') : where)
         if (text === undefined) throw new Error('the Walker CLI is not signed in')
         return { accessToken: (JSON.parse(text) as { token: string }).token, fields: { region: 'us' } }
       },
@@ -663,7 +668,7 @@ try {
     }
     const first = await runSignIn(borrower, surfaceFor({ where: '' }).ui)
     const standing = store.standingSignIn(borrower)
-    check('another tool\'s login is read from the file the module names, and the row says whose it is', first.ok && standing.state === 'signed-in' && standing.borrowed === true && store.signedInWords(borrower, standing) === "using the Walker CLI's login" && stored('walker-borrower')?.borrowed === true, first.words)
+    check('another tool\'s login is read from the file the module names under the home the slot hands it, and the row says whose it is', first.ok && standing.state === 'signed-in' && standing.borrowed === true && store.signedInWords(borrower, standing) === "using the Walker CLI's login" && stored('walker-borrower')?.borrowed === true, first.words)
     const elsewhere = await runSignIn(borrower, surfaceFor({ where: join(proofHome, '.provider-secrets.json') }).ui)
     check('a file the module does not name is not read', !elsewhere.ok && elsewhere.words === `Walker Provider reads only the files it names (${borrowedFile}); ${join(proofHome, '.provider-secrets.json')} is not one of them.`, elsewhere.words)
     store.forgetSignIn('walker-borrower')
@@ -1026,7 +1031,7 @@ console.log('\n6 · no shared table names a sign-in')
 }
 
 clearTimeout(overdue)
-rmSync(otherTool, { recursive: true, force: true })
+rmSync(walkerHome, { recursive: true, force: true })
 globalThis.fetch = fetchBefore
 engine.close()
 standIns.close()
