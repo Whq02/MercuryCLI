@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path'
 import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { firstRunCardsCentred, setupFrameBodyRows } from '../../src/boot/first-run/MercurySetupFrame.tsx'
 import { MORE_BELOW_ROW, signInCardFit, type SignInCardFit } from '../../src/models/sign-in/flow-cards/SignInFlow.tsx'
-import { SIGN_IN_LATER_ROW, loginFamilyRows } from '../../src/models/sign-in/flow-cards/loginFamilyRows.ts'
+import { SIGN_IN_LATER_ROW, firstRunLoginFamilyRows, loginFamilyRows } from '../../src/models/sign-in/flow-cards/loginFamilyRows.ts'
 import { SIGN_IN_WORDS } from '../../src/boot/first-run/Onboarding.tsx'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
@@ -125,7 +125,7 @@ const WALK: Send[] = [
 
 const gridText = (grid: Grid): string => grid.map(row => row.map(cell => cell.c || ' ').join('').trimEnd()).join('\n')
 
-const ROSTER_ROWS = loginFamilyRows({ engineLegs: true }).length + 1
+const ROSTER_ROWS = firstRunLoginFamilyRows(loginFamilyRows({ engineLegs: true })).length + 1
 function rosterFit(cols: number, rows: number): SignInCardFit {
   const width = Math.max(Math.min(cols - 2, 100), 40)
   const bodyRows = setupFrameBodyRows({ rows, bootNoteRows: 0 })
