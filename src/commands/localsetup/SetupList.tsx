@@ -5,6 +5,7 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { MercuryModelPicker, type ModelChoice } from '../model/picker/MercuryModelPicker.js'
 import type { PickerColumns, ProviderHeading } from '../../models/facts/modelPickerGroups.js'
 import type { GgufSetupIo } from '../../models/local-setup/ggufRoad.js'
+import { resolveSetupIo } from '../../models/local-setup/setupIo.js'
 import { readSetupAddresses, readSetupBank, readSetupHub, readSetupMachine, readSetupOllama, readSetupRunning, readSetupTensorFold, searchSetupHub, SETUP_GROUP_NAMES, SETUP_READING_WORDS, setupGroupsFor, type SetupAct, type SetupGroup, type SetupGroupRead, type SetupMachine, type SetupRow } from '../../models/local-setup/setupList.js'
 
 const SETUP_LIST_WORDS = { search: 'type to search a model or a Hugging Face repository id', searching: 'searching Hugging Face…', open: 'serve', exit: 'esc keeps your model' }
@@ -72,7 +73,8 @@ export function SetupList({ io, width, rowBudget, onLegend, onLine, onPick, onCl
   }
   const rows = groups.flatMap(group => reads[group]?.rows ?? [])
   const headings = Object.fromEntries(groups.map(group => [group, setupHeadingOf(group, reads[group])]))
-  const landing = rows.find(row => row.group === 'running') ?? rows.find(row => !row.dim && row.action !== true)
+  const current = resolveSetupIo(io).currentModel()
+  const landing = rows.find(row => typeof current === 'string' && row.selects?.includes(current) === true)?.id ?? 'heading:' + groups[0]
   const select = (value: string): void => {
     const row = rows.find(known => known.id === value)
     if (row !== undefined) { onPick({ act: row.act, row }); return }
@@ -86,7 +88,7 @@ export function SetupList({ io, width, rowBudget, onLegend, onLine, onPick, onCl
       headings={headings}
       onSelect={select}
       onClose={onClose}
-      frame={{ width, rows: rowBudget, words: SETUP_LIST_WORDS, columns: setupColumns, groups, folded: setupFoldedOnOpen(groups, reads), ...(landing !== undefined ? { landing: landing.id } : {}), note: machine?.line ?? SETUP_MACHINE_READING, onLegend, onLine, onFilter }}
+      frame={{ width, rows: rowBudget, words: SETUP_LIST_WORDS, columns: setupColumns, groups, folded: setupFoldedOnOpen(groups, reads), landing, note: machine?.line ?? SETUP_MACHINE_READING, onLegend, onLine, onFilter }}
     />
   )
 }
