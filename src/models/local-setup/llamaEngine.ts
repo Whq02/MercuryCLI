@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { constants, copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
@@ -136,8 +136,30 @@ export function llamaFetchWords(asset: LlamaReleaseAsset, home: string): string 
   return `fetches ${asset.name} (${bytesWords(asset.bytes)}) ${llamaFetchSource(asset, home)}`
 }
 
-export function llamaFetchChoice(asset: LlamaReleaseAsset, home: string): { words: string; note: string } {
-  return { words: `fetch llama.cpp ${LLAMACPP_RELEASE.build} (${bytesWords(asset.bytes)}) to Mercury's own folder`, note: `${asset.name} ${llamaFetchSource(asset, home)}` }
+const keptDay = (ms: number): string => {
+  const at = new Date(ms)
+  return [at.getFullYear(), at.getMonth() + 1, at.getDate()].map(part => String(part).padStart(2, '0')).join('-')
+}
+
+async function keptLlamaServer(seam: SetupIo): Promise<{ server: string; kept: string; already: boolean } | undefined> {
+  const io = resolveSetupIo(seam)
+  const bin = join(io.home, ...LLAMACPP_RUNTIME_BIN)
+  const server = join(bin, executableName('llama-server', io.platform))
+  const stat = statSync(server, { throwIfNoEntry: false })
+  if (stat === undefined || !stat.isFile()) return undefined
+  const said = await readLlamaEngine(server, 'mercury', { ...seam, serverArgs: [] })
+  const tag = said === undefined ? keptDay(stat.mtimeMs) : [said.build !== undefined ? `b${said.build}` : '', said.commit?.slice(0, 7) ?? ''].filter(Boolean).join('-')
+  const bytes = readFileSync(server)
+  for (let copy = 1; ; copy++) {
+    const kept = join(bin, executableName(`llama-server.${tag}${copy > 1 ? `-${copy}` : ''}`, io.platform))
+    if (statSync(kept, { throwIfNoEntry: false }) === undefined) return { server, kept, already: false }
+    if (readFileSync(kept).equals(bytes)) return { server, kept, already: true }
+  }
+}
+
+export async function llamaFetchChoice(asset: LlamaReleaseAsset, seam: SetupIo): Promise<{ words: string; note: string }> {
+  const keep = await keptLlamaServer(seam)
+  return { words: `fetch llama.cpp ${LLAMACPP_RELEASE.build} (${bytesWords(asset.bytes)}) to Mercury's own folder`, note: `${asset.name} ${llamaFetchSource(asset, resolveSetupIo(seam).home)}${keep !== undefined ? ` · the llama-server there is kept as ${basename(keep.kept)}` : ''}` }
 }
 
 export async function fetchLlamaRelease(asset: LlamaReleaseAsset, seam: SetupIo & { onLine?: (line: string) => void } = {}): Promise<LlamaEngine> {
@@ -170,6 +192,14 @@ export async function fetchLlamaRelease(asset: LlamaReleaseAsset, seam: SetupIo 
   const digest = createHash('sha256').update(bytes).digest('hex')
   if (digest !== asset.sha256) throw new Error(`${asset.name} does not match its published sha256 (${digest.slice(0, 12)}… for ${asset.sha256.slice(0, 12)}…): ${nothing}`)
   say(`sha256 verified · ${asset.sha256.slice(0, 12)}…`)
+  const keep = await keptLlamaServer(seam)
+  if (keep !== undefined && !keep.already) {
+    try {
+      copyFileSync(keep.server, keep.kept, constants.COPYFILE_EXCL)
+    } catch (error) {
+      throw new Error(`The llama-server in ${bin} could not be kept as ${basename(keep.kept)} (${errorMessage(error)}): ${nothing}`)
+    }
+  }
   mkdirSync(bin, { recursive: true })
   if (asset.name.endsWith('.zip')) {
     const { unzipFile } = await import('../../platform/archive/zip.js')
