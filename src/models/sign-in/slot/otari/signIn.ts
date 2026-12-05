@@ -15,14 +15,14 @@ function gatewayOf(raw: string | undefined): string | undefined {
   const address = raw?.trim().replace(/\/+$/, '')
   if (!address || !URL.canParse(address)) return undefined
   const url = new URL(address)
-  const plain = url.username === '' && url.password === '' && url.search === '' && url.hash === ''
-  return url.protocol === 'https:' && !onThisMachine(url.hostname) && plain && url.pathname !== '/' && !ROUTES.test(url.pathname) ? address : undefined
+  const plain = url.username === '' && url.password === '' && url.port === '' && url.search === '' && url.hash === ''
+  return url.protocol === 'https:' && !onThisMachine(url.hostname) && plain && url.pathname !== '/' && !ROUTES.test(url.pathname) ? `${url.origin}${url.pathname}` : undefined
 }
 
 function gatewayRefusal(raw: string, named: string): string {
   const url = URL.canParse(raw.trim()) ? new URL(raw.trim()) : undefined
-  return url !== undefined && (url.protocol === 'http:' || onThisMachine(url.hostname))
-    ? `${named} is a gateway over http or on this machine, which Otari's sign-in does not take: add it as your own endpoint in /logins (Add an OpenAI-compatible endpoint).`
+  return url !== undefined && (url.protocol === 'http:' || onThisMachine(url.hostname) || url.port !== '')
+    ? `${named} is a gateway over http, on this machine or on a port of its own, which Otari's sign-in does not take: add it as your own endpoint in /logins (Add an OpenAI-compatible endpoint).`
     : `${named} is not the https address of an Otari gateway with its path, such as https://otari.example.com/api/v1.`
 }
 
