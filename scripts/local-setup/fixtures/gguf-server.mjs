@@ -31,11 +31,12 @@ const window = Number(value('--ctx-size'))
 const idleMs = has('--sleep-idle-seconds') ? Number(value('--sleep-idle-seconds')) * 1000 : undefined
 const wakeMs = has('--stand-in-wake-ms') ? Number(value('--stand-in-wake-ms')) : 0
 const sleepAfterMs = has('--stand-in-sleep-after-ms') ? Number(value('--stand-in-sleep-after-ms')) : idleMs
+const loadedAt = Date.now() + (has('--stand-in-load-ms') ? Number(value('--stand-in-load-ms')) : 0)
 let lastRequestAt = Date.now()
 const chunk = (delta, finish_reason = null) => 'data: ' + JSON.stringify({ id: 'stand-in', choices: [{ index: 0, delta, finish_reason }] }) + '\n\n'
 const server = createServer(async (req, res) => {
   const json = (data, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)) }
-  if (req.url === '/health') return json({ status: 'ok' })
+  if (req.url === '/health') return Date.now() < loadedAt ? json({ error: { code: 503, message: 'Loading model', type: 'unavailable_error' } }, 503) : json({ status: 'ok' })
   if (req.url === '/v1/models') return json({ data: [{ id: model, meta: { n_ctx_train: 131072, size: 512 } }] })
   if (req.url === '/props') return json({ default_generation_settings: { n_ctx: window }, modalities: { vision: true } })
   if (req.url === '/models') return json({ data: [] })

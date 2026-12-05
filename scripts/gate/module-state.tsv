@@ -2076,7 +2076,6 @@ src/models/local-setup/ggufFit.ts	GGML_TYPE_BLOCKS	process	module	load-time data
 src/models/local-setup/ggufFit.ts	GGUF_CACHE_TYPES	process	module	load-time data; no local writer
 src/models/local-setup/ggufFit.ts	GGUF_CACHE_WORDS	process	module	load-time data; no local writer
 src/models/local-setup/ggufFit.ts	GGUF_DERIVED_ARCHITECTURES	process	module	load-time data; no local writer
-src/models/local-setup/ggufFit.ts	GGUF_DERIVED_BUILDS	process	module	load-time data; no local writer
 src/models/local-setup/ggufFit.ts	GGUF_INPUT_TENSORS	process	module	load-time data; no local writer
 src/models/local-setup/ggufRoad.ts	SETUP_LINES	process	module	load-time data; no local writer
 src/models/local-setup/ggufRoad.ts	SETUP_LINE_WORDS	process	module	load-time data; no local writer
