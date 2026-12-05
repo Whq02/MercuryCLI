@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { plugin } from 'bun'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -146,6 +146,22 @@ for (const command of getBundledSkills().filter(item => item.disableModelInvocat
     single === `- ${command.name}: ${String(command.description)}` && !single.includes('…'),
     `${single} — shorten this user-only skill description under src/integrations/skills/bundled so formatCommandsWithinBudgetDetailed (src/engine/attachments/skillListingFormat.ts) renders it whole`,
   )
+}
+
+const extensions = join(import.meta.dir, '..', '..', 'src', 'integrations', 'extensions', 'bundled')
+for (const extension of readdirSync(extensions).sort()) {
+  const skills = join(extensions, extension, 'skills')
+  if (!existsSync(skills)) continue
+  for (const skill of readdirSync(skills).sort()) {
+    const { frontmatter } = parseFrontmatter(readFileSync(join(skills, skill, 'SKILL.md'), 'utf8'))
+    const when = frontmatter['when-to-use'] === undefined ? '' : ` - ${String(frontmatter['when-to-use'])}`
+    const listed = `${String(frontmatter.description ?? '')}${when}`
+    check(
+      `${extension}:${skill} (on or off by default): fits the ${MAX_LISTING_DESC_CHARS}-char cap`,
+      listed.length > 0 && listed.length <= MAX_LISTING_DESC_CHARS,
+      `${listed.length} chars — shorten description and when-to-use in src/integrations/extensions/bundled/${extension}/skills/${skill}/SKILL.md, then run bun scripts/extensions/gen-bundled.ts`,
+    )
+  }
 }
 
 const overlong = formatCommandsWithinBudgetDetailed([
