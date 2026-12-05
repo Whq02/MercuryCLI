@@ -163,7 +163,7 @@ the turn as the first does in a foreground session. A response the provider
 stopped at its own output cap before any words names the cap, and the
 reasoning tokens spent by the provider's count when the provider states
 them, and the turn ends there, with no second request. Beside these, only a
-stream that ends with nothing at all is sent again once.
+stream that ends with nothing at all is sent again, at most twice.
 
 A run is never recorded complete while a task it filed stays open, on a
 headless run or hosted session just as in the terminal UI: the stop asks for the

@@ -73,6 +73,9 @@ interface Vocab {
 }
 
 const EXTERNAL_FLAGS = new Map<string, string>([
+  ['--no-ext-diff', 'git diff'],
+  ['--no-textconv', 'git diff'],
+  ['--binary', 'git diff'],
   ['--rm', 'a container run'],
   ['--user', 'a container run and systemd'],
   ['--id', 'winget'],
@@ -125,6 +128,7 @@ const SLASH_NOT_COMMANDS = new Map<string, string>([
   ['v1', 'a server route'],
   ['name', 'a placeholder'],
   ['s', 'a Windows command switch'],
+  ['base', 'the archived source folder scripts/messages/prove-dialect-byte-parity.ts records from'],
   ['work', 'a container mount'],
   ['workspace', 'a container mount'],
 ])
@@ -135,6 +139,8 @@ const ENV_NOT_NAMES = new Map<string, string>([
 ])
 
 const EXTERNAL_ENV_NAMES = new Map<string, string>([
+  ['BUILD-NOTES.md:MERCURY_SIGNING_KEY', 'a repository secret the release workflow reads (.github/workflows/private-release.yml)'],
+  ['mercury-skills/README.md:GENERATED_BY', 'the marker constant scripts/skills/gen-bundled.ts writes into each generated skill module'],
   ['docs/INSTALL.md:MERCURYCLI_PIN', 'the npm launcher package-release selector, owned by its bin/mercury.js'],
   ['docs/STRUCTURAL-PATTERNS.md:NS_ENUM', 'an Objective-C macro the page names as one the grammar does not read'],
   ['docs/STRUCTURAL-PATTERNS.md:NS_OPTIONS', 'an Objective-C macro the page names as one the grammar does not read'],
@@ -147,6 +153,10 @@ const SETTINGS_LOOKALIKES = new Map<string, string>([
 ])
 
 const REPO_PATHS_NOT_IN_TREE = new Map<string, string>([
+  ['src/foo/bar.js', 'an example import specifier'],
+  ['vendor/bash/archive/msys2', 'fetched by scripts/vendor/fetch-bash-win.ts'],
+  ['vendor/bash/win-x64', 'laid out by scripts/vendor/fetch-bash-win.ts'],
+  ['vendor/platform-packages', 'filled by build.ts from the bun.lock pins'],
   ['vendor/model', 'fetched by setup'],
   ['vendor/node/bin/node', 'fetched by setup'],
   ['vendor/node', 'fetched by scripts/vendor/fetch-node.ts before a build'],
@@ -190,12 +200,15 @@ function git(args: string[]): string {
   return execFileSync('git', ['-C', ROOT, ...args], { encoding: 'utf8', maxBuffer: 1 << 28 })
 }
 
+const DEV_DOC_ROOTS = ['BUILD-NOTES.md', 'CONTRIBUTING.md', 'assets', 'mercury-skills']
+const devDoc = (p: string): boolean => p === 'BUILD-NOTES.md' || p === 'CONTRIBUTING.md' || /^assets\/.+\/README\.md$/.test(p) || /^mercury-skills\/.+\.md$/.test(p)
+
 function docPaths(): string[] {
   if (ONLY_FILE !== null) return [ONLY_FILE]
   if (REV !== null) {
-    return git(['ls-tree', '-r', '--name-only', REV, '--', 'README.md', 'docs'])
+    return git(['ls-tree', '-r', '--name-only', REV, '--', 'README.md', 'docs', ...DEV_DOC_ROOTS])
       .split('\n')
-      .filter(p => p === 'README.md' || /^docs\/[^/]+\.md$/.test(p) || /^docs\/templates\/[^/]+\.md$/.test(p) || p === 'docs/releases/README.md' || /^docs\/translations\/README\.[^/]+\.md$/.test(p))
+      .filter(p => p === 'README.md' || /^docs\/[^/]+\.md$/.test(p) || /^docs\/templates\/[^/]+\.md$/.test(p) || p === 'docs/releases/README.md' || /^docs\/translations\/README\.[^/]+\.md$/.test(p) || devDoc(p))
       .sort()
   }
   const out = ['README.md']
@@ -210,6 +223,7 @@ function docPaths(): string[] {
   list('docs/templates', /\.md$/)
   out.push('docs/releases/README.md')
   list('docs/translations', /^README\..+\.md$/)
+  out.push(...git(['ls-files', '--', ...DEV_DOC_ROOTS]).split('\n').filter(devDoc))
   return out
 }
 
@@ -292,7 +306,7 @@ const TOOL_WORD_RE = /`([A-Z][A-Za-z]+)`\s+(?:tool|verb)\b|\btool\s+`([A-Z][A-Za
 const RULE_FORM_RE = /`([A-Z][A-Za-z]+)\(([^`]*)\)`/g
 const SKILL_WORD_RE = /`([a-z][a-z0-9:-]*)`\s+skills?\b|\bskills?\s+`([a-z][a-z0-9:-]*)`/g
 const REPO_ROOTS = '(?:src|scripts|docs|native|vendor|sdk|sdk-py|integrations|fixtures|assets|bench|design-system|mercury-skills|receipts|\\.github|\\.githooks)'
-const REPO_PATH_RE = new RegExp(`(?<![\\w@./-])(${REPO_ROOTS}\\/[A-Za-z0-9_./@-]*[A-Za-z0-9_])`, 'g')
+const REPO_PATH_RE = new RegExp(`(?<![\\w@./-])(${REPO_ROOTS}\\/[A-Za-z0-9_./@*-]*[A-Za-z0-9_*])`, 'g')
 const LINK_RE = /\]\((?!https?:|#|mailto:)([^)#\s]+)(?:#[^)]*)?\)/g
 const ENV_RE = /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g
 const HOOK_PREFIXES = new Set(['turn', 'tool', 'permission', 'crewmate', 'compaction', 'session', 'file'])
@@ -530,6 +544,7 @@ function checkDoc(file: string, text: string, v: Vocab): Hit[] {
       if (!v.repoPathExists(p)) add(line, 'repo-path', p, 'no such file or folder in the tree')
     }
     for (const m of l.matchAll(LINK_RE)) {
+      if (/^[A-Z]+$/.test(m[1] ?? '')) continue
       const target = posix.normalize(posix.join(posix.dirname(file), m[1] ?? ''))
       if (!v.repoPathExists(target)) add(line, 'repo-path', target, 'a link to nothing')
     }
@@ -686,15 +701,20 @@ async function buildVocab(): Promise<Vocab> {
   ])
   const feedbackProps = (feedbackEl as { props?: { kind?: string; initialDescription?: string } } | null)?.props
   const fastFlags = new Set<string>([
+    ...longFlagsOf(readText('src/boot/main/rootOptions.ts')),
     ...longFlagsOf(hostUsage),
     ...longFlagsOf(godotUsage),
     ACP_LOGIN_FLAG,
     ...(feedbackProps?.kind === 'tester' && feedbackProps?.initialDescription === 'probe' ? ['--short'] : []),
   ])
-  const toolingFiles = walkFiles(join(ROOT, 'scripts'), p => {
-    const rel = slashed(p.slice(ROOT.length + 1))
-    return /^scripts\/(vendor|ops|build|release|updater|distribution)\//.test(rel) && !/prove-|\/fixtures\/|\.test\./.test(rel) && /\.(ts|sh|mjs|ps1)$/.test(rel)
-  }).map(p => slashed(p.slice(ROOT.length + 1)))
+  const toolingFiles = [
+    ...walkFiles(join(ROOT, 'scripts'), p => {
+      const rel = slashed(p.slice(ROOT.length + 1))
+      return /^scripts\/(vendor|ops|build|release|updater|distribution)\//.test(rel) && !/prove-|\/fixtures\/|\.test\./.test(rel) && /\.(ts|sh|mjs|ps1)$/.test(rel)
+    }).map(p => slashed(p.slice(ROOT.length + 1))),
+    'scripts/gate/generated-assets.ts',
+    'scripts/lib/generated-assets-map.mjs',
+  ]
   const toolingFlags = flagsIn(toolingFiles)
 
   const { builtinCommands } = await import('../../src/commands/catalogue/commands.ts')
@@ -999,6 +1019,21 @@ const vocab = await buildVocab()
 const hits: Hit[] = []
 const pages = docPaths()
 for (const page of pages) hits.push(...checkDoc(page, readDoc(page), vocab))
+if (ONLY_FILE === null && REV === null) {
+  const { EMPTY_STREAM_TRIES } = await import('../../src/models/roads/emptyStreamRetry.ts')
+  const { ANTHROPIC_PRICE_OBSERVED_AT } = await import('../../src/models/usage/modelCost.ts')
+  const observed = new Set(Object.values(ANTHROPIC_PRICE_OBSERVED_AT).map(row => row?.observedAt))
+  const resends = ['never', 'once', 'twice', 'three times'][EMPTY_STREAM_TRIES - 1]
+  for (const { line, text: l } of textLines(readDoc('docs/DURABILITY.md'))) {
+    const said = /nothing at all is sent again,? (?:at most )?([a-z ]+)\./.exec(l)?.[1]
+    if (said !== undefined && said !== resends) hits.push({ file: 'docs/DURABILITY.md', line, kind: 'count', name: said, detail: `an empty stream is sent again at most ${resends} (EMPTY_STREAM_TRIES in src/models/roads/emptyStreamRetry.ts)` })
+  }
+  for (const { line, text: l } of textLines(readDoc('docs/ENGINES.md'))) {
+    for (const m of l.matchAll(/\bread on (\d{4}-\d{2}-\d{2})\./g)) {
+      if (!observed.has(m[1])) hits.push({ file: 'docs/ENGINES.md', line, kind: 'date', name: m[1] ?? '', detail: 'no price row of ANTHROPIC_PRICE_OBSERVED_AT in src/models/usage/modelCost.ts was read on this day' })
+    }
+  }
+}
 const seen = new Set<string>()
 const unique = hits.filter(h => {
   const key = `${h.file}:${h.line}:${h.kind}:${h.name}`
