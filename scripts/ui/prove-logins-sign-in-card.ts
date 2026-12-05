@@ -7,6 +7,7 @@ import { KEY, mountOffscreen, painted, pinScratchHome, pinSourceRef, releaseScra
 import { startStandInServer } from '../provauth/lib/signInStandIn.ts'
 import { standIn as azureStandIn } from '../provauth/fixtures/sign-ins/azure.ts'
 import { standIn as copilotStandIn } from '../provauth/fixtures/sign-ins/github-copilot.ts'
+import { standIn as agentStandIn } from '../provauth/fixtures/sign-ins/gitlab-duo-agent.ts'
 import { standIn as mantleStandIn } from '../provauth/fixtures/sign-ins/bedrock-mantle.ts'
 import { standIn as snowflakeStandIn } from '../provauth/fixtures/sign-ins/snowflake.ts'
 
@@ -40,6 +41,7 @@ const approve = async (): Promise<void> => {
   const page = opened.at(-1)
   if (page !== undefined) await (await fetchBefore(page)).text()
 }
+const landing = async (): Promise<string> => (await fetchBefore(opened.at(-1) ?? standIns.origin, { redirect: 'manual' })).headers.get('location') ?? 'the page named no address'
 const { enableConfigs } = await import('../../src/platform/settings/config.js')
 enableConfigs()
 const notifications = await import('../../src/screen/notifications/notifications.js')
@@ -69,6 +71,7 @@ const { call } = await import('../../src/commands/logins/login.js')
 
 type Mounted = Awaited<ReturnType<typeof mountOffscreen>>
 const storeFile = (id: string): string => join(home, signInStoreName(id))
+const keptAnswer = (): string | undefined => (existsSync(storeFile('gitlab-duo-agent')) ? (JSON.parse(readFileSync(storeFile('gitlab-duo-agent'), 'utf8')) as { login?: { fields?: Record<string, string> } }).login?.fields?.groupSettings : undefined)
 const clipboard = join(home, 'clipboard.txt')
 const shell = (child: React.ReactNode) => React.createElement(AppStateProvider as never, {}, React.createElement(ThemeProvider as never, {}, React.createElement(KeybindingSetup, {}, child)))
 const type = async (m: Mounted, data: string): Promise<void> => { for (const ch of data) { m.push(ch); await painted(40) } }
@@ -91,6 +94,9 @@ const COPILOT_NOTE = 'GitHub Copilot — turns on, in your GitHub account, every
 const KEY_PAGE = `${standIns.origin}/console.aws.amazon.com/bedrock`
 const PASTE = 'If the browser cannot return here, paste the address it ended on'
 const SNOWFLAKE_NOTE = 'Snowflake Cortex — needs SNOWFLAKE$LOCAL_APPLICATION, which Snowflake is still adding to accounts'
+const ASKS = ['three settings on in the top-level GitLab group it runs in', 'GitLab Duo Agent Platform; external MCP tools; and experiment and beta GitLab Duo features, which GitLab puts under its Testing Agreement', "They change for the whole group, and only the group's Owner can change them. Turn them on?", 'Yes, turn them on for the whole group', 'No, change nothing in GitLab']
+const AGENT_ROW = '❯ GitLab Duo Agent — browser sign-in and a pasted address'
+const AGENT_PASTE = 'Paste the address the browser ended on, or its code'
 const OFF = ['Z.AI GLM Coding Plan is off.', 'A Coding Plan key pasted into /logins zai works today.', 'set credentials.zaiCodingPlanSignInAtOwnRisk to true in', 'settings.json.']
 const CARD = 'src/models/sign-in/slot/card.ts is the card both faces draw; the boot face reads it in src/screen/boot-face/logins (runs.ts startSignInCardOf, flowKeys.ts, flowLines.ts) and the popup in src/models/sign-in/flow-cards/SignInCardConnect.tsx'
 
@@ -280,6 +286,41 @@ try {
     } finally {
       popupStore.closeSettingsPopup()
       walked.unmount()
+    }
+
+    console.log(`\n5 · GitLab Duo Agent asks before it changes a group's settings, on both faces at ${columns}x${rows}`)
+    standIns.serve(agentStandIn)
+    const pages = opened.length
+    const asked = await mountOffscreen(shell(React.createElement(BootLoginsScreen as never, { onClose: () => {}, family: 'compat/gitlab-duo-agent', fullScene: { columns, rows } })), columns, rows)
+    try {
+      await lists(asked, AGENT_ROW)
+      await press(asked, KEY.enter)
+      check('the boot face asks first and whole, with no page opened: the three settings, the whole group, the Testing Agreement, its Owner, a yes and a no', await shows(asked, ...ASKS, '↑↓ move · ↵ pick · esc stop') && opened.length === pages && !flat(asked).includes(squash('turns on GitLab Duo Agent Platform settings')), `${opened.length - pages} pages opened · ${asked.screen()}\nthe groupSettings question of start in src/models/sign-in/slot/gitlab-duo-agent/signIn.ts comes before flows.browser`)
+      await press(asked, KEY.down)
+      await press(asked, KEY.enter)
+      await shows(asked, AGENT_PASTE)
+      await press(asked, await landing())
+      await press(asked, KEY.enter)
+      check('a no signs in all the same, says nothing in the group will be changed, and is kept with the login', await shows(asked, 'Nothing in your GitLab group will be changed.', 'GitLab Duo Agent is signed in') && keptAnswer() === 'no', `kept ${String(keptAnswer())} · ${asked.screen()}`)
+    } finally {
+      asked.unmount()
+      forgetSignIn('gitlab-duo-agent')
+    }
+    const picked = await mountChat(columns, rows)
+    try {
+      await call(() => {}, context, 'compat/gitlab-duo-agent')
+      await lists(picked, AGENT_ROW)
+      await press(picked, KEY.enter)
+      check('the popup asks the same, whole', await lists(picked, ...ASKS, '↑↓ move · ↵ pick · esc stop') && !picked.screen().split('\n').some(row => /[↑↓]\s*│\s*$/.test(row)), picked.screen())
+      await press(picked, KEY.enter)
+      await lists(picked, AGENT_PASTE)
+      await press(picked, await landing())
+      await press(picked, KEY.enter)
+      check('a yes signs in, says what the first turn asks of GitLab, and is kept with the login', await lists(picked, 'The first turn asks GitLab to turn the three settings on.', 'GitLab Duo Agent is signed in') && keptAnswer() === 'yes', `kept ${String(keptAnswer())} · ${picked.screen()}`)
+    } finally {
+      popupStore.closeSettingsPopup()
+      picked.unmount()
+      forgetSignIn('gitlab-duo-agent')
     }
   }
   check('nothing left loopback', stray.length === 0, stray.join(', '))
