@@ -30,6 +30,10 @@ const overdue = setTimeout(() => {
 const walkerHome = mkdtempSync(join(tmpdir(), 'walker-home-'))
 process.env.HOME = walkerHome
 process.env.USERPROFILE = walkerHome
+process.env.APPDATA = join(walkerHome, 'AppData', 'Roaming')
+process.env.LOCALAPPDATA = join(walkerHome, 'AppData', 'Local')
+delete process.env.XDG_DATA_HOME
+delete process.env.XDG_CONFIG_HOME
 const api = await prepare()
 const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]']
 const fetchBefore = globalThis.fetch
@@ -968,6 +972,10 @@ for (const signIn of shaped) {
     if (!outcome.ok) continue
     if (signIn.into !== undefined) {
       check(`${id}: a sign-in that goes into a family keeps no file of its own`, !existsSync(storeFile(id)))
+      const family = signIn.into.family
+      for (const slot of deriveFamilySlotGroups().filter((group: { family: { id: string } }) => group.family.id === family).flatMap((group: { slots: unknown[] }) => group.slots)) executeSlotRemoval(slot)
+      const keptThere = filesHolding(secrets())
+      check(`${id}: signing out of its family from /accounts removes what it kept there`, keptThere.length === 0, keptThere.join(', '))
       continue
     }
     if (signIn.wire === undefined) {

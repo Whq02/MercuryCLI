@@ -2700,9 +2700,27 @@ src/models/sign-in/slot/cloudflare-ai-gateway/signIn.ts	signIn	process	module	lo
 src/models/sign-in/slot/cloudflare-workers-ai/signIn.ts	SEEDS	process	module	load-time data; no local writer
 src/models/sign-in/slot/cloudflare-workers-ai/signIn.ts	TOKEN_NAMES	process	module	load-time data; no local writer
 src/models/sign-in/slot/cloudflare-workers-ai/signIn.ts	signIn	process	module	load-time data; no local writer
+src/models/sign-in/slot/devin-cli/credentials.ts	DEVIN_API_HOSTS	process	module	load-time data; no local writer
+src/models/sign-in/slot/devin-cli/credentials.ts	ESCAPES	process	module	load-time data; no local writer
+src/models/sign-in/slot/devin-cli/signIn.ts	signIn	process	module	load-time data; no local writer
+src/models/sign-in/slot/factory-droid/signIn.ts	signIn	process	module	load-time data; no local writer
+src/models/sign-in/slot/factory-droid/turn.ts	LOCKED_UPSTREAMS	process	module	load-time lookup; no local writer
+src/models/sign-in/slot/factory-droid/turn.ts	OPENAI_UPSTREAMS	process	module	load-time lookup; no local writer
+src/models/sign-in/slot/factory-droid/turn.ts	SEATS	process	module	load-time data; no local writer
 src/models/sign-in/slot/github-copilot/signIn.ts	IDENTITY	process	module	load-time data; no local writer
 src/models/sign-in/slot/github-copilot/signIn.ts	PUBLIC_HOSTS	process	module	load-time lookup; no local writer
 src/models/sign-in/slot/github-copilot/signIn.ts	signIn	process	module	load-time data; no local writer
+src/models/sign-in/slot/gitlab-duo/signIn.ts	LATER_EFFORTS	process	module	load-time data; no local writer
+src/models/sign-in/slot/gitlab-duo/signIn.ts	LOOPBACK	process	module	load-time data; no local writer
+src/models/sign-in/slot/gitlab-duo/signIn.ts	MODELS	process	module	load-time data; no local writer
+src/models/sign-in/slot/gitlab-duo/signIn.ts	signIn	process	module	load-time data; no local writer
+src/models/sign-in/slot/google-vertex/signIn.ts	EXPRESS_SEEDS	process	module	load-time data; no local writer
+src/models/sign-in/slot/google-vertex/signIn.ts	GEMINI_4_EFFORTS	process	module	load-time data; no local writer
+src/models/sign-in/slot/google-vertex/signIn.ts	LOCATION_NAMES	process	module	load-time data; no local writer
+src/models/sign-in/slot/google-vertex/signIn.ts	PROJECT_NAMES	process	module	load-time data; no local writer
+src/models/sign-in/slot/google-vertex/signIn.ts	PROJECT_SEEDS	process	module	load-time data; no local writer
+src/models/sign-in/slot/google-vertex/signIn.ts	TOKEN_NAMES	process	module	load-time data; no local writer
+src/models/sign-in/slot/google-vertex/signIn.ts	signIn	process	module	load-time data; no local writer
 src/models/sign-in/slot/kilo/signIn.ts	signIn	process	module	load-time data; no local writer
 src/models/sign-in/slot/kiro/addresses.ts	BOOTSTRAP_REGIONS	process	module	load-time data; no local writer
 src/models/sign-in/slot/kiro/addresses.ts	GOVCLOUD_REGIONS	process	module	load-time data; no local writer
@@ -2739,6 +2757,7 @@ src/models/sign-in/slot/store.ts	seen	process	module	the last reading of the aut
 src/models/sign-in/slot/xiaomi/signIn.ts	CLUSTERS	process	module	load-time data; no local writer
 src/models/sign-in/slot/xiaomi/signIn.ts	CLUSTER_WORDS	process	module	load-time data; no local writer
 src/models/sign-in/slot/xiaomi/signIn.ts	signIn	process	module	load-time data; no local writer
+src/models/sign-in/slot/zai-coding-plan/signIn.ts	signIn	process	module	load-time data; no local writer
 src/models/tensorfold/adapter/identity.ts	LLAMACPP_RELEASE	process	module	Load-time table with no local writer
 src/models/tensorfold/adapter/identity.ts	LLAMACPP_RUNTIME_BIN	process	module	Load-time list with no local writer
 src/models/tensorfold/adapter/identity.ts	LLAMACPP_WINDOWS_CPU_ASSET	process	module	Load-time table with no local writer

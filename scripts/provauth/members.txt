@@ -1,5 +1,6 @@
 prove-auth-flow-matrix.ts
 prove-credential-scoped-snapshots.ts
+prove-devin-cli-adopt.ts
 prove-devin-sign-in.ts
 prove-fixture-key-guard.ts
 prove-gemini-active-source.ts
