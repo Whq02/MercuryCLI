@@ -8,7 +8,7 @@ import { sleep } from '../../platform/async/sleep.js'
 import { pollUntil } from '../../platform/async/deadline.js'
 import { vendorClient, vendorKey, vendorKeyNotice, vendorLabel, vendorResourceWord, runpodOnly, type HostVendorId } from './vendors/client.js'
 import { HostVendorHttpError } from './vendors/http.js'
-import type { HostVendor } from './vendors/vendor.js'
+import { HOST_VENDOR_INFO, type HostVendor } from './vendors/vendor.js'
 import { VAST_VOLUME_MOUNT, VastClient } from './vendors/vast.js'
 import { vastRentalVolume } from './vastVolumes.js'
 import { linkLlmHostPod, registerHostEfforts, runLlmHost } from '../llm-host/index.js'
@@ -674,7 +674,7 @@ async function hostJobServe(run: HostJobRun, { id, initial, options, signal, run
   const switched = await switchRentingSession(record, result.model)
   hostNotice(record, 'ready', hostReadyWords(recipe.label, result.model, record, switched))
   if (switched && modelBefore && modelBefore !== result.model && !record.sessionModelBefore) patchHostRecord(id, { sessionModelBefore: modelBefore, sessionModel: result.model })
-  if (options.keepAlive !== false && !api.capabilities.sleeps) {
+  if (options.keepAlive !== false && HOST_VENDOR_INFO[vendor].sleepsAfterMinutes === undefined) {
     const reconnects = 5
     const reconnect = async (why: string): Promise<void> => {
       if (api.capabilities.managed || !target || port === undefined) throw new Error('The ' + vendorResourceWord(vendor) + ' no longer answers: ' + why)

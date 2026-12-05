@@ -19,7 +19,8 @@ import { HOST_VENDOR_INFO, type HostKeptVolume, type HostOffer, type HostPod, ty
 
 const MODAL_CLI_VERSION = '1.7.0'
 export const MODAL_CLI_PINS: readonly string[] = ['aiohappyeyeballs==2.7.1', 'aiohttp==3.14.5', 'aiosignal==1.4.0', 'anyio==4.16.0', 'attrs==26.1.0', 'cbor2==6.3.0', 'certifi==2026.11.20', 'click==8.5.1', 'frozenlist==1.8.0', 'grpclib==0.4.9', 'h2==4.4.1', 'hpack==4.2.0', 'hyperframe==6.1.0', 'idna==3.21', 'markdown-it-py==4.3.0', 'mdurl==0.1.2', 'modal==1.7.0', 'multidict==7.2.1', 'propcache==0.5.4', 'protobuf==7.36.2', 'pygments==2.21.0', 'rich==15.0.0', 'synchronicity==0.12.7', 'toml==0.10.2', 'types-certifi==2021.10.8.3', 'types-toml==0.10.8.20260518', 'typing_extensions==4.16.0', 'watchfiles==1.3.0', 'yarl==1.25.1']
-const IDLE_SECONDS = 900
+const IDLE_MINUTES = HOST_VENDOR_INFO.modal.sleepsAfterMinutes!
+const IDLE_SECONDS = IDLE_MINUTES * 60
 const GPUS: Readonly<Record<string, { modal: string; perSecond: number; memoryGb: number }>> = {
   H200: { modal: 'H200', perSecond: 0.001386, memoryGb: 141 },
   H100: { modal: 'H100', perSecond: 0.001192, memoryGb: 80 },
@@ -28,7 +29,7 @@ const APP_NAME = /^mercury-[0-9a-f-]{12}$/
 const PYTHONS = ['python3.15', 'python3.14', 'python3.13', 'python3.12', 'python3.11', 'python3', 'python']
 const PORT = 30000
 export const MODAL_KEY_NOTICE = 'Mercury runs Modal’s own command-line tool from its folder and hands it your token in its environment only; the endpoint gets a proxy token of its own, deleted at Terminate'
-export const MODAL_STORAGE_NOTICE = 'Billed by the second while a container runs. It sleeps after 15 min idle and costs $0 asleep. The weights stay on a Modal Volume named for the model, free under 1 TiB a month, until you delete it.'
+export const MODAL_STORAGE_NOTICE = 'Billed by the second while a container runs. It sleeps after ' + IDLE_MINUTES + ' min idle and costs $0 asleep. The weights stay on a Modal Volume named for the model, free under 1 TiB a month, until you delete it.'
 const WORDS = {
   refused: 'Modal refused this token. Make a new one at https://modal.com/settings/tokens and paste both parts. Nothing was saved.',
   denied: 'Modal knows this token but gives it no access to this workspace. Make one with access at https://modal.com/settings/tokens and paste both parts. Nothing was saved.',
@@ -127,7 +128,7 @@ export class ModalClient implements HostVendor {
   readonly vendor = 'modal' as const
   readonly label = HOST_VENDOR_INFO.modal.label
   readonly keyHelp = HOST_VENDOR_INFO.modal.keyHelp
-  readonly capabilities = { managed: true, stop: false, dataCenters: false, persistentDisk: 'none', sleeps: true } as const
+  readonly capabilities = { managed: true, stop: false, dataCenters: false, persistentDisk: 'none' } as const
   private readonly id: string
   private readonly secret: string
   private readonly secrets: string[] = []
@@ -143,7 +144,7 @@ export class ModalClient implements HostVendor {
   }
   rateLimitPolicy(): string { return 'Modal is driven through its own command-line tool; Mercury retries reads on the screen and never sends a deploy twice.' }
   shapes(): readonly HostOffer[] { return this.lastShapes }
-  offersNote(): string { return 'Modal: GPU list prices of 4 Dec 2026, billed by the second, + CPU and memory as used · sleeps after 15 min idle · $0 asleep. Not offered here: B300 (it needs CUDA 13.1 and these recipes build on 13.0), B200 and RTX PRO 6000 (no Modal page states their memory), recipes for several machines, TensorFold recipes (their setup needs SSH), and GB300, GB10, RTX 5090, 4090, 3090 and A6000, which Modal does not sell.' }
+  offersNote(): string { return 'Modal: GPU list prices of 4 Dec 2026, billed by the second, + CPU and memory as used · sleeps after ' + IDLE_MINUTES + ' min idle · $0 asleep. Not offered here: B300 (it needs CUDA 13.1 and these recipes build on 13.0), B200 and RTX PRO 6000 (no Modal page states their memory), recipes for several machines, TensorFold recipes (their setup needs SSH), and GB300, GB10, RTX 5090, 4090, 3090 and A6000, which Modal does not sell.' }
   private scrub(text: string): string { return [this.id, this.secret, ...this.secrets].filter(Boolean).reduce((value, secret) => value.split(secret).join('[redacted]'), text) }
   private env(): Record<string, string | undefined> {
     const env: Record<string, string | undefined> = Object.fromEntries(Object.keys(hostEnv()).filter(name => /^modal_/i.test(name)).map(name => [name, undefined]))
@@ -288,10 +289,14 @@ export class ModalClient implements HostVendor {
     }
     return this.get(name)
   }
-  async stop(_id: string): Promise<HostPod> { throw new Error('Modal has no Stop: the Server sleeps by itself after 15 min idle and costs $0 asleep. Terminate ends it.') }
+  async stop(_id: string): Promise<HostPod> { throw new Error('Modal has no Stop: the Server sleeps by itself after ' + IDLE_MINUTES + ' min idle and costs $0 asleep. Terminate ends it.') }
   async resume(id: string): Promise<HostPod> { return this.record(id, await this.knock(id) === 200 ? 'RUNNING' : 'PROVISIONING') }
-  priceLines(price: number): string[] { return ['$' + price.toFixed(2) + '/hr: the GPU list price of 4 Dec 2026, billed by the second, + CPU and memory as used', 'After the last request it stays up 15 min (about $' + (price * IDLE_SECONDS / 3600).toFixed(2) + '), then sleeps at $0; the next request wakes it'] }
-  stateWords(pod: HostPod): string { return pod.status === 'TERMINATED' ? 'Modal server terminated · no compute bills' : 'Modal server · ' + (pod.status === 'RUNNING' ? 'awake · $' + pod.cost.toFixed(2) + '/hr until 15 min after the last request' : pod.status === 'EXITED' ? 'asleep · $0 now · the next request wakes it' : pod.status === 'PROVISIONING' ? 'waking · billed from now' : pod.status === 'ERROR' ? 'its engine failed to start · Logs shows why · Terminate ends it' : pod.status.toLowerCase() + ' · may still bill') }
+  priceLines(price: number): string[] { return ['$' + price.toFixed(2) + '/hr: the GPU list price of 4 Dec 2026, billed by the second, + CPU and memory as used', 'After the last request it stays up ' + IDLE_MINUTES + ' min (about $' + (price * IDLE_SECONDS / 3600).toFixed(2) + '), then sleeps at $0; the next request wakes it'] }
+  stateWords(pod: Pick<HostPod, 'status' | 'cost'>): { state: string; words: string } {
+    if (pod.status === 'TERMINATED') return { state: 'terminated', words: 'Modal server terminated · no compute bills' }
+    const [state, words] = pod.status === 'RUNNING' ? ['awake', 'awake · $' + pod.cost.toFixed(2) + '/hr until ' + IDLE_MINUTES + ' min after the last request'] : pod.status === 'EXITED' ? ['asleep · wakes on a request', 'asleep · $0 now · the next request wakes it'] : pod.status === 'PROVISIONING' ? ['waking', 'waking · billed from now'] : pod.status === 'ERROR' ? ['failed to start', 'its engine failed to start · Logs shows why · Terminate ends it'] : [pod.status.toLowerCase(), pod.status.toLowerCase() + ' · may still bill']
+    return { state, words: 'Modal server · ' + words }
+  }
   private async weightBytes(name: string, signal?: AbortSignal): Promise<number> {
     try { return this.read(await this.call(['volume', 'ls', name, '/weights', '--json'], 'list the weights in ' + name, signal, undefined, 4_000_000), z.array(fileSchema), 'volume ls').reduce((sum, file) => sum + file.size, 0) } catch (error) { if (error instanceof HostVendorHttpError && error.status === 404) return 0; throw error }
   }
