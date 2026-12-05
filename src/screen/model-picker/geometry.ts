@@ -38,7 +38,7 @@ type GeometryArgs = {
   availRows: number
   localOffer: boolean
   totalLines: number
-  framed: { note: boolean } | undefined
+  framed: { note: string | undefined } | undefined
 }
 
 export function pickerGeometry({ inner, lines, compact, i, focusedModel, listed, currentRow, current, pendingNext, focusedLocal, windowTyping, tokens, ctxNotice, notice, panelView, live, shedMeters, hasEffort, efforts, effort, availRows, localOffer, totalLines, framed }: GeometryArgs) {
@@ -84,7 +84,7 @@ export function pickerGeometry({ inner, lines, compact, i, focusedModel, listed,
         : [...(localWindowLine !== null ? wrapPlain(localWindowLine, inner) : []), ...(notice ? wrapPlain(notice, inner) : [])]
   const liveLine = panelView && live !== undefined && live !== ''
   const chromeBase = framed !== undefined
-    ? 1 + (compact ? 0 : 1) + (framed.note ? 1 : 0)
+    ? 1 + (compact ? 0 : 1) + (framed.note ? wrapPlain(framed.note, inner).length : 0)
     : 2 + 1 + (compact ? 0 : 2) + (panelView ? (liveLine ? 1 : 0) : shedMeters ? 0 : 1) + 2 +
       (pendingLine !== null ? painted(pendingLine.map(part => part.text).join('')) : 0) +
       noticeLines.length + (localOffer ? 1 : 0)

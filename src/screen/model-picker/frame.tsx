@@ -5,6 +5,7 @@ import { MenuFilterLine } from '../widgets/menuFold.js'
 import { FAINT, IVORY } from '../theme/mercuryPalette.js'
 import { truncateStartToWidth, truncateToWidth } from '../../platform/text/truncate.js'
 import { stringWidth } from '../renderer/stringWidth.js'
+import { wrapPlain } from '../boot-face/BootHealthScreen.js'
 import { useLayoutPublish } from '../effects/effects.js'
 import type { PaneWindow } from '../widgets/geometry.js'
 import { framedPickerLegend } from '../../models/facts/modelPickerFooter.js'
@@ -90,7 +91,7 @@ export function FramedPickerBody({ frame, inner, filter, filterFocus, onFocus, a
     <Box flexDirection="column" width={inner} flexShrink={0}>
       <MenuFilterLine focused={filterFocus} text={truncateStartToWidth(filter, inner - 2)} placeholder={filterFocus ? frame.words.searching : frame.words.search} accent={accent} muted={FAINT} primary={IVORY} id="model:filter" onFocus={onFocus} />
       {compact ? null : <Box height={1} />}
-      {frame.note !== undefined ? <Text color={FAINT} wrap="truncate-end">{frame.note}</Text> : null}
+      {frame.note !== undefined ? wrapPlain(frame.note, inner).map((line, at) => <Text key={at} color={FAINT}>{line}</Text>) : null}
       {markersOn && win.above > 0 ? <Text color={FAINT}>  ↑ {win.above} more</Text> : null}
       {pinnedHeading >= 0 ? renderLine(lines[pinnedHeading]!, pinnedHeading) : null}
       {lines.map((line, idx) => (idx < win.start || idx >= win.end ? null : renderLine(line, idx)))}
