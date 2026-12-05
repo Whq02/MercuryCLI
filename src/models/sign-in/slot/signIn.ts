@@ -21,6 +21,7 @@ export interface SignInField {
   secret?: boolean
   optional?: boolean
   choices?: readonly { value: string; label: string }[]
+  unasked?: string
 }
 
 interface SignInPage {

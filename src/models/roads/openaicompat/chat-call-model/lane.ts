@@ -93,6 +93,7 @@ export interface CompatLaneProfile {
   resolveCredential(): CompatCredential | undefined | Promise<CompatCredential | undefined>
   credentialHint: string
   authRemedy?: string
+  reconnectDoor?: string
   billingRemedy?: string
   recoverCredential?(): Promise<CompatCredential | undefined | null>
   requestUrl(): string

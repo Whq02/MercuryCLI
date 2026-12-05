@@ -10,8 +10,10 @@ import { compatKeyEnvName, compatModelEndpoint, compatModelRefusal } from './com
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { compatResponsesTransport } from './compatResponsesTransport.js'
 import { keepHeadersWithinOrigin } from './compatRedirect.js'
+import { withoutSentSecrets } from './compatRefusalText.js'
 import { signInTurn, wiredSignIn } from '../../sign-in/slot/road.js'
 import { withdrawnChoiceWords, withdrawnRequestFamily } from '../providerUsage.js'
+import { defaultProviderWord } from '../../facts/defaultProviderRung.js'
 import { assignLlamacppSlot, invalidateLlamacppTotalSlots, readSelfHostedLiveness, resolveLlamacppTotalSlots } from './compatProbe.js'
 import { readCompatPrefillSpeed } from './compatPrefill.js'
 import { buildHostedExtras, buildLocalExtras, buildMoonshotExtras } from './compatWire.js'
@@ -97,7 +99,7 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
   }
   const withdrawn = withdrawnRequestFamily(params.options.model)
   if (withdrawn !== undefined) {
-    yield createAssistantAPIErrorMessage({ content: `${withdrawnChoiceWords(params.options.model, params.options.model)}: /model or /defaultprovider ${withdrawn} picks it again (--model on a headless run).`, error: 'invalid_request' })
+    yield createAssistantAPIErrorMessage({ content: `${withdrawnChoiceWords(params.options.model, params.options.model)}: /model or /defaultprovider ${defaultProviderWord(withdrawn)} picks it again (--model on a headless run).`, error: 'invalid_request' })
     return
   }
   const { endpoint, wireId } = resolved
@@ -121,7 +123,7 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
     providerLabel: endpoint.label,
     keepsReasoningHistory: () => preservedReasoning,
     keepsReasoningOnContinuations: () => preservedReasoning,
-    ...(endpoint.named ? { authRemedy: signedIn?.remedy ?? `/logins compat/${endpoint.name} replaces this endpoint's key; ${compatKeyEnvName(endpoint.name)} takes precedence when set.` } : {}),
+    ...(endpoint.named ? { authRemedy: signedIn?.remedy ?? `/logins compat/${endpoint.name} replaces this endpoint's key; ${compatKeyEnvName(endpoint.name)} takes precedence when set.`, reconnectDoor: `/logins compat/${endpoint.name}` } : {}),
     resolveCredential: async () => {
       const key = signedIn === undefined ? resolveCompatApiKey(hostEnv(), endpoint.name) : await signedIn.token().then(token => (token === undefined ? undefined : { key: token }))
       if (!key && (signedIn !== undefined || providerKeyCommandFailure(`compat:${endpoint.name}`))) return undefined
@@ -167,7 +169,7 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
         }
       : {}),
     extraHeaders: () => ({ ...endpoint.headers, ...(endpoint.sessionAffinityHeader ? { [endpoint.sessionAffinityHeader]: getSessionId() } : {}) }),
-    wrapFetch: signedIn?.wrapFetch ?? keepHeadersWithinOrigin,
+    wrapFetch: signedIn?.wrapFetch ?? (send => keepHeadersWithinOrigin(withoutSentSecrets(send))),
     ...(dialect === 'responses' || signedIn !== undefined
       ? {
           streamTransport: (options, messages) => {

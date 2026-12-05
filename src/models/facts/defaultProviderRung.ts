@@ -56,6 +56,10 @@ export function switchDefaultProvider(family: string, io?: SignInLedgerIo): bool
   return recordSignIn(family, 'operator-switch', io)
 }
 
+export function defaultProviderWord(family: string): string {
+  return family === 'openai-compat' ? 'compat' : family
+}
+
 export function knownDefaultProviderFamilies(): readonly string[] {
   return [...KNOWN_FAMILIES]
 }

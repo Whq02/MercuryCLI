@@ -14,9 +14,10 @@ export async function signInAuthLogin(
   let lines: Interface | undefined
   let hidden = false
   let inputEnded = false
+  const attended = (input as { isTTY?: boolean }).isTTY === true
   const read = (): void => {
     if (lines !== undefined) return
-    const made = createInterface({ input, output, prompt: '', terminal: (input as { isTTY?: boolean }).isTTY === true })
+    const made = createInterface({ input, output, prompt: '', terminal: attended })
     ;(made as Interface & { _writeToOutput?: (text: string) => void })._writeToOutput = text => {
       if (!hidden) output.write(text)
       else if (text.includes('\n') || text.includes('\r')) output.write('\n')
@@ -36,6 +37,11 @@ export async function signInAuthLogin(
     new Promise<string>(resolve => {
       const choices = field.choices
       if (field.hint !== undefined) output.write(`${field.hint}\n`)
+      if (field.unasked !== undefined && !attended) {
+        output.write(`${field.label}: ${choices?.find(choice => choice.value === field.unasked)?.label ?? field.unasked} — no terminal to ask on\n`)
+        resolve(field.unasked)
+        return
+      }
       if (choices !== undefined) output.write(choices.map((choice, index) => `  ${index + 1}. ${choice.label}\n`).join(''))
       output.write(`${field.label}${choices !== undefined ? ` (1-${choices.length})` : ''}: `)
       const take = (line: string): void => {

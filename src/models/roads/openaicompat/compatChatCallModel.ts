@@ -194,7 +194,7 @@ export async function* compatChatCallModel(
     if (wall !== undefined && !originRefusal) {
       const wireSaid = outcome.fault.message ? `${outcome.fault.code}: ${outcome.fault.message}` : outcome.fault.code
       logForDebugging(`[compat:${profile.lane}] credential wall (${wall}) — the wire said: ${wireSaid}${recovery === 'retried' ? '; the stored token was refreshed and the call retried once first' : recovery === 'no-new-credential' ? '; a token refresh was attempted first and produced no new credential' : ''}`)
-      const line = credentialWallLine(profile.lane, wall)
+      const line = credentialWallLine(profile.lane, wall, profile.reconnectDoor === undefined ? undefined : { name: profile.providerLabel, door: profile.reconnectDoor })
       if (wall === 'key-limit') recordLaneBillingRefusal(profile.lane, { detail: wireSaid, remedy: line })
       if (wall === 'sign-in') profile.onCredentialRefused?.(outcome.fault)
       yield withEffort(apiErrorMessage(`${API_ERROR_MESSAGE_PREFIX}: ${line}`, wall === 'key-limit' ? 'billing_error' : 'authentication_failed'))

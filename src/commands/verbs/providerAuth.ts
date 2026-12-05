@@ -25,7 +25,7 @@ import { storeMinimaxApiKeyLogin } from '../../models/roads/minimax/minimaxLogin
 import { storeMistralApiKeyLogin } from '../../models/roads/mistral/mistralLogin.js'
 import { runKimiDeviceLogin, storeMoonshotApiKeyLogin } from '../../models/roads/moonshot/moonshotLogin.js'
 import { runNousDeviceLogin, storeNousApiKeyLogin } from '../../models/roads/nous/nousLogin.js'
-import { storeOpenaiApiKeyLogin } from '../../models/roads/openai/openaiLogin.js'
+import { runOpenaiDeviceLogin, storeOpenaiApiKeyLogin } from '../../models/roads/openai/openaiLogin.js'
 import { storeOpenrouterApiKeyLogin } from '../../models/roads/openrouter/openrouterLogin.js'
 import { storeQwenApiKeyLogin } from '../../models/roads/qwen/qwenLogin.js'
 import { storeTogetherApiKeyLogin } from '../../models/roads/together/togetherLogin.js'
@@ -155,6 +155,10 @@ export async function providerAuthLogin(
 
   const mode = io.mode ?? (opts.device ? 'device' : opts.coding ? 'coding' : undefined)
   if (mode === 'device') {
+    if (normalized === 'openai') {
+      const outcome = await runOpenaiDeviceLogin(words => out(`${words}\n`))
+      return finish(outcome.ok, outcome.receipt)
+    }
     if (normalized === 'huggingface') {
       const outcome = await runHuggingfaceDeviceLogin({
         onEvent: ev => {

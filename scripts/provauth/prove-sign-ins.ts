@@ -971,6 +971,30 @@ try {
       const unanswerable = await signInAuthLogin({ ...ownSignIn, id: 'walker-verb-ended' }, () => undefined, ended, new PassThrough())
       check('mercury auth login runs the same sign-in in a terminal: choices by number, the page and its code printed, the receipt, and an input that ends stops it with nothing stored', verbed.ok && verbed.receipt === 'Walker Provider is signed in as walker@example.invalid.' && stored('walker-verb')?.login?.accessToken === own.access && shown.join('') === `  1. Yes, sign in\n  2. No, leave it\n${WARNING} (1-2):   1. Europe\n  2. United States\nRegion (1-2): Passphrase: ` && printed.some(text => text.startsWith(`Visit ${standIns.origin}/${AUTH}/activate?user_code=`)) && printed.every(text => !text.includes(ownTyped.passphrase) && !text.includes(own.access)) && !unanswerable.ok && unanswerable.receipt === 'The sign-in was stopped; nothing was stored.' && !existsSync(storeFile('walker-verb-ended')), `${verbed.receipt} · ${JSON.stringify(shown.join(''))} · ${unanswerable.receipt}`)
       store.forgetSignIn('walker-verb')
+      const consenting = (id: string, answered: { consent?: string }): SignIn => ({
+        ...ownSignIn,
+        id,
+        warning: undefined,
+        start: async (ui: SignInUi) => {
+          answered.consent = await ui.ask({ name: 'consent', label: 'Change the shared setting', hint: 'It changes for everyone.', choices: [{ value: 'yes', label: 'Yes, change it' }, { value: 'no', label: 'No, leave it' }], unasked: 'no' })
+          return { accessToken: own.access, fields: { region: await ui.ask({ name: 'region', label: 'Region' }) } }
+        },
+      })
+      const verbRun = async (id: string, terminal: boolean, lines: string): Promise<{ ok: boolean; receipt: string; consent?: string; shown: string }> => {
+        const typedIn = Object.assign(new PassThrough(), terminal ? { isTTY: true } : {})
+        const asked = new PassThrough()
+        const written: string[] = []
+        asked.on('data', (chunk: Buffer) => void written.push(chunk.toString('utf8')))
+        typedIn.write(lines)
+        const answered: { consent?: string } = {}
+        const outcome = await signInAuthLogin(consenting(id, answered), () => undefined, typedIn, asked)
+        return { ...outcome, ...answered, shown: written.join('') }
+      }
+      const alone = await verbRun('walker-verb-alone', false, 'eu\n')
+      const present = await verbRun('walker-verb-present', true, '1\neu\n')
+      check('a question that names its answer for when there is no terminal to ask on takes that answer on a piped input, says so and reads no line for it, so the next question has the line; on a terminal it is asked', alone.ok && alone.consent === 'no' && alone.shown === 'It changes for everyone.\nChange the shared setting: No, leave it — no terminal to ask on\nRegion: ' && stored('walker-verb-alone')?.login?.fields?.region === 'eu' && present.ok && present.consent === 'yes' && present.shown.includes('  1. Yes, change it\n  2. No, leave it\nChange the shared setting (1-2): ') && stored('walker-verb-present')?.login?.fields?.region === 'eu', `${alone.receipt} · ${JSON.stringify(alone.shown)} · ${present.receipt} · ${String(present.consent)} — the terminal's ask in src/commands/verbs/signInAuth.ts takes a field's unasked (SignInField in src/models/sign-in/slot/signIn.ts) when its input is no terminal`)
+      store.forgetSignIn('walker-verb-alone')
+      store.forgetSignIn('walker-verb-present')
     }
     let kept: Login | undefined
     const into = await runSignIn({ ...ownSignIn, id: 'walker-into', warning: undefined, wire: undefined, into: { family: 'walker', keep: async (login: Login) => { kept = login } } }, surfaceFor(ownTyped).ui)
@@ -1268,6 +1292,11 @@ for (const signIn of shaped) {
       await catalogue.refreshCompatCatalogues({ name: id, force: true })
     } else {
       check(`${id}: a refused token is renewed once and the turn comes back whole on the new one`, echoed(afterRefusal.rows) && store.standingSignIn(signIn).login.accessToken !== refusedToken, wordsOf(afterRefusal.rows, true))
+      standIns.state.rejected.has = () => true
+      const stillRefused = wordsOf((await ask(model, `walker-${id}-still-refused`)).rows, true)
+      Reflect.deleteProperty(standIns.state.rejected, 'has')
+      check(`${id}: a login its provider goes on refusing after the renewal ends the turn on the sign-in's own name and door`, stillRefused.includes(`${signIn.label} sign-in expired`) && stillRefused.includes(`reconnect (/logins compat/${id})`) && !stillRefused.includes('Custom endpoint') && !stillRefused.includes('MERCURY_COMPAT'), `${stillRefused} — the wall branch of src/models/roads/openaicompat/compatChatCallModel.ts hands credentialWallLine (src/models/roads/credentialWall.ts) the endpoint's label and the reconnectDoor that compatCallModel.ts gives a named endpoint`)
+      shown.push(stillRefused)
     }
     standIns.state.rejected.clear()
 
@@ -1375,7 +1404,7 @@ for (const signIn of shaped) {
           const unset = environmentRow === undefined ? undefined : executeSlotRemoval(environmentRow)
           const chosenBefore = await runWithModelChoice(model, chosenAt, () => ask(model, `walker-${id}-signed-out`))
           const pickedAgain = await runWithModelChoice(model, choiceSignOuts(model), () => ask(model, `walker-${id}-picked-again`))
-          check(`${id}: removing its ${sharedName} row in /accounts counts a sign-out of the endpoint: a turn on the model chosen before it is refused with nothing sent, and the model picked again runs`, unset?.mutated === false && unset.note.startsWith(`${sharedName} is set in your shell`) && choiceSignOuts(model) === chosenAt + 1 && chosenBefore.sent.length === 0 && wordsOf(chosenBefore.rows, true) === `${signIn.label} was signed out after ${model} was chosen, and ${sharedName} is set, not a sign-in: /model or /defaultprovider openai-compat picks it again (--model on a headless run).` && echoed(pickedAgain.rows), `${unset?.note ?? 'no environment row'} · counted ${String(choiceSignOuts(model))} after ${chosenAt} · sent ${chosenBefore.sent.length} · ${wordsOf(chosenBefore.rows, true)} · ${wordsOf(pickedAgain.rows, true)} — withdrawnRequestFamily in src/models/roads/providerUsage.ts, asked by compatCallModel in src/models/roads/openaicompat/compatCallModel.ts; the count is kept by recordSignOut in src/models/sign-in/account-ledger/signInLedger.ts`)
+          check(`${id}: removing its ${sharedName} row in /accounts counts a sign-out of the endpoint: a turn on the model chosen before it is refused with nothing sent, and the model picked again runs`, unset?.mutated === false && unset.note.startsWith(`${sharedName} is set in your shell`) && choiceSignOuts(model) === chosenAt + 1 && chosenBefore.sent.length === 0 && wordsOf(chosenBefore.rows, true) === `${signIn.label} was signed out after ${model} was chosen, and ${sharedName} is set, not a sign-in: /model or /defaultprovider compat picks it again (--model on a headless run).` && echoed(pickedAgain.rows), `${unset?.note ?? 'no environment row'} · counted ${String(choiceSignOuts(model))} after ${chosenAt} · sent ${chosenBefore.sent.length} · ${wordsOf(chosenBefore.rows, true)} · ${wordsOf(pickedAgain.rows, true)} — withdrawnRequestFamily in src/models/roads/providerUsage.ts, asked by compatCallModel in src/models/roads/openaicompat/compatCallModel.ts; the count is kept by recordSignOut in src/models/sign-in/account-ledger/signInLedger.ts`)
         }
       } finally {
         for (const name of Object.keys(sharedValues)) delete process.env[name]

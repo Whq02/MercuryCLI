@@ -20,6 +20,7 @@ function refused(message: string, status = 400): Response {
 
 export const standIn: StandIn = {
   id: 'gitlab-duo-agent',
+  typed: { groupSettings: 'yes' },
   answer(seen, state, tools) {
     if (seen.host !== 'gitlab.com') return undefined
     const form = new URLSearchParams(seen.body)

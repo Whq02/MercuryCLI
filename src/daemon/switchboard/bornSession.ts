@@ -98,9 +98,10 @@ function passedOverDefaultNote(): string | null {
   const family = declaredRouteOf(saved)
   if (family === null || !savedDefaultWithdrawn(saved)) return null
   const { computedDefault } = require('../../models/catalogue/computedDefault.js') as typeof import('../../models/catalogue/computedDefault.js')
+  const { defaultProviderWord } = require('../../models/facts/defaultProviderRung.js') as typeof import('../../models/facts/defaultProviderRung.js')
   const decision = computedDefault()
   const fallback = decision.source === 'keyless' || decision.provider === null ? null : { row: decision.row, family: decision.provider }
-  return passedOverDefaultReceipt(saved, family, passedOverDefaultWords(saved), fallback, providerDisplayName)
+  return passedOverDefaultReceipt(saved, defaultProviderWord(family), passedOverDefaultWords(saved), fallback, providerDisplayName)
 }
 
 function birthModelForSignedInFamily(resolved: string | undefined, screenRoad: boolean): { setting: string | undefined; receipt: string | null } {
