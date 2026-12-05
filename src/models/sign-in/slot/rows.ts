@@ -9,7 +9,9 @@ export { signInOf } from './list.js'
 export function signInRows(): readonly { label: string; value: `compat/${string}` }[] {
   let own: readonly string[] = []
   try {
-    own = configuredCompatEndpoints().map(endpoint => endpoint.name)
+    const endpoints = configuredCompatEndpoints()
+    if (endpoints.some(endpoint => !endpoint.named)) return []
+    own = endpoints.map(endpoint => endpoint.name)
   } catch (error) {
     passedOver(error)
   }

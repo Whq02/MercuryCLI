@@ -2693,12 +2693,15 @@ src/models/sign-in/oauth/refresh.ts	ORGANIZATION_SUBSCRIPTIONS	process	module	Lo
 src/models/sign-in/oauth/refresh.ts	pendingDaemonRestart	process	module	in-flight process-wide owned daemon restart promise after OAuth sign-in
 src/models/sign-in/slot/kilo/signIn.ts	signIn	process	module	load-time data; no local writer
 src/models/sign-in/slot/list.ts	byId	process	module	load-time lookup; no local writer
+src/models/sign-in/slot/list.ts	listed	process	module	load-time data; no local writer
+src/models/sign-in/slot/list.ts	storeNames	process	module	load-time lookup; no local writer
 src/models/sign-in/slot/reach.ts	BODY_HEADERS	process	module	load-time data; no local writer
 src/models/sign-in/slot/reach.ts	CARRIED_TO_ANOTHER_ORIGIN	process	module	load-time lookup; no local writer
 src/models/sign-in/slot/reach.ts	LOOPBACK_HOSTS	process	module	load-time lookup; no local writer
 src/models/sign-in/slot/reach.ts	REDIRECT_STATUSES	process	module	load-time lookup; no local writer
 src/models/sign-in/slot/refresh.ts	renew	process	module	the locked-refresh instance of the sign-ins of the slot: the renewals joined per sign-in file, a new login whose write failed, and the refresh tokens a provider ended
 src/models/sign-in/slot/road.ts	kept	process	module	what the slot keeps for the life of the process: the scope a wire gives to items that stay within it, and what each wire remembers of its provider while a login lasts
+src/models/sign-in/slot/store.ts	seen	process	module	the last reading of the auth home: which sign-in files stand there and what each held, read again when the folder or a file moves or a credential changes
 src/models/tensorfold/adapter/identity.ts	LLAMACPP_RELEASE	process	module	Load-time table with no local writer
 src/models/tensorfold/adapter/identity.ts	LLAMACPP_RUNTIME_BIN	process	module	Load-time list with no local writer
 src/models/tensorfold/adapter/identity.ts	LLAMACPP_WINDOWS_CPU_ASSET	process	module	Load-time table with no local writer

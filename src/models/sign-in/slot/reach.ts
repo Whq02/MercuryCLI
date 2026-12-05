@@ -35,8 +35,11 @@ export function rooted(address: string, env: SignInEnv = hostEnv()): string {
   return `${standIn.origin}/${url.host}${url.pathname}${url.search}`
 }
 
+const HOST_PATTERN = /^(?:\*\.(?=[^.]+\.))?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*$/
+
 function hostMatches(host: string, pattern: string): boolean {
   const wanted = pattern.toLowerCase()
+  if (!HOST_PATTERN.test(wanted)) return false
   return wanted.startsWith('*.') ? host.endsWith(wanted.slice(1)) : host === wanted
 }
 
