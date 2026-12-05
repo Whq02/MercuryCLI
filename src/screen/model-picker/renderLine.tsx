@@ -21,7 +21,8 @@ import {
   type ProviderHeading,
 } from '../../models/facts/modelPickerGroups.js'
 import { TensorFoldCard, tensorFoldInk } from '../tensorfold/TensorFoldCard.js'
-import type { ModelChoice } from './choice.js'
+import type { TensorFoldTone } from '../tensorfold/tensorfoldRows.js'
+import type { ModelChoice, PickerCell } from './choice.js'
 import type { pickerActs, pickerCursor } from './moves.js'
 import { ROW_PAD_RIGHT, TAG_LEAD } from './geometry.js'
 
@@ -48,9 +49,10 @@ type LineArgs = Pick<ReturnType<typeof pickerCursor>, 'selectRow'> &
     context1m: boolean
     columns: PickerColumns
     listed: readonly string[]
+    framed: boolean
   }
 
-export function pickerLineRenderer({ i, headings, inner, selectRow, commitCurrent, TERRA, tokens, compact, narrowId, cardWidth, tagWidth, stateWordOf, focusedSupports1m, focusedGptToggle, context1m, columns, listed }: LineArgs) {
+export function pickerLineRenderer({ i, headings, inner, selectRow, commitCurrent, TERRA, tokens, compact, narrowId, cardWidth, tagWidth, stateWordOf, focusedSupports1m, focusedGptToggle, context1m, columns, listed, framed }: LineArgs) {
   const spareOf = (cells: PickerColumns): number => Math.max(0, cells.tail - (compact ? 1 : 0))
   const renderLine = (line: PickerLine<ModelChoice>, idx: number): React.ReactNode => {
     if (line.kind === 'heading') {
@@ -125,6 +127,24 @@ export function pickerLineRenderer({ i, headings, inner, selectRow, commitCurren
         </InteractiveRow>
       )
     }
+    if (m.cells !== undefined) {
+      const cells = m.cells
+      const ink = (own: PickerCell, tone: TensorFoldTone): string => tensorFoldInk(own.tone ?? (cells.dim === true ? 'faint' : tone), tokens, TERRA)
+      return (
+        <InteractiveRow key={line.key} id={`model:row:${line.key}`} selected={on} onSelect={() => selectRow(idx)} onActivate={commitCurrent} flexDirection="column" selectionBand={true}>
+          <Box paddingRight={ROW_PAD_RIGHT}>
+            <Text wrap="truncate-end">
+              <Text color={on ? TERRA : FAINT}>{on ? `${figures.pointer} ` : '  '}</Text>
+              <Text bold color={cells.dim === true ? FAINT : IVORY}>{cell(m.name, columns.alias)}</Text>
+              <Text color={ink(cells.id, 'faint')}>{cell(cells.id.text, columns.id)}</Text>
+              <Text color={ink(cells.state, 'secondary')}>{cell(cells.state.text, columns.state)}</Text>
+              <Text color={FAINT}>{cell(m.ctx, columns.ctx)}</Text>
+              <Text color={ink(cells.tail, 'ivory')}>{truncateToWidth(cells.tail.text, columns.tail)}</Text>
+            </Text>
+          </Box>
+        </InteractiveRow>
+      )
+    }
     const [stateWord, stateColor] = stateWordOf(m, line.key)
     const model = isModelRow(m)
     const alias = model ? (hasAlias(m) ? m.name : '—') : m.name
@@ -142,7 +162,7 @@ export function pickerLineRenderer({ i, headings, inner, selectRow, commitCurren
         flexDirection="column"
         selectionBand={true}
       >
-        <Box paddingLeft={compact ? 2 : 0} paddingRight={ROW_PAD_RIGHT} flexDirection="column">
+        <Box paddingLeft={compact && !framed ? 2 : 0} paddingRight={ROW_PAD_RIGHT} flexDirection="column">
           <Text wrap="truncate-end">
             <Text color={on ? TERRA : FAINT}>{on ? `${figures.pointer} ` : '  '}</Text>
             {model ? (
@@ -159,7 +179,7 @@ export function pickerLineRenderer({ i, headings, inner, selectRow, commitCurren
               <Text color={tokens.info}>{tail}</Text>
             </> : null}
           </Text>
-          {on && !compact && m.tag !== '' ? <Box paddingLeft={TAG_LEAD} width={tagWidth + TAG_LEAD}><Text color={SAND}>{m.tag}</Text></Box> : null}
+          {on && !compact && !framed && m.tag !== '' ? <Box paddingLeft={TAG_LEAD} width={tagWidth + TAG_LEAD}><Text color={SAND}>{m.tag}</Text></Box> : null}
         </Box>
       </InteractiveRow>
     )
