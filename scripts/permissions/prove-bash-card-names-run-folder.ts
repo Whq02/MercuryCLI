@@ -113,7 +113,7 @@ async function mount(columns = 140): Promise<{ frame: () => string; settle: () =
   }
 }
 
-const folderLine = (frame: string): string => frame.split("\n").map(line => line.replace(/^[│\s]+/, "").replace(/[│\s]+$/, "")).find(line => /^in (?:\/|~\/|[A-Za-z]:\\)/.test(line)) ?? "(no folder line)"
+const folderLine = (frame: string): string => frame.split("\n").map(line => line.replace(/^[│\s]+/, "").replace(/[│\s]+$/, "")).find(line => /^in (?:\/|~[\\/]|[A-Za-z]:\\)/.test(line)) ?? "(no folder line)"
 
 try {
   section('§1 SH-08 · the session has moved into a subfolder (a cd): the card names the folder the command runs in, not the boot folder')

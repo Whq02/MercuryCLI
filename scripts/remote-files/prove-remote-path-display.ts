@@ -10,6 +10,7 @@ process.env.NODE_ENV = 'test'
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
 const { getDisplayPath } = await import('../../src/platform/files/file.ts')
+const { toTildePath } = await import('../../src/platform/files/path.ts')
 const { FilePathLink } = await import('../../src/tools/kit/FilePathLink.tsx')
 
 let failures = 0
@@ -47,6 +48,8 @@ check('a local file outside it and outside the home is displayed whole', getDisp
 const underHome = join(homedir(), 'no-such-home-folder', 'file.txt')
 const homeShown = getDisplayPath(underHome)
 check('a local file under the home is displayed from the tilde', homeShown === `~${sep}no-such-home-folder${sep}file.txt` || homeShown === join('no-such-home-folder', 'file.txt') || !underHome.startsWith(homedir() + sep), homeShown, displayFix)
+const tildeShown = toTildePath(underHome)
+check('its tilde form joins the tilde to the rest with the same separator as the rest', tildeShown === `~${sep}no-such-home-folder${sep}file.txt` || !underHome.startsWith(homedir() + sep), tildeShown, 'change toTildePath in src/platform/files/path.ts (the tilde joins the rest with the platform separator)')
 const oneSlash = getDisplayPath('ssh:/web1/etc/hosts')
 check('a relative path whose first folder is named ssh: stays a local path', oneSlash === join('ssh:', 'web1', 'etc', 'hosts'), oneSlash, displayFix)
 

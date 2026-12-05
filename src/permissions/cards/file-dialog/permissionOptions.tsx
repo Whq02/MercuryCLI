@@ -8,6 +8,7 @@ import { isRemotePath, remoteHostLabel } from '../../../platform/remote-file-tar
 import { getMercuryHome } from '../../../platform/environment/envUtils.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { expandPath, getDirectoryForPath, toTildePath } from '../../../platform/files/path.js'
+import { toPosixSeparators } from '../../../platform/host-os/paths.js'
 import {
   generateSuggestions,
   normalizeCaseForComparison,
@@ -54,7 +55,7 @@ function isInGlobalConfigHome(filePath: string): boolean {
 
 function globalConfigHomePattern(): string {
   const home = getMercuryHome()
-  const tilde = toTildePath(home)
+  const tilde = toPosixSeparators(toTildePath(home))
   return `${tilde}/**`
 }
 
