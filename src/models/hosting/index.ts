@@ -29,6 +29,7 @@ import { WEIGHTS_SOURCE_ROW, chooseWeightsSource, weightsSourceDefault, weightsS
 import { huggingfaceStoredTokens, resolveHuggingfaceApiKey } from '../roads/huggingface/huggingfaceAccounts.js'
 import { isTensorFoldPodBox } from './tensorfoldPod.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
+import { errorMessage } from '../../platform/errors/errors.js'
 
 type VendorReadState = { credential: string; tail: Promise<void>; failure?: { summary: string; detail: string; parked: boolean; permission: boolean; operation: string; status: number } }
 const vendorReadSessions = new Map<string, Map<string, VendorReadState>>()
@@ -434,7 +435,11 @@ function hostRoadReads(run: HostRoadRun, { options, signal, sessionId, runner }:
         const result = await hostScreenRead(read, signal)
         if (state.failure === previous) state.failure = undefined
         return result
-      } catch (error) { if (!signal.aborted) failedRead(id, error, operation); throw error }
+      } catch (error) {
+        if (signal.aborted) throw error
+        failedRead(id, error, operation)
+        throw Object.assign(new Error(state.failure?.detail ?? errorMessage(error)), { status: state.failure?.status })
+      }
     })
     state.tail = turn.then(() => {}, passedOver)
     return turn
@@ -476,7 +481,7 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
         if (!vendorKey(id) || !['door-models', 'paid-pods', 'where', 'door-bank', 'door-keys'].includes(plan.step) && (plan.step.startsWith('door-') || id !== run.vendor)) return []
         const entries = ['machines', 'volumes', 'stock'].flatMap(operation => { const failure = stateFor(id, operation).failure; return failure && (plan.step !== 'door-models' || failure.operation === 'volumes' || failure.permission) ? [failure] : [] })
         const summaries = entries.filter(row => !(row.operation === 'stock' && row.parked && entries.some(other => other.operation === 'machines' && other.status === row.status)))
-        return entries.length ? [{ id, entries, summary: [...new Set(summaries.map(row => row.summary))].join('\n'), detail: entries.map(row => row.detail).join('\n'), parked: entries.every(row => row.parked), permission: entries.some(row => row.permission) }] : []
+        return entries.length ? [{ id, entries, summary: [...new Set(summaries.map(row => plan.step === 'door-models' ? row.summary.replace(/ · select the row for details$/, '') : row.summary))].join('\n'), detail: entries.map(row => row.detail).join('\n'), parked: entries.every(row => row.parked), permission: entries.some(row => row.permission) }] : []
       })
       const next = { ...plan, found: [...failures.map(row => row.summary), plan.found].filter(Boolean).join('\n'), ...(plan.rows ? { rows: [...plan.rows, ...failures.map(row => ({ value: 'vendor-error:' + row.id, label: vendorLabel(row.id) + (row.entries.every(entry => entry.operation === 'volumes') ? ' · weights disks' : '') + (row.permission ? ' · token permission · details →' : row.parked ? ' · sign in again' : ' · read error · Retry / details →') }))] } : {}) }
       decoratedQuestions.add(next)

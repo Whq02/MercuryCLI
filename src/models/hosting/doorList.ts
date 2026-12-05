@@ -135,8 +135,8 @@ function vendorGroup(vendor: HostVendorId, facts: DoorListFacts): LlmHostListGro
   if (read.state === 'failed') {
     const refused = read.status === 401 || read.status === 403
     if (refused && !signIn) return { id, name, status: credential + ' refused (HTTP ' + read.status + ') — ↵ replaces it', act: { value: 'key:' + vendor, words: 'replace the ' + credential }, rows: [] }
-    const what = (refused ? 'sign-in refused' : 'could not be read') + (read.status ? ' (HTTP ' + read.status + ')' : '')
-    return { id, name, status: what + ' — ' + retry + ' · ↵ shows why', act: { value: 'why:' + vendor, words: 'show why' }, rows: [] }
+    const what = refused ? (read.status === 401 ? 'sign-in refused (HTTP 401) — sign in again with /logins huggingface' : 'permission refused (HTTP ' + read.status + ')') : 'could not be read' + (read.status ? ' (HTTP ' + read.status + ') — ' + retry : ' — ' + retry)
+    return { id, name, status: what + ' · ↵ shows why', act: { value: 'why:' + vendor, words: 'show why' }, rows: [] }
   }
   const { rows, stock } = vendorRows(vendor, read, facts)
   const volumes = (facts.machines.get(vendor)?.volumes?.filter(volume => volume.bytes > 0).length ?? 0) + facts.kept.filter(volume => volume.state === 'kept' && (vendor === 'vast' ? volume.kind === 'vast' : vendor === 'runpod' && volume.kind !== 'vast')).length
@@ -243,9 +243,9 @@ function modelsGroup(facts: DoorListFacts): LlmHostListGroup {
   const titles = [...new Set(facts.recipes.filter(doorListed).map(doorTitle))]
   const rows = titles.map(name => {
     const recipe = facts.recipes.filter(entry => doorListed(entry) && doorTitle(entry) === name).sort((a, b) => rankOf(a) - rankOf(b))[0]!
-    return row(name, name, [name, ...ownRecipe(facts, recipe), ...tokens(window(recipe)), needs(recipe), 'attach a vendor key to see where it is in stock and its price'].join(' · '), 'open the model', { needs: needs(recipe), ctx: ctx(window(recipe)) })
+    return row(name, name, [name, ...ownRecipe(facts, recipe), ...tokens(window(recipe)), needs(recipe), facts.reads.size ? 'no vendor answered with its stock and price' : 'attach a vendor key to see where it is in stock and its price'].join(' · '), 'open the model', { needs: needs(recipe), ctx: ctx(window(recipe)) })
   }).sort(byTier(facts))
-  return { id: 'host:models', name: 'MODELS', status: 'attach a key to see stock and prices', rows: shown(rows) }
+  return { id: 'host:models', name: 'MODELS', status: facts.reads.size ? 'no vendor answered with stock and prices' : 'attach a key to see stock and prices', rows: shown(rows) }
 }
 
 function searchGroup(search: DoorSearch): LlmHostListGroup | undefined {
@@ -271,7 +271,7 @@ export function doorList(facts: DoorListFacts): LlmHostList {
   const found = facts.search ? searchGroup(facts.search) : undefined
   const groups = [
     ...(running ? [running] : []),
-    ...(facts.reads.size ? [] : [modelsGroup(facts)]),
+    ...([...facts.reads.values()].some(read => read.state === 'answered' || read.state === 'reading') ? [] : [modelsGroup(facts)]),
     ...doorVendorOrder().map(vendor => vendorGroup(vendor, facts)),
     computersGroup(facts),
     bankGroup(facts),
