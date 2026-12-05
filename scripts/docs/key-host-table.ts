@@ -35,8 +35,8 @@ const SIGN_INS: Section = {
 }
 const ROW = {
   assets: KEY_HOST_TABLE_PAGE,
-  generator: `bun ${SELF} --write`,
-  check: `bun ${SELF}`,
+  generator: `bun ${SELF}`,
+  check: `bun ${SELF} --check`,
   sources: `${HOSTS.source}/** ${SIGN_INS.source}/**`,
   build: true,
 }
@@ -112,12 +112,12 @@ if (import.meta.main) {
   for (const { section, table } of tables) {
     const holding = placed(next, section, table)
     if (holding === undefined) {
-      console.error(`❌ ${section.what}: ${KEY_HOST_TABLE_PAGE} has no "${section.heading}" heading; put it back where it belongs, then run bun ${SELF} --write`)
+      console.error(`❌ ${section.what}: ${KEY_HOST_TABLE_PAGE} has no "${section.heading}" heading; put it back where it belongs, then run bun ${SELF}`)
       process.exit(1)
     }
     next = holding
   }
-  if (process.argv.includes('--write')) {
+  if (!process.argv.includes('--check')) {
     if (next !== doc) writeFileSync(docPath, next)
     registerGeneratedAsset(ROW)
     console.log(`${tables.map(({ section, count }) => `${section.what}: ${count}`).join('; ')}, written into ${KEY_HOST_TABLE_PAGE}`)
@@ -131,7 +131,7 @@ if (import.meta.main) {
       for (const line of wanted.filter(line => !shown.includes(line))) console.error(`  [FAIL] the ${section.what} lacks: ${line}`)
       for (const line of shown.filter(line => !wanted.includes(line))) console.error(`  [FAIL] the ${section.what} holds a row ${section.source} does not: ${line}`)
     }
-    console.error(`❌ ${KEY_HOST_TABLE_PAGE} differs from ${tables.map(({ section }) => section.source).join(' and ')}; run bun ${SELF} --write and commit ${KEY_HOST_TABLE_PAGE}`)
+    console.error(`❌ ${KEY_HOST_TABLE_PAGE} differs from ${tables.map(({ section }) => section.source).join(' and ')}; run bun ${SELF} and commit ${KEY_HOST_TABLE_PAGE}`)
     process.exit(1)
   }
   console.log(`✅ ${KEY_HOST_TABLE_PAGE} holds one row for each of the ${tables.map(({ count }) => count).join(' and of the ')}, as generated`)
