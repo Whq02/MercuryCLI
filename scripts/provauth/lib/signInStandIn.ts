@@ -5,6 +5,7 @@ export interface Seen {
   query: URLSearchParams
   headers: Headers
   body: string
+  bytes: Uint8Array
 }
 
 interface StandInState {
@@ -82,7 +83,8 @@ export function startStandInServer(chat: (path: string, body: string) => Promise
     async fetch(request: Request): Promise<Response> {
       const url = new URL(request.url)
       const [, host = '', ...rest] = url.pathname.split('/')
-      const seen: Seen = { host, method: request.method, path: `/${rest.join('/')}`, query: url.searchParams, headers: request.headers, body: await request.text() }
+      const bytes = new Uint8Array(await request.arrayBuffer())
+      const seen: Seen = { host, method: request.method, path: `/${rest.join('/')}`, query: url.searchParams, headers: request.headers, body: new TextDecoder().decode(bytes), bytes }
       held.log.push(seen)
       if (current === undefined) return new Response('no stand-in is serving', { status: 503 })
       if (held.redirectTurnsTo !== undefined && (current.isTurn?.(seen) ?? (seen.method === 'POST' && carriesASecret(seen)))) return new Response(null, { status: 307, headers: { location: held.redirectTurnsTo } })
