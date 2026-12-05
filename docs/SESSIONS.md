@@ -335,7 +335,11 @@ its description and usage without starting a turn, or select it in typeahead and
 and runs immediately).
 
 When a model returns its reasoning text, a folded `✻ thinking…` block appears
-above the reply and expands on click or in the transcript view (`ctrl+o`). The
+above the reply and expands on click or in the transcript view (`ctrl+o`).
+Thoughts with no row drawn between them share one block that counts them
+(`✻ thinking… ×23`) and opens on all of them in order; a tool row, a reply, your
+message or a notice drawn between two thoughts starts a new block, so the screen
+keeps the order things happened. The
 Claude models that hide that text unless asked (Fable 5.2, 5.1 and 5 with
 their Mythos counterparts, Opus 5.5, 5, 4.8 and 4.7, Sonnet 5.5 and 5, and
 Haiku 5.5) are asked for a summary of it on Anthropic's own API, by an API key
