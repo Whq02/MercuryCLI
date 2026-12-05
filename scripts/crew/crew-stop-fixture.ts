@@ -8,7 +8,7 @@ export const LEAD_ASK_HELD = 'crew-stop: hold on the sleeper'
 const LEAD_DONE = 'crew-stop: done.'
 export const SEAT_NAME = 'sleeper'
 const SEAT_PROMPT = 'crew-seat: run the long sleep'
-export const SEAT_SLEEP_SECONDS = 287
+const SEAT_SLEEP_SECONDS = 287
 const SEAT_ACK = 'crew-seat: the sleep ended'
 const SIDE_REPLY = 'ok'
 
