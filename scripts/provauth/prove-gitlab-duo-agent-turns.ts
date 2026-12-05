@@ -1,14 +1,17 @@
 #!/usr/bin/env bun
 import '../lib/hermetic.ts'
+import { proofHome } from '../lib/hermetic.ts'
+import { guardLoginDriverWrite } from '../lib/loginDriverGuard.ts'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
 import { prepare, startWarmthEngine, turn } from '../provider-compat/compatWarmthFixture.ts'
 import { startStandInServer, type Seen, type StandIn } from './lib/signInStandIn.ts'
 import { standIn } from './fixtures/sign-ins/gitlab-duo-agent.ts'
 import type { CompatChatRequest, CompatStreamEvent } from '../../src/models/roads/openaicompat/compatChatClient.ts'
-import type { SignInKeeper, SignInUi } from '../../src/models/sign-in/slot/signIn.ts'
+import type { Login, SignInKeeper, SignInUi } from '../../src/models/sign-in/slot/signIn.ts'
 
 let failures = 0
 let passes = 0
@@ -24,6 +27,7 @@ process.env.USERPROFILE = scratchHome
 process.env.APPDATA = join(scratchHome, 'AppData', 'Roaming')
 process.env.LOCALAPPDATA = join(scratchHome, 'AppData', 'Local')
 process.on('exit', () => rmSync(scratchHome, { recursive: true, force: true }))
+guardLoginDriverWrite('the GitLab Duo Agent turns proof', process.env)
 const api = await prepare()
 const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]']
 const fetchBefore = globalThis.fetch
@@ -52,6 +56,9 @@ process.env.MERCURY_SIGN_IN_STAND_IN = standIns.origin
 const heard: Frame[] = []
 let talk: ((seen: Seen) => Talk | undefined) | undefined
 let access: ((answer: Frame) => Frame) | undefined
+let refuseOpen: number | undefined
+let refuseChange: number | undefined
+const GITLAB_REFUSALS: Readonly<Record<number, string>> = { 401: '401 Unauthorized', 403: '403 Forbidden', 429: 'Retry later' }
 const frameOf = (frame: string | Uint8Array): Frame => JSON.parse(typeof frame === 'string' ? frame : new TextDecoder().decode(frame)) as Frame
 async function* recorded(frames: AsyncIterable<string | Uint8Array>): AsyncGenerator<string | Uint8Array> {
   for await (const frame of frames) {
@@ -62,6 +69,8 @@ async function* recorded(frames: AsyncIterable<string | Uint8Array>): AsyncGener
 standIns.serve({
   ...standIn,
   answer: async (seen, state, tools) => {
+    if (refuseOpen !== undefined && seen.method === 'POST' && seen.path === '/api/v4/ai/duo_workflows/direct_access') return Response.json({ message: GITLAB_REFUSALS[refuseOpen] }, { status: refuseOpen })
+    if (refuseChange !== undefined && seen.method === 'PUT' && seen.path === '/api/v4/groups/4401') return Response.json({ message: GITLAB_REFUSALS[refuseChange] }, { status: refuseChange })
     const answer = await standIn.answer(seen, state, tools)
     if (answer === undefined || access === undefined || seen.path !== '/api/v4/ai/duo_workflows/direct_access' || !answer.ok) return answer
     return Response.json(access((await answer.json()) as Frame))
@@ -104,14 +113,16 @@ async function browse(url: string): Promise<string> {
   return address
 }
 let landed: Promise<string> = Promise.resolve('')
+const spoken: string[] = []
 const surface: SignInUi = {
   signal: new AbortController().signal,
-  say: () => undefined,
+  say: words => void spoken.push(words),
   open: page => {
     landed = browse(page.url)
   },
   ask: async field => {
     if (field.name === 'redirected') return landed
+    if (field.name === 'groupSettings') return 'yes'
     throw new Error(`the proof types nothing for '${field.name}'`)
   },
 }
@@ -142,11 +153,15 @@ try {
   const { signInIo } = await import('../../src/models/sign-in/slot/io.ts')
   const { keeper } = await import('../../src/models/sign-in/slot/keeper.ts')
   const { refreshCompatCatalogues } = await import('../../src/models/roads/openaicompat/compatCatalogue.ts')
-  const { duoTurn } = await import('../../src/models/sign-in/slot/gitlab-duo-agent/workflow.ts')
-  const tokenNow = (): string => {
+  const { signInStoreName } = await import('../../src/models/sign-in/slot/list.ts')
+  const { signInAuthLogin } = await import('../../src/commands/verbs/signInAuth.ts')
+  const wire = signIn.wire
+  const loginNow = (): Login => {
     const standing = standingSignIn(signIn)
-    return standing.state === 'signed-in' ? standing.login.accessToken : ''
+    return standing.state === 'signed-in' ? standing.login : { accessToken: '' }
   }
+  const tokenNow = (): string => loginNow().accessToken
+  const onDisk = (): Login | undefined => (JSON.parse(readFileSync(join(proofHome, signInStoreName('gitlab-duo-agent')), 'utf8')) as { login?: Login }).login
   const signedIn = await runSignIn(signIn, surface)
   await refreshCompatCatalogues({ name: 'gitlab-duo-agent', force: true })
   check('it signs in against the stand-in through the pasted vscode:// address', signedIn.ok && tokenNow() !== '', signedIn.words)
@@ -229,10 +244,10 @@ try {
   const tools: CompatChatRequest['tools'] = [{ type: 'function', function: { name: 'WarmthEcho', description: 'echo', parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } } }]
   const plain: CompatChatRequest = { model: 'claude_sonnet_4_6_vertex', messages: [{ role: 'system', content: 'Proof system' }, { role: 'user', content: 'Call the echo tool with hello.' }], tools }
   const withAnswer = (id: string): CompatChatRequest => ({ ...plain, messages: [...plain.messages, { role: 'assistant', content: null, tool_calls: [{ id, type: 'function', function: { name: 'WarmthEcho', arguments: '{"text":"hello"}' } }] }, { role: 'tool', tool_call_id: id, content: 'hello' }] })
-  const drive = async (request: CompatChatRequest, kept: SignInKeeper = keeper(), idleTimeoutMs?: number): Promise<CompatStreamEvent[]> => {
+  const drive = async (request: CompatChatRequest, kept: SignInKeeper = keeper(), idleTimeoutMs?: number, login: Login = loginNow()): Promise<CompatStreamEvent[]> => {
     const events: CompatStreamEvent[] = []
-    const io = signInIo(signIn, { fields: () => ({}), hold: () => undefined, turn: true, kept })
-    for await (const event of duoTurn({ url: '', apiKey: tokenNow(), request, ...(idleTimeoutMs !== undefined ? { idleTimeoutMs } : {}) }, [], io, tokenNow())) events.push(event)
+    const io = signInIo(signIn, { fields: () => login.fields ?? {}, hold: () => undefined, turn: true, kept })
+    for await (const event of wire(login).stream!({ url: '', apiKey: login.accessToken, request, ...(idleTimeoutMs !== undefined ? { idleTimeoutMs } : {}) }, [], io) ?? []) events.push(event)
     return events
   }
   const faultIn = (events: readonly CompatStreamEvent[]) => events.flatMap(event => (event.type === 'stream-fault' ? [event.fault] : []))[0]
@@ -298,6 +313,72 @@ try {
   sentBefore = standIns.log.length
   const afterClose = await drive(withAnswer('walker-then-closed'), closing)
   check("a kept socket GitLab closed meanwhile is not written to: the call starts a fresh workflow that carries the tool's answer", calledIn(afterClose)?.name === 'WarmthEcho' && starts().length === 1 && String(starts()[0]?.goal).includes('<ran:result>\nhello') && hits(standIns.log.slice(sentBefore), 'POST', '/api/v4/ai/duo_workflows/workflows') === 1, `${JSON.stringify(faultIn(afterClose))} · ${starts().length} starts — resumed in ${AT}/workflow.ts`)
+
+  console.log("\n9 · the group's settings: asked once at sign-in, and a no sends nothing")
+  const SWITCHES = '"Turn on GitLab Duo Agentic Chat, agents, and flows", "Turn on experiment and beta GitLab Duo features" and "Allow external MCP tools"'
+  const PLACE = "in GitLab, at your top-level group's Settings > GitLab Duo > Change configuration"
+  const changes = (from: number): number => standIns.log.slice(from).filter(seen => seen.method === 'PUT' && seen.path === '/api/v4/groups/4401').length
+  const template = loginNow()
+  const answeredAs = (groupSettings: string | undefined): Login => ({ ...template, fields: { ...Object.fromEntries(Object.entries(template.fields ?? {}).filter(([name]) => name !== 'groupSettings')), ...(groupSettings !== undefined ? { groupSettings } : {}) } })
+  check('the sign-in asked the question, kept the answer with the login, and said after it what the first turn does', template.fields?.groupSettings === 'yes' && spoken.at(-1) === 'The first turn asks GitLab to turn the three settings on.', `${JSON.stringify(template.fields)} · ${JSON.stringify(spoken)}`)
+  let from = standIns.log.length
+  const yesTwice = keeper()
+  const yesTurns = [await drive(plain, yesTwice, undefined, answeredAs('yes')), await drive(plain, yesTwice, undefined, answeredAs('yes'))]
+  check('a login that answered yes asks GitLab for the change once across two turns, and both turns run', changes(from) === 1 && yesTurns.every(events => calledIn(events)?.name === 'WarmthEcho'), `${changes(from)} PUTs — settle in ${AT}/workflow.ts`)
+  from = standIns.log.length
+  const noTwice = keeper()
+  const noTurns = [await drive(plain, noTwice, undefined, answeredAs('no')), await drive(plain, noTwice, undefined, answeredAs('no'))]
+  check('a login that answered no sends no change across two turns, and both turns run', changes(from) === 0 && noTurns.every(events => calledIn(events)?.name === 'WarmthEcho'), `${changes(from)} PUTs — the groupSettings answer in ${AT}/signIn.ts, settle in ${AT}/workflow.ts`)
+  from = standIns.log.length
+  const older = await drive(plain, keeper(), undefined, answeredAs(undefined))
+  check('a login kept from before the question, with no answer, sends no change', changes(from) === 0 && calledIn(older)?.name === 'WarmthEcho', `${changes(from)} PUTs`)
+
+  refuseOpen = 403
+  from = standIns.log.length
+  const unsent = faultIn(await drive(plain, keeper(), undefined, answeredAs('no')))
+  check("nothing sent, and GitLab refuses to open the workflow: GitLab's words, then the three settings, GitLab's place for them and the sign-in again that answers yes", changes(from) === 0 && unsent?.status === 403 && unsent.classification === 'invalid_request' && unsent.message === `GitLab did not open GitLab Duo Agent (HTTP 403: 403 Forbidden). GitLab Duo Agent needs three settings of your top-level group that Mercury was not let change: ${SWITCHES}. The group's Owner turns them on ${PLACE}; or sign in again with /logins compat/gitlab-duo-agent and answer yes.`, `${JSON.stringify(unsent)} — forbidden in ${AT}/workflow.ts`)
+  refuseChange = 403
+  from = standIns.log.length
+  const notOwner = faultIn(await drive(plain, keeper(), undefined, answeredAs('yes')))
+  check("yes, GitLab refused the change, then refuses the workflow: GitLab's words, that it refused the change, that only the group's Owner can make it, and where", changes(from) === 1 && notOwner?.message === `GitLab did not open GitLab Duo Agent (HTTP 403: 403 Forbidden). GitLab refused Mercury's change to the group's settings: only the group's Owner can turn on ${SWITCHES}, ${PLACE}.`, `${changes(from)} PUTs · ${JSON.stringify(notOwner)}`)
+  refuseChange = undefined
+  from = standIns.log.length
+  const taken = faultIn(await drive(plain, keeper(), undefined, answeredAs('yes')))
+  check("yes, and GitLab took the change: a refused workflow reads GitLab's words alone", changes(from) === 1 && taken?.message === 'GitLab did not open GitLab Duo Agent (HTTP 403: 403 Forbidden).', JSON.stringify(taken))
+  for (const status of [401, 429]) {
+    refuseOpen = status
+    const fault = faultIn(await drive(plain, keeper(), undefined, answeredAs('no')))
+    check(`a ${status} on the same call never carries the settings' words`, fault?.status === status && fault.classification === undefined && fault.message === `GitLab did not open GitLab Duo Agent (HTTP ${status}: ${GITLAB_REFUSALS[status]}).`, JSON.stringify(fault))
+  }
+  refuseOpen = undefined
+  talk = seen => (seen.path !== WS ? undefined : onStart(peer => peer.close(4403, 'forbidden')))
+  const closed = faultIn(await drive(plain, keeper(), undefined, answeredAs('no')))
+  check('a session GitLab closes with 4403 on a login that answered no reads the same words', closed?.status === 403 && closed.message.endsWith(`${SWITCHES}. The group's Owner turns them on ${PLACE}; or sign in again with /logins compat/gitlab-duo-agent and answer yes.`), JSON.stringify(closed))
+  talk = undefined
+
+  const piped = new PassThrough()
+  const shown = new PassThrough()
+  let printed = ''
+  shown.on('data', (chunk: Buffer) => {
+    printed += chunk.toString()
+  })
+  from = standIns.log.length
+  const saidThere: string[] = []
+  const unattended = await signInAuthLogin(signIn, text => {
+    saidThere.push(text)
+    const visit = /^Visit (\S+)/.exec(text)?.[1]
+    if (visit !== undefined) void browse(visit).then(address => piped.write(`${address}\n`))
+  }, piped, shown)
+  const stored = onDisk()
+  check('with no terminal to ask on, mercury auth login takes no, says so and that nothing will change, and the pasted address still signs in; the answer is in the login on disk, which a restart reads', unattended.ok && stored?.fields?.groupSettings === 'no' && printed.includes('Turn them on?: No, change nothing in GitLab — no terminal to ask on') && saidThere.includes('Nothing in your GitLab group will be changed.\n') && changes(from) === 0, `${unattended.receipt} · ${JSON.stringify(stored?.fields)} · ${JSON.stringify(printed)} · ${JSON.stringify(saidThere)}`)
+  from = standIns.log.length
+  const restarted = await drive(plain, keeper(), undefined, stored)
+  check('a turn on that login, read again from disk with nothing kept in memory, sends no change', changes(from) === 0 && calledIn(restarted)?.name === 'WarmthEcho', `${changes(from)} PUTs · ${JSON.stringify(faultIn(restarted))}`)
+  refuseOpen = 403
+  from = standIns.log.length
+  const viaRoad = await ask([api.createUserMessage({ content: 'Call the echo tool with hello.' })])
+  refuseOpen = undefined
+  check('through the road, that refusal is no refused sign-in: nothing is renewed, and the turn ends on the settings\' words', errorOf(viaRoad.rows).includes(`${SWITCHES}. The group's Owner turns them on ${PLACE}; or sign in again with /logins compat/gitlab-duo-agent and answer yes.`) && hits(standIns.log.slice(from), 'POST', '/oauth/token') === 0 && changes(from) === 0, `${errorOf(viaRoad.rows)} · ${hits(standIns.log.slice(from), 'POST', '/oauth/token')} renewals`)
   check('nothing left loopback', stray.length === 0, stray.join(', '))
 } finally {
   globalThis.fetch = fetchBefore

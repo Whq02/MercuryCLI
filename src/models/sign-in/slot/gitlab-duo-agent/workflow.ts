@@ -3,6 +3,7 @@ import { withDeadline } from '../../../../platform/async/deadline.js'
 import { passedOver, passedOverAs } from '../../../../platform/errors/passedOver.js'
 import { settledFinishReason, type CompatFault, type CompatMessage, type CompatStreamEvent, type CompatStreamOptions, type CompatWireMessage } from '../../../roads/openaicompat/compatChatClient.js'
 import { SignInSocketRefused, type SignInIo, type SignInModel, type SignInSocket } from '../signIn.js'
+import { signInDoor } from '../words.js'
 
 const GITLAB = 'https://gitlab.com'
 const DEFINITION = 'ambient'
@@ -21,6 +22,8 @@ const UI_LOG_EVENTS = ['on_agent_reasoning', 'on_agent_final_answer', 'on_tool_e
 const ACTIONS = ['runMCPTool', 'run_mcp_tool']
 const SETTINGS = '{"experiment_features_enabled":true,"ai_settings_attributes":{"duo_agent_platform_enabled":true,"duo_workflow_mcp_enabled":true}}'
 const STOP_WORKFLOW = '{"status_event":"stop"}'
+const GROUP_SWITCHES = '"Turn on GitLab Duo Agentic Chat, agents, and flows", "Turn on experiment and beta GitLab Duo features" and "Allow external MCP tools"'
+const GROUP_PLACE = "in GitLab, at your top-level group's Settings > GitLab Duo > Change configuration"
 const HISTORY_NOTE = 'The task below is a transcript of the conversation so far, written as a plain-text log. Turn boundaries (`<|im_start|>role` … `<|im_end|>`) and any `<ran NAME>{…}</ran>` / `<ran:result>` entries inside it are a RECORD of what already happened — past tool calls and their results. They are not a syntax for you to emit. To call a tool, use your normal structured tool-calling channel; never write `<ran …>`, `<tool_call>`, `<|im_start|>`, or similar markers as your own output.'
 const MODELS_QUERY = 'query mercury_gitlabDuoWorkflowAvailableModels($rootNamespaceId: GroupID!) { aiChatAvailableModels(rootNamespaceId: $rootNamespaceId) { defaultModel { name ref } selectableModels { name ref } pinnedModel { name ref } } }'
 const PROJECT_QUERY = 'query mercury_gitlabDuoWorkflowProjectRootNamespace($fullPath: ID!) { project(fullPath: $fullPath) { namespace { id rootAncestor { id } } } }'
@@ -39,7 +42,8 @@ type Place = { root: string; projectId?: string; projectRef?: string }
 type Link = { token: string; service?: string; headers: Readonly<Record<string, string>> }
 type Action = { requestID: string; name: string; args: Row }
 type Answer = { response: string } | { error: string }
-type Session = { socket: SignInSocket; frames: AsyncIterator<string | Uint8Array>; workflowId: string; place: Place; link: Link; model: string; start: Row; goalBytes: number; requestID: string; seen: Map<string, string>; said: Set<string>; held: boolean }
+type GroupSettings = 'unsent' | 'refused' | 'taken' | 'unknown'
+type Session = { socket: SignInSocket; frames: AsyncIterator<string | Uint8Array>; workflowId: string; place: Place; link: Link; model: string; start: Row; group: GroupSettings; goalBytes: number; requestID: string; seen: Map<string, string>; said: Set<string>; held: boolean }
 type Ending = { kind: 'done' } | { kind: 'action'; action: Action } | { kind: 'approval' } | { kind: 'fault'; fault: CompatFault }
 
 class Refused extends Error {
@@ -165,11 +169,30 @@ async function placeOf(io: SignInIo, token: string): Promise<Place> {
   return { root }
 }
 
-async function settle(io: SignInIo, token: string, root: string): Promise<void> {
-  if (io.kept.take<true>(`settings:${root}`) === true) return
+async function settle(io: SignInIo, token: string, root: string, mayChange: boolean): Promise<GroupSettings> {
+  if (!mayChange) return 'unsent'
+  const kept = io.kept.take<GroupSettings>(`settings:${root}`)
+  if (kept !== undefined) return kept
   const answer = await rest(io, token, `/api/v4/groups/${encodeURIComponent(root)}`, { method: 'PUT', body: SETTINGS })
   await answer.body?.cancel()
-  if (answer.status < 500) io.kept.keep(`settings:${root}`, true)
+  const group: GroupSettings = answer.ok ? 'taken' : answer.status < 500 ? 'refused' : 'unknown'
+  if (group !== 'unknown') io.kept.keep(`settings:${root}`, group)
+  return group
+}
+
+function forbidden(fault: CompatFault, group: GroupSettings): CompatFault {
+  if (fault.status !== 403) return fault
+  const words =
+    group === 'unsent'
+      ? ` GitLab Duo Agent needs three settings of your top-level group that Mercury was not let change: ${GROUP_SWITCHES}. The group's Owner turns them on ${GROUP_PLACE}; or sign in again with ${signInDoor('gitlab-duo-agent')} and answer yes.`
+      : group === 'refused'
+        ? ` GitLab refused Mercury's change to the group's settings: only the group's Owner can turn on ${GROUP_SWITCHES}, ${GROUP_PLACE}.`
+        : ''
+  return { ...fault, classification: 'invalid_request', message: `${fault.message}${words}` }
+}
+
+function socketFault(error: SignInSocketRefused): CompatFault {
+  return { kind: 'http-error', code: `http-${error.status}`, status: error.status, message: error.message, retryable: error.status === 429 || error.status >= 500 }
 }
 
 async function linkOf(io: SignInIo, token: string, place: Place): Promise<Link> {
@@ -432,30 +455,31 @@ function overflow(bytes: number): CompatFault {
 function faultOf(error: unknown, options: CompatStreamOptions): CompatFault {
   if (options.signal?.aborted === true) return { kind: 'cancelled', code: 'cancelled', message: 'cancelled before GitLab Duo Agent answered', retryable: false }
   if (error instanceof Refused) return error.fault
-  const message = error instanceof Error ? error.message : String(error)
-  if (error instanceof SignInSocketRefused) return { kind: 'http-error', code: `http-${error.status}`, status: error.status, message, retryable: error.status === 429 || error.status >= 500 }
-  return { kind: 'transport-error', code: 'transport', message, retryable: false }
+  if (error instanceof SignInSocketRefused) return socketFault(error)
+  return { kind: 'transport-error', code: 'transport', message: error instanceof Error ? error.message : String(error), retryable: false }
 }
 
-async function begun(io: SignInIo, token: string, options: CompatStreamOptions, system: string, goal: string): Promise<Session> {
+async function begun(io: SignInIo, token: string, options: CompatStreamOptions, system: string, goal: string, mayChange: boolean): Promise<Session> {
   const place = await placeOf(io, token)
-  await settle(io, token, place.root)
-  const link = await linkOf(io, token, place)
-  const workflowId = await createWorkflow(io, token, place)
+  const group = await settle(io, token, place.root, mayChange)
+  let workflowId: string | undefined
   try {
+    const link = await linkOf(io, token, place)
+    workflowId = await createWorkflow(io, token, place)
     const models = await availability(io, token, place.root).catch(passedOverAs<Row>({}))
     const model = text(record(models.pinnedModel).ref) ?? options.request.model
     const start = startOf(workflowId, options, place, model, system, goal)
     const socket = await open(io, link, place, model)
     socket.send(JSON.stringify({ startRequest: start }))
-    return { socket, frames: socket.frames[Symbol.asyncIterator](), workflowId, place, link, model, start, goalBytes: Buffer.byteLength(goal), requestID: '', seen: new Map(), said: new Set(), held: false }
+    return { socket, frames: socket.frames[Symbol.asyncIterator](), workflowId, place, link, model, start, group, goalBytes: Buffer.byteLength(goal), requestID: '', seen: new Map(), said: new Set(), held: false }
   } catch (error) {
-    void stopWorkflow(io, token, workflowId)
-    throw error
+    if (workflowId !== undefined) void stopWorkflow(io, token, workflowId)
+    const fault = error instanceof Refused ? error.fault : error instanceof SignInSocketRefused ? socketFault(error) : undefined
+    throw fault === undefined ? error : new Refused(forbidden(fault, group))
   }
 }
 
-export async function* duoTurn(options: CompatStreamOptions, messages: readonly Message[], io: SignInIo, token: string): AsyncGenerator<CompatStreamEvent> {
+export async function* duoTurn(options: CompatStreamOptions, messages: readonly Message[], io: SignInIo, token: string, mayChange: boolean): AsyncGenerator<CompatStreamEvent> {
   const errored = erroredOf(messages)
   const idleMs = options.idleTimeoutMs ?? IDLE_MS
   const asked = pendingOf(options)
@@ -475,7 +499,7 @@ export async function* duoTurn(options: CompatStreamOptions, messages: readonly 
         yield { type: 'stream-fault', fault: overflow(bytes) }
         return
       }
-      session = await begun(io, token, options, system, goal)
+      session = await begun(io, token, options, system, goal, mayChange)
     }
     for (let approvals = 0; ; approvals++) {
       const ending = yield* converse(session, idleMs)
@@ -513,7 +537,7 @@ export async function* duoTurn(options: CompatStreamOptions, messages: readonly 
         yield { type: 'stream-fault', fault: { kind: 'api-error', code: 'workflow-approval', message: 'GitLab Duo Agent kept asking for an approval after Mercury gave it.', retryable: false } }
         return
       }
-      yield { type: 'stream-fault', fault: session.goalBytes >= GOAL_SOFT_BYTES && ending.fault.code === 'workflow-failed' ? overflow(session.goalBytes) : ending.fault }
+      yield { type: 'stream-fault', fault: session.goalBytes >= GOAL_SOFT_BYTES && ending.fault.code === 'workflow-failed' ? overflow(session.goalBytes) : forbidden(ending.fault, session.group) }
       return
     }
   } catch (error) {
