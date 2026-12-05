@@ -63,7 +63,7 @@ try {
     fail(status)
     const before = volumeReads().length
     const { paid, detail } = await plans('failure-' + status)
-    check(status + ': instances remain listed independently', paid?.rows?.some(row => row.value === 'vast:7001') && paid.found.includes('Vast.ai: 1 instances'))
+    check(status + ': instances remain listed independently', paid?.rows?.some(row => row.value === 'vast:7001') && /Vast\.ai: 1 instance(?!s)/.test(paid.found))
     check(status + ': only the weights disks are unread', paid?.found.includes('Vast.ai: weights disks unread; storage may still bill') && !paid.found.includes('Vast.ai: could not be read'))
     check(status + ': the detail names the exact request and cause', detail?.found.includes('Vast.ai GET /api/v0/volumes/') && (typeof status === 'number' ? detail.found.includes('HTTP ' + status) : status === 'disconnect' ? /ECONNRESET|UND_ERR_SOCKET|socket|connection/i.test(detail.found) : detail.found.includes('timed out after 0.08 s (TimeoutError)')))
     check(status + ': no absent-disk or ended-machine inference', readKeptVolume(disk.id)?.state === 'kept' && Boolean(readHostRecord('7001')))

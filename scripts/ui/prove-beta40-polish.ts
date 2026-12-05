@@ -98,7 +98,7 @@ try {
   await until('so far'); await until('downloading weights 18.70 GB of 187 GB'); await capture(m, 'host-setup-log')
   check('setup tells Escape closes without cancelling the job', m.screen().includes('billing continues'))
   await close()
-  open(); await paid(); await until('Runpod: 1 pods'); await until('fixture-pod-1'); await capture(m, 'host-paid-pods')
+  open(); await paid(); await until('Runpod: 1 pod'); await until('fixture-pod-1'); await capture(m, 'host-paid-pods')
   check('paid pod rows name the state, elapsed time and estimated cost so far', m.screen().includes('running') && m.screen().includes('so far') && /1[.:]00|1\.0h|60 min/.test(m.screen()))
   await close()
   ssh.state.holdHealth = false
