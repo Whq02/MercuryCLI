@@ -143,19 +143,12 @@ function carriesImage(value: unknown): boolean {
   return item.type === 'image_url' || item.type === 'input_image' || Object.values(item).some(carriesImage)
 }
 
-async function shaped(text: string): Promise<{ body: string; headers: Readonly<Record<string, string>> }> {
+function turnHeaders(text: string): Readonly<Record<string, string>> {
   const body = parsed(text)
   const rows = body === undefined ? undefined : Array.isArray(body.messages) ? body.messages : Array.isArray(body.input) ? body.input : undefined
-  if (body === undefined || rows === undefined) return { body: text, headers: {} }
+  if (rows === undefined) return {}
   const initiator = initiatorOf(rows)
-  const headers = { 'x-initiator': initiator, 'x-interaction-type': `conversation-${initiator}`, ...(carriesImage(rows) ? { 'copilot-vision-request': 'true' } : {}) }
-  if (typeof body.model !== 'string' || !body.model.startsWith('gemini-') || !Array.isArray(body.tools) || body.tools.length === 0) return { body: text, headers }
-  const { codeAssistSchema } = await import('../../../roads/gemini/geminiCodec.js')
-  const tools = body.tools.map(tool => {
-    const shape = record(record(tool).function)
-    return shape.parameters === undefined ? tool : { ...record(tool), function: { ...shape, parameters: codeAssistSchema(shape.parameters) } }
-  })
-  return { body: JSON.stringify({ ...body, tools }), headers }
+  return { 'x-initiator': initiator, 'x-interaction-type': `conversation-${initiator}`, ...(carriesImage(rows) ? { 'copilot-vision-request': 'true' } : {}) }
 }
 
 async function surfaceRefused(answer: Response): Promise<boolean> {
@@ -218,22 +211,22 @@ export const signIn: SignIn = {
       { id: 'grok-4.7', contextWindow: 200000, maxOutputTokens: 128000, images: true, efforts: ['low', 'medium', 'high', 'xhigh'] },
     ],
     liveList: true,
+    skip: ['^gemini-'],
     replaysWithinProcess: true,
     route: model => (RESPONSES.test(model) ? { dialect: 'responses' } : undefined),
     wrap: (send, remembered) => (async (input: string | URL | Request, init?: RequestInit) => {
       if (typeof init?.body !== 'string') return send(input, init)
-      const turn = await shaped(init.body)
       const headers = new Headers(init.headers)
-      for (const [name, value] of Object.entries(turn.headers)) headers.set(name, value)
+      for (const [name, value] of Object.entries(turnHeaders(init.body))) headers.set(name, value)
       const learned = remembered.get(LEARNED_SURFACE)
       if (learned !== undefined) headers.set(SURFACE, learned)
       const asked = headers.get(SURFACE)
-      const answer = await send(input, { ...init, body: turn.body, headers })
+      const answer = await send(input, { ...init, headers })
       const other = asked === CHAT_SURFACE ? CLI_SURFACE : asked === CLI_SURFACE && learned === CLI_SURFACE ? CHAT_SURFACE : undefined
       if (other === undefined || !(await surfaceRefused(answer))) return answer
       await answer.body?.cancel()
       headers.set(SURFACE, other)
-      const again = await send(input, { ...init, body: turn.body, headers })
+      const again = await send(input, { ...init, headers })
       if (again.ok) remembered.set(LEARNED_SURFACE, other)
       else remembered.delete(LEARNED_SURFACE)
       return again
