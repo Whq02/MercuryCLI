@@ -142,20 +142,19 @@ try {
                   return 'search:gated'
                 }
                 if (phase === 1) {
-                  if (plan.rows?.some(row => row.value === 'hf:org/gated-chat')) {
+                  if (plan.list?.groups.some(group => group.rows.some(row => row.value === 'hf:org/gated-chat'))) {
                     phase = 2
                     return 'hf:org/gated-chat'
                   }
                   return new Promise<string | null>(() => {})
                 }
-                doorWillRun = plan.willRun
+                doorWillRun = plan.search?.note ?? ''
                 return null
               },
               () => {},
               new AbortController().signal,
               {
-                offers: async () => [],
-                pods: async () => [],
+                stock: async () => ({ offers: [], shapes: [] }),
                 records: () => [],
                 road: async () => ({ ok: false, words: 'unused' }),
               },
