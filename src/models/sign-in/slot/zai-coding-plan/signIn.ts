@@ -55,6 +55,9 @@ export const signIn: SignIn = {
   label: 'Z.AI GLM Coding Plan',
   how: 'browser sign-in, finished by pasting the zcode:// address',
   hosts: () => ['chat.z.ai', 'zcode.z.ai', 'api.z.ai'],
+  offUnless: 'credentials.zaiCodingPlanSignInAtOwnRisk',
+  offNote: 'It makes an API key in your Z.AI account, and whether Z.AI bills that key to your Coding Plan or pay-as-you-go is not yet known. A Coding Plan key pasted into /logins zai works today.',
+  warning: 'This makes an API key in your Z.AI account, and whether Z.AI bills that key to your Coding Plan or pay-as-you-go is not yet known.',
   note: 'makes an API key named mercury in your Z.AI account',
   sources: [
     { url: 'https://docs.z.ai/devpack/overview', read: '2026-12-04' },

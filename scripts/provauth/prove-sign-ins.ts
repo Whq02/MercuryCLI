@@ -97,8 +97,9 @@ const camel = (id: string): string => id.replace(/-([a-z0-9])/g, (_, letter: str
 const sha256 = (value: string): string => createHash('sha256').update(value).digest('base64url')
 const storeFile = (id: string): string => join(proofHome, signInStoreName(id))
 const stored = (id: string): { since?: number; borrowed?: boolean; login?: Login } | undefined => (existsSync(storeFile(id)) ? (JSON.parse(readFileSync(storeFile(id), 'utf8')) as { login?: Login }) : undefined)
+const switchedOn = Object.fromEntries(listed.flatMap(signIn => (signIn.offUnless === undefined ? [] : [[signIn.offUnless.slice('credentials.'.length), true]])))
 const settings = (compatProvider: unknown): void => {
-  writeFileSync(join(proofHome, 'settings.json'), JSON.stringify(compatProvider === undefined ? {} : { compatProvider }))
+  writeFileSync(join(proofHome, 'settings.json'), JSON.stringify({ credentials: switchedOn, ...(compatProvider === undefined ? {} : { compatProvider }) }))
   resetSettingsCache()
 }
 const endpointOf = (id: string): { name: string; builtIn?: true; named: boolean; baseUrl: string; label: string; dialect?: string } | undefined => accounts.configuredCompatEndpoints().find((endpoint: { name: string }) => endpoint.name === id)
@@ -246,7 +247,7 @@ function shapeFaults(signIn: SignIn, others: readonly SignIn[]): string[] {
     env.every(name => !shared.includes(name)) ? '' : 'a name is in both env and sharedEnv',
     signIn.borrows === undefined || (signIn.borrows.whose.length > 0 && signIn.borrows.whose.length <= 40) ? '' : 'borrows.whose names whose login is read, in 40 characters at most',
     signIn.warning === undefined || (signIn.warning.trim() === signIn.warning && signIn.warning.length > 0) ? '' : 'warning must be words',
-    signIn.offUnless === undefined || (signIn.offUnless === 'credentials.googleSignInAtOwnRisk' && signIn.warning !== undefined) ? '' : 'offUnless names credentials.googleSignInAtOwnRisk, and a sign-in that is off by default says why in its warning',
+    signIn.offUnless === undefined ? (signIn.offNote === undefined ? '' : 'offNote belongs to a sign-in that is off by default (offUnless)') : /^credentials\.[a-z][A-Za-z]*AtOwnRisk$/.test(signIn.offUnless) && signIn.warning !== undefined ? '' : 'offUnless names a key credentials.<name>AtOwnRisk, and a sign-in that is off by default says why in its warning',
     signIn.note === undefined || (signIn.note.length > 0 && signIn.note.length <= 80 && !signIn.note.endsWith('.') && signIn.note === signIn.note.trim()) ? '' : 'note must be one line of 80 characters at most with no closing full stop',
     signIn.sources.length >= 1 && signIn.sources.length <= 5 && signIn.sources.every(source => httpsPage(source.url) && /^\d{4}-\d{2}-\d{2}$/.test(source.read) && !Number.isNaN(Date.parse(source.read)) && source.read <= today) ? '' : 'sources needs one to five https pages, each with read as YYYY-MM-DD, not in the future',
     [signIn.wire, signIn.into, signIn.feeds].filter(kind => kind !== undefined).length === 1 ? '' : 'a sign-in has a wire of its own, goes into a family of Mercury (into) or feeds a tool (feeds), one of the three',
