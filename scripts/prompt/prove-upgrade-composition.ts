@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { bindingDropsFor, handoffTurn, isHandoffRequest, startFixtureApi } from '../lib/fixtureApi.ts'
@@ -42,7 +42,7 @@ try {
     assert.ok(baseSha, `the 1.0.0-beta.31 base is on none of the spellings this checkout carries (${baseSpellings.join(' / ')})`)
     const archive = spawnSync('git', ['archive', baseSha], { cwd: root, maxBuffer: 256 * 1024 * 1024 })
     assert.equal(archive.status, 0, archive.stderr.toString())
-    const unpack = spawnSync('tar', ['-xf', '-', '-C', base], { input: archive.stdout })
+    const unpack = spawnSync(process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar', ['-xf', '-', '-C', base], { input: archive.stdout })
     assert.equal(unpack.status, 0, unpack.stderr.toString())
     const install = spawnSync(process.execPath, ['install', '--frozen-lockfile'], { cwd: base, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 })
     assert.equal(install.status, 0, install.stdout + install.stderr)
@@ -52,7 +52,9 @@ try {
       if (name === 'desktop' || existsSync(join(base, 'vendor', name))) continue
       if (lockOf(root, name) !== lockOf(base, name)) continue
       if (nativeSourcesMoved(name)) { console.log(`vendor/${name} stays out of the ${baseSha} build: native/${name} has moved since, so the pack built from today's sources would read as stale there (the historical build degrades without it)`); continue }
-      symlinkSync(join(root, 'vendor', name), join(base, 'vendor', name))
+      const from = join(root, 'vendor', name)
+      if (process.platform === 'win32' && statSync(from).isFile()) copyFileSync(from, join(base, 'vendor', name))
+      else symlinkSync(from, join(base, 'vendor', name), 'junction')
     }
     const build = spawnSync('nice', ['-n', '10', process.execPath, 'run', 'build.ts'], { cwd: base, env: { ...process.env, MERCURY_CONFIG_DIR: join(scratch, 'build-home'), MERCURY_BUILD_OUTDIR: baseOut }, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 })
     assert.equal(build.status, 0, build.stdout + build.stderr)

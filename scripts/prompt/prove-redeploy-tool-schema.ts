@@ -60,7 +60,7 @@ function buildOldDist(version: string): string {
     mkdirSync(dirname(target), { recursive: true })
     cpSync(join(root, file), target)
   }
-  symlinkSync(resolve(arg('--old-node-modules') ?? join(root, 'node_modules')), join(tree, 'node_modules'))
+  symlinkSync(resolve(arg('--old-node-modules') ?? join(root, 'node_modules')), join(tree, 'node_modules'), 'junction')
   const bashPath = join(tree, 'src/tools/shell/BashTool.tsx')
   const bash = readFileSync(bashPath, 'utf8')
   const schemaStart = 'function buildModelSchema() {\n  return z.strictObject({'
@@ -78,7 +78,7 @@ function buildOldDist(version: string): string {
   for (const name of readdirSync(join(root, 'vendor'))) {
     if (name === 'desktop' || existsSync(join(tree, 'vendor', name))) continue
     if (name === 'embed' || name === 'embed-models') cpSync(join(root, 'vendor', name), join(tree, 'vendor', name), { recursive: true, dereference: true })
-    else symlinkSync(join(root, 'vendor', name), join(tree, 'vendor', name))
+    else symlinkSync(join(root, 'vendor', name), join(tree, 'vendor', name), 'junction')
   }
   const out = mkdtempSync(join(scratch, 'old-dist-'))
   const build = spawnSync('nice', ['-n', '10', process.execPath, 'run', 'build.ts'], { cwd: tree, env: { ...process.env, MERCURY_CONFIG_DIR: join(scratch, 'build-home'), MERCURY_BUILD_OUTDIR: out }, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })

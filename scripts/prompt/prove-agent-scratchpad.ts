@@ -36,7 +36,7 @@ const root = getScratchpadDir()
 const rootLine = `Scratchpad directory: ${root} — this session's own place ${purpose}`
 const main = await prompts.computeSimpleEnvInfo(MODEL)
 const sub = await prompts.computeEnvInfo(MODEL)
-check('the root is the project temp + session id + scratchpad, as the daemon derives it', root === scratchpad.scratchpadDirFor(getOriginalCwd(), getSessionId()) && root.endsWith(`${getSessionId()}/scratchpad`), `${root}; getScratchpadDir in src/permissions/rules/filesystem.ts must return the path scratchpadDirFor gives`)
+check('the root is the project temp + session id + scratchpad, as the daemon derives it', root === scratchpad.scratchpadDirFor(getOriginalCwd(), getSessionId()) && root.endsWith(join(getSessionId(), 'scratchpad')), `${root}; getScratchpadDir in src/permissions/rules/filesystem.ts must return the path scratchpadDirFor gives`)
 check('the main environment block carries the root line, byte for byte', main.includes(` - ${rootLine}`), `${scratchpadLine(main)}; the root line is built by scratchpadPromptLine in src/platform/files/scratchpad.ts`)
 check('an environment block built without an agent id carries the same line, byte for byte', sub.includes(`\n${rootLine}\n`), `${scratchpadLine(sub)}; the root line is built by scratchpadPromptLine in src/platform/files/scratchpad.ts`)
 
