@@ -19,7 +19,7 @@ writeCommand('tmux', '#!/usr/bin/env python3\nimport subprocess,sys\nif sys.argv
 writeCommand('hf', '#!/bin/bash\necho fixture-downloaded\n')
 writeCommand('sglang', '#!/usr/bin/env python3\nimport os,time\nopen(os.environ["FIXTURE_ENGINE_PID"],"w").write(str(os.getpid()))\nprint("fixture-engine-ready",flush=True)\ntime.sleep(120)\n')
 const { startHostEngine } = await import('../../src/models/hosting/ssh.ts')
-const { HOST_RECIPES } = await import('../../src/models/hosting/recipes.ts')
+const { HOST_RECIPES, LLAMACPP_ENGINE_SHA } = await import('../../src/models/hosting/recipes.ts')
 const env = { ...process.env, PATH: bin + ':' + process.env.PATH, FIXTURE_ENGINE_PID: join(scratch, 'engine.pid') }
 const remoteDir = join(scratch, 'workspace/fixture-launch')
 const commands: string[] = []
@@ -57,7 +57,7 @@ try {
   assert.ok(readFileSync(join(remoteDir, 'engine.sh'), 'utf8').includes('export PATH=/usr/local/cuda/bin:$PATH CUDACXX=/usr/local/cuda/bin/nvcc'), 'remote engine.sh missing CUDA PATH/CUDACXX export; check startHostEngine script')
   for (const [id, cap, expected] of [['glm53-flash-gguf-b300', '10.3', '103'], ['nemotron35-super-gguf-rtx-pro-6000', '12.0', '120']] as const) {
     const gguf = HOST_RECIPES.find(row => row.id === id)!
-    assert.ok(gguf.install?.includes('PATH=/usr/local/cuda/bin:$PATH CUDACXX=/usr/local/cuda/bin/nvcc') && gguf.install.includes('-DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc') && gguf.install.includes('b1b770d90d94cad9e9ea5b993bdbc383a522fb28'), `${id}: GGUF install command missing CUDA compiler path or pinned llama.cpp commit; check host recipes.ts`)
+    assert.ok(gguf.install?.includes('PATH=/usr/local/cuda/bin:$PATH CUDACXX=/usr/local/cuda/bin/nvcc') && gguf.install.includes('-DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc') && gguf.install.includes(LLAMACPP_ENGINE_SHA), `${id}: GGUF install command missing CUDA compiler path or pinned llama.cpp commit; check host recipes.ts`)
     assert.ok(gguf.flags.join(' ').includes('--ctx-size 524288 --parallel 4 --flash-attn on --cache-type-k q8_0 --cache-type-v q8_0'), `${id}: GGUF flags missing expected 524k 4-slot flash-attn/q8_0 flags; check host recipes.ts`)
     writeCommand('nvidia-smi', `#!/bin/bash\necho "${cap}"\n`)
     const arch = await runner.run('ssh', ['127.0.0.1', 'printf %s "$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -n 1 | tr -d .)"'])

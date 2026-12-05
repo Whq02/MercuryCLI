@@ -44,7 +44,7 @@ try {
   check('a pre-tokenizer on a tokenizer llama.cpp reads none for (SentencePiece "llama") is passed over, as the engine passes it over', compareGgufWithEngine([bpeHeader('llama', 'mystery-pre', 'llama')]).state === 'known')
   const qwen4 = bpeHeader('qwen4exp', 'qwen4')
   const qwen4AtPin = compareGgufWithEngine([qwen4])
-  check('a Qwen 4 file (architecture qwen4exp, pre-tokenizer qwen4) is refused by the pinned llama.cpp ' + short + ', which predates its pre-tokenizer: ' + qwen4AtPin.words, qwen4AtPin.state === 'unknown' && qwen4AtPin.words === 'engine cannot load this file: its pre-tokenizer "qwen4" is not known to llama.cpp ' + short + ' · a newer llama.cpp is needed' && qwen4AtPin.firstBuild === 12969)
+  check('a Qwen 4 file (architecture qwen4exp, pre-tokenizer qwen4) passes the pinned llama.cpp ' + short + ', the engine every rented machine starts: ' + qwen4AtPin.words, qwen4AtPin.state === 'known' && qwen4AtPin.words === 'header read · architecture qwen4exp · 1 tensors in 1 families, all known to llama.cpp ' + short && qwen4AtPin.firstBuild === 12969)
   const brew = compareGgufWithEngine([qwen4], 12774)
   check('a build older than the first that knows the pre-tokenizer refuses the file and names that build (Homebrew’s llama.cpp 1.1.0 is b12774): ' + brew.words, brew.state === 'unknown' && brew.firstBuild === 12969 && brew.words === 'engine cannot load this file: its pre-tokenizer "qwen4" is not known to llama.cpp b12774 · llama.cpp b12969 or newer knows it')
   const release = compareGgufWithEngine([qwen4], 12977)
