@@ -12,6 +12,7 @@ import { HostTerminationUnconfirmed, hostJobReadOnly } from './retry.js'
 import { closeHostTunnel } from './ssh.js'
 import { hostRecords, patchHostRecord, readHostRecord, type HostRecord } from './store.js'
 import { runpodOnly, vendorClient, vendorLabel } from './vendors/client.js'
+import { HOST_VENDOR_INFO } from './vendors/vendor.js'
 import { keptDiskPrice, readKeptVolume, writeKeptVolume } from './volumes.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
@@ -48,6 +49,7 @@ function mediaLastRequestAt(id: string): number | undefined {
 }
 
 function readIdleSince(record: HostRecord, lastTurnAt: (record: HostRecord) => number | undefined = hostEndpointLastTurnAt): { since: number | undefined; unread?: unknown } {
+  if (HOST_VENDOR_INFO[record.vendor ?? 'runpod'].sleepsAfterMinutes !== undefined) return { since: undefined }
   if (record.jobKind && record.jobKind !== 'setup') return { since: undefined }
   if (record.status === 'EXITED' || record.status === 'TERMINATED') return { since: undefined }
   if (record.jobState === 'paused') return { since: record.advancedAt ?? record.steps?.findLast(row => row.step.startsWith('paused'))?.at }

@@ -287,7 +287,7 @@ export class ModalClient implements HostVendor {
       }
       throw new HostCreateError('Modal may have deployed ' + name + ' (' + messageOf(error) + '); no second deploy was sent. If it exists it shows under Machines I’m paying for, and Terminate ends it.', 'ambiguous')
     }
-    return this.get(name)
+    return { ...await this.get(name), status: 'PROVISIONING', cost: offer.price }
   }
   async stop(_id: string): Promise<HostPod> { throw new Error('Modal has no Stop: the Server sleeps by itself after ' + IDLE_MINUTES + ' min idle and costs $0 asleep. Terminate ends it.') }
   async resume(id: string): Promise<HostPod> { return this.record(id, await this.knock(id) === 200 ? 'RUNNING' : 'PROVISIONING') }
@@ -296,6 +296,13 @@ export class ModalClient implements HostVendor {
     if (pod.status === 'TERMINATED') return { state: 'terminated', words: 'Modal server terminated · no compute bills' }
     const [state, words] = pod.status === 'RUNNING' ? ['awake', 'awake · $' + pod.cost.toFixed(2) + '/hr until ' + IDLE_MINUTES + ' min after the last request'] : pod.status === 'EXITED' ? ['asleep · wakes on a request', 'asleep · $0 now · the next request wakes it'] : pod.status === 'PROVISIONING' ? ['waking', 'waking · billed from now'] : pod.status === 'ERROR' ? ['failed to start', 'its engine failed to start · Logs shows why · Terminate ends it'] : [pod.status.toLowerCase(), pod.status.toLowerCase() + ' · may still bill']
     return { state, words: 'Modal server · ' + words }
+  }
+  controlWords(pod: Pick<HostPod, 'id' | 'status' | 'cost'>): { close: string; wake: { row: string; title: string; words: string; confirm: string } } {
+    const price = '$' + (readHostRecord(pod.id)?.price ?? pod.cost).toFixed(2) + '/hr'
+    return {
+      close: pod.status === 'EXITED' ? 'Close · leave it asleep at $0' : pod.status === 'RUNNING' ? 'Close · it sleeps ' + IDLE_MINUTES + ' min after the last request' : 'Close',
+      wake: { row: 'Wake it · billed from now', title: 'Wake ' + HOST_VENDOR_INFO.modal.resourceWord, words: 'Its first request starts the container at ' + price + ', billed by the second from now, + CPU and memory as used; it sleeps again ' + IDLE_MINUTES + ' min after the last request.', confirm: 'Confirm wake' },
+    }
   }
   private async weightBytes(name: string, signal?: AbortSignal): Promise<number> {
     try { return this.read(await this.call(['volume', 'ls', name, '/weights', '--json'], 'list the weights in ' + name, signal, undefined, 4_000_000), z.array(fileSchema), 'volume ls').reduce((sum, file) => sum + file.size, 0) } catch (error) { if (error instanceof HostVendorHttpError && error.status === 404) return 0; throw error }

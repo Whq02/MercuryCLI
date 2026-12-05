@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureHostQuestion, captureHostNotice } from './hostLinkFrames.ts'
+import { modelScreenSettled, unsettled } from './hostList.ts'
 import type { LlmHostQuestion } from '../../src/models/llm-host/index.ts'
 
 type Reliability = typeof import('../../src/models/hosting/reliability.ts')
@@ -189,8 +190,8 @@ try {
     check('a fresh process reads the worker’s mark and reconnect count', after.rows['9102']!.rank === 1 && /^link dropped \d+ min ago · 5 reconnects$/.test(after.rows['9102']!.words) && after.rows['9103']!.rank === 0, freshAfterWorker.stdout)
     let doorRows: { value: string; label: string }[] = []
     let modelPlan: LlmHostQuestion | undefined
-    await runModelDoor(async plan => { if (plan.step === 'door-model') { modelPlan = plan; doorRows = (plan.rows ?? []) as { value: string; label: string }[]; return null } throw new Error('unexpected door step ' + plan.step) }, () => {}, signal, {
-      initialModel: modelTitle(offerA.recipe), offers: async () => undefined, pods: async () => [], records: () => [], road: async () => ({ ok: false, words: 'unused' }), vendors: [vastApi as never],
+    await runModelDoor(async plan => { if (plan.step === 'door-model') { if (!modelScreenSettled(plan)) return unsettled(); modelPlan = plan; doorRows = (plan.rows ?? []) as { value: string; label: string }[]; return null } throw new Error('unexpected door step ' + plan.step) }, () => {}, signal, {
+      initialModel: modelTitle(offerA.recipe), stock: async (id, read) => id === 'vast' ? { offers: await vastApi.offers(read), shapes: vastApi.shapes() } : { offers: [], shapes: [] }, records: () => [], road: async () => ({ ok: false, words: 'unused' }), vendors: [vastApi as never],
     })
     await captureHostQuestion(modelPlan!, 'machine-link-history')
     const { createHostRoad } = await import('../../src/models/hosting/index.ts')

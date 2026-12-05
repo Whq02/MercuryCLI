@@ -199,11 +199,14 @@ try {
   await waitFor(() => /models? in stock/.test(group('host:runpod')?.status ?? ''), 10000)
   await type('kimi')
   const kimi = group('host:runpod')!.rows.find(entry => entry.name === 'Kimi K3' && entry.value.startsWith('watch:'))
-  check('an out-of-stock row is dimmed and says ↵ watches', kimi?.dim === true && kimi.weights === 'out of stock · ↵ watches')
+  check('an out-of-stock row is dimmed and says out of stock', kimi?.dim === true && kimi.weights === 'out of stock')
   await focusRow(kimi!.value)
   mounted!.push(KEY.enter)
+  await step('door-model')
+  check('↵ on an out-of-stock row opens its model screen on No stock · watch', question!.title === 'Kimi K3' && question!.initial === 'watch' && await waitFor(() => lines().some(line => line.includes('› No stock · watch')), 3000))
+  mounted!.push(KEY.enter)
   await step('rent-confirm')
-  check('↵ on an out-of-stock row opens the watch', question!.found.startsWith('Kimi K3') && question!.found.includes('watch for stock') && question!.rows!.some(entry => entry.value === 'ceiling'))
+  check('↵ there opens the watch', question!.found.startsWith('Kimi K3') && question!.found.includes('watch for stock') && question!.rows!.some(entry => entry.value === 'ceiling'))
   await close()
 
   await open()
@@ -253,7 +256,7 @@ try {
   const { LLM_HOST_WORDS } = await import('../../src/commands/llmhost/words.ts')
   const hfClient = vendorClient('huggingface', { key: 'fixture-hf-endpoint-key' })
   const endpoint = (id: string, status: string) => ({ id, name: id, status, cost: 2.4, createdAt: since, startedAt: since, vendor: 'huggingface' as const, stateWords: hfClient.stateWords!({ status, cost: 2.4 }) })
-  const endpoints = doorList({ reads: new Map(), machines: new Map([['huggingface', { state: 'answered' as const, pods: [endpoint('mercury-ep-paused', 'EXITED'), endpoint('mercury-ep-live', 'RUNNING')] }]]), watches: [], records: [], recipes, boxes: [], kept: [], privateFile: currentPrivateHostRecipes(), search: undefined, readMs: READ_MS })
+  const endpoints = doorList({ reads: new Map(), machines: new Map([['huggingface', { state: 'answered' as const, pods: [endpoint('mercury-ep-paused', 'EXITED'), endpoint('mercury-ep-live', 'RUNNING')] }]]), watches: [], records: [], providers: new Set(), recipes, boxes: [], kept: [], privateFile: currentPrivateHostRecipes(), search: undefined, readMs: READ_MS })
   const endpointRow = (id: string) => endpoints.groups.find(entry => entry.id === 'host:running')!.rows.find(entry => entry.value === 'pod:huggingface:' + id)!
   check('RUNNING’s state cell is the vendor’s short state and its line the vendor’s sentence', endpointRow('mercury-ep-paused').weights === 'paused' && endpointRow('mercury-ep-paused').line.startsWith('HF endpoint · paused · no compute bills') && endpointRow('mercury-ep-live').weights.startsWith('running ') && endpointRow('mercury-ep-live').line.startsWith('HF endpoint · $2.40/hr until Pause or Terminate'))
   for (const [columns, rows] of [[120, 40], [80, 24]] as const) {

@@ -2,10 +2,14 @@
 
 <!-- answers: Search Hugging Face or pick a shipped recipe in `/llmhost`, bank weights and mirror Runpod volumes, rent a GPU (Runpod, Vast.ai, Lambda, Hugging Face, Hyperstack, Verda, DigitalOcean or Modal), run `mercury host`, or connect a running server. -->
 
-Run `/llmhost` in the foreground chat. **Which model?** lists 35 models across
-102 recipes alongside Hugging Face search. Rows show the model, where it can run
-and its hourly price. Choosing a row opens the model; nothing is rented before
-you confirm the price.
+Run `/llmhost` in the foreground chat. It opens on one list, built like
+`/model`'s: a group for each place a model can run, with that place's state in
+its heading, and under it the models that run there. The shipped catalogue
+holds 35 models (Hugging Face repositories) in 102 recipes; a row names a model
+by its title, so the repositories of one model share a row. Each row shows the
+model, the GPUs and memory it needs, how its weights would arrive, its context
+and its hourly price; a narrow terminal drops the context first. Choosing a row
+opens the model; nothing is rented before you confirm the price.
 
 In `/model`, a `Run a model` entry tagged `run it → /llmhost` opens the same
 screen. A fitting Mac also shows `run it on this Mac →`.
@@ -17,16 +21,33 @@ or CUDA), open `/tensorfold` or unfold `TENSORFOLD HOST` in `/model`: `rent a GP
 session, while `s` stops the pod and `t` terminates it; see
 [TENSORFOLD.md](TENSORFOLD.md).
 
-Alongside the models, **Which model?** includes **Machines I’m paying for**, **My
-computers**, `Bank · your weights`, **Refresh stock and prices**, and the
-`More options →` menu (`Rent a GPU (Runpod, Vast.ai, Lambda, Hugging Face, Hyperstack, Verda, DigitalOcean, Modal)`, `A box I can reach by SSH`,
-`A server that’s already running`, `One of my computers`,
-`Bank · your weights`, and `Private recipes · none · choose a file →`). Each connection path reads the server's model list and context
-windows, runs a reply check, and registers the provider in `/model` and
-`/logins`.
+The groups, from the top:
 
-**Private recipes** opens **Which private recipes file?** from `More options →`
-or a private model's screen. The row shows
+- `RUNNING`, when something runs, a stock watch is set or a vendor's machine
+  list could not be read: each machine with its state and hourly price, each
+  watch, and **Machines I’m paying for →**. The heading adds what they bill
+  now and so far.
+- `MODELS`, when no vendor key is attached or no vendor answered: every shipped
+  model with what it needs and its context.
+- A group for each GPU vendor, ending with `HUGGING FACE ENDPOINTS`: its models
+  in stock, cheapest first, then those it lists out of stock, dimmed. The
+  heading says whether its key is connected and how many models are in stock.
+- `MY COMPUTERS`, `BANK` and `PRIVATE RECIPES`: what fits your computers, your
+  banked weights, and your own recipes file.
+- `MORE`: `Vendor keys →` and the `More options →` menu (`Rent a GPU (Runpod, Vast.ai, Lambda, Hugging Face, Hyperstack, Verda, DigitalOcean, Modal)`, `A box I can reach by SSH`,
+  `A server that’s already running`, `One of my computers`,
+  `Bank · your weights`, and `Private recipes · none · choose a file →`). Each connection path reads the server's model list and context
+  windows, runs a reply check, and registers the provider in `/model` and
+  `/logins`.
+
+Enter on a heading does what its heading says: attach or replace a key, sign
+in, install a vendor's tool, show why a read failed, read a computer, open the
+Bank or choose a recipes file. `ctrl+u` reads stock and prices again, and `→`
+and `←` fold a group as in `/model`.
+
+**Private recipes** opens **Which private recipes file?** from the
+`PRIVATE RECIPES` heading, from `More options →` or from a private model's
+screen. The row shows
 `Private recipes · <path> · <N> rows · joins the shipped list, its ids first`.
 The private rows join the shipped catalogue (a private row with a shipped id
 replaces that row), so the shipped recipes stay offered beside your own.
@@ -34,21 +55,22 @@ Enter an absolute path; candidates include the saved choice, `MERCURY_HOST_RECIP
 and `host/private-recipes.json` under the config home, in that precedence order.
 Mercury checks JSON and recipe fields, names missing files, zero valid rows or
 an invalid row and field, and previews the models before **Use this file**.
-The choice is saved in `host/recipes-file.json` and survives restarts; **Which
-model?** refreshes immediately with `private` tags. Only use recipes you trust;
+The choice is saved in `host/recipes-file.json` and survives restarts; the
+list refreshes immediately with `private` tags. Only use recipes you trust;
 they can contain install commands.
 
 ### Search Hugging Face
 
-Type a model name to filter the `MODELS` list. After 3 characters and a 450 ms
-pause, Mercury searches Hugging Face for up to 20 text-generation models,
-sorted by downloads. The search placeholder is
-`model name — e.g. deepseek, qwen, glm`.
+Type a model name to filter every group of the list, `MODELS` and the vendors'
+models among them. After 3 characters and a 450 ms pause, Mercury searches
+Hugging Face for up to 20 text-generation models, sorted by downloads. Until
+you type, the search line reads
+`type to search a model or a Hugging Face repository`.
 
-Results appear under `HUGGING FACE · <N> results`, with the repository,
-parameter count, format, downloads and licence when supplied. `gated` or
-`private` identifies restricted repositories. `Esc` clears a search; a second
-`Esc` closes the popup. Results stay cached while the popup is open.
+Results appear in a `HUGGING FACE` group at the end of the list, with the
+repository, parameter count, format, downloads and licence when supplied.
+`gated` or `private` identifies restricted repositories. `Esc` clears a search;
+a second `Esc` closes the popup. Results stay cached while the popup is open.
 
 Selecting a result reads its files and configuration to choose an engine and
 GPU shape. GGUF uses `llama.cpp`; safetensors uses `vLLM`. The model screen
@@ -71,8 +93,7 @@ and is saved with a rental or stock watch; it does not change the shipped list.
   its reason (`— not a chat model (<reason>)`) and cannot be rented.
 - **Offline or unreachable:** if Hugging Face does not answer within 5 seconds
   or returns an error, the popup shows
-  `Hugging Face is unreachable` under `HUGGING FACE` and keeps the model list
-  active.
+  `Hugging Face is unreachable` above the list and keeps the list active.
 
 ### The model screen
 
@@ -93,8 +114,8 @@ Below those values are the actions:
 
 ## The Bank screen (`Bank · your weights`) and kept weights volumes
 
-Open `/llmhost` and select `Bank · your weights` (on **Which model?**, under
-`More options →`, or from a model screen's `Bank · …` row). Opening the Bank
+Open `/llmhost` and select the `BANK` heading (or `Bank · your weights` under
+`More options →`, or a model screen's `Bank · …` row). Opening the Bank
 screen does not require a GPU provider API key until you mirror or delete a
 provider's volume.
 
@@ -245,7 +266,7 @@ disk never attaches to a Vast.ai instance.
    Hyperstack registers the SSH public key in the selected environment; Verda
    and DigitalOcean register it on the account.
    Hyperstack bills per minute, including a public IP charge; `/workspace` uses local storage that is deleted on termination. Verda prepays ten-minute compute increments with unused time refunded, charges separately for its root disk, and does not publish an egress price here; termination permanently deletes that root disk and verifies its absence. DigitalOcean bills per second with a five-minute minimum and includes local disk; Mercury lists its on-demand H100/H200 sizes; B200 and the spot/contract-only B300 are left out. Powering off these instances does not end compute billing.
-   Modal rents no machine: it runs the recipe as a Modal Server that starts on a request and sleeps when idle. Choosing Modal first offers to install Modal’s own command-line tool (`modal` 1.7.0 and the 28 packages it needs, each pinned, about 60 MB) into Mercury’s folder, made with a Python 3.11 to 3.15 found on this computer; with none, it says what to install and installs nothing. Then paste the workspace token from https://modal.com/settings/tokens: its ID (`ak-…`) and secret (`as-…`) together, or one after the other. The token reaches the tool in its environment only, and no file of Modal’s on this computer is read. A rental deploys the recipe’s own image and engine on one container, reached only with a proxy token of its own. The first request starts it, it sleeps after 15 minutes idle at $0, and the next request wakes it. A turn sent while it sleeps waits on `loading <model> (<size>) · waking on Modal · billed from now` and is sent once the model answers; Esc ends the wait and sends nothing. While it sleeps, nothing but your turns and Wake in `/llmhost` reaches its address, so its row in `/model` comes from the recipe. Prices are the GPU list prices of 4 December 2026, billed by the second, plus CPU and memory as used; the cost so far is Modal’s own billing report, which runs to the last full hour. The weights stay on a Modal Volume named for the model, kept across wakes and free under 1 TiB a month, until you delete it. Terminate stops the Server and deletes its proxy token, then reads both back. Modal is not offered for B300 (it needs CUDA 13.1), B200 or RTX PRO 6000 (no Modal page states their memory), several machines, or TensorFold recipes.
+   Modal rents no machine: it runs the recipe as a Modal Server that starts on a request and sleeps when idle. Choosing Modal first asks to install Modal’s own command-line tool (`modal` 1.7.0 and the 28 packages it needs, each pinned, about 60 MB) into Mercury’s folder, made with a Python 3.11 to 3.15 found on this computer; with none, it says what to install and installs nothing. Then paste the workspace token from https://modal.com/settings/tokens: its ID (`ak-…`) and secret (`as-…`) together, or one after the other. The token reaches the tool in its environment only, and no file of Modal’s on this computer is read. A rental deploys the recipe’s own image and engine on one container, reached only with a proxy token of its own. The first request starts it, it sleeps after 15 minutes idle at $0, and the next request wakes it. A turn sent while it sleeps waits on `loading <model> (<size>) · waking on Modal · billed from now` and is sent once the model answers; Esc ends the wait and sends nothing. While it sleeps, nothing but your turns and Wake in `/llmhost` reaches its address, so its row in `/model` comes from the recipe. Prices are the GPU list prices of 4 December 2026, billed by the second, plus CPU and memory as used; the cost so far is Modal’s own billing report, which runs to the last full hour. The weights stay on a Modal Volume named for the model, kept across wakes and free under 1 TiB a month, until you delete it. Terminate stops the Server and deletes its proxy token, then reads both back. Modal is not offered for B300 (it needs CUDA 13.1), B200 or RTX PRO 6000 (no Modal page states their memory), several machines, or TensorFold recipes.
 2. **Choose a model and GPU shape.** Mercury reads live stock and hourly prices
    for the full shape (every GPU and node in the recipe) across the 35 shipped
    models (102 recipes in `assets/host/recipes.json` version 2, including
@@ -399,7 +420,8 @@ entry, and posts
 its monthly charge instead). The sweep looks every 5 minutes; nothing
 terminates earlier than two hours. An unanswered pause after setup names its
 cause: `the engine died and the pause went unanswered for 2 hours` or
-`the link dropped and the pause went unanswered for 2 hours`.
+`the link dropped and the pause went unanswered for 2 hours`. The sweep never ends a
+Modal server: asleep it bills nothing, so ending it is yours, with Terminate.
 
 If the vendor's instance list cannot be read to confirm deletion, Mercury never
 claims the pod is gone; it posts
@@ -407,10 +429,13 @@ claims the pod is gone; it posts
 
 ### Manage or stop paying for a rental
 
-Reopen `/llmhost` and select **Machines I’m paying for** to check live rentals,
-clusters, Runpod and Vast.ai volumes, and active stock watches. The model menu
-counts only live machines returned by the vendors; failed local records,
-volumes and watches are left out of that count. Each vendor says how many machines it returned, `none`,
+Reopen `/llmhost`: `RUNNING` lists each machine the vendors return, with its
+state and hourly price, and names a vendor whose machine list could not be
+read. Select **Machines I’m paying for** at the end of `RUNNING`, or under
+`More options →`, to check live rentals, clusters, Runpod and Vast.ai volumes,
+and active stock watches. Both count only live machines returned by the
+vendors; failed local records, volumes and watches are left out of that count.
+Each vendor says how many machines it returned, `none`,
 `no instances`, `no endpoints` or `unread`; an unread vendor adds `+?` to the
 count instead of claiming a complete zero. Rows use the vendor's own name:
 `Runpod pod`, `HF endpoint`, `Modal server`, or `<Vendor> instance` (Vast.ai, Lambda, Hyperstack, Verda, DigitalOcean).
@@ -470,9 +495,10 @@ Active media setup and generation count as activity for the two-hour idle
 rule. See [Images and video](MEDIA.md#run-on-a-rented-gpu) for the controls,
 local output settings and licence terms.
 
-## Run a model on your own computer: `My computers` and `mercury host`
+## Run a model on your own computer: `MY COMPUTERS` and `mercury host`
 
-Open `/llmhost` and choose **My computers** (or `More options →` → **One of my
+Open `/llmhost` and choose a row under `MY COMPUTERS`, or its heading to read
+this computer or add one over SSH (or `MORE` → `More options →` → **One of my
 computers**), or run `mercury host` from the command line:
 
 ```sh
@@ -507,7 +533,7 @@ service definition and leaves downloaded weights on disk.
 
 ## A box I can reach by SSH
 
-In `/llmhost` → `More options →` → **A box I can reach by SSH**, enter a host
+In `/llmhost` → `MORE` → `More options →` → **A box I can reach by SSH**, enter a host
 and user or an alias from your SSH config. Mercury runs `nvidia-smi` over SSH
 and lists the recipes that fit those GPUs. Nothing is installed or started
 until you confirm. You can use a local weight folder on that machine (checked
@@ -517,7 +543,7 @@ Mercury opens a local SSH tunnel.
 
 ## A server that’s already running
 
-In `/llmhost` → `More options →` → **A server that’s already running**, connect
+In `/llmhost` → `MORE` → `More options →` → **A server that’s already running**, connect
 a local server, a direct HTTPS URL, or the local port of an SSH tunnel you
 already opened.
 
@@ -613,14 +639,14 @@ loopback, open an SSH tunnel from your terminal:
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:30000:127.0.0.1:30000 user@pod.example
 ```
 
-Leave that connection running, open `/llmhost` → `More options →` → **A server
-that’s already running**, and enter `http://127.0.0.1:30000/v1`.
+Leave that connection running, open `/llmhost` → `MORE` → `More options →` →
+**A server that’s already running**, and enter `http://127.0.0.1:30000/v1`.
 
 ## Check, change or remove a server
 
 In `/model`, an unreachable keyless endpoint shows `Retry this server →`, and
 an unreachable custom endpoint shows `Retry this server →` and
-`Remove this endpoint →`. You can also open `/llmhost` → `More options →` →
+`Remove this endpoint →`. You can also open `/llmhost` → `MORE` → `More options →` →
 **A server that’s already running** and pick a registered server to:
 
 - **Check a reply again:** refresh its model list and run a reply check with

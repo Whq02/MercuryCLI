@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { llmhostFixture } from './lib/llmhostFixture.ts'
 import { KEY, mountOffscreen, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
+import { hostListAction, hostListShown } from '../host/hostList.ts'
 
 const f = await llmhostFixture()
 let mounted: Mounted | undefined
@@ -36,7 +37,7 @@ try {
     throw new Error('choice absent: ' + text)
   }
   const until = async (text: string) => {
-    if (text.startsWith('Where should the model run')) { await untilPlain('Which model?'); await choose('More options →') }
+    if (text.startsWith('Where should the model run')) { assert.ok(await hostListShown(m), 'the grouped list opens\n' + m.screen()); assert.ok(await hostListAction(m, 'MORE', 'More options →'), 'MORE offers More options →\n' + m.screen()) }
     await untilPlain(text)
   }
   const capture = (name: string) => {

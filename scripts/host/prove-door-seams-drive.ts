@@ -9,6 +9,7 @@ import { lambdaFixture } from './lambdaFixture.mjs'
 import { boxFixture } from './boxFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
 import type { LlmHostQuestion, LlmHostRoad } from '../../src/models/llm-host/index.ts'
+import { cursorLine, hostListAction, hostListPick, hostListSettled } from './hostList.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
 const option = (name: string) => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1] }
@@ -71,7 +72,8 @@ try {
     popup.openSettingsPopup(llmHostPopupRequest(observed)); await mount(columns, rows)
   }
   const until = async (predicate: () => boolean, name: string) => assert.ok(await waitFor(predicate, 15000), name + '\n' + doorSeamsHint + '\n' + mounted!.screen())
-  const step = (name: string) => until(() => plan?.step === name && mounted!.screen().includes(plan.title), name)
+  const step = (name: string) => until(() => plan?.step === name && (name === 'door-models' ? hostListSettled(plan.list) && cursorLine(mounted!) !== '' : mounted!.screen().includes(plan.title)), name)
+  const list = () => plan?.step === 'door-models' ? plan.list : undefined
   const selected = () => mounted!.lines().find(line => line.includes('› ')) ?? ''
   const choose = async (text: string) => {
     for (let n = 0; n < 70; n++) {
@@ -95,10 +97,9 @@ try {
     const models = ['DeepSeek-V4-Pro-0813', ...new Set(currentHostRecipes().map(row => row.label.split(' · ')[0]!).filter(name => name !== 'DeepSeek-V4-Pro-0813'))]
     for (const [columns, rows] of [[80, 18], [80, 24], [120, 30]]) for (const model of models) {
       await open(modelDoorRoad(road, model), columns, rows); await step('door-model'); await capture(model + '-details')
-      mounted!.push(KEY.down)
-      check(columns + ' ' + model + ' offers Bank before connecting a vendor', await waitFor(() => selected().includes('Bank ·'), 3000))
-      mounted!.push(KEY.down)
-      check(columns + ' ' + model + ' has a visible selected vendor', await waitFor(() => selected().includes('Connect Runpod'), 3000))
+      const reach = async (text: string): Promise<boolean> => { for (let n = 0; n < 12 && !selected().includes(text); n++) { const before = selected(); mounted!.push(KEY.down); if (!await waitFor(() => selected() !== before, 3000)) break } return selected().includes(text) }
+      check(columns + ' ' + model + ' offers Bank before connecting a vendor', await reach('Bank ·') && plan!.rows!.findIndex(row => row.value === 'bank') < plan!.rows!.findIndex(row => row.value === 'connect'))
+      check(columns + ' ' + model + ' has a visible selected vendor', await reach('Connect Runpod'))
       await capture(model + '-selected')
       let details = mounted!.screen()
       for (;;) {
@@ -155,13 +156,13 @@ try {
     denyVastPods = true
     await open(road, 80); await step('door-models'); await capture('partial-list')
     check('a failed vendor list cannot delete either vendor record', readHostRecord('missing-runpod') && readHostRecord('missing-vast'))
-    check('partial lists offer details rather than an incomplete money total', plan!.rows!.find(row => row.value === 'pods')!.label === 'Machines I’m paying for →')
-    await choose('Machines I’m paying for'); await step('paid-pods'); await capture('partial-paid')
+    check('partial lists name the unread vendor before any money figure', list()!.groups.find(group => group.id === 'host:running')?.status.includes('Vast.ai unread') === true && /^\d+ models? · Vast\.ai unread/.test(list()!.groups.find(group => group.id === 'host:running')!.status))
+    assert.ok(await hostListPick(mounted!, list, 'pods'), 'RUNNING offers Machines I’m paying for\n' + mounted!.screen()); await step('paid-pods'); await capture('partial-paid')
     check('the account detail names the unread vendor', plan!.found.includes('Vast.ai: unread'))
     await close()
     denyVastPods = false
     await open(road); await step('door-models')
-    check('complete lists remove genuinely ended records and their model entries', !readHostRecord('missing-runpod') && !readHostRecord('missing-vast') && !configuredCompatEndpoints().some(row => row.name.startsWith('missing-')))
+    check('complete lists remove genuinely ended records and their model entries', await waitFor(() => !readHostRecord('missing-runpod') && !readHostRecord('missing-vast') && !configuredCompatEndpoints().some(row => row.name.startsWith('missing-')), 5000))
     await close()
   }
   if (!only || only === 'catalogue') {
@@ -170,7 +171,7 @@ try {
         await open(modelDoorRoad(road, 'Qwen3.8-27B'), columns); await step('door-model'); await choose('Connect Vast.ai'); await step('vast-key'); mounted!.push(vast.key); mounted!.push(KEY.enter); await step('door-model'); await close()
       }
       saveVendorKey('runpod', rp.key)
-      await open(road, columns); await step('door-models'); await choose('More options'); await step('where'); await choose('Bank · your weights')
+      await open(road, columns); await step('door-models'); assert.ok(await hostListAction(mounted!, 'MORE', 'More options →'), 'MORE offers More options →\n' + mounted!.screen()); await step('where'); await choose('Bank · your weights')
       await until(() => plan?.step === 'door-bank-folder' || plan?.step === 'door-bank', 'bank folder or table')
       if (plan!.step === 'door-bank-folder') { await step('door-bank-folder'); mounted!.push(KEY.enter) }
       await step('door-bank'); await capture('bank-after-vendor')

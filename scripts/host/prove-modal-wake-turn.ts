@@ -105,6 +105,14 @@ try {
   const endpoint = configuredCompatEndpoints().find((row: { name: string }) => row.name === name)
   const late = (await hostWaking(endpoint, bearer, new AbortController().signal))?.lateWords ?? ''
   check('if it does not wake in time the turn says it was not sent, that it may still be starting and billing, and where to look', late === 'Qwen/Qwen3.8-27B-FP8 on Modal did not answer within 91 min of waking, so the turn was not sent. It may still be starting, and it bills while it does · /llmhost shows its state and Logs, and Terminate ends it.', late)
+  const { sweepHostIdle } = await import(f.root + '/src/models/hosting/idle.ts')
+  const { hostRecords } = await import(f.root + '/src/models/hosting/store.ts')
+  const sentBeforeSweep = modal.state.serverRequests.length
+  const released: string[] = []
+  const verdicts = await sweepHostIdle({ now: Date.now() + 3 * 3600_000, records: hostRecords().filter((row: { id: string }) => row.id === id), lastTurnAt: () => Date.now() - 3600_000, release: async (row: { id: string }) => { released.push(row.id) } })
+  check('three idle hours on, the sweep leaves the sleeping Modal server alone: still listed, nothing sent, Terminate stays the user’s', verdicts.length === 0 && released.length === 0 && hostRecords().some((row: { id: string }) => row.id === id) && modal.state.serverRequests.length === sentBeforeSweep, released.join(', ') + ' was ended; the sweep decides in readIdleSince, src/models/hosting/idle.ts')
+  const { getContextWindowForModel } = await import(f.root + '/src/models/facts/capabilities.ts')
+  check('with the model asleep, its /model row carries the window saved when it was ready', getContextWindowForModel(turnModel) === 262144 && modal.state.serverRequests.length === sentBeforeSweep, String(getContextWindowForModel(turnModel)))
   check('nothing left loopback', escaped.length === 0, escaped.join(', '))
 } finally {
   globalThis.fetch = originalFetch

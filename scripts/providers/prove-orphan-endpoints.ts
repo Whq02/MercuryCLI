@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { KEY, mountOffscreen, pinSourceRef, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
 import { llmhostFixture } from './lib/llmhostFixture.ts'
 import { runpodFixture } from '../host/runpodFixture.mjs'
+import { hostListShown } from '../host/hostList.ts'
 import { gridToPng } from '../ui/gridToPng.ts'
 import type { HostRecord } from '../../src/models/hosting/store.ts'
 import type { LlmHostEvent, LlmHostRoad } from '../../src/models/llm-host/index.ts'
@@ -135,15 +136,17 @@ try {
   openSettingsPopup(llmHostPopupRequest(observed))
   const host = await mount(React.createElement(Box, { width: 120, height: 40 }, React.createElement(SettingsPopupSlot)), 120)
   try {
-    assert.ok(await waitFor(() => host.screen().includes('Which model?'), 10000), host.screen())
+    const painted = (): string => host.lines().map(line => line.replace(/^\s*│ ?/, '').replace(/\s*│\s*$/, '').trim()).join(' ').replace(/\s+/g, ' ')
+    assert.ok(await hostListShown(host), host.screen())
+    await waitFor(() => painted().includes('pod-record-gone is no longer in the account'), 10000)
     check('one model-first door open removes the ended pod record and endpoint', !readHostRecord(ended.id) && !registered('pod-gone'))
     check('the same sweep removes a pod-linked endpoint whose record is already gone', !registered('pod-record-gone'))
     check('the sweep removes both stored endpoint keys', !readStoredCompatApiKey('pod-gone') && !readStoredCompatApiKey('pod-record-gone'))
     for (const name of ['pod-gone', 'pod-record-gone']) {
       const line = name + ' is no longer in the account — its model entry was removed'
-      check(name + ': sweep emits one log line and paints it on the door', events.filter(event => event.words === line).length === 1 && host.screen().includes(line))
+      check(name + ': sweep emits one log line and paints it on the door', events.filter(event => event.words === line).length === 1 && painted().includes(line))
     }
-    check('the sweep uses one account pod list and never enters Other roads', rp.requests.filter((r: any) => r.method === 'GET' && r.path === '/v2/pods').length === beforeReads + 1 && visited.join(',') === 'door-models')
+    check('the sweep uses one account pod list and never enters Other roads', rp.requests.filter((r: any) => r.method === 'GET' && r.path === '/v2/pods').length === beforeReads + 1 && [...new Set(visited)].join(',') === 'door-models')
     check('watches, creates, queued and starting jobs, and an actually running job survive with their endpoints', protectedRecords.every(row => Boolean(readHostRecord(row.id)) && registered(row.provider!)) && hostJobRunning(protectedRecords.at(-1)!))
     check('a live account pod is preserved even if its host record is absent', registered('pod-live'))
     check('a hand registration sharing the closed loopback port survives the pod sweep', registered('manual') && readStoredCompatApiKey('manual') === f.key)

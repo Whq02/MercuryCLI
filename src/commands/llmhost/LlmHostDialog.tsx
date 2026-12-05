@@ -65,6 +65,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
   const selectedRef = useRef<string | null>(null)
   const searchingRef = useRef(false)
   const shownRef = useRef<string | null>(null)
+  const movedRef = useRef(false)
   const [logOffset, setLogOffset] = useState(0)
   const [host, setHost] = useState<LlmHostEvent['host']>()
   const [now, setNow] = useState(Date.now())
@@ -86,7 +87,9 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
       setLogOffset(0)
       const nextQuery = !plan.search ? '' : searchingRef.current ? queryRef.current : plan.search.query
       const visible = visibleRowsOf(plan, nextQuery)
-      const kept = plan.search && searchingRef.current || shownRef.current === plan.step + '\n' + plan.title ? visible.findIndex(row => row.value === selectedRef.current) : -1
+      const again = shownRef.current === plan.step + '\n' + plan.title
+      if (!again) movedRef.current = false
+      const kept = plan.search && searchingRef.current || again && movedRef.current ? visible.findIndex(row => row.value === selectedRef.current) : -1
       const initialRow = plan.initial !== undefined ? visible.findIndex(row => row.value === plan.initial) : -1
       setQuery(nextQuery)
       setCursor(kept >= 0 ? kept : initialRow >= 0 ? initialRow : plan.search && nextQuery && visible.length ? 0 : null)
@@ -99,7 +102,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
         setHost(event.host)
         setQuestion(current => {
           if (current?.step !== 'pod-controls') return current
-          const rows = [...(event.host?.canTune ? [{ value: 'tune', label: 'Tune · quality, conversations × context, thinking' }] : []), ...(event.host?.canResume ? [{ value: 'resume', label: event.host.managed ? 'Resume endpoint' : 'Resume setup' }] : []), ...(current.rows ?? []).filter(row => row.value !== 'resume' && row.value !== 'tune')]
+          const rows = [...(event.host?.canTune ? [{ value: 'tune', label: 'Tune · quality, conversations × context, thinking' }] : []), ...(event.host?.canResume ? [{ value: 'resume', label: event.host.resumeLabel ?? (event.host.managed ? 'Resume endpoint' : 'Resume setup') }] : []), ...(current.rows ?? []).filter(row => row.value !== 'resume' && row.value !== 'tune')]
           setCursor(selected => {
             if (selected === null) return null
             const value = current.rows?.[selected]?.value
@@ -218,7 +221,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
     if ((key.pageUp || key.pageDown) && choicesPage) {
       event.stopImmediatePropagation()
       const target = popupListMotion(input, key, cursor ?? 0, rows.length, Math.max(1, window.end - window.start))
-      if (target !== null) setCursor(target)
+      if (target !== null) { movedRef.current = true; setCursor(target) }
       return
     }
     if (key.pageUp || key.pageDown) {
@@ -234,6 +237,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
     if (key.upArrow || key.downArrow || key.wheelUp || key.wheelDown) {
       event.stopImmediatePropagation()
       const down = key.downArrow || key.wheelDown
+      movedRef.current = true
       setCursor(current => current === null ? down ? 0 : rows.length - 1 : Math.max(0, Math.min(rows.length - 1, current + (down ? 1 : -1))))
     } else if (key.return) {
       event.stopImmediatePropagation()
@@ -241,6 +245,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
     }
   })
   if (question?.step === 'huggingface-login') return <HuggingfaceConnect onResult={outcome => { setHistory(rows => [...rows, { title: 'Hugging Face sign-in', words: outcome.receipt }]); answer(outcome.ok ? 'connected' : 'cancel') }} />
+  const listNote = [question?.found.replaceAll('\n', ' · '), question?.search?.note].filter(Boolean).join(' · ')
   if (question?.list && listRows) return <Box flexDirection="column" width={width} flexShrink={0} height={rowBudget} overflow="hidden">
     <MercuryModelPicker key={question.step} models={listRows.models} headings={listRows.headings} initialFilter={query} onClose={stop} onSelect={next => { if (next === 'refresh') keepAnswer(next); else answer(next) }} frame={{
       width,
@@ -249,7 +254,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
       groups: listRows.groups,
       folded: listRows.folded,
       ...(question.list.landing ? { landing: question.list.landing } : {}),
-      ...(question.search?.note ? { note: question.search.note } : {}),
+      ...(listNote ? { note: listNote } : {}),
       words: { search: question.search?.placeholder ?? words.listSearch, searching: words.listSearching, open: words.listOpen, exit },
       chords: { [HOST_REFRESH_CHORD]: { value: 'refresh', words: words.listRefresh } },
       onLegend: setListLegend,
