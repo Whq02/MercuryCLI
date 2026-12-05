@@ -802,6 +802,64 @@ try {
       }
     })
   }
+
+  const uncheckedOnly = (): Record<string, unknown> => {
+    rmSync(join(proofHome, '.local'), { recursive: true, force: true })
+    engineScript(join(proofHome, '.local/share/mercury-host/runtime/llama.cpp/build/bin/llama-server'), '1')
+    const below = engineScript(join(tools, 'below-floor/llama-server'), '11146')
+    return { serverCommand: undefined, serverArgs: undefined, which: async () => below }
+  }
+  for (const [columns, rows, host] of [[80, 24, undefined], [120, 40, appHost]] as const) {
+    const size = `${columns}×${rows}${host !== undefined ? ' as the app lays it out beside the workbench' : ''}`
+    await point(`31 · ${size}: a line that asks is marked ?, never ✗: the engine question of a plain model whose two engines Mercury cannot check, and Qwen 4's window question, each read "❯ ?", no line on screen is marked ✗, and the road sets no failed state on the line it asks about`, 'the mark of an asked line in checklistRows (src/commands/localsetup/SetupChecklist.tsx); the engine loop of runGgufChecklist (src/models/local-setup/ggufRoad.ts) sets no failed state before it asks', async () => {
+      const engines = { ...uncheckedOnly(), asset: fetchable }
+      try {
+        const run = await drive({ kind: 'bank', recipe: plain }, ask => (ask.line === 'engine' ? 'stop' : keep(ask)), seam(await free(), engines))
+        expect(run.asks.some(ask => ask.line === 'engine') && !run.events.some(event => event.type === 'line' && event.line === 'engine' && event.state === 'failed'), `the engine line was set failed around its question: ${run.events.filter(event => event.line === 'engine').map(event => `${event.state}: ${event.words}`).join(' | ')}`)
+        const m = await screenAt(columns, rows, engines, host)
+        try {
+          expect(await walkTo(m, 'Small · Q6_K'), `the cursor never reached the plain model's row: ${cursorLine(m).trim()}`)
+          m.push(KEY.enter)
+          expect(await waitFor(() => m.screen().includes('use a llama-server I name'), 20000), `the engine question never came: ${unboxed(m).filter(Boolean).slice(0, 12).join(' | ')}`)
+          expect(unboxed(m).some(text => text.startsWith('❯ ? the engine')) && !m.screen().includes('✗'), `at the engine question the screen reads: ${unboxed(m).filter(Boolean).join(' / ')}`)
+        } finally { await closeScreen(m) }
+      } finally { rmSync(join(proofHome, '.local'), { recursive: true, force: true }) }
+      const window = await screenAt(columns, rows, {}, host)
+      try {
+        expect(await walkTo(window, 'Qwen4-35B-A3B · UD'), `the cursor never reached the Qwen 4 row: ${cursorLine(window).trim()}`)
+        window.push(KEY.enter)
+        expect(await waitFor(() => window.screen().includes('↵ keeps it'), 20000), `the checklist never asked the window: ${unboxed(window).filter(Boolean).slice(0, 12).join(' | ')}`)
+        expect(unboxed(window).some(text => text.startsWith('❯ ? the window')) && !window.screen().includes('✗'), `at the window question the screen reads: ${unboxed(window).filter(Boolean).join(' / ')}`)
+      } finally { await closeScreen(window) }
+    })
+  }
+
+  await point('32 · while no engine is known for the file, the fetch is offered first: a plain model whose two engines Mercury cannot check gets the fetch as its first choice, ↵ takes it, and a second start of the same model asks nothing at the engine line', 'the fetch choice of the engine loop in runGgufChecklist (src/models/local-setup/ggufRoad.ts): offered whenever a release exists here and the pinned build loads the file', async () => {
+    rmSync(capture, { force: true })
+    const stage = join(proofHome, 'release/llama-b12977')
+    engineScript(join(stage, 'llama-server'), '12977')
+    const archive = join(proofHome, 'release/llama-b12977-bin-macos-arm64.tar.gz')
+    const packed = spawnSync('tar', ['-czf', archive, '-C', join(proofHome, 'release'), 'llama-b12977'])
+    expect(packed.status === 0, `tar could not pack the stand-in release: ${packed.stderr}`)
+    const bytes = readFileSync(archive)
+    const release = createServer((_req, res) => { res.writeHead(200); res.end(bytes) })
+    await new Promise<void>(resolve => release.listen(0, '127.0.0.1', resolve))
+    const asset = { name: 'llama-b12977-bin-macos-arm64.tar.gz', url: 'http://127.0.0.1:' + (release.address() as { port: number }).port + '/llama-b12977-bin-macos-arm64.tar.gz', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+    try {
+      const engines = { ...uncheckedOnly(), asset }
+      const first = await drive({ kind: 'bank', recipe: plain }, ask => (ask.line === 'engine' ? { value: ask.choices[0]!.value } : keep(ask)), seam(await free(), engines))
+      const asked = first.asks.find(ask => ask.line === 'engine')
+      expect(asked?.choices[0]?.value === 'fetch' && asked.choices.slice(1).some(choice => choice.words.includes('though Mercury cannot check it')), `the engine question offers ${asked?.choices.map(choice => choice.words).join(' | ') ?? 'nothing'}`)
+      expect(first.done?.reason === 'finished' && first.lines.engine?.words?.includes('b12977') === true, `after ↵ on the fetch the checklist ended ${first.done?.reason}: ${first.done?.words} · the engine line reads "${first.lines.engine?.words}"`)
+      await stopServers()
+      const second = await drive({ kind: 'bank', recipe: plain }, keep, seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: (engines as { which: unknown }).which, asset }))
+      expect(!second.asks.some(ask => ask.line === 'engine') && second.done?.reason === 'finished', `the second start asked "${second.asks.map(ask => ask.words).join(' | ')}" and ended ${second.done?.reason}: ${second.done?.words}`)
+    } finally {
+      await stopServers()
+      rmSync(join(proofHome, '.local'), { recursive: true, force: true })
+      await new Promise<void>(resolve => release.close(() => resolve()))
+    }
+  })
 } finally {
   await stopServers()
   await new Promise<void>(resolve => hub.close(() => resolve()))
