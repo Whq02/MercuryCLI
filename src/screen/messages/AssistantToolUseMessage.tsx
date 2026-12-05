@@ -3,7 +3,7 @@ import { Box, Text } from '../themedRenderer.js'
 import { stringWidth } from '../renderer/stringWidth.js'
 import type { ProgressMessage } from '../../engine/message-shapes/message.js'
 import type { ToolUseBlockParam } from '../../engine/message-shapes/wire.js'
-import type { Tools } from '../../tools/kit/tool.js'
+import type { SettledToolUseHead, Tool, Tools } from '../../tools/kit/tool.js'
 import { filterToolProgressMessages, safeUserFacingName } from '../../tools/kit/tool.js'
 import { findToolForRender } from '../../tools/mcp/absentToolShim.js'
 import { BASH_TOOL_NAME } from '../../tools/kit/names/bash.js'
@@ -26,6 +26,7 @@ import {
 } from '../../engine/connector/shellRunning.js'
 import { KeyboardShortcutHint } from '../theme/KeyboardShortcutHint.js'
 import { useNowTick } from '../widgets/components.js'
+import { toolCardCountColor } from '../widgets/toolCardMeta.js'
 import { MessageResponse } from '../../tools/kit/MessageResponse.js'
 import { HookProgressMessage } from './HookProgressMessage.js'
 import { ToolRowLead, toolRowStateOf } from './ToolRowLead.js'
@@ -126,6 +127,22 @@ function editMetaCounts(
   }
   if (added === 0 && removed === 0) return null
   return { added, removed }
+}
+
+function settledHeadOf(tool: Tool, input: unknown, rawResult: unknown): SettledToolUseHead | null {
+  if (typeof tool.settledToolUseHead !== 'function') return null
+  let output: unknown = rawResult
+  if (tool.outputSchema) {
+    const parsed = tool.outputSchema.safeParse(rawResult)
+    if (!parsed.success) return null
+    output = parsed.data
+  }
+  try {
+    return tool.settledToolUseHead(input, output)
+  } catch (error) {
+    logError(error)
+    return null
+  }
 }
 
 function toolResultContentOf(
@@ -322,9 +339,11 @@ export function AssistantToolUseMessage({
       : null
   const editMetaText =
     editCounts !== null ? ` · +${editCounts.added}/-${editCounts.removed}` : null
+  const settledHead =
+    showCompactMeta && inputValid ? settledHeadOf(tool, parsedInput, rawResult) : null
   const showEditMeta =
     editMetaText !== null &&
-    HEAD_RESERVATION_CELLS + stringWidth(editMetaText) <= columns
+    (settledHead !== null || HEAD_RESERVATION_CELLS + stringWidth(editMetaText) <= columns)
 
   const resultSummary = showInvalidInput
     ? '· invalid input'
@@ -375,11 +394,18 @@ export function AssistantToolUseMessage({
         <Text wrap="truncate-middle">
           {nameBgColor !== undefined ? (
             <Text bold backgroundColor={nameBgColor} color="inverseText">
-              {displayName}
+              {settledHead?.verb ?? displayName}
             </Text>
           ) : (
-            <Text bold>{displayName}</Text>
+            <Text bold>{settledHead?.verb ?? displayName}</Text>
           )}
+          {settledHead?.count !== undefined ? (
+            <Text>
+              {' '}
+              <Text bold color={toolCardCountColor()}>{settledHead.count}</Text>
+            </Text>
+          ) : null}
+          {settledHead?.words ? <Text> {settledHead.words}</Text> : null}
           {hasTarget ? <Text color="subtle"> {toolUseMessage}</Text> : null}
           {isRunning && shouldAnimate ? (
             <RunningToolElapsed
@@ -394,6 +420,12 @@ export function AssistantToolUseMessage({
               <Text color="success">+{editCounts.added}</Text>
               <Text dimColor>/</Text>
               <Text color="error">-{editCounts.removed}</Text>
+            </Text>
+          ) : null}
+          {settledHead?.note ? (
+            <Text>
+              <Text dimColor> · </Text>
+              {settledHead.note}
             </Text>
           ) : null}
           {showInlineSummary && resultSummary !== null ? (
