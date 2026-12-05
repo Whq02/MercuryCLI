@@ -10,7 +10,6 @@
     "scripts/bash/prove-shell-engine-drive.ts": 1,
     "scripts/bash/prove-sub-agent-shell-board-drive.ts": 3,
     "scripts/builtin-tools/render-builtin-tools-cards.tsx": 1,
-    "scripts/changesets/prove-changeset-card.ts": 1,
     "scripts/cockpit-interaction/prove-adaptive-density.ts": 4,
     "scripts/cockpit-interaction/prove-critter-mark.ts": 2,
     "scripts/cockpit-interaction/prove-input-atlas.ts": 4,
