@@ -207,8 +207,9 @@ export async function readSetupOllama(setup: SetupMachine, seam: GgufSetupIo = {
 export async function readSetupTensorFold(seam: GgufSetupIo = {}): Promise<SetupGroupRead> {
   const io = resolveSetupIo(seam)
   const where = io.platform === 'darwin' ? 'MLX on this Mac' : "on this machine's NVIDIA GPU"
-  const engine = await findTensorFoldEngine().catch(passedOverAs(null))
-  const inventory = await readTensorFoldInventory(engine).catch(passedOverAs([]))
+  const tensorfold = { env: io.env, home: io.home, platform: io.platform, ramBytes: io.totalMemoryBytes, ...(seam.exists !== undefined ? { exists: seam.exists } : {}) }
+  const engine = await findTensorFoldEngine(tensorfold).catch(passedOverAs(null))
+  const inventory = await readTensorFoldInventory(engine, tensorfold).catch(passedOverAs([]))
   const rows = inventory.map((row): SetupRow => {
     const fits = row.fit.verdict === 'fits'
     const state = row.state === 'serving' ? 'serving' : fits ? `fits · ${ggufWindowWords(row.window)} ctx` : `does not fit · needs ${row.fit.neededGib} GiB of ${row.fit.availableGib}`

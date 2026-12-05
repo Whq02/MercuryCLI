@@ -122,6 +122,16 @@ try {
   check('esc on the list closes the popup', await waitFor(() => popup.settingsPopupRequest() === null, 4000))
   b.unmount()
 
+  if (process.platform === 'win32') console.log('\n── no TENSORFOLD group on win32, so its heading has nothing to say here')
+  else {
+    console.log(`\n── a world with no TensorFold: the TENSORFOLD heading says so, whatever this machine has installed (${COLS}x${ROWS})`)
+    const t = await mountOffscreen(wrap(React.createElement(SettingsPopupSlot, { overlay: true }), COLS, ROWS), COLS, ROWS)
+    popup.openSettingsPopup(command.localSetupPopupRequest(undefined, { seam: { exists: (path: string) => !/tensorfold/i.test(path) && existsSync(path) } } as never))
+    check('with no TensorFold in its world, the TENSORFOLD heading says it is not installed', await waitFor(() => bodies(t).some(line => line.includes('TENSORFOLD ·') && line.includes('not installed')), 15000), bodies(t).filter(line => line.includes('TENSORFOLD')).join(' | ') || shown(t))
+    popup.closeSettingsPopup()
+    t.unmount()
+  }
+
   for (const [cols, rows] of [[COLS, ROWS], [80, 21]] as const) {
     console.log(`\n── Home lands on the first group, ↓ walks the groups in order, ↵ on OLLAMA opens its own steps with their keys, esc comes back (${cols}x${rows}, the pty drive's walk)`)
     const o = await open(cols, rows)
