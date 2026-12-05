@@ -86,10 +86,10 @@ section(
   check('a background command without <result> marks its count unknown while keeping its expanded lines', block !== null && block.kind === 'task' && block.count === null && block.lines.length === 3, JSON.stringify(block))
 
   const folded = await paint(h(UserCrewmateNotificationMessage as never, { param: { type: 'text', text: bgNoResult }, expanded: false }))
-  check('its folded done row shows no line count (· done ›, never · 3 lines ›)', folded.includes('● [Background] sleep 20 && echo bg-done2 · done ›') && !/\b\d+ lines?\b/.test(folded), folded)
+  check('its folded done row shows no line count (· done ›, never · 3 lines ›)', folded.includes('[Background] sleep 20 && echo bg-done2 · done ›') && !folded.includes('●') && !/\b\d+ lines?\b/.test(folded), folded)
 
   const expanded = await paint(h(UserCrewmateNotificationMessage as never, { param: { type: 'text', text: bgNoResult }, expanded: true }))
-  check('its expanded done row keeps the details without inventing a count', expanded.includes('● [Background] sleep 20 && echo bg-done2 · done ⌄') && expanded.includes('/tmp/bjta8d78f.output') && !/\b\d+ lines?\b/.test(expanded), expanded)
+  check('its expanded done row keeps the details without inventing a count', expanded.includes('[Background] sleep 20 && echo bg-done2 · done ⌄') && expanded.includes('/tmp/bjta8d78f.output') && !/\b\d+ lines?\b/.test(expanded), expanded)
 
   const bgWithResult = `<task-notification>
 <task-id>bg2</task-id>
@@ -100,7 +100,7 @@ section(
 <result>bg-done2</result>
 </task-notification>`
   const withResult = await paint(h(UserCrewmateNotificationMessage as never, { param: { type: 'text', text: bgWithResult }, expanded: false }))
-  check('a background command whose notice already carries <result> shows the output line count', withResult.includes('● [Background] echo bg-done2 · done · 1 line ›'), withResult)
+  check('a background command whose notice already carries <result> shows the output line count', withResult.includes('[Background] echo bg-done2 · done · 1 line ›'), withResult)
 
   const crewmateNotice = `<task-notification>
 <task-id>a1</task-id>
@@ -108,7 +108,7 @@ section(
 <summary>Agent "the errand" completed</summary>
 </task-notification>`
   const crew = await paint(h(UserCrewmateNotificationMessage as never, { param: { type: 'text', text: crewmateNotice }, expanded: false }))
-  check('a crewmate notice keeps its count', crew.includes('● [Crewmate] the errand · completed · 1 line ›'), crew)
+  check('a crewmate notice keeps its count', crew.includes('[Crewmate] the errand · completed · 1 line ›'), crew)
 
   const plain = await paint(h(UserNoticeMessage as never, { blocks: [{ kind: 'notice', lines: ['first', 'second'] }], fold: true }))
   check('a plain notice keeps its count', plain.includes('● notice · 2 lines ›'), plain)

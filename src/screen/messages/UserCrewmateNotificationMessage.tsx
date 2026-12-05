@@ -48,10 +48,13 @@ export function UserCrewmateNotificationMessage({
   if (block === null) return null
   const partial = partialResultOf(param.text)
   const lines = partial === null ? block.lines : [`partial result kept (${partial.length} chars) — send it a message to resume`, ...block.lines]
-  const useCompletion = block.kind === 'task' && block.plate.startsWith('[Crewmate]') && completedAt !== undefined && Number.isFinite(Date.parse(completedAt))
+  const status = extractTag(param.text, 'status')
+  const tone = statusColor(status, accent)
+  const crewmate = block.kind === 'task' && block.plate.startsWith('[Crewmate]')
+  const useCompletion = crewmate && completedAt !== undefined && Number.isFinite(Date.parse(completedAt))
   const deliveryGap = useCompletion ? Date.parse(deliveredAt ?? '') - Date.parse(completedAt) : Number.NaN
   const deliveredClock = !meta?.queued && Number.isFinite(deliveryGap) && deliveryGap >= ROW_SECOND_CLOCK_GAP_MS ? formatClock(deliveredAt) : null
-  const body = <UserNoticeMessage addMargin={addMargin} blocks={[{ ...block, lines }]} arrivedAt={useCompletion ? null : arrivedAt} deliveredAt={deliveredClock} expanded={expanded} fold dotColor={statusColor(extractTag(param.text, 'status'), accent)} />
+  const body = <UserNoticeMessage addMargin={addMargin} blocks={[{ ...block, lines }]} arrivedAt={useCompletion ? null : arrivedAt} deliveredAt={deliveredClock} expanded={expanded} fold dotColor={tone} outcomeColor={crewmate || status === 'completed' || status === 'failed' ? tone : undefined} />
   return useCompletion ? (
     <MessageMetaProvider message={{ type: 'user', timestamp: completedAt, ...(meta?.queued ? { queued: true, heldFor: meta.heldFor } : {}) }}>
       {body}

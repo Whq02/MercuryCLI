@@ -85,7 +85,7 @@ export function InlineChangeView({
     0,
   );
   const countColor = toolCardCountColor();
-  const { glyph, tone } = cardToneOf(t, STATE_TONE_KEY[data.state]);
+  const { glyph, tone, marker } = cardToneOf(t, STATE_TONE_KEY[data.state]);
   const diag = diagnosticsText(data.diagnostics);
   const noChangeCount = data.noChangePaths?.length ?? 0;
 
@@ -121,7 +121,7 @@ export function InlineChangeView({
     return (
       <Box flexDirection="column">
         <Text>
-          <ToolCardMarker />
+          {marker ? <ToolCardMarker /> : null}
           {summary}
           <Text dimColor> (ctrl+o expands)</Text>
         </Text>
@@ -141,7 +141,7 @@ export function InlineChangeView({
     <MessageResponse>
       <Box flexDirection="column">
         <Text>
-          <ToolCardMarker />
+          {marker ? <ToolCardMarker /> : null}
           {summary}
         </Text>
         {data.files.filter(f => f.hunks.length > 0).map(f => (

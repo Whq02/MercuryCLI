@@ -9,7 +9,6 @@ import { FileEditToolUseRejectedMessage } from './FileEditToolUseRejectedMessage
 import { FilePathLink } from '../kit/FilePathLink.js'
 import { HighlightedCode } from '../../screen/highlighted-code/HighlightedCode.js'
 import { MessageResponse } from '../kit/MessageResponse.js'
-import { ToolCardMarker } from '../../screen/widgets/toolCardMeta.js'
 import { useMercuryTokens } from '../../screen/widgets/useMercuryTokens.js'
 import { isRemotePath } from '../../platform/remote-file-target/target.js'
 import { useTerminalSize } from '../../screen/fullscreen-layout/useTerminalSize.js'
@@ -89,8 +88,7 @@ function CreateResult({
     return (
       <MessageResponse>
         <Text>
-          <ToolCardMarker />
-          Wrote <Text bold>{lineCount}</Text> {plural(lineCount, 'line')} to {displayPath}
+          <Text color={tokens.failureText}>Wrote</Text> <Text bold>{lineCount}</Text> {plural(lineCount, 'line')} to {displayPath}
           {sqliteSuffix}
         </Text>
       </MessageResponse>
@@ -102,8 +100,7 @@ function CreateResult({
       <MessageResponse>
         <Box flexDirection="column">
           <Text>
-            <ToolCardMarker />
-            Wrote <Text bold>0</Text> lines to {displayPath}
+            <Text color={tokens.failureText}>Wrote</Text> <Text bold>0</Text> lines to {displayPath}
           </Text>
           <Text color={tokens.textMuted}>(empty file)</Text>
         </Box>
@@ -121,8 +118,7 @@ function CreateResult({
     <MessageResponse>
       <Box flexDirection="column">
         <Text>
-          <ToolCardMarker />
-          Wrote <Text bold>{lineCount}</Text> {plural(lineCount, 'line')} to {displayPath}
+          <Text color={tokens.failureText}>Wrote</Text> <Text bold>{lineCount}</Text> {plural(lineCount, 'line')} to {displayPath}
           {sqliteSuffix}
         </Text>
         <HighlightedCode code={previewCode} filePath={filePath} width={codeWidth} />

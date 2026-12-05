@@ -29,7 +29,7 @@ export type NoticeBlock =
   | { kind: 'monitor'; taskId: string; name: string; lines: string[]; count?: number; last?: string }
   | { kind: 'notice'; lines: string[] }
   | { kind: 'crew-board'; name: string; postKind: string; lines: string[] }
-  | { kind: 'task'; plate: string; status: string; lines: string[]; count?: number | null }
+  | { kind: 'task'; plate: string; outcome?: string; status: string; lines: string[]; count?: number | null }
   | { kind: 'saturn'; origin: SaturnOrigin; lines: string[] }
   | { kind: 'advisor'; origin: AdvisorOrigin; lines: string[] }
   | { kind: 'outside-report'; origin: OutsideReportOrigin; lines: string[] }
@@ -266,12 +266,12 @@ export function taskNoticeBlock(text: string): NoticeBlock | null {
   const background = /^Background command "([\s\S]*?)"(?: (.*))?$/.exec(summary)
   const crewmate = /^(?:Agent|Crewmate) "([\s\S]*?)"(?: (.*))?$/.exec(summary)
   const result = tag('result') ?? tag('message')
-  const outcome = status === 'completed' ? 'done' : status === 'killed' ? 'stopped' : status || background?.[2] || ''
-  const plate = background ? `[Background] ${background[1]}${outcome ? ` · ${outcome}` : ''}`
-    : crewmate ? `[Crewmate] ${crewmate[1]}${status ? ` · ${status === 'killed' ? 'stopped' : status}` : ''}`
-    : summary
+  const outcome = background ? status === 'completed' ? 'done' : status === 'killed' ? 'stopped' : status || background[2] || ''
+    : crewmate ? status === 'killed' ? 'stopped' : status
+    : ''
+  const plate = background ? `[Background] ${background[1]}` : crewmate ? `[Crewmate] ${crewmate[1]}` : summary
   const details = result ?? [summary, tag('command'), tag('output-file')].filter(Boolean).join('\n')
-  return { kind: 'task', plate, status, lines: noticeLines(details), ...(background && result === null ? { count: null } : {}) }
+  return { kind: 'task', plate, ...(outcome ? { outcome } : {}), status, lines: noticeLines(details), ...(background && result === null ? { count: null } : {}) }
 }
 
 export function hasNoticeFold(row: { type?: string; subtype?: string; lifecycle?: { kind: string; result?: string }; isMeta?: boolean; origin?: unknown; message?: { content?: unknown }; attachment?: { type?: string; commandMode?: string; prompt?: unknown; origin?: unknown } }): boolean {
@@ -291,7 +291,7 @@ export function hasNoticeFold(row: { type?: string; subtype?: string; lifecycle?
 
 export function noticePlate(block: NoticeBlock, rowStamp?: string): string {
   if (block.kind === 'outside-report') return outsideReportHeading(block.origin.sender)
-  if (block.kind === 'task') return block.plate
+  if (block.kind === 'task') return block.outcome === undefined ? block.plate : `${block.plate} · ${block.outcome}`
   if (block.kind === 'crew-board') return `[Crewboard] ${block.name} · ${block.postKind} · ${block.lines.join(' ')}`.replace(/[\r\n]+/g, ' ')
   if (block.kind === 'notice') return PLAIN_NOTICE_WORD
   if (block.kind === 'saturn') return `[${SATURN_PLATE_NAME}] · ${saturnFirstLine(block.origin, rowStamp)}`
