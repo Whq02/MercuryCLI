@@ -1,5 +1,4 @@
 import { KEY, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
-import { LLM_HOST_WORDS } from '../../src/commands/llmhost/words.ts'
 
 export const cursorLine = (mounted: Mounted): string => mounted.lines().find(line => line.includes('❯')) ?? ''
 export const searchLine = (mounted: Mounted): string => mounted.lines().find(line => /│\s+\/ /.test(line)) ?? ''
@@ -11,10 +10,6 @@ export const frameLine = (mounted: Mounted): string => {
 export const lineShows = (mounted: Mounted, text: string): boolean => {
   const shown = frameLine(mounted).replace(/ ?…$/, '')
   return shown !== '' && text.startsWith(shown)
-}
-
-export async function hostListShown(mounted: Mounted, ms = 15000): Promise<boolean> {
-  return waitFor(() => (searchLine(mounted).includes(LLM_HOST_WORDS.listSearch) || searchLine(mounted).includes(LLM_HOST_WORDS.listSearching) || /│\s+\/ \S/.test(searchLine(mounted))) && cursorLine(mounted) !== '', ms)
 }
 
 export async function hostListType(mounted: Mounted, text: string): Promise<boolean> {
@@ -33,21 +28,4 @@ export async function hostListFocus(mounted: Mounted, want: () => boolean): Prom
     }
   }
   return want()
-}
-
-export async function hostListOpen(mounted: Mounted, title: string): Promise<boolean> {
-  if (!await hostListType(mounted, title)) return false
-  if (!await waitFor(() => cursorLine(mounted).includes(title), 5000)) return false
-  mounted.push(KEY.enter)
-  return true
-}
-
-export async function hostListAction(mounted: Mounted, group: string, name: string): Promise<boolean> {
-  if (!await hostListFocus(mounted, () => cursorLine(mounted).includes(name))) {
-    if (!await hostListFocus(mounted, () => /[▸▾] /.test(cursorLine(mounted)) && cursorLine(mounted).includes(group + ' ·'))) return false
-    if (cursorLine(mounted).includes('▸ ')) mounted.push(KEY.right)
-    if (!await hostListFocus(mounted, () => cursorLine(mounted).includes(name))) return false
-  }
-  mounted.push(KEY.enter)
-  return true
 }

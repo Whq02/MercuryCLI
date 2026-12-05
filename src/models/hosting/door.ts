@@ -15,7 +15,7 @@ import { currentHostRecipes, currentPrivateHostRecipes } from './recipesFile.js'
 import { choosePrivateRecipesFile, privateRecipesRow, PRIVATE_RECIPES_ROW } from './privateRecipes.js'
 import { HF_OFFLINE_WORDS, huggingFaceHubBase, huggingFaceTokenRead, huggingFaceTokenUnreadNote, pickHuggingFaceModel, searchHuggingFace, type DerivedHfRecipe, type HfModel, type HfSearchOutcome } from './hfRecipes.js'
 import type { HostRecipe } from './recipes.js'
-import type { HostOffer, HostPod, RunpodClient } from './runpod.js'
+import type { HostOffer, RunpodClient } from './runpod.js'
 import { hostRecords, type HostRecord } from './store.js'
 import { hostLinkObservations, hostMachineTrouble } from './reliability.js'
 import { activeHostWatches } from './jobs.js'
@@ -345,6 +345,7 @@ async function modelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelD
   let query = ''
   let notice = ''
   let reread = true
+  const asked = (question: LlmHostQuestion, ...wakes: Promise<unknown>[]): Promise<string | null | undefined> => Promise.race([ask(question), ...wakes.map(wake => wake.then(() => undefined))])
   door: while (!signal.aborted) {
     if (reread) { screen.start(); reread = false }
     const recipes = currentHostRecipes()
@@ -360,7 +361,7 @@ async function modelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelD
         const list = doorList({ reads: screen.reads, machines: screen.machines, watches: activeHostWatches(), records: deps.records(), recipes, boxes, kept: keptVolumes(), privateFile, search: found, readMs: deps.readMs ?? HOST_SCREEN_READ_MS, ...(landing ? { landing } : {}) })
         const note = [notice, ...screen.notices(), searchNote(found)].filter(Boolean).join(' · ')
         const question: LlmHostQuestion = { step: 'door-models', title: 'Which model?', found: '', willRun: '', search: { placeholder: LLM_HOST_WORDS.listSearch, query, ...(note ? { note } : {}) }, list }
-        const choice = await Promise.race([ask(question), changed.then(() => undefined), ...(live?.state === 'fetching' ? [live.settled.then(() => undefined)] : [])])
+        const choice = await asked(question, changed, ...(live?.state === 'fetching' ? [live.settled] : []))
         if (choice === undefined) continue
         if (choice === null) return stopped()
         if (choice.startsWith('search:')) { query = choice.slice(7).trim(); continue }
@@ -519,7 +520,7 @@ async function modelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelD
       ]
       const fromVendor = focused ? rentals.find(row => (row.vendor?.vendor ?? 'runpod') === focused.vendor) : undefined
       const initial = live.length ? 'running:0' : (fromVendor ?? rentals[0])?.value ?? rows[0]?.value
-      const choice = await Promise.race([ask({ step: 'door-model', title: model, found: facts, willRun: '', ...(initial ? { initial } : {}), keys: BANK_KEYS.map(row => row.key === 'b' && bank.banked ? { ...row, label: 'bank again' } : row), rows }), changed.then(() => undefined)])
+      const choice = await asked({ step: 'door-model', title: model, found: facts, willRun: '', ...(initial ? { initial } : {}), keys: BANK_KEYS.map(row => row.key === 'b' && bank.banked ? { ...row, label: 'bank again' } : row), rows }, changed)
       if (choice === undefined) continue
       if (!choice || signal.aborted) return stopped()
       if (choice === PRIVATE_RECIPES_ROW) {
